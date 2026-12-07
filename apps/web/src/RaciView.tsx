@@ -9,8 +9,12 @@
  * others as stored — so each process's cells are its `raciMatrix`. The exports are
  * `raciViewCsv`/`raciViewWorkbook` of the view shown. The filter by unit (#736) is `raciView`'s
  * `unit`: the roles of that unit and of the units under it.
+ *
+ * The role report (#737) is offered on each column of a catalog role: `buildRoleReport` over that
+ * role's column of `raciView` of every process, whatever the scope and the unit filter show.
  */
-import { formatVersionOf, raciView, raciViewCsv, raciViewWorkbook, type ProjectDocument, type RaciView as Vista } from '@lila-modeler/engine/project';
+import { buildRoleReport, toDocx, toHtml } from '@lila-modeler/engine/process-document';
+import { formatVersionOf, raciView, roleAssignments, raciViewCsv, raciViewWorkbook, type ProjectDocument, type RaciView as Vista } from '@lila-modeler/engine/project';
 import { useEffect, useId, useRef, useState } from 'react';
 import { unitRows } from './catalogo';
 import { useLocale, useStrings } from './i18n';
@@ -24,12 +28,14 @@ interface Props {
   mostrarIds: boolean;
   /** Saves an export of what is shown: the CSV text or the XLSX bytes. */
   onExportar: (tipo: 'csv' | 'xlsx', datos: string | Uint8Array) => void;
+  /** #737: saves a role report, the Word bytes or the HTML text, named `nombre` (the role's). */
+  onInforme: (tipo: 'docx' | 'html', datos: string | Uint8Array, nombre: string) => void;
   /** Opens the process `slug` and selects `element`; the view has closed by then. */
   onIr: (destino: { readonly slug: string; readonly element: string }) => void;
   onCerrar: () => void;
 }
 
-export function RaciView({ leer, mostrarIds, onExportar, onIr, onCerrar }: Props): React.JSX.Element {
+export function RaciView({ leer, mostrarIds, onExportar, onInforme, onIr, onCerrar }: Props): React.JSX.Element {
   const S = useStrings();
   const R = S.raci;
   const locale = useLocale();
@@ -71,6 +77,24 @@ export function RaciView({ leer, mostrarIds, onExportar, onIr, onCerrar }: Props
     const menu = previo.current?.closest('details:not([open])');
     (menu?.querySelector<HTMLElement>(':scope > summary') ?? previo.current)?.focus?.();
     onCerrar();
+  }
+
+  /** #737: the report of a catalog role over every process, ignoring the scope and the unit filter. */
+  async function informe(rolId: string, tipo: 'docx' | 'html', menu: HTMLDetailsElement | null): Promise<void> {
+    if (leido === null) return;
+    const catalog = leido.documento.catalog ?? [];
+    const role = catalog.find((o) => o.type === 'role' && o.id === rolId);
+    if (role === undefined) return;
+    try {
+      const todas = await raciView(leido.documento, { locale });
+      const hoy = new Date();
+      const date = [hoy.getFullYear(), hoy.getMonth() + 1, hoy.getDate()].map((n) => String(n).padStart(2, '0')).join('-');
+      const doc = buildRoleReport({ role, assignments: roleAssignments(todas, rolId), date, locale, catalog });
+      onInforme(tipo, tipo === 'docx' ? toDocx(doc) : toHtml(doc), role.name.trim() === '' ? role.id : role.name);
+      if (menu !== null) menu.open = false;
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
   }
 
   // A repository without a catalog (version 1 or 2) has typed ids: nothing to be missing from.
@@ -119,7 +143,19 @@ export function RaciView({ leer, mostrarIds, onExportar, onIr, onCerrar }: Props
             <tr>
               <th scope="col">{R.elemento}</th>
               <th scope="col">{R.carril}</th>
-              {vista.roles.map((rol) => <th key={rol.id} scope="col" className={rol.name === undefined && conCatalogo ? 'no-resuelto' : undefined}>{cabecera(rol)}</th>)}
+              {vista.roles.map((rol) => (
+                <th key={rol.id} scope="col" className={rol.name === undefined && conCatalogo ? 'no-resuelto' : undefined}>
+                  <span className="raci-rol">{cabecera(rol)}</span>
+                  {/* #737: only a role of the catalog has a report. */}
+                  {rol.name !== undefined && <details className="raci-informe">
+                    <summary aria-label={R.informeDe(rol.name)}>{R.informe}</summary>
+                    {(['docx', 'html'] as const).map((tipo) => (
+                      <button key={tipo} type="button" aria-label={R.informeComo(R.formatos[tipo], rol.name!)}
+                        onClick={(e) => void informe(rol.id, tipo, e.currentTarget.closest('details'))}>{R.formatos[tipo]}</button>
+                    ))}
+                  </details>}
+                </th>
+              ))}
             </tr>
           </thead>
           {grupos.map((proceso) => (

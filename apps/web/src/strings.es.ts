@@ -2312,6 +2312,10 @@ export const es: Strings = {
     exportarXlsx: 'Exportar XLSX',
     unidad: 'Unidad',
     todasUnidades: 'Todas las unidades',
+    informe: 'Informe',
+    informeDe: (rol: string): string => `Informe del rol ${rol}`,
+    informeComo: (formato: string, rol: string): string => `${formato}: informe del rol ${rol}`,
+    formatos: { docx: 'Word', html: 'HTML' },
   },
   arbolProcesos: {
     abrir: 'Árbol de procesos…',
