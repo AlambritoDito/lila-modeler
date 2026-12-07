@@ -215,6 +215,14 @@ describe('process document (#454)', () => {
     expect(strFromU8(parts(toDocx(doc))['word/document.xml']!)).toContain('<w:t xml:space="preserve">a</w:t><w:tab/><w:t xml:space="preserve">b</w:t>');
   });
 
+  test('U+FFFE and U+FFFF in the title are dropped from the .docx (#744)', async () => {
+    const { ir } = await parseBpmn(xml);
+    const doc = buildProcessDocument({ ir, annotations: {}, title: 'Ped￾i￿do', date: 'd' });
+    const document = strFromU8(parts(toDocx(doc))['word/document.xml']!);
+    expect(document).toContain('<w:t xml:space="preserve">Pedido</w:t>');
+    expect(document).not.toMatch(/[￾￿]/);
+  });
+
   test('flow order walks from the starts, boundary events first; lanes group in order of appearance', () => {
     const node = (lane: string | undefined, incoming: string[], outgoing: string[], extra = {}) =>
       ({ type: 'task' as const, name: '', incoming, outgoing, ...(lane ? { lane } : {}), ...extra });

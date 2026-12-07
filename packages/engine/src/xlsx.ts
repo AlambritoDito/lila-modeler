@@ -112,13 +112,14 @@ export function uniqueSheetNames(names: readonly string[]): string[] {
 }
 
 /**
- * XML text escaping. Beyond the five entities it drops the control characters XML 1.0 cannot
- * represent (a stray U+0001 in a pasted id would make the whole workbook unreadable) and keeps
- * `\t`, `\n` and `\r`, which are legal and meaningful inside a cell.
+ * XML text escaping. Beyond the five entities it drops the characters XML 1.0 cannot represent
+ * (a stray U+0001 in a pasted id would make the whole workbook unreadable): the C0 controls,
+ * U+FFFE, U+FFFF and lone surrogates (#744). It keeps `\t`, `\n` and `\r`, which are legal and
+ * meaningful inside a cell.
  */
 export function escapeXml(text: string): string {
   return text
-    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '')
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF\p{Cs}]/gu, '')
     .replaceAll('&', '&amp;')
     .replaceAll('<', '&lt;')
     .replaceAll('>', '&gt;')
