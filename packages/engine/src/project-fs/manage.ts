@@ -25,7 +25,7 @@
  * other process is carried through unchanged, and nothing is written on a dry run.
  */
 import { agentToolMessages, type Locale } from '../messages/index.js';
-import { processesOf, processIds, withProcesses, type ProcessDocument, type ProjectDocument } from '../project/index.js';
+import { callActivitiesOf, processesOf, processIds, withProcesses, type ProcessDocument, type ProjectDocument } from '../project/index.js';
 import { resolveScenarioPath } from '../scenario.js';
 import { findLilaScenario, lilaWritten, openLilaProcess, writeLilaProject, type LilaProcess } from './input.js';
 import { BASE_SCENARIO } from './outline.js';
@@ -160,43 +160,14 @@ export async function renameLilaProcess(request: RenameLilaProcessRequest): Prom
   };
 }
 
-const NAMED_ENTITIES: Readonly<Record<string, string>> = { lt: '<', gt: '>', quot: '"', apos: "'", amp: '&' };
-
-/** An attribute value with its entity and character references decoded (`&amp;`, `&#38;`, `&#x26;`). */
-function unescapeXml(text: string): string {
-  return text.replace(/&(?:#(\d+)|#x([0-9a-fA-F]+)|(lt|gt|quot|apos|amp));/g, (whole, dec?: string, hex?: string, named?: string) => {
-    if (named !== undefined) return NAMED_ENTITIES[named]!;
-    const code = dec !== undefined ? Number(dec) : Number.parseInt(hex!, 16);
-    return code <= 0x10ffff ? String.fromCodePoint(code) : whole;
-  });
-}
-
-/** The attributes of a start tag, by qualified name; a quoted value may hold `>` or another `name="…"`. */
-function attributesOf(tag: string): Map<string, string> {
-  const attributes = new Map<string, string>();
-  for (const [, name, quoted] of tag.matchAll(/\s([\w.:-]+)\s*=\s*("[^"]*"|'[^']*')/g)) {
-    if (!attributes.has(name!)) attributes.set(name!, unescapeXml(quoted!.slice(1, -1)));
-  }
-  return attributes;
-}
-
 /**
- * The call activities of `xml` whose `calledElement` is one of `ids`, as `id (name)`. A pattern over
- * the XML, as `processIds`, with comments and CDATA left out and quoted values read whole: a
+ * The call activities of `xml` whose `calledElement` is one of `ids`, as `id (name)`: a
  * `tns:Process_B` names `Process_B`, as on the app's double-click.
  */
 function callersOf(xml: string, ids: readonly string[]): string[] {
-  const callers: string[] = [];
-  const markup = xml.replace(/<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>/g, '');
-  for (const [tag] of markup.matchAll(/<(?:[\w.-]+:)?callActivity\b(?:[^>"']|"[^"]*"|'[^']*')*>/g)) {
-    const attributes = attributesOf(tag);
-    const target = attributes.get('calledElement')?.trim() ?? '';
-    if (target === '' || !(ids.includes(target) || ids.includes(target.slice(target.lastIndexOf(':') + 1)))) continue;
-    const id = attributes.get('id') ?? '';
-    const name = attributes.get('name')?.trim() ?? '';
-    callers.push(name === '' ? id : `${id} (${name})`);
-  }
-  return callers;
+  return callActivitiesOf(xml)
+    .filter(({ calledElement: target }) => target !== '' && (ids.includes(target) || ids.includes(target.slice(target.lastIndexOf(':') + 1))))
+    .map(({ element, name }) => (name === undefined ? element : `${element} (${name})`));
 }
 
 /** Deletes a process of `file` with its scenarios and runs (see the header). Throws, writing nothing, on a refusal. */
