@@ -15,7 +15,7 @@ import { DesktopStore } from './store/DesktopStore';
 import { encodeProject, newModelXml, readLila, seedModelXml } from './project';
 import type { ProjectDocument, ProjectSessionStore } from './store/ProjectStore';
 import { App, temaClaro } from './App';
-import { AUDITOR, hotelRepository, RECEPTIONIST as RECEPTIONIST_HOTEL } from './RaciView.fixture';
+import { AUDITOR, HOTEL_CATALOG, hotelRepository, LEGACY_ROLE, RECEPTIONIST as RECEPTIONIST_HOTEL, SHIFT_SUPERVISOR } from './RaciView.fixture';
 import { applyTheme } from './theme/applyTheme';
 // The app boots in English (jsdom's `navigator.language` is `en-US`), so the texts this suite
 // clicks and reads come from the base catalog instead of being written by hand: a literal here
@@ -3820,7 +3820,7 @@ it('the RACI view reads the canvas process live, unsaved, and a click on an elem
   await act(async () => { botonRaci().click(); });
   await vistaRaciLista();
   // The roles come in order of first appearance: the Auditor is now second.
-  expect([...vistaRaci()!.querySelectorAll('thead th')].map((th) => th.textContent).slice(2)).toEqual(['Receptionist', 'Auditor', 'Shift supervisor', 'Billing clerk']);
+  expect([...vistaRaci()!.querySelectorAll('thead th')].map((th) => (th.querySelector('.raci-rol') ?? th).textContent).slice(2)).toEqual(['Receptionist', 'Auditor', 'Shift supervisor', 'Billing clerk']);
   expect(filasRaci()[0]).toEqual(['Greet guest', '', 'R', 'I', '', '']);
 
   // All processes, then «Close the stay» of Check-out.
@@ -3835,6 +3835,92 @@ it('the RACI view reads the canvas process live, unsaved, and a click on an elem
   expect(pestanasProceso()[2]!.getAttribute('aria-current')).toBe('true');
   expect(lienzo.xml()).toBe(doc.processes![1]!.model.xml);
   expect(mocks.seleccionar).toHaveBeenLastCalledWith('Task_Close', { centrar: true });
+});
+
+// ---------- process documents with catalog names; the role report (#737) ----------
+
+/** Exports the process document of the canvas as HTML and returns its text and file name. */
+async function documentoHtml(): Promise<{ texto: string; nombre: string }> {
+  mocks.descargar.mockClear();
+  await act(async () => { ejecutarArchivo(T.app.exportarHtml); });
+  await vi.waitFor(() => expect(mocks.descargar).toHaveBeenCalledOnce());
+  const [html, nombre] = mocks.descargar.mock.calls[0]! as [Blob, string];
+  return { texto: await html.text(), nombre };
+}
+/** The responsibilities lines of a process document, each as `<element heading> → <line>`. */
+function lineasRaci(html: string): string[] {
+  const etiqueta = 'Responsibilities (RACI):';
+  let elemento = '';
+  return [...new DOMParser().parseFromString(html, 'text/html').body.querySelectorAll('h3, p')].flatMap((e) => {
+    if (e.tagName === 'H3') { elemento = e.textContent!; return []; }
+    return e.querySelector('strong')?.textContent === etiqueta ? [`${elemento} → ${e.textContent!.slice(etiqueta.length).trim()}`] : [];
+  });
+}
+
+it('a version 3 document names the roles from the catalog, unsaved renames included, and marks an id not in it; a version 2 one keeps its ids (#737)', async () => {
+  lienzoQueRecuerda();
+  mocks.exportarSvg.mockResolvedValue('<svg id="papel"/>');
+  mocks.aPng.mockResolvedValue(new Blob(['png'], { type: 'image/png' }));
+  await abrirRepositorio(hotelRepository());
+  await asentarReparse();
+  const { texto, nombre } = await documentoHtml();
+  expect(nombre).toBe('Check-in.html');
+  expect(lineasRaci(texto)).toHaveLength(3);
+  expect(lineasRaci(texto)).toContain('Verify booking → R: Receptionist, A: Shift supervisor');
+  for (const linea of lineasRaci(texto)) expect(linea).not.toContain('role-');
+  expect(texto).not.toContain('not in catalog');
+
+  // Renamed in the catalog panel, not saved: the next document has the new name.
+  await abrirCatalogo();
+  await elegirEnCatalogo('Receptionist');
+  await renombrarEnCatalogo('Front desk agent');
+  await escapeEnCatalogo();
+  expect(container.textContent).toContain(T.app.sinGuardar);
+  expect(lineasRaci((await documentoHtml()).texto)).toContain('Verify booking → R: Front desk agent, A: Shift supervisor');
+
+  await act(async () => pestanasProceso()[1]!.click());
+  await asentarReparse();
+  const billing = await documentoHtml();
+  expect(billing.nombre).toBe('Billing.html');
+  expect(lineasRaci(billing.texto)).toContain(`Issue invoice → R: Billing clerk, C: ${LEGACY_ROLE} (not in catalog)`);
+
+  // Version 2: the ids as typed, no mark.
+  const { formatVersion: _v, catalog: _c, ...v2 } = hotelRepository();
+  await abrirRepositorio(v2 as ProjectDocument);
+  await asentarReparse();
+  const tipado = await documentoHtml();
+  expect(lineasRaci(tipado.texto)).toContain(`Verify booking → R: ${RECEPTIONIST_HOTEL}, A: ${SHIFT_SUPERVISOR}`);
+  expect(tipado.texto).not.toContain('not in catalog');
+});
+
+it('the RACI view\'s role report downloads «<role>.html» and «.docx», named after the role and cleaned for a file name (#737)', async () => {
+  lienzoQueRecuerda();
+  const raro = 'Night/desk: <lead> "A"';
+  await abrirRepositorio(hotelRepository(HOTEL_CATALOG.map((o) => (o.id === RECEPTIONIST_HOTEL ? { ...o, name: raro } : o))));
+  await asentarReparse();
+  await act(async () => { botonRaci().click(); });
+  await vistaRaciLista();
+  mocks.descargar.mockClear();
+  const informe = async (columna: number, formato: string): Promise<[Blob, string]> => {
+    const menu = vistaRaci()!.querySelectorAll('thead th')[columna]!.querySelector<HTMLDetailsElement>('details.raci-informe')!;
+    await act(async () => { menu.querySelector('summary')!.click(); });
+    await act(async () => { [...menu.querySelectorAll('button')].find((b) => b.textContent === formato)!.click(); });
+    await vi.waitFor(() => expect(mocks.descargar).toHaveBeenCalled());
+    const llamada = mocks.descargar.mock.calls.at(-1)! as [Blob, string];
+    mocks.descargar.mockClear();
+    return llamada;
+  };
+  const [html, nombreHtml] = await informe(2, 'HTML');
+  expect(nombreHtml).toBe('Night-desk- -lead- -A-.html');
+  expect(html.type).toBe('text/html');
+  const texto = await html.text();
+  expect(texto).toContain('<h1>Night/desk: &lt;lead&gt; &quot;A&quot;</h1>');
+  for (const fila of ['Greet guest', 'Verify booking', 'Close the stay']) expect(texto).toContain(`<td>${fila}</td>`);
+  const [docx, nombreDocx] = await informe(5, 'Word');
+  expect(nombreDocx).toBe('Auditor.docx');
+  expect(docx.type).toBe('application/vnd.openxmlformats-officedocument.wordprocessingml.document');
+  // Nothing was written to the project.
+  expect(session.saveProject).not.toHaveBeenCalled();
 });
 
 // ---------- catalog panel: safe delete and adopt with rewrite across processes (#675) ----------

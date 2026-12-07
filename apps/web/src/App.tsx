@@ -1163,6 +1163,17 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
       setIoError(e instanceof Error ? e.message : String(e));
     }
   }
+  /** #737: a role report from the RACI view, named after the role, saved as the process document is. */
+  async function exportarInformeRol(tipo: 'docx' | 'html', datos: string | Uint8Array, rol: string): Promise<void> {
+    const nombre = nombreArchivo(rol);
+    const lila = DESKTOP ? window.lila : undefined;
+    try {
+      if (lila !== undefined) await lila.exportar(typeof datos === 'string' ? { nombre, tipo: 'html', datos } : { nombre, tipo: 'docx', datos });
+      else descargar(new Blob([typeof datos === 'string' ? datos : datos.slice()], { type: tipo === 'docx' ? DOCX_MIME_TYPE : 'text/html' }), `${nombre}.${tipo}`);
+    } catch (e) {
+      setIoError(e instanceof Error ? e.message : String(e));
+    }
+  }
   /** #674: the slug each process is indexed by; a one-process project has no list, and its slug is the project's. */
   const procesosDelCatalogo = procesos.length > 0 ? procesos : [{ slug: processSlug(projectName), name: projectName }];
   const activoDelCatalogo = procesos.length > 0 ? activo : 0;
@@ -2738,6 +2749,10 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
       const nombre = nombreArchivo(titulo);
       const lila = DESKTOP ? window.lila : undefined;
       const run = corridaActual;
+      // #737: a version 3 repository's catalog names the roles and references (unsaved changes
+      // included); a version 1 or 2 project has typed ids, which stay as written.
+      const repositorio = documentoDelCatalogo();
+      const catalogo = formatVersionOf(repositorio) === 3 ? { catalog: repositorio.catalog ?? [] } : {};
       // The diagram's XML and its picture, both read from the canvas in this same tick.
       const [xml, svg] = await Promise.all([modelador.exportar(), modelador.exportarSvg({ papel: true })]);
       const [{ ir: modelo, subprocesses, lanes, nodeLanes, laneParents, pool, poolName, types }, annotations, textNotes, png] = await Promise.all([
@@ -2759,7 +2774,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
         graficasDelDocumento({ ir: modelo, scenario: run.inputs.scenario as unknown as ResolvedScenario, result: run.result, log: logs.current.get(run.id) })
           .map(async ({ svg, alt }) => ({ alt, png: new Uint8Array(await (await aPng(svg)).arrayBuffer()) })),
       );
-      const doc = buildProcessDocument({ ir: modelo, annotations, textNotes, subprocesses, lanes, nodeLanes, laneParents, pool, poolName, types, title: titulo, date, locale, png, charts, ...escenario });
+      const doc = buildProcessDocument({ ir: modelo, annotations, textNotes, subprocesses, lanes, nodeLanes, laneParents, pool, poolName, types, title: titulo, date, locale, png, charts, ...escenario, ...catalogo });
       if (tipo === 'docx') {
         const datos = toDocx(doc);
         if (lila === undefined) descargar(new Blob([datos.slice()], { type: DOCX_MIME_TYPE }), `${nombre}.docx`);
@@ -3258,6 +3273,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
         leer={leerParaRaci}
         mostrarIds={avanzado}
         onExportar={(tipo, datos) => void exportarRaci(tipo, datos)}
+        onInforme={(tipo, datos, rol) => void exportarInformeRol(tipo, datos, rol)}
         onIr={(destino) => void irAUso(destino)}
         onCerrar={() => setRaciAbierto(false)}
       />}

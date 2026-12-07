@@ -3272,6 +3272,11 @@ p.catalogo-detalle { padding: calc(20px * var(--espacio, 1)) 24px; }
 .raci-tabla .raci-grupo th { background: var(--bg-hover); font-weight: 600; padding: calc(4px * var(--espacio, 1)) 8px; }
 .raci-tabla .raci-celda { font-variant-numeric: tabular-nums; text-align: center; }
 .raci-id { color: var(--fg-muted); font-size: 11px; margin-left: 6px; }
+/* #737: the role report under a role's name; Word and HTML stacked, so a column stays narrow with many roles. */
+.raci-rol { display: block; }
+.raci-informe { font-size: 11px; font-weight: 400; }
+.raci-informe summary { color: var(--fg-muted); cursor: pointer; }
+.raci-informe button { background: none; border: none; color: var(--fg-primary); cursor: pointer; display: block; font: inherit; padding: 2px 0; text-decoration: underline; }
 
 /* ---------- ajustes ---------- */
 

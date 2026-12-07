@@ -2387,6 +2387,11 @@ export const en = {
     /** #736: the filter by unit, descendant units included; hidden without units. */
     unidad: 'Unit',
     todasUnidades: 'All units',
+    /** #737: the role report on a role's column header, over every process, as Word or HTML. */
+    informe: 'Report',
+    informeDe: (rol: string): string => `Role report of ${rol}`,
+    informeComo: (formato: string, rol: string): string => `${formato}: role report of ${rol}`,
+    formatos: { docx: 'Word', html: 'HTML' },
   },
   /** The process tree (#735): a dialog from the File menu and ⌘K, derived from the call activities. */
   arbolProcesos: {
