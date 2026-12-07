@@ -7,9 +7,18 @@ import { columnLabel, type ResultScope } from './format.js';
 
 export type CsvValue = string | number | null | undefined;
 
+/** An expanded-year ISO timestamp, which the event log computes outside years 0000–9999. */
+const EXPANDED_ISO = /^[+-]\d{6}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/;
+
+/**
+ * One field. A text value that starts with `=`, `+`, `-`, `@`, TAB or CR gets a leading `'`, so a
+ * spreadsheet does not run it as a formula (OWASP CSV injection, #743); numbers are never touched,
+ * and neither is an expanded-year ISO timestamp (`-000001-12-31T23:00:00.000Z`).
+ */
 function cell(value: CsvValue): string {
   if (value === null || value === undefined) return '';
-  const text = String(value);
+  const formula = typeof value === 'string' && /^[=+\-@\t\r]/.test(value) && !EXPANDED_ISO.test(value);
+  const text = formula ? `'${value}` : String(value);
   return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
 }
 

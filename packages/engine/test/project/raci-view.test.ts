@@ -8,7 +8,8 @@ import { join } from 'node:path';
 
 import { describe, expect, test } from 'vitest';
 
-import { lilaRaciMatrix } from '../../src/project-fs/index.js';
+import type { RaciMatrix } from '../../src/process-document.js';
+import { lilaRaciMatrix, raciCsv } from '../../src/project-fs/index.js';
 import {
   encodeLila,
   processesOf,
@@ -227,6 +228,33 @@ describe('raciViewCsv and raciViewWorkbook', () => {
     } as unknown as RaciView;
     expect(raciViewCsv(view, 'en')).toBe(csv([['Process', 'Id', 'Name', 'Lane', 'constructor', 'jefe'], ['P (p)', 'T1', 'T1', '', 'R', ''], ['P (p)', 'T2', 'T2', '', '', 'R']]));
     expect(readWorkbook(raciViewWorkbook(view, 'en'))[0]!.rows).toHaveLength(3);
+  });
+
+  test('raciCsv: role ids constructor and __proto__ get their own cells only (#743)', () => {
+    const cells = (roleRef: string): Record<string, string> => Object.assign(Object.create(null) as Record<string, string>, { [roleRef]: 'R' });
+    const matrix = {
+      roles: ['__proto__', 'constructor', 'jefe'],
+      rows: [
+        { id: 'T1', name: 'T1', cells: { ...cells('__proto__') }, responsibilities: [] },
+        { id: 'T2', name: 'T2', cells: { ...cells('jefe') }, responsibilities: [] },
+        { id: 'T3', name: 'T3', cells: { ...cells('constructor') }, responsibilities: [] },
+      ],
+    } as unknown as RaciMatrix;
+    expect(raciCsv(matrix)).toBe('id,name,lane,__proto__,constructor,jefe\r\nT1,T1,,R,,\r\nT2,T2,,,,R\r\nT3,T3,,,R,\r\n');
+  });
+
+  test('a name, id or role that starts like a formula is written as text in both CSVs (#743)', () => {
+    const row = { id: 'T1', name: '=HYPERLINK("http://x","y")', lane: '@lane', cells: { '-role': 'R' }, responsibilities: [] };
+    const matrix = { roles: ['-role'], rows: [row] } as unknown as RaciMatrix;
+    expect(raciCsv(matrix)).toBe(`id,name,lane,'-role\r\nT1,"'=HYPERLINK(""http://x"",""y"")",'@lane,R\r\n`);
+    const view = {
+      processes: [{ slug: 'p', name: '+P', matrix }],
+      roles: [{ id: '-role', name: '=Boss' }],
+      unreadable: [],
+    } as unknown as RaciView;
+    expect(raciViewCsv(view, 'en')).toBe(
+      `Process,Id,Name,Lane,'=Boss (-role)\r\n'+P (p),T1,"'=HYPERLINK(""http://x"",""y"")",'@lane,R\r\n`,
+    );
   });
 
   test('the workbook has the same sheet and a Roles sheet', async () => {
