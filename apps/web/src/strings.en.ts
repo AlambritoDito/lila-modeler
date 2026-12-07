@@ -703,6 +703,10 @@ export const en = {
     sinNombre: 'No name',
     tipoSinNombre: 'This type has no name',
     nombreProceso: 'Process name',
+    /** #735: the process a call activity calls; hidden in a loose diagram or a one-process project. */
+    procesoLlamado: 'Called process',
+    procesoLlamadoNinguno: 'None',
+    procesoLlamadoSinResolver: 'Not another process of this project: kept until changed.',
     tipo: 'Type',
     id: 'Id',
     copiar: 'Copy',
@@ -2383,5 +2387,27 @@ export const en = {
     /** #736: the filter by unit, descendant units included; hidden without units. */
     unidad: 'Unit',
     todasUnidades: 'All units',
+  },
+  /** The process tree (#735): a dialog from the File menu and ⌘K, derived from the call activities. */
+  arbolProcesos: {
+    abrir: 'Process tree…',
+    titulo: 'Process tree',
+    cerrar: 'Close',
+    pendiente: 'Reading the processes…',
+    error: (detalle: string): string => `The process tree could not be built: ${detalle}`,
+    ciclo: 'cycle',
+    cicloNota: 'Already above in this branch: not expanded.',
+    llamadoDesde: 'Called by',
+    irA: (elemento: string, proceso: string): string => `Go to ${elemento} in ${proceso}`,
+    abrirProceso: 'Open',
+    usadoEn: 'Used in',
+    sinLlamadas: 'Not called by any process',
+    soloEnCiclo: 'Called only by processes below it, in a cycle.',
+    sinResolver: 'Unresolved calls',
+    sinDestino: 'no called process',
+    noExiste: (destino: string): string => `«${destino}» is not a process of this project`,
+    arbolTruncado: 'The tree is too large to show whole: the branches marked «cut» call processes that are not shown.',
+    cortado: 'cut',
+    rutasTruncadas: 'Only the shortest paths are shown: there are more.',
   },
 } as const;
