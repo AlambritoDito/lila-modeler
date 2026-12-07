@@ -32,7 +32,9 @@ maps/<id>.json        one map (section 2)
   map touch the one file every other edit also touches.
 - **Nothing says which map is "the" map.** The app lists maps by `name` and then `id` (code point
   order). A map that no node of another map targets (§ 2.3) is a *root*; the app opens the first
-  root when the user asks for "the map". No pointer is stored (§ 14, decision 4).
+  root when the user asks for "the map". When there is no root (every map is targeted, which needs
+  a cycle, § 8.3), it opens the first map of that same order: lowest `name`, then lowest `id`. No
+  pointer is stored (§ 14, decision 4).
 - Only `maps/<name>.json` one level deep is a map. Any other entry under `maps/` (a deeper path, a
   file that does not end in `.json`) is kept silently and never read, as every entry under a
   reserved name is today (`readOtherEntry` in `packages/engine/src/project/lila.ts`). Leftover
@@ -55,8 +57,9 @@ adds no version 4.
   hand-made `maps/` file in one can never resolve its process targets (§ 9.2).
 - Why not version 4: § 9 shows that 2.0.0-alpha.2 keeps a map byte for byte through every save of
   the same container and never edits inside it, so RM-01 § 1.4's rule ("a new version only if an
-  older reader editing around it would corrupt it") does not ask for one. The two paths where
-  alpha.2 *drops* a map from a copy are listed in § 9.3.
+  older reader editing around it would corrupt it") does not ask for one. The save paths where
+  alpha.2 *drops* a map are listed in § 9.3, with the rule that follows from them: no build that
+  reads version 3 is published until they are closed.
 
 ### 1.3 The map's own format version
 
@@ -67,6 +70,10 @@ Each map carries `formatVersion` (§ 2.1). This document specifies `1`.
   that could not be read (RM-01 § 2.4). The repository opens; every other map and process works.
 - It does not refuse the repository: one map drawn with a newer build must not lock a person out
   of their processes.
+- **"Kept byte for byte" holds on every save path**, including a change of container, *Save as*,
+  recovery and a browser reload. That rests on the prerequisite of § 9.3 and **is false until it
+  ships**: this rule is the whole forward-compatibility story of the map format, so no map code is
+  built before it.
 - A node of another map that targets the excluded map shows as unresolved (§ 8.2). Nothing can be
   linked to it and it cannot be deleted from the app, because this build cannot tell what it holds.
 - A later format takes a new `formatVersion` only when a version 1 reader that preserves unknown
@@ -86,8 +93,14 @@ Each map carries `formatVersion` (§ 2.1). This document specifies `1`.
 | `nodes` | array of nodes (§ 2.2) | yes | May be empty. **Array order is paint order**, back to front. |
 | `links` | array of links (§ 2.4) | yes | May be empty. Painted above every node, in array order. |
 
-No timestamps and no author, for the reasons of RM-01 § 2.1. No canvas size: the drawing area is
-unbounded and the extent is the bounding box of the nodes and waypoints.
+No timestamps and no author, for the reasons of RM-01 § 2.1. No canvas size: the extent is the
+bounding box of the nodes and waypoints.
+
+**Bounds.** A map file is at most 2,097,152 bytes (2 MiB) and holds at most 2,000 nodes and 4,000
+links; every `x`, `y` and waypoint coordinate is within ±1,000,000, and every `width` and `height`
+is at most 1,000,000. A map beyond any of these is **refused as a whole**: excluded, explained in
+`problems` (§ 8.1) and kept byte for byte. Writers never produce one: the editor refuses the
+gesture that would cross a bound.
 
 ### 2.2 Nodes
 
@@ -119,12 +132,23 @@ unbounded and the extent is the bounding box of the nodes and waypoints.
   stores `name` on a targeted node only when the user typed a label of their own, and never copies
   the target's name into it.
 - **Map units** are the units of BPMN DI: one unit is one CSS pixel at 100 % zoom, x grows to the
-  right and y downwards. Writers write integers; readers accept any finite number.
+  right and y downwards.
+- **Numbers.** Readers accept any finite number within the bounds of § 2.1, fractions included. A
+  map nobody edited is kept byte for byte (§ 2.5), so its fractions stay. **When a map is edited,
+  the whole file is rewritten canonically and every `x`, `y`, `width`, `height` and waypoint
+  coordinate is rounded with `Math.round` to an integer** — on the nodes the edit did not touch
+  too; a `width` or `height` that would round to 0 becomes 1. The first edit of a map with
+  fractions therefore moves its nodes by less than one unit, once.
+- **A field that belongs to another kind** (`target` on a group, `color` or `category` on a label,
+  `category` on a process) is kept and ignored. It is not a fault.
 - **Nesting** is `parent`. Geometry stays absolute, as in BPMN DI: moving a group rewrites the
   `x`/`y` of its descendants in the same command. A reader does not require a child to lie inside
   its parent's rectangle (a hand edit may leave it outside); the editor keeps it inside.
-- **Z-order** is array order. Writers keep every node after its `parent`, so a group never paints
-  over its content; "bring to front" and "send to back" reorder among siblings.
+- **Z-order is array order and nothing else.** The editor inserts a new node after its `parent`
+  and "bring to front" / "send to back" move a node in the array; those commands are the only
+  thing that changes the order. A writer never reorders nodes on its own, and a reader never
+  normalises: a child that precedes its parent in the file is painted under it, with no
+  diagnostic.
 - **Shape.** Every node is a rectangle with square corners, in the app and in every export. The
   app's zero-radius rule (`apps/web/src/modernist.test.tsx`) applies to the map as to the rest of
   the UI. No shape, font, border or line-style field exists in version 1 (§ 14, decision 1).
@@ -142,6 +166,10 @@ unbounded and the extent is the bounding box of the nodes and waypoints.
   process id can repeat (RM-01 § 3.2).
 - One field with one member, rather than two optional fields, so that "a node with two targets"
   cannot be written: activating a node always has one meaning.
+- A member whose value is a string outside the id grammar of § 3 (`"Process_1"`, a slug with a
+  capital) is a well-formed target that **resolves to nothing**: it is unresolved, with the same
+  warning as an id that matches nothing (§ 8.2). A value that is not a string is a mistyped field
+  (`W-MAPA-ELEMENTO`).
 - `element` (RM-01 § 3.3: an element inside the process) and `version` (release identity, phase 7)
   are reserved. A version 1 writer does not create them; a reader keeps them and ignores them.
 - **The same process may be the target of any number of nodes**, in one map or several. So may
@@ -165,9 +193,22 @@ unbounded and the extent is the bounding box of the nodes and waypoints.
 - **A link is a drawing.** It is not a sequence flow, not a call and not a dependency the engine
   knows. It never reaches the simulation, the process tree, the usage index of the catalog or any
   validation of a process (§ 6).
-- **Path (normative, so every renderer draws the same line).** The polyline goes from the centre
-  of `from` through the waypoints to the centre of `to`, and is clipped where it leaves the
-  rectangle of `from` and where it enters the rectangle of `to`. The ends are not stored.
+- **Path (normative, so every renderer draws the same line).** Let *A* and *B* be the centres of
+  the rectangles of `from` and `to`, and *W₁ … Wₖ* the waypoints **as stored** (k may be 0). A
+  rectangle includes its border.
+  1. The link is **not drawn** when the rectangle of `from` contains *B* or the rectangle of `to`
+     contains *A* (this covers a link between a group and a node inside it).
+  2. The start *S* is the point where the half-line from *A* through the next point (*W₁*, or *B*
+     when k = 0) meets the border of the rectangle of `from`. The end *E* is the point where the
+     half-line from *B* through the previous point (*Wₖ*, or *A* when k = 0) meets the border of
+     the rectangle of `to`. Each is unique. When the next or previous point *is* the centre, there
+     is no direction and the link is not drawn.
+  3. The polyline is *S*, *W₁ … Wₖ*, *E*. Waypoints are never moved, dropped or clipped, even one
+     that lies inside either rectangle.
+  4. With k = 0, when *S* is not strictly nearer to *A* than *E* is (the rectangles overlap along
+     the line), nothing remains and the link is not drawn.
+  A link that is not drawn by rules 1, 2 or 4 is reported (`W-MAPA-ENLACE`, § 8.2) and kept in the
+  file. The ends are never stored; the arrowhead points along the last segment into *E*.
 - A link has no colour of its own in version 1.
 
 ### 2.5 Canonical write and unknown fields
@@ -179,9 +220,18 @@ unbounded and the extent is the bounding box of the nodes and waypoints.
   their original order — on the map, on each node, on each link and inside `target`.
 - `nodes` and `links` are written in array order; a writer never sorts them (order is meaning for
   nodes, and creation order for links).
+- **Unknown fields keep their order whatever their names.** A field called `__proto__` or
+  `constructor`, and integer-like keys (`"10"`, `"2"`), are preserved like any other, in the order
+  the file had them. An implementation therefore **cannot hold a map, a node, a link or a `target`
+  in a plain JavaScript object** to carry its unknown fields: a plain object moves integer-like
+  keys to the front, and assigning `__proto__` sets the prototype instead of a field (#762). It
+  keeps them as an ordered list of name and value (§ 15.2).
+- A rewrite is whole: when any part of a map changes, the file is written canonically from top to
+  bottom (known fields first, numbers rounded as § 2.2 says).
 - **A map that was not changed is written with the bytes it was read from**, in the archive and in
   the folder, as catalog objects are (`encodeLila`; `catalogObjectFiles` in `projectIO.ts`). A map
-  formatted by hand is not reformatted until someone edits it.
+  formatted by hand is not reformatted until someone edits it. The original bytes live beside the
+  document, like the bytes of catalog objects, so this too rests on the prerequisite of § 9.3.
 - **Archive order.** After the attachments, maps are written sorted by entry name together with
   the preserved entries (RM-01 § 1.5), so `maps/…` sits where 2.0.0-alpha.2 already writes it and
   an untouched archive that holds maps is the same bytes under both builds. Two saves of the same
@@ -193,10 +243,28 @@ unbounded and the extent is the bounding box of the nodes and waypoints.
 
 ### 2.6 Colours and themes
 
-- `color` is a **token**, not a colour value: one of `blue`, `green`, `yellow`, `orange`, `red`,
-  `purple`, `teal`, `grey` — the eight entries of the palette the BPMN canvas already offers
-  (`COLORES` in `apps/web/src/colores.ts`: `azul`, `verde`, `amarillo`, `naranja`, `rojo`,
-  `morado`, `turquesa`, `gris`, in that order).
+- `color` is a **token**, not a colour value. The eight persisted names are English and stable;
+  the table is normative and lives **in the engine**, so `renderMapSvg` and the editor draw the
+  same colours:
+
+  | Token | Fill | Stroke, light canvas | Stroke, dark canvas | Text |
+  | --- | --- | --- | --- | --- |
+  | `blue` | `#BBDEFB` | `#0D4372` | `#64B5F6` | `#0D4372` |
+  | `green` | `#C8E6C9` | `#205022` | `#81C784` | `#205022` |
+  | `yellow` | `#FFF59D` | `#5F4B00` | `#FFF176` | `#5F4B00` |
+  | `orange` | `#FFE0B2` | `#6B3C00` | `#FFB74D` | `#6B3C00` |
+  | `red` | `#FFCDD2` | `#831311` | `#E57373` | `#831311` |
+  | `purple` | `#E1BEE7` | `#5B176D` | `#CE93D8` | `#5B176D` |
+  | `teal` | `#B2DFDB` | `#004D40` | `#4DB6AC` | `#004D40` |
+  | `grey` | `#E0E0E0` | `#424242` | `#BDBDBD` | `#424242` |
+
+  The values are those of the palette the BPMN canvas offers today (`COLORES` in
+  `apps/web/src/colores.ts`: `azul`, `verde`, `amarillo`, `naranja`, `rojo`, `morado`, `turquesa`,
+  `gris`, in that order; `fill`, `stroke`, `strokeOscuro`). That palette lives in `apps/web`, has
+  Spanish ids and is never persisted — BPMN stores hex values in the DI — so the engine table is
+  new (§ 15.2). The fill is the same on both canvases; the text is the light-canvas stroke on
+  both, because the fill behind it does not change. The paper look and the phone viewer are light
+  canvases; a renderer is told which canvas it draws on and never guesses it from a colour.
 - **A map never stores a theme colour**, a hex value, a CSS variable or a font. A node without
   `color` is drawn with the theme's diagram tokens (`diagram.fill`, `diagram.stroke`,
   `diagram.label`; `apps/web/src/theme/tokens.ts`), so it follows the theme. A node with `color` is
@@ -257,8 +325,9 @@ reading; a writer puts each field on its own line.
 | Process id (in `target.process`) | the same grammar | `process-<12…>` (RM-01 § 3.2, `newProcessId`) | The manifest |
 
 - **Generated, never derived from the name, never changed.** A rename changes `name` only. Ids come
-  from `crypto.getRandomValues`, as `newCatalogId` does. A copy of a map (duplicate, import) gets a
-  new map id; its node and link ids may stay, since they are local to the map.
+  from `crypto.getRandomValues`, as `newCatalogId` does. A duplicate of a map gets a new map id;
+  its node and link ids may stay, since they are local to the map. Importing a map from another
+  repository is out of scope (§ 13).
 - Map ids are their own namespace: a map id may equal a catalog id or a process id without
   ambiguity, because every reference field says what it points at. The `map-` prefix makes it not
   happen in practice.
@@ -290,9 +359,10 @@ Verified by running 2.0.0-alpha.2: an archive with `maps/constructor.json` and
 ## 4. Reading rules
 
 - A map file that is not JSON, is not an object, lacks a required field of § 2.1, has a field of
-  the wrong type, whose `id` differs from its file name, or whose `formatVersion` is not `1`, is
-  **excluded and explained** in `problems` and **kept byte for byte** — never rewritten, never
-  deleted by a save.
+  the wrong type, whose `id` differs from its file name, whose `formatVersion` is not `1`, or
+  that is beyond a bound of § 2.1, is **excluded and explained** in `problems` and **kept byte for
+  byte** — never rewritten, never deleted by a save, on any save path (given the prerequisite of
+  § 9.3).
 - A fault inside one node or one link does **not** exclude the map. The item is reported by lint
   (§ 8.2), not drawn, and **kept in the file** in its place: a writer that saves the map writes
   the item back unchanged. This covers a missing or mistyped field, an unknown `kind`, a `target`
@@ -371,21 +441,36 @@ Today the app deletes a process after a confirmation that mentions its scenarios
 all; the engine's `deleteLilaProcess` (`packages/engine/src/project-fs/manage.ts`) refuses when
 another process calls the one being deleted.
 
-RM-01 § 3.4 refuses the deletion of a catalog object in use because a dangling `roleRef` is a
-defect. A process node without a target is a normal state (§ 2.2), so the rule for maps is
-lighter:
+**One rule, for the app and for agents alike** (RM-01 § 3.4):
 
-- **In the app**, the confirmation lists the map nodes that target the process. Confirming deletes
-  the process **and removes `target` from those nodes in the same operation**: they become
-  placeholders that keep their place, size and colour, and take the process's last name as their
-  `name` when they had none, so the box does not go blank. The app never leaves an unresolved
-  target behind on purpose. There is no "replace with another process" alternative in version 1.
-- **In the engine and for agents**, `deleteLilaProcess` refuses when a readable map targets the
-  process, naming each use as `<map id>/<node id>`, exactly as it refuses for callers today. There
-  is no override flag in version 1: detaching is done in the app (§ 12).
+- Deleting a process that a readable map targets is **refused** with `E-PROCESO-EN-USO` (engine
+  `LILA-PROCESS-IN-USE`) and the list of its uses, each as `<map id>/<node id>`, **unless the
+  caller passes `removeReferences`**. Nothing is written on a refusal.
+- With `removeReferences`, the process is deleted **and `target` is removed from those nodes in
+  the same write**: they become placeholders that keep their place, size and colour, and each
+  takes the process's last name as its `name` when it had none, so the box stays readable. No
+  unresolved target is left behind on purpose.
+- There is **no `replaceWith`** for processes: pointing every node at another process is not a
+  meaningful bulk operation on a drawing. The user re-targets the placeholders one by one.
+- **In the app**, the confirmation lists the nodes and *is* that option: confirming calls the
+  delete with `removeReferences`; cancelling changes nothing (§ 14, decision 3).
+- **`deleteLilaProcess`** — and through it `lila process delete` and the MCP `delete_process` —
+  gets the same option and the same code. So an agent can always delete a process that maps show,
+  without a map-writing tool.
 - Uses inside a map this build excluded (a newer `formatVersion`, a broken file) are not visible
   to it. Deleting the process leaves those targets unresolved, and the build that reads the map
   shows them so. This is RM-01 § 3.4's last rule, unchanged.
+
+Two things said honestly:
+
+- Today's refusal for callers in `deleteLilaProcess` is an **uncoded `Error`** with a localized
+  message (`manageProcessCalled`). `E-PROCESO-EN-USO` is the first stable code on that path; the
+  caller refusal keeps its text and may take the same code when it is next touched, which this
+  contract does not require.
+- RM-01 § 3.4 asks for "one undoable command". **Process delete in the app has no undo today**
+  (`borrarProceso`), so deleting with `removeReferences` is not undoable either: it is one
+  operation and one save, not one undoable command. This contract does not add an undo for
+  process delete; the confirmation says the nodes will become placeholders.
 
 ### 7.4 Deleting a map
 
@@ -406,11 +491,21 @@ contract every reference field has a named outcome:
 
 ### 8.1 File-level (`problems`, the map is excluded and kept)
 
+Checked in this order; the first that applies is the one reported.
+
 | Condition | `message` (after the file name) |
 | --- | --- |
 | Name outside the grammar (§ 3) | `the file name is not a map id (a-z, 0-9, -). Not loaded; kept as is.` |
 | Not JSON, or not an object | `the content is not a JSON object. Not loaded; kept as is.` |
-| A required field missing or of the wrong type | `"<field>" <what is wrong>. Not loaded; kept as is.` |
+| `formatVersion` missing or not a positive integer | `"formatVersion" must be a positive integer. Not loaded; kept as is.` |
+| `id` missing or outside the grammar | `"id" must match ^[a-z0-9][a-z0-9-]{0,63}$. Not loaded; kept as is.` |
+| `name` missing, not a string, or empty after trimming | `"name" must be a non-empty string. Not loaded; kept as is.` |
+| `description` present and not a string | `"description" must be a string. Not loaded; kept as is.` |
+| `revision` missing or not a positive integer | `"revision" must be a positive integer. Not loaded; kept as is.` |
+| `nodes` or `links` missing or not an array | `"nodes" must be an array. Not loaded; kept as is.` (or `"links"`) |
+| File larger than 2,097,152 bytes (not parsed) | `larger than 2097152 bytes. Not loaded; kept as is.` |
+| More than 2,000 nodes, or more than 4,000 links | `more than 2000 nodes. Not loaded; kept as is.` / `more than 4000 links. Not loaded; kept as is.` |
+| A coordinate or size beyond the bounds of § 2.1 | `a coordinate or size is outside the limits (1000000). Not loaded; kept as is.` |
 | `id` differs from the file name | `"id" must equal the file name. Not loaded; kept as is.` |
 | `formatVersion` greater than 1 | `map format version <n>; this version understands 1. Not loaded; kept as is.` |
 
@@ -419,14 +514,19 @@ contract every reference field has a named outcome:
 | Code | Condition | Effect and where it shows |
 | --- | --- | --- |
 | `W-MAPA-ELEMENTO` | A node or link with a missing or mistyped field, an unknown `kind`, a `target` without exactly one member, or an id that repeats an earlier one | Not drawn; kept in the file. Lint and the map's problem list. |
-| `W-MAPA-PROCESO-AUSENTE` | `target.process` matches no process of the manifest | The node is drawn **broken**: its own `name` or, without one, the id, with a marker. Kept as written. Lint, `mapIndex.unresolved`, the node, the text alternative. |
-| `W-MAPA-SUBMAPA-AUSENTE` | `target.map` matches no map this build loaded (missing, broken, or of a newer format) | As above. |
+| `W-MAPA-PROCESO-AUSENTE` | `target.process` matches no process of the manifest, or is a string outside the id grammar | The node is drawn **broken**: its own `name` or, without one, **the id of the missing target** (`process-h2b1ll1ng4c5`), with a marker. Kept as written. Lint, `mapIndex.unresolved`, the node, the text alternative. |
+| `W-MAPA-SUBMAPA-AUSENTE` | `target.map` matches no map this build loaded (missing, broken, of a newer format), or is a string outside the id grammar | As above, with the id of the missing map. |
 | `W-MAPA-CICLO` | `target.map` leads, through sub-map targets, back to the node's own map (a self-target included) | § 8.3. |
-| `W-MAPA-PADRE` | `parent` matches no node, is not a `group`, is the node itself, or the parent chain repeats | The node is treated as top-level; `parent` is kept as written. |
-| `W-MAPA-ENLACE` | `from` or `to` matches no node, is a `label`, or both are the same node | The link is not drawn; kept in the file. |
+| `W-MAPA-PADRE` | `parent` names no drawn node (a missing id, an item excluded by `W-MAPA-ELEMENTO`, the losing copy of a repeated id, a link), names a node that is not a `group`, names the node itself, or the node lies **on a parent cycle** | Reported on that node — on **every** node of a cycle. The node is drawn as a root: its `parent` is ignored and kept as written. A node below a cycle, not on it, keeps its parent and gets no warning. |
+| `W-MAPA-ENLACE` | `from` or `to` names no drawn node (as above), names a `label`, both name the same node, or the path rule of § 2.4 leaves nothing to draw | The link is not drawn; kept in the file. |
 
 - **Unresolved targets are kept and shown, never invented and never cleared by a reader** (RM-01
   § 3.4). The app offers to pick another process or to detach the node — only when the user asks.
+- **A broken node shows the missing target's id and nothing else readable, by design.** A targeted
+  node normally stores no `name` (§ 2.2), so once its target is gone — deleted by 2.0.0-alpha.2,
+  by a hand edit or by a merge — the map has no copy of what the box was called. Storing a copy
+  would bring back the stale names this format avoids. It is the reason a delete under this
+  contract never leaves that state: it detaches to a **named** placeholder (§ 7.3).
 - The app's own writers never create any of these states: a picker offers only existing processes
   and maps; a deleted node takes its links with it and re-parents or deletes its children in the
   same command.
@@ -479,26 +579,47 @@ archives and folders that hold `maps/<id>.json`; "read" means read in the code o
 - A hand-made `maps/` in a version 1 or 2 repository cannot resolve: those versions have no
   process ids, and each open assigns fresh ones (`asVersion3`). **Read.**
 - It never changes a process id of a version 3 repository, so editing around a map does not
-  silently retarget a node. **Read** (`asVersion3`, `version3ManifestOf`).
+  silently retarget a node. **Read** (`asVersion3`, `version3ManifestOf`). The reviewer of this
+  contract **ran** the cases: a rename keeps the id; deleting down to one process keeps version 3
+  and the id; a version 3 manifest without ids, or with a repeated one, is refused in both
+  containers (`LILA-MANIFEST`, `E-MANIFEST`).
 
-### 9.3 Where 2.0.0-alpha.2 drops a map from a copy
+### 9.3 Where 2.0.0-alpha.2 drops a map, and the prerequisite
 
-None of these edits inside a map, and none happens in a build of this contract, where a readable
-map travels in the document like the catalog. They are recorded because they are real:
+In 2.0.0-alpha.2 a map is a *kept entry*: bytes held beside the document (`LilaPreserved`), never
+inside it. Every save path that does not carry those bytes writes the repository **without its
+maps, silently**. None of them edits inside a map. All of them:
 
-- **Save as to the other container.** Folder → `.lila` writes an archive without `maps/`; `.lila`
-  → folder writes a folder without `maps/`. **Ran** (`writeLilaFile`, `writeProjectFolder`): the
-  folder reader does not collect kept entries, and the folder writer does not take them. The
-  source is intact; the copy is silently incomplete.
-- **The browser, after a reload.** Kept entries live in memory only (`conservadas` in
-  `apps/web/src/project.ts`) and the `localStorage` mirror holds the document alone; a save after
-  a reload writes the file without them. The app warns when it opens such a file
-  (`tomarAvisoRecuperacion`). **Read**; the engine half **ran** (`encodeLila(document, null)`).
+| Path | What happens | Verified |
+| --- | --- | --- |
+| *Save as*, folder → `.lila` | The archive has no `maps/`. The folder is untouched. | **Ran** (`readProjectFolder` → `writeLilaFile`): the folder reader collects no kept entries. |
+| *Save as*, `.lila` → folder | The folder has no `maps/`. The archive is untouched. | **Ran** (`readLilaFile` → `writeProjectFolder`): the folder writer takes no kept entries. |
+| *Save as*, folder → another folder | The new folder has no `maps/`. The first is untouched. | **Ran** (`writeProjectFolder` to a second folder): it writes what the document holds and copies nothing else. |
+| `writeLilaFile(file, document, { saveAs: true })` without `preserved`, **over the same `.lila`** | **The original is overwritten without its maps.** `writeLilaFileLocked` takes the existing archive's kept entries only when `saveAs` is not set. | **Ran** (before: manifest, model, `maps/map-a.json`; after: manifest, model). |
+| …which the desktop reaches after a restart, or after restoring `recovery.lila` | Kept entries are remembered in memory by project id (`keptEntries.ts`); after a restart or a recovery there are none, and a *Save as* onto the file the project came from **replaces the original**. | **Read** (`writeLilaKeeping`, `main.ts`); the engine call it makes **ran** (row above). |
+| A browser save after a reload | Kept entries live in memory only (`conservadas` in `apps/web/src/project.ts`); the `localStorage` mirror holds the document alone, and the file handle (`destino` in `BrowserStore.ts`) is gone too, so the save goes through the picker. **Picking the same file replaces the original without its maps.** The app warns when it opens such a file (`tomarAvisoRecuperacion`). | **Read**; the engine half **ran** (`encodeLila(document, null)` writes no `maps/`). |
 
-2.0.0-alpha.2 is not published, and these are losses from a copy, not corruption of a map, so the
-repository version stays 3 (§ 14, decision 5). They remain true, in builds of this contract, for
-a map that was **excluded** (broken, or a newer `formatVersion`), which travels as a kept entry:
-closing that gap belongs to RM-01 § 1.4, not to this contract (§ 15).
+A same-container save without *Save as* keeps every map byte for byte, in both containers (§ 9.1,
+ran).
+
+2.0.0-alpha.2 was never published. The only builds in the field are 1.0.x, which refuse version
+3 (§ 9.1), so **nothing in the field is affected**. That is why the repository version stays 3.
+It is also the only reason it can: RM-01 § 1.4 requires that "no reader that drops it can open the
+file", and 2.0.0-alpha.2 is a version 3 reader that drops it. Hence three normative rules:
+
+1. **Prerequisite: kept entries survive every save path.** The mechanism — kept entries, and the
+   original bytes of unchanged objects and maps, carried through folder ↔ `.lila`, folder →
+   folder, every *Save as* (same path or new), recovery and a browser reload — is **specified by
+   RM-04** (`docs/ATTACHMENTS.md`, its table of save paths and its engine surface), which needs
+   the same mechanism for attachment bytes. It is delivered as **its own engine issue, before any
+   map code**; slice E1 depends on it (§ 17).
+2. **A build that implements RM-02 must keep an excluded map** (a newer `formatVersion`, a broken
+   file, a name outside the grammar, a map beyond the bounds) **byte for byte on every path of the
+   table above**, and must write an unchanged map with the bytes it was read from on every one of
+   them. **This is false until the prerequisite ships**; §§ 1.3, 2.5, 4 and 10 state it as a
+   requirement, not as today's behaviour.
+3. **No build that reads version 3 is published until the prerequisite ships.** This binds the
+   whole 2.0 line, not only the map code.
 
 ### 9.4 Ids named like `Object.prototype` members
 
@@ -515,20 +636,23 @@ After this contract is implemented, these must be the same bytes as before it:
   folder, no manifest member and no version change. The frozen archives of
   `packages/engine/test/fixtures/released-lila/` keep round-tripping.
 - **A repository that holds maps, after open and save without touching a map**: every map file,
-  byte for byte (§ 2.5), and in the archive the same entry order 2.0.0-alpha.2 writes.
+  byte for byte (§ 2.5), and in the archive the same entry order 2.0.0-alpha.2 writes. This holds
+  on every save path of § 9.3 once its prerequisite ships.
 - **The process document** (Word and HTML, `buildProcessDocument` in
   `packages/engine/src/process-document.ts`), for every process, whether or not maps exist or
   target it. The map is not part of the process document (§ 11).
 - **RACI** CSV and XLSX, the per-role report, results (`*.result.json`, the results exports), the
   event log, the diagram exports of a process (`exportDiagram`, the app's SVG/PNG/PDF), and
   `renderSvg` of a BPMN.
-- **`usageIndex`, `lintCatalog`, `processTree` and `raciMatrix`** for the same document with and
-  without maps. Maps add `mapIndex` and `lintMaps`; they change no existing function's output.
+- **`usageIndex`, `lintCatalog` and `processTree`** for the same document with and without maps,
+  and **`raciMatrix`** for each of its processes (it takes one process, not the repository). Maps add `mapIndex` and `lintMaps`; they change no existing function's output.
 - **Every CLI command and MCP tool that writes** — `patch_scenario`, `run_simulation` with
   `saveRun`, `create_process`, `edit_process`, `annotate_element`, `import_scenario_sheet`,
   `rename_process`, the scenario rename and delete, the catalog tools — must leave every `maps/`
-  entry byte for byte. The one deliberate change: `delete_process` and `lila process delete` now
-  refuse a process a map targets (§ 7.3); when no map targets it, their output is unchanged.
+  entry byte for byte. The one deliberate change: `delete_process` and `lila process delete` refuse
+  a process a map targets with `E-PROCESO-EN-USO` unless `removeReferences` is passed, and then
+  rewrite the maps that targeted it (§ 7.3); when no map targets the process, their output and
+  every `maps/` entry are unchanged.
 - **`lila validate` and `get_project`** print what they print today for a repository without
   maps.
 
@@ -620,6 +744,8 @@ createMap(document, { name }): MapOperationResult;
 updateMap(document, map: MapDocument, baseRevision: number): MapOperationResult;  // E-REVISION
 deleteMap(document, id, { removeReferences?: boolean }): MapOperationResult;      // E-MAPA-EN-USO
 detachProcess(document, processId): ProjectDocument; // § 7.3: targets removed, names filled in
+// deleteLilaProcess({ file, process, removeReferences?: boolean }): E-PROCESO-EN-USO without it
+MAP_PALETTE: Readonly<Record<string, { fill; stroke; strokeDark; text }>>;        // § 2.6
 // MapOperationResult = { document, change: { wouldUpgrade: boolean } }, as CatalogOperationResult
 
 mapIndex(document): MapIndex;            // § 7.1
@@ -632,12 +758,14 @@ renderMapSvg(document, mapId, { look?: 'paper' | 'theme'; colors? }): string;   
   `writeProjectFolder` (`projectIO.ts`) read and write `maps/<id>.json`; an excluded map stays a
   kept entry. `formatVersionOf` answers 3 when `maps` is not empty. The desktop watcher counts
   `maps/` as project files (`relevantProjectFile` in `apps/desktop/src/projectWatcher.ts`).
-- **`deleteLilaProcess`** gains the refusal of § 7.3.
+- **`deleteLilaProcess`** gains the refusal and the `removeReferences` option of § 7.3
+  (`LILA-PROCESS-IN-USE` → `E-PROCESO-EN-USO` in the explicit map of `lilaFile.ts`), and the CLI
+  and MCP pass the option through.
 - **`lila validate` and the MCP `validate`** may append `lintMaps` warnings the way they append
   catalog warnings today (`lilaCatalogWarnings` in `cli-shared.ts`). It is read-only and small,
   and optional for the first delivery; when it is absent their output is unchanged (§ 10).
 - **Out of the engine surface for now:** CLI commands and MCP tools that create, edit or delete
-  maps, and `lila export map`. A read-only `list maps`/`export map` is trivial once `mapIndex` and
+  maps (other than the detaching of § 7.3), and `lila export map`. A read-only `list maps`/`export map` is trivial once `mapIndex` and
   `renderMapSvg` exist and may ride with them; writing tools wait until the editor has settled
   what an edit is.
 
@@ -661,6 +789,9 @@ renderMapSvg(document, mapId, { look?: 'paper' | 'theme'; colors? }): string;   
   synchronisation, § 16): in Lila the process is the object.
 - Maps in the Word/HTML process document, in the phone viewer, and in the CLI and MCP beyond the
   read-only lint (§§ 11, 12) — later, not never.
+- Importing a map from another repository, alone or with its processes. RM-01 § 3.5 gives every
+  imported process a new process id, so an import would have to rewrite `target.process` and
+  `target.map`; no such import exists today and none is specified here.
 - Importing or exporting a map in another tool's format (ADONIS, ARIS, Visio, BPMN).
 - A performance budget of its own: a map is expected to hold tens of nodes; the editor must stay
   interactive at 500 nodes, a target to measure with the fixtures of RM-01 § 9.
@@ -675,14 +806,17 @@ Each has a recommended default, and the contract is written with it, so nothing 
 2. **Categories.** A fixed optional tag on groups — `management`, `core`, `support` (default) — or
    free text? Default: the fixed three plus untagged free groups; the group's `name` says anything
    else.
-3. **Deleting a process that a map shows.** Confirm and turn its nodes into placeholders
-   (default), or refuse until the user detaches them by hand? Default: confirm and detach — a
-   placeholder is a legitimate box, and refusing would make a map an obstacle to housekeeping.
+3. **Deleting a process that a map shows.** Confirm and detach (default) — the confirmation lists
+   the nodes and, on yes, deletes with `removeReferences`, turning them into named placeholders —
+   or always refuse until the user detaches each node by hand? Default: confirm and detach. Either
+   way the rule is the same for the app and for agents (§ 7.3); the choice is only whether the
+   app offers the option.
 4. **A "home" map.** None stored; the app opens the first root map by name (default), or a stored
    pointer? Default: none — a pointer belongs in the manifest, which every edit touches.
-5. **Repository version.** Stay at 3 although 2.0.0-alpha.2 drops maps from a *Save as* to the
-   other container and from a browser save after a reload (§ 9.3)? Default: stay — alpha.2 is not
-   published, and neither path corrupts a map or the original.
+5. **Publishing.** The repository version stays 3 (settled). The consequence needs the owner's
+   eye: 2.0.0-alpha.2 drops maps on the save paths of § 9.3, two of which overwrite the original
+   file, so **no build that reads version 3 may be published until kept entries survive every
+   save path**. Default: accept that gate for the whole 2.0 line.
 6. **Links.** One kind, the directed `flow` (default), or also an undirected association? Default:
    one kind.
 7. **The phone viewer.** Later (default), or part of the first delivery? Default: later; the
@@ -706,7 +840,7 @@ React Flow, elkjs or dagre is installed. The whole editor is one lazily loaded c
 
 | | (a) diagram-js directly | (b) hand-written SVG + React | (c) React Flow (new dependency) | (d) a BPMN diagram, abused |
 | --- | --- | --- | --- | --- |
-| New dependency | None installed; one line to declare `diagram-js` in `apps/web/package.json` | None | `@xyflow/react` and its own dependencies; exporting needs a second one | None |
+| New dependency | None installed; two lines to declare `diagram-js` and `diagram-js-direct-editing` in `apps/web/package.json` | None | `@xyflow/react` and its own dependencies; exporting needs a second one | None |
 | Licence | MIT, no watermark | — | MIT | bpmn-js's, as today |
 | Bundle | No new library code of note: the core is already shipped | Only what is written | New code, size **not measured here** | None |
 | Pan, zoom, select, move, resize, connect, bend points | Provided as modules | To write | Provided | Provided |
@@ -745,10 +879,14 @@ S: up to a day; M: a few days; L: a week or more. Estimates, not measurements.
 
 | Piece | Size | Notes |
 | --- | --- | --- |
-| Engine: format, read/serialise, codec in archive and folder, `formatVersionOf`, watcher | M | No UI. `lila.ts`, `projectIO.ts`. |
+| **Prerequisite: kept entries survive every save path** (§ 9.3) | M | Specified and sized by RM-04; its own engine issue, before everything below. |
+| Engine: format, read/serialise (order-preserving), codec in archive and folder, `formatVersionOf`, watcher | M | No UI. `lila.ts`, `projectIO.ts`. |
+| Engine: the palette table of § 2.6 | S | New in the engine; the app's `COLORES` can then read from it. |
 | Engine: `mapIndex`, `lintMaps`, operations, `deleteLilaProcess` refusal | M | |
 | Engine: `renderMapSvg`, `mapOutline` | M | Text measuring is the estimate `render-svg.ts` already uses. |
-| Declare `diagram-js` as a direct dependency at the version bpmn-js resolves | S | Two copies in the bundle if the versions drift: pin it and test it. |
+| Declare `diagram-js` and `diagram-js-direct-editing` as direct dependencies at the versions bpmn-js resolves | S | Two copies in the bundle if the versions drift: pin them and test it. |
+| Process ids assigned in memory when a process is created | S | § 15.2, item 9. `App.tsx`. |
+| Desktop native menu when a map is on the canvas | S | § 15.2, item 12. `bridge.ts`, `main.ts`, `menu.ts`. |
 | Map canvas: a diagram-js instance with move, resize, connect, bend points, selection, zoom, keyboard, direct editing of names, minimap | M | No moddle: elements are built from the JSON. |
 | Custom renderer (three kinds, links, theme tokens, palette, broken marker) and theme repaint | S–M | Three `BaseRenderer` subclasses exist to copy from. |
 | JSON ↔ canvas import and export with stable order and unknown fields preserved | M | The piece with no precedent in the app: bpmn-js does this through moddle. |
@@ -780,18 +918,47 @@ Mechanisms this contract needs that do not exist today:
 5. **JSON-backed diagram-js modelling (M).** Everything the app knows about diagram-js goes
    through bpmn-js and moddle. A canvas whose source of truth is a JSON document needs its own
    importer, its own updater from commands to JSON, and its own rules.
-6. **`diagram-js` as a declared dependency (S).** It is imported today without being declared.
-7. **Kept entries do not survive a change of container or a browser reload** (§ 9.3). This
-   contract does not need it for readable maps. It matters for a map this build excluded, and it
-   is RM-01's promise (§ 1.4), not kept today: named here, sized M, owned there.
+6. **`diagram-js` as a declared dependency (S).** It is imported today without being declared
+   (see also item 11).
+7. **Kept entries do not survive every save path (M) — a prerequisite, not a footnote.** § 9.3
+   lists the paths; two overwrite the original. This contract needs it closed for excluded maps
+   and for the original bytes of unchanged maps. RM-04 specifies and sizes the mechanism (it needs
+   it for attachment bytes); it ships as its own engine issue before any map code, and no build
+   that reads version 3 is published before it.
 8. **Undo across views.** Each open of a process creates a new modeler, so its undo history ends
    when the user switches tabs. A map canvas will behave the same unless something new is built;
-   this contract does not ask for more. The detaching of § 7.3 and § 7.4 is exactly as undoable as
-   deleting a process is today, which is: not.
+   this contract does not ask for more. Deleting a process or a map with `removeReferences`
+   (§§ 7.3, 7.4) is exactly as undoable as deleting a process is today, which is: not.
+9. **A process created in the session has no process id (S).** In 2.0.0-alpha.2 ids are assigned
+   when the document is snapshotted for a save, from a cache keyed by **slug** (`idsDeProceso` in
+   `App.tsx`); until then a new process has no `id` in the app's state. The target picker writes
+   an id, so it cannot offer a process created since the last save. Ids must be assigned in memory
+   when a process is created or imported (`newProcessId`) and held with the process, not looked up
+   by slug.
+10. **A palette in the engine (S).** § 2.6's table does not exist outside `apps/web`: `COLORES`
+    has Spanish ids, is never persisted and cannot be imported by `renderMapSvg`. The engine gets
+    the table; the token names are fixed by this contract.
+11. **`diagram-js-direct-editing` as a declared dependency (S).** Editing a name in place needs it.
+    It is a dependency of bpmn-js (`^3.5.1`), not part of diagram-js, and is undeclared in
+    `apps/web` like diagram-js itself: two lines, not one.
+12. **The desktop's native menu does not know what is on the canvas (S).** `apps/desktop/src/menu.ts`
+    enables its entries from a `MenuState` of three booleans (`catalog`, `loose`, `undoCatalog`)
+    that the renderer reports over `lila:setMenuState` (#742). With a map on the canvas, the
+    entries that act on a BPMN process — export of the diagram, the process document, Simulate,
+    the BPMN edit commands — must be off or re-pointed. **The channel suffices; no new IPC channel
+    is needed.** What must change is its payload: `MenuState` (`bridge.ts`) gains a member that
+    says a map is shown, the strict validator of the handler in `main.ts` (which today drops any
+    state that is not exactly those three booleans) accepts it, and `menu.ts` reads it.
+13. **Order-preserving reading of unknown fields (S).** § 2.5 asks that unknown fields keep their
+    order whatever their names; `JSON.parse` into plain objects reorders integer-like keys. The
+    map reader needs an ordered representation for unknown members. The catalog's reader has the
+    same latent gap for RM-01 § 2.1; this contract only requires it for maps.
 
-**Not needed:** no new IPC channel (the whole `ProjectDocument` already crosses `lila:readProject`
-and `lila:writeProject`, and `requireProjectDocument` does not strip unknown members), no
-IndexedDB (maps are small JSON and fit the mirror), no new dependency in the lockfile.
+**Not needed:** no new IPC *channel* (the whole `ProjectDocument` already crosses
+`lila:readProject` and `lila:writeProject`, `requireProjectDocument` does not strip unknown
+members, and `lila:setMenuState` carries the menu state — item 12 changes its payload), no
+IndexedDB for maps themselves (they are small JSON and fit the mirror; what the prerequisite of
+item 7 needs is RM-04's to say), no new package in the lockfile.
 
 ## 16. ADONIS evidence
 
@@ -816,7 +983,7 @@ parity.
 | *View Process Hierarchy*: path to the top-level model, "Also referenced in" | motoo-00000 (from a summary of the page); the hierarchy widget in [igh-000000](https://docs.boc-group.com/adonis/en/docs/19.1/user_manual/igh-000000/) | Documented | The derived process tree, which already exists, beside the map (§ 6); "used in" lists map nodes (§ 7). |
 | Export of a model as PNG, JPEG or SVG; PDF print; reports that include the model graphic | [pubwc-000000](https://docs.boc-group.com/adonis/en/docs/19.1/user_manual/pubwc-000000/) | Documented | SVG, PNG and print (§ 11). **Differs:** no JPEG, no dpi choice; maps in a report are later. |
 | Valid and broken references, shown per object; models using a repository object | [usa-000000](https://docs.boc-group.com/adonis/en/docs/19.1/user_manual/usa-000000/) | Documented | `mapIndex`, unresolved targets drawn broken (§§ 7, 8). |
-| Deleting a used object warns, and can be forced | [mamoo-00000](https://docs.boc-group.com/adonis/en/docs/19.1/user_manual/mamoo-00000/) (from a summary of the page) | Documented | **Differs:** the app detaches the nodes in the same operation and never leaves a broken target on purpose (§ 7.3). |
+| Deleting a used object warns, and can be forced | [mamoo-00000](https://docs.boc-group.com/adonis/en/docs/19.1/user_manual/mamoo-00000/) (from a summary of the page) | Documented | **Differs:** refused with `E-PROCESO-EN-USO` unless the caller asks to detach; detaching turns the nodes into named placeholders in the same write and never leaves a broken target on purpose (§ 7.3). |
 | Release workflow covering Process Landscapes | [ADONIS capability research](research/ADONIS-CAPABILITIES.md) (rwf-000000, read on 2026-10-15, not reopened) | Documented | Out (§ 13). |
 
 Not found in the pages read, and therefore not claimed: the notation of a landscape (shapes,
@@ -830,10 +997,11 @@ in parallel with the whole web series.
 
 | Slice | Content | Depends on | Parallel with |
 | --- | --- | --- | --- |
-| **E1** Engine format | Types, `readMap`/`serializeMap`, codec in archive and folder, `formatVersionOf`, watcher, the round-trip acceptance of § 10 | — | W0 |
-| **E2** Engine validation and index | `lintMaps`, `mapIndex`, operations, `deleteLilaProcess` refusal, optional lint in `validate` | E1 | E3, W1 |
+| **E0** Prerequisite (not a map slice) | Kept entries survive every save path (§ 9.3); specified by RM-04, its own engine issue | — | W0 |
+| **E1** Engine format | Types, `readMap`/`serializeMap`, the palette table, codec in archive and folder, `formatVersionOf`, watcher, the round-trip acceptance of § 10 on every path of § 9.3 | **E0** | W0 |
+| **E2** Engine validation and index | `lintMaps`, `mapIndex`, operations, `deleteLilaProcess` with `removeReferences` and `E-PROCESO-EN-USO` (engine, CLI, MCP), optional lint in `validate` | E1 | E3, W1 |
 | **E3** Engine rendering | `renderMapSvg`, `mapOutline` | E1 | E2, W1 |
-| **W0** App shell | "A process or a map on the canvas" in `App.tsx`, with an empty map view; no editor yet | — | E1 |
+| **W0** App shell | "A process or a map on the canvas" in `App.tsx`, with an empty map view; process ids assigned at creation; the desktop menu state; no editor yet | — | E0, E1 |
 | **W1** Editor | The diagram-js canvas, renderer, import/export, rules, palette, node panel, undo, minimap | E1, W0 | E2, E3 |
 | **W2** Maps in the repository | Explorer entries, create/rename/delete, the version 3 confirmation, delete with detaching | E2, W0 | W1 |
 | **W3** Navigation | Activation, back to the map, "used in", text alternative | E2, E3, W1 | W4 |
