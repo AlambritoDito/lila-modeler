@@ -36,10 +36,11 @@ describe('CSV RFC 4180 (LILA-046)', () => {
           ['\tTab', '\rCR'],
           ['=HYPERLINK("http://x","y")', 'a=b'],
           [-2, 0],
+          ['-000001-12-31T23:00:00.000Z', '+010000-01-01T00:00:00.000Z'],
         ],
       ),
     ).toBe(
-      `'=Header,x\r\n'=SUM(A1:A9),'+1\r\n'-2,'@cmd\r\n'\tTab,"'\rCR"\r\n"'=HYPERLINK(""http://x"",""y"")",a=b\r\n-2,0\r\n`,
+      `'=Header,x\r\n'=SUM(A1:A9),'+1\r\n'-2,'@cmd\r\n'\tTab,"'\rCR"\r\n"'=HYPERLINK(""http://x"",""y"")",a=b\r\n-2,0\r\n-000001-12-31T23:00:00.000Z,+010000-01-01T00:00:00.000Z\r\n`,
     );
   });
 });
