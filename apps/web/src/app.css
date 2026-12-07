@@ -3218,10 +3218,16 @@ p.catalogo-detalle { padding: calc(20px * var(--espacio, 1)) 24px; }
 .catalogo-adopcion h3 { font-size: 1em; margin: 0; }
 .catalogo-lista .catalogo-usos li { align-items: baseline; display: flex; gap: 6px; }
 .catalogo-lista .catalogo-usos .adoptar { flex: none; }
+/* #736: the units tree, indented by level; a unit a cycle is broken at carries a mark and a note. */
+.catalogo-arbol li { padding-left: calc(var(--nivel, 0) * 14px); }
+.catalogo-arbol .roles { color: var(--fg-muted); flex: none; font-size: 11px; margin-left: auto; }
+.catalogo-arbol .ciclo { border: 1px solid var(--status-warning); border-radius: 3px; color: var(--status-warning); flex: none; font-size: 11px; padding: 0 4px; }
+.catalogo-arbol .catalogo-aviso { display: block; padding: 0 8px 4px; }
 /* #94: the RACI view, a catalog-styled dialog with a table. */
 .raci-alcance { border: none; display: flex; gap: 12px; margin: 0; padding: 0; }
 .raci-alcance legend { float: left; margin-right: 4px; color: var(--fg-muted); }
 .raci-alcance label { align-items: center; display: flex; gap: 4px; }
+.raci-unidad { align-items: center; display: flex; gap: 4px; }
 .raci-cuerpo { flex: 1 1 auto; min-height: 0; overflow: auto; padding: calc(12px * var(--espacio, 1)) 16px; }
 .raci-cuerpo > p { margin: 0 0 8px; padding: 0; border: none; }
 .raci-tabla { border-collapse: collapse; width: 100%; }

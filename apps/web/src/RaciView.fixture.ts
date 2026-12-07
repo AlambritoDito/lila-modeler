@@ -40,6 +40,12 @@ export const HOTEL_CATALOG: readonly CatalogObject[] = [
   { type: 'unit', id: FINANCE, name: 'Finance', revision: 1 },
 ];
 
+/**
+ * #736: the Hotel catalog with a `parentRef` cycle written by hand — `Operations`'s parent is
+ * `Reception desk`, which is under it. The engine refuses this on write since #749; a file may still hold it.
+ */
+export const HOTEL_CYCLIC_CATALOG: readonly CatalogObject[] = HOTEL_CATALOG.map((o) => (o.id === OPERATIONS ? { ...o, parentRef: RECEPTION_DESK } : o));
+
 /** One activity of a process, in flow order: a task with its `[type, roleRef]` pairs, or a call activity. */
 type Step =
   | { readonly id: string; readonly name: string; readonly raci: readonly (readonly [string, string])[] }

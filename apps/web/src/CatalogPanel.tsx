@@ -21,7 +21,7 @@
 import { CATALOG_TYPES, catalogKey, isKnownCatalogType, type CatalogAttribute, type CatalogFields, type CatalogObject, type CatalogUse, type KnownCatalogType, type ProcessUse } from '@lila-modeler/engine/project';
 import { useEffect, useId, useRef, useState } from 'react';
 import { adoptionPlaces, adoptionRewrites, type DeleteChoice } from './catalogDelete';
-import { groupCatalog, isProcessUse, repeatsName, unitDescendants, usesOf, type CatalogIndexState } from './catalogo';
+import { groupCatalog, isProcessUse, repeatsName, unitDescendants, unitRows, usesOf, type CatalogIndexState } from './catalogo';
 import { useStrings } from './i18n';
 import { SelectorCatalogo, type CatalogoPanel } from './SelectorCatalogo';
 
@@ -389,6 +389,21 @@ export function CatalogPanel({ catalogo, indice, procesos, actualizar, eliminar,
     );
   }
 
+  /** An object of the list: selecting it shows its details. */
+  const botonObjeto = (objeto: CatalogObject, extra?: React.ReactNode, nota?: string): React.JSX.Element => (
+    <button
+      type="button"
+      className="catalogo-objeto"
+      aria-describedby={nota}
+      aria-current={catalogKey(objeto) === seleccion ? 'true' : undefined}
+      onClick={() => { elegir(catalogKey(objeto)); setAtributoNombre(''); setAtributoValor(''); }}
+    >
+      <span className="nombre">{objeto.name}</span>
+      {extra}
+      <span className="conteo">{conteo(objeto)}</span>
+    </button>
+  );
+
   const sinResolver = typeof indice === 'string' ? indice : indice.unresolved;
   return (
     <dialog
@@ -438,21 +453,22 @@ export function CatalogPanel({ catalogo, indice, procesos, actualizar, eliminar,
               <h3 id={`${base}-g-${grupo.type}`}>{isKnownCatalogType(grupo.type) ? P.tipos[grupo.type] : grupo.type}</h3>
               {grupo.objects.length === 0
                 ? <p className="catalogo-vacio">{P.vacio}</p>
-                : <ul>
-                  {grupo.objects.map((objeto) => (
-                    <li key={objeto.id}>
-                      <button
-                        type="button"
-                        className="catalogo-objeto"
-                        aria-current={catalogKey(objeto) === seleccion ? 'true' : undefined}
-                        onClick={() => { elegir(catalogKey(objeto)); setAtributoNombre(''); setAtributoValor(''); }}
-                      >
-                        <span className="nombre">{objeto.name}</span>
-                        <span className="conteo">{conteo(objeto)}</span>
-                      </button>
-                    </li>
-                  ))}
-                </ul>}
+                : grupo.type === 'unit' && consulta.trim() === ''
+                  // #736: the units as a tree; a search falls back to the flat list.
+                  ? <ul className="catalogo-arbol">
+                    {unitRows(objetos).map(({ unit, level, roles, cycleWith }, i) => (
+                      <li key={unit.id} aria-level={level} style={{ '--nivel': level - 1 } as React.CSSProperties}>
+                        {botonObjeto(unit, <>
+                          <span className="roles">{P.roles(roles)}</span>
+                          {cycleWith !== undefined && <span className="ciclo">{P.ciclo}</span>}
+                        </>, cycleWith !== undefined ? `${base}-ciclo-${i}` : undefined)}
+                        {cycleWith !== undefined && <small className="catalogo-aviso" id={`${base}-ciclo-${i}`}>{P.cicloNota(unit.name, cycleWith.name)}</small>}
+                      </li>
+                    ))}
+                  </ul>
+                  : <ul>
+                    {grupo.objects.map((objeto) => <li key={objeto.id}>{botonObjeto(objeto)}</li>)}
+                  </ul>}
             </section>
           ))}
           {/* Only a repository with a catalog has anything to resolve against (RM-01 § 3.4). */}

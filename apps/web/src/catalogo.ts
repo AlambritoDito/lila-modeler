@@ -14,10 +14,12 @@ import {
   catalogKey,
   isKnownCatalogType,
   REFERENCE_FIELDS,
+  unitTree,
   usageIndex,
   type CatalogObject,
   type CatalogUse,
   type ProcessUse,
+  type UnitNode,
   type UnresolvedReference,
 } from '@lila-modeler/engine/project';
 
@@ -77,6 +79,37 @@ export function unitDescendants(catalog: readonly CatalogObject[], id: string): 
     }
   }
   return under;
+}
+
+/** One unit as the units tree lists it (#736): depth first, each child under its parent. */
+export interface UnitRow {
+  readonly unit: CatalogObject;
+  /** 1 for a root. */
+  readonly level: number;
+  /** The roles whose `unitRef` is this unit (its own, not its descendants'). */
+  readonly roles: number;
+  /**
+   * Set on the unit a `parentRef` cycle from a hand-edited file is shown broken at (RM-01 § 2.2):
+   * the unit its own `parentRef` names, listed under it. Nothing is rewritten.
+   */
+  readonly cycleWith?: CatalogObject;
+}
+
+/** The units of `catalog` as rows of the engine's `unitTree`: every unit once, a cycle broken. */
+export function unitRows(catalog: readonly CatalogObject[]): UnitRow[] {
+  const units = new Map(catalog.filter((o) => o.type === 'unit').map((u) => [u.id, u]));
+  const roles = new Map<string, number>();
+  for (const o of catalog) {
+    if (o.type === 'role' && typeof o.unitRef === 'string') roles.set(o.unitRef, (roles.get(o.unitRef) ?? 0) + 1);
+  }
+  const rows: UnitRow[] = [];
+  const walk = (node: UnitNode, level: number): void => {
+    const cycleWith = node.cycle === true && typeof node.unit.parentRef === 'string' ? units.get(node.unit.parentRef) : undefined;
+    rows.push({ unit: node.unit, level, roles: roles.get(node.unit.id) ?? 0, ...(cycleWith !== undefined ? { cycleWith } : {}) });
+    for (const child of node.children) walk(child, level + 1);
+  };
+  for (const root of unitTree(catalog)) walk(root, 1);
+  return rows;
 }
 
 /** A process as the index reads it: its slug, its process id when it has one, and its BPMN. */

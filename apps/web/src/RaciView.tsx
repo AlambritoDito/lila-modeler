@@ -7,10 +7,12 @@
  * traps the focus and closes on Esc, and closing puts the focus back where it was. The data is the
  * engine's `raciView` (#731) over the document `leer` gives — the canvas process read live, the
  * others as stored — so each process's cells are its `raciMatrix`. The exports are
- * `raciViewCsv`/`raciViewWorkbook` of the view shown.
+ * `raciViewCsv`/`raciViewWorkbook` of the view shown. The filter by unit (#736) is `raciView`'s
+ * `unit`: the roles of that unit and of the units under it.
  */
 import { formatVersionOf, raciView, raciViewCsv, raciViewWorkbook, type ProjectDocument, type RaciView as Vista } from '@lila-modeler/engine/project';
 import { useEffect, useId, useRef, useState } from 'react';
+import { unitRows } from './catalogo';
 import { useLocale, useStrings } from './i18n';
 
 export type AlcanceRaci = 'proceso' | 'todos';
@@ -37,6 +39,8 @@ export function RaciView({ leer, mostrarIds, onExportar, onIr, onCerrar }: Props
   const previo = useRef(document.activeElement as HTMLElement | null);
   const base = useId();
   const [alcance, setAlcance] = useState<AlcanceRaci>('proceso');
+  /** #736: the unit whose roles (its own and its descendants') are kept; `''` keeps every role. */
+  const [unidad, setUnidad] = useState('');
   const [leido, setLeido] = useState<{ readonly documento: ProjectDocument; readonly enLienzo: string } | null>(null);
   const [vista, setVista] = useState<Vista | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -53,10 +57,10 @@ export function RaciView({ leer, mostrarIds, onExportar, onIr, onCerrar }: Props
     if (leido === null) return undefined;
     let vigente = true;
     setVista(null);
-    raciView(leido.documento, { locale, ...(alcance === 'proceso' ? { processes: [leido.enLienzo] } : {}) })
+    raciView(leido.documento, { locale, ...(alcance === 'proceso' ? { processes: [leido.enLienzo] } : {}), ...(unidad !== '' ? { unit: unidad } : {}) })
       .then((v) => { if (vigente) setVista(v); }, (e: unknown) => { if (vigente) setError(e instanceof Error ? e.message : String(e)); });
     return () => { vigente = false; };
-  }, [leido, alcance, locale]);
+  }, [leido, alcance, unidad, locale]);
 
   /**
    * Closes and puts the focus back where it was. Opened from the File menu, that was an entry the
@@ -73,8 +77,9 @@ export function RaciView({ leer, mostrarIds, onExportar, onIr, onCerrar }: Props
   const conCatalogo = leido !== null && formatVersionOf(leido.documento) === 3;
   const cabecera = (rol: Vista['roles'][number]): string => rol.name ?? (conCatalogo ? S.catalogo.noEnCatalogo(rol.id) : rol.id);
   const filas = vista?.processes.reduce((n, p) => n + p.matrix.rows.length, 0) ?? 0;
-  // In repository order, as `raciView` lists them.
-  const grupos = vista?.processes ?? [];
+  // In repository order, as `raciView` lists them; a process left without a row (a unit filter) is not an empty group.
+  const grupos = vista?.processes.filter((p) => p.matrix.rows.length > 0) ?? [];
+  const unidades = leido === null ? [] : unitRows(leido.documento.catalog ?? []);
 
   return (
     <dialog
@@ -91,6 +96,14 @@ export function RaciView({ leer, mostrarIds, onExportar, onIr, onCerrar }: Props
           <label><input ref={primero} type="radio" name={`${base}-alcance`} checked={alcance === 'proceso'} onChange={() => setAlcance('proceso')} />{R.esteProceso}</label>
           <label><input type="radio" name={`${base}-alcance`} checked={alcance === 'todos'} onChange={() => setAlcance('todos')} />{R.todos}</label>
         </fieldset>
+        {unidades.length > 0 && <label className="raci-unidad">
+          {R.unidad}
+          <select value={unidad} onChange={(e) => setUnidad(e.target.value)}>
+            <option value="">{R.todasUnidades}</option>
+            {/* Indented as the catalog panel's tree. */}
+            {unidades.map(({ unit, level }) => <option key={unit.id} value={unit.id}>{'\u00a0\u00a0'.repeat(level - 1) + unit.name}</option>)}
+          </select>
+        </label>}
         <button type="button" className="boton" disabled={vista === null} onClick={() => vista !== null && onExportar('csv', raciViewCsv(vista, locale))}>{R.exportarCsv}</button>
         <button type="button" className="boton" disabled={vista === null} onClick={() => vista !== null && onExportar('xlsx', raciViewWorkbook(vista, locale))}>{R.exportarXlsx}</button>
         <button type="button" className="boton" onClick={cerrar}>{R.cerrar}</button>
