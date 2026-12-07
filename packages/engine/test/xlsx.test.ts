@@ -134,6 +134,14 @@ describe('minimal OOXML writer', () => {
     expect(escapeXml('ab\tc')).toBe('ab\tc');
   });
 
+  test('drops U+FFFE, U+FFFF and lone surrogates; keeps a surrogate pair (#744)', () => {
+    expect(escapeXml('a￾b￿c\uD800d\uDC00e\u{1F415}')).toBe('abcde\u{1F415}');
+    const files = parts(workbook([{ headers: ['h￾'], name: 'S￿', rows: [['x￾y￿']] }]));
+    expect(sheetNames(files['xl/workbook.xml'] ?? '')).toEqual(['S']);
+    expect(sheetRows(files['xl/worksheets/sheet1.xml'] ?? '')).toEqual([['h'], ['xy']]);
+    for (const part of Object.values(files)) expect(part).not.toMatch(/[￾￿]/);
+  });
+
   test('a sheet with dangerous text survives the round trip verbatim', () => {
     const nasty = 'R&D <tag> "quoted" & \'apos\'';
     const bytes = workbook([{ headers: ['h'], name: `${'n'.repeat(40)}`, rows: [[nasty], [1.5], [true]] }]);
