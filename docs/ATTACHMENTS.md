@@ -1,0 +1,1021 @@
+# Attachments (RM-04): file bytes inside a repository
+
+> Read this in: [Español](es/ATTACHMENTS.md).
+
+**Status:** proposed on 2026-12-07 (ADR-036); the contract for the attachments work of the
+organizational plan. **Nothing in this document is implemented unless it says "today".** It turns
+§ 1.2, § 1.5, § 5 and § 6 of [the repository contract](REPOSITORY_CONTRACT.md) (RM-01) into something
+that can be built on the code as it is in 2.0.0-alpha.2, where lot A1 did not build RM-01's storage
+design (no change-set store, no IndexedDB working copy). § 22 says which sentences of RM-01 stand
+and which change. The sibling contracts are maps (RM-02, ADR-034, `docs/MAPS_FORMAT.md`) and
+catalog types (RM-03, ADR-035, `docs/CATALOG_TYPES.md`); this one owns the mechanics of file bytes
+and nothing of theirs.
+
+The words **must**, **must not** and **may** are normative. "The app" means the web app and the
+desktop app alike; "the engine" means `@lila-modeler/engine` (and through it the CLI and the MCP
+server). "Today" means `origin/lote/a1-v2` at 2.0.0-alpha.2; "1.0.x" means 1.0.2 on `origin/main`.
+Claims marked **(ran)** were checked by running the built engine of that build on hand-made
+archives and folders; claims marked **(read)** come from reading the code named beside them.
+
+## 1. What an attachment is
+
+- An attachment is **the bytes of one file, owned by one `document` object** of the catalog. Only
+  `document` objects carry bytes (orchestrator decision 2). A role, a system, a risk, a control, a
+  process, a BPMN element or a map that needs a file refers to a `document` object by its id; none
+  of them ever names an `attachments/` entry.
+- **One attachment per document** (RM-01 § 6 stands). A document with several files is several
+  document objects. This is also what ADONIS documents: one "Referenced document" per Document
+  object (§ 17). The field name `attachments` (plural) is reserved on `document` objects so a later
+  contract can add a list without colliding.
+- A document without an attachment is metadata only, or a `url`. `url` and `attachment` may both be
+  present: the link is where the living document is, the attachment is the copy that travels.
+- The bytes live in one entry, `attachments/<sha256>[.<ext>]`, content-addressed and immutable
+  (§ 2.2). The document's `attachment` field holds the metadata (§ 2.1).
+- An attachment makes the repository **version 3**; no new version is needed (§ 12).
+
+## 2. Normative schema
+
+### 2.1 The `attachment` field of a `document` object
+
+| Field | Type | Required | Meaning |
+| --- | --- | --- | --- |
+| `file` | string | yes | The entry path. Must equal the path derived from `sha256` and `name` (§ 2.2). |
+| `name` | string | yes | The original file name, shown and used when the file is opened or exported (§ 2.3). |
+| `mediaType` | string | yes | From the extension of `name` when the file was added (§ 2.4). Never sniffed, never used to decide what the app does with the file. |
+| `size` | integer ≥ 1 | yes | Bytes of the entry. No larger than 4,294,967,295. |
+| `sha256` | string | yes | SHA-256 of the bytes, 64 lowercase hexadecimal characters. |
+
+Members are written in that order; members this build does not know are kept after them, in their
+order, as long as the attachment is not replaced. Replacing or removing the attachment replaces or
+removes the whole field. The object's known fields stay in the order of `TYPE_FIELDS` in
+`packages/engine/src/project/catalog.ts`: `ownerRef`, `url`, `attachment`.
+
+```json
+{
+  "type": "document",
+  "id": "document-x9d2k7m4q1wa",
+  "name": "Check-in form",
+  "description": "What the receptionist fills in when a guest arrives.",
+  "revision": 2,
+  "ownerRef": "role-7k2m9q4x1pzd",
+  "attachment": {
+    "file": "attachments/9b74c9897bac770ffc029102a200c5de1b8b2c3a4f5e6d7c8b9a0f1e2d3c4b5a.pdf",
+    "name": "Check-in form.pdf",
+    "mediaType": "application/pdf",
+    "size": 48213,
+    "sha256": "9b74c9897bac770ffc029102a200c5de1b8b2c3a4f5e6d7c8b9a0f1e2d3c4b5a"
+  }
+}
+```
+
+### 2.2 The entry
+
+```
+attachments/<sha256>[.<ext>]
+```
+
+- Grammar of the whole entry name: `^attachments/[0-9a-f]{64}(\.[a-z0-9]{1,10})?$`. One level deep;
+  no sub-folders.
+- `<ext>` is the **extension of `name`**: the characters after its last `.`, lowercased, when that
+  dot is not the first character and they match `^[a-z0-9]{1,10}$`; otherwise there is none. It is
+  not normalised (`jpeg` stays `jpeg`). It is there only so a person can open the file from a
+  folder; the hash is the identity.
+- **Deduplication is by entry name.** Two documents whose files have the same bytes and the same
+  extension share one entry. The same bytes under another extension are another entry.
+- **Immutable.** An entry is never rewritten. A different file is a different entry.
+- In a `.lila` an attachment entry is **stored, not compressed** (level 0), with the fixed timestamp
+  of every entry. Today `encodeLila` already does this for every name under `attachments/` (ran).
+- A name under `attachments/` that does not match the grammar (`attachments/notes.txt`,
+  `attachments/2026/x.pdf`) is **not an attachment**: it is kept byte for byte like any entry this
+  build does not understand, reported (§ 2.6), never counted in the limits and never removed.
+
+### 2.3 The file name
+
+`name` is what the user sees and what an exported copy is called. When a file is added, its base
+name is taken as given and **refused** (`E-ADJUNTO`, reason `name`) when, after Unicode NFC
+normalisation, it is empty, is longer than 255 UTF-8 bytes, or contains `/`, `\`, a character below
+U+0020, U+007F, or a bidirectional control (U+202A–U+202E, U+2066–U+2069). Nothing else is refused:
+a name that Windows would not accept (`CON.pdf`, `a:b.pdf`, a trailing dot) is valid in the
+repository, because the repository never uses `name` as a path.
+
+`name` is turned into a path in exactly one place, when a copy is written outside the repository
+(open, export one). That uses `safeExportName` (§ 14): the name with every character Windows refuses
+(`< > : " / \ | ? *`) replaced by `_`, trailing dots and spaces removed, a reserved device name
+(`con`, `prn`, `aux`, `nul`, `com1`–`com9`, `lpt1`–`lpt9`, with or without extension) prefixed with
+`_`, and the result cut to 150 characters keeping the extension. The stored `name` is never changed
+by this.
+
+`name` cannot be edited in this version: to change it, replace the attachment.
+
+### 2.4 Types
+
+The allowlist of RM-01 § 6 stands (owner decision of 2026-10-14). It belongs to the app version, not
+to the repository:
+
+| Extensions | `mediaType` |
+| --- | --- |
+| `pdf` | `application/pdf` |
+| `docx` | `application/vnd.openxmlformats-officedocument.wordprocessingml.document` |
+| `xlsx` | `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet` |
+| `pptx` | `application/vnd.openxmlformats-officedocument.presentationml.presentation` |
+| `odt`, `ods`, `odp` | `application/vnd.oasis.opendocument.text`, `…spreadsheet`, `…presentation` |
+| `txt`, `md`, `csv` | `text/plain`, `text/markdown`, `text/csv` |
+| `png`, `jpg`/`jpeg`, `gif`, `webp` | `image/png`, `image/jpeg`, `image/gif`, `image/webp` |
+| `svg` | `image/svg+xml` |
+
+- A file is accepted when the extension of its name (§ 2.2) is on the list. No extension is refused
+  (reason `no-extension`); any other extension is refused (reason `type-not-allowed`).
+- The content is **never inspected** to decide the type: a `.pdf` that is not a PDF is stored as a
+  `.pdf` and opened by whatever the operating system opens `.pdf` with.
+- An attachment already in a repository whose extension is not on the list (a hand edit, a newer
+  build with a longer list) is kept, listed and can be exported, but is not opened or previewed.
+  Its `mediaType` is kept as written.
+
+### 2.5 Limits
+
+The manifest's optional `limits` (RM-01 § 1.2) stands, with one change (the ceiling, § 10.1):
+
+```json
+{
+  "version": 3,
+  "id": "6f1c2d4e-0b7a-4c55-9a51-3e2f8d7b9c10",
+  "name": "Hotel",
+  "processes": [
+    { "id": "process-4k9w2m7q1z8c", "slug": "front-desk", "name": "Front desk",
+      "model": { "id": "Process_FrontDesk", "name": "model.bpmn", "revision": 2 },
+      "scenarioRevisions": {} }
+  ],
+  "limits": { "attachmentBytes": 52428800, "repositoryBytes": 524288000 },
+  "engine": "2.0.0"
+}
+```
+
+- Defaults: 20 MB per attachment (20,971,520 bytes) and 200 MB of attachments per repository
+  (209,715,200 bytes), in the folder and in the archive alike.
+- **What counts.** The repository total is the sum of the sizes of the entries that match the
+  grammar of § 2.2 and are present in the container or staged for it, each entry once however many
+  documents share it, **referenced or not** (an unreferenced entry still occupies the file).
+  Entries that are missing (§ 4.2) and names outside the grammar do not count.
+- **What is checked.** Only adding: a file larger than `attachmentBytes` is refused (reason
+  `too-large`); a file whose entry is not in the repository yet and would take the total above
+  `repositoryBytes` is refused (reason `repository-full`). A file whose entry already exists adds
+  nothing to the total.
+- **Limits never remove anything** (RM-01 § 1.2 stands). A repository over its limits opens, saves
+  and converts normally.
+- **Ceiling of each member: 2,147,483,648 (2 GiB)**, not RM-01's 4,294,967,295 (§ 10.1 explains why
+  the larger value cannot be honoured; owner decision 1 of § 19). Today `checkLimits`
+  (`packages/engine/src/project/lila.ts`) accepts up to 4,294,967,295 (ran: an invalid member is
+  reported in `problems`, kept and written back).
+- There is no screen to change `limits` today, and none is required by this contract: the member is
+  edited by hand or with the CLI (§ 15). A settings screen is a later, optional slice (§ 21).
+
+### 2.6 Validation and diagnostics
+
+Reading never refuses a repository because of an attachment. Each rule has one stable outcome:
+
+| # | Situation | Outcome | Where it shows |
+| --- | --- | --- | --- |
+| V1 | `attachment` is not an object, a member is missing or of the wrong type, `sha256` or `size` out of grammar, or `file` is not the path derived from `sha256` and `name` | The document **is loaded**; its attachment state is `invalid`; the field is kept as written. `problems`: `catalog/document/<id>.json` — `"attachment" is not valid: <why>. The document is loaded without a usable attachment; the field is kept as is.` | `problems` (the app's open report, `get_project`), the document's form |
+| V2 | The field is valid and the entry is absent | State `missing`: "not included in this copy". **Not** a `problems` line and not a lint warning: it is a normal state (§ 9.3). | The document's form, `lila catalog show`, the attachment summary of `lila project show` |
+| V3 | The entry is present and its length differs from `size` | State `damaged`. `problems`: `attachments/<name>` — `holds <n> bytes, not the <m> that document <id> declares; kept as is, not opened.` | `problems`, the document's form |
+| V4 | The entry's hash differs from `sha256` when the bytes are read (§ 8) | The read is refused: `E-ADJUNTO`, reason `hash-mismatch`; state `damaged` for the session; the entry is kept as is. | The operation that read it (open, export, copy), then the document's form |
+| V5 | An entry of the grammar that no loaded document refers to | Kept. `problems`: `attachments/<name>` — `no document refers to this attachment; kept as is.` | `problems`, the attachment summary |
+| V6 | A name under `attachments/` outside the grammar | Kept. `problems`: `attachments/<name>` — `not an attachment entry (attachments/<sha256>[.<ext>]); kept as is.` | `problems` |
+| V7 | `attachment` on an object that is not a `document` | An unknown field like any other: kept, ignored, not reported. An entry only it names falls under V5. | — |
+| V8 | An extension outside the allowlist on a valid field | State `present`; open and preview are refused (reason `not-openable`); export is allowed. | The document's form |
+
+`problems` lines have no severity: they are the informative list every reader already returns
+(`ProjectProblem` in `packages/engine/src/project/types.ts`). No new lint code is added:
+`lintCatalog` (`catalog-lint.ts`) keeps its two warnings. **Today** none of V1–V6 exists: the field
+is kept whatever its value — even `"attachment": 42` loads without a problem — and every name under
+`attachments/` is kept without a report (ran).
+
+Refusals of an operation use one public code, **`E-ADJUNTO`** (RM-01 § 8), whose engine counterpart
+is `LILA-ATTACHMENT` with a stable `reason`:
+
+| `reason` | When |
+| --- | --- |
+| `too-large` | The file is larger than `attachmentBytes`. |
+| `repository-full` | The new entry would take the total above `repositoryBytes`. |
+| `type-not-allowed` | The extension is not on the allowlist. |
+| `no-extension` | The name has no extension. |
+| `empty` | The file has zero bytes (owner decision 3 of § 19). |
+| `name` | The name breaks § 2.3. |
+| `not-a-document` | The target object is not of type `document`. |
+| `unreadable` | The source file could not be read (gone, a folder, no permission, a cloud placeholder that did not download). |
+| `hash-mismatch` | The bytes read are not the ones `sha256` names (V4). |
+| `missing` | The operation needs bytes that are not in this copy (V2). |
+| `not-openable` | Open or preview of an extension outside the allowlist (V8). |
+
+An archive that cannot be written at all has its own code (§ 10.1): `LILA-ARCHIVE-LIMIT`, shown as
+`E-LIMITE-ARCHIVO`. `LILA-NO-OBJECT`, `LILA-REVISION`, `LILA-CATALOG` and their public codes keep
+their meaning for the object half of an operation (`catalog-ops.ts`).
+
+### 2.7 Canonical order
+
+RM-01 § 1.5 stands and is what `encodeLila` writes today (ran): manifest, processes, catalog objects
+by type then id, **attachments sorted by name**, then the other kept entries sorted by name. Names
+under `attachments/` outside the grammar sort with the attachments, as today. Two saves of the same
+repository give identical bytes (ran, with attachments present).
+
+## 3. Valid ids
+
+- **`sha256`**: `^[0-9a-f]{64}$`. Uppercase is invalid (V1), because the value is a file name on
+  case-insensitive file systems.
+- **Entry name**: § 2.2. A safe ZIP entry name and a safe file name on Windows by construction: 64
+  hexadecimal characters can never be a reserved device name.
+- **Document id**: the grammar of RM-01 § 2.3, unchanged. This contract introduces no other id.
+- **Names equal to `Object.prototype` members** (#762):
+  - No `sha256` and no entry name can equal one: the grammar excludes them all.
+  - The extension grammar admits `tostring`, `valueof` and other lowercase look-alikes but not the
+    members themselves (`toString`, `valueOf`, `hasOwnProperty` have capitals, `__proto__` has
+    underscores, `constructor` has eleven characters). They are still what a user can put after the
+    dot of a file name, **before** any grammar is applied. The allowlist lookup therefore **must
+    not** be a plain-object lookup: with `TYPES[ext]`, a file named `notes.constructor` or
+    `notes.__proto__` would find a truthy value and be accepted. Implementations use a `Map`, or
+    `Object.hasOwn` on an object without a prototype.
+  - RM-01 § 2.3 admits `constructor` as an object id (it excludes `__proto__`, `toString`,
+    `hasOwnProperty` and `valueOf`). A document `document/constructor` with an attachment is valid.
+    Every structure keyed by document id, by entry name or by `sha256` — the attachment index, the
+    staging area, the reference counts — **must** be a `Map`, or an object created with
+    `Object.create(null)` as `newExtras` in `lila.ts` already is.
+- **The project id is not an id of this contract and must not be used as a path.** The manifest's
+  `id` is free text (`readRepositoryManifest` only checks that it is a string). Anything stored
+  outside the repository per project (§ 5) is keyed by the SHA-256 of the project id, in
+  hexadecimal, never by the id itself.
+
+## 4. Cycles, references to things that do not exist, and deletion
+
+### 4.1 The one reference this contract adds
+
+`document.attachment.file` → an entry. Nothing else points at an entry.
+
+- **Cycles are impossible**: an entry is a leaf whose bytes are never parsed.
+- **Other objects and maps** reach a file through the document: BPMN's `lila:documentRef`,
+  `lila:input` and `lila:output` (RM-01 § 3.1), the evidence of a risk or a control (RM-03) and map
+  nodes (RM-02) hold a document id under their own contracts' rules. Their unresolved-reference
+  diagnostics (`W-REF-SIN-CATALOGO`, #761) are theirs; a resolved document whose attachment is
+  missing is not an unresolved reference.
+- The usage index (RM-01 § 4) does not list attachments: an entry has exactly the uses that
+  `attachmentIndex` (§ 14) derives from the catalog, and they are never persisted.
+
+### 4.2 A reference to bytes that are not there (#761)
+
+| Case | Accepted? | Diagnostic |
+| --- | --- | --- |
+| A valid field whose entry is absent, on open | Accepted | V2: state `missing`, no `problems` line |
+| Adding a file | Cannot produce a missing entry: the bytes are staged before the field is set (§ 6.1) | — |
+| An agent or importer writing an `attachment` field directly | Refused: `create_catalog_object` and `update_catalog_object` reject the field (`LILA-CATALOG`, `unknown-field`); only `attach` sets it (§ 15). Today they ignore it silently (ran). | `E-…` of `LILA-CATALOG` |
+| Attaching to an id that is no object | Refused | `LILA-NO-OBJECT` |
+| Attaching to an object that is not a `document`, or of a type this build does not know | Refused | `E-ADJUNTO` `not-a-document`; `LILA-CATALOG` `read-only` |
+
+### 4.3 Deleting, undoing, sharing an entry
+
+The safe-delete rule of RM-01 § 3.4 is about references **to the document** and is unchanged: a
+document in use is refused with its uses, and deleted only with *replace with* or *remove
+references*. The attachment adds this:
+
+- **The attachment goes with its document.** The delete confirmation names the file and its size
+  when the entry will leave the repository. With *replace with*, the replacement keeps its own
+  attachment; nothing is transferred.
+- **The baseline rule decides what a save removes.** The *baseline* is the document as last read
+  from or written to the container. A save removes an entry **only if** a loaded document referred
+  to it in the baseline **and** no loaded document refers to it now. Everything else is kept: an
+  entry that was unreferenced on open (V5), an entry outside the grammar (V6), an entry of the
+  baseline that another document still shares.
+- **Two documents sharing one entry:** deleting one keeps the entry; deleting both removes it at
+  the next save. Reference counts are derived at save time and never stored.
+- **Undo before the next save** restores the field; the bytes never left the session (§ 5).
+- **Undo after a save that removed the entry:** the bytes are still in the session byte store,
+  which keeps every entry read or staged until the repository is closed (§ 5). The document
+  references the entry again and the next save writes it back. Once the repository is closed, an
+  undo no longer exists and nothing is owed.
+- **An entry referenced only by a broken object** (a `catalog/document/*.json` that could not be
+  loaded, RM-01 § 2.4) looks unreferenced: V5, kept. The explicit clean-up below must not lose it.
+- **Explicit clean-up.** "Remove unreferenced attachments" (`pruneAttachments`, § 14) removes the
+  entries of V5 and nothing else. It is refused while the repository holds a `catalog/document/`
+  file that was not loaded, and it never touches V6 names.
+- **Agents:** `delete_catalog_object` on a document removes the entry in the same write when the
+  baseline rule says so, and reports it (`attachmentsRemoved`). Today it leaves the entry behind,
+  unreferenced (ran).
+
+## 5. Where the bytes are, at each moment
+
+The rule common to every front end: **attachment bytes never enter `ProjectDocument`**. The document
+crosses the desktop IPC boundary (`structuredClone`) and goes into the browser's `localStorage`
+mirror (`JSON.stringify`); it carries the `attachment` metadata and nothing more. Today this is
+already true: the bytes travel in `LilaPreserved.entries`, beside the document (ran: a document
+with one attachment serialises to about 1 KB).
+
+Each front end has a **session byte store**: every attachment entry read from the open container or
+staged in the session, by entry name, kept until the repository is closed.
+
+### 5.1 Engine, CLI and MCP
+
+- An archive is read whole: `decodeLilaArchive` inflates every entry and returns the attachments in
+  `LilaPreserved.entries` (ran). This contract keeps that shape: an attachment entry **is** a kept
+  entry with a name of § 2.2, so every writer that carries `preserved` — `writeLilaFile` reads it
+  from the file it overwrites, inside the lock — carries attachments without knowing about them
+  (ran: `create_catalog_object`, `update_catalog_object` and `delete_catalog_object` on a `.lila`
+  with an attachment leave its bytes identical).
+- The CLI and the MCP server work on a `.lila`, not on a folder (`LilaCatalogTarget.file`,
+  `project-fs/catalog.ts`). They have no session: the baseline is the file as opened by the command.
+- A reader that will never write (the phone viewer, § 9.2) may skip the bytes:
+  `decodeLilaArchive(bytes, { attachments: 'skip' })` lists the entries with their sizes from the
+  ZIP directory and does not copy their content. A document decoded that way **must not** be
+  encoded.
+
+### 5.2 Desktop
+
+The main process holds the bytes; the renderer never does, except a raster image it previews.
+
+| Moment | Where the bytes are | Mechanism |
+| --- | --- | --- |
+| Repository is a `.lila`, open | In the file, and in the main process's memory (`keptEntries` in `apps/desktop/src/main.ts`, by project id) | Exists today (#690) |
+| Repository is a folder, open | In `attachments/` on disk; read on demand | The reader lists the folder; **new** (§ 20) |
+| Added, not saved | Copied into `userData/attachments/<sha256 of project id>/<entry name>` when added, by the main process, from the path the native dialog returned | **New**: staging folder and channel |
+| Saved | Written into the container; the staged copy stays until the repository is closed | **New** |
+| Removed by a save | Copied to the staging folder before it leaves the container (for the undo of § 4.3) | **New** |
+| Opened or exported | Verified, then written to a temporary file (open) or to the chosen path (export) by the main process | **New** channels |
+| Repository closed, or app quit with nothing to recover | The staging folder of that repository is deleted | **New** |
+| Launch | Every staging folder is deleted except the one `recovery.lila` names (§ 11) | **New** |
+
+IPC today (`apps/desktop/src/main.ts`, every channel through `guardedHandle`/`guardedOn`):
+`lila:chooseFolder`, `lila:chooseSaveFile`, `lila:importBpmn`, `lila:readProject`,
+`lila:writeProject`, `lila:forgetProject`, `lila:watchProject`, `lila:setDirty`,
+`lila:setMenuState`, `lila:listRecents`, `lila:readSettings`, `lila:writeSettings`,
+`lila:exportar`, `lila:writeRecovery`, `lila:takeRecovery`, `lila:openRecent`,
+`lila:pendingOpenPath`. None can serve an attachment: `lila:exportar` takes a closed list of types
+(`svg|png|pdf|docx|html|xlsx|csv|json`, `exportacion.ts`) and bytes built by the renderer, capped at
+64 MB, and no channel reads a file the user picks other than a BPMN. `shell.openPath` is not used
+anywhere today (only `shell.openExternal`, for `http`/`https` links).
+
+**New channels** (names are part of this contract; shapes are a sketch, § 14):
+
+| Channel | Does |
+| --- | --- |
+| `lila:stageAttachment` | Shows the native open dialog filtered by the allowlist, checks § 2.3–2.5 with `stat` before reading, hashes while copying into the staging folder, returns the `attachment` metadata or `null` (cancelled). The bytes never cross IPC. |
+| `lila:openAttachment` | Finds the entry (staging, then the open container), verifies it (§ 8), writes it to a temporary folder under `safeExportName` and opens it with the operating system (§ 16). |
+| `lila:exportAttachment` | Shows the save dialog with `safeExportName`, verifies and writes the bytes. |
+| `lila:readAttachment` | Returns the verified bytes of a `png`, `jpg`/`jpeg`, `gif` or `webp` entry for the preview; any other extension is refused. This is the "explicit attachment read" RM-01 § 9.3 exempts from the 8 MB IPC ceiling. |
+
+**Extended**, without a new channel:
+
+- `lila:readProject` and `lila:openRecent` also return `attachments`: the entries present, as
+  `{ file, size }[]` — like `occupiedSlugs` today, never part of the saved document — so the
+  renderer can tell `present` from `missing` and list V5/V6 without holding bytes.
+- `lila:writeProject` resolves each entry the document references from, in order, the destination
+  container, the staging folder and the container the repository was opened from (which makes
+  Save As and folder ↔ `.lila` carry the bytes, § 9.1). It returns a report instead of nothing:
+  `{ attachmentsWritten, attachmentsRemoved, attachmentsNotIncluded, attachmentsDamaged }`, entry
+  names each. `attachmentsNotIncluded` is what lets the app say what a copy lacks instead of
+  leaving it out silently.
+
+Every argument is a layout identity — an entry name of § 2.2, checked against the grammar — plus the
+already-authorized project path; never a free path from the renderer (`isTrustedSender`,
+`requireAuthorizedDir`). Drag and drop of a file onto the window is **not** part of this contract on
+the desktop: it would hand the main process a path the renderer chose, or push the bytes through
+IPC.
+
+### 5.3 Browser
+
+| Moment | Where the bytes are | Mechanism |
+| --- | --- | --- |
+| A `.lila` is open | In the tab's memory, in `conservadas` (`apps/web/src/project.ts`, by project id) | Exists today |
+| Added, not saved | In memory, and mirrored to IndexedDB before the field is set | Memory: trivial. IndexedDB: **new** — there is no IndexedDB code in the repository today |
+| Saved with the File System Access API | Written into the `.lila` through `createWritable` (the file is swapped on `close()`) | Exists today (`BrowserStore.escribir`) |
+| Saved without it (Firefox, Safari) | In the downloaded `.lila` | Exists today |
+| After a reload | Read back from IndexedDB on demand | **New** |
+| Opened or exported | A download of a `Blob` (§ 16) | **New**, small |
+
+- **The session mirror stays in `localStorage`** (`lila.project.v1`) for the document. RM-01 § 5.3's
+  replacement of the whole mirror by an IndexedDB working copy is **not** required by this contract;
+  only the bytes need a place.
+- **The IndexedDB byte store:** database `lila-attachments`, version 1, one object store `entries`
+  keyed by `[<sha256 of project id>, <entry name>]`, value `{ bytes: Blob, size: number }`. A
+  staged attachment is written there **before** the document's field is set. The entries of an
+  opened file are written there in the background after open. Entries of other projects are deleted
+  when a different repository is opened and its undo-open window has passed.
+- **When IndexedDB is not available** (private mode in some browsers, quota exceeded, storage
+  blocked) nothing is refused: the bytes stay in memory, and the existing warning that automatic
+  recovery will not include these files (`avisoEntradasSinRecuperacion`) is shown, as today.
+- **Today, after a reload** (read: `BrowserStore` constructor, `leerSesion`, `conservadas`): the
+  document comes back from `localStorage` with its `attachment` field, the bytes are gone, the
+  remembered file handle is gone too, and the next Save writes a `.lila` **without** the entries —
+  into whichever file the user picks, the original included. The user was warned on open, but the
+  loss is real. Until the byte store exists, a build **must not** offer to add attachments in the
+  browser.
+- **Memory (read, not measured in a tab).** With today's whole-archive codec the tab holds the
+  attachment bytes once while the repository is open (`unzipSync` copies each stored entry: `slc` in
+  fflate 0.8.3), the picked file's buffer once more until it is collected, and a third copy — the
+  encoded archive — during a save. For 200 MB of attachments that is 200 MB at rest and about
+  400–600 MB at the peaks. RM-01 § 9.3's 400 MB renderer budget cannot be met in the browser with
+  this codec once a repository nears its default limit (§ 20).
+- **Hashing:** `crypto.subtle.digest('SHA-256', bytes)`, which needs a secure context (`https` or
+  `localhost`; the published app is `https`). The size is checked on `File.size` before the file is
+  read.
+
+## 6. Operations
+
+Each is one undoable catalog change, as the catalog panel's edits are today (#93), and bumps the
+document's `revision` by one (`baseRevision` is checked, RM-01 § 5.4).
+
+### 6.1 Add
+
+1. Pick the file: the native dialog on the desktop, the file picker in the browser.
+2. Check, in this order and before reading the content: name (§ 2.3), extension (§ 2.4), size > 0,
+   size ≤ `attachmentBytes`.
+3. Read and hash. Desktop: Node's `crypto`, streaming, while copying into the staging folder.
+   Browser: `crypto.subtle`. A read failure is `unreadable`.
+4. Derive the entry name. If the entry is not already in the repository or staged, check the
+   repository total (`repository-full`); if it is, nothing is added (deduplication).
+5. Stage the bytes durably (§ 5), **then** set the field.
+
+Adding from the "new document" flow creates the object and attaches in one change; the object's
+name defaults to the file name without its extension.
+
+### 6.2 Replace and remove
+
+Replace is add on a document that already has an attachment: the field is replaced whole. Remove
+deletes the field. In both, the old entry is not touched until the save, where the baseline rule
+of § 4.3 decides.
+
+### 6.3 Open and export one
+
+Both read the bytes and verify them (§ 8). Open is refused for an extension outside the allowlist
+(`not-openable`); export is always allowed. State `missing` refuses both (`missing`); state
+`damaged` refuses both (`hash-mismatch`) — a damaged file is never handed to another program as if
+it were the document. The desktop mechanics are in § 16.
+
+### 6.4 Failure modes
+
+| Failure | Result |
+| --- | --- |
+| The source file disappears between the dialog and the read | `unreadable`; nothing staged, the document untouched |
+| The staging write fails (disk full) | The operation fails with the system's error; the partial copy is removed; the document untouched |
+| IndexedDB write fails in the browser | The attachment is added in memory; the recovery warning of § 5.3 is shown |
+| The app crashes after staging and before the field is set | A staged file nobody references: removed at the next launch (§ 5.2) or with the next repository (§ 5.3) |
+| The app crashes after the field is set and before Save | § 11 |
+
+## 7. Changes that must not lose the field
+
+This contract constrains the sessions that build tables, Excel import and typed objects:
+
+- **Every editor writes through `updateCatalogObject` semantics**: a field left out stays. A table
+  cell edit, a bulk edit or a paste **must not** rebuild a `document` object from its visible
+  columns. Today `updateCatalogObject` keeps the field on every edit (ran: renaming a document
+  with an attachment keeps it and bumps the revision).
+- **Excel/CSV of documents:** the attachment appears as read-only columns (`attachment.name`,
+  `attachment.size`); an import ignores them and never sets, changes or clears the field. An import
+  that deletes rows goes through safe delete (§ 4.3).
+- **Evidence of a risk or a control** (RM-03) is a list of document ids. Whether those documents
+  have attachments is this contract's business, not the risk's.
+
+## 8. Integrity
+
+- **The hash is computed once, when the file is added.**
+- **Open is cheap, and lazy about hashes.** On open only V1, V3, V5 and V6 are checked: they need
+  the entry names and sizes, which the ZIP directory or a directory listing give without reading
+  content.
+- **The hash is verified whenever the bytes are used:** open, export one, preview, a copy into
+  another container (Save As to another path, folder ↔ `.lila`), and the explicit
+  `lila catalog attachments --verify` (§ 15). A save **in place** does not re-hash entries it did
+  not add.
+- **A mismatch never deletes and never blocks a save.** In a copy between containers the damaged
+  entry is copied byte for byte and reported (`attachmentsDamaged`): dropping it would turn a
+  possibly recoverable file into a lost one.
+- **Cost.** Measured on the machine of § 10.2: SHA-256 of 20 MB takes about 7 ms with `crypto.subtle`
+  and with Node's `crypto`; of 200 MB in 100 entries, about 63 ms once the bytes are in memory. The
+  cost that decides for laziness is not the hash but the read: a folder would have to read every
+  attachment from disk on every open. That was not measured.
+
+## 9. What every save, export and share path does
+
+### 9.1 Paths that write a repository
+
+| Path | Today (2.0.0-alpha.2) | Under this contract |
+| --- | --- | --- |
+| Save a `.lila` in place — desktop, CLI, MCP | Entries kept: read from the file inside its lock (ran) | Same, plus the staged entries and the baseline removals |
+| Save a `.lila` in place — browser, same session | Entries kept from memory (read) | Same |
+| Save in the browser after a reload | **Entries dropped** (read, § 5.3) | Kept, from the IndexedDB byte store |
+| Save a folder in place | `attachments/` untouched: the writer only touches its own files (ran) | New entries written, baseline removals removed, the rest untouched |
+| Save As `.lila` → `.lila`, desktop, same session | Kept (#690, `writeLilaKeeping`) (ran at the engine: with `preserved` passed) | Kept |
+| Save As `.lila` → `.lila` when the kept entries are not passed — after a restart, after restoring `recovery.lila`, or any engine caller | **Dropped, even over the same file** (ran: `writeLilaFile` with `saveAs` over the archive it was read from writes it back without its attachment) | A write over an archive of the same project id always carries that archive's entries; a new path gets them from the source (§ 5.2) |
+| Save As `.lila` → folder | **Dropped silently**; the copied document still names the file (ran) | Copied, verified |
+| Save As folder → another folder | **Dropped silently** (ran) | Copied, verified |
+| Save As folder → `.lila` | **Dropped silently**: the folder reader never reads the bytes (ran) | Copied, verified |
+| Autosave copy (`recovery.lila`) | No attachment bytes for a repository the desktop opened (read: the renderer encodes it and holds none) | Still none, by design (§ 11) |
+| A `.lila.json` from the earlier demo | No bytes; a legacy input only | Unchanged: opens with every attachment `missing` |
+
+In the three "dropped silently" rows the original is intact; the copy's documents show their
+file as not included. That is the state RM-01 § 6 calls normal — but it must never be reached
+without the user asking for it.
+
+### 9.2 Paths that write something else
+
+None of these includes, links or lists an attachment, today or under this contract; their output
+for a given input **must** stay byte for byte what it is (§ 13):
+
+| Path | Code |
+| --- | --- |
+| Process document, Word and HTML — app, `lila export doc`, `export_document` | `packages/engine/src/process-document.ts`, `exportDocument` in `project-fs/exports.ts`, `exportarDocumento` in `apps/web/src/App.tsx` |
+| Role report, Word and HTML | `buildRoleReport`, `exportarInformeRol` |
+| RACI, CSV and XLSX — app, `lila process raci --csv`, `get_raci_matrix` | `raciCsv`, `exportarRaci` |
+| Results: XLSX, CSV folder, JSON, event log — app, `lila export results`, `export_results`, `run --json`, `compare --xlsx` | `exportResults` |
+| Diagram: SVG, PNG, PDF, print — app, `lila export diagram`, `export_diagram` | `exportDiagram`, `exportarImagen` |
+| BPMN of a process, scenario JSON, scenario sheet template | `get_process_bpmn`, `export_scenario_template` |
+| The phone and tablet viewer | `apps/web/src/Visor.tsx` |
+
+- **The process document names documents by their catalog name** (#756) and that is all. It does
+  not list file names, embed images or link to files: a link to a local path breaks as soon as the
+  document is sent, and leaks the path. Whether it should list file names is owner decision 4.
+- **The HTML export must never inline attachment content** — not as a data URL, not as an `<img>`,
+  not as text. An attachment is user-supplied content of unknown origin; the HTML document is
+  opened in a browser.
+- **The viewer** reads the whole `.lila` into memory today (`readLila` in `Visor.tsx`, read), which
+  on a phone means inflating every attachment it will never show. Under this contract it decodes
+  with `attachments: 'skip'` (§ 5.1) and shows nothing about attachments.
+
+### 9.3 Sharing, and "leave attachments out"
+
+- **There is no sharing feature today**: no "share" command exists in the app (read: `App.tsx`, the
+  strings catalogs). Sharing a repository is handing somebody its `.lila`, written by Save or
+  Save As. Under § 9.1 that file **includes attachments by default** (owner decision of 2026-10-14,
+  stands).
+- **Leaving them out is a new, explicit command**, not an option of Save: "Save a copy without
+  attached files…" writes a `.lila` to a path the user chooses and **does not** become the open
+  repository (unlike Save As, which moves the desktop's watcher and the browser's file handle). In
+  the copy every document keeps its `attachment` field and shows the file as not included.
+  Opening such a copy is V2 for each document: no `problems`, no warning beyond the documents'
+  own state.
+- A copy without attachments that is later saved keeps its fields. Attaching the same file again
+  restores the same entry, because the name is derived from the content.
+- For agents: `lila project copy <in.lila> --out <out.lila> --without-attachments` (§ 15).
+
+## 10. ZIP limits and performance
+
+### 10.1 What the archive can hold
+
+The writer is fflate's `zipSync` (`encodeLila`, `packages/engine/src/project/lila.ts`), which writes
+32-bit sizes and offsets and a 16-bit entry count and has **no ZIP64**. It does not check either
+limit. Run against fflate 0.8.3:
+
+- **70,000 entries:** `zipSync` succeeds and writes an entry count of 4,464 (70,000 mod 65,536);
+  reading the archive back returns 4,464 entries. The rest are silently unreachable.
+- **Three stored entries of 1.5 GB (4.5 GB in all):** `zipSync` succeeds in about 9 s and returns
+  4,831,838,464 bytes; reading it back finds **no entries at all**.
+
+So today nothing stops a save from writing an archive that cannot be read. This contract requires:
+
+- **`encodeLila` refuses before it allocates** (`LILA-ARCHIVE-LIMIT`, shown as `E-LIMITE-ARCHIVO`)
+  when the repository has more than 65,535 entries or when the sum of its entries' sizes plus their
+  headers exceeds 4,294,967,295 bytes. Nothing is written; the file on disk is untouched. The
+  folder form has neither limit.
+- **The ceiling of `limits` is 2 GiB** (§ 2.5), so a repository at its own limit still leaves room
+  for its processes and runs, and so the `.lila` and the folder accept the same repositories.
+- No single entry can approach 4 GiB while `attachmentBytes` ≤ 2 GiB.
+
+### 10.2 What was measured
+
+One machine, **not** the reference hardware of RM-01 § 9.2: Apple M4 Pro, 24 GB, macOS (Darwin
+27.2.0), Node 24.16.0, the built engine of 2.0.0-alpha.2, fflate 0.8.3. A synthetic repository with
+one process and 100 attachments of 2 MB of random bytes (200 MB, incompressible like real PDF, DOCX
+or JPEG). Median of five runs:
+
+| Operation | Median |
+| --- | --- |
+| `encodeLila`, in memory | 380 ms |
+| `decodeLilaArchive`, whole archive | 16 ms |
+| `readLilaFile`, from disk | 33 ms |
+| `writeLilaFile`, save in place (re-reads the file for its kept entries, encodes, writes, renames) | 442 ms |
+| An agent write of one object (`update_catalog_object`: open, lock, re-read, encode, write) | 449 ms |
+| SHA-256 of 20 MB, `crypto.subtle` / Node `crypto` | 7 ms / 7 ms |
+| SHA-256 of all 100 entries | 63 ms |
+
+What these numbers do and do not say:
+
+- **Every save re-encodes the whole archive today**, attachments included: the cost of a save grows
+  with the attachments, not with the change. Stored entries are not compressed, but each one is
+  copied and its CRC-32 computed again.
+- RM-01 § 9.3's budget for "Save after changing one object" in a `.lila` — 3 s on hardware A, 5 s on
+  B — is **plausible and unproven**: 0.44 s on a much faster machine, in Node. It was not measured
+  on an M1 with 8 GB, on Windows, in Electron, or in a browser tab, and this contract does not
+  promise it.
+- **In the browser the encode runs on the main thread** (`encodeProject` in `BrowserStore`): about
+  0.4 s of blocked input per save at 200 MB on this machine, more on the reference hardware. The
+  desktop autosave is not affected: the renderer holds no attachment bytes, so `recovery.lila`
+  stays small.
+- **Memory was not measured per operation.** By reading `zipSync`: a save holds the entries and the
+  whole output at once, so about twice the attachment total, plus the file's buffer when the kept
+  entries are re-read from disk.
+- If a budget fails on the reference hardware, the remedy is the one RM-01 § 5.3 already names —
+  build the new archive from the changed entries plus the untouched ones copied as they are — which
+  needs a ZIP writer that fflate's `zipSync` is not (§ 20). It is not part of this contract.
+
+## 11. Autosave and recovery
+
+- **Desktop.** RM-01 § 7 stands: `recovery.lila` holds the document without attachment bytes. What
+  makes that safe is that every byte is somewhere else that survives a crash: a staged attachment
+  in the staging folder (§ 5.2), every other one in the container the repository was opened from.
+- **The recovery copy must remember its source.** Today it does not (read: `restaurarCopia` in
+  `App.tsx` — "the copy does not remember where the project came from"): a restored repository
+  opens with no file behind it, its first Save is a Save As, and the main process, restarted, has
+  no kept entries for it — so that Save As writes a `.lila` without attachments, **over the original
+  if the user picks it** (§ 9.1, ran at the engine). Under this contract the main process writes,
+  beside `recovery.lila`, `recovery-source.json`:
+  `{ "version": 1, "project": <sha256 of project id>, "source": <absolute path or null> }`. On
+  restore it re-authorizes that path for reading entries, and the staging folder of that project is
+  not deleted at launch. `recovery-source.json` is written and removed with `recovery.lila`.
+- **If the source is gone** (moved, deleted, an unsaved repository), the attachments only it held
+  show as not included; staged ones are still there. The restore never fails because of an
+  attachment.
+- **A `recovery.lila` written by an older build** is a whole project and restores as today.
+- **Browser.** The `localStorage` mirror restores the document; the IndexedDB byte store restores
+  the bytes, on demand (§ 5.3). An entry that is not there is `missing`.
+
+## 12. Compatibility on open
+
+Which `version` a file with attachments carries: **3**, always. A `document` object makes the
+catalog non-empty, and any entry under `attachments/` is a reserved name; either forces version 3
+(`formatVersionOf` in `upgrade.ts`, `readOtherEntry` in `lila.ts`, `readCatalog` in `projectIO.ts`).
+No new version: a version 3 reader that does not interpret attachments keeps both the field and the
+entries (below), which is the rule of RM-01 § 1.4.
+
+| Input | 1.0.x (1.0.2) | 2.0.0-alpha.2 |
+| --- | --- | --- |
+| Version 3 `.lila` with a document and its attachment | Refused: `LILA-MANIFEST`, "declares version 3; this reader understands versions 1 and 2" (ran). Nothing is written. | Opens. The field is kept as an unknown field, unvalidated; the entry is kept silently (ran). Save in place writes both back, the entry stored (level 0), after the catalog, identical bytes on a second save (ran). |
+| Version 3 folder with the same | Refused: `E-MANIFEST` (ran) | Opens; `attachments/` is not read, only noticed. Save in place leaves it alone (ran). |
+| Version 1 or 2 `.lila` with an `attachments/` entry added by hand | Opens as version 1 or 2; the entry is reported ("not understood by this version; kept as is") and written back, stored, at the same version (ran) | Opens **as version 3** without a report; the next save writes version 3 — a version 1 file moves its process into `processes/<slug>/` (ran) |
+| Version 1 folder with an `attachments/` folder added by hand | Opens as version 1; the folder is ignored and left alone (ran) | Opens as version 3; a save rewrites the folder as version 3 and leaves `attachments/` alone (ran) |
+| A document whose `attachment` is malformed (`42`) | — (version 3 is refused) | Loaded, no problem reported, the value written back (ran) |
+| `limits` with an invalid member | — | Reported in `problems`, kept and written back (ran) |
+| Then: Save As to another container, or to another path without the kept entries | — | **The bytes are dropped silently** (§ 9.1, ran) |
+| Then: delete the document | — | The object goes; the entry stays, unreferenced (ran) |
+| Then: `update_catalog_object` with `attachment` | — | Ignored silently: `changed: false` (ran). `create_catalog_object` with it creates the object without the field (ran) |
+
+What this means for the version (orchestrator decision 1): 2.0.0-alpha.2 does not **corrupt** an
+attachment by editing around it — a save in place keeps field and entry byte for byte — so version
+3 stands. What it does is **lose bytes from a copy**, and in two cases (the browser after a reload,
+a restored recovery copy saved over its original) from the original. 2.0.0-alpha.2 is not
+published, and no published build reads version 3. This contract therefore requires that **no build
+that reads version 3 is published until the paths of § 9.1 marked "dropped" are closed** (owner
+decision 5): a new format version would not help, since the same build would be its first reader.
+
+A repository written under this contract opens in 2.0.0-alpha.2 as the first row says, with the
+losses of the last rows.
+
+## 13. Byte-identical outputs
+
+What must stay byte for byte what it is once this contract is built:
+
+- **Repositories without attachments.** A version 1, 2 or 3 `.lila` or folder that has no
+  `attachment` field and no name under `attachments/`, opened and saved without changes, gives the
+  bytes it gives today — the guarantee of RM-01 § 8 and of the frozen archives in
+  `packages/engine/test/fixtures/released-lila/`, which are not regenerated. Nothing of this
+  contract is written into such a repository: no `limits`, no `attachments/` directory entry in an
+  archive, no empty `attachments/` folder on disk. Its `problems` are the ones it has today.
+- **Repositories with attachments, no attachment operation.** A save in place writes the bytes
+  2.0.0-alpha.2 writes today (ran, § 2.7): the same entry order, attachment entries stored, an
+  untouched document object with the bytes it was read from (`sameObject` in `lila.ts`), a field
+  that is not valid (V1) and a name outside the grammar (V6) written back as found.
+- **Every export of § 9.2**, for every input, with or without attachments.
+- **Every CLI command and MCP tool that does not know attachments** (§ 15) leaves every entry it
+  does not touch byte for byte. Acceptance: a version 3 fixture with two documents sharing one
+  entry, one unreferenced entry and one name outside the grammar goes through each writing command
+  and tool, and every non-touched entry is compared.
+- **Reading outputs of agents.** `get_catalog_object` and `lila catalog show --json` gain
+  `attachmentState` only on an object that has an `attachment` field; `get_project` and
+  `lila project show` gain the attachment summary only when the repository has such a field or a
+  name under `attachments/`. Otherwise their output is identical.
+
+What changes on purpose, against 2.0.0-alpha.2:
+
+- `problems` gains the lines of V1, V3, V5 and V6 for repositories that have those situations.
+- Deleting a document removes its entry at that save when the baseline rule says so (§ 4.3).
+- `create_catalog_object` and `update_catalog_object` refuse an `attachment` field instead of
+  ignoring it.
+- A `limits` member above 2,147,483,648 is reported as invalid (and still written back as found).
+- The copies of § 9.1 that dropped the bytes now carry them.
+
+## 14. Engine surface (sketch)
+
+Names and shapes for the issues to state acceptance against; not code that exists. The format half
+goes in `packages/engine/src/project/attachments.ts`, browser-safe; the disk half in
+`packages/engine/src/project-fs/`.
+
+```ts
+/** extension → mediaType. A Map: never a plain-object lookup (§ 3). */
+export const ATTACHMENT_TYPES: ReadonlyMap<string, string>;
+export const PREVIEWABLE: ReadonlySet<string>;              // png, jpg, jpeg, gif, webp
+export const DEFAULT_LIMITS: { readonly attachmentBytes: 20_971_520; readonly repositoryBytes: 209_715_200 };
+export const MAX_LIMIT = 2_147_483_648;
+
+export interface AttachmentRef {
+  readonly file: string;
+  readonly name: string;
+  readonly mediaType: string;
+  readonly size: number;
+  readonly sha256: string;
+}
+export type AttachmentState = 'present' | 'missing' | 'damaged' | 'invalid';
+export type AttachmentRefusal =
+  | 'too-large' | 'repository-full' | 'type-not-allowed' | 'no-extension' | 'empty' | 'name'
+  | 'not-a-document' | 'unreadable' | 'hash-mismatch' | 'missing' | 'not-openable';
+/** code 'LILA-ATTACHMENT'; `problem.reason` is an AttachmentRefusal. */
+export class AttachmentError extends Error {}
+
+export function attachmentExtension(name: string): string | null;
+export function attachmentPath(sha256: string, name: string): string;
+export function isAttachmentEntry(entryName: string): boolean;
+export function attachmentProblem(value: unknown): string | null;            // V1
+export function attachmentOf(object: CatalogObject): AttachmentRef | null;   // null: none, or invalid
+export function safeExportName(name: string): string;                        // § 2.3
+export function limitsOf(document: ProjectDocument): { attachmentBytes: number; repositoryBytes: number };
+export function sha256Hex(bytes: Uint8Array): Promise<string>;               // crypto.subtle, browser and Node
+
+/** What is there: names and sizes only, from the ZIP directory or a directory listing. */
+export interface AttachmentEntry { readonly file: string; readonly size: number }
+
+export interface AttachmentIndex {
+  /** By document id (a Map: `constructor` is a valid id). */
+  readonly documents: ReadonlyMap<string, { readonly ref: AttachmentRef | null; readonly state: AttachmentState }>;
+  /** Entry name → the ids of the documents that share it. */
+  readonly uses: ReadonlyMap<string, readonly string[]>;
+  readonly unreferenced: readonly string[];   // V5
+  readonly foreign: readonly string[];        // V6
+  readonly bytes: number;                     // what counts against repositoryBytes (§ 2.5)
+  readonly problems: readonly ProjectProblem[]; // V1, V3, V5, V6
+}
+export function attachmentIndex(document: ProjectDocument, entries: Iterable<AttachmentEntry>): AttachmentIndex;
+
+/** Throws AttachmentError. Everything § 6.1 can check without the content. */
+export function checkNewAttachment(
+  document: ProjectDocument, entries: Iterable<AttachmentEntry>, file: { readonly name: string; readonly size: number },
+): void;
+
+/** Sets the field of document `id`; pure. `entry` says whether new bytes have to be stored. */
+export function attachFile(
+  document: ProjectDocument, entries: Iterable<AttachmentEntry>,
+  request: { readonly id: string; readonly baseRevision: number; readonly name: string; readonly size: number; readonly sha256: string },
+): CatalogOperationResult & { readonly entry: { readonly file: string; readonly isNew: boolean } };
+export function detachFile(document: ProjectDocument, request: { readonly id: string; readonly baseRevision: number }): CatalogOperationResult;
+
+/** The baseline rule of § 4.3: which entries a save writes and which it removes. */
+export function settleAttachments(
+  baseline: ProjectDocument | null, document: ProjectDocument, entries: Iterable<AttachmentEntry>,
+): { readonly keep: readonly string[]; readonly remove: readonly string[]; readonly notIncluded: readonly string[] };
+/** The explicit clean-up of § 4.3. Throws while a document file was not loaded. */
+export function pruneAttachments(document: ProjectDocument, entries: Iterable<AttachmentEntry>): { readonly remove: readonly string[] };
+
+/** Bytes checked against `ref` (V3, V4). Throws AttachmentError. */
+export function verifyAttachment(ref: AttachmentRef, bytes: Uint8Array): Promise<void>;
+
+// Changes to what exists
+export function decodeLilaArchive(bytes: Uint8Array, options?: { readonly attachments?: 'read' | 'skip' }): DecodedLila;
+// encodeLila: throws ProjectFormatError('LILA-ARCHIVE-LIMIT') per § 10.1.
+// createCatalogObject / updateCatalogObject: `attachment` in the request is `unknown-field`.
+// deleteCatalogObject: unchanged; the caller settles the entries with settleAttachments.
+```
+
+Disk half (Node only):
+
+```ts
+// project-fs/attachments.ts — a .lila, for the CLI and the MCP server
+export function attachLilaFile(request: LilaCatalogTarget & { id: string; baseRevision: number; path: string; dryRun?: boolean }): Promise<LilaCatalogWrite>;
+export function detachLilaFile(request: LilaCatalogTarget & { id: string; baseRevision: number; dryRun?: boolean }): Promise<LilaCatalogWrite>;
+export function extractLilaAttachment(request: LilaCatalogTarget & { id: string; out: string; overwrite?: boolean }): Promise<{ file: string; bytes: number }>;
+export function lilaAttachmentList(request: LilaCatalogTarget & { verify?: boolean }): Promise<AttachmentIndex & { damaged: readonly string[] }>;
+export function copyLilaProject(request: { file: string; out: string; withoutAttachments?: boolean; overwrite?: boolean }): Promise<{ file: string; attachmentsNotIncluded: readonly string[] }>;
+
+// projectIO.ts — a folder, for the desktop
+export function listFolderAttachments(dir: string): Promise<AttachmentEntry[]>;   // names and sizes; symlinks excluded and reported
+export function readFolderAttachment(dir: string, ref: AttachmentRef): Promise<Uint8Array>;
+/** writeProjectFolder gains: where to take bytes from, and the baseline. */
+export interface WriteProjectOptions {
+  readonly attachments?: {
+    readonly source: (file: string) => Promise<Uint8Array | null>;
+    readonly baseline: ProjectDocument | null;
+  };
+}
+```
+
+- `LilaPreserved` keeps carrying attachment bytes for an archive (§ 5.1); no parallel structure is
+  added. `writeLilaFile` changes in one way: a write over an archive that holds **the same project
+  id** always starts from that archive's kept entries, `saveAs` or not.
+- **Folder commit order** (RM-01 § 7 stands): new attachment files first — new names that overwrite
+  nothing, so a crash leaves at most an unreferenced entry — then objects and process files, then
+  the manifest, then the removals. `commitWithRollback` is used unchanged.
+- A folder's attachment files are regular files: a symlink under `attachments/` is excluded and
+  reported, like one under `catalog/` today (`readCatalog`).
+- **The desktop's watcher** (`relevantProjectFile` in `apps/desktop/src/projectWatcher.ts`) counts
+  only `catalog/<type>/*.json`, models, scenarios and the manifest today (read). Under this contract
+  `attachments/<entry name>` is a project file too, so a `git pull` that brings an attachment offers
+  the reload.
+
+## 15. Agents: CLI and MCP
+
+The minimum, decided:
+
+| | CLI | MCP |
+| --- | --- | --- |
+| Preserve attachments on every write | Yes — today (ran) | Yes — today (ran) |
+| Read metadata | `lila catalog show` prints the field today; it gains the state | `get_catalog_object` returns the field today; it gains `attachmentState` |
+| Repository summary | `lila project show`: count, bytes, missing, unreferenced | `get_project`: the same numbers |
+| List and verify | `lila catalog attachments <project.lila> [--verify] [--prune]` | — |
+| Attach a file | `lila catalog attach <project.lila> <id> --file <path> --base-revision n` | **No** (owner decision 2) |
+| Detach | `lila catalog detach <project.lila> <id> --base-revision n` | **No** |
+| Extract one | `lila catalog extract <project.lila> <id> --out <path>` | **No** |
+| Copy without attachments | `lila project copy <in.lila> --out <out.lila> --without-attachments` | **No** |
+| Limits | `lila project limits <project.lila> [--attachment-bytes n] [--repository-bytes n]` | **No** |
+
+- **The MCP server never returns or accepts bytes**, and in this version never reads a file from a
+  path to attach it. A tool that takes any local path and puts that file into an archive made to be
+  shared is the shape of an exfiltration: an agent steered by text it read could pull a file off the
+  user's disk into a repository. The CLI is run by a person, or by an agent that already has a
+  shell. Adding `attach_document_file` later is an additive change.
+- `update_catalog_object` and `create_catalog_object` refuse an `attachment` field (§ 4.2).
+  `delete_catalog_object` settles the entry and reports `attachmentsRemoved`.
+- Every other writing tool — `patch_scenario`, `run_simulation` with `saveRun`, `create_process`,
+  `edit_process`, `annotate_element`, `import_scenario_sheet`, `put_process_bpmn`, the rename and
+  delete of processes and scenarios, `define_attribute` — leaves fields and entries byte for byte,
+  as RM-01 § 8 requires and as they do today through `writeLilaFile`.
+- `--dry-run` on `attach`/`detach` reports what would change and writes nothing.
+- `E-ADJUNTO` and `E-LIMITE-ARCHIVO` join the explicit map of `lilaFile.ts` (`CATALOG_CODES`).
+
+## 16. Security
+
+- **Never executed.** The app does not run, import, render as HTML, or evaluate an attachment.
+- **Allowlist by extension**, checked when a file is added and again when it is opened (§ 2.4).
+  Content is never sniffed; `mediaType` never decides anything.
+- **Preview: raster images only** — `png`, `jpg`/`jpeg`, `gif`, `webp` — through an `<img>` whose
+  source is a `Blob` URL with the media type of the allowlist. Nothing else is rendered inside the
+  app: no PDF viewer, no text view, no Office preview.
+- **SVG is opaque**: stored, exported, opened by the operating system, never drawn by the app (an
+  SVG can carry script and external references).
+- **Opening on the desktop** uses `shell.openPath`, which hands the file to whatever program the
+  operating system associates with its extension. The risks and the rules that contain them:
+  - only extensions of the allowlist are opened, so nothing the system would *run* is ever passed
+    (the list has no executable, script, shortcut or archive format);
+  - the path is built by the main process: a fresh folder under the system's temporary directory,
+    plus `safeExportName` — never a name or path from the renderer or from the repository as is;
+  - the file is written read-only, after its hash is verified, and the temporary folder is removed
+    when the app quits;
+  - a macro-enabled or legacy Office format is not on the list (RM-01 § 6); a `docx` or `xlsx` can
+    still carry external links and a `pdf` can carry script, which the program that opens them
+    handles — the app shows the file's name, size and origin (the repository) and no more.
+- **Opening in the browser is a download**: an `<a download>` on a `Blob` URL, with
+  `safeExportName`. The app never navigates to an attachment and never opens it in a tab of its own
+  origin, where an HTML or SVG file would run with the app's storage. The `Blob` of a download is
+  typed `application/octet-stream`.
+- **File names** are data: § 2.3 refuses separators, control and bidirectional characters when the
+  file is added, and `safeExportName` is applied wherever a name becomes a path. A name is always
+  shown as text.
+- **Entry names** are safe by grammar, and `assertSafeEntryName` (`lila.ts`) still refuses `..`,
+  absolute paths, drive letters and backslashes in any archive.
+- **The staging folder** is named by a hash, never by the project id (§ 3).
+- **Exports never inline attachment content** (§ 9.2).
+- **No scanning.** Lila does not check attachments for malware; a repository received from somebody
+  else carries whatever they put in it.
+
+## 17. ADONIS evidence
+
+Pages of the ADONIS 19.1 user manual opened on 2026-12-07 (base
+`https://docs.boc-group.com/adonis/en/docs/19.1/user_manual/`). *Documented* means the page states
+it; *inferred* is our reading; "not found" means not found in the pages read.
+
+| Capability | ADONIS 19.1 | Lila, and where it differs on purpose |
+| --- | --- | --- |
+| A file becomes a Document object | Documented ([condms-00000](https://docs.boc-group.com/adonis/en/docs/19.1/user_manual/condms-00000/)): dragging a file onto the Object Catalogue creates a Document whose "Referenced document" attribute holds it; an existing Document gets one with "Attach file" | Same model: the bytes belong to a `document` object. The picker, not drag and drop, on the desktop (§ 5.2) |
+| One file per Document | Documented (condms-00000): one "Referenced document", replaced with "Attach file", removed with "Remove attachment". Several files on one object: not found | Same: one attachment per document (§ 1) |
+| Files on other objects | Not found: a Task opens a document through a relation to a Document object (condms-00000; relations in [adinf-00000](https://docs.boc-group.com/adonis/en/docs/19.1/user_manual/adinf-00000/)) | Same (orchestrator decision 2) |
+| Types and size | Documented (condms-00000): by default `doc, docx, ppt, pptx, xls, xlsx, csv, txt, pdf, rtf, png, jpg, gif, jpeg, bmp, zip, rar, 7z, axr, xml, bpmn`, up to 50 MB, both configurable by the administrator | **Differs:** a shorter list without legacy Office and archive formats, fixed per app version; 20 MB by default, configurable per repository (§ 2.4, § 2.5) |
+| Deleting | Documented (condms-00000): deleting the Document deletes the file from the database; "Remove attachment" deletes the file and keeps the object | Same intent; the bytes leave at the next save, and an undo is honoured until the repository is closed (§ 4.3) |
+| Open and download | Documented (condms-00000): the file is opened from the object's menu or downloaded from the properties. A preview inside the application: not found | Same; plus an in-app preview of raster images only (§ 16) |
+| Link to an external document system | Not found in the pages read | The existing `url` field; no integration (§ 18) |
+| Full-text search inside documents | Documented ([searc-000000](https://docs.boc-group.com/adonis/en/docs/19.1/user_manual/searc-000000/)): the search covers the content of documents in the database | **Out of scope** (§ 18) |
+| Versions and release of documents | Documented ([rwf-000000](https://docs.boc-group.com/adonis/en/docs/19.1/user_manual/rwf-000000/)): a document release workflow, Enterprise Edition and licence only. The page was read in part; the details of versions come from a summary of its second half | **Out of scope**; `code`, `version` and `status` stay reserved (RM-01 § 2.5) |
+| In backups and migration | Documented (condms-00000): documents are exported with the repository | Same: the `.lila` and the folder carry the bytes (§ 9.1) |
+| In reports and publication | PDF/RTF reports: documents are not mentioned. The HTML publication opens a referenced document through a configured base URL and a login ([pubwc-000000](https://docs.boc-group.com/adonis/en/docs/19.1/user_manual/pubwc-000000/)); that it links rather than embeds is inferred | The process document names the document and neither links nor embeds (§ 9.2) |
+| Translated files | Documented (condms-00000): one file per language | **Out of scope** |
+
+## 18. Out of scope
+
+- Versioned documents and document control: history of files, `code`, `version`, `status`, release
+  and validity (reserved; governance phase).
+- Search inside attachments, and any index of their content.
+- Preview of PDF, Office, text or SVG; any viewer other than `<img>` for raster images.
+- Attachments on anything that is not a `document` object: other catalog types, processes, BPMN
+  elements, maps, scenarios, runs.
+- Several files on one document; one file per language.
+- External storage: links or sync with cloud drives or document systems, beyond the `url` field.
+- Malware scanning, content inspection, type detection by content.
+- Editing an attachment in place, renaming it, or tracking who added it and when.
+- Drag and drop of files onto the desktop window.
+- Attaching from the MCP server (owner decision 2).
+- Everything orchestrator decision 4 excludes from the whole plan: multi-user, accounts,
+  permissions, portal, server, comments, release workflow. Nothing here blocks them: entries are
+  content-addressed and immutable, which is what a server store wants.
+- A ZIP writer that copies untouched entries without re-encoding, lazy reading of an archive in
+  the browser, and replacing the `localStorage` mirror (§ 20): designs for when a measured budget
+  fails.
+
+## 19. Owner decisions needed
+
+Each has a recommended default; the contract is written with it.
+
+1. **Ceiling of `limits`.** RM-01 allows up to 4,294,967,295 bytes per member; an archive that size
+   cannot be written (§ 10.1). **Recommended: 2 GiB (2,147,483,648)** for both members. The defaults
+   (20 MB, 200 MB) do not change.
+2. **May an agent attach files through MCP?** **Recommended: no** in this version; the CLI can
+   (§ 15).
+3. **Empty files.** **Recommended: refused** (`empty`). A zero-byte file is almost always a failed
+   download or a cloud placeholder.
+4. **Should the process document (Word/HTML) list the names of attached files?** **Recommended:
+   no** for now: the document stays byte for byte what it is, and a list of file names the reader
+   cannot open is of little use. It can be added later as its own change.
+5. **Gate on publishing.** **Recommended: no build that reads version 3 is published before the
+   losses of § 9.1 are closed** (slices 1, 2, 4 and 5 of § 21), whether or not attachments can be
+   added in it.
+6. **Leaving attachments out** is a separate "Save a copy without attached files…" command, not a
+   checkbox of Save As (§ 9.3). **Recommended: yes**, after everything else.
+
+The four decisions of RM-01 § 10 stand as they are, except the ceiling in decision 2 (item 1
+above).
+
+## 20. Promises the current code cannot keep
+
+What this contract requires that needs a mechanism that does not exist today. Sizes are S (hours),
+M (a day or two), L (several days), for one author with tests.
+
+| Requirement | Missing mechanism | Size |
+| --- | --- | --- |
+| The folder reader knows which entries are present (§ 5.2) | `listFolderAttachments`, and `attachments` in the answer of `lila:readProject`/`lila:openRecent` | S |
+| Save As and folder ↔ `.lila` carry the bytes (§ 9.1) | `writeProjectFolder` takes a byte source and writes, copies and removes entries; the main process remembers the source container per project | M |
+| A write over the same project never drops its entries (§ 9.1) | A change in `writeLilaFileLocked` | S |
+| Adding a file on the desktop (§ 5.2) | A staging folder in `userData`, `lila:stageAttachment`, its preload and `DesktopStore` halves, clean-up at close and at launch | M |
+| Open, export one and preview on the desktop | `lila:openAttachment`, `lila:exportAttachment`, `lila:readAttachment`; the first use of `shell.openPath`; a temporary folder removed at quit | M |
+| `lila:writeProject` reports what a copy lacks | Its result changes from nothing to a report; `DesktopStore.saveProject` and its callers | S |
+| The recovery copy finds its attachments (§ 11) | `recovery-source.json`, re-authorizing the source on restore, keeping the staging folder across the launch | M |
+| The browser keeps bytes across a reload (§ 5.3) | An IndexedDB byte store — **no IndexedDB code exists** — behind an interface so tests need no new dependency | M–L |
+| An archive that cannot be read is never written (§ 10.1) | A guard in `encodeLila`, and its code in both error maps | S |
+| The viewer does not inflate attachments (§ 9.2) | The `attachments: 'skip'` option of `decodeLilaArchive` (fflate's `unzipSync` takes a filter) | S |
+| Undo after a save that removed an entry (§ 4.3) | The session byte store keeps removed entries until close: a copy to staging before removal (desktop), the memory map (browser) | S, inside the two rows above |
+| External changes to `attachments/` offer a reload | `relevantProjectFile` | S |
+| "Save a copy without attached files…" (§ 9.3) | A write that does not become the open repository: a `copy` option of `lila:writeProject` (the renderer cannot build the copy: it does not hold the other kept entries), and a command | S–M |
+| A screen to change `limits` | A repository settings surface, which does not exist | M; not required |
+| RM-01 § 9.3: 400 MB of renderer memory with the repository open, in the browser | Lazy reading of the archive (keep the `File`, read entries by slice) and a writer that reuses untouched entries | L; **not in this contract** — the budget needs the edit of § 22 |
+| RM-01 § 9.3: Save in 3 s / 5 s with 200 MB of attachments | Nothing, if the measurement on the reference hardware holds; otherwise the same writer | Unknown until measured |
+
+No new runtime dependency is needed: SHA-256 is `crypto.subtle` (browser and Node) or Node's
+`crypto`, and ZIP stays fflate.
+
+## 21. Suggested delivery slices (non-normative)
+
+Hot files, where two slices must not run in parallel: `apps/web/src/App.tsx`,
+`apps/web/src/PropertiesPanel.tsx`, `apps/web/src/strings.en.ts`, `apps/web/src/strings.es.ts`,
+`apps/web/src/app.css`.
+
+| # | Slice | Size | Where | Notes |
+| --- | --- | --- | --- | --- |
+| 1 | The model: grammar, validation V1–V8, `attachmentIndex`, `limitsOf`, the 2 GiB ceiling, the `encodeLila` guard, `attachments: 'skip'` | M | Engine only | Parallel to the web series. No hot file |
+| 2 | Operations: `attachFile`, `detachFile`, `settleAttachments`, `pruneAttachments`, `verifyAttachment`; the same-project fix in `writeLilaFile`; `attachment` refused by create/update | M | Engine only | After 1. Parallel to the web series |
+| 3 | CLI and MCP: `catalog attach|detach|extract|attachments`, `project copy`, `project limits`, the summaries, `attachmentsRemoved`; `docs/CLI.md`, `docs/MCP.md` | M | Engine only | After 2 |
+| 4 | Folder: `listFolderAttachments`, the writer's byte source, commit order, Save As and conversion; the watcher rule | M | Engine + `apps/desktop/src/projectWatcher.ts` | After 2 |
+| 5 | Desktop: staging folder, the four channels, `attachments` in `readProject`, the write report, `recovery-source.json` | L | **Needs desktop**: `bridge.ts`, `main.ts`, `preload.cts`, `DesktopStore.ts` | After 4. Touches `strings.*` for the dialogs (hot) |
+| 6 | Browser: the session byte store and its IndexedDB mirror, `BrowserStore`, `project.ts` | M–L | `apps/web/src/store/`, `project.ts` | After 2. Parallel to 4–5. Hot: `strings.*` |
+| 7 | The document form: add, replace, remove, open, export, states, the image preview | M | `CatalogPanel.tsx`, `catalogo.ts` | After 5 and 6. Hot: `App.tsx`, `strings.*`, `app.css` |
+| 8 | A mark on documents that have a file, in the pickers | S | `SelectorCatalogo.tsx` | Hot: `PropertiesPanel.tsx`, `app.css`. Optional |
+| 9 | The viewer skips attachments | S | `Visor.tsx` | After 1. Independent |
+| 10 | "Save a copy without attached files…", "Remove unreferenced attachments" | S–M | **Needs desktop** for the copy | Hot: `App.tsx`, `strings.*` |
+| 11 | Measure § 10.2 on the reference hardware A and B, in the app | S | — | Closes the performance acceptance; may open the writer of § 20 |
+
+Slices 1–4 are what owner decision 5 gates a publication on, with 5; attachments become usable
+with 7.
+
+## 22. Proposed edits to shared documents
+
+Applied by the orchestrator, not by this change. The exact text is in the pull request; in short:
+
+- **RM-01 § 1.2:** the ceiling of each `limits` member is 2,147,483,648, and "the app changes it
+  from the repository's settings" becomes "by hand or with the CLI".
+- **RM-01 § 5.1, § 5.3:** the browser keeps its `localStorage` mirror for the document and adds a
+  byte store; the IndexedDB working copy and the change-set store stay the fallback design.
+- **RM-01 § 6:** stands, with the rules this contract makes exact (V1–V8, the baseline rule, the
+  reasons of `E-ADJUNTO`, `empty`, the file-name rule) and a pointer here.
+- **RM-01 § 7:** the recovery copy records its source (`recovery-source.json`).
+- **RM-01 § 8:** `E-LIMITE-ARCHIVO` joins the new codes.
+- **RM-01 § 9.3:** the memory row applies to the desktop renderer; the browser's is the attachment
+  total plus 400 MB until an archive can be read lazily.
+- **`PROJECT_FORMAT.md`:** "Attachments are not part of this version" and the place of
+  `attachments/` among the reserved names, once the code exists — never before.
+- **`DECISIONS.md`:** ADR-036.
+
+## Where the code will be
+
+Not built yet. `packages/engine/src/project/attachments.ts` (the model, the index, the operations;
+browser-safe), `packages/engine/src/project/lila.ts` (the guard, the `skip` option),
+`packages/engine/src/project-fs/attachments.ts`, `projectIO.ts` and `lilaFile.ts` (the disk half),
+`packages/engine/src/cli-catalog.ts` (the commands), `apps/desktop/src/bridge.ts`, `main.ts` and
+`projectWatcher.ts` (the channels, the staging folder, the watcher), `apps/web/src/store/` and
+`project.ts` (the byte stores), `apps/web/src/CatalogPanel.tsx` (the form). Engine `core/` stays
+free of attachment code.
