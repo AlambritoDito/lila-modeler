@@ -2,9 +2,15 @@
  * The process tree of a repository (#732, S6): roots, children, "used in", unresolved calls and
  * cycles shown broken. Every model is built here, so the file shares no fixture.
  */
+import { readdirSync, readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
 import { describe, expect, test } from 'vitest';
 
+import { parseBpmn } from '../../src/bpmn/index.js';
 import { callActivitiesOf, processTree, withProcesses } from '../../src/project/index.js';
+import { mainProcessId } from '../../src/project/process-tree.js';
 import type { ProcessDocument, ProjectDocument } from '../../src/project/index.js';
 
 /** A process `Process_<slug>` (or `bpmnId`) whose body is `body`. */
@@ -177,5 +183,86 @@ describe('processTree', () => {
       expect(listed).toBe(call.target === undefined);
     }
     expect(tree.unresolved).toHaveLength(3);
+  });
+
+  // QA of #739 (M1): the app tests a self-call against the model's own process, not against every
+  // process its file declares, and `deleteLilaProcess` refuses to delete `b` here.
+  const TWO_PROCESSES = `<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" id="Definitions_1">
+  <bpmn:process id="Process_a"><bpmn:callActivity id="Call_1" calledElement="Process_shared" /></bpmn:process>
+  <bpmn:process id="Process_shared" />
+</bpmn:definitions>`;
+
+  test('an id that a secondary process of the caller also declares resolves to the other process', () => {
+    const document = withProcesses(repository([['a', ''], ['b', '']], { b: 'Process_shared' }), [processOf('a', TWO_PROCESSES), processOf('b', model('Process_shared', ''))]);
+    const tree = processTree(document);
+    expect(tree.calls['a']).toEqual([{ element: 'Call_1', calledElement: 'Process_shared', target: 'b' }]);
+    expect(tree.roots).toEqual([{ slug: 'a', elements: [], children: [leaf('b', ['Call_1'])] }]);
+    expect(tree.usedIn['b']).toEqual({ callers: [{ slug: 'a', element: 'Call_1' }], paths: [['a', 'b']] });
+  });
+
+  test('an id that only a secondary process of the caller declares is missing, as the app reports it', () => {
+    const document = withProcesses(repository([['a', ''], ['b', '']]), [processOf('a', TWO_PROCESSES), processOf('b', model('Process_b', ''))]);
+    const tree = processTree(document);
+    expect(tree.unresolved).toEqual([{ process: 'a', element: 'Call_1', calledElement: 'Process_shared', reason: 'missing' }]);
+    expect(tree.roots).toEqual([leaf('a', []), leaf('b', [])]);
+  });
+
+  test('the main process of a model is the one parseBpmn reads, multi-pool exports included', async () => {
+    const examples = resolve(dirname(fileURLToPath(import.meta.url)), '../../../../examples');
+    const files = (readdirSync(examples, { recursive: true }) as string[]).filter((file) => file.endsWith('.bpmn'));
+    expect(files).toContain('bizagi-exports/bizagi-miwg-B.1.0-roundtrip.bpmn');
+    for (const file of files) {
+      const xml = readFileSync(resolve(examples, file), 'utf8');
+      expect([file, mainProcessId(xml)]).toEqual([file, (await parseBpmn(xml)).ir.id]);
+    }
+    // Not executable and empty processes come after an executable one with flow elements.
+    const pools = `<definitions><process id="P_empty" isExecutable="true"><laneSet id="L" /></process><process id="P_plain"><task id="T" /></process><process id="P_main" isExecutable="true"><task id="U" /></process></definitions>`;
+    expect(mainProcessId(pools)).toBe('P_main');
+    expect(mainProcessId(pools.replace(' isExecutable="true"><task', '><task'))).toBe('P_plain');
+    expect(mainProcessId('<definitions><process id="P_1" /><process id="P_2" /></definitions>')).toBe('P_1');
+  });
+
+  // QA of #739 (M2): the budgets. Below them nothing changes (every test above).
+  const count = (nodes: readonly { children: readonly unknown[] }[]): number =>
+    nodes.reduce((n, node) => n + 1 + count(node.children as { children: readonly unknown[] }[]), 0);
+
+  test('a 22-level diamond chain is cut at the node budget and at 100 paths per process', () => {
+    // top → x1, y1; x(i), y(i) → x(i+1), y(i+1): 2^22 chains reach the last level.
+    const level = (i: number): string => (i > 22 ? '' : calling(`Process_x${i}`, `Process_y${i}`));
+    const processes: [string, string][] = [['top', level(1)]];
+    for (let i = 1; i <= 22; i++) processes.push([`x${i}`, level(i + 1)], [`y${i}`, level(i + 1)]);
+    const tree = processTree(repository(processes));
+    expect(tree.truncated).toBe(true);
+    expect(tree.roots.map((root) => root.slug)).toEqual(['top']);
+    expect(count(tree.roots)).toBeLessThanOrEqual(10_000);
+    expect(count(tree.roots)).toBeGreaterThan(5_000);
+    // Never cut: the calls, the callers, the unresolved list.
+    expect(Object.values(tree.calls).flat()).toHaveLength(2 + 21 * 4);
+    expect(tree.usedIn['x22']!.callers).toEqual([{ slug: 'x21', element: 'Call_1' }, { slug: 'y21', element: 'Call_1' }]);
+    expect(tree.unresolved).toEqual([]);
+    // 2^6 = 64 paths reach level 7 (complete), 2^7 = 128 reach level 8 (cut).
+    expect(tree.usedIn['x7']!.paths).toHaveLength(64);
+    expect(tree.usedIn['x7']!.truncated).toBeUndefined();
+    for (const slug of ['x8', 'y12', 'x22']) {
+      expect(tree.usedIn[slug]!.paths).toHaveLength(100);
+      expect(tree.usedIn[slug]!.truncated).toBe(true);
+    }
+    expect(tree.usedIn['x22']!.paths[0]).toHaveLength(23);
+  });
+
+  test('eleven processes that all call each other are cut too, paths still shortest first', () => {
+    const slugs = Array.from({ length: 11 }, (_, i) => `p${i}`);
+    const tree = processTree(repository(slugs.map((slug) => [slug, calling(...slugs.filter((other) => other !== slug).map((other) => `Process_${other}`))] as const)));
+    expect(tree.truncated).toBe(true);
+    expect(tree.roots.map((root) => root.slug)).toEqual(['p0']);
+    expect(count(tree.roots)).toBeLessThanOrEqual(10_000);
+    const used = tree.usedIn['p10']!;
+    expect(used.callers).toHaveLength(10);
+    expect(used.truncated).toBe(true);
+    expect(used.paths).toHaveLength(100);
+    expect(used.paths[0]).toEqual(['p0', 'p10']);
+    expect(used.paths.map((path) => path.length)).toEqual([...used.paths.map((path) => path.length)].sort((a, b) => a - b));
+    expect(tree.usedIn['p0']).toEqual({ callers: slugs.slice(1).map((slug) => ({ slug, element: 'Call_1' })), paths: [] });
   });
 });
