@@ -3,6 +3,38 @@
 All notable changes to Lila Modeler are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow semantic versioning.
 
+## [2.0.0-alpha.1] - 2026-12-07
+
+The first pre-release of the organizational repository (epic #127, "Org repository v1"). It lives on
+the `lote/a1-v2` branch and is not published: 1.0.x stays the stable line. A project that uses the
+catalog is saved as repository version 3, which **1.0.x refuses to open**; projects without a
+catalog are still written as version 1 or 2, byte for byte.
+
+### Added
+
+- **Catalog of roles, units, systems and documents (#92, #671)**: repository version 3 keeps one
+  file per object under `catalog/<type>/<id>.json`, in `.lila` archives and in project folders.
+  References survive save and reopen with the same id.
+- **Catalog for agents (#672, #673)**: MCP tools and `lila catalog list|show|create|update|delete|
+  usages|adopt`, with a where-used index and the refusal to delete an object in use.
+- **Pick from the catalog (#93)**: the properties panel offers roles, units, systems and documents
+  by name; hand-typed ids can be adopted.
+- **Catalog panel (#674)**: objects by type, where each one is used, create and rename, and one
+  level of «Undo last catalog change».
+- **Safe delete (#675)**: deleting an object in use is refused and lists its uses; «Replace with»
+  and «Remove references and delete» are each one undoable change.
+- **Warnings (#95)**: references missing from the catalog and activities without a Responsible.
+- **RACI view across processes (#731)**: `raciView` builds every process's matrix with catalog
+  names and units, a filter by unit that includes the units under it, the units tree, and CSV and
+  XLSX exports. Engine only; the app view is #94.
+- **Process tree (#732)**: `processTree` derives the hierarchy from call activities, with the
+  «used in» paths of each process, unresolved calls and cycles shown broken. Engine only; the app
+  view is #735.
+- **Names in documents and a report per role (#733)**: the Word/HTML process document of a version 3
+  repository shows catalog names and marks the ids that are not in the catalog; `buildRoleReport`
+  lists what one role does across the repository. **The CLI and MCP document of a version 3 project
+  changes from ids to names.**
+
 ## [1.0.2] - 2026-11-11
 
 A patch for 1.0.1 with fixes only, from the review of 1.0.0 as a Bizagi alternative: agents can
