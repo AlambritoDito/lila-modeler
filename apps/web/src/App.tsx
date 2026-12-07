@@ -23,6 +23,7 @@ import { editedSince, recordCatalogChange, undoCatalogChange, type CatalogUndoEn
 import { attemptDelete, rewrittenProcesses, type DeleteChoice, type ReferenceChanges } from './catalogDelete';
 import type { CatalogoPanel } from './SelectorCatalogo';
 import { CatalogPanel } from './CatalogPanel';
+import { RaciView } from './RaciView';
 import { buildIndex, scanProcesses, type ProcessScan, type ScanCache } from './catalogo';
 import { PestanasProcesos } from './PestanasProcesos';
 import type { ProcessIR, SimulationProgress } from '@lila-modeler/engine';
@@ -600,6 +601,8 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
   const [deshacerCatalogo, setDeshacerCatalogo] = useState<CatalogUndoEntry | null>(null);
   /** #674: the catalog panel, a dialog mounted while open. */
   const [catalogoAbierto, setCatalogoAbierto] = useState(false);
+  /** #94: the RACI view, a dialog mounted while open. */
+  const [raciAbierto, setRaciAbierto] = useState(false);
   /** #674: why the panel's last change was refused. Its own: `ioError` is the app's file notices. */
   const [errorCatalogo, setErrorCatalogo] = useState<string | null>(null);
   /** #675: the unresolved value a picker asked the panel to adopt; the panel opens on its review. */
@@ -1124,6 +1127,27 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
     setCatalogoAbierto(true);
     return true;
   }
+  /** #94: the RACI view, from the File menu and ⌘K, under the same conditions as the catalog panel. */
+  function abrirRaci(): void {
+    if (suelto || ioBusy || karaoke || modelador === null || document.querySelector('dialog[open], .bienvenida') !== null) return;
+    setRaciAbierto(true);
+  }
+  /** #94: the repository as a save would write it (the canvas process read live), and the canvas process's slug. */
+  async function leerParaRaci(): Promise<{ documento: ProjectDocument; enLienzo: string }> {
+    const { doc, enLienzo } = await snapshotConRevision();
+    return { documento: doc, enLienzo: processesOf(doc)[enLienzo]!.slug };
+  }
+  /** #94: an export of the RACI view: a download on the web, the save dialog on the desktop. */
+  async function exportarRaci(tipo: 'csv' | 'xlsx', datos: string | Uint8Array): Promise<void> {
+    const nombre = nombreArchivo(`${projectName} RACI`);
+    const lila = DESKTOP ? window.lila : undefined;
+    try {
+      if (lila !== undefined) await lila.exportar(typeof datos === 'string' ? { nombre, tipo: 'csv', datos } : { nombre, tipo: 'xlsx', datos });
+      else descargar(new Blob([typeof datos === 'string' ? datos : datos.slice()], { type: tipo === 'csv' ? 'text/csv' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `${nombre}.${tipo}`);
+    } catch (e) {
+      setIoError(e instanceof Error ? e.message : String(e));
+    }
+  }
   /** #674: the slug each process is indexed by; a one-process project has no list, and its slug is the project's. */
   const procesosDelCatalogo = procesos.length > 0 ? procesos : [{ slug: processSlug(projectName), name: projectName }];
   const activoDelCatalogo = procesos.length > 0 ? activo : 0;
@@ -1158,7 +1182,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
    * #674: a use of the «where used» list: opens its process tab and selects the element, centred,
    * as picking an element in ⌘K does. The panel has closed itself by now.
    */
-  async function irAUso(uso: ProcessUse): Promise<void> {
+  async function irAUso(uso: Pick<ProcessUse, 'slug' | 'element'>): Promise<void> {
     const indice = procesos.findIndex((p) => p.slug === uso.slug);
     if (procesos.length > 1 && indice >= 0 && indice !== activo) {
       await cambiarProceso(indice);
@@ -2325,6 +2349,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
       deshacerCatalogo !== null && { grupo: 'acciones', nombre: S.catalogo.deshacer, elegir: () => void deshacerCambioCatalogo() },
       // #674: the catalog panel; a loose diagram has no catalog.
       !suelto && modelador !== null && { grupo: 'acciones', nombre: S.catalogo.panel.abrir, elegir: abrirCatalogo },
+      !suelto && modelador !== null && { grupo: 'acciones', nombre: S.raci.abrir, elegir: abrirRaci },
       accion('imprimir', modelador !== null),
       accion('ejecutar', libre && !corriendo), accion('cancelar', corriendo),
       accion('zoomMas', conLienzo), accion('zoomMenos', conLienzo), accion('ajustarVista', conLienzo), accion('renombrar', conLienzo),
@@ -3213,6 +3238,13 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
         error={errorCatalogo}
         onCerrar={() => setCatalogoAbierto(false)}
       />}
+      {raciAbierto && <RaciView
+        leer={leerParaRaci}
+        mostrarIds={avanzado}
+        onExportar={(tipo, datos) => void exportarRaci(tipo, datos)}
+        onIr={(destino) => void irAUso(destino)}
+        onCerrar={() => setRaciAbierto(false)}
+      />}
       {bienvenida && <Bienvenida
         recientes={recientes}
         temaNombre={tema?.name ?? S.app.temas[temaId as TemaId] ?? temaId}
@@ -3301,6 +3333,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
               <button type="button" disabled={ioBusy || modelador === null} onClick={() => void guardar(true, true)}>{S.app.menuEscritorio.guardarComoCarpeta}</button>
               <hr />
               <button type="button" disabled={suelto || ioBusy || modelador === null} onClick={abrirCatalogo}>{S.catalogo.panel.abrir}</button>
+              <button type="button" disabled={suelto || ioBusy || modelador === null} onClick={abrirRaci}>{S.raci.abrir}</button>
               <button type="button" disabled={deshacerCatalogo === null} onClick={() => void deshacerCambioCatalogo()}>{S.catalogo.deshacer}</button>
               <hr />
               <button type="button" disabled={modelador === null} onClick={() => ejecutar('exportarSvg')}>{S.app.menuEscritorio.exportarSvg}</button>
@@ -3318,6 +3351,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
               <button type="button" title={`${S.app.tituloGuardar}${atajo('guardar')}`} disabled={ioBusy || modelador === null} onClick={() => void guardar()}>{S.app.guardar}</button>
               <button type="button" title={`${S.app.tituloGuardarComo}${atajo('guardarComo')}`} disabled={ioBusy || modelador === null} onClick={() => void guardar(true)}>{S.app.guardarComo}</button>
               <button type="button" disabled={suelto || ioBusy || modelador === null} onClick={abrirCatalogo}>{S.catalogo.panel.abrir}</button>
+              <button type="button" disabled={suelto || ioBusy || modelador === null} onClick={abrirRaci}>{S.raci.abrir}</button>
               <button type="button" disabled={deshacerCatalogo === null} onClick={() => void deshacerCambioCatalogo()}>{S.catalogo.deshacer}</button>
               {bpmnFilesEnabled && <>
                 <button type="button" disabled={ioBusy || modelador === null} onClick={() => void projectAction('bpmn')}>{S.app.importarBpmn}</button>

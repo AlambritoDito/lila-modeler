@@ -1,0 +1,216 @@
+// @vitest-environment jsdom
+/**
+ * The RACI view (#94): `RaciView` over the synthetic Hotel repository (`RaciView.fixture.ts`,
+ * `docs/EXAMPLES_POLICY.md`). What the table shows is checked against the engine's `raciMatrix`
+ * computed here on its own, process by process; the exports are read back with the engine's
+ * readers. The shell's side (File menu, ⌘K, the live canvas, navigation) is `App.test.tsx`.
+ */
+import { parseBpmn, readAnnotations } from '@lila-modeler/engine/bpmn';
+import { raciMatrix, type RaciMatrix } from '@lila-modeler/engine/process-document';
+import { processesOf, type CatalogObject, type ProjectDocument } from '@lila-modeler/engine/project';
+import { act, useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { readCsv, readWorkbook } from '../../../packages/engine/src/xlsx-read.js';
+import { setLocale } from './i18n';
+import { AUDITOR, BILLING_CLERK, HOTEL_CATALOG, hotelRepository, LEGACY_ROLE, RECEPTIONIST, SHIFT_SUPERVISOR } from './RaciView.fixture';
+import { RaciView } from './RaciView';
+import { en as T } from './strings.en';
+import { es as ES } from './strings.es';
+
+(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const R = T.raci;
+const desmontar: Array<() => void> = [];
+beforeEach(() => {
+  setLocale('en');
+  HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+  HTMLDialogElement.prototype.close = function () { this.open = false; };
+});
+afterEach(() => { for (const d of desmontar.splice(0)) d(); document.body.replaceChildren(); setLocale('en'); });
+
+interface Montado {
+  dialogo: () => HTMLDialogElement | null;
+  exportar: ReturnType<typeof vi.fn<(tipo: 'csv' | 'xlsx', datos: string | Uint8Array) => void>>;
+  ir: ReturnType<typeof vi.fn<(destino: { slug: string; element: string }) => void>>;
+  cerrado: ReturnType<typeof vi.fn<() => void>>;
+}
+
+/** Mounts the view over `documento` with `enLienzo` on the canvas, and waits for the table. */
+async function montar(documento: ProjectDocument, enLienzo = 'check-in', mostrarIds = false): Promise<Montado> {
+  const contenedor = document.createElement('div');
+  document.body.append(contenedor);
+  const raiz = createRoot(contenedor);
+  const exportar = vi.fn<(tipo: 'csv' | 'xlsx', datos: string | Uint8Array) => void>();
+  const ir = vi.fn<(destino: { slug: string; element: string }) => void>();
+  const cerrado = vi.fn<() => void>();
+  function Arnes(): React.JSX.Element | null {
+    const [abierto, setAbierto] = useState(true);
+    if (!abierto) return null;
+    return <RaciView leer={async () => ({ documento, enLienzo })} mostrarIds={mostrarIds} onExportar={exportar} onIr={ir} onCerrar={() => { cerrado(); setAbierto(false); }} />;
+  }
+  await act(async () => { raiz.render(<Arnes />); });
+  desmontar.push(() => { act(() => { raiz.unmount(); }); contenedor.remove(); });
+  await listo();
+  return { dialogo: () => contenedor.querySelector('dialog.raci'), exportar, ir, cerrado };
+}
+
+const dialogo = (): HTMLDialogElement => document.querySelector<HTMLDialogElement>('dialog.raci')!;
+async function listo(): Promise<void> {
+  await vi.waitFor(() => { expect(dialogo().querySelector('[role="status"]')?.textContent).not.toBe(R.pendiente); });
+}
+const cabeceras = (): string[] => [...dialogo().querySelectorAll('thead th')].map((th) => th.textContent!);
+/** Each body row as [element, lane, ...cells]; a group's heading row as [heading]. */
+const filas = (cuerpo: ParentNode = dialogo()): string[][] =>
+  [...cuerpo.querySelectorAll('tbody tr')].map((tr) => [...tr.querySelectorAll('th, td')].map((c) => c.textContent!));
+async function alcance(nombre: string): Promise<void> {
+  const radio = [...dialogo().querySelectorAll<HTMLLabelElement>('.raci-alcance label')].find((l) => l.textContent === nombre)!.querySelector('input')!;
+  await act(async () => { radio.click(); });
+  await listo();
+}
+
+/** The engine's `raciMatrix` of one stored process, built as `lila process raci` builds it. */
+async function matrizDe(xml: string): Promise<RaciMatrix> {
+  const { ir, subprocesses, lanes, nodeLanes, laneParents, pool, poolName, types } = await parseBpmn(xml);
+  return raciMatrix({ ir, annotations: await readAnnotations(xml), subprocesses, lanes, nodeLanes, laneParents, pool, poolName, types, title: '', date: '' });
+}
+/** What the table must show for `matriz` under the view's role columns `roles`. */
+const esperadas = (matriz: RaciMatrix, roles: readonly string[]): string[][] =>
+  matriz.rows.map((fila) => [fila.name, fila.lane ?? '', ...roles.map((r) => (Object.hasOwn(fila.cells, r) ? fila.cells[r]! : ''))]);
+
+describe('This process', () => {
+  it('shows the canvas process: 3 rows of Check-in and its four roles by catalog name, cells as raciMatrix', async () => {
+    const doc = hotelRepository();
+    await montar(doc);
+    expect(dialogo().open).toBe(true);
+    expect(cabeceras()).toEqual([R.elemento, R.carril, 'Receptionist', 'Shift supervisor', 'Billing clerk', 'Auditor']);
+    expect(filas()).toEqual([
+      ['Greet guest', '', 'R', '', '', ''],
+      ['Verify booking', '', 'R', 'A', '', ''],
+      ['Take payment', '', '', '', 'R', 'I'],
+    ]);
+    expect(filas()).toEqual(esperadas(await matrizDe(doc.model.xml), [RECEPTIONIST, SHIFT_SUPERVISOR, BILLING_CLERK, AUDITOR]));
+    // The scope switch is the first stop of the keyboard.
+    expect(document.activeElement).toBe(dialogo().querySelector('.raci-alcance input'));
+    expect(dialogo().querySelector('caption')!.textContent).toBe('Check-in');
+    for (const th of dialogo().querySelectorAll('tbody th')) expect(th.getAttribute('scope')).toBe('row');
+    for (const th of dialogo().querySelectorAll('thead th')) expect(th.getAttribute('scope')).toBe('col');
+  });
+
+  it('follows the process on the canvas', async () => {
+    await montar(hotelRepository(), 'check-out');
+    expect(cabeceras()).toEqual([R.elemento, R.carril, 'Receptionist', 'Shift supervisor']);
+    expect(filas()).toEqual([['Close the stay', '', 'R', 'C']]);
+  });
+});
+
+describe('All processes', () => {
+  it('cells equal raciMatrix for every process of the fixture, grouped in project order', async () => {
+    const doc = hotelRepository();
+    await montar(doc);
+    await alcance(R.todos);
+    const roles = [RECEPTIONIST, SHIFT_SUPERVISOR, BILLING_CLERK, AUDITOR, LEGACY_ROLE];
+    expect(cabeceras()).toEqual([R.elemento, R.carril, 'Receptionist', 'Shift supervisor', 'Billing clerk', 'Auditor', T.catalogo.noEnCatalogo(LEGACY_ROLE)]);
+    const grupos = [...dialogo().querySelectorAll('tbody')];
+    expect(grupos.map((g) => g.querySelector('th[scope="rowgroup"]')!.textContent)).toEqual(['Check-in', 'Billing', 'Check-out', 'Archive']);
+    const procesos = processesOf(doc);
+    for (const [i, grupo] of grupos.entries()) {
+      expect(filas(grupo).slice(1)).toEqual(esperadas(await matrizDe(procesos[i]!.model.xml), roles));
+    }
+    expect(filas(grupos[1])[1]).toEqual(['Issue invoice', '', '', '', 'R', '', 'C']);
+    expect(dialogo().querySelector('thead th.no-resuelto')!.textContent).toBe(`${LEGACY_ROLE} — not in catalog`);
+  });
+
+  it('a renamed role changes its header and no cell', async () => {
+    await montar(hotelRepository());
+    await alcance(R.todos);
+    const antes = filas();
+    act(() => { desmontar.pop()!(); });
+    const renombrado: CatalogObject[] = HOTEL_CATALOG.map((o) => (o.id === RECEPTIONIST ? { ...o, name: 'Front desk agent', revision: 2 } : o));
+    await montar(hotelRepository(renombrado));
+    await alcance(R.todos);
+    expect(cabeceras()[2]).toBe('Front desk agent');
+    expect(filas()).toEqual(antes);
+  });
+
+  it('exports what is shown: CSV and XLSX with «Name (id)» headers and the same cells', async () => {
+    const { exportar } = await montar(hotelRepository());
+    await alcance(R.todos);
+    const tabla = filas().filter((f) => f.length > 1);
+    await act(async () => { [...dialogo().querySelectorAll('button')].find((b) => b.textContent === R.exportarCsv)!.click(); });
+    await act(async () => { [...dialogo().querySelectorAll('button')].find((b) => b.textContent === R.exportarXlsx)!.click(); });
+    const [[tipoCsv, csv], [tipoXlsx, xlsx]] = exportar.mock.calls as [[string, string], [string, Uint8Array]];
+    expect([tipoCsv, tipoXlsx]).toEqual(['csv', 'xlsx']);
+    const columnas = [`Receptionist (${RECEPTIONIST})`, `Shift supervisor (${SHIFT_SUPERVISOR})`, `Billing clerk (${BILLING_CLERK})`, `Auditor (${AUDITOR})`, LEGACY_ROLE];
+    const hoja = readCsv(csv).rows;
+    const libro = readWorkbook(xlsx)[0]!.rows;
+    for (const filasLeidas of [hoja, libro]) {
+      expect(filasLeidas[0]!.slice(4)).toEqual(columnas);
+      // Process, id, name, lane, then the cells: the name, lane and cells are the table's.
+      // The readers drop trailing empty cells.
+      expect(filasLeidas.slice(1).map((f) => Array.from({ length: tabla[0]!.length }, (_, j) => f[j + 2] ?? ''))).toEqual(tabla);
+    }
+  });
+});
+
+it('a version 2 project with typed ids shows its matrix with no «not in catalog» mark', async () => {
+  const { formatVersion: _v, catalog: _c, ...v2 } = hotelRepository();
+  await montar(v2 as ProjectDocument);
+  await alcance(R.todos);
+  expect(cabeceras().slice(2)).toEqual([RECEPTIONIST, SHIFT_SUPERVISOR, BILLING_CLERK, AUDITOR, LEGACY_ROLE]);
+  expect(dialogo().textContent).not.toContain('not in catalog');
+  expect(dialogo().querySelector('.no-resuelto')).toBeNull();
+});
+
+it('clicking an element closes the view and asks for its process and element', async () => {
+  const { ir, cerrado, dialogo: d } = await montar(hotelRepository());
+  await alcance(R.todos);
+  const boton = [...dialogo().querySelectorAll<HTMLButtonElement>('tbody th button')].find((b) => b.textContent === 'Close the stay')!;
+  expect(boton.title).toBe(R.irA('Close the stay', 'Check-out'));
+  await act(async () => { boton.click(); });
+  expect(cerrado).toHaveBeenCalled();
+  expect(d()).toBeNull();
+  expect(ir).toHaveBeenCalledWith({ slug: 'check-out', element: 'Task_Close' });
+});
+
+it('Escape closes the view and puts the focus back where it was', async () => {
+  const origen = document.createElement('button');
+  document.body.append(origen);
+  origen.focus();
+  const { cerrado, dialogo: d } = await montar(hotelRepository());
+  await act(async () => { dialogo().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); });
+  expect(cerrado).toHaveBeenCalled();
+  expect(d()).toBeNull();
+  expect(document.activeElement).toBe(origen);
+});
+
+it('shows ids with Settings → Advanced; names render as text', async () => {
+  const doc = hotelRepository();
+  const xml = doc.model.xml.replace('name="Greet guest"', 'name="Greet &lt;b&gt; &amp; &quot;guest&quot;"');
+  await montar({ ...doc, model: { ...doc.model, xml } }, 'check-in', true);
+  const primera = dialogo().querySelector('tbody th button')!;
+  expect(primera.textContent).toBe('Greet <b> & "guest"Task_Greet');
+  expect(primera.querySelector('b')).toBeNull();
+  expect(primera.querySelector('.raci-id')!.textContent).toBe('Task_Greet');
+});
+
+it('lists a process that cannot be read, with why, and says when nothing has responsibilities', async () => {
+  const doc = hotelRepository();
+  const roto = { ...doc, model: { ...doc.model, xml: '<not bpmn' } };
+  await montar(roto);
+  expect(dialogo().textContent).toContain(R.vacio);
+  expect([...dialogo().querySelectorAll('p.catalogo-error')].map((p) => p.textContent!.startsWith(R.ilegible('Check-in', '')))).toEqual([true]);
+  expect(dialogo().querySelector('table')).toBeNull();
+  await alcance(R.todos);
+  expect([...dialogo().querySelectorAll('tbody th[scope="rowgroup"]')].map((t) => t.textContent)).toEqual(['Billing', 'Check-out', 'Archive']);
+});
+
+it('speaks Spanish', async () => {
+  setLocale('es');
+  await montar(hotelRepository());
+  await vi.waitFor(() => { expect(dialogo().querySelector('[role="status"]')?.textContent).not.toBe(ES.raci.pendiente); });
+  expect(dialogo().querySelector('h2')!.textContent).toBe(ES.raci.titulo);
+  expect(cabeceras().slice(0, 2)).toEqual([ES.raci.elemento, ES.raci.carril]);
+  await act(async () => { [...dialogo().querySelectorAll<HTMLLabelElement>('.raci-alcance label')].find((l) => l.textContent === ES.raci.todos)!.querySelector('input')!.click(); });
+  await vi.waitFor(() => { expect(cabeceras()).toContain(ES.catalogo.noEnCatalogo(LEGACY_ROLE)); });
+});

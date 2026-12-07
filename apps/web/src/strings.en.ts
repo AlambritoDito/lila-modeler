@@ -2343,4 +2343,22 @@ export const en = {
       adoptarConfirmar: 'Adopt',
     },
   },
+  /** The RACI view (#94): a dialog from the File menu and ⌘K, tasks × roles per process and across processes. */
+  raci: {
+    abrir: 'RACI matrix…',
+    titulo: 'RACI matrix',
+    cerrar: 'Close',
+    alcance: 'Scope',
+    esteProceso: 'This process',
+    todos: 'All processes',
+    elemento: 'Element',
+    carril: 'Lane',
+    pendiente: 'Reading the processes…',
+    vacio: 'No element in this scope has responsibilities.',
+    ilegible: (proceso: string, motivo: string): string => `${proceso} could not be read: ${motivo}`,
+    error: (detalle: string): string => `The RACI matrix could not be built: ${detalle}`,
+    irA: (elemento: string, proceso: string): string => `Go to ${elemento} in ${proceso}`,
+    exportarCsv: 'Export CSV',
+    exportarXlsx: 'Export XLSX',
+  },
 } as const;
