@@ -24,6 +24,7 @@ import {
   type CatalogAttribute,
   type CatalogObject,
 } from './catalog.js';
+import { unitsUnder } from './raci-view.js';
 import { processesOf, withProcesses } from './repository.js';
 import type { ProcessDocument, ProjectDocument } from './types.js';
 import { upgradesToVersion3, withCatalog } from './upgrade.js';
@@ -46,7 +47,8 @@ export type CatalogProblem =
   | { readonly reason: 'replace-self'; readonly id: string }
   | { readonly reason: 'replace-type'; readonly id: string; readonly type: string; readonly replaceWith: string; readonly replaceType: string }
   | { readonly reason: 'already-resolved'; readonly type: string; readonly id: string }
-  | { readonly reason: 'empty-ref' };
+  | { readonly reason: 'empty-ref' }
+  | { readonly reason: 'parent-cycle'; readonly id: string; readonly parentRef: string };
 
 const CODE_OF: Readonly<Record<CatalogProblem['reason'], CatalogErrorCode>> = {
   'no-object': 'LILA-NO-OBJECT',
@@ -62,6 +64,7 @@ const CODE_OF: Readonly<Record<CatalogProblem['reason'], CatalogErrorCode>> = {
   'replace-type': 'LILA-CATALOG',
   'already-resolved': 'LILA-CATALOG',
   'empty-ref': 'LILA-CATALOG',
+  'parent-cycle': 'LILA-CATALOG',
 };
 
 function englishOf(problem: CatalogProblem): string {
@@ -92,6 +95,8 @@ function englishOf(problem: CatalogProblem): string {
       return `${problem.type}/${problem.id} is already in the catalog.`;
     case 'empty-ref':
       return 'the reference to adopt is empty.';
+    case 'parent-cycle':
+      return `unit/${problem.parentRef} is unit/${problem.id} or under it: as its parent it would close a parentRef cycle.`;
   }
 }
 
@@ -321,6 +326,10 @@ export function updateCatalogObject(
   assertEditable(current);
   if (current.revision !== baseRevision) fail({ reason: 'revision', id, expected: baseRevision, actual: current.revision });
   const edited = applyFields(current, fields);
+  // A new parent may not be the unit itself or one under it (#746); a cycle already in the file stays editable.
+  if (current.type === 'unit' && typeof edited.parentRef === 'string' && edited.parentRef !== current.parentRef) {
+    if (unitsUnder(document.catalog ?? [], current.id).includes(edited.parentRef)) fail({ reason: 'parent-cycle', id: current.id, parentRef: edited.parentRef });
+  }
   if (sameContent(edited, current)) {
     return { document, object: current, changed: false, change: changeOf(document, document, {}) };
   }
@@ -363,6 +372,10 @@ export async function deleteCatalogObject(
       fail({ reason: 'replace-type', id: current.id, type: current.type, replaceWith: request.replaceWith, replaceType: candidates[0]!.type });
     }
     to = replacement.id;
+    // The children of `current` get `to` as parent: refused when `to` is under one of them (#746).
+    const units = (document.catalog ?? []).filter((o) => o.type === 'unit' && o !== current);
+    const closing = current.type === 'unit' ? units.find((o) => o.parentRef === current.id && o.id !== replacement.id && unitsUnder(units, o.id).includes(replacement.id)) : undefined;
+    if (closing !== undefined) fail({ reason: 'parent-cycle', id: closing.id, parentRef: to });
   }
   // A unit that is its own parent does not keep itself in use.
   const uses = ((await usageIndex(document)).uses[catalogKey(current)] ?? []).filter((use) => !('object' in use && use.object === catalogKey(current)));

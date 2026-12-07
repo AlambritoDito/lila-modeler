@@ -287,3 +287,58 @@ describe('getCatalogObject', () => {
     expect(getCatalogObject(both, { id: 'desk', type: 'role' }).name).toBe('Desk');
   });
 });
+
+describe('parentRef cycles between units (#746)', () => {
+  /** Operations > Front office > Reception desk, plus an unrelated Finance unit. */
+  function units(): { document: ProjectDocument; ops: string; front: string; desk: string; finance: string } {
+    const ops = createCatalogObject(hotelDocument(2), { type: 'unit', name: 'Operations' });
+    const front = createCatalogObject(ops.document, { type: 'unit', name: 'Front office', parentRef: ops.object.id });
+    const desk = createCatalogObject(front.document, { type: 'unit', name: 'Reception desk', parentRef: front.object.id });
+    const finance = createCatalogObject(desk.document, { type: 'unit', name: 'Finance' });
+    return { document: finance.document, ops: ops.object.id, front: front.object.id, desk: desk.object.id, finance: finance.object.id };
+  }
+
+  test('updateCatalogObject refuses the unit itself or one under it as parent', async () => {
+    const { document, ops, front, desk } = units();
+    for (const parentRef of [ops, front, desk]) {
+      const error = await refusal(() => updateCatalogObject(document, { id: ops, baseRevision: 1, parentRef }));
+      expect(error.code).toBe('LILA-CATALOG');
+      expect(error.problem).toEqual({ reason: 'parent-cycle', id: ops, parentRef });
+    }
+    expect((await refusal(() => updateCatalogObject(document, { id: front, baseRevision: 1, parentRef: desk }))).message).toBe(
+      `unit/${desk} is unit/${front} or under it: as its parent it would close a parentRef cycle.`,
+    );
+  });
+
+  test('moving a unit elsewhere in the tree is still accepted', () => {
+    const { document, ops, desk, finance } = units();
+    expect(updateCatalogObject(document, { id: desk, baseRevision: 1, parentRef: ops }).object.parentRef).toBe(ops);
+    expect(updateCatalogObject(document, { id: ops, baseRevision: 1, parentRef: finance }).object.parentRef).toBe(finance);
+  });
+
+  test('deleting with a replacement under one of its children is refused; a direct child is accepted', async () => {
+    const { document, ops, front, desk } = units();
+    const error = await refusal(() => deleteCatalogObject(document, { id: ops, replaceWith: desk }));
+    expect(error.problem).toEqual({ reason: 'parent-cycle', id: front, parentRef: desk });
+    const result = await deleteCatalogObject(document, { id: ops, replaceWith: front });
+    expect(getCatalogObject(result.document, { id: front }).parentRef).toBeUndefined();
+    expect(getCatalogObject(result.document, { id: desk }).parentRef).toBe(front);
+  });
+
+  test('a file that already holds a cycle opens and stays editable short of a new cycle', async () => {
+    const { document, ops, front, desk, finance } = units();
+    // Written before #746: Operations under Reception desk closes Operations > Front office > Reception desk > Operations.
+    const cyclic: ProjectDocument = {
+      ...document,
+      catalog: document.catalog!.map((o) => (o.id === ops ? { ...o, parentRef: desk } : o)),
+    };
+    const reopened = decodeLila(encodeLila(cyclic));
+    expect(getCatalogObject(reopened, { id: ops }).parentRef).toBe(desk);
+    expect(updateCatalogObject(reopened, { id: front, baseRevision: 1, name: 'Front desk' }).object.name).toBe('Front desk');
+    expect(updateCatalogObject(reopened, { id: ops, baseRevision: 1, parentRef: finance }).object.parentRef).toBe(finance);
+    expect(updateCatalogObject(reopened, { id: finance, baseRevision: 1, parentRef: ops }).object.parentRef).toBe(ops);
+    expect((await refusal(() => updateCatalogObject(reopened, { id: front, baseRevision: 1, parentRef: front }))).problem.reason).toBe('parent-cycle');
+    const removed = await deleteCatalogObject(reopened, { id: desk, removeReferences: true });
+    expect(getCatalogObject(removed.document, { id: ops }).parentRef).toBeUndefined();
+  });
+});
