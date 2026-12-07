@@ -14,7 +14,7 @@ import { parseBpmn, renderSvg } from '../../src/bpmn/index.js';
 import { main } from '../../src/cli.js';
 import { elementsCsv, flowsCsv, processCsv, resourcesCsv } from '../../src/csv.js';
 import { RESOURCE_WAIT, elementPercentiles, elementSamples, type EventLogRow } from '../../src/index.js';
-import { decodeLila, encodeLila } from '../../src/project/index.js';
+import { decodeLila, encodeLila, processesOf, withProcesses } from '../../src/project/index.js';
 import { bottleneckCut, heatMap, WAIT_LEVEL_COLOURS } from '../../src/bottleneck-levels.js';
 import type { RunResult } from '../../src/core/result.js';
 import { exportDiagram, exportDocument, exportResults } from '../../src/project-fs/index.js';
@@ -23,6 +23,7 @@ import { parseScenario, type ResolvedScenario } from '../../src/scenario.js';
 import { readWorkbook } from '../../src/xlsx-read.js';
 import { resourceNamesOf, scenarioWorkbook } from '../../src/xlsx-report.js';
 import { EXAMPLE_LILA, pedidoWithRuns } from './export-fixture.js';
+import { BILLING_CLERK, LEGACY_ROLE, RECEPTIONIST, SHIFT_SUPERVISOR, hotelRepository } from '../project/fixtures/hotel.js';
 
 let dir: string;
 let out: string[];
@@ -251,6 +252,33 @@ describe('lila export doc', () => {
     writeFileSync(bpmn, XML);
     expect(await main(['export', 'doc', bpmn, '--out', join(dir, 'x.html')])).toBe(1);
     expect(err.at(-1)).toMatch(/is not a .lila project/);
+  });
+});
+
+describe('lila export doc with a catalog (#733)', () => {
+  test('a version 3 repository reads catalog names, in HTML and in Word; a version 2 project keeps its ids', async () => {
+    const file = join(dir, 'hotel.lila');
+    writeFileSync(file, encodeLila(hotelRepository()));
+    const html = join(dir, 'check-in.html');
+    expect(await main(['export', 'doc', file, '--process', 'check-in', '--out', html])).toBe(0);
+    const page = readFileSync(html, 'utf8');
+    expect(page).toContain('<p><strong>Responsibilities (RACI):</strong> R: Receptionist, A: Shift supervisor</p>');
+    expect(page).not.toContain(RECEPTIONIST);
+    const docx = join(dir, 'billing.docx');
+    expect(await main(['--lang', 'es', 'export', 'doc', file, '--process', 'billing', '--out', docx])).toBe(0);
+    const body = strFromU8(unzipSync(readFileSync(docx))['word/document.xml']!);
+    expect(body).toContain(`>R: Billing clerk, C: ${LEGACY_ROLE} (no está en el catálogo)</w:t>`);
+    expect(body).not.toContain(BILLING_CLERK);
+
+    // The same processes as a version 2 project: no catalog, so the ids as written and no mark.
+    const { formatVersion: _version, catalog: _catalog, ...rest } = hotelRepository();
+    const v2 = join(dir, 'hotel-v2.lila');
+    writeFileSync(v2, encodeLila(withProcesses(rest, processesOf(rest).map(({ id: _id, ...process }) => process))));
+    const ids = (await exportDocument({ file: v2, process: 'check-in', format: 'html', date: '2026-12-07' })).data as string;
+    expect(ids).toContain(`<p><strong>Responsibilities (RACI):</strong> R: ${RECEPTIONIST}, A: ${SHIFT_SUPERVISOR}</p>`);
+    const legacy = (await exportDocument({ file: v2, process: 'billing', format: 'html', date: '2026-12-07' })).data as string;
+    expect(legacy).toContain(`<p><strong>Responsibilities (RACI):</strong> R: ${BILLING_CLERK}, C: ${LEGACY_ROLE}</p>`);
+    expect(legacy).not.toContain('not in catalog');
   });
 });
 
