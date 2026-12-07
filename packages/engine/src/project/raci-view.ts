@@ -195,7 +195,7 @@ function table(view: RaciView, locale: Locale): { headers: string[]; rows: strin
     rows: view.processes.flatMap((process) =>
       process.matrix.rows.map((row) => [
         `${process.name} (${process.slug})`, row.id, row.name, row.lane ?? '',
-        ...view.roles.map((role) => row.cells[role.id] ?? ''),
+        ...view.roles.map((role) => (Object.hasOwn(row.cells, role.id) ? row.cells[role.id]! : '')),
       ]),
     ),
   };

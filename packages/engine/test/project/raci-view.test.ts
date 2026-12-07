@@ -21,6 +21,7 @@ import {
   withProcesses,
   type CatalogObject,
   type ProjectDocument,
+  type RaciView,
   type UnitNode,
 } from '../../src/project/index.js';
 import { readWorkbook } from '../../src/xlsx-read.js';
@@ -184,6 +185,16 @@ describe('unitTree and unitsUnder', () => {
     const view = await raciView(hotelRepository(catalog), { unit: FRONT_OFFICE });
     expect(view.roles.map((role) => role.name)).toEqual(['Receptionist', 'Shift supervisor', 'Billing clerk']);
   });
+
+  test('a pure cycle is broken at its first unit by name', () => {
+    // The acceptance input of #731: only Operations.parentRef = Reception desk.
+    const catalog = edited(OPERATIONS, { parentRef: RECEPTION_DESK });
+    expect(shape(unitTree(catalog))).toEqual([
+      ['Finance', []],
+      ['Front office!', [['Reception desk', [['Operations', []]]]]],
+    ]);
+    expect(unitsUnder(catalog, OPERATIONS)).toHaveLength(3);
+  });
 });
 
 describe('raciViewCsv and raciViewWorkbook', () => {
@@ -205,6 +216,17 @@ describe('raciViewCsv and raciViewWorkbook', () => {
     expect(raciViewCsv(view, 'en')).toBe(csv([['Process', 'Id', 'Name', 'Lane', ...roleHeaders('Receptionist')], ...cells]));
     const renamed = await raciView(hotelRepository(edited(RECEPTIONIST, { name: 'Front desk agent' })));
     expect(raciViewCsv(renamed, 'es')).toBe(csv([['Proceso', 'Id', 'Nombre', 'Carril', ...roleHeaders('Front desk agent')], ...cells]));
+  });
+
+  test('a role id that is a property of Object.prototype gets an empty cell, not the inherited value', () => {
+    const row = (id: string, roleRef: string) => ({ id, name: id, cells: { [roleRef]: 'R' }, responsibilities: [{ type: 'R', roleRef }] });
+    const view = {
+      processes: [{ slug: 'p', name: 'P', matrix: { roles: ['constructor', 'jefe'], rows: [row('T1', 'constructor'), row('T2', 'jefe')] } }],
+      roles: [{ id: 'constructor' }, { id: 'jefe' }],
+      unreadable: [],
+    } as unknown as RaciView;
+    expect(raciViewCsv(view, 'en')).toBe(csv([['Process', 'Id', 'Name', 'Lane', 'constructor', 'jefe'], ['P (p)', 'T1', 'T1', '', 'R', ''], ['P (p)', 'T2', 'T2', '', '', 'R']]));
+    expect(readWorkbook(raciViewWorkbook(view, 'en'))[0]!.rows).toHaveLength(3);
   });
 
   test('the workbook has the same sheet and a Roles sheet', async () => {
