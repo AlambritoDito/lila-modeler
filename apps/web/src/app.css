@@ -3219,9 +3219,9 @@ p.catalogo-detalle { padding: calc(20px * var(--espacio, 1)) 24px; }
 .catalogo-lista .catalogo-usos li { align-items: baseline; display: flex; gap: 6px; }
 .catalogo-lista .catalogo-usos .adoptar { flex: none; }
 /* #736: the units tree, indented by level; a unit a cycle is broken at carries a mark and a note. */
-.catalogo-arbol li { padding-left: calc(var(--nivel, 0) * 14px); }
+.catalogo-arbol li { padding-left: calc(min(var(--nivel, 0), 12) * 14px); }
 .catalogo-arbol .roles { color: var(--fg-muted); flex: none; font-size: 11px; margin-left: auto; }
-.catalogo-arbol .ciclo { border: 1px solid var(--status-warning); border-radius: 3px; color: var(--status-warning); flex: none; font-size: 11px; padding: 0 4px; }
+.catalogo-arbol .ciclo { border: 1px solid var(--status-warning); color: var(--status-warning); flex: none; font-size: 11px; padding: 0 4px; }
 .catalogo-arbol .catalogo-aviso { display: block; padding: 0 8px 4px; }
 /* #94: the RACI view, a catalog-styled dialog with a table. */
 .raci-alcance { border: none; display: flex; gap: 12px; margin: 0; padding: 0; }
