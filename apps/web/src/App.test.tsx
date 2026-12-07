@@ -3806,6 +3806,43 @@ it('the RACI view opens from the File menu and from ⌘K; Escape closes it and r
   expect(opciones()).toEqual([]);
 });
 
+it('the native menu opens the catalog entries and learns their state; on a loose diagram the in-window ones say a project is needed (#742)', async () => {
+  lienzoQueRecuerda();
+  const setMenuState = vi.fn();
+  let menu: ((a: unknown) => void) | null = null;
+  vi.stubGlobal('lila', { onMenu: (cb: (a: unknown) => void) => { menu = cb; return () => {}; }, setMenuState,
+    pendingOpenPath: async () => null, onOpenPath: () => () => {},
+    readSettings: async () => ({}), writeSettings: async () => {} });
+  await act(async () => root.unmount());
+  root = createRoot(container);
+  await act(async () => root.render(<App store={session} />));
+  const botones = () => [T.catalogo.panel.abrir, T.raci.abrir, T.arbolProcesos.abrir]
+    .map((nombre) => [...container.querySelectorAll<HTMLButtonElement>('.menu-archivo button')].find((b) => b.textContent === nombre)!);
+
+  await abrirDocumento(hotelRepository());
+  expect(setMenuState).toHaveBeenLastCalledWith({ catalog: true, loose: false, undoCatalog: false });
+  expect(botones().map((b) => [b.disabled, b.title])).toEqual([[false, ''], [false, ''], [false, '']]);
+  await act(async () => { menu!('raci'); });
+  await vistaRaciLista();
+  await act(async () => { vistaRaci()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); });
+  await act(async () => { menu!('catalogo'); });
+  expect(container.querySelector<HTMLDialogElement>('dialog.catalogo')?.open).toBe(true);
+  await act(async () => { container.querySelector('dialog.catalogo')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); });
+  expect(container.querySelector('dialog.catalogo')).toBeNull();
+
+  vi.mocked(session.openProject).mockResolvedValueOnce({ ...proyecto('p742', 'Suelto'), loose: true } as ProjectDocument);
+  await click(T.app.abrir);
+  if (container.querySelector<HTMLDialogElement>('dialog.confirmar-reemplazo')?.open === true) await click(T.app.descartar);
+  expect(container.textContent).toContain(T.app.diagramaSuelto);
+  expect(setMenuState).toHaveBeenLastCalledWith({ catalog: false, loose: true, undoCatalog: false });
+  expect(botones().map((b) => [b.disabled, b.title])).toEqual([
+    [true, T.catalogo.necesitaProyecto], [true, T.catalogo.necesitaProyecto], [true, T.catalogo.necesitaProyecto],
+  ]);
+  // The native entry is disabled there too; an action that still arrives opens nothing.
+  await act(async () => { menu!('catalogo'); });
+  expect(container.querySelector('dialog.catalogo')).toBeNull();
+});
+
 it('the RACI view reads the canvas process live, unsaved, and a click on an element opens its process and selects it (#94)', async () => {
   const lienzo = lienzoQueRecuerda();
   const doc = hotelRepository();

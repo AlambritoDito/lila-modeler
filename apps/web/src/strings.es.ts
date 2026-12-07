@@ -2218,6 +2218,7 @@ export const es: Strings = {
       `Añadir un objeto al catálogo guarda este proyecto como repositorio de versión 3. Las versiones de Lila anteriores a ${version} ya no podrán abrirlo. Solo se pregunta una vez por proyecto.`,
     mejoraConfirmar: 'Actualizar y continuar',
     deshacer: 'Deshacer el último cambio del catálogo',
+    necesitaProyecto: 'Requiere un proyecto: guarda primero este diagrama como proyecto.',
     error: (detalle: string): string => `El catálogo no cambió: ${detalle}`,
     deshacerEditado: (procesos: string): string =>
       `${procesos} se editó después de ese cambio del catálogo. Ábrelo y deshaz desde ahí, para conservar esa edición.`,

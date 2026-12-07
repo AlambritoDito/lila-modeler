@@ -2282,6 +2282,8 @@ export const en = {
       `Adding an object to the catalog saves this project as a version 3 repository. Lila versions earlier than ${version} cannot open it after that. You are asked only once for this project.`,
     mejoraConfirmar: 'Upgrade and continue',
     deshacer: 'Undo last catalog change',
+    /** #742: the tooltip of «Catalog…», «RACI matrix…» and «Process tree…» on a loose diagram, which has no catalog. */
+    necesitaProyecto: 'Needs a project: save this diagram as a project first.',
     error: (detalle: string): string => `The catalog was not changed: ${detalle}`,
     /** #675: the undo of a change that rewrote processes, one of them edited since and not on the canvas. */
     deshacerEditado: (procesos: string): string =>

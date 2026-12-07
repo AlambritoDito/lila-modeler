@@ -20,7 +20,7 @@ import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, protocol, scree
 import type { IpcMainEvent, IpcMainInvokeEvent, WebFrameMain } from 'electron';
 import { appendFile, mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import type { SaveOutcome, Ajustes, ImportedBpmn, OpenPathRequest, Recent } from './bridge.js';
+import type { SaveOutcome, Ajustes, ImportedBpmn, MenuState, OpenPathRequest, Recent } from './bridge.js';
 import { closeDialogOptions, decideClose, readSaveOutcome, saveOutcomeDialogOptions, type CloseChoice } from './closeGuard.js';
 import { requireAuthorizedPath } from './authorizedPaths.js';
 import { e2eOverrides, type E2EOverrides } from './e2e.js';
@@ -436,6 +436,9 @@ async function recordRecentIfProject(dir: string, name: string): Promise<void> {
   if (await isRecordableProject(dir)) await recordRecent(dir, name);
 }
 
+/** #742: the renderer's last `setMenuState`; off until it reports one. */
+let menuState: MenuState = { catalog: false, loose: false, undoCatalog: false };
+
 /** Help › Documentation: the same page the welcome screen links to. */
 const DOCS_URL = 'https://github.com/AlambritoDito/lila-modeler#readme';
 
@@ -459,7 +462,7 @@ function refreshMenu(): void {
       win.webContents.send('lila:menu', action);
     },
     strings(),
-    { dev: !app.isPackaged, abrirDocs: () => void shell.openExternal(DOCS_URL) },
+    { dev: !app.isPackaged, abrirDocs: () => void shell.openExternal(DOCS_URL), estado: menuState },
   );
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
@@ -701,6 +704,16 @@ function registerIpcHandlers(win: BrowserWindow): void {
 
   guardedOn(win, 'lila:setDirty', (_event, value: unknown) => {
     if (typeof value === 'boolean') setDirty(value);
+  });
+
+  // #742: the catalog entries of the native menu follow their in-window twins.
+  guardedOn(win, 'lila:setMenuState', (_event, value: unknown) => {
+    if (typeof value !== 'object' || value === null) return;
+    const { catalog, loose, undoCatalog } = value as Record<string, unknown>;
+    if (typeof catalog !== 'boolean' || typeof loose !== 'boolean' || typeof undoCatalog !== 'boolean') return;
+    if (catalog === menuState.catalog && loose === menuState.loose && undoCatalog === menuState.undoCatalog) return;
+    menuState = { catalog, loose, undoCatalog };
+    refreshMenu();
   });
 
   guardedHandle(win, 'lila:listRecents', async (): Promise<readonly Recent[]> => sessionState.recents);
