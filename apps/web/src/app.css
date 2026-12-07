@@ -1539,6 +1539,21 @@ body {
   color: var(--accent-primary);
 }
 
+/* #734: lane → role, in a lane's Documentation tab. */
+.carril-rol p,
+.carril-rol ul {
+  font-size: 0.85em;
+  margin: 0;
+}
+
+.carril-rol ul {
+  padding-left: 1.2em;
+}
+
+.carril-rol .boton {
+  align-self: flex-start;
+}
+
 /* El desplegable RACI se queda con el ancho de su opción más larga; el resto de la fila es
    para el id del rol, que es lo que de verdad se escribe. */
 .fila select {

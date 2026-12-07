@@ -27,6 +27,8 @@ import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import lila from '../../../packages/engine/src/bpmn/lila.moddle.json' with { type: 'json' };
 import { confirmUpgrade } from './catalogUpgrade';
+import { LilaCarrilRol } from './carrilRol';
+import { AUDITOR as AUDITOR_ID, HOUSEKEEPING_CATALOG, HOUSEKEEPING_XML } from './carrilRol.fixture';
 import { recordCatalogChange, undoCatalogChange, type CatalogUndoEntry } from './catalogUndo';
 import { setLocale } from './i18n';
 import type { Modelador, Servicios } from './Modeler.js';
@@ -58,22 +60,26 @@ const RECEPCIONISTA: CatalogObject = { type: 'role', id: 'role-rec', name: 'Rece
 
 function* recorrer(el: ModdleElement): Generator<ModdleElement> {
   if (typeof el.id === 'string') yield el;
-  for (const hijo of [...(el.rootElements ?? []), ...(el.flowElements ?? [])]) yield* recorrer(hijo);
+  // #734: pools and lanes too, at any depth.
+  const hijos = [el.rootElements, el.flowElements, el.participants, el.laneSets, el.lanes, el.childLaneSet === undefined ? [] : [el.childLaneSet]];
+  for (const lista of hijos) for (const hijo of (lista ?? []) as ModdleElement[]) yield* recorrer(hijo);
 }
 
 interface Banco {
   modelador: Modelador;
   clic(id: string): void;
+  /** #734: several elements selected at once. */
+  clicVarios(ids: string[]): void;
   figura(id: string): ElementoLienzo;
   commandStack: CommandStack;
   exportar(): Promise<string>;
 }
 
-async function banco(): Promise<Banco> {
+async function banco(xml = XML): Promise<Banco> {
   const moddle = BpmnModdle({ lila });
-  const { rootElement: definitions } = await moddle.fromXML(XML);
+  const { rootElement: definitions } = await moddle.fromXML(xml);
   const eventBus = new EventBus();
-  const proceso = (definitions.rootElements ?? [])[0]!;
+  const proceso = (definitions.rootElements ?? []).find((el) => el.$type === 'bpmn:Process')!;
   const raiz = { id: proceso.id as string, type: proceso.$type as string, businessObject: proceso as unknown as ElementoModdle };
   const selection = new Selection(eventBus, { getRootElement: () => raiz, findRoot: () => raiz } as never);
   const commandStack = new CommandStack(eventBus, { get: () => undefined } as never);
@@ -95,7 +101,7 @@ async function banco(): Promise<Banco> {
     abrir: () => Promise.resolve(true),
     exportar: async () => (await moddle.toXML(definitions, { format: true })).xml,
     ajustar: () => undefined,
-    servicios: { ...escritor, selection, rootElement: () => raiz, elementRegistry },
+    servicios: { ...escritor, selection, rootElement: () => raiz, elementRegistry, carrilRol: new LilaCarrilRol(commandStack as never, escritor.modeling, escritor.bpmnFactory, { get: figura }) },
     suscribir: (eventos: string[], escuchar: () => void) => {
       eventBus.on(eventos, escuchar);
       return () => { eventBus.off(eventos, escuchar); };
@@ -106,6 +112,7 @@ async function banco(): Promise<Banco> {
     figura,
     commandStack,
     clic: (id) => { act(() => { selection.select([figura(id)] as never); }); },
+    clicVarios: (ids) => { act(() => { selection.select(ids.map(figura) as never); }); },
     exportar: modelador.exportar,
   };
 }
@@ -458,5 +465,68 @@ describe('catalog pickers in the properties panel (#93)', () => {
     expect(contenedor.textContent).toContain(ES.catalogo.adoptar);
     teclear(campo(contenedor, ES.propiedades.rol(1)), 'Nuevo');
     expect(filas(contenedor)).toEqual(['Crear «Nuevo»']);
+  });
+});
+
+describe('the lane → role block (#734)', () => {
+  const HOUSEKEEPING: ProjectDocument = { ...V1, model: { ...V1.model, id: 'Process_Housekeeping' }, formatVersion: 3, catalog: HOUSEKEEPING_CATALOG };
+  const bloque = (raiz: HTMLElement): Element | null => raiz.querySelector(`section[aria-label="${T.carrilRol.titulo}"]`);
+
+  it('shows for one lane, not for a task, a pool or two lanes', async () => {
+    const b = await banco(HOUSEKEEPING_XML);
+    const { contenedor } = montar(b.modelador, HOUSEKEEPING, nunca);
+    b.clic('Lane_Housekeeping');
+    expect(bloque(contenedor)).not.toBeNull();
+    b.clic('Task_Strip');
+    expect(bloque(contenedor)).toBeNull();
+    b.clic('Pool_Hotel');
+    expect(bloque(contenedor)).toBeNull();
+    b.clicVarios(['Lane_Housekeeping', 'Lane_Receptionist']);
+    expect(bloque(contenedor)).toBeNull();
+    // Another lane starts afresh: its own pre-selection.
+    b.clic('Lane_Receptionist');
+    expect(campo(contenedor, T.carrilRol.campo).value).toBe('Receptionist');
+  });
+
+  it('a loose diagram (no catalog) does not offer it', async () => {
+    const b = await banco(HOUSEKEEPING_XML);
+    const contenedor = document.createElement('div');
+    document.body.append(contenedor);
+    const raizReact = createRoot(contenedor);
+    act(() => { raizReact.render(<PanelPropiedades modelador={b.modelador} pestana="documentacion" />); });
+    desmontar.push(() => { act(() => { raizReact.unmount(); }); contenedor.remove(); });
+    b.clic('Lane_Housekeeping');
+    expect(contenedor.querySelector('.campos')).not.toBeNull();
+    expect(bloque(contenedor)).toBeNull();
+  });
+
+  it('in a version 2 project, creating the role asks once; declining leaves the document and the model untouched', async () => {
+    const b = await banco(HOUSEKEEPING_XML);
+    const preguntar = vi.fn().mockResolvedValueOnce(false).mockResolvedValue(true);
+    const v2: ProjectDocument = { ...V1, model: { ...V1.model, id: 'Process_Housekeeping' } };
+    const { contenedor, estado } = montar(b.modelador, v2, preguntar);
+    b.clic('Lane_Housekeeping');
+    const antes = await b.exportar();
+    const rol = (): HTMLInputElement => campo(contenedor, T.carrilRol.campo);
+
+    teclear(rol(), 'Housekeeper');
+    await elegirFila(contenedor, T.catalogo.crear('Housekeeper'));
+    expect(preguntar).toHaveBeenCalledTimes(1);
+    expect(estado().doc).toBe(v2);
+    expect(rol().value).toBe('');
+    expect(await b.exportar()).toBe(antes);
+    expect(b.commandStack.canUndo()).toBe(false);
+
+    teclear(rol(), 'Housekeeper');
+    await elegirFila(contenedor, T.catalogo.crear('Housekeeper'));
+    expect(preguntar).toHaveBeenCalledTimes(2);
+    const creado = estado().doc.catalog!.find((o) => o.name === 'Housekeeper')!;
+    expect(rol().value).toBe('Housekeeper');
+    expect(contenedor.textContent).toContain(T.carrilRol.anuncio(3, 'Housekeeper'));
+    // Picked, not written: only the button writes.
+    expect(await b.exportar()).toBe(antes);
+    const boton = [...contenedor.querySelectorAll('button')].find((x) => x.textContent === T.carrilRol.boton)!;
+    act(() => { boton.click(); });
+    expect(roles(b, 'Task_Clean')).toEqual([AUDITOR_ID, creado.id]);
   });
 });

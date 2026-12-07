@@ -29,6 +29,7 @@ import { atajoPorId, etiqueta, MAC } from './atajos';
 import { AtributosDelElemento } from './AtributosExtendidos';
 import { COLORES, colorComun, pintable, type ColorId, type ElementoColoreable } from './colores';
 import { iconoDeTipo } from './Paleta';
+import { LaneRole } from './LaneRole';
 import { pickerKindOf } from './catalogPicker';
 import { SelectorCatalogo, type CatalogoPanel } from './SelectorCatalogo';
 import { strings, useStrings } from './i18n';
@@ -393,7 +394,7 @@ export function PanelPropiedades({ modelador, pestana, avisos = 0, avanzado = fa
       {pestana === 'propiedades' ? (
         <Propiedades elemento={elemento} escritor={modelador.servicios} refrescar={refrescar} avanzado={avanzado} pintar={modelador.servicios.colores?.pintar} ancho={modelador.servicios.ancho} carriles={modelador.servicios.carriles} raiz={modelador.servicios.rootElement?.() as ElementoLienzo | undefined} />
       ) : (
-        <Documentacion elemento={elemento} escritor={modelador.servicios} refrescar={refrescar} catalogo={catalogo} />
+        <Documentacion elemento={elemento} escritor={modelador.servicios} refrescar={refrescar} catalogo={catalogo} carrilRol={modelador.servicios.carrilRol} />
       )}
     </>
   );
@@ -983,7 +984,7 @@ function Colores({ elementos, pintar, refrescar }: {
   );
 }
 
-function Documentacion({ elemento, escritor, refrescar, catalogo }: PropsPestana & { catalogo?: CatalogoPanel | undefined }): React.JSX.Element {
+function Documentacion({ elemento, escritor, refrescar, catalogo, carrilRol }: PropsPestana & { catalogo?: CatalogoPanel | undefined; carrilRol?: Servicios['carrilRol'] }): React.JSX.Element {
   const S = useStrings();
   const proceso = procesoRelacionado(elemento);
   const documentado = proceso ?? elemento;
@@ -1104,6 +1105,11 @@ function Documentacion({ elemento, escritor, refrescar, catalogo }: PropsPestana
           {S.propiedades.anadirResponsabilidad}
         </button>
       </section>
+
+      {/* #734: a lane of a project (a loose diagram has no catalog) makes a role Responsible for its activities. */}
+      {elemento.type === 'bpmn:Lane' && catalogo !== undefined && carrilRol !== undefined && (
+        <LaneRole key={elemento.id} carril={elemento} catalogo={catalogo} carrilRol={carrilRol} />
+      )}
 
       {referencias().map(([tipo, etiqueta, ayuda]) => (
         <ListaDeReferencias

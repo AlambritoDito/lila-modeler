@@ -1628,6 +1628,21 @@ export const en = {
     },
   },
 
+  /* Lane → role (#734, `LaneRole.tsx`): a catalog role made Responsible for a lane's activities. */
+  carrilRol: {
+    titulo: "Assign a role to this lane's activities",
+    campo: "Role for this lane's activities",
+    elegir: 'Pick a role to see which activities will get it.',
+    anuncio: (n: number, rol: string): string =>
+      `${n} ${n === 1 ? 'activity' : 'activities'} will get «${rol}» as Responsible (R).`,
+    omitidasTitulo: 'Already have a Responsible, left as they are:',
+    omitida: (actividad: string, roles: string): string => `${actividad} — ${roles}`,
+    sinRol: 'no role',
+    boton: 'Make Responsible (R)',
+    resultado: (asignadas: number, omitidas: number): string =>
+      `${asignadas} assigned, ${omitidas} skipped (already had a Responsible).`,
+  },
+
   /* ------------------------------------------------------------------ *
    * Routes step and the canvas percentage fields (Lote M, C4: `PasoRutas.tsx`,
    * `etiquetasPorcentaje.ts`, the gateway block of the properties panel)
