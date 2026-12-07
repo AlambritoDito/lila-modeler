@@ -270,6 +270,13 @@ export interface CliMessages {
   docScenario: (name: string) => string;
   docResults: () => string;
   docDiagramAlt: () => string;
+  /** #733: a reference whose id is no object of the type it expects, in a document with catalog names. */
+  docNotInCatalog: (id: string) => string;
+  /** #733, the report per role. */
+  docUnit: () => string;
+  docElement: () => string;
+  docRoleTotals: () => string;
+  docRoleNoResponsibilities: () => string;
 
   /* --- `chartsSvg()` (charts.ts, #636): the app's Results charts --- */
   chartUtilization: () => string;

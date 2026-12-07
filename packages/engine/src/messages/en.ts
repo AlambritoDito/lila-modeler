@@ -484,6 +484,11 @@ export const en: Catalog = {
     docScenario: (name) => `Scenario: ${name}`,
     docResults: () => 'Results',
     docDiagramAlt: () => 'Process diagram',
+    docNotInCatalog: (id) => `${id} (not in catalog)`,
+    docUnit: () => 'Unit',
+    docElement: () => 'Element',
+    docRoleTotals: () => 'Totals',
+    docRoleNoResponsibilities: () => 'This role has no responsibilities in any process.',
 
     chartUtilization: () => 'Utilization by resource (%)',
     chartInstances: () => 'Instances started by task',

@@ -40,12 +40,16 @@
 
 import { strFromU8, strToU8, zipSync } from 'fflate';
 
-import type { Annotations } from './bpmn/annotate.js';
+import type { Annotations, CatalogReference, RefKind } from './bpmn/annotate.js';
 import { categoryOf, effectiveAttributes, type ElementCategory } from './bpmn/attributes.js';
 import type { SubprocessInfo } from './bpmn/parse.js';
 import type { ProcessIR } from './core/ir.js';
 import type { RunResult } from './core/result.js';
 import { messages, type Locale } from './messages/index.js';
+import { isKnownCatalogType, type CatalogObject } from './project/catalog.js';
+// Type only: `raci-view.ts` imports this module.
+import type { RoleAssignments } from './project/raci-view.js';
+import { expectedTypeOf } from './project/usage.js';
 import type { ResolvedScenario } from './scenario.js';
 import { version as ENGINE_VERSION } from './version.js';
 import { parametersSheet, resourceNamesOf, scenarioSheets } from './xlsx-report.js';
@@ -131,6 +135,28 @@ export interface ProcessDocumentInput {
    * neither a PNG nor an SVG is left out.
    */
   readonly charts?: readonly DocumentChart[];
+  /**
+   * The catalog of a version 3 repository (#733): with it the responsibilities and the `lila:*Ref`
+   * lines read names instead of ids (see `catalogName`). Without it they read the ids as written,
+   * which is what a version 1 or 2 project gets: its hand-typed ids are not marked.
+   */
+  readonly catalog?: readonly CatalogObject[] | undefined;
+}
+
+/**
+ * How a reference of `kind` to `id` reads against `catalog` (#733, RM-01 § 3.1): the name of the
+ * object of the type the reference expects; `Name (id)` when two objects of that type share the
+ * name; the id marked as not in the catalog when no object of that type has it. A `riskRef`,
+ * `controlRef` or `kpiRef` stays the bare id while the catalog holds no object of its type: this
+ * build cannot create those, so their absence says nothing.
+ */
+function catalogName(catalog: readonly CatalogObject[], kind: CatalogReference['kind'], id: string, locale: Locale): string {
+  const type = expectedTypeOf(kind);
+  const ofType = catalog.filter((o) => o.type === type);
+  if (ofType.length === 0 && !isKnownCatalogType(type)) return id;
+  const found = ofType.find((o) => o.id === id);
+  if (found === undefined) return messages(locale).cli.docNotInCatalog(id);
+  return ofType.some((o) => o !== found && o.name === found.name) ? `${found.name} (${id})` : found.name;
 }
 
 /**
@@ -263,6 +289,8 @@ function build(input: ProcessDocumentInput, visit?: SectionVisitor): ProcessDocu
   const original = (id: string): string => ir.source.originalIds[id] ?? id;
   const notesOf = (id: string): Annotations => annotations[original(id)] ?? {};
   const png = pngSize(input.png) === null ? undefined : input.png;
+  const named = (kind: CatalogReference['kind'], id: string): string =>
+    input.catalog === undefined ? id : catalogName(input.catalog, kind, id, locale);
 
   const blocks: DocBlock[] = [{ kind: 'title', text: input.title }];
   const process = notesOf(ir.id);
@@ -351,14 +379,14 @@ function build(input: ProcessDocumentInput, visit?: SectionVisitor): ProcessDocu
     if (host !== undefined) line(C.docAttachedTo(), ir.nodes[host] === undefined ? subName(host) : ir.nodes[host]!.name || original(host));
     line(C.docDocumentation(), notes.documentation);
     for (const text of textNotes[original(id)] ?? []) line(C.docNote(), text);
-    line(C.docResponsibilities(), notes.responsibilities?.map((r) => `${r.type}: ${r.roleRef}`).join(', '));
+    line(C.docResponsibilities(), notes.responsibilities?.map((r) => `${r.type}: ${named('responsibility', r.roleRef)}`).join(', '));
     visit?.({
       id: original(id),
       name: heading || original(id),
       ...(laneTitleOf(lane) === undefined ? {} : { lane: laneTitleOf(lane)! }),
       responsibilities: (notes.responsibilities ?? []).map(({ type, roleRef }) => ({ type, roleRef })),
     });
-    for (const [kind, refs] of Object.entries(notes.refs ?? {})) line(`lila:${kind}`, refs.join(', '));
+    for (const [kind, refs] of Object.entries(notes.refs ?? {})) line(`lila:${kind}`, refs.map((ref) => named(kind as RefKind, ref)).join(', '));
     const bpmnType = input.types?.[id];
     const fallback = ir.nodes[id] === undefined ? 'subProcess' : NODE_CATEGORY[ir.nodes[id].type];
     attributeLines(original(id), bpmnType === undefined ? fallback : categoryOf(bpmnType));
@@ -429,6 +457,57 @@ function build(input: ProcessDocumentInput, visit?: SectionVisitor): ProcessDocu
     ...(svg === undefined ? {} : { svg }),
     ...(charts.length === 0 ? {} : { charts }),
   };
+}
+
+/** The input of `buildRoleReport`: plain data, so the report cannot disagree with the RACI view. */
+export interface RoleReportInput {
+  /** The role, as the catalog holds it. */
+  readonly role: CatalogObject;
+  /** `roleAssignments(view, role.id)` of `project/raci-view.ts` (#731): the role's column of the RACI view. */
+  readonly assignments: readonly RoleAssignments[];
+  /** `YYYY-MM-DD`, from the caller: the engine has no clock. */
+  readonly date: string;
+  readonly locale?: Locale;
+  /** Names the role's unit; without it the unit reads as its id. */
+  readonly catalog?: readonly CatalogObject[] | undefined;
+}
+
+/**
+ * The report of one role (#733): its header, the totals by RACI letter and, per process in the
+ * order of `assignments`, a table Element / Lane / RACI. Rendered by `toDocx`/`toHtml`.
+ */
+export function buildRoleReport(input: RoleReportInput): ProcessDocument {
+  const { role, assignments, locale = 'en' } = input;
+  const C = messages(locale).cli;
+  const blocks: DocBlock[] = [
+    { kind: 'title', text: role.name },
+    { kind: 'paragraph', text: C.docDate(input.date) },
+    { kind: 'paragraph', text: C.docGeneratedBy(ENGINE_VERSION) },
+    { kind: 'paragraph', label: C.docId(), text: role.id },
+  ];
+  if (role.description) blocks.push({ kind: 'paragraph', label: C.docDocumentation(), text: role.description });
+  if (typeof role.unitRef === 'string' && role.unitRef !== '') {
+    const unit = input.catalog?.find((o) => o.type === 'unit' && o.id === role.unitRef);
+    const text = input.catalog === undefined ? role.unitRef : (unit?.name ?? C.docNotInCatalog(role.unitRef));
+    blocks.push({ kind: 'paragraph', label: C.docUnit(), text });
+  }
+  if (assignments.length === 0) {
+    blocks.push({ kind: 'paragraph', text: C.docRoleNoResponsibilities() });
+    return { locale, title: role.name, blocks };
+  }
+  // R, A, C, I always; any other type a model carries is counted after them.
+  const totals = new Map<string, number>(['R', 'A', 'C', 'I'].map((letter) => [letter, 0]));
+  for (const { rows } of assignments) {
+    for (const { letters } of rows) for (const letter of letters.split(', ')) totals.set(letter, (totals.get(letter) ?? 0) + 1);
+  }
+  blocks.push({ kind: 'paragraph', label: C.docRoleTotals(), text: [...totals].map(([letter, count]) => `${letter}: ${count}`).join(', ') });
+  for (const process of assignments) {
+    blocks.push(
+      { kind: 'heading', level: 1, text: process.name },
+      { kind: 'table', headers: [C.docElement(), C.docLane(), 'RACI'], rows: process.rows.map((row) => [row.name, row.lane ?? '', row.letters]) },
+    );
+  }
+  return { locale, title: role.name, blocks };
 }
 
 /* ------------------------------------------------------------------ *

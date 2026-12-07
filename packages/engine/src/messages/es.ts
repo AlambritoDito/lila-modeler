@@ -490,6 +490,11 @@ export const es: Catalog = {
     docScenario: (name) => `Escenario: ${name}`,
     docResults: () => 'Resultados',
     docDiagramAlt: () => 'Diagrama del proceso',
+    docNotInCatalog: (id) => `${id} (no está en el catálogo)`,
+    docUnit: () => 'Unidad',
+    docElement: () => 'Elemento',
+    docRoleTotals: () => 'Totales',
+    docRoleNoResponsibilities: () => 'Este rol no tiene responsabilidades en ningún proceso.',
 
     chartUtilization: () => 'Utilización por recurso (%)',
     chartInstances: () => 'Instancias iniciadas por tarea',

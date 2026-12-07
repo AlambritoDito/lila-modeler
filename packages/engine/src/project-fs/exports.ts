@@ -35,7 +35,7 @@ import { RESOURCE_WAIT, elementSampler } from '../element-percentiles.js';
 import { formatDuration, SECONDS_PER_UNIT, type BaseTimeUnit } from '../format.js';
 import { messages, type Locale } from '../messages/index.js';
 import { buildProcessDocument, toDocx, toHtml } from '../process-document.js';
-import { isCurrentRun, type StoredRun } from '../project/index.js';
+import { formatVersionOf, isCurrentRun, type StoredRun } from '../project/index.js';
 import { parseScenario, resolveExtends, schemaIssueLines, type ResolvedScenario } from '../scenario.js';
 import { percentilesSheet, resourceNamesOf, scenarioSheets } from '../xlsx-report.js';
 import { workbook } from '../xlsx.js';
@@ -295,6 +295,8 @@ export async function exportDocument(
     ir, annotations, textNotes, subprocesses, lanes, nodeLanes, laneParents, pool, poolName, types,
     title, date: source.date ?? today(), locale, ...(svg === undefined ? {} : { svg }), ...results,
     ...(charts.length === 0 ? {} : { charts }),
+    // #733: catalog names, for a version 3 repository only (the ids of a v1/v2 project are not marked).
+    ...(formatVersionOf(lila.document) === 3 ? { catalog: lila.document.catalog ?? [] } : {}),
   });
   return {
     format: source.format,
