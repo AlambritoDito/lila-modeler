@@ -3,6 +3,46 @@
 All notable changes to Lila Modeler are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow semantic versioning.
 
+## [2.0.0-alpha.2] - 2026-12-07
+
+The app part of "Org repository v1" (epic #127). Still on the `lote/a1-v2` branch and not
+published: 1.0.x stays the stable line.
+
+### Added
+
+- **RACI view (#94)**: «RACI matrix…» in the File menu and ⌘K shows tasks × roles for the process on
+  the canvas or for all processes, with catalog names, navigation to each element, and CSV and XLSX
+  export of what is shown.
+- **Units tree and RACI filter by unit (#736)**: the catalog panel draws the units as a tree, with a
+  hand-written cycle shown broken and marked; the RACI view filters by unit, the units under it
+  included, and the exports follow the filter.
+- **Lane → role (#734)**: with a lane selected, Properties → Documentation makes a catalog role
+  Responsible (R) for the lane's activities as one undoable step; activities that already have a
+  Responsible are listed and left alone, and the simulation scenario is untouched.
+- **Process tree (#735)**: «Process tree…» shows the hierarchy derived from call activities, the
+  «used in» paths of each process, unresolved calls and cycles, and says when the tree was cut; a
+  call activity gets a «Called process» field in Properties.
+- **Role report (#737)**: each catalog role in the RACI view exports a Word or HTML report of what
+  the role does across all processes.
+- **Native File menu (#742)**: «Catalog…», «RACI matrix…», «Process tree…» and «Undo last catalog
+  change» in the desktop menu bar; on a loose diagram the entries say that a project is needed.
+
+### Changed
+
+- **The Word/HTML process document exported from the app shows catalog names (#737)** for a version
+  3 repository, and marks ids that are not in the catalog. Version 1 and 2 projects export as before.
+- **CSV exports neutralise formula cells (#743)**: a text cell that starts with `=`, `+`, `-`, `@`,
+  TAB or CR gets a leading `'`. Numbers and the event log's timestamps are untouched.
+
+### Fixed
+
+- **Unit cycles (#746)**: `updateCatalogObject` and delete-with-replacement refuse a change that
+  would close a `parentRef` cycle, in the CLI and the MCP server; a file that already holds a cycle
+  still opens.
+- **`raciCsv` (#743)** no longer prints `Object.prototype` members for role ids such as
+  `constructor`.
+- **Malformed .docx/.xlsx (#744)**: U+FFFE, U+FFFF and lone surrogates are dropped from XML text.
+
 ## [2.0.0-alpha.1] - 2026-12-07
 
 The first pre-release of the organizational repository (epic #127, "Org repository v1"). It lives on
