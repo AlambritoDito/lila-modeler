@@ -3238,6 +3238,24 @@ p.catalogo-detalle { padding: calc(20px * var(--espacio, 1)) 24px; }
 .catalogo-arbol .roles { color: var(--fg-muted); flex: none; font-size: 11px; margin-left: auto; }
 .catalogo-arbol .ciclo { border: 1px solid var(--status-warning); color: var(--status-warning); flex: none; font-size: 11px; padding: 0 4px; }
 .catalogo-arbol .catalogo-aviso { display: block; padding: 0 8px 4px; }
+/* #735: the process tree, indented by level; a node's callers follow its name; the chosen node is marked. */
+.arbol-procesos ul[role='tree'], .arbol-procesos ul[role='group'] { list-style: none; margin: 0; padding: 0; }
+.arbol-nodo > .arbol-fila { align-items: baseline; display: flex; flex-wrap: wrap; gap: 6px; padding: calc(4px * var(--espacio, 1)) 8px calc(4px * var(--espacio, 1)) calc(8px + min(var(--nivel, 0), 12) * 14px); }
+.arbol-nodo[aria-selected='true'] > .arbol-fila { background: var(--bg-hover); box-shadow: inset 2px 0 0 var(--accent-tertiary); }
+.arbol-nodo[aria-current='true'] > .arbol-fila .arbol-nombre { font-weight: 600; }
+.arbol-nodo:focus-visible { outline: 2px solid var(--accent-tertiary); outline-offset: -2px; }
+.arbol-nombre { overflow-wrap: anywhere; }
+.arbol-procesos .ciclo { border: 1px solid var(--status-warning); color: var(--status-warning); flex: none; font-size: 11px; padding: 0 4px; }
+.arbol-llamadas { align-items: baseline; color: var(--fg-muted); display: flex; flex-wrap: wrap; font-size: 11px; gap: 2px 6px; }
+.arbol-llamadas .catalogo-uso { font-size: 11px; padding: 0 2px; width: auto; }
+.arbol-rutas .catalogo-uso, .arbol-sin-resolver .catalogo-uso { display: inline; padding: 0 2px; width: auto; }
+.arbol-detalle { padding: calc(16px * var(--espacio, 1)) 24px; }
+.arbol-detalle .acciones { align-items: center; }
+.arbol-detalle h3, .arbol-detalle h4 { margin: 0; }
+.arbol-detalle h4 { color: var(--fg-muted); font-size: 11px; letter-spacing: 0.04em; margin: calc(14px * var(--espacio, 1)) 0 calc(4px * var(--espacio, 1)); text-transform: uppercase; }
+.arbol-rutas li { padding: calc(3px * var(--espacio, 1)) 0; }
+.arbol-sin-resolver li { padding: calc(3px * var(--espacio, 1)) 0; }
+.arbol-sin-resolver .catalogo-aviso { display: block; font-size: 11px; padding: 0 2px; }
 /* #94: the RACI view, a catalog-styled dialog with a table. */
 .raci-alcance { border: none; display: flex; gap: 12px; margin: 0; padding: 0; }
 .raci-alcance legend { float: left; margin-right: 4px; color: var(--fg-muted); }

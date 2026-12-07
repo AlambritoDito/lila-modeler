@@ -24,13 +24,14 @@ import { attemptDelete, rewrittenProcesses, type DeleteChoice, type ReferenceCha
 import type { CatalogoPanel } from './SelectorCatalogo';
 import { CatalogPanel } from './CatalogPanel';
 import { RaciView } from './RaciView';
+import { ProcessTree } from './ProcessTree';
 import { buildIndex, scanProcesses, type ProcessScan, type ScanCache } from './catalogo';
 import { PestanasProcesos } from './PestanasProcesos';
 import type { ProcessIR, SimulationProgress } from '@lila-modeler/engine';
 import { Lienzo, type Alineacion, type EstadoLienzo, type EventoLienzo, type Modelador, type Servicios } from './Modeler';
 import { Paleta } from './Paleta';
 import { PaletaComandos, type Comando } from './PaletaComandos';
-import { nombreDeTipo, PanelPropiedades } from './PropertiesPanel';
+import { nombreDeTipo, PanelPropiedades, procesosLlamables } from './PropertiesPanel';
 import { duplicarEscenario, problemasEscenario, ScenarioPanel, type Problema } from './ScenarioPanel';
 import { ordenarEscenarios, SelectorEscenario } from './SelectorEscenario';
 import { TablaResultados, type AvisoDock, type PestanaDock } from './DockSimular';
@@ -603,6 +604,8 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
   const [catalogoAbierto, setCatalogoAbierto] = useState(false);
   /** #94: the RACI view, a dialog mounted while open. */
   const [raciAbierto, setRaciAbierto] = useState(false);
+  /** #735: the process tree dialog. */
+  const [arbolAbierto, setArbolAbierto] = useState(false);
   /** #674: why the panel's last change was refused. Its own: `ioError` is the app's file notices. */
   const [errorCatalogo, setErrorCatalogo] = useState<string | null>(null);
   /** #675: the unresolved value a picker asked the panel to adopt; the panel opens on its review. */
@@ -1132,6 +1135,18 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
     if (suelto || ioBusy || karaoke || modelador === null || document.querySelector('dialog[open], .bienvenida') !== null) return;
     setRaciAbierto(true);
   }
+  /** #735: the process tree, under the same conditions as the catalog panel. */
+  function abrirArbol(): void {
+    if (suelto || ioBusy || karaoke || modelador === null || document.querySelector('dialog[open], .bienvenida') !== null) return;
+    setArbolAbierto(true);
+  }
+  /** #735: a node of the process tree opens its process; the dialog has closed by then. */
+  function abrirProcesoDelArbol(slug: string): void {
+    const indice = procesos.findIndex((p) => p.slug === slug);
+    if (indice >= 0) void cambiarProceso(indice);
+  }
+  /** #735: what «Called process» offers; nothing in a loose diagram or a one-process project. */
+  const llamables = useMemo(() => (suelto ? undefined : procesosLlamables(procesos, activo)), [suelto, procesos, activo]);
   /** #94: the repository as a save would write it (the canvas process read live), and the canvas process's slug. */
   async function leerParaRaci(): Promise<{ documento: ProjectDocument; enLienzo: string }> {
     const { doc, enLienzo } = await snapshotConRevision();
@@ -2350,6 +2365,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
       // #674: the catalog panel; a loose diagram has no catalog.
       !suelto && modelador !== null && { grupo: 'acciones', nombre: S.catalogo.panel.abrir, elegir: abrirCatalogo },
       !suelto && modelador !== null && { grupo: 'acciones', nombre: S.raci.abrir, elegir: abrirRaci },
+      !suelto && modelador !== null && { grupo: 'acciones', nombre: S.arbolProcesos.abrir, elegir: abrirArbol },
       accion('imprimir', modelador !== null),
       accion('ejecutar', libre && !corriendo), accion('cancelar', corriendo),
       accion('zoomMas', conLienzo), accion('zoomMenos', conLienzo), accion('ajustarVista', conLienzo), accion('renombrar', conLienzo),
@@ -3245,6 +3261,12 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
         onIr={(destino) => void irAUso(destino)}
         onCerrar={() => setRaciAbierto(false)}
       />}
+      {arbolAbierto && <ProcessTree
+        leer={leerParaRaci}
+        onAbrir={abrirProcesoDelArbol}
+        onIr={(destino) => void irAUso(destino)}
+        onCerrar={() => setArbolAbierto(false)}
+      />}
       {bienvenida && <Bienvenida
         recientes={recientes}
         temaNombre={tema?.name ?? S.app.temas[temaId as TemaId] ?? temaId}
@@ -3334,6 +3356,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
               <hr />
               <button type="button" disabled={suelto || ioBusy || modelador === null} onClick={abrirCatalogo}>{S.catalogo.panel.abrir}</button>
               <button type="button" disabled={suelto || ioBusy || modelador === null} onClick={abrirRaci}>{S.raci.abrir}</button>
+              <button type="button" disabled={suelto || ioBusy || modelador === null} onClick={abrirArbol}>{S.arbolProcesos.abrir}</button>
               <button type="button" disabled={deshacerCatalogo === null} onClick={() => void deshacerCambioCatalogo()}>{S.catalogo.deshacer}</button>
               <hr />
               <button type="button" disabled={modelador === null} onClick={() => ejecutar('exportarSvg')}>{S.app.menuEscritorio.exportarSvg}</button>
@@ -3352,6 +3375,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
               <button type="button" title={`${S.app.tituloGuardarComo}${atajo('guardarComo')}`} disabled={ioBusy || modelador === null} onClick={() => void guardar(true)}>{S.app.guardarComo}</button>
               <button type="button" disabled={suelto || ioBusy || modelador === null} onClick={abrirCatalogo}>{S.catalogo.panel.abrir}</button>
               <button type="button" disabled={suelto || ioBusy || modelador === null} onClick={abrirRaci}>{S.raci.abrir}</button>
+              <button type="button" disabled={suelto || ioBusy || modelador === null} onClick={abrirArbol}>{S.arbolProcesos.abrir}</button>
               <button type="button" disabled={deshacerCatalogo === null} onClick={() => void deshacerCambioCatalogo()}>{S.catalogo.deshacer}</button>
               {bpmnFilesEnabled && <>
                 <button type="button" disabled={ioBusy || modelador === null} onClick={() => void projectAction('bpmn')}>{S.app.importarBpmn}</button>
@@ -3838,6 +3862,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
             avisos={validacion.avisos}
             avanzado={avanzado}
             catalogo={catalogoPanel}
+            llamables={llamables}
             simulacion={{
               datos: (id) => {
                 const { resuelto, error } = escenarioResuelto(escenarioId, escenarios);

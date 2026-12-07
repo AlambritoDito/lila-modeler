@@ -20,6 +20,7 @@
  * Los literales van escritos donde se usan: `strings.es.ts` es LILA-066.
  */
 import { documentationHolder } from '@lila-modeler/engine/bpmn';
+import { processIds, type ProcessDocument } from '@lila-modeler/engine/project';
 import { isExpanded } from 'bpmn-js/lib/util/DiUtil';
 import { useEffect, useReducer, useRef, useState } from 'react';
 import { ANCHO_MAXIMO, ANCHO_MINIMO, conAncho, problemaDeMedida } from './ancho';
@@ -59,6 +60,8 @@ export interface ElementoModdle {
   value?: string;
   /** Proceso ejecutado por un `bpmn:Participant`. */
   processRef?: ElementoModdle;
+  /** The process a `bpmn:CallActivity` calls (#735). */
+  calledElement?: string;
   documentation?: ElementoModdle[];
   extensionElements?: ElementoModdle;
   values?: ElementoModdle[];
@@ -330,9 +333,42 @@ interface Props {
    * (`SelectorCatalogo`); without it (a loose diagram, bare benches) they are typed ids, as before.
    */
   catalogo?: CatalogoPanel | undefined;
+  /**
+   * #735: the processes a call activity can call, the canvas one left out; without it (a loose
+   * diagram, a one-process project) the «Called process» field is hidden.
+   */
+  llamables?: readonly ProcesoLlamable[] | undefined;
 }
 
-export function PanelPropiedades({ modelador, pestana, avisos = 0, avanzado = false, simulacion, catalogo }: Props): React.JSX.Element {
+/** #735: another process of the project, as the «Called process» field offers it. */
+export interface ProcesoLlamable {
+  readonly slug: string;
+  readonly name: string;
+  /** The BPMN process ids its model declares: a `calledElement` naming one resolves to it. */
+  readonly ids: readonly string[];
+  /** The id a call writes (as `set-called-process`, #664); `undefined` when it cannot be told apart. */
+  readonly processId: string | undefined;
+}
+
+/**
+ * #735: the processes a call activity of `procesos[activo]` can call, each with the BPMN process id
+ * a call names it by, as `set-called-process` (#664) picks it — its `model.id` when its model
+ * declares it, else its only id — and none when another process declares that id too (the call
+ * could not tell them apart). `undefined` for a project of fewer than two processes.
+ */
+export function procesosLlamables(procesos: readonly ProcessDocument[], activo: number): ProcesoLlamable[] | undefined {
+  if (procesos.length < 2) return undefined;
+  const declarados = procesos.map((p) => processIds(p.model.xml));
+  return procesos.flatMap((p, i) => {
+    if (i === activo) return [];
+    const ids = declarados[i]!;
+    const id = ids.includes(p.model.id) ? p.model.id : ids.length === 1 ? ids[0] : undefined;
+    const compartido = id !== undefined && declarados.some((otros, j) => j !== i && otros.includes(id));
+    return [{ slug: p.slug, name: p.name, ids, processId: compartido ? undefined : id }];
+  });
+}
+
+export function PanelPropiedades({ modelador, pestana, avisos = 0, avanzado = false, simulacion, catalogo, llamables }: Props): React.JSX.Element {
   const S = useStrings();
   const [seleccion, setSeleccion] = useState<ElementoLienzo[]>([]);
   // El moddle no es estado de React: se lee en cada render. Este contador es lo que fuerza a
@@ -392,7 +428,7 @@ export function PanelPropiedades({ modelador, pestana, avisos = 0, avanzado = fa
     <>
       <CabeceraElemento elemento={elemento} avanzado={avanzado} simulacion={simulacion} />
       {pestana === 'propiedades' ? (
-        <Propiedades elemento={elemento} escritor={modelador.servicios} refrescar={refrescar} avanzado={avanzado} pintar={modelador.servicios.colores?.pintar} ancho={modelador.servicios.ancho} carriles={modelador.servicios.carriles} raiz={modelador.servicios.rootElement?.() as ElementoLienzo | undefined} />
+        <Propiedades elemento={elemento} escritor={modelador.servicios} refrescar={refrescar} avanzado={avanzado} pintar={modelador.servicios.colores?.pintar} ancho={modelador.servicios.ancho} carriles={modelador.servicios.carriles} raiz={modelador.servicios.rootElement?.() as ElementoLienzo | undefined} llamables={llamables} />
       ) : (
         <Documentacion elemento={elemento} escritor={modelador.servicios} refrescar={refrescar} catalogo={catalogo} carrilRol={modelador.servicios.carrilRol} />
       )}
@@ -564,6 +600,7 @@ function Propiedades({
   ancho,
   carriles,
   raiz,
+  llamables,
 }: PropsPestana & {
   avanzado?: boolean;
   pintar?: ((elementos: ElementoColoreable[], color: ColorId | null) => void) | undefined;
@@ -572,6 +609,7 @@ function Propiedades({
   carriles?: Servicios['carriles'];
   /** The canvas root, where the extended attribute definitions are found (#509). */
   raiz?: ElementoLienzo | undefined;
+  llamables?: readonly ProcesoLlamable[] | undefined;
 }): React.JSX.Element {
   const S = useStrings();
   const [copiado, setCopiado] = useState(false);
@@ -639,6 +677,8 @@ function Propiedades({
         <output>{nombreDeTipo(real.type)}</output>
       </div>
 
+      {llamables !== undefined && real.type === 'bpmn:CallActivity' && <CampoLlamada elemento={real} escritor={escritor} procesos={llamables} refrescar={refrescar} />}
+
       {avanzado && (
         <div className="campo">
           <span>{S.propiedades.id}</span>
@@ -684,6 +724,48 @@ function Propiedades({
 }
 
 interface Caja { x: number; y: number; width: number; height: number }
+
+/**
+ * #735: «Called process» of a call activity. Picking a process writes the BPMN process id a call
+ * names it by (`ProcesoLlamable.processId`) into `calledElement`, one canvas command; «None»
+ * removes it. A `calledElement` that names no other process (#461's rule: the id or its local
+ * part) is shown as its text, marked, and stays until another choice is made.
+ */
+function CampoLlamada({ elemento, escritor, procesos, refrescar }: {
+  elemento: ElementoLienzo;
+  escritor: Escritor;
+  procesos: readonly ProcesoLlamable[];
+  refrescar: () => void;
+}): React.JSX.Element {
+  const S = useStrings();
+  const actual = elemento.businessObject.calledElement?.trim() ?? '';
+  const local = actual.slice(actual.lastIndexOf(':') + 1);
+  const indice = actual === '' ? -1 : procesos.findIndex((p) => p.ids.includes(actual) || p.ids.includes(local));
+  const sinResolver = actual !== '' && indice < 0;
+  const idAviso = `llamada-${elemento.id}-aviso`;
+  return (
+    <label className="campo">
+      <span>{S.propiedades.procesoLlamado}</span>
+      <select
+        aria-label={S.propiedades.procesoLlamado}
+        aria-invalid={sinResolver}
+        {...(sinResolver ? { 'aria-describedby': idAviso } : {})}
+        value={actual === '' ? '' : sinResolver ? '-' : String(indice)}
+        onChange={(e) => {
+          const elegido = e.target.value === '' ? undefined : procesos[Number(e.target.value)]?.processId;
+          if (e.target.value !== '' && elegido === undefined) return;
+          escritor.modeling.updateModdleProperties(elemento, elemento.businessObject, { calledElement: elegido });
+          refrescar();
+        }}
+      >
+        <option value="">{S.propiedades.procesoLlamadoNinguno}</option>
+        {sinResolver && <option value="-" disabled>{actual}</option>}
+        {procesos.map((p, i) => <option key={p.slug} value={String(i)} disabled={p.processId === undefined}>{p.name}</option>)}
+      </select>
+      {sinResolver && <small id={idAviso} className="error">{S.propiedades.procesoLlamadoSinResolver}</small>}
+    </label>
+  );
+}
 
 /**
  * A size in diagram units: the width of a task or call activity (#563), the height of a lane
