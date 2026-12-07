@@ -41,6 +41,13 @@ export const en = {
     guardarComo: 'Save as…',
     /** «Save as» writes a `.lila` (ADR-027); the folder (ADR-018) stays one entry away. */
     guardarComoCarpeta: 'Save as folder…',
+    /** The repository's catalog entries (#742): same texts as the web catalog's. */
+    catalogo: 'Catalog…',
+    raci: 'RACI matrix…',
+    arbolProcesos: 'Process tree…',
+    deshacerCatalogo: 'Undo last catalog change',
+    /** The tooltip of those entries on a loose diagram, which has no catalog. */
+    necesitaProyecto: 'Needs a project: save this diagram as a project first.',
     /** Diagram export (#451): the image of the canvas, not the project. Print is ⌘P. */
     exportarSvg: 'Export diagram as SVG…',
     exportarPng: 'Export diagram as PNG…',

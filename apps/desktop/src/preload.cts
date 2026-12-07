@@ -19,7 +19,7 @@
 // clásica de `require`, no con `import`/`export` de ES — ese es justamente el punto de este
 // archivo (ver comentario de arriba).
 import electron = require('electron');
-import type { SaveOutcome, Ajustes, Exportacion, ImportedBpmn, LilaBridge, MenuAction, OpenPathRequest, Recent, WriteProjectOptions } from './bridge.js';
+import type { SaveOutcome, Ajustes, Exportacion, ImportedBpmn, LilaBridge, MenuAction, MenuState, OpenPathRequest, Recent, WriteProjectOptions } from './bridge.js';
 
 const { contextBridge, ipcRenderer } = electron;
 
@@ -79,6 +79,9 @@ const lila = {
     const listener = (_event: unknown, action: MenuAction) => cb(action);
     ipcRenderer.on('lila:menu', listener);
     return () => ipcRenderer.removeListener('lila:menu', listener);
+  },
+  setMenuState: (state: MenuState) => {
+    ipcRenderer.send('lila:setMenuState', state);
   },
 } satisfies LilaBridge;
 

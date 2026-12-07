@@ -163,6 +163,11 @@ export interface LilaBridge {
    * menú (`menu.ts`), no en el renderer: así el atajo no se dispara dos veces en Windows/Linux.
    */
   onMenu(cb: (action: MenuAction) => void): () => void;
+  /**
+   * #742: what the renderer knows and the native menu needs to enable its catalog entries like
+   * their in-window twins. Main keeps the last one and rebuilds the menu when it changes.
+   */
+  setMenuState?(state: MenuState): void;
 
   /**
    * Preferencias de apariencia (LILA-113). Viven en `<userData>/estado.json`, junto a la ventana
@@ -310,8 +315,24 @@ export type MenuAction =
   | 'exportarPdf'
   | 'exportarDocx'
   | 'exportarHtml'
+  // #742: the catalog entries of the in-window File menu (#674, #93, #94, #735).
+  | 'catalogo'
+  | 'deshacerCatalogo'
+  | 'raci'
+  | 'arbolProcesos'
   | { readonly openRecent: string }
   | { readonly atajo: string };
+
+/**
+ * #742: the state behind the native menu's catalog entries. `catalog` enables «Catalog…», «RACI
+ * matrix…» and «Process tree…»; `loose` says they are off because a loose diagram has no catalog;
+ * `undoCatalog` enables «Undo last catalog change».
+ */
+export interface MenuState {
+  readonly catalog: boolean;
+  readonly loose: boolean;
+  readonly undoCatalog: boolean;
+}
 
 export interface WriteProjectOptions {
   readonly saveAs?: boolean;

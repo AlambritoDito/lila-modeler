@@ -93,6 +93,12 @@ describe('LILA-213 · the two desktop catalogs are the same catalog in two langu
       // LILA-317: tampoco existía antes — «Guardar como…» pasó a crear un `.lila` y la carpeta
       // necesitaba su propia entrada.
       guardarComoCarpeta: 'Guardar como carpeta…',
+      // #742: the catalog entries are new.
+      catalogo: 'Catálogo…',
+      raci: 'Matriz RACI…',
+      arbolProcesos: 'Árbol de procesos…',
+      deshacerCatalogo: 'Deshacer el último cambio del catálogo',
+      necesitaProyecto: 'Requiere un proyecto: guarda primero este diagrama como proyecto.',
       // #451: the diagram export entries are new too.
       exportarSvg: 'Exportar diagrama como SVG…',
       exportarPng: 'Exportar diagrama como PNG…',

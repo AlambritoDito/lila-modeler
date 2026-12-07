@@ -92,6 +92,11 @@ describe.each(IDIOMAS)('menuTemplate (%s)', (locale) => {
       S.guardarProyecto,
       S.guardarComo,
       S.guardarComoCarpeta,
+      // #742: the repository's catalog, in the in-window File menu's order.
+      S.catalogo,
+      S.raci,
+      S.arbolProcesos,
+      S.deshacerCatalogo,
       S.exportarSvg,
       S.exportarPng,
       S.exportarPdf,
@@ -120,6 +125,25 @@ describe.each(IDIOMAS)('menuTemplate (%s)', (locale) => {
     const i = archivo.findIndex((x) => x.label === S.exportarSvg);
     expect(archivo[i - 1]!.type).toBe('separator');
     expect(i).toBeGreaterThan(archivo.findIndex((x) => x.label === S.guardarComoCarpeta));
+  });
+
+  it('the catalog entries send their action and follow the state the renderer reports (#742)', () => {
+    const send = vi.fn();
+    const entradas = (estado?: { catalog: boolean; loose: boolean; undoCatalog: boolean }) => {
+      const archivo = flat(menuTemplate([], 'darwin', send, desktopStrings(locale), estado === undefined ? {} : { estado }));
+      return [S.catalogo, S.raci, S.arbolProcesos, S.deshacerCatalogo].map((label) => archivo.find((i) => i.label === label)!);
+    };
+    const enviado = (item: MenuItemConstructorOptions): unknown => { (item.click as () => void)(); return send.mock.calls.at(-1)?.[0]; };
+    expect(entradas({ catalog: true, loose: false, undoCatalog: true }).map(enviado))
+      .toEqual(['catalogo', 'raci', 'arbolProcesos', 'deshacerCatalogo']);
+    // Off until the renderer reports, like the in-window entries with no canvas yet.
+    expect(entradas().map((i) => [i.enabled, i.toolTip])).toEqual([[false, undefined], [false, undefined], [false, undefined], [false, undefined]]);
+    // A project: the three are on, the undo only while there is a change to undo; no accelerator.
+    expect(entradas({ catalog: true, loose: false, undoCatalog: false }).map((i) => [i.enabled, i.toolTip, i.accelerator]))
+      .toEqual([[true, undefined, undefined], [true, undefined, undefined], [true, undefined, undefined], [false, undefined, undefined]]);
+    // A loose diagram: off, and the tooltip says a project is needed; the undo carries no hint.
+    expect(entradas({ catalog: false, loose: true, undoCatalog: false }).map((i) => [i.enabled, i.toolTip]))
+      .toEqual([[false, S.necesitaProyecto], [false, S.necesitaProyecto], [false, S.necesitaProyecto], [false, undefined]]);
   });
 });
 

@@ -7,7 +7,7 @@
  * (#413) from the keyboard when `window.lila` exists.
  */
 import type { MenuItemConstructorOptions } from 'electron';
-import type { MenuAction } from './bridge.js';
+import type { MenuAction, MenuState } from './bridge.js';
 import type { RecentEntry } from './sessionState.js';
 import type { Strings } from './strings/index.js';
 
@@ -30,7 +30,12 @@ export function menuTemplate(
   send: (action: MenuAction) => void,
   strings: Strings,
   // `dev`: the unpackaged app. DevTools (⌥⌘I) are for us, not for the people using a release.
-  { dev = false, abrirDocs = () => {} }: { dev?: boolean; abrirDocs?: () => void } = {},
+  // `estado` (#742): what the renderer last reported for the catalog entries; off by default.
+  {
+    dev = false,
+    abrirDocs = () => {},
+    estado = { catalog: false, loose: false, undoCatalog: false },
+  }: { dev?: boolean; abrirDocs?: () => void; estado?: MenuState } = {},
 ): MenuItemConstructorOptions[] {
   const mac = platform === 'darwin';
   const S = strings.menu;
@@ -49,6 +54,14 @@ export function menuTemplate(
   const recientes: MenuItemConstructorOptions[] = recents.length
     ? recents.map((r) => ({ label: r.name, sublabel: r.dir, toolTip: r.dir, click: () => send({ openRecent: r.dir }) }))
     : [{ label: S.ninguno, enabled: false }];
+  // #742: «Catalog…», «RACI matrix…» and «Process tree…» follow one rule, like their in-window
+  // twins; on a loose diagram the tooltip (shown by macOS) says a project is needed.
+  const deCatalogo = (label: string, action: MenuAction): MenuItemConstructorOptions => ({
+    label,
+    enabled: estado.catalog,
+    ...(estado.loose ? { toolTip: S.necesitaProyecto } : {}),
+    click: () => send(action),
+  });
   const atajo = (label: string, accelerator: string, id: string): MenuItemConstructorOptions =>
     ({ label, accelerator, click: () => send({ atajo: id }) });
   // A role item, labelled outside macOS (#566). The role still brings its action and its
@@ -113,6 +126,12 @@ export function menuTemplate(
         // desplegable dentro del diálogo: el diálogo nativo de guardar no admite elegir «carpeta o
         // archivo», así que la elección tiene que estar antes de abrirlo.
         { label: S.guardarComoCarpeta, click: () => send('guardarComoCarpeta') },
+        // The repository's catalog (#742), in the in-window File menu's order.
+        { type: 'separator' },
+        deCatalogo(S.catalogo, 'catalogo'),
+        deCatalogo(S.raci, 'raci'),
+        deCatalogo(S.arbolProcesos, 'arbolProcesos'),
+        { label: S.deshacerCatalogo, enabled: estado.undoCatalog, click: () => send('deshacerCatalogo') },
         // The diagram as an image (#451); Print is the shortcut map's `imprimir`.
         { type: 'separator' },
         { label: S.exportarSvg, click: () => send('exportarSvg') },
