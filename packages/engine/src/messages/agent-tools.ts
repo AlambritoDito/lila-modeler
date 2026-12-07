@@ -96,6 +96,16 @@ export interface AgentToolMessages {
   raciElement: () => string;
   raciLane: () => string;
   raciEmpty: (slug: string) => string;
+  // RACI view across processes (#731): headers of its CSV and workbook
+  raciViewProcess: () => string;
+  raciViewId: () => string;
+  raciViewName: () => string;
+  raciViewRoles: () => string;
+  raciViewUnit: () => string;
+  raciViewUnitId: () => string;
+  raciViewInCatalog: () => string;
+  raciViewYes: () => string;
+  raciViewNo: () => string;
   importChanges: (count: number) => string;
   importNotApplied: (count: number) => string;
   importNotes: (count: number) => string;
@@ -295,6 +305,15 @@ const en: AgentToolMessages = {
   raciElement: () => 'Element',
   raciLane: () => 'Lane',
   raciEmpty: (slug) => `No element of process ${slug} has responsibilities (RACI).`,
+  raciViewProcess: () => 'Process',
+  raciViewId: () => 'Id',
+  raciViewName: () => 'Name',
+  raciViewRoles: () => 'Roles',
+  raciViewUnit: () => 'Unit',
+  raciViewUnitId: () => 'Unit id',
+  raciViewInCatalog: () => 'In catalog',
+  raciViewYes: () => 'yes',
+  raciViewNo: () => 'no',
   importChanges: (count) => `${count} ${count === 1 ? 'change' : 'changes'}:`,
   importNotApplied: (count) => `${count} ${count === 1 ? 'row' : 'rows'} not applied:`,
   importNotes: (count) => `${count} ${count === 1 ? 'note' : 'notes'}:`,
@@ -501,6 +520,15 @@ const es: AgentToolMessages = {
   raciElement: () => 'Elemento',
   raciLane: () => 'Carril',
   raciEmpty: (slug) => `Ningún elemento del proceso ${slug} tiene responsabilidades (RACI).`,
+  raciViewProcess: () => 'Proceso',
+  raciViewId: () => 'Id',
+  raciViewName: () => 'Nombre',
+  raciViewRoles: () => 'Roles',
+  raciViewUnit: () => 'Unidad',
+  raciViewUnitId: () => 'Id de la unidad',
+  raciViewInCatalog: () => 'En el catálogo',
+  raciViewYes: () => 'sí',
+  raciViewNo: () => 'no',
   importChanges: (count) => `${count} ${count === 1 ? 'cambio' : 'cambios'}:`,
   importNotApplied: (count) => `${count} ${count === 1 ? 'fila no aplicada' : 'filas no aplicadas'}:`,
   importNotes: (count) => `${count} ${count === 1 ? 'nota' : 'notas'}:`,
