@@ -15,6 +15,7 @@ import { DesktopStore } from './store/DesktopStore';
 import { encodeProject, newModelXml, readLila, seedModelXml } from './project';
 import type { ProjectDocument, ProjectSessionStore } from './store/ProjectStore';
 import { App, temaClaro } from './App';
+import { AUDITOR, hotelRepository, RECEPTIONIST as RECEPTIONIST_HOTEL } from './RaciView.fixture';
 import { applyTheme } from './theme/applyTheme';
 // The app boots in English (jsdom's `navigator.language` is `en-US`), so the texts this suite
 // clicks and reads come from the base catalog instead of being written by hand: a literal here
@@ -3759,6 +3760,81 @@ it('creating the first object of a version 2 project from the catalog panel asks
   expect(dialogoMejora()).toBeNull();
   expect(filasCatalogo().map(([nombre]) => nombre)).toEqual(['Night porter', 'Receptionist']);
   expect(container.textContent).toContain(T.app.sinGuardar);
+});
+
+// ---------- RACI view: File menu, ⌘K, the live canvas and going to an element (#94) ----------
+
+const vistaRaci = () => container.querySelector<HTMLDialogElement>('dialog.raci');
+const botonRaci = () => [...container.querySelectorAll<HTMLButtonElement>('.menu-archivo button')].find((b) => b.textContent === T.raci.abrir)!;
+async function vistaRaciLista(): Promise<void> {
+  expect(vistaRaci()?.open).toBe(true);
+  await vi.waitFor(() => { expect(vistaRaci()!.querySelector('table')).not.toBeNull(); });
+}
+const filasRaci = () => [...vistaRaci()!.querySelectorAll('tbody tr')].map((tr) => [...tr.querySelectorAll('th, td')].map((c) => c.textContent));
+
+it('the RACI view opens from the File menu and from ⌘K; Escape closes it and returns the focus; a loose diagram has it disabled (#94)', async () => {
+  lienzoQueRecuerda();
+  await abrirDocumento(hotelRepository());
+  const menu = container.querySelector<HTMLDetailsElement>('.menu-archivo')!;
+  menu.open = true;
+  botonRaci().focus();
+  await act(async () => { botonRaci().click(); });
+  await vistaRaciLista();
+  expect(menu.open).toBe(false);
+  await act(async () => { vistaRaci()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); });
+  expect(vistaRaci()).toBeNull();
+  expect(document.activeElement).toBe(menu.querySelector('summary'));
+
+  const origen = container.querySelector<HTMLButtonElement>('.modo.activo')!;
+  origen.focus();
+  await abrirConTeclado();
+  await escribir(T.raci.abrir);
+  expect(opciones()).toEqual([T.raci.abrir]);
+  await teclaPaleta('Enter');
+  await vistaRaciLista();
+  await act(async () => { vistaRaci()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); });
+  expect(vistaRaci()).toBeNull();
+  expect(document.activeElement).toBe(origen);
+
+  vi.mocked(session.openProject).mockResolvedValueOnce({ ...proyecto('p94', 'Suelto'), loose: true } as ProjectDocument);
+  await click(T.app.abrir);
+  if (container.querySelector<HTMLDialogElement>('dialog.confirmar-reemplazo')?.open === true) await click(T.app.descartar);
+  expect(container.textContent).toContain(T.app.diagramaSuelto);
+  expect(botonRaci().disabled).toBe(true);
+  await abrirConTeclado();
+  await escribir(T.raci.abrir);
+  expect(opciones()).toEqual([]);
+});
+
+it('the RACI view reads the canvas process live, unsaved, and a click on an element opens its process and selects it (#94)', async () => {
+  const lienzo = lienzoQueRecuerda();
+  const doc = hotelRepository();
+  await abrirRepositorio(doc);
+  await asentarReparse();
+  expect(lienzo.xml()).toBe(doc.model.xml);
+  // An edit on the canvas, not saved: «Greet guest» now also informs the Auditor.
+  mocks.exportXml.mockImplementation(async () => doc.model.xml.replace(
+    `roleRef="${RECEPTIONIST_HOTEL}" /></bpmn:extensionElements>`,
+    `roleRef="${RECEPTIONIST_HOTEL}" /><lila:responsibility type="I" roleRef="${AUDITOR}" /></bpmn:extensionElements>`,
+  ));
+  await act(async () => { botonRaci().click(); });
+  await vistaRaciLista();
+  // The roles come in order of first appearance: the Auditor is now second.
+  expect([...vistaRaci()!.querySelectorAll('thead th')].map((th) => th.textContent).slice(2)).toEqual(['Receptionist', 'Auditor', 'Shift supervisor', 'Billing clerk']);
+  expect(filasRaci()[0]).toEqual(['Greet guest', '', 'R', 'I', '', '']);
+
+  // All processes, then «Close the stay» of Check-out.
+  mocks.exportXml.mockImplementation(async () => lienzo.xml());
+  const todos = [...vistaRaci()!.querySelectorAll<HTMLLabelElement>('.raci-alcance label')].find((l) => l.textContent === T.raci.todos)!.querySelector('input')!;
+  await act(async () => { todos.click(); });
+  await vi.waitFor(() => { expect(vistaRaci()!.querySelectorAll('tbody')).toHaveLength(4); });
+  mocks.seleccionar.mockClear();
+  const cerrar = [...vistaRaci()!.querySelectorAll<HTMLButtonElement>('tbody th button')].find((b) => b.textContent === 'Close the stay')!;
+  await act(async () => { cerrar.click(); });
+  expect(vistaRaci()).toBeNull();
+  expect(pestanasProceso()[2]!.getAttribute('aria-current')).toBe('true');
+  expect(lienzo.xml()).toBe(doc.processes![1]!.model.xml);
+  expect(mocks.seleccionar).toHaveBeenLastCalledWith('Task_Close', { centrar: true });
 });
 
 // ---------- catalog panel: safe delete and adopt with rewrite across processes (#675) ----------

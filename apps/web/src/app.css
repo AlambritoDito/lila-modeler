@@ -3218,6 +3218,21 @@ p.catalogo-detalle { padding: calc(20px * var(--espacio, 1)) 24px; }
 .catalogo-adopcion h3 { font-size: 1em; margin: 0; }
 .catalogo-lista .catalogo-usos li { align-items: baseline; display: flex; gap: 6px; }
 .catalogo-lista .catalogo-usos .adoptar { flex: none; }
+/* #94: the RACI view, a catalog-styled dialog with a table. */
+.raci-alcance { border: none; display: flex; gap: 12px; margin: 0; padding: 0; }
+.raci-alcance legend { float: left; margin-right: 4px; color: var(--fg-muted); }
+.raci-alcance label { align-items: center; display: flex; gap: 4px; }
+.raci-cuerpo { flex: 1 1 auto; min-height: 0; overflow: auto; padding: calc(12px * var(--espacio, 1)) 16px; }
+.raci-cuerpo > p { margin: 0 0 8px; padding: 0; border: none; }
+.raci-tabla { border-collapse: collapse; width: 100%; }
+.raci-tabla caption { color: var(--fg-muted); font-weight: 600; padding-bottom: 6px; text-align: left; }
+.raci-tabla th, .raci-tabla td { border: 1px solid var(--border); padding: calc(4px * var(--espacio, 1)) 8px; text-align: left; vertical-align: top; }
+.raci-tabla thead th { background: var(--bg-base); font-weight: 600; position: sticky; top: 0; }
+.raci-tabla thead th.no-resuelto { color: var(--status-warning); }
+.raci-tabla tbody th { font-weight: 400; padding: 0; }
+.raci-tabla .raci-grupo th { background: var(--bg-hover); font-weight: 600; padding: calc(4px * var(--espacio, 1)) 8px; }
+.raci-tabla .raci-celda { font-variant-numeric: tabular-nums; text-align: center; }
+.raci-id { color: var(--fg-muted); font-size: 11px; margin-left: 6px; }
 
 /* ---------- ajustes ---------- */
 
