@@ -31,8 +31,8 @@ const unitsOf = (catalog: readonly CatalogObject[]): CatalogObject[] =>
 
 /**
  * The units of `catalog` as a tree, roots and children by name and then id. A unit whose
- * `parentRef` is missing or names no unit is a root. A `parentRef` cycle (RM-01 § 2.2; nothing
- * refuses one on write) is shown broken at the unit the walk up comes back to: that unit is a root
+ * `parentRef` is missing or names no unit is a root. A `parentRef` cycle (RM-01 § 2.2; refused on
+ * write since #746, but an older file may hold one) is shown broken at the unit the walk up comes back to: that unit is a root
  * flagged `cycle: true`. Every unit appears exactly once.
  */
 export function unitTree(catalog: readonly CatalogObject[]): UnitNode[] {

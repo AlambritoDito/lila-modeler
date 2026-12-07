@@ -107,6 +107,9 @@ function localized(error: unknown, file: string, locale: Locale): unknown {
     case 'empty-ref':
       message = T.catalogEmptyRef();
       break;
+    case 'parent-cycle':
+      message = T.catalogParentCycle(`unit/${p.id}`, `unit/${p.parentRef}`);
+      break;
   }
   const code = CATALOG_CODES[error.code];
   return code === null ? new Error(message) : Object.assign(new Error(`${code}: ${message}`), { code });

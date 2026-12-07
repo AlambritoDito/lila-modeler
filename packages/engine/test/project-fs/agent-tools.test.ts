@@ -586,6 +586,19 @@ describe('catalog tools (#672)', () => {
     expect((await failure(() => createLilaCatalogObject({ file, type: 'system', name: 'X', url: 'javascript:alert(1)', locale: 'es' }))).message).toContain('quedaría inválido');
     expect(readFileSync(file)).toEqual(settled);
   });
+
+  test('a parentRef that would close a cycle is refused, worded in both languages (#746)', async () => {
+    const file = join(scratch, 'units.lila');
+    writeFileSync(file, hotelLila(2));
+    const top = (await createLilaCatalogObject({ file, type: 'unit', name: 'Operations' })).object.id;
+    const under = (await createLilaCatalogObject({ file, type: 'unit', name: 'Front office', parentRef: top })).object.id;
+    const settled = readFileSync(file);
+    const en = await failure(() => updateLilaCatalogObject({ file, id: top, baseRevision: 1, parentRef: under }));
+    expect(en.message).toBe(`unit/${under} is unit/${top} or a unit under it: as its parent it would close a parentRef cycle.`);
+    const es = await failure(() => updateLilaCatalogObject({ file, id: top, baseRevision: 1, parentRef: under, locale: 'es' }));
+    expect(es.message).toBe(`unit/${under} es unit/${top} o una unidad bajo ella: como unidad padre cerraría un ciclo de parentRef.`);
+    expect(readFileSync(file)).toEqual(settled);
+  });
 });
 
 describe('catalog lint in `lila validate` (#95)', () => {
