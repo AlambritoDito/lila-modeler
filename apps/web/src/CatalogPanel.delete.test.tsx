@@ -278,6 +278,18 @@ describe('catalog panel: safe delete (#675)', () => {
     expect(boton(dialogo(), T.catalogo.deshacer).disabled).toBe(true);
   });
 
+  it('«Replace with» on a unit does not offer the units under it: its children would end up in a cycle', async () => {
+    const unit = (id: string, name: string, parentRef?: string): CatalogObject => ({ type: 'unit', id, name, revision: 1, ...(parentRef !== undefined ? { parentRef } : {}) });
+    const { dialogo, indexado } = montar(repositorio([unit('unit-u', 'Unit U'), unit('unit-c', 'Unit C', 'unit-u'), unit('unit-g', 'Unit G', 'unit-c'), unit('unit-o', 'Unit O')]));
+    await indexado();
+    await elegir(dialogo(), 'Unit U');
+    await pulsar(porEtiqueta(dialogo(), P.borrarDe('Unit U')));
+    const selector = porEtiqueta<HTMLInputElement>(rechazo(dialogo())!, P.reemplazarPor);
+    teclear(selector, 'unit');
+    teclear(selector, '');
+    expect([...rechazo(dialogo())!.querySelectorAll('[role="option"]')].map((o) => o.textContent)).toEqual(['Unit O']);
+  });
+
   it('«Replace with» a role created on the spot («Concierge»)', async () => {
     const { dialogo, doc, indexado } = montar(V3);
     await indexado();

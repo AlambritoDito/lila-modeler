@@ -374,7 +374,7 @@ export function CatalogPanel({ catalogo, indice, procesos, actualizar, eliminar,
                 campo={P.reemplazarPor}
                 tipo={objeto.type}
                 valor={reemplazo === '' ? undefined : reemplazo}
-                catalogo={{ ...catalogo, objetos: objetos.filter((o) => o !== objeto) }}
+                catalogo={{ ...catalogo, objetos: objetos.filter((o) => o !== objeto && !debajo.has(o.id)) }}
                 onElegir={setReemplazo}
               />
             </label>
