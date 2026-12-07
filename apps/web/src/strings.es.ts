@@ -1551,6 +1551,21 @@ export const es: Strings = {
     },
   },
 
+  /* Carril → rol (#734, `LaneRole.tsx`): un rol del catálogo, Responsable de las actividades de un carril. */
+  carrilRol: {
+    titulo: 'Asignar un rol a las actividades de este carril',
+    campo: 'Rol para las actividades de este carril',
+    elegir: 'Elige un rol para ver qué actividades lo recibirán.',
+    anuncio: (n: number, rol: string): string =>
+      `${n} ${n === 1 ? 'actividad tendrá' : 'actividades tendrán'} a «${rol}» como Responsable (R).`,
+    omitidasTitulo: 'Ya tienen Responsable y se quedan como están:',
+    omitida: (actividad: string, roles: string): string => `${actividad} — ${roles}`,
+    sinRol: 'sin rol',
+    boton: 'Hacer Responsable (R)',
+    resultado: (asignadas: number, omitidas: number): string =>
+      `${asignadas} ${asignadas === 1 ? 'asignada' : 'asignadas'}, ${omitidas} ${omitidas === 1 ? 'omitida' : 'omitidas'} (ya tenían Responsable).`,
+  },
+
   /* ------------------------------------------------------------------ *
    * Paso Rutas y campos de porcentaje del lienzo (Lote M, C4: `PasoRutas.tsx`,
    * `etiquetasPorcentaje.ts`, el bloque de compuerta del panel de propiedades)

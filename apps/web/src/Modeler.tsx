@@ -63,6 +63,7 @@ import { moduloTraduccion } from './bpmnTranslate';
 import { moduloColores, type LilaColores } from './colores';
 import { moduloLote, type LilaLote } from './lote';
 import { moduloCarriles, type LilaCarriles } from './carriles';
+import { moduloCarrilRol, type LilaCarrilRol } from './carrilRol';
 import { moduloControlesCarriles } from './controlesCarriles';
 import { moduloAncho, type LilaAncho } from './ancho';
 import { ajustar, centrar, mostrarPlano, type CanvasAjustable, type CanvasCentrable, type CanvasConPlanos, type Margen } from './centrar';
@@ -146,6 +147,8 @@ export interface Servicios {
    * from the lane list of Properties (#596).
    */
   carriles?: Pick<LilaCarriles, 'elegirPool' | 'cancelar' | 'eligiendo' | 'insertar' | 'mover' | 'moverA' | 'quitar' | 'fijarTamano'>;
+  /** Makes a catalog role Responsible for a lane's activities as one undoable command (#734, `carrilRol.ts`). */
+  carrilRol?: Pick<LilaCarrilRol, 'asignar'>;
   /** Sets an activity's width as one undoable command (#563, `ancho.ts`). */
   ancho?: Pick<LilaAncho, 'fijar'>;
 }
@@ -338,7 +341,7 @@ export function Lienzo({ xmlInicial, onListo, onEstado, onSeleccion }: Props): R
       // tokens del tema en vez de en blanco y negro (#264).
       // `moduloTraduccion` replaces bpmn-js's `translate` (#456); the minimap's patch below stays,
       // because the minimap writes its title once per toggle and a language change is not one.
-      additionalModules: [moduloMinimapa, tokenSimulationModule, moduloColoresDelTema, moduloSinTeclaT, moduloTraduccion, moduloColores, moduloLote, moduloCarriles, moduloControlesCarriles, moduloAncho],
+      additionalModules: [moduloMinimapa, tokenSimulationModule, moduloColoresDelTema, moduloSinTeclaT, moduloTraduccion, moduloColores, moduloLote, moduloCarriles, moduloCarrilRol, moduloControlesCarriles, moduloAncho],
       // Abierto de entrada, como en el artboard; el plugin guarda el estado en su clase `open`
       // y su cabecera es el propio botón de plegar, restilizado en `app.css`.
       minimap: { open: true },
@@ -569,6 +572,7 @@ export function Lienzo({ xmlInicial, onListo, onEstado, onSeleccion }: Props): R
           colores: activo.get<LilaColores>('lilaColores'),
           lote: activo.get<LilaLote>('lilaLote').ejecutar,
           carriles: activo.get<LilaCarriles>('lilaCarriles'),
+          carrilRol: activo.get<LilaCarrilRol>('lilaCarrilRol'),
           ancho: activo.get<LilaAncho>('lilaAncho'),
         };
       },
