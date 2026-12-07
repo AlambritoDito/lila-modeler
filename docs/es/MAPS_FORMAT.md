@@ -97,7 +97,7 @@ Cada mapa lleva `formatVersion` (§ 2.1). Este documento especifica `1`.
 | `name` | cadena | sí | Lo que muestra la interfaz. No vacío tras recortar. No es clave ni único. |
 | `description` | cadena | no | Texto plano. |
 | `revision` | entero ≥ 1 | sí | 1 al crearse, +1 en cada guardado que cambia el contenido del mapa, como en los objetos de catálogo (RM-01 § 5.4). |
-| `nodes` | arreglo de nodos (§ 2.2) | sí | Puede estar vacío. **El orden del arreglo es el orden de pintado**, de atrás hacia delante. |
+| `nodes` | arreglo de nodos (§ 2.2) | sí | Puede estar vacío. El orden del arreglo es el orden de pintado **entre hermanos** (§ 2.2). |
 | `links` | arreglo de enlaces (§ 2.4) | sí | Puede estar vacío. Se pintan sobre todos los nodos, en el orden del arreglo. |
 
 Sin marcas de tiempo ni autor, por las razones de RM-01 § 2.1. Sin tamaño de lienzo: la extensión
@@ -154,11 +154,21 @@ byte. Los escritores nunca producen uno: el editor rechaza el gesto que cruzarí
   un grupo reescribe el `x`/`y` de sus descendientes en el mismo comando. Un lector no exige que un
   hijo quede dentro del rectángulo de su padre (una edición a mano puede dejarlo fuera); el editor
   lo mantiene dentro.
-- **El orden Z es el orden del arreglo y nada más.** El editor inserta un nodo nuevo después de su
-  `parent`, y «traer al frente» / «enviar al fondo» mueven un nodo en el arreglo; esos comandos son
-  lo único que cambia el orden. Un escritor nunca reordena los nodos por su cuenta, y un lector
-  nunca normaliza: un hijo que precede a su padre en el archivo se pinta debajo de él, sin
-  diagnóstico.
+- **El orden de pintado es jerárquico.** Los descendientes de un nodo (por `parent`) se pintan
+  directamente encima de él, antes que cualquier otra cosa que venga después. Entre hermanos —
+  nodos con el mismo `parent`, o las raíces — **el orden del arreglo es el orden de pintado**, de
+  atrás hacia delante. El orden es por tanto un recorrido en profundidad: cada raíz en el orden
+  del arreglo, cada una seguida de sus hijos en el orden del arreglo, y así sucesivamente. Los
+  enlaces se pintan encima de todos los nodos, en el orden del arreglo. Es lo que hace un lienzo
+  de diagram-js (los gráficos de un hijo viven en la capa de su padre), y `renderMapSvg` debe
+  hacer lo mismo (§ 11).
+  - Un hijo que precede a su padre en el arreglo se pinta encima de su padre como cualquier hijo;
+    su posición en el arreglo solo lo ordena entre sus hermanos. Sin diagnóstico.
+  - Un escritor nunca reordena el arreglo por su cuenta. «Traer al frente» y «enviar al fondo»
+    mueven el nodo **solo entre sus hermanos**; sus descendientes siguen por la regla y no se
+    mueven en el arreglo. Un nodo que cambia de padre conserva su posición en el arreglo. Un nodo
+    nuevo se añade al final.
+  - Un nodo cuyo `parent` se ignora (`W-MAPA-PADRE`, § 8.2) es una raíz para esta regla.
 - **Forma.** Todo nodo es un rectángulo de esquinas rectas, en la app y en toda exportación. La
   regla de radio cero de la app (`apps/web/src/modernist.test.tsx`) vale para el mapa como para el
   resto de la interfaz. En la versión 1 no existe ningún campo de forma, fuente, borde o estilo de
@@ -480,6 +490,8 @@ cuando otro proceso llama al que se borra.
   escritura**: pasan a ser marcadores de posición que conservan su lugar, tamaño y color, y cada
   uno toma como `name` el último nombre del proceso cuando no tenía uno, para que la caja siga
   siendo legible. No se deja a propósito ningún destino sin resolver.
+- `removeReferences` desvincula **solo nodos de mapa**. El rechazo existente cuando otro proceso
+  llama al que se borra (actividades de llamada) sigue en pie y esta opción no lo anula.
 - **No hay `replaceWith`** para procesos: apuntar todos los nodos a otro proceso no es una
   operación masiva con sentido sobre un dibujo. El usuario vuelve a apuntar los marcadores de
   posición uno por uno.
@@ -527,18 +539,18 @@ Se comprueban en este orden; se reporta la primera que aplica.
 | Condición | `message` (tras el nombre del archivo) |
 | --- | --- |
 | Nombre fuera de la gramática (§ 3) | `the file name is not a map id (a-z, 0-9, -). Not loaded; kept as is.` |
+| Archivo de más de 2,097,152 bytes (no se analiza) | `larger than 2097152 bytes. Not loaded; kept as is.` |
 | No es JSON, o no es un objeto | `the content is not a JSON object. Not loaded; kept as is.` |
 | `formatVersion` ausente o no es un entero positivo | `"formatVersion" must be a positive integer. Not loaded; kept as is.` |
+| `formatVersion` mayor que 1 | `map format version <n>; this version understands 1. Not loaded; kept as is.` |
 | `id` ausente o fuera de la gramática | `"id" must match ^[a-z0-9][a-z0-9-]{0,63}$. Not loaded; kept as is.` |
 | `name` ausente, no es una cadena, o vacío tras recortar | `"name" must be a non-empty string. Not loaded; kept as is.` |
 | `description` presente y no es una cadena | `"description" must be a string. Not loaded; kept as is.` |
 | `revision` ausente o no es un entero positivo | `"revision" must be a positive integer. Not loaded; kept as is.` |
 | `nodes` o `links` ausente o no es un arreglo | `"nodes" must be an array. Not loaded; kept as is.` (o `"links"`) |
-| Archivo de más de 2,097,152 bytes (no se analiza) | `larger than 2097152 bytes. Not loaded; kept as is.` |
 | Más de 2,000 nodos, o más de 4,000 enlaces | `more than 2000 nodes. Not loaded; kept as is.` / `more than 4000 links. Not loaded; kept as is.` |
 | Una coordenada o un tamaño fuera de los límites de la § 2.1 | `a coordinate or size is outside the limits (1000000). Not loaded; kept as is.` |
 | `id` difiere del nombre del archivo | `"id" must equal the file name. Not loaded; kept as is.` |
-| `formatVersion` mayor que 1 | `map format version <n>; this version understands 1. Not loaded; kept as is.` |
 
 ### 8.2 Avisos de lint (el mapa se carga; el elemento se conserva)
 
@@ -560,7 +572,10 @@ Se comprueban en este orden; se reporta la primera que aplica.
   la caja. Guardar una copia traería de vuelta los nombres obsoletos que este formato evita. Es la
   razón por la que un borrado bajo este contrato nunca deja ese estado: desvincula hacia un
   marcador de posición **con nombre** (§ 7.3).
-- Los escritores de la propia app nunca crean ninguno de estos estados: un selector solo ofrece
+- Un enlace puede llegar a cumplir `W-MAPA-ENLACE` con el uso normal de la app: arrastrar una caja
+  enlazada sobre otra deja a la regla de trazo sin nada que dibujar. Eso es un **estado de
+  visualización, no un archivo roto** — el enlace está intacto y reaparece al separar las cajas.
+- Aparte de eso, los escritores de la propia app nunca crean ninguno de estos estados: un selector solo ofrece
   procesos y mapas que existen; un nodo borrado se lleva sus enlaces y reubica o borra a sus hijos
   en el mismo comando.
 - Cada aviso lleva `map`, y `node` o `link`, más el id problemático cuando lo hay, para que una
@@ -707,11 +722,11 @@ El mapa debe poder leerse donde el editor no está cargado o no se puede usar.
 - **Un renderizador puro en el motor**, `renderMapSvg(document, mapId, options)`, que devuelve una
   cadena SVG autónoma sin DOM, como `renderSvg` para BPMN
   (`packages/engine/src/bpmn/render-svg.ts`). Aplica las §§ 2.2–2.6 al pie de la letra: rectángulos
-  de esquinas rectas, orden del arreglo, el trazo de enlace de la § 2.4, nombres resueltos desde
+  de esquinas rectas, el orden de pintado de la § 2.2, el trazo de enlace de la § 2.4, nombres resueltos desde
   los destinos, destinos sin resolver dibujados rotos, texto partido según un ancho estimado como
   hace `renderSvg`. Aspecto de papel por defecto; el texto se escapa con el escapado XML del motor.
-  El lienzo del editor y este renderizador deben coincidir en cada rectángulo y en cada trazo de
-  enlace; pueden diferir en las fuentes y en los adornos de selección.
+  El lienzo del editor y este renderizador deben coincidir en cada rectángulo, en cada trazo de
+  enlace y en el **orden de pintado** (qué nodo tapa a cuál, § 2.2); pueden diferir en las fuentes y en los adornos de selección.
 - **Una alternativa en texto**, `mapOutline(document, mapId)`: el mapa como lista anidada — los
   grupos (con su categoría), luego su contenido en orden de lectura (de arriba abajo, luego de
   izquierda a derecha), cada nodo de proceso con el nombre que muestra, a qué apunta y si se
@@ -736,7 +751,9 @@ El mapa debe poder leerse donde el editor no está cargado o no se puede usar.
 
 ## 12. Superficie del motor (boceto)
 
-Un boceto para que los issues lo implementen, no código que exista. Todo es puro y apto para el
+Un boceto para que los issues lo implementen, no código que exista. Los tipos de objeto plano de
+abajo son ilustrativos: la regla de la § 2.5 sobre los campos desconocidos y su orden es la que
+manda sobre cómo una implementación guarda realmente un mapa. Todo es puro y apto para el
 navegador, en `packages/engine/src/project/` junto a `catalog.ts`; la mitad de disco está en
 `project-fs/`.
 
@@ -1037,7 +1054,7 @@ no paridad con ADONIS.
 | Sincronización en un solo sentido de propiedades de un diagrama a su objeto Process; «Process type» y «Key process» en un capítulo *Classification* | [procmap-000000](https://docs.boc-group.com/adonis/en/docs/19.1/user_manual/procmap-000000/) | Documentado (los valores de «Process type» no se encontraron) | **Difiere:** nada se copia, así que nada se sincroniza. `category` en un grupo es de Lila; estratégicos/misionales/de apoyo es la convención común, no una lista documentada de ADONIS. |
 | Qué objetos y conectores puede contener un landscape | [objgra-00000](https://docs.boc-group.com/adonis/en/docs/19.1/user_manual/objgra-00000/), mty-000000, [amm-000000](https://docs.boc-group.com/adonis/en/docs/19.1/user_manual/amm-000000/) | **No encontrado** | `group`, `process`, `label`, `flow`: el mínimo propio de Lila. |
 | Soltar un objeto dentro de otro crea una relación; los contenedores alinean su contenido | objgra-00000, [edimo-00000](https://docs.boc-group.com/adonis/en/docs/19.1/user_manual/edimo-00000/) | Documentado en general; no para landscapes | `parent` en un nodo; solo los grupos contienen. |
-| «Move to front» / «Move to back» | objgra-00000 | Documentado | Orden del arreglo (§ 2.2). |
+| «Move to front» / «Move to back» | objgra-00000 | Documentado | Orden del arreglo entre hermanos (§ 2.2). |
 | Notas y anotaciones de texto con formato | [motoo-00000](https://docs.boc-group.com/adonis/en/docs/19.1/user_manual/motoo-00000/) | Documentado | `label`, texto plano. **Difiere:** sin fuentes ni colores de texto. |
 | Colorear objetos por el valor de un atributo (mapa de calor), guardado con el modelo | motoo-00000 | Documentado; no se encontró un color manual por objeto | **Difiere:** un token de paleta manual por nodo; colorear por atributo queda fuera (§ 13). |
 | Rejilla, alineación, distribución, numeración de objetos del landscape, dirección de modelado | motoo-00000 (a partir de un resumen de la página), edimo-00000 | Documentado | Comportamiento del editor, no formato; la numeración queda fuera. |

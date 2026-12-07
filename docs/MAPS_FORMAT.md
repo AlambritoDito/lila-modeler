@@ -90,7 +90,7 @@ Each map carries `formatVersion` (§ 2.1). This document specifies `1`.
 | `name` | string | yes | What the UI shows. Not empty after trimming. Not a key, not unique. |
 | `description` | string | no | Plain text. |
 | `revision` | integer ≥ 1 | yes | 1 at creation, +1 on each save that changes the map's content, as for catalog objects (RM-01 § 5.4). |
-| `nodes` | array of nodes (§ 2.2) | yes | May be empty. **Array order is paint order**, back to front. |
+| `nodes` | array of nodes (§ 2.2) | yes | May be empty. Array order is the paint order **among siblings** (§ 2.2). |
 | `links` | array of links (§ 2.4) | yes | May be empty. Painted above every node, in array order. |
 
 No timestamps and no author, for the reasons of RM-01 § 2.1. No canvas size: the extent is the
@@ -144,11 +144,18 @@ gesture that would cross a bound.
 - **Nesting** is `parent`. Geometry stays absolute, as in BPMN DI: moving a group rewrites the
   `x`/`y` of its descendants in the same command. A reader does not require a child to lie inside
   its parent's rectangle (a hand edit may leave it outside); the editor keeps it inside.
-- **Z-order is array order and nothing else.** The editor inserts a new node after its `parent`
-  and "bring to front" / "send to back" move a node in the array; those commands are the only
-  thing that changes the order. A writer never reorders nodes on its own, and a reader never
-  normalises: a child that precedes its parent in the file is painted under it, with no
-  diagnostic.
+- **Paint order is hierarchical.** A node's descendants (by `parent`) are painted directly above
+  it, before anything else that comes later. Among siblings — nodes with the same `parent`, or
+  the roots — **array order is paint order**, back to front. So the order is a depth-first walk:
+  each root in array order, each followed by its children in array order, and so on. Links are
+  painted above all nodes, in array order. This is what a diagram-js canvas does (a child's
+  graphics live in its parent's layer), and `renderMapSvg` must do the same (§ 11).
+  - A child that precedes its parent in the array is painted above its parent like any child;
+    its array position only orders it among its siblings. No diagnostic.
+  - A writer never reorders the array on its own. "Bring to front" and "send to back" move the
+    node **among its siblings only**; its descendants follow by the rule and are not moved in the
+    array. A node that is re-parented keeps its array position. A new node is appended.
+  - A node whose `parent` is ignored (`W-MAPA-PADRE`, § 8.2) is a root for this rule.
 - **Shape.** Every node is a rectangle with square corners, in the app and in every export. The
   app's zero-radius rule (`apps/web/src/modernist.test.tsx`) applies to the map as to the rest of
   the UI. No shape, font, border or line-style field exists in version 1 (§ 14, decision 1).
@@ -450,6 +457,8 @@ another process calls the one being deleted.
   the same write**: they become placeholders that keep their place, size and colour, and each
   takes the process's last name as its `name` when it had none, so the box stays readable. No
   unresolved target is left behind on purpose.
+- `removeReferences` detaches **map nodes only**. The existing refusal when another process
+  calls the one being deleted (call activities) stays in place and is not overridden by it.
 - There is **no `replaceWith`** for processes: pointing every node at another process is not a
   meaningful bulk operation on a drawing. The user re-targets the placeholders one by one.
 - **In the app**, the confirmation lists the nodes and *is* that option: confirming calls the
@@ -496,18 +505,18 @@ Checked in this order; the first that applies is the one reported.
 | Condition | `message` (after the file name) |
 | --- | --- |
 | Name outside the grammar (§ 3) | `the file name is not a map id (a-z, 0-9, -). Not loaded; kept as is.` |
+| File larger than 2,097,152 bytes (not parsed) | `larger than 2097152 bytes. Not loaded; kept as is.` |
 | Not JSON, or not an object | `the content is not a JSON object. Not loaded; kept as is.` |
 | `formatVersion` missing or not a positive integer | `"formatVersion" must be a positive integer. Not loaded; kept as is.` |
+| `formatVersion` greater than 1 | `map format version <n>; this version understands 1. Not loaded; kept as is.` |
 | `id` missing or outside the grammar | `"id" must match ^[a-z0-9][a-z0-9-]{0,63}$. Not loaded; kept as is.` |
 | `name` missing, not a string, or empty after trimming | `"name" must be a non-empty string. Not loaded; kept as is.` |
 | `description` present and not a string | `"description" must be a string. Not loaded; kept as is.` |
 | `revision` missing or not a positive integer | `"revision" must be a positive integer. Not loaded; kept as is.` |
 | `nodes` or `links` missing or not an array | `"nodes" must be an array. Not loaded; kept as is.` (or `"links"`) |
-| File larger than 2,097,152 bytes (not parsed) | `larger than 2097152 bytes. Not loaded; kept as is.` |
 | More than 2,000 nodes, or more than 4,000 links | `more than 2000 nodes. Not loaded; kept as is.` / `more than 4000 links. Not loaded; kept as is.` |
 | A coordinate or size beyond the bounds of § 2.1 | `a coordinate or size is outside the limits (1000000). Not loaded; kept as is.` |
 | `id` differs from the file name | `"id" must equal the file name. Not loaded; kept as is.` |
-| `formatVersion` greater than 1 | `map format version <n>; this version understands 1. Not loaded; kept as is.` |
 
 ### 8.2 Lint warnings (the map loads; the item is kept)
 
@@ -527,7 +536,10 @@ Checked in this order; the first that applies is the one reported.
   by a hand edit or by a merge — the map has no copy of what the box was called. Storing a copy
   would bring back the stale names this format avoids. It is the reason a delete under this
   contract never leaves that state: it detaches to a **named** placeholder (§ 7.3).
-- The app's own writers never create any of these states: a picker offers only existing processes
+- A link can come to match `W-MAPA-ENLACE` through ordinary use of the app: dragging one linked
+  box over another leaves the path rule with nothing to draw. That is a **display state, not a
+  broken file** — the link is intact and reappears when the boxes are moved apart.
+- Apart from that, the app's own writers never create any of these states: a picker offers only existing processes
   and maps; a deleted node takes its links with it and re-parents or deletes its children in the
   same command.
 - Each warning carries `map`, and `node` or `link`, plus the offending id where there is one, so a
@@ -668,11 +680,11 @@ The map must be readable where the editor is not loaded or cannot be used.
 
 - **A pure engine renderer**, `renderMapSvg(document, mapId, options)`, that returns a standalone
   SVG string with no DOM, like `renderSvg` for BPMN (`packages/engine/src/bpmn/render-svg.ts`). It
-  applies §§ 2.2–2.6 literally: rectangles with square corners, array order, the link path of
+  applies §§ 2.2–2.6 literally: rectangles with square corners, the paint order of § 2.2, the link path of
   § 2.4, names resolved from targets, unresolved targets drawn broken, text wrapped on an
   estimated width as `renderSvg` does. Paper look by default; text is escaped with the engine's
-  XML escaping. The editor's canvas and this renderer must agree on every rectangle and every link
-  path; they may differ in fonts and in selection chrome.
+  XML escaping. The editor's canvas and this renderer must agree on every rectangle, on every link
+  path and on the **paint order** (which node covers which, § 2.2); they may differ in fonts and in selection chrome.
 - **A text alternative**, `mapOutline(document, mapId)`: the map as a nested list — groups (with
   their category), then their content in reading order (top to bottom, then left to right), each
   process node with the name it shows, what it targets and whether it resolves, then the links as
@@ -694,7 +706,9 @@ The map must be readable where the editor is not loaded or cannot be used.
 
 ## 12. Engine surface (sketch)
 
-A sketch for the issues to implement, not code that exists. Everything is pure and browser-safe,
+A sketch for the issues to implement, not code that exists. The plain-object types below are
+illustrative: § 2.5's rule on unknown fields and their order governs how an implementation
+actually holds a map. Everything is pure and browser-safe,
 in `packages/engine/src/project/` next to `catalog.ts`; the disk half is in `project-fs/`.
 
 ```ts
@@ -976,7 +990,7 @@ parity.
 | One-way synchronisation of properties from a diagram to its Process object; "Process type" and "Key process" in a *Classification* chapter | [procmap-000000](https://docs.boc-group.com/adonis/en/docs/19.1/user_manual/procmap-000000/) | Documented (the values of "Process type" were not found) | **Differs:** nothing is copied, so nothing is synchronised. `category` on a group is Lila's; management/core/support is the common convention, not a documented ADONIS list. |
 | Which objects and connectors a landscape may hold | [objgra-00000](https://docs.boc-group.com/adonis/en/docs/19.1/user_manual/objgra-00000/), mty-000000, [amm-000000](https://docs.boc-group.com/adonis/en/docs/19.1/user_manual/amm-000000/) | **Not found** | `group`, `process`, `label`, `flow`: Lila's own minimum. |
 | Dropping an object inside another creates a relation; containers align their content | objgra-00000, [edimo-00000](https://docs.boc-group.com/adonis/en/docs/19.1/user_manual/edimo-00000/) | Documented in general; not for landscapes | `parent` on a node; only groups contain. |
-| "Move to front" / "Move to back" | objgra-00000 | Documented | Array order (§ 2.2). |
+| "Move to front" / "Move to back" | objgra-00000 | Documented | Array order among siblings (§ 2.2). |
 | Notes and text annotations with formatting | [motoo-00000](https://docs.boc-group.com/adonis/en/docs/19.1/user_manual/motoo-00000/) | Documented | `label`, plain text. **Differs:** no fonts or text colours. |
 | Colouring objects by an attribute value (heat map), saved with the model | motoo-00000 | Documented; a manual colour per object was not found | **Differs:** a manual palette token per node; colouring by attribute is out (§ 13). |
 | Grid, alignment, distribution, numbering of landscape objects, modelling direction | motoo-00000 (from a summary of the page), edimo-00000 | Documented | Editor behaviour, not format; numbering is out. |
