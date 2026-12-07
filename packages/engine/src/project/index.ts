@@ -47,3 +47,5 @@ export type { RaciView, RaciViewOptions, RaciViewProcess, RaciViewRole, RoleAssi
 export { isCurrentRun, storedRun, withStoredRun } from './runs.js';
 export { DEFAULT_ARRIVALS, DEFAULT_PROCESSING_TIME, DEFAULT_RUN, defaultScenario } from './default-scenario.js';
 export type { StoredRunInput } from './runs.js';
+export { callActivitiesOf, processTree } from './process-tree.js';
+export type { CallActivity, ProcessCall, ProcessTree, ProcessTreeNode, ProcessUsedIn, UnresolvedCall } from './process-tree.js';
