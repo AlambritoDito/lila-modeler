@@ -2282,6 +2282,11 @@ export const en = {
       sinResultados: 'Nothing in the catalog matches',
       /** The usage count of an object; `pendiente` until the index is built — never «0 uses» before. */
       usos: (n: number): string => (n === 1 ? '1 use' : `${n} uses`),
+      /** #736: the direct role count of a unit in the units tree. */
+      roles: (n: number): string => (n === 1 ? '1 role' : `${n} roles`),
+      /** #736: the mark and note on the unit a `parentRef` cycle is shown broken at. */
+      ciclo: 'cycle',
+      cicloNota: (unidad: string, padre: string): string => `Parent cycle: ${unidad}’s parent, ${padre}, is under it. Shown here as a root; nothing was changed.`,
       pendiente: 'Counting uses…',
       noDisponible: 'Uses unavailable',
       noDisponibleTexto: 'A process could not be read, so the uses cannot be counted.',
@@ -2360,5 +2365,8 @@ export const en = {
     irA: (elemento: string, proceso: string): string => `Go to ${elemento} in ${proceso}`,
     exportarCsv: 'Export CSV',
     exportarXlsx: 'Export XLSX',
+    /** #736: the filter by unit, descendant units included; hidden without units. */
+    unidad: 'Unit',
+    todasUnidades: 'All units',
   },
 } as const;

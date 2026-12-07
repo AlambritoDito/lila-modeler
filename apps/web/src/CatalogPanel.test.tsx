@@ -25,6 +25,7 @@ import { buildIndex, scanProcesses, type CatalogIndexState, type ProcessScan } f
 import { confirmUpgrade } from './catalogUpgrade';
 import { recordCatalogChange, undoCatalogChange, type CatalogUndoEntry } from './catalogUndo';
 import { setLocale } from './i18n';
+import { HOTEL_CATALOG, HOTEL_CYCLIC_CATALOG } from './RaciView.fixture';
 import type { CatalogoPanel } from './SelectorCatalogo';
 import { en as T } from './strings.en';
 import { es as ES } from './strings.es';
@@ -602,5 +603,72 @@ describe('catalog panel (#674)', () => {
     expect(usos(dialogo())[0]!.textContent).toBe(E.usoProceso('Check-in', 'Task_Welcome', E.relaciones['responsibility:R']));
     expect(dialogo().textContent).toContain(E.sinResolver);
     expect(dialogo().textContent).not.toContain(P.dondeSeUsa);
+  });
+});
+
+describe('units tree (#736)', () => {
+  const HOTEL: ProjectDocument = { ...V3, catalog: HOTEL_CATALOG };
+  /** The Units group as `[name, aria-level, roles]`, plus the cycle mark and note when there is one. */
+  const arbol = (d: HTMLElement): string[][] => [...d.querySelectorAll('.catalogo-arbol li')].map((li) => [
+    li.querySelector('.nombre')!.textContent!,
+    li.getAttribute('aria-level')!,
+    li.querySelector('.roles')!.textContent!,
+    ...(li.querySelector('.ciclo') !== null ? [li.querySelector('.ciclo')!.textContent!, li.querySelector('.catalogo-aviso')!.textContent!] : []),
+  ]);
+
+  it('Hotel: Finance and Operations at level 1, Front office at 2, Reception desk at 3 with 1 role', () => {
+    const { dialogo } = montar(HOTEL, []);
+    expect(arbol(dialogo())).toEqual([
+      ['Finance', '1', P.roles(1)],
+      ['Operations', '1', P.roles(0)],
+      ['Front office', '2', P.roles(1)],
+      ['Reception desk', '3', P.roles(1)],
+    ]);
+    // Each unit is still a button with its usage count, as in the flat list.
+    expect(lista(dialogo())[P.tipos.unit]!.map(([nombre]) => nombre)).toEqual(['Finance', 'Operations', 'Front office', 'Reception desk']);
+    expect(dialogo().querySelector('.ciclo')).toBeNull();
+  });
+
+  it('re-parenting Reception desk under Finance moves it in the tree; «Undo last catalog change» moves it back', async () => {
+    const { dialogo } = montar(HOTEL, []);
+    await elegir(dialogo(), 'Reception desk');
+    teclear(campo(detalle(dialogo()), P.campos.parentRef), 'fin');
+    await act(async () => { [...detalle(dialogo()).querySelectorAll<HTMLElement>('[role="option"]')].find((o) => o.textContent === 'Finance')!.click(); });
+    expect(arbol(dialogo()).map(([n, l]) => [n, l])).toEqual([['Finance', '1'], ['Reception desk', '2'], ['Operations', '1'], ['Front office', '2']]);
+    await act(async () => { boton(dialogo(), T.catalogo.deshacer).click(); });
+    expect(arbol(dialogo()).map(([n, l]) => [n, l])).toEqual([['Finance', '1'], ['Operations', '1'], ['Front office', '2'], ['Reception desk', '3']]);
+  });
+
+  it('a cycle written by hand: every unit once, the repeated one marked with a note; nothing is written', async () => {
+    const espia = vi.fn();
+    const cyclic: ProjectDocument = { ...V3, catalog: HOTEL_CYCLIC_CATALOG };
+    const { dialogo, estado } = montar(cyclic, [], nunca, espia);
+    expect(arbol(dialogo())).toEqual([
+      ['Finance', '1', P.roles(1)],
+      ['Front office', '1', P.roles(1), P.ciclo, P.cicloNota('Front office', 'Operations')],
+      ['Reception desk', '2', P.roles(1)],
+      ['Operations', '3', P.roles(0)],
+    ]);
+    const marcada = [...dialogo().querySelectorAll<HTMLButtonElement>('.catalogo-arbol .catalogo-objeto')][1]!;
+    expect(document.getElementById(marcada.getAttribute('aria-describedby')!)!.textContent).toBe(P.cicloNota('Front office', 'Operations'));
+    await elegir(dialogo(), 'Operations');
+    expect(espia).not.toHaveBeenCalled();
+    expect(estado().doc.catalog).toBe(HOTEL_CYCLIC_CATALOG);
+  });
+
+  it('a search falls back to the flat filtered list; names render as text', () => {
+    const raro: CatalogObject = { type: 'unit', id: 'unit-x', name: '<b>R&D</b>', revision: 1, parentRef: HOTEL_CATALOG[4]!.id };
+    const { dialogo } = montar({ ...V3, catalog: [...HOTEL_CATALOG, raro] }, []);
+    expect(dialogo().querySelector('.catalogo-arbol b')).toBeNull();
+    expect(arbol(dialogo()).map(([n]) => n)).toContain('<b>R&D</b>');
+    teclear(campo(dialogo(), P.buscar), 'o');
+    expect(dialogo().querySelector('.catalogo-arbol')).toBeNull();
+    expect(lista(dialogo())[P.tipos.unit]!.map(([n]) => n)).toEqual(['Front office', 'Operations', 'Reception desk']);
+  });
+
+  it('reads in Spanish', () => {
+    setLocale('es');
+    const { dialogo } = montar({ ...V3, catalog: HOTEL_CYCLIC_CATALOG }, []);
+    expect(arbol(dialogo())[1]).toEqual(['Front office', '1', ES.catalogo.panel.roles(1), ES.catalogo.panel.ciclo, ES.catalogo.panel.cicloNota('Front office', 'Operations')]);
   });
 });

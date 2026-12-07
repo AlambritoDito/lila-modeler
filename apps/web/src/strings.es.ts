@@ -2215,6 +2215,9 @@ export const es: Strings = {
       vacio: 'Ninguno todavía',
       sinResultados: 'Nada del catálogo coincide',
       usos: (n: number): string => (n === 1 ? '1 uso' : `${n} usos`),
+      roles: (n: number): string => (n === 1 ? '1 rol' : `${n} roles`),
+      ciclo: 'ciclo',
+      cicloNota: (unidad: string, padre: string): string => `Ciclo de padres: la unidad padre de ${unidad}, ${padre}, está debajo de ella. Se muestra aquí como raíz; no se cambió nada.`,
       pendiente: 'Contando usos…',
       noDisponible: 'Usos no disponibles',
       noDisponibleTexto: 'No se pudo leer un proceso, así que los usos no se pueden contar.',
@@ -2289,5 +2292,7 @@ export const es: Strings = {
     irA: (elemento: string, proceso: string): string => `Ir a ${elemento} en ${proceso}`,
     exportarCsv: 'Exportar CSV',
     exportarXlsx: 'Exportar XLSX',
+    unidad: 'Unidad',
+    todasUnidades: 'Todas las unidades',
   },
 };

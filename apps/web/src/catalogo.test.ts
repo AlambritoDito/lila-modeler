@@ -6,7 +6,8 @@
  */
 import { usageIndex, withCatalog, withProcesses, type CatalogObject, type ProcessDocument, type ProjectDocument } from '@lila-modeler/engine/project';
 import { describe, expect, it } from 'vitest';
-import { buildIndex, groupCatalog, isProcessUse, repeatsName, scanProcesses, unitDescendants, usesOf, type ScanCache } from './catalogo';
+import { buildIndex, groupCatalog, isProcessUse, repeatsName, scanProcesses, unitDescendants, unitRows, usesOf, type ScanCache } from './catalogo';
+import { FINANCE, FRONT_OFFICE, HOTEL_CATALOG, HOTEL_CYCLIC_CATALOG, OPERATIONS, RECEPTION_DESK } from './RaciView.fixture';
 
 const RECEPTIONIST: CatalogObject = { type: 'role', id: 'role-rec', name: 'Receptionist', revision: 1, unitRef: 'unit-front' };
 const CASHIER: CatalogObject = { type: 'role', id: 'role-cash', name: 'Cajéro', revision: 1, unitRef: 'unit-gone' };
@@ -157,5 +158,36 @@ describe('usesOf', () => {
     expect(usesOf('unavailable', RECEPTIONIST)).toBe('unavailable');
     expect(usesOf({ uses: {}, unresolved: [] }, RECEPTIONIST)).toBe('pending');
     expect(usesOf(buildIndex([RECEPTIONIST], []), RECEPTIONIST)).toEqual([]);
+  });
+});
+
+describe('units tree (#736)', () => {
+  const filas = (catalog: readonly CatalogObject[]): [string, number, number, string?][] =>
+    unitRows(catalog).map((r) => [r.unit.name, r.level, r.roles, ...(r.cycleWith !== undefined ? [r.cycleWith.name] : [])] as [string, number, number, string?]);
+
+  it('Hotel: roots and children by name, each unit with its own roles', () => {
+    expect(filas(HOTEL_CATALOG)).toEqual([
+      ['Finance', 1, 1],
+      ['Operations', 1, 0],
+      ['Front office', 2, 1],
+      ['Reception desk', 3, 1],
+    ]);
+  });
+
+  it('a hand-written cycle lists every unit once, broken at the unit the walk comes back to', () => {
+    const rows = unitRows(HOTEL_CYCLIC_CATALOG);
+    expect(filas(HOTEL_CYCLIC_CATALOG)).toEqual([
+      ['Finance', 1, 1],
+      ['Front office', 1, 1, 'Operations'],
+      ['Reception desk', 2, 1],
+      ['Operations', 3, 0],
+    ]);
+    expect(rows.map((r) => r.unit.id).sort()).toEqual([FINANCE, FRONT_OFFICE, OPERATIONS, RECEPTION_DESK].sort());
+  });
+
+  it('a parent that names no unit makes a root; a unit pointing at itself is a cycle of one', () => {
+    const solo: CatalogObject = { type: 'unit', id: 'unit-self', name: 'Self', revision: 1, parentRef: 'unit-self' };
+    const huerfana: CatalogObject = { type: 'unit', id: 'constructor', name: 'Orphan', revision: 1, parentRef: 'unit-gone' };
+    expect(filas([solo, huerfana])).toEqual([['Orphan', 1, 0], ['Self', 1, 0, 'Self']]);
   });
 });

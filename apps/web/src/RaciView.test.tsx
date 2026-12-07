@@ -7,13 +7,13 @@
  */
 import { parseBpmn, readAnnotations } from '@lila-modeler/engine/bpmn';
 import { raciMatrix, type RaciMatrix } from '@lila-modeler/engine/process-document';
-import { processesOf, type CatalogObject, type ProjectDocument } from '@lila-modeler/engine/project';
+import { processesOf, raciView, raciViewCsv, type CatalogObject, type ProjectDocument } from '@lila-modeler/engine/project';
 import { act, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readCsv, readWorkbook } from '../../../packages/engine/src/xlsx-read.js';
 import { setLocale } from './i18n';
-import { AUDITOR, BILLING_CLERK, HOTEL_CATALOG, hotelRepository, LEGACY_ROLE, RECEPTIONIST, SHIFT_SUPERVISOR } from './RaciView.fixture';
+import { AUDITOR, BILLING_CLERK, FINANCE, FRONT_OFFICE, HOTEL_CATALOG, HOTEL_CYCLIC_CATALOG, hotelRepository, LEGACY_ROLE, OPERATIONS, RECEPTIONIST, SHIFT_SUPERVISOR } from './RaciView.fixture';
 import { RaciView } from './RaciView';
 import { en as T } from './strings.en';
 import { es as ES } from './strings.es';
@@ -213,4 +213,105 @@ it('speaks Spanish', async () => {
   expect(cabeceras().slice(0, 2)).toEqual([ES.raci.elemento, ES.raci.carril]);
   await act(async () => { [...dialogo().querySelectorAll<HTMLLabelElement>('.raci-alcance label')].find((l) => l.textContent === ES.raci.todos)!.querySelector('input')!.click(); });
   await vi.waitFor(() => { expect(cabeceras()).toContain(ES.catalogo.noEnCatalogo(LEGACY_ROLE)); });
+});
+
+describe('Unit filter (#736)', () => {
+  const selector = (): HTMLSelectElement | null => dialogo().querySelector<HTMLSelectElement>('.raci-unidad select');
+  async function unidad(id: string): Promise<void> {
+    const s = selector()!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(s, id);
+      s.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await listo();
+  }
+  /** What the table must show for `raciView(doc, { unit })`: role headers, then each group's heading and rows. */
+  async function esperado(doc: ProjectDocument, unit: string): Promise<{ cabeceras: string[]; filas: string[][] }> {
+    const vista = await raciView(doc, { unit });
+    const roles = vista.roles.map((r) => r.id);
+    return {
+      cabeceras: [R.elemento, R.carril, ...vista.roles.map((r) => r.name ?? T.catalogo.noEnCatalogo(r.id))],
+      filas: vista.processes.filter((p) => p.matrix.rows.length > 0).flatMap((p) => [[p.name], ...esperadas(p.matrix, roles)]),
+    };
+  }
+
+  it('lists All units and the units indented as the tree; hidden without units', async () => {
+    await montar(hotelRepository());
+    const s = selector()!;
+    expect(s.labels![0]!.textContent).toContain(R.unidad);
+    expect([...s.options].map((o) => [o.value, o.textContent])).toEqual([
+      ['', R.todasUnidades],
+      [FINANCE, 'Finance'],
+      [OPERATIONS, 'Operations'],
+      [FRONT_OFFICE, '\u00a0\u00a0Front office'],
+      [expect.any(String), '\u00a0\u00a0\u00a0\u00a0Reception desk'],
+    ]);
+    act(() => { desmontar.pop()!(); });
+    await montar(hotelRepository(HOTEL_CATALOG.filter((o) => o.type !== 'unit')));
+    expect(selector()).toBeNull();
+  });
+
+  it('All processes: Front office and Operations keep Receptionist and Shift supervisor; Finance only Billing clerk; each equals raciView({ unit })', async () => {
+    const doc = hotelRepository();
+    await montar(doc);
+    await alcance(R.todos);
+    await unidad(FRONT_OFFICE);
+    expect(cabeceras()).toEqual([R.elemento, R.carril, 'Receptionist', 'Shift supervisor']);
+    const texto = dialogo().querySelector('table')!.textContent!;
+    for (const fuera of ['Take payment', 'Issue invoice', 'File documents']) expect(texto).not.toContain(fuera);
+    // A process left with no row is not an empty group.
+    expect([...dialogo().querySelectorAll('tbody th[scope="rowgroup"]')].map((t) => t.textContent)).toEqual(['Check-in', 'Check-out']);
+    const delantera = await esperado(doc, FRONT_OFFICE);
+    expect({ cabeceras: cabeceras(), filas: filas() }).toEqual(delantera);
+
+    await unidad(OPERATIONS);
+    expect({ cabeceras: cabeceras(), filas: filas() }).toEqual(await esperado(doc, OPERATIONS));
+    expect({ cabeceras: cabeceras(), filas: filas() }).toEqual(delantera);
+
+    await unidad(FINANCE);
+    expect(cabeceras()).toEqual([R.elemento, R.carril, 'Billing clerk']);
+    expect({ cabeceras: cabeceras(), filas: filas() }).toEqual(await esperado(doc, FINANCE));
+
+    await unidad('');
+    expect(cabeceras()).toEqual([R.elemento, R.carril, 'Receptionist', 'Shift supervisor', 'Billing clerk', 'Auditor', T.catalogo.noEnCatalogo(LEGACY_ROLE)]);
+    expect([...dialogo().querySelectorAll('tbody th[scope="rowgroup"]')].map((t) => t.textContent)).toEqual(['Check-in', 'Billing', 'Check-out', 'Archive']);
+  });
+
+  it('This process with a unit that fills none of its rows says so', async () => {
+    await montar(hotelRepository(), 'check-out');
+    await unidad(FINANCE);
+    expect(dialogo().querySelector('table')).toBeNull();
+    expect(dialogo().textContent).toContain(R.vacio);
+  });
+
+  it('the exports follow the filter: only the unit\'s roles and rows', async () => {
+    const doc = hotelRepository();
+    const { exportar } = await montar(doc);
+    await alcance(R.todos);
+    await unidad(FRONT_OFFICE);
+    await act(async () => { [...dialogo().querySelectorAll('button')].find((b) => b.textContent === R.exportarCsv)!.click(); });
+    await act(async () => { [...dialogo().querySelectorAll('button')].find((b) => b.textContent === R.exportarXlsx)!.click(); });
+    const [[, csv], [, xlsx]] = exportar.mock.calls as [[string, string], [string, Uint8Array]];
+    expect(csv).toBe(raciViewCsv(await raciView(doc, { unit: FRONT_OFFICE })));
+    for (const filasLeidas of [readCsv(csv).rows, readWorkbook(xlsx)[0]!.rows]) {
+      expect(filasLeidas[0]!.slice(4)).toEqual([`Receptionist (${RECEPTIONIST})`, `Shift supervisor (${SHIFT_SUPERVISOR})`]);
+      expect(filasLeidas.slice(1).map((f) => f[2])).toEqual(['Greet guest', 'Verify booking', 'Close the stay']);
+    }
+  });
+
+  it('a hand-written cycle: every unit listed once, and the filter terminates', async () => {
+    await montar(hotelRepository(HOTEL_CYCLIC_CATALOG));
+    await alcance(R.todos);
+    expect([...selector()!.options].map((o) => o.textContent!.trim())).toEqual([R.todasUnidades, 'Finance', 'Front office', 'Reception desk', 'Operations']);
+    await unidad(OPERATIONS);
+    expect(cabeceras()).toEqual([R.elemento, R.carril, 'Receptionist', 'Shift supervisor']);
+  });
+
+  it('speaks Spanish', async () => {
+    setLocale('es');
+    await montar(hotelRepository());
+    await vi.waitFor(() => { expect(selector()).not.toBeNull(); });
+    expect(selector()!.options[0]!.textContent).toBe(ES.raci.todasUnidades);
+    expect(selector()!.labels![0]!.textContent).toContain(ES.raci.unidad);
+  });
 });
