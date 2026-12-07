@@ -25,6 +25,24 @@ describe('CSV RFC 4180 (LILA-046)', () => {
       'plain,quoted\r\n"a,b","dice ""hola"""\r\n"dos\nlíneas",\r\n"retorno\rde carro",\r\n',
     );
   });
+
+  test('a text cell a spreadsheet would run as a formula gets a leading quote; numbers do not (#743)', () => {
+    expect(
+      toCsv(
+        ['=Header', 'x'],
+        [
+          ['=SUM(A1:A9)', '+1'],
+          ['-2', '@cmd'],
+          ['\tTab', '\rCR'],
+          ['=HYPERLINK("http://x","y")', 'a=b'],
+          [-2, 0],
+          ['-000001-12-31T23:00:00.000Z', '+010000-01-01T00:00:00.000Z'],
+        ],
+      ),
+    ).toBe(
+      `'=Header,x\r\n'=SUM(A1:A9),'+1\r\n'-2,'@cmd\r\n'\tTab,"'\rCR"\r\n"'=HYPERLINK(""http://x"",""y"")",a=b\r\n-2,0\r\n-000001-12-31T23:00:00.000Z,+010000-01-01T00:00:00.000Z\r\n`,
+    );
+  });
 });
 
 describe('formato de consola (LILA-046)', () => {

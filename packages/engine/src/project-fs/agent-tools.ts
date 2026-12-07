@@ -355,7 +355,7 @@ export async function lilaRaciMatrix(target: LilaTarget): Promise<LilaRaciMatrix
 export function raciCsv(matrix: RaciMatrix): string {
   return toCsv(
     ['id', 'name', 'lane', ...matrix.roles],
-    matrix.rows.map((row) => [row.id, row.name, row.lane ?? '', ...matrix.roles.map((role) => row.cells[role] ?? '')]),
+    matrix.rows.map((row) => [row.id, row.name, row.lane ?? '', ...matrix.roles.map((role) => (Object.hasOwn(row.cells, role) ? row.cells[role]! : ''))]),
   );
 }
 
