@@ -96,16 +96,52 @@ mano o por una herramienta, con cualquier campo. La primera versión que conoce 
 
 1. Cargar todo archivo cuyo sobre sea válido, como hoy. **No debe** reescribir, reordenar ni
    «migrar» ningún archivo al abrir; un objeto sin tocar conserva sus bytes (RM-01 § 2.4).
-2. Comprobar los campos del tipo de § 4. Un objeto con un campo del tipo inválido se **carga en
-   solo lectura**: aparece en el explorador, las referencias a él se resuelven, sus campos de
-   referencia válidos cuentan como usos, y `problems` recibe
-   `<file>: <detail> Loaded read-only; kept as is.` Toda escritura sobre él se rechaza con
-   `LILA-CATALOG` (motivo `read-only`) hasta que el archivo se arregle a mano. No se excluye:
-   excluirlo convertiría cada `lila:riskRef` que hoy se resuelve en una referencia sin resolver.
+2. Decidir el estado de cada objeto con la tabla de § 2.6, y con nada más.
 3. Conservar en su sitio los campos que no conoce (un miembro `"inherent": { … }` escrito a mano,
    por ejemplo) e ignorarlos. Ningún nombre de campo se adivina como otro.
-4. En la primera edición de un objeto válido, escribirlo en forma canónica (§ 4.1), con los campos
-   desconocidos después de los conocidos, como dice RM-01 § 2.1.
+4. En la primera edición de un objeto editable, escribirlo en forma canónica (§ 4.1), con los
+   campos desconocidos después de los conocidos, como dice RM-01 § 2.1.
+
+### 2.6 Excluido, de solo lectura o editable
+
+Esta tabla es la única regla sobre qué hace un lector con lo que encuentra; todas las demás
+secciones la siguen. Hay tres estados:
+
+- **Excluido** (RM-01 § 2.4, sin cambios): no se carga, se explica en `problems`, y el archivo se
+  conserva byte a byte. Las referencias a él quedan sin resolver.
+- **De solo lectura**: se carga con todos sus campos. Aparece en el explorador, las referencias a
+  él se resuelven, y sus campos de referencia que son texto cuentan como usos. Toda escritura sobre
+  él se rechaza con `LILA-CATALOG` (motivo `read-only`) hasta que el archivo se arregle a mano; sus
+  bytes se conservan.
+- **Editable**: se carga. Lo que tiene de raro se conserva como está y lo informa un aviso del lint
+  (§ 8.2).
+
+| Encontrado en un archivo | `role`, `unit`, `system`, `document` | Los seis tipos de este contrato | Diagnóstico |
+| --- | --- | --- | --- |
+| El sobre es inválido: no es JSON; faltan o son inválidos `type`, `id`, `name` o `revision`; `description` o `attributes` con la forma equivocada; `type` o `id` no coinciden con la ruta | Excluido | Excluido | `problems`: `<detail> Not loaded; kept as is.` (el texto de hoy) |
+| Un campo existente de un tipo de A1 con el tipo JSON equivocado (`unitRef`, `parentRef` u `ownerRef` que no es texto), o un `url` que no es una URL `http`/`https` | Excluido, exactamente como hoy (`catalogObjectProblem`) | — | El mismo |
+| `role.poolLinks` mal formado: no es un arreglo; una entrada que no es un objeto con un `process` de texto y un `pool` de texto no vacío; un par repetido | **Editable.** El valor se conserva como está hasta que alguien edite los vínculos; una edición sustituye el campo entero por uno válido | — | Lint `W-ENLACE-POOL` |
+| Un campo del tipo que es inválido por sí solo, tenga lo que tenga el resto del repositorio: el tipo JSON equivocado (una referencia o una entrada de lista que no es texto, una lista que no es un arreglo, un nivel que no es un entero o es menor que 1, `head` o `key` que no es un booleano, `target` que no es un número); un valor de enumeración que no es uno de los nombres; una fecha que no es `YYYY-MM-DD`; un `unit` vacío o de más de 32 caracteres; un `risk-scale` sin `likelihoodLevels` o `impactLevels`, o que incumple una regla de § 4.4 | — | **De solo lectura.** Nunca excluido por un motivo de campo del tipo | Una entrada de `problems` por objeto: `<detail> Loaded read-only; kept as is.`, con el detalle que nombra el primer campo inválido en el orden de § 4 |
+| Una referencia cuyo texto está fuera de la gramática de ids (`"ownerRef": "Night manager"`) | Editable; sin resolver (como hoy) | Editable; sin resolver | Lint `W-REF-SIN-CATALOGO` |
+| Una referencia a ningún objeto del tipo que espera, incluido un objeto excluido | Editable; sin resolver | Editable; sin resolver | Lint `W-REF-SIN-CATALOGO` |
+| Un id repetido en una lista | — | Editable; cuenta una vez | Lint `W-REF-DUPLICADA` |
+| Una lista vacía, o un booleano `false` | — | Editable; significa lo mismo que ausente | Ninguno |
+| Un nivel por encima del número de niveles de la escala del riesgo | — | Editable; no ubicable (§ 6.5) | Lint `W-RIESGO-FUERA-DE-ESCALA` |
+| Un valor de un par sin su pareja, o cualquiera de los cuatro valores sin `scaleRef` | — | Editable; no ubicable | Lint `W-RIESGO-EVALUACION-INCOMPLETA` |
+| Un `scaleRef` que no coincide con ningún `risk-scale`, con o sin valores | — | Editable; listado en `unresolvedScale` (§ 6.5) | Lint `W-REF-SIN-CATALOGO`, y solo ese |
+| Un `scaleRef` a un `risk-scale` de solo lectura | — | Editable; se resuelve. Cuando las dos listas de niveles de la escala no son cada una de 2 a 10 etiquetas no vacías, la escala no tiene cuadrícula y sus riesgos evaluados no son ubicables | Ninguno más allá de la entrada de `problems` de la propia escala |
+| Un campo que esta versión no conoce | Se conserva, se ignora | Se conserva, se ignora | Ninguno |
+
+- Las dos columnas difieren a propósito. Lo que hacen los cuatro tipos de A1 con sus campos
+  existentes es comportamiento publicado y no cambia; `poolLinks` no debe hacer que un rol que hoy
+  se carga deje de cargarse. Los seis tipos nuevos no tienen comportamiento publicado, y excluir uno
+  convertiría cada `lila:riskRef` que hoy se resuelve en una referencia sin resolver.
+- La línea entre solo lectura y editable: un valor que está mal **por sí solo** deja el objeto en
+  solo lectura; un valor que solo está mal **frente a otra cosa** (otro objeto, la escala, su campo
+  pareja) lo deja editable, porque el arreglo es una edición corriente en la app.
+- Un nombre de enumeración desconocido queda del lado de solo lectura: lo más probable es que sea
+  un nombre de una versión más nueva, y una versión anterior no debe ofrecer un formulario que lo
+  sobrescribiría.
 
 ## 3. Ids válidos
 
@@ -114,15 +150,16 @@ mano o por una herramienta, con cualquier campo. La primera versión que conoce 
   generado. Los nombres de tipo siguen RM-01 § 2.4: `^[a-z][a-z0-9-]{0,31}$`; `risk-scale` es uno.
 - Este contrato no usa ninguna otra clave. Los niveles de una escala son posiciones en una lista
   (enteros desde 1), los valores de enumeración son nombres fijos, y `poolLinks` guarda un id de
-  proceso (RM-01 § 3.2) y una clave de pool del escenario, que es cualquier cadena
+  proceso (RM-01 § 3.2) y una clave de pool de recursos del escenario, que es cualquier cadena
   (`z.record(z.string(), …)` en `packages/engine/src/scenario.ts`).
 - **Miembros de `Object.prototype`** (#762). La gramática ya excluye `__proto__` (guion bajo) y
   `toString`, `hasOwnProperty`, `valueOf`, `isPrototypeOf`, `propertyIsEnumerable` y
   `toLocaleString` (mayúsculas). **Admite `constructor`**, que por tanto es un id de objeto válido:
   `catalog/risk/constructor.json` se carga, se lista y se guarda en 2.0.0-alpha.2 **(ejecutado)**, y
   `catalog/risk/__proto__.json` se informa (`the file name is not an object id …`) y se conserva
-  **(ejecutado)**. Una clave de pool puede ser cualquiera de esos nombres.
-- Las implementaciones **no deben** buscar ids, nombres de tipo, nombres de campo ni claves de pool
+  **(ejecutado)**. Una clave de pool de recursos puede ser cualquiera de esos nombres.
+- Las implementaciones **no deben** buscar ids, nombres de tipo, nombres de campo ni claves de pool de
+  recursos
   en un objeto plano. Usan `Map`/`Set`, `Object.create(null)` con `Object.hasOwn`, o arreglos, como
   hacen hoy `usageIndex` y `canonicalCatalogObject`. La aceptación de cada porción de § 17 incluye
   un objeto con el id `constructor` en cada tipo nuevo y en cada campo de lista.
@@ -147,16 +184,18 @@ mano o por una herramienta, con cualquier campo. La primera versión que conoce 
 - **Las fechas** son texto `YYYY-MM-DD`, una fecha de calendario sin hora ni zona. El motor nunca
   rellena una desde un reloj: las operaciones siguen siendo puras y dos ediciones iguales producen
   bytes iguales.
-- **Los valores inválidos** (tipo JSON equivocado, nombre de enumeración desconocido, un número
-  fuera de su rango) se rechazan al escribir con `LILA-CATALOG` (motivo `invalid`, con el detalle
-  que nombra el campo) y, cuando se encuentran en un archivo, dejan el objeto en solo lectura como
-  dice § 2.5. Nunca se convierten.
+- **Los valores inválidos** se rechazan al escribir con `LILA-CATALOG` (motivo `invalid`, con el
+  detalle que nombra el campo) y nunca se convierten. Qué hace un lector con uno encontrado en un
+  archivo es la tabla de § 2.6. Una escritura se comprueba para los campos que cambia; las reglas
+  que abarcan varios campos (§ 6.3) se comprueban sobre el objeto tal como quedaría después de la
+  operación, siempre que la operación cambie uno de los seis campos de evaluación — así que un
+  riesgo con una evaluación incompleta todavía puede renombrarse.
 
 ### 4.2 `position`
 
 | Campo | Tipo | Obligatorio | Significado | Validación |
 | --- | --- | --- | --- | --- |
-| `unitRef` | id de unidad | no | La unidad en la que está el puesto. | Texto de la gramática de ids. |
+| `unitRef` | id de unidad | no | La unidad en la que está el puesto. | Texto; un escritor solo escribe un id de la gramática (§ 2.6). |
 | `roleRefs` | arreglo de ids de rol | no | Los roles que desempeña quien ocupa el puesto. | Reglas de lista de § 4.1. |
 | `head` | booleano | no | `true`: el puesto dirige su unidad. | `true` o `false`. |
 
@@ -205,9 +244,12 @@ guarda un nombre y los puestos ocupados, nada más:
 - Los `attributes` libres del sobre pueden guardar lo que un usuario escriba. La app **debe**
   mostrar, en el formulario de persona y en la tabla de personas, una línea que diga que esta
   información viaja con cada copia del archivo.
-- Las personas viajan adonde hoy viaja el catálogo: el `.lila`, la carpeta, la copia de
-  recuperación del escritorio (`userData/recovery.lila`) y el espejo de `localStorage` del navegador
-  (`lila.project.v1`). Ninguna exportación de este contrato las quita; una opción «compartir sin
+- Las personas viajan adonde viaja el catálogo: el `.lila`, la carpeta, la copia de recuperación
+  del escritorio (`userData/recovery.lila`) y el espejo de `localStorage` del navegador
+  (`lila.project.v1`); la salida de `lila catalog list|show` y de las herramientas MCP
+  `list_catalog` y `get_catalog_object`, que recibe el proveedor del modelo de un agente; la tabla
+  de personas y su exportación a Excel y CSV (§ 10); y el organigrama (§ 11) con todo lo que se
+  exporte de él. Ninguna exportación de este contrato las quita; una opción «compartir sin
   personas» es la decisión del dueño 2.
 
 ### 4.4 `risk-scale`
@@ -222,7 +264,8 @@ explícito en vez de una constante de la versión de la app.
 | `bands` | arreglo de `{ "name": string, "from": integer }` | no | Franjas de la puntuación `probabilidad × impacto`: una puntuación pertenece a la última franja cuyo `from` es ≤ ella. | `from` estrictamente ascendente; el primero es 1; cada uno ≤ la puntuación máxima; `name` no vacío. |
 
 Estos dos campos son la excepción a «todo campo del tipo es opcional»: un `risk-scale` sin ellos es
-inválido. La escala por defecto, que la app ofrece cuando un repositorio no tiene ninguna (§ 6.2):
+inválido — se rechaza al escribir, y queda en solo lectura cuando se encuentra en un archivo
+(§ 2.6), nunca excluido. La escala por defecto, que la app ofrece cuando un repositorio no tiene ninguna (§ 6.2):
 
 ```json
 {
@@ -248,9 +291,9 @@ repositorio puede tener varias escalas; cada riesgo nombra aquella en la que est
 
 | Campo | Tipo | Obligatorio | Significado | Validación |
 | --- | --- | --- | --- | --- |
-| `ownerRef` | id de rol | no | El rol que responde por el riesgo. | Texto de la gramática de ids. |
+| `ownerRef` | id de rol | no | El rol que responde por el riesgo. | Texto; un escritor solo escribe un id de la gramática (§ 2.6). |
 | `controlRefs` | arreglo de ids de control | no | Los controles que atienden el riesgo (§ 5.4). | Reglas de lista de § 4.1. |
-| `scaleRef` | id de risk-scale | cuando hay alguno de los cuatro valores | La escala en la que están los valores. | Texto de la gramática de ids. |
+| `scaleRef` | id de risk-scale | cuando hay alguno de los cuatro valores | La escala en la que están los valores. | Texto; un escritor solo escribe un id de la gramática (§ 2.6). |
 | `inherentLikelihood` | entero ≥ 1 | no | Probabilidad antes de los controles. | Con `inherentImpact` o ninguno; ≤ los niveles de la escala (§ 6.3). |
 | `inherentImpact` | entero ≥ 1 | no | Impacto antes de los controles. | Con `inherentLikelihood`. |
 | `residualLikelihood` | entero ≥ 1 | no | Probabilidad con los controles tal como funcionan hoy. | Con `residualImpact`. |
@@ -284,7 +327,7 @@ mientras tanto `attributes` guarda lo que un equipo quiera.
 
 | Campo | Tipo | Obligatorio | Significado | Validación |
 | --- | --- | --- | --- | --- |
-| `ownerRef` | id de rol | no | El rol que ejecuta el control o responde por él. | Texto de la gramática de ids. |
+| `ownerRef` | id de rol | no | El rol que ejecuta el control o responde por él. | Texto; un escritor solo escribe un id de la gramática (§ 2.6). |
 | `kind` | enumeración | no | `preventive`, `detective` o `corrective`. | Uno de los nombres. |
 | `method` | enumeración | no | `manual`, `semi-automated` o `automated`. | Uno de los nombres. |
 | `frequency` | enumeración | no | Cada cuánto se ejecuta: `continuous`, `per-event`, `daily`, `weekly`, `monthly`, `quarterly`, `yearly`, `ad-hoc`. | Uno de los nombres. |
@@ -311,13 +354,16 @@ requisitos, tipos de RM-01 § 2.5 de un contrato posterior), `effectiveness`, `t
 `testResult` (pruebas de control). Un control no tiene ningún campo que diga que funciona: su
 presencia no prueba nada (§ 6.4).
 
+**La evidencia se guarda aquí y en ningún otro sitio.** Un `risk` no tiene campo de evidencia; la
+evidencia de un riesgo es la de sus controles, derivada.
+
 ### 4.7 `kpi`
 
 La **definición** de un indicador. Las mediciones no forman parte de ella.
 
 | Campo | Tipo | Obligatorio | Significado | Validación |
 | --- | --- | --- | --- | --- |
-| `ownerRef` | id de rol | no | El rol que responde por el indicador. | Texto de la gramática de ids. |
+| `ownerRef` | id de rol | no | El rol que responde por el indicador. | Texto; un escritor solo escribe un id de la gramática (§ 2.6). |
 | `unit` | cadena | no | La unidad del valor, como texto: `min`, `%`, `bookings`. | No vacía tras recortar; 32 caracteres como máximo. |
 | `target` | número | no | El valor al que se aspira, en `unit`. | Un número JSON finito. |
 | `direction` | enumeración | no | `higher` (más alto es mejor), `lower`, o `target` (lo más cercano a `target` es mejor). | Uno de los nombres. |
@@ -371,7 +417,7 @@ Cada relación se guarda **en un solo lado**; el otro lado se deriva del índice
 | un riesgo evaluado en una escala | `risk` | `scaleRef` | `risk-scale` |
 | un control evidenciado por un documento | `control` | `evidenceRefs` | `document` |
 | un elemento o un proceso tiene riesgo, control, KPI | el BPMN | `lila:riskRef`, `lila:controlRef`, `lila:kpiRef` | `risk`, `control`, `kpi` |
-| rol ↔ pool de simulación | `role` | `poolLinks` | un id de proceso y una clave de pool (§ 7) |
+| rol ↔ pool de recursos de simulación | `role` | `poolLinks` | un id de proceso y una clave de pool de recursos (§ 7) |
 
 ### 5.2 Desde el BPMN: elementos y procesos enteros
 
@@ -388,7 +434,7 @@ La extensión BPMN no cambia (decisión 3 del orquestador; RM-01 § 3.1). `lila:
   filtrado por proceso (§ 11).
 - Un uso cuyo `element` es el id de un `bpmn:process` de ese modelo es un uso **a nivel de
   proceso**; las vistas dicen «el proceso», no el id.
-- En una colaboración, el proceso de cada pool lleva los suyos. Lila no pone estas referencias en
+- En una colaboración, el proceso de cada participante lleva los suyos. Lila no pone estas referencias en
   `bpmn:collaboration` ni en `bpmn:participant`.
 
 `lila:controlRef` en un elemento dice dónde se ejecuta el control; `risk.controlRefs` dice qué
@@ -453,14 +499,19 @@ nivel de impacto, enteros de 1 al número de niveles de la escala. La **puntuaci
 
 - **Faltante no es cero.** Un riesgo sin `inherentLikelihood`/`inherentImpact` no tiene evaluación
   inherente; lo mismo para la residual. En un archivo no hay `0`, ni `null`, ni un nivel «N/A».
-- Un par está entero o ausente: un valor sin su pareja es inválido (§ 4.1).
+- Un par está entero o ausente. Un escritor nunca escribe medio par; uno encontrado en un archivo
+  se conserva, no se ubica y se informa (`W-RIESGO-EVALUACION-INCOMPLETA`).
 - Residual sin inherente es válido (un equipo puede juzgar solo el residual). Residual por encima
   del inherente es válido y no se informa: es un juicio, y el archivo lo registra.
-- Cualquiera de los cuatro valores exige `scaleRef`; `scaleRef` sin valores es válido (la escala
-  elegida, aún sin evaluar).
-- Un valor por encima del número de niveles de la escala, o valores cuyo `scaleRef` está sin
-  resolver, se conservan como están y se muestran como **no ubicables** (§ 8.2,
-  `W-RIESGO-FUERA-DE-ESCALA`). Nunca se recortan al rango.
+- Cualquiera de los cuatro valores exige `scaleRef`: un escritor nunca escribe valores sin él, y
+  los valores encontrados sin él se conservan, no se ubican y se informan
+  (`W-RIESGO-EVALUACION-INCOMPLETA`). `scaleRef` sin valores es válido (la escala elegida, aún sin
+  evaluar).
+- Un nivel por encima del número de niveles de la escala se conserva como está, **no ubicable**, y
+  se informa (`W-RIESGO-FUERA-DE-ESCALA`). Nunca se recorta al rango.
+- Los valores cuyo `scaleRef` no coincide con ninguna escala se conservan como están y se listan en
+  `unresolvedScale` (§ 6.5); el único aviso es la referencia sin resolver (`W-REF-SIN-CATALOGO`).
+- En los cuatro casos el riesgo sigue editable (§ 2.6): el arreglo es una edición corriente.
 - `assessedOn` ausente se muestra como «sin fecha». Todo valor de este contrato es de clase
   **evaluado manualmente** por construcción (roadmap § 3, regla de Insights).
 
@@ -469,6 +520,9 @@ nivel de impacto, enteros de 1 al número de niveles de la escala. La **puntuaci
 - `residualLikelihood` y `residualImpact` cambian **solo** cuando alguien los escribe. Ninguna
   operación, importación, vista ni lint deriva, sugiere dentro del archivo ni ajusta un valor
   residual.
+- **La única excepción quita, y nunca ajusta:** borrar un `risk-scale` con `removeReferences` quita
+  la evaluación de los riesgos que están en ella (§ 8.4), tras un rechazo que los lista. Ninguna
+  operación escribe jamás un número de probabilidad o de impacto que no haya dado una persona.
 - Añadir, quitar, sustituir o borrar un control (o cambiar su `kind`, su `key` o cualquier otra
   cosa) nunca cambia ningún campo de evaluación. `replaceWith` y `removeReferences` sobre un control
   editan solo `controlRefs`.
@@ -480,28 +534,37 @@ nivel de impacto, enteros de 1 al número de niveles de la escala. La **puntuaci
 ### 6.5 De qué se calcula el mapa de calor
 
 Para una escala y una **base** (`inherent` o `residual`), el mapa de calor de las sesiones 8–9 es
-una función pura del catálogo:
+una función pura del catálogo. Devuelve cuatro conjuntos:
 
-- una cuadrícula `likelihoodLevels.length × impactLevels.length`; la celda (*l*, *i*) lista los ids
-  de los riesgos con `scaleRef` = esa escala cuyo par para la base es (*l*, *i*), con su puntuación
-  y su franja;
-- **`notAssessed`**: los riesgos de esa escala sin par para la base, y los riesgos sin `scaleRef`
-  (listados en la vista de cada escala como sin asignar);
-- **`notPlaceable`**: los riesgos cuyo par está fuera de la cuadrícula.
+- **`cells`**: una cuadrícula `likelihoodLevels.length × impactLevels.length`; la celda (*l*, *i*)
+  lista los ids de los riesgos con `scaleRef` = esa escala cuyo par para la base está entero y es
+  (*l*, *i*), con su puntuación y su franja;
+- **`notAssessed`**: los riesgos de esa escala sin ninguno de los dos valores del par para la base,
+  y los riesgos sin `scaleRef` que no tienen ningún valor para la base (mostrados en la vista de
+  cada escala como sin asignar);
+- **`notPlaceable`**: los riesgos de esa escala cuyo par para la base está a medias o fuera de la
+  cuadrícula, todo riesgo evaluado de una escala que no tiene cuadrícula (§ 2.6), y los riesgos sin
+  `scaleRef` que tienen algún valor para la base;
+- **`unresolvedScale`**: los riesgos cuyo `scaleRef` no coincide con ningún `risk-scale`. Este
+  conjunto **no** depende de la escala pedida: toda llamada devuelve el mismo, así que un riesgo
+  que apunta a una escala que no existe está en toda vista de riesgos y nunca desaparece.
 
-Cada riesgo del catálogo aparece exactamente en uno de los tres para una escala y una base dadas, o
-pertenece a otra escala. Nada más entra: ni los controles, ni los usos en BPMN, ni los resultados de
-simulación. Los filtros (por responsable, unidad, proceso) restringen primero el conjunto de riesgos
-y luego aplican la misma regla.
+En cualquier llamada, cada riesgo del catálogo está exactamente en uno de los cuatro conjuntos, o
+su `scaleRef` se resuelve a otra escala — y entonces está exactamente en uno de los tres primeros en
+la llamada de esa escala. Nada más entra: ni los controles, ni los usos en BPMN, ni los resultados
+de simulación. Los filtros (por responsable, unidad, proceso) restringen primero el conjunto de
+riesgos y luego aplican la misma regla.
 
-## 7. Rol ↔ pool de simulación (#96, LILA-096)
+## 7. Rol ↔ pool de recursos de simulación (#96, LILA-096)
 
-Los roles de RACI y los pools de simulación siguen siendo cosas distintas (roadmap § 3, «Resource
-linkage»). El vínculo explícito se guarda **del lado del catálogo**, en el rol:
+Los roles de RACI y los pools de recursos de simulación siguen siendo cosas distintas (roadmap § 3,
+«Resource linkage»). «Pool de recursos» aquí significa siempre una entrada de `resources` de un
+escenario, nunca un participante de BPMN. El vínculo explícito se guarda **del lado del catálogo**,
+en el rol:
 
 | Campo | Tipo | Obligatorio | Significado | Validación |
 | --- | --- | --- | --- | --- |
-| `poolLinks` | arreglo de `{ "process": id de proceso, "pool": string }` | no | Los pools de recursos del escenario de un proceso que representan a este rol en la simulación. | `process` de la gramática de ids de proceso; `pool` una cadena no vacía; ningún par repetido; una lista vacía no se escribe. |
+| `poolLinks` | arreglo de `{ "process": id de proceso, "pool": string }` | no | Los pools de recursos del escenario de un proceso que representan a este rol en la simulación. | `process` texto; `pool` una cadena no vacía; ningún par repetido; una lista vacía no se escribe. |
 
 ```json
 {
@@ -514,10 +577,13 @@ linkage»). El vínculo explícito se guarda **del lado del catálogo**, en el r
 }
 ```
 
-- `process` es el id de proceso de RM-01 § 3.2; `pool` es una clave de `resources` en los
-  escenarios de ese proceso (`docs/SCENARIO_FORMAT.md` § 2.4). El vínculo no nombra un escenario:
-  vale para todo escenario del proceso que tenga un pool con esa clave, que es como los escenarios
-  AS-IS y TO-BE comparten pools mediante `extends`.
+- `process` es el id de proceso de RM-01 § 3.2; `pool` es una clave de `resources`
+  (`docs/SCENARIO_FORMAT.md` § 2.4). El vínculo no nombra un escenario: vale para todo escenario
+  del proceso que tenga un recurso con esa clave **una vez resuelto `extends`** — el escenario que
+  corre el simulador, no el miembro `resources` del propio archivo —, que es como los escenarios
+  AS-IS y TO-BE comparten pools de recursos.
+- **Se puede vincular cualquier clase de recurso.** No se mira `ResourceSchema.type` (`role` o
+  `equipment`): el vínculo es lo que afirma quien modela, y ningún diagnóstico depende de la clase.
 - **Por qué del lado del catálogo.** El `ResourceSchema` del escenario es un objeto estricto
   (`packages/engine/src/scenario.ts`): un miembro nuevo lo rechazaría todo motor que no lo conozca
   y cambiaría los bytes del escenario, su revisión en el manifiesto (`scenarioRevisions`) y con ella
@@ -528,18 +594,29 @@ linkage»). El vínculo explícito se guarda **del lado del catálogo**, en el r
   `run_simulation` sobre el mismo modelo, escenario y semilla dan los mismos bytes antes y después.
   La aceptación de la porción que lo añade los compara.
 - **Nunca capacidad automática.** El `core/` del motor no lee el catálogo. Un vínculo no crea
-  ningún pool, y no cambia `capacity`, `costPerHour`, `fixedCost` ni `calendar`. Crear un rol,
-  asignar RACI, añadir un puesto (`head` o no) o una persona, o contar las personas de un rol nunca
-  crea ni cambia un pool. Ningún campo de `position` ni de `person` expresa capacidad, y no se
-  reserva ninguno.
-- El vínculo es para **leer**: mostrar la utilización y el coste de un pool junto a su rol, y
-  mostrar qué roles de un RACI no tienen pool. Cualquier comando que copie en una u otra dirección
-  (un pool a partir de un rol, un rol a partir de un pool) es explícito, deshacible y pertenece a su
-  propio issue.
+  ningún pool de recursos, y no cambia `capacity`, `costPerHour`, `fixedCost` ni `calendar`. Crear
+  un rol, asignar RACI, añadir un puesto (`head` o no) o una persona, o contar las personas de un
+  rol nunca crea ni cambia un pool de recursos. Ningún campo de `position` ni de `person` expresa
+  capacidad, y no se reserva ninguno.
+- El vínculo es para **leer**: mostrar la utilización y el coste de un pool de recursos junto a su
+  rol, y mostrar qué roles de un RACI no tienen ninguno. Cualquier comando que copie en una u otra
+  dirección (un pool de recursos a partir de un rol, un rol a partir de un pool de recursos) es
+  explícito, deshacible y pertenece a su propio issue.
 - **Los vínculos sin resolver** se conservan y se informan (§ 8.2, `W-ENLACE-POOL`): el proceso no
-  existe, o ningún escenario suyo tiene ese pool. Renombrar una clave de pool en un escenario no
-  reescribe vínculos. Borrar un proceso quita las entradas de `poolLinks` que lo nombran en el mismo
-  comando, con cada uno de esos roles una revisión arriba.
+  existe, o ningún escenario resuelto suyo tiene ese recurso. Renombrar una clave de recurso en un
+  escenario no reescribe vínculos.
+- **Importar** (RM-01 § 3.5). Un proceso importado de otro repositorio recibe un id de proceso
+  nuevo. Cuando un rol viene con él, los vínculos del rol que nombran el proceso importado se
+  reescriben al id nuevo **antes** de comparar el rol con el rol de este repositorio que tiene el
+  mismo id, así que un vínculo por sí solo nunca los hace diferir. Los vínculos a procesos que no se
+  importaron se conservan y se informan como sin resolver. Cuando el rol no viene con él (se
+  conserva el objeto de este repositorio), los vínculos entrantes no se fusionan: la importación lo
+  dice.
+- **Borrar un proceso** quita las entradas de `poolLinks` que lo nombran en el mismo comando, con
+  cada uno de esos roles una revisión arriba. Un rol nunca es de solo lectura (§ 2.6); un archivo de
+  rol excluido al leer no se carga y nunca se reescribe, así que sus vínculos se quedan en el
+  archivo y se ven como sin resolver cuando el archivo se arregle.
+- Un valor de `poolLinks` mal formado nunca impide que el rol se cargue ni que se edite (§ 2.6).
 
 ## 8. Ciclos y referencias a objetos que no existen
 
@@ -559,38 +636,56 @@ construye sobre `unitTree` y hereda esa presentación. La línea de reporte deri
 
 Para cada campo de referencia de § 5.1 y para `poolLinks`:
 
-| Situación | Al leer | Al escribir a través del motor | Dónde se ve |
+| Situación | Al leer | Añadido por una escritura comprobada (abajo) | Dónde se ve |
 | --- | --- | --- | --- |
-| El id no coincide con ningún objeto del tipo esperado | Se acepta, se conserva como está, se muestra sin resolver con el id (RM-01 § 3.4) | **Se rechaza**: `LILA-CATALOG`, motivo `no-reference` (`field`, `type`, `id`) | `usageIndex().unresolved`; lint `W-REF-SIN-CATALOGO`; el formulario y la celda de la tabla muestran el id marcado como sin resolver |
+| El id no coincide con ningún objeto del tipo esperado, o es un texto fuera de la gramática de ids | Se acepta, se conserva como está, se muestra sin resolver con el texto (RM-01 § 3.4); el objeto sigue editable | **Se rechaza**: `LILA-CATALOG`, motivo `no-reference` (`field`, `type`, `id`) | `usageIndex().unresolved`; lint `W-REF-SIN-CATALOGO`; el formulario y la celda de la tabla muestran el id marcado como sin resolver |
 | El id existe bajo otro tipo | Lo mismo: sin resolver para este campo (RM-01 § 2.3: una referencia se resuelve por el tipo que espera) | Se rechaza, mismo motivo, con `found: <type>` | El mismo aviso, cuyo mensaje nombra el tipo encontrado |
 | Un id repetido en una lista | Se acepta; cuenta como un uso | Se rechaza: motivo `duplicate-reference` | Lint `W-REF-DUPLICADA` |
-| Un valor fuera de la escala, o valores con un `scaleRef` sin resolver | Se acepta, se conserva, no ubicable (§ 6.3) | Se rechaza: motivo `scale-range` | Lint `W-RIESGO-FUERA-DE-ESCALA`; `notPlaceable` del mapa de calor |
-| Una entrada de `poolLinks` cuyo proceso o pool no existe | Se acepta, se conserva | Falta el proceso: se rechaza (`no-reference`). Falta el pool en todos los escenarios del proceso: **se acepta** (los escenarios se editan aparte) | Lint `W-ENLACE-POOL` |
+| Un nivel por encima de la escala | Se acepta, se conserva, no ubicable (§ 6.3) | Se rechaza: motivo `scale-range` | Lint `W-RIESGO-FUERA-DE-ESCALA`; `notPlaceable` del mapa de calor |
+| Medio par, o valores sin `scaleRef` | Se acepta, se conserva, no ubicable | Se rechaza: motivo `invalid` | Lint `W-RIESGO-EVALUACION-INCOMPLETA`; `notPlaceable` del mapa de calor |
+| Un `scaleRef` que no coincide con ninguna escala | Se acepta, se conserva | Se rechaza: `no-reference` | Solo lint `W-REF-SIN-CATALOGO`; `unresolvedScale` del mapa de calor |
+| Una entrada de `poolLinks` cuyo proceso o recurso no existe | Se acepta, se conserva | Falta el proceso: se rechaza (`no-reference`). Falta el recurso en todos los escenarios resueltos del proceso: **se acepta** (los escenarios se editan aparte) | Lint `W-ENLACE-POOL` |
 | `lila:riskRef`/`controlRef`/`kpiRef` del BPMN a un objeto que falta | Como hoy: se conserva, `W-REF-SIN-CATALOGO` | Como hoy: `annotate_element` escribe los ids tal como se dan (RM-01 § 8) | Como hoy |
 
-- **El rechazo al escribir es nuevo y se aplica solo a los campos de referencia del catálogo.** Hoy
-  `applyFields` comprueba la gramática de `unitRef`, `parentRef` y `ownerRef` y no que el objeto
-  exista **(leído)**, que es el punto de #761 «a `parentRef` to a missing unit is accepted by
-  `updateCatalogObject`». Este contrato lo fija para todo campo de referencia del catálogo, viejo y
-  nuevo: un campo se comprueba contra el documento **tal como queda después de la operación**, así
-  que un lote (una importación de Excel, § 10) puede crear un objeto y referenciarlo en un solo
-  comando. Las referencias del BPMN siguen libres: el catálogo puede llenarse después del diagrama.
-- Un campo sin cambios nunca se vuelve a comprobar: un objeto cuyo `ownerRef` ya está sin resolver
-  todavía puede renombrarse.
+**Qué escrituras se comprueban, y qué comprueban.** La comprobación se aplica a
+`createCatalogObject`, `updateCatalogObject`, el lote de § 10 y `assessRisk`, y a **los ids que la
+operación añade a un campo**: los ids que no están en el valor guardado de ese campo (para un objeto
+nuevo, todo id que se le da). Un id añadido debe ser de la gramática de ids y nombrar un objeto del
+tipo esperado en el documento **tal como queda después de la operación**, así que un lote puede
+crear un objeto y referenciarlo en un solo comando. Los ids que ya están en el valor guardado del
+campo nunca se vuelven a comprobar: una lista que tiene un id sin resolver todavía puede crecer,
+encogerse y reordenarse, y un objeto con un `ownerRef` sin resolver todavía puede renombrarse. **No
+se comprueban en absoluto**, porque llevan referencias por diseño: la lectura; la importación o la
+copia de un proceso, un objeto o un repositorio (RM-01 § 3.5), que conserva toda referencia de su
+origen e informa de las que quedan sin resolver; `adoptReference`; las reescrituras de un borrado
+seguro (`replaceWith`, `removeReferences`); y la restauración de una instantánea de deshacer o
+rehacer. Las referencias del BPMN siguen libres: el catálogo puede llenarse después del diagrama.
+
+- Esto es nuevo. Hoy `applyFields` comprueba la gramática de `unitRef`, `parentRef` y `ownerRef` y
+  no que el objeto exista **(leído)**, que es el punto de #761 «a `parentRef` to a missing unit is
+  accepted by `updateCatalogObject`». El párrafo de arriba lo fija para todo campo de referencia del
+  catálogo, viejo y nuevo.
 - **Hoy el lint informa solo de las referencias sin resolver del BPMN** (`lintCatalog` se salta los
   usos que no son de proceso) **(leído)**. Bajo este contrato toda referencia sin resolver del
   índice de usos es un aviso. Todos son avisos, nunca errores, y solo en un repositorio de versión 3.
+- **Un aviso por causa.** Un riesgo cuyo `scaleRef` está sin resolver recibe `W-REF-SIN-CATALOGO` y
+  ningún aviso de evaluación por la misma causa.
 
 Diagnósticos, todos de gravedad **aviso**, en `catalogWarnings` de `lila validate` y
-`validate_bpmn` y en la lista de problemas de la app. Los mensajes se localizan como los existentes;
-el texto en inglés es:
+`validate_bpmn` y en la lista de problemas de la app. Los dos textos son normativos, como en
+`docs/SEMANTICS.md` § 17:
 
-| Código | Texto |
-| --- | --- |
-| `W-REF-SIN-CATALOGO` (existente, ampliado) | `<type>/<id>: the <field> reference "<ref>" matches no <expected> object in the catalog; it is kept as it is.` Con otro tipo encontrado: `… matches no <expected> object in the catalog (a <found> has that id); it is kept as it is.` |
-| `W-REF-DUPLICADA` | `<type>/<id>: <field> lists "<ref>" more than once; it counts once.` |
-| `W-RIESGO-FUERA-DE-ESCALA` | `risk/<id>: the <inherent\|residual> assessment (<l>, <i>) is outside the scale <scale>; it is kept as it is and not placed.` |
-| `W-ENLACE-POOL` | `role/<id>: the pool link "<pool>" of process <process> matches no <process\|resource pool of its scenarios>; it is kept as it is.` |
+| Código | Inglés | Español |
+| --- | --- | --- |
+| `W-REF-SIN-CATALOGO` (existente, ampliado a campos de objetos) | `<type>/<id>: the <field> reference "<ref>" matches no <expected> object in the catalog; it is kept as it is.` | `<type>/<id>: la referencia <field> "<ref>" no coincide con ningún objeto <expected> del catálogo; se conserva tal cual.` |
+| — el mismo, cuando otro tipo tiene el id | `<type>/<id>: the <field> reference "<ref>" matches no <expected> object in the catalog (a <found> has that id); it is kept as it is.` | `<type>/<id>: la referencia <field> "<ref>" no coincide con ningún objeto <expected> del catálogo (un <found> tiene ese id); se conserva tal cual.` |
+| `W-REF-DUPLICADA` | `<type>/<id>: <field> lists "<ref>" more than once; it counts once.` | `<type>/<id>: <field> lista "<ref>" más de una vez; cuenta una vez.` |
+| `W-RIESGO-FUERA-DE-ESCALA` | `risk/<id>: the <inherent\|residual> assessment (<l>, <i>) is outside the scale <scale>; it is kept as it is and not placed.` | `risk/<id>: la evaluación <inherent\|residual> (<l>, <i>) está fuera de la escala <scale>; se conserva tal cual y no se ubica.` |
+| `W-RIESGO-EVALUACION-INCOMPLETA`, medio par | `risk/<id>: the <inherent\|residual> assessment has <field> without <partner>; it is kept as it is and not placed.` | `risk/<id>: la evaluación <inherent\|residual> tiene <field> sin <partner>; se conserva tal cual y no se ubica.` |
+| `W-RIESGO-EVALUACION-INCOMPLETA`, sin escala | `risk/<id>: the assessment has values and no scaleRef; it is kept as it is and not placed.` | `risk/<id>: la evaluación tiene valores y no tiene scaleRef; se conserva tal cual y no se ubica.` |
+| `W-ENLACE-POOL`, proceso | `role/<id>: the resource pool link "<pool>" names process <process>, which is not in the repository; it is kept as it is.` | `role/<id>: el vínculo con el pool de recursos "<pool>" nombra el proceso <process>, que no está en el repositorio; se conserva tal cual.` |
+| `W-ENLACE-POOL`, recurso | `role/<id>: no scenario of process <process> has a resource "<pool>"; the link is kept as it is.` | `role/<id>: ningún escenario del proceso <process> tiene un recurso "<pool>"; el vínculo se conserva tal cual.` |
+| `W-ENLACE-POOL`, mal formado | `role/<id>: poolLinks is not a list of { "process", "pool" } pairs without repeats; it is kept as it is.` | `role/<id>: poolLinks no es una lista de pares { "process", "pool" } sin repetidos; se conserva tal cual.` |
 
 ### 8.3 El índice de usos
 
@@ -606,7 +701,7 @@ Las formas de RM-01 § 4 se mantienen; crecen las listas de nombres.
 - Los `poolLinks` no son usos de catálogo (un proceso y un pool no son objetos de catálogo). El
   índice gana `poolLinks`: `{ "role": <id>, "process": <id de proceso>, "pool": <clave>,
   "resolved": boolean }`, en orden de catálogo.
-- Los objetos cargados en solo lectura (§ 2.5) aportan sus campos de referencia válidos.
+- Los objetos cargados en solo lectura (§ 2.6) aportan sus campos de referencia que son texto.
 
 ### 8.4 Borrado seguro
 
@@ -625,7 +720,7 @@ solo comando deshacible; cada objeto que cambia sube una revisión, una vez.
 - Borrar una `person` nunca se rechaza por uso: nada referencia a una persona.
 - Borrar un `document` que un control lista en `evidenceRefs` se rechaza como cualquier otro uso;
   qué pasa con sus bytes es de RM-04.
-- Los usos en objetos cargados en solo lectura (§ 2.5) cuentan para el rechazo. `replaceWith` y
+- Los usos en objetos cargados en solo lectura (§ 2.6) cuentan para el rechazo. `replaceWith` y
   `removeReferences` se rechazan mientras un objeto así tenga un uso (`LILA-CATALOG`, motivo
   `read-only`, nombrándolo): el comando no puede reescribir un archivo que no debe tocar, y nunca
   deja una referencia atrás a propósito.
@@ -663,33 +758,80 @@ Una vez implementado este contrato, esto **debe** seguir idéntico byte a byte:
 ## 10. Representación en tabla y en Excel
 
 Las sesiones 4 y 6 construyen tablas, exportación a Excel, importación del catálogo desde Excel y un
-editor en la tabla. Esta tabla es normativa para que una exportación se importe de vuelta sin
-cambios; el flujo de importación (vista previa, conflictos, creación de filas nuevas) pertenece a
-su issue.
+editor en la tabla. Esta sección es normativa para que una exportación se importe de vuelta sin
+efecto; el flujo de importación (vista previa, conflictos, qué pasa con las demás filas cuando una
+se rechaza) pertenece a su issue.
 
-**Una hoja por tipo**, con el nombre del tipo. La fila 1 tiene las claves de columna de abajo,
-exactas; un encabezado localizado puede ir en un comentario de celda o en una segunda fila de
-encabezado, nunca en lugar de la clave. Columnas en este orden: `id`, `name`, `description`,
-`revision`, los campos del tipo en el orden de § 4, luego `attributes`. A cada columna de referencia
-la sigue su acompañante.
+**Hojas.** Una hoja por tipo conocido, con el nombre del tipo, que es fijo y de 31 caracteres como
+mucho para los diez (`role`, `unit`, `system`, `document`, `position`, `person`, `risk-scale`,
+`risk`, `control`, `kpi`). Los objetos de tipos que la versión no conoce y los archivos excluidos no
+se exportan; el informe de la exportación dice cuántos. La fila 1 tiene las claves de columna de
+abajo, exactas; un encabezado localizado puede ir en un comentario de celda o en una segunda fila de
+encabezado, nunca en lugar de la clave.
+
+**Columnas**, en este orden: `id`, `name`, `description`, `revision`, las columnas del tipo de la
+tabla de abajo, luego `attributes`. A cada columna de referencia o de lista de ids la sigue su
+acompañante `<field>.name`.
+
+| Hoja | Columnas del tipo, en orden |
+| --- | --- |
+| `role` | `unitRef`, `unitRef.name`, `poolLinks` |
+| `unit` | `parentRef`, `parentRef.name` |
+| `system` | `ownerRef`, `ownerRef.name`, `url` |
+| `document` | `ownerRef`, `ownerRef.name`, `url`, `attachment.name`, `attachment.size` |
+| `position` | `unitRef`, `unitRef.name`, `roleRefs`, `roleRefs.name`, `head` |
+| `person` | `positionRefs`, `positionRefs.name` |
+| `risk-scale` | `likelihoodLevels`, `impactLevels`, `bands` |
+| `risk` | `ownerRef`, `ownerRef.name`, `controlRefs`, `controlRefs.name`, `scaleRef`, `scaleRef.name`, `inherentLikelihood`, `inherentImpact`, `residualLikelihood`, `residualImpact`, `assessedOn` |
+| `control` | `ownerRef`, `ownerRef.name`, `kind`, `method`, `frequency`, `key`, `evidenceRefs`, `evidenceRefs.name` |
+| `kpi` | `ownerRef`, `ownerRef.name`, `unit`, `target`, `direction`, `frequency`, `source` |
+
+**Celdas.**
 
 | Clase de campo | Columna | Celda | Importación |
 | --- | --- | --- | --- |
-| `id` | `id` | Texto. | La clave de la fila. Vacía: un objeto nuevo, con id generado. Nunca se empareja por nombre. |
-| `revision` | `revision` | Número. | Se lee como `baseRevision` (RM-01 § 5.4); una fila cuya revisión está desfasada se rechaza (`E-REVISION`), no se fusiona. Nunca se escribe desde la hoja. |
-| Texto (`name`, `description`, `unit`) | el campo | Texto. | Celda vacía: el campo se quita (`name` no puede quedar vacío). |
+| `id` | `id` | Texto. | La clave de la fila. Vacía: un objeto nuevo, con id generado. Nunca se empareja por nombre. Un id que el repositorio no tiene: ver abajo. |
+| `revision` | `revision` | Número. | Se lee como `baseRevision` (RM-01 § 5.4) para una fila que cambia algo; una desfasada rechaza la fila (`E-REVISION`), nunca se fusiona. Nunca se escribe desde la hoja. |
+| Texto (`name`, `description`, `unit`, `url`) | el campo | Texto. | Celda vacía: el campo está ausente (`name` no puede estarlo). Una celda numérica o booleana se toma como su texto canónico (`7`, `0.5`, `TRUE`). Una celda con tipo de fecha rechaza la fila (`cell-type`). |
 | Enumeración (`kind`, `method`, `frequency`, `direction`, `source`) | el campo | El nombre (`detective`), no una etiqueta traducida. | Un nombre desconocido rechaza la fila. |
 | Booleano (`head`, `key`) | el campo | `TRUE`, o vacía. | `TRUE`/`true`/`1` es verdadero; vacía, `FALSE`/`false`/`0` es falso. |
-| Entero, número (`inherentLikelihood`…, `target`) | el campo | Celda numérica. | Vacía: se quita. Un texto que no es un número rechaza la fila. Nunca se redondea. |
-| Fecha (`assessedOn`) | el campo | **Texto** `YYYY-MM-DD`, no una fecha de hoja de cálculo. | Una celda de fecha de hoja de cálculo se acepta y se lee como su fecha de calendario; cualquier otra cosa rechaza la fila. |
-| Referencia (`unitRef`, `ownerRef`, `scaleRef`) | el campo | El id. | Vacía: se quita. |
-| Lista de ids (`roleRefs`, `positionRefs`, `controlRefs`, `evidenceRefs`) | el campo | Los ids unidos por `; ` (punto y coma, espacio). Los ids no pueden contener `;` ni espacios, así que **no hay escape**. | Se parte por `;`, cada parte se recorta, las partes vacías se descartan. Celda vacía: se quita. |
-| Acompañante de una referencia o lista | `<field>.name` | Los nombres de los objetos referenciados, en el mismo orden, unidos por `; `; un id sin resolver se muestra como el id entre corchetes. | **Solo lectura: nunca se interpreta.** Un acompañante cambiado se ignora y la importación lo dice. |
-| Listas que no son de ids (`likelihoodLevels`, `impactLevels`, `bands`, `poolLinks`, `attributes`) | el campo | El texto JSON del arreglo, compacto (`["Rare","Unlikely"]`). Las etiquetas, las claves de pool y los valores de atributos pueden contener cualquier carácter, así que ningún separador es seguro. | Se interpreta como JSON; un texto que no es válido para el campo rechaza la fila. Vacía: se quita. |
+| Entero, número (`inherentLikelihood`…, `target`) | el campo | Celda numérica. | Vacía: ausente. Un texto que no es un número rechaza la fila. Nunca se redondea. |
+| Fecha (`assessedOn`) | el campo | **Texto** `YYYY-MM-DD`, nunca una fecha de hoja de cálculo. | Un texto que no es `YYYY-MM-DD`, y una celda con tipo de fecha, rechazan la fila (`cell-type`): una fecha de hoja de cálculo es un número de serie cuyo día depende del sistema de fechas del libro. |
+| Referencia (`unitRef`, `parentRef`, `ownerRef`, `scaleRef`) | el campo | El texto guardado: el id. | Vacía: ausente. |
+| Lista de ids (`roleRefs`, `positionRefs`, `controlRefs`, `evidenceRefs`) | el campo | Cuando toda entrada es de la gramática de ids: los ids unidos por `; ` (punto y coma, espacio); los ids no pueden contener `;` ni espacios, así que **no hay escape**. Cuando alguna entrada no lo es (§ 2.6): el texto JSON del arreglo. | Una celda que empieza por `[` se interpreta como JSON; cualquier otra se parte por `;`, cada parte se recorta, las partes vacías se descartan. Celda vacía: ausente. |
+| Acompañante de una referencia o lista | `<field>.name` | Los nombres de los objetos referenciados, en el mismo orden, unidos por `; `; una referencia sin resolver se muestra como su texto entre corchetes. | **Solo lectura: nunca se interpreta.** Un acompañante cambiado se ignora y la importación lo dice. |
+| Adjunto (`attachment.name`, `attachment.size`) | tal cual | El nombre original del archivo y el tamaño en bytes, o vacía. Son de RM-04. | **Solo lectura: nunca se interpreta.** Una importación nunca crea, cambia ni quita `attachment`. |
+| Listas que no son de ids (`likelihoodLevels`, `impactLevels`, `bands`, `poolLinks`, `attributes`) | el campo | El texto JSON del valor guardado, compacto (`["Rare","Unlikely"]`). Las etiquetas, las claves de recurso y los valores de atributos pueden contener cualquier carácter, así que ningún separador es seguro. | Se interpreta como JSON; un texto que no es válido para el campo rechaza la fila. Vacía: ausente. |
 
-- Una fila rechazada no cambia nada y se informa con su hoja, su fila y el diagnóstico del campo de
-  § 4.1 o § 8.2; si las demás filas se aplican lo decide el issue, pero **una importación es un solo
-  comando deshacible**.
+**Reglas.**
+
+- **Una exportación sin modificar no tiene efecto.** Para cada columna la importación interpreta la
+  celda y la compara con la interpretación de la celda que la exportación escribe para el valor
+  guardado. Iguales: el campo no se toca, sea cual sea su forma guardada. Una fila sin ningún campo
+  tocado no escribe nada: el objeto conserva sus bytes y su revisión, y su celda `revision` ni
+  siquiera se comprueba.
+- **La normalización ocurre solo en un campo que cambia por otro motivo.** `"head": false`, una
+  lista vacía y un id repetido son formas guardadas que un lector acepta (§ 2.6); cada una es igual
+  a su propia exportación, así que la importación la deja en paz. Cuando el usuario sí cambia ese
+  campo, el valor nuevo se escribe en forma canónica (§ 4.1) y se comprueba como cualquier
+  escritura (§ 8.2).
+- **Texto que la hoja no puede llevar.** El escritor de XLSX quita los caracteres de control
+  (U+0000–U+0008, U+000B, U+000C, U+000E–U+001F), U+FFFE, U+FFFF y los sustitutos sueltos
+  (`escapeXml`, `packages/engine/src/xlsx.ts`). La exportación de un valor así pierde caracteres y
+  el informe de la exportación nombra el objeto y la columna. Al importar, la regla de arriba ya lo
+  cubre: una celda igual a la forma exportada, con pérdida, del valor guardado no ha cambiado, y los
+  caracteres guardados se conservan.
+- **Una celda de más de 32.767 caracteres** (el límite de una celda de hoja de cálculo): la fila de
+  ese objeto no se exporta, y el informe de la exportación la lista. No se trunca.
+- **Un `id` no vacío que el repositorio no tiene** rechaza la fila (`unknown-id`). Con la opción
+  explícita de la importación «crear con los ids dados», una fila cuyo id es adoptable (RM-01
+  § 2.3: `isAdoptableId`) y no lo usa ningún objeto de ningún tipo crea el objeto con ese id y
+  revisión 1, ignorando su celda `revision`; cualquier otro id sigue rechazando la fila. Esto es lo
+  que permite mover una hoja entre repositorios sin emparejar nunca por nombre.
+- **Las columnas que la lista no tiene** se ignoran, y la importación dice cuáles.
+- Una fila rechazada no cambia nada y se informa con su hoja, fila, columna y motivo: los motivos
+  de § 12, más `cell-type` (una celda de una clase que la columna no admite) y `unknown-id`, ambos
+  `LILA-CATALOG`. **Una importación es un solo comando deshacible.**
 - La exportación a CSV de la misma tabla usa las mismas celdas; la regla contra la inyección de
   fórmulas del escritor de CSV existente (#743) se le aplica sin cambios.
 - El editor en la tabla escribe con las mismas operaciones de catálogo que los formularios (roadmap
@@ -727,7 +869,8 @@ nombres. Debe aceptar, por tipo:
 `CatalogFields` pasa a ser un mapa de nombre de campo a valor (`null` quita), comprobado contra la
 tabla; un campo de lista se sustituye entero, como los arreglos del escenario. Motivos nuevos de
 `CatalogProblem`, todos `LILA-CATALOG`: `no-reference`, `duplicate-reference`, `scale-range`,
-`scale-in-use`, `replace-scale`. `read-only` cubre también un objeto con campos del tipo inválidos.
+`scale-in-use`, `replace-scale`, y para la importación de § 10 `cell-type` y `unknown-id`. `read-only`
+cubre también un objeto de los seis tipos con un campo del tipo inválido (§ 2.6).
 Operaciones nuevas:
 
 ```ts
@@ -761,10 +904,10 @@ function roleHolders(catalog, roleId: string): { positions: CatalogObject[]; per
 function riskControlMatrix(catalog): RiskControlMatrix;
 // § 6.5.
 function riskHeatmap(catalog, options: { scale: string; basis: 'inherent' | 'residual'; risks?: readonly string[] }):
-  { cells: HeatmapCell[][]; notAssessed: string[]; notPlaceable: string[] };
+  { cells: HeatmapCell[][]; notAssessed: string[]; notPlaceable: string[]; unresolvedScale: string[] };
 // The risks, controls and KPIs of a process, from the usage index: process-level and per element.
 function processRegister(document, index, processId: string): ProcessRegister;
-// § 7. For each link, the pool as each scenario of the process resolves it (capacity, costs), read-only.
+// § 7. For each link, the resource pool as each scenario of the process resolves it (capacity, costs), read-only.
 function rolePools(document, roleId: string): RolePool[];
 // § 10. Header keys and cells of one type's sheet; the import is its inverse.
 function catalogTable(document, type: string): { columns: string[]; rows: CellValue[][] };
@@ -782,20 +925,27 @@ issues.
 
 | Cuándo | Código | Motivo / texto |
 | --- | --- | --- |
-| Lectura: campo del tipo inválido | `problems` | `<file>: <detail> Loaded read-only; kept as is.` |
-| Escritura: valor inválido | `LILA-CATALOG` | `invalid` |
-| Escritura: referencia a nada, o a otro tipo | `LILA-CATALOG` | `no-reference` |
+| Lectura: sobre inválido, o un campo existente de A1 inválido | `problems` | `<file>: <detail> Not loaded; kept as is.` (sin cambios) |
+| Lectura: un campo del tipo de los seis tipos inválido por sí solo (§ 2.6) | `problems` | `<file>: <detail> Loaded read-only; kept as is.` |
+| Escritura: valor inválido, medio par, valores sin `scaleRef` | `LILA-CATALOG` | `invalid` |
+| Escritura: una referencia añadida a nada, o a otro tipo | `LILA-CATALOG` | `no-reference` |
 | Escritura: id repetido en una lista | `LILA-CATALOG` | `duplicate-reference` |
-| Escritura: valor fuera de la escala | `LILA-CATALOG` | `scale-range` |
+| Escritura: nivel por encima de la escala | `LILA-CATALOG` | `scale-range` |
 | Escritura: escala reducida por debajo de valores en uso | `LILA-CATALOG` | `scale-in-use` |
 | Borrado: escala sustituida por una de otro tamaño | `LILA-CATALOG` | `replace-scale` |
 | Escritura sobre un objeto de solo lectura, o un borrado que tendría que reescribir uno | `LILA-CATALOG` | `read-only` |
+| Importación: una celda de una clase que su columna no admite; un id que el repositorio no tiene | `LILA-CATALOG` | `cell-type`; `unknown-id` |
 | Borrado en uso | `LILA-OBJECT-IN-USE` (`E-OBJETO-EN-USO`) | como RM-01 § 3.4 |
 | Revisión desfasada | `LILA-REVISION` (`E-REVISION`) | como RM-01 § 5.4 |
-| Lint | `W-REF-SIN-CATALOGO`, `W-REF-DUPLICADA`, `W-RIESGO-FUERA-DE-ESCALA`, `W-ENLACE-POOL` | § 8.2 |
+| Lint | `W-REF-SIN-CATALOGO`, `W-REF-DUPLICADA`, `W-RIESGO-FUERA-DE-ESCALA`, `W-RIESGO-EVALUACION-INCOMPLETA`, `W-ENLACE-POOL` | § 8.2 |
 
 No se introduce ningún código público `E-` nuevo: todo rechazo es un motivo del `LILA-CATALOG`
-existente, que cada interfaz redacta.
+existente, que cada interfaz redacta. El motivo `read-only` tiene hoy una redacción, para un tipo
+que la versión no conoce (`… is of a type this build does not know; it is read-only.`). Gana una
+segunda, para un objeto de un tipo conocido con un campo inválido: `<type>/<id> has a field this
+build cannot read (see the project's problems); it is read-only until the file is fixed.` /
+`<type>/<id> tiene un campo que esta versión no puede leer (mira los problemas del proyecto); es de
+solo lectura hasta que se arregle el archivo.`
 
 ## 13. Evidencia de ADONIS
 
@@ -827,8 +977,8 @@ existe:
 | Hace falta | Hoy | Tamaño |
 | --- | --- | --- |
 | Campos de referencia de lista en el índice de usos y en el borrado seguro | `REFERENCE_FIELDS` asocia un campo a un tipo y `usageIndex`/`rewriteObjectFields` manejan una sola cadena | M (motor) |
-| Comprobar al escribir que la referencia existe | `applyFields` comprueba solo la gramática (#761) | S |
-| Objetos de solo lectura de un tipo **conocido** (campos del tipo inválidos) | `catalogObjectProblem` excluye un objeto de tipo conocido con un campo malo («Not loaded; kept as is»); la solo lectura se decide solo por el tipo | S–M: una segunda comprobación, y todo el que usa `isKnownCatalogType` como «editable» (motor, `CatalogPanel.tsx`, `catalogo.ts`) |
+| Comprobar que existen los ids que una escritura añade (§ 8.2) | `applyFields` comprueba solo la gramática (#761) | S |
+| Objetos de solo lectura de un tipo **conocido** (los seis tipos nuevos con un campo del tipo inválido, § 2.6; los cuatro de A1 siguen excluyendo) | `catalogObjectProblem` excluye un objeto de tipo conocido con un campo malo («Not loaded; kept as is»); la solo lectura se decide solo por el tipo | S–M: una segunda comprobación, y todo el que usa `isKnownCatalogType` como «editable» (motor, `CatalogPanel.tsx`, `catalogo.ts`) |
 | Avisos de lint a nivel de objeto | `CatalogWarning` exige `slug` y `element`; la CLI y el MCP imprimen esa forma | S |
 | Una operación compuesta (escala + evaluación) y un lote | Las operaciones son de un objeto cada vez | M |
 | Campos por tipo en la CLI y el MCP | `FIELDS` en `cli-catalog.ts` y los esquemas zod del MCP tienen fijos `unit-ref`, `parent-ref`, `owner-ref`, `url` | M |
@@ -876,12 +1026,13 @@ El contrato está escrito con cada valor recomendado, así que nada bloquea.
 - Un organigrama o un mapa de riesgos dibujado como tipo de diagrama (RM-02), y los bytes de los
   adjuntos (RM-04).
 - Plantilla, FTE, coste, disponibilidad o calendarios de puestos y personas, y cualquier creación o
-  dimensionamiento automático de pools de simulación.
+  dimensionamiento automático de pools de recursos de simulación.
 - Atributos extendidos con tipo y un registro de tipos y relaciones (fase 6 del roadmap).
 - El flujo de importación de Excel y la interfaz de tabla en sí (sesiones 4 y 6); aquí solo se fija
   la representación de las celdas.
-- Cambiar los cuatro tipos de A1 más allá de `role.poolLinks` y de la comprobación de existencia de
-  § 8.2.
+- Cambiar los cuatro tipos de A1. Sus campos existentes se leen exactamente como hoy (§ 2.6); lo que
+  este contrato les añade es `role.poolLinks`, que nunca cambia si un rol se carga o se puede
+  editar, y la comprobación de los ids que una escritura añade (§ 8.2).
 
 ## 17. Porciones de entrega sugeridas (no normativo)
 
@@ -900,7 +1051,7 @@ Archivos calientes: `App.tsx`, `PropertiesPanel.tsx`, `strings.en.ts`, `strings.
 | 9 | Selectores de `riskRef`/`controlRef`/`kpiRef` en elementos y en el proceso | `SelectorCatalogo.tsx`, `catalogLive.ts` | `PropertiesPanel.tsx`, `strings.*` |
 | 10 | Vista de organigrama (sesión 7) | Vista nueva | `App.tsx`, `strings.*`, `app.css` |
 | 11 | Vistas de matriz riesgo–control y mapa de calor (sesiones 8–9) | Vistas nuevas | `App.tsx`, `strings.*`, `app.css` |
-| 12 | Vínculo con el pool en el formulario de rol y en Resultados | `CatalogPanel.tsx`, `ResultsView.tsx` | `strings.*` |
+| 12 | Vínculo con el pool de recursos en el formulario de rol y en Resultados | `CatalogPanel.tsx`, `ResultsView.tsx` | `strings.*` |
 
 Las porciones 1–6 pueden ir en paralelo con cualquier trabajo web. Las porciones 7–12 editan cada
 una los catálogos de textos y deberían ir en serie entre sí o recibir de antemano bloques de claves
