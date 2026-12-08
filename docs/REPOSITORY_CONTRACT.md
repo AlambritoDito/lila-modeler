@@ -80,7 +80,8 @@ that one file per object is meant to avoid.
 - `attachmentBytes` is the largest attachment that may be added; `repositoryBytes` is the largest
   total of all attachment entries of the repository. Both are optional; a missing member, or a
   missing `limits`, means the default: 20 MB (20,971,520 bytes) and 200 MB (209,715,200 bytes).
-- Each member must be a positive integer no larger than 1,073,741,824 (1 GiB): a whole `.lila` must
+- Each member must be a positive integer no larger than 1,073,741,824 (1 GiB; recommended default,
+  owner decision pending, [RM-04](ATTACHMENTS.md) § 19, decision 1): a whole `.lila` must
   stay under 2,147,483,648 bytes and 65,535 entries, which is what the reader and the ZIP writer
   without ZIP64 can handle ([RM-04](ATTACHMENTS.md) § 10.1). An invalid value is reported in
   `problems`, the default applies, and the value is written back as found until someone sets a valid
@@ -164,7 +165,8 @@ copy writes every unchanged object and map with the bytes it was read from, by t
 [RM-04](ATTACHMENTS.md) § 9.1. Today (2.0.0-alpha.2) they are dropped on a change of container, on a
 *Save as* that does not pass them, on a browser save after a reload and on a save over an archive
 that cannot be read back (#769). **No build that reads version 3 is published before kept entries
-survive every save path** (RM-04 § 12; [RM-02](MAPS_FORMAT.md) § 9.3).
+survive every save path** (RM-04 § 12; [RM-02](MAPS_FORMAT.md) § 9.3; recommended default, owner
+decision pending, RM-04 § 19, decision 5, and RM-02 § 14, decision 5).
 
 ### 1.5 Canonical order
 
@@ -351,12 +353,14 @@ reported as an ambiguity, not resolved by guess.
 ### 3.3 References to an element of another model
 
 Wherever a repository document points at a process or an element of one (a map node,
-[RM-02](MAPS_FORMAT.md) § 2.3; a role's link to a resource pool,
-[CATALOG_TYPES.md](CATALOG_TYPES.md) § 7; a record, a later phase), it writes:
+[RM-02](MAPS_FORMAT.md) § 2.3; a record, a later phase), it writes:
 
 ```json
 { "process": "process-4k9w2m7q1z8c", "element": "Task_7f3k2q1" }
 ```
+
+A role's link to a simulation resource pool ([CATALOG_TYPES.md](CATALOG_TYPES.md) § 7) uses the
+same `process` member, with `pool` (a scenario resource key) instead of `element`.
 
 `process` is the process id; `element` is the BPMN element id, which BPMN already never regenerates
 (`docs/BPMN_EXTENSION.md` § 3). A reference to the process itself omits `element`. Equal element
@@ -386,8 +390,8 @@ these: it is the BPMN's `lila:riskRef`, `lila:controlRef` or `lila:kpiRef`
   references behind on purpose. Agents get the same rule (§ 8): the deletion fails with
   `E-OBJETO-EN-USO` unless the caller says `replaceWith` or `removeReferences`. List fields and
   `scaleRef` follow [CATALOG_TYPES.md](CATALOG_TYPES.md) § 8.4. Deleting a process that a map shows
-  follows the same rule with its own code, `E-PROCESO-EN-USO`, and `removeReferences` only
-  ([RM-02](MAPS_FORMAT.md) § 7.3).
+  follows the same rule with its own code, `E-PROCESO-EN-USO`, and `removeReferences` only, as one
+  operation that is not undoable today ([RM-02](MAPS_FORMAT.md) § 7.3).
 - Uses inside entries this build preserves but does not understand (a map of a newer
   `formatVersion`, [RM-02](MAPS_FORMAT.md) § 1.3) are not visible to it. Deleting such an object
   leaves those references unresolved, and the build that understands them shows them as such. That
@@ -629,7 +633,7 @@ decisions of § 10 stand.
   over its limits (a limit lowered afterwards, a merge, a hand edit) opens and saves normally in both
   containers: limits refuse new attachments and never delete or drop existing ones.
 - **Types (owner's decision, § 10):** only this allowlist of document and image formats; any other
-  extension, or none, is refused when added (`E-ADJUNTO`), and so is an empty file. The list belongs
+  extension, or none, is refused when added (`E-ADJUNTO`). The list belongs
   to the app version, not to the repository. Legacy Office formats (`doc`, `xls`, `ppt`) are left
   out because they can carry macros; adding them later is a list change, not a format change.
 
@@ -649,10 +653,12 @@ decisions of § 10 stand.
   an opaque file (an SVG can carry script). An attachment already in a repository whose extension is
   not on the list (a hand edit, a newer build) is kept and listed, and can be exported, but is not
   opened.
+- An empty file is refused too (`E-ADJUNTO`, reason `empty`; [RM-04](ATTACHMENTS.md) § 19,
+  decision 3, recommended default).
 - **Before Save:** a staged attachment lives outside the repository — the desktop copies it into the
   app's data folder when it is added, the browser keeps it in memory and mirrors it to IndexedDB
-  when it can (without IndexedDB the user is warned that a reload will lose it) — so a crash before
-  Save does not lose it and the original file may be moved meanwhile. The staged copy stays until
+  when it can (without IndexedDB the user is warned that a reload will lose it) — so, wherever the staged
+  copy exists, a crash before Save does not lose it and the original file may be moved meanwhile. The staged copy stays until
   the repository is closed, so an undo after a save can restore the entry ([RM-04](ATTACHMENTS.md)
   § 4.3, § 5.2).
 - **Round trip:** folder ↔ archive is the same path and the same bytes; `unzip` and `zip -r` keep

@@ -334,7 +334,8 @@ solo toca los archivos que son suyos: no se avisan. Un «Guardar como» desde un
 `.lila` o a otra carpeta, no los lleva (#769). Una carpeta no vacía de un nombre reservado sigue
 haciendo del repositorio una versión 3, como arriba. [Adjuntos](ATTACHMENTS.md) § 9.1 (RM-04)
 especifica la regla que cierra cada una de estas rutas; no se publica ninguna versión que lea la
-versión 3 antes de que esté construida.
+versión 3 antes de que esté construida (valor recomendado por defecto, decisión del dueño
+pendiente: RM-04 § 19, decisión 5).
 
 ## Tipo MIME y extensión
 

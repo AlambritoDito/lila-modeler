@@ -319,7 +319,8 @@ In the **folder** form those files are simply left alone, as before, because the
 the files it owns: they are not reported. A «Save as» from a folder, to a `.lila` or to another
 folder, does not carry them (#769). A non-empty folder of a reserved name still makes the repository
 version 3, as above. [Attachments](ATTACHMENTS.md) § 9.1 (RM-04) specifies the rule that closes
-every one of these paths; no build that reads version 3 is published before it.
+every one of these paths; no build that reads version 3 is published before it (recommended
+default, owner decision pending: RM-04 § 19, decision 5).
 
 ## MIME type and extension
 

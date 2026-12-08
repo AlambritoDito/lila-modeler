@@ -80,7 +80,8 @@ mezcla que un archivo por objeto quiere evitar.
   máximo de todas las entradas de adjuntos del repositorio. Los dos son opcionales; un miembro
   ausente, o la ausencia de `limits`, significa el valor por defecto: 20 MB (20.971.520 bytes) y
   200 MB (209.715.200 bytes).
-- Cada miembro debe ser un entero positivo no mayor que 1.073.741.824 (1 GiB): un `.lila` entero
+- Cada miembro debe ser un entero positivo no mayor que 1.073.741.824 (1 GiB; valor recomendado por
+  defecto, decisión del dueño pendiente, [RM-04](ATTACHMENTS.md) § 19, decisión 1): un `.lila` entero
   debe quedar por debajo de 2.147.483.648 bytes y de 65.535 entradas, que es lo que pueden manejar
   el lector y el escritor ZIP sin ZIP64 ([RM-04](ATTACHMENTS.md) § 10.1). Un valor inválido se
   informa en `problems`, se aplica el valor por defecto y el valor se vuelve a escribir tal como se
@@ -172,7 +173,8 @@ bytes con que se leyó, por la regla de [RM-04](ATTACHMENTS.md) § 9.1. Hoy (2.0
 descartan al cambiar de contenedor, en un *Guardar como* que no las pasa, al guardar en el navegador
 tras una recarga y al guardar sobre un archivo que no se puede volver a leer (#769). **No se publica
 ninguna versión que lea la versión 3 antes de que las entradas conservadas sobrevivan a todas las
-rutas de guardado** (RM-04 § 12; [RM-02](MAPS_FORMAT.md) § 9.3).
+rutas de guardado** (RM-04 § 12; [RM-02](MAPS_FORMAT.md) § 9.3; valor recomendado por defecto,
+decisión del dueño pendiente, RM-04 § 19, decisión 5, y RM-02 § 14, decisión 5).
 
 ### 1.5 Orden canónico
 
@@ -364,12 +366,15 @@ informan como ambigüedad, sin resolverlos a ciegas.
 ### 3.3 Referencias a un elemento de otro modelo
 
 Donde un documento del repositorio apunte a un proceso o a un elemento de uno (un nodo de mapa,
-[RM-02](MAPS_FORMAT.md) § 2.3; el vínculo de un rol con un pool de recursos,
-[CATALOG_TYPES.md](CATALOG_TYPES.md) § 7; un registro, de una fase posterior), escribe:
+[RM-02](MAPS_FORMAT.md) § 2.3; un registro, de una fase posterior), escribe:
 
 ```json
 { "process": "process-4k9w2m7q1z8c", "element": "Task_7f3k2q1" }
 ```
+
+El vínculo de un rol con un pool de recursos de simulación ([CATALOG_TYPES.md](CATALOG_TYPES.md)
+§ 7) usa el mismo miembro `process`, con `pool` (una clave de recurso del escenario) en lugar de
+`element`.
 
 `process` es el id del proceso; `element` es el id del elemento BPMN, que BPMN ya nunca regenera
 (`docs/BPMN_EXTENSION.md` § 3). Una referencia al proceso mismo omite `element`. Ids de elemento
@@ -400,8 +405,8 @@ del BPMN ([CATALOG_TYPES.md](CATALOG_TYPES.md) § 5.2).
   a propósito. Los agentes tienen la misma regla (§ 8): el borrado falla con `E-OBJETO-EN-USO` salvo
   que se pida `replaceWith` o `removeReferences`. Los campos de lista y `scaleRef` siguen
   [CATALOG_TYPES.md](CATALOG_TYPES.md) § 8.4. Borrar un proceso que un mapa muestra sigue la misma
-  regla con su propio código, `E-PROCESO-EN-USO`, y solo con `removeReferences`
-  ([RM-02](MAPS_FORMAT.md) § 7.3).
+  regla con su propio código, `E-PROCESO-EN-USO`, y solo con `removeReferences`, como una operación
+  que hoy no se puede deshacer ([RM-02](MAPS_FORMAT.md) § 7.3).
 - Los usos dentro de entradas que esta versión conserva pero no entiende (un mapa de un
   `formatVersion` más nuevo, [RM-02](MAPS_FORMAT.md) § 1.3) no son visibles para ella. Borrar un
   objeto así deja esas referencias sin resolver, y la versión que las entiende las muestra como
@@ -655,8 +660,7 @@ decisiones del dueño de § 10 se mantienen.
   se abre y se guarda con normalidad en los dos contenedores: los límites rechazan adjuntos nuevos y
   nunca borran ni descartan los que ya hay.
 - **Tipos (decisión del dueño, § 10):** solo esta lista permitida de formatos de documento e imagen;
-  cualquier otra extensión, o ninguna, se rechaza al añadirla (`E-ADJUNTO`), y también un archivo
-  vacío. La lista es de la versión de la app, no del repositorio. Los formatos antiguos de Office
+  cualquier otra extensión, o ninguna, se rechaza al añadirla (`E-ADJUNTO`). La lista es de la versión de la app, no del repositorio. Los formatos antiguos de Office
   (`doc`, `xls`, `ppt`) quedan fuera porque pueden llevar macros; añadirlos después cambia la lista,
   no el formato.
 
@@ -676,10 +680,12 @@ decisiones del dueño de § 10 se mantienen.
   SVG puede llevar código). Un adjunto que ya está en un repositorio con una extensión fuera de la
   lista (una edición a mano, una versión más nueva) se conserva y se lista, y se puede exportar, pero
   no se abre.
+- También se rechaza un archivo vacío (`E-ADJUNTO`, motivo `empty`; [RM-04](ATTACHMENTS.md) § 19,
+  decisión 3, valor recomendado por defecto).
 - **Antes de Guardar:** un adjunto preparado vive fuera del repositorio (el escritorio lo copia a la
   carpeta de datos de la app al añadirlo, el navegador lo guarda en memoria y lo refleja en
-  IndexedDB cuando puede; sin IndexedDB se avisa de que una recarga lo perderá), así que un cierre
-  inesperado antes de Guardar no lo pierde y el archivo original puede moverse entretanto. La copia
+  IndexedDB cuando puede; sin IndexedDB se avisa de que una recarga lo perderá), así que, allí donde
+  existe la copia preparada, un cierre inesperado antes de Guardar no lo pierde y el archivo original puede moverse entretanto. La copia
   preparada se queda hasta que se cierra el repositorio, para que deshacer tras un guardado pueda
   restaurar la entrada ([RM-04](ATTACHMENTS.md) § 4.3, § 5.2).
 - **Ida y vuelta:** carpeta ↔ archivo es la misma ruta y los mismos bytes; `unzip` y `zip -r` siguen

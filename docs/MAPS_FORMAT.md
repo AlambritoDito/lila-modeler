@@ -2,7 +2,7 @@
 
 > Read this in: [Español](es/MAPS_FORMAT.md).
 
-**Status:** proposed on 2026-12-07 (ADR-034); the contract for the drawn macroprocess map (process
+**Status:** accepted on 2026-12-08 (ADR-034; proposed on 2026-12-07); the contract for the drawn macroprocess map (process
 landscape) of lot A3. Nothing in this document is implemented yet unless it says "today". It
 builds on [the repository contract](REPOSITORY_CONTRACT.md) (RM-01), which reserved the name
 `maps/` (§ 1.1) and fixed process identity (§ 3.2) and cross-model references (§ 3.3). The sibling
@@ -894,7 +894,7 @@ S: up to a day; M: a few days; L: a week or more. Estimates, not measurements.
 
 | Piece | Size | Notes |
 | --- | --- | --- |
-| **Prerequisite: kept entries survive every save path** (§ 9.3) | M | Specified and sized by RM-04; its own engine issue, before everything below. |
+| **Prerequisite: kept entries survive every save path** (§ 9.3) | L | Specified and sized by RM-04; delivered as its slices 1–4 (RM-04 § 21: S–M, M, M, M–L), before everything below. |
 | Engine: format, read/serialise (order-preserving), codec in archive and folder, `formatVersionOf`, watcher | M | No UI. `lila.ts`, `projectIO.ts`. |
 | Engine: the palette table of § 2.6 | S | New in the engine; the app's `COLORES` can then read from it. |
 | Engine: `mapIndex`, `lintMaps`, operations, `deleteLilaProcess` refusal | M | |
@@ -935,11 +935,11 @@ Mechanisms this contract needs that do not exist today:
    importer, its own updater from commands to JSON, and its own rules.
 6. **`diagram-js` as a declared dependency (S).** It is imported today without being declared
    (see also item 11).
-7. **Kept entries do not survive every save path (M) — a prerequisite, not a footnote.** § 9.3
+7. **Kept entries do not survive every save path (L) — a prerequisite, not a footnote.** § 9.3
    lists the paths; two overwrite the original. This contract needs it closed for excluded maps
    and for the original bytes of unchanged maps. RM-04 specifies and sizes the mechanism (it needs
-   it for attachment bytes); it ships as its own engine issue before any map code, and no build
-   that reads version 3 is published before it.
+   it for attachment bytes); it ships as RM-04's slices 1–4 (its § 21) before any map code, and no
+   build that reads version 3 is published before it.
 8. **Undo across views.** Each open of a process creates a new modeler, so its undo history ends
    when the user switches tabs. A map canvas will behave the same unless something new is built;
    this contract does not ask for more. Deleting a process or a map with `removeReferences`
@@ -1013,7 +1013,7 @@ in parallel with the whole web series.
 
 | Slice | Content | Depends on | Parallel with |
 | --- | --- | --- | --- |
-| **E0** Prerequisite (not a map slice) | Kept entries survive every save path (§ 9.3); specified by RM-04, its own engine issue | — | W0 |
+| **E0** Prerequisite (not a map slice) | Kept entries survive every save path (§ 9.3); specified by RM-04 and delivered as its slices 1–4 (RM-04 § 21: engine, desktop and browser) | — | W0 |
 | **E1** Engine format | Types, `readMap`/`serializeMap`, the palette table, codec in archive and folder, `formatVersionOf`, watcher, the round-trip acceptance of § 10 on every path of § 9.3 | **E0** | W0 |
 | **E2** Engine validation and index | `lintMaps`, `mapIndex`, operations, `deleteLilaProcess` with `removeReferences` and `E-PROCESO-EN-USO` (engine, CLI, MCP), optional lint in `validate` | E1 | E3, W1 |
 | **E3** Engine rendering | `renderMapSvg`, `mapOutline` | E1 | E2, W1 |

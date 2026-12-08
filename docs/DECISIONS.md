@@ -1016,7 +1016,7 @@ RM-01 reserved `maps/` and left its schema to a later contract. `docs/MAPS_FORMA
 
 - **One file per map**, `maps/<id>.json`, discovered by listing and not named in the manifest. A
   map forces repository version 3, and the repository version stays 3: 2.0.0-alpha.2 keeps `maps/`
-  byte for byte through every save of the same container. Each map carries its own
+  byte for byte through every save in place (the drop paths are RM-02 § 9.3). Each map carries its own
   `formatVersion`; a reader refuses a newer map alone, keeps it byte for byte and opens the
   repository.
 - **Nodes** `group` (optionally `management`/`core`/`support`), `process` and `label`, nested by
@@ -1094,9 +1094,10 @@ ADR-032's contract.
 Context: RM-01 (ADR-032) specified attachments in § 1.2, § 1.5, § 5 and § 6, but lot A1 built
 neither them nor the storage design they assumed (a change-set store and an IndexedDB working
 copy). 2.0.0-alpha.2 keeps a document's `attachment` field and the entries under `attachments/`
-when it saves in place, and drops every kept entry silently when it saves a copy to another
-container, after a browser reload, after a restored recovery copy, or over an archive it cannot
-read back (#769). `docs/ATTACHMENTS.md` settles it:
+when it saves in place, and drops every kept entry silently when it saves a copy between a folder
+and a `.lila` or to another folder, on a *Save as* that is not given them (after a restart, after a
+restored recovery copy, any engine caller — the original included), after a browser reload, or
+over an archive it cannot read back (#769). `docs/ATTACHMENTS.md` settles it:
 
 1. Only `document` objects carry bytes, one attachment each, in `attachments/<sha256>[.<ext>]`;
    the repository stays version 3.

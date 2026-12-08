@@ -2,7 +2,7 @@
 
 > Read this in: [Español](es/ATTACHMENTS.md).
 
-**Status:** proposed on 2026-12-07 (ADR-036); the contract for the attachments work of the
+**Status:** accepted on 2026-12-08 (ADR-036; proposed on 2026-12-07); the contract for the attachments work of the
 organizational plan. **Nothing in this document is implemented unless it says "today".** It turns
 § 1.2, § 1.5, § 5 and § 6 of [the repository contract](REPOSITORY_CONTRACT.md) (RM-01) into something
 that can be built on the code as it is in 2.0.0-alpha.2, where lot A1 did not build RM-01's storage

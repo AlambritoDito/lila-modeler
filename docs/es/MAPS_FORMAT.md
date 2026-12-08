@@ -2,7 +2,7 @@
 
 > Leer en: [English](../MAPS_FORMAT.md).
 
-**Estado:** propuesto el 2026-12-07 (ADR-034); el contrato del mapa de macroprocesos dibujado
+**Estado:** aceptado el 2026-12-08 (ADR-034; propuesto el 2026-12-07); el contrato del mapa de macroprocesos dibujado
 («process landscape») del lote A3. Nada de este documento está implementado salvo lo que dice
 «hoy». Se apoya en [el contrato del repositorio](REPOSITORY_CONTRACT.md) (RM-01), que reservó el
 nombre `maps/` (§ 1.1) y fijó la identidad de los procesos (§ 3.2) y las referencias entre modelos
@@ -950,7 +950,7 @@ S: hasta un día; M: unos días; L: una semana o más. Estimaciones, no medicion
 
 | Pieza | Tamaño | Notas |
 | --- | --- | --- |
-| **Prerrequisito: las entradas conservadas sobreviven a todo camino de guardado** (§ 9.3) | M | Lo especifica y dimensiona RM-04; su propio issue del motor, antes de todo lo de abajo. |
+| **Prerrequisito: las entradas conservadas sobreviven a todo camino de guardado** (§ 9.3) | L | Lo especifica y dimensiona RM-04; se entrega como sus entregas 1–4 (RM-04 § 21: S–M, M, M, M–L), antes de todo lo de abajo. |
 | Motor: formato, leer/serializar (conservando el orden), códec en archivo y carpeta, `formatVersionOf`, vigilante | M | Sin interfaz. `lila.ts`, `projectIO.ts`. |
 | Motor: la tabla de la paleta de la § 2.6 | S | Nueva en el motor; el `COLORES` de la app puede leer de ella después. |
 | Motor: `mapIndex`, `lintMaps`, operaciones, rechazo en `deleteLilaProcess` | M | |
@@ -995,12 +995,12 @@ Mecanismos que este contrato necesita y que hoy no existen:
    importador, su propio actualizador de comandos a JSON y sus propias reglas.
 6. **`diagram-js` como dependencia declarada (S).** Hoy se importa sin estar declarada (ver
    también el punto 11).
-7. **Las entradas conservadas no sobreviven a todo camino de guardado (M) — un prerrequisito, no
+7. **Las entradas conservadas no sobreviven a todo camino de guardado (L) — un prerrequisito, no
    una nota al pie.** La § 9.3 lista los caminos; dos sobrescriben el original. Este contrato
    necesita que esté cerrado para los mapas excluidos y para los bytes originales de los mapas sin
    cambios. RM-04 especifica y dimensiona el mecanismo (lo necesita para los bytes de los
-   adjuntos); se entrega como su propio issue del motor antes de cualquier código de mapas, y no se
-   publica antes que él ninguna build que lea la versión 3.
+   adjuntos); se entrega como las entregas 1–4 de RM-04 (su § 21) antes de cualquier código de
+   mapas, y no se publica antes que ellas ninguna build que lea la versión 3.
 8. **Deshacer entre vistas.** Cada apertura de un proceso crea un modelador nuevo, así que su
    historial de deshacer termina cuando el usuario cambia de pestaña. Un lienzo de mapa se
    comportará igual salvo que se construya algo nuevo; este contrato no pide más. Borrar un proceso
@@ -1077,7 +1077,7 @@ Para los issues de la sesión que construya esto. Las entregas del motor no toca
 
 | Entrega | Contenido | Depende de | En paralelo con |
 | --- | --- | --- | --- |
-| **E0** Prerrequisito (no es una entrega de mapas) | Las entradas conservadas sobreviven a todo camino de guardado (§ 9.3); lo especifica RM-04, su propio issue del motor | — | W0 |
+| **E0** Prerrequisito (no es una entrega de mapas) | Las entradas conservadas sobreviven a todo camino de guardado (§ 9.3); lo especifica RM-04 y se entrega como sus entregas 1–4 (RM-04 § 21: motor, escritorio y navegador) | — | W0 |
 | **E1** Formato en el motor | Tipos, `readMap`/`serializeMap`, la tabla de la paleta, códec en archivo y carpeta, `formatVersionOf`, vigilante, la aceptación de ida y vuelta de la § 10 en todos los caminos de la § 9.3 | **E0** | W0 |
 | **E2** Validación e índice en el motor | `lintMaps`, `mapIndex`, operaciones, `deleteLilaProcess` con `removeReferences` y `E-PROCESO-EN-USO` (motor, CLI, MCP), lint opcional en `validate` | E1 | E3, W1 |
 | **E3** Renderizado en el motor | `renderMapSvg`, `mapOutline` | E1 | E2, W1 |

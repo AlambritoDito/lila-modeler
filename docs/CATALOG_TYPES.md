@@ -2,7 +2,7 @@
 
 > Read this in: [Español](es/CATALOG_TYPES.md).
 
-**Status:** proposed on 2026-12-07 (ADR-035); the contract for the catalog objects of sessions 4
+**Status:** accepted on 2026-12-08 (ADR-035; proposed on 2026-12-07); the contract for the catalog objects of sessions 4
 and 6 (tables, Excel), 7 (organization chart) and 8–9 (risks and controls), and the definition
 half of session 11 (KPIs). Nothing in this document is implemented unless it says "today". It
 extends [the repository contract](REPOSITORY_CONTRACT.md) (RM-01), which stays as it is except for
@@ -792,9 +792,9 @@ below, then `attributes`. Each reference or id-list column is followed by its co
   `isAdoptableId`) and is not used by any object of any type creates the object with that id and
   revision 1, its `revision` cell ignored; any other id still refuses the row. This is what lets a
   sheet move between repositories without ever matching by name.
-- **Numeric and boolean cells in id columns.** The rule of the text row also applies to the `id`,
-  reference and id-list columns (ids such as `007` or `2024` are valid), taking the cell's text as
-  displayed when the workbook has it, else its canonical number text.
+- **Numeric and boolean cells in id columns.** Unlike the text row, a numeric or boolean cell in the
+  `id`, reference and id-list columns is taken as its displayed text when the workbook has it, else
+  its canonical number text (ids such as `007` or `2024` are valid).
 - **A read-only object** (§ 2.6) is exported like any other, and an import never writes its row: an
   unchanged row is a no-op, and a row that would change it is refused (reason `read-only`).
 - **Columns the list does not have** are ignored, and the import says which.

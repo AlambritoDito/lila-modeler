@@ -5,7 +5,7 @@ All notable changes to Lila Modeler are documented here. The format follows
 
 ## [Unreleased]
 
-### Documentation
+### Added
 
 - **Map format (RM-02, ADR-034, #767)**: `docs/MAPS_FORMAT.md` specifies `maps/`, the drawn
   macroprocess map. Not implemented.

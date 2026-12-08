@@ -1054,7 +1054,7 @@ RM-01 reservó `maps/` y dejó su esquema a un contrato posterior. `docs/es/MAPS
 
 - **Un archivo por mapa**, `maps/<id>.json`, que se descubre listando y que el manifiesto no
   nombra. Un mapa obliga a la versión 3 del repositorio, y la versión del repositorio se queda en
-  la 3: 2.0.0-alpha.2 conserva `maps/` byte a byte en cada guardado del mismo contenedor. Cada mapa
+  la 3: 2.0.0-alpha.2 conserva `maps/` byte a byte en cada guardado en el sitio (los caminos que las descartan están en RM-02 § 9.3). Cada mapa
   lleva su propio `formatVersion`; un lector rechaza solo el mapa más nuevo, lo conserva byte a
   byte y abre el repositorio.
 - **Nodos** `group` (opcionalmente `management`/`core`/`support`), `process` y `label`, anidados
@@ -1141,8 +1141,10 @@ Contexto: RM-01 (ADR-032) especificó los adjuntos en § 1.2, § 1.5, § 5 y § 
 construyó ni ellos ni el diseño de almacenamiento que suponían (un almacén de conjuntos de cambios
 y una copia de trabajo en IndexedDB). 2.0.0-alpha.2 conserva el campo `attachment` de un documento
 y las entradas bajo `attachments/` cuando guarda en el sitio, y descarta en silencio todas las
-entradas conservadas cuando guarda una copia en otro contenedor, tras una recarga del navegador,
-tras restaurar una copia de recuperación o sobre un archivo que no puede volver a leer (#769).
+entradas conservadas cuando guarda una copia entre una carpeta y un `.lila` o en otra carpeta, en
+un *Guardar como* al que no se le pasan (tras reiniciar, tras restaurar una copia de recuperación,
+cualquier llamador del motor, el original incluido), tras una recarga del navegador o sobre un
+archivo que no puede volver a leer (#769).
 `docs/es/ATTACHMENTS.md` lo fija:
 
 1. Solo los objetos `document` llevan bytes, un adjunto cada uno, en

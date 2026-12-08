@@ -2,7 +2,7 @@
 
 > Leer en: [English](../ATTACHMENTS.md).
 
-**Estado:** propuesto el 2026-12-07 (ADR-036); el contrato del trabajo de adjuntos del plan
+**Estado:** aceptado el 2026-12-08 (ADR-036; propuesto el 2026-12-07); el contrato del trabajo de adjuntos del plan
 organizacional. **Nada de este documento está implementado salvo lo que dice «hoy».** Convierte los
 § 1.2, § 1.5, § 5 y § 6 de [el contrato del repositorio](REPOSITORY_CONTRACT.md) (RM-01) en algo que
 se puede construir sobre el código tal como está en 2.0.0-alpha.2, donde el lote A1 no construyó el

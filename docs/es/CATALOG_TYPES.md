@@ -2,7 +2,7 @@
 
 > Leer en: [English](../CATALOG_TYPES.md).
 
-**Estado:** propuesto el 2026-12-07 (ADR-035); el contrato de los objetos de catálogo de las
+**Estado:** aceptado el 2026-12-08 (ADR-035; propuesto el 2026-12-07); el contrato de los objetos de catálogo de las
 sesiones 4 y 6 (tablas, Excel), 7 (organigrama) y 8–9 (riesgos y controles), y de la mitad de
 definición de la sesión 11 (KPI). Nada de este documento está implementado salvo lo que dice «hoy».
 Amplía [el contrato del repositorio](REPOSITORY_CONTRACT.md) (RM-01), que se queda como está salvo
@@ -834,10 +834,10 @@ acompañante `<field>.name`.
   § 2.3: `isAdoptableId`) y no lo usa ningún objeto de ningún tipo crea el objeto con ese id y
   revisión 1, ignorando su celda `revision`; cualquier otro id sigue rechazando la fila. Esto es lo
   que permite mover una hoja entre repositorios sin emparejar nunca por nombre.
-- **Celdas numéricas y booleanas en columnas de ids.** La regla de la fila de texto se aplica
-  también a las columnas `id`, de referencia y de listas de ids (ids como `007` o `2024` son
-  válidos), tomando el texto de la celda tal como se muestra cuando el libro lo tiene y, si no, su
-  texto numérico canónico.
+- **Celdas numéricas y booleanas en columnas de ids.** A diferencia de la fila de texto, una celda
+  numérica o booleana en las columnas `id`, de referencia y de listas de ids se toma con su texto tal
+  como se muestra cuando el libro lo tiene y, si no, con su texto numérico canónico (ids como `007`
+  o `2024` son válidos).
 - **Un objeto de solo lectura** (§ 2.6) se exporta como cualquier otro, y una importación nunca
   escribe su fila: una fila sin cambios no hace nada, y una que lo cambiaría se rechaza (motivo
   `read-only`).
