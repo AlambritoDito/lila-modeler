@@ -806,10 +806,14 @@ describe('kept entries across reloads (#818)', () => {
     expect(kept.records.get(JSON.stringify([H, 'meta', '']))![1]).toEqual({ slugs: ['front-desk'], ...(preserved.models === undefined ? {} : { models: preserved.models }) });
     expect(await kept.load('qa-project')).toEqual(preserved);
     expect(tomarAvisoRecuperacion('qa-project')).toBeNull();
-    expect(JSON.parse(localStorage.getItem('lila.kept.v1')!)).toEqual({ project: H, entries: NOMBRES, objects: 1 });
-    // Names only: no byte of a kept entry reaches localStorage, and the document mirror is untouched.
-    expect(localStorage.getItem('lila.kept.v1')).not.toContain('kept note');
+    // The open leaves the mirror alone, and kept.v1 follows the mirror: neither is written yet.
     expect(localStorage.getItem('lila.project.v1')).toBeNull();
+    expect(localStorage.getItem('lila.kept.v1')).toBeNull();
+    await store.saveProject(store.restoreSession() ?? decodeLila(SIX));
+    expect(JSON.parse(localStorage.getItem('lila.kept.v1')!)).toEqual({ project: H, entries: NOMBRES, objects: 1 });
+    // Names only: no byte of a kept entry reaches localStorage.
+    expect(localStorage.getItem('lila.kept.v1')).not.toContain('kept note');
+    expect(localStorage.getItem('lila.project.v1')).not.toContain('kept note');
   });
 
   it('after a reload, Save writes every kept entry and the original bytes of an unchanged object', async () => {
@@ -864,7 +868,7 @@ describe('kept entries across reloads (#818)', () => {
     expect(Object.keys(await ultimaDescarga()).filter((n) => (KEPT as readonly string[]).includes(n))).toEqual([]);
   });
 
-  it('IndexedDB unavailable: the open warns as today in both languages, the same session still saves them, kept.v1 is written', async () => {
+  it('IndexedDB unavailable: the open warns as today in both languages, the same session still saves them, kept.v1 is written with the mirror', async () => {
     const nombres = Object.keys(decodeLilaArchive(SIX).preserved.entries).join(', ');
     const previa = getPreferencia();
     try {
@@ -884,51 +888,76 @@ describe('kept entries across reloads (#818)', () => {
     // After a reload there is nothing to read them back from: that Save lacks them (#819 asks first).
     const Recargado = await recargar();
     const store = new Recargado(undefined, new MemoryKeptStore(false));
+    // Before that Save, kept.v1 still names what the restored project should have: #819's list.
+    expect(JSON.parse(localStorage.getItem('lila.kept.v1')!)).toEqual({ project: H, entries: NOMBRES, objects: 1 });
     await store.saveProject(store.restoreSession()!);
     expect(Object.keys(await ultimaDescarga()).filter((n) => (KEPT as readonly string[]).includes(n))).toEqual([]);
-    expect(JSON.parse(localStorage.getItem('lila.kept.v1')!)).toEqual({ project: H, entries: NOMBRES, objects: 1 });
+    // The mirror now holds a project with nothing kept, and kept.v1 says so.
+    expect(localStorage.getItem('lila.kept.v1')).toBeNull();
   });
 
-  it('opening project B deletes A\'s records; an open of B that did not take (undoOpen) leaves A\'s', async () => {
-    const otro = encodeLila({ version: 1, id: 'b', name: 'B', model: { id: 'P', name: 'model.bpmn', xml: '<definitions/>', revision: 0 }, scenarios: {}, scenarioRevisions: {}, runs: [] },
-      { entries: { 'notes.md': new TextEncoder().encode('b') }, objects: {}, slugs: [] });
+  it('the byte store and kept.v1 follow the mirror: the restored project always finds its kept entries', async () => {
+    const DOC_B = { version: 1 as const, id: 'b', name: 'B', model: { id: 'P', name: 'model.bpmn', xml: '<definitions/>', revision: 0 }, scenarios: {}, scenarioRevisions: {}, runs: [] };
+    const NOTA_B = new TextEncoder().encode('b');
+    const otro = encodeLila(DOC_B, { entries: { 'notes.md': NOTA_B }, objects: {}, slugs: [] });
     const HB = sha('b');
     const kept = new MemoryKeptStore();
-    const store = new BrowserStore(undefined, kept);
-    await store.openHandle(archivo(SIX));
-    await store.openHandle(archivo(otro, 'B.lila'));
-    await vi.waitFor(() => expect(kept.keys().map((k) => k[0])).toEqual([HB, HB]));
+    const asentar = () => new Promise((resolve) => { setTimeout(resolve, 100); });
+    /** Reload, then check the invariant: the restored project's entries are in the store and kept.v1 names exactly them. */
+    async function recargarYComprobar(id: string): Promise<InstanceType<typeof BrowserStore>> {
+      await asentar();
+      const store = new (await recargar())(undefined, kept);
+      const restaurado = store.restoreSession()!;
+      expect(restaurado.id).toBe(id);
+      const leido = (await kept.load(id))!;
+      expect(leido).not.toBeNull();
+      expect(JSON.parse(localStorage.getItem('lila.kept.v1')!)).toEqual({ project: sha(id), entries: Object.keys(leido.entries).sort(), objects: Object.keys(leido.objects).length });
+      return store;
+    }
 
-    await store.openHandle(archivo(SIX));
-    await vi.waitFor(() => expect(new Set(kept.keys().map((k) => k[0]))).toEqual(new Set([H])));
-    const registroA = localStorage.getItem('lila.kept.v1');
+    // Open A, Save, open B without saving, reload: A comes back with its entries.
+    let store = new BrowserStore(undefined, kept);
+    await store.saveProject(await store.openHandle(archivo(SIX)));
+    await store.openHandle(archivo(otro, 'B.lila'));
+    store = await recargarYComprobar('qa-project');
+    expect(await kept.load('qa-project')).toEqual(decodeLilaArchive(SIX).preserved);
+    await store.saveProject(store.restoreSession()!);
+    for (const nombre of KEPT) expect(sha((await ultimaDescarga())[nombre]!), nombre).toBe(sha(fuente[nombre]!));
+
+    // An open that did not take (undoOpen), and a gallery example (forget) never saved: still A.
     await store.openHandle(archivo(otro, 'B.lila'));
     store.undoOpen();
-    // A's records are there before B's writes run too: let every background write settle first.
-    await new Promise((resolve) => { setTimeout(resolve, 100); });
-    expect(new Set(kept.keys().map((k) => k[0]))).toEqual(new Set([H]));
-    expect(await kept.load('qa-project')).toEqual(decodeLilaArchive(SIX).preserved);
-    expect(localStorage.getItem('lila.kept.v1')).toBe(registroA);
+    store.forget();
+    store = await recargarYComprobar('qa-project');
+
+    // Open B, Save, reload: B with its entries, and A's records are gone.
+    await store.saveProject(await store.openHandle(archivo(otro, 'B.lila')));
+    store = await recargarYComprobar('b');
+    expect(new Set(kept.keys().map((k) => k[0]))).toEqual(new Set([HB]));
+    expect([...(await kept.load('b'))!.entries['notes.md']!]).toEqual([...NOTA_B]);
+    expect(kept.keys().some((k) => k[0] === H)).toBe(false);
   });
 
-  it('a project with nothing kept (a .lila.json, a gallery example) stores nothing, clears the others and saves the same bytes as before', async () => {
+  it('a project with nothing kept (a .lila.json, a gallery example) stores nothing, clears the others once saved, and saves the same bytes as before', async () => {
     const doc: ProjectDocument = { version: 1, id: 'legacy', name: 'Legacy', model: { id: 'P', name: 'model.bpmn', xml: '<definitions/>', revision: 1 }, scenarios: {}, scenarioRevisions: {}, runs: [] };
     const kept = new MemoryKeptStore();
     const store = new BrowserStore(undefined, kept);
     await store.openHandle(archivo(SIX));
     await vi.waitFor(() => expect(kept.keys()).toHaveLength(5));
     await store.openHandle(archivo(JSON.stringify(doc), 'Legacy.lila.json'));
-    await vi.waitFor(() => expect(kept.keys()).toEqual([]));
-    expect(localStorage.getItem('lila.kept.v1')).toBeNull();
     await store.saveProject(doc);
     expect(new Uint8Array(await descargas.at(-1)!.arrayBuffer())).toEqual(encodeLila(doc));
+    // Saved, the legacy project is the mirror's: nothing kept, so nothing stored and no kept.v1.
+    await vi.waitFor(() => expect(kept.keys()).toEqual([]));
+    expect(localStorage.getItem('lila.kept.v1')).toBeNull();
 
-    await store.openHandle(archivo(SIX));
+    await store.saveProject(await store.openHandle(archivo(SIX)));
     await vi.waitFor(() => expect(kept.keys()).toHaveLength(5));
     store.forget();
-    await vi.waitFor(() => expect(kept.keys()).toEqual([]));
     const ejemplo = { ...doc, id: 'ejemplo', name: 'Ejemplo' };
     await store.saveProject(ejemplo);
     expect(new Uint8Array(await descargas.at(-1)!.arrayBuffer())).toEqual(encodeLila(ejemplo));
+    await vi.waitFor(() => expect(kept.keys()).toEqual([]));
+    expect(localStorage.getItem('lila.kept.v1')).toBeNull();
   });
 });
