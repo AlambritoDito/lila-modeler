@@ -305,7 +305,7 @@ IPC boundary (`structuredClone`) and goes into the browser's `localStorage` mirr
   save in place over an archive that cannot be read (2 GiB or more, not a ZIP, truncated, a
   manifest this build cannot interpret) is refused with that failure's code and writes nothing; a
   «Save as» onto such a file replaces it (#814). In a folder the writer only touches the files it
-  owns, so they stay on disk untouched and are not reported.
+  owns, so they stay on disk untouched and are not reported (except a symlink, or what a copy could not carry: see below).
 - **Every copy carries them, byte for byte, in both directions**: `.lila` → `.lila`, `.lila` →
   folder, folder → folder and folder → `.lila`. A copy also writes every catalog object that was not
   changed in the session with the bytes it was read from. The engine is given them: `preserved`
@@ -320,8 +320,13 @@ IPC boundary (`structuredClone`) and goes into the browser's `localStorage` mirr
   scenarios and runs it excluded. Litter is never one, and a symlink among them is excluded and
   reported, never followed. **A folder's other foreign files** (a `README.md`, `.git/`, a root
   `notes.md`) are not carried into a `.lila` and not copied to another folder: they stay where they
-  are, untouched. From a `.lila`, every kept entry becomes a file, one this build does not
-  understand included.
+  are, untouched. Something under the layout that a copy cannot carry (a folder or file that
+  cannot be read, a file name holding `\`) is reported on opening, and a copy is refused
+  (`LILA-ENTRY-PATH`) rather than leave it out; a save in place leaves it alone. From a `.lila`,
+  every kept entry becomes a file, one this build does not understand included; but files under a
+  `catalog/` folder that is not a type name, or under a `processes/<slug>/` the manifest does not
+  list, are neither kept entries nor foreign files of a folder yet, so they do not come back from a
+  folder into a `.lila`.
 - **The desktop** carries them when it saves over the file it opened, and on a «Save as» from a
   `.lila` to a `.lila` within one session (#690). Its other copies (to or from a folder, after a
   restart or after restoring `recovery.lila`) do not pass them to the engine yet, and write the

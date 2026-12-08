@@ -3,7 +3,7 @@
  * permite que sea puro. Una de las carpetas lleva espacios y tilde a propósito (OP-08, "rutas con
  * espacios/tildes" del ticket).
  */
-import { chmod, copyFile, mkdir, mkdtemp, open, readFile, readdir, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, open, readFile, readdir, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -30,10 +30,11 @@ import type { ProjectDocument, StoredRun } from '../../src/project/index.js';
 import { hotelLila } from '../project/fixtures/catalog-hotel.js';
 import { KEPT, keptSixEntries } from '../project/fixtures/kept-six.js';
 
-// The size tests (#816) watch which files are read and which are copied; both still do their work.
+// The #816 tests watch which files are read whole, and swap a file right before it is opened; both
+// still do their work.
 vi.mock('node:fs/promises', async (importOriginal) => {
   const fs = await importOriginal<typeof import('node:fs/promises')>();
-  return { ...fs, readFile: vi.fn(fs.readFile), copyFile: vi.fn(fs.copyFile) };
+  return { ...fs, readFile: vi.fn(fs.readFile), open: vi.fn(fs.open) };
 });
 
 /** Ejecuta `fn`, espera que rechace, y devuelve el error capturado (o falla la prueba si no rechaza). */
@@ -1365,7 +1366,10 @@ describe("a folder's kept entries (#816, RM-04 § 9.1, § 14)", () => {
   it('readKeptEntry: the bytes of a listed entry; a bad name, a symlinked folder or a vanished file are refused', async () => {
     const src = await put(join(dir, 'src'), d12());
     expect(Buffer.from(await readKeptEntry(src, ATT)).equals(Buffer.from(PDF))).toBe(true);
-    for (const name of ['../outside.json', '/etc/passwd', 'maps\\m.json', 'C:/x', 'maps//m.json', 'maps/./m.json', '']) {
+    const notKept = ['../outside.json', '/etc/passwd', 'maps\\m.json', 'C:/x', 'maps//m.json', 'maps/./m.json', '', 'maps/m\0.json'];
+    // Regular files of the folder that are not kept entries: the manifest, a model, a loaded object.
+    notKept.push('lila-project.json', 'processes/front-desk/model.bpmn', 'catalog/document/document-x9d2k7m4q1wa.json');
+    for (const name of notKept) {
       expect(((await captureError(() => readKeptEntry(src, name))) as ProjectIOError).code).toBe('E-ARGUMENTO');
     }
     await mkdir(join(dir, 'elsewhere'));
@@ -1464,17 +1468,135 @@ describe("a folder's kept entries (#816, RM-04 § 9.1, § 14)", () => {
       expect((await stat(join(dir, 'copy.lila'))).size).toBeLessThan(1_000_000);
     }, 60_000);
 
-    it('folder → folder has no size limit: a big entry is copied file to file, never read', async () => {
-      const size = process.platform === 'darwin' ? GIB2 : 67_108_864;
+    it('folder → folder has no size limit: a big entry is streamed into the copy, never read whole', async () => {
+      const size = 67_108_864;
       const src = await put(join(dir, 'src'), d12());
       const big = join(src, 'attachments/big.pdf');
       await sparse(big, size);
       vi.mocked(readFile).mockClear();
-      vi.mocked(copyFile).mockClear();
       const to = await toFolder(src);
       expect((await stat(join(to, 'attachments/big.pdf'))).size).toBe(size);
-      expect(vi.mocked(copyFile).mock.calls.some(([from]) => from === big)).toBe(true);
       expect(readOf(big)).toBe(0);
     }, 60_000);
+  });
+  describe('round 2: what is copied is what was checked, and what cannot be carried refuses', () => {
+    const OUTSIDE = strToU8('SECRET-OUTSIDE');
+    const asRoot = typeof process.getuid === 'function' && process.getuid() === 0;
+
+    async function outside(): Promise<string> {
+      await mkdir(join(dir, 'outside'), { recursive: true });
+      await writeFile(join(dir, 'outside/m.json'), OUTSIDE);
+      return join(dir, 'outside');
+    }
+
+    /** Copies `src` to a new folder, running `swap` right after `maps/m.json` was checked. */
+    async function copyWithSwap(src: string, swap: () => Promise<void>): Promise<{ error: unknown; to: string }> {
+      const { document, kept } = await readProjectFolder(src);
+      const adapter = keptFromFolder(src, kept);
+      const copyFrom = async (name: string) => {
+        const checked = await adapter.copyFrom!(name);
+        if (name === 'maps/m.json') await swap();
+        return checked;
+      };
+      const to = join(dir, 'copy');
+      await mkdir(to);
+      const error = await captureError(() => writeProjectFolder(to, document, { saveAs: true, kept: { ...adapter, copyFrom } }));
+      return { error, to };
+    }
+
+    it('a kept entry swapped for a symlink after the check refuses the copy; no outside byte lands in it', async () => {
+      const src = await put(join(dir, 'src'), d12({ 'records/z.txt': strToU8('zed') }));
+      const out = await outside();
+      const { error, to } = await copyWithSwap(src, async () => {
+        await rm(join(src, 'maps/m.json'));
+        await symlink(join(out, 'm.json'), join(src, 'maps/m.json'));
+      });
+      expect((error as ProjectIOError).code).toBe('E-SYMLINK');
+      expect(await readdir(to)).toEqual([]);
+    });
+
+    it('a folder on the way swapped for a symlink after the check refuses the copy (E-CAMBIO-EXTERNO)', async () => {
+      const src = await put(join(dir, 'src'), d12({ 'records/z.txt': strToU8('zed') }));
+      const out = await outside();
+      const { error, to } = await copyWithSwap(src, async () => {
+        await rm(join(src, 'maps'), { recursive: true });
+        await symlink(out, join(src, 'maps'));
+      });
+      expect((error as ProjectIOError).code).toBe('E-CAMBIO-EXTERNO');
+      expect(await readdir(to)).toEqual([]);
+    });
+
+    it('folder → .lila: an entry swapped right before it is opened is refused, nothing read from outside', async () => {
+      const src = await put(join(dir, 'src'), d12());
+      const out = await outside();
+      const { document, kept } = await readProjectFolder(src);
+      const real = (await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises')).open;
+      const victim = join(src, 'maps/m.json');
+      vi.mocked(open).mockImplementation(async (path, ...rest) => {
+        if (path === victim) {
+          vi.mocked(open).mockImplementation(real);
+          await rm(join(src, 'maps'), { recursive: true });
+          await symlink(out, join(src, 'maps'));
+        }
+        return real(path, ...rest);
+      });
+      try {
+        const error = await captureError(() => preservedFromFolder(src, kept, document));
+        expect((error as ProjectIOError).code).toBe('E-CAMBIO-EXTERNO');
+      } finally {
+        vi.mocked(open).mockImplementation(real);
+      }
+    });
+
+    it.skipIf(asRoot)('an unreadable folder under maps/ opens, is reported, and a copy refuses; in place is unaffected', async () => {
+      const src = await put(join(dir, 'src'), d12({ 'attachments/locked/a.pdf': strToU8('A') }));
+      await chmod(join(src, 'attachments/locked'), 0o000);
+      try {
+        const read = await readProjectFolder(src);
+        expect(read.problems).toEqual([{ file: 'attachments/locked', message: expect.stringMatching(/^EACCES: .* Not loaded; kept as is\.$/) }]);
+        expect(read.kept.uncarried).toEqual(['attachments/locked']);
+        const refusal = (await captureError(async () => keptFromFolder(src, read.kept))) as ProjectFormatError;
+        expect(refusal.code).toBe('LILA-ENTRY-PATH');
+        expect(refusal.message).toMatch(/^the copy to a folder was not written: "attachments\/locked" could not be read/);
+        expect(((await captureError(() => preservedFromFolder(src, read.kept, read.document))) as ProjectFormatError).code).toBe('LILA-ENTRY-PATH');
+        await writeProjectFolder(src, read.document, {});
+      } finally {
+        await chmod(join(src, 'attachments/locked'), 0o755);
+      }
+      expect(await readFile(join(src, 'attachments/locked/a.pdf'), 'utf8')).toBe('A');
+    });
+
+    it('an entry gone after the check is E-CAMBIO-EXTERNO in both directions, and no empty folder is left', async () => {
+      const src = await put(join(dir, 'src'), d12({ 'records/deep/z.txt': strToU8('zed') }));
+      // Gone between its check (planning) and its copy (phase 1, after the folders were made).
+      const { error, to } = await copyWithSwap(src, async () => rm(join(src, 'maps/m.json')));
+      expect((error as ProjectIOError).code).toBe('E-CAMBIO-EXTERNO');
+      expect((error as Error).message).toContain('"maps/m.json"');
+      expect(await readdir(to)).toEqual([]);
+
+      await writeFile(join(src, 'maps/m.json'), '{}');
+      const read = await readProjectFolder(src);
+      await rm(join(src, 'records/deep/z.txt'));
+      expect(((await captureError(() => preservedFromFolder(src, read.kept, read.document))) as ProjectIOError).code).toBe('E-CAMBIO-EXTERNO');
+    });
+
+    it('listKeptEntries does not refresh the change detection: a save in place after an external edit still refuses', async () => {
+      const src = await put(join(dir, 'src'), d12());
+      const { document } = await readProjectFolder(src);
+      await writeFile(join(src, 'processes/front-desk/model.bpmn'), `${BPMN}<!-- edited elsewhere -->`);
+      await listKeptEntries(src);
+      expect(((await captureError(() => writeProjectFolder(src, document, {}))) as ProjectIOError).code).toBe('E-CAMBIO-EXTERNO');
+    });
+
+    it('a file name with a backslash is reported on open, and a copy refuses in plain English', async () => {
+      const src = await put(join(dir, 'src'), d12());
+      await writeFile(join(src, 'maps', 'a\\b.json'), '{}');
+      const read = await readProjectFolder(src);
+      expect(read.problems).toEqual([{ file: 'maps/a\\b.json', message: 'A copy cannot carry this file: its name holds "\\". Kept as is; rename it to save a copy.' }]);
+      expect(read.kept.entries.map((e) => e.file)).toEqual([ATT, 'maps/m.json']);
+      const refusal = (await captureError(async () => keptFromFolder(src, read.kept))) as Error;
+      expect(refusal.message).toMatch(/^the copy to a folder was not written: "maps\/a\\b\.json"/);
+      expect(refusal.message).not.toContain('.lila archive');
+    });
   });
 });

@@ -319,7 +319,7 @@ ninguno de los dos lleva bytes con honestidad. La regla es la de [adjuntos](ATTA
   2 GiB o más, que no es un ZIP, truncado, con un manifiesto que esta versión no sabe interpretar)
   se rechaza con el código de ese fallo y no escribe nada; un «Guardar como» sobre un archivo así lo
   reemplaza (#814). En una carpeta el escritor solo toca los archivos que son suyos, así que se
-  quedan en el disco sin tocar y no se avisan.
+  quedan en el disco sin tocar y no se avisan (salvo un symlink, o lo que una copia no podría llevar: ver abajo).
 - **Toda copia las lleva, byte a byte, en las dos direcciones**: `.lila` → `.lila`, `.lila` →
   carpeta, carpeta → carpeta y carpeta → `.lila`. Una copia escribe además cada objeto del catálogo
   que no cambió en la sesión con los bytes de los que se leyó. Al motor se le pasan: `preserved`
@@ -334,8 +334,14 @@ ninguno de los dos lleva bytes con honestidad. La regla es la de [adjuntos](ATTA
   catálogo, escenarios y corridas que excluyó. La basura nunca es una de ellas, y un symlink entre
   ellas se excluye y se avisa, nunca se sigue. **Los demás archivos ajenos de una carpeta** (un
   `README.md`, `.git/`, un `notes.md` en la raíz) no se llevan a un `.lila` ni se copian a otra
-  carpeta: se quedan donde están, sin tocar. Desde un `.lila`, cada entrada conservada pasa a ser
-  un archivo, incluida una que esta versión no entiende.
+  carpeta: se quedan donde están, sin tocar. Lo que hay en la disposición y ninguna copia puede
+  llevar (una carpeta o un archivo que no se puede leer, un nombre de archivo con `\`) se avisa al
+  abrir, y una copia se rechaza (`LILA-ENTRY-PATH`) en vez de dejarlo fuera; un guardado en el
+  sitio lo deja en paz. Desde un `.lila`, cada entrada conservada pasa a ser un archivo, incluida
+  una que esta versión no entiende; pero los archivos bajo una carpeta de `catalog/` que no es un
+  nombre de tipo, o bajo un `processes/<slug>/` que el manifiesto no lista, todavía no son ni
+  entradas conservadas ni archivos ajenos de una carpeta, así que no vuelven de una carpeta a un
+  `.lila`.
 - **El escritorio** las conserva cuando guarda sobre el archivo que abrió, y en un «Guardar como» de
   un `.lila` a un `.lila` dentro de una misma sesión (#690). Sus demás copias (hacia o desde una
   carpeta, tras un reinicio o tras restaurar `recovery.lila`) todavía no se las pasan al motor, y

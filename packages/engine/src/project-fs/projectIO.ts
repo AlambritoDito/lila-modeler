@@ -26,9 +26,12 @@
  * same all-or-nothing commit as version 2. Files of the folder outside the layout are never read,
  * rewritten or deleted (RM-01 § 1.4).
  */
-import type { Dirent } from 'node:fs';
-import { access, constants, copyFile, lstat, mkdir, readFile, readdir, rename, stat, unlink, writeFile } from 'node:fs/promises';
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { createWriteStream, type Dirent } from 'node:fs';
+import { access, constants, lstat, mkdir, open, rmdir, readFile, readdir, rename, stat, unlink, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
+import { pipeline } from 'node:stream/promises';
+import type { FileHandle } from 'node:fs/promises';
 import {
   ARCHIVE_BYTES,
   ARCHIVE_ENTRIES,
@@ -133,6 +136,20 @@ const lastSeen = new Map<string, FileSnapshot>();
  */
 const catalogObjectFiles = new Set<string>();
 
+/**
+ * Set while a folder is only listed (`listKeptEntries`): the reader then records nothing, neither
+ * snapshots nor `catalogObjectFiles`, so a listing never hides an external change from the next
+ * save (`E-CAMBIO-EXTERNO`).
+ */
+const quiet = new AsyncLocalStorage<true>();
+
+/** `catalogObjectFiles` as the reader updates it, unless the folder is only being listed. */
+function noteCatalogObjectFile(path: string, isObject: boolean): void {
+  if (quiet.getStore() === true) return;
+  if (isObject) catalogObjectFiles.add(path);
+  else catalogObjectFiles.delete(path);
+}
+
 async function currentSnapshot(path: string): Promise<FileSnapshot | null> {
   try {
     const info = await stat(path);
@@ -154,6 +171,7 @@ function sameSnapshot(a: FileSnapshot | null, b: FileSnapshot | null): boolean {
  * pero "cambió en disco desde que lo vimos" tiene que significar exactamente lo mismo en los dos.
  */
 export async function rememberSnapshot(path: string): Promise<void> {
+  if (quiet.getStore() === true) return;
   const snap = await currentSnapshot(path);
   if (snap === null) lastSeen.delete(path);
   else lastSeen.set(path, snap);
@@ -451,7 +469,7 @@ export async function readProjectFolder(dir: string, modelFile: string = MODEL_F
   // A loose diagram is saved alone (`diagramOnly`): it has no kept entries.
   const kept =
     catalog === null
-      ? { entries: [], objects: new Map<string, Uint8Array>(), slugs: [], models: {} }
+      ? { entries: [], uncarried: [], objects: new Map<string, Uint8Array>(), slugs: [], models: {} }
       : await keptOf(dir, problems, [...unread.map((p) => p.file), ...catalog.excluded], [], {}, catalog.bytes);
   return { document, problems, loose, kept };
 }
@@ -473,6 +491,12 @@ export interface KeptEntry {
  */
 export interface FolderKept {
   readonly entries: readonly KeptEntry[];
+  /**
+   * What is under the layout but no copy can carry, each reported in `problems` on open: a folder or
+   * file that could not be read, a file name holding `\\`. A copy refuses while there is one, rather
+   * than leave it behind (`keptFromFolder`, `preservedFromFolder`); a save in place leaves it alone.
+   */
+  readonly uncarried: readonly string[];
   readonly objects: ReadonlyMap<string, Uint8Array>;
   readonly slugs: readonly string[];
   readonly models: Readonly<Record<string, string>>;
@@ -518,23 +542,43 @@ async function keptOf(
   objects: ReadonlyMap<string, Uint8Array>,
 ): Promise<FolderKept> {
   const entries: KeptEntry[] = [];
+  const uncarried: string[] = [];
+  /** Something under the layout that could not be read: reported, and a copy refuses (`keptFromFolder`). */
+  const unreadable = (file: string, error: unknown): void => {
+    problems.push({ file, message: `${(error as Error).message} Not loaded; kept as is.` });
+    uncarried.push(file);
+  };
   const add = async (file: string): Promise<void> => {
     if (isLitter(file)) return;
-    const info = await lstat(join(dir, ...file.split('/'))).catch((error: unknown) => {
-      if (isNotFound(error) || isNotDirectory(error)) return null;
-      throw error;
-    });
-    if (info === null) return;
+    let info;
+    try {
+      info = await lstat(join(dir, ...file.split('/')));
+    } catch (error) {
+      if (!isNotFound(error) && !isNotDirectory(error)) unreadable(file, error);
+      return;
+    }
     if (info.isSymbolicLink()) problems.push({ file, message: SYMLINK_EXCLUDED });
-    else if (info.isFile()) entries.push({ file, size: info.size });
+    else if (!info.isFile()) return;
+    else if (file.includes('\\')) {
+      // Legal in a macOS or Linux file name, never in an entry name (RM-01 § 1.4): no copy can carry it.
+      problems.push({ file, message: 'A copy cannot carry this file: its name holds "\\". Kept as is; rename it to save a copy.' });
+      uncarried.push(file);
+    } else entries.push({ file, size: info.size });
   };
   for (const file of new Set(unread)) {
     // A scenario or run that is a symlink is already reported by its reader.
-    if (await isRegularFile(join(dir, ...file.split('/')))) await add(file);
+    if (await isRegularFile(join(dir, ...file.split('/'))).catch(() => true)) await add(file);
   }
   for (const slug of slugs) await add(`${PROCESSES_DIR}/${slug}/process.json`);
   const tree = async (rel: string): Promise<void> => {
-    for (const entry of await listDir(join(dir, ...rel.split('/')))) {
+    let list: Dirent[];
+    try {
+      list = await listDir(join(dir, ...rel.split('/')));
+    } catch (error) {
+      unreadable(rel, error);
+      return;
+    }
+    for (const entry of list) {
       const file = `${rel}/${entry.name}`;
       if (isLitter(file)) continue;
       if (entry.isSymbolicLink()) problems.push({ file, message: SYMLINK_EXCLUDED });
@@ -547,7 +591,7 @@ async function keptOf(
     else await tree(reserved);
   }
   entries.sort((a, b) => byBytes(a.file, b.file));
-  return { entries, objects, slugs: [...slugs], models };
+  return { entries, uncarried: uncarried.sort(byBytes), objects, slugs: [...slugs], models };
 }
 
 /**
@@ -597,7 +641,7 @@ async function readCatalog(
         raw = await readFile(path);
       } catch (error) {
         // Unreadable (permissions): excluded like a broken object, without stopping the opening.
-        catalogObjectFiles.delete(path);
+        noteCatalogObjectFile(path, false);
         problems.push({ file, message: `${(error as Error).message} Not loaded; kept as is.` });
         excluded.push(file);
         continue;
@@ -607,9 +651,9 @@ async function readCatalog(
       if ('object' in read) {
         objects.push(read.object);
         bytes.set(file, asBytes(raw));
-        catalogObjectFiles.add(path);
+        noteCatalogObjectFile(path, true);
       } else {
-        catalogObjectFiles.delete(path);
+        noteCatalogObjectFile(path, false);
         problems.push({ file, message: `${read.problem} Not loaded; kept as is.` });
         excluded.push(file);
       }
@@ -831,17 +875,49 @@ interface PendingWrite {
    * archivos del primer proceso se MUEVEN de la raíz a `processes/<slug>/`. Va por el mismo commit
    * con rollback que las escrituras, así que un fallo a mitad de camino los devuelve a su sitio.
    */
-  readonly content: string | Uint8Array | null | { readonly copyFrom: string };
+  readonly content: string | Uint8Array | null | { readonly copyFrom: CheckedEntry };
 }
 
 /**
- * Phase 1 of a commit: `content` into the temporary file `tmp`. A kept entry of a folder is copied
- * file to file (`copyFrom`), never held in memory, so a folder → folder copy has no size limit
- * (RM-04 § 2.5); a clone where the file system can make one.
+ * Phase 1 of a commit: `content` into the temporary file `tmp`. A kept entry of a folder is streamed
+ * from the very file that was checked (`openChecked`), never held in memory whole, so a folder →
+ * folder copy has no size limit (RM-04 § 2.5) and never takes bytes from outside the project. A
+ * failed read of it is `E-CAMBIO-EXTERNO`.
  */
-async function writeTemp(tmp: string, content: string | Uint8Array | { readonly copyFrom: string }): Promise<void> {
-  if (typeof content === 'object' && 'copyFrom' in content) await copyFile(content.copyFrom, tmp, constants.COPYFILE_FICLONE);
-  else await writeFile(tmp, content, 'utf8');
+async function writeTemp(tmp: string, content: string | Uint8Array | { readonly copyFrom: CheckedEntry }): Promise<void> {
+  if (!(typeof content === 'object' && 'copyFrom' in content)) {
+    await writeFile(tmp, content, 'utf8');
+    return;
+  }
+  const { handle, size } = await openChecked(content.copyFrom);
+  try {
+    // A small entry in one read (cheaper for thousands of them); a large one streamed.
+    if (size <= STREAM_FROM) await writeFile(tmp, await handle.readFile().catch(() => Promise.reject(changedInSource(content.copyFrom.name))), { flag: 'wx' });
+    else await pipeline(handle.createReadStream({ autoClose: false }), createWriteStream(tmp, { flags: 'wx' }));
+  } catch (error) {
+    if ((error as { syscall?: unknown }).syscall === 'read') throw changedInSource(content.copyFrom.name);
+    throw error;
+  } finally {
+    await handle.close();
+  }
+}
+
+/** Kept entries larger than this are streamed into a copy rather than read in one go. */
+const STREAM_FROM = 8n * 1024n * 1024n;
+
+/** Creates `folders` (parents first) and returns the ones that did not exist, for `removeFolders`. */
+async function makeFolders(folders: Iterable<string>): Promise<string[]> {
+  const created: string[] = [];
+  for (const folder of [...folders].sort((a, b) => a.length - b.length)) {
+    if (!(await pathExists(folder))) created.push(folder);
+    await mkdir(folder, { recursive: true });
+  }
+  return created;
+}
+
+/** After a refused write: removes the folders it created, deepest first, when they are still empty. */
+async function removeFolders(created: readonly string[]): Promise<void> {
+  for (const folder of [...created].reverse()) await rmdir(folder).catch(() => {});
 }
 
 function randomSuffix(): string {
@@ -901,11 +977,11 @@ export interface KeptEntries {
   /** The bytes of kept entry `name`, or `null` when the source no longer has it. */
   readonly source: (name: string) => Promise<Uint8Array | null>;
   /**
-   * The path of kept entry `name` in a source folder, checked, or `null` when the source no longer
-   * has it. When given, the writer copies the file (`fs.copyFile`) instead of reading `source`, so
-   * an entry of any size is carried (`keptFromFolder`).
+   * Kept entry `name` of a source folder as checked (`CheckedEntry`), or `null` when the source no
+   * longer has it. When given, the writer streams the file it checked into the copy instead of
+   * reading `source` whole, so an entry of any size is carried (`keptFromFolder`).
    */
-  readonly copyFrom?: (name: string) => Promise<string | null>;
+  readonly copyFrom?: (name: string) => Promise<CheckedEntry | null>;
   /** As `LilaPreserved.objects`: entry name → the bytes a loaded catalog object was read from. */
   readonly objects: ReadonlyMap<string, Uint8Array>;
   readonly slugs: readonly string[];
@@ -925,12 +1001,24 @@ export function keptFromPreserved(preserved: LilaPreserved): KeptEntries {
 }
 
 /**
+ * A kept entry of a source folder as `checkKeptEntry` found it: a regular file reached without
+ * crossing a symlink, and its identity then. The bytes a copy takes are those of this very file
+ * (`openChecked`), never of whatever the path names later.
+ */
+export interface CheckedEntry {
+  readonly name: string;
+  readonly path: string;
+  readonly dev: bigint;
+  readonly ino: bigint;
+}
+
+/**
  * The kept entries of the folder `dir` (RM-04 § 9.1, § 14): the files under the layout the reader
- * did not load, sorted by name. It reads the folder as `readProjectFolder` does (the same snapshots
- * and `problems`); a caller that already read it uses `kept.entries` instead.
+ * did not load, sorted by name. A listing only: it records nothing (no snapshot, so it never hides
+ * an external change from the next save); a caller that already read the folder uses `kept.entries`.
  */
 export async function listKeptEntries(dir: string): Promise<KeptEntry[]> {
-  return [...(await readProjectFolder(dir)).kept.entries];
+  return quiet.run(true, async () => [...(await readProjectFolder(dir)).kept.entries]);
 }
 
 /** A plain `Uint8Array` view of `buffer`, as an archive's bytes are, without copying. */
@@ -938,30 +1026,29 @@ function asBytes(buffer: Buffer): Uint8Array {
   return new Uint8Array(buffer.buffer, buffer.byteOffset, buffer.byteLength);
 }
 
-/** Why `name` is not the name of a kept entry: the rules of an archive entry name, and no empty or `.` segment. */
-function keptNameProblem(name: string): string | null {
+/** `true` when `name` follows the rules of an archive entry name, with no NUL and no empty or `.` segment. */
+function isKeptName(name: string): boolean {
   try {
     assertSafeEntryName(name);
-  } catch (error) {
-    return (error as Error).message;
+  } catch {
+    return false;
   }
-  return name.split('/').some((segment) => segment === '' || segment === '.') ? `empty or "." segment in ${JSON.stringify(name)}` : null;
+  return !name.includes('\0') && !name.split('/').some((segment) => segment === '' || segment === '.');
 }
 
 /**
- * The path of kept entry `name` of `dir`, checked as `readKeptEntry` checks it: `E-ARGUMENTO` for a
- * name outside the grammar, `E-SYMLINK` when the file or a folder on its way is a symlink (never
- * followed), `null` when the file is not there any more.
+ * Kept entry `name` of `dir`, checked: `E-ARGUMENTO` for a name outside the grammar, `E-SYMLINK`
+ * when the file or a folder on its way is a symlink (never followed), `null` when there is no
+ * regular file there any more.
  */
-async function keptEntryPath(dir: string, name: string): Promise<string | null> {
-  const problem = keptNameProblem(name);
-  if (problem !== null) throw new ProjectIOError('E-ARGUMENTO', `"${name}" no es el nombre de una entrada de la carpeta: ${problem}`);
+async function checkKeptEntry(dir: string, name: string): Promise<CheckedEntry | null> {
+  if (!isKeptName(name)) throw new ProjectIOError('E-ARGUMENTO', `"${name}" no es el nombre de una entrada conservada de la carpeta.`);
   let path = dir;
+  let info;
   for (const segment of name.split('/')) {
     path = join(path, segment);
-    let info;
     try {
-      info = await lstat(path);
+      info = await lstat(path, { bigint: true });
     } catch (error) {
       if (isNotFound(error) || isNotDirectory(error)) return null;
       throw error;
@@ -970,38 +1057,96 @@ async function keptEntryPath(dir: string, name: string): Promise<string | null> 
       throw new ProjectIOError('E-SYMLINK', `"${name}" es o atraviesa un symlink; no se sigue para no salir de la carpeta autorizada.`);
     }
   }
-  return (await isRegularFile(path)) ? path : null;
+  return info !== undefined && info.isFile() ? { name, path, dev: info.dev, ino: info.ino } : null;
+}
+
+const O_NOFOLLOW = constants.O_NOFOLLOW ?? 0;
+
+/** `E-CAMBIO-EXTERNO` for kept entry `name`, which changed in the source after it was checked. */
+function changedInSource(name: string): ProjectIOError {
+  return new ProjectIOError('E-CAMBIO-EXTERNO', `"${name}" cambió en el origen de la copia mientras se copiaba; no se escribió nada.`);
 }
 
 /**
- * The bytes of kept entry `name` of the folder `dir` (RM-04 § 14). Refuses a name outside the
- * grammar (`E-ARGUMENTO`) and a symlink (`E-SYMLINK`); a file that is not there any more is
- * `E-SIN-MODELO`, with its name.
+ * The checked file `entry`, opened: without following a final symlink (`E-SYMLINK`), and refused
+ * (`E-CAMBIO-EXTERNO`) unless it is the very file the check saw (same device and inode), so a folder
+ * on the way swapped for a symlink cannot bring bytes from outside the project either. Gone or
+ * unreadable since the check is `E-CAMBIO-EXTERNO` too.
+ */
+async function openChecked(entry: CheckedEntry): Promise<{ handle: FileHandle; size: bigint }> {
+  let handle: FileHandle;
+  try {
+    handle = await open(entry.path, constants.O_RDONLY | O_NOFOLLOW);
+  } catch (error) {
+    if ((error as { code?: unknown }).code === 'ELOOP') {
+      throw new ProjectIOError('E-SYMLINK', `"${entry.name}" es un symlink; no se sigue para no salir de la carpeta autorizada.`);
+    }
+    throw changedInSource(entry.name);
+  }
+  const info = await handle.stat({ bigint: true }).catch(() => null);
+  if (info === null || !info.isFile() || info.dev !== entry.dev || info.ino !== entry.ino) {
+    await handle.close();
+    throw changedInSource(entry.name);
+  }
+  return { handle, size: info.size };
+}
+
+/** The bytes of the checked file `entry` (`openChecked`); a failed read is `E-CAMBIO-EXTERNO`. */
+async function readChecked(entry: CheckedEntry): Promise<Uint8Array> {
+  const { handle } = await openChecked(entry);
+  try {
+    return asBytes(await handle.readFile());
+  } catch {
+    throw changedInSource(entry.name);
+  } finally {
+    await handle.close();
+  }
+}
+
+/**
+ * The bytes of kept entry `name` of the folder `dir` (RM-04 § 14), only for a name the folder lists
+ * as kept (`listKeptEntries`; `E-ARGUMENTO` otherwise). A symlink, at the end or on the way, is
+ * `E-SYMLINK`; a file that is not there any more is `E-SIN-MODELO`, with its name.
  */
 export async function readKeptEntry(dir: string, name: string): Promise<Uint8Array> {
-  const path = await keptEntryPath(dir, name);
-  try {
-    if (path !== null) return asBytes(await readFile(path));
-  } catch (error) {
-    if (!isNotFound(error)) throw error;
-  }
-  throw new ProjectIOError('E-SIN-MODELO', `Falta "${name}" en la carpeta del proyecto: ${dir}`);
+  const notKept = (): ProjectIOError => new ProjectIOError('E-ARGUMENTO', `"${name}" no es el nombre de una entrada conservada de la carpeta.`);
+  if (!isKeptName(name)) throw notKept();
+  const listed = (await listKeptEntries(dir)).some((entry) => entry.file === name);
+  const entry = await checkKeptEntry(dir, name);
+  if (entry === null) throw new ProjectIOError('E-SIN-MODELO', `Falta "${name}" en la carpeta del proyecto: ${dir}`);
+  if (!listed) throw notKept();
+  return readChecked(entry);
+}
+
+/**
+ * `LILA-ENTRY-PATH` when the folder read as `kept` holds something no copy can carry (an unreadable
+ * folder or file, a name with `\`, reported on open): the copy is refused rather than leave it out.
+ */
+function assertCarriable(kept: FolderKept, to: string): void {
+  const first = kept.uncarried[0];
+  if (first === undefined) return;
+  throw new ProjectFormatError(
+    'LILA-ENTRY-PATH',
+    `the copy to ${to} was not written: "${first}" could not be read or its name cannot be copied (see the problems shown on opening), and the copy would leave it out. Fix or rename it in the source, then save again.`,
+  );
 }
 
 /**
  * What a folder → folder copy carries (`WriteProjectOptions.kept`) from the folder `dir` read as
- * `kept` (`readProjectFolder`): every kept entry is copied file to file (`copyFrom`), after the
- * checks of `readKeptEntry`, so an entry of any size is carried (RM-04 § 2.5: the folder form has no
- * limit); unchanged catalog objects keep the bytes they were read from.
+ * `kept` (`readProjectFolder`): every kept entry is checked (`checkKeptEntry`) and the file checked
+ * is streamed into the copy, so an entry of any size is carried (RM-04 § 2.5: the folder form has no
+ * limit); unchanged catalog objects keep the bytes they were read from. Refuses at once
+ * (`LILA-ENTRY-PATH`) when the folder holds something no copy can carry (`FolderKept.uncarried`).
  */
 export function keptFromFolder(dir: string, kept: FolderKept): KeptEntries {
+  assertCarriable(kept, 'a folder');
   return {
     names: kept.entries.map((entry) => entry.file),
     source: async (name) => {
-      const path = await keptEntryPath(dir, name);
-      return path === null ? null : readFile(path).then(asBytes, (error: unknown) => (isNotFound(error) ? null : Promise.reject(error)));
+      const entry = await checkKeptEntry(dir, name);
+      return entry === null ? null : readChecked(entry);
     },
-    copyFrom: (name) => keptEntryPath(dir, name),
+    copyFrom: (name) => checkKeptEntry(dir, name),
     objects: kept.objects,
     slugs: kept.slugs,
     models: kept.models,
@@ -1010,14 +1155,17 @@ export function keptFromFolder(dir: string, kept: FolderKept): KeptEntries {
 
 /**
  * What a folder → `.lila` copy carries (`writeLilaFile(…, { saveAs: true, preserved })`) from the
- * folder `dir` read as `kept`, for `document`. Before reading any byte it refuses with
+ * folder `dir` read as `kept`, for `document`. Refuses (`LILA-ENTRY-PATH`) when the folder holds
+ * something no copy can carry (`FolderKept.uncarried`). Before reading any byte it refuses with
  * `E-LIMITE-ARCHIVO` where the listed sizes alone already decide (RM-04 § 10.1): one entry of
  * `ARCHIVE_BYTES` or more (named), the entries under `attachments/` — the only ones the archive
  * stores uncompressed — reaching `ARCHIVE_BYTES` together, or the document's entries and the kept
- * ones reaching `ARCHIVE_ENTRIES`. Otherwise it reads every kept entry, and `encodeLila`'s exact
- * check decides on the archive as it would be written.
+ * ones reaching `ARCHIVE_ENTRIES`. Otherwise it reads every kept entry as checked (a change since
+ * is `E-CAMBIO-EXTERNO`, a symlink `E-SYMLINK`), and `encodeLila`'s exact check decides on the
+ * archive as it would be written.
  */
 export async function preservedFromFolder(dir: string, kept: FolderKept, document: ProjectDocument): Promise<LilaPreserved> {
+  assertCarriable(kept, 'a .lila');
   const tooLarge = (why: string): ProjectIOError =>
     new ProjectIOError(
       'E-LIMITE-ARCHIVO',
@@ -1033,12 +1181,9 @@ export async function preservedFromFolder(dir: string, kept: FolderKept, documen
   // Without a prototype: an entry may be called `__proto__` or `constructor` (#762).
   const entries = Object.create(null) as Record<string, Uint8Array>;
   for (const { file } of kept.entries) {
-    try {
-      entries[file] = await readKeptEntry(dir, file);
-    } catch (error) {
-      if (!(error instanceof ProjectIOError && error.code === 'E-SIN-MODELO')) throw error;
-      throw new ProjectIOError('E-CAMBIO-EXTERNO', `"${file}" ya no está en el origen de la copia; no se escribió nada.`);
-    }
+    const entry = await checkKeptEntry(dir, file);
+    if (entry === null) throw new ProjectIOError('E-CAMBIO-EXTERNO', `"${file}" ya no está en el origen de la copia; no se escribió nada.`);
+    entries[file] = await readChecked(entry);
   }
   const objects = Object.create(null) as Record<string, Uint8Array>;
   for (const [name, bytes] of kept.objects) objects[name] = bytes;
@@ -1652,31 +1797,34 @@ export async function writeProjectFolder(
     if (content !== null) await assertValidDestination(dest, copy === null ? runsDir : creatable);
   }
 
-  if (runWrites.length > 0) {
-    await mkdir(runsDir, { recursive: true });
-  }
-  for (const folder of copy?.folders ?? []) await mkdir(folder, { recursive: true });
-
-  // Fase 1: todos los temporales. Si alguno falla, se borran los ya creados y no se renombra
-  // nada — los destinos anteriores (si existían) quedan exactamente como estaban.
-  const tmpPaths: string[] = [];
+  // A refused write removes the folders it created (still empty), so a copy leaves nothing behind.
+  const created = await makeFolders([...(runWrites.length > 0 ? [runsDir] : []), ...(copy?.folders ?? [])]);
   try {
-    for (const { dest, content } of writes) {
-      // Una retirada no tiene temporal; el hueco mantiene alineados `writes` y `tmpPaths`.
-      if (content === null) { tmpPaths.push(''); continue; }
-      const tmp = `${dest}.tmp-${randomSuffix()}`;
-      await writeTemp(tmp, content);
-      tmpPaths.push(tmp);
+
+    // Fase 1: todos los temporales. Si alguno falla, se borran los ya creados y no se renombra
+    // nada — los destinos anteriores (si existían) quedan exactamente como estaban.
+    const tmpPaths: string[] = [];
+    try {
+      for (const { dest, content } of writes) {
+        // Una retirada no tiene temporal; el hueco mantiene alineados `writes` y `tmpPaths`.
+        if (content === null) { tmpPaths.push(''); continue; }
+        const tmp = `${dest}.tmp-${randomSuffix()}`;
+        tmpPaths.push(tmp); // before writing: a temporary file left half-written is removed too
+        await writeTemp(tmp, content);
+      }
+    } catch (error) {
+      await Promise.all(tmpPaths.filter((tmp) => tmp !== '').map((tmp) => unlink(tmp).catch(() => {})));
+      throw error;
     }
+
+    // Fase 2: commit secuencial con rollback (ver `commitWithRollback`) — ya no es un `Promise.all`
+    // de renames independientes: un fallo a mitad de camino deshace lo ya hecho en vez de dejar el
+    // guardado a medias.
+    await commitWithRollback(dir, writes, tmpPaths, fsImpl);
   } catch (error) {
-    await Promise.all(tmpPaths.filter((tmp) => tmp !== '').map((tmp) => unlink(tmp).catch(() => {})));
+    await removeFolders(created);
     throw error;
   }
-
-  // Fase 2: commit secuencial con rollback (ver `commitWithRollback`) — ya no es un `Promise.all`
-  // de renames independientes: un fallo a mitad de camino deshace lo ya hecho en vez de dejar el
-  // guardado a medias.
-  await commitWithRollback(dir, writes, tmpPaths, fsImpl);
 
   // Snapshot posterior a la escritura: para el próximo `writeProjectFolder` de este proceso, "lo
   // que acabamos de escribir" ya cuenta como "lo último que vimos" (solo para los archivos
@@ -1883,21 +2031,25 @@ async function writeRepositoryFolder(
   for (const { dest, content } of writes) {
     if (content !== null) await assertValidDestination(dest, creatable);
   }
-  for (const folder of creatable) await mkdir(folder, { recursive: true });
-
-  const tmpPaths: string[] = [];
+  const created = await makeFolders(creatable);
   try {
-    for (const { dest, content } of writes) {
-      if (content === null) { tmpPaths.push(''); continue; }
-      const tmp = `${dest}.tmp-${randomSuffix()}`;
-      await writeTemp(tmp, content);
-      tmpPaths.push(tmp);
+    const tmpPaths: string[] = [];
+    try {
+      for (const { dest, content } of writes) {
+        if (content === null) { tmpPaths.push(''); continue; }
+        const tmp = `${dest}.tmp-${randomSuffix()}`;
+        tmpPaths.push(tmp); // before writing: a temporary file left half-written is removed too
+        await writeTemp(tmp, content);
+      }
+    } catch (error) {
+      await Promise.all(tmpPaths.filter((tmp) => tmp !== '').map((tmp) => unlink(tmp).catch(() => {})));
+      throw error;
     }
+    await commitWithRollback(dir, writes, tmpPaths, fsImpl);
   } catch (error) {
-    await Promise.all(tmpPaths.filter((tmp) => tmp !== '').map((tmp) => unlink(tmp).catch(() => {})));
+    await removeFolders(created);
     throw error;
   }
-  await commitWithRollback(dir, writes, tmpPaths, fsImpl);
   for (const { dest } of [...trackedWrites, ...catalog.writes, manifestWrite, ...removals, ...catalog.removals, ...replaced]) {
     await rememberSnapshot(dest);
   }
