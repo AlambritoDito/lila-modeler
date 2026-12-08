@@ -161,7 +161,7 @@ const RESERVED_DIRS = ['analysis/', 'attachments/', 'dashboards/', 'maps/', 'rec
 const CATALOG_ENTRY = /^catalog\/([^/]+)\/([^/]+)\.json$/;
 
 /** Operating-system litter and the writers' own leftovers: dropped without a report (RM-01 § 1.4). */
-function isLitter(name: string): boolean {
+export function isLitter(name: string): boolean {
   const segments = name.split('/');
   const base = segments[segments.length - 1] ?? '';
   return (
@@ -345,7 +345,7 @@ function json(value: unknown): Uint8Array {
  * reports.
  *
  * `preserved` is what `decodeLilaArchive` returned for the archive this document came from (or
- * `null`): its entries are written back as `placeKept` places them, never dropped, and an unchanged
+ * `null`): its entries are written back as `placeKeptEntries` places them, never dropped, and an unchanged
  * catalog object is written with the bytes it was read from. A version 3 document whose processes
  * lack an id gets fresh ones here; call `asVersion3` first to keep them stable across saves.
  */
@@ -400,9 +400,10 @@ export function encodeLila(document: ProjectDocument, preserved: LilaPreserved |
 
   if (preserved !== null) {
     const written = (name: string): boolean => Object.hasOwn(files, name);
-    for (const [name, bytes] of placeKept(preserved, version, slugs, survivorOf(valid, preserved), written)) {
+    const placed = placeKeptEntries(Object.keys(preserved.entries), preserved, { version, slugs, survivor: survivorOf(valid, preserved) }, written);
+    for (const [name, source] of placed) {
       // Attachments are stored, not compressed (RM-01 § 1.5): they usually are already.
-      put(name, bytes, name.startsWith('attachments/') ? 0 : 6);
+      put(name, preserved.entries[source] as Uint8Array, name.startsWith('attachments/') ? 0 : 6);
     }
   }
   return zipWithinLimits(files);
@@ -539,15 +540,18 @@ function processEntry(name: string, slugs: readonly string[]): { readonly slug: 
  * names (`document.process`, as a one-process repository is read), else the only listed process
  * whose model has the same id. `undefined` when neither tells.
  */
-function survivorOf(document: ProjectDocument, preserved: LilaPreserved): string | undefined {
+export function survivorOf(document: ProjectDocument, preserved: Pick<LilaPreserved, 'models'>): string | undefined {
   if (document.process !== undefined) return document.process.slug;
   const same = Object.entries(preserved.models ?? {}).filter(([, id]) => id === document.model.id);
   return same.length === 1 ? same[0]![0] : undefined;
 }
 
 /**
- * Where each kept entry goes in the archive `encodeLila` writes, in canonical order (attachments
- * first, then by name). Nothing is dropped:
+ * Where each kept entry goes, as `[target, source]` name pairs in canonical order (attachments
+ * first, then by name): in the archive `encodeLila` writes and in the folder `writeProjectFolder`
+ * copies to (RM-04 § 9.1), so both containers place, move and refuse identically. `names` are the
+ * kept entry names as read, `from` what the source's manifest listed (`LilaPreserved`), `to` the
+ * layout being written and `written` whether the document writes a name itself. Nothing is dropped:
  *
  * - An unreadable scenario or run belongs to its process and moves with it when the layout folds or
  *   unfolds (#725): from the root of a version 1 archive to `processes/<slug>/` of the first process
@@ -561,16 +565,16 @@ function survivorOf(document: ProjectDocument, preserved: LilaPreserved): string
  * deleted process, a moved entry that would land on one the project writes or keeps, and an orphaned scenario, run or model under a folder
  * that is a process again, which would be read back as that process's own.
  */
-function placeKept(
-  preserved: LilaPreserved,
-  version: 1 | 2 | 3,
-  slugs: readonly string[],
-  survivor: string | undefined,
+export function placeKeptEntries(
+  names: readonly string[],
+  from: Pick<LilaPreserved, 'slugs' | 'models'>,
+  to: { readonly version: 1 | 2 | 3; readonly slugs: readonly string[]; readonly survivor: string | undefined },
   written: (name: string) => boolean,
-): [string, Uint8Array][] {
-  const fromRepository = preserved.slugs.length > 0;
+): [string, string][] {
+  const { version, slugs, survivor } = to;
+  const fromRepository = from.slugs.length > 0;
   const placed = new Map<string, string>();
-  for (const name of Object.keys(preserved.entries)) {
+  for (const name of names) {
     let target = name;
     let owned = false;
     if (!fromRepository && (isScenarioEntry(name) || isRunEntry(name))) {
@@ -578,7 +582,7 @@ function placeKept(
       if (version !== 1) target = `${PROCESSES_DIR}/${slugs[0]}/${name}`;
       owned = true;
     } else if (fromRepository) {
-      const entry = processEntry(name, preserved.slugs);
+      const entry = processEntry(name, from.slugs);
       if (entry !== null && version !== 1 && slugs.includes(entry.slug)) owned = true;
       if (entry !== null && version === 1 && entry.slug === survivor) {
         target = entry.rest;
@@ -625,8 +629,7 @@ function placeKept(
       const aa = a.startsWith('attachments/') ? 0 : 1;
       const bb = b.startsWith('attachments/') ? 0 : 1;
       return aa !== bb ? aa - bb : a < b ? -1 : a > b ? 1 : 0;
-    })
-    .map(([target, name]) => [target, preserved.entries[name] as Uint8Array]);
+    });
 }
 
 /**
@@ -636,6 +639,34 @@ function placeKept(
 function sameObject(original: Uint8Array | undefined, canonical: Uint8Array): Uint8Array | undefined {
   if (original === undefined) return undefined;
   return sameCatalogObject(strFromU8(original), JSON.parse(strFromU8(canonical)) as CatalogObject) ? original : undefined;
+}
+
+/**
+ * `true` when `original`, the bytes a catalog object was read from, holds the same object as
+ * `object`, however it was formatted: an object nobody changed is written with those bytes
+ * (RM-04 § 9.1, "Original bytes travel with a copy"). The predicate `encodeLila` uses.
+ */
+export function sameCatalogObjectBytes(original: Uint8Array, object: CatalogObject): boolean {
+  return sameObject(original, json(canonicalCatalogObject(object))) !== undefined;
+}
+
+/**
+ * The first pair of names that would be the same file on a case-insensitive or
+ * normalisation-insensitive file system (RM-04 § 9.1, "Names that collide in a folder"): whole
+ * paths compared after `normalize('NFC').toLowerCase().normalize('NFC')`. `names` come in the
+ * canonical order of RM-04 § 2.7 (manifest, processes, catalog objects, attachments, the other kept
+ * entries), as a writer lists them; the pair is `[earlier, later]` in that order, as found. `null`
+ * when no two names collide.
+ */
+export function folderNameClash(names: Iterable<string>): readonly [string, string] | null {
+  const seen = new Map<string, string>();
+  for (const name of names) {
+    const key = name.normalize('NFC').toLowerCase().normalize('NFC');
+    const first = seen.get(key);
+    if (first !== undefined) return [first, name];
+    seen.set(key, name);
+  }
+  return null;
 }
 
 /** Entry names of a `.lila`, in the order the archive stores them. */

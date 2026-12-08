@@ -36,9 +36,12 @@ import {
   catalogObjectText,
   checkLimits,
   compareCatalogObjects,
+  folderNameClash,
   formatVersionOf,
   isCatalogType,
+  isLitter,
   newProcessId,
+  placeKeptEntries,
   processesOf,
   ProjectFormatError,
   readCatalogObject,
@@ -46,10 +49,12 @@ import {
   repeatedCatalogIds,
   repositoryManifestOf,
   sameCatalogObject,
+  sameCatalogObjectBytes,
+  survivorOf,
   version3ManifestOf,
   withProcesses,
 } from '../project/index.js';
-import type { CatalogObject, ProcessDocument, ProcessManifest } from '../project/index.js';
+import type { CatalogObject, LilaPreserved, ProcessDocument, ProcessManifest } from '../project/index.js';
 import type { ProjectDocument, ProjectProblem, ScenarioDocument, StoredRun } from '../project/index.js';
 import { isLilaPath, isMiscasedModelFile, isSymlink } from './paths.js';
 
@@ -714,7 +719,7 @@ interface PendingWrite {
    * archivos del primer proceso se MUEVEN de la raíz a `processes/<slug>/`. Va por el mismo commit
    * con rollback que las escrituras, así que un fallo a mitad de camino los devuelve a su sitio.
    */
-  readonly content: string | null;
+  readonly content: string | Uint8Array | null;
 }
 
 function randomSuffix(): string {
@@ -752,6 +757,166 @@ export interface WriteProjectOptions {
    * elija (ahí `saveAs: true` y sin `diagramOnly`).
    */
   readonly diagramOnly?: boolean;
+  /**
+   * The kept entries of the source a copy carries (RM-04 § 9.1, § 14): every one is written as a
+   * file, placed as `placeKeptEntries` places it in an archive, and every catalog object that was not
+   * changed is written with the bytes it was read from (`objects`). A write that passes `kept` is a
+   * copy: before anything touches the disk it refuses names that would collide in a folder
+   * (`LILA-NAME-CLASH`), and the files the writer owns that the copy does not write are removed from
+   * the destination (it is replaced whole); foreign files stay. `keptFromPreserved` builds it from
+   * an archive's `preserved`. A save in place passes none.
+   */
+  readonly kept?: KeptEntries;
+}
+
+/**
+ * What a copy carries besides the document (RM-04 § 14, `WriteProjectOptions.kept`, without the
+ * `baseline` of session 13). `slugs` and `models` are what the source's manifest listed, as in
+ * `LilaPreserved`: `placeKeptEntries` needs them to move an entry with its process.
+ */
+export interface KeptEntries {
+  readonly names: readonly string[];
+  /** The bytes of kept entry `name`, or `null` when the source no longer has it. */
+  readonly source: (name: string) => Promise<Uint8Array | null>;
+  /** As `LilaPreserved.objects`: entry name → the bytes a loaded catalog object was read from. */
+  readonly objects: ReadonlyMap<string, Uint8Array>;
+  readonly slugs: readonly string[];
+  readonly models?: Readonly<Record<string, string>>;
+}
+
+/** The kept entries of an archive (`readLilaFile`'s `preserved`), bytes in memory. */
+export function keptFromPreserved(preserved: LilaPreserved): KeptEntries {
+  const { entries } = preserved;
+  return {
+    names: Object.keys(entries),
+    source: async (name) => (Object.hasOwn(entries, name) ? (entries[name] as Uint8Array) : null),
+    objects: new Map(Object.entries(preserved.objects)),
+    slugs: preserved.slugs,
+    ...(preserved.models === undefined ? {} : { models: preserved.models }),
+  };
+}
+
+/** What a copy writes besides the document, worked out before the disk is touched. */
+interface CopyPlan {
+  /** Every name the copy writes, document files and kept entries, relative, in canonical order. */
+  readonly names: readonly string[];
+  /** The kept entries, as writes. */
+  readonly writes: readonly PendingWrite[];
+  /** The folders the kept entries need, from the shallowest. */
+  readonly folders: readonly string[];
+  readonly objects: ReadonlyMap<string, Uint8Array>;
+}
+
+/** Fold of RM-04 § 9.1: two names with the same key are the same file on many systems. */
+function folded(name: string): string {
+  return name.normalize('NFC').toLowerCase().normalize('NFC');
+}
+
+/**
+ * The plan of a copy of `document` with `kept` into `dir` (RM-04 § 9.1): the names the document
+ * writes in canonical order (RM-04 § 2.7, as `encodeLila` lists them), the kept entries placed by
+ * `placeKeptEntries` (`LILA-ENTRY-PATH` as in an archive), the refusal of names that collide in a
+ * folder (`LILA-NAME-CLASH`), and the bytes of every kept entry, read from the source: one the
+ * source no longer has refuses the copy. Nothing is written.
+ */
+async function planCopy(dir: string, document: ProjectDocument, kept: KeptEntries): Promise<CopyPlan> {
+  const version = formatVersionOf(document);
+  const names: string[] = [MANIFEST_FILE];
+  const layout = (prefix: string, process: Pick<ProcessDocument, 'scenarios' | 'runs'>): void => {
+    names.push(`${prefix}${MODEL_FILE}`);
+    for (const name of Object.keys(process.scenarios).sort()) names.push(`${prefix}${name}`);
+    const runs = process.runs.map((run) => `${prefix}${RUNS_DIR}/${run.id}${RUN_SUFFIX}`);
+    names.push(...runs.sort());
+  };
+  const slugs = version === 1 ? [] : processesOf(document).map((p) => p.slug);
+  if (version === 1) layout('', document);
+  else for (const process of processesOf(document)) layout(`${PROCESSES_DIR}/${process.slug}/`, process);
+  if (version === 3) {
+    for (const object of [...(document.catalog ?? [])].sort(compareCatalogObjects)) names.push(catalogObjectPath(object));
+  }
+  const written = new Set(names);
+  const placed = placeKeptEntries(kept.names, kept, { version, slugs, survivor: survivorOf(document, kept) }, (name) => written.has(name));
+  names.push(...placed.map(([target]) => target));
+  const clash = folderNameClash(names);
+  if (clash !== null) {
+    throw new ProjectFormatError(
+      'LILA-NAME-CLASH',
+      `the copy to a folder was not written: "${clash[0]}" and "${clash[1]}" would be the same file on many systems (they differ only in letter case or Unicode form). Rename or remove one of them in the source, then save again.`,
+    );
+  }
+  const writes: PendingWrite[] = [];
+  const folders = new Set<string>();
+  for (const [target, source] of placed) {
+    const bytes = await kept.source(source);
+    if (bytes === null) {
+      throw new ProjectIOError('E-CAMBIO-EXTERNO', `"${source}" ya no está en el origen de la copia; no se escribió nada.`);
+    }
+    const segments = target.split('/');
+    for (let i = 1; i < segments.length; i++) folders.add(join(dir, ...segments.slice(0, i)));
+    writes.push({ dest: join(dir, ...segments), content: bytes });
+  }
+  return { names, writes, folders: [...folders].sort((a, b) => a.length - b.length), objects: kept.objects };
+}
+
+/**
+ * The files of `dir` the writer owns (RM-04 § 9.1), relative: the process files at the root and
+ * under every `processes/<folder>/` (model, scenarios, runs, `process.json`), every
+ * `catalog/<type>/<file>.json`, and every file under the reserved directories. Regular files only,
+ * never through a symlink, never litter. Anything else is a foreign file.
+ */
+async function ownedFiles(dir: string): Promise<string[]> {
+  const owned: string[] = [];
+  const files = async (rel: string, keep: (name: string) => boolean): Promise<void> => {
+    const path = join(dir, ...rel.split('/').filter(Boolean));
+    if (rel !== '' && (await isSymlink(path))) return;
+    for (const entry of await listDir(path)) {
+      if (entry.isFile() && keep(entry.name)) owned.push(`${rel}${entry.name}`);
+    }
+  };
+  const processFiles = async (prefix: string, extra: (name: string) => boolean): Promise<void> => {
+    await files(prefix, (name) => name === MODEL_FILE || isScenarioFileName(name) || extra(name));
+    await files(`${prefix}${RUNS_DIR}/`, (name) => name.endsWith(RUN_SUFFIX) && name.length > RUN_SUFFIX.length);
+  };
+  await processFiles('', () => false);
+  if (!(await isSymlink(join(dir, PROCESSES_DIR)))) {
+    for (const folder of await listDir(join(dir, PROCESSES_DIR))) {
+      if (folder.isDirectory()) await processFiles(`${PROCESSES_DIR}/${folder.name}/`, (name) => name === 'process.json');
+    }
+  }
+  if (!(await isSymlink(join(dir, CATALOG_DIR)))) {
+    for (const type of await listDir(join(dir, CATALOG_DIR))) {
+      if (type.isDirectory()) await files(`${CATALOG_DIR}/${type.name}/`, (name) => name.endsWith(JSON_SUFFIX));
+    }
+  }
+  const tree = async (rel: string): Promise<void> => {
+    const path = join(dir, ...rel.split('/').filter(Boolean));
+    if (await isSymlink(path)) return;
+    for (const entry of await listDir(path)) {
+      if (entry.isFile()) owned.push(`${rel}${entry.name}`);
+      else if (entry.isDirectory()) await tree(`${rel}${entry.name}/`);
+    }
+  };
+  for (const reserved of RESERVED_DIRS) await tree(`${reserved}/`);
+  return owned.filter((name) => !isLitter(name));
+}
+
+function isScenarioFileName(name: string): boolean {
+  return name.endsWith(SCENARIO_SUFFIX) && name.length > SCENARIO_SUFFIX.length;
+}
+
+/**
+ * A copy replaces the destination whole (RM-04 § 9.1): a removal for every file the writer owns
+ * (`ownedFiles`) that the copy does not write — compared folded, so a file the copy writes under
+ * another letter case is never removed after being written. Foreign files are never listed.
+ */
+async function copyRemovals(dir: string, plan: CopyPlan, already: readonly PendingWrite[]): Promise<PendingWrite[]> {
+  const written = new Set(plan.names.map(folded));
+  const removed = new Set(already.map(({ dest }) => dest));
+  return (await ownedFiles(dir))
+    .filter((name) => !written.has(folded(name)))
+    .map((name) => join(dir, ...name.split('/')))
+    .filter((dest) => !removed.has(dest))
+    .map((dest) => ({ dest, content: null }));
 }
 
 /**
@@ -1086,10 +1251,12 @@ export async function writeProjectFolder(
   fsImpl: WriteProjectFsImpl = {},
 ): Promise<void> {
   const modelFile = options.modelFile ?? MODEL_FILE;
+  // A copy (RM-04 § 9.1): placed, checked for clashing names and read before the disk is touched.
+  const copy = options.kept === undefined ? null : await planCopy(dir, document, options.kept);
   await assertNotMiscasedInProject(dir, modelFile);
   // A repository (version 2) or a version 3 document, even with one process (RM-01 § 1.3).
   if (formatVersionOf(document) !== 1) {
-    await writeRepositoryFolder(dir, document, options, fsImpl);
+    await writeRepositoryFolder(dir, document, options, fsImpl, copy);
     return;
   }
   if (options.saveAs === true) {
@@ -1166,32 +1333,42 @@ export async function writeProjectFolder(
     scenarioRevisions: document.scenarioRevisions,
   };
 
+  const manifestWrite: PendingWrite = { dest: join(dir, MANIFEST_FILE), content: `${JSON.stringify(manifest, null, 2)}\n` };
   const trackedWrites: PendingWrite[] = [
     { dest: join(dir, modelFile), content: document.model.xml },
     ...(diagramOnly
       ? []
       : [
-          { dest: join(dir, MANIFEST_FILE), content: `${JSON.stringify(manifest, null, 2)}\n` },
+          manifestWrite,
           ...Object.entries(document.scenarios).map(([name, scenario]) => ({
             dest: join(dir, name),
             content: `${JSON.stringify(scenario, null, 2)}\n`,
           })),
         ]),
   ];
-  await assertNoExternalChanges(trackedWrites, options.overwrite === true);
+  const removals = copy === null ? [] : await copyRemovals(dir, copy, []);
+  await assertNoExternalChanges([...trackedWrites, ...removals], options.overwrite === true);
 
-  const writes: PendingWrite[] = [...trackedWrites, ...runWrites];
+  // A copy (RM-04 § 14, "Folder commit order"): the kept entries first, then the process files, then
+  // the removals that replace the destination whole, then the manifest.
+  const writes: PendingWrite[] =
+    copy === null
+      ? [...trackedWrites, ...runWrites]
+      : [...copy.writes, ...trackedWrites.filter((w) => w !== manifestWrite), ...runWrites, ...removals, manifestWrite];
+  const creatable = new Set([runsDir, ...(copy?.folders ?? [])]);
+  for (const folder of copy?.folders ?? []) await assertDirUsable(folder);
 
   // Preflight final: vuelve a validar TODOS los destinos (modelo, manifiesto, escenarios y
   // corridas incluidos) justo antes de tocar disco, para que ningún camino nuevo que se añada aquí
   // pueda olvidarse de la comprobación. Nada se ha escrito todavía en este punto.
-  for (const { dest } of writes) {
-    await assertValidDestination(dest, runsDir);
+  for (const { dest, content } of writes) {
+    if (content !== null) await assertValidDestination(dest, copy === null ? runsDir : creatable);
   }
 
   if (runWrites.length > 0) {
     await mkdir(runsDir, { recursive: true });
   }
+  for (const folder of copy?.folders ?? []) await mkdir(folder, { recursive: true });
 
   // Fase 1: todos los temporales. Si alguno falla, se borran los ya creados y no se renombra
   // nada — los destinos anteriores (si existían) quedan exactamente como estaban.
@@ -1217,7 +1394,7 @@ export async function writeProjectFolder(
   // Snapshot posterior a la escritura: para el próximo `writeProjectFolder` de este proceso, "lo
   // que acabamos de escribir" ya cuenta como "lo último que vimos" (solo para los archivos
   // rastreados; ver `assertNoExternalChanges`).
-  for (const { dest } of trackedWrites) {
+  for (const { dest } of [...trackedWrites, ...removals]) {
     await rememberSnapshot(dest);
   }
 }
@@ -1285,6 +1462,7 @@ async function writeRepositoryFolder(
   document: ProjectDocument,
   options: WriteProjectOptions,
   fsImpl: WriteProjectFsImpl,
+  copy: CopyPlan | null,
 ): Promise<void> {
   if ((options.modelFile ?? MODEL_FILE) !== MODEL_FILE || options.diagramOnly === true) {
     throw new ProjectIOError(
@@ -1365,11 +1543,16 @@ async function writeRepositoryFolder(
   }
 
   const catalog = version3
-    ? await catalogChanges(dir, document.catalog ?? [], creatable)
+    ? await catalogChanges(dir, document.catalog ?? [], creatable, copy?.objects)
     : { writes: [], removals: [], kept: new Set<string>() };
+  const replaced = copy === null ? [] : await copyRemovals(dir, copy, [...removals, ...catalog.removals]);
+  for (const folder of copy?.folders ?? []) {
+    await assertDirUsable(folder);
+    creatable.add(folder);
+  }
 
   await assertNoExternalChanges(
-    [...trackedWrites, ...catalog.writes, manifestWrite, ...removals, ...catalog.removals],
+    [...trackedWrites, ...catalog.writes, manifestWrite, ...removals, ...catalog.removals, ...replaced],
     options.overwrite === true,
   );
   // A new process that landed on the folder of a process deleted earlier (the writer never deletes
@@ -1395,7 +1578,18 @@ async function writeRepositoryFolder(
   // root files, still there, instead of a version 2 one pointing at folders not written yet.
   // Version 3 (RM-01 § 7): the objects go with the process files, before the manifest; the objects
   // removed go last, with the retirements.
-  const writes: PendingWrite[] = [...trackedWrites, ...runWrites, ...catalog.writes, manifestWrite, ...removals, ...catalog.removals];
+  // A copy (RM-04 § 14, "Folder commit order"): the kept entries first, and the files the copy does
+  // not write removed before the manifest, so the destination is replaced whole.
+  const writes: PendingWrite[] = [
+    ...(copy?.writes ?? []),
+    ...trackedWrites,
+    ...runWrites,
+    ...catalog.writes,
+    ...replaced,
+    manifestWrite,
+    ...removals,
+    ...catalog.removals,
+  ];
   for (const { dest, content } of writes) {
     if (content !== null) await assertValidDestination(dest, creatable);
   }
@@ -1414,7 +1608,7 @@ async function writeRepositoryFolder(
     throw error;
   }
   await commitWithRollback(dir, writes, tmpPaths, fsImpl);
-  for (const { dest } of [...trackedWrites, ...catalog.writes, manifestWrite, ...removals, ...catalog.removals]) {
+  for (const { dest } of [...trackedWrites, ...catalog.writes, manifestWrite, ...removals, ...catalog.removals, ...replaced]) {
     await rememberSnapshot(dest);
   }
   // The object files now hold exactly the document's objects, written or kept: those are the ones a
@@ -1423,7 +1617,7 @@ async function writeRepositoryFolder(
     catalogObjectFiles.add(path);
     await rememberSnapshot(path);
   }
-  for (const { dest } of catalog.removals) catalogObjectFiles.delete(dest);
+  for (const { dest } of [...catalog.removals, ...replaced]) catalogObjectFiles.delete(dest);
 }
 
 /**
@@ -1437,6 +1631,7 @@ async function catalogChanges(
   dir: string,
   objects: readonly CatalogObject[],
   creatable: Set<string>,
+  originals?: ReadonlyMap<string, Uint8Array>,
 ): Promise<{ writes: PendingWrite[]; removals: PendingWrite[]; kept: ReadonlySet<string> }> {
   const catalogDir = join(dir, CATALOG_DIR);
   const writes: PendingWrite[] = [];
@@ -1452,9 +1647,15 @@ async function catalogChanges(
     const typeDir = join(catalogDir, object.type);
     await assertDirUsable(typeDir);
     creatable.add(typeDir);
+    // A copy writes an unchanged object with the bytes it was read from (RM-04 § 9.1).
+    const read = originals?.get(catalogObjectPath(object));
+    const original = read !== undefined && sameCatalogObjectBytes(read, object) ? read : undefined;
     // Not opened when it is not a regular file: the preflight refuses that destination.
-    if ((await isRegularFile(dest)) && sameCatalogObject(await readFile(dest, 'utf8'), object)) continue;
-    writes.push({ dest, content: catalogObjectText(object) });
+    if (await isRegularFile(dest)) {
+      const current = await readFile(dest);
+      if (original !== undefined ? current.equals(original) : sameCatalogObject(current.toString('utf8'), object)) continue;
+    }
+    writes.push({ dest, content: original ?? catalogObjectText(object) });
   }
   const removals: PendingWrite[] = [];
   if (await isSymlink(catalogDir)) return { writes, removals, kept };

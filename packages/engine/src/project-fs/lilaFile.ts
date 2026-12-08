@@ -96,8 +96,10 @@ export async function readLilaBytes(file: string): Promise<Uint8Array> {
 export function asProjectIOError(error: unknown): never {
   if (error instanceof ProjectFormatError) {
     const { code, message } = CODES[error.code];
-    // An entry-path refusal names the entry and the reason (#725): the fixed text alone would not.
-    throw new ProjectIOError(code, error.code === 'LILA-ENTRY-PATH' ? `${message} ${error.message}` : message);
+    // An entry-path refusal names the entry and the reason (#725), a name clash the two names
+    // (RM-04 § 9.1): the fixed text alone would not.
+    const named = error.code === 'LILA-ENTRY-PATH' || error.code === 'LILA-NAME-CLASH';
+    throw new ProjectIOError(code, named ? `${message} ${error.message}` : message);
   }
   throw error;
 }

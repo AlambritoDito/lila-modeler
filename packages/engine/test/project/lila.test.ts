@@ -8,9 +8,20 @@ import { beforeAll, describe, expect, test } from 'vitest';
 import { parseBpmn } from '../../src/bpmn/index.js';
 import { simulate } from '../../src/index.js';
 import { ScenarioSchema } from '../../src/scenario.js';
-import { ARCHIVE_BYTES, ARCHIVE_ENTRIES, archiveSize, decodeLila, decodeLilaArchive, encodeLila, lilaEntryNames, ProjectFormatError } from '../../src/project/index.js';
+import {
+  ARCHIVE_BYTES,
+  ARCHIVE_ENTRIES,
+  archiveSize,
+  decodeLila,
+  decodeLilaArchive,
+  encodeLila,
+  folderNameClash,
+  lilaEntryNames,
+  placeKeptEntries,
+  ProjectFormatError,
+} from '../../src/project/index.js';
 import { hotelRepository } from './fixtures/hotel.js';
-import { keptSix } from './fixtures/kept-six.js';
+import { ATTACHMENT, keptSix } from './fixtures/kept-six.js';
 import type { ProjectDocument, StoredRun } from '../../src/project/index.js';
 
 /**
@@ -284,3 +295,35 @@ function storedSize(archive: Uint8Array, name: string): number {
     at += 46 + nameLength;
   }
 }
+
+describe('placeKeptEntries and folderNameClash (#815)', () => {
+  test('placeKeptEntries gives the kept entries encodeLila writes, in its order', () => {
+    const { document, preserved } = decodeLilaArchive(keptSix());
+    const placed = placeKeptEntries(Object.keys(preserved.entries), preserved, { version: 3, slugs: ['front-desk'], survivor: undefined }, () => false);
+    const order = [ATTACHMENT, 'maps/m.json', 'notes.md'];
+    expect(placed).toEqual(order.map((name) => [name, name]));
+    expect(lilaEntryNames(encodeLila(document, preserved)).slice(-order.length)).toEqual(order);
+  });
+
+  test('placeKeptEntries moves an unreadable scenario with its process on a fold, and gives way to a written name', () => {
+    const from = { slugs: [] };
+    expect(placeKeptEntries(['broken.scenario.json'], from, { version: 3, slugs: ['check-in', 'check-out'], survivor: undefined }, () => false)).toEqual([
+      ['processes/check-in/broken.scenario.json', 'broken.scenario.json'],
+    ]);
+    expect(placeKeptEntries(['broken.scenario.json'], from, { version: 1, slugs: [], survivor: undefined }, (name) => name === 'broken.scenario.json')).toEqual([]);
+    expect(() =>
+      placeKeptEntries(['processes/gone/runs/r.result.json'], { slugs: ['gone', 'kept'] }, { version: 3, slugs: ['kept'], survivor: undefined }, () => false),
+    ).toThrow(/the process "gone" is no longer in the project/);
+  });
+
+  test('folderNameClash: none for no name or one name; the first pair, as found, among three', () => {
+    expect(folderNameClash([])).toBeNull();
+    expect(folderNameClash(['maps/a.json'])).toBeNull();
+    expect(folderNameClash(['maps/a.json', 'maps/b.json'])).toBeNull();
+    expect(folderNameClash(['lila-project.json', 'maps/b.json', 'Lila-Project.json'])).toEqual(['lila-project.json', 'Lila-Project.json']);
+    expect(folderNameClash(['maps/Map-A.json', 'maps/map-a.json', 'x'])).toEqual(['maps/Map-A.json', 'maps/map-a.json']);
+    expect(folderNameClash(['maps/café.json', 'maps/café.json'])).toEqual(['maps/café.json', 'maps/café.json']);
+    // Whole paths: the same file name in two folders is no clash.
+    expect(folderNameClash(['a/x.json', 'b/x.json'])).toBeNull();
+  });
+});

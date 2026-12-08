@@ -13,13 +13,14 @@ export {
   hasProjectModel,
   isOwnSnapshot,
   isRecordableProject,
+  keptFromPreserved,
   occupiedSlugs,
   ProjectIOError,
   readProjectFolder,
   rememberSnapshot,
   writeProjectFolder,
 } from './projectIO.js';
-export type { WriteProjectFsImpl, WriteProjectOptions } from './projectIO.js';
+export type { KeptEntries, WriteProjectFsImpl, WriteProjectOptions } from './projectIO.js';
 export { readLilaFile, withLilaLock, writeLilaFile } from './lilaFile.js';
 export type { WriteLilaOptions } from './lilaFile.js';
 export { isLilaPath, isMiscasedModelFile, isSymlink } from './paths.js';

@@ -7,8 +7,22 @@ import { chmod, mkdir, mkdtemp, readFile, readdir, rename, rm, symlink, writeFil
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { hasProjectModel, isRecordableProject, ProjectIOError, readProjectFolder, writeProjectFolder, type WriteProjectFsImpl } from '../../src/project-fs/index.js';
+import { createHash } from 'node:crypto';
+import { strToU8, unzipSync, zipSync } from 'fflate';
+import {
+  hasProjectModel,
+  isRecordableProject,
+  keptFromPreserved,
+  ProjectIOError,
+  readLilaFile,
+  readProjectFolder,
+  writeProjectFolder,
+  type WriteProjectFsImpl,
+} from '../../src/project-fs/index.js';
+import { catalogObjectText, processesOf, ProjectFormatError, updateCatalogObject, withProcesses } from '../../src/project/index.js';
 import type { ProjectDocument, StoredRun } from '../../src/project/index.js';
+import { hotelLila } from '../project/fixtures/catalog-hotel.js';
+import { KEPT, keptSixEntries } from '../project/fixtures/kept-six.js';
 
 /** Ejecuta `fn`, espera que rechace, y devuelve el error capturado (o falla la prueba si no rechaza). */
 async function captureError(fn: () => Promise<unknown>): Promise<unknown> {
@@ -855,5 +869,227 @@ describe('writeProjectFolder — el .bpmn abierto es el que se guarda (LILA-072,
     expect(await isRecordableProject(dir)).toBe(false);
     await writeFile(join(dir, 'model.bpmn'), XML_MINIMO, 'utf8');
     expect(await isRecordableProject(dir)).toBe(true);
+  });
+});
+
+describe('writeProjectFolder — a copy carries the kept entries (#815, RM-04 § 9.1)', () => {
+  const sha = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex');
+  const HAND = strToU8('{"type":"role","id":"role-7k2m9q4x1pzd","name":"Reception","revision":1}\n');
+  const ROLE = 'catalog/role/role-7k2m9q4x1pzd.json';
+  const CLASH = (first: string, second: string): string =>
+    `the copy to a folder was not written: "${first}" and "${second}" would be the same file on many systems (they differ only in letter case or Unicode form). Rename or remove one of them in the source, then save again.`;
+
+  /** Every file under `root`, relative, sorted. */
+  async function tree(root: string, prefix = ''): Promise<string[]> {
+    const out: string[] = [];
+    for (const entry of await readdir(join(root, prefix), { withFileTypes: true })) {
+      if (entry.isDirectory()) out.push(...(await tree(root, `${prefix}${entry.name}/`)));
+      else out.push(`${prefix}${entry.name}`);
+    }
+    return out.sort();
+  }
+
+  /** The `.lila` of `entries` on disk, read back as the desktop reads it. */
+  async function archive(entries: Record<string, Uint8Array>): Promise<Awaited<ReturnType<typeof readLilaFile>>> {
+    const file = join(dir, 'src.lila');
+    await writeFile(file, zipSync({ ...entries }));
+    return readLilaFile(file);
+  }
+
+  /** The six-entry archive of #814 with `extra` entries (bytes) added. */
+  function six(extra: Record<string, Uint8Array> = {}): Record<string, Uint8Array> {
+    return Object.assign(keptSixEntries(), extra);
+  }
+
+  async function copy(to: string, read: Awaited<ReturnType<typeof readLilaFile>>, document = read.document, fsImpl: WriteProjectFsImpl = {}): Promise<void> {
+    await writeProjectFolder(to, document, { saveAs: true, kept: keptFromPreserved(read.preserved) }, fsImpl);
+  }
+
+  it('D1a: a .lila copied to an empty folder holds its six files, the kept ones byte for byte', async () => {
+    const entries = six();
+    const read = await archive(entries);
+    const to = join(dir, 'copy');
+    await mkdir(to);
+    await copy(to, read);
+    expect(await tree(to)).toEqual(Object.keys(entries).sort());
+    for (const name of KEPT) expect(sha(await readFile(join(to, name)))).toBe(sha(entries[name]!));
+    const back = await readProjectFolder(to);
+    expect(back.problems).toEqual([]);
+    expect(read.document.problems).toEqual([{ file: 'notes.md', message: 'not understood by this version; kept as is.' }]);
+    expect({ ...back.document, problems: [] }).toEqual({ ...read.document, problems: [] });
+  });
+
+  it('an unchanged object keeps its bytes; one changed in the session is written canonically', async () => {
+    const read = await archive(six({ [ROLE]: HAND }));
+    const to = join(dir, 'copy');
+    await mkdir(to);
+    await copy(to, read);
+    expect(Buffer.from(await readFile(join(to, ROLE))).equals(Buffer.from(HAND))).toBe(true);
+
+    const renamed = updateCatalogObject(read.document, { id: 'role-7k2m9q4x1pzd', name: 'Front desk', baseRevision: 1 });
+    const to2 = join(dir, 'copy2');
+    await mkdir(to2);
+    await copy(to2, read, renamed.document);
+    expect(await readFile(join(to2, ROLE), 'utf8')).toBe(catalogObjectText(renamed.object));
+    expect(renamed.object.revision).toBe(2);
+  });
+
+  it('refuses names that differ only in letter case, in canonical order, before touching the disk', async () => {
+    const read = await archive(six({ 'maps/map-a.json': strToU8('{"lower":1}\n'), 'maps/Map-A.json': strToU8('{"upper":1}\n') }));
+    const to = join(dir, 'copy');
+    await mkdir(to);
+    const error = await captureError(() => copy(to, read));
+    expect(error).toBeInstanceOf(ProjectFormatError);
+    expect((error as ProjectFormatError).code).toBe('LILA-NAME-CLASH');
+    expect((error as Error).message).toBe(CLASH('maps/Map-A.json', 'maps/map-a.json'));
+    expect(await readdir(to)).toEqual([]);
+  });
+
+  it('refuses names that differ only in Unicode form', async () => {
+    const composed = 'maps/café.json';
+    const decomposed = 'maps/café.json';
+    const read = await archive(six({ [composed]: strToU8('1'), [decomposed]: strToU8('2') }));
+    const to = join(dir, 'copy');
+    await mkdir(to);
+    const error = await captureError(() => copy(to, read));
+    expect((error as ProjectFormatError).code).toBe('LILA-NAME-CLASH');
+    // Byte order puts the composed form (0xC3) after the decomposed one (0x65).
+    expect((error as Error).message).toBe(CLASH(decomposed, composed));
+    expect(await readdir(to)).toEqual([]);
+  });
+
+  it('refuses a kept entry that collides with a document file, the manifest named first', async () => {
+    const read = await archive(six({ 'Lila-Project.json': strToU8('{}') }));
+    const to = join(dir, 'copy');
+    await mkdir(to);
+    const error = await captureError(() => copy(to, read));
+    expect((error as Error).message).toBe(CLASH('lila-project.json', 'Lila-Project.json'));
+    expect(await readdir(to)).toEqual([]);
+  });
+
+  it('replaces a folder of the same project whole: layout files it does not write go, foreign files stay', async () => {
+    const entries = six();
+    const read = await archive(entries);
+    const to = join(dir, 'copy');
+    await mkdir(to);
+    await copy(to, read);
+    const foreign = { 'README.md': 'readme', 'processes/front-desk/notes.txt': 'mine' };
+    for (const [name, text] of Object.entries(foreign)) await writeFile(join(to, name), text);
+    await mkdir(join(to, 'catalog/role'), { recursive: true });
+    await writeFile(join(to, 'maps/old.json'), '{}');
+    await writeFile(join(to, 'catalog/role/role-0ld0000000x1.json'), '{"type":"role","id":"role-0ld0000000x1","name":"Old","revision":1}\n');
+
+    await copy(to, read);
+    expect(await tree(to)).toEqual([...Object.keys(entries), ...Object.keys(foreign)].sort());
+    for (const [name, text] of Object.entries(foreign)) expect(await readFile(join(to, name), 'utf8')).toBe(text);
+    const back = await readProjectFolder(to);
+    expect({ ...back.document, problems: [] }).toEqual({ ...read.document, problems: [] });
+  });
+
+  it('rollback after the removals restores the removed files', async () => {
+    const read = await archive(six());
+    const to = join(dir, 'copy');
+    await mkdir(to);
+    await copy(to, read);
+    await mkdir(join(to, 'catalog/role'), { recursive: true });
+    await writeFile(join(to, 'maps/old.json'), 'old map');
+    await writeFile(join(to, 'catalog/role/role-0ld0000000x1.json'), 'old role');
+    const manifest = join(to, 'lila-project.json');
+    const fsImpl: WriteProjectFsImpl = {
+      rename: async (from, target) => {
+        if (target === manifest && from.includes('.tmp-')) throw new Error('injected failure on the manifest');
+        await rename(from, target);
+      },
+    };
+    const error = await captureError(() => copy(to, read, read.document, fsImpl));
+    expect((error as Error).message).toBe('injected failure on the manifest');
+    expect(await readFile(join(to, 'maps/old.json'), 'utf8')).toBe('old map');
+    expect(await readFile(join(to, 'catalog/role/role-0ld0000000x1.json'), 'utf8')).toBe('old role');
+    expect((await tree(to)).some((name) => name.includes('.prev-') || name.includes('.tmp-'))).toBe(false);
+  });
+
+  it('rollback after the kept entries were written leaves the destination as it was', async () => {
+    const read = await archive(six());
+    const to = join(dir, 'copy');
+    await mkdir(to);
+    const model = join(to, 'processes/front-desk/model.bpmn');
+    const fsImpl: WriteProjectFsImpl = {
+      rename: async (from, target) => {
+        if (target === model) throw new Error('injected failure on the model');
+        await rename(from, target);
+      },
+    };
+    const error = await captureError(() => copy(to, read, read.document, fsImpl));
+    expect((error as Error).message).toBe('injected failure on the model');
+    // Only the empty folders the copy created are left: no file, no `.tmp-*`, no `.prev-*`.
+    expect(await tree(to)).toEqual([]);
+  });
+
+  it('version fold: an unreadable scenario of a version 1 archive moves with its process when it becomes a repository', async () => {
+    const broken = strToU8('{ not json');
+    const read = await archive({ ...unzipSync(hotelLila(1)), 'broken.scenario.json': broken });
+    const [first] = processesOf(read.document);
+    const second = { ...first!, slug: 'check-out', name: 'Check-out', model: { ...first!.model, id: 'Process_CheckOut' } };
+    const repository = withProcesses(read.document, [first!, second], { repository: true });
+    const to = join(dir, 'copy');
+    await mkdir(to);
+    await copy(to, read, repository);
+    expect(Buffer.from(await readFile(join(to, 'processes/check-in/broken.scenario.json'))).equals(Buffer.from(broken))).toBe(true);
+    expect(await tree(to)).not.toContain('broken.scenario.json');
+  });
+
+  it('a process deleted in the session that holds an unreadable run refuses the copy, nothing written', async () => {
+    const read = await archive({ ...unzipSync(hotelLila(2)), 'processes/check-out/runs/bad.result.json': strToU8('{') });
+    const kept = processesOf(read.document).filter((p) => p.slug !== 'check-out');
+    const to = join(dir, 'copy');
+    await mkdir(to);
+    const error = await captureError(() => copy(to, read, withProcesses(read.document, kept, { repository: true })));
+    expect((error as ProjectFormatError).code).toBe('LILA-ENTRY-PATH');
+    expect((error as Error).message).toContain('the process "check-out" is no longer in the project');
+    expect(await readdir(to)).toEqual([]);
+  });
+
+  it('ids that are Object.prototype names (#762) are written with their bytes', async () => {
+    const constructorObject = strToU8('{"type":"system","id":"constructor","name":"Ctor",  "revision":1}\n');
+    const extra = {
+      'maps/constructor.json': strToU8('ctor map'),
+      'maps/__proto__.json': strToU8('proto map'),
+      constructor: strToU8('root ctor'),
+      'catalog/system/constructor.json': constructorObject,
+    };
+    const read = await archive(six(extra));
+    const to = join(dir, 'copy');
+    await mkdir(to);
+    await copy(to, read);
+    for (const [name, bytes] of Object.entries(extra)) expect(Buffer.from(await readFile(join(to, name))).equals(Buffer.from(bytes))).toBe(true);
+  });
+
+  it('the copied folder reports nothing for attachments/, maps/ and notes.md', async () => {
+    const read = await archive(six());
+    const to = join(dir, 'copy');
+    await mkdir(to);
+    await copy(to, read);
+    expect((await readProjectFolder(to)).problems).toEqual([]);
+  });
+
+  it('a source that no longer has a kept entry refuses the copy, nothing written', async () => {
+    const read = await archive(six());
+    const kept = { ...keptFromPreserved(read.preserved), source: async () => null };
+    const to = join(dir, 'copy');
+    await mkdir(to);
+    const error = await captureError(() => writeProjectFolder(to, read.document, { saveAs: true, kept }));
+    expect((error as ProjectIOError).code).toBe('E-CAMBIO-EXTERNO');
+    expect(await readdir(to)).toEqual([]);
+  });
+
+  it('a version 1 document copies its kept entries too, and in place nothing changes', async () => {
+    const read = await archive({ ...unzipSync(hotelLila(1)), 'notes.md': strToU8('note'), 'broken.scenario.json': strToU8('{') });
+    const to = join(dir, 'copy');
+    await mkdir(to);
+    await copy(to, read);
+    expect(await tree(to)).toEqual(['as-is.scenario.json', 'broken.scenario.json', 'lila-project.json', 'model.bpmn', 'notes.md']);
+    await writeFile(join(to, 'runs.txt'), 'foreign');
+    await writeProjectFolder(to, read.document, {});
+    expect(await readFile(join(to, 'notes.md'), 'utf8')).toBe('note');
   });
 });
