@@ -13,13 +13,19 @@ import { databaseName } from '../channel';
 export interface KeptStore {
   /** `false`: no `indexedDB` or no `crypto.subtle`, storage blocked, or the database did not open. */
   readonly available: boolean;
+  /** Opens the database (creating it, writing no record): `false` when it cannot be opened. */
+  ready(): Promise<boolean>;
   /**
    * Makes the store hold `preserved` for `projectId` and nothing of any other project, in one
    * transaction: another tab sees the old contents or the new ones, never a mix (#818, QA M2).
+   * `token` goes into the `meta` record of that same transaction.
    */
-  save(projectId: string, preserved: LilaPreserved): Promise<'stored' | 'failed'>;
-  /** What `save` stored for `projectId`; `null` when nothing is stored or it cannot be read. */
-  load(projectId: string): Promise<LilaPreserved | null>;
+  save(projectId: string, preserved: LilaPreserved, token: string): Promise<'stored' | 'failed'>;
+  /**
+   * What `save` stored for `projectId` with `token`; `null` when nothing is stored, it cannot be
+   * read, or it was stored by another write (another token: QA M3).
+   */
+  load(projectId: string, token: string): Promise<LilaPreserved | null>;
   /** Deletes every record. */
   clear(): Promise<void>;
 }
@@ -27,7 +33,7 @@ export interface KeptStore {
 /** `[<sha256 of project id>, 'entry' | 'object' | 'meta', <entry name, '' for meta>]`. */
 export type KeptKey = readonly [string, 'entry' | 'object' | 'meta', string];
 interface BytesValue { readonly bytes: Blob; readonly size: number }
-interface MetaValue { readonly slugs: readonly string[]; readonly models?: Readonly<Record<string, string>> }
+interface MetaValue { readonly token: string; readonly slugs: readonly string[]; readonly models?: Readonly<Record<string, string>> }
 type KeptRecord = readonly [KeptKey, BytesValue | MetaValue];
 
 /** Lowercase hex sha256 of `text` (UTF-8): the project part of every key, and of `kept.v1`. */
@@ -45,15 +51,18 @@ export function byteOrder(a: string, b: string): number {
 }
 
 /** The records of one project. */
-function recordsOf(hash: string, preserved: LilaPreserved): KeptRecord[] {
+function recordsOf(hash: string, preserved: LilaPreserved, token: string): KeptRecord[] {
   const bytes = (kind: 'entry' | 'object', all: Readonly<Record<string, Uint8Array>>): KeptRecord[] =>
     Object.entries(all).map(([name, data]) => [[hash, kind, name], { bytes: new Blob([data as Uint8Array<ArrayBuffer>]), size: data.byteLength }]);
-  const meta: MetaValue = preserved.models === undefined ? { slugs: preserved.slugs } : { slugs: preserved.slugs, models: preserved.models };
+  const meta: MetaValue = preserved.models === undefined ? { token, slugs: preserved.slugs } : { token, slugs: preserved.slugs, models: preserved.models };
   return [...bytes('entry', preserved.entries), ...bytes('object', preserved.objects), [[hash, 'meta', ''], meta]];
 }
 
-/** `LilaPreserved` from one project's records; `null` without its `meta` or with a size that does not match. */
-async function preservedOf(records: readonly KeptRecord[]): Promise<LilaPreserved | null> {
+/**
+ * `LilaPreserved` from one project's records; `null` without its `meta`, with another write's
+ * `token`, or with a size that does not match.
+ */
+async function preservedOf(records: readonly KeptRecord[], token: string): Promise<LilaPreserved | null> {
   const entries: [string, Uint8Array][] = [];
   const objects: [string, Uint8Array][] = [];
   let meta: MetaValue | null = null;
@@ -64,7 +73,7 @@ async function preservedOf(records: readonly KeptRecord[]): Promise<LilaPreserve
     if (data.byteLength !== size) return null;
     (kind === 'entry' ? entries : objects).push([name, data]);
   }
-  if (meta === null) return null;
+  if (meta === null || meta.token !== token) return null;
   // `Object.fromEntries` defines own properties, so an entry named `__proto__` stays an entry.
   return { entries: Object.fromEntries(entries), objects: Object.fromEntries(objects), slugs: [...meta.slugs], ...(meta.models === undefined ? {} : { models: meta.models }) };
 }
@@ -79,18 +88,22 @@ export class MemoryKeptStore implements KeptStore {
     return [...this.records.values()].map(([key]) => key);
   }
 
-  async save(projectId: string, preserved: LilaPreserved): Promise<'stored' | 'failed'> {
+  async ready(): Promise<boolean> {
+    return this.available;
+  }
+
+  async save(projectId: string, preserved: LilaPreserved, token: string): Promise<'stored' | 'failed'> {
     if (!this.available) return 'failed';
     const hash = await projectHash(projectId);
     this.records.clear();
-    for (const record of recordsOf(hash, preserved)) this.records.set(JSON.stringify(record[0]), record);
+    for (const record of recordsOf(hash, preserved, token)) this.records.set(JSON.stringify(record[0]), record);
     return 'stored';
   }
 
-  async load(projectId: string): Promise<LilaPreserved | null> {
+  async load(projectId: string, token: string): Promise<LilaPreserved | null> {
     if (!this.available) return null;
     const hash = await projectHash(projectId);
-    return preservedOf([...this.records.values()].filter(([key]) => key[0] === hash));
+    return preservedOf([...this.records.values()].filter(([key]) => key[0] === hash), token);
   }
 
   async clear(): Promise<void> {
@@ -144,25 +157,34 @@ export class IndexedDbKeptStore implements KeptStore {
     return IDBKeyRange.bound([hash], [hash, []]);
   }
 
-  async save(projectId: string, preserved: LilaPreserved): Promise<'stored' | 'failed'> {
+  async ready(): Promise<boolean> {
+    return await this.db !== null;
+  }
+
+  async save(projectId: string, preserved: LilaPreserved, token: string): Promise<'stored' | 'failed'> {
     const db = await this.db;
     if (db === null) return 'failed';
+    let tx: IDBTransaction | null = null;
     try {
       const hash = await projectHash(projectId);
-      const tx = db.transaction(STORE, 'readwrite');
+      tx = db.transaction(STORE, 'readwrite');
       const fin = terminada(tx);
+      // Rejections of `fin` after a synchronous throw below are handled by the abort.
+      fin.catch(() => undefined);
       const store = tx.objectStore(STORE);
       store.clear();
-      for (const [key, value] of recordsOf(hash, preserved)) store.put(value, [...key]);
+      for (const [key, value] of recordsOf(hash, preserved, token)) store.put(value, [...key]);
       await fin;
       return 'stored';
     } catch (error) {
+      // A `put` that throws (not one that fails later) would otherwise let the `clear` commit.
+      try { tx?.abort(); } catch { /* already finished */ }
       console.warn('[lila] the kept entries could not be stored in IndexedDB', error);
       return 'failed';
     }
   }
 
-  async load(projectId: string): Promise<LilaPreserved | null> {
+  async load(projectId: string, token: string): Promise<LilaPreserved | null> {
     const db = await this.db;
     if (db === null) return null;
     try {
@@ -174,7 +196,7 @@ export class IndexedDbKeptStore implements KeptStore {
       const values = store.getAll(IndexedDbKeptStore.range(hash));
       await fin;
       const records = (keys.result as unknown as KeptKey[]).map((key, i): KeptRecord => [key, values.result[i] as BytesValue | MetaValue]);
-      return await preservedOf(records);
+      return await preservedOf(records, token);
     } catch {
       return null;
     }

@@ -509,7 +509,7 @@ process a path the renderer chose, or push the bytes through IPC.
 - **The IndexedDB byte store:** database `lila-kept-entries`, version 1, one object store `entries`
   keyed by `[<sha256 of project id>, <'entry' | 'object'>, <entry name>]`, value
   `{ bytes: Blob, size: number }`, plus one record keyed `[<sha256 of project id>, 'meta', '']`
-  whose value is `{ slugs, models }`. It holds **the whole of `LilaPreserved`** for the mirrored
+  whose value is `{ token, slugs, models }`. It holds **the whole of `LilaPreserved`** for the mirrored
   project — `entries`, `objects`, `slugs` and `models` — not only attachments: after a reload, a
   Save that had the attachments but not `maps/` or an unreadable scenario would still destroy them,
   and without `slugs` and `models` `placeKept` could neither refuse deleting a process that holds
@@ -522,8 +522,13 @@ process a path the renderer chose, or push the bytes through IPC.
   tab, last writer wins; the byte store is the same. Entries of other projects are deleted when the
   mirror is replaced by another repository, that is, when a save writes another project to it.
   `kept.v1` (the names of what the mirrored project kept, beside `lila.project.v1`) is written at
-  the same moment. After a reload whose kept entries did not all come back, a Save writes neither
-  the store nor `kept.v1`, so a later reload can still read them. Two tabs, or two
+  the same moment, first, with a `token` new on every write; the same `token` goes into the `meta`
+  record, in the transaction that writes the bytes. After a reload, what the store holds is used
+  only when its `meta` token equals `kept.v1`'s: otherwise (a write that failed or never committed
+  left another write's records) nothing of it is used and everything `kept.v1` names is missing.
+  After a reload whose kept entries did not all come back, a Save writes neither the store nor
+  `kept.v1`, so a later reload can still read them, until the file is opened again, another
+  project is saved, or the user accepts saving without them. Two tabs, or two
   copies of one project, therefore share one store and can replace each other's kept entries, as
   they replace each other's document today. That is accepted.
 - **A Save that cannot have the kept entries is not silent.** After a reload, if the mirror holds

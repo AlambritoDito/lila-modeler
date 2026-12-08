@@ -101,6 +101,14 @@ export function conservadasListas(id: string): Promise<Faltantes> {
   return cargas.get(id) ?? Promise.resolve(COMPLETAS);
 }
 
+/**
+ * #819: the user accepted saving `id` without what `conservadasListas` listed. Nothing is
+ * missing any more, so the next save writes the byte store and `kept.v1` from memory.
+ */
+export function aceptarFaltantes(id: string): void {
+  cargas.delete(id);
+}
+
 /** What `encodeProject` passes for `id`. */
 export function conservadasDe(id: string): LilaPreserved | undefined {
   return conservadas.get(id);

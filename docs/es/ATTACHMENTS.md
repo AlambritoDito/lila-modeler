@@ -539,7 +539,7 @@ bytes por IPC.
 - **El almacén de bytes en IndexedDB:** base de datos `lila-kept-entries`, versión 1, un almacén
   de objetos `entries` con clave `[<sha256 del id de proyecto>, <'entry' | 'object'>, <nombre de
   entrada>]`, valor `{ bytes: Blob, size: number }`, más un registro con clave
-  `[<sha256 del id de proyecto>, 'meta', '']` cuyo valor es `{ slugs, models }`. Contiene **todo
+  `[<sha256 del id de proyecto>, 'meta', '']` cuyo valor es `{ token, slugs, models }`. Contiene **todo
   `LilaPreserved`** del proyecto del espejo — `entries`, `objects`, `slugs` y `models` — y no solo los
   adjuntos: tras recargar, un Guardar que tuviera los adjuntos pero no `maps/` ni un escenario
   ilegible los seguiría destruyendo, y sin `slugs` ni `models` `placeKept` no podría ni rechazar
@@ -552,9 +552,14 @@ bytes por IPC.
   todas las pestañas, y gana el último que escribe; el almacén de bytes es igual. Las entradas de
   otros proyectos se borran cuando el espejo se sustituye por otro repositorio, es decir, cuando un
   guardado escribe otro proyecto en él. `kept.v1` (los nombres de lo que conservó el proyecto del
-  espejo, junto a `lila.project.v1`) se escribe en ese mismo momento. Tras una recarga en la que no
-  volvieron todas sus entradas conservadas, un Guardar no escribe ni el almacén ni `kept.v1`, para
-  que una recarga posterior aún pueda leerlas. Dos pestañas, o dos copias de un mismo proyecto, comparten por
+  espejo, junto a `lila.project.v1`) se escribe en ese mismo momento, antes, con un `token` nuevo en
+  cada escritura; el mismo `token` va en el registro `meta`, en la transacción que escribe los
+  bytes. Tras una recarga, lo que tiene el almacén solo se usa si el token de su `meta` es el de
+  `kept.v1`: si no (una escritura que falló o no llegó a confirmarse dejó registros de otra), no se
+  usa nada de él y falta todo lo que nombra `kept.v1`. Tras una recarga en la que no volvieron
+  todas sus entradas conservadas, un Guardar no escribe ni el almacén ni `kept.v1`, para que una
+  recarga posterior aún pueda leerlas, hasta que se vuelve a abrir el archivo, se guarda otro
+  proyecto o el usuario acepta guardar sin ellas. Dos pestañas, o dos copias de un mismo proyecto, comparten por
   tanto un almacén y pueden sustituirse las entradas conservadas, como hoy se sustituyen el
   documento. Eso se acepta.
 - **Un Guardar que no puede tener las entradas conservadas no es silencioso.** Tras recargar, si
