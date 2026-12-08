@@ -399,6 +399,14 @@ describe('kept entries over the same archive, and the archive limits (#814)', ()
     expect(asIO('LILA-NAME-CLASH')).toMatchObject({ code: 'E-NOMBRE-DUPLICADO', message: expect.stringMatching(/^La copia a la carpeta no se escribió/) });
   });
 
+  it('a name clash keeps the engine text, which names the two entries (#815)', () => {
+    const text = 'the copy to a folder was not written: "maps/Map-A.json" and "maps/map-a.json" would be the same file';
+    expect(() => asProjectIOError(new ProjectFormatError('LILA-NAME-CLASH', text))).toThrow(
+      expect.objectContaining({ code: 'E-NOMBRE-DUPLICADO', message: expect.stringMatching(new RegExp(`\\. ${text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`)) }),
+    );
+    expect(() => asProjectIOError(new ProjectFormatError('LILA-ARCHIVE-LIMIT', 'english'))).toThrow(expect.objectContaining({ message: expect.not.stringContaining('english') }));
+  });
+
   it('decodes what the six-entry fixture holds (sanity)', () => {
     expect(Object.keys(decodeLilaArchive(keptSix()).preserved.entries).sort()).toEqual([...KEPT].sort());
   });
