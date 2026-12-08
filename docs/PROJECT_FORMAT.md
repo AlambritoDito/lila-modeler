@@ -320,9 +320,10 @@ IPC boundary (`structuredClone`) and goes into the browser's `localStorage` mirr
   scenarios and runs it excluded. Litter is never one, and a symlink among them is excluded and
   reported, never followed. **A folder's other foreign files** (a `README.md`, `.git/`, a root
   `notes.md`) are not carried into a `.lila` and not copied to another folder: they stay where they
-  are, untouched. Something under the layout that a copy cannot carry (a folder or file that
-  cannot be read, a file name holding `\`) is reported on opening, and a copy is refused
-  (`LILA-ENTRY-PATH`) rather than leave it out; a save in place leaves it alone. From a `.lila`,
+  are, untouched. A folder under the layout that cannot be listed, or a file name holding
+  `\`, is reported on opening, and a copy is refused (`LILA-ENTRY-PATH`) rather than leave it out;
+  a file that cannot be read is refused when a copy reaches it (`E-CAMBIO-EXTERNO`), and so is an
+  entry that changes while a copy reads it. A save in place leaves them alone. From a `.lila`,
   every kept entry becomes a file, one this build does not understand included; but files under a
   `catalog/` folder that is not a type name, or under a `processes/<slug>/` the manifest does not
   list, are neither kept entries nor foreign files of a folder yet, so they do not come back from a

@@ -27,7 +27,7 @@
  * rewritten or deleted (RM-01 § 1.4).
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { createWriteStream, type Dirent } from 'node:fs';
+import { createWriteStream, type BigIntStats, type Dirent } from 'node:fs';
 import { access, constants, lstat, mkdir, open, rmdir, readFile, readdir, rename, stat, unlink, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
@@ -492,9 +492,11 @@ export interface KeptEntry {
 export interface FolderKept {
   readonly entries: readonly KeptEntry[];
   /**
-   * What is under the layout but no copy can carry, each reported in `problems` on open: a folder or
-   * file that could not be read, a file name holding `\\`. A copy refuses while there is one, rather
-   * than leave it behind (`keptFromFolder`, `preservedFromFolder`); a save in place leaves it alone.
+   * What is under the layout but no copy can carry, each reported in `problems` on open: a folder that
+   * could not be listed, a file name holding `\\`. A copy refuses while there is one, rather than leave
+   * it behind (`keptFromFolder`, `preservedFromFolder`); a save in place leaves it alone. A file that
+   * cannot be read is not checked here (it would triple the cost of the listing): a copy refuses it
+   * when it reaches it (`E-CAMBIO-EXTERNO`).
    */
   readonly uncarried: readonly string[];
   readonly objects: ReadonlyMap<string, Uint8Array>;
@@ -889,13 +891,22 @@ async function writeTemp(tmp: string, content: string | Uint8Array | { readonly 
     await writeFile(tmp, content, 'utf8');
     return;
   }
-  const { handle, size } = await openChecked(content.copyFrom);
+  const entry = content.copyFrom;
+  const { handle, info } = await openChecked(entry);
   try {
-    // A small entry in one read (cheaper for thousands of them); a large one streamed.
-    if (size <= STREAM_FROM) await writeFile(tmp, await handle.readFile().catch(() => Promise.reject(changedInSource(content.copyFrom.name))), { flag: 'wx' });
-    else await pipeline(handle.createReadStream({ autoClose: false }), createWriteStream(tmp, { flags: 'wx' }));
+    // A small entry in one read (cheaper for thousands of them); a large one streamed. Either way the
+    // temporary file is kept only if the source did not change while it was read.
+    if (info.size <= STREAM_FROM) {
+      const bytes = await readOpened(entry, handle, info.size);
+      await assertUnchangedSinceOpen(entry, handle, info, bytes.length);
+      await writeFile(tmp, bytes, { flag: 'wx' });
+    } else {
+      const out = createWriteStream(tmp, { flags: 'wx' });
+      await pipeline(handle.createReadStream({ autoClose: false }), out);
+      await assertUnchangedSinceOpen(entry, handle, info, out.bytesWritten);
+    }
   } catch (error) {
-    if ((error as { syscall?: unknown }).syscall === 'read') throw changedInSource(content.copyFrom.name);
+    if ((error as { syscall?: unknown }).syscall === 'read') throw changedInSource(entry.name);
     throw error;
   } finally {
     await handle.close();
@@ -1073,13 +1084,19 @@ function changedInSource(name: string): ProjectIOError {
  * on the way swapped for a symlink cannot bring bytes from outside the project either. Gone or
  * unreadable since the check is `E-CAMBIO-EXTERNO` too.
  */
-async function openChecked(entry: CheckedEntry): Promise<{ handle: FileHandle; size: bigint }> {
+async function openChecked(entry: CheckedEntry): Promise<{ handle: FileHandle; info: BigIntStats }> {
   let handle: FileHandle;
   try {
     handle = await open(entry.path, constants.O_RDONLY | O_NOFOLLOW);
   } catch (error) {
-    if ((error as { code?: unknown }).code === 'ELOOP') {
+    const code = (error as { code?: unknown }).code;
+    if (code === 'ELOOP') {
       throw new ProjectIOError('E-SYMLINK', `"${entry.name}" es un symlink; no se sigue para no salir de la carpeta autorizada.`);
+    }
+    // A file that cannot be read is found here, when a copy reaches it, not on opening the folder
+    // (checking every kept entry for that on opening would triple the cost of the listing).
+    if (code === 'EACCES' || code === 'EPERM') {
+      throw new ProjectIOError('E-CAMBIO-EXTERNO', `"${entry.name}" no se pudo leer en el origen de la copia (${String(code)}); no se escribió nada.`);
     }
     throw changedInSource(entry.name);
   }
@@ -1088,16 +1105,47 @@ async function openChecked(entry: CheckedEntry): Promise<{ handle: FileHandle; s
     await handle.close();
     throw changedInSource(entry.name);
   }
-  return { handle, size: info.size };
+  return { handle, info };
+}
+
+/**
+ * The bytes of the open file `handle`, opened at `size` bytes: read into a buffer one byte larger,
+ * so a file that grew shows as more bytes than `size` (`assertUnchangedSinceOpen` refuses it).
+ * Without `FileHandle.readFile`, which would `fstat` once more. A failed read is `E-CAMBIO-EXTERNO`.
+ */
+async function readOpened(entry: CheckedEntry, handle: FileHandle, size: bigint): Promise<Buffer> {
+  const buffer = Buffer.allocUnsafe(Number(size) + 1);
+  let taken = 0;
+  try {
+    for (;;) {
+      const { bytesRead } = await handle.read(buffer, taken, buffer.length - taken, taken);
+      taken += bytesRead;
+      if (bytesRead === 0 || taken === buffer.length) break;
+    }
+  } catch {
+    throw changedInSource(entry.name);
+  }
+  return buffer.subarray(0, taken);
+}
+
+/**
+ * `E-CAMBIO-EXTERNO` unless the open file `handle` is still as it was opened (`info`) once its bytes
+ * were taken: the same size, modification and change times (nanoseconds), and `taken` bytes, all
+ * of them. A file truncated, grown or rewritten in place during the copy is never written torn.
+ */
+async function assertUnchangedSinceOpen(entry: CheckedEntry, handle: FileHandle, info: BigIntStats, taken: number): Promise<void> {
+  const now = await handle.stat({ bigint: true }).catch(() => null);
+  const same = now !== null && now.size === info.size && now.mtimeNs === info.mtimeNs && now.ctimeNs === info.ctimeNs;
+  if (!same || BigInt(taken) !== info.size) throw changedInSource(entry.name);
 }
 
 /** The bytes of the checked file `entry` (`openChecked`); a failed read is `E-CAMBIO-EXTERNO`. */
 async function readChecked(entry: CheckedEntry): Promise<Uint8Array> {
-  const { handle } = await openChecked(entry);
+  const { handle, info } = await openChecked(entry);
   try {
-    return asBytes(await handle.readFile());
-  } catch {
-    throw changedInSource(entry.name);
+    const bytes = await readOpened(entry, handle, info.size);
+    await assertUnchangedSinceOpen(entry, handle, info, bytes.length);
+    return asBytes(bytes);
   } finally {
     await handle.close();
   }

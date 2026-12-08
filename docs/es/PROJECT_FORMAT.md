@@ -334,10 +334,11 @@ ninguno de los dos lleva bytes con honestidad. La regla es la de [adjuntos](ATTA
   catálogo, escenarios y corridas que excluyó. La basura nunca es una de ellas, y un symlink entre
   ellas se excluye y se avisa, nunca se sigue. **Los demás archivos ajenos de una carpeta** (un
   `README.md`, `.git/`, un `notes.md` en la raíz) no se llevan a un `.lila` ni se copian a otra
-  carpeta: se quedan donde están, sin tocar. Lo que hay en la disposición y ninguna copia puede
-  llevar (una carpeta o un archivo que no se puede leer, un nombre de archivo con `\`) se avisa al
-  abrir, y una copia se rechaza (`LILA-ENTRY-PATH`) en vez de dejarlo fuera; un guardado en el
-  sitio lo deja en paz. Desde un `.lila`, cada entrada conservada pasa a ser un archivo, incluida
+  carpeta: se quedan donde están, sin tocar. Una carpeta de la disposición que no se puede listar, o
+  un nombre de archivo con `\`, se avisa al abrir, y una copia se rechaza (`LILA-ENTRY-PATH`) en vez
+  de dejarlo fuera; un archivo que no se puede leer se rechaza cuando una copia llega a él
+  (`E-CAMBIO-EXTERNO`), igual que una entrada que cambia mientras una copia la lee. Un guardado en
+  el sitio los deja en paz. Desde un `.lila`, cada entrada conservada pasa a ser un archivo, incluida
   una que esta versión no entiende; pero los archivos bajo una carpeta de `catalog/` que no es un
   nombre de tipo, o bajo un `processes/<slug>/` que el manifiesto no lista, todavía no son ni
   entradas conservadas ni archivos ajenos de una carpeta, así que no vuelven de una carpeta a un

@@ -3,7 +3,7 @@
  * permite que sea puro. Una de las carpetas lleva espacios y tilde a propósito (OP-08, "rutas con
  * espacios/tildes" del ticket).
  */
-import { chmod, mkdir, mkdtemp, open, readFile, readdir, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { appendFile, chmod, mkdir, mkdtemp, open, readFile, readdir, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -1586,6 +1586,87 @@ describe("a folder's kept entries (#816, RM-04 § 9.1, § 14)", () => {
       await writeFile(join(src, 'processes/front-desk/model.bpmn'), `${BPMN}<!-- edited elsewhere -->`);
       await listKeptEntries(src);
       expect(((await captureError(() => writeProjectFolder(src, document, {}))) as ProjectIOError).code).toBe('E-CAMBIO-EXTERNO');
+    });
+
+    describe('round 3: an entry that changes while it is read is refused, never written torn', () => {
+      /** Runs `change` once, right before the first read of `victim` (through the mocked `open`). */
+      async function changeOnFirstRead<T>(victim: string, change: () => Promise<void>, work: () => Promise<T>): Promise<T> {
+        const real = (await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises')).open;
+        vi.mocked(open).mockImplementation(async (path, ...rest) => {
+          const handle = await real(path, ...rest);
+          if (path === victim) {
+            const read = handle.read.bind(handle) as (...args: unknown[]) => Promise<unknown>;
+            let done = false;
+            (handle as unknown as { read: unknown }).read = async (...args: unknown[]) => {
+              if (!done) {
+                done = true;
+                await change();
+              }
+              return read(...args);
+            };
+          }
+          return handle;
+        });
+        try {
+          return await work();
+        } finally {
+          vi.mocked(open).mockImplementation(real);
+        }
+      }
+
+      async function copyChanging(src: string, victim: string, change: () => Promise<void>): Promise<{ error: unknown; to: string }> {
+        const { document, kept } = await readProjectFolder(src);
+        const to = join(dir, 'copy');
+        await mkdir(to);
+        const error = await changeOnFirstRead(victim, change, () =>
+          captureError(() => writeProjectFolder(to, document, { saveAs: true, kept: keptFromFolder(src, kept) })),
+        );
+        return { error, to };
+      }
+
+      it('folder → folder, read in one go: rewritten in place with the same length → E-CAMBIO-EXTERNO, nothing written', async () => {
+        const src = await put(join(dir, 'src'), d12({ 'maps/m.json': strToU8('{"a":1}') }));
+        const victim = join(src, 'maps/m.json');
+        const { error, to } = await copyChanging(src, victim, () => writeFile(victim, '{"b":2}'));
+        expect((error as ProjectIOError).code).toBe('E-CAMBIO-EXTERNO');
+        expect((error as Error).message).toContain('"maps/m.json"');
+        expect(await readdir(to)).toEqual([]);
+      });
+
+      it('folder → folder, streamed (over 8 MiB): grown while it is streamed → E-CAMBIO-EXTERNO, no temporary file left', async () => {
+        const src = await put(join(dir, 'src'), d12());
+        const victim = join(src, 'attachments/big.pdf');
+        await writeFile(victim, Buffer.alloc(9 * 1024 * 1024, 0x61));
+        const { error, to } = await copyChanging(src, victim, () => appendFile(victim, 'more'));
+        expect((error as ProjectIOError).code).toBe('E-CAMBIO-EXTERNO');
+        expect(await readdir(to)).toEqual([]);
+      });
+
+      it('folder → .lila: truncated while it is read → E-CAMBIO-EXTERNO', async () => {
+        const src = await put(join(dir, 'src'), d12({ 'maps/m.json': strToU8('{"a":1}') }));
+        const victim = join(src, 'maps/m.json');
+        const { document, kept } = await readProjectFolder(src);
+        const error = await changeOnFirstRead(victim, () => writeFile(victim, '{'), () => captureError(() => preservedFromFolder(src, kept, document)));
+        expect((error as ProjectIOError).code).toBe('E-CAMBIO-EXTERNO');
+      });
+
+      it.skipIf(asRoot)('a kept file that cannot be read refuses the copy when it is reached, saying so', async () => {
+        const src = await put(join(dir, 'src'), d12());
+        const read = await readProjectFolder(src);
+        await chmod(join(src, 'maps/m.json'), 0o000);
+        try {
+          const to = join(dir, 'copy');
+          await mkdir(to);
+          const error = (await captureError(() => writeProjectFolder(to, read.document, { saveAs: true, kept: keptFromFolder(src, read.kept) }))) as ProjectIOError;
+          expect(error.code).toBe('E-CAMBIO-EXTERNO');
+          expect(error.message).toMatch(/^"maps\/m\.json" no se pudo leer en el origen de la copia/);
+          expect(await readdir(to)).toEqual([]);
+          const lila = (await captureError(() => preservedFromFolder(src, read.kept, read.document))) as ProjectIOError;
+          expect(lila.message).toMatch(/no se pudo leer/);
+        } finally {
+          await chmod(join(src, 'maps/m.json'), 0o644);
+        }
+      });
     });
 
     it('a file name with a backslash is reported on open, and a copy refuses in plain English', async () => {
