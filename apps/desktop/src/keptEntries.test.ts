@@ -12,6 +12,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { encodeLila, readLilaPreserved, type ProjectDocument } from '@lila-modeler/engine/project';
 import { readLilaFile } from '@lila-modeler/engine/project-fs';
 import {
+  CopySourceError,
+  copySourceMessage,
   projectHash,
   readProjectKeeping,
   restoreSource,
@@ -271,6 +273,89 @@ describe('every copy direction carries the kept entries (#817, RM-04 § 9.1)', (
       value instanceof Uint8Array || (typeof value === 'object' && value !== null && Object.values(value).some(bytesIn));
     expect(bytesIn(reply)).toBe(false);
     expect(sources.get('qa-project')).toMatchObject({ kind: 'folder', path: fsrc });
+  });
+});
+
+describe('a copy the source folder refuses (#816 round 2, #817)', () => {
+  const ODD = 'maps/a\\b.json'; // A name with `\`: a folder holds it, no copy can carry it.
+  let fsrc: string;
+  /** An earlier save of the same project, in each kind of destination. */
+  let oldFolder: string;
+  let oldLila: string;
+
+  beforeEach(async () => {
+    fsrc = join(dir, 'fsrc');
+    await writeFolder(fsrc, sixEntries());
+    oldFolder = join(dir, 'old');
+    await writeFolder(oldFolder, { ...sixEntries(), 'maps/old.json': strToU8('{"old":true}') });
+    oldLila = join(dir, 'old.lila');
+    await writeFile(oldLila, zipSync({ ...sixEntries(), 'maps/old.json': strToU8('{"old":true}') }));
+  });
+
+  async function refusal(write: Promise<void>): Promise<CopySourceError> {
+    const error: unknown = await write.then(() => null, (e: unknown) => e);
+    expect(error).toBeInstanceOf(CopySourceError);
+    return error as CopySourceError;
+  }
+
+  it('an entry no copy can carry: both directions refused with E-ENTRY-PATH, named in EN and ES, destinations untouched', async () => {
+    await writeFile(join(fsrc, ODD), '{}');
+    const { document, problems } = await readProjectKeeping(sources, fsrc);
+    expect(problems.map((p) => p.file)).toContain(ODD);
+    const folderBefore = await folderHashes(oldFolder);
+    const lilaBefore = await readFile(oldLila);
+
+    const toFolder = await refusal(writeProjectKeeping(sources, oldFolder, document, { saveAs: true, overwrite: true }));
+    const toLila = await refusal(writeProjectKeeping(sources, oldLila, document, { saveAs: true, overwrite: true }));
+    for (const error of [toFolder, toLila]) {
+      expect({ reason: error.reason, code: error.code, entry: error.entry, source: error.source }).toEqual({ reason: 'uncarried', code: 'E-ENTRY-PATH', entry: ODD, source: fsrc });
+      expect(copySourceMessage(desktopStrings('en'), error)).toBe(
+        `The copy was not saved: "${ODD}" in ${fsrc} could not be read, or its name cannot be copied (see the problems shown when the project was opened). Nothing was written. Fix or rename it there, then save again.`,
+      );
+      expect(copySourceMessage(desktopStrings('es'), error)).toBe(
+        `La copia no se guardó: "${ODD}", en ${fsrc}, no se pudo leer o su nombre no se puede copiar (mira los problemas que se mostraron al abrir el proyecto). No se escribió nada. Corrígelo o cámbiale el nombre allí y vuelve a guardar.`,
+      );
+    }
+    expect(await folderHashes(oldFolder)).toEqual(folderBefore);
+    expect(Buffer.from(await readFile(oldLila)).equals(lilaBefore)).toBe(true);
+    // Refused copies leave the source registered: a save in place still works and keeps the file.
+    expect(sources.get('qa-project')).toMatchObject({ kind: 'folder', path: fsrc });
+    await writeProjectKeeping(sources, fsrc, document, {});
+    expect(await readFile(join(fsrc, ODD), 'utf8')).toBe('{}');
+  });
+
+  it('a source that changed since it was listed: E-CAMBIO-ORIGEN naming the entry and the source, destinations untouched', async () => {
+    const { document } = await readProjectKeeping(sources, fsrc);
+    // The folder can no longer be read (broken manifest), so the listing from the open is used;
+    // one of its entries is gone.
+    await writeFile(join(fsrc, 'lila-project.json'), '{');
+    await rm(join(fsrc, 'maps', 'm.json'));
+    const folderBefore = await folderHashes(oldFolder);
+    const lilaBefore = await readFile(oldLila);
+    const fresh = join(dir, 'fresh');
+    await mkdir(fresh);
+
+    for (const target of [oldFolder, oldLila, fresh, join(dir, 'fresh.lila')]) {
+      const error = await refusal(writeProjectKeeping(sources, target, document, { saveAs: true, overwrite: true }));
+      expect({ reason: error.reason, code: error.code, entry: error.entry }).toEqual({ reason: 'changed', code: 'E-CAMBIO-ORIGEN', entry: 'maps/m.json' });
+      expect(copySourceMessage(desktopStrings('en'), error)).toBe(
+        `The copy was not saved: "maps/m.json" changed or disappeared in ${fsrc}, where the project was opened from, while it was being copied. Nothing was written. Check that folder, then save again.`,
+      );
+      expect(copySourceMessage(desktopStrings('es'), error)).toBe(
+        `La copia no se guardó: "maps/m.json" cambió o desapareció en ${fsrc}, de donde se abrió el proyecto, mientras se copiaba. No se escribió nada. Revisa esa carpeta y vuelve a guardar.`,
+      );
+    }
+    expect(await folderHashes(oldFolder)).toEqual(folderBefore);
+    expect(Buffer.from(await readFile(oldLila)).equals(lilaBefore)).toBe(true);
+    expect(await readdir(fresh)).toEqual([]);
+    expect(await readdir(dir)).not.toContain('fresh.lila');
+  });
+
+  it('a refusal about the destination is not taken for the source\'s', async () => {
+    const { document } = await readProjectKeeping(sources, fsrc);
+    const other = join(dir, 'other.lila');
+    await writeFile(other, zipSync(sixEntries('other-project')));
+    await expect(writeProjectKeeping(sources, other, document, { saveAs: true })).rejects.toMatchObject({ code: 'E-CARPETA-OCUPADA' });
   });
 });
 

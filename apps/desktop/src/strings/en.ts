@@ -134,4 +134,13 @@ export const en = {
     perdido: (ruta: string) =>
       `The restored work came from ${ruta}, which is no longer there or is now another project. The restored copy holds the document only: files the original kept beside it (attachments, maps, entries this version does not read) are not included.`,
   },
+  /** #817: a copy refused because of the folder the project was opened from (`keptEntries.ts`, `CopySourceError`). */
+  copiaOrigen: {
+    noCopiable: (entrada: string, origen: string) =>
+      `The copy was not saved: "${entrada}" in ${origen} could not be read, or its name cannot be copied (see the problems shown when the project was opened). Nothing was written. Fix or rename it there, then save again.`,
+    cambiado: (entrada: string, origen: string) =>
+      `The copy was not saved: "${entrada}" changed or disappeared in ${origen}, where the project was opened from, while it was being copied. Nothing was written. Check that folder, then save again.`,
+    symlink: (entrada: string, origen: string) =>
+      `The copy was not saved: "${entrada}" in ${origen} is a symbolic link or goes through one, and Lila does not follow links. Nothing was written. Put the file itself there, then save again.`,
+  },
 } as const;

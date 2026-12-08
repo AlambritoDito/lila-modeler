@@ -17,12 +17,13 @@
  */
 import { createHash } from 'node:crypto';
 import { readFile, realpath } from 'node:fs/promises';
-import { readLilaPreserved, type LilaPreserved, type ProjectDocument } from '@lila-modeler/engine/project';
+import { ProjectFormatError, readLilaPreserved, type LilaPreserved, type ProjectDocument } from '@lila-modeler/engine/project';
 import {
   isLilaPath,
   keptFromFolder,
   keptFromPreserved,
   preservedFromFolder,
+  ProjectIOError,
   readLilaFile,
   readProjectFolder,
   writeLilaFile,
@@ -31,6 +32,7 @@ import {
   type ProjectFolderReply,
   type WriteLilaOptions,
 } from '@lila-modeler/engine/project-fs';
+import type { Strings } from './strings/index.js';
 
 /** The container a project was last read from or written to, and what it keeps beside the document. */
 export type Source =
@@ -92,10 +94,22 @@ export async function writeProjectKeeping(
 ): Promise<void> {
   const source = registry.get(document.id);
   const copy = source !== undefined && source.path !== dir && options.diagramOnly !== true ? source : undefined;
+  const folderKept = copy?.kind === 'folder' ? await freshKept(copy) : undefined;
+  try {
+    if (isLilaPath(dir)) {
+      const preserved =
+        copy === undefined ? undefined : copy.kind === 'lila' ? copy.preserved : await preservedFromFolder(copy.path, folderKept ?? copy.kept, document);
+      await writeLilaFile(dir, document, preserved === undefined ? options : { ...options, preserved });
+    } else {
+      const kept =
+        copy === undefined ? undefined : copy.kind === 'lila' ? keptFromPreserved(copy.preserved) : keptFromFolder(copy.path, folderKept ?? copy.kept);
+      await writeProjectFolder(dir, document, kept === undefined ? options : { ...options, kept });
+    }
+  } catch (error) {
+    // `keptFromFolder` throws and `preservedFromFolder` rejects before anything is written.
+    throw copy?.kind === 'folder' ? asCopySourceError(error, copy.path, folderKept ?? copy.kept) : error;
+  }
   if (isLilaPath(dir)) {
-    const preserved =
-      copy === undefined ? undefined : copy.kind === 'lila' ? copy.preserved : await preservedFromFolder(copy.path, await freshKept(copy), document);
-    await writeLilaFile(dir, document, preserved === undefined ? options : { ...options, preserved });
     let written: ReturnType<typeof readLilaPreserved> | null = null;
     try {
       written = readLilaPreserved(new Uint8Array(await readFile(dir)));
@@ -106,9 +120,6 @@ export async function writeProjectKeeping(
     else registry.delete(document.id);
     return;
   }
-  const kept =
-    copy === undefined ? undefined : copy.kind === 'lila' ? keptFromPreserved(copy.preserved) : keptFromFolder(copy.path, await freshKept(copy));
-  await writeProjectFolder(dir, document, kept === undefined ? options : { ...options, kept });
   if (options.diagramOnly === true) return;
   let written: Awaited<ReturnType<typeof readProjectFolder>> | null = null;
   try {
@@ -118,6 +129,60 @@ export async function writeProjectKeeping(
   }
   if (written?.document.id === document.id) registry.set(document.id, { kind: 'folder', path: dir, kept: written.kept });
   else registry.delete(document.id);
+}
+
+/**
+ * A copy from a source folder refused because of the source, not the destination (#816's refusals,
+ * RM-04 § 9.1): an entry the folder holds that no copy can carry (`uncarried`, an unreadable file or
+ * folder, a name with `\`), an entry that changed or vanished since it was checked, or one that is
+ * a symlink. Nothing was written. `code` is what reaches the renderer before the localized text
+ * (`copySourceMessage`).
+ */
+export class CopySourceError extends Error {
+  constructor(
+    readonly reason: 'uncarried' | 'changed' | 'symlink',
+    readonly entry: string,
+    readonly source: string,
+    options?: { cause: unknown },
+  ) {
+    super(`${reason}: "${entry}" in ${source}`, options);
+    this.name = 'CopySourceError';
+  }
+
+  /**
+   * `E-ENTRY-PATH` and `E-SYMLINK` as the engine names them. A changed source is `E-CAMBIO-ORIGEN`,
+   * not the engine's `E-CAMBIO-EXTERNO`: the renderer reads that code as "the destination changed"
+   * and offers to overwrite it, which cannot help when the source is what changed.
+   */
+  get code(): string {
+    return this.reason === 'uncarried' ? 'E-ENTRY-PATH' : this.reason === 'symlink' ? 'E-SYMLINK' : 'E-CAMBIO-ORIGEN';
+  }
+}
+
+/**
+ * `error` as a `CopySourceError` when it is one of the engine's refusals about the source folder
+ * `source` read as `kept`; anything else as it is. The engine quotes the entry first in each of
+ * those messages, and only names it lists as kept (or as not carriable) are taken as the source's.
+ */
+function asCopySourceError(error: unknown, source: string, kept: FolderKept): unknown {
+  const first = kept.uncarried[0];
+  if (error instanceof ProjectFormatError && error.code === 'LILA-ENTRY-PATH' && first !== undefined && error.message.includes(`"${first}"`)) {
+    return new CopySourceError('uncarried', first, source, { cause: error });
+  }
+  if (error instanceof ProjectIOError && (error.code === 'E-CAMBIO-EXTERNO' || error.code === 'E-SYMLINK')) {
+    const name = /^"([^"]*)"/.exec(error.message)?.[1];
+    if (name !== undefined && kept.entries.some((entry) => entry.file === name)) {
+      return new CopySourceError(error.code === 'E-SYMLINK' ? 'symlink' : 'changed', name, source, { cause: error });
+    }
+  }
+  return error;
+}
+
+/** The text the user sees for `error`, in the language of `strings`. */
+export function copySourceMessage(strings: Strings, error: CopySourceError): string {
+  const S = strings.copiaOrigen;
+  const text = error.reason === 'uncarried' ? S.noCopiable : error.reason === 'symlink' ? S.symlink : S.cambiado;
+  return text(error.entry, error.source);
 }
 
 /** The `project` of `recovery-source.json`: the sha256 of the project id, never the id (RM-04 § 11, § 16). */

@@ -26,7 +26,15 @@ import { requireAuthorizedPath } from './authorizedPaths.js';
 import { e2eOverrides, type E2EOverrides } from './e2e.js';
 import { filtroExportacion, MAX_EXPORTACION, requireExportacion } from './exportacion.js';
 import { isTrustedSender, permiteVentanaHija } from './ipcGuards.js';
-import { projectHash, readProjectKeeping, restoreSource, writeProjectKeeping, type SourceRegistry } from './keptEntries.js';
+import {
+  CopySourceError,
+  copySourceMessage,
+  projectHash,
+  readProjectKeeping,
+  restoreSource,
+  writeProjectKeeping,
+  type SourceRegistry,
+} from './keptEntries.js';
 import { resolveDesktopLocale, type DesktopLocale } from './locale.js';
 import { menuTemplate, teclaDeVentanaHija } from './menu.js';
 import { findBpmnArg, isBpmnPath, isLilaPath, openPathRequest, withLilaExtension } from './openPath.js';
@@ -706,6 +714,11 @@ function registerIpcHandlers(win: BrowserWindow): void {
         await recordRecentIfProject(dir, document.name);
         await e2eLog('writeProject', { dir, ok: true });
       } catch (error) {
+        if (error instanceof CopySourceError) {
+          // #817: the source folder of a copy refused it; said in the app's language.
+          await e2eLog('writeProject', { dir, ok: false, code: error.code, entry: error.entry });
+          throw new Error(`${error.code}: ${copySourceMessage(strings(), error)}`);
+        }
         if (error instanceof ProjectIOError) {
           await e2eLog('writeProject', { dir, ok: false, code: error.code });
           throw new Error(`${error.code}: ${error.message}`);
