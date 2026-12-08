@@ -2,7 +2,7 @@
 
 > Leer en: [English](../ATTACHMENTS.md).
 
-**Estado:** propuesto el 2026-12-07 (ADR-036); el contrato del trabajo de adjuntos del plan
+**Estado:** aceptado el 2026-12-08 (ADR-036; propuesto el 2026-12-07); el contrato del trabajo de adjuntos del plan
 organizacional. **Nada de este documento está implementado salvo lo que dice «hoy».** Convierte los
 § 1.2, § 1.5, § 5 y § 6 de [el contrato del repositorio](REPOSITORY_CONTRACT.md) (RM-01) en algo que
 se puede construir sobre el código tal como está en 2.0.0-alpha.2, donde el lote A1 no construyó el
@@ -468,17 +468,18 @@ y un id de documento y un `sha256`. El proceso principal, por sí mismo:
 
 1. comprueba el id y el hash contra sus gramáticas;
 2. encuentra el nombre de la entrada y `name` con esta **búsqueda, en este orden** (normativo):
-   1. el `catalog/document/<id>.json` del contenedor abierto, tal como el proceso principal lo
-      leyó o escribió por última vez, cuando su `attachment` nombra una entrada del § 2.2 con ese
-      hash;
+   1. el `catalog/document/<id>.json` del contenedor abierto — en un archivo `.lila`, tal como el
+      proceso principal lo leyó o escribió por última vez; en una carpeta, releído del disco en el
+      momento de la llamada — cuando su `attachment` nombra una entrada del § 2.2 con ese hash;
    2. si no, el registro del índice de preparación para (id de documento, `sha256`);
    3. si no, la operación se rechaza con el motivo `missing`.
 
    Toma `name` del sitio que respondió, nunca del renderer. Los bytes son los de ese nombre de
    entrada en el contenedor, el almacén de bytes de la sesión o la carpeta de preparación, donde
-   estén; se verifican de todos modos (§ 8). Un documento cuyo adjunto se sustituyó en la sesión
-   por los mismos bytes con otro nombre conserva el `name` del contenedor para estos canales hasta
-   que se guarda;
+   estén; cuando el sitio que respondió nombra la entrada pero ninguno de ellos tiene sus bytes, la
+   operación se rechaza con el motivo `missing`. Se verifican de todos modos (§ 8). Un documento
+   cuyo adjunto se sustituyó en la sesión por los mismos bytes con otro nombre conserva el `name`
+   del contenedor para estos canales hasta que se guarda;
 3. toma la extensión del **nombre de la entrada**, y la comprueba contra la lista **en el proceso
    principal** antes de `shell.openPath` y antes de devolver bytes de vista previa;
 4. construye el nombre del archivo con `safeExportName` (§ 2.3).
@@ -695,11 +696,13 @@ tipados:
   `LilaPreserved.objects` y `sameObject` (`lila.ts`) hacen hoy dentro de un mismo contenedor. Solo
   un objeto o un mapa cambiado en la sesión se escribe en forma canónica. Vale en todo camino de
   copia de la tabla de abajo: carpeta → `.lila`, `.lila` → carpeta, carpeta → carpeta, «Guardar
-  como» `.lila` → `.lila`, y el navegador tras recargar (el almacén de bytes tiene `objects`,
-  § 5.3). Es la mitad de la regla 1 del § 9.3 de RM-02 que especifica este contrato. **Hoy** no se
-  cumple: un `catalog/role/role-7k2m9q4x1pzd.json` formateado a mano y sin cambios se reescribe en
-  forma canónica en carpeta → `.lila`, `.lila` → carpeta, carpeta → carpeta y «Guardar como»
-  `.lila` → `.lila` sin `preserved` (ejecutado por el revisor de este contrato, 2.0.0-alpha.2).
+  como» `.lila` → `.lila`, el navegador tras recargar (el almacén de bytes tiene `objects`, § 5.3),
+  el primer Guardar de un `recovery.lila` restaurado en otro sitio (la restauración lee los
+  `objects` del origen al almacén de bytes de la sesión, § 11) y `lila project copy`. Es la mitad de
+  la regla 1 del § 9.3 de RM-02 que especifica este contrato. **Hoy** no se cumple: un
+  `catalog/role/role-7k2m9q4x1pzd.json` formateado a mano y sin cambios se reescribe en forma
+  canónica en carpeta → `.lila`, `.lila` → carpeta, carpeta → carpeta y «Guardar como» `.lila` →
+  `.lila` sin `preserved` (ejecutado por el revisor de este contrato, 2.0.0-alpha.2).
 - **Las entradas conservadas de una carpeta** son, para esta regla, **los archivos bajo la
   estructura que el lector no cargó**: bajo los directorios reservados `attachments/`, `maps/`,
   `analysis/`, `dashboards/` y `records/`, todo archivo que el lector no cargó — hoy, todos; con
@@ -949,10 +952,11 @@ Lo que estos números dicen y lo que no:
   sin ellas, **sobre el original si el usuario lo elige** (§ 9.1, ejecutado en el motor). Con este
   contrato el proceso principal escribe, junto a `recovery.lila`, `recovery-source.json`:
   `{ "version": 1, "project": <sha256 del id de proyecto>, "source": <ruta absoluta o null> }`. Al
-  restaurar vuelve a autorizar esa ruta, lee de ella las entradas conservadas al almacén de bytes
-  de la sesión (para un `.lila`) o las lista (para una carpeta), y trata un Guardar a esa misma
-  ruta como en el sitio. La carpeta de preparación de ese proyecto no se borra al arrancar.
-  `recovery-source.json` se escribe y se quita con `recovery.lila`.
+  restaurar vuelve a autorizar esa ruta, lee de ella las entradas conservadas, y los bytes de los
+  que se leyeron sus objetos (`objects`), al almacén de bytes de la sesión (para un `.lila`) o las
+  lista (para una carpeta), y trata un Guardar a esa misma ruta como en el sitio. La carpeta de
+  preparación de ese proyecto no se borra al arrancar. `recovery-source.json` se escribe y se quita
+  con `recovery.lila`.
 - **Si el origen ya no está o ya no es ese proyecto** (movido, borrado, sustituido, un repositorio
   sin guardar), la restauración dice qué entradas conservadas no pudo encontrar, por nombre; los
   adjuntos que solo tenía el origen se muestran como no incluidos; los preparados siguen ahí. La
@@ -1409,7 +1413,7 @@ M (uno o dos días), L (varios días), para un autor con pruebas.
 | Requisito | Mecanismo que falta | Tamaño |
 | --- | --- | --- |
 | El renderer sabe qué entradas de adjunto están presentes (§ 5.2) | `attachments` en la respuesta de `lila:readProject`/`lila:openRecent` | S |
-| Un guardado en el sitio quita solo lo que permite el § 4.3 | `settleAttachments`, la lectura de los archivos de documento no cargados, el listado nuevo dentro del commit de carpeta | M |
+| Un guardado en el sitio quita solo lo que permite el § 4.3 | `settleAttachments`, la lectura de los archivos de catálogo no cargados, el listado nuevo dentro del commit de carpeta | M |
 | Añadir un archivo en el escritorio (§ 5.2) | Una carpeta de preparación en `userData` con su índice de preparación con clave (id de documento, `sha256`), `lila:stageAttachment`, sus mitades de preload y de `DesktopStore`, la limpieza al cerrar y al arrancar | M |
 | Abrir, exportar uno y previsualizar en el escritorio | `lila:openAttachment`, `lila:exportAttachment`, `lila:readAttachment`, con la búsqueda del § 5.2 en el proceso principal (`dir: null` saltándose `requireAuthorizedDir`); el primer uso de `shell.openPath`; una carpeta temporal que se quita al cerrar | M |
 | `lila:writeProject` informa de lo que le falta a una copia | Su resultado pasa de nada a un informe; `DesktopStore.saveProject` y quienes lo llaman | S |
@@ -1444,7 +1448,7 @@ necesitan código de adjuntos.
 | # | Entrega | Tamaño | Dónde | Notas |
 | --- | --- | --- | --- | --- |
 | 1 | Seguridad del archivo: los límites del § 10.1 al escribir y al leer, `existingProject` rechazando, `writeLilaFile` sobre el mismo proyecto conservando sus entradas | S–M | Solo motor | En paralelo a la serie web. Caliente: `strings.*` por un mensaje |
-| 2 | Copias de carpeta: `listKeptEntries` (lo que el lector no cargó, sin basura), `readKeptEntry`, el escritor llevando las entradas conservadas colocadas como las coloca `placeKept`, los bytes originales de todo objeto (y mapa) sin cambios en todo camino de copia, `folderNameClash` y `LILA-NAME-CLASH`, todas las direcciones de «Guardar como» en el motor | M | Solo motor | Tras la 1. En paralelo a la serie web. La aceptación incluye: un objeto formateado a mano y sin cambios conserva sus bytes en los cuatro caminos de copia; un archivo con `maps/map-a.json` y `maps/Map-A.json` copiado a una carpeta se rechaza nombrando los dos, sin escribir nada, en Linux igual que en macOS |
+| 2 | Copias de carpeta: `listKeptEntries` (lo que el lector no cargó, sin basura), `readKeptEntry`, el escritor llevando las entradas conservadas colocadas como las coloca `placeKept`, los bytes originales de todo objeto (y mapa) sin cambios en todo camino de copia, `folderNameClash` y `LILA-NAME-CLASH`, todas las direcciones de «Guardar como» en el motor | M | Solo motor | Tras la 1. En paralelo a la serie web. La aceptación incluye: un objeto formateado a mano y sin cambios conserva sus bytes en los cuatro caminos de copia de «Guardar como» (el navegador tras recargar es de la 4, la copia de recuperación restaurada de la 3, `lila project copy` de la 7); un archivo con `maps/map-a.json` y `maps/Map-A.json` copiado a una carpeta se rechaza nombrando los dos, sin escribir nada, en Linux igual que en macOS |
 | 3 | Escritorio: el proceso principal recuerda el contenedor de origen, pasa las entradas conservadas en toda copia, `recovery-source.json` y su restauración | M | **Necesita escritorio**: `main.ts`, `keptEntries.ts`, `recovery.ts`, `DesktopStore.ts` | Tras la 2. Caliente: `App.tsx` (`restaurarCopia`), `strings.*` |
 | 4 | Navegador: el almacén en IndexedDB de `LilaPreserved`, Guardar tras recargar, la confirmación cuando faltan entradas | M–L | `apps/web/src/store/`, `project.ts` | Tras la 1. En paralelo a 2–3. Caliente: `strings.*` |
 | 5 | El modelo de adjuntos: gramática, validación V1–V8, `attachmentIndex`, `limitsOf` y el techo de 1 GiB, `safeExportName`, `attachments: 'skip'` | M | Solo motor | En paralelo a la serie web. Ningún archivo caliente |

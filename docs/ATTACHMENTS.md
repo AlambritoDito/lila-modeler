@@ -2,7 +2,7 @@
 
 > Read this in: [Español](es/ATTACHMENTS.md).
 
-**Status:** proposed on 2026-12-07 (ADR-036); the contract for the attachments work of the
+**Status:** accepted on 2026-12-08 (ADR-036; proposed on 2026-12-07); the contract for the attachments work of the
 organizational plan. **Nothing in this document is implemented unless it says "today".** It turns
 § 1.2, § 1.5, § 5 and § 6 of [the repository contract](REPOSITORY_CONTRACT.md) (RM-01) into something
 that can be built on the code as it is in 2.0.0-alpha.2, where lot A1 did not build RM-01's storage
@@ -441,16 +441,18 @@ a document id and `sha256`. The main process then, itself:
 
 1. checks the id and the hash against their grammars;
 2. finds the entry name and `name` by this **lookup, in this order** (normative):
-   1. the open container's `catalog/document/<id>.json`, as the main process last read or wrote
-      it, when its `attachment` names an entry of § 2.2 with that hash;
+   1. the open container's `catalog/document/<id>.json` — for an archive as the main process last
+      read or wrote it, for a folder re-read from disk at the time of the call — when its
+      `attachment` names an entry of § 2.2 with that hash;
    2. else the staging index record for (document id, `sha256`);
    3. else the operation is refused with reason `missing`.
 
    It takes `name` from the place that answered, never from the renderer. The bytes are those of
    that entry name in the container, the session byte store or the staging folder, whichever holds
-   them; they are verified anyway (§ 8). A document whose attachment was replaced in the session by
-   the same bytes under another name keeps the container's `name` for these channels until it is
-   saved;
+   them; when the place that answered names the entry but none of them holds its bytes, the
+   operation is refused with reason `missing`. They are verified anyway (§ 8). A document whose
+   attachment was replaced in the session by the same bytes under another name keeps the container's
+   `name` for these channels until it is saved;
 3. takes the extension from the **entry name**, and checks it against the allowlist **in the main
    process** before `shell.openPath` and before returning preview bytes;
 4. builds the file name with `safeExportName` (§ 2.3).
@@ -655,11 +657,12 @@ This contract constrains the sessions that build tables, Excel import and typed 
   `LilaPreserved.objects` and `sameObject` (`lila.ts`) do today within one container. Only an
   object or map changed in the session is written canonically. This holds on every copy path of
   the table below: folder → `.lila`, `.lila` → folder, folder → folder, `.lila` → `.lila` Save As,
-  and the browser after a reload (the byte store holds `objects`, § 5.3). It is the half of RM-02
-  § 9.3 rule 1 that this contract specifies. **Today** it does not hold: a hand-formatted,
-  unchanged `catalog/role/role-7k2m9q4x1pzd.json` is rewritten canonically on folder → `.lila`,
-  `.lila` → folder, folder → folder, and `.lila` → `.lila` Save As without `preserved` (ran by the
-  reviewer of this contract, 2.0.0-alpha.2).
+  the browser after a reload (the byte store holds `objects`, § 5.3), the first Save of a restored
+  `recovery.lila` elsewhere (the restore reads the source's `objects` into the session byte store,
+  § 11) and `lila project copy`. It is the half of RM-02 § 9.3 rule 1 that this contract specifies.
+  **Today** it does not hold: a hand-formatted, unchanged `catalog/role/role-7k2m9q4x1pzd.json` is
+  rewritten canonically on folder → `.lila`, `.lila` → folder, folder → folder, and `.lila` →
+  `.lila` Save As without `preserved` (ran by the reviewer of this contract, 2.0.0-alpha.2).
 - **Kept entries of a folder** are, for this rule, **the files under the layout that the reader
   did not load**: under the reserved directories `attachments/`, `maps/`, `analysis/`,
   `dashboards/` and `records/`, every file the reader did not load — today all of them; under
@@ -893,10 +896,10 @@ What these numbers do and do not say:
   if the user picks it** (§ 9.1, ran at the engine). Under this contract the main process writes,
   beside `recovery.lila`, `recovery-source.json`:
   `{ "version": 1, "project": <sha256 of project id>, "source": <absolute path or null> }`. On
-  restore it re-authorizes that path, reads the kept entries from it into the session byte store
-  (for a `.lila`) or lists them (for a folder), and treats a Save to that same path as in place.
-  The staging folder of that project is not deleted at launch. `recovery-source.json` is written
-  and removed with `recovery.lila`.
+  restore it re-authorizes that path, reads the kept entries from it, and the bytes its objects were
+  read from (`objects`), into the session byte store (for a `.lila`) or lists them (for a folder),
+  and treats a Save to that same path as in place. The staging folder of that project is not deleted
+  at launch. `recovery-source.json` is written and removed with `recovery.lila`.
 - **If the source is gone or is no longer that project** (moved, deleted, replaced, an unsaved
   repository), the restore says which kept entries it could not find, by name; attachments only
   the source held show as not included; staged ones are still there. The restore never fails
@@ -1331,7 +1334,7 @@ M (a day or two), L (several days), for one author with tests.
 | Requirement | Missing mechanism | Size |
 | --- | --- | --- |
 | The renderer knows which attachment entries are present (§ 5.2) | `attachments` in the answer of `lila:readProject`/`lila:openRecent` | S |
-| A save in place removes only what § 4.3 allows | `settleAttachments`, the reading of unloaded document files, the fresh listing inside the folder commit | M |
+| A save in place removes only what § 4.3 allows | `settleAttachments`, the reading of unloaded catalog files, the fresh listing inside the folder commit | M |
 | Adding a file on the desktop (§ 5.2) | A staging folder in `userData` with its staging index keyed by (document id, `sha256`), `lila:stageAttachment`, its preload and `DesktopStore` halves, clean-up at close and at launch | M |
 | Open, export one and preview on the desktop | `lila:openAttachment`, `lila:exportAttachment`, `lila:readAttachment`, with the lookup of § 5.2 in the main process (`dir: null` skipping `requireAuthorizedDir`); the first use of `shell.openPath`; a temporary folder removed at quit | M |
 | `lila:writeProject` reports what a copy lacks | Its result changes from nothing to a report; `DesktopStore.saveProject` and its callers | S |
@@ -1365,7 +1368,7 @@ gates a publication on and that RM-02 depends on. They need no attachment code.
 | # | Slice | Size | Where | Notes |
 | --- | --- | --- | --- | --- |
 | 1 | Archive safety: the limits of § 10.1 on write and read, `existingProject` refusing, `writeLilaFile` over the same project keeping its entries | S–M | Engine only | Parallel to the web series. Hot: `strings.*` for one message |
-| 2 | Folder copies: `listKeptEntries` (what the reader did not load, no litter), `readKeptEntry`, the writer carrying kept entries placed as `placeKept` places them, the original bytes of every unchanged object (and map) on every copy path, `folderNameClash` and `LILA-NAME-CLASH`, every Save As direction at the engine | M | Engine only | After 1. Parallel to the web series. Acceptance includes: a hand-formatted unchanged object keeps its bytes on the four copy paths; an archive holding `maps/map-a.json` and `maps/Map-A.json` copied to a folder is refused naming both, nothing written, on Linux as on macOS |
+| 2 | Folder copies: `listKeptEntries` (what the reader did not load, no litter), `readKeptEntry`, the writer carrying kept entries placed as `placeKept` places them, the original bytes of every unchanged object (and map) on every copy path, `folderNameClash` and `LILA-NAME-CLASH`, every Save As direction at the engine | M | Engine only | After 1. Parallel to the web series. Acceptance includes: a hand-formatted unchanged object keeps its bytes on the four Save As copy paths (the browser after a reload is slice 4's, the restored recovery copy slice 3's, `lila project copy` slice 7's); an archive holding `maps/map-a.json` and `maps/Map-A.json` copied to a folder is refused naming both, nothing written, on Linux as on macOS |
 | 3 | Desktop: the main process remembers the source container, passes the kept entries on every copy, `recovery-source.json` and its restore | M | **Needs desktop**: `main.ts`, `keptEntries.ts`, `recovery.ts`, `DesktopStore.ts` | After 2. Hot: `App.tsx` (`restaurarCopia`), `strings.*` |
 | 4 | Browser: the IndexedDB store of `LilaPreserved`, Save after a reload, the confirmation when entries are missing | M–L | `apps/web/src/store/`, `project.ts` | After 1. Parallel to 2–3. Hot: `strings.*` |
 | 5 | The attachment model: grammar, validation V1–V8, `attachmentIndex`, `limitsOf` and the 1 GiB ceiling, `safeExportName`, `attachments: 'skip'` | M | Engine only | Parallel to the web series. No hot file |

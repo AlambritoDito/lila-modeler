@@ -2,7 +2,7 @@
 
 > Read this in: [Español](es/CATALOG_TYPES.md).
 
-**Status:** proposed on 2026-12-07 (ADR-035); the contract for the catalog objects of sessions 4
+**Status:** accepted on 2026-12-08 (ADR-035; proposed on 2026-12-07); the contract for the catalog objects of sessions 4
 and 6 (tables, Excel), 7 (organization chart) and 8–9 (risks and controls), and the definition
 half of session 11 (KPIs). Nothing in this document is implemented unless it says "today". It
 extends [the repository contract](REPOSITORY_CONTRACT.md) (RM-01), which stays as it is except for
@@ -527,6 +527,10 @@ resolves to another scale — and then it is in exactly one of the first three i
 scale. Nothing else enters: not controls, not BPMN uses, not simulation results. Filters (by owner,
 unit, process) restrict the set of risks first and then apply the same rule.
 
+A call with a scale id that names no `risk-scale` in the catalog is refused (`LILA-CATALOG`, reason
+`no-reference`). A read-only scale (§ 2.6) whose two level lists are valid but whose `bands` are
+broken has a grid and no bands.
+
 ## 7. Role ↔ simulation resource pool (#96, LILA-096)
 
 RACI roles and simulation resource pools stay different things (roadmap § 3, "Resource linkage").
@@ -607,7 +611,7 @@ For every reference field of § 5.1 and for `poolLinks`:
 
 | Situation | On read | Added by a checked write (below) | Where it shows |
 | --- | --- | --- | --- |
-| The id matches no object of the expected type, or is text outside the id grammar | Accepted, kept as it is, shown as unresolved with the text (RM-01 § 3.4); the object stays editable | **Refused**: `LILA-CATALOG`, reason `no-reference` (`field`, `type`, `id`) | `usageIndex().unresolved`; lint `W-REF-SIN-CATALOGO`; the form and the table cell show the id marked unresolved |
+| The id matches no object of the expected type, or is text outside the id grammar | Accepted, kept as it is, shown as unresolved with the text (RM-01 § 3.4); the object stays editable | **Refused**: `LILA-CATALOG`, reason `no-reference` (`field`, `type`, `id`); text outside the id grammar is refused with reason `invalid`, as today (§ 4.1) | `usageIndex().unresolved`; lint `W-REF-SIN-CATALOGO`; the form and the table cell show the id marked unresolved |
 | The id exists under another type | The same: unresolved for this field (RM-01 § 2.3: a reference resolves by the type it expects) | Refused, same reason, with `found: <type>` | The same warning, its message naming the type found |
 | An id repeated in a list | Accepted; counts as one use | Refused: reason `duplicate-reference` | Lint `W-REF-DUPLICADA` |
 | A level above the scale | Accepted, kept, not placeable (§ 6.3) | Refused: reason `scale-range` | Lint `W-RIESGO-FUERA-DE-ESCALA`; heatmap `notPlaceable` |
@@ -623,8 +627,9 @@ given). An added id must be of the id grammar and name an object of the expected
 document **as it is after the operation**, so a batch may create an object and reference it in one
 command. Ids already in the stored value of the field are never re-checked: a list that holds an
 unresolved id can still grow, shrink and be reordered, and an object with an unresolved `ownerRef`
-can still be renamed. **Not checked at all**, because they carry references by design: reading;
-the import or copy of a process, an object or a repository (RM-01 § 3.5), which keeps every
+can still be renamed. `poolLinks` follows the same rule: only a `{ process, pool }` pair that is not
+in the stored value is checked. **Not checked at all**, because they carry references by design:
+reading; the import or copy of a process, an object or a repository (RM-01 § 3.5), which keeps every
 reference of its source and reports the unresolved ones; `adoptReference`; the rewrites of a safe
 delete (`replaceWith`, `removeReferences`); and the restore of an undo or redo snapshot. BPMN
 references stay free: the catalog can be filled in after the diagram.
@@ -787,6 +792,11 @@ below, then `attributes`. Each reference or id-list column is followed by its co
   `isAdoptableId`) and is not used by any object of any type creates the object with that id and
   revision 1, its `revision` cell ignored; any other id still refuses the row. This is what lets a
   sheet move between repositories without ever matching by name.
+- **Numeric and boolean cells in id columns.** Unlike the text row, a numeric or boolean cell in the
+  `id`, reference and id-list columns is taken as its displayed text when the workbook has it, else
+  its canonical number text (ids such as `007` or `2024` are valid).
+- **A read-only object** (§ 2.6) is exported like any other, and an import never writes its row: an
+  unchanged row is a no-op, and a row that would change it is refused (reason `read-only`).
 - **Columns the list does not have** are ignored, and the import says which.
 - A refused row changes nothing and is reported with its sheet, row, column and reason: the
   reasons of § 12, plus `cell-type` (a cell of a kind the column does not take) and `unknown-id`,
@@ -912,7 +922,7 @@ rest are marked **summary**. Nothing was observed in a running ADONIS.
 
 | Capability | ADONIS 19.1 | Source | Lila |
 | --- | --- | --- | --- |
-| Organization chart | "Working Environment Models describe the structure of an organisation (organisation chart)"; they nest through subordinated models. **Documented.** | [mty-000000](https://docs.boc-group.com/adonis/en/docs/19.1/user_manual/mty-000000/) | The chart is derived from catalog objects (§ 11); a drawn chart is RM-02's. |
+| Organization chart | "Working Environment Models describe the structure of an organisation (organisation chart)"; they nest through subordinated models. **Documented.** | [mty-000000](https://docs.boc-group.com/adonis/en/docs/19.1/user_manual/mty-000000/) | The chart is derived from catalog objects (§ 11); a drawn chart is out of scope of RM-02 too. |
 | Units, roles, performers | The search topic "Organisation" lists "Working Environment Models, Performers, Users, Organisational Units and Roles". **Documented.** A "Position" object is **not** on any page read. | [searc-000000](https://docs.boc-group.com/adonis/en/docs/19.1/user_manual/searc-000000/) | **Differs on purpose:** Lila adds `position` between person and role (§ 5.3). `person` is the performer; there is no user object. |
 | Role and unit relations | Insights shows "Belongs to" for a role and a unit, a manager, "Assigned Roles" and the number of assigned performers/users (**summary**). Which side stores the relation is not stated: **inferred**. | [igh-000000](https://docs.boc-group.com/adonis/en/docs/19.1/user_manual/igh-000000/) | `role.unitRef` (RM-01); manager as `position.head`; counts derived. |
 | Risk attributes | The "Risk and Control Overview" shows "Likelihood", "Impact", "Detection", "Value at risk", "Responsible person", "Required controls". **Documented.** Inherent vs residual, scale sizes and labels: **not on the pages read**. | [igh-000000](https://docs.boc-group.com/adonis/en/docs/19.1/user_manual/igh-000000/) | **Differs on purpose:** inherent and residual pairs on an explicit scale (roadmap § 3). No detection level and no monetary value at risk (§ 16). |
@@ -976,7 +986,8 @@ The contract is written with each recommended default, so nothing blocks.
 - Permissions, user accounts and login: a `person` is not a user and owns nothing in the app.
   Multi-user editing, a server, a portal, comments, approval and release workflow (out for the
   whole ADONIS plan; nothing here blocks them).
-- A drawn organization chart or risk map as a diagram type (RM-02), and attachment bytes (RM-04).
+- A drawn organization chart or risk map as a diagram type (out of scope of RM-02 too; here both are
+  derived views, § 11 and § 6.5), and attachment bytes (RM-04).
 - Headcount, FTE, cost, availability or calendars of positions and persons, and any automatic
   creation or sizing of simulation resource pools.
 - Typed extended attributes and a registry of types and relations (roadmap phase 6).

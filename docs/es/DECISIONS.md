@@ -1044,6 +1044,141 @@ adjunto a un subproceso sin flujo de entrada o sin flujo de salida sigue siendo 
 
 ---
 
+## ADR-034 — RM-02: el formato de mapas (`maps/`, el mapa de macroprocesos dibujado)
+
+**Estado:** Aceptada (2026-12-08) como contrato de las sesiones de paridad con ADONIS; las
+decisiones del dueño aún pendientes están en § 14 del contrato. Sin implementar. Se apoya en
+ADR-029 y ADR-032.
+
+RM-01 reservó `maps/` y dejó su esquema a un contrato posterior. `docs/es/MAPS_FORMAT.md` lo fija:
+
+- **Un archivo por mapa**, `maps/<id>.json`, que se descubre listando y que el manifiesto no
+  nombra. Un mapa obliga a la versión 3 del repositorio, y la versión del repositorio se queda en
+  la 3: 2.0.0-alpha.2 conserva `maps/` byte a byte en cada guardado en el sitio (los caminos que las descartan están en RM-02 § 9.3). Cada mapa
+  lleva su propio `formatVersion`; un lector rechaza solo el mapa más nuevo, lo conserva byte a
+  byte y abre el repositorio.
+- **Nodos** `group` (opcionalmente `management`/`core`/`support`), `process` y `label`, anidados
+  por `parent`, con geometría absoluta en unidades de BPMN DI; el orden de pintado es jerárquico
+  (los descendientes de un nodo encima de él, el orden del arreglo entre hermanos). **Enlaces** de
+  un solo tipo, `flow`, pintados encima de todos los nodos, son dibujos y nunca llegan a la
+  semántica del motor. Los colores son fichas de una paleta, nunca colores del tema.
+- **Un nodo de proceso apunta a una sola cosa por id** — un proceso (`processes[].id`) o un
+  submapa — o a nada (un macroproceso marcador de posición). Un nodo con destino muestra el nombre
+  actual del destino.
+- **El mapa se dibuja y se guarda; el árbol de procesos sigue siendo derivado.** Ninguna regla los
+  relaciona, así que no pueden contradecirse.
+- **`mapIndex` derivado**, nunca persistido, aparte del índice de usos del catálogo. Los destinos
+  sin resolver y los ciclos entre mapas se conservan, se informan (`W-MAPA-*`) y se muestran rotos;
+  nunca se rechazan. Borrar un proceso que un mapa muestra se rechaza con `E-PROCESO-EN-USO` salvo
+  que quien llama pase `removeReferences`, que convierte sus nodos en marcadores con nombre en la
+  misma escritura — una sola regla para la app y para los agentes; borrar un mapa en uso es
+  `E-MAPA-EN-USO`.
+- **Requisito previo:** las entradas conservadas deben sobrevivir a todas las rutas de guardado
+  (lo especifica RM-04, ADR-036) antes de cualquier código de mapas, y no se publica ninguna
+  versión que lea la versión 3 antes de que esté: 2.0.0-alpha.2, nunca publicada, las descarta al
+  cambiar de contenedor, en un *Guardar como* sin ellas y al guardar en el navegador tras una
+  recarga (#769).
+- **Editor:** diagram-js directamente (ya incluido, MIT), con un renderizador SVG puro del motor
+  para todo uso de solo lectura; React Flow y un diagrama BPMN usado como mapa se compararon y se
+  descartaron, y un editor escrito a mano queda como alternativa.
+
+Consecuencias: no cambia ninguna salida existente (documentos de proceso, RACI, resultados, usos
+del catálogo, escrituras de la CLI y el MCP) salvo que borrar un proceso al que apunta un mapa se
+rechaza sin `removeReferences`; códigos nuevos `E-PROCESO-EN-USO`, `E-MAPA-EN-USO` y los avisos
+`W-MAPA-ELEMENTO`, `W-MAPA-PROCESO-AUSENTE`, `W-MAPA-SUBMAPA-AUSENTE`, `W-MAPA-CICLO`,
+`W-MAPA-PADRE`, `W-MAPA-ENLACE`. El armazón de la app tiene que aprender a mostrar en el lienzo
+algo que no es un proceso BPMN.
+
+---
+
+## ADR-035 — RM-03: tipos de catálogo para puestos, personas, riesgos, controles y KPI
+
+**Estado:** Aceptada (2026-12-08) como contrato de las sesiones de paridad con ADONIS; las
+decisiones del dueño aún pendientes están en § 15 del contrato. Sin implementar. Amplía ADR-032.
+
+RM-01 reservó los nombres de tipo `position`, `person`, `risk`, `control` y `kpi` y dejó sus
+campos a contratos posteriores. `docs/es/CATALOG_TYPES.md` los fija:
+
+- **El mismo mecanismo, la misma versión.** Cada uno es un objeto de catálogo
+  `catalog/<tipo>/<id>.json` con el sobre de RM-01. La versión del repositorio se queda en la 3: no
+  hay tipo de archivo, directorio, miembro del manifiesto, extensión BPMN ni campo de escenario
+  nuevos.
+- **Organización:** una persona ocupa puestos, un puesto está en una unidad y desempeña roles; no
+  hay `reportsTo` (la línea de reporte se deriva del árbol de unidades y de `position.head`). La
+  propiedad sigue apuntando a un rol. Una `person` guarda un nombre y sus puestos, nada más, y no es
+  un usuario.
+- **Evaluación de riesgos:** una escala explícita por repositorio como objeto `risk-scale` (un tipo
+  nuevo); probabilidad e impacto inherentes y residuales como campos planos del riesgo; lo que falta
+  no es cero; ninguna operación deriva ni rebaja un valor residual. Riesgo → controles se guarda en
+  el riesgo. Un riesgo, control o KPI de un proceso entero es el `lila:*Ref` que ya existe, sobre el
+  `bpmn:process`.
+- **KPI:** solo la definición (unidad, meta, dirección, frecuencia, tipo de fuente); las
+  mediciones esperan a su propio contrato, con `records/kpi-observation/` reservado.
+- **Rol ↔ pool de simulación (LILA-096):** `role.poolLinks`, del lado del catálogo, para que los
+  escenarios, sus revisiones y los resultados queden idénticos byte a byte. Nada crea capacidad
+  automáticamente.
+- **Referencias:** campos de referencia con listas en el índice de usos y en el borrado seguro; las
+  escrituras del motor rechazan un id que añaden a un campo de referencia del catálogo cuando no
+  nombra ningún objeto; una sola tabla (§ 2.6 del contrato) decide si un archivo queda excluido, se
+  carga de solo lectura o es editable — los cuatro tipos de A1 leen sus campos de siempre como
+  antes, y un objeto de los tipos nuevos nunca se excluye por un campo de tipo.
+
+Consecuencias: ningún código público `E-` nuevo (los rechazos son motivos de `LILA-CATALOG`);
+cuatro avisos de catálogo nuevos (`W-REF-DUPLICADA`, `W-RIESGO-FUERA-DE-ESCALA`,
+`W-RIESGO-EVALUACION-INCOMPLETA`, `W-ENLACE-POOL`) y `W-REF-SIN-CATALOGO` ampliado a los campos de
+los objetos. `updateCatalogObject` empieza a rechazar un `unitRef`, `parentRef` u `ownerRef` que
+añade y que no nombra ningún objeto (#761).
+
+---
+
+## ADR-036 — RM-04: adjuntos (bytes de archivos dentro de un repositorio)
+
+**Estado:** Aceptada (2026-12-08) como contrato de las sesiones de paridad con ADONIS; las
+decisiones del dueño aún pendientes están en § 19 del contrato. Sin implementar. Precisa § 6 del
+contrato de ADR-032.
+
+Contexto: RM-01 (ADR-032) especificó los adjuntos en § 1.2, § 1.5, § 5 y § 6, pero el lote A1 no
+construyó ni ellos ni el diseño de almacenamiento que suponían (un almacén de conjuntos de cambios
+y una copia de trabajo en IndexedDB). 2.0.0-alpha.2 conserva el campo `attachment` de un documento
+y las entradas bajo `attachments/` cuando guarda en el sitio, y descarta en silencio todas las
+entradas conservadas cuando guarda una copia entre una carpeta y un `.lila` o en otra carpeta, en
+un *Guardar como* al que no se le pasan (tras reiniciar, tras restaurar una copia de recuperación,
+cualquier llamador del motor, el original incluido), tras una recarga del navegador o sobre un
+archivo que no puede volver a leer (#769).
+`docs/es/ATTACHMENTS.md` lo fija:
+
+1. Solo los objetos `document` llevan bytes, un adjunto cada uno, en
+   `attachments/<sha256>[.<ext>]`; el repositorio se queda en la versión 3.
+2. Los bytes de los adjuntos se quedan junto al documento (`LilaPreserved.entries`), nunca dentro.
+   El proceso principal de escritorio los guarda y prepara los nuevos en su carpeta de datos; el
+   navegador mantiene su espejo de `localStorage` para el documento y añade un almacén IndexedDB
+   para todas las entradas conservadas del proyecto abierto.
+3. Toda entrada conservada sobrevive a todas las rutas de guardado: un guardado es en el sitio o una
+   copia que lleva cada entrada conservada byte a byte, y escribe cada objeto y mapa sin cambios con
+   los bytes con que se leyó. Esta regla cubre los adjuntos, los mapas de ADR-034 y cualquier otra
+   entrada conservada. Las entradas conservadas de una carpeta son los archivos que el lector no
+   cargó, nunca basura; una copia a una carpeta cuyos nombres coinciden tras plegar mayúsculas y
+   normalizar a NFC se rechaza (`E-NOMBRE-DUPLICADO`).
+4. Un guardado en el sitio quita una entrada solo si un documento cargado se refería a ella en la
+   línea base, ya nada se refiere a ella y (en una carpeta) un listado nuevo no encuentra ningún
+   archivo que lo haga. Ante cualquier duda se conserva.
+5. Los tamaños se comprueban al abrir; el hash se verifica siempre que se usan o se copian los
+   bytes. Una discrepancia impide entregar el archivo, nunca una copia del repositorio.
+6. Un `.lila` debe quedar por debajo de 2.147.483.648 bytes y de 65.535 entradas: escritores y
+   lectores lo rechazan más allá (`E-LIMITE-ARCHIVO`), y un guardado cuya lectura del archivo
+   existente falla se rechaza. `limits` tiene un tope de 1 GiB por miembro.
+7. La CLI adjunta, quita y extrae; el servidor MCP solo lee metadatos.
+8. No se publica ninguna versión que lea la versión 3 hasta que toda entrada conservada sobreviva a
+   todas las rutas de guardado.
+
+Consecuencias: cuatro canales IPC nuevos en el escritorio, una carpeta de preparación, una copia de
+recuperación que registra su origen, un almacén IndexedDB de entradas conservadas en el navegador,
+y los códigos públicos `E-ADJUNTO` (con motivos), `E-LIMITE-ARCHIVO` y `E-NOMBRE-DUPLICADO`. Las
+exportaciones no cambian. Quedan fuera los documentos versionados, la búsqueda dentro de los
+adjuntos y las vistas previas que no sean imágenes rasterizadas.
+
+---
+
 ## Ver también
 
 - `LILA_MODELER_ESTRUCTURA.md` — documento de estructura completo (fuente de verdad de todas las ADR de este archivo).
@@ -1052,5 +1187,8 @@ adjunto a un subproceso sin flujo de entrada o sin flujo de salida sigue siendo 
 - `docs/RESULTS_FORMAT.md` — implementación operativa de la parte de calendarios/utilización de ADR-016.
 - `docs/PROJECT_FORMAT.md` — implementación operativa de ADR-018 y ADR-027 (la carpeta de proyecto y el contenedor `.lila`).
 - `docs/es/REPOSITORY_CONTRACT.md` — contrato operativo de ADR-032 (repositorio versión 3, objetos de catálogo, identidad, almacenamiento por objeto).
+- `docs/es/MAPS_FORMAT.md` — contrato operativo de ADR-034 (RM-02: `maps/`, el mapa de macroprocesos dibujado).
+- `docs/es/CATALOG_TYPES.md` — contrato operativo de ADR-035 (RM-03: puestos, personas, riesgos, controles, KPI, escalas de riesgo y `role.poolLinks`).
+- `docs/es/ATTACHMENTS.md` — contrato operativo de ADR-036 (RM-04: adjuntos — el campo, la entrada, los límites, el almacenamiento por front end, la recuperación — y las entradas conservadas en todas las rutas de guardado).
 - `docs/DECISIONS-corpus-previo.md` — texto original de ADR-001 a ADR-008 (corpus previo, proyecto entonces llamado *Open Process Platform*).
 - `BACKLOG.md` — desglose en épicas y tickets por hito.

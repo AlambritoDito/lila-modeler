@@ -1006,6 +1006,128 @@ boundary on a sub-process with no entry flow or no exit flow stays `E-NOSOP` `bo
 
 ---
 
+## ADR-034 — RM-02: the map format (`maps/`, the drawn macroprocess map)
+
+**Status:** Accepted (2026-12-08) as the contract for the ADONIS-parity sessions; the owner
+decisions still pending are listed in § 14 of the contract. Not implemented. Builds on ADR-029 and
+ADR-032.
+
+RM-01 reserved `maps/` and left its schema to a later contract. `docs/MAPS_FORMAT.md` settles it:
+
+- **One file per map**, `maps/<id>.json`, discovered by listing and not named in the manifest. A
+  map forces repository version 3, and the repository version stays 3: 2.0.0-alpha.2 keeps `maps/`
+  byte for byte through every save in place (the drop paths are RM-02 § 9.3). Each map carries its own
+  `formatVersion`; a reader refuses a newer map alone, keeps it byte for byte and opens the
+  repository.
+- **Nodes** `group` (optionally `management`/`core`/`support`), `process` and `label`, nested by
+  `parent`, with absolute geometry in BPMN DI units; paint order is hierarchical (a node's
+  descendants above it, array order among siblings). **Links** of one kind, `flow`, painted above
+  every node, are drawings and never reach the engine's semantics. Colours are palette tokens,
+  never theme colours.
+- **A process node targets one thing by id** — a process (`processes[].id`) or a sub-map — or
+  nothing (a placeholder macroprocess). A targeted node shows the target's current name.
+- **The map is drawn and stored; the process tree stays derived.** No rule relates them, so they
+  cannot contradict each other.
+- **Derived `mapIndex`**, never persisted, separate from the catalog's usage index. Unresolved
+  targets and cycles between maps are kept, reported (`W-MAPA-*`) and shown broken, never refused.
+  Deleting a process that a map shows is refused with `E-PROCESO-EN-USO` unless the caller passes
+  `removeReferences`, which turns its nodes into named placeholders in the same write — one rule
+  for the app and for agents; deleting a map in use is `E-MAPA-EN-USO`.
+- **Prerequisite:** kept entries must survive every save path (specified by RM-04, ADR-036) before
+  any map code, and no build that reads version 3 is published before it ships: 2.0.0-alpha.2,
+  never published, drops them on a change of container, on a *Save as* without them and on a
+  browser save after a reload (#769).
+- **Editor:** diagram-js directly (already shipped, MIT), with a pure engine SVG renderer for every
+  read-only use; React Flow and a BPMN diagram abused as a map were compared and rejected, and a
+  hand-written editor stays the fallback.
+
+Consequences: no existing output changes (process documents, RACI, results, catalog usage, CLI/MCP
+writes) except that deleting a process a map targets is refused unless `removeReferences`; new
+codes `E-PROCESO-EN-USO`, `E-MAPA-EN-USO` and the warnings `W-MAPA-ELEMENTO`,
+`W-MAPA-PROCESO-AUSENTE`, `W-MAPA-SUBMAPA-AUSENTE`, `W-MAPA-CICLO`, `W-MAPA-PADRE`,
+`W-MAPA-ENLACE`. The app shell must learn to show something other than a BPMN process on the
+canvas.
+
+---
+
+## ADR-035 — RM-03: catalog types for positions, persons, risks, controls and KPIs
+
+**Status:** Accepted (2026-12-08) as the contract for the ADONIS-parity sessions; the owner
+decisions still pending are listed in § 15 of the contract. Not implemented. Extends ADR-032.
+
+RM-01 reserved the type names `position`, `person`, `risk`, `control` and `kpi` and left their
+fields to later contracts. `docs/CATALOG_TYPES.md` settles them:
+
+- **Same mechanism, same version.** Each is a catalog object `catalog/<type>/<id>.json` with the
+  RM-01 envelope. The repository version stays 3: no new file kind, directory, manifest member,
+  BPMN extension or scenario field.
+- **Organization:** a person holds positions, a position sits in a unit and performs roles; no
+  `reportsTo` (the reporting line is derived from the unit tree and `position.head`). Ownership
+  still points at a role. A `person` stores a name and its positions only, and is not a user.
+- **Risk assessment:** an explicit scale per repository as a `risk-scale` object (a new type
+  token); inherent and residual likelihood/impact as flat fields on the risk; missing is not zero;
+  no operation derives or lowers a residual value. Risk → controls is stored on the risk. A risk,
+  control or KPI of a whole process is the existing `lila:*Ref` on the `bpmn:process`.
+- **KPI:** the definition only (unit, target, direction, frequency, kind of source); measurements
+  wait for their own contract, with `records/kpi-observation/` reserved.
+- **Role ↔ simulation pool (LILA-096):** `role.poolLinks`, on the catalog side, so scenarios, their
+  revisions and results stay byte-identical. Nothing creates capacity automatically.
+- **References:** list-valued reference fields in the usage index and in safe delete; engine writes
+  refuse an id they add to a catalog reference field when it names no object; one table (§ 2.6 of
+  the contract) decides whether a file is excluded, loaded read-only or editable — the four A1
+  types read their existing fields as before, and an object of the new types is never excluded for
+  a type field.
+
+Consequences: no new public `E-` code (refusals are reasons of `LILA-CATALOG`); four new catalog
+warnings (`W-REF-DUPLICADA`, `W-RIESGO-FUERA-DE-ESCALA`, `W-RIESGO-EVALUACION-INCOMPLETA`,
+`W-ENLACE-POOL`) and `W-REF-SIN-CATALOGO` extended to object fields. `updateCatalogObject` starts
+refusing a `unitRef`, `parentRef` or `ownerRef` it adds that names no object (#761).
+
+---
+
+## ADR-036 — RM-04: attachments (file bytes inside a repository)
+
+**Status:** Accepted (2026-12-08) as the contract for the ADONIS-parity sessions; the owner
+decisions still pending are listed in § 19 of the contract. Not implemented. Refines § 6 of
+ADR-032's contract.
+
+Context: RM-01 (ADR-032) specified attachments in § 1.2, § 1.5, § 5 and § 6, but lot A1 built
+neither them nor the storage design they assumed (a change-set store and an IndexedDB working
+copy). 2.0.0-alpha.2 keeps a document's `attachment` field and the entries under `attachments/`
+when it saves in place, and drops every kept entry silently when it saves a copy between a folder
+and a `.lila` or to another folder, on a *Save as* that is not given them (after a restart, after a
+restored recovery copy, any engine caller — the original included), after a browser reload, or
+over an archive it cannot read back (#769). `docs/ATTACHMENTS.md` settles it:
+
+1. Only `document` objects carry bytes, one attachment each, in `attachments/<sha256>[.<ext>]`;
+   the repository stays version 3.
+2. Attachment bytes stay beside the document (`LilaPreserved.entries`), never inside it. The
+   desktop's main process holds them and stages new ones in its data folder; the browser keeps its
+   `localStorage` mirror for the document and adds an IndexedDB store for every kept entry of the
+   open project.
+3. Every kept entry survives every save path: a save is either in place or a copy that carries
+   every kept entry byte for byte, and writes every unchanged object and map with the bytes it was
+   read from. This rule covers attachments, the maps of ADR-034 and every other kept entry. A
+   folder's kept entries are the files the reader did not load, never litter; a copy into a folder
+   whose names collide case-folded and NFC-normalised is refused (`E-NOMBRE-DUPLICADO`).
+4. An in-place save removes an entry only if a loaded document referred to it at the baseline,
+   nothing refers to it now, and (in a folder) a fresh listing finds no file that does. In any
+   doubt it is kept.
+5. Sizes are checked on open; the hash is verified whenever the bytes are used or copied. A
+   mismatch refuses handing the file over, never a copy of the repository.
+6. A `.lila` must stay under 2,147,483,648 bytes and 65,535 entries: writers and readers refuse
+   past that (`E-LIMITE-ARCHIVO`), and a save whose read of the existing archive fails refuses.
+   `limits` are capped at 1 GiB per member.
+7. The CLI attaches, detaches and extracts; the MCP server reads metadata only.
+8. No build that reads version 3 is published until every kept entry survives every save path.
+
+Consequences: four new desktop IPC channels, a staging folder, a recovery copy that records its
+source, an IndexedDB store of kept entries in the browser, and the public codes `E-ADJUNTO` (with
+reasons), `E-LIMITE-ARCHIVO` and `E-NOMBRE-DUPLICADO`. Exports are unchanged. Versioned documents,
+search inside attachments and previews other than raster images are out.
+
+---
+
 ## See also
 
 - `LILA_MODELER_ESTRUCTURA.md` — the full structure document (source of truth for every ADR in this file).
@@ -1014,5 +1136,8 @@ boundary on a sub-process with no entry flow or no exit flow stays `E-NOSOP` `bo
 - `docs/RESULTS_FORMAT.md` — operational implementation of the calendar/utilization part of ADR-016.
 - `docs/PROJECT_FORMAT.md` — operational implementation of ADR-018 and ADR-027 (the project folder and the `.lila` container).
 - `docs/REPOSITORY_CONTRACT.md` — operational contract of ADR-032 (repository version 3, catalog objects, identity, per-object storage).
+- `docs/MAPS_FORMAT.md` — operational contract of ADR-034 (RM-02: `maps/`, the drawn macroprocess map).
+- `docs/CATALOG_TYPES.md` — operational contract of ADR-035 (RM-03: positions, persons, risks, controls, KPIs, risk scales and `role.poolLinks`).
+- `docs/ATTACHMENTS.md` — operational contract of ADR-036 (RM-04: attachments — the field, the entry, limits, storage per front end, recovery — and kept entries on every save path).
 - `docs/DECISIONS-corpus-previo.md` — original text of ADR-001 through ADR-008 (earlier corpus, project then called *Open Process Platform*).
 - `BACKLOG.md` — breakdown into epics and tickets per milestone.

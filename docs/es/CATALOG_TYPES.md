@@ -2,7 +2,7 @@
 
 > Leer en: [English](../CATALOG_TYPES.md).
 
-**Estado:** propuesto el 2026-12-07 (ADR-035); el contrato de los objetos de catálogo de las
+**Estado:** aceptado el 2026-12-08 (ADR-035; propuesto el 2026-12-07); el contrato de los objetos de catálogo de las
 sesiones 4 y 6 (tablas, Excel), 7 (organigrama) y 8–9 (riesgos y controles), y de la mitad de
 definición de la sesión 11 (KPI). Nada de este documento está implementado salvo lo que dice «hoy».
 Amplía [el contrato del repositorio](REPOSITORY_CONTRACT.md) (RM-01), que se queda como está salvo
@@ -555,6 +555,10 @@ la llamada de esa escala. Nada más entra: ni los controles, ni los usos en BPMN
 de simulación. Los filtros (por responsable, unidad, proceso) restringen primero el conjunto de
 riesgos y luego aplican la misma regla.
 
+Una llamada con un id de escala que no nombra ningún `risk-scale` del catálogo se rechaza
+(`LILA-CATALOG`, motivo `no-reference`). Una escala de solo lectura (§ 2.6) cuyas dos listas de
+niveles son válidas pero cuyas `bands` están rotas tiene cuadrícula y no tiene bandas.
+
 ## 7. Rol ↔ pool de recursos de simulación (#96, LILA-096)
 
 Los roles de RACI y los pools de recursos de simulación siguen siendo cosas distintas (roadmap § 3,
@@ -638,7 +642,7 @@ Para cada campo de referencia de § 5.1 y para `poolLinks`:
 
 | Situación | Al leer | Añadido por una escritura comprobada (abajo) | Dónde se ve |
 | --- | --- | --- | --- |
-| El id no coincide con ningún objeto del tipo esperado, o es un texto fuera de la gramática de ids | Se acepta, se conserva como está, se muestra sin resolver con el texto (RM-01 § 3.4); el objeto sigue editable | **Se rechaza**: `LILA-CATALOG`, motivo `no-reference` (`field`, `type`, `id`) | `usageIndex().unresolved`; lint `W-REF-SIN-CATALOGO`; el formulario y la celda de la tabla muestran el id marcado como sin resolver |
+| El id no coincide con ningún objeto del tipo esperado, o es un texto fuera de la gramática de ids | Se acepta, se conserva como está, se muestra sin resolver con el texto (RM-01 § 3.4); el objeto sigue editable | **Se rechaza**: `LILA-CATALOG`, motivo `no-reference` (`field`, `type`, `id`); un texto fuera de la gramática de ids se rechaza con el motivo `invalid`, como hoy (§ 4.1) | `usageIndex().unresolved`; lint `W-REF-SIN-CATALOGO`; el formulario y la celda de la tabla muestran el id marcado como sin resolver |
 | El id existe bajo otro tipo | Lo mismo: sin resolver para este campo (RM-01 § 2.3: una referencia se resuelve por el tipo que espera) | Se rechaza, mismo motivo, con `found: <type>` | El mismo aviso, cuyo mensaje nombra el tipo encontrado |
 | Un id repetido en una lista | Se acepta; cuenta como un uso | Se rechaza: motivo `duplicate-reference` | Lint `W-REF-DUPLICADA` |
 | Un nivel por encima de la escala | Se acepta, se conserva, no ubicable (§ 6.3) | Se rechaza: motivo `scale-range` | Lint `W-RIESGO-FUERA-DE-ESCALA`; `notPlaceable` del mapa de calor |
@@ -654,12 +658,14 @@ nuevo, todo id que se le da). Un id añadido debe ser de la gramática de ids y 
 tipo esperado en el documento **tal como queda después de la operación**, así que un lote puede
 crear un objeto y referenciarlo en un solo comando. Los ids que ya están en el valor guardado del
 campo nunca se vuelven a comprobar: una lista que tiene un id sin resolver todavía puede crecer,
-encogerse y reordenarse, y un objeto con un `ownerRef` sin resolver todavía puede renombrarse. **No
-se comprueban en absoluto**, porque llevan referencias por diseño: la lectura; la importación o la
-copia de un proceso, un objeto o un repositorio (RM-01 § 3.5), que conserva toda referencia de su
-origen e informa de las que quedan sin resolver; `adoptReference`; las reescrituras de un borrado
-seguro (`replaceWith`, `removeReferences`); y la restauración de una instantánea de deshacer o
-rehacer. Las referencias del BPMN siguen libres: el catálogo puede llenarse después del diagrama.
+encogerse y reordenarse, y un objeto con un `ownerRef` sin resolver todavía puede renombrarse.
+`poolLinks` sigue la misma regla: solo se comprueba un par `{ process, pool }` que no está en el
+valor guardado. **No se comprueban en absoluto**, porque llevan referencias por diseño: la lectura;
+la importación o la copia de un proceso, un objeto o un repositorio (RM-01 § 3.5), que conserva toda
+referencia de su origen e informa de las que quedan sin resolver; `adoptReference`; las reescrituras
+de un borrado seguro (`replaceWith`, `removeReferences`); y la restauración de una instantánea de
+deshacer o rehacer. Las referencias del BPMN siguen libres: el catálogo puede llenarse después del
+diagrama.
 
 - Esto es nuevo. Hoy `applyFields` comprueba la gramática de `unitRef`, `parentRef` y `ownerRef` y
   no que el objeto exista **(leído)**, que es el punto de #761 «a `parentRef` to a missing unit is
@@ -828,6 +834,13 @@ acompañante `<field>.name`.
   § 2.3: `isAdoptableId`) y no lo usa ningún objeto de ningún tipo crea el objeto con ese id y
   revisión 1, ignorando su celda `revision`; cualquier otro id sigue rechazando la fila. Esto es lo
   que permite mover una hoja entre repositorios sin emparejar nunca por nombre.
+- **Celdas numéricas y booleanas en columnas de ids.** A diferencia de la fila de texto, una celda
+  numérica o booleana en las columnas `id`, de referencia y de listas de ids se toma con su texto tal
+  como se muestra cuando el libro lo tiene y, si no, con su texto numérico canónico (ids como `007`
+  o `2024` son válidos).
+- **Un objeto de solo lectura** (§ 2.6) se exporta como cualquier otro, y una importación nunca
+  escribe su fila: una fila sin cambios no hace nada, y una que lo cambiaría se rechaza (motivo
+  `read-only`).
 - **Las columnas que la lista no tiene** se ignoran, y la importación dice cuáles.
 - Una fila rechazada no cambia nada y se informa con su hoja, fila, columna y motivo: los motivos
   de § 12, más `cell-type` (una celda de una clase que la columna no admite) y `unknown-id`, ambos
@@ -955,7 +968,7 @@ tomados del resto resumido se marcan **resumen**. Nada se observó en un ADONIS 
 
 | Capacidad | ADONIS 19.1 | Fuente | Lila |
 | --- | --- | --- | --- |
-| Organigrama | «Working Environment Models describe the structure of an organisation (organisation chart)»; se anidan mediante modelos subordinados. **Documentado.** | [mty-000000](https://docs.boc-group.com/adonis/en/docs/19.1/user_manual/mty-000000/) | El organigrama se deriva de objetos de catálogo (§ 11); un organigrama dibujado es de RM-02. |
+| Organigrama | «Working Environment Models describe the structure of an organisation (organisation chart)»; se anidan mediante modelos subordinados. **Documentado.** | [mty-000000](https://docs.boc-group.com/adonis/en/docs/19.1/user_manual/mty-000000/) | El organigrama se deriva de objetos de catálogo (§ 11); un organigrama dibujado también queda fuera del alcance de RM-02. |
 | Unidades, roles, ejecutores | El tema de búsqueda «Organisation» lista «Working Environment Models, Performers, Users, Organisational Units and Roles». **Documentado.** Un objeto «Position» **no** está en ninguna página leída. | [searc-000000](https://docs.boc-group.com/adonis/en/docs/19.1/user_manual/searc-000000/) | **Difiere a propósito:** Lila añade `position` entre la persona y el rol (§ 5.3). `person` es el ejecutor; no hay objeto de usuario. |
 | Relaciones de rol y unidad | Insights muestra «Belongs to» para un rol y una unidad, un responsable (manager), «Assigned Roles» y el número de ejecutores/usuarios asignados (**resumen**). Qué lado guarda la relación no se dice: **inferido**. | [igh-000000](https://docs.boc-group.com/adonis/en/docs/19.1/user_manual/igh-000000/) | `role.unitRef` (RM-01); el responsable como `position.head`; conteos derivados. |
 | Atributos del riesgo | El «Risk and Control Overview» muestra «Likelihood», «Impact», «Detection», «Value at risk», «Responsible person», «Required controls». **Documentado.** Inherente frente a residual, tamaños y etiquetas de escala: **no están en las páginas leídas**. | [igh-000000](https://docs.boc-group.com/adonis/en/docs/19.1/user_manual/igh-000000/) | **Difiere a propósito:** pares inherente y residual en una escala explícita (roadmap § 3). Sin nivel de detección y sin valor monetario en riesgo (§ 16). |
@@ -1023,8 +1036,8 @@ El contrato está escrito con cada valor recomendado, así que nada bloquea.
 - Permisos, cuentas de usuario e inicio de sesión: una `person` no es un usuario y no posee nada en
   la app. Edición multiusuario, servidor, portal, comentarios, flujo de aprobación y de publicación
   (fuera de todo el plan ADONIS; nada de aquí los bloquea).
-- Un organigrama o un mapa de riesgos dibujado como tipo de diagrama (RM-02), y los bytes de los
-  adjuntos (RM-04).
+- Un organigrama o un mapa de riesgos dibujado como tipo de diagrama (también fuera del alcance de
+  RM-02; aquí los dos son vistas derivadas, § 11 y § 6.5), y los bytes de los adjuntos (RM-04).
 - Plantilla, FTE, coste, disponibilidad o calendarios de puestos y personas, y cualquier creación o
   dimensionamiento automático de pools de recursos de simulación.
 - Atributos extendidos con tipo y un registro de tipos y relaciones (fase 6 del roadmap).

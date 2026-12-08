@@ -18,11 +18,13 @@ lo que se le pasa a alguien: un archivo que adjuntar, descargar o abrir con dobl
 Un proyecto puede tener **varios procesos** (ADR-029, #498). Con uno es la disposición de la
 versión 1 de abajo, sin cambios; con dos o más es un *repositorio* versión 2 en el que cada proceso
 conserva esa misma disposición dentro de `processes/<slug>/` (ver [Versión 2](#versión-2-el-repositorio)).
-Un repositorio con objetos de catálogo —roles, unidades, sistemas y documentos— es la versión 3 (ver
-[Versión 3](#versión-3-el-catálogo)), tal como la define [el contrato del
+Un repositorio con objetos de catálogo —roles, unidades, sistemas y documentos, y los del contrato
+de [los tipos de catálogo](CATALOG_TYPES.md)— es la versión 3 (ver [Versión
+3](#versión-3-el-catálogo)), tal como la define [el contrato del
 repositorio](REPOSITORY_CONTRACT.md). El resto de la ADR-029 —mapas, adjuntos, un almacén por
-objeto— todavía no forma parte del formato; el [roadmap organizacional](ROADMAP.md) dice en qué orden
-está planeado.
+objeto— todavía no forma parte del formato: los mapas están especificados en [el formato de
+mapas](MAPS_FORMAT.md) (RM-02) y los adjuntos en [adjuntos](ATTACHMENTS.md) (RM-04), y ninguno está
+construido; el [roadmap organizacional](ROADMAP.md) dice en qué orden está planeado.
 
 ## Disposición
 
@@ -161,13 +163,15 @@ catalog/<tipo>/<id>.json       un archivo por objeto de catálogo
   y, opcionalmente, `description` y `attributes` (una lista de pares de texto `{ "name", "value" }`).
   Los tipos de esta versión son `role` (`unitRef`), `unit` (`parentRef`), `system` (`ownerRef`, `url`)
   y `document` (`ownerRef`, `url`); una `url` es una dirección `http`/`https` que se muestra como
-  enlace y nunca se descarga. Los adjuntos no forman parte de esta versión. Los campos que esta
-  versión no conoce se conservan, en su orden. Los objetos de un tipo que no conoce (`risk`,
-  `control`, `kpi`…) se leen comprobando su sobre y conservando todos sus campos, como objetos de
-  solo lectura. Un archivo se escribe con sangría de dos espacios y un salto de línea final; un
-  objeto que nadie cambió conserva los bytes con los que se leyó allí donde esos bytes viajan (todo
-  guardado del motor, la CLI, el servidor MCP y el escritorio, y la app web hasta que se recarga), y
-  si no se reescribe con los mismos campos.
+  enlace y nunca se descarga. Los adjuntos no forman parte de esta versión (su contrato es
+  [adjuntos](ATTACHMENTS.md), sin construir). Los campos que esta versión no conoce se conservan, en
+  su orden. Los objetos de un tipo que no conoce (`risk`, `control`, `kpi`…) se leen comprobando su
+  sobre y conservando todos sus campos, como objetos de solo lectura; [los tipos de
+  catálogo](CATALOG_TYPES.md) (RM-03) especifican `position`, `person`, `risk-scale`, `risk`,
+  `control` y `kpi`, que se leen así hasta que ese contrato se construya. Un archivo se escribe con
+  sangría de dos espacios y un salto de línea final; un objeto que nadie cambió conserva los bytes
+  con los que se leyó allí donde esos bytes viajan (todo guardado del motor, la CLI, el servidor MCP
+  y el escritorio, y la app web hasta que se recarga), y si no se reescribe con los mismos campos.
 - **Ids.** El id de un objeto nuevo es `<tipo>-<12 caracteres de [0-9a-z]>`, aleatorio; todo id
   cumple `^[a-z0-9][a-z0-9-]{0,63}$`, nunca cambia y nunca sale del nombre. Una referencia escrita a
   mano antes de que existiera el catálogo (`rol-1`) puede convertirse en un objeto con ese mismo id
@@ -289,7 +293,9 @@ Abrir es tolerante donde el formato es flexible y estricto donde no lo es:
   una corrida que no se pudo leer (#725).
 - Los nombres reservados para fases posteriores —`maps/`, `analysis/`, `dashboards/`, `records/`,
   `attachments/` y `processes/<slug>/process.json`— se conservan sin avisar, y pasan el repositorio
-  a la versión 3.
+  a la versión 3. `maps/` lo especifica [el formato de mapas](MAPS_FORMAT.md) y `attachments/`
+  [adjuntos](ATTACHMENTS.md); hasta que esos contratos se construyan, los dos se conservan como los
+  demás.
 - La basura del sistema operativo (`__MACOSX/`, `.DS_Store`, `Thumbs.db`) y los restos de los propios
   escritores (`*.tmp-*`, `*.prev-*`, `*.lock`) se descartan sin avisar.
 - Un escenario o una corrida ilegible pertenece a su proceso y se mueve con él cuando el proyecto
@@ -306,19 +312,30 @@ ninguno de los dos lleva bytes con honestidad. Así que:
 
 - **El motor, la CLI y el servidor MCP** vuelven a escribir las entradas del `.lila` que
   sobrescriben, leídas dentro de su `.lila.lock` (`writeLilaFile`), así que toda escritura de un
-  agente las conserva.
+  agente las conserva. Dos rutas del motor no: un `writeLilaFile` con `saveAs` al que no se le
+  pasan, incluso sobre el mismo archivo, y un guardado sobre un archivo que no se puede volver a
+  leer (de 2 GiB o más) escriben el archivo sin ellas (#769).
 - **El escritorio** hace lo mismo cuando guarda sobre el archivo que abrió, y «Guardar como» las
-  lleva a la copia nueva (#690). Su copia de autoguardado (`recovery.lila`) no las tiene para un archivo
-  que abrió el escritorio: se quedan en ese archivo.
+  lleva a la copia nueva (#690) solo de un `.lila` a un `.lila` dentro de una misma sesión: un
+  «Guardar como» hacia o desde una carpeta, o uno tras un reinicio o tras restaurar `recovery.lila`,
+  escribe la copia sin ellas —encima del original, si el usuario lo elige (#769). Su copia de
+  autoguardado (`recovery.lila`) no las tiene para un archivo que abrió el escritorio: se quedan en
+  ese archivo.
 - **La app web** las guarda en memoria para el archivo que abrió y las escribe en cada guardado a un
   archivo. La copia en `localStorage` que recupera la sesión tras recargar no puede tenerlas, así que
   al abrir un archivo así se muestra un aviso de que la recuperación automática no las incluirá.
+  Tras una recarga, el siguiente guardado escribe el archivo sin ellas, en el archivo que el usuario
+  elija, el original incluido (#769).
 - **El catálogo** forma parte del documento, así que siempre viaja: guardados, autoguardado,
   recuperación y toda escritura de un agente.
 
 En la forma de **carpeta** esos archivos simplemente se dejan en paz, como antes, porque el escritor
-solo toca los archivos que son suyos: no se avisan. Una carpeta no vacía de un nombre reservado
-sigue haciendo del repositorio una versión 3, como arriba.
+solo toca los archivos que son suyos: no se avisan. Un «Guardar como» desde una carpeta, a un
+`.lila` o a otra carpeta, no los lleva (#769). Una carpeta no vacía de un nombre reservado sigue
+haciendo del repositorio una versión 3, como arriba. [Adjuntos](ATTACHMENTS.md) § 9.1 (RM-04)
+especifica la regla que cierra cada una de estas rutas; no se publica ninguna versión que lea la
+versión 3 antes de que esté construida (valor recomendado por defecto, decisión del dueño
+pendiente: RM-04 § 19, decisión 5).
 
 ## Tipo MIME y extensión
 

@@ -2,7 +2,7 @@
 
 > Read this in: [Español](es/MAPS_FORMAT.md).
 
-**Status:** proposed on 2026-12-07 (ADR-034); the contract for the drawn macroprocess map (process
+**Status:** accepted on 2026-12-08 (ADR-034; proposed on 2026-12-07); the contract for the drawn macroprocess map (process
 landscape) of lot A3. Nothing in this document is implemented yet unless it says "today". It
 builds on [the repository contract](REPOSITORY_CONTRACT.md) (RM-01), which reserved the name
 `maps/` (§ 1.1) and fixed process identity (§ 3.2) and cross-model references (§ 3.3). The sibling
@@ -622,9 +622,10 @@ file", and 2.0.0-alpha.2 is a version 3 reader that drops it. Hence three normat
 1. **Prerequisite: kept entries survive every save path.** The mechanism — kept entries, and the
    original bytes of unchanged objects and maps, carried through folder ↔ `.lila`, folder →
    folder, every *Save as* (same path or new), recovery and a browser reload — is **specified by
-   RM-04** (`docs/ATTACHMENTS.md`, its table of save paths and its engine surface), which needs
-   the same mechanism for attachment bytes. It is delivered as **its own engine issue, before any
-   map code**; slice E1 depends on it (§ 17).
+   [RM-04](ATTACHMENTS.md)**, which needs the same mechanism for attachment bytes: its § 9.1 (the
+   copy rule and its table of save paths), § 5.3 (the browser's byte store) and § 14 (its engine
+   surface). It is delivered as RM-04's slices 1–4 (its § 21), **before any map code**; slice E1
+   depends on it (§ 17).
 2. **A build that implements RM-02 must keep an excluded map** (a newer `formatVersion`, a broken
    file, a name outside the grammar, a map beyond the bounds) **byte for byte on every path of the
    table above**, and must write an unchanged map with the bytes it was read from on every one of
@@ -893,7 +894,7 @@ S: up to a day; M: a few days; L: a week or more. Estimates, not measurements.
 
 | Piece | Size | Notes |
 | --- | --- | --- |
-| **Prerequisite: kept entries survive every save path** (§ 9.3) | M | Specified and sized by RM-04; its own engine issue, before everything below. |
+| **Prerequisite: kept entries survive every save path** (§ 9.3) | L | Specified and sized by RM-04; delivered as its slices 1–4 (RM-04 § 21: S–M, M, M, M–L), before everything below. |
 | Engine: format, read/serialise (order-preserving), codec in archive and folder, `formatVersionOf`, watcher | M | No UI. `lila.ts`, `projectIO.ts`. |
 | Engine: the palette table of § 2.6 | S | New in the engine; the app's `COLORES` can then read from it. |
 | Engine: `mapIndex`, `lintMaps`, operations, `deleteLilaProcess` refusal | M | |
@@ -934,11 +935,11 @@ Mechanisms this contract needs that do not exist today:
    importer, its own updater from commands to JSON, and its own rules.
 6. **`diagram-js` as a declared dependency (S).** It is imported today without being declared
    (see also item 11).
-7. **Kept entries do not survive every save path (M) — a prerequisite, not a footnote.** § 9.3
+7. **Kept entries do not survive every save path (L) — a prerequisite, not a footnote.** § 9.3
    lists the paths; two overwrite the original. This contract needs it closed for excluded maps
    and for the original bytes of unchanged maps. RM-04 specifies and sizes the mechanism (it needs
-   it for attachment bytes); it ships as its own engine issue before any map code, and no build
-   that reads version 3 is published before it.
+   it for attachment bytes); it ships as RM-04's slices 1–4 (its § 21) before any map code, and no
+   build that reads version 3 is published before it.
 8. **Undo across views.** Each open of a process creates a new modeler, so its undo history ends
    when the user switches tabs. A map canvas will behave the same unless something new is built;
    this contract does not ask for more. Deleting a process or a map with `removeReferences`
@@ -964,9 +965,10 @@ Mechanisms this contract needs that do not exist today:
     says a map is shown, the strict validator of the handler in `main.ts` (which today drops any
     state that is not exactly those three booleans) accepts it, and `menu.ts` reads it.
 13. **Order-preserving reading of unknown fields (S).** § 2.5 asks that unknown fields keep their
-    order whatever their names; `JSON.parse` into plain objects reorders integer-like keys. The
-    map reader needs an ordered representation for unknown members. The catalog's reader has the
-    same latent gap for RM-01 § 2.1; this contract only requires it for maps.
+    order whatever their names; `JSON.parse` itself reorders integer-like keys, because it builds
+    plain objects. The map reader therefore needs an order-preserving JSON reader, not `JSON.parse`,
+    for unknown members. The catalog's reader has the same latent gap for RM-01 § 2.1; this contract
+    only requires it for maps.
 
 **Not needed:** no new IPC *channel* (the whole `ProjectDocument` already crosses
 `lila:readProject` and `lila:writeProject`, `requireProjectDocument` does not strip unknown
@@ -1011,7 +1013,7 @@ in parallel with the whole web series.
 
 | Slice | Content | Depends on | Parallel with |
 | --- | --- | --- | --- |
-| **E0** Prerequisite (not a map slice) | Kept entries survive every save path (§ 9.3); specified by RM-04, its own engine issue | — | W0 |
+| **E0** Prerequisite (not a map slice) | Kept entries survive every save path (§ 9.3); specified by RM-04 and delivered as its slices 1–4 (RM-04 § 21: engine, desktop and browser) | — | W0 |
 | **E1** Engine format | Types, `readMap`/`serializeMap`, the palette table, codec in archive and folder, `formatVersionOf`, watcher, the round-trip acceptance of § 10 on every path of § 9.3 | **E0** | W0 |
 | **E2** Engine validation and index | `lintMaps`, `mapIndex`, operations, `deleteLilaProcess` with `removeReferences` and `E-PROCESO-EN-USO` (engine, CLI, MCP), optional lint in `validate` | E1 | E3, W1 |
 | **E3** Engine rendering | `renderMapSvg`, `mapOutline` | E1 | E2, W1 |

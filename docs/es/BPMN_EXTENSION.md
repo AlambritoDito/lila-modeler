@@ -56,12 +56,15 @@ Todos (salvo `versionTag`, ver más abajo) van dentro de `bpmn:extensionElements
 | `lila:responsibility` | `type` (`R`\|`A`\|`C`\|`I`), `roleRef` | Matriz RACI del elemento: una fila por combinación responsable/rol. Un elemento puede tener varios `lila:responsibility` (varios roles, o el mismo rol con distinto `type`): se acepta tal cual. En un repositorio con catálogo (versión 3), una tarea, subproceso o call activity sin ningún `type="R"` recibe el aviso `W-ACTIVIDAD-SIN-RESPONSABLE` (#95). | `roleRef` → id de un objeto rol (`catalog/role/<id>.json`, ver [el contrato del repositorio](REPOSITORY_CONTRACT.md)). |
 | `lila:systemRef` | `ref` | Sistema/aplicación que interviene en el elemento. | id en el catálogo de sistemas. |
 | `lila:documentRef` | `ref` | Documento asociado al elemento (entrada, salida o solo referencia general). | id en el catálogo de documentos. |
-| `lila:riskRef` | `ref` | Riesgo asociado al elemento. | id en el catálogo de riesgos. |
-| `lila:controlRef` | `ref` | Control asociado al elemento (mitiga un riesgo). | id en el catálogo de controles. |
-| `lila:kpiRef` | `ref` | Indicador que mide el elemento. | id en el catálogo de KPIs. |
+| `lila:riskRef` | `ref` | Riesgo asociado al elemento. | id de un objeto `risk` ([CATALOG_TYPES.md](CATALOG_TYPES.md)). |
+| `lila:controlRef` | `ref` | Control asociado al elemento (mitiga un riesgo). | id de un objeto `control` ([CATALOG_TYPES.md](CATALOG_TYPES.md)). |
+| `lila:kpiRef` | `ref` | Indicador que mide el elemento. | id de un objeto `kpi` ([CATALOG_TYPES.md](CATALOG_TYPES.md)). |
 | `lila:input` | `ref` | Documento/dato que el elemento consume. Subconjunto semántico de `documentRef` con dirección explícita; puede coexistir con `documentRef` para el mismo id. | id en el catálogo de documentos. |
 | `lila:output` | `ref` | Documento/dato que el elemento produce. | id en el catálogo de documentos. |
-| `lila:versionTag` | `value` | Ver sección 4 (clave de proceso). Único elemento que **no** cuelga de un elemento de flujo — cuelga de `bpmn:process`. | — (valor libre, no referencia catálogo). |
+| `lila:versionTag` | `value` | Ver sección 4 (clave de proceso). **No** cuelga de un elemento de flujo — cuelga de `bpmn:process`. | — (valor libre, no referencia catálogo). |
+
+Sobre el propio `bpmn:process`, `lila:riskRef`, `lila:controlRef` y `lila:kpiRef` significan un
+riesgo, control o KPI del proceso entero ([CATALOG_TYPES.md](CATALOG_TYPES.md) § 5.2).
 
 Todas las referencias (`roleRef`, y los `ref` de `systemRef`/`documentRef`/`riskRef`/`controlRef`/`kpiRef`/`input`/`output`) apuntan a ids de objetos del catálogo. El catálogo vive fuera del `.bpmn`, un archivo por objeto, `catalog/<tipo>/<id>.json` (ADR-032, [el contrato del repositorio](REPOSITORY_CONTRACT.md)), no el `catalog.json` monolítico de ADR-013. En un repositorio con catálogo (versión 3), una referencia cuyo id no coincida con ningún objeto del tipo que espera se conserva tal cual y se informa como el **warning** `W-REF-SIN-CATALOGO` (LILA-095, #95): nunca un error y nunca se inventa; el catálogo puede completarse después del diagrama. `lila validate` y `validate_bpmn` listan estos avisos en `catalogWarnings` ([SEMANTICS.md § 17](SEMANTICS.md#17-catálogo-de-errores-y-avisos)). Un proyecto versión 1 o 2 no tiene catálogo y sus referencias no reciben avisos.
 

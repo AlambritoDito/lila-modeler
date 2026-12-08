@@ -43,11 +43,11 @@ Phase numbers below are roadmap phases, not the historical M0–M6 milestones.
 | Model/object table editor | Planned, B3 | Filters, columns, bulk editing, export | 2 / shared editing commands | Table edit and undo update the diagram |
 | RACI and inputs/outputs | Partial: annotations and a per-process matrix in the engine, CLI, MCP and process document, B2/B3/B6 | Repository-wide matrix over catalog roles, app view and document relations | 2 / catalog | Trace a matrix row to its task and role |
 | Process/object Insights | Partial: simulation metrics and charts only, B3 | Responsibilities, documents, systems, usage and gaps | 2 / derived queries | Every widget navigates to its source |
-| Process landscapes and value chains | Planned, B7 | Hierarchical maps linked to BPMN | 3 / repository objects | Navigate macroprocess → process → activity |
-| Organization and resources | Partial: simulation pools, B4 | Units, roles, positions, people, partners, resources, cost centres | 3 / catalog | Show ownership and explicitly link a role to a simulation pool |
+| Process landscapes and value chains | Planned, B7; the drawn landscape is specified in [RM-02](MAPS_FORMAT.md), value chains are not | Hierarchical maps linked to BPMN | 3 / repository objects | Navigate macroprocess → process → activity |
+| Organization and resources | Partial: simulation pools, B4 | Units, roles, positions, people, partners, resources, cost centres | 3 / catalog | Show ownership and explicitly link a role to a simulation pool (`role.poolLinks`, [CATALOG_TYPES.md](CATALOG_TYPES.md) § 7) |
 | Risk and control management | Partial: references only, B2 | Risk/control catalogs and groups, maps, assessments, heatmaps, treatments | 4 / catalog and maps | Trace a risk to controls, owner and evidence |
 | Control objectives and requirements | Planned, B7 | Coverage and compliance relationships | 4 / risk/control objects | List requirements without supporting controls |
-| Documents and attachments | Partial: references and an exported process document; archive drops unknown entries, B1/B2/B3 | File storage, metadata and portable attachments | 2 / version 3 storage | Attachment bytes survive archive and folder round trips |
+| Documents and attachments | Partial: document objects, their references and an exported process document; attachment entries are kept but cannot be added, and are lost in most copies and after a browser reload (#769), B1/B2/B3; contract [RM-04](ATTACHMENTS.md) | File storage, metadata and portable attachments | 2 / version 3 storage | Attachment bytes survive archive and folder round trips |
 | KPIs, maturity and improvement | Partial: KPI references and simulation, B2/B6 | Targets, observations, initiatives, goals, SIPOC and Ishikawa | 5 / Insights and relationships | A result identifies source, date and measurement kind |
 | Impact and dependency analysis | Planned, B7 | Cross-model traversal and saved analysis views | 5 / reverse index | An application change lists affected tasks and processes |
 | Document, IT and product maps | Planned, B7 | Products/components; applications/services/interfaces/operations/nodes | 6 / model type registry | One application is reused in process and IT maps |
@@ -130,6 +130,8 @@ Mapping to the lots: v1 is S1–S7. The rest of A1–A3 (A2's table editor and I
 landscapes, value chains and org chart, and its explicit role ↔ simulation pool link) stays in
 those lots but is not part of v1. The acceptance scenarios use roles and units; whether systems and
 documents ship in v1 with the same picker and usage rules is settled when A1's issues are written.
+The drawn landscape of A3 is specified in [RM-02](MAPS_FORMAT.md); value chains and a drawn org
+chart are not ([RM-03](CATALOG_TYPES.md) derives the org chart from catalog objects).
 
 ## 3. Architecture and product rules
 
@@ -178,10 +180,12 @@ documents ship in v1 with the same picker and usage rules is settled when A1's i
 
 Before the first milestone, RM-01 defines repository version 3 (process ids, catalog, attachments)
 on top of the shipped v2 layout and settles reference identity, the storage/revision interface,
-attachment rules and failure recovery. Later phases get separate contracts for map
-types, risk scoring, KPI observations, DMN, release workflow, collaboration and connectors. These
-are explicitly deferred specifications, not choices silently delegated to a first-milestone PR.
-No runtime API, scenario schema or public error code changes in this documentation delivery.
+attachment rules and failure recovery. Later phases get separate contracts: three are written — map
+types ([RM-02](MAPS_FORMAT.md), the drawn macroprocess map), catalog types and risk scoring
+([RM-03](CATALOG_TYPES.md)) and attachments ([RM-04](ATTACHMENTS.md)) — and KPI observations, DMN,
+release workflow, collaboration and connectors are still to come. These are explicitly deferred
+specifications, not choices silently delegated to a first-milestone PR. No runtime API, scenario
+schema or public error code changes in this documentation delivery.
 
 ## 4. Acceptance and validation
 
