@@ -1,11 +1,12 @@
-import { mkdtemp, readFile, readdir, utimes, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { mkdtemp, readFile, readdir, stat, truncate, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
-import { unzipSync } from 'fflate';
+import { strToU8, unzipSync } from 'fflate';
 
-import { decodeLila, encodeLila, withCatalog } from '../../src/project/index.js';
+import { ARCHIVE_BYTES, decodeLila, decodeLilaArchive, encodeLila, ProjectFormatError, withCatalog } from '../../src/project/index.js';
 import type { ProjectDocument } from '../../src/project/index.js';
 import {
   isLilaPath,
@@ -17,6 +18,8 @@ import {
   writeLilaScenario,
   writeProjectFolder,
 } from '../../src/project-fs/index.js';
+import { asProjectIOError } from '../../src/project-fs/lilaFile.js';
+import { KEPT, keptSix } from '../project/fixtures/kept-six.js';
 import { BROKEN, v3Entries, v3Fixture } from '../project/fixtures/lila-v3.js';
 
 /**
@@ -157,8 +160,9 @@ describe('writeLilaFile: guardias de "Guardar como" y de cambio externo', () => 
     await writeLilaFile(file, documento());
     await readLilaFile(file);
 
-    // Otro proceso reescribe el archivo: distinto tamaño y distinta mtime.
-    await writeFile(file, 'tocado por fuera');
+    // Otro proceso reescribe el archivo: distinto tamaño y distinta mtime. Un `.lila` legible: sobre
+    // uno ilegible, un guardado en el sitio se rechaza aunque lleve `overwrite` (RM-04 § 10.1, #814).
+    await writeFile(file, encodeLila(documento({ name: 'tocado por fuera' })));
     await utimes(file, new Date(Date.now() + 5000), new Date(Date.now() + 5000));
 
     await expect(writeLilaFile(file, documento({ name: 'pedido v2' }))).rejects.toMatchObject({
@@ -237,13 +241,13 @@ describe('version 3 and the entries kept beside the document (#92, RM-01 § 1.4,
     expect(v3Entries({ notes: true }).length + 1).toBe(Object.keys(unzipSync(after)).length);
   });
 
-  it('a «Save as» starts a new copy: it does not take the entries of the file it replaces', async () => {
+  it('a «Save as» over the same project\'s archive is in place: it keeps that archive\'s entries (RM-04 § 9.1, #814)', async () => {
     const file = join(await carpeta(), 'hotel.lila');
     await writeFile(file, v3Fixture({ notes: true }));
     const { document } = await readLilaFile(file);
     await writeLilaFile(file, document, { saveAs: true, overwrite: true });
     const names = Object.keys(unzipSync(new Uint8Array(await readFile(file))));
-    expect(names).not.toContain('notes.md');
+    expect(names).toContain('notes.md');
     expect(names).toContain('catalog/role/role-7k2m9q4x1pzd.json');
   });
 
@@ -265,5 +269,137 @@ describe('version 3 and the entries kept beside the document (#92, RM-01 § 1.4,
     await writeProjectFolder(dir, v3);
     expect((await readdir(dir)).sort()).toEqual(['catalog', 'lila-project.json', 'processes']);
     expect(JSON.parse(await readFile(join(dir, 'lila-project.json'), 'utf8')).version).toBe(3);
+  });
+});
+
+/**
+ * #814 (RM-04 § 9.1, § 10.1; #769 §§ 2–3), with the reviewer's six-entry archive: a save over the
+ * same project's archive keeps its entries whatever `saveAs` says, an archive past the limits is
+ * neither written nor read, and a save in place over an archive that cannot be read is refused.
+ */
+describe('kept entries over the same archive, and the archive limits (#814)', () => {
+  const sha = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex');
+  const entriesOf = async (file: string): Promise<Record<string, Uint8Array>> => unzipSync(new Uint8Array(await readFile(file)));
+  const keptHashes = (entries: Record<string, Uint8Array>, names: readonly string[] = KEPT): Record<string, string | null> =>
+    Object.fromEntries(names.map((name) => [name, Object.hasOwn(entries, name) ? sha(entries[name]!) : null]));
+  const source = (): Record<string, Uint8Array> => unzipSync(keptSix());
+
+  async function six(name = 'a.lila', bytes: Uint8Array = keptSix()): Promise<string> {
+    const file = join(await carpeta(), name);
+    await writeFile(file, bytes);
+    return file;
+  }
+
+  /** A document no read of this process has seen: what a restored `recovery.lila` holds (#769 § 2). */
+  const restored = (): ProjectDocument => decodeLila(encodeLila(decodeLila(keptSix())));
+
+  it('D2: readLilaFile, then a «Save as» over the same file keeps all six entries, the kept ones byte for byte', async () => {
+    const file = await six();
+    const { document } = await readLilaFile(file);
+    await writeLilaFile(file, document, { saveAs: true });
+    const after = await entriesOf(file);
+    expect(Object.keys(after).sort()).toEqual(Object.keys(source()).sort());
+    expect(keptHashes(after)).toEqual(keptHashes(source()));
+  });
+
+  it('d2restart: a document this process never read the file for keeps them, with and without overwrite', async () => {
+    for (const options of [{ saveAs: true }, { saveAs: true, overwrite: true }]) {
+      const file = await six();
+      await writeLilaFile(file, restored(), options);
+      const after = await entriesOf(file);
+      expect(Object.keys(after), JSON.stringify(options)).toHaveLength(6);
+      expect(keptHashes(after)).toEqual(keptHashes(source()));
+    }
+  });
+
+  it('control: another project\'s archive is still refused on «Save as»; `preserved: null` still drops them', async () => {
+    const other = await six('b.lila', encodeLila(documento()));
+    await expect(writeLilaFile(other, restored(), { saveAs: true })).rejects.toMatchObject({ code: 'E-CARPETA-OCUPADA' });
+    const file = await six();
+    await writeLilaFile(file, restored(), { saveAs: true, overwrite: true, preserved: null });
+    expect(keptHashes(await entriesOf(file))).toEqual({ [KEPT[0]]: null, 'notes.md': null, 'maps/m.json': null });
+  });
+
+  it('ids (#762): kept entries named constructor, maps/constructor.json and maps/__proto__.json survive the D2 path', async () => {
+    const names = ['constructor', 'maps/constructor.json', 'maps/__proto__.json'];
+    const bytes = keptSix({ extra: { constructor: 'c', 'maps/constructor.json': '{"a":1}', 'maps/__proto__.json': '{"b":2}' } });
+    const file = await six('ids.lila', bytes);
+    const { document } = await readLilaFile(file);
+    await writeLilaFile(file, document, { saveAs: true });
+    const before = unzipSync(bytes);
+    const after = await entriesOf(file);
+    expect(keptHashes(after, [...KEPT, ...names])).toEqual(keptHashes(before, [...KEPT, ...names]));
+    expect(Object.values(keptHashes(after, names)).every((hash) => hash !== null)).toBe(true);
+  });
+
+  it('a refused encode leaves the destination untouched and no temporary file; the error is E-LIMITE-ARCHIVO', async () => {
+    const file = await six();
+    const { document, preserved } = await readLilaFile(file);
+    const before = { sha: sha(new Uint8Array(await readFile(file))), mtime: (await stat(file)).mtimeMs };
+    // A stored entry that declares its length without holding it: the limit is checked before any byte is copied.
+    const huge = { length: ARCHIVE_BYTES } as Uint8Array;
+    const tooLarge = { ...preserved, entries: { ...preserved.entries, 'attachments/huge.pdf': huge } };
+    await expect(writeLilaFile(file, document, { preserved: tooLarge })).rejects.toMatchObject({ code: 'E-LIMITE-ARCHIVO' });
+    expect(sha(new Uint8Array(await readFile(file)))).toBe(before.sha);
+    expect((await stat(file)).mtimeMs).toBe(before.mtime);
+    expect((await readdir(join(file, '..'))).filter((name) => name.includes('.tmp-'))).toEqual([]);
+  });
+
+  it('read limit: a sparse file of 2 GiB is refused from its size; one byte less reaches the ZIP reader', async () => {
+    const file = await six('sparse.lila', new Uint8Array());
+    await truncate(file, ARCHIVE_BYTES);
+    await expect(readLilaFile(file)).rejects.toMatchObject({ code: 'E-LIMITE-ARCHIVO' });
+    await truncate(file, ARCHIVE_BYTES - 1);
+    await expect(readLilaFile(file)).rejects.toMatchObject({ code: 'E-ZIP' });
+  }, 60_000);
+
+  it('a save in place over an archive that cannot be read is refused and leaves it as it was', async () => {
+    const original = keptSix();
+    const cases = [
+      { name: 'sparse.lila', bytes: new Uint8Array(), size: ARCHIVE_BYTES, code: 'E-LIMITE-ARCHIVO' },
+      { name: 'garbage.lila', bytes: strToU8('not a zip at all'), size: 16, code: 'E-ZIP' },
+      { name: 'truncated.lila', bytes: original.subarray(0, original.length - 30), size: original.length - 30, code: 'E-ZIP' },
+    ];
+    for (const { name, bytes, size, code } of cases) {
+      const file = await six(name, bytes);
+      if (name === 'sparse.lila') await truncate(file, ARCHIVE_BYTES);
+      for (const options of [{}, { overwrite: true }]) {
+        await expect(writeLilaFile(file, restored(), options), `${name} ${JSON.stringify(options)}`).rejects.toMatchObject({ code });
+        expect((await stat(file)).size).toBe(size);
+      }
+    }
+  });
+
+  it('a «Save as» onto a destination that cannot be read replaces it', async () => {
+    const file = await six('g.lila', strToU8('not a zip at all'));
+    const document = restored();
+    await writeLilaFile(file, document, { saveAs: true, overwrite: true });
+    expect(decodeLila(new Uint8Array(await readFile(file)))).toEqual(decodeLila(encodeLila(document)));
+  });
+
+  it('a missing destination is still "no project there": the first save writes it', async () => {
+    const file = join(await carpeta(), 'new.lila');
+    await writeLilaFile(file, documento());
+    expect((await readLilaFile(file)).document.name).toBe('pedido');
+  });
+
+  it('desktop wording: the two new codes are E-LIMITE-ARCHIVO and E-NOMBRE-DUPLICADO, in Spanish', () => {
+    const asIO = (code: 'LILA-ARCHIVE-LIMIT' | 'LILA-NAME-CLASH'): ProjectIOError => {
+      try {
+        asProjectIOError(new ProjectFormatError(code, 'english'));
+      } catch (error) {
+        return error as ProjectIOError;
+      }
+      throw new Error('not thrown');
+    };
+    expect(asIO('LILA-ARCHIVE-LIMIT')).toMatchObject({
+      code: 'E-LIMITE-ARCHIVO',
+      message: expect.stringMatching(/^Este proyecto sería demasiado grande para un archivo \.lila \(2 GiB y 65 535 entradas como máximo\); no se escribió nada\. Guardarlo como carpeta no tiene ese límite\.$/),
+    });
+    expect(asIO('LILA-NAME-CLASH')).toMatchObject({ code: 'E-NOMBRE-DUPLICADO', message: expect.stringMatching(/^La copia a la carpeta no se escribió/) });
+  });
+
+  it('decodes what the six-entry fixture holds (sanity)', () => {
+    expect(Object.keys(decodeLilaArchive(keptSix()).preserved.entries).sort()).toEqual([...KEPT].sort());
   });
 });

@@ -4,6 +4,7 @@
  * byte, `lila project show` reports them, and a valid entry the document no longer holds is not
  * brought back. A healthy project is written exactly as before.
  */
+import { createHash } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -14,7 +15,17 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 import { main } from '../../src/cli.js';
 import { decodeLila, decodeLilaArchive, encodeLila, readLilaPreserved } from '../../src/project/index.js';
-import { lilaProjectInventory, readLilaFile, writeLilaFile } from '../../src/project-fs/index.js';
+import {
+  annotateLilaElement,
+  createLilaCatalogObject,
+  lilaProjectInventory,
+  patchLilaScenario,
+  putLilaProcessBpmn,
+  readLilaFile,
+  updateLilaCatalogObject,
+  writeLilaFile,
+} from '../../src/project-fs/index.js';
+import { BPMN, KEPT, keptSix } from '../project/fixtures/kept-six.js';
 
 const repo = fileURLToPath(new URL('../../../../', import.meta.url));
 const exampleLila = join(repo, 'examples/pedido.lila');
@@ -191,4 +202,60 @@ describe('kept entries follow their process when the layout folds or unfolds (#7
     expect(out.join('\n')).toContain('could not be read');
     expect(readFileSync(file).equals(before)).toBe(true);
   });
+});
+
+/**
+ * #814 (RM-04 § 13): every writing agent tool and its `lila` twin keeps the kept entries of the
+ * reviewer's seven-entry archive (an attachment, `notes.md`, `maps/m.json`) byte for byte.
+ */
+describe('the writing tools keep the kept entries byte for byte (#814)', () => {
+  const sha = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex');
+  let last = '';
+  /** The hashes of the kept entries, once the archive changed since the last call (the tool did write). */
+  const kept = (path: string): Record<string, string | null> => {
+    const bytes = new Uint8Array(readFileSync(path));
+    expect(sha(bytes)).not.toBe(last);
+    last = sha(bytes);
+    const entries = unzipSync(bytes);
+    return Object.fromEntries(KEPT.map((name) => [name, Object.hasOwn(entries, name) ? sha(entries[name]!) : null]));
+  };
+  const renamed = BPMN.replace('<bpmn:task id="T"/>', '<bpmn:task id="T" name="Check in"/>');
+  const patch = [{ op: 'replace', path: '/run/replications', value: 2 }] as const;
+
+  test('MCP tools: annotate_element, patch_scenario, create/update_catalog_object, put_process_bpmn', async () => {
+    writeFileSync(file, keptSix({ scenario: true }));
+    const expected = kept(file);
+    expect(Object.values(expected).every((hash) => hash !== null)).toBe(true);
+    await annotateLilaElement({ file, elementId: 'T', documentation: 'Checks the guest in.' });
+    expect(kept(file), 'annotate_element').toEqual(expected);
+    await patchLilaScenario({ file, scenario: 'as-is', patch: [...patch] });
+    expect(kept(file), 'patch_scenario').toEqual(expected);
+    const created = await createLilaCatalogObject({ file, type: 'role', name: 'Receptionist' });
+    expect(kept(file), 'create_catalog_object').toEqual(expected);
+    await updateLilaCatalogObject({ file, id: (created as { object: { id: string } }).object.id, baseRevision: 1, name: 'Front desk agent' });
+    expect(kept(file), 'update_catalog_object').toEqual(expected);
+    await putLilaProcessBpmn({ file, mode: 'replace', process: 'front-desk', bpmn: renamed });
+    expect(kept(file), 'put_process_bpmn').toEqual(expected);
+  }, 60_000);
+
+  test('their lila twins: process annotate, scenario patch, catalog create/update, process import --replace', async () => {
+    writeFileSync(file, keptSix({ scenario: true }));
+    const expected = kept(file);
+    const patchFile = join(scratch, 'patch.json');
+    writeFileSync(patchFile, JSON.stringify(patch));
+    const bpmnFile = join(scratch, 'renamed.bpmn');
+    writeFileSync(bpmnFile, renamed);
+    expect(await main(['process', 'annotate', file, 'T', '--documentation', 'Checks the guest in.']), out.join('\n')).toBe(0);
+    expect(kept(file), 'process annotate').toEqual(expected);
+    expect(await main(['scenario', 'patch', file, 'as-is', '--patch', patchFile]), out.join('\n')).toBe(0);
+    expect(kept(file), 'scenario patch').toEqual(expected);
+    out.length = 0;
+    expect(await main(['catalog', 'create', file, '--type', 'role', '--name', 'Receptionist', '--json']), out.join('\n')).toBe(0);
+    expect(kept(file), 'catalog create').toEqual(expected);
+    const id = (JSON.parse(out.join('\n')) as { object: { id: string } }).object.id;
+    expect(await main(['catalog', 'update', file, id, '--base-revision', '1', '--name', 'Front desk agent']), out.join('\n')).toBe(0);
+    expect(kept(file), 'catalog update').toEqual(expected);
+    expect(await main(['process', 'import', '-p', file, '--bpmn', bpmnFile, '--replace', '--process', 'front-desk']), out.join('\n')).toBe(0);
+    expect(kept(file), 'process import --replace').toEqual(expected);
+  }, 60_000);
 });

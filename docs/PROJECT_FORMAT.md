@@ -298,10 +298,11 @@ IPC boundary (`structuredClone`) and goes into the browser's `localStorage` mirr
 (`JSON.stringify`), and neither carries bytes honestly. So:
 
 - **The engine, the CLI and the MCP server** write back the entries of the `.lila` they overwrite,
-  read inside its `.lila.lock` (`writeLilaFile`), so every agent write carries them. Two engine
-  paths do not: a `writeLilaFile` with `saveAs` that is not given them, even over the same file, and
-  a save over an archive that cannot be read back (2 GiB or more) write the file without them
-  (#769).
+  read inside its `.lila.lock` (`writeLilaFile`), so every agent write carries them. Over the same
+  project's archive they are carried whatever `saveAs` says: a write there that is not given them
+  is in place and takes them from the file. A save in place over an archive that cannot be read
+  (2 GiB or more, not a ZIP, truncated, a manifest this build cannot interpret) is refused with
+  that failure's code and writes nothing; a «Save as» onto such a file replaces it (#814).
 - **The desktop** does the same when it saves over the file it opened, and «Save as» carries them to
   the new copy (#690) only from a `.lila` to a `.lila` within one session: a «Save as» to or from a
   folder, or one after a restart or after restoring `recovery.lila`, writes the copy without them —
@@ -314,6 +315,12 @@ IPC boundary (`structuredClone`) and goes into the browser's `localStorage` mirr
   included (#769).
 - **The catalog** is part of the document, so it always travels: saves, autosave, recovery and every
   agent write.
+
+**Limits.** A `.lila` holds fewer than 65,535 entries, the manifest included, and is smaller than
+2 GiB (2,147,483,648 bytes): the writer has no ZIP64, and Node reads no larger file whole. A save
+that would reach either limit is refused (`LILA-ARCHIVE-LIMIT`, shown as `E-LIMITE-ARCHIVO`) before
+anything is written, and every reader refuses a file of 2 GiB or more, from its size, with the same
+code. The folder form has neither limit ([attachments](ATTACHMENTS.md) § 10.1).
 
 In the **folder** form those files are simply left alone, as before, because the writer only touches
 the files it owns: they are not reported. A «Save as» from a folder, to a `.lila` or to another

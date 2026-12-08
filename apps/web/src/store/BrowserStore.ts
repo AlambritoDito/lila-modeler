@@ -17,7 +17,7 @@
 import type { RunResult } from '@lila-modeler/engine';
 import type { Scenario } from '@lila-modeler/engine/schema';
 import { strings } from '../i18n';
-import { encodeProject, readLila, readProject } from '../project';
+import { assertReadableSize, encodeProject, readLila, readProject } from '../project';
 import type { ProcessData, ProcessSummary, ProjectSessionStore, ProjectDocument } from './ProjectStore';
 import { storageKey } from '../channel';
 
@@ -195,7 +195,10 @@ async function puedeEscribir(handle: ManejadorArchivo): Promise<boolean> {
 
 /** Reads a chosen `.lila` (ZIP) or `.lila.json`; the name decides which (see `openProject`). */
 async function leerProyecto(file: File): Promise<ProjectDocument> {
-  if (file.name.toLowerCase().endsWith(LILA_EXT)) return readLila(new Uint8Array(await file.arrayBuffer()));
+  if (file.name.toLowerCase().endsWith(LILA_EXT)) {
+    assertReadableSize(file);
+    return readLila(new Uint8Array(await file.arrayBuffer()));
+  }
   return readProject(JSON.parse(await file.text()) as unknown);
 }
 

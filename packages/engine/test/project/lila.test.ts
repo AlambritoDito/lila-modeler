@@ -8,7 +8,9 @@ import { beforeAll, describe, expect, test } from 'vitest';
 import { parseBpmn } from '../../src/bpmn/index.js';
 import { simulate } from '../../src/index.js';
 import { ScenarioSchema } from '../../src/scenario.js';
-import { decodeLila, decodeLilaArchive, encodeLila, lilaEntryNames } from '../../src/project/index.js';
+import { ARCHIVE_BYTES, ARCHIVE_ENTRIES, archiveSize, decodeLila, decodeLilaArchive, encodeLila, lilaEntryNames, ProjectFormatError } from '../../src/project/index.js';
+import { hotelRepository } from './fixtures/hotel.js';
+import { keptSix } from './fixtures/kept-six.js';
 import type { ProjectDocument, StoredRun } from '../../src/project/index.js';
 
 /**
@@ -192,3 +194,93 @@ test('a version 2 .lila that lists a single process keeps its slug and name (#51
   expect(document.model).toEqual({ id: 'Process_F', name: 'model.bpmn', xml, revision: 4 });
   expect(Object.keys(document.scenarios)).toEqual(['as-is.scenario.json']);
 });
+
+/**
+ * The archive limits of RM-04 § 10.1 (#814): fewer than 65,535 entries and fewer than 2 GiB, checked
+ * after the entries are compressed and before the archive is laid out. No test allocates gigabytes:
+ * the byte rule is `archiveSize` over declared sizes, and a stored entry that declares its length
+ * without holding it reaches the check before any byte is read.
+ */
+describe('archive limits (#814)', () => {
+  const v1: ProjectDocument = {
+    version: 1,
+    id: 'qa-project',
+    name: 'Hotel',
+    model: { id: 'Process_FrontDesk', name: 'model.bpmn', xml: '<?xml version="1.0" encoding="UTF-8"?>\n<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" id="D" targetNamespace="http://example.test"><bpmn:process id="Process_FrontDesk" isExecutable="false"><bpmn:startEvent id="S"/></bpmn:process></bpmn:definitions>', revision: 1 },
+    scenarios: {},
+    scenarioRevisions: {},
+    runs: [],
+  };
+  const p0 = decodeLilaArchive(encodeLila(v1)).preserved;
+  const oneByteEntries = (count: number): Record<string, Uint8Array> => {
+    const one = new Uint8Array([1]);
+    const entries: Record<string, Uint8Array> = {};
+    for (let i = 0; i < count; i++) entries[`attachments/${i.toString(16).padStart(64, '0')}.pdf`] = one;
+    return entries;
+  };
+  const refusal = (run: () => unknown): ProjectFormatError => {
+    try {
+      run();
+    } catch (error) {
+      return error as ProjectFormatError;
+    }
+    throw new Error('not refused');
+  };
+
+  test('65,534 entries in all are written and read back; 65,535 and 70,000 are refused with LILA-ARCHIVE-LIMIT', () => {
+    expect(Object.keys(unzipSync(encodeLila(v1)))).toHaveLength(2);
+    const written = encodeLila(v1, { ...p0, entries: oneByteEntries(65_532) });
+    expect(Object.keys(decodeLilaArchive(written).preserved.entries)).toHaveLength(65_532);
+    for (const count of [65_533, 70_000]) {
+      const error = refusal(() => encodeLila(v1, { ...p0, entries: oneByteEntries(count) }));
+      expect(error).toBeInstanceOf(ProjectFormatError);
+      expect(error.code).toBe('LILA-ARCHIVE-LIMIT');
+      expect(error.message).toContain(`${count + 2} entries`);
+    }
+    expect(ARCHIVE_ENTRIES).toBe(65_535);
+  }, 120_000);
+
+  test('archiveSize: 2,147,483,647 bytes is under the limit, 2,147,483,648 is not', () => {
+    // One entry named `a`: 30 + 1 + size in the local part, 46 + 1 in the directory, 22 for the end.
+    expect(archiveSize([{ name: 'a', size: 2_147_483_547 }])).toBe(2_147_483_647);
+    expect(archiveSize([{ name: 'a', size: 2_147_483_548 }])).toBe(2_147_483_648);
+    expect(2_147_483_647 < ARCHIVE_BYTES && 2_147_483_648 >= ARCHIVE_BYTES).toBe(true);
+    // Names count in UTF-8 bytes, twice.
+    expect(archiveSize([{ name: 'ñ', size: 0 }])).toBe(22 + 76 + 4);
+    // It is the length of an archive as written.
+    const real = encodeLila(hotelRepository());
+    expect(real.length).toBe(archiveSize(Object.keys(unzipSync(real)).map((name) => ({ name, size: storedSize(real, name) }))));
+  });
+
+  test('encodeLila refuses an archive of 2 GiB before reading its entries', () => {
+    const declared = (length: number): Uint8Array => ({ length }) as Uint8Array;
+    const base = archiveSize(Object.keys(unzipSync(encodeLila(v1))).map((name) => ({ name, size: storedSize(encodeLila(v1), name) })));
+    const name = 'attachments/huge.pdf';
+    const exact = ARCHIVE_BYTES - base - (76 + 2 * name.length);
+    const error = refusal(() => encodeLila(v1, { ...p0, entries: { [name]: declared(exact) } }));
+    expect(error.code).toBe('LILA-ARCHIVE-LIMIT');
+    expect(error.message).toContain(`would be ${ARCHIVE_BYTES} bytes`);
+  });
+
+  test('the archive is laid out exactly as fflate\'s zipSync lays out the same entries', () => {
+    for (const bytes of [encodeLila(hotelRepository()), encodeLila(decodeLila(keptSix()), decodeLilaArchive(keptSix()).preserved), encodeLila(v1, { ...p0, entries: { 'maps/ñandú.json': strToU8('{}'), 'attachments/x.pdf': new Uint8Array(70_000).fill(7), constructor: strToU8('c') } })]) {
+      const files = Object.fromEntries(
+        Object.entries(unzipSync(bytes)).map(([name, data]) => [name, [data, { mtime: new Date(1980, 0, 2, 12), level: name.startsWith('attachments/') ? 0 : 6 }]]),
+      ) as Parameters<typeof zipSync>[0];
+      expect(Buffer.from(zipSync(files)).equals(Buffer.from(bytes))).toBe(true);
+    }
+  });
+});
+
+/** The length of `name`'s data as stored or compressed in `archive`, read from its central directory record. */
+function storedSize(archive: Uint8Array, name: string): number {
+  const view = new DataView(archive.buffer, archive.byteOffset, archive.byteLength);
+  let at = view.getUint32(archive.length - 6, true);
+  const wanted = strToU8(name);
+  for (;;) {
+    const nameLength = view.getUint16(at + 28, true);
+    const found = archive.subarray(at + 46, at + 46 + nameLength);
+    if (found.length === wanted.length && found.every((b, i) => b === wanted[i])) return view.getUint32(at + 20, true);
+    at += 46 + nameLength;
+  }
+}

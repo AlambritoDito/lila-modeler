@@ -8,7 +8,6 @@
  * carried through unchanged, through the same codec the app saves with.
  */
 import { randomUUID } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 
 import { bpmnToOutline, outlineToBpmn, type NormalOutline } from '../bpmn/outline.js';
@@ -25,7 +24,7 @@ import {
   type ProcessDocument,
   type ProjectDocument,
 } from '../project/index.js';
-import { writeLilaFile } from './lilaFile.js';
+import { readLilaBytes, writeLilaFile } from './lilaFile.js';
 import { openLilaProcess, writeLilaProject, type LilaProcess } from './input.js';
 import { isLilaPath } from './paths.js';
 import { ProjectIOError } from './projectIO.js';
@@ -75,7 +74,7 @@ function absolute(file: string): string {
 export async function existing(path: string, locale: Locale): Promise<LilaProcess | null> {
   let bytes: Uint8Array;
   try {
-    bytes = new Uint8Array(await readFile(path));
+    bytes = await readLilaBytes(path);
   } catch (error) {
     if ((error as { code?: unknown }).code === 'ENOENT') return null;
     throw error;

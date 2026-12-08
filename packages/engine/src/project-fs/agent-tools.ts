@@ -790,8 +790,10 @@ export async function createLilaProject(request: CreateProjectRequest): Promise<
   // The first folder this call creates, if any: removed again when the write fails (QA of #559).
   const created = mkdirSync(dirname(target), { recursive: true });
   try {
-    // Checked again inside the lock: another writer may have created the file in between.
-    await writeLilaFile(target, document, { overwrite: true, beforeWrite: async () => refuseExisting() });
+    // Checked again inside the lock: another writer may have created the file in between. A new
+    // project keeps nothing of the file it replaces (`preserved: null`), so whatever `overwrite`
+    // lets it replace is not read first: an unreadable file is replaced, not refused (RM-04 § 10.1).
+    await writeLilaFile(target, document, { overwrite: true, preserved: null, beforeWrite: async () => refuseExisting() });
   } catch (error) {
     if (created !== undefined) removeEmptyFolders(dirname(target), created);
     if (error instanceof ProjectIOError && error.code === 'E-ARCHIVO-OCUPADO') throw new Error(messages(locale).cli.lilaBusy(target));

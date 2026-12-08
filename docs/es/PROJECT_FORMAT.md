@@ -312,9 +312,11 @@ ninguno de los dos lleva bytes con honestidad. Así que:
 
 - **El motor, la CLI y el servidor MCP** vuelven a escribir las entradas del `.lila` que
   sobrescriben, leídas dentro de su `.lila.lock` (`writeLilaFile`), así que toda escritura de un
-  agente las conserva. Dos rutas del motor no: un `writeLilaFile` con `saveAs` al que no se le
-  pasan, incluso sobre el mismo archivo, y un guardado sobre un archivo que no se puede volver a
-  leer (de 2 GiB o más) escriben el archivo sin ellas (#769).
+  agente las conserva. Sobre el archivo del mismo proyecto se conservan diga lo que diga `saveAs`:
+  una escritura ahí a la que no se le pasan es en el sitio y las toma del archivo. Un guardado en el
+  sitio sobre un archivo que no se puede leer (de 2 GiB o más, que no es un ZIP, truncado, con un
+  manifiesto que esta versión no sabe interpretar) se rechaza con el código de ese fallo y no
+  escribe nada; un «Guardar como» sobre un archivo así lo reemplaza (#814).
 - **El escritorio** hace lo mismo cuando guarda sobre el archivo que abrió, y «Guardar como» las
   lleva a la copia nueva (#690) solo de un `.lila` a un `.lila` dentro de una misma sesión: un
   «Guardar como» hacia o desde una carpeta, o uno tras un reinicio o tras restaurar `recovery.lila`,
@@ -328,6 +330,13 @@ ninguno de los dos lleva bytes con honestidad. Así que:
   elija, el original incluido (#769).
 - **El catálogo** forma parte del documento, así que siempre viaja: guardados, autoguardado,
   recuperación y toda escritura de un agente.
+
+**Límites.** Un `.lila` tiene menos de 65 535 entradas, el manifiesto incluido, y pesa menos de
+2 GiB (2 147 483 648 bytes): el escritor no tiene ZIP64, y Node no lee entero un archivo mayor. Un
+guardado que llegaría a cualquiera de los dos límites se rechaza (`LILA-ARCHIVE-LIMIT`, mostrado
+como `E-LIMITE-ARCHIVO`) antes de escribir nada, y todo lector rechaza un archivo de 2 GiB o más,
+por su tamaño, con el mismo código. La forma de carpeta no tiene ninguno de los dos
+([adjuntos](ATTACHMENTS.md) § 10.1).
 
 En la forma de **carpeta** esos archivos simplemente se dejan en paz, como antes, porque el escritor
 solo toca los archivos que son suyos: no se avisan. Un «Guardar como» desde una carpeta, a un

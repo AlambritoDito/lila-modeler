@@ -13,6 +13,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { decodeLila, decodeLilaArchive, encodeLila, lilaEntryNames, withCatalog } from '@lila-modeler/engine/project';
+import { en } from '../strings.en';
 import { es } from '../strings.es';
 import { getPreferencia, setLocale } from '../i18n';
 import { BrowserStore } from './BrowserStore';
@@ -216,6 +217,25 @@ describe('BrowserStore', () => {
     afterEach(() => {
       vi.unstubAllGlobals();
       vi.restoreAllMocks();
+    });
+
+    it('#814: a picked .lila of 2 GiB is refused from its size, before any byte is read, in both languages', async () => {
+      const arrayBuffer = vi.fn(async () => new ArrayBuffer(0));
+      const enorme = { name: 'Big.lila', size: 2_147_483_648, lastModified: 1, arrayBuffer, text: vi.fn(async () => '') } as unknown as File;
+      const handle = { name: 'Big.lila', getFile: vi.fn(async () => enorme) } as unknown as Parameters<BrowserStore['openHandle']>[0];
+      const previa = getPreferencia();
+      try {
+        setLocale('en');
+        await expect(new BrowserStore().openHandle(handle)).rejects.toThrow(en.proyecto.errorLimiteArchivo);
+        setLocale('es');
+        await expect(new BrowserStore().openHandle(handle)).rejects.toThrow(es.proyecto.errorLimiteArchivo);
+      } finally {
+        setLocale(previa);
+      }
+      expect(arrayBuffer).not.toHaveBeenCalled();
+      // A small archive opens as before.
+      const pequeno = { name: 'Pedido.lila', getFile: vi.fn(async () => new File([encodeLila(DOC)], 'Pedido.lila')) } as unknown as Parameters<BrowserStore['openHandle']>[0];
+      await expect(new BrowserStore().openHandle(pequeno)).resolves.toEqual(DOC);
     });
 
     it('saveProject descarga un .lila con su propio MIME', async () => {
