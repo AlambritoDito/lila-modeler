@@ -37,7 +37,7 @@
  * `catalog/<type>/<id>.json`, and a process id per process in the manifest. It is written when the
  * document needs it (`formatVersionOf`) and, once read or written, it stays.
  */
-import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
+import { deflateSync, strFromU8, strToU8, unzipSync } from 'fflate';
 import { version as engineVersion } from '../version.js';
 import {
   canonicalCatalogObject,
@@ -405,9 +405,125 @@ export function encodeLila(document: ProjectDocument, preserved: LilaPreserved |
       put(name, bytes, name.startsWith('attachments/') ? 0 : 6);
     }
   }
-  // `zipSync` allocates a plain `ArrayBuffer`; the cast only narrows `ArrayBufferLike`, which the
-  // DOM's `BlobPart` refuses because a `SharedArrayBuffer` would also satisfy it.
-  return zipSync(files) as Uint8Array<ArrayBuffer>;
+  return zipWithinLimits(files);
+}
+
+/**
+ * An archive must be smaller than this (RM-04 § 10.1): Node's `readFile`, which every reader of a
+ * `.lila` on disk uses, refuses a file of 2 GiB or more.
+ */
+export const ARCHIVE_BYTES = 2_147_483_648;
+/**
+ * An archive must hold fewer entries than this, the manifest included (RM-04 § 10.1): the ZIP entry
+ * count is 16 bits and fflate's `zipSync` writes no ZIP64, so past it the count wraps.
+ */
+export const ARCHIVE_ENTRIES = 65_535;
+
+/**
+ * The byte length of the archive `zipSync` writes for `entries`, each `size` being the length of its
+ * data as stored or compressed (RM-04 § 10.1): per entry a 30-byte local header, the name and the
+ * data, and a 46-byte central directory record with the name again; then the 22-byte end record.
+ * fflate's `zipSync` writes no extra fields, comments or data descriptors.
+ */
+export function archiveSize(entries: readonly { readonly name: string; readonly size: number }[]): number {
+  let total = 22;
+  for (const { name, size } of entries) total += 76 + 2 * strToU8(name).length + size;
+  return total;
+}
+
+/** The CRC-32 table of the ZIP format (polynomial 0xEDB88320), the one fflate uses. */
+const CRC_TABLE = (() => {
+  const table = new Int32Array(256);
+  for (let i = 0; i < 256; i++) {
+    let c = i;
+    for (let k = 0; k < 8; k++) c = (c & 1 ? -306674912 : 0) ^ (c >>> 1);
+    table[i] = c;
+  }
+  return table;
+})();
+
+function crc32(bytes: Uint8Array): number {
+  let c = -1;
+  for (let i = 0; i < bytes.length; i++) c = CRC_TABLE[(c & 255) ^ bytes[i]!]! ^ (c >>> 8);
+  return ~c >>> 0;
+}
+
+/**
+ * `zipSync(files)`, byte for byte, refusing with `LILA-ARCHIVE-LIMIT` an archive at or past the
+ * limits of RM-04 § 10.1 before the output is allocated. `zipSync` compresses each entry inside
+ * itself, so its output could only be measured once assembled; here each entry is compressed once
+ * with the same `deflateSync` call `zipSync` makes, measured (`archiveSize`), and only then laid out
+ * exactly as fflate 0.8's `zipSync` lays it out: entries in key order, version 20, the UTF-8 flag
+ * when a name is not ASCII, the fixed DOS time, no extra field, no comment, no data descriptor.
+ */
+function zipWithinLimits(files: Record<string, [Uint8Array, { mtime: Date; level: 0 | 6 }]>): Uint8Array<ArrayBuffer> {
+  const names = Object.keys(files);
+  if (names.length >= ARCHIVE_ENTRIES) {
+    throw new ProjectFormatError(
+      'LILA-ARCHIVE-LIMIT',
+      `the archive would hold ${names.length} entries; a .lila must hold fewer than ${ARCHIVE_ENTRIES}. Nothing was written.`,
+    );
+  }
+  const entries = names.map((name) => {
+    const [raw, { level }] = files[name]!;
+    const encodedName = strToU8(name);
+    if (encodedName.length > 0xffff) {
+      throw new ProjectFormatError('LILA-ENTRY-PATH', `entry name longer than 65,535 bytes: ${JSON.stringify(name.slice(0, 80))}…`);
+    }
+    const data = level === 0 ? raw : deflateSync(raw, { level });
+    return { name, encodedName, raw, level, data, size: data.length };
+  });
+  const total = archiveSize(entries);
+  if (total >= ARCHIVE_BYTES) {
+    throw new ProjectFormatError(
+      'LILA-ARCHIVE-LIMIT',
+      `the archive would be ${total} bytes; a .lila must be smaller than ${ARCHIVE_BYTES} bytes. Nothing was written.`,
+    );
+  }
+  const t = FIXED_MTIME;
+  const dosTime =
+    ((t.getFullYear() - 1980) << 25) | ((t.getMonth() + 1) << 21) | (t.getDate() << 16) | (t.getHours() << 11) | (t.getMinutes() << 5) | (t.getSeconds() >> 1);
+  const out = new Uint8Array(total);
+  const view = new DataView(out.buffer);
+  /** The fields a local header and a central record share, from "version needed" to "extra length". */
+  const common = (at: number, entry: (typeof entries)[number], crc: number): void => {
+    view.setUint16(at, 20, true);
+    view.setUint16(at + 2, entry.encodedName.length !== entry.name.length ? 0x0800 : 0, true);
+    view.setUint16(at + 4, entry.level === 0 ? 0 : 8, true);
+    view.setUint32(at + 6, dosTime >>> 0, true);
+    view.setUint32(at + 10, crc, true);
+    view.setUint32(at + 14, entry.data.length, true);
+    view.setUint32(at + 18, entry.raw.length, true);
+    view.setUint16(at + 22, entry.encodedName.length, true);
+  };
+  const offsets: number[] = [];
+  const crcs: number[] = [];
+  let at = 0;
+  for (const entry of entries) {
+    const crc = crc32(entry.raw);
+    offsets.push(at);
+    crcs.push(crc);
+    view.setUint32(at, 0x04034b50, true);
+    common(at + 4, entry, crc);
+    out.set(entry.encodedName, at + 30);
+    out.set(entry.data, at + 30 + entry.encodedName.length);
+    at += 30 + entry.encodedName.length + entry.data.length;
+  }
+  const directory = at;
+  entries.forEach((entry, i) => {
+    view.setUint32(at, 0x02014b50, true);
+    view.setUint16(at + 4, 20, true); // version made by: 2.0, MS-DOS
+    common(at + 6, entry, crcs[i]!);
+    view.setUint32(at + 42, offsets[i]!, true); // comment, disk, attributes: zero
+    out.set(entry.encodedName, at + 46);
+    at += 46 + entry.encodedName.length;
+  });
+  view.setUint32(at, 0x06054b50, true);
+  view.setUint16(at + 8, entries.length, true);
+  view.setUint16(at + 10, entries.length, true);
+  view.setUint32(at + 12, at - directory, true);
+  view.setUint32(at + 16, directory, true);
+  return out;
 }
 
 /** The process folder and the layout name of `name` (`processes/<slug>/<rest>`, `<slug>` in `slugs`), when `<rest>` is a scenario or run. */

@@ -1,7 +1,11 @@
 import { expect, it } from 'vitest';
 import { compare, simulate } from '@lila-modeler/engine';
 import { parseBpmn } from '@lila-modeler/engine/bpmn';
-import { defaultScenarios, newModelXml, nextScenarioRevisions, readProject, seedModelXml } from './project';
+import { encodeLila, ProjectFormatError } from '@lila-modeler/engine/project';
+import { unzipSync, zipSync } from 'fflate';
+import { defaultScenarios, encodeProject, localizado, newModelXml, nextScenarioRevisions, readLila, readProject, seedModelXml } from './project';
+import { en } from './strings.en';
+import { es } from './strings.es';
 import { prepareSimulation } from './simulationGate';
 import type { ProjectDocument } from './store/ProjectStore';
 import { setLocale } from './i18n';
@@ -45,3 +49,34 @@ it('solo invalida el escenario editado y sus descendientes', () => {
 it('rechaza documentos de versión desconocida y corridas corruptas', () => {
   expect(() => readProject({ version: 99 })).toThrow();
 });
+
+it('#814: the two new engine codes are worded from the catalogs, in English and in Spanish', () => {
+  const texto = (code: 'LILA-ARCHIVE-LIMIT' | 'LILA-NAME-CLASH'): string => {
+    try {
+      localizado(new ProjectFormatError(code, 'engine text'));
+    } catch (error) {
+      return (error as Error).message;
+    }
+    return 'not thrown';
+  };
+  try {
+    setLocale('en');
+    expect(texto('LILA-ARCHIVE-LIMIT')).toBe(en.proyecto.errorLimiteArchivo);
+    expect(texto('LILA-NAME-CLASH')).toBe(en.proyecto.errorNombreDuplicado);
+    expect(en.proyecto.errorLimiteArchivo).toBe('This project would be too large for a .lila file (2 GiB and 65,535 entries at most); nothing was written. Saving it as a folder has no such limit.');
+    setLocale('es');
+    expect(texto('LILA-ARCHIVE-LIMIT')).toBe(es.proyecto.errorLimiteArchivo);
+    expect(texto('LILA-NAME-CLASH')).toBe(es.proyecto.errorNombreDuplicado);
+  } finally {
+    setLocale('es');
+  }
+});
+it('#814: a Save whose archive would reach 65,535 entries shows the catalog text, not the engine\'s', () => {
+  const doc = { version: 1 as const, id: 'grande', name: 'Grande', model: { id: 'P', name: 'model.bpmn', xml: '<definitions/>', revision: 0 }, scenarios: {}, scenarioRevisions: {}, runs: [] };
+  // 65,533 kept entries and the two of the document: 65,535 in all, readable, but not writable again.
+  const entries = unzipSync(encodeLila(doc));
+  const one = new Uint8Array([1]);
+  for (let i = 0; i < 65_533; i++) entries[`attachments/${i.toString(16).padStart(64, '0')}.pdf`] = one;
+  const leido = readLila(zipSync(entries));
+  expect(() => encodeProject(leido)).toThrow(es.proyecto.errorLimiteArchivo);
+}, 60_000);

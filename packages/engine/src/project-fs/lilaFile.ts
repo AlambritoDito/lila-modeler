@@ -10,7 +10,7 @@
  */
 import { link, open, readFile, rename, stat, unlink, utimes, writeFile } from 'node:fs/promises';
 import { basename } from 'node:path';
-import { decodeLilaArchive, encodeLila, ProjectFormatError, readLilaPreserved } from '../project/index.js';
+import { ARCHIVE_BYTES, decodeLilaArchive, encodeLila, ProjectFormatError, readLilaPreserved } from '../project/index.js';
 import type { CatalogErrorCode, DecodedLila, LilaPreserved, ProjectDocument, ProjectErrorCode, ProjectProblem } from '../project/index.js';
 import {
   assertNotAnotherProject,
@@ -50,6 +50,16 @@ const CODES: Record<ProjectErrorCode, { readonly code: string; readonly message:
     message: 'El "lila-project.json" del archivo es inválido o de una versión no soportada.',
   },
   'LILA-NO-MODEL': { code: 'E-NO-MODEL', message: 'Al archivo le falta "model.bpmn": no es un proyecto .lila.' },
+  'LILA-ARCHIVE-LIMIT': {
+    code: 'E-LIMITE-ARCHIVO',
+    message:
+      'Este proyecto sería demasiado grande para un archivo .lila (2 GiB y 65 535 entradas como máximo); no se escribió nada. Guardarlo como carpeta no tiene ese límite.',
+  },
+  'LILA-NAME-CLASH': {
+    code: 'E-NOMBRE-DUPLICADO',
+    message:
+      'La copia a la carpeta no se escribió: dos entradas serían el mismo archivo en muchos sistemas (solo difieren en mayúsculas o en la forma Unicode). Cambia el nombre de una o quítala en el origen y vuelve a guardar.',
+  },
 };
 
 /**
@@ -64,7 +74,26 @@ export const CATALOG_CODES: Readonly<Record<CatalogErrorCode, string | null>> = 
   'LILA-CATALOG': null,
 };
 
-function asProjectIOError(error: unknown): never {
+/**
+ * The bytes of the `.lila` at `file`. A file of `ARCHIVE_BYTES` or more is refused from its size
+ * with `E-LIMITE-ARCHIVO` (RM-04 § 10.1), never with Node's raw `ERR_FS_FILE_TOO_LARGE`; any other
+ * failure (`ENOENT` included) is thrown as it is. Every Node reader of an archive goes through it.
+ */
+export async function readLilaBytes(file: string): Promise<Uint8Array> {
+  const tooLarge = (): ProjectIOError =>
+    new ProjectIOError('E-LIMITE-ARCHIVO', `El archivo .lila pesa 2 GiB o más: esta versión no puede leerlo. ${basename(file)}`);
+  if ((await stat(file)).size >= ARCHIVE_BYTES) throw tooLarge();
+  try {
+    return new Uint8Array(await readFile(file));
+  } catch (error) {
+    // It grew past the limit between the `stat` and the read.
+    if (errorCode(error) === 'ERR_FS_FILE_TOO_LARGE') throw tooLarge();
+    throw error;
+  }
+}
+
+/** A `ProjectFormatError` as the `ProjectIOError` of `CODES`; anything else is thrown as it is. */
+export function asProjectIOError(error: unknown): never {
   if (error instanceof ProjectFormatError) {
     const { code, message } = CODES[error.code];
     // An entry-path refusal names the entry and the reason (#725): the fixed text alone would not.
@@ -83,9 +112,9 @@ function asProjectIOError(error: unknown): never {
 export async function readLilaFile(
   file: string,
 ): Promise<{ document: ProjectDocument; problems: readonly ProjectProblem[]; loose: boolean; preserved: LilaPreserved }> {
-  let bytes: Buffer;
+  let bytes: Uint8Array;
   try {
-    bytes = await readFile(file);
+    bytes = await readLilaBytes(file);
   } catch (error) {
     if ((error as { code?: unknown }).code === 'ENOENT') {
       throw new ProjectIOError('E-SIN-MODELO', `No existe el archivo de proyecto: ${file}`);
@@ -94,7 +123,7 @@ export async function readLilaFile(
   }
   let decoded: DecodedLila;
   try {
-    decoded = decodeLilaArchive(new Uint8Array(bytes));
+    decoded = decodeLilaArchive(bytes);
   } catch (error) {
     asProjectIOError(error);
   }
@@ -107,16 +136,23 @@ export async function readLilaFile(
 
 /**
  * The project that is ALREADY in `file`: its `id` and the entries it keeps beside the document
- * (`LilaPreserved`, RM-01 § 1.4, #725), or `null` when there is no file, it cannot be read, or it
- * is not a `.lila` this build can interpret. The document itself is not built
- * (`readLilaPreserved`). Same criterion as `readManifest` with a broken manifest: without a way to
- * know whose it is, the save is not blocked by a false positive.
+ * (`LilaPreserved`, RM-01 § 1.4, #725), or `null` only when there is no file (`ENOENT`). The
+ * document itself is not built (`readLilaPreserved`). Any other failure — 2 GiB or more, unreadable,
+ * not a ZIP, a manifest this build cannot interpret — is thrown with its `ProjectIOError` code
+ * (RM-04 § 10.1): what `writeLilaFile` does with it depends on whether the save is in place.
  */
 async function existingProject(file: string): Promise<{ id: string; preserved: LilaPreserved } | null> {
+  let bytes: Uint8Array;
   try {
-    return readLilaPreserved(new Uint8Array(await readFile(file)));
-  } catch {
-    return null;
+    bytes = await readLilaBytes(file);
+  } catch (error) {
+    if (errorCode(error) === 'ENOENT') return null;
+    throw error;
+  }
+  try {
+    return readLilaPreserved(bytes);
+  } catch (error) {
+    asProjectIOError(error);
   }
 }
 
@@ -143,10 +179,10 @@ export interface WriteLilaOptions extends WriteProjectOptions {
   readonly beforeWrite?: (() => Promise<void>) | undefined;
   /**
    * The entries to write back beside the document (RM-01 § 1.4, #725). Left out, they are the ones
-   * of the archive `file` holds now, read inside the lock, when it holds the same project and this
-   * is not a `saveAs` (a new copy starts without them) — so every CLI, MCP and desktop write
-   * carries the entries this build could not read through, byte for byte, without knowing about
-   * them. `null` writes none.
+   * of the archive `file` holds now, read inside the lock, when it holds the same project, `saveAs`
+   * or not (RM-04 § 9.1: a write over the same project's archive is in place) — so every CLI, MCP
+   * and desktop write carries the entries this build could not read through, byte for byte,
+   * without knowing about them. `null` writes none.
    */
   readonly preserved?: LilaPreserved | null | undefined;
 }
@@ -249,18 +285,23 @@ export async function writeLilaFile(
 /** `writeLilaFile` with the lock already held. */
 async function writeLilaFileLocked(file: string, document: ProjectDocument, options: WriteLilaOptions): Promise<void> {
   await options.beforeWrite?.();
-  const existing = options.saveAs === true || options.preserved === undefined ? await existingProject(file) : null;
+  let existing: Awaited<ReturnType<typeof existingProject>> = null;
+  if (options.saveAs === true || options.preserved === undefined) {
+    try {
+      existing = await existingProject(file);
+    } catch (error) {
+      // In place, an archive that cannot be read is refused, never written over (RM-04 § 10.1). A
+      // «Save as» destination that cannot be read is not this project's archive: it is replaced.
+      if (options.saveAs !== true) throw error;
+    }
+  }
   if (options.saveAs === true) {
     assertNotAnotherProject(existing?.id ?? null, document.id, 'El archivo');
   }
   await assertPathsUnchanged([file], options.overwrite === true);
-  // A «Save as» writes a new copy: what an older file at the destination kept is not this document's.
-  const preserved =
-    options.preserved !== undefined
-      ? options.preserved
-      : options.saveAs !== true && existing?.id === document.id
-        ? existing.preserved
-        : null;
+  // Over the same project's archive the save is in place, `saveAs` or not (RM-04 § 9.1): its kept
+  // entries are written back. Any other destination is a new copy and starts without them.
+  const preserved = options.preserved !== undefined ? options.preserved : existing?.id === document.id ? existing.preserved : null;
   let bytes: Uint8Array;
   try {
     bytes = encodeLila(document, preserved);

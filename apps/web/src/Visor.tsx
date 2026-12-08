@@ -25,7 +25,7 @@ import { PanelResumen } from './PanelResumen';
 import { nombreDeTipo } from './PropertiesPanel';
 import { datosVistaRapida } from './vistaRapida';
 import { EJEMPLOS, proyectoDeEjemplo, type EjemploId } from './ejemplos';
-import { readLila, readProject } from './project';
+import { assertReadableSize, readLila, readProject } from './project';
 import { finishStartup } from './startup';
 import { storageKey } from './channel';
 import { urlReporteActual } from './reportarProblema';
@@ -171,6 +171,7 @@ export function Visor({ inicial }: { inicial: ProjectDocument | null }): React.J
 
   async function leerArchivo(f: File): Promise<void> {
     try {
+      assertReadableSize(f);
       const b = new Uint8Array(await f.arrayBuffer());
       // By its bytes, not its name: sharing on a phone often renames a .lila to .zip or drops the extension.
       abrir(b[0] === 0x50 && b[1] === 0x4b ? readLila(b) : readProject(JSON.parse(new TextDecoder().decode(b))));

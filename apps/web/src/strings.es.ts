@@ -1697,6 +1697,11 @@ export const es: Strings = {
     errorManifiesto: 'El "lila-project.json" del archivo es inválido o de una versión no soportada.',
     errorSinModelo: 'Al archivo le falta "model.bpmn": no es un proyecto .lila.',
     errorEntrada: 'El archivo .lila tiene una entrada con una ruta que no es válida dentro de un proyecto.',
+    /** RM-04 § 10.1 y § 9.1: un archivo más allá de los límites del ZIP, y dos nombres que una carpeta fundiría. */
+    errorLimiteArchivo:
+      'Este proyecto sería demasiado grande para un archivo .lila (2 GiB y 65 535 entradas como máximo); no se escribió nada. Guardarlo como carpeta no tiene ese límite.',
+    errorNombreDuplicado:
+      'La copia a la carpeta no se escribió: dos entradas serían el mismo archivo en muchos sistemas (solo difieren en mayúsculas o en la forma Unicode). Cambia el nombre de una o quítala en el origen y vuelve a guardar.',
   },
 
   /** Los procesos de un repositorio (ADR-029, #498): las pestañas del lienzo y sus diálogos. */

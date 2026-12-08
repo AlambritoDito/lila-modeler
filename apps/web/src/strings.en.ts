@@ -1732,6 +1732,11 @@ export const en = {
     errorManifiesto: 'The file\u2019s "lila-project.json" is invalid or of an unsupported version.',
     errorSinModelo: 'The file has no "model.bpmn": it is not a .lila project.',
     errorEntrada: 'The .lila file holds an entry whose path is not valid inside a project.',
+    /** RM-04 § 10.1 and § 9.1: an archive past the ZIP limits, and two names a folder would merge. */
+    errorLimiteArchivo:
+      'This project would be too large for a .lila file (2 GiB and 65,535 entries at most); nothing was written. Saving it as a folder has no such limit.',
+    errorNombreDuplicado:
+      'The copy to a folder was not written: two entries would be the same file on many systems (they differ only in letter case or Unicode form). Rename or remove one of them in the source, then save again.',
   },
 
   /** The processes of a repository (ADR-029, #498): the canvas tabs and their dialogs. */

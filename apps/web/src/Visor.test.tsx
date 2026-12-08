@@ -10,6 +10,7 @@ import { processesOf } from '@lila-modeler/engine/project';
 import { abrirVisor, AVISO_VISTO, pasoGesto, Visor } from './Visor';
 import { EJEMPLOS, proyectoDeEjemplo } from './ejemplos';
 import { en as T } from './strings.en';
+import { encodeLila } from '@lila-modeler/engine/project';
 import { urlReporteActual } from './reportarProblema';
 
 vi.mock('bpmn-js/lib/NavigatedViewer', () => ({
@@ -83,4 +84,20 @@ it('offers Report a problem with the same prefilled form as the editor (#645)', 
   expect(enlace.href).toContain('/issues/new?template=bug_report.yml&version=');
   expect(enlace.target).toBe('_blank');
   expect(enlace.rel).toBe('noopener noreferrer');
+});
+
+it('#814: a picked file of 2 GiB is refused from its size, before any byte is read; a small .lila opens', async () => {
+  await act(async () => root.render(<Visor inicial={proyectoDeEjemplo('pedido')} />));
+  const input = container.querySelector<HTMLInputElement>('input[type="file"]')!;
+  const elegir = async (file: File): Promise<void> => {
+    Object.defineProperty(input, 'files', { value: [file], configurable: true });
+    await act(async () => { input.dispatchEvent(new Event('change', { bubbles: true })); });
+  };
+  const arrayBuffer = vi.fn(async () => new ArrayBuffer(0));
+  await elegir({ name: 'big.lila', size: 2_147_483_648, arrayBuffer } as unknown as File);
+  expect(container.querySelector('[role="alert"]')?.textContent).toBe(T.proyecto.errorLimiteArchivo);
+  expect(arrayBuffer).not.toHaveBeenCalled();
+  const pedido = proyectoDeEjemplo('pedido');
+  await elegir(new File([encodeLila({ ...pedido, name: 'Small one' })], 'small.lila'));
+  expect(container.querySelector('[role="alert"]')).toBeNull();
 });

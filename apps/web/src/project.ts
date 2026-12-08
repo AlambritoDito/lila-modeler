@@ -1,7 +1,7 @@
 import { resolveScenarioPath } from '@lila-modeler/engine/schema';
 import { marcarExportador } from '@lila-modeler/engine/bpmn';
 import type { ProcessIR } from '@lila-modeler/engine';
-import { decodeLilaArchive, encodeLila, processesOf, ProjectFormatError, readProjectDocument } from '@lila-modeler/engine/project';
+import { ARCHIVE_BYTES, decodeLilaArchive, encodeLila, processesOf, ProjectFormatError, readProjectDocument } from '@lila-modeler/engine/project';
 import type { LilaPreserved, ProcessDocument } from '@lila-modeler/engine/project';
 import type { ProjectErrorCode } from '@lila-modeler/engine/project';
 import type { ProjectDocument, ProjectSessionStore, ProjectStore, ScenarioDocument } from './store/ProjectStore';
@@ -28,6 +28,8 @@ const MENSAJES: Record<ProjectErrorCode, (S: ReturnType<typeof strings>) => stri
   'LILA-MANIFEST': (S) => S.proyecto.errorManifiesto,
   'LILA-NO-MODEL': (S) => S.proyecto.errorSinModelo,
   'LILA-ENTRY-PATH': (S) => S.proyecto.errorEntrada,
+  'LILA-ARCHIVE-LIMIT': (S) => S.proyecto.errorLimiteArchivo,
+  'LILA-NAME-CLASH': (S) => S.proyecto.errorNombreDuplicado,
 };
 
 /**
@@ -35,7 +37,7 @@ const MENSAJES: Record<ProjectErrorCode, (S: ReturnType<typeof strings>) => stri
  * codes, so a new one there has to fail the typecheck here instead of leaking the engine's English
  * message into a Spanish UI (finding 5 of the QA on #323).
  */
-function localizado(error: unknown): never {
+export function localizado(error: unknown): never {
   if (error instanceof ProjectFormatError) throw new Error(MENSAJES[error.code](strings()));
   throw error;
 }
@@ -59,6 +61,14 @@ const conservadas = new Map<string, LilaPreserved>();
 
 /** Projects read with kept entries whose warning has not been shown yet. */
 const avisosPendientes = new Map<string, readonly string[]>();
+
+/**
+ * Refuses a picked `.lila` of `ARCHIVE_BYTES` or more from its size, before its bytes are read
+ * (RM-04 § 10.1): `readLila` takes bytes, so the readers of a `File` call this first.
+ */
+export function assertReadableSize(file: Blob): void {
+  if (file.size >= ARCHIVE_BYTES) throw new Error(strings().proyecto.errorLimiteArchivo);
+}
 
 /**
  * `decodeLila` with the same localized wording as `readProject` — the only way this app should
@@ -88,7 +98,11 @@ export function readLila(bytes: Uint8Array): ProjectDocument {
  * them byte for byte.
  */
 export function encodeProject(doc: ProjectDocument): Uint8Array<ArrayBuffer> {
-  return encodeLila(doc, conservadas.get(doc.id) ?? null);
+  try {
+    return encodeLila(doc, conservadas.get(doc.id) ?? null);
+  } catch (error) {
+    localizado(error);
+  }
 }
 
 /**

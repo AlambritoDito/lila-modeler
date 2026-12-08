@@ -145,7 +145,7 @@ describe('catálogo de mensajes (LILA-211)', () => {
     // (`apps/desktop/src/bridge.ts`), not problems of a model or scenario (§ 17).
     const projectFs = `${fileURLToPath(new URL('packages/engine/src/project-fs', REPOSITORY_ROOT))}`;
     for (const file of typeScriptFiles(ENGINE_SRC).filter((path) => !path.startsWith(projectFs))) {
-      for (const [code] of readFileSync(file, 'utf8').matchAll(/[EW]-[A-Z][A-Z0-9-]*/g)) {
+      for (const [code] of readFileSync(file, 'utf8').matchAll(/(?<![A-Z0-9-])[EW]-[A-Z][A-Z0-9-]*/g)) {
         found.add(code);
       }
     }

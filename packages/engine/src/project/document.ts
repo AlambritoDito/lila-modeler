@@ -32,7 +32,11 @@ export type ProjectErrorCode =
   | 'LILA-ZIP'
   | 'LILA-NO-MANIFEST'
   | 'LILA-MANIFEST'
-  | 'LILA-NO-MODEL';
+  | 'LILA-NO-MODEL'
+  /** An archive at or past the limits of RM-04 § 10.1 (2 GiB, 65,535 entries): refused before writing. */
+  | 'LILA-ARCHIVE-LIMIT'
+  /** Two entry names a copy into a folder would write as the same file (RM-04 § 9.1). */
+  | 'LILA-NAME-CLASH';
 
 export class ProjectFormatError extends Error {
   constructor(
