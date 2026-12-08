@@ -1012,6 +1012,39 @@ describe('kept entries across reloads (#818)', () => {
     expect(localStorage.getItem('lila.kept.v1')).toBeNull();
   });
 
+  it('#819: after a reload that brought nothing back, «Save without them» writes the three document entries, clears kept.v1, and the next Save is not asked about', async () => {
+    const kept = new MemoryKeptStore();
+    await abrirYGuardar(kept);
+    kept.load = async () => null;
+    const store = new (await recargar())(undefined, kept);
+    // What the dialog lists; the six-entry fixture keeps one (canonical) object's bytes.
+    expect(await store.missingKeptEntries('qa-project')).toEqual({ entries: NOMBRES, objects: 1 });
+    store.acceptMissingKeptEntries('qa-project');
+    const antes = descargas.length;
+    await store.saveProject(store.restoreSession()!);
+    expect(descargas).toHaveLength(antes + 1);
+    expect(Object.keys(await ultimaDescarga()).sort()).toEqual(['catalog/document/document-x9d2k7m4q1wa.json', 'lila-project.json', 'processes/front-desk/model.bpmn']);
+    expect(localStorage.getItem('lila.kept.v1')).toBeNull();
+    await vi.waitFor(() => expect(kept.keys()).toEqual([]));
+    expect(await store.missingKeptEntries('qa-project')).toEqual({ entries: [], objects: 0 });
+    // A reload now has nothing to bring back: nothing to ask about either.
+    const otra = new (await recargar())(undefined, kept);
+    expect(await otra.missingKeptEntries('qa-project')).toEqual({ entries: [], objects: 0 });
+  });
+
+  it('#819: a different project opened after the reload has nothing missing', async () => {
+    const kept = new MemoryKeptStore();
+    await abrirYGuardar(kept);
+    kept.load = async () => null;
+    const store = new (await recargar())(undefined, kept);
+    const otro = unzipSync(SIX);
+    const manifiesto = JSON.parse(new TextDecoder().decode(otro['lila-project.json'])) as { id: string };
+    otro['lila-project.json'] = new TextEncoder().encode(JSON.stringify({ ...manifiesto, id: 'other-project' }));
+    const doc = await store.openHandle(archivo(zipSync(otro), 'Other.lila'));
+    expect(doc.id).toBe('other-project');
+    expect(await store.missingKeptEntries('other-project')).toEqual({ entries: [], objects: 0 });
+  });
+
   it('QA M5: without crypto.randomUUID (not a secure context) Save reports no error and kept.v1 still carries a token', async () => {
     vi.spyOn(crypto, 'randomUUID').mockImplementation(() => { throw new TypeError('crypto.randomUUID is not a function'); });
     const kept = new MemoryKeptStore();

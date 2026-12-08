@@ -634,6 +634,132 @@ it('descartar permite reemplazar sin guardar', async () => {
   expect(session.createProject).toHaveBeenCalledOnce();
 });
 
+// ---------- #819: a Save after a reload that lost kept entries asks first ----------
+
+describe('Save lacking kept entries after a reload (#819)', () => {
+  const TRES = ['attachments/96bc6c1c…af12.pdf', 'maps/m.json', 'notes.md'];
+  let faltan: { entries: readonly string[]; objects: number };
+  let missing: ReturnType<typeof vi.fn>;
+  let accept: ReturnType<typeof vi.fn>;
+  const dialogo = () => container.querySelector<HTMLDialogElement>('dialog.confirmar-faltantes');
+  beforeEach(() => {
+    faltan = { entries: TRES, objects: 0 };
+    // What `BrowserStore` answers: what is missing until the user accepts saving without it.
+    missing = vi.fn(async () => faltan);
+    accept = vi.fn(() => { faltan = { entries: [], objects: 0 }; });
+    Object.assign(session, { missingKeptEntries: missing, acceptMissingKeptEntries: accept });
+  });
+  async function abierto(): Promise<HTMLDialogElement> {
+    await vi.waitFor(() => expect(dialogo()?.open).toBe(true));
+    return dialogo()!;
+  }
+
+  it('asks before writing, names what is missing, Cancel is the default; Esc writes nothing and gives the focus back', async () => {
+    let previo: HTMLElement | null = null;
+    HTMLDialogElement.prototype.showModal = function () { previo = document.activeElement as HTMLElement; this.open = true; };
+    HTMLDialogElement.prototype.close = function () { this.open = false; previo?.focus(); };
+    const guardarBoton = [...container.querySelectorAll('button')].find((b) => b.textContent === T.app.guardar)!;
+    guardarBoton.focus();
+    await act(async () => { guardarBoton.click(); });
+    const d = await abierto();
+    expect(d.querySelector('h2')!.textContent).toBe('This copy will be missing files');
+    expect(d.querySelector('p')!.textContent).toBe(`The project was reloaded and the files it kept beside its document could not be restored: ${TRES.join(', ')}. The file you save now will not include them. To keep them, cancel and open the original .lila again.`);
+    expect(d.querySelectorAll('p')).toHaveLength(1);
+    expect(document.activeElement?.textContent).toBe(T.app.cancelar);
+    expect(d.getAttribute('aria-describedby')).toBe('faltantes-texto');
+    await act(async () => { d.dispatchEvent(new Event('cancel', { cancelable: true })); });
+    expect(dialogo()).toBeNull();
+    expect(session.saveProject).not.toHaveBeenCalled();
+    expect(accept).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(guardarBoton);
+  });
+
+  it('«Save without them» accepts, then saves; the next Save does not ask', async () => {
+    await click(T.app.guardar);
+    await abierto();
+    await click('Save without them');
+    await vi.waitFor(() => expect(session.saveProject).toHaveBeenCalledOnce());
+    const id = vi.mocked(missing).mock.calls[0]![0];
+    expect(accept).toHaveBeenCalledWith(id);
+    expect(vi.mocked(session.saveProject).mock.calls[0]![0].id).toBe(id);
+    expect(accept.mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(session.saveProject).mock.invocationCallOrder[0]!);
+    await click(T.app.guardar);
+    await vi.waitFor(() => expect(session.saveProject).toHaveBeenCalledTimes(2));
+    expect(dialogo()).toBeNull();
+  });
+
+  it('nothing missing: no dialog (the #818 path and a different project)', async () => {
+    faltan = { entries: [], objects: 0 };
+    await click(T.app.guardar);
+    await vi.waitFor(() => expect(session.saveProject).toHaveBeenCalledOnce());
+    expect(dialogo()).toBeNull();
+    expect(accept).not.toHaveBeenCalled();
+  });
+
+  it('Save as and «Save and continue» ask too; Cancel stops the action that was waiting', async () => {
+    await click(T.app.guardarComo);
+    await abierto();
+    await click(T.app.cancelar);
+    expect(session.saveProject).not.toHaveBeenCalled();
+    await act(async () => mocks.changed());
+    await click(T.app.nuevo);
+    await click(T.app.guardarYContinuar);
+    await abierto();
+    await act(async () => { dialogo()!.querySelector<HTMLButtonElement>('.acciones button:last-child')!.click(); });
+    expect(session.saveProject).not.toHaveBeenCalled();
+    expect(session.createProject).not.toHaveBeenCalled();
+    expect(container.querySelector<HTMLDialogElement>('dialog.confirmar-reemplazo')?.open).toBe(true);
+    // Saved without them, the New it was waiting for goes on.
+    await click(T.app.guardarYContinuar);
+    await abierto();
+    await click('Save without them');
+    await vi.waitFor(() => expect(session.createProject).toHaveBeenCalledOnce());
+    expect(session.saveProject).toHaveBeenCalledOnce();
+  });
+
+  it('12 names list ten and «and 2 more» / «y 2 más»; names are text', async () => {
+    faltan = { entries: ['__proto__', 'maps/constructor.json', '<b>x</b>', ...Array.from({ length: 9 }, (_, i) => `n${i}.md`)], objects: 0 };
+    const diez = faltan.entries.slice(0, 10).join(', ');
+    await click(T.app.guardar);
+    let d = await abierto();
+    expect(d.querySelector('p')!.textContent).toBe(T.app.faltantesTexto(`${diez} and 2 more`));
+    expect(d.querySelector('p')!.textContent).toContain('__proto__, maps/constructor.json, <b>x</b>');
+    expect(d.querySelector('b')).toBeNull();
+    expect(({} as Record<string, unknown>)['polluted']).toBeUndefined();
+    await click(T.app.cancelar);
+    // Spanish.
+    const select = selectIdioma();
+    await act(async () => { select.value = 'es'; select.dispatchEvent(new Event('change', { bubbles: true })); });
+    await click(ES.app.guardar);
+    d = await abierto();
+    expect(d.querySelector('h2')!.textContent).toBe('A esta copia le faltarán archivos');
+    expect(d.querySelector('p')!.textContent).toBe(`El proyecto se recargó y no se pudieron recuperar los archivos que guardaba junto al documento: ${diez} y 2 más. El archivo que guardes ahora no los incluirá. Para conservarlos, cancela y vuelve a abrir el .lila original.`);
+    await click(ES.app.cancelar);
+    expect(session.saveProject).not.toHaveBeenCalled();
+  });
+
+  it('only objects missing: the objects sentence alone, singular and plural; after the list when names are missing too', async () => {
+    faltan = { entries: [], objects: 1 };
+    await click(T.app.guardar);
+    let d = await abierto();
+    expect([...d.querySelectorAll('p')].map((p) => p.textContent)).toEqual(['1 catalog object may be saved in standard formatting instead of the formatting it had in the file.']);
+    await click(T.app.cancelar);
+    faltan = { entries: [], objects: 2 };
+    await click(T.app.guardar);
+    d = await abierto();
+    expect([...d.querySelectorAll('p')].map((p) => p.textContent)).toEqual(['2 catalog objects may be saved in standard formatting instead of the formatting they had in the file.']);
+    await click(T.app.cancelar);
+    faltan = { entries: TRES, objects: 1 };
+    await click(T.app.guardar);
+    d = await abierto();
+    expect([...d.querySelectorAll('p')].map((p) => p.textContent)).toEqual([T.app.faltantesTexto(TRES.join(', ')), T.app.faltantesObjetos(1)]);
+    expect(ES.app.faltantesObjetos(1)).toBe('1 objeto del catálogo puede guardarse con el formato estándar en lugar del que tenía en el archivo.');
+    expect(ES.app.faltantesObjetos(2)).toBe('2 objetos del catálogo pueden guardarse con el formato estándar en lugar del que tenían en el archivo.');
+    await click(T.app.cancelar);
+    expect(session.saveProject).not.toHaveBeenCalled();
+  });
+});
+
 it('bloquea interacción con edición durante apertura y la restaura al cancelar', async () => {
   const pending = deferred<ProjectDocument | null>(); vi.mocked(session.openProject).mockReturnValueOnce(pending.promise);
   await click(T.app.abrir);

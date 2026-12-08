@@ -3167,10 +3167,11 @@ button.gcal-uso-fila:hover {
 
 .lienzo .lila-validacion-error { background: var(--diagram-marker-error); }
 
-.confirmar-reemplazo, .confirmar-perdida, .confirmar-mejora, .aviso-sistema, .ajustes { max-width: 32rem; padding: 24px; color: var(--fg-primary); background: var(--bg-elevated); border: 1px solid var(--border-strong); box-shadow: 0 6px 20px var(--shadow); }
-.confirmar-reemplazo::backdrop, .confirmar-perdida::backdrop, .confirmar-mejora::backdrop, .aviso-sistema::backdrop, .ajustes::backdrop, .paleta-comandos::backdrop { background: rgb(0 0 0 / 50%); }
-.confirmar-reemplazo .acciones, .confirmar-perdida .acciones, .confirmar-mejora .acciones, .aviso-sistema .acciones, .ajustes .acciones { display: flex; gap: 8px; flex-wrap: wrap; }
+.confirmar-reemplazo, .confirmar-perdida, .confirmar-mejora, .confirmar-faltantes, .aviso-sistema, .ajustes { max-width: 32rem; padding: 24px; color: var(--fg-primary); background: var(--bg-elevated); border: 1px solid var(--border-strong); box-shadow: 0 6px 20px var(--shadow); }
+.confirmar-reemplazo::backdrop, .confirmar-perdida::backdrop, .confirmar-mejora::backdrop, .confirmar-faltantes::backdrop, .aviso-sistema::backdrop, .ajustes::backdrop, .paleta-comandos::backdrop { background: rgb(0 0 0 / 50%); }
+.confirmar-reemplazo .acciones, .confirmar-perdida .acciones, .confirmar-mejora .acciones, .confirmar-faltantes .acciones, .aviso-sistema .acciones, .ajustes .acciones { display: flex; gap: 8px; flex-wrap: wrap; }
 .confirmar-perdida ul { margin: 8px 0 16px; padding-left: 20px; overflow-wrap: anywhere; }
+.confirmar-faltantes p { overflow-wrap: anywhere; }
 
 /* ---------- ajustes (artboard 09, #407) ---------- */
 /* ---------- command palette (#410) ---------- */
