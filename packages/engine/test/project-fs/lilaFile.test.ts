@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdtemp, readFile, readdir, stat, truncate, utimes, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, stat, truncate, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -12,8 +12,10 @@ import {
   isLilaPath,
   isOwnSnapshot,
   openLilaProcess,
+  preservedFromFolder,
   ProjectIOError,
   readLilaFile,
+  readProjectFolder,
   writeLilaFile,
   writeLilaScenario,
   writeProjectFolder,
@@ -409,5 +411,37 @@ describe('kept entries over the same archive, and the archive limits (#814)', ()
 
   it('decodes what the six-entry fixture holds (sanity)', () => {
     expect(Object.keys(decodeLilaArchive(keptSix()).preserved.entries).sort()).toEqual([...KEPT].sort());
+  });
+});
+
+describe('folder → .lila (#816, RM-04 § 9.1)', () => {
+  it('carries the kept entries of the folder, the attachment stored, and leaves notes.md behind', async () => {
+    const dir = await carpeta();
+    const pdf = strToU8('%PDF-1.4 qa synthetic\n');
+    const att = `attachments/${createHash('sha256').update(pdf).digest('hex')}.pdf`;
+    const files: Record<string, Uint8Array> = {
+      'lila-project.json': strToU8(`${JSON.stringify({ version: 3, id: 'qa-project', name: 'Hotel', processes: [{ id: 'process-4k9w2m7q1z8c', slug: 'front-desk', name: 'Front desk', model: { id: 'Process_1', name: 'model.bpmn', revision: 1 }, scenarioRevisions: {} }] }, null, 2)}\n`),
+      'processes/front-desk/model.bpmn': strToU8(XML),
+      [att]: pdf,
+      'maps/m.json': strToU8('{}'),
+      'notes.md': strToU8('kept note'),
+    };
+    const src = join(dir, 'src');
+    for (const [name, bytes] of Object.entries(files)) {
+      await mkdir(join(src, name, '..'), { recursive: true });
+      await writeFile(join(src, name), bytes);
+    }
+    const { document, kept } = await readProjectFolder(src);
+    const out = join(dir, 'copy.lila');
+    await writeLilaFile(out, document, { saveAs: true, preserved: await preservedFromFolder(src, kept, document) });
+    const bytes = new Uint8Array(await readFile(out));
+    const entries = unzipSync(bytes);
+    expect(Object.keys(entries).sort()).toEqual([att, 'lila-project.json', 'maps/m.json', 'processes/front-desk/model.bpmn']);
+    expect(Buffer.from(entries[att]!).equals(Buffer.from(pdf))).toBe(true);
+    expect(Buffer.from(entries['maps/m.json']!).equals(Buffer.from('{}'))).toBe(true);
+    // The attachment's local header: compression method 0 (stored), as `encodeLila` stores attachments.
+    const at = Buffer.from(bytes).indexOf(Buffer.from(att)) - 30;
+    expect(new DataView(bytes.buffer).getUint32(at, true)).toBe(0x04034b50);
+    expect(new DataView(bytes.buffer).getUint16(at + 8, true)).toBe(0);
   });
 });

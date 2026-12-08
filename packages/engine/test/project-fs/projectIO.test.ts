@@ -3,26 +3,38 @@
  * permite que sea puro. Una de las carpetas lleva espacios y tilde a propósito (OP-08, "rutas con
  * espacios/tildes" del ticket).
  */
-import { chmod, mkdir, mkdtemp, readFile, readdir, rename, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, copyFile, mkdir, mkdtemp, open, readFile, readdir, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { dirname, join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createHash } from 'node:crypto';
 import { strToU8, unzipSync, zipSync } from 'fflate';
 import {
   hasProjectModel,
   isRecordableProject,
+  keptFromFolder,
   keptFromPreserved,
+  listKeptEntries,
+  preservedFromFolder,
   ProjectIOError,
+  readKeptEntry,
   readLilaFile,
   readProjectFolder,
+  writeLilaFile,
   writeProjectFolder,
+  type FolderKept,
   type WriteProjectFsImpl,
 } from '../../src/project-fs/index.js';
 import { catalogObjectText, processesOf, ProjectFormatError, updateCatalogObject, withProcesses } from '../../src/project/index.js';
 import type { ProjectDocument, StoredRun } from '../../src/project/index.js';
 import { hotelLila } from '../project/fixtures/catalog-hotel.js';
 import { KEPT, keptSixEntries } from '../project/fixtures/kept-six.js';
+
+// The size tests (#816) watch which files are read and which are copied; both still do their work.
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const fs = await importOriginal<typeof import('node:fs/promises')>();
+  return { ...fs, readFile: vi.fn(fs.readFile), copyFile: vi.fn(fs.copyFile) };
+});
 
 /** Ejecuta `fn`, espera que rechace, y devuelve el error capturado (o falla la prueba si no rechaza). */
 async function captureError(fn: () => Promise<unknown>): Promise<unknown> {
@@ -1181,5 +1193,288 @@ describe('writeProjectFolder — a copy carries the kept entries (#815, RM-04 §
     await writeFile(join(to, 'runs.txt'), 'foreign');
     await writeProjectFolder(to, read.document, {});
     expect(await readFile(join(to, 'notes.md'), 'utf8')).toBe('note');
+  });
+});
+
+describe("a folder's kept entries (#816, RM-04 § 9.1, § 14)", () => {
+  const sha = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex');
+  const BPMN =
+    '<?xml version="1.0" encoding="UTF-8"?><bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" id="D" targetNamespace="http://example.test"><bpmn:process id="Process_FrontDesk" isExecutable="false"><bpmn:startEvent id="S"/></bpmn:process></bpmn:definitions>';
+  const PDF = strToU8('%PDF-1.4 qa synthetic\n');
+  const ATT = `attachments/${sha(PDF)}.pdf`;
+  const HAND = strToU8('{"type":"role","id":"role-7k2m9q4x1pzd","name":"Reception","revision":1}\n');
+  const ROLE = 'catalog/role/role-7k2m9q4x1pzd.json';
+  const SYMLINK = 'es un symlink; se excluye por seguridad (no se sigue fuera de la carpeta autorizada).';
+  const GIB2 = 2_147_483_648;
+  const json = (value: unknown): Uint8Array => strToU8(`${JSON.stringify(value, null, 2)}\n`);
+  const manifest = {
+    version: 3,
+    id: 'qa-project',
+    name: 'Hotel',
+    processes: [{ id: 'process-4k9w2m7q1z8c', slug: 'front-desk', name: 'Front desk', model: { id: 'Process_FrontDesk', name: 'model.bpmn', revision: 1 }, scenarioRevisions: {} }],
+  };
+  const documentObject = {
+    type: 'document',
+    id: 'document-x9d2k7m4q1wa',
+    name: 'Check-in form',
+    revision: 1,
+    attachment: { file: ATT, name: 'Check-in form.pdf', mediaType: 'application/pdf', size: PDF.length, sha256: sha(PDF) },
+  };
+
+  /** The source folder of `d12.mjs` (#769), with `extra` files. */
+  function d12(extra: Record<string, Uint8Array> = {}): Record<string, Uint8Array> {
+    return {
+      'lila-project.json': json(manifest),
+      'processes/front-desk/model.bpmn': strToU8(BPMN),
+      'catalog/document/document-x9d2k7m4q1wa.json': json(documentObject),
+      [ATT]: PDF,
+      'notes.md': strToU8('kept note'),
+      'maps/m.json': strToU8('{}'),
+      ...extra,
+    };
+  }
+
+  async function put(root: string, files: Record<string, Uint8Array>): Promise<string> {
+    for (const [name, bytes] of Object.entries(files)) {
+      await mkdir(dirname(join(root, name)), { recursive: true });
+      await writeFile(join(root, name), bytes);
+    }
+    return root;
+  }
+
+  /** A sparse file of `size` bytes: nothing is written but its length. */
+  async function sparse(path: string, size: number): Promise<void> {
+    await mkdir(dirname(path), { recursive: true });
+    const handle = await open(path, 'w');
+    await handle.truncate(size);
+    await handle.close();
+  }
+
+  /** Every file under `root`, relative, sorted, with its sha256. */
+  async function hashes(root: string, prefix = ''): Promise<Record<string, string>> {
+    const out: Record<string, string> = {};
+    for (const entry of await readdir(join(root, prefix), { withFileTypes: true })) {
+      if (entry.isDirectory()) Object.assign(out, await hashes(root, `${prefix}${entry.name}/`));
+      else out[`${prefix}${entry.name}`] = sha(await readFile(join(root, prefix, entry.name)));
+    }
+    return out;
+  }
+
+  async function toFolder(src: string, name = 'copy'): Promise<string> {
+    const { document, kept } = await readProjectFolder(src);
+    const to = join(dir, name);
+    await mkdir(to);
+    await writeProjectFolder(to, document, { saveAs: true, kept: keptFromFolder(src, kept) });
+    return to;
+  }
+
+  async function toLila(src: string, name = 'copy.lila'): Promise<Record<string, Uint8Array>> {
+    const { document, kept } = await readProjectFolder(src);
+    const out = join(dir, name);
+    await writeLilaFile(out, document, { saveAs: true, preserved: await preservedFromFolder(src, kept, document) });
+    return unzipSync(new Uint8Array(await readFile(out)));
+  }
+
+  it('lists the files under the layout the reader did not load, by name; notes.md is not one', async () => {
+    const src = await put(join(dir, 'src'), d12());
+    expect(await listKeptEntries(src)).toEqual([
+      { file: ATT, size: 22 },
+      { file: 'maps/m.json', size: 2 },
+    ]);
+    expect((await readProjectFolder(src)).kept.objects.get('catalog/document/document-x9d2k7m4q1wa.json')).toEqual(json(documentObject));
+  });
+
+  it('D1b: folder → folder carries the kept entries, leaves notes.md behind, and does not touch the source', async () => {
+    const src = await put(join(dir, 'src'), d12());
+    const before = await hashes(src);
+    const to = await toFolder(src);
+    const after = await hashes(to);
+    expect(after[ATT]).toBe(before[ATT]);
+    expect(after['maps/m.json']).toBe(before['maps/m.json']);
+    expect(Object.keys(after)).not.toContain('notes.md');
+    expect(await hashes(src)).toEqual(before);
+  });
+
+  it('the hand-formatted object keeps its bytes in both copies; renamed in the session it is canonical', async () => {
+    const src = await put(join(dir, 'src'), d12({ [ROLE]: HAND }));
+    expect(Buffer.from(await readFile(join(await toFolder(src), ROLE))).equals(Buffer.from(HAND))).toBe(true);
+    expect(Buffer.from((await toLila(src))[ROLE]!).equals(Buffer.from(HAND))).toBe(true);
+
+    const { document, kept } = await readProjectFolder(src);
+    const renamed = updateCatalogObject(document, { id: 'role-7k2m9q4x1pzd', name: 'Front desk', baseRevision: 1 });
+    const to = join(dir, 'renamed');
+    await mkdir(to);
+    await writeProjectFolder(to, renamed.document, { saveAs: true, kept: keptFromFolder(src, kept) });
+    expect(await readFile(join(to, ROLE), 'utf8')).toBe(catalogObjectText(renamed.object));
+  });
+
+  it('keeps process.json, a broken object, an unreadable scenario and analysis/ files, in both copies', async () => {
+    const extra = {
+      'processes/front-desk/process.json': strToU8('{"x":1}'),
+      'catalog/role/role-h0br0k3n0000.json': strToU8('{"type":"role","id":"role-h0br0k3n0000","name":"Broken","revision":1,"unitRef":5}\n'),
+      'processes/front-desk/broken.scenario.json': strToU8('{not json'),
+      'analysis/a/b.txt': strToU8('analysis'),
+    };
+    const src = await put(join(dir, 'src'), d12(extra));
+    const read = await readProjectFolder(src);
+    expect(read.kept.entries.map((e) => e.file)).toEqual(['analysis/a/b.txt', ATT, 'catalog/role/role-h0br0k3n0000.json', 'maps/m.json', 'processes/front-desk/broken.scenario.json', 'processes/front-desk/process.json']);
+    expect(read.problems.map((p) => p.file)).toEqual(['processes/front-desk/broken.scenario.json', 'catalog/role/role-h0br0k3n0000.json']);
+    expect(read.problems[1]!.message).toBe('"unitRef" must be text: the id of an object. Not loaded; kept as is.');
+    const folder = await toFolder(src);
+    const archive = await toLila(src);
+    for (const [name, bytes] of Object.entries(extra)) {
+      expect(Buffer.from(await readFile(join(folder, name))).equals(Buffer.from(bytes))).toBe(true);
+      expect(Buffer.from(archive[name]!).equals(Buffer.from(bytes))).toBe(true);
+    }
+  });
+
+  it('litter and foreign files are never kept, never copied, never reported', async () => {
+    const extra = {
+      'maps/.DS_Store': strToU8('x'),
+      [`${ATT}.tmp-1`]: strToU8('x'),
+      'attachments/x.pdf.tmp-1': strToU8('x'),
+      '__MACOSX/maps/m.json': strToU8('x'),
+      'README.md': strToU8('x'),
+      '.git/HEAD': strToU8('ref: refs/heads/main\n'),
+    };
+    const src = await put(join(dir, 'src'), d12(extra));
+    const read = await readProjectFolder(src);
+    expect(read.kept.entries.map((e) => e.file)).toEqual([ATT, 'maps/m.json']);
+    expect(read.problems).toEqual([]);
+    const folder = Object.keys(await hashes(await toFolder(src)));
+    const archive = Object.keys(await toLila(src));
+    for (const name of Object.keys(extra)) {
+      expect(folder).not.toContain(name);
+      expect(archive).not.toContain(name);
+    }
+  });
+
+  it('a symlink under maps/ is excluded, reported, not followed and not copied', async () => {
+    const outside = join(dir, 'outside.json');
+    await writeFile(outside, 'secret');
+    const src = await put(join(dir, 'src'), d12());
+    await symlink(outside, join(src, 'maps/link.json'));
+    const read = await readProjectFolder(src);
+    expect(read.kept.entries.map((e) => e.file)).toEqual([ATT, 'maps/m.json']);
+    expect(read.problems).toEqual([{ file: 'maps/link.json', message: SYMLINK }]);
+    expect(Object.keys(await hashes(await toFolder(src)))).not.toContain('maps/link.json');
+    expect(Object.keys(await toLila(src))).not.toContain('maps/link.json');
+    expect(((await captureError(() => readKeptEntry(src, 'maps/link.json'))) as ProjectIOError).code).toBe('E-SYMLINK');
+  });
+
+  it('readKeptEntry: the bytes of a listed entry; a bad name, a symlinked folder or a vanished file are refused', async () => {
+    const src = await put(join(dir, 'src'), d12());
+    expect(Buffer.from(await readKeptEntry(src, ATT)).equals(Buffer.from(PDF))).toBe(true);
+    for (const name of ['../outside.json', '/etc/passwd', 'maps\\m.json', 'C:/x', 'maps//m.json', 'maps/./m.json', '']) {
+      expect(((await captureError(() => readKeptEntry(src, name))) as ProjectIOError).code).toBe('E-ARGUMENTO');
+    }
+    await mkdir(join(dir, 'elsewhere'));
+    await writeFile(join(dir, 'elsewhere/x.json'), 'secret');
+    await symlink(join(dir, 'elsewhere'), join(src, 'maps/sub'));
+    expect(((await captureError(() => readKeptEntry(src, 'maps/sub/x.json'))) as ProjectIOError).code).toBe('E-SYMLINK');
+    const gone = (await captureError(() => readKeptEntry(src, 'maps/gone.json'))) as ProjectIOError;
+    expect(gone.code).toBe('E-SIN-MODELO');
+    expect(gone.message).toContain('"maps/gone.json"');
+  });
+
+  it('a folder → folder copy refuses names that collide in a folder (case-sensitive volume only)', async () => {
+    const src = await put(join(dir, 'src'), d12({ 'maps/map-a.json': strToU8('{"lower":1}\n') }));
+    await writeFile(join(src, 'maps/Map-A.json'), '{"upper":1}\n');
+    // On a case-insensitive volume both names are one file, and there is nothing to refuse.
+    if ((await readdir(join(src, 'maps'))).length < 3) return;
+    const { document, kept } = await readProjectFolder(src);
+    const to = join(dir, 'copy');
+    await mkdir(to);
+    const error = await captureError(() => writeProjectFolder(to, document, { saveAs: true, kept: keptFromFolder(src, kept) }));
+    expect((error as ProjectFormatError).code).toBe('LILA-NAME-CLASH');
+    expect((error as Error).message).toContain('"maps/Map-A.json" and "maps/map-a.json"');
+    expect(await readdir(to)).toEqual([]);
+  });
+
+  it('ids that are Object.prototype names (#762) survive both copies byte for byte', async () => {
+    const extra = {
+      'maps/constructor.json': strToU8('ctor map'),
+      'maps/__proto__.json': strToU8('proto map'),
+      'catalog/system/constructor.json': strToU8('{"type":"system","id":"constructor","name":"Ctor",  "revision":1}\n'),
+    };
+    const src = await put(join(dir, 'src'), d12(extra));
+    expect((await readProjectFolder(src)).document.catalog?.map((o) => o.id)).toContain('constructor');
+    const folder = await toFolder(src);
+    const archive = await toLila(src);
+    for (const [name, bytes] of Object.entries(extra)) {
+      expect(Buffer.from(await readFile(join(folder, name))).equals(Buffer.from(bytes))).toBe(true);
+      expect(Buffer.from(archive[name]!).equals(Buffer.from(bytes))).toBe(true);
+    }
+  });
+
+  describe('sizes', () => {
+    const readOf = (path: string): number => vi.mocked(readFile).mock.calls.filter(([file]) => file === path).length;
+
+    async function refusedEarly(src: string, kept?: FolderKept): Promise<ProjectIOError> {
+      const read = await readProjectFolder(src);
+      vi.mocked(readFile).mockClear();
+      const error = (await captureError(() => preservedFromFolder(src, kept ?? read.kept, read.document))) as ProjectIOError;
+      expect(error).toBeInstanceOf(ProjectIOError);
+      expect(error.code).toBe('E-LIMITE-ARCHIVO');
+      expect(vi.mocked(readFile)).not.toHaveBeenCalled();
+      return error;
+    }
+
+    it('folder → .lila: attachments of 2 GiB or more are refused from their listed sizes, nothing read', async () => {
+      const src = await put(join(dir, 'src'), d12());
+      await sparse(join(src, 'attachments/big.pdf'), GIB2);
+      await refusedEarly(src);
+      expect(await stat(join(dir, 'copy.lila')).catch(() => null)).toBeNull();
+    });
+
+    it('folder → .lila: two attachments that reach 2 GiB together are refused the same way', async () => {
+      const src = await put(join(dir, 'src'), d12());
+      await sparse(join(src, 'attachments/a.pdf'), GIB2 / 2);
+      await sparse(join(src, 'attachments/b.pdf'), GIB2 / 2);
+      expect((await refusedEarly(src)).message).toContain(`suman ${GIB2 + PDF.length} bytes`);
+    });
+
+    it('folder → .lila: a single entry of 2 GiB anywhere is refused early, named', async () => {
+      const src = await put(join(dir, 'src'), d12());
+      await sparse(join(src, 'maps/huge.json'), GIB2);
+      expect((await refusedEarly(src)).message).toContain('"maps/huge.json"');
+    });
+
+    it('folder → .lila: 65,535 entries in all are refused by count, nothing read', async () => {
+      const src = await put(join(dir, 'src'), d12());
+      const { kept, document } = await readProjectFolder(src);
+      // The document writes three entries (manifest, model, one object); the rest are listed, one byte each.
+      const entries = Array.from({ length: 65_535 - 3 }, (_, i) => ({ file: `maps/m${String(i).padStart(5, '0')}.json`, size: 1 }));
+      expect(document.catalog).toHaveLength(1);
+      const error = await refusedEarly(src, { ...kept, entries });
+      expect(error.message).toContain('65535 entradas');
+      // One fewer is not refused early (and then the files are read: these are not there).
+      const fewer = (await captureError(() => preservedFromFolder(src, { ...kept, entries: entries.slice(1) }, document))) as ProjectIOError;
+      expect(fewer.code).toBe('E-CAMBIO-EXTERNO');
+    });
+
+    it('folder → .lila: a 64 MB compressible maps/big.json is not refused early; the archive is written', async () => {
+      const src = await put(join(dir, 'src'), d12());
+      const big = Buffer.alloc(67_108_864, 0x20);
+      big[0] = 0x7b; // {
+      big[big.length - 1] = 0x7d; // }
+      await writeFile(join(src, 'maps/big.json'), big);
+      const archive = await toLila(src);
+      expect(archive['maps/big.json']!.length).toBe(67_108_864);
+      expect((await stat(join(dir, 'copy.lila'))).size).toBeLessThan(1_000_000);
+    }, 60_000);
+
+    it('folder → folder has no size limit: a big entry is copied file to file, never read', async () => {
+      const size = process.platform === 'darwin' ? GIB2 : 67_108_864;
+      const src = await put(join(dir, 'src'), d12());
+      const big = join(src, 'attachments/big.pdf');
+      await sparse(big, size);
+      vi.mocked(readFile).mockClear();
+      vi.mocked(copyFile).mockClear();
+      const to = await toFolder(src);
+      expect((await stat(join(to, 'attachments/big.pdf'))).size).toBe(size);
+      expect(vi.mocked(copyFile).mock.calls.some(([from]) => from === big)).toBe(true);
+      expect(readOf(big)).toBe(0);
+    }, 60_000);
   });
 });

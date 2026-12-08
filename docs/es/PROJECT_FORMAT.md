@@ -308,26 +308,45 @@ Abrir es tolerante donde el formato es flexible y estricto donde no lo es:
 
 Se conservan **junto al** documento, nunca dentro: el documento es lo que cruza la frontera IPC del
 escritorio (`structuredClone`) y va a la copia en `localStorage` del navegador (`JSON.stringify`), y
-ninguno de los dos lleva bytes con honestidad. Así que:
+ninguno de los dos lleva bytes con honestidad. La regla es la de [adjuntos](ATTACHMENTS.md) § 9.1
+(RM-04):
 
-- **El motor, la CLI y el servidor MCP** vuelven a escribir las entradas del `.lila` que
-  sobrescriben, leídas dentro de su `.lila.lock` (`writeLilaFile`), así que toda escritura de un
-  agente las conserva. Sobre el archivo del mismo proyecto se conservan diga lo que diga `saveAs`:
-  una escritura ahí a la que no se le pasan es en el sitio y las toma del archivo. Un guardado en el
-  sitio sobre un archivo que no se puede leer (de 2 GiB o más, que no es un ZIP, truncado, con un
-  manifiesto que esta versión no sabe interpretar) se rechaza con el código de ese fallo y no
-  escribe nada; un «Guardar como» sobre un archivo así lo reemplaza (#814).
-- **El escritorio** hace lo mismo cuando guarda sobre el archivo que abrió, y «Guardar como» las
-  lleva a la copia nueva (#690) solo de un `.lila` a un `.lila` dentro de una misma sesión: un
-  «Guardar como» hacia o desde una carpeta, o uno tras un reinicio o tras restaurar `recovery.lila`,
-  escribe la copia sin ellas —encima del original, si el usuario lo elige (#769). Su copia de
-  autoguardado (`recovery.lila`) no las tiene para un archivo que abrió el escritorio: se quedan en
-  ese archivo.
+- **Un guardado en el sitio las deja donde están.** El motor, la CLI y el servidor MCP vuelven a
+  escribir las entradas del `.lila` que sobrescriben, leídas dentro de su `.lila.lock`
+  (`writeLilaFile`), así que toda escritura de un agente las conserva. Sobre el archivo del mismo
+  proyecto se conservan diga lo que diga `saveAs`: una escritura ahí a la que no se le pasan es en
+  el sitio y las toma del archivo. Un guardado en el sitio sobre un archivo que no se puede leer (de
+  2 GiB o más, que no es un ZIP, truncado, con un manifiesto que esta versión no sabe interpretar)
+  se rechaza con el código de ese fallo y no escribe nada; un «Guardar como» sobre un archivo así lo
+  reemplaza (#814). En una carpeta el escritor solo toca los archivos que son suyos, así que se
+  quedan en el disco sin tocar y no se avisan.
+- **Toda copia las lleva, byte a byte, en las dos direcciones**: `.lila` → `.lila`, `.lila` →
+  carpeta, carpeta → carpeta y carpeta → `.lila`. Una copia escribe además cada objeto del catálogo
+  que no cambió en la sesión con los bytes de los que se leyó. Al motor se le pasan: `preserved`
+  (de `readLilaFile`, o `preservedFromFolder` para una carpeta) a `writeLilaFile`, y `kept` (de
+  `keptFromPreserved`, o `keptFromFolder` para una carpeta) a `writeProjectFolder`. Una copia a una
+  carpeta reemplaza el destino entero, y rechaza los nombres que serían el mismo archivo en muchos
+  sistemas (`LILA-NAME-CLASH`, mostrado como `E-NOMBRE-DUPLICADO`) antes de escribir nada. Quien
+  llama al motor y escribe un destino nuevo sin pasarlas lo escribe sin ellas.
+- **Las entradas conservadas de una carpeta** son los archivos de la disposición que el lector no
+  cargó (`listKeptEntries`, `readKeptEntry`): todo archivo bajo `attachments/`, `maps/`,
+  `analysis/`, `dashboards/` y `records/`, `processes/<slug>/process.json`, y los objetos del
+  catálogo, escenarios y corridas que excluyó. La basura nunca es una de ellas, y un symlink entre
+  ellas se excluye y se avisa, nunca se sigue. **Los demás archivos ajenos de una carpeta** (un
+  `README.md`, `.git/`, un `notes.md` en la raíz) no se llevan a un `.lila` ni se copian a otra
+  carpeta: se quedan donde están, sin tocar. Desde un `.lila`, cada entrada conservada pasa a ser
+  un archivo, incluida una que esta versión no entiende.
+- **El escritorio** las conserva cuando guarda sobre el archivo que abrió, y en un «Guardar como» de
+  un `.lila` a un `.lila` dentro de una misma sesión (#690). Sus demás copias (hacia o desde una
+  carpeta, tras un reinicio o tras restaurar `recovery.lila`) todavía no se las pasan al motor, y
+  escriben la copia sin ellas, encima del original si el usuario lo elige (escritorio: #817). Su
+  copia de autoguardado (`recovery.lila`) no las tiene para un archivo que abrió el escritorio: se
+  quedan en ese archivo.
 - **La app web** las guarda en memoria para el archivo que abrió y las escribe en cada guardado a un
   archivo. La copia en `localStorage` que recupera la sesión tras recargar no puede tenerlas, así que
   al abrir un archivo así se muestra un aviso de que la recuperación automática no las incluirá.
   Tras una recarga, el siguiente guardado escribe el archivo sin ellas, en el archivo que el usuario
-  elija, el original incluido (#769).
+  elija, el original incluido (navegador: #818/#819).
 - **El catálogo** forma parte del documento, así que siempre viaja: guardados, autoguardado,
   recuperación y toda escritura de un agente.
 
@@ -335,16 +354,16 @@ ninguno de los dos lleva bytes con honestidad. Así que:
 2 GiB (2 147 483 648 bytes): el escritor no tiene ZIP64, y Node no lee entero un archivo mayor. Un
 guardado que llegaría a cualquiera de los dos límites se rechaza (`LILA-ARCHIVE-LIMIT`, mostrado
 como `E-LIMITE-ARCHIVO`) antes de escribir nada, y todo lector rechaza un archivo de 2 GiB o más,
-por su tamaño, con el mismo código. La forma de carpeta no tiene ninguno de los dos
-([adjuntos](ATTACHMENTS.md) § 10.1).
+por su tamaño, con el mismo código. Una copia de carpeta a `.lila` se rechaza igual antes de leer
+ninguna entrada conservada cuando sus tamaños ya lo deciden: una entrada de 2 GiB o más, los
+archivos de `attachments/` (que se guardan sin comprimir) llegando juntos a 2 GiB, o demasiadas
+entradas. La forma de carpeta no tiene ninguno de los dos límites: una copia de carpeta a carpeta
+copia cada entrada conservada de archivo a archivo, sea cual sea su tamaño
+([adjuntos](ATTACHMENTS.md) § 2.5, § 10.1).
 
-En la forma de **carpeta** esos archivos simplemente se dejan en paz, como antes, porque el escritor
-solo toca los archivos que son suyos: no se avisan. Un «Guardar como» desde una carpeta, a un
-`.lila` o a otra carpeta, no los lleva (#769). Una carpeta no vacía de un nombre reservado sigue
-haciendo del repositorio una versión 3, como arriba. [Adjuntos](ATTACHMENTS.md) § 9.1 (RM-04)
-especifica la regla que cierra cada una de estas rutas; no se publica ninguna versión que lea la
-versión 3 antes de que esté construida (valor recomendado por defecto, decisión del dueño
-pendiente: RM-04 § 19, decisión 5).
+Una carpeta no vacía de un nombre reservado sigue haciendo del repositorio una versión 3, como
+arriba. No se publica ninguna versión que lea la versión 3 antes de que las apps sigan esta regla
+(valor recomendado por defecto, decisión del dueño pendiente: RM-04 § 19, decisión 5).
 
 ## Tipo MIME y extensión
 

@@ -115,7 +115,7 @@ export interface RepositoryManifest {
  * refused outright — a zip that carries one is not a project that lost a file, it is a zip built
  * to escape, and opening the rest of it anyway would be doing half of what it asked for.
  */
-function assertSafeEntryName(name: string): void {
+export function assertSafeEntryName(name: string): void {
   const bad =
     name.length === 0 ||
     name.startsWith('/') ||

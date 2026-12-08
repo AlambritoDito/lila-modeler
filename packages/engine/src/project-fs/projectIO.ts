@@ -27,9 +27,11 @@
  * rewritten or deleted (RM-01 § 1.4).
  */
 import type { Dirent } from 'node:fs';
-import { access, constants, lstat, mkdir, readFile, readdir, rename, stat, unlink, writeFile } from 'node:fs/promises';
+import { access, constants, copyFile, lstat, mkdir, readFile, readdir, rename, stat, unlink, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import {
+  ARCHIVE_BYTES,
+  ARCHIVE_ENTRIES,
   asVersion3,
   catalogObjectPath,
   catalogObjectProblem,
@@ -57,6 +59,7 @@ import {
 } from '../project/index.js';
 import type { CatalogObject, LilaPreserved, ProcessDocument, ProcessManifest } from '../project/index.js';
 import type { ProjectDocument, ProjectProblem, ScenarioDocument, StoredRun } from '../project/index.js';
+import { assertSafeEntryName } from '../project/lila.js';
 import { isLilaPath, isMiscasedModelFile, isSymlink } from './paths.js';
 
 const MODEL_FILE = 'model.bpmn';
@@ -363,10 +366,7 @@ async function assertNotMiscasedInProject(dir: string, modelFile: string): Promi
  * manifiesto: es el archivo que el usuario pulsó y el que la UI debe mostrar. `main.ts` valida que
  * sea un nombre plano dentro de `dir` antes de llegar aquí.
  */
-export async function readProjectFolder(
-  dir: string,
-  modelFile: string = MODEL_FILE,
-): Promise<{ document: ProjectDocument; problems: readonly ProjectProblem[]; loose: boolean }> {
+export async function readProjectFolder(dir: string, modelFile: string = MODEL_FILE): Promise<ProjectFolderRead> {
   await assertNotMiscasedInProject(dir, modelFile);
   if (modelFile === MODEL_FILE) {
     const repository = await readRepositoryManifestOf(dir);
@@ -398,11 +398,15 @@ export async function readProjectFolder(
 
   const problems: ProjectProblem[] = [];
   const manifest = await readManifest(dir, problems);
-  const scenarios = await readScenarios(dir, problems);
+  // Kept apart first, then added in the same order: the files of these problems are the scenarios
+  // and runs that could not be read, kept entries of the folder (RM-04 § 9.1).
+  const unread: ProjectProblem[] = [];
+  const scenarios = await readScenarios(dir, unread);
   // The folder's runs were taken on its `model.bpmn`: another `.bpmn` opened next to it has none of
   // its own (#613). With them, a run of `model.bpmn` at the same revision counted as the current
   // run of `ventas.bpmn`, and «Save As» copied it into the new project.
-  const runs = modelFile === MODEL_FILE ? await readRuns(dir, problems) : [];
+  const runs = modelFile === MODEL_FILE ? await readRuns(dir, unread) : [];
+  problems.push(...unread);
 
   // «Diagrama suelto» (LILA-072, hallazgo 7 del QA; corregido en LILA-206, P1 del QA): CUALQUIER
   // `.bpmn` abierto que no sea el `model.bpmn` de la carpeta — el doble clic en `~/Descargas`, y
@@ -419,7 +423,7 @@ export async function readProjectFolder(
   const loose = modelFile !== MODEL_FILE || (await isRepositoryProcessFolder(dir));
   // A catalog in a version 1 folder (added by hand or by another tool) is read whatever the manifest
   // says, and makes the document version 3 (RM-01 § 1.3): its next save writes it as one.
-  const catalog = loose ? { objects: [], found: false } : await readCatalog(dir, problems);
+  const catalog = loose ? null : await readCatalog(dir, problems);
 
   const read: ProjectDocument = {
     version: 1,
@@ -443,8 +447,107 @@ export async function readProjectFolder(
     scenarioRevisions: manifest.scenarioRevisions,
     runs,
   };
-  const document = catalog.found ? asVersion3({ ...read, catalog: catalog.objects }) : read;
-  return { document, problems, loose };
+  const document = catalog?.found === true ? asVersion3({ ...read, catalog: catalog.objects }) : read;
+  // A loose diagram is saved alone (`diagramOnly`): it has no kept entries.
+  const kept =
+    catalog === null
+      ? { entries: [], objects: new Map<string, Uint8Array>(), slugs: [], models: {} }
+      : await keptOf(dir, problems, [...unread.map((p) => p.file), ...catalog.excluded], [], {}, catalog.bytes);
+  return { document, problems, loose, kept };
+}
+
+/**
+ * A file a folder keeps without loading it (RM-04 § 9.1, § 14): its name relative to the folder,
+ * `/`-separated, and its size in bytes. Session 13 names it `AttachmentEntry`.
+ */
+export interface KeptEntry {
+  readonly file: string;
+  readonly size: number;
+}
+
+/**
+ * What a folder holds besides its document (RM-04 § 14): the shape of `LilaPreserved`, with the
+ * kept entries listed instead of read (`listKeptEntries`; a copy reads them when it needs them,
+ * `keptFromFolder`, `preservedFromFolder`), `objects` the exact bytes each loaded catalog object was
+ * read from, and `slugs`/`models` what the manifest listed (none for a version 1 folder).
+ */
+export interface FolderKept {
+  readonly entries: readonly KeptEntry[];
+  readonly objects: ReadonlyMap<string, Uint8Array>;
+  readonly slugs: readonly string[];
+  readonly models: Readonly<Record<string, string>>;
+}
+
+/** What `readProjectFolder` returns. */
+export interface ProjectFolderRead {
+  readonly document: ProjectDocument;
+  readonly problems: readonly ProjectProblem[];
+  readonly loose: boolean;
+  /** Holds bytes: it stays in the process that read the folder (see `ProjectFolderReply`). */
+  readonly kept: FolderKept;
+}
+
+/**
+ * The part of `readProjectFolder`'s result that may cross the desktop IPC (`lila:readProject`):
+ * never `kept`, which holds the bytes of every catalog object (RM-01 § 9.3). The main process keeps
+ * it and strips it from the reply (#817).
+ */
+export type ProjectFolderReply = Omit<ProjectFolderRead, 'kept'>;
+
+const SYMLINK_EXCLUDED = 'es un symlink; se excluye por seguridad (no se sigue fuera de la carpeta autorizada).';
+
+/** Folder byte order of RM-04 § 2.7: names compared as UTF-8 bytes. */
+function byBytes(a: string, b: string): number {
+  return Buffer.compare(Buffer.from(a, 'utf8'), Buffer.from(b, 'utf8'));
+}
+
+/**
+ * The kept entries of `dir` (RM-04 § 9.1): `unread`, the layout files the reader excluded (broken
+ * catalog objects, scenarios and runs it could not read), when they are regular files;
+ * `processes/<slug>/process.json` of each listed slug; and every regular file under the reserved
+ * directories. Never litter, never a file outside the layout, never one the reader loaded. A symlink
+ * under a reserved directory, or a `process.json` that is one, is excluded and reported in
+ * `problems`, never followed. Sorted by name, byte order.
+ */
+async function keptOf(
+  dir: string,
+  problems: ProjectProblem[],
+  unread: readonly string[],
+  slugs: readonly string[],
+  models: Readonly<Record<string, string>>,
+  objects: ReadonlyMap<string, Uint8Array>,
+): Promise<FolderKept> {
+  const entries: KeptEntry[] = [];
+  const add = async (file: string): Promise<void> => {
+    if (isLitter(file)) return;
+    const info = await lstat(join(dir, ...file.split('/'))).catch((error: unknown) => {
+      if (isNotFound(error) || isNotDirectory(error)) return null;
+      throw error;
+    });
+    if (info === null) return;
+    if (info.isSymbolicLink()) problems.push({ file, message: SYMLINK_EXCLUDED });
+    else if (info.isFile()) entries.push({ file, size: info.size });
+  };
+  for (const file of new Set(unread)) {
+    // A scenario or run that is a symlink is already reported by its reader.
+    if (await isRegularFile(join(dir, ...file.split('/')))) await add(file);
+  }
+  for (const slug of slugs) await add(`${PROCESSES_DIR}/${slug}/process.json`);
+  const tree = async (rel: string): Promise<void> => {
+    for (const entry of await listDir(join(dir, ...rel.split('/')))) {
+      const file = `${rel}/${entry.name}`;
+      if (isLitter(file)) continue;
+      if (entry.isSymbolicLink()) problems.push({ file, message: SYMLINK_EXCLUDED });
+      else if (entry.isDirectory()) await tree(file);
+      else if (entry.isFile()) await add(file);
+    }
+  };
+  for (const reserved of RESERVED_DIRS) {
+    if (await isSymlink(join(dir, reserved))) problems.push({ file: reserved, message: SYMLINK_EXCLUDED });
+    else await tree(reserved);
+  }
+  entries.sort((a, b) => byBytes(a.file, b.file));
+  return { entries, objects, slugs: [...slugs], models };
 }
 
 /**
@@ -459,11 +562,13 @@ export async function readProjectFolder(
 async function readCatalog(
   dir: string,
   problems: ProjectProblem[],
-): Promise<{ objects: CatalogObject[]; found: boolean }> {
+): Promise<{ objects: CatalogObject[]; found: boolean; excluded: string[]; bytes: Map<string, Uint8Array> }> {
   const catalogDir = join(dir, CATALOG_DIR);
+  const excluded: string[] = [];
+  const bytes = new Map<string, Uint8Array>();
   if (await isSymlink(catalogDir)) {
     problems.push({ file: CATALOG_DIR, message: 'es un symlink; se excluye por seguridad (no se sigue fuera de la carpeta autorizada).' });
-    return { objects: [], found: false };
+    return { objects: [], found: false, excluded, bytes };
   }
   const objects: CatalogObject[] = [];
   let found = false;
@@ -486,23 +591,27 @@ async function readCatalog(
         problems.push({ file, message: 'es un symlink; se excluye por seguridad (no se sigue fuera de la carpeta autorizada).' });
         continue;
       }
-      let text: string;
+      // The bytes, kept as read: a copy writes an unchanged object with them (RM-04 § 9.1).
+      let raw: Buffer;
       try {
-        text = await readFile(path, 'utf8');
+        raw = await readFile(path);
       } catch (error) {
         // Unreadable (permissions): excluded like a broken object, without stopping the opening.
         catalogObjectFiles.delete(path);
         problems.push({ file, message: `${(error as Error).message} Not loaded; kept as is.` });
+        excluded.push(file);
         continue;
       }
       await rememberSnapshot(path);
-      const read = readCatalogObject(type.name, name.slice(0, -JSON_SUFFIX.length), text);
+      const read = readCatalogObject(type.name, name.slice(0, -JSON_SUFFIX.length), raw.toString('utf8'));
       if ('object' in read) {
         objects.push(read.object);
+        bytes.set(file, asBytes(raw));
         catalogObjectFiles.add(path);
       } else {
         catalogObjectFiles.delete(path);
         problems.push({ file, message: `${read.problem} Not loaded; kept as is.` });
+        excluded.push(file);
       }
     }
   }
@@ -513,7 +622,7 @@ async function readCatalog(
     const path = join(dir, reserved);
     if (!(await isSymlink(path)) && (await listDir(path)).length > 0) found = true;
   }
-  return { objects, found };
+  return { objects, found, excluded, bytes };
 }
 
 /** The entries of `path`, or none when it does not exist or is not a folder. */
@@ -597,10 +706,7 @@ async function assertNotSymlink(path: string): Promise<void> {
  * Version 3 (RM-01 § 1) adds the process ids, `limits` and the catalog (`readCatalog`); a catalog in
  * a version 2 folder makes the document version 3, as in the archive.
  */
-async function readRepositoryFolder(
-  dir: string,
-  parsed: Record<string, unknown>,
-): Promise<{ document: ProjectDocument; problems: readonly ProjectProblem[]; loose: boolean }> {
+async function readRepositoryFolder(dir: string, parsed: Record<string, unknown>): Promise<ProjectFolderRead> {
   let manifests: ProcessManifest[];
   try {
     manifests = readRepositoryManifest(parsed);
@@ -614,6 +720,7 @@ async function readRepositoryFolder(
   const processesDir = join(dir, PROCESSES_DIR);
   await assertNotSymlink(processesDir);
   const problems: ProjectProblem[] = [];
+  const unread: string[] = [];
   const processes: ProcessDocument[] = [];
   for (const manifest of manifests) {
     const prefix = `${PROCESSES_DIR}/${manifest.slug}/`;
@@ -635,6 +742,7 @@ async function readRepositoryFolder(
     const scenarios = await readScenarios(processDir, own);
     const runs = await readRuns(processDir, own);
     problems.push(...own.map((p) => ({ file: `${prefix}${p.file}`, message: p.message })));
+    unread.push(...own.map((p) => `${prefix}${p.file}`));
     processes.push({
       ...(manifest.id !== undefined ? { id: manifest.id } : {}),
       slug: manifest.slug,
@@ -665,7 +773,10 @@ async function readRepositoryFolder(
   };
   const read = withProcesses(base, processes, { repository: true });
   const document = !version3 && catalog.found ? asVersion3({ ...read, catalog: catalog.objects }) : read;
-  return { document, problems, loose: false };
+  const slugs = manifests.map((m) => m.slug);
+  const models = Object.fromEntries(manifests.map((m) => [m.slug, m.model.id]));
+  const kept = await keptOf(dir, problems, [...unread, ...catalog.excluded], slugs, models, catalog.bytes);
+  return { document, problems, loose: false, kept };
 }
 
 /**
@@ -720,7 +831,17 @@ interface PendingWrite {
    * archivos del primer proceso se MUEVEN de la raíz a `processes/<slug>/`. Va por el mismo commit
    * con rollback que las escrituras, así que un fallo a mitad de camino los devuelve a su sitio.
    */
-  readonly content: string | Uint8Array | null;
+  readonly content: string | Uint8Array | null | { readonly copyFrom: string };
+}
+
+/**
+ * Phase 1 of a commit: `content` into the temporary file `tmp`. A kept entry of a folder is copied
+ * file to file (`copyFrom`), never held in memory, so a folder → folder copy has no size limit
+ * (RM-04 § 2.5); a clone where the file system can make one.
+ */
+async function writeTemp(tmp: string, content: string | Uint8Array | { readonly copyFrom: string }): Promise<void> {
+  if (typeof content === 'object' && 'copyFrom' in content) await copyFile(content.copyFrom, tmp, constants.COPYFILE_FICLONE);
+  else await writeFile(tmp, content, 'utf8');
 }
 
 function randomSuffix(): string {
@@ -779,6 +900,12 @@ export interface KeptEntries {
   readonly names: readonly string[];
   /** The bytes of kept entry `name`, or `null` when the source no longer has it. */
   readonly source: (name: string) => Promise<Uint8Array | null>;
+  /**
+   * The path of kept entry `name` in a source folder, checked, or `null` when the source no longer
+   * has it. When given, the writer copies the file (`fs.copyFile`) instead of reading `source`, so
+   * an entry of any size is carried (`keptFromFolder`).
+   */
+  readonly copyFrom?: (name: string) => Promise<string | null>;
   /** As `LilaPreserved.objects`: entry name → the bytes a loaded catalog object was read from. */
   readonly objects: ReadonlyMap<string, Uint8Array>;
   readonly slugs: readonly string[];
@@ -795,6 +922,127 @@ export function keptFromPreserved(preserved: LilaPreserved): KeptEntries {
     slugs: preserved.slugs,
     ...(preserved.models === undefined ? {} : { models: preserved.models }),
   };
+}
+
+/**
+ * The kept entries of the folder `dir` (RM-04 § 9.1, § 14): the files under the layout the reader
+ * did not load, sorted by name. It reads the folder as `readProjectFolder` does (the same snapshots
+ * and `problems`); a caller that already read it uses `kept.entries` instead.
+ */
+export async function listKeptEntries(dir: string): Promise<KeptEntry[]> {
+  return [...(await readProjectFolder(dir)).kept.entries];
+}
+
+/** A plain `Uint8Array` view of `buffer`, as an archive's bytes are, without copying. */
+function asBytes(buffer: Buffer): Uint8Array {
+  return new Uint8Array(buffer.buffer, buffer.byteOffset, buffer.byteLength);
+}
+
+/** Why `name` is not the name of a kept entry: the rules of an archive entry name, and no empty or `.` segment. */
+function keptNameProblem(name: string): string | null {
+  try {
+    assertSafeEntryName(name);
+  } catch (error) {
+    return (error as Error).message;
+  }
+  return name.split('/').some((segment) => segment === '' || segment === '.') ? `empty or "." segment in ${JSON.stringify(name)}` : null;
+}
+
+/**
+ * The path of kept entry `name` of `dir`, checked as `readKeptEntry` checks it: `E-ARGUMENTO` for a
+ * name outside the grammar, `E-SYMLINK` when the file or a folder on its way is a symlink (never
+ * followed), `null` when the file is not there any more.
+ */
+async function keptEntryPath(dir: string, name: string): Promise<string | null> {
+  const problem = keptNameProblem(name);
+  if (problem !== null) throw new ProjectIOError('E-ARGUMENTO', `"${name}" no es el nombre de una entrada de la carpeta: ${problem}`);
+  let path = dir;
+  for (const segment of name.split('/')) {
+    path = join(path, segment);
+    let info;
+    try {
+      info = await lstat(path);
+    } catch (error) {
+      if (isNotFound(error) || isNotDirectory(error)) return null;
+      throw error;
+    }
+    if (info.isSymbolicLink()) {
+      throw new ProjectIOError('E-SYMLINK', `"${name}" es o atraviesa un symlink; no se sigue para no salir de la carpeta autorizada.`);
+    }
+  }
+  return (await isRegularFile(path)) ? path : null;
+}
+
+/**
+ * The bytes of kept entry `name` of the folder `dir` (RM-04 § 14). Refuses a name outside the
+ * grammar (`E-ARGUMENTO`) and a symlink (`E-SYMLINK`); a file that is not there any more is
+ * `E-SIN-MODELO`, with its name.
+ */
+export async function readKeptEntry(dir: string, name: string): Promise<Uint8Array> {
+  const path = await keptEntryPath(dir, name);
+  try {
+    if (path !== null) return asBytes(await readFile(path));
+  } catch (error) {
+    if (!isNotFound(error)) throw error;
+  }
+  throw new ProjectIOError('E-SIN-MODELO', `Falta "${name}" en la carpeta del proyecto: ${dir}`);
+}
+
+/**
+ * What a folder → folder copy carries (`WriteProjectOptions.kept`) from the folder `dir` read as
+ * `kept` (`readProjectFolder`): every kept entry is copied file to file (`copyFrom`), after the
+ * checks of `readKeptEntry`, so an entry of any size is carried (RM-04 § 2.5: the folder form has no
+ * limit); unchanged catalog objects keep the bytes they were read from.
+ */
+export function keptFromFolder(dir: string, kept: FolderKept): KeptEntries {
+  return {
+    names: kept.entries.map((entry) => entry.file),
+    source: async (name) => {
+      const path = await keptEntryPath(dir, name);
+      return path === null ? null : readFile(path).then(asBytes, (error: unknown) => (isNotFound(error) ? null : Promise.reject(error)));
+    },
+    copyFrom: (name) => keptEntryPath(dir, name),
+    objects: kept.objects,
+    slugs: kept.slugs,
+    models: kept.models,
+  };
+}
+
+/**
+ * What a folder → `.lila` copy carries (`writeLilaFile(…, { saveAs: true, preserved })`) from the
+ * folder `dir` read as `kept`, for `document`. Before reading any byte it refuses with
+ * `E-LIMITE-ARCHIVO` where the listed sizes alone already decide (RM-04 § 10.1): one entry of
+ * `ARCHIVE_BYTES` or more (named), the entries under `attachments/` — the only ones the archive
+ * stores uncompressed — reaching `ARCHIVE_BYTES` together, or the document's entries and the kept
+ * ones reaching `ARCHIVE_ENTRIES`. Otherwise it reads every kept entry, and `encodeLila`'s exact
+ * check decides on the archive as it would be written.
+ */
+export async function preservedFromFolder(dir: string, kept: FolderKept, document: ProjectDocument): Promise<LilaPreserved> {
+  const tooLarge = (why: string): ProjectIOError =>
+    new ProjectIOError(
+      'E-LIMITE-ARCHIVO',
+      // The text `asProjectIOError` gives `LILA-ARCHIVE-LIMIT`, then what decided it.
+      `Este proyecto sería demasiado grande para un archivo .lila (2 GiB y 65 535 entradas como máximo); no se escribió nada. Guardarlo como carpeta no tiene ese límite. ${why}.`,
+    );
+  const huge = kept.entries.find((entry) => entry.size >= ARCHIVE_BYTES);
+  if (huge !== undefined) throw tooLarge(`"${huge.file}" pesa ${huge.size} bytes`);
+  const stored = kept.entries.filter((entry) => entry.file.startsWith('attachments/')).reduce((sum, entry) => sum + entry.size, 0);
+  if (stored >= ARCHIVE_BYTES) throw tooLarge(`Los archivos de attachments/ suman ${stored} bytes`);
+  const count = new Set([...documentNames(document), ...kept.entries.map((entry) => entry.file)]).size;
+  if (count >= ARCHIVE_ENTRIES) throw tooLarge(`Tendría ${count} entradas`);
+  // Without a prototype: an entry may be called `__proto__` or `constructor` (#762).
+  const entries = Object.create(null) as Record<string, Uint8Array>;
+  for (const { file } of kept.entries) {
+    try {
+      entries[file] = await readKeptEntry(dir, file);
+    } catch (error) {
+      if (!(error instanceof ProjectIOError && error.code === 'E-SIN-MODELO')) throw error;
+      throw new ProjectIOError('E-CAMBIO-EXTERNO', `"${file}" ya no está en el origen de la copia; no se escribió nada.`);
+    }
+  }
+  const objects = Object.create(null) as Record<string, Uint8Array>;
+  for (const [name, bytes] of kept.objects) objects[name] = bytes;
+  return { entries, objects, slugs: kept.slugs, ...(kept.slugs.length > 0 ? { models: kept.models } : {}) };
 }
 
 /** What a copy writes besides the document, worked out before the disk is touched. */
@@ -817,19 +1065,8 @@ interface CopyPlan {
  */
 async function planCopy(dir: string, document: ProjectDocument, kept: KeptEntries): Promise<CopyPlan> {
   const version = formatVersionOf(document);
-  const names: string[] = [MANIFEST_FILE];
-  const layout = (prefix: string, process: Pick<ProcessDocument, 'scenarios' | 'runs'>): void => {
-    names.push(`${prefix}${MODEL_FILE}`);
-    for (const name of Object.keys(process.scenarios).sort()) names.push(`${prefix}${name}`);
-    const runs = process.runs.map((run) => `${prefix}${RUNS_DIR}/${run.id}${RUN_SUFFIX}`);
-    names.push(...runs.sort());
-  };
+  const names = documentNames(document);
   const slugs = version === 1 ? [] : processesOf(document).map((p) => p.slug);
-  if (version === 1) layout('', document);
-  else for (const process of processesOf(document)) layout(`${PROCESSES_DIR}/${process.slug}/`, process);
-  if (version === 3) {
-    for (const object of [...(document.catalog ?? [])].sort(compareCatalogObjects)) names.push(catalogObjectPath(object));
-  }
   const written = new Set(names);
   const placed = placeKeptEntries(kept.names, kept, { version, slugs, survivor: survivorOf(document, kept) }, (name) => written.has(name));
   names.push(...placed.map(([target]) => target));
@@ -847,17 +1084,36 @@ async function planCopy(dir: string, document: ProjectDocument, kept: KeptEntrie
   const writes: PendingWrite[] = [];
   const folders = new Set<string>();
   for (const [target, source] of placed) {
-    const bytes = await kept.source(source);
-    if (bytes === null) {
+    const from = kept.copyFrom === undefined ? undefined : await kept.copyFrom(source);
+    const content = from === undefined ? await kept.source(source) : from === null ? null : { copyFrom: from };
+    if (content === null) {
       throw new ProjectIOError('E-CAMBIO-EXTERNO', `"${source}" ya no está en el origen de la copia; no se escribió nada.`);
     }
     // Written where the folder path lands (`maps//x.json` at `maps/x.json`); the clash check above
     // compared those paths.
     const segments = folderEntryPath(target).split('/');
     for (let i = 1; i < segments.length; i++) folders.add(join(dir, ...segments.slice(0, i)));
-    writes.push({ dest: join(dir, ...segments), content: bytes });
+    writes.push({ dest: join(dir, ...segments), content });
   }
   return { names, writes, folders: [...folders].sort((a, b) => a.length - b.length), objects: kept.objects };
+}
+
+/** The names `document` writes itself, in canonical order (RM-04 § 2.7, as `encodeLila` lists them). */
+function documentNames(document: ProjectDocument): string[] {
+  const version = formatVersionOf(document);
+  const names: string[] = [MANIFEST_FILE];
+  const layout = (prefix: string, process: Pick<ProcessDocument, 'scenarios' | 'runs'>): void => {
+    names.push(`${prefix}${MODEL_FILE}`);
+    for (const name of Object.keys(process.scenarios).sort()) names.push(`${prefix}${name}`);
+    const runs = process.runs.map((run) => `${prefix}${RUNS_DIR}/${run.id}${RUN_SUFFIX}`);
+    names.push(...runs.sort());
+  };
+  if (version === 1) layout('', document);
+  else for (const process of processesOf(document)) layout(`${PROCESSES_DIR}/${process.slug}/`, process);
+  if (version === 3) {
+    for (const object of [...(document.catalog ?? [])].sort(compareCatalogObjects)) names.push(catalogObjectPath(object));
+  }
+  return names;
 }
 
 /**
@@ -1409,7 +1665,7 @@ export async function writeProjectFolder(
       // Una retirada no tiene temporal; el hueco mantiene alineados `writes` y `tmpPaths`.
       if (content === null) { tmpPaths.push(''); continue; }
       const tmp = `${dest}.tmp-${randomSuffix()}`;
-      await writeFile(tmp, content, 'utf8');
+      await writeTemp(tmp, content);
       tmpPaths.push(tmp);
     }
   } catch (error) {
@@ -1634,7 +1890,7 @@ async function writeRepositoryFolder(
     for (const { dest, content } of writes) {
       if (content === null) { tmpPaths.push(''); continue; }
       const tmp = `${dest}.tmp-${randomSuffix()}`;
-      await writeFile(tmp, content, 'utf8');
+      await writeTemp(tmp, content);
       tmpPaths.push(tmp);
     }
   } catch (error) {
