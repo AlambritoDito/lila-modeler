@@ -1118,7 +1118,8 @@ async function readOpened(entry: CheckedEntry, handle: FileHandle, size: bigint)
   let taken = 0;
   try {
     for (;;) {
-      const { bytesRead } = await handle.read(buffer, taken, buffer.length - taken, taken);
+      // One read is capped: Node aborts the process on a length past the 32-bit signed range.
+      const { bytesRead } = await handle.read(buffer, taken, Math.min(buffer.length - taken, 2 ** 30), taken);
       taken += bytesRead;
       if (bytesRead === 0 || taken === buffer.length) break;
     }
