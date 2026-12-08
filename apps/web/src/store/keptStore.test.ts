@@ -6,7 +6,7 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import type { LilaPreserved } from '@lila-modeler/engine/project';
-import { createKeptStore, MemoryKeptStore, projectHash } from './keptStore';
+import { byteOrder, createKeptStore, MemoryKeptStore, projectHash } from './keptStore';
 
 const sha = (text: string): string => createHash('sha256').update(text).digest('hex');
 const bytes = (text: string): Uint8Array => new TextEncoder().encode(text);
@@ -49,17 +49,20 @@ describe('MemoryKeptStore (#818)', () => {
     expect(await store.load('v1')).toEqual(sinModelos);
   });
 
-  it('save replaces the project\'s records; keepOnly deletes every other project\'s; null deletes all', async () => {
+  it('save makes the store hold that project alone; clear deletes everything', async () => {
     const store = new MemoryKeptStore();
     await store.save('a', PRESERVED);
     await store.save('b', PRESERVED);
-    await store.save('a', { entries: { 'notes.md': bytes('new') }, objects: {}, slugs: [] });
-    expect(Object.keys((await store.load('a'))!.entries)).toEqual(['notes.md']);
-    await store.keepOnly('a');
-    expect(await store.load('b')).toBeNull();
-    expect(await store.load('a')).not.toBeNull();
-    await store.keepOnly(null);
+    expect(await store.load('a')).toBeNull();
+    await store.save('b', { entries: { 'notes.md': bytes('new') }, objects: {}, slugs: [] });
+    expect(Object.keys((await store.load('b'))!.entries)).toEqual(['notes.md']);
+    await store.clear();
     expect(store.keys()).toEqual([]);
+  });
+
+  it('kept.v1 names sort by their UTF-8 bytes', () => {
+    expect(['😀.txt', 'ｆ.txt', 'B', 'a'].sort(byteOrder)).toEqual(['B', 'a', 'ｆ.txt', '😀.txt']);
+    expect(['😀.txt', 'ｆ.txt'].sort()).toEqual(['😀.txt', 'ｆ.txt']);
   });
 
   it('a record whose size does not match its bytes is unreadable: null', async () => {
@@ -75,9 +78,8 @@ describe('MemoryKeptStore (#818)', () => {
     const entries = Object.fromEntries([['__proto__', bytes('proto')], ['maps/constructor.json', bytes('{}')]]) as Record<string, Uint8Array>;
     const raros: LilaPreserved = { entries, objects: {}, slugs: ['constructor'], models: Object.fromEntries([['__proto__', 'P']]) as Record<string, string> };
     const store = new MemoryKeptStore();
-    await store.save('constructor', raros);
     await store.save('toString', PRESERVED);
-    await store.keepOnly('constructor');
+    await store.save('constructor', raros);
     const leido = (await store.load('constructor'))!;
     expect(Object.hasOwn(leido.entries, '__proto__')).toBe(true);
     expect(Object.getPrototypeOf(leido.entries)).toBe(Object.prototype);
@@ -91,7 +93,7 @@ describe('MemoryKeptStore (#818)', () => {
     const store = new MemoryKeptStore(false);
     expect(await store.save('qa-project', PRESERVED)).toBe('failed');
     expect(await store.load('qa-project')).toBeNull();
-    await expect(store.keepOnly('qa-project')).resolves.toBeUndefined();
+    await expect(store.clear()).resolves.toBeUndefined();
   });
 
   it('createKeptStore without indexedDB (jsdom, a blocked browser) is not available', () => {

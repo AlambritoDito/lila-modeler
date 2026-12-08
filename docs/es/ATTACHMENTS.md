@@ -526,7 +526,7 @@ bytes por IPC.
 | Momento | Dónde están los bytes | Mecanismo |
 | --- | --- | --- |
 | Hay un `.lila` abierto | En la memoria de la pestaña, en `conservadas` (`apps/web/src/project.ts`, por id de proyecto): toda entrada conservada | Existe hoy |
-| Lo mismo, reflejado para una recarga | En IndexedDB: toda entrada conservada del proyecto abierto | **Nuevo** — hoy no hay código de IndexedDB en el repositorio |
+| Lo mismo, reflejado para una recarga | En IndexedDB: toda entrada conservada del proyecto que tiene el espejo (el último guardado) | **Nuevo** — hoy no hay código de IndexedDB en el repositorio |
 | Adjunto añadido, sin guardar | En memoria, y escrito en IndexedDB antes de poner el campo | **Nuevo** |
 | Guardado con la File System Access API | Escrito en el `.lila` con `createWritable` (el archivo se cambia en `close()`) | Existe hoy (`BrowserStore.escribir`) |
 | Guardado sin ella (Firefox, Safari) | En el `.lila` descargado | Existe hoy |
@@ -540,16 +540,21 @@ bytes por IPC.
   de objetos `entries` con clave `[<sha256 del id de proyecto>, <'entry' | 'object'>, <nombre de
   entrada>]`, valor `{ bytes: Blob, size: number }`, más un registro con clave
   `[<sha256 del id de proyecto>, 'meta', '']` cuyo valor es `{ slugs, models }`. Contiene **todo
-  `LilaPreserved`** del proyecto abierto — `entries`, `objects`, `slugs` y `models` — y no solo los
+  `LilaPreserved`** del proyecto del espejo — `entries`, `objects`, `slugs` y `models` — y no solo los
   adjuntos: tras recargar, un Guardar que tuviera los adjuntos pero no `maps/` ni un escenario
   ilegible los seguiría destruyendo, y sin `slugs` ni `models` `placeKept` no podría ni rechazar
   que se borre un proceso que tiene entradas ilegibles ni plegar a la versión 1 (§ 9.1). Las
-  entradas de un archivo abierto se escriben ahí en segundo plano después de abrir; un adjunto
-  preparado se escribe ahí **antes** de poner el campo del documento.
+  entradas conservadas de un proyecto se escriben ahí cuando un guardado lo escribe en el espejo
+  (en segundo plano, en una sola transacción que además borra los registros de todo otro
+  proyecto); un proyecto que se abre y nunca se guarda no se almacena, porque una recarga no lo
+  restaura. Un adjunto preparado se escribe ahí **antes** de poner el campo del documento.
 - **Sigue al espejo.** `lila.project.v1` es una sesión por perfil de navegador, compartida por
   todas las pestañas, y gana el último que escribe; el almacén de bytes es igual. Las entradas de
-  otros proyectos se borran cuando el espejo se sustituye por otro repositorio y ha pasado su
-  ventana de deshacer la apertura. Dos pestañas, o dos copias de un mismo proyecto, comparten por
+  otros proyectos se borran cuando el espejo se sustituye por otro repositorio, es decir, cuando un
+  guardado escribe otro proyecto en él. `kept.v1` (los nombres de lo que conservó el proyecto del
+  espejo, junto a `lila.project.v1`) se escribe en ese mismo momento. Tras una recarga en la que no
+  volvieron todas sus entradas conservadas, un Guardar no escribe ni el almacén ni `kept.v1`, para
+  que una recarga posterior aún pueda leerlas. Dos pestañas, o dos copias de un mismo proyecto, comparten por
   tanto un almacén y pueden sustituirse las entradas conservadas, como hoy se sustituyen el
   documento. Eso se acepta.
 - **Un Guardar que no puede tener las entradas conservadas no es silencioso.** Tras recargar, si

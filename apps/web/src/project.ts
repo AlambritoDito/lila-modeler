@@ -64,26 +64,41 @@ const conservadas = new Map<string, LilaPreserved>();
 /** Projects read with kept entries whose warning has not been shown yet. */
 const avisosPendientes = new Map<string, readonly string[]>();
 
+/**
+ * What a reload could not bring back of a project's kept entries (#818, for #819): the entry names
+ * `kept.v1` lists that the byte store did not return, and how many object bytes it lacks. Nothing
+ * missing is `{ entries: [], objects: 0 }`.
+ */
+export interface Faltantes {
+  readonly entries: readonly string[];
+  readonly objects: number;
+}
+const COMPLETAS: Faltantes = { entries: [], objects: 0 };
+
 /** The pending read of a project's kept entries after a reload, by project id (#818). */
-const cargas = new Map<string, Promise<void>>();
+const cargas = new Map<string, Promise<Faltantes>>();
 
 /**
- * After a reload (#818): `carga` reads back what IndexedDB kept for project `id`, and fills
- * `conservadas` when it resolves, unless a `readLila` of that project came first.
+ * After a reload (#818): `carga` reads back what IndexedDB kept for project `id` and what of it is
+ * missing; `conservadas` is filled when it resolves, unless a `readLila` of that project came first.
  */
-export function cargarConservadas(id: string, carga: Promise<LilaPreserved | null>): void {
-  const lista: Promise<void> = carga.then((preserved) => {
-    if (cargas.get(id) === lista && preserved !== null) conservadas.set(id, preserved);
-  }, () => undefined);
+export function cargarConservadas(id: string, carga: Promise<{ readonly preserved: LilaPreserved | null; readonly faltan: Faltantes }>): void {
+  const lista: Promise<Faltantes> = carga.then(({ preserved, faltan }) => {
+    if (cargas.get(id) !== lista) return COMPLETAS;
+    if (preserved !== null) conservadas.set(id, preserved);
+    return faltan;
+  }, () => COMPLETAS);
   cargas.set(id, lista);
 }
 
 /**
- * Resolves once `conservadas` holds what IndexedDB kept for `id` (or nothing is pending): a save
- * awaits it before `encodeProject`, which stays synchronous for the desktop recovery copy.
+ * Resolves once `conservadas` holds what IndexedDB kept for `id`, with what a reload could not
+ * bring back (nothing pending, or the project read again from its file: nothing missing). A save
+ * awaits it before `encodeProject`, which stays synchronous for the desktop recovery copy; #819
+ * asks before a Save that would lack something.
  */
-export function conservadasListas(id: string): Promise<void> {
-  return cargas.get(id) ?? Promise.resolve();
+export function conservadasListas(id: string): Promise<Faltantes> {
+  return cargas.get(id) ?? Promise.resolve(COMPLETAS);
 }
 
 /** What `encodeProject` passes for `id`. */

@@ -83,25 +83,30 @@ it('#814: a Save whose archive would reach 65,535 entries shows the catalog text
 
 it('#818: a reload\'s read of the kept entries fills memory when it resolves, unless the project was read again first', async () => {
   const kept = { entries: { 'notes.md': new Uint8Array([1]) }, objects: {}, slugs: [] };
-  let soltar!: (valor: typeof kept) => void;
-  cargarConservadas('recargado', new Promise((resolve) => { soltar = resolve; }));
+  const falta = { entries: ['maps/m.json'], objects: 1 };
+  type Carga = { preserved: typeof kept | null; faltan: typeof falta };
+  let soltar!: (valor: Carga) => void;
+  cargarConservadas('recargado', new Promise<Carga>((resolve) => { soltar = resolve; }));
   let listas = false;
-  const espera = conservadasListas('recargado').then(() => { listas = true; });
+  const espera = conservadasListas('recargado').then((faltan) => { listas = true; return faltan; });
   await Promise.resolve();
   expect(listas).toBe(false);
-  soltar(kept);
-  await espera;
+  soltar({ preserved: kept, faltan: falta });
+  // What could not be brought back is what #819 lists.
+  expect(await espera).toEqual(falta);
   expect(conservadasDe('recargado')).toBe(kept);
-  await expect(conservadasListas('nunca-cargado')).resolves.toBeUndefined();
+  await expect(conservadasListas('nunca-cargado')).resolves.toEqual({ entries: [], objects: 0 });
 
   // The file itself, read while the store had not answered, wins over what the store held.
   const doc = { version: 1 as const, id: 'leido', name: 'L', model: { id: 'P', name: 'model.bpmn', xml: '<definitions/>', revision: 0 }, scenarios: {}, scenarioRevisions: {}, runs: [] };
-  let viejo!: (valor: typeof kept) => void;
-  cargarConservadas('leido', new Promise((resolve) => { viejo = resolve; }));
+  let viejo!: (valor: Carga) => void;
+  const tarde = new Promise<Carga>((resolve) => { viejo = resolve; });
+  cargarConservadas('leido', tarde);
+  const pendiente = conservadasListas('leido');
   readLila(encodeLila(doc));
-  viejo(kept);
-  await conservadasListas('leido');
-  await Promise.resolve();
+  viejo({ preserved: kept, faltan: falta });
+  expect(await pendiente).toEqual({ entries: [], objects: 0 });
   expect(conservadasDe('leido')).toBeUndefined();
+  await expect(conservadasListas('leido')).resolves.toEqual({ entries: [], objects: 0 });
   expect(encodeProject(doc)).toEqual(encodeLila(doc));
 });

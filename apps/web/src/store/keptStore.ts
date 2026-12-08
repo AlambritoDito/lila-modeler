@@ -11,14 +11,17 @@ import type { LilaPreserved } from '@lila-modeler/engine/project';
 import { databaseName } from '../channel';
 
 export interface KeptStore {
-  /** `false`: no `indexedDB`, storage blocked, or the database did not open. */
+  /** `false`: no `indexedDB` or no `crypto.subtle`, storage blocked, or the database did not open. */
   readonly available: boolean;
-  /** Replaces the records of `projectId` with `preserved`, in one transaction. */
+  /**
+   * Makes the store hold `preserved` for `projectId` and nothing of any other project, in one
+   * transaction: another tab sees the old contents or the new ones, never a mix (#818, QA M2).
+   */
   save(projectId: string, preserved: LilaPreserved): Promise<'stored' | 'failed'>;
   /** What `save` stored for `projectId`; `null` when nothing is stored or it cannot be read. */
   load(projectId: string): Promise<LilaPreserved | null>;
-  /** Deletes every other project's records; `null` deletes every project's. */
-  keepOnly(projectId: string | null): Promise<void>;
+  /** Deletes every record. */
+  clear(): Promise<void>;
 }
 
 /** `[<sha256 of project id>, 'entry' | 'object' | 'meta', <entry name, '' for meta>]`. */
@@ -31,6 +34,14 @@ type KeptRecord = readonly [KeptKey, BytesValue | MetaValue];
 export async function projectHash(text: string): Promise<string> {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+/** Compares two names by their UTF-8 bytes (`kept.v1`'s order, QA N5), not by UTF-16 code units. */
+export function byteOrder(a: string, b: string): number {
+  const x = new TextEncoder().encode(a);
+  const y = new TextEncoder().encode(b);
+  for (let i = 0; i < Math.min(x.length, y.length); i++) if (x[i] !== y[i]) return x[i]! - y[i]!;
+  return x.length - y.length;
 }
 
 /** The records of one project. */
@@ -71,7 +82,7 @@ export class MemoryKeptStore implements KeptStore {
   async save(projectId: string, preserved: LilaPreserved): Promise<'stored' | 'failed'> {
     if (!this.available) return 'failed';
     const hash = await projectHash(projectId);
-    for (const [k, [key]] of this.records) if (key[0] === hash) this.records.delete(k);
+    this.records.clear();
     for (const record of recordsOf(hash, preserved)) this.records.set(JSON.stringify(record[0]), record);
     return 'stored';
   }
@@ -82,9 +93,8 @@ export class MemoryKeptStore implements KeptStore {
     return preservedOf([...this.records.values()].filter(([key]) => key[0] === hash));
   }
 
-  async keepOnly(projectId: string | null): Promise<void> {
-    const hash = projectId === null ? null : await projectHash(projectId);
-    for (const [k, [key]] of this.records) if (key[0] !== hash) this.records.delete(k);
+  async clear(): Promise<void> {
+    if (this.available) this.records.clear();
   }
 }
 
@@ -106,10 +116,11 @@ const STORE = 'entries';
  */
 export class IndexedDbKeptStore implements KeptStore {
   available = true;
-  private readonly db: Promise<IDBDatabase | null>;
+  private abierta: Promise<IDBDatabase | null> | null = null;
 
-  constructor() {
-    this.db = new Promise<IDBDatabase | null>((resolve) => {
+  /** Opened on first use, not on page load: a session with nothing kept never creates the database (QA N1). */
+  private get db(): Promise<IDBDatabase | null> {
+    this.abierta ??= new Promise<IDBDatabase | null>((resolve) => {
       let request: IDBOpenDBRequest;
       try {
         request = indexedDB.open(databaseName('kept-entries'), 1);
@@ -125,6 +136,7 @@ export class IndexedDbKeptStore implements KeptStore {
       if (db === null) this.available = false;
       return db;
     });
+    return this.abierta;
   }
 
   /** Every key of project `hash`: arrays compare element by element, and an array sorts after any string. */
@@ -140,7 +152,7 @@ export class IndexedDbKeptStore implements KeptStore {
       const tx = db.transaction(STORE, 'readwrite');
       const fin = terminada(tx);
       const store = tx.objectStore(STORE);
-      store.delete(IndexedDbKeptStore.range(hash));
+      store.clear();
       for (const [key, value] of recordsOf(hash, preserved)) store.put(value, [...key]);
       await fin;
       return 'stored';
@@ -168,29 +180,24 @@ export class IndexedDbKeptStore implements KeptStore {
     }
   }
 
-  async keepOnly(projectId: string | null): Promise<void> {
+  async clear(): Promise<void> {
     const db = await this.db;
     if (db === null) return;
     try {
-      // Hashed before the transaction opens: it would commit while `digest` runs.
-      const hash = projectId === null ? null : await projectHash(projectId);
       const tx = db.transaction(STORE, 'readwrite');
       const fin = terminada(tx);
-      const store = tx.objectStore(STORE);
-      if (hash === null) store.clear();
-      else {
-        // Before `[hash]`, and after `[hash, []]`: every other project.
-        store.delete(IDBKeyRange.upperBound([hash], true));
-        store.delete(IDBKeyRange.lowerBound([hash, []], true));
-      }
+      tx.objectStore(STORE).clear();
       await fin;
     } catch (error) {
-      console.warn('[lila] the kept entries of other projects could not be deleted from IndexedDB', error);
+      console.warn('[lila] the kept entries could not be deleted from IndexedDB', error);
     }
   }
 }
 
-/** IndexedDB when the browser has it; otherwise a store that is not available. */
+/**
+ * IndexedDB when the browser has it and can hash (`crypto.subtle` needs a secure context);
+ * otherwise a store that is not available, so the open shows today's warning (QA N3).
+ */
 export function createKeptStore(): KeptStore {
   let idb: IDBFactory | undefined;
   try {
@@ -198,5 +205,5 @@ export function createKeptStore(): KeptStore {
   } catch {
     // Some browsers throw on the property itself when site data is blocked.
   }
-  return idb === undefined ? new MemoryKeptStore(false) : new IndexedDbKeptStore();
+  return idb === undefined || globalThis.crypto?.subtle === undefined ? new MemoryKeptStore(false) : new IndexedDbKeptStore();
 }
