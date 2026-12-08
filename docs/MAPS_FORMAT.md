@@ -622,9 +622,10 @@ file", and 2.0.0-alpha.2 is a version 3 reader that drops it. Hence three normat
 1. **Prerequisite: kept entries survive every save path.** The mechanism — kept entries, and the
    original bytes of unchanged objects and maps, carried through folder ↔ `.lila`, folder →
    folder, every *Save as* (same path or new), recovery and a browser reload — is **specified by
-   RM-04** (`docs/ATTACHMENTS.md`, its table of save paths and its engine surface), which needs
-   the same mechanism for attachment bytes. It is delivered as **its own engine issue, before any
-   map code**; slice E1 depends on it (§ 17).
+   [RM-04](ATTACHMENTS.md)**, which needs the same mechanism for attachment bytes: its § 9.1 (the
+   copy rule and its table of save paths), § 5.3 (the browser's byte store) and § 14 (its engine
+   surface). It is delivered as RM-04's slices 1–4 (its § 21), **before any map code**; slice E1
+   depends on it (§ 17).
 2. **A build that implements RM-02 must keep an excluded map** (a newer `formatVersion`, a broken
    file, a name outside the grammar, a map beyond the bounds) **byte for byte on every path of the
    table above**, and must write an unchanged map with the bytes it was read from on every one of
@@ -964,9 +965,10 @@ Mechanisms this contract needs that do not exist today:
     says a map is shown, the strict validator of the handler in `main.ts` (which today drops any
     state that is not exactly those three booleans) accepts it, and `menu.ts` reads it.
 13. **Order-preserving reading of unknown fields (S).** § 2.5 asks that unknown fields keep their
-    order whatever their names; `JSON.parse` into plain objects reorders integer-like keys. The
-    map reader needs an ordered representation for unknown members. The catalog's reader has the
-    same latent gap for RM-01 § 2.1; this contract only requires it for maps.
+    order whatever their names; `JSON.parse` itself reorders integer-like keys, because it builds
+    plain objects. The map reader therefore needs an order-preserving JSON reader, not `JSON.parse`,
+    for unknown members. The catalog's reader has the same latent gap for RM-01 § 2.1; this contract
+    only requires it for maps.
 
 **Not needed:** no new IPC *channel* (the whole `ProjectDocument` already crosses
 `lila:readProject` and `lila:writeProject`, `requireProjectDocument` does not strip unknown

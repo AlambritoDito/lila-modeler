@@ -661,10 +661,11 @@ reglas normativas:
 1. **Prerrequisito: las entradas conservadas sobreviven a todo camino de guardado.** El mecanismo
    — las entradas conservadas, y los bytes originales de los objetos y mapas sin cambios, llevados
    por carpeta ↔ `.lila`, carpeta → carpeta, todo *Guardar como* (misma ruta o nueva), la
-   recuperación y una recarga del navegador — lo **especifica RM-04** (`docs/ATTACHMENTS.md`, su
-   tabla de caminos de guardado y su superficie del motor), que necesita el mismo mecanismo para
-   los bytes de los adjuntos. Se entrega como **su propio issue del motor, antes de cualquier
-   código de mapas**; la entrega E1 depende de él (§ 17).
+   recuperación y una recarga del navegador — lo **especifica [RM-04](ATTACHMENTS.md)**, que
+   necesita el mismo mecanismo para los bytes de los adjuntos: su § 9.1 (la regla de copia y su
+   tabla de caminos de guardado), § 5.3 (el almacén de bytes del navegador) y § 14 (su superficie
+   del motor). Se entrega como las entregas 1–4 de RM-04 (su § 21), **antes de cualquier código de
+   mapas**; la entrega E1 depende de él (§ 17).
 2. **Una build que implementa RM-02 debe conservar un mapa excluido** (un `formatVersion` más
    nuevo, un archivo roto, un nombre fuera de la gramática, un mapa que pasa los límites) **byte a
    byte en todos los caminos de la tabla de arriba**, y debe escribir un mapa sin cambios con los
@@ -1027,10 +1028,11 @@ Mecanismos que este contrato necesita y que hoy no existen:
     estricto del manejador en `main.ts` (que hoy descarta cualquier estado que no sea exactamente
     esos tres booleanos) lo acepta, y `menu.ts` lo lee.
 13. **Lectura de campos desconocidos que conserve el orden (S).** La § 2.5 pide que los campos
-    desconocidos conserven su orden se llamen como se llamen; `JSON.parse` hacia objetos planos
-    reordena las claves con forma de entero. El lector de mapas necesita una representación
-    ordenada para los miembros desconocidos. El lector del catálogo tiene el mismo hueco latente
-    para RM-01 § 2.1; este contrato solo lo exige para los mapas.
+    desconocidos conserven su orden se llamen como se llamen; el propio `JSON.parse` reordena las
+    claves con forma de entero, porque construye objetos planos. Por eso el lector de mapas necesita
+    un lector de JSON que conserve el orden, no `JSON.parse`, para los miembros desconocidos. El
+    lector del catálogo tiene el mismo hueco latente para RM-01 § 2.1; este contrato solo lo exige
+    para los mapas.
 
 **No hace falta:** ningún *canal* IPC nuevo (todo el `ProjectDocument` ya cruza `lila:readProject`
 y `lila:writeProject`, `requireProjectDocument` no elimina los miembros desconocidos, y
