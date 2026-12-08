@@ -296,6 +296,19 @@ export const en = {
      */
     avisoEntradasSinRecuperacion: (archivos: string): string =>
       `This file holds entries Lila does not interpret (${archivos}). They are kept when you save to a file, but this browser\u2019s automatic recovery will not include them.`,
+    /**
+     * #819: after a reload, the kept entries of the project (#818) did not all come back; Save asks
+     * before writing a file without them. `lista`: up to ten names, then `faltantesMas`.
+     */
+    faltantesTitulo: 'This copy will be missing files',
+    faltantesTexto: (lista: string): string =>
+      `The project was reloaded and the files it kept beside its document could not be restored: ${lista}. The file you save now will not include them. To keep them, cancel and open the original .lila again.`,
+    faltantesMas: (n: number): string => `and ${n} more`,
+    /** The catalog objects whose bytes did not come back: an unchanged one is rewritten canonically. */
+    faltantesObjetos: (n: number): string => n === 1
+      ? '1 catalog object may be saved in standard formatting instead of the formatting it had in the file.'
+      : `${n} catalog objects may be saved in standard formatting instead of the formatting they had in the file.`,
+    faltantesConfirmar: 'Save without them',
   },
 
   /* ------------------------------------------------------------------ *

@@ -121,4 +121,11 @@ export interface ProjectSessionStore extends ProjectStore {
    * `file_handlers`), through the same door as Open. Only `BrowserStore`.
    */
   openHandle?(handle: FileSystemFileHandle): Promise<ProjectDocument | null>;
+  /**
+   * #819: what of project `id`'s kept entries a reload could not bring back (#818); nothing missing
+   * is `{ entries: [], objects: 0 }`. Only `BrowserStore`: Save asks before writing without them.
+   */
+  missingKeptEntries?(id: string): Promise<{ readonly entries: readonly string[]; readonly objects: number }>;
+  /** #819: the user chose to save `id` without them. Only `BrowserStore`. */
+  acceptMissingKeptEntries?(id: string): void;
 }

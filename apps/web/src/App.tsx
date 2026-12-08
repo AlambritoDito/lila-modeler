@@ -989,6 +989,24 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
     setPreguntaMejora(null);
     resolver?.(acepta);
   }
+  /** #819: what a Save would lack after a reload (`missingKeptEntries`), answered by the dialog below. */
+  const [faltantes, setFaltantes] = useState<{ readonly entries: readonly string[]; readonly objects: number } | null>(null);
+  const respuestaFaltantes = useRef<((acepta: boolean) => void) | null>(null);
+  const faltantesDialog = useRef<HTMLDialogElement>(null);
+  const faltantesCancelar = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (faltantes === null || faltantesDialog.current?.open) return;
+    faltantesDialog.current?.showModal();
+    // Cancel is the default: nothing is written unless the user picks the other button.
+    faltantesCancelar.current?.focus();
+  }, [faltantes]);
+  function responderFaltantes(acepta: boolean): void {
+    const resolver = respuestaFaltantes.current;
+    respuestaFaltantes.current = null;
+    faltantesDialog.current?.close();
+    setFaltantes(null);
+    resolver?.(acepta);
+  }
   /**
    * #93: applies one catalog operation of the pickers: asks the version 3 question when it upgrades
    * the document, keeps the document before it for «Undo last catalog change», and returns the
@@ -1287,6 +1305,15 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
     // devuelve `false`, que es lo que el cierre de Electron lee como «no se guardó» y le hace
     // cancelar el cierre: la ventana sigue abierta con el diálogo delante, sin nada perdido.
     if (!await aceptaPerdida('guardar')) return 'cancelled';
+    // #819: after a reload whose kept entries did not all come back, every Save (Save as, «Save
+    // and continue» and the download fallback included) asks before writing a file without them.
+    // Before the lock, like the loss dialog: the Save button stays enabled and gets the focus back.
+    const id = projectId;
+    const faltan = await adapter.missingKeptEntries?.(id);
+    if (faltan !== undefined && (faltan.entries.length > 0 || faltan.objects > 0)) {
+      if (!await new Promise<boolean>((resolve) => { respuestaFaltantes.current = resolve; setFaltantes(faltan); })) return 'cancelled';
+      adapter.acceptMissingKeptEntries?.(id);
+    }
     // #535: something started in the same task may have taken the lock during that await.
     const soltar = tomarIoLock();
     if (soltar === null) { setIoError(S.app.guardadoOcupado); return 'cancelled'; }
@@ -3254,6 +3281,18 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
         <div className="acciones">
           <button className="boton primario" type="button" onClick={() => responderMejora(true)}>{S.catalogo.mejoraConfirmar}</button>
           <button className="boton" type="button" onClick={() => responderMejora(false)}>{S.app.cancelar}</button>
+        </div>
+      </dialog>}
+      {faltantes !== null && <dialog ref={faltantesDialog} className="confirmar-faltantes" aria-labelledby="faltantes-titulo" aria-describedby="faltantes-texto" onCancel={(event) => { event.preventDefault(); responderFaltantes(false); }}>
+        <h2 id="faltantes-titulo">{S.app.faltantesTitulo}</h2>
+        <div id="faltantes-texto">
+          {faltantes.entries.length > 0 && <p>{S.app.faltantesTexto(faltantes.entries.slice(0, 10).join(', ')
+            + (faltantes.entries.length > 10 ? ` ${S.app.faltantesMas(faltantes.entries.length - 10)}` : ''))}</p>}
+          {faltantes.objects > 0 && <p>{S.app.faltantesObjetos(faltantes.objects)}</p>}
+        </div>
+        <div className="acciones">
+          <button className="boton primario" type="button" onClick={() => responderFaltantes(true)}>{S.app.faltantesConfirmar}</button>
+          <button ref={faltantesCancelar} className="boton" type="button" onClick={() => responderFaltantes(false)}>{S.app.cancelar}</button>
         </div>
       </dialog>}
       {catalogoAbierto && catalogoPanel !== undefined && <CatalogPanel

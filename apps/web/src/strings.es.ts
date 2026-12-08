@@ -274,6 +274,14 @@ export const es: Strings = {
     problemaDeArchivo: (archivo: string, mensaje: string): string => `${archivo}: ${mensaje}`,
     avisoEntradasSinRecuperacion: (archivos: string): string =>
       `Este archivo tiene entradas que Lila no interpreta (${archivos}). Se conservan al guardar en un archivo, pero la recuperación automática de este navegador no las incluirá.`,
+    faltantesTitulo: 'A esta copia le faltarán archivos',
+    faltantesTexto: (lista: string): string =>
+      `El proyecto se recargó y no se pudieron recuperar los archivos que guardaba junto al documento: ${lista}. El archivo que guardes ahora no los incluirá. Para conservarlos, cancela y vuelve a abrir el .lila original.`,
+    faltantesMas: (n: number): string => `y ${n} más`,
+    faltantesObjetos: (n: number): string => n === 1
+      ? '1 objeto del catálogo puede guardarse con el formato estándar en lugar del que tenía en el archivo.'
+      : `${n} objetos del catálogo pueden guardarse con el formato estándar en lugar del que tenían en el archivo.`,
+    faltantesConfirmar: 'Guardar sin ellos',
   },
 
   /* ------------------------------------------------------------------ *
