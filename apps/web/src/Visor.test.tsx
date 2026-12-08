@@ -12,6 +12,9 @@ import { EJEMPLOS, proyectoDeEjemplo } from './ejemplos';
 import { en as T } from './strings.en';
 import { encodeLila } from '@lila-modeler/engine/project';
 import { urlReporteActual } from './reportarProblema';
+import { IndexedDbKeptStore, MemoryKeptStore } from './store/keptStore';
+import { conservadasDe } from './project';
+import { keptSix } from '../../../packages/engine/test/project/fixtures/kept-six';
 
 vi.mock('bpmn-js/lib/NavigatedViewer', () => ({
   default: class {
@@ -100,4 +103,19 @@ it('#814: a picked file of 2 GiB is refused from its size, before any byte is re
   const pedido = proyectoDeEjemplo('pedido');
   await elegir(new File([encodeLila({ ...pedido, name: 'Small one' })], 'small.lila'));
   expect(container.querySelector('[role="alert"]')).toBeNull();
+});
+
+it('#818: the viewer opening a .lila with kept entries writes nothing to the byte store and no kept.v1', async () => {
+  const guardar = [vi.spyOn(MemoryKeptStore.prototype, 'save'), vi.spyOn(IndexedDbKeptStore.prototype, 'save')];
+  localStorage.clear();
+  await act(async () => root.render(<Visor inicial={proyectoDeEjemplo('pedido')} />));
+  const input = container.querySelector<HTMLInputElement>('input[type="file"]')!;
+  Object.defineProperty(input, 'files', { value: [new File([keptSix() as BlobPart], 'hotel.lila')], configurable: true });
+  await act(async () => { input.dispatchEvent(new Event('change', { bubbles: true })); });
+  // Read by the viewer: what it kept is in memory, and nothing went anywhere else.
+  await vi.waitFor(() => expect(conservadasDe('qa-project')).toBeDefined());
+  expect(container.querySelector('[role="alert"]')).toBeNull();
+  for (const spy of guardar) expect(spy).not.toHaveBeenCalled();
+  expect(localStorage.getItem('lila.kept.v1')).toBeNull();
+  vi.restoreAllMocks();
 });

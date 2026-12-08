@@ -17,9 +17,13 @@
 import type { RunResult } from '@lila-modeler/engine';
 import type { Scenario } from '@lila-modeler/engine/schema';
 import { strings } from '../i18n';
-import { assertReadableSize, encodeProject, readLila, readProject } from '../project';
+import type { Faltantes } from '../project';
+import { aceptarFaltantes, assertReadableSize, cargarConservadas, conservadasDe, conservadasListas, encodeProject, readLila, readProject, sinAvisoRecuperacion } from '../project';
 import type { ProcessData, ProcessSummary, ProjectSessionStore, ProjectDocument } from './ProjectStore';
 import { storageKey } from '../channel';
+import { byteOrder, createKeptStore, projectHash } from './keptStore';
+import type { KeptStore } from './keptStore';
+import type { LilaPreserved } from '@lila-modeler/engine/project';
 
 /**
  * The version lives in the key, not inside the value: a future format change picks a new key
@@ -29,6 +33,37 @@ import { storageKey } from '../channel';
  * stable app's session.
  */
 const CLAVE = storageKey('project.v1');
+
+/**
+ * #818: the names of what the project in the mirror (`project.v1`) kept, written with the mirror
+ * whether or not IndexedDB took the bytes — `{ project: <sha256 of id>, entries: [names], objects:
+ * <count>, token }`, no bytes — so after a reload the app can tell what the byte store is missing
+ * (#819). `token` is new on every write and goes into the store's `meta` record in the same
+ * transaction as the bytes: a store whose token differs holds another write's bytes (QA M3).
+ */
+const REGISTRO = storageKey('kept.v1');
+
+/** What `kept.v1` holds. */
+interface Registro { readonly project: string; readonly entries: readonly string[]; readonly objects: number; readonly token: string }
+
+/** `kept.v1`, or `null` when there is none or it is not one. */
+function leerRegistro(): Registro | null {
+  try {
+    const crudo = almacen()?.getItem(REGISTRO);
+    if (crudo === null || crudo === undefined) return null;
+    const valor: unknown = JSON.parse(crudo);
+    if (esObjeto(valor) && typeof valor.project === 'string' && Array.isArray(valor.entries) && valor.entries.every((n) => typeof n === 'string') && typeof valor.objects === 'number') {
+      // Without a token, no store contents can match it: everything it names counts as missing.
+      return { project: valor.project, entries: valor.entries as string[], objects: valor.objects, token: typeof valor.token === 'string' ? valor.token : '' };
+    }
+  } catch {
+    // Unreadable: as if there were none.
+  }
+  return null;
+}
+
+/** How long a save after a reload waits for IndexedDB before it goes on without the kept entries. */
+const ESPERA_CARGA_MS = 2000;
 
 /** The project container written by «Save project» (ADR-027, `docs/PROJECT_FORMAT.md`). */
 const LILA_EXT = '.lila';
@@ -238,6 +273,16 @@ export class BrowserStore implements ProjectSessionStore {
   private destino: Destino | null = null;
   /** The destination before the last open, for `undoOpen`. */
   private destinoPrevio: BrowserStore['destino'] = null;
+  /** #818: writes to the byte store run one after another in `cola`, in the background. */
+  private cola: Promise<void> = Promise.resolve();
+  /**
+   * #818: the restored project and the `kept.v1` that names it, until its kept entries are read
+   * back — on its first Save or when #819 asks (`missingKeptEntries`), never in the constructor,
+   * so the phone viewer, which builds this store too, never opens the database.
+   */
+  private restaurado: { readonly id: string; readonly registro: Registro } | null = null;
+  /** This tab wrote the byte store: a later project with nothing kept clears it. */
+  private escrito = false;
 
   /**
    * `semilla`: procesos ya cargados al arrancar (en `main.tsx`, `examples/pedido`).
@@ -247,11 +292,18 @@ export class BrowserStore implements ProjectSessionStore {
    * not. Booting the other way round — replacing the seed with the stored value — would leave a
    * visitor whose first action was saving a scenario with no example process to open.
    */
-  constructor(semilla: ReadonlyMap<string, ProcessData> = new Map()) {
+  constructor(semilla: ReadonlyMap<string, ProcessData> = new Map(), private readonly kept: KeptStore = createKeptStore()) {
     this.procesos = new Map(semilla);
     const sesion = leerSesion();
     this.project = sesion?.project;
     if (sesion === null) return;
+    // #818: the kept entries of the restored project come back from IndexedDB before its first
+    // save, and only when `kept.v1` says it kept something: otherwise the database is not even
+    // opened (QA N1).
+    if (this.project !== undefined) {
+      const registro = leerRegistro();
+      if (registro !== null) this.restaurado = { id: this.project.id, registro };
+    }
     for (const [id, datos] of Object.entries(sesion.processes)) this.procesos.set(id, datos);
     for (const [proceso, escenarios] of Object.entries(sesion.scenarios)) {
       this.escenarios.set(proceso, new Map(Object.entries(escenarios)));
@@ -271,9 +323,9 @@ export class BrowserStore implements ProjectSessionStore {
    * `RunResult` and the quota is around five — and losing the mirror only costs the reload,
    * not the work in the tab.
    */
-  private guardar(): void {
+  private guardar(): boolean {
     const storage = almacen();
-    if (storage === null) return;
+    if (storage === null) return false;
     const sesion: SesionGuardada = {
       ...(this.project ? { project: this.project } : {}),
       processes: Object.fromEntries(this.procesos),
@@ -282,10 +334,13 @@ export class BrowserStore implements ProjectSessionStore {
     };
     try {
       storage.setItem(CLAVE, JSON.stringify(sesion));
+      return true;
     } catch (error) {
-      if (this.avisoEscritura) return;
-      this.avisoEscritura = true;
-      console.warn(`[lila] no se pudo guardar ${CLAVE}; la sesión sigue solo en memoria`, error);
+      if (!this.avisoEscritura) {
+        this.avisoEscritura = true;
+        console.warn(`[lila] no se pudo guardar ${CLAVE}; la sesión sigue solo en memoria`, error);
+      }
+      return false;
     }
   }
 
@@ -336,7 +391,7 @@ export class BrowserStore implements ProjectSessionStore {
     if (file === null) return null;
     this.destinoPrevio = this.destino;
     this.destino = null;
-    return leerProyecto(file);
+    return this.abierto(await leerProyecto(file));
   }
 
   /**
@@ -350,7 +405,94 @@ export class BrowserStore implements ProjectSessionStore {
     this.destinoPrevio = this.destino;
     this.destino = handle.name.toLowerCase().endsWith(LILA_EXT) && handle.createWritable !== undefined
       ? { handle, projectId: doc.id, modificado: file.lastModified } : null;
+    return this.abierto(doc);
+  }
+
+  /**
+   * #818: after a project was read nothing is stored. Its kept entries reach IndexedDB when a
+   * save puts it in the mirror (`espejado`): a project opened and never saved is not what a reload
+   * restores. When it kept something, the database is opened (no record written): if it opens,
+   * the recovery warning is not true; if it fails or does not answer in time, it stays (QA M4).
+   */
+  private async abierto(doc: ProjectDocument): Promise<ProjectDocument> {
+    // The file just read is what memory holds now, not what the store kept of an older copy.
+    if (this.restaurado?.id === doc.id) this.restaurado = null;
+    if (conservadasDe(doc.id) !== undefined && this.kept.available
+      && await Promise.race([this.kept.ready(), new Promise<false>((resolve) => { setTimeout(resolve, ESPERA_CARGA_MS, false); })])) {
+      sinAvisoRecuperacion(doc.id);
+    }
     return doc;
+  }
+
+  /**
+   * #819: what of the kept entries of project `id` a reload could not bring back, once the store
+   * answered (`{ entries: [], objects: 0 }`: nothing missing, or nothing to bring back). While
+   * something is missing, a Save writes neither the byte store nor `kept.v1`.
+   */
+  missingKeptEntries(id: string): Promise<Faltantes> {
+    if (this.restaurado?.id === id) {
+      cargarConservadas(id, this.recuperar(id, this.restaurado.registro));
+      this.restaurado = null;
+    }
+    return conservadasListas(id);
+  }
+
+  /**
+   * #819: the user chose to save `id` without what `missingKeptEntries` listed. The next Save
+   * makes the byte store and `kept.v1` follow what memory holds again.
+   */
+  acceptMissingKeptEntries(id: string): void {
+    // Before the reload's read has run nothing is known to be missing: accepting then would skip
+    // the read and save without entries the store still holds. The next Save reads them.
+    if (this.restaurado?.id === id) return;
+    aceptarFaltantes(id);
+  }
+
+  /**
+   * What the byte store gives back for the restored project `id`, and what of what `registro`
+   * lists it lacks; a store that does not answer in `ESPERA_CARGA_MS` gives nothing back.
+   */
+  private async recuperar(id: string, registro: Registro): Promise<{ preserved: LilaPreserved | null; faltan: Faltantes }> {
+    if (registro.project !== await projectHash(id)) return { preserved: null, faltan: { entries: [], objects: 0 } };
+    const preserved = !this.kept.available ? null
+      : await Promise.race([this.kept.load(id, registro.token), new Promise<null>((resolve) => { setTimeout(resolve, ESPERA_CARGA_MS, null); })]);
+    const entries = registro.entries.filter((nombre) => preserved === null || !Object.hasOwn(preserved.entries, nombre));
+    const objects = Math.max(0, registro.objects - (preserved === null ? 0 : Object.keys(preserved.objects).length));
+    return { preserved, faltan: { entries, objects } };
+  }
+
+  /**
+   * The mirror now holds project `id` (RM-04 § 5.3, «it follows the mirror»): `kept.v1` names what
+   * memory kept for it, written before the save returns and whatever IndexedDB does, and the byte
+   * store is replaced, in the background and in one transaction, by those bytes alone.
+   */
+  private async espejado(id: string): Promise<void> {
+    const preserved = conservadasDe(id);
+    // Nothing kept and no record: nothing can be in the store, so no database is created to clear it.
+    const habia = leerRegistro() !== null;
+    let token: string | null = null;
+    try {
+      if (preserved === undefined) almacen()?.removeItem(REGISTRO);
+      else {
+        // `getRandomValues`, not `randomUUID`: a page that is not a secure context has only the former.
+        token = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
+        const registro: Registro = { project: await projectHash(id), entries: Object.keys(preserved.entries).sort(byteOrder), objects: Object.keys(preserved.objects).length, token };
+        almacen()?.setItem(REGISTRO, JSON.stringify(registro));
+      }
+    } catch (error) {
+      // No storage, a full quota or no `crypto.subtle` (not a secure context): the save stands.
+      console.warn(`[lila] could not write ${REGISTRO}`, error);
+    }
+    if (!this.kept.available || (preserved === undefined && !habia && !this.escrito)) return;
+    // No token (no `crypto` at all): `kept.v1` could not name this write, so a reload would take nothing from it.
+    if (preserved !== undefined && token === null) return;
+    if (preserved !== undefined) this.escrito = true;
+    // `kept.v1` is written first: a store left behind by a write that never committed holds an
+    // older token, and a reload then takes nothing from it.
+    this.cola = this.cola.then(async () => {
+      if (preserved === undefined) await this.kept.clear();
+      else if (await this.kept.save(id, preserved, token!) === 'failed') console.warn('[lila] the kept entries are only in memory: a reload will not bring them back');
+    }).catch(() => undefined);
   }
 
   /** The project just read did not open (it does not parse): Save goes where it went before. */
@@ -376,7 +518,9 @@ export class BrowserStore implements ProjectSessionStore {
   private async guardarProyecto(document: ProjectDocument, saveAs: boolean, nuevo: boolean): Promise<ProjectDocument | null> {
     const snapshot = structuredClone(readProject(document));
     // With what the `.lila` it came from kept beside it (#725): entries this version could not use
-    // go back into the file, though never into the `localStorage` mirror.
+    // go back into the file, though never into the `localStorage` mirror. After a reload they are
+    // read back from IndexedDB first (#818).
+    const faltan = await this.missingKeptEntries(snapshot.id);
     const datos = encodeProject(snapshot);
     const escrito = await this.escribir(snapshot, datos, saveAs);
     if (escrito === 'cancelado') return null;
@@ -387,7 +531,11 @@ export class BrowserStore implements ProjectSessionStore {
     // Saving also flushes the mirror. Normally it is already up to date — every mutation writes
     // it — but if an earlier write hit the quota and the tab has since freed room, an explicit
     // save is the moment to try again.
-    this.guardar();
+    // The mirror now holds this project: `kept.v1` and the byte store follow it (#818). Unless a
+    // reload could not bring all of its kept entries back: then both stay as they are, so #819
+    // can still tell what is missing and a later reload can still read them (QA N2).
+    const completas = faltan.entries.length === 0 && faltan.objects === 0;
+    if (this.guardar() && completas) await this.espejado(snapshot.id);
     return snapshot;
   }
 

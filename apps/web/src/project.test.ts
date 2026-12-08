@@ -3,7 +3,7 @@ import { compare, simulate } from '@lila-modeler/engine';
 import { parseBpmn } from '@lila-modeler/engine/bpmn';
 import { encodeLila, ProjectFormatError } from '@lila-modeler/engine/project';
 import { unzipSync, zipSync } from 'fflate';
-import { defaultScenarios, encodeProject, localizado, newModelXml, nextScenarioRevisions, readLila, readProject, seedModelXml } from './project';
+import { cargarConservadas, conservadasDe, conservadasListas, defaultScenarios, encodeProject, localizado, newModelXml, nextScenarioRevisions, readLila, readProject, seedModelXml } from './project';
 import { en } from './strings.en';
 import { es } from './strings.es';
 import { prepareSimulation } from './simulationGate';
@@ -80,3 +80,33 @@ it('#814: a Save whose archive would reach 65,535 entries shows the catalog text
   const leido = readLila(zipSync(entries));
   expect(() => encodeProject(leido)).toThrow(es.proyecto.errorLimiteArchivo);
 }, 60_000);
+
+it('#818: a reload\'s read of the kept entries fills memory when it resolves, unless the project was read again first', async () => {
+  const kept = { entries: { 'notes.md': new Uint8Array([1]) }, objects: {}, slugs: [] };
+  const falta = { entries: ['maps/m.json'], objects: 1 };
+  type Carga = { preserved: typeof kept | null; faltan: typeof falta };
+  let soltar!: (valor: Carga) => void;
+  cargarConservadas('recargado', new Promise<Carga>((resolve) => { soltar = resolve; }));
+  let listas = false;
+  const espera = conservadasListas('recargado').then((faltan) => { listas = true; return faltan; });
+  await Promise.resolve();
+  expect(listas).toBe(false);
+  soltar({ preserved: kept, faltan: falta });
+  // What could not be brought back is what #819 lists.
+  expect(await espera).toEqual(falta);
+  expect(conservadasDe('recargado')).toBe(kept);
+  await expect(conservadasListas('nunca-cargado')).resolves.toEqual({ entries: [], objects: 0 });
+
+  // The file itself, read while the store had not answered, wins over what the store held.
+  const doc = { version: 1 as const, id: 'leido', name: 'L', model: { id: 'P', name: 'model.bpmn', xml: '<definitions/>', revision: 0 }, scenarios: {}, scenarioRevisions: {}, runs: [] };
+  let viejo!: (valor: Carga) => void;
+  const tarde = new Promise<Carga>((resolve) => { viejo = resolve; });
+  cargarConservadas('leido', tarde);
+  const pendiente = conservadasListas('leido');
+  readLila(encodeLila(doc));
+  viejo({ preserved: kept, faltan: falta });
+  expect(await pendiente).toEqual({ entries: [], objects: 0 });
+  expect(conservadasDe('leido')).toBeUndefined();
+  await expect(conservadasListas('leido')).resolves.toEqual({ entries: [], objects: 0 });
+  expect(encodeProject(doc)).toEqual(encodeLila(doc));
+});

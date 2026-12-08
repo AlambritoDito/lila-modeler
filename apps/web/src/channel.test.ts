@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { betaManifest, cachePrefix, channelOf, stableAppPath, storageKey } from './channel';
+import { betaManifest, cachePrefix, channelOf, databaseName, stableAppPath, storageKey } from './channel';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -63,8 +63,26 @@ describe('storage names (#704)', () => {
       if (file === 'channel.ts') continue;
       for (const nombre of nombres) expect(codigo(text).includes(`lila.${nombre}'`), `${file}: lila.${nombre}`).toBe(false);
     }
-    // Nor a cache or a database opened outside the service worker, whose names `cachePrefix` covers.
-    for (const [file, text] of sources()) expect(/indexedDB\.open|caches\.open/.test(text), file).toBe(false);
+    // Nor a cache opened outside the service worker, whose names `cachePrefix` covers, nor a
+    // database outside the byte store of #818, whose name `databaseName` covers.
+    for (const [file, text] of sources()) {
+      expect(/caches\.open/.test(text), file).toBe(false);
+      const abiertas = [...text.matchAll(/indexedDB\.open\(([^)]*)/g)].map((m) => m[1]!);
+      if (file !== join('store', 'keptStore.ts')) expect(abiertas, file).toEqual([]);
+      else {
+        expect(abiertas.length).toBeGreaterThan(0);
+        for (const argumento of abiertas) expect(argumento.startsWith('databaseName('), argumento).toBe(true);
+      }
+    }
+  });
+
+  it('the IndexedDB byte store (#818) is RM-04\'s name on the stable channel and another on the beta', () => {
+    expect(databaseName('kept-entries', APP)).toBe('lila-kept-entries');
+    expect(databaseName('kept-entries', '/')).toBe('lila-kept-entries');
+    const beta = databaseName('kept-entries', BETA);
+    expect(beta).not.toBe('lila-kept-entries');
+    expect(beta.startsWith('lila-')).toBe(false);
+    expect(beta).toBe(`lila[${BETA}].kept-entries`);
   });
 
   it('the service worker caches of the two channels never share a prefix', () => {

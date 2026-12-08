@@ -13,7 +13,7 @@
  *   Pages) keeps today's names, `lila.<name>` and `lila-modeler-<version>`, so existing users
  *   lose nothing.
  * - **Beta** prefixes them with its base path: `lila[/lila-modeler/beta/].<name>` and
- *   `lila[/lila-modeler/beta/]-<version>`. Neither starts with a stable name, so the stable
+ *   `lila[/lila-modeler/beta/]-<version>` (and the IndexedDB database, `databaseName`). Neither starts with a stable name, so the stable
  *   worker's cleanup (it deletes every other `lila-modeler-*` cache) never reaches the beta's.
  *
  * `base` defaults to Vite's `import.meta.env.BASE_URL`; `vite.config.ts` passes it explicitly,
@@ -29,6 +29,14 @@ export function channelOf(base: string = import.meta.env.BASE_URL): Channel {
 /** The `localStorage` key for `name` (`tema`, `project.v1`, …) in the build served at `base`. */
 export function storageKey(name: string, base: string = import.meta.env.BASE_URL): string {
   return channelOf(base) === 'beta' ? `lila[${base}].${name}` : `lila.${name}`;
+}
+
+/**
+ * The IndexedDB database `name` (`kept-entries`) in the build served at `base` (#818): `lila-<name>`
+ * on the stable channel, as RM-04 § 5.3 names it, and the beta's own by the rule of `storageKey`.
+ */
+export function databaseName(name: string, base: string = import.meta.env.BASE_URL): string {
+  return channelOf(base) === 'beta' ? `lila[${base}].${name}` : `lila-${name}`;
 }
 
 /** What the service worker's cache names start with; it only ever deletes caches with its own prefix. */
