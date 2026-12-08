@@ -273,13 +273,19 @@ El inglés es el idioma base; las versiones en español viven en `docs/es/`.
 - [`MCP.md`](docs/es/MCP.md) — el servidor MCP y sus veinticinco tools.
 - [`THEMES.md`](docs/es/THEMES.md) — el formato de tema.
 - [`DECISIONS.md`](docs/es/DECISIONS.md) — registros de decisiones de arquitectura (ADR-001 …
-  ADR-032).
+  ADR-036).
 - [`ROADMAP.md`](docs/es/ROADMAP.md) — el roadmap organizacional: repositorio, catálogo, tablas,
   RACI, Insights, mapas, riesgos y gobierno planeados; brechas actuales y aceptación por fases
   (notas de investigación en [`docs/es/research/`](docs/es/research/README.md)).
 - [`REPOSITORY_CONTRACT.md`](docs/es/REPOSITORY_CONTRACT.md) — el contrato del repositorio (RM-01,
   ADR-032): versión 3 con objetos de catálogo, identidad, adjuntos y almacenamiento por objeto,
   planeada.
+- [`MAPS_FORMAT.md`](docs/es/MAPS_FORMAT.md) — el formato de mapas, `maps/`, el mapa de
+  macroprocesos dibujado (RM-02, ADR-034), planeado.
+- [`CATALOG_TYPES.md`](docs/es/CATALOG_TYPES.md) — tipos de catálogo para puestos, personas,
+  riesgos, controles y KPI (RM-03, ADR-035), planeados.
+- [`ATTACHMENTS.md`](docs/es/ATTACHMENTS.md) — adjuntos, bytes de archivos dentro de un repositorio,
+  y entradas conservadas en todas las rutas de guardado (RM-04, ADR-036), planeados.
 - [`BIZAGI_PARITY.md`](docs/es/BIZAGI_PARITY.md) — checklist de comportamiento de referencia y
   diferencias documentadas.
 - [`COMING-FROM-BIZAGI.md`](docs/es/COMING-FROM-BIZAGI.md) — guía pantalla por pantalla para

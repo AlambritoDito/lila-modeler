@@ -8,7 +8,10 @@ objeto, selectores, explorador). Nada de este documento está implementado salvo
 y fija lo que [ADR-029](DECISIONS.md) dejó abierto: la disposición de la versión 3, la identidad de
 los objetos, las referencias, la interfaz de almacenamiento, los adjuntos, la recuperación ante
 fallos y los presupuestos de rendimiento. La sección 10 recoge las decisiones del dueño sobre las
-preguntas de producto. El orden de entrega está en el [roadmap](ROADMAP.md).
+preguntas de producto. El orden de entrega está en el [roadmap](ROADMAP.md). Lo amplían tres
+contratos posteriores: [RM-02](MAPS_FORMAT.md) (mapas), [RM-03](CATALOG_TYPES.md) (tipos de
+catálogo) y [RM-04](ATTACHMENTS.md) (adjuntos, y las entradas conservadas en todas las rutas de
+guardado); cada uno manda en su parte.
 
 **Debe**, **no debe** y **puede** son normativos. «La app» es la app web y la de escritorio por
 igual; «el motor» es `@lila-modeler/engine` (y, a través de él, la CLI y el servidor MCP).
@@ -29,10 +32,10 @@ catalog/<tipo>/<id>.json             un archivo por objeto de catálogo (secció
 attachments/<sha256>[.<ext>]         bytes de los objetos documento (sección 6)
 ```
 
-Nombres reservados, **que A1 no escribe**: `maps/` (mapas de procesos, fase 3), `analysis/`,
-`dashboards/`, `records/` (ADR-029) y `processes/<slug>/process.json` (responsable y estado de
-liberación de un proceso). Sus esquemas son de contratos posteriores. Un lector A1 los conserva
-(§ 1.4).
+Nombres reservados, **que A1 no escribe**: `maps/` (mapas de procesos; su esquema es
+[RM-02](MAPS_FORMAT.md)), `analysis/`, `dashboards/`, `records/` (ADR-029) y
+`processes/<slug>/process.json` (responsable y estado de liberación de un proceso). Los esquemas de
+los demás son de contratos posteriores. Un lector A1 los conserva (§ 1.4).
 
 `attachments/` no está en el esbozo de ADR-029. El nombre es el que `docs/PROJECT_FORMAT.md` ya
 usa como ejemplo de carpeta que hoy se descarta; va aparte de `catalog/` porque sus entradas son
@@ -77,13 +80,15 @@ mezcla que un archivo por objeto quiere evitar.
   máximo de todas las entradas de adjuntos del repositorio. Los dos son opcionales; un miembro
   ausente, o la ausencia de `limits`, significa el valor por defecto: 20 MB (20.971.520 bytes) y
   200 MB (209.715.200 bytes).
-- Cada miembro debe ser un entero positivo no mayor que 4.294.967.295, el mayor tamaño que cabe en
-  un `.lila` (el escritor del archivo no tiene ZIP64). Un valor inválido
-  se informa en `problems`, se aplica el valor por defecto y el valor se vuelve a escribir tal como
-  se encontró hasta que alguien ponga uno válido; el manifiesto se sigue leyendo.
-- La app lo cambia desde los ajustes del repositorio. Límites mayores son decisión del repositorio:
-  hacen más lento guardar un `.lila` y más pesado el navegador, y los presupuestos de § 9 se miden
-  con los valores por defecto.
+- Cada miembro debe ser un entero positivo no mayor que 1.073.741.824 (1 GiB): un `.lila` entero
+  debe quedar por debajo de 2.147.483.648 bytes y de 65.535 entradas, que es lo que pueden manejar
+  el lector y el escritor ZIP sin ZIP64 ([RM-04](ATTACHMENTS.md) § 10.1). Un valor inválido se
+  informa en `problems`, se aplica el valor por defecto y el valor se vuelve a escribir tal como se
+  encontró hasta que alguien ponga uno válido; el manifiesto se sigue leyendo.
+- Se edita a mano o con la CLI ([RM-04](ATTACHMENTS.md) § 2.5); una pantalla de ajustes es un
+  añadido posterior y opcional. Límites mayores son decisión del repositorio: hacen más lento
+  guardar un `.lila` y más pesado el navegador, y los presupuestos de § 9 se miden con los valores
+  por defecto.
 - **Bajar un límite nunca quita nada.** Los adjuntos que ya están en el repositorio se quedan, y se
   abren y se guardan como antes en los dos contenedores; solo se rechaza añadir un adjunto nuevo que
   superaría un límite (`E-ADJUNTO`).
@@ -142,7 +147,10 @@ las versiones del formato:
   el archivo como en la carpeta (donde el escritor ya deja en paz los archivos ajenos);
 - la informa en `problems` como «esta versión no la entiende; se conserva tal cual», **salvo** las
   entradas bajo los nombres reservados de § 1.1 y los archivos de catálogo de tipos desconocidos
-  (§ 2.4), que son esperables y se conservan en silencio;
+  (§ 2.4), que son esperables y se conservan en silencio (una versión que implemente
+  [RM-04](ATTACHMENTS.md) lee `attachments/` e informa las entradas sin referencias y los nombres
+  fuera de su gramática; una que implemente [RM-02](MAPS_FORMAT.md) lee `maps/<id>.json` como
+  mapas);
 - descarta sin aviso la basura del sistema operativo: `__MACOSX/`, `.DS_Store`, `Thumbs.db`, y los
   restos del propio escritor `*.tmp-*`, `*.prev-*`, `*.lock`;
 - sigue rechazando los nombres de entrada inseguros (`LILA-ENTRY-PATH`), como hoy;
@@ -158,13 +166,22 @@ versión nueva») no cambia. Todo lo que escriba una fase posterior debe forzar 
 ningún lector que lo descarte pueda abrir el archivo: las versiones de 1.0.0-beta.15 a beta.26
 descartan las entradas desconocidas al guardar un `.lila` (`decodeLila`, `decodeRepository`).
 
+**Todas las rutas de guardado.** Las entradas conservadas sobreviven a todas las rutas de guardado,
+en el sitio o hacia otro contenedor, y una copia escribe cada objeto y mapa sin cambios con los
+bytes con que se leyó, por la regla de [RM-04](ATTACHMENTS.md) § 9.1. Hoy (2.0.0-alpha.2) se
+descartan al cambiar de contenedor, en un *Guardar como* que no las pasa, al guardar en el navegador
+tras una recarga y al guardar sobre un archivo que no se puede volver a leer (#769). **No se publica
+ninguna versión que lea la versión 3 antes de que las entradas conservadas sobrevivan a todas las
+rutas de guardado** (RM-04 § 12; [RM-02](MAPS_FORMAT.md) § 9.3).
+
 ### 1.5 Orden canónico
 
 Las entradas se escriben así: manifiesto, procesos (como hoy), objetos de catálogo ordenados por
 tipo y luego por id, adjuntos ordenados por nombre, entradas conservadas ordenadas por nombre, con
-la marca de tiempo fija de `encodeLila`. Los adjuntos se guardan sin comprimir (nivel 0): suelen
-venir comprimidos ya, y una entrada sin comprimir se copia barato en cada guardado. Dos guardados del
-mismo repositorio siguen dando bytes idénticos.
+la marca de tiempo fija de `encodeLila`. Los mapas (`maps/<id>.json`, [RM-02](MAPS_FORMAT.md) § 2.5)
+se escriben entre las entradas conservadas, por nombre. Los adjuntos se guardan sin comprimir
+(nivel 0): suelen venir comprimidos ya, y una entrada sin comprimir se copia barato en cada
+guardado. Dos guardados del mismo repositorio siguen dando bytes idénticos.
 
 ## 2. Objetos de catálogo
 
@@ -200,14 +217,16 @@ línea final, como los escenarios:
 
 | Tipo | Campos propios | Notas |
 | --- | --- | --- |
-| `role` | `unitRef?`: id de unidad | Un responsable en RACI (`lila:responsibility roleRef`). Nunca crea capacidad de simulación: enlazar un rol con un recurso de simulación es una relación posterior y explícita. |
+| `role` | `unitRef?`: id de unidad; `poolLinks?`: [CATALOG_TYPES.md](CATALOG_TYPES.md) § 7 | Un responsable en RACI (`lila:responsibility roleRef`). Nunca crea capacidad de simulación: el vínculo explícito con un pool de recursos de simulación es `poolLinks` ([CATALOG_TYPES.md](CATALOG_TYPES.md) § 7), que tampoco crea capacidad. |
 | `unit` | `parentRef?`: id de unidad | Unidad organizativa. La jerarquía es `parentRef`; un ciclo se informa y se muestra cortado en la unidad repetida. |
 | `system` | `ownerRef?`: id de rol; `url?`: URL `http`/`https` | Aplicación o sistema (`lila:systemRef`). La URL se muestra como enlace y nunca se descarga. |
 | `document` | `ownerRef?`: id de rol; `url?`; `attachment?`: § 6 | Documento o dato (`lila:documentRef`, `lila:input`, `lila:output`). |
 
 El responsable apunta a un rol, no a una persona ni a una unidad: una responsabilidad la tiene un
-rol, y la unidad del rol da el departamento. Personas y puestos llegan después. Los campos de
-control documental (código, versión, estado) esperan a la gobernanza de la fase 7 (§ 2.5, § 10).
+rol, y la unidad del rol da el departamento. Los puestos y las personas se definen en
+[CATALOG_TYPES.md](CATALOG_TYPES.md) y nunca son responsables de nada: las personas que hay detrás
+de un rol se derivan. Los campos de control documental (código, versión, estado) esperan a la
+gobernanza de la fase 7 (§ 2.5, § 10).
 
 Ejemplos (datos sintéticos, [política de ejemplos](EXAMPLES_POLICY.md)):
 
@@ -271,22 +290,27 @@ Ejemplos (datos sintéticos, [política de ejemplos](EXAMPLES_POLICY.md)):
 - Solo es un objeto `catalog/<tipo>/<nombre>.json` a un nivel de profundidad; `<tipo>` cumple
   `^[a-z][a-z0-9-]{0,31}$`. Los restos `.tmp-*`/`.prev-*` no terminan en `.json` y nunca se leen
   como objetos.
-- Un archivo que no es JSON, al que le falta un campo obligatorio, o cuyo `type`/`id` no coincide
-  con su ruta se **excluye y se explica** en `problems` y se **conserva byte a byte**: nunca se
-  reescribe ni lo borra un guardado. A diferencia de un escenario roto en un archivo `.lila` hoy, un
-  objeto roto no se descarta: otros objetos pueden apuntarle, y arreglar un archivo a mano no debe
-  costar perderlo.
-- **Los objetos de tipos que esta versión no conoce** (`risk`, `control`, `kpi`…) se cargan solo con
-  el sobre y en solo lectura: aparecen en el explorador y resuelven referencias (`lila:riskRef`), y
-  sus archivos se conservan intactos.
+- Un archivo que no es JSON, cuyo sobre carece de un campo obligatorio o tiene uno inválido, o cuyo
+  `type`/`id` no coincide con su ruta se **excluye y se explica** en `problems` y se **conserva byte
+  a byte**: nunca se reescribe ni lo borra un guardado. A diferencia de un escenario roto en un
+  archivo `.lila` hoy, un objeto roto no se descarta: otros objetos pueden apuntarle, y arreglar un
+  archivo a mano no debe costar perderlo. En `role`, `unit`, `system` y `document` un campo de tipo
+  inválido (un `unitRef`, `parentRef` u `ownerRef` que no es texto, una `url` que no es
+  `http`/`https`) excluye el objeto del mismo modo. En los tipos de
+  [CATALOG_TYPES.md](CATALOG_TYPES.md) un campo de tipo nunca excluye: la tabla de su § 2.6 dice
+  cuándo un objeto así se carga en solo lectura y cuándo sigue siendo editable con un aviso.
+- **Los objetos de tipos que esta versión no conoce** (`control-objective`, `requirement`…) se
+  cargan con el sobre comprobado y **todos sus campos conservados**, en solo lectura: aparecen en el
+  explorador y resuelven referencias, y sus archivos se conservan intactos.
 
 ### 2.5 Tipos reservados
 
-Listados para que A1 no ocupe sus nombres; sus campos son de contratos posteriores: `position`,
-`person`, `risk`, `control`, `control-objective`, `requirement`, `kpi`, `product`, `partner`,
-`resource`, `cost-centre`, `goal`, `initiative`. Campos reservados de `document`, para el control
-documental de la fase 7: `code`, `version`, `status`; los escritores de A1 no los crean y los
-conservan como cualquier campo desconocido.
+Listados para que A1 no ocupe sus nombres; sus campos son de contratos posteriores:
+`control-objective`, `requirement`, `product`, `partner`, `resource`, `cost-centre`, `goal`,
+`initiative`. `position`, `person`, `risk`, `control`, `kpi` y `risk-scale` los define RM-03
+([CATALOG_TYPES.md](CATALOG_TYPES.md)). Campos reservados de `document`, para el control documental
+de la fase 7: `code`, `version`, `status`; los escritores de A1 no los crean y los conservan como
+cualquier campo desconocido.
 
 ## 3. Referencias
 
@@ -300,15 +324,16 @@ La extensión BPMN no cambia. Los atributos que existen hoy (`packages/engine/sr
 | `lila:responsibility type="R\|A\|C\|I" roleRef` | `role` |
 | `lila:systemRef ref` | `system` |
 | `lila:documentRef ref`, `lila:input ref`, `lila:output ref` | `document` |
-| `lila:riskRef ref`, `lila:controlRef ref`, `lila:kpiRef ref` | `risk`, `control`, `kpi` (reservados) |
+| `lila:riskRef ref`, `lila:controlRef ref`, `lila:kpiRef ref` | `risk`, `control`, `kpi` ([CATALOG_TYPES.md](CATALOG_TYPES.md)) |
 
 El BPMN nunca guarda el nombre de un objeto de catálogo ni ninguna otra copia de sus campos. El
 documento del proceso (Word/HTML) y todas las vistas resuelven los nombres al pintar. Hoy el panel
 de propiedades (`apps/web/src/PropertiesPanel.tsx`) recibe estos ids como texto escrito a mano; A1
 sustituye el campo de texto por un selector que escribe el mismo atributo.
 
-Los campos del catálogo que apuntan a otros objetos (`unitRef`, `parentRef`, `ownerRef`) guardan un
-id suelto del tipo que el campo espera, con las mismas reglas.
+Los campos del catálogo que apuntan a otros objetos (`unitRef`, `parentRef`, `ownerRef`, y los
+campos de [CATALOG_TYPES.md](CATALOG_TYPES.md) § 5.1, algunos de ellos listas de ids) guardan un id
+suelto del tipo que el campo espera, con las mismas reglas.
 
 ### 3.2 Identidad del proceso
 
@@ -338,8 +363,9 @@ informan como ambigüedad, sin resolverlos a ciegas.
 
 ### 3.3 Referencias a un elemento de otro modelo
 
-Donde un documento del repositorio apunte a un elemento de un proceso (un nodo de mapa, un riesgo
-sobre una actividad, un registro: todo de fases posteriores), escribe:
+Donde un documento del repositorio apunte a un proceso o a un elemento de uno (un nodo de mapa,
+[RM-02](MAPS_FORMAT.md) § 2.3; el vínculo de un rol con un pool de recursos,
+[CATALOG_TYPES.md](CATALOG_TYPES.md) § 7; un registro, de una fase posterior), escribe:
 
 ```json
 { "process": "process-4k9w2m7q1z8c", "element": "Task_7f3k2q1" }
@@ -349,7 +375,9 @@ sobre una actividad, un registro: todo de fases posteriores), escribe:
 (`docs/BPMN_EXTENSION.md` § 3). Una referencia al proceso mismo omite `element`. Ids de elemento
 iguales en dos procesos nunca se mezclan, porque la clave es el par. Queda reservado un miembro
 `version` para la identidad de las liberaciones (fase 7); sin él, la referencia es a la versión de
-trabajo. Nunca se escriben nombres ni rutas en una referencia.
+trabajo. Nunca se escriben nombres ni rutas en una referencia. Un riesgo, control o KPI de un
+elemento o de un proceso no es una de estas: es el `lila:riskRef`, `lila:controlRef` o `lila:kpiRef`
+del BPMN ([CATALOG_TYPES.md](CATALOG_TYPES.md) § 5.2).
 
 ### 3.4 Referencias sin resolver, renombrar, borrar
 
@@ -359,17 +387,25 @@ trabajo. Nunca se escriben nombres ni rutas en una referencia.
   el usuario lo pide. El lint la informa como aviso (como promete `docs/BPMN_EXTENSION.md`), y solo
   en un repositorio con catálogo: un proyecto de versión 1 o 2 no tiene contra qué comprobar, y sus
   ids escritos a mano se muestran sin avisos.
+- **Las escrituras comprueban solo lo que añaden.** Crear, actualizar y las escrituras por lotes
+  rechazan un id que añaden a un campo de referencia del catálogo cuando no nombra ningún objeto del
+  tipo esperado; los ids ya guardados, las importaciones, la adopción, las reescrituras del borrado
+  seguro y deshacer/rehacer no se comprueban, y los archivos que guardan una referencia sin resolver
+  se siguen leyendo y mostrando como tal ([CATALOG_TYPES.md](CATALOG_TYPES.md) § 8.2).
 - **Renombrar** escribe un archivo, el del objeto. Nada más cambia, porque nada más guarda el nombre.
 - **Borrar un objeto en uso se rechaza** con la lista de sus usos (§ 4), y se ofrecen dos
   alternativas explícitas: *sustituir por* otro objeto del mismo tipo (se reescriben todas las
   referencias y después se borra) o *quitar las referencias y borrar*. Cada una es un solo comando
   deshacible sobre todos los procesos y objetos afectados. La app nunca deja referencias sin resolver
   a propósito. Los agentes tienen la misma regla (§ 8): el borrado falla con `E-OBJETO-EN-USO` salvo
-  que se pida `replaceWith` o `removeReferences`.
-- Los usos dentro de entradas que esta versión conserva pero no entiende (los `maps/` de una versión
-  más nueva) no son visibles para ella. Borrar un objeto así deja esas referencias sin resolver, y la
-  versión que las entiende las muestra como tales. Se acepta: la alternativa es rechazar todo
-  borrado.
+  que se pida `replaceWith` o `removeReferences`. Los campos de lista y `scaleRef` siguen
+  [CATALOG_TYPES.md](CATALOG_TYPES.md) § 8.4. Borrar un proceso que un mapa muestra sigue la misma
+  regla con su propio código, `E-PROCESO-EN-USO`, y solo con `removeReferences`
+  ([RM-02](MAPS_FORMAT.md) § 7.3).
+- Los usos dentro de entradas que esta versión conserva pero no entiende (un mapa de un
+  `formatVersion` más nuevo, [RM-02](MAPS_FORMAT.md) § 1.3) no son visibles para ella. Borrar un
+  objeto así deja esas referencias sin resolver, y la versión que las entiende las muestra como
+  tales. Se acepta: la alternativa es rechazar todo borrado.
 
 ### 3.5 Importar
 
@@ -394,10 +430,14 @@ Asocia cada `(tipo, id)` con sus usos, en el orden de los procesos y luego del d
 
 - `{ "process": <id de proceso>, "element": <id BPMN>, "relation": "responsibility:R" | "systemRef"
   | "documentRef" | "input" | "output" | "riskRef" | "controlRef" | "kpiRef" }`;
-- `{ "object": <tipo>/<id>, "field": "unitRef" | "parentRef" | "ownerRef" }`.
+- `{ "object": <tipo>/<id>, "field": "unitRef" | "parentRef" | "ownerRef" | "roleRefs" |
+  "positionRefs" | "controlRefs" | "evidenceRefs" | "scaleRef" }`; un campo de lista da un uso por
+  cada id distinto ([CATALOG_TYPES.md](CATALOG_TYPES.md) § 8.3).
 
 También lista todas las referencias sin resolver (misma forma, más el id que falta) y los ids de
-proceso BPMN que declara más de un proceso.
+proceso BPMN que declara más de un proceso y, con RM-03, los `poolLinks` de cada rol. Los usos de un
+*proceso* por nodos de mapa no forman parte de este índice; están en el índice de mapas
+([RM-02](MAPS_FORMAT.md) § 7.1).
 
 Se construye después de abrir, en segundo plano (un worker en la app web), a partir del modelo de
 cada proceso y del catálogo, con una función pura del motor, para que la app, la CLI y el servidor
@@ -417,14 +457,15 @@ como clave), nunca un archivo dentro de él.
 | Objetos de catálogo (todos los tipos, completos) | Al abrir: son pequeños, y los selectores y la búsqueda los necesitan todos | Sí |
 | Modelo y escenarios de un proceso | Al abrir su pestaña; el índice de usos lee además en segundo plano los modelos de todos | Puede seguir siendo al abrir hasta que falle el presupuesto de § 9 |
 | Corridas guardadas | Listadas por resumen (id, escenario, revisiones) al abrir el proceso; el `RunResult`, al mostrarlo | Antes de la aceptación de rendimiento |
-| Bytes de los adjuntos | Solo al abrirlos, exportarlos o copiarlos a otro contenedor | Sí |
+| Bytes de los adjuntos | Destino: solo al abrirlos, exportarlos o copiarlos a otro contenedor. Hoy un archivo `.lila` se lee entero y sus entradas conservadas, adjuntos incluidos, las guarda en memoria el proceso principal o la pestaña ([RM-04](ATTACHMENTS.md) § 5) | Sí |
 | Entradas desconocidas conservadas | Nunca se interpretan; sus bytes se quedan donde está el contenedor (§ 5.3) | Sí |
 
 A1 puede mantener el IPC de documento completo y el autoguardado del repositorio entero sin los bytes
 de los adjuntos (preparados y nombrados por hash); el IPC por objeto y la recuperación por conjunto
 de cambios se adoptan solo cuando fallan los presupuestos de § 9, como esta tabla ya permite para
 los modelos. Lo que A1 no debe hacer es poner bytes de adjuntos ni entradas conservadas en el
-documento que cruza el IPC o llega al almacenamiento del navegador.
+documento que cruza el IPC o llega al almacenamiento del navegador. [RM-04](ATTACHMENTS.md) § 5 dice
+dónde están los bytes en cada front end.
 
 ### 5.2 Esbozo de la interfaz
 
@@ -520,15 +561,19 @@ si sus resultados están desfasados); las revisiones de los objetos viven en el 
   los archivos tocados, con el `commitWithRollback` que ya existe (§ 7). Los archivos no tocados,
   incluidos los conservados y los ajenos, ni se abren.
 - **Archivo** (`.lila`: proceso principal del escritorio, la CLI y el MCP a través de
-  `lilaFile.ts`/`input.ts`; el navegador para su propia copia). `open` lee el directorio del ZIP e
-  infla el manifiesto y el catálogo; las demás entradas se inflan a demanda (`unzipSync` de `fflate`
-  acepta un filtro). Quien tiene el archivo abierto conserva sus bytes, así que `commit` construye el
-  archivo nuevo con las entradas cambiadas más cada entrada no tocada con su contenido conservado
-  byte a byte (los adjuntos van sin comprimir, así que no se recomprimen), bajo el `.lila.lock` que ya existe. El códec del motor adopta esta forma: el
-  documento que decodifica ya no descarta lo que no interpreta; guarda los bytes de esas entradas
-  junto al documento, nunca dentro, y `encodeLila` los vuelve a escribir. Hoy `writeLilaScenario` y
-  todas las escrituras de los agentes recodifican el documento entero; con este cambio llevan el
-  catálogo, los adjuntos y las entradas conservadas sin cambios y sin saber que existen.
+  `lilaFile.ts`/`input.ts`; el navegador para su propia copia). Diseño de destino, sin construir:
+  hoy `open` infla todas las entradas y cada guardado recodifica el archivo entero
+  ([RM-04](ATTACHMENTS.md) § 10.2); este diseño se adopta solo si fallan los presupuestos de § 9 al
+  medirlos. `open` lee el directorio del ZIP e infla el manifiesto y el catálogo; las demás entradas
+  se inflan a demanda (`unzipSync` de `fflate` acepta un filtro). Quien tiene el archivo abierto
+  conserva sus bytes, así que `commit` construye el archivo nuevo con las entradas cambiadas más
+  cada entrada no tocada con su contenido conservado byte a byte (los adjuntos van sin comprimir,
+  así que no se recomprimen), bajo el `.lila.lock` que ya existe. El códec del motor adopta esta
+  forma: el documento que decodifica ya no descarta lo que no interpreta; guarda los bytes de esas
+  entradas junto al documento, nunca dentro, y `encodeLila` los vuelve a escribir. Hoy
+  `writeLilaScenario` y todas las escrituras de los agentes recodifican el documento entero; con
+  este cambio llevan el catálogo, los adjuntos y las entradas conservadas sin cambios y sin saber
+  que existen.
 - **IPC del escritorio** (`apps/desktop/src/bridge.ts`, `main.ts`). El proceso principal guarda el
   contenedor abierto (ruta, instantáneas y, para un archivo, sus bytes). En el diseño de destino el
   renderer pide la cabecera, un proceso, una corrida o un adjunto, y envía conjuntos de cambios, así
@@ -539,14 +584,13 @@ si sus resultados están desfasados); las revisiones de los objetos viven en el 
   añadido desde disco lo lee el proceso principal desde la ruta que devolvió el diálogo nativo
   (`stageAttachment`), así que sus bytes no cruzan el IPC al entrar.
 - **Navegador** (`apps/web/src/store/BrowserStore.ts`). El espejo de `localStorage`
-  (`lila.project.v1`, unos 5 MB, solo texto) no puede guardar un catálogo con adjuntos. Lo sustituye
-  una base de datos IndexedDB con la copia de trabajo como entradas cuya clave es su ruta en la
-  disposición (IndexedDB guarda `Uint8Array`/`Blob` de forma nativa, y también un
-  `FileSystemFileHandle`, así que Guardar puede seguir escribiendo sobre el archivo abierto, #573).
-  Cada conjunto de cambios es una transacción de IndexedDB, que es atómica. La clave antigua se lee
-  una vez en el primer arranque de la versión nueva, se migra y se borra. Guardar escribe el `.lila`
-  con `createWritable` (Chromium escribe en un archivo temporal y lo intercambia en `close()`) o lo
-  descarga, como hoy.
+  (`lila.project.v1`, unos 5 MB, solo texto) no puede guardar un catálogo con adjuntos. El espejo se
+  queda para el documento; todas las entradas conservadas del proyecto abierto van a un almacén
+  IndexedDB propio ([RM-04](ATTACHMENTS.md) § 5.3). Sustituir el espejo entero por una copia de
+  trabajo en IndexedDB con la ruta en la disposición como clave, una transacción por conjunto de
+  cambios, es el diseño de reserva, que se adopta solo si fallan los presupuestos de § 9. Guardar
+  escribe el `.lila` con `createWritable` (Chromium escribe en un archivo temporal y lo intercambia
+  en `close()`) o lo descarga, como hoy.
 - **Servidor** (`RemoteStore`, fase 7): las mismas entradas como filas; no se especifica aquí.
 
 ### 5.4 Revisiones y conflictos
@@ -569,9 +613,14 @@ si sus resultados están desfasados); las revisiones de los objetos viven en el 
     entrada y se deja para cuando haga falta.
 - Los cambios externos siguen su camino actual (#539): `projectWatcher.ts` detecta un cambio que
   Lila no escribió (`isOwnSnapshot`) y la app ofrece recargar. En una carpeta, el vigilante debe
-  contar también `catalog/` y `attachments/` como archivos del proyecto (`relevantProjectFile`).
+  contar también `catalog/` y `attachments/` como archivos del proyecto (`relevantProjectFile`; hoy
+  solo cuenta `catalog/`).
 
 ## 6. Adjuntos
+
+Las reglas exactas —validación, diagnósticos, los motivos de `E-ADJUNTO`, qué quita un guardado,
+dónde están los bytes— están en [RM-04](ATTACHMENTS.md). Donde los dos difieren, manda RM-04; las
+decisiones del dueño de § 10 se mantienen.
 
 - **Qué:** los bytes de un objeto `document`. Un documento tiene como mucho un adjunto; un documento
   sin adjunto es solo metadatos (o una `url`). Los demás tipos no llevan archivos en A1.
@@ -582,16 +631,23 @@ si sus resultados están desfasados); las revisiones de los objetos viven en el 
   nombre original, que se muestra y se usa al abrir o exportar el archivo), `mediaType` (por la
   extensión al añadirlo, nunca adivinado por el contenido), `size` (bytes) y `sha256` (hexadecimal en
   minúsculas). `file` debe ser la ruta que se deriva de `sha256` y `name`; si no, el documento se
-  informa y su adjunto se trata como ausente.
+  informa y su adjunto tiene el estado **invalid**; el campo se conserva tal como está escrito
+  ([RM-04](ATTACHMENTS.md) § 2.6, V1). El contenido de `name` nunca lo invalida
+  ([RM-04](ATTACHMENTS.md) § 2.3).
 - **Inmutable y compartido.** Un adjunto nunca se reescribe: cambiar el archivo de un documento
   escribe una entrada nueva y apunta el documento a ella. Dos documentos con los mismos bytes
-  comparten una entrada. Un guardado elimina una entrada que dejó sin referencias en esa sesión; una
-  entrada sin referencias encontrada al abrir (una mezcla, una edición a mano) se informa y se
-  conserva.
+  comparten una entrada. Un guardado en el sitio quita una entrada solo si un documento cargado se
+  refería a ella cuando el repositorio se leyó o escribió por última vez, ya nada se refiere a ella
+  y, en una carpeta, un listado nuevo no encuentra ningún archivo que lo haga; ante cualquier duda
+  se conserva ([RM-04](ATTACHMENTS.md) § 4.3). Una entrada sin referencias encontrada al abrir (una
+  mezcla, una edición a mano) se informa y se conserva.
 - **Integridad:** el hash se calcula al añadir el archivo y se verifica siempre que se leen los bytes
-  (abrir, exportar, copiar a otro contenedor). Una discrepancia se informa (`problems`), la entrada se
-  conserva tal cual y la app se niega a abrirla. Una entrada ausente se muestra como «no incluido en
-  esta copia», que es un estado normal (ver compartir, abajo), no una corrupción.
+  (abrir, exportar, copiar a otro contenedor). Una discrepancia impide abrir o exportar ese archivo
+  (`E-ADJUNTO`, `hash-mismatch`) y lo marca como dañado durante la sesión; no añade ninguna línea a
+  `problems`, la entrada se conserva tal cual, y una copia del repositorio nunca se rechaza: la
+  entrada se copia tal como está y se informa ([RM-04](ATTACHMENTS.md) § 8). Una entrada ausente se
+  muestra como «no incluido en esta copia», que es un estado normal (ver compartir, abajo), no una
+  corrupción.
 - **Límites (decisión del dueño, § 10):** por defecto 20 MB por adjunto y 200 MB de adjuntos por
   repositorio, en la carpeta y en el archivo por igual, configurables por repositorio en el `limits`
   del manifiesto (§ 1.2). Un adjunto por encima de un límite se rechaza al añadirlo (`E-ADJUNTO`).
@@ -599,9 +655,10 @@ si sus resultados están desfasados); las revisiones de los objetos viven en el 
   se abre y se guarda con normalidad en los dos contenedores: los límites rechazan adjuntos nuevos y
   nunca borran ni descartan los que ya hay.
 - **Tipos (decisión del dueño, § 10):** solo esta lista permitida de formatos de documento e imagen;
-  cualquier otra extensión, o ninguna, se rechaza al añadirla (`E-ADJUNTO`). La lista es de la
-  versión de la app, no del repositorio. Los formatos antiguos de Office (`doc`, `xls`, `ppt`) quedan
-  fuera porque pueden llevar macros; añadirlos después cambia la lista, no el formato.
+  cualquier otra extensión, o ninguna, se rechaza al añadirla (`E-ADJUNTO`), y también un archivo
+  vacío. La lista es de la versión de la app, no del repositorio. Los formatos antiguos de Office
+  (`doc`, `xls`, `ppt`) quedan fuera porque pueden llevar macros; añadirlos después cambia la lista,
+  no el formato.
 
   | Extensiones | `mediaType` |
   | --- | --- |
@@ -620,9 +677,11 @@ si sus resultados están desfasados); las revisiones de los objetos viven en el 
   lista (una edición a mano, una versión más nueva) se conserva y se lista, y se puede exportar, pero
   no se abre.
 - **Antes de Guardar:** un adjunto preparado vive fuera del repositorio (el escritorio lo copia a la
-  carpeta de datos de la app al añadirlo, el navegador lo guarda en IndexedDB), así que un cierre
-  inesperado antes de Guardar no lo pierde y el archivo original puede moverse entretanto. Un commit
-  con éxito o un descarte borran la copia preparada.
+  carpeta de datos de la app al añadirlo, el navegador lo guarda en memoria y lo refleja en
+  IndexedDB cuando puede; sin IndexedDB se avisa de que una recarga lo perderá), así que un cierre
+  inesperado antes de Guardar no lo pierde y el archivo original puede moverse entretanto. La copia
+  preparada se queda hasta que se cierra el repositorio, para que deshacer tras un guardado pueda
+  restaurar la entrada ([RM-04](ATTACHMENTS.md) § 4.3, § 5.2).
 - **Ida y vuelta:** carpeta ↔ archivo es la misma ruta y los mismos bytes; `unzip` y `zip -r` siguen
   funcionando (§ 1.5). Copiar entre contenedores verifica cada hash.
 - **Compartir (decisión del dueño, § 10):** una copia compartida incluye los adjuntos por defecto.
@@ -643,8 +702,10 @@ si sus resultados están desfasados); las revisiones de los objetos viven en el 
 - **Archivo `.lila`.** `writeLilaFile` escribe un archivo temporal junto al destino y lo renombra
   encima del antiguo dentro del `.lila.lock` (`withLilaLock`): el archivo en disco es siempre el
   antiguo o el nuevo. No cambia nada.
-- **Navegador.** Una transacción de IndexedDB por conjunto de cambios; el `.lila` en disco, con el
-  intercambio de `createWritable` al cerrar, o una descarga.
+- **Navegador.** Hoy el documento se refleja en `localStorage`; con [RM-04](ATTACHMENTS.md) § 5.3
+  las entradas conservadas van a un almacén IndexedDB; una transacción de IndexedDB por conjunto de
+  cambios es el diseño de reserva de § 5.3, sin construir. El `.lila` en disco va con el intercambio
+  de `createWritable` al cerrar, o con una descarga.
 - **Autoguardado y recuperación (escritorio, #459).** Hoy el renderer codifica el proyecto entero
   como `.lila` y envía sus bytes a `lila:writeRecovery`, que escribe `userData/recovery.lila` de forma
   atómica (`apps/desktop/src/recovery.ts`). **A1 lo mantiene**, sin los bytes de los adjuntos ni las
@@ -654,6 +715,8 @@ si sus resultados están desfasados); las revisiones de los objetos viven en el 
   que solo tenía él se muestra como no incluido. La regla de un solo archivo se mantiene: que exista
   la copia es la señal, y se borra cuando el documento deja de tener cambios sin guardar. Un
   `recovery.lila` que quede de una versión anterior es un proyecto completo y se restaura como hoy.
+  Para encontrar ese origen tras un reinicio, la copia lo registra en `recovery-source.json`
+  ([RM-04](ATTACHMENTS.md) § 11); hoy no lo hace, y un repositorio restaurado no tiene origen.
 - **Diseño de reserva, solo si falla el presupuesto de autoguardado de § 9:** la copia pasa a ser
   **el conjunto de cambios pendiente**. El renderer envía el mismo `ChangeSet` que confirmaría, y el
   proceso principal escribe `userData/recovery-changes.zip` con una marca `autosave.json`
@@ -668,7 +731,9 @@ si sus resultados están desfasados); las revisiones de los objetos viven en el 
     silencio con un archivo que siguió su camino.
   - Un repositorio que nunca se guardó no tiene origen: su conjunto de cambios es el repositorio
     entero, así que se restaura por sí solo.
-- **Recuperación en el navegador.** La copia de trabajo de IndexedDB es la recuperación: se escribe en cada cambio.
+- **Recuperación en el navegador.** El espejo de `localStorage` restaura el documento y el almacén
+  IndexedDB restaura todas las entradas conservadas ([RM-04](ATTACHMENTS.md) § 11); cuando IndexedDB
+  no está disponible se avisa de que la recuperación no incluirá esos archivos.
 
 ## 8. Compatibilidad
 
@@ -696,9 +761,14 @@ si sus resultados están desfasados); las revisiones de los objetos viven en el 
   `baseRevision`, borrar con `replaceWith`/`removeReferences`, dónde se usa) siguen este contrato
   cuando se añadan; sus nombres y formas son de los tickets de A1, no de aquí.
 - **Códigos de error nuevos** que introduce A1: `E-OBJETO-EN-USO` (borrar un objeto en uso, § 3.4),
-  `E-REVISION` (`baseRevision` desfasada, § 5.4) y `E-ADJUNTO` (adjunto rechazado por tamaño o tipo,
-  § 6), con sus equivalentes del motor en el mapa explícito de `lilaFile.ts`. Los códigos que ya
-  existen conservan su significado.
+  `E-REVISION` (`baseRevision` desfasada, § 5.4) y `E-ADJUNTO` (una operación de adjunto rechazada;
+  sus motivos están en [RM-04](ATTACHMENTS.md) § 2.6), con sus equivalentes del motor en el mapa
+  explícito de `lilaFile.ts`. Los contratos posteriores añaden `E-LIMITE-ARCHIVO` (el archivo
+  llegaría a 2.147.483.648 bytes o a 65.535 entradas, al escribir o al leer; [RM-04](ATTACHMENTS.md)
+  § 10.1), `E-NOMBRE-DUPLICADO` (una copia a una carpeta escribiría dos nombres que solo difieren en
+  mayúsculas o en la forma Unicode; [RM-04](ATTACHMENTS.md) § 9.1), `E-PROCESO-EN-USO`
+  ([RM-02](MAPS_FORMAT.md) § 7.3) y `E-MAPA-EN-USO` ([RM-02](MAPS_FORMAT.md) § 7.4). Los códigos que
+  ya existen conservan su significado.
 - `docs/BPMN_EXTENSION.md` ya apunta las referencias al catálogo por objeto y dice que todavía no se
   comprueban. La regla de «se informa y se descarta» de `docs/PROJECT_FORMAT.md` la actualiza A1
   junto con el código, para que nunca describa algo que no está construido.
@@ -747,7 +817,10 @@ Con `synthetic-org-l+runs`, abrir y buscar mantienen los mismos presupuestos (la
 cargan), y ningún mensaje IPC, salvo la lectura explícita de un adjunto, pasa de 8 MB. Un
 presupuesto que no se cumple es un hallazgo para los tickets de A1, no un motivo para cambiar este
 contrato en silencio; los valores medidos, el hardware y el repositorio se anotan en el ticket que
-cierra la aceptación de rendimiento.
+cierra la aceptación de rendimiento. [RM-04](ATTACHMENTS.md) § 5.3 y § 10.2 señalan, leyendo el
+código y fuera del hardware de referencia, que hoy cada guardado recodifica el archivo entero y que
+una pestaña del navegador con 200 MB de adjuntos pone en riesgo el presupuesto de memoria; ninguna
+de las dos cosas es una medición de esta sección, y ningún presupuesto cambia.
 
 ## 10. Decisiones del dueño (2026-10-14)
 

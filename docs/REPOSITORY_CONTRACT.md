@@ -9,6 +9,9 @@ in this document is implemented yet unless it says "today". It extends
 settles what [ADR-029](DECISIONS.md) left open: the version 3 layout, object identity, references,
 the storage interface, attachments, failure recovery and performance budgets. Section 10 records
 the owner's decisions on the product questions. The delivery order is in the [roadmap](ROADMAP.md).
+Three later contracts extend it: [RM-02](MAPS_FORMAT.md) (maps), [RM-03](CATALOG_TYPES.md) (catalog
+types) and [RM-04](ATTACHMENTS.md) (attachments, and kept entries on every save path); each holds
+for its own part.
 
 The words **must**, **must not** and **may** are normative. "The app" means the web app and the
 desktop app alike; "the engine" means `@lila-modeler/engine` (and through it the CLI and the MCP
@@ -30,9 +33,10 @@ catalog/<type>/<id>.json             one file per catalog object (section 2)
 attachments/<sha256>[.<ext>]         file bytes of document objects (section 6)
 ```
 
-Reserved names, **not written by A1**: `maps/` (process maps, phase 3), `analysis/`,
-`dashboards/`, `records/` (ADR-029) and `processes/<slug>/process.json` (owner and release status
-of a process). Their schemas belong to later contracts. An A1 reader preserves them (§ 1.4).
+Reserved names, **not written by A1**: `maps/` (process maps; its schema is
+[RM-02](MAPS_FORMAT.md)), `analysis/`, `dashboards/`, `records/` (ADR-029) and
+`processes/<slug>/process.json` (owner and release status of a process). The schemas of the others
+belong to later contracts. An A1 reader preserves them (§ 1.4).
 
 `attachments/` is not in ADR-029's sketch. The name is the one `docs/PROJECT_FORMAT.md` already
 uses as the example of a folder that is dropped today; it is kept apart from `catalog/` because its
@@ -76,13 +80,14 @@ that one file per object is meant to avoid.
 - `attachmentBytes` is the largest attachment that may be added; `repositoryBytes` is the largest
   total of all attachment entries of the repository. Both are optional; a missing member, or a
   missing `limits`, means the default: 20 MB (20,971,520 bytes) and 200 MB (209,715,200 bytes).
-- Each member must be a positive integer no larger than 4,294,967,295, the largest size a
-  `.lila` can hold (the archive writer has no ZIP64). An invalid value
-  is reported in `problems`, the default applies, and the value is written back as found until
-  someone sets a valid one; the manifest is still read.
-- The app changes it from the repository's settings. Larger limits are the repository's choice:
-  they make saving a `.lila` slower and the browser heavier, and the budgets of § 9 are measured with
-  the defaults.
+- Each member must be a positive integer no larger than 1,073,741,824 (1 GiB): a whole `.lila` must
+  stay under 2,147,483,648 bytes and 65,535 entries, which is what the reader and the ZIP writer
+  without ZIP64 can handle ([RM-04](ATTACHMENTS.md) § 10.1). An invalid value is reported in
+  `problems`, the default applies, and the value is written back as found until someone sets a valid
+  one; the manifest is still read.
+- It is edited by hand or with the CLI ([RM-04](ATTACHMENTS.md) § 2.5); a settings screen is a
+  later, optional addition. Larger limits are the repository's choice: they make saving a `.lila`
+  slower and the browser heavier, and the budgets of § 9 are measured with the defaults.
 - **Lowering a limit never removes anything.** Attachments already in the repository stay, open and
   save as before in both containers; only adding a new attachment that would exceed a limit is
   refused (`E-ADJUNTO`).
@@ -136,7 +141,9 @@ longer travel there (§ 5), so a build that implements it, for **every** version
   archive as in the folder (where the writer already leaves foreign files alone);
 - reports it in `problems` as "not understood by this version; kept as is", **except** entries
   under the reserved names of § 1.1 and catalog files of unknown types (§ 2.4), which are expected
-  and kept silently;
+  and kept silently (a build that implements [RM-04](ATTACHMENTS.md) reads `attachments/` and
+  reports the unreferenced entries and the names outside its grammar; one that implements
+  [RM-02](MAPS_FORMAT.md) reads `maps/<id>.json` as maps);
 - drops operating-system litter without a report: `__MACOSX/`, `.DS_Store`, `Thumbs.db`, and the
   writer's own leftovers `*.tmp-*`, `*.prev-*`, `*.lock`;
 - still refuses unsafe entry names (`LILA-ENTRY-PATH`), as today;
@@ -152,11 +159,19 @@ Anything a later phase writes must force version 3, so no reader that drops it c
 builds 1.0.0-beta.15 to beta.26 drop unknown entries when they save a `.lila` (`decodeLila`,
 `decodeRepository`).
 
+**Every save path.** Kept entries survive every save path, in place or to another container, and a
+copy writes every unchanged object and map with the bytes it was read from, by the rule of
+[RM-04](ATTACHMENTS.md) § 9.1. Today (2.0.0-alpha.2) they are dropped on a change of container, on a
+*Save as* that does not pass them, on a browser save after a reload and on a save over an archive
+that cannot be read back (#769). **No build that reads version 3 is published before kept entries
+survive every save path** (RM-04 § 12; [RM-02](MAPS_FORMAT.md) § 9.3).
+
 ### 1.5 Canonical order
 
 Entries are written manifest, processes (as today), catalog objects sorted by type then id,
 attachments sorted by name, preserved entries sorted by name, with the fixed timestamp of
-`encodeLila`. Attachments are stored without compression (level 0): they are usually compressed
+`encodeLila`. Maps (`maps/<id>.json`, [RM-02](MAPS_FORMAT.md) § 2.5) are written among the preserved
+entries, by name. Attachments are stored without compression (level 0): they are usually compressed
 already, and stored entries can be copied cheaply on every save. Two saves of the same repository
 still produce identical bytes.
 
@@ -193,14 +208,15 @@ final newline, like scenarios:
 
 | Type | Extra fields | Notes |
 | --- | --- | --- |
-| `role` | `unitRef?`: unit id | A responsibility in RACI (`lila:responsibility roleRef`). Never creates simulation capacity: linking a role to a simulation resource pool is a later, explicit relation. |
+| `role` | `unitRef?`: unit id; `poolLinks?`: [CATALOG_TYPES.md](CATALOG_TYPES.md) § 7 | A responsibility in RACI (`lila:responsibility roleRef`). Never creates simulation capacity: the explicit link to a simulation resource pool is `poolLinks` ([CATALOG_TYPES.md](CATALOG_TYPES.md) § 7), which never creates capacity either. |
 | `unit` | `parentRef?`: unit id | Organizational unit. The hierarchy is `parentRef`; a cycle is reported and displayed broken at the repeated unit. |
 | `system` | `ownerRef?`: role id; `url?`: `http`/`https` URL | Application or IT system (`lila:systemRef`). The URL is shown as a link and never fetched. |
 | `document` | `ownerRef?`: role id; `url?`; `attachment?`: § 6 | Document or data (`lila:documentRef`, `lila:input`, `lila:output`). |
 
 Ownership points at a role, not at a person or a unit: a responsibility is held by a role, and the
-role's unit gives the department. Persons and positions come later. Document control fields
-(code, version, status) wait for phase 7 governance (§ 2.5, § 10).
+role's unit gives the department. Positions and persons are defined in
+[CATALOG_TYPES.md](CATALOG_TYPES.md) and never own anything: the people behind a role are derived.
+Document control fields (code, version, status) wait for phase 7 governance (§ 2.5, § 10).
 
 Examples (synthetic data, [examples policy](EXAMPLES_POLICY.md)):
 
@@ -263,21 +279,26 @@ Examples (synthetic data, [examples policy](EXAMPLES_POLICY.md)):
 - Only `catalog/<type>/<name>.json` one level deep is an object; `<type>` matches
   `^[a-z][a-z0-9-]{0,31}$`. Leftover `.tmp-*`/`.prev-*` files do not end in `.json` and are never
   read as objects.
-- A file that is not JSON, lacks a required field, or whose `type`/`id` disagree with its path is
-  **excluded and explained** in `problems` and **kept byte for byte** — never rewritten, never
-  deleted by a save. Unlike a broken scenario in an archive today, a broken object is not dropped:
-  other objects may refer to it, and fixing a file by hand must not cost it.
-- **Objects of types this build does not know** (`risk`, `control`, `kpi`…) are loaded with the
-  envelope only, read-only: they appear in the explorer and resolve references (`lila:riskRef`), and
-  their files are preserved untouched.
+- A file that is not JSON, whose envelope lacks a required field or has an invalid one, or whose
+  `type`/`id` disagree with its path, is **excluded and explained** in `problems` and **kept byte
+  for byte** — never rewritten, never deleted by a save. Unlike a broken scenario in an archive
+  today, a broken object is not dropped: other objects may refer to it, and fixing a file by hand
+  must not cost it. For `role`, `unit`, `system` and `document` an invalid type field (a `unitRef`,
+  `parentRef` or `ownerRef` that is not text, a `url` that is not `http`/`https`) excludes the
+  object in the same way. For the types of [CATALOG_TYPES.md](CATALOG_TYPES.md) a type field never
+  excludes: the table of its § 2.6 says when such an object is loaded read-only and when it stays
+  editable with a warning.
+- **Objects of types this build does not know** (`control-objective`, `requirement`…) are loaded
+  with the envelope checked and **every field kept**, read-only: they appear in the explorer and
+  resolve references, and their files are preserved untouched.
 
 ### 2.5 Reserved types
 
-Listed so A1 does not take their names; their fields belong to later contracts: `position`,
-`person`, `risk`, `control`, `control-objective`, `requirement`, `kpi`, `product`, `partner`,
-`resource`, `cost-centre`, `goal`, `initiative`. Reserved `document` fields, for phase 7
-document control: `code`, `version`, `status`; A1 writers do not create them and preserve them like
-any unknown field.
+Listed so A1 does not take their names; their fields belong to later contracts: `control-objective`,
+`requirement`, `product`, `partner`, `resource`, `cost-centre`, `goal`, `initiative`. `position`,
+`person`, `risk`, `control`, `kpi` and `risk-scale` are defined by RM-03
+([CATALOG_TYPES.md](CATALOG_TYPES.md)). Reserved `document` fields, for phase 7 document control:
+`code`, `version`, `status`; A1 writers do not create them and preserve them like any unknown field.
 
 ## 3. References
 
@@ -291,15 +312,16 @@ The BPMN extension does not change. The attributes that exist today
 | `lila:responsibility type="R\|A\|C\|I" roleRef` | `role` |
 | `lila:systemRef ref` | `system` |
 | `lila:documentRef ref`, `lila:input ref`, `lila:output ref` | `document` |
-| `lila:riskRef ref`, `lila:controlRef ref`, `lila:kpiRef ref` | `risk`, `control`, `kpi` (reserved) |
+| `lila:riskRef ref`, `lila:controlRef ref`, `lila:kpiRef ref` | `risk`, `control`, `kpi` ([CATALOG_TYPES.md](CATALOG_TYPES.md)) |
 
 The BPMN never stores a catalog object's name or any other copy of its fields. The process
 document (Word/HTML) and every view resolve names when they render. Today the properties panel
 (`apps/web/src/PropertiesPanel.tsx`) takes these ids as typed text; A1 replaces the text field
 with a selector that writes the same attribute.
 
-Catalog fields that point at other objects (`unitRef`, `parentRef`, `ownerRef`) hold a bare id of
-the type the field expects, under the same rules.
+Catalog fields that point at other objects (`unitRef`, `parentRef`, `ownerRef`, and the fields of
+[CATALOG_TYPES.md](CATALOG_TYPES.md) § 5.1, some of them lists of ids) hold a bare id of the type
+the field expects, under the same rules.
 
 ### 3.2 Process identity
 
@@ -328,8 +350,9 @@ reported as an ambiguity, not resolved by guess.
 
 ### 3.3 References to an element of another model
 
-Wherever a repository document points at an element of a process (a map node, a risk on an
-activity, a record — all later phases), it writes:
+Wherever a repository document points at a process or an element of one (a map node,
+[RM-02](MAPS_FORMAT.md) § 2.3; a role's link to a resource pool,
+[CATALOG_TYPES.md](CATALOG_TYPES.md) § 7; a record, a later phase), it writes:
 
 ```json
 { "process": "process-4k9w2m7q1z8c", "element": "Task_7f3k2q1" }
@@ -338,8 +361,10 @@ activity, a record — all later phases), it writes:
 `process` is the process id; `element` is the BPMN element id, which BPMN already never regenerates
 (`docs/BPMN_EXTENSION.md` § 3). A reference to the process itself omits `element`. Equal element
 ids in two processes never merge, because the pair is the key. A `version` member is reserved for
-release identity (phase 7); without it, the reference means the working version. Names and paths
-are never written into a reference.
+release identity (phase 7); without it, the reference means the working version. Names and paths are
+never written into a reference. A risk, control or KPI of an element or a process is not one of
+these: it is the BPMN's `lila:riskRef`, `lila:controlRef` or `lila:kpiRef`
+([CATALOG_TYPES.md](CATALOG_TYPES.md) § 5.2).
 
 ### 3.4 Unresolved references, rename, delete
 
@@ -348,6 +373,10 @@ are never written into a reference.
   create an object for it (adopting the id per § 2.3) — only when the user asks. Lint reports it as
   a warning (as `docs/BPMN_EXTENSION.md` promises), and only in a repository that has a catalog: a
   version 1 or 2 project has none to check against, and its typed ids are shown without warnings.
+- **Writes check only what they add.** Create, update and batch writes refuse an id they add to a
+  catalog reference field when it names no object of the expected type; ids already stored, imports,
+  adoption, safe-delete rewrites and undo/redo are not checked, and files that hold an unresolved
+  reference are still read and shown as such ([CATALOG_TYPES.md](CATALOG_TYPES.md) § 8.2).
 - **Rename** writes one file, the object's. Nothing else changes, because nothing else holds the
   name.
 - **Deleting an object in use is refused** with the list of its uses (§ 4), and two explicit
@@ -355,10 +384,14 @@ are never written into a reference.
   rewritten, then the object is deleted) or *remove the references and delete*. Each is one
   undoable command across every affected process and object. The app never leaves unresolved
   references behind on purpose. Agents get the same rule (§ 8): the deletion fails with
-  `E-OBJETO-EN-USO` unless the caller says `replaceWith` or `removeReferences`.
-- Uses inside entries this build preserves but does not understand (a newer build's `maps/`) are
-  not visible to it. Deleting such an object leaves those references unresolved, and the build that
-  understands them shows them as such. That is accepted: the alternative is refusing every delete.
+  `E-OBJETO-EN-USO` unless the caller says `replaceWith` or `removeReferences`. List fields and
+  `scaleRef` follow [CATALOG_TYPES.md](CATALOG_TYPES.md) § 8.4. Deleting a process that a map shows
+  follows the same rule with its own code, `E-PROCESO-EN-USO`, and `removeReferences` only
+  ([RM-02](MAPS_FORMAT.md) § 7.3).
+- Uses inside entries this build preserves but does not understand (a map of a newer
+  `formatVersion`, [RM-02](MAPS_FORMAT.md) § 1.3) are not visible to it. Deleting such an object
+  leaves those references unresolved, and the build that understands them shows them as such. That
+  is accepted: the alternative is refusing every delete.
 
 ### 3.5 Importing
 
@@ -383,10 +416,13 @@ It maps each `(type, id)` to its uses, in process order and then document order:
 
 - `{ "process": <process id>, "element": <BPMN id>, "relation": "responsibility:R" | "systemRef" |
   "documentRef" | "input" | "output" | "riskRef" | "controlRef" | "kpiRef" }`;
-- `{ "object": <type>/<id>, "field": "unitRef" | "parentRef" | "ownerRef" }`.
+- `{ "object": <type>/<id>, "field": "unitRef" | "parentRef" | "ownerRef" | "roleRefs" |
+  "positionRefs" | "controlRefs" | "evidenceRefs" | "scaleRef" }`; a list field gives one use per
+  distinct id ([CATALOG_TYPES.md](CATALOG_TYPES.md) § 8.3).
 
 It also lists every unresolved reference (same shape, plus the missing id) and the BPMN process ids
-declared by more than one process.
+declared by more than one process, and, under RM-03, each role's `poolLinks`. Uses of a *process* by
+map nodes are not part of this index; they are in the map index ([RM-02](MAPS_FORMAT.md) § 7.1).
 
 It is built after open, in the background (a worker in the web app), from every process's model
 and the catalog, by a pure engine function, so the app, the CLI and the MCP server answer "where
@@ -405,13 +441,14 @@ folder, keyed by each model's content hash), never a file inside it.
 | Catalog objects (all types, whole objects) | On open: small, and selectors and search need them all | Yes |
 | Process model and scenarios | When its tab opens; models of all processes are also read in the background by the usage index | May stay eager until the budget of § 9 fails |
 | Stored runs | Listed by summary (id, scenario, revisions) on process open; the `RunResult` when shown | Before performance acceptance |
-| Attachment bytes | Only when opened, exported or copied to another container | Yes |
+| Attachment bytes | Target: only when opened, exported or copied to another container. Today an archive is read whole and its kept entries, attachments included, are held in memory by the main process or the tab ([RM-04](ATTACHMENTS.md) § 5) | Yes |
 | Preserved unknown entries | Never parsed; their bytes stay where the container is held (§ 5.3) | Yes |
 
 A1 may keep whole-document IPC and whole-repository autosave with attachment bytes excluded (staged
 by hash); per-object IPC and change-set recovery are adopted only when the § 9 budgets fail, as this
 table already allows for models. What A1 must not do is put attachment bytes or preserved entries
-in the document that crosses IPC or reaches the browser's storage.
+in the document that crosses IPC or reaches the browser's storage. [RM-04](ATTACHMENTS.md) § 5 says
+where the bytes are in each front end.
 
 ### 5.2 Interface sketch
 
@@ -506,16 +543,17 @@ the object file (§ 2.1).
   only, through the existing `commitWithRollback` (§ 7). Untouched files, including preserved and
   foreign ones, are never opened.
 - **Archive** (`.lila`: desktop main process, CLI and MCP through `lilaFile.ts`/`input.ts`; the
-  browser for its own copy). `open` reads the ZIP directory and inflates the manifest and the
-  catalog; other entries are inflated on demand (`fflate`'s `unzipSync` takes a filter). The holder
-  keeps the archive's bytes, so `commit` builds the new archive from the changed entries plus every
-  untouched entry with its content kept byte for byte (attachments are stored, so they are not
-  recompressed), under the existing
-  `.lila.lock`. The engine codec gains this shape: the document it decodes no longer drops what it
-  does not interpret; it keeps those entries' bytes beside the document, never inside it, and
-  `encodeLila` writes them back. Today `writeLilaScenario` and every agent write re-encode the
-  whole document; with this change they carry the catalog, attachments and preserved entries through
-  unchanged without knowing about them.
+  browser for its own copy). Target design, not built: today `open` inflates every entry and every
+  save re-encodes the whole archive ([RM-04](ATTACHMENTS.md) § 10.2); this design is adopted only if
+  the § 9 budgets fail when measured. `open` reads the ZIP directory and inflates the manifest and
+  the catalog; other entries are inflated on demand (`fflate`'s `unzipSync` takes a filter). The
+  holder keeps the archive's bytes, so `commit` builds the new archive from the changed entries plus
+  every untouched entry with its content kept byte for byte (attachments are stored, so they are not
+  recompressed), under the existing `.lila.lock`. The engine codec gains this shape: the document it
+  decodes no longer drops what it does not interpret; it keeps those entries' bytes beside the
+  document, never inside it, and `encodeLila` writes them back. Today `writeLilaScenario` and every
+  agent write re-encode the whole document; with this change they carry the catalog, attachments and
+  preserved entries through unchanged without knowing about them.
 - **Desktop IPC** (`apps/desktop/src/bridge.ts`, `main.ts`). The main process holds the open
   container (path, snapshots and, for an archive, its bytes). In the target design the renderer asks
   for the head, a process, a run or an attachment, and sends change sets, so the whole repository
@@ -526,13 +564,12 @@ the object file (§ 2.1).
   grammar, never free paths. An attachment added from disk is read by the main process from the
   path the native dialog returned (`stageAttachment`), so its bytes never cross IPC on the way in.
 - **Browser** (`apps/web/src/store/BrowserStore.ts`). The `localStorage` mirror (`lila.project.v1`,
-  about 5 MB, strings only) cannot hold a catalog with attachments. It is replaced by an IndexedDB
-  database holding the working copy as entries keyed by layout path (IndexedDB stores
-  `Uint8Array`/`Blob` natively, and a `FileSystemFileHandle` too, so Save can still write back to
-  the opened file, #573). Each change set is one IndexedDB transaction, which is atomic. The old key
-  is read once on the first launch of the new build, migrated, and removed. Save writes the `.lila`
-  through `createWritable` (Chromium writes to a temporary file and swaps it on `close()`) or
-  downloads it, as today.
+  about 5 MB, strings only) cannot hold a catalog with attachments. The mirror stays for the
+  document; every kept entry of the open project goes to an IndexedDB store of its own
+  ([RM-04](ATTACHMENTS.md) § 5.3). Replacing the whole mirror by an IndexedDB working copy keyed by
+  layout path, one transaction per change set, is the fallback design, adopted only if the § 9
+  budgets fail. Save writes the `.lila` through `createWritable` (Chromium writes to a temporary
+  file and swaps it on `close()`) or downloads it, as today.
 - **Server** (`RemoteStore`, phase 7): the same entries as rows; not specified here.
 
 ### 5.4 Revisions and conflicts
@@ -554,9 +591,14 @@ the object file (§ 2.1).
     when it is needed.
 - External changes keep their current path (#539): `projectWatcher.ts` notices a change Lila did
   not write (`isOwnSnapshot`) and the app offers to reload. In a folder the watcher must also count
-  `catalog/` and `attachments/` as project files (`relevantProjectFile`).
+  `catalog/` and `attachments/` as project files (`relevantProjectFile`; today it counts `catalog/`
+  only).
 
 ## 6. Attachments
+
+The exact rules — validation, diagnostics, the reasons of `E-ADJUNTO`, what a save removes, where
+the bytes are — are in [RM-04](ATTACHMENTS.md). Where the two differ, RM-04 holds; the owner
+decisions of § 10 stand.
 
 - **What:** the bytes of a `document` object. One document has at most one attachment; a document
   without one is metadata only (or a `url`). Other types do not carry files in A1.
@@ -566,25 +608,30 @@ the object file (§ 2.1).
 - **Metadata** in the document's `attachment` field: `file` (the entry path), `name` (the original
   file name, shown and used when the file is opened or exported), `mediaType` (from the extension
   when added, never sniffed), `size` (bytes) and `sha256` (lowercase hex). `file` must equal the
-  path derived from `sha256` and `name`; otherwise the document is reported and its attachment is
-  treated as missing.
+  path derived from `sha256` and `name`; otherwise the document is reported and its attachment has
+  the state **invalid**; the field is kept as written ([RM-04](ATTACHMENTS.md) § 2.6, V1). The
+  content of `name` never makes it invalid ([RM-04](ATTACHMENTS.md) § 2.3).
 - **Immutable and shared.** An attachment file is never rewritten: changing the file of a document
   writes a new entry and points the document at it. Two documents with the same bytes share one
-  entry. A save removes an entry that it made unreferenced in that session; an unreferenced entry
-  found on open (a merge, a hand edit) is reported and kept.
+  entry. An in-place save removes an entry only if a loaded document referred to it when the
+  repository was last read or written, nothing refers to it now, and in a folder a fresh listing
+  finds no file that does; in any doubt it is kept ([RM-04](ATTACHMENTS.md) § 4.3). An unreferenced
+  entry found on open (a merge, a hand edit) is reported and kept.
 - **Integrity:** the hash is computed when the file is added, and verified whenever the bytes are
-  read (open, export, copy into another container). A mismatch is reported (`problems`), the entry
-  is kept as is, and the app refuses to open it. A missing entry is shown as "not included in this
-  copy", which is a normal state (see sharing below), not corruption.
+  read (open, export, copy into another container). A mismatch refuses opening or exporting that
+  file (`E-ADJUNTO`, `hash-mismatch`) and marks it damaged for the session; it adds no `problems`
+  line, the entry is kept as is, and a copy of the repository is never refused: the entry is copied
+  as found and reported ([RM-04](ATTACHMENTS.md) § 8). A missing entry is shown as "not included in
+  this copy", which is a normal state (see sharing below), not corruption.
 - **Limits (owner's decision, § 10):** by default 20 MB per attachment and 200 MB of attachments per
   repository, in the folder and in the archive alike, configurable per repository in the manifest's
   `limits` (§ 1.2). An attachment over a limit is refused when added (`E-ADJUNTO`). A repository
   over its limits (a limit lowered afterwards, a merge, a hand edit) opens and saves normally in both
   containers: limits refuse new attachments and never delete or drop existing ones.
 - **Types (owner's decision, § 10):** only this allowlist of document and image formats; any other
-  extension, or none, is refused when added (`E-ADJUNTO`). The list belongs to the app version, not
-  to the repository. Legacy Office formats (`doc`, `xls`, `ppt`) are left out because they can
-  carry macros; adding them later is a list change, not a format change.
+  extension, or none, is refused when added (`E-ADJUNTO`), and so is an empty file. The list belongs
+  to the app version, not to the repository. Legacy Office formats (`doc`, `xls`, `ppt`) are left
+  out because they can carry macros; adding them later is a list change, not a format change.
 
   | Extensions | `mediaType` |
   | --- | --- |
@@ -603,9 +650,11 @@ the object file (§ 2.1).
   not on the list (a hand edit, a newer build) is kept and listed, and can be exported, but is not
   opened.
 - **Before Save:** a staged attachment lives outside the repository — the desktop copies it into the
-  app's data folder when it is added, the browser keeps it in IndexedDB — so a crash before Save
-  does not lose it and the original file may be moved meanwhile. A successful commit or a discard
-  removes the staged copy.
+  app's data folder when it is added, the browser keeps it in memory and mirrors it to IndexedDB
+  when it can (without IndexedDB the user is warned that a reload will lose it) — so a crash before
+  Save does not lose it and the original file may be moved meanwhile. The staged copy stays until
+  the repository is closed, so an undo after a save can restore the entry ([RM-04](ATTACHMENTS.md)
+  § 4.3, § 5.2).
 - **Round trip:** folder ↔ archive is the same path and the same bytes; `unzip` and `zip -r` keep
   working (§ 1.5). Copying between containers verifies each hash.
 - **Sharing (owner's decision, § 10):** a shared copy includes attachments by default. Runs stay
@@ -625,8 +674,10 @@ the object file (§ 2.1).
 - **Archive.** `writeLilaFile` writes a temporary file next to the destination and renames it over
   the old one inside the `.lila.lock` (`withLilaLock`): the archive on disk is always the old one or
   the new one. Nothing changes.
-- **Browser.** One IndexedDB transaction per change set; the `.lila` on disk through
-  `createWritable`'s swap on close, or a download.
+- **Browser.** Today the document is mirrored to `localStorage`; under [RM-04](ATTACHMENTS.md) § 5.3
+  the kept entries go to an IndexedDB store; one IndexedDB transaction per change set is the
+  fallback design of § 5.3, not built. The `.lila` on disk goes through `createWritable`'s swap on
+  close, or a download.
 - **Autosave and recovery (desktop, #459).** Today the renderer encodes the whole project as a `.lila`
   and sends its bytes to `lila:writeRecovery`, which writes `userData/recovery.lila` atomically
   (`apps/desktop/src/recovery.ts`). **A1 keeps that**, with attachment bytes and preserved entries
@@ -635,7 +686,8 @@ the object file (§ 2.1).
   the source. If the source is gone, an attachment that only it held shows as not included. The
   one-file rule stays: the copy existing is the signal, and it is removed when the document stops
   being dirty. A leftover `recovery.lila` from an older build is a complete project and restores as
-  today.
+  today. To find that source after a restart, the copy records it in `recovery-source.json`
+  ([RM-04](ATTACHMENTS.md) § 11); today it does not, and a restored repository has no source.
 - **Fallback design, only if the § 9 autosave budget fails:** the copy becomes **the pending change
   set**. The renderer sends the same `ChangeSet` it would commit, and the main process writes
   `userData/recovery-changes.zip` with an `autosave.json` marker (`{ "version": 1, "source": <path
@@ -649,7 +701,9 @@ the object file (§ 2.1).
     work is never thrown away and never silently merged into a file that moved on.
   - A never-saved repository has no source: its change set is the whole repository, so it restores
     by itself.
-- **Browser recovery.** The IndexedDB working copy is the recovery: it is written on every change.
+- **Browser recovery.** The `localStorage` mirror restores the document and the IndexedDB store
+  restores every kept entry ([RM-04](ATTACHMENTS.md) § 11); when IndexedDB is unavailable the user
+  is warned that recovery will not include those files.
 
 ## 8. Compatibility
 
@@ -676,9 +730,13 @@ the object file (§ 2.1).
   `replaceWith`/`removeReferences`, where used) follow this contract when they are added; their
   names and shapes belong to the A1 tickets, not here.
 - **New error codes** that A1 introduces: `E-OBJETO-EN-USO` (delete of an object in use, § 3.4),
-  `E-REVISION` (stale `baseRevision`, § 5.4) and `E-ADJUNTO` (attachment refused by size or type,
-  § 6), with their engine counterparts in the explicit map of `lilaFile.ts`. The existing codes keep
-  their meaning.
+  `E-REVISION` (stale `baseRevision`, § 5.4) and `E-ADJUNTO` (an attachment operation refused; its
+  reasons are in [RM-04](ATTACHMENTS.md) § 2.6), with their engine counterparts in the explicit map
+  of `lilaFile.ts`. The later contracts add `E-LIMITE-ARCHIVO` (the archive would reach
+  2,147,483,648 bytes or 65,535 entries, on write or on read; [RM-04](ATTACHMENTS.md) § 10.1),
+  `E-NOMBRE-DUPLICADO` (a copy into a folder would write two names that differ only in letter case
+  or Unicode form; [RM-04](ATTACHMENTS.md) § 9.1), `E-PROCESO-EN-USO` ([RM-02](MAPS_FORMAT.md)
+  § 7.3) and `E-MAPA-EN-USO` ([RM-02](MAPS_FORMAT.md) § 7.4). The existing codes keep their meaning.
 - `docs/BPMN_EXTENSION.md` already points references at the per-object catalog and says they are
   not checked yet. The "reported and dropped" rule of `docs/PROJECT_FORMAT.md` is updated by A1
   together with the code, so that it never describes something that is not built.
@@ -726,6 +784,9 @@ With `synthetic-org-l+runs`, open and search keep the same budgets (runs are not
 single IPC message except an explicit attachment read exceeds 8 MB. A budget that fails is a
 finding for the A1 tickets, not a reason to change this contract silently; the measured values,
 hardware and fixture are recorded in the ticket that closes the performance acceptance.
+[RM-04](ATTACHMENTS.md) § 5.3 and § 10.2 note, by reading and off the reference hardware, that every
+save re-encodes the whole archive today and that a browser tab holding 200 MB of attachments puts
+the memory budget at risk; neither is a measurement under this section, and no budget changes.
 
 ## 10. Owner decisions (2026-10-14)
 

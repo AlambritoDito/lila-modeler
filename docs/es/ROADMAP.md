@@ -44,11 +44,11 @@ no son los hitos históricos M0–M6.
 | Tabla de modelos/objetos | Planeado, B3 | Filtros, columnas, edición múltiple, exportación | 2 / comandos compartidos | Editar y deshacer desde tabla actualiza el diagrama |
 | RACI y entradas/salidas | Parcial: anotaciones y matriz por proceso en motor, CLI, MCP y documento del proceso, B2/B3/B6 | Matriz de todo el repositorio sobre roles del catálogo, vista en la app y relaciones documentales | 2 / catálogo | Ir de una fila a su tarea y rol |
 | Insights de proceso/objeto | Parcial: solo métricas y gráficas de simulación, B3 | Responsabilidades, documentos, sistemas, usos y brechas | 2 / consultas derivadas | Cada widget permite abrir su fuente |
-| Mapas de procesos y cadenas de valor | Planeado, B7 | Mapas jerárquicos enlazados a BPMN | 3 / objetos del repositorio | Navegar macroproceso → proceso → actividad |
-| Organización y recursos | Parcial: pools de simulación, B4 | Unidades, roles, puestos, personas, socios, recursos, centros de coste | 3 / catálogo | Mostrar responsables y enlazar explícitamente rol y pool |
+| Mapas de procesos y cadenas de valor | Planeado, B7; el paisaje dibujado está especificado en [RM-02](MAPS_FORMAT.md), las cadenas de valor no | Mapas jerárquicos enlazados a BPMN | 3 / objetos del repositorio | Navegar macroproceso → proceso → actividad |
+| Organización y recursos | Parcial: pools de simulación, B4 | Unidades, roles, puestos, personas, socios, recursos, centros de coste | 3 / catálogo | Mostrar responsables y enlazar explícitamente rol y pool (`role.poolLinks`, [CATALOG_TYPES.md](CATALOG_TYPES.md) § 7) |
 | Riesgos y controles | Parcial: solo referencias, B2 | Catálogos y agrupaciones, mapas, evaluaciones, matriz de calor, tratamientos | 4 / catálogo y mapas | Recorrer riesgo → controles → responsable → evidencia |
 | Objetivos de control y requisitos | Planeado, B7 | Relaciones de cobertura y cumplimiento | 4 / riesgos y controles | Listar requisitos sin controles asociados |
-| Documentos y adjuntos | Parcial: referencias y documento del proceso exportado; el contenedor descarta entradas desconocidas, B1/B2/B3 | Archivos, metadatos y adjuntos portables | 2 / almacenamiento versión 3 | Conservar bytes al pasar de archivo a carpeta y viceversa |
+| Documentos y adjuntos | Parcial: objetos documento, sus referencias y documento del proceso exportado; las entradas de adjuntos se conservan pero no se pueden añadir, y se pierden en una copia a otro contenedor (#769), B1/B2/B3; contrato [RM-04](ATTACHMENTS.md) | Archivos, metadatos y adjuntos portables | 2 / almacenamiento versión 3 | Conservar bytes al pasar de archivo a carpeta y viceversa |
 | KPIs, madurez y mejora | Parcial: referencias KPI y simulación, B2/B6 | Metas, observaciones, iniciativas, objetivos, SIPOC e Ishikawa | 5 / Insights y relaciones | Cada resultado identifica fuente, fecha y tipo de medición |
 | Impacto y dependencias | Planeado, B7 | Recorrido entre modelos y análisis guardados | 5 / índice inverso | Un cambio de aplicación muestra tareas y procesos afectados |
 | Mapas documentales, TI y productos | Planeado, B7 | Productos/componentes; aplicaciones/servicios/interfaces/operaciones/nodos | 6 / registro de tipos | Reutilizar una aplicación en proceso y mapa TI |
@@ -134,7 +134,9 @@ Correspondencia con los lotes: v1 es S1–S7. El resto de A1–A3 (el editor tab
 los paisajes dibujados, las cadenas de valor y el organigrama de A3, y su enlace explícito rol ↔
 pool de simulación) sigue en esos lotes pero no forma parte de v1. Los escenarios de aceptación usan
 roles y unidades; si los sistemas y documentos entran en v1 con el mismo selector y las mismas
-reglas de uso se decide al redactar los issues de A1.
+reglas de uso se decide al redactar los issues de A1. El paisaje dibujado de A3 está especificado en
+[RM-02](MAPS_FORMAT.md); las cadenas de valor y un organigrama dibujado no
+([RM-03](CATALOG_TYPES.md) deriva el organigrama de los objetos del catálogo).
 
 ## 3. Reglas de arquitectura y producto
 
@@ -182,9 +184,11 @@ reglas de uso se decide al redactar los issues de A1.
 
 Antes del primer hito, RM-01 define la versión 3 del repositorio (ids de proceso, catálogo,
 adjuntos) sobre la disposición v2 ya publicada y fija identidad de referencias, interfaz de
-almacenamiento/revisiones, reglas de adjuntos y recuperación. Las demás fases especificarán contratos de mapas,
-evaluación de riesgos, observaciones KPI, DMN, liberación, colaboración y conectores. Son
-especificaciones diferidas explícitamente, no decisiones ocultas para el PR del primer hito.
+almacenamiento/revisiones, reglas de adjuntos y recuperación. Las demás fases especificarán sus
+propios contratos: tres ya están escritos —mapas ([RM-02](MAPS_FORMAT.md), el mapa de macroprocesos
+dibujado), tipos de catálogo y evaluación de riesgos ([RM-03](CATALOG_TYPES.md)) y adjuntos
+([RM-04](ATTACHMENTS.md))— y faltan observaciones KPI, DMN, liberación, colaboración y conectores.
+Son especificaciones diferidas explícitamente, no decisiones ocultas para el PR del primer hito.
 Esta entrega documental no cambia APIs de ejecución, escenarios ni códigos públicos de error.
 
 ## 4. Aceptación y validación

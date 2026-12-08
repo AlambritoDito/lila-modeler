@@ -17,10 +17,12 @@ somebody: one file to attach, download or double-click.
 A project can hold **several processes** (ADR-029, #498). With one, it is the version 1 layout
 below, unchanged; with two or more, it is a version 2 *repository* where each process keeps that
 same layout under `processes/<slug>/` (see [Version 2](#version-2-the-repository)). A repository
-with catalog objects — roles, units, systems and documents — is version 3 (see
-[Version 3](#version-3-the-catalog)), as [the repository contract](REPOSITORY_CONTRACT.md) defines
-it. The rest of ADR-029 — maps, attachments, a per-object store — is not part of the format yet; the
-[organizational roadmap](ROADMAP.md) says in what order it is planned.
+with catalog objects — roles, units, systems and documents, and those of [the catalog
+types](CATALOG_TYPES.md) contract — is version 3 (see [Version 3](#version-3-the-catalog)), as [the
+repository contract](REPOSITORY_CONTRACT.md) defines it. The rest of ADR-029 — maps, attachments, a
+per-object store — is not part of the format yet: maps are specified in [the map
+format](MAPS_FORMAT.md) (RM-02) and attachments in [attachments](ATTACHMENTS.md) (RM-04), and
+neither is built; the [organizational roadmap](ROADMAP.md) says in what order it is planned.
 
 ## Layout
 
@@ -157,12 +159,15 @@ catalog/<type>/<id>.json       one file per catalog object
   and optionally `description` and `attributes` (a list of `{ "name", "value" }` text pairs). The
   types of this version are `role` (`unitRef`), `unit` (`parentRef`), `system` (`ownerRef`, `url`)
   and `document` (`ownerRef`, `url`); a `url` is an `http`/`https` address that is shown as a link
-  and never fetched. Attachments are not part of this version. Fields this version does not know
-  are kept, in their order. Objects of a type it does not know (`risk`, `control`, `kpi`…) are read
-  with their envelope checked and every field kept, as read-only objects. A file is written with
-  two-space indentation and a final newline; an object nobody changed keeps the bytes it was read
-  with wherever those bytes travel (every save of the engine, the CLI, the MCP server and the
-  desktop, and the web app until a reload), and is otherwise rewritten with the same fields.
+  and never fetched. Attachments are not part of this version (their contract is
+  [attachments](ATTACHMENTS.md), not built). Fields this version does not know are kept, in their
+  order. Objects of a type it does not know (`risk`, `control`, `kpi`…) are read with their envelope
+  checked and every field kept, as read-only objects; [the catalog types](CATALOG_TYPES.md) (RM-03)
+  specify `position`, `person`, `risk-scale`, `risk`, `control` and `kpi`, which are read this way
+  until that contract is built. A file is written with two-space indentation and a final newline; an
+  object nobody changed keeps the bytes it was read with wherever those bytes travel (every save of
+  the engine, the CLI, the MCP server and the desktop, and the web app until a reload), and is
+  otherwise rewritten with the same fields.
 - **Ids.** A new object's id is `<type>-<12 characters of [0-9a-z]>`, random; every id matches
   `^[a-z0-9][a-z0-9-]{0,63}$`, never changes and never comes from the name. A reference typed by
   hand before the catalog existed (`rol-1`) can become an object with that very id when it matches
@@ -277,7 +282,8 @@ contract](REPOSITORY_CONTRACT.md) § 1.4):
   does a scenario or a run that could not be read (#725).
 - The names reserved for later phases — `maps/`, `analysis/`, `dashboards/`, `records/`,
   `attachments/` and `processes/<slug>/process.json` — are kept without a report, and make the
-  repository version 3.
+  repository version 3. `maps/` is specified by [the map format](MAPS_FORMAT.md) and `attachments/`
+  by [attachments](ATTACHMENTS.md); until those contracts are built, both are kept like the others.
 - Operating-system litter (`__MACOSX/`, `.DS_Store`, `Thumbs.db`) and the writers' own leftovers
   (`*.tmp-*`, `*.prev-*`, `*.lock`) are dropped without a report.
 - An unreadable scenario or run belongs to its process and moves with it when the project goes
@@ -292,19 +298,28 @@ IPC boundary (`structuredClone`) and goes into the browser's `localStorage` mirr
 (`JSON.stringify`), and neither carries bytes honestly. So:
 
 - **The engine, the CLI and the MCP server** write back the entries of the `.lila` they overwrite,
-  read inside its `.lila.lock` (`writeLilaFile`), so every agent write carries them.
-- **The desktop** does the same when it saves over the file it opened, and «Save as» carries them
-  to the new copy (#690). Its autosave copy (`recovery.lila`) does not hold them for a file the desktop opened:
-  they stay in that file.
+  read inside its `.lila.lock` (`writeLilaFile`), so every agent write carries them. Two engine
+  paths do not: a `writeLilaFile` with `saveAs` that is not given them, even over the same file, and
+  a save over an archive that cannot be read back (2 GiB or more) write the file without them
+  (#769).
+- **The desktop** does the same when it saves over the file it opened, and «Save as» carries them to
+  the new copy (#690) only from a `.lila` to a `.lila` within one session: a «Save as» to or from a
+  folder, or one after a restart or after restoring `recovery.lila`, writes the copy without them —
+  over the original, if the user picks it (#769). Its autosave copy (`recovery.lila`) does not hold
+  them for a file the desktop opened: they stay in that file.
 - **The web app** keeps them in memory for the file it opened and writes them on every save to a
   file. The `localStorage` copy that brings the session back after a reload cannot hold them, so
-  opening such a file shows a warning that automatic recovery will not include them.
+  opening such a file shows a warning that automatic recovery will not include them. After a reload
+  the next save writes the file without them, into whichever file the user picks, the original
+  included (#769).
 - **The catalog** is part of the document, so it always travels: saves, autosave, recovery and every
   agent write.
 
 In the **folder** form those files are simply left alone, as before, because the writer only touches
-the files it owns: they are not reported. A non-empty folder of a reserved name still makes the
-repository version 3, as above.
+the files it owns: they are not reported. A «Save as» from a folder, to a `.lila` or to another
+folder, does not carry them (#769). A non-empty folder of a reserved name still makes the repository
+version 3, as above. [Attachments](ATTACHMENTS.md) § 9.1 (RM-04) specifies the rule that closes
+every one of these paths; no build that reads version 3 is published before it.
 
 ## MIME type and extension
 

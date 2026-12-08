@@ -3,6 +3,19 @@
 All notable changes to Lila Modeler are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow semantic versioning.
 
+## [Unreleased]
+
+### Documentation
+
+- **Map format (RM-02, ADR-034, #767)**: `docs/MAPS_FORMAT.md` specifies `maps/`, the drawn
+  macroprocess map. Not implemented.
+- **Catalog types (RM-03, ADR-035, #766)**: `docs/CATALOG_TYPES.md` specifies positions, persons,
+  risk scales, risks, controls, KPIs and `role.poolLinks`. Not implemented.
+- **Attachments (RM-04, ADR-036, #768)**: `docs/ATTACHMENTS.md` specifies file bytes inside a
+  repository and the rule that every kept entry survives every save path. Not implemented.
+- The repository contract, the project format, the roadmap, the BPMN extension and the READMEs now
+  point at the three contracts. No version bump: documentation only.
+
 ## [2.0.0-alpha.2] - 2026-12-07
 
 The app part of "Org repository v1" (epic #127). Still on the `lote/a1-v2` branch and not
