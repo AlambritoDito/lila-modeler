@@ -442,7 +442,9 @@ export class BrowserStore implements ProjectSessionStore {
    * makes the byte store and `kept.v1` follow what memory holds again.
    */
   acceptMissingKeptEntries(id: string): void {
-    if (this.restaurado?.id === id) this.restaurado = null;
+    // Before the reload's read has run nothing is known to be missing: accepting then would skip
+    // the read and save without entries the store still holds. The next Save reads them.
+    if (this.restaurado?.id === id) return;
     aceptarFaltantes(id);
   }
 
@@ -468,10 +470,12 @@ export class BrowserStore implements ProjectSessionStore {
     const preserved = conservadasDe(id);
     // Nothing kept and no record: nothing can be in the store, so no database is created to clear it.
     const habia = leerRegistro() !== null;
-    const token = crypto.randomUUID();
+    let token: string | null = null;
     try {
       if (preserved === undefined) almacen()?.removeItem(REGISTRO);
       else {
+        // `getRandomValues`, not `randomUUID`: a page that is not a secure context has only the former.
+        token = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
         const registro: Registro = { project: await projectHash(id), entries: Object.keys(preserved.entries).sort(byteOrder), objects: Object.keys(preserved.objects).length, token };
         almacen()?.setItem(REGISTRO, JSON.stringify(registro));
       }
@@ -480,12 +484,14 @@ export class BrowserStore implements ProjectSessionStore {
       console.warn(`[lila] could not write ${REGISTRO}`, error);
     }
     if (!this.kept.available || (preserved === undefined && !habia && !this.escrito)) return;
+    // No token (no `crypto` at all): `kept.v1` could not name this write, so a reload would take nothing from it.
+    if (preserved !== undefined && token === null) return;
     if (preserved !== undefined) this.escrito = true;
     // `kept.v1` is written first: a store left behind by a write that never committed holds an
     // older token, and a reload then takes nothing from it.
     this.cola = this.cola.then(async () => {
       if (preserved === undefined) await this.kept.clear();
-      else if (await this.kept.save(id, preserved, token) === 'failed') console.warn('[lila] the kept entries are only in memory: a reload will not bring them back');
+      else if (await this.kept.save(id, preserved, token!) === 'failed') console.warn('[lila] the kept entries are only in memory: a reload will not bring them back');
     }).catch(() => undefined);
   }
 

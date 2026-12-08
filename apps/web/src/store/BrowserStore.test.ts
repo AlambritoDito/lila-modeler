@@ -1012,6 +1012,30 @@ describe('kept entries across reloads (#818)', () => {
     expect(localStorage.getItem('lila.kept.v1')).toBeNull();
   });
 
+  it('QA M5: without crypto.randomUUID (not a secure context) Save reports no error and kept.v1 still carries a token', async () => {
+    vi.spyOn(crypto, 'randomUUID').mockImplementation(() => { throw new TypeError('crypto.randomUUID is not a function'); });
+    const kept = new MemoryKeptStore();
+    const store = new BrowserStore(undefined, kept);
+    const doc = await store.openHandle(archivo(SIX));
+    await expect(store.saveProject(doc)).resolves.not.toBeNull();
+    expect(token()).toMatch(/^[0-9a-f]{32}$/);
+    await vi.waitFor(() => expect(kept.keys()).toHaveLength(5));
+    expect(await kept.load('qa-project', token())).not.toBeNull();
+  });
+
+  it('QA N1: accepting before the reload has read the store changes nothing; the next Save still carries every entry', async () => {
+    const kept = new MemoryKeptStore();
+    await abrirYGuardar(kept);
+    const Recargado = await recargar();
+    const store = new Recargado(undefined, kept);
+    store.acceptMissingKeptEntries('qa-project');
+    await store.saveProject(store.restoreSession()!);
+    const guardado = await ultimaDescarga();
+    for (const nombre of KEPT) expect(sha(guardado[nombre]!), nombre).toBe(sha(fuente[nombre]!));
+    expect(kept.keys()).toHaveLength(5);
+    expect(localStorage.getItem('lila.kept.v1')).not.toBeNull();
+  });
+
   it('QA M4: a .lila that keeps something warns when the database cannot be opened or does not answer', async () => {
     const nombres = Object.keys(decodeLilaArchive(SIX).preserved.entries).join(', ');
     const falla = new MemoryKeptStore();
