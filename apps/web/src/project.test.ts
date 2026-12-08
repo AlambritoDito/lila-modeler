@@ -3,7 +3,7 @@ import { compare, simulate } from '@lila-modeler/engine';
 import { parseBpmn } from '@lila-modeler/engine/bpmn';
 import { encodeLila, ProjectFormatError } from '@lila-modeler/engine/project';
 import { unzipSync, zipSync } from 'fflate';
-import { defaultScenarios, encodeProject, localizado, newModelXml, nextScenarioRevisions, readLila, readProject, seedModelXml } from './project';
+import { cargarConservadas, conservadasDe, conservadasListas, defaultScenarios, encodeProject, localizado, newModelXml, nextScenarioRevisions, readLila, readProject, seedModelXml } from './project';
 import { en } from './strings.en';
 import { es } from './strings.es';
 import { prepareSimulation } from './simulationGate';
@@ -80,3 +80,28 @@ it('#814: a Save whose archive would reach 65,535 entries shows the catalog text
   const leido = readLila(zipSync(entries));
   expect(() => encodeProject(leido)).toThrow(es.proyecto.errorLimiteArchivo);
 }, 60_000);
+
+it('#818: a reload\'s read of the kept entries fills memory when it resolves, unless the project was read again first', async () => {
+  const kept = { entries: { 'notes.md': new Uint8Array([1]) }, objects: {}, slugs: [] };
+  let soltar!: (valor: typeof kept) => void;
+  cargarConservadas('recargado', new Promise((resolve) => { soltar = resolve; }));
+  let listas = false;
+  const espera = conservadasListas('recargado').then(() => { listas = true; });
+  await Promise.resolve();
+  expect(listas).toBe(false);
+  soltar(kept);
+  await espera;
+  expect(conservadasDe('recargado')).toBe(kept);
+  await expect(conservadasListas('nunca-cargado')).resolves.toBeUndefined();
+
+  // The file itself, read while the store had not answered, wins over what the store held.
+  const doc = { version: 1 as const, id: 'leido', name: 'L', model: { id: 'P', name: 'model.bpmn', xml: '<definitions/>', revision: 0 }, scenarios: {}, scenarioRevisions: {}, runs: [] };
+  let viejo!: (valor: typeof kept) => void;
+  cargarConservadas('leido', new Promise((resolve) => { viejo = resolve; }));
+  readLila(encodeLila(doc));
+  viejo(kept);
+  await conservadasListas('leido');
+  await Promise.resolve();
+  expect(conservadasDe('leido')).toBeUndefined();
+  expect(encodeProject(doc)).toEqual(encodeLila(doc));
+});

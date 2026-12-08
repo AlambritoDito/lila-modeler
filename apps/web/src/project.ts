@@ -52,15 +52,52 @@ export function readProject(value: unknown): ProjectDocument {
 
 /**
  * What the last `.lila` read of each project kept beside its document (RM-01 § 1.4, #92): the
- * entries this build does not interpret and the bytes of its catalog objects, by project id. In
- * memory only — the document is what reaches `localStorage`, and bytes cannot go there (owner
- * decision 4 of #127) — so `encodeProject` writes them back on every save to a file and in the
- * desktop recovery copy, and a reload loses them, which is what `tomarAvisoRecuperacion` warns about.
+ * entries this build does not interpret and the bytes of its catalog objects, by project id. The
+ * document is what reaches `localStorage`, and bytes cannot go there (owner decision 4 of #127), so
+ * `encodeProject` writes them back on every save to a file and in the desktop recovery copy. In the
+ * browser `BrowserStore` mirrors them in IndexedDB (#818, `keptStore.ts`) and, after a reload,
+ * fills this map back through `cargarConservadas`; where IndexedDB is not available a reload loses
+ * them, which is what `tomarAvisoRecuperacion` warns about.
  */
 const conservadas = new Map<string, LilaPreserved>();
 
 /** Projects read with kept entries whose warning has not been shown yet. */
 const avisosPendientes = new Map<string, readonly string[]>();
+
+/** The pending read of a project's kept entries after a reload, by project id (#818). */
+const cargas = new Map<string, Promise<void>>();
+
+/**
+ * After a reload (#818): `carga` reads back what IndexedDB kept for project `id`, and fills
+ * `conservadas` when it resolves, unless a `readLila` of that project came first.
+ */
+export function cargarConservadas(id: string, carga: Promise<LilaPreserved | null>): void {
+  const lista: Promise<void> = carga.then((preserved) => {
+    if (cargas.get(id) === lista && preserved !== null) conservadas.set(id, preserved);
+  }, () => undefined);
+  cargas.set(id, lista);
+}
+
+/**
+ * Resolves once `conservadas` holds what IndexedDB kept for `id` (or nothing is pending): a save
+ * awaits it before `encodeProject`, which stays synchronous for the desktop recovery copy.
+ */
+export function conservadasListas(id: string): Promise<void> {
+  return cargas.get(id) ?? Promise.resolve();
+}
+
+/** What `encodeProject` passes for `id`. */
+export function conservadasDe(id: string): LilaPreserved | undefined {
+  return conservadas.get(id);
+}
+
+/**
+ * The browser's byte store took the kept entries of `id` (#818): a reload will bring them back, so
+ * the recovery warning is no longer true.
+ */
+export function sinAvisoRecuperacion(id: string): void {
+  avisosPendientes.delete(id);
+}
 
 /**
  * Refuses a picked `.lila` of `ARCHIVE_BYTES` or more from its size, before its bytes are read
@@ -84,6 +121,7 @@ export function readLila(bytes: Uint8Array): ProjectDocument {
     localizado(error);
   }
   const { document, preserved } = leido;
+  cargas.delete(document.id);
   const nombres = Object.keys(preserved.entries);
   if (nombres.length > 0 || Object.keys(preserved.objects).length > 0) conservadas.set(document.id, preserved);
   else conservadas.delete(document.id);

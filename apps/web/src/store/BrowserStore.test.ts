@@ -11,13 +11,19 @@
  * reload), corrupt stored content falls back to the seed instead of breaking the boot, and a
  * full quota leaves the store working in memory.
  */
+import { createHash } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { unzipSync } from 'fflate';
 import { decodeLila, decodeLilaArchive, encodeLila, lilaEntryNames, withCatalog } from '@lila-modeler/engine/project';
 import { en } from '../strings.en';
 import { es } from '../strings.es';
 import { getPreferencia, setLocale } from '../i18n';
+import { tomarAvisoRecuperacion } from '../project';
 import { BrowserStore } from './BrowserStore';
+import type { ManejadorArchivo } from './BrowserStore';
+import { MemoryKeptStore } from './keptStore';
 import type { ProcessData, ProjectDocument } from './ProjectStore';
+import { ATTACHMENT, KEPT, keptSix } from '../../../../packages/engine/test/project/fixtures/kept-six';
 
 /** Simula la elección del usuario: encuentra el `<input>` que crea `getProcess` y lo dispara. */
 function elegirArchivo(file: File): void {
@@ -739,5 +745,190 @@ describe('BrowserStore', () => {
       expect(primero.escrito).toHaveLength(1);
       expect(segundo.escrito).toHaveLength(0);
     });
+  });
+});
+
+/**
+ * #818 (RM-04 § 5.3, § 9.1): what a `.lila` keeps beside its document is mirrored in the byte
+ * store and comes back after a reload, so the next Save writes it. A reload is simulated by
+ * resetting the modules (`conservadas` is gone) and keeping `localStorage` and the fake store.
+ */
+describe('kept entries across reloads (#818)', () => {
+  const sha = (data: Uint8Array | string): string => createHash('sha256').update(data).digest('hex');
+  const H = sha('qa-project');
+  const ROLE = 'catalog/role/role-7k2m9q4x1pzd.json';
+  /** A hand-formatted object: an unchanged one is written back with these bytes, not canonically. */
+  const ROLE_BYTES = '{"type":"role",   "id":"role-7k2m9q4x1pzd",\n "name":"Receptionist","revision":1}';
+  const SIX = keptSix();
+  const fuente = unzipSync(SIX);
+  /** The three kept names in byte order. */
+  const NOMBRES = [...KEPT].sort();
+  let descargas: Blob[];
+
+  beforeEach(() => {
+    localStorage.clear();
+    descargas = [];
+    vi.stubGlobal('URL', { ...URL, createObjectURL: vi.fn((blob: Blob) => { descargas.push(blob); return 'blob:mock'; }), revokeObjectURL: vi.fn() });
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  /** A launched file with no write access: Save downloads, so the bytes are in `descargas`. */
+  const archivo = (bytes: Uint8Array | string, name = 'Hotel.lila'): ManejadorArchivo => ({ name, getFile: async () => new File([bytes as BlobPart], name) });
+  const ultimaDescarga = async (): Promise<Record<string, Uint8Array>> => unzipSync(new Uint8Array(await descargas.at(-1)!.arrayBuffer()));
+  /** A new page: fresh modules over the same `localStorage`. */
+  async function recargar(): Promise<typeof BrowserStore> {
+    vi.resetModules();
+    return (await import('./BrowserStore')).BrowserStore;
+  }
+  /** Open the six-entry archive, Save it (the mirror holds it from then on) and let the store settle. */
+  async function abrirYGuardar(kept: MemoryKeptStore, bytes = SIX): Promise<void> {
+    const store = new BrowserStore(undefined, kept);
+    const doc = await store.openHandle(archivo(bytes));
+    await store.saveProject(doc);
+    if (kept.available) await vi.waitFor(() => expect(kept.keys().length).toBeGreaterThan(0));
+  }
+
+  it('an open stores every kept entry, object and the meta record under sha256 of the id, and shows no warning', async () => {
+    const kept = new MemoryKeptStore();
+    const store = new BrowserStore(undefined, kept);
+    await store.openHandle(archivo(SIX));
+    await vi.waitFor(() => expect(kept.keys()).toHaveLength(5));
+    expect(kept.keys().map((k) => [...k]).sort()).toEqual([
+      [H, 'entry', ATTACHMENT], [H, 'entry', 'maps/m.json'], [H, 'entry', 'notes.md'],
+      [H, 'meta', ''], [H, 'object', 'catalog/document/document-x9d2k7m4q1wa.json'],
+    ].sort());
+    expect((kept.records.get(JSON.stringify([H, 'entry', ATTACHMENT]))![1] as { size: number }).size).toBe(22);
+    const { preserved } = decodeLilaArchive(SIX);
+    expect(kept.records.get(JSON.stringify([H, 'meta', '']))![1]).toEqual({ slugs: ['front-desk'], ...(preserved.models === undefined ? {} : { models: preserved.models }) });
+    expect(await kept.load('qa-project')).toEqual(preserved);
+    expect(tomarAvisoRecuperacion('qa-project')).toBeNull();
+    expect(JSON.parse(localStorage.getItem('lila.kept.v1')!)).toEqual({ project: H, entries: NOMBRES, objects: 1 });
+    // Names only: no byte of a kept entry reaches localStorage, and the document mirror is untouched.
+    expect(localStorage.getItem('lila.kept.v1')).not.toContain('kept note');
+    expect(localStorage.getItem('lila.project.v1')).toBeNull();
+  });
+
+  it('after a reload, Save writes every kept entry and the original bytes of an unchanged object', async () => {
+    const bytes = keptSix({ extra: { [ROLE]: ROLE_BYTES } });
+    const kept = new MemoryKeptStore();
+    await abrirYGuardar(kept, bytes);
+
+    const Recargado = await recargar();
+    const store = new Recargado(undefined, kept);
+    await store.saveProject(store.restoreSession()!);
+    const guardado = await ultimaDescarga();
+    for (const nombre of KEPT) expect(sha(guardado[nombre]!), nombre).toBe(sha(fuente[nombre]!));
+    expect(new TextDecoder().decode(guardado[ROLE])).toBe(ROLE_BYTES);
+  });
+
+  it('a Save issued before the store answers waits for it', async () => {
+    const kept = new MemoryKeptStore();
+    await abrirYGuardar(kept);
+    let soltar!: () => void;
+    const espera = new Promise<void>((resolve) => { soltar = resolve; });
+    const load = kept.load.bind(kept);
+    const cargado = vi.fn();
+    kept.load = async (id) => { await espera; const leido = await load(id); cargado(); return leido; };
+
+    const Recargado = await recargar();
+    const store = new Recargado(undefined, kept);
+    const antes = descargas.length;
+    const guardando = store.saveProject(store.restoreSession()!);
+    await new Promise((resolve) => { setTimeout(resolve, 20); });
+    expect(descargas).toHaveLength(antes);
+    soltar();
+    await guardando;
+    expect(cargado).toHaveBeenCalled();
+    const guardado = await ultimaDescarga();
+    for (const nombre of KEPT) expect(sha(guardado[nombre]!), nombre).toBe(sha(fuente[nombre]!));
+  });
+
+  it('a store that never answers does not hang Save: after 2 s it goes on without the kept entries', async () => {
+    const kept = new MemoryKeptStore();
+    await abrirYGuardar(kept);
+    kept.load = () => new Promise(() => undefined);
+    const Recargado = await recargar();
+    vi.useFakeTimers();
+    try {
+      const store = new Recargado(undefined, kept);
+      const guardando = store.saveProject(store.restoreSession()!);
+      await vi.advanceTimersByTimeAsync(2000);
+      await guardando;
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(Object.keys(await ultimaDescarga()).filter((n) => (KEPT as readonly string[]).includes(n))).toEqual([]);
+  });
+
+  it('IndexedDB unavailable: the open warns as today in both languages, the same session still saves them, kept.v1 is written', async () => {
+    const nombres = Object.keys(decodeLilaArchive(SIX).preserved.entries).join(', ');
+    const previa = getPreferencia();
+    try {
+      for (const [idioma, S] of [['en', en], ['es', es]] as const) {
+        setLocale(idioma);
+        const store = new BrowserStore(undefined, new MemoryKeptStore(false));
+        const doc = await store.openHandle(archivo(SIX));
+        expect(tomarAvisoRecuperacion('qa-project')).toBe(S.app.avisoEntradasSinRecuperacion(nombres));
+        await store.saveProject(doc);
+        const guardado = await ultimaDescarga();
+        for (const nombre of KEPT) expect(sha(guardado[nombre]!), nombre).toBe(sha(fuente[nombre]!));
+        expect(JSON.parse(localStorage.getItem('lila.kept.v1')!)).toEqual({ project: H, entries: NOMBRES, objects: 1 });
+      }
+    } finally {
+      setLocale(previa);
+    }
+    // After a reload there is nothing to read them back from: that Save lacks them (#819 asks first).
+    const Recargado = await recargar();
+    const store = new Recargado(undefined, new MemoryKeptStore(false));
+    await store.saveProject(store.restoreSession()!);
+    expect(Object.keys(await ultimaDescarga()).filter((n) => (KEPT as readonly string[]).includes(n))).toEqual([]);
+    expect(JSON.parse(localStorage.getItem('lila.kept.v1')!)).toEqual({ project: H, entries: NOMBRES, objects: 1 });
+  });
+
+  it('opening project B deletes A\'s records; an open of B that did not take (undoOpen) leaves A\'s', async () => {
+    const otro = encodeLila({ version: 1, id: 'b', name: 'B', model: { id: 'P', name: 'model.bpmn', xml: '<definitions/>', revision: 0 }, scenarios: {}, scenarioRevisions: {}, runs: [] },
+      { entries: { 'notes.md': new TextEncoder().encode('b') }, objects: {}, slugs: [] });
+    const HB = sha('b');
+    const kept = new MemoryKeptStore();
+    const store = new BrowserStore(undefined, kept);
+    await store.openHandle(archivo(SIX));
+    await store.openHandle(archivo(otro, 'B.lila'));
+    await vi.waitFor(() => expect(kept.keys().map((k) => k[0])).toEqual([HB, HB]));
+
+    await store.openHandle(archivo(SIX));
+    await vi.waitFor(() => expect(new Set(kept.keys().map((k) => k[0]))).toEqual(new Set([H])));
+    const registroA = localStorage.getItem('lila.kept.v1');
+    await store.openHandle(archivo(otro, 'B.lila'));
+    store.undoOpen();
+    // A's records are there before B's writes run too: let every background write settle first.
+    await new Promise((resolve) => { setTimeout(resolve, 100); });
+    expect(new Set(kept.keys().map((k) => k[0]))).toEqual(new Set([H]));
+    expect(await kept.load('qa-project')).toEqual(decodeLilaArchive(SIX).preserved);
+    expect(localStorage.getItem('lila.kept.v1')).toBe(registroA);
+  });
+
+  it('a project with nothing kept (a .lila.json, a gallery example) stores nothing, clears the others and saves the same bytes as before', async () => {
+    const doc: ProjectDocument = { version: 1, id: 'legacy', name: 'Legacy', model: { id: 'P', name: 'model.bpmn', xml: '<definitions/>', revision: 1 }, scenarios: {}, scenarioRevisions: {}, runs: [] };
+    const kept = new MemoryKeptStore();
+    const store = new BrowserStore(undefined, kept);
+    await store.openHandle(archivo(SIX));
+    await vi.waitFor(() => expect(kept.keys()).toHaveLength(5));
+    await store.openHandle(archivo(JSON.stringify(doc), 'Legacy.lila.json'));
+    await vi.waitFor(() => expect(kept.keys()).toEqual([]));
+    expect(localStorage.getItem('lila.kept.v1')).toBeNull();
+    await store.saveProject(doc);
+    expect(new Uint8Array(await descargas.at(-1)!.arrayBuffer())).toEqual(encodeLila(doc));
+
+    await store.openHandle(archivo(SIX));
+    await vi.waitFor(() => expect(kept.keys()).toHaveLength(5));
+    store.forget();
+    await vi.waitFor(() => expect(kept.keys()).toEqual([]));
+    const ejemplo = { ...doc, id: 'ejemplo', name: 'Ejemplo' };
+    await store.saveProject(ejemplo);
+    expect(new Uint8Array(await descargas.at(-1)!.arrayBuffer())).toEqual(encodeLila(ejemplo));
   });
 });
