@@ -295,24 +295,49 @@ contract](REPOSITORY_CONTRACT.md) § 1.4):
 
 They are kept **beside** the document, never inside it: the document is what crosses the desktop
 IPC boundary (`structuredClone`) and goes into the browser's `localStorage` mirror
-(`JSON.stringify`), and neither carries bytes honestly. So:
+(`JSON.stringify`), and neither carries bytes honestly. The rule is [attachments](ATTACHMENTS.md)
+§ 9.1 (RM-04):
 
-- **The engine, the CLI and the MCP server** write back the entries of the `.lila` they overwrite,
-  read inside its `.lila.lock` (`writeLilaFile`), so every agent write carries them. Over the same
-  project's archive they are carried whatever `saveAs` says: a write there that is not given them
-  is in place and takes them from the file. A save in place over an archive that cannot be read
-  (2 GiB or more, not a ZIP, truncated, a manifest this build cannot interpret) is refused with
-  that failure's code and writes nothing; a «Save as» onto such a file replaces it (#814).
-- **The desktop** does the same when it saves over the file it opened, and «Save as» carries them to
-  the new copy (#690) only from a `.lila` to a `.lila` within one session: a «Save as» to or from a
-  folder, or one after a restart or after restoring `recovery.lila`, writes the copy without them —
-  over the original, if the user picks it (#769). Its autosave copy (`recovery.lila`) does not hold
-  them for a file the desktop opened: they stay in that file.
+- **A save in place leaves them where they are.** The engine, the CLI and the MCP server write back
+  the entries of the `.lila` they overwrite, read inside its `.lila.lock` (`writeLilaFile`), so
+  every agent write carries them. Over the same project's archive they are carried whatever
+  `saveAs` says: a write there that is not given them is in place and takes them from the file. A
+  save in place over an archive that cannot be read (2 GiB or more, not a ZIP, truncated, a
+  manifest this build cannot interpret) is refused with that failure's code and writes nothing; a
+  «Save as» onto such a file replaces it (#814). In a folder the writer only touches the files it
+  owns, so they stay on disk untouched and are not reported (except a symlink, or what a copy could not carry: see below).
+- **Every copy carries them, byte for byte, in both directions**: `.lila` → `.lila`, `.lila` →
+  folder, folder → folder and folder → `.lila`. A copy also writes every catalog object that was not
+  changed in the session with the bytes it was read from. The engine is given them: `preserved`
+  (from `readLilaFile`, or `preservedFromFolder` for a folder) to `writeLilaFile`, and `kept` (from
+  `keptFromPreserved`, or `keptFromFolder` for a folder) to `writeProjectFolder`. A copy into a
+  folder replaces the destination whole, and refuses names that would be the same file on many
+  systems (`LILA-NAME-CLASH`, shown as `E-NOMBRE-DUPLICADO`) before writing anything. An engine
+  caller that writes a new destination without them writes it without them.
+- **A folder's kept entries** are the files under the layout that the reader did not load
+  (`listKeptEntries`, `readKeptEntry`): every file under `attachments/`, `maps/`, `analysis/`,
+  `dashboards/` and `records/`, `processes/<slug>/process.json`, and the catalog objects,
+  scenarios and runs it excluded. Litter is never one, and a symlink among them is excluded and
+  reported, never followed. **A folder's other foreign files** (a `README.md`, `.git/`, a root
+  `notes.md`) are not carried into a `.lila` and not copied to another folder: they stay where they
+  are, untouched. A folder under the layout that cannot be listed, or a file name holding
+  `\`, is reported on opening, and a copy is refused (`LILA-ENTRY-PATH`) rather than leave it out;
+  a file that cannot be read is refused when a copy reaches it (`E-CAMBIO-EXTERNO`), and so is an
+  entry that changes while a copy reads it. A save in place leaves them alone. From a `.lila`,
+  every kept entry becomes a file, one this build does not understand included; but files under a
+  `catalog/` folder that is not a type name, or under a `processes/<slug>/` the manifest does not
+  list, are neither kept entries nor foreign files of a folder yet, so they do not come back from a
+  folder into a `.lila`.
+- **The desktop** carries them when it saves over the file it opened, and on a «Save as» from a
+  `.lila` to a `.lila` within one session (#690). Its other copies (to or from a folder, after a
+  restart or after restoring `recovery.lila`) do not pass them to the engine yet, and write the
+  copy without them, over the original if the user picks it (desktop: #817). Its autosave copy
+  (`recovery.lila`) does not hold them for a file the desktop opened: they stay in that file.
 - **The web app** keeps them in memory for the file it opened and writes them on every save to a
   file. The `localStorage` copy that brings the session back after a reload cannot hold them, so
   opening such a file shows a warning that automatic recovery will not include them. After a reload
   the next save writes the file without them, into whichever file the user picks, the original
-  included (#769).
+  included (browser: #818/#819).
 - **The catalog** is part of the document, so it always travels: saves, autosave, recovery and every
   agent write.
 
@@ -320,14 +345,15 @@ IPC boundary (`structuredClone`) and goes into the browser's `localStorage` mirr
 2 GiB (2,147,483,648 bytes): the writer has no ZIP64, and Node reads no larger file whole. A save
 that would reach either limit is refused (`LILA-ARCHIVE-LIMIT`, shown as `E-LIMITE-ARCHIVO`) before
 anything is written, and every reader refuses a file of 2 GiB or more, from its size, with the same
-code. The folder form has neither limit ([attachments](ATTACHMENTS.md) § 10.1).
+code. A folder → `.lila` copy is refused the same way before any kept entry is read when their
+listed sizes already decide: one entry of 2 GiB or more, the files under `attachments/` (stored
+uncompressed) reaching 2 GiB together, or too many entries. The folder form has neither limit: a
+folder → folder copy copies each kept entry file to file, whatever its size
+([attachments](ATTACHMENTS.md) § 2.5, § 10.1).
 
-In the **folder** form those files are simply left alone, as before, because the writer only touches
-the files it owns: they are not reported. A «Save as» from a folder, to a `.lila` or to another
-folder, does not carry them (#769). A non-empty folder of a reserved name still makes the repository
-version 3, as above. [Attachments](ATTACHMENTS.md) § 9.1 (RM-04) specifies the rule that closes
-every one of these paths; no build that reads version 3 is published before it (recommended
-default, owner decision pending: RM-04 § 19, decision 5).
+A non-empty folder of a reserved name still makes the repository version 3, as above. No build that
+reads version 3 is published before the apps follow this rule (recommended default, owner decision
+pending: RM-04 § 19, decision 5).
 
 ## MIME type and extension
 
