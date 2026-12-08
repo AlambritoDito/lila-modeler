@@ -685,9 +685,14 @@ This contract constrains the sessions that build tables, Excel import and typed 
   process; an entry the document now writes itself gives way to it; an entry held by a deleted
   process refuses the save (`LILA-ENTRY-PATH`), as today.
 - **Names that collide in a folder.** Before a copy **into a folder** writes anything, every entry
-  name it would write — document files and kept entries alike, as whole paths — is compared after
-  `name.normalize('NFC').toLowerCase().normalize('NFC')`. If two names collide (`maps/map-a.json`
-  and `maps/Map-A.json`; `é` composed and decomposed), the copy is **refused** and nothing is
+  name it would write — document files and kept entries alike, as whole paths, with empty and `.`
+  segments collapsed as the folder writer collapses them (`maps//x.json` is `maps/x.json`) — is
+  compared after `normalize('NFC')`, then lower, upper and lower case, then `normalize('NFC')`
+  (#815: lower case alone misses names macOS stores as one file, such as `ß`/`ss`, `ſ`/`s`,
+  `ς`/`σ` and `ﬁ`/`fi`; the rule also folds dotless `ı` into `i`, which macOS keeps apart, a
+  harmless refusal). A name also collides with every folder of another name (`maps/a` and
+  `maps/A/b.json`). If two names collide (`maps/map-a.json` and `maps/Map-A.json`; `é` composed
+  and decomposed; `maps/Straße.json` and `maps/Strasse.json`), the copy is **refused** and nothing is
   written: `LILA-NAME-CLASH`, a `ProjectFormatError` shown as `E-NOMBRE-DUPLICADO`, with the text
   `the copy to a folder was not written: "<first>" and "<second>" would be the same file on many
   systems (they differ only in letter case or Unicode form). Rename or remove one of them in the

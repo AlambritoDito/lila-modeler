@@ -727,9 +727,14 @@ tipados:
   como hoy.
 - **Nombres que chocan en una carpeta.** Antes de que una copia **a una carpeta** escriba nada,
   todo nombre de entrada que escribiría — archivos del documento y entradas conservadas por igual,
-  como rutas completas — se compara tras
-  `name.normalize('NFC').toLowerCase().normalize('NFC')`. Si dos nombres chocan
-  (`maps/map-a.json` y `maps/Map-A.json`; `é` compuesta y descompuesta), la copia **se rechaza** y
+  como rutas completas, con los segmentos vacíos y `.` colapsados como los colapsa el escritor de
+  carpetas (`maps//x.json` es `maps/x.json`) — se compara tras `normalize('NFC')`, luego
+  minúsculas, mayúsculas y minúsculas, luego `normalize('NFC')` (#815: solo minúsculas no
+  detecta nombres que macOS guarda como un mismo archivo, como `ß`/`ss`, `ſ`/`s`, `ς`/`σ` y
+  `ﬁ`/`fi`; la regla también junta la `ı` sin punto con la `i`, que macOS distingue, un rechazo
+  inofensivo). Un nombre choca también con cada carpeta de otro nombre (`maps/a` y
+  `maps/A/b.json`). Si dos nombres chocan (`maps/map-a.json` y `maps/Map-A.json`; `é` compuesta
+  y descompuesta; `maps/Straße.json` y `maps/Strasse.json`), la copia **se rechaza** y
   no se escribe nada: `LILA-NAME-CLASH`, un `ProjectFormatError` mostrado como
   `E-NOMBRE-DUPLICADO`, con el texto `la copia a una carpeta no se escribió: "<primero>" y
   "<segundo>" serían el mismo archivo en muchos sistemas (solo difieren en mayúsculas o en la

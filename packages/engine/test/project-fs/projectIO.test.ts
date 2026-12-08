@@ -1082,6 +1082,96 @@ describe('writeProjectFolder — a copy carries the kept entries (#815, RM-04 §
     expect(await readdir(to)).toEqual([]);
   });
 
+  it('refuses names a case-insensitive volume folds together beyond lower case (ß/ss, ſ/s, ς/σ, ﬁ/fi)', async () => {
+    for (const [a, b] of [['maps/Stra\u00dfe.json', 'maps/Strasse.json'], ['maps/\u017fun.json', 'maps/sun.json'], ['maps/\u03c3\u03bf\u03c2.json', 'maps/\u03c3\u03bf\u03c3.json'], ['maps/\ufb01le.json', 'maps/file.json']] as const) {
+      const read = await archive(six({ [a]: strToU8('1'), [b]: strToU8('2') }));
+      const to = join(dir, `copy-${b.slice(5, 8)}`);
+      await mkdir(to);
+      const error = await captureError(() => copy(to, read));
+      expect((error as ProjectFormatError).code).toBe('LILA-NAME-CLASH');
+      expect((error as Error).message).toBe(CLASH(...([a, b].sort() as [string, string])));
+      expect(await readdir(to)).toEqual([]);
+    }
+  });
+
+  it('never removes the file it just wrote: a stale name the volume may store as the same file', async () => {
+    // Correct on both kinds of volume: on a case-insensitive one the stale name IS the written file
+    // (same inode, kept and overwritten); on a case-sensitive one it is another file, removed.
+    for (const [stale, written] of [['maps/Strasse.json', 'maps/Stra\u00dfe.json'], ['maps/M.json', 'maps/m.json']] as const) {
+      const read = await archive(six({ [written]: strToU8('{"new":true}') }));
+      const to = join(dir, `copy-${stale.slice(5, 6)}`);
+      await mkdir(to);
+      await copy(to, read);
+      await rm(join(to, written));
+      await writeFile(join(to, stale), '{"stale":true}');
+      await copy(to, read);
+      expect(await readFile(join(to, written), 'utf8')).toBe('{"new":true}');
+      expect((await readdir(join(to, 'maps'))).map((n) => n.normalize('NFC')).sort()).toEqual([written.slice(5).normalize('NFC'), 'm.json'].filter((n, i, all) => all.indexOf(n) === i).sort());
+    }
+  });
+
+  it('refuses a file and a folder of the same name, before creating anything', async () => {
+    for (const [a, b] of [['maps/a', 'maps/A/b.json'], ['zz', 'zz/b.json'], ['zz', 'ZZ/b.json']] as const) {
+      const read = await archive(six({ [a]: strToU8('file'), [b]: strToU8('in a folder') }));
+      const to = join(dir, `copy-${b.length}-${b.charCodeAt(0)}`);
+      await mkdir(to);
+      const error = await captureError(() => copy(to, read));
+      expect((error as ProjectFormatError).code).toBe('LILA-NAME-CLASH');
+      expect((error as Error).message).toBe(CLASH(...([a, b].sort() as [string, string])));
+      expect(await readdir(to)).toEqual([]);
+    }
+  });
+
+  it('compares the paths the folder writer builds: empty and "." segments collapse', async () => {
+    const pairs = [
+      ['maps//x.json', 'maps/x.json'],
+      ['maps/./q.json', 'maps/q.json'],
+      ['./notes.md', 'notes.md'],
+    ] as const;
+    for (const [a, b] of pairs) {
+      const read = await archive(six({ [a]: strToU8('odd'), [b]: strToU8('plain') }));
+      const to = join(dir, `copy-${a.length}-${b.length}`);
+      await mkdir(to);
+      const error = await captureError(() => copy(to, read));
+      expect((error as Error).message).toBe(CLASH(...([a, b].sort() as [string, string])));
+      expect(await readdir(to)).toEqual([]);
+    }
+    for (const [odd, written] of [['./lila-project.json', 'lila-project.json'], ['processes/front-desk//model.bpmn', 'processes/front-desk/model.bpmn']] as const) {
+      const read = await archive(six({ [odd]: strToU8('odd') }));
+      const to = join(dir, `copy-doc-${odd.length}`);
+      await mkdir(to);
+      expect((await captureError(() => copy(to, read)) as Error).message).toBe(CLASH(written, odd));
+      expect(await readdir(to)).toEqual([]);
+    }
+    const read = await archive(six({ 'maps//solo.json': strToU8('solo bytes') }));
+    const to = join(dir, 'copy-solo');
+    await mkdir(to);
+    await copy(to, read);
+    expect(await readFile(join(to, 'maps/solo.json'), 'utf8')).toBe('solo bytes');
+  });
+
+  it('removes the process files the copy does not have after the new manifest', async () => {
+    const read = await archive(six());
+    const to = join(dir, 'copy');
+    await mkdir(to);
+    await copy(to, read);
+    await mkdir(join(to, 'processes/billing'), { recursive: true });
+    await writeFile(join(to, 'processes/billing/model.bpmn'), '<old/>');
+    await writeFile(join(to, 'maps/old.json'), '{}');
+    const order: string[] = [];
+    const fsImpl: WriteProjectFsImpl = {
+      rename: async (from, target) => {
+        if (from.includes('.tmp-') && target === join(to, 'lila-project.json')) order.push('manifest');
+        if (from === join(to, 'processes/billing/model.bpmn')) order.push('billing model removed');
+        if (from === join(to, 'maps/old.json')) order.push('old map removed');
+        await rename(from, target);
+      },
+    };
+    await copy(to, read, read.document, fsImpl);
+    expect(order).toEqual(['old map removed', 'manifest', 'billing model removed']);
+    expect(await tree(to)).not.toContain('processes/billing/model.bpmn');
+  });
+
   it('a version 1 document copies its kept entries too, and in place nothing changes', async () => {
     const read = await archive({ ...unzipSync(hotelLila(1)), 'notes.md': strToU8('note'), 'broken.scenario.json': strToU8('{') });
     const to = join(dir, 'copy');

@@ -651,20 +651,50 @@ export function sameCatalogObjectBytes(original: Uint8Array, object: CatalogObje
 }
 
 /**
- * The first pair of names that would be the same file on a case-insensitive or
- * normalisation-insensitive file system (RM-04 § 9.1, "Names that collide in a folder"): whole
- * paths compared after `normalize('NFC').toLowerCase().normalize('NFC')`. `names` come in the
- * canonical order of RM-04 § 2.7 (manifest, processes, catalog objects, attachments, the other kept
- * entries), as a writer lists them; the pair is `[earlier, later]` in that order, as found. `null`
- * when no two names collide.
+ * The path a folder writer builds for entry `name`: its empty and `.` segments collapsed, as
+ * `path.join` collapses them (`maps//x.json` and `./maps/x.json` are both `maps/x.json`).
+ */
+export function folderEntryPath(name: string): string {
+  return name
+    .split('/')
+    .filter((segment) => segment !== '' && segment !== '.')
+    .join('/');
+}
+
+/**
+ * The key under which a case-insensitive file system may store `name` (RM-04 § 9.1): its folder
+ * path (`folderEntryPath`) after `normalize('NFC')`, then lower, upper and lower case, then
+ * `normalize('NFC')` again. The round trip through upper case folds what macOS APFS folds and plain
+ * lower case does not (`ß`/`ss`, `ſ`/`s`, `ς`/`σ`, `ﬁ`/`fi`); it also folds dotless `ı` into `i`,
+ * which APFS keeps apart: a harmless refusal of a pair that would have fitted.
+ */
+export function folderNameKey(name: string): string {
+  return folderEntryPath(name).normalize('NFC').toLowerCase().toUpperCase().toLowerCase().normalize('NFC');
+}
+
+/**
+ * The first pair of names that would be the same file, or a file and a folder, on a
+ * case-insensitive or normalisation-insensitive file system (RM-04 § 9.1, "Names that collide in a
+ * folder"): whole paths compared by `folderNameKey`, and every folder of a path against the other
+ * names (`maps/a` and `maps/A/b.json`). `names` come in the canonical order of RM-04 § 2.7
+ * (manifest, processes, catalog objects, attachments, the other kept entries), as a writer lists
+ * them; the pair is `[earlier, later]` in that order, as found. `null` when no two names collide.
  */
 export function folderNameClash(names: Iterable<string>): readonly [string, string] | null {
-  const seen = new Map<string, string>();
+  const files = new Map<string, string>();
+  const folders = new Map<string, string>();
   for (const name of names) {
-    const key = name.normalize('NFC').toLowerCase().normalize('NFC');
-    const first = seen.get(key);
-    if (first !== undefined) return [first, name];
-    seen.set(key, name);
+    const key = folderNameKey(name);
+    const clash = files.get(key) ?? folders.get(key);
+    if (clash !== undefined) return [clash, name];
+    const segments = key.split('/');
+    for (let i = 1; i < segments.length; i++) {
+      const folder = segments.slice(0, i).join('/');
+      const file = files.get(folder);
+      if (file !== undefined) return [file, name];
+      if (!folders.has(folder)) folders.set(folder, name);
+    }
+    files.set(key, name);
   }
   return null;
 }

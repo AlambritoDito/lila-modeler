@@ -36,6 +36,7 @@ import {
   catalogObjectText,
   checkLimits,
   compareCatalogObjects,
+  folderEntryPath,
   folderNameClash,
   formatVersionOf,
   isCatalogType,
@@ -807,11 +808,6 @@ interface CopyPlan {
   readonly objects: ReadonlyMap<string, Uint8Array>;
 }
 
-/** Fold of RM-04 § 9.1: two names with the same key are the same file on many systems. */
-function folded(name: string): string {
-  return name.normalize('NFC').toLowerCase().normalize('NFC');
-}
-
 /**
  * The plan of a copy of `document` with `kept` into `dir` (RM-04 § 9.1): the names the document
  * writes in canonical order (RM-04 § 2.7, as `encodeLila` lists them), the kept entries placed by
@@ -837,6 +833,10 @@ async function planCopy(dir: string, document: ProjectDocument, kept: KeptEntrie
   const written = new Set(names);
   const placed = placeKeptEntries(kept.names, kept, { version, slugs, survivor: survivorOf(document, kept) }, (name) => written.has(name));
   names.push(...placed.map(([target]) => target));
+  const nowhere = placed.find(([target]) => folderEntryPath(target) === '');
+  if (nowhere !== undefined) {
+    throw new ProjectFormatError('LILA-ENTRY-PATH', `the copy to a folder was not written: the entry ${JSON.stringify(nowhere[1])} names no file in a folder.`);
+  }
   const clash = folderNameClash(names);
   if (clash !== null) {
     throw new ProjectFormatError(
@@ -851,7 +851,9 @@ async function planCopy(dir: string, document: ProjectDocument, kept: KeptEntrie
     if (bytes === null) {
       throw new ProjectIOError('E-CAMBIO-EXTERNO', `"${source}" ya no está en el origen de la copia; no se escribió nada.`);
     }
-    const segments = target.split('/');
+    // Written where the folder path lands (`maps//x.json` at `maps/x.json`); the clash check above
+    // compared those paths.
+    const segments = folderEntryPath(target).split('/');
     for (let i = 1; i < segments.length; i++) folders.add(join(dir, ...segments.slice(0, i)));
     writes.push({ dest: join(dir, ...segments), content: bytes });
   }
@@ -906,17 +908,44 @@ function isScenarioFileName(name: string): boolean {
 
 /**
  * A copy replaces the destination whole (RM-04 § 9.1): a removal for every file the writer owns
- * (`ownedFiles`) that the copy does not write — compared folded, so a file the copy writes under
- * another letter case is never removed after being written. Foreign files are never listed.
+ * (`ownedFiles`) that the copy does not write. Never decided by the name alone: a file that is the
+ * same file on disk (device and inode) as one the copy writes is kept, so a case-insensitive file
+ * system that stores two names as one file never loses what the copy just wrote. Foreign files are
+ * never listed. `late` are the process files (at the root and under `processes/`): they go after
+ * the manifest, so a crash before it leaves the old manifest with every file it names.
  */
-async function copyRemovals(dir: string, plan: CopyPlan, already: readonly PendingWrite[]): Promise<PendingWrite[]> {
-  const written = new Set(plan.names.map(folded));
+async function copyRemovals(
+  dir: string,
+  plan: CopyPlan,
+  already: readonly PendingWrite[],
+): Promise<{ readonly early: PendingWrite[]; readonly late: PendingWrite[] }> {
+  const identity = async (path: string): Promise<string | null> => {
+    try {
+      const info = await lstat(path);
+      return `${info.dev}:${info.ino}`;
+    } catch (error) {
+      if (isNotFound(error) || isNotDirectory(error)) return null;
+      throw error;
+    }
+  };
+  const paths = new Set(plan.names.map(folderEntryPath));
+  const written = new Set<string>();
+  for (const name of paths) {
+    const id = await identity(join(dir, ...name.split('/')));
+    if (id !== null) written.add(id);
+  }
   const removed = new Set(already.map(({ dest }) => dest));
-  return (await ownedFiles(dir))
-    .filter((name) => !written.has(folded(name)))
-    .map((name) => join(dir, ...name.split('/')))
-    .filter((dest) => !removed.has(dest))
-    .map((dest) => ({ dest, content: null }));
+  const early: PendingWrite[] = [];
+  const late: PendingWrite[] = [];
+  for (const name of await ownedFiles(dir)) {
+    const dest = join(dir, ...name.split('/'));
+    if (paths.has(name) || removed.has(dest)) continue;
+    const id = await identity(dest);
+    if (id === null || written.has(id)) continue;
+    const processFile = !name.includes('/') || name.startsWith(`${RUNS_DIR}/`) || name.startsWith(`${PROCESSES_DIR}/`);
+    (processFile ? late : early).push({ dest, content: null });
+  }
+  return { early, late };
 }
 
 /**
@@ -1346,15 +1375,17 @@ export async function writeProjectFolder(
           })),
         ]),
   ];
-  const removals = copy === null ? [] : await copyRemovals(dir, copy, []);
+  const { early, late } = copy === null ? { early: [], late: [] } : await copyRemovals(dir, copy, []);
+  const removals = [...early, ...late];
   await assertNoExternalChanges([...trackedWrites, ...removals], options.overwrite === true);
 
   // A copy (RM-04 § 14, "Folder commit order"): the kept entries first, then the process files, then
-  // the removals that replace the destination whole, then the manifest.
+  // the removals that replace the destination whole, then the manifest, then the process files the
+  // copy does not have (so a crash before the manifest leaves the old one with every file it names).
   const writes: PendingWrite[] =
     copy === null
       ? [...trackedWrites, ...runWrites]
-      : [...copy.writes, ...trackedWrites.filter((w) => w !== manifestWrite), ...runWrites, ...removals, manifestWrite];
+      : [...copy.writes, ...trackedWrites.filter((w) => w !== manifestWrite), ...runWrites, ...early, manifestWrite, ...late];
   const creatable = new Set([runsDir, ...(copy?.folders ?? [])]);
   for (const folder of copy?.folders ?? []) await assertDirUsable(folder);
 
@@ -1545,7 +1576,8 @@ async function writeRepositoryFolder(
   const catalog = version3
     ? await catalogChanges(dir, document.catalog ?? [], creatable, copy?.objects)
     : { writes: [], removals: [], kept: new Set<string>() };
-  const replaced = copy === null ? [] : await copyRemovals(dir, copy, [...removals, ...catalog.removals]);
+  const { early, late } = copy === null ? { early: [], late: [] } : await copyRemovals(dir, copy, [...removals, ...catalog.removals]);
+  const replaced = [...early, ...late];
   for (const folder of copy?.folders ?? []) {
     await assertDirUsable(folder);
     creatable.add(folder);
@@ -1578,15 +1610,17 @@ async function writeRepositoryFolder(
   // root files, still there, instead of a version 2 one pointing at folders not written yet.
   // Version 3 (RM-01 § 7): the objects go with the process files, before the manifest; the objects
   // removed go last, with the retirements.
-  // A copy (RM-04 § 14, "Folder commit order"): the kept entries first, and the files the copy does
-  // not write removed before the manifest, so the destination is replaced whole.
+  // A copy (RM-04 § 14, "Folder commit order"): the kept entries first; the files the copy does not
+  // write are removed (the destination is replaced whole), the catalog and reserved ones before the
+  // manifest, the process files after it, with the retirements.
   const writes: PendingWrite[] = [
     ...(copy?.writes ?? []),
     ...trackedWrites,
     ...runWrites,
     ...catalog.writes,
-    ...replaced,
+    ...early,
     manifestWrite,
+    ...late,
     ...removals,
     ...catalog.removals,
   ];

@@ -325,5 +325,10 @@ describe('placeKeptEntries and folderNameClash (#815)', () => {
     expect(folderNameClash(['maps/café.json', 'maps/café.json'])).toEqual(['maps/café.json', 'maps/café.json']);
     // Whole paths: the same file name in two folders is no clash.
     expect(folderNameClash(['a/x.json', 'b/x.json'])).toBeNull();
+    expect(folderNameClash(['maps/Stra\u00dfe.json', 'maps/STRASSE.json'])).toEqual(['maps/Stra\u00dfe.json', 'maps/STRASSE.json']);
+    expect(folderNameClash(['zz', 'ZZ/b.json'])).toEqual(['zz', 'ZZ/b.json']);
+    expect(folderNameClash(['maps/A/b.json', 'maps/a'])).toEqual(['maps/A/b.json', 'maps/a']);
+    expect(folderNameClash(['maps/./q.json', 'maps//q.json'])).toEqual(['maps/./q.json', 'maps//q.json']);
+    expect(folderNameClash(['maps/a.json', 'maps/a.json.bak', 'maps/ab/c'])).toBeNull();
   });
 });
