@@ -37,13 +37,60 @@ export async function writeRecoveryFile(file: string, bytes: Uint8Array): Promis
 }
 
 /**
+ * `recovery-source.json` (RM-04 § 11): where the project in `recovery.lila` came from, so a restore
+ * finds its kept entries again. `project` is the sha256 of the project id, never the id; `source`
+ * the absolute path of the `.lila` or folder it was last read from or written to, or `null` for a
+ * repository never saved.
+ */
+export interface RecoverySource {
+  readonly version: 1;
+  readonly project: string;
+  readonly source: string | null;
+}
+
+/** `recovery-source.json`, beside the copy `file`. */
+export function recoverySourcePath(file: string): string {
+  return path.join(path.dirname(file), 'recovery-source.json');
+}
+
+/**
+ * Writes the copy and its `recovery-source.json` in one step, each atomically: the record first,
+ * then the copy. `record` `null` (the copy's project could not be read) removes a record left by an
+ * earlier copy, so it never describes another one.
+ */
+export async function writeRecoveryCopy(file: string, bytes: Uint8Array, record: RecoverySource | null): Promise<void> {
+  if (record === null) await rm(recoverySourcePath(file), { force: true });
+  else await writeRecoveryFile(recoverySourcePath(file), new TextEncoder().encode(`${JSON.stringify(record)}\n`));
+  await writeRecoveryFile(file, bytes);
+}
+
+/**
+ * The `recovery-source.json` beside the copy `file`, or `null` when there is none (a copy written
+ * by an older build restores as before) or it is not a record of this shape.
+ */
+export async function readRecoverySource(file: string): Promise<RecoverySource | null> {
+  try {
+    const value: unknown = JSON.parse(await readFile(recoverySourcePath(file), 'utf8'));
+    if (typeof value !== 'object' || value === null) return null;
+    const { version, project, source } = value as Record<string, unknown>;
+    if (version !== 1 || typeof project !== 'string' || !/^[0-9a-f]{64}$/.test(project)) return null;
+    if (source !== null && (typeof source !== 'string' || !path.isAbsolute(source))) return null;
+    return { version, project, source };
+  } catch {
+    return null;
+  }
+}
+
+/**
  * The copy and when it was written, or `null` if there is none. Called once, at launch, when no
  * write can be in flight: it also removes the temporary files a crash between `writeFile` and
  * `rename` left behind.
  */
 export async function readRecoveryFile(file: string): Promise<{ bytes: Uint8Array; savedAt: Date } | null> {
   const dir = path.dirname(file);
-  const huerfanos = (await readdir(dir).catch(() => [])).filter((n) => n.startsWith(`${path.basename(file)}.tmp-`));
+  const huerfanos = (await readdir(dir).catch(() => [])).filter(
+    (n) => n.startsWith(`${path.basename(file)}.tmp-`) || n.startsWith(`${path.basename(recoverySourcePath(file))}.tmp-`),
+  );
   await Promise.all(huerfanos.map((n) => rm(path.join(dir, n), { force: true })));
   try {
     const [bytes, info] = await Promise.all([readFile(file), stat(file)]);
@@ -54,9 +101,10 @@ export async function readRecoveryFile(file: string): Promise<{ bytes: Uint8Arra
   }
 }
 
-/** Deletes the copy; a missing one is fine. */
+/** Deletes the copy and its `recovery-source.json`; a missing one is fine. */
 export async function clearRecoveryFile(file: string): Promise<void> {
   await rm(file, { force: true });
+  await rm(recoverySourcePath(file), { force: true });
 }
 
 /**

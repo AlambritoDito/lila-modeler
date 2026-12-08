@@ -148,6 +148,17 @@ describe('LILA-213 · the two desktop catalogs are the same catalog in two langu
   });
 });
 
+describe('#817 · the restore says when the source of the copy is gone', () => {
+  it('names the path in both languages', () => {
+    expect(es.recuperacionOrigen.perdido('/x/src.lila')).toBe(
+      'El trabajo recuperado venía de /x/src.lila, que ya no está o ahora es otro proyecto. La copia recuperada solo tiene el documento: los archivos que el original guardaba al lado (adjuntos, mapas, entradas que esta versión no lee) no se incluyen.',
+    );
+    expect(en.recuperacionOrigen.perdido('/x/src.lila')).toBe(
+      'The restored work came from /x/src.lila, which is no longer there or is now another project. The restored copy holds the document only: files the original kept beside it (attachments, maps, entries this version does not read) are not included.',
+    );
+  });
+});
+
 describe('#566 · the native dialogs name their file types in the app language', () => {
   // `main.ts` cannot be imported without Electron, so its source is read: Open and Save as named
   // the `.lila` filter in English in both languages («Lila project (*.lila)»).

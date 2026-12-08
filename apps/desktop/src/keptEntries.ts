@@ -1,51 +1,171 @@
 /**
- * What each `.lila` the desktop opened or saved keeps beside its document (RM-01 § 1.4, § 2.4):
- * entries this build does not understand, scenarios and runs that could not be read (#725). A
- * normal save gets them from the file it overwrites, inside its lock
- * (`writeLilaFile`). A «Save as» writes a new path, so the main process remembers them by project
- * id when it reads or writes a `.lila` and passes them along (#690), as the browser does
- * (`apps/web/src/project.ts`).
+ * The source registry of the desktop (RM-04 § 5.2, § 9.1, § 11; #690, #817): for each open project
+ * id, the container — a `.lila` or a folder — it was last read from or written to, with what that
+ * container keeps beside the document (entries this build does not understand, attachments, maps,
+ * unreadable scenarios and runs, and the bytes each catalog object was read from).
+ *
+ * A write to the registered source is **in place**: the engine reads the container's own kept
+ * entries (`writeLilaFile` inside its lock, #814; a folder save never touches them). Any other
+ * destination is a **copy**: the registered source's kept entries are passed, in every direction.
+ * Whether the command was called «Save as» does not matter (RM-04 § 9.1).
+ *
+ * The bytes stay in the main process (RM-04 § 5.2): the read functions here return the document,
+ * its problems and `loose`, never `kept` (`ProjectFolderReply`).
  *
  * Kept apart from `main.ts`, like `authorizedPaths.ts`, so that the handlers' path can be tested
  * with real files and no Electron.
  */
-import { readFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { readFile, realpath } from 'node:fs/promises';
 import { readLilaPreserved, type LilaPreserved, type ProjectDocument } from '@lila-modeler/engine/project';
-import { readLilaFile, writeLilaFile, type WriteLilaOptions } from '@lila-modeler/engine/project-fs';
+import {
+  isLilaPath,
+  keptFromFolder,
+  keptFromPreserved,
+  preservedFromFolder,
+  readLilaFile,
+  readProjectFolder,
+  writeLilaFile,
+  writeProjectFolder,
+  type FolderKept,
+  type ProjectFolderReply,
+  type WriteLilaOptions,
+} from '@lila-modeler/engine/project-fs';
 
-/** The entries kept by the last `.lila` read or written for each project id. */
-export type KeptEntries = Map<string, LilaPreserved>;
+/** The container a project was last read from or written to, and what it keeps beside the document. */
+export type Source =
+  | { readonly kind: 'lila'; readonly path: string; readonly preserved: LilaPreserved }
+  | { readonly kind: 'folder'; readonly path: string; readonly kept: FolderKept };
 
-/** `readLilaFile`, remembering what the archive keeps beside the document. */
-export async function readLilaKeeping(
-  kept: KeptEntries,
-  file: string,
-): Promise<Omit<Awaited<ReturnType<typeof readLilaFile>>, 'preserved'>> {
-  const { preserved, ...read } = await readLilaFile(file);
-  kept.set(read.document.id, preserved);
-  return read;
+/** The registered source of each open project, by project id. */
+export type SourceRegistry = Map<string, Source>;
+
+/**
+ * Reads the project at `dir` (a `.lila` or a folder; `modelFile` as `readProjectFolder`) and
+ * registers `dir` as its source. A loose diagram has no container: whatever was registered for its
+ * id is forgotten. The reply never holds `kept`.
+ */
+export async function readProjectKeeping(
+  registry: SourceRegistry,
+  dir: string,
+  modelFile?: string,
+): Promise<ProjectFolderReply> {
+  if (isLilaPath(dir)) {
+    const { preserved, document, problems, loose } = await readLilaFile(dir);
+    registry.set(document.id, { kind: 'lila', path: dir, preserved });
+    return { document, problems, loose };
+  }
+  const { kept, document, problems, loose } = await readProjectFolder(dir, modelFile);
+  if (loose) registry.delete(document.id);
+  else registry.set(document.id, { kind: 'folder', path: dir, kept });
+  return { document, problems, loose };
 }
 
 /**
- * `writeLilaFile`. A «Save as» carries what the `.lila` this project came from keeps; any other
- * save leaves it to `writeLilaFile`. Afterwards the entries are read back from what was written,
- * so a later «Save as» does not bring back the files of a process deleted since the project was
- * opened.
+ * What the folder `source` keeps now: the listing is re-done at write time (#816), so an entry
+ * added or removed since the folder was read is carried as it is now. If the folder cannot be read
+ * any more, what was listed when it was read is used, and the engine refuses the copy with
+ * `E-CAMBIO-EXTERNO` if one of those entries is gone.
  */
-export async function writeLilaKeeping(
-  kept: KeptEntries,
-  file: string,
+async function freshKept(source: Extract<Source, { kind: 'folder' }>): Promise<FolderKept> {
+  try {
+    return (await readProjectFolder(source.path)).kept;
+  } catch {
+    return source.kept;
+  }
+}
+
+/**
+ * Writes `document` to `dir` (a `.lila` or a folder). In place when `dir` is the registered source
+ * of `document.id`, or when nothing is registered for it (a repository never saved, a loose
+ * diagram): the engine handles the container's own kept entries, as before. Otherwise a copy that
+ * carries the source's kept entries. Afterwards `dir` is the source, with its kept entries read
+ * back from what was written, so a later copy does not bring back the files of a process deleted
+ * since the project was opened. A loose diagram's save (`diagramOnly`) writes only its `.bpmn` and
+ * registers nothing.
+ */
+export async function writeProjectKeeping(
+  registry: SourceRegistry,
+  dir: string,
   document: ProjectDocument,
   options: WriteLilaOptions,
 ): Promise<void> {
-  const preserved = options.saveAs === true ? kept.get(document.id) : undefined;
-  await writeLilaFile(file, document, preserved === undefined ? options : { ...options, preserved });
-  let written: ReturnType<typeof readLilaPreserved> | null = null;
-  try {
-    written = readLilaPreserved(new Uint8Array(await readFile(file)));
-  } catch {
-    // Unreadable right after the write: forget, and a later «Save as» behaves as before #690.
+  const source = registry.get(document.id);
+  const copy = source !== undefined && source.path !== dir && options.diagramOnly !== true ? source : undefined;
+  if (isLilaPath(dir)) {
+    const preserved =
+      copy === undefined ? undefined : copy.kind === 'lila' ? copy.preserved : await preservedFromFolder(copy.path, await freshKept(copy), document);
+    await writeLilaFile(dir, document, preserved === undefined ? options : { ...options, preserved });
+    let written: ReturnType<typeof readLilaPreserved> | null = null;
+    try {
+      written = readLilaPreserved(new Uint8Array(await readFile(dir)));
+    } catch {
+      // Unreadable right after the write: forget, and a later copy carries nothing (as before #690).
+    }
+    if (written?.id === document.id) registry.set(document.id, { kind: 'lila', path: dir, preserved: written.preserved });
+    else registry.delete(document.id);
+    return;
   }
-  if (written?.id === document.id) kept.set(document.id, written.preserved);
-  else kept.delete(document.id);
+  const kept =
+    copy === undefined ? undefined : copy.kind === 'lila' ? keptFromPreserved(copy.preserved) : keptFromFolder(copy.path, await freshKept(copy));
+  await writeProjectFolder(dir, document, kept === undefined ? options : { ...options, kept });
+  if (options.diagramOnly === true) return;
+  let written: Awaited<ReturnType<typeof readProjectFolder>> | null = null;
+  try {
+    written = await readProjectFolder(dir);
+  } catch {
+    // As for a `.lila` above.
+  }
+  if (written?.document.id === document.id) registry.set(document.id, { kind: 'folder', path: dir, kept: written.kept });
+  else registry.delete(document.id);
+}
+
+/** The `project` of `recovery-source.json`: the sha256 of the project id, never the id (RM-04 § 11, § 16). */
+export function projectHash(id: string): string {
+  return createHash('sha256').update(id, 'utf8').digest('hex');
+}
+
+/** What the restore found at the source `recovery-source.json` names. */
+export type RestoredSource =
+  /** No source to look for: an older build's copy, an unsaved repository (`source: null`), or a record of another copy. */
+  | { readonly kind: 'none' }
+  /** Found and registered for the restored project: a save to `path` is in place. */
+  | { readonly kind: 'registered'; readonly path: string; readonly container: Source['kind'] }
+  /** `path` is gone, unreadable, or holds another project: the restored copy has the document only. */
+  | { readonly kind: 'gone'; readonly path: string };
+
+/**
+ * On «Restore» (RM-04 § 11): finds the source `record` names for the project in `recoveryBytes`
+ * and registers it, so that the first save of the restored project to that path is in place and a
+ * save elsewhere is a copy from it. Never throws: a kept entry never makes the restore fail.
+ */
+export async function restoreSource(
+  registry: SourceRegistry,
+  recoveryBytes: Uint8Array,
+  record: { readonly project: string; readonly source: string | null } | null,
+): Promise<RestoredSource> {
+  if (record === null || record.source === null) return { kind: 'none' };
+  let id: string;
+  try {
+    id = readLilaPreserved(recoveryBytes).id;
+  } catch {
+    return { kind: 'none' };
+  }
+  // A record written beside another copy does not describe this one.
+  if (projectHash(id) !== record.project) return { kind: 'none' };
+  try {
+    const path = await realpath(record.source);
+    if (isLilaPath(path)) {
+      const { document, preserved } = await readLilaFile(path);
+      if (document.id !== id) return { kind: 'gone', path: record.source };
+      registry.set(id, { kind: 'lila', path, preserved });
+      return { kind: 'registered', path, container: 'lila' };
+    }
+    const { document, kept, loose } = await readProjectFolder(path);
+    if (loose || document.id !== id) return { kind: 'gone', path: record.source };
+    registry.set(id, { kind: 'folder', path, kept });
+    return { kind: 'registered', path, container: 'folder' };
+  } catch {
+    return { kind: 'gone', path: record.source };
+  }
 }

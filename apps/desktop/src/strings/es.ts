@@ -97,4 +97,8 @@ export const es: Strings = {
     mensaje: 'Lila Modeler no se cerró correctamente.',
     detalle: (cuando) => `Hay cambios sin guardar del ${cuando}. ¿Quieres restaurarlos? El proyecto restaurado no se guarda hasta que elijas dónde con «Guardar como…».`,
   },
+  recuperacionOrigen: {
+    perdido: (ruta) =>
+      `El trabajo recuperado venía de ${ruta}, que ya no está o ahora es otro proyecto. La copia recuperada solo tiene el documento: los archivos que el original guardaba al lado (adjuntos, mapas, entradas que esta versión no lee) no se incluyen.`,
+  },
 };

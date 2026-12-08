@@ -1,8 +1,16 @@
-import { mkdir, mkdtemp, readdir, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { clearRecoveryFile, readRecoveryFile, recoveryChoice, recoveryDialogOptions, writeRecoveryFile } from './recovery.js';
+import {
+  clearRecoveryFile,
+  readRecoveryFile,
+  readRecoverySource,
+  recoveryChoice,
+  recoveryDialogOptions,
+  writeRecoveryCopy,
+  writeRecoveryFile,
+} from './recovery.js';
 import { desktopStrings } from './strings/index.js';
 
 /** The disk half of the autosave copy (#459), on real temporary folders like `lilaFile.test.ts`. */
@@ -44,6 +52,48 @@ describe('recovery copy on disk', () => {
     await expect(writeRecoveryFile(bloqueado, new Uint8Array([8]))).rejects.toThrow();
     expect((await readdir(dir)).sort()).toEqual(['bloqueado.lila', 'recovery.lila']);
     expect([...(await readRecoveryFile(file))!.bytes]).toEqual([7]);
+  });
+});
+
+describe('recovery-source.json beside the copy (#817, RM-04 § 11)', () => {
+  const project = 'a'.repeat(64);
+
+  it('is written in the same step as the copy, read back, and removed with it', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'lila-recovery-'));
+    const file = join(dir, 'userData', 'recovery.lila');
+    await writeRecoveryCopy(file, new Uint8Array([1]), { version: 1, project, source: '/work/src.lila' });
+    expect((await readdir(join(dir, 'userData'))).sort()).toEqual(['recovery-source.json', 'recovery.lila']);
+    expect(JSON.parse(await readFile(join(dir, 'userData', 'recovery-source.json'), 'utf8'))).toEqual({ version: 1, project, source: '/work/src.lila' });
+    expect(await readRecoverySource(file)).toEqual({ version: 1, project, source: '/work/src.lila' });
+    await clearRecoveryFile(file);
+    expect(await readdir(join(dir, 'userData'))).toEqual([]);
+    expect(await readRecoverySource(file)).toBeNull();
+  });
+
+  it('a copy whose project could not be read leaves no record of an earlier one', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'lila-recovery-'));
+    const file = join(dir, 'recovery.lila');
+    await writeRecoveryCopy(file, new Uint8Array([1]), { version: 1, project, source: null });
+    await writeRecoveryCopy(file, new Uint8Array([2]), null);
+    expect(await readdir(dir)).toEqual(['recovery.lila']);
+  });
+
+  it.each([
+    ['not JSON', '{'],
+    ['another version', JSON.stringify({ version: 2, project, source: null })],
+    ['the id instead of its hash', JSON.stringify({ version: 1, project: 'qa-project', source: null })],
+    ['a relative source', JSON.stringify({ version: 1, project, source: 'src.lila' })],
+  ])('a record that is %s is ignored: the copy restores as an older build\'s', async (_why, text) => {
+    const dir = await mkdtemp(join(tmpdir(), 'lila-recovery-'));
+    await writeFile(join(dir, 'recovery-source.json'), text);
+    expect(await readRecoverySource(join(dir, 'recovery.lila'))).toBeNull();
+  });
+
+  it('reading at launch also removes the temporary files of a record', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'lila-recovery-'));
+    await writeFile(join(dir, 'recovery-source.json.tmp-1234'), '{');
+    expect(await readRecoveryFile(join(dir, 'recovery.lila'))).toBeNull();
+    expect(await readdir(dir)).toEqual([]);
   });
 });
 

@@ -26,7 +26,7 @@ import { requireAuthorizedPath } from './authorizedPaths.js';
 import { e2eOverrides, type E2EOverrides } from './e2e.js';
 import { filtroExportacion, MAX_EXPORTACION, requireExportacion } from './exportacion.js';
 import { isTrustedSender, permiteVentanaHija } from './ipcGuards.js';
-import { readLilaKeeping, writeLilaKeeping, type KeptEntries } from './keptEntries.js';
+import { projectHash, readProjectKeeping, restoreSource, writeProjectKeeping, type SourceRegistry } from './keptEntries.js';
 import { resolveDesktopLocale, type DesktopLocale } from './locale.js';
 import { menuTemplate, teclaDeVentanaHija } from './menu.js';
 import { findBpmnArg, isBpmnPath, isLilaPath, openPathRequest, withLilaExtension } from './openPath.js';
@@ -35,17 +35,23 @@ import {
   isRecordableProject,
   occupiedSlugs,
   ProjectIOError,
-  readProjectFolder,
-  writeProjectFolder,
   type WriteProjectOptions,
 } from '@lila-modeler/engine/project-fs';
 import type { ProjectDocument } from './projectTypes.js';
 import { watchProject, type ProjectWatcher } from './projectWatcher.js';
-import { isProcessSlug, processesOf } from '@lila-modeler/engine/project';
+import { isProcessSlug, processesOf, readLilaPreserved } from '@lila-modeler/engine/project';
 import { isFlatName, mimeFor, PathEscapeError, resolveWithin } from './safePaths.js';
 import { desktopStrings, type Strings } from './strings/index.js';
 import { pickUpdate, RELEASES_URL, updateDialogOptions } from './updateCheck.js';
-import { clearRecoveryFile, readRecoveryFile, recoveryChoice, recoveryDialogOptions, writeRecoveryFile } from './recovery.js';
+import {
+  clearRecoveryFile,
+  readRecoveryFile,
+  readRecoverySource,
+  recoveryChoice,
+  recoveryDialogOptions,
+  writeRecoveryCopy,
+  type RecoverySource,
+} from './recovery.js';
 import {
   addRecent,
   createSessionStateWriter,
@@ -73,10 +79,25 @@ const webRoot = path.join(app.getAppPath(), 'dist', 'web');
 const authorizedFolders = new Set<string>();
 
 /**
- * What the last `.lila` read or written for each project keeps beside its document, for «Save as»
- * (#690, `keptEntries.ts`). A folder read or write of the project forgets it.
+ * The container each open project was last read from or written to, with what it keeps beside its
+ * document (#690, #817, `keptEntries.ts`): a write anywhere else is a copy that carries it.
  */
-const keptEntries: KeptEntries = new Map();
+const sources: SourceRegistry = new Map();
+
+/**
+ * The source of the project just restored from `recovery.lila` (#817, RM-04 § 11), held once: the
+ * next save dialog of its kind (`chooseSaveFile` for a `.lila`, `chooseFolder` for a folder) starts
+ * there. Any other open or save clears it.
+ */
+let restoredSource: { readonly path: string; readonly container: 'lila' | 'folder' } | null = null;
+
+/** The `defaultPath` of the dialog of `container`, consuming the restored source if it is one. */
+function takeRestoredSource(container: 'lila' | 'folder'): string | undefined {
+  if (restoredSource?.container !== container) return undefined;
+  const { path: source } = restoredSource;
+  restoredSource = null;
+  return source;
+}
 
 /**
  * Política de seguridad de contenido para las respuestas del protocolo `lila://` (issue #71,
@@ -527,16 +548,18 @@ function registerIpcHandlers(win: BrowserWindow): void {
   guardedHandle(win, 'lila:chooseFolder', async (_event, soloArchivoArg: unknown): Promise<string | null> => {
     // `true` cuando el renderer pide explícitamente un `.lila` (menú «Abrir proyecto .lila…»).
     const soloArchivo = soloArchivoArg === true;
+    // #817: the first «Save as folder» of a project restored from a folder starts at that folder.
+    const defaultPath = takeRestoredSource('folder');
     if (e2e.folder !== undefined) {
       // Seam E2E (`LILA_E2E_FOLDER`, ver `e2e.ts`): sin diálogo nativo.
       if (e2e.folder === null) {
-        await e2eLog('chooseFolder', { result: null });
+        await e2eLog('chooseFolder', { result: null, defaultPath: defaultPath ?? null });
         return null;
       }
       await mkdir(e2e.folder, { recursive: true });
       const dir = await realpath(e2e.folder);
       authorizedFolders.add(dir);
-      await e2eLog('chooseFolder', { result: dir });
+      await e2eLog('chooseFolder', { result: dir, defaultPath: defaultPath ?? null });
       return dir;
     }
 
@@ -554,6 +577,7 @@ function registerIpcHandlers(win: BrowserWindow): void {
           ? ['openFile', 'openDirectory', 'createDirectory']
           : ['openDirectory', 'createDirectory'],
       filters: [{ name: strings().dialogos.proyectoLila, extensions: ['lila'] }],
+      ...(defaultPath === undefined ? {} : { defaultPath }),
     });
     if (result.canceled || result.filePaths.length === 0) return null;
     // `realpath`, no la ruta cruda del diálogo: la carpeta autorizada queda anclada a su
@@ -574,12 +598,15 @@ function registerIpcHandlers(win: BrowserWindow): void {
    * clic.
    */
   guardedHandle(win, 'lila:chooseSaveFile', async (_event, defaultPathArg: unknown): Promise<string | null> => {
-    const defaultPath = typeof defaultPathArg === 'string' && defaultPathArg.length > 0 ? defaultPathArg : undefined;
+    // #817: the first save of a project restored from a `.lila` starts at that file, not at the
+    // name the renderer suggests.
+    const defaultPath =
+      takeRestoredSource('lila') ?? (typeof defaultPathArg === 'string' && defaultPathArg.length > 0 ? defaultPathArg : undefined);
     let chosen: string;
     if (e2e.saveFile !== undefined) {
       // Seam E2E (`LILA_E2E_SAVE_FILE`, ver `e2e.ts`): sin diálogo nativo.
       if (e2e.saveFile === null) {
-        await e2eLog('chooseSaveFile', { result: null });
+        await e2eLog('chooseSaveFile', { result: null, defaultPath: defaultPath ?? null });
         return null;
       }
       await mkdir(path.dirname(e2e.saveFile), { recursive: true });
@@ -596,7 +623,7 @@ function registerIpcHandlers(win: BrowserWindow): void {
     const dir = await realpath(path.dirname(file));
     const real = path.join(dir, path.basename(file));
     authorizedFolders.add(real);
-    await e2eLog('chooseSaveFile', { result: real });
+    await e2eLog('chooseSaveFile', { result: real, defaultPath: defaultPath ?? null });
     return real;
   });
 
@@ -637,14 +664,13 @@ function registerIpcHandlers(win: BrowserWindow): void {
 
   guardedHandle(win, 'lila:readProject', async (_event, dirArg: unknown) => {
     const dir = await requireAuthorizedDir(dirArg);
+    restoredSource = null;
     try {
       // Un `.lila` es un proyecto entero en un archivo (ADR-027): mismo documento, misma respuesta
       // IPC, otro contenedor. Lo decide la extensión de la ruta ya autorizada, no un argumento
-      // nuevo del puente — el renderer guarda esa ruta y la devuelve tal cual al guardar.
-      const { document, problems, loose } = isLilaPath(dir)
-        ? await readLilaKeeping(keptEntries, dir)
-        : await readProjectFolder(dir);
-      if (!isLilaPath(dir)) keptEntries.delete(document.id);
+      // nuevo del puente — el renderer guarda esa ruta y la devuelve tal cual al guardar. What the
+      // container keeps stays here, in `sources` (#817): never in the reply.
+      const { document, problems, loose } = await readProjectKeeping(sources, dir);
       await recordRecent(dir, document.name);
       watchOpenProject(win, dir);
       return { ...document, problems, loose, ...(isLilaPath(dir) ? {} : { occupiedSlugs: await occupiedSlugs(dir) }) };
@@ -662,15 +688,14 @@ function registerIpcHandlers(win: BrowserWindow): void {
       const document = requireProjectDocument(documentArg);
       const options = requireWriteOptions(dir, optionsArg);
       requireSafeFileNames(dir, document);
+      restoredSource = null;
       try {
         // Mismas `options` que el escritor de carpeta: un `.lila` se guarda con las mismas
-        // guardias (`E-CARPETA-OCUPADA`, `E-CAMBIO-EXTERNO`), no con menos (ADR-027).
-        const write = isLilaPath(dir)
-          ? writeLilaKeeping(keptEntries, dir, document, options)
-          : writeProjectFolder(dir, document, options);
+        // guardias (`E-CARPETA-OCUPADA`, `E-CAMBIO-EXTERNO`), no con menos (ADR-027). In place or
+        // a copy is decided by the project's registered source, not by `saveAs` (#817).
+        const write = writeProjectKeeping(sources, dir, document, options);
         projectWrite = write.catch(() => {});
         await write;
-        if (!isLilaPath(dir)) keptEntries.delete(document.id);
         // «Save as» moves the project: the watcher follows it. A loose diagram's save writes only
         // its `.bpmn`, and only that file is watched (not the folder it happens to be in).
         watchOpenProject(win, options.diagramOnly === true && options.modelFile !== undefined
@@ -775,7 +800,15 @@ function registerIpcHandlers(win: BrowserWindow): void {
     // A timer that fired just before a save, or a write before the launch offer is answered,
     // would bring back a copy nobody wants.
     if (!dirty || recoveryAtLaunch !== null) return;
-    await queueRecovery(() => writeRecoveryFile(recoveryPath, bytes));
+    // #817, RM-04 § 11: beside the copy, where its project came from. The id is the copy's own.
+    let record: RecoverySource | null = null;
+    try {
+      const { id } = readLilaPreserved(bytes);
+      record = { version: 1, project: projectHash(id), source: sources.get(id)?.path ?? null };
+    } catch {
+      // Not a readable `.lila`: the copy is written as before, with no record.
+    }
+    await queueRecovery(() => writeRecoveryCopy(recoveryPath, bytes, record));
   });
 
   guardedHandle(win, 'lila:takeRecovery', async (): Promise<Uint8Array | null> => {
@@ -789,7 +822,19 @@ function registerIpcHandlers(win: BrowserWindow): void {
     recoveryAtLaunch = null;
     await e2eLog('recovery', { choice });
     // On «Restore» the copy stays on disk until the restored project is saved or discarded.
-    if (choice === 'restore') return bytes;
+    if (choice === 'restore') {
+      // #817, RM-04 § 11: the restored project finds its source again, or says it cannot.
+      const found = await restoreSource(sources, bytes, await readRecoverySource(recoveryPath));
+      if (found.kind === 'registered') {
+        authorizedFolders.add(found.path);
+        restoredSource = { path: found.path, container: found.container };
+      }
+      await e2eLog('recoverySource', found.kind === 'gone' ? { ...found, message: strings().recuperacionOrigen.perdido(found.path) } : found);
+      if (found.kind === 'gone' && e2e.recovery === undefined) {
+        void dialog.showMessageBox(win, { type: 'warning', message: strings().recuperacionOrigen.perdido(found.path) });
+      }
+      return bytes;
+    }
     await clearRecovery();
     return null;
   });
@@ -812,12 +857,13 @@ function registerIpcHandlers(win: BrowserWindow): void {
       return null;
     }
     authorizedFolders.add(real);
+    restoredSource = null;
     if (isLilaPath(real)) {
       // El `file` del puente nombra el `.bpmn` a abrir dentro de una CARPETA; un `.lila` no tiene
       // carpeta que recorrer, así que se ignora (`acceptOpenPath` manda el propio nombre del
       // archivo, que no es un `.bpmn` y `requireBpmnName` rechazaría).
       try {
-        const { document, problems, loose } = await readLilaKeeping(keptEntries, real);
+        const { document, problems, loose } = await readProjectKeeping(sources, real);
         await recordRecent(real, document.name);
         watchOpenProject(win, real, dirArg);
         return { ...document, problems, loose };
@@ -828,8 +874,7 @@ function registerIpcHandlers(win: BrowserWindow): void {
     }
     const file = requireBpmnName(real, fileArg);
     try {
-      const { document, problems, loose } = await readProjectFolder(real, file);
-      keptEntries.delete(document.id);
+      const { document, problems, loose } = await readProjectKeeping(sources, real, file);
       await recordRecentIfProject(real, document.name);
       // A loose `.bpmn` is watched alone: its folder may be `~/Downloads` (LILA-072).
       watchOpenProject(win, loose && file !== undefined ? path.join(real, file) : real, dirArg);

@@ -129,4 +129,9 @@ export const en = {
     mensaje: 'Lila Modeler did not close properly.',
     detalle: (cuando: string) => `There are unsaved changes from ${cuando}. Restore them? The restored project is not saved until you choose where with “Save as…”.`,
   },
+  /** #817: a restored copy whose source (`recovery-source.json`, RM-04 § 11) is gone or is now another project. */
+  recuperacionOrigen: {
+    perdido: (ruta: string) =>
+      `The restored work came from ${ruta}, which is no longer there or is now another project. The restored copy holds the document only: files the original kept beside it (attachments, maps, entries this version does not read) are not included.`,
+  },
 } as const;
