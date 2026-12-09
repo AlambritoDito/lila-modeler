@@ -4180,7 +4180,11 @@ it('the textual view from the Tables view; a heading selects its element on the 
   await act(async () => { botonTablas().click(); });
   await vistaTablasLista();
   await pestanaTablas(T.tablas.elementos);
-  await act(async () => { await vi.waitFor(() => { expect(vistaTablas()!.querySelector('[aria-label="Elements"] tbody')).not.toBeNull(); }); });
+  // The element table is read a frame after its tab opens (#824): each poll lets that pass inside `act`.
+  await vi.waitFor(async () => {
+    await act(async () => { await new Promise((listo) => { setTimeout(listo, 20); }); });
+    expect(vistaTablas()!.querySelector('[aria-label="Elements"] tbody')).not.toBeNull();
+  }, { timeout: 5000 });
   await act(async () => { [...vistaTablas()!.querySelectorAll<HTMLButtonElement>('.tabla-datos-barra button')].find((b) => b.textContent === T.texto.abrir)!.click(); });
   expect(vistaTablas()).toBeNull();
   await vistaTextoLista();
