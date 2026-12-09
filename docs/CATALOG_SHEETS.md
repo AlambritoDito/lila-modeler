@@ -7,6 +7,11 @@ instead of typing it object by object. The file has the layout of the catalog ex
 ([CATALOG_TYPES.md](CATALOG_TYPES.md) § 10), so the usual round trip is: export, edit in Excel,
 LibreOffice, Numbers or Google Sheets, import.
 
+The Tables dialog exports only the columns it shows, and it shows the id columns (`id` and the
+`*Ref` ids) only with **Settings → Advanced** on. An export made with Advanced off has no `id`
+column, so its rows cannot be matched to the catalog: the import says so for each such sheet and
+applies nothing from it. Turn on Settings → Advanced, export the table again and import that file.
+
 1. The import first makes a **plan** and changes nothing: for each row, whether it creates an
    object, updates some of its fields (which ones) or does nothing; the rows it refuses, each with
    its sheet, row, column and reason; the columns and sheets it ignored; and the companion cells you

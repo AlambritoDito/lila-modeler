@@ -2499,6 +2499,9 @@ export const en = {
       hojasIgnoradas: (hojas: string): string => `Sheets not read: ${hojas}.`,
       columnasIgnoradas: (columnas: string): string => `Columns ignored: ${columnas}.`,
       companeras: (celdas: string): string => `Changes to the name columns are ignored; edit the id column instead: ${celdas}.`,
+      adjuntos: (celdas: string): string => `Changes to the attachment columns are ignored: an import never changes an attachment: ${celdas}.`,
+      sinColumnaId: (hojas: readonly string[]): string =>
+        `${hojas.length === 1 ? 'The sheet' : 'The sheets'} ${hojas.map((h) => `"${h}"`).join(', ')} ${hojas.length === 1 ? 'has' : 'have'} no "id" column, so ${hojas.length === 1 ? 'its' : 'their'} rows cannot be matched to the catalog. Turn on Settings → Advanced, export the table again (the id columns are then included) and import that file.`,
       caducado: 'The catalog changed after the file was read: import it again to apply it.',
       resumen: (actualizados: number, creados: number, noImportadas: number): string => {
         const objetos = actualizados > 0 && creados > 0 ? `${actualizados} ${actualizados === 1 ? 'object' : 'objects'} updated, ${creados} created`

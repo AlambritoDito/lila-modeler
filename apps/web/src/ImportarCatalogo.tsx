@@ -61,6 +61,13 @@ interface Linea {
   readonly detalle: string;
 }
 
+/**
+ * The engine's refusal of a sheet without an `id` column (`planCatalogImport`: row 1, the header,
+ * column `id`). The tables export leaves the id columns out unless Settings → Advanced is on, so
+ * this is what an export made with the default settings gets: said once, by sheet, not as a row.
+ */
+const sinColumnaId = (r: RefusedRow): boolean => r.row === 1 && r.column === 'id' && r.reason === 'invalid';
+
 /** Lets «Reading the file…» paint before the read and the plan, which are one long task. */
 function unCuadro(): Promise<void> {
   return new Promise((listo) => { requestAnimationFrame(() => { setTimeout(listo, 0); }); });
@@ -164,7 +171,7 @@ export function ImportarCatalogo({ documento, tipoInicial, mostrarIds, aplicar, 
     }
     // Not applied (the upgrade was cancelled): the same plan may still be applied.
     if (resultado === null) { usado.current = false; return; }
-    setHecho({ resultado, rechazadas: informe.plan.refused.length + resultado.refused.length });
+    setHecho({ resultado, rechazadas: informe.plan.refused.filter((r) => !sinColumnaId(r)).length + resultado.refused.length });
     onReleer();
   }
 
@@ -250,9 +257,10 @@ export function ImportarCatalogo({ documento, tipoInicial, mostrarIds, aplicar, 
         objeto: `${tipoDe(r.type)} ${nombre}${mostrarIds && r.id !== undefined ? ` [${r.id}]` : ''}`, detalle,
       };
     });
-    const rechazadas = p.refused.map((r, i): Linea => ({
+    const rechazadas = p.refused.filter((r) => !sinColumnaId(r)).map((r, i): Linea => ({
       clave: `r${i}`, donde: T.donde(r.sheet, r.row), accion: T.acciones.refused,
-      objeto: `${tipoDe(tipoDeHoja(r.sheet))} ${celda(r.sheet, r.row, 'name') ?? ''}`.trim(),
+      // Row 1 is the header: a refusal there is about the sheet, not an object.
+      objeto: r.row === 1 ? tipoDe(tipoDeHoja(r.sheet)) : `${tipoDe(tipoDeHoja(r.sheet))} ${celda(r.sheet, r.row, 'name') ?? ''}`.trim(),
       detalle: T.rechazada(r.sheet, r.row, r.column ?? null, motivo(r)),
     }));
     return [...rechazadas, ...planeadas];
@@ -264,7 +272,8 @@ export function ImportarCatalogo({ documento, tipoInicial, mostrarIds, aplicar, 
   const crear = plan?.rows.filter((r) => r.action === 'create').length ?? 0;
   const actualizar = plan?.rows.filter((r) => r.action === 'update').length ?? 0;
   const igual = plan?.rows.filter((r) => r.action === 'nothing').length ?? 0;
-  const rechazadas = plan?.refused.length ?? 0;
+  const hojasSinId = [...new Set((plan?.refused ?? []).filter(sinColumnaId).map((r) => r.sheet))];
+  const rechazadas = (plan?.refused.length ?? 0) - (plan?.refused ?? []).filter(sinColumnaId).length;
   const cuentas = T.cuentas(actualizar, crear, igual, rechazadas);
   const nada = crear + actualizar === 0;
   const verCrearConIds = informe !== null && (informe.crearConIds || informe.plan.refused.some((r) => r.reason === 'unknown-id'));
@@ -308,7 +317,8 @@ export function ImportarCatalogo({ documento, tipoInicial, mostrarIds, aplicar, 
         {error !== null && <p className="catalogo-error" role="alert">{error}</p>}
         {caducado && <p className="catalogo-error" role="alert">{T.caducado}</p>}
         {informe !== null && plan !== undefined && <>
-          <p role="status"><strong>{S.escenario.importarTitulo(informe.nombre)}</strong>{' — '}{nada ? (rechazadas > 0 ? T.nadaQueAplicar(cuentas) : T.sinCambios(cuentas)) : `${cuentas}.`}</p>
+          <p role="status"><strong>{S.escenario.importarTitulo(informe.nombre)}</strong>{cuentas === '' ? '' : ' — '}{nada ? (rechazadas > 0 ? T.nadaQueAplicar(cuentas) : cuentas === '' ? '' : T.sinCambios(cuentas)) : `${cuentas}.`}</p>
+          {hojasSinId.length > 0 && <p className="catalogo-aviso" role="alert">{T.sinColumnaId(hojasSinId.map((h) => recortar(h)))}</p>}
           {plan.wouldUpgrade && !nada && hecho === null && <p className="catalogo-aviso">{S.catalogo.mejoraTexto(__LILA_VERSION__)}</p>}
           {!nada && rechazadas > 0 && hecho === null && <p className="catalogo-aviso">{T.parcial}</p>}
           {verCrearConIds && (
@@ -319,8 +329,11 @@ export function ImportarCatalogo({ documento, tipoInicial, mostrarIds, aplicar, 
           )}
           {plan.ignoredSheets.length > 0 && <p>{T.hojasIgnoradas(plan.ignoredSheets.map((h) => recortar(h)).join(', '))}</p>}
           {plan.ignoredColumns.length > 0 && <p>{T.columnasIgnoradas(plan.ignoredColumns.map((c) => `${recortar(c.sheet)} › ${recortar(c.column)}`).join(', '))}</p>}
-          {plan.companionEdits.length > 0 && <p>{T.companeras(plan.companionEdits.slice(0, 20).map((c) => T.donde(recortar(c.sheet), c.row) + ` (${recortar(c.column)})`).join('; ')
-            + (plan.companionEdits.length > 20 ? `; ${S.tablas.yMas(plan.companionEdits.length - 20)}` : ''))}</p>}
+          {[{ texto: T.companeras, celdas: plan.companionEdits.filter((c) => !c.column.startsWith('attachment.')) },
+            { texto: T.adjuntos, celdas: plan.companionEdits.filter((c) => c.column.startsWith('attachment.')) }]
+            .filter((g) => g.celdas.length > 0)
+            .map((g) => <p key={g.texto('')}>{g.texto(g.celdas.slice(0, 20).map((c) => T.donde(recortar(c.sheet), c.row) + ` (${recortar(c.column)})`).join('; ')
+              + (g.celdas.length > 20 ? `; ${S.tablas.yMas(g.celdas.length - 20)}` : ''))}</p>)}
           {hecho !== null && <p className="importado" role="status">{T.resumen(hecho.resultado.change.updated.length, hecho.resultado.change.created.length, hecho.rechazadas)}</p>}
           {lineas.length > 0 && <DataTable<Linea>
             id="importar-catalogo"

@@ -2409,6 +2409,9 @@ export const es: Strings = {
       hojasIgnoradas: (hojas: string): string => `Hojas que no se leen: ${hojas}.`,
       columnasIgnoradas: (columnas: string): string => `Columnas ignoradas: ${columnas}.`,
       companeras: (celdas: string): string => `Los cambios en las columnas de nombre se ignoran; edita la columna del id: ${celdas}.`,
+      adjuntos: (celdas: string): string => `Los cambios en las columnas del adjunto se ignoran: una importación nunca cambia un adjunto: ${celdas}.`,
+      sinColumnaId: (hojas: readonly string[]): string =>
+        `${hojas.length === 1 ? 'La hoja' : 'Las hojas'} ${hojas.map((h) => `«${h}»`).join(', ')} no ${hojas.length === 1 ? 'tiene' : 'tienen'} columna «id», así que sus filas no se pueden emparejar con el catálogo. Activa Ajustes → Avanzado, vuelve a exportar la tabla (así incluye las columnas de id) e importa ese archivo.`,
       caducado: 'El catálogo cambió después de leer el archivo: impórtalo de nuevo para aplicarlo.',
       resumen: (actualizados: number, creados: number, noImportadas: number): string => {
         const objetos = actualizados > 0 && creados > 0 ? `${actualizados} ${actualizados === 1 ? 'objeto actualizado' : 'objetos actualizados'}, ${creados} ${creados === 1 ? 'creado' : 'creados'}`

@@ -4176,6 +4176,34 @@ it('a catalog import from the tables view is one catalog change: File → Undo c
   expect(guardado.catalog!.map((o) => o.name)).toEqual(['Receptionist']);
 });
 
+it('a catalog import whose catalog changed under the preview is refused by the app: nothing applied, «import it again» (#825)', async () => {
+  const doc = hotelTables();
+  await abrirDocumento(doc);
+  const guardar = async (): Promise<ProjectDocument> => { await click(T.app.guardar); return vi.mocked(session.saveProject).mock.calls.at(-1)![0]; };
+  const antes = (await guardar()).catalog;
+  await act(async () => { botonTablas().click(); });
+  await vistaTablasLista();
+  const unidad = catalogTable(doc, 'unit');
+  const importar = await importarEnTablas('units.xlsx', catalogTableWorkbook([
+    { type: 'unit', columns: unidad.columns, rows: [...unidad.rows, unidad.columns.map((c) => (c === 'name' ? 'Housekeeping' : null))] },
+  ]).bytes);
+  expect(importar.textContent).toContain('1 to create');
+  // The catalog changes underneath, through the same handle the pickers use.
+  const creado = await enCatalogo((c) => c.crear('role', 'Night porter'));
+  await creado.resultado;
+  await act(async () => { [...importar.querySelectorAll('button')].find((b) => b.textContent === T.tablas.importacion.aplicar)!.click(); });
+  await vi.waitFor(() => { expect(importar.querySelector('[role="alert"]')?.textContent).toBe(T.tablas.importacion.caducado); });
+  await act(async () => { [...importar.querySelectorAll('button')].find((b) => b.textContent === T.tablas.importacion.cancelar)!.click(); });
+  await act(async () => { vistaTablas()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); });
+  const catalogo = (await guardar()).catalog!;
+  expect(catalogo.filter((o) => o.name === 'Housekeeping')).toEqual([]);
+  expect(catalogo.filter((o) => o.name === 'Night porter')).toHaveLength(1);
+  expect(catalogo).toHaveLength(doc.catalog!.length + 1);
+  // The one undo entry is the panel's create, not an import.
+  await act(async () => { botonDeshacerCatalogo().click(); });
+  expect((await guardar()).catalog).toEqual(antes);
+});
+
 // ---------- textual view: File menu, ⌘K, native menu, from Tables, read-only (#826) ----------
 
 const vistaTexto = () => container.querySelector<HTMLDialogElement>('dialog.texto');

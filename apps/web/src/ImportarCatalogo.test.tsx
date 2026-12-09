@@ -298,7 +298,8 @@ describe('the catalog import (#825)', () => {
     const { importar } = await montar(doc);
     await abrirImportar();
     await elegir('docs.xlsx', libro(doc, (poner) => { poner('document', REG_CARD, { 'attachment.name': 'Other.pdf', 'attachment.size': 99 }); }));
-    expect(dialogo()!.textContent).toContain(I.companeras('document, row 2 (attachment.name); document, row 2 (attachment.size)'));
+    expect(dialogo()!.textContent).toContain(I.adjuntos('document, row 2 (attachment.name); document, row 2 (attachment.size)'));
+    expect(dialogo()!.textContent).not.toContain(I.companeras('').slice(0, 30));
     expect(estado()).toContain('Nothing to change');
     expect(importar).not.toHaveBeenCalled();
   });
@@ -342,6 +343,34 @@ describe('the catalog import (#825)', () => {
     await elegir('edited.xlsx', libro(editado, (poner) => { poner('unit', null, { name: 'Housekeeping' }); }));
     await pulsar(I.aplicar);
     expect(app.doc.catalog!.filter((o) => o.name === 'Housekeeping')).toHaveLength(1);
+  });
+
+  it('an export made with Advanced off (no id column): one notice naming the sheet, no header row as an object, Apply disabled; sheets with ids are planned beside it', async () => {
+    const { document: doc } = hotel();
+    const sinIds = (type: (typeof CATALOG_TYPES)[number]) => {
+      const t = catalogTable(doc, type);
+      const quedan = t.columns.map((c, i) => [c, i] as const).filter(([c]) => c !== 'id' && !/Ref$/.test(c));
+      return { type, columns: quedan.map(([c]) => c), rows: t.rows.map((r) => quedan.map(([, i]) => r[i] ?? null)) };
+    };
+    const { importar } = await montar(doc);
+    await abrirImportar();
+    await elegir('Hotel Roles.xlsx', catalogTableWorkbook([sinIds('role')]).bytes);
+    expect(dialogo()!.querySelector('[role="alert"]')!.textContent).toBe(I.sinColumnaId(['role']));
+    expect(I.sinColumnaId(['role'])).toBe('The sheet "role" has no "id" column, so its rows cannot be matched to the catalog. Turn on Settings → Advanced, export the table again (the id columns are then included) and import that file.');
+    expect(dialogo()!.querySelector('table')).toBeNull();
+    expect(estado()).not.toContain('every row with a change was refused');
+    expect(estado()).not.toContain('not imported');
+    expect(boton(I.nadaQueCambiar)!.disabled).toBe(true);
+    // With a sheet that has its ids: that one is planned as usual, the notice stays beside it.
+    const unidades = catalogTable(doc, 'unit');
+    await elegir('mixed.xlsx', catalogTableWorkbook([sinIds('role'), sinIds('system'),
+      { type: 'unit', columns: unidades.columns, rows: unidades.rows.map((r) => (r[0] === FINANCE ? r.map((c, i) => (unidades.columns[i] === 'description' ? 'Accounts' : c)) : r)) }]).bytes);
+    expect(dialogo()!.querySelector('[role="alert"]')!.textContent).toBe(I.sinColumnaId(['role', 'system']));
+    expect(estado()).toContain('1 to update, 3 unchanged.');
+    expect(lineas()).toEqual(['unit, row 5 | Update | Unit Finance | Description: @finance; back office → Accounts']);
+    await pulsar(I.aplicar);
+    expect(dialogo()!.textContent).toContain('1 object updated.');
+    expect(importar).toHaveBeenCalledTimes(1);
   });
 
   it('a file that is not a workbook, and one over the size limit, say so', async () => {
