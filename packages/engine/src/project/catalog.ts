@@ -44,7 +44,7 @@ export interface CatalogObject {
 
 /** The known fields of each type, in the order a writer puts them (RM-01 § 2.1, § 2.2). */
 const ENVELOPE = ['type', 'id', 'name', 'description', 'revision', 'attributes'] as const;
-const TYPE_FIELDS: Readonly<Record<KnownCatalogType, readonly string[]>> = {
+export const TYPE_FIELDS: Readonly<Record<KnownCatalogType, readonly string[]>> = {
   role: ['unitRef'],
   unit: ['parentRef'],
   system: ['ownerRef', 'url'],

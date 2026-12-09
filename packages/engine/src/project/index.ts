@@ -42,6 +42,8 @@ export {
   updateCatalogObject,
 } from './catalog-ops.js';
 export type { CatalogChange, CatalogErrorCode, CatalogFields, CatalogOperationResult, CatalogProblem } from './catalog-ops.js';
+export { CATALOG_TABLE_COLUMNS, catalogCsv, catalogTable, catalogTableCsv, catalogTableWorkbook, catalogWorkbook } from './catalog-table.js';
+export type { CatalogTable, CatalogTableInput, CatalogTableReport, TableColumn, TableColumnKind, TableExportReport } from './catalog-table.js';
 export { raciView, raciViewCsv, raciViewWorkbook, roleAssignments, unitsUnder, unitTree } from './raci-view.js';
 export type { RaciView, RaciViewOptions, RaciViewProcess, RaciViewRole, RoleAssignments, UnitNode } from './raci-view.js';
 export { isCurrentRun, storedRun, withStoredRun } from './runs.js';
