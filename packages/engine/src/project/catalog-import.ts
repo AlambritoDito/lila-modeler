@@ -28,7 +28,6 @@ import {
   editedCatalogObject,
   freshIdAmong,
   newCatalogObject,
-  parentCycleProblem,
   referenceProblem,
   type CatalogChange,
   type CatalogFields,
@@ -194,6 +193,27 @@ function refusalOf(row: PlannedRow, problem: CatalogProblem, message: string): R
   }
 }
 
+/** The ids of the units that are on a `parentRef` cycle. Each unit is walked once. */
+function unitsOnCycles(catalog: Iterable<CatalogObject>): Set<string> {
+  const parents = new Map<string, string | undefined>();
+  for (const o of catalog) if (o.type === 'unit') parents.set(o.id, typeof o['parentRef'] === 'string' ? o['parentRef'] : undefined);
+  const looping = new Set<string>();
+  const done = new Set<string>();
+  for (const start of parents.keys()) {
+    const path: string[] = [];
+    const onPath = new Set<string>();
+    let at: string | undefined = start;
+    while (at !== undefined && parents.has(at) && !done.has(at) && !onPath.has(at)) {
+      path.push(at);
+      onPath.add(at);
+      at = parents.get(at);
+    }
+    if (at !== undefined && onPath.has(at)) for (const id of path.slice(path.indexOf(at))) looping.add(id);
+    for (const id of path) done.add(id);
+  }
+  return looping;
+}
+
 /** The batch, with what happened to each row (`outcomes[i]` for `rows[i]`). */
 function runBatch(document: ProjectDocument, rows: readonly PlannedRow[]): { document: ProjectDocument; change: CatalogChange; outcomes: Outcome[] } {
   const catalog = document.catalog ?? [];
@@ -261,32 +281,64 @@ function runBatch(document: ProjectDocument, rows: readonly PlannedRow[]): { doc
     }
   }
 
-  // References at the end, against the catalog the batch produces; refusing a row re-checks the rest.
+  // References at the end, against the catalog the batch produces; refusing a row re-checks the
+  // rows that point at it, round by round. `result` is kept up to date, never rebuilt: a chain of
+  // rows that fall one after another costs one step each, not one pass over everything (#822).
+  const result = new Map(byKey);
+  for (const s of staged) result.set(catalogKey(s.after), s.after);
+  /** The types holding each id, in catalog order: what `referenceProblem` reads for `found`. */
+  const typesOf = new Map<string, string[]>();
+  const listed = <K, V>(map: Map<K, V[]>, key: K, value: V): void => {
+    const list = map.get(key);
+    if (list === undefined) map.set(key, [value]);
+    else list.push(value);
+  };
+  for (const o of result.values()) listed(typesOf, o.id, o.type);
+  const dependents = new Map<string, Staged[]>();
+  for (const s of staged) for (const a of s.added) listed(dependents, a.id, s);
+  const live = new Set(staged);
+  const lacking = (s: Staged): Staged['added'][number] | undefined => s.added.find((a) => !result.has(`${a.type}/${a.id}`));
+  /** Takes the refused rows out of `result`; the rows to look at again are those pointing at a create that left. */
+  const drop = (refused: readonly Staged[]): Set<Staged> => {
+    const again = new Set<Staged>();
+    for (const s of refused) {
+      live.delete(s);
+      if (s.before !== undefined) result.set(catalogKey(s.after), s.before);
+      else {
+        result.delete(catalogKey(s.after));
+        for (const d of dependents.get(s.after.id) ?? []) again.add(d);
+      }
+    }
+    return again;
+  };
+  let candidates: Iterable<Staged> = staged;
   for (;;) {
-    const result = new Map(byKey);
-    for (const s of staged) result.set(catalogKey(s.after), s.after);
-    const resulting = [...result.values()];
-    const missing = staged.filter((s) => s.added.some((a) => !result.has(`${a.type}/${a.id}`)));
+    const missing = [...candidates].filter((s) => live.has(s) && lacking(s) !== undefined);
     for (const s of missing) {
-      const a = s.added.find((ref) => !result.has(`${ref.type}/${ref.id}`))!;
-      const problem = referenceProblem(resulting, a.type, a.field, a.id)!;
+      const a = lacking(s)!;
+      const holders = (typesOf.get(a.id) ?? []).flatMap((type) => result.get(`${type}/${a.id}`) ?? []);
+      const problem = referenceProblem(holders, a.type, a.field, a.id)!;
       outcomes[s.index] = refusalOf(rows[s.index]!, problem, new CatalogError(problem).message);
     }
-    if (missing.length === 0) {
-      // A new parent may not be the unit itself or one under it (#746), in the catalog as it would be.
-      const cycles = staged.flatMap((s) => {
-        const parent = s.after.type === 'unit' ? s.after['parentRef'] : undefined;
-        if (typeof parent !== 'string' || parent === s.before?.['parentRef']) return [];
-        const problem = parentCycleProblem(resulting, s.after.id, parent);
-        return problem === null ? [] : [{ s, problem }];
-      });
-      for (const { s, problem } of cycles) outcomes[s.index] = refusalOf(rows[s.index]!, problem, new CatalogError(problem).message);
-      if (cycles.length === 0) break;
-      staged = staged.filter((s) => !cycles.some((c) => c.s === s));
+    if (missing.length > 0) {
+      candidates = drop(missing);
       continue;
     }
-    staged = staged.filter((s) => !missing.includes(s));
+    // A new parent may not be the unit itself or one under it (#746), in the catalog as it would
+    // be: with its new parent, such a unit is on a cycle, and one walk finds every unit on one.
+    const looping = unitsOnCycles(result.values());
+    const cycles = [...live].filter((s) => {
+      const parent = s.after.type === 'unit' ? s.after['parentRef'] : undefined;
+      return typeof parent === 'string' && parent !== s.before?.['parentRef'] && looping.has(s.after.id);
+    });
+    for (const s of cycles) {
+      const problem: CatalogProblem = { reason: 'parent-cycle', id: s.after.id, parentRef: s.after['parentRef'] as string };
+      outcomes[s.index] = refusalOf(rows[s.index]!, problem, new CatalogError(problem).message);
+    }
+    if (cycles.length === 0) break;
+    candidates = drop(cycles);
   }
+  staged = staged.filter((s) => live.has(s));
 
   if (staged.length === 0) return { document, change: changeOf(document, document, {}), outcomes };
   for (const s of staged) outcomes[s.index] = 'applied';

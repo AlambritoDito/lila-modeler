@@ -588,5 +588,13 @@ describe('a deep chain of new units (QA of #836, fourth pass)', () => {
     const closed = planCatalogImport(document, rows(true), { format: 'csv', type: 'unit', createWithIds: true });
     expect(closed.refused.length).toBe(3000);
     expect(closed.refused.every((r) => r.reason === 'parent-cycle')).toBe(true);
+    // Many units under one, and a chain that falls row by row from a missing first parent.
+    const sheet = (parent: (i: number) => string): ReadSheet[] => [{ name: 'unit', rows: [['id', 'name', 'parentRef'], ...Array.from({ length: 10000 }, (_, i) => [`unit-wide${i}`, `W${i}`, parent(i)])] }];
+    const again = performance.now();
+    expect(planCatalogImport(document, sheet(() => OPERATIONS), { format: 'csv', type: 'unit', createWithIds: true }).refused).toEqual([]);
+    const fallen = planCatalogImport(document, sheet((i) => (i === 0 ? 'unit-nowhere' : `unit-wide${i - 1}`)), { format: 'csv', type: 'unit', createWithIds: true });
+    expect(fallen.refused.length).toBe(10000);
+    expect(fallen.refused.every((r) => r.reason === 'no-reference')).toBe(true);
+    expect(performance.now() - again).toBeLessThan(20000);
   }, 60000);
 });
