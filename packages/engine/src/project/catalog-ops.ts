@@ -232,7 +232,16 @@ export function referenceProblem(catalog: readonly CatalogObject[], type: string
  * @internal
  */
 export function parentCycleProblem(catalog: readonly CatalogObject[], id: string, parentRef: string): CatalogProblem | null {
-  return unitsUnder(catalog, id).includes(parentRef) ? { reason: 'parent-cycle', id, parentRef } : null;
+  // Walks up from `parentRef`: it is `id` or under it exactly when `id` is met on the way. One pass
+  // over the catalog per call, where listing everything under `id` was quadratic on a deep chain (#822).
+  const parents = new Map<string, string | undefined>();
+  for (const o of catalog) if (o.type === 'unit' && !parents.has(o.id)) parents.set(o.id, typeof o.parentRef === 'string' ? o.parentRef : undefined);
+  const seen = new Set<string>();
+  for (let at: string | undefined = parentRef; at !== undefined && !seen.has(at); at = parents.get(at)) {
+    if (at === id) return { reason: 'parent-cycle', id, parentRef };
+    seen.add(at);
+  }
+  return null;
 }
 
 /**

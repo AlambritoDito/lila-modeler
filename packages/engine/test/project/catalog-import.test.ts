@@ -572,3 +572,21 @@ describe('the public helpers', () => {
     expect(entry.parseCatalogCell('boolean', 'TRUE', { format: 'csv', key: 'head' })).toEqual({ reason: 'invalid', message: '"head" is a boolean column, which this build cannot import yet.' });
   });
 });
+
+describe('a deep chain of new units (QA of #836, fourth pass)', () => {
+  test('3,000 units, each the parent of the next, plan and apply in linear passes; closing the chain is still a cycle', () => {
+    const document = hotelTables();
+    const rows = (close: boolean): ReadSheet[] => [{
+      name: 'unit',
+      rows: [['id', 'name', 'parentRef'], ...Array.from({ length: 3000 }, (_, i) => [`unit-chain${i}`, `C${i}`, i === 0 ? (close ? 'unit-chain2999' : OPERATIONS) : `unit-chain${i - 1}`])],
+    }];
+    const started = performance.now();
+    const plan = planCatalogImport(document, rows(false), { format: 'csv', type: 'unit', createWithIds: true });
+    expect(plan.refused).toEqual([]);
+    expect(applyCatalogBatch(document, plan.rows).applied).toBe(3000);
+    expect(performance.now() - started).toBeLessThan(20000);
+    const closed = planCatalogImport(document, rows(true), { format: 'csv', type: 'unit', createWithIds: true });
+    expect(closed.refused.length).toBe(3000);
+    expect(closed.refused.every((r) => r.reason === 'parent-cycle')).toBe(true);
+  }, 60000);
+});
