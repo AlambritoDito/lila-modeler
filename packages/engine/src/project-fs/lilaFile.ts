@@ -11,7 +11,7 @@
 import { link, open, readFile, rename, stat, unlink, utimes, writeFile } from 'node:fs/promises';
 import { basename } from 'node:path';
 import { ARCHIVE_BYTES, decodeLilaArchive, encodeLila, ProjectFormatError, readLilaPreserved } from '../project/index.js';
-import type { CatalogErrorCode, DecodedLila, LilaPreserved, ProjectDocument, ProjectErrorCode, ProjectProblem } from '../project/index.js';
+import type { CatalogErrorCode, DecodedLila, LilaPreserved, MapErrorCode, ProjectDocument, ProjectErrorCode, ProjectProblem } from '../project/index.js';
 import {
   assertNotAnotherProject,
   assertPathsUnchanged,
@@ -76,6 +76,15 @@ export const CATALOG_CODES: Readonly<Record<CatalogErrorCode, string | null>> = 
   'LILA-REVISION': 'E-REVISION',
   'LILA-NO-OBJECT': null,
   'LILA-CATALOG': null,
+};
+
+/** The public code of a refused map operation (RM-02 § 7.3, § 7.4), explicit like `CATALOG_CODES`. */
+export const MAP_CODES: Readonly<Record<MapErrorCode, string | null>> = {
+  'LILA-PROCESS-IN-USE': 'E-PROCESO-EN-USO',
+  'LILA-MAP-IN-USE': 'E-MAPA-EN-USO',
+  'LILA-REVISION': 'E-REVISION',
+  'LILA-NO-MAP': null,
+  'LILA-MAP-INVALID': null,
 };
 
 /**

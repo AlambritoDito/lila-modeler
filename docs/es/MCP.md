@@ -161,9 +161,9 @@ mismo pipeline (`loadResolvedScenario`, `validateScenario`, `writeJsonAtomic`).
 - **`rename_process({ project, process, name, dryRun?, locale? })`** (#634) — renombra un proceso de
   un `.lila`; su slug no cambia. Devuelve `{ file, dryRun, written, process, before, after,
   summary, notes }`.
-- **`delete_process({ project, process, dryRun?, locale? })`** (#634) — borra un proceso con sus
-  escenarios y sus corridas guardadas. Devuelve `{ file, dryRun, written, process, name,
-  removedScenarios, removedRuns, slugs, summary, notes }`.
+- **`delete_process({ project, process, removeReferences?, dryRun?, locale? })`** (#634) — borra un
+  proceso con sus escenarios y sus corridas guardadas. Devuelve `{ file, dryRun, written, process,
+  name, removedScenarios, removedRuns, slugs, detached, summary, notes }`.
 - **`rename_scenario({ project, process?, scenario, name, dryRun?, locale? })`** (#634) — renombra un
   escenario; su archivo no cambia. Devuelve `{ file, dryRun, written, process, entry, before,
   after, revision, summary, notes }`.
@@ -375,7 +375,12 @@ guardó el archivo; `summary` dice en una línea lo que pasó.
   `tns:Process_B`): el rechazo lista esas actividades como `slug/idElemento (nombre)`; apúntalas a
   otro lado, o quítales el destino, con el `setCalledProcess` de `edit_process`. Si queda un
   solo proceso, el proyecto se escribe como un archivo de versión 1, donde ese proceso toma el
-  nombre y el slug del proyecto: `notes` lo dice y `slugs` lista lo que queda.
+  nombre y el slug del proyecto: `notes` lo dice y `slugs` lista lo que queda. Un proceso al que
+  apuntan nodos de un mapa (RM-02 § 7.3) se rechaza con `E-PROCESO-EN-USO` y esos nodos como
+  `<id de mapa>/<id de nodo>`, salvo con `removeReferences: true`: entonces esos nodos pasan a ser
+  marcadores con el nombre del proceso en la misma escritura, listados en `detached` (`[]` si no hay
+  ninguno). `removeReferences` no anula el rechazo por actividades de llamada. Si ningún mapa apunta
+  al proceso, el resultado (con `detached: []`) y cada entrada de `maps/` quedan como antes.
 - **`rename_scenario`** cambia el `"name"` del escenario; su entrada (`<nombre>.scenario.json`) no
   cambia. Su revisión sube, y también las de los escenarios que heredan de él, como en la app, así
   que sus corridas guardadas quedan obsoletas. Un nombre por el que ya se encuentra otro escenario
@@ -998,7 +1003,7 @@ completo en un archivo, como `saveTo` (las tools responden con un resumen salvo 
 | `get_process_bpmn` | `lila process export-bpmn` | |
 | `put_process_bpmn` | `lila process import` | `mode: "replace"` es `--replace`. |
 | `rename_process` | `lila process rename` | `dryRun` es `--dry-run`. |
-| `delete_process` | `lila process delete` | `dryRun` es `--dry-run`. |
+| `delete_process` | `lila process delete` | `dryRun` es `--dry-run`, `removeReferences` es `--remove-references`. |
 | `rename_scenario` | `lila scenario rename` | `dryRun` es `--dry-run`. |
 | `delete_scenario` | `lila scenario delete` | `dryRun` es `--dry-run`. |
 | `list_catalog` | `lila catalog list` | |

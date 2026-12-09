@@ -462,13 +462,26 @@ export function registerAgentTools(
         'call activity of another process names in its `calledElement` (the refusal lists them as ' +
         '`slug/elementId (name)`). Down to one process, the project is written as a version 1 archive ' +
         'and its process takes the project\'s name (`notes` says so; `slugs` lists what is left). ' +
+        'A process that nodes of a map target is refused with E-PROCESO-EN-USO and those nodes as ' +
+        '`mapId/nodeId`, unless `removeReferences: true`: then they become placeholders named after the ' +
+        'process in the same write, listed in `detached`. `removeReferences` does not override the ' +
+        'call-activity refusal. ' +
         'Atomic and locked like every write; `dryRun` writes nothing. Like `lila process delete`.',
-      inputSchema: z.object({ project: projectSchema, process: slugSchema, dryRun: dryRunSchema, locale: localeSchema }),
+      inputSchema: z.object({
+        project: projectSchema,
+        process: slugSchema,
+        removeReferences: z
+          .boolean()
+          .optional()
+          .describe('Delete it even when map nodes target it: they become placeholders named after it. Not for call activities.'),
+        dryRun: dryRunSchema,
+        locale: localeSchema,
+      }),
       annotations: { destructiveHint: true },
     },
-    async ({ project, process, dryRun, locale }): Promise<CallToolResult> => {
+    async ({ project, process, removeReferences, dryRun, locale }): Promise<CallToolResult> => {
       try {
-        return textResult(await deleteLilaProcess({ file: project, process, dryRun, locale: localeOf(locale) }));
+        return textResult(await deleteLilaProcess({ file: project, process, removeReferences, dryRun, locale: localeOf(locale) }));
       } catch (error) {
         return failure('delete_process', error);
       }

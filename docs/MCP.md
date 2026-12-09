@@ -114,9 +114,9 @@ JSON Schema as resources, and the guide's flow as the prompt `interview-to-proce
   laidOut, summary, scenarioRemovals, notes, warnings, slugs }`.
 - **`rename_process({ project, process, name, dryRun?, locale? })`** renames a process of a
   `.lila`; its slug stays. Returns `{ file, dryRun, written, process, before, after, summary, notes }`.
-- **`delete_process({ project, process, dryRun?, locale? })`** deletes a process with its scenarios
-  and saved runs. Returns `{ file, dryRun, written, process, name, removedScenarios, removedRuns,
-  slugs, summary, notes }`.
+- **`delete_process({ project, process, removeReferences?, dryRun?, locale? })`** deletes a process
+  with its scenarios and saved runs. Returns `{ file, dryRun, written, process, name,
+  removedScenarios, removedRuns, slugs, detached, summary, notes }`.
 - **`rename_scenario({ project, process?, scenario, name, dryRun?, locale? })`** renames a scenario;
   its file stays. Returns `{ file, dryRun, written, process, entry, before, after, revision,
   summary, notes }`.
@@ -343,7 +343,12 @@ the file was saved; `summary` says what happened in one line.
   `tns:Process_B`): the refusal lists those call activities as `slug/elementId (name)`; point them
   elsewhere, or clear them, with `edit_process`'s `setCalledProcess`. Down to one
   process, the project is written as a version 1 archive, where that process takes the project's
-  name and slug: `notes` says so and `slugs` lists what is left.
+  name and slug: `notes` says so and `slugs` lists what is left. A process that nodes of a map
+  target (RM-02 § 7.3) is refused with `E-PROCESO-EN-USO` and those nodes as `<map id>/<node id>`,
+  unless `removeReferences: true`: then those nodes become placeholders named after the process in
+  the same write, listed in `detached` (`[]` when none). `removeReferences` does not override the
+  call-activity refusal. When no map targets the process, the result (with `detached: []`) and every
+  `maps/` entry are as before.
 - **`rename_scenario`** sets the scenario's `"name"`; its entry (`<name>.scenario.json`) stays. Its
   revision goes up, and so do those of the scenarios that extend it, as in the app, so their saved
   runs go stale. A name that another scenario of the process already answers to (its `"name"`, or
@@ -975,7 +980,7 @@ answer with a summary unless `detail: "full"`).
 | `get_process_bpmn` | `lila process export-bpmn` | |
 | `put_process_bpmn` | `lila process import` | `mode: "replace"` is `--replace`. |
 | `rename_process` | `lila process rename` | `dryRun` is `--dry-run`. |
-| `delete_process` | `lila process delete` | `dryRun` is `--dry-run`. |
+| `delete_process` | `lila process delete` | `dryRun` is `--dry-run`, `removeReferences` is `--remove-references`. |
 | `rename_scenario` | `lila scenario rename` | `dryRun` is `--dry-run`. |
 | `delete_scenario` | `lila scenario delete` | `dryRun` is `--dry-run`. |
 | `list_catalog` | `lila catalog list` | |

@@ -432,7 +432,12 @@ Ordenar un `.lila` — las tools MCP `rename_process`, `delete_process`, `rename
 - `lila process delete <proyecto.lila> <slug>` borra un proceso con sus escenarios y sus corridas
   guardadas. El último proceso, o uno que una actividad de llamada de otro proceso nombra en su
   `calledElement`, sale con `1` (el rechazo lista esas actividades). Si queda un solo proceso, el
-  proyecto se escribe como un archivo de versión 1.
+  proyecto se escribe como un archivo de versión 1. Un proceso al que apuntan nodos de un mapa
+  (RM-02 § 7.3) sale con `1` con `E-PROCESO-EN-USO` y esos nodos como `<id de mapa>/<id de nodo>`,
+  y una pista que nombra `--remove-references`; con `--remove-references` el proceso se borra y esos
+  nodos pasan a ser marcadores con su nombre, en la misma escritura (`detached` en `--json`). Nunca
+  anula el rechazo por actividades de llamada. Si ningún mapa apunta al proceso, la salida y cada
+  entrada de `maps/` quedan como antes.
 - `lila scenario rename <proyecto.lila> <escenario> --name <nombre>` renombra un escenario; su
   archivo no cambia, y sube su revisión y la de los escenarios que heredan de él. Un nombre por el
   que ya se encuentra otro escenario del proceso sale con `1`.

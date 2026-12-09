@@ -8,10 +8,24 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { createHash } from 'node:crypto';
+
+import { strToU8, unzipSync, zipSync } from 'fflate';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 import { main } from '../../src/cli.js';
-import { decodeLila, encodeLila, processesOf, processIds, type ProcessDocument, type ProjectDocument } from '../../src/project/index.js';
+import {
+  decodeLila,
+  decodeLilaArchive,
+  encodeLila,
+  lintMaps,
+  mapOf,
+  processesOf,
+  processIds,
+  withMaps,
+  type ProcessDocument,
+  type ProjectDocument,
+} from '../../src/project/index.js';
 import {
   deleteLilaProcess,
   deleteLilaScenario,
@@ -20,6 +34,7 @@ import {
   renameLilaScenario,
 } from '../../src/project-fs/index.js';
 import { EXAMPLE_LILA, pedidoWithRuns } from './export-fixture.js';
+import { BACK_OFFICE_MAP, BACK_OFFICE_MAP_ENTRY, HOTEL_MAP_ENTRY, HOTEL_MAP_ID, hotelWithMaps } from '../project/fixtures/maps-hotel.js';
 
 let scratch: string;
 let out: string[];
@@ -317,5 +332,105 @@ describe('lila process|scenario rename|delete', () => {
     expect(await main(['scenario', 'remove', file, 'as-is'])).toBe(1);
     expect(out.at(-1)).toMatch(/rename, delete/);
     expect(readFileSync(file).equals(bytes)).toBe(true);
+  });
+});
+
+/* RM-02 § 7.3 (#778): a process that map nodes target, on the Hotel fixture of #775. */
+describe('deleteLilaProcess and maps', () => {
+  const sha = (bytes: Uint8Array | string): string => createHash('sha256').update(bytes).digest('hex');
+  const CALLER_TEXT =
+    'process billing is the target of call activities in other processes: check-in/Call_Bill (Bill the stay), check-out/Call_Bill (Bill the stay). Point them at another process first. Nothing was written.';
+  /** The shape of the result on the base branch, before #778, plus `detached` after `slugs`. */
+  const KEYS = ['file', 'dryRun', 'written', 'process', 'name', 'removedScenarios', 'removedRuns', 'slugs', 'detached', 'summary', 'notes'];
+
+  function put(name: string, bytes: Uint8Array): string {
+    const file = join(scratch, name);
+    writeFileSync(file, bytes);
+    return file;
+  }
+  const entries = (file: string): Record<string, Uint8Array> => unzipSync(new Uint8Array(readFileSync(file)));
+
+  /** Hotel with node-ch3ck1n00001 and link-1n2out000001 removed (written canonically): no map targets check-in. */
+  function withoutCheckIn(extra: Record<string, string> = {}): Uint8Array {
+    const { document, preserved } = decodeLilaArchive(hotelWithMaps());
+    const hotel = mapOf(document, HOTEL_MAP_ID);
+    const trimmed = { ...hotel, nodes: hotel.nodes.filter((n) => n.id !== 'node-ch3ck1n00001'), links: [] };
+    const files = unzipSync(encodeLila(withMaps(document, (document.maps ?? []).map((m) => (m === hotel ? trimmed : m))), preserved));
+    for (const [name, text] of Object.entries(extra)) files[name] = strToU8(text);
+    return zipSync(files);
+  }
+
+  test('check-out is refused with E-PROCESO-EN-USO and its use; nothing written', async () => {
+    const file = put('hotel.lila', hotelWithMaps());
+    const before = sha(readFileSync(file));
+    const error = await deleteLilaProcess({ file, process: 'check-out' }).catch((e: unknown) => e as Error & { code?: string; uses?: string[] });
+    expect(error.code).toBe('E-PROCESO-EN-USO');
+    expect(error.uses).toEqual(['map-h0t3lm4pr00t/node-ch3ck0ut0001']);
+    expect(error.message).toMatch(/^E-PROCESO-EN-USO: process check-out is shown on maps by 1 node: map-h0t3lm4pr00t\/node-ch3ck0ut0001\./);
+    await expect(deleteLilaProcess({ file, process: 'check-out', locale: 'es' })).rejects.toThrow(/^E-PROCESO-EN-USO: el proceso check-out aparece en mapas/);
+    expect(sha(readFileSync(file))).toBe(before);
+  });
+
+  test('with removeReferences: one write, the node a named placeholder, Back office the same bytes', async () => {
+    const file = put('hotel.lila', hotelWithMaps());
+    const before = sha(readFileSync(file));
+    const dry = await deleteLilaProcess({ file, process: 'check-out', removeReferences: true, dryRun: true });
+    expect(dry).toMatchObject({ written: false, detached: ['map-h0t3lm4pr00t/node-ch3ck0ut0001'], notes: ['1 map node would become a placeholder.'] });
+    expect(sha(readFileSync(file))).toBe(before);
+    const result = await deleteLilaProcess({ file, process: 'check-out', removeReferences: true });
+    expect(result).toMatchObject({ written: true, detached: ['map-h0t3lm4pr00t/node-ch3ck0ut0001'], notes: ['1 map node became a placeholder.'] });
+    const after = entries(file);
+    expect(sha(after[HOTEL_MAP_ENTRY]!)).toBe('f2eeb8b17d1e5a838793d62913244638a0346dfd44ae79ce62206b93fd2315c3');
+    expect(sha(after[BACK_OFFICE_MAP_ENTRY]!)).toBe(sha(BACK_OFFICE_MAP));
+    const { document } = decodeLilaArchive(new Uint8Array(readFileSync(file)));
+    expect(document.formatVersion).toBe(3);
+    expect(processesOf(document).map((p) => [p.slug, p.id])).toEqual([
+      ['check-in', 'process-h1chk1n0a2b3'],
+      ['billing', 'process-h2b1ll1ng4c5'],
+      ['archive', 'process-h4arch1v8f9g'],
+    ]);
+    expect(lintMaps(document)).toEqual([]);
+  });
+
+  test('billing and archive: the caller refusal, uncoded, even with removeReferences', async () => {
+    const file = put('hotel.lila', hotelWithMaps());
+    const before = sha(readFileSync(file));
+    const error = await deleteLilaProcess({ file, process: 'billing', removeReferences: true }).catch((e: unknown) => e as Error & { code?: string });
+    expect(error.message).toBe(CALLER_TEXT);
+    expect(error.code).toBeUndefined();
+    await expect(deleteLilaProcess({ file, process: 'archive', removeReferences: true })).rejects.toThrow(/^process archive is the target of call activities in other processes: billing\//);
+    expect(sha(readFileSync(file))).toBe(before);
+  });
+
+  test('a process no map targets: the shape of today plus detached: [], every maps/ entry the same bytes', async () => {
+    // An excluded map (a newer format) that targets check-in does not block it and is kept (§ 7.3).
+    const newer = '{"formatVersion":2,"id":"map-n3w3r0000001","name":"Newer","revision":1,"nodes":[{"id":"node-x","kind":"process","x":0,"y":0,"width":10,"height":10,"target":{"process":"process-h1chk1n0a2b3"}}],"links":[]}';
+    const file = put('hotel.lila', withoutCheckIn({ 'maps/map-n3w3r0000001.json': newer }));
+    const maps = (): Record<string, string> =>
+      Object.fromEntries(Object.entries(entries(file)).filter(([name]) => name.startsWith('maps/')).map(([name, bytes]) => [name, sha(bytes)]));
+    const before = maps();
+    expect(Object.keys(before)).toHaveLength(3);
+    const result = await deleteLilaProcess({ file, process: 'check-in' });
+    expect(Object.keys(result)).toEqual(KEYS);
+    expect(result).toMatchObject({ written: true, detached: [], notes: [] });
+    expect(maps()).toEqual(before);
+    expect(entries(file)['maps/map-n3w3r0000001.json']).toEqual(strToU8(newer));
+  });
+
+  test('lila process delete: E-PROCESO-EN-USO and the --remove-references hint; then --remove-references --json', async () => {
+    const file = put('hotel-maps.lila', hotelWithMaps());
+    const before = sha(readFileSync(file));
+    expect(await main(['process', 'delete', file, 'check-out'])).toBe(1);
+    expect(out.at(-2)).toMatch(/^lila process: E-PROCESO-EN-USO: process check-out is shown on maps by 1 node: map-h0t3lm4pr00t\/node-ch3ck0ut0001/);
+    expect(out.at(-1)).toMatch(/--remove-references/);
+    expect(sha(readFileSync(file))).toBe(before);
+    expect(await main(['process', 'delete', file, 'check-out', '--remove-references', '--dry-run', '--json'])).toBe(0);
+    expect(JSON.parse(out.at(-1)!)).toMatchObject({ dryRun: true, detached: ['map-h0t3lm4pr00t/node-ch3ck0ut0001'] });
+    expect(sha(readFileSync(file))).toBe(before);
+    out = [];
+    expect(await main(['process', 'delete', file, 'check-out', '--remove-references'])).toBe(0);
+    expect(out.join('\n')).toMatch(/Deleted process "Check-out" \(check-out\)[\s\S]*1 map node became a placeholder\./);
+    expect(sha(entries(file)[HOTEL_MAP_ENTRY]!)).toBe('f2eeb8b17d1e5a838793d62913244638a0346dfd44ae79ce62206b93fd2315c3');
+    expect(await main(['process', 'rename', file, 'billing', '--name', 'x', '--remove-references'])).toBe(1);
   });
 });
