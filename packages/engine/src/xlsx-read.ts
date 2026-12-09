@@ -7,9 +7,10 @@
  * worksheet. No `DOMParser`: the engine runs in Node as well, and the cells of a worksheet are
  * flat enough that a real XML parser would buy nothing but a dependency.
  *
- * What is **not** read, on purpose: styles (a date and a number are the same `<v>` here; the
- * caller that expects a clock time converts the day fraction), formulas (the cached `<v>` is the
- * value, which is what the person saw), merged cells and hidden sheets.
+ * What is **not** read, on purpose: styles beyond telling a date from a number (a date cell is
+ * still its `<v>` number here, listed in `dates`; the caller that expects a clock time converts the
+ * day fraction), formulas (the cached `<v>` is the value, which is what the person saw), merged
+ * cells and hidden sheets.
  */
 
 import { strFromU8, unzipSync } from 'fflate';
@@ -26,6 +27,12 @@ export interface ReadSheet {
   hidden?: boolean;
   /** Cells with a formula but no saved value (`row` 1-based, `column` 0-based): read as empty. */
   uncached?: { row: number; column: number }[];
+  /**
+   * Numeric cells whose number format is a date or a time (`row` 1-based, `column` 0-based), and
+   * `t="d"` cells: read as their value, listed here so a caller can refuse a date where it expects
+   * text (#822). Absent when there is none, and always for a CSV.
+   */
+  dates?: { row: number; column: number }[];
   /** Set for a CSV: its delimiter, which also says how its numbers are written. */
   delimiter?: CsvDelimiter;
 }
@@ -74,7 +81,8 @@ export function decodeXml(text: string): string {
 /** `name="x" r:id="rId1"` → `{ name: 'x', 'r:id': 'rId1' }`, values decoded. */
 function attributes(text: string): Record<string, string> {
   const result: Record<string, string> = {};
-  for (const match of text.matchAll(/([\w:.-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)) {
+  // The lookbehind starts a name only at its first character: a long name with no `=` is one attempt, not one per character.
+  for (const match of text.matchAll(/(?<![\w:.-])([\w:.-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)) {
     result[match[1]!] = decodeXml(match[2] ?? match[3] ?? '');
   }
   return result;
@@ -136,6 +144,47 @@ function cellValue(attrs: Record<string, string>, inner: string, shared: readonl
   }
 }
 
+/** Built-in number formats that are dates or times (ECMA-376 § 18.8.30): 14–22 and 45–47. */
+const DATE_FORMAT_IDS = new Set([14, 15, 16, 17, 18, 19, 20, 21, 22, 45, 46, 47]);
+
+/**
+ * `true` for a custom number format code that shows a date or a time: a `y`, `d`, `h`, `m` or `s`
+ * outside quoted text, `[…]` sections (colours, locales, elapsed time aside) and `\`-escaped
+ * characters. `0.###`, `#,##0` and `0.00E+00` are not; `dd/mm/yyyy` and `h:mm` are.
+ */
+function isDateFormatCode(code: string): boolean {
+  // Excel caps a format code at 255 characters; a longer one is hostile, and the cap (with a `[…]`
+  // attempt that stops at the next `[`) keeps these scans linear.
+  const bare = code.slice(0, 255).replace(/"[^"]*"/g, '').replace(/\[[^\][]*\]/g, '').replace(/\\./g, '');
+  return /[ydhms]/i.test(bare.replace(/General/gi, ''));
+}
+
+/**
+ * The indexes of the cell formats (`cellXfs`) of `xl/styles.xml` that show a date or a time: the
+ * `s` attribute of a cell is an index into that list. Empty without a styles part.
+ */
+export function dateStyles(xml: string | undefined): Set<number> {
+  const dates = new Set<number>();
+  if (xml === undefined) return dates;
+  const custom = new Map<number, string>();
+  // Untrusted text: every tag attempt stops at the next `<` or `>`, and the list is cut with
+  // `indexOf`, so an unclosed tag never makes a scan run to the end once per attempt.
+  for (const match of xml.matchAll(/<numFmt\b([^<>]*?)\/?>/g)) {
+    const attrs = attributes(match[1]!);
+    if (attrs['numFmtId'] !== undefined) custom.set(Number(attrs['numFmtId']), attrs['formatCode'] ?? '');
+  }
+  const open = /<cellXfs\b[^<>]*>/.exec(xml);
+  const close = open === null || open[0].endsWith('/>') ? -1 : xml.indexOf('</cellXfs>', open.index);
+  const cellXfs = open === null || close < 0 ? '' : xml.slice(open.index + open[0].length, close);
+  // An `xf` holds no `xf`, so its opening tags are the list.
+  for (const [index, match] of [...cellXfs.matchAll(/<xf\b([^<>]*?)\/?>/g)].entries()) {
+    const id = Number(attributes(match[1]!)['numFmtId'] ?? 0);
+    const code = custom.get(id);
+    if (code !== undefined ? isDateFormatCode(code) : DATE_FORMAT_IDS.has(id)) dates.add(index);
+  }
+  return dates;
+}
+
 /**
  * The cells of one worksheet part, dense, with missing cells as `null`. A row or column reference
  * beyond Excel's limits throws `WorkbookReadError` **before** anything is allocated for it: a 1 KB
@@ -146,6 +195,7 @@ export function worksheetRows(
   shared: readonly string[] = [],
   uncached: { row: number; column: number }[] = [],
   budget: { cells: number } = { cells: 0 },
+  dates?: { readonly styles: ReadonlySet<number>; readonly cells: { row: number; column: number }[] },
 ): ReadCell[][] {
   const rows: ReadCell[][] = [];
   let nextRow = 0;
@@ -169,6 +219,9 @@ export function worksheetRows(
         // An empty cell (only a style, say) takes no room: nothing reads it.
         if (/<f\b/.test(inner)) uncached.push({ row: rowIndex + 1, column });
         continue;
+      }
+      if (dates !== undefined && (cellAttrs['t'] === 'd' || (typeof value === 'number' && dates.styles.has(Number(cellAttrs['s'] ?? 0))))) {
+        dates.cells.push({ row: rowIndex + 1, column });
       }
       budget.cells += Math.max(0, column + 1 - cells.length);
       if (budget.cells > MAX_CELLS) throw new WorkbookReadError('too-large', `more than ${MAX_CELLS} cells`);
@@ -210,6 +263,7 @@ function isReadPart(name: string): boolean {
     name === 'xl/workbook.xml' ||
     name === 'xl/_rels/workbook.xml.rels' ||
     name === 'xl/sharedStrings.xml' ||
+    name === 'xl/styles.xml' ||
     /^xl\/worksheets\/[^/]+\.xml$/.test(name)
   );
 }
@@ -273,6 +327,7 @@ export function readWorkbook(bytes: Uint8Array): ReadSheet[] {
   }
 
   const shared = sharedStrings(text('xl/sharedStrings.xml'));
+  const styles = dateStyles(text('xl/styles.xml'));
   const sheets: ReadSheet[] = [];
   /** One budget for the whole workbook, not per sheet. */
   const budget = { cells: 0 };
@@ -287,8 +342,9 @@ export function readWorkbook(bytes: Uint8Array): ReadSheet[] {
     }
     const xml = text(path);
     const uncached: { row: number; column: number }[] = [];
-    const rows = xml === undefined ? [] : worksheetRows(xml, shared, uncached, budget);
-    sheets.push({ name, rows, ...(uncached.length > 0 ? { uncached } : {}) });
+    const dates: { row: number; column: number }[] = [];
+    const rows = xml === undefined ? [] : worksheetRows(xml, shared, uncached, budget, { styles, cells: dates });
+    sheets.push({ name, rows, ...(uncached.length > 0 ? { uncached } : {}), ...(dates.length > 0 ? { dates } : {}) });
   }
   return sheets;
 }
