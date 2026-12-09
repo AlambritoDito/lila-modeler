@@ -330,3 +330,8 @@ describe('#630: data objects and text annotations of a model laid out without a 
     expect(await layoutMissingDiagram(xml)).toBeUndefined();
   });
 });
+
+test('wrapText: a NaN width fits no two words on a line (a broken dc:Bounds wraps as it always did)', async () => {
+  const { wrapText } = await import('../../src/bpmn/render-svg.js');
+  expect(wrapText('Check the booking', Number.NaN, 12)).toEqual(['Check', 'the', 'booking']);
+});

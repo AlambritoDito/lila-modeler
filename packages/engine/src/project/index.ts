@@ -45,6 +45,14 @@ export {
   withMaps,
 } from './maps.js';
 export type { MapColorToken, MapDocument, MapFaultyItem, MapFields, MapLink, MapNode, MapNodeKind, MapPaletteEntry, MapTarget, MapWaypoint } from './maps.js';
+export { MapError } from './map-error.js';
+export type { MapErrorCode, MapErrorDetails } from './map-error.js';
+export { linkPath, mapGeometry, mapOf, resolveMapTarget, shownName } from './map-geometry.js';
+export type { MapGeometry, MapLinkPath, MapPoint, ResolvedMapTarget } from './map-geometry.js';
+export { renderMapSvg } from './map-render.js';
+export type { RenderMapSvgOptions } from './map-render.js';
+export { mapOutline } from './map-outline.js';
+export type { MapCategory, MapOutlineItem, MapOutlineLink, MapOutlineNode } from './map-outline.js';
 export { asVersion3, formatVersionOf, upgradesToVersion3, withCatalog } from './upgrade.js';
 export { catalogKey, expectedTypeOf, REFERENCE_FIELDS, relationOf, usageIndex } from './usage.js';
 export type { CatalogUse, ObjectUse, ProcessUse, UnresolvedReference, UsageIndex } from './usage.js';
