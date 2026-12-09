@@ -58,6 +58,7 @@ describe('date styles', () => {
     expect(dateStyles(`<cellXfs>${'<xf>'.repeat(200000)}</cellXfs>`).size).toBe(0);
     expect(dateStyles('<xf '.repeat(200000)).size).toBe(0);
     expect(dateStyles('<numFmt '.repeat(200000)).size).toBe(0);
+    expect(dateStyles(`<numFmt numFmtId="200" formatCode="${'['.repeat(200000)}"/><cellXfs><xf numFmtId="200"/></cellXfs>`).size).toBe(0);
     expect([...dateStyles('<cellXfs count="2"><xf numFmtId="0"><alignment/></xf><xf numFmtId="14"/></cellXfs>')]).toEqual([1]);
     expect(performance.now() - started).toBeLessThan(2000);
   });

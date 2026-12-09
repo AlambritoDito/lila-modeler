@@ -152,7 +152,9 @@ const DATE_FORMAT_IDS = new Set([14, 15, 16, 17, 18, 19, 20, 21, 22, 45, 46, 47]
  * characters. `0.###`, `#,##0` and `0.00E+00` are not; `dd/mm/yyyy` and `h:mm` are.
  */
 function isDateFormatCode(code: string): boolean {
-  const bare = code.replace(/"[^"]*"/g, '').replace(/\[[^\]]*\]/g, '').replace(/\\./g, '');
+  // Excel caps a format code at 255 characters; a longer one is hostile, and the cap (with a `[…]`
+  // attempt that stops at the next `[`) keeps these scans linear.
+  const bare = code.slice(0, 255).replace(/"[^"]*"/g, '').replace(/\[[^\][]*\]/g, '').replace(/\\./g, '');
   return /[ydhms]/i.test(bare.replace(/General/gi, ''));
 }
 
