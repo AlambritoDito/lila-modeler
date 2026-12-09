@@ -17,6 +17,7 @@ import { compare } from '@lila-modeler/engine';
 import { CompareView } from './CompareView';
 import { runMetaFrom } from './compareWarnings';
 import { catalogToken, changeToken, defaultElement, defaultScenarios, documentToken, encodeProject, escenariosDelProyecto, MODELO_PROYECTO, newModelXml, nextScenarioRevisions, procesoDelProyecto, projectStore, proyectoDeSuelto, readLila, readProject, repositoryToken, tokenPart, tomarAvisoRecuperacion } from './project';
+import { conIds } from './procesoIds';
 import { adoptReference, applyCatalogBatch, createCatalogObject, formatVersionOf, updateCatalogObject, isCurrentRun, newProcessId, processesOf, processIds, processSlug, storedRun, withProcesses, type CatalogBatchResult, type CatalogObject, type CatalogOperationResult, type KnownCatalogType, type ProcessDocument, type ProcessUse } from '@lila-modeler/engine/project';
 import { confirmUpgrade, type UpgradeQuestion } from './catalogUpgrade';
 import { editedSince, recordCatalogChange, undoCatalogChange, type CatalogUndoEntry } from './catalogUndo';
@@ -597,6 +598,8 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
   function fijarExtras(siguiente: ExtrasRepositorio): void {
     extrasDelRepositorio.current = siguiente;
     setExtras(siguiente);
+    // #788: a document that is (or just became) version 3 holds every process id from now on.
+    if (siguiente.formatVersion === 3) { setProcesos((lista) => conIds(lista, true)); idSinLista.current ??= newProcessId(); }
   }
   /** #93: `catalogToken` of the catalog as last opened or saved: the change token reads no catalog. */
   const [catalogoGuardado, setCatalogoGuardado] = useState(() => catalogToken({}));
@@ -626,10 +629,10 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
   const [escaneos, setEscaneos] = useState<readonly ProcessScan[] | 'pending' | 'unavailable'>('pending');
   const cacheEscaneos = useRef<ScanCache>(new Map());
   /**
-   * #92: the process id of each slug of a version 3 document, for the processes added in this
-   * session: chosen once, so two saves (or a save and an autosave) write the same id.
+   * #788: the process id of the canvas process of a version 3 document with no process list yet (a
+   * one-process project upgraded in this session); every listed process holds its own `id`.
    */
-  const idsDeProceso = useRef(new Map<string, string>());
+  const idSinLista = useRef<string | undefined>(undefined);
   /** #461: the slug of the process a call activity was opened from, for «Back to …». */
   const [origen, setOrigen] = useState<string | null>(null);
   /** #461: a double-click on a call activity that calls nothing here; a notice, not an error. */
@@ -1276,7 +1279,8 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
     // folder) the day it grows it takes a free one, never the folder of a process deleted before
     // (QA of #511).
     const propio = yo !== undefined && (procesos.length > 1 || slugsEnDisco.current.has(yo.slug) || !slugsOcupados().includes(yo.slug));
-    return { ...(yo?.id !== undefined ? { id: yo.id } : {}), slug: propio ? yo.slug : processSlug(yo?.name ?? projectName, slugsOcupados()), name: yo?.name ?? projectName,
+    const id = yo !== undefined ? yo.id : idSinLista.current;
+    return { ...(id !== undefined ? { id } : {}), slug: propio ? yo.slug : processSlug(yo?.name ?? projectName, slugsOcupados()), name: yo?.name ?? projectName,
       model: { id: parsed.ir.id, name: archivo, xml, revision: atRevision },
       scenarios: escenarios, scenarioRevisions, runs };
   }
@@ -1296,12 +1300,8 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
     // #498: every process of the repository, the canvas one read back live. A version 3 document
     // (#92) keeps its process list, and its process ids, even with a single process.
     const v3 = extrasDelRepositorio.current.formatVersion === 3;
-    const conId = (p: ProcessDocument): ProcessDocument => {
-      if (!v3 || p.id !== undefined) return p;
-      const id = idsDeProceso.current.get(p.slug) ?? newProcessId();
-      idsDeProceso.current.set(p.slug, id);
-      return { ...p, id };
-    };
+    // #788: a safety net only: in a version 3 document every process already holds its id.
+    const conId = (p: ProcessDocument): ProcessDocument => (!v3 || p.id !== undefined ? p : { ...p, id: newProcessId() });
     const lista = procesos.length > 0 ? procesos.map((p, i) => (i === activo ? actual : p)) : [actual];
     return {
       doc: procesos.length > 1 || v3 ? withProcesses(doc, lista.map(conId)) : doc,
@@ -1402,7 +1402,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
     // version 3 question still up (the desktop menu can open a project behind it): it is cancelled.
     setDeshacerCatalogo(null);
     if (respuestaMejora.current !== null) responderMejora(false);
-    idsDeProceso.current.clear();
+    idSinLista.current = undefined;
     setSuelto(doc.loose === true);
     setCambioExterno(false); // A notice about the project being left, or the one just reloaded.
     // #92: a `.lila` read with entries this version does not interpret says, once, that the
@@ -1488,6 +1488,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
       await modelador?.comprobar?.(xml);
       const parsed = await parseBpmn(xml);
       const nuevo: ProcessDocument = {
+        ...(extrasDelRepositorio.current.formatVersion === 3 ? { id: newProcessId() } : {}),
         slug: processSlug(nombre, [...lista.map((p) => p.slug), ...slugsOcupados()]), name: nombre,
         model: { id: parsed.ir.id, name: 'model.bpmn', xml, revision: 0 },
         scenarios: defaultScenarios(parsed.ir), scenarioRevisions: {}, runs: [],

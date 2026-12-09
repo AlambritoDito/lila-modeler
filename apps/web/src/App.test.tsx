@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Modelador } from './Modeler';
 import { parseBpmn } from '@lila-modeler/engine/bpmn';
 import { simulate } from '@lila-modeler/engine';
-import { catalogTable, catalogTableWorkbook, decodeLila, decodeLilaArchive, encodeLila, lilaEntryNames, withCatalog } from '@lila-modeler/engine/project';
+import { catalogTable, catalogTableWorkbook, decodeLila, processesOf, decodeLilaArchive, encodeLila, lilaEntryNames, withCatalog } from '@lila-modeler/engine/project';
 import { DesktopStore } from './store/DesktopStore';
 import { encodeProject, newModelXml, readLila, seedModelXml } from './project';
 import type { ProjectDocument, ProjectSessionStore } from './store/ProjectStore';
@@ -85,7 +85,9 @@ const mocks = vi.hoisted(() => ({ gate: vi.fn(), worker: vi.fn(), exportXml: vi.
   // #675: the canvas's in-place rewrite of catalog references, outside its ⌘Z history.
   referencias: vi.fn(),
   // #93: the catalog the shell hands the properties panel, to play the pickers' create, adopt and read.
-  catalogo: undefined as import('./SelectorCatalogo').CatalogoPanel | undefined }));
+  catalogo: undefined as import('./SelectorCatalogo').CatalogoPanel | undefined,
+  // #788: the process list the shell hands the process tabs, its in-memory state read before a save.
+  pestanas: [] as readonly { slug: string; name: string; id?: string }[] }));
 /**
  * The canvas elements the command palette lists (#410), with no box, so the shape palette's
  * drop-target search (which wants a width and a height) still ignores them. Three named shapes,
@@ -138,6 +140,10 @@ vi.mock('./VistaComparar', async (real) => ({ ...(await real<object>()), VistaCo
 vi.mock('./MapasComparados', () => ({ MapasComparados: ({ nombreRef, nombreOtro }: { nombreRef: string; nombreOtro: string }) => <div data-mock="mapas">{nombreRef} vs {nombreOtro}</div> }));
 vi.mock('./PropertiesPanel', async (real) => ({ ...(await real<object>()), PanelPropiedades: ({ catalogo }: { catalogo?: typeof mocks.catalogo }) => { mocks.catalogo = catalogo; return null; } }));
 // Animate (#419 test) mounts the replay controls, which drive a real bpmn-js; not this suite's business.
+vi.mock('./PestanasProcesos', async (real) => {
+  const { PestanasProcesos } = await real<typeof import('./PestanasProcesos')>();
+  return { PestanasProcesos: (props: Parameters<typeof PestanasProcesos>[0]) => { mocks.pestanas = props.procesos; return PestanasProcesos(props); } };
+});
 vi.mock('./replay/Replay', () => ({ Replay: (props: { reproduciendo?: boolean }) => { mocks.replay = props; return <div data-mock="tiempo" data-reproduciendo={String(props.reproduciendo)} />; } }));
 vi.mock('./ScenarioPanel', async (importOriginal) => ({ problemasEscenario: () => mocks.problemas,
   // The rail «+» (#397) goes through the real naming, which is pure.
@@ -3557,6 +3563,96 @@ async function enCatalogo(operar: (c: NonNullable<typeof mocks.catalogo>) => Pro
 async function responderMejora(boton: string): Promise<void> {
   await act(async () => { [...dialogoMejora()!.querySelectorAll('button')].find((b) => b.textContent === boton)!.click(); });
 }
+
+// ---------- process ids held from creation (#788) ----------
+
+const HOTEL_IDS = ['process-h1chk1n0a2b3', 'process-h2b1ll1ng4c5', 'process-h3chk0ut6d7e', 'process-h4arch1v8f9g'];
+async function nuevoProcesoLlamado(nombre: string): Promise<void> {
+  await act(async () => porEtiqueta(T.procesos.nuevo).click());
+  teclear(container.querySelector<HTMLInputElement>('dialog.dialogo-proceso input')!, nombre);
+  await act(async () => container.querySelector<HTMLButtonElement>('dialog.dialogo-proceso button[type="submit"]')!.click());
+}
+const idEnMemoria = (nombre: string) => mocks.pestanas.find((p) => p.name === nombre)?.id;
+const processIdsOf = (doc: ProjectDocument) => processesOf(doc).map((p) => p.id);
+const guardadoDe = (doc: ProjectDocument, nombre: string) => [doc.process, ...(doc.processes ?? [])].find((p) => p?.name === nombre);
+
+it('«+» in a version 3 project gives the new process its id before any save; saves and the autosave write that id; a new process of the same name gets another (#788)', async () => {
+  const puente = puenteRecuperacion(null);
+  await montar();
+  lienzoQueRecuerda();
+  await abrirDocumento(hotelRepository());
+  await nuevoProcesoLlamado('Housekeeping');
+  expect(mocks.pestanas.map((p) => p.name)).toEqual(['Check-in', 'Billing', 'Check-out', 'Archive', 'Housekeeping']);
+  const id = idEnMemoria('Housekeeping');
+  expect(id).toMatch(/^process-[0-9a-z]{12}$/);
+  expect(mocks.pestanas.slice(0, 4).map((p) => p.id)).toEqual(HOTEL_IDS);
+
+  await click(T.app.guardar);
+  expect(guardadoDe(vi.mocked(session.saveProject).mock.calls.at(-1)![0], 'Housekeeping')?.id).toBe(id);
+  // An edit, and the desktop autosave writes its copy before the next save.
+  vi.useFakeTimers();
+  try {
+    await act(async () => mocks.changed());
+    await act(async () => { await vi.advanceTimersByTimeAsync(5200); });
+  } finally { vi.useRealTimers(); }
+  expect(puente.writeRecovery).toHaveBeenCalledOnce();
+  expect(guardadoDe(decodeLila(puente.writeRecovery.mock.calls[0]![0] as Uint8Array), 'Housekeeping')?.id).toBe(id);
+  await click(T.app.guardar);
+  const segundo = vi.mocked(session.saveProject).mock.calls.at(-1)![0];
+  expect(guardadoDe(segundo, 'Housekeeping')?.id).toBe(id);
+  expect(processIdsOf(segundo)).toEqual([...HOTEL_IDS, id]);
+  expect(idEnMemoria('Housekeeping')).toBe(id);
+
+  await borrarConfirmando('Housekeeping');
+  await nuevoProcesoLlamado('Housekeeping');
+  const otro = idEnMemoria('Housekeeping');
+  expect(otro).toMatch(/^process-[0-9a-z]{12}$/);
+  expect(otro).not.toBe(id);
+  await click(T.app.guardar);
+  expect(guardadoDe(vi.mocked(session.saveProject).mock.calls.at(-1)![0], 'Housekeeping')?.id).toBe(otro);
+});
+
+it('a version 2 project adds a process without id until the version 3 upgrade, which gives all three theirs before the save (#788)', async () => {
+  lienzoQueRecuerda();
+  await abrirDocumento(repositorio([{ slug: 'cobro', name: 'Cobro' }, { slug: 'envio', name: 'Envío' }]));
+  await nuevoProcesoLlamado('Billing');
+  await asentarReparse();
+  expect(mocks.pestanas.map((p) => [p.name, p.id])).toEqual([['Cobro', undefined], ['Envío', undefined], ['Billing', undefined]]);
+  await click(T.app.guardar);
+  const v2 = vi.mocked(session.saveProject).mock.calls.at(-1)![0];
+  expect(v2.formatVersion).toBeUndefined();
+  expect(processIdsOf(v2)).toEqual([undefined, undefined, undefined]);
+
+  const creado = await enCatalogo((c) => c.crear('role', 'Receptionist'));
+  await responderMejora(T.catalogo.mejoraConfirmar);
+  await creado.resultado;
+  const ids = mocks.pestanas.map((p) => p.id);
+  expect(ids).toHaveLength(3);
+  for (const id of ids) expect(id).toMatch(/^process-[0-9a-z]{12}$/);
+  expect(new Set(ids).size).toBe(3);
+  await click(T.app.guardar);
+  const v3 = vi.mocked(session.saveProject).mock.calls.at(-1)![0];
+  expect(v3.formatVersion).toBe(3);
+  expect(processIdsOf(v3)).toEqual(ids);
+});
+
+it('a one-process project upgraded to version 3 holds its process id: two saves and a later «+» keep it (#788)', async () => {
+  lienzoQueRecuerda();
+  await abrirDocumento(proyecto('p788', 'Front office') as ProjectDocument);
+  const creado = await enCatalogo((c) => c.crear('role', 'Receptionist'));
+  await responderMejora(T.catalogo.mejoraConfirmar);
+  await creado.resultado;
+  await click(T.app.guardar);
+  const id = vi.mocked(session.saveProject).mock.calls.at(-1)![0].process?.id;
+  expect(id).toMatch(/^process-[0-9a-z]{12}$/);
+  await click(T.app.guardar);
+  expect(vi.mocked(session.saveProject).mock.calls.at(-1)![0].process?.id).toBe(id);
+  await nuevoProcesoLlamado('Billing');
+  expect(idEnMemoria('Billing')).toMatch(/^process-[0-9a-z]{12}$/);
+  expect(mocks.pestanas.map((p) => p.id)).toEqual([id, idEnMemoria('Billing')]);
+  await click(T.app.guardar);
+  expect(processIdsOf(vi.mocked(session.saveProject).mock.calls.at(-1)![0])).toEqual([id, idEnMemoria('Billing')]);
+});
 
 it('on a version 2 project the first catalog create asks once; Cancel changes nothing, Confirm makes it version 3 and unsaved (#93)', async () => {
   await abrirDocumento(proyecto('p30', 'Front office') as ProjectDocument);
