@@ -2466,6 +2466,59 @@ export const en = {
       `${n === 1 ? '1 cell lost' : `${n} cells lost`} characters a spreadsheet cannot hold: ${ejemplos}.`,
     informeLargas: (n: number, ejemplos: string): string =>
       `${n === 1 ? '1 cell is' : `${n} cells are`} over 32,767 characters: ${n === 1 ? 'its row was' : 'their rows were'} left out: ${ejemplos}.`,
+    /** #825: the catalog import from Excel/CSV, a dialog over the tables view. */
+    importar: 'Import Excel/CSV…',
+    importacion: {
+      titulo: 'Import Excel/CSV',
+      archivo: 'Spreadsheet file (.xlsx or .csv)',
+      tipoCsv: 'Type of the objects in the CSV',
+      leyendo: 'Reading the file…',
+      error: (detalle: string): string => `The file could not be imported: ${detalle}`,
+      crearConIds: 'Create objects with the ids in the file',
+      /** The counts of a plan; only those that are not zero, joined. */
+      cuentas: (actualizar: number, crear: number, igual: number, rechazadas: number): string =>
+        [
+          actualizar > 0 ? `${actualizar} to update` : '',
+          crear > 0 ? `${crear} to create` : '',
+          igual > 0 ? `${igual} unchanged` : '',
+          rechazadas > 0 ? `${rechazadas} not imported` : '',
+        ].filter((p) => p !== '').join(', '),
+      sinCambios: (cuentas: string): string => `Nothing to change${cuentas === '' ? '' : ` (${cuentas})`}.`,
+      nadaQueAplicar: (cuentas: string): string => `Nothing will be applied (${cuentas}): every row with a change was refused. Fix the file and import it again.`,
+      parcial: 'Apply applies only the rows to create or update; the rows not imported change nothing.',
+      aplicar: 'Apply',
+      nadaQueCambiar: 'Nothing to change',
+      cancelar: 'Cancel',
+      cerrar: 'Close',
+      filas: 'Rows of the file',
+      columnas: { donde: 'Row', accion: 'Action', objeto: 'Object', detalle: 'Change or reason' },
+      acciones: { create: 'Create', update: 'Update', refused: 'Not imported' },
+      donde: (hoja: string, fila: number): string => `${hoja}, row ${fila}`,
+      rechazada: (hoja: string, fila: number, columna: string | null, texto: string): string =>
+        `Sheet ${hoja}, row ${fila}${columna === null ? '' : `, column ${columna}`}: ${texto}`,
+      hojasIgnoradas: (hojas: string): string => `Sheets not read: ${hojas}.`,
+      columnasIgnoradas: (columnas: string): string => `Columns ignored: ${columnas}.`,
+      companeras: (celdas: string): string => `Changes to the name columns are ignored; edit the id column instead: ${celdas}.`,
+      caducado: 'The catalog changed after the file was read: import it again to apply it.',
+      resumen: (actualizados: number, creados: number, noImportadas: number): string => {
+        const objetos = actualizados > 0 && creados > 0 ? `${actualizados} ${actualizados === 1 ? 'object' : 'objects'} updated, ${creados} created`
+          : actualizados > 0 ? `${actualizados} ${actualizados === 1 ? 'object' : 'objects'} updated`
+            : `${creados} ${creados === 1 ? 'object' : 'objects'} created`;
+        return noImportadas === 0 ? `${objetos}.` : `${objetos}; ${noImportadas} ${noImportadas === 1 ? 'row' : 'rows'} not imported.`;
+      },
+      /** The reasons of #822, worded; where the engine's detail (English) is the only one that says why, it follows. */
+      motivos: {
+        celda: (detalle: string): string => `This cell cannot be read as a value of its column: ${detalle}`,
+        idDesconocido: (id: string): string => `No object has the id "${id}". To create it with that id, tick "Create objects with the ids in the file".`,
+        idNoCreable: (id: string, detalle: string): string => `No object has the id "${id}", and it cannot be created with it: ${detalle}`,
+        sinReferencia: (campo: string, valor: string): string => `${campo} "${valor}" is not an object of the right type in the catalog, nor one this import creates.`,
+        invalido: (detalle: string): string => `This row was not imported: ${detalle}`,
+        soloLectura: 'This object is of a type from a newer version of Lila: it cannot be changed here.',
+        revision: (exportada: string, actual: string): string =>
+          `This row was exported at revision ${exportada}, but the object is now at revision ${actual}: export again and redo the change.`,
+        cicloPadre: (unidad: string): string => `The new parent unit, ${unidad}, is this unit or one under it: it would close a cycle of units.`,
+      },
+    },
     /** The headers of the engine's column keys (RM-03 § 10, #821); a key not named here reads as itself. */
     encabezados: {
       id: 'Id', name: 'Name', description: 'Description', revision: 'Revision', attributes: 'Attributes',

@@ -23,7 +23,7 @@ import { useLocale, useStrings } from './i18n';
  * ------------------------------------------------------------------ */
 
 /** The bytes of a picked file. `FileReader` covers the environments without `Blob.arrayBuffer`. */
-function leerArchivo(archivo: File): Promise<Uint8Array> {
+export function leerArchivo(archivo: File): Promise<Uint8Array> {
   if (typeof archivo.arrayBuffer === 'function') return archivo.arrayBuffer().then((buffer) => new Uint8Array(buffer));
   return new Promise((resolver, rechazar) => {
     const lector = new FileReader();

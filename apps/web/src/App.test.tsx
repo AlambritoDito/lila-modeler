@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Modelador } from './Modeler';
 import { parseBpmn } from '@lila-modeler/engine/bpmn';
 import { simulate } from '@lila-modeler/engine';
-import { decodeLila, decodeLilaArchive, encodeLila, lilaEntryNames, withCatalog } from '@lila-modeler/engine/project';
+import { catalogTable, catalogTableWorkbook, decodeLila, decodeLilaArchive, encodeLila, lilaEntryNames, withCatalog } from '@lila-modeler/engine/project';
 import { DesktopStore } from './store/DesktopStore';
 import { encodeProject, newModelXml, readLila, seedModelXml } from './project';
 import type { ProjectDocument, ProjectSessionStore } from './store/ProjectStore';
@@ -4105,6 +4105,75 @@ it('the tables view: Enter on an element opens its process and selects it; a cat
   expect(vi.mocked(session.saveProject).mock.calls.length).toBe(guardados);
   expect(vi.mocked(session.putProcess).mock.calls.length).toBe(procesosGuardados);
   expect(container.textContent).not.toContain(T.app.sinGuardar);
+});
+
+// ---------- catalog import from the tables view: one change, one undo (#825) ----------
+
+/** Picks `bytes` as `nombre` in the import dialog and waits for its preview. */
+async function importarEnTablas(nombre: string, bytes: Uint8Array): Promise<HTMLDialogElement> {
+  await act(async () => { [...vistaTablas()!.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === T.tablas.importar)!.click(); });
+  const importar = container.querySelector<HTMLDialogElement>('dialog.importar-catalogo')!;
+  const entrada = importar.querySelector<HTMLInputElement>('input[type="file"]')!;
+  Object.defineProperty(entrada, 'files', { value: [new File([bytes.slice()], nombre)], configurable: true });
+  await act(async () => { entrada.dispatchEvent(new Event('change', { bubbles: true })); });
+  await vi.waitFor(async () => {
+    await act(async () => { await new Promise((listo) => { setTimeout(listo, 20); }); });
+    expect(importar.querySelector('p[role="status"] strong')).not.toBeNull();
+  }, { timeout: 5000 });
+  return importar;
+}
+
+it('a catalog import from the tables view is one catalog change: File → Undo catalog change reverts all of it; on a version 2 project it asks the upgrade first (#825)', async () => {
+  const doc = hotelTables();
+  await abrirDocumento(doc);
+  const guardar = async (): Promise<ProjectDocument> => { await click(T.app.guardar); return vi.mocked(session.saveProject).mock.calls.at(-1)![0]; };
+  const antes = (await guardar()).catalog;
+  expect(botonDeshacerCatalogo().disabled).toBe(true);
+
+  await act(async () => { botonTablas().click(); });
+  await vistaTablasLista();
+  const tabla = catalogTable(doc, 'role');
+  const rows = tabla.rows.map((r) => (r[0] === AUDITOR ? r.map((c, i) => (tabla.columns[i] === 'unitRef' ? 'unit-h4fn2c3e7a9z' : c)) : r));
+  const unidad = catalogTable(doc, 'unit');
+  const importar = await importarEnTablas('edited.xlsx', catalogTableWorkbook([
+    { type: 'role', columns: tabla.columns, rows },
+    { type: 'unit', columns: unidad.columns, rows: [...unidad.rows, unidad.columns.map((c) => (c === 'name' ? 'Housekeeping' : null))] },
+  ]).bytes);
+  expect(importar.textContent).toContain('1 to update, 1 to create');
+  await act(async () => { [...importar.querySelectorAll('button')].find((b) => b.textContent === T.tablas.importacion.aplicar)!.click(); });
+  await vi.waitFor(() => { expect(importar.textContent).toContain('1 object updated, 1 created.'); });
+  await act(async () => { [...importar.querySelectorAll('button')].find((b) => b.textContent === T.tablas.importacion.cerrar)!.click(); });
+  await act(async () => { vistaTablas()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); });
+  // Unsaved, through the normal dirty path; nothing written until Save.
+  expect(container.textContent).toContain(T.app.sinGuardar);
+  const importado = (await guardar()).catalog!;
+  expect(importado.find((o) => o.id === AUDITOR)).toMatchObject({ unitRef: 'unit-h4fn2c3e7a9z', revision: 2 });
+  expect(importado.filter((o) => o.name === 'Housekeeping')).toHaveLength(1);
+
+  // One undo takes both back.
+  expect(botonDeshacerCatalogo().disabled).toBe(false);
+  await act(async () => { botonDeshacerCatalogo().click(); });
+  expect(botonDeshacerCatalogo().disabled).toBe(true);
+  expect((await guardar()).catalog).toEqual(antes);
+
+  // A project without a catalog: Apply asks the version 3 question; Cancel applies nothing.
+  await abrirDocumento(proyecto('p825', 'Front office') as ProjectDocument);
+  await act(async () => { botonTablas().click(); });
+  await vistaTablasLista();
+  const roles = catalogTable(doc, 'role');
+  const v2 = await importarEnTablas('roles.xlsx', catalogTableWorkbook([{ type: 'role', columns: roles.columns, rows: [roles.columns.map((c) => (c === 'name' ? 'Receptionist' : null))] }]).bytes);
+  expect(v2.textContent).toContain(T.catalogo.mejoraTexto(version));
+  await act(async () => { [...v2.querySelectorAll('button')].find((b) => b.textContent === T.tablas.importacion.aplicar)!.click(); });
+  expect(dialogoMejora()?.open).toBe(true);
+  await responderMejora(T.app.cancelar);
+  expect(botonDeshacerCatalogo().disabled).toBe(true);
+  await act(async () => { [...v2.querySelectorAll('button')].find((b) => b.textContent === T.tablas.importacion.aplicar)!.click(); });
+  await responderMejora(T.catalogo.mejoraConfirmar);
+  await vi.waitFor(() => { expect(v2.textContent).toContain('1 object created.'); });
+  expect(botonDeshacerCatalogo().disabled).toBe(false);
+  const guardado = await guardar();
+  expect(guardado.formatVersion).toBe(3);
+  expect(guardado.catalog!.map((o) => o.name)).toEqual(['Receptionist']);
 });
 
 // ---------- textual view: File menu, ⌘K, native menu, from Tables, read-only (#826) ----------

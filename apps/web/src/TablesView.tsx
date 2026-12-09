@@ -16,10 +16,11 @@
  */
 import {
   CATALOG_TABLE_COLUMNS, CATALOG_TYPES, catalogTable, processesOf, catalogTableCsv, catalogTableWorkbook, elementTableCells, formatVersionOf, repositoryElementTable,
-  type CatalogTable, type ElementRow, type ProjectDocument, type RepositoryElementTable, type TableExportReport,
+  type CatalogTable, type ElementRow, type PlannedRow, type ProjectDocument, type RepositoryElementTable, type TableExportReport,
 } from '@lila-modeler/engine/project';
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { DataTable, type DataCell, type DataColumn, type DataTableView } from './DataTable';
+import { ImportarCatalogo, type ResultadoImportacion } from './ImportarCatalogo';
 import { strings, useStrings } from './i18n';
 import type { AlcanceRaci } from './RaciView';
 
@@ -49,6 +50,8 @@ interface Props {
   onIr: (destino: { readonly slug: string; readonly element: string }) => void;
   /** #826: opens the textual view of the canvas process; the view has closed by then. */
   onLeerComoTexto?: (() => void) | undefined;
+  /** #825: applies a catalog import planned against `planeado` as one catalog change; the view reads the catalog again after it. */
+  onImportar?: ((planeado: ProjectDocument, filas: readonly PlannedRow[]) => Promise<ResultadoImportacion>) | undefined;
   onCerrar: () => void;
 }
 
@@ -94,7 +97,7 @@ function textoInforme(
   return partes.length === 0 ? null : partes.join(' ');
 }
 
-export function TablesView({ leer, mostrarIds, avisoDeTipo: aviso = avisoDeTipo, onExportar, onAbrirObjeto, onIr, onLeerComoTexto, onCerrar }: Props): React.JSX.Element {
+export function TablesView({ leer, mostrarIds, avisoDeTipo: aviso = avisoDeTipo, onExportar, onAbrirObjeto, onIr, onLeerComoTexto, onImportar, onCerrar }: Props): React.JSX.Element {
   const S = useStrings();
   const T = S.tablas;
   const dialogo = useRef<HTMLDialogElement>(null);
@@ -108,18 +111,26 @@ export function TablesView({ leer, mostrarIds, avisoDeTipo: aviso = avisoDeTipo,
   const [elementos, setElementos] = useState<RepositoryElementTable | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [informe, setInforme] = useState<string | null>(null);
+  /** #825: the import dialog is open over the view. */
+  const [importando, setImportando] = useState(false);
+  const botonImportar = useRef<HTMLButtonElement>(null);
+  // The element table: read the first time its tab is open in a scope, then kept for this opening;
+  // a result that comes after the scope or tab changed, or after the view closed, is dropped.
+  const leidas = useRef(new Map<AlcanceRaci, RepositoryElementTable>());
+  const montada = useRef(true);
+  /** Reads the repository; again after an import (#825), when the kept element tables are dropped too. */
+  function releer(): void {
+    leer().then((l) => { if (montada.current) { leidas.current.clear(); setLeido(l); } }, (e: unknown) => { if (montada.current) setError(e instanceof Error ? e.message : String(e)); });
+  }
 
   useEffect(() => {
     if (!dialogo.current?.open) dialogo.current?.showModal();
     primero.current?.focus();
-    let vigente = true;
-    leer().then((l) => { if (vigente) setLeido(l); }, (e: unknown) => { if (vigente) setError(e instanceof Error ? e.message : String(e)); });
-    return () => { vigente = false; };
+    montada.current = true;
+    releer();
+    return () => { montada.current = false; };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // The element table: read the first time its tab is open in a scope, then kept for this opening;
-  // a result that comes after the scope or tab changed, or after the view closed, is dropped.
-  const leidas = useRef(new Map<AlcanceRaci, RepositoryElementTable>());
   const enElementos = pestana === ELEMENTOS;
   useEffect(() => {
     if (leido === null || !enElementos) return undefined;
@@ -334,8 +345,19 @@ export function TablesView({ leer, mostrarIds, avisoDeTipo: aviso = avisoDeTipo,
           }}
           onActivate={(row) => { const id = valorCatalogo(row, 'id'); if (typeof id === 'string') { cerrar(); onAbrirObjeto({ type: catalogo.type, id }); } }}
           empty={conCatalogo ? T.vacio : T.sinCatalogo}
-          toolbar={(view) => botonesExportar((tipo) => exportar(tipo, catalogo.type, view, columnasCatalogo.indice,
-            (row) => nombreDeFila(valorCatalogo(row, 'name'), valorCatalogo(row, 'id'))))}
+          toolbar={(view) => <>
+            {botonesExportar((tipo) => exportar(tipo, catalogo.type, view, columnasCatalogo.indice,
+              (row) => nombreDeFila(valorCatalogo(row, 'name'), valorCatalogo(row, 'id'))))}
+            {onImportar !== undefined && <button type="button" className="boton" ref={botonImportar} onClick={() => setImportando(true)}>{T.importar}</button>}
+          </>}
+        />}
+        {importando && onImportar !== undefined && leido !== null && <ImportarCatalogo
+          documento={leido.documento}
+          tipoInicial={pestana}
+          mostrarIds={mostrarIds}
+          aplicar={onImportar}
+          onReleer={releer}
+          onCerrar={() => { setImportando(false); botonImportar.current?.focus(); }}
         />}
         {pestana === ELEMENTOS && <>
           <fieldset className="raci-alcance">
