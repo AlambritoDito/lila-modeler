@@ -167,7 +167,7 @@ export function wrapText(text: string, max: number, size: number): string[] {
       let fits = true;
       for (const ch of word) {
         em += charWidth(ch);
-        if (em * size > max) {
+        if (!(em * size <= max)) { // NaN `max` (a broken dc:Bounds) fits nothing, as before the rewrite
           fits = false;
           break;
         }
