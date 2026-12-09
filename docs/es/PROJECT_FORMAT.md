@@ -343,12 +343,14 @@ ninguno de los dos lleva bytes con honestidad. La regla es la de [adjuntos](ATTA
   nombre de tipo, o bajo un `processes/<slug>/` que el manifiesto no lista, todavía no son ni
   entradas conservadas ni archivos ajenos de una carpeta, así que no vuelven de una carpeta a un
   `.lila`.
-- **El escritorio** las conserva cuando guarda sobre el archivo que abrió, y en un «Guardar como» de
-  un `.lila` a un `.lila` dentro de una misma sesión (#690). Sus demás copias (hacia o desde una
-  carpeta, tras un reinicio o tras restaurar `recovery.lila`) todavía no se las pasan al motor, y
-  escriben la copia sin ellas, encima del original si el usuario lo elige (escritorio: #817). Su
-  copia de autoguardado (`recovery.lila`) no las tiene para un archivo que abrió el escritorio: se
-  quedan en ese archivo.
+- **El escritorio** recuerda, para el proyecto abierto, el `.lila` o la carpeta de donde lo leyó o
+  donde lo escribió por última vez (#817). Guardar ahí es un guardado en el sitio, se llame como se
+  llame la orden; guardar en cualquier otro sitio es una copia que las lleva, en todas las
+  direcciones (de `.lila` o carpeta a `.lila` o carpeta). Su copia de autoguardado
+  (`recovery.lila`) no las tiene: se quedan en ese archivo o carpeta, que nombra
+  `recovery-source.json` junto a la copia, así que un proyecto restaurado vuelve a llevarlas y
+  guardar en esa misma ruta es un guardado en el sitio. Si ese origen ya no está o ahora es otro
+  proyecto, la restauración lo dice y el proyecto restaurado solo tiene el documento.
 - **La app web** las guarda en memoria para el archivo que abrió y las escribe en cada guardado a un
   archivo. La copia en `localStorage` que recupera la sesión tras recargar no puede tenerlas, así que
   al abrir un archivo así se muestra un aviso de que la recuperación automática no las incluirá.

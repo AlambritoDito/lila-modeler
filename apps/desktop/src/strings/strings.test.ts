@@ -148,6 +148,28 @@ describe('LILA-213 · the two desktop catalogs are the same catalog in two langu
   });
 });
 
+describe('#817 · the restore says when the source of the copy is gone', () => {
+  it('names the path in both languages', () => {
+    expect(es.recuperacionOrigen.perdido('/x/src.lila')).toBe(
+      'El trabajo recuperado venía de /x/src.lila, que ya no está o ahora es otro proyecto. La copia recuperada solo tiene el documento: los archivos que el original guardaba al lado (adjuntos, mapas, entradas que esta versión no lee) no se incluyen.',
+    );
+    expect(en.recuperacionOrigen.perdido('/x/src.lila')).toBe(
+      'The restored work came from /x/src.lila, which is no longer there or is now another project. The restored copy holds the document only: files the original kept beside it (attachments, maps, entries this version does not read) are not included.',
+    );
+  });
+});
+
+describe('#817 · a copy refused by its source folder says why in the app language', () => {
+  it('a symlink in the source names the entry and the folder', () => {
+    expect(en.copiaOrigen.symlink('maps/m.json', '/x/fsrc')).toBe(
+      'The copy was not saved: "maps/m.json" in /x/fsrc is a symbolic link or goes through one, and Lila does not follow links. Nothing was written. Put the file itself there, then save again.',
+    );
+    expect(es.copiaOrigen.symlink('maps/m.json', '/x/fsrc')).toBe(
+      'La copia no se guardó: "maps/m.json", en /x/fsrc, es un enlace simbólico o pasa por uno, y Lila no sigue enlaces. No se escribió nada. Pon allí el archivo mismo y vuelve a guardar.',
+    );
+  });
+});
+
 describe('#566 · the native dialogs name their file types in the app language', () => {
   // `main.ts` cannot be imported without Electron, so its source is read: Open and Save as named
   // the `.lila` filter in English in both languages («Lila project (*.lila)»).

@@ -328,11 +328,13 @@ IPC boundary (`structuredClone`) and goes into the browser's `localStorage` mirr
   `catalog/` folder that is not a type name, or under a `processes/<slug>/` the manifest does not
   list, are neither kept entries nor foreign files of a folder yet, so they do not come back from a
   folder into a `.lila`.
-- **The desktop** carries them when it saves over the file it opened, and on a «Save as» from a
-  `.lila` to a `.lila` within one session (#690). Its other copies (to or from a folder, after a
-  restart or after restoring `recovery.lila`) do not pass them to the engine yet, and write the
-  copy without them, over the original if the user picks it (desktop: #817). Its autosave copy
-  (`recovery.lila`) does not hold them for a file the desktop opened: they stay in that file.
+- **The desktop** remembers, for the open project, the `.lila` or folder it was last read from or
+  written to (#817). A save there is in place, whatever the command is called; a save anywhere else
+  is a copy that carries them, in every direction (`.lila` or folder to `.lila` or folder). Its
+  autosave copy (`recovery.lila`) does not hold them: they stay in that file or folder, which
+  `recovery-source.json` beside the copy names, so a restored project carries them again and a save
+  to that same path is in place. If that source is gone or is now another project, the restore says
+  so and the restored project holds the document only.
 - **The web app** keeps them in memory for the file it opened and writes them on every save to a
   file. The `localStorage` copy that brings the session back after a reload cannot hold them, so
   opening such a file shows a warning that automatic recovery will not include them. After a reload

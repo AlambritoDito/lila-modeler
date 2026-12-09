@@ -97,4 +97,16 @@ export const es: Strings = {
     mensaje: 'Lila Modeler no se cerró correctamente.',
     detalle: (cuando) => `Hay cambios sin guardar del ${cuando}. ¿Quieres restaurarlos? El proyecto restaurado no se guarda hasta que elijas dónde con «Guardar como…».`,
   },
+  recuperacionOrigen: {
+    perdido: (ruta) =>
+      `El trabajo recuperado venía de ${ruta}, que ya no está o ahora es otro proyecto. La copia recuperada solo tiene el documento: los archivos que el original guardaba al lado (adjuntos, mapas, entradas que esta versión no lee) no se incluyen.`,
+  },
+  copiaOrigen: {
+    noCopiable: (entrada, origen) =>
+      `La copia no se guardó: "${entrada}", en ${origen}, no se pudo leer o su nombre no se puede copiar (mira los problemas que se mostraron al abrir el proyecto). No se escribió nada. Corrígelo o cámbiale el nombre allí y vuelve a guardar.`,
+    cambiado: (entrada, origen) =>
+      `La copia no se guardó: "${entrada}" cambió o desapareció en ${origen}, de donde se abrió el proyecto, mientras se copiaba. No se escribió nada. Revisa esa carpeta y vuelve a guardar.`,
+    symlink: (entrada, origen) =>
+      `La copia no se guardó: "${entrada}", en ${origen}, es un enlace simbólico o pasa por uno, y Lila no sigue enlaces. No se escribió nada. Pon allí el archivo mismo y vuelve a guardar.`,
+  },
 };
