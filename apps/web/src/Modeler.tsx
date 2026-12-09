@@ -197,6 +197,11 @@ export interface Modelador {
    * para que pulsar sin mirar no deje el modelo fuera de la vista.
    */
   zoom(factor: number | 'ajustar'): void;
+  /**
+   * #791: diagram-js rereads the container's size (`canvas.resized()`), as the `ResizeObserver`
+   * below does: the shell calls it when the canvas comes back from behind a map.
+   */
+  redimensionar?(): void;
   servicios: Servicios;
   /**
    * Escucha eventos del `eventBus`; devuelve la función que se desuscribe. `escuchar` recibe el
@@ -550,6 +555,7 @@ export function Lienzo({ xmlInicial, onListo, onEstado, onSeleccion }: Props): R
         }
       },
       ajustar: () => api.zoom('ajustar'),
+      redimensionar: () => { if (activo !== null && conTamano()) activo.get<Canvas>('canvas').resized(); },
       zoom: (factor) => {
         if (activo === null || !conTamano()) return;
         const canvas = activo.get<Canvas>('canvas');

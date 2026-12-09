@@ -28,6 +28,10 @@ import { es as ES } from './strings.es';
 import { version } from '../package.json';
 import { atajoPorId, etiqueta, type AtajoId } from './atajos';
 import { publicarCarriles } from './carrilClic';
+import { createHash } from 'node:crypto';
+import { storageKey } from './channel';
+import { strFromU8, unzipSync } from 'fflate';
+import { BACK_OFFICE_MAP, BACK_OFFICE_MAP_ENTRY, HOTEL_MAP, HOTEL_MAP_ENTRY, hotelWithMapsDocument } from './maps.fixture';
 
 const mocks = vi.hoisted(() => ({ gate: vi.fn(), worker: vi.fn(), exportXml: vi.fn(), zoom: vi.fn(), ajustar: vi.fn(), changed: () => {}, scenarioChange: (_raw?: object) => {},
   // The panel header's Duplicate (C1): what App wires as the panel's `onDuplicar`.
@@ -87,7 +91,9 @@ const mocks = vi.hoisted(() => ({ gate: vi.fn(), worker: vi.fn(), exportXml: vi.
   // #93: the catalog the shell hands the properties panel, to play the pickers' create, adopt and read.
   catalogo: undefined as import('./SelectorCatalogo').CatalogoPanel | undefined,
   // #788: the process list the shell hands the process tabs, its in-memory state read before a save.
-  pestanas: [] as readonly { slug: string; name: string; id?: string }[] }));
+  pestanas: [] as readonly { slug: string; name: string; id?: string }[],
+  // #791: the canvas's undo and its size reread, when it comes back from behind a map.
+  deshacer: vi.fn(), redimensionar: vi.fn() }));
 /**
  * The canvas elements the command palette lists (#410), with no box, so the shape palette's
  * drop-target search (which wants a width and a height) still ignores them. Three named shapes,
@@ -172,7 +178,7 @@ vi.mock('./Modeler', () => ({ Lienzo: ({ onListo, onEstado, onSeleccion }: { onL
       else mocks.changed = callback;
       return () => {};
     },
-    alineable: () => mocks.alineable(), alinear: mocks.alinear,
+    alineable: () => mocks.alineable(), alinear: mocks.alinear, deshacer: mocks.deshacer, redimensionar: mocks.redimensionar,
     // El viewbox es fijo: su centro (500, 250) es donde la paleta tiene que soltar la figura.
     servicios: {
       modeling: { createShape: mocks.crearFigura },
@@ -6581,5 +6587,196 @@ describe('launchQueue (#572)', () => {
     await cola.lanzar();
     await cola.lanzar({ kind: 'directory', name: 'carpeta' });
     expect(openHandle).not.toHaveBeenCalled();
+  });
+});
+
+// ---------- A map on the canvas (#791) ----------
+
+describe('a map on the canvas (#791)', () => {
+  const sha256 = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex');
+  const botonMapas = () => [...container.querySelectorAll<HTMLButtonElement>('.diagramas button')].find((b) => b.textContent === T.mapas.boton);
+  const itemsMapas = () => [...container.querySelectorAll<HTMLButtonElement>('.diagramas [role="menuitem"]')];
+  const actuales = () => [...container.querySelectorAll('.diagramas [aria-current="true"]')].map((b) => b.textContent);
+  const tabProceso = (nombre: string) => pestanasProceso().find((b) => b.textContent === nombre)!;
+  const nodos = () => [...container.querySelectorAll('.mapa [data-map-node]')].map((g) => g.getAttribute('data-map-node'));
+  const nodo = (id: string) => container.querySelector(`.mapa [data-map-node="${id}"]`)!;
+  const modo = (m: 'modelar' | 'simular' | 'resultados') => [...container.querySelectorAll<HTMLButtonElement>('.modos .modo')].find((b) => b.textContent!.startsWith(T.app.modos[m]))!;
+  const entradaArchivo = (texto: string) => [...container.querySelectorAll<HTMLButtonElement>('.menu-archivo button')].find((b) => b.textContent === texto)!;
+  async function abrirHotel(doc: ProjectDocument = hotelWithMapsDocument()): Promise<void> {
+    vi.mocked(session.openProject).mockResolvedValueOnce(doc);
+    await click(T.app.abrir);
+    if (container.querySelector<HTMLDialogElement>('dialog.confirmar-reemplazo')?.open === true) await click(T.app.descartar);
+  }
+  async function elegirMapa(nombre: string): Promise<void> {
+    await act(async () => botonMapas()!.click());
+    await act(async () => itemsMapas().find((b) => b.textContent === nombre)!.click());
+  }
+  const entradasDe = (doc: ProjectDocument) => unzipSync(encodeProject(doc));
+
+  it('lists the maps by name, opens one read-only in place of the BPMN canvas, and turns every BPMN-only command off', async () => {
+    await abrirHotel();
+    expect(actuales()).toEqual(['Check-in']);
+    await act(async () => botonMapas()!.click());
+    expect(itemsMapas().map((b) => b.textContent)).toEqual(['Back office', 'Hotel']);
+    await act(async () => itemsMapas()[1]!.click());
+
+    expect(actuales()).toEqual([T.mapas.pestana('Hotel')]);
+    expect(nodos()).toEqual(['node-m4n4g3m3nt01', 'node-pl4nn1ng0001', 'node-c0r3gr0up001', 'node-ch3ck1n00001', 'node-ch3ck0ut0001',
+      'node-supp0rt00001', 'node-b1ll1ng00001', 'node-arch1v300001', 'node-b4ck0ff1c301', 'node-n0t3l4b3l001']);
+    expect(['node-ch3ck1n00001', 'node-ch3ck0ut0001', 'node-b1ll1ng00001', 'node-arch1v300001'].map((id) => nodo(id).textContent))
+      .toEqual(['Check-in', 'Check-out', 'Billing', 'Archive']);
+    expect(container.querySelector('.mapa rect[rx]')).toBeNull();
+    // The BPMN canvas is hidden, not unmounted: its undo history stays.
+    expect(container.querySelector('.zona-modelo')!.classList.contains('con-mapa')).toBe(true);
+    expect(container.textContent).toContain('Modelo montado');
+
+    // Simulate and Results off, in Model; undo/redo and Run off; no Properties panel, no shape palette.
+    expect(modoActivo()).toBe(T.app.modos.modelar);
+    expect([modo('simular').disabled, modo('resultados').disabled, modo('modelar').disabled]).toEqual([true, true, false]);
+    expect([porEtiqueta(T.app.deshacer).disabled, porEtiqueta(T.app.rehacer).disabled]).toEqual([true, true]);
+    expect([...container.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent!.startsWith(T.app.ejecutar))!.disabled).toBe(true);
+    expect(container.querySelector('.app')!.classList.contains('sin-panel')).toBe(true);
+    expect(container.querySelector('.paleta')).toBeNull();
+    // File: the diagram exports and the process document off; the repository's entries still on.
+    for (const t of [T.app.exportarSvg, T.app.exportarPng, T.app.exportarDocx, T.app.exportarHtml, T.app.imprimirPdf, T.texto.abrir]) expect(entradaArchivo(t).disabled, t).toBe(true);
+    expect([entradaArchivo(T.raci.abrir).disabled, entradaArchivo(T.mapas.abrirMenu).disabled]).toEqual([false, false]);
+
+    // ⌘K: no BPMN command, and one «Open map: …» per map.
+    await abrirConTeclado();
+    const filas = opciones();
+    expect(filas).toContain(T.mapas.abrir('Back office'));
+    expect(filas).toContain(T.mapas.abrir('Hotel'));
+    for (const t of [T.app.modos.simular, T.app.modos.resultados, T.app.exportarSvg, T.app.exportarDocx, T.atajos.ejecutar, T.atajos.imprimir,
+      T.atajos.zoomMas, T.atajos.renombrar, T.c5.validarRutas, T.texto.abrir, 'Revisar', 'AS-IS']) expect(filas, t).not.toContain(t);
+    expect(filas).toContain(T.app.modos.modelar);
+    await teclaPaleta('Escape');
+  });
+
+  it('a BPMN-only command from the native menu or a key is ignored with a notice', async () => {
+    const puente = puenteRecuperacion(null);
+    for (const accion of ['exportarSvg', 'exportarPdf', 'exportarDocx', 'texto', { atajo: 'modo:simular' }, { atajo: 'ejecutar' }, { atajo: 'imprimir' }]) {
+      await montar();
+      await abrirHotel();
+      await elegirMapa('Hotel');
+      expect(container.querySelector('.estado [role="alert"].error')).toBeNull();
+      await act(async () => { puente.menu(accion); });
+      expect(container.querySelector('.estado [role="alert"].error')?.textContent, JSON.stringify(accion)).toBe(T.mapas.noDisponible);
+    }
+    // And a key the app owns: ⌘P prints nothing.
+    await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'p', metaKey: true, ctrlKey: true, cancelable: true })); });
+    expect(mocks.exportarSvg).not.toHaveBeenCalled();
+    expect(mocks.imprimir).not.toHaveBeenCalled();
+    expect(container.querySelector('dialog.texto')).toBeNull();
+    expect(mocks.gate).not.toHaveBeenCalled();
+    expect(modoActivo()).toBe(T.app.modos.modelar);
+    expect(nodos()).toHaveLength(10);
+    // Not BPMN-only: the catalog's entries still work.
+    await act(async () => { puente.menu('raci'); });
+    expect(container.querySelector('dialog.raci')).not.toBeNull();
+  });
+
+  it('the tab of the process behind the map brings it back as it was: no re-import, the same canvas and its undo', async () => {
+    await abrirHotel();
+    await click(T.app.modos.simular);
+    const montajes = mocks.montajes;
+    const importaciones = mocks.abrir.mock.calls.length;
+    await elegirMapa('Hotel');
+    expect(modoActivo()).toBe(T.app.modos.modelar);
+    await act(async () => tabProceso('Check-in').click());
+    expect(container.querySelector('.mapa')).toBeNull();
+    expect(container.querySelector('.zona-modelo')!.classList.contains('con-mapa')).toBe(false);
+    expect(actuales()).toEqual(['Check-in']);
+    expect(mocks.abrir.mock.calls.length).toBe(importaciones);
+    expect(mocks.montajes).toBe(montajes);
+    expect(mocks.redimensionar).toHaveBeenCalledOnce();
+    // The map switched the mode to Model, and Model it stays; ⌘Z is the same canvas's.
+    expect(modoActivo()).toBe(T.app.modos.modelar);
+    await act(async () => porEtiqueta(T.app.deshacer).click());
+    expect(mocks.deshacer).toHaveBeenCalledOnce();
+    // Another process tab from the map: that process, imported once.
+    await elegirMapa('Back office');
+    await act(async () => tabProceso('Billing').click());
+    expect(actuales()).toEqual(['Billing']);
+    expect(mocks.abrir.mock.calls.length).toBe(importaciones + 1);
+  });
+
+  it.each([false, true])('a renamed process reads with its new name on the map, and a save from the map writes the same bytes as from the process (Advanced %s)', async (avanzado) => {
+    if (avanzado) { localStorage.setItem(storageKey('avanzado'), '1'); await montar(); }
+    lienzoQueRecuerda();
+    await abrirHotel();
+    await act(async () => porEtiqueta(T.procesos.renombrarProceso('Check-in')).click());
+    teclear(container.querySelector<HTMLInputElement>('dialog.dialogo-proceso input')!, 'Arrival');
+    await act(async () => container.querySelector<HTMLButtonElement>('dialog.dialogo-proceso button[type="submit"]')!.click());
+    await elegirMapa('Hotel');
+    expect(nodo('node-ch3ck1n00001').textContent).toBe('Arrival');
+
+    await click(T.app.guardar);
+    const desdeMapa = entradasDe(vi.mocked(session.saveProject).mock.calls.at(-1)![0]);
+    expect(sha256(desdeMapa[HOTEL_MAP_ENTRY]!)).toMatch(/^633aef20/);
+    expect(sha256(desdeMapa[BACK_OFFICE_MAP_ENTRY]!)).toMatch(/^c1e7b107/);
+    expect(strFromU8(desdeMapa[HOTEL_MAP_ENTRY]!)).toBe(HOTEL_MAP);
+    expect(strFromU8(desdeMapa[BACK_OFFICE_MAP_ENTRY]!)).toBe(BACK_OFFICE_MAP);
+    // The map is still on the canvas after the save.
+    expect(actuales()).toEqual([T.mapas.pestana('Hotel')]);
+
+    await act(async () => tabProceso('Arrival').click());
+    await click(T.app.guardar);
+    const desdeProceso = entradasDe(vi.mocked(session.saveProject).mock.calls.at(-1)![0]);
+    expect(Object.keys(desdeMapa)).toEqual(Object.keys(desdeProceso));
+    for (const nombre of Object.keys(desdeMapa)) expect(strFromU8(desdeMapa[nombre]!), nombre).toBe(strFromU8(desdeProceso[nombre]!));
+  });
+
+  it('excluded maps are not listed and keep their notice; broken references open, drawn broken', async () => {
+    await abrirHotel(hotelWithMapsDocument('broken'));
+    expect(container.querySelector('.estado')!.textContent).toContain('map format version 2; this version understands 1. Not loaded; kept as is.');
+    await act(async () => botonMapas()!.click());
+    expect(itemsMapas().map((b) => b.textContent)).toEqual(['Back office', 'Broken references', 'Hotel']);
+    await act(async () => itemsMapas()[1]!.click());
+    expect(nodo('node-m1ss1ngpr0c1').textContent).toContain('process-zz9m1ss1ng00');
+    expect(nodo('node-m1ss1ngm4p01').textContent).toContain('map-n3w3rf0rm4t1');
+  });
+
+  it('ids (#762): `constructor` is a map like any other; `__proto__`, a name for an id and an out-of-bounds map are excluded', async () => {
+    const doc = hotelWithMapsDocument('ids');
+    expect(doc.problems!.map((p) => p.file)).toEqual(expect.arrayContaining(['maps/__proto__.json', 'maps/Hotel.json', 'maps/map-0utofb0unds1.json']));
+    await abrirHotel(doc);
+    await act(async () => botonMapas()!.click());
+    expect(itemsMapas().map((b) => b.textContent)).toEqual(['Back office', 'Constructor', 'Hotel']);
+    await act(async () => itemsMapas()[1]!.click());
+    // Its target names no process here: drawn broken, with the id it names.
+    expect(nodo('constructor').textContent).toBe('! constructor');
+  });
+
+  it('a repository without maps says so; a loose diagram has no Maps entry, in the tab row or the File menu', async () => {
+    expect(botonMapas()).toBeDefined();
+    await act(async () => botonMapas()!.click());
+    expect(itemsMapas().map((b) => b.textContent)).toEqual([T.mapas.vacio]);
+    expect(container.querySelector('.pestana-mapa')).toBeNull();
+    vi.mocked(session.openProject).mockResolvedValueOnce({ ...proyecto('p791', 'Suelto'), loose: true } as ProjectDocument);
+    await click(T.app.abrir);
+    if (container.querySelector<HTMLDialogElement>('dialog.confirmar-reemplazo')?.open === true) await click(T.app.descartar);
+    expect(botonMapas()).toBeUndefined();
+    expect(entradaArchivo(T.mapas.abrirMenu)).toBeUndefined();
+  });
+
+  it('File → Open map… opens the same list; opening another project goes back to its process', async () => {
+    await abrirHotel();
+    await act(async () => entradaArchivo(T.mapas.abrirMenu).click());
+    expect(itemsMapas().map((b) => b.textContent)).toEqual(['Back office', 'Hotel']);
+    expect(document.activeElement).toBe(itemsMapas()[0]);
+    await act(async () => itemsMapas()[0]!.click());
+    expect(actuales()).toEqual([T.mapas.pestana('Back office')]);
+    await abrirHotel();
+    expect(container.querySelector('.mapa')).toBeNull();
+    expect(actuales()).toEqual(['Check-in']);
+  });
+
+  it('⌘K «Open map: …» shows that map', async () => {
+    await abrirHotel();
+    await abrirConTeclado();
+    await escribir(T.mapas.abrir('Back office'));
+    await teclaPaleta('Enter');
+    expect(actuales()).toEqual([T.mapas.pestana('Back office')]);
+    expect(nodos()).toEqual(['node-b1ll1ng00002', 'node-n0t3b4ck0001']);
   });
 });

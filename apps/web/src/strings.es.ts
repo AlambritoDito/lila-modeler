@@ -2465,4 +2465,14 @@ export const es: Strings = {
     porDefecto: '(por defecto)',
     sinBloque: 'Este elemento no tiene bloque en la vista de texto.',
   },
+  mapas: {
+    boton: 'Mapas',
+    abrirMenu: 'Abrir mapa…',
+    vacio: 'No hay mapas en este repositorio',
+    pestana: (nombre: string): string => `Mapa: ${nombre}`,
+    abrir: (nombre: string): string => `Abrir mapa: ${nombre}`,
+    dibujo: (nombre: string): string => `Mapa ${nombre}, solo lectura`,
+    error: (detalle: string): string => `No se pudo dibujar el mapa: ${detalle}`,
+    noDisponible: 'No disponible para un mapa. Abre la pestaña de un proceso para usarlo.',
+  },
 };
