@@ -177,6 +177,25 @@ export interface AgentToolMessages {
   catalogInUseHint: () => string;
   catalogEitherOption: (first: string, second: string) => string;
   catalogBadLocale: (value: string, accepted: string) => string;
+  // `lila catalog export|import`, `lila process elements`, export_catalog_sheet, import_catalog_sheet (#823)
+  tableExtension: (file: string) => string;
+  catalogCsvType: () => string;
+  catalogExported: (file: string) => string;
+  catalogReportCounts: (unknownTypes: number, excluded: number) => string;
+  tableReportLossy: (key: string, column: string) => string;
+  tableReportTooLong: (key: string, column: string, length: number) => string;
+  catalogImportNewKey: (type: string, sheet: string, row: number) => string;
+  catalogImportRefused: (sheet: string, row: number, column: string | null, reason: string, message: string) => string;
+  catalogImportIgnoredColumn: (sheet: string, column: string) => string;
+  catalogImportIgnoredSheet: (sheet: string) => string;
+  catalogImportCompanionEdit: (sheet: string, row: number, column: string) => string;
+  catalogImportSummary: (
+    state: 'dry-run' | 'written' | 'unwritten',
+    counts: { readonly create: number; readonly update: number; readonly nothing: number; readonly applied: number; readonly refused: number },
+    file: string,
+  ) => string;
+  elementsWritten: (file: string) => string;
+  elementsUnreadable: (slug: string, message: string) => string;
 }
 
 /** Extended-attribute element types (`appliesTo`), as the app's attribute dialog names them. */
@@ -402,6 +421,24 @@ const en: AgentToolMessages = {
   catalogInUseHint: () => 'From the CLI: --replace-with <id> (an object of the same type) or --remove-references.',
   catalogEitherOption: (first, second) => `give ${first} or ${second}, not both.`,
   catalogBadLocale: (value, accepted) => `--locale only accepts: ${accepted}; got "${value}".`,
+  tableExtension: (file) => `${file}: give an .xlsx or a .csv file.`,
+  catalogCsvType: () => 'a CSV catalog sheet is one table: give its type.',
+  catalogExported: (file) => `Catalog: ${file}`,
+  catalogReportCounts: (unknownTypes, excluded) => `unknown types: ${unknownTypes}; excluded files: ${excluded}`,
+  tableReportLossy: (key, column) => `lossy cell: ${key} ${column} (characters a workbook cannot hold were dropped)`,
+  tableReportTooLong: (key, column, length) => `row left out: ${key} ${column} has ${length} characters, over 32,767`,
+  catalogImportNewKey: (type, sheet, row) => `${type} (${sheet} row ${row})`,
+  catalogImportRefused: (sheet, row, column, reason, message) => `${sheet} row ${row}${column === null ? '' : ` column ${column}`}: ${reason}: ${message}`,
+  catalogImportIgnoredColumn: (sheet, column) => `ignored column: ${sheet} ${column}`,
+  catalogImportIgnoredSheet: (sheet) => `ignored sheet: ${sheet}`,
+  catalogImportCompanionEdit: (sheet, row, column) => `ignored edit: ${sheet} row ${row} column ${column} (name and attachment cells are not imported)`,
+  catalogImportSummary: (state, c, file) => {
+    if (state === 'dry-run') return `Dry run: ${c.create} to create, ${c.update} to update, ${c.nothing} unchanged, ${c.refused} refused. Nothing was written.`;
+    if (state === 'written') return `Applied ${c.applied} ${c.applied === 1 ? 'row' : 'rows'} to ${file}, ${c.refused} refused.`;
+    return c.refused === 0 ? 'Nothing changes. Nothing was written.' : `Nothing applied, ${c.refused} refused. Nothing was written.`;
+  },
+  elementsWritten: (file) => `Elements: ${file}`,
+  elementsUnreadable: (slug, message) => `${slug}: not read: ${message}`,
 };
 
 const es: AgentToolMessages = {
@@ -619,6 +656,25 @@ const es: AgentToolMessages = {
   catalogInUseHint: () => 'Desde la CLI: --replace-with <id> (un objeto del mismo tipo) o --remove-references.',
   catalogEitherOption: (first, second) => `indica ${first} o ${second}, no los dos.`,
   catalogBadLocale: (value, accepted) => `--locale solo acepta: ${accepted}; llegó "${value}".`,
+  tableExtension: (file) => `${file}: indica un archivo .xlsx o .csv.`,
+  catalogCsvType: () => 'una hoja de catálogo CSV es una sola tabla: indica su tipo.',
+  catalogExported: (file) => `Catálogo: ${file}`,
+  catalogReportCounts: (unknownTypes, excluded) => `tipos desconocidos: ${unknownTypes}; archivos excluidos: ${excluded}`,
+  tableReportLossy: (key, column) => `celda con pérdida: ${key} ${column} (se quitaron caracteres que un libro de Excel no admite)`,
+  tableReportTooLong: (key, column, length) => `fila omitida: ${key} ${column} tiene ${length} caracteres, más de 32.767`,
+  catalogImportNewKey: (type, sheet, row) => `${type} (${sheet} fila ${row})`,
+  catalogImportRefused: (sheet, row, column, reason, message) => `${sheet} fila ${row}${column === null ? '' : ` columna ${column}`}: ${reason}: ${message}`,
+  catalogImportIgnoredColumn: (sheet, column) => `columna ignorada: ${sheet} ${column}`,
+  catalogImportIgnoredSheet: (sheet) => `hoja ignorada: ${sheet}`,
+  catalogImportCompanionEdit: (sheet, row, column) => `edición ignorada: ${sheet} fila ${row} columna ${column} (las celdas de nombre y de adjunto no se importan)`,
+  catalogImportSummary: (state, c, file) => {
+    const refused = `${c.refused} ${c.refused === 1 ? 'rechazada' : 'rechazadas'}`;
+    if (state === 'dry-run') return `Simulacro: ${c.create} por crear, ${c.update} por actualizar, ${c.nothing} sin cambios, ${refused}. No se escribió nada.`;
+    if (state === 'written') return `${c.applied === 1 ? 'Se aplicó 1 fila' : `Se aplicaron ${c.applied} filas`} en ${file}, ${refused}.`;
+    return c.refused === 0 ? 'No cambia nada. No se escribió nada.' : `No se aplicó nada, ${refused}. No se escribió nada.`;
+  },
+  elementsWritten: (file) => `Elementos: ${file}`,
+  elementsUnreadable: (slug, message) => `${slug}: no se leyó: ${message}`,
 };
 
 export const AGENT_TOOL_MESSAGES: Readonly<Record<Locale, AgentToolMessages>> = { en, es };

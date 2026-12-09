@@ -139,12 +139,19 @@ JSON Schema as resources, and the guide's flow as the prompt `interview-to-proce
   duplicateProcessIds }`.
 - **`adopt_reference({ project, type, ref, name?, dryRun?, locale? })`** turns a reference typed by
   hand into a catalog object. Returns what `create_catalog_object` returns.
+- **`export_catalog_sheet({ project, type?, format, saveTo, overwrite?, locale? })`** writes the
+  catalog as a sheet (`format`: `xlsx`, every type or `type`; `csv`, one `type`). Returns
+  `{ file, project, format, types, report }`.
+- **`import_catalog_sheet({ project, sheet, type?, createWithIds?, dryRun?, locale? })`** plans a
+  catalog sheet and applies it unless `dryRun`. Returns the plan (`rows`, `refused`,
+  `ignoredColumns`, `ignoredSheets`, `companionEdits`, `wouldUpgrade`) with `{ file, sheet, format,
+  dryRun, written, applied, created, updated, note? }`, also as `structuredContent`.
 
 The three export tools are described in [App-free exports](#app-free-exports); the six after
 them in [Modelling tools for agents](#modelling-tools-for-agents); `get_project` and
 `get_scenario` in [Reading a project](#reading-a-project); `get_process_bpmn` and
 `put_process_bpmn` in [Raw BPMN of a process](#raw-bpmn-of-a-process); the four after them in
-[Renaming and deleting](#renaming-and-deleting); the last seven in [The catalog](#the-catalog).
+[Renaming and deleting](#renaming-and-deleting); the last nine in [The catalog](#the-catalog).
 
 Every tool that takes a model also takes a `.lila` project; see [A `.lila` as input](#a-lila-as-input).
 
@@ -418,6 +425,32 @@ files; folder projects wait for the version 3 folder adapter (#671).
 `get_raci_matrix` adds `roleNames`: role id → the name of the catalog role it resolves to. The ids
 stay the keys of `roles` and `cells`, and an id that matches no role is left out.
 
+**Catalog sheets (#823).** `export_catalog_sheet` and `import_catalog_sheet` hand the catalog to a
+person as a spreadsheet and take it back ([`docs/CATALOG_SHEETS.md`](CATALOG_SHEETS.md)):
+
+- **`export_catalog_sheet`** writes the catalog: `format: "xlsx"` a workbook with one sheet per
+  type, or only `type`; `format: "csv"` one `type`. The bytes are the engine's export, written
+  through the rules of the other export tools: an existing file only with `overwrite: true`, the
+  `.lila` itself never. `report` gives `unknownTypes` (objects of types this build does not know:
+  not exported), `excluded` (catalog files that could not be read, a count of files), `lossy`
+  cells (characters a workbook cannot hold were dropped) and `tooLong` cells (their rows are left
+  out), each named `<type>/<id>`.
+- **`import_catalog_sheet`** reads the sheet (a `.csv` needs `type`; with an `.xlsx`, `type` reads
+  only that sheet) and plans it: `rows`, each `create`, `update` (with the `fields` it changes) or
+  `nothing`; `refused`, each `{ sheet, row, column, reason, message }` (`reason`: `cell-type`,
+  `unknown-id`, `no-reference`, `invalid`, `read-only`, `revision`, `parent-cycle`; the message is
+  in English); `ignoredColumns`, `ignoredSheets`, `companionEdits` (name and attachment cells,
+  never imported) and `wouldUpgrade`. Call it with `dryRun: true` first and show that plan. Without
+  `dryRun` the accepted rows are applied as one change and the `.lila` is saved once, with the
+  write of the other catalog tools; refused rows do not stop the others, so read `refused` before
+  calling the import done. Nothing is written when no row applies: an unchanged sheet leaves the
+  file as it was. Each call plans from the file as it is, so calling it twice does not apply a row
+  twice. `createWithIds: true` creates a row whose id no object has, with that id. The answer is
+  also the call's `structuredContent`.
+
+There is no MCP tool for the element table (`lila process elements`): the same facts come per
+process, structured, from `get_process_outline`, `get_raci_matrix` and `find_usages`.
+
 ```json
 { "name": "create_catalog_object", "arguments": { "project": "hotel.lila", "type": "role", "name": "Receptionist", "dryRun": true } }
 ```
@@ -444,6 +477,25 @@ stay the keys of `roles` and `cells`, and an id that matches no role is left out
 
 ```json
 { "name": "adopt_reference", "arguments": { "project": "hotel.lila", "type": "system", "ref": "POS", "name": "Point of sale" } }
+```
+
+```json
+{ "name": "export_catalog_sheet", "arguments": { "project": "hotel.lila", "format": "xlsx", "saveTo": "catalog.xlsx" } }
+```
+
+```json
+{ "name": "import_catalog_sheet", "arguments": { "project": "hotel.lila", "sheet": "roles.csv", "type": "role", "dryRun": true } }
+```
+
+On the synthetic `hotel.lila` of [`docs/CLI.md`](CLI.md#catalog-exportimport-and-process-elements-823),
+with a `roles.csv` that gives the Auditor a unit and the Billing clerk one that does not exist, the
+dry run answers (abridged):
+
+```jsonc
+{ "dryRun": true, "written": false, "applied": 0,
+  "rows": [{ "sheet": "roles", "row": 2, "type": "role", "action": "update", "id": "role-h8ad7t0r3x5q", "baseRevision": 1, "fields": ["unitRef"], "changes": { "unitRef": "unit-h4fn2c3e7a9z" } }],
+  "refused": [{ "sheet": "roles", "row": 3, "column": "unitRef", "reason": "no-reference", "message": "the unitRef reference \"unit-h0n0n3x1st00\" matches no unit object in the catalog." }],
+  "ignoredColumns": [], "ignoredSheets": [], "companionEdits": [], "wouldUpgrade": false }
 ```
 
 ## App-free exports
@@ -932,6 +984,9 @@ answer with a summary unless `detail: "full"`).
 | `delete_catalog_object` | `lila catalog delete` | `replaceWith` is `--replace-with`, `removeReferences` is `--remove-references`. |
 | `find_usages` | `lila catalog usages` | |
 | `adopt_reference` | `lila catalog adopt` | `ref` is a positional. |
+| `export_catalog_sheet` | `lila catalog export` | `saveTo` is `--out`, `overwrite` is `--force`; the CLI takes the format from the extension. |
+| `import_catalog_sheet` | `lila catalog import` | `sheet` is a positional; `createWithIds` is `--create-with-ids`; the CLI exits `1` when a row is refused. |
+| none | `lila process elements` | The element table; agents use `get_process_outline`, `get_raci_matrix` and `find_usages`. |
 | Resources and the prompt | none | Part of the protocol; the CLI has `--help` and `docs/`. |
 
 ## Summary or full results

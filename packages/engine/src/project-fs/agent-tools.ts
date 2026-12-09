@@ -12,7 +12,7 @@
  * was read) and `writeLilaFile` for a new one. Nothing is written before everything is validated,
  * and a dry run never writes.
  */
-import { existsSync, lstatSync, mkdirSync, readFileSync, rmdirSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readFileSync, rmdirSync, statSync } from 'node:fs';
 import { basename, dirname, resolve } from 'node:path';
 
 import {
@@ -45,13 +45,29 @@ import { toCsv } from '../csv.js';
 import { agentToolMessages, messages, type Locale } from '../messages/index.js';
 import { raciMatrix, type RaciMatrix } from '../process-document.js';
 import {
+  applyCatalogBatch,
+  CATALOG_TYPES,
+  catalogCsv,
   catalogNames,
+  catalogTable,
+  catalogTableCsv,
+  catalogTableWorkbook,
+  catalogWorkbook,
   encodeLila,
+  isKnownCatalogType,
+  planCatalogImport,
   ProjectFormatError,
   processesOf,
+  raciView,
+  readCatalogSheets,
+  repositoryElementTable,
   withProcesses,
+  type CatalogImportPlan,
+  type KnownCatalogType,
   type ProcessDocument,
   type ProjectDocument,
+  type RefusedRow,
+  type RepositoryElementTable,
   type ScenarioDocument,
 } from '../project/index.js';
 import {
@@ -74,6 +90,7 @@ import {
   type ImportIssue,
   type TableId,
 } from '../scenario-sheets.js';
+import { MAX_UNCOMPRESSED } from '../xlsx-read.js';
 import {
   findLilaScenario,
   lilaScenarioEntryName,
@@ -81,6 +98,7 @@ import {
   lilaScenarioReader,
   lilaWritten,
   openLilaProcess,
+  openLilaProject,
   writeLilaProject,
   writeLilaScenario,
   type LilaProcess,
@@ -545,6 +563,232 @@ export async function lilaScenarioTemplate(
     process: opened.lila.process.slug,
     scenario: opened.entry,
   };
+}
+
+/* ------------------------------------------------------------------ *
+ * Catalog sheets and the element table (#823)
+ * ------------------------------------------------------------------ */
+
+/** The format of a table file, from its extension: `.xlsx` or `.csv`, nothing else. */
+export function tableFormatOf(file: string, locale: Locale = 'en'): 'xlsx' | 'csv' {
+  if (/\.xlsx$/i.test(file)) return 'xlsx';
+  if (/\.csv$/i.test(file)) return 'csv';
+  throw new Error(agentToolMessages(locale).tableExtension(absolute(file)));
+}
+
+/**
+ * The project of a catalog-sheet or element-table call: a `.lila` file. Folder projects are not
+ * served, as for every catalog tool (they wait for the version 3 folder adapter, #671).
+ */
+function assertLilaFile(file: string, locale: Locale): void {
+  const path = absolute(file);
+  if (!isLilaPath(path) || (existsSync(path) && statSync(path).isDirectory())) throw new Error(messages(locale).cli.processNotLila(path));
+}
+
+/** A catalog `type` argument: one of the four known types. */
+function knownType(type: string, locale: Locale): KnownCatalogType {
+  if (!isKnownCatalogType(type)) throw new Error(agentToolMessages(locale).catalogUnknownType(type, CATALOG_TYPES.join(', ')));
+  return type;
+}
+
+/** One cell of an export's report: `<type>/<id>` (or `<process>/<id>`) and the column. */
+export interface TableReportEntry {
+  readonly id: string;
+  readonly column: string;
+}
+
+export interface CatalogSheetExport {
+  /** The `.lila` read. */
+  readonly file: string;
+  readonly format: 'xlsx' | 'csv';
+  readonly types: readonly KnownCatalogType[];
+  /** The workbook (XLSX) or the CSV text: `catalogWorkbook` / `catalogCsv`, byte for byte. */
+  readonly data: Uint8Array | string;
+  readonly report: {
+    /** Objects of types this build does not know: not exported. */
+    readonly unknownTypes: number;
+    /** Files under `catalog/` that could not be read: not exported (a count of files, not of objects). */
+    readonly excluded: number;
+    /** Cells whose text lost characters a workbook cannot hold, as `<type>/<id>`. */
+    readonly lossy: readonly TableReportEntry[];
+    /** Cells over 32,767 characters; their rows are left out. */
+    readonly tooLong: readonly (TableReportEntry & { readonly length: number })[];
+  };
+}
+
+/**
+ * The catalog of a `.lila` as a sheet (#820, RM-03 § 10): every known type as a workbook, or one
+ * type (`type`) as a workbook or a CSV. The data is the engine's (`catalogWorkbook`, `catalogCsv`);
+ * the caller writes it (`writeExportFile`). Reads the `.lila`, writes nothing.
+ */
+export async function exportLilaCatalogSheet(request: {
+  readonly file: string;
+  readonly format: 'xlsx' | 'csv';
+  readonly type?: string | undefined;
+  readonly locale?: Locale | undefined;
+}): Promise<CatalogSheetExport> {
+  const locale = request.locale ?? 'en';
+  assertLilaFile(request.file, locale);
+  if (request.format === 'csv' && request.type === undefined) throw new Error(agentToolMessages(locale).catalogCsvType());
+  const types = request.type === undefined ? [...CATALOG_TYPES] : [knownType(request.type, locale)];
+  const project = await openLilaProject(request.file, { locale });
+  const { document } = project;
+  const exported = request.format === 'csv' ? catalogCsv(document, types[0]!) : catalogWorkbook(document, types);
+  // The engine's report names rows by id only, and ids repeat across types: each entry gets its
+  // type from a per-type pass, run only when there is something to report.
+  const lossy: TableReportEntry[] = [];
+  const tooLong: (TableReportEntry & { length: number })[] = [];
+  if (exported.report.lossy.length + exported.report.tooLong.length > 0) {
+    for (const type of types) {
+      const table = catalogTable(document, type);
+      const { report } = request.format === 'csv' ? catalogTableCsv(table) : catalogTableWorkbook([table]);
+      lossy.push(...report.lossy.map((entry) => ({ id: `${type}/${entry.id}`, column: entry.column })));
+      tooLong.push(...report.tooLong.map((entry) => ({ id: `${type}/${entry.id}`, column: entry.column, length: entry.length })));
+    }
+  }
+  return {
+    file: project.file,
+    format: request.format,
+    types,
+    data: 'bytes' in exported ? exported.bytes : exported.text,
+    report: { unknownTypes: exported.report.unknownTypes, excluded: exported.report.excluded, lossy, tooLong },
+  };
+}
+
+/**
+ * A catalog sheet named on the command line or by an agent: untrusted. Refused before it is read
+ * when it is missing, not a regular file, or larger than a workbook may expand to
+ * (`MAX_UNCOMPRESSED`); then read with `readCatalogSheets`, its failures worded as the scenario
+ * import words them.
+ */
+function readCatalogSheetFile(file: string, locale: Locale): ReturnType<typeof readCatalogSheets> {
+  const T = agentToolMessages(locale);
+  const path = absolute(file);
+  let info: ReturnType<typeof statSync>;
+  try {
+    info = statSync(path);
+  } catch (error) {
+    if ((error as { code?: unknown }).code === 'ENOENT') throw new Error(messages(locale).mcp.fileMissing(path));
+    throw error;
+  }
+  if (!info.isFile()) throw new Error(messages(locale).mcp.fileMissing(path));
+  if (info.size > MAX_UNCOMPRESSED) throw new Error(T.sheetTooLarge(path));
+  try {
+    return readCatalogSheets(basename(path), new Uint8Array(readFileSync(path)));
+  } catch (error) {
+    if (!(error instanceof WorkbookReadError)) throw error;
+    throw new Error(
+      error.reason === 'too-large' ? T.sheetTooLarge(path) : error.reason === 'out-of-bounds' ? T.sheetOutOfBounds(path) : T.sheetUnreadable(path),
+    );
+  }
+}
+
+export interface CatalogSheetImportRequest {
+  /** Path to the `.lila`. */
+  readonly file: string;
+  /** Path to the `.xlsx` or `.csv`. */
+  readonly sheet: string;
+  /** The type of a CSV (required); with a workbook, only that type's sheet is read. */
+  readonly type?: string | undefined;
+  /** RM-03 § 10: a row whose adoptable id no object has creates it with that id. */
+  readonly createWithIds?: boolean | undefined;
+  readonly dryRun?: boolean | undefined;
+  readonly locale?: Locale | undefined;
+}
+
+export interface CatalogSheetImportResult extends Omit<CatalogImportPlan, 'refused'> {
+  readonly file: string;
+  readonly sheet: string;
+  readonly format: 'xlsx' | 'csv';
+  readonly dryRun: boolean;
+  /** `true` when the `.lila` was saved: never on a dry run, nor when no row applied. */
+  readonly written: boolean;
+  /** Rows that changed an object (0 when nothing was written). */
+  readonly applied: number;
+  /** The plan's refused rows, then any the batch refused when it applied. */
+  readonly refused: readonly RefusedRow[];
+  /** What the write created and updated, as `<type>/<id>` (empty when nothing was written). */
+  readonly created: readonly string[];
+  readonly updated: readonly string[];
+  /** With `wouldUpgrade`: that older builds cannot open the upgraded file. */
+  readonly note?: string;
+}
+
+/**
+ * Imports a catalog sheet (#822) into a `.lila`, as the app's import does: `readCatalogSheets`,
+ * `planCatalogImport`, then `applyCatalogBatch` of the plan's rows as one change, saved once by
+ * `writeLilaProject` (atomic, under the lock, refused when the file changed since it was read; the
+ * archive's kept entries are written back). The plan is made and applied once per call: applying a
+ * plan twice would create its generated-id rows twice. Nothing is written on a dry run or when no
+ * row applies (an unchanged sheet leaves the file untouched). Refused rows do not stop the others
+ * (#822's partial apply); they are in `refused`.
+ */
+export async function importLilaCatalogSheet(request: CatalogSheetImportRequest): Promise<CatalogSheetImportResult> {
+  const locale = request.locale ?? 'en';
+  const T = agentToolMessages(locale);
+  assertLilaFile(request.file, locale);
+  const format = tableFormatOf(request.sheet, locale);
+  if (format === 'csv' && request.type === undefined) throw new Error(T.catalogCsvType());
+  const type = request.type === undefined ? undefined : knownType(request.type, locale);
+  const read = readCatalogSheetFile(request.sheet, locale);
+  // With a workbook, `type` reads only that type's sheet; the others are listed as ignored.
+  const only = format === 'xlsx' && type !== undefined;
+  const sheets = only ? read.filter((s) => s.name === type) : read;
+  const skipped = only ? read.filter((s) => s.name !== type).map((s) => s.name) : [];
+  const project = await openLilaProject(request.file, { locale });
+  const plan = planCatalogImport(project.document, sheets, { createWithIds: request.createWithIds === true, type, format });
+  const dryRun = request.dryRun === true;
+  const base = { file: project.file, sheet: absolute(request.sheet), format, dryRun, ...plan, ignoredSheets: [...skipped, ...plan.ignoredSheets] };
+  const unwritten = { written: false, applied: 0, created: [], updated: [] };
+  const upgradeNote = (upgrade: boolean) => (upgrade ? { note: T.catalogUpgradeNote() } : {});
+  if (dryRun || plan.rows.every((row) => row.action === 'nothing')) return { ...base, ...unwritten, ...upgradeNote(plan.wouldUpgrade) };
+  const batch = applyCatalogBatch(project.document, plan.rows);
+  const refused = [...plan.refused, ...batch.refused];
+  // A batch that applies nothing (the engine refused every row left) writes nothing.
+  if (batch.applied === 0) return { ...base, refused, wouldUpgrade: false, ...unwritten };
+  // `processes[0]` carries the file and the snapshot taken when it was read (`E-CAMBIO-EXTERNO`).
+  await writeLilaProject(project.processes[0]!, batch.document, locale);
+  return {
+    ...base,
+    refused,
+    wouldUpgrade: batch.change.wouldUpgrade,
+    written: true,
+    applied: batch.applied,
+    created: batch.change.created,
+    updated: batch.change.updated,
+    ...upgradeNote(batch.change.wouldUpgrade),
+  };
+}
+
+export interface LilaElementTable extends RepositoryElementTable {
+  readonly file: string;
+}
+
+/**
+ * The element table (#821) of one process of a `.lila` (`process`, a slug) or of all of them, with
+ * the processes whose model cannot be read in `unreadable`, with `raciView`'s message in the
+ * caller's language. Writes nothing.
+ */
+export async function lilaElementTable(request: {
+  readonly file: string;
+  readonly process?: string | undefined;
+  readonly locale?: Locale | undefined;
+}): Promise<LilaElementTable> {
+  const locale = request.locale ?? 'en';
+  assertLilaFile(request.file, locale);
+  const project = await openLilaProject(request.file, { locale });
+  if (request.process !== undefined && !project.processes.some((p) => p.process.slug === request.process)) {
+    const slugs = project.processes.map((p) => p.process.slug).join(', ');
+    throw new Error(messages(locale).cli.lilaUnknownProcess(project.file, request.process, slugs));
+  }
+  const table = await repositoryElementTable(project.document, request.process === undefined ? {} : { processes: [request.process] });
+  if (locale === 'en' || table.unreadable.length === 0) return { file: project.file, ...table };
+  // The table's messages are English (#821 has no locale): `raciView`, which words the same check,
+  // gives them in the caller's language, reading only the unreadable processes again.
+  const view = await raciView(project.document, { processes: table.unreadable.map((p) => p.slug), locale });
+  const worded = new Map(view.unreadable.map((p) => [p.slug, p.message]));
+  const unreadable = table.unreadable.map((p) => ({ ...p, message: worded.get(p.slug) ?? p.message }));
+  return { file: project.file, ...table, unreadable };
 }
 
 /* ------------------------------------------------------------------ *

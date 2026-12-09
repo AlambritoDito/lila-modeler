@@ -6,8 +6,9 @@
  * `annotate_element`, `get_raci_matrix`, `import_scenario_sheet`, `export_scenario_template`,
  * `get_project`, `get_scenario`, `get_process_bpmn`, `put_process_bpmn`, `define_attribute`,
  * `rename_process`, `delete_process`, `rename_scenario`, `delete_scenario`, `patch_scenario` (for a
- * `.lila`) and `create_project`, over the same `@lila-modeler/engine/project-fs` functions. Kept out
- * of `cli.ts` so that file only dispatches here.
+ * `.lila`) and `create_project`, over the same `@lila-modeler/engine/project-fs` functions, and
+ * `lila process elements` (#823, the element table of #821; CLI only). Kept out of `cli.ts` so that
+ * file only dispatches here.
  */
 import { existsSync, lstatSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -16,6 +17,7 @@ import { parseArgs } from 'node:util';
 import type { Annotations, AttributeDefinition, Responsibility } from './bpmn/index.js';
 import { readJsonFile } from './cli-shared.js';
 import { agentToolMessages, messages, type Locale } from './messages/index.js';
+import { elementTableCsv, elementTableWorkbook } from './project/index.js';
 import {
   annotateLilaElement,
   createLilaProject,
@@ -25,6 +27,7 @@ import {
   importLilaScenarioSheet,
   isLilaPath,
   lilaAttributeList,
+  lilaElementTable,
   lilaProjectInventory,
   lilaRaciMatrix,
   lilaScenarioTemplate,
@@ -35,6 +38,7 @@ import {
   readLilaProcessBpmn,
   renameLilaProcess,
   renameLilaScenario,
+  tableFormatOf,
   writeExportFile,
   type JsonPatchOp,
   type LilaProjectInventory,
@@ -42,7 +46,7 @@ import {
 } from './project-fs/index.js';
 
 /** The `process` subcommands this file answers. */
-export const PROCESS_TOOL_SUBCOMMANDS = ['annotate', 'raci', 'export-bpmn', 'import', 'attribute', 'rename', 'delete'] as const;
+export const PROCESS_TOOL_SUBCOMMANDS = ['annotate', 'raci', 'export-bpmn', 'import', 'attribute', 'rename', 'delete', 'elements'] as const;
 
 /** Options of `lila process` (any subcommand) that take a value, so their value is not a subcommand. */
 const PROCESS_VALUE_OPTIONS = new Set([
@@ -371,7 +375,40 @@ async function manageProcessCommand(sub: 'rename' | 'delete', argv: readonly str
   return 0;
 }
 
-/** `lila process annotate|raci|export-bpmn|import|attribute|rename|delete`. */
+/**
+ * `lila process elements` (#823): the element table (#821) of one process (`--process`) or of the
+ * whole `.lila`, as CSV on stdout or to `--out` (`.csv` or `.xlsx`). A process whose model cannot be
+ * read is listed on stderr and the command exits `1`; the other processes' rows are still given.
+ */
+async function elementsCommand(argv: readonly string[], locale: Locale): Promise<number> {
+  const T = agentToolMessages(locale);
+  const C = messages(locale).cli;
+  const { values, positionals } = parseArgs({
+    args: [...argv],
+    options: { project: { type: 'string', short: 'p' }, process: { type: 'string' }, out: { type: 'string' }, force: { type: 'boolean' }, json: { type: 'boolean' } },
+    allowPositionals: true,
+  });
+  const file = positionals.length > 1 ? null : projectOf(values.project, positionals[0]);
+  if (file === undefined || file === null) return usageError('process elements', C.expectedPositionals('<project.lila>'), locale);
+  const format = values.out === undefined ? undefined : tableFormatOf(values.out, locale);
+  const table = await lilaElementTable({ file, process: values.process, locale });
+  if (values.json === true) {
+    console.log(JSON.stringify(table, null, 2));
+  } else {
+    const exported = format === 'xlsx' ? elementTableWorkbook(table) : elementTableCsv(table);
+    const data = 'bytes' in exported ? exported.bytes : exported.text;
+    // On stdout the CSV is the output: the report goes to stderr.
+    const say = values.out === undefined ? console.error : console.log;
+    if (values.out === undefined) process.stdout.write(data);
+    else say(T.elementsWritten(writeExportFile(values.out, data, { overwrite: values.force === true, source: table.file, locale })));
+    for (const { id, column } of exported.report.lossy) say(`${C.warningLabel()} ${T.tableReportLossy(id, column)}`);
+    for (const { id, column, length } of exported.report.tooLong) say(`${C.warningLabel()} ${T.tableReportTooLong(id, column, length)}`);
+  }
+  for (const { slug, message } of table.unreadable) console.error(T.elementsUnreadable(slug, message));
+  return table.unreadable.length > 0 ? 1 : 0;
+}
+
+/** `lila process annotate|raci|export-bpmn|import|attribute|rename|delete|elements`. */
 export async function dispatchProcessTools(argv: readonly string[], locale: Locale): Promise<number> {
   if (wantsHelp(argv)) return help(locale);
   const index = subcommandIndex(argv);
@@ -383,6 +420,7 @@ export async function dispatchProcessTools(argv: readonly string[], locale: Loca
   if (sub === 'import') return importBpmnCommand(rest, locale);
   if (sub === 'attribute') return attributeCommand(rest, locale);
   if (sub === 'rename' || sub === 'delete') return manageProcessCommand(sub, rest, locale);
+  if (sub === 'elements') return elementsCommand(rest, locale);
   return usageError('process', agentToolMessages(locale).processToolUnknown(sub ?? '', PROCESS_TOOL_SUBCOMMANDS.join(', ')), locale);
 }
 

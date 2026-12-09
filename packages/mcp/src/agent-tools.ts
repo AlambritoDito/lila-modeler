@@ -5,7 +5,8 @@
  * (#632): `get_process_bpmn` and `put_process_bpmn`, and renaming and deleting processes and
  * scenarios (#634): `rename_process`, `delete_process`, `rename_scenario` and `delete_scenario`, and
  * the catalog (#672): `list_catalog`, `get_catalog_object`, `create_catalog_object`,
- * `update_catalog_object`, `delete_catalog_object`, `find_usages` and `adopt_reference`.
+ * `update_catalog_object`, `delete_catalog_object`, `find_usages` and `adopt_reference`, and catalog
+ * sheets (#823): `export_catalog_sheet` and `import_catalog_sheet`.
  * Thin layers over
  * `@lila-modeler/engine/project-fs`, like `lila process annotate|raci` and
  * `lila scenario import|template`; registered by `createServer` (`server.ts`).
@@ -35,6 +36,8 @@ import {
   adoptLilaReference,
   createLilaCatalogObject,
   deleteLilaCatalogObject,
+  exportLilaCatalogSheet,
+  importLilaCatalogSheet,
   lilaCatalogList,
   lilaCatalogObject,
   lilaUsages,
@@ -758,6 +761,74 @@ export function registerAgentTools(
         return textResult(await adoptLilaReference({ file: project, type, ref, name, dryRun, locale: localeOf(locale) }));
       } catch (error) {
         return failure('adopt_reference', error);
+      }
+    },
+  );
+
+  server.registerTool(
+    'export_catalog_sheet',
+    {
+      title: 'Export catalog sheet',
+      description:
+        'Writes the catalog of a .lila as a sheet (docs/CATALOG_SHEETS.md): `format: "xlsx"` gives one ' +
+        'sheet per type (role, unit, system, document), or only `type`; `format: "csv"` gives one ' +
+        'type, so it needs `type`. Hand it to a person to fill in, then `import_catalog_sheet`. ' +
+        'Never overwrites an existing file unless `overwrite`, and never the .lila itself. Returns ' +
+        '`{ file, project, format, types, report }`; `report` has `unknownTypes` (objects of types ' +
+        'this build does not know, not exported), `excluded` (catalog files that could not be read), ' +
+        '`lossy` cells and `tooLong` cells (their rows are left out). Like `lila catalog export`.',
+      inputSchema: z.object({
+        project: catalogProjectSchema,
+        type: z.string().optional().describe('role, unit, system or document. Required for csv; for xlsx, only that sheet.'),
+        format: z.enum(['xlsx', 'csv']).describe('xlsx: a workbook; csv: one type as a CSV table.'),
+        saveTo: z.string().describe('Path of the .xlsx or .csv to write.'),
+        overwrite: z.boolean().optional().describe('Replace an existing file. Default false.'),
+        locale: localeSchema,
+      }),
+    },
+    async ({ project, type, format, saveTo, overwrite, locale }): Promise<CallToolResult> => {
+      const language = localeOf(locale);
+      try {
+        const sheet = await exportLilaCatalogSheet({ file: project, format, type, locale: language });
+        const file = writeExportFile(saveTo, sheet.data, { overwrite, source: sheet.file, locale: language });
+        return textResult({ file, project: sheet.file, format, types: sheet.types, report: sheet.report });
+      } catch (error) {
+        return failure('export_catalog_sheet', error);
+      }
+    },
+  );
+
+  server.registerTool(
+    'import_catalog_sheet',
+    {
+      title: 'Import catalog sheet',
+      description:
+        'Applies a catalog sheet (.xlsx, or a .csv of one `type`; the sheet of `export_catalog_sheet`, ' +
+        'docs/CATALOG_SHEETS.md) to the catalog of a .lila, like the app\'s catalog import. Call it ' +
+        'with `dryRun: true` first and show the plan: `rows` (each `create`, `update` with its ' +
+        '`fields`, or `nothing`), `refused` (each with `sheet`, `row`, `column`, `reason`, `message`), ' +
+        '`ignoredColumns`, `ignoredSheets`, `companionEdits` (name and attachment cells, never ' +
+        'imported) and `wouldUpgrade`. Without `dryRun` the accepted rows are applied as one change and ' +
+        'the project is saved once, atomically; refused rows do not stop the others (read `refused`). ' +
+        'Nothing is written when no row applies. Ids are never deleted through a sheet. `createWithIds` ' +
+        'creates a row whose id no object has with that id; without it such a row is refused ' +
+        '(`unknown-id`). ' + upgradeText +
+        ' Returns the plan with `{ file, sheet, format, dryRun, written, applied, created, updated, note? }`. Like `lila catalog import`.',
+      inputSchema: z.object({
+        project: catalogProjectSchema,
+        sheet: z.string().describe('Path to the .xlsx or .csv, relative to the cwd of the server process.'),
+        type: z.string().optional().describe('role, unit, system or document. Required for a .csv; for an .xlsx, only that sheet is read.'),
+        createWithIds: z.boolean().optional().describe('Create a row whose id no object has, with that id. Default false: refused.'),
+        dryRun: dryRunSchema,
+        locale: localeSchema,
+      }),
+    },
+    async ({ project, sheet, type, createWithIds, dryRun, locale }): Promise<CallToolResult> => {
+      try {
+        const result = await importLilaCatalogSheet({ file: project, sheet, type, createWithIds, dryRun, locale: localeOf(locale) });
+        return { ...textResult(result), structuredContent: result as unknown as Record<string, unknown> };
+      } catch (error) {
+        return failure('import_catalog_sheet', error);
       }
     },
   );

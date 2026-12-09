@@ -1,10 +1,11 @@
 /**
- * The tools of #99, #403, #514 and #672 through the real `lila mcp` over stdio, as an agent calls
+ * The tools of #99, #403, #514, #672 and #823 through the real `lila mcp` over stdio, as an agent calls
  * them: create a project, annotate it, read its RACI matrix, hand out the scenario sheet and import
  * it back, and manage its catalog. Refusals come back as `isError` in English and Spanish with the file untouched, and a
  * repository's other process stays byte-identical. Requires `dist/` (built before the tests).
  */
-import { mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -14,8 +15,10 @@ import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import { unzipSync } from 'fflate';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 
-import { decodeLila, encodeLila, type ProjectDocument } from '../../engine/src/project/index.js';
-import { HOTEL_PROCESSES, hotelLila } from '../../engine/test/project/fixtures/catalog-hotel.js';
+import { catalogCsv, catalogWorkbook, decodeLila, encodeLila, formatVersionOf, type ProjectDocument } from '../../engine/src/project/index.js';
+import { HOTEL_PROCESSES, hotelDocument, hotelLila } from '../../engine/test/project/fixtures/catalog-hotel.js';
+import { hotelTables } from '../../engine/test/project/fixtures/hotel-tables.js';
+import { encodeLila as encodeLilaV1 } from '../../engine/test/project/fixtures/lila-v1.js';
 
 const repo = fileURLToPath(new URL('../../../', import.meta.url));
 const lilaBin = join(repo, 'packages/engine/bin/lila.js');
@@ -235,4 +238,73 @@ test('the catalog tools (#672): the Receptionist scenario on a version 2 file', 
 
   const unknown = await call('get_catalog_object', { project: 'hotel.lila', id: 'role-nothere00000' });
   expect(unknown).toEqual({ isError: true, text: expect.stringContaining('has no catalog object with the id "role-nothere00000"') });
+}, 120_000);
+
+test('the catalog sheet tools (#823): export, a dry run that writes nothing, one import, a refused row, the upgrade', async () => {
+  const file = join(temp, 'hotel-tables.lila');
+  writeFileSync(file, encodeLila(hotelTables()));
+  const sha = (bytes: Uint8Array | string): string => createHash('sha256').update(bytes).digest('hex');
+  const identity = (): string => `${sha(readFileSync(file))} ${statSync(file).mtimeMs} ${statSync(file).ino}`;
+  const document = decodeLila(readFileSync(file));
+
+  const exported = await call('export_catalog_sheet', { project: 'hotel-tables.lila', format: 'xlsx', saveTo: 'cat.xlsx' });
+  expect(exported.isError, exported.text).toBe(false);
+  expect(JSON.parse(exported.text)).toEqual({
+    file: join(temp, 'cat.xlsx'), project: file, format: 'xlsx', types: ['role', 'unit', 'system', 'document'],
+    report: { unknownTypes: 0, excluded: 0, lossy: [], tooLong: [] },
+  });
+  expect(sha(readFileSync(join(temp, 'cat.xlsx')))).toBe(sha(catalogWorkbook(document).bytes));
+  await call('export_catalog_sheet', { project: 'hotel-tables.lila', format: 'csv', type: 'role', saveTo: 'role.csv' });
+  expect(readFileSync(join(temp, 'role.csv'), 'utf8')).toBe(catalogCsv(document, 'role').text);
+  // The rules of writeExportFile, with the same texts as export_scenario_template.
+  const taken = await call('export_catalog_sheet', { project: 'hotel-tables.lila', format: 'xlsx', saveTo: 'cat.xlsx' });
+  expect(taken).toEqual({ isError: true, text: `export_catalog_sheet: ${join(temp, 'cat.xlsx')} already exists; nothing was written. Pass --force (\`overwrite\` in MCP) to replace it.` });
+  const self = await call('export_catalog_sheet', { project: 'hotel-tables.lila', format: 'csv', type: 'role', saveTo: 'hotel-tables.lila', overwrite: true });
+  writeFileSync(join(temp, 'tpl.lila'), hotelLila(2));
+  const selfTemplate = await call('export_scenario_template', { project: 'tpl.lila', process: 'check-in', scenario: 'as-is', saveTo: 'tpl.lila', overwrite: true });
+  expect(self.isError).toBe(true);
+  expect(selfTemplate.isError).toBe(true);
+  expect(self.text.replace('export_catalog_sheet: ', '').replace(file, '<project>'))
+    .toBe(selfTemplate.text.replace('export_scenario_template: ', '').replace(join(temp, 'tpl.lila'), '<project>'));
+  expect((await call('export_catalog_sheet', { project: 'hotel-tables.lila', format: 'csv', saveTo: 'x.csv' })).text)
+    .toBe('export_catalog_sheet: a CSV catalog sheet is one table: give its type.');
+
+  const before = identity();
+  const plain = await client.callTool({ name: 'import_catalog_sheet', arguments: { project: 'hotel-tables.lila', sheet: 'cat.xlsx' } });
+  expect(plain.structuredContent).toMatchObject({ written: false, applied: 0, refused: [] });
+  expect(identity()).toBe(before);
+
+  writeFileSync(join(temp, 'edit.csv'), 'id,name,revision,unitRef\r\nrole-h8ad7t0r3x5q,Auditor,1,unit-h4fn2c3e7a9z\r\nrole-h7bl1l5g4c2k,Billing clerk,1,unit-h0n0n3x1st00\r\n');
+  const args = { project: 'hotel-tables.lila', sheet: 'edit.csv', type: 'role' };
+  const dry = await client.callTool({ name: 'import_catalog_sheet', arguments: { ...args, dryRun: true } });
+  const plan = dry.structuredContent as Record<string, any>;
+  expect(plan).toMatchObject({ dryRun: true, written: false, wouldUpgrade: false, ignoredColumns: [], ignoredSheets: [], companionEdits: [] });
+  expect(plan.rows.map((r: { action: string; id: string; fields: string[] }) => [r.action, r.id, r.fields])).toEqual([['update', 'role-h8ad7t0r3x5q', ['unitRef']]]);
+  const refusal = { sheet: 'edit', row: 3, column: 'unitRef', reason: 'no-reference', message: 'the unitRef reference "unit-h0n0n3x1st00" matches no unit object in the catalog.' };
+  expect(plan.refused).toEqual([refusal]);
+  expect(JSON.parse((dry.content as { text: string }[])[0]!.text).refused).toEqual([refusal]);
+  expect(identity()).toBe(before);
+
+  const applied = await client.callTool({ name: 'import_catalog_sheet', arguments: args });
+  expect(applied.isError ?? false).toBe(false);
+  expect(applied.structuredContent).toMatchObject({ written: true, applied: 1, updated: ['role/role-h8ad7t0r3x5q'], created: [], refused: [refusal] });
+  const afterOne = identity();
+  expect(afterOne).not.toBe(before);
+  expect(JSON.parse((await call('get_catalog_object', { project: 'hotel-tables.lila', id: 'role-h8ad7t0r3x5q' })).text).object).toMatchObject({ revision: 2, unitRef: 'unit-h4fn2c3e7a9z' });
+  // The same call again: the plan is made from the file as it is now, so nothing is applied twice.
+  const again = await client.callTool({ name: 'import_catalog_sheet', arguments: args });
+  expect(again.structuredContent).toMatchObject({ written: false, applied: 0 });
+  expect(identity()).toBe(afterOne);
+
+  const v1 = join(temp, 'v1.lila');
+  writeFileSync(v1, encodeLilaV1(hotelDocument(1)));
+  writeFileSync(join(temp, 'roles.csv'), 'id,name\r\n,Night auditor\r\n');
+  const upgradeDry = await client.callTool({ name: 'import_catalog_sheet', arguments: { project: 'v1.lila', sheet: 'roles.csv', type: 'role', dryRun: true } });
+  expect(upgradeDry.structuredContent).toMatchObject({ wouldUpgrade: true, written: false, note: expect.stringContaining('repository version 3') });
+  const upgraded = await client.callTool({ name: 'import_catalog_sheet', arguments: { project: 'v1.lila', sheet: 'roles.csv', type: 'role' } });
+  expect(upgraded.structuredContent).toMatchObject({ wouldUpgrade: true, written: true, applied: 1 });
+  expect(formatVersionOf(decodeLila(readFileSync(v1)))).toBe(3);
+
+  const missing = await call('import_catalog_sheet', { project: 'hotel-tables.lila', sheet: 'none.xlsx', locale: 'es' });
+  expect(missing).toEqual({ isError: true, text: `import_catalog_sheet: no existe el archivo ${temp}/none.xlsx.` });
 }, 120_000);

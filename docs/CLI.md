@@ -561,6 +561,82 @@ lila catalog delete: E-OBJETO-EN-USO: role/role-4k9w2m7q1z8c is in use (1 use: c
 From the CLI: --replace-with <id> (an object of the same type) or --remove-references.
 ```
 
+## `catalog export|import` and `process elements` (#823)
+
+The catalog as a spreadsheet and back ([`docs/CATALOG_SHEETS.md`](CATALOG_SHEETS.md), RM-03 § 10),
+and the element table of the processes — the MCP tools `export_catalog_sheet` and
+`import_catalog_sheet` ([`docs/MCP.md`](MCP.md#the-catalog)) over the same engine functions:
+
+- `lila catalog export <project.lila> --out <file.xlsx|file.csv>` writes the catalog: a workbook
+  with one sheet per type (`role`, `unit`, `system`, `document`), or only `--type t`; a `.csv` is
+  one type, so it needs `--type`. It prints the file and the report: `unknown types` (objects of
+  types this build does not know, not exported), `excluded files` (catalog files that could not be
+  read: a count of files), each cell that lost characters a workbook cannot hold (`lossy cell:
+  <type>/<id> <column>`) and each row left out for a cell over 32,767 characters. It never writes
+  the `.lila`. An existing file is not replaced without `--force`, and the `.lila` never is.
+- `lila catalog import <project.lila> <sheet.xlsx|sheet.csv>` reads the sheet and plans it: one line
+  per row, `create <type>/<id> <fields>`, `update <type>/<id> <fields>` or `nothing <type>/<id>`
+  (a row with an empty id is `create <type> (<sheet> row <n>)`); each refused row on stderr as
+  `<sheet> row <n> column <c>: <reason>: <message>`; the ignored columns, sheets and companion
+  edits; and a summary. Without `--dry-run` it applies the accepted rows as one change and saves
+  the `.lila` once, atomically and under its lock (the archive's other entries are kept); nothing
+  is written when no row applies, so an unchanged sheet leaves the file untouched. A `.csv` needs
+  `--type`; with a workbook, `--type` reads only that sheet. `--create-with-ids` creates a row
+  whose id no object has, with that id (without it the row is refused, `unknown-id`). The exit
+  code is `1` when any row was refused, on a dry run too — the other rows are applied all the same, and the summary
+  says how many of each. The first object created in a version 1 or 2 file prints the version 3
+  warning of `catalog create`, on a dry run too. `--json` prints `import_catalog_sheet`'s result:
+  `{ file, sheet, format, dryRun, rows, refused, ignoredColumns, ignoredSheets, companionEdits,
+  wouldUpgrade, written, applied, created, updated, note? }`.
+- `lila process elements <project.lila>` prints the element table (one row per element, the
+  columns of RM-03 § 10) of every process, or of `--process slug`, as CSV on stdout; `--out
+  file.csv|file.xlsx` writes it instead (`--force` to replace a file). A process whose model
+  cannot be read is named on stderr with the reason and the command exits `1`; the rows of the
+  other processes are still printed. `--json` prints `{ file, columns, rows, unreadable }`.
+
+The reasons (`unknown-id`, `no-reference`, `revision`…) are the engine's and its messages are in
+English; `--locale es` translates the rest of the output. An agent gets the facts of the element
+table per process from `get_process_outline`, `get_raci_matrix` and `find_usages`; there is no MCP
+tool for it.
+
+```bash
+npx lila catalog export examples/pedido.lila --out catalog.xlsx
+```
+Exit code: `0`.
+
+```text
+Catalog: /…/catalog.xlsx
+unknown types: 0; excluded files: 0
+```
+
+```bash
+npx lila process elements examples/pedido.lila
+```
+Exit code: `0`.
+
+```text
+process,id,name,type,lane,subprocess,documentation,R,R.name,A,A.name,C,C.name,I,I.name,systemRef,systemRef.name,documentRef,documentRef.name,riskRef,riskRef.name,controlRef,controlRef.name,kpiRef,kpiRef.name,input,input.name,output,output.name,calls,next,attributes
+pedido,StartEvent_Pedido,Order received,startEvent,,,,,,,,,,,,,,,,,,,,,,,,,,,Take order,
+pedido,Task_TomarPedido,Take order,task,,,,,,,,,,,,,,,,,,,,,,,,,,,Prepare and pack,
+…
+```
+
+On a repository of your own (`hotel.lila`, synthetic): a sheet where the Auditor role gets a unit
+and the Billing clerk a unit that does not exist. The dry run writes nothing; the import applies
+the first row, refuses the second and exits `1`:
+
+```text
+npx lila catalog import hotel.lila roles.csv --type role --dry-run
+update role/role-h8ad7t0r3x5q unitRef
+roles row 3 column unitRef: no-reference: the unitRef reference "unit-h0n0n3x1st00" matches no unit object in the catalog.
+Dry run: 0 to create, 1 to update, 0 unchanged, 1 refused. Nothing was written.
+
+npx lila catalog import hotel.lila roles.csv --type role
+update role/role-h8ad7t0r3x5q unitRef
+roles row 3 column unitRef: no-reference: the unitRef reference "unit-h0n0n3x1st00" matches no unit object in the catalog.
+Applied 1 row to /…/hotel.lila, 1 refused.
+```
+
 ## `mcp`
 
 Starts the MCP server (`@lila-modeler/mcp`) over stdio, for an MCP client to launch — not something you
@@ -719,7 +795,7 @@ Exit code: `0`.
 | Code | Meaning |
 | --- | --- |
 | `0` | The command ran; `validate` may still have printed warnings. |
-| `1` | Usage error, unknown command, a model/scenario validation error, an outline with problems or a process that already exists (`process create`), an edit that is refused (`process edit`), a scenario whose `model` does not match the file given, a `.lila` that cannot be opened or whose process or scenario cannot be found, an export with no run or over an existing file, a catalog refusal (`E-OBJETO-EN-USO`, `E-REVISION`, an unknown id or bad fields), or an uncaught error from the command (message on stderr). |
+| `1` | Usage error, unknown command, a model/scenario validation error, an outline with problems or a process that already exists (`process create`), an edit that is refused (`process edit`), a scenario whose `model` does not match the file given, a `.lila` that cannot be opened or whose process or scenario cannot be found, an export with no run or over an existing file, a catalog refusal (`E-OBJETO-EN-USO`, `E-REVISION`, an unknown id or bad fields), a `catalog import` with a refused row (the other rows still applied), a `process elements` with a process it could not read, or an uncaught error from the command (message on stderr). |
 
 ## For agents
 

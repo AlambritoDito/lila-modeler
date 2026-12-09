@@ -187,12 +187,20 @@ mismo pipeline (`loadResolvedScenario`, `validateScenario`, `writeJsonAtomic`).
   unresolved, duplicateProcessIds }`.
 - **`adopt_reference({ project, type, ref, name?, dryRun?, locale? })`** (#672) — convierte una
   referencia escrita a mano en un objeto del catálogo. Devuelve lo mismo que `create_catalog_object`.
+- **`export_catalog_sheet({ project, type?, format, saveTo, overwrite?, locale? })`** (#823) —
+  escribe el catálogo como hoja (`format`: `xlsx`, todos los tipos o `type`; `csv`, un `type`).
+  Devuelve `{ file, project, format, types, report }`.
+- **`import_catalog_sheet({ project, sheet, type?, createWithIds?, dryRun?, locale? })`** (#823) —
+  planifica una hoja de catálogo y la aplica salvo con `dryRun`. Devuelve el plan (`rows`,
+  `refused`, `ignoredColumns`, `ignoredSheets`, `companionEdits`, `wouldUpgrade`) con `{ file,
+  sheet, format, dryRun, written, applied, created, updated, note? }`, también como
+  `structuredContent`.
 
 Las tres de exportación se explican en [Exportar sin la app](#exportar-sin-la-app); las seis
 siguientes en [Herramientas de modelado para agentes](#herramientas-de-modelado-para-agentes);
 `get_project` y `get_scenario` en [Leer un proyecto](#leer-un-proyecto); `get_process_bpmn` y
 `put_process_bpmn` en [El BPMN de un proceso](#el-bpmn-de-un-proceso); las cuatro siguientes en
-[Renombrar y borrar](#renombrar-y-borrar); las siete últimas en [El catálogo](#el-catálogo).
+[Renombrar y borrar](#renombrar-y-borrar); las nueve últimas en [El catálogo](#el-catálogo).
 
 Toda tool que recibe un modelo acepta también un proyecto `.lila`: ver
 [Un `.lila` como entrada](#un-lila-como-entrada).
@@ -453,6 +461,33 @@ esperan al adaptador de carpeta de la versión 3 (#671).
 `get_raci_matrix` añade `roleNames`: id de rol → el nombre del rol del catálogo al que resuelve. Los
 ids siguen siendo las claves de `roles` y `cells`, y un id que no coincide con ningún rol se omite.
 
+**Hojas de catálogo (#823).** `export_catalog_sheet` e `import_catalog_sheet` entregan el catálogo a
+una persona como hoja de cálculo y lo recogen de vuelta ([`docs/es/CATALOG_SHEETS.md`](CATALOG_SHEETS.md)):
+
+- **`export_catalog_sheet`** escribe el catálogo: `format: "xlsx"` un libro con una hoja por tipo, o
+  solo `type`; `format: "csv"` un `type`. Los bytes son los de la exportación del motor, escritos con
+  las reglas de las demás tools de exportación: un archivo existente solo con `overwrite: true`, el
+  propio `.lila` nunca. `report` da `unknownTypes` (objetos de tipos que esta versión no conoce: no
+  se exportan), `excluded` (archivos del catálogo que no se pudieron leer, cuenta archivos), las
+  celdas `lossy` (se quitaron caracteres que un libro de Excel no admite) y las `tooLong` (sus filas
+  se omiten), cada una como `<tipo>/<id>`.
+- **`import_catalog_sheet`** lee la hoja (un `.csv` necesita `type`; con un `.xlsx`, `type` lee solo
+  esa hoja) y la planifica: `rows`, cada una `create`, `update` (con los `fields` que cambia) o
+  `nothing`; `refused`, cada una `{ sheet, row, column, reason, message }` (`reason`: `cell-type`,
+  `unknown-id`, `no-reference`, `invalid`, `read-only`, `revision`, `parent-cycle`; el mensaje está
+  en inglés); `ignoredColumns`, `ignoredSheets`, `companionEdits` (celdas de nombre y de adjunto,
+  nunca se importan) y `wouldUpgrade`. Llámala primero con `dryRun: true` y muestra ese plan. Sin
+  `dryRun` las filas aceptadas se aplican como un solo cambio y el `.lila` se guarda una vez, con la
+  escritura de las demás tools del catálogo; las filas rechazadas no detienen a las demás, así que
+  lee `refused` antes de dar la importación por hecha. No se escribe nada si no se aplica ninguna
+  fila: una hoja sin cambios deja el archivo como estaba. Cada llamada planifica desde el archivo tal
+  como está, así que llamarla dos veces no aplica una fila dos veces. `createWithIds: true` crea una
+  fila cuyo id no tiene ningún objeto, con ese id. La respuesta es también el `structuredContent` de
+  la llamada.
+
+No hay tool MCP para la tabla de elementos (`lila process elements`): los mismos datos llegan por
+proceso, estructurados, con `get_process_outline`, `get_raci_matrix` y `find_usages`.
+
 ```json
 { "name": "create_catalog_object", "arguments": { "project": "hotel.lila", "type": "role", "name": "Recepcionista", "dryRun": true } }
 ```
@@ -479,6 +514,14 @@ ids siguen siendo las claves de `roles` y `cells`, y un id que no coincide con n
 
 ```json
 { "name": "adopt_reference", "arguments": { "project": "hotel.lila", "type": "system", "ref": "POS", "name": "Punto de venta" } }
+```
+
+```json
+{ "name": "export_catalog_sheet", "arguments": { "project": "hotel.lila", "format": "xlsx", "saveTo": "catalogo.xlsx" } }
+```
+
+```json
+{ "name": "import_catalog_sheet", "arguments": { "project": "hotel.lila", "sheet": "roles.csv", "type": "role", "dryRun": true } }
 ```
 
 ## Exportar sin la app
@@ -963,6 +1006,9 @@ completo en un archivo, como `saveTo` (las tools responden con un resumen salvo 
 | `delete_catalog_object` | `lila catalog delete` | `replaceWith` es `--replace-with`, `removeReferences` es `--remove-references`. |
 | `find_usages` | `lila catalog usages` | |
 | `adopt_reference` | `lila catalog adopt` | `ref` es un argumento posicional. |
+| `export_catalog_sheet` | `lila catalog export` | `saveTo` es `--out`, `overwrite` es `--force`; la CLI toma el formato de la extensión. |
+| `import_catalog_sheet` | `lila catalog import` | `sheet` es un argumento posicional; `createWithIds` es `--create-with-ids`; la CLI sale con `1` si se rechaza una fila. |
+| ninguna | `lila process elements` | La tabla de elementos; los agentes usan `get_process_outline`, `get_raci_matrix` y `find_usages`. |
 | Los resources y el prompt | ninguno | Son parte del protocolo; la CLI tiene `--help` y `docs/`. |
 
 ## Resumen o resultado completo

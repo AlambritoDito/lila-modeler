@@ -14,6 +14,8 @@ es: exportar, editar en Excel, LibreOffice, Numbers o Google Sheets, importar.
 2. **Aplicar** realiza las filas aceptadas como **un solo** cambio, que se deshace con un solo
    deshacer. Las filas que el plan rechazó no se aplican; las demás sí.
 
+Desde la terminal: `lila catalog export|import` ([CLI.md](CLI.md#catalog-exportimport-y-process-elements-823)); para agentes: las tools MCP `export_catalog_sheet` e `import_catalog_sheet` ([MCP.md](MCP.md#el-catálogo)).
+
 ## Formato
 
 - Un libro tiene una hoja por tipo, con el nombre exacto del tipo: `role`, `unit`, `system`,
