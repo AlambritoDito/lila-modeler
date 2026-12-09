@@ -363,6 +363,11 @@ function runBatch(document: ProjectDocument, rows: readonly PlannedRow[]): { doc
     }
     return looping;
   };
+  /** The rows that give a unit a new parent, by the unit's id. */
+  const reparented = new Map(staged.flatMap((s) => {
+    const parent = s.after.type === 'unit' ? s.after['parentRef'] : undefined;
+    return typeof parent === 'string' && parent !== s.before?.['parentRef'] ? [[s.after.id, s] as const] : [];
+  }));
   let candidates: Iterable<Staged> = staged;
   for (;;) {
     const missing = [...candidates].filter((s) => live.has(s) && lacking(s) !== undefined);
@@ -383,13 +388,14 @@ function runBatch(document: ProjectDocument, rows: readonly PlannedRow[]): { doc
     walked = true;
     reverted = [];
     if (climb < 0) {
-      for (const s of live) refuse(s.index, 'invalid', 'too many rows of this import undo the parent of one another to check them all: import the units in smaller sheets.', 'parentRef');
+      for (const s of live) refuse(s.index, 'invalid', 'too many rows of this import undo the parent of one another to check them all: import the units in smaller sheets.', reparented.has(s.after.id) ? 'parentRef' : undefined);
       live.clear();
       break;
     }
-    const cycles = [...live].filter((s) => {
-      const parent = s.after.type === 'unit' ? s.after['parentRef'] : undefined;
-      return typeof parent === 'string' && parent !== s.before?.['parentRef'] && looping.has(s.after.id);
+    // Only the units on a cycle are looked up: a look never passes over every row (#822).
+    const cycles = [...looping].flatMap((id) => {
+      const s = reparented.get(id);
+      return s !== undefined && live.has(s) ? [s] : [];
     });
     for (const s of cycles) {
       const problem: CatalogProblem = { reason: 'parent-cycle', id: s.after.id, parentRef: s.after['parentRef'] as string };

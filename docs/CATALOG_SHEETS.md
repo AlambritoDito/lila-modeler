@@ -48,7 +48,7 @@ LibreOffice, Numbers or Google Sheets, import.
   that pointed at the refused one. A new `parentRef` that would close a cycle of units is refused
   (`parent-cycle`). A reference you did not change is never re-checked. A sheet where thousands
   of rows undo the parent of one another is not checked to the end: the rows left are refused
-  (`invalid`) and nothing of them is applied; import the units in smaller sheets.
+  (`invalid`) and the import applies nothing; import the units in smaller sheets.
 - **Companion columns** (`unitRef.name`, `ownerRef.name`…) and **attachment columns**
   (`attachment.name`, `attachment.size`) are never read: if you edit them, the plan says so and
   ignores the edit. An import never adds, changes or removes an attachment.
