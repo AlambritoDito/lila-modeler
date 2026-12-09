@@ -1,0 +1,151 @@
+/**
+ * `renderMapSvg` (RM-02 § 11): a map drawn as a standalone SVG string, with no DOM, as `renderSvg`
+ * draws a BPMN diagram. It applies §§ 2.2–2.6 literally through `map-geometry.ts`: square
+ * rectangles in paint order, links after every node along the path of § 2.4, names resolved from
+ * targets and unresolved targets drawn broken, text wrapped with `renderSvg`'s estimate.
+ */
+import { wrapText } from '../bpmn/render-svg.js';
+import { escapeXml } from '../xlsx.js';
+import { mapGeometry, mapOf, shownName, type MapPoint } from './map-geometry.js';
+import { MAP_PALETTE, type MapColorToken, type MapNode, type MapPaletteEntry } from './maps.js';
+import type { ProjectDocument } from './types.js';
+
+export interface RenderMapSvgOptions {
+  /** `paper` (default): white fill, black stroke and text for uncoloured nodes. `theme`: `colors`. */
+  readonly look?: 'paper' | 'theme';
+  /** The canvas the map is drawn on (§ 2.6): picks the palette's stroke. Default `light`. */
+  readonly canvas?: 'light' | 'dark';
+  /** The theme's resolved `diagram.fill`, `diagram.stroke` and `diagram.label`, for `look: 'theme'`. */
+  readonly colors?: { readonly fill: string; readonly stroke: string; readonly label: string };
+}
+
+const FONT = 'Archivo, Helvetica, Arial, sans-serif';
+const FONT_SIZE = 12;
+const LINE_HEIGHT = FONT_SIZE * 1.2;
+/** Space around the drawn nodes and waypoints. */
+const MARGIN = 20;
+/** Where a group's name starts, from its left and top edges. */
+const INSET = 8;
+const PAPER = { fill: '#FFFFFF', stroke: '#000000', label: '#000000' };
+
+/** A stored value as it is: readers never round (§ 2.2). `-0` is written `0`. */
+const exact = (value: number): string => String(value + 0);
+/** A computed value: at most two decimals. */
+const n = (value: number): string => exact(Math.round(value * 100) / 100);
+
+function paletteOf(node: MapNode): MapPaletteEntry | undefined {
+  const token = node.kind === 'label' ? undefined : node.color;
+  return token !== undefined && Object.hasOwn(MAP_PALETTE, token) ? MAP_PALETTE[token as MapColorToken] : undefined;
+}
+
+/** `<text>` lines from `top`, each anchored at `x`. */
+function textLines(lines: readonly string[], x: number, top: number, colour: string, middle: boolean): string {
+  if (lines.length === 0) return '';
+  const tspans = lines.map((line, i) => `<tspan x="${n(x)}" y="${n(top + i * LINE_HEIGHT + FONT_SIZE * 0.9)}">${escapeXml(line)}</tspan>`).join('');
+  return `<text font-family="${FONT}" font-size="${FONT_SIZE}" fill="${escapeXml(colour)}"${middle ? ' text-anchor="middle"' : ''}>${tspans}</text>`;
+}
+
+const wrap = (text: string, width: number): string[] => (text.trim() === '' ? [] : wrapText(text, Math.max(width, FONT_SIZE), FONT_SIZE));
+
+/** The point halfway along a polyline. */
+function middleOf(points: readonly MapPoint[]): MapPoint {
+  let total = 0;
+  for (let i = 1; i < points.length; i++) total += Math.sqrt((points[i]!.x - points[i - 1]!.x) ** 2 + (points[i]!.y - points[i - 1]!.y) ** 2);
+  let left = total / 2;
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1]!;
+    const b = points[i]!;
+    const length = Math.sqrt((b.x - a.x) ** 2 + (b.y - a.y) ** 2);
+    if (length > 0 && left <= length) return { x: a.x + ((b.x - a.x) * left) / length, y: a.y + ((b.y - a.y) * left) / length };
+    left -= length;
+  }
+  return points[points.length - 1]!;
+}
+
+/** An arrowhead with its tip on `tip`, along the segment from `from`. */
+function arrowhead(from: MapPoint, tip: MapPoint, colour: string): string {
+  const dx = tip.x - from.x;
+  const dy = tip.y - from.y;
+  const length = Math.sqrt(dx * dx + dy * dy) || 1;
+  const ux = dx / length;
+  const uy = dy / length;
+  const back = { x: tip.x - ux * 10, y: tip.y - uy * 10 };
+  const side = (k: number): string => `${n(back.x - uy * 4 * k)},${n(back.y + ux * 4 * k)}`;
+  return `<polygon points="${n(tip.x)},${n(tip.y)} ${side(1)} ${side(-1)}" fill="${colour}" stroke="${colour}" stroke-width="1" stroke-linejoin="round"/>`;
+}
+
+/**
+ * The map `mapId` of `document` as SVG. Throws `MapError` `LILA-NO-MAP` when `document` has no
+ * loaded map with that id (an excluded map included).
+ */
+export function renderMapSvg(document: ProjectDocument, mapId: string, options: RenderMapSvgOptions = {}): string {
+  const map = mapOf(document, mapId);
+  const geometry = mapGeometry(map);
+  const theme = options.look === 'theme';
+  const base = theme && options.colors !== undefined ? options.colors : PAPER;
+  const dark = options.canvas === 'dark';
+
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  const extend = (x: number, y: number, width = 0, height = 0): void => {
+    minX = Math.min(minX, x);
+    minY = Math.min(minY, y);
+    maxX = Math.max(maxX, x + width);
+    maxY = Math.max(maxY, y + height);
+  };
+
+  const body: string[] = [];
+  for (const node of geometry.paintOrder) {
+    extend(node.x, node.y, node.width, node.height);
+    const box = `x="${exact(node.x)}" y="${exact(node.y)}" width="${exact(node.width)}" height="${exact(node.height)}"`;
+    const id = escapeXml(node.id);
+    if (node.kind === 'label') {
+      const text = textLines(wrap(node.name ?? '', node.width), node.x, node.y, base.label, false);
+      body.push(`<g data-map-node="${id}"><rect ${box} fill="none" stroke="none"/>${text}</g>`);
+      continue;
+    }
+    const palette = paletteOf(node);
+    const fill = palette?.fill ?? base.fill;
+    const stroke = palette === undefined ? base.stroke : dark ? palette.strokeDark : palette.stroke;
+    const label = palette?.text ?? base.label;
+    const shown = shownName(document, node);
+    let text: string;
+    if (node.kind === 'group') {
+      text = textLines(wrap(shown.name, node.width - 2 * INSET), node.x + INSET, node.y + INSET, label, false);
+    } else {
+      // The broken marker (§ 8.2): a dashed border and a "!" before the name.
+      const lines = wrap(shown.broken ? `! ${shown.name}` : shown.name, node.width - 2 * INSET);
+      text = textLines(lines, node.x + node.width / 2, node.y + (node.height - lines.length * LINE_HEIGHT) / 2, label, true);
+    }
+    const dash = shown.broken ? ' stroke-dasharray="6 4"' : '';
+    body.push(`<g data-map-node="${id}"><rect ${box} fill="${escapeXml(fill)}" stroke="${escapeXml(stroke)}" stroke-width="2"${dash}/>${text}</g>`);
+  }
+
+  const ink = escapeXml(base.stroke);
+  for (const { link, path } of geometry.links) {
+    if (!('points' in path)) continue;
+    const points = path.points;
+    for (const p of points) extend(p.x, p.y);
+    const polyline = `<polyline points="${points.map((p) => `${n(p.x)},${n(p.y)}`).join(' ')}" fill="none" stroke="${ink}" stroke-width="1.5" stroke-linejoin="round"/>`;
+    const head = arrowhead(points[points.length - 2]!, points[points.length - 1]!, ink);
+    let name = '';
+    if (link.name !== undefined) {
+      const middle = middleOf(points);
+      const lines = wrap(link.name, 160);
+      // The name sits just above the middle of the line.
+      name = textLines(lines, middle.x, middle.y - 4 - lines.length * LINE_HEIGHT, base.label, true);
+    }
+    body.push(`<g data-map-link="${escapeXml(link.id)}">${polyline}${head}${name}</g>`);
+  }
+
+  if (minX === Infinity) minX = minY = maxX = maxY = 0;
+  const x = minX - MARGIN;
+  const y = minY - MARGIN;
+  const width = maxX - minX + 2 * MARGIN;
+  const height = maxY - minY + 2 * MARGIN;
+  const viewBox = `${n(x)} ${n(y)} ${n(width)} ${n(height)}`;
+  const paper = theme ? '' : `<rect x="${n(x)}" y="${n(y)}" width="${n(width)}" height="${n(height)}" fill="#FFFFFF"/>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${n(width)}" height="${n(height)}" viewBox="${viewBox}">${paper}${body.join('')}</svg>`;
+}
