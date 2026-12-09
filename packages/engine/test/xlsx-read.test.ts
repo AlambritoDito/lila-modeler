@@ -1,0 +1,54 @@
+/**
+ * `readWorkbook` and number formats (#822): numeric cells whose style is a date or time format are
+ * listed in `ReadSheet.dates`; everything else reads as before, a workbook without `styles.xml` too.
+ */
+import { strToU8, zipSync } from 'fflate';
+import { describe, expect, test } from 'vitest';
+
+import { dateStyles, readWorkbook } from '../src/xlsx-read.js';
+import { workbook } from '../src/xlsx.js';
+
+function book(cells: string, styles?: string): Uint8Array {
+  const files: Record<string, Uint8Array> = {
+    'xl/workbook.xml': strToU8('<workbook xmlns:r="r"><sheets><sheet name="S" sheetId="1" r:id="rId1"/></sheets></workbook>'),
+    'xl/_rels/workbook.xml.rels': strToU8('<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>'),
+    'xl/worksheets/sheet1.xml': strToU8(`<worksheet><sheetData><row r="1">${cells}</row></sheetData></worksheet>`),
+  };
+  if (styles !== undefined) files['xl/styles.xml'] = strToU8(styles);
+  return zipSync(files);
+}
+
+const STYLES =
+  '<styleSheet><numFmts count="4"><numFmt numFmtId="164" formatCode="dd/mm/yyyy"/><numFmt numFmtId="165" formatCode="0.###"/>' +
+  '<numFmt numFmtId="166" formatCode="&quot;day&quot; 0"/><numFmt numFmtId="167" formatCode="[h]:mm"/></numFmts>' +
+  '<cellXfs count="7"><xf numFmtId="0"/><xf numFmtId="14"/><xf numFmtId="164"/><xf numFmtId="165"/><xf numFmtId="166"/><xf numFmtId="167"/><xf numFmtId="10"/></cellXfs></styleSheet>';
+
+describe('date styles', () => {
+  test('built-in ids 14–22 and 45–47 and custom date or time codes are dates; numbers, quoted text and percentages are not', () => {
+    expect([...dateStyles(STYLES)]).toEqual([1, 2, 5]);
+    expect(dateStyles(undefined).size).toBe(0);
+  });
+
+  test('a numeric cell with a date style is listed; text and booleans with it are not', () => {
+    const cells = '<c r="A1" s="1"><v>45000</v></c><c r="B1" s="3"><v>45000</v></c><c r="C1" s="2" t="inlineStr"><is><t>x</t></is></c><c r="D1" s="5"><v>0.5</v></c><c r="E1" t="d"><v>2026-12-08</v></c>';
+    const [sheet] = readWorkbook(book(cells, STYLES));
+    expect(sheet!.rows).toEqual([[45000, 45000, 'x', 0.5, '2026-12-08']]);
+    expect(sheet!.dates).toEqual([
+      { row: 1, column: 0 },
+      { row: 1, column: 3 },
+      { row: 1, column: 4 },
+    ]);
+  });
+
+  test('without styles.xml, and for the workbooks the engine writes, nothing changes: no `dates`', () => {
+    const [plain] = readWorkbook(book('<c r="A1" s="1"><v>45000</v></c>'));
+    expect(plain).toEqual({ name: 'S', rows: [[45000]] });
+    const written = readWorkbook(workbook([{ name: 'T', headers: ['a', 'b'], rows: [[1, 0.25]], formats: [undefined, 'percent'] }]));
+    expect(written[0]!.dates).toBeUndefined();
+  });
+
+  test('a CR in a text cell is written as &#13; and read back', () => {
+    const [sheet] = readWorkbook(workbook([{ name: 'T', headers: ['a'], rows: [['x\r\ny\rz\nw']] }]));
+    expect(sheet!.rows[1]).toEqual(['x\r\ny\rz\nw']);
+  });
+});

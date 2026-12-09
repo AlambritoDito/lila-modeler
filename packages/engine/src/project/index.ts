@@ -39,11 +39,25 @@ export {
   deleteCatalogObject,
   getCatalogObject,
   listCatalog,
+  referenceProblem,
   updateCatalogObject,
 } from './catalog-ops.js';
 export type { CatalogChange, CatalogErrorCode, CatalogFields, CatalogOperationResult, CatalogProblem } from './catalog-ops.js';
 export { CATALOG_TABLE_COLUMNS, catalogCsv, catalogTable, catalogTableCsv, catalogTableWorkbook, catalogWorkbook } from './catalog-table.js';
 export type { CatalogTable, CatalogTableInput, CatalogTableReport, TableColumn, TableColumnKind, TableExportReport } from './catalog-table.js';
+export { applyCatalogBatch, parseCatalogCell, planCatalogImport, readCatalogSheets } from './catalog-import.js';
+export type {
+  CatalogBatchResult,
+  CatalogBatchRow,
+  CatalogImportOptions,
+  CatalogImportPlan,
+  CatalogImportReason,
+  ParseCatalogCellOptions,
+  ParsedCatalogCell,
+  PlannedRow,
+  RefusedRow,
+} from './catalog-import.js';
+export { csvCell, csvUnprefix } from '../csv.js';
 export { raciView, raciViewCsv, raciViewWorkbook, roleAssignments, unitsUnder, unitTree } from './raci-view.js';
 export type { RaciView, RaciViewOptions, RaciViewProcess, RaciViewRole, RoleAssignments, UnitNode } from './raci-view.js';
 export { ELEMENT_TABLE_COLUMNS, elementTable, elementTableCells, elementTableCsv, elementTableWorkbook, RACI_KEYS, sequenceFlowsOf } from '../element-table.js';

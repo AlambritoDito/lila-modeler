@@ -1,0 +1,78 @@
+# Objetos del catálogo desde Excel o CSV
+
+> Leer en: [English](../CATALOG_SHEETS.md)
+
+Un catálogo que se lleva en una hoja de cálculo (roles, unidades, sistemas, documentos) se puede
+importar de una vez en lugar de escribirlo objeto por objeto. El archivo tiene el formato de la
+exportación del catálogo ([CATALOG_TYPES.md](CATALOG_TYPES.md) § 10), así que el recorrido habitual
+es: exportar, editar en Excel, LibreOffice, Numbers o Google Sheets, importar.
+
+1. La importación primero arma un **plan** y no cambia nada: para cada fila, si crea un objeto,
+   actualiza algunos de sus campos (cuáles) o no hace nada; las filas que rechaza, cada una con su
+   hoja, fila, columna y motivo; las columnas y hojas que ignoró; y las celdas compañeras que
+   editaste, que no lee.
+2. **Aplicar** realiza las filas aceptadas como **un solo** cambio, que se deshace con un solo
+   deshacer. Las filas que el plan rechazó no se aplican; las demás sí.
+
+## Formato
+
+- Un libro tiene una hoja por tipo, con el nombre exacto del tipo: `role`, `unit`, `system`,
+  `document`. Cualquier otra hoja (`Notes`, `Summary`, un tipo que esta versión no conoce como
+  `risk`) y las hojas ocultas se ignoran y se listan. Una hoja cuyo nombre es un tipo renombrado por
+  la hoja de cálculo (`role (2)`) o una segunda hoja del mismo tipo se rechaza: renómbrala al tipo
+  que contiene.
+- Un CSV es una sola tabla: al importarlo dices qué tipo contiene.
+- La fila 1 lleva las claves de columna tal como las escribe la exportación (`id`, `name`,
+  `description`, `revision`, las columnas del tipo, `attributes`), en cualquier orden. Una columna
+  que el tipo no tiene se ignora y se lista. Una hoja sin columna `id` o `name` se rechaza.
+- Las filas vacías se saltan. Una fila que falta en la hoja **no** se borra: una importación nunca
+  borra.
+
+## Reglas
+
+- **Las filas se emparejan por `id`, nunca por nombre.** Un `id` vacío crea un objeto con un id
+  generado. Un `id` que el repositorio no tiene se rechaza (`unknown-id`), salvo que importes con
+  **crear con los ids dados**: entonces una fila cuyo id es un id de objeto válido, que no usa ningún
+  objeto de ningún tipo (ni un archivo del catálogo que no se pudo leer), crea el objeto con ese id.
+  Un id que pertenece a un objeto de otro tipo se rechaza, y también el mismo id en dos filas del
+  archivo (la segunda).
+- **Una exportación sin modificar no cambia nada.** Cada celda se compara con lo que la exportación
+  escribe para el valor guardado; una celda igual deja el campo como está, y una fila con todas sus
+  celdas iguales no escribe nada: mismo archivo, misma revisión. Solo se escribe un campo que
+  cambiaste.
+- **`revision`** es la revisión con la que se exportó la fila. Una fila que cambia algo se rechaza
+  si el objeto cambió desde entonces (`revision`); nunca se mezcla.
+- **Una celda vacía** quita el campo (nunca lo deja como texto vacío); `name` no puede estar vacío.
+- Los números y `TRUE`/`FALSE` en columnas de texto pasan a ser su texto (`7`, `0.5`, `TRUE`). Una
+  celda con formato de fecha en la hoja de cálculo se rechaza (`cell-type`): escríbela como texto.
+- `attributes` es texto JSON, una lista de pares `{ "name", "value" }`.
+- **Las referencias se comprueban al final.** Una referencia que añades (`unitRef`, `parentRef`,
+  `ownerRef`) debe nombrar un objeto del tipo correcto una vez aplicada toda la importación, así que
+  una fila puede apuntar a un objeto que crea otra fila. Si no, la fila se rechaza (`no-reference`),
+  y también las filas que apuntaban a la rechazada. Un `parentRef` nuevo que cerraría un ciclo de
+  unidades se rechaza (`parent-cycle`). Una referencia que no cambiaste nunca se vuelve a comprobar.
+- **Las columnas compañeras** (`unitRef.name`, `ownerRef.name`…) y **las de adjunto**
+  (`attachment.name`, `attachment.size`) nunca se leen: si las editas, el plan lo dice e ignora la
+  edición. Una importación nunca añade, cambia ni quita un adjunto.
+- Una fórmula sin valor guardado se rechaza (`cell-type`): abre el archivo y guárdalo de nuevo.
+- Los finales de línea no cuentan como cambio: un texto que solo difiere en `\r\n` frente a `\n`
+  queda sin cambios.
+- Crear el primer objeto del catálogo de un proyecto de versión 1 o 2 lo convierte en un repositorio
+  de versión 3, que 1.0.x no puede abrir; el plan lo dice antes de aplicar.
+
+## CSV y el `'` inicial
+
+La exportación CSV pone un `'` antes de un texto que empieza por `=`, `+`, `-`, `@`, un tabulador o
+un retorno de carro, para que la hoja de cálculo no lo ejecute como fórmula. Al importar, una celda
+CSV que empieza por `'` seguido de uno de esos caracteres pierde ese `'`: `'=SUM(A1)` se importa como
+`=SUM(A1)`. No se quita nada más: `'quoted` y `''=x` se importan tal cual. Un libro de Excel nunca se
+modifica así.
+
+El límite: un valor que empieza a su vez por `'=` (o `'+`, `'-`, `'@`) no se puede **escribir** con
+un CSV; usa un libro. Si el objeto ya tiene ese valor, una celda sin cambios lo deja como está.
+
+## Límites
+
+Los mismos que en la importación del escenario ([SCENARIO_SHEETS.md](SCENARIO_SHEETS.md)): se
+rechaza un libro de más de 50 MB de hojas descomprimidas, con más de 1.000.000 de celdas dispuestas o
+con celdas más allá de la última fila o columna de Excel, y también un archivo que no es un libro.

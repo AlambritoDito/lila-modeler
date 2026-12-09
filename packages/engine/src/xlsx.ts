@@ -147,7 +147,8 @@ function cellXml(value: CellValue, reference: string, format?: CellFormat): stri
     return `<c r="${reference}"${style}><v>${value}</v></c>`;
   }
   const text = typeof value === 'number' ? String(value) : value;
-  return `<c r="${reference}" t="inlineStr"><is><t xml:space="preserve">${escapeXml(text)}</t></is></c>`;
+  // A literal CR is read back as LF by every XML parser (line-end normalisation): `&#13;` keeps it (#822).
+  return `<c r="${reference}" t="inlineStr"><is><t xml:space="preserve">${escapeXml(text).replaceAll('\r', '&#13;')}</t></is></c>`;
 }
 
 function rowXml(

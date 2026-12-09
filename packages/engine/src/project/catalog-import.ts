@@ -1,0 +1,551 @@
+/**
+ * Catalog import from Excel or CSV (#822, RM-03 § 10–§ 12): the inverse of the catalog table of
+ * `catalog-table.ts`. A planner reads sheets of that layout and says, without changing anything,
+ * what each row would do and which rows it refuses; `applyCatalogBatch` performs the accepted rows
+ * as one operation (one undoable change).
+ *
+ * - **Never matched by name.** A row is its `id`: empty creates an object with a generated id; an
+ *   id the repository does not have is refused (`unknown-id`) unless the caller asks to create with
+ *   given ids (RM-03 § 10).
+ * - **An unmodified export is a no-op.** Each cell is parsed and compared with the parse of the cell
+ *   the same format writes for the stored value; equal leaves the field untouched, and a row with
+ *   no touched field writes nothing (bytes and revision kept, its `revision` cell not even checked).
+ * - **References are checked at the end** of the batch, against the catalog it produces, so a row may
+ *   reference an object another row creates (RM-03 § 8.2, § 11).
+ *
+ * Pure, no `node:*`. The plan is a plain value (it crosses to the app's preview, #825). A sheet is
+ * untrusted input: ids, keys and names are looked up in `Map`s only, never on plain objects.
+ */
+import { csvText } from '../csv.js';
+import { readScenarioFile } from '../scenario-sheets.js';
+import { escapeXml, type CellValue } from '../xlsx.js';
+import { decodeXml, type ReadCell, type ReadSheet } from '../xlsx-read.js';
+import { parseCatalogCell, type ParsedCatalogCell } from './catalog-cells.js';
+import { isAdoptableId, isKnownCatalogType, type CatalogObject, type KnownCatalogType } from './catalog.js';
+import {
+  CatalogError,
+  changeOf,
+  editedCatalogObject,
+  freshIdAmong,
+  newCatalogObject,
+  parentCycleProblem,
+  referenceProblem,
+  type CatalogChange,
+  type CatalogFields,
+  type CatalogProblem,
+} from './catalog-ops.js';
+import { CATALOG_TABLE_COLUMNS, catalogTable, type TableColumn } from './catalog-table.js';
+import type { ProjectDocument } from './types.js';
+import { withCatalog } from './upgrade.js';
+import { catalogKey, REFERENCE_FIELDS } from './usage.js';
+
+/** Why a row is refused (RM-03 § 10, § 12): all of them `LILA-CATALOG`, except `revision` (`LILA-REVISION`). */
+export type CatalogImportReason = 'cell-type' | 'unknown-id' | 'no-reference' | 'invalid' | 'read-only' | 'revision' | 'parent-cycle';
+
+/** A refused row: nothing of it is applied. `row` is the spreadsheet row (the header is row 1). */
+export interface RefusedRow {
+  readonly sheet: string;
+  readonly row: number;
+  /** The column key the refusal is about, when it is about one. */
+  readonly column?: string;
+  readonly reason: CatalogImportReason;
+  /** In English, the text of `CatalogError` where there is one; front ends may word `reason` themselves. */
+  readonly message: string;
+}
+
+/**
+ * What one row does. `changes` holds only the fields it touches (`null` removes one), in the shape
+ * of `CatalogFields`; `fields` lists their names. A row that is `nothing` has neither.
+ * `applyCatalogBatch` takes these rows (from a plan or built by a caller, such as a table paste).
+ */
+export interface PlannedRow {
+  readonly sheet: string;
+  readonly row: number;
+  readonly type: KnownCatalogType;
+  readonly action: 'create' | 'update' | 'nothing';
+  /** The object's id; absent on a create whose id is generated when it is applied. */
+  readonly id?: string;
+  /** The revision the row was read at (RM-01 § 5.4): set on an `update`. */
+  readonly baseRevision?: number;
+  readonly fields: readonly string[];
+  readonly changes: CatalogFields;
+}
+
+/** The rows `applyCatalogBatch` takes (RM-03 § 11). */
+export type CatalogBatchRow = PlannedRow;
+
+export interface CatalogImportPlan {
+  /** Every row read, refused ones aside, in file order: `create`, `update` or `nothing`. */
+  readonly rows: readonly PlannedRow[];
+  readonly refused: readonly RefusedRow[];
+  /** Columns whose key is not one of the sheet's type (or repeated): ignored. */
+  readonly ignoredColumns: readonly { readonly sheet: string; readonly column: string }[];
+  /** Sheets that are not a known type (`Notes`, `Summary`, `risk`), and hidden sheets: not read. */
+  readonly ignoredSheets: readonly string[];
+  /** Companion (`<field>.name`) and attachment cells that differ from what an export would write: ignored. */
+  readonly companionEdits: readonly { readonly sheet: string; readonly row: number; readonly column: string }[];
+  /** `true` when applying the plan takes a version 1 or 2 document to version 3 (RM-01 § 1.3). */
+  readonly wouldUpgrade: boolean;
+}
+
+export interface CatalogImportOptions {
+  /** RM-03 § 10 "create with given ids": a row whose adoptable id no object has creates it with that id. */
+  readonly createWithIds?: boolean | undefined;
+  /** The catalog type of a CSV (one table, no sheet name): required for `format: 'csv'`. */
+  readonly type?: string | undefined;
+  readonly format: 'xlsx' | 'csv';
+}
+
+export interface CatalogBatchResult {
+  /** The document after the batch; the input itself when nothing applied. */
+  readonly document: ProjectDocument;
+  /** One change for the whole batch: one undoable command. */
+  readonly change: CatalogChange;
+  /** How many rows changed an object. */
+  readonly applied: number;
+  readonly refused: readonly RefusedRow[];
+}
+
+export { parseCatalogCell, type ParseCatalogCellOptions, type ParsedCatalogCell } from './catalog-cells.js';
+
+/* ------------------------------------------------------------------ *
+ * Reading and cells
+ * ------------------------------------------------------------------ */
+
+/** The sheets of a catalog file: every tab of an `.xlsx`, or the one table of a `.csv` (`readScenarioFile`). */
+export function readCatalogSheets(fileName: string, bytes: Uint8Array): ReadSheet[] {
+  return readScenarioFile(fileName, bytes);
+}
+
+/** The cell a reader gets back from `value` as `format` writes it: XLSX after `escapeXml`'s drops, CSV after the `'` prefix. */
+function exportedCell(format: 'xlsx' | 'csv', value: CellValue): ReadCell {
+  if (value === null || value === undefined || value === '') return null;
+  if (typeof value === 'boolean') return format === 'xlsx' ? value : value ? 'TRUE' : 'FALSE';
+  if (typeof value === 'number') return format === 'xlsx' && Number.isFinite(value) ? value : String(value);
+  return format === 'xlsx' ? decodeXml(escapeXml(value).replaceAll('\r', '&#13;')) : csvText(value);
+}
+
+/**
+ * Equal parsed values, line ends aside: a spreadsheet program (and any XML parser) may turn `\r\n`
+ * and `\r` into `\n`, so a text that differs from the stored one only there is unchanged.
+ */
+function same(a: unknown, b: unknown): boolean {
+  const lines = (value: unknown): unknown =>
+    typeof value === 'string'
+      ? value.replace(/\r\n?/g, '\n')
+      : Array.isArray(value)
+        ? value.map(lines)
+        : typeof value === 'object' && value !== null
+          ? Object.entries(value).map(([key, item]) => [key, lines(item)])
+          : value;
+  return JSON.stringify(lines(a)) === JSON.stringify(lines(b));
+}
+
+/** Every column of `type`'s sheet, in order (`catalog-table.ts`): the envelope, the type columns, `attributes`. */
+function columnsOf(type: KnownCatalogType): readonly TableColumn[] {
+  return [
+    { key: 'id', field: 'id', kind: 'text' },
+    { key: 'name', field: 'name', kind: 'text' },
+    { key: 'description', field: 'description', kind: 'text' },
+    { key: 'revision', field: 'revision', kind: 'revision' },
+    ...CATALOG_TABLE_COLUMNS[type],
+    { key: 'attributes', field: 'attributes', kind: 'json' },
+  ];
+}
+
+/** The ids of catalog files excluded at read (`document.problems`), which no new object may take. */
+function excludedIds(document: ProjectDocument): Map<string, string> {
+  const loaded = new Set((document.catalog ?? []).map((o) => `catalog/${o.type}/${o.id}.json`));
+  const ids = new Map<string, string>();
+  for (const problem of document.problems ?? []) {
+    const match = /^catalog\/[^/]+\/([^/]+)\.json$/.exec(problem.file);
+    if (match !== null && !loaded.has(problem.file) && !ids.has(match[1]!)) ids.set(match[1]!, problem.file);
+  }
+  return ids;
+}
+
+/* ------------------------------------------------------------------ *
+ * The batch
+ * ------------------------------------------------------------------ */
+
+type Outcome = 'applied' | 'unchanged' | RefusedRow;
+
+function refusalOf(row: PlannedRow, problem: CatalogProblem, message: string): RefusedRow {
+  const at = (column: string | undefined): { column?: string } => (column === undefined ? {} : { column });
+  switch (problem.reason) {
+    case 'revision':
+      return { sheet: row.sheet, row: row.row, column: 'revision', reason: 'revision', message };
+    case 'read-only':
+    case 'parent-cycle':
+      return { sheet: row.sheet, row: row.row, ...at(problem.reason === 'parent-cycle' ? 'parentRef' : undefined), reason: problem.reason, message };
+    case 'no-reference':
+      return { sheet: row.sheet, row: row.row, column: problem.field, reason: 'no-reference', message };
+    case 'no-object':
+      return { sheet: row.sheet, row: row.row, column: 'id', reason: 'unknown-id', message };
+    case 'unknown-field':
+      return { sheet: row.sheet, row: row.row, column: problem.field, reason: 'invalid', message };
+    case 'invalid': {
+      // `catalogObjectProblem` names the field first: `"url" must be an http or https URL.`
+      const field = /^"([A-Za-z]+)"/.exec(problem.detail)?.[1];
+      return { sheet: row.sheet, row: row.row, ...at(field !== undefined && row.fields.includes(field) ? field : field === 'name' ? 'name' : undefined), reason: 'invalid', message };
+    }
+    default:
+      return { sheet: row.sheet, row: row.row, reason: 'invalid', message };
+  }
+}
+
+/** The batch, with what happened to each row (`outcomes[i]` for `rows[i]`). */
+function runBatch(document: ProjectDocument, rows: readonly PlannedRow[]): { document: ProjectDocument; change: CatalogChange; outcomes: Outcome[] } {
+  const catalog = document.catalog ?? [];
+  const byKey = new Map(catalog.map((o) => [catalogKey(o), o]));
+  const excluded = excludedIds(document);
+  const taken = new Set([...catalog.map((o) => o.id), ...excluded.keys()]);
+  const outcomes: Outcome[] = rows.map(() => 'unchanged');
+  interface Staged {
+    readonly index: number;
+    readonly before?: CatalogObject;
+    readonly after: CatalogObject;
+    readonly added: readonly { readonly field: string; readonly type: string; readonly id: string }[];
+  }
+  let staged: Staged[] = [];
+  const addedRefs = (after: CatalogObject, before: CatalogObject | undefined): Staged['added'] =>
+    [...new Map(Object.entries(REFERENCE_FIELDS[after.type] ?? {}))].flatMap(([field, type]) => {
+      const value = Object.hasOwn(after, field) ? after[field] : undefined;
+      const old = before !== undefined && Object.hasOwn(before, field) ? before[field] : undefined;
+      return typeof value === 'string' && value !== old ? [{ field, type, id: value }] : [];
+    });
+  const refuse = (index: number, reason: CatalogImportReason, message: string, column?: string): void => {
+    const row = rows[index]!;
+    outcomes[index] = { sheet: row.sheet, row: row.row, ...(column === undefined ? {} : { column }), reason, message };
+  };
+
+  // Creates first, then updates, each in row order.
+  const order = [...rows.keys()].filter((i) => rows[i]!.action === 'create').concat([...rows.keys()].filter((i) => rows[i]!.action === 'update'));
+  const updated = new Set<string>();
+  for (const index of order) {
+    const row = rows[index]!;
+    try {
+      if (row.action === 'create') {
+        if (row.id !== undefined && (!isAdoptableId(row.id) || taken.has(row.id))) {
+          const file = excluded.get(row.id);
+          const why = !isAdoptableId(row.id) ? 'it is not a valid object id' : file !== undefined ? `${file} has it (not loaded: see the project's problems)` : 'another object has it';
+          refuse(index, 'unknown-id', `no catalog object of type ${row.type} has the id "${row.id}", and it cannot be created with it: ${why}.`, 'id');
+          continue;
+        }
+        const after = newCatalogObject(row.type, row.id ?? freshIdAmong(taken, row.type), row.changes);
+        taken.add(after.id);
+        staged.push({ index, after, added: addedRefs(after, undefined) });
+        continue;
+      }
+      const key = `${row.type}/${row.id ?? ''}`;
+      const current = row.id === undefined ? undefined : byKey.get(key);
+      if (current === undefined) {
+        refuse(index, 'unknown-id', new CatalogError({ reason: 'no-object', id: row.id ?? '', type: row.type }).message, 'id');
+        continue;
+      }
+      if (updated.has(key)) {
+        refuse(index, 'invalid', `${key} is updated by another row of this import.`, 'id');
+        continue;
+      }
+      if (row.baseRevision === undefined) {
+        refuse(index, 'invalid', `the row changes ${key} but gives no revision.`, 'revision');
+        continue;
+      }
+      const after = editedCatalogObject(current, row.baseRevision, row.changes);
+      if (after === null) continue;
+      updated.add(key);
+      staged.push({ index, before: current, after, added: addedRefs(after, current) });
+    } catch (error) {
+      if (!(error instanceof CatalogError)) throw error;
+      outcomes[index] = refusalOf(row, error.problem, error.message);
+    }
+  }
+
+  // References at the end, against the catalog the batch produces; refusing a row re-checks the rest.
+  for (;;) {
+    const result = new Map(byKey);
+    for (const s of staged) result.set(catalogKey(s.after), s.after);
+    const resulting = [...result.values()];
+    const missing = staged.filter((s) => s.added.some((a) => !result.has(`${a.type}/${a.id}`)));
+    for (const s of missing) {
+      const a = s.added.find((ref) => !result.has(`${ref.type}/${ref.id}`))!;
+      const problem = referenceProblem(resulting, a.type, a.field, a.id)!;
+      outcomes[s.index] = refusalOf(rows[s.index]!, problem, new CatalogError(problem).message);
+    }
+    if (missing.length === 0) {
+      // A new parent may not be the unit itself or one under it (#746), in the catalog as it would be.
+      const cycles = staged.flatMap((s) => {
+        const parent = s.after.type === 'unit' ? s.after['parentRef'] : undefined;
+        if (typeof parent !== 'string' || parent === s.before?.['parentRef']) return [];
+        const problem = parentCycleProblem(resulting, s.after.id, parent);
+        return problem === null ? [] : [{ s, problem }];
+      });
+      for (const { s, problem } of cycles) outcomes[s.index] = refusalOf(rows[s.index]!, problem, new CatalogError(problem).message);
+      if (cycles.length === 0) break;
+      staged = staged.filter((s) => !cycles.some((c) => c.s === s));
+      continue;
+    }
+    staged = staged.filter((s) => !missing.includes(s));
+  }
+
+  if (staged.length === 0) return { document, change: changeOf(document, document, {}), outcomes };
+  for (const s of staged) outcomes[s.index] = 'applied';
+  const replaced = new Map(staged.flatMap((s) => (s.before === undefined ? [] : [[s.before, s.after] as const])));
+  const created = staged.filter((s) => s.before === undefined);
+  const after = withCatalog(document, [...catalog.map((o) => replaced.get(o) ?? o), ...created.map((s) => s.after)]);
+  const byRow = (a: Staged, b: Staged): number => a.index - b.index;
+  return {
+    document: after,
+    change: changeOf(document, after, {
+      created: created.sort(byRow).map((s) => catalogKey(s.after)),
+      updated: staged.filter((s) => s.before !== undefined).sort(byRow).map((s) => catalogKey(s.after)),
+    }),
+    outcomes,
+  };
+}
+
+/**
+ * Applies `rows` as one operation (RM-03 § 11): creates first, then updates, each through the same
+ * field checks as `createCatalogObject` / `updateCatalogObject`; then the references each row
+ * **adds** are checked against the resulting catalog (RM-03 § 8.2), so a row may reference an object
+ * another row creates. A reference to nothing, or to another type, refuses its row (`no-reference`),
+ * and refusing it re-checks the rows that referenced it, to a fixed point; a new `parentRef` that
+ * would close a cycle refuses its row (`parent-cycle`). The other rows still apply (#822 default).
+ * `nothing` rows are skipped. Returns the input document and an empty change when nothing applies.
+ */
+export function applyCatalogBatch(document: ProjectDocument, rows: readonly CatalogBatchRow[]): CatalogBatchResult {
+  const { document: after, change, outcomes } = runBatch(document, rows);
+  return {
+    document: after,
+    change,
+    applied: outcomes.filter((o) => o === 'applied').length,
+    refused: outcomes.filter((o): o is RefusedRow => typeof o === 'object'),
+  };
+}
+
+/* ------------------------------------------------------------------ *
+ * The plan
+ * ------------------------------------------------------------------ */
+
+interface Candidate extends PlannedRow {
+  /** Companion and attachment cells of the row, for the second pass. */
+  readonly extra: readonly { readonly column: TableColumn; readonly cell: ReadCell }[];
+}
+
+/**
+ * What importing `sheets` (`readCatalogSheets`) into `document` would do, row by row, without
+ * changing anything (RM-03 § 10). A workbook's sheets are matched by their exact type token; a CSV
+ * is one table whose type is `options.type`. Rows the batch would refuse are in `refused`, so the
+ * plan applied with `applyCatalogBatch(document, plan.rows)` applies every row it lists.
+ */
+export function planCatalogImport(document: ProjectDocument, sheets: readonly ReadSheet[], options: CatalogImportOptions): CatalogImportPlan {
+  const { format } = options;
+  const catalog = document.catalog ?? [];
+  const byKey = new Map(catalog.map((o) => [catalogKey(o), o]));
+  const typesOf = new Map<string, string[]>();
+  for (const o of catalog) typesOf.set(o.id, [...(typesOf.get(o.id) ?? []), o.type]);
+  const excluded = excludedIds(document);
+  const refused: RefusedRow[] = [];
+  const ignoredColumns: { sheet: string; column: string }[] = [];
+  const ignoredSheets: string[] = [];
+  const candidates: Candidate[] = [];
+  const firstRow = new Map<string, { sheet: string; row: number }>();
+
+  const tables: { sheet: ReadSheet; type: KnownCatalogType }[] = [];
+  if (format === 'csv') {
+    for (const sheet of sheets) {
+      if (isKnownCatalogType(options.type)) tables.push({ sheet, type: options.type });
+      else refused.push({ sheet: sheet.name, row: 1, reason: 'invalid', message: 'a CSV file is one table: give its catalog type (role, unit, system, document).' });
+    }
+  } else {
+    const read = new Set<string>();
+    for (const sheet of sheets) {
+      // A type name the writer had to change (`role (2)`), or a second sheet of one type: refused, never guessed.
+      const renamed = /^(.*?) \(\d+\)$/.exec(sheet.name)?.[1];
+      if (sheet.hidden !== true && isKnownCatalogType(sheet.name) && !read.has(sheet.name)) {
+        read.add(sheet.name);
+        tables.push({ sheet, type: sheet.name });
+      } else if (sheet.hidden !== true && (read.has(sheet.name) || isKnownCatalogType(renamed))) {
+        refused.push({ sheet: sheet.name, row: 1, reason: 'invalid', message: `the sheet "${sheet.name}" is not read: only one sheet per type, named exactly by its type, is imported.` });
+      } else ignoredSheets.push(sheet.name);
+    }
+  }
+
+  for (const { sheet, type } of tables) {
+    const columns = columnsOf(type);
+    const byColumnKey = new Map(columns.map((c) => [c.key, c]));
+    const at = new Map<string, number>();
+    (sheet.rows[0] ?? []).forEach((cell, index) => {
+      const key = cell === null ? '' : String(cell).trim();
+      if (key === '') return;
+      if (!byColumnKey.has(key) || at.has(key)) ignoredColumns.push({ sheet: sheet.name, column: key });
+      else at.set(key, index);
+    });
+    const missing = ['id', 'name'].find((key) => !at.has(key));
+    if (missing !== undefined) {
+      refused.push({ sheet: sheet.name, row: 1, column: missing, reason: 'invalid', message: `the sheet has no "${missing}" column.` });
+      continue;
+    }
+    const table = catalogTable(document, type);
+    const exported = new Map(table.rows.map((cells) => [String(cells[0]), cells]));
+    const exportedAt = new Map(table.columns.map((key, index) => [key, index]));
+    const marked = (list: readonly { row: number; column: number }[] | undefined): Set<string> => new Set((list ?? []).map((c) => `${c.row}:${c.column}`));
+    const dates = marked(sheet.dates);
+    const uncached = marked(sheet.uncached);
+
+    for (let index = 1; index < sheet.rows.length; index++) {
+      const cells = sheet.rows[index] ?? [];
+      const row = index + 1;
+      const present = columns.filter((c) => at.has(c.key));
+      const cellOf = (c: TableColumn): ReadCell => cells[at.get(c.key)!] ?? null;
+      if (present.every((c) => { const cell = cellOf(c); return cell === null || cell === ''; }) && !present.some((c) => uncached.has(`${row}:${at.get(c.key)}`))) continue;
+      const refuse = (reason: CatalogImportReason, message: string, column?: string): void => {
+        refused.push({ sheet: sheet.name, row, ...(column === undefined ? {} : { column }), reason, message });
+      };
+      const parse = (c: TableColumn, cell: ReadCell): ParsedCatalogCell =>
+        parseCatalogCell(c.kind, cell, { format, key: c.key, date: dates.has(`${row}:${at.get(c.key)}`) });
+
+      const formula = present.find((c) => uncached.has(`${row}:${at.get(c.key)}`));
+      if (formula !== undefined) {
+        refuse('cell-type', `"${formula.key}" holds a formula without a saved value: open the file in a spreadsheet program and save it again.`, formula.key);
+        continue;
+      }
+      const idCell = parse({ key: 'id', field: 'id', kind: 'reference' }, cellOf(byColumnKey.get('id')!));
+      if ('reason' in idCell) {
+        refuse(idCell.reason, idCell.message, 'id');
+        continue;
+      }
+      const id = idCell.value as string | undefined;
+      let current: CatalogObject | undefined;
+      let action: 'create' | 'update' = 'create';
+      if (id !== undefined) {
+        const key = `${type}/${id}`;
+        const first = firstRow.get(key);
+        if (first !== undefined) {
+          refuse('invalid', `"${id}" is also in row ${first.row} of sheet ${first.sheet}; only that row is read.`, 'id');
+          continue;
+        }
+        firstRow.set(key, { sheet: sheet.name, row });
+        current = byKey.get(key);
+        const other = (typesOf.get(id) ?? []).find((t) => t !== type);
+        if (current !== undefined) action = 'update';
+        else if (other !== undefined) {
+          refuse('invalid', `"${id}" is a ${other}, not a ${type}.`, 'id');
+          continue;
+        } else if (excluded.has(id) || options.createWithIds !== true || !isAdoptableId(id)) {
+          const why = excluded.has(id)
+            ? ` ${excluded.get(id)!} has it but is not loaded (see the project's problems).`
+            : options.createWithIds === true
+              ? ' It cannot be created with it: it is not a valid object id.'
+              : '';
+          refuse('unknown-id', `${new CatalogError({ reason: 'no-object', id, type }).message}${why}`, 'id');
+          continue;
+        }
+      }
+
+      const stored = current === undefined ? undefined : exported.get(current.id);
+      const changes = new Map<string, unknown>();
+      const extra: { column: TableColumn; cell: ReadCell }[] = [];
+      let refusedHere = false;
+      for (const c of present) {
+        if (c.key === 'id' || c.key === 'revision') continue;
+        const cell = cellOf(c);
+        if (c.kind === 'companion' || c.kind === 'attachmentName' || c.kind === 'attachmentSize') {
+          extra.push({ column: c, cell });
+          continue;
+        }
+        const parsed = parse(c, cell);
+        if ('reason' in parsed) {
+          refuse(parsed.reason, parsed.message, c.key);
+          refusedHere = true;
+          break;
+        }
+        if (c.key === 'name' && parsed.value === undefined) {
+          refuse('invalid', new CatalogError({ reason: 'invalid', detail: '"name" must be text that is not empty.' }).message, 'name');
+          refusedHere = true;
+          break;
+        }
+        if (current === undefined) {
+          if (parsed.value !== undefined) changes.set(c.field, parsed.value);
+          continue;
+        }
+        const before = parseCatalogCell(c.kind, exportedCell(format, stored?.[exportedAt.get(c.key)!] ?? null), { format, key: c.key });
+        if ('value' in before && same(before.value, parsed.value)) continue;
+        changes.set(c.field, parsed.value === undefined ? null : parsed.value);
+      }
+      if (refusedHere) continue;
+
+      const fields = [...changes.keys()];
+      let baseRevision: number | undefined;
+      if (current !== undefined && fields.length > 0) {
+        const c = byColumnKey.get('revision')!;
+        const parsed = at.has('revision') ? parse(c, cellOf(c)) : { value: undefined };
+        if ('reason' in parsed) {
+          refuse(parsed.reason, parsed.message, 'revision');
+          continue;
+        }
+        if (parsed.value === undefined) {
+          refuse('invalid', `the row changes ${type}/${current.id} but its "revision" cell is empty.`, 'revision');
+          continue;
+        }
+        baseRevision = parsed.value as number;
+      }
+      candidates.push({
+        sheet: sheet.name,
+        row,
+        type,
+        action: current !== undefined && fields.length === 0 ? 'nothing' : action,
+        ...(id === undefined ? {} : { id }),
+        ...(baseRevision === undefined ? {} : { baseRevision }),
+        fields,
+        changes: Object.fromEntries(changes) as CatalogFields,
+        extra,
+      });
+    }
+  }
+
+  // Companions and attachments: reported when they differ from what an export of the result would write.
+  const names = new Map(catalog.map((o) => [catalogKey(o), o.name]));
+  for (const c of candidates) {
+    if (c.id !== undefined && typeof c.changes.name === 'string') names.set(`${c.type}/${c.id}`, c.changes.name.trim());
+  }
+  const companionEdits: { sheet: string; row: number; column: string }[] = [];
+  for (const c of candidates) {
+    const current = c.id === undefined ? undefined : byKey.get(`${c.type}/${c.id}`);
+    for (const { column, cell } of c.extra) {
+      let expected: CellValue = null;
+      if (column.kind === 'companion') {
+        const value = c.fields.includes(column.field) ? (c.changes as Record<string, unknown>)[column.field] : current !== undefined && Object.hasOwn(current, column.field) ? current[column.field] : undefined;
+        const target = REFERENCE_FIELDS[c.type]?.[column.field];
+        if (typeof value === 'string') expected = (target === undefined ? undefined : names.get(`${target}/${value}`)) ?? `[${value}]`;
+      } else if (current !== undefined) {
+        const attachment = Object.hasOwn(current, column.field) ? current[column.field] : undefined;
+        const part = column.kind === 'attachmentName' ? 'name' : 'size';
+        if (typeof attachment === 'object' && attachment !== null && Object.hasOwn(attachment, part)) {
+          const value = (attachment as Record<string, unknown>)[part];
+          expected = typeof value === 'string' || typeof value === 'number' ? value : value === undefined || value === null ? null : JSON.stringify(value);
+        }
+      }
+      const kind = column.kind === 'attachmentSize' ? 'attachmentSize' : 'text';
+      const got = parseCatalogCell(kind, cell, { format });
+      const want = parseCatalogCell(kind, exportedCell(format, expected), { format });
+      if (!('value' in got) || !('value' in want) || !same(got.value, want.value)) companionEdits.push({ sheet: c.sheet, row: c.row, column: column.key });
+    }
+  }
+
+  // The batch, dry: what it would refuse is refused here; what it would leave as it is, is `nothing`.
+  const planned: PlannedRow[] = candidates.map(({ extra: _extra, ...row }) => row);
+  const { change, outcomes } = runBatch(document, planned);
+  const rows: PlannedRow[] = [];
+  planned.forEach((row, index) => {
+    const outcome = outcomes[index]!;
+    if (typeof outcome === 'object') refused.push(outcome);
+    else if (outcome === 'unchanged' && row.action !== 'nothing') {
+      const { baseRevision: _revision, ...rest } = row;
+      rows.push({ ...rest, action: 'nothing', fields: [], changes: {} });
+    } else rows.push(row);
+  });
+  const sheetOrder = new Map(sheets.map((s, index) => [s.name, index]));
+  refused.sort((a, b) => (sheetOrder.get(a.sheet) ?? 0) - (sheetOrder.get(b.sheet) ?? 0) || a.row - b.row);
+  return { rows, refused, ignoredColumns, ignoredSheets, companionEdits, wouldUpgrade: change.wouldUpgrade };
+}

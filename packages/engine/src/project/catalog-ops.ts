@@ -48,7 +48,8 @@ export type CatalogProblem =
   | { readonly reason: 'replace-type'; readonly id: string; readonly type: string; readonly replaceWith: string; readonly replaceType: string }
   | { readonly reason: 'already-resolved'; readonly type: string; readonly id: string }
   | { readonly reason: 'empty-ref' }
-  | { readonly reason: 'parent-cycle'; readonly id: string; readonly parentRef: string };
+  | { readonly reason: 'parent-cycle'; readonly id: string; readonly parentRef: string }
+  | { readonly reason: 'no-reference'; readonly field: string; readonly type: string; readonly id: string; readonly found?: string };
 
 const CODE_OF: Readonly<Record<CatalogProblem['reason'], CatalogErrorCode>> = {
   'no-object': 'LILA-NO-OBJECT',
@@ -65,6 +66,7 @@ const CODE_OF: Readonly<Record<CatalogProblem['reason'], CatalogErrorCode>> = {
   'already-resolved': 'LILA-CATALOG',
   'empty-ref': 'LILA-CATALOG',
   'parent-cycle': 'LILA-CATALOG',
+  'no-reference': 'LILA-CATALOG',
 };
 
 function englishOf(problem: CatalogProblem): string {
@@ -97,6 +99,8 @@ function englishOf(problem: CatalogProblem): string {
       return 'the reference to adopt is empty.';
     case 'parent-cycle':
       return `unit/${problem.parentRef} is unit/${problem.id} or under it: as its parent it would close a parentRef cycle.`;
+    case 'no-reference':
+      return `the ${problem.field} reference "${problem.id}" matches no ${problem.type} object in the catalog.`;
   }
 }
 
@@ -211,12 +215,57 @@ function applyFields(base: CatalogObject, fields: CatalogFields): CatalogObject 
   return object;
 }
 
+/**
+ * Why the reference `id` in `field` cannot be added (RM-03 § 8.2, reason `no-reference`): no object
+ * of `type` (the type the field expects) has that id in `catalog`; `found` names another type that
+ * does. `null` when it resolves. Shared by the batch of #822 and, later, create and update (#780).
+ */
+export function referenceProblem(catalog: readonly CatalogObject[], type: string, field: string, id: string): CatalogProblem | null {
+  if (catalog.some((o) => o.type === type && o.id === id)) return null;
+  const found = catalog.find((o) => o.id === id)?.type;
+  return { reason: 'no-reference', field, type, id, ...(found === undefined ? {} : { found }) };
+}
+
+/**
+ * Why `parentRef` cannot become the parent of the unit `id` in `catalog`: it is that unit or one
+ * under it (#746). `null` when it can. The check of `updateCatalogObject`, shared with the batch.
+ * @internal
+ */
+export function parentCycleProblem(catalog: readonly CatalogObject[], id: string, parentRef: string): CatalogProblem | null {
+  return unitsUnder(catalog, id).includes(parentRef) ? { reason: 'parent-cycle', id, parentRef } : null;
+}
+
+/**
+ * A new object of `type` with the id `id` and revision 1, `fields` applied and checked; throws
+ * `CatalogError` as `createCatalogObject` does. The id is the caller's to choose and check.
+ * @internal shared by `createCatalogObject` and `applyCatalogBatch` (#822).
+ */
+export function newCatalogObject(type: string, id: string, fields: CatalogFields): CatalogObject {
+  if (!isKnownCatalogType(type)) fail({ reason: 'unknown-type', type });
+  if (fields.name === undefined) fail({ reason: 'invalid', detail: '"name" must be text that is not empty.' });
+  return applyFields({ type, id, name: '', revision: 1 }, fields);
+}
+
+/**
+ * `current` with `fields` applied and checked at revision + 1, or `null` when that leaves it as it
+ * was; throws `CatalogError` for a read-only object (`read-only`), a stale `baseRevision`
+ * (`revision`) or an invalid field. Cycles and references are the caller's to check.
+ * @internal shared by `updateCatalogObject` and `applyCatalogBatch` (#822).
+ */
+export function editedCatalogObject(current: CatalogObject, baseRevision: number, fields: CatalogFields): CatalogObject | null {
+  assertEditable(current);
+  if (current.revision !== baseRevision) fail({ reason: 'revision', id: current.id, expected: baseRevision, actual: current.revision });
+  const edited = applyFields(current, fields);
+  if (sameContent(edited, current)) return null;
+  return canonicalCatalogObject({ ...edited, revision: current.revision + 1 });
+}
+
 function sameContent(a: CatalogObject, b: CatalogObject): boolean {
   return JSON.stringify(canonicalCatalogObject(a)) === JSON.stringify(canonicalCatalogObject(b));
 }
 
-/** The summary of an operation from `before` to `after`. */
-function changeOf(
+/** The summary of an operation from `before` to `after`. @internal */
+export function changeOf(
   before: ProjectDocument,
   after: ProjectDocument,
   parts: { created?: string[]; updated?: string[]; deleted?: string[]; processes?: ReadonlyMap<string, number> },
@@ -288,7 +337,11 @@ function rewriteObjectFields(
 }
 
 function freshId(document: ProjectDocument, type: string): string {
-  const taken = new Set((document.catalog ?? []).map((o) => o.id));
+  return freshIdAmong(new Set((document.catalog ?? []).map((o) => o.id)), type);
+}
+
+/** A generated id of `type` that is not in `taken`. @internal */
+export function freshIdAmong(taken: ReadonlySet<string>, type: string): string {
   for (;;) {
     const id = newCatalogId(type);
     if (!taken.has(id)) return id;
@@ -305,8 +358,7 @@ export function createCatalogObject(
 ): CatalogOperationResult {
   const { type, ...fields } = request;
   if (!isKnownCatalogType(type)) fail({ reason: 'unknown-type', type });
-  if (fields.name === undefined) fail({ reason: 'invalid', detail: '"name" must be text that is not empty.' });
-  const object = applyFields({ type, id: freshId(document, type), name: '', revision: 1 }, fields);
+  const object = newCatalogObject(type, freshId(document, type), fields);
   const after = withCatalog(document, [...(document.catalog ?? []), object]);
   return { document: after, object, changed: true, change: changeOf(document, after, { created: [catalogKey(object)] }) };
 }
@@ -323,17 +375,15 @@ export function updateCatalogObject(
 ): CatalogOperationResult {
   const { id, type, baseRevision, ...fields } = request;
   const current = getCatalogObject(document, { id, type });
-  assertEditable(current);
-  if (current.revision !== baseRevision) fail({ reason: 'revision', id, expected: baseRevision, actual: current.revision });
-  const edited = applyFields(current, fields);
-  // A new parent may not be the unit itself or one under it (#746); a cycle already in the file stays editable.
-  if (current.type === 'unit' && typeof edited.parentRef === 'string' && edited.parentRef !== current.parentRef) {
-    if (unitsUnder(document.catalog ?? [], current.id).includes(edited.parentRef)) fail({ reason: 'parent-cycle', id: current.id, parentRef: edited.parentRef });
-  }
-  if (sameContent(edited, current)) {
+  const object = editedCatalogObject(current, baseRevision, fields);
+  if (object === null) {
     return { document, object: current, changed: false, change: changeOf(document, document, {}) };
   }
-  const object = canonicalCatalogObject({ ...edited, revision: current.revision + 1 });
+  // A new parent may not be the unit itself or one under it (#746); a cycle already in the file stays editable.
+  if (current.type === 'unit' && typeof object.parentRef === 'string' && object.parentRef !== current.parentRef) {
+    const cycle = parentCycleProblem(document.catalog ?? [], current.id, object.parentRef);
+    if (cycle !== null) fail(cycle);
+  }
   const after = withCatalog(document, (document.catalog ?? []).map((o) => (o === current ? object : o)));
   return { document: after, object, changed: true, change: changeOf(document, after, { updated: [catalogKey(object)] }) };
 }

@@ -162,6 +162,7 @@ export interface AgentToolMessages {
   catalogAlreadyResolved: (key: string) => string;
   catalogEmptyRef: () => string;
   catalogParentCycle: (key: string, parentKey: string) => string;
+  catalogNoReference: (field: string, id: string, type: string) => string;
   catalogUpgradeNote: () => string;
   // `lila catalog` (#673)
   catalogListHeader: (file: string, count: number, version: number) => string;
@@ -378,6 +379,7 @@ const en: AgentToolMessages = {
   catalogAlreadyResolved: (key) => `${key} is already in the catalog: the reference resolves.`,
   catalogEmptyRef: () => 'the reference to adopt is empty.',
   catalogParentCycle: (key, parentKey) => `${parentKey} is ${key} or a unit under it: as its parent it would close a parentRef cycle.`,
+  catalogNoReference: (field, id, type) => `the ${field} reference "${id}" matches no ${type} object in the catalog.`,
   catalogUpgradeNote: () =>
     'This change saves the file as repository version 3 (it adds a catalog). Lila 1.0.0-beta.15 to 1.0.0-beta.28 and older builds cannot open it; the upgrade cannot be undone.',
   catalogListHeader: (file, count, version) =>
@@ -594,6 +596,7 @@ const es: AgentToolMessages = {
   catalogAlreadyResolved: (key) => `${key} ya está en el catálogo: la referencia se resuelve.`,
   catalogEmptyRef: () => 'la referencia que se quiere adoptar está vacía.',
   catalogParentCycle: (key, parentKey) => `${parentKey} es ${key} o una unidad bajo ella: como unidad padre cerraría un ciclo de parentRef.`,
+  catalogNoReference: (field, id, type) => `la referencia ${field} "${id}" no coincide con ningún objeto ${type} del catálogo.`,
   catalogUpgradeNote: () =>
     'Este cambio guarda el archivo como repositorio versión 3 (añade un catálogo). Lila 1.0.0-beta.15 a 1.0.0-beta.28 y las versiones anteriores no pueden abrirlo; la actualización no se puede deshacer.',
   catalogListHeader: (file, count, version) =>

@@ -11,19 +11,35 @@ export type CsvValue = string | number | null | undefined;
 const EXPANDED_ISO = /^[+-]\d{6}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/;
 
 /**
- * One field. A text value that starts with `=`, `+`, `-`, `@`, TAB or CR gets a leading `'`, so a
- * spreadsheet does not run it as a formula (OWASP CSV injection, #743); numbers are never touched,
- * and neither is an expanded-year ISO timestamp (`-000001-12-31T23:00:00.000Z`).
+ * The text of one field before quoting: a text value that starts with `=`, `+`, `-`, `@`, TAB or CR
+ * gets a leading `'`, so a spreadsheet does not run it as a formula (OWASP CSV injection, #743);
+ * numbers are never touched, and neither is an expanded-year ISO timestamp
+ * (`-000001-12-31T23:00:00.000Z`). `''` for an empty value.
  */
-function cell(value: CsvValue): string {
+export function csvText(value: CsvValue): string {
   if (value === null || value === undefined) return '';
   const formula = typeof value === 'string' && /^[=+\-@\t\r]/.test(value) && !EXPANDED_ISO.test(value);
-  const text = formula ? `'${value}` : String(value);
+  return formula ? `'${value}` : String(value);
+}
+
+/** One field as `toCsv` writes it: `csvText`, quoted when it holds `"`, `,`, CR or LF. */
+export function csvCell(value: CsvValue): string {
+  const text = csvText(value);
   return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
 }
 
+/**
+ * The inverse of the formula rule of `csvText` (#822): a text that starts with `'` followed by `=`,
+ * `+`, `-`, `@`, TAB or CR loses exactly that one `'`; any other text comes back as it is (`'quoted`
+ * and `''=x` included). A value that itself starts with `'=` therefore cannot be written through a
+ * CSV: it reads back as `=`.
+ */
+export function csvUnprefix(text: string): string {
+  return /^'[=+\-@\t\r]/.test(text) ? text.slice(1) : text;
+}
+
 function csvRow(values: readonly CsvValue[]): string {
-  return `${values.map(cell).join(',')}\r\n`;
+  return `${values.map(csvCell).join(',')}\r\n`;
 }
 
 /** Serializa con comas, comillas dobles escapadas y CRLF, incluida la última fila. */

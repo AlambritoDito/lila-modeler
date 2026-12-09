@@ -34,3 +34,7 @@ export type { AbortSignalLike, SimElement, SimResource, SimRun, SimScenario } fr
 export type { Locale } from './core/messages/index.js';
 
 export { version } from './version.js';
+// Cell helpers of the catalog sheets (#822), reused by the table editors of #805 and #811.
+export { csvCell, csvUnprefix } from './csv.js';
+export { parseCatalogCell } from './project/catalog-cells.js';
+export type { ParseCatalogCellOptions, ParsedCatalogCell } from './project/catalog-cells.js';
