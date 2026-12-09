@@ -44,16 +44,19 @@ export interface ElementNext {
  * Message flows are not sequence flows and are not listed.
  */
 export function sequenceFlowsOf(xml: string): ReadonlyMap<string, readonly ElementNext[]> {
-  const markup = markupOf(xml);
+  // Processing instructions hold no elements. Below, a tag attempt stops at the next `<`, also inside
+  // a quoted value, so the scan is linear on any text (a failed attempt never runs to the end).
+  // ponytail: an attribute with a literal `<` (not well-formed XML) hides its tag; parse the model if that matters.
+  const markup = markupOf(xml).replace(/<\?[\s\S]*?\?>/g, '');
   // Every element with an id, the first one when an id repeats: names and `default` flows.
   const elements = new Map<string, Map<string, string>>();
-  for (const [tag] of markup.matchAll(/<(?![/?!])(?:[\w.-]+:)?[\w.-]+(?:[^>"']|"[^"]*"|'[^']*')*>/g)) {
+  for (const [tag] of markup.matchAll(/<(?![/?!])(?:[\w.-]+:)?[\w.-]+(?:[^<>"']|"[^"<]*"|'[^'<]*')*>/g)) {
     const attributes = attributesOf(tag);
     const id = attributes.get('id');
     if (id !== undefined && !elements.has(id)) elements.set(id, attributes);
   }
   const bySource = new Map<string, ElementNext[]>();
-  for (const [tag] of markup.matchAll(/<(?:[\w.-]+:)?sequenceFlow\b(?:[^>"']|"[^"]*"|'[^']*')*>/g)) {
+  for (const [tag] of markup.matchAll(/<(?:[\w.-]+:)?sequenceFlow\b(?:[^<>"']|"[^"<]*"|'[^'<]*')*>/g)) {
     const attributes = attributesOf(tag);
     const source = attributes.get('sourceRef');
     const target = attributes.get('targetRef') ?? '';

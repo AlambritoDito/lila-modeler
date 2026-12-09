@@ -335,3 +335,14 @@ describe('next follows the model\'s sequence flows, not the flattened graph (#82
     expect(cellsOf(table, 'Call_1')).toMatchObject({ calls: null });
   });
 });
+
+describe('sequenceFlowsOf on hostile text (QA round 2)', () => {
+  test('stays linear on unclosed tags and quotes, and ignores processing instructions', () => {
+    const started = performance.now();
+    expect(sequenceFlowsOf('<bpmn:sequenceFlow x'.repeat(20000)).size).toBe(0);
+    const pi = `<?note ${"'<a'".repeat(40000)} ' ?><?x <bpmn:sequenceFlow id="P" sourceRef="A" targetRef="B"/> ?>`;
+    const flows = sequenceFlowsOf(`<?xml version="1.0"?>${pi}<bpmn:task id="A" name="a"/><bpmn:task id="B" name="b"/><bpmn:sequenceFlow id="F" sourceRef="A" targetRef="B"/>`);
+    expect(flows.get('A')).toEqual([{ flow: null, target: 'B', targetName: 'b', isDefault: false }]);
+    expect(performance.now() - started).toBeLessThan(2000);
+  });
+});
