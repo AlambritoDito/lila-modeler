@@ -30,7 +30,7 @@ const SEMANTICS = readFileSync(
 );
 
 /**
- * Los 70 códigos que emite `packages/engine/src`. El tipo obliga a que estén **todos** y a que no
+ * Los 76 códigos que emite `packages/engine/src`. El tipo obliga a que estén **todos** y a que no
  * sobre ninguno: un código nuevo sin su fila aquí no compila, y una fila de un código que ya no
  * existe tampoco.
  */
@@ -87,6 +87,13 @@ const COVERAGE: Record<ProblemCode, true> = {
   'W-COND-INALCANZABLE': true,
   'W-ELEMENTO-SIN-PARAMETROS': true,
   'W-JOIN-BLOQUEADO': true,
+  // RM-02 § 8.2 (#776).
+  'W-MAPA-CICLO': true,
+  'W-MAPA-ELEMENTO': true,
+  'W-MAPA-ENLACE': true,
+  'W-MAPA-PADRE': true,
+  'W-MAPA-PROCESO-AUSENTE': true,
+  'W-MAPA-SUBMAPA-AUSENTE': true,
   'W-MSGFLOW': true,
   'W-MULTI-SIN-CARDINALIDAD': true,
   'W-NORMAL-NEGATIVA': true,
@@ -132,13 +139,13 @@ function callWithDummies(fn: (...args: unknown[]) => string): string {
 }
 
 describe('catálogo de mensajes (LILA-211)', () => {
-  test('el catálogo cubre exactamente los 70 códigos del motor', () => {
-    expect(CODES).toHaveLength(70);
+  test('el catálogo cubre exactamente los 76 códigos del motor', () => {
+    expect(CODES).toHaveLength(76);
     const fromCatalog = new Set(Object.keys(en.codes).map(codeOf));
     expect([...fromCatalog].sort()).toEqual(CODES);
   });
 
-  test('los 70 códigos son los que aparecen en `packages/engine/src`', () => {
+  test('los 76 códigos son los que aparecen en `packages/engine/src`', () => {
     const found = new Set<string>();
     // `src/project-fs/` is the project disk IO that moved from the desktop (#466): its `E-*` codes
     // (`E-CAMBIO-EXTERNO`, `E-CARPETA-OCUPADA`, …) are the desktop bridge's own vocabulary
@@ -203,7 +210,7 @@ describe('catálogo de mensajes (LILA-211)', () => {
     );
     const público = CODES.filter((code) => !INTERNAL_CODES.has(code));
 
-    expect(público).toHaveLength(59);
+    expect(público).toHaveLength(65);
     expect(INTERNAL_CODES.size).toBe(11);
     expect(público.filter((code) => !documented.has(code))).toEqual([]);
     expect([...documented].filter((code) => !CODES.includes(code as ProblemCode))).toEqual([]);

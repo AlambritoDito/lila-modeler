@@ -329,6 +329,21 @@ export const es: Catalog = {
       `${element} (proceso ${process}): la referencia ${relation} "${ref}" no coincide con ningún objeto ${type} del catálogo; se conserva tal cual.`,
     'W-ACTIVIDAD-SIN-RESPONSABLE': (process, element) =>
       `${element} (proceso ${process}): la actividad no tiene ningún rol Responsable (lila:responsibility type="R").`,
+
+    'W-MAPA-ELEMENTO/nodo': (map, item) =>
+      `nodo ${item} (mapa ${map}): el nodo no es válido (un campo ausente o de tipo incorrecto, un tipo desconocido, un destino sin exactamente un miembro o un id que repite uno anterior); no se dibuja y se conserva en el archivo.`,
+    'W-MAPA-ELEMENTO/enlace': (map, item) =>
+      `enlace ${item} (mapa ${map}): el enlace no es válido (un campo ausente o de tipo incorrecto, un tipo desconocido o un id que repite uno anterior); no se dibuja y se conserva en el archivo.`,
+    'W-MAPA-PROCESO-AUSENTE': (map, node, process) =>
+      `nodo ${node} (mapa ${map}): el proceso destino "${process}" no coincide con ningún proceso del repositorio; el nodo se dibuja roto y se conserva tal cual.`,
+    'W-MAPA-SUBMAPA-AUSENTE': (map, node, target) =>
+      `nodo ${node} (mapa ${map}): el mapa destino "${target}" no coincide con ningún mapa cargado; el nodo se dibuja roto y se conserva tal cual.`,
+    'W-MAPA-CICLO': (map, node, target) =>
+      `nodo ${node} (mapa ${map}): el mapa destino "${target}" vuelve a este mapa a través de submapas (un ciclo); se acepta.`,
+    'W-MAPA-PADRE': (map, node, parent) =>
+      `nodo ${node} (mapa ${map}): el padre "${parent}" no es un grupo de este mapa que pueda contenerlo (ausente, no válido, no es un grupo, es el propio nodo o forma un ciclo de padres); el nodo se dibuja en el nivel superior y su padre se conserva.`,
+    'W-MAPA-ENLACE': (map, link) =>
+      `enlace ${link} (mapa ${map}): el enlace no deja nada que dibujar (un extremo que no nombra ningún proceso o grupo dibujado, los dos extremos en el mismo nodo, o cajas que se contienen o se solapan); se conserva en el archivo.`,
   },
   chrome: coreEs.chrome,
   constructions: {

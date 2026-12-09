@@ -89,6 +89,16 @@ export interface OuterCodeMessages {
   /** `process` is the process id (its slug when it has none); `relation` as in the usage index. */
   'W-REF-SIN-CATALOGO': (process: string, element: string, relation: string, ref: string, type: string) => string;
   'W-ACTIVIDAD-SIN-RESPONSABLE': (process: string, element: string) => string;
+
+  /* --- project/map-lint.ts (#776, RM-02 § 8.2) ----------------------- */
+  /** `item` is the node's or link's id, or `#<position>` (from 1) when it has no string id. */
+  'W-MAPA-ELEMENTO/nodo': (map: string, item: string) => string;
+  'W-MAPA-ELEMENTO/enlace': (map: string, item: string) => string;
+  'W-MAPA-PROCESO-AUSENTE': (map: string, node: string, process: string) => string;
+  'W-MAPA-SUBMAPA-AUSENTE': (map: string, node: string, target: string) => string;
+  'W-MAPA-CICLO': (map: string, node: string, target: string) => string;
+  'W-MAPA-PADRE': (map: string, node: string, parent: string) => string;
+  'W-MAPA-ENLACE': (map: string, link: string) => string;
 }
 
 export type CodeMessages = CoreCodeMessages & OuterCodeMessages;

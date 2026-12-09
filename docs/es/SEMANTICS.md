@@ -1561,6 +1561,46 @@ W-ACTIVIDAD-SIN-RESPONSABLE: <element> (proceso <process>): la actividad no tien
 Como en todo este apartado, el código viaja en su propio campo y el `message` es el texto que
 sigue a `CÓDIGO: `; la sección de texto de la CLI imprime los dos.
 
+**Avisos de mapas (#776).** Seis avisos salen del lint de mapas (`lintMaps`,
+`packages/engine/src/project/map-lint.ts`) de un repositorio con mapas (`docs/MAPS_FORMAT.md`
+§ 8.2–8.3). Ninguno impide abrir un repositorio, simular un proceso ni guardar, y el elemento se
+conserva en el archivo tal como está escrito. Cada entrada es `{ code, map, node | link, target?,
+parent?, message }`; `lila validate` y `validate_bpmn` todavía no los imprimen.
+
+- `W-MAPA-ELEMENTO`: un nodo o enlace con un campo ausente o de tipo incorrecto, un `kind`
+  desconocido, un `target` sin exactamente un miembro, o un id que repite uno anterior. Un elemento
+  sin id de texto se nombra por su posición (`#3`).
+- `W-MAPA-PROCESO-AUSENTE`: `target.process` no coincide con ningún proceso del manifiesto, o es un
+  texto fuera de la gramática de ids.
+- `W-MAPA-SUBMAPA-AUSENTE`: `target.map` no coincide con ningún mapa que esta versión cargó, o es un
+  texto fuera de la gramática de ids.
+- `W-MAPA-CICLO`: `target.map` lleva, a través de destinos de submapa, de vuelta al propio mapa del
+  nodo (incluido un destino a sí mismo).
+- `W-MAPA-PADRE`: `parent` no nombra ningún nodo dibujado, nombra un nodo que no es un grupo, nombra
+  al propio nodo, o el nodo está en un ciclo de padres (lo recibe cada nodo del ciclo).
+- `W-MAPA-ENLACE`: `from` o `to` no nombra ningún proceso o grupo dibujado, los dos nombran el mismo
+  nodo, o la regla del trazado (`docs/MAPS_FORMAT.md` § 2.4) no deja nada que dibujar.
+
+```
+W-MAPA-ELEMENTO: node <node> (map <map>): the node is not valid (a missing or mistyped field, an unknown kind, a target without exactly one member, or an id that repeats an earlier one); it is not drawn and is kept in the file.
+W-MAPA-ELEMENTO: link <link> (map <map>): the link is not valid (a missing or mistyped field, an unknown kind, or an id that repeats an earlier one); it is not drawn and is kept in the file.
+W-MAPA-PROCESO-AUSENTE: node <node> (map <map>): the target process "<id>" matches no process of the repository; the node is drawn broken and kept as it is.
+W-MAPA-SUBMAPA-AUSENTE: node <node> (map <map>): the target map "<id>" matches no loaded map; the node is drawn broken and kept as it is.
+W-MAPA-CICLO: node <node> (map <map>): the target map "<id>" leads back to this map through sub-maps (a cycle); it is accepted.
+W-MAPA-PADRE: node <node> (map <map>): the parent "<id>" is not a group of this map that can contain it (missing, not valid, not a group, the node itself, or a parent cycle); the node is drawn at the top level and its parent is kept.
+W-MAPA-ENLACE: link <link> (map <map>): the link leaves nothing to draw (an end that names no drawn process or group, both ends on the same node, or boxes that contain or overlap each other); it is kept in the file.
+```
+
+```
+W-MAPA-ELEMENTO: nodo <node> (mapa <map>): el nodo no es válido (un campo ausente o de tipo incorrecto, un tipo desconocido, un destino sin exactamente un miembro o un id que repite uno anterior); no se dibuja y se conserva en el archivo.
+W-MAPA-ELEMENTO: enlace <link> (mapa <map>): el enlace no es válido (un campo ausente o de tipo incorrecto, un tipo desconocido o un id que repite uno anterior); no se dibuja y se conserva en el archivo.
+W-MAPA-PROCESO-AUSENTE: nodo <node> (mapa <map>): el proceso destino "<id>" no coincide con ningún proceso del repositorio; el nodo se dibuja roto y se conserva tal cual.
+W-MAPA-SUBMAPA-AUSENTE: nodo <node> (mapa <map>): el mapa destino "<id>" no coincide con ningún mapa cargado; el nodo se dibuja roto y se conserva tal cual.
+W-MAPA-CICLO: nodo <node> (mapa <map>): el mapa destino "<id>" vuelve a este mapa a través de submapas (un ciclo); se acepta.
+W-MAPA-PADRE: nodo <node> (mapa <map>): el padre "<id>" no es un grupo de este mapa que pueda contenerlo (ausente, no válido, no es un grupo, es el propio nodo o forma un ciclo de padres); el nodo se dibuja en el nivel superior y su padre se conserva.
+W-MAPA-ENLACE: enlace <link> (mapa <map>): el enlace no deja nada que dibujar (un extremo que no nombra ningún proceso o grupo dibujado, los dos extremos en el mismo nodo, o cajas que se contienen o se solapan); se conserva en el archivo.
+```
+
 `W-RECURSO-SATURADO` avisa de que un pool nunca alcanza estado estacionario: llega más trabajo
 del que puede despachar y su cola crece con la duración de la corrida. Texto exacto, uno por pool
 y por corrida:

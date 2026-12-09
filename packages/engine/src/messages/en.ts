@@ -324,6 +324,21 @@ export const en: Catalog = {
       `${element} (process ${process}): the ${relation} reference "${ref}" matches no ${type} object in the catalog; it is kept as it is.`,
     'W-ACTIVIDAD-SIN-RESPONSABLE': (process, element) =>
       `${element} (process ${process}): the activity has no Responsible role (lila:responsibility type="R").`,
+
+    'W-MAPA-ELEMENTO/nodo': (map, item) =>
+      `node ${item} (map ${map}): the node is not valid (a missing or mistyped field, an unknown kind, a target without exactly one member, or an id that repeats an earlier one); it is not drawn and is kept in the file.`,
+    'W-MAPA-ELEMENTO/enlace': (map, item) =>
+      `link ${item} (map ${map}): the link is not valid (a missing or mistyped field, an unknown kind, or an id that repeats an earlier one); it is not drawn and is kept in the file.`,
+    'W-MAPA-PROCESO-AUSENTE': (map, node, process) =>
+      `node ${node} (map ${map}): the target process "${process}" matches no process of the repository; the node is drawn broken and kept as it is.`,
+    'W-MAPA-SUBMAPA-AUSENTE': (map, node, target) =>
+      `node ${node} (map ${map}): the target map "${target}" matches no loaded map; the node is drawn broken and kept as it is.`,
+    'W-MAPA-CICLO': (map, node, target) =>
+      `node ${node} (map ${map}): the target map "${target}" leads back to this map through sub-maps (a cycle); it is accepted.`,
+    'W-MAPA-PADRE': (map, node, parent) =>
+      `node ${node} (map ${map}): the parent "${parent}" is not a group of this map that can contain it (missing, not valid, not a group, the node itself, or a parent cycle); the node is drawn at the top level and its parent is kept.`,
+    'W-MAPA-ENLACE': (map, link) =>
+      `link ${link} (map ${map}): the link leaves nothing to draw (an end that names no drawn process or group, both ends on the same node, or boxes that contain or overlap each other); it is kept in the file.`,
   },
   chrome: coreEn.chrome,
   constructions: {
