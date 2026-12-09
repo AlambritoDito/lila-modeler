@@ -130,6 +130,7 @@ export function menuTemplate(
         { type: 'separator' },
         deCatalogo(S.catalogo, 'catalogo'),
         deCatalogo(S.raci, 'raci'),
+        deCatalogo(S.tablas, 'tablas'),
         deCatalogo(S.arbolProcesos, 'arbolProcesos'),
         { label: S.deshacerCatalogo, enabled: estado.undoCatalog, click: () => send('deshacerCatalogo') },
         // The diagram as an image (#451); Print is the shortcut map's `imprimir`.

@@ -315,17 +315,19 @@ export type MenuAction =
   | 'exportarPdf'
   | 'exportarDocx'
   | 'exportarHtml'
-  // #742: the catalog entries of the in-window File menu (#674, #93, #94, #735).
+  // #742: the catalog entries of the in-window File menu (#674, #93, #94, #735, #824).
   | 'catalogo'
   | 'deshacerCatalogo'
   | 'raci'
+  // #824: the tables view, enabled as «RACI matrix…».
+  | 'tablas'
   | 'arbolProcesos'
   | { readonly openRecent: string }
   | { readonly atajo: string };
 
 /**
  * #742: the state behind the native menu's catalog entries. `catalog` enables «Catalog…», «RACI
- * matrix…» and «Process tree…»; `loose` says they are off because a loose diagram has no catalog;
+ * matrix…», «Tables…» (#824) and «Process tree…»; `loose` says they are off because a loose diagram has no catalog;
  * `undoCatalog` enables «Undo last catalog change».
  */
 export interface MenuState {

@@ -16,6 +16,7 @@ import { encodeProject, newModelXml, readLila, seedModelXml } from './project';
 import type { ProjectDocument, ProjectSessionStore } from './store/ProjectStore';
 import { App, temaClaro } from './App';
 import { AUDITOR, HOTEL_CATALOG, hotelRepository, LEGACY_ROLE, RECEPTIONIST as RECEPTIONIST_HOTEL, SHIFT_SUPERVISOR } from './RaciView.fixture';
+import { hotelTables } from '../../../packages/engine/test/project/fixtures/hotel-tables.js';
 import { applyTheme } from './theme/applyTheme';
 // The app boots in English (jsdom's `navigator.language` is `en-US`), so the texts this suite
 // clicks and reads come from the base catalog instead of being written by hand: a literal here
@@ -3998,6 +3999,112 @@ it('the RACI view reads the canvas process live, unsaved, and a click on an elem
   expect(pestanasProceso()[2]!.getAttribute('aria-current')).toBe('true');
   expect(lienzo.xml()).toBe(doc.processes![1]!.model.xml);
   expect(mocks.seleccionar).toHaveBeenLastCalledWith('Task_Close', { centrar: true });
+});
+
+// ---------- tables view: File menu, ⌘K, native menu, activation, read-only (#824) ----------
+
+const vistaTablas = () => container.querySelector<HTMLDialogElement>('dialog.tablas');
+const botonTablas = () => [...container.querySelectorAll<HTMLButtonElement>('.menu-archivo button')].find((b) => b.textContent === T.tablas.abrir)!;
+async function vistaTablasLista(): Promise<void> {
+  expect(vistaTablas()?.open).toBe(true);
+  await vi.waitFor(() => { expect(vistaTablas()!.querySelector('table')).not.toBeNull(); });
+}
+async function pestanaTablas(nombre: string): Promise<void> {
+  await act(async () => { [...vistaTablas()!.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((b) => b.textContent === nombre)!.click(); });
+}
+const encabezadoDeFila = (nombre: string) => [...vistaTablas()!.querySelectorAll<HTMLElement>('tbody th')].find((c) => c.textContent === nombre)!;
+
+it('the tables view opens from the File menu, ⌘K and the native menu; Esc returns the focus; a loose diagram has it disabled (#824)', async () => {
+  lienzoQueRecuerda();
+  const setMenuState = vi.fn();
+  let menuNativo: ((a: unknown) => void) | null = null;
+  vi.stubGlobal('lila', { onMenu: (cb: (a: unknown) => void) => { menuNativo = cb; return () => {}; }, setMenuState,
+    pendingOpenPath: async () => null, onOpenPath: () => () => {},
+    readSettings: async () => ({}), writeSettings: async () => {} });
+  await act(async () => root.unmount());
+  root = createRoot(container);
+  await act(async () => root.render(<App store={session} />));
+  await abrirDocumento(hotelTables());
+
+  // In-window File menu, after «RACI matrix…».
+  const menu = container.querySelector<HTMLDetailsElement>('.menu-archivo')!;
+  const entradas = [...menu.querySelectorAll('button')].map((b) => b.textContent);
+  expect(entradas.indexOf(T.tablas.abrir)).toBe(entradas.indexOf(T.raci.abrir) + 1);
+  menu.open = true;
+  botonTablas().focus();
+  await act(async () => { botonTablas().click(); });
+  await vistaTablasLista();
+  expect(menu.open).toBe(false);
+  expect([...vistaTablas()!.querySelectorAll('tbody th')].map((th) => th.textContent)).toEqual(['Receptionist', 'Shift supervisor', 'Billing clerk', 'Auditor']);
+  await act(async () => { vistaTablas()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); });
+  expect(vistaTablas()).toBeNull();
+  expect(document.activeElement).toBe(menu.querySelector('summary'));
+
+  // ⌘K.
+  await abrirConTeclado();
+  await escribir(T.tablas.abrir);
+  expect(opciones()).toEqual([T.tablas.abrir]);
+  await teclaPaleta('Enter');
+  await vistaTablasLista();
+  await act(async () => { vistaTablas()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); });
+
+  // The native menu's action.
+  await act(async () => { menuNativo!('tablas'); });
+  await vistaTablasLista();
+  // Not over another modal: a second action while it is open opens nothing more.
+  await act(async () => { menuNativo!('raci'); });
+  expect(container.querySelector('dialog.raci')).toBeNull();
+  await act(async () => { vistaTablas()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); });
+
+  vi.mocked(session.openProject).mockResolvedValueOnce({ ...proyecto('p824', 'Suelto'), loose: true } as ProjectDocument);
+  await click(T.app.abrir);
+  if (container.querySelector<HTMLDialogElement>('dialog.confirmar-reemplazo')?.open === true) await click(T.app.descartar);
+  expect(container.textContent).toContain(T.app.diagramaSuelto);
+  expect([botonTablas().disabled, botonTablas().title]).toEqual([true, T.catalogo.necesitaProyecto]);
+  await act(async () => { menuNativo!('tablas'); });
+  expect(vistaTablas()).toBeNull();
+  await abrirConTeclado();
+  await escribir(T.tablas.abrir);
+  expect(opciones()).toEqual([]);
+});
+
+it('the tables view: Enter on an element opens its process and selects it; a catalog row opens the panel on it; nothing is saved (#824)', async () => {
+  const lienzo = lienzoQueRecuerda();
+  const doc = hotelTables();
+  await abrirRepositorio(doc);
+  await esperarReparse();
+  const guardados = vi.mocked(session.saveProject).mock.calls.length;
+  const procesosGuardados = vi.mocked(session.putProcess).mock.calls.length;
+
+  await act(async () => { botonTablas().click(); });
+  await vistaTablasLista();
+  await pestanaTablas(T.tablas.elementos);
+  // The element table is read a frame after its tab opens (N1): each poll lets that pass inside `act`.
+  await vi.waitFor(async () => {
+    await act(async () => { await new Promise((listo) => { setTimeout(listo, 20); }); });
+    expect(vistaTablas()!.querySelector('[aria-label="Elements"] tbody')).not.toBeNull();
+  }, { timeout: 5000 });
+  mocks.seleccionar.mockClear();
+  const pago = encabezadoDeFila('Take payment');
+  await act(async () => { pago.focus(); });
+  await act(async () => { pago.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); });
+  expect(vistaTablas()).toBeNull();
+  expect(pestanasProceso()[0]!.getAttribute('aria-current')).toBe('true');
+  expect(lienzo.xml()).toBe(doc.model.xml);
+  expect(mocks.seleccionar).toHaveBeenLastCalledWith('Task_Payment', { centrar: true });
+
+  await act(async () => { botonTablas().click(); });
+  await vistaTablasLista();
+  await pestanaTablas('Systems');
+  await act(async () => { encabezadoDeFila('Key card encoder').dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); });
+  expect(vistaTablas()).toBeNull();
+  expect(container.querySelector<HTMLDialogElement>('dialog.catalogo')?.open).toBe(true);
+  expect(container.querySelector('dialog.catalogo .catalogo-objeto[aria-current="true"] .nombre')!.textContent).toBe('Key card encoder');
+  await act(async () => { container.querySelector('dialog.catalogo')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); });
+
+  expect(vi.mocked(session.saveProject).mock.calls.length).toBe(guardados);
+  expect(vi.mocked(session.putProcess).mock.calls.length).toBe(procesosGuardados);
+  expect(container.textContent).not.toContain(T.app.sinGuardar);
 });
 
 // ---------- process documents with catalog names; the role report (#737) ----------

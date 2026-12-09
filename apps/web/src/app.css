@@ -3278,6 +3278,36 @@ p.catalogo-detalle { padding: calc(20px * var(--espacio, 1)) 24px; }
 .raci-informe { font-size: 11px; font-weight: 400; }
 .raci-informe summary { color: var(--fg-muted); cursor: pointer; }
 .raci-informe button { background: none; border: none; color: var(--fg-primary); cursor: pointer; display: block; font: inherit; padding: 2px 0; text-decoration: underline; }
+/* #824: the tables view. One fixed row height (the body is windowed): a cell keeps to one line and
+   shows the rest as an ellipsis; its whole text is in the filter and the export. */
+.tablas { max-width: min(1280px, 96vw); }
+.tablas-pestanas { display: flex; flex: 1 1 auto; flex-wrap: wrap; gap: 2px; }
+.tablas-pestanas [role='tab'] { background: none; border: none; border-bottom: 2px solid transparent; color: var(--fg-muted); cursor: pointer; font: inherit; padding: calc(4px * var(--espacio, 1)) 10px; }
+.tablas-pestanas [role='tab'][aria-selected='true'] { border-bottom-color: var(--accent-tertiary); color: var(--fg-primary); font-weight: 600; }
+.tablas-pestanas [role='tab']:focus-visible { outline: 2px solid var(--accent-tertiary); outline-offset: -2px; }
+.tablas-cuerpo { display: flex; flex-direction: column; gap: 8px; overflow: hidden; }
+.tablas-cuerpo > p, .tablas-cuerpo > fieldset { flex: none; }
+.tabla-datos { display: flex; flex: 1 1 auto; flex-direction: column; gap: 8px; min-height: 0; }
+.tabla-datos-barra { align-items: center; display: flex; flex: none; flex-wrap: wrap; gap: 8px; }
+.tabla-datos-barra input[type='search'] { flex: 0 1 16rem; }
+.tabla-columnas { position: relative; }
+.tabla-columnas summary { cursor: pointer; }
+.tabla-columnas fieldset { background: var(--bg-elevated); border: 1px solid var(--border-strong); box-shadow: 0 6px 20px var(--shadow); display: flex; flex-direction: column; gap: 2px; margin: 4px 0 0; max-height: 50vh; overflow: auto; padding: 8px; position: absolute; z-index: 2; }
+.tabla-columnas legend { color: var(--fg-muted); float: left; margin-bottom: 4px; }
+.tabla-columnas label { align-items: center; display: flex; gap: 6px; white-space: nowrap; }
+.tabla-cuenta { color: var(--fg-muted); margin-right: auto; }
+.tabla-datos-marco { flex: 1 1 auto; min-height: 0; overflow: auto; }
+.tabla-datos-tabla { border-collapse: collapse; }
+.tabla-datos-tabla th, .tabla-datos-tabla td { border: 1px solid var(--border); box-sizing: border-box; height: calc(28px * var(--espacio, 1)); max-width: 22rem; overflow: hidden; padding: 0 8px; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
+.tabla-datos-tabla thead th { background: var(--bg-base); padding: 0; position: sticky; top: 0; z-index: 1; }
+.tabla-datos-tabla tbody th { font-weight: 400; }
+.tabla-datos-tabla .fin { font-variant-numeric: tabular-nums; text-align: right; }
+.tabla-datos-tabla td:focus-visible, .tabla-datos-tabla tbody th:focus-visible { outline: 2px solid var(--accent-tertiary); outline-offset: -2px; }
+.tabla-datos-tabla .no-aplica { background: var(--bg-hover); color: var(--fg-disabled); }
+.tabla-datos-tabla .no-en-catalogo { color: var(--status-warning); }
+.tabla-datos-tabla .tabla-relleno td { border: none; height: auto; padding: 0; }
+.tabla-orden { background: none; border: none; color: var(--fg-primary); cursor: pointer; font: inherit; font-weight: 600; height: 100%; padding: 0 8px; text-align: inherit; white-space: nowrap; width: 100%; }
+.tabla-orden:focus-visible { outline: 2px solid var(--accent-tertiary); outline-offset: -2px; }
 
 /* ---------- ajustes ---------- */
 

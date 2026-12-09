@@ -44,6 +44,7 @@ export const en = {
     /** The repository's catalog entries (#742): same texts as the web catalog's. */
     catalogo: 'Catalog…',
     raci: 'RACI matrix…',
+    tablas: 'Tables…',
     arbolProcesos: 'Process tree…',
     deshacerCatalogo: 'Undo last catalog change',
     /** The tooltip of those entries on a loose diagram, which has no catalog. */
