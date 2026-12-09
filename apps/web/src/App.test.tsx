@@ -4107,6 +4107,104 @@ it('the tables view: Enter on an element opens its process and selects it; a cat
   expect(container.textContent).not.toContain(T.app.sinGuardar);
 });
 
+// ---------- textual view: File menu, ⌘K, native menu, from Tables, read-only (#826) ----------
+
+const vistaTexto = () => container.querySelector<HTMLDialogElement>('dialog.texto');
+const botonTexto = () => [...container.querySelectorAll<HTMLButtonElement>('.menu-archivo button')].find((b) => b.textContent === T.texto.abrir)!;
+async function vistaTextoLista(): Promise<void> {
+  expect(vistaTexto()?.open).toBe(true);
+  await act(async () => { await vi.waitFor(() => { expect(vistaTexto()!.querySelectorAll('article').length).toBeGreaterThan(0); }); });
+}
+const escTexto = async () => { await act(async () => { vistaTexto()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); }); };
+
+it('the textual view opens from the File menu after «Tables…», ⌘K and the native menu; Esc returns the focus; a loose diagram has it disabled (#826)', async () => {
+  lienzoQueRecuerda();
+  let menuNativo: ((a: unknown) => void) | null = null;
+  vi.stubGlobal('lila', { onMenu: (cb: (a: unknown) => void) => { menuNativo = cb; return () => {}; }, setMenuState: vi.fn(),
+    pendingOpenPath: async () => null, onOpenPath: () => () => {},
+    readSettings: async () => ({}), writeSettings: async () => {} });
+  await act(async () => root.unmount());
+  root = createRoot(container);
+  await act(async () => root.render(<App store={session} />));
+  await abrirDocumento(hotelTables());
+
+  const menu = container.querySelector<HTMLDetailsElement>('.menu-archivo')!;
+  const entradas = [...menu.querySelectorAll('button')].map((b) => b.textContent);
+  expect(entradas.indexOf(T.texto.abrir)).toBe(entradas.indexOf(T.tablas.abrir) + 1);
+  menu.open = true;
+  botonTexto().focus();
+  await act(async () => { botonTexto().click(); });
+  await vistaTextoLista();
+  expect(menu.open).toBe(false);
+  expect(vistaTexto()!.querySelector('h2')!.textContent).toBe('Check-in');
+  expect([...vistaTexto()!.querySelectorAll('article h3')].map((h) => h.textContent))
+    .toEqual(['Guest arrives', 'Greet guest', 'Verify booking', 'Take payment', 'Bill the stay', 'Guest checked in']);
+  await escTexto();
+  expect(vistaTexto()).toBeNull();
+  expect(document.activeElement).toBe(menu.querySelector('summary'));
+
+  await abrirConTeclado();
+  await escribir(T.texto.abrir);
+  expect(opciones()).toEqual([T.texto.abrir]);
+  await teclaPaleta('Enter');
+  await vistaTextoLista();
+  await escTexto();
+
+  await act(async () => { menuNativo!('texto'); });
+  await vistaTextoLista();
+  // Not over another modal.
+  await act(async () => { menuNativo!('tablas'); });
+  expect(vistaTablas()).toBeNull();
+  await escTexto();
+
+  vi.mocked(session.openProject).mockResolvedValueOnce({ ...proyecto('p826', 'Suelto'), loose: true } as ProjectDocument);
+  await click(T.app.abrir);
+  if (container.querySelector<HTMLDialogElement>('dialog.confirmar-reemplazo')?.open === true) await click(T.app.descartar);
+  expect(container.textContent).toContain(T.app.diagramaSuelto);
+  expect([botonTexto().disabled, botonTexto().title]).toEqual([true, T.catalogo.necesitaProyecto]);
+  await act(async () => { menuNativo!('texto'); });
+  expect(vistaTexto()).toBeNull();
+  await abrirConTeclado();
+  await escribir(T.texto.abrir);
+  expect(opciones()).toEqual([]);
+});
+
+it('the textual view from the Tables view; a heading selects its element on the canvas; nothing is saved (#826)', async () => {
+  const lienzo = lienzoQueRecuerda();
+  const doc = hotelTables();
+  await abrirRepositorio(doc);
+  await esperarReparse();
+  const guardados = vi.mocked(session.saveProject).mock.calls.length;
+  const procesosGuardados = vi.mocked(session.putProcess).mock.calls.length;
+
+  await act(async () => { botonTablas().click(); });
+  await vistaTablasLista();
+  await pestanaTablas(T.tablas.elementos);
+  await act(async () => { await vi.waitFor(() => { expect(vistaTablas()!.querySelector('[aria-label="Elements"] tbody')).not.toBeNull(); }); });
+  await act(async () => { [...vistaTablas()!.querySelectorAll<HTMLButtonElement>('.tabla-datos-barra button')].find((b) => b.textContent === T.texto.abrir)!.click(); });
+  expect(vistaTablas()).toBeNull();
+  await vistaTextoLista();
+
+  // Details, a call and back: still nothing written.
+  await act(async () => { vistaTexto()!.querySelector<HTMLInputElement>('header input[type="checkbox"]')!.click(); });
+  const bloque = (nombre: string) => [...vistaTexto()!.querySelectorAll<HTMLElement>('article')].find((a) => a.querySelector('h3')!.textContent === nombre)!;
+  await act(async () => { [...bloque('Bill the stay').querySelectorAll<HTMLButtonElement>('li button')].find((b) => b.textContent === 'Billing')!.click(); });
+  await act(async () => { await vi.waitFor(() => { expect(vistaTexto()!.querySelector('h2')!.textContent).toBe('Billing'); }); });
+  await act(async () => { [...vistaTexto()!.querySelectorAll<HTMLButtonElement>('header button')].find((b) => b.textContent === T.texto.volver('Check-in'))!.click(); });
+  expect(document.activeElement).toBe(bloque('Bill the stay'));
+
+  mocks.seleccionar.mockClear();
+  await act(async () => { bloque('Take payment').querySelector<HTMLButtonElement>('h3 button')!.click(); });
+  expect(vistaTexto()).toBeNull();
+  expect(pestanasProceso()[0]!.getAttribute('aria-current')).toBe('true');
+  expect(lienzo.xml()).toBe(doc.model.xml);
+  expect(mocks.seleccionar).toHaveBeenLastCalledWith('Task_Payment', { centrar: true });
+
+  expect(vi.mocked(session.saveProject).mock.calls.length).toBe(guardados);
+  expect(vi.mocked(session.putProcess).mock.calls.length).toBe(procesosGuardados);
+  expect(container.textContent).not.toContain(T.app.sinGuardar);
+});
+
 // ---------- process documents with catalog names; the role report (#737) ----------
 
 /** Exports the process document of the canvas as HTML and returns its text and file name. */
