@@ -481,7 +481,9 @@ una persona como hoja de cálculo y lo recogen de vuelta ([`docs/es/CATALOG_SHEE
   escritura de las demás tools del catálogo; las filas rechazadas no detienen a las demás, así que
   lee `refused` antes de dar la importación por hecha. No se escribe nada si no se aplica ninguna
   fila: una hoja sin cambios deja el archivo como estaba. Cada llamada planifica desde el archivo tal
-  como está, así que llamarla dos veces no aplica una fila dos veces. `createWithIds: true` crea una
+  como está, así que llamarla dos veces no aplica un cambio dos veces; la excepción es una fila con el id vacío:
+  cada llamada crea un objeto nuevo a partir de ella, así que no envíes la misma hoja otra vez
+  después de aplicarla. `createWithIds: true` crea una
   fila cuyo id no tiene ningún objeto, con ese id. La respuesta es también el `structuredContent` de
   la llamada.
 

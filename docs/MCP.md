@@ -444,8 +444,9 @@ person as a spreadsheet and take it back ([`docs/CATALOG_SHEETS.md`](CATALOG_SHE
   `dryRun` the accepted rows are applied as one change and the `.lila` is saved once, with the
   write of the other catalog tools; refused rows do not stop the others, so read `refused` before
   calling the import done. Nothing is written when no row applies: an unchanged sheet leaves the
-  file as it was. Each call plans from the file as it is, so calling it twice does not apply a row
-  twice. `createWithIds: true` creates a row whose id no object has, with that id. The answer is
+  file as it was. Each call plans from the file as it is, so calling it twice does not apply an
+  update twice; a row with an empty id is the exception: each call creates a new object from it, so
+  do not send the same sheet again after it applied. `createWithIds: true` creates a row whose id no object has, with that id. The answer is
   also the call's `structuredContent`.
 
 There is no MCP tool for the element table (`lila process elements`): the same facts come per
