@@ -289,6 +289,18 @@ describe('the export report names what it left out (QA of #837, M1)', () => {
   };
   const aviso = (): string => dialogo()!.querySelector('.catalogo-aviso[role="status"]')!.textContent!;
 
+  it('a cell lost on the sheet of unreadable processes is reported too, by the process’s slug (QA round 2)', async () => {
+    const base = hotelTablesIds();
+    const doc = { ...base, processes: base.processes!.map((p) => (p.slug === 'archive' ? { ...p, name: 'Arch\u0001ive' } : p)) } as ProjectDocument;
+    await montar(doc);
+    await elementos('todos');
+    await esperar(() => { expect(filas().length).toBeGreaterThan(6); });
+    await boton(T.tablas.exportarXlsx);
+    expect(aviso()).toBe(T.tablas.informePerdidas(1, T.tablas.celda('archive', 'Name')));
+    await boton(T.tablas.exportarCsv);
+    expect(dialogo()!.querySelector('.catalogo-aviso[role="status"]')).toBeNull();
+  });
+
   it('Advanced off: a dropped role is named by its name and the column by its header', async () => {
     await montar(conRoles((o) => (o.name === 'Auditor' ? { description: LARGO } : {})));
     await boton(T.tablas.exportarXlsx);

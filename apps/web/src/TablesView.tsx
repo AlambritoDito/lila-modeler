@@ -202,9 +202,16 @@ export function TablesView({ leer, mostrarIds, avisoDeTipo: aviso = avisoDeTipo,
     // something was lost: the same rows again behind a first `id` column holding each row's index,
     // through the same writer, so each entry maps back to its row whatever is shown.
     const indexada = { type, columns: ['id', ...keys], rows: view.rows.map((r, i) => [String(i), ...celdas(r)]) };
-    const porFila = tipo === 'csv' ? catalogTableCsv(indexada).report : catalogTableWorkbook([indexada]).report;
+    const deFilas = tipo === 'csv' ? catalogTableCsv(indexada).report : catalogTableWorkbook([indexada]).report;
+    // The sheet of unreadable processes loses cells too (QA, round 2): the same, its rows numbered
+    // after the table's and named by their slug.
+    const ilegibles = tipo === 'xlsx' ? extra ?? [] : [];
+    const deIlegibles = ilegibles.length === 0 ? { lossy: [], tooLong: [] }
+      : catalogTableWorkbook([{ type: 'unreadable', columns: ['id', 'slug', 'process id', 'name', 'message'], rows: ilegibles.map((p, i) => [String(view.rows.length + i), p.slug, p.id ?? null, p.name, p.message]) }]).report;
+    const porFila = { lossy: [...deFilas.lossy, ...deIlegibles.lossy], tooLong: [...deFilas.tooLong, ...deIlegibles.tooLong] };
     const etiquetas = new Map(view.columns.map((c) => [c.key, c.label] as const));
-    setInforme(textoInforme(S, porFila, (i) => (i < view.rows.length ? nombrar(view.rows[i]!) : ''), (key) => etiquetas.get(key) ?? key));
+    const nombreDe = (i: number): string => (i < view.rows.length ? nombrar(view.rows[i]!) : recortar(ilegibles[i - view.rows.length]?.slug ?? ''));
+    setInforme(textoInforme(S, porFila, nombreDe, (key) => etiquetas.get(key) ?? key));
   }
   /** How a report names a row: its name (its id when it has none; both with Advanced on), cut. */
   const nombreDeFila = (name: DataCell, id: DataCell): string => {
