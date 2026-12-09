@@ -492,3 +492,8 @@ describe('the dialog', () => {
     error.mockRestore();
   });
 });
+
+it('#825: «Import Excel/CSV…» is offered only when the app gives `onImportar` (the import itself is ImportarCatalogo.test.tsx)', async () => {
+  await montar(hotelTables());
+  expect([...dialogo()!.querySelectorAll('button')].some((b) => b.textContent === T.tablas.importar)).toBe(false);
+});

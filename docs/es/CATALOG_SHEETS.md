@@ -7,6 +7,12 @@ importar de una vez en lugar de escribirlo objeto por objeto. El archivo tiene e
 exportación del catálogo ([CATALOG_TYPES.md](CATALOG_TYPES.md) § 10), así que el recorrido habitual
 es: exportar, editar en Excel, LibreOffice, Numbers o Google Sheets, importar.
 
+El diálogo Tablas exporta solo las columnas que muestra, y muestra las columnas de id (`id` y los
+ids `*Ref`) solo con **Ajustes → Avanzado** activado. Una exportación hecha con Avanzado desactivado
+no tiene columna `id`, así que sus filas no se pueden emparejar con el catálogo: la importación lo
+dice para cada hoja así y no aplica nada de ella. Activa Ajustes → Avanzado, vuelve a exportar la
+tabla e importa ese archivo.
+
 1. La importación primero arma un **plan** y no cambia nada: para cada fila, si crea un objeto,
    actualiza algunos de sus campos (cuáles) o no hace nada; las filas que rechaza, cada una con su
    hoja, fila, columna y motivo; las columnas y hojas que ignoró; y las celdas compañeras que

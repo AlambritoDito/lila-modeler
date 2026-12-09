@@ -2378,6 +2378,59 @@ export const es: Strings = {
       `${n === 1 ? '1 celda perdió' : `${n} celdas perdieron`} caracteres que una hoja de cálculo no admite: ${ejemplos}.`,
     informeLargas: (n: number, ejemplos: string): string =>
       `${n === 1 ? '1 celda pasa' : `${n} celdas pasan`} de 32.767 caracteres: ${n === 1 ? 'su fila quedó' : 'sus filas quedaron'} fuera: ${ejemplos}.`,
+    importar: 'Importar Excel/CSV…',
+    importacion: {
+      titulo: 'Importar Excel/CSV',
+      archivo: 'Archivo de hoja de cálculo (.xlsx o .csv)',
+      tipoCsv: 'Tipo de los objetos del CSV',
+      leyendo: 'Leyendo el archivo…',
+      error: (detalle: string): string => `No se pudo importar el archivo: ${detalle}`,
+      crearConIds: 'Crear los objetos con los ids del archivo',
+      cuentas: (actualizar: number, crear: number, igual: number, rechazadas: number): string =>
+        [
+          actualizar > 0 ? `${actualizar} por actualizar` : '',
+          crear > 0 ? `${crear} por crear` : '',
+          igual > 0 ? `${igual} sin cambios` : '',
+          rechazadas > 0 ? `${rechazadas} sin importar` : '',
+        ].filter((p) => p !== '').join(', '),
+      sinCambios: (cuentas: string): string => `Nada que cambiar${cuentas === '' ? '' : ` (${cuentas})`}.`,
+      nadaQueAplicar: (cuentas: string): string => `No se aplicará nada (${cuentas}): se rechazaron todas las filas con cambios. Corrige el archivo e impórtalo de nuevo.`,
+      parcial: 'Aplicar solo aplica las filas por crear o actualizar; las filas sin importar no cambian nada.',
+      aplicar: 'Aplicar',
+      nadaQueCambiar: 'Nada que cambiar',
+      cancelar: 'Cancelar',
+      cerrar: 'Cerrar',
+      filas: 'Filas del archivo',
+      columnas: { donde: 'Fila', accion: 'Acción', objeto: 'Objeto', detalle: 'Cambio o motivo' },
+      acciones: { create: 'Crear', update: 'Actualizar', refused: 'Sin importar' },
+      donde: (hoja: string, fila: number): string => `${hoja}, fila ${fila}`,
+      rechazada: (hoja: string, fila: number, columna: string | null, texto: string): string =>
+        `Hoja ${hoja}, fila ${fila}${columna === null ? '' : `, columna ${columna}`}: ${texto}`,
+      hojasIgnoradas: (hojas: string): string => `Hojas que no se leen: ${hojas}.`,
+      columnasIgnoradas: (columnas: string): string => `Columnas ignoradas: ${columnas}.`,
+      companeras: (celdas: string): string => `Los cambios en las columnas de nombre se ignoran; edita la columna del id: ${celdas}.`,
+      adjuntos: (celdas: string): string => `Los cambios en las columnas del adjunto se ignoran: una importación nunca cambia un adjunto: ${celdas}.`,
+      sinColumnaId: (hojas: readonly string[]): string =>
+        `${hojas.length === 1 ? 'La hoja' : 'Las hojas'} ${hojas.map((h) => `«${h}»`).join(', ')} no ${hojas.length === 1 ? 'tiene' : 'tienen'} columna «id», así que sus filas no se pueden emparejar con el catálogo. Activa Ajustes → Avanzado, vuelve a exportar la tabla (así incluye las columnas de id) e importa ese archivo.`,
+      caducado: 'El catálogo cambió después de leer el archivo: impórtalo de nuevo para aplicarlo.',
+      resumen: (actualizados: number, creados: number, noImportadas: number): string => {
+        const objetos = actualizados > 0 && creados > 0 ? `${actualizados} ${actualizados === 1 ? 'objeto actualizado' : 'objetos actualizados'}, ${creados} ${creados === 1 ? 'creado' : 'creados'}`
+          : actualizados > 0 ? `${actualizados} ${actualizados === 1 ? 'objeto actualizado' : 'objetos actualizados'}`
+            : `${creados} ${creados === 1 ? 'objeto creado' : 'objetos creados'}`;
+        return noImportadas === 0 ? `${objetos}.` : `${objetos}; ${noImportadas} ${noImportadas === 1 ? 'fila sin importar' : 'filas sin importar'}.`;
+      },
+      motivos: {
+        celda: (detalle: string): string => `Esta celda no se puede leer como valor de su columna: ${detalle}`,
+        idDesconocido: (id: string): string => `Ningún objeto tiene el id «${id}». Para crearlo con ese id, marca «Crear los objetos con los ids del archivo».`,
+        idNoCreable: (id: string, detalle: string): string => `Ningún objeto tiene el id «${id}», y no se puede crear con él: ${detalle}`,
+        sinReferencia: (campo: string, valor: string): string => `${campo} «${valor}» no es un objeto del tipo correcto en el catálogo, ni uno que cree esta importación.`,
+        invalido: (detalle: string): string => `Esta fila no se importó: ${detalle}`,
+        soloLectura: 'Este objeto es de un tipo de una versión más nueva de Lila: no se puede cambiar aquí.',
+        revision: (exportada: string, actual: string): string =>
+          `Esta fila se exportó en la revisión ${exportada}, pero el objeto ya está en la revisión ${actual}: vuelve a exportar y repite el cambio.`,
+        cicloPadre: (unidad: string): string => `La nueva unidad superior, ${unidad}, es esta unidad o una que está debajo de ella: cerraría un ciclo de unidades.`,
+      },
+    },
     encabezados: {
       id: 'Id', name: 'Nombre', description: 'Descripción', revision: 'Revisión', attributes: 'Atributos',
       unitRef: 'Unidad (id)', 'unitRef.name': 'Unidad', parentRef: 'Unidad superior (id)', 'parentRef.name': 'Unidad superior',

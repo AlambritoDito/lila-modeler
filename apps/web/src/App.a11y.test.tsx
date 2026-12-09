@@ -208,6 +208,44 @@ it('#824: the tables view is a labelled modal with tabs, a labelled filter and c
   expect(document.activeElement).toBe(menu.querySelector('summary'));
 });
 
+it('#825: the catalog import is a labelled modal over the tables view: focus on the file picker, named controls in order, Esc closes only it', async () => {
+  const menu = container.querySelector<HTMLDetailsElement>('.menu-archivo')!;
+  menu.open = true;
+  await act(async () => [...menu.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === T.tablas.abrir)!.click());
+  const tablas = container.querySelector<HTMLDialogElement>('dialog.tablas')!;
+  await vi.waitFor(() => { expect(tablas.querySelector('table')).not.toBeNull(); });
+  const importar = [...tablas.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === T.tablas.importar)!;
+  await act(async () => importar.click());
+  const dialogo = container.querySelector<HTMLDialogElement>('dialog.importar-catalogo')!;
+  expect(dialogo.open).toBe(true);
+  expect(document.getElementById(dialogo.getAttribute('aria-labelledby')!)!.textContent).toBe(T.tablas.importacion.titulo);
+  const entrada = dialogo.querySelector<HTMLInputElement>('input[type="file"]')!;
+  expect(document.activeElement).toBe(entrada);
+  // A CSV of roles with an id no object has: the preview offers «create with the ids».
+  Object.defineProperty(entrada, 'files', { value: [new File(['id,name\nrole-h0n3w0000001,Night auditor\n'], 'roles.csv')], configurable: true });
+  await act(async () => { entrada.dispatchEvent(new Event('change', { bubbles: true })); });
+  await vi.waitFor(async () => {
+    await act(async () => { await new Promise((listo) => { setTimeout(listo, 20); }); });
+    expect(dialogo.querySelector('input[type="checkbox"]')).not.toBeNull();
+  }, { timeout: 5000 });
+  const controles = [...dialogo.querySelectorAll<HTMLElement>('button, input, select')].filter((c) => !c.closest('.tabla-datos'));
+  for (const control of controles) {
+    const nombre = control.getAttribute('aria-label') ?? control.closest('label')?.textContent ?? control.textContent;
+    expect(nombre?.trim(), control.outerHTML).not.toBe('');
+  }
+  // Tab order is document order: the file, the CSV type, the checkbox, Apply, Cancel.
+  expect(controles.map((c) => c.closest('label')?.textContent?.trim() ?? c.textContent)).toEqual([
+    T.tablas.importacion.archivo, expect.stringContaining(T.tablas.importacion.tipoCsv), T.tablas.importacion.crearConIds,
+    T.tablas.importacion.nadaQueCambiar, T.tablas.importacion.cancelar,
+  ]);
+  expect(dialogo.querySelector('table')!.getAttribute('aria-label')).toBe(T.tablas.importacion.filas);
+  await act(async () => { dialogo.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); });
+  expect(container.querySelector('dialog.importar-catalogo')).toBeNull();
+  expect(tablas.open).toBe(true);
+  expect(document.activeElement).toBe(importar);
+  await act(async () => { tablas.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); });
+});
+
 it('#826: the textual view is a labelled modal with real headings, buttons for every link, named controls, and Esc', async () => {
   const menu = container.querySelector<HTMLDetailsElement>('.menu-archivo')!;
   menu.open = true;

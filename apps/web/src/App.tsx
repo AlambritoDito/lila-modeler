@@ -17,7 +17,7 @@ import { compare } from '@lila-modeler/engine';
 import { CompareView } from './CompareView';
 import { runMetaFrom } from './compareWarnings';
 import { catalogToken, changeToken, defaultElement, defaultScenarios, documentToken, encodeProject, escenariosDelProyecto, MODELO_PROYECTO, newModelXml, nextScenarioRevisions, procesoDelProyecto, projectStore, proyectoDeSuelto, readLila, readProject, repositoryToken, tokenPart, tomarAvisoRecuperacion } from './project';
-import { adoptReference, createCatalogObject, formatVersionOf, updateCatalogObject, isCurrentRun, newProcessId, processesOf, processIds, processSlug, storedRun, withProcesses, type CatalogObject, type CatalogOperationResult, type KnownCatalogType, type ProcessDocument, type ProcessUse } from '@lila-modeler/engine/project';
+import { adoptReference, applyCatalogBatch, createCatalogObject, formatVersionOf, updateCatalogObject, isCurrentRun, newProcessId, processesOf, processIds, processSlug, storedRun, withProcesses, type CatalogBatchResult, type CatalogObject, type CatalogOperationResult, type KnownCatalogType, type ProcessDocument, type ProcessUse } from '@lila-modeler/engine/project';
 import { confirmUpgrade, type UpgradeQuestion } from './catalogUpgrade';
 import { editedSince, recordCatalogChange, undoCatalogChange, type CatalogUndoEntry } from './catalogUndo';
 import { attemptDelete, rewrittenProcesses, type DeleteChoice, type ReferenceChanges } from './catalogDelete';
@@ -1019,9 +1019,11 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
    * #93: applies one catalog operation of the pickers: asks the version 3 question when it upgrades
    * the document, keeps the document before it for «Undo last catalog change», and returns the
    * object, or `null` when nothing changed. A project opened while the question was up is not
-   * touched.
+   * touched. #825: a catalog import's batch is one change too; it answers the batch.
    */
-  async function cambiarCatalogo(operar: (doc: ProjectDocument) => CatalogOperationResult | Promise<CatalogOperationResult>, enPanel = false): Promise<CatalogObject | null> {
+  async function cambiarCatalogo(operar: (doc: ProjectDocument) => CatalogOperationResult | Promise<CatalogOperationResult>, enPanel?: boolean): Promise<CatalogObject | null>;
+  async function cambiarCatalogo(operar: (doc: ProjectDocument) => CatalogBatchResult): Promise<CatalogBatchResult | null>;
+  async function cambiarCatalogo(operar: (doc: ProjectDocument) => CatalogOperationResult | CatalogBatchResult | Promise<CatalogOperationResult>, enPanel = false): Promise<CatalogObject | CatalogBatchResult | null> {
     const leidos = extrasDelRepositorio.current;
     const antes = documentoDelCatalogo(leidos);
     // #674: a change from the catalog panel reports its refusal in the panel, behind which the
@@ -1037,7 +1039,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
       if (resultado === null || extrasDelRepositorio.current !== leidos) return null;
       fijarExtras(extrasDe(resultado.document));
       setDeshacerCatalogo(recordCatalogChange(antes, resultado));
-      return resultado.object;
+      return 'object' in resultado ? resultado.object : resultado;
     } catch (e) {
       (enPanel ? setErrorCatalogo : setIoError)(S.catalogo.error(e instanceof Error ? e.message : String(e)));
       return null;
@@ -3359,6 +3361,9 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
         onAbrirObjeto={({ type, id }) => { if (abrirCatalogo()) setObjetoPedido(`${type}/${id}`); }}
         onIr={(destino) => void irAUso(destino)}
         onLeerComoTexto={abrirTexto}
+        // #825: planned against what the view read; refused when the catalog changed since.
+        onImportar={async (planeado, filas) => (catalogToken(planeado) !== catalogToken(extrasDelRepositorio.current) ? 'cambiado'
+          : cambiarCatalogo((doc) => applyCatalogBatch(doc, filas)))}
         onCerrar={() => setTablasAbierto(false)}
       />}
       {textoAbierto && <TextualView leer={leerParaRaci} onIr={(destino) => void irAUso(destino)} onCerrar={() => setTextoAbierto(false)} />}

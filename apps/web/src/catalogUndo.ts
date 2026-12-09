@@ -15,7 +15,7 @@
  * rather than lose that edit to the snapshot.
  */
 import type { ReferenceChanges, RewrittenProcess } from './catalogDelete';
-import { processesOf, withCatalog, withProcesses, type CatalogChange, type CatalogOperationResult, type ProcessDocument, type ProjectDocument } from '@lila-modeler/engine/project';
+import { processesOf, withCatalog, withProcesses, type CatalogBatchResult, type CatalogChange, type CatalogOperationResult, type ProcessDocument, type ProjectDocument } from '@lila-modeler/engine/project';
 
 /** The one change that can be undone: the document before it and what it changed. */
 export interface CatalogUndoEntry {
@@ -33,13 +33,16 @@ export interface CatalogUndoEntry {
   readonly rewritten?: ReadonlyMap<string, { readonly revert: ReferenceChanges; readonly revision: number }>;
 }
 
-/** The entry for the change from `before` to `result`, or `null` when nothing changed (nothing to undo). */
+/**
+ * The entry for the change from `before` to `result`, or `null` when nothing changed (nothing to
+ * undo). #825: a catalog import's batch (`applyCatalogBatch`) is one entry, whatever its rows.
+ */
 export function recordCatalogChange(
   before: ProjectDocument,
-  result: Pick<CatalogOperationResult, 'changed' | 'change'>,
+  result: Pick<CatalogOperationResult, 'changed' | 'change'> | Pick<CatalogBatchResult, 'applied' | 'change'>,
   rewritten: readonly Pick<RewrittenProcess, 'slug' | 'revert' | 'after'>[] = [],
 ): CatalogUndoEntry | null {
-  if (!result.changed) return null;
+  if (!('changed' in result ? result.changed : result.applied > 0)) return null;
   if (rewritten.length === 0) return { before, change: result.change };
   return { before, change: result.change, rewritten: new Map(rewritten.map((r) => [r.slug, { revert: r.revert, revision: r.after.model.revision }])) };
 }
