@@ -12,6 +12,7 @@
 import { ScenarioSchema } from '../scenario.js';
 import { runResultSchema } from '../result.schema.js';
 import { catalogObjectProblem } from './catalog.js';
+import { isMapDocument } from './maps.js';
 import { isProcessSlug, processesOf } from './repository.js';
 import type { ProjectDocument } from './types.js';
 
@@ -136,6 +137,13 @@ function hasValidCatalog(value: Record<string, unknown>): boolean {
   return new Set(keys).size === keys.length;
 }
 
+/** `maps` (RM-02): valid maps, no id twice. */
+function hasValidMaps(value: Record<string, unknown>): boolean {
+  if (value.maps === undefined) return true;
+  if (!Array.isArray(value.maps) || !value.maps.every(isMapDocument)) return false;
+  return new Set(value.maps.map((m: { id: string }) => m.id)).size === value.maps.length;
+}
+
 /** Structural validation; scenarios may hold drafts that do not validate yet. */
 export function readProjectDocument(value: unknown): ProjectDocument {
   if (
@@ -145,7 +153,8 @@ export function readProjectDocument(value: unknown): ProjectDocument {
     typeof value.name !== 'string' ||
     !isProcessContent(value) ||
     !hasValidProcesses(value) ||
-    !hasValidCatalog(value)
+    !hasValidCatalog(value) ||
+    !hasValidMaps(value)
   ) {
     throw new ProjectFormatError('LILA-DOCUMENT', 'the value is not a Lila project document.');
   }

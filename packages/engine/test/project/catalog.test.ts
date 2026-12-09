@@ -122,7 +122,7 @@ describe('catalog objects (RM-01 § 2.1, § 2.2)', () => {
 });
 
 describe('the version 3 archive (RM-01 § 1)', () => {
-  test('the fixture reads: processes with ids, every object, the broken one explained, maps/ and risk silent', () => {
+  test('the fixture reads: processes with ids, every object, the broken one explained, risk silent, maps/x.json explained (RM-02 § 8.1)', () => {
     const { document, preserved } = decodeLilaArchive(v3Fixture());
     expect(document.formatVersion).toBe(3);
     expect(processesOf(document).map((p) => [p.id, p.slug])).toEqual([[FRONT_DESK_ID, 'front-desk'], [BILLING_ID, 'billing']]);
@@ -139,6 +139,8 @@ describe('the version 3 archive (RM-01 § 1)', () => {
     expect(document.catalog?.find((o) => o.id === NO_SHOW_RISK)?.likelihood).toBe('medium');
     expect(document.problems).toEqual([
       { file: `catalog/role/${BROKEN}.json`, message: expect.stringMatching(/"name".*kept as is\.$/) },
+      // `{}` is not a map (#775): excluded, explained and kept.
+      { file: 'maps/x.json', message: '"formatVersion" must be a positive integer. Not loaded; kept as is.' },
     ]);
     expect(Object.keys(preserved.entries)).toEqual([`catalog/role/${BROKEN}.json`, 'maps/x.json']);
     expect(preserved.slugs).toEqual(['front-desk', 'billing']);
@@ -302,7 +304,8 @@ describe('the upgrade to version 3 (RM-01 § 1.3)', () => {
     const withMaps = unzipSync(encodeLila(v1));
     withMaps['maps/x.json'] = strToU8('{}');
     const mapped = decodeLilaArchive(zipSync(withMaps));
-    expect(mapped.document.problems).toBeUndefined();
+    // Not a map (#775): explained, kept, and the archive still becomes version 3 (RM-02 § 1.2).
+    expect(mapped.document.problems?.map((p) => p.file)).toEqual(['maps/x.json']);
     expect(manifestOf(encodeLila(mapped.document, mapped.preserved)).version).toBe(3);
   });
 
@@ -313,7 +316,7 @@ describe('the upgrade to version 3 (RM-01 § 1.3)', () => {
     entries['processes/front-desk/process.json'] = strToU8('{}');
     const { document, preserved } = decodeLilaArchive(zipSync(entries));
     // `process.json` of a listed process is a reserved name: kept without a report.
-    expect(document.problems?.map((p) => p.file)).toEqual([`catalog/role/${BROKEN}.json`, 'processes/billing/notes.md']);
+    expect(document.problems?.map((p) => p.file)).toEqual([`catalog/role/${BROKEN}.json`, 'maps/x.json', 'processes/billing/notes.md']);
     const [frontDesk] = processesOf(document);
     const names = [...lilaEntryNames(encodeLila(withProcesses(document, [frontDesk!]), preserved))];
     expect(names.filter((n) => n.startsWith('processes/billing/'))).toEqual(['processes/billing/notes.md', 'processes/billing/process.json']);

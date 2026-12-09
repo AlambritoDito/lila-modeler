@@ -431,7 +431,7 @@ function enfocarToggle(region: Region): void {
 const PROCESO_INICIAL = 'pedido';
 
 /** #92: what a document holds beyond its processes, which the app carries as it is (`extrasDelRepositorio`). */
-type ExtrasRepositorio = Pick<ProjectDocument, 'formatVersion' | 'catalog' | 'limits'>;
+type ExtrasRepositorio = Pick<ProjectDocument, 'formatVersion' | 'catalog' | 'limits' | 'maps'>;
 
 /** The version 3 mark, the catalog and the `limits` of `doc`, the ones it has. */
 function extrasDe(doc: ExtrasRepositorio): ExtrasRepositorio {
@@ -439,6 +439,7 @@ function extrasDe(doc: ExtrasRepositorio): ExtrasRepositorio {
     ...(doc.formatVersion !== undefined ? { formatVersion: doc.formatVersion } : {}),
     ...(doc.catalog !== undefined ? { catalog: doc.catalog } : {}),
     ...(doc.limits !== undefined ? { limits: doc.limits } : {}),
+    ...(doc.maps !== undefined ? { maps: doc.maps } : {}),
   };
 }
 

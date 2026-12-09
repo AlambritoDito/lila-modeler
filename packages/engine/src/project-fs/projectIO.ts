@@ -25,6 +25,10 @@
  * document is version 3 (`formatVersionOf`); a version 1 folder moves to `processes/<slug>/` in the
  * same all-or-nothing commit as version 2. Files of the folder outside the layout are never read,
  * rewritten or deleted (RM-01 § 1.4).
+ *
+ * Maps (RM-02) are `maps/<id>.json`, one level deep, read and written like catalog objects: a valid
+ * one is loaded and its bytes travel in `FolderKept.objects`; an excluded one is explained and
+ * stays a kept entry, untouched.
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createWriteStream, type BigIntStats, type Dirent } from 'node:fs';
@@ -46,21 +50,25 @@ import {
   formatVersionOf,
   isCatalogType,
   isLitter,
+  isMapDocument,
   newProcessId,
   placeKeptEntries,
   processesOf,
   ProjectFormatError,
   readCatalogObject,
+  readMap,
   readRepositoryManifest,
   repeatedCatalogIds,
   repositoryManifestOf,
   sameCatalogObject,
   sameCatalogObjectBytes,
+  sameMapBytes,
+  serializeMap,
   survivorOf,
   version3ManifestOf,
   withProcesses,
 } from '../project/index.js';
-import type { CatalogObject, LilaPreserved, ProcessDocument, ProcessManifest } from '../project/index.js';
+import type { CatalogObject, LilaPreserved, MapDocument, ProcessDocument, ProcessManifest } from '../project/index.js';
 import type { ProjectDocument, ProjectProblem, ScenarioDocument, StoredRun } from '../project/index.js';
 import { assertSafeEntryName } from '../project/lila.js';
 import { isLilaPath, isMiscasedModelFile, isSymlink } from './paths.js';
@@ -72,6 +80,7 @@ const PROCESSES_DIR = 'processes';
 const SCENARIO_SUFFIX = '.scenario.json';
 const RUN_SUFFIX = '.result.json';
 const CATALOG_DIR = 'catalog';
+const MAPS_DIR = 'maps';
 /** Top-level folders RM-01 § 1.1 reserves for later phases: never read or written, but version 3 only. */
 const RESERVED_DIRS = ['analysis', 'attachments', 'dashboards', 'maps', 'records'];
 const JSON_SUFFIX = '.json';
@@ -130,9 +139,10 @@ interface FileSnapshot {
 const lastSeen = new Map<string, FileSnapshot>();
 
 /**
- * The catalog object files (absolute paths) this process last read or wrote as an object (#671): the
- * only ones a save may remove when their object leaves the document. A broken file, or one someone
- * else added, is never in it, so a save never deletes it.
+ * The catalog object files and map files (absolute paths) this process last read or wrote as an
+ * object or a map (#671, RM-02 § 2.5): the only ones a save may remove when their object or map
+ * leaves the document. A broken file, or one someone else added, is never in it, so a save never
+ * deletes it.
  */
 const catalogObjectFiles = new Set<string>();
 
@@ -442,6 +452,7 @@ export async function readProjectFolder(dir: string, modelFile: string = MODEL_F
   // A catalog in a version 1 folder (added by hand or by another tool) is read whatever the manifest
   // says, and makes the document version 3 (RM-01 § 1.3): its next save writes it as one.
   const catalog = loose ? null : await readCatalog(dir, problems);
+  const maps = loose ? null : await readMaps(dir, problems, catalog!.bytes);
 
   const read: ProjectDocument = {
     version: 1,
@@ -465,7 +476,7 @@ export async function readProjectFolder(dir: string, modelFile: string = MODEL_F
     scenarioRevisions: manifest.scenarioRevisions,
     runs,
   };
-  const document = catalog?.found === true ? asVersion3({ ...read, catalog: catalog.objects }) : read;
+  const document = catalog?.found === true ? asVersion3({ ...read, catalog: catalog.objects, ...maps }) : read;
   // A loose diagram is saved alone (`diagramOnly`): it has no kept entries.
   const kept =
     catalog === null
@@ -531,7 +542,8 @@ function byBytes(a: string, b: string): number {
  * The kept entries of `dir` (RM-04 § 9.1): `unread`, the layout files the reader excluded (broken
  * catalog objects, scenarios and runs it could not read), when they are regular files;
  * `processes/<slug>/process.json` of each listed slug; and every regular file under the reserved
- * directories. Never litter, never a file outside the layout, never one the reader loaded. A symlink
+ * directories. Never litter, never a file outside the layout, never one the reader loaded (a map is in
+ * `objects`). A symlink
  * under a reserved directory, or a `process.json` that is one, is excluded and reported in
  * `problems`, never followed. Sorted by name, byte order.
  */
@@ -560,7 +572,7 @@ async function keptOf(
       return;
     }
     if (info.isSymbolicLink()) problems.push({ file, message: SYMLINK_EXCLUDED });
-    else if (!info.isFile()) return;
+    else if (!info.isFile() || objects.has(file)) return;
     else if (file.includes('\\')) {
       // Legal in a macOS or Linux file name, never in an entry name (RM-01 § 1.4): no copy can carry it.
       problems.push({ file, message: 'A copy cannot carry this file: its name holds "\\". Kept as is; rename it to save a copy.' });
@@ -669,6 +681,45 @@ async function readCatalog(
     if (!(await isSymlink(path)) && (await listDir(path)).length > 0) found = true;
   }
   return { objects, found, excluded, bytes };
+}
+
+/**
+ * The maps of the folder (RM-02 § 1.1): `maps/<name>.json`, one level deep. A valid one is returned
+ * sorted by id, and its bytes go into `bytes` under its entry name (as a catalog object's, so a copy
+ * writes it unchanged); one that is not a map is explained in `problems` with the text of RM-02
+ * § 8.1 and stays on disk untouched, a kept entry (`keptOf`). A symlink, here or as `maps/` itself,
+ * is not read: `keptOf` reports it.
+ */
+async function readMaps(dir: string, problems: ProjectProblem[], bytes: Map<string, Uint8Array>): Promise<{ maps?: MapDocument[] }> {
+  const mapsDir = join(dir, MAPS_DIR);
+  if (await isSymlink(mapsDir)) return {};
+  const maps: MapDocument[] = [];
+  const files = (await listDir(mapsDir)).filter((entry) => entry.isFile() && entry.name.endsWith(JSON_SUFFIX)).map((entry) => entry.name).sort();
+  for (const name of files) {
+    const file = `${MAPS_DIR}/${name}`;
+    if (isLitter(file)) continue;
+    const path = join(mapsDir, name);
+    let raw: Buffer;
+    try {
+      raw = await readFile(path);
+    } catch (error) {
+      // Unreadable (permissions): excluded like a broken map, without stopping the opening.
+      noteCatalogObjectFile(path, false);
+      if (!isNotFound(error)) problems.push({ file, message: `${(error as Error).message} Not loaded; kept as is.` });
+      continue;
+    }
+    await rememberSnapshot(path);
+    const read = readMap(name.slice(0, -JSON_SUFFIX.length), raw.toString('utf8'));
+    if ('map' in read) {
+      maps.push(read.map);
+      bytes.set(file, asBytes(raw));
+      noteCatalogObjectFile(path, true);
+    } else {
+      noteCatalogObjectFile(path, false);
+      problems.push({ file, message: read.problem });
+    }
+  }
+  return maps.length > 0 ? { maps: maps.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)) } : {};
 }
 
 /** The entries of `path`, or none when it does not exist or is not a folder. */
@@ -802,6 +853,7 @@ async function readRepositoryFolder(dir: string, parsed: Record<string, unknown>
   const version3 = parsed.version === 3;
   if (version3 && parsed.limits !== undefined) checkLimits(parsed.limits, problems);
   const catalog = await readCatalog(dir, problems);
+  const maps = await readMaps(dir, problems, catalog.bytes);
   for (const manifest of manifests) {
     if (await pathExists(join(processesDir, manifest.slug, 'process.json'))) catalog.found = true;
   }
@@ -814,11 +866,11 @@ async function readRepositoryFolder(dir: string, parsed: Record<string, unknown>
     scenarios: first.scenarios,
     scenarioRevisions: first.scenarioRevisions,
     runs: first.runs,
-    ...(version3 ? { formatVersion: 3 as const, catalog: catalog.objects } : {}),
+    ...(version3 ? { formatVersion: 3 as const, catalog: catalog.objects, ...maps } : {}),
     ...(version3 && parsed.limits !== undefined ? { limits: parsed.limits } : {}),
   };
   const read = withProcesses(base, processes, { repository: true });
-  const document = !version3 && catalog.found ? asVersion3({ ...read, catalog: catalog.objects }) : read;
+  const document = !version3 && catalog.found ? asVersion3({ ...read, catalog: catalog.objects, ...maps }) : read;
   const slugs = manifests.map((m) => m.slug);
   const models = Object.fromEntries(manifests.map((m) => [m.slug, m.model.id]));
   const kept = await keptOf(dir, problems, [...unread, ...catalog.excluded], slugs, models, catalog.bytes);
@@ -1306,6 +1358,7 @@ function documentNames(document: ProjectDocument): string[] {
   else for (const process of processesOf(document)) layout(`${PROCESSES_DIR}/${process.slug}/`, process);
   if (version === 3) {
     for (const object of [...(document.catalog ?? [])].sort(compareCatalogObjects)) names.push(catalogObjectPath(object));
+    for (const map of document.maps ?? []) names.push(`${MAPS_DIR}/${map.id}${JSON_SUFFIX}`);
   }
   return names;
 }
@@ -2026,9 +2079,16 @@ async function writeRepositoryFolder(
     }
   }
 
-  const catalog = version3
+  const objects = version3
     ? await catalogChanges(dir, document.catalog ?? [], creatable, copy?.objects)
     : { writes: [], removals: [], kept: new Set<string>() };
+  const maps = version3 ? await mapChanges(dir, document.maps ?? [], creatable, copy?.objects) : { writes: [], removals: [], kept: new Set<string>() };
+  // Maps are written and removed with the catalog objects (RM-02 § 2.5 "Folder").
+  const catalog = {
+    writes: [...objects.writes, ...maps.writes],
+    removals: [...objects.removals, ...maps.removals],
+    kept: new Set([...objects.kept, ...maps.kept]),
+  };
   const { early, late } = copy === null ? { early: [], late: [] } : await copyRemovals(dir, copy, [...removals, ...catalog.removals]);
   const replaced = [...early, ...late];
   for (const folder of copy?.folders ?? []) {
@@ -2160,6 +2220,48 @@ async function catalogChanges(
       // now, `assertNoExternalChanges` refuses the save instead of deleting someone else's work.
       if (!kept.has(path) && catalogObjectFiles.has(path)) removals.push({ dest: path, content: null });
     }
+  }
+  return { writes, removals, kept };
+}
+
+/**
+ * What saving `maps` changes under `maps/` (RM-02 § 2.5): a write for each map whose file does not
+ * already hold it (however formatted), with the bytes it was read from when a copy carries them and
+ * it is unchanged, and a removal for each map file this process read or wrote as a map whose map is
+ * no longer in the document. Every other file under `maps/` is left alone. `E-DOCUMENTO` for a map
+ * that is not one, or the same id twice.
+ */
+async function mapChanges(
+  dir: string,
+  maps: readonly MapDocument[],
+  creatable: Set<string>,
+  originals?: ReadonlyMap<string, Uint8Array>,
+): Promise<{ writes: PendingWrite[]; removals: PendingWrite[]; kept: ReadonlySet<string> }> {
+  const mapsDir = join(dir, MAPS_DIR);
+  const writes: PendingWrite[] = [];
+  const kept = new Set<string>();
+  for (const map of maps) {
+    const entry = `${MAPS_DIR}/${(map as { id?: unknown }).id}${JSON_SUFFIX}`;
+    if (!isMapDocument(map)) throw new ProjectIOError('E-DOCUMENTO', `${entry}: not a valid map (RM-02 § 2).`);
+    const dest = join(dir, entry);
+    if (kept.has(dest)) throw new ProjectIOError('E-DOCUMENTO', `${entry} is twice in the maps.`);
+    kept.add(dest);
+    await assertDirUsable(mapsDir);
+    creatable.add(mapsDir);
+    const read = originals?.get(entry);
+    const original = read !== undefined && sameMapBytes(read, map) ? read : undefined;
+    if (await isRegularFile(dest)) {
+      const current = await readFile(dest);
+      if (original !== undefined ? current.equals(original) : sameMapBytes(asBytes(current), map)) continue;
+    }
+    writes.push({ dest, content: original ?? serializeMap(map) });
+  }
+  const removals: PendingWrite[] = [];
+  if (await isSymlink(mapsDir)) return { writes, removals, kept };
+  for (const entry of await listDir(mapsDir)) {
+    if (!entry.isFile() || !entry.name.endsWith(JSON_SUFFIX)) continue;
+    const path = join(mapsDir, entry.name);
+    if (!kept.has(path) && catalogObjectFiles.has(path)) removals.push({ dest: path, content: null });
   }
   return { writes, removals, kept };
 }

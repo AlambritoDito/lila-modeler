@@ -25,10 +25,12 @@ import {
   type FolderKept,
   type WriteProjectFsImpl,
 } from '../../src/project-fs/index.js';
-import { catalogObjectText, processesOf, ProjectFormatError, updateCatalogObject, withProcesses } from '../../src/project/index.js';
+import { catalogObjectText, encodeLila, processesOf, ProjectFormatError, serializeMap, updateCatalogObject, withMaps, withProcesses } from '../../src/project/index.js';
 import type { ProjectDocument, StoredRun } from '../../src/project/index.js';
 import { hotelLila } from '../project/fixtures/catalog-hotel.js';
+import { hotelRepository } from '../project/fixtures/hotel.js';
 import { KEPT, keptSixEntries } from '../project/fixtures/kept-six.js';
+import { BACK_OFFICE_MAP, BACK_OFFICE_MAP_ENTRY, HOTEL_MAP, HOTEL_MAP_ENTRY, hotelWithMaps } from '../project/fixtures/maps-hotel.js';
 
 // The #816 tests watch which files are read whole, and swap a file right before it is opened; both
 // still do their work.
@@ -77,6 +79,9 @@ function documentoBase(overrides: Partial<ProjectDocument> = {}): ProjectDocumen
   };
 }
 
+
+/** `maps/m.json` of the fixtures holds `{}`, which is not a map (#775): it is explained and kept. */
+const NOT_A_MAP = { file: 'maps/m.json', message: '"formatVersion" must be a positive integer. Not loaded; kept as is.' };
 describe('readProjectFolder / writeProjectFolder — ida y vuelta', () => {
   it('escribe y relee un documento completo, incluida una corrida', async () => {
     const run: StoredRun = {
@@ -927,8 +932,8 @@ describe('writeProjectFolder — a copy carries the kept entries (#815, RM-04 §
     expect(await tree(to)).toEqual(Object.keys(entries).sort());
     for (const name of KEPT) expect(sha(await readFile(join(to, name)))).toBe(sha(entries[name]!));
     const back = await readProjectFolder(to);
-    expect(back.problems).toEqual([]);
-    expect(read.document.problems).toEqual([{ file: 'notes.md', message: 'not understood by this version; kept as is.' }]);
+    expect(back.problems).toEqual([NOT_A_MAP]);
+    expect(read.document.problems).toEqual([NOT_A_MAP, { file: 'notes.md', message: 'not understood by this version; kept as is.' }]);
     expect({ ...back.document, problems: [] }).toEqual({ ...read.document, problems: [] });
   });
 
@@ -1077,12 +1082,12 @@ describe('writeProjectFolder — a copy carries the kept entries (#815, RM-04 §
     for (const [name, bytes] of Object.entries(extra)) expect(Buffer.from(await readFile(join(to, name))).equals(Buffer.from(bytes))).toBe(true);
   });
 
-  it('the copied folder reports nothing for attachments/, maps/ and notes.md', async () => {
+  it('the copied folder reports nothing for attachments/ and notes.md, and explains maps/m.json (#775)', async () => {
     const read = await archive(six());
     const to = join(dir, 'copy');
     await mkdir(to);
     await copy(to, read);
-    expect((await readProjectFolder(to)).problems).toEqual([]);
+    expect((await readProjectFolder(to)).problems).toEqual([NOT_A_MAP]);
   });
 
   it('a source that no longer has a kept entry refuses the copy, nothing written', async () => {
@@ -1205,7 +1210,7 @@ describe("a folder's kept entries (#816, RM-04 § 9.1, § 14)", () => {
   const ATT = `attachments/${sha(PDF)}.pdf`;
   const HAND = strToU8('{"type":"role","id":"role-7k2m9q4x1pzd","name":"Reception","revision":1}\n');
   const ROLE = 'catalog/role/role-7k2m9q4x1pzd.json';
-  const SYMLINK = 'es un symlink; se excluye por seguridad (no se sigue fuera de la carpeta autorizada).';
+const SYMLINK = 'es un symlink; se excluye por seguridad (no se sigue fuera de la carpeta autorizada).';
   const GIB2 = 2_147_483_648;
   const json = (value: unknown): Uint8Array => strToU8(`${JSON.stringify(value, null, 2)}\n`);
   const manifest = {
@@ -1319,7 +1324,7 @@ describe("a folder's kept entries (#816, RM-04 § 9.1, § 14)", () => {
     const src = await put(join(dir, 'src'), d12(extra));
     const read = await readProjectFolder(src);
     expect(read.kept.entries.map((e) => e.file)).toEqual(['analysis/a/b.txt', ATT, 'catalog/role/role-h0br0k3n0000.json', 'maps/m.json', 'processes/front-desk/broken.scenario.json', 'processes/front-desk/process.json']);
-    expect(read.problems.map((p) => p.file)).toEqual(['processes/front-desk/broken.scenario.json', 'catalog/role/role-h0br0k3n0000.json']);
+    expect(read.problems.map((p) => p.file)).toEqual(['processes/front-desk/broken.scenario.json', 'catalog/role/role-h0br0k3n0000.json', 'maps/m.json']);
     expect(read.problems[1]!.message).toBe('"unitRef" must be text: the id of an object. Not loaded; kept as is.');
     const folder = await toFolder(src);
     const archive = await toLila(src);
@@ -1341,7 +1346,7 @@ describe("a folder's kept entries (#816, RM-04 § 9.1, § 14)", () => {
     const src = await put(join(dir, 'src'), d12(extra));
     const read = await readProjectFolder(src);
     expect(read.kept.entries.map((e) => e.file)).toEqual([ATT, 'maps/m.json']);
-    expect(read.problems).toEqual([]);
+    expect(read.problems).toEqual([NOT_A_MAP]);
     const folder = Object.keys(await hashes(await toFolder(src)));
     const archive = Object.keys(await toLila(src));
     for (const name of Object.keys(extra)) {
@@ -1357,7 +1362,7 @@ describe("a folder's kept entries (#816, RM-04 § 9.1, § 14)", () => {
     await symlink(outside, join(src, 'maps/link.json'));
     const read = await readProjectFolder(src);
     expect(read.kept.entries.map((e) => e.file)).toEqual([ATT, 'maps/m.json']);
-    expect(read.problems).toEqual([{ file: 'maps/link.json', message: SYMLINK }]);
+    expect(read.problems).toEqual([NOT_A_MAP, { file: 'maps/link.json', message: SYMLINK }]);
     expect(Object.keys(await hashes(await toFolder(src)))).not.toContain('maps/link.json');
     expect(Object.keys(await toLila(src))).not.toContain('maps/link.json');
     expect(((await captureError(() => readKeptEntry(src, 'maps/link.json'))) as ProjectIOError).code).toBe('E-SYMLINK');
@@ -1553,7 +1558,7 @@ describe("a folder's kept entries (#816, RM-04 § 9.1, § 14)", () => {
       await chmod(join(src, 'attachments/locked'), 0o000);
       try {
         const read = await readProjectFolder(src);
-        expect(read.problems).toEqual([{ file: 'attachments/locked', message: expect.stringMatching(/^EACCES: .* Not loaded; kept as is\.$/) }]);
+        expect(read.problems).toEqual([NOT_A_MAP, { file: 'attachments/locked', message: expect.stringMatching(/^EACCES: .* Not loaded; kept as is\.$/) }]);
         expect(read.kept.uncarried).toEqual(['attachments/locked']);
         const refusal = (await captureError(async () => keptFromFolder(src, read.kept))) as ProjectFormatError;
         expect(refusal.code).toBe('LILA-ENTRY-PATH');
@@ -1673,11 +1678,89 @@ describe("a folder's kept entries (#816, RM-04 § 9.1, § 14)", () => {
       const src = await put(join(dir, 'src'), d12());
       await writeFile(join(src, 'maps', 'a\\b.json'), '{}');
       const read = await readProjectFolder(src);
-      expect(read.problems).toEqual([{ file: 'maps/a\\b.json', message: 'A copy cannot carry this file: its name holds "\\". Kept as is; rename it to save a copy.' }]);
+      expect(read.problems).toEqual([
+        { file: 'maps/a\\b.json', message: 'the file name is not a map id (a-z, 0-9, -). Not loaded; kept as is.' },
+        NOT_A_MAP,
+        { file: 'maps/a\\b.json', message: 'A copy cannot carry this file: its name holds "\\". Kept as is; rename it to save a copy.' },
+      ]);
       expect(read.kept.entries.map((e) => e.file)).toEqual([ATT, 'maps/m.json']);
       const refusal = (await captureError(async () => keptFromFolder(src, read.kept))) as Error;
       expect(refusal.message).toMatch(/^the copy to a folder was not written: "maps\/a\\b\.json"/);
       expect(refusal.message).not.toContain('.lila archive');
     });
+  });
+});
+
+describe('maps/ in a folder (RM-02 §§ 2.5, 4; #775)', () => {
+  const sha = (bytes: Uint8Array | string): string => createHash('sha256').update(bytes).digest('hex');
+  /** `archive` unzipped into a new folder under `dir`. */
+  async function unzipTo(archive: Uint8Array, extra: Record<string, string> = {}): Promise<string> {
+    const root = join(dir, 'repo');
+    const files = { ...unzipSync(archive), ...Object.fromEntries(Object.entries(extra).map(([n, t]) => [n, strToU8(t)])) };
+    for (const [name, bytes] of Object.entries(files)) {
+      await mkdir(dirname(join(root, name)), { recursive: true });
+      await writeFile(join(root, name), bytes);
+    }
+    return root;
+  }
+  const bytesOf = async (root: string, name: string): Promise<string> => sha(new Uint8Array(await readFile(join(root, name))));
+
+  it('the base fixture: two maps, no problems; a save in place keeps every map byte for byte, twice', async () => {
+    const root = await unzipTo(hotelWithMaps());
+    const read = await readProjectFolder(root);
+    expect(read.problems).toEqual([]);
+    expect(read.document.maps?.map((m) => m.id)).toEqual(['map-b4ck0ff1c3x9', 'map-h0t3lm4pr00t']);
+    expect(read.kept.entries).toEqual([]);
+    for (let i = 0; i < 2; i++) {
+      await writeProjectFolder(root, (await readProjectFolder(root)).document);
+      expect(await bytesOf(root, BACK_OFFICE_MAP_ENTRY)).toBe(sha(BACK_OFFICE_MAP));
+      expect(await bytesOf(root, HOTEL_MAP_ENTRY)).toBe(sha(HOTEL_MAP));
+    }
+  });
+
+  it('an edited map is written canonically; the untouched hand-formatted one keeps its bytes', async () => {
+    const root = await unzipTo(hotelWithMaps());
+    const { document } = await readProjectFolder(root);
+    const hotel = document.maps!.find((m) => m.id === 'map-h0t3lm4pr00t')!;
+    const renamed = { ...hotel, name: 'Hotel 2' };
+    await writeProjectFolder(root, withMaps(document, [document.maps![0]!, renamed]));
+    expect(await readFile(join(root, HOTEL_MAP_ENTRY), 'utf8')).toBe(serializeMap(renamed));
+    expect(await bytesOf(root, BACK_OFFICE_MAP_ENTRY)).toBe(sha(BACK_OFFICE_MAP));
+  });
+
+  it('excluded maps and other files under maps/ are kept, explained or silent, and never touched', async () => {
+    const root = await unzipTo(hotelWithMaps('broken'), { 'maps/notes.txt': 'notes', 'maps/sub/x.json': '{}' });
+    const outside = join(dir, 'outside.json');
+    await writeFile(outside, HOTEL_MAP);
+    await symlink(outside, join(root, 'maps/link.json'));
+    const read = await readProjectFolder(root);
+    expect(read.problems).toEqual([
+      { file: 'maps/map-n3w3rf0rm4t1.json', message: 'map format version 2; this version understands 1. Not loaded; kept as is.' },
+      { file: 'maps/link.json', message: 'es un symlink; se excluye por seguridad (no se sigue fuera de la carpeta autorizada).' },
+    ]);
+    expect(read.document.maps?.map((m) => m.id)).toEqual(['map-b4ck0ff1c3x9', 'map-br0k3nr3fs01', 'map-h0t3lm4pr00t']);
+    expect(read.kept.entries.map((e) => e.file)).toEqual(['maps/map-n3w3rf0rm4t1.json', 'maps/notes.txt', 'maps/sub/x.json']);
+    const before = { newer: await bytesOf(root, 'maps/map-n3w3rf0rm4t1.json'), broken: await bytesOf(root, 'maps/map-br0k3nr3fs01.json') };
+    await writeProjectFolder(root, read.document);
+    expect(await bytesOf(root, 'maps/map-n3w3rf0rm4t1.json')).toBe(before.newer);
+    expect(await bytesOf(root, 'maps/map-br0k3nr3fs01.json')).toBe(before.broken);
+    expect(await readFile(join(root, 'maps/notes.txt'), 'utf8')).toBe('notes');
+    expect(await readFile(outside, 'utf8')).toBe(HOTEL_MAP);
+    expect((await stat(join(root, 'maps/link.json'))).isFile()).toBe(true);
+  });
+
+  it('deleting a map in the document and saving removes only its own file', async () => {
+    const root = await unzipTo(hotelWithMaps('broken'), { 'maps/notes.txt': 'notes' });
+    const { document } = await readProjectFolder(root);
+    await writeProjectFolder(root, withMaps(document, document.maps!.filter((m) => m.id !== 'map-br0k3nr3fs01')));
+    expect((await readdir(join(root, 'maps'))).sort()).toEqual(['map-b4ck0ff1c3x9.json', 'map-h0t3lm4pr00t.json', 'map-n3w3rf0rm4t1.json', 'notes.txt']);
+    expect(await bytesOf(root, BACK_OFFICE_MAP_ENTRY)).toBe(sha(BACK_OFFICE_MAP));
+  });
+
+  it('a version 3 repository without maps gains no maps/ folder', async () => {
+    const root = await unzipTo(encodeLila(hotelRepository()));
+    expect((await readProjectFolder(root)).document.formatVersion).toBe(3);
+    await writeProjectFolder(root, (await readProjectFolder(root)).document);
+    expect((await readdir(root)).includes('maps')).toBe(false);
   });
 });

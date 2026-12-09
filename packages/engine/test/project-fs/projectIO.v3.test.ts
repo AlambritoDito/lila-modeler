@@ -85,9 +85,10 @@ describe('the #92 version 3 fixture in a folder', () => {
     expect(document.process?.id).toBe(FRONT_DESK_ID);
     expect(document.processes?.[0]?.id).toBe(BILLING_ID);
     expect(document.catalog?.map((o) => o.id)).toContain(NO_SHOW_RISK); // A type this build does not know.
-    // The broken object is explained in both; the folder says nothing about files outside the layout.
-    expect(problems).toEqual(archive.problems?.filter((p) => p.file.startsWith('catalog/')));
-    expect(problems.map((p) => p.file)).toEqual([`catalog/role/${BROKEN}.json`]);
+    // The broken object and the file under maps/ that is not a map (#775) are explained in both; the
+    // folder says nothing about files outside the layout.
+    expect(problems).toEqual(archive.problems?.filter((p) => !p.file.startsWith('notes')));
+    expect(problems.map((p) => p.file)).toEqual([`catalog/role/${BROKEN}.json`, 'maps/x.json']);
     expect(problems[0]!.message).toMatch(/Not loaded; kept as is\.$/);
   });
 

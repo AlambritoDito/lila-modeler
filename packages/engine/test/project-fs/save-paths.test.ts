@@ -3,7 +3,7 @@
  * `.lila`, `.lila` → folder, folder → folder, folder → `.lila` — and the two saves in place. Each
  * row checks the kept entries byte for byte (a folder's foreign `notes.md` is left behind by a copy,
  * as the contract says), the bytes of a hand-formatted unchanged object, and `problems` on reopening.
- * #775 adds maps to this table.
+ * #775 adds maps: the two Hotel maps (one hand-formatted) keep their bytes on every row.
  */
 import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
@@ -21,6 +21,7 @@ import {
   writeProjectFolder,
 } from '../../src/project-fs/index.js';
 import type { ProjectDocument, ProjectProblem } from '../../src/project/index.js';
+import { BACK_OFFICE_MAP, BACK_OFFICE_MAP_ENTRY, HOTEL_MAP, HOTEL_MAP_ENTRY } from '../project/fixtures/maps-hotel.js';
 
 const sha = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex');
 const PDF = strToU8('%PDF-1.4 qa synthetic\n');
@@ -45,7 +46,11 @@ const FILES: Record<string, Uint8Array> = {
   'notes.md': strToU8('kept note'),
   'maps/m.json': strToU8('{}'),
   [BROKEN]: strToU8('{not json'),
+  [HOTEL_MAP_ENTRY]: strToU8(HOTEL_MAP),
+  [BACK_OFFICE_MAP_ENTRY]: strToU8(BACK_OFFICE_MAP),
 };
+/** The maps (RM-02): loaded, and written back with the bytes they were read from. */
+const MAPS = [HOTEL_MAP_ENTRY, BACK_OFFICE_MAP_ENTRY];
 /** The kept entries of both containers; `notes.md` is one only in an archive. */
 const KEPT = [ATT, 'maps/m.json', BROKEN];
 
@@ -134,7 +139,10 @@ describe('every kept entry survives every engine save path (RM-04 § 9.1, #816)'
     expect(Object.hasOwn(out.files, 'notes.md')).toBe(notesTravel);
     if (from === 'folder') expect(sha((await folderFiles(src))['notes.md']!)).toBe(sha(FILES['notes.md']!));
     expect(Buffer.from(out.files[ROLE]!).equals(Buffer.from(HAND))).toBe(true);
+    for (const name of MAPS) expect(sha(out.files[name] ?? new Uint8Array()), name).toBe(sha(FILES[name]!));
+    expect(out.document.maps?.map((m) => m.id)).toEqual(['map-b4ck0ff1c3x9', 'map-h0t3lm4pr00t']);
     const problems = out.problems.map((p) => p.file).sort();
-    expect(problems).toEqual(into === 'lila' && notesTravel ? ['notes.md', BROKEN].sort() : [BROKEN]);
+    // `maps/m.json` holds no map (#775): explained on every open, and kept like the other entries.
+    expect(problems).toEqual(into === 'lila' && notesTravel ? ['maps/m.json', 'notes.md', BROKEN].sort() : ['maps/m.json', BROKEN].sort());
   });
 });
