@@ -28,6 +28,7 @@ export const es: Strings = {
     catalogo: 'Catálogo…',
     raci: 'Matriz RACI…',
     tablas: 'Tablas…',
+    texto: 'Leer como texto…',
     arbolProcesos: 'Árbol de procesos…',
     deshacerCatalogo: 'Deshacer el último cambio del catálogo',
     necesitaProyecto: 'Requiere un proyecto: guarda primero este diagrama como proyecto.',

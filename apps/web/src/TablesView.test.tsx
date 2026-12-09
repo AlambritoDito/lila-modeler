@@ -279,6 +279,26 @@ describe('the Elements tab', () => {
     expect(cabeceras().slice(0, 3)).toEqual(['Process', 'Id', 'Name']);
     expect(casilla('Id')!.checked).toBe(true);
   });
+
+  it('#826: «Read as text…» sits beside the exports on Elements only; it closes the view, then asks for the textual view', async () => {
+    const contenedor = document.createElement('div');
+    document.body.append(contenedor);
+    const raiz = createRoot(contenedor);
+    const orden: string[] = [];
+    const doc = hotelTables();
+    await act(async () => {
+      raiz.render(<TablesView leer={async () => ({ documento: doc, enLienzo: 'check-in' })} mostrarIds={false} onExportar={() => {}} onAbrirObjeto={() => {}} onIr={() => {}}
+        onLeerComoTexto={() => orden.push(`texto ${String(dialogo()!.open)}`)} onCerrar={() => orden.push('cerrar')} />);
+    });
+    desmontar.push(() => { act(() => { raiz.unmount(); }); contenedor.remove(); });
+    await listo();
+    const leer = (): HTMLButtonElement | undefined => [...dialogo()!.querySelectorAll<HTMLButtonElement>('.tabla-datos-barra button')].find((b) => b.textContent === T.texto.abrir);
+    expect(leer()).toBeUndefined();
+    await elementos();
+    expect([...dialogo()!.querySelectorAll('.tabla-datos-barra button')].map((b) => b.textContent)).toEqual([T.tablas.exportarXlsx, T.tablas.exportarCsv, T.texto.abrir]);
+    await act(async () => { leer()!.click(); });
+    expect(orden).toEqual(['cerrar', 'texto false']);
+  });
 });
 
 describe('the export report names what it left out (QA of #837, M1)', () => {

@@ -45,6 +45,7 @@ export const en = {
     catalogo: 'Catalog…',
     raci: 'RACI matrix…',
     tablas: 'Tables…',
+    texto: 'Read as text…',
     arbolProcesos: 'Process tree…',
     deshacerCatalogo: 'Undo last catalog change',
     /** The tooltip of those entries on a loose diagram, which has no catalog. */

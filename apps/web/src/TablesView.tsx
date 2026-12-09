@@ -47,6 +47,8 @@ interface Props {
   onAbrirObjeto: (objeto: { readonly type: string; readonly id: string }) => void;
   /** Opens the process `slug` and selects `element`; the view has closed by then. */
   onIr: (destino: { readonly slug: string; readonly element: string }) => void;
+  /** #826: opens the textual view of the canvas process; the view has closed by then. */
+  onLeerComoTexto?: (() => void) | undefined;
   onCerrar: () => void;
 }
 
@@ -92,7 +94,7 @@ function textoInforme(
   return partes.length === 0 ? null : partes.join(' ');
 }
 
-export function TablesView({ leer, mostrarIds, avisoDeTipo: aviso = avisoDeTipo, onExportar, onAbrirObjeto, onIr, onCerrar }: Props): React.JSX.Element {
+export function TablesView({ leer, mostrarIds, avisoDeTipo: aviso = avisoDeTipo, onExportar, onAbrirObjeto, onIr, onLeerComoTexto, onCerrar }: Props): React.JSX.Element {
   const S = useStrings();
   const T = S.tablas;
   const dialogo = useRef<HTMLDialogElement>(null);
@@ -364,11 +366,14 @@ export function TablesView({ leer, mostrarIds, avisoDeTipo: aviso = avisoDeTipo,
             }}
             onActivate={(fila) => { cerrar(); onIr({ slug: fila.row.process, element: fila.row.id }); }}
             empty={T.sinElementos}
-            toolbar={(view) => botonesExportar(
-              (tipo) => exportar(tipo, ELEMENTOS, view, columnasElementos.indice,
-                (fila) => T.filaElemento(recortar(nombresProceso.get(fila.row.process) ?? fila.row.process), nombreDeFila(fila.row.name, fila.row.id)),
-                elementos.unreadable),
-            )}
+            toolbar={(view) => <>
+              {botonesExportar(
+                (tipo) => exportar(tipo, ELEMENTOS, view, columnasElementos.indice,
+                  (fila) => T.filaElemento(recortar(nombresProceso.get(fila.row.process) ?? fila.row.process), nombreDeFila(fila.row.name, fila.row.id)),
+                  elementos.unreadable),
+              )}
+              {onLeerComoTexto !== undefined && <button type="button" className="boton" onClick={() => { cerrar(); onLeerComoTexto(); }}>{S.texto.abrir}</button>}
+            </>}
           />}
         </>}
       </div>

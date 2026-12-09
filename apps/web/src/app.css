@@ -3308,6 +3308,19 @@ p.catalogo-detalle { padding: calc(20px * var(--espacio, 1)) 24px; }
 .tabla-datos-tabla .tabla-relleno td { border: none; height: auto; padding: 0; }
 .tabla-orden { background: none; border: none; color: var(--fg-primary); cursor: pointer; font: inherit; font-weight: 600; height: 100%; padding: 0 8px; text-align: inherit; white-space: nowrap; width: 100%; }
 .tabla-orden:focus-visible { outline: 2px solid var(--accent-tertiary); outline-offset: -2px; }
+/* #826: the textual view. Names and documentation are text; line breaks kept by CSS, not markup. */
+.texto { max-width: min(860px, 96vw); }
+.texto-detalles { align-items: center; display: flex; gap: 6px; margin-left: auto; }
+.texto-cuerpo { display: flex; flex-direction: column; gap: 12px; }
+.texto-documentacion { white-space: pre-wrap; }
+.texto-bloque { border-top: 1px solid var(--border); padding-top: 8px; }
+.texto-bloque:focus-visible { outline: 2px solid var(--accent-tertiary); outline-offset: 2px; }
+.texto-bloque h3 { font-size: 14px; margin: 0 0 4px; }
+.texto-propiedades { display: flex; flex-direction: column; gap: 2px; list-style: none; margin: 0; padding: 0; }
+.texto-tipo { color: var(--fg-muted); }
+.texto-enlace { background: none; border: none; color: var(--fg-primary); cursor: pointer; font: inherit; padding: 0; text-decoration: underline; }
+.texto-enlace:disabled { color: var(--fg-disabled); cursor: default; text-decoration: none; }
+.texto .no-en-catalogo { color: var(--status-warning); }
 
 /* ---------- ajustes ---------- */
 

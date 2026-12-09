@@ -207,3 +207,29 @@ it('#824: the tables view is a labelled modal with tabs, a labelled filter and c
   expect(container.querySelector('dialog.tablas')).toBeNull();
   expect(document.activeElement).toBe(menu.querySelector('summary'));
 });
+
+it('#826: the textual view is a labelled modal with real headings, buttons for every link, named controls, and Esc', async () => {
+  const menu = container.querySelector<HTMLDetailsElement>('.menu-archivo')!;
+  menu.open = true;
+  const abrir = [...menu.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === T.texto.abrir)!;
+  expect(abrir.disabled).toBe(false);
+  abrir.focus();
+  await act(async () => abrir.click());
+  const dialogo = container.querySelector<HTMLDialogElement>('dialog.texto')!;
+  expect(dialogo.open).toBe(true);
+  await act(async () => { await vi.waitFor(() => { expect(dialogo.querySelector('article')).not.toBeNull(); }); });
+  const titulo = document.getElementById(dialogo.getAttribute('aria-labelledby')!)!;
+  expect(titulo.tagName).toBe('H2');
+  expect(document.activeElement).toBe(titulo);
+  for (const articulo of dialogo.querySelectorAll('article')) {
+    expect(document.getElementById(articulo.getAttribute('aria-labelledby')!)!.tagName).toBe('H3');
+    expect(articulo.querySelector('h3 > button')).not.toBeNull();
+  }
+  for (const control of dialogo.querySelectorAll<HTMLElement>('button, input')) {
+    const nombre = control.getAttribute('aria-label') ?? control.closest('label')?.textContent ?? control.textContent;
+    expect(nombre?.trim(), control.outerHTML).not.toBe('');
+  }
+  await act(async () => { dialogo.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); });
+  expect(container.querySelector('dialog.texto')).toBeNull();
+  expect(document.activeElement).toBe(menu.querySelector('summary'));
+});

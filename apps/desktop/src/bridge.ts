@@ -321,6 +321,8 @@ export type MenuAction =
   | 'raci'
   // #824: the tables view, enabled as «RACI matrix…».
   | 'tablas'
+  // #826: the textual view, enabled as «Tables…».
+  | 'texto'
   | 'arbolProcesos'
   | { readonly openRecent: string }
   | { readonly atajo: string };
