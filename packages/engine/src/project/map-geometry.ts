@@ -1,6 +1,6 @@
 /**
  * The geometry of one map (RM-02): what is drawn, each node's effective parent (§ 8.2
- * `W-MAPA-PADRE`), the paint order (§ 2.2) and the path of each link (§ 2.4), plus what a process
+ * the parent warning), the paint order (§ 2.2) and the path of each link (§ 2.4), plus what a process
  * node's target resolves to (§ 2.3). Pure. `renderMapSvg`, `mapOutline`, the lint (#776), the
  * operations (#778) and the editor share it, so what is not drawn and what is reported agree.
  *
