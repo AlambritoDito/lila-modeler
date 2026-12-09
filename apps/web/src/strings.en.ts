@@ -2309,6 +2309,8 @@ export const en = {
     /** The catalog panel (#674): a dialog from the File menu and ⌘K. */
     panel: {
       abrir: 'Catalog…',
+      /** RM-03 § 4.3 (#789 reuses it): the notice above the persons table and form. */
+      datosPersonales: 'What you write about a person (name, description, attributes) travels with every copy of this file.',
       titulo: 'Catalog',
       cerrar: 'Close',
       buscar: 'Search the catalog',
@@ -2434,5 +2436,44 @@ export const en = {
     arbolTruncado: 'The tree is too large to show whole: the branches marked «cut» call processes that are not shown.',
     cortado: 'cut',
     rutasTruncadas: 'Only the shortest paths are shown: there are more.',
+  },
+  /** The tables view (#824): the catalog as one table per type and the elements of the processes, read-only. */
+  tablas: {
+    abrir: 'Tables…',
+    titulo: 'Tables',
+    cerrar: 'Close',
+    elementos: 'Elements',
+    pendiente: 'Reading the processes…',
+    error: (detalle: string): string => `The tables could not be built: ${detalle}`,
+    vacio: 'None yet.',
+    sinCatalogo: 'This project has no catalog: it is a version 1 or 2 project.',
+    sinElementos: 'No element in this scope.',
+    sinCoincidencias: 'No row matches the filter.',
+    filtrar: 'Filter the table',
+    pistaFiltrar: 'Filter',
+    columnas: 'Columns',
+    columnasVisibles: 'Visible columns',
+    filas: (n: number, total: number): string => (n === total ? (n === 1 ? '1 row' : `${n} rows`) : `${n} of ${total} rows`),
+    exportarCsv: 'Export CSV',
+    exportarXlsx: 'Export XLSX',
+    /** The export's report: what it could not carry. `celda` names one cell, by the row's id and the column. */
+    celda: (id: string, columna: string): string => (id === '' ? columna : `${id} · ${columna}`),
+    informePerdidas: (n: number, ejemplos: string): string =>
+      `${n === 1 ? '1 cell lost' : `${n} cells lost`} characters a spreadsheet cannot hold (${ejemplos}).`,
+    informeLargas: (n: number, ejemplos: string): string =>
+      `${n === 1 ? '1 cell is' : `${n} cells are`} over 32,767 characters: ${n === 1 ? 'its row was' : 'their rows were'} left out (${ejemplos}).`,
+    /** The headers of the engine's column keys (RM-03 § 10, #821); a key not named here reads as itself. */
+    encabezados: {
+      id: 'Id', name: 'Name', description: 'Description', revision: 'Revision', attributes: 'Attributes',
+      unitRef: 'Unit (id)', 'unitRef.name': 'Unit', parentRef: 'Parent unit (id)', 'parentRef.name': 'Parent unit',
+      ownerRef: 'Owner (id)', 'ownerRef.name': 'Owner', url: 'URL', 'attachment.name': 'Attachment', 'attachment.size': 'Attachment size (bytes)',
+      process: 'Process', type: 'Type', lane: 'Lane', subprocess: 'Sub-process', documentation: 'Documentation',
+      R: 'Responsible (id)', 'R.name': 'Responsible (R)', A: 'Accountable (id)', 'A.name': 'Accountable (A)',
+      C: 'Consulted (id)', 'C.name': 'Consulted (C)', I: 'Informed (id)', 'I.name': 'Informed (I)',
+      systemRef: 'Systems (id)', 'systemRef.name': 'Systems', documentRef: 'Documents (id)', 'documentRef.name': 'Documents',
+      riskRef: 'Risks (id)', 'riskRef.name': 'Risks', controlRef: 'Controls (id)', 'controlRef.name': 'Controls',
+      kpiRef: 'KPIs (id)', 'kpiRef.name': 'KPIs', input: 'Inputs (id)', 'input.name': 'Inputs', output: 'Outputs (id)', 'output.name': 'Outputs',
+      calls: 'Calls', next: 'Next',
+    },
   },
 } as const;

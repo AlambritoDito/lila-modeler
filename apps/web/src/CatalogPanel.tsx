@@ -41,6 +41,8 @@ interface Props {
   eliminar: (objeto: CatalogObject, como?: DeleteChoice) => Promise<'deleted' | readonly CatalogUse[] | null>;
   /** #675: an unresolved value to adopt, asked for by a picker: the panel opens on its review. */
   adopcion?: { readonly type: KnownCatalogType; readonly id: string } | null | undefined;
+  /** #824: the object (`<type>/<id>`, as `catalogKey`) the panel opens on, asked for by a table row. */
+  objeto?: string | null | undefined;
   /** «Undo last catalog change» (#93): whether there is one, and the command. */
   puedeDeshacer: boolean;
   onDeshacer: () => void;
@@ -104,7 +106,7 @@ function CampoTexto({ etiqueta, valor, multilinea = false, invalido, aviso, desc
   );
 }
 
-export function CatalogPanel({ catalogo, indice, procesos, actualizar, eliminar, adopcion: adopcionPedida, puedeDeshacer, onDeshacer, onIr, error, onCerrar }: Props): React.JSX.Element {
+export function CatalogPanel({ catalogo, indice, procesos, actualizar, eliminar, adopcion: adopcionPedida, objeto, puedeDeshacer, onDeshacer, onIr, error, onCerrar }: Props): React.JSX.Element {
   const S = useStrings();
   const P = S.catalogo.panel;
   const dialogo = useRef<HTMLDialogElement>(null);
@@ -116,7 +118,7 @@ export function CatalogPanel({ catalogo, indice, procesos, actualizar, eliminar,
   const previo = useRef(document.activeElement as HTMLElement | null);
   const base = useId();
   const [consulta, setConsulta] = useState('');
-  const [seleccion, setSeleccion] = useState<string | null>(null);
+  const [seleccion, setSeleccion] = useState<string | null>(objeto ?? null);
   const [nuevoTipo, setNuevoTipo] = useState<KnownCatalogType>('role');
   const [nuevoNombre, setNuevoNombre] = useState('');
   const [atributoNombre, setAtributoNombre] = useState('');

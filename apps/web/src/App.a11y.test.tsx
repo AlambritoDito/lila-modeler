@@ -170,3 +170,36 @@ it('#554: the results table gets the lint\'s code and path, so another language 
   const { avisosDelDock } = await vi.importActual<typeof import('./DockSimular')>('./DockSimular');
   expect(avisosDelDock(mocks.dock!.corrida!.result.warnings, mocks.dock!.avisos)).toHaveLength(1);
 });
+
+it('#824: the tables view is a labelled modal with tabs, a labelled filter and column chooser, and a table with scoped headers', async () => {
+  const menu = container.querySelector<HTMLDetailsElement>('.menu-archivo')!;
+  menu.open = true;
+  const abrir = [...menu.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === T.tablas.abrir)!;
+  expect(abrir.disabled).toBe(false);
+  abrir.focus();
+  await act(async () => abrir.click());
+  const dialogo = container.querySelector<HTMLDialogElement>('dialog.tablas')!;
+  expect(dialogo.open).toBe(true);
+  expect(document.getElementById(dialogo.getAttribute('aria-labelledby')!)!.textContent).toBe(T.tablas.titulo);
+  // The focus starts on the selected tab, the only tab stop of the tab list.
+  expect(document.activeElement!.getAttribute('role')).toBe('tab');
+  expect([...dialogo.querySelectorAll('[role="tab"]')].map((t) => t.getAttribute('tabindex'))).toEqual(['0', '-1', '-1', '-1', '-1']);
+  const panel = dialogo.querySelector('[role="tabpanel"]')!;
+  expect(document.getElementById(panel.getAttribute('aria-labelledby')!)!.getAttribute('aria-selected')).toBe('true');
+
+  await act(async () => [...dialogo.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((t) => t.textContent === T.tablas.elementos)!.click());
+  await act(async () => { await vi.waitFor(() => { expect(dialogo.querySelector('tbody tr[data-fila]')).not.toBeNull(); }); });
+  const tabla = dialogo.querySelector('table')!;
+  expect(tabla.getAttribute('aria-label')).toBe(T.tablas.elementos);
+  expect([...tabla.querySelectorAll('thead th')].every((th) => th.getAttribute('scope') === 'col' && th.querySelector('button') !== null)).toBe(true);
+  expect([...tabla.querySelectorAll('tbody th')].every((th) => th.getAttribute('scope') === 'row')).toBe(true);
+  expect(tabla.querySelectorAll('tbody [tabindex="0"]')).toHaveLength(1);
+  // Every control has a name: its text, its label or its aria-label.
+  for (const control of dialogo.querySelectorAll<HTMLElement>('button, input, summary')) {
+    const nombre = control.getAttribute('aria-label') ?? control.closest('label')?.textContent ?? control.textContent;
+    expect(nombre?.trim(), control.outerHTML).not.toBe('');
+  }
+  await act(async () => { dialogo.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); });
+  expect(container.querySelector('dialog.tablas')).toBeNull();
+  expect(document.activeElement).toBe(menu.querySelector('summary'));
+});

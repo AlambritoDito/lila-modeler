@@ -96,6 +96,8 @@ describe('LILA-213 · the two desktop catalogs are the same catalog in two langu
       // #742: the catalog entries are new.
       catalogo: 'Catálogo…',
       raci: 'Matriz RACI…',
+      // #824: the tables view is new.
+      tablas: 'Tablas…',
       arbolProcesos: 'Árbol de procesos…',
       deshacerCatalogo: 'Deshacer el último cambio del catálogo',
       necesitaProyecto: 'Requiere un proyecto: guarda primero este diagrama como proyecto.',

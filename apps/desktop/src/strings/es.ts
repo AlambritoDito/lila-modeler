@@ -27,6 +27,7 @@ export const es: Strings = {
     guardarComoCarpeta: 'Guardar como carpeta…',
     catalogo: 'Catálogo…',
     raci: 'Matriz RACI…',
+    tablas: 'Tablas…',
     arbolProcesos: 'Árbol de procesos…',
     deshacerCatalogo: 'Deshacer el último cambio del catálogo',
     necesitaProyecto: 'Requiere un proyecto: guarda primero este diagrama como proyecto.',
