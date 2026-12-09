@@ -46,6 +46,10 @@ export { CATALOG_TABLE_COLUMNS, catalogCsv, catalogTable, catalogTableCsv, catal
 export type { CatalogTable, CatalogTableInput, CatalogTableReport, TableColumn, TableColumnKind, TableExportReport } from './catalog-table.js';
 export { raciView, raciViewCsv, raciViewWorkbook, roleAssignments, unitsUnder, unitTree } from './raci-view.js';
 export type { RaciView, RaciViewOptions, RaciViewProcess, RaciViewRole, RoleAssignments, UnitNode } from './raci-view.js';
+export { ELEMENT_TABLE_COLUMNS, elementTable, elementTableCells, elementTableCsv, elementTableWorkbook, RACI_KEYS } from '../element-table.js';
+export type { CatalogTableReport, ElementCall, ElementNext, ElementRefs, ElementRow, ElementTable, ElementTableContext, UnreadableProcess } from '../element-table.js';
+export { repositoryElementTable } from './element-table.js';
+export type { RepositoryElementTable } from './element-table.js';
 export { isCurrentRun, storedRun, withStoredRun } from './runs.js';
 export { DEFAULT_ARRIVALS, DEFAULT_PROCESSING_TIME, DEFAULT_RUN, defaultScenario } from './default-scenario.js';
 export type { StoredRunInput } from './runs.js';

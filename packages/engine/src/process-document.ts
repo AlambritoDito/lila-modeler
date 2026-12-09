@@ -40,7 +40,7 @@
 
 import { strFromU8, strToU8, zipSync } from 'fflate';
 
-import type { Annotations, CatalogReference, RefKind } from './bpmn/annotate.js';
+import type { Annotations, CatalogReference, RefKind, Refs } from './bpmn/annotate.js';
 import { categoryOf, effectiveAttributes, type ElementCategory } from './bpmn/attributes.js';
 import type { SubprocessInfo } from './bpmn/parse.js';
 import type { ProcessIR } from './core/ir.js';
@@ -280,9 +280,29 @@ export function raciMatrix(input: ProcessDocumentInput): RaciMatrix {
   return { roles, rows };
 }
 
-type SectionVisitor = (row: Omit<RaciRow, 'cells'>) => void;
+/** What a section of the document says about its element beyond its RACI row (#821, `elementTable`). */
+export interface SectionDetails {
+  /** The BPMN local name, first letter lower-cased (`callActivity`); the IR category without `types`. */
+  readonly type: string;
+  /** The name of the flattened sub-process the element is in. */
+  readonly subprocess?: string;
+  /** The name of the element a boundary event is attached to, as the document reads it. */
+  readonly attachedTo?: string;
+  readonly documentation?: string;
+  /** The element's `lila:*Ref` ids, raw (`Annotations.refs`). */
+  readonly refs: Refs;
+  /** Its extended attributes, as the document lists them. */
+  readonly attributes: readonly { readonly name: string; readonly value: string }[];
+}
 
-function build(input: ProcessDocumentInput, visit?: SectionVisitor): ProcessDocument {
+/**
+ * Called once per section, in the document's order. The details come as a second argument so the
+ * rows of `raciMatrix`, which spreads the first, stay as they are.
+ */
+export type SectionVisitor = (row: Omit<RaciRow, 'cells'>, details: SectionDetails) => void;
+
+/** The document model, with `visit` called for every element section (#99, #821). */
+export function build(input: ProcessDocumentInput, visit?: SectionVisitor): ProcessDocument {
   const { ir, annotations, locale = 'en' } = input;
   const M = messages(locale);
   const C = M.cli;
@@ -380,16 +400,25 @@ function build(input: ProcessDocumentInput, visit?: SectionVisitor): ProcessDocu
     line(C.docDocumentation(), notes.documentation);
     for (const text of textNotes[original(id)] ?? []) line(C.docNote(), text);
     line(C.docResponsibilities(), notes.responsibilities?.map((r) => `${r.type}: ${named('responsibility', r.roleRef)}`).join(', '));
+    for (const [kind, refs] of Object.entries(notes.refs ?? {})) line(`lila:${kind}`, refs.map((ref) => named(kind as RefKind, ref)).join(', '));
+    const bpmnType = input.types?.[id];
+    const fallback = ir.nodes[id] === undefined ? 'subProcess' : NODE_CATEGORY[ir.nodes[id].type];
+    attributeLines(original(id), bpmnType === undefined ? fallback : categoryOf(bpmnType));
+    const local = bpmnType?.slice(bpmnType.indexOf(':') + 1);
+    const hostName = host === undefined ? undefined : ir.nodes[host] === undefined ? subName(host) : ir.nodes[host]!.name || original(host);
     visit?.({
       id: original(id),
       name: heading || original(id),
       ...(laneTitleOf(lane) === undefined ? {} : { lane: laneTitleOf(lane)! }),
       responsibilities: (notes.responsibilities ?? []).map(({ type, roleRef }) => ({ type, roleRef })),
+    }, {
+      type: local === undefined ? fallback : local.charAt(0).toLowerCase() + local.slice(1),
+      ...(sub === undefined ? {} : { subprocess: subName(sub) }),
+      ...(hostName === undefined ? {} : { attachedTo: hostName }),
+      ...(notes.documentation === undefined ? {} : { documentation: notes.documentation }),
+      refs: notes.refs ?? {},
+      attributes: attributesOf(original(id), bpmnType === undefined ? fallback : categoryOf(bpmnType)),
     });
-    for (const [kind, refs] of Object.entries(notes.refs ?? {})) line(`lila:${kind}`, refs.map((ref) => named(kind as RefKind, ref)).join(', '));
-    const bpmnType = input.types?.[id];
-    const fallback = ir.nodes[id] === undefined ? 'subProcess' : NODE_CATEGORY[ir.nodes[id].type];
-    attributeLines(original(id), bpmnType === undefined ? fallback : categoryOf(bpmnType));
   };
   const opened = new Set<string>();
   const openSub = (sub: string | undefined): void => {
