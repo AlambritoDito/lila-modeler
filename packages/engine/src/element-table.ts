@@ -13,6 +13,8 @@ import { REF_KINDS, type RefKind } from './bpmn/annotate.js';
 import { toCsv } from './csv.js';
 import { build, type ProcessDocumentInput } from './process-document.js';
 import { isKnownCatalogType } from './project/catalog.js';
+import type { TableExportReport } from './project/catalog-table.js';
+import { attributesOf, markupOf } from './project/process-tree.js';
 import { expectedTypeOf } from './project/usage.js';
 import { workbook, type SheetSpec } from './xlsx.js';
 
@@ -23,18 +25,55 @@ export interface ElementRefs {
   readonly names: readonly string[];
 }
 
-/** An outgoing sequence flow of a row. */
+/** An outgoing `bpmn:sequenceFlow` of a row's element, as the model has it (not the simulation's flattened graph). */
 export interface ElementNext {
   /** The flow's name; `null` when it has none. */
   readonly flow: string | null;
-  /** The target's BPMN id. */
+  /** The target's BPMN id (`targetRef`). */
   readonly target: string;
-  /** The target's name, or its id when it has none. */
+  /** The target's name, its id when it has none, `[id]` when no element of the model has that id. */
   readonly targetName: string;
+  /** The flow is the `default` of its source (gateway or activity). */
   readonly isDefault: boolean;
 }
 
-/** What a call activity calls: the process it resolves to, or its `calledElement` text when none. */
+/**
+ * The sequence flows of `xml` by `sourceRef`, each source's in document order (#821). A pattern over
+ * the XML, as `callActivitiesOf`, so it is synchronous and blind to how the parser flattens
+ * sub-processes: a flow into a sub-process targets the sub-process, one out of it starts there.
+ * Message flows are not sequence flows and are not listed.
+ */
+export function sequenceFlowsOf(xml: string): ReadonlyMap<string, readonly ElementNext[]> {
+  const markup = markupOf(xml);
+  // Every element with an id, the first one when an id repeats: names and `default` flows.
+  const elements = new Map<string, Map<string, string>>();
+  for (const [tag] of markup.matchAll(/<(?![/?!])(?:[\w.-]+:)?[\w.-]+(?:[^>"']|"[^"]*"|'[^']*')*>/g)) {
+    const attributes = attributesOf(tag);
+    const id = attributes.get('id');
+    if (id !== undefined && !elements.has(id)) elements.set(id, attributes);
+  }
+  const bySource = new Map<string, ElementNext[]>();
+  for (const [tag] of markup.matchAll(/<(?:[\w.-]+:)?sequenceFlow\b(?:[^>"']|"[^"]*"|'[^']*')*>/g)) {
+    const attributes = attributesOf(tag);
+    const source = attributes.get('sourceRef');
+    const target = attributes.get('targetRef') ?? '';
+    if (source === undefined) continue;
+    const name = attributes.get('name') ?? '';
+    const targetName = elements.get(target)?.get('name') ?? '';
+    const id = attributes.get('id');
+    const list = bySource.get(source) ?? [];
+    list.push({
+      flow: name === '' ? null : name,
+      target,
+      targetName: !elements.has(target) ? `[${target}]` : targetName === '' ? target : targetName,
+      isDefault: id !== undefined && elements.get(source)?.get('default') === id,
+    });
+    bySource.set(source, list);
+  }
+  return bySource;
+}
+
+/** What a call activity calls: the process it resolves to, or its `calledElement` text (`''` when absent) when none. */
 export type ElementCall = { readonly slug: string; readonly name: string } | { readonly calledElement: string };
 
 export const RACI_KEYS = ['R', 'A', 'C', 'I'] as const;
@@ -85,6 +124,8 @@ export interface ElementTableContext {
   readonly catalog?: readonly { readonly type: string; readonly id: string; readonly name: string }[] | undefined;
   /** What the call activity `elementId` calls; `null` for any other element. */
   readonly calls?: ((elementId: string) => ElementCall | null) | undefined;
+  /** The model's XML (the one `input` was parsed from): `next` reads its sequence flows (`sequenceFlowsOf`). */
+  readonly xml: string;
 }
 
 /** The flattened columns, in order (RM-03 § 10 companions after each reference column). */
@@ -100,8 +141,6 @@ export const ELEMENT_TABLE_COLUMNS: readonly string[] = [
  * `input` is the process document's input; only its model, annotations and lanes matter here.
  */
 export function elementTable(input: ProcessDocumentInput, context: ElementTableContext): ElementTable {
-  const { ir } = input;
-  const original = (id: string): string => ir.source.originalIds[id] ?? id;
   // Names by type, then id: one Map per call, never a lookup on a plain object (#762).
   const byType = new Map<string, Map<string, string>>();
   for (const object of context.catalog ?? []) {
@@ -117,26 +156,13 @@ export function elementTable(input: ProcessDocumentInput, context: ElementTableC
     if (ofType === undefined && !isKnownCatalogType(type)) return { ids, names: ids };
     return { ids, names: ids.map((id) => ofType?.get(id) ?? `[${id}]`) };
   };
-  // The IR id of every element by its BPMN id, for the outgoing flows.
-  const irIds = new Map(Object.keys(ir.nodes).map((id) => [original(id), id]));
+  const flows = sequenceFlowsOf(context.xml);
 
   const rows: ElementRow[] = [];
   build(input, (row, details) => {
     const raci = (key: string): ElementRefs =>
       refs('responsibility', row.responsibilities.filter((r) => r.type === key).map((r) => r.roleRef));
     const own = (kind: RefKind): ElementRefs => refs(kind, Object.hasOwn(details.refs, kind) ? details.refs[kind]! : []);
-    const node = irIds.has(row.id) ? ir.nodes[irIds.get(row.id)!] : undefined;
-    const next = (node?.outgoing ?? []).flatMap((flowId): ElementNext[] => {
-      const flow = ir.flows[flowId];
-      if (flow === undefined) return [];
-      const target = ir.nodes[flow.to];
-      return [{
-        flow: flow.name === '' ? null : flow.name,
-        target: original(flow.to),
-        targetName: target?.name || original(flow.to),
-        isDefault: flow.isDefault,
-      }];
-    });
     rows.push({
       process: context.process.slug,
       id: row.id,
@@ -150,7 +176,7 @@ export function elementTable(input: ProcessDocumentInput, context: ElementTableC
       systemRef: own('systemRef'), documentRef: own('documentRef'), riskRef: own('riskRef'), controlRef: own('controlRef'),
       kpiRef: own('kpiRef'), input: own('input'), output: own('output'),
       calls: context.calls?.(row.id) ?? null,
-      next,
+      next: flows.get(row.id) ?? [],
       attributes: details.attributes,
     });
   });
@@ -164,23 +190,10 @@ export function elementTableCells(table: ElementTable): (string | null)[][] {
   return table.rows.map((row) => [
     row.process, row.id, row.name, row.type, row.lane ?? null, row.subprocess ?? null, row.documentation ?? null,
     ...[...RACI_KEYS, ...REF_KINDS].flatMap((key) => [joined(row[key].ids), joined(row[key].names)]),
-    row.calls === null ? null : 'slug' in row.calls ? row.calls.slug : `[${row.calls.calledElement}]`,
+    row.calls === null ? null : 'slug' in row.calls ? row.calls.slug : row.calls.calledElement === '' ? null : `[${row.calls.calledElement}]`,
     joined(row.next.map((n) => `${n.flow === null ? '' : `${n.flow} → `}${n.targetName}${n.isDefault ? ' (default)' : ''}`)),
     row.attributes.length === 0 ? null : JSON.stringify(row.attributes.map(({ name, value }) => ({ name, value }))),
   ]);
-}
-
-/**
- * The export report of RM-03 § 10, shaped like the catalog table's (#820).
- * To be replaced by #820's export (`project/catalog-table.ts`) at rebase.
- */
-export interface CatalogTableReport {
-  readonly unknownTypes: number;
-  readonly excluded: number;
-  /** Cells with characters the XLSX writer drops (`escapeXml`); the row is still exported. */
-  readonly lossy: readonly { readonly id: string; readonly column: string }[];
-  /** Rows with a cell over 32,767 characters: not exported, never truncated. */
-  readonly tooLong: readonly { readonly id: string; readonly column: string; readonly length: number }[];
 }
 
 /** The processes a repository table could not read (`repositoryElementTable`). */
@@ -196,7 +209,7 @@ const DROPPED = /[\u0000-\u0008\u000B\u000C\u000E-\u001F￾￿\p{Cs}]/u;
 const CELL_LIMIT = 32_767;
 
 /** The cells to export and the report; `xlsx` decides whether dropped characters are lossy. */
-function exported(table: ElementTable, xlsx: boolean): { rows: (string | null)[][]; report: CatalogTableReport } {
+function exported(table: ElementTable, xlsx: boolean): { rows: (string | null)[][]; report: TableExportReport } {
   const lossy: { id: string; column: string }[] = [];
   const tooLong: { id: string; column: string; length: number }[] = [];
   const rows = elementTableCells(table).filter((cells, index) => {
@@ -213,11 +226,11 @@ function exported(table: ElementTable, xlsx: boolean): { rows: (string | null)[]
     });
     return true;
   });
-  return { rows, report: { unknownTypes: 0, excluded: 0, lossy, tooLong } };
+  return { rows, report: { lossy, tooLong } };
 }
 
 /** The table as RFC 4180 CSV, through `toCsv` (formula-looking text gets a leading `'`, #743). */
-export function elementTableCsv(table: ElementTable): { text: string; report: CatalogTableReport } {
+export function elementTableCsv(table: ElementTable): { text: string; report: TableExportReport } {
   const { rows, report } = exported(table, false);
   return { text: toCsv(table.columns, rows), report };
 }
@@ -225,7 +238,7 @@ export function elementTableCsv(table: ElementTable): { text: string; report: Ca
 /** The table as a workbook: sheet `elements`, then `unreadable` (slug, id, name, message) when some process was. */
 export function elementTableWorkbook(
   table: ElementTable & { readonly unreadable?: readonly UnreadableProcess[] },
-): { bytes: Uint8Array; report: CatalogTableReport } {
+): { bytes: Uint8Array; report: TableExportReport } {
   const { rows, report } = exported(table, true);
   const sheets: SheetSpec[] = [{ name: 'elements', headers: table.columns, rows }];
   if (table.unreadable !== undefined && table.unreadable.length > 0) {

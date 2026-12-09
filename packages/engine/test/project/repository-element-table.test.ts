@@ -15,7 +15,7 @@ import {
 } from '../../src/project/index.js';
 import { readWorkbook } from '../../src/xlsx-read.js';
 import { hotelDocument, HAND_TYPED } from './fixtures/catalog-hotel.js';
-import { hotelTables, hotelTablesIds } from './fixtures/element-table-hotel.js';
+import { hotelTables, hotelTablesIds } from './fixtures/hotel-tables.js';
 
 /** `document` with the model of `slug`, one of its processes after the first, changed by `edit`. */
 function editModel(document: ProjectDocument, slug: string, edit: (xml: string) => string): ProjectDocument {

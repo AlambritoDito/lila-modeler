@@ -52,7 +52,7 @@ export async function repositoryElementTable(
       const annotations = await readAnnotations(xml);
       const table = elementTable(
         { ir, annotations, subprocesses, lanes, nodeLanes, laneParents, pool, poolName, types, title: process.name, date: '' },
-        { process: head, catalog, calls: (id) => calls.get(id) ?? null },
+        { process: head, catalog, calls: (id) => calls.get(id) ?? null, xml },
       );
       rows.push(...table.rows);
     } catch (error) {
