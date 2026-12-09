@@ -193,6 +193,9 @@ function refusalOf(row: PlannedRow, problem: CatalogProblem, message: string): R
   }
 }
 
+/** The steps `runBatch` may climb looking for new cycles after its first look (see `climb`). */
+const CYCLE_CLIMB_BUDGET = 3_000_000;
+
 /** The ids of the units that are on a `parentRef` cycle. Each unit is walked once. */
 function unitsOnCycles(catalog: Iterable<CatalogObject>): Set<string> {
   const parents = new Map<string, string | undefined>();
@@ -332,6 +335,12 @@ function runBatch(document: ProjectDocument, rows: readonly PlannedRow[]): { doc
    * way any more, so no later look walks it again (a file cannot make every look climb one long chain).
    */
   const settled = new Set<string>();
+  /**
+   * Steps the later looks may still climb. A sheet can be built so that thousands of looks each
+   * climb one long chain; past this the rows left are refused, so the batch always ends in bounded
+   * time. An import a person writes takes a handful of looks and never comes near it.
+   */
+  let climb = CYCLE_CLIMB_BUDGET;
   const cyclesThrough = (ids: readonly string[]): Set<string> => {
     const looping = new Set<string>();
     const done = new Set<string>();
@@ -343,6 +352,7 @@ function runBatch(document: ProjectDocument, rows: readonly PlannedRow[]): { doc
         path.push(at);
         onPath.add(at);
         at = parentOf(at);
+        climb -= 1;
       }
       if (at !== undefined && onPath.has(at)) for (const unit of path.slice(path.indexOf(at))) looping.add(unit);
       else if (at === undefined || !done.has(at)) {
@@ -372,6 +382,11 @@ function runBatch(document: ProjectDocument, rows: readonly PlannedRow[]): { doc
     const looping = walked ? cyclesThrough(reverted) : unitsOnCycles(result.values());
     walked = true;
     reverted = [];
+    if (climb < 0) {
+      for (const s of live) refuse(s.index, 'invalid', 'too many rows of this import undo the parent of one another to check them all: import the units in smaller sheets.', 'parentRef');
+      live.clear();
+      break;
+    }
     const cycles = [...live].filter((s) => {
       const parent = s.after.type === 'unit' ? s.after['parentRef'] : undefined;
       return typeof parent === 'string' && parent !== s.before?.['parentRef'] && looping.has(s.after.id);

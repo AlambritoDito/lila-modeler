@@ -21,6 +21,7 @@ import {
   readCatalogSheets,
   referenceProblem,
   type CatalogImportOptions,
+  type CatalogObject,
   type LilaPreserved,
   type ProjectDocument,
 } from '../../src/project/index.js';
@@ -596,5 +597,39 @@ describe('a deep chain of new units (QA of #836, fourth pass)', () => {
     expect(fallen.refused.length).toBe(10000);
     expect(fallen.refused.every((r) => r.reason === 'no-reference')).toBe(true);
     expect(performance.now() - again).toBeLessThan(20000);
+  }, 60000);
+});
+
+describe('a sheet built to make the cycle check climb one chain thousands of times (QA of #836, tenth pass)', () => {
+  /** `stages` refusals that each undo a parent and close the next cycle, over a chain of `length` new units under a renamed unit. */
+  const entangled = (stages: number, length: number): { document: ProjectDocument; sheets: ReadSheet[] } => {
+    const base = hotelTables();
+    const unit = (id: string, parentRef?: string): CatalogObject => ({ type: 'unit', id, name: id, revision: 1, ...(parentRef === undefined ? {} : { parentRef }) });
+    const extra = [unit('unit-m'), unit('unit-z')];
+    const rows: ReadCell[][] = [['id', 'name', 'revision', 'parentRef'], ['unit-w', 'W', '', 'unit-w'], ['unit-m', 'M renamed', '1', '']];
+    for (let i = 0; i < length; i++) rows.push([`unit-c${i}`, 'C', '', i === 0 ? 'unit-m' : `unit-c${i - 1}`]);
+    rows.push(['unit-z', 'unit-z', '1', `unit-c${length - 1}`]);
+    for (let j = 0; j < stages; j++) {
+      extra.push(unit(`unit-p${j}`), unit(`unit-a${j}`, `unit-p${j}`), unit(`unit-q${j}`, 'unit-z'));
+      const prev = j === 0 ? 'unit-w' : `unit-w${j - 1}`;
+      rows.push([`unit-a${j}`, `unit-a${j}`, '1', prev], [`unit-q${j}`, `unit-q${j}`, '1', prev], [`unit-p${j}`, `unit-p${j}`, '1', `unit-w${j}`], [`unit-w${j}`, 'W', '', `unit-a${j}`]);
+    }
+    return { document: { ...base, catalog: [...(base.catalog ?? []), ...extra] }, sheets: [{ name: 'unit', rows }] };
+  };
+  const options = { format: 'csv', type: 'unit', createWithIds: true } as const;
+
+  test('a small one is checked row by row; a huge one ends in bounded time with the rows left refused, and applies nothing', () => {
+    const small = entangled(20, 50);
+    const plan = planCatalogImport(small.document, small.sheets, options);
+    expect(plan.refused.some((r) => r.reason === 'parent-cycle')).toBe(true);
+    expect(plan.refused.some((r) => /smaller sheets/.test(r.message))).toBe(false);
+    expect(plan.rows.some((r) => r.id === 'unit-c49')).toBe(true);
+
+    const huge = entangled(400, 20000);
+    const started = performance.now();
+    const refusedAll = planCatalogImport(huge.document, huge.sheets, options);
+    expect(performance.now() - started).toBeLessThan(20000);
+    expect(refusedAll.refused.some((r) => /smaller sheets/.test(r.message) && r.reason === 'invalid')).toBe(true);
+    expect(applyCatalogBatch(huge.document, refusedAll.rows).applied).toBe(0);
   }, 60000);
 });

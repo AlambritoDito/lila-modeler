@@ -50,7 +50,10 @@ es: exportar, editar en Excel, LibreOffice, Numbers o Google Sheets, importar.
   `ownerRef`) debe nombrar un objeto del tipo correcto una vez aplicada toda la importación, así que
   una fila puede apuntar a un objeto que crea otra fila. Si no, la fila se rechaza (`no-reference`),
   y también las filas que apuntaban a la rechazada. Un `parentRef` nuevo que cerraría un ciclo de
-  unidades se rechaza (`parent-cycle`). Una referencia que no cambiaste nunca se vuelve a comprobar.
+  unidades se rechaza (`parent-cycle`). Una referencia que no cambiaste nunca se vuelve a comprobar. Una hoja
+  en la que miles de filas deshacen el padre unas de otras no se comprueba hasta el final: las filas
+  que quedan se rechazan (`invalid`) y no se aplica nada de ellas; importa las unidades en hojas más
+  pequeñas.
 - **Las columnas compañeras** (`unitRef.name`, `ownerRef.name`…) y **las de adjunto**
   (`attachment.name`, `attachment.size`) nunca se leen: si las editas, el plan lo dice e ignora la
   edición. Una importación nunca añade, cambia ni quita un adjunto.
