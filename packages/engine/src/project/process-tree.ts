@@ -81,7 +81,7 @@ function unescapeXml(text: string): string {
 }
 
 /** The attributes of a start tag, by qualified name; a quoted value may hold `>` or another `name="…"`. */
-function attributesOf(tag: string): Map<string, string> {
+export function attributesOf(tag: string): Map<string, string> {
   const attributes = new Map<string, string>();
   for (const [, name, quoted] of tag.matchAll(/\s([\w.:-]+)\s*=\s*("[^"]*"|'[^']*')/g)) {
     if (!attributes.has(name!)) attributes.set(name!, unescapeXml(quoted!.slice(1, -1)));
@@ -90,7 +90,7 @@ function attributesOf(tag: string): Map<string, string> {
 }
 
 /** `xml` without its comments and CDATA sections. */
-function markupOf(xml: string): string {
+export function markupOf(xml: string): string {
   return xml.replace(/<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>/g, '');
 }
 
