@@ -51,4 +51,14 @@ describe('date styles', () => {
     const [sheet] = readWorkbook(workbook([{ name: 'T', headers: ['a'], rows: [['x\r\ny\rz\nw']] }]));
     expect(sheet!.rows[1]).toEqual(['x\r\ny\rz\nw']);
   });
+
+  test('unclosed tags in styles.xml do not make the read quadratic (QA of #836)', () => {
+    const started = performance.now();
+    expect(dateStyles('<cellXfs>'.repeat(200000)).size).toBe(0);
+    expect(dateStyles(`<cellXfs>${'<xf>'.repeat(200000)}</cellXfs>`).size).toBe(0);
+    expect(dateStyles('<xf '.repeat(200000)).size).toBe(0);
+    expect(dateStyles('<numFmt '.repeat(200000)).size).toBe(0);
+    expect([...dateStyles('<cellXfs count="2"><xf numFmtId="0"><alignment/></xf><xf numFmtId="14"/></cellXfs>')]).toEqual([1]);
+    expect(performance.now() - started).toBeLessThan(2000);
+  });
 });

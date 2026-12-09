@@ -164,12 +164,17 @@ export function dateStyles(xml: string | undefined): Set<number> {
   const dates = new Set<number>();
   if (xml === undefined) return dates;
   const custom = new Map<number, string>();
-  for (const match of xml.matchAll(/<numFmt\b([^>]*?)\/?>/g)) {
+  // Untrusted text: every tag attempt stops at the next `<` or `>`, and the list is cut with
+  // `indexOf`, so an unclosed tag never makes a scan run to the end once per attempt.
+  for (const match of xml.matchAll(/<numFmt\b([^<>]*?)\/?>/g)) {
     const attrs = attributes(match[1]!);
     if (attrs['numFmtId'] !== undefined) custom.set(Number(attrs['numFmtId']), attrs['formatCode'] ?? '');
   }
-  const cellXfs = /<cellXfs\b[^>]*?(?:\/>|>([\s\S]*?)<\/cellXfs>)/.exec(xml)?.[1] ?? '';
-  for (const [index, match] of [...cellXfs.matchAll(/<xf\b([^>]*?)(?:\/>|>[\s\S]*?<\/xf>)/g)].entries()) {
+  const open = /<cellXfs\b[^<>]*>/.exec(xml);
+  const close = open === null || open[0].endsWith('/>') ? -1 : xml.indexOf('</cellXfs>', open.index);
+  const cellXfs = open === null || close < 0 ? '' : xml.slice(open.index + open[0].length, close);
+  // An `xf` holds no `xf`, so its opening tags are the list.
+  for (const [index, match] of [...cellXfs.matchAll(/<xf\b([^<>]*?)\/?>/g)].entries()) {
     const id = Number(attributes(match[1]!)['numFmtId'] ?? 0);
     const code = custom.get(id);
     if (code !== undefined ? isDateFormatCode(code) : DATE_FORMAT_IDS.has(id)) dates.add(index);
