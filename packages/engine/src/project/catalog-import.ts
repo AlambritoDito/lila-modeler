@@ -303,13 +303,39 @@ function runBatch(document: ProjectDocument, rows: readonly PlannedRow[]): { doc
     const again = new Set<Staged>();
     for (const s of refused) {
       live.delete(s);
-      if (s.before !== undefined) result.set(catalogKey(s.after), s.before);
-      else {
+      if (s.before !== undefined) {
+        result.set(catalogKey(s.after), s.before);
+        if (s.before.type === 'unit') reverted.push(s.before.id);
+      } else {
         result.delete(catalogKey(s.after));
         for (const d of dependents.get(s.after.id) ?? []) again.add(d);
       }
     }
     return again;
+  };
+  /** Units put back as they were since the last look for cycles: a cycle that is new since then passes through one. */
+  let reverted: string[] = [];
+  let walked = false;
+  const parentOf = (id: string): string | undefined => {
+    const parent = result.get(`unit/${id}`)?.['parentRef'];
+    return typeof parent === 'string' ? parent : undefined;
+  };
+  /** The units on a cycle through one of `ids`: each is walked up until it comes back to itself, ends or repeats. */
+  const cyclesThrough = (ids: readonly string[]): Set<string> => {
+    const looping = new Set<string>();
+    for (const id of ids) {
+      if (looping.has(id) || !result.has(`unit/${id}`)) continue;
+      const path = [id];
+      const seen = new Set(path);
+      let at = parentOf(id);
+      while (at !== undefined && at !== id && !seen.has(at) && result.has(`unit/${at}`)) {
+        path.push(at);
+        seen.add(at);
+        at = parentOf(at);
+      }
+      if (at === id) for (const unit of path) looping.add(unit);
+    }
+    return looping;
   };
   let candidates: Iterable<Staged> = staged;
   for (;;) {
@@ -325,8 +351,11 @@ function runBatch(document: ProjectDocument, rows: readonly PlannedRow[]): { doc
       continue;
     }
     // A new parent may not be the unit itself or one under it (#746), in the catalog as it would
-    // be: with its new parent, such a unit is on a cycle, and one walk finds every unit on one.
-    const looping = unitsOnCycles(result.values());
+    // be: with its new parent, such a unit is on a cycle.
+    // The first look walks every unit; after it, only what a refusal put back can close a new cycle.
+    const looping = walked ? cyclesThrough(reverted) : unitsOnCycles(result.values());
+    walked = true;
+    reverted = [];
     const cycles = [...live].filter((s) => {
       const parent = s.after.type === 'unit' ? s.after['parentRef'] : undefined;
       return typeof parent === 'string' && parent !== s.before?.['parentRef'] && looping.has(s.after.id);
