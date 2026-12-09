@@ -102,6 +102,14 @@ export function plegar(texto: string): string {
 
 const texto = (v: DataCell): string => (v === null || v === undefined ? '' : String(v));
 
+/** The longest tooltip of a cut cell; the whole text is in the filter and the export. */
+const TITULO_MAX = 1000;
+/** A cell cut off by its ellipsis gets its text as a tooltip (set as text), one that fits none. */
+function titular(celda: HTMLElement, valor: string): void {
+  if (celda.scrollWidth > celda.clientWidth) celda.title = valor.length > TITULO_MAX ? `${valor.slice(0, TITULO_MAX - 1)}…` : valor;
+  else celda.removeAttribute('title');
+}
+
 /** The fixed row height before one is measured (jsdom has no layout), and the rows drawn beyond the view. */
 const ALTO = 28;
 const MARGEN = 20;
@@ -126,10 +134,13 @@ export function DataTable<Row>({ id, label, columns, rows, rowKey, cellValue, re
 
   const shown = useMemo(() => new Set(guardado.shown), [guardado.shown]);
   const hidden = useMemo(() => new Set(guardado.hidden), [guardado.hidden]);
-  const visibles = useMemo(
-    () => columns.filter((c) => shown.has(c.key) || (c.defaultVisible && !hidden.has(c.key))),
-    [columns, shown, hidden],
-  );
+  const visibles = useMemo(() => {
+    const elegidas = columns.filter((c) => shown.has(c.key) || (c.defaultVisible && !hidden.has(c.key)));
+    if (elegidas.length > 0) return elegidas;
+    // A kept choice that hides every column (only reachable by editing storage): the defaults.
+    const porDefecto = columns.filter((c) => c.defaultVisible);
+    return porDefecto.length > 0 ? porDefecto : columns;
+  }, [columns, shown, hidden]);
   const orden = guardado.sort !== null && columns.some((c) => c.key === guardado.sort!.key) ? guardado.sort : null;
 
   // The visible cells of each row, folded once per row set and column choice: a keystroke in the filter only searches.
@@ -308,7 +319,8 @@ export function DataTable<Row>({ id, label, columns, rows, rowKey, cellValue, re
                           data-celda={`${f}:${j}`}
                           className={clases === '' ? undefined : clases}
                           tabIndex={tabulable.fila === f && tabulable.col === j ? 0 : -1}
-                          onFocus={() => { if (foco.fila !== f || foco.col !== j) setFoco({ fila: f, col: j }); }}
+                          onFocus={(e) => { titular(e.currentTarget, texto(cellValue(row, c.key))); if (foco.fila !== f || foco.col !== j) setFoco({ fila: f, col: j }); }}
+                          onMouseEnter={(e) => titular(e.currentTarget, texto(cellValue(row, c.key)))}
                           onDoubleClick={() => onActivate?.(row, c)}
                         >
                           {renderCell === undefined ? texto(cellValue(row, c.key)) : renderCell(row, c)}

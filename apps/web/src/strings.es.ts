@@ -2371,11 +2371,13 @@ export const es: Strings = {
     filas: (n: number, total: number): string => (n === total ? (n === 1 ? '1 fila' : `${n} filas`) : `${n} de ${total} filas`),
     exportarCsv: 'Exportar CSV',
     exportarXlsx: 'Exportar XLSX',
-    celda: (id: string, columna: string): string => (id === '' ? columna : `${id} · ${columna}`),
+    celda: (fila: string, columna: string): string => `${fila} (${columna})`,
+    filaElemento: (proceso: string, elemento: string): string => `${proceso} › ${elemento}`,
+    yMas: (n: number): string => `y ${n} más`,
     informePerdidas: (n: number, ejemplos: string): string =>
-      `${n === 1 ? '1 celda perdió' : `${n} celdas perdieron`} caracteres que una hoja de cálculo no admite (${ejemplos}).`,
+      `${n === 1 ? '1 celda perdió' : `${n} celdas perdieron`} caracteres que una hoja de cálculo no admite: ${ejemplos}.`,
     informeLargas: (n: number, ejemplos: string): string =>
-      `${n === 1 ? '1 celda pasa' : `${n} celdas pasan`} de 32.767 caracteres: ${n === 1 ? 'su fila quedó' : 'sus filas quedaron'} fuera (${ejemplos}).`,
+      `${n === 1 ? '1 celda pasa' : `${n} celdas pasan`} de 32.767 caracteres: ${n === 1 ? 'su fila quedó' : 'sus filas quedaron'} fuera: ${ejemplos}.`,
     encabezados: {
       id: 'Id', name: 'Nombre', description: 'Descripción', revision: 'Revisión', attributes: 'Atributos',
       unitRef: 'Unidad (id)', 'unitRef.name': 'Unidad', parentRef: 'Unidad superior (id)', 'parentRef.name': 'Unidad superior',

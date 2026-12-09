@@ -15,7 +15,7 @@
  * filter that is byte for byte what `elementTableCsv`/`elementTableWorkbook` write.
  */
 import {
-  CATALOG_TABLE_COLUMNS, CATALOG_TYPES, catalogTable, catalogTableCsv, catalogTableWorkbook, elementTableCells, formatVersionOf, repositoryElementTable,
+  CATALOG_TABLE_COLUMNS, CATALOG_TYPES, catalogTable, processesOf, catalogTableCsv, catalogTableWorkbook, elementTableCells, formatVersionOf, repositoryElementTable,
   type CatalogTable, type ElementRow, type ProjectDocument, type RepositoryElementTable, type TableExportReport,
 } from '@lila-modeler/engine/project';
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -59,13 +59,36 @@ function etiqueta(S: ReturnType<typeof useStrings>, key: string): string {
   return Object.hasOwn(C, key) ? C[key as keyof typeof C] : key;
 }
 
-/** The export's report as one line, or `null` when nothing was lost. */
-function textoInforme(S: ReturnType<typeof useStrings>, informe: TableExportReport): string | null {
+/** Entries a report names before «and N more». */
+const EN_INFORME = 5;
+/** A name in a report, cut: names are data and may be long. */
+export function recortar(texto: string, max = 60): string {
+  const una = texto.replace(/\s+/g, ' ').trim();
+  return una.length <= max ? una : `${una.slice(0, max - 1)}…`;
+}
+
+/**
+ * The export's report as one line, or `null` when nothing was lost. Each entry names its row with
+ * `fila` (by its index in what was exported) and its column with `columna` (its header).
+ */
+function textoInforme(
+  S: ReturnType<typeof useStrings>,
+  informe: TableExportReport,
+  fila: (indice: number) => string,
+  columna: (key: string) => string,
+): string | null {
   const T = S.tablas;
-  const donde = (e: { readonly id: string; readonly column: string }): string => T.celda(e.id, e.column);
+  const lista = (entradas: TableExportReport['lossy']): string => {
+    const nombres = entradas.slice(0, EN_INFORME).map((e) => {
+      const i = /^\d+$/.test(e.id) ? Number(e.id) : -1;
+      const nombre = i >= 0 ? fila(i) : '';
+      return nombre === '' ? columna(e.column) : T.celda(nombre, columna(e.column));
+    });
+    return nombres.join('; ') + (entradas.length > EN_INFORME ? `; ${T.yMas(entradas.length - EN_INFORME)}` : '');
+  };
   const partes: string[] = [];
-  if (informe.lossy.length > 0) partes.push(T.informePerdidas(informe.lossy.length, informe.lossy.slice(0, 5).map(donde).join(', ')));
-  if (informe.tooLong.length > 0) partes.push(T.informeLargas(informe.tooLong.length, informe.tooLong.slice(0, 5).map(donde).join(', ')));
+  if (informe.lossy.length > 0) partes.push(T.informePerdidas(informe.lossy.length, lista(informe.lossy)));
+  if (informe.tooLong.length > 0) partes.push(T.informeLargas(informe.tooLong.length, lista(informe.tooLong)));
   return partes.length === 0 ? null : partes.join(' ');
 }
 
@@ -102,10 +125,14 @@ export function TablesView({ leer, mostrarIds, avisoDeTipo: aviso = avisoDeTipo,
     setElementos(guardada ?? null);
     if (guardada !== undefined) return undefined;
     let vigente = true;
-    repositoryElementTable(leido.documento, alcance === 'proceso' ? { processes: [leido.enLienzo] } : {}).then((t) => {
-      leidas.current.set(alcance, t);
-      if (vigente) setElementos(t);
-    }, (e: unknown) => { if (vigente) setError(e instanceof Error ? e.message : String(e)); });
+    // #824 (N1): the read is one long task; let «Reading the processes…» paint before it starts.
+    new Promise<void>((listo) => { requestAnimationFrame(() => { setTimeout(listo, 0); }); })
+      .then(() => (vigente ? repositoryElementTable(leido.documento, alcance === 'proceso' ? { processes: [leido.enLienzo] } : {}) : null))
+      .then((t) => {
+        if (t === null) return;
+        leidas.current.set(alcance, t);
+        if (vigente) setElementos(t);
+      }, (e: unknown) => { if (vigente) setError(e instanceof Error ? e.message : String(e)); });
     return () => { vigente = false; };
   }, [leido, alcance, enElementos]);
 
@@ -146,27 +173,46 @@ export function TablesView({ leer, mostrarIds, avisoDeTipo: aviso = avisoDeTipo,
     e.currentTarget.parentElement?.querySelector<HTMLElement>(`[data-pestana="${CSS.escape(p)}"]`)?.focus();
   }
 
-  function exportar(tipo: 'csv' | 'xlsx', type: string, view: DataTableView<{ readonly cells: readonly DataCell[] }>, columnas: ReadonlyMap<string, number>, extra?: RepositoryElementTable['unreadable']): void {
-    const tabla = {
-      type,
-      columns: view.columns.map((c) => c.key),
-      rows: view.rows.map((r) => view.columns.map((c) => r.cells[columnas.get(c.key)!] ?? null)),
-    };
-    const nombre = nombrePestana(pestana);
+  function exportar<Fila extends { readonly cells: readonly DataCell[] }>(
+    tipo: 'csv' | 'xlsx', type: string, view: DataTableView<Fila>, columnas: ReadonlyMap<string, number>,
+    nombrar: (fila: Fila) => string, extra?: RepositoryElementTable['unreadable'],
+  ): void {
+    const keys = view.columns.map((c) => c.key);
+    const celdas = (r: Fila): DataCell[] => view.columns.map((c) => r.cells[columnas.get(c.key)!] ?? null);
+    const tabla = { type, columns: keys, rows: view.rows.map(celdas) };
+    // #824 (N4): the two scopes of Elements are two files.
+    const nombre = pestana !== ELEMENTOS ? nombrePestana(pestana)
+      : `${T.elementos} ${alcance === 'proceso' ? leido?.enLienzo ?? '' : S.raci.todos}`.trim();
+    let report: TableExportReport;
     if (tipo === 'csv') {
-      const { text, report } = catalogTableCsv(tabla);
-      onExportar('csv', text, nombre);
-      setInforme(textoInforme(S, report));
+      const hecho = catalogTableCsv(tabla);
+      onExportar('csv', hecho.text, nombre);
+      report = hecho.report;
     } else {
       // As `elementTableWorkbook`: the processes that could not be read on a sheet of their own.
       const hojas = [tabla, ...(extra !== undefined && extra.length > 0
         ? [{ type: 'unreadable', columns: ['slug', 'id', 'name', 'message'], rows: extra.map((p) => [p.slug, p.id ?? null, p.name, p.message]) }]
         : [])];
-      const { bytes, report } = catalogTableWorkbook(hojas);
-      onExportar('xlsx', bytes, nombre);
-      setInforme(textoInforme(S, report));
+      const hecho = catalogTableWorkbook(hojas);
+      onExportar('xlsx', hecho.bytes, nombre);
+      report = hecho.report;
     }
+    if (report.lossy.length === 0 && report.tooLong.length === 0) { setInforme(null); return; }
+    // The writers name a row by its `id` cell, which the visible columns may not have. Only when
+    // something was lost: the same rows again behind a first `id` column holding each row's index,
+    // through the same writer, so each entry maps back to its row whatever is shown.
+    const indexada = { type, columns: ['id', ...keys], rows: view.rows.map((r, i) => [String(i), ...celdas(r)]) };
+    const porFila = tipo === 'csv' ? catalogTableCsv(indexada).report : catalogTableWorkbook([indexada]).report;
+    const etiquetas = new Map(view.columns.map((c) => [c.key, c.label] as const));
+    setInforme(textoInforme(S, porFila, (i) => (i < view.rows.length ? nombrar(view.rows[i]!) : ''), (key) => etiquetas.get(key) ?? key));
   }
+  /** How a report names a row: its name (its id when it has none; both with Advanced on), cut. */
+  const nombreDeFila = (name: DataCell, id: DataCell): string => {
+    const n = name === null || name === undefined ? '' : String(name);
+    const i = id === null || id === undefined ? '' : String(id);
+    return recortar(n === '' ? i : mostrarIds && i !== '' && i !== n ? `${n} [${i}]` : n);
+  };
+  const nombresProceso = useMemo(() => new Map(leido === null ? [] : processesOf(leido.documento).map((p) => [p.slug, p.name] as const)), [leido]);
   const botonesExportar = (hacer: (tipo: 'csv' | 'xlsx') => void): ReactNode => (
     <>
       <button type="button" className="boton" onClick={() => hacer('xlsx')}>{T.exportarXlsx}</button>
@@ -279,7 +325,8 @@ export function TablesView({ leer, mostrarIds, avisoDeTipo: aviso = avisoDeTipo,
           }}
           onActivate={(row) => { const id = valorCatalogo(row, 'id'); if (typeof id === 'string') { cerrar(); onAbrirObjeto({ type: catalogo.type, id }); } }}
           empty={conCatalogo ? T.vacio : T.sinCatalogo}
-          toolbar={(view) => botonesExportar((tipo) => exportar(tipo, catalogo.type, view, columnasCatalogo.indice))}
+          toolbar={(view) => botonesExportar((tipo) => exportar(tipo, catalogo.type, view, columnasCatalogo.indice,
+            (row) => nombreDeFila(valorCatalogo(row, 'name'), valorCatalogo(row, 'id'))))}
         />}
         {pestana === ELEMENTOS && <>
           <fieldset className="raci-alcance">
@@ -311,7 +358,9 @@ export function TablesView({ leer, mostrarIds, avisoDeTipo: aviso = avisoDeTipo,
             onActivate={(fila) => { cerrar(); onIr({ slug: fila.row.process, element: fila.row.id }); }}
             empty={T.sinElementos}
             toolbar={(view) => botonesExportar(
-              (tipo) => exportar(tipo, ELEMENTOS, view, columnasElementos.indice, elementos.unreadable),
+              (tipo) => exportar(tipo, ELEMENTOS, view, columnasElementos.indice,
+                (fila) => T.filaElemento(recortar(nombresProceso.get(fila.row.process) ?? fila.row.process), nombreDeFila(fila.row.name, fila.row.id)),
+                elementos.unreadable),
             )}
           />}
         </>}

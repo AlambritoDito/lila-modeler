@@ -52,9 +52,13 @@ async function montar(documento: ProjectDocument, { enLienzo = 'check-in', mostr
   return { exportar, abrirObjeto, ir, cerrado, quitar };
 }
 
-/** Waits inside `act`: the element table resolves after a few turns of the event loop. */
+/** Waits for the element table: it is read a frame after its tab opens, then over a few turns of the event loop. */
 async function esperar(comprobar: () => void): Promise<void> {
-  await act(async () => { await vi.waitFor(comprobar); });
+  // Each poll lets a frame and the read's turns pass inside `act`, which then draws what they set.
+  await vi.waitFor(async () => {
+    await act(async () => { await new Promise((listo) => { setTimeout(listo, 20); }); });
+    comprobar();
+  }, { timeout: 5000 });
 }
 const dialogo = (): HTMLDialogElement | null => document.querySelector<HTMLDialogElement>('dialog.tablas');
 async function listo(): Promise<void> {
@@ -259,7 +263,7 @@ describe('the Elements tab', () => {
     const tabla = await repositoryElementTable(doc);
     expect(exportar.mock.calls[0]![1]).toBe(elementTableCsv(tabla).text);
     expect(exportar.mock.calls[1]![1]).toEqual(elementTableWorkbook(tabla).bytes);
-    expect(exportar.mock.calls[0]![2]).toBe('Elements');
+    expect(exportar.mock.calls[0]![2]).toBe('Elements All processes');
   });
 
   it('Advanced off: no element id column, in the table or the chooser; on: it is there', async () => {
@@ -274,6 +278,87 @@ describe('the Elements tab', () => {
     await elementos();
     expect(cabeceras().slice(0, 3)).toEqual(['Process', 'Id', 'Name']);
     expect(casilla('Id')!.checked).toBe(true);
+  });
+});
+
+describe('the export report names what it left out (QA of #837, M1)', () => {
+  const LARGO = 'x'.repeat(32_768);
+  const conRoles = (cambiar: (o: { type: string; id: string; name: string }) => object): ProjectDocument => {
+    const doc = hotelTables();
+    return { ...doc, catalog: doc.catalog!.map((o) => (o.type === 'role' ? { ...o, ...cambiar(o) } : o)) as NonNullable<ProjectDocument['catalog']> };
+  };
+  const aviso = (): string => dialogo()!.querySelector('.catalogo-aviso[role="status"]')!.textContent!;
+
+  it('Advanced off: a dropped role is named by its name and the column by its header', async () => {
+    await montar(conRoles((o) => (o.name === 'Auditor' ? { description: LARGO } : {})));
+    await boton(T.tablas.exportarXlsx);
+    expect(aviso()).toBe(T.tablas.informeLargas(1, 'Auditor (Description)'));
+  });
+
+  it('a lossy cell names its row; Advanced on adds the id', async () => {
+    const doc = conRoles((o) => (o.name === 'Receptionist' ? { description: 'a\u0001b' } : {}));
+    const primera = await montar(doc);
+    await boton(T.tablas.exportarXlsx);
+    expect(aviso()).toBe(T.tablas.informePerdidas(1, 'Receptionist (Description)'));
+    // CSV keeps the character: nothing to report.
+    await boton(T.tablas.exportarCsv);
+    expect(dialogo()!.querySelector('.catalogo-aviso[role="status"]')).toBeNull();
+    primera.quitar();
+    await montar(doc, { mostrarIds: true });
+    await boton(T.tablas.exportarXlsx);
+    expect(aviso()).toBe(T.tablas.informePerdidas(1, 'Receptionist [role-h5rc9p4t1n6s] (Description)'));
+  });
+
+  it('more than five: the first five in the shown order, then «and N more»', async () => {
+    const doc = hotelTables();
+    const muchos = { ...doc, catalog: [...doc.catalog!, ...Array.from({ length: 4 }, (_, i) => ({ type: 'role', id: `role-hlong${i}0000000`, name: `Long ${i}`, revision: 1 }))]
+      .map((o) => (o.type === 'role' ? { ...o, description: LARGO } : o)) } as ProjectDocument;
+    await montar(muchos);
+    await ordenar('Name');
+    await boton(T.tablas.exportarCsv);
+    expect(aviso()).toBe(T.tablas.informeLargas(8,
+      ['Auditor', 'Billing clerk', 'Long 0', 'Long 1', 'Long 2'].map((n) => `${n} (Description)`).join('; ') + `; ${T.tablas.yMas(3)}`));
+  });
+
+  it('an element in the all-processes scope is named by its process and its name', async () => {
+    const doc = hotelTables();
+    await montar({ ...doc, model: { ...doc.model, xml: doc.model.xml.replace('Welcome the guest and ask for the booking reference.', LARGO) } });
+    await elementos('todos');
+    await esperar(() => { expect(filas().length).toBeGreaterThan(6); });
+    await boton(T.tablas.exportarXlsx);
+    expect(aviso()).toBe(T.tablas.informeLargas(1, `${T.tablas.filaElemento('Check-in', 'Greet guest')} (Documentation)`));
+  });
+
+  it('cuts a long row name in the notice', async () => {
+    await montar(conRoles((o) => (o.name === 'Auditor' ? { name: `${'Ä'.repeat(100)}\n<b>`, description: LARGO } : {})));
+    await boton(T.tablas.exportarCsv);
+    expect(aviso()).toBe(T.tablas.informeLargas(1, `${'Ä'.repeat(59)}… (Description)`));
+    expect(dialogo()!.querySelector('.catalogo-aviso b')).toBeNull();
+  });
+});
+
+describe('round 2 of the QA of #837', () => {
+  it('N4: each Elements scope exports under its own name', async () => {
+    const { exportar } = await montar(hotelTables());
+    await elementos();
+    await boton(T.tablas.exportarCsv);
+    await elementos('todos');
+    await esperar(() => { expect(filas().length).toBeGreaterThan(6); });
+    await boton(T.tablas.exportarCsv);
+    expect(exportar.mock.calls.map((c) => c[2])).toEqual(['Elements check-in', 'Elements All processes']);
+  });
+
+  it('N1: the element table is read only after a frame, so «Reading the processes…» is drawn first', async () => {
+    const marcos: FrameRequestCallback[] = [];
+    const raf = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => { marcos.push(cb); return marcos.length; });
+    await montar(hotelTables());
+    await pestana(T.tablas.elementos);
+    await act(async () => { await new Promise((listo) => { setTimeout(listo, 50); }); });
+    expect(dialogo()!.querySelector('[role="status"]')!.textContent).toBe(T.tablas.pendiente);
+    expect(dialogo()!.querySelector('[aria-label="Elements"]')).toBeNull();
+    raf.mockRestore();
+    for (const cb of marcos.splice(0)) cb(0);
+    await esperar(() => { expect(filas()).toHaveLength(6); });
   });
 });
 

@@ -188,7 +188,11 @@ it('#824: the tables view is a labelled modal with tabs, a labelled filter and c
   expect(document.getElementById(panel.getAttribute('aria-labelledby')!)!.getAttribute('aria-selected')).toBe('true');
 
   await act(async () => [...dialogo.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((t) => t.textContent === T.tablas.elementos)!.click());
-  await act(async () => { await vi.waitFor(() => { expect(dialogo.querySelector('tbody tr[data-fila]')).not.toBeNull(); }); });
+  // The element table is read a frame after its tab opens (N1): each poll lets that pass inside `act`.
+  await vi.waitFor(async () => {
+    await act(async () => { await new Promise((listo) => { setTimeout(listo, 20); }); });
+    expect(dialogo.querySelector('tbody tr[data-fila]')).not.toBeNull();
+  }, { timeout: 5000 });
   const tabla = dialogo.querySelector('table')!;
   expect(tabla.getAttribute('aria-label')).toBe(T.tablas.elementos);
   expect([...tabla.querySelectorAll('thead th')].every((th) => th.getAttribute('scope') === 'col' && th.querySelector('button') !== null)).toBe(true);

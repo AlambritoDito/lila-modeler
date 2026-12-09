@@ -2457,11 +2457,15 @@ export const en = {
     exportarCsv: 'Export CSV',
     exportarXlsx: 'Export XLSX',
     /** The export's report: what it could not carry. `celda` names one cell, by the row's id and the column. */
-    celda: (id: string, columna: string): string => (id === '' ? columna : `${id} · ${columna}`),
+    celda: (fila: string, columna: string): string => `${fila} (${columna})`,
+    /** A row of the element table in a report: its process, then the element. */
+    filaElemento: (proceso: string, elemento: string): string => `${proceso} › ${elemento}`,
+    /** After the first entries of a long report. */
+    yMas: (n: number): string => `and ${n} more`,
     informePerdidas: (n: number, ejemplos: string): string =>
-      `${n === 1 ? '1 cell lost' : `${n} cells lost`} characters a spreadsheet cannot hold (${ejemplos}).`,
+      `${n === 1 ? '1 cell lost' : `${n} cells lost`} characters a spreadsheet cannot hold: ${ejemplos}.`,
     informeLargas: (n: number, ejemplos: string): string =>
-      `${n === 1 ? '1 cell is' : `${n} cells are`} over 32,767 characters: ${n === 1 ? 'its row was' : 'their rows were'} left out (${ejemplos}).`,
+      `${n === 1 ? '1 cell is' : `${n} cells are`} over 32,767 characters: ${n === 1 ? 'its row was' : 'their rows were'} left out: ${ejemplos}.`,
     /** The headers of the engine's column keys (RM-03 § 10, #821); a key not named here reads as itself. */
     encabezados: {
       id: 'Id', name: 'Name', description: 'Description', revision: 'Revision', attributes: 'Attributes',

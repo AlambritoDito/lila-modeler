@@ -124,6 +124,30 @@ describe('DataTable', () => {
     expect(activar.mock.calls[0]![1].key).toBe('n');
   });
 
+  it('N8: a kept choice hiding every column falls back to the defaults', async () => {
+    localStorage.setItem('lila.tables.v1', JSON.stringify({ t: { shown: [], hidden: ['k', 'n'], sort: null } }));
+    const { contenedor } = await montar([col('k'), col('n'), col('x', { defaultVisible: false })], [fila({ k: 'a', n: 'x', x: 'y' })]);
+    expect(filas(contenedor)).toEqual([['a', 'x']]);
+  });
+
+  it('N5: a cell cut by its ellipsis gets its whole text, capped, as a tooltip; a cell that fits gets none', async () => {
+    const largo = `<i>${'z'.repeat(2000)}`;
+    const { contenedor } = await montar([col('k'), col('n')], [fila({ k: 'a', n: largo }), fila({ k: 'b', n: 'short' })]);
+    const anchos = (el: HTMLElement, scroll: number, client: number): void => {
+      Object.defineProperty(el, 'scrollWidth', { configurable: true, value: scroll });
+      Object.defineProperty(el, 'clientWidth', { configurable: true, value: client });
+    };
+    const cortada = contenedor.querySelector<HTMLElement>('[data-celda="0:1"]')!;
+    const cabe = contenedor.querySelector<HTMLElement>('[data-celda="1:1"]')!;
+    anchos(cortada, 500, 100);
+    anchos(cabe, 50, 100);
+    await act(async () => { cortada.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })); });
+    await act(async () => { cabe.focus(); });
+    expect(cortada.title).toBe(`${largo.slice(0, 999)}…`);
+    expect(cortada.querySelector('i')).toBeNull();
+    expect(cabe.hasAttribute('title')).toBe(false);
+  });
+
   it('a kept choice that is not a table state is ignored', async () => {
     localStorage.setItem('lila.tables.v1', '{"t": {"hidden": "n", "sort": {"key": 1}}}');
     const { contenedor } = await montar([col('k'), col('n')], [fila({ k: 'a', n: 'x' })]);

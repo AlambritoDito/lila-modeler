@@ -4079,7 +4079,11 @@ it('the tables view: Enter on an element opens its process and selects it; a cat
   await act(async () => { botonTablas().click(); });
   await vistaTablasLista();
   await pestanaTablas(T.tablas.elementos);
-  await act(async () => { await vi.waitFor(() => { expect(vistaTablas()!.querySelector('[aria-label="Elements"] tbody')).not.toBeNull(); }); });
+  // The element table is read a frame after its tab opens (N1): each poll lets that pass inside `act`.
+  await vi.waitFor(async () => {
+    await act(async () => { await new Promise((listo) => { setTimeout(listo, 20); }); });
+    expect(vistaTablas()!.querySelector('[aria-label="Elements"] tbody')).not.toBeNull();
+  }, { timeout: 5000 });
   mocks.seleccionar.mockClear();
   const pago = encabezadoDeFila('Take payment');
   await act(async () => { pago.focus(); });
