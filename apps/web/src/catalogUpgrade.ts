@@ -9,9 +9,10 @@
  * still version 1 or 2, and reopening it asks again.
  *
  * Pure: the caller passes the operation's result and a function that asks (the app's dialog, or a
- * stub in `catalogUpgrade.test.ts`). Reused by the catalog panel (#674) and delete (#675).
+ * stub in `catalogUpgrade.test.ts`). Reused by the catalog panel (#674), delete (#675) and «New map…» (#793).
  */
-import type { CatalogOperationResult } from '@lila-modeler/engine/project';
+/** What an operation answers about the upgrade: a catalog operation's and a map operation's (`MapOperationResult`, #793) alike. */
+type MayUpgrade = { readonly change: { readonly wouldUpgrade: boolean } };
 
 /** What the dialog says: the version of the running app; earlier ones cannot open a version 3 file. */
 export interface UpgradeQuestion {
@@ -19,7 +20,7 @@ export interface UpgradeQuestion {
 }
 
 /** The question to ask before applying `result`, or `null` when it does not upgrade the document. */
-export function upgradeQuestion(result: Pick<CatalogOperationResult, 'change'>, appVersion: string): UpgradeQuestion | null {
+export function upgradeQuestion(result: MayUpgrade, appVersion: string): UpgradeQuestion | null {
   return result.change.wouldUpgrade ? { appVersion } : null;
 }
 
@@ -27,7 +28,7 @@ export function upgradeQuestion(result: Pick<CatalogOperationResult, 'change'>, 
  * `result` when it may be applied: right away when it does not upgrade the document, after `ask`
  * says yes when it does. `null` when the user cancels: the caller applies nothing.
  */
-export async function confirmUpgrade<T extends Pick<CatalogOperationResult, 'change'>>(
+export async function confirmUpgrade<T extends MayUpgrade>(
   result: T,
   appVersion: string,
   ask: (question: UpgradeQuestion) => Promise<boolean>,

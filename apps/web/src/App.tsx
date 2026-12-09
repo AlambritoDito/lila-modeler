@@ -16,9 +16,9 @@ import { resolveExtends, resolveScenarioPath, type ResolvedScenario } from '@lil
 import { compare } from '@lila-modeler/engine';
 import { CompareView } from './CompareView';
 import { runMetaFrom } from './compareWarnings';
-import { catalogToken, changeToken, defaultElement, defaultScenarios, documentToken, encodeProject, escenariosDelProyecto, MODELO_PROYECTO, newModelXml, nextScenarioRevisions, procesoDelProyecto, projectStore, proyectoDeSuelto, readLila, readProject, repositoryToken, tokenPart, tomarAvisoRecuperacion } from './project';
+import { catalogToken, changeToken, mapsToken, defaultElement, defaultScenarios, documentToken, encodeProject, escenariosDelProyecto, MODELO_PROYECTO, newModelXml, nextScenarioRevisions, procesoDelProyecto, projectStore, proyectoDeSuelto, readLila, readProject, repositoryToken, tokenPart, tomarAvisoRecuperacion } from './project';
 import { conIds } from './procesoIds';
-import { adoptReference, applyCatalogBatch, createCatalogObject, formatVersionOf, updateCatalogObject, isCurrentRun, newProcessId, processesOf, processIds, processSlug, storedRun, withProcesses, type CatalogBatchResult, type CatalogObject, type CatalogOperationResult, type KnownCatalogType, type ProcessDocument, type ProcessUse } from '@lila-modeler/engine/project';
+import { adoptReference, applyCatalogBatch, createCatalogObject, createMap, deleteMap, detachProcess, formatVersionOf, mapGeometry, mapIndex, shownName, updateCatalogObject, updateMap, isCurrentRun, newProcessId, processesOf, processIds, processSlug, storedRun, withProcesses, type CatalogBatchResult, type CatalogObject, type CatalogOperationResult, type KnownCatalogType, type MapUse, type ProcessDocument, type ProcessUse } from '@lila-modeler/engine/project';
 import { confirmUpgrade, type UpgradeQuestion } from './catalogUpgrade';
 import { editedSince, recordCatalogChange, undoCatalogChange, type CatalogUndoEntry } from './catalogUndo';
 import { attemptDelete, rewrittenProcesses, type DeleteChoice, type ReferenceChanges } from './catalogDelete';
@@ -632,6 +632,8 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
   }
   /** #93: `catalogToken` of the catalog as last opened or saved: the change token reads no catalog. */
   const [catalogoGuardado, setCatalogoGuardado] = useState(() => catalogToken({}));
+  /** #793: `mapsToken` of the maps as last opened or saved, compared the same way. */
+  const [mapasGuardados, setMapasGuardados] = useState(() => mapsToken({}));
   /** #93: «Undo last catalog change», one level (`catalogUndo.ts`); `null` when there is nothing to undo. */
   const [deshacerCatalogo, setDeshacerCatalogo] = useState<CatalogUndoEntry | null>(null);
   /** #674: the catalog panel, a dialog mounted while open. */
@@ -938,7 +940,9 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
   const borradorPendiente = useBorradorPendiente();
   // A catalog change (#93) is unsaved too: the version 3 mark and the objects are part of the file.
   const marcaCatalogo = catalogToken(extras);
-  const dirty = currentToken !== savedToken || marcaCatalogo !== catalogoGuardado || borradorPendiente;
+  // And so is a map created, renamed or deleted, or one whose nodes a process delete detached (#793).
+  const marcaMapas = mapsToken(extras);
+  const dirty = currentToken !== savedToken || marcaCatalogo !== catalogoGuardado || marcaMapas !== mapasGuardados || borradorPendiente;
   const tokenRef = useRef(currentToken);
   tokenRef.current = currentToken;
   const latest = Object.keys(escenarios).flatMap((name) => {
@@ -1017,13 +1021,14 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
       scenarios: {}, scenarioRevisions: {}, runs: [], ...de };
   }
   /** #93: the version 3 confirmation (`catalogUpgrade.ts`), answered by the dialog below. */
-  const [preguntaMejora, setPreguntaMejora] = useState<UpgradeQuestion | null>(null);
+  // #793: `mapa` when the first map asks it: the same question, worded for a map.
+  const [preguntaMejora, setPreguntaMejora] = useState<(UpgradeQuestion & { readonly mapa?: true }) | null>(null);
   const respuestaMejora = useRef<((acepta: boolean) => void) | null>(null);
   const mejoraDialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     if (preguntaMejora !== null && !mejoraDialog.current?.open) mejoraDialog.current?.showModal();
   }, [preguntaMejora]);
-  function preguntarMejora(pregunta: UpgradeQuestion): Promise<boolean> {
+  function preguntarMejora(pregunta: UpgradeQuestion & { readonly mapa?: true }): Promise<boolean> {
     respuestaMejora.current?.(false);
     return new Promise<boolean>((resolve) => { respuestaMejora.current = resolve; setPreguntaMejora(pregunta); });
   }
@@ -1227,7 +1232,8 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
   }
   /** #791: a map on the canvas, in Model, with the BPMN canvas hidden behind it (`enLienzo`). */
   function abrirMapa(id: string): void {
-    if (suelto || ioBusy || karaoke || modelador === null || !(extras.maps ?? []).some((m) => m.id === id)) return;
+    // The ref, not the state: a map just created (#793) is shown in the same handler.
+    if (suelto || ioBusy || karaoke || modelador === null || !(extrasDelRepositorio.current.maps ?? []).some((m) => m.id === id)) return;
     // A label being typed on the canvas goes into the model before the canvas is hidden (#509).
     confirmarEdicionEnCurso(serviciosDe(modelador)?.directEditing);
     setModo('modelar');
@@ -1259,6 +1265,77 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
       model: base.model, scenarios: {}, scenarioRevisions: {}, runs: [] };
     return withProcesses(base, procesos.length > 0 ? procesos : [uno]);
   }, [extras.maps, procesos, projectId, projectName, archivo]);
+  /**
+   * #793: the document the map operations and their confirmations read: the repository's extras
+   * (version 3 mark, catalog, maps) and the processes under their tab names, with the ids #788
+   * keeps in state. A result is applied through `extrasDe` and `fijarExtras`: its processes are not.
+   */
+  function documentoConProcesos(): ProjectDocument {
+    const base = documentoDelCatalogo();
+    return procesos.length > 0 ? withProcesses(base, procesos) : base;
+  }
+  /** #793: `usos` as the confirmations list them: `<map name> › <node shown name>` (RM-02 § 2.2). */
+  function etiquetasDeUsos(doc: ProjectDocument, usos: readonly MapUse[]): string[] {
+    const mapas = new Map((doc.maps ?? []).map((m) => [m.id, m]));
+    const nodos = new Map<string, ReturnType<typeof mapGeometry>['nodes']>();
+    return usos.map((uso) => {
+      const mapa = mapas.get(uso.map);
+      if (mapa === undefined) return uso.node;
+      let deMapa = nodos.get(mapa.id);
+      if (deMapa === undefined) { deMapa = mapGeometry(mapa).nodes; nodos.set(mapa.id, deMapa); }
+      const nodo = deMapa.get(uso.node);
+      return `${mapa.name} › ${nodo === undefined ? uso.node : shownName(doc, nodo).name}`;
+    });
+  }
+  /** #793: the nodes of OTHER maps that target the map `id` (a map's own nodes do not count, RM-02 § 7.4). */
+  function usosDeMapa(id: string): readonly string[] {
+    const doc = documentoConProcesos();
+    return etiquetasDeUsos(doc, (mapIndex(doc).maps.get(id) ?? []).filter((uso) => uso.map !== id));
+  }
+  /** #793: the map nodes that target the process at `indice` (RM-02 § 7.3); none without maps. */
+  function usosDeProceso(indice: number): readonly string[] {
+    const id = procesos[indice]?.id;
+    if (id === undefined || extrasDelRepositorio.current.maps === undefined) return [];
+    const doc = documentoConProcesos();
+    return etiquetasDeUsos(doc, mapIndex(doc).processes.get(id) ?? []);
+  }
+  /**
+   * #793: «New map…»: an empty map, shown. The first map of a version 1 or 2 project asks the
+   * version 3 question first (RM-02 § 1.2); Cancel changes nothing. On yes `fijarExtras` gives every
+   * process its id in the same update (#788). Not undoable, as the other map changes.
+   */
+  async function nuevoMapa(nombre: string): Promise<void> {
+    if (suelto || ioLock.current) return;
+    const leidos = extrasDelRepositorio.current;
+    try {
+      const resultado = await confirmUpgrade(createMap(documentoDelCatalogo(leidos), { name: nombre }), __LILA_VERSION__, (p) => preguntarMejora({ ...p, mapa: true }));
+      if (resultado === null || extrasDelRepositorio.current !== leidos) return;
+      fijarExtras(extrasDe(resultado.document));
+      abrirMapa(resultado.map.id);
+    } catch (e) { setIoError(S.mapas.errorCambio(e instanceof Error ? e.message : String(e))); }
+  }
+  /** #793: «Rename…» of the map tab: that map at `revision + 1`; every other map stays the same object (RM-02 § 7.2). */
+  function renombrarMapa(id: string, nombre: string): void {
+    if (ioLock.current) return;
+    const mapa = extrasDelRepositorio.current.maps?.find((m) => m.id === id);
+    if (mapa === undefined || mapa.name === nombre) return;
+    try {
+      fijarExtras(extrasDe(updateMap(documentoDelCatalogo(), { ...mapa, name: nombre }, mapa.revision).document));
+    } catch (e) { setIoError(S.mapas.errorCambio(e instanceof Error ? e.message : String(e))); }
+  }
+  /**
+   * #793: «Delete…» of the map tab, after its confirmation: the nodes of other maps that targeted it
+   * become placeholders in the same change (RM-02 § 7.4); no process is deleted. The canvas goes
+   * back to the active process.
+   */
+  function borrarMapa(id: string): void {
+    if (ioLock.current) return;
+    try {
+      const resultado = deleteMap(documentoConProcesos(), id, { removeReferences: true });
+      fijarExtras(extrasDe(resultado.document));
+      volverAlProceso();
+    } catch (e) { setIoError(S.mapas.errorCambio(e instanceof Error ? e.message : String(e))); }
+  }
   /** #735: a node of the process tree opens its process; the dialog has closed by then. */
   function abrirProcesoDelArbol(slug: string): void {
     const indice = procesos.findIndex((p) => p.slug === slug);
@@ -1449,9 +1526,10 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
       }
       setSavedToken(token);
       setCatalogoGuardado(catalogToken(doc));
+      setMapasGuardados(mapsToken(doc));
       // B puede cerrar antes del siguiente efecto de React; publicar el dirty confirmado.
       const unchanged = token === tokenRef.current && revisionGuardada === revisionRef.current
-        && catalogToken(doc) === catalogToken(extrasDelRepositorio.current);
+        && catalogToken(doc) === catalogToken(extrasDelRepositorio.current) && mapsToken(doc) === mapsToken(extrasDelRepositorio.current);
       adapter.setDirty?.(!unchanged);
       return unchanged ? 'saved' : previo !== null ? 'diagram-only' : 'cancelled';
     } catch (e) { setIoError(e instanceof Error ? e.message : String(e)); return 'failed'; }
@@ -1477,6 +1555,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
     const leidos = extrasDe(doc);
     fijarExtras(leidos);
     setCatalogoGuardado(catalogToken(leidos));
+    setMapasGuardados(mapsToken(leidos));
     // #93: the catalog undo is in memory and belongs to the project being left, and so does a
     // version 3 question still up (the desktop menu can open a project behind it): it is cancelled.
     setDeshacerCatalogo(null);
@@ -1510,7 +1589,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
    * of `activate` that is per process. The mode stays; the scenario goes back to the process's
    * first one, and the overlay and the run in flight belong to the process being left.
    */
-  async function cargarProceso(lista: readonly ProcessDocument[], indice: number): Promise<boolean> {
+  async function cargarProceso(lista: readonly ProcessDocument[], indice: number, conMapas?: ExtrasRepositorio): Promise<boolean> {
     const destino = lista[indice];
     if (modelador === null || destino === undefined) return false;
     const parsed = await parseBpmn(destino.model.xml, { scenarios: Object.values(destino.scenarios) });
@@ -1528,6 +1607,8 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
     // Back to one process the project is version 1 again (`snapshot` writes no list), but the
     // entry is kept so the process keeps its name if a second one comes back (QA of #511, nit 9).
     setProcesos([...lista]); setActivo(indice);
+    // #793: the maps of a process delete, in the same update as the list without it.
+    if (conMapas !== undefined) fijarExtras(conMapas);
     setAvisoLlamada(null);
     return true;
   }
@@ -1586,6 +1667,16 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
   /** Deletes a process (#498) after the tab's confirmation; the last one cannot go. */
   async function borrarProceso(indice: number): Promise<void> {
     if (procesos.length < 2 || ioLock.current || procesos[indice] === undefined) return;
+    // #793: the map nodes that show it become placeholders named after it, applied in the same
+    // update as the delete (RM-02 § 7.3); a map on the canvas stays there, drawn with them.
+    const id = procesos[indice]!.id;
+    let conMapas: ExtrasRepositorio | undefined;
+    if (id !== undefined && extrasDelRepositorio.current.maps !== undefined) {
+      try {
+        const separado = detachProcess(documentoConProcesos(), id);
+        if (separado.detached.length > 0) conMapas = extrasDe(separado.document);
+      } catch (e) { setIoError(S.mapas.errorCambio(e instanceof Error ? e.message : String(e))); return; }
+    }
     const borrado = procesos[indice]!.slug;
     slugsBorrados.current.add(borrado);
     if (origen === borrado) setOrigen(null);
@@ -1593,6 +1684,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
       const lista = procesos.filter((_, i) => i !== indice);
       setProcesos(lista);
       setActivo(activo > indice ? activo - 1 : activo);
+      if (conMapas !== undefined) fijarExtras(conMapas);
       return;
     }
     // The canvas process goes: nothing of it has to be read back, so no loss dialog either.
@@ -1601,7 +1693,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
     setIoError(null);
     try {
       const lista = procesos.filter((_, i) => i !== indice);
-      await cargarProceso(lista, Math.max(0, indice - 1));
+      await cargarProceso(lista, Math.max(0, indice - 1), conMapas);
     } catch (e) { setIoError(e instanceof Error ? e.message : String(e)); }
     finally { soltar(); }
   }
@@ -1650,7 +1742,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
       void snapshotRef.current().then((doc) => window.lila?.writeRecovery?.(encodeProject(doc))).catch(() => {});
     };
     autoguardado.current = setTimeout(copiar, AUTOGUARDADO_MS);
-  }, [currentToken, marcaCatalogo, dirty, modelador]);
+  }, [currentToken, marcaCatalogo, marcaMapas, dirty, modelador]);
   useEffect(() => () => { if (autoguardado.current !== null) clearTimeout(autoguardado.current); }, []);
   const sessionRestored = useRef(false);
   useEffect(() => {
@@ -3392,8 +3484,8 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
         </div>
       </dialog>}
       {preguntaMejora !== null && <dialog ref={mejoraDialog} className="confirmar-mejora" aria-labelledby="mejora-titulo" aria-describedby="mejora-texto" onCancel={(event) => { event.preventDefault(); responderMejora(false); }}>
-        <h2 id="mejora-titulo">{S.catalogo.mejoraTitulo}</h2>
-        <p id="mejora-texto">{S.catalogo.mejoraTexto(preguntaMejora.appVersion)}</p>
+        <h2 id="mejora-titulo">{preguntaMejora.mapa ? S.mapas.mejoraTitulo : S.catalogo.mejoraTitulo}</h2>
+        <p id="mejora-texto">{(preguntaMejora.mapa ? S.mapas.mejoraTexto : S.catalogo.mejoraTexto)(preguntaMejora.appVersion)}</p>
         <div className="acciones">
           <button className="boton primario" type="button" onClick={() => responderMejora(true)}>{S.catalogo.mejoraConfirmar}</button>
           <button className="boton" type="button" onClick={() => responderMejora(false)}>{S.app.cancelar}</button>
@@ -4109,6 +4201,11 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
         mapa={mapaEnLienzo ?? null}
         onMapa={abrirMapa}
         pedirMapas={pedirMapas}
+        onNuevoMapa={(nombre) => void nuevoMapa(nombre)}
+        onRenombrarMapa={renombrarMapa}
+        onBorrarMapa={borrarMapa}
+        usosDeMapa={usosDeMapa}
+        usosDeProceso={usosDeProceso}
       />
 
       {/* Barra de estado del artefacto: validación, escenario y semilla a la izquierda; densidad

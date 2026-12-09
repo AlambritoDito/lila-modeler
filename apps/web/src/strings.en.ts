@@ -1770,6 +1770,8 @@ export const en = {
     tituloBorrar: 'Delete process',
     confirmarBorrar: (nombre: string): string =>
       `Delete «${nombre}» with its scenarios and runs? The other processes of the project stay.`,
+    /** #793: after `confirmarBorrar` when maps show the process; the nodes follow as a list. */
+    confirmarBorrarEnMapas: 'These map nodes show it. They stay on their maps as placeholders, with the name they show now, pointing to nothing:',
     /** Breadcrumb back from a called process (#461). */
     volverA: (nombre: string): string => `Back to ${nombre}`,
     /** Double-click on a call activity whose `calledElement` is not a process here (#461). */
@@ -2575,5 +2577,26 @@ export const en = {
     error: (detalle: string): string => `The map could not be drawn: ${detalle}`,
     /** A BPMN-only command (the native menu, a key) while a map is on the canvas. */
     noDisponible: 'Not available for a map. Open a process tab to use it.',
+    /** #793: the last entry of the Maps list, and its name dialog. */
+    nuevo: 'New map…',
+    tituloNuevo: 'New map',
+    nombre: 'Map name',
+    crear: 'Create',
+    /** #793: the ✎ and ✕ of the map tab, and their dialogs. */
+    tituloRenombrar: 'Rename map',
+    renombrar: 'Rename',
+    renombrarMapa: (nombre: string): string => `Rename map ${nombre}`,
+    tituloBorrar: 'Delete map',
+    borrar: 'Delete',
+    borrarMapa: (nombre: string): string => `Delete map ${nombre}`,
+    confirmarBorrar: (nombre: string): string => `Delete the map «${nombre}»? The processes it shows stay.`,
+    /** After `confirmarBorrar` when other maps point to it; the nodes follow as a list. */
+    confirmarBorrarUsos: 'These nodes of other maps point to it. They stay as placeholders, with the name they show now, pointing to nothing:',
+    /** A create, rename or delete the engine refused (`MapError`). */
+    errorCambio: (detalle: string): string => `The map was not changed: ${detalle}`,
+    /** The one-time version 3 question (RM-02 § 1.2) when the first map is created; buttons as the catalog's. */
+    mejoraTitulo: 'Upgrade this project for maps?',
+    mejoraTexto: (version: string): string =>
+      `Adding a map saves this project as a version 3 repository. Lila versions earlier than ${version} cannot open it after that. You are asked only once for this project.`,
   },
 } as const;

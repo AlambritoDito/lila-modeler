@@ -1,9 +1,9 @@
 import { expect, it } from 'vitest';
 import { compare, simulate } from '@lila-modeler/engine';
 import { parseBpmn } from '@lila-modeler/engine/bpmn';
-import { encodeLila, ProjectFormatError } from '@lila-modeler/engine/project';
+import { createMap, deleteMap, detachProcess, encodeLila, ProjectFormatError, updateMap } from '@lila-modeler/engine/project';
 import { unzipSync, zipSync } from 'fflate';
-import { cargarConservadas, conservadasDe, conservadasListas, defaultScenarios, encodeProject, localizado, newModelXml, nextScenarioRevisions, readLila, readProject, seedModelXml } from './project';
+import { cargarConservadas, conservadasDe, conservadasListas, defaultScenarios, encodeProject, localizado, mapsToken, newModelXml, nextScenarioRevisions, readLila, readProject, seedModelXml } from './project';
 import { en } from './strings.en';
 import { es } from './strings.es';
 import { prepareSimulation } from './simulationGate';
@@ -121,3 +121,19 @@ it('maps (RM-02, #775): open and save keep both map entries byte for byte, also 
     expect(new TextDecoder().decode(after[BACK_OFFICE_MAP_ENTRY]), variant).toBe(BACK_OFFICE_MAP);
   }
 });
+
+it('mapsToken (#793): a map created, renamed, deleted or detached changes it; a reopen of the same file does not', () => {
+  const doc = readLila(hotelWithMaps());
+  const t0 = mapsToken(doc);
+  expect(mapsToken(readLila(hotelWithMaps()))).toBe(t0);
+  expect(mapsToken({})).toBe(mapsToken({ maps: [] }));
+  const creado = createMap(doc, { name: 'Overview' }).document;
+  const hotel = doc.maps!.find((m) => m.name === 'Hotel')!;
+  const renombrado = updateMap(doc, { ...hotel, name: 'Hotel 2027' }, hotel.revision).document;
+  const borrado = deleteMap(doc, hotel.id).document;
+  const separado = detachProcess(doc, 'process-h3chk0ut6d7e').document;
+  for (const cambiado of [creado, renombrado, borrado, separado]) expect(mapsToken(cambiado)).not.toBe(t0);
+  // Saved and read back, a created map reads the same token: the reopened document is not changed.
+  expect(mapsToken(encodeAndRead(creado))).toBe(mapsToken(creado));
+});
+const encodeAndRead = (doc: ProjectDocument): ProjectDocument => readLila(encodeProject(doc));

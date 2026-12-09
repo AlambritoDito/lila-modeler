@@ -2811,8 +2811,11 @@ button.gcal-uso-fila:hover {
   white-space: nowrap;
 }
 
-.dialogo-proceso .campo-proceso { display: grid; gap: 6px; margin: 12px 0 16px; }
-.dialogo-proceso input { background: var(--bg-surface); border: 1px solid var(--border-strong); color: var(--fg-primary); font: inherit; padding: calc(5px * var(--espacio, 1)) 8px; }
+.dialogo-proceso .campo-proceso, .dialogo-mapa .campo-proceso { display: grid; gap: 6px; margin: 12px 0 16px; }
+.dialogo-proceso input, .dialogo-mapa input { background: var(--bg-surface); border: 1px solid var(--border-strong); color: var(--fg-primary); font: inherit; padding: calc(5px * var(--espacio, 1)) 8px; }
+/* #793: the map nodes a delete turns into placeholders; a long list scrolls inside the dialog. */
+.usos-mapa { margin: 0 0 16px; max-height: 12rem; overflow: auto; padding-left: 1.25rem; }
+.mapas-lista hr { border: none; border-top: 1px solid var(--border); margin: 0; }
 /* ---------- paleta de figuras (LILA-207) ---------- */
 
 /* Medidas del artboard 01 (`docs/design/Lila Modeler.dc.html`): raíl de 236 px, filtro y botón
