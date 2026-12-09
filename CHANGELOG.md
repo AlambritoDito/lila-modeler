@@ -16,6 +16,36 @@ All notable changes to Lila Modeler are documented here. The format follows
 - The repository contract, the project format, the roadmap, the BPMN extension and the READMEs now
   point at the three contracts. No version bump: documentation only.
 
+## [2.0.0-alpha.3] - 2026-12-08
+
+Sessions 4a and 4b of the ADONIS parity plan. Still on the `lote/a1-v2` branch and not published:
+1.0.x stays the stable line.
+
+### Added
+
+- **Catalog tables (#820, #824)**: «Tables…» in the File menu and ⌘K lists roles, units, systems and
+  documents, one tab per type, with sort, filter, a column chooser and Excel/CSV export of what is
+  shown. The id columns appear only with Settings → Advanced on.
+- **Element table (#821, #824)**: the «Elements» tab lists the elements of the process on the canvas
+  or of every process, with lane, RACI, systems, documents and the next elements, and exports to
+  Excel/CSV.
+- **Catalog import from Excel/CSV (#822, #825)**: «Import Excel/CSV…» in the catalog tabs shows what
+  each row would do and which rows are refused and why, and applies the accepted rows as one change
+  that one undo reverts. A sheet needs its `id` column: export with Settings → Advanced on. See
+  `docs/CATALOG_SHEETS.md`.
+- **Textual view (#826)**: «Read as text…» reads a process element by element in flow order, follows
+  call activities and comes back. Read-only.
+- **CLI and MCP (#823)**: `lila catalog export`, `lila catalog import` (with `--dry-run`) and
+  `lila process elements`; MCP tools `export_catalog_sheet` and `import_catalog_sheet`.
+
+### Fixed
+
+- **Kept entries survive every save path (#814–#819)**: attachments, `maps/` and entries this build
+  does not know are carried over a save on the same archive, Save As to a folder or to a `.lila`,
+  a reload of the browser (kept in IndexedDB) and Save As and recovery on desktop. An archive past
+  the ZIP limits is refused, an unreadable `.lila` is never overwritten in place, and the web app
+  asks before a Save that would lack kept entries.
+
 ## [2.0.0-alpha.2] - 2026-12-07
 
 The app part of "Org repository v1" (epic #127). Still on the `lote/a1-v2` branch and not
