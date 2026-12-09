@@ -423,7 +423,12 @@ Tidying up a `.lila` — the MCP tools `rename_process`, `delete_process`, `rena
 - `lila process delete <project.lila> <slug>` deletes a process with its scenarios and saved runs.
   The last process, or one a call activity of another process names in its `calledElement`, exits
   `1` (the refusal lists those call activities). Down to one process, the project is written as a
-  version 1 archive.
+  version 1 archive. A process that nodes of a map target (RM-02 § 7.3) exits `1` with
+  `E-PROCESO-EN-USO` and those nodes as `<map id>/<node id>`, and a hint naming
+  `--remove-references`; with `--remove-references` the process is deleted and those nodes become
+  placeholders named after it, in the same write (`detached` in `--json`). It never overrides the
+  call-activity refusal. When no map targets the process, the output and every `maps/` entry are
+  as before.
 - `lila scenario rename <project.lila> <scenario> --name <name>` renames a scenario; its file stays,
   its revision and those of the scenarios that extend it go up. A name another scenario of the
   process already answers to exits `1`.

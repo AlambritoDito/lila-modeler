@@ -75,6 +75,10 @@ export interface AgentToolMessages {
   /** `delete_process` of a process holding entries the file could not read (#725). */
   manageProcessHoldsUnreadable: (slug: string, entries: string) => string;
   manageProcessCalled: (slug: string, callers: string) => string;
+  /** `delete_process` of a process that map nodes target (RM-02 § 7.3, #778). */
+  manageProcessOnMaps: (slug: string, count: number, uses: string) => string;
+  manageProcessOnMapsHint: () => string;
+  manageDetachedNodes: (dryRun: boolean, count: number) => string;
   manageOneProcessLeft: (name: string, slug: string) => string;
   manageLastScenario: (entry: string, slug: string) => string;
   manageScenarioExtended: (entry: string, children: string) => string;
@@ -286,6 +290,11 @@ const en: AgentToolMessages = {
     `${slug} holds entries that could not be read and are kept as they are (${entries}); deleting the process would lose them. Fix or remove them by hand first. Nothing was written.`,
   manageProcessCalled: (slug, callers) =>
     `process ${slug} is the target of call activities in other processes: ${callers}. Point them at another process first. Nothing was written.`,
+  manageProcessOnMaps: (slug, count, uses) =>
+    `process ${slug} is shown on maps by ${count} ${count === 1 ? 'node' : 'nodes'}: ${uses}. Delete it with removeReferences to turn them into placeholders named after it. Nothing was written.`,
+  manageProcessOnMapsHint: () => 'From the CLI: --remove-references turns those map nodes into placeholders named after the process, in the same write.',
+  manageDetachedNodes: (dryRun, count) =>
+    `${count} map ${count === 1 ? 'node' : 'nodes'} ${dryRun ? (count === 1 ? 'would become a placeholder' : 'would become placeholders') : count === 1 ? 'became a placeholder' : 'became placeholders'}.`,
   manageOneProcessLeft: (name, slug) =>
     `"${name}" is now the only process: the project is written as a version 1 archive, where its process takes the project's name and the slug ${slug}.`,
   manageLastScenario: (entry, slug) => `${entry} is the only scenario of process ${slug}, and a process keeps at least one. Nothing was written.`,
@@ -521,6 +530,11 @@ const es: AgentToolMessages = {
     `${slug} tiene entradas que no se pudieron leer y se conservan tal cual (${entries}); borrar el proceso las perdería. Arréglalas o quítalas a mano antes. No se escribió nada.`,
   manageProcessCalled: (slug, callers) =>
     `el proceso ${slug} es el destino de actividades de llamada de otros procesos: ${callers}. Apúntalas a otro proceso antes. No se escribió nada.`,
+  manageProcessOnMaps: (slug, count, uses) =>
+    `el proceso ${slug} aparece en mapas en ${count} ${count === 1 ? 'nodo' : 'nodos'}: ${uses}. Bórralo con removeReferences para convertirlos en marcadores con su nombre. No se escribió nada.`,
+  manageProcessOnMapsHint: () => 'Desde la CLI: --remove-references convierte esos nodos de mapa en marcadores con el nombre del proceso, en la misma escritura.',
+  manageDetachedNodes: (dryRun, count) =>
+    `${count} ${count === 1 ? 'nodo' : 'nodos'} de mapa ${dryRun ? (count === 1 ? 'pasaría a ser un marcador' : 'pasarían a ser marcadores') : count === 1 ? 'pasó a ser un marcador' : 'pasaron a ser marcadores'}.`,
   manageOneProcessLeft: (name, slug) =>
     `"${name}" queda como único proceso: el proyecto se escribe como un archivo de versión 1, donde su proceso toma el nombre del proyecto y el slug ${slug}.`,
   manageLastScenario: (entry, slug) => `${entry} es el único escenario del proceso ${slug}, y un proceso conserva al menos uno. No se escribió nada.`,

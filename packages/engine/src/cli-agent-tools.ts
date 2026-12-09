@@ -32,6 +32,7 @@ import {
   lilaRaciMatrix,
   lilaScenarioTemplate,
   lilaScenarioView,
+  MAP_CODES,
   patchLilaScenario,
   putLilaProcessBpmn,
   raciCsv,
@@ -354,12 +355,17 @@ function printManaged(result: { readonly summary: string; readonly notes: readon
 /** `lila process rename|delete` (#634): rename a process by its name, or delete it with its scenarios and runs. */
 async function manageProcessCommand(sub: 'rename' | 'delete', argv: readonly string[], locale: Locale): Promise<number> {
   const C = messages(locale).cli;
-  const { values, positionals } = parseArgs({
+  const { values: parsed, positionals } = parseArgs({
     args: [...argv],
-    // `--name` only for a rename: `parseArgs` refuses it on a delete.
-    options: { ...(sub === 'rename' ? { name: { type: 'string' as const } } : {}), 'dry-run': { type: 'boolean' }, json: { type: 'boolean' } },
+    // `--name` only for a rename, `--remove-references` only for a delete.
+    options: {
+      ...(sub === 'rename' ? { name: { type: 'string' as const } } : { 'remove-references': { type: 'boolean' as const } }),
+      'dry-run': { type: 'boolean' },
+      json: { type: 'boolean' },
+    },
     allowPositionals: true,
   });
+  const values = parsed as { name?: string; 'remove-references'?: boolean; 'dry-run'?: boolean; json?: boolean };
   if (positionals.length !== 2) return usageError(`process ${sub}`, C.expectedPositionals('<project.lila> <slug>'), locale);
   const [file, slug] = positionals as [string, string];
   const dryRun = values['dry-run'] === true;
@@ -368,7 +374,15 @@ async function manageProcessCommand(sub: 'rename' | 'delete', argv: readonly str
     if (typeof values.name !== 'string') return usageError('process rename', C.processMissingOption('--name <name>'), locale);
     result = await renameLilaProcess({ file, process: slug, name: values.name, dryRun, locale });
   } else {
-    result = await deleteLilaProcess({ file, process: slug, dryRun, locale });
+    try {
+      result = await deleteLilaProcess({ file, process: slug, removeReferences: values['remove-references'] === true, dryRun, locale });
+    } catch (error) {
+      // RM-02 § 7.3: the refusal names MCP's argument; say what it is on the command line.
+      if ((error as { code?: unknown }).code !== MAP_CODES['LILA-PROCESS-IN-USE']) throw error;
+      usageError('process', (error as Error).message, locale);
+      console.error(agentToolMessages(locale).manageProcessOnMapsHint());
+      return 1;
+    }
   }
   if (values.json === true) console.log(JSON.stringify(result, null, 2));
   else printManaged(result);

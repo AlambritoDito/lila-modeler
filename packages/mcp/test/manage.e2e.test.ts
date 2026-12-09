@@ -13,7 +13,12 @@ import { Client } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 
+import { createHash } from 'node:crypto';
+
+import { unzipSync } from 'fflate';
+
 import { decodeLila, encodeLila, type ProcessDocument, type ProjectDocument } from '../../engine/src/project/index.js';
+import { HOTEL_MAP_ENTRY, hotelWithMaps } from '../../engine/test/project/fixtures/maps-hotel.js';
 
 const repo = fileURLToPath(new URL('../../../', import.meta.url));
 const lilaBin = join(repo, 'packages/engine/bin/lila.js');
@@ -133,4 +138,23 @@ test('rename_scenario and delete_scenario; the runs of a deleted scenario are go
   expect(after.scenarios.map((s: { entry: string }) => s.entry)).toEqual(['as-is.scenario.json']);
   const lastOne = await call('delete_scenario', { project: 'scenarios.lila', scenario: 'as-is' });
   expect(lastOne.text).toMatch(/^delete_scenario: as-is\.scenario\.json is the only scenario of process/);
+}, 120_000);
+
+test('delete_process of a process map nodes target: E-PROCESO-EN-USO, then removeReferences (RM-02 § 7.3)', async () => {
+  const file = join(temp, 'hotel-maps.lila');
+  writeFileSync(file, hotelWithMaps());
+  const sha = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex');
+  const before = sha(readFileSync(file));
+  const refused = await call('delete_process', { project: 'hotel-maps.lila', process: 'check-out' });
+  expect(refused.isError).toBe(true);
+  expect(refused.text).toMatch(/^delete_process: E-PROCESO-EN-USO: process check-out is shown on maps by 1 node: map-h0t3lm4pr00t\/node-ch3ck0ut0001\./);
+  const caller = await call('delete_process', { project: 'hotel-maps.lila', process: 'billing', removeReferences: true });
+  expect(caller.text).toMatch(/^delete_process: process billing is the target of call activities/);
+  const dry = await call('delete_process', { project: 'hotel-maps.lila', process: 'check-out', removeReferences: true, dryRun: true });
+  expect(JSON.parse(dry.text)).toMatchObject({ written: false, detached: ['map-h0t3lm4pr00t/node-ch3ck0ut0001'] });
+  expect(sha(readFileSync(file))).toBe(before);
+  const deleted = await call('delete_process', { project: 'hotel-maps.lila', process: 'check-out', removeReferences: true });
+  expect(deleted.isError, deleted.text).toBe(false);
+  expect(JSON.parse(deleted.text)).toMatchObject({ written: true, detached: ['map-h0t3lm4pr00t/node-ch3ck0ut0001'], slugs: ['check-in', 'billing', 'archive'] });
+  expect(sha(unzipSync(new Uint8Array(readFileSync(file)))[HOTEL_MAP_ENTRY]!)).toBe('f2eeb8b17d1e5a838793d62913244638a0346dfd44ae79ce62206b93fd2315c3');
 }, 120_000);

@@ -11,7 +11,9 @@
  *   process name of its own (it is written as version 1, named after the project), so a rename is
  *   refused there.
  * - The last process cannot be deleted, and neither can one that a call activity of another process
- *   names in its `calledElement`. Its scenarios and runs go with it. Deleting down to one process
+ *   names in its `calledElement`. Its scenarios and runs go with it. One that map nodes target is
+ *   refused with a code unless `removeReferences`, which turns those nodes into placeholders in
+ *   the same write (RM-02 § 7.3, #778). Deleting down to one process
  *   writes a version 1 archive (`withProcesses`).
  * - A scenario is renamed by its `"name"`; its entry stays. Its revision goes up, and so do those
  *   of the scenarios that extend it, as in the app (`nextScenarioRevisions`). A name another
@@ -25,9 +27,10 @@
  * other process is carried through unchanged, and nothing is written on a dry run.
  */
 import { agentToolMessages, type Locale } from '../messages/index.js';
-import { callActivitiesOf, processesOf, processIds, withProcesses, type ProcessDocument, type ProjectDocument } from '../project/index.js';
+import { callActivitiesOf, detachProcess, processesOf, processIds, withProcesses, type ProcessDocument, type ProjectDocument } from '../project/index.js';
 import { resolveScenarioPath } from '../scenario.js';
 import { findLilaScenario, lilaWritten, openLilaProcess, writeLilaProject, type LilaProcess } from './input.js';
+import { MAP_CODES } from './lilaFile.js';
 import { BASE_SCENARIO } from './outline.js';
 
 interface ManageTarget {
@@ -65,6 +68,11 @@ export interface RenameLilaProcessResult extends ManageResult {
 export interface DeleteLilaProcessRequest extends ManageTarget {
   /** Slug of the process. */
   readonly process: string;
+  /**
+   * Delete it even when map nodes target it: they become placeholders in the same write (RM-02
+   * § 7.3). Never overrides the refusal for call activities.
+   */
+  readonly removeReferences?: boolean | undefined;
 }
 
 export interface DeleteLilaProcessResult extends ManageResult {
@@ -77,6 +85,8 @@ export interface DeleteLilaProcessResult extends ManageResult {
   readonly removedRuns: readonly string[];
   /** Every slug of the project after the write (or, on a dry run, after it would be), in tab order. */
   readonly slugs: readonly string[];
+  /** The map nodes that became (or, on a dry run, would become) placeholders, as `<map id>/<node id>`. */
+  readonly detached: readonly string[];
 }
 
 export interface RenameLilaScenarioRequest extends ManageTarget {
@@ -190,11 +200,18 @@ export async function deleteLilaProcess(request: DeleteLilaProcessRequest): Prom
     .map((p) => p.file)
     .filter((file) => file.startsWith(prefix) && /^(?:[^/]+\.scenario\.json|runs\/[^/]+\.result\.json)$/.test(file.slice(prefix.length)));
   if (unreadable.length > 0) throw new Error(T.manageProcessHoldsUnreadable(deleted.slug, unreadable.join(', ')));
+  // RM-02 § 7.3: the map nodes that target it are refused, or with `removeReferences` detached in the same write.
+  const { document: detachedDocument, detached } = deleted.id === undefined ? { document: input.document, detached: [] } : detachProcess(input.document, deleted.id);
+  if (detached.length > 0 && request.removeReferences !== true) {
+    const code = MAP_CODES['LILA-PROCESS-IN-USE']!;
+    const uses = detached.length > 20 ? `${detached.slice(0, 20).join(', ')} (+${detached.length - 20})` : detached.join(', ');
+    throw Object.assign(new Error(`${code}: ${T.manageProcessOnMaps(deleted.slug, detached.length, uses)}`), { code, uses: detached });
+  }
   const rest = all.filter((p) => p.slug !== deleted.slug);
-  const next = withProcesses(input.document, rest);
+  const next = withProcesses(detachedDocument, rest);
   // Written with the survivor's slug (`repository`; the bytes are the same version 1 archive), so
   // the entries it kept as is move to the root with it (#725, `encodeLila`).
-  if (!dryRun) await writeLilaProject(input, withProcesses(input.document, rest, { repository: true }), locale);
+  if (!dryRun) await writeLilaProject(input, withProcesses(detachedDocument, rest, { repository: true }), locale);
   // Down to one process the project is version 1, whose process is named after the project.
   const slugs = processesOf(next).map((p) => p.slug);
   const removedScenarios = Object.keys(deleted.scenarios).sort();
@@ -208,8 +225,12 @@ export async function deleteLilaProcess(request: DeleteLilaProcessRequest): Prom
     removedScenarios,
     removedRuns,
     slugs,
+    detached,
     summary: T.processDeleted(dryRun, deleted.slug, deleted.name, input.file, removedScenarios.length, removedRuns.length),
-    notes: rest.length === 1 ? [T.manageOneProcessLeft(rest[0]!.name, slugs[0]!)] : [],
+    notes: [
+      ...(detached.length > 0 ? [T.manageDetachedNodes(dryRun, detached.length)] : []),
+      ...(rest.length === 1 ? [T.manageOneProcessLeft(rest[0]!.name, slugs[0]!)] : []),
+    ],
   };
 }
 

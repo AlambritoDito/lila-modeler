@@ -68,7 +68,7 @@ const ES_USAGE = `Uso: lila validate <archivo.bpmn|proyecto.lila> [--process slu
      lila process attribute define <proyecto.lila> --remove --id id|--name nombre --applies-to tipo
      lila process attribute list <proyecto.lila> [--process slug] [--json]
      lila process rename <proyecto.lila> <slug> --name nombre [--dry-run] [--json]
-     lila process delete <proyecto.lila> <slug> [--dry-run] [--json]
+     lila process delete <proyecto.lila> <slug> [--remove-references] [--dry-run] [--json]
      lila process elements <proyecto.lila> [--process slug] [--out archivo.csv|archivo.xlsx] [--force]
                            [--json]
      lila scenario import <proyecto.lila> <escenario> <hoja.xlsx|hoja.csv> [--process slug]
