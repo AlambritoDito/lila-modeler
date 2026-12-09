@@ -39,6 +39,7 @@ import { resolveDesktopLocale, type DesktopLocale } from './locale.js';
 import { menuTemplate, teclaDeVentanaHija } from './menu.js';
 import { findBpmnArg, isBpmnPath, isLilaPath, openPathRequest, withLilaExtension } from './openPath.js';
 import {
+  asProjectIOError,
   isOwnSnapshot,
   isRecordableProject,
   occupiedSlugs,
@@ -713,7 +714,15 @@ function registerIpcHandlers(win: BrowserWindow): void {
         // convierte `~/Descargas` en un proyecto (ver `recordRecentIfProject`).
         await recordRecentIfProject(dir, document.name);
         await e2eLog('writeProject', { dir, ok: true });
-      } catch (error) {
+      } catch (raw) {
+        // The folder writer refuses a name clash or a limit with the engine's `ProjectFormatError`:
+        // it reaches the renderer with its `E-…` code, like every other refusal (#817).
+        let error = raw;
+        try {
+          asProjectIOError(raw);
+        } catch (mapped) {
+          error = mapped;
+        }
         if (error instanceof CopySourceError) {
           // #817: the source folder of a copy refused it; said in the app's language.
           await e2eLog('writeProject', { dir, ok: false, code: error.code, entry: error.entry });
