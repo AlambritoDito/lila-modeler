@@ -81,7 +81,8 @@ export function decodeXml(text: string): string {
 /** `name="x" r:id="rId1"` → `{ name: 'x', 'r:id': 'rId1' }`, values decoded. */
 function attributes(text: string): Record<string, string> {
   const result: Record<string, string> = {};
-  for (const match of text.matchAll(/([\w:.-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)) {
+  // The lookbehind starts a name only at its first character: a long name with no `=` is one attempt, not one per character.
+  for (const match of text.matchAll(/(?<![\w:.-])([\w:.-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)) {
     result[match[1]!] = decodeXml(match[2] ?? match[3] ?? '');
   }
   return result;

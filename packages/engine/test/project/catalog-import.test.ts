@@ -561,6 +561,10 @@ describe('the public helpers', () => {
     expect(entry.csvUnprefix(`'=x`)).toBe('=x');
     expect(entry.csvUnprefix(`''=x`)).toBe(`''=x`);
     expect(entry.parseCatalogCell('reference', '', { format: 'xlsx' })).toEqual({ value: undefined });
+    // QA of #836: a long run of digits that is not a number is refused in linear time.
+    const started = performance.now();
+    expect(entry.parseCatalogCell('attachmentSize', `${'1'.repeat(200000)}x`, { format: 'csv' })).toHaveProperty('reason');
+    expect(performance.now() - started).toBeLessThan(2000);
     expect(entry.parseCatalogCell('text', 7, { format: 'xlsx' })).toEqual({ value: '7' });
     expect(entry.parseCatalogCell('text', 45000, { format: 'xlsx', date: true, key: 'url' })).toMatchObject({ reason: 'cell-type' });
     expect(entry.parseCatalogCell('json', '[]', { format: 'csv', key: 'attributes' })).toEqual({ value: undefined });

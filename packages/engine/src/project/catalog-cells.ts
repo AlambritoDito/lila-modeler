@@ -106,7 +106,7 @@ export function parseCatalogCell(kind: TableColumnKind, cell: ReadCell | undefin
     case 'attachmentSize': {
       if (options.date === true) return dateRefused;
       if (text === undefined) return { value: undefined };
-      const number = typeof cell === 'number' ? cell : /^\s*[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?\s*$/i.test(text) ? Number(text) : Number.NaN;
+      const number = typeof cell === 'number' ? cell : /^\s*[-+]?(\d+(\.\d*)?|\.\d+)(e[-+]?\d+)?\s*$/i.test(text) ? Number(text) : Number.NaN;
       if (!Number.isFinite(number)) return { reason: 'cell-type', message: `"${key}" must be a number.` };
       if (kind === 'revision' && !Number.isSafeInteger(number)) return { reason: 'cell-type', message: `"${key}" must be a whole number.` };
       return { value: number };
