@@ -304,6 +304,7 @@ function runBatch(document: ProjectDocument, rows: readonly PlannedRow[]): { doc
     for (const s of refused) {
       live.delete(s);
       if (s.before !== undefined) {
+        moving.delete(s.before.id);
         result.set(catalogKey(s.after), s.before);
         if (s.before.type === 'unit') reverted.push(s.before.id);
       } else {
@@ -324,6 +325,13 @@ function runBatch(document: ProjectDocument, rows: readonly PlannedRow[]): { doc
    * The units on a cycle a walk up from one of `ids` enters; no unit is walked twice in one look.
    * A cycle that was there at the last look holds no row left to refuse, so naming it is harmless.
    */
+  /** Units a live update row still holds: only they can be put back under another parent later. */
+  const moving = new Set(staged.flatMap((s) => (s.before?.type === 'unit' ? [s.before.id] : [])));
+  /**
+   * Units whose way up ends without a cycle and passes no unit of `moving`: nothing can change that
+   * way any more, so no later look walks it again (a file cannot make every look climb one long chain).
+   */
+  const settled = new Set<string>();
   const cyclesThrough = (ids: readonly string[]): Set<string> => {
     const looping = new Set<string>();
     const done = new Set<string>();
@@ -331,12 +339,16 @@ function runBatch(document: ProjectDocument, rows: readonly PlannedRow[]): { doc
       const path: string[] = [];
       const onPath = new Set<string>();
       let at: string | undefined = id;
-      while (at !== undefined && result.has(`unit/${at}`) && !done.has(at) && !onPath.has(at)) {
+      while (at !== undefined && result.has(`unit/${at}`) && !settled.has(at) && !done.has(at) && !onPath.has(at)) {
         path.push(at);
         onPath.add(at);
         at = parentOf(at);
       }
       if (at !== undefined && onPath.has(at)) for (const unit of path.slice(path.indexOf(at))) looping.add(unit);
+      else if (at === undefined || !done.has(at)) {
+        // The walk ran out or met a settled unit: from the top down, settle until a unit that may still move.
+        for (let i = path.length - 1; i >= 0 && !moving.has(path[i]!); i--) settled.add(path[i]!);
+      }
       for (const unit of path) done.add(unit);
     }
     return looping;
