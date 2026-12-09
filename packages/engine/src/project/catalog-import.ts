@@ -320,20 +320,24 @@ function runBatch(document: ProjectDocument, rows: readonly PlannedRow[]): { doc
     const parent = result.get(`unit/${id}`)?.['parentRef'];
     return typeof parent === 'string' ? parent : undefined;
   };
-  /** The units on a cycle through one of `ids`: each is walked up until it comes back to itself, ends or repeats. */
+  /**
+   * The units on a cycle a walk up from one of `ids` enters; no unit is walked twice in one look.
+   * A cycle that was there at the last look holds no row left to refuse, so naming it is harmless.
+   */
   const cyclesThrough = (ids: readonly string[]): Set<string> => {
     const looping = new Set<string>();
+    const done = new Set<string>();
     for (const id of ids) {
-      if (looping.has(id) || !result.has(`unit/${id}`)) continue;
-      const path = [id];
-      const seen = new Set(path);
-      let at = parentOf(id);
-      while (at !== undefined && at !== id && !seen.has(at) && result.has(`unit/${at}`)) {
+      const path: string[] = [];
+      const onPath = new Set<string>();
+      let at: string | undefined = id;
+      while (at !== undefined && result.has(`unit/${at}`) && !done.has(at) && !onPath.has(at)) {
         path.push(at);
-        seen.add(at);
+        onPath.add(at);
         at = parentOf(at);
       }
-      if (at === id) for (const unit of path) looping.add(unit);
+      if (at !== undefined && onPath.has(at)) for (const unit of path.slice(path.indexOf(at))) looping.add(unit);
+      for (const unit of path) done.add(unit);
     }
     return looping;
   };
