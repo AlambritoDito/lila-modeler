@@ -14,6 +14,8 @@ LibreOffice, Numbers or Google Sheets, import.
 2. **Apply** performs the accepted rows as **one** change, undone with one undo. Rows the plan
    refused are not applied; the other rows are.
 
+From the terminal: `lila catalog export|import` ([CLI.md](CLI.md#catalog-exportimport-and-process-elements-823)); for agents: the MCP tools `export_catalog_sheet` and `import_catalog_sheet` ([MCP.md](MCP.md#the-catalog)).
+
 ## Layout
 
 - A workbook has one sheet per type, named exactly by the type: `role`, `unit`, `system`,

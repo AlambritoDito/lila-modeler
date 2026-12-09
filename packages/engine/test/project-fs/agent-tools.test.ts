@@ -933,7 +933,7 @@ describe('lila catalog (#673)', () => {
     writeFileSync(file, hotelLila(2));
     const original = readFileSync(file);
     const cases: [string[], string][] = [
-      [['catalog'], 'unknown subcommand ""; use list, show, create, update, delete, usages, adopt.'],
+      [['catalog'], 'unknown subcommand ""; use list, show, create, update, delete, usages, adopt, export, import.'],
       [['catalog', 'remove', file], 'unknown subcommand "remove"'],
       [['catalog', 'create', file, '--name', 'X'], 'missing --type role|unit|system|document.'],
       [['catalog', 'create', file, '--type', 'role'], 'missing --name <name>.'],

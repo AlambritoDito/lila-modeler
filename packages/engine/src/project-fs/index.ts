@@ -55,7 +55,11 @@ export type { CreatedLilaProcess, CreateLilaProcessOptions, LilaOutline } from '
 export {
   annotateLilaElement,
   createLilaProject,
+  exportLilaCatalogSheet,
+  importLilaCatalogSheet,
   importLilaScenarioSheet,
+  lilaElementTable,
+  tableFormatOf,
   readBpmnArgument,
   lilaRaciMatrix,
   lilaScenarioTemplate,
@@ -64,6 +68,11 @@ export {
 export type {
   AnnotateRequest,
   AnnotateResult,
+  CatalogSheetExport,
+  CatalogSheetImportRequest,
+  CatalogSheetImportResult,
+  LilaElementTable,
+  TableReportEntry,
   CreatedScenario,
   CreateProjectRequest,
   CreateProjectResult,

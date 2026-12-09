@@ -2,7 +2,8 @@
  * `lila catalog list|show|create|update|delete|usages|adopt` (#673): the CLI side of the MCP catalog
  * tools of #672 (`list_catalog`, `get_catalog_object`, `create_catalog_object`,
  * `update_catalog_object`, `delete_catalog_object`, `find_usages`, `adopt_reference`), over the same
- * `@lila-modeler/engine/project-fs` functions. `--json` prints the object those tools return, and a
+ * `@lila-modeler/engine/project-fs` functions; `export|import` (#823) are `export_catalog_sheet` and
+ * `import_catalog_sheet`. `--json` prints the object those tools return, and a
  * refusal exits `1` with the same message and code (`CATALOG_CODES`: in use, stale revision).
  * `--locale` is the tools' `locale`: the global `--lang`, for this command group only.
  */
@@ -15,16 +16,21 @@ import {
   CATALOG_CODES,
   createLilaCatalogObject,
   deleteLilaCatalogObject,
+  exportLilaCatalogSheet,
+  importLilaCatalogSheet,
   lilaCatalogList,
   lilaCatalogObject,
   lilaUsages,
+  tableFormatOf,
   updateLilaCatalogObject,
+  writeExportFile,
+  type CatalogSheetImportResult,
   type LilaCatalogWrite,
 } from './project-fs/index.js';
 import type { CatalogObject, CatalogUse } from './project/index.js';
 
 /** The subcommands of `lila catalog`, in the order the help lists them. */
-export const CATALOG_SUBCOMMANDS = ['list', 'show', 'create', 'update', 'delete', 'usages', 'adopt'] as const;
+export const CATALOG_SUBCOMMANDS = ['list', 'show', 'create', 'update', 'delete', 'usages', 'adopt', 'export', 'import'] as const;
 
 type Options = NonNullable<ParseArgsConfig['options']>;
 
@@ -283,7 +289,69 @@ async function adoptCommand(argv: readonly string[], locale: Locale): Promise<nu
   return output(values.json === true, result, () => printWrite('adopt', result, lang));
 }
 
-/** `lila catalog list|show|create|update|delete|usages|adopt`. */
+/** `lila catalog export` (#823): the catalog as a workbook (all types, or `--type`) or one type as CSV. Writes only `--out`. */
+async function exportCommand(argv: readonly string[], locale: Locale): Promise<number> {
+  const { values, positionals, locale: lang } = parse(argv, { type: COMMON.type!, locale: COMMON.locale!, out: { type: 'string' }, force: { type: 'boolean' } }, locale);
+  const C = messages(lang).cli;
+  const T = agentToolMessages(lang);
+  if (positionals.length !== 1) return usageError('export', C.expectedPositionals('<project.lila>'), lang);
+  const out = text(values.out);
+  if (out === undefined) return usageError('export', C.processMissingOption('--out <file.xlsx|file.csv>'), lang);
+  const format = tableFormatOf(out, lang);
+  const type = text(values.type);
+  if (format === 'csv' && type === undefined) return usageError('export', `${T.catalogCsvType()} ${C.processMissingOption('--type role|unit|system|document')}`, lang);
+  const sheet = await exportLilaCatalogSheet({ file: positionals[0]!, format, type, locale: lang });
+  const file = writeExportFile(out, sheet.data, { overwrite: values.force === true, source: sheet.file, locale: lang });
+  console.log(T.catalogExported(file));
+  console.log(T.catalogReportCounts(sheet.report.unknownTypes, sheet.report.excluded));
+  for (const { id, column } of sheet.report.lossy) console.log(`${C.warningLabel()} ${T.tableReportLossy(id, column)}`);
+  for (const { id, column, length } of sheet.report.tooLong) console.log(`${C.warningLabel()} ${T.tableReportTooLong(id, column, length)}`);
+  return 0;
+}
+
+/** What `lila catalog import` prints without `--json`: each row, each refusal, what was ignored, then the summary. */
+function printImport(result: CatalogSheetImportResult, locale: Locale): void {
+  const T = agentToolMessages(locale);
+  for (const row of result.rows) {
+    const key = row.id === undefined ? T.catalogImportNewKey(row.type, row.sheet, row.row) : `${row.type}/${row.id}`;
+    console.log(`${row.action} ${key}${row.fields.length === 0 ? '' : ` ${row.fields.join(', ')}`}`);
+  }
+  for (const r of result.refused) console.error(T.catalogImportRefused(r.sheet, r.row, r.column ?? null, r.reason, r.message));
+  for (const { sheet, column } of result.ignoredColumns) console.log(T.catalogImportIgnoredColumn(sheet, column));
+  for (const sheet of result.ignoredSheets) console.log(T.catalogImportIgnoredSheet(sheet));
+  for (const { sheet, row, column } of result.companionEdits) console.log(T.catalogImportCompanionEdit(sheet, row, column));
+  const count = (action: string): number => result.rows.filter((row) => row.action === action).length;
+  const counts = { create: count('create'), update: count('update'), nothing: count('nothing'), applied: result.applied, refused: result.refused.length };
+  console.log(T.catalogImportSummary(result.dryRun ? 'dry-run' : result.written ? 'written' : 'unwritten', counts, result.file));
+  if (result.note !== undefined) console.log(`${messages(locale).cli.warningLabel()} ${result.note}`);
+}
+
+/**
+ * `lila catalog import` (#823): plans the sheet and, unless `--dry-run`, applies it once and saves
+ * the `.lila` once. Exits `1` when any row was refused, the other rows applied all the same.
+ */
+async function importCommand(argv: readonly string[], locale: Locale): Promise<number> {
+  const { values, positionals, locale: lang } = parse(argv, { ...WRITES, 'create-with-ids': { type: 'boolean' } }, locale);
+  const C = messages(lang).cli;
+  if (positionals.length !== 2) return usageError('import', C.expectedPositionals('<project.lila> <sheet.xlsx|sheet.csv>'), lang);
+  const [file, sheet] = positionals as [string, string];
+  const type = text(values.type);
+  if (tableFormatOf(sheet, lang) === 'csv' && type === undefined) {
+    return usageError('import', `${agentToolMessages(lang).catalogCsvType()} ${C.processMissingOption('--type role|unit|system|document')}`, lang);
+  }
+  const result = await importLilaCatalogSheet({
+    file,
+    sheet,
+    type,
+    createWithIds: values['create-with-ids'] === true,
+    dryRun: values['dry-run'] === true,
+    locale: lang,
+  });
+  output(values.json === true, result, () => printImport(result, lang));
+  return result.refused.length > 0 ? 1 : 0;
+}
+
+/** `lila catalog list|show|create|update|delete|usages|adopt|export|import`. */
 export async function dispatchCatalogTools(argv: readonly string[], locale: Locale): Promise<number> {
   if (argv.includes('--help') || argv.includes('-h')) {
     // The help in the `--locale` language too, when that is given and valid.
@@ -301,6 +369,8 @@ export async function dispatchCatalogTools(argv: readonly string[], locale: Loca
   if (sub === 'delete') return deleteCommand(rest, locale);
   if (sub === 'usages') return usagesCommand(rest, locale);
   if (sub === 'adopt') return adoptCommand(rest, locale);
+  if (sub === 'export') return exportCommand(rest, locale);
+  if (sub === 'import') return importCommand(rest, locale);
   console.error(messages(locale).cli.commandError('catalog', agentToolMessages(locale).processToolUnknown(sub ?? '', CATALOG_SUBCOMMANDS.join(', '))));
   return 1;
 }

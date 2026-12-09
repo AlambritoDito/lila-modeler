@@ -69,6 +69,8 @@ const ES_USAGE = `Uso: lila validate <archivo.bpmn|proyecto.lila> [--process slu
      lila process attribute list <proyecto.lila> [--process slug] [--json]
      lila process rename <proyecto.lila> <slug> --name nombre [--dry-run] [--json]
      lila process delete <proyecto.lila> <slug> [--dry-run] [--json]
+     lila process elements <proyecto.lila> [--process slug] [--out archivo.csv|archivo.xlsx] [--force]
+                           [--json]
      lila scenario import <proyecto.lila> <escenario> <hoja.xlsx|hoja.csv> [--process slug]
                           [--dry-run] [--json]
      lila scenario template <proyecto.lila> <escenario> --out hoja.xlsx [--process slug] [--force]
@@ -94,6 +96,9 @@ const ES_USAGE = `Uso: lila validate <archivo.bpmn|proyecto.lila> [--process slu
                          [--replace-with id|--remove-references] [--dry-run] [--json]
      lila catalog usages <proyecto.lila> [<id>] [--type tipo] [--json]
      lila catalog adopt <proyecto.lila> <ref> --type tipo [--name nombre] [--dry-run] [--json]
+     lila catalog export <proyecto.lila> --out archivo.xlsx|archivo.csv [--type tipo] [--force]
+     lila catalog import <proyecto.lila> <hoja.xlsx|hoja.csv> [--type tipo] [--create-with-ids]
+                         [--dry-run] [--json]
                         (todo subcomando de lila catalog acepta también --locale en|es)
      lila mcp
 
@@ -112,7 +117,8 @@ Comandos:
              proceso nuevo de un .lila, o con --replace reemplaza el modelo de uno.
              attribute: define (o quita) un atributo extendido, o los lista.
              rename: renombra un proceso (su slug no cambia). delete: borra un proceso con sus
-             escenarios y sus corridas guardadas.
+             escenarios y sus corridas guardadas. elements: la tabla de elementos de un proceso o
+             de todos, como CSV (salida estándar o --out) o .xlsx.
   scenario   import: aplica una hoja de escenario (.xlsx/.csv) a un escenario del .lila, como
              Importar Excel/CSV de la app. template: escribe esa hoja, rellenada, para una persona.
              show: imprime un escenario como está guardado (o --resolved) con las notas del validador.
@@ -123,7 +129,9 @@ Comandos:
   project    show: lista los procesos de un .lila, sus escenarios y sus corridas guardadas. Solo lee.
              create: crea un .lila nuevo a partir de un .bpmn y escenarios opcionales.
   catalog    list, show, create, update, delete, usages y adopt de los roles, unidades, sistemas
-             y documentos del catálogo de un .lila (las tools de catálogo del MCP). Ver docs/CLI.md.
+             y documentos del catálogo de un .lila (las tools de catálogo del MCP). export: el
+             catálogo como .xlsx (o un tipo como .csv). import: aplica esa hoja (simulacro con
+             --dry-run). Ver docs/CLI.md.
   mcp        Arranca el servidor MCP por stdio (para Claude Code / Desktop). Ver docs/MCP.md.
 
 Un modelo puede ser un .bpmn o un proyecto .lila. Con un .lila, un escenario es una ruta .json o,

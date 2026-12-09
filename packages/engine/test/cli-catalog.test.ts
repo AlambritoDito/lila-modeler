@@ -1,0 +1,386 @@
+/**
+ * `lila catalog export|import` (#823) through `main()`, on the Hotel tables fixture of #820 written
+ * to disk: the export is the engine's `catalogWorkbook`/`catalogCsv` byte for byte and never touches
+ * the `.lila`; the import plans once, prints every row, refusal and ignored cell, applies once and
+ * saves once (nothing when no row applies, nothing on a dry run), exits `1` on any refused row, keeps
+ * the archive's kept entries, waits on the lock like every other write, and treats the sheet as
+ * untrusted input.
+ */
+import { createHash } from 'node:crypto';
+import { closeSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync, ftruncateSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { strFromU8, unzipSync } from 'fflate';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+
+import { main } from '../src/cli.js';
+import {
+  catalogCsv,
+  catalogTable,
+  catalogTableCsv,
+  catalogTableWorkbook,
+  catalogWorkbook,
+  decodeLila,
+  encodeLila,
+  formatVersionOf,
+  type CatalogTable,
+} from '../src/project/index.js';
+import { readWorkbook } from '../src/xlsx-read.js';
+import { hotelDocument } from './project/fixtures/catalog-hotel.js';
+import { hotelTables, KEY_ENCODER } from './project/fixtures/hotel-tables.js';
+import { KEPT, keptSix } from './project/fixtures/kept-six.js';
+import { encodeLila as encodeLilaV1 } from './project/fixtures/lila-v1.js';
+
+const HOTEL_SHA = 'e40848a0e08e804dc959aad51ee0f78ea8420092ae4721ca0fbdbd9f1267c62e';
+const AUDITOR = 'role-h8ad7t0r3x5q';
+const FINANCE = 'unit-h4fn2c3e7a9z';
+
+const sha = (bytes: Uint8Array | string): string => createHash('sha256').update(bytes).digest('hex');
+
+let scratch: string;
+let stdout: string[];
+let stderr: string[];
+
+beforeEach(() => {
+  scratch = mkdtempSync(join(tmpdir(), 'lila-cli-catalog-'));
+  stdout = [];
+  stderr = [];
+  vi.spyOn(console, 'log').mockImplementation((...args: unknown[]) => void stdout.push(args.join(' ')));
+  vi.spyOn(console, 'error').mockImplementation((...args: unknown[]) => void stderr.push(args.join(' ')));
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  rmSync(scratch, { recursive: true, force: true });
+});
+
+/** `lila …` through `main()`: its exit code and what it printed on stdout and stderr. */
+async function lila(...argv: string[]): Promise<{ code: number; out: string; err: string }> {
+  stdout.length = 0;
+  stderr.length = 0;
+  const code = await main(argv);
+  return { code, out: stdout.join('\n'), err: stderr.join('\n') };
+}
+
+/** The Hotel tables `.lila` (#820) on disk. */
+function hotel(name = 'hotel-tables.lila'): string {
+  const file = join(scratch, name);
+  writeFileSync(file, encodeLila(hotelTables()));
+  expect(sha(readFileSync(file))).toBe(HOTEL_SHA);
+  return file;
+}
+
+/** What says a file was not written at all: its bytes, mtime and inode. */
+function identity(file: string): { sha: string; mtimeMs: number; ino: number } {
+  const info = statSync(file);
+  return { sha: sha(readFileSync(file)), mtimeMs: info.mtimeMs, ino: info.ino };
+}
+
+/** `table` with the cell of `column` in the row whose id is `id` set to `value`. */
+function edited(table: CatalogTable, id: string, column: string, value: string): CatalogTable {
+  const at = table.columns.indexOf(column);
+  return { ...table, rows: table.rows.map((row) => (row[0] === id ? row.map((cell, index) => (index === at ? value : cell)) : row)) };
+}
+
+/** The workbook of every type of `file`, with `edit` applied to one table. */
+function workbook(file: string, edit: (table: CatalogTable) => CatalogTable = (t) => t): string {
+  const document = decodeLila(new Uint8Array(readFileSync(file)));
+  const out = join(scratch, `sheet-${Math.random().toString(36).slice(2)}.xlsx`);
+  writeFileSync(out, catalogTableWorkbook(['role', 'unit', 'system', 'document'].map((type) => edit(catalogTable(document, type)))).bytes);
+  return out;
+}
+
+describe('lila catalog export', () => {
+  test('XLSX of every type is catalogWorkbook, each CSV is catalogCsv; the .lila is untouched', async () => {
+    const file = hotel();
+    const before = identity(file);
+    const document = decodeLila(new Uint8Array(readFileSync(file)));
+    const xlsx = await lila('catalog', 'export', file, '--out', join(scratch, 'cat.xlsx'));
+    expect(xlsx.code, xlsx.err).toBe(0);
+    expect(xlsx.out).toBe(`Catalog: ${scratch}/cat.xlsx\nunknown types: 0; excluded files: 0`);
+    const bytes = new Uint8Array(readFileSync(join(scratch, 'cat.xlsx')));
+    expect(sha(bytes)).toBe(sha(catalogWorkbook(document).bytes));
+    expect(readWorkbook(bytes)).toEqual(readWorkbook(catalogWorkbook(document).bytes));
+    for (const type of ['role', 'unit', 'system', 'document']) {
+      const csv = await lila('catalog', 'export', file, '--out', join(scratch, `${type}.csv`), '--type', type);
+      expect(csv.code, csv.err).toBe(0);
+      expect(readFileSync(join(scratch, `${type}.csv`), 'utf8')).toBe(catalogCsv(document, type).text);
+    }
+    const one = await lila('catalog', 'export', file, '--out', join(scratch, 'system.xlsx'), '--type', 'system');
+    expect(one.code).toBe(0);
+    expect(readWorkbook(new Uint8Array(readFileSync(join(scratch, 'system.xlsx')))).map((s) => s.name)).toEqual(['system']);
+    expect(identity(file)).toEqual(before);
+  });
+
+  test('refusals: CSV without --type, an unknown type, an existing file, the project itself, a folder project', async () => {
+    const file = hotel();
+    const before = identity(file);
+    writeFileSync(join(scratch, 'taken.xlsx'), 'mine');
+    symlinkSync(file, join(scratch, 'link.xlsx'));
+    const cases: [string[], string][] = [
+      [['--out', join(scratch, 'role.csv')], 'lila catalog export: a CSV catalog sheet is one table: give its type. missing --type role|unit|system|document.'],
+      [['--out', join(scratch, 'x.xlsx'), '--type', 'risk'], '"risk" is not a catalog type this build can create'],
+      [['--out', join(scratch, 'x.xlsx'), '--type', 'constructor'], '"constructor" is not a catalog type'],
+      [['--out', join(scratch, 'x.xlsx'), '--type', '__proto__'], '"__proto__" is not a catalog type'],
+      [['--out', join(scratch, 'taken.xlsx')], 'already exists; nothing was written'],
+      [['--out', join(scratch, 'link.xlsx'), '--force'], 'is the file being exported'],
+      [['--out', file, '--force'], `${file}: give an .xlsx or a .csv file.`],
+      [['--out', join(scratch, 'cat.ods')], 'give an .xlsx or a .csv file.'],
+    ];
+    for (const [options, message] of cases) {
+      const { code, err } = await lila('catalog', 'export', file, ...options);
+      expect(code, options.join(' ')).toBe(1);
+      expect(err).toContain(message);
+    }
+    const es = await lila('catalog', 'export', file, '--out', join(scratch, 'role.csv'), '--locale', 'es');
+    expect(es.err).toBe('lila catalog export: una hoja de catálogo CSV es una sola tabla: indica su tipo. falta --type role|unit|system|document.');
+    expect(readFileSync(join(scratch, 'taken.xlsx'), 'utf8')).toBe('mine');
+    expect(identity(file)).toEqual(before);
+    mkdirSync(join(scratch, 'folder'));
+    expect((await lila('catalog', 'export', join(scratch, 'folder'), '--out', join(scratch, 'f.xlsx'))).err).toContain('is not a .lila file.');
+    expect(readdirSync(join(scratch, 'folder'))).toEqual([]);
+  });
+});
+
+describe('lila catalog import', () => {
+  test('the unchanged export: nothing for all 12 rows, exit 0, no write at all', async () => {
+    const file = hotel();
+    await lila('catalog', 'export', file, '--out', join(scratch, 'cat.xlsx'));
+    const before = identity(file);
+    const result = await lila('catalog', 'import', file, join(scratch, 'cat.xlsx'));
+    expect(result.code, result.err).toBe(0);
+    expect(result.out.split('\n')).toEqual([
+      'nothing role/role-h5rc9p4t1n6s',
+      'nothing role/role-h6sh3f8t2s7v',
+      'nothing role/role-h7bl1l5g4c2k',
+      `nothing role/${AUDITOR}`,
+      'nothing unit/unit-h1op5r8t2n4s',
+      'nothing unit/unit-h2fr0n7t9f3c',
+      'nothing unit/unit-h3rc6p1d5k8e',
+      `nothing unit/${FINANCE}`,
+      'nothing system/constructor',
+      'nothing system/system-h9pms4b7k2xw',
+      'nothing document/document-h1rg5c4rd8mz',
+      'nothing document/document-h2nv0c3t1pqa',
+      'Nothing changes. Nothing was written.',
+    ]);
+    expect(result.err).toBe('');
+    expect(identity(file)).toEqual(before);
+    expect(before.sha).toBe(HOTEL_SHA);
+  });
+
+  test("Auditor's unitRef: --dry-run prints the update and writes nothing; the import writes once, revision 2", async () => {
+    const file = hotel();
+    const sheet = workbook(file, (t) => (t.type === 'role' ? edited(t, AUDITOR, 'unitRef', FINANCE) : t));
+    const before = identity(file);
+    const dry = await lila('catalog', 'import', file, sheet, '--dry-run');
+    expect(dry.code, dry.err).toBe(0);
+    expect(dry.out).toContain(`update role/${AUDITOR} unitRef`);
+    expect(dry.out).toContain(`ignored edit: role row 5 column unitRef.name (name and attachment cells are not imported)`);
+    expect(dry.out).toContain('Dry run: 0 to create, 1 to update, 11 unchanged, 0 refused. Nothing was written.');
+    expect(identity(file)).toEqual(before);
+    const applied = await lila('catalog', 'import', file, sheet);
+    expect(applied.code, applied.err).toBe(0);
+    expect(applied.out).toContain(`Applied 1 row to ${file}, 0 refused.`);
+    const after = identity(file);
+    expect(after.sha).not.toBe(before.sha);
+    // Only the Auditor's file changed in the archive.
+    const changed = Object.entries(unzipSync(new Uint8Array(readFileSync(file))))
+      .filter(([name, data]) => sha(data) !== sha(unzipSync(encodeLila(hotelTables()))[name] ?? new Uint8Array()))
+      .map(([name]) => name);
+    expect(changed).toEqual([`catalog/role/${AUDITOR}.json`]);
+    const shown = await lila('catalog', 'show', file, AUDITOR);
+    expect(shown.out.split('\n')).toEqual([`role/${AUDITOR}  "Auditor"  revision 2`, `  unitRef: ${FINANCE}`]);
+    // The same sheet again: nothing left to do, no write.
+    expect((await lila('catalog', 'import', file, sheet)).out).toContain('Nothing changes. Nothing was written.');
+    expect(identity(file)).toEqual(after);
+  });
+
+  test('an unknown id is refused (exit 1, nothing written); --create-with-ids creates it', async () => {
+    const file = hotel();
+    await lila('catalog', 'export', file, '--out', join(scratch, 'role.csv'), '--type', 'role');
+    const csv = readFileSync(join(scratch, 'role.csv'), 'utf8');
+    writeFileSync(join(scratch, 'role.csv'), `${csv}role-h0n3w0000001,Night porter,,,,,\r\n`);
+    const before = identity(file);
+    const refused = await lila('catalog', 'import', file, join(scratch, 'role.csv'), '--type', 'role');
+    expect(refused.code).toBe(1);
+    expect(refused.err).toBe('role row 6 column id: unknown-id: no catalog object of type role has the id "role-h0n3w0000001".');
+    expect(refused.out).toContain('Nothing applied, 1 refused. Nothing was written.');
+    expect(identity(file)).toEqual(before);
+    const created = await lila('catalog', 'import', file, join(scratch, 'role.csv'), '--type', 'role', '--create-with-ids');
+    expect(created.code, created.err).toBe(0);
+    expect(created.out).toContain('create role/role-h0n3w0000001 name');
+    expect(created.out).toContain(`Applied 1 row to ${file}, 0 refused.`);
+    expect((await lila('catalog', 'show', file, 'role-h0n3w0000001')).out).toBe('role/role-h0n3w0000001  "Night porter"  revision 1');
+  });
+
+  test('one change and one refused row: the change is written, exit 1, the summary counts both', async () => {
+    const file = hotel();
+    const sheet = join(scratch, 'role.csv');
+    writeFileSync(sheet, `id,name,revision,unitRef\r\n${AUDITOR},Auditor,1,${FINANCE}\r\nrole-h7bl1l5g4c2k,Billing clerk,1,unit-h0n0n3x1st00\r\n`);
+    const result = await lila('catalog', 'import', file, sheet, '--type', 'role');
+    expect(result.code).toBe(1);
+    expect(result.out.split('\n')).toEqual([`update role/${AUDITOR} unitRef`, `Applied 1 row to ${file}, 1 refused.`]);
+    expect(result.err).toBe('role row 3 column unitRef: no-reference: the unitRef reference "unit-h0n0n3x1st00" matches no unit object in the catalog.');
+    const es = await lila('catalog', 'import', file, sheet, '--type', 'role', '--locale', 'es', '--dry-run');
+    expect(es.err).toBe('role fila 3 columna unitRef: no-reference: the unitRef reference "unit-h0n0n3x1st00" matches no unit object in the catalog.');
+    expect(es.out).toContain('Simulacro: 0 por crear, 0 por actualizar, 1 sin cambios, 1 rechazada. No se escribió nada.');
+  });
+
+  test('`constructor` (#762) is an id like any other: nothing, then an update of its url', async () => {
+    const file = hotel();
+    await lila('catalog', 'export', file, '--out', join(scratch, 'cat.xlsx'));
+    expect((await lila('catalog', 'import', file, join(scratch, 'cat.xlsx'))).out).toContain('nothing system/constructor');
+    const sheet = workbook(file, (t) => (t.type === 'system' ? edited(t, KEY_ENCODER, 'url', 'https://keys.example.test/') : t));
+    const result = await lila('catalog', 'import', file, sheet);
+    expect(result.code, result.err).toBe(0);
+    expect(result.out).toContain('update system/constructor url');
+    expect((await lila('catalog', 'show', file, 'constructor')).out).toContain('"Key card encoder"  revision 2');
+    // Hostile sheet names are ignored sheets, never types.
+    const hostile = join(scratch, 'hostile.xlsx');
+    writeFileSync(hostile, catalogTableWorkbook([{ ...catalogTable(hotelTables(), 'role'), type: '__proto__' }, { ...catalogTable(hotelTables(), 'role'), type: 'constructor' }]).bytes);
+    const ignored = await lila('catalog', 'import', file, hostile, '--json');
+    expect(JSON.parse(ignored.out)).toMatchObject({ rows: [], refused: [], ignoredSheets: ['__proto__', 'constructor'], written: false });
+  });
+
+  test('--json has the plan and the outcome', async () => {
+    const file = hotel();
+    const sheet = workbook(file, (t) => (t.type === 'role' ? edited(t, AUDITOR, 'unitRef', FINANCE) : t));
+    const result = await lila('catalog', 'import', file, sheet, '--type', 'role', '--dry-run', '--json');
+    expect(result.code).toBe(0);
+    const json = JSON.parse(result.out) as Record<string, unknown>;
+    for (const key of ['rows', 'refused', 'ignoredColumns', 'ignoredSheets', 'companionEdits', 'wouldUpgrade', 'written', 'applied']) expect(json).toHaveProperty(key);
+    expect(json).toMatchObject({ format: 'xlsx', dryRun: true, written: false, ignoredSheets: ['unit', 'system', 'document'], wouldUpgrade: false });
+    expect((json.rows as { action: string }[]).map((r) => r.action)).toEqual(['nothing', 'nothing', 'nothing', 'update']);
+  });
+
+  test('a version 1 file: the version 3 warning on --dry-run (nothing written) and on the import (version 3 written)', async () => {
+    const file = join(scratch, 'v1.lila');
+    writeFileSync(file, encodeLilaV1(hotelDocument(1)));
+    const sheet = join(scratch, 'roles.csv');
+    writeFileSync(sheet, 'id,name\r\n,Night auditor\r\n');
+    const before = identity(file);
+    const dry = await lila('catalog', 'import', file, sheet, '--type', 'role', '--dry-run');
+    expect(dry.code, dry.err).toBe(0);
+    expect(dry.out).toContain('create role (roles row 2) name');
+    expect(dry.out).toContain('warning This change saves the file as repository version 3 (it adds a catalog).');
+    expect(identity(file)).toEqual(before);
+    const json = JSON.parse((await lila('catalog', 'import', file, sheet, '--type', 'role', '--dry-run', '--json')).out) as Record<string, unknown>;
+    expect(json).toMatchObject({ wouldUpgrade: true, written: false });
+    const applied = await lila('catalog', 'import', file, sheet, '--type', 'role');
+    expect(applied.code, applied.err).toBe(0);
+    expect(applied.out).toContain('warning This change saves the file as repository version 3');
+    expect(formatVersionOf(decodeLila(new Uint8Array(readFileSync(file))))).toBe(3);
+    expect((await lila('catalog', 'list', file, '--type', 'role')).out).toMatch(/"Night auditor"  revision 1/);
+  });
+
+  test('a .lila with kept entries keeps them byte for byte; a folder project is refused and left alone', async () => {
+    const file = join(scratch, 'kept.lila');
+    writeFileSync(file, keptSix());
+    const kept = (): Record<string, string> => {
+      const entries = unzipSync(new Uint8Array(readFileSync(file)));
+      return Object.fromEntries(KEPT.map((name) => [name, sha(entries[name]!)]));
+    };
+    const before = kept();
+    expect(Object.values(before).every((value) => value !== sha(new Uint8Array()))).toBe(true);
+    const sheet = join(scratch, 'role.csv');
+    writeFileSync(sheet, 'id,name\r\n,Concierge\r\n');
+    const result = await lila('catalog', 'import', file, sheet, '--type', 'role');
+    expect(result.code, result.err).toBe(0);
+    expect(result.out).toMatch(/Applied 1 row to /);
+    expect(kept()).toEqual(before);
+    expect(Object.keys(unzipSync(new Uint8Array(readFileSync(file))))).toEqual(expect.arrayContaining([...KEPT, 'catalog/document/document-x9d2k7m4q1wa.json']));
+    expect(strFromU8(unzipSync(new Uint8Array(readFileSync(file)))['notes.md']!)).toBe('kept note');
+
+    // A folder project: refused before anything is read or written.
+    const folder = join(scratch, 'project');
+    mkdirSync(folder);
+    writeFileSync(join(folder, 'notes.md'), 'mine');
+    const refused = await lila('catalog', 'import', folder, sheet, '--type', 'role');
+    expect(refused.code).toBe(1);
+    expect(refused.err).toContain(`${folder} is not a .lila file.`);
+    expect(readdirSync(folder)).toEqual(['notes.md']);
+    expect(readFileSync(join(folder, 'notes.md'), 'utf8')).toBe('mine');
+  });
+
+  test('while another writer holds the lock, the import waits and fails exactly as `catalog update` does', async () => {
+    const file = hotel();
+    const sheet = workbook(file, (t) => (t.type === 'role' ? edited(t, AUDITOR, 'unitRef', FINANCE) : t));
+    writeFileSync(`${file}.lock`, '');
+    const before = identity(file);
+    const update = await lila('catalog', 'update', file, AUDITOR, '--base-revision', '1', '--unit-ref', FINANCE);
+    const imported = await lila('catalog', 'import', file, sheet);
+    expect(update.code).toBe(1);
+    expect(imported.code).toBe(1);
+    expect(update.err).toContain('another program is saving');
+    expect(imported.err).toBe(update.err);
+    expect(identity(file)).toEqual(before);
+  }, 30_000);
+
+  test('the sheet is untrusted: missing, a folder (or a link to one), the wrong extension, too large, not a workbook; odd file names', async () => {
+    const file = hotel();
+    const before = identity(file);
+    mkdirSync(join(scratch, 'dir.xlsx'));
+    symlinkSync(join(scratch, 'dir.xlsx'), join(scratch, 'link.xlsx'));
+    writeFileSync(join(scratch, 'notes.txt'), 'id,name\r\n');
+    writeFileSync(join(scratch, 'bad.xlsx'), 'not a zip');
+    const big = join(scratch, 'big.csv');
+    // Sparse: the size is checked before anything is read.
+    const fd = openSync(big, 'w');
+    ftruncateSync(fd, 50 * 1024 * 1024 + 1);
+    closeSync(fd);
+    const cases: [string[], string][] = [
+      [[join(scratch, 'none.xlsx')], `the file ${scratch}/none.xlsx does not exist.`],
+      [[join(scratch, 'dir.xlsx')], `the file ${scratch}/dir.xlsx does not exist.`],
+      [[join(scratch, 'link.xlsx')], `the file ${scratch}/link.xlsx does not exist.`],
+      [[join(scratch, 'notes.txt')], 'give an .xlsx or a .csv file.'],
+      [[big, '--type', 'role'], `${big} is too large to import.`],
+      [[join(scratch, 'bad.xlsx')], 'cannot be read as a spreadsheet'],
+      [[join(scratch, 'role.csv')], 'lila catalog import: a CSV catalog sheet is one table: give its type. missing --type role|unit|system|document.'],
+      [[join(scratch, 'role.csv'), '--type', 'constructor'], '"constructor" is not a catalog type'],
+      [[join(scratch, 'role.csv'), '--type', '__proto__'], '"__proto__" is not a catalog type'],
+      [[], 'expected <project.lila> <sheet.xlsx|sheet.csv>.'],
+    ];
+    for (const [args, message] of cases) {
+      const { code, err } = await lila('catalog', 'import', file, ...args);
+      expect(code, args.join(' ')).toBe(1);
+      expect(err).toContain(message);
+    }
+    expect((await lila('catalog', 'import', file, join(scratch, 'role.csv'), '--lang', 'es')).err).toContain('falta --type');
+    // A path with shell metacharacters is a path: passed as an argument, never through a shell.
+    const odd = join(scratch, `a;$(touch pwned) 'b".csv`);
+    writeFileSync(odd, `id,name,revision,unitRef\r\n${AUDITOR},Auditor,1,\r\n`);
+    const result = await lila('catalog', 'import', file, odd, '--type', 'role', '--dry-run');
+    expect(result.code, result.err).toBe(0);
+    expect(result.out).toContain(`nothing role/${AUDITOR}`);
+    expect(readdirSync(scratch)).not.toContain('pwned');
+    expect(identity(file)).toEqual(before);
+  });
+
+  test('--help lists export and import after the other subcommands, in both languages', async () => {
+    const en = await lila('catalog', '--help');
+    const lines = en.out.split('\n').filter((line) => /^\s+lila catalog \w+/.test(line)).map((line) => line.trim().split(' ')[2]);
+    expect(lines).toEqual(['list', 'show', 'create', 'update', 'delete', 'usages', 'adopt', 'export', 'import']);
+    expect(en.out).toContain('lila catalog import <project.lila> <sheet.xlsx|sheet.csv> [--type type] [--create-with-ids]');
+    expect((await lila('catalog', '--help', '--locale', 'es')).out).toContain('lila catalog export <proyecto.lila> --out archivo.xlsx|archivo.csv');
+    expect((await lila('catalog', 'nope')).err).toContain('use list, show, create, update, delete, usages, adopt, export, import.');
+  });
+});
+
+test('every report entry names its type: a lossy cell and a too-long row', async () => {
+  const document = hotelTables();
+  const catalog = (document.catalog ?? []).map((o) =>
+    o.id === AUDITOR ? { ...o, name: 'Audi\u0007tor' } : o.id === FINANCE ? { ...o, description: 'x'.repeat(32_768) } : o);
+  const file = join(scratch, 'odd.lila');
+  writeFileSync(file, encodeLila({ ...document, catalog }));
+  const result = await lila('catalog', 'export', file, '--out', join(scratch, 'odd.xlsx'));
+  expect(result.code).toBe(0);
+  expect(result.out.split('\n').slice(2)).toEqual([
+    `warning lossy cell: role/${AUDITOR} name (characters a workbook cannot hold were dropped)`,
+    `warning row left out: unit/${FINANCE} description has 32768 characters, over 32,767`,
+  ]);
+  const csv = await lila('catalog', 'export', file, '--out', join(scratch, 'unit.csv'), '--type', 'unit');
+  expect(csv.out.split('\n').slice(2)).toEqual([`warning row left out: unit/${FINANCE} description has 32768 characters, over 32,767`]);
+  expect(readFileSync(join(scratch, 'unit.csv'), 'utf8')).toBe(catalogTableCsv(catalogTable(decodeLila(new Uint8Array(readFileSync(file))), 'unit')).text);
+});

@@ -65,6 +65,8 @@ const EN_USAGE = `Usage: lila validate <file.bpmn|project.lila> [--process slug]
        lila process attribute list <project.lila> [--process slug] [--json]
        lila process rename <project.lila> <slug> --name name [--dry-run] [--json]
        lila process delete <project.lila> <slug> [--dry-run] [--json]
+       lila process elements <project.lila> [--process slug] [--out file.csv|file.xlsx] [--force]
+                             [--json]
        lila scenario import <project.lila> <scenario> <sheet.xlsx|sheet.csv> [--process slug]
                             [--dry-run] [--json]
        lila scenario template <project.lila> <scenario> --out sheet.xlsx [--process slug] [--force]
@@ -90,6 +92,9 @@ const EN_USAGE = `Usage: lila validate <file.bpmn|project.lila> [--process slug]
                            [--replace-with id|--remove-references] [--dry-run] [--json]
        lila catalog usages <project.lila> [<id>] [--type type] [--json]
        lila catalog adopt <project.lila> <ref> --type type [--name name] [--dry-run] [--json]
+       lila catalog export <project.lila> --out file.xlsx|file.csv [--type type] [--force]
+       lila catalog import <project.lila> <sheet.xlsx|sheet.csv> [--type type] [--create-with-ids]
+                           [--dry-run] [--json]
                           (every lila catalog subcommand also takes --locale en|es)
        lila mcp
 
@@ -108,7 +113,8 @@ Commands:
              process of a .lila, or --replace the model of one.
              attribute: defines (or removes) an extended attribute, or lists them.
              rename: renames a process (its slug stays). delete: deletes a process with its
-             scenarios and saved runs.
+             scenarios and saved runs. elements: the element table of one process or all, as
+             CSV (stdout or --out) or .xlsx.
   scenario   import: applies a scenario sheet (.xlsx/.csv) to a scenario of the .lila, like the
              app's Import Excel/CSV. template: writes that sheet, filled in, for a person.
              show: prints a scenario as stored (or --resolved) with the validator's notes.
@@ -119,7 +125,9 @@ Commands:
   project    show: lists the processes of a .lila, their scenarios and saved runs. Read only.
              create: makes a new .lila from a .bpmn and optional scenarios.
   catalog    list, show, create, update, delete, usages and adopt the roles, units, systems
-             and documents of a .lila's catalog (the MCP catalog tools). See docs/CLI.md.
+             and documents of a .lila's catalog (the MCP catalog tools). export: the catalog as
+             .xlsx (or one type as .csv). import: applies such a sheet (dry run with --dry-run).
+             See docs/CLI.md.
   mcp        Starts the MCP server over stdio (for Claude Code / Desktop). See docs/MCP.md.
 
 A model can be a .bpmn or a .lila project. With a .lila, a scenario is a .json path or, when no

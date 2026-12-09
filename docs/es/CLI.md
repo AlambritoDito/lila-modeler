@@ -575,6 +575,78 @@ lila catalog delete: E-OBJETO-EN-USO: role/role-4k9w2m7q1z8c está en uso (1 uso
 Desde la CLI: --replace-with <id> (un objeto del mismo tipo) o --remove-references.
 ```
 
+## `catalog export|import` y `process elements` (#823)
+
+El catálogo como hoja de cálculo, ida y vuelta ([`docs/es/CATALOG_SHEETS.md`](CATALOG_SHEETS.md),
+RM-03 § 10), y la tabla de elementos de los procesos — las tools MCP `export_catalog_sheet` e
+`import_catalog_sheet` ([`docs/es/MCP.md`](MCP.md#el-catálogo)) sobre las mismas funciones del motor:
+
+- `lila catalog export <proyecto.lila> --out <archivo.xlsx|archivo.csv>` escribe el catálogo: un
+  libro con una hoja por tipo (`role`, `unit`, `system`, `document`), o solo `--type t`; un `.csv`
+  es un solo tipo, así que necesita `--type`. Imprime el archivo y el informe: `tipos desconocidos`
+  (objetos de tipos que esta versión no conoce, no se exportan), `archivos excluidos` (archivos del
+  catálogo que no se pudieron leer: cuenta archivos), cada celda que perdió caracteres que un libro
+  de Excel no admite (`celda con pérdida: <tipo>/<id> <columna>`) y cada fila omitida por una celda
+  de más de 32.767 caracteres. Nunca escribe el `.lila`. Un archivo que ya existe no se reemplaza
+  sin `--force`, y el `.lila` nunca.
+- `lila catalog import <proyecto.lila> <hoja.xlsx|hoja.csv>` lee la hoja y la planifica: una línea
+  por fila, `create <tipo>/<id> <campos>`, `update <tipo>/<id> <campos>` o `nothing <tipo>/<id>`
+  (una fila con el id vacío es `create <tipo> (<hoja> fila <n>)`); cada fila rechazada por stderr
+  como `<hoja> fila <n> columna <c>: <motivo>: <mensaje>`; las columnas, hojas y ediciones de
+  celdas compañeras ignoradas; y un resumen. Sin `--dry-run` aplica las filas aceptadas como un
+  solo cambio y guarda el `.lila` una vez, de forma atómica y bajo su candado (las demás entradas
+  del archivo se conservan); no se escribe nada si no se aplica ninguna fila, así que una hoja sin
+  cambios deja el archivo intacto. Un `.csv` necesita `--type`; con un libro, `--type` lee solo esa
+  hoja. `--create-with-ids` crea una fila cuyo id no tiene ningún objeto, con ese id (sin la opción
+  la fila se rechaza, `unknown-id`). El código de salida es `1` si se rechazó alguna fila, también
+  en un simulacro — las demás filas se aplican igual, y el resumen dice cuántas de cada. El primer
+  objeto que se crea en un archivo de versión 1 o 2 imprime el aviso de versión 3 de `catalog
+  create`, también en un simulacro. `--json` imprime el resultado de `import_catalog_sheet`:
+  `{ file, sheet, format, dryRun, rows, refused, ignoredColumns, ignoredSheets, companionEdits,
+  wouldUpgrade, written, applied, created, updated, note? }`.
+- `lila process elements <proyecto.lila>` imprime la tabla de elementos (una fila por elemento, las
+  columnas de RM-03 § 10) de todos los procesos, o de `--process slug`, como CSV por la salida
+  estándar; `--out archivo.csv|archivo.xlsx` la escribe en un archivo (`--force` para reemplazarlo).
+  Un proceso cuyo modelo no se puede leer se nombra por stderr con el motivo y el comando sale con
+  `1`; las filas de los demás procesos se imprimen igual. `--json` imprime
+  `{ file, columns, rows, unreadable }`.
+
+Los motivos (`unknown-id`, `no-reference`, `revision`…) son los del motor y sus mensajes están en
+inglés; `--locale es` traduce el resto de la salida. Un agente obtiene los datos de la tabla de
+elementos por proceso con `get_process_outline`, `get_raci_matrix` y `find_usages`; no hay tool MCP
+para ella.
+
+```bash
+npx lila --lang es catalog export examples/pedido.lila --out catalogo.xlsx
+```
+Código de salida: `0`.
+
+```text
+Catálogo: /…/catalogo.xlsx
+tipos desconocidos: 0; archivos excluidos: 0
+```
+
+```bash
+npx lila process elements examples/pedido.lila
+```
+Código de salida: `0`.
+
+En un repositorio propio (`hotel.lila`, sintético): una hoja donde el rol Auditor recibe una unidad
+y el Billing clerk una unidad que no existe. El simulacro no escribe nada; la importación aplica la
+primera fila, rechaza la segunda y sale con `1`:
+
+```text
+npx lila --lang es catalog import hotel.lila roles.csv --type role --dry-run
+update role/role-h8ad7t0r3x5q unitRef
+roles fila 3 columna unitRef: no-reference: the unitRef reference "unit-h0n0n3x1st00" matches no unit object in the catalog.
+Simulacro: 0 por crear, 1 por actualizar, 0 sin cambios, 1 rechazada. No se escribió nada.
+
+npx lila --lang es catalog import hotel.lila roles.csv --type role
+update role/role-h8ad7t0r3x5q unitRef
+roles fila 3 columna unitRef: no-reference: the unitRef reference "unit-h0n0n3x1st00" matches no unit object in the catalog.
+Se aplicó 1 fila en /…/hotel.lila, 1 rechazada.
+```
+
 ## `mcp`
 
 Arranca el servidor MCP (`@lila-modeler/mcp`) por stdio, para que lo lance un cliente MCP, no algo que se
@@ -715,7 +787,7 @@ Código de salida: `0`.
 | Código | Significado |
 | --- | --- |
 | `0` | El comando corrió; `validate` puede haber impreso avisos igual. |
-| `1` | Error de uso, comando desconocido, un error de validación del modelo o del escenario, un esquema con problemas o un proceso que ya existe (`process create`), una edición rechazada (`process edit`), un escenario cuyo `model` no coincide con el archivo dado, un `.lila` que no se puede abrir o cuyo proceso o escenario no se encuentra, una exportación sin corrida o sobre un archivo existente, un rechazo del catálogo (`E-OBJETO-EN-USO`, `E-REVISION`, un id desconocido o campos inválidos), o un error no capturado del comando (mensaje por stderr). |
+| `1` | Error de uso, comando desconocido, un error de validación del modelo o del escenario, un esquema con problemas o un proceso que ya existe (`process create`), una edición rechazada (`process edit`), un escenario cuyo `model` no coincide con el archivo dado, un `.lila` que no se puede abrir o cuyo proceso o escenario no se encuentra, una exportación sin corrida o sobre un archivo existente, un rechazo del catálogo (`E-OBJETO-EN-USO`, `E-REVISION`, un id desconocido o campos inválidos), un `catalog import` con una fila rechazada (las demás filas se aplican igual), un `process elements` con un proceso que no pudo leer, o un error no capturado del comando (mensaje por stderr). |
 
 ## Para agentes
 
