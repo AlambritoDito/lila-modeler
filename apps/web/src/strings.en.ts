@@ -1748,6 +1748,8 @@ export const en = {
     /** RM-04 § 10.1 and § 9.1: an archive past the ZIP limits, and two names a folder would merge. */
     errorLimiteArchivo:
       'This project would be too large for a .lila file (2 GiB and 65,535 entries at most); nothing was written. Saving it as a folder has no such limit.',
+    /** RM-02 § 2.1: a map whose file would pass 2 MiB even written compactly. */
+    errorLimiteMapa: 'A map of this project would be larger than 2 MiB, the most a map file may hold; nothing was written. Remove nodes or text from the map, then save again.',
     errorNombreDuplicado:
       'The copy to a folder was not written: two entries would be the same file on many systems (they differ only in letter case or Unicode form). Rename or remove one of them in the source, then save again.',
   },

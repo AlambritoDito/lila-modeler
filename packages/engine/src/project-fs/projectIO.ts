@@ -56,14 +56,14 @@ import {
   processesOf,
   ProjectFormatError,
   readCatalogObject,
-  readMap,
+  mapFileBytes,
+  readMapBytes,
   readRepositoryManifest,
   repeatedCatalogIds,
   repositoryManifestOf,
   sameCatalogObject,
   sameCatalogObjectBytes,
   sameMapBytes,
-  serializeMap,
   survivorOf,
   version3ManifestOf,
   withProcesses,
@@ -709,10 +709,11 @@ async function readMaps(dir: string, problems: ProjectProblem[], bytes: Map<stri
       continue;
     }
     await rememberSnapshot(path);
-    const read = readMap(name.slice(0, -JSON_SUFFIX.length), raw.toString('utf8'));
+    const held = asBytes(raw);
+    const read = readMapBytes(name.slice(0, -JSON_SUFFIX.length), held);
     if ('map' in read) {
       maps.push(read.map);
-      bytes.set(file, asBytes(raw));
+      bytes.set(file, held);
       noteCatalogObjectFile(path, true);
     } else {
       noteCatalogObjectFile(path, false);
@@ -2248,13 +2249,16 @@ async function mapChanges(
     kept.add(dest);
     await assertDirUsable(mapsDir);
     creatable.add(mapsDir);
-    const read = originals?.get(entry);
-    const original = read !== undefined && sameMapBytes(read, map) ? read : undefined;
-    if (await isRegularFile(dest)) {
-      const current = await readFile(dest);
-      if (original !== undefined ? current.equals(original) : sameMapBytes(asBytes(current), map)) continue;
+    // A file that already holds the map, however formatted, is left alone.
+    if ((await isRegularFile(dest)) && sameMapBytes(asBytes(await readFile(dest)), map)) continue;
+    try {
+      // The bytes it was read from when they hold it, else canonical.
+      writes.push({ dest, content: mapFileBytes(map, originals?.get(entry)) });
+    } catch (error) {
+      // Too large even compact (RM-02 § 2.1): refused before anything is written.
+      if ((error as { code?: unknown }).code === 'LILA-MAP-LIMIT') throw new ProjectIOError('E-MAPA-LIMITE', (error as Error).message);
+      throw error;
     }
-    writes.push({ dest, content: original ?? serializeMap(map) });
   }
   const removals: PendingWrite[] = [];
   if (await isSymlink(mapsDir)) return { writes, removals, kept };

@@ -37,7 +37,9 @@ export type ProjectErrorCode =
   /** An archive at or past the limits of RM-04 § 10.1 (2 GiB, 65,535 entries): refused before writing. */
   | 'LILA-ARCHIVE-LIMIT'
   /** Two entry names a copy into a folder would write as the same file (RM-04 § 9.1). */
-  | 'LILA-NAME-CLASH';
+  | 'LILA-NAME-CLASH'
+  /** A map whose file would be larger than RM-02's 2 MiB even written compactly: refused before writing. */
+  | 'LILA-MAP-LIMIT';
 
 export class ProjectFormatError extends Error {
   constructor(

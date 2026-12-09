@@ -1757,6 +1757,20 @@ describe('maps/ in a folder (RM-02 §§ 2.5, 4; #775)', () => {
     expect(await bytesOf(root, BACK_OFFICE_MAP_ENTRY)).toBe(sha(BACK_OFFICE_MAP));
   });
 
+  it('a map too large even compact is refused before anything is written (RM-02 § 2.1)', async () => {
+    const root = await unzipTo(hotelWithMaps());
+    const { document } = await readProjectFolder(root);
+    const hotel = document.maps!.find((m) => m.id === 'map-h0t3lm4pr00t')!;
+    const before = await bytesOf(root, 'lila-project.json');
+    const renamed = { ...document.maps!.find((m) => m.id === 'map-b4ck0ff1c3x9')!, name: 'Renamed' };
+    const error = (await captureError(() => writeProjectFolder(root, withMaps(document, [renamed, { ...hotel, description: 'd'.repeat(2_097_152) }])))) as ProjectIOError;
+    expect(error.code).toBe('E-MAPA-LIMITE');
+    expect(error.message).toMatch(/^maps\/map-h0t3lm4pr00t\.json would be larger than 2097152 bytes/);
+    expect(await bytesOf(root, HOTEL_MAP_ENTRY)).toBe(sha(HOTEL_MAP));
+    expect(await bytesOf(root, BACK_OFFICE_MAP_ENTRY)).toBe(sha(BACK_OFFICE_MAP));
+    expect(await bytesOf(root, 'lila-project.json')).toBe(before);
+  });
+
   it('a version 3 repository without maps gains no maps/ folder', async () => {
     const root = await unzipTo(encodeLila(hotelRepository()));
     expect((await readProjectFolder(root)).document.formatVersion).toBe(3);

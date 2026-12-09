@@ -15,8 +15,20 @@
  * member and a faulty item (§ 4) are kept as source text and written back by re-indenting that
  * text token by token (`reindent`): their members keep their order at every depth, and a value
  * nested deeper than `JSON.stringify` can recurse is still carried and written.
+ *
+ * **Size.** No writer emits a map file its reader would refuse (§ 2.1): `serializeMap` writes the
+ * two-space layout of § 2.5 when it fits in `MAP_FILE_BYTES`, else the same members in the same
+ * order without insignificant whitespace (compact: no indentation, no final newline), and when even that
+ * does not fit it throws `LILA-MAP-LIMIT` naming the map, before anything is written. Its work is
+ * bounded: a layout stops as soon as its output passes the bound.
+ *
+ * **Unchanged maps cost nothing.** A map read from bytes (`readMapBytes`) or written to bytes
+ * (`mapFileBytes`) is remembered with them, by identity (`WeakMap`): saving that same object again
+ * returns those bytes without parsing or printing. A copy of it (across IPC, from storage) is
+ * compared with the map its original bytes hold, parsed once per bytes object.
  */
 import { isCatalogId, newCatalogId } from './catalog.js';
+import { ProjectFormatError } from './document.js';
 import type { ProjectDocument } from './types.js';
 import { asVersion3 } from './upgrade.js';
 
@@ -473,9 +485,31 @@ function utf8Length(text: string, limit: number): number {
  * does not exclude the map: the item is kept in place as a `MapFaultyItem`.
  */
 export function readMap(id: string, text: string): { readonly map: MapDocument } | { readonly problem: string } {
+  return readSized(id, text, () => utf8Length(text, MAP_FILE_BYTES));
+}
+
+const decoder = new TextDecoder();
+const encoder = new TextEncoder();
+/** The map each bytes object holds (`null`: none), as read or written by this process. */
+const heldBy = new WeakMap<Uint8Array, MapDocument | null>();
+/** The bytes each map object was read from or written as. */
+const bytesOf = new WeakMap<MapDocument, Uint8Array>();
+
+/**
+ * `readMap` of the file's bytes: the size of § 8.1 is the file's size, whatever its encoding. A map
+ * read is remembered with `bytes` (see "Unchanged maps cost nothing").
+ */
+export function readMapBytes(id: string, bytes: Uint8Array): { readonly map: MapDocument } | { readonly problem: string } {
+  const read = readSized(id, bytes.length > MAP_FILE_BYTES ? '' : decoder.decode(bytes), () => bytes.length);
+  heldBy.set(bytes, 'map' in read ? read.map : null);
+  if ('map' in read) bytesOf.set(read.map, bytes);
+  return read;
+}
+
+function readSized(id: string, text: string, size: () => number): { readonly map: MapDocument } | { readonly problem: string } {
   const excluded = (why: string): { readonly problem: string } => ({ problem: `${why} Not loaded; kept as is.` });
   if (!isCatalogId(id)) return excluded('the file name is not a map id (a-z, 0-9, -).');
-  if (utf8Length(text, MAP_FILE_BYTES) > MAP_FILE_BYTES) return excluded(`larger than ${MAP_FILE_BYTES} bytes.`);
+  if (size() > MAP_FILE_BYTES) return excluded(`larger than ${MAP_FILE_BYTES} bytes.`);
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);
@@ -527,70 +561,79 @@ export function readMap(id: string, text: string): { readonly map: MapDocument }
 
 // -- The canonical writer (§ 2.5) ----------------------------------------------------------------
 
-const pad = (n: number): string => ' '.repeat(n);
+/** The layout being written: two-space (§ 2.5) or compact. */
+let compact = false;
+/** Characters the layout may still emit: past it the output is surely over `MAP_FILE_BYTES`. */
+let room = 0;
+const OVER = new Error('over the map file bound');
+
+function emit(text: string): string {
+  room -= text.length;
+  if (room < 0) throw OVER;
+  return text;
+}
+
+const newline = (indent: number): string => (compact ? '' : `\n${' '.repeat(indent)}`);
+const colon = (): string => (compact ? ':' : ': ');
 
 /** A known field's value (a string or a number) as `JSON.stringify` writes it. */
-const value = (v: unknown): Printer => () => JSON.stringify(v);
+const value = (v: unknown): Printer => () => emit(JSON.stringify(v));
 
 type Printer = (indent: number) => string;
 
 function object(entries: readonly (readonly [string, Printer])[], indent: number): string {
-  if (entries.length === 0) return '{}';
-  const inner = indent + 2;
-  return `{\n${entries.map(([name, print]) => `${pad(inner)}${JSON.stringify(name)}: ${print(inner)}`).join(',\n')}\n${pad(indent)}}`;
+  if (entries.length === 0) return emit('{}');
+  let out = emit('{');
+  entries.forEach(([name, print], k) => {
+    out += emit(`${k > 0 ? ',' : ''}${newline(indent + 2)}${JSON.stringify(name)}${colon()}`) + print(indent + 2);
+  });
+  return out + emit(`${newline(indent)}}`);
 }
 
 function array(items: readonly Printer[], indent: number): string {
-  if (items.length === 0) return '[]';
-  const inner = indent + 2;
-  return `[\n${items.map((print) => `${pad(inner)}${print(inner)}`).join(',\n')}\n${pad(indent)}]`;
+  if (items.length === 0) return emit('[]');
+  let out = emit('[');
+  items.forEach((print, k) => {
+    out += emit(`${k > 0 ? ',' : ''}${newline(indent + 2)}`) + print(indent + 2);
+  });
+  return out + emit(`${newline(indent)}]`);
 }
 
 /**
- * Containers nested deeper than this in a file are written on one line: the two-space layout of a
- * value nested a million deep (2 MiB of `[`) would be about a terabyte. Real maps nest five deep.
- */
-const LAID_OUT_DEPTH = 32;
-
-/**
- * `source`, valid JSON, re-indented as `JSON.stringify(…, null, 2)` would lay it out at `indent`,
- * token by token: members keep their order and every string and number its exact text. Iterative;
- * containers past `LAID_OUT_DEPTH` (counted from the file's root, which is at `indent / 2`) are
- * written without whitespace.
+ * `source`, valid JSON, laid out as `JSON.stringify(…, null, 2)` would at `indent` (or compactly),
+ * token by token: members keep their order and every string and number its exact text. Iterative,
+ * and bounded by `room`.
  */
 function reindent(source: string, indent: number): string {
+  if (compact) return emit(withoutSpace(source));
   const parts: string[] = [];
   let depth = 0;
-  const flat = (): boolean => indent / 2 + depth > LAID_OUT_DEPTH;
-  const newline = (): string => (flat() ? '' : `\n${pad(indent + 2 * depth)}`);
   let i = skipSpace(source, 0);
   while (i < source.length) {
     const c = source[i] as string;
     if (c === '{' || c === '[') {
       const next = skipSpace(source, i + 1);
       if (source[next] === (c === '{' ? '}' : ']')) {
-        parts.push(c === '{' ? '{}' : '[]');
+        parts.push(emit(c === '{' ? '{}' : '[]'));
         i = next + 1;
       } else {
         depth++;
-        parts.push(c + newline());
+        parts.push(emit(c + newline(indent + 2 * depth)));
         i = next;
       }
     } else if (c === '}' || c === ']') {
-      // A container whose content was written flat closes flat too.
-      const inner = flat();
       depth--;
-      parts.push(inner ? c : `${newline()}${c}`);
+      parts.push(emit(newline(indent + 2 * depth) + c));
       i++;
     } else if (c === ',') {
-      parts.push(`,${newline()}`);
+      parts.push(emit(`,${newline(indent + 2 * depth)}`));
       i = skipSpace(source, i + 1);
     } else if (c === ':') {
-      parts.push(flat() ? ':' : ': ');
+      parts.push(emit(colon()));
       i = skipSpace(source, i + 1);
     } else {
       const end = skipValue(source, i);
-      parts.push(source.slice(i, end));
+      parts.push(emit(source.slice(i, end)));
       i = end;
     }
     i = skipSpace(source, i);
@@ -598,9 +641,28 @@ function reindent(source: string, indent: number): string {
   return parts.join('');
 }
 
+/** `source`, valid JSON, without its insignificant whitespace: one pass, no tokens. */
+function withoutSpace(source: string): string {
+  let out = '';
+  let from = 0;
+  let inString = false;
+  for (let i = 0; i < source.length; i++) {
+    const c = source.charCodeAt(i);
+    if (inString) {
+      if (c === 0x5c) i++;
+      else if (c === 0x22) inString = false;
+    } else if (c === 0x22) inString = true;
+    else if (c === 0x20 || c === 0x0a || c === 0x0d || c === 0x09) {
+      out += source.slice(from, i);
+      from = i + 1;
+    }
+  }
+  return out + source.slice(from);
+}
+
 const json = (text: string): Printer => (indent) => reindent(text, indent);
-const coordinate = (v: number): Printer => () => JSON.stringify(Math.round(v) + 0);
-const size = (v: number): Printer => () => JSON.stringify(Math.max(1, Math.round(v)));
+const coordinate = (v: number): Printer => () => emit(JSON.stringify(Math.round(v) + 0));
+const size = (v: number): Printer => () => emit(JSON.stringify(Math.max(1, Math.round(v))));
 
 /** The members of an object: the known ones in table order (from `own`, or else from `fields`), then the other `fields` in order. */
 function entriesOf(known: readonly string[], own: (name: string) => Printer | undefined, fields: MapFields | undefined): [string, Printer][] {
@@ -654,20 +716,86 @@ function printItem<T extends MapNode | MapLink>(print: (item: T) => Printer): (i
   return (item) => (isFaultyMapItem(item) ? (indent) => reindent(item.source, indent) : print(item));
 }
 
-/**
- * The text a writer puts in `maps/<id>.json` for `map` (RM-02 § 2.5): two-space JSON with a final
- * newline, the known fields first in table order, the unknown ones after them in their order,
- * every coordinate rounded with `Math.round` (a size that would round to 0 is 1), and each faulty
- * item written back as it was read.
- */
-export function serializeMap(map: MapDocument): string {
+function printMap(map: MapDocument): string {
   const text = object(entriesOf(MAP_FIELDS, (name) => {
     if (name === 'nodes') return (indent) => array(map.nodes.map(printItem(printNode)), indent);
     if (name === 'links') return (indent) => array(map.links.map(printItem(printLink)), indent);
     const v = (map as unknown as Record<string, unknown>)[name];
     return v === undefined || !Object.hasOwn(map, name) ? undefined : value(v);
   }, map.unknownFields), 0);
-  return `${text}\n`;
+  return compact ? text : text + emit('\n');
+}
+
+/**
+ * The text a writer puts in `maps/<id>.json` for `map` (RM-02 § 2.5): two-space JSON with a final
+ * newline, the known fields first in table order, the unknown ones after them in their order,
+ * every coordinate rounded with `Math.round` (a size that would round to 0 is 1), and each faulty
+ * item written back as it was read. When that layout would pass `MAP_FILE_BYTES`, the same members
+ * in the same order without any insignificant whitespace, final newline included (§ 2.1: a writer never produces a file its reader refuses);
+ * when even that would, `ProjectFormatError` `LILA-MAP-LIMIT`.
+ */
+export function serializeMap(map: MapDocument): string {
+  for (const flat of [false, true]) {
+    compact = flat;
+    room = MAP_FILE_BYTES;
+    try {
+      const text = printMap(map);
+      if (utf8Length(text, MAP_FILE_BYTES) <= MAP_FILE_BYTES) return text;
+    } catch (error) {
+      if (error !== OVER) throw error;
+    } finally {
+      compact = false;
+    }
+  }
+  throw new ProjectFormatError(
+    'LILA-MAP-LIMIT',
+    `maps/${map.id}.json would be larger than ${MAP_FILE_BYTES} bytes even written compactly (RM-02 § 2.1); nothing was written.`,
+  );
+}
+
+/** Equal values: plain data, any member order. Maps nest a few levels (unknown values are text). */
+function same(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null || Array.isArray(a) !== Array.isArray(b)) return false;
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length && keys.every((k) => Object.hasOwn(b, k) && same((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]));
+}
+
+function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
+}
+
+/**
+ * `true` when `original`, the bytes a map file holds, holds `map` (RM-02 § 2.5: an unchanged map is
+ * written with its bytes). Cheap for the map read from or written as those bytes; otherwise
+ * `original` is parsed once (remembered) and compared member by member.
+ */
+export function sameMapBytes(original: Uint8Array, map: MapDocument): boolean {
+  const own = bytesOf.get(map);
+  if (own !== undefined && sameBytes(own, original)) return true;
+  let held = heldBy.get(original);
+  if (held === undefined) {
+    const read = readMapBytes(map.id, original);
+    held = 'map' in read ? read.map : null;
+  }
+  return held === map || (held !== null && same(held, map));
+}
+
+/**
+ * The bytes to write for `map`: the bytes it was read from or last written as, or `original`,
+ * when they hold it; else `serializeMap` (which may throw `LILA-MAP-LIMIT`), remembered.
+ */
+export function mapFileBytes(map: MapDocument, original?: Uint8Array): Uint8Array {
+  const own = bytesOf.get(map);
+  if (own !== undefined) return own;
+  if (original !== undefined && sameMapBytes(original, map)) return original;
+  const bytes = encoder.encode(serializeMap(map));
+  heldBy.set(bytes, map);
+  bytesOf.set(map, bytes);
+  return bytes;
 }
 
 /** Map order (RM-02 § 1.1 lists by name; the document holds them by id). */

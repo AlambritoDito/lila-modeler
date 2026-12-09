@@ -30,6 +30,7 @@ const MENSAJES: Record<ProjectErrorCode, (S: ReturnType<typeof strings>) => stri
   'LILA-ENTRY-PATH': (S) => S.proyecto.errorEntrada,
   'LILA-ARCHIVE-LIMIT': (S) => S.proyecto.errorLimiteArchivo,
   'LILA-NAME-CLASH': (S) => S.proyecto.errorNombreDuplicado,
+  'LILA-MAP-LIMIT': (S) => S.proyecto.errorLimiteMapa,
 };
 
 /**

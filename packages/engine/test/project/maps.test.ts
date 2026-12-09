@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-import { strToU8, unzipSync, zipSync } from 'fflate';
+import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -16,13 +16,16 @@ import {
   encodeLila,
   formatVersionOf,
   isFaultyMapItem,
+  MAP_FILE_BYTES,
   MAP_LINKS,
   MAP_NODES,
   lilaEntryNames,
   MAP_PALETTE,
   newMapId,
   newMapItemId,
+  mapFileBytes,
   readMap,
+  readMapBytes,
   serializeMap,
   withMaps,
   type MapDocument,
@@ -347,11 +350,14 @@ describe('the archive (RM-02 §§ 2.5, 9, 10)', () => {
     expect(Object.keys(after).filter((n) => after[n] !== before[n])).toEqual([HOTEL_MAP_ENTRY]);
   });
 
-  it('without the bytes it was read from, an unchanged map is written canonically (the nocatalog case needs them)', () => {
+  it('without the bytes it was read from, a copy of an unchanged map is written canonically; the object read keeps them', () => {
     const { document } = decodeLilaArchive(hotelWithMaps('nocatalog'));
-    const entries = hashes(encodeLila(document, null));
-    expect(entries[BACK_OFFICE_MAP_ENTRY]).toBe(BACK_OFFICE_CANONICAL_SHA);
-    expect(entries[HOTEL_MAP_ENTRY]).toBe(HOTEL_SHA);
+    // A copy (IPC, storage) has lost them: the nocatalog case of the web app needs `preserved`.
+    const copied = hashes(encodeLila(structuredClone(document), null));
+    expect(copied[BACK_OFFICE_MAP_ENTRY]).toBe(BACK_OFFICE_CANONICAL_SHA);
+    expect(copied[HOTEL_MAP_ENTRY]).toBe(HOTEL_SHA);
+    // The very map objects read are remembered with their bytes.
+    expect(hashes(encodeLila(document, null))[BACK_OFFICE_MAP_ENTRY]).toBe(BACK_OFFICE_SHA);
   });
 
   it('the broken variant: one problem, three maps, the newer map kept byte for byte', () => {
@@ -466,7 +472,7 @@ describe('bounds (RM-02 § 3): every call finishes well within 5 s, without recu
     expect(performance.now() - start).toBeLessThan(5000);
   });
 
-  it('an unknown field nested a million deep is kept and written (flat past the laid-out depth), as a fixed point', () => {
+  it('an unknown field nested a million deep is kept and written (compactly: the layout would pass the bound), as a fixed point', () => {
     const deep = `${head}"nodes":[],"links":[],"x":${'['.repeat(1_000_000)}${']'.repeat(1_000_000)}}`;
     const start = performance.now();
     const read = readMap('map-a', deep);
@@ -486,5 +492,97 @@ describe('bounds (RM-02 § 3): every call finishes well within 5 s, without recu
     expect(isFaultyMapItem(read.map.nodes[0])).toBe(true);
     expect(serializeMap(read.map).length).toBeLessThan(2 * deep.length);
     expect(performance.now() - start).toBeLessThan(5000);
+  });
+});
+
+describe('no writer emits a map its reader refuses (RM-02 § 2.1, QA of #847)', () => {
+  const LIMIT = MAP_FILE_BYTES;
+  const archiveWith = (entries: Record<string, string>): Uint8Array => {
+    const files = { ...unzipSync(encodeLila(hotelRepository())) };
+    for (const [name, text] of Object.entries(entries)) files[name] = strToU8(text);
+    return zipSync(files);
+  };
+  /** A compact map of 2,000 nodes and 4,000 links, padded with a description to `bytes`. */
+  function compactMap(id: string, bytes: number): string {
+    const nodes = Array.from({ length: MAP_NODES }, (_, i) => ({ id: `node-${String(i).padStart(12, '0')}`, kind: 'process', name: 'n', x: (i % 50) * 200, y: Math.floor(i / 50) * 100, width: 160, height: 60 }));
+    const links = Array.from({ length: MAP_LINKS }, (_, i) => ({ id: `link-${String(i).padStart(12, '0')}`, kind: 'flow', from: nodes[i % MAP_NODES]!.id, to: nodes[(i + 1) % MAP_NODES]!.id }));
+    const base = JSON.stringify({ formatVersion: 1, id, name: 'Big', description: '', revision: 1, nodes, links });
+    return base.replace('"description":""', `"description":"${'d'.repeat(bytes - base.length)}"`);
+  }
+  /** A map whose unknown field nests 30 deep around short items, `bytes` long. */
+  function nestedMap(id: string, bytes: number): string {
+    const head = `{"formatVersion":1,"id":"${id}","name":"M","revision":1,"nodes":[],"links":[],"x-big":`;
+    const items = Math.floor((bytes - head.length - 61) / 2);
+    return `${head}${'['.repeat(30)}${Array(items).fill('1').join(',')}${']'.repeat(30)}}`;
+  }
+
+  it('a compact 2,000,000-byte map, renamed and saved, is written within the bound and loads again', () => {
+    const text = compactMap('map-b1gc0mp4ct001', 2_000_000);
+    expect(text.length).toBe(2_000_000);
+    const read = decodeLilaArchive(archiveWith({ 'maps/map-b1gc0mp4ct001.json': text }));
+    const map = read.document.maps![0]!;
+    const saved = encodeLila(withMaps(read.document, [{ ...map, name: 'Big renamed', revision: 2 }]), read.preserved);
+    const written = unzipSync(saved)['maps/map-b1gc0mp4ct001.json']!;
+    expect(written.length).toBeLessThanOrEqual(LIMIT);
+    const again = decodeLilaArchive(saved);
+    expect(again.document.problems).toBeUndefined();
+    expect(again.document.maps?.[0]?.name).toBe('Big renamed');
+  });
+
+  it('a 2 MiB map nesting short items 30 deep: edited and saved, it is written compactly and loads again, fast', () => {
+    const text = nestedMap('map-n3st3d000001', LIMIT - 100);
+    const read = decodeLilaArchive(archiveWith({ 'maps/map-n3st3d000001.json': text }));
+    const map = read.document.maps![0]!;
+    const start = performance.now();
+    const saved = encodeLila(withMaps(read.document, [{ ...map, name: 'Nested' }]), read.preserved);
+    expect(performance.now() - start).toBeLessThan(2000);
+    const written = strFromU8(unzipSync(saved)['maps/map-n3st3d000001.json']!);
+    expect(written.length).toBeLessThanOrEqual(LIMIT);
+    expect(written.includes('\n')).toBe(false); // Compact: the two-space layout would be ~30 times larger.
+    expect(decodeLilaArchive(saved).document.maps?.[0]?.name).toBe('Nested');
+  });
+
+  it('an unchanged map whose bytes were lost (a copy, no preserved) survives a save and a reopen', () => {
+    const text = compactMap('map-b1gc0mp4ct001', LIMIT);
+    const read = decodeLilaArchive(archiveWith({ 'maps/map-b1gc0mp4ct001.json': text }));
+    const saved = encodeLila(structuredClone(read.document), null);
+    expect(unzipSync(saved)['maps/map-b1gc0mp4ct001.json']!.length).toBeLessThanOrEqual(LIMIT);
+    const again = decodeLilaArchive(saved);
+    expect(again.document.problems).toBeUndefined();
+    expect(again.document.maps).toHaveLength(1);
+  });
+
+  it('a map too large even compact is refused with LILA-MAP-LIMIT naming it, and nothing is written', () => {
+    const { document } = decodeLilaArchive(hotelWithMaps());
+    const hotel = document.maps!.find((m) => m.id === 'map-h0t3lm4pr00t')!;
+    const huge = withMaps(document, [{ ...hotel, description: 'd'.repeat(LIMIT) }]);
+    expect(() => serializeMap(huge.maps![0]!)).toThrow(/^maps\/map-h0t3lm4pr00t\.json would be larger than 2097152 bytes/);
+    try {
+      encodeLila(huge);
+      expect.unreachable();
+    } catch (error) {
+      expect((error as { code?: string }).code).toBe('LILA-MAP-LIMIT');
+    }
+  });
+
+  it('the size of § 8.1 is the size of the file in bytes: a 2 MiB file with invalid UTF-8 is not "larger than"', () => {
+    const text = compactMap('map-b1gc0mp4ct001', LIMIT - 10);
+    const bytes = strToU8(text);
+    // Invalid UTF-8 bytes inside the description: decoded, each becomes U+FFFD (3 bytes).
+    const at = text.indexOf('ddd');
+    bytes.set([0xff, 0xff, 0xff, 0xff], at);
+    const read = readMapBytes('map-b1gc0mp4ct001', bytes);
+    expect('map' in read).toBe(true);
+    expect(readMapBytes('map-b1gc0mp4ct001', new Uint8Array(LIMIT + 1))).toEqual({ problem: 'larger than 2097152 bytes. Not loaded; kept as is.' });
+  });
+
+  it('an unchanged save is cheap: the maps read are written with their bytes without parsing or printing', () => {
+    const entries: Record<string, string> = {};
+    for (let i = 0; i < 20; i++) entries[`maps/map-n3st3d${String(i).padStart(6, '0')}.json`] = nestedMap(`map-n3st3d${String(i).padStart(6, '0')}`, LIMIT);
+    const read = decodeLilaArchive(archiveWith(entries));
+    expect(read.document.maps).toHaveLength(20);
+    const start = performance.now();
+    for (const map of read.document.maps!) expect(mapFileBytes(map, read.preserved.objects[`maps/${map.id}.json`])).toBe(read.preserved.objects[`maps/${map.id}.json`]);
+    expect(performance.now() - start).toBeLessThan(50);
   });
 });

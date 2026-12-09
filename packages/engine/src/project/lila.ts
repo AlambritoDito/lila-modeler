@@ -56,7 +56,7 @@ import {
   type CatalogObject,
 } from './catalog.js';
 import { ProjectFormatError, isPlainObject, isRevision, readProjectDocument, runProblem } from './document.js';
-import { compareMaps, readMap, serializeMap, type MapDocument } from './maps.js';
+import { compareMaps, mapFileBytes, readMapBytes, type MapDocument } from './maps.js';
 import { isProcessSlug, processesOf, withProcesses } from './repository.js';
 import type { ProcessDocument, ProjectDocument, ProjectProblem, ScenarioDocument, StoredRun } from './types.js';
 import { asVersion3, formatVersionOf } from './upgrade.js';
@@ -244,7 +244,7 @@ function readOtherEntry(name: string, raw: Uint8Array, extras: Extras): void {
   const map = MAP_ENTRY.exec(name);
   if (map !== null) {
     extras.version3 = true;
-    const read = readMap(map[1] as string, strFromU8(raw));
+    const read = readMapBytes(map[1] as string, raw);
     if ('map' in read) {
       extras.maps.push(read.map);
       extras.objects[name] = raw;
@@ -440,9 +440,7 @@ export function encodeLila(document: ProjectDocument, preserved: LilaPreserved |
   const maps = new Map<string, Uint8Array>();
   for (const map of valid.maps ?? []) {
     const path = mapPath(map.id);
-    const text = serializeMap(map);
-    const original = preserved?.objects[path];
-    maps.set(path, original !== undefined && sameMapText(map.id, original, text) ? original : strToU8(text));
+    maps.set(path, mapFileBytes(map, preserved?.objects[path]));
   }
   const tail: [string, Uint8Array][] = [...maps];
   if (preserved !== null) {
@@ -680,20 +678,6 @@ function keptOrder(a: string, b: string): number {
   const aa = a.startsWith('attachments/') ? 0 : 1;
   const bb = b.startsWith('attachments/') ? 0 : 1;
   return aa !== bb ? aa - bb : a < b ? -1 : a > b ? 1 : 0;
-}
-
-/** `true` when `original`, the bytes map `id` was read from, holds the map whose canonical text is `text`. */
-function sameMapText(id: string, original: Uint8Array, text: string): boolean {
-  const read = readMap(id, strFromU8(original));
-  return 'map' in read && serializeMap(read.map) === text;
-}
-
-/**
- * `true` when `original`, the bytes a map was read from, holds `map`, however it was formatted: an
- * unchanged map is written with those bytes (RM-02 § 2.5). The predicate `encodeLila` uses.
- */
-export function sameMapBytes(original: Uint8Array, map: MapDocument): boolean {
-  return sameMapText(map.id, original, serializeMap(map));
 }
 
 /**
