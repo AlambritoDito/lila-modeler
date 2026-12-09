@@ -26,6 +26,25 @@ export {
   sameCatalogObject,
 } from './catalog.js';
 export type { CatalogAttribute, CatalogObject, KnownCatalogType } from './catalog.js';
+export {
+  compareMaps,
+  isFaultyMapItem,
+  isMapDocument,
+  MAP_COORDINATE,
+  MAP_FILE_BYTES,
+  MAP_LINKS,
+  MAP_NODES,
+  MAP_PALETTE,
+  newMapId,
+  newMapItemId,
+  mapFileBytes,
+  readMap,
+  readMapBytes,
+  sameMapBytes,
+  serializeMap,
+  withMaps,
+} from './maps.js';
+export type { MapColorToken, MapDocument, MapFaultyItem, MapFields, MapLink, MapNode, MapNodeKind, MapPaletteEntry, MapTarget, MapWaypoint } from './maps.js';
 export { asVersion3, formatVersionOf, upgradesToVersion3, withCatalog } from './upgrade.js';
 export { catalogKey, expectedTypeOf, REFERENCE_FIELDS, relationOf, usageIndex } from './usage.js';
 export type { CatalogUse, ObjectUse, ProcessUse, UnresolvedReference, UsageIndex } from './usage.js';

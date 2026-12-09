@@ -55,6 +55,10 @@ const CODES: Record<ProjectErrorCode, { readonly code: string; readonly message:
     message:
       'Este proyecto sería demasiado grande para un archivo .lila (2 GiB y 65 535 entradas como máximo); no se escribió nada. Guardarlo como carpeta no tiene ese límite.',
   },
+  'LILA-MAP-LIMIT': {
+    code: 'E-MAPA-LIMITE',
+    message: 'Un mapa del proyecto pasaría de 2 MiB, lo máximo que admite un archivo de mapa; no se escribió nada.',
+  },
   'LILA-NAME-CLASH': {
     code: 'E-NOMBRE-DUPLICADO',
     message:
@@ -98,7 +102,7 @@ export function asProjectIOError(error: unknown): never {
     const { code, message } = CODES[error.code];
     // An entry-path refusal names the entry and the reason (#725), a name clash the two names
     // (RM-04 § 9.1): the fixed text alone would not.
-    const named = error.code === 'LILA-ENTRY-PATH' || error.code === 'LILA-NAME-CLASH';
+    const named = error.code === 'LILA-ENTRY-PATH' || error.code === 'LILA-NAME-CLASH' || error.code === 'LILA-MAP-LIMIT';
     throw new ProjectIOError(code, named ? `${message} ${error.message}` : message);
   }
   throw error;

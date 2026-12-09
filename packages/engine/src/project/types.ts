@@ -12,6 +12,7 @@
  */
 import type { RunResult } from '../core/result.js';
 import type { CatalogObject } from './catalog.js';
+import type { MapDocument } from './maps.js';
 
 /** An editable scenario; its content may still be an invalid draft. */
 export type ScenarioDocument = Record<string, unknown>;
@@ -99,6 +100,12 @@ export interface ProjectDocument {
    * from a file always has it, empty or not.
    */
   readonly catalog?: readonly CatalogObject[];
+  /**
+   * The maps (RM-02), one per `maps/<id>.json`, sorted by id; absent when there are none. Excluded
+   * map files are not here: they stay kept entries beside the document. A non-empty list makes the
+   * document version 3.
+   */
+  readonly maps?: readonly MapDocument[];
   /** The version 3 manifest's `limits` (RM-01 § 1.2), as found; written back unchanged. */
   readonly limits?: unknown;
   /** Invalid files preserved by the adapter; visible when opening. */

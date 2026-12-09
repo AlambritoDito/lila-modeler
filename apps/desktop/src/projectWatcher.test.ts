@@ -218,6 +218,16 @@ describe('watchProject on a project folder (#539)', () => {
     expect(relevantProjectFile('diagrama.png')).toBe(false);
   });
 
+  it('counts the maps of a repository, one level deep (RM-02 § 1.1, #775)', () => {
+    expect(relevantProjectFile(join('maps', 'map-h0t3lm4pr00t.json'))).toBe(true);
+    expect(relevantProjectFile('maps\\map-h0t3lm4pr00t.json')).toBe(true);
+    expect(relevantProjectFile(join('maps', '.map-h0t3lm4pr00t.json.tmp'))).toBe(false);
+    expect(relevantProjectFile(join('maps', 'notes.txt'))).toBe(false);
+    expect(relevantProjectFile(join('maps', '.json'))).toBe(false);
+    expect(relevantProjectFile(join('maps', 'sub', 'x.json'))).toBe(false);
+    expect(relevantProjectFile(join('other', 'x.json'))).toBe(false);
+  });
+
   it('counts the catalog objects of a version 3 repository, not the litter beside them (#671)', () => {
     expect(relevantProjectFile(join('catalog', 'role', 'role-7k2m9q4x1pzd.json'))).toBe(true);
     expect(relevantProjectFile('catalog\\unit\\unit-b3r8w1c6k0qe.json')).toBe(true); // Windows separators.

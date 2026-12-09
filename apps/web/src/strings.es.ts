@@ -1708,6 +1708,7 @@ export const es: Strings = {
     /** RM-04 § 10.1 y § 9.1: un archivo más allá de los límites del ZIP, y dos nombres que una carpeta fundiría. */
     errorLimiteArchivo:
       'Este proyecto sería demasiado grande para un archivo .lila (2 GiB y 65 535 entradas como máximo); no se escribió nada. Guardarlo como carpeta no tiene ese límite.',
+    errorLimiteMapa: 'Un mapa de este proyecto pasaría de 2 MiB, lo máximo que admite un archivo de mapa; no se escribió nada. Quita nodos o texto del mapa y vuelve a guardar.',
     errorNombreDuplicado:
       'La copia a la carpeta no se escribió: dos entradas serían el mismo archivo en muchos sistemas (solo difieren en mayúsculas o en la forma Unicode). Cambia el nombre de una o quítala en el origen y vuelve a guardar.',
   },

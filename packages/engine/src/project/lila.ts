@@ -36,6 +36,10 @@
  * Version 3 (RM-01 § 1, ADR-032) is the version 2 layout plus one file per catalog object,
  * `catalog/<type>/<id>.json`, and a process id per process in the manifest. It is written when the
  * document needs it (`formatVersionOf`) and, once read or written, it stays.
+ *
+ * Maps (RM-02) are `maps/<id>.json`, one level deep: a valid one is loaded into `maps` and the bytes
+ * it was read from travel in `LilaPreserved.objects`, as a catalog object's do, so an unchanged map
+ * is written back with them; an excluded one is explained in `problems` and kept as an entry.
  */
 import { deflateSync, strFromU8, strToU8, unzipSync } from 'fflate';
 import { version as engineVersion } from '../version.js';
@@ -52,6 +56,7 @@ import {
   type CatalogObject,
 } from './catalog.js';
 import { ProjectFormatError, isPlainObject, isRevision, readProjectDocument, runProblem } from './document.js';
+import { compareMaps, mapFileBytes, readMapBytes, type MapDocument } from './maps.js';
 import { isProcessSlug, processesOf, withProcesses } from './repository.js';
 import type { ProcessDocument, ProjectDocument, ProjectProblem, ScenarioDocument, StoredRun } from './types.js';
 import { asVersion3, formatVersionOf } from './upgrade.js';
@@ -139,7 +144,10 @@ export interface LilaPreserved {
    * that could not be read (#725).
    */
   readonly entries: Readonly<Record<string, Uint8Array>>;
-  /** The bytes each catalog object was read from, by entry name: an unchanged object is written back with them. */
+  /**
+   * The bytes each catalog object and each map (`maps/<id>.json`, RM-02 § 2.5) was read from, by
+   * entry name: an unchanged object or map is written back with them.
+   */
   readonly objects: Readonly<Record<string, Uint8Array>>;
   /**
    * The slugs the manifest listed when the entries were read. A kept entry under
@@ -160,6 +168,14 @@ const RESERVED_DIRS = ['analysis/', 'attachments/', 'dashboards/', 'maps/', 'rec
 /** `catalog/<type>/<file>.json`, one level deep (RM-01 § 2.4). */
 const CATALOG_ENTRY = /^catalog\/([^/]+)\/([^/]+)\.json$/;
 
+/** `maps/<file>.json`, one level deep (RM-02 § 1.1). */
+const MAP_ENTRY = /^maps\/([^/]*)\.json$/;
+
+/** The entry of map `id`. */
+function mapPath(id: string): string {
+  return `maps/${id}.json`;
+}
+
 /** Operating-system litter and the writers' own leftovers: dropped without a report (RM-01 § 1.4). */
 export function isLitter(name: string): boolean {
   const segments = name.split('/');
@@ -178,6 +194,7 @@ export function isLitter(name: string): boolean {
 interface Extras {
   readonly problems: ProjectProblem[];
   readonly catalog: CatalogObject[];
+  readonly maps: MapDocument[];
   readonly entries: Record<string, Uint8Array>;
   readonly objects: Record<string, Uint8Array>;
   /** Slugs listed by the manifest (none in version 1): their `process.json` is a reserved name. */
@@ -193,6 +210,7 @@ function newExtras(manifests: readonly ProcessManifest[] = []): Extras {
   const extras: Extras = {
     problems: [],
     catalog: [],
+    maps: [],
     entries: Object.create(null) as Record<string, Uint8Array>,
     objects: Object.create(null) as Record<string, Uint8Array>,
     slugs: manifests.map((m) => m.slug),
@@ -219,6 +237,20 @@ function readOtherEntry(name: string, raw: Uint8Array, extras: Extras): void {
     } else {
       // Excluded and explained, never dropped: other objects may point at it (RM-01 § 2.4).
       extras.problems.push({ file: name, message: `${read.problem} Not loaded; kept as is.` });
+      extras.entries[name] = raw;
+    }
+    return;
+  }
+  const map = MAP_ENTRY.exec(name);
+  if (map !== null) {
+    extras.version3 = true;
+    const read = readMapBytes(map[1] as string, raw);
+    if ('map' in read) {
+      extras.maps.push(read.map);
+      extras.objects[name] = raw;
+    } else {
+      // Excluded and explained (RM-02 § 8.1), and kept byte for byte.
+      extras.problems.push({ file: name, message: read.problem });
       extras.entries[name] = raw;
     }
     return;
@@ -273,6 +305,11 @@ function finishCatalog(extras: Extras): CatalogObject[] {
   const catalog = [...extras.catalog].sort(compareCatalogObjects);
   extras.problems.push(...repeatedCatalogIds(catalog));
   return catalog;
+}
+
+/** The maps as read, sorted by id; with none, nothing to add to the document. */
+function mapsOf(extras: Extras): { maps?: MapDocument[] } {
+  return extras.maps.length > 0 ? { maps: [...extras.maps].sort(compareMaps) } : {};
 }
 
 /** `true` for a flat `<name>.scenario.json` at the root of the archive. */
@@ -398,13 +435,22 @@ export function encodeLila(document: ProjectDocument, preserved: LilaPreserved |
     }
   }
 
+  // Maps go with the kept entries, sorted by name with them (RM-02 § 2.5 "Archive order"): an
+  // untouched archive that holds maps is the same bytes as when they were kept entries.
+  const maps = new Map<string, Uint8Array>();
+  for (const map of valid.maps ?? []) {
+    const path = mapPath(map.id);
+    maps.set(path, mapFileBytes(map, preserved?.objects[path]));
+  }
+  const tail: [string, Uint8Array][] = [...maps];
   if (preserved !== null) {
-    const written = (name: string): boolean => Object.hasOwn(files, name);
+    const written = (name: string): boolean => Object.hasOwn(files, name) || maps.has(name);
     const placed = placeKeptEntries(Object.keys(preserved.entries), preserved, { version, slugs, survivor: survivorOf(valid, preserved) }, written);
-    for (const [name, source] of placed) {
-      // Attachments are stored, not compressed (RM-01 § 1.5): they usually are already.
-      put(name, preserved.entries[source] as Uint8Array, name.startsWith('attachments/') ? 0 : 6);
-    }
+    for (const [name, source] of placed) tail.push([name, preserved.entries[source] as Uint8Array]);
+  }
+  for (const [name, bytes] of tail.sort(([a], [b]) => keptOrder(a, b))) {
+    // Attachments are stored, not compressed (RM-01 § 1.5): they usually are already.
+    put(name, bytes, name.startsWith('attachments/') ? 0 : 6);
   }
   return zipWithinLimits(files);
 }
@@ -624,12 +670,14 @@ export function placeKeptEntries(
     if (written(target)) continue;
     placed.set(target, name);
   }
-  return [...placed]
-    .sort(([a], [b]) => {
-      const aa = a.startsWith('attachments/') ? 0 : 1;
-      const bb = b.startsWith('attachments/') ? 0 : 1;
-      return aa !== bb ? aa - bb : a < b ? -1 : a > b ? 1 : 0;
-    });
+  return [...placed].sort(([a], [b]) => keptOrder(a, b));
+}
+
+/** The order of the entries after the document's own (RM-01 § 1.5): attachments first, then by name. */
+function keptOrder(a: string, b: string): number {
+  const aa = a.startsWith('attachments/') ? 0 : 1;
+  const bb = b.startsWith('attachments/') ? 0 : 1;
+  return aa !== bb ? aa - bb : a < b ? -1 : a > b ? 1 : 0;
 }
 
 /**
@@ -874,7 +922,7 @@ export function decodeLilaArchive(bytes: Uint8Array): DecodedLila {
   };
   // A catalog object or a reserved name in a version 1 archive (added by hand or by another tool)
   // is loaded, and makes the document version 3 (RM-01 § 1.3): its next save writes it as one.
-  const read = extras.version3 ? asVersion3({ ...document, catalog }) : document;
+  const read = extras.version3 ? asVersion3({ ...document, catalog, ...mapsOf(extras) }) : document;
   return { document: readProjectDocument(read), preserved: preservedOf(extras) };
 }
 
@@ -1087,12 +1135,12 @@ function decodeRepository(parsed: Record<string, unknown>, entries: Record<strin
     scenarios: first.scenarios,
     scenarioRevisions: first.scenarioRevisions,
     runs: first.runs,
-    ...(version3 ? { formatVersion: 3 as const, catalog } : {}),
+    ...(version3 ? { formatVersion: 3 as const, catalog, ...mapsOf(extras) } : {}),
     ...(version3 && parsed.limits !== undefined ? { limits: parsed.limits } : {}),
     ...(problems.length > 0 ? { problems } : {}),
   };
   const read = withProcesses(base, processes, { repository: true });
   // A version 2 archive with a catalog object or a reserved name becomes version 3 (RM-01 § 1.3).
-  const document = !version3 && extras.version3 ? asVersion3({ ...read, catalog }) : read;
+  const document = !version3 && extras.version3 ? asVersion3({ ...read, catalog, ...mapsOf(extras) }) : read;
   return { document: readProjectDocument(document), preserved: preservedOf(extras) };
 }

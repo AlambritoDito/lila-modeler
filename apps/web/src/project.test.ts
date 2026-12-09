@@ -9,6 +9,7 @@ import { es } from './strings.es';
 import { prepareSimulation } from './simulationGate';
 import type { ProjectDocument } from './store/ProjectStore';
 import { setLocale } from './i18n';
+import { BACK_OFFICE_MAP, BACK_OFFICE_MAP_ENTRY, HOTEL_MAP_ENTRY, hotelWithMaps } from '../../../packages/engine/test/project/fixtures/maps-hotel.js';
 
 // This suite pins the Spanish translation. English is the app's base language since
 // LILA-210, so the locale is set here instead of depending on the machine's.
@@ -109,4 +110,14 @@ it('#818: a reload\'s read of the kept entries fills memory when it resolves, un
   expect(conservadasDe('leido')).toBeUndefined();
   await expect(conservadasListas('leido')).resolves.toEqual({ entries: [], objects: 0 });
   expect(encodeProject(doc)).toEqual(encodeLila(doc));
+});
+
+it('maps (RM-02, #775): open and save keep both map entries byte for byte, also without a catalog', () => {
+  for (const variant of [undefined, 'nocatalog'] as const) {
+    const before = unzipSync(hotelWithMaps(variant));
+    const after = unzipSync(encodeProject(readLila(hotelWithMaps(variant))));
+    expect(after[HOTEL_MAP_ENTRY], variant).toEqual(before[HOTEL_MAP_ENTRY]);
+    expect(after[BACK_OFFICE_MAP_ENTRY], variant).toEqual(before[BACK_OFFICE_MAP_ENTRY]);
+    expect(new TextDecoder().decode(after[BACK_OFFICE_MAP_ENTRY]), variant).toBe(BACK_OFFICE_MAP);
+  }
 });
