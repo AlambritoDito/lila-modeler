@@ -25,6 +25,8 @@ export function MapsMenu(props: {
   mapa: MapaListado | null;
   deshabilitado: boolean;
   onMapa?: ((id: string) => void) | undefined;
+  /** #796: «Open the map» (the first root map, RM-02 § 1.1), the first entry while there are maps. */
+  onAbrirElMapa?: (() => void) | undefined;
   /** A new value opens the list (File → Open map…). */
   pedirMapas?: number | undefined;
   /** #793: «New map…» with a name already trimmed and not empty; none without it. */
@@ -103,6 +105,10 @@ export function MapsMenu(props: {
         </button>
         {listaAbierta && (
           <div ref={lista} id="mapas-lista" role="menu" aria-label={S.mapas.boton} className="mapas-lista" onKeyDown={teclaLista}>
+            {props.mapas.length > 0 && props.onAbrirElMapa !== undefined && <>
+              <button type="button" role="menuitem" tabIndex={-1} onClick={() => { cerrarLista(true); props.onAbrirElMapa?.(); }}>{S.mapas.abrirElMapa}</button>
+              <hr role="separator" />
+            </>}
             {props.mapas.length === 0
               ? <button type="button" role="menuitem" tabIndex={-1} aria-disabled="true">{S.mapas.vacio}</button>
               : props.mapas.map((m) => (

@@ -5,12 +5,13 @@
  * engine's `processTree` computed here on its own. The shell's side (File menu, ⌘K, the live
  * canvas, the switch of process) is `App.tsx`'s `cambiarProceso`/`irAUso`, shared with the RACI view.
  */
-import { processesOf, processTree, withProcesses, type ProcessDocument, type ProcessTreeNode, type ProjectDocument } from '@lila-modeler/engine/project';
+import { processesOf, processTree, withProcesses, type MapUse, type ProcessDocument, type ProcessTreeNode, type ProjectDocument } from '@lila-modeler/engine/project';
 import { act, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setLocale } from './i18n';
 import { ProcessTree } from './ProcessTree';
+import { hotelWithMapsDocument } from './maps.fixture';
 import { hotelRepository } from './RaciView.fixture';
 import { en as T } from './strings.en';
 import { es as ES } from './strings.es';
@@ -30,6 +31,7 @@ interface Montado {
   abrir: ReturnType<typeof vi.fn<(slug: string) => void>>;
   ir: ReturnType<typeof vi.fn<(destino: { slug: string; element: string }) => void>>;
   cerrado: ReturnType<typeof vi.fn<() => void>>;
+  mapa: ReturnType<typeof vi.fn<(uso: MapUse) => void>>;
 }
 
 /** Mounts the dialog over `documento` with `enLienzo` on the canvas, and waits for the tree. */
@@ -41,15 +43,16 @@ async function montar(documento: ProjectDocument, enLienzo = 'check-in', antes?:
   const abrir = vi.fn<(slug: string) => void>();
   const ir = vi.fn<(destino: { slug: string; element: string }) => void>();
   const cerrado = vi.fn<() => void>();
+  const mapa = vi.fn<(uso: MapUse) => void>();
   function Arnes(): React.JSX.Element | null {
     const [abierto, setAbierto] = useState(true);
     if (!abierto) return null;
-    return <ProcessTree leer={async () => ({ documento, enLienzo })} onAbrir={abrir} onIr={ir} onCerrar={() => { cerrado(); setAbierto(false); }} />;
+    return <ProcessTree leer={async () => ({ documento, enLienzo })} onAbrir={abrir} onIr={ir} onMapa={mapa} onCerrar={() => { cerrado(); setAbierto(false); }} />;
   }
   await act(async () => { raiz.render(<Arnes />); });
   desmontar.push(() => { act(() => { raiz.unmount(); }); contenedor.remove(); });
   await vi.waitFor(() => { expect(document.querySelector('[role="tree"]')).not.toBeNull(); });
-  return { abrir, ir, cerrado };
+  return { abrir, ir, cerrado, mapa };
 }
 
 const dialogo = (): HTMLDialogElement | null => document.querySelector<HTMLDialogElement>('dialog.arbol-procesos');
@@ -264,4 +267,36 @@ describe('process tree (#735)', () => {
     expect(detalle()).toContain(A.rutasTruncadas);
     expect(rutas()).toHaveLength(100);
   }, 60_000);
+});
+
+describe('«On maps» under «Used in» (#796, RM-02 § 6)', () => {
+  const enMapas = (): string[] => [...document.querySelectorAll('.arbol-en-mapas li')].map((li) => li.textContent!);
+
+  it('Billing: the callers as before and, separately, the map nodes in mapIndex order; one opens that map at the node', async () => {
+    const m = await montar(hotelWithMapsDocument());
+    await elegir('Billing');
+    expect(rutas()).toEqual(['Check-in › Billing', 'Check-out › Billing']);
+    expect(enMapas()).toEqual(['Back office › Billing', 'Hotel › Billing']);
+    expect(detalle()).toContain(A.enMapas);
+    await elegir('Check-in');
+    expect(enMapas()).toEqual(['Hotel › Check-in']);
+    await elegir('Billing');
+    await act(async () => [...document.querySelectorAll<HTMLButtonElement>('.arbol-en-mapas button')].find((b) => b.textContent === 'Hotel › Billing')!.click());
+    expect(m.cerrado).toHaveBeenCalledTimes(1);
+    expect(m.mapa).toHaveBeenCalledWith({ map: 'map-h0t3lm4pr00t', node: 'node-b1ll1ng00001' });
+    expect(dialogo()).toBeNull();
+  });
+
+  it('a process on no map (Housekeeping, added with «+»): «Not on any map»; a repository without maps has no such list', async () => {
+    const doc = hotelWithMapsDocument();
+    const billing = processesOf(doc).find((p) => p.slug === 'billing')!;
+    await montar(withProcesses(doc, [...processesOf(doc), { ...billing, id: 'process-h0usek33p1ng', slug: 'housekeeping', name: 'Housekeeping' }]));
+    await elegir('Housekeeping');
+    expect(enMapas()).toEqual([]);
+    expect(detalle()).toContain(A.enNingunMapa);
+    for (const d of desmontar.splice(0)) d();
+    await montar(hotelRepository());
+    await elegir('Billing');
+    expect(detalle()).not.toContain(A.enMapas);
+  });
 });

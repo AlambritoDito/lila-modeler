@@ -8,10 +8,19 @@
  * it was. The data is the engine's `processTree` (#732) over the document `leer` gives — the canvas
  * process read live, the others as stored. A node is focused (Tab) or clicked to show its «used
  * in»; Enter, a double-click or «Open» opens its process. Every navigation closes the dialog first.
+ *
+ * #796 (RM-02 § 6): under «Used in» (the callers, derived), a separate list «On maps»: the map nodes
+ * that show the process (`mapIndex(document).processes`, stored), as `<map name> › <node shown name>`;
+ * one opens that map with the node selected (`onMapa`). Neither list feeds the other. Shown only
+ * in a repository that has maps.
  */
-import { processesOf, processTree, type ProcessCall, type ProcessTree as Arbol, type ProcessTreeNode, type ProjectDocument } from '@lila-modeler/engine/project';
+import { processesOf, processTree, type MapUse, type ProcessCall, type ProcessTree as Arbol, type ProcessTreeNode, type ProjectDocument } from '@lila-modeler/engine/project';
 import { useEffect, useId, useRef, useState } from 'react';
 import { useStrings } from './i18n';
+import { etiquetasDeUsos, indiceDe } from './mapa/MapNodePanel';
+
+/** A map node that shows a process, with its label (`<map name> › <node shown name>`). */
+type EnMapa = MapUse & { readonly texto: string };
 
 interface Props {
   /** The repository as it is now, and the slug of the process on the canvas. */
@@ -20,6 +29,8 @@ interface Props {
   onAbrir: (slug: string) => void;
   /** Opens the process `slug` and selects `element`; the dialog has closed by then. */
   onIr: (destino: { readonly slug: string; readonly element: string }) => void;
+  /** #796: opens the map `map` with the node `node` selected; the dialog has closed by then. */
+  onMapa?: (uso: MapUse) => void;
   onCerrar: () => void;
 }
 
@@ -28,7 +39,7 @@ function de<T>(record: Readonly<Record<string, T>>, slug: string): T | undefined
   return Object.hasOwn(record, slug) ? record[slug] : undefined;
 }
 
-export function ProcessTree({ leer, onAbrir, onIr, onCerrar }: Props): React.JSX.Element {
+export function ProcessTree({ leer, onAbrir, onIr, onMapa, onCerrar }: Props): React.JSX.Element {
   const S = useStrings();
   const A = S.arbolProcesos;
   const dialogo = useRef<HTMLDialogElement>(null);
@@ -37,7 +48,11 @@ export function ProcessTree({ leer, onAbrir, onIr, onCerrar }: Props): React.JSX
   // Captured on the first render, before `showModal` moves the focus into the dialog.
   const previo = useRef(document.activeElement as HTMLElement | null);
   const base = useId();
-  const [leido, setLeido] = useState<{ readonly arbol: Arbol; readonly nombres: ReadonlyMap<string, string>; readonly enLienzo: string } | null>(null);
+  const [leido, setLeido] = useState<{
+    readonly arbol: Arbol; readonly nombres: ReadonlyMap<string, string>; readonly enLienzo: string;
+    /** #796: by slug, the map nodes that show the process; `undefined` in a repository without maps. */
+    readonly enMapas?: ReadonlyMap<string, readonly EnMapa[]>;
+  } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [elegido, setElegido] = useState<string | null>(null);
 
@@ -47,7 +62,17 @@ export function ProcessTree({ leer, onAbrir, onIr, onCerrar }: Props): React.JSX
     let vigente = true;
     leer().then(({ documento, enLienzo }) => {
       if (!vigente) return;
-      setLeido({ arbol: processTree(documento), nombres: new Map(processesOf(documento).map((p) => [p.slug, p.name])), enLienzo });
+      const procesos = processesOf(documento);
+      let enMapas: Map<string, readonly EnMapa[]> | undefined;
+      if (documento.maps !== undefined) {
+        const indice = indiceDe(documento);
+        enMapas = new Map(procesos.map((p) => {
+          const usos = p.id === undefined ? [] : indice.processes.get(p.id) ?? [];
+          const textos = etiquetasDeUsos(documento, usos);
+          return [p.slug, usos.map((uso, i) => ({ ...uso, texto: textos[i]! }))];
+        }));
+      }
+      setLeido({ arbol: processTree(documento), nombres: new Map(procesos.map((p) => [p.slug, p.name])), enLienzo, ...(enMapas !== undefined ? { enMapas } : {}) });
       setElegido(enLienzo);
     }, (e: unknown) => { if (vigente) setError(e instanceof Error ? e.message : String(e)); });
     return () => { vigente = false; };
@@ -70,6 +95,7 @@ export function ProcessTree({ leer, onAbrir, onIr, onCerrar }: Props): React.JSX
   }
   const abrir = (slug: string): void => { cerrar(); onAbrir(slug); };
   const ir = (slug: string, element: string): void => { cerrar(); onIr({ slug, element }); };
+  const irAlMapa = (uso: MapUse): void => { cerrar(); onMapa?.({ map: uso.map, node: uso.node }); };
 
   const nombre = (slug: string): string => leido?.nombres.get(slug) ?? slug;
   const llamadas = (slug: string): readonly ProcessCall[] => (leido === null ? [] : de(leido.arbol.calls, slug) ?? []);
@@ -119,6 +145,7 @@ export function ProcessTree({ leer, onAbrir, onIr, onCerrar }: Props): React.JSX
   }
 
   const usos = leido === null || elegido === null ? undefined : de(leido.arbol.usedIn, elegido);
+  const enMapas = elegido === null || leido?.enMapas === undefined ? undefined : leido.enMapas.get(elegido) ?? [];
 
   return (
     <dialog
@@ -177,6 +204,18 @@ export function ProcessTree({ leer, onAbrir, onIr, onCerrar }: Props): React.JSX
                 </li>
               ))}
             </ul>}
+          {enMapas !== undefined && <>
+            <h4>{A.enMapas}</h4>
+            {enMapas.length === 0
+              ? <p className="catalogo-vacio">{A.enNingunMapa}</p>
+              : <ul className="catalogo-usos arbol-en-mapas">
+                {enMapas.map((uso) => (
+                  <li key={`${uso.map}\u0000${uso.node}`}>
+                    <button type="button" className="catalogo-uso" onClick={() => irAlMapa(uso)}>{uso.texto}</button>
+                  </li>
+                ))}
+              </ul>}
+          </>}
         </section>}
       </div>}
     </dialog>
