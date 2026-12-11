@@ -31,7 +31,7 @@ import { publicarCarriles } from './carrilClic';
 import { createHash } from 'node:crypto';
 import { storageKey } from './channel';
 import { strFromU8, unzipSync } from 'fflate';
-import { BACK_OFFICE_MAP, BACK_OFFICE_MAP_ENTRY, HOTEL_MAP, HOTEL_MAP_ENTRY, hotelWithMapsDocument } from './maps.fixture';
+import { BACK_OFFICE_MAP, BACK_OFFICE_MAP_ENTRY, HOTEL_MAP, HOTEL_MAP_ENTRY, hotelWithMaps, hotelWithMapsDocument } from './maps.fixture';
 
 const mocks = vi.hoisted(() => ({ gate: vi.fn(), worker: vi.fn(), exportXml: vi.fn(), zoom: vi.fn(), ajustar: vi.fn(), changed: () => {}, scenarioChange: (_raw?: object) => {},
   // The panel header's Duplicate (C1): what App wires as the panel's `onDuplicar`.
@@ -118,6 +118,12 @@ vi.mock('@lila-modeler/engine/bpmn', async (real) => {
     mocks.reparses.push(informe);
     return informe;
   } };
+});
+/** #793: what the app hands `createMap`, the engine's own function run unchanged. */
+const mapasPedidos = vi.hoisted(() => [] as ProjectDocument[]);
+vi.mock('@lila-modeler/engine/project', async (real) => {
+  const engine = await real<typeof import('@lila-modeler/engine/project')>();
+  return { ...engine, createMap: (doc: ProjectDocument, request: { name: string }) => { mapasPedidos.push(doc); return engine.createMap(doc, request); } };
 });
 vi.mock('./simulationGate', () => ({ prepareSimulation: mocks.gate }));
 vi.mock('./simulationClient', () => ({ runInWorker: mocks.worker }));
@@ -6617,7 +6623,7 @@ describe('a map on the canvas (#791)', () => {
     await abrirHotel();
     expect(actuales()).toEqual(['Check-in']);
     await act(async () => botonMapas()!.click());
-    expect(itemsMapas().map((b) => b.textContent)).toEqual(['Back office', 'Hotel']);
+    expect(itemsMapas().map((b) => b.textContent)).toEqual(['Back office', 'Hotel', T.mapas.nuevo]);
     await act(async () => itemsMapas()[1]!.click());
 
     expect(actuales()).toEqual([T.mapas.pestana('Hotel')]);
@@ -6730,7 +6736,7 @@ describe('a map on the canvas (#791)', () => {
     await abrirHotel(hotelWithMapsDocument('broken'));
     expect(container.querySelector('.estado')!.textContent).toContain('map format version 2; this version understands 1. Not loaded; kept as is.');
     await act(async () => botonMapas()!.click());
-    expect(itemsMapas().map((b) => b.textContent)).toEqual(['Back office', 'Broken references', 'Hotel']);
+    expect(itemsMapas().map((b) => b.textContent)).toEqual(['Back office', 'Broken references', 'Hotel', T.mapas.nuevo]);
     await act(async () => itemsMapas()[1]!.click());
     expect(nodo('node-m1ss1ngpr0c1').textContent).toContain('process-zz9m1ss1ng00');
     expect(nodo('node-m1ss1ngm4p01').textContent).toContain('map-n3w3rf0rm4t1');
@@ -6741,7 +6747,7 @@ describe('a map on the canvas (#791)', () => {
     expect(doc.problems!.map((p) => p.file)).toEqual(expect.arrayContaining(['maps/__proto__.json', 'maps/Hotel.json', 'maps/map-0utofb0unds1.json']));
     await abrirHotel(doc);
     await act(async () => botonMapas()!.click());
-    expect(itemsMapas().map((b) => b.textContent)).toEqual(['Back office', 'Constructor', 'Hotel']);
+    expect(itemsMapas().map((b) => b.textContent)).toEqual(['Back office', 'Constructor', 'Hotel', T.mapas.nuevo]);
     await act(async () => itemsMapas()[1]!.click());
     // Its target names no process here: drawn broken, with the id it names.
     expect(nodo('constructor').textContent).toBe('! constructor');
@@ -6750,7 +6756,7 @@ describe('a map on the canvas (#791)', () => {
   it('a repository without maps says so; a loose diagram has no Maps entry, in the tab row or the File menu', async () => {
     expect(botonMapas()).toBeDefined();
     await act(async () => botonMapas()!.click());
-    expect(itemsMapas().map((b) => b.textContent)).toEqual([T.mapas.vacio]);
+    expect(itemsMapas().map((b) => b.textContent)).toEqual([T.mapas.vacio, T.mapas.nuevo]);
     expect(container.querySelector('.pestana-mapa')).toBeNull();
     vi.mocked(session.openProject).mockResolvedValueOnce({ ...proyecto('p791', 'Suelto'), loose: true } as ProjectDocument);
     await click(T.app.abrir);
@@ -6762,7 +6768,7 @@ describe('a map on the canvas (#791)', () => {
   it('File → Open map… opens the same list; opening another project goes back to its process', async () => {
     await abrirHotel();
     await act(async () => entradaArchivo(T.mapas.abrirMenu).click());
-    expect(itemsMapas().map((b) => b.textContent)).toEqual(['Back office', 'Hotel']);
+    expect(itemsMapas().map((b) => b.textContent)).toEqual(['Back office', 'Hotel', T.mapas.nuevo]);
     expect(document.activeElement).toBe(itemsMapas()[0]);
     await act(async () => itemsMapas()[0]!.click());
     expect(actuales()).toEqual([T.mapas.pestana('Back office')]);
@@ -6794,5 +6800,275 @@ describe('a map on the canvas (#791)', () => {
     expect(actuales()).toEqual(['Check-in']);
     expect(container.querySelector('.zona-modelo')!.classList.contains('con-mapa')).toBe(false);
     expect(mocks.seleccionar).toHaveBeenLastCalledWith(expect.any(String), { centrar: true });
+  });
+});
+
+describe('create, rename and delete maps; a process delete detaches map nodes (#793)', () => {
+  const sha256 = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex');
+  const botonMapas = () => [...container.querySelectorAll<HTMLButtonElement>('.diagramas button')].find((b) => b.textContent === T.mapas.boton)!;
+  const itemsMapas = () => [...container.querySelectorAll<HTMLButtonElement>('.diagramas [role="menuitem"]')];
+  const actuales = () => [...container.querySelectorAll('.diagramas [aria-current="true"]')].map((b) => b.textContent);
+  const tabProceso = (nombre: string) => pestanasProceso().find((b) => b.textContent === nombre)!;
+  const nodo = (id: string) => container.querySelector(`.mapa [data-map-node="${id}"]`);
+  const dialogoMapa = () => container.querySelector<HTMLDialogElement>('dialog.dialogo-mapa');
+  const dialogoProceso = () => container.querySelector<HTMLDialogElement>('dialog.dialogo-proceso');
+  const sinGuardar = () => container.textContent!.includes(T.app.sinGuardar);
+  const guardado = () => vi.mocked(session.saveProject).mock.calls.at(-1)![0];
+  const entradas = (doc: ProjectDocument) => unzipSync(encodeProject(doc));
+  const mapasListados = async (): Promise<(string | null)[]> => {
+    await act(async () => botonMapas().click());
+    const nombres = itemsMapas().map((b) => b.textContent);
+    await act(async () => { document.body.dispatchEvent(new Event('pointerdown', { bubbles: true })); });
+    return nombres;
+  };
+  async function abrirHotel(doc: ProjectDocument = hotelWithMapsDocument()): Promise<void> {
+    vi.mocked(session.openProject).mockResolvedValueOnce(doc);
+    await click(T.app.abrir);
+    if (container.querySelector<HTMLDialogElement>('dialog.confirmar-reemplazo')?.open === true) await click(T.app.descartar);
+  }
+  async function elegirMapa(nombre: string): Promise<void> {
+    await act(async () => botonMapas().click());
+    await act(async () => itemsMapas().find((b) => b.textContent === nombre)!.click());
+  }
+  async function nuevoMapa(nombre: string): Promise<void> {
+    await act(async () => botonMapas().click());
+    await act(async () => itemsMapas().find((b) => b.textContent === T.mapas.nuevo)!.click());
+    teclear(dialogoMapa()!.querySelector('input')!, nombre);
+    await act(async () => dialogoMapa()!.querySelector<HTMLButtonElement>('button[type="submit"]')!.click());
+  }
+  async function renombrarMapa(actual: string, nombre: string): Promise<void> {
+    await act(async () => porEtiqueta(T.mapas.renombrarMapa(actual)).click());
+    teclear(dialogoMapa()!.querySelector('input')!, nombre);
+    await act(async () => dialogoMapa()!.querySelector<HTMLButtonElement>('button[type="submit"]')!.click());
+  }
+  /** Opens the confirmation of the map on the canvas; `responder` presses its Delete or Cancel. */
+  async function pedirBorrarMapa(nombre: string): Promise<string[]> {
+    await act(async () => porEtiqueta(T.mapas.borrarMapa(nombre)).click());
+    return [...dialogoMapa()!.querySelectorAll('li')].map((li) => li.textContent!);
+  }
+  async function responder(dialogo: HTMLDialogElement, boton: string): Promise<void> {
+    await act(async () => [...dialogo.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === boton)!.click());
+  }
+  async function pedirBorrarProceso(nombre: string): Promise<{ textos: string[]; nodos: string[] }> {
+    await act(async () => tabProceso(nombre).click());
+    await act(async () => porEtiqueta(T.procesos.borrarProceso(nombre)).click());
+    return { textos: [...dialogoProceso()!.querySelectorAll('p')].map((p) => p.textContent!), nodos: [...dialogoProceso()!.querySelectorAll('li')].map((li) => li.textContent!) };
+  }
+
+  it.each([false, true])('New map «Overview»: listed and shown empty, the document changed; the save adds its canonical entry and keeps the other two (Advanced %s)', async (avanzado) => {
+    if (avanzado) { localStorage.setItem(storageKey('avanzado'), '1'); await montar(); }
+    lienzoQueRecuerda();
+    await abrirHotel();
+    expect(sinGuardar()).toBe(false);
+    await nuevoMapa('  Overview ');
+    expect(dialogoMejora()).toBeNull(); // Already version 3.
+    expect(actuales()).toEqual([T.mapas.pestana('Overview')]);
+    expect(container.querySelectorAll('.mapa [data-map-node]')).toHaveLength(0);
+    expect(sinGuardar()).toBe(true);
+    expect(await mapasListados()).toEqual(['Back office', 'Hotel', 'Overview', T.mapas.nuevo]);
+
+    await click(T.app.guardar);
+    expect(sinGuardar()).toBe(false);
+    const archivo = entradas(guardado());
+    const nuevos = Object.keys(archivo).filter((n) => n.startsWith('maps/') && n !== HOTEL_MAP_ENTRY && n !== BACK_OFFICE_MAP_ENTRY);
+    expect(nuevos).toHaveLength(1);
+    const id = /^maps\/(map-[0-9a-z]{12})\.json$/.exec(nuevos[0]!)![1];
+    expect(strFromU8(archivo[nuevos[0]!]!)).toBe(`${JSON.stringify({ formatVersion: 1, id, name: 'Overview', revision: 1, nodes: [], links: [] }, null, 2)}\n`);
+    expect(strFromU8(archivo[HOTEL_MAP_ENTRY]!)).toBe(HOTEL_MAP);
+    expect(sha256(archivo[BACK_OFFICE_MAP_ENTRY]!)).toMatch(/^c1e7b107/);
+    // Still shown after the save.
+    expect(actuales()).toEqual([T.mapas.pestana('Overview')]);
+  });
+
+  it('a saved map comes back with the browser mirror (the saved document read back from JSON)', async () => {
+    lienzoQueRecuerda();
+    await abrirHotel();
+    await nuevoMapa('Overview');
+    await click(T.app.guardar);
+    const espejo = JSON.parse(JSON.stringify(guardado())) as ProjectDocument;
+    (session as unknown as { restoreSession: unknown }).restoreSession = vi.fn(() => espejo);
+    await remontar();
+    expect(await mapasListados()).toEqual(['Back office', 'Hotel', 'Overview', T.mapas.nuevo]);
+    expect(sinGuardar()).toBe(false);
+  });
+
+  it('a version 2 project: New map asks the version 3 question; Cancel changes nothing, yes gives both processes their ids with the map', async () => {
+    lienzoQueRecuerda();
+    await abrirDocumento(repositorio([{ slug: 'cobro', name: 'Cobro' }, { slug: 'envio', name: 'Envío' }]));
+    await nuevoMapa('Overview');
+    expect(dialogoMejora()!.open).toBe(true);
+    expect(dialogoMejora()!.querySelector('h2')!.textContent).toBe(T.mapas.mejoraTitulo);
+    expect(dialogoMejora()!.textContent).toContain(T.mapas.mejoraTexto(version));
+    await responderMejora(T.app.cancelar);
+    expect(container.querySelector('.mapa')).toBeNull();
+    expect(await mapasListados()).toEqual([T.mapas.vacio, T.mapas.nuevo]);
+    expect(sinGuardar()).toBe(false);
+    expect(mocks.pestanas.map((p) => p.id)).toEqual([undefined, undefined]);
+    await click(T.app.guardar);
+    expect(guardado().formatVersion).toBeUndefined();
+    expect(guardado().maps).toBeUndefined();
+
+    await nuevoMapa('Overview');
+    await responderMejora(T.catalogo.mejoraConfirmar);
+    expect(actuales()).toEqual([T.mapas.pestana('Overview')]);
+    const ids = mocks.pestanas.map((p) => p.id);
+    for (const id of ids) expect(id).toMatch(/^process-[0-9a-z]{12}$/);
+    expect(sinGuardar()).toBe(true);
+    await click(T.app.guardar);
+    const v3 = guardado();
+    expect(v3.formatVersion).toBe(3);
+    expect(processIdsOf(v3)).toEqual(ids);
+    expect(v3.maps!.map((m) => [m.name, m.revision])).toEqual([['Overview', 1]]);
+  });
+
+  it('Rename «Hotel» → «Hotel 2027»: tab and list follow; the save rewrites Hotel at revision 2 and keeps Back office byte for byte', async () => {
+    lienzoQueRecuerda();
+    await abrirHotel();
+    await elegirMapa('Hotel');
+    await renombrarMapa('Hotel', 'Hotel 2027');
+    expect(actuales()).toEqual([T.mapas.pestana('Hotel 2027')]);
+    expect(await mapasListados()).toEqual(['Back office', 'Hotel 2027', T.mapas.nuevo]);
+    expect(sinGuardar()).toBe(true);
+    await click(T.app.guardar);
+    expect(sinGuardar()).toBe(false);
+    const archivo = entradas(guardado());
+    const hotel = strFromU8(archivo[HOTEL_MAP_ENTRY]!);
+    expect(JSON.parse(hotel)).toEqual({ ...JSON.parse(HOTEL_MAP), name: 'Hotel 2027', revision: 2 });
+    expect(hotel).toBe(`${JSON.stringify(JSON.parse(hotel), null, 2)}\n`);
+    expect(sha256(archivo[BACK_OFFICE_MAP_ENTRY]!)).toMatch(/^c1e7b107/);
+  });
+
+  it('Delete «Back office», which Hotel targets: lists the node; Cancel changes nothing; yes detaches it and the canvas goes back to the process', async () => {
+    lienzoQueRecuerda();
+    await abrirHotel();
+    await elegirMapa('Back office');
+    expect(await pedirBorrarMapa('Back office')).toEqual(['Hotel › Back office']);
+    expect(dialogoMapa()!.textContent).toContain(T.mapas.confirmarBorrarUsos);
+    await responder(dialogoMapa()!, T.app.cancelar);
+    expect(actuales()).toEqual([T.mapas.pestana('Back office')]);
+    expect(sinGuardar()).toBe(false);
+
+    const redimensiones = mocks.redimensionar.mock.calls.length;
+    await pedirBorrarMapa('Back office');
+    await responder(dialogoMapa()!, T.mapas.borrar);
+    expect(container.querySelector('.mapa')).toBeNull();
+    expect(actuales()).toEqual(['Check-in']);
+    expect(mocks.redimensionar.mock.calls.length).toBe(redimensiones + 1);
+    expect(await mapasListados()).toEqual(['Hotel', T.mapas.nuevo]);
+    expect(sinGuardar()).toBe(true);
+    await click(T.app.guardar);
+    const archivo = entradas(guardado());
+    expect(archivo[BACK_OFFICE_MAP_ENTRY]).toBeUndefined();
+    expect(sha256(archivo[HOTEL_MAP_ENTRY]!)).toBe('bd3952694e37289db69ccb4d9f0c93f3416a16cef723ae76f4f54dfd1c3f4857');
+    // No process went with it.
+    expect(processesOf(guardado())).toHaveLength(4);
+  });
+
+  it('Delete «Hotel», which no other map targets: a plain confirmation; Back office keeps its bytes', async () => {
+    lienzoQueRecuerda();
+    await abrirHotel();
+    await elegirMapa('Hotel');
+    expect(await pedirBorrarMapa('Hotel')).toEqual([]);
+    expect([...dialogoMapa()!.querySelectorAll('p')].map((p) => p.textContent)).toEqual([T.mapas.confirmarBorrar('Hotel')]);
+    await responder(dialogoMapa()!, T.mapas.borrar);
+    expect(await mapasListados()).toEqual(['Back office', T.mapas.nuevo]);
+    await click(T.app.guardar);
+    const archivo = entradas(guardado());
+    expect(archivo[HOTEL_MAP_ENTRY]).toBeUndefined();
+    expect(strFromU8(archivo[BACK_OFFICE_MAP_ENTRY]!)).toBe(BACK_OFFICE_MAP);
+  });
+
+  it.each([false, true])('Delete the Check-out process that Hotel shows: listed; yes detaches it in the same change, Hotel saves as expected and shows the placeholder (Advanced %s)', async (avanzado) => {
+    if (avanzado) { localStorage.setItem(storageKey('avanzado'), '1'); await montar(); }
+    lienzoQueRecuerda();
+    await abrirHotel();
+    const { textos, nodos } = await pedirBorrarProceso('Check-out');
+    expect(textos).toEqual([T.procesos.confirmarBorrar('Check-out'), T.procesos.confirmarBorrarEnMapas]);
+    expect(nodos).toEqual(['Hotel › Check-out']);
+    // Cancel changes nothing.
+    await responder(dialogoProceso()!, T.app.cancelar);
+    expect(pestanasProceso().map((b) => b.textContent)).toEqual(['Check-in', 'Billing', 'Check-out', 'Archive']);
+    expect(sinGuardar()).toBe(false);
+
+    await pedirBorrarProceso('Check-out');
+    await responder(dialogoProceso()!, T.procesos.borrar);
+    expect(pestanasProceso().map((b) => b.textContent)).toEqual(['Check-in', 'Billing', 'Archive']);
+    await click(T.app.guardar);
+    const doc = guardado();
+    expect(processesOf(doc).map((p) => [p.name, p.id])).toEqual([['Check-in', 'process-h1chk1n0a2b3'], ['Billing', 'process-h2b1ll1ng4c5'], ['Archive', 'process-h4arch1v8f9g']]);
+    const archivo = entradas(doc);
+    expect(sha256(archivo[HOTEL_MAP_ENTRY]!)).toBe('f2eeb8b17d1e5a838793d62913244638a0346dfd44ae79ce62206b93fd2315c3');
+    expect(sha256(archivo[BACK_OFFICE_MAP_ENTRY]!)).toMatch(/^c1e7b107/);
+    await elegirMapa('Hotel');
+    expect(nodo('node-ch3ck0ut0001')!.textContent).toBe('Check-out');
+  });
+
+  it('Delete Archive (called by Billing, targeted by Hotel): the map node becomes the placeholder «Archive»; a process no map shows asks exactly as before', async () => {
+    lienzoQueRecuerda();
+    await abrirHotel();
+    expect((await pedirBorrarProceso('Archive')).nodos).toEqual(['Hotel › Archive']);
+    await responder(dialogoProceso()!, T.procesos.borrar);
+    await elegirMapa('Hotel');
+    expect(nodo('node-arch1v300001')!.textContent).toBe('Archive');
+    await act(async () => tabProceso('Check-in').click());
+
+    await nuevoProcesoLlamado('Housekeeping');
+    const { textos, nodos } = await pedirBorrarProceso('Housekeeping');
+    expect(textos).toEqual([T.procesos.confirmarBorrar('Housekeeping')]);
+    expect(nodos).toEqual([]);
+  });
+
+  it('cycle: Delete Hotel lists «Back office › Up to Hotel»; the node keeps its own name, loses its target, and Back office is rewritten at revision 3', async () => {
+    lienzoQueRecuerda();
+    await abrirHotel(hotelWithMapsDocument('cycle'));
+    await elegirMapa('Hotel');
+    expect(await pedirBorrarMapa('Hotel')).toEqual(['Back office › Up to Hotel']);
+    await responder(dialogoMapa()!, T.mapas.borrar);
+    await click(T.app.guardar);
+    const texto = strFromU8(entradas(guardado())[BACK_OFFICE_MAP_ENTRY]!);
+    const back = JSON.parse(texto) as { revision: number; nodes: { id: string; name?: string; target?: unknown; x: number }[] };
+    // Canonical: two-space layout, final newline (its unknown integer-like keys keep the writer's order).
+    expect(texto.startsWith('{\n  "formatVersion": 1,\n  "id": "map-b4ck0ff1c3x9",\n')).toBe(true);
+    expect(texto.endsWith('}\n')).toBe(true);
+    expect(back.revision).toBe(3);
+    const arriba = back.nodes.find((n) => n.id === 'node-b4ckh0m30001')!;
+    expect([arriba.name, arriba.target]).toEqual(['Up to Hotel', undefined]);
+    expect(back.nodes.find((n) => n.id === 'node-b1ll1ng00002')!.x).toBe(81);
+  });
+
+  it('a new map never takes the id of an excluded map file: the project problems reach createMap', async () => {
+    lienzoQueRecuerda();
+    await abrirHotel(hotelWithMapsDocument('broken'));
+    mapasPedidos.length = 0;
+    await nuevoMapa('Overview');
+    // `createMap` skips the ids `problems` names (`takenMapIds`): the excluded file's among them.
+    expect(mapasPedidos).toHaveLength(1);
+    expect(mapasPedidos[0]!.problems!.map((p) => p.file)).toContain('maps/map-n3w3rf0rm4t1.json');
+    await click(T.app.guardar);
+    expect(container.querySelector('.estado [role="alert"].error')).toBeNull();
+    const nuevos = Object.keys(entradas(guardado())).filter((n) => /^maps\/map-[0-9a-z]{12}\.json$/.test(n) && JSON.parse(strFromU8(entradas(guardado())[n]!)).name === 'Overview');
+    expect(nuevos).toHaveLength(1);
+  });
+
+  it('ids (#762): Rename «Constructor» → «Builder» and Delete it; the excluded entries are never listed and keep their bytes', async () => {
+    lienzoQueRecuerda();
+    await abrirHotel(hotelWithMapsDocument('ids'));
+    await elegirMapa('Constructor');
+    await renombrarMapa('Constructor', 'Builder');
+    expect(actuales()).toEqual([T.mapas.pestana('Builder')]);
+    expect(await mapasListados()).toEqual(['Back office', 'Builder', 'Hotel', T.mapas.nuevo]);
+    await click(T.app.guardar);
+    const original = unzipSync(hotelWithMaps('ids'));
+    let archivo = entradas(guardado());
+    expect(JSON.parse(strFromU8(archivo['maps/constructor.json']!))).toMatchObject({ name: 'Builder', revision: 2 });
+    for (const n of ['maps/__proto__.json', 'maps/Hotel.json']) expect(archivo[n], n).toEqual(original[n]);
+
+    await pedirBorrarMapa('Builder');
+    await responder(dialogoMapa()!, T.mapas.borrar);
+    expect(await mapasListados()).toEqual(['Back office', 'Hotel', T.mapas.nuevo]);
+    await click(T.app.guardar);
+    archivo = entradas(guardado());
+    expect(archivo['maps/constructor.json']).toBeUndefined();
+    for (const n of ['maps/__proto__.json', 'maps/Hotel.json']) expect(archivo[n], n).toEqual(original[n]);
   });
 });

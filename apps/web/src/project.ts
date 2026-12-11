@@ -286,6 +286,16 @@ export function catalogToken(doc: Pick<ProjectDocument, 'formatVersion' | 'catal
   return JSON.stringify([doc.formatVersion ?? null, doc.catalog ?? null]);
 }
 
+/**
+ * The maps part of a document's change state (#793), compared beside `catalogToken`: each map's id
+ * and revision. Every map operation (`map-ops.ts`) gives a map it changes `revision + 1`, so a map
+ * created, renamed, deleted or detached changes this token; reading ids and revisions only keeps it
+ * cheap on every render whatever the maps hold.
+ */
+export function mapsToken(doc: Pick<ProjectDocument, 'maps'>): string {
+  return JSON.stringify((doc.maps ?? []).map((m) => [m.id, m.revision]));
+}
+
 /** The one model file of a project folder or `.lila`. */
 export const MODELO_PROYECTO = 'model.bpmn';
 

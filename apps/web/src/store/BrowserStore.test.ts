@@ -14,7 +14,8 @@
 import { createHash } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { unzipSync, zipSync } from 'fflate';
-import { decodeLila, decodeLilaArchive, encodeLila, lilaEntryNames, withCatalog } from '@lila-modeler/engine/project';
+import { createMap, decodeLila, decodeLilaArchive, encodeLila, lilaEntryNames, withCatalog } from '@lila-modeler/engine/project';
+import { hotelWithMaps } from '../../../../packages/engine/test/project/fixtures/maps-hotel.js';
 import { en } from '../strings.en';
 import { es } from '../strings.es';
 import { getPreferencia, setLocale } from '../i18n';
@@ -345,6 +346,21 @@ describe('BrowserStore', () => {
       expect(recuperado?.catalog).toEqual(catalog);
       expect(recuperado?.formatVersion).toBe(3);
       expect(recuperado?.process?.id).toBe(v3.process?.id);
+    });
+
+    it('maps (#793): a project opened and never saved is not mirrored; a map created and saved comes back after a reload', async () => {
+      vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+      const store = new BrowserStore();
+      const promesa = store.openProject();
+      elegirArchivo(new File([hotelWithMaps().slice()], 'Hotel.lila'));
+      const abierto = (await promesa)!;
+      // The mirror is the last explicit save (#818): an open alone writes nothing.
+      expect(new BrowserStore().restoreSession()).toBeNull();
+      const conMapa = createMap(abierto, { name: 'Overview' });
+      await store.saveProject(conMapa.document);
+      const recuperado = new BrowserStore().restoreSession()!;
+      expect(recuperado.maps!.map((m) => m.name).sort()).toEqual(['Back office', 'Hotel', 'Overview']);
+      expect(recuperado.maps!.find((m) => m.name === 'Overview')).toEqual(conMapa.map);
     });
 
     it('openProject sigue abriendo el .lila.json de antes de ADR-027', async () => {

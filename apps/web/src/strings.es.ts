@@ -1729,6 +1729,7 @@ export const es: Strings = {
     tituloBorrar: 'Borrar proceso',
     confirmarBorrar: (nombre: string): string =>
       `¿Borrar «${nombre}» con sus escenarios y corridas? Los demás procesos del proyecto se quedan.`,
+    confirmarBorrarEnMapas: 'Estos nodos de mapa lo muestran. Se quedan en sus mapas como marcadores, con el nombre que muestran ahora, sin apuntar a nada:',
     /** Miga de pan de vuelta desde un proceso llamado (#461). */
     volverA: (nombre: string): string => `Volver a ${nombre}`,
     /** Doble clic en una actividad de llamada cuyo `calledElement` no es un proceso de aquí (#461). */
@@ -2474,5 +2475,21 @@ export const es: Strings = {
     dibujo: (nombre: string): string => `Mapa ${nombre}, solo lectura`,
     error: (detalle: string): string => `No se pudo dibujar el mapa: ${detalle}`,
     noDisponible: 'No disponible para un mapa. Abre la pestaña de un proceso para usarlo.',
+    nuevo: 'Nuevo mapa…',
+    tituloNuevo: 'Nuevo mapa',
+    nombre: 'Nombre del mapa',
+    crear: 'Crear',
+    tituloRenombrar: 'Renombrar mapa',
+    renombrar: 'Renombrar',
+    renombrarMapa: (nombre: string): string => `Renombrar el mapa ${nombre}`,
+    tituloBorrar: 'Borrar mapa',
+    borrar: 'Borrar',
+    borrarMapa: (nombre: string): string => `Borrar el mapa ${nombre}`,
+    confirmarBorrar: (nombre: string): string => `¿Borrar el mapa «${nombre}»? Los procesos que muestra se quedan.`,
+    confirmarBorrarUsos: 'Estos nodos de otros mapas apuntan a él. Se quedan como marcadores, con el nombre que muestran ahora, sin apuntar a nada:',
+    errorCambio: (detalle: string): string => `No se cambió el mapa: ${detalle}`,
+    mejoraTitulo: '¿Actualizar este proyecto para los mapas?',
+    mejoraTexto: (version: string): string =>
+      `Añadir un mapa guarda este proyecto como repositorio de versión 3. Las versiones de Lila anteriores a ${version} ya no podrán abrirlo. Solo se pregunta una vez por proyecto.`,
   },
 };
