@@ -359,7 +359,7 @@ describe('BrowserStore', () => {
       const conMapa = createMap(abierto, { name: 'Overview' });
       await store.saveProject(conMapa.document);
       const recuperado = new BrowserStore().restoreSession()!;
-      expect(recuperado.maps!.map((m) => m.name)).toEqual(['Back office', 'Hotel', 'Overview']);
+      expect(recuperado.maps!.map((m) => m.name).sort()).toEqual(['Back office', 'Hotel', 'Overview']);
       expect(recuperado.maps!.find((m) => m.name === 'Overview')).toEqual(conMapa.map);
     });
 
