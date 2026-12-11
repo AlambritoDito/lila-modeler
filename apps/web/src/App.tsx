@@ -1308,7 +1308,8 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
     if (suelto || ioLock.current) return;
     const leidos = extrasDelRepositorio.current;
     try {
-      const resultado = await confirmUpgrade(createMap(documentoDelCatalogo(leidos), { name: nombre }), __LILA_VERSION__, (p) => preguntarMejora({ ...p, mapa: true }));
+      // With the project's problems: a new id never takes the name of an excluded `maps/<id>.json`.
+      const resultado = await confirmUpgrade(createMap({ ...documentoDelCatalogo(leidos), problems: projectProblems }, { name: nombre }), __LILA_VERSION__, (p) => preguntarMejora({ ...p, mapa: true }));
       if (resultado === null || extrasDelRepositorio.current !== leidos) return;
       fijarExtras(extrasDe(resultado.document));
       abrirMapa(resultado.map.id);

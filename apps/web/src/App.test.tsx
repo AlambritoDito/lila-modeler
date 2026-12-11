@@ -119,6 +119,12 @@ vi.mock('@lila-modeler/engine/bpmn', async (real) => {
     return informe;
   } };
 });
+/** #793: what the app hands `createMap`, the engine's own function run unchanged. */
+const mapasPedidos = vi.hoisted(() => [] as ProjectDocument[]);
+vi.mock('@lila-modeler/engine/project', async (real) => {
+  const engine = await real<typeof import('@lila-modeler/engine/project')>();
+  return { ...engine, createMap: (doc: ProjectDocument, request: { name: string }) => { mapasPedidos.push(doc); return engine.createMap(doc, request); } };
+});
 vi.mock('./simulationGate', () => ({ prepareSimulation: mocks.gate }));
 vi.mock('./simulationClient', () => ({ runInWorker: mocks.worker }));
 vi.mock('./exportarDiagrama', async (real) => ({ ...(await real<object>()), imprimirSvg: mocks.imprimir, aPng: mocks.aPng, descargar: mocks.descargar }));
@@ -7028,6 +7034,20 @@ describe('create, rename and delete maps; a process delete detaches map nodes (#
     const arriba = back.nodes.find((n) => n.id === 'node-b4ckh0m30001')!;
     expect([arriba.name, arriba.target]).toEqual(['Up to Hotel', undefined]);
     expect(back.nodes.find((n) => n.id === 'node-b1ll1ng00002')!.x).toBe(81);
+  });
+
+  it('a new map never takes the id of an excluded map file: the project problems reach createMap', async () => {
+    lienzoQueRecuerda();
+    await abrirHotel(hotelWithMapsDocument('broken'));
+    mapasPedidos.length = 0;
+    await nuevoMapa('Overview');
+    // `createMap` skips the ids `problems` names (`takenMapIds`): the excluded file's among them.
+    expect(mapasPedidos).toHaveLength(1);
+    expect(mapasPedidos[0]!.problems!.map((p) => p.file)).toContain('maps/map-n3w3rf0rm4t1.json');
+    await click(T.app.guardar);
+    expect(container.querySelector('.estado [role="alert"].error')).toBeNull();
+    const nuevos = Object.keys(entradas(guardado())).filter((n) => /^maps\/map-[0-9a-z]{12}\.json$/.test(n) && JSON.parse(strFromU8(entradas(guardado())[n]!)).name === 'Overview');
+    expect(nuevos).toHaveLength(1);
   });
 
   it('ids (#762): Rename «Constructor» → «Builder» and Delete it; the excluded entries are never listed and keep their bytes', async () => {
