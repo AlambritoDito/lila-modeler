@@ -13,7 +13,8 @@ import type ElementRegistry from 'diagram-js/lib/core/ElementRegistry';
 import { mapGeometry, renderMapSvg, serializeMap, type MapDocument, type MapNode, type ProjectDocument } from '@lila-modeler/engine/project';
 import { BACK_OFFICE_MAP_ID, HOTEL_MAP, HOTEL_MAP_ID, hotelWithMapsDocument } from '../maps.fixture';
 import { BACK_OFFICE_CANONICAL } from '../../../../packages/engine/test/project/fixtures/maps-hotel.js';
-import { MapCanvas, type MapCanvasHandle } from './MapCanvas';
+import { exportMap } from './exportMap';
+import { geometriaDelLienzo, MapCanvas, type MapCanvasHandle } from './MapCanvas';
 
 // diagram-js-minimap's CommonJS build does not load under vitest; the minimap is checked in the real app.
 vi.mock('../moduloMinimapa', () => ({ moduloMinimapa: {} }));
@@ -294,4 +295,113 @@ describe('a 500-node map', () => {
     expect(abierto - inicio).toBeLessThan(10_000);
     expect(movido - abierto).toBeLessThan(2_000);
   });
+});
+
+describe('the clean point after an undo past a save or a rename (QA of #854)', () => {
+  /** The shell as far as the canvas sees it: the map in memory is the last one handed up, or the one a save or rename put there. */
+  async function sesion(id = HOTEL_MAP_ID) {
+    const doc = hotelWithMapsDocument();
+    const ref = createRef<MapCanvasHandle>();
+    let memoria = mapaDe(doc, id);
+    let guardado = memoria;
+    const pintar = async (): Promise<void> => {
+      await act(async () => root.render(<MapCanvas ref={ref} documento={doc} mapa={memoria} canvas="light" tema={1} onCambio={(m) => { memoria = m; }} />));
+    };
+    await pintar();
+    const d = ref.current!.diagrama()!;
+    const registro = d.get<ElementRegistry>('elementRegistry');
+    const pila = d.get<CommandStack>('commandStack');
+    const modeling = d.get<{ moveElements(shapes: unknown[], delta: { x: number; y: number }): void }>('modeling');
+    return {
+      registro, pila,
+      memoria: () => memoria,
+      guardado: () => guardado,
+      limpio: () => memoria === guardado,
+      mover: async (nodo: string, dx: number, dy: number) => { await act(async () => modeling.moveElements([registro.get(`n:${nodo}`)], { x: dx, y: dy })); },
+      deshacer: async () => { await act(async () => pila.undo()); },
+      rehacer: async () => { await act(async () => pila.redo()); },
+      // As `App.tsx` after a save: the written map, same nodes and links at revision + 1, is the one in memory.
+      guardar: async () => { if (memoria !== guardado) { memoria = { ...memoria, revision: memoria.revision + 1 }; guardado = memoria; await pintar(); } },
+      // As `renombrarMapa` (`updateMap`): another name at revision + 1; the save point does not move.
+      renombrar: async (nombre: string) => { memoria = { ...memoria, name: nombre, revision: memoria.revision + 1 }; await pintar(); },
+      /** The map in memory describes what the canvas shows. */
+      coincide: () => serializeMap(exportMap(memoria, geometriaDelLienzo(registro))) === serializeMap(memoria),
+    };
+  }
+  const x = (m: MapDocument, nodo: string): [number, number] => [nodoDe(m, nodo).x, nodoDe(m, nodo).y];
+
+  it('save, undo past it, a new command: memory follows the canvas and reads changed; the save writes what is shown', async () => {
+    const s = await sesion();
+    await s.mover('node-ch3ck1n00001', 40, 0);
+    await s.guardar();
+    expect(s.limpio()).toBe(true);
+    await s.deshacer();
+    expect([s.limpio(), x(s.memoria(), 'node-ch3ck1n00001')]).toEqual([false, [80, 240]]);
+    await s.mover('node-ch3ck0ut0001', 0, 40);
+    expect(s.limpio()).toBe(false);
+    expect([x(s.memoria(), 'node-ch3ck1n00001'), x(s.memoria(), 'node-ch3ck0ut0001')]).toEqual([[80, 240], [320, 280]]);
+    expect(s.coincide()).toBe(true);
+    await s.guardar();
+    expect(serializeMap(s.guardado())).toContain('"revision": 3');
+    expect([x(s.guardado(), 'node-ch3ck1n00001'), x(s.guardado(), 'node-ch3ck0ut0001')]).toEqual([[80, 240], [320, 280]]);
+  });
+
+  it('the same with a rename instead of the save', async () => {
+    const s = await sesion();
+    await s.mover('node-ch3ck1n00001', 40, 0);
+    await s.renombrar('Hotel 2');
+    await s.deshacer();
+    await s.mover('node-ch3ck0ut0001', 0, 40);
+    expect(s.memoria().name).toBe('Hotel 2');
+    expect([x(s.memoria(), 'node-ch3ck1n00001'), x(s.memoria(), 'node-ch3ck0ut0001')]).toEqual([[80, 240], [320, 280]]);
+    expect(s.coincide()).toBe(true);
+    expect(s.limpio()).toBe(false);
+  });
+
+  it('undo past the save then redo back to it: clean again, the saved object', async () => {
+    const s = await sesion();
+    await s.mover('node-ch3ck1n00001', 40, 0);
+    await s.guardar();
+    const guardado = s.guardado();
+    await s.deshacer();
+    expect(s.limpio()).toBe(false);
+    await s.rehacer();
+    expect(s.memoria()).toBe(guardado);
+    expect(s.coincide()).toBe(true);
+  });
+
+  it('undo past the save, a new command, then undo it: still changed, and memory is what the canvas shows', async () => {
+    const s = await sesion();
+    await s.mover('node-ch3ck1n00001', 40, 0);
+    await s.guardar();
+    await s.deshacer();
+    await s.mover('node-ch3ck0ut0001', 0, 40);
+    await s.deshacer();
+    expect(s.limpio()).toBe(false);
+    expect([x(s.memoria(), 'node-ch3ck1n00001'), x(s.memoria(), 'node-ch3ck0ut0001')]).toEqual([[80, 240], [320, 240]]);
+    expect(s.coincide()).toBe(true);
+    await s.rehacer();
+    expect(s.limpio()).toBe(false);
+    expect(s.coincide()).toBe(true);
+  });
+
+  it('300 seeded sequences of move / undo / redo / save / rename: memory always describes the canvas, clean only at the saved map', async () => {
+    let semilla = 794;
+    const azar = (n: number): number => { semilla = (semilla * 1103515245 + 12345) % 2147483648; return semilla % n; };
+    const nodos = ['node-ch3ck1n00001', 'node-ch3ck0ut0001', 'node-c0r3gr0up001', 'node-n0t3l4b3l001', 'node-b1ll1ng00001'];
+    for (let secuencia = 0; secuencia < 300; secuencia++) {
+      const s = await sesion(secuencia % 2 === 0 ? HOTEL_MAP_ID : BACK_OFFICE_MAP_ID);
+      const propios = secuencia % 2 === 0 ? nodos : ['node-b1ll1ng00002', 'node-n0t3b4ck0001'];
+      for (let paso = 0; paso < 12; paso++) {
+        const op = azar(5);
+        if (op === 0 || op === 1) await s.mover(propios[azar(propios.length)]!, azar(3) * 10 - 10, azar(3) * 10 - 10);
+        else if (op === 2) { if (s.pila.canUndo()) await s.deshacer(); }
+        else if (op === 3) { if (azar(2) === 0) { if (s.pila.canRedo()) await s.rehacer(); } else await s.guardar(); }
+        else await s.renombrar(`R${paso}`);
+        expect(s.coincide(), `sequence ${secuencia}, step ${paso}`).toBe(true);
+        if (s.limpio()) expect(serializeMap(s.memoria())).toBe(serializeMap(s.guardado()));
+      }
+      await act(async () => root.render(<></>));
+    }
+  }, 60_000);
 });

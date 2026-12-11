@@ -294,6 +294,8 @@ export function MapCanvas({ documento, mapa, canvas, tema, onCambio, ref }: MapC
     eventos.on('commandStack.changed', (evento: { trigger: string }) => {
       const e = estado.current;
       if (e === null || evento.trigger === 'clear') return;
+      // A command below the clean point drops the redo branch it was on: that state is gone for good.
+      if (evento.trigger === 'execute' && e.posicion < e.posicionLimpia) e.posicionLimpia = -1;
       e.posicion += evento.trigger === 'undo' ? -1 : 1;
       e.emitido = e.posicion === e.posicionLimpia ? e.limpio : exportMap(e.base, geometriaDelLienzo(d.get<ElementRegistry>('elementRegistry')));
       alCambiar.current(e.emitido);
