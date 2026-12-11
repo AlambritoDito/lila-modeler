@@ -31,10 +31,11 @@ export function menuTemplate(
   strings: Strings,
   // `dev`: the unpackaged app. DevTools (⌥⌘I) are for us, not for the people using a release.
   // `estado` (#742): what the renderer last reported for the catalog entries; off by default.
+  // #797: and whether a map is shown (`map`) and the repository has maps (`maps`).
   {
     dev = false,
     abrirDocs = () => {},
-    estado = { catalog: false, loose: false, undoCatalog: false },
+    estado = { catalog: false, loose: false, undoCatalog: false, map: false, maps: false },
   }: { dev?: boolean; abrirDocs?: () => void; estado?: MenuState } = {},
 ): MenuItemConstructorOptions[] {
   const mac = platform === 'darwin';
@@ -64,6 +65,9 @@ export function menuTemplate(
   });
   const atajo = (label: string, accelerator: string, id: string): MenuItemConstructorOptions =>
     ({ label, accelerator, click: () => send({ atajo: id }) });
+  // #797: off while a map is on the canvas — the entries the web shell ignores there (`soloBpmn`).
+  // With a process shown the item is the same object as before #797 (no `enabled` member).
+  const soloBpmn = (item: MenuItemConstructorOptions): MenuItemConstructorOptions => (estado.map ? { ...item, enabled: false } : item);
   // A role item, labelled outside macOS (#566). The role still brings its action and its
   // accelerator; only Electron's English default label is replaced.
   const rol = (role: NonNullable<MenuItemConstructorOptions['role']>, label: string): MenuItemConstructorOptions =>
@@ -131,17 +135,20 @@ export function menuTemplate(
         deCatalogo(S.catalogo, 'catalogo'),
         deCatalogo(S.raci, 'raci'),
         deCatalogo(S.tablas, 'tablas'),
-        deCatalogo(S.texto, 'texto'),
+        soloBpmn(deCatalogo(S.texto, 'texto')),
         deCatalogo(S.arbolProcesos, 'arbolProcesos'),
         { label: S.deshacerCatalogo, enabled: estado.undoCatalog, click: () => send('deshacerCatalogo') },
-        // The diagram as an image (#451); Print is the shortcut map's `imprimir`.
+        // #797: the in-window «Open the map» of #796 (RM-02 § 1.1); a loose diagram has no maps.
+        { label: S.abrirElMapa, enabled: estado.maps && !estado.loose, click: () => send('abrirMapa') },
+        // The diagram as an image (#451); Print is the shortcut map's `imprimir`. With a map shown
+        // they export and print the map (#797).
         { type: 'separator' },
         { label: S.exportarSvg, click: () => send('exportarSvg') },
         { label: S.exportarPng, click: () => send('exportarPng') },
         { label: S.exportarPdf, click: () => send('exportarPdf') },
         // The process document (#454), right after the diagram it starts with.
-        { label: S.exportarDocx, click: () => send('exportarDocx') },
-        { label: S.exportarHtml, click: () => send('exportarHtml') },
+        soloBpmn({ label: S.exportarDocx, click: () => send('exportarDocx') }),
+        soloBpmn({ label: S.exportarHtml, click: () => send('exportarHtml') }),
         atajo(S.imprimir, 'CmdOrCtrl+P', 'imprimir'),
         // ⌘W (owner request, 2026-09-25): on macOS the `windowMenu` role brings Minimize, Zoom and
         // Bring All to Front but not Close, so the key did nothing; on Windows/Linux the Window menu
@@ -164,14 +171,14 @@ export function menuTemplate(
         atajo(S.paleta, 'CmdOrCtrl+K', 'paleta'),
         { type: 'separator' },
         atajo(S.modoModelar, 'CmdOrCtrl+1', 'modo:modelar'),
-        atajo(S.modoSimular, 'CmdOrCtrl+2', 'modo:simular'),
-        atajo(S.modoResultados, 'CmdOrCtrl+3', 'modo:resultados'),
+        soloBpmn(atajo(S.modoSimular, 'CmdOrCtrl+2', 'modo:simular')),
+        soloBpmn(atajo(S.modoResultados, 'CmdOrCtrl+3', 'modo:resultados')),
         { type: 'separator' },
         rol('togglefullscreen', S.pantallaCompleta),
         ...(dev ? [rol('toggleDevTools', S.herramientasDesarrollo)] : []),
       ],
     },
-    { label: S.simulacion, submenu: [atajo(S.ejecutar, 'CmdOrCtrl+Enter', 'ejecutar')] },
+    { label: S.simulacion, submenu: [soloBpmn(atajo(S.ejecutar, 'CmdOrCtrl+Enter', 'ejecutar'))] },
     ventana,
     // `role: 'help'` makes it the macOS Help menu, which brings the system's menu search (⇧⌘/).
     // Report a problem… (#651) goes through the renderer, which knows the version and builds the URL.
