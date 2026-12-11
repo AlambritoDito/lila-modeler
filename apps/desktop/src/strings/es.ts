@@ -31,6 +31,7 @@ export const es: Strings = {
     texto: 'Leer como texto…',
     arbolProcesos: 'Árbol de procesos…',
     deshacerCatalogo: 'Deshacer el último cambio del catálogo',
+    abrirElMapa: 'Abrir el mapa',
     necesitaProyecto: 'Requiere un proyecto: guarda primero este diagrama como proyecto.',
     exportarSvg: 'Exportar diagrama como SVG…',
     exportarPng: 'Exportar diagrama como PNG…',

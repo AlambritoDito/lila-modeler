@@ -324,18 +324,25 @@ export type MenuAction =
   // #826: the textual view, enabled as «Tables…».
   | 'texto'
   | 'arbolProcesos'
+  // #797: File → Open the map (RM-02 § 1.1), the in-window entry of #796.
+  | 'abrirMapa'
   | { readonly openRecent: string }
   | { readonly atajo: string };
 
 /**
  * #742: the state behind the native menu's catalog entries. `catalog` enables «Catalog…», «RACI
  * matrix…», «Tables…» (#824) and «Process tree…»; `loose` says they are off because a loose diagram has no catalog;
- * `undoCatalog` enables «Undo last catalog change».
+ * `undoCatalog` enables «Undo last catalog change». #797 (RM-02 § 15.2 item 12): `map` says a map
+ * is on the canvas (the process document, «Read as text…», Simulate, Results and Run are off; the
+ * diagram exports and Print act on the map); `maps` says the repository has maps («Open the map»).
+ * One boolean per member: `parseMenuState` (`menuState.ts`) accepts exactly these, no more, no less.
  */
 export interface MenuState {
   readonly catalog: boolean;
   readonly loose: boolean;
   readonly undoCatalog: boolean;
+  readonly map: boolean;
+  readonly maps: boolean;
 }
 
 export interface WriteProjectOptions {

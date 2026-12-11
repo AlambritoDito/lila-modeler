@@ -37,6 +37,7 @@ import {
 } from './keptEntries.js';
 import { resolveDesktopLocale, type DesktopLocale } from './locale.js';
 import { menuTemplate, teclaDeVentanaHija } from './menu.js';
+import { parseMenuState } from './menuState.js';
 import { findBpmnArg, isBpmnPath, isLilaPath, openPathRequest, withLilaExtension } from './openPath.js';
 import {
   asProjectIOError,
@@ -467,7 +468,7 @@ async function recordRecentIfProject(dir: string, name: string): Promise<void> {
 }
 
 /** #742: the renderer's last `setMenuState`; off until it reports one. */
-let menuState: MenuState = { catalog: false, loose: false, undoCatalog: false };
+let menuState: MenuState = { catalog: false, loose: false, undoCatalog: false, map: false, maps: false };
 
 /** Help › Documentation: the same page the welcome screen links to. */
 const DOCS_URL = 'https://github.com/AlambritoDito/lila-modeler#readme';
@@ -754,12 +755,11 @@ function registerIpcHandlers(win: BrowserWindow): void {
   });
 
   // #742: the catalog entries of the native menu follow their in-window twins.
+  // #797: and know when a map is shown; `parseMenuState` refuses anything but its five booleans.
   guardedOn(win, 'lila:setMenuState', (_event, value: unknown) => {
-    if (typeof value !== 'object' || value === null) return;
-    const { catalog, loose, undoCatalog } = value as Record<string, unknown>;
-    if (typeof catalog !== 'boolean' || typeof loose !== 'boolean' || typeof undoCatalog !== 'boolean') return;
-    if (catalog === menuState.catalog && loose === menuState.loose && undoCatalog === menuState.undoCatalog) return;
-    menuState = { catalog, loose, undoCatalog };
+    const estado = parseMenuState(value);
+    if (estado === null || (Object.keys(estado) as (keyof MenuState)[]).every((k) => estado[k] === menuState[k])) return;
+    menuState = estado;
     refreshMenu();
   });
 

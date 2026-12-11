@@ -74,6 +74,7 @@ import type { Recent } from '../../desktop/src/bridge.js';
 import { LOCALES, PREFERENCIAS, getLocale, setLocale, strings, useLocale, useStrings, type Locale, type Preferencia } from './i18n';
 import { ATAJOS, atajoPorId, coincide, etiqueta, MAC, tooltip, type AtajoId, type AtajoPropio } from './atajos';
 import { aPng, descargar, imprimirSvg, nombreArchivo } from './exportarDiagrama';
+import { svgDelMapa } from './exportarMapa';
 import { DENSIDAD_IDS, MODO_IDS, PASO_IDS, PESTANA_IDS, type Densidad, type ModoId, type PasoId, type PestanaId, type VerboPerdida } from './ids';
 import { datosVistaRapida } from './vistaRapida';
 import { construirEtiquetas } from './etiquetasPorcentaje';
@@ -441,16 +442,17 @@ const EN_PROCESO: EnLienzo = { kind: 'process' };
 /** #796: what a tab, a menu, New or another project leave of the trail (`trail.ts`): nothing. */
 const SIN_RASTRO = (): Rastro => [];
 
-/** #791: the shortcuts of `atajos.ts` that act on the BPMN canvas or its process. */
-const ATAJOS_BPMN: ReadonlySet<string> = new Set(['imprimir', 'modo:simular', 'modo:resultados', 'ejecutar', 'reproducir', 'dock',
+/** #791: the shortcuts of `atajos.ts` that act on the BPMN canvas or its process. #797: Print prints the map too. */
+const ATAJOS_BPMN: ReadonlySet<string> = new Set(['modo:simular', 'modo:resultados', 'ejecutar', 'reproducir', 'dock',
   'zoomMas', 'zoomMenos', 'ajustarVista', ...ALINEAR_IDS]);
 /**
- * #791: whether a menu action or a shortcut is BPMN-only — the diagram exports, the process
- * document, the textual view of the canvas process and the shortcuts above. With a map on the
- * canvas they are ignored with a notice (`bloqueadaPorMapa`); greying them in the native menu is #797.
+ * #791: whether a menu action or a shortcut is BPMN-only — the process document, the textual view of
+ * the canvas process and the shortcuts above. With a map on the canvas they are ignored with a
+ * notice (`bloqueadaPorMapa`); #797 greys the same entries in the native menu (`map` of the menu
+ * state) and lets the diagram exports and Print act on the map (`exportarImagen`).
  */
 function soloBpmn(accion: MenuAction): boolean {
-  if (typeof accion === 'string') return ['exportarSvg', 'exportarPng', 'exportarPdf', 'exportarDocx', 'exportarHtml', 'texto'].includes(accion);
+  if (typeof accion === 'string') return ['exportarDocx', 'exportarHtml', 'texto'].includes(accion);
   return 'atajo' in accion && ATAJOS_BPMN.has(accion.atajo);
 }
 
@@ -2648,6 +2650,8 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
     else if (accion === 'texto') abrirTexto();
     else if (accion === 'arbolProcesos') abrirArbol();
     else if (accion === 'deshacerCatalogo') void deshacerCambioCatalogo();
+    // #797: File → Open the map of the native menu, the in-window entry of #796.
+    else if (accion === 'abrirMapa') abrirElMapa();
     // A shortcut the native menu owns (#413): same handlers as the keyboard; unknown ids are ignored.
     else if ('atajo' in accion) { if (Object.hasOwn(atajosRef.current, accion.atajo) && !bloqueado()) atajosRef.current[accion.atajo as AtajoPropio](); }
     else void projectAction({ recent: accion.openRecent });
@@ -2691,9 +2695,11 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
   // #742: the native menu enables its catalog entries as the in-window File menu does.
   const catalogoHabilitado = !suelto && !ioBusy && modelador !== null;
   const hayDeshacerCatalogo = deshacerCatalogo !== null;
+  // #797: and whether a map is shown (its BPMN-only entries off) and the repository has maps («Open the map»).
+  const hayMapas = (mapas?.length ?? 0) > 0;
   useEffect(() => {
-    window.lila?.setMenuState?.({ catalog: catalogoHabilitado, loose: suelto, undoCatalog: hayDeshacerCatalogo });
-  }, [catalogoHabilitado, suelto, hayDeshacerCatalogo]);
+    window.lila?.setMenuState?.({ catalog: catalogoHabilitado, loose: suelto, undoCatalog: hayDeshacerCatalogo, map: !bpmnEnLienzo, maps: hayMapas });
+  }, [catalogoHabilitado, suelto, hayDeshacerCatalogo, bpmnEnLienzo, hayMapas]);
 
   /** Only a sane size counts: a window already gone reports zeros. */
   function recordarGeometria(geometria: Geometria, clave: 'ventanaEscenario' | 'ventanaResultados' = 'ventanaEscenario'): void {
@@ -2804,9 +2810,10 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
       modelador !== null && bpmnEnLienzo && { grupo: 'acciones', nombre: S.c5.validarRutas, elegir: () => { elegirModo('modelar'); setRutasActivas(true); } },
       accion('ajustes'),
       // The exports have no key of their own (#451): the File menu's entries, reachable from here too.
-      modelador !== null && bpmnEnLienzo && { grupo: 'acciones', nombre: (DESKTOP ? S.app.menuEscritorio : S.app).exportarSvg, elegir: () => ejecutar('exportarSvg') },
-      modelador !== null && bpmnEnLienzo && { grupo: 'acciones', nombre: (DESKTOP ? S.app.menuEscritorio : S.app).exportarPng, elegir: () => ejecutar('exportarPng') },
-      DESKTOP && modelador !== null && bpmnEnLienzo && { grupo: 'acciones', nombre: S.app.menuEscritorio.exportarPdf, elegir: () => ejecutar('exportarPdf') },
+      // #797: with a map shown they export the map.
+      modelador !== null && { grupo: 'acciones', nombre: (DESKTOP ? S.app.menuEscritorio : S.app).exportarSvg, elegir: () => ejecutar('exportarSvg') },
+      modelador !== null && { grupo: 'acciones', nombre: (DESKTOP ? S.app.menuEscritorio : S.app).exportarPng, elegir: () => ejecutar('exportarPng') },
+      DESKTOP && modelador !== null && { grupo: 'acciones', nombre: S.app.menuEscritorio.exportarPdf, elegir: () => ejecutar('exportarPdf') },
       modelador !== null && bpmnEnLienzo && { grupo: 'acciones', nombre: (DESKTOP ? S.app.menuEscritorio : S.app).exportarDocx, elegir: () => ejecutar('exportarDocx') },
       modelador !== null && bpmnEnLienzo && { grupo: 'acciones', nombre: (DESKTOP ? S.app.menuEscritorio : S.app).exportarHtml, elegir: () => ejecutar('exportarHtml') },
       libre && { grupo: 'acciones', nombre: S.app.importarBpmn, elegir: () => ejecutar('importarBpmn') },
@@ -3127,14 +3134,18 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
    * The diagram as an image (#451): the SVG in the theme's colours, the PNG (2×), the PDF and the
    * printout on white paper. The web downloads SVG and PNG and hands PDF to the print dialog (where
    * «Save as PDF» lives); the desktop app saves the three through a native dialog, and prints from
-   * the same throwaway iframe as the web.
+   * the same throwaway iframe as the web. #797: with a map shown, the map (`svgDelMapa`, the same
+   * looks) as the live document holds it — unsaved edits included — under the map's name.
    */
   async function exportarImagen(tipo: 'svg' | 'png' | 'pdf' | 'imprimir'): Promise<void> {
     if (modelador === null) return;
-    const nombre = nombreArchivo(projectName);
+    const mapa = documentoDeMapas !== undefined ? mapaEnLienzo : undefined;
+    const nombre = nombreArchivo(mapa?.name ?? projectName);
     const lila = DESKTOP ? window.lila : undefined;
     try {
-      const svg = await modelador.exportarSvg({ papel: tipo !== 'svg' });
+      const svg = mapa !== undefined
+        ? svgDelMapa(documentoDeMapas!, mapa.id, tipo, temaClaro(tema) ? 'light' : 'dark')
+        : await modelador.exportarSvg({ papel: tipo !== 'svg' });
       if (tipo === 'imprimir' || (tipo === 'pdf' && lila === undefined)) imprimirSvg(svg, nombre);
       else if (tipo === 'png') {
         const png = await aPng(svg);
@@ -3833,12 +3844,12 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
               {mapas !== undefined && <button type="button" disabled={ioBusy || modelador === null} onClick={abrirListaMapas}>{S.mapas.abrirMenu}</button>}
               {(mapas?.length ?? 0) > 0 && <button type="button" disabled={ioBusy || modelador === null} onClick={abrirElMapa}>{S.mapas.abrirElMapa}</button>}
               <hr />
-              <button type="button" disabled={modelador === null || !bpmnEnLienzo} onClick={() => ejecutar('exportarSvg')}>{S.app.menuEscritorio.exportarSvg}</button>
-              <button type="button" disabled={modelador === null || !bpmnEnLienzo} onClick={() => ejecutar('exportarPng')}>{S.app.menuEscritorio.exportarPng}</button>
-              <button type="button" disabled={modelador === null || !bpmnEnLienzo} onClick={() => ejecutar('exportarPdf')}>{S.app.menuEscritorio.exportarPdf}</button>
+              <button type="button" disabled={modelador === null} onClick={() => ejecutar('exportarSvg')}>{S.app.menuEscritorio.exportarSvg}</button>
+              <button type="button" disabled={modelador === null} onClick={() => ejecutar('exportarPng')}>{S.app.menuEscritorio.exportarPng}</button>
+              <button type="button" disabled={modelador === null} onClick={() => ejecutar('exportarPdf')}>{S.app.menuEscritorio.exportarPdf}</button>
               <button type="button" disabled={modelador === null || !bpmnEnLienzo} onClick={() => ejecutar('exportarDocx')}>{S.app.menuEscritorio.exportarDocx}</button>
               <button type="button" disabled={modelador === null || !bpmnEnLienzo} onClick={() => ejecutar('exportarHtml')}>{S.app.menuEscritorio.exportarHtml}</button>
-              <button type="button" title={`${S.app.menuEscritorio.imprimir}${atajo('imprimir')}`} disabled={modelador === null || !bpmnEnLienzo} onClick={() => atajos.imprimir()}>{S.app.menuEscritorio.imprimir}</button>
+              <button type="button" title={`${S.app.menuEscritorio.imprimir}${atajo('imprimir')}`} disabled={modelador === null} onClick={() => atajos.imprimir()}>{S.app.menuEscritorio.imprimir}</button>
               <hr />
               <button type="button" onClick={() => ejecutar('acerca')}>{S.app.acercaDe}</button>
               <button type="button" onClick={() => ejecutar('reportarProblema')}>{S.app.reportarProblema}</button>
@@ -3859,11 +3870,11 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
                 <button type="button" disabled={ioBusy || modelador === null} onClick={() => void projectAction('bpmn')}>{S.app.importarBpmn}</button>
                 <button type="button" disabled={!bpmnEnLienzo} onClick={() => void exportar()}>{S.app.exportarBpmn}</button>
               </>}
-              <button type="button" disabled={modelador === null || !bpmnEnLienzo} onClick={() => ejecutar('exportarSvg')}>{S.app.exportarSvg}</button>
-              <button type="button" disabled={modelador === null || !bpmnEnLienzo} onClick={() => ejecutar('exportarPng')}>{S.app.exportarPng}</button>
+              <button type="button" disabled={modelador === null} onClick={() => ejecutar('exportarSvg')}>{S.app.exportarSvg}</button>
+              <button type="button" disabled={modelador === null} onClick={() => ejecutar('exportarPng')}>{S.app.exportarPng}</button>
               <button type="button" disabled={modelador === null || !bpmnEnLienzo} onClick={() => ejecutar('exportarDocx')}>{S.app.exportarDocx}</button>
               <button type="button" disabled={modelador === null || !bpmnEnLienzo} onClick={() => ejecutar('exportarHtml')}>{S.app.exportarHtml}</button>
-              <button type="button" title={`${S.app.imprimirPdf}${atajo('imprimir')}`} disabled={modelador === null || !bpmnEnLienzo} onClick={() => atajos.imprimir()}>{S.app.imprimirPdf}</button>
+              <button type="button" title={`${S.app.imprimirPdf}${atajo('imprimir')}`} disabled={modelador === null} onClick={() => atajos.imprimir()}>{S.app.imprimirPdf}</button>
               <button type="button" onClick={() => ejecutar('acerca')}>{S.app.acercaDe}</button>
               <button type="button" onClick={() => ejecutar('reportarProblema')}>{S.app.reportarProblema}</button>
             </>}

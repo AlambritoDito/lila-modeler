@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Modelador } from './Modeler';
 import { parseBpmn } from '@lila-modeler/engine/bpmn';
 import { simulate } from '@lila-modeler/engine';
-import { catalogTable, catalogTableWorkbook, decodeLila, processesOf, decodeLilaArchive, encodeLila, lilaEntryNames, withCatalog } from '@lila-modeler/engine/project';
+import { catalogTable, catalogTableWorkbook, decodeLila, processesOf, decodeLilaArchive, encodeLila, lilaEntryNames, renderMapSvg, withCatalog } from '@lila-modeler/engine/project';
 import { DesktopStore } from './store/DesktopStore';
 import { encodeProject, newModelXml, readLila, seedModelXml } from './project';
 import type { ProjectDocument, ProjectSessionStore } from './store/ProjectStore';
@@ -31,7 +31,7 @@ import { publicarCarriles } from './carrilClic';
 import { createHash } from 'node:crypto';
 import { storageKey } from './channel';
 import { strFromU8, unzipSync } from 'fflate';
-import { BACK_OFFICE_MAP, BACK_OFFICE_MAP_ENTRY, HOTEL_MAP, HOTEL_MAP_ENTRY, hotelWithMaps, hotelWithMapsDocument } from './maps.fixture';
+import { BACK_OFFICE_MAP, BACK_OFFICE_MAP_ENTRY, HOTEL_MAP, HOTEL_MAP_ENTRY, HOTEL_MAP_ID, hotelWithMaps, hotelWithMapsDocument } from './maps.fixture';
 
 const mocks = vi.hoisted(() => ({ gate: vi.fn(), worker: vi.fn(), exportXml: vi.fn(), zoom: vi.fn(), ajustar: vi.fn(), changed: () => {}, scenarioChange: (_raw?: object) => {},
   // The panel header's Duplicate (C1): what App wires as the panel's `onDuplicar`.
@@ -4071,7 +4071,7 @@ it('the native menu opens the catalog entries and learns their state; on a loose
     .map((nombre) => [...container.querySelectorAll<HTMLButtonElement>('.menu-archivo button')].find((b) => b.textContent === nombre)!);
 
   await abrirDocumento(hotelRepository());
-  expect(setMenuState).toHaveBeenLastCalledWith({ catalog: true, loose: false, undoCatalog: false });
+  expect(setMenuState).toHaveBeenLastCalledWith({ catalog: true, loose: false, undoCatalog: false, map: false, maps: false });
   expect(botones().map((b) => [b.disabled, b.title])).toEqual([[false, ''], [false, ''], [false, '']]);
   await act(async () => { menu!('raci'); });
   await vistaRaciLista();
@@ -4085,7 +4085,7 @@ it('the native menu opens the catalog entries and learns their state; on a loose
   await click(T.app.abrir);
   if (container.querySelector<HTMLDialogElement>('dialog.confirmar-reemplazo')?.open === true) await click(T.app.descartar);
   expect(container.textContent).toContain(T.app.diagramaSuelto);
-  expect(setMenuState).toHaveBeenLastCalledWith({ catalog: false, loose: true, undoCatalog: false });
+  expect(setMenuState).toHaveBeenLastCalledWith({ catalog: false, loose: true, undoCatalog: false, map: false, maps: false });
   expect(botones().map((b) => [b.disabled, b.title])).toEqual([
     [true, T.catalogo.necesitaProyecto], [true, T.catalogo.necesitaProyecto], [true, T.catalogo.necesitaProyecto],
   ]);
@@ -6664,17 +6664,20 @@ describe('a map on the canvas (#791)', () => {
     expect(container.querySelector('aside.panel')!.classList.contains('con-mapa')).toBe(true);
     expect(container.querySelector('aside.panel > .panel-mapa')).not.toBeNull();
     expect(container.querySelector('.paleta')).toBeNull();
-    // File: the diagram exports and the process document off; the repository's entries still on.
-    for (const t of [T.app.exportarSvg, T.app.exportarPng, T.app.exportarDocx, T.app.exportarHtml, T.app.imprimirPdf, T.texto.abrir]) expect(entradaArchivo(t).disabled, t).toBe(true);
-    expect([entradaArchivo(T.raci.abrir).disabled, entradaArchivo(T.mapas.abrirMenu).disabled]).toEqual([false, false]);
+    // File: the process document off; the repository's entries still on; #797: the diagram exports
+    // and Print act on the map.
+    for (const t of [T.app.exportarDocx, T.app.exportarHtml, T.texto.abrir]) expect(entradaArchivo(t).disabled, t).toBe(true);
+    for (const t of [T.raci.abrir, T.mapas.abrirMenu, T.app.exportarSvg, T.app.exportarPng, T.app.imprimirPdf]) expect(entradaArchivo(t).disabled, t).toBe(false);
 
     // ⌘K: no BPMN command, and one «Open map: …» per map.
     await abrirConTeclado();
     const filas = opciones();
     expect(filas).toContain(T.mapas.abrir('Back office'));
     expect(filas).toContain(T.mapas.abrir('Hotel'));
-    for (const t of [T.app.modos.simular, T.app.modos.resultados, T.app.exportarSvg, T.app.exportarDocx, T.atajos.ejecutar, T.atajos.imprimir,
+    for (const t of [T.app.modos.simular, T.app.modos.resultados, T.app.exportarDocx, T.atajos.ejecutar,
       T.atajos.zoomMas, T.c5.validarRutas, T.texto.abrir, 'Revisar', 'AS-IS']) expect(filas, t).not.toContain(t);
+    // #797: the image exports and Print are the map's.
+    for (const t of [T.app.exportarSvg, T.app.exportarPng, T.atajos.imprimir]) expect(filas, t).toContain(t);
     // #808: F2 renames the selected map node in place.
     expect(filas).toContain(T.atajos.renombrar);
     expect(filas).toContain(T.app.modos.modelar);
@@ -6683,7 +6686,8 @@ describe('a map on the canvas (#791)', () => {
 
   it('a BPMN-only command from the native menu or a key is ignored with a notice', async () => {
     const puente = puenteRecuperacion(null);
-    for (const accion of ['exportarSvg', 'exportarPdf', 'exportarDocx', 'texto', { atajo: 'modo:simular' }, { atajo: 'ejecutar' }, { atajo: 'imprimir' }]) {
+    // #797: the image exports and Print act on the map now (`exportarMapa` tests below).
+    for (const accion of ['exportarDocx', 'exportarHtml', 'texto', { atajo: 'modo:simular' }, { atajo: 'ejecutar' }]) {
       await montar();
       await abrirHotel();
       await elegirMapa('Hotel');
@@ -6691,10 +6695,10 @@ describe('a map on the canvas (#791)', () => {
       await act(async () => { puente.menu(accion); });
       expect(container.querySelector('.estado [role="alert"].error')?.textContent, JSON.stringify(accion)).toBe(T.mapas.noDisponible);
     }
-    // And a key the app owns: ⌘P prints nothing.
-    await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'p', metaKey: true, ctrlKey: true, cancelable: true })); });
+    // And a key the app owns: ⌘↩ runs nothing.
+    await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', metaKey: true, ctrlKey: true, cancelable: true })); });
     expect(mocks.exportarSvg).not.toHaveBeenCalled();
-    expect(mocks.imprimir).not.toHaveBeenCalled();
+    expect(mocks.worker).not.toHaveBeenCalled();
     expect(container.querySelector('dialog.texto')).toBeNull();
     expect(mocks.gate).not.toHaveBeenCalled();
     expect(modoActivo()).toBe(T.app.modos.modelar);
@@ -7412,5 +7416,158 @@ describe('map navigation: macroprocess → process → activity and back (#796)'
     await click(T.app.guardar);
     const guardado = vi.mocked(session.saveProject).mock.calls.at(-1)![0];
     expect(JSON.stringify(guardado)).not.toMatch(/rastro|trail/i);
+  });
+});
+
+describe('export and print a map; the native menu knows when a map is shown (#797)', () => {
+  type Mapa = import('@lila-modeler/engine/project').MapDocument;
+  const botonMapas = () => [...container.querySelectorAll<HTMLButtonElement>('.diagramas button')].find((b) => b.textContent === T.mapas.boton)!;
+  const itemsMapas = () => [...container.querySelectorAll<HTMLButtonElement>('.diagramas [role="menuitem"]')];
+  const mapa = () => container.querySelector('.mapa-titulo')?.textContent ?? null;
+  const TOKENS = { '--diagram-fill': '#FAF7FF', '--diagram-stroke': '#3B2A63', '--diagram-label': '#22163D' } as const;
+  async function abrirHotel(doc: ProjectDocument = hotelWithMapsDocument()): Promise<void> {
+    lienzoQueRecuerda();
+    vi.mocked(session.openProject).mockResolvedValueOnce(doc);
+    await click(T.app.abrir);
+    if (container.querySelector<HTMLDialogElement>('dialog.confirmar-reemplazo')?.open === true) await click(T.app.descartar);
+  }
+  async function elegirMapa(nombre: string): Promise<void> {
+    await act(async () => botonMapas().click());
+    await act(async () => itemsMapas().find((b) => b.textContent === nombre)!.click());
+    await vi.waitFor(() => expect(container.querySelector('[data-mock="lienzo-mapa"]')).not.toBeNull());
+  }
+  /** The last download: its text and its file name. */
+  async function descargado(): Promise<[string, string]> {
+    await vi.waitFor(() => expect(mocks.descargar).toHaveBeenCalled());
+    const [blob, nombre] = mocks.descargar.mock.calls.at(-1)! as [Blob, string];
+    return [await blob.text(), nombre];
+  }
+  const tema = (doc: ProjectDocument, id: string) => renderMapSvg(doc, id, {
+    look: 'theme', canvas: (mocks.mapaCanvas as unknown as { canvas: 'light' | 'dark' }).canvas,
+    colors: { fill: TOKENS['--diagram-fill'], stroke: TOKENS['--diagram-stroke'], label: TOKENS['--diagram-label'] },
+  });
+  beforeEach(() => { for (const [k, v] of Object.entries(TOKENS)) document.documentElement.style.setProperty(k, v); });
+  afterEach(() => { for (const k of Object.keys(TOKENS)) document.documentElement.style.removeProperty(k); });
+
+  it('Hotel shown: Export SVG is renderMapSvg in the theme look as Hotel.svg; PNG and Print take the paper SVG; ⌘K and ⌘P too', async () => {
+    const doc = hotelWithMapsDocument();
+    await abrirHotel(doc);
+    await elegirMapa('Hotel');
+    mocks.exportarSvg.mockClear();
+    await act(async () => ejecutarArchivo(T.app.exportarSvg));
+    const [svg, nombre] = await descargado();
+    expect([svg, nombre]).toEqual([tema(doc, HOTEL_MAP_ID), 'Hotel.svg']);
+    expect(svg).toContain(`fill="${TOKENS['--diagram-fill']}"`);
+    expect((mocks.descargar.mock.calls.at(-1)![0] as Blob).type).toBe('image/svg+xml');
+
+    const papel = renderMapSvg(doc, HOTEL_MAP_ID, { look: 'paper' });
+    const png = new Blob(['png'], { type: 'image/png' });
+    mocks.aPng.mockResolvedValue(png);
+    await act(async () => ejecutarArchivo(T.app.exportarPng));
+    await vi.waitFor(() => expect(mocks.descargar).toHaveBeenCalledTimes(2));
+    expect(mocks.aPng).toHaveBeenCalledExactlyOnceWith(papel);
+    expect(mocks.descargar).toHaveBeenLastCalledWith(png, 'Hotel.png');
+
+    await act(async () => ejecutarArchivo(T.app.imprimirPdf));
+    expect(mocks.imprimir).toHaveBeenCalledExactlyOnceWith(papel, 'Hotel');
+    // Paper: white fill and black stroke for uncoloured Check-in, the palette for the coloured ones.
+    const hoja = new DOMParser().parseFromString(mocks.imprimir.mock.calls[0]![0] as string, 'image/svg+xml');
+    const caja = (id: string) => hoja.querySelector(`[data-map-node="${id}"] > rect`)!;
+    expect([caja('node-ch3ck1n00001').getAttribute('fill'), caja('node-ch3ck1n00001').getAttribute('stroke')]).toEqual(['#FFFFFF', '#000000']);
+    expect(caja('node-arch1v300001').getAttribute('fill')).toBe('#C8E6C9');
+
+    // ⌘P prints the map; ⌘K lists the exports and runs them on the map.
+    await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'p', metaKey: true, ctrlKey: true, cancelable: true })); });
+    expect(mocks.imprimir).toHaveBeenCalledTimes(2);
+    expect(mocks.imprimir).toHaveBeenLastCalledWith(papel, 'Hotel');
+    await abrirConTeclado();
+    await escribir(T.app.exportarSvg);
+    await teclaPaleta('Enter');
+    await vi.waitFor(() => expect(mocks.descargar).toHaveBeenCalledTimes(3));
+    expect(await descargado()).toEqual([tema(doc, HOTEL_MAP_ID), 'Hotel.svg']);
+    // The BPMN canvas was never asked for a picture, and no notice was shown.
+    expect(mocks.exportarSvg).not.toHaveBeenCalled();
+    expect(container.querySelector('.estado [role="alert"].error')).toBeNull();
+  });
+
+  it('an unsaved move of Check-in (+40) is in the export: the link reads 280,270 → 320,270', async () => {
+    await abrirHotel();
+    await elegirMapa('Hotel');
+    const actual = mocks.mapaCanvas!.mapa as unknown as Mapa;
+    const movido: Mapa = { ...actual, nodes: actual.nodes.map((n) => ('x' in n && n.id === 'node-ch3ck1n00001' ? { ...n, x: n.x + 40 } : n)) };
+    await act(async () => mocks.mapaCanvas!.onCambio(movido as never));
+    await act(async () => ejecutarArchivo(T.app.exportarSvg));
+    const [svg] = await descargado();
+    const puntos = /<g data-map-link="link-1n2out000001"><polyline points="([^"]+)"/.exec(svg)![1]!.split(' ');
+    expect([puntos[0], puntos.at(-1)]).toEqual(['280,270', '320,270']);
+    expect(session.saveProject).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['broken', 'Broken references'],
+    ['ids', 'Constructor'],
+  ] as const)('the %s variant: %s exports as renderMapSvg draws it, under a sanitised file name', async (variante, nombre) => {
+    const doc = hotelWithMapsDocument(variante);
+    const mapaId = doc.maps!.find((m) => m.name === nombre)!.id;
+    await abrirHotel(doc);
+    await elegirMapa(nombre);
+    await act(async () => ejecutarArchivo(T.app.exportarSvg));
+    const [svg, archivo] = await descargado();
+    expect([svg, archivo]).toEqual([tema(doc, mapaId), `${nombre}.svg`]);
+    if (variante === 'broken') {
+      // The broken nodes carry their missing target with the marker; no link is drawn (§ 8.2).
+      for (const ausente of ['>process-zz9m1ss1ng00</tspan>', '>! map-n3w3rf0rm4t1</tspan>']) expect(svg).toContain(ausente);
+      expect(svg).toContain('stroke-dasharray="6 4"');
+      expect(svg).not.toContain('<polyline');
+    } else expect(svg).toContain('<g data-map-node="constructor">');
+  });
+
+  it('with a process shown the exports are the BPMN ones, byte for byte, also after a map was shown', async () => {
+    mocks.exportarSvg.mockImplementation(async ({ papel }: { papel: boolean }) => (papel ? '<svg id="papel"/>' : '<svg id="tema"/>'));
+    mocks.aPng.mockResolvedValue(new Blob(['png'], { type: 'image/png' }));
+    await abrirHotel();
+    const antes: unknown[][] = [];
+    for (const pasada of [0, 1]) {
+      mocks.descargar.mockClear();
+      mocks.imprimir.mockClear();
+      mocks.aPng.mockClear();
+      await act(async () => ejecutarArchivo(T.app.exportarSvg));
+      await act(async () => ejecutarArchivo(T.app.exportarPng));
+      await act(async () => ejecutarArchivo(T.app.imprimirPdf));
+      await vi.waitFor(() => expect(mocks.descargar).toHaveBeenCalledTimes(2));
+      const [svg, nombreSvg] = mocks.descargar.mock.calls[0]! as [Blob, string];
+      const vuelta = [await svg.text(), nombreSvg, mocks.aPng.mock.calls, mocks.descargar.mock.calls[1]![1], mocks.imprimir.mock.calls];
+      expect(vuelta[0]).toBe('<svg id="tema"/>');
+      expect(vuelta[2]).toEqual([['<svg id="papel"/>']]);
+      if (pasada === 0) {
+        antes.push(...vuelta);
+        await elegirMapa('Hotel');
+        await act(async () => pestanasProceso()[0]!.click());
+        expect(mapa()).toBeNull();
+      } else expect(vuelta).toEqual(antes);
+    }
+  });
+
+  it('reports map and maps with the menu state; File → Open the map from the native menu shows Hotel', async () => {
+    const setMenuState = vi.fn();
+    const puente = puenteRecuperacion(null, { setMenuState });
+    await montar();
+    await abrirDocumento(hotelRepository());
+    expect(setMenuState).toHaveBeenLastCalledWith({ catalog: true, loose: false, undoCatalog: false, map: false, maps: false });
+    await abrirHotel();
+    expect(setMenuState).toHaveBeenLastCalledWith({ catalog: true, loose: false, undoCatalog: false, map: false, maps: true });
+    await act(async () => { puente.menu('abrirMapa'); });
+    await vi.waitFor(() => expect(mapa()).toBe('Hotel'));
+    expect(setMenuState).toHaveBeenLastCalledWith({ catalog: true, loose: false, undoCatalog: false, map: true, maps: true });
+    await act(async () => pestanasProceso()[0]!.click());
+    expect(setMenuState).toHaveBeenLastCalledWith({ catalog: true, loose: false, undoCatalog: false, map: false, maps: true });
+    // A loose diagram has no maps.
+    vi.mocked(session.openProject).mockResolvedValueOnce({ ...proyecto('p797', 'Suelto'), loose: true } as ProjectDocument);
+    await click(T.app.abrir);
+    if (container.querySelector<HTMLDialogElement>('dialog.confirmar-reemplazo')?.open === true) await click(T.app.descartar);
+    expect(setMenuState).toHaveBeenLastCalledWith({ catalog: false, loose: true, undoCatalog: false, map: false, maps: false });
+    // An action that still arrives there opens nothing.
+    await act(async () => { puente.menu('abrirMapa'); });
+    expect(mapa()).toBeNull();
   });
 });
