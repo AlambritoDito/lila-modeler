@@ -202,6 +202,11 @@ export interface Modelador {
    * below does: the shell calls it when the canvas comes back from behind a map.
    */
   redimensionar?(): void;
+  /**
+   * #794: unbinds diagram-js's keyboard from the canvas (`false`) while a map is shown, and binds it
+   * back (`true`) only if it was bound then.
+   */
+  teclado?(conectado: boolean): void;
   servicios: Servicios;
   /**
    * Escucha eventos del `eventBus`; devuelve la función que se desuscribe. `escuchar` recibe el
@@ -372,6 +377,8 @@ export function Lienzo({ xmlInicial, onListo, onEstado, onSeleccion }: Props): R
     let perdidas: string[] = [];
     let refsRotas: string[] = [];
     let ultimaApertura = 0;
+    /** #794: the keyboard was unbound for a map (`teclado`). */
+    let tecladoQuitado = false;
     const suscripciones = new Set<{ eventos: string[]; escuchar: (evento: EventoLienzo) => unknown; prioridad: number }>();
 
     /** Un contenedor sin tamaño (pestaña en segundo plano) hace que el viewbox sea NaN. */
@@ -556,6 +563,12 @@ export function Lienzo({ xmlInicial, onListo, onEstado, onSeleccion }: Props): R
       },
       ajustar: () => api.zoom('ajustar'),
       redimensionar: () => { if (activo !== null && conTamano()) activo.get<Canvas>('canvas').resized(); },
+      teclado: (conectado) => {
+        const teclado = activo?.get<{ bind(): void; unbind(): void; getBinding(): unknown }>('keyboard');
+        if (teclado === undefined) return;
+        if (!conectado) { tecladoQuitado ||= teclado.getBinding() != null; teclado.unbind(); }
+        else if (tecladoQuitado) { tecladoQuitado = false; teclado.bind(); }
+      },
       zoom: (factor) => {
         if (activo === null || !conTamano()) return;
         const canvas = activo.get<Canvas>('canvas');

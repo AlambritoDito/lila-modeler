@@ -93,7 +93,9 @@ const mocks = vi.hoisted(() => ({ gate: vi.fn(), worker: vi.fn(), exportXml: vi.
   // #788: the process list the shell hands the process tabs, its in-memory state read before a save.
   pestanas: [] as readonly { slug: string; name: string; id?: string }[],
   // #791: the canvas's undo and its size reread, when it comes back from behind a map.
-  deshacer: vi.fn(), redimensionar: vi.fn() }));
+  deshacer: vi.fn(), redimensionar: vi.fn(),
+  // #794: the map canvas stand-in (`./mapa/MapCanvas` below): its props and its undo/redo; the BPMN keyboard switch.
+  mapaCanvas: null as null | { mapa: { id: string; revision: number }; onCambio: (mapa: never) => void }, deshacerMapa: vi.fn(), rehacerMapa: vi.fn(), teclado: vi.fn() }));
 /**
  * The canvas elements the command palette lists (#410), with no box, so the shape palette's
  * drop-target search (which wants a width and a height) still ignores them. Three named shapes,
@@ -169,6 +171,17 @@ vi.mock('./ScenarioPanel', async (importOriginal) => ({ problemasEscenario: () =
     // A marker, so the detached-window tests (design 2c) can tell which document it landed in.
     return <div data-mock="escenario" />;
   } }));
+// #794: the map canvas runs diagram-js (`mapa/MapCanvas.test.tsx`); here a stand-in that draws the
+// read-only view, so the #791/#793 tests read the same nodes, and hands its props and undo to the test.
+vi.mock('./mapa/MapCanvas', async () => {
+  const { MapView } = await import('./MapView');
+  const { useImperativeHandle } = await import('react');
+  return { MapCanvas: (props: Parameters<typeof MapView>[0] & { onCambio: (mapa: never) => void; ref?: React.Ref<unknown> }) => {
+    mocks.mapaCanvas = props as never;
+    useImperativeHandle(props.ref, () => ({ deshacer: mocks.deshacerMapa, rehacer: mocks.rehacerMapa, enfocar: () => {}, diagrama: () => null }), []);
+    return <div data-mock="lienzo-mapa"><MapView documento={props.documento} mapa={props.mapa} canvas={props.canvas} tema={props.tema} /></div>;
+  } };
+});
 vi.mock('./Modeler', () => ({ Lienzo: ({ onListo, onEstado, onSeleccion }: { onListo: (model: Modelador) => void; onEstado: (estado: unknown) => void; onSeleccion: (id: string | null) => void }) => {
   mocks.onSeleccion = onSeleccion;
   useEffect(() => { mocks.montajes += 1; mocks.publicarEstado = onEstado; mocks.listo = () => onListo({
@@ -184,7 +197,7 @@ vi.mock('./Modeler', () => ({ Lienzo: ({ onListo, onEstado, onSeleccion }: { onL
       else mocks.changed = callback;
       return () => {};
     },
-    alineable: () => mocks.alineable(), alinear: mocks.alinear, deshacer: mocks.deshacer, redimensionar: mocks.redimensionar,
+    alineable: () => mocks.alineable(), alinear: mocks.alinear, deshacer: mocks.deshacer, redimensionar: mocks.redimensionar, teclado: mocks.teclado,
     // El viewbox es fijo: su centro (500, 250) es donde la paleta tiene que soltar la figura.
     servicios: {
       modeling: { createShape: mocks.crearFigura },
@@ -6639,7 +6652,8 @@ describe('a map on the canvas (#791)', () => {
     // Simulate and Results off, in Model; undo/redo and Run off; no Properties panel, no shape palette.
     expect(modoActivo()).toBe(T.app.modos.modelar);
     expect([modo('simular').disabled, modo('resultados').disabled, modo('modelar').disabled]).toEqual([true, true, false]);
-    expect([porEtiqueta(T.app.deshacer).disabled, porEtiqueta(T.app.rehacer).disabled]).toEqual([true, true]);
+    // #794: undo/redo act on the map canvas once it has loaded.
+    await vi.waitFor(() => expect([porEtiqueta(T.app.deshacer).disabled, porEtiqueta(T.app.rehacer).disabled]).toEqual([false, false]));
     expect([...container.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent!.startsWith(T.app.ejecutar))!.disabled).toBe(true);
     expect(container.querySelector('.app')!.classList.contains('sin-panel')).toBe(true);
     expect(container.querySelector('.paleta')).toBeNull();
@@ -7070,5 +7084,89 @@ describe('create, rename and delete maps; a process delete detaches map nodes (#
     archivo = entradas(guardado());
     expect(archivo['maps/constructor.json']).toBeUndefined();
     for (const n of ['maps/__proto__.json', 'maps/Hotel.json']) expect(archivo[n], n).toEqual(original[n]);
+  });
+});
+
+describe('the map canvas in the shell (#794)', () => {
+  const sha256 = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex');
+  const botonMapas = () => [...container.querySelectorAll<HTMLButtonElement>('.diagramas button')].find((b) => b.textContent === T.mapas.boton)!;
+  const itemsMapas = () => [...container.querySelectorAll<HTMLButtonElement>('.diagramas [role="menuitem"]')];
+  const tabProceso = (nombre: string) => pestanasProceso().find((b) => b.textContent === nombre)!;
+  const sinGuardar = () => container.textContent!.includes(T.app.sinGuardar);
+  const entradas = () => unzipSync(encodeProject(vi.mocked(session.saveProject).mock.calls.at(-1)![0]));
+  type Mapa = import('@lila-modeler/engine/project').MapDocument;
+  type Nodo = import('@lila-modeler/engine/project').MapNode;
+  /** The map on the canvas with Check-in at `x`, as the canvas would hand it up after a move. */
+  const conCheckIn = (mapa: Mapa, x: number): Mapa => ({ ...mapa, nodes: mapa.nodes.map((n) => ('id' in n && n.id === 'node-ch3ck1n00001' ? { ...(n as Nodo), x } : n)) });
+  async function abrirHotelEnMapa(): Promise<Mapa> {
+    lienzoQueRecuerda();
+    vi.mocked(session.openProject).mockResolvedValueOnce(hotelWithMapsDocument());
+    await click(T.app.abrir);
+    if (container.querySelector<HTMLDialogElement>('dialog.confirmar-reemplazo')?.open === true) await click(T.app.descartar);
+    await act(async () => botonMapas().click());
+    await act(async () => itemsMapas().find((b) => b.textContent === 'Hotel')!.click());
+    await vi.waitFor(() => expect(container.querySelector('[data-mock="lienzo-mapa"]')).not.toBeNull());
+    return mocks.mapaCanvas!.mapa as unknown as Mapa;
+  }
+  const cambiar = async (mapa: Mapa): Promise<void> => { await act(async () => mocks.mapaCanvas!.onCambio(mapa as never)); };
+  const esperado = (cambios: (m: { revision: number; nodes: { id: string; x: number }[] }) => void): string => {
+    const m = JSON.parse(HOTEL_MAP) as { revision: number; nodes: { id: string; x: number }[] };
+    cambios(m);
+    return `${JSON.stringify(m, null, 2)}\n`;
+  };
+
+  it('undo/redo and the keyboard belong to the map canvas while it is shown, to the BPMN canvas otherwise', async () => {
+    await abrirHotelEnMapa();
+    expect(mocks.teclado).toHaveBeenLastCalledWith(false);
+    await act(async () => porEtiqueta(T.app.deshacer).click());
+    await act(async () => porEtiqueta(T.app.rehacer).click());
+    expect([mocks.deshacerMapa.mock.calls.length, mocks.rehacerMapa.mock.calls.length, mocks.deshacer.mock.calls.length]).toEqual([1, 1, 0]);
+    await act(async () => tabProceso('Check-in').click());
+    expect(mocks.teclado).toHaveBeenLastCalledWith(true);
+    await act(async () => porEtiqueta(T.app.deshacer).click());
+    expect([mocks.deshacerMapa.mock.calls.length, mocks.deshacer.mock.calls.length]).toEqual([1, 1]);
+  });
+
+  it.each([false, true])('a move is stored at once, at the read revision; the save gives it revision + 1 once (Advanced %s)', async (avanzado) => {
+    if (avanzado) { localStorage.setItem(storageKey('avanzado'), '1'); await montar(); }
+    const leido = await abrirHotelEnMapa();
+    expect(sinGuardar()).toBe(false);
+    await cambiar(conCheckIn(leido, 100));
+    await cambiar(conCheckIn(leido, 120));
+    expect(sinGuardar()).toBe(true);
+    expect(mocks.mapaCanvas!.mapa.revision).toBe(1);
+    await click(T.app.guardar);
+    expect(sinGuardar()).toBe(false);
+    const archivo = entradas();
+    expect(strFromU8(archivo[HOTEL_MAP_ENTRY]!)).toBe(esperado((m) => { m.revision = 2; m.nodes.find((n) => n.id === 'node-ch3ck1n00001')!.x = 120; }));
+    expect(sha256(archivo[BACK_OFFICE_MAP_ENTRY]!)).toMatch(/^c1e7b107/);
+    // The canvas gets the map as written: the same nodes at revision 2, so its history stays.
+    const guardado = mocks.mapaCanvas!.mapa as unknown as Mapa;
+    expect(guardado.revision).toBe(2);
+    // A second edit and save: revision 3.
+    await cambiar(conCheckIn(guardado, 140));
+    await click(T.app.guardar);
+    expect(strFromU8(entradas()[HOTEL_MAP_ENTRY]!)).toContain('"revision": 3');
+  });
+
+  it('undoing back to the map as read leaves the document clean and the save writes the read bytes', async () => {
+    const leido = await abrirHotelEnMapa();
+    await cambiar(conCheckIn(leido, 120));
+    expect(sinGuardar()).toBe(true);
+    await cambiar(leido);
+    expect(sinGuardar()).toBe(false);
+    await click(T.app.guardar);
+    expect(sha256(entradas()[HOTEL_MAP_ENTRY]!)).toBe('633aef20dd81972ea47bb79af32e39ae05caa8e8148b3f2d685d4f5ee1f9bcd5');
+  });
+
+  it('moved and moved back: the same text as read is written as read, at the read revision', async () => {
+    const leido = await abrirHotelEnMapa();
+    await cambiar(conCheckIn(leido, 120));
+    await cambiar(conCheckIn(leido, 80));
+    expect(sinGuardar()).toBe(true);
+    await click(T.app.guardar);
+    expect(sinGuardar()).toBe(false);
+    expect(strFromU8(entradas()[HOTEL_MAP_ENTRY]!)).toBe(HOTEL_MAP);
+    expect(mocks.mapaCanvas!.mapa).toBe(leido);
   });
 });
