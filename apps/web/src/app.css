@@ -2611,6 +2611,25 @@ button.gcal-uso-fila:hover {
 .lienzo-mapa .djs-context-pad .entry { align-items: center; border: 1px solid var(--border); border-radius: 0; box-shadow: none; color: var(--fg-primary); display: inline-flex; font-size: 14px; justify-content: center; padding: 0; }
 .lienzo-mapa .djs-context-pad .entry:hover { background: var(--accent-primary); color: var(--fg-onAccent); }
 .lienzo-mapa .djs-context-pad .entry .nombre:empty { display: none; }
+/* #795: the map node panel takes the right panel while a map is shown; the BPMN panels stay
+   mounted behind it, hidden. Fields as the properties panel's (`.campos`, `.campo`, `.colores`),
+   with the focus ring in fg.primary (accent.primary measured 1.37:1 in Montana) and the current
+   swatch marked in fg.primary too; the colour's name is also written below the swatches. */
+.panel.con-mapa > :not(.panel-mapa) { display: none; }
+.panel-mapa :is(input, textarea, select, button):focus-visible { outline: 2px solid var(--fg-primary); outline-offset: 1px; }
+.panel-mapa .campos :is(input, textarea):focus { border-color: var(--fg-primary); outline: 2px solid var(--fg-primary); }
+.panel-mapa .color-muestra[aria-pressed='true'] { outline: 2px solid var(--fg-primary); outline-offset: 1px; }
+.panel-mapa .color-muestra:focus-visible { outline: 2px dashed var(--fg-primary); outline-offset: 3px; }
+/* Text in fg.primary or fg.muted, never status.error or fg.disabled (3.85:1 and 2.12:1 in Montana):
+   a missing target or a refusal is marked by a status.error rule beside it, and the placeholder
+   that shows a targeted box's name is real text. */
+.panel-mapa .error { border-left: 3px solid var(--status-error); color: var(--fg-primary); margin: 0; padding-left: 8px; }
+.panel-mapa .campos :is(input, textarea)::placeholder { color: var(--fg-muted); }
+.panel-mapa-nota { color: var(--fg-muted); font-size: 12px; }
+.panel-mapa-aviso { margin: 0 12px 12px; }
+.panel-mapa-problemas ul { display: flex; flex-direction: column; gap: 8px; list-style: none; margin: 0; padding: 0; }
+.panel-mapa-problemas li { color: var(--fg-primary); display: flex; flex-direction: column; font-size: 12px; gap: 4px; overflow-wrap: anywhere; }
+.panel-mapa-problemas li .boton { align-self: flex-start; }
 .zona-resultados { grid-area: lienzo; overflow: auto; padding: 16px; min-width: 0; z-index: 1; }
 /* Focused by «Open in Results» from the Simulate dock (#394). */
 .zona-resultados:focus-visible { outline: 1px solid var(--accent-primary); outline-offset: -1px; }
