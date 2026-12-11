@@ -35,3 +35,9 @@ declare module 'bpmn-js-token-simulation/lib/features/keyboard-bindings' {
   const keyboardBindingsModule: Record<string, unknown>;
   export default keyboardBindingsModule;
 }
+// `diagram-js-direct-editing` (#808: map names edited in place) publishes no types either; it is
+// only a diagram-js module.
+declare module 'diagram-js-direct-editing' {
+  const directEditingModule: Record<string, unknown>;
+  export default directEditingModule;
+}
