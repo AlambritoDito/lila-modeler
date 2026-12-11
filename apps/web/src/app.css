@@ -2596,6 +2596,21 @@ button.gcal-uso-fila:hover {
 .mapa-error { padding: 16px 14px; }
 /* #794: the map canvas, a diagram-js canvas styled as the BPMN one (`.lienzo`), under the map's name. */
 .lienzo-mapa { flex: 1 1 auto; }
+/* #808: the map's palette rail and context pad, in the look of the BPMN rail (`.paleta .figura`):
+   square, theme tokens only — fg.primary on bg.surface and bg.elevated, fg.onAccent on
+   accent.primary, the pairs `theme/theme.test.ts` holds at 4.5:1 or more in every built-in theme —
+   and a focus ring in fg.primary (accent.primary measured 1.37:1 in Montana). */
+.lienzo.lienzo-mapa .djs-palette { background: var(--bg-surface); border: 1px solid var(--border); border-radius: 0; display: block; left: 14px; top: 14px; width: auto; }
+.lienzo-mapa .djs-palette .djs-palette-toggle { display: none; }
+.lienzo-mapa .djs-palette .group { display: flex; flex-direction: column; }
+.lienzo-mapa .djs-palette .entry { align-items: center; background: none; border: none; border-radius: 0; color: var(--fg-primary); cursor: grab; display: flex; float: none; font: 400 12px/1 var(--font-ui); height: calc(30px * var(--espacio, 1)); padding: 0 12px; text-align: left; width: 100%; }
+.lienzo-mapa .djs-palette .entry:hover,
+.lienzo-mapa .djs-palette .entry.highlighted-entry { background: var(--accent-primary); color: var(--fg-onAccent) !important; }
+.lienzo-mapa .djs-palette .entry:focus-visible,
+.lienzo-mapa .djs-context-pad .entry:focus-visible { outline: 2px solid var(--fg-primary); outline-offset: -2px; }
+.lienzo-mapa .djs-context-pad .entry { align-items: center; border: 1px solid var(--border); border-radius: 0; box-shadow: none; color: var(--fg-primary); display: inline-flex; font-size: 14px; justify-content: center; padding: 0; }
+.lienzo-mapa .djs-context-pad .entry:hover { background: var(--accent-primary); color: var(--fg-onAccent); }
+.lienzo-mapa .djs-context-pad .entry .nombre:empty { display: none; }
 .zona-resultados { grid-area: lienzo; overflow: auto; padding: 16px; min-width: 0; z-index: 1; }
 /* Focused by «Open in Results» from the Simulate dock (#394). */
 .zona-resultados:focus-visible { outline: 1px solid var(--accent-primary); outline-offset: -1px; }

@@ -95,9 +95,11 @@ async function montar(doc: ProjectDocument, id: string, canvas: 'light' | 'dark'
   return {
     handle: ref.current!, cambios, registro, pila: d.get<CommandStack>('commandStack'),
     svg: container.querySelector<SVGSVGElement>('.djs-container svg')!,
-    // What a drag ends in (`Move.js`): one `moveElements` with the drop target, here the canvas root.
+    // What a drag ends in (`Move.js`): one `moveElements` with the drop target, here the group the
+    // first node is in (or the root): a drag inside its own group (#808 re-parents on another).
     mover: async (ids, dx, dy) => {
-      await act(async () => modeling.moveElements(ids.map((i) => registro.get(`n:${i}`)), { x: dx, y: dy }, registro.get('__implicitroot_1') ?? undefined, { primaryShape: registro.get(`n:${ids[0]}`) }));
+      const primero = registro.get(`n:${ids[0]}`)!;
+      await act(async () => modeling.moveElements(ids.map((i) => registro.get(`n:${i}`)), { x: dx, y: dy }, primero.parent ?? undefined, { primaryShape: primero }));
     },
   };
 }
@@ -245,7 +247,7 @@ describe('keyboard and theme', () => {
     await act(async () => { svg.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...extra })); });
   };
 
-  it('⌘A selects every node, arrows move it by the diagram-js step, ⌘Z / ⇧⌘Z undo and redo; Delete deletes nothing', async () => {
+  it('⌘A selects every node, arrows move it by the diagram-js step, ⌘Z / ⇧⌘Z undo and redo; Delete deletes the selection (#808)', async () => {
     const { cambios, svg, registro } = await montar(hotelWithMapsDocument(), HOTEL_MAP_ID);
     expect(svg.getAttribute('tabindex')).toBe('0');
     await tecla(svg, 'a', { ctrlKey: true, metaKey: true });
@@ -259,9 +261,13 @@ describe('keyboard and theme', () => {
     await tecla(svg, 'z', { ctrlKey: true, metaKey: true, shiftKey: true });
     expect(nodoDe(cambios[3]!, 'node-ch3ck1n00001').y).toBe(250);
     await tecla(svg, 'Delete');
+    expect(cambios).toHaveLength(5);
+    expect(cambios[4]!.nodes).toEqual([]);
+    expect(cambios[4]!.links).toEqual([]);
+    expect(registro.get('n:node-ch3ck1n00001')).toBeUndefined();
+    // Nothing is selected any more: Backspace deletes nothing.
     await tecla(svg, 'Backspace');
-    expect(cambios).toHaveLength(4);
-    expect(registro.get('n:node-ch3ck1n00001')).toBeDefined();
+    expect(cambios).toHaveLength(5);
   });
 
   it('a theme switch repaints the canvas: Guest stay #0D4372 on a light canvas, #64B5F6 on a dark one', async () => {
