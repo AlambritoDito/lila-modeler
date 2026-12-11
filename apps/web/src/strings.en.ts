@@ -2559,4 +2559,21 @@ export const en = {
     porDefecto: '(default)',
     sinBloque: 'This element has no block in the textual view.',
   },
+  /** The maps of a repository on the canvas (#791, RM-02), read-only for now. */
+  mapas: {
+    /** The menu button at the start of the process tabs, and the name of its list. */
+    boton: 'Maps',
+    /** File menu (both bars): opens the same list. */
+    abrirMenu: 'Open map…',
+    vacio: 'No maps in this repository',
+    /** The tab of the map on the canvas. */
+    pestana: (nombre: string): string => `Map: ${nombre}`,
+    /** One ⌘K command per map. */
+    abrir: (nombre: string): string => `Open map: ${nombre}`,
+    /** The accessible name of the drawing. */
+    dibujo: (nombre: string): string => `Map ${nombre}, read-only`,
+    error: (detalle: string): string => `The map could not be drawn: ${detalle}`,
+    /** A BPMN-only command (the native menu, a key) while a map is on the canvas. */
+    noDisponible: 'Not available for a map. Open a process tab to use it.',
+  },
 } as const;

@@ -30,6 +30,7 @@ import { TextualView } from './TextualView';
 import { ProcessTree } from './ProcessTree';
 import { buildIndex, scanProcesses, type ProcessScan, type ScanCache } from './catalogo';
 import { PestanasProcesos } from './PestanasProcesos';
+import { mapasEnOrden, MapView } from './MapView';
 import type { ProcessIR, SimulationProgress } from '@lila-modeler/engine';
 import { Lienzo, type Alineacion, type EstadoLienzo, type EventoLienzo, type Modelador, type Servicios } from './Modeler';
 import { Paleta } from './Paleta';
@@ -430,6 +431,23 @@ function enfocarToggle(region: Region): void {
 /** Id del benchmark que trae la app de serie; cualquier otro se elige al vuelo (ver `abrir`). */
 const PROCESO_INICIAL = 'pedido';
 
+/** #791: what the canvas area holds (RM-02 § 15.2 item 1): the process `activo`, or a map of the repository. */
+type EnLienzo = { readonly kind: 'process' } | { readonly kind: 'map'; readonly id: string };
+const EN_PROCESO: EnLienzo = { kind: 'process' };
+
+/** #791: the shortcuts of `atajos.ts` that act on the BPMN canvas or its process. */
+const ATAJOS_BPMN: ReadonlySet<string> = new Set(['imprimir', 'modo:simular', 'modo:resultados', 'ejecutar', 'reproducir', 'dock',
+  'zoomMas', 'zoomMenos', 'ajustarVista', 'renombrar', ...ALINEAR_IDS]);
+/**
+ * #791: whether a menu action or a shortcut is BPMN-only — the diagram exports, the process
+ * document, the textual view of the canvas process and the shortcuts above. With a map on the
+ * canvas they are ignored with a notice (`bloqueadaPorMapa`); greying them in the native menu is #797.
+ */
+function soloBpmn(accion: MenuAction): boolean {
+  if (typeof accion === 'string') return ['exportarSvg', 'exportarPng', 'exportarPdf', 'exportarDocx', 'exportarHtml', 'texto'].includes(accion);
+  return 'atajo' in accion && ATAJOS_BPMN.has(accion.atajo);
+}
+
 /** #92: what a document holds beyond its processes, which the app carries as it is (`extrasDelRepositorio`). */
 type ExtrasRepositorio = Pick<ProjectDocument, 'formatVersion' | 'catalog' | 'limits' | 'maps'>;
 
@@ -580,6 +598,12 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
   const [procesos, setProcesos] = useState<ProcessDocument[]>([]);
   const [activo, setActivo] = useState(0);
   /**
+   * #791: what the canvas shows — the process `activo`, or a map — and the one place that says
+   * it. Showing a map hides the BPMN canvas (still mounted: its undo history stays) and turns every
+   * BPMN-only command off through `bpmnEnLienzo` below.
+   */
+  const [enLienzo, setEnLienzo] = useState<EnLienzo>(EN_PROCESO);
+  /**
    * Slugs a new process must not take (QA of #511): the ones deleted in this session and the
    * folders under `processes/` the store knows are on disk. A deleted process's folder stays, and a
    * new process in it would read the old scenarios and runs back.
@@ -596,6 +620,10 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
    */
   const extrasDelRepositorio = useRef<ExtrasRepositorio>({});
   const [extras, setExtras] = useState<ExtrasRepositorio>({});
+  /** #791: the map on the canvas, when `enLienzo` names one the repository still holds. */
+  const mapaEnLienzo = enLienzo.kind === 'map' ? extras.maps?.find((m) => m.id === enLienzo.id) : undefined;
+  /** #791: THE gate of every BPMN-only command (modes, undo, exports, panels, ⌘K, native menu): false while a map is shown. */
+  const bpmnEnLienzo = mapaEnLienzo === undefined;
   function fijarExtras(siguiente: ExtrasRepositorio): void {
     extrasDelRepositorio.current = siguiente;
     setExtras(siguiente);
@@ -701,7 +729,12 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
   }, [confirmarPerdida]);
   const [baseId, setBaseId] = useState('as-is.scenario.json');
   const adapter = projectStore(store);
-  const [modo, setModo] = useState<ModoId>('modelar');
+  const [modoElegido, setModo] = useState<ModoId>('modelar');
+  /**
+   * #791: a map on the canvas is shown in Model. `abrirMapa` switches to Model too; this covers what
+   * sets the mode meanwhile (a run that ends lands in Results when the process comes back).
+   */
+  const modo: ModoId = bpmnEnLienzo ? modoElegido : 'modelar';
   const [revision, setRevision] = useState(0);
   const revisionRef = useRef(0);
   /**
@@ -1183,6 +1216,49 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
     if (suelto || ioBusy || karaoke || modelador === null || document.querySelector('dialog[open], .bienvenida') !== null) return;
     setArbolAbierto(true);
   }
+  /** #791: the maps as the Maps list, ⌘K and File → Open map… show them (RM-02 § 1.1); none in a loose diagram. */
+  const mapas = useMemo(() => (suelto ? undefined : mapasEnOrden(extras.maps)), [suelto, extras.maps]);
+  /** #791: a bump opens the Maps list of the tab row (File → Open map…). */
+  const [pedirMapas, setPedirMapas] = useState(0);
+  /** #791: File → Open map…: the Maps list of the tab row, which comes back if it was hidden. */
+  function abrirListaMapas(): void {
+    if (!visible.diagramas) alternarRegion('diagramas');
+    setPedirMapas((n) => n + 1);
+  }
+  /** #791: a map on the canvas, in Model, with the BPMN canvas hidden behind it (`enLienzo`). */
+  function abrirMapa(id: string): void {
+    if (suelto || ioBusy || karaoke || modelador === null || !(extras.maps ?? []).some((m) => m.id === id)) return;
+    // A label being typed on the canvas goes into the model before the canvas is hidden (#509).
+    confirmarEdicionEnCurso(serviciosDe(modelador)?.directEditing);
+    setModo('modelar');
+    setEnLienzo({ kind: 'map', id });
+  }
+  /**
+   * #791: the process `activo` back on the canvas, as it was left (undo history included). Synchronous,
+   * so a canvas import that follows (another tab, an open) works on a container with its size;
+   * diagram-js then rereads that size (`redimensionar`).
+   */
+  function volverAlProceso(): void {
+    // Read in the updater: an async caller (an open, a tab switch) may hold an older render's state.
+    let habiaMapa = false;
+    flushSync(() => setEnLienzo((actual) => { habiaMapa ||= actual.kind === 'map'; return EN_PROCESO; }));
+    if (habiaMapa) modelador?.redimensionar?.();
+  }
+  /** #791: a BPMN-only action (`soloBpmn`) while a map is shown is ignored with a notice; `true` when it was. */
+  function bloqueadaPorMapa(accion: MenuAction): boolean {
+    if (bpmnEnLienzo || !soloBpmn(accion)) return false;
+    setIoError(S.mapas.noDisponible);
+    return true;
+  }
+  /** #791: what `renderMapSvg` reads — the maps, and the processes with the names their tabs show. */
+  const documentoDeMapas = useMemo((): ProjectDocument | undefined => {
+    if (extras.maps === undefined) return undefined;
+    const base: ProjectDocument = { version: 1, id: projectId, name: projectName, model: { id: '', name: archivo, xml: '', revision: 0 },
+      scenarios: {}, scenarioRevisions: {}, runs: [], maps: extras.maps };
+    const uno: ProcessDocument = { ...(idSinLista.current !== undefined ? { id: idSinLista.current } : {}), slug: processSlug(projectName), name: projectName,
+      model: base.model, scenarios: {}, scenarioRevisions: {}, runs: [] };
+    return withProcesses(base, procesos.length > 0 ? procesos : [uno]);
+  }, [extras.maps, procesos, projectId, projectName, archivo]);
   /** #735: a node of the process tree opens its process; the dialog has closed by then. */
   function abrirProcesoDelArbol(slug: string): void {
     const indice = procesos.findIndex((p) => p.slug === slug);
@@ -1253,6 +1329,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
    */
   async function irAUso(uso: Pick<ProcessUse, 'slug' | 'element'>): Promise<void> {
     const indice = procesos.findIndex((p) => p.slug === uso.slug);
+    volverAlProceso(); // #791: the element is on the BPMN canvas, also when its process is the one behind the map.
     if (procesos.length > 1 && indice >= 0 && indice !== activo) {
       await cambiarProceso(indice);
       // The switch was refused (a loss the user did not accept, another operation in progress).
@@ -1386,6 +1463,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
     const parsed = await parseBpmn(doc.model.xml, { scenarios: Object.values(doc.scenarios) });
     if (expectedToken !== tokenRef.current) throw new Error(S.app.errorProyectoCambio);
     cancelarCorrida();
+    volverAlProceso(); // #791: another project opens on its first process.
     if (!await modelador.abrir(doc.model.xml)) return false;
     revisionRef.current = doc.model.revision; setRevision(doc.model.revision);
     // #498: a repository opens on its first process; a version 1 project has no list at all. A
@@ -1475,6 +1553,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
 
   /** Another tab (#498), or the process a call activity calls (#461, `desdeLlamada`). */
   function cambiarProceso(indice: number, desdeLlamada = false): Promise<void> {
+    volverAlProceso();
     return conProcesos(async (lista) => {
       if (indice === activo || lista[indice] === undefined) return;
       const desde = lista[activo]!.slug;
@@ -1484,6 +1563,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
 
   /** The canvas «+» (#498): a new empty process in this project, named by the user. */
   function nuevoProceso(nombre: string): Promise<void> {
+    volverAlProceso();
     return conProcesos(async (lista) => {
       const xml = newModelXml(nombre);
       await modelador?.comprobar?.(xml);
@@ -2276,6 +2356,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
    * (`window.lila.onMenu`) llaman a lo mismo que los botones de la barra.
    */
   function ejecutar(accion: MenuAction): void {
+    if (bloqueadaPorMapa(accion)) return;
     if (accion === 'ajustes') { if (!karaoke && !ajustesDialog.current?.open) ajustesDialog.current?.showModal(); }
     else if (accion === 'acerca') abrirAcerca();
     else if (accion === 'reportarProblema') abrirReporte();
@@ -2406,7 +2487,9 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
   /** The palette's rows, built when it opens: the canvas elements are read at that moment. */
   function comandosPaleta(): Comando[] {
     const irAModo = (m: ModoId): void => elegirModo(m);
-    const elementos: Comando[] = serviciosDe(modelador)?.elementRegistry.filter((el) =>
+    // #791: with a map on the canvas ⌘K lists no BPMN command: no elements, scenarios, Simulate,
+    // Results or diagram exports (`soloBpmn`), and one «Open map: …» per map.
+    const elementos: Comando[] = !bpmnEnLienzo ? [] : serviciosDe(modelador)?.elementRegistry.filter((el) =>
       // Roots have no parent: the process, the collaboration and each collapsed sub-process's plane.
       el.id !== undefined && el.labelTarget === undefined && el.parent !== undefined
       && !(el.waypoints !== undefined && !el.businessObject?.name))
@@ -2431,7 +2514,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
       return a.soloDesktop && !DESKTOP ? undefined : etiqueta(a, MAC);
     };
     const accion = (id: AtajoPropio, cuando = true): Comando | false =>
-      cuando && { grupo: 'acciones', nombre: S.atajos[id], tecla: teclaDe(id), elegir: () => atajosRef.current[id]() };
+      cuando && (bpmnEnLienzo || !soloBpmn({ atajo: id })) && { grupo: 'acciones', nombre: S.atajos[id], tecla: teclaDe(id), elegir: () => atajosRef.current[id]() };
     const acciones: (Comando | false)[] = [
       accion('nuevo', libre), accion('abrir', libre), accion('guardar', libre), accion('guardarComo', libre),
       // #93: only while there is a catalog change to undo, as the menu entry is enabled.
@@ -2440,7 +2523,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
       !suelto && modelador !== null && { grupo: 'acciones', nombre: S.catalogo.panel.abrir, elegir: abrirCatalogo },
       !suelto && modelador !== null && { grupo: 'acciones', nombre: S.raci.abrir, elegir: abrirRaci },
       !suelto && modelador !== null && { grupo: 'acciones', nombre: S.tablas.abrir, elegir: abrirTablas },
-      !suelto && modelador !== null && { grupo: 'acciones', nombre: S.texto.abrir, elegir: abrirTexto },
+      !suelto && modelador !== null && bpmnEnLienzo && { grupo: 'acciones', nombre: S.texto.abrir, elegir: abrirTexto },
       !suelto && modelador !== null && { grupo: 'acciones', nombre: S.arbolProcesos.abrir, elegir: abrirArbol },
       accion('imprimir', modelador !== null),
       accion('ejecutar', libre && !corriendo), accion('cancelar', corriendo),
@@ -2449,26 +2532,27 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
       accion('reproducir', modo === 'resultados' && !comparando && replay !== null),
       accion('izquierda'), accion('derecha'), accion('diagramas'), accion('estado'), accion('dock', modo === 'resultados' && !comparando),
       // Validate paths (LILA-065) lost its mode (Lote M): a Model tool, here and over the canvas.
-      modelador !== null && { grupo: 'acciones', nombre: S.c5.validarRutas, elegir: () => { elegirModo('modelar'); setRutasActivas(true); } },
+      modelador !== null && bpmnEnLienzo && { grupo: 'acciones', nombre: S.c5.validarRutas, elegir: () => { elegirModo('modelar'); setRutasActivas(true); } },
       accion('ajustes'),
       // The exports have no key of their own (#451): the File menu's entries, reachable from here too.
-      modelador !== null && { grupo: 'acciones', nombre: (DESKTOP ? S.app.menuEscritorio : S.app).exportarSvg, elegir: () => ejecutar('exportarSvg') },
-      modelador !== null && { grupo: 'acciones', nombre: (DESKTOP ? S.app.menuEscritorio : S.app).exportarPng, elegir: () => ejecutar('exportarPng') },
-      DESKTOP && modelador !== null && { grupo: 'acciones', nombre: S.app.menuEscritorio.exportarPdf, elegir: () => ejecutar('exportarPdf') },
-      modelador !== null && { grupo: 'acciones', nombre: (DESKTOP ? S.app.menuEscritorio : S.app).exportarDocx, elegir: () => ejecutar('exportarDocx') },
-      modelador !== null && { grupo: 'acciones', nombre: (DESKTOP ? S.app.menuEscritorio : S.app).exportarHtml, elegir: () => ejecutar('exportarHtml') },
+      modelador !== null && bpmnEnLienzo && { grupo: 'acciones', nombre: (DESKTOP ? S.app.menuEscritorio : S.app).exportarSvg, elegir: () => ejecutar('exportarSvg') },
+      modelador !== null && bpmnEnLienzo && { grupo: 'acciones', nombre: (DESKTOP ? S.app.menuEscritorio : S.app).exportarPng, elegir: () => ejecutar('exportarPng') },
+      DESKTOP && modelador !== null && bpmnEnLienzo && { grupo: 'acciones', nombre: S.app.menuEscritorio.exportarPdf, elegir: () => ejecutar('exportarPdf') },
+      modelador !== null && bpmnEnLienzo && { grupo: 'acciones', nombre: (DESKTOP ? S.app.menuEscritorio : S.app).exportarDocx, elegir: () => ejecutar('exportarDocx') },
+      modelador !== null && bpmnEnLienzo && { grupo: 'acciones', nombre: (DESKTOP ? S.app.menuEscritorio : S.app).exportarHtml, elegir: () => ejecutar('exportarHtml') },
       libre && { grupo: 'acciones', nombre: S.app.importarBpmn, elegir: () => ejecutar('importarBpmn') },
       { grupo: 'acciones', nombre: S.app.acercaDe, elegir: () => ejecutar('acerca') },
       { grupo: 'acciones', nombre: S.app.reportarProblema, elegir: () => ejecutar('reportarProblema') },
+      ...(libre ? mapas ?? [] : []).map((m): Comando => ({ grupo: 'acciones', nombre: S.mapas.abrir(m.name), elegir: () => abrirMapa(m.id) })),
     ];
     return [
       ...elementos,
-      ...Object.keys(escenarios).map((id): Comando => ({
+      ...Object.keys(bpmnEnLienzo ? escenarios : {}).map((id): Comando => ({
         grupo: 'escenarios', nombre: etiquetaEscenario(id, escenarios), elegir: () => { elegirEscenario(id); irAModo('simular'); },
       })),
       // Compare (Lote M): from anywhere, straight to Results compared with that scenario.
-      ...opcionesComparar.map((o): Comando => ({ grupo: 'escenarios', nombre: S.c5.compararConEscenario(o.nombre), elegir: () => compararCon(o.id) })),
-      ...MODO_IDS.map((m): Comando => ({ grupo: 'modos', nombre: S.app.modos[m], tecla: teclaDe(`modo:${m}`), elegir: () => irAModo(m) })),
+      ...(bpmnEnLienzo ? opcionesComparar : []).map((o): Comando => ({ grupo: 'escenarios', nombre: S.c5.compararConEscenario(o.nombre), elegir: () => compararCon(o.id) })),
+      ...MODO_IDS.filter((m) => bpmnEnLienzo || m === 'modelar').map((m): Comando => ({ grupo: 'modos', nombre: S.app.modos[m], tecla: teclaDe(`modo:${m}`), elegir: () => irAModo(m) })),
       ...acciones.filter((a): a is Comando => a !== false),
     ];
   }
@@ -2864,12 +2948,14 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
 
   // --- Hideable regions (#412) ---
   const visibles = paneles[modo];
-  const hayIzquierda = conIzquierda(modo);
+  // #791: the shape palette draws on the BPMN canvas; a map has none.
+  const hayIzquierda = conIzquierda(modo) && bpmnEnLienzo;
   /** The detached scenario window counts as «right panel hidden» while it shows the scenario. */
   const ocultoPorVentana = ventanaEscenario !== null && pestana === 'simulacion' && modo !== 'resultados';
   /** Comparing takes the whole width for the two maps (design 06: no side panel). */
   const comparando = modo === 'resultados' && comparacion !== null;
-  const derechaVisible = visibles.derecha && !(ocultoPorVentana && !verConVentana) && !comparando;
+  // #791: the properties panel is the BPMN canvas's; a map hides it (its own panel is #795).
+  const derechaVisible = visibles.derecha && !(ocultoPorVentana && !verConVentana) && !comparando && bpmnEnLienzo;
   /**
    * #419: a failed Run is drawn in the Simulation tab; when that tab is not the one on screen the
    * error goes to the status bar instead, so Run never fails silently and never shows it twice.
@@ -2972,6 +3058,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
   }
 
   function elegirModo(m: ModoId): void {
+    if (!bpmnEnLienzo && m !== 'modelar') return; // #791: Simulate and Results are a process's.
     setModo(m);
     if (m === 'simular') setPestana('simulacion');
     if (m !== 'resultados') setReproduciendo(false);
@@ -3087,6 +3174,8 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
       return;
     }
     e.preventDefault();
+    // #791: a key the app would act on the hidden BPMN canvas with: a notice instead.
+    if (bloqueadaPorMapa({ atajo: a.id })) { e.stopPropagation(); return; }
     // Only the ⌘ and ⌥ keys are hidden from the target (bpmn-js zooms on ⌘ ones, and the token
     // simulation toggles on a T with any modifier, locking the canvas: #453); Esc, F2 and F6 still
     // reach whatever else listens.
@@ -3408,6 +3497,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
               className={m === modo ? 'modo activo' : 'modo'}
               aria-current={m === modo ? 'page' : undefined}
               title={DESKTOP ? `${S.app.modos[m]}${atajo(`modo:${m}`)}` : undefined}
+              disabled={!bpmnEnLienzo && m !== 'modelar'}
               onClick={() => elegirModo(m)}
             >
               {S.app.modos[m]}
@@ -3465,16 +3555,17 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
               <button type="button" title={suelto ? S.catalogo.necesitaProyecto : undefined} disabled={suelto || ioBusy || modelador === null} onClick={abrirCatalogo}>{S.catalogo.panel.abrir}</button>
               <button type="button" title={suelto ? S.catalogo.necesitaProyecto : undefined} disabled={suelto || ioBusy || modelador === null} onClick={abrirRaci}>{S.raci.abrir}</button>
               <button type="button" title={suelto ? S.catalogo.necesitaProyecto : undefined} disabled={suelto || ioBusy || modelador === null} onClick={abrirTablas}>{S.tablas.abrir}</button>
-              <button type="button" title={suelto ? S.catalogo.necesitaProyecto : undefined} disabled={suelto || ioBusy || modelador === null} onClick={abrirTexto}>{S.texto.abrir}</button>
+              <button type="button" title={suelto ? S.catalogo.necesitaProyecto : undefined} disabled={suelto || ioBusy || modelador === null || !bpmnEnLienzo} onClick={abrirTexto}>{S.texto.abrir}</button>
               <button type="button" title={suelto ? S.catalogo.necesitaProyecto : undefined} disabled={suelto || ioBusy || modelador === null} onClick={abrirArbol}>{S.arbolProcesos.abrir}</button>
               <button type="button" disabled={deshacerCatalogo === null} onClick={() => void deshacerCambioCatalogo()}>{S.catalogo.deshacer}</button>
+              {mapas !== undefined && <button type="button" disabled={ioBusy || modelador === null} onClick={abrirListaMapas}>{S.mapas.abrirMenu}</button>}
               <hr />
-              <button type="button" disabled={modelador === null} onClick={() => ejecutar('exportarSvg')}>{S.app.menuEscritorio.exportarSvg}</button>
-              <button type="button" disabled={modelador === null} onClick={() => ejecutar('exportarPng')}>{S.app.menuEscritorio.exportarPng}</button>
-              <button type="button" disabled={modelador === null} onClick={() => ejecutar('exportarPdf')}>{S.app.menuEscritorio.exportarPdf}</button>
-              <button type="button" disabled={modelador === null} onClick={() => ejecutar('exportarDocx')}>{S.app.menuEscritorio.exportarDocx}</button>
-              <button type="button" disabled={modelador === null} onClick={() => ejecutar('exportarHtml')}>{S.app.menuEscritorio.exportarHtml}</button>
-              <button type="button" title={`${S.app.menuEscritorio.imprimir}${atajo('imprimir')}`} disabled={modelador === null} onClick={() => atajos.imprimir()}>{S.app.menuEscritorio.imprimir}</button>
+              <button type="button" disabled={modelador === null || !bpmnEnLienzo} onClick={() => ejecutar('exportarSvg')}>{S.app.menuEscritorio.exportarSvg}</button>
+              <button type="button" disabled={modelador === null || !bpmnEnLienzo} onClick={() => ejecutar('exportarPng')}>{S.app.menuEscritorio.exportarPng}</button>
+              <button type="button" disabled={modelador === null || !bpmnEnLienzo} onClick={() => ejecutar('exportarPdf')}>{S.app.menuEscritorio.exportarPdf}</button>
+              <button type="button" disabled={modelador === null || !bpmnEnLienzo} onClick={() => ejecutar('exportarDocx')}>{S.app.menuEscritorio.exportarDocx}</button>
+              <button type="button" disabled={modelador === null || !bpmnEnLienzo} onClick={() => ejecutar('exportarHtml')}>{S.app.menuEscritorio.exportarHtml}</button>
+              <button type="button" title={`${S.app.menuEscritorio.imprimir}${atajo('imprimir')}`} disabled={modelador === null || !bpmnEnLienzo} onClick={() => atajos.imprimir()}>{S.app.menuEscritorio.imprimir}</button>
               <hr />
               <button type="button" onClick={() => ejecutar('acerca')}>{S.app.acercaDe}</button>
               <button type="button" onClick={() => ejecutar('reportarProblema')}>{S.app.reportarProblema}</button>
@@ -3486,18 +3577,19 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
               <button type="button" title={suelto ? S.catalogo.necesitaProyecto : undefined} disabled={suelto || ioBusy || modelador === null} onClick={abrirCatalogo}>{S.catalogo.panel.abrir}</button>
               <button type="button" title={suelto ? S.catalogo.necesitaProyecto : undefined} disabled={suelto || ioBusy || modelador === null} onClick={abrirRaci}>{S.raci.abrir}</button>
               <button type="button" title={suelto ? S.catalogo.necesitaProyecto : undefined} disabled={suelto || ioBusy || modelador === null} onClick={abrirTablas}>{S.tablas.abrir}</button>
-              <button type="button" title={suelto ? S.catalogo.necesitaProyecto : undefined} disabled={suelto || ioBusy || modelador === null} onClick={abrirTexto}>{S.texto.abrir}</button>
+              <button type="button" title={suelto ? S.catalogo.necesitaProyecto : undefined} disabled={suelto || ioBusy || modelador === null || !bpmnEnLienzo} onClick={abrirTexto}>{S.texto.abrir}</button>
               <button type="button" title={suelto ? S.catalogo.necesitaProyecto : undefined} disabled={suelto || ioBusy || modelador === null} onClick={abrirArbol}>{S.arbolProcesos.abrir}</button>
               <button type="button" disabled={deshacerCatalogo === null} onClick={() => void deshacerCambioCatalogo()}>{S.catalogo.deshacer}</button>
+              {mapas !== undefined && <button type="button" disabled={ioBusy || modelador === null} onClick={abrirListaMapas}>{S.mapas.abrirMenu}</button>}
               {bpmnFilesEnabled && <>
                 <button type="button" disabled={ioBusy || modelador === null} onClick={() => void projectAction('bpmn')}>{S.app.importarBpmn}</button>
-                <button type="button" onClick={() => void exportar()}>{S.app.exportarBpmn}</button>
+                <button type="button" disabled={!bpmnEnLienzo} onClick={() => void exportar()}>{S.app.exportarBpmn}</button>
               </>}
-              <button type="button" disabled={modelador === null} onClick={() => ejecutar('exportarSvg')}>{S.app.exportarSvg}</button>
-              <button type="button" disabled={modelador === null} onClick={() => ejecutar('exportarPng')}>{S.app.exportarPng}</button>
-              <button type="button" disabled={modelador === null} onClick={() => ejecutar('exportarDocx')}>{S.app.exportarDocx}</button>
-              <button type="button" disabled={modelador === null} onClick={() => ejecutar('exportarHtml')}>{S.app.exportarHtml}</button>
-              <button type="button" title={`${S.app.imprimirPdf}${atajo('imprimir')}`} disabled={modelador === null} onClick={() => atajos.imprimir()}>{S.app.imprimirPdf}</button>
+              <button type="button" disabled={modelador === null || !bpmnEnLienzo} onClick={() => ejecutar('exportarSvg')}>{S.app.exportarSvg}</button>
+              <button type="button" disabled={modelador === null || !bpmnEnLienzo} onClick={() => ejecutar('exportarPng')}>{S.app.exportarPng}</button>
+              <button type="button" disabled={modelador === null || !bpmnEnLienzo} onClick={() => ejecutar('exportarDocx')}>{S.app.exportarDocx}</button>
+              <button type="button" disabled={modelador === null || !bpmnEnLienzo} onClick={() => ejecutar('exportarHtml')}>{S.app.exportarHtml}</button>
+              <button type="button" title={`${S.app.imprimirPdf}${atajo('imprimir')}`} disabled={modelador === null || !bpmnEnLienzo} onClick={() => atajos.imprimir()}>{S.app.imprimirPdf}</button>
               <button type="button" onClick={() => ejecutar('acerca')}>{S.app.acercaDe}</button>
               <button type="button" onClick={() => ejecutar('reportarProblema')}>{S.app.reportarProblema}</button>
             </>}
@@ -3517,10 +3609,10 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
           </div>
         </div>
         <div className="iconos">
-          <button type="button" className="boton icono" aria-label={S.app.deshacer} title={S.app.deshacer} disabled={ioBusy || !modelador?.deshacer} onClick={() => modelador?.deshacer?.()}>
+          <button type="button" className="boton icono" aria-label={S.app.deshacer} title={S.app.deshacer} disabled={ioBusy || !bpmnEnLienzo || !modelador?.deshacer} onClick={() => modelador?.deshacer?.()}>
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M3 7v6h6" /><path d="M21 17a9 9 0 0 0-15.5-6.4L3 13" /></svg>
           </button>
-          <button type="button" className="boton icono" aria-label={S.app.rehacer} title={S.app.rehacer} disabled={ioBusy || !modelador?.rehacer} onClick={() => modelador?.rehacer?.()}>
+          <button type="button" className="boton icono" aria-label={S.app.rehacer} title={S.app.rehacer} disabled={ioBusy || !bpmnEnLienzo || !modelador?.rehacer} onClick={() => modelador?.rehacer?.()}>
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M21 7v6h-6" /><path d="M3 17a9 9 0 0 1 15.5-6.4L21 13" /></svg>
           </button>
         </div>
@@ -3559,7 +3651,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
             <button key="accion" type="button" className="boton cancelar" title={`${S.app.cancelar}${atajo('cancelar')}`} onKeyDown={sinAutorepeticion} onClick={cancelarCorrida}>{S.app.cancelar}</button>
           </>
         ) : (<>
-          <button key="accion" type="button" className="boton primario ejecutar" title={`${S.app.ejecutar}${atajo('ejecutar')}`} disabled={modelador === null} onKeyDown={sinAutorepeticion} onClick={simularDesdeBarra}>
+          <button key="accion" type="button" className="boton primario ejecutar" title={`${S.app.ejecutar}${atajo('ejecutar')}`} disabled={modelador === null || !bpmnEnLienzo} onKeyDown={sinAutorepeticion} onClick={simularDesdeBarra}>
             <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 4l14 8-14 8z" /></svg>
             {S.app.ejecutar}
             {/* Design 01: the number of problems that hold the run back, on the button itself. */}
@@ -3683,7 +3775,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
       {/* Paleta propia (LILA-207): un raíl a la izquierda del lienzo, no los iconos que bpmn-js
           pinta dentro del contenedor (escondidos en `app.css`). Only Model draws a left column: the
           Simulate rail became «Scenario ▾» over the canvas (Lote M). */}
-      {modo === 'modelar' && <Paleta servicios={serviciosDe(modelador)} seleccion={seleccion} id={ID_REGION.izquierda} compacta={compacta} onCompacta={cambiarCompacta} />}
+      {hayIzquierda && <Paleta servicios={serviciosDe(modelador)} seleccion={seleccion} id={ID_REGION.izquierda} compacta={compacta} onCompacta={cambiarCompacta} />}
       {/* Divider of the left column (#406). It stays on screen when the column is hidden, so a
           double-click or Enter can bring it back. */}
       {hayIzquierda && (() => {
@@ -3758,7 +3850,11 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
 
       {/* La esquina inferior derecha del lienzo queda libre para la marca de agua
           «Powered by bpmn.io», que es obligatoria por la licencia de bpmn.io. */}
-      <div className="zona-modelo" inert={ioBusy} style={{ visibility: comparando ? 'hidden' : 'visible' }}>
+      <div className={mapaEnLienzo === undefined ? 'zona-modelo' : 'zona-modelo con-mapa'} inert={ioBusy} style={{ visibility: comparando ? 'hidden' : 'visible' }}>
+      {/* #791: a map hides everything else here (`app.css`); the BPMN canvas stays mounted behind it. */}
+      {mapaEnLienzo !== undefined && documentoDeMapas !== undefined && (
+        <MapView documento={documentoDeMapas} mapa={mapaEnLienzo} canvas={esquema === 'claro' ? 'light' : 'dark'} tema={tema} />
+      )}
       {/* Lote M, C6: the step's short hint over the canvas (design 1a, «PASO 2 · Elige una tarea…»). */}
       {modo === 'simular' && pasoVisible !== null && (
         <p className="c6-chip-lienzo"><span className="mono">{S.c6.pasoLienzo(PASO_IDS.indexOf(pasoVisible) + 1)}</span>{pasoVisible === 'resources' && hayCarriles ? S.c7.pistaRecursosCarril : S.c6.pistasLienzo[pasoVisible]}</p>
@@ -4003,11 +4099,16 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
         deshabilitado={ioBusy || modelador === null}
         origen={origen === null ? null : procesos.find((p) => p.slug === origen)?.name ?? null}
         onVolver={() => { const i = procesos.findIndex((p) => p.slug === origen); if (i >= 0) void cambiarProceso(i); }}
-        onCambiar={(i) => void cambiarProceso(i)}
+        // #791: the tab of the process behind a map only brings it back, without re-importing it.
+        onCambiar={(i) => { if (!bpmnEnLienzo && i === (procesos.length > 1 ? activo : 0)) volverAlProceso(); else void cambiarProceso(i); }}
         onNuevo={(nombre) => void nuevoProceso(nombre)}
         onRenombrar={renombrarProceso}
         onBorrar={(i) => void borrarProceso(i)}
         onCerrarProyecto={() => void projectAction('new')}
+        mapas={mapas}
+        mapa={mapaEnLienzo ?? null}
+        onMapa={abrirMapa}
+        pedirMapas={pedirMapas}
       />
 
       {/* Barra de estado del artefacto: validación, escenario y semilla a la izquierda; densidad
