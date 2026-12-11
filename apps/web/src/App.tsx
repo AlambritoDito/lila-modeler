@@ -32,6 +32,7 @@ import { buildIndex, scanProcesses, type ProcessScan, type ScanCache } from './c
 import { PestanasProcesos } from './PestanasProcesos';
 import { mapasEnOrden, MapView } from './MapView';
 import type { MapCanvasHandle } from './mapa/MapCanvas';
+import { MapNodePanel } from './mapa/MapNodePanel';
 import type { ProcessIR, SimulationProgress } from '@lila-modeler/engine';
 import { Lienzo, type Alineacion, type EstadoLienzo, type EventoLienzo, type Modelador, type Servicios } from './Modeler';
 import { Paleta } from './Paleta';
@@ -1313,6 +1314,34 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
   function documentoConProcesos(): ProjectDocument {
     const base = documentoDelCatalogo();
     return procesos.length > 0 ? withProcesses(base, procesos) : base;
+  }
+  /**
+   * #795: `documentoConProcesos()` for the map node panel, one object per change of the extras or
+   * the processes: the panel derives its index, lint and lists once per object, not per selection.
+   */
+  const documentoDelPanel = useMemo((): ProjectDocument | undefined => {
+    if (!hayMapa) return undefined;
+    const base = documentoDelCatalogo(extras);
+    return procesos.length > 0 ? withProcesses(base, procesos) : base;
+    // `documentoDelCatalogo` reads the project's identity, listed here.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hayMapa, extras, procesos, projectId, projectName, procesoId, archivo]);
+  /** #795: the nodes and links selected on the map canvas, for the map it was told by. */
+  const [seleccionMapa, setSeleccionMapa] = useState<{ readonly mapa: string; readonly ids: readonly string[] }>({ mapa: '', ids: [] });
+  /**
+   * #795: the map's name or description from the node panel. Checked as `updateMap` checks it (RM-02
+   * § 2.1) and stored at the revision it has, as a canvas edit: the save gives it `revision + 1`
+   * once (`mapasAlGuardar`), however many edits came before. Not undoable, as #793's rename; the
+   * canvas keeps its history (a change of the map's own fields only).
+   */
+  function escribirCamposDelMapa(nuevo: MapDocument): void {
+    if (ioLock.current) return;
+    const mapa = extrasDelRepositorio.current.maps?.find((m) => m.id === nuevo.id);
+    if (mapa === undefined || (mapa.name === nuevo.name && mapa.description === nuevo.description)) return;
+    try {
+      updateMap(documentoDelCatalogo(), nuevo, mapa.revision);
+      escribirMapa({ ...nuevo, revision: mapa.revision });
+    } catch (e) { setIoError(S.mapas.errorCambio(e instanceof Error ? e.message : String(e))); }
   }
   /** #793: `usos` as the confirmations list them: `<map name> › <node shown name>` (RM-02 § 2.2). */
   function etiquetasDeUsos(doc: ProjectDocument, usos: readonly MapUse[]): string[] {
@@ -3122,18 +3151,18 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
   // #791: the shape palette draws on the BPMN canvas; a map has none.
   const hayIzquierda = conIzquierda(modo) && bpmnEnLienzo;
   /** The detached scenario window counts as «right panel hidden» while it shows the scenario. */
-  const ocultoPorVentana = ventanaEscenario !== null && pestana === 'simulacion' && modo !== 'resultados';
+  const ocultoPorVentana = ventanaEscenario !== null && pestana === 'simulacion' && modo !== 'resultados' && bpmnEnLienzo;
   /** Comparing takes the whole width for the two maps (design 06: no side panel). */
   const comparando = modo === 'resultados' && comparacion !== null;
-  // #791: the properties panel is the BPMN canvas's; a map hides it (its own panel is #795).
-  const derechaVisible = visibles.derecha && !(ocultoPorVentana && !verConVentana) && !comparando && bpmnEnLienzo;
+  // #791/#795: a map shows its own node panel in the same slot, with the same toggle and width.
+  const derechaVisible = visibles.derecha && !(ocultoPorVentana && !verConVentana) && !comparando;
   /**
    * #419: a failed Run is drawn in the Simulation tab; when that tab is not the one on screen the
    * error goes to the status bar instead, so Run never fails silently and never shows it twice.
    * Everything that hides the tab belongs in this one condition, the hidden right panel (#412)
    * included.
    */
-  const errorSimOculto = sim.tipo === 'error' && modo !== 'resultados' && (pestana !== 'simulacion' || !derechaVisible) ? sim.mensaje : null;
+  const errorSimOculto = sim.tipo === 'error' && modo !== 'resultados' && (pestana !== 'simulacion' || !derechaVisible || !bpmnEnLienzo) ? sim.mensaje : null;
   /**
    * #430: a Run refused only because of orphan scenario entries (a configured shape was deleted)
    * offers to drop them in the status bar; the scenario panel lists them with the same button.
@@ -4025,7 +4054,8 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
       <div className={mapaEnLienzo === undefined ? 'zona-modelo' : 'zona-modelo con-mapa'} inert={ioBusy} style={{ visibility: comparando ? 'hidden' : 'visible' }}>
       {/* #791: a map hides everything else here (`app.css`); the BPMN canvas stays mounted behind it. */}
       {mapaEnLienzo !== undefined && documentoDeMapas !== undefined && (LienzoMapa !== null
-        ? <LienzoMapa key={mapaEnLienzo.id} ref={lienzoMapa} documento={documentoDeMapas} mapa={mapaEnLienzo} canvas={esquema === 'claro' ? 'light' : 'dark'} tema={tema} onCambio={escribirMapa} />
+        ? <LienzoMapa key={mapaEnLienzo.id} ref={lienzoMapa} documento={documentoDeMapas} mapa={mapaEnLienzo} canvas={esquema === 'claro' ? 'light' : 'dark'} tema={tema} onCambio={escribirMapa}
+          onSeleccion={(ids) => setSeleccionMapa({ mapa: mapaEnLienzo.id, ids })} />
         : <MapView documento={documentoDeMapas} mapa={mapaEnLienzo} canvas={esquema === 'claro' ? 'light' : 'dark'} tema={tema} />
       )}
       {/* Lote M, C6: the step's short hint over the canvas (design 1a, «PASO 2 · Elige una tarea…»). */}
@@ -4181,7 +4211,18 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
           fijar: setPanelAncho,
           persistir: (px) => recordar({ panelAncho: px }),
         })} />
-      <aside id={ID_REGION.derecha} className={panelAncho >= 440 ? 'panel ancho' : 'panel'} inert={ioBusy}>
+      <aside id={ID_REGION.derecha} className={`${panelAncho >= 440 ? 'panel ancho' : 'panel'}${bpmnEnLienzo ? '' : ' con-mapa'}`} inert={ioBusy}>
+        {/* #795: a map's node panel; the BPMN panels below stay mounted, hidden (`app.css`). */}
+        {mapaEnLienzo !== undefined && conLienzoMapa && documentoDelPanel !== undefined && (
+          <MapNodePanel
+            documento={documentoDelPanel}
+            mapa={mapaEnLienzo}
+            seleccion={seleccionMapa.mapa === mapaEnLienzo.id ? seleccionMapa.ids : []}
+            onNodo={(id, cambio) => lienzoMapa.current?.cambiarNodo(id, cambio) ?? false}
+            onSeleccionar={(id) => lienzoMapa.current?.seleccionar(id) ?? false}
+            onMapa={escribirCamposDelMapa}
+          />
+        )}
         {/* In Results the panel is the run's summary (design 05): the six KPIs, the engine's
             bottlenecks and the selected task. The properties tabs say nothing about a finished run. */}
         {modo === 'resultados' ? (

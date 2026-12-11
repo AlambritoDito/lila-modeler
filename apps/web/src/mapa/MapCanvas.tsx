@@ -20,9 +20,9 @@
  *   map is exported and handed to `onCambio`; back at the state it was read in (or last adopted),
  *   the very object it was given is handed back, so an untouched map stays the same object (§ 2.5)
  *   and the document is clean again. Nothing is exported on mouse moves.
- * - **A field that is not geometry** (a name here; target, colour, category in #795) is written as
- *   one command `mapa.nodo` `{ figura, nodo }`: the shape's `nodo` replaced by a new object; the
- *   model takes it in the same command.
+ * - **A field that is not geometry** (a name; target, colour, category from the node panel, #795,
+ *   through `MapCanvasHandle.cambiarNodo`) is written as one command `mapa.nodo` `{ figura, nodo }`:
+ *   the shape's `nodo` replaced by a new object; the model takes it in the same command.
  * - **History** is this canvas's `commandStack`: it ends when the map is left (§ 15.2 item 8: the
  *   component unmounts), and when the map changes under it (a process delete detaching its nodes).
  *   A change of the map's own fields only (a rename, the revision a save gives it) keeps it.
@@ -288,7 +288,7 @@ class CambiarModelo {
   }
 }
 
-/** `mapa.nodo` `{ figura, nodo }`: a shape's `nodo` replaced (a name now, target / colour / category in #795). */
+/** `mapa.nodo` `{ figura, nodo }`: a shape's `nodo` replaced (a name; target, colour, category from the node panel, #795). */
 class CambiarNodo {
   execute(contexto: { figura: Figura; nodo: MapNode; antes?: MapNode }): unknown {
     contexto.antes = contexto.figura.nodo;
@@ -519,7 +519,15 @@ export interface MapCanvasHandle {
   enfocar(): void;
   /** Edits the name of the one selected node in place (F2, `App.tsx`). */
   renombrar(): void;
-  /** The diagram-js instance, for what builds on this canvas (#795) and the tests. */
+  /**
+   * #795: the node `id` with `cambio` applied to it as the canvas holds it, as one undoable
+   * `mapa.nodo` command. `false`, and nothing written, when `cambio` hands back the same object, the
+   * node is not drawn, or the map would no longer fit in 2 MiB (RM-02 § 2.1).
+   */
+  cambiarNodo(id: string, cambio: (nodo: MapNode) => MapNode): boolean;
+  /** #795: selects the drawn node or link `id` and scrolls it into view; `false` when it is not drawn. */
+  seleccionar(id: string): boolean;
+  /** The diagram-js instance, for what builds on this canvas and the tests. */
   diagrama(): Diagram | null;
 }
 
@@ -533,6 +541,8 @@ export interface MapCanvasProps {
   tema: unknown;
   /** The map after each command, undo or redo, to store as it is (`revision` untouched). */
   onCambio(mapa: MapDocument): void;
+  /** #795: the map ids of the selected nodes and links, on every change of the selection. */
+  onSeleccion?: ((ids: readonly string[]) => void) | undefined;
   ref?: Ref<MapCanvasHandle>;
 }
 
@@ -559,7 +569,7 @@ interface Estado {
 const ZOOM_MIN = 0.2;
 const ZOOM_MAX = 4;
 
-export function MapCanvas({ documento, mapa, canvas, tema, onCambio, ref }: MapCanvasProps): React.JSX.Element {
+export function MapCanvas({ documento, mapa, canvas, tema, onCambio, onSeleccion, ref }: MapCanvasProps): React.JSX.Element {
   const S = useStrings();
   const locale = useLocale();
   const contenedor = useRef<HTMLDivElement>(null);
@@ -588,6 +598,8 @@ export function MapCanvas({ documento, mapa, canvas, tema, onCambio, ref }: MapC
   };
   const alCambiar = useRef(onCambio);
   alCambiar.current = onCambio;
+  const alSeleccionar = useRef(onSeleccion);
+  alSeleccionar.current = onSeleccion;
   const inicial = useRef(mapa);
 
   useImperativeHandle(ref, () => ({
@@ -598,6 +610,24 @@ export function MapCanvas({ documento, mapa, canvas, tema, onCambio, ref }: MapC
       const d = diagrama.current;
       const [unico, ...otros] = d?.get<Selection>('selection').get() ?? [];
       if (esFiguraMapa(unico) && otros.length === 0) d!.get<{ activate(el: unknown): boolean }>('directEditing').activate(unico);
+    },
+    cambiarNodo: (id, cambio) => {
+      const d = diagrama.current;
+      const figura = d?.get<ElementRegistry>('elementRegistry').get(idDeNodo(id));
+      if (d === null || d === undefined || !esFiguraMapa(figura)) return false;
+      const nuevo = cambio(figura.nodo);
+      if (nuevo === figura.nodo || !config.current!.cabe({ nodes: conItem(d.get<ModeloDelMapa>('mapaModelo').nodes, nuevo) })) return false;
+      d.get<CommandStack>('commandStack').execute('mapa.nodo', { figura, nodo: nuevo });
+      return true;
+    },
+    seleccionar: (id) => {
+      const d = diagrama.current;
+      const registro = d?.get<ElementRegistry>('elementRegistry');
+      const el = registro?.get(idDeNodo(id)) ?? registro?.get(idDeEnlace(id));
+      if (d === null || d === undefined || (!esFiguraMapa(el) && !esConexionMapa(el))) return false;
+      d.get<Selection>('selection').select(el as never);
+      try { d.get<Canvas>('canvas').scrollToElement(el as never); } catch { /* a canvas without a size (hidden, jsdom) does not scroll */ }
+      return true;
     },
     diagrama: () => diagrama.current,
   }), []);
@@ -624,6 +654,9 @@ export function MapCanvas({ documento, mapa, canvas, tema, onCambio, ref }: MapC
       if (caja.width > 0 || caja.height > 0) lienzo.viewbox({ x: caja.x - 20, y: caja.y - 20, width: container.clientWidth, height: container.clientHeight });
     }
     const eventos = d.get<EventBus>('eventBus');
+    eventos.on('selection.changed', (evento: { newSelection: unknown[] }) => {
+      alSeleccionar.current?.(evento.newSelection.filter((el) => esFiguraMapa(el) || esConexionMapa(el)).map((el) => idDelMapa((el as { id: string }).id)));
+    });
     eventos.on('commandStack.changed', (evento: { trigger: string }) => {
       const e = estado.current;
       if (e === null || evento.trigger === 'clear') return;
@@ -642,6 +675,8 @@ export function MapCanvas({ documento, mapa, canvas, tema, onCambio, ref }: MapC
     observador?.observe(container);
     return () => {
       observador?.disconnect();
+      // A canvas shown again starts with nothing selected (#795).
+      alSeleccionar.current?.([]);
       d.destroy();
       diagrama.current = null;
       estado.current = null;
