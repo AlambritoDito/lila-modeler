@@ -6779,4 +6779,20 @@ describe('a map on the canvas (#791)', () => {
     expect(actuales()).toEqual([T.mapas.pestana('Back office')]);
     expect(nodos()).toEqual(['node-b1ll1ng00002', 'node-n0t3b4ck0001']);
   });
+
+  it('«Go to» from the RACI view leaves the map, also when the element is in the process behind it', async () => {
+    const lienzo = lienzoQueRecuerda();
+    await abrirHotel();
+    mocks.exportXml.mockImplementation(async () => lienzo.xml());
+    await elegirMapa('Hotel');
+    await act(async () => { botonRaci().click(); });
+    await vistaRaciLista();
+    mocks.seleccionar.mockClear();
+    const saludo = [...vistaRaci()!.querySelectorAll<HTMLButtonElement>('tbody th button')].find((b) => b.textContent === 'Greet guest')!;
+    await act(async () => { saludo.click(); });
+    expect(vistaRaci()).toBeNull();
+    expect(actuales()).toEqual(['Check-in']);
+    expect(container.querySelector('.zona-modelo')!.classList.contains('con-mapa')).toBe(false);
+    expect(mocks.seleccionar).toHaveBeenLastCalledWith(expect.any(String), { centrar: true });
+  });
 });

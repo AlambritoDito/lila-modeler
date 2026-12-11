@@ -1329,6 +1329,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
    */
   async function irAUso(uso: Pick<ProcessUse, 'slug' | 'element'>): Promise<void> {
     const indice = procesos.findIndex((p) => p.slug === uso.slug);
+    volverAlProceso(); // #791: the element is on the BPMN canvas, also when its process is the one behind the map.
     if (procesos.length > 1 && indice >= 0 && indice !== activo) {
       await cambiarProceso(indice);
       // The switch was refused (a loss the user did not accept, another operation in progress).
