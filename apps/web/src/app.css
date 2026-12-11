@@ -2594,6 +2594,8 @@ button.gcal-uso-fila:hover {
 .mapa-dibujo { transform-origin: 0 0; width: max-content; }
 .mapa-dibujo > svg { display: block; }
 .mapa-error { padding: 16px 14px; }
+/* #794: the map canvas, a diagram-js canvas styled as the BPMN one (`.lienzo`), under the map's name. */
+.lienzo-mapa { flex: 1 1 auto; }
 .zona-resultados { grid-area: lienzo; overflow: auto; padding: 16px; min-width: 0; z-index: 1; }
 /* Focused by «Open in Results» from the Simulate dock (#394). */
 .zona-resultados:focus-visible { outline: 1px solid var(--accent-primary); outline-offset: -1px; }

@@ -18,7 +18,7 @@ import { CompareView } from './CompareView';
 import { runMetaFrom } from './compareWarnings';
 import { catalogToken, changeToken, mapsToken, defaultElement, defaultScenarios, documentToken, encodeProject, escenariosDelProyecto, MODELO_PROYECTO, newModelXml, nextScenarioRevisions, procesoDelProyecto, projectStore, proyectoDeSuelto, readLila, readProject, repositoryToken, tokenPart, tomarAvisoRecuperacion } from './project';
 import { conIds } from './procesoIds';
-import { adoptReference, applyCatalogBatch, createCatalogObject, createMap, deleteMap, detachProcess, formatVersionOf, mapGeometry, mapIndex, shownName, updateCatalogObject, updateMap, isCurrentRun, newProcessId, processesOf, processIds, processSlug, storedRun, withProcesses, type CatalogBatchResult, type CatalogObject, type CatalogOperationResult, type KnownCatalogType, type MapUse, type ProcessDocument, type ProcessUse } from '@lila-modeler/engine/project';
+import { adoptReference, applyCatalogBatch, createCatalogObject, createMap, deleteMap, detachProcess, formatVersionOf, mapGeometry, mapIndex, serializeMap, shownName, updateCatalogObject, updateMap, withMaps, isCurrentRun, newProcessId, processesOf, processIds, processSlug, storedRun, withProcesses, type CatalogBatchResult, type CatalogObject, type CatalogOperationResult, type KnownCatalogType, type MapDocument, type MapUse, type ProcessDocument, type ProcessUse } from '@lila-modeler/engine/project';
 import { confirmUpgrade, type UpgradeQuestion } from './catalogUpgrade';
 import { editedSince, recordCatalogChange, undoCatalogChange, type CatalogUndoEntry } from './catalogUndo';
 import { attemptDelete, rewrittenProcesses, type DeleteChoice, type ReferenceChanges } from './catalogDelete';
@@ -31,6 +31,7 @@ import { ProcessTree } from './ProcessTree';
 import { buildIndex, scanProcesses, type ProcessScan, type ScanCache } from './catalogo';
 import { PestanasProcesos } from './PestanasProcesos';
 import { mapasEnOrden, MapView } from './MapView';
+import type { MapCanvasHandle } from './mapa/MapCanvas';
 import type { ProcessIR, SimulationProgress } from '@lila-modeler/engine';
 import { Lienzo, type Alineacion, type EstadoLienzo, type EventoLienzo, type Modelador, type Servicios } from './Modeler';
 import { Paleta } from './Paleta';
@@ -448,6 +449,19 @@ function soloBpmn(accion: MenuAction): boolean {
   return 'atajo' in accion && ATAJOS_BPMN.has(accion.atajo);
 }
 
+/** #794: a serial per map object, so the change state sees a map the canvas edited (same id and revision, new object). */
+const serieDeMapas = new WeakMap<MapDocument, number>();
+let ultimaSerieDeMapa = 0;
+/**
+ * #794: `mapsToken` plus each map's object: a command of the map canvas stores a new object at the
+ * same revision (RM-02 § 2.1: the save gives it `revision + 1`), and undoing back to the map as read
+ * stores that very object again, so the document is clean again.
+ */
+function marcaDeMapas(doc: Pick<ProjectDocument, 'maps'>): string {
+  const serie = (m: MapDocument): number => { let n = serieDeMapas.get(m); if (n === undefined) { n = ++ultimaSerieDeMapa; serieDeMapas.set(m, n); } return n; };
+  return `${mapsToken(doc)}${(doc.maps ?? []).map(serie).join(',')}`;
+}
+
 /** #92: what a document holds beyond its processes, which the app carries as it is (`extrasDelRepositorio`). */
 type ExtrasRepositorio = Pick<ProjectDocument, 'formatVersion' | 'catalog' | 'limits' | 'maps'>;
 
@@ -633,7 +647,9 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
   /** #93: `catalogToken` of the catalog as last opened or saved: the change token reads no catalog. */
   const [catalogoGuardado, setCatalogoGuardado] = useState(() => catalogToken({}));
   /** #793: `mapsToken` of the maps as last opened or saved, compared the same way. */
-  const [mapasGuardados, setMapasGuardados] = useState(() => mapsToken({}));
+  const [mapasGuardados, setMapasGuardados] = useState(() => marcaDeMapas({}));
+  /** #794: the maps as last opened or saved, by id: what a save compares an edited map with (`mapasAlGuardar`). */
+  const mapasLeidos = useRef<ReadonlyMap<string, MapDocument>>(new Map());
   /** #93: «Undo last catalog change», one level (`catalogUndo.ts`); `null` when there is nothing to undo. */
   const [deshacerCatalogo, setDeshacerCatalogo] = useState<CatalogUndoEntry | null>(null);
   /** #674: the catalog panel, a dialog mounted while open. */
@@ -941,7 +957,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
   // A catalog change (#93) is unsaved too: the version 3 mark and the objects are part of the file.
   const marcaCatalogo = catalogToken(extras);
   // And so is a map created, renamed or deleted, or one whose nodes a process delete detached (#793).
-  const marcaMapas = mapsToken(extras);
+  const marcaMapas = marcaDeMapas(extras);
   const dirty = currentToken !== savedToken || marcaCatalogo !== catalogoGuardado || marcaMapas !== mapasGuardados || borradorPendiente;
   const tokenRef = useRef(currentToken);
   tokenRef.current = currentToken;
@@ -1250,6 +1266,30 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
     flushSync(() => setEnLienzo((actual) => { habiaMapa ||= actual.kind === 'map'; return EN_PROCESO; }));
     if (habiaMapa) modelador?.redimensionar?.();
   }
+  /**
+   * #794: the map canvas (`mapa/MapCanvas.tsx`), its own chunk, loaded the first time a map is shown;
+   * until then, and if it fails to load, the read-only `MapView` draws the map.
+   */
+  const [moduloMapa, setModuloMapa] = useState<typeof import('./mapa/MapCanvas') | 'fallo' | null>(null);
+  const hayMapa = mapaEnLienzo !== undefined;
+  useEffect(() => {
+    if (hayMapa && moduloMapa === null) import('./mapa/MapCanvas').then(setModuloMapa, () => setModuloMapa('fallo'));
+  }, [hayMapa, moduloMapa]);
+  const lienzoMapa = useRef<MapCanvasHandle>(null);
+  const LienzoMapa = typeof moduloMapa === 'object' && moduloMapa !== null ? moduloMapa.MapCanvas : null;
+  const conLienzoMapa = hayMapa && LienzoMapa !== null;
+  // #794: the hidden BPMN canvas does not listen to keys while a map is shown.
+  useEffect(() => { modelador?.teclado?.(bpmnEnLienzo); }, [modelador, bpmnEnLienzo]);
+  /**
+   * #794: a command of the map canvas (or its undo/redo), stored at once in the document: the map
+   * keeps the revision it was read at until a save (`mapasAlGuardar`). The map as read comes back as
+   * that very object, so the document is clean again.
+   */
+  function escribirMapa(mapa: MapDocument): void {
+    const actuales = extrasDelRepositorio.current.maps;
+    if (actuales === undefined || !actuales.some((m) => m.id === mapa.id)) return;
+    fijarExtras({ ...extrasDelRepositorio.current, maps: actuales.map((m) => (m.id === mapa.id ? mapa : m)) });
+  }
   /** #791: a BPMN-only action (`soloBpmn`) while a map is shown is ignored with a notice; `true` when it was. */
   function bloqueadaPorMapa(accion: MenuAction): boolean {
     if (bpmnEnLienzo || !soloBpmn(accion)) return false;
@@ -1440,6 +1480,24 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
       model: { id: parsed.ir.id, name: archivo, xml, revision: atRevision },
       scenarios: escenarios, scenarioRevisions, runs };
   }
+  /**
+   * #794 (RM-02 § 2.1): what a save writes for the maps the canvas edited — those stored at the
+   * revision they were opened or last saved at. One whose canonical text differs from that map's
+   * gets `revision + 1` (`updateMap`); one whose text is the same (moved and moved back) is written
+   * as the map it was, bytes included. Maps changed by an operation already carry their revision.
+   */
+  function mapasAlGuardar(doc: ProjectDocument): ProjectDocument {
+    let salida = doc;
+    for (const mapa of doc.maps ?? []) {
+      const leido = mapasLeidos.current.get(mapa.id);
+      if (leido === undefined || leido === mapa || leido.revision !== mapa.revision) continue;
+      salida = serializeMap(mapa) === serializeMap(leido)
+        ? withMaps(salida, (salida.maps ?? []).map((m) => (m === mapa ? leido : m)))
+        // A copy: `updateMap` changes nothing when given the stored object itself.
+        : updateMap(salida, { ...mapa }, mapa.revision).document;
+    }
+    return salida;
+  }
   async function snapshot(): Promise<ProjectDocument> {
     return (await snapshotConRevision()).doc;
   }
@@ -1496,7 +1554,9 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
     if (soltar === null) { setIoError(S.app.guardadoOcupado); return 'cancelled'; }
     setIoError(null);
     try {
-      const { doc: leido, revision: revisionGuardada } = await snapshotConRevision();
+      const { doc: instantanea, revision: revisionGuardada } = await snapshotConRevision();
+      // #794: a map the canvas edited gets `revision + 1` here, once per save (RM-02 § 2.1).
+      const leido = mapasAlGuardar(instantanea);
       // Un guardado normal en modo suelto escribe SOLO el `.bpmn` (`diagramOnly`, LILA-206): los
       // escenarios y las corridas siguen sin estar en disco. El token guardado avanza entonces
       // únicamente en la revisión del modelo y conserva los escenarios/corridas que SÍ estaban
@@ -1527,10 +1587,24 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
       }
       setSavedToken(token);
       setCatalogoGuardado(catalogToken(doc));
-      setMapasGuardados(mapsToken(doc));
+      // #794: the maps as written are the ones in memory from now on (a map edited during the save
+      // keeps its edit, at the written revision), and what the next save compares with.
+      if (leido !== instantanea && extrasDelRepositorio.current.maps !== undefined) {
+        const escritos = new Map((doc.maps ?? []).map((m) => [m.id, m]));
+        const antes = new Map((instantanea.maps ?? []).map((m) => [m.id, m]));
+        fijarExtras({ ...extrasDelRepositorio.current, maps: extrasDelRepositorio.current.maps.map((m) => {
+          const escrito = escritos.get(m.id);
+          const previo = antes.get(m.id);
+          if (escrito === undefined || previo === undefined || escrito === previo) return m;
+          if (m === previo) return escrito;
+          return m.revision === previo.revision ? { ...m, revision: escrito.revision } : m;
+        }) });
+      }
+      mapasLeidos.current = new Map((doc.maps ?? []).map((m) => [m.id, m]));
+      setMapasGuardados(marcaDeMapas(doc));
       // B puede cerrar antes del siguiente efecto de React; publicar el dirty confirmado.
       const unchanged = token === tokenRef.current && revisionGuardada === revisionRef.current
-        && catalogToken(doc) === catalogToken(extrasDelRepositorio.current) && mapsToken(doc) === mapsToken(extrasDelRepositorio.current);
+        && catalogToken(doc) === catalogToken(extrasDelRepositorio.current) && marcaDeMapas(doc) === marcaDeMapas(extrasDelRepositorio.current);
       adapter.setDirty?.(!unchanged);
       return unchanged ? 'saved' : previo !== null ? 'diagram-only' : 'cancelled';
     } catch (e) { setIoError(e instanceof Error ? e.message : String(e)); return 'failed'; }
@@ -1556,7 +1630,8 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
     const leidos = extrasDe(doc);
     fijarExtras(leidos);
     setCatalogoGuardado(catalogToken(leidos));
-    setMapasGuardados(mapsToken(leidos));
+    setMapasGuardados(marcaDeMapas(leidos));
+    mapasLeidos.current = new Map((leidos.maps ?? []).map((m) => [m.id, m]));
     // #93: the catalog undo is in memory and belongs to the project being left, and so does a
     // version 3 question still up (the desktop menu can open a project behind it): it is cancelled.
     setDeshacerCatalogo(null);
@@ -1728,6 +1803,9 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
   const autoguardado = useRef<ReturnType<typeof setTimeout> | null>(null);
   const snapshotRef = useRef(snapshot);
   snapshotRef.current = snapshot;
+  // #794: the recovery copy holds the maps as a save would write them.
+  const mapasAlGuardarRef = useRef(mapasAlGuardar);
+  mapasAlGuardarRef.current = mapasAlGuardar;
   useEffect(() => {
     if (!dirty || modelador === null || window.lila?.writeRecovery === undefined) {
       if (autoguardado.current !== null) clearTimeout(autoguardado.current);
@@ -1740,7 +1818,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
       // #511, nit 8): wait for it instead of copying process B's diagram into process A's slot.
       if (ioLock.current) { autoguardado.current = setTimeout(copiar, 500); return; }
       autoguardado.current = null;
-      void snapshotRef.current().then((doc) => window.lila?.writeRecovery?.(encodeProject(doc))).catch(() => {});
+      void snapshotRef.current().then((doc) => window.lila?.writeRecovery?.(encodeProject(mapasAlGuardarRef.current(doc)))).catch(() => {});
     };
     autoguardado.current = setTimeout(copiar, AUTOGUARDADO_MS);
   }, [currentToken, marcaCatalogo, marcaMapas, dirty, modelador]);
@@ -3702,10 +3780,10 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
           </div>
         </div>
         <div className="iconos">
-          <button type="button" className="boton icono" aria-label={S.app.deshacer} title={S.app.deshacer} disabled={ioBusy || !bpmnEnLienzo || !modelador?.deshacer} onClick={() => modelador?.deshacer?.()}>
+          <button type="button" className="boton icono" aria-label={S.app.deshacer} title={S.app.deshacer} disabled={ioBusy || (bpmnEnLienzo ? !modelador?.deshacer : !conLienzoMapa)} onClick={() => (bpmnEnLienzo ? modelador?.deshacer?.() : lienzoMapa.current?.deshacer())}>
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M3 7v6h6" /><path d="M21 17a9 9 0 0 0-15.5-6.4L3 13" /></svg>
           </button>
-          <button type="button" className="boton icono" aria-label={S.app.rehacer} title={S.app.rehacer} disabled={ioBusy || !bpmnEnLienzo || !modelador?.rehacer} onClick={() => modelador?.rehacer?.()}>
+          <button type="button" className="boton icono" aria-label={S.app.rehacer} title={S.app.rehacer} disabled={ioBusy || (bpmnEnLienzo ? !modelador?.rehacer : !conLienzoMapa)} onClick={() => (bpmnEnLienzo ? modelador?.rehacer?.() : lienzoMapa.current?.rehacer())}>
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M21 7v6h-6" /><path d="M3 17a9 9 0 0 1 15.5-6.4L21 13" /></svg>
           </button>
         </div>
@@ -3945,8 +4023,9 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
           «Powered by bpmn.io», que es obligatoria por la licencia de bpmn.io. */}
       <div className={mapaEnLienzo === undefined ? 'zona-modelo' : 'zona-modelo con-mapa'} inert={ioBusy} style={{ visibility: comparando ? 'hidden' : 'visible' }}>
       {/* #791: a map hides everything else here (`app.css`); the BPMN canvas stays mounted behind it. */}
-      {mapaEnLienzo !== undefined && documentoDeMapas !== undefined && (
-        <MapView documento={documentoDeMapas} mapa={mapaEnLienzo} canvas={esquema === 'claro' ? 'light' : 'dark'} tema={tema} />
+      {mapaEnLienzo !== undefined && documentoDeMapas !== undefined && (LienzoMapa !== null
+        ? <LienzoMapa key={mapaEnLienzo.id} ref={lienzoMapa} documento={documentoDeMapas} mapa={mapaEnLienzo} canvas={esquema === 'claro' ? 'light' : 'dark'} tema={tema} onCambio={escribirMapa} />
+        : <MapView documento={documentoDeMapas} mapa={mapaEnLienzo} canvas={esquema === 'claro' ? 'light' : 'dark'} tema={tema} />
       )}
       {/* Lote M, C6: the step's short hint over the canvas (design 1a, «PASO 2 · Elige una tarea…»). */}
       {modo === 'simular' && pasoVisible !== null && (
