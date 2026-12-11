@@ -2354,6 +2354,8 @@ export const es: Strings = {
     arbolTruncado: 'El árbol es demasiado grande para mostrarlo entero: las ramas marcadas «cortada» llaman a procesos que no se muestran.',
     cortado: 'cortada',
     rutasTruncadas: 'Solo se muestran las rutas más cortas: hay más.',
+    enMapas: 'En mapas',
+    enNingunMapa: 'No está en ningún mapa',
   },
   tablas: {
     abrir: 'Tablas…',
@@ -2469,6 +2471,7 @@ export const es: Strings = {
   mapas: {
     boton: 'Mapas',
     abrirMenu: 'Abrir mapa…',
+    abrirElMapa: 'Abrir el mapa',
     vacio: 'No hay mapas en este repositorio',
     pestana: (nombre: string): string => `Mapa: ${nombre}`,
     abrir: (nombre: string): string => `Abrir mapa: ${nombre}`,
@@ -2533,6 +2536,19 @@ export const es: Strings = {
       categorias: { ninguna: 'Ninguna', management: 'Estratégico', core: 'Clave', support: 'Apoyo' },
       otraCategoria: (valor: string): string => `Otra (${valor})`,
       noCabe: 'El mapa pasaría de 2 MiB: no se hizo el cambio.',
+    },
+    destinoAusente: {
+      proceso: (id: string): string => `Esta caja abre el proceso ${id}, que no está en este repositorio.`,
+      mapa: (id: string): string => `Esta caja abre el mapa ${id}, que no está en este repositorio.`,
+    },
+    indice: {
+      titulo: 'Esquema',
+      categorias: { management: 'estratégico', core: 'clave', support: 'apoyo' },
+      marcador: 'sin destino',
+      mapa: 'mapa',
+      procesoAusente: (id: string): string => `falta el proceso ${id}`,
+      mapaAusente: (id: string): string => `falta el mapa ${id}`,
+      enlaces: 'Enlaces',
     },
   },
 };

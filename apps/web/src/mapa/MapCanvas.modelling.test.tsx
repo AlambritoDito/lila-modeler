@@ -114,11 +114,11 @@ interface Montado {
   readonly actual: () => MapDocument;
 }
 
-async function montar(doc: ProjectDocument, id: string): Promise<Montado> {
+async function montar(doc: ProjectDocument, id: string, onActivar?: (nodo: MapNode) => void): Promise<Montado> {
   const ref = createRef<MapCanvasHandle>();
   const cambios: MapDocument[] = [];
   const leido = mapaDe(doc, id);
-  await act(async () => root.render(<MapCanvas ref={ref} documento={doc} mapa={leido} canvas="light" tema={1} onCambio={(m) => cambios.push(m)} />));
+  await act(async () => root.render(<MapCanvas ref={ref} documento={doc} mapa={leido} canvas="light" tema={1} onCambio={(m) => cambios.push(m)} onActivar={onActivar} />));
   const d = ref.current!.diagrama()!;
   const registro = d.get<ElementRegistry>('elementRegistry');
   return {
@@ -565,6 +565,46 @@ describe('names in place (#808, RM-02 § 2.2)', () => {
     await tecla(m, 'F2');
     await escribir('Check-out');
     expect(m.cambios).toHaveLength(1);
+  });
+});
+
+describe('activation of a targeted process box (#796, RM-02 § 5)', () => {
+  const editando = (): boolean => !(container.querySelector('.djs-direct-editing-parent')?.getAttribute('style') ?? 'display: none').includes('display: none');
+
+  it('double-click or Enter on a targeted box activates it; F2 still edits its name; other nodes keep editing in place', async () => {
+    const doc = hotelWithMapsDocument();
+    const activados: string[] = [];
+    const m = await montar(doc, HOTEL_MAP_ID, (nodo) => activados.push(nodo.id));
+    await un(() => m.eventos.fire('element.dblclick', { element: m.el('node-b4ck0ff1c301') }));
+    expect(activados).toEqual(['node-b4ck0ff1c301']);
+    expect(editando()).toBe(false);
+    await un(() => m.seleccion.select(m.el('node-ch3ck1n00001') as never));
+    await tecla(m, 'Enter');
+    expect(activados).toEqual(['node-b4ck0ff1c301', 'node-ch3ck1n00001']);
+    expect(editando()).toBe(false);
+    await tecla(m, 'F2');
+    expect(editando()).toBe(true);
+    // While a name is edited, nothing activates.
+    await un(() => m.eventos.fire('element.dblclick', { element: m.el('node-ch3ck1n00001') }));
+    expect(activados).toHaveLength(2);
+    await escribir('', 'Escape');
+    // The placeholder, a group and the label: no activation; the double-click edits their text.
+    for (const id of ['node-pl4nn1ng0001', 'node-c0r3gr0up001', 'node-n0t3l4b3l001']) {
+      await un(() => m.eventos.fire('element.dblclick', { element: m.el(id) }));
+      expect(editando()).toBe(true);
+      await escribir('', 'Escape');
+    }
+    expect(activados).toHaveLength(2);
+    expect(m.cambios).toHaveLength(0);
+  });
+
+  it('an unresolved target is still handed up (the shell says what is missing); nothing is written', async () => {
+    const doc = hotelWithMapsDocument('broken');
+    const activados: MapNode[] = [];
+    const m = await montar(doc, 'map-br0k3nr3fs01', (nodo) => activados.push(nodo));
+    await un(() => m.eventos.fire('element.dblclick', { element: m.el('node-m1ss1ngm4p01') }));
+    expect(activados.map((n) => n.kind === 'process' ? n.target : undefined)).toEqual([{ map: 'map-n3w3rf0rm4t1' }]);
+    expect(m.cambios).toHaveLength(0);
   });
 });
 
