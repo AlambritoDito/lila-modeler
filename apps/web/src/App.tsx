@@ -438,7 +438,7 @@ const EN_PROCESO: EnLienzo = { kind: 'process' };
 
 /** #791: the shortcuts of `atajos.ts` that act on the BPMN canvas or its process. */
 const ATAJOS_BPMN: ReadonlySet<string> = new Set(['imprimir', 'modo:simular', 'modo:resultados', 'ejecutar', 'reproducir', 'dock',
-  'zoomMas', 'zoomMenos', 'ajustarVista', 'renombrar', ...ALINEAR_IDS]);
+  'zoomMas', 'zoomMenos', 'ajustarVista', ...ALINEAR_IDS]);
 /**
  * #791: whether a menu action or a shortcut is BPMN-only — the diagram exports, the process
  * document, the textual view of the canvas process and the shortcuts above. With a map on the
@@ -3234,8 +3234,9 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
     if (m === 'simular') setPestana('simulacion');
     if (m !== 'resultados') setReproduciendo(false);
   }
-  /** F2: rename the one selected element in place (bpmn-js has no key for it). */
+  /** F2: rename the one selected element in place (bpmn-js has no key for it); on a map, its node (#808). */
   function renombrar(): void {
+    if (!bpmnEnLienzo) { lienzoMapa.current?.renombrar(); return; }
     const s = serviciosDe(modelador);
     const [unico, ...otros] = s?.selection.get() ?? [];
     if (unico !== undefined && otros.length === 0) s!.directEditing.activate(unico);
