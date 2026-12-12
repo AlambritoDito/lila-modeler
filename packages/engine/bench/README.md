@@ -20,3 +20,35 @@ npm run bench
 
 El tiempo cubre la simulación y el agregado de métricas. No incluye parseo BPMN, lectura de disco,
 arranque de Node/tsx ni el warmup de JIT.
+
+## Synthetic repository and table cell commit (#806, RM-01 § 9)
+
+`npm run synthetic -- --size s|l --seed <n> --out <dir>` writes `synthetic-org-<size>-<seed>.lila`:
+the seeded synthetic repository of RM-01 § 9.1 (`packages/engine/test/fixtures/synthetic-org.ts`,
+#820), with a diagram for every process (`autoLayout`, then the pool and lanes of `layOutLanes`).
+`--size` defaults to `s`, `--seed` to `1` and `--out` to `out/synthetic/` at the repository root.
+It prints the archive's sha256 and, for each process of the decoded archive, its flow-node, pool and
+lane counts (and how many of each the diagram draws), with the catalog count. The output is never
+committed (`.gitignore`); rebuild it from the seed.
+
+The archive is a function of the size, the seed and the engine version (the manifest names it):
+the same on every platform, since the ZIP is written by fflate with a fixed timestamp and a fixed
+entry order. With engine `2.0.0-alpha.4`:
+
+| Archive | sha256 |
+| --- | --- |
+| `synthetic-org-s-1.lila` | `a3869672ef4f3503598875cf07adfb790e5d231560f6191d2f8003cf0d73b0f0` |
+| `synthetic-org-l-1.lila` | `9d176f3ba1005599ff4a25475bcb2b4f28c7ed3bc8fcc0a95cf28e9f305b7069` |
+
+`packages/engine/test/bench/synthetic-org-lila.test.ts` asserts the `s` one; recompute both on
+every engine version bump.
+
+`npm run bench:table` times, on `synthetic-org-l-1.lila` built in memory, the engine half of one
+object-table cell commit (RM-01 § 9.3: 100 ms on machine A, 150 ms on machine B for the whole
+commit): decoding the archive; a catalog cell commit (one role renamed with `applyCatalogEdits`,
+then the app's `buildIndex` over the cached scans); and an element cell commit (one task renamed
+with `annotateElements`, then the app's `scanProcesses`, which reads that process again, and
+`buildIndex`). `buildIndex` and `scanProcesses` are imported from `apps/web/src/catalogo.ts`. Five
+runs each after one warm-up, median and p95, with the machine, OS and Node version. It asserts
+nothing about the numbers and exits 0 whatever they are: § 9.3's budgets are measured and recorded,
+never a CI gate.
