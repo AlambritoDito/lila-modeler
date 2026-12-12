@@ -1267,6 +1267,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
     setModo('modelar');
     setEnLienzo({ kind: 'map', id });
     setRastro(llegada);
+    setAvisoLlamada(null);
     return true;
   }
   /** #796: «Open the map» (RM-02 § 1.1): the first root map, or with no root the first map (`mapIndex().firstMap`). */
@@ -1275,14 +1276,35 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
     if (primero !== undefined) abrirMapa(primero);
   }
   /**
-   * #796: a map node or «On maps» entry to select once the map's canvas is mounted (the canvas is
-   * keyed by map id and loaded lazily, so it starts with nothing selected).
+   * #796: what the map canvas of `mapa` is asked to do once it has drawn the map (`MapCanvas`'s
+   * `pedido`): select a node («On maps»), take the focus (a navigation landed on the map). The canvas
+   * is keyed by map id and loaded lazily, and may mount more than once (StrictMode): it applies the
+   * request after each load. The request dies when the map it was for is left.
    */
-  const [nodoPedido, setNodoPedido] = useState<{ readonly mapa: string; readonly nodo: string } | null>(null);
-  /** #796: «On maps» of the process tree: that map, the trail cleared, with the node selected. */
+  const [pedidoMapa, setPedidoMapa] = useState<{ readonly mapa: string; readonly nodo?: string; readonly enfocar?: boolean } | null>(null);
+  /** #796: «On maps» of the process tree: that map, the trail cleared, with the node selected (marked in the outline too, also over the read-only fallback). */
   function abrirMapaEnNodo(mapa: string, nodo: string): void {
-    if (abrirMapa(mapa)) setNodoPedido({ mapa, nodo });
+    if (!abrirMapa(mapa)) return;
+    setPedidoMapa({ mapa, nodo });
+    setSeleccionMapa({ mapa, ids: [nodo] });
   }
+  /** #796: a map shown by a navigation (a map node, «Back to …»), with the keyboard focus on its canvas. */
+  function irAlMapa(id: string, llegada: (r: Rastro) => Rastro): void {
+    if (abrirMapa(id, llegada)) setPedidoMapa({ mapa: id, enfocar: true });
+  }
+  /**
+   * #796: a process switch of a navigation; once it is on the canvas, the BPMN canvas takes the
+   * keyboard focus — after the render that lifts the file lock (`inert` on the canvas area until then).
+   */
+  const [enfocarBpmn, setEnfocarBpmn] = useState(false);
+  function irAlProceso(indice: number, llegada: (r: Rastro) => Rastro, desdeMapa: boolean): void {
+    void cambiarProceso(indice, llegada, desdeMapa).then((llego) => { if (llego) setEnfocarBpmn(true); });
+  }
+  useEffect(() => {
+    if (!enfocarBpmn || ioBusy) return;
+    setEnfocarBpmn(false);
+    if (bpmnEnLienzo) modelador?.enfocar?.();
+  }, [enfocarBpmn, ioBusy, bpmnEnLienzo, modelador]);
   /**
    * #796: a process box with a target activated on the map `desde` (the canvas, or its outline;
    * RM-02 § 5): its process opens as its tab would, or its sub-map shows; either way the map is
@@ -1293,11 +1315,12 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
       setAvisoLlamada(destino.kind === 'process' ? S.mapas.destinoAusente.proceso(destino.id) : S.mapas.destinoAusente.mapa(destino.id));
       return;
     }
-    const llegada = (r: Rastro): Rastro => empujar(r, { map: desde });
-    if (destino.kind === 'map') { abrirMapa(destino.id, llegada); return; }
+    // A box that targets its own map does not push that map on the trail.
+    const llegada = (r: Rastro): Rastro => (destino.kind === 'map' && destino.id === desde ? r : empujar(r, { map: desde }));
+    if (destino.kind === 'map') { irAlMapa(destino.id, llegada); return; }
     // A one-process version 3 project has no list: its process id is `idSinLista`.
     const indice = procesos.length > 0 ? procesos.findIndex((p) => p.id === destino.id) : idSinLista.current === destino.id ? 0 : -1;
-    if (indice >= 0) void cambiarProceso(indice, llegada, true);
+    if (indice >= 0) irAlProceso(indice, llegada, true);
   }
   /** #796: a node of the map canvas activated (double-click, Enter): its target resolved against the document as shown. */
   function activarNodo(desde: string, nodo: MapNode): void {
@@ -1316,9 +1339,9 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
   function volver(): void {
     if (arriba === undefined) return;
     const { paso, resto } = arriba;
-    if ('map' in paso) { abrirMapa(paso.map, () => resto); return; }
+    if ('map' in paso) { irAlMapa(paso.map, () => resto); return; }
     const indice = procesos.findIndex((p) => p.slug === paso.process);
-    if (indice >= 0) void cambiarProceso(indice, () => resto, !bpmnEnLienzo);
+    if (indice >= 0) irAlProceso(indice, () => resto, !bpmnEnLienzo);
   }
   /**
    * #791: the process `activo` back on the canvas, as it was left (undo history included). Synchronous,
@@ -1345,12 +1368,10 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
   const conLienzoMapa = hayMapa && LienzoMapa !== null;
   // #794: the hidden BPMN canvas does not listen to keys while a map is shown.
   useEffect(() => { modelador?.teclado?.(bpmnEnLienzo); }, [modelador, bpmnEnLienzo]);
-  // #796: the node «On maps» asked for, selected once that map's canvas is mounted (its effects ran before this one).
+  // #796: a request for a map's canvas dies when that map is left.
   useEffect(() => {
-    if (nodoPedido === null || !conLienzoMapa || mapaEnLienzo?.id !== nodoPedido.mapa) return;
-    lienzoMapa.current?.seleccionar(nodoPedido.nodo);
-    setNodoPedido(null);
-  }, [nodoPedido, conLienzoMapa, mapaEnLienzo?.id]);
+    if (pedidoMapa !== null && mapaEnLienzo?.id !== pedidoMapa.mapa) setPedidoMapa(null);
+  }, [pedidoMapa, mapaEnLienzo?.id]);
   /**
    * #794: a command of the map canvas (or its undo/redo), stored at once in the document: the map
    * keeps the revision it was read at until a save (`mapasAlGuardar`). The map as read comes back as
@@ -1798,22 +1819,24 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
    * Another tab (#498), the process a call activity calls (#461), a map node's process or «Back to …»
    * (#796). Once it is on the canvas the trail becomes `llegada(trail)`; a tab clears it. With
    * `desdeMapa` the map stays on the canvas until the guards (loss dialog, file lock) let the switch
-   * through: a refused switch leaves the user on the map.
+   * through: a refused switch leaves the user on the map. `true` once the process is on the canvas.
    */
-  function cambiarProceso(indice: number, llegada: (r: Rastro) => Rastro = SIN_RASTRO, desdeMapa = false): Promise<void> {
+  async function cambiarProceso(indice: number, llegada: (r: Rastro) => Rastro = SIN_RASTRO, desdeMapa = false): Promise<boolean> {
     if (desdeMapa && indice === activo) {
       // Its process is already behind the map: nothing to read back or load.
-      if (ioLock.current || respuestaPerdida.current !== null) return Promise.resolve();
+      if (ioLock.current || respuestaPerdida.current !== null) return false;
       volverAlProceso();
       setRastro(llegada);
-      return Promise.resolve();
+      return true;
     }
     if (!desdeMapa) volverAlProceso();
-    return conProcesos(async (lista) => {
+    let llego = false;
+    await conProcesos(async (lista) => {
       if (indice === activo || lista[indice] === undefined) return;
       if (desdeMapa) volverAlProceso();
-      if (await cargarProceso(lista, indice)) setRastro(llegada);
+      if (await cargarProceso(lista, indice)) { setRastro(llegada); llego = true; }
     });
+    return llego;
   }
 
   /** The canvas «+» (#498): a new empty process in this project, named by the user. */
@@ -4128,7 +4151,8 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
       {/* #791: a map hides everything else here (`app.css`); the BPMN canvas stays mounted behind it. */}
       {mapaEnLienzo !== undefined && documentoDeMapas !== undefined && (LienzoMapa !== null
         ? <LienzoMapa key={mapaEnLienzo.id} ref={lienzoMapa} documento={documentoDeMapas} mapa={mapaEnLienzo} canvas={esquema === 'claro' ? 'light' : 'dark'} tema={tema} onCambio={escribirMapa}
-          onSeleccion={(ids) => setSeleccionMapa({ mapa: mapaEnLienzo.id, ids })} onActivar={(nodo) => activarNodo(mapaEnLienzo.id, nodo)} />
+          onSeleccion={(ids) => setSeleccionMapa({ mapa: mapaEnLienzo.id, ids })} onActivar={(nodo) => activarNodo(mapaEnLienzo.id, nodo)}
+          pedido={pedidoMapa?.mapa === mapaEnLienzo.id ? pedidoMapa : undefined} />
         : <MapView documento={documentoDeMapas} mapa={mapaEnLienzo} canvas={esquema === 'claro' ? 'light' : 'dark'} tema={tema} />
       )}
       {/* #796: the map as a list (RM-02 § 11), after the canvas in Tab order, also beside the read-only fallback. */}
