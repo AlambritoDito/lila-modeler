@@ -47,8 +47,12 @@ Desktop.ini
 *.swo
 *~
 
-# Staged by Vite from theme sources and approved branding.
+# Staged by Vite from theme sources and approved branding. QA writes `npm run synthetic` archives
+# into `apps/web/public/synth/` too.
 /apps/web/public/
+
+# `npm run synthetic` output (#806), wherever `--out` puts it; the default is `/out/synthetic/`.
+synthetic-org-*.lila
 
 # Local export bundles and review runs; approved sources live in docs/design/branding.
 /output/
