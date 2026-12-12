@@ -490,7 +490,7 @@ class EdicionDeNombres {
       if (vacio) return;
       const conNombre = { ...nodo, name: texto };
       // The create rule saw the label without its name; checked with the longest coordinates, as the rule does.
-      if (!this.config.cabe({ nodes: [...this.modelo.nodes, { ...conNombre, x: -MAP_COORDINATE, y: -MAP_COORDINATE }] })) return;
+      if (!this.config.cabe({ nodes: [...this.modelo.nodes, { ...conNombre, x: -MAP_COORDINATE, y: -MAP_COORDINATE, ...(esFiguraMapa(el.nueva.padre) ? { parent: idDelMapa(el.nueva.padre.id) } : {}) }] })) return;
       this.modeling.createShape(this.fabrica.createShape({ id: el.id, nodo: conNombre, width: el.width, height: el.height }) as never, el.nueva.posicion, el.nueva.padre as never);
       return;
     }

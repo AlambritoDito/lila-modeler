@@ -717,6 +717,11 @@ describe('at the 2 MiB limit (#808 QA, RM-02 § 2.1)', () => {
     await escribir('x'.repeat(400));
     expect(m.cambios).toEqual([]);
     expect(m.pila.canUndo()).toBe(false);
+    // Inside the group the node also carries `parent`: a name that fits on the root does not fit there.
+    const antes = m.cambios.length;
+    await un(() => m.eventos.fire('create.end', { x: 300, y: 200, context: { shape: m.paleta.figura('label'), target: m.el('node-gr0up0000001'), canExecute: true } }));
+    await escribir('x'.repeat(95));
+    expect(m.cambios.length).toBe(antes);
     await un(() => m.eventos.fire('create.end', { x: 900, y: 600, context: { shape: m.paleta.figura('label'), target: raiz(m), canExecute: true } }));
     await escribir('Note');
     expect((m.cambios.at(-1)!.nodes.at(-1) as MapNode).name).toBe('Note');
