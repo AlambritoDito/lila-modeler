@@ -95,7 +95,10 @@ const mocks = vi.hoisted(() => ({ gate: vi.fn(), worker: vi.fn(), exportXml: vi.
   // #791: the canvas's undo and its size reread, when it comes back from behind a map.
   deshacer: vi.fn(), redimensionar: vi.fn(),
   // #794: the map canvas stand-in (`./mapa/MapCanvas` below): its props and its undo/redo; the BPMN keyboard switch.
-  mapaCanvas: null as null | { mapa: { id: string; revision: number }; onCambio: (mapa: never) => void }, deshacerMapa: vi.fn(), rehacerMapa: vi.fn(), teclado: vi.fn() }));
+  mapaCanvas: null as null | { mapa: { id: string; revision: number }; onCambio: (mapa: never) => void; onSeleccion?: (ids: readonly string[]) => void; onActivar?: (nodo: never) => void },
+  deshacerMapa: vi.fn(), rehacerMapa: vi.fn(), teclado: vi.fn(),
+  // #796: `MapCanvasHandle.seleccionar` of the stand-in.
+  seleccionarMapa: vi.fn() }));
 /**
  * The canvas elements the command palette lists (#410), with no box, so the shape palette's
  * drop-target search (which wants a width and a height) still ignores them. Three named shapes,
@@ -175,11 +178,17 @@ vi.mock('./ScenarioPanel', async (importOriginal) => ({ problemasEscenario: () =
 // read-only view, so the #791/#793 tests read the same nodes, and hands its props and undo to the test.
 vi.mock('./mapa/MapCanvas', async () => {
   const { MapView } = await import('./MapView');
-  const { useImperativeHandle } = await import('react');
-  return { MapCanvas: (props: Parameters<typeof MapView>[0] & { onCambio: (mapa: never) => void; ref?: React.Ref<unknown> }) => {
+  const { useEffect: alMontar, useImperativeHandle, useRef: referencia } = await import('react');
+  return { MapCanvas: (props: Parameters<typeof MapView>[0] & { onCambio: (mapa: never) => void; pedido?: { nodo?: string; enfocar?: boolean }; ref?: React.Ref<unknown> }) => {
     mocks.mapaCanvas = props as never;
-    useImperativeHandle(props.ref, () => ({ deshacer: mocks.deshacerMapa, rehacer: mocks.rehacerMapa, enfocar: () => {}, diagrama: () => null }), []);
-    return <div data-mock="lienzo-mapa"><MapView documento={props.documento} mapa={props.mapa} canvas={props.canvas} tema={props.tema} /></div>;
+    const lienzo = referencia<HTMLDivElement>(null);
+    useImperativeHandle(props.ref, () => ({ deshacer: mocks.deshacerMapa, rehacer: mocks.rehacerMapa, enfocar: () => {}, diagrama: () => null, cambiarNodo: () => false, seleccionar: mocks.seleccionarMapa }), []);
+    // #796: the request applied after the load, as the real canvas does.
+    alMontar(() => {
+      if (props.pedido?.nodo !== undefined) mocks.seleccionarMapa(props.pedido.nodo);
+      if (props.pedido?.enfocar === true) lienzo.current?.focus();
+    }, [props.pedido]);
+    return <div ref={lienzo} tabIndex={-1} data-mock="lienzo-mapa"><MapView documento={props.documento} mapa={props.mapa} canvas={props.canvas} tema={props.tema} /></div>;
   } };
 });
 vi.mock('./Modeler', () => ({ Lienzo: ({ onListo, onEstado, onSeleccion }: { onListo: (model: Modelador) => void; onEstado: (estado: unknown) => void; onSeleccion: (id: string | null) => void }) => {
@@ -6614,7 +6623,8 @@ describe('launchQueue (#572)', () => {
 describe('a map on the canvas (#791)', () => {
   const sha256 = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex');
   const botonMapas = () => [...container.querySelectorAll<HTMLButtonElement>('.diagramas button')].find((b) => b.textContent === T.mapas.boton);
-  const itemsMapas = () => [...container.querySelectorAll<HTMLButtonElement>('.diagramas [role="menuitem"]')];
+  // #796 adds «Open the map» at the top of the list; these tests read the maps and «New map…».
+  const itemsMapas = () => [...container.querySelectorAll<HTMLButtonElement>('.diagramas [role="menuitem"]')].filter((b) => b.textContent !== T.mapas.abrirElMapa);
   const actuales = () => [...container.querySelectorAll('.diagramas [aria-current="true"]')].map((b) => b.textContent);
   const tabProceso = (nombre: string) => pestanasProceso().find((b) => b.textContent === nombre)!;
   const nodos = () => [...container.querySelectorAll('.mapa [data-map-node]')].map((g) => g.getAttribute('data-map-node'));
@@ -6649,13 +6659,16 @@ describe('a map on the canvas (#791)', () => {
     expect(container.querySelector('.zona-modelo')!.classList.contains('con-mapa')).toBe(true);
     expect(container.textContent).toContain('Modelo montado');
 
-    // Simulate and Results off, in Model; undo/redo and Run off; no Properties panel, no shape palette.
+    // Simulate and Results off, in Model; undo/redo and Run off; no Properties panel (#795: the map's
+    // node panel in its slot), no shape palette.
     expect(modoActivo()).toBe(T.app.modos.modelar);
     expect([modo('simular').disabled, modo('resultados').disabled, modo('modelar').disabled]).toEqual([true, true, false]);
     // #794: undo/redo act on the map canvas once it has loaded.
     await vi.waitFor(() => expect([porEtiqueta(T.app.deshacer).disabled, porEtiqueta(T.app.rehacer).disabled]).toEqual([false, false]));
     expect([...container.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent!.startsWith(T.app.ejecutar))!.disabled).toBe(true);
-    expect(container.querySelector('.app')!.classList.contains('sin-panel')).toBe(true);
+    expect(container.querySelector('.app')!.classList.contains('sin-panel')).toBe(false);
+    expect(container.querySelector('aside.panel')!.classList.contains('con-mapa')).toBe(true);
+    expect(container.querySelector('aside.panel > .panel-mapa')).not.toBeNull();
     expect(container.querySelector('.paleta')).toBeNull();
     // File: the diagram exports and the process document off; the repository's entries still on.
     for (const t of [T.app.exportarSvg, T.app.exportarPng, T.app.exportarDocx, T.app.exportarHtml, T.app.imprimirPdf, T.texto.abrir]) expect(entradaArchivo(t).disabled, t).toBe(true);
@@ -6667,7 +6680,9 @@ describe('a map on the canvas (#791)', () => {
     expect(filas).toContain(T.mapas.abrir('Back office'));
     expect(filas).toContain(T.mapas.abrir('Hotel'));
     for (const t of [T.app.modos.simular, T.app.modos.resultados, T.app.exportarSvg, T.app.exportarDocx, T.atajos.ejecutar, T.atajos.imprimir,
-      T.atajos.zoomMas, T.atajos.renombrar, T.c5.validarRutas, T.texto.abrir, 'Revisar', 'AS-IS']) expect(filas, t).not.toContain(t);
+      T.atajos.zoomMas, T.c5.validarRutas, T.texto.abrir, 'Revisar', 'AS-IS']) expect(filas, t).not.toContain(t);
+    // #808: F2 renames the selected map node in place.
+    expect(filas).toContain(T.atajos.renombrar);
     expect(filas).toContain(T.app.modos.modelar);
     await teclaPaleta('Escape');
   });
@@ -6783,7 +6798,8 @@ describe('a map on the canvas (#791)', () => {
     await abrirHotel();
     await act(async () => entradaArchivo(T.mapas.abrirMenu).click());
     expect(itemsMapas().map((b) => b.textContent)).toEqual(['Back office', 'Hotel', T.mapas.nuevo]);
-    expect(document.activeElement).toBe(itemsMapas()[0]);
+    // #796: the list's first entry is «Open the map».
+    expect(document.activeElement?.textContent).toBe(T.mapas.abrirElMapa);
     await act(async () => itemsMapas()[0]!.click());
     expect(actuales()).toEqual([T.mapas.pestana('Back office')]);
     await abrirHotel();
@@ -6820,7 +6836,8 @@ describe('a map on the canvas (#791)', () => {
 describe('create, rename and delete maps; a process delete detaches map nodes (#793)', () => {
   const sha256 = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex');
   const botonMapas = () => [...container.querySelectorAll<HTMLButtonElement>('.diagramas button')].find((b) => b.textContent === T.mapas.boton)!;
-  const itemsMapas = () => [...container.querySelectorAll<HTMLButtonElement>('.diagramas [role="menuitem"]')];
+  // #796 adds «Open the map» at the top of the list; these tests read the maps and «New map…».
+  const itemsMapas = () => [...container.querySelectorAll<HTMLButtonElement>('.diagramas [role="menuitem"]')].filter((b) => b.textContent !== T.mapas.abrirElMapa);
   const actuales = () => [...container.querySelectorAll('.diagramas [aria-current="true"]')].map((b) => b.textContent);
   const tabProceso = (nombre: string) => pestanasProceso().find((b) => b.textContent === nombre)!;
   const nodo = (id: string) => container.querySelector(`.mapa [data-map-node="${id}"]`);
@@ -7168,5 +7185,313 @@ describe('the map canvas in the shell (#794)', () => {
     expect(sinGuardar()).toBe(false);
     expect(strFromU8(entradas()[HOTEL_MAP_ENTRY]!)).toBe(HOTEL_MAP);
     expect(mocks.mapaCanvas!.mapa).toBe(leido);
+  });
+});
+
+describe('the map node panel in the shell (#795)', () => {
+  const botonMapas = () => [...container.querySelectorAll<HTMLButtonElement>('.diagramas button')].find((b) => b.textContent === T.mapas.boton)!;
+  const itemsMapas = () => [...container.querySelectorAll<HTMLButtonElement>('.diagramas [role="menuitem"]')];
+  const sinGuardar = () => container.textContent!.includes(T.app.sinGuardar);
+  const entradas = () => unzipSync(encodeProject(vi.mocked(session.saveProject).mock.calls.at(-1)![0]));
+  const campo = (etiqueta: string) => [...container.querySelectorAll<HTMLLabelElement>('.panel-mapa label.campo')]
+    .find((l) => l.querySelector('span')?.textContent === etiqueta)!.querySelector<HTMLInputElement>('input, textarea')!;
+  /** Types `texto` into a panel text field and leaves it (blur commits). */
+  const escribirYSalir = async (el: HTMLInputElement, texto: string): Promise<void> => {
+    const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+    await act(async () => {
+      el.focus();
+      Object.getOwnPropertyDescriptor(proto, 'value')!.set!.call(el, texto);
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(async () => el.blur());
+  };
+  async function abrirHotelEnMapa(): Promise<void> {
+    lienzoQueRecuerda();
+    vi.mocked(session.openProject).mockResolvedValueOnce(hotelWithMapsDocument());
+    await click(T.app.abrir);
+    if (container.querySelector<HTMLDialogElement>('dialog.confirmar-reemplazo')?.open === true) await click(T.app.descartar);
+    await act(async () => botonMapas().click());
+    await act(async () => itemsMapas().find((b) => b.textContent === 'Hotel')!.click());
+    await vi.waitFor(() => expect(container.querySelector('.panel-mapa')).not.toBeNull());
+  }
+
+  it.each([false, true])('the map name and description are stored at the read revision and saved with revision + 1 once (Advanced %s)', async (avanzado) => {
+    if (avanzado) { localStorage.setItem(storageKey('avanzado'), '1'); await montar(); }
+    await abrirHotelEnMapa();
+    expect(campo(T.mapas.panel.nombreMapa).value).toBe('Hotel');
+    // Typed and put back: nothing is written.
+    await escribirYSalir(campo(T.mapas.panel.nombreMapa), 'Hotel');
+    expect(sinGuardar()).toBe(false);
+    await escribirYSalir(campo(T.mapas.panel.nombreMapa), 'Grand hotel');
+    await escribirYSalir(campo(T.mapas.panel.descripcion), 'All of it.');
+    expect(sinGuardar()).toBe(true);
+    expect(mocks.mapaCanvas!.mapa.revision).toBe(1);
+    expect(container.querySelector('.mapa-titulo')?.textContent ?? 'Grand hotel').toBe('Grand hotel');
+    await click(T.app.guardar);
+    expect(sinGuardar()).toBe(false);
+    const escrito = JSON.parse(strFromU8(entradas()[HOTEL_MAP_ENTRY]!)) as { name: string; description: string; revision: number };
+    expect([escrito.name, escrito.description, escrito.revision]).toEqual(['Grand hotel', 'All of it.', 2]);
+    // An empty description removes the member; an empty name is refused.
+    await escribirYSalir(campo(T.mapas.panel.descripcion), '');
+    await escribirYSalir(campo(T.mapas.panel.nombreMapa), '  ');
+    expect(campo(T.mapas.panel.nombreMapa).value).toBe('Grand hotel');
+    expect(container.querySelector('.panel-mapa [role="status"]')?.textContent).toBe(T.mapas.panel.nombreMapaObligatorio);
+    await click(T.app.guardar);
+    const segundo = JSON.parse(strFromU8(entradas()[HOTEL_MAP_ENTRY]!)) as { name: string; revision: number };
+    expect([segundo.name, 'description' in segundo, segundo.revision]).toEqual(['Grand hotel', false, 3]);
+  });
+
+  it('the panel follows the canvas selection; the right panel toggle hides and shows it', async () => {
+    await abrirHotelEnMapa();
+    await act(async () => mocks.mapaCanvas!.onSeleccion!(['node-pl4nn1ng0001']));
+    expect(container.querySelector('.panel-mapa select')).not.toBeNull();
+    await act(async () => mocks.mapaCanvas!.onSeleccion!(['node-pl4nn1ng0001', 'node-ch3ck1n00001']));
+    expect(container.querySelector('.panel-mapa')!.textContent).toBe(T.mapas.panel.variosSeleccionados(2));
+    expect(container.querySelector('.panel-mapa select')).toBeNull();
+    // The right panel's toggle (⌘⇧P) applies to the map's panel as to the Properties panel.
+    expect(conClase('sin-panel')).toBe(false);
+    await pulsar(document.body, { key: 'P', metaKey: true, shiftKey: true });
+    expect(conClase('sin-panel')).toBe(true);
+    await pulsar(document.body, { key: 'P', metaKey: true, shiftKey: true });
+    expect(conClase('sin-panel')).toBe(false);
+  });
+});
+
+describe('map navigation: macroprocess → process → activity and back (#796)', () => {
+  type Mapa = import('@lila-modeler/engine/project').MapDocument;
+  const botonMapas = () => [...container.querySelectorAll<HTMLButtonElement>('.diagramas button')].find((b) => b.textContent === T.mapas.boton)!;
+  const itemsMapas = () => [...container.querySelectorAll<HTMLButtonElement>('.diagramas [role="menuitem"]')];
+  const actuales = () => [...container.querySelectorAll('.diagramas [aria-current="true"]')].map((b) => b.textContent);
+  /** The map shown, or `null` with a process on the canvas. */
+  const mapa = () => container.querySelector('.mapa-titulo')?.textContent ?? null;
+  const migas = () => container.querySelector('.volver-origen')?.textContent ?? null;
+  const aviso = () => container.querySelector('.estado [role="status"]')?.textContent ?? null;
+  const xmlDe = (doc: ProjectDocument, slug: string) => processesOf(doc).find((p) => p.slug === slug)!.model.xml;
+  /** Whether the keyboard focus is on the map canvas, or on the BPMN canvas (its focusable `<svg>`). */
+  const focoEnMapa = () => document.activeElement !== null && document.activeElement === container.querySelector('[data-mock="lienzo-mapa"]');
+  const focoEnBpmn = () => document.activeElement !== null && document.activeElement === container.querySelector('.zona-modelo .djs-container svg');
+  async function abrirHotel(doc: ProjectDocument = hotelWithMapsDocument()): Promise<void> {
+    lienzoQueRecuerda();
+    mocks.enfocar.mockImplementation(() => container.querySelector<SVGElement>('.zona-modelo .djs-container svg')!.focus());
+    vi.mocked(session.openProject).mockResolvedValueOnce(doc);
+    await click(T.app.abrir);
+    if (container.querySelector<HTMLDialogElement>('dialog.confirmar-reemplazo')?.open === true) await click(T.app.descartar);
+  }
+  async function elegirMapa(nombre: string): Promise<void> {
+    await act(async () => botonMapas().click());
+    await act(async () => itemsMapas().find((b) => b.textContent === nombre)!.click());
+    await vi.waitFor(() => expect(container.querySelector('[data-mock="lienzo-mapa"]')).not.toBeNull());
+  }
+  /** The map canvas's activation of node `id` (a double-click, or Enter on it). */
+  async function activar(id: string): Promise<void> {
+    const nodo = (mocks.mapaCanvas!.mapa as unknown as Mapa).nodes.find((n) => 'id' in n && n.id === id);
+    expect(nodo, id).toBeDefined();
+    await act(async () => mocks.mapaCanvas!.onActivar!(nodo as never));
+  }
+  const volver = async () => { await act(async () => container.querySelector<HTMLButtonElement>('.volver-origen')!.click()); };
+
+  it('Open the map → Hotel; Back office; its Billing opens the process; Back to Back office; Back to Hotel; no crumb', async () => {
+    const doc = hotelWithMapsDocument();
+    await abrirHotel(doc);
+    await act(async () => botonMapas().click());
+    expect(itemsMapas()[0]!.textContent).toBe(T.mapas.abrirElMapa);
+    await act(async () => itemsMapas()[0]!.click());
+    await vi.waitFor(() => expect(container.querySelector('[data-mock="lienzo-mapa"]')).not.toBeNull());
+    expect([mapa(), migas()]).toEqual(['Hotel', null]);
+    await activar('node-b4ck0ff1c301');
+    expect([mapa(), migas()]).toEqual(['Back office', T.procesos.volverA('Hotel')]);
+    const abiertos = mocks.abrir.mock.calls.length;
+    await activar('node-b1ll1ng00002');
+    expect(mocks.abrir.mock.calls.length).toBe(abiertos + 1);
+    expect(mocks.abrir.mock.calls.at(-1)![0]).toBe(xmlDe(doc, 'billing'));
+    expect([mapa(), actuales(), migas()]).toEqual([null, ['Billing'], T.procesos.volverA('Back office')]);
+    await volver();
+    expect([mapa(), migas()]).toEqual(['Back office', T.procesos.volverA('Hotel')]);
+    await volver();
+    expect([mapa(), migas()]).toEqual(['Hotel', null]);
+  });
+
+  it('Enter on Check-in from Hotel opens it; its call activity → Billing, Back to Check-in; Back; Back to Hotel: one trail for maps and calls', async () => {
+    const doc = hotelWithMapsDocument();
+    await abrirHotel(doc);
+    await elegirMapa('Hotel');
+    await activar('node-ch3ck1n00001');
+    expect([mapa(), actuales(), migas()]).toEqual([null, ['Check-in'], T.procesos.volverA('Hotel')]);
+    const billing = /<bpmn:process id="([^"]+)"/.exec(xmlDe(doc, 'billing'))![1]!;
+    await act(async () => { mocks.dobleClic({ element: { type: 'bpmn:CallActivity', businessObject: { calledElement: billing } } }); });
+    expect([actuales(), migas()]).toEqual([['Billing'], T.procesos.volverA('Check-in')]);
+    await volver();
+    expect([mapa(), actuales(), migas()]).toEqual([null, ['Check-in'], T.procesos.volverA('Hotel')]);
+    await volver();
+    expect([mapa(), migas()]).toEqual(['Hotel', null]);
+  });
+
+  it('a refused switch (the file lock: a save in progress) leaves the user on the map, with no crumb', async () => {
+    await abrirHotel();
+    await elegirMapa('Hotel');
+    let terminar!: () => void;
+    vi.mocked(session.saveProject).mockImplementationOnce(() => new Promise((r) => { terminar = () => r(undefined as never); }));
+    await click(T.app.guardar);
+    await activar('node-b1ll1ng00001');
+    expect([mapa(), actuales(), migas()]).toEqual(['Hotel', [T.mapas.pestana('Hotel')], null]);
+    await act(async () => terminar());
+    // The lock released, the same activation goes through.
+    await activar('node-b1ll1ng00001');
+    expect([mapa(), actuales(), migas()]).toEqual([null, ['Billing'], T.procesos.volverA('Hotel')]);
+  });
+
+  it('the cycle variant: Hotel → Back office → Up to Hotel → Hotel; Back twice; no hang', async () => {
+    await abrirHotel(hotelWithMapsDocument('cycle'));
+    await elegirMapa('Hotel');
+    await activar('node-b4ck0ff1c301');
+    await activar('node-b4ckh0m30001');
+    expect([mapa(), migas()]).toEqual(['Hotel', T.procesos.volverA('Back office')]);
+    await volver();
+    expect([mapa(), migas()]).toEqual(['Back office', T.procesos.volverA('Hotel')]);
+    await volver();
+    expect([mapa(), migas()]).toEqual(['Hotel', null]);
+  });
+
+  it('dangling references: a notice naming what is missing, and no navigation; ids: `constructor` is a missing process', async () => {
+    await abrirHotel(hotelWithMapsDocument('broken'));
+    await elegirMapa('Broken references');
+    const abiertos = mocks.abrir.mock.calls.length;
+    await activar('node-m1ss1ngpr0c1');
+    expect([mapa(), migas(), aviso()]).toEqual(['Broken references', null, T.mapas.destinoAusente.proceso('process-zz9m1ss1ng00')]);
+    await activar('node-m1ss1ngm4p01');
+    expect([mapa(), aviso()]).toEqual(['Broken references', T.mapas.destinoAusente.mapa('map-n3w3rf0rm4t1')]);
+    expect(mocks.abrir.mock.calls.length).toBe(abiertos);
+
+    await abrirHotel(hotelWithMapsDocument('ids'));
+    await elegirMapa('Constructor');
+    await activar('constructor');
+    expect([mapa(), aviso()]).toEqual(['Constructor', T.mapas.destinoAusente.proceso('constructor')]);
+    expect(actuales()).toEqual([T.mapas.pestana('Constructor')]);
+  });
+
+  it.each([
+    [undefined, 'Hotel'], ['cycle', 'Back office'], ['broken', 'Broken references'], ['ids', 'Constructor'],
+  ] as const)('Open the map (File menu, ⌘K) in the %s variant opens %s; hidden without maps', async (variante, esperado) => {
+    const entrada = () => [...container.querySelectorAll<HTMLButtonElement>('.menu-archivo button')].find((b) => b.textContent === T.mapas.abrirElMapa);
+    expect(entrada()).toBeUndefined();
+    await abrirHotel(hotelWithMapsDocument(variante));
+    await act(async () => entrada()!.click());
+    await vi.waitFor(() => expect(mapa()).toBe(esperado));
+    expect(migas()).toBeNull();
+    // ⌘K: the same command, from a process.
+    await act(async () => pestanasProceso()[0]!.click());
+    expect(mapa()).toBeNull();
+    await abrirConTeclado();
+    await escribir(T.mapas.abrirElMapa);
+    await teclaPaleta('Enter');
+    await vi.waitFor(() => expect(mapa()).toBe(esperado));
+  });
+
+  it('Process tree → Billing → On maps «Hotel › Billing» shows Hotel with node-b1ll1ng00001 selected', async () => {
+    await abrirHotel();
+    await click(T.arbolProcesos.abrir);
+    await vi.waitFor(() => expect(container.querySelector('[role="tree"]')).not.toBeNull());
+    await act(async () => container.querySelector<HTMLElement>('[role="treeitem"][data-slug="billing"]')!.focus());
+    expect([...container.querySelectorAll('.arbol-en-mapas li')].map((li) => li.textContent)).toEqual(['Back office › Billing', 'Hotel › Billing']);
+    await click('Hotel › Billing');
+    await vi.waitFor(() => expect(mocks.seleccionarMapa).toHaveBeenCalledWith('node-b1ll1ng00001'));
+    expect([mapa(), migas()]).toEqual(['Hotel', null]);
+  });
+
+  it('the outline beside the map: Enter on Check-out opens Check-out with «Back to Hotel»', async () => {
+    await abrirHotel();
+    await elegirMapa('Hotel');
+    const items = [...container.querySelectorAll<HTMLButtonElement>('.mapa-indice button')];
+    expect(items.map((b) => b.textContent)).toContain('Check-out');
+    await act(async () => items.find((b) => b.textContent === 'Check-out')!.click());
+    expect([mapa(), actuales(), migas()]).toEqual([null, ['Check-out'], T.procesos.volverA('Hotel')]);
+  });
+
+  it('deleting a map that is in the trail drops it from the crumb; nothing of the trail is saved', async () => {
+    await abrirHotel(hotelWithMapsDocument('cycle'));
+    await elegirMapa('Back office');
+    await activar('node-b4ckh0m30001');
+    await activar('node-b4ck0ff1c301');
+    // Trail: Back office, Hotel; Back office shown.
+    expect([mapa(), migas()]).toEqual(['Back office', T.procesos.volverA('Hotel')]);
+    await act(async () => porEtiqueta(T.mapas.borrarMapa('Back office')).click());
+    await act(async () => [...container.querySelectorAll<HTMLButtonElement>('dialog.dialogo-mapa button')].find((b) => b.textContent === T.mapas.borrar)!.click());
+    expect([mapa(), migas()]).toEqual([null, T.procesos.volverA('Hotel')]);
+    await volver();
+    expect([mapa(), migas()]).toEqual(['Hotel', null]);
+    await click(T.app.guardar);
+    const guardado = vi.mocked(session.saveProject).mock.calls.at(-1)![0];
+    expect(JSON.stringify(guardado)).not.toMatch(/rastro|trail/i);
+  });
+
+  it('focus after a keyboard navigation (QA of #857): the canvas now shown takes it — outline, canvas Enter and Back, both directions', async () => {
+    const doc = hotelWithMapsDocument();
+    await abrirHotel(doc);
+    await elegirMapa('Hotel');
+    const entrada = (texto: string) => [...container.querySelectorAll<HTMLButtonElement>('.mapa-indice button')].find((b) => b.textContent === texto)!;
+    // Outline → sub-map: the map canvas.
+    await act(async () => { entrada('Back office — map').focus(); entrada('Back office — map').click(); });
+    await vi.waitFor(() => expect(focoEnMapa()).toBe(true));
+    expect(mapa()).toBe('Back office');
+    // Canvas Enter → process: the BPMN canvas.
+    await activar('node-b1ll1ng00002');
+    await vi.waitFor(() => expect(focoEnBpmn()).toBe(true));
+    expect(actuales()).toEqual(['Billing']);
+    // Back (from the crumb) → map: the map canvas.
+    await act(async () => { container.querySelector<HTMLButtonElement>('.volver-origen')!.focus(); });
+    await volver();
+    await vi.waitFor(() => expect(focoEnMapa()).toBe(true));
+    expect(mapa()).toBe('Back office');
+    // The last Back, whose crumb goes away: the map canvas, not the body.
+    await act(async () => { container.querySelector<HTMLButtonElement>('.volver-origen')!.focus(); });
+    await volver();
+    expect([mapa(), migas()]).toEqual(['Hotel', null]);
+    await vi.waitFor(() => expect(focoEnMapa()).toBe(true));
+    // Outline → process, then canvas Enter → sub-map, then Back → process.
+    await act(async () => { entrada('Check-out').focus(); entrada('Check-out').click(); });
+    await vi.waitFor(() => expect(focoEnBpmn()).toBe(true));
+    expect(actuales()).toEqual(['Check-out']);
+    await volver();
+    await vi.waitFor(() => expect(focoEnMapa()).toBe(true));
+    await activar('node-b4ck0ff1c301');
+    await vi.waitFor(() => expect(focoEnMapa()).toBe(true));
+    await activar('node-b1ll1ng00002');
+    await vi.waitFor(() => expect(focoEnBpmn()).toBe(true));
+    await act(async () => { container.querySelector<HTMLButtonElement>('.volver-origen')!.focus(); });
+    await volver();
+    await vi.waitFor(() => expect(focoEnMapa()).toBe(true));
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it('a call-activity Back to a process focuses the BPMN canvas', async () => {
+    const doc = hotelWithMapsDocument();
+    await abrirHotel(doc);
+    const billing = /<bpmn:process id="([^"]+)"/.exec(xmlDe(doc, 'billing'))![1]!;
+    await act(async () => { mocks.dobleClic({ element: { type: 'bpmn:CallActivity', businessObject: { calledElement: billing } } }); });
+    expect(migas()).toBe(T.procesos.volverA('Check-in'));
+    await act(async () => { container.querySelector<HTMLButtonElement>('.volver-origen')!.focus(); });
+    await volver();
+    await vi.waitFor(() => expect(focoEnBpmn()).toBe(true));
+    expect(actuales()).toEqual(['Check-in']);
+  });
+
+  it('the «On maps» request dies when its map is left; the missing-target notice goes on a later move; a self-target pushes nothing', async () => {
+    await abrirHotel(hotelWithMapsDocument('broken'));
+    await click(T.arbolProcesos.abrir);
+    await vi.waitFor(() => expect(container.querySelector('[role="tree"]')).not.toBeNull());
+    await act(async () => container.querySelector<HTMLElement>('[role="treeitem"][data-slug="billing"]')!.focus());
+    await click('Hotel › Billing');
+    await vi.waitFor(() => expect(mocks.seleccionarMapa).toHaveBeenCalledWith('node-b1ll1ng00001'));
+    expect([...container.querySelectorAll('.mapa-indice [aria-current="true"]')].map((b) => b.textContent)).toEqual(['Billing']);
+    await act(async () => pestanasProceso()[0]!.click());
+    mocks.seleccionarMapa.mockClear();
+    await elegirMapa('Hotel');
+    expect(mocks.seleccionarMapa).not.toHaveBeenCalled();
+    await elegirMapa('Broken references');
+    await activar('node-m1ss1ngpr0c1');
+    expect(aviso()).toBe(T.mapas.destinoAusente.proceso('process-zz9m1ss1ng00'));
+    // «Itself» targets its own map: shown again, nothing pushed, and the notice is gone.
+    await activar('node-s3lfc1rcl001');
+    expect([mapa(), migas(), aviso()]).toEqual(['Broken references', null, null]);
   });
 });

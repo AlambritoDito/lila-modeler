@@ -2440,6 +2440,9 @@ export const en = {
     arbolTruncado: 'The tree is too large to show whole: the branches marked «cut» call processes that are not shown.',
     cortado: 'cut',
     rutasTruncadas: 'Only the shortest paths are shown: there are more.',
+    /** #796: under «Used in», the map nodes that show the process (RM-02 § 6: a separate list). */
+    enMapas: 'On maps',
+    enNingunMapa: 'Not on any map',
   },
   /** The tables view (#824): the catalog as one table per type and the elements of the processes, read-only. */
   tablas: {
@@ -2567,6 +2570,8 @@ export const en = {
     boton: 'Maps',
     /** File menu (both bars): opens the same list. */
     abrirMenu: 'Open map…',
+    /** #796: the first root map (RM-02 § 1.1): top of the Maps list, the File menu and ⌘K. */
+    abrirElMapa: 'Open the map',
     vacio: 'No maps in this repository',
     /** The tab of the map on the canvas. */
     pestana: (nombre: string): string => `Map: ${nombre}`,
@@ -2598,5 +2603,75 @@ export const en = {
     mejoraTitulo: 'Upgrade this project for maps?',
     mejoraTexto: (version: string): string =>
       `Adding a map saves this project as a version 3 repository. Lila versions earlier than ${version} cannot open it after that. You are asked only once for this project.`,
+    /** #808: the accessible name of the map canvas, which can be edited. */
+    lienzo: (nombre: string): string => `Map ${nombre}`,
+    /** #808: the palette rail and the context pad of the map canvas. */
+    modelado: {
+      grupo: 'Group',
+      proceso: 'Process box',
+      etiqueta: 'Label',
+      enlace: 'Link',
+      enlazar: 'Link to another box',
+      borrar: 'Delete',
+      alFrente: 'Bring to front',
+      alFondo: 'Send to back',
+    },
+    /** #795: the map node panel in the right panel while a map is on the canvas. */
+    panel: {
+      /** The panel's accessible name. */
+      region: 'Map properties',
+      /** Nothing selected: the map's own fields and its problems. */
+      tituloMapa: 'Map',
+      nombreMapa: 'Map name',
+      descripcion: 'Description',
+      problemas: 'Problems in this map',
+      sinProblemas: 'No problems in this map.',
+      /** A problem's button: selects its node or link on the canvas. */
+      seleccionar: 'Select',
+      seleccionarItem: (id: string): string => `Select ${id} on the map`,
+      /** A problem whose item is not drawn: nothing to select. */
+      noDibujado: 'Not drawn: nothing to select.',
+      /** More than one item selected. */
+      variosSeleccionados: (n: number): string => `${n} items selected. Select one box to edit it.`,
+      /** A link selected: the panel edits boxes and labels only. */
+      enlaceSeleccionado: 'A link is selected. The panel edits boxes and labels.',
+      nombre: 'Name',
+      /** A label's text is required (RM-02 § 2.2). */
+      nombreObligatorio: 'A label needs text: the previous text was kept.',
+      /** An empty map name is refused. */
+      nombreMapaObligatorio: 'A map needs a name: the previous name was kept.',
+      /** The target picker of a process box (RM-02 § 2.3). */
+      abre: 'Opens',
+      nada: 'Nothing (placeholder)',
+      procesos: 'Processes',
+      mapas: 'Maps',
+      notaCiclo: 'Maps that lead back to this one are not listed: choosing one would close a cycle.',
+      procesoAusente: (id: string): string => `Missing process ${id}`,
+      mapaAusente: (id: string): string => `Missing map ${id}`,
+      elegirOtro: 'Pick another',
+      separar: 'Detach',
+      color: 'Colour',
+      colorDesconocido: (token: string): string => `Unknown colour ${token}`,
+      categoria: 'Category',
+      categorias: { ninguna: 'None', management: 'Management', core: 'Core', support: 'Support' },
+      otraCategoria: (valor: string): string => `Other (${valor})`,
+      /** The map would pass 2 MiB (RM-02 § 2.1): the change is refused. */
+      noCabe: 'The map would be larger than 2 MiB: the change was not made.',
+    },
+    /** #796: a map box whose target resolves to nothing, activated: a notice, no navigation. */
+    destinoAusente: {
+      proceso: (id: string): string => `This box opens the process ${id}, which is not in this repository.`,
+      mapa: (id: string): string => `This box opens the map ${id}, which is not in this repository.`,
+    },
+    /** #796: the map as a list beside the canvas (RM-02 § 11). */
+    indice: {
+      titulo: 'Outline',
+      categorias: { management: 'management', core: 'core', support: 'support' },
+      marcador: 'placeholder',
+      mapa: 'map',
+      procesoAusente: (id: string): string => `missing process ${id}`,
+      mapaAusente: (id: string): string => `missing map ${id}`,
+      enlaces: 'Links',
+    },
   },
 } as const;

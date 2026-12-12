@@ -1,56 +1,91 @@
 /**
  * The map canvas (#794, RM-02 § 15: diagram-js directly): a diagram-js `Diagram` whose source of
  * truth is the map JSON — selection, move, zoom and scroll, keyboard, undo/redo and the app's
- * minimap. It is loaded with its own `import()` the first time a map is shown (`App.tsx`), and
- * `MapView` stays the read-only fallback.
+ * minimap, and with #808 the modelling: palette (`MapPalette.ts`), context pad
+ * (`MapContextPad.ts`), rules and nesting (`MapRules.ts`), resize, bend points, delete, front/back
+ * and names edited in place. It is loaded with its own `import()` the first time a map is shown
+ * (`App.tsx`), and `MapView` stays the read-only fallback.
  *
  * - **Import** (`importMap.ts`): nodes in paint order as nested shapes, links as connections along
- *   the § 2.4 path; **render** (`MapRenderer.ts`); **export** (`exportMap.ts`): the read map with
- *   the canvas's geometry, rounded.
+ *   the § 2.4 path; **render** (`MapRenderer.ts`); **export** (`exportMap.ts`): the canvas's model
+ *   of the arrays (`mapaModelo`) with the canvas's geometry, rounded.
+ * - **The model** (`ModeloDelMapa`): the map's `nodes` and `links` in array order as the canvas
+ *   holds them, faulty items in place. After every top-level command (never on undo or redo, which
+ *   replay it), in the same command: the model is brought up to the canvas (`reconciliar`, then
+ *   `mapa.modelo`: new items appended, deleted ones gone, parents as nested, names as edited) and
+ *   the canvas is put back in the model's paint order (`mapa.ordenar`: each shape in the group the
+ *   model nests it in, siblings in array order, links above every node in array order). So canvas,
+ *   JSON and `renderMapSvg` agree after any gesture, undo or redo (§ 11).
  * - **Commands → JSON** (`alCambiarPila` below, the one place): after each command, undo or redo the
  *   map is exported and handed to `onCambio`; back at the state it was read in (or last adopted),
  *   the very object it was given is handed back, so an untouched map stays the same object (§ 2.5)
  *   and the document is clean again. Nothing is exported on mouse moves.
+ * - **A field that is not geometry** (a name; target, colour, category from the node panel, #795,
+ *   through `MapCanvasHandle.cambiarNodo`) is written as one command `mapa.nodo` `{ figura, nodo }`:
+ *   the shape's `nodo` replaced by a new object; the model takes it in the same command.
  * - **History** is this canvas's `commandStack`: it ends when the map is left (§ 15.2 item 8: the
  *   component unmounts), and when the map changes under it (a process delete detaching its nodes).
  *   A change of the map's own fields only (a rename, the revision a save gives it) keeps it.
- * - **What part a allows** (`MODULOS_MAPA`, the one module list; #808 adds palette, context pad,
- *   rules, resize, bend points and direct editing there): moving keeps every node's parent and its
- *   place among its siblings; a move that would take a coordinate outside ±1,000,000 is refused
- *   (§ 2.1); the first move of a map with fractions rounds it whole in the same command (§ 2.2).
+ * - **Keys:** Delete / Backspace delete the selection; F2 edits the selected node's name; Enter
+ *   edits a label's, a group's or an untargeted process's; double-click edits any node's but a
+ *   targeted process's. On a targeted process box Enter and double-click **activate** it (#796,
+ *   RM-02 § 5: `onActivar`, never while a name is being edited). While editing, Enter commits and
+ *   Esc cancels. ⌘A selects every node.
+ * - **Rounding** (§ 2.2): a command that leaves a fraction anywhere rounds the whole map in the
+ *   same command.
  */
 import { useEffect, useImperativeHandle, useMemo, useRef, type Ref } from 'react';
 import Diagram from 'diagram-js';
 import CommandInterceptor from 'diagram-js/lib/command/CommandInterceptor';
 import type CommandStack from 'diagram-js/lib/command/CommandStack';
 import type Canvas from 'diagram-js/lib/core/Canvas';
+import type ElementFactory from 'diagram-js/lib/core/ElementFactory';
 import type ElementRegistry from 'diagram-js/lib/core/ElementRegistry';
 import type EventBus from 'diagram-js/lib/core/EventBus';
+import BendpointsModule from 'diagram-js/lib/features/bendpoints';
+import type BendpointMove from 'diagram-js/lib/features/bendpoints/BendpointMove';
+import ConnectModule from 'diagram-js/lib/features/connect';
+import ContextPadModule from 'diagram-js/lib/features/context-pad';
+import CreateModule from 'diagram-js/lib/features/create';
 import EditorActionsModule from 'diagram-js/lib/features/editor-actions';
 import type EditorActions from 'diagram-js/lib/features/editor-actions/EditorActions';
+import GlobalConnectModule from 'diagram-js/lib/features/global-connect';
 import KeyboardModule from 'diagram-js/lib/features/keyboard';
 import type Keyboard from 'diagram-js/lib/features/keyboard/Keyboard';
 import KeyboardMoveSelectionModule from 'diagram-js/lib/features/keyboard-move-selection';
 import ModelingModule from 'diagram-js/lib/features/modeling';
 import Modeling from 'diagram-js/lib/features/modeling/Modeling';
 import MoveModule from 'diagram-js/lib/features/move';
+import PaletteModule from 'diagram-js/lib/features/palette';
+import ResizeModule from 'diagram-js/lib/features/resize';
+import RulesModule from 'diagram-js/lib/features/rules';
 import SelectionModule from 'diagram-js/lib/features/selection';
 import type Selection from 'diagram-js/lib/features/selection/Selection';
 import KeyboardMoveModule from 'diagram-js/lib/navigation/keyboard-move';
 import MoveCanvasModule from 'diagram-js/lib/navigation/movecanvas';
 import ZoomScrollModule from 'diagram-js/lib/navigation/zoomscroll';
 import { getClosure } from 'diagram-js/lib/util/Elements';
-import { MAP_COORDINATE, processesOf, type MapDocument, type MapPoint, type ProjectDocument } from '@lila-modeler/engine/project';
+import DirectEditingModule from 'diagram-js-direct-editing';
+import {
+  mapGeometry, newMapItemId, processesOf, serializeMap, shownName,
+  type MapDocument, type MapFaultyItem, type MapGeometry, type MapLink, type MapNode, type MapPoint, type ProjectDocument,
+} from '@lila-modeler/engine/project';
 import { useLocale, useStrings } from '../i18n';
 import { rotularMinimapa } from '../minimapa';
 import { moduloMinimapa } from '../moduloMinimapa';
-import { exportMap, type GeometriaDelLienzo } from './exportMap';
-import { idDelMapa, importarMapa, trazado, type Rectangulo } from './importMap';
+import { exportMap, reconciliar, type ElementosDelLienzo, type GeometriaDelLienzo, type ItemsDelMapa } from './exportMap';
+import { idDeEnlace, idDeNodo, idDelMapa, importarMapa, trazado, type Rectangulo } from './importMap';
+import { moduloMenuContextual } from './MapContextPad';
+import { esEtiquetaNueva, moduloPaleta, type ConfigDelModelado, type TextosDelModelado } from './MapPalette';
 import { esConexionMapa, esFiguraMapa, MapRenderer, type ConexionMapa, type ContextoDelMapa, type FiguraMapa } from './MapRenderer';
+import { moduloReglas, movimientoDentro, puntoDentro } from './MapRules';
 
 /** A shape or connection as the commands change it. */
-type Figura = FiguraMapa & { x: number; y: number; width: number; height: number };
-type Conexion = ConexionMapa & { source: Figura; target: Figura };
+type Figura = FiguraMapa & { x: number; y: number; width: number; height: number; nodo: MapNode; parent: Contenedor; children: Elemento[] };
+type Conexion = ConexionMapa & { source: Figura; target: Figura; enlace: MapLink; parent: Contenedor };
+type Elemento = Figura | Conexion;
+/** The root or a shape: what holds children on the canvas. */
+interface Contenedor { id: string; parent?: Contenedor | null; children: Elemento[] }
 
 /** The geometry on the canvas, by map id (`exportMap`). Linear in elements. */
 export function geometriaDelLienzo(registro: ElementRegistry): GeometriaDelLienzo {
@@ -63,43 +98,117 @@ export function geometriaDelLienzo(registro: ElementRegistry): GeometriaDelLienz
   return { rectangulos, interiores };
 }
 
-/** Connections follow their ends along the § 2.4 path, through the inner waypoints they hold. */
-class MapLayouter {
-  layoutConnection(conexion: Conexion): MapPoint[] {
-    return trazado(conexion.source, conexion.target, conexion.waypoints.slice(1, -1)).puntos;
+/** What the canvas holds beyond geometry (`reconciliar`), in the registry's order (new elements last). Linear. */
+export function elementosDelLienzo(registro: ElementRegistry): ElementosDelLienzo {
+  const nodos = new Map<string, { nodo: MapNode; padre: string | undefined }>();
+  const enlaces = new Map<string, MapLink>();
+  for (const el of registro.getAll() as unknown[]) {
+    if (esFiguraMapa(el)) {
+      const padre = (el as Figura).parent;
+      nodos.set(idDelMapa(el.id), { nodo: el.nodo, padre: esFiguraMapa(padre) ? idDelMapa(padre.id) : undefined });
+    } else if (esConexionMapa(el)) enlaces.set(idDelMapa(el.id), el.enlace);
+  }
+  return { nodos, enlaces };
+}
+
+/** The map's items in array order as the canvas holds them (#808): what `exportMap` writes. */
+export class ModeloDelMapa implements ItemsDelMapa {
+  nodes: readonly (MapNode | MapFaultyItem)[] = [];
+  links: readonly (MapLink | MapFaultyItem)[] = [];
+  private memoria: { nodes: ItemsDelMapa['nodes']; links: ItemsDelMapa['links']; geometria: MapGeometry } | undefined;
+
+  /** `mapGeometry` of the items, computed once per change of them. */
+  geometria(): MapGeometry {
+    const m = this.memoria;
+    if (m !== undefined && m.nodes === this.nodes && m.links === this.links) return m.geometria;
+    const geometria = mapGeometry(this as unknown as MapDocument);
+    this.memoria = { nodes: this.nodes, links: this.links, geometria };
+    return geometria;
   }
 }
 
-const dentro = (v: number): boolean => Math.abs(Math.round(v)) <= MAP_COORDINATE;
-
-/** Whether moving `shapes` (their descendants and the links between them too) by `delta` keeps every coordinate within § 2.1. */
-function movimientoDentro(shapes: unknown[], delta: MapPoint): boolean {
-  const { allShapes, enclosedConnections } = getClosure(shapes as never) as unknown as { allShapes: Record<string, Figura>; enclosedConnections: Record<string, Conexion> };
-  for (const s of Object.values(allShapes)) if (!dentro(s.x + delta.x) || !dentro(s.y + delta.y)) return false;
-  for (const c of Object.values(enclosedConnections)) {
-    for (const p of c.waypoints.slice(1, -1)) if (!dentro(p.x + delta.x) || !dentro(p.y + delta.y)) return false;
+/** Connections follow their ends along the § 2.4 path, through the inner waypoints they hold. */
+class MapLayouter {
+  layoutConnection(conexion: Conexion): MapPoint[] {
+    return trazado(conexion.source, conexion.target, (conexion.waypoints ?? []).slice(1, -1)).puntos;
   }
-  return true;
 }
 
 interface ModelingDeMapa {
   moveElements(shapes: unknown[], delta: MapPoint, target?: unknown, hints?: unknown): void;
+  createShape(shape: unknown, position: MapPoint, target: unknown, hints?: unknown): unknown;
+  connect(source: unknown, target: unknown, attrs?: object, hints?: unknown): unknown;
+  updateWaypoints(connection: unknown, waypoints: MapPoint[], hints?: unknown): void;
   getHandlers(): Record<string, unknown>;
 }
 const ModelingBase = Modeling as unknown as { new (...args: unknown[]): ModelingDeMapa; $inject: string[] };
 
-/** `modeling` with the map's two limits on moving (see the module comment). */
-class MapModeling extends ModelingBase {
-  static override $inject = ModelingBase.$inject;
+/** What the modelling reads from the canvas component: the texts and whether a map still fits § 2.1's 2 MiB. */
+interface ConfigDelMapa extends ConfigDelModelado {
+  readonly contexto: ContextoDelMapa;
+  /** Whether the map with these items (the model's where absent) still serialises within 2 MiB. */
+  cabe(items: Partial<ItemsDelMapa>): boolean;
+  /** #796: a targeted process box activated (double-click, Enter). */
+  activar?(nodo: MapNode): void;
+}
 
-  override moveElements(shapes: unknown[], delta: MapPoint, _target?: unknown, hints?: unknown): void {
+/** #796: a process box with a target, which Enter and double-click activate instead of editing its name. */
+const conDestino = (nodo: MapNode): boolean => nodo.kind === 'process' && nodo.target !== undefined;
+
+/** `items` with `nuevo` in place of the item of its id, or appended. Linear. */
+function conItem<T extends { readonly id: string }>(items: readonly (T | MapFaultyItem)[], nuevo: T): (T | MapFaultyItem)[] {
+  const i = items.findIndex((item) => !(item as { faulty?: unknown }).faulty && (item as T).id === nuevo.id);
+  return i === -1 ? [...items, nuevo] : items.map((item, j) => (j === i ? nuevo : item));
+}
+
+/** `modeling` with the map's limits (see the module comment and `MapRules.ts`). */
+class MapModeling extends ModelingBase {
+  static override $inject = [...ModelingBase.$inject, 'mapaModelo', 'config.mapa'];
+  private readonly modelo: ModeloDelMapa;
+  private readonly config: ConfigDelMapa;
+
+  constructor(...args: unknown[]) {
+    super(...args.slice(0, ModelingBase.$inject.length));
+    [this.modelo, this.config] = args.slice(ModelingBase.$inject.length) as [ModeloDelMapa, ConfigDelMapa];
+  }
+
+  override moveElements(shapes: unknown[], delta: MapPoint, target?: unknown, hints?: unknown): void {
     if (!movimientoDentro(shapes, delta)) return;
-    // No new parent on drop: nesting rules are #808's.
-    super.moveElements(shapes, delta, undefined, hints);
+    // The drop target is a group or the root (`MapRules.ts` re-targets the drag); without one (the
+    // arrow keys), every node keeps its parent.
+    let destino = target ?? undefined;
+    while (esFiguraMapa(destino) && destino.nodo.kind !== 'group') destino = (destino as Figura).parent;
+    if (destino !== undefined && Object.values((getClosure(shapes as never) as unknown as { allShapes: Record<string, unknown> }).allShapes).includes(destino)) return;
+    super.moveElements(shapes, delta, destino, hints);
+  }
+
+  override createShape(shape: unknown, position: MapPoint, target: unknown, hints?: unknown): unknown {
+    const f = shape as Figura;
+    const nodo = { ...f.nodo, x: position.x - f.width / 2, y: position.y - f.height / 2, width: f.width, height: f.height };
+    if (!this.config.cabe({ nodes: [...this.modelo.nodes, nodo] })) return undefined;
+    return super.createShape(shape, position, target, hints);
+  }
+
+  /** A new link: a fresh `link-<12>` id, `flow`, appended (`reconciliar`). */
+  override connect(source: unknown, target: unknown, attrs?: object, hints?: unknown): unknown {
+    const id = newMapItemId('link');
+    const enlace: MapLink = { id, kind: 'flow', from: idDelMapa((source as Figura).id), to: idDelMapa((target as Figura).id) };
+    if (!this.config.cabe({ links: [...this.modelo.links, enlace] })) return undefined;
+    return super.connect(source, target, { ...attrs, id: idDeEnlace(id), enlace }, hints);
+  }
+
+  /** Bend points within § 2.1 (rounded on write); the ends are laid out again (`MapaComandos`). */
+  override updateWaypoints(connection: unknown, waypoints: MapPoint[], hints?: unknown): void {
+    const interiores = waypoints.slice(1, -1);
+    if (!interiores.every(puntoDentro)) return;
+    const c = connection as Conexion;
+    const enlace = { ...c.enlace, waypoints: interiores.map((p) => ({ x: Math.round(p.x), y: Math.round(p.y) })) };
+    if (!this.config.cabe({ links: conItem(this.modelo.links, enlace) })) return;
+    super.updateWaypoints(connection, waypoints, hints);
   }
 
   override getHandlers(): Record<string, unknown> {
-    return { ...super.getHandlers(), 'mapa.redondear': RedondearMapa };
+    return { ...super.getHandlers(), 'mapa.redondear': RedondearMapa, 'mapa.modelo': CambiarModelo, 'mapa.ordenar': OrdenarMapa, 'mapa.nodo': CambiarNodo };
   }
 }
 
@@ -150,18 +259,118 @@ class RedondearMapa {
   }
 }
 
-/** The commands after which the canvas is rounded (#808 adds its own). */
-const COMANDOS_QUE_REDONDEAN = ['elements.move'];
+/** `mapa.modelo` `{ nodes, links }`: the model's items replaced; each shape's `nodo` and connection's `enlace` follow it. */
+class CambiarModelo {
+  static $inject = ['mapaModelo', 'elementRegistry'];
+  constructor(private readonly modelo: ModeloDelMapa, private readonly registro: ElementRegistry) {}
+
+  execute(contexto: ItemsDelMapa & { antes?: ItemsDelMapa; elementos?: [Figura | Conexion, MapNode | MapLink][] }): unknown[] {
+    contexto.antes = { nodes: this.modelo.nodes, links: this.modelo.links };
+    this.modelo.nodes = contexto.nodes;
+    this.modelo.links = contexto.links;
+    const elementos: [Figura | Conexion, MapNode | MapLink][] = [];
+    const geometria = this.modelo.geometria();
+    for (const [id, nodo] of geometria.nodes) {
+      const f = this.registro.get(idDeNodo(id)) as Figura | undefined;
+      if (f !== undefined && f.nodo !== nodo) { elementos.push([f, f.nodo]); f.nodo = nodo; }
+    }
+    for (const { link } of geometria.links) {
+      const c = this.registro.get(idDeEnlace(link.id)) as Conexion | undefined;
+      if (c !== undefined && c.enlace !== link) { elementos.push([c, c.enlace]); c.enlace = link; }
+    }
+    contexto.elementos = elementos;
+    return elementos.map(([el]) => el);
+  }
+
+  revert(contexto: { antes?: ItemsDelMapa; elementos?: [Figura | Conexion, MapNode | MapLink][] }): unknown[] {
+    this.modelo.nodes = contexto.antes!.nodes;
+    this.modelo.links = contexto.antes!.links;
+    const elementos = contexto.elementos ?? [];
+    for (const [el, antes] of [...elementos].reverse()) {
+      if (esFiguraMapa(el)) (el as Figura).nodo = antes as MapNode;
+      else (el as Conexion).enlace = antes as MapLink;
+    }
+    return elementos.map(([el]) => el);
+  }
+}
+
+/** `mapa.nodo` `{ figura, nodo }`: a shape's `nodo` replaced (a name; target, colour, category from the node panel, #795). */
+class CambiarNodo {
+  execute(contexto: { figura: Figura; nodo: MapNode; antes?: MapNode }): unknown {
+    contexto.antes = contexto.figura.nodo;
+    contexto.figura.nodo = contexto.nodo;
+    return contexto.figura;
+  }
+
+  revert(contexto: { figura: Figura; antes?: MapNode }): unknown {
+    contexto.figura.nodo = contexto.antes!;
+    return contexto.figura;
+  }
+}
 
 /**
- * The map's command hooks and keys: a moved element keeps its place among its siblings (array order
- * is paint order, § 2.2), the rounding of § 2.2, no Delete (deleting is #808's), and ⌘A selects every
- * node, so the keyboard alone can select and then move with the arrows.
+ * `mapa.ordenar`: the canvas in the model's order — each shape a child of the group the model nests
+ * it in (`mapGeometry`'s effective parents), siblings in paint order, then the connections on the
+ * root in array order. Only the containers whose children differ are touched. Linear.
+ */
+class OrdenarMapa {
+  static $inject = ['mapaModelo', 'elementRegistry', 'canvas'];
+  constructor(private readonly modelo: ModeloDelMapa, private readonly registro: ElementRegistry, private readonly canvas: Canvas) {}
+
+  execute(contexto: { hijos?: [Contenedor, Elemento[]][]; padres?: [Elemento, Contenedor][] }): unknown[] {
+    const raiz = this.canvas.getRootElement() as unknown as Contenedor;
+    const geometria = this.modelo.geometria();
+    const deseado = new Map<Contenedor, Elemento[]>([[raiz, []]]);
+    const poner = (c: Contenedor, el: Elemento): void => { const l = deseado.get(c); if (l === undefined) deseado.set(c, [el]); else l.push(el); };
+    for (const nodo of geometria.paintOrder) {
+      const f = this.registro.get(idDeNodo(nodo.id)) as Figura | undefined;
+      if (f === undefined) continue;
+      const padre = geometria.parents.get(nodo.id);
+      poner(padre === undefined ? raiz : this.registro.get(idDeNodo(padre)) as unknown as Contenedor, f);
+    }
+    for (const { link } of geometria.links) {
+      const c = this.registro.get(idDeEnlace(link.id)) as Conexion | undefined;
+      if (c !== undefined) poner(raiz, c);
+    }
+    const distintos: Contenedor[] = [];
+    for (const c of [raiz, ...(this.registro.getAll() as unknown[]).filter(esFiguraMapa) as unknown as Contenedor[]]) {
+      const quiero = deseado.get(c) ?? [];
+      if (quiero.length !== c.children.length || quiero.some((el, i) => el !== c.children[i])) distintos.push(c);
+    }
+    contexto.hijos = distintos.map((c) => [c, [...c.children]]);
+    contexto.padres = [];
+    const nuevos: [Elemento, Contenedor][] = [];
+    for (const c of distintos) for (const el of deseado.get(c) ?? []) if (el.parent !== c) { contexto.padres.push([el, el.parent]); nuevos.push([el, c]); }
+    for (const [el, c] of nuevos) el.parent = c;
+    for (const c of distintos) c.children.splice(0, c.children.length, ...(deseado.get(c) ?? []));
+    return distintos.flatMap((c) => deseado.get(c) ?? []);
+  }
+
+  revert(contexto: { hijos?: [Contenedor, Elemento[]][]; padres?: [Elemento, Contenedor][] }): unknown[] {
+    for (const [el, antes] of [...(contexto.padres ?? [])].reverse()) el.parent = antes;
+    for (const [c, hijos] of contexto.hijos ?? []) c.children.splice(0, c.children.length, ...hijos);
+    return (contexto.hijos ?? []).flatMap(([, hijos]) => hijos);
+  }
+}
+
+/** The commands after which the canvas is rounded. */
+const COMANDOS_QUE_REDONDEAN = ['elements.move', 'elements.create', 'shape.create', 'shape.resize', 'connection.create', 'connection.updateWaypoints'];
+
+/** Whether `evento` is a bare key (no modifier). */
+const sinModificadores = (evento: KeyboardEvent): boolean => !evento.ctrlKey && !evento.metaKey && !evento.altKey && !evento.shiftKey;
+
+/**
+ * The map's command hooks and keys: a moved element keeps its place among its siblings unless it
+ * is dropped into another group; a deleted node's children go to its own parent first (§ 8.2); a
+ * link whose bend points changed is laid out again (§ 2.4 rule 2); the rounding of § 2.2; after
+ * every top-level command the model and the canvas order (see the module comment); ⌘A selects
+ * every node; F2 and Enter edit a name.
  */
 class MapaComandos extends CommandInterceptor {
-  static override $inject = ['eventBus', 'commandStack', 'elementRegistry', 'keyboard', 'selection'];
+  static override $inject = ['eventBus', 'commandStack', 'elementRegistry', 'keyboard', 'selection', 'modeling', 'mapaModelo', 'directEditing', 'config.mapa'];
 
-  constructor(eventBus: EventBus, commandStack: CommandStack, registro: ElementRegistry, keyboard: Keyboard, selection: Selection) {
+  constructor(eventBus: EventBus, commandStack: CommandStack, registro: ElementRegistry, keyboard: Keyboard, selection: Selection,
+    modeling: Modeling, modelo: ModeloDelMapa, edicion: { activate(el: unknown): boolean; isActive(): boolean }, config: ConfigDelMapa) {
     super(eventBus);
     this.preExecute(['shape.move', 'connection.move'], (evento: { context: { shape?: unknown; connection?: unknown; newParent?: unknown; newParentIndex?: number } }) => {
       const c = evento.context;
@@ -170,39 +379,148 @@ class MapaComandos extends CommandInterceptor {
         c.newParentIndex = el.parent.children.indexOf(el);
       }
     });
+    // Before diagram-js deletes a shape with its children: the children go to its parent.
+    this.preExecute('shape.delete', (evento: { context: { shape: unknown } }) => {
+      const figura = evento.context.shape;
+      if (!esFiguraMapa(figura)) return;
+      for (const hijo of [...(figura as Figura).children]) if (esFiguraMapa(hijo)) modeling.moveShape(hijo as never, { x: 0, y: 0 }, (figura as Figura).parent as never);
+    });
+    this.postExecuted('connection.updateWaypoints', 1500, (evento: { context: { connection: unknown } }) => {
+      modeling.layoutConnection(evento.context.connection as never, {});
+    });
     this.postExecuted(COMANDOS_QUE_REDONDEAN, () => {
       if (hayFracciones(registro)) commandStack.execute('mapa.redondear', {});
     });
+    // After every top-level command (a nested one is part of it; undo and redo replay what it did).
+    const pila = commandStack as unknown as { _currentExecution: { actions: { context: unknown }[] } };
+    eventBus.on('commandStack.postExecuted', (evento: { context: unknown }) => {
+      if (pila._currentExecution.actions[0]?.context !== evento.context) return;
+      const items = reconciliar(modelo, elementosDelLienzo(registro));
+      if (items.nodes !== modelo.nodes || items.links !== modelo.links) commandStack.execute('mapa.modelo', items);
+      commandStack.execute('mapa.ordenar', {});
+    });
     eventBus.on('editorActions.init', (evento: { editorActions: EditorActions }) => {
-      const acciones = evento.editorActions;
-      if (acciones.isRegistered('removeSelection')) acciones.unregister('removeSelection');
-      acciones.register({ selectElements: () => { selection.select((registro.getAll() as unknown[]).filter(esFiguraMapa) as never); } });
+      evento.editorActions.register({ selectElements: () => { selection.select((registro.getAll() as unknown[]).filter(esFiguraMapa) as never); } });
     });
     keyboard.addListener((contexto: { keyEvent: KeyboardEvent }) => {
       const tecla = contexto.keyEvent;
-      if (!keyboard.isCmd(tecla) || !keyboard.isKey(['a', 'A'], tecla)) return undefined;
-      selection.select((registro.getAll() as unknown[]).filter(esFiguraMapa) as never);
+      if (keyboard.isCmd(tecla) && keyboard.isKey(['a', 'A'], tecla)) {
+        selection.select((registro.getAll() as unknown[]).filter(esFiguraMapa) as never);
+        return true;
+      }
+      // F2 reaches here only without the shell (its F2 calls `MapCanvasHandle.renombrar`).
+      if (tecla.defaultPrevented || !sinModificadores(tecla) || (tecla.key !== 'F2' && tecla.key !== 'Enter')) return undefined;
+      const [unico, ...otros] = selection.get() as unknown[];
+      if (!esFiguraMapa(unico) || otros.length > 0) return undefined;
+      // Enter on a node with a target opens it (#796); F2 still edits its name.
+      if (tecla.key === 'Enter' && conDestino(unico.nodo)) { if (!edicion.isActive()) config.activar?.(unico.nodo); return true; }
+      edicion.activate(unico);
       return true;
     });
   }
 }
 
+const FUENTE = 'Archivo, Helvetica, Arial, sans-serif';
+
+/**
+ * Names edited in place (`diagram-js-direct-editing`, RM-02 § 15.2 item 11): a label's text from
+ * its corner, a group's at its top left, a process's centred. A committed name is one `mapa.nodo`
+ * command; on a targeted process it is the user's own `name`, the `target` kept (§ 2.2), and the
+ * target's name it starts from is never copied into it. A label committed empty is refused (an
+ * existing one keeps its text; a new one, `MapPalette.ts`, is not created); a group or process
+ * committed empty loses its `name`. A name that would take the map past 2 MiB is refused (§ 2.1).
+ */
+class EdicionDeNombres {
+  static $inject = ['directEditing', 'canvas', 'commandStack', 'modeling', 'elementFactory', 'eventBus', 'mapaModelo', 'config.mapa'];
+
+  constructor(
+    edicion: { registerProvider(p: object): void; activate(el: unknown): boolean; isActive(): boolean; complete(): void },
+    private readonly canvas: Canvas,
+    private readonly pila: CommandStack,
+    private readonly modeling: Modeling,
+    private readonly fabrica: ElementFactory,
+    eventBus: EventBus,
+    private readonly modelo: ModeloDelMapa,
+    private readonly config: ConfigDelMapa,
+  ) {
+    edicion.registerProvider(this);
+    // #796: a double-click on a targeted process box opens what it targets; on any other node it edits the name.
+    eventBus.on('element.dblclick', (evento: { element: unknown }) => {
+      const el = evento.element;
+      if (!esFiguraMapa(el)) return;
+      if (!conDestino(el.nodo)) edicion.activate(el);
+      else if (!edicion.isActive()) config.activar?.(el.nodo);
+    });
+    eventBus.on(['canvas.viewbox.changing', 'drag.init', 'element.mousedown'], () => { if (edicion.isActive()) edicion.complete(); });
+  }
+
+  activate(el: unknown): object | null {
+    if (!esFiguraMapa(el)) return null;
+    const nodo = el.nodo;
+    const zoom = this.canvas.zoom();
+    const mostrado = nodo.kind === 'process' && nodo.target !== undefined ? shownName(this.config.contexto.documento, nodo) : undefined;
+    const texto = nodo.name ?? (mostrado !== undefined && !mostrado.broken ? mostrado.name : '');
+    const margen = nodo.kind === 'label' ? 0 : 8 * zoom;
+    return {
+      bounds: this.canvas.getAbsoluteBBox(el as never),
+      text: texto,
+      style: { fontFamily: FUENTE, fontSize: `${12 * zoom}px`, lineHeight: 1.2, paddingTop: `${margen}px`, paddingBottom: `${margen}px`, paddingLeft: `${margen}px`, paddingRight: `${margen}px`, textAlign: nodo.kind === 'process' ? 'center' : 'left' },
+      options: { centerVertically: nodo.kind === 'process', resizable: false, autoResize: false },
+    };
+  }
+
+  update(el: FiguraMapa, texto: string, anterior: string): void {
+    const nodo = el.nodo;
+    const vacio = texto.trim() === '';
+    if (esEtiquetaNueva(el)) {
+      if (vacio) return;
+      const conNombre = { ...nodo, name: texto };
+      this.modeling.createShape(this.fabrica.createShape({ id: el.id, nodo: conNombre, width: el.width, height: el.height }) as never, el.nueva.posicion, el.nueva.padre as never);
+      return;
+    }
+    if (texto === anterior || (vacio && nodo.kind === 'label')) return;
+    let nuevo: MapNode;
+    if (!vacio) nuevo = { ...nodo, name: texto };
+    else if (Object.hasOwn(nodo, 'name')) { const { name: _nombre, ...resto } = nodo; nuevo = resto; }
+    else return;
+    if (!this.config.cabe({ nodes: conItem(this.modelo.nodes, nuevo) })) return;
+    this.pila.execute('mapa.nodo', { figura: el, nodo: nuevo });
+  }
+}
+
+/**
+ * A drag from the middle of a link's segment adds a bend point there, as from anywhere else on it:
+ * diagram-js's segment move is for right-angled connections and would shift the whole segment.
+ */
+class InsertarCodo {
+  static $inject = ['bendpointMove'];
+  constructor(private readonly codos: BendpointMove) {}
+
+  start(evento: unknown, conexion: unknown, indice: number): unknown {
+    return this.codos.start(evento as never, conexion as never, indice, true);
+  }
+}
+
 const moduloMapa = {
-  __init__: ['mapRenderer', 'mapaComandos'],
+  __init__: ['mapRenderer', 'mapaComandos', 'edicionDeNombres'],
   mapRenderer: ['type', MapRenderer],
   mapaComandos: ['type', MapaComandos],
+  edicionDeNombres: ['type', EdicionDeNombres],
+  mapaModelo: ['type', ModeloDelMapa],
   layouter: ['type', MapLayouter],
   modeling: ['type', MapModeling],
+  connectionSegmentMove: ['type', InsertarCodo],
 };
 
 /**
  * The map canvas's diagram-js modules, in one place: the core comes with `Diagram`; #808 adds the
- * palette, context pad, rules, resize, bend points, connect and direct editing here.
+ * palette, context pad, rules, resize, bend points, connect and direct editing.
  */
 export const MODULOS_MAPA = [
   SelectionModule, MoveModule, ModelingModule, ZoomScrollModule, MoveCanvasModule,
   KeyboardModule, KeyboardMoveModule, KeyboardMoveSelectionModule, EditorActionsModule,
-  moduloMinimapa, moduloMapa,
+  RulesModule, CreateModule, PaletteModule, ContextPadModule, ConnectModule, GlobalConnectModule, ResizeModule, BendpointsModule,
+  DirectEditingModule, moduloMinimapa, moduloMapa, moduloReglas, moduloPaleta, moduloMenuContextual,
 ];
 
 /** What the shell can do with the canvas (`ref`). */
@@ -211,7 +529,17 @@ export interface MapCanvasHandle {
   rehacer(): void;
   /** Gives the canvas the keyboard focus. */
   enfocar(): void;
-  /** The diagram-js instance, for what builds on this canvas (#808, #795) and the tests. */
+  /** Edits the name of the one selected node in place (F2, `App.tsx`). */
+  renombrar(): void;
+  /**
+   * #795: the node `id` with `cambio` applied to it as the canvas holds it, as one undoable
+   * `mapa.nodo` command. `false`, and nothing written, when `cambio` hands back the same object, the
+   * node is not drawn, or the map would no longer fit in 2 MiB (RM-02 § 2.1).
+   */
+  cambiarNodo(id: string, cambio: (nodo: MapNode) => MapNode): boolean;
+  /** #795: selects the drawn node or link `id` and scrolls it into view; `false` when it is not drawn. */
+  seleccionar(id: string): boolean;
+  /** The diagram-js instance, for what builds on this canvas and the tests. */
   diagrama(): Diagram | null;
 }
 
@@ -225,7 +553,28 @@ export interface MapCanvasProps {
   tema: unknown;
   /** The map after each command, undo or redo, to store as it is (`revision` untouched). */
   onCambio(mapa: MapDocument): void;
+  /** #795: the map ids of the selected nodes and links, on every change of the selection. */
+  onSeleccion?: ((ids: readonly string[]) => void) | undefined;
+  /** #796: a process box with a target activated (double-click, or Enter on the one selected node). */
+  onActivar?: ((nodo: MapNode) => void) | undefined;
+  /**
+   * #796: what the shell asks of this canvas once it has drawn the map: select the node `nodo`
+   * («On maps»), give the canvas the keyboard focus (a keyboard navigation landed here). Applied
+   * after every load of this component, however often it mounts (StrictMode), and again for each
+   * new request object.
+   */
+  pedido?: { readonly nodo?: string; readonly enfocar?: boolean } | undefined;
   ref?: Ref<MapCanvasHandle>;
+}
+
+/** Selects the drawn node or link `id` on `d` and scrolls it into view; `false` when it is not drawn. */
+function seleccionarEn(d: Diagram | null, id: string): boolean {
+  const registro = d?.get<ElementRegistry>('elementRegistry');
+  const el = registro?.get(idDeNodo(id)) ?? registro?.get(idDeEnlace(id));
+  if (d === null || d === undefined || (!esFiguraMapa(el) && !esConexionMapa(el))) return false;
+  d.get<Selection>('selection').select(el as never);
+  try { d.get<Canvas>('canvas').scrollToElement(el as never); } catch { /* a canvas without a size (hidden, jsdom) does not scroll */ }
+  return true;
 }
 
 /** A design token resolved to a colour right now (`--diagram-fill`…). */
@@ -251,7 +600,7 @@ interface Estado {
 const ZOOM_MIN = 0.2;
 const ZOOM_MAX = 4;
 
-export function MapCanvas({ documento, mapa, canvas, tema, onCambio, ref }: MapCanvasProps): React.JSX.Element {
+export function MapCanvas({ documento, mapa, canvas, tema, onCambio, onSeleccion, onActivar, pedido, ref }: MapCanvasProps): React.JSX.Element {
   const S = useStrings();
   const locale = useLocale();
   const contenedor = useRef<HTMLDivElement>(null);
@@ -259,14 +608,53 @@ export function MapCanvas({ documento, mapa, canvas, tema, onCambio, ref }: MapC
   const estado = useRef<Estado | null>(null);
   const contexto = useRef<ContextoDelMapa>({ documento, canvas, colores: coloresDelTema() });
   contexto.current.documento = documento;
+  const textos = useRef<TextosDelModelado>(S.mapas.modelado);
+  textos.current = S.mapas.modelado;
+  const config = useRef<ConfigDelMapa | null>(null);
+  config.current ??= {
+    contexto: contexto.current,
+    textos: () => textos.current,
+    activar: (nodo) => alActivar.current?.(nodo),
+    cabe: (items) => {
+      const e = estado.current;
+      const d = diagrama.current;
+      if (e === null || d === null) return true;
+      const modelo = d.get<ModeloDelMapa>('mapaModelo');
+      try {
+        serializeMap(exportMap(e.base, { ...geometriaDelLienzo(d.get<ElementRegistry>('elementRegistry')), nodes: items.nodes ?? modelo.nodes, links: items.links ?? modelo.links }));
+        return true;
+      } catch {
+        return false;
+      }
+    },
+  };
   const alCambiar = useRef(onCambio);
   alCambiar.current = onCambio;
+  const alSeleccionar = useRef(onSeleccion);
+  alSeleccionar.current = onSeleccion;
+  const alActivar = useRef(onActivar);
+  alActivar.current = onActivar;
   const inicial = useRef(mapa);
 
   useImperativeHandle(ref, () => ({
     deshacer: () => { const pila = diagrama.current?.get<CommandStack>('commandStack'); if (pila?.canUndo()) pila.undo(); },
     rehacer: () => { const pila = diagrama.current?.get<CommandStack>('commandStack'); if (pila?.canRedo()) pila.redo(); },
     enfocar: () => { diagrama.current?.get<Canvas>('canvas').focus(); },
+    renombrar: () => {
+      const d = diagrama.current;
+      const [unico, ...otros] = d?.get<Selection>('selection').get() ?? [];
+      if (esFiguraMapa(unico) && otros.length === 0) d!.get<{ activate(el: unknown): boolean }>('directEditing').activate(unico);
+    },
+    cambiarNodo: (id, cambio) => {
+      const d = diagrama.current;
+      const figura = d?.get<ElementRegistry>('elementRegistry').get(idDeNodo(id));
+      if (d === null || d === undefined || !esFiguraMapa(figura)) return false;
+      const nuevo = cambio(figura.nodo);
+      if (nuevo === figura.nodo || !config.current!.cabe({ nodes: conItem(d.get<ModeloDelMapa>('mapaModelo').nodes, nuevo) })) return false;
+      d.get<CommandStack>('commandStack').execute('mapa.nodo', { figura, nodo: nuevo });
+      return true;
+    },
+    seleccionar: (id) => seleccionarEn(diagrama.current, id),
     diagrama: () => diagrama.current,
   }), []);
 
@@ -274,6 +662,7 @@ export function MapCanvas({ documento, mapa, canvas, tema, onCambio, ref }: MapC
   const cargar = (d: Diagram, m: MapDocument): void => {
     d.clear();
     importarMapa({ canvas: d.get('canvas'), elementFactory: d.get('elementFactory') }, m);
+    Object.assign(d.get<ModeloDelMapa>('mapaModelo'), { nodes: m.nodes, links: m.links });
     d.get<CommandStack>('commandStack').clear();
     estado.current = { base: m, limpio: m, posicion: 0, posicionLimpia: 0, emitido: m };
   };
@@ -281,7 +670,7 @@ export function MapCanvas({ documento, mapa, canvas, tema, onCambio, ref }: MapC
   useEffect(() => {
     const container = contenedor.current;
     if (container === null) return;
-    const d = new Diagram({ canvas: { container }, modules: MODULOS_MAPA, minimap: { open: true }, mapa: { contexto: contexto.current } } as never);
+    const d = new Diagram({ canvas: { container }, modules: MODULOS_MAPA, minimap: { open: true }, mapa: config.current } as never);
     diagrama.current = d;
     cargar(d, inicial.current);
     const lienzo = d.get<Canvas>('canvas');
@@ -291,13 +680,18 @@ export function MapCanvas({ documento, mapa, canvas, tema, onCambio, ref }: MapC
       if (caja.width > 0 || caja.height > 0) lienzo.viewbox({ x: caja.x - 20, y: caja.y - 20, width: container.clientWidth, height: container.clientHeight });
     }
     const eventos = d.get<EventBus>('eventBus');
+    eventos.on('selection.changed', (evento: { newSelection: unknown[] }) => {
+      alSeleccionar.current?.(evento.newSelection.filter((el) => esFiguraMapa(el) || esConexionMapa(el)).map((el) => idDelMapa((el as { id: string }).id)));
+    });
     eventos.on('commandStack.changed', (evento: { trigger: string }) => {
       const e = estado.current;
       if (e === null || evento.trigger === 'clear') return;
       // A command below the clean point drops the redo branch it was on: that state is gone for good.
       if (evento.trigger === 'execute' && e.posicion < e.posicionLimpia) e.posicionLimpia = -1;
       e.posicion += evento.trigger === 'undo' ? -1 : 1;
-      e.emitido = e.posicion === e.posicionLimpia ? e.limpio : exportMap(e.base, geometriaDelLienzo(d.get<ElementRegistry>('elementRegistry')));
+      const modelo = d.get<ModeloDelMapa>('mapaModelo');
+      e.emitido = e.posicion === e.posicionLimpia ? e.limpio
+        : exportMap(e.base, { ...geometriaDelLienzo(d.get<ElementRegistry>('elementRegistry')), nodes: modelo.nodes, links: modelo.links });
       alCambiar.current(e.emitido);
     });
     // The minimap writes its header in English on every fold (as on the BPMN canvas, `Modeler.tsx`).
@@ -309,11 +703,22 @@ export function MapCanvas({ documento, mapa, canvas, tema, onCambio, ref }: MapC
     observador?.observe(container);
     return () => {
       observador?.disconnect();
+      // A canvas shown again starts with nothing selected (#795).
+      alSeleccionar.current?.([]);
       d.destroy();
       diagrama.current = null;
       estado.current = null;
     };
   }, []);
+
+  // #796: after the load above (declared after it, so it runs after it on every mount, StrictMode's
+  // second one included) and for every new request.
+  useEffect(() => {
+    const d = diagrama.current;
+    if (pedido === undefined || d === null) return;
+    if (pedido.nodo !== undefined) seleccionarEn(d, pedido.nodo);
+    if (pedido.enfocar === true) d.get<Canvas>('canvas').focus();
+  }, [pedido]);
 
   // The map from the shell: what this canvas handed up is ignored; the same nodes and links under
   // other map fields (a rename, a save's revision) are adopted as the clean state; anything else is
@@ -346,6 +751,8 @@ export function MapCanvas({ documento, mapa, canvas, tema, onCambio, ref }: MapC
   useEffect(() => {
     const minimapa = contenedor.current?.querySelector('.djs-minimap');
     rotularMinimapa(minimapa?.querySelector('.toggle'), minimapa?.classList.contains('open') === true);
+    // The palette writes its entries again in the new language (the context pad does on each open).
+    diagrama.current?.get<EventBus>('eventBus').fire('i18n.changed');
   }, [locale]);
 
   const zoom = (factor: number | 'ajustar'): void => {
@@ -359,7 +766,7 @@ export function MapCanvas({ documento, mapa, canvas, tema, onCambio, ref }: MapC
   return (
     <section className="mapa" aria-labelledby="mapa-titulo">
       <h2 id="mapa-titulo" className="mapa-titulo">{mapa.name}</h2>
-      <div ref={contenedor} className="lienzo lienzo-mapa" role="group" aria-label={S.mapas.dibujo(mapa.name)} />
+      <div ref={contenedor} className="lienzo lienzo-mapa" role="group" aria-label={S.mapas.lienzo(mapa.name)} />
       <div className="zoom">
         <button type="button" className="boton icono" aria-label={S.app.acercar} title={S.app.acercar} onClick={() => zoom(1.2)}>+</button>
         <button type="button" className="boton icono" aria-label={S.app.alejar} title={S.app.alejar} onClick={() => zoom(1 / 1.2)}>−</button>

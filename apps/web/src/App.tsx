@@ -18,7 +18,7 @@ import { CompareView } from './CompareView';
 import { runMetaFrom } from './compareWarnings';
 import { catalogToken, changeToken, mapsToken, defaultElement, defaultScenarios, documentToken, encodeProject, escenariosDelProyecto, MODELO_PROYECTO, newModelXml, nextScenarioRevisions, procesoDelProyecto, projectStore, proyectoDeSuelto, readLila, readProject, repositoryToken, tokenPart, tomarAvisoRecuperacion } from './project';
 import { conIds } from './procesoIds';
-import { adoptReference, applyCatalogBatch, createCatalogObject, createMap, deleteMap, detachProcess, formatVersionOf, mapGeometry, mapIndex, serializeMap, shownName, updateCatalogObject, updateMap, withMaps, isCurrentRun, newProcessId, processesOf, processIds, processSlug, storedRun, withProcesses, type CatalogBatchResult, type CatalogObject, type CatalogOperationResult, type KnownCatalogType, type MapDocument, type MapUse, type ProcessDocument, type ProcessUse } from '@lila-modeler/engine/project';
+import { adoptReference, applyCatalogBatch, createCatalogObject, createMap, deleteMap, detachProcess, formatVersionOf, mapIndex, resolveMapTarget, serializeMap, updateCatalogObject, updateMap, withMaps, isCurrentRun, newProcessId, processesOf, processIds, processSlug, storedRun, withProcesses, type CatalogBatchResult, type CatalogObject, type CatalogOperationResult, type KnownCatalogType, type MapDocument, type MapNode, type ProcessDocument, type ProcessUse } from '@lila-modeler/engine/project';
 import { confirmUpgrade, type UpgradeQuestion } from './catalogUpgrade';
 import { editedSince, recordCatalogChange, undoCatalogChange, type CatalogUndoEntry } from './catalogUndo';
 import { attemptDelete, rewrittenProcesses, type DeleteChoice, type ReferenceChanges } from './catalogDelete';
@@ -32,6 +32,9 @@ import { buildIndex, scanProcesses, type ProcessScan, type ScanCache } from './c
 import { PestanasProcesos } from './PestanasProcesos';
 import { mapasEnOrden, MapView } from './MapView';
 import type { MapCanvasHandle } from './mapa/MapCanvas';
+import { etiquetasDeUsos, indiceDe, MapNodePanel } from './mapa/MapNodePanel';
+import { MapOutline, type DestinoDelIndice } from './mapa/MapOutline';
+import { cima, empujar, type Paso, type Rastro } from './trail';
 import type { ProcessIR, SimulationProgress } from '@lila-modeler/engine';
 import { Lienzo, type Alineacion, type EstadoLienzo, type EventoLienzo, type Modelador, type Servicios } from './Modeler';
 import { Paleta } from './Paleta';
@@ -435,10 +438,12 @@ const PROCESO_INICIAL = 'pedido';
 /** #791: what the canvas area holds (RM-02 § 15.2 item 1): the process `activo`, or a map of the repository. */
 type EnLienzo = { readonly kind: 'process' } | { readonly kind: 'map'; readonly id: string };
 const EN_PROCESO: EnLienzo = { kind: 'process' };
+/** #796: what a tab, a menu, New or another project leave of the trail (`trail.ts`): nothing. */
+const SIN_RASTRO = (): Rastro => [];
 
 /** #791: the shortcuts of `atajos.ts` that act on the BPMN canvas or its process. */
 const ATAJOS_BPMN: ReadonlySet<string> = new Set(['imprimir', 'modo:simular', 'modo:resultados', 'ejecutar', 'reproducir', 'dock',
-  'zoomMas', 'zoomMenos', 'ajustarVista', 'renombrar', ...ALINEAR_IDS]);
+  'zoomMas', 'zoomMenos', 'ajustarVista', ...ALINEAR_IDS]);
 /**
  * #791: whether a menu action or a shortcut is BPMN-only — the diagram exports, the process
  * document, the textual view of the canvas process and the shortcuts above. With a map on the
@@ -680,8 +685,11 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
    * one-process project upgraded in this session); every listed process holds its own `id`.
    */
   const idSinLista = useRef<string | undefined>(undefined);
-  /** #461: the slug of the process a call activity was opened from, for «Back to …». */
-  const [origen, setOrigen] = useState<string | null>(null);
+  /**
+   * #796: where «Back to …» goes (`trail.ts`, RM-02 § 5): the maps and processes this session came
+   * from through map nodes and call activities (#461). Never stored; gone entries are skipped.
+   */
+  const [rastro, setRastro] = useState<Rastro>([]);
   /** #461: a double-click on a call activity that calls nothing here; a notice, not an error. */
   const [avisoLlamada, setAvisoLlamada] = useState<string | null>(null);
   /** Diagrama suelto: un `.bpmn` abierto en una carpeta que no es un proyecto (LILA-072). */
@@ -1246,14 +1254,94 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
     if (!visible.diagramas) alternarRegion('diagramas');
     setPedirMapas((n) => n + 1);
   }
-  /** #791: a map on the canvas, in Model, with the BPMN canvas hidden behind it (`enLienzo`). */
-  function abrirMapa(id: string): void {
+  /**
+   * #791: a map on the canvas, in Model, with the BPMN canvas hidden behind it (`enLienzo`). #796:
+   * the trail becomes `llegada(trail)` — a menu, the Maps list or «On maps» clear it; a map node
+   * and «Back to …» pass their own. `false` when the map is not shown.
+   */
+  function abrirMapa(id: string, llegada: (r: Rastro) => Rastro = SIN_RASTRO): boolean {
     // The ref, not the state: a map just created (#793) is shown in the same handler.
-    if (suelto || ioBusy || karaoke || modelador === null || !(extrasDelRepositorio.current.maps ?? []).some((m) => m.id === id)) return;
+    if (suelto || ioBusy || karaoke || modelador === null || !(extrasDelRepositorio.current.maps ?? []).some((m) => m.id === id)) return false;
     // A label being typed on the canvas goes into the model before the canvas is hidden (#509).
     confirmarEdicionEnCurso(serviciosDe(modelador)?.directEditing);
     setModo('modelar');
     setEnLienzo({ kind: 'map', id });
+    setRastro(llegada);
+    setAvisoLlamada(null);
+    return true;
+  }
+  /** #796: «Open the map» (RM-02 § 1.1): the first root map, or with no root the first map (`mapIndex().firstMap`). */
+  function abrirElMapa(): void {
+    const primero = indiceDe(documentoDelCatalogo()).firstMap;
+    if (primero !== undefined) abrirMapa(primero);
+  }
+  /**
+   * #796: what the map canvas of `mapa` is asked to do once it has drawn the map (`MapCanvas`'s
+   * `pedido`): select a node («On maps»), take the focus (a navigation landed on the map). The canvas
+   * is keyed by map id and loaded lazily, and may mount more than once (StrictMode): it applies the
+   * request after each load. The request dies when the map it was for is left.
+   */
+  const [pedidoMapa, setPedidoMapa] = useState<{ readonly mapa: string; readonly nodo?: string; readonly enfocar?: boolean } | null>(null);
+  /** #796: «On maps» of the process tree: that map, the trail cleared, with the node selected (marked in the outline too, also over the read-only fallback). */
+  function abrirMapaEnNodo(mapa: string, nodo: string): void {
+    if (!abrirMapa(mapa)) return;
+    setPedidoMapa({ mapa, nodo });
+    setSeleccionMapa({ mapa, ids: [nodo] });
+  }
+  /** #796: a map shown by a navigation (a map node, «Back to …»), with the keyboard focus on its canvas. */
+  function irAlMapa(id: string, llegada: (r: Rastro) => Rastro): void {
+    if (abrirMapa(id, llegada)) setPedidoMapa({ mapa: id, enfocar: true });
+  }
+  /**
+   * #796: a process switch of a navigation; once it is on the canvas, the BPMN canvas takes the
+   * keyboard focus — after the render that lifts the file lock (`inert` on the canvas area until then).
+   */
+  const [enfocarBpmn, setEnfocarBpmn] = useState(false);
+  function irAlProceso(indice: number, llegada: (r: Rastro) => Rastro, desdeMapa: boolean): void {
+    void cambiarProceso(indice, llegada, desdeMapa).then((llego) => { if (llego) setEnfocarBpmn(true); });
+  }
+  useEffect(() => {
+    if (!enfocarBpmn || ioBusy) return;
+    setEnfocarBpmn(false);
+    if (bpmnEnLienzo) modelador?.enfocar?.();
+  }, [enfocarBpmn, ioBusy, bpmnEnLienzo, modelador]);
+  /**
+   * #796: a process box with a target activated on the map `desde` (the canvas, or its outline;
+   * RM-02 § 5): its process opens as its tab would, or its sub-map shows; either way the map is
+   * pushed on the trail. A target that resolves to nothing only says what is missing.
+   */
+  function activarDestino(desde: string, destino: DestinoDelIndice): void {
+    if (!destino.resolved) {
+      setAvisoLlamada(destino.kind === 'process' ? S.mapas.destinoAusente.proceso(destino.id) : S.mapas.destinoAusente.mapa(destino.id));
+      return;
+    }
+    // A box that targets its own map does not push that map on the trail.
+    const llegada = (r: Rastro): Rastro => (destino.kind === 'map' && destino.id === desde ? r : empujar(r, { map: desde }));
+    if (destino.kind === 'map') { irAlMapa(destino.id, llegada); return; }
+    // A one-process version 3 project has no list: its process id is `idSinLista`.
+    const indice = procesos.length > 0 ? procesos.findIndex((p) => p.id === destino.id) : idSinLista.current === destino.id ? 0 : -1;
+    if (indice >= 0) irAlProceso(indice, llegada, true);
+  }
+  /** #796: a node of the map canvas activated (double-click, Enter): its target resolved against the document as shown. */
+  function activarNodo(desde: string, nodo: MapNode): void {
+    if (nodo.kind !== 'process' || nodo.target === undefined || documentoDelPanel === undefined) return;
+    const r = resolveMapTarget(documentoDelPanel, nodo.target);
+    activarDestino(desde, { kind: r.kind, id: r.id, resolved: r.resolved });
+  }
+  /** #796: whether a trail entry still names a map or process of the repository. */
+  const existePaso = (paso: Paso): boolean => ('map' in paso ? (extras.maps ?? []).some((m) => m.id === paso.map) : procesos.some((p) => p.slug === paso.process));
+  /** #796: the entry «Back to …» goes to, and the trail under it; `undefined` shows no crumb. */
+  const arriba = cima(rastro, existePaso);
+  const nombreDePaso = (paso: Paso): string | null => ('map' in paso ? extras.maps?.find((m) => m.id === paso.map)?.name
+    : procesos.find((p) => p.slug === paso.process)?.name) ?? null;
+  const nombreArriba = arriba === undefined ? null : nombreDePaso(arriba.paso);
+  /** #796: «Back to …»: the top entry of the trail, popped once it is shown. */
+  function volver(): void {
+    if (arriba === undefined) return;
+    const { paso, resto } = arriba;
+    if ('map' in paso) { irAlMapa(paso.map, () => resto); return; }
+    const indice = procesos.findIndex((p) => p.slug === paso.process);
+    if (indice >= 0) irAlProceso(indice, () => resto, !bpmnEnLienzo);
   }
   /**
    * #791: the process `activo` back on the canvas, as it was left (undo history included). Synchronous,
@@ -1280,6 +1368,10 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
   const conLienzoMapa = hayMapa && LienzoMapa !== null;
   // #794: the hidden BPMN canvas does not listen to keys while a map is shown.
   useEffect(() => { modelador?.teclado?.(bpmnEnLienzo); }, [modelador, bpmnEnLienzo]);
+  // #796: a request for a map's canvas dies when that map is left.
+  useEffect(() => {
+    if (pedidoMapa !== null && mapaEnLienzo?.id !== pedidoMapa.mapa) setPedidoMapa(null);
+  }, [pedidoMapa, mapaEnLienzo?.id]);
   /**
    * #794: a command of the map canvas (or its undo/redo), stored at once in the document: the map
    * keeps the revision it was read at until a save (`mapasAlGuardar`). The map as read comes back as
@@ -1314,18 +1406,33 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
     const base = documentoDelCatalogo();
     return procesos.length > 0 ? withProcesses(base, procesos) : base;
   }
-  /** #793: `usos` as the confirmations list them: `<map name> › <node shown name>` (RM-02 § 2.2). */
-  function etiquetasDeUsos(doc: ProjectDocument, usos: readonly MapUse[]): string[] {
-    const mapas = new Map((doc.maps ?? []).map((m) => [m.id, m]));
-    const nodos = new Map<string, ReturnType<typeof mapGeometry>['nodes']>();
-    return usos.map((uso) => {
-      const mapa = mapas.get(uso.map);
-      if (mapa === undefined) return uso.node;
-      let deMapa = nodos.get(mapa.id);
-      if (deMapa === undefined) { deMapa = mapGeometry(mapa).nodes; nodos.set(mapa.id, deMapa); }
-      const nodo = deMapa.get(uso.node);
-      return `${mapa.name} › ${nodo === undefined ? uso.node : shownName(doc, nodo).name}`;
-    });
+  /**
+   * #795: `documentoConProcesos()` for the map node panel, one object per change of the extras or
+   * the processes: the panel derives its index, lint and lists once per object, not per selection.
+   */
+  const documentoDelPanel = useMemo((): ProjectDocument | undefined => {
+    if (!hayMapa) return undefined;
+    const base = documentoDelCatalogo(extras);
+    return procesos.length > 0 ? withProcesses(base, procesos) : base;
+    // `documentoDelCatalogo` reads the project's identity, listed here.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hayMapa, extras, procesos, projectId, projectName, procesoId, archivo]);
+  /** #795: the nodes and links selected on the map canvas, for the map it was told by. */
+  const [seleccionMapa, setSeleccionMapa] = useState<{ readonly mapa: string; readonly ids: readonly string[] }>({ mapa: '', ids: [] });
+  /**
+   * #795: the map's name or description from the node panel. Checked as `updateMap` checks it (RM-02
+   * § 2.1) and stored at the revision it has, as a canvas edit: the save gives it `revision + 1`
+   * once (`mapasAlGuardar`), however many edits came before. Not undoable, as #793's rename; the
+   * canvas keeps its history (a change of the map's own fields only).
+   */
+  function escribirCamposDelMapa(nuevo: MapDocument): void {
+    if (ioLock.current) return;
+    const mapa = extrasDelRepositorio.current.maps?.find((m) => m.id === nuevo.id);
+    if (mapa === undefined || (mapa.name === nuevo.name && mapa.description === nuevo.description)) return;
+    try {
+      updateMap(documentoDelCatalogo(), nuevo, mapa.revision);
+      escribirMapa({ ...nuevo, revision: mapa.revision });
+    } catch (e) { setIoError(S.mapas.errorCambio(e instanceof Error ? e.message : String(e))); }
   }
   /** #793: the nodes of OTHER maps that target the map `id` (a map's own nodes do not count, RM-02 § 7.4). */
   function usosDeMapa(id: string): readonly string[] {
@@ -1624,7 +1731,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
     const lista = doc.process !== undefined || (doc.processes?.length ?? 0) > 0 ? processesOf(doc) : [];
     slugsEnDisco.current = new Set(lista.map((p) => p.slug));
     procesoEnLienzo.current = lista[0]?.slug;
-    setProcesos(lista); setActivo(0); setOrigen(null); setAvisoLlamada(null);
+    setProcesos(lista); setActivo(0); setRastro(SIN_RASTRO); setAvisoLlamada(null);
     slugsBorrados.current.clear();
     setProjectProblems(doc.problems ?? []);
     const leidos = extrasDe(doc);
@@ -1708,14 +1815,28 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
     finally { soltar(); }
   }
 
-  /** Another tab (#498), or the process a call activity calls (#461, `desdeLlamada`). */
-  function cambiarProceso(indice: number, desdeLlamada = false): Promise<void> {
-    volverAlProceso();
-    return conProcesos(async (lista) => {
+  /**
+   * Another tab (#498), the process a call activity calls (#461), a map node's process or «Back to …»
+   * (#796). Once it is on the canvas the trail becomes `llegada(trail)`; a tab clears it. With
+   * `desdeMapa` the map stays on the canvas until the guards (loss dialog, file lock) let the switch
+   * through: a refused switch leaves the user on the map. `true` once the process is on the canvas.
+   */
+  async function cambiarProceso(indice: number, llegada: (r: Rastro) => Rastro = SIN_RASTRO, desdeMapa = false): Promise<boolean> {
+    if (desdeMapa && indice === activo) {
+      // Its process is already behind the map: nothing to read back or load.
+      if (ioLock.current || respuestaPerdida.current !== null) return false;
+      volverAlProceso();
+      setRastro(llegada);
+      return true;
+    }
+    if (!desdeMapa) volverAlProceso();
+    let llego = false;
+    await conProcesos(async (lista) => {
       if (indice === activo || lista[indice] === undefined) return;
-      const desde = lista[activo]!.slug;
-      if (await cargarProceso(lista, indice)) setOrigen(desdeLlamada ? desde : null);
+      if (desdeMapa) volverAlProceso();
+      if (await cargarProceso(lista, indice)) { setRastro(llegada); llego = true; }
     });
+    return llego;
   }
 
   /** The canvas «+» (#498): a new empty process in this project, named by the user. */
@@ -1731,7 +1852,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
         model: { id: parsed.ir.id, name: 'model.bpmn', xml, revision: 0 },
         scenarios: defaultScenarios(parsed.ir), scenarioRevisions: {}, runs: [],
       };
-      if (await cargarProceso([...lista, nuevo], lista.length)) setOrigen(null);
+      if (await cargarProceso([...lista, nuevo], lista.length)) setRastro(SIN_RASTRO);
     });
   }
 
@@ -1755,7 +1876,6 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
     }
     const borrado = procesos[indice]!.slug;
     slugsBorrados.current.add(borrado);
-    if (origen === borrado) setOrigen(null);
     if (indice !== activo) {
       const lista = procesos.filter((_, i) => i !== indice);
       setProcesos(lista);
@@ -1792,7 +1912,8 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
     const indice = procesos.findIndex((p, i) => i !== activo && nombra(processIds(p.model.xml)));
     // Unresolved: say so and let bpmn-js carry on with the name editing it does on a double-click.
     if (indice < 0) { setAvisoLlamada(S.procesos.llamadaSinResolver(destino)); return undefined; }
-    void cambiarProceso(indice, true);
+    const desde: Paso = { process: procesos[activo]!.slug };
+    void cambiarProceso(indice, (r) => empujar(r, desde));
     return false;
   };
   useEffect(() => modelador?.suscribir(['element.dblclick'], (evento) => dobleClicRef.current(evento), 1500), [modelador]);
@@ -2714,6 +2835,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
       libre && { grupo: 'acciones', nombre: S.app.importarBpmn, elegir: () => ejecutar('importarBpmn') },
       { grupo: 'acciones', nombre: S.app.acercaDe, elegir: () => ejecutar('acerca') },
       { grupo: 'acciones', nombre: S.app.reportarProblema, elegir: () => ejecutar('reportarProblema') },
+      libre && (mapas?.length ?? 0) > 0 && { grupo: 'acciones', nombre: S.mapas.abrirElMapa, elegir: abrirElMapa },
       ...(libre ? mapas ?? [] : []).map((m): Comando => ({ grupo: 'acciones', nombre: S.mapas.abrir(m.name), elegir: () => abrirMapa(m.id) })),
     ];
     return [
@@ -3122,18 +3244,18 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
   // #791: the shape palette draws on the BPMN canvas; a map has none.
   const hayIzquierda = conIzquierda(modo) && bpmnEnLienzo;
   /** The detached scenario window counts as «right panel hidden» while it shows the scenario. */
-  const ocultoPorVentana = ventanaEscenario !== null && pestana === 'simulacion' && modo !== 'resultados';
+  const ocultoPorVentana = ventanaEscenario !== null && pestana === 'simulacion' && modo !== 'resultados' && bpmnEnLienzo;
   /** Comparing takes the whole width for the two maps (design 06: no side panel). */
   const comparando = modo === 'resultados' && comparacion !== null;
-  // #791: the properties panel is the BPMN canvas's; a map hides it (its own panel is #795).
-  const derechaVisible = visibles.derecha && !(ocultoPorVentana && !verConVentana) && !comparando && bpmnEnLienzo;
+  // #791/#795: a map shows its own node panel in the same slot, with the same toggle and width.
+  const derechaVisible = visibles.derecha && !(ocultoPorVentana && !verConVentana) && !comparando;
   /**
    * #419: a failed Run is drawn in the Simulation tab; when that tab is not the one on screen the
    * error goes to the status bar instead, so Run never fails silently and never shows it twice.
    * Everything that hides the tab belongs in this one condition, the hidden right panel (#412)
    * included.
    */
-  const errorSimOculto = sim.tipo === 'error' && modo !== 'resultados' && (pestana !== 'simulacion' || !derechaVisible) ? sim.mensaje : null;
+  const errorSimOculto = sim.tipo === 'error' && modo !== 'resultados' && (pestana !== 'simulacion' || !derechaVisible || !bpmnEnLienzo) ? sim.mensaje : null;
   /**
    * #430: a Run refused only because of orphan scenario entries (a configured shape was deleted)
    * offers to drop them in the status bar; the scenario panel lists them with the same button.
@@ -3234,8 +3356,9 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
     if (m === 'simular') setPestana('simulacion');
     if (m !== 'resultados') setReproduciendo(false);
   }
-  /** F2: rename the one selected element in place (bpmn-js has no key for it). */
+  /** F2: rename the one selected element in place (bpmn-js has no key for it); on a map, its node (#808). */
   function renombrar(): void {
+    if (!bpmnEnLienzo) { lienzoMapa.current?.renombrar(); return; }
     const s = serviciosDe(modelador);
     const [unico, ...otros] = s?.selection.get() ?? [];
     if (unico !== undefined && otros.length === 0) s!.directEditing.activate(unico);
@@ -3633,6 +3756,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
         leer={leerParaRaci}
         onAbrir={abrirProcesoDelArbol}
         onIr={(destino) => void irAUso(destino)}
+        onMapa={(uso) => abrirMapaEnNodo(uso.map, uso.node)}
         onCerrar={() => setArbolAbierto(false)}
       />}
       {bienvenida && <Bienvenida
@@ -3730,6 +3854,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
               <button type="button" title={suelto ? S.catalogo.necesitaProyecto : undefined} disabled={suelto || ioBusy || modelador === null} onClick={abrirArbol}>{S.arbolProcesos.abrir}</button>
               <button type="button" disabled={deshacerCatalogo === null} onClick={() => void deshacerCambioCatalogo()}>{S.catalogo.deshacer}</button>
               {mapas !== undefined && <button type="button" disabled={ioBusy || modelador === null} onClick={abrirListaMapas}>{S.mapas.abrirMenu}</button>}
+              {(mapas?.length ?? 0) > 0 && <button type="button" disabled={ioBusy || modelador === null} onClick={abrirElMapa}>{S.mapas.abrirElMapa}</button>}
               <hr />
               <button type="button" disabled={modelador === null || !bpmnEnLienzo} onClick={() => ejecutar('exportarSvg')}>{S.app.menuEscritorio.exportarSvg}</button>
               <button type="button" disabled={modelador === null || !bpmnEnLienzo} onClick={() => ejecutar('exportarPng')}>{S.app.menuEscritorio.exportarPng}</button>
@@ -3752,6 +3877,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
               <button type="button" title={suelto ? S.catalogo.necesitaProyecto : undefined} disabled={suelto || ioBusy || modelador === null} onClick={abrirArbol}>{S.arbolProcesos.abrir}</button>
               <button type="button" disabled={deshacerCatalogo === null} onClick={() => void deshacerCambioCatalogo()}>{S.catalogo.deshacer}</button>
               {mapas !== undefined && <button type="button" disabled={ioBusy || modelador === null} onClick={abrirListaMapas}>{S.mapas.abrirMenu}</button>}
+              {(mapas?.length ?? 0) > 0 && <button type="button" disabled={ioBusy || modelador === null} onClick={abrirElMapa}>{S.mapas.abrirElMapa}</button>}
               {bpmnFilesEnabled && <>
                 <button type="button" disabled={ioBusy || modelador === null} onClick={() => void projectAction('bpmn')}>{S.app.importarBpmn}</button>
                 <button type="button" disabled={!bpmnEnLienzo} onClick={() => void exportar()}>{S.app.exportarBpmn}</button>
@@ -4024,8 +4150,16 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
       <div className={mapaEnLienzo === undefined ? 'zona-modelo' : 'zona-modelo con-mapa'} inert={ioBusy} style={{ visibility: comparando ? 'hidden' : 'visible' }}>
       {/* #791: a map hides everything else here (`app.css`); the BPMN canvas stays mounted behind it. */}
       {mapaEnLienzo !== undefined && documentoDeMapas !== undefined && (LienzoMapa !== null
-        ? <LienzoMapa key={mapaEnLienzo.id} ref={lienzoMapa} documento={documentoDeMapas} mapa={mapaEnLienzo} canvas={esquema === 'claro' ? 'light' : 'dark'} tema={tema} onCambio={escribirMapa} />
+        ? <LienzoMapa key={mapaEnLienzo.id} ref={lienzoMapa} documento={documentoDeMapas} mapa={mapaEnLienzo} canvas={esquema === 'claro' ? 'light' : 'dark'} tema={tema} onCambio={escribirMapa}
+          onSeleccion={(ids) => setSeleccionMapa({ mapa: mapaEnLienzo.id, ids })} onActivar={(nodo) => activarNodo(mapaEnLienzo.id, nodo)}
+          pedido={pedidoMapa?.mapa === mapaEnLienzo.id ? pedidoMapa : undefined} />
         : <MapView documento={documentoDeMapas} mapa={mapaEnLienzo} canvas={esquema === 'claro' ? 'light' : 'dark'} tema={tema} />
+      )}
+      {/* #796: the map as a list (RM-02 § 11), after the canvas in Tab order, also beside the read-only fallback. */}
+      {mapaEnLienzo !== undefined && documentoDelPanel !== undefined && (
+        <MapOutline documento={documentoDelPanel} mapa={mapaEnLienzo.id} seleccion={seleccionMapa.mapa === mapaEnLienzo.id ? seleccionMapa.ids : []}
+          // The read-only fallback has no canvas selection: the list marks the entry itself.
+          onSeleccionar={(id) => { if (lienzoMapa.current?.seleccionar(id) !== true) setSeleccionMapa({ mapa: mapaEnLienzo.id, ids: [id] }); }} onActivar={(destino) => activarDestino(mapaEnLienzo.id, destino)} />
       )}
       {/* Lote M, C6: the step's short hint over the canvas (design 1a, «PASO 2 · Elige una tarea…»). */}
       {modo === 'simular' && pasoVisible !== null && (
@@ -4180,7 +4314,18 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
           fijar: setPanelAncho,
           persistir: (px) => recordar({ panelAncho: px }),
         })} />
-      <aside id={ID_REGION.derecha} className={panelAncho >= 440 ? 'panel ancho' : 'panel'} inert={ioBusy}>
+      <aside id={ID_REGION.derecha} className={`${panelAncho >= 440 ? 'panel ancho' : 'panel'}${bpmnEnLienzo ? '' : ' con-mapa'}`} inert={ioBusy}>
+        {/* #795: a map's node panel; the BPMN panels below stay mounted, hidden (`app.css`). */}
+        {mapaEnLienzo !== undefined && conLienzoMapa && documentoDelPanel !== undefined && (
+          <MapNodePanel
+            documento={documentoDelPanel}
+            mapa={mapaEnLienzo}
+            seleccion={seleccionMapa.mapa === mapaEnLienzo.id ? seleccionMapa.ids : []}
+            onNodo={(id, cambio) => lienzoMapa.current?.cambiarNodo(id, cambio) ?? false}
+            onSeleccionar={(id) => lienzoMapa.current?.seleccionar(id) ?? false}
+            onMapa={escribirCamposDelMapa}
+          />
+        )}
         {/* In Results the panel is the run's summary (design 05): the six KPIs, the engine's
             bottlenecks and the selected task. The properties tabs say nothing about a finished run. */}
         {modo === 'resultados' ? (
@@ -4269,10 +4414,10 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
         activo={procesos.length > 1 ? activo : 0}
         archivo={archivo}
         deshabilitado={ioBusy || modelador === null}
-        origen={origen === null ? null : procesos.find((p) => p.slug === origen)?.name ?? null}
-        onVolver={() => { const i = procesos.findIndex((p) => p.slug === origen); if (i >= 0) void cambiarProceso(i); }}
-        // #791: the tab of the process behind a map only brings it back, without re-importing it.
-        onCambiar={(i) => { if (!bpmnEnLienzo && i === (procesos.length > 1 ? activo : 0)) volverAlProceso(); else void cambiarProceso(i); }}
+        origen={nombreArriba}
+        onVolver={volver}
+        // #791: the tab of the process behind a map only brings it back, without re-importing it (#796: a tab clears the trail).
+        onCambiar={(i) => { if (!bpmnEnLienzo && i === (procesos.length > 1 ? activo : 0)) { volverAlProceso(); setRastro(SIN_RASTRO); } else void cambiarProceso(i); }}
         onNuevo={(nombre) => void nuevoProceso(nombre)}
         onRenombrar={renombrarProceso}
         onBorrar={(i) => void borrarProceso(i)}
@@ -4280,6 +4425,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
         mapas={mapas}
         mapa={mapaEnLienzo ?? null}
         onMapa={abrirMapa}
+        onAbrirElMapa={abrirElMapa}
         pedirMapas={pedirMapas}
         onNuevoMapa={(nombre) => void nuevoMapa(nombre)}
         onRenombrarMapa={renombrarMapa}
