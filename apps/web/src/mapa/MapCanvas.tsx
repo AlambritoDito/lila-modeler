@@ -557,7 +557,24 @@ export interface MapCanvasProps {
   onSeleccion?: ((ids: readonly string[]) => void) | undefined;
   /** #796: a process box with a target activated (double-click, or Enter on the one selected node). */
   onActivar?: ((nodo: MapNode) => void) | undefined;
+  /**
+   * #796: what the shell asks of this canvas once it has drawn the map: select the node `nodo`
+   * («On maps»), give the canvas the keyboard focus (a keyboard navigation landed here). Applied
+   * after every load of this component, however often it mounts (StrictMode), and again for each
+   * new request object.
+   */
+  pedido?: { readonly nodo?: string; readonly enfocar?: boolean } | undefined;
   ref?: Ref<MapCanvasHandle>;
+}
+
+/** Selects the drawn node or link `id` on `d` and scrolls it into view; `false` when it is not drawn. */
+function seleccionarEn(d: Diagram | null, id: string): boolean {
+  const registro = d?.get<ElementRegistry>('elementRegistry');
+  const el = registro?.get(idDeNodo(id)) ?? registro?.get(idDeEnlace(id));
+  if (d === null || d === undefined || (!esFiguraMapa(el) && !esConexionMapa(el))) return false;
+  d.get<Selection>('selection').select(el as never);
+  try { d.get<Canvas>('canvas').scrollToElement(el as never); } catch { /* a canvas without a size (hidden, jsdom) does not scroll */ }
+  return true;
 }
 
 /** A design token resolved to a colour right now (`--diagram-fill`…). */
@@ -583,7 +600,7 @@ interface Estado {
 const ZOOM_MIN = 0.2;
 const ZOOM_MAX = 4;
 
-export function MapCanvas({ documento, mapa, canvas, tema, onCambio, onSeleccion, onActivar, ref }: MapCanvasProps): React.JSX.Element {
+export function MapCanvas({ documento, mapa, canvas, tema, onCambio, onSeleccion, onActivar, pedido, ref }: MapCanvasProps): React.JSX.Element {
   const S = useStrings();
   const locale = useLocale();
   const contenedor = useRef<HTMLDivElement>(null);
@@ -637,15 +654,7 @@ export function MapCanvas({ documento, mapa, canvas, tema, onCambio, onSeleccion
       d.get<CommandStack>('commandStack').execute('mapa.nodo', { figura, nodo: nuevo });
       return true;
     },
-    seleccionar: (id) => {
-      const d = diagrama.current;
-      const registro = d?.get<ElementRegistry>('elementRegistry');
-      const el = registro?.get(idDeNodo(id)) ?? registro?.get(idDeEnlace(id));
-      if (d === null || d === undefined || (!esFiguraMapa(el) && !esConexionMapa(el))) return false;
-      d.get<Selection>('selection').select(el as never);
-      try { d.get<Canvas>('canvas').scrollToElement(el as never); } catch { /* a canvas without a size (hidden, jsdom) does not scroll */ }
-      return true;
-    },
+    seleccionar: (id) => seleccionarEn(diagrama.current, id),
     diagrama: () => diagrama.current,
   }), []);
 
@@ -701,6 +710,15 @@ export function MapCanvas({ documento, mapa, canvas, tema, onCambio, onSeleccion
       estado.current = null;
     };
   }, []);
+
+  // #796: after the load above (declared after it, so it runs after it on every mount, StrictMode's
+  // second one included) and for every new request.
+  useEffect(() => {
+    const d = diagrama.current;
+    if (pedido === undefined || d === null) return;
+    if (pedido.nodo !== undefined) seleccionarEn(d, pedido.nodo);
+    if (pedido.enfocar === true) d.get<Canvas>('canvas').focus();
+  }, [pedido]);
 
   // The map from the shell: what this canvas handed up is ignored; the same nodes and links under
   // other map fields (a rename, a save's revision) are adopted as the clean state; anything else is

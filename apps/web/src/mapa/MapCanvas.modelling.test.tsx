@@ -8,7 +8,7 @@
  * through the same rules and `modeling` calls the diagram-js tools end in (`Create`, `Move`,
  * `Resize`, `BendpointMove`, `Connect`); dragging itself is the real-app check's.
  */
-import { act, createRef } from 'react';
+import { act, createRef, StrictMode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type CommandStack from 'diagram-js/lib/command/CommandStack';
@@ -605,6 +605,27 @@ describe('activation of a targeted process box (#796, RM-02 § 5)', () => {
     await un(() => m.eventos.fire('element.dblclick', { element: m.el('node-m1ss1ngm4p01') }));
     expect(activados.map((n) => n.kind === 'process' ? n.target : undefined)).toEqual([{ map: 'map-n3w3rf0rm4t1' }]);
     expect(m.cambios).toHaveLength(0);
+  });
+});
+
+describe('the shell\'s request after the load (#796, QA of #857)', () => {
+  it('under StrictMode (two mounts) the node is selected and the canvas focused; a new request applies again', async () => {
+    const doc = hotelWithMapsDocument();
+    const ref = createRef<MapCanvasHandle>();
+    const seleccion: (readonly string[])[] = [];
+    const leido = mapaDe(doc, HOTEL_MAP_ID);
+    const dibujar = (pedido: { nodo?: string; enfocar?: boolean }): React.JSX.Element => (
+      <StrictMode>
+        <MapCanvas ref={ref} documento={doc} mapa={leido} canvas="light" tema={1} onCambio={() => {}} onSeleccion={(ids) => seleccion.push(ids)} pedido={pedido} />
+      </StrictMode>
+    );
+    await act(async () => root.render(dibujar({ nodo: 'node-b1ll1ng00001', enfocar: true })));
+    const d = ref.current!.diagrama()!;
+    expect(d.get<Selection>('selection').get().map((el) => (el as { id: string }).id)).toEqual(['n:node-b1ll1ng00001']);
+    expect(seleccion.at(-1)).toEqual(['node-b1ll1ng00001']);
+    expect(container.querySelector('.djs-container')!.contains(document.activeElement)).toBe(true);
+    await act(async () => root.render(dibujar({ nodo: 'node-ch3ck0ut0001' })));
+    expect(ref.current!.diagrama()!.get<Selection>('selection').get().map((el) => (el as { id: string }).id)).toEqual(['n:node-ch3ck0ut0001']);
   });
 });
 
