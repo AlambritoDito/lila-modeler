@@ -120,6 +120,7 @@ export function MapNodePanel({ documento, mapa, seleccion, onNodo, onSeleccionar
         let cambia = false;
         const hecho = onNodo(nodo.id, (n) => { const r = cambio(n); cambia = r !== n; return r; });
         setAviso(!hecho && cambia ? P.noCabe : null);
+        return hecho || !cambia;
       }} />;
   } else if (unico !== undefined && geometria.links.some(({ link }) => link.id === unico)) {
     cuerpo = <p className="propiedades-vacio-pista">{P.enlaceSeleccionado}</p>;
@@ -138,11 +139,16 @@ export function MapNodePanel({ documento, mapa, seleccion, onNodo, onSeleccionar
  * refusal puts the stored value back), dropped with Esc. The stored value replaces the draft when
  * it changes (an undo, another node).
  */
-function CampoTexto({ etiqueta, valor, placeholder, multilinea = false, confirmar }: {
+function CampoTexto({ etiqueta, valor, placeholder, multilinea, confirmar }: {
   etiqueta: string;
   valor: string;
   placeholder?: string | undefined;
-  multilinea?: boolean;
+  /**
+   * Absent: one line (an input). `'nombre'`: a node's name, which may hold line breaks (RM-02
+   * § 2.2) — Enter commits, Shift+Enter adds a line break, as the in-place editor (#808).
+   * `'texto'`: free text — Enter adds a line break, blur commits.
+   */
+  multilinea?: 'nombre' | 'texto' | undefined;
   confirmar(texto: string): boolean;
 }): React.JSX.Element {
   const [borrador, setBorrador] = useState(valor);
@@ -151,13 +157,13 @@ function CampoTexto({ etiqueta, valor, placeholder, multilinea = false, confirma
   const fijar = (): void => { if (borrador !== valor && !confirmar(borrador)) setBorrador(valor); };
   const teclas = (e: React.KeyboardEvent): void => {
     if (e.key === 'Escape') { e.stopPropagation(); setBorrador(valor); }
-    else if (e.key === 'Enter' && !multilinea && !e.nativeEvent.isComposing) fijar();
+    else if (e.key === 'Enter' && !e.nativeEvent.isComposing && (multilinea === undefined || (multilinea === 'nombre' && !e.shiftKey))) { e.preventDefault(); fijar(); }
   };
   const props = { value: borrador, placeholder, onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setBorrador(e.target.value), onBlur: fijar, onKeyDown: teclas };
   return (
     <label className="campo">
       <span>{etiqueta}</span>
-      {multilinea ? <textarea rows={3} {...props} /> : <input type="text" {...props} />}
+      {multilinea === undefined ? <input type="text" {...props} /> : <textarea rows={multilinea === 'nombre' ? 2 : 3} {...props} />}
     </label>
   );
 }
@@ -180,10 +186,12 @@ function PanelMapa({ documento, mapa, geometria, avisar, onMapa, onSeleccionar }
       <CampoTexto etiqueta={P.nombreMapa} valor={mapa.name} confirmar={(texto) => {
         if (texto.trim() === '') { avisar(P.nombreMapaObligatorio); return false; }
         avisar(null);
-        onMapa({ ...mapa, name: texto });
+        // Trimmed, as #793's rename stores it; the same name trimmed writes nothing.
+        if (texto.trim() === mapa.name) return false;
+        onMapa({ ...mapa, name: texto.trim() });
         return true;
       }} />
-      <CampoTexto etiqueta={P.descripcion} valor={mapa.description ?? ''} multilinea confirmar={(texto) => {
+      <CampoTexto etiqueta={P.descripcion} valor={mapa.description ?? ''} multilinea="texto" confirmar={(texto) => {
         avisar(null);
         if (texto === '') { const { description: _d, ...resto } = mapa; onMapa(resto); }
         else onMapa({ ...mapa, description: texto });
@@ -218,7 +226,7 @@ function PanelNodo({ documento, mapa, nodo, aplicar, avisar }: {
   documento: ProjectDocument;
   mapa: MapDocument;
   nodo: MapNode;
-  aplicar(cambio: (nodo: MapNode) => MapNode): void;
+  aplicar(cambio: (nodo: MapNode) => MapNode): boolean;
   avisar(aviso: string | null): void;
 }): React.JSX.Element {
   const S = useStrings();
@@ -228,12 +236,11 @@ function PanelNodo({ documento, mapa, nodo, aplicar, avisar }: {
   return (
     <div className="campos">
       <h2 className="propiedades-vacio-titulo">{S.mapas.modelado[nodo.kind === 'group' ? 'grupo' : nodo.kind === 'process' ? 'proceso' : 'etiqueta']}</h2>
-      <CampoTexto etiqueta={P.nombre} valor={nodo.name ?? ''} placeholder={placeholder} confirmar={(texto) => {
+      <CampoTexto etiqueta={P.nombre} valor={nodo.name ?? ''} placeholder={placeholder} multilinea="nombre" confirmar={(texto) => {
         const vacio = texto.trim() === '';
         if (vacio && nodo.kind === 'label') { avisar(P.nombreObligatorio); return false; }
         // Empty: no `name` of its own (a targeted box shows its target's, § 2.2).
-        aplicar((n) => conCampo(n, 'name', vacio ? undefined : texto));
-        return true;
+        return aplicar((n) => conCampo(n, 'name', vacio ? undefined : texto));
       }} />
       {nodo.kind === 'process' && <CampoDestino documento={documento} mapa={mapa} nodo={nodo} aplicar={aplicar} />}
       {nodo.kind !== 'label' && <CampoColor nodo={nodo} aplicar={aplicar} />}
@@ -247,7 +254,7 @@ function CampoDestino({ documento, mapa, nodo, aplicar }: {
   documento: ProjectDocument;
   mapa: MapDocument;
   nodo: MapNode;
-  aplicar(cambio: (nodo: MapNode) => MapNode): void;
+  aplicar(cambio: (nodo: MapNode) => MapNode): boolean;
 }): React.JSX.Element {
   const P = useStrings().mapas.panel;
   const select = useRef<HTMLSelectElement>(null);
@@ -299,7 +306,11 @@ function CampoDestino({ documento, mapa, nodo, aplicar }: {
           <div className="fila">
             <button type="button" className="boton" onClick={() => select.current?.focus()}>{P.elegirOtro}</button>
             {/* Detach: no target, the node's own name kept, none invented (§ 8.2). */}
-            <button type="button" className="boton" onClick={() => aplicar((n) => conCampo(n, 'target', undefined))}>{P.separar}</button>
+            <button type="button" className="boton" onClick={() => {
+              // The section goes with the target: the focus stays on «Opens».
+              aplicar((n) => conCampo(n, 'target', undefined));
+              select.current?.focus();
+            }}>{P.separar}</button>
           </div>
         </div>
       )}
@@ -308,7 +319,7 @@ function CampoDestino({ documento, mapa, nodo, aplicar }: {
 }
 
 /** «None» and the eight swatches of `MAP_PALETTE` (§ 2.6), named as the BPMN colour picker's; an unknown token is shown and kept. */
-function CampoColor({ nodo, aplicar }: { nodo: MapNode; aplicar(cambio: (nodo: MapNode) => MapNode): void }): React.JSX.Element {
+function CampoColor({ nodo, aplicar }: { nodo: MapNode; aplicar(cambio: (nodo: MapNode) => MapNode): boolean }): React.JSX.Element {
   const S = useStrings();
   const P = S.mapas.panel;
   const actual = nodo.color;
@@ -338,7 +349,7 @@ function CampoColor({ nodo, aplicar }: { nodo: MapNode; aplicar(cambio: (nodo: M
 }
 
 /** «Category» of a group (§ 2.2): none or one of the three; another stored value is shown and kept. */
-function CampoCategoria({ nodo, aplicar }: { nodo: MapNode; aplicar(cambio: (nodo: MapNode) => MapNode): void }): React.JSX.Element {
+function CampoCategoria({ nodo, aplicar }: { nodo: MapNode; aplicar(cambio: (nodo: MapNode) => MapNode): boolean }): React.JSX.Element {
   const P = useStrings().mapas.panel;
   const actual = nodo.category;
   const otra = actual !== undefined && !(CATEGORIAS as readonly string[]).includes(actual);
