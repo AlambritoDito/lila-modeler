@@ -583,7 +583,7 @@ function vigilarErrores(): string[] {
 const LIMITE = 2 * 1024 * 1024;
 const LIMITE_ID = 'map-l1m1t0000001';
 /** A map whose file is exactly 2 MiB written compactly: a group with two linked boxes and an unknown field padding it. */
-function documentoAlLimite(): ProjectDocument {
+function documentoAlLimite(libres = 0): ProjectDocument {
   const base = {
     formatVersion: 1, id: LIMITE_ID, name: 'Limit', revision: 1,
     nodes: [
@@ -597,8 +597,8 @@ function documentoAlLimite(): ProjectDocument {
   let texto = '';
   for (;;) {
     texto = JSON.stringify({ ...base, pad: 'x'.repeat(relleno) });
-    if (texto.length === LIMITE) break;
-    relleno += LIMITE - texto.length;
+    if (texto.length === LIMITE - libres) break;
+    relleno += LIMITE - libres - texto.length;
   }
   const leido = readMap(LIMITE_ID, texto);
   if (!('map' in leido)) throw new Error(leido.problem);
@@ -708,6 +708,20 @@ describe('at the 2 MiB limit (#808 QA, RM-02 § 2.1)', () => {
     expect(await soltar(m, ['node-n1ne00000001'], { x: 10, y: 0 })).toBe(true);
     expect(nodoDe(m.actual(), 'node-n1ne00000001').x).toBe(50);
     expect(new TextEncoder().encode(serializeMap(m.actual())).length).toBe(LIMITE);
+  });
+
+  it('a new label whose typed name would not fit is not created; a short one is (QA round 2)', async () => {
+    const errores = vigilarErrores();
+    const m = await montar(documentoAlLimite(200), LIMITE_ID);
+    await un(() => m.eventos.fire('create.end', { x: 900, y: 600, context: { shape: m.paleta.figura('label'), target: raiz(m), canExecute: true } }));
+    await escribir('x'.repeat(400));
+    expect(m.cambios).toEqual([]);
+    expect(m.pila.canUndo()).toBe(false);
+    await un(() => m.eventos.fire('create.end', { x: 900, y: 600, context: { shape: m.paleta.figura('label'), target: raiz(m), canExecute: true } }));
+    await escribir('Note');
+    expect((m.cambios.at(-1)!.nodes.at(-1) as MapNode).name).toBe('Note');
+    expect(new TextEncoder().encode(serializeMap(m.actual())).length).toBeLessThanOrEqual(LIMITE);
+    expect(errores).toEqual([]);
   });
 });
 

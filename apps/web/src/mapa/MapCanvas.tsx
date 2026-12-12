@@ -68,6 +68,7 @@ import DirectEditingModule from 'diagram-js-direct-editing';
 import {
   linkPath, mapGeometry, newMapItemId, processesOf, serializeMap, shownName,
   type MapDocument, type MapFaultyItem, type MapGeometry, type MapLink, type MapNode, type MapPoint, type ProjectDocument,
+  MAP_COORDINATE,
 } from '@lila-modeler/engine/project';
 import { useLocale, useStrings } from '../i18n';
 import { rotularMinimapa } from '../minimapa';
@@ -488,6 +489,8 @@ class EdicionDeNombres {
     if (esEtiquetaNueva(el)) {
       if (vacio) return;
       const conNombre = { ...nodo, name: texto };
+      // The create rule saw the label without its name; checked with the longest coordinates, as the rule does.
+      if (!this.config.cabe({ nodes: [...this.modelo.nodes, { ...conNombre, x: -MAP_COORDINATE, y: -MAP_COORDINATE }] })) return;
       this.modeling.createShape(this.fabrica.createShape({ id: el.id, nodo: conNombre, width: el.width, height: el.height }) as never, el.nueva.posicion, el.nueva.padre as never);
       return;
     }
