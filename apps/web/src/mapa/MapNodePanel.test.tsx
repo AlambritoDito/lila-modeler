@@ -130,7 +130,7 @@ async function montar(variante: HotelMapsVariant | undefined, mapaId: string, do
 const panel = (): HTMLElement => container.querySelector<HTMLElement>('.panel-mapa')!;
 const abre = (): HTMLSelectElement => [...panel().querySelectorAll<HTMLLabelElement>('label.campo')].find((l) => l.querySelector('span')?.textContent === P.abre)!.querySelector('select')!;
 const categoria = (): HTMLSelectElement => [...panel().querySelectorAll<HTMLLabelElement>('label.campo')].find((l) => l.querySelector('span')?.textContent === P.categoria)!.querySelector('select')!;
-const nombre = (): HTMLInputElement => [...panel().querySelectorAll<HTMLLabelElement>('label.campo')].find((l) => l.querySelector('span')?.textContent === P.nombre)!.querySelector('input')!;
+const nombre = (): HTMLTextAreaElement => [...panel().querySelectorAll<HTMLLabelElement>('label.campo')].find((l) => l.querySelector('span')?.textContent === P.nombre)!.querySelector('textarea')!;
 const grupo = (s: HTMLSelectElement, etiqueta: string): string[] => [...s.querySelectorAll<HTMLOptionElement>(`optgroup[label="${etiqueta}"] option`)].map((o) => o.textContent!);
 const opcion = (s: HTMLSelectElement, texto: string): HTMLOptionElement => [...s.options].find((o) => o.textContent === texto)!;
 const boton = (texto: string): HTMLButtonElement => [...panel().querySelectorAll('button')].find((b) => b.textContent === texto || b.getAttribute('aria-label') === texto)!;
@@ -141,7 +141,7 @@ async function elegir(s: HTMLSelectElement, valor: string): Promise<void> {
     s.dispatchEvent(new Event('change', { bubbles: true }));
   });
 }
-async function escribirYSalir(el: HTMLInputElement | HTMLTextAreaElement, texto: string, salida: 'blur' | 'Enter' | 'Escape' = 'blur'): Promise<void> {
+async function escribirYSalir(el: HTMLInputElement | HTMLTextAreaElement, texto: string, salida: 'blur' | 'Enter' | 'Escape' | 'nada' = 'blur'): Promise<void> {
   const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
   await act(async () => {
     el.focus();
@@ -150,7 +150,7 @@ async function escribirYSalir(el: HTMLInputElement | HTMLTextAreaElement, texto:
   });
   await act(async () => {
     if (salida === 'blur') el.blur();
-    else el.dispatchEvent(new KeyboardEvent('keydown', { key: salida, bubbles: true }));
+    else if (salida !== 'nada') el.dispatchEvent(new KeyboardEvent('keydown', { key: salida, bubbles: true }));
   });
 }
 const textoDe = (id: string): string => container.querySelector(`[data-element-id="n:${id}"] .djs-visual text`)!.textContent!.replace(/\s+/g, ' ').trim();
@@ -224,6 +224,36 @@ describe('the target picker (#795, RM-02 § 2.3)', () => {
     expect(m.nodo('node-ch3ck1n00001').name).toBe('Arrivals');
     await m.deshacer();
     expect(Object.hasOwn(m.nodo('node-ch3ck1n00001'), 'name')).toBe(false);
+  });
+
+  it('a name with line breaks is shown and kept as stored; Shift+Enter adds one, Enter commits; Enter alone writes nothing (RM-02 § 2.2)', async () => {
+    const base = hotelWithMapsDocument();
+    const hotel = base.maps!.find((x) => x.id === HOTEL_MAP_ID)!;
+    const dos = { ...hotel, nodes: hotel.nodes.map((n) => (!isFaultyMapItem(n) && n.id === 'node-pl4nn1ng0001' ? { ...n, name: 'Plan\nthe season' } : n)) };
+    const m = await montar(undefined, HOTEL_MAP_ID, withMaps(base, base.maps!.map((x) => (x.id === HOTEL_MAP_ID ? dos : x))));
+    await m.seleccionar('node-pl4nn1ng0001');
+    expect(nombre().value).toBe('Plan\nthe season');
+    // Focus and Enter without typing: nothing written.
+    await act(async () => { nombre().focus(); nombre().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); });
+    expect(m.banco().escritos).toBe(0);
+    await escribirYSalir(nombre(), 'Plan\nthe season!', 'Enter');
+    expect(m.nodo('node-pl4nn1ng0001').name).toBe('Plan\nthe season!');
+    expect(nombre().value).toBe('Plan\nthe season!');
+    // Shift+Enter is not a commit: the line break stays in the draft until Enter.
+    const shift = new KeyboardEvent('keydown', { key: 'Enter', shiftKey: true, bubbles: true, cancelable: true });
+    await act(async () => { nombre().dispatchEvent(shift); });
+    expect(shift.defaultPrevented).toBe(false);
+    expect(m.banco().escritos).toBe(1);
+    await escribirYSalir(nombre(), 'Plan\nthe\nseason!', 'Enter');
+    expect(m.nodo('node-pl4nn1ng0001').name).toBe('Plan\nthe\nseason!');
+    expect(m.banco().escritos).toBe(2);
+  });
+
+  it('Detach keeps the focus on Opens', async () => {
+    const m = await montar('broken', BROKEN_ID);
+    await m.seleccionar('node-m1ss1ngm4p01');
+    await act(async () => boton(P.separar).click());
+    expect(document.activeElement).toBe(abre());
   });
 
   it('a label needs text: emptied, it keeps its text and says why', async () => {
@@ -385,8 +415,11 @@ describe('the map\'s own fields (#795)', () => {
     const [nombreMapa, descripcion] = [...panel().querySelectorAll<HTMLInputElement>('input, textarea')] as [HTMLInputElement, HTMLTextAreaElement];
     await escribirYSalir(nombreMapa, 'Grand hotel', 'Escape');
     expect(nombreMapa.value).toBe('Hotel');
-    await escribirYSalir(nombreMapa, 'Grand hotel');
+    await escribirYSalir(nombreMapa, '  Grand hotel ');
     expect([m.mapa().name, m.mapa().revision, m.banco().escritos]).toEqual(['Grand hotel', 1, 1]);
+    expect(nombreMapa.value).toBe('Grand hotel');
+    await escribirYSalir(nombreMapa, 'Grand hotel  ');
+    expect([nombreMapa.value, m.banco().escritos]).toEqual(['Grand hotel', 1]);
     await escribirYSalir(descripcion, '');
     expect(Object.hasOwn(m.mapa(), 'description')).toBe(false);
   });
