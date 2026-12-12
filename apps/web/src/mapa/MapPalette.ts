@@ -83,10 +83,17 @@ export class MapPalette {
     private readonly modeling: Modeling,
     private readonly canvas: Canvas,
     eventBus: EventBus,
-    private readonly edicion: { activate(el: unknown): boolean },
+    private readonly edicion: { activate(el: unknown): boolean; isActive(): boolean },
     private readonly config: ConfigDelModelado,
   ) {
     palette.registerProvider(this as never);
+    // The entries are real buttons, so a click or a drag leaves the focus on one (or on `body` when
+    // the context pad closes): the canvas takes it back after every palette and context pad action,
+    // so ⌘Z and Delete keep working (bpmn-js's entries never take it). Not while a name is edited.
+    eventBus.on(['palette.trigger', 'contextPad.trigger'], (evento: { event?: Event }) => {
+      if (evento.event?.type !== 'click' && evento.event?.type !== 'dragstart') return;
+      queueMicrotask(() => { if (!this.edicion.isActive()) this.canvas.focus(); });
+    });
     // A label dropped from the palette is named first: the drop opens the editor instead of creating it.
     eventBus.on('create.end', 1500, (evento: { x: number; y: number; context: { shape: unknown; target?: unknown; canExecute?: unknown } }) => {
       const { shape, target, canExecute } = evento.context;
@@ -144,8 +151,9 @@ export class MapPalette {
       'mapa-grupo': nodo('group', T.grupo),
       'mapa-proceso': nodo('process', T.proceso),
       'mapa-etiqueta': nodo('label', T.etiqueta),
-      'mapa-enlace': {
-        group: 'mapa', title: T.enlace, html: botonDeEntrada(T.enlace, 'lila-mapa-enlace'),
+      // diagram-js highlights the active tool in the `tools` group by this id (`updateToolHighlight`).
+      'global-connect-tool': {
+        group: 'tools', title: T.enlace, html: botonDeEntrada(T.enlace, 'lila-mapa-enlace'),
         action: { click: (evento: Event) => this.enlazar(evento), dragstart: (evento: Event) => { this.conectar.start(evento as never, false); } },
       },
     };

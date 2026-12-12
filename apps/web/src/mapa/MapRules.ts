@@ -22,16 +22,17 @@
 import RuleProvider from 'diagram-js/lib/features/rules/RuleProvider';
 import type EventBus from 'diagram-js/lib/core/EventBus';
 import { getClosure } from 'diagram-js/lib/util/Elements';
-import { linkPath, MAP_COORDINATE, MAP_LINKS, MAP_NODES, type MapPoint } from '@lila-modeler/engine/project';
-import type { Rectangulo } from './importMap';
+import { linkPath, newMapItemId, MAP_COORDINATE, MAP_LINKS, MAP_NODES, type MapNode, type MapPoint } from '@lila-modeler/engine/project';
+import type { ItemsDelMapa } from './exportMap';
+import { idDelMapa, type Rectangulo } from './importMap';
 import { esFiguraMapa, type FiguraMapa } from './MapRenderer';
 
 /** An element of the canvas as the rules read it: a map shape, a connection or the root. */
 interface Elemento { readonly parent?: Elemento | null; readonly children?: readonly Elemento[] }
 type Figura = FiguraMapa & Elemento;
 
-/** The number of items of the map being edited (the canvas's model, `MapCanvas.tsx`). */
-export interface CuentaDelMapa { readonly nodes: { readonly length: number }; readonly links: { readonly length: number } }
+/** Whether the map with these items (the model's where absent) still fits § 2.1's 2 MiB (`MapCanvas.tsx`). */
+interface Cabida { cabe(items: Partial<ItemsDelMapa>): boolean }
 
 const coordenada = (v: number): boolean => Number.isFinite(v) && Math.abs(Math.round(v)) <= MAP_COORDINATE;
 const medida = (v: number): boolean => Number.isFinite(v) && v > 0 && Math.round(v) <= MAP_COORDINATE;
@@ -119,10 +120,13 @@ export function movimientoDentro(shapes: readonly unknown[], delta: MapPoint): b
 }
 
 export class MapRules extends RuleProvider {
-  static override $inject = ['eventBus', 'mapaModelo'];
+  static override $inject = ['eventBus', 'mapaModelo', 'config.mapa'];
+  /** Whether a create or a link fits in 2 MiB, by shape and target: one serialisation per hover, not per mouse move. */
+  private readonly cabidas = new Map<string, boolean>();
 
-  constructor(eventBus: EventBus, private readonly modelo: CuentaDelMapa) {
+  constructor(eventBus: EventBus, private readonly modelo: ItemsDelMapa, private readonly cabida: Cabida) {
     super(eventBus as never);
+    eventBus.on('commandStack.changed', () => { this.cabidas.clear(); });
     // The drop target is the innermost group, not the element under the cursor (after diagram-js
     // has set it: Move at 500, Create at 1000).
     eventBus.on('shape.move.move', 250, (evento: { x: number; y: number; context: { target?: Elemento | null; shapes: unknown[] } }) => {
@@ -141,9 +145,15 @@ export class MapRules extends RuleProvider {
   }
 
   override init(): void {
-    this.addRule('shape.create', ({ shape, position }: { shape: unknown; position?: MapPoint }) => {
+    this.addRule('shape.create', ({ shape, target, position }: { shape: unknown; target?: unknown; position?: MapPoint }) => {
       if (!esFiguraMapa(shape) || this.modelo.nodes.length >= MAP_NODES) return false;
-      return position === undefined || rectanguloDentro({ x: position.x - shape.width / 2, y: position.y - shape.height / 2, width: shape.width, height: shape.height });
+      if (position !== undefined && !rectanguloDentro({ x: position.x - shape.width / 2, y: position.y - shape.height / 2, width: shape.width, height: shape.height })) return false;
+      // Checked with the longest coordinates (± 1,000,000), so the drop point never changes the answer.
+      const padre = esGrupo(target) ? idDelMapa(target.id) : undefined;
+      return this.recordar(`${shape.id}>${padre ?? ''}`, () => {
+        const nodo: MapNode = { ...shape.nodo, x: -MAP_COORDINATE, y: -MAP_COORDINATE, width: Math.round(shape.width), height: Math.round(shape.height), ...(padre === undefined ? {} : { parent: padre }) };
+        return this.cabida.cabe({ nodes: [...this.modelo.nodes, nodo] });
+      });
     });
     this.addRule('elements.move', ({ shapes, delta, target }: { shapes: unknown[]; delta?: MapPoint; target?: unknown }) => {
       // A group never goes into itself or a group inside it (over a link or empty canvas, the moved
@@ -158,8 +168,17 @@ export class MapRules extends RuleProvider {
     });
     this.addRule('connection.start', ({ source }: { source: unknown }) => esFiguraMapa(source) && source.nodo.kind !== 'label');
     this.addRule('connection.create', ({ source, target }: { source: unknown; target: unknown }) =>
-      this.modelo.links.length < MAP_LINKS && puedeEnlazar(source, target));
+      this.modelo.links.length < MAP_LINKS && puedeEnlazar(source, target)
+      && this.recordar(`${(source as Figura).id}>${(target as Figura).id}`, () => this.cabida.cabe({
+        links: [...this.modelo.links, { id: newMapItemId('link'), kind: 'flow', from: idDelMapa((source as Figura).id), to: idDelMapa((target as Figura).id) }],
+      })));
     this.addRule('connection.reconnect', () => false);
+  }
+
+  private recordar(clave: string, calcular: () => boolean): boolean {
+    let si = this.cabidas.get(clave);
+    if (si === undefined) this.cabidas.set(clave, (si = calcular()));
+    return si;
   }
 }
 

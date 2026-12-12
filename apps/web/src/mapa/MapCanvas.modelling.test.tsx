@@ -75,6 +75,7 @@ beforeEach(() => {
   root = createRoot(container);
 });
 afterEach(async () => {
+  vi.restoreAllMocks();
   await act(async () => root.unmount());
   container.remove();
   setLocale('en');
@@ -568,6 +569,177 @@ describe('names in place (#808, RM-02 § 2.2)', () => {
   });
 });
 
+/** The undo stack's position (`CommandStack._stackIdx`). */
+const posicion = (pila: CommandStack): number => (pila as unknown as { _stackIdx: number })._stackIdx;
+
+/** Uncaught errors and `console.error` calls from now on (the array fills as they come). */
+function vigilarErrores(): string[] {
+  const errores: string[] = [];
+  window.addEventListener('error', (e) => { errores.push(String(e.error ?? e.message)); });
+  vi.spyOn(console, 'error').mockImplementation((...args: unknown[]) => { errores.push(args.map(String).join(' ')); });
+  return errores;
+}
+
+const LIMITE = 2 * 1024 * 1024;
+const LIMITE_ID = 'map-l1m1t0000001';
+/** A map whose file is exactly 2 MiB written compactly: a group with two linked boxes and an unknown field padding it. */
+function documentoAlLimite(): ProjectDocument {
+  const base = {
+    formatVersion: 1, id: LIMITE_ID, name: 'Limit', revision: 1,
+    nodes: [
+      { id: 'node-gr0up0000001', kind: 'group', x: 0, y: 0, width: 600, height: 300 },
+      { id: 'node-n1ne00000001', kind: 'process', name: 'Nine', parent: 'node-gr0up0000001', x: 40, y: 40, width: 160, height: 60 },
+      { id: 'node-t3n000000001', kind: 'process', name: 'Ten', parent: 'node-gr0up0000001', x: 400, y: 40, width: 160, height: 60 },
+    ],
+    links: [{ id: 'link-n1n3t3n00001', kind: 'flow', from: 'node-n1ne00000001', to: 'node-t3n000000001' }],
+  };
+  let relleno = LIMITE - 600;
+  let texto = '';
+  for (;;) {
+    texto = JSON.stringify({ ...base, pad: 'x'.repeat(relleno) });
+    if (texto.length === LIMITE) break;
+    relleno += LIMITE - texto.length;
+  }
+  const leido = readMap(LIMITE_ID, texto);
+  if (!('map' in leido)) throw new Error(leido.problem);
+  return { ...hotelWithMapsDocument(), maps: [leido.map] };
+}
+
+describe('focus after palette and context pad actions (#808 QA)', () => {
+  const svgActivo = (m: Montado): boolean => document.activeElement === m.svg;
+  const tick = (): Promise<void> => act(async () => { await Promise.resolve(); });
+  const enFoco = async (key: string, extra: KeyboardEventInit = {}): Promise<void> => {
+    await act(async () => { document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...extra })); });
+  };
+  const cmdZ = { ctrlKey: true, metaKey: true };
+
+  it('a keyboard create from the palette leaves the focus on the canvas: Delete removes the new box, ⌘Z brings it back', async () => {
+    const m = await montar(hotelWithMapsDocument(), HOTEL_MAP_ID);
+    const boton = container.querySelector<HTMLButtonElement>('.djs-palette button.lila-mapa-process')!;
+    boton.focus();
+    await act(async () => { boton.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 0 })); });
+    await tick();
+    expect(svgActivo(m)).toBe(true);
+    const n = (m.actual().nodes.length);
+    await enFoco('Delete');
+    expect(m.actual().nodes.length).toBe(n - 1);
+    await enFoco('z', cmdZ);
+    expect(m.actual().nodes.length).toBe(n);
+  });
+
+  it('a palette drag gives the canvas the focus; ⌘Z undoes the drop', async () => {
+    const m = await montar(hotelWithMapsDocument(), HOTEL_MAP_ID);
+    const boton = container.querySelector<HTMLButtonElement>('.djs-palette button.lila-mapa-group')!;
+    boton.focus();
+    await act(async () => { boton.dispatchEvent(new Event('dragstart', { bubbles: true, cancelable: true })); });
+    await tick();
+    expect(svgActivo(m)).toBe(true);
+    await un(() => m.handle.diagrama()!.get<{ cancel(): void }>('dragging').cancel());
+    await soltarNodo(m, 'group', { x: 200, y: 680 });
+    expect(m.cambios).toHaveLength(1);
+    await enFoco('z', cmdZ);
+    expect(m.pila.canUndo()).toBe(false);
+  });
+
+  it('after the context pad ▲ and Delete the canvas has the focus and ⌘Z undoes each', async () => {
+    const m = await montar(hotelWithMapsDocument(), HOTEL_MAP_ID);
+    for (const clase of ['lila-mapa-al-frente', 'lila-mapa-borrar']) {
+      await un(() => m.seleccion.select(m.el('node-ch3ck1n00001') as never));
+      const boton = container.querySelector<HTMLButtonElement>(`.djs-context-pad button.${clase}`)!;
+      boton.focus();
+      await act(async () => { boton.click(); });
+      await tick();
+      expect(svgActivo(m), clase).toBe(true);
+      expect(m.pila.canUndo(), clase).toBe(true);
+      await enFoco('z', cmdZ);
+      expect(m.pila.canUndo(), clase).toBe(false);
+    }
+  });
+
+  it('a label from the palette keeps the focus in its name editor', async () => {
+    const m = await montar(hotelWithMapsDocument(), HOTEL_MAP_ID);
+    const boton = container.querySelector<HTMLButtonElement>('.djs-palette button.lila-mapa-label')!;
+    await act(async () => { boton.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 0 })); });
+    await tick();
+    // jsdom cannot focus a contenteditable; what matters is that the canvas did not take it from the editor.
+    expect(m.handle.diagrama()!.get<{ isActive(): boolean }>('directEditing').isActive()).toBe(true);
+    expect(svgActivo(m)).toBe(false);
+  });
+});
+
+describe('at the 2 MiB limit (#808 QA, RM-02 § 2.1)', () => {
+  it('the fixture is exactly 2 MiB and one more digit does not fit', () => {
+    const mapa = documentoAlLimite().maps![0]!;
+    expect(new TextEncoder().encode(serializeMap(mapa)).length).toBe(LIMITE);
+    expect(() => serializeMap({ ...mapa, nodes: mapa.nodes.map((n, i) => (i === 1 ? { ...(n as MapNode), width: 1160 } : n)) })).toThrow(/LILA-MAP-LIMIT|2097152/);
+  });
+
+  it('create (drag and keyboard, box and label), link, resize, move and bend are refused before they run: nothing written, nothing on the stack, no error', async () => {
+    const errores = vigilarErrores();
+    const doc = documentoAlLimite();
+    const m = await montar(doc, LIMITE_ID);
+    const dragging = m.handle.diagrama()!.get<{ setOptions(o: object): void; hover(e: object): void; move(e: object): void; end(): void; cancel(): void }>('dragging');
+    const create = m.handle.diagrama()!.get<{ start(e: object, shape: unknown): void }>('create');
+    const evento = (x: number, y: number) => ({ x, y, clientX: x, clientY: y, button: 0, type: 'mousemove', preventDefault() {}, stopPropagation() {} });
+    dragging.setOptions({ manual: true });
+    for (const kind of ['process', 'group', 'label'] as const) {
+      await un(() => {
+        create.start(evento(900, 600), m.paleta.figura(kind));
+        dragging.hover({ element: raiz(m), gfx: m.svg });
+        dragging.move(evento(900, 600));
+        dragging.move(evento(910, 610));
+        dragging.end();
+      });
+      expect(container.querySelector('.djs-direct-editing-content'), kind).toBeNull();
+      expect(m.reglas.allowed('shape.create', { shape: m.paleta.figura(kind), target: raiz(m), position: { x: 900, y: 600 } }), kind).toBe(false);
+      await act(async () => { container.querySelector<HTMLButtonElement>(`.djs-palette button.lila-mapa-${kind}`)!.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 0 })); });
+    }
+    expect(await enlazar(m, 'node-t3n000000001', 'node-n1ne00000001')).toBe(false);
+    const contexto: Record<string, unknown> = { shape: m.el('node-n1ne00000001'), direction: 'e' };
+    await un(() => { m.eventos.fire('resize.start', { context: contexto }); m.eventos.fire('resize.move', { context: contexto, dx: 1000, dy: 0 }); m.eventos.fire('resize.end', { context: contexto }); });
+    await un(() => m.modeling.resizeShape(m.el('node-n1ne00000001'), { x: 40, y: 40, width: 1160, height: 60 }));
+    await soltar(m, ['node-n1ne00000001'], { x: 1000, y: 0 });
+    const enlace = m.el('link-n1n3t3n00001');
+    await un(() => m.modeling.updateWaypoints(enlace, [enlace.waypoints![0]!, { x: 300, y: 200 }, enlace.waypoints!.at(-1)!]));
+    expect(m.cambios).toEqual([]);
+    expect(m.pila.canUndo()).toBe(false);
+    expect(errores).toEqual([]);
+    // What keeps the same length still fits: a move by +10 (40 → 50).
+    expect(await soltar(m, ['node-n1ne00000001'], { x: 10, y: 0 })).toBe(true);
+    expect(nodoDe(m.actual(), 'node-n1ne00000001').x).toBe(50);
+    expect(new TextEncoder().encode(serializeMap(m.actual())).length).toBe(LIMITE);
+  });
+});
+
+describe('bend points never leave the link undrawn (#808 QA, RM-02 § 8.2)', () => {
+  it('a bend on Check-out\'s centre is refused; a bend where it already is writes nothing', async () => {
+    const doc = hotelWithMapsDocument();
+    const m = await montar(doc, HOTEL_MAP_ID);
+    const enlace = m.el('link-1n2out000001');
+    const [s, e] = [enlace.waypoints![0]!, enlace.waypoints!.at(-1)!];
+    await un(() => m.modeling.updateWaypoints(enlace, [s, { x: 400.4, y: 269.8 }, e]));
+    expect(m.cambios).toEqual([]);
+    expect(m.pila.canUndo()).toBe(false);
+    await un(() => m.modeling.updateWaypoints(enlace, [s, e]));
+    expect(m.pila.canUndo()).toBe(false);
+    await un(() => m.modeling.updateWaypoints(enlace, [s, { x: 280, y: 230 }, e]));
+    expect(m.cambios).toHaveLength(1);
+    const w = enlace.waypoints!;
+    await un(() => m.modeling.updateWaypoints(enlace, [w[0]!, { x: 280.2, y: 229.6 }, w[2]!]));
+    expect(m.cambios).toHaveLength(1);
+    concuerda(m, doc);
+  });
+
+  it('the palette Link tool raises no error', async () => {
+    const errores = vigilarErrores();
+    const m = await montar(hotelWithMapsDocument(), HOTEL_MAP_ID);
+    const boton = container.querySelector<HTMLButtonElement>('.djs-palette button.lila-mapa-enlace')!;
+    await act(async () => { boton.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 })); });
+    await un(() => m.handle.diagrama()!.get<{ cancel(): void }>('dragging').cancel());
+    expect(errores).toEqual([]);
+  });
+});
+
 describe('ids variant (#762)', () => {
   it('a node created in map `constructor` is appended after `constructor`; "__proto__" and "10" still follow links', async () => {
     const doc = hotelWithMapsDocument('ids');
@@ -601,12 +773,14 @@ function azar(semilla: number): () => number {
 const clave = (w: MapWarning): string => `${w.code} ${w.node ?? ''} ${w.link ?? ''} ${w.parent ?? ''}`;
 
 describe('random gesture sequences (#808): every state reads back clean and adds no lint warning', () => {
-  it('300 sequences of 10 gestures over Hotel, Broken references and Constructor', async () => {
+  it('300 sequences of 10 gestures over Hotel, Broken references, Constructor and a map at the 2 MiB limit', async () => {
     const r = azar(808);
     const pick = <T,>(xs: readonly T[]): T => xs[Math.floor(r() * xs.length)]!;
     const fuentes: [ProjectDocument, string][] = [
       [hotelWithMapsDocument(), HOTEL_MAP_ID], [hotelWithMapsDocument('broken'), BROKEN_ID], [hotelWithMapsDocument('ids'), 'constructor'],
+      [documentoAlLimite(), LIMITE_ID],
     ];
+    const errores = vigilarErrores();
     let m: Montado | undefined;
     const efectivos = new Map<string, number>();
     for (let secuencia = 0; secuencia < 300; secuencia++) {
@@ -620,6 +794,7 @@ describe('random gesture sequences (#808): every state reads back clean and adds
       mm.cambios.push(leido);
       const handle = mm.pila;
       const antes = new Set(lintMaps(conMapa(doc, leido)).filter((w) => w.map === id).map(clave));
+      let previas = antes;
       const figuras = (): Elemento[] => (mm.registro.getAll() as unknown as Elemento[]).filter((e) => e.nodo !== undefined);
       const conexiones = (): Elemento[] => (mm.registro.getAll() as unknown as Elemento[]).filter((e) => e.waypoints !== undefined);
       const punto = (): { x: number; y: number } => ({ x: Math.round(r() * 900) - 50, y: Math.round(r() * 700) - 50 });
@@ -629,6 +804,7 @@ describe('random gesture sequences (#808): every state reads back clean and adds
         const fs = figuras();
         const cs = conexiones();
         const n0 = mm.cambios.length;
+        const i0 = posicion(handle);
         if (gesto === 'crear') await soltarNodo(mm, pick(['group', 'process'] as const), punto(), r() < 0.5 && fs.length > 0 ? pick(fs) : undefined);
         else if (gesto === 'mover' && fs.length > 0) await soltar(mm, [idNodo(pick(fs))], { x: Math.round(r() * 200) - 100, y: Math.round(r() * 200) - 100 });
         else if (gesto === 'anidar' && fs.length > 0) { const f = pick(fs); const c = punto(); await soltar(mm, [idNodo(f)], { x: c.x - f.x, y: c.y - f.y }, grupoOraiz(), c); }
@@ -652,14 +828,21 @@ describe('random gesture sequences (#808): every state reads back clean and adds
         else if (gesto === 'rehacer' && handle.canRedo()) await un(() => handle.redo());
 
         if (mm.cambios.length > n0) efectivos.set(gesto, (efectivos.get(gesto) ?? 0) + 1);
+        // No uncaught error; the stack moves exactly when the map changes (no empty command).
+        expect(errores.splice(0), `${secuencia}/${paso} ${gesto}`).toEqual([]);
+        expect(posicion(handle) !== i0, `${secuencia}/${paso} ${gesto}: stack moved without a change, or a change off the stack`).toBe(mm.cambios.length > n0);
         const mapa = mm.actual();
         const leidoDeNuevo = readMap(mapa.id, serializeMap(mapa));
         expect('map' in leidoDeNuevo, `${secuencia}/${paso} ${gesto}: ${'problem' in leidoDeNuevo ? leidoDeNuevo.problem : ''}`).toBe(true);
         const geometria = mapGeometry(mapa);
-        const nuevos = lintMaps(conMapa(doc, mapa)).filter((w) => w.map === id && !antes.has(clave(w)))
+        const ahora = lintMaps(conMapa(doc, mapa)).filter((w) => w.map === id);
+        const nuevos = ahora.filter((w) => !antes.has(clave(w)))
           // A link left with nothing to draw by a move is a display state (§ 8.2), never an end gone.
           .filter((w) => !(w.code === 'W-MAPA-ENLACE' && geometria.links.some(({ link, path }) => link.id === w.link && 'notDrawn' in path && path.notDrawn !== 'end')));
         expect(nuevos.map(clave), `${secuencia}/${paso} ${gesto}`).toEqual([]);
+        // A gesture on a link never leaves it undrawn (§ 8.2).
+        if (gesto === 'codo') expect(ahora.map(clave).filter((w) => !previas.has(w)), `${secuencia}/${paso} codo`).toEqual([]);
+        previas = new Set(ahora.map(clave));
         concuerda(mm, doc);
       }
     }

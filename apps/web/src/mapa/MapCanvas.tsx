@@ -66,7 +66,7 @@ import ZoomScrollModule from 'diagram-js/lib/navigation/zoomscroll';
 import { getClosure } from 'diagram-js/lib/util/Elements';
 import DirectEditingModule from 'diagram-js-direct-editing';
 import {
-  mapGeometry, newMapItemId, processesOf, serializeMap, shownName,
+  linkPath, mapGeometry, newMapItemId, processesOf, serializeMap, shownName,
   type MapDocument, type MapFaultyItem, type MapGeometry, type MapLink, type MapNode, type MapPoint, type ProjectDocument,
 } from '@lila-modeler/engine/project';
 import { useLocale, useStrings } from '../i18n';
@@ -138,6 +138,7 @@ interface ModelingDeMapa {
   createShape(shape: unknown, position: MapPoint, target: unknown, hints?: unknown): unknown;
   connect(source: unknown, target: unknown, attrs?: object, hints?: unknown): unknown;
   updateWaypoints(connection: unknown, waypoints: MapPoint[], hints?: unknown): void;
+  resizeShape(shape: unknown, newBounds: Rectangulo, minBounds?: unknown, hints?: unknown): void;
   getHandlers(): Record<string, unknown>;
 }
 const ModelingBase = Modeling as unknown as { new (...args: unknown[]): ModelingDeMapa; $inject: string[] };
@@ -145,8 +146,8 @@ const ModelingBase = Modeling as unknown as { new (...args: unknown[]): Modeling
 /** What the modelling reads from the canvas component: the texts and whether a map still fits § 2.1's 2 MiB. */
 interface ConfigDelMapa extends ConfigDelModelado {
   readonly contexto: ContextoDelMapa;
-  /** Whether the map with these items (the model's where absent) still serialises within 2 MiB. */
-  cabe(items: Partial<ItemsDelMapa>): boolean;
+  /** Whether the map with these items (the model's where absent) and these rectangles and inner waypoints (the canvas's where absent) still serialises within 2 MiB. */
+  cabe(items: Partial<ItemsDelMapa>, lienzo?: Partial<GeometriaDelLienzo>): boolean;
 }
 
 /** `items` with `nuevo` in place of the item of its id, or appended. Linear. */
@@ -172,32 +173,56 @@ class MapModeling extends ModelingBase {
     // arrow keys), every node keeps its parent.
     let destino = target ?? undefined;
     while (esFiguraMapa(destino) && destino.nodo.kind !== 'group') destino = (destino as Figura).parent;
-    if (destino !== undefined && Object.values((getClosure(shapes as never) as unknown as { allShapes: Record<string, unknown> }).allShapes).includes(destino)) return;
+    const { allShapes, enclosedConnections } = getClosure(shapes as never) as unknown as { allShapes: Record<string, Figura>; enclosedConnections: Record<string, Conexion> };
+    if (destino !== undefined && Object.values(allShapes).includes(destino as Figura)) return;
+    // A drop where it was is no gesture: no empty command on the stack.
+    if (delta.x === 0 && delta.y === 0 && (destino === undefined || (shapes as Figura[]).every((f) => f.parent === destino))) return;
+    // Refused before it runs when the moved map would not fit in 2 MiB (§ 2.1): once per gesture.
+    const rectangulos = new Map<string, Rectangulo>();
+    for (const f of Object.values(allShapes)) rectangulos.set(idDelMapa(f.id), { x: f.x + delta.x, y: f.y + delta.y, width: f.width, height: f.height });
+    const interiores = new Map<string, readonly MapPoint[]>();
+    for (const c of Object.values(enclosedConnections)) interiores.set(idDelMapa(c.id), c.waypoints.slice(1, -1).map((p) => ({ x: p.x + delta.x, y: p.y + delta.y })));
+    let nodes = this.modelo.nodes;
+    if (destino !== undefined) {
+      const padre = esFiguraMapa(destino) ? idDelMapa(destino.id) : undefined;
+      for (const f of shapes as Figura[]) {
+        if (!esFiguraMapa(f) || f.parent === destino) continue;
+        const { parent: _antes, ...sinPadre } = f.nodo;
+        nodes = conItem(nodes, padre === undefined ? sinPadre : { ...sinPadre, parent: padre });
+      }
+    }
+    if (!this.config.cabe({ nodes }, { rectangulos, interiores })) return;
     super.moveElements(shapes, delta, destino, hints);
   }
 
-  override createShape(shape: unknown, position: MapPoint, target: unknown, hints?: unknown): unknown {
-    const f = shape as Figura;
-    const nodo = { ...f.nodo, x: position.x - f.width / 2, y: position.y - f.height / 2, width: f.width, height: f.height };
-    if (!this.config.cabe({ nodes: [...this.modelo.nodes, nodo] })) return undefined;
-    return super.createShape(shape, position, target, hints);
+  /** Refused before it runs when the resized map would not fit in 2 MiB (§ 2.1). */
+  override resizeShape(shape: unknown, newBounds: Rectangulo, minBounds?: unknown, hints?: unknown): void {
+    if (!this.config.cabe({}, { rectangulos: new Map([[idDelMapa((shape as Figura).id), newBounds]]) })) return;
+    super.resizeShape(shape, newBounds, minBounds, hints);
   }
 
   /** A new link: a fresh `link-<12>` id, `flow`, appended (`reconciliar`). */
   override connect(source: unknown, target: unknown, attrs?: object, hints?: unknown): unknown {
+    // Whether it fits in 2 MiB is the rules' (`MapRules.ts`): a command never refuses half way.
     const id = newMapItemId('link');
     const enlace: MapLink = { id, kind: 'flow', from: idDelMapa((source as Figura).id), to: idDelMapa((target as Figura).id) };
-    if (!this.config.cabe({ links: [...this.modelo.links, enlace] })) return undefined;
     return super.connect(source, target, { ...attrs, id: idDeEnlace(id), enlace }, hints);
   }
 
-  /** Bend points within § 2.1 (rounded on write); the ends are laid out again (`MapaComandos`). */
+  /**
+   * Bend points within § 2.1 (rounded on write); the ends are laid out again (`MapaComandos`).
+   * Refused when nothing changes once rounded, when § 2.4 could not draw the link through them
+   * (§ 8.2: a gesture on the link never leaves it undrawn) or when the map would pass 2 MiB.
+   */
   override updateWaypoints(connection: unknown, waypoints: MapPoint[], hints?: unknown): void {
     const interiores = waypoints.slice(1, -1);
     if (!interiores.every(puntoDentro)) return;
     const c = connection as Conexion;
-    const enlace = { ...c.enlace, waypoints: interiores.map((p) => ({ x: Math.round(p.x), y: Math.round(p.y) })) };
-    if (!this.config.cabe({ links: conItem(this.modelo.links, enlace) })) return;
+    const redondos = interiores.map((p) => ({ x: Math.round(p.x), y: Math.round(p.y) }));
+    const antes = c.waypoints.slice(1, -1);
+    if (redondos.length === antes.length && redondos.every((p, i) => p.x === antes[i]!.x && p.y === antes[i]!.y)) return;
+    if (!('points' in linkPath(c.source, c.target, redondos))) return;
+    if (!this.config.cabe({}, { interiores: new Map([[idDelMapa(c.id), redondos]]) })) return;
     super.updateWaypoints(connection, waypoints, hints);
   }
 
@@ -573,13 +598,15 @@ export function MapCanvas({ documento, mapa, canvas, tema, onCambio, ref }: MapC
   config.current ??= {
     contexto: contexto.current,
     textos: () => textos.current,
-    cabe: (items) => {
+    cabe: (items, lienzo) => {
       const e = estado.current;
       const d = diagrama.current;
       if (e === null || d === null) return true;
       const modelo = d.get<ModeloDelMapa>('mapaModelo');
+      const { rectangulos, interiores } = geometriaDelLienzo(d.get<ElementRegistry>('elementRegistry'));
+      const con = <T,>(base: ReadonlyMap<string, T>, cambios?: ReadonlyMap<string, T>): ReadonlyMap<string, T> => (cambios === undefined ? base : new Map([...base, ...cambios]));
       try {
-        serializeMap(exportMap(e.base, { ...geometriaDelLienzo(d.get<ElementRegistry>('elementRegistry')), nodes: items.nodes ?? modelo.nodes, links: items.links ?? modelo.links }));
+        serializeMap(exportMap(e.base, { rectangulos: con(rectangulos, lienzo?.rectangulos), interiores: con(interiores, lienzo?.interiores), nodes: items.nodes ?? modelo.nodes, links: items.links ?? modelo.links }));
         return true;
       } catch {
         return false;
