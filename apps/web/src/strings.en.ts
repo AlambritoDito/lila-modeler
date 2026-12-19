@@ -2440,6 +2440,9 @@ export const en = {
     arbolTruncado: 'The tree is too large to show whole: the branches marked «cut» call processes that are not shown.',
     cortado: 'cut',
     rutasTruncadas: 'Only the shortest paths are shown: there are more.',
+    /** #796: under «Used in», the map nodes that show the process (RM-02 § 6: a separate list). */
+    enMapas: 'On maps',
+    enNingunMapa: 'Not on any map',
   },
   /** The tables view (#824): the catalog as one table per type and the elements of the processes, read-only. */
   tablas: {
@@ -2567,6 +2570,8 @@ export const en = {
     boton: 'Maps',
     /** File menu (both bars): opens the same list. */
     abrirMenu: 'Open map…',
+    /** #796: the first root map (RM-02 § 1.1): top of the Maps list, the File menu and ⌘K. */
+    abrirElMapa: 'Open the map',
     vacio: 'No maps in this repository',
     /** The tab of the map on the canvas. */
     pestana: (nombre: string): string => `Map: ${nombre}`,
@@ -2652,6 +2657,21 @@ export const en = {
       otraCategoria: (valor: string): string => `Other (${valor})`,
       /** The map would pass 2 MiB (RM-02 § 2.1): the change is refused. */
       noCabe: 'The map would be larger than 2 MiB: the change was not made.',
+    },
+    /** #796: a map box whose target resolves to nothing, activated: a notice, no navigation. */
+    destinoAusente: {
+      proceso: (id: string): string => `This box opens the process ${id}, which is not in this repository.`,
+      mapa: (id: string): string => `This box opens the map ${id}, which is not in this repository.`,
+    },
+    /** #796: the map as a list beside the canvas (RM-02 § 11). */
+    indice: {
+      titulo: 'Outline',
+      categorias: { management: 'management', core: 'core', support: 'support' },
+      marcador: 'placeholder',
+      mapa: 'map',
+      procesoAusente: (id: string): string => `missing process ${id}`,
+      mapaAusente: (id: string): string => `missing map ${id}`,
+      enlaces: 'Links',
     },
   },
 } as const;

@@ -29,7 +29,7 @@ export function PestanasProcesos(props: {
   /** Label of the single tab of a one-process project: the model's file name, as before. */
   archivo: string;
   deshabilitado: boolean;
-  /** Where a call activity came from (#461): shows a «Back to …» crumb. */
+  /** The name of where «Back to …» goes (#461; #796: the top of the trail of maps and processes); `null`, no crumb. */
   origen: string | null;
   onVolver: () => void;
   onCambiar: (indice: number) => void;
@@ -43,6 +43,8 @@ export function PestanasProcesos(props: {
   /** #791: the map on the canvas; `null` while the process `activo` is. */
   mapa?: { readonly id: string; readonly name: string } | null;
   onMapa?: (id: string) => void;
+  /** #796: «Open the map», at the top of the Maps list. */
+  onAbrirElMapa?: () => void;
   /** #791: a new value opens the Maps list (File → Open map…). */
   pedirMapas?: number;
   /** #793: «New map…», and «Rename…»/«Delete…» on the map tab (`MapsMenu`). */
@@ -84,7 +86,7 @@ export function PestanasProcesos(props: {
   return (
     <nav id={props.idRegion} className="diagramas">
       {props.mapas !== undefined && (
-        <MapsMenu mapas={props.mapas} mapa={mapa} deshabilitado={props.deshabilitado} onMapa={props.onMapa} pedirMapas={props.pedirMapas}
+        <MapsMenu mapas={props.mapas} mapa={mapa} deshabilitado={props.deshabilitado} onMapa={props.onMapa} onAbrirElMapa={props.onAbrirElMapa} pedirMapas={props.pedirMapas}
           onNuevo={props.onNuevoMapa} onRenombrar={props.onRenombrarMapa} onBorrar={props.onBorrarMapa} usos={props.usosDeMapa} />
       )}
       {props.origen !== null && (

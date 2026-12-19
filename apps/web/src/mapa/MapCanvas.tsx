@@ -27,9 +27,10 @@
  *   component unmounts), and when the map changes under it (a process delete detaching its nodes).
  *   A change of the map's own fields only (a rename, the revision a save gives it) keeps it.
  * - **Keys:** Delete / Backspace delete the selection; F2 edits the selected node's name; Enter
- *   edits a label's, a group's or an untargeted process's (on a targeted one it is #796's: nothing
- *   yet); double-click edits any node's (on a targeted process #796 rebinds it to opening it).
- *   While editing, Enter commits and Esc cancels. ⌘A selects every node.
+ *   edits a label's, a group's or an untargeted process's; double-click edits any node's but a
+ *   targeted process's. On a targeted process box Enter and double-click **activate** it (#796,
+ *   RM-02 § 5: `onActivar`, never while a name is being edited). While editing, Enter commits and
+ *   Esc cancels. ⌘A selects every node.
  * - **Rounding** (§ 2.2): a command that leaves a fraction anywhere rounds the whole map in the
  *   same command.
  */
@@ -149,7 +150,12 @@ interface ConfigDelMapa extends ConfigDelModelado {
   readonly contexto: ContextoDelMapa;
   /** Whether the map with these items (the model's where absent) and these rectangles and inner waypoints (the canvas's where absent) still serialises within 2 MiB. */
   cabe(items: Partial<ItemsDelMapa>, lienzo?: Partial<GeometriaDelLienzo>): boolean;
+  /** #796: a targeted process box activated (double-click, Enter). */
+  activar?(nodo: MapNode): void;
 }
+
+/** #796: a process box with a target, which Enter and double-click activate instead of editing its name. */
+const conDestino = (nodo: MapNode): boolean => nodo.kind === 'process' && nodo.target !== undefined;
 
 /** `items` with `nuevo` in place of the item of its id, or appended. Linear. */
 function conItem<T extends { readonly id: string }>(items: readonly (T | MapFaultyItem)[], nuevo: T): (T | MapFaultyItem)[] {
@@ -387,10 +393,10 @@ const sinModificadores = (evento: KeyboardEvent): boolean => !evento.ctrlKey && 
  * every node; F2 and Enter edit a name.
  */
 class MapaComandos extends CommandInterceptor {
-  static override $inject = ['eventBus', 'commandStack', 'elementRegistry', 'keyboard', 'selection', 'modeling', 'mapaModelo', 'directEditing'];
+  static override $inject = ['eventBus', 'commandStack', 'elementRegistry', 'keyboard', 'selection', 'modeling', 'mapaModelo', 'directEditing', 'config.mapa'];
 
   constructor(eventBus: EventBus, commandStack: CommandStack, registro: ElementRegistry, keyboard: Keyboard, selection: Selection,
-    modeling: Modeling, modelo: ModeloDelMapa, edicion: { activate(el: unknown): boolean }) {
+    modeling: Modeling, modelo: ModeloDelMapa, edicion: { activate(el: unknown): boolean; isActive(): boolean }, config: ConfigDelMapa) {
     super(eventBus);
     this.preExecute(['shape.move', 'connection.move'], (evento: { context: { shape?: unknown; connection?: unknown; newParent?: unknown; newParentIndex?: number } }) => {
       const c = evento.context;
@@ -432,8 +438,8 @@ class MapaComandos extends CommandInterceptor {
       if (tecla.defaultPrevented || !sinModificadores(tecla) || (tecla.key !== 'F2' && tecla.key !== 'Enter')) return undefined;
       const [unico, ...otros] = selection.get() as unknown[];
       if (!esFiguraMapa(unico) || otros.length > 0) return undefined;
-      // Enter on a node with a target opens it (#796); until then it does nothing.
-      if (tecla.key === 'Enter' && unico.nodo.kind === 'process' && unico.nodo.target !== undefined) return true;
+      // Enter on a node with a target opens it (#796); F2 still edits its name.
+      if (tecla.key === 'Enter' && conDestino(unico.nodo)) { if (!edicion.isActive()) config.activar?.(unico.nodo); return true; }
       edicion.activate(unico);
       return true;
     });
@@ -464,7 +470,13 @@ class EdicionDeNombres {
     private readonly config: ConfigDelMapa,
   ) {
     edicion.registerProvider(this);
-    eventBus.on('element.dblclick', (evento: { element: unknown }) => { if (esFiguraMapa(evento.element)) edicion.activate(evento.element); });
+    // #796: a double-click on a targeted process box opens what it targets; on any other node it edits the name.
+    eventBus.on('element.dblclick', (evento: { element: unknown }) => {
+      const el = evento.element;
+      if (!esFiguraMapa(el)) return;
+      if (!conDestino(el.nodo)) edicion.activate(el);
+      else if (!edicion.isActive()) config.activar?.(el.nodo);
+    });
     eventBus.on(['canvas.viewbox.changing', 'drag.init', 'element.mousedown'], () => { if (edicion.isActive()) edicion.complete(); });
   }
 
@@ -571,7 +583,26 @@ export interface MapCanvasProps {
   onCambio(mapa: MapDocument): void;
   /** #795: the map ids of the selected nodes and links, on every change of the selection. */
   onSeleccion?: ((ids: readonly string[]) => void) | undefined;
+  /** #796: a process box with a target activated (double-click, or Enter on the one selected node). */
+  onActivar?: ((nodo: MapNode) => void) | undefined;
+  /**
+   * #796: what the shell asks of this canvas once it has drawn the map: select the node `nodo`
+   * («On maps»), give the canvas the keyboard focus (a keyboard navigation landed here). Applied
+   * after every load of this component, however often it mounts (StrictMode), and again for each
+   * new request object.
+   */
+  pedido?: { readonly nodo?: string; readonly enfocar?: boolean } | undefined;
   ref?: Ref<MapCanvasHandle>;
+}
+
+/** Selects the drawn node or link `id` on `d` and scrolls it into view; `false` when it is not drawn. */
+function seleccionarEn(d: Diagram | null, id: string): boolean {
+  const registro = d?.get<ElementRegistry>('elementRegistry');
+  const el = registro?.get(idDeNodo(id)) ?? registro?.get(idDeEnlace(id));
+  if (d === null || d === undefined || (!esFiguraMapa(el) && !esConexionMapa(el))) return false;
+  d.get<Selection>('selection').select(el as never);
+  try { d.get<Canvas>('canvas').scrollToElement(el as never); } catch { /* a canvas without a size (hidden, jsdom) does not scroll */ }
+  return true;
 }
 
 /** A design token resolved to a colour right now (`--diagram-fill`…). */
@@ -597,7 +628,7 @@ interface Estado {
 const ZOOM_MIN = 0.2;
 const ZOOM_MAX = 4;
 
-export function MapCanvas({ documento, mapa, canvas, tema, onCambio, onSeleccion, ref }: MapCanvasProps): React.JSX.Element {
+export function MapCanvas({ documento, mapa, canvas, tema, onCambio, onSeleccion, onActivar, pedido, ref }: MapCanvasProps): React.JSX.Element {
   const S = useStrings();
   const locale = useLocale();
   const contenedor = useRef<HTMLDivElement>(null);
@@ -611,6 +642,7 @@ export function MapCanvas({ documento, mapa, canvas, tema, onCambio, onSeleccion
   config.current ??= {
     contexto: contexto.current,
     textos: () => textos.current,
+    activar: (nodo) => alActivar.current?.(nodo),
     cabe: (items, lienzo) => {
       const e = estado.current;
       const d = diagrama.current;
@@ -630,6 +662,8 @@ export function MapCanvas({ documento, mapa, canvas, tema, onCambio, onSeleccion
   alCambiar.current = onCambio;
   const alSeleccionar = useRef(onSeleccion);
   alSeleccionar.current = onSeleccion;
+  const alActivar = useRef(onActivar);
+  alActivar.current = onActivar;
   const inicial = useRef(mapa);
 
   useImperativeHandle(ref, () => ({
@@ -650,15 +684,7 @@ export function MapCanvas({ documento, mapa, canvas, tema, onCambio, onSeleccion
       d.get<CommandStack>('commandStack').execute('mapa.nodo', { figura, nodo: nuevo });
       return true;
     },
-    seleccionar: (id) => {
-      const d = diagrama.current;
-      const registro = d?.get<ElementRegistry>('elementRegistry');
-      const el = registro?.get(idDeNodo(id)) ?? registro?.get(idDeEnlace(id));
-      if (d === null || d === undefined || (!esFiguraMapa(el) && !esConexionMapa(el))) return false;
-      d.get<Selection>('selection').select(el as never);
-      try { d.get<Canvas>('canvas').scrollToElement(el as never); } catch { /* a canvas without a size (hidden, jsdom) does not scroll */ }
-      return true;
-    },
+    seleccionar: (id) => seleccionarEn(diagrama.current, id),
     diagrama: () => diagrama.current,
   }), []);
 
@@ -714,6 +740,15 @@ export function MapCanvas({ documento, mapa, canvas, tema, onCambio, onSeleccion
       estado.current = null;
     };
   }, []);
+
+  // #796: after the load above (declared after it, so it runs after it on every mount, StrictMode's
+  // second one included) and for every new request.
+  useEffect(() => {
+    const d = diagrama.current;
+    if (pedido === undefined || d === null) return;
+    if (pedido.nodo !== undefined) seleccionarEn(d, pedido.nodo);
+    if (pedido.enfocar === true) d.get<Canvas>('canvas').focus();
+  }, [pedido]);
 
   // The map from the shell: what this canvas handed up is ignored; the same nodes and links under
   // other map fields (a rename, a save's revision) are adopted as the clean state; anything else is

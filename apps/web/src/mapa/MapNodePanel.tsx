@@ -19,8 +19,8 @@
  */
 import { useMemo, useRef, useState } from 'react';
 import {
-  lintMaps, MAP_PALETTE, mapGeometry, mapIndex, processesOf, resolveMapTarget,
-  type MapColorToken, type MapDocument, type MapIndex, type MapNode, type MapTarget, type MapWarning, type ProcessDocument, type ProjectDocument,
+  lintMaps, MAP_PALETTE, mapGeometry, mapIndex, processesOf, resolveMapTarget, shownName,
+  type MapColorToken, type MapDocument, type MapIndex, type MapNode, type MapTarget, type MapUse, type MapWarning, type ProcessDocument, type ProjectDocument,
 } from '@lila-modeler/engine/project';
 import { COLORES } from '../colores';
 import { useLocale, useStrings } from '../i18n';
@@ -44,7 +44,25 @@ function derivados(documento: ProjectDocument): Derivados {
   if (d === undefined) { d = {}; cache.set(documento, d); }
   return d;
 }
-const indiceDe = (doc: ProjectDocument): MapIndex => (derivados(doc).indice ??= mapIndex(doc));
+/** `mapIndex(doc)` once per document object (#796 reuses it: the outline, «On maps», «Open the map»). */
+export const indiceDe = (doc: ProjectDocument): MapIndex => (derivados(doc).indice ??= mapIndex(doc));
+
+/**
+ * #793: map uses as the confirmations and «On maps» (#796) list them: `<map name> › <node shown
+ * name>` (RM-02 § 2.2), in the order given; the bare node id when its map or node is not drawn.
+ */
+export function etiquetasDeUsos(doc: ProjectDocument, usos: readonly MapUse[]): string[] {
+  const mapas = new Map((doc.maps ?? []).map((m) => [m.id, m]));
+  const nodos = new Map<string, ReturnType<typeof mapGeometry>['nodes']>();
+  return usos.map((uso) => {
+    const mapa = mapas.get(uso.map);
+    if (mapa === undefined) return uso.node;
+    let deMapa = nodos.get(mapa.id);
+    if (deMapa === undefined) { deMapa = mapGeometry(mapa).nodes; nodos.set(mapa.id, deMapa); }
+    const nodo = deMapa.get(uso.node);
+    return `${mapa.name} › ${nodo === undefined ? uso.node : shownName(doc, nodo).name}`;
+  });
+}
 const procesosDe = (doc: ProjectDocument): readonly ProcessDocument[] => (derivados(doc).procesos ??= processesOf(doc));
 const mapasDe = (doc: ProjectDocument): readonly MapDocument[] => (derivados(doc).mapas ??= mapasEnOrden(doc.maps));
 function avisosDe(doc: ProjectDocument, locale: 'en' | 'es'): readonly MapWarning[] {
