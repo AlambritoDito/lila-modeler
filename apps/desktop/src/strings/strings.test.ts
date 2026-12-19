@@ -102,6 +102,8 @@ describe('LILA-213 · the two desktop catalogs are the same catalog in two langu
       texto: 'Leer como texto…',
       arbolProcesos: 'Árbol de procesos…',
       deshacerCatalogo: 'Deshacer el último cambio del catálogo',
+      // #797: new.
+      abrirElMapa: 'Abrir el mapa',
       necesitaProyecto: 'Requiere un proyecto: guarda primero este diagrama como proyecto.',
       // #451: the diagram export entries are new too.
       exportarSvg: 'Exportar diagrama como SVG…',

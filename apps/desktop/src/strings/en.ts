@@ -48,6 +48,8 @@ export const en = {
     texto: 'Read as text…',
     arbolProcesos: 'Process tree…',
     deshacerCatalogo: 'Undo last catalog change',
+    /** #797: shows the repository's first map (RM-02 § 1.1); same text as the web catalog's. */
+    abrirElMapa: 'Open the map',
     /** The tooltip of those entries on a loose diagram, which has no catalog. */
     necesitaProyecto: 'Needs a project: save this diagram as a project first.',
     /** Diagram export (#451): the image of the canvas, not the project. Print is ⌘P. */
