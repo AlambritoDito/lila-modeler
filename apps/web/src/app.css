@@ -2582,8 +2582,10 @@ button.gcal-uso-fila:hover {
   align-self: flex-start;
 }
 
-/* Mantener montado el modelador conserva undo/selección entre modos. */
-.zona-modelo { grid-area: lienzo; position: relative; min-width: 0; min-height: 0; }
+/* Mantener montado el modelador conserva undo/selección entre modos. Its own stacking context
+   (#863, as `.barra` got in #650): the diagram-js layers inside — minimap 175, context pad 100,
+   popups 200 — stay in here instead of covering the Maps list and the File menu that drop over it. */
+.zona-modelo { grid-area: lienzo; position: relative; min-width: 0; min-height: 0; z-index: 0; }
 .zona-modelo > .lienzo { width: 100%; height: 100%; }
 /* #791: a map on the canvas hides the BPMN canvas and its tools — kept mounted, so its undo
    history stays — and takes the whole area. */

@@ -271,6 +271,14 @@ it('hidden regions collapse with child selectors, and their dividers stay over t
   expect(bloque('.app.sin-izquierda > .divisor-izquierdo')).toContain('margin-right: -6px');
 });
 
+it('the canvas area is its own stacking context, so the diagram-js layers stay under the menus (#863)', () => {
+  // jsdom does not paint, so the overlap itself is checked over CDP (PR of #863). Without a
+  // z-index the minimap (175) and the context pad (100) compete with the page's menus and win.
+  const zona = bloqueDeLinea('.zona-modelo');
+  expect(zona).toContain('position: relative');
+  expect(zona).toMatch(/z-index: 0;/);
+});
+
 it('the left column divider sits on the right edge of the palette, under the menus (#406)', () => {
   const divisor = bloqueDeLinea('.divisor-izquierdo');
   expect(divisor).toContain('grid-area: paleta');
