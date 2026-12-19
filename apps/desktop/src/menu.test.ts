@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { MenuItemConstructorOptions } from 'electron';
 import { menuTemplate, teclaDeVentanaHija } from './menu.js';
+import type { MenuState } from './bridge.js';
 import { desktopStrings } from './strings/index.js';
 import type { DesktopLocale } from './locale.js';
 // The one shortcut map (#413). `menu.ts` cannot import it (`rootDir: src`); vitest can, so the
@@ -99,6 +100,8 @@ describe.each(IDIOMAS)('menuTemplate (%s)', (locale) => {
       S.texto,
       S.arbolProcesos,
       S.deshacerCatalogo,
+      // #797: the in-window «Open the map» of #796.
+      S.abrirElMapa,
       S.exportarSvg,
       S.exportarPng,
       S.exportarPdf,
@@ -131,8 +134,8 @@ describe.each(IDIOMAS)('menuTemplate (%s)', (locale) => {
 
   it('the catalog entries send their action and follow the state the renderer reports (#742, #824, #826)', () => {
     const send = vi.fn();
-    const entradas = (estado?: { catalog: boolean; loose: boolean; undoCatalog: boolean }) => {
-      const archivo = flat(menuTemplate([], 'darwin', send, desktopStrings(locale), estado === undefined ? {} : { estado }));
+    const entradas = (estado?: Omit<MenuState, 'map' | 'maps'>) => {
+      const archivo = flat(menuTemplate([], 'darwin', send, desktopStrings(locale), estado === undefined ? {} : { estado: { ...estado, map: false, maps: false } }));
       return [S.catalogo, S.raci, S.tablas, S.texto, S.arbolProcesos, S.deshacerCatalogo].map((label) => archivo.find((i) => i.label === label)!);
     };
     const enviado = (item: MenuItemConstructorOptions): unknown => { (item.click as () => void)(); return send.mock.calls.at(-1)?.[0]; };
@@ -364,5 +367,58 @@ describe('teclaDeVentanaHija · ⌘W / ⌘Q in the About and detached windows', 
     expect(teclaDeVentanaHija(tecla('w', { control: true }), 'win32')).toBe('cerrar');
     expect(teclaDeVentanaHija(tecla('q', { control: true }), 'linux')).toBeNull();
     expect(teclaDeVentanaHija(tecla('w', { meta: true }), 'win32')).toBeNull();
+  });
+});
+
+/**
+ * #797 (RM-02 § 15.2 item 12): the native menu knows when a map is on the canvas. With a process
+ * shown the template's `enabled` flags are those of `origin/lote/a1-v2` before #797 (snapshot taken
+ * there), the new «Open the map» entry aside.
+ */
+describe.each(IDIOMAS)('menuTemplate · a map on the canvas (#797, %s)', (locale) => {
+  const S = desktopStrings(locale).menu;
+  const estado = (cambio: Partial<MenuState> = {}): MenuState => ({ catalog: true, loose: false, undoCatalog: false, map: false, maps: true, ...cambio });
+  const items = (e?: MenuState, platform: NodeJS.Platform = 'darwin') =>
+    flat(menuTemplate(recents, platform, vi.fn(), desktopStrings(locale), e === undefined ? {} : { estado: e }));
+  const banderas = (platform: NodeJS.Platform, e?: MenuState) =>
+    items(e, platform).filter((i) => i.label !== 'Open the map').map((i) => `${i.label ?? i.role ?? i.type}: ${String(i.enabled)}`);
+  const enabled = (e: MenuState, label: string): boolean | undefined => items(e).find((i) => i.label === label)!.enabled;
+
+  it.runIf(locale === 'en')('with a process shown the enabled flags are exactly those before #797', () => {
+    for (const platform of ['darwin', 'win32'] as const) {
+      expect(banderas(platform)).toMatchSnapshot(`${platform} · nothing reported`);
+      for (const maps of [false, true]) {
+        expect(banderas(platform, estado({ undoCatalog: true, maps }))).toMatchSnapshot(`${platform} · project`);
+        expect(banderas(platform, estado({ catalog: false, loose: true, maps }))).toMatchSnapshot(`${platform} · loose`);
+      }
+    }
+  });
+
+  it('with a map shown: Word, HTML, Read as text, Simulate, Results and Run off; the exports and Print on', () => {
+    const conMapa = estado({ map: true });
+    for (const label of [S.exportarDocx, S.exportarHtml, S.texto, S.modoSimular, S.modoResultados, S.ejecutar]) expect(enabled(conMapa, label), label).toBe(false);
+    for (const label of [S.exportarSvg, S.exportarPng, S.exportarPdf, S.imprimir, S.modoModelar, S.catalogo, S.raci, S.tablas, S.arbolProcesos, S.abrirElMapa]) {
+      expect(enabled(conMapa, label) ?? true, label).toBe(true);
+    }
+    // Only `enabled` changes: the actions and accelerators stay.
+    const send = vi.fn();
+    const imprimir = flat(menuTemplate([], 'darwin', send, desktopStrings(locale), { estado: conMapa })).find((i) => i.label === S.imprimir)!;
+    (imprimir.click as () => void)();
+    expect([imprimir.accelerator, send.mock.calls.at(-1)?.[0]]).toEqual(['CmdOrCtrl+P', { atajo: 'imprimir' }]);
+  });
+
+  it('Open the map sits after the catalog undo, sends abrirMapa, and is on only with maps outside a loose diagram', () => {
+    const send = vi.fn();
+    const archivo = flat(menuTemplate([], 'darwin', send, desktopStrings(locale), { estado: estado() }));
+    const i = archivo.findIndex((x) => x.label === S.abrirElMapa);
+    expect(archivo[i - 1]!.label).toBe(S.deshacerCatalogo);
+    (archivo[i]!.click as () => void)();
+    expect(send).toHaveBeenLastCalledWith('abrirMapa');
+    expect(enabled(estado(), S.abrirElMapa)).toBe(true);
+    expect(enabled(estado({ map: true }), S.abrirElMapa)).toBe(true);
+    expect(enabled(estado({ maps: false }), S.abrirElMapa)).toBe(false);
+    expect(enabled(estado({ loose: true, catalog: false }), S.abrirElMapa)).toBe(false);
+    // Nothing reported yet: off.
+    expect(items().find((x) => x.label === S.abrirElMapa)!.enabled).toBe(false);
   });
 });
