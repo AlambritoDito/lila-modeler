@@ -2598,5 +2598,18 @@ export const en = {
     mejoraTitulo: 'Upgrade this project for maps?',
     mejoraTexto: (version: string): string =>
       `Adding a map saves this project as a version 3 repository. Lila versions earlier than ${version} cannot open it after that. You are asked only once for this project.`,
+    /** #808: the accessible name of the map canvas, which can be edited. */
+    lienzo: (nombre: string): string => `Map ${nombre}`,
+    /** #808: the palette rail and the context pad of the map canvas. */
+    modelado: {
+      grupo: 'Group',
+      proceso: 'Process box',
+      etiqueta: 'Label',
+      enlace: 'Link',
+      enlazar: 'Link to another box',
+      borrar: 'Delete',
+      alFrente: 'Bring to front',
+      alFondo: 'Send to back',
+    },
   },
 } as const;

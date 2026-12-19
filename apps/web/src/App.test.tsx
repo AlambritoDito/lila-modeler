@@ -6667,7 +6667,9 @@ describe('a map on the canvas (#791)', () => {
     expect(filas).toContain(T.mapas.abrir('Back office'));
     expect(filas).toContain(T.mapas.abrir('Hotel'));
     for (const t of [T.app.modos.simular, T.app.modos.resultados, T.app.exportarSvg, T.app.exportarDocx, T.atajos.ejecutar, T.atajos.imprimir,
-      T.atajos.zoomMas, T.atajos.renombrar, T.c5.validarRutas, T.texto.abrir, 'Revisar', 'AS-IS']) expect(filas, t).not.toContain(t);
+      T.atajos.zoomMas, T.c5.validarRutas, T.texto.abrir, 'Revisar', 'AS-IS']) expect(filas, t).not.toContain(t);
+    // #808: F2 renames the selected map node in place.
+    expect(filas).toContain(T.atajos.renombrar);
     expect(filas).toContain(T.app.modos.modelar);
     await teclaPaleta('Escape');
   });

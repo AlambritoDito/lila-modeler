@@ -2491,5 +2491,16 @@ export const es: Strings = {
     mejoraTitulo: '¿Actualizar este proyecto para los mapas?',
     mejoraTexto: (version: string): string =>
       `Añadir un mapa guarda este proyecto como repositorio de versión 3. Las versiones de Lila anteriores a ${version} ya no podrán abrirlo. Solo se pregunta una vez por proyecto.`,
+    lienzo: (nombre: string): string => `Mapa ${nombre}`,
+    modelado: {
+      grupo: 'Grupo',
+      proceso: 'Caja de proceso',
+      etiqueta: 'Etiqueta',
+      enlace: 'Enlace',
+      enlazar: 'Enlazar con otra caja',
+      borrar: 'Borrar',
+      alFrente: 'Traer al frente',
+      alFondo: 'Enviar al fondo',
+    },
   },
 };
