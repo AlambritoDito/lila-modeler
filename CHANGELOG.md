@@ -16,6 +16,32 @@ All notable changes to Lila Modeler are documented here. The format follows
 - The repository contract, the project format, the roadmap, the BPMN extension and the READMEs now
   point at the three contracts. No version bump: documentation only.
 
+## [2.0.0-alpha.4] - 2026-12-18
+
+Session 5 of the ADONIS parity plan: the macroprocess map. Still on the `lote/a1-v2` branch and not
+published: 1.0.x stays the stable line.
+
+### Added
+
+- **Map format in the engine (#775, #776, #783, #778)**: the engine reads and writes `maps/`
+  (RM-02): map codec, canonical write and palette tokens; map lint and map index; `renderMapSvg`
+  and `mapOutline` draw a map without the editor; safe delete for processes and maps shown on a map
+  (`E-PROCESO-EN-USO`, `removeReferences`) in the engine, CLI and MCP.
+- **Maps in the app (#791, #793, #794, #808, #795, #796)**: open a map of the repository beside its
+  processes; create, rename and delete maps (deleting a process shown on a map turns its nodes into
+  placeholders); maps open on a diagram-js canvas with move, zoom, undo and a minimap; draw on maps
+  with a palette, links, nesting, resize, bend points, front/back and names in place; a node panel
+  with what a box opens, colour, category and the map's problems; navigate from a map to its
+  processes and sub-maps and back, with maps in «used in» and the map as a list.
+- **Export and print a map (#797)**: export and print a map; the native menu knows when a map is
+  shown.
+
+### Fixed
+
+- A new process holds its process id from creation in a version 3 project.
+- The Maps menu items (and the File menu over a selected element) can be clicked again: the canvas
+  no longer draws over them (#863).
+
 ## [2.0.0-alpha.3] - 2026-12-08
 
 Sessions 4a and 4b of the ADONIS parity plan. Still on the `lote/a1-v2` branch and not published:
