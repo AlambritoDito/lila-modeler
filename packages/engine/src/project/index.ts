@@ -102,3 +102,5 @@ export { DEFAULT_ARRIVALS, DEFAULT_PROCESSING_TIME, DEFAULT_RUN, defaultScenario
 export type { StoredRunInput } from './runs.js';
 export { callActivitiesOf, processTree } from './process-tree.js';
 export type { CallActivity, ProcessCall, ProcessTree, ProcessTreeNode, ProcessUsedIn, UnresolvedCall } from './process-tree.js';
+export { applyCatalogEdits, catalogColumns, formatCatalogCell, parseCatalogEdit } from './catalog-edits.js';
+export type { CatalogColumn, CatalogColumnToken, CatalogEdit, CatalogEditRefusal, CatalogEditsResult, ParsedCatalogEdit } from './catalog-edits.js';
