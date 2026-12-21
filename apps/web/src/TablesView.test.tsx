@@ -36,7 +36,7 @@ interface Opciones {
   editable?: (tabla: string, columna: string) => boolean;
   onCommit?: (tabla: string, rowKey: string, columnKey: string, text: string) => Promise<CommitResult>;
   /** #809: the app's catalog cell write; its own tests are `TablesView.catalogo.test.tsx`. */
-  onEditarCatalogo?: (edicion: CatalogEdit) => Promise<CatalogEditsResult | null>;
+  onEditarCatalogo?: (ediciones: readonly CatalogEdit[]) => Promise<CatalogEditsResult | null>;
 }
 
 async function montar(documento: ProjectDocument, { enLienzo = 'check-in', mostrarIds = false, aviso, editable, onCommit, onEditarCatalogo }: Opciones = {}) {

@@ -86,6 +86,11 @@ export type RechazoElemento =
 /** The engine's `DROPPED` (`element-table.ts`): what XML 1.0 cannot carry. */
 const NO_XML = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]|\p{Cs}/u;
 const codigo = (c: string): string => `U+${c.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}`;
+/** The first character of `texto` XML 1.0 cannot hold, as `U+XXXX`, or `null`. #811: pasted catalog cells are held to it too. */
+export function caracterNoXml(texto: string): string | null {
+  const malo = NO_XML.exec(texto);
+  return malo === null ? null : codigo(malo[0]);
+}
 
 export type EdicionElemento =
   | { readonly edit: Omit<ElementEdit, 'elementId'>; readonly cambia: boolean }
@@ -103,8 +108,8 @@ export function edicionDeCelda(
   texto: string,
   catalogo: readonly CatalogObject[] | undefined,
 ): EdicionElemento {
-  const malo = NO_XML.exec(texto);
-  if (malo !== null) return { rechazo: { motivo: 'control', codigo: codigo(malo[0]) } };
+  const malo = caracterNoXml(texto);
+  if (malo !== null) return { rechazo: { motivo: 'control', codigo: malo } };
   if (celda.campo === 'name') return { edit: { name: texto }, cambia: texto !== estado.name };
   if (celda.campo === 'documentation') return { edit: { documentation: texto }, cambia: texto !== estado.documentation };
 
@@ -137,7 +142,9 @@ export function edicionDeCelda(
  * the `lila:` entries of each kind given replaced in place. Run it inside one `escritor.lote`.
  */
 export function escribirEdicion(escritor: Escritor, elemento: ElementoLienzo, edit: Omit<ElementEdit, 'elementId'>): void {
-  if (edit.name !== undefined) escribirNombre(escritor, elemento, edit.name);
+  // #811: an empty name removes the attribute, as `annotateElements` does (`name: ''`).
+  if (edit.name === '') escritor.modeling.updateProperties(elemento, { name: undefined });
+  else if (edit.name !== undefined) escribirNombre(escritor, elemento, edit.name);
   if (edit.documentation !== undefined) escribirDocumentacion(escritor, elemento, edit.documentation);
   if (edit.responsibilities !== undefined) {
     reemplazarExtensiones(escritor, elemento, RESPONSABILIDAD, edit.responsibilities.map(({ type, roleRef }) => ({ type, roleRef })));

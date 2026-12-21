@@ -1119,11 +1119,12 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
    * catalog panel's path: refused → nothing changes; nothing to write → nothing at all, the undo
    * entry kept; a change → the version 3 question as `cambiarCatalogo` asks it, then one catalog
    * change for «Undo last catalog change». `null` when declined or overtaken by another change.
+   * #811: a bulk change of the table is the same call with all its cells: one operation, one undo entry.
    */
-  async function editarCeldaCatalogo(edicion: CatalogEdit): Promise<CatalogEditsResult | null> {
+  async function editarCeldaCatalogo(ediciones: readonly CatalogEdit[]): Promise<CatalogEditsResult | null> {
     const leidos = extrasDelRepositorio.current;
     const antes = documentoDelCatalogo(leidos);
-    const operado = applyCatalogEdits(antes, [edicion]);
+    const operado = applyCatalogEdits(antes, ediciones);
     if (operado.refusals.length > 0 || !operado.changed || operado.change.processes.length > 0) return operado;
     const resultado = await confirmUpgrade(operado, __LILA_VERSION__, preguntarMejora);
     if (resultado === null || extrasDelRepositorio.current !== leidos) return null;
@@ -1571,6 +1572,8 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
     () => (typeof escaneos === 'string' ? escaneos : buildIndex(extras.catalog ?? [], escaneos)),
     [escaneos, extras.catalog],
   );
+  // #811: RM-01 § 9.3 is measured up to here: the usage index committed after a change.
+  useEffect(() => { if (typeof indiceCatalogo !== 'string') performance.mark('lila:catalog-index'); }, [indiceCatalogo]);
   /**
    * #674: a use of the «where used» list: opens its process tab and selects the element, centred,
    * as picking an element in ⌘K does. The panel has closed itself by now.

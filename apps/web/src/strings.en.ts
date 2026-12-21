@@ -2496,6 +2496,24 @@ export const en = {
       control: (codigo: string): string => `The text has a character a BPMN file cannot hold (${codigo}): remove it.`,
       sinElemento: 'This element is no longer on the diagram: nothing was written.',
     },
+    /** #811: bulk changes (paste, fill down, clear, one text into every selected cell): all of it or nothing. */
+    lote: {
+      titulo: 'Refused cells',
+      cerrar: 'Dismiss the list',
+      rechazadas: (n: number): string => `${n === 1 ? '1 cell' : `${n} cells`} could not take ${n === 1 ? 'its' : 'their'} value: nothing was written.`,
+      rechazo: (fila: string, columna: string, motivo: string): string => `${fila} · ${columna}: ${motivo}`,
+      soloLectura: 'This cell is read-only.',
+      noCabe: (alto: number, ancho: number, filas: number, columnas: number): string =>
+        `Nothing was pasted: the clipboard holds ${alto} × ${ancho} cells (rows × columns), and from this cell there is room for ${filas} × ${columnas}.`,
+      vacio: 'Nothing to paste: the clipboard holds no text.',
+      ocupado: 'Wait: the last change is still being written.',
+      guardadas: (n: number): string => `Saved: ${n === 1 ? '1 cell' : `${n} cells`}.`,
+      companeras: (n: number): string => `${n === 1 ? '1 name cell was' : `${n} name cells were`} ignored: paste ids into the id column.`,
+      intactas: (n: number): string => `${n === 1 ? '1 read-only cell was' : `${n} read-only cells were`} left as they are.`,
+      verLista: 'Not saved: see the refused cells under the table.',
+      unaLinea: 'Not pasted: this cell takes one line. Press Esc, then paste on the cell to fill several cells.',
+      noAplicado: 'Nothing was written: the change was declined, or the catalog changed meanwhile.',
+    },
   },
   /** The tables view (#824): the catalog as one table per type and the elements of the processes, read-only. */
   tablas: {

@@ -2401,6 +2401,24 @@ export const es: Strings = {
       control: (codigo: string): string => `El texto tiene un carácter que un archivo BPMN no admite (${codigo}): quítalo.`,
       sinElemento: 'Este elemento ya no está en el diagrama: no se escribió nada.',
     },
+    /** #811: cambios en bloque (pegar, rellenar hacia abajo, vaciar, un texto en todas las celdas elegidas): todo o nada. */
+    lote: {
+      titulo: 'Celdas rechazadas',
+      cerrar: 'Cerrar la lista',
+      rechazadas: (n: number): string => `${n === 1 ? '1 celda no pudo' : `${n} celdas no pudieron`} tomar su valor: no se escribió nada.`,
+      rechazo: (fila: string, columna: string, motivo: string): string => `${fila} · ${columna}: ${motivo}`,
+      soloLectura: 'Esta celda es de solo lectura.',
+      noCabe: (alto: number, ancho: number, filas: number, columnas: number): string =>
+        `No se pegó nada: el portapapeles tiene ${alto} × ${ancho} celdas (filas × columnas) y desde esta celda caben ${filas} × ${columnas}.`,
+      vacio: 'Nada que pegar: el portapapeles no tiene texto.',
+      ocupado: 'Espera: el último cambio aún se está escribiendo.',
+      guardadas: (n: number): string => `Guardado: ${n === 1 ? '1 celda' : `${n} celdas`}.`,
+      companeras: (n: number): string => `${n === 1 ? 'Se ignoró 1 celda de nombre' : `Se ignoraron ${n} celdas de nombre`}: pega los ids en la columna de id.`,
+      intactas: (n: number): string => `${n === 1 ? '1 celda de solo lectura quedó' : `${n} celdas de solo lectura quedaron`} como estaba${n === 1 ? '' : 'n'}.`,
+      verLista: 'No se guardó: mira las celdas rechazadas bajo la tabla.',
+      unaLinea: 'No se pegó: esta celda admite una sola línea. Pulsa Esc y pega sobre la celda para llenar varias.',
+      noAplicado: 'No se escribió nada: el cambio se rechazó o el catálogo cambió mientras tanto.',
+    },
   },
   tablas: {
     abrir: 'Tablas…',
