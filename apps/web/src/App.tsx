@@ -1180,24 +1180,25 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
    * back to the BPMN they had, the canvas one gets its references back in place. Refused, naming
    * it, while a process that is not on the canvas was edited after the change.
    */
-  async function deshacerCambioCatalogo(): Promise<void> {
+  /** Answers whether the change was undone (#809: the table announces it). */
+  async function deshacerCambioCatalogo(): Promise<boolean> {
     const entrada = deshacerCatalogo;
-    if (entrada === null) return;
+    if (entrada === null) return false;
     if (entrada.change.processes.length === 0) {
       fijarExtras(extrasDe(undoCatalogChange(documentoDelCatalogo(), entrada)));
       setDeshacerCatalogo(null);
-      return;
+      return true;
     }
     const avisar = catalogoAbierto ? setErrorCatalogo : setIoError;
-    if (modelador === null) return;
+    if (modelador === null) return false;
     const soltar = tomarIoLock();
-    if (soltar === null) { avisar(S.catalogo.error(S.app.guardadoOcupado)); return; }
+    if (soltar === null) { avisar(S.catalogo.error(S.app.guardadoOcupado)); return false; }
     try {
       const { doc: actual, enLienzo } = await snapshotConRevision();
       const slugEnLienzo = processesOf(actual)[enLienzo]?.slug;
       // A process edited since, and not on the canvas, would lose that edit to the snapshot.
       const editados = editedSince(actual, entrada, slugEnLienzo);
-      if (editados.length > 0) { avisar(S.catalogo.error(S.catalogo.deshacerEditado(editados.map((p) => p.name).join(', ')))); return; }
+      if (editados.length > 0) { avisar(S.catalogo.error(S.catalogo.deshacerEditado(editados.map((p) => p.name).join(', ')))); return false; }
       const restaurado = undoCatalogChange(actual, entrada);
       const previos = new Map(processesOf(restaurado).map((p) => [p.slug, p]));
       let lista = procesos;
@@ -1210,8 +1211,10 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
       if (lista !== procesos) setProcesos(lista);
       fijarExtras(extrasDe(restaurado));
       setDeshacerCatalogo(null);
+      return true;
     } catch (e) {
       avisar(S.catalogo.error(e instanceof Error ? e.message : String(e)));
+      return false;
     } finally { soltar(); }
   }
   /**

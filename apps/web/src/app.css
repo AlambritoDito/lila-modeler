@@ -3419,7 +3419,7 @@ textarea.tabla-editor { height: 6em; position: absolute; left: 0; resize: none; 
 .editando:has(.tabla-selector) .tabla-rechazo { bottom: 100%; top: auto; }
 .tabla-datos-tabla .con-aviso { overflow: visible; position: relative; }
 .tabla-aviso { background: var(--bg-elevated); border: 1px solid var(--border-strong); color: var(--fg-primary); left: 0; padding: 2px 6px; position: absolute; top: 100%; white-space: normal; width: max-content; max-width: 22rem; z-index: 2; }
-.tabla-anuncio { clip: rect(0 0 0 0); height: 1px; margin: 0; overflow: hidden; position: absolute; white-space: nowrap; width: 1px; }
+.tabla-anuncio, .tablas-vivo { clip: rect(0 0 0 0); height: 1px; margin: 0; overflow: hidden; position: absolute; white-space: nowrap; width: 1px; }
 .tabla-datos-tabla .tabla-relleno td { border: none; height: auto; padding: 0; }
 .tabla-orden { background: none; border: none; color: var(--fg-primary); cursor: pointer; font: inherit; font-weight: 600; height: 100%; padding: 0 8px; text-align: inherit; white-space: nowrap; width: 100%; }
 .tabla-orden:focus-visible { outline: 2px solid var(--accent-tertiary); outline-offset: -2px; }

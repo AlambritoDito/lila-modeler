@@ -64,10 +64,11 @@ async function montar(inicial: ProjectDocument, { mostrarIds = false } = {}) {
     return <TablesView leer={async () => ({ documento: inicial, enLienzo: 'check-in' })} mostrarIds={mostrarIds}
       catalogo={doc.catalog} onEditarCatalogo={editar} puedeDeshacerCatalogo={deshacer !== null}
       onDeshacerCatalogo={() => {
-        if (estado.deshacer === null) return;
+        if (estado.deshacer === null) return false;
         fijar(undoCatalogChange(estado.doc, estado.deshacer));
         estado.deshacer = null;
         setDeshacer(null);
+        return true;
       }}
       onExportar={() => {}} onAbrirObjeto={() => {}} onIr={() => {}} onCerrar={() => {}} />;
   }
@@ -154,6 +155,8 @@ describe('a catalog cell is written through the catalog operation (#809)', () =>
 
     await editarCelda('Receptionist', 'Name', ' Receptionist ');
     expect(editor()).toBeNull();
+    // Nothing was written, so nothing is announced as saved (QA of #869).
+    expect(anuncio()).not.toBe(T.tabla.guardado('Name', 'Receptionist'));
     // The same unit, picked again: F2 shows every option with the current one chosen; Enter.
     const unidad = celda('Receptionist', 'Unit');
     await act(async () => { unidad.focus(); });
@@ -243,7 +246,8 @@ describe('a catalog cell is written through the catalog operation (#809)', () =>
     const duenio = celda('Key card encoder', 'Owner');
     await act(async () => { duenio.focus(); });
     await tecla(duenio, 'F2');
-    expect(dialogo().querySelector('[role="option"][aria-selected="true"]')!.textContent).toBe('None');
+    // An id the catalog does not have is not an option: nothing is chosen, so Enter would keep it.
+    expect(dialogo().querySelector('[role="option"][aria-selected="true"]')).toBeNull();
     await escribir(editor()!, 'Recep');
     await tecla(editor()!, 'Enter');
     expect(objeto(otra.estado.doc, 'system', KEY_ENCODER)).toMatchObject({ revision: 2, ownerRef: RECEPTIONIST });
@@ -362,6 +366,83 @@ describe('a catalog cell is written through the catalog operation (#809)', () =>
       const esperado = updateCatalogObject(inicial, { ...caso.campos, type: caso.type, id: caso.id, baseRevision: o.revision } as CatalogFields & { type: string; id: string; baseRevision: number });
       expect(catalogObjectText(objeto(estado.doc, caso.type, caso.id)), `${caso.tab} ${caso.columna}`).toBe(catalogObjectText(objeto(esperado.document, caso.type, caso.id)));
     }
+  });
+});
+
+describe('the picker never writes what was not chosen (QA of #869)', () => {
+  it('F2 then Enter, or F2 then Tab, on an unresolved owner keeps it: nothing written, nothing announced as saved', async () => {
+    const inicial = hotelTables();
+    const { estado } = await montar(inicial);
+    await pestana('Systems');
+    for (const key of ['Enter', 'Tab']) {
+      const duenio = celda('Key card encoder', 'Owner');
+      await act(async () => { duenio.focus(); });
+      await tecla(duenio, 'F2');
+      await tecla(editor()!, key);
+      expect(editor(), key).toBeNull();
+      expect(estado.doc, key).toBe(inicial);
+      expect(anuncio(), key).not.toContain('Saved');
+    }
+    expect(objeto(estado.doc, 'system', KEY_ENCODER).ownerRef).toBe(GHOST_ROLE);
+  });
+
+  it('a typed text never takes None: «on» highlights Front office, shown as the active option, and Enter writes it; emptying the text takes None', async () => {
+    const { estado } = await montar(hotelTables());
+    const unidad = celda('Receptionist', 'Unit');
+    await act(async () => { unidad.focus(); });
+    await tecla(unidad, 'F2');
+    await escribir(editor()!, 'on');
+    expect(opciones()).toEqual(['None', 'Front office', 'Operations', 'Reception desk']);
+    const elegida = dialogo().querySelector('[role="option"][aria-selected="true"]')!;
+    expect(elegida.textContent).toBe('Front office');
+    expect(editor()!.getAttribute('aria-activedescendant')).toBe(elegida.id);
+    await tecla(editor()!, 'Enter');
+    expect(objeto(estado.doc, 'role', RECEPTIONIST)).toMatchObject({ unitRef: 'unit-h2fr0n7t9f3c', revision: 2 });
+
+    // A letter typed on the cell in navigate mode opens the same list, the first object chosen.
+    const otra = celda('Shift supervisor', 'Unit');
+    await act(async () => { otra.focus(); });
+    await tecla(otra, 'e', { key: 'e' });
+    expect(editor()!.value).toBe('e');
+    expect(dialogo().querySelector('[role="option"][aria-selected="true"]')!.textContent).not.toBe('None');
+    await escribir(editor()!, '');
+    expect(dialogo().querySelector('[role="option"][aria-selected="true"]')!.textContent).toBe('None');
+    await tecla(editor()!, 'Enter');
+    expect(catalogObjectText(objeto(estado.doc, 'role', 'role-h6sh3f8t2s7v'))).not.toContain('unitRef');
+  });
+
+  it('nothing typed: F2 on a set reference, then another tab, announces no discarded edit', async () => {
+    await montar(hotelTables());
+    const unidad = celda('Receptionist', 'Unit');
+    await act(async () => { unidad.focus(); });
+    await tecla(unidad, 'F2');
+    await pestana('Systems');
+    expect(dialogo().querySelector('.catalogo-aviso[role="status"]')).toBeNull();
+  });
+});
+
+describe('closing the dialog over typed text (QA of #869)', () => {
+  it('Close is held while an edit has typed text: it says so in the dialog’s live region and returns to the editor; after Esc it closes', async () => {
+    const inicial = hotelTables();
+    const { estado } = await montar(inicial);
+    const nombre = celda('Auditor', 'Name');
+    await act(async () => { nombre.focus(); });
+    await tecla(nombre, 'F2');
+    await escribir(editor()!, 'Internal auditor');
+    const cerrar = [...dialogo().querySelectorAll<HTMLButtonElement>('header button')].find((b) => b.textContent === T.tablas.cerrar)!;
+    await act(async () => { cerrar.click(); });
+    expect(dialogo().open).toBe(true);
+    expect(dialogo().querySelector('.tablas-vivo')!.textContent).toBe(T.tabla.pendiente('Name', 'Auditor'));
+    expect(document.activeElement).toBe(editor());
+    expect(editor()!.value).toBe('Internal auditor');
+    // The dialog's own cancel (the browser's Esc) is held the same way.
+    await act(async () => { dialogo().dispatchEvent(new Event('cancel', { cancelable: true })); });
+    expect(dialogo().open).toBe(true);
+    await tecla(editor()!, 'Escape');
+    expect(editor()).toBeNull();
+    await act(async () => { cerrar.click(); });
+    expect(dialogo().open).toBe(false);
+    expect(estado.doc).toBe(inicial);
   });
 });
 

@@ -40,7 +40,7 @@ export interface DataColumn {
  * then, not as it was when edit mode began).
  */
 export type CommitResult =
-  | { readonly ok: true; readonly rowName?: string; readonly warning?: string }
+  | { readonly ok: true; readonly rowName?: string; readonly warning?: string; readonly unchanged?: boolean }
   | { readonly refused: string; readonly rebase?: boolean };
 
 /** What a cell editor gets (`renderEditor`); the default is a text input, a textarea when multi-line. */
@@ -103,6 +103,8 @@ interface Props<Row> {
   onUndo?: ((redo: boolean) => Promise<string | null>) | undefined;
   /** #809: an edit with typed text was dropped because the table went away (a tab switch); what to tell. */
   onDiscard?: ((message: string) => void) | undefined;
+  /** #809: what to tell if the dialog closed now: an open edit with typed text, or `null`; told on every change. */
+  onPending?: ((message: string | null) => void) | undefined;
 }
 
 /** The cell being edited, by its keys: it follows its row, and a commit writes to that row only. */
@@ -199,7 +201,7 @@ const SIN_ALTO = 60;
 
 export function DataTable<Row>({
   id, label, columns, rows, rowKey, cellValue, renderCell, onActivate, inapplicable, rowHeader, toolbar, empty,
-  editable, readOnlyReason, onCommit, renderEditor, onUndo, onDiscard,
+  editable, readOnlyReason, onCommit, renderEditor, onUndo, onDiscard, onPending,
 }: Props<Row>): React.JSX.Element {
   const S = useStrings();
   const T = S.tablas;
@@ -313,6 +315,11 @@ export function DataTable<Row>({
       setEdicion(null);
     }
   }, [edicion, forma]); // eslint-disable-line react-hooks/exhaustive-deps
+  // An open edit with typed text holds the dialog's close (QA of #869): the caller asks for Enter or Esc first.
+  const pendiente = edicion === null || edicion.texto === edicion.original ? null
+    : R.pendiente(columns.find((c) => c.key === edicion.column)?.label ?? edicion.column, edicion.nombre);
+  useEffect(() => { onPending?.(pendiente); }, [pendiente]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => onPending?.(null), []); // eslint-disable-line react-hooks/exhaustive-deps
   // The table goes away (another tab) with typed text: the caller tells it.
   const alDescartar = useRef<{ e: Edicion<Row> | null; avisar: typeof onDiscard; perdida: typeof perdida }>({ e: null, avisar: undefined, perdida });
   alDescartar.current = { e: edicion, avisar: onDiscard, perdida };
@@ -371,9 +378,9 @@ export function DataTable<Row>({
       setAnuncio(resultado.refused);
       return;
     }
-    // Named as the row is after the commit (QA of #807: a rename announced the old name).
+    // Named as the row is after the commit (QA of #807: a rename announced the old name); nothing to tell when nothing was written.
     const guardado = R.guardado(column.label, resultado.rowName ?? nombreDeFila(row));
-    setAnuncio(resultado.warning === undefined ? guardado : `${guardado}. ${resultado.warning}`);
+    if (resultado.unchanged !== true || resultado.warning !== undefined) setAnuncio(resultado.warning === undefined ? guardado : `${guardado}. ${resultado.warning}`);
     if (resultado.warning !== undefined) setAviso({ row: e.row, column: e.column, texto: resultado.warning });
     terminar();
   }

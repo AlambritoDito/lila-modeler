@@ -76,7 +76,8 @@ interface Props {
   onEditarCatalogo?: ((edicion: CatalogEdit) => Promise<CatalogEditsResult | null>) | undefined;
   /** #809: «Undo last catalog change» has an entry, and runs it (⌘Z in a catalog tab). */
   puedeDeshacerCatalogo?: boolean | undefined;
-  onDeshacerCatalogo?: (() => void | Promise<void>) | undefined;
+  /** Answers whether the change was undone (it may be refused, or the file be busy). */
+  onDeshacerCatalogo?: (() => boolean | Promise<boolean>) | undefined;
   onCerrar: () => void;
 }
 
@@ -144,6 +145,11 @@ export function TablesView({
   const [elementos, setElementos] = useState<RepositoryElementTable | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [informe, setInforme] = useState<string | null>(null);
+  /** #809: the dialog's own live region, always in the page so a message set later is announced. */
+  const [vivo, setVivo] = useState('');
+  const anunciar = (t: string): void => setVivo((antes) => (antes === t ? `${t}\u00a0` : t));
+  /** #809: what an open edit with typed text would lose (`DataTable`'s `onPending`); `null` when there is none. */
+  const pendiente = useRef<string | null>(null);
   /** #825: the import dialog is open over the view. */
   const [importando, setImportando] = useState(false);
   const botonImportar = useRef<HTMLButtonElement>(null);
@@ -187,6 +193,12 @@ export function TablesView({
    * menu has hidden by now: the focus goes to the menu's own button instead.
    */
   function cerrar(): void {
+    // An open edit with typed text holds the close (QA of #869): say so and go back to the editor; Enter saves, Esc discards.
+    if (pendiente.current !== null) {
+      anunciar(pendiente.current);
+      dialogo.current?.querySelector<HTMLElement>('.tabla-editor')?.focus();
+      return;
+    }
     dialogo.current?.close();
     const menu = previo.current?.closest('details:not([open])');
     (menu?.querySelector<HTMLElement>(':scope > summary') ?? previo.current)?.focus?.();
@@ -418,6 +430,7 @@ export function TablesView({
     if (rechazo !== undefined) return { refused: motivo(resultado.document, rechazo, base, texto), ...(rechazo.reason === 'revision' ? { rebase: true } : {}) };
     const objeto = resultado.document.catalog?.find((o) => o.type === tipo && o.id === id);
     if (objeto === undefined) return { ok: true };
+    if (!resultado.changed) return { ok: true, rowName: objeto.name, unchanged: true };
     // A repeated name is a warning, never a refusal (RM-01 § 2.2), shown under the cell as the panel shows it.
     const repetido = campo === 'name' && resultado.changed && repeatsName(resultado.document.catalog ?? [], tipo, objeto.name, id);
     return { ok: true, rowName: objeto.name, ...(repetido ? { warning: S.catalogo.panel.nombreRepetido(isKnownCatalogType(tipo) ? S.catalogo.panel.tipo[tipo] : tipo) } : {}) };
@@ -476,10 +489,10 @@ export function TablesView({
           onUndo={onDeshacerCatalogo === undefined ? undefined : async (redo) => {
             if (redo) return S.tabla.sinRehacer;
             if (!puedeDeshacerCatalogo) return S.tabla.nadaQueDeshacer;
-            await onDeshacerCatalogo();
-            return S.tabla.deshecho;
+            return (await onDeshacerCatalogo()) ? S.tabla.deshecho : S.tabla.noDeshecho;
           }}
-          onDiscard={setInforme}
+          onDiscard={(t) => { setInforme(t); anunciar(t); }}
+          onPending={(t) => { pendiente.current = t; }}
           renderCell={(row, column) => {
             const valor = valorCatalogo(row, column.key);
             if (column.kind !== 'companion' || typeof valor !== 'string') return valor === null ? '' : String(valor);
@@ -545,6 +558,7 @@ export function TablesView({
           />}
         </>}
       </div>
+      <p className="tablas-vivo" role="status" aria-live="polite">{vivo}</p>
     </dialog>
   );
 }

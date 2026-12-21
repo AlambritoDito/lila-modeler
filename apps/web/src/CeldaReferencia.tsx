@@ -38,22 +38,39 @@ export function CeldaReferencia({ editor, opciones, actual }: Props): React.JSX.
   // F2 starts with the cell's name: the whole list, the current target chosen. A typed letter filters.
   const [filtro, setFiltro] = useState(() => (editor.value === actual.nombre ? '' : editor.value));
   const todas = useMemo(() => [{ id: '', label: S.tabla.ninguno }, ...opciones], [opciones, S]);
-  const lista = useMemo(() => {
-    const aguja = plegar(filtro.trim());
+  const filtrar = (texto: string): readonly OpcionReferencia[] => {
+    const aguja = plegar(texto.trim());
     return aguja === '' ? todas : todas.filter((o) => plegar(o.label).includes(aguja) || (o.id !== '' && o.id.includes(aguja)));
-  }, [todas, filtro]);
-  const [activo, setActivo] = useState(() => (filtro === '' ? Math.max(0, todas.findIndex((o) => o.id === actual.id)) : -1));
-  /** What a commit writes: the chosen option, else the first match, else the typed text. */
-  const valor = (i: number, de: readonly OpcionReferencia[], texto: string): string => (de[i] ?? de[0])?.id ?? texto;
+  };
+  const lista = useMemo(() => filtrar(filtro), [todas, filtro]); // eslint-disable-line react-hooks/exhaustive-deps
+  /**
+   * The option Enter takes for a typed text: the first object that matches. `None` is never taken
+   * by a text match (QA of #869: «on» matched «None» and removed the unit); it is taken by moving to
+   * it, clicking it, or emptying the text (an empty cell clears the reference, RM-03 § 10).
+   */
+  const primera = (de: readonly OpcionReferencia[], texto: string): number =>
+    (plegar(texto.trim()) === '' ? 0 : de.findIndex((o) => o.id !== ''));
+  // On F2: the current target (none chosen for an id the catalog does not have, so Enter keeps it).
+  const [activo, setActivo] = useState(() => (filtro === '' ? (actual.id === '' ? 0 : todas.findIndex((o) => o.id === actual.id)) : primera(lista, filtro)));
+  /**
+   * The edit's text for the option at `i` of `de`: its id, or the typed text when none is chosen.
+   * The current target (or no choice at all on F2) is the cell's own text, so the grid sees no change
+   * and writes nothing (QA of #869: F2, Enter on an unresolved id removed it).
+   */
+  const valor = (i: number, de: readonly OpcionReferencia[], texto: string): string => {
+    const o = de[i];
+    if (o === undefined) return texto === '' && filtro === '' ? actual.nombre : texto;
+    return o.id === actual.id ? actual.nombre : o.id;
+  };
 
-  useEffect(() => { editor.onChange(valor(activo, lista, filtro)); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { editor.onChange(activo < 0 && filtro === '' ? actual.nombre : valor(activo, lista, filtro)); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   function teclear(texto: string): void {
     setFiltro(texto);
-    setActivo(-1);
-    const aguja = plegar(texto.trim());
-    const nueva = aguja === '' ? todas : todas.filter((o) => plegar(o.label).includes(aguja) || (o.id !== '' && o.id.includes(aguja)));
-    editor.onChange(valor(-1, nueva, texto));
+    const nueva = filtrar(texto);
+    const i = primera(nueva, texto);
+    setActivo(i);
+    editor.onChange(valor(i, nueva, texto));
   }
   function mover(i: number): void {
     const n = Math.max(0, Math.min(i, Math.min(lista.length, MAX_OPCIONES) - 1));

@@ -2458,11 +2458,14 @@ export const en = {
     editor: (columna: string, fila: string): string => `${columna} of ${fila}`,
     /** QA of #807: typed text the table could not keep (its row is gone, or another tab was opened). */
     descartada: (columna: string, fila: string): string => `Not saved: your edit of ${columna} of ${fila} was discarded.`,
+    /** QA of #869: the dialog does not close over an open edit with typed text. */
+    pendiente: (columna: string, fila: string): string => `Your edit of ${columna} of ${fila} is not saved: press Enter to save it or Esc to discard it, then close.`,
     /** #809: the picker of a reference cell. */
     ninguno: 'None',
     masOpciones: (n: number): string => `${n} more: type to narrow the list`,
     /** #809: ⌘Z in a catalog tab is «Undo last catalog change». */
     deshecho: 'Catalog change undone.',
+    noDeshecho: 'The catalog change was not undone.',
     nadaQueDeshacer: 'There is no catalog change to undo.',
     sinRehacer: 'Catalog changes cannot be redone.',
     /** #809: why a catalog cell was not written, per refusal reason (RM-03 § 10). `tipos` names a type inside a sentence. */
