@@ -8,6 +8,10 @@
  * #810: the `Elements` rows of the canvas process are written through `lienzo` (`tablaElementos.ts`:
  * the Properties panel's writers inside one `escritor.lote`, one canvas command); ⌘Z there is the
  * canvas's, and the rows of the canvas process are read again on each change of its `revision`.
+ * #811: a bulk change (paste, fill down, clear, one text into all selected cells) goes through the
+ * same paths with all its cells: one `applyCatalogEdits` call in a catalog tab (one undo entry), one
+ * `escritor.lote` in `Elements` (one ⌘Z). Every cell is checked first; one refusal writes nothing and
+ * every refused cell is listed. A name cell (`<key>.name`) is never parsed from a paste (RM-03 § 10).
  *
  * A modal `<dialog>` opened from the File menu and ⌘K (`App.tsx`), as `RaciView`: the browser
  * traps the focus and closes on Esc, and closing puts the focus back where it was. The data is the
@@ -21,9 +25,9 @@
  * cell shows `formatIdListCell` (QA of #870), which differs from the export only for an id outside
  * the id grammar (shown as a JSON array, so editing it reads the same ids back).
  */
-import { formatIdListCell, REF_KINDS } from '@lila-modeler/engine/bpmn';
+import { formatIdListCell, parseIdListCell, REF_KINDS } from '@lila-modeler/engine/bpmn';
 import {
-  CATALOG_TABLE_COLUMNS, CATALOG_TYPES, catalogColumns, catalogTable, processesOf, catalogTableCsv, catalogTableWorkbook, elementTableCells, formatVersionOf, isKnownCatalogType,
+  applyCatalogEdits, CATALOG_TABLE_COLUMNS, CATALOG_TYPES, catalogColumns, catalogTable, formatCatalogCell, processesOf, catalogTableCsv, catalogTableWorkbook, elementTableCells, formatVersionOf, isKnownCatalogType,
   expectedTypeOf, REFERENCE_FIELDS, repositoryElementTable,
   type CatalogColumn, type CatalogEdit, type ElementRefs, type CatalogEditRefusal, type CatalogEditsResult, type CatalogObject, type CatalogTable, type ElementRow, type KnownCatalogType,
   type PlannedRow, type ProjectDocument, type RepositoryElementTable, type TableExportReport,
@@ -33,12 +37,14 @@ import { pickerOptions } from './catalogPicker';
 import { repeatsName, unitDescendants } from './catalogo';
 import { CeldaLista } from './CeldaLista';
 import { CeldaReferencia } from './CeldaReferencia';
-import { DataTable, type CommitResult, type DataCell, type DataColumn, type DataTableView } from './DataTable';
+import { DataTable, type CommitResult, type DataCell, type DataColumn, type DataTableView, type PeticionLote, type RechazoLote, type ResultadoLote } from './DataTable';
 import { ImportarCatalogo, type ResultadoImportacion } from './ImportarCatalogo';
 import { strings, useStrings } from './i18n';
 import type { ElementoLienzo, Escritor } from './PropertiesPanel';
 import type { AlcanceRaci } from './RaciView';
-import { celdaElemento, edicionDeCelda, escribirEdicion, leerElemento, tipoEsperado, type RechazoElemento } from './tablaElementos';
+import {
+  caracterNoXml, celdaElemento, edicionDeCelda, escribirEdicion, idsActuales, leerElemento, tipoEsperado, type EstadoElemento, type RechazoElemento,
+} from './tablaElementos';
 
 type Pestana = string;
 const ELEMENTOS = 'elements';
@@ -81,8 +87,9 @@ interface Props {
    * #809: applies one catalog cell (`applyCatalogEdits`) through the app's catalog path: the
    * result, or `null` when nothing was applied (the upgrade was declined, or the catalog changed
    * meanwhile). With it, the catalog tabs' name, description, URL and reference cells are editable.
+   * #811: a bulk change gives all its cells in one call.
    */
-  onEditarCatalogo?: ((edicion: CatalogEdit) => Promise<CatalogEditsResult | null>) | undefined;
+  onEditarCatalogo?: ((ediciones: readonly CatalogEdit[]) => Promise<CatalogEditsResult | null>) | undefined;
   /** #809: «Undo last catalog change» has an entry, and runs it (⌘Z in a catalog tab). */
   puedeDeshacerCatalogo?: boolean | undefined;
   /** Answers whether the change was undone (it may be refused, or the file be busy). */
@@ -565,6 +572,9 @@ export function TablesView({
     const c = catalogo === undefined ? undefined : columnasDeTipo.get(catalogo.type)?.get(column.key);
     return c !== undefined && (c.editable || (c.reason === 'companion' && c.field !== undefined));
   };
+  /** The type a reference field of `tipo` names (RM-01 § 3.1). */
+  const destinoDe = (tipo: string, campo: string): string | undefined =>
+    (Object.hasOwn(REFERENCE_FIELDS, tipo) && Object.hasOwn(REFERENCE_FIELDS[tipo]!, campo) ? REFERENCE_FIELDS[tipo]![campo]! : undefined);
   const textoDe = (row: FilaCatalogo, key: string): string => { const v = valorCatalogo(row, key); return v === null || v === undefined ? '' : String(v); };
   /** What a reference's picker offers (RM-01 § 3.1): the objects of the expected type; for a parent unit, not the unit itself nor one under it. */
   const opcionesDe = (row: FilaCatalogo, campo: string): { id: string; label: string }[] => {
@@ -616,7 +626,7 @@ export function TablesView({
     const base = Number(valorCatalogo(row, 'revision'));
     const campo = key.endsWith('.name') ? key.slice(0, -'.name'.length) : key;
     if (campo !== key && texto !== '' && !opcionesDe(row, campo).some((o) => o.id === texto)) return { refused: S.tabla.motivo.sinOpcion(texto) };
-    const resultado = await onEditarCatalogo!({ type: tipo, id, baseRevision: base, key: campo, text: campo === 'url' ? texto.trim() : texto });
+    const resultado = await onEditarCatalogo!([{ type: tipo, id, baseRevision: base, key: campo, text: campo === 'url' ? texto.trim() : texto }]);
     if (resultado === null) return { refused: S.tabla.motivo.noAplicado };
     const rechazo = resultado.refusals[0];
     if (rechazo !== undefined) return { refused: motivo(resultado.document, rechazo, base, texto), ...(rechazo.reason === 'revision' ? { rebase: true } : {}) };
@@ -626,6 +636,158 @@ export function TablesView({
     // A repeated name is a warning, never a refusal (RM-01 § 2.2), shown under the cell as the panel shows it.
     const repetido = campo === 'name' && resultado.changed && repeatsName(resultado.document.catalog ?? [], tipo, objeto.name, id);
     return { ok: true, rowName: objeto.name, ...(repetido ? { warning: S.catalogo.panel.nombreRepetido(isKnownCatalogType(tipo) ? S.catalogo.panel.tipo[tipo] : tipo) } : {}) };
+  }
+
+  /** #811: the catalog's names by `<type>/<id>`, as the tables name a reference (`[id]` when unresolved). */
+  const nombresCatalogo = useMemo(() => new Map((documento?.catalog ?? []).map((o) => [`${o.type}/${o.id}`, o.name] as const)), [documento]);
+  const nombreDeRef = (tipo: string | undefined, id: string): string => (tipo === undefined ? undefined : nombresCatalogo.get(`${tipo}/${id}`)) ?? `[${id}]`;
+
+  /**
+   * #811: a bulk change of a catalog tab as ONE `applyCatalogEdits` call (#809's path: one undo
+   * entry). A pasted name cell is never parsed: it is left out, and counted when it is not the name
+   * of the id its row ends with. A fill or a clear of a name cell sets its reference (the top row's
+   * id, or none). A pasted cell with a character XML 1.0 cannot hold is refused, as in `Elements`.
+   * With any refusal (or `soloComprobar`) nothing is written: the engine is asked for its refusals
+   * on the side, so the list has every refused cell.
+   */
+  async function loteCatalogo(tipo: string, { modo, celdas }: PeticionLote<FilaCatalogo>, soloComprobar: boolean): Promise<ResultadoLote> {
+    const rechazos: RechazoLote[] = [];
+    const ediciones: CatalogEdit[] = [];
+    const donde: { readonly row: string; readonly column: string; readonly texto: string; readonly base: number }[] = [];
+    const vistas = new Set<string>();
+    let ignoradas = 0;
+    // A paste: the id each reference cell gives its row, for the name cell of the same row.
+    const pegados = new Map<string, string>();
+    if (modo === 'paste') for (const c of celdas) if (c.column.kind === 'reference') pegados.set(`${c.rowKey}\u0000${c.column.key}`, c.text.trim());
+    for (const c of celdas) {
+      const id = textoDe(c.row, 'id');
+      const base = Number(valorCatalogo(c.row, 'revision'));
+      const companera = c.column.kind === 'companion';
+      const campo = companera ? c.column.key.slice(0, -'.name'.length) : c.column.key;
+      let texto = c.text;
+      if (companera) {
+        if (modo === 'paste') {
+          const ref = pegados.get(`${c.rowKey}\u0000${campo}`) ?? textoDe(c.row, campo);
+          if (c.text !== (ref === '' ? '' : nombreDeRef(destinoDe(tipo, campo), ref))) ignoradas += 1;
+          continue;
+        }
+        if (modo === 'fill' || (modo === 'all' && c.origen !== undefined && c.text === textoDe(c.origen, c.column.key))) {
+          texto = c.origen === undefined ? '' : textoDe(c.origen, campo);
+        } else if (modo === 'all' && texto !== '' && !opcionesDe(c.row, campo).some((o) => o.id === texto)) {
+          rechazos.push({ row: c.rowKey, column: c.column.key, motivo: S.tabla.motivo.sinOpcion(texto) });
+          continue;
+        }
+      }
+      const malo = modo === 'paste' ? caracterNoXml(texto) : null;
+      if (malo !== null) { rechazos.push({ row: c.rowKey, column: c.column.key, motivo: S.tabla.lote.controlCatalogo(malo) }); continue; }
+      // The reference and its name cell, both filled or cleared: the same field, once.
+      const clave = `${id}\u0000${campo}`;
+      if (vistas.has(clave)) continue;
+      vistas.add(clave);
+      ediciones.push({ type: tipo, id, baseRevision: base, key: campo, text: campo === 'url' ? texto.trim() : texto });
+      donde.push({ row: c.rowKey, column: c.column.key, texto, base });
+    }
+    const doc = documento;
+    if (doc === null) return { noAplicado: S.tabla.lote.noAplicado };
+    const deMotor = (r: CatalogEditsResult): RechazoLote[] => r.refusals.map((x) => {
+      const d = donde[x.index]!;
+      return { row: d.row, column: d.column, motivo: motivo(r.document, x, d.base, d.texto) };
+    });
+    if (rechazos.length > 0 || soloComprobar) return { rechazos: [...rechazos, ...(ediciones.length === 0 ? [] : deMotor(applyCatalogEdits(doc, ediciones)))] };
+    if (ediciones.length === 0) return { escritas: 0, ignoradas };
+    const resultado = await onEditarCatalogo!(ediciones);
+    if (resultado === null) return { noAplicado: S.tabla.lote.noAplicado };
+    if (resultado.refusals.length > 0) return { rechazos: deMotor(resultado) };
+    if (!resultado.changed) return { escritas: 0, ignoradas };
+    // The cells whose text changed.
+    const antes = new Map((doc.catalog ?? []).map((o) => [`${o.type}/${o.id}`, o] as const));
+    const despues = new Map((resultado.document.catalog ?? []).map((o) => [`${o.type}/${o.id}`, o] as const));
+    let escritas = 0;
+    for (const e of ediciones) {
+      const a = antes.get(`${e.type}/${e.id}`);
+      const d = despues.get(`${e.type}/${e.id}`);
+      if (a !== undefined && d !== undefined && formatCatalogCell(a, e.key) !== formatCatalogCell(d, e.key)) escritas += 1;
+    }
+    return { escritas, ignoradas };
+  }
+
+  /**
+   * #811: a bulk change of `Elements` as ONE canvas command (#810's path: `escritor.lote`, one ⌘Z).
+   * Each cell is built and checked by #810's `edicionDeCelda` against what its element holds after
+   * the cells before it, so every refused cell is found (not only the first, as `annotateElements`
+   * would). A pasted name cell is never parsed: it is left out, and counted when it is not the names
+   * of the ids its row ends with. Cells equal to what the element holds make no `modeling` call; with
+   * none left, no command at all.
+   */
+  async function loteElementos({ modo, celdas }: PeticionLote<FilaElemento>, soloComprobar: boolean): Promise<ResultadoLote> {
+    const escritor = lienzo?.escritor() ?? null;
+    const catalogo = conCatalogo ? documento?.catalog ?? [] : undefined;
+    const rechazos: RechazoLote[] = [];
+    let ignoradas = 0;
+    let escritas = 0;
+    const idsDeFila = (fila: FilaElemento, ref: string): readonly string[] => (Object.hasOwn(fila.row, ref) ? fila.row[ref as 'R'].ids : []);
+    // A paste: the ids each id-list cell gives its row, for the name cell of the same row.
+    const pegados = new Map<string, readonly string[]>();
+    if (modo === 'paste') {
+      for (const c of celdas) {
+        const celda = celdaElemento(c.column.key);
+        if (celda === null || celda.campo === 'name' || celda.campo === 'documentation' || celda.nombres) continue;
+        const leida = parseIdListCell(c.text);
+        if ('ids' in leida) pegados.set(`${c.rowKey}\u0000${c.column.key}`, leida.ids.map((id) => id.trim()));
+      }
+    }
+    type Edicion = { name?: string; documentation?: string; responsibilities?: EstadoElemento['responsibilities']; refs?: Record<string, readonly string[]> };
+    const porElemento = new Map<string, { readonly elemento: NonNullable<ReturnType<LienzoTabla['elemento']>>; estado: EstadoElemento; readonly edit: Edicion }>();
+    for (const c of celdas) {
+      const celda = celdaElemento(c.column.key);
+      const elemento = lienzo?.elemento(c.row.row.id);
+      if (celda === null || escritor === null || elemento === undefined) { rechazos.push({ row: c.rowKey, column: c.column.key, motivo: S.tabla.motivo.sinElemento }); continue; }
+      let p = porElemento.get(c.row.row.id);
+      if (p === undefined) porElemento.set(c.row.row.id, (p = { elemento, estado: leerElemento(elemento), edit: {} }));
+      let texto = c.text;
+      if (celda.campo === 'raci' || celda.campo === 'ref') {
+        const ref = celda.nombres ? c.column.key.slice(0, -'.name'.length) : c.column.key;
+        if (celda.nombres && modo === 'paste') {
+          const ids = pegados.get(`${c.rowKey}\u0000${ref}`) ?? idsActuales(p.estado, celda);
+          if (c.text !== ids.map((id) => nombreDeRef(tipoEsperado(celda), id)).join('; ')) ignoradas += 1;
+          continue;
+        }
+        const propios = celda.nombres && modo === 'all' && c.origen !== undefined && c.text === actualesLista(c.origen, c.column.key).map((a) => a.nombre).join('; ');
+        if (c.origen !== undefined && (modo === 'fill' || propios)) texto = formatIdListCell(idsDeFila(c.origen, ref));
+        // QA of #811: the ids are compared as held, before #810's builder trims them. The same list is
+        // unchanged (not written, not refused, not counted); a new list with an id that has spaces around
+        // it is refused naming it, since writing it would trim it into another id.
+        const leida = celda.nombres && texto === c.text ? null : parseIdListCell(texto);
+        if (leida !== null && 'ids' in leida) {
+          const actuales = idsActuales(p.estado, celda);
+          if (leida.ids.length === actuales.length && leida.ids.every((id, i) => id === actuales[i])) continue;
+          const espaciado = leida.ids.find((id) => id !== id.trim() && id.trim() !== '');
+          if (espaciado !== undefined) { rechazos.push({ row: c.rowKey, column: c.column.key, motivo: S.tabla.lote.espacios(espaciado) }); continue; }
+        }
+      }
+      const hecha = edicionDeCelda(p.estado, celda, texto, catalogo);
+      if ('rechazo' in hecha) { rechazos.push({ row: c.rowKey, column: c.column.key, motivo: rechazoElemento(hecha.rechazo) }); continue; }
+      if (!hecha.cambia) continue;
+      escritas += 1;
+      const { name, documentation, responsibilities, refs } = hecha.edit;
+      if (name !== undefined) { p.edit.name = name; p.estado = { ...p.estado, name }; }
+      if (documentation !== undefined) { p.edit.documentation = documentation; p.estado = { ...p.estado, documentation }; }
+      if (responsibilities !== undefined) { p.edit.responsibilities = responsibilities; p.estado = { ...p.estado, responsibilities }; }
+      if (refs !== undefined) {
+        p.edit.refs = { ...p.edit.refs, ...refs };
+        const mapa = new Map(p.estado.refs);
+        for (const [kind, ids] of Object.entries(refs)) mapa.set(kind as never, ids);
+        p.estado = { ...p.estado, refs: mapa };
+      }
+    }
+    if (rechazos.length > 0 || soloComprobar) return { rechazos };
+    const cambios = [...porElemento.values()].filter((p) => Object.keys(p.edit).length > 0);
+    if (cambios.length === 0 || escritor === null) return { escritas: 0, ignoradas };
+    const escribir = (): void => { for (const p of cambios) escribirEdicion(escritor, p.elemento, p.edit); };
+    if (escritor.lote !== undefined) escritor.lote(escribir);
+    else escribir();
+    await releerLienzo();
+    return { escritas, ignoradas };
   }
 
   return (
@@ -685,6 +847,7 @@ export function TablesView({
           }}
           onDiscard={(t) => { setInforme(t); anunciar(t); }}
           onPending={alPendiente}
+          onLote={editaCatalogo ? (peticion, soloComprobar) => loteCatalogo(catalogo.type, peticion, soloComprobar) : undefined}
           renderCell={(row, column) => {
             const valor = valorCatalogo(row, column.key);
             if (column.kind !== 'companion' || typeof valor !== 'string') return valor === null ? '' : String(valor);
@@ -739,6 +902,7 @@ export function TablesView({
             }}
             onDiscard={(t) => { setInforme(t); anunciar(t); }}
             onPending={alPendiente}
+            onLote={lienzo !== undefined ? loteElementos : undefined}
             renderCell={(fila, column) => {
               if (column.kind === 'companion') {
                 const ref = column.key.slice(0, -'.name'.length);

@@ -15,11 +15,20 @@
  * Rendering is windowed (measured in #824: every row of a 14,000-row table at once is far over the
  * budget): rows have one fixed height, and only those in view plus a margin are in the DOM; the
  * rest are two spacer rows. `aria-rowcount`/`aria-rowindex` keep the real counts.
+ *
+ * #811: a range of cells is selected (Shift+arrows, Shift+click, a drag, Ctrl/⌘+click or Shift+click
+ * on row headers, Ctrl/⌘+A) and copied as TSV (`tsv.ts`); a paste, a fill down (Ctrl/⌘+D), a clear
+ * (Delete/Backspace) or Ctrl/⌘+Enter in edit mode is one call of `onLote`, which writes all of it or
+ * nothing. The read-only cells are the table's: a paste or fill that would change one is refused with
+ * its reason; Clear leaves them alone and says how many. Refused cells are marked and listed under
+ * the grid (`RechazosTabla`). The copy and paste listeners act only while the focus is in the grid.
  */
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { storageKey } from './channel';
-import { at, gridKey, gridShape, INITIAL_GRID, position, type GridState } from './gridModel';
+import { at, gridKey, gridShape, INITIAL_GRID, placeBlock, position, rectangle, selectedPositions, type GridSelection, type GridState } from './gridModel';
 import { useLocale, useStrings } from './i18n';
+import { RechazosTabla } from './RechazosTabla';
+import { parseTsv, toTsv } from './tsv';
 
 export type DataCell = string | number | boolean | null | undefined;
 
@@ -58,6 +67,41 @@ export interface EditorProps {
   /** Give it to the element that takes the focus: it is focused, the caret at the end, on entering edit mode. */
   readonly focusRef: (el: HTMLInputElement | HTMLTextAreaElement | null) => void;
 }
+
+/** #811: what a bulk change does: a paste, a fill down, a clear, or one text into every selected cell. */
+export type ModoLote = 'paste' | 'fill' | 'clear' | 'all';
+
+/** #811: one editable cell of a bulk change and the text it gets (`''` for a clear). */
+export interface CeldaLote<Row> {
+  readonly row: Row;
+  readonly rowKey: string;
+  readonly column: DataColumn;
+  readonly text: string;
+  /** A fill down: the top row of the column (its value is the text); `all`: the edited row. */
+  readonly origen?: Row;
+}
+
+/** #811: one bulk change: what it does and its editable cells. */
+export interface PeticionLote<Row> {
+  readonly modo: ModoLote;
+  readonly celdas: readonly CeldaLote<Row>[];
+}
+
+/** #811: a refused cell, by its keys, and why. */
+export interface RechazoLote {
+  readonly row: string;
+  readonly column: string;
+  readonly motivo: string;
+}
+
+/**
+ * #811: what `onLote` answers. `rechazos`: nothing was written; `escritas` cells changed (0: nothing
+ * written) and `ignoradas` name cells left out of a paste; `noAplicado`: nothing was written, and why.
+ */
+export type ResultadoLote =
+  | { readonly rechazos: readonly RechazoLote[] }
+  | { readonly escritas: number; readonly ignoradas: number }
+  | { readonly noAplicado: string };
 
 /** What the table shows: the visible columns in order and the filtered rows in the shown order. */
 export interface DataTableView<Row> {
@@ -105,6 +149,11 @@ interface Props<Row> {
   onDiscard?: ((message: string) => void) | undefined;
   /** #809: what to tell if the dialog closed now: an open edit with typed text, or `null`; told on every change. */
   onPending?: ((message: string | null) => void) | undefined;
+  /**
+   * #811: checks and writes the editable cells of one bulk change, atomically. With `soloComprobar`
+   * (the table refused a read-only cell already) nothing is written: only the refusals are wanted.
+   */
+  onLote?: ((peticion: PeticionLote<Row>, soloComprobar: boolean) => Promise<ResultadoLote>) | undefined;
 }
 
 /** The cell being edited, by its keys: it follows its row, and a commit writes to that row only. */
@@ -193,6 +242,9 @@ function editorDeTexto(props: EditorProps): ReactNode {
     : <input type="text" {...comunes} onChange={(e) => props.onChange(e.target.value)} />;
 }
 
+/** #811: refused cells listed under the grid before «and N more». */
+const EN_LISTA = 20;
+
 /** The fixed row height before one is measured (jsdom has no layout), and the rows drawn beyond the view. */
 const ALTO = 28;
 const MARGEN = 20;
@@ -201,7 +253,7 @@ const SIN_ALTO = 60;
 
 export function DataTable<Row>({
   id, label, columns, rows, rowKey, cellValue, renderCell, onActivate, inapplicable, rowHeader, toolbar, empty,
-  editable, readOnlyReason, onCommit, renderEditor, onUndo, onDiscard, onPending,
+  editable, readOnlyReason, onCommit, renderEditor, onUndo, onDiscard, onPending, onLote,
 }: Props<Row>): React.JSX.Element {
   const S = useStrings();
   const T = S.tablas;
@@ -213,6 +265,24 @@ export function DataTable<Row>({
   /** The active cell, by its row and column keys (#807: it follows its row). */
   const [grid, setGrid] = useState<GridState>(INITIAL_GRID);
   const [edicion, setEdicion] = useState<Edicion<Row> | null>(null);
+  /** #811: the selected cells; `null` when only the active cell is. */
+  const [seleccion, setSeleccionEstado] = useState<GridSelection | null>(null);
+  /**
+   * The selection as last set, read by a cell's focus handler (QA of #871): a handler that sets the
+   * selection and then focuses a cell runs that cell's `onFocus` at once, before the render, where the
+   * closure still holds the old selection and would end the new one.
+   */
+  const seleccionViva = useRef<GridSelection | null>(seleccion);
+  seleccionViva.current = seleccion;
+  const setSeleccion = (s: GridSelection | null): void => { seleccionViva.current = s; setSeleccionEstado(s); };
+  /** #811: the last bulk change refused: what to say and the refused cells, listed under the grid. */
+  const [rechazos, setRechazos] = useState<{ readonly mensaje: string; readonly celdas: readonly RechazoLote[] } | null>(null);
+  /** #811: a bulk change is being written. */
+  const ocupado = useRef(false);
+  /** #811: what the last bulk change did, shown under the grid as the live region says it (ignored names, read-only cells left). */
+  const [resultado, setResultado] = useState<string | null>(null);
+  /** #811: where a drag started. */
+  const arrastre = useRef<{ readonly row: number; readonly column: number } | null>(null);
   /** What the polite live region says: a reason, a refusal, or that a cell was saved. */
   const [anuncio, setAnuncioTexto] = useState('');
   /** The same message twice is told twice (QA of #807): a no-break space told apart from the last one. */
@@ -247,9 +317,11 @@ export function DataTable<Row>({
   const consulta = plegar(filtro.trim());
   // The row being edited stays shown while the filter changes (QA of #807): its typed text is never dropped by a filter.
   const fijada = edicion?.row;
+  /** #811: the rows a bulk change wrote stay shown, as an edited row does, until the filter changes. */
+  const [retenidas, setRetenidas] = useState<ReadonlySet<string>>(() => new Set());
   const filtradas = useMemo(
-    () => (consulta === '' ? rows : rows.filter((row, i) => plegadas[i]!.includes(consulta) || (fijada !== undefined && rowKey(row) === fijada))),
-    [rows, plegadas, consulta, fijada, rowKey],
+    () => (consulta === '' ? rows : rows.filter((row, i) => plegadas[i]!.includes(consulta) || (fijada !== undefined && rowKey(row) === fijada) || retenidas.has(rowKey(row)))),
+    [rows, plegadas, consulta, fijada, retenidas, rowKey],
   );
   const mostradas = useMemo(() => {
     if (orden === null) return filtradas;
@@ -282,8 +354,8 @@ export function DataTable<Row>({
   const desde = Math.max(0, Math.min(inicio, mostradas.length - 1) - MARGEN);
   const hasta = Math.min(mostradas.length, Math.max(inicio, 0) + cuantas + MARGEN);
   const enVentana = (f: number): boolean => f >= desde && f < hasta;
-  // The cell Tab enters the body on: the focused one, or the same column of the first row drawn.
-  const tabulable = { fila: enVentana(fila) ? fila : desde, col };
+  // The cell Tab enters the body on: the active one, whose row is always drawn (#811).
+  const tabulable = { fila, col };
 
   useLayoutEffect(() => {
     const m = marco.current;
@@ -298,6 +370,30 @@ export function DataTable<Row>({
     mover.current = false;
     marco.current?.querySelector<HTMLElement>(`[data-celda="${fila}:${col}"]`)?.focus();
   });
+  /**
+   * #811: after a bulk write or an undo from the grid, the rows may re-sort or re-filter later (the
+   * canvas is read back asynchronously); a focused row that moves out of the drawn window is unmounted
+   * and the focus falls to the page, where the next ⌘Z does nothing. While armed, focus that fell to
+   * the page goes back to the active cell, which follows its row, scrolled into view and drawn first.
+   * Disarmed by the next key or pointer press anywhere, or by focus moving elsewhere.
+   */
+  const seguir = useRef(false);
+  useLayoutEffect(() => {
+    if (!seguir.current) return;
+    const a = document.activeElement;
+    if (a !== null && a !== document.body) {
+      if (marco.current?.contains(a) !== true) seguir.current = false;
+      return;
+    }
+    const el = marco.current?.querySelector<HTMLElement>(`[data-celda="${fila}:${col}"]`);
+    if (el != null) el.focus();
+    else mostrar(fila);
+  });
+  /** #811: arms `seguir` when the focus is in this grid's body. */
+  const armarSeguir = (): void => {
+    const a = document.activeElement;
+    if (a !== null && marco.current?.querySelector('tbody')?.contains(a) === true) seguir.current = true;
+  };
 
   /** The edit (row and column keys) whose editor was focused; `null` out of edit mode. */
   const enfocada = useRef<string | null>(null);
@@ -365,6 +461,7 @@ export function DataTable<Row>({
     if (onCommit === undefined || e.texto === texto(cellValue(row, column.key))) { setAnuncioTexto(''); terminar(); return; }
     setEdicion({ ...e, ocupada: true, rechazo: null });
     setAviso(null);
+    setResultado(null);
     let resultado: CommitResult;
     try {
       resultado = await onCommit(e.row, e.column, e.texto, e.fila);
@@ -393,6 +490,10 @@ export function DataTable<Row>({
     const { row: nf } = position(s, f);
     setGrid(s);
     mover.current = true;
+    mostrar(nf);
+  }
+  /** Scrolls the shown row `nf` into view and draws it. */
+  function mostrar(nf: number): void {
     const m = marco.current;
     if (m === null) return;
     // Into view: the header row is sticky, so a row is in view below it.
@@ -415,11 +516,20 @@ export function DataTable<Row>({
       e.preventDefault();
       e.stopPropagation();
       void onUndo(rehacerY || e.shiftKey).then((t) => { if (t !== null && vivo.current) setAnuncio(t); });
+      setResultado(null);
+      armarSeguir();
       return;
     }
     // From the cell the key was pressed on: the focus may have come before its state was drawn.
     const [f, c] = ((e.target as HTMLElement).closest('[data-celda]')?.getAttribute('data-celda') ?? `${fila}:${col}`).split(':').map(Number) as [number, number];
     const enEdicion = edicion !== null && edicion.row === forma.rows[f] && edicion.column === forma.columns[c];
+    // #811: Esc dismisses the list of refused cells before it closes the dialog.
+    if (!enEdicion && e.key === 'Escape' && rechazos !== null) {
+      e.preventDefault();
+      e.stopPropagation();
+      setRechazos(null);
+      return;
+    }
     if (enEdicion && edicion.ocupada) {
       // A commit is running: its keys wait for the answer.
       if (e.key === 'Enter' || e.key === 'Tab' || e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); }
@@ -438,7 +548,35 @@ export function DataTable<Row>({
         return;
       case 'move':
         e.preventDefault();
+        setSeleccion(null);
         ir(state);
+        return;
+      case 'extend': {
+        // The active cell stays; the key moves the selection's far corner, which is scrolled into view.
+        e.preventDefault();
+        const fin = finActual();
+        const movido = position(gridKey(at(forma, fin.row, fin.column), forma, { key: e.key, shift: true, ctrl: e.ctrlKey, meta: e.metaKey }, { editable: () => false, multiline: () => false }).state, forma);
+        setSeleccion(rectangle(forma, { row: f, column: c }, movido));
+        mostrar(movido.row);
+        return;
+      }
+      case 'select-all':
+        e.preventDefault();
+        e.stopPropagation();
+        setSeleccion({ end: { row: forma.rows.at(-1)!, column: forma.columns.at(-1)! }, rows: new Set(forma.rows), columns: new Set(forma.columns) });
+        return;
+      case 'fill-down':
+        e.preventDefault();
+        e.stopPropagation();
+        rellenar();
+        return;
+      case 'clear':
+        e.preventDefault();
+        vaciar();
+        return;
+      case 'commit-all':
+        e.preventDefault();
+        void confirmarTodas();
         return;
       case 'activate':
         e.preventDefault();
@@ -479,6 +617,217 @@ export function DataTable<Row>({
     }
   }
 
+  /** #811: is the cell selected (the active cell when there is no selection). */
+  const seleccionada = (f: number, j: number): boolean => (seleccion !== null
+    ? seleccion.rows.has(forma.rows[f]!) && seleccion.columns.has(forma.columns[j]!)
+    : fila === f && col === j);
+  const invalidas = useMemo(() => new Set((rechazos?.celdas ?? []).map((r) => `${r.row}\u0000${r.column}`)), [rechazos]);
+  /** #811: where the selection's moving corner is now, or the active cell when there is none. */
+  const finActual = (): { row: number; column: number } => {
+    const r = seleccion === null ? undefined : forma.rowIndex.get(seleccion.end.row);
+    const c = seleccion === null ? undefined : forma.columnIndex.get(seleccion.end.column);
+    return r !== undefined && c !== undefined ? { row: r, column: c } : { row: fila, column: col };
+  };
+
+  /**
+   * #811: one bulk change over the shown cells `objetivos` (positions in what is shown and their
+   * texts). Editable cells go to `onLote`; a read-only cell is left alone when its text is the same
+   * and refused with its reason when it differs, or (`intactas`, a clear) skipped and counted.
+   * Answers whether it was applied.
+   */
+  async function lote(modo: ModoLote, objetivos: readonly { readonly f: number; readonly c: number; readonly text: string; readonly origen?: Row }[]): Promise<boolean> {
+    if (onLote === undefined) return false;
+    if (ocupado.current) { setAnuncio(R.lote.ocupado); return false; }
+    const propios: RechazoLote[] = [];
+    const celdas: CeldaLote<Row>[] = [];
+    let intactas = 0;
+    for (const o of objetivos) {
+      const row = mostradas[o.f]!;
+      const column = visibles[o.c]!;
+      const clave = rowKey(row);
+      // An editable cell whose text is already the cell's is unchanged: not written, not refused, not
+      // counted (QA of #811: copy → paste back must be a no-op). Fill down and ⌘Enter carry the source
+      // row (`origen`), whose ids may differ under the same names: those are compared by `onLote`.
+      if (esEditable(row, column) && o.origen === undefined && o.text === texto(cellValue(row, column.key))) continue;
+      if (esEditable(row, column)) {
+        celdas.push({ row, rowKey: clave, column, text: o.text, ...(o.origen === undefined ? {} : { origen: o.origen }) });
+      } else if (modo === 'clear') {
+        intactas += 1;
+      } else if (o.text !== texto(cellValue(row, column.key))) {
+        propios.push({ row: clave, column: column.key, motivo: razonDe(row, column) ?? R.lote.soloLectura });
+      }
+    }
+    let resultado: ResultadoLote = { escritas: 0, ignoradas: 0 };
+    setResultado(null);
+    if (celdas.length > 0) {
+      ocupado.current = true;
+      armarSeguir();
+      if (consulta !== '') setRetenidas(new Set([...retenidas, ...celdas.map((x) => x.rowKey)]));
+      try {
+        resultado = await onLote({ modo, celdas }, propios.length > 0);
+      } catch (error) {
+        resultado = { noAplicado: R.motivo.otro(error instanceof Error ? error.message : String(error)) };
+      } finally {
+        ocupado.current = false;
+      }
+    }
+    if (!vivo.current) return false;
+    if ('noAplicado' in resultado) {
+      setRechazos({ mensaje: resultado.noAplicado, celdas: [] });
+      setAnuncio(resultado.noAplicado);
+      return false;
+    }
+    const todos = 'rechazos' in resultado ? [...propios, ...resultado.rechazos] : propios;
+    if (todos.length > 0) {
+      // In the order shown: row, then column.
+      const orden = (r: RechazoLote): number => (forma.rowIndex.get(r.row) ?? 0) * (visibles.length + 1) + (forma.columnIndex.get(r.column) ?? 0);
+      const celdasRechazadas = todos.map((r, i) => ({ r, i })).sort((a, b) => orden(a.r) - orden(b.r) || a.i - b.i).map((x) => x.r);
+      const mensaje = R.lote.rechazadas(celdasRechazadas.length);
+      setRechazos({ mensaje, celdas: celdasRechazadas });
+      setAnuncio(`${mensaje} ${textoRechazo(celdasRechazadas[0]!)}`);
+      return false;
+    }
+    setRechazos(null);
+    const partes: string[] = [];
+    if ('escritas' in resultado && resultado.escritas > 0) partes.push(R.lote.guardadas(resultado.escritas));
+    if ('ignoradas' in resultado && resultado.ignoradas > 0) partes.push(R.lote.companeras(resultado.ignoradas));
+    if (intactas > 0) partes.push(R.lote.intactas(intactas));
+    if (partes.length > 0) { setAnuncio(partes.join(' ')); setResultado(partes.join(' ')); }
+    else setAnuncioTexto('');
+    return true;
+  }
+  /** #811: a refused cell as the list says it: «row · column: reason». */
+  function textoRechazo(r: RechazoLote): string {
+    const row = filasActuales.current.find((x) => rowKey(x) === r.row);
+    return R.lote.rechazo(row === undefined ? r.row : nombreDeFila(row), columns.find((c) => c.key === r.column)?.label ?? r.column, r.motivo);
+  }
+  /** #811: a bulk key or paste while an edit is open elsewhere waits for it: say so. */
+  function editando(): boolean {
+    if (edicion === null) return false;
+    setAnuncio(R.pendiente(columns.find((c) => c.key === edicion.column)?.label ?? edicion.column, edicion.nombre));
+    return true;
+  }
+  /** #811: a paste on the selection: one value fills it; a block lands at its top-left cell. */
+  function pegar(datos: string): void {
+    if (editando()) return;
+    const bloque = parseTsv(datos);
+    if (bloque.length === 0) { setAnuncio(R.lote.vacio); return; }
+    const sel = selectedPositions(seleccion, grid, forma);
+    if (sel.rows.length === 0 || sel.columns.length === 0) return;
+    const alto = bloque.length;
+    const ancho = Math.max(...bloque.map((r) => r.length));
+    const objetivos: { f: number; c: number; text: string }[] = [];
+    if (alto === 1 && ancho === 1) {
+      for (const f of sel.rows) for (const c of sel.columns) objetivos.push({ f, c, text: bloque[0]![0]! });
+    } else {
+      const origen = { row: sel.rows[0]!, column: sel.columns[0]! };
+      const lugar = placeBlock(forma, origen, alto, ancho);
+      if ('room' in lugar) {
+        const mensaje = R.lote.noCabe(alto, ancho, lugar.room.rows, lugar.room.columns);
+        setRechazos({ mensaje, celdas: [] });
+        setAnuncio(mensaje);
+        return;
+      }
+      bloque.forEach((linea, i) => linea.forEach((text, j) => objetivos.push({ f: origen.row + i, c: origen.column + j, text })));
+    }
+    void lote('paste', objetivos);
+  }
+  /** #811: Ctrl/⌘+D: in each selected column, the top selected cell's value into the others. */
+  function rellenar(): void {
+    if (editando()) return;
+    const sel = selectedPositions(seleccion, grid, forma);
+    if (sel.rows.length < 2) return;
+    const objetivos: { f: number; c: number; text: string; origen: Row }[] = [];
+    for (const c of sel.columns) {
+      const origen = mostradas[sel.rows[0]!]!;
+      const text = texto(cellValue(origen, visibles[c]!.key));
+      for (const f of sel.rows.slice(1)) objetivos.push({ f, c, text, origen });
+    }
+    void lote('fill', objetivos);
+  }
+  /** #811: Delete/Backspace: every editable selected cell emptied. */
+  function vaciar(): void {
+    if (editando()) return;
+    const sel = selectedPositions(seleccion, grid, forma);
+    const objetivos: { f: number; c: number; text: string }[] = [];
+    for (const f of sel.rows) for (const c of sel.columns) objetivos.push({ f, c, text: '' });
+    void lote('clear', objetivos);
+  }
+  /** #811: Ctrl/⌘+Enter: the edit's text into every selected cell of its column; the edit stays open on a refusal. */
+  async function confirmarTodas(): Promise<void> {
+    const e = edicion;
+    if (e === null || e.ocupada) return;
+    const f = forma.rowIndex.get(e.row);
+    const c = forma.columnIndex.get(e.column);
+    if (f === undefined || c === undefined) return;
+    const filas = seleccion !== null && seleccion.columns.has(e.column) ? selectedPositions(seleccion, grid, forma).rows : [];
+    if (!filas.includes(f)) filas.push(f);
+    setEdicion({ ...e, ocupada: true, rechazo: null });
+    setAviso(null);
+    setResultado(null);
+    const hecho = await lote('all', filas.map((x) => ({ f: x, c, text: e.texto, origen: e.fila })));
+    if (!vivo.current) return;
+    if (hecho) { setEdicion(null); ir(at(formaActual.current, formaActual.current.rowIndex.get(e.row) ?? f, c)); return; }
+    setEdicion((x) => (x === null ? x : { ...x, ocupada: false, rechazo: R.lote.verLista }));
+  }
+  /** #811: the latest copy and paste handlers, for the document listeners. */
+  const portapapeles = useRef({ copiar: (_e: ClipboardEvent): void => {}, pegar: (_e: ClipboardEvent): void => {} });
+  portapapeles.current = {
+    copiar: (ev) => {
+      if (ev.clipboardData === null) return;
+      const sel = selectedPositions(seleccion, grid, forma);
+      if (sel.rows.length === 0 || sel.columns.length === 0) return;
+      ev.preventDefault();
+      ev.clipboardData.setData('text/plain', toTsv(sel.rows.map((f) => sel.columns.map((c) => cellValue(mostradas[f]!, visibles[c]!.key)))));
+    },
+    pegar: (ev) => {
+      const datos = ev.clipboardData?.getData('text/plain') ?? '';
+      const activo = document.activeElement;
+      const enEditor = activo?.closest('.editando');
+      if (enEditor === null || enEditor === undefined) {
+        ev.preventDefault();
+        if (onLote !== undefined) pegar(datos);
+        return;
+      }
+      // Inside an open editor the paste is that cell's text. A picker's field only filters: the browser's.
+      if (edicion === null || !(activo instanceof HTMLInputElement || activo instanceof HTMLTextAreaElement) || !activo.classList.contains('tabla-editor') || activo.getAttribute('role') === 'combobox') return;
+      const multilinea = activo instanceof HTMLTextAreaElement;
+      const bloque = parseTsv(datos);
+      const una = bloque.length === 1 && bloque[0]!.length === 1 ? bloque[0]![0]! : null;
+      // Several cells into a multi-line cell: the text as it is, as the browser pastes it.
+      if (una === null && multilinea) return;
+      ev.preventDefault();
+      if (una === null || (!multilinea && /[\r\n]/.test(una))) { setAnuncio(R.lote.unaLinea); return; }
+      const inicio = activo.selectionStart ?? edicion.texto.length;
+      const fin = activo.selectionEnd ?? inicio;
+      setEdicion({ ...edicion, texto: `${edicion.texto.slice(0, inicio)}${una}${edicion.texto.slice(fin)}`, rechazo: null });
+      requestAnimationFrame(() => { activo.selectionStart = activo.selectionEnd = inicio + una.length; });
+    },
+  };
+  useEffect(() => {
+    /** Only while the focus is in this grid's body (a cell or its editor). */
+    const enGrid = (): boolean => {
+      const a = document.activeElement;
+      return a !== null && marco.current?.querySelector('tbody')?.contains(a) === true;
+    };
+    const copiar = (e: ClipboardEvent): void => { if (enGrid() && document.activeElement?.closest('.editando') == null) portapapeles.current.copiar(e); };
+    const pegarEn = (e: ClipboardEvent): void => { if (enGrid()) portapapeles.current.pegar(e); };
+    const soltar = (): void => { arrastre.current = null; };
+    const soltarSeguir = (): void => { seguir.current = false; };
+    document.addEventListener('mousedown', soltarSeguir, true);
+    document.addEventListener('keydown', soltarSeguir, true);
+    document.addEventListener('copy', copiar);
+    document.addEventListener('paste', pegarEn);
+    document.addEventListener('mouseup', soltar);
+    return () => {
+      document.removeEventListener('copy', copiar);
+      document.removeEventListener('paste', pegarEn);
+      document.removeEventListener('mouseup', soltar);
+      document.removeEventListener('mousedown', soltarSeguir, true);
+      document.removeEventListener('keydown', soltarSeguir, true);
+    };
+  }, []);
+
   function ordenar(key: string): void {
     cambiar({ ...guardado, sort: { key, dir: orden?.key === key && orden.dir === 'asc' ? 'desc' : 'asc' } });
   }
@@ -513,8 +862,14 @@ export function DataTable<Row>({
     el.focus();
     el.setSelectionRange(el.value.length, el.value.length);
   };
-  const antes = desde * alto;
-  const despues = (mostradas.length - hasta) * alto;
+  // The window's rows, and the active cell's row wherever it is (QA of #811): it keeps the focus while a
+  // selection is extended or a write moves it out of view. Each gap before a row is one spacer row.
+  const dibujadas = Array.from({ length: Math.max(0, hasta - desde) }, (_, i) => desde + i);
+  if (fila < mostradas.length && !enVentana(fila)) {
+    if (fila < desde) dibujadas.unshift(fila);
+    else dibujadas.push(fila);
+  }
+  const despues = (mostradas.length - (dibujadas.length === 0 ? 0 : dibujadas.at(-1)! + 1)) * alto;
 
   return (
     <div className="tabla-datos">
@@ -524,7 +879,7 @@ export function DataTable<Row>({
           aria-label={T.filtrar}
           placeholder={T.pistaFiltrar}
           value={filtro}
-          onChange={(e) => { setFiltro(e.target.value); setInicio(0); if (marco.current) marco.current.scrollTop = 0; }}
+          onChange={(e) => { setFiltro(e.target.value); setRetenidas(new Set()); setInicio(0); if (marco.current) marco.current.scrollTop = 0; }}
         />
         <details className="tabla-columnas">
           <summary>{T.columnas}</summary>
@@ -555,7 +910,7 @@ export function DataTable<Row>({
           const n = Math.floor(e.currentTarget.scrollTop / alto);
           if (n !== inicio) setInicio(n);
         }}>
-          <table className="tabla-datos-tabla" role="grid" aria-label={label} aria-rowcount={mostradas.length + 1} aria-colcount={visibles.length}>
+          <table className="tabla-datos-tabla" role="grid" aria-label={label} aria-multiselectable="true" aria-rowcount={mostradas.length + 1} aria-colcount={visibles.length}>
             <thead>
               <tr aria-rowindex={1}>
                 {visibles.map((c) => (
@@ -570,11 +925,13 @@ export function DataTable<Row>({
               </tr>
             </thead>
             <tbody onKeyDown={tecla}>
-              {antes > 0 && <tr className="tabla-relleno" aria-hidden="true" style={{ height: antes }}><td colSpan={visibles.length} /></tr>}
-              {mostradas.slice(desde, hasta).map((row, i) => {
-                const f = desde + i;
+              {dibujadas.map((f, i) => {
+                const row = mostradas[f]!;
+                const hueco = (f - (i === 0 ? 0 : dibujadas[i - 1]! + 1)) * alto;
                 return (
-                  <tr key={rowKey(row)} data-fila={f} aria-rowindex={f + 2}>
+                  <Fragment key={rowKey(row)}>
+                  {hueco > 0 && <tr className="tabla-relleno" aria-hidden="true" style={{ height: hueco }}><td colSpan={visibles.length} /></tr>}
+                  <tr data-fila={f} aria-rowindex={f + 2}>
                     {visibles.map((c, j) => {
                       const Celda = c.key === rowHeader ? 'th' : 'td';
                       const valor = texto(cellValue(row, c.key));
@@ -583,6 +940,8 @@ export function DataTable<Row>({
                       const propia = readOnlyReason !== undefined && !puede && readOnlyReason(row, c) !== null;
                       const enEdicion = edicion !== null && edicion.row === forma.rows[f] && edicion.column === c.key;
                       const idRechazo = enEdicion && edicion.rechazo !== null ? `${base}-rechazo` : undefined;
+                      const marcada = invalidas.has(`${forma.rows[f]!}\u0000${c.key}`);
+                      const elegida = seleccionada(f, j);
                       const avisoAqui = !enEdicion && aviso !== null && aviso.row === forma.rows[f] && aviso.column === c.key ? aviso.texto : null;
                       const describe = [razon === null ? undefined : idDeRazon(razon), idRechazo].filter((x) => x !== undefined).join(' ');
                       const clases = [
@@ -591,6 +950,7 @@ export function DataTable<Row>({
                         propia ? 'solo-lectura' : '',
                         enEdicion ? 'editando' : '',
                         avisoAqui !== null ? 'con-aviso' : '',
+                        elegida && seleccion !== null ? 'seleccionada' : '',
                       ].filter((x) => x !== '').join(' ');
                       return (
                         <Celda
@@ -599,22 +959,64 @@ export function DataTable<Row>({
                           data-celda={`${f}:${j}`}
                           className={clases === '' ? undefined : clases}
                           tabIndex={tabulable.fila === f && tabulable.col === j ? 0 : -1}
-                          aria-selected={fila === f && col === j ? true : undefined}
+                          aria-selected={elegida ? true : undefined}
                           aria-readonly={puede ? undefined : true}
-                          aria-invalid={idRechazo !== undefined ? true : undefined}
+                          aria-invalid={idRechazo !== undefined || marcada ? true : undefined}
                           aria-busy={enEdicion && edicion.ocupada ? true : undefined}
                           aria-describedby={describe === '' ? undefined : describe}
                           title={razon ?? undefined}
                           onFocus={(e) => {
                             if (e.target === e.currentTarget) titular(e.currentTarget, valor, razon);
-                            if (fila !== f || col !== j) setGrid(at(forma, f, j));
+                            // Keyed by what is there (#811): the first focus of the initial cell has no keys, and an active cell without them would not follow its row.
+                            if (fila !== f || col !== j || grid.row !== forma.rows[f] || grid.column !== forma.columns[j]) setGrid(at(forma, f, j));
+                            // #811: a cell focused outside the selection (by the keyboard or a script) ends it: what is focused is what a paste fills.
+                            const viva = seleccionViva.current;
+                            if (viva !== null && !(viva.rows.has(forma.rows[f]!) && viva.columns.has(forma.columns[j]!))) setSeleccion(null);
                           }}
-                          onMouseEnter={(e) => titular(e.currentTarget, valor, razon)}
+                          onMouseEnter={(e) => {
+                            titular(e.currentTarget, valor, razon);
+                            // #811: a drag extends the selection from where it started.
+                            const desde = arrastre.current;
+                            if (desde === null || (e.buttons & 1) === 0 || edicion !== null) return;
+                            setSeleccion(rectangle(forma, desde, { row: f, column: j }));
+                          }}
                           onMouseDown={(e) => {
                             // Clicking another cell commits the edit first (#807); a refusal keeps it.
-                            if (edicion === null || enEdicion) return;
-                            e.preventDefault();
-                            void confirmar(at(forma, f, j));
+                            if (enEdicion) return;
+                            if (edicion !== null) {
+                              e.preventDefault();
+                              void confirmar(at(forma, f, j));
+                              return;
+                            }
+                            if (e.button !== 0) return;
+                            // #811: Shift extends from the anchor (whole rows on a row header); Ctrl/⌘ on a row header adds or removes its row.
+                            const cabecera = Celda === 'th';
+                            if (e.shiftKey || (cabecera && (e.metaKey || e.ctrlKey))) {
+                              e.preventDefault();
+                              // The active cell stays where it is, as in a spreadsheet; Ctrl/⌘ on a row header moves it there.
+                              const ultima = visibles.length - 1;
+                              if (!cabecera) setSeleccion(rectangle(forma, { row: fila, column: col }, { row: f, column: j }));
+                              else if (e.shiftKey) setSeleccion(rectangle(forma, { row: fila, column: 0 }, { row: f, column: ultima }));
+                              else {
+                                const filas = new Set(seleccion !== null && seleccion.columns.size === visibles.length ? seleccion.rows : [forma.rows[fila]!]);
+                                if (filas.has(forma.rows[f]!) && filas.size > 1) {
+                                  // A row toggled off takes the active cell with it to the nearest row still selected (QA of #811: ⌘Enter wrote it).
+                                  filas.delete(forma.rows[f]!);
+                                  const quedan = [...filas].map((k) => forma.rowIndex.get(k)!).sort((a, b) => a - b);
+                                  const otra = quedan.find((x) => x > f) ?? quedan.at(-1)!;
+                                  setSeleccion({ end: { row: forma.rows[otra]!, column: forma.columns[j]! }, rows: filas, columns: new Set(forma.columns) });
+                                  ir(at(forma, otra, j));
+                                  return;
+                                }
+                                filas.add(forma.rows[f]!);
+                                setSeleccion({ end: { row: forma.rows[f]!, column: forma.columns[j]! }, rows: filas, columns: new Set(forma.columns) });
+                                setGrid(at(forma, f, j));
+                                e.currentTarget.focus();
+                              }
+                              return;
+                            }
+                            setSeleccion(null);
+                            arrastre.current = { row: f, column: j };
                           }}
                           onDoubleClick={() => {
                             if (enEdicion) return;
@@ -645,6 +1047,7 @@ export function DataTable<Row>({
                       );
                     })}
                   </tr>
+                  </Fragment>
                 );
               })}
               {despues > 0 && <tr className="tabla-relleno" aria-hidden="true" style={{ height: despues }}><td colSpan={visibles.length} /></tr>}
@@ -653,6 +1056,20 @@ export function DataTable<Row>({
           {mostradas.length === 0 && <p className="catalogo-vacio">{T.sinCoincidencias}</p>}
           <div hidden>{[...razones].map(([t, i]) => <span key={i} id={i}>{t}</span>)}</div>
         </div>}
+      {rechazos !== null && <RechazosTabla
+        mensaje={rechazos.mensaje}
+        total={rechazos.celdas.length}
+        entradas={rechazos.celdas.slice(0, EN_LISTA).map((r) => ({
+          texto: textoRechazo(r),
+          ir: () => {
+            const f = forma.rowIndex.get(r.row);
+            const c = forma.columnIndex.get(r.column);
+            if (f !== undefined && c !== undefined) ir(at(forma, f, c));
+          },
+        }))}
+        onCerrar={() => { setRechazos(null); ir(grid); }}
+      />}
+      {resultado !== null && rechazos === null && <p className="tabla-resultado">{resultado}</p>}
       <p className="tabla-anuncio" role="status" aria-live="polite">{anuncio}</p>
     </div>
   );

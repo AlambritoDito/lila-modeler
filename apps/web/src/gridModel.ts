@@ -12,6 +12,12 @@
  * read-only one. Tab and Esc are not the grid's: Tab leaves it, Esc closes the dialog. Edit mode:
  * Enter/Shift+Enter commit and move down/up, Tab/Shift+Tab commit and move right/left, Esc
  * cancels, Alt/Option+Enter is a line break in a multi-line cell.
+ *
+ * #811: a selection of cells (`GridSelection`) kept by row and column keys, so it follows its rows
+ * through a re-sort. Shift with a move key extends it (the caller moves its far corner, the active
+ * cell stays); Ctrl/⌘+A selects every shown
+ * cell; Ctrl/⌘+D fills down; Delete/Backspace clear; Ctrl/⌘+Enter in edit mode commits into every
+ * selected cell of the edited column.
  */
 
 export type GridMode = 'navigate' | 'edit';
@@ -60,7 +66,14 @@ export type GridIntent =
   /** Commit the edit; on success the active cell becomes `then`. */
   | { readonly kind: 'commit'; readonly then: GridState }
   | { readonly kind: 'cancel' }
-  | { readonly kind: 'newline' };
+  | { readonly kind: 'newline' }
+  /** #811: the active cell moved with Shift: the selection runs from its anchor to `state`. */
+  | { readonly kind: 'extend' }
+  | { readonly kind: 'select-all' }
+  | { readonly kind: 'fill-down' }
+  | { readonly kind: 'clear' }
+  /** #811: Ctrl/⌘+Enter in edit mode: the text goes into every selected cell of the edited column. */
+  | { readonly kind: 'commit-all' };
 
 export const INITIAL_GRID: GridState = { row: null, column: null, rowIndex: 0, columnIndex: 0, mode: 'navigate' };
 
@@ -109,6 +122,7 @@ export function gridKey(state: GridState, shape: GridShape, k: GridKey, cells: G
     switch (k.key) {
       case 'Enter':
         if (k.alt === true && cells.multiline(columnKey)) return { state: here, intent: { kind: 'newline' } };
+        if ((k.ctrl === true || k.meta === true) && k.alt !== true && k.shift !== true) return { state: here, intent: { kind: 'commit-all' } };
         return commit(k.shift === true ? row - 1 : row + 1, column);
       case 'Tab':
         return commit(row, k.shift === true ? column - 1 : column + 1);
@@ -120,7 +134,9 @@ export function gridKey(state: GridState, shape: GridShape, k: GridKey, cells: G
   }
 
   const whole = k.ctrl === true || k.meta === true;
-  const move = (r: number, c: number): { state: GridState; intent: GridIntent } => ({ state: at(shape, r, c), intent: { kind: 'move' } });
+  const move = (r: number, c: number): { state: GridState; intent: GridIntent } => ({ state: at(shape, r, c), intent: { kind: k.shift === true ? 'extend' : 'move' } });
+  if (whole && k.alt !== true && k.shift !== true && k.key.toLowerCase() === 'a') return { state: here, intent: { kind: 'select-all' } };
+  if (whole && k.alt !== true && k.shift !== true && k.key.toLowerCase() === 'd') return { state: here, intent: { kind: 'fill-down' } };
   switch (k.key) {
     case 'ArrowDown': return move(row + 1, column);
     case 'ArrowUp': return move(row - 1, column);
@@ -131,6 +147,9 @@ export function gridKey(state: GridState, shape: GridShape, k: GridKey, cells: G
     case 'Home': return whole ? move(0, 0) : move(row, 0);
     case 'End': return whole ? move(shape.rows.length - 1, shape.columns.length - 1) : move(row, shape.columns.length - 1);
     case 'Enter': return { state: here, intent: { kind: 'activate' } };
+    case 'Delete':
+    case 'Backspace':
+      return whole || k.alt === true ? { state, intent: NONE } : { state: here, intent: { kind: 'clear' } };
     case 'F2':
       return cells.editable(rowKey, columnKey)
         ? { state: at(shape, row, column, 'edit'), intent: { kind: 'edit', text: null } }
@@ -141,4 +160,53 @@ export function gridKey(state: GridState, shape: GridShape, k: GridKey, cells: G
         ? { state: at(shape, row, column, 'edit'), intent: { kind: 'edit', text: k.key } }
         : { state: here, intent: { kind: 'reason' } };
   }
+}
+
+/**
+ * #811: selected cells, by key: every shown row of `rows` crossed with every shown column of
+ * `columns`. As in a spreadsheet, the active cell stays where the selection started; Shift moves its
+ * other corner, `end`.
+ */
+export interface GridSelection {
+  readonly end: { readonly row: string; readonly column: string };
+  readonly rows: ReadonlySet<string>;
+  readonly columns: ReadonlySet<string>;
+}
+
+/** The rectangle between two positions, its moving corner at `to`. */
+export function rectangle(shape: GridShape, from: { readonly row: number; readonly column: number }, to: { readonly row: number; readonly column: number }): GridSelection {
+  const [r0, r1] = from.row <= to.row ? [from.row, to.row] : [to.row, from.row];
+  const [c0, c1] = from.column <= to.column ? [from.column, to.column] : [to.column, from.column];
+  return {
+    end: { row: shape.rows[to.row]!, column: shape.columns[to.column]! },
+    rows: new Set(shape.rows.slice(r0, r1 + 1)),
+    columns: new Set(shape.columns.slice(c0, c1 + 1)),
+  };
+}
+
+/** The shown positions of a selection (the active cell's when there is none), each list in shown order. */
+export function selectedPositions(selection: GridSelection | null, state: GridState, shape: GridShape): { readonly rows: number[]; readonly columns: number[] } {
+  if (selection === null) {
+    if (shape.rows.length === 0 || shape.columns.length === 0) return { rows: [], columns: [] };
+    const p = position(state, shape);
+    return { rows: [p.row], columns: [p.column] };
+  }
+  const indexes = (keys: ReadonlySet<string>, index: ReadonlyMap<string, number>): number[] => {
+    const out: number[] = [];
+    for (const k of keys) { const i = index.get(k); if (i !== undefined) out.push(i); }
+    return out.sort((a, b) => a - b);
+  };
+  return { rows: indexes(selection.rows, shape.rowIndex), columns: indexes(selection.columns, shape.columnIndex) };
+}
+
+/**
+ * #811: where a pasted block of `height` × `width` cells lands from `origin`: the shown rows and
+ * columns it covers, or, when it does not fit below or right of `origin`, the room there is.
+ */
+export function placeBlock(
+  shape: GridShape, origin: { readonly row: number; readonly column: number }, height: number, width: number,
+): { readonly rows: readonly string[]; readonly columns: readonly string[] } | { readonly room: { readonly rows: number; readonly columns: number } } {
+  const room = { rows: Math.max(0, shape.rows.length - origin.row), columns: Math.max(0, shape.columns.length - origin.column) };
+  if (height > room.rows || width > room.columns) return { room };
+  return { rows: shape.rows.slice(origin.row, origin.row + height), columns: shape.columns.slice(origin.column, origin.column + width) };
 }

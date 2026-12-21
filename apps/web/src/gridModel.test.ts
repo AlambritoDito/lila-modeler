@@ -4,7 +4,7 @@
  * (#762) are rows like any other: nothing resolves through `Object.prototype`.
  */
 import { describe, expect, it } from 'vitest';
-import { at, gridKey, gridShape, INITIAL_GRID, position, type GridCells, type GridKey, type GridState } from './gridModel';
+import { at, gridKey, gridShape, INITIAL_GRID, placeBlock, position, rectangle, selectedPositions, type GridCells, type GridKey, type GridState } from './gridModel';
 
 const ROWS = ['archive/a', 'archive/__proto__', 'archive/toString', 'archive/constructor', 'archive/e'];
 const COLS = ['name', 'description', 'revision'];
@@ -119,5 +119,48 @@ describe('gridModel: follow the row (#762 keys)', () => {
     }
     expect(shape.rowIndex.get('archive/__proto__')).toBe(1);
     expect(shape.rowIndex.get('archive/toString')).toBe(2);
+  });
+});
+
+describe('gridModel: selection, anchoring and sizes (#811)', () => {
+  const intent = (state: GridState, key: GridKey, c: GridCells = cells()): string => gridKey(state, shape, key, c).intent.kind;
+  it('Shift with a move key extends; Ctrl/⌘+A selects all; Ctrl/⌘+D fills down; Delete/Backspace clear; Ctrl/⌘+Enter in edit mode commits into all', () => {
+    const s = at(shape, 1, 1);
+    expect(intent(s, k('ArrowDown', { shift: true }))).toBe('extend');
+    expect(position(gridKey(s, shape, k('ArrowDown', { shift: true }), cells()).state, shape)).toEqual({ row: 2, column: 1 });
+    expect(intent(s, k('End', { shift: true, ctrl: true }))).toBe('extend');
+    expect(intent(s, k('PageDown', { shift: true }))).toBe('extend');
+    expect(intent(s, k('ArrowDown'))).toBe('move');
+    expect(intent(s, k('a', { meta: true }))).toBe('select-all');
+    expect(intent(s, k('A', { ctrl: true }))).toBe('select-all');
+    expect(intent(s, k('d', { meta: true }))).toBe('fill-down');
+    expect(intent(s, k('d', { meta: true, shift: true }))).toBe('none');
+    expect(intent(s, k('Delete'))).toBe('clear');
+    expect(intent(s, k('Backspace'))).toBe('clear');
+    expect(intent(s, k('Backspace', { meta: true }))).toBe('none');
+    const edit = at(shape, 1, 1, 'edit');
+    expect(intent(edit, k('Enter', { meta: true }))).toBe('commit-all');
+    expect(intent(edit, k('Enter', { ctrl: true }))).toBe('commit-all');
+    expect(intent(edit, k('Enter'))).toBe('commit');
+    expect(intent(edit, k('Delete'))).toBe('none');
+    expect(intent(edit, k('a', { meta: true }))).toBe('none');
+  });
+  it('a rectangle is kept by keys, so it follows its rows through a re-sort', () => {
+    const sel = rectangle(shape, { row: 3, column: 2 }, { row: 1, column: 0 });
+    expect(sel.end).toEqual({ row: 'archive/__proto__', column: 'name' });
+    expect([...sel.rows]).toEqual(['archive/__proto__', 'archive/toString', 'archive/constructor']);
+    expect([...sel.columns]).toEqual(['name', 'description', 'revision']);
+    const resorted = gridShape([...ROWS].reverse(), COLS, 2);
+    expect(selectedPositions(sel, INITIAL_GRID, resorted).rows).toEqual([1, 2, 3]);
+    // A row filtered out is not a position.
+    const filtered = gridShape(['archive/a', 'archive/toString', 'archive/e'], COLS, 2);
+    expect(selectedPositions(sel, INITIAL_GRID, filtered)).toEqual({ rows: [1], columns: [0, 1, 2] });
+    // No selection: the active cell.
+    expect(selectedPositions(null, at(shape, 4, 1), shape)).toEqual({ rows: [4], columns: [1] });
+  });
+  it('a block lands from its origin, or says the room there is', () => {
+    expect(placeBlock(shape, { row: 3, column: 1 }, 2, 2)).toEqual({ rows: ['archive/constructor', 'archive/e'], columns: ['description', 'revision'] });
+    expect(placeBlock(shape, { row: 3, column: 1 }, 3, 2)).toEqual({ room: { rows: 2, columns: 2 } });
+    expect(placeBlock(shape, { row: 0, column: 2 }, 1, 2)).toEqual({ room: { rows: 5, columns: 1 } });
   });
 });

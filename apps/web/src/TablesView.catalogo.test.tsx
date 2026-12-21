@@ -51,9 +51,9 @@ async function montar(inicial: ProjectDocument, { mostrarIds = false } = {}) {
     const [doc, setDoc] = useState(inicial);
     const [deshacer, setDeshacer] = useState<CatalogUndoEntry | null>(null);
     fijar = (d) => { estado.doc = d; setDoc(d); };
-    async function editar(edicion: CatalogEdit): Promise<CatalogEditsResult | null> {
+    async function editar(ediciones: readonly CatalogEdit[]): Promise<CatalogEditsResult | null> {
       const antes = estado.doc;
-      const r = applyCatalogEdits(antes, [edicion]);
+      const r = applyCatalogEdits(antes, ediciones);
       if (r.refusals.length > 0 || !r.changed) return r;
       estado.escrituras += 1;
       fijar(r.document);
