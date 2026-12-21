@@ -379,7 +379,7 @@ describe('#812: one column per attribute definition of the canvas process', () =
     const m = await montar(await fixture());
     await elementos();
     await seleccionar(celda('Greet guest', 'Target minutes'), celda('Take payment', 'Target minutes'));
-    expect(await copiar()).toBe('\n8\n');
+    expect(await copiar()).toBe('\n8\n\n');
     await tecla(document.activeElement!, 'd', { metaKey: true });
     await esperar(() => { expect(pasos(m.pila)).toBe(1); });
     const a = await readAnnotations(await m.exportar());
@@ -446,7 +446,7 @@ describe('#812: one column per attribute definition of the canvas process', () =
     await editarCelda('Take payment', 'Cost centre', 'x, y');
     await enfocar(celda('Take payment', 'Cost centre'));
     const uno = await copiar();
-    expect(uno).toBe('x, y');
+    expect(uno).toBe('x, y\n');
     await enfocar(celda('Verify booking', 'Cost centre'));
     await pegar(uno);
     expect((await readAnnotations(await m.exportar())).Task_Verify?.attributes).toEqual([...VERIFY, { ref: 'Attr_cost', value: 'x, y' }]);
