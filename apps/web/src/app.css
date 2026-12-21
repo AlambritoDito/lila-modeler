@@ -3424,6 +3424,12 @@ textarea.tabla-editor { height: 6em; position: absolute; left: 0; resize: none; 
 .tabla-opciones[aria-multiselectable='true'] [role='option']:not(.vacia)::before { content: '\2610\00a0'; }
 .tabla-opciones[aria-multiselectable='true'] [role='option'][aria-selected='true']::before { content: '\2611\00a0'; }
 .tabla-opciones[aria-multiselectable='true'] [role='option'].activa { background: var(--bg-hover); outline: 2px solid var(--fg-primary); outline-offset: -2px; }
+/* #812: an attribute's default where the element has no value of its own; a date attribute's text and its date picker. */
+.tabla-datos-tabla .atributo-defecto { color: var(--fg-muted); font-style: italic; }
+.tabla-fecha { display: flex; height: 100%; }
+.tabla-fecha .tabla-editor { flex: 1 1 auto; min-width: 9rem; }
+.tabla-fecha input[type='date'] { background: var(--bg-elevated); border: none; border-left: 1px solid var(--border-strong); border-radius: 0; color: var(--fg-primary); font: inherit; margin: 0; padding: 0 4px; width: 2.4rem; }
+.tabla-fecha input[type='date']:focus-visible { outline: 2px solid var(--fg-primary); outline-offset: -2px; }
 .tabla-datos-tabla .con-aviso { overflow: visible; position: relative; }
 .tabla-aviso { background: var(--bg-elevated); border: 1px solid var(--border-strong); color: var(--fg-primary); left: 0; padding: 2px 6px; position: absolute; top: 100%; white-space: normal; width: max-content; max-width: 22rem; z-index: 2; }
 .tabla-anuncio, .tablas-vivo { clip: rect(0 0 0 0); height: 1px; margin: 0; overflow: hidden; position: absolute; white-space: nowrap; width: 1px; }

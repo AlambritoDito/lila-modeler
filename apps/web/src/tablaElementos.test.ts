@@ -7,10 +7,11 @@
  */
 import { BpmnModdle, type ModdleElement } from 'bpmn-moddle';
 import { describe, expect, it } from 'vitest';
-import { annotateElement, annotateElements, readAnnotations, withRaciLetter, type ElementEdit } from '@lila-modeler/engine/bpmn';
+import { annotateElement, annotateElements, readAnnotations, withRaciLetter, writeAttributeDefinitions, type AttributeDefinition, type AttributeValue, type ElementEdit } from '@lila-modeler/engine/bpmn';
 import lila from '../../../packages/engine/src/bpmn/lila.moddle.json' with { type: 'json' };
 import { CHECK_IN_XML, GHOST_DOC, GHOST_ROLE, hotelTables, KEY_ENCODER, PMS, REG_CARD, TABLES_CATALOG } from '../../../packages/engine/test/project/fixtures/hotel-tables.js';
-import { celdaElemento, edicionDeCelda, escribirEdicion, leerElemento } from './tablaElementos';
+import { escribirValor, leerDefiniciones } from './atributos';
+import { celdaElemento, conValor, edicionDeCelda, escribirEdicion, leerElemento, leerTextoAtributo, textoAtributo } from './tablaElementos';
 import { reemplazarExtensiones, type ElementoLienzo, type ElementoModdle, type Escritor } from './PropertiesPanel';
 
 const RECEPTIONIST = 'role-h5rc9p4t1n6s';
@@ -214,5 +215,143 @@ describe('equivalence with annotateElements (#804) for every written column', ()
     reemplazarExtensiones(c.escritor, c.elemento('Start_1'), 'lila:Output', [{ ref: ` ${REG_CARD} ` }]);
     expect(c.llamadas.n).toBe(1);
     expect((await readAnnotations(await c.exportar())).Start_1?.refs).toEqual({ output: [REG_CARD] });
+  });
+});
+
+/** #812's attribute fixture: Check-in's definitions (written on `Collab_1`) and Verify booking's values. */
+const DEFINICIONES: AttributeDefinition[] = [
+  { id: 'Attr_cost', name: 'Cost centre', type: 'text', appliesTo: 'task' },
+  { id: 'Attr_minutes', name: 'Target minutes', type: 'number', appliesTo: 'task', default: '5' },
+  { id: 'Attr_review', name: 'Next review', type: 'date', appliesTo: 'task' },
+  { id: 'Attr_channel', name: 'Channel', type: 'list', appliesTo: 'task', options: ['Desk', 'Phone', 'Online'] },
+  { id: 'Attr_trigger', name: 'Trigger note', type: 'text', appliesTo: 'event' },
+];
+async function conAtributos(definiciones = DEFINICIONES, verify: AttributeValue[] = [{ ref: 'Attr_channel', value: 'Desk' }, { ref: 'Attr_minutes', value: '8' }]): Promise<string> {
+  return annotateElement(await writeAttributeDefinitions(CHECK_IN_XML, definiciones), 'Task_Verify', { attributes: verify });
+}
+/** An attribute cell written through the table's path and through `annotateElements`: both read back alike. */
+async function equivaleAtributo(xml: string, id: string, ref: string, texto: string) {
+  const c = await lienzo(xml);
+  const el = c.elemento(id);
+  const porId = new Map(leerDefiniciones(el).map((d) => [d.id, d] as const));
+  const hecha = edicionDeCelda(leerElemento(el), celdaElemento(`attribute:${ref}`, porId)!, texto, undefined);
+  if ('rechazo' in hecha) throw new Error(JSON.stringify(hecha.rechazo));
+  escribirEdicion(c.escritor, el, hecha.edit);
+  const propia = await c.exportar();
+  const motor = await annotateElements(xml, [{ elementId: id, attributes: Object.fromEntries([[ref, texto]]) }]);
+  expect(motor.refusals).toEqual([]);
+  expect(await readAnnotations(propia)).toEqual(await readAnnotations(motor.xml));
+  return { anotaciones: await readAnnotations(propia), cambia: hecha.cambia, llamadas: c.llamadas.n };
+}
+
+describe('#812: extended attribute cells', () => {
+  it('names an attribute column only with its definition of a known type, whatever the id', () => {
+    const porId = new Map<string, AttributeDefinition>([
+      ...DEFINICIONES.map((d) => [d.id, d] as const),
+      ['x.name', { id: 'x.name', name: 'n', type: 'text', appliesTo: 'task' }],
+      ['odd', { id: 'odd', name: 'Odd', type: 'currency', appliesTo: 'task' }],
+    ]);
+    expect(celdaElemento('attribute:Attr_minutes', porId)).toEqual({ campo: 'atributo', definicion: DEFINICIONES[1] });
+    // An id ending in `.name` is an attribute, never a reference's name cell.
+    expect(celdaElemento('attribute:x.name', porId)).toMatchObject({ campo: 'atributo' });
+    expect(celdaElemento('attribute:odd', porId)).toBeNull();
+    expect(celdaElemento('attribute:constructor', porId)).toBeNull();
+    expect(celdaElemento('attribute:Attr_minutes')).toBeNull();
+  });
+
+  it('checks the value against its definition, never coerced (4,5, 2026-02-30, Email)', async () => {
+    const c = await lienzo(await conAtributos());
+    const el = c.elemento('Task_Greet');
+    const porId = new Map(leerDefiniciones(el).map((d) => [d.id, d] as const));
+    const celda = (ref: string) => celdaElemento(`attribute:${ref}`, porId)!;
+    const estado = leerElemento(el);
+    expect(edicionDeCelda(estado, celda('Attr_minutes'), '4,5', undefined)).toMatchObject({ rechazo: { motivo: 'atributo', problema: 'number' } });
+    expect(edicionDeCelda(estado, celda('Attr_review'), '2026-02-30', undefined)).toMatchObject({ rechazo: { motivo: 'atributo', problema: 'date' } });
+    expect(edicionDeCelda(estado, celda('Attr_channel'), 'Email', undefined)).toMatchObject({ rechazo: { motivo: 'atributo', problema: 'option' } });
+    expect(edicionDeCelda(estado, celda('Attr_cost'), 'A\u0001', undefined)).toMatchObject({ rechazo: { motivo: 'control', codigo: 'U+0001' } });
+    // The empty text is no value: the default shows again. With none held, nothing to write.
+    expect(edicionDeCelda(estado, celda('Attr_minutes'), '', undefined)).toMatchObject({ cambia: false });
+  });
+
+  it('writes as annotateElements: Target minutes 4.5, Next review, Channel', async () => {
+    const xml = await conAtributos();
+    expect((await equivaleAtributo(xml, 'Task_Greet', 'Attr_minutes', '4.5')).anotaciones.Task_Greet?.attributes).toEqual([{ ref: 'Attr_minutes', value: '4.5' }]);
+    await equivaleAtributo(xml, 'Task_Payment', 'Attr_review', '2026-03-01');
+    await equivaleAtributo(xml, 'Task_Greet', 'Attr_channel', 'Phone');
+    // Clearing Verify booking's minutes removes the value and keeps the channel.
+    expect((await equivaleAtributo(xml, 'Task_Verify', 'Attr_minutes', '')).anotaciones.Task_Verify?.attributes).toEqual([{ ref: 'Attr_channel', value: 'Desk' }]);
+  });
+
+  it('two values of one definition show joined; a value replaces both, as annotateElements, and so does escribirValor (Properties)', async () => {
+    const xml = await annotateElement(await conAtributos(), 'Task_Payment', { attributes: [{ ref: 'Attr_cost', value: 'A-1' }, { ref: 'Attr_minutes', value: '3' }, { ref: 'Attr_cost', value: 'A-2' }] });
+    const c = await lienzo(xml);
+    expect(textoAtributo(leerElemento(c.elemento('Task_Payment')).attributes, 'Attr_cost')).toBe('["A-1","A-2"]');
+    const hecho = await equivaleAtributo(xml, 'Task_Payment', 'Attr_cost', 'B-7');
+    expect(hecho.anotaciones.Task_Payment?.attributes).toEqual([{ ref: 'Attr_cost', value: 'B-7' }, { ref: 'Attr_minutes', value: '3' }]);
+    expect(hecho.llamadas).toBe(1);
+    // The cell's own (lossless) text again writes nothing; `A-1, A-2` typed is one new value, never split.
+    const pago = c.elemento('Task_Payment');
+    expect(edicionDeCelda(leerElemento(pago), celdaElemento('attribute:Attr_cost', new Map(leerDefiniciones(pago).map((d) => [d.id, d] as const)))!, '["A-1","A-2"]', undefined)).toMatchObject({ cambia: false });
+    expect((await equivaleAtributo(xml, 'Task_Payment', 'Attr_cost', 'A-1, A-2')).anotaciones.Task_Payment?.attributes).toEqual([{ ref: 'Attr_cost', value: 'A-1, A-2' }, { ref: 'Attr_minutes', value: '3' }]);
+    // Properties: escribirValor leaves exactly one value too.
+    const p = await lienzo(xml);
+    escribirValor(p.escritor, p.elemento('Task_Payment'), 'Attr_cost', 'B-7');
+    expect(p.llamadas.n).toBe(1);
+    expect(await readAnnotations(await p.exportar())).toEqual(hecho.anotaciones);
+    expect(conValor([{ ref: 'a', value: '1' }, { ref: 'b', value: '2' }, { ref: 'a', value: '3' }], 'a', '9')).toEqual([{ ref: 'a', value: '9' }, { ref: 'b', value: '2' }]);
+  });
+
+  it('keeps an orphan value (no definition), from the table and from Properties; there is no column for it', async () => {
+    const xml = await conAtributos(DEFINICIONES, [{ ref: 'Attr_old', value: 'x' }, { ref: 'Attr_minutes', value: '8' }]);
+    const hecho = await equivaleAtributo(xml, 'Task_Verify', 'Attr_minutes', '4');
+    expect(hecho.anotaciones.Task_Verify?.attributes).toEqual([{ ref: 'Attr_old', value: 'x' }, { ref: 'Attr_minutes', value: '4' }]);
+    const p = await lienzo(xml);
+    escribirValor(p.escritor, p.elemento('Task_Verify'), 'Attr_minutes', '4');
+    expect(await readAnnotations(await p.exportar())).toEqual(hecho.anotaciones);
+    expect(leerDefiniciones(p.elemento('Task_Verify')).map((d) => d.id)).not.toContain('Attr_old');
+  });
+
+  it('definition ids constructor and toString (#762): written under their own ref, as annotateElements', async () => {
+    const xml = await conAtributos([...DEFINICIONES, { id: 'constructor', name: 'Builder', type: 'text', appliesTo: 'task' }, { id: 'toString', name: 'Text', type: 'number', appliesTo: 'task' }, { id: '__proto__', name: 'Proto', type: 'text', appliesTo: 'task' }]);
+    expect((await equivaleAtributo(xml, 'Task_Greet', 'constructor', 'v')).anotaciones.Task_Greet?.attributes).toEqual([{ ref: 'constructor', value: 'v' }]);
+    await equivaleAtributo(xml, 'Task_Greet', 'toString', '7');
+    // `__proto__` stays an own key of the edit (`Object.fromEntries`), never the prototype.
+    const c = await lienzo(xml);
+    const el = c.elemento('Task_Greet');
+    const porId = new Map(leerDefiniciones(el).map((d) => [d.id, d] as const));
+    const hecha = edicionDeCelda(leerElemento(el), celdaElemento('attribute:__proto__', porId)!, 'p', undefined);
+    if ('rechazo' in hecha) throw new Error('refused');
+    escribirEdicion(c.escritor, el, hecha.edit);
+    expect((await readAnnotations(await c.exportar())).Task_Greet?.attributes).toEqual([{ ref: '__proto__', value: 'p' }]);
+  });
+});
+
+describe('#812: an attribute cell\'s text reads back to the same values (QA rule of #870)', () => {
+  const v = (...values: string[]): AttributeValue[] => values.map((value) => ({ ref: 'A', value }));
+  it('round-trips one value, several, and values holding «, », «;», tabs, line breaks, quotes, brackets', () => {
+    const casos: string[][] = [[], ['x'], ['a, b'], ['a; b'], ['t\tu', 'v\nw'], ['"q"', "'s'"], ['[draft]'], ['["x"]'], ['[]'], ['A-1', 'A-2'], ['a, b', 'c']];
+    for (const valores of casos) expect(leerTextoAtributo(textoAtributo(v(...valores), 'A'))).toEqual(valores);
+    expect(textoAtributo(v('a, b'), 'A')).toBe('a, b');
+    expect(textoAtributo(v('A-1', 'A-2'), 'A')).toBe('["A-1","A-2"]');
+    expect(textoAtributo(v('["x"]'), 'A')).toBe('["[\\"x\\"]"]');
+    expect(textoAtributo([...v('x', ''), { ref: 'B', value: 'y' }], 'A')).toBe('x');
+  });
+
+  it('the same values again write nothing; several others are refused, never joined into one; one in an array is that value', async () => {
+    const xml = await annotateElement(await conAtributos(), 'Task_Payment', { attributes: [{ ref: 'Attr_cost', value: 'a, b' }, { ref: 'Attr_cost', value: 'c\td' }] });
+    const c = await lienzo(xml);
+    const el = c.elemento('Task_Payment');
+    const porId = new Map(leerDefiniciones(el).map((d) => [d.id, d] as const));
+    const celda = celdaElemento('attribute:Attr_cost', porId)!;
+    const estado = leerElemento(el);
+    const propio = textoAtributo(estado.attributes, 'Attr_cost');
+    expect(propio).toBe('["a, b","c\\td"]');
+    expect(edicionDeCelda(estado, celda, propio, undefined)).toMatchObject({ cambia: false });
+    expect(edicionDeCelda(estado, celda, '["a, b","x"]', undefined)).toEqual({ rechazo: { motivo: 'varios' } });
+    expect(edicionDeCelda(estado, celda, '["only"]', undefined)).toMatchObject({ edit: { attributes: { Attr_cost: 'only' } }, cambia: true });
+    expect(edicionDeCelda(estado, celda, '["bad\\u0001"]', undefined)).toEqual({ rechazo: { motivo: 'control', codigo: 'U+0001' } });
+    expect(edicionDeCelda(estado, celda, '[draft', undefined)).toMatchObject({ edit: { attributes: { Attr_cost: '[draft' } }, cambia: true });
+    // A greyed-free empty cell: an empty array is no value.
+    expect(edicionDeCelda(leerElemento(c.elemento('Task_Greet')), celda, '[]', undefined)).toMatchObject({ cambia: false });
   });
 });

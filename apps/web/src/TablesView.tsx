@@ -12,6 +12,10 @@
  * same paths with all its cells: one `applyCatalogEdits` call in a catalog tab (one undo entry), one
  * `escritor.lote` in `Elements` (one ⌘Z). Every cell is checked first; one refusal writes nothing and
  * every refused cell is listed. A name cell (`<key>.name`) is never parsed from a paste (RM-03 § 10).
+ * #812: after `attributes`, one column per extended attribute definition (#509) of the canvas
+ * process (`attribute:<definition id>`), read live from the canvas on each change of its `revision`;
+ * written through the same paths (`edicionDeCelda` → `escribirEdicion` → `escribirValor`). They are
+ * the view's own columns: the exports carry the engine's columns only, as before.
  *
  * A modal `<dialog>` opened from the File menu and ⌘K (`App.tsx`), as `RaciView`: the browser
  * traps the focus and closes on Esc, and closing puts the focus back where it was. The data is the
@@ -25,7 +29,7 @@
  * cell shows `formatIdListCell` (QA of #870), which differs from the export only for an id outside
  * the id grammar (shown as a JSON array, so editing it reads the same ids back).
  */
-import { formatIdListCell, parseIdListCell, REF_KINDS } from '@lila-modeler/engine/bpmn';
+import { categoryOf, formatIdListCell, parseIdListCell, REF_KINDS, validateAttributeValue, type AttributeDefinition, type AttributeValue, type ElementCategory } from '@lila-modeler/engine/bpmn';
 import {
   applyCatalogEdits, CATALOG_TABLE_COLUMNS, CATALOG_TYPES, catalogColumns, catalogTable, formatCatalogCell, processesOf, catalogTableCsv, catalogTableWorkbook, elementTableCells, formatVersionOf, isKnownCatalogType,
   expectedTypeOf, REFERENCE_FIELDS, repositoryElementTable,
@@ -37,13 +41,15 @@ import { pickerOptions } from './catalogPicker';
 import { repeatsName, unitDescendants } from './catalogo';
 import { CeldaLista } from './CeldaLista';
 import { CeldaReferencia } from './CeldaReferencia';
-import { DataTable, type CommitResult, type DataCell, type DataColumn, type DataTableView, type PeticionLote, type RechazoLote, type ResultadoLote } from './DataTable';
+import { leerDefiniciones } from './atributos';
+import { DataTable, type CommitResult, type DataCell, type DataColumn, type DataTableView, type EditorProps, type PeticionLote, type RechazoLote, type ResultadoLote } from './DataTable';
 import { ImportarCatalogo, type ResultadoImportacion } from './ImportarCatalogo';
 import { strings, useStrings } from './i18n';
 import type { ElementoLienzo, Escritor } from './PropertiesPanel';
 import type { AlcanceRaci } from './RaciView';
 import {
-  caracterNoXml, celdaElemento, edicionDeCelda, escribirEdicion, idsActuales, leerElemento, tipoEsperado, type EstadoElemento, type RechazoElemento,
+  caracterNoXml, celdaElemento, conValor, edicionDeCelda, escribirEdicion, idsActuales, leerElemento, PREFIJO_ATRIBUTO, textoAtributo, tipoConocido, tipoEsperado, valoresAtributo,
+  type EstadoElemento, type RechazoElemento,
 } from './tablaElementos';
 
 type Pestana = string;
@@ -114,6 +120,27 @@ export interface LienzoTabla {
 
 interface FilaCatalogo { readonly cells: readonly DataCell[] }
 interface FilaElemento { readonly row: ElementRow; readonly cells: readonly (string | null)[] }
+
+/** #812: the canvas process's attribute definitions, and each of its rows' category and values, read live. */
+interface AtributosLeidos {
+  readonly definiciones: readonly AttributeDefinition[];
+  readonly porId: ReadonlyMap<string, AttributeDefinition>;
+  readonly filas: ReadonlyMap<string, { readonly categoria: ElementCategory | undefined; readonly valores: readonly AttributeValue[] }>;
+}
+
+/** #812: a date attribute's editor: the text (`YYYY-MM-DD`, checked on commit) and a date picker that fills it. */
+function editorFecha(p: EditorProps, elegir: string, pista: string): React.JSX.Element {
+  const valida = p.value !== '' && validateAttributeValue({ type: 'date' }, p.value) === null;
+  return (
+    <span className="tabla-fecha">
+      <input type="text" className="tabla-editor" inputMode="numeric" placeholder={pista} value={p.value} readOnly={p.busy}
+        aria-invalid={p.invalid ? true : undefined} aria-describedby={p.describedBy} aria-label={p.label} ref={p.focusRef}
+        onChange={(e) => p.onChange(e.target.value)} />
+      <input type="date" tabIndex={-1} aria-label={elegir} value={valida ? p.value : ''} disabled={p.busy}
+        onChange={(e) => { if (e.target.value !== '') p.onChange(e.target.value); }} />
+    </span>
+  );
+}
 
 /** The label of a column key; a key this build does not name reads as itself. */
 function etiqueta(S: ReturnType<typeof useStrings>, key: string): string {
@@ -374,8 +401,10 @@ export function TablesView({
     tipo: 'csv' | 'xlsx', type: string, view: DataTableView<Fila>, columnas: ReadonlyMap<string, number>,
     nombrar: (fila: Fila) => string, extra?: RepositoryElementTable['unreadable'],
   ): void {
-    const keys = view.columns.map((c) => c.key);
-    const celdas = (r: Fila): DataCell[] => view.columns.map((c) => r.cells[columnas.get(c.key)!] ?? null);
+    // #812: the view's own columns (the attributes) are not exported: the engine's `attributes` column carries them.
+    const exportadas = view.columns.filter((c) => columnas.has(c.key));
+    const keys = exportadas.map((c) => c.key);
+    const celdas = (r: Fila): DataCell[] => exportadas.map((c) => r.cells[columnas.get(c.key)!] ?? null);
     const tabla = { type, columns: keys, rows: view.rows.map(celdas) };
     // #824 (N4): the two scopes of Elements are two files.
     const nombre = pestana !== ELEMENTOS ? nombrePestana(pestana)
@@ -406,7 +435,7 @@ export function TablesView({
     const deIlegibles = ilegibles.length === 0 ? { lossy: [], tooLong: [] }
       : catalogTableWorkbook([{ type: 'unreadable', columns: ['id', 'slug', 'process id', 'name', 'message'], rows: ilegibles.map((p, i) => [String(view.rows.length + i), p.slug, p.id ?? null, p.name, p.message]) }]).report;
     const porFila = { lossy: [...deFilas.lossy, ...deIlegibles.lossy], tooLong: [...deFilas.tooLong, ...deIlegibles.tooLong] };
-    const etiquetas = new Map(view.columns.map((c) => [c.key, c.label] as const));
+    const etiquetas = new Map(exportadas.map((c) => [c.key, c.label] as const));
     const nombreDe = (i: number): string => (i < view.rows.length ? nombrar(view.rows[i]!) : recortar(ilegibles[i - view.rows.length]?.slug ?? ''));
     setInforme(textoInforme(S, porFila, nombreDe, (key) => etiquetas.get(key) ?? key));
   }
@@ -458,6 +487,31 @@ export function TablesView({
   }, [columnasCatalogo]);
   const filasCatalogo = useMemo(() => (catalogo?.rows ?? []).map((cells): FilaCatalogo => ({ cells })), [catalogo]);
 
+  /**
+   * #812: the attributes of the canvas process, read from the canvas when the rows or the canvas
+   * change (`revision` goes up on `commandStack.changed`: an undo can change the definitions too).
+   * The definitions are found from any element of the process (`leerDefiniciones` climbs to the root).
+   */
+  const atributos = useMemo((): AtributosLeidos | null => {
+    if (lienzo === undefined || elementos === null || leido === null) return null;
+    let alguno: ElementoLienzo | undefined;
+    const filas = new Map<string, { categoria: ElementCategory | undefined; valores: readonly AttributeValue[] }>();
+    for (const row of elementos.rows) {
+      if (row.process !== leido.enLienzo) continue;
+      const el = lienzo.elemento(row.id);
+      if (el === undefined) continue;
+      alguno ??= el;
+      filas.set(row.id, { categoria: categoryOf(el.businessObject.$type), valores: leerElemento(el).attributes });
+    }
+    if (alguno === undefined) return null;
+    const definiciones = leerDefiniciones(alguno);
+    return { definiciones, porId: new Map(definiciones.map((d) => [d.id, d] as const)), filas };
+  }, [elementos, leido, lienzo?.revision]); // eslint-disable-line react-hooks/exhaustive-deps
+  /** #812: the definition of an attribute column, and what the canvas holds for a row (only the canvas process's rows). */
+  const definicionDe = (key: string): AttributeDefinition | undefined =>
+    (key.startsWith(PREFIJO_ATRIBUTO) ? atributos?.porId.get(key.slice(PREFIJO_ATRIBUTO.length)) : undefined);
+  const atributosDeFila = (fila: FilaElemento) => (leido !== null && fila.row.process === leido.enLienzo ? atributos?.filas.get(fila.row.id) : undefined);
+
   const columnasElementos = useMemo(() => {
     const keys = elementos?.columns ?? [];
     const referencias = new Set(keys.filter((key) => keys.includes(`${key}.name`)));
@@ -467,8 +521,20 @@ export function TablesView({
     const columnas = keys
       .filter((key) => mostrarIds || (kind(key) !== 'id' && kind(key) !== 'reference') || (idsEscritos && kind(key) === 'reference' && celdaElemento(key) !== null))
       .map((key): DataColumn => ({ key, label: etiqueta(S, key), kind: kind(key), defaultVisible: true, ...(MULTILINEA.has(key) ? { multiline: true } : {}) }));
-    return { columnas, indice: new Map(keys.map((key, i) => [key, i] as const)) };
-  }, [elementos, mostrarIds, S, lienzo !== undefined, conCatalogo]); // eslint-disable-line react-hooks/exhaustive-deps
+    // #812: one column per definition, after `attributes`, headed by its name; its id too with Advanced,
+    // or when the name is another column's (names are free text: `Name`, or two names told apart by case).
+    const defs = atributos?.definiciones ?? [];
+    const plegado = (t: string): string => t.trim().toLowerCase();
+    const usadas = new Map<string, number>();
+    for (const t of [...columnas.map((c) => c.label), ...defs.map((d) => d.name || d.id)]) usadas.set(plegado(t), (usadas.get(plegado(t)) ?? 0) + 1);
+    const deAtributos = defs.map((d): DataColumn => {
+      const nombre = d.name === '' ? d.id : d.name;
+      const conId = nombre !== d.id && (mostrarIds || (usadas.get(plegado(nombre)) ?? 0) > 1);
+      return { key: `${PREFIJO_ATRIBUTO}${d.id}`, label: conId ? `${nombre} [${d.id}]` : nombre, kind: 'attribute', defaultVisible: true,
+        ...(d.type === 'number' ? { align: 'end' as const } : {}) };
+    });
+    return { columnas: [...columnas, ...deAtributos], indice: new Map(keys.map((key, i) => [key, i] as const)) };
+  }, [elementos, mostrarIds, S, lienzo !== undefined, conCatalogo, atributos]); // eslint-disable-line react-hooks/exhaustive-deps
   const filasElementos = useMemo(() => {
     if (elementos === null) return [];
     const tabla = conCatalogo && catalogoVivo !== undefined ? conNombres(elementos, catalogoVivo) : elementos;
@@ -483,8 +549,12 @@ export function TablesView({
       return ids.length === 0 ? null : formatIdListCell(ids);
     }
     const i = columnasElementos.indice.get(key);
-    return i === undefined ? null : fila.cells[i] ?? null;
-  }, [columnasElementos]);
+    if (i !== undefined) return fila.cells[i] ?? null;
+    // #812: an attribute cell is the element's own values (its default is shown, never written by a copy or a fill).
+    if (!key.startsWith(PREFIJO_ATRIBUTO) || leido === null || fila.row.process !== leido.enLienzo) return null;
+    const f = atributos?.filas.get(fila.row.id);
+    return f === undefined ? null : textoAtributo(f.valores, key.slice(PREFIJO_ATRIBUTO.length));
+  }, [columnasElementos, atributos, leido]);
 
   const nota = pestana !== ELEMENTOS ? aviso(pestana) : null;
 
@@ -508,7 +578,21 @@ export function TablesView({
     if (ref === 'riskRef' || ref === 'controlRef' || ref === 'kpiRef') return S.tabla.enPropiedades;
     if (column.key === 'attributes') return S.tabla.enColumnasAtributo;
     if (lienzo !== undefined && !conCatalogo && column.kind === 'companion') return S.tabla.idsSinCatalogo;
+    // #812: a type this build does not know is shown, not written; another element type's cell is greyed and says why.
+    const definicion = definicionDe(column.key);
+    if (definicion !== undefined) {
+      if (!tipoConocido(definicion)) return S.tabla.tipoDesconocido(definicion.type);
+      const f = atributosDeFila(fila);
+      if (f === undefined) return S.tabla.motivo.sinElemento;
+      if (f.categoria !== definicion.appliesTo) return f.categoria === undefined ? S.tabla.noAplica : S.tabla.noAplicaA(S.tabla.categorias[f.categoria]);
+    }
     return null;
+  };
+  /** #812: an attribute cell of a row of another element type than the definition's (ADONIS's grey cells). */
+  const noAplicaAtributo = (fila: FilaElemento, column: DataColumn): boolean => {
+    const definicion = definicionDe(column.key);
+    const f = definicion === undefined ? undefined : atributosDeFila(fila);
+    return f !== undefined && f.categoria !== definicion!.appliesTo;
   };
 
   /** #810: a refusal of an `Elements` cell in the UI language. */
@@ -520,6 +604,8 @@ export function TablesView({
       case 'invalida': return M.listaInvalida;
       case 'repetida': return M.repetida(tipo(r.tipo), r.id);
       case 'sin-referencia': return r.encontrado === undefined ? M.sinReferencia(tipo(r.tipo), r.id) : M.sinReferenciaOtroTipo(tipo(r.tipo), r.id, tipo(r.encontrado));
+      case 'atributo': return S.atributos.problemas[r.problema];
+      case 'varios': return M.variosValores;
     }
   }
   /**
@@ -529,14 +615,14 @@ export function TablesView({
    * The rows of the canvas process are read again before answering, so the cell shows it at once.
    */
   async function confirmarElemento(columnKey: string, texto: string, fila: FilaElemento): Promise<CommitResult> {
-    const celda = celdaElemento(columnKey);
+    const celda = celdaElemento(columnKey, atributos?.porId);
     const escritor = lienzo?.escritor() ?? null;
     const elemento = lienzo?.elemento(fila.row.id);
     if (celda === null || escritor === null || elemento === undefined) return { refused: S.tabla.motivo.sinElemento };
     const estado = leerElemento(elemento);
     const nombre = (n: string): string => (n === '' ? fila.row.id : n);
     // A list picker whose picks did not change hands back the cell's own names: nothing to write.
-    if (columnKey.endsWith('.name') && texto === actualesLista(fila, columnKey).map((a) => a.nombre).join('; ')) return { ok: true, rowName: nombre(estado.name), unchanged: true };
+    if ((celda.campo === 'raci' || celda.campo === 'ref') && celda.nombres && texto === actualesLista(fila, columnKey).map((a) => a.nombre).join('; ')) return { ok: true, rowName: nombre(estado.name), unchanged: true };
     const hecha = edicionDeCelda(estado, celda, texto, conCatalogo ? documento?.catalog ?? [] : undefined);
     if ('rechazo' in hecha) return { refused: rechazoElemento(hecha.rechazo) };
     if (!hecha.cambia) return { ok: true, rowName: nombre(estado.name), unchanged: true };
@@ -722,6 +808,7 @@ export function TablesView({
   async function loteElementos({ modo, celdas }: PeticionLote<FilaElemento>, soloComprobar: boolean): Promise<ResultadoLote> {
     const escritor = lienzo?.escritor() ?? null;
     const catalogo = conCatalogo ? documento?.catalog ?? [] : undefined;
+    const definiciones = atributos?.porId;
     const rechazos: RechazoLote[] = [];
     let ignoradas = 0;
     let escritas = 0;
@@ -730,16 +817,16 @@ export function TablesView({
     const pegados = new Map<string, readonly string[]>();
     if (modo === 'paste') {
       for (const c of celdas) {
-        const celda = celdaElemento(c.column.key);
-        if (celda === null || celda.campo === 'name' || celda.campo === 'documentation' || celda.nombres) continue;
+        const celda = celdaElemento(c.column.key, definiciones);
+        if (celda === null || (celda.campo !== 'raci' && celda.campo !== 'ref') || celda.nombres) continue;
         const leida = parseIdListCell(c.text);
         if ('ids' in leida) pegados.set(`${c.rowKey}\u0000${c.column.key}`, leida.ids.map((id) => id.trim()));
       }
     }
-    type Edicion = { name?: string; documentation?: string; responsibilities?: EstadoElemento['responsibilities']; refs?: Record<string, readonly string[]> };
+    type Edicion = { name?: string; documentation?: string; responsibilities?: EstadoElemento['responsibilities']; refs?: Record<string, readonly string[]>; attributes?: Record<string, string> };
     const porElemento = new Map<string, { readonly elemento: NonNullable<ReturnType<LienzoTabla['elemento']>>; estado: EstadoElemento; readonly edit: Edicion }>();
     for (const c of celdas) {
-      const celda = celdaElemento(c.column.key);
+      const celda = celdaElemento(c.column.key, definiciones);
       const elemento = lienzo?.elemento(c.row.row.id);
       if (celda === null || escritor === null || elemento === undefined) { rechazos.push({ row: c.rowKey, column: c.column.key, motivo: S.tabla.motivo.sinElemento }); continue; }
       let p = porElemento.get(c.row.row.id);
@@ -769,7 +856,7 @@ export function TablesView({
       if ('rechazo' in hecha) { rechazos.push({ row: c.rowKey, column: c.column.key, motivo: rechazoElemento(hecha.rechazo) }); continue; }
       if (!hecha.cambia) continue;
       escritas += 1;
-      const { name, documentation, responsibilities, refs } = hecha.edit;
+      const { name, documentation, responsibilities, refs, attributes } = hecha.edit;
       if (name !== undefined) { p.edit.name = name; p.estado = { ...p.estado, name }; }
       if (documentation !== undefined) { p.edit.documentation = documentation; p.estado = { ...p.estado, documentation }; }
       if (responsibilities !== undefined) { p.edit.responsibilities = responsibilities; p.estado = { ...p.estado, responsibilities }; }
@@ -778,6 +865,13 @@ export function TablesView({
         const mapa = new Map(p.estado.refs);
         for (const [kind, ids] of Object.entries(refs)) mapa.set(kind as never, ids);
         p.estado = { ...p.estado, refs: mapa };
+      }
+      if (attributes !== undefined) {
+        // #812: `Object.entries` and spreads only: definition ids such as `__proto__` stay own keys.
+        p.edit.attributes = { ...p.edit.attributes, ...attributes };
+        let valores = p.estado.attributes;
+        for (const [ref, valor] of Object.entries(attributes)) valores = conValor(valores, ref, valor);
+        p.estado = { ...p.estado, attributes: valores };
       }
     }
     if (rechazos.length > 0 || soloComprobar) return { rechazos };
@@ -887,15 +981,22 @@ export function TablesView({
             rowKey={(fila) => `${fila.row.process}/${fila.row.id}`}
             cellValue={valorElemento}
             rowHeader="name"
-            inapplicable={(fila, column) => column.key === 'calls' && fila.row.type !== 'callActivity'}
+            inapplicable={(fila, column) => (column.key === 'calls' && fila.row.type !== 'callActivity') || noAplicaAtributo(fila, column)}
             readOnlyReason={razonElemento}
             editable={(fila, column) => razonElemento(fila, column) === null
-              && (lienzo !== undefined ? celdaElemento(column.key) !== null : editable?.(ELEMENTOS, column.key) === true)}
+              && (lienzo !== undefined ? celdaElemento(column.key, atributos?.porId) !== null : editable?.(ELEMENTOS, column.key) === true)}
             onCommit={lienzo !== undefined ? (_rowKey, columnKey, text, fila) => confirmarElemento(columnKey, text, fila)
               : onCommit === undefined ? undefined : (rowKey, columnKey, text) => onCommit(ELEMENTOS, rowKey, columnKey, text)}
-            renderEditor={(fila, column, props) => (lienzo !== undefined && conCatalogo && column.kind === 'companion'
-              ? <CeldaLista editor={props} opciones={opcionesLista(column.key)} actuales={actualesLista(fila, column.key)} />
-              : null)}
+            renderEditor={(fila, column, props) => {
+              if (lienzo !== undefined && conCatalogo && column.kind === 'companion') return <CeldaLista editor={props} opciones={opcionesLista(column.key)} actuales={actualesLista(fila, column.key)} />;
+              // #812: a list attribute is picked from its options (`None` empties it); a date is typed or picked.
+              const definicion = definicionDe(column.key);
+              if (definicion?.type === 'date') return editorFecha(props, S.tabla.elegirFecha(column.label), S.tabla.pistaFecha);
+              if (definicion?.type !== 'list') return null;
+              const actual = String(valorElemento(fila, column.key) ?? '');
+              const opciones = [...new Set(definicion.options ?? [])].filter((o) => o !== '').map((o) => ({ id: o, label: o }));
+              return <CeldaReferencia editor={props} opciones={opciones} actual={{ id: actual, nombre: actual }} />;
+            }}
             onUndo={lienzo === undefined ? undefined : async (redo) => {
               if (redo) return lienzo.rehacer() ? S.tabla.rehechoLienzo : S.tabla.nadaQueRehacerLienzo;
               return lienzo.deshacer() ? S.tabla.deshechoLienzo : S.tabla.nadaQueDeshacerLienzo;
@@ -904,6 +1005,14 @@ export function TablesView({
             onPending={alPendiente}
             onLote={lienzo !== undefined ? loteElementos : undefined}
             renderCell={(fila, column) => {
+              // #812: an element with no value of its own shows the definition's default, muted.
+              const definicion = definicionDe(column.key);
+              if (definicion?.default !== undefined && definicion.default !== '' && valorElemento(fila, column.key) === '' && !noAplicaAtributo(fila, column)) {
+                return <span className="atributo-defecto">{definicion.default} <span className="atributo-marca">({S.tabla.porDefecto})</span></span>;
+              }
+              // Several values read `a, b` on screen; the cell's text (F2, copy, fill) is the lossless JSON array.
+              const deFila = definicion === undefined ? undefined : atributosDeFila(fila);
+              if (deFila !== undefined) return valoresAtributo(deFila.valores, definicion!.id).join(', ');
               if (column.kind === 'companion') {
                 const ref = column.key.slice(0, -'.name'.length);
                 const refs = Object.hasOwn(fila.row, ref) ? fila.row[ref as 'R'] : undefined;

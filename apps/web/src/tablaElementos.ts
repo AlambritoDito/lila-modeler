@@ -8,8 +8,12 @@
  * The value builder is pure; `leerElemento` and `escribirEdicion` only touch the moddle element
  * through the panel's functions (`PropertiesPanel.tsx`), so they run on bpmn-moddle in tests.
  */
-import { parseIdListCell, withRaciLetter, type ElementEdit, type RefKind, type Responsibility } from '@lila-modeler/engine/bpmn';
+import {
+  parseIdListCell, validateAttributeValue, withRaciLetter, ATTRIBUTE_TYPES,
+  type AttributeDefinition, type AttributeValue, type AttributeValueProblem, type ElementEdit, type RefKind, type Responsibility,
+} from '@lila-modeler/engine/bpmn';
 import { expectedTypeOf, referenceProblem, type CatalogObject } from '@lila-modeler/engine/project';
+import { escribirValor } from './atributos';
 import {
   escribirDocumentacion, escribirNombre, leerDocumentacion, leerExtensiones, reemplazarExtensiones,
   type ElementoLienzo, type Escritor,
@@ -26,10 +30,24 @@ export type CeldaElemento =
   | { readonly campo: 'name' }
   | { readonly campo: 'documentation' }
   | { readonly campo: 'raci'; readonly letra: Letra; readonly nombres: boolean }
-  | { readonly campo: 'ref'; readonly tipo: Referencia; readonly nombres: boolean };
+  | { readonly campo: 'ref'; readonly tipo: Referencia; readonly nombres: boolean }
+  /** #812: one extended attribute (#509) of the canvas process, its column `attribute:<definition id>`. */
+  | { readonly campo: 'atributo'; readonly definicion: AttributeDefinition };
 
-/** The written column `key` is, or `null` for one the table does not write. */
-export function celdaElemento(key: string): CeldaElemento | null {
+/** #812: the key of the column of the attribute definition `id`. */
+export const PREFIJO_ATRIBUTO = 'attribute:';
+/** #812: whether the table can write a definition's values: a type this build knows. */
+export const tipoConocido = (definicion: AttributeDefinition): boolean => (ATTRIBUTE_TYPES as readonly string[]).includes(definicion.type);
+
+/**
+ * The written column `key` is, or `null` for one the table does not write. #812: an attribute
+ * column is written when `definiciones` (by id) has its definition and knows its type.
+ */
+export function celdaElemento(key: string, definiciones?: ReadonlyMap<string, AttributeDefinition>): CeldaElemento | null {
+  if (key.startsWith(PREFIJO_ATRIBUTO)) {
+    const definicion = definiciones?.get(key.slice(PREFIJO_ATRIBUTO.length));
+    return definicion === undefined || !tipoConocido(definicion) ? null : { campo: 'atributo', definicion };
+  }
   if (key === 'name' || key === 'documentation') return { campo: key };
   const nombres = key.endsWith('.name');
   const base = nombres ? key.slice(0, -'.name'.length) : key;
@@ -53,6 +71,8 @@ export interface EstadoElemento {
   readonly documentation: string;
   readonly responsibilities: readonly Responsibility[];
   readonly refs: ReadonlyMap<RefKind, readonly string[]>;
+  /** #812: every `lila:attributeValue` of the element, in file order. */
+  readonly attributes: readonly AttributeValue[];
 }
 
 export function leerElemento(elemento: ElementoLienzo): EstadoElemento {
@@ -63,7 +83,57 @@ export function leerElemento(elemento: ElementoLienzo): EstadoElemento {
     documentation: leerDocumentacion(elemento),
     responsibilities: leerExtensiones(elemento, RESPONSABILIDAD).map((r) => ({ type: r.type ?? '', roleRef: r.roleRef ?? '' })),
     refs,
+    attributes: leerExtensiones(elemento, 'lila:AttributeValue').map((v) => ({ ref: v.ref ?? '', value: v.value ?? '' })),
   };
+}
+
+/** #812: the element's own values of attribute `ref`, in file order, the empty ones left out (as `effectiveAttributes`). */
+export function valoresAtributo(valores: readonly AttributeValue[], ref: string): string[] {
+  return valores.filter((v) => v.ref === ref && v.value !== '').map((v) => v.value);
+}
+
+/** A JSON array of strings, or `null`: how an attribute cell holds several values. */
+function arregloDeTextos(texto: string): string[] | null {
+  if (!texto.startsWith('[')) return null;
+  try {
+    const a: unknown = JSON.parse(texto);
+    return Array.isArray(a) && a.every((x) => typeof x === 'string') ? a as string[] : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * #812: an attribute cell's text, which reads back (`leerTextoAtributo`) to exactly the same values,
+ * whatever they hold (`, `, `;`, tabs, quotes): no value → `''`; one → the value itself; several, or
+ * one that itself reads as a JSON array of strings → a JSON array. F2, a copy and a fill start from it.
+ * On screen several values are joined by `, ` (`valoresAtributo`).
+ */
+export function textoAtributo(valores: readonly AttributeValue[], ref: string): string {
+  const propios = valoresAtributo(valores, ref);
+  if (propios.length === 0) return '';
+  return propios.length === 1 && arregloDeTextos(propios[0]!) === null ? propios[0]! : JSON.stringify(propios);
+}
+
+/** #812: the values an attribute cell's text means: `''` none, a JSON array of strings its items, any other text one value. */
+export function leerTextoAtributo(texto: string): string[] {
+  if (texto === '') return [];
+  return (arregloDeTextos(texto) ?? [texto]).filter((v) => v !== '');
+}
+
+/**
+ * #812: the values after setting `ref` to `valor`, as `annotateElements` merges `attributes`: the
+ * first value of `ref` replaced in place (`''` drops it), its other values dropped, a new one last.
+ */
+export function conValor(valores: readonly AttributeValue[], ref: string, valor: string): AttributeValue[] {
+  let puesto = false;
+  const out: AttributeValue[] = [];
+  for (const v of valores) {
+    if (v.ref !== ref) out.push(v);
+    else if (!puesto) { puesto = true; if (valor !== '') out.push({ ref, value: valor }); }
+  }
+  if (!puesto && valor !== '') out.push({ ref, value: valor });
+  return out;
 }
 
 /** The ids a list cell holds now. */
@@ -81,7 +151,11 @@ export type RechazoElemento =
   | { readonly motivo: 'invalida' }
   | { readonly motivo: 'repetida'; readonly id: string; readonly tipo: string }
   /** An added id names no object of `tipo` (#822's `no-reference`); `encontrado` the type of the object that has it. */
-  | { readonly motivo: 'sin-referencia'; readonly id: string; readonly tipo: string; readonly encontrado?: string };
+  | { readonly motivo: 'sin-referencia'; readonly id: string; readonly tipo: string; readonly encontrado?: string }
+  /** #812: the text does not fit the attribute's type (`validateAttributeValue`): never coerced. */
+  | { readonly motivo: 'atributo'; readonly problema: AttributeValueProblem; readonly definicion: AttributeDefinition }
+  /** #812: several values for one attribute: the table writes one (as `annotateElements`), never their text joined into one. */
+  | { readonly motivo: 'varios' };
 
 /** The engine's `DROPPED` (`element-table.ts`): what XML 1.0 cannot carry. */
 const NO_XML = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]|\p{Cs}/u;
@@ -112,6 +186,21 @@ export function edicionDeCelda(
   if (malo !== null) return { rechazo: { motivo: 'control', codigo: malo } };
   if (celda.campo === 'name') return { edit: { name: texto }, cambia: texto !== estado.name };
   if (celda.campo === 'documentation') return { edit: { documentation: texto }, cambia: texto !== estado.documentation };
+  if (celda.campo === 'atributo') {
+    const { definicion } = celda;
+    const nuevos = leerTextoAtributo(texto);
+    const antes = valoresAtributo(estado.attributes, definicion.id);
+    // The values the element holds again (its own cell copied, pasted or filled back, F2 + Enter): nothing to write.
+    if (nuevos.length === antes.length && nuevos.every((v, i) => v === antes[i])) return { edit: { attributes: Object.fromEntries([[definicion.id, nuevos[0] ?? '']]) }, cambia: false };
+    if (nuevos.length > 1) return { rechazo: { motivo: 'varios' } };
+    const valor = nuevos[0] ?? '';
+    // A JSON escape (`\u0001`) can hide a character XML cannot hold.
+    const oculto = caracterNoXml(valor);
+    if (oculto !== null) return { rechazo: { motivo: 'control', codigo: oculto } };
+    const problema = validateAttributeValue(definicion, valor);
+    if (problema !== null) return { rechazo: { motivo: 'atributo', problema, definicion } };
+    return { edit: { attributes: Object.fromEntries([[definicion.id, valor]]) }, cambia: true };
+  }
 
   const tipo = tipoEsperado(celda);
   const leida = parseIdListCell(texto);
@@ -152,4 +241,6 @@ export function escribirEdicion(escritor: Escritor, elemento: ElementoLienzo, ed
   for (const [kind, ids] of Object.entries(edit.refs ?? {})) {
     reemplazarExtensiones(escritor, elemento, tipoModdle(kind), ids.map((ref) => ({ ref })));
   }
+  // #812: each attribute given replaces all the element's values of its definition (`escribirValor`).
+  for (const [ref, valor] of Object.entries(edit.attributes ?? {})) escribirValor(escritor, elemento, ref, valor);
 }
