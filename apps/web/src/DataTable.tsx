@@ -99,7 +99,7 @@ interface Props<Row> {
   onCommit?: ((rowKey: string, columnKey: string, text: string, row: Row) => Promise<CommitResult>) | undefined;
   /** #807: the editor of a cell (the pickers of later issues); a text input or textarea by default, and when it answers `null`/`undefined`. */
   renderEditor?: ((row: Row, column: DataColumn, props: EditorProps) => ReactNode) | undefined;
-  /** #809: ⌘Z / Ctrl+Z (`redo` false) and ⇧⌘Z / Ctrl+Shift+Z in navigate mode; answers what to announce. */
+  /** #809: ⌘Z / Ctrl+Z (`redo` false) and ⇧⌘Z / Ctrl+Shift+Z (#810: or Ctrl+Y) in navigate mode; answers what to announce. */
   onUndo?: ((redo: boolean) => Promise<string | null>) | undefined;
   /** #809: an edit with typed text was dropped because the table went away (a tab switch); what to tell. */
   onDiscard?: ((message: string) => void) | undefined;
@@ -361,7 +361,8 @@ export function DataTable<Row>({
     const column = visibles[c]!;
     const terminar = (): void => { setEdicion(null); ir(luego); };
     // Nothing typed: no write, as a spreadsheet leaves an unchanged cell alone.
-    if (onCommit === undefined || e.texto === texto(cellValue(row, column.key))) { terminar(); return; }
+    // The region drops what it said before (a refusal left by Esc, QA of #870): a no-op tells nothing.
+    if (onCommit === undefined || e.texto === texto(cellValue(row, column.key))) { setAnuncioTexto(''); terminar(); return; }
     setEdicion({ ...e, ocupada: true, rechazo: null });
     setAviso(null);
     let resultado: CommitResult;
@@ -380,7 +381,8 @@ export function DataTable<Row>({
     }
     // Named as the row is after the commit (QA of #807: a rename announced the old name); nothing to tell when nothing was written.
     const guardado = R.guardado(column.label, resultado.rowName ?? nombreDeFila(row));
-    if (resultado.unchanged !== true || resultado.warning !== undefined) setAnuncio(resultado.warning === undefined ? guardado : `${guardado}. ${resultado.warning}`);
+    if (resultado.unchanged === true && resultado.warning === undefined) setAnuncioTexto('');
+    else setAnuncio(resultado.warning === undefined ? guardado : `${guardado}. ${resultado.warning}`);
     if (resultado.warning !== undefined) setAviso({ row: e.row, column: e.column, texto: resultado.warning });
     terminar();
   }
@@ -406,10 +408,13 @@ export function DataTable<Row>({
     if (mostradas.length === 0 || visibles.length === 0) return;
     if (e.nativeEvent.isComposing) return;
     // #809: ⌘Z / ⇧⌘Z in navigate mode are the table's (the desktop's Edit menu must not also run them); in edit mode, the field's.
-    if (onUndo !== undefined && (e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 'z' && (edicion === null || !(e.target as HTMLElement).closest('.editando'))) {
+    // #810: Ctrl+Y is redo too (other systems than macOS).
+    const deshacer = e.key.toLowerCase() === 'z' && (e.metaKey || e.ctrlKey);
+    const rehacerY = e.key.toLowerCase() === 'y' && e.ctrlKey && !e.metaKey && !e.shiftKey;
+    if (onUndo !== undefined && (deshacer || rehacerY) && !e.altKey && (edicion === null || !(e.target as HTMLElement).closest('.editando'))) {
       e.preventDefault();
       e.stopPropagation();
-      void onUndo(e.shiftKey).then((t) => { if (t !== null && vivo.current) setAnuncio(t); });
+      void onUndo(rehacerY || e.shiftKey).then((t) => { if (t !== null && vivo.current) setAnuncio(t); });
       return;
     }
     // From the cell the key was pressed on: the focus may have come before its state was drawn.

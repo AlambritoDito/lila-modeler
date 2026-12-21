@@ -3785,6 +3785,15 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
         onEditarCatalogo={editarCeldaCatalogo}
         puedeDeshacerCatalogo={deshacerCatalogo !== null}
         onDeshacerCatalogo={deshacerCambioCatalogo}
+        // #810: the Elements cells of the canvas process are one canvas command each; ⌘Z there is the canvas's.
+        lienzo={modelador === null ? undefined : {
+          revision,
+          elemento: (id) => modelador.elemento?.(id),
+          escritor: () => { try { return modelador.servicios; } catch { return null; } },
+          // `alCambiarModelo` runs inside the command (`commandStack.changed`): a step was taken when the revision moved.
+          deshacer: () => { const antes = revisionRef.current; modelador.deshacer?.(); return revisionRef.current !== antes; },
+          rehacer: () => { const antes = revisionRef.current; modelador.rehacer?.(); return revisionRef.current !== antes; },
+        }}
         onCerrar={() => setTablasAbierto(false)}
       />}
       {textoAbierto && <TextualView leer={leerParaRaci} onIr={(destino) => void irAUso(destino)} onCerrar={() => setTextoAbierto(false)} />}

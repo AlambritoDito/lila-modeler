@@ -2376,6 +2376,14 @@ export const es: Strings = {
     noDeshecho: 'No se deshizo el cambio del catálogo.',
     nadaQueDeshacer: 'No hay ningún cambio del catálogo que deshacer.',
     sinRehacer: 'Los cambios del catálogo no se pueden rehacer.',
+    enPropiedades: 'Se elige en Propiedades',
+    enColumnasAtributo: 'Se edita en las columnas de atributos',
+    idsSinCatalogo: 'Sin catálogo: escribe los ids en la columna de id',
+    elegidos: (lista: string): string => `Elegidos: ${lista}`,
+    deshechoLienzo: 'Cambio del diagrama deshecho.',
+    rehechoLienzo: 'Cambio del diagrama rehecho.',
+    nadaQueDeshacerLienzo: 'No hay nada que deshacer en el diagrama.',
+    nadaQueRehacerLienzo: 'No hay nada que rehacer en el diagrama.',
     tipos: { role: 'rol', unit: 'unidad', system: 'sistema', document: 'documento' } as Record<string, string>,
     motivo: {
       revision: (nombre: string, esperada: number, actual: number): string =>
@@ -2387,6 +2395,11 @@ export const es: Strings = {
       noExiste: 'Este objeto ya no está en el catálogo.',
       noAplicado: 'El catálogo cambió mientras tanto: no se escribió nada. Enter lo intenta de nuevo.',
       otro: (detalle: string): string => `Sin guardar: ${detalle}`,
+      sinReferenciaOtroTipo: (tipo: string, id: string, otro: string): string => `Ningún objeto de tipo ${tipo} tiene el id ${id}: es de un objeto de tipo ${otro}.`,
+      repetida: (tipo: string, id: string): string => `${id} aparece dos veces: cada ${tipo} va una sola vez.`,
+      listaInvalida: 'No es una lista de ids: sepáralos con «;» o escribe un arreglo JSON de ids.',
+      control: (codigo: string): string => `El texto tiene un carácter que un archivo BPMN no admite (${codigo}): quítalo.`,
+      sinElemento: 'Este elemento ya no está en el diagrama: no se escribió nada.',
     },
   },
   tablas: {
