@@ -6,7 +6,7 @@
  * the activation of a row. The shell's side (File menu, ⌘K, the guard) is `App.test.tsx`.
  */
 import {
-  elementTableCsv, elementTableWorkbook, processesOf, repositoryElementTable, type ProjectDocument,
+  elementTableCsv, elementTableWorkbook, processesOf, repositoryElementTable, type CatalogEdit, type CatalogEditsResult, type ProjectDocument,
 } from '@lila-modeler/engine/project';
 import { act, useState } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -35,9 +35,11 @@ interface Opciones {
   enLienzo?: string; mostrarIds?: boolean; aviso?: (type: string) => string | null;
   editable?: (tabla: string, columna: string) => boolean;
   onCommit?: (tabla: string, rowKey: string, columnKey: string, text: string) => Promise<CommitResult>;
+  /** #809: the app's catalog cell write; its own tests are `TablesView.catalogo.test.tsx`. */
+  onEditarCatalogo?: (edicion: CatalogEdit) => Promise<CatalogEditsResult | null>;
 }
 
-async function montar(documento: ProjectDocument, { enLienzo = 'check-in', mostrarIds = false, aviso, editable, onCommit }: Opciones = {}) {
+async function montar(documento: ProjectDocument, { enLienzo = 'check-in', mostrarIds = false, aviso, editable, onCommit, onEditarCatalogo }: Opciones = {}) {
   const contenedor = document.createElement('div');
   document.body.append(contenedor);
   const raiz = createRoot(contenedor);
@@ -49,7 +51,7 @@ async function montar(documento: ProjectDocument, { enLienzo = 'check-in', mostr
     const [abierto, setAbierto] = useState(true);
     if (!abierto) return null;
     return <TablesView leer={async () => ({ documento, enLienzo })} mostrarIds={mostrarIds} {...(aviso !== undefined ? { avisoDeTipo: aviso } : {})}
-      editable={editable} onCommit={onCommit}
+      editable={editable} onCommit={onCommit} onEditarCatalogo={onEditarCatalogo}
       onExportar={exportar} onAbrirObjeto={abrirObjeto} onIr={ir} onCerrar={() => { cerrado(); setAbierto(false); }} />;
   }
   await act(async () => { raiz.render(<Arnes />); });
@@ -525,7 +527,7 @@ describe('the tables as keyboard grids (#807)', () => {
   }
   const nombreYDescripcion = (_tabla: string, columna: string): boolean => columna === 'name' || columna === 'description';
 
-  it('Roles: a grid of 4 rows, one tabbable cell, revision (and with Advanced, id) read-only with the identity reason, unitRef.name shown from unitRef', async () => {
+  it('Roles: a grid of 4 rows, one tabbable cell, revision (and with Advanced, id) read-only with the identity reason; unitRef.name shown from unitRef until #809 makes it a picker', async () => {
     const primera = await montar(hotelTables());
     const tabla = dialogo()!.querySelector('table')!;
     expect([tabla.getAttribute('role'), tabla.getAttribute('aria-label')]).toEqual(['grid', 'Roles']);
@@ -543,8 +545,13 @@ describe('the tables as keyboard grids (#807)', () => {
     expect(celdasDe('Attachment').map(razon)).toEqual(Array(2).fill(T.tabla.adjuntoEnPanel));
     primera.quitar();
 
-    await montar(hotelTables(), { mostrarIds: true });
+    const segunda = await montar(hotelTables(), { mostrarIds: true });
     expect(celdasDe('Id').map((c) => [c.getAttribute('aria-readonly'), razon(c)])).toEqual(Array(4).fill(['true', T.tabla.identidad]));
+    segunda.quitar();
+
+    // #809 replaces the «Shown from unitRef» reason on purpose: with the catalog written, the companion is edited through a picker.
+    await montar(hotelTables(), { onEditarCatalogo: async () => null });
+    expect(celdasDe('Unit').map((c) => [c.getAttribute('aria-readonly'), razon(c)])).toEqual(Array(4).fill([null, null]));
   });
 
   it('keyboard only, in Systems: the moves of the model, cell by cell; Tab leaves the grid and the active cell stays the tab stop', async () => {

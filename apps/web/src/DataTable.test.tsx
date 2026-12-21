@@ -288,7 +288,7 @@ describe('DataTable as a grid (#807)', () => {
     await pulsar(nombre, 'F2');
     await escribirEn(editor(c)!, 'Alpha');
     await pulsar(editor(c)!, 'Enter');
-    expect(commit).toHaveBeenCalledWith('constructor', 'n', 'Alpha');
+    expect(commit).toHaveBeenCalledWith('constructor', 'n', 'Alpha', expect.anything());
     expect(editor(c)!.value).toBe('Alpha');
     expect(nombre.getAttribute('aria-invalid')).toBe('true');
     expect(editor(c)!.getAttribute('aria-invalid')).toBe('true');
@@ -300,7 +300,7 @@ describe('DataTable as a grid (#807)', () => {
     respuesta = { ok: true };
     await escribirEn(editor(c)!, 'Beta');
     await pulsar(editor(c)!, 'Enter');
-    expect(commit).toHaveBeenLastCalledWith('constructor', 'n', 'Beta');
+    expect(commit).toHaveBeenLastCalledWith('constructor', 'n', 'Beta', expect.anything());
     expect(editor(c)).toBeNull();
     expect(document.activeElement).toBe(celdaEn(c, 2, 1));
     expect(anuncio(c)).toBe(T.tabla.guardado('n', 'Key card encoder'));
@@ -341,7 +341,7 @@ describe('DataTable as a grid (#807)', () => {
     const abajo = new MouseEvent('mousedown', { bubbles: true, cancelable: true });
     await act(async () => { otra.dispatchEvent(abajo); });
     expect(abajo.defaultPrevented).toBe(true);
-    expect(commit).toHaveBeenCalledWith('constructor', 'n', 'Renamed');
+    expect(commit).toHaveBeenCalledWith('constructor', 'n', 'Renamed', expect.anything());
     expect(editor(c)).toBeNull();
     expect(document.activeElement).toBe(otra);
     await act(async () => { celdaEn(c, 1, 3).dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); });

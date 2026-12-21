@@ -2444,7 +2444,6 @@ export const en = {
     enMapas: 'On maps',
     enNingunMapa: 'Not on any map',
   },
-  /** The tables view (#824): the catalog as one table per type and the elements of the processes, read-only. */
   /** #807: the tables as keyboard grids: why a cell cannot be edited, and what the live region says. */
   tabla: {
     identidad: 'Identity: never edited',
@@ -2455,7 +2454,35 @@ export const en = {
     abrirParaEditar: (proceso: string): string => `Open ${proceso} to edit it`,
     noAplica: 'Does not apply to this row',
     guardado: (columna: string, fila: string): string => `Saved: ${columna} of ${fila}`,
+    /** The editor's accessible name. */
+    editor: (columna: string, fila: string): string => `${columna} of ${fila}`,
+    /** QA of #807: typed text the table could not keep (its row is gone, or another tab was opened). */
+    descartada: (columna: string, fila: string): string => `Not saved: your edit of ${columna} of ${fila} was discarded.`,
+    /** QA of #869: the dialog does not close over an open edit with typed text. */
+    pendiente: (columna: string, fila: string): string => `Your edit of ${columna} of ${fila} is not saved: press Enter to save it or Esc to discard it, then close.`,
+    /** #809: the picker of a reference cell. */
+    ninguno: 'None',
+    masOpciones: (n: number): string => `${n} more: type to narrow the list`,
+    /** #809: ⌘Z in a catalog tab is «Undo last catalog change». */
+    deshecho: 'Catalog change undone.',
+    noDeshecho: 'The catalog change was not undone.',
+    nadaQueDeshacer: 'There is no catalog change to undo.',
+    sinRehacer: 'Catalog changes cannot be redone.',
+    /** #809: why a catalog cell was not written, per refusal reason (RM-03 § 10). `tipos` names a type inside a sentence. */
+    tipos: { role: 'role', unit: 'unit', system: 'system', document: 'document' } as Record<string, string>,
+    motivo: {
+      revision: (nombre: string, esperada: number, actual: number): string =>
+        `${nombre} changed since you started editing (revision ${esperada} → ${actual}). Your text is kept: Enter applies it to the current version, Esc discards it.`,
+      noEsId: (tipo: string, columna: string): string => `Not an id: pick the ${tipo} by name in the ${columna} column.`,
+      sinReferencia: (tipo: string, id: string): string => `No ${tipo} has the id ${id}.`,
+      ciclo: (unidad: string, padre: string): string => `${padre} is ${unidad} or under it: as its parent it would close a cycle.`,
+      sinOpcion: (texto: string): string => `Nothing matches «${texto}»: pick an option from the list.`,
+      noExiste: 'This object is no longer in the catalog.',
+      noAplicado: 'The catalog changed meanwhile: nothing was written. Enter tries again.',
+      otro: (detalle: string): string => `Not saved: ${detalle}`,
+    },
   },
+  /** The tables view (#824): the catalog as one table per type and the elements of the processes, read-only. */
   tablas: {
     abrir: 'Tables…',
     titulo: 'Tables',

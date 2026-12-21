@@ -4226,7 +4226,10 @@ it('the tables view: Enter on an element opens its process and selects it; a cat
   await act(async () => { botonTablas().click(); });
   await vistaTablasLista();
   await pestanaTablas('Systems');
-  await act(async () => { encabezadoDeFila('Key card encoder').dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); });
+  // #809: a name is editable now, so a double-click edits it; Enter on it still opens the object.
+  const encoder = encabezadoDeFila('Key card encoder');
+  await act(async () => { encoder.focus(); });
+  await act(async () => { encoder.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); });
   expect(vistaTablas()).toBeNull();
   expect(container.querySelector<HTMLDialogElement>('dialog.catalogo')?.open).toBe(true);
   expect(container.querySelector('dialog.catalogo .catalogo-objeto[aria-current="true"] .nombre')!.textContent).toBe('Key card encoder');
@@ -4237,7 +4240,7 @@ it('the tables view: Enter on an element opens its process and selects it; a cat
   expect(container.textContent).not.toContain(T.app.sinGuardar);
 });
 
-it('#807: the grid keys (F2, typing, arrows, Esc) on the tables write nothing: no save, no catalog undo, not dirty', async () => {
+it('#807/#809: the grid keys without a commit (F2, typing, Esc, arrows) write nothing: no save, no catalog undo, not dirty', async () => {
   lienzoQueRecuerda();
   await abrirRepositorio(hotelTables());
   await esperarReparse();
@@ -4251,8 +4254,13 @@ it('#807: the grid keys (F2, typing, arrows, Esc) on the tables write nothing: n
   const nombre = encabezadoDeFila('Auditor');
   await act(async () => { nombre.focus(); });
   const tecla = async (key: string): Promise<void> => { await act(async () => { document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })); }); };
-  for (const key of ['F2', 'x', 'ArrowRight', 'F2', 'y', 'ArrowRight', 'F2']) await tecla(key);
-  // No column is editable yet: no editor ever opened, the reasons were announced.
+  // #809: the name is editable now: F2 opens its editor, typing goes into it, Esc drops it.
+  await tecla('F2');
+  expect(vistaTablas()!.querySelector('.tabla-editor')).not.toBeNull();
+  await tecla('Escape');
+  expect(vistaTablas()!.querySelector('.tabla-editor')).toBeNull();
+  // Revision is identity: F2 on it says why and opens nothing.
+  for (const key of ['ArrowRight', 'ArrowRight', 'F2']) await tecla(key);
   expect(vistaTablas()!.querySelector('.tabla-editor')).toBeNull();
   expect(vistaTablas()!.querySelector('.tabla-anuncio')!.textContent).toBe(T.tabla.identidad);
   await tecla('Escape');
@@ -4261,6 +4269,91 @@ it('#807: the grid keys (F2, typing, arrows, Esc) on the tables write nothing: n
   expect(vi.mocked(session.putProcess).mock.calls.length).toBe(procesosGuardados);
   expect(botonDeshacerCatalogo()?.disabled).toBe(deshacerAntes);
   expect(container.textContent).not.toContain(T.app.sinGuardar);
+});
+
+// ---------- catalog cells written from the tables view (#809) ----------
+
+/** In the open tables view: F2 on `fila`'s cell under `columna`, `texto` typed, Enter; the commit answers after a turn. */
+async function editarEnTablas(fila: string, columna: string, texto: string): Promise<void> {
+  const cabeceras = [...vistaTablas()!.querySelectorAll('thead th')].map((th) => th.querySelector('.tabla-orden')?.firstChild?.textContent ?? th.textContent!);
+  const tr = [...vistaTablas()!.querySelectorAll<HTMLElement>('tbody tr[data-fila]')].find((r) => r.querySelector('th')?.textContent === fila)!;
+  const c = tr.children[cabeceras.indexOf(columna)] as HTMLElement;
+  const tecla = async (el: Element, key: string): Promise<void> => {
+    await act(async () => { el.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })); });
+    await act(async () => { await new Promise((listo) => { setTimeout(listo, 0); }); });
+  };
+  await act(async () => { c.focus(); });
+  await tecla(c, 'F2');
+  const campo = vistaTablas()!.querySelector<HTMLInputElement>('.tabla-editor')!;
+  teclear(campo, texto);
+  await tecla(campo, 'Enter');
+}
+const anuncioTablas = (): string => vistaTablas()!.querySelector('.tabla-anuncio')!.textContent!.replace(/\u00a0$/, '');
+async function deshacerEnTablas(): Promise<void> {
+  await act(async () => { document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', metaKey: true, ctrlKey: true, bubbles: true, cancelable: true })); });
+  await act(async () => { await new Promise((listo) => { setTimeout(listo, 0); }); });
+}
+
+it('#809: a rename in Tables → Roles reaches the pickers and the RACI header with the same id, marks the document unsaved; ⌘Z in the tab undoes it once', async () => {
+  lienzoQueRecuerda();
+  const doc = hotelTables();
+  await abrirRepositorio(doc);
+  // The properties panel (and its pickers) is drawn in Documentation.
+  await click(T.app.pestanas.documentacion);
+  await esperarReparse();
+  await act(async () => { botonTablas().click(); });
+  await vistaTablasLista();
+  await editarEnTablas('Receptionist', 'Name', 'Front desk agent');
+  expect(vistaTablas()!.querySelector('.tabla-editor')).toBeNull();
+  expect(anuncioTablas()).toBe(T.tabla.guardado('Name', 'Front desk agent'));
+  expect(encabezadoDeFila('Front desk agent')).toBeDefined();
+  expect(container.textContent).toContain(T.app.sinGuardar);
+  await act(async () => { vistaTablas()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); });
+  expect(vistaTablas()).toBeNull();
+
+  // The Properties pickers read their names from this catalog (the role of «Greet guest» is the Receptionist's id).
+  expect(mocks.catalogo?.objetos.find((o) => o.id === RECEPTIONIST_HOTEL)).toMatchObject({ name: 'Front desk agent', revision: 2 });
+  await act(async () => { botonRaci().click(); });
+  await vistaRaciLista();
+  expect([...vistaRaci()!.querySelectorAll('thead th')].map((th) => (th.querySelector('.raci-rol') ?? th).textContent)).toContain('Front desk agent');
+  await act(async () => { vistaRaci()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); });
+
+  await act(async () => { botonTablas().click(); });
+  await vistaTablasLista();
+  await act(async () => { encabezadoDeFila('Front desk agent').focus(); });
+  await deshacerEnTablas();
+  expect(encabezadoDeFila('Receptionist')).toBeDefined();
+  expect(mocks.catalogo?.objetos.find((o) => o.id === RECEPTIONIST_HOTEL)).toMatchObject({ name: 'Receptionist', revision: 1 });
+  expect(anuncioTablas()).toBe(T.tabla.deshecho);
+  await act(async () => { encabezadoDeFila('Receptionist').focus(); });
+  await deshacerEnTablas();
+  expect(anuncioTablas()).toBe(T.tabla.nadaQueDeshacer);
+});
+
+it('#809: a commit that changes nothing keeps the undo entry, from Tables and from the catalog panel (the fix in cambiarCatalogo)', async () => {
+  lienzoQueRecuerda();
+  await abrirRepositorio(hotelTables());
+  await click(T.app.pestanas.documentacion);
+  await esperarReparse();
+  await act(async () => { botonTablas().click(); });
+  await vistaTablasLista();
+  await editarEnTablas('Auditor', 'Name', 'Internal auditor');
+  const renombrado = mocks.catalogo?.objetos;
+  await editarEnTablas('Receptionist', 'Name', ' Receptionist ');
+  expect(vistaTablas()!.querySelector('.tabla-editor')).toBeNull();
+  expect(mocks.catalogo?.objetos).toBe(renombrado);
+  await act(async () => { vistaTablas()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); });
+  expect(botonDeshacerCatalogo().disabled).toBe(false);
+
+  // The catalog panel: the same outer-space rename reaches the engine, changes nothing, and keeps the entry.
+  await abrirCatalogo();
+  await elegirEnCatalogo('Receptionist');
+  await renombrarEnCatalogo(' Receptionist ');
+  await escapeEnCatalogo();
+  expect(mocks.catalogo?.objetos).toBe(renombrado);
+  expect(botonDeshacerCatalogo().disabled).toBe(false);
+  await act(async () => { botonDeshacerCatalogo().click(); });
+  expect(mocks.catalogo?.objetos.find((o) => o.id === AUDITOR)?.name).toBe('Auditor');
 });
 
 // ---------- catalog import from the tables view: one change, one undo (#825) ----------
