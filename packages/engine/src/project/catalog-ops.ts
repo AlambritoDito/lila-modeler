@@ -28,7 +28,7 @@ import { unitsUnder } from './raci-view.js';
 import { processesOf, withProcesses } from './repository.js';
 import type { ProcessDocument, ProjectDocument } from './types.js';
 import { upgradesToVersion3, withCatalog } from './upgrade.js';
-import { catalogKey, expectedTypeOf, REFERENCE_FIELDS, usageIndex, type CatalogUse } from './usage.js';
+import { catalogKey, expectedTypeOf, REFERENCE_FIELDS, referencesOf, usageIndex, type CatalogUse, type ReferenceTable } from './usage.js';
 
 /** Stable codes of a refused catalog operation (see the header). */
 export type CatalogErrorCode = 'LILA-NO-OBJECT' | 'LILA-REVISION' | 'LILA-OBJECT-IN-USE' | 'LILA-CATALOG';
@@ -49,7 +49,8 @@ export type CatalogProblem =
   | { readonly reason: 'already-resolved'; readonly type: string; readonly id: string }
   | { readonly reason: 'empty-ref' }
   | { readonly reason: 'parent-cycle'; readonly id: string; readonly parentRef: string }
-  | { readonly reason: 'no-reference'; readonly field: string; readonly type: string; readonly id: string; readonly found?: string };
+  | { readonly reason: 'no-reference'; readonly field: string; readonly type: string; readonly id: string; readonly found?: string }
+  | { readonly reason: 'duplicate-reference'; readonly field: string; readonly id: string };
 
 const CODE_OF: Readonly<Record<CatalogProblem['reason'], CatalogErrorCode>> = {
   'no-object': 'LILA-NO-OBJECT',
@@ -67,6 +68,7 @@ const CODE_OF: Readonly<Record<CatalogProblem['reason'], CatalogErrorCode>> = {
   'empty-ref': 'LILA-CATALOG',
   'parent-cycle': 'LILA-CATALOG',
   'no-reference': 'LILA-CATALOG',
+  'duplicate-reference': 'LILA-CATALOG',
 };
 
 function englishOf(problem: CatalogProblem): string {
@@ -101,6 +103,8 @@ function englishOf(problem: CatalogProblem): string {
       return `unit/${problem.parentRef} is unit/${problem.id} or under it: as its parent it would close a parentRef cycle.`;
     case 'no-reference':
       return `the ${problem.field} reference "${problem.id}" matches no ${problem.type} object in the catalog.`;
+    case 'duplicate-reference':
+      return `${problem.field} lists "${problem.id}" more than once.`;
   }
 }
 
@@ -209,6 +213,8 @@ function applyFields(base: CatalogObject, fields: CatalogFields): CatalogObject 
     }
     set(field, value);
   }
+  const listProblem = listWriteProblem(base, out as CatalogObject);
+  if (listProblem !== null) fail(listProblem);
   const object = canonicalCatalogObject(out as CatalogObject);
   const problem = catalogObjectProblem(object);
   if (problem !== null) fail({ reason: 'invalid', detail: problem });
@@ -216,9 +222,57 @@ function applyFields(base: CatalogObject, fields: CatalogFields): CatalogObject 
 }
 
 /**
+ * Why a list reference field cannot be written as `after` has it (RM-03 § 4.1, § 8.2): a repeated id
+ * (`duplicate-reference`), or an added entry outside the id grammar (`invalid`). `null` when it can,
+ * and for a list left as `before` stores it: stored ids are never re-checked.
+ * @internal exported for its test: no type of this build has a list field yet.
+ */
+export function listWriteProblem(before: CatalogObject, after: CatalogObject, table: ReferenceTable = REFERENCE_FIELDS): CatalogProblem | null {
+  if (!Object.hasOwn(table, after.type)) return null;
+  for (const [field, { many }] of Object.entries(table[after.type]!)) {
+    const value = Object.hasOwn(after, field) ? after[field] : undefined;
+    const old = Object.hasOwn(before, field) ? before[field] : undefined;
+    if (many !== true || value === undefined || JSON.stringify(value) === JSON.stringify(old)) continue;
+    const stored = new Set<unknown>(Array.isArray(old) ? old : []);
+    if (!Array.isArray(value) || !value.every((id) => stored.has(id) || isCatalogId(id))) {
+      return { reason: 'invalid', detail: `"${field}" must be a list of object ids (^[a-z0-9][a-z0-9-]{0,63}$).` };
+    }
+    const seen = new Set<string>();
+    for (const id of value as string[]) {
+      if (seen.has(id)) return { reason: 'duplicate-reference', field, id };
+      seen.add(id);
+    }
+  }
+  return null;
+}
+
+/**
+ * The references `after` holds and `before` (absent for a new object) does not hold in that field:
+ * what a checked write must resolve (RM-03 § 8.2).
+ * @internal shared by create, update and `applyCatalogBatch`.
+ */
+export function addedReferences(
+  after: CatalogObject,
+  before?: CatalogObject,
+  table: ReferenceTable = REFERENCE_FIELDS,
+): { field: string; type: string; id: string }[] {
+  const stored = new Set((before === undefined ? [] : referencesOf(before, table)).map((r) => `${r.field}\n${r.id}`));
+  return referencesOf(after, table).filter((r) => !stored.has(`${r.field}\n${r.id}`));
+}
+
+/** Refuses `after` when a reference it adds resolves to nothing in `catalog`, the catalog as the operation leaves it. */
+function assertReferences(catalog: readonly CatalogObject[], after: CatalogObject, before?: CatalogObject): void {
+  const added = addedReferences(after, before);
+  if (added.length === 0) return;
+  const keys = new Set(catalog.map(catalogKey));
+  const missing = added.find((r) => !keys.has(catalogKey(r)));
+  if (missing !== undefined) fail(referenceProblem(catalog, missing.type, missing.field, missing.id)!);
+}
+
+/**
  * Why the reference `id` in `field` cannot be added (RM-03 § 8.2, reason `no-reference`): no object
  * of `type` (the type the field expects) has that id in `catalog`; `found` names another type that
- * does. `null` when it resolves. Shared by the batch of #822 and, later, create and update (#780).
+ * does. `null` when it resolves. Shared by create, update (#780) and the batch of #822.
  */
 export function referenceProblem(catalog: readonly CatalogObject[], type: string, field: string, id: string): CatalogProblem | null {
   if (catalog.some((o) => o.type === type && o.id === id)) return null;
@@ -318,26 +372,34 @@ async function rewriteProcesses(
 
 /**
  * The catalog with the reference fields of other objects that point at `type`/`id` rewritten to
- * `to` (`null` removes the field), each such object one revision up. Returns the keys it changed.
- * The object `to` itself loses the field instead: pointing it at itself (a unit its own parent)
- * would make a cycle.
+ * `to`, each such object one revision up, and the keys it changed (RM-03 § 8.4). A scalar takes `to`,
+ * or is removed when `to` is `null`. A list replaces `id` in place (or drops it when `to` is `null`
+ * or already listed) and is written without repeats; a list left empty is removed. The object `to`
+ * itself loses the reference instead: pointing it at itself (a unit its own parent) would make a cycle.
  */
-function rewriteObjectFields(
+export function rewriteObjectFields(
   catalog: readonly CatalogObject[],
   type: string,
   id: string,
   to: string | null,
+  table: ReferenceTable = REFERENCE_FIELDS,
 ): { catalog: CatalogObject[]; updated: string[] } {
   const updated: string[] = [];
   const out = catalog.map((object) => {
-    if (!isKnownCatalogType(object.type)) return object;
-    const fields = Object.entries(REFERENCE_FIELDS[object.type]!).filter(([field, expected]) => expected === type && object[field] === id);
+    const fields = referencesOf(object, table).filter((r) => r.type === type && r.id === id);
     if (fields.length === 0) return object;
     const next: Record<string, unknown> = { ...object, revision: object.revision + 1 };
     const target = object.type === type && object.id === to ? null : to;
-    for (const [field] of fields) {
-      if (target === null) delete next[field];
-      else next[field] = target;
+    for (const { field } of fields) {
+      let value: unknown = target;
+      if (table[object.type]![field]!.many === true) {
+        const list = object[field] as readonly unknown[];
+        const drop = target === null || list.includes(target);
+        const rewritten = [...new Set(list.flatMap((entry) => (entry !== id ? [entry] : drop ? [] : [target])))];
+        value = rewritten.length === 0 ? null : rewritten;
+      }
+      if (value === null) delete next[field];
+      else next[field] = value;
     }
     updated.push(catalogKey(object));
     return canonicalCatalogObject(next as CatalogObject);
@@ -368,7 +430,9 @@ export function createCatalogObject(
   const { type, ...fields } = request;
   if (!isKnownCatalogType(type)) fail({ reason: 'unknown-type', type });
   const object = newCatalogObject(type, freshId(document, type), fields);
-  const after = withCatalog(document, [...(document.catalog ?? []), object]);
+  const catalog = [...(document.catalog ?? []), object];
+  assertReferences(catalog, object);
+  const after = withCatalog(document, catalog);
   return { document: after, object, changed: true, change: changeOf(document, after, { created: [catalogKey(object)] }) };
 }
 
@@ -388,12 +452,14 @@ export function updateCatalogObject(
   if (object === null) {
     return { document, object: current, changed: false, change: changeOf(document, document, {}) };
   }
+  const catalog = (document.catalog ?? []).map((o) => (o === current ? object : o));
+  assertReferences(catalog, object, current);
   // A new parent may not be the unit itself or one under it (#746); a cycle already in the file stays editable.
   if (current.type === 'unit' && typeof object.parentRef === 'string' && object.parentRef !== current.parentRef) {
     const cycle = parentCycleProblem(document.catalog ?? [], current.id, object.parentRef);
     if (cycle !== null) fail(cycle);
   }
-  const after = withCatalog(document, (document.catalog ?? []).map((o) => (o === current ? object : o)));
+  const after = withCatalog(document, catalog);
   return { document: after, object, changed: true, change: changeOf(document, after, { updated: [catalogKey(object)] }) };
 }
 

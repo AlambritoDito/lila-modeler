@@ -18,8 +18,9 @@ Schema del escenario como recursos, y el flujo de la guía como el prompt `inter
   JSON que `lila validate --json` (el IR, `ignoredProcessIds`, `errors` y `warnings`). Se pasa
   `path` **o** `xml`, nunca los dos: pasar ambos es un error de la tool, no una precedencia
   silenciosa. Para un `.lila` con catálogo (versión 3) añade `catalogWarnings`: referencias que no
-  coinciden con ningún objeto del catálogo y actividades sin rol Responsable
-  (`W-REF-SIN-CATALOGO`, `W-ACTIVIDAD-SIN-RESPONSABLE`,
+  coinciden con ningún objeto del catálogo (en el modelo o en un campo de un objeto del catálogo),
+  ids repetidos en un campo de lista y actividades sin rol Responsable
+  (`W-REF-SIN-CATALOGO`, `W-REF-DUPLICADA`, `W-ACTIVIDAD-SIN-RESPONSABLE`,
   [SEMANTICS.md § 17](SEMANTICS.md#17-catálogo-de-errores-y-avisos)); lo omite cuando el modelo del
   proceso no se puede leer sin perder contenido.
 - **`describe_process({ path | xml, process?, scenario?, locale? })`** — parsea un `.bpmn` (por ruta o XML inline,
@@ -428,6 +429,9 @@ los objetos:
   no se pasa se queda, `null` quita uno opcional, y la revisión sube en uno. Un renombre solo escribe
   el archivo del objeto (`catalog/<tipo>/<id>.json`): ningún modelo cambia, porque los modelos
   guardan el id. Una actualización que no cambia nada no escribe nada.
+  Un alta o una actualización que añade una referencia (`unitRef`, `parentRef`, `ownerRef`) a un id
+  que no nombra ningún objeto del tipo esperado se rechaza y no escribe nada (crea la unidad antes de
+  lo que la referencia); los ids ya guardados no se vuelven a comprobar.
 - **`delete_catalog_object`** rechaza un objeto en uso, en un modelo o en el `unitRef`/`parentRef`/
   `ownerRef` de otro objeto, con `E-OBJETO-EN-USO` y la lista de sus usos. Di qué pasa con las
   referencias: `replaceWith` otro objeto del mismo tipo (toda referencia se reescribe a él) o

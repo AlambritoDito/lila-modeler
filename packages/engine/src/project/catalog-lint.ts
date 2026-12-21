@@ -1,6 +1,6 @@
 /**
- * The catalog lint (#95, RM-01 § 3.4): two warnings computed from the usage index (§ 4), so the CLI
- * and the MCP server report them identically.
+ * The catalog lint (#95, RM-01 § 3.4, RM-03 § 8.2): warnings computed from the usage index (§ 4) and
+ * the reference fields of the objects, so the CLI and the MCP server report them identically.
  *
  * - `W-REF-SIN-CATALOGO`: a BPMN reference (`roleRef`, or the `ref` of a `lila:*Ref`/`lila:input`/
  *   `lila:output`) whose id matches no object of the type it expects (RM-01 § 3.1). The reference
@@ -8,20 +8,34 @@
  * - `W-ACTIVIDAD-SIN-RESPONSABLE`: a task, sub-process or call activity without a
  *   `lila:responsibility type="R"`. Lila's own check: ADONIS documents none like it.
  *
+ * The reference fields of the objects (`unitRef`, `ownerRef`…) get `W-REF-SIN-CATALOGO` too, and
+ * `W-REF-DUPLICADA` for an id repeated in a list (`objectWarnings`).
+ *
  * Only a version 3 repository is linted: a version 1 or 2 project has no catalog to check against,
  * and its typed ids get no warnings. Read-only and never fatal: these are warnings, not errors.
  */
 import { annotatableElements } from '../bpmn/annotate.js';
 import { messages, type Locale } from '../messages/index.js';
+import type { CatalogObject } from './catalog.js';
 import { processesOf } from './repository.js';
 import type { ProjectDocument } from './types.js';
 import { formatVersionOf } from './upgrade.js';
-import { usageIndex, type CatalogUse, type ProcessUse, type UsageIndex } from './usage.js';
+import {
+  catalogKey,
+  REFERENCE_FIELDS,
+  referencesOf,
+  usageIndex,
+  type CatalogUse,
+  type ProcessUse,
+  type ReferenceTable,
+  type UsageIndex,
+} from './usage.js';
 
-export type CatalogWarningCode = 'W-REF-SIN-CATALOGO' | 'W-ACTIVIDAD-SIN-RESPONSABLE';
+export type CatalogWarningCode = 'W-REF-SIN-CATALOGO' | 'W-ACTIVIDAD-SIN-RESPONSABLE' | 'W-REF-DUPLICADA';
 
-export interface CatalogWarning {
-  readonly code: CatalogWarningCode;
+/** A warning about an element of a process. */
+export interface ProcessCatalogWarning {
+  readonly code: 'W-REF-SIN-CATALOGO' | 'W-ACTIVIDAD-SIN-RESPONSABLE';
   /** The process id (RM-01 § 3.2); absent only for a process that has none yet. */
   readonly process?: string;
   /** The slug of the process: what `lila validate --process` takes. */
@@ -36,6 +50,22 @@ export interface CatalogWarning {
   readonly ref?: string;
   readonly message: string;
 }
+
+/** A warning about a reference field of a catalog object (RM-03 § 8.2). */
+export interface ObjectCatalogWarning {
+  readonly code: 'W-REF-SIN-CATALOGO' | 'W-REF-DUPLICADA';
+  /** The object, as `<type>/<id>`. */
+  readonly object: string;
+  readonly field: string;
+  /** The type the field expects. */
+  readonly type: string;
+  readonly ref: string;
+  /** `W-REF-SIN-CATALOGO` only: another type that has the id. */
+  readonly found?: string;
+  readonly message: string;
+}
+
+export type CatalogWarning = ProcessCatalogWarning | ObjectCatalogWarning;
 
 /** The BPMN types `W-ACTIVIDAD-SIN-RESPONSABLE` looks at: tasks, sub-processes and call activities. */
 const ACTIVITY_TYPES: ReadonlySet<string> = new Set([
@@ -58,10 +88,57 @@ function isProcessUse(use: CatalogUse): use is ProcessUse {
 }
 
 /**
+ * The warnings of the reference fields of the objects of `catalog`, in catalog (array) order, then
+ * field order, then list order: `W-REF-SIN-CATALOGO` for an id that matches no object of the type
+ * the field expects, `W-REF-DUPLICADA` for an id a list repeats. One of each per field and id.
+ */
+export function objectWarnings(
+  catalog: readonly CatalogObject[],
+  options: { readonly table?: ReferenceTable | undefined; readonly locale?: Locale | undefined } = {},
+): CatalogWarning[] {
+  const table = options.table ?? REFERENCE_FIELDS;
+  const M = messages(options.locale ?? 'en').codes;
+  const typesOf = new Map<string, string>();
+  const keys = new Set<string>();
+  for (const object of catalog) {
+    keys.add(catalogKey(object));
+    if (!typesOf.has(object.id)) typesOf.set(object.id, object.type);
+  }
+  const warnings: CatalogWarning[] = [];
+  for (const object of catalog) {
+    const at = catalogKey(object);
+    const repeated = new Map<string, Set<unknown>>();
+    for (const { field, type, id: ref } of referencesOf(object, table)) {
+      const base = { object: at, field, type, ref };
+      if (!keys.has(catalogKey({ type, id: ref }))) {
+        const found = typesOf.get(ref);
+        warnings.push({
+          code: 'W-REF-SIN-CATALOGO',
+          ...base,
+          ...(found === undefined ? {} : { found }),
+          message: M['W-REF-SIN-CATALOGO/objeto'](at, field, ref, type, found),
+        });
+      }
+      let twice = repeated.get(field);
+      if (twice === undefined) {
+        const value = object[field];
+        const seen = new Set<unknown>();
+        twice = new Set<unknown>();
+        for (const entry of Array.isArray(value) ? value : []) (seen.has(entry) ? twice : seen).add(entry);
+        repeated.set(field, twice);
+      }
+      if (twice.has(ref)) warnings.push({ code: 'W-REF-DUPLICADA', ...base, message: M['W-REF-DUPLICADA'](at, field, ref) });
+    }
+  }
+  return warnings;
+}
+
+/**
  * The catalog warnings of `document`, in process order; inside a process, its unresolved references
  * in the order the usage index lists them, then its activities without a Responsible, each in the
  * order the model is walked (flow elements, a sub-process's content right after it, then lanes).
- * Every `bpmn:process` of the model counts, pools that are not simulated included. `[]` for a
+ * Every `bpmn:process` of the model counts, pools that are not simulated included. The object
+ * warnings (`objectWarnings`), which are of the whole repository, follow. `[]` for a
  * version 1 or 2 document. `index` is `usageIndex(document)` when the caller already has it.
  * Throws `AnnotationContentLossError` where `usageIndex` would.
  */
@@ -112,5 +189,5 @@ export async function lintCatalog(
       });
     }
   }
-  return warnings;
+  return [...warnings, ...objectWarnings(document.catalog ?? [], { locale: options.locale })];
 }

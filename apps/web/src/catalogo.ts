@@ -13,7 +13,7 @@ import {
   CATALOG_TYPES,
   catalogKey,
   isKnownCatalogType,
-  REFERENCE_FIELDS,
+  objectUses,
   unitTree,
   usageIndex,
   type CatalogObject,
@@ -167,7 +167,7 @@ export interface CatalogIndex {
 /**
  * The index of `catalog` over `scans`, as the engine's `usageIndex` builds it (RM-01 § 4): a
  * reference counts for the object of the type it expects with that id, and is unresolved otherwise;
- * then the reference fields of the known types (`unitRef`, `parentRef`, `ownerRef`), in catalog order.
+ * then the engine's `objectUses`: the reference fields of the objects, in catalog order.
  */
 export function buildIndex(catalog: readonly CatalogObject[], scans: readonly ProcessScan[]): CatalogIndex {
   const uses: Record<string, CatalogUse[]> = Object.create(null) as Record<string, CatalogUse[]>;
@@ -181,13 +181,9 @@ export function buildIndex(catalog: readonly CatalogObject[], scans: readonly Pr
   for (const scan of scans) {
     for (const { type, id, ...use } of scan.references) add(type, id, use);
   }
-  for (const object of catalog) {
-    if (!isKnownCatalogType(object.type)) continue;
-    for (const [field, type] of Object.entries(REFERENCE_FIELDS[object.type]!)) {
-      const value = object[field];
-      if (typeof value === 'string') add(type, value, { object: catalogKey(object), field });
-    }
-  }
+  const objects = objectUses(catalog);
+  for (const [key, list] of Object.entries(objects.uses)) for (const use of list) uses[key]!.push(use);
+  for (const reference of objects.unresolved) unresolved.push(reference);
   return { uses, unresolved };
 }
 

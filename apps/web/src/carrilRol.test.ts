@@ -131,7 +131,7 @@ describe('lane → role (#734)', () => {
     const m = await montar(HOUSEKEEPING_XML);
     const doc = housekeepingProject();
     const sinResponsable = async (d: ProjectDocument) =>
-      (await lintCatalog(d)).filter((w) => w.code === 'W-ACTIVIDAD-SIN-RESPONSABLE').map((w) => w.element);
+      (await lintCatalog(d)).flatMap((w) => (w.code === 'W-ACTIVIDAD-SIN-RESPONSABLE' && 'element' in w ? [w.element] : []));
     expect(await sinResponsable(doc)).toEqual(['Task_Strip', 'Task_Clean', 'Task_Restock', 'Task_Keys']);
 
     m.servicio.asignar(m.el('Lane_Housekeeping'), HOUSEKEEPER);

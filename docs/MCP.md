@@ -18,8 +18,9 @@ JSON Schema as resources, and the guide's flow as the prompt `interview-to-proce
 - **`validate_bpmn({ path | xml, process?, locale? })`** parses and validates BPMN and returns the same JSON
   as `lila validate --json`: IR, `ignoredProcessIds`, `errors` and `warnings`. Supply exactly
   one of `path` and inline `xml`; supplying both is an error. For a `.lila` with a catalog
-  (version 3) it adds `catalogWarnings`: references that match no catalog object and activities
-  without a Responsible role (`W-REF-SIN-CATALOGO`, `W-ACTIVIDAD-SIN-RESPONSABLE`,
+  (version 3) it adds `catalogWarnings`: references that match no catalog object (in the model or
+  in a field of a catalog object), ids repeated in a list field and activities without a
+  Responsible role (`W-REF-SIN-CATALOGO`, `W-REF-DUPLICADA`, `W-ACTIVIDAD-SIN-RESPONSABLE`,
   [SEMANTICS.md § 17](SEMANTICS.md#17-error-and-warning-catalog)); it leaves it out when the
   process's model cannot be read without losing content.
 - **`describe_process({ path | xml, process?, scenario?, locale? })`** returns the IR and a readable
@@ -394,6 +395,9 @@ exactly as given, without checking them against the catalog. These seven tools m
   `null` removes an optional one, and the revision goes up by one. A rename writes only the object's
   file (`catalog/<type>/<id>.json`): no model changes, because models hold the id. An update that
   changes nothing writes nothing.
+  A create or update that adds a reference (`unitRef`, `parentRef`, `ownerRef`) to an id that names
+  no object of the expected type is refused and writes nothing (create the unit before what points
+  at it); ids already stored are not re-checked.
 - **`delete_catalog_object`** refuses an object in use, in a model or in another object's
   `unitRef`/`parentRef`/`ownerRef`, with `E-OBJETO-EN-USO` and the list of its uses. Say what
   happens to the references: `replaceWith` another object of the same type (every reference is

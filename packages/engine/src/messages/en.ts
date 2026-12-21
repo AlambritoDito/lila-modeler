@@ -324,6 +324,9 @@ export const en: Catalog = {
       `${element} (process ${process}): the ${relation} reference "${ref}" matches no ${type} object in the catalog; it is kept as it is.`,
     'W-ACTIVIDAD-SIN-RESPONSABLE': (process, element) =>
       `${element} (process ${process}): the activity has no Responsible role (lila:responsibility type="R").`,
+    'W-REF-SIN-CATALOGO/objeto': (object, field, ref, expected, found) =>
+      `${object}: the ${field} reference "${ref}" matches no ${expected} object in the catalog${found === undefined ? '' : ` (a ${found} has that id)`}; it is kept as it is.`,
+    'W-REF-DUPLICADA': (object, field, ref) => `${object}: ${field} lists "${ref}" more than once; it counts once.`,
 
     'W-MAPA-ELEMENTO/nodo': (map, item) =>
       `node ${item} (map ${map}): the node is not valid (a missing or mistyped field, an unknown kind, a target without exactly one member, or an id that repeats an earlier one); it is not drawn and is kept in the file.`,

@@ -1530,7 +1530,10 @@ de probabilidades y los avisos de tiempo ausente siguen aplicándose; no cambia 
 añaden para un repositorio con catálogo (versión 3, `docs/REPOSITORY_CONTRACT.md` § 3.4). Un `.bpmn`,
 el XML inline y un proyecto versión 1 o 2 no reciben `catalogWarnings`, y ninguno de los dos códigos
 cambia el código de salida ni `errors`/`warnings`. Cada entrada es
-`{ code, process, slug, element, message }`, con `process` el id de proceso del repositorio
+`{ code, process, slug, element, message }` (un aviso sobre un objeto del catálogo es en cambio
+`{ code, object, field, type, ref, found?, message }`, con `object` como `<type>/<id>`; son de todo
+el repositorio, así que salen sea cual sea el proceso validado, después de los avisos de proceso, en
+orden de catálogo, luego de campo y luego de lista), con `process` el id de proceso del repositorio
 (`docs/REPOSITORY_CONTRACT.md` § 3.2, no el `process@id` BPMN) y `slug` su carpeta. Solo se revisa el
 proceso del repositorio que se valida, con todos los `bpmn:process` de su modelo (también los pools
 que no se simulan). Si ese modelo no se puede leer sin perder contenido (el caso que
@@ -1542,7 +1545,11 @@ proyecto versión 1 o 2: un aviso nunca hace fallar la validación.
   espera (`docs/REPOSITORY_CONTRACT.md` § 3.1; un `riskRef` se resuelve contra un objeto `risk`
   conservado). Una por proceso, elemento, relación e id; la entrada añade `relation`, `type` y
   `ref`. Un `roleRef`/`ref` vacío o ausente es un id como cualquier otro y no coincide con nada. La
-  referencia se conserva tal cual.
+  referencia se conserva tal cual. Un campo de referencia de un objeto del catálogo (`unitRef`,
+  `parentRef`, `ownerRef`) cuyo id no coincide con ningún objeto del tipo que espera recibe el mismo
+  código, con `found` cuando otro tipo tiene el id.
+- `W-REF-DUPLICADA`: un campo de lista de un objeto del catálogo nombra un id más de una vez (cuenta
+  una). Ningún tipo de esta versión tiene todavía un campo de lista.
 - `W-ACTIVIDAD-SIN-RESPONSABLE`: una tarea (de cualquier tipo), un subproceso (incluidos los
   subprocesos de evento, los de transacción y los ad hoc) o una call activity sin ningún
   `lila:responsibility type="R"` (una `R` mayúscula, como la escriben la app y `annotate_element`),
@@ -1556,6 +1563,9 @@ W-ACTIVIDAD-SIN-RESPONSABLE: <element> (process <process>): the activity has no 
 ```
 W-REF-SIN-CATALOGO: <element> (proceso <process>): la referencia <relation> "<id>" no coincide con ningún objeto <type> del catálogo; se conserva tal cual.
 W-ACTIVIDAD-SIN-RESPONSABLE: <element> (proceso <process>): la actividad no tiene ningún rol Responsable (lila:responsibility type="R").
+W-REF-SIN-CATALOGO: <type>/<id>: la referencia <field> "<ref>" no coincide con ningún objeto <expected> del catálogo; se conserva tal cual.
+W-REF-SIN-CATALOGO: <type>/<id>: la referencia <field> "<ref>" no coincide con ningún objeto <expected> del catálogo (un <found> tiene ese id); se conserva tal cual.
+W-REF-DUPLICADA: <type>/<id>: <field> lista "<ref>" más de una vez; cuenta una vez.
 ```
 
 Como en todo este apartado, el código viaja en su propio campo y el `message` es el texto que

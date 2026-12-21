@@ -660,12 +660,12 @@ export function TablesView({
   };
   /** The type a reference field of `tipo` names (RM-01 § 3.1). */
   const destinoDe = (tipo: string, campo: string): string | undefined =>
-    (Object.hasOwn(REFERENCE_FIELDS, tipo) && Object.hasOwn(REFERENCE_FIELDS[tipo]!, campo) ? REFERENCE_FIELDS[tipo]![campo]! : undefined);
+    (Object.hasOwn(REFERENCE_FIELDS, tipo) && Object.hasOwn(REFERENCE_FIELDS[tipo]!, campo) ? REFERENCE_FIELDS[tipo]![campo]!.type : undefined);
   const textoDe = (row: FilaCatalogo, key: string): string => { const v = valorCatalogo(row, key); return v === null || v === undefined ? '' : String(v); };
   /** What a reference's picker offers (RM-01 § 3.1): the objects of the expected type; for a parent unit, not the unit itself nor one under it. */
   const opcionesDe = (row: FilaCatalogo, campo: string): { id: string; label: string }[] => {
     const tipo = catalogo?.type ?? '';
-    const destino = Object.hasOwn(REFERENCE_FIELDS, tipo) && Object.hasOwn(REFERENCE_FIELDS[tipo]!, campo) ? REFERENCE_FIELDS[tipo]![campo]! : undefined;
+    const destino = Object.hasOwn(REFERENCE_FIELDS, tipo) && Object.hasOwn(REFERENCE_FIELDS[tipo]!, campo) ? REFERENCE_FIELDS[tipo]![campo]!.type : undefined;
     if (destino === undefined || !isKnownCatalogType(destino)) return [];
     const objetos = documento?.catalog ?? [];
     const id = textoDe(row, 'id');
@@ -682,7 +682,7 @@ export function TablesView({
     const M = S.tabla.motivo;
     const P = S.catalogo.panel;
     const objeto = doc.catalog?.find((o) => o.type === r.type && o.id === r.id);
-    const destino = Object.hasOwn(REFERENCE_FIELDS, r.type) && Object.hasOwn(REFERENCE_FIELDS[r.type]!, r.key) ? REFERENCE_FIELDS[r.type]![r.key]! : undefined;
+    const destino = Object.hasOwn(REFERENCE_FIELDS, r.type) && Object.hasOwn(REFERENCE_FIELDS[r.type]!, r.key) ? REFERENCE_FIELDS[r.type]![r.key]!.type : undefined;
     const tipo = (t: string): string => (Object.hasOwn(S.tabla.tipos, t) ? S.tabla.tipos[t]! : t);
     switch (r.reason) {
       case 'revision': return objeto === undefined ? M.noExiste : M.revision(objeto.name, base, objeto.revision);

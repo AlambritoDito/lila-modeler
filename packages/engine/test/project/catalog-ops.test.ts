@@ -16,11 +16,16 @@ import {
   getCatalogObject,
   listCatalog,
   processesOf,
+  rewriteObjectFields,
   updateCatalogObject,
+  usageIndex,
   type CatalogObject,
   type ProjectDocument,
 } from '../../src/project/index.js';
+import { addedReferences, listWriteProblem } from '../../src/project/catalog-ops.js';
 import { HOTEL_PROCESSES, hotelDocument, hotelModel } from './fixtures/catalog-hotel.js';
+import { AUDITOR, BILLING_CLERK, FINANCE, HOTEL_CATALOG, RECEPTIONIST as HOTEL_RECEPTIONIST, SHIFT_SUPERVISOR, hotelRepository } from './fixtures/hotel.js';
+import { CTOR_KIT, FRONT_KIT, KIT_TABLE } from './fixtures/kit.js';
 
 /** The error `work` throws, which must be a `CatalogError`. */
 async function refusal(work: () => unknown): Promise<CatalogError> {
@@ -340,5 +345,72 @@ describe('parentRef cycles between units (#746)', () => {
     expect((await refusal(() => updateCatalogObject(reopened, { id: front, baseRevision: 1, parentRef: front }))).problem.reason).toBe('parent-cycle');
     const removed = await deleteCatalogObject(reopened, { id: desk, removeReferences: true });
     expect(getCatalogObject(removed.document, { id: ops }).parentRef).toBeUndefined();
+  });
+});
+
+describe('references a write adds (#780)', () => {
+  const doc = (catalog: readonly CatalogObject[] = HOTEL_CATALOG): ProjectDocument => decodeLila(encodeLila(hotelRepository(catalog)));
+  const auditor = (d: ProjectDocument, unitRef: string) => updateCatalogObject(d, { id: AUDITOR, type: 'role', baseRevision: 1, unitRef });
+
+  test('text outside the id grammar is `invalid`, as before', async () => {
+    const detail = (field: string): string => `"${field}" must be the id of an object (^[a-z0-9][a-z0-9-]{0,63}$).`;
+    expect((await refusal(() => auditor(doc(), 'Night manager'))).problem).toEqual({ reason: 'invalid', detail: detail('unitRef') });
+    expect((await refusal(() => createCatalogObject(doc(), { type: 'system', name: 'PMS', ownerRef: 'Night manager' }))).problem)
+      .toEqual({ reason: 'invalid', detail: detail('ownerRef') });
+  });
+
+  test('an id that names no object of the expected type is `no-reference`, and nothing changes', async () => {
+    const document = doc();
+    const before = encodeLila(document);
+    const error = await refusal(() => auditor(document, 'unit-h0n0n3x1st00'));
+    expect([error.code, error.problem]).toEqual(['LILA-CATALOG', { reason: 'no-reference', field: 'unitRef', type: 'unit', id: 'unit-h0n0n3x1st00' }]);
+    expect(encodeLila(document)).toEqual(before);
+    expect((await refusal(() => updateCatalogObject(document, { id: SHIFT_SUPERVISOR, type: 'role', baseRevision: 1, unitRef: BILLING_CLERK }))).problem)
+      .toEqual({ reason: 'no-reference', field: 'unitRef', type: 'unit', id: BILLING_CLERK, found: 'role' });
+    expect((await refusal(() => createCatalogObject(document, { type: 'system', name: 'PMS', ownerRef: 'constructor' }))).problem)
+      .toEqual({ reason: 'no-reference', field: 'ownerRef', type: 'role', id: 'constructor' });
+
+    const withRole = doc([...HOTEL_CATALOG, { type: 'role', id: 'constructor', name: 'Night auditor', revision: 1 }]);
+    const created = createCatalogObject(withRole, { type: 'system', name: 'PMS', ownerRef: 'constructor' });
+    const index = await usageIndex(created.document);
+    expect(index.uses['role/constructor']).toEqual([{ object: `system/${created.object.id}`, field: 'ownerRef' }]);
+    expect(index.uses['role/toString']).toBeUndefined();
+  });
+
+  test('a stored unresolved id is not re-checked, and can be replaced', () => {
+    const document = doc(HOTEL_CATALOG.map((o) => (o.id === AUDITOR ? { ...o, unitRef: 'unit-h0n0n3x1st00' } : o)));
+    const renamed = updateCatalogObject(document, { id: AUDITOR, type: 'role', baseRevision: 1, name: 'Night auditor', unitRef: 'unit-h0n0n3x1st00' });
+    expect(renamed.object.unitRef).toBe('unit-h0n0n3x1st00');
+    expect(updateCatalogObject(document, { id: AUDITOR, type: 'role', baseRevision: 1, unitRef: FINANCE }).object.unitRef).toBe(FINANCE);
+  });
+
+  test('a list write: repeats and entries outside the grammar are refused, stored ones are left alone', () => {
+    const kit = { ...FRONT_KIT, roleRefs: ['Old text', 'role-a'] };
+    expect(listWriteProblem(kit, { ...kit, roleRefs: ['Old text', 'role-b'] }, KIT_TABLE)).toBeNull();
+    expect(listWriteProblem(FRONT_KIT, FRONT_KIT, KIT_TABLE)).toBeNull();
+    expect(listWriteProblem(kit, { ...kit, roleRefs: ['role-b', 'role-b'] }, KIT_TABLE))
+      .toEqual({ reason: 'duplicate-reference', field: 'roleRefs', id: 'role-b' });
+    expect(listWriteProblem(kit, { ...kit, roleRefs: ['Night manager'] }, KIT_TABLE))
+      .toEqual({ reason: 'invalid', detail: '"roleRefs" must be a list of object ids (^[a-z0-9][a-z0-9-]{0,63}$).' });
+    expect(addedReferences({ ...kit, roleRefs: ['role-a', 'role-b'] }, kit, KIT_TABLE)).toEqual([{ field: 'roleRefs', type: 'role', id: 'role-b' }]);
+  });
+});
+
+describe('safe delete over lists (#780)', () => {
+  const catalog = [...HOTEL_CATALOG, FRONT_KIT, CTOR_KIT];
+  const rewrite = (id: string, to: string | null) => rewriteObjectFields(catalog, 'role', id, to, KIT_TABLE);
+  const kit = (result: ReturnType<typeof rewrite>, id: string): CatalogObject => result.catalog.find((o) => o.id === id)!;
+
+  test('replaces in place without repeats, removes, and drops an emptied list', () => {
+    const replaced = rewrite(HOTEL_RECEPTIONIST, AUDITOR);
+    expect(kit(replaced, FRONT_KIT.id)).toMatchObject({ roleRefs: [AUDITOR], revision: 2 });
+    expect(replaced.updated).toEqual([`kit/${FRONT_KIT.id}`]);
+    expect(kit(rewrite(AUDITOR, null), FRONT_KIT.id)['roleRefs']).toEqual([HOTEL_RECEPTIONIST]);
+    expect(kit(rewrite(BILLING_CLERK, null), CTOR_KIT.id)['roleRefs']).toEqual(['role-h0gh0st0000r']);
+    expect(kit(rewrite(BILLING_CLERK, FINANCE), CTOR_KIT.id)['roleRefs']).toEqual([FINANCE, 'role-h0gh0st0000r']);
+    const emptied = rewriteObjectFields([{ ...CTOR_KIT, roleRefs: ['role-a'] }], 'role', 'role-a', null, KIT_TABLE);
+    expect(Object.keys(emptied.catalog[0]!)).not.toContain('roleRefs');
+    // The default table skips the unknown type.
+    expect(rewriteObjectFields(catalog, 'role', HOTEL_RECEPTIONIST, null)).toEqual({ catalog, updated: [] });
   });
 });

@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 
 import { Client } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
-import { unzipSync } from 'fflate';
+import { strToU8, unzipSync, zipSync } from 'fflate';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 
 import { catalogCsv, catalogWorkbook, decodeLila, encodeLila, formatVersionOf, type ProjectDocument } from '../../engine/src/project/index.js';
@@ -307,4 +307,21 @@ test('the catalog sheet tools (#823): export, a dry run that writes nothing, one
 
   const missing = await call('import_catalog_sheet', { project: 'hotel-tables.lila', sheet: 'none.xlsx', locale: 'es' });
   expect(missing).toEqual({ isError: true, text: `import_catalog_sheet: no existe el archivo ${temp}/none.xlsx.` });
+}, 120_000);
+
+test('#780: validate_bpmn lists an object reference to nothing with the object shape', async () => {
+  writeFileSync(join(temp, 'refs.lila'), hotelLila(2));
+  const created = await call('create_catalog_object', { project: 'refs.lila', type: 'role', name: 'Receptionist' });
+  expect(created.isError, created.text).toBe(false);
+  const file = join(temp, 'refs.lila');
+  const { object } = JSON.parse(created.text) as { object: { id: string } };
+  const entries = unzipSync(readFileSync(file));
+  entries[`catalog/role/${object.id}.json`] = strToU8(JSON.stringify({ ...object, unitRef: 'unit-h0n0n3x1st00' }));
+  writeFileSync(file, zipSync(entries));
+
+  const report = JSON.parse((await call('validate_bpmn', { path: 'refs.lila', process: 'check-in' })).text) as { catalogWarnings: unknown[] };
+  expect(report.catalogWarnings.at(-1)).toEqual({
+    code: 'W-REF-SIN-CATALOGO', object: `role/${object.id}`, field: 'unitRef', type: 'unit', ref: 'unit-h0n0n3x1st00',
+    message: `role/${object.id}: the unitRef reference "unit-h0n0n3x1st00" matches no unit object in the catalog; it is kept as it is.`,
+  });
 }, 120_000);
