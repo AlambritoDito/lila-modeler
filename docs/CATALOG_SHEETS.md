@@ -65,6 +65,14 @@ From the terminal: `lila catalog export|import` ([CLI.md](CLI.md#catalog-exporti
 - Creating the first catalog object of a version 1 or 2 project makes it a version 3 repository,
   which 1.0.x cannot open; the plan says so before you apply.
 
+## Editing in the table
+
+The catalog table uses the same cell rules: cells are matched by `id`, an unchanged cell writes
+nothing, an empty cell removes the field, and added references are checked at the end. `id`,
+`revision`, the companion and attachment columns and `attributes` are not typed into. Unlike an
+import, an edit in the table is all or nothing: if any cell is refused, nothing is applied and
+every refused cell is named.
+
 ## CSV and the leading `'`
 
 The CSV export puts a `'` before a text that starts with `=`, `+`, `-`, `@`, a tab or a carriage

@@ -71,6 +71,14 @@ Desde la terminal: `lila catalog export|import` ([CLI.md](CLI.md#catalog-exporti
 - Crear el primer objeto del catálogo de un proyecto de versión 1 o 2 lo convierte en un repositorio
   de versión 3, que 1.0.x no puede abrir; el plan lo dice antes de aplicar.
 
+## Edición en la tabla
+
+La tabla del catálogo usa las mismas reglas de celda: las celdas se emparejan por `id`, una celda
+sin cambios no escribe nada, una celda vacía quita el campo y las referencias añadidas se comprueban
+al final. En `id`, `revision`, las columnas compañeras y de adjunto y `attributes` no se escribe. A
+diferencia de una importación, una edición en la tabla es todo o nada: si se rechaza alguna celda,
+no se aplica nada y se nombra cada celda rechazada.
+
 ## CSV y el `'` inicial
 
 La exportación CSV pone un `'` antes de un texto que empieza por `=`, `+`, `-`, `@`, un tabulador o
