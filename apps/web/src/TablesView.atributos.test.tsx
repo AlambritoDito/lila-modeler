@@ -1,0 +1,542 @@
+// @vitest-environment jsdom
+/**
+ * #812: the extended attributes of the canvas process (#509) as columns of the `Elements` tab. The
+ * harness is #810's (`TablesView.elementos.test.tsx`): a real headless bpmn-js canvas with Lila's
+ * batch module, `leer` exporting it live, `lienzo` with its revision. The fixture is #820's "Hotel
+ * tables" with the attribute definitions of the issue written on Check-in (`Collab_1`) and Verify
+ * booking holding `Channel = Desk`, `Target minutes = 8`.
+ */
+import Modeler from 'bpmn-js/lib/Modeler';
+import { annotateElement, annotateElements, readAnnotations, writeAttributeDefinitions, type AttributeDefinition, type AttributeValue } from '@lila-modeler/engine/bpmn';
+import { layoutMissingDiagram } from '@lila-modeler/engine/edit';
+import { elementTableCsv, processesOf, repositoryElementTable, withProcesses, type ProjectDocument } from '@lila-modeler/engine/project';
+import { act, useEffect, useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import lila from '../../../packages/engine/src/bpmn/lila.moddle.json' with { type: 'json' };
+import { CHECK_IN_XML, hotelTables, hotelTablesIds } from '../../../packages/engine/test/project/fixtures/hotel-tables.js';
+import { guardarDefiniciones, leerDefiniciones } from './atributos';
+import { setLocale } from './i18n';
+import { moduloLote, type LilaLote } from './lote';
+import { finalizarExportacion, prepararImportacionTransaccional } from './modelerXml';
+import type { ElementoLienzo, Escritor } from './PropertiesPanel';
+import { en as T } from './strings.en';
+import { es as ES } from './strings.es';
+import { TablesView, type LienzoTabla } from './TablesView';
+
+(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+beforeAll(() => {
+  class Matriz {
+    a = 1; b = 0; c = 0; d = 1; e = 0; f = 0;
+    multiply(): Matriz { return this; }
+    inverse(): Matriz { return this; }
+    translate(): Matriz { return this; }
+    scale(): Matriz { return this; }
+    rotate(): Matriz { return this; }
+  }
+  class Transformacion { matrix = new Matriz(); setMatrix(m: Matriz): void { this.matrix = m; } setTranslate(): void {} setScale(): void {} setRotate(): void {} }
+  const lista = () => {
+    const items: Transformacion[] = [];
+    return {
+      get numberOfItems() { return items.length; },
+      clear: () => { items.length = 0; },
+      initialize: (t: Transformacion) => { items.length = 0; items.push(t); return t; },
+      appendItem: (t: Transformacion) => { items.push(t); return t; },
+      getItem: (i: number) => items[i],
+      consolidate: () => items[0] ?? null,
+      createSVGTransformFromMatrix: (m: Matriz) => { const t = new Transformacion(); t.matrix = m; return t; },
+    };
+  };
+  (globalThis as Record<string, unknown>)['SVGMatrix'] = Matriz;
+  const proto = SVGElement.prototype as unknown as Record<string, unknown>;
+  Object.defineProperty(proto, 'transform', { configurable: true, get(this: { __t?: unknown }) { return (this.__t ??= { baseVal: lista() }); } });
+  proto['getBBox'] = function getBBox(this: Element) { return { x: 0, y: 0, width: (this.textContent ?? '').length * 7, height: 14 }; };
+  proto['getComputedTextLength'] = function getComputedTextLength(this: Element) { return (this.textContent ?? '').length * 7; };
+  proto['getScreenCTM'] = () => new Matriz();
+  proto['createSVGMatrix'] = () => new Matriz();
+  proto['createSVGTransform'] = () => new Transformacion();
+  proto['createSVGTransformFromMatrix'] = (m: Matriz) => { const t = new Transformacion(); t.matrix = m; return t; };
+});
+
+const desmontar: Array<() => void> = [];
+beforeEach(() => {
+  setLocale('en');
+  localStorage.clear();
+  HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+  HTMLDialogElement.prototype.close = function () { this.open = false; };
+});
+afterEach(() => { for (const d of desmontar.splice(0)) d(); document.body.replaceChildren(); setLocale('en'); localStorage.clear(); });
+
+/** `doc` with the model of `slug` replaced by `xml`. */
+function conXml(doc: ProjectDocument, slug: string, xml: string): ProjectDocument {
+  const procesos = processesOf(doc).map((p) => (p.slug === slug ? { ...p, model: { ...p.model, xml } } : p));
+  return doc.processes === undefined && procesos.length === 1 ? { ...doc, model: procesos[0]!.model } : withProcesses(doc, procesos);
+}
+
+interface CommandStack { undo(): void; redo(): void; canUndo(): boolean; canRedo(): boolean; _stack: { id: number }[] }
+/** The undo steps on the stack: diagram-js keeps a command's nested ones under its id. */
+const pasos = (pila: CommandStack): number => new Set(pila._stack.map((a) => a.id)).size;
+
+/** The canvas (`slug` of `doc`, laid out and imported as the app imports it) and the view over it. */
+const exportado = vi.fn();
+async function montar(doc: ProjectDocument, { slug = 'check-in', mostrarIds = false, transformar = (x: string) => x, leido }: {
+  slug?: string; mostrarIds?: boolean; transformar?: (xml: string) => string; leido?: ProjectDocument;
+} = {}) {
+  exportado.mockReset();
+  const fuente = processesOf(doc).find((p) => p.slug === slug)!.model.xml;
+  const container = document.createElement('div');
+  document.body.append(container);
+  const modeler = new Modeler({ container, moddleExtensions: { lila }, additionalModules: [moduloLote] });
+  // jsdom's stubbed text measuring never settles the external label of a named event: the canvas
+  // holds its events unnamed (no test reads an event row).
+  const dibujado = transformar((await layoutMissingDiagram(fuente)) ?? fuente).replace(/(<bpmn:(?:startEvent|endEvent|intermediateCatchEvent|intermediateThrowEvent|boundaryEvent)\b[^>]*?) name="[^"]*"/g, '$1');
+  const { originalIds } = await prepararImportacionTransaccional(dibujado, () => modeler);
+  const registro = modeler.get<{ get(id: string): ElementoLienzo | undefined }>('elementRegistry');
+  const pila = modeler.get<CommandStack>('commandStack');
+  const exportar = async (): Promise<string> => finalizarExportacion((await modeler.saveXML({ format: true })).xml ?? '', originalIds);
+  const estado = { revision: 0, lecturas: 0, documento: doc };
+  modeler.get<{ on(e: string, f: () => void): void }>('eventBus').on('commandStack.changed', () => { estado.revision += 1; });
+  const leer = async () => {
+    estado.lecturas += 1;
+    estado.documento = leido ?? conXml(doc, slug, await exportar());
+    return { documento: estado.documento, enLienzo: slug };
+  };
+  const elemento = (id: string): ElementoLienzo | undefined => registro.get(id) ?? (() => {
+    const interno = [...originalIds].find(([, original]) => original === id)?.[0];
+    return interno === undefined ? undefined : registro.get(interno);
+  })();
+  const escritor = (): Escritor => ({
+    modeling: modeler.get('modeling'), bpmnFactory: modeler.get('bpmnFactory'), lote: modeler.get<LilaLote>('lilaLote').ejecutar,
+  });
+  let fijarCatalogo: (doc: ProjectDocument) => void = () => {};
+  function Arnes(): React.JSX.Element {
+    const [revision, setRevision] = useState(0);
+    const [catalogo, setCatalogo] = useState(doc.catalog);
+    fijarCatalogo = (d) => setCatalogo(d.catalog);
+    useEffect(() => {
+      const bus = modeler.get<{ on(e: string, f: () => void): void; off(e: string, f: () => void): void }>('eventBus');
+      const subir = (): void => { setRevision((r) => r + 1); };
+      bus.on('commandStack.changed', subir);
+      return () => bus.off('commandStack.changed', subir);
+    }, []);
+    const lienzo: LienzoTabla = {
+      revision, elemento, escritor,
+      deshacer: () => { const a = estado.revision; if (pila.canUndo()) pila.undo(); return estado.revision !== a; },
+      rehacer: () => { const a = estado.revision; if (pila.canRedo()) pila.redo(); return estado.revision !== a; },
+    };
+    return <TablesView leer={leer} mostrarIds={mostrarIds} catalogo={catalogo} lienzo={lienzo}
+      onExportar={exportado} onAbrirObjeto={() => {}} onIr={() => {}} onCerrar={() => {}} />;
+  }
+  const div = document.createElement('div');
+  document.body.append(div);
+  const raiz = createRoot(div);
+  await act(async () => { raiz.render(<Arnes />); });
+  desmontar.push(() => { act(() => { raiz.unmount(); }); modeler.destroy(); container.remove(); div.remove(); });
+  await esperar(() => { expect(dialogo().querySelector('[role="tab"]')).not.toBeNull(); });
+  return {
+    modeler, pila, estado, exportar, elemento, container,
+    catalogo: async (d: ProjectDocument) => { await act(async () => { fijarCatalogo(d); }); },
+  };
+}
+
+async function esperar(comprobar: () => void): Promise<void> {
+  await vi.waitFor(async () => {
+    await act(async () => { await new Promise((listo) => { setTimeout(listo, 20); }); });
+    comprobar();
+  }, { timeout: 5000 });
+}
+const dialogo = (): HTMLDialogElement => document.querySelector<HTMLDialogElement>('dialog.tablas')!;
+const cabeceras = (): string[] => [...dialogo().querySelectorAll('thead th')].map((th) => th.querySelector('.tabla-orden')?.firstChild?.textContent ?? th.textContent!);
+const filas = (): HTMLElement[] => [...dialogo().querySelectorAll<HTMLElement>('tbody tr[data-fila]')];
+function celda(fila: string, columna: string): HTMLElement {
+  const i = cabeceras().indexOf(columna);
+  const tr = filas().find((r) => r.querySelector('th')?.textContent === fila);
+  if (tr === undefined || i < 0) throw new Error(`no cell ${fila} / ${columna}`);
+  return tr.children[i] as HTMLElement;
+}
+async function elementos(alcance: 'proceso' | 'todos' = 'proceso'): Promise<void> {
+  const tab = [...dialogo().querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((b) => b.textContent === T.tablas.elementos || b.textContent === ES.tablas.elementos)!;
+  await act(async () => { tab.click(); });
+  if (alcance === 'todos') {
+    const radio = [...dialogo().querySelectorAll<HTMLLabelElement>('.raci-alcance label')].find((l) => l.textContent === T.raci.todos)!.querySelector('input')!;
+    await act(async () => { radio.click(); });
+  }
+  await esperar(() => { expect(dialogo().querySelector('[aria-label="Elements"] tbody, [aria-label="Elementos"] tbody')).not.toBeNull(); });
+}
+const tecla = async (el: Element, key: string, extra: KeyboardEventInit = {}): Promise<KeyboardEvent> => {
+  const e = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...extra });
+  await act(async () => { el.dispatchEvent(e); });
+  await act(async () => { await new Promise((listo) => { setTimeout(listo, 0); }); });
+  // A commit reads the canvas process again before it answers.
+  if (dialogo().querySelector('[aria-busy="true"]') !== null) await esperar(() => { expect(dialogo().querySelector('[aria-busy="true"]')).toBeNull(); });
+  return e;
+};
+const editor = (): HTMLInputElement | HTMLTextAreaElement | null => dialogo().querySelector('.tabla-editor');
+const anuncio = (): string => dialogo().querySelector('.tabla-anuncio')!.textContent!.replace(/\u00a0$/, '');
+const rechazo = (): string | null => dialogo().querySelector('.tabla-rechazo')?.textContent ?? null;
+const opciones = (): string[] => [...dialogo().querySelectorAll('[role="listbox"] [role="option"]')].map((o) => o.textContent!);
+const elegidas = (): string[] => [...dialogo().querySelectorAll('[role="listbox"] [role="option"][aria-selected="true"]')].map((o) => o.textContent!);
+const razon = (c: Element): string | null => {
+  const ids = c.getAttribute('aria-describedby');
+  return ids === null ? null : ids.split(' ').map((i) => document.getElementById(i)!.textContent).join(' | ');
+};
+async function escribir(campo: HTMLInputElement | HTMLTextAreaElement, texto: string): Promise<void> {
+  const proto = campo instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+  await act(async () => { Object.getOwnPropertyDescriptor(proto, 'value')!.set!.call(campo, texto); campo.dispatchEvent(new Event('input', { bubbles: true })); });
+}
+async function enfocar(c: HTMLElement): Promise<void> { await act(async () => { c.focus(); }); }
+/** F2, the text typed, Enter. */
+async function editarCelda(fila: string, columna: string, texto: string): Promise<void> {
+  const c = celda(fila, columna);
+  await enfocar(c);
+  await tecla(c, 'F2');
+  await escribir(editor()!, texto);
+  await tecla(editor()!, 'Enter');
+}
+/** F2 on a list companion, then each name typed and toggled with Enter, then Enter to commit. */
+async function elegir(fila: string, columna: string, ...nombres: string[]): Promise<void> {
+  const c = celda(fila, columna);
+  await enfocar(c);
+  await tecla(c, 'F2');
+  expect(editor()!.getAttribute('role')).toBe('combobox');
+  for (const nombre of nombres) {
+    await escribir(editor()!, nombre);
+    await tecla(editor()!, 'Enter');
+  }
+  await tecla(editor()!, 'Enter');
+}
+const anotaciones = async (xml: string, id: string) => (await readAnnotations(xml))[id];
+const deshacer = async (extra: KeyboardEventInit = {}): Promise<KeyboardEvent> => tecla(document.activeElement!, 'z', { metaKey: true, ...extra });
+
+
+async function seleccionar(desde: HTMLElement, hasta: HTMLElement): Promise<void> {
+  await act(async () => { desde.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 })); desde.focus(); });
+  await act(async () => { hasta.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, shiftKey: true, button: 0 })); });
+}
+/** A `paste` on the focused element carrying `texto` as text/plain. */
+async function pegar(texto: string): Promise<void> {
+  const e = new Event('paste', { bubbles: true, cancelable: true });
+  Object.defineProperty(e, 'clipboardData', { value: { getData: (t: string) => (t === 'text/plain' ? texto : ''), setData: () => {} } });
+  await act(async () => { document.activeElement!.dispatchEvent(e); });
+  await esperar(() => { expect(dialogo().querySelector('[aria-busy="true"]')).toBeNull(); });
+}
+async function copiar(): Promise<string> {
+  let dato = '';
+  const e = new Event('copy', { bubbles: true, cancelable: true });
+  Object.defineProperty(e, 'clipboardData', { value: { getData: () => dato, setData: (_t: string, v: string) => { dato = v; } } });
+  await act(async () => { document.activeElement!.dispatchEvent(e); });
+  return dato;
+}
+const lista = (): string[] => [...dialogo().querySelectorAll('.tabla-rechazos li')].map((li) => li.textContent!);
+
+const DEFINICIONES: AttributeDefinition[] = [
+  { id: 'Attr_cost', name: 'Cost centre', type: 'text', appliesTo: 'task' },
+  { id: 'Attr_minutes', name: 'Target minutes', type: 'number', appliesTo: 'task', default: '5' },
+  { id: 'Attr_review', name: 'Next review', type: 'date', appliesTo: 'task' },
+  { id: 'Attr_channel', name: 'Channel', type: 'list', appliesTo: 'task', options: ['Desk', 'Phone', 'Online'] },
+  { id: 'Attr_trigger', name: 'Trigger note', type: 'text', appliesTo: 'event' },
+];
+const VERIFY: AttributeValue[] = [{ ref: 'Attr_channel', value: 'Desk' }, { ref: 'Attr_minutes', value: '8' }];
+const ATRIBUTOS = ['Cost centre', 'Target minutes', 'Next review', 'Channel', 'Trigger note'];
+async function checkIn(definiciones = DEFINICIONES, valores: Record<string, AttributeValue[]> = { Task_Verify: VERIFY }): Promise<string> {
+  let xml = await writeAttributeDefinitions(CHECK_IN_XML, definiciones);
+  for (const [id, attributes] of Object.entries(valores)) xml = await annotateElement(xml, id, { attributes });
+  return xml;
+}
+async function fixture(definiciones = DEFINICIONES, valores?: Record<string, AttributeValue[]>, doc = hotelTables()): Promise<ProjectDocument> {
+  return conXml(doc, 'check-in', await checkIn(definiciones, valores));
+}
+const defecto = (c: Element): string | null => c.querySelector('.atributo-defecto')?.textContent ?? null;
+/** The canvas's XML and its undo steps stay as they were, and nothing was announced. */
+async function nada(m: Awaited<ReturnType<typeof montar>>, antes: string, pasosAntes = 0): Promise<void> {
+  expect(await m.exportar()).toBe(antes);
+  expect(pasos(m.pila)).toBe(pasosAntes);
+  expect(anuncio()).toBe('');
+}
+
+describe('#812: one column per attribute definition of the canvas process', () => {
+  it('the five columns follow Attributes; defaults muted, own values plain', async () => {
+    await montar(await fixture());
+    await elementos();
+    const h = cabeceras();
+    expect(h.slice(h.indexOf(T.tablas.encabezados.attributes) + 1)).toEqual(ATRIBUTOS);
+    expect(defecto(celda('Greet guest', 'Target minutes'))).toBe(`5 (${T.tabla.porDefecto})`);
+    expect(defecto(celda('Take payment', 'Target minutes'))).toBe(`5 (${T.tabla.porDefecto})`);
+    expect(celda('Verify booking', 'Target minutes').textContent).toBe('8');
+    expect(defecto(celda('Verify booking', 'Target minutes'))).toBeNull();
+    expect(celda('Verify booking', 'Channel').textContent).toBe('Desk');
+    // Listed in the column chooser, shown by default.
+    const chooser = [...dialogo().querySelectorAll('.tabla-columnas label')].map((l) => l.textContent);
+    for (const a of ATRIBUTOS) expect(chooser).toContain(a);
+  });
+
+  it('greys the cells of other element types, read-only, with the reason', async () => {
+    await montar(await fixture());
+    await elementos();
+    const gris = (fila: string, columna: string, razonEsperada: string): void => {
+      const c = celda(fila, columna);
+      expect(c.classList.contains('no-aplica')).toBe(true);
+      expect(c.getAttribute('aria-readonly')).toBe('true');
+      expect(razon(c)).toBe(razonEsperada);
+    };
+    for (const fila of ['Greet guest', 'Verify booking', 'Take payment']) gris(fila, 'Trigger note', 'Does not apply to task');
+    gris('Bill the stay', 'Trigger note', 'Does not apply to sub-process');
+    for (const columna of ATRIBUTOS.slice(0, 4)) {
+      gris('Start_1', columna, 'Does not apply to event');
+      gris('End_1', columna, 'Does not apply to event');
+      gris('Bill the stay', columna, 'Does not apply to sub-process');
+    }
+    // A greyed cell shows no default either.
+    expect(defecto(celda('Start_1', 'Target minutes'))).toBeNull();
+    expect(celda('Greet guest', 'Target minutes').getAttribute('aria-readonly')).toBeNull();
+  });
+
+  it('Target minutes of Greet guest := 4.5 is one ⌘Z entry equal to annotateElements; 4,5 is refused with the number reason', async () => {
+    const m = await montar(await fixture());
+    await elementos();
+    const antes = await m.exportar();
+    await editarCelda('Greet guest', 'Target minutes', '4,5');
+    expect(rechazo()).toBe(T.atributos.problemas.number);
+    expect(await m.exportar()).toBe(antes);
+    await escribir(editor()!, '4.5');
+    await tecla(editor()!, 'Enter');
+    expect(editor()).toBeNull();
+    expect(pasos(m.pila)).toBe(1);
+    expect(anuncio()).toBe(T.tabla.guardado('Target minutes', 'Greet guest'));
+    const xml = await m.exportar();
+    expect((await readAnnotations(xml)).Task_Greet?.attributes).toEqual([{ ref: 'Attr_minutes', value: '4.5' }]);
+    const oraculo = await annotateElements(antes, [{ elementId: 'Task_Greet', attributes: { Attr_minutes: '4.5' } }]);
+    expect(await readAnnotations(xml)).toEqual(await readAnnotations(oraculo.xml));
+    expect(celda('Greet guest', 'Target minutes').textContent).toBe('4.5');
+  });
+
+  it('Next review refuses 2026-02-30 and writes 2026-03-01; Channel refuses Email and writes Phone through its options', async () => {
+    const m = await montar(await fixture());
+    await elementos();
+    await editarCelda('Take payment', 'Next review', '2026-02-30');
+    expect(rechazo()).toBe(T.atributos.problemas.date);
+    // The date picker is beside the text, and fills it.
+    expect(dialogo().querySelector('.editando input[type="date"]')?.getAttribute('aria-label')).toBe(T.tabla.elegirFecha('Next review'));
+    await escribir(editor()!, '2026-03-01');
+    await tecla(editor()!, 'Enter');
+    expect(editor()).toBeNull();
+    const c = celda('Greet guest', 'Channel');
+    await enfocar(c);
+    await tecla(c, 'F2');
+    expect(editor()!.getAttribute('role')).toBe('combobox');
+    expect(opciones()).toEqual([T.tabla.ninguno, 'Desk', 'Phone', 'Online']);
+    await escribir(editor()!, 'Email');
+    await tecla(editor()!, 'Enter');
+    expect(rechazo()).toBe(T.atributos.problemas.option);
+    await escribir(editor()!, 'Pho');
+    await tecla(editor()!, 'Enter');
+    expect(editor()).toBeNull();
+    const a = await readAnnotations(await m.exportar());
+    expect(a.Task_Payment?.attributes).toEqual([{ ref: 'Attr_review', value: '2026-03-01' }]);
+    expect(a.Task_Greet?.attributes).toEqual([{ ref: 'Attr_channel', value: 'Phone' }]);
+    expect(pasos(m.pila)).toBe(2);
+  });
+
+  it('Clear on Verify booking’s Target minutes removes the value, the default shows muted, one ⌘Z brings 8 back', async () => {
+    const m = await montar(await fixture());
+    await elementos();
+    const c = celda('Verify booking', 'Target minutes');
+    await enfocar(c);
+    await tecla(c, 'Delete');
+    await esperar(() => { expect(defecto(celda('Verify booking', 'Target minutes'))).toBe(`5 (${T.tabla.porDefecto})`); });
+    expect((await readAnnotations(await m.exportar())).Task_Verify?.attributes).toEqual([{ ref: 'Attr_channel', value: 'Desk' }]);
+    expect(pasos(m.pila)).toBe(1);
+    await deshacer();
+    await esperar(() => { expect(celda('Verify booking', 'Target minutes').textContent).toBe('8'); });
+    expect((await readAnnotations(await m.exportar())).Task_Verify?.attributes).toEqual(VERIFY);
+  });
+
+  it('pastes Phone/Online/Desk into the three Channel cells as one command; Phone/Email/Desk is refused naming one cell, nothing written', async () => {
+    const m = await montar(await fixture());
+    await elementos();
+    const antes = await m.exportar();
+    await enfocar(celda('Greet guest', 'Channel'));
+    await pegar('Phone\nEmail\nDesk');
+    expect(lista()).toEqual([`Verify booking · Channel: ${T.atributos.problemas.option}`]);
+    expect(await m.exportar()).toBe(antes);
+    expect(pasos(m.pila)).toBe(0);
+    await enfocar(celda('Greet guest', 'Channel'));
+    await pegar('Phone\nOnline\nDesk');
+    expect(pasos(m.pila)).toBe(1);
+    const a = await readAnnotations(await m.exportar());
+    expect(a.Task_Greet?.attributes).toEqual([{ ref: 'Attr_channel', value: 'Phone' }]);
+    expect(a.Task_Verify?.attributes).toEqual([{ ref: 'Attr_channel', value: 'Online' }, { ref: 'Attr_minutes', value: '8' }]);
+    expect(a.Task_Payment?.attributes).toEqual([{ ref: 'Attr_channel', value: 'Desk' }]);
+    // A paste of text into a greyed cell is refused with its reason.
+    await enfocar(celda('Bill the stay', 'Channel'));
+    await pegar('Desk');
+    expect(lista()).toEqual([`Bill the stay · Channel: Does not apply to sub-process`]);
+    expect(pasos(m.pila)).toBe(1);
+  });
+
+  it('copy gives the own values, not the default; fill down copies them; a fill from an empty cell clears', async () => {
+    const m = await montar(await fixture());
+    await elementos();
+    await seleccionar(celda('Greet guest', 'Target minutes'), celda('Take payment', 'Target minutes'));
+    expect(await copiar()).toBe('\n8\n\n');
+    await tecla(document.activeElement!, 'd', { metaKey: true });
+    await esperar(() => { expect(pasos(m.pila)).toBe(1); });
+    const a = await readAnnotations(await m.exportar());
+    expect(a.Task_Verify?.attributes).toEqual([{ ref: 'Attr_channel', value: 'Desk' }]);
+    expect(a.Task_Greet?.attributes).toBeUndefined();
+  });
+
+  it('F2 and Enter (or Tab) with nothing typed writes nothing: a default, two values, a list, an empty date', async () => {
+    const m = await montar(await fixture(DEFINICIONES, { Task_Verify: VERIFY, Task_Payment: [{ ref: 'Attr_cost', value: 'A-1' }, { ref: 'Attr_cost', value: 'A-2' }] }));
+    await elementos();
+    const antes = await m.exportar();
+    expect(celda('Take payment', 'Cost centre').textContent).toBe('A-1, A-2');
+    for (const [fila, columna, salida] of [['Greet guest', 'Target minutes', 'Enter'], ['Take payment', 'Cost centre', 'Tab'], ['Verify booking', 'Channel', 'Enter'], ['Greet guest', 'Channel', 'Tab'], ['Greet guest', 'Next review', 'Enter']] as const) {
+      const c = celda(fila, columna);
+      await enfocar(c);
+      await tecla(c, 'F2');
+      expect(editor()).not.toBeNull();
+      await tecla(editor()!, salida);
+      expect(editor()).toBeNull();
+    }
+    await nada(m, antes);
+  });
+
+  it('two values of one definition: B-7 leaves exactly one value, equal to annotateElements', async () => {
+    const doc = await fixture(DEFINICIONES, { Task_Verify: VERIFY, Task_Payment: [{ ref: 'Attr_cost', value: 'A-1' }, { ref: 'Attr_cost', value: 'A-2' }] });
+    const m = await montar(doc);
+    await elementos();
+    const antes = await m.exportar();
+    await editarCelda('Take payment', 'Cost centre', 'B-7');
+    const xml = await m.exportar();
+    expect((await readAnnotations(xml)).Task_Payment?.attributes).toEqual([{ ref: 'Attr_cost', value: 'B-7' }]);
+    expect(await readAnnotations(xml)).toEqual(await readAnnotations((await annotateElements(antes, [{ elementId: 'Task_Payment', attributes: { Attr_cost: 'B-7' } }])).xml));
+  });
+
+  it('a cell holding several values (with «, », «;», tabs, line breaks, quotes): F2 + Enter, copy → paste back are no-ops; a fill or paste of them elsewhere is refused, never joined', async () => {
+    const varios: AttributeValue[] = [{ ref: 'Attr_cost', value: 'a, b' }, { ref: 'Attr_cost', value: 'c; "d"\te\nf' }];
+    const m = await montar(await fixture(DEFINICIONES, { Task_Verify: VERIFY, Task_Greet: varios }));
+    await elementos();
+    const antes = await m.exportar();
+    const c = celda('Greet guest', 'Cost centre');
+    expect(c.textContent).toBe('a, b, c; "d"\te\nf');
+    await enfocar(c);
+    await tecla(c, 'F2');
+    expect(editor()!.value).toBe(JSON.stringify(['a, b', 'c; "d"\te\nf']));
+    await tecla(editor()!, 'Enter');
+    expect(editor()).toBeNull();
+    await enfocar(celda('Greet guest', 'Cost centre'));
+    const copiado = await copiar();
+    await pegar(copiado);
+    await nada(m, antes);
+    // Filled down from it: refused with the reason for each cell, nothing written.
+    await seleccionar(celda('Greet guest', 'Cost centre'), celda('Take payment', 'Cost centre'));
+    await tecla(document.activeElement!, 'd', { metaKey: true });
+    await esperar(() => { expect(lista()).toHaveLength(2); });
+    expect(lista()).toEqual([`Verify booking · Cost centre: ${T.tabla.motivo.variosValores}`, `Take payment · Cost centre: ${T.tabla.motivo.variosValores}`]);
+    // Pasted elsewhere: the same (a plain click ends the selection first).
+    await act(async () => { celda('Take payment', 'Cost centre').dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 })); });
+    await enfocar(celda('Take payment', 'Cost centre'));
+    await pegar(copiado);
+    expect(lista()).toEqual([`Take payment · Cost centre: ${T.tabla.motivo.variosValores}`]);
+    expect(await m.exportar()).toBe(antes);
+    expect(pasos(m.pila)).toBe(0);
+    // One value holding «, » stays one value when copied elsewhere.
+    await editarCelda('Take payment', 'Cost centre', 'x, y');
+    await enfocar(celda('Take payment', 'Cost centre'));
+    const uno = await copiar();
+    expect(uno).toBe('x, y\n');
+    await enfocar(celda('Verify booking', 'Cost centre'));
+    await pegar(uno);
+    expect((await readAnnotations(await m.exportar())).Task_Verify?.attributes).toEqual([...VERIFY, { ref: 'Attr_cost', value: 'x, y' }]);
+  });
+
+  it('an orphan value is kept and has no column', async () => {
+    const m = await montar(await fixture(DEFINICIONES, { Task_Verify: [{ ref: 'Attr_old', value: 'x' }, { ref: 'Attr_minutes', value: '8' }] }));
+    await elementos();
+    expect(cabeceras()).not.toContain('Attr_old');
+    await editarCelda('Verify booking', 'Target minutes', '4');
+    expect((await readAnnotations(await m.exportar())).Task_Verify?.attributes).toEqual([{ ref: 'Attr_old', value: 'x' }, { ref: 'Attr_minutes', value: '4' }]);
+  });
+
+  it('definition ids and names that are user data: constructor, toString, __proto__, a built-in header, names differing by case', async () => {
+    const raras: AttributeDefinition[] = [
+      { id: 'constructor', name: 'Builder', type: 'text', appliesTo: 'task' },
+      { id: 'toString', name: 'Name', type: 'number', appliesTo: 'task' },
+      { id: '__proto__', name: 'hasOwnProperty', type: 'text', appliesTo: 'task' },
+      { id: 'Attr_a', name: 'Tab\there; "q"', type: 'text', appliesTo: 'task' },
+      { id: 'Attr_b', name: 'tab\there; "Q"', type: 'list', appliesTo: 'task', options: ['x; y', 'z'] },
+      { id: 'Attr_c', name: 'Odd', type: 'currency', appliesTo: 'task' },
+    ];
+    const m = await montar(await fixture(raras, {}));
+    await elementos();
+    const h = cabeceras();
+    expect(h.slice(h.indexOf(T.tablas.encabezados.attributes) + 1)).toEqual(['Builder', 'Name [toString]', 'hasOwnProperty', 'Tab\there; "q" [Attr_a]', 'tab\there; "Q" [Attr_b]', 'Odd']);
+    const antes = await m.exportar();
+    await editarCelda('Greet guest', 'Builder', 'v');
+    await editarCelda('Greet guest', 'Name [toString]', '7');
+    await editarCelda('Greet guest', 'hasOwnProperty', 'p');
+    const c = celda('Greet guest', 'tab\there; "Q" [Attr_b]');
+    await enfocar(c);
+    await tecla(c, 'F2');
+    await escribir(editor()!, 'x; y');
+    await tecla(editor()!, 'Enter');
+    const xml = await m.exportar();
+    expect((await readAnnotations(xml)).Task_Greet?.attributes).toEqual([
+      { ref: 'constructor', value: 'v' }, { ref: 'toString', value: '7' }, { ref: '__proto__', value: 'p' }, { ref: 'Attr_b', value: 'x; y' },
+    ]);
+    const oraculo = await annotateElements(antes, [{ elementId: 'Task_Greet', attributes: Object.fromEntries([['constructor', 'v'], ['toString', '7'], ['__proto__', 'p'], ['Attr_b', 'x; y']]) }]);
+    expect(await readAnnotations(xml)).toEqual(await readAnnotations(oraculo.xml));
+    // The list value holding «;» is one value, kept whole, and F2 + Enter on it writes nothing.
+    expect(celda('Greet guest', 'tab\there; "Q" [Attr_b]').textContent).toBe('x; y');
+    const pasosAntes = pasos(m.pila);
+    const d = celda('Greet guest', 'tab\there; "Q" [Attr_b]');
+    await enfocar(d);
+    await tecla(d, 'F2');
+    await tecla(editor()!, 'Enter');
+    expect(pasos(m.pila)).toBe(pasosAntes);
+    // A type this build does not know is shown read-only, with the reason.
+    expect(celda('Greet guest', 'Odd').getAttribute('aria-readonly')).toBe('true');
+    expect(razon(celda('Greet guest', 'Odd'))).toBe(T.tabla.tipoDesconocido('currency'));
+  });
+
+  it('the columns follow the definitions: a change on the canvas while open and its ⌘Z re-read them', async () => {
+    const m = await montar(await fixture());
+    await elementos();
+    const escritor: Escritor = { modeling: m.modeler.get('modeling'), bpmnFactory: m.modeler.get('bpmnFactory'), lote: m.modeler.get<LilaLote>('lilaLote').ejecutar };
+    const tarea = m.elemento('Task_Greet')!;
+    await act(async () => { guardarDefiniciones(escritor, tarea, [...leerDefiniciones(tarea), { id: 'Attr_owner', name: 'Owner team', type: 'text', appliesTo: 'task' }], () => false); });
+    await esperar(() => { expect(cabeceras().at(-1)).toBe('Owner team'); });
+    await enfocar(celda('Greet guest', 'Cost centre'));
+    await deshacer();
+    await esperar(() => { expect(cabeceras()).not.toContain('Owner team'); });
+    expect(cabeceras().at(-1)).toBe('Trigger note');
+  });
+
+  it('the exports carry the engine’s columns only: byte for byte the element writer with every column shown', async () => {
+    const doc = await fixture(DEFINICIONES, undefined, hotelTablesIds());
+    const m = await montar(doc, { mostrarIds: true });
+    await elementos();
+    expect(cabeceras()).toContain('Target minutes [Attr_minutes]');
+    // Advanced on: the same write.
+    await editarCelda('Greet guest', 'Target minutes [Attr_minutes]', '4.5');
+    expect((await readAnnotations(await m.exportar())).Task_Greet?.attributes).toEqual([{ ref: 'Attr_minutes', value: '4.5' }]);
+    const boton = [...dialogo().querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === T.tablas.exportarCsv)!;
+    await act(async () => { boton.click(); });
+    // The canvas holds its events unnamed (the harness): the table of what it reads.
+    const tabla = await repositoryElementTable(m.estado.documento, { processes: ['check-in'] });
+    expect(exportado.mock.calls[0]![1]).toBe(elementTableCsv(tabla).text);
+  });
+
+  it('in Spanish: the refusal and the category words', async () => {
+    setLocale('es');
+    const m = await montar(await fixture());
+    await elementos();
+    expect(razon(celda('Greet guest', 'Trigger note'))).toBe('No aplica a tareas');
+    expect(defecto(celda('Greet guest', 'Target minutes'))).toBe('5 (por defecto)');
+    await editarCelda('Greet guest', 'Target minutes', '4,5');
+    expect(rechazo()).toBe(ES.atributos.problemas.number);
+    expect(pasos(m.pila)).toBe(0);
+  });
+});

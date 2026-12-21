@@ -2472,6 +2472,13 @@ export const en = {
     enPropiedades: 'Picked in Properties',
     enColumnasAtributo: 'Edited in the attribute columns',
     idsSinCatalogo: 'No catalog: type the ids in the id column',
+    /** #812: the extended attribute columns (#509). `categorias` names an element type inside a sentence. */
+    noAplicaA: (categoria: string): string => `Does not apply to ${categoria}`,
+    categorias: { task: 'task', gateway: 'gateway', event: 'event', subProcess: 'sub-process', lane: 'pool or lane', process: 'process' },
+    tipoDesconocido: (tipo: string): string => `Unknown attribute type ${tipo}`,
+    porDefecto: 'default',
+    elegirFecha: (columna: string): string => `Pick a date for ${columna}`,
+    pistaFecha: 'YYYY-MM-DD',
     elegidos: (lista: string): string => `Picked: ${lista}`,
     deshechoLienzo: 'Diagram change undone.',
     rehechoLienzo: 'Diagram change redone.',
@@ -2495,6 +2502,8 @@ export const en = {
       listaInvalida: 'Not a list of ids: separate them with «;», or write a JSON array of ids.',
       control: (codigo: string): string => `The text has a character a BPMN file cannot hold (${codigo}): remove it.`,
       sinElemento: 'This element is no longer on the diagram: nothing was written.',
+      /** #812: a JSON array of several values pasted or filled into an attribute cell. */
+      variosValores: 'Several values: an attribute cell takes one. Nothing was written.',
     },
     /** #811: bulk changes (paste, fill down, clear, one text into every selected cell): all of it or nothing. */
     lote: {

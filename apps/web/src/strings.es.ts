@@ -2379,6 +2379,12 @@ export const es: Strings = {
     enPropiedades: 'Se elige en Propiedades',
     enColumnasAtributo: 'Se edita en las columnas de atributos',
     idsSinCatalogo: 'Sin catálogo: escribe los ids en la columna de id',
+    noAplicaA: (categoria: string): string => `No aplica a ${categoria}`,
+    categorias: { task: 'tareas', gateway: 'compuertas', event: 'eventos', subProcess: 'subprocesos', lane: 'pools y carriles', process: 'procesos' },
+    tipoDesconocido: (tipo: string): string => `Tipo de atributo desconocido: ${tipo}`,
+    porDefecto: 'por defecto',
+    elegirFecha: (columna: string): string => `Elegir una fecha para ${columna}`,
+    pistaFecha: 'AAAA-MM-DD',
     elegidos: (lista: string): string => `Elegidos: ${lista}`,
     deshechoLienzo: 'Cambio del diagrama deshecho.',
     rehechoLienzo: 'Cambio del diagrama rehecho.',
@@ -2400,6 +2406,7 @@ export const es: Strings = {
       listaInvalida: 'No es una lista de ids: sepáralos con «;» o escribe un arreglo JSON de ids.',
       control: (codigo: string): string => `El texto tiene un carácter que un archivo BPMN no admite (${codigo}): quítalo.`,
       sinElemento: 'Este elemento ya no está en el diagrama: no se escribió nada.',
+      variosValores: 'Varios valores: una celda de atributo admite uno. No se escribió nada.',
     },
     /** #811: cambios en bloque (pegar, rellenar hacia abajo, vaciar, un texto en todas las celdas elegidas): todo o nada. */
     lote: {

@@ -12,7 +12,6 @@
  */
 import { uniqueDefinitions, type AttributeDefinition } from '@lila-modeler/engine/bpmn';
 import {
-  anadirExtension,
   editarExtension,
   leerExtensiones,
   type ElementoLienzo,
@@ -68,7 +67,8 @@ function anfitrion(raiz: ElementoLienzo): Moddle {
 }
 
 function aPlano(def: Moddle): AttributeDefinition {
-  const options = (def.options ?? []).map((o) => o.value ?? '');
+  // #812: an `options="…"` XML attribute (a hand-edited file) reads as a string, not as children.
+  const options = (Array.isArray(def.options) ? def.options : []).map((o) => o.value ?? '');
   return {
     id: def.id ?? '',
     name: def.name ?? '',
@@ -105,16 +105,34 @@ export function leerValores(elemento: ElementoLienzo, ref: string): ElementoModd
 
 /**
  * Sets the element's value for `ref`: edits the one it has, adds one, or — for the empty string —
- * removes it. The caller validates first: this writes what it is given.
+ * removes it. The caller validates first: this writes what it is given. #812: as `annotateElements`
+ * merges `attributes`, a value replaces ALL the element's values of `ref` (a hand-edited file can
+ * hold several): the first is set in place, the others go, in one `modeling` call. `ref` is written
+ * as given (not trimmed), so it keeps naming its definition.
  */
 export function escribirValor(escritor: Escritor, elemento: ElementoLienzo, ref: string, valor: string): void {
-  const [existente] = leerValores(elemento, ref);
-  if (valor !== '') {
-    if (existente === undefined) anadirExtension(escritor, elemento, VAL, { ref, value: valor });
-    else editarExtension(escritor, elemento, existente, { value: valor });
+  const bo = elemento.businessObject as Moddle;
+  const mios = leerValores(elemento, ref);
+  if (valor === '') {
+    if (mios.length > 0) quitarValores(escritor, elemento, bo, (v) => v.ref === ref);
     return;
   }
-  if (existente !== undefined) quitarValores(escritor, elemento, elemento.businessObject as Moddle, (v) => v.ref === ref);
+  const [primero] = mios;
+  if (primero !== undefined && mios.length === 1) { editarExtension(escritor, elemento, primero, { value: valor }); return; }
+  const nuevo = escritor.bpmnFactory.create(VAL, { ref, value: valor }) as Moddle;
+  const ext = bo.extensionElements;
+  if (ext === undefined) {
+    // As `anadirExtension`: container and child made before the one command.
+    const contenedor = escritor.bpmnFactory.create('bpmn:ExtensionElements', { values: [nuevo] }) as Moddle;
+    contenedor.$parent = bo;
+    nuevo.$parent = contenedor;
+    escritor.modeling.updateModdleProperties(elemento, bo, { extensionElements: contenedor });
+    return;
+  }
+  nuevo.$parent = ext;
+  const antes = ext.values ?? [];
+  const values = primero === undefined ? [...antes, nuevo] : antes.flatMap((v) => (v === primero ? [nuevo] : mios.includes(v) ? [] : [v]));
+  escritor.modeling.updateModdleProperties(elemento, ext, { values });
 }
 
 /** Everything under `bpmn:definitions` that can carry a value, as `annotate.ts` walks it. */

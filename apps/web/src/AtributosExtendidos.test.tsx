@@ -212,6 +212,22 @@ describe('extended attributes in the properties panel (#509)', () => {
     expect((panel.querySelector('select[aria-label="Risk"]') as HTMLSelectElement).value).toBe('High');
   });
 
+  it('#812: a value replaces every value of its definition (as annotateElements), keeps the others, in one ⌘Z', async () => {
+    const xml = XML.replace('xmlns:dc=', 'xmlns:lila="https://lila-modeler.org/schema/bpmn/1" xmlns:dc=')
+      .replace('<bpmn:process id="Proc_1" name="Proceso" isExecutable="true">', '<bpmn:process id="Proc_1" name="Proceso" isExecutable="true"><bpmn:extensionElements><lila:attributeDefinition id="Attr_cost" name="Cost centre" type="text" appliesTo="task" /></bpmn:extensionElements>')
+      .replace('<bpmn:task id="Task_1" name="Revisar" />', '<bpmn:task id="Task_1" name="Revisar"><bpmn:extensionElements><lila:attributeValue ref="Attr_cost" value="A-1" /><lila:attributeValue ref="Attr_old" value="x" /><lila:attributeValue ref="Attr_cost" value="A-2" /></bpmn:extensionElements></bpmn:task>');
+    const b = await banco(xml);
+    const original = await b.exportar();
+    const panel = montar(b.modelador);
+    b.clic('Task_1');
+    const campo = panel.querySelector('input[aria-label="Cost centre"]') as HTMLInputElement;
+    expect(campo.value).toBe('A-1');
+    escribir(campo, 'B-7');
+    expect((await readAnnotations(await b.exportar())).Task_1?.attributes).toEqual([{ ref: 'Attr_cost', value: 'B-7' }, { ref: 'Attr_old', value: 'x' }]);
+    b.deshacer();
+    expect(await b.exportar()).toBe(original);
+  });
+
   it('only tasks get a task attribute; the process and events do not', async () => {
     const b = await banco(XML);
     const panel = montar(b.modelador);
