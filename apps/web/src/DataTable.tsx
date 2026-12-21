@@ -34,8 +34,14 @@ export interface DataColumn {
   readonly multiline?: boolean;
 }
 
-/** What `onCommit` answers: the value was written, or why it was not. */
-export type CommitResult = { readonly ok: true } | { readonly refused: string };
+/**
+ * What `onCommit` answers: the value was written (#809: with the row's name after it, and a warning
+ * shown under the cell), or why it was not (`rebase`: the next commit is against the row as it is
+ * then, not as it was when edit mode began).
+ */
+export type CommitResult =
+  | { readonly ok: true; readonly rowName?: string; readonly warning?: string }
+  | { readonly refused: string; readonly rebase?: boolean };
 
 /** What a cell editor gets (`renderEditor`); the default is a text input, a textarea when multi-line. */
 export interface EditorProps {
@@ -47,6 +53,8 @@ export interface EditorProps {
   /** The last commit was refused; `describedBy` then names the reason. */
   readonly invalid: boolean;
   readonly describedBy: string | undefined;
+  /** The editor's accessible name: the column and the row. */
+  readonly label: string;
   /** Give it to the element that takes the focus: it is focused, the caret at the end, on entering edit mode. */
   readonly focusRef: (el: HTMLInputElement | HTMLTextAreaElement | null) => void;
 }
@@ -84,16 +92,27 @@ interface Props<Row> {
   editable?: ((row: Row, column: DataColumn) => boolean) | undefined;
   /** #807: why a cell that cannot be edited cannot be; `null` when there is nothing to say. */
   readOnlyReason?: ((row: Row, column: DataColumn) => string | null) | undefined;
-  /** #807: writes the text of an edited cell; a refusal keeps edit mode and shows the reason. */
-  onCommit?: ((rowKey: string, columnKey: string, text: string) => Promise<CommitResult>) | undefined;
-  /** #807: the editor of a cell (the pickers of later issues); a text input or textarea by default. */
+  /**
+   * #807: writes the text of an edited cell; a refusal keeps edit mode and shows the reason. #809:
+   * `row` is the row as it was when edit mode began (its revision is the commit's base).
+   */
+  onCommit?: ((rowKey: string, columnKey: string, text: string, row: Row) => Promise<CommitResult>) | undefined;
+  /** #807: the editor of a cell (the pickers of later issues); a text input or textarea by default, and when it answers `null`/`undefined`. */
   renderEditor?: ((row: Row, column: DataColumn, props: EditorProps) => ReactNode) | undefined;
+  /** #809: ⌘Z / Ctrl+Z (`redo` false) and ⇧⌘Z / Ctrl+Shift+Z in navigate mode; answers what to announce. */
+  onUndo?: ((redo: boolean) => Promise<string | null>) | undefined;
+  /** #809: an edit with typed text was dropped because the table went away (a tab switch); what to tell. */
+  onDiscard?: ((message: string) => void) | undefined;
 }
 
 /** The cell being edited, by its keys: it follows its row, and a commit writes to that row only. */
-interface Edicion {
+interface Edicion<Row> {
   readonly row: string;
   readonly column: string;
+  /** #809: the row when edit mode began (or after a refusal asking to rebase), its text then, and its name. */
+  readonly fila: Row;
+  readonly original: string;
+  readonly nombre: string;
   readonly texto: string;
   readonly ocupada: boolean;
   readonly rechazo: string | null;
@@ -164,6 +183,7 @@ function editorDeTexto(props: EditorProps): ReactNode {
     readOnly: props.busy,
     'aria-invalid': props.invalid ? true : undefined,
     'aria-describedby': props.describedBy,
+    'aria-label': props.label,
     ref: props.focusRef,
   };
   return props.multiline
@@ -179,7 +199,7 @@ const SIN_ALTO = 60;
 
 export function DataTable<Row>({
   id, label, columns, rows, rowKey, cellValue, renderCell, onActivate, inapplicable, rowHeader, toolbar, empty,
-  editable, readOnlyReason, onCommit, renderEditor,
+  editable, readOnlyReason, onCommit, renderEditor, onUndo, onDiscard,
 }: Props<Row>): React.JSX.Element {
   const S = useStrings();
   const T = S.tablas;
@@ -190,9 +210,13 @@ export function DataTable<Row>({
   const [filtro, setFiltro] = useState('');
   /** The active cell, by its row and column keys (#807: it follows its row). */
   const [grid, setGrid] = useState<GridState>(INITIAL_GRID);
-  const [edicion, setEdicion] = useState<Edicion | null>(null);
+  const [edicion, setEdicion] = useState<Edicion<Row> | null>(null);
   /** What the polite live region says: a reason, a refusal, or that a cell was saved. */
-  const [anuncio, setAnuncio] = useState('');
+  const [anuncio, setAnuncioTexto] = useState('');
+  /** The same message twice is told twice (QA of #807): a no-break space told apart from the last one. */
+  const setAnuncio = (t: string): void => setAnuncioTexto((antes) => (antes === t ? `${t}\u00a0` : t));
+  /** #809: a warning a commit left under its cell, until the next edit. */
+  const [aviso, setAviso] = useState<{ readonly row: string; readonly column: string; readonly texto: string } | null>(null);
   const [inicio, setInicio] = useState(0);
   const [alto, setAlto] = useState(ALTO);
   const [altoMarco, setAltoMarco] = useState(0);
@@ -219,9 +243,11 @@ export function DataTable<Row>({
     [rows, visibles, cellValue],
   );
   const consulta = plegar(filtro.trim());
+  // The row being edited stays shown while the filter changes (QA of #807): its typed text is never dropped by a filter.
+  const fijada = edicion?.row;
   const filtradas = useMemo(
-    () => (consulta === '' ? rows : rows.filter((_, i) => plegadas[i]!.includes(consulta))),
-    [rows, plegadas, consulta],
+    () => (consulta === '' ? rows : rows.filter((row, i) => plegadas[i]!.includes(consulta) || (fijada !== undefined && rowKey(row) === fijada))),
+    [rows, plegadas, consulta, fijada, rowKey],
   );
   const mostradas = useMemo(() => {
     if (orden === null) return filtradas;
@@ -246,6 +272,9 @@ export function DataTable<Row>({
   /** The shape as last drawn, for a commit that answers after other renders. */
   const formaActual = useRef(forma);
   formaActual.current = forma;
+  /** The rows as last drawn, for a refusal that rebases the edit on its row as it is then. */
+  const filasActuales = useRef(rows);
+  filasActuales.current = rows;
   // The active cell where its row and column are now, kept inside what is shown.
   const { row: fila, column: col } = position(grid, forma);
   const desde = Math.max(0, Math.min(inicio, mostradas.length - 1) - MARGEN);
@@ -268,12 +297,30 @@ export function DataTable<Row>({
     marco.current?.querySelector<HTMLElement>(`[data-celda="${fila}:${col}"]`)?.focus();
   });
 
+  /** The edit (row and column keys) whose editor was focused; `null` out of edit mode. */
+  const enfocada = useRef<string | null>(null);
+  useEffect(() => { if (edicion === null) enfocada.current = null; }, [edicion]);
   const vivo = useRef(true);
   useEffect(() => { vivo.current = true; return () => { vivo.current = false; }; }, []);
-  // An edit whose row is no longer shown (filtered out, or gone after a read) ends: nothing else gets its text.
+  /** The text an edit would lose, told rather than dropped silently (QA of #807); `null` when nothing was typed. */
+  const perdida = (e: Edicion<Row>): string | null => (e.texto === e.original ? null
+    : R.descartada(columns.find((c) => c.key === e.column)?.label ?? e.column, e.nombre));
+  // An edit whose row is gone after a read, or whose column was hidden, ends: nothing else gets its text.
   useEffect(() => {
-    if (edicion !== null && !edicion.ocupada && (!forma.rowIndex.has(edicion.row) || !forma.columnIndex.has(edicion.column))) setEdicion(null);
-  }, [edicion, forma]);
+    if (edicion !== null && !edicion.ocupada && (!forma.rowIndex.has(edicion.row) || !forma.columnIndex.has(edicion.column))) {
+      const texto = perdida(edicion);
+      if (texto !== null) setAnuncio(texto);
+      setEdicion(null);
+    }
+  }, [edicion, forma]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The table goes away (another tab) with typed text: the caller tells it.
+  const alDescartar = useRef<{ e: Edicion<Row> | null; avisar: typeof onDiscard; perdida: typeof perdida }>({ e: null, avisar: undefined, perdida });
+  alDescartar.current = { e: edicion, avisar: onDiscard, perdida };
+  useEffect(() => () => {
+    const { e, avisar, perdida: texto } = alDescartar.current;
+    const t = e === null || e.ocupada ? null : texto(e);
+    if (t !== null) avisar?.(t);
+  }, []);
 
   const esEditable = (row: Row, c: DataColumn): boolean => editable?.(row, c) === true;
   /** Why a cell cannot be edited: the table's reason, else «does not apply» for a greyed cell. */
@@ -290,8 +337,10 @@ export function DataTable<Row>({
   function editar(f: number, c: number, inicial: string | null): void {
     const row = mostradas[f]!;
     const column = visibles[c]!;
+    const original = texto(cellValue(row, column.key));
     setGrid(at(forma, f, c));
-    setEdicion({ row: rowKey(row), column: column.key, texto: inicial ?? texto(cellValue(row, column.key)), ocupada: false, rechazo: null });
+    setAviso(null);
+    setEdicion({ row: rowKey(row), column: column.key, fila: row, original, nombre: nombreDeFila(row), texto: inicial ?? original, ocupada: false, rechazo: null });
   }
 
   /** Commits the edit; on success the active cell becomes `luego`. */
@@ -307,19 +356,25 @@ export function DataTable<Row>({
     // Nothing typed: no write, as a spreadsheet leaves an unchanged cell alone.
     if (onCommit === undefined || e.texto === texto(cellValue(row, column.key))) { terminar(); return; }
     setEdicion({ ...e, ocupada: true, rechazo: null });
+    setAviso(null);
     let resultado: CommitResult;
     try {
-      resultado = await onCommit(e.row, e.column, e.texto);
+      resultado = await onCommit(e.row, e.column, e.texto, e.fila);
     } catch (error) {
       resultado = { refused: error instanceof Error ? error.message : String(error) };
     }
     if (!vivo.current) return;
     if ('refused' in resultado) {
-      setEdicion({ ...e, ocupada: false, rechazo: resultado.refused });
+      // `rebase`: the row as it is now (the rows last drawn), so the next Enter applies to it.
+      const ahora = resultado.rebase === true ? filasActuales.current.find((r) => rowKey(r) === e.row) : undefined;
+      setEdicion({ ...e, ...(ahora === undefined ? {} : { fila: ahora }), ocupada: false, rechazo: resultado.refused });
       setAnuncio(resultado.refused);
       return;
     }
-    setAnuncio(R.guardado(column.label, nombreDeFila(row)));
+    // Named as the row is after the commit (QA of #807: a rename announced the old name).
+    const guardado = R.guardado(column.label, resultado.rowName ?? nombreDeFila(row));
+    setAnuncio(resultado.warning === undefined ? guardado : `${guardado}. ${resultado.warning}`);
+    if (resultado.warning !== undefined) setAviso({ row: e.row, column: e.column, texto: resultado.warning });
     terminar();
   }
 
@@ -343,6 +398,13 @@ export function DataTable<Row>({
   function tecla(e: React.KeyboardEvent): void {
     if (mostradas.length === 0 || visibles.length === 0) return;
     if (e.nativeEvent.isComposing) return;
+    // #809: ⌘Z / ⇧⌘Z in navigate mode are the table's (the desktop's Edit menu must not also run them); in edit mode, the field's.
+    if (onUndo !== undefined && (e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 'z' && (edicion === null || !(e.target as HTMLElement).closest('.editando'))) {
+      e.preventDefault();
+      e.stopPropagation();
+      void onUndo(e.shiftKey).then((t) => { if (t !== null && vivo.current) setAnuncio(t); });
+      return;
+    }
     // From the cell the key was pressed on: the focus may have come before its state was drawn.
     const [f, c] = ((e.target as HTMLElement).closest('[data-celda]')?.getAttribute('data-celda') ?? `${fila}:${col}`).split(':').map(Number) as [number, number];
     const enEdicion = edicion !== null && edicion.row === forma.rows[f] && edicion.column === forma.columns[c];
@@ -427,9 +489,15 @@ export function DataTable<Row>({
     if (i === undefined) { i = `${base}-razon-${razones.size}`; razones.set(razon, i); }
     return i;
   };
-  /** Focuses the editor once, on entering edit mode, with the caret at the end of its text. */
+  /**
+   * Focuses the editor once, on entering edit mode, with the caret at the end of its text. Once per
+   * edit (#809): the ref is called again on every render, and the focus may have left on purpose
+   * (the filter, while the edited row stays shown).
+   */
   const enfocarEditor = (el: HTMLInputElement | HTMLTextAreaElement | null): void => {
-    if (el === null || document.activeElement === el) return;
+    const clave = edicion === null ? null : `${edicion.row}\u0000${edicion.column}`;
+    if (el === null || clave === null || enfocada.current === clave) return;
+    enfocada.current = clave;
     el.focus();
     el.setSelectionRange(el.value.length, el.value.length);
   };
@@ -503,12 +571,14 @@ export function DataTable<Row>({
                       const propia = readOnlyReason !== undefined && !puede && readOnlyReason(row, c) !== null;
                       const enEdicion = edicion !== null && edicion.row === forma.rows[f] && edicion.column === c.key;
                       const idRechazo = enEdicion && edicion.rechazo !== null ? `${base}-rechazo` : undefined;
+                      const avisoAqui = !enEdicion && aviso !== null && aviso.row === forma.rows[f] && aviso.column === c.key ? aviso.texto : null;
                       const describe = [razon === null ? undefined : idDeRazon(razon), idRechazo].filter((x) => x !== undefined).join(' ');
                       const clases = [
                         c.align === 'end' ? 'fin' : '',
                         inapplicable?.(row, c) === true ? 'no-aplica' : '',
                         propia ? 'solo-lectura' : '',
                         enEdicion ? 'editando' : '',
+                        avisoAqui !== null ? 'con-aviso' : '',
                       ].filter((x) => x !== '').join(' ');
                       return (
                         <Celda
@@ -543,18 +613,22 @@ export function DataTable<Row>({
                         >
                           {enEdicion
                             ? <>
-                              {(renderEditor ?? ((_r: Row, _c: DataColumn, p: EditorProps) => editorDeTexto(p)))(row, c, {
+                              {((p: EditorProps) => renderEditor?.(row, c, p) ?? editorDeTexto(p))({
                                 value: edicion.texto,
                                 onChange: (t) => setEdicion((x) => (x === null ? x : { ...x, texto: t })),
                                 multiline: c.multiline === true,
                                 busy: edicion.ocupada,
                                 invalid: idRechazo !== undefined,
                                 describedBy: idRechazo,
+                                label: R.editor(c.label, edicion.nombre),
                                 focusRef: enfocarEditor,
                               })}
                               {idRechazo !== undefined && <span id={idRechazo} className="tabla-rechazo">{edicion.rechazo}</span>}
                             </>
-                            : renderCell === undefined ? valor : renderCell(row, c)}
+                            : <>
+                              {renderCell === undefined ? valor : renderCell(row, c)}
+                              {avisoAqui !== null && <span className="tabla-aviso">{avisoAqui}</span>}
+                            </>}
                         </Celda>
                       );
                     })}

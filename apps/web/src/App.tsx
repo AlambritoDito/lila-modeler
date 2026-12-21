@@ -18,9 +18,9 @@ import { CompareView } from './CompareView';
 import { runMetaFrom } from './compareWarnings';
 import { catalogToken, changeToken, mapsToken, defaultElement, defaultScenarios, documentToken, encodeProject, escenariosDelProyecto, MODELO_PROYECTO, newModelXml, nextScenarioRevisions, procesoDelProyecto, projectStore, proyectoDeSuelto, readLila, readProject, repositoryToken, tokenPart, tomarAvisoRecuperacion } from './project';
 import { conIds } from './procesoIds';
-import { adoptReference, applyCatalogBatch, createCatalogObject, createMap, deleteMap, detachProcess, formatVersionOf, mapIndex, resolveMapTarget, serializeMap, updateCatalogObject, updateMap, withMaps, isCurrentRun, newProcessId, processesOf, processIds, processSlug, storedRun, withProcesses, type CatalogBatchResult, type CatalogObject, type CatalogOperationResult, type KnownCatalogType, type MapDocument, type MapNode, type ProcessDocument, type ProcessUse } from '@lila-modeler/engine/project';
+import { adoptReference, applyCatalogBatch, applyCatalogEdits, createCatalogObject, createMap, deleteMap, detachProcess, formatVersionOf, mapIndex, resolveMapTarget, serializeMap, updateCatalogObject, updateMap, withMaps, isCurrentRun, newProcessId, processesOf, processIds, processSlug, storedRun, withProcesses, type CatalogBatchResult, type CatalogEdit, type CatalogEditsResult, type CatalogObject, type CatalogOperationResult, type KnownCatalogType, type MapDocument, type MapNode, type ProcessDocument, type ProcessUse } from '@lila-modeler/engine/project';
 import { confirmUpgrade, type UpgradeQuestion } from './catalogUpgrade';
-import { editedSince, recordCatalogChange, undoCatalogChange, type CatalogUndoEntry } from './catalogUndo';
+import { editedSince, nextCatalogUndo, undoCatalogChange, type CatalogUndoEntry } from './catalogUndo';
 import { attemptDelete, rewrittenProcesses, type DeleteChoice, type ReferenceChanges } from './catalogDelete';
 import type { CatalogoPanel } from './SelectorCatalogo';
 import { CatalogPanel } from './CatalogPanel';
@@ -1106,12 +1106,30 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
       const resultado = await confirmUpgrade(operado, __LILA_VERSION__, preguntarMejora);
       if (resultado === null || extrasDelRepositorio.current !== leidos) return null;
       fijarExtras(extrasDe(resultado.document));
-      setDeshacerCatalogo(recordCatalogChange(antes, resultado));
+      // #809: a change that changed nothing keeps the entry it would otherwise erase.
+      setDeshacerCatalogo((previa) => nextCatalogUndo(previa, antes, resultado));
       return 'object' in resultado ? resultado.object : resultado;
     } catch (e) {
       (enPanel ? setErrorCatalogo : setIoError)(S.catalogo.error(e instanceof Error ? e.message : String(e)));
       return null;
     }
+  }
+  /**
+   * #809: one cell of a catalog tab of the tables view (`applyCatalogEdits`, RM-03 § 10), the
+   * catalog panel's path: refused → nothing changes; nothing to write → nothing at all, the undo
+   * entry kept; a change → the version 3 question as `cambiarCatalogo` asks it, then one catalog
+   * change for «Undo last catalog change». `null` when declined or overtaken by another change.
+   */
+  async function editarCeldaCatalogo(edicion: CatalogEdit): Promise<CatalogEditsResult | null> {
+    const leidos = extrasDelRepositorio.current;
+    const antes = documentoDelCatalogo(leidos);
+    const operado = applyCatalogEdits(antes, [edicion]);
+    if (operado.refusals.length > 0 || !operado.changed || operado.change.processes.length > 0) return operado;
+    const resultado = await confirmUpgrade(operado, __LILA_VERSION__, preguntarMejora);
+    if (resultado === null || extrasDelRepositorio.current !== leidos) return null;
+    fijarExtras(extrasDe(resultado.document));
+    setDeshacerCatalogo((previa) => nextCatalogUndo(previa, antes, resultado));
+    return resultado;
   }
   /**
    * #675: a catalog operation that may rewrite the BPMN of several processes — a delete (*replace
@@ -1143,7 +1161,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
       }
       if (lista !== procesos) setProcesos(lista);
       fijarExtras(extrasDe(resultado.document));
-      setDeshacerCatalogo(recordCatalogChange(antes, resultado, reescritos));
+      setDeshacerCatalogo((previa) => nextCatalogUndo(previa, antes, resultado, reescritos));
       return operado;
     } catch (e) {
       setErrorCatalogo(S.catalogo.error(e instanceof Error ? e.message : String(e)));
@@ -3760,6 +3778,10 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
         // #825: planned against what the view read; refused when the catalog changed since.
         onImportar={async (planeado, filas) => (catalogToken(planeado) !== catalogToken(extrasDelRepositorio.current) ? 'cambiado'
           : cambiarCatalogo((doc) => applyCatalogBatch(doc, filas)))}
+        catalogo={extras.catalog}
+        onEditarCatalogo={editarCeldaCatalogo}
+        puedeDeshacerCatalogo={deshacerCatalogo !== null}
+        onDeshacerCatalogo={deshacerCambioCatalogo}
         onCerrar={() => setTablasAbierto(false)}
       />}
       {textoAbierto && <TextualView leer={leerParaRaci} onIr={(destino) => void irAUso(destino)} onCerrar={() => setTextoAbierto(false)} />}

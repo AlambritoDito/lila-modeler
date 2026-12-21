@@ -15,7 +15,7 @@ import {
 } from '@lila-modeler/engine/project';
 import { describe, expect, it } from 'vitest';
 import { rewrittenProcesses } from './catalogDelete';
-import { editedSince, recordCatalogChange, undoCatalogChange } from './catalogUndo';
+import { editedSince, nextCatalogUndo, recordCatalogChange, undoCatalogChange } from './catalogUndo';
 
 const xml = (rol: string): string => `<?xml version="1.0" encoding="UTF-8"?>
 <bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:lila="https://lila-modeler.org/schema/bpmn/1" id="D" targetNamespace="urn:t">
@@ -50,6 +50,17 @@ describe('catalog undo', () => {
     const uno = createCatalogObject(V2, { type: 'role', name: 'Receptionist' });
     const igual = updateCatalogObject(uno.document, { id: uno.object.id, baseRevision: 1, name: 'Receptionist' });
     expect(recordCatalogChange(uno.document, igual)).toBeNull();
+  });
+
+  it('#809: a change that changed nothing keeps the entry before it; one that changed something replaces it', () => {
+    const uno = createCatalogObject(V2, { type: 'role', name: 'Receptionist' });
+    const previa = recordCatalogChange(V2, uno)!;
+    const igual = updateCatalogObject(uno.document, { id: uno.object.id, baseRevision: 1, name: ' Receptionist ' });
+    expect(igual.changed).toBe(false);
+    expect(nextCatalogUndo(previa, uno.document, igual)).toBe(previa);
+    expect(nextCatalogUndo(null, uno.document, igual)).toBeNull();
+    const otro = updateCatalogObject(uno.document, { id: uno.object.id, baseRevision: 1, name: 'Front desk agent' });
+    expect(nextCatalogUndo(previa, uno.document, otro)).toEqual({ before: uno.document, change: otro.change });
   });
 
   it('after an adopt that rewrote no BPMN, the XML is as it was and only the object goes', async () => {

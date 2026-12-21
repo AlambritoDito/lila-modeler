@@ -48,6 +48,20 @@ export function recordCatalogChange(
 }
 
 /**
+ * The entry after a change from `before` to `result`: its own, or `previous` when it changed nothing
+ * (#809): a write that changes nothing — a rename to the same name with outer spaces, a table cell
+ * committed as it was — keeps the change that can be undone instead of erasing it.
+ */
+export function nextCatalogUndo(
+  previous: CatalogUndoEntry | null,
+  before: ProjectDocument,
+  result: Parameters<typeof recordCatalogChange>[1],
+  rewritten: Parameters<typeof recordCatalogChange>[2] = [],
+): CatalogUndoEntry | null {
+  return recordCatalogChange(before, result, rewritten) ?? previous;
+}
+
+/**
  * The processes of `current` that `entry` rewrote and that were edited after it (their model is
  * not at the revision the change left it at), `canvas` aside: undoing by snapshot would put back
  * their BPMN of before the change and drop that edit. The caller refuses the undo and names them;

@@ -23,7 +23,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CatalogPanel } from './CatalogPanel';
 import { buildIndex, scanProcesses, type CatalogIndexState, type ProcessScan } from './catalogo';
 import { confirmUpgrade } from './catalogUpgrade';
-import { recordCatalogChange, undoCatalogChange, type CatalogUndoEntry } from './catalogUndo';
+import { nextCatalogUndo, undoCatalogChange, type CatalogUndoEntry } from './catalogUndo';
 import { setLocale } from './i18n';
 import { HOTEL_CATALOG, HOTEL_CYCLIC_CATALOG } from './RaciView.fixture';
 import type { CatalogoPanel } from './SelectorCatalogo';
@@ -82,7 +82,7 @@ function montar(inicial: ProjectDocument, escaneos: readonly ProcessScan[] | 'pe
       const resultado = await confirmUpgrade(await operar(doc), '1.0.2', preguntar);
       if (resultado === null) return null;
       setDoc(resultado.document);
-      setEntrada(recordCatalogChange(doc, resultado));
+      setEntrada((previa) => nextCatalogUndo(previa, doc, resultado));
       return resultado.object;
     }
     const catalogo: CatalogoPanel = {
@@ -258,6 +258,21 @@ describe('catalog panel (#674)', () => {
     expect(lista(dialogo())[P.tipos.role]).toEqual([['Receptionist', P.usos(3)]]);
     expect(campo(detalle(dialogo()), P.nombre).value).toBe('Receptionist');
     expect(boton(dialogo(), T.catalogo.deshacer).disabled).toBe(true);
+  });
+
+  it('#809: a rename with outer spaces changes nothing and keeps the undo entry', async () => {
+    const { dialogo, estado } = montar(V3, ESCANEOS);
+    await elegir(dialogo(), 'Receptionist');
+    const nombre = campo(detalle(dialogo()), P.nombre);
+    teclear(nombre, 'Front desk agent');
+    await tecla(nombre, 'Enter');
+    const renombrado = estado().doc;
+    teclear(campo(detalle(dialogo()), P.nombre), ' Front desk agent ');
+    await tecla(campo(detalle(dialogo()), P.nombre), 'Enter');
+    expect(estado().doc).toBe(renombrado);
+    expect(boton(dialogo(), T.catalogo.deshacer).disabled).toBe(false);
+    await act(async () => { boton(dialogo(), T.catalogo.deshacer).click(); });
+    expect(estado().doc.catalog![0]).toEqual(RECEPTIONIST);
   });
 
   it('a field is written when it is left; an empty name is not written', async () => {
