@@ -158,6 +158,44 @@ export function anadirExtension(
   return hijo;
 }
 
+/**
+ * #810: replaces every `lila:*` of `tipo` with one child per entry of `lista`, where the first of
+ * them stood (at the end when there was none). Foreign extensions and the other kinds stay where
+ * they are. One `modeling` call; nothing at all when there is nothing of `tipo` and `lista` is empty.
+ */
+export function reemplazarExtensiones(
+  escritor: Escritor,
+  elemento: ElementoLienzo,
+  tipo: string,
+  lista: readonly Record<string, unknown>[],
+): void {
+  const bo = elemento.businessObject;
+  const ext = bo.extensionElements;
+  const valores = ext?.values ?? [];
+  if (lista.length === 0 && !valores.some((v) => v.$type === tipo)) return;
+  const hijos = lista.map((atributos) => escritor.bpmnFactory.create(tipo, normalizarReferencias(atributos)));
+  if (ext === undefined) {
+    // As `anadirExtension`: container and children made before the one command.
+    const nuevo = escritor.bpmnFactory.create('bpmn:ExtensionElements', { values: hijos });
+    nuevo.$parent = bo;
+    for (const hijo of hijos) hijo.$parent = nuevo;
+    escritor.modeling.updateModdleProperties(elemento, bo, { extensionElements: nuevo });
+    return;
+  }
+  for (const hijo of hijos) hijo.$parent = ext;
+  const nuevos: ElementoModdle[] = [];
+  let puestos = false;
+  for (const v of valores) {
+    if (v.$type !== tipo) nuevos.push(v);
+    else if (!puestos) {
+      puestos = true;
+      nuevos.push(...hijos);
+    }
+  }
+  if (!puestos) nuevos.push(...hijos);
+  escritor.modeling.updateModdleProperties(elemento, ext, { values: nuevos });
+}
+
 /** Quita un `lila:*`. El resto de `extensionElements` no se toca. */
 export function quitarExtension(
   escritor: Escritor,

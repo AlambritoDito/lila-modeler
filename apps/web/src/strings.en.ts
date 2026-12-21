@@ -2468,6 +2468,15 @@ export const en = {
     noDeshecho: 'The catalog change was not undone.',
     nadaQueDeshacer: 'There is no catalog change to undo.',
     sinRehacer: 'Catalog changes cannot be redone.',
+    /** #810: the Elements tab writes the canvas process; ⌘Z / ⇧⌘Z there are the diagram's. */
+    enPropiedades: 'Picked in Properties',
+    enColumnasAtributo: 'Edited in the attribute columns',
+    idsSinCatalogo: 'No catalog: type the ids in the id column',
+    elegidos: (lista: string): string => `Picked: ${lista}`,
+    deshechoLienzo: 'Diagram change undone.',
+    rehechoLienzo: 'Diagram change redone.',
+    nadaQueDeshacerLienzo: 'There is nothing to undo on the diagram.',
+    nadaQueRehacerLienzo: 'There is nothing to redo on the diagram.',
     /** #809: why a catalog cell was not written, per refusal reason (RM-03 § 10). `tipos` names a type inside a sentence. */
     tipos: { role: 'role', unit: 'unit', system: 'system', document: 'document' } as Record<string, string>,
     motivo: {
@@ -2480,6 +2489,12 @@ export const en = {
       noExiste: 'This object is no longer in the catalog.',
       noAplicado: 'The catalog changed meanwhile: nothing was written. Enter tries again.',
       otro: (detalle: string): string => `Not saved: ${detalle}`,
+      /** #810: the Elements tab. */
+      sinReferenciaOtroTipo: (tipo: string, id: string, otro: string): string => `No ${tipo} has the id ${id}: it is a ${otro}'s.`,
+      repetida: (tipo: string, id: string): string => `Repeated ${tipo}: ${id} is listed twice.`,
+      listaInvalida: 'Not a list of ids: separate them with «;», or write a JSON array of ids.',
+      control: (codigo: string): string => `The text has a character a BPMN file cannot hold (${codigo}): remove it.`,
+      sinElemento: 'This element is no longer on the diagram: nothing was written.',
     },
   },
   /** The tables view (#824): the catalog as one table per type and the elements of the processes, read-only. */

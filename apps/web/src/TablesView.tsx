@@ -5,6 +5,9 @@
  * CSV. #809: a catalog cell is written through `onEditarCatalogo` (the app's catalog operation and
  * undo, as the catalog panel), its refusals worded here per reason; ⌘Z in a catalog tab is «Undo last
  * catalog change». The catalog tabs read the live catalog (`catalogo`), so an edit shows at once.
+ * #810: the `Elements` rows of the canvas process are written through `lienzo` (`tablaElementos.ts`:
+ * the Properties panel's writers inside one `escritor.lote`, one canvas command); ⌘Z there is the
+ * canvas's, and the rows of the canvas process are read again on each change of its `revision`.
  *
  * A modal `<dialog>` opened from the File menu and ⌘K (`App.tsx`), as `RaciView`: the browser
  * traps the focus and closes on Esc, and closing puts the focus back where it was. The data is the
@@ -16,20 +19,24 @@
  * projection, its cells as `elementTableCells` (#821) flattens them; with every column shown and no
  * filter that is byte for byte what `elementTableCsv`/`elementTableWorkbook` write.
  */
+import { REF_KINDS } from '@lila-modeler/engine/bpmn';
 import {
   CATALOG_TABLE_COLUMNS, CATALOG_TYPES, catalogColumns, catalogTable, processesOf, catalogTableCsv, catalogTableWorkbook, elementTableCells, formatVersionOf, isKnownCatalogType,
-  REFERENCE_FIELDS, repositoryElementTable,
-  type CatalogColumn, type CatalogEdit, type CatalogEditRefusal, type CatalogEditsResult, type CatalogObject, type CatalogTable, type ElementRow, type KnownCatalogType,
+  expectedTypeOf, REFERENCE_FIELDS, repositoryElementTable,
+  type CatalogColumn, type CatalogEdit, type ElementRefs, type CatalogEditRefusal, type CatalogEditsResult, type CatalogObject, type CatalogTable, type ElementRow, type KnownCatalogType,
   type PlannedRow, type ProjectDocument, type RepositoryElementTable, type TableExportReport,
 } from '@lila-modeler/engine/project';
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { pickerOptions } from './catalogPicker';
 import { repeatsName, unitDescendants } from './catalogo';
+import { CeldaLista } from './CeldaLista';
 import { CeldaReferencia } from './CeldaReferencia';
 import { DataTable, type CommitResult, type DataCell, type DataColumn, type DataTableView } from './DataTable';
 import { ImportarCatalogo, type ResultadoImportacion } from './ImportarCatalogo';
 import { strings, useStrings } from './i18n';
+import type { ElementoLienzo, Escritor } from './PropertiesPanel';
 import type { AlcanceRaci } from './RaciView';
+import { celdaElemento, edicionDeCelda, escribirEdicion, leerElemento, tipoEsperado, type RechazoElemento } from './tablaElementos';
 
 type Pestana = string;
 const ELEMENTOS = 'elements';
@@ -78,7 +85,22 @@ interface Props {
   puedeDeshacerCatalogo?: boolean | undefined;
   /** Answers whether the change was undone (it may be refused, or the file be busy). */
   onDeshacerCatalogo?: (() => boolean | Promise<boolean>) | undefined;
+  /** #810: the process on the canvas; with it, the `Elements` cells of that process are written. */
+  lienzo?: LienzoTabla | undefined;
   onCerrar: () => void;
+}
+
+/** #810: what the `Elements` tab writes the canvas process through. */
+export interface LienzoTabla {
+  /** Goes up on every change of the canvas model (`commandStack.changed`): the rows of the canvas process are read again. */
+  readonly revision: number;
+  /** The canvas element whose id is `id` in the exported XML (`originalIds`). */
+  elemento: (id: string) => ElementoLienzo | undefined;
+  /** The canvas's `modeling`, `bpmnFactory` and `lote`; `null` when there is no canvas. */
+  escritor: () => Escritor | null;
+  /** The canvas's ⌘Z and ⇧⌘Z: whether there was a step to undo or redo. */
+  deshacer: () => boolean;
+  rehacer: () => boolean;
 }
 
 interface FilaCatalogo { readonly cells: readonly DataCell[] }
@@ -128,9 +150,71 @@ function textoInforme(
   return partes.length === 0 ? null : partes.join(' ');
 }
 
+/** #810: the rows of the canvas process as last read, and the repository's process order. */
+interface ProcesoLeido { readonly slug: string; readonly orden: readonly string[]; readonly tabla: RepositoryElementTable }
+
+/** #810: `tabla` with the rows (and the unreadable entry) of `propio.slug` replaced by `propio.tabla`'s, in repository order. */
+function conProceso(tabla: RepositoryElementTable, propio: ProcesoLeido): RepositoryElementTable {
+  const porProceso = new Map<string, ElementRow[]>();
+  for (const row of tabla.rows) {
+    if (row.process === propio.slug) continue;
+    let lista = porProceso.get(row.process);
+    if (lista === undefined) porProceso.set(row.process, (lista = []));
+    lista.push(row);
+  }
+  const rows: ElementRow[] = [];
+  for (const slug of propio.orden) {
+    if (slug === propio.slug) rows.push(...propio.tabla.rows);
+    else rows.push(...porProceso.get(slug) ?? []);
+    porProceso.delete(slug);
+  }
+  for (const resto of porProceso.values()) rows.push(...resto);
+  const posicion = (slug: string): number => { const i = propio.orden.indexOf(slug); return i < 0 ? propio.orden.length : i; };
+  const unreadable = [...tabla.unreadable.filter((u) => u.slug !== propio.slug), ...propio.tabla.unreadable]
+    .sort((a, b) => posicion(a.slug) - posicion(b.slug));
+  return { ...tabla, rows, unreadable };
+}
+
+/** The reference cells of a row and the reference kind their ids are of. */
+const CLAVES_REF: readonly (readonly [keyof ElementRow & string, 'responsibility' | (typeof REF_KINDS)[number]])[] = [
+  ...(['R', 'A', 'C', 'I'] as const).map((k) => [k, 'responsibility'] as const),
+  ...REF_KINDS.map((k) => [k, k] as const),
+];
+
+/**
+ * #810 (the gap #809 left): the names of the reference cells from `catalogo`, as `elementTable`
+ * names them (`[id]` when unresolved), so a catalog rename shows in the rows read before it. The
+ * same table when nothing changes.
+ */
+function conNombres(tabla: RepositoryElementTable, catalogo: readonly CatalogObject[]): RepositoryElementTable {
+  const porTipo = new Map<string, Map<string, string>>();
+  for (const o of catalogo) {
+    let deTipo = porTipo.get(o.type);
+    if (deTipo === undefined) porTipo.set(o.type, (deTipo = new Map()));
+    if (!deTipo.has(o.id)) deTipo.set(o.id, o.name);
+  }
+  let alguna = false;
+  const rows = tabla.rows.map((row) => {
+    let nueva: Record<string, ElementRefs> | null = null;
+    for (const [key, kind] of CLAVES_REF) {
+      const refs = row[key] as ElementRefs;
+      const type = expectedTypeOf(kind);
+      const deTipo = porTipo.get(type);
+      if (refs.ids.length === 0 || (deTipo === undefined && !isKnownCatalogType(type))) continue;
+      const names = refs.ids.map((id) => deTipo?.get(id) ?? `[${id}]`);
+      if (names.every((n, i) => n === refs.names[i])) continue;
+      (nueva ??= {})[key] = { ids: refs.ids, names };
+    }
+    if (nueva === null) return row;
+    alguna = true;
+    return { ...row, ...nueva };
+  });
+  return alguna ? { ...tabla, rows } : tabla;
+}
+
 export function TablesView({
   leer, mostrarIds, avisoDeTipo: aviso = avisoDeTipo, onExportar, onAbrirObjeto, onIr, onLeerComoTexto, onImportar, editable, onCommit,
-  catalogo: catalogoVivo, onEditarCatalogo, puedeDeshacerCatalogo = false, onDeshacerCatalogo, onCerrar,
+  catalogo: catalogoVivo, onEditarCatalogo, puedeDeshacerCatalogo = false, onDeshacerCatalogo, lienzo, onCerrar,
 }: Props): React.JSX.Element {
   const S = useStrings();
   const T = S.tablas;
@@ -150,6 +234,12 @@ export function TablesView({
   const anunciar = (t: string): void => setVivo((antes) => (antes === t ? `${t}\u00a0` : t));
   /** #809: what an open edit with typed text would lose (`DataTable`'s `onPending`); `null` when there is none. */
   const pendiente = useRef<string | null>(null);
+  /** The hold's sentence leaves the live region once the edit it was about is saved or discarded. */
+  const alPendiente = (t: string | null): void => {
+    const antes = pendiente.current;
+    pendiente.current = t;
+    if (t === null && antes !== null) setVivo((v) => (v.replace(/\u00a0$/, '') === antes ? '' : v));
+  };
   /** #825: the import dialog is open over the view. */
   const [importando, setImportando] = useState(false);
   const botonImportar = useRef<HTMLButtonElement>(null);
@@ -157,9 +247,32 @@ export function TablesView({
   // a result that comes after the scope or tab changed, or after the view closed, is dropped.
   const leidas = useRef(new Map<AlcanceRaci, RepositoryElementTable>());
   const montada = useRef(true);
+  /** #810: the canvas process as last read again after a change; spliced into each table read later. */
+  const propioLeido = useRef<ProcesoLeido | null>(null);
+  const lecturas = useRef(0);
+  /** #810: reads the canvas process again (its rows only) and splices them into the tables kept for this opening. */
+  async function releerLienzo(): Promise<void> {
+    const n = ++lecturas.current;
+    try {
+      const l = await leer();
+      const tabla = await repositoryElementTable(l.documento, { processes: [l.enLienzo] });
+      if (!montada.current || n !== lecturas.current) return;
+      const propio = { slug: l.enLienzo, orden: processesOf(l.documento).map((p) => p.slug), tabla };
+      propioLeido.current = propio;
+      const nuevas = new Map<RepositoryElementTable, RepositoryElementTable>();
+      for (const [a, t] of leidas.current) {
+        const u = conProceso(t, propio);
+        nuevas.set(t, u);
+        leidas.current.set(a, u);
+      }
+      setElementos((antes) => (antes === null ? null : nuevas.get(antes) ?? antes));
+    } catch (e) {
+      if (montada.current) setError(e instanceof Error ? e.message : String(e));
+    }
+  }
   /** Reads the repository; again after an import (#825), when the kept element tables are dropped too. */
   function releer(): void {
-    leer().then((l) => { if (montada.current) { leidas.current.clear(); setLeido(l); } }, (e: unknown) => { if (montada.current) setError(e instanceof Error ? e.message : String(e)); });
+    leer().then((l) => { if (montada.current) { leidas.current.clear(); propioLeido.current = null; setLeido(l); } }, (e: unknown) => { if (montada.current) setError(e instanceof Error ? e.message : String(e)); });
   }
 
   useEffect(() => {
@@ -180,13 +293,24 @@ export function TablesView({
     // #824 (N1): the read is one long task; let «Reading the processes…» paint before it starts.
     new Promise<void>((listo) => { requestAnimationFrame(() => { setTimeout(listo, 0); }); })
       .then(() => (vigente ? repositoryElementTable(leido.documento, alcance === 'proceso' ? { processes: [leido.enLienzo] } : {}) : null))
-      .then((t) => {
-        if (t === null) return;
+      .then((leida) => {
+        if (leida === null) return;
+        // #810: read before the last change of the canvas process: its rows as read after it.
+        const t = propioLeido.current === null ? leida : conProceso(leida, propioLeido.current);
         leidas.current.set(alcance, t);
         if (vigente) setElementos(t);
       }, (e: unknown) => { if (vigente) setError(e instanceof Error ? e.message : String(e)); });
     return () => { vigente = false; };
   }, [leido, alcance, enElementos]);
+
+  // #810: every change of the canvas model (a commit here, ⌘Z, a catalog change that rewrites it) reads its rows again.
+  const revisionLienzo = lienzo?.revision;
+  const revisionVista = useRef(revisionLienzo);
+  useEffect(() => {
+    if (revisionVista.current === revisionLienzo) return;
+    revisionVista.current = revisionLienzo;
+    void releerLienzo();
+  }, [revisionLienzo]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /**
    * Closes and puts the focus back where it was. Opened from the File menu, that was an entry the
@@ -326,16 +450,19 @@ export function TablesView({
     const keys = elementos?.columns ?? [];
     const referencias = new Set(keys.filter((key) => keys.includes(`${key}.name`)));
     const kind = (key: string): string => (key === 'id' ? 'id' : referencias.has(key) ? 'reference' : key.endsWith('.name') && referencias.has(key.slice(0, -5)) ? 'companion' : 'text');
+    // #810: without a catalog (version 1 or 2) the written id cells are the only way in: shown without Advanced.
+    const idsEscritos = lienzo !== undefined && !conCatalogo;
     const columnas = keys
-      .filter((key) => mostrarIds || (kind(key) !== 'id' && kind(key) !== 'reference'))
+      .filter((key) => mostrarIds || (kind(key) !== 'id' && kind(key) !== 'reference') || (idsEscritos && kind(key) === 'reference' && celdaElemento(key) !== null))
       .map((key): DataColumn => ({ key, label: etiqueta(S, key), kind: kind(key), defaultVisible: true, ...(MULTILINEA.has(key) ? { multiline: true } : {}) }));
     return { columnas, indice: new Map(keys.map((key, i) => [key, i] as const)) };
-  }, [elementos, mostrarIds, S]);
+  }, [elementos, mostrarIds, S, lienzo !== undefined, conCatalogo]); // eslint-disable-line react-hooks/exhaustive-deps
   const filasElementos = useMemo(() => {
     if (elementos === null) return [];
-    const cells = elementTableCells(elementos);
-    return elementos.rows.map((row, i): FilaElemento => ({ row, cells: cells[i]! }));
-  }, [elementos]);
+    const tabla = conCatalogo && catalogoVivo !== undefined ? conNombres(elementos, catalogoVivo) : elementos;
+    const cells = elementTableCells(tabla);
+    return tabla.rows.map((row, i): FilaElemento => ({ row, cells: cells[i]! }));
+  }, [elementos, conCatalogo, catalogoVivo]);
   const valorElemento = useCallback((fila: FilaElemento, key: string): DataCell => {
     const i = columnasElementos.indice.get(key);
     return i === undefined ? null : fila.cells[i] ?? null;
@@ -357,7 +484,61 @@ export function TablesView({
   /** #807: only the canvas process is edited here (its ⌘Z is the canvas's); the diagram's own columns never are. */
   const razonElemento = (fila: FilaElemento, column: DataColumn): string | null => {
     if (leido !== null && fila.row.process !== leido.enLienzo) return S.tabla.abrirParaEditar(nombresProceso.get(fila.row.process) ?? fila.row.process);
-    return DEL_DIAGRAMA.has(column.key) ? S.tabla.delDiagrama : null;
+    if (DEL_DIAGRAMA.has(column.key)) return S.tabla.delDiagrama;
+    // #810: risk, control and KPI references are picked in Properties (#798); attributes have their own columns (#812).
+    const ref = column.key.endsWith('.name') ? column.key.slice(0, -'.name'.length) : column.key;
+    if (ref === 'riskRef' || ref === 'controlRef' || ref === 'kpiRef') return S.tabla.enPropiedades;
+    if (column.key === 'attributes') return S.tabla.enColumnasAtributo;
+    if (lienzo !== undefined && !conCatalogo && column.kind === 'companion') return S.tabla.idsSinCatalogo;
+    return null;
+  };
+
+  /** #810: a refusal of an `Elements` cell in the UI language. */
+  function rechazoElemento(r: RechazoElemento): string {
+    const M = S.tabla.motivo;
+    const tipo = (t: string): string => (Object.hasOwn(S.tabla.tipos, t) ? S.tabla.tipos[t]! : t);
+    switch (r.motivo) {
+      case 'control': return M.control(r.codigo);
+      case 'invalida': return M.listaInvalida;
+      case 'repetida': return M.repetida(tipo(r.tipo), r.id);
+      case 'sin-referencia': return r.encontrado === undefined ? M.sinReferencia(tipo(r.tipo), r.id) : M.sinReferenciaOtroTipo(tipo(r.tipo), r.id, tipo(r.encontrado));
+    }
+  }
+  /**
+   * #810: one `Elements` cell of the canvas process committed (RM-03 § 10): the element's new value
+   * built from what it holds now (`tablaElementos.ts`), checked, and — when it differs — written with
+   * the Properties panel's writers as one canvas command (`escritor.lote`). Equal: no command at all.
+   * The rows of the canvas process are read again before answering, so the cell shows it at once.
+   */
+  async function confirmarElemento(columnKey: string, texto: string, fila: FilaElemento): Promise<CommitResult> {
+    const celda = celdaElemento(columnKey);
+    const escritor = lienzo?.escritor() ?? null;
+    const elemento = lienzo?.elemento(fila.row.id);
+    if (celda === null || escritor === null || elemento === undefined) return { refused: S.tabla.motivo.sinElemento };
+    const estado = leerElemento(elemento);
+    const nombre = (n: string): string => (n === '' ? fila.row.id : n);
+    // A list picker whose picks did not change hands back the cell's own names: nothing to write.
+    if (columnKey.endsWith('.name') && texto === actualesLista(fila, columnKey).map((a) => a.nombre).join('; ')) return { ok: true, rowName: nombre(estado.name), unchanged: true };
+    const hecha = edicionDeCelda(estado, celda, texto, conCatalogo ? documento?.catalog ?? [] : undefined);
+    if ('rechazo' in hecha) return { refused: rechazoElemento(hecha.rechazo) };
+    if (!hecha.cambia) return { ok: true, rowName: nombre(estado.name), unchanged: true };
+    const escribir = (): void => { escribirEdicion(escritor, elemento, hecha.edit); };
+    if (escritor.lote !== undefined) escritor.lote(escribir);
+    else escribir();
+    await releerLienzo();
+    return { ok: true, rowName: nombre(hecha.edit.name ?? estado.name) };
+  }
+  /** #810: what a list companion's picker offers: the objects of the cell's type. */
+  const opcionesLista = (columnKey: string): { id: string; label: string }[] => {
+    const celda = celdaElemento(columnKey);
+    const tipo = celda === null ? '' : tipoEsperado(celda);
+    if (!isKnownCatalogType(tipo)) return [];
+    return pickerOptions(documento?.catalog ?? [], tipo as KnownCatalogType).map((o) => ({ id: o.object.id, label: o.label }));
+  };
+  const actualesLista = (fila: FilaElemento, columnKey: string): { id: string; nombre: string }[] => {
+    const ref = columnKey.slice(0, -'.name'.length);
+    const refs = Object.hasOwn(fila.row, ref) ? fila.row[ref as 'R'] : undefined;
+    return (refs?.ids ?? []).map((id, i) => ({ id, nombre: refs!.names[i] ?? id }));
   };
 
   /** #809: the columns of each type's rows, by key (`catalogColumns`): which can be typed into. */
@@ -492,7 +673,7 @@ export function TablesView({
             return (await onDeshacerCatalogo()) ? S.tabla.deshecho : S.tabla.noDeshecho;
           }}
           onDiscard={(t) => { setInforme(t); anunciar(t); }}
-          onPending={(t) => { pendiente.current = t; }}
+          onPending={alPendiente}
           renderCell={(row, column) => {
             const valor = valorCatalogo(row, column.key);
             if (column.kind !== 'companion' || typeof valor !== 'string') return valor === null ? '' : String(valor);
@@ -534,8 +715,19 @@ export function TablesView({
             rowHeader="name"
             inapplicable={(fila, column) => column.key === 'calls' && fila.row.type !== 'callActivity'}
             readOnlyReason={razonElemento}
-            editable={(fila, column) => editable?.(ELEMENTOS, column.key) === true && razonElemento(fila, column) === null}
-            onCommit={onCommit === undefined ? undefined : (rowKey, columnKey, text) => onCommit(ELEMENTOS, rowKey, columnKey, text)}
+            editable={(fila, column) => razonElemento(fila, column) === null
+              && (lienzo !== undefined ? celdaElemento(column.key) !== null : editable?.(ELEMENTOS, column.key) === true)}
+            onCommit={lienzo !== undefined ? (_rowKey, columnKey, text, fila) => confirmarElemento(columnKey, text, fila)
+              : onCommit === undefined ? undefined : (rowKey, columnKey, text) => onCommit(ELEMENTOS, rowKey, columnKey, text)}
+            renderEditor={(fila, column, props) => (lienzo !== undefined && conCatalogo && column.kind === 'companion'
+              ? <CeldaLista editor={props} opciones={opcionesLista(column.key)} actuales={actualesLista(fila, column.key)} />
+              : null)}
+            onUndo={lienzo === undefined ? undefined : async (redo) => {
+              if (redo) return lienzo.rehacer() ? S.tabla.rehechoLienzo : S.tabla.nadaQueRehacerLienzo;
+              return lienzo.deshacer() ? S.tabla.deshechoLienzo : S.tabla.nadaQueDeshacerLienzo;
+            }}
+            onDiscard={(t) => { setInforme(t); anunciar(t); }}
+            onPending={alPendiente}
             renderCell={(fila, column) => {
               if (column.kind === 'companion') {
                 const ref = column.key.slice(0, -'.name'.length);

@@ -69,6 +69,7 @@ import { moduloAncho, type LilaAncho } from './ancho';
 import { ajustar, centrar, mostrarPlano, type CanvasAjustable, type CanvasCentrable, type CanvasConPlanos, type Margen } from './centrar';
 import { idDeSeleccion } from './ids';
 import type { ReferenceChanges } from './catalogDelete';
+import type { ElementoLienzo } from './PropertiesPanel';
 import { applyReferenceChanges, type ModdleNode } from './catalogLive';
 import { svgDelLienzo, type LienzoExportable } from './exportarDiagrama';
 
@@ -267,6 +268,8 @@ export interface Modelador {
    * #568) selects the ones still in the diagram and on the plane on screen, and ignores `centrar`.
    */
   seleccionar?(id: string | readonly string[], opciones?: { centrar?: true }): void;
+  /** #810: the canvas element whose id is `id` in the exported XML (or its id on the canvas), as `seleccionar` finds it. */
+  elemento?(id: string): ElementoLienzo | undefined;
   /** Gives the canvas the keyboard focus, so bpmn-js's own shortcuts work right away (#410). */
   enfocar?(): void;
   /**
@@ -533,6 +536,13 @@ export function Lienzo({ xmlInicial, onListo, onEstado, onSeleccion }: Props): R
       return true;
     };
 
+    /** By the internal id or by the original one from before the sanitising of the import. */
+    const buscarElemento = (modeler: Modeler, id: string): ReturnType<ElementRegistry['get']> => {
+      const registro = modeler.get<ElementRegistry>('elementRegistry');
+      const interno = registro.get(id) ? id : [...originalIds].find(([, original]) => original === id)?.[0];
+      return interno === undefined ? undefined : registro.get(interno);
+    };
+
     const api: Modelador = {
       abrir,
       exportar: async (opciones) => {
@@ -661,11 +671,7 @@ export function Lienzo({ xmlInicial, onListo, onEstado, onSeleccion }: Props): R
       },
       seleccionar: (ids, opciones) => {
         if (activo === null) return;
-        const registro = activo.get<ElementRegistry>('elementRegistry');
-        const buscar = (id: string): ReturnType<ElementRegistry['get']> => {
-          const interno = registro.get(id) ? id : [...originalIds].find(([, original]) => original === id)?.[0];
-          return interno === undefined ? undefined : registro.get(interno);
-        };
+        const buscar = (id: string): ReturnType<ElementRegistry['get']> => buscarElemento(activo!, id);
         if (typeof ids !== 'string') {
           // diagram-js's `select` itself leaves out what is not on the plane on screen.
           activo.get<Selection>('selection').select(ids.map(buscar).filter((el): el is NonNullable<typeof el> => el !== undefined));
@@ -683,6 +689,7 @@ export function Lienzo({ xmlInicial, onListo, onEstado, onSeleccion }: Props): R
         activo.get<Selection>('selection').select(elemento);
       },
       enfocar: () => { activo?.get<Canvas>('canvas').focus(); },
+      elemento: (id) => (activo === null ? undefined : buscarElemento(activo, id) as ElementoLienzo | undefined),
       referencias: (cambios) => {
         if (activo === null) return 0;
         const moddle = activo.get<{ create(tipo: string, atributos: Record<string, unknown>): ModdleNode }>('moddle');

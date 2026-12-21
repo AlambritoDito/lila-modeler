@@ -99,7 +99,7 @@ interface Props<Row> {
   onCommit?: ((rowKey: string, columnKey: string, text: string, row: Row) => Promise<CommitResult>) | undefined;
   /** #807: the editor of a cell (the pickers of later issues); a text input or textarea by default, and when it answers `null`/`undefined`. */
   renderEditor?: ((row: Row, column: DataColumn, props: EditorProps) => ReactNode) | undefined;
-  /** #809: ⌘Z / Ctrl+Z (`redo` false) and ⇧⌘Z / Ctrl+Shift+Z in navigate mode; answers what to announce. */
+  /** #809: ⌘Z / Ctrl+Z (`redo` false) and ⇧⌘Z / Ctrl+Shift+Z (#810: or Ctrl+Y) in navigate mode; answers what to announce. */
   onUndo?: ((redo: boolean) => Promise<string | null>) | undefined;
   /** #809: an edit with typed text was dropped because the table went away (a tab switch); what to tell. */
   onDiscard?: ((message: string) => void) | undefined;
@@ -406,10 +406,13 @@ export function DataTable<Row>({
     if (mostradas.length === 0 || visibles.length === 0) return;
     if (e.nativeEvent.isComposing) return;
     // #809: ⌘Z / ⇧⌘Z in navigate mode are the table's (the desktop's Edit menu must not also run them); in edit mode, the field's.
-    if (onUndo !== undefined && (e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 'z' && (edicion === null || !(e.target as HTMLElement).closest('.editando'))) {
+    // #810: Ctrl+Y is redo too (other systems than macOS).
+    const deshacer = e.key.toLowerCase() === 'z' && (e.metaKey || e.ctrlKey);
+    const rehacerY = e.key.toLowerCase() === 'y' && e.ctrlKey && !e.metaKey && !e.shiftKey;
+    if (onUndo !== undefined && (deshacer || rehacerY) && !e.altKey && (edicion === null || !(e.target as HTMLElement).closest('.editando'))) {
       e.preventDefault();
       e.stopPropagation();
-      void onUndo(e.shiftKey).then((t) => { if (t !== null && vivo.current) setAnuncio(t); });
+      void onUndo(rehacerY || e.shiftKey).then((t) => { if (t !== null && vivo.current) setAnuncio(t); });
       return;
     }
     // From the cell the key was pressed on: the focus may have come before its state was drawn.
