@@ -16,6 +16,47 @@ All notable changes to Lila Modeler are documented here. The format follows
 - The repository contract, the project format, the roadmap, the BPMN extension and the READMEs now
   point at the three contracts. No version bump: documentation only.
 
+## [2.0.0-alpha.5] - 2026-12-21
+
+Session 6 of the ADONIS parity plan: the table editor. Still on the `lote/a1-v2` branch and not
+published: 1.0.x stays the stable line.
+
+### Added
+
+- **Batch edits in the engine (#804, #805)**: `annotateElements` writes several element edits of
+  one process as one atomic, byte-preserving write, with RACI-letter and id-list cells;
+  `applyCatalogEdits` applies typed catalog cells atomically and lists every refused cell with its
+  reason.
+- **Synthetic repositories and the table bench (#806)**: `npm run synthetic` writes a seeded
+  repository as a `.lila` the app opens, with a diagram for every process; `npm run bench:table`
+  times one cell commit.
+- **Tables as keyboard grids (#807)**: the Tables dialog is a grid with cell-by-cell keys, an edit
+  mode and a reason on every read-only cell.
+- **Edit the catalog in the table (#809)**: names, descriptions, URLs and references of catalog
+  objects are edited in place, with a picker for references and ⌘Z. The dialog does not close
+  over an edit that has typed text.
+- **Edit the canvas process in the table (#810)**: names, documentation, RACI and reference lists
+  of the elements of the process on the canvas; one edit is one undo step of the diagram.
+- **Bulk edits (#811)**: select cells and rows, copy and paste with a spreadsheet, fill down,
+  ⌘Enter and clear. A paste with a refused cell writes nothing and lists every refusal; one undo
+  per action.
+- **Extended attributes as columns (#812)**: one column per attribute definition of the canvas
+  process, with typed editors; defaults are shown muted and never written.
+
+### Changed
+
+- Double-click on a catalog object's name in the table edits it; Enter still opens the object.
+- Clearing an element's name removes the `name` attribute instead of writing an empty one.
+- In Properties, editing an extended attribute of an element that holds several values of one
+  definition leaves one value, as `annotateElements` does.
+- An agent edit that only re-orders the references of an element writes nothing.
+
+### Fixed
+
+- The catalog panel's «Undo last catalog change» survives an edit that changes nothing.
+- A process whose attribute definition carries `options` as an XML attribute no longer breaks the
+  Properties panel.
+
 ## [2.0.0-alpha.4] - 2026-12-18
 
 Session 5 of the ADONIS parity plan: the macroprocess map. Still on the `lote/a1-v2` branch and not

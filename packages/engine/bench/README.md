@@ -33,12 +33,12 @@ committed (`.gitignore`); rebuild it from the seed.
 
 The archive is a function of the size, the seed and the engine version (the manifest names it):
 the same on every platform, since the ZIP is written by fflate with a fixed timestamp and a fixed
-entry order. With engine `2.0.0-alpha.4`:
+entry order. With engine `2.0.0-alpha.5`:
 
 | Archive | sha256 |
 | --- | --- |
-| `synthetic-org-s-1.lila` | `a3869672ef4f3503598875cf07adfb790e5d231560f6191d2f8003cf0d73b0f0` |
-| `synthetic-org-l-1.lila` | `9d176f3ba1005599ff4a25475bcb2b4f28c7ed3bc8fcc0a95cf28e9f305b7069` |
+| `synthetic-org-s-1.lila` | `fd764cf141ee346f02f957ede5ca0757fa14841353b186bc48f9b171c02173fa` |
+| `synthetic-org-l-1.lila` | `19acd49273232534fa7d9323a4e4396846bd03303769accc9b0455ae5dd883a6` |
 
 `packages/engine/test/bench/synthetic-org-lila.test.ts` asserts the `s` one; recompute both on
 every engine version bump.
