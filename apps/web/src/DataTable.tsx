@@ -1,9 +1,13 @@
 /**
- * A read-only data table (#824, ADONIS "tabular editor" / "textual view"): a native `<table>` with
- * sort buttons in its header, one text filter over the visible cells, a column chooser, and a
- * roving focus over the cells. Generic over its rows: the tables view gives it the catalog of a
- * type or the elements of the processes, a later in-table editor replaces `renderCell` with an
- * input and keeps the keyboard model (arrows move, Home/End, Enter activates).
+ * A data table (#824, ADONIS "tabular editor" / "textual view"): a native `<table>` with sort
+ * buttons in its header, one text filter over the visible cells, a column chooser, and a roving
+ * focus over the cells. Generic over its rows: the tables view gives it the catalog of a type or
+ * the elements of the processes.
+ *
+ * #807: the table is a keyboard grid (`role="grid"`, the keys of `gridModel.ts`) with an edit mode
+ * a cell enters with F2, a printable character or a double-click, and leaves by committing through
+ * `onCommit` (which may refuse) or by Esc. A cell that cannot be edited is `aria-readonly` and, when
+ * the table gives one, says why (`readOnlyReason`). Nothing is written here: `onCommit` is the hook.
  *
  * Cell values are data: they render as text, never as markup. Row and column keys are compared
  * as strings and kept in `Map`s, never looked up on a plain object (`constructor`, `__proto__`).
@@ -12,8 +16,9 @@
  * budget): rows have one fixed height, and only those in view plus a margin are in the DOM; the
  * rest are two spacer rows. `aria-rowcount`/`aria-rowindex` keep the real counts.
  */
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { storageKey } from './channel';
+import { at, gridKey, gridShape, INITIAL_GRID, position, type GridState } from './gridModel';
 import { useLocale, useStrings } from './i18n';
 
 export type DataCell = string | number | boolean | null | undefined;
@@ -25,6 +30,25 @@ export interface DataColumn {
   readonly kind: string;
   readonly defaultVisible: boolean;
   readonly align?: 'start' | 'end';
+  /** #807: edited in a textarea, where Alt/Option+Enter is a line break. */
+  readonly multiline?: boolean;
+}
+
+/** What `onCommit` answers: the value was written, or why it was not. */
+export type CommitResult = { readonly ok: true } | { readonly refused: string };
+
+/** What a cell editor gets (`renderEditor`); the default is a text input, a textarea when multi-line. */
+export interface EditorProps {
+  readonly value: string;
+  readonly onChange: (text: string) => void;
+  readonly multiline: boolean;
+  /** A commit is running: the editor is read-only meanwhile. */
+  readonly busy: boolean;
+  /** The last commit was refused; `describedBy` then names the reason. */
+  readonly invalid: boolean;
+  readonly describedBy: string | undefined;
+  /** Give it to the element that takes the focus: it is focused, the caret at the end, on entering edit mode. */
+  readonly focusRef: (el: HTMLInputElement | HTMLTextAreaElement | null) => void;
 }
 
 /** What the table shows: the visible columns in order and the filtered rows in the shown order. */
@@ -56,6 +80,23 @@ interface Props<Row> {
   toolbar?: ((view: DataTableView<Row>) => ReactNode) | undefined;
   /** Shown instead of the body when there are no rows at all (before any filter). */
   empty?: ReactNode;
+  /** #807: a cell that edit mode can enter. None by default. */
+  editable?: ((row: Row, column: DataColumn) => boolean) | undefined;
+  /** #807: why a cell that cannot be edited cannot be; `null` when there is nothing to say. */
+  readOnlyReason?: ((row: Row, column: DataColumn) => string | null) | undefined;
+  /** #807: writes the text of an edited cell; a refusal keeps edit mode and shows the reason. */
+  onCommit?: ((rowKey: string, columnKey: string, text: string) => Promise<CommitResult>) | undefined;
+  /** #807: the editor of a cell (the pickers of later issues); a text input or textarea by default. */
+  renderEditor?: ((row: Row, column: DataColumn, props: EditorProps) => ReactNode) | undefined;
+}
+
+/** The cell being edited, by its keys: it follows its row, and a commit writes to that row only. */
+interface Edicion {
+  readonly row: string;
+  readonly column: string;
+  readonly texto: string;
+  readonly ocupada: boolean;
+  readonly rechazo: string | null;
 }
 
 type Orden = { readonly key: string; readonly dir: 'asc' | 'desc' } | null;
@@ -104,10 +145,30 @@ const texto = (v: DataCell): string => (v === null || v === undefined ? '' : Str
 
 /** The longest tooltip of a cut cell; the whole text is in the filter and the export. */
 const TITULO_MAX = 1000;
-/** A cell cut off by its ellipsis gets its text as a tooltip (set as text), one that fits none. */
-function titular(celda: HTMLElement, valor: string): void {
-  if (celda.scrollWidth > celda.clientWidth) celda.title = valor.length > TITULO_MAX ? `${valor.slice(0, TITULO_MAX - 1)}…` : valor;
+/**
+ * A cell cut off by its ellipsis gets its text as a tooltip (set as text), one that fits none; a
+ * read-only cell's reason (#807) is its tooltip, after the text when the text is cut.
+ */
+function titular(celda: HTMLElement, valor: string, razon: string | null): void {
+  const cortada = celda.scrollWidth > celda.clientWidth ? (valor.length > TITULO_MAX ? `${valor.slice(0, TITULO_MAX - 1)}…` : valor) : null;
+  const titulo = [cortada, razon].filter((t) => t !== null).join('\n\n');
+  if (titulo !== '') celda.title = titulo;
   else celda.removeAttribute('title');
+}
+
+/** The default editor: a text input, or a textarea for a multi-line cell. */
+function editorDeTexto(props: EditorProps): ReactNode {
+  const comunes = {
+    className: 'tabla-editor',
+    value: props.value,
+    readOnly: props.busy,
+    'aria-invalid': props.invalid ? true : undefined,
+    'aria-describedby': props.describedBy,
+    ref: props.focusRef,
+  };
+  return props.multiline
+    ? <textarea {...comunes} onChange={(e) => props.onChange(e.target.value)} />
+    : <input type="text" {...comunes} onChange={(e) => props.onChange(e.target.value)} />;
 }
 
 /** The fixed row height before one is measured (jsdom has no layout), and the rows drawn beyond the view. */
@@ -116,13 +177,22 @@ const MARGEN = 20;
 /** Rows drawn when the frame has no height to measure (jsdom). */
 const SIN_ALTO = 60;
 
-export function DataTable<Row>({ id, label, columns, rows, rowKey, cellValue, renderCell, onActivate, inapplicable, rowHeader, toolbar, empty }: Props<Row>): React.JSX.Element {
+export function DataTable<Row>({
+  id, label, columns, rows, rowKey, cellValue, renderCell, onActivate, inapplicable, rowHeader, toolbar, empty,
+  editable, readOnlyReason, onCommit, renderEditor,
+}: Props<Row>): React.JSX.Element {
   const S = useStrings();
   const T = S.tablas;
+  const R = S.tabla;
   const locale = useLocale();
+  const base = useId();
   const [guardado, setGuardado] = useState<Guardado>(() => leer(id));
   const [filtro, setFiltro] = useState('');
-  const [foco, setFoco] = useState({ fila: 0, col: 0 });
+  /** The active cell, by its row and column keys (#807: it follows its row). */
+  const [grid, setGrid] = useState<GridState>(INITIAL_GRID);
+  const [edicion, setEdicion] = useState<Edicion | null>(null);
+  /** What the polite live region says: a reason, a refusal, or that a cell was saved. */
+  const [anuncio, setAnuncio] = useState('');
   const [inicio, setInicio] = useState(0);
   const [alto, setAlto] = useState(ALTO);
   const [altoMarco, setAltoMarco] = useState(0);
@@ -169,12 +239,15 @@ export function DataTable<Row>({ id, label, columns, rows, rowKey, cellValue, re
     return claves.map((c) => c.row);
   }, [filtradas, orden, locale, cellValue, rowKey]);
 
-  // The focused cell, kept inside what is shown.
-  const fila = Math.min(foco.fila, Math.max(mostradas.length - 1, 0));
-  const col = Math.min(foco.col, Math.max(visibles.length - 1, 0));
-
   // The window: the rows in view, plus a margin on both sides.
   const cuantas = altoMarco > 0 ? Math.ceil(altoMarco / alto) : SIN_ALTO;
+  const pagina = Math.max(1, cuantas - 1);
+  const forma = useMemo(() => gridShape(mostradas.map(rowKey), visibles.map((c) => c.key), pagina), [mostradas, visibles, rowKey, pagina]);
+  /** The shape as last drawn, for a commit that answers after other renders. */
+  const formaActual = useRef(forma);
+  formaActual.current = forma;
+  // The active cell where its row and column are now, kept inside what is shown.
+  const { row: fila, column: col } = position(grid, forma);
   const desde = Math.max(0, Math.min(inicio, mostradas.length - 1) - MARGEN);
   const hasta = Math.min(mostradas.length, Math.max(inicio, 0) + cuantas + MARGEN);
   const enVentana = (f: number): boolean => f >= desde && f < hasta;
@@ -195,10 +268,66 @@ export function DataTable<Row>({ id, label, columns, rows, rowKey, cellValue, re
     marco.current?.querySelector<HTMLElement>(`[data-celda="${fila}:${col}"]`)?.focus();
   });
 
-  function ir(f: number, c: number): void {
-    const nf = Math.max(0, Math.min(f, mostradas.length - 1));
-    const nc = Math.max(0, Math.min(c, visibles.length - 1));
-    setFoco({ fila: nf, col: nc });
+  const vivo = useRef(true);
+  useEffect(() => { vivo.current = true; return () => { vivo.current = false; }; }, []);
+  // An edit whose row is no longer shown (filtered out, or gone after a read) ends: nothing else gets its text.
+  useEffect(() => {
+    if (edicion !== null && !edicion.ocupada && (!forma.rowIndex.has(edicion.row) || !forma.columnIndex.has(edicion.column))) setEdicion(null);
+  }, [edicion, forma]);
+
+  const esEditable = (row: Row, c: DataColumn): boolean => editable?.(row, c) === true;
+  /** Why a cell cannot be edited: the table's reason, else «does not apply» for a greyed cell. */
+  const razonDe = (row: Row, c: DataColumn): string | null => {
+    if (esEditable(row, c)) return null;
+    return readOnlyReason?.(row, c) ?? (inapplicable?.(row, c) === true ? R.noAplica : null);
+  };
+  const nombreDeFila = (row: Row): string => {
+    const nombre = rowHeader === undefined ? '' : texto(cellValue(row, rowHeader));
+    return nombre === '' ? rowKey(row) : nombre;
+  };
+
+  /** Edit mode on the cell at `f`, `c`, starting with `inicial` (the cell's value when `null`). */
+  function editar(f: number, c: number, inicial: string | null): void {
+    const row = mostradas[f]!;
+    const column = visibles[c]!;
+    setGrid(at(forma, f, c));
+    setEdicion({ row: rowKey(row), column: column.key, texto: inicial ?? texto(cellValue(row, column.key)), ocupada: false, rechazo: null });
+  }
+
+  /** Commits the edit; on success the active cell becomes `luego`. */
+  async function confirmar(luego: GridState): Promise<void> {
+    const e = edicion;
+    if (e === null || e.ocupada) return;
+    const f = forma.rowIndex.get(e.row);
+    const c = forma.columnIndex.get(e.column);
+    if (f === undefined || c === undefined) { setEdicion(null); return; }
+    const row = mostradas[f]!;
+    const column = visibles[c]!;
+    const terminar = (): void => { setEdicion(null); ir(luego); };
+    // Nothing typed: no write, as a spreadsheet leaves an unchanged cell alone.
+    if (onCommit === undefined || e.texto === texto(cellValue(row, column.key))) { terminar(); return; }
+    setEdicion({ ...e, ocupada: true, rechazo: null });
+    let resultado: CommitResult;
+    try {
+      resultado = await onCommit(e.row, e.column, e.texto);
+    } catch (error) {
+      resultado = { refused: error instanceof Error ? error.message : String(error) };
+    }
+    if (!vivo.current) return;
+    if ('refused' in resultado) {
+      setEdicion({ ...e, ocupada: false, rechazo: resultado.refused });
+      setAnuncio(resultado.refused);
+      return;
+    }
+    setAnuncio(R.guardado(column.label, nombreDeFila(row)));
+    terminar();
+  }
+
+  /** Makes `s` the active cell, draws it and scrolls it into view; it gets the focus once drawn. */
+  function ir(s: GridState): void {
+    const f = formaActual.current;
+    const { row: nf } = position(s, f);
+    setGrid(s);
     mover.current = true;
     const m = marco.current;
     if (m === null) return;
@@ -213,23 +342,67 @@ export function DataTable<Row>({ id, label, columns, rows, rowKey, cellValue, re
 
   function tecla(e: React.KeyboardEvent): void {
     if (mostradas.length === 0 || visibles.length === 0) return;
+    if (e.nativeEvent.isComposing) return;
     // From the cell the key was pressed on: the focus may have come before its state was drawn.
-    const [fila, col] = ((e.target as HTMLElement).closest('[data-celda]')?.getAttribute('data-celda') ?? `${foco.fila}:${foco.col}`).split(':').map(Number) as [number, number];
-    const pagina = Math.max(1, cuantas - 1);
-    const pasos: Record<string, () => void> = {
-      ArrowDown: () => ir(fila + 1, col),
-      ArrowUp: () => ir(fila - 1, col),
-      ArrowRight: () => ir(fila, col + 1),
-      ArrowLeft: () => ir(fila, col - 1),
-      PageDown: () => ir(fila + pagina, col),
-      PageUp: () => ir(fila - pagina, col),
-      Home: () => (e.ctrlKey || e.metaKey ? ir(0, 0) : ir(fila, 0)),
-      End: () => (e.ctrlKey || e.metaKey ? ir(mostradas.length - 1, visibles.length - 1) : ir(fila, visibles.length - 1)),
-      Enter: () => onActivate?.(mostradas[fila]!, visibles[col]!),
-    };
-    if (!Object.hasOwn(pasos, e.key)) return;
-    e.preventDefault();
-    pasos[e.key]!();
+    const [f, c] = ((e.target as HTMLElement).closest('[data-celda]')?.getAttribute('data-celda') ?? `${fila}:${col}`).split(':').map(Number) as [number, number];
+    const enEdicion = edicion !== null && edicion.row === forma.rows[f] && edicion.column === forma.columns[c];
+    if (enEdicion && edicion.ocupada) {
+      // A commit is running: its keys wait for the answer.
+      if (e.key === 'Enter' || e.key === 'Tab' || e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); }
+      return;
+    }
+    const { state, intent } = gridKey(at(forma, f, c, enEdicion ? 'edit' : 'navigate'), forma,
+      { key: e.key, shift: e.shiftKey, ctrl: e.ctrlKey, meta: e.metaKey, alt: e.altKey },
+      {
+        editable: (r, k) => esEditable(mostradas[forma.rowIndex.get(r)!]!, visibles[forma.columnIndex.get(k)!]!),
+        multiline: (k) => visibles[forma.columnIndex.get(k)!]?.multiline === true,
+      });
+    const row = mostradas[f]!;
+    const column = visibles[c]!;
+    switch (intent.kind) {
+      case 'none':
+        return;
+      case 'move':
+        e.preventDefault();
+        ir(state);
+        return;
+      case 'activate':
+        e.preventDefault();
+        onActivate?.(row, column);
+        return;
+      case 'edit':
+        e.preventDefault();
+        editar(f, c, intent.text);
+        return;
+      case 'reason': {
+        const razon = razonDe(row, column);
+        if (razon === null) return;
+        e.preventDefault();
+        setAnuncio(razon);
+        return;
+      }
+      case 'commit':
+        e.preventDefault();
+        void confirmar(intent.then);
+        return;
+      case 'cancel':
+        // Esc cancels the edit only: the dialog stays open until the next Esc.
+        e.preventDefault();
+        e.stopPropagation();
+        setEdicion(null);
+        ir(state);
+        return;
+      case 'newline': {
+        e.preventDefault();
+        const campo = e.target as HTMLTextAreaElement;
+        const inicio = campo.selectionStart ?? edicion!.texto.length;
+        const fin = campo.selectionEnd ?? inicio;
+        const nuevo = `${edicion!.texto.slice(0, inicio)}\n${edicion!.texto.slice(fin)}`;
+        setEdicion({ ...edicion!, texto: nuevo, rechazo: null });
+        requestAnimationFrame(() => { campo.selectionStart = campo.selectionEnd = inicio + 1; });
+        return;
+      }
+    }
   }
 
   function ordenar(key: string): void {
@@ -247,6 +420,19 @@ export function DataTable<Row>({ id, label, columns, rows, rowKey, cellValue, re
   }
 
   const vista: DataTableView<Row> = { columns: visibles, rows: mostradas };
+  /** One hidden description per distinct reason among the drawn cells, referenced by `aria-describedby`. */
+  const razones = new Map<string, string>();
+  const idDeRazon = (razon: string): string => {
+    let i = razones.get(razon);
+    if (i === undefined) { i = `${base}-razon-${razones.size}`; razones.set(razon, i); }
+    return i;
+  };
+  /** Focuses the editor once, on entering edit mode, with the caret at the end of its text. */
+  const enfocarEditor = (el: HTMLInputElement | HTMLTextAreaElement | null): void => {
+    if (el === null || document.activeElement === el) return;
+    el.focus();
+    el.setSelectionRange(el.value.length, el.value.length);
+  };
   const antes = desde * alto;
   const despues = (mostradas.length - hasta) * alto;
 
@@ -258,7 +444,7 @@ export function DataTable<Row>({ id, label, columns, rows, rowKey, cellValue, re
           aria-label={T.filtrar}
           placeholder={T.pistaFiltrar}
           value={filtro}
-          onChange={(e) => { setFiltro(e.target.value); setFoco({ fila: 0, col }); setInicio(0); if (marco.current) marco.current.scrollTop = 0; }}
+          onChange={(e) => { setFiltro(e.target.value); setInicio(0); if (marco.current) marco.current.scrollTop = 0; }}
         />
         <details className="tabla-columnas">
           <summary>{T.columnas}</summary>
@@ -289,7 +475,7 @@ export function DataTable<Row>({ id, label, columns, rows, rowKey, cellValue, re
           const n = Math.floor(e.currentTarget.scrollTop / alto);
           if (n !== inicio) setInicio(n);
         }}>
-          <table className="tabla-datos-tabla" aria-label={label} aria-rowcount={mostradas.length + 1} aria-colcount={visibles.length}>
+          <table className="tabla-datos-tabla" role="grid" aria-label={label} aria-rowcount={mostradas.length + 1} aria-colcount={visibles.length}>
             <thead>
               <tr aria-rowindex={1}>
                 {visibles.map((c) => (
@@ -311,19 +497,64 @@ export function DataTable<Row>({ id, label, columns, rows, rowKey, cellValue, re
                   <tr key={rowKey(row)} data-fila={f} aria-rowindex={f + 2}>
                     {visibles.map((c, j) => {
                       const Celda = c.key === rowHeader ? 'th' : 'td';
-                      const clases = [c.align === 'end' ? 'fin' : '', inapplicable?.(row, c) === true ? 'no-aplica' : ''].filter((x) => x !== '').join(' ');
+                      const valor = texto(cellValue(row, c.key));
+                      const puede = esEditable(row, c);
+                      const razon = razonDe(row, c);
+                      const propia = readOnlyReason !== undefined && !puede && readOnlyReason(row, c) !== null;
+                      const enEdicion = edicion !== null && edicion.row === forma.rows[f] && edicion.column === c.key;
+                      const idRechazo = enEdicion && edicion.rechazo !== null ? `${base}-rechazo` : undefined;
+                      const describe = [razon === null ? undefined : idDeRazon(razon), idRechazo].filter((x) => x !== undefined).join(' ');
+                      const clases = [
+                        c.align === 'end' ? 'fin' : '',
+                        inapplicable?.(row, c) === true ? 'no-aplica' : '',
+                        propia ? 'solo-lectura' : '',
+                        enEdicion ? 'editando' : '',
+                      ].filter((x) => x !== '').join(' ');
                       return (
                         <Celda
                           key={c.key}
-                          {...(Celda === 'th' ? { scope: 'row' } : {})}
+                          {...(Celda === 'th' ? { scope: 'row', role: 'rowheader' } : { role: 'gridcell' })}
                           data-celda={`${f}:${j}`}
                           className={clases === '' ? undefined : clases}
                           tabIndex={tabulable.fila === f && tabulable.col === j ? 0 : -1}
-                          onFocus={(e) => { titular(e.currentTarget, texto(cellValue(row, c.key))); if (foco.fila !== f || foco.col !== j) setFoco({ fila: f, col: j }); }}
-                          onMouseEnter={(e) => titular(e.currentTarget, texto(cellValue(row, c.key)))}
-                          onDoubleClick={() => onActivate?.(row, c)}
+                          aria-selected={fila === f && col === j ? true : undefined}
+                          aria-readonly={puede ? undefined : true}
+                          aria-invalid={idRechazo !== undefined ? true : undefined}
+                          aria-busy={enEdicion && edicion.ocupada ? true : undefined}
+                          aria-describedby={describe === '' ? undefined : describe}
+                          title={razon ?? undefined}
+                          onFocus={(e) => {
+                            if (e.target === e.currentTarget) titular(e.currentTarget, valor, razon);
+                            if (fila !== f || col !== j) setGrid(at(forma, f, j));
+                          }}
+                          onMouseEnter={(e) => titular(e.currentTarget, valor, razon)}
+                          onMouseDown={(e) => {
+                            // Clicking another cell commits the edit first (#807); a refusal keeps it.
+                            if (edicion === null || enEdicion) return;
+                            e.preventDefault();
+                            void confirmar(at(forma, f, j));
+                          }}
+                          onDoubleClick={() => {
+                            if (enEdicion) return;
+                            if (puede) { editar(f, j, null); return; }
+                            if (razon !== null) setAnuncio(razon);
+                            onActivate?.(row, c);
+                          }}
                         >
-                          {renderCell === undefined ? texto(cellValue(row, c.key)) : renderCell(row, c)}
+                          {enEdicion
+                            ? <>
+                              {(renderEditor ?? ((_r: Row, _c: DataColumn, p: EditorProps) => editorDeTexto(p)))(row, c, {
+                                value: edicion.texto,
+                                onChange: (t) => setEdicion((x) => (x === null ? x : { ...x, texto: t })),
+                                multiline: c.multiline === true,
+                                busy: edicion.ocupada,
+                                invalid: idRechazo !== undefined,
+                                describedBy: idRechazo,
+                                focusRef: enfocarEditor,
+                              })}
+                              {idRechazo !== undefined && <span id={idRechazo} className="tabla-rechazo">{edicion.rechazo}</span>}
+                            </>
+                            : renderCell === undefined ? valor : renderCell(row, c)}
                         </Celda>
                       );
                     })}
@@ -334,7 +565,9 @@ export function DataTable<Row>({ id, label, columns, rows, rowKey, cellValue, re
             </tbody>
           </table>
           {mostradas.length === 0 && <p className="catalogo-vacio">{T.sinCoincidencias}</p>}
+          <div hidden>{[...razones].map(([t, i]) => <span key={i} id={i}>{t}</span>)}</div>
         </div>}
+      <p className="tabla-anuncio" role="status" aria-live="polite">{anuncio}</p>
     </div>
   );
 }

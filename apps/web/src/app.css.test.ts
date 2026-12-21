@@ -566,3 +566,11 @@ it('the lane controls are hidden outside Model and while «Validate paths» anim
   // Model itself does not hide them.
   expect(ocultos.filter((s) => s.includes('modo-modelar') && s.includes('lila-carril'))).toEqual([]);
 });
+
+it('#807: the read-only grey of the tables is `--fg-muted` on the dialog (AA in every theme, theme.test.ts), the editor is square with the `--fg-primary` ring', () => {
+  expect(bloque('.tabla-datos-tabla .solo-lectura')).toBe(' color: var(--fg-muted); ');
+  expect(bloque('.catalogo')).toContain('background: var(--bg-elevated)');
+  const editor = bloque('.tabla-editor');
+  expect(editor).toContain('border-radius: 0');
+  expect(editor).toContain('outline: 2px solid var(--fg-primary)');
+});

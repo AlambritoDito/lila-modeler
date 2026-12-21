@@ -4237,6 +4237,32 @@ it('the tables view: Enter on an element opens its process and selects it; a cat
   expect(container.textContent).not.toContain(T.app.sinGuardar);
 });
 
+it('#807: the grid keys (F2, typing, arrows, Esc) on the tables write nothing: no save, no catalog undo, not dirty', async () => {
+  lienzoQueRecuerda();
+  await abrirRepositorio(hotelTables());
+  await esperarReparse();
+  const guardados = vi.mocked(session.saveProject).mock.calls.length;
+  const procesosGuardados = vi.mocked(session.putProcess).mock.calls.length;
+  const deshacerAntes = botonDeshacerCatalogo()?.disabled;
+  await act(async () => { botonTablas().click(); });
+  await vistaTablasLista();
+  const tabla = vistaTablas()!.querySelector('table')!;
+  expect(tabla.getAttribute('role')).toBe('grid');
+  const nombre = encabezadoDeFila('Auditor');
+  await act(async () => { nombre.focus(); });
+  const tecla = async (key: string): Promise<void> => { await act(async () => { document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })); }); };
+  for (const key of ['F2', 'x', 'ArrowRight', 'F2', 'y', 'ArrowRight', 'F2']) await tecla(key);
+  // No column is editable yet: no editor ever opened, the reasons were announced.
+  expect(vistaTablas()!.querySelector('.tabla-editor')).toBeNull();
+  expect(vistaTablas()!.querySelector('.tabla-anuncio')!.textContent).toBe(T.tabla.identidad);
+  await tecla('Escape');
+  expect(vistaTablas()).toBeNull();
+  expect(vi.mocked(session.saveProject).mock.calls.length).toBe(guardados);
+  expect(vi.mocked(session.putProcess).mock.calls.length).toBe(procesosGuardados);
+  expect(botonDeshacerCatalogo()?.disabled).toBe(deshacerAntes);
+  expect(container.textContent).not.toContain(T.app.sinGuardar);
+});
+
 // ---------- catalog import from the tables view: one change, one undo (#825) ----------
 
 /** Picks `bytes` as `nombre` in the import dialog and waits for its preview. */

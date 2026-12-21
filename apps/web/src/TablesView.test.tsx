@@ -13,6 +13,8 @@ import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GHOST_ROLE, hotelTables, hotelTablesIds } from '../../../packages/engine/test/project/fixtures/hotel-tables.js';
 import { readCsv, readWorkbook } from '../../../packages/engine/src/xlsx-read.js';
+import type { CommitResult } from './DataTable';
+import { position, gridShape, gridKey, at } from './gridModel';
 import { setLocale } from './i18n';
 import { avisoDeTipo, TablesView } from './TablesView';
 import { en as T } from './strings.en';
@@ -29,9 +31,13 @@ beforeEach(() => {
 });
 afterEach(() => { for (const d of desmontar.splice(0)) d(); document.body.replaceChildren(); setLocale('en'); localStorage.clear(); });
 
-interface Opciones { enLienzo?: string; mostrarIds?: boolean; aviso?: (type: string) => string | null }
+interface Opciones {
+  enLienzo?: string; mostrarIds?: boolean; aviso?: (type: string) => string | null;
+  editable?: (tabla: string, columna: string) => boolean;
+  onCommit?: (tabla: string, rowKey: string, columnKey: string, text: string) => Promise<CommitResult>;
+}
 
-async function montar(documento: ProjectDocument, { enLienzo = 'check-in', mostrarIds = false, aviso }: Opciones = {}) {
+async function montar(documento: ProjectDocument, { enLienzo = 'check-in', mostrarIds = false, aviso, editable, onCommit }: Opciones = {}) {
   const contenedor = document.createElement('div');
   document.body.append(contenedor);
   const raiz = createRoot(contenedor);
@@ -43,6 +49,7 @@ async function montar(documento: ProjectDocument, { enLienzo = 'check-in', mostr
     const [abierto, setAbierto] = useState(true);
     if (!abierto) return null;
     return <TablesView leer={async () => ({ documento, enLienzo })} mostrarIds={mostrarIds} {...(aviso !== undefined ? { avisoDeTipo: aviso } : {})}
+      editable={editable} onCommit={onCommit}
       onExportar={exportar} onAbrirObjeto={abrirObjeto} onIr={ir} onCerrar={() => { cerrado(); setAbierto(false); }} />;
   }
   await act(async () => { raiz.render(<Arnes />); });
@@ -497,3 +504,232 @@ it('#825: «Import Excel/CSV…» is offered only when the app gives `onImportar
   await montar(hotelTables());
   expect([...dialogo()!.querySelectorAll('button')].some((b) => b.textContent === T.tablas.importar)).toBe(false);
 });
+
+// ---------- #807: keyboard grids, edit mode, read-only reasons ----------
+
+describe('the tables as keyboard grids (#807)', () => {
+  const razon = (c: Element): string | null => {
+    const ids = c.getAttribute('aria-describedby');
+    return ids === null ? null : ids.split(' ').map((i) => document.getElementById(i)!.textContent).join(' | ');
+  };
+  const celdasDe = (nombre: string): HTMLElement[] => {
+    const i = cabeceras().indexOf(nombre);
+    return [...dialogo()!.querySelectorAll<HTMLElement>('tbody tr[data-fila]')].map((tr) => tr.children[i] as HTMLElement);
+  };
+  const anuncio = (): string => dialogo()!.querySelector('.tabla-anuncio')!.textContent!;
+  const editor = (): HTMLInputElement | HTMLTextAreaElement | null => dialogo()!.querySelector('.tabla-editor');
+  const activa = (): string => document.activeElement!.getAttribute('data-celda')!;
+  async function escribirEn(campo: HTMLInputElement | HTMLTextAreaElement, texto: string): Promise<void> {
+    const proto = campo instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+    await act(async () => { Object.getOwnPropertyDescriptor(proto, 'value')!.set!.call(campo, texto); campo.dispatchEvent(new Event('input', { bubbles: true })); });
+  }
+  const nombreYDescripcion = (_tabla: string, columna: string): boolean => columna === 'name' || columna === 'description';
+
+  it('Roles: a grid of 4 rows, one tabbable cell, revision (and with Advanced, id) read-only with the identity reason, unitRef.name shown from unitRef', async () => {
+    const primera = await montar(hotelTables());
+    const tabla = dialogo()!.querySelector('table')!;
+    expect([tabla.getAttribute('role'), tabla.getAttribute('aria-label')]).toEqual(['grid', 'Roles']);
+    expect(columna('Name')).toEqual(['Receptionist', 'Shift supervisor', 'Billing clerk', 'Auditor']);
+    expect(tabla.querySelectorAll('[tabindex="0"]')).toHaveLength(1);
+    expect(celdasDe('Revision').map((c) => [c.getAttribute('aria-readonly'), razon(c)])).toEqual(Array(4).fill(['true', T.tabla.identidad]));
+    expect(celdasDe('Unit').map(razon)).toEqual(Array(4).fill(T.tabla.mostradoDe('unitRef')));
+    expect(celdasDe('Attributes').map(razon)).toEqual(Array(4).fill(T.tabla.atributosEnPanel));
+    // Not editable yet and no reason: no description, no grey.
+    expect(celdasDe('Description').map((c) => [c.getAttribute('aria-readonly'), razon(c), c.classList.contains('solo-lectura')])).toEqual(Array(4).fill(['true', null, false]));
+    await pestana('Systems');
+    expect(filas()).toHaveLength(2);
+    await pestana('Documents');
+    expect(filas()).toHaveLength(2);
+    expect(celdasDe('Attachment').map(razon)).toEqual(Array(2).fill(T.tabla.adjuntoEnPanel));
+    primera.quitar();
+
+    await montar(hotelTables(), { mostrarIds: true });
+    expect(celdasDe('Id').map((c) => [c.getAttribute('aria-readonly'), razon(c)])).toEqual(Array(4).fill(['true', T.tabla.identidad]));
+  });
+
+  it('keyboard only, in Systems: the moves of the model, cell by cell; Tab leaves the grid and the active cell stays the tab stop', async () => {
+    await montar(hotelTables());
+    await pestana('Systems');
+    const primera = dialogo()!.querySelector<HTMLElement>('[data-celda="0:0"]')!;
+    await act(async () => { primera.focus(); });
+    const forma = gridShape(['a', 'b'], cabeceras(), 1);
+    let estado = at(forma, 0, 0);
+    for (const [key, extra] of [['ArrowRight', {}], ['ArrowRight', {}], ['ArrowDown', {}], ['End', {}], ['End', { ctrlKey: true }], ['Home', {}]] as const) {
+      await tecla(document.activeElement!, key, extra);
+      estado = gridKey(estado, forma, { key, ctrl: 'ctrlKey' in extra }, { editable: () => false, multiline: () => false }).state;
+      const p = position(estado, forma);
+      expect(activa(), key).toBe(`${p.row}:${p.column}`);
+      expect(document.activeElement!.getAttribute('aria-selected')).toBe('true');
+    }
+    expect(activa()).toBe('1:0');
+    const tab = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true });
+    await act(async () => { document.activeElement!.dispatchEvent(tab); });
+    expect(tab.defaultPrevented).toBe(false);
+    // The browser moves the focus on; Shift+Tab comes back to the one tab stop of the grid, the active cell.
+    await act(async () => { dialogo()!.querySelector<HTMLElement>('input[type="search"]')!.focus(); });
+    expect(dialogo()!.querySelector('tbody [tabindex="0"]')!.getAttribute('data-celda')).toBe('1:0');
+  });
+
+  it('edit mode on Key card encoder’s name (id constructor): F2, Esc restores, a second Esc closes and returns the focus to the menu button; Enter still activates', async () => {
+    const menu = document.createElement('details');
+    menu.innerHTML = '<summary>File</summary><button type="button">Tables…</button>';
+    document.body.append(menu);
+    menu.open = true;
+    menu.querySelector('button')!.focus();
+    const { abrirObjeto, cerrado } = await montar(hotelTables(), { editable: nombreYDescripcion });
+    menu.open = false;
+    await pestana('Systems');
+    const nombre = celda('Key card encoder');
+    await act(async () => { nombre.focus(); });
+    await tecla(nombre, 'F2');
+    expect(editor()!.value).toBe('Key card encoder');
+    await escribirEn(editor()!, 'Something else');
+    await tecla(editor()!, 'Escape');
+    expect(editor()).toBeNull();
+    expect(dialogo()).not.toBeNull();
+    expect(nombre.textContent).toBe('Key card encoder');
+    expect(document.activeElement).toBe(nombre);
+    await tecla(nombre, 'Enter');
+    expect(abrirObjeto).toHaveBeenCalledWith({ type: 'system', id: 'constructor' });
+    expect(dialogo()).toBeNull();
+    expect(cerrado).toHaveBeenCalledOnce();
+    expect(document.activeElement).toBe(menu.querySelector('summary'));
+    menu.remove();
+  });
+
+  it('Esc twice: the second closes the dialog and the focus returns to the menu button', async () => {
+    const menu = document.createElement('details');
+    menu.innerHTML = '<summary>File</summary><button type="button">Tables…</button>';
+    document.body.append(menu);
+    menu.open = true;
+    menu.querySelector('button')!.focus();
+    const { cerrado } = await montar(hotelTables(), { editable: nombreYDescripcion });
+    menu.open = false;
+    await pestana('Systems');
+    const nombre = celda('Key card encoder');
+    await act(async () => { nombre.focus(); });
+    await tecla(nombre, 'F2');
+    await tecla(editor()!, 'Escape');
+    expect(cerrado).not.toHaveBeenCalled();
+    await tecla(document.activeElement!, 'Escape');
+    expect(cerrado).toHaveBeenCalledOnce();
+    expect(dialogo()).toBeNull();
+    expect(document.activeElement).toBe(menu.querySelector('summary'));
+    menu.remove();
+  });
+
+  it('a refused commit keeps edit mode, the text and the reason; an accepted one moves down and is announced', async () => {
+    let respuesta: CommitResult = { refused: 'That name is taken' };
+    const onCommit = vi.fn<(tabla: string, rowKey: string, columnKey: string, text: string) => Promise<CommitResult>>(async () => respuesta);
+    await montar(hotelTables(), { editable: nombreYDescripcion, onCommit });
+    await pestana('Systems');
+    const nombre = celda('Key card encoder');
+    const fila = Number(nombre.getAttribute('data-celda')!.split(':')[0]);
+    await act(async () => { nombre.focus(); });
+    await tecla(nombre, 'F2');
+    await escribirEn(editor()!, 'Encoder');
+    await tecla(editor()!, 'Enter');
+    expect(onCommit).toHaveBeenCalledWith('system', 'system/constructor', 'name', 'Encoder');
+    expect(editor()!.value).toBe('Encoder');
+    expect(nombre.getAttribute('aria-invalid')).toBe('true');
+    expect(razon(nombre)).toContain('That name is taken');
+    expect(anuncio()).toBe('That name is taken');
+    respuesta = { ok: true };
+    await tecla(editor()!, 'Enter');
+    expect(editor()).toBeNull();
+    expect(activa()).toBe(`${Math.min(fila + 1, 1)}:0`);
+    expect(anuncio()).toBe(T.tabla.guardado('Name', 'Key card encoder'));
+  });
+
+  it('typing x on an editable description edits with x; with Advanced on, typing on an id cell announces the identity reason', async () => {
+    await montar(hotelTables(), { editable: nombreYDescripcion, mostrarIds: true });
+    const descripcion = celdasDe('Description')[0]!;
+    await act(async () => { descripcion.focus(); });
+    await tecla(descripcion, 'x');
+    expect(editor()).toBeInstanceOf(HTMLTextAreaElement);
+    expect(editor()!.value).toBe('x');
+    await tecla(editor()!, 'Escape');
+    const id = celdasDe('Id')[0]!;
+    await act(async () => { id.focus(); });
+    await tecla(id, 'x');
+    expect(editor()).toBeNull();
+    expect(anuncio()).toBe(T.tabla.identidad);
+  });
+
+  it('Elements, canvas scope: 6 rows Start_1 … End_1; the diagram’s columns read-only; all processes: the others “Open <process> to edit it”, Enter opens it', async () => {
+    const { ir } = await montar(hotelTables(), { mostrarIds: true, editable: nombreYDescripcion });
+    await elementos();
+    expect(columna('Id')[0]).toBe('Start_1');
+    expect(columna('Id').at(-1)).toBe('End_1');
+    expect(filas()).toHaveLength(6);
+    for (const nombre of ['Process', 'Id', 'Type', 'Lane', 'Calls', 'Next']) {
+      expect(celdasDe(nombre).map(razon), nombre).toEqual(Array(6).fill(T.tabla.delDiagrama));
+    }
+    // An editable column of the canvas process is editable; the others have no reason.
+    expect(celdasDe('Name').map((c) => c.getAttribute('aria-readonly'))).toEqual(Array(6).fill(null));
+    await elementos('todos');
+    await esperar(() => { expect(filas().length).toBeGreaterThan(6); });
+    const procesos = columna('Process');
+    const nombres = new Map(processesOf(hotelTables()).map((p) => [p.slug, p.name] as const));
+    const otras = [...dialogo()!.querySelectorAll<HTMLElement>('tbody tr[data-fila]')].filter((_, i) => procesos[i] !== 'check-in');
+    expect(new Set(otras.map((tr) => columna('Process')[Number(tr.getAttribute('data-fila'))]))).toEqual(new Set(['billing', 'check-out', 'archive']));
+    for (const tr of otras) {
+      const slug = procesos[Number(tr.getAttribute('data-fila'))]!;
+      for (const c of tr.children) {
+        expect([c.getAttribute('aria-readonly'), razon(c)]).toEqual(['true', T.tabla.abrirParaEditar(nombres.get(slug)!)]);
+      }
+    }
+    expect(T.tabla.abrirParaEditar(nombres.get('billing')!)).toBe('Open Billing to edit it');
+    const factura = otras.find((tr) => procesos[Number(tr.getAttribute('data-fila'))] === 'billing')!.querySelector<HTMLElement>('th')!;
+    await act(async () => { factura.focus(); });
+    await tecla(factura, 'F2');
+    expect(editor()).toBeNull();
+    expect(anuncio()).toBe('Open Billing to edit it');
+    await tecla(factura, 'Enter');
+    expect(ir.mock.calls[0]![0].slug).toBe('billing');
+  });
+
+  it('double-click: on an editable name it edits without activating; on its revision it activates once', async () => {
+    const { abrirObjeto } = await montar(hotelTables(), { editable: nombreYDescripcion });
+    await pestana('Systems');
+    await act(async () => { celda('Key card encoder').dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); });
+    expect(editor()!.value).toBe('Key card encoder');
+    expect(abrirObjeto).not.toHaveBeenCalled();
+    await tecla(editor()!, 'Escape');
+    const fila = celda('Key card encoder').closest('tr')!;
+    await act(async () => { fila.children[cabeceras().indexOf('Revision')]!.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); });
+    expect(abrirObjeto).toHaveBeenCalledOnce();
+    expect(abrirObjeto).toHaveBeenCalledWith({ type: 'system', id: 'constructor' });
+  });
+
+  it('follow the row: the active cell on Auditor’s name stays on Auditor through the sorts', async () => {
+    await montar(hotelTables());
+    await act(async () => { celda('Auditor').focus(); });
+    const enAuditor = (): void => { expect(dialogo()!.querySelector('tbody [aria-selected="true"]')!.textContent).toBe('Auditor'); expect(dialogo()!.querySelector('tbody [tabindex="0"]')!.textContent).toBe('Auditor'); };
+    enAuditor();
+    await ordenar('Name');
+    enAuditor();
+    await ordenar('Name');
+    expect(columna('Name').at(-1)).toBe('Auditor');
+    enAuditor();
+    await ordenar('Name');
+    enAuditor();
+  });
+
+  it('nothing is written: after F2, typing, Esc and the moves, the document is unchanged', async () => {
+    const doc = hotelTables();
+    const antes = structuredClone(doc);
+    await montar(doc, { editable: nombreYDescripcion, mostrarIds: true });
+    const nombre = celda('Auditor');
+    await act(async () => { nombre.focus(); });
+    await tecla(nombre, 'F2');
+    await escribirEn(editor()!, 'X');
+    await tecla(editor()!, 'Escape');
+    await tecla(nombre, 'x');
+    await tecla(editor()!, 'Enter');
+    await tecla(document.activeElement!, 'F2');
+    await tecla(document.activeElement!, 'Escape');
+    expect(doc).toEqual(antes);
+  });
+});
+

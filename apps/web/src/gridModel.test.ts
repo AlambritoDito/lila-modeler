@@ -1,0 +1,123 @@
+/**
+ * The keyboard model of the tables (#807) as a pure function: #824's keys, the keys #807 adds, edit
+ * mode, and the active cell following its row. Rows keyed `archive/__proto__` and `archive/toString`
+ * (#762) are rows like any other: nothing resolves through `Object.prototype`.
+ */
+import { describe, expect, it } from 'vitest';
+import { at, gridKey, gridShape, INITIAL_GRID, position, type GridCells, type GridKey, type GridState } from './gridModel';
+
+const ROWS = ['archive/a', 'archive/__proto__', 'archive/toString', 'archive/constructor', 'archive/e'];
+const COLS = ['name', 'description', 'revision'];
+const shape = gridShape(ROWS, COLS, 2);
+const cells = (editable: (row: string, column: string) => boolean = () => false): GridCells => ({ editable, multiline: (c) => c === 'description' });
+const k = (key: string, extra: Omit<GridKey, 'key'> = {}): GridKey => ({ key, ...extra });
+
+/** Presses keys from `state`, returning the positions after each. */
+function run(state: GridState, keys: readonly GridKey[], c: GridCells = cells()): Array<[number, number]> {
+  const out: Array<[number, number]> = [];
+  let s = state;
+  for (const key of keys) {
+    s = gridKey(s, shape, key, c).state;
+    const p = position(s, shape);
+    out.push([p.row, p.column]);
+  }
+  return out;
+}
+
+describe('gridModel: navigate mode', () => {
+  it('arrows, Home/End, Ctrl/⌘+Home/End and PageUp/PageDown move inside the grid', () => {
+    expect(run(INITIAL_GRID, [k('ArrowRight'), k('ArrowRight'), k('ArrowDown'), k('End'), k('End', { ctrl: true }), k('Home')]))
+      .toEqual([[0, 1], [0, 2], [1, 2], [1, 2], [4, 2], [4, 0]]);
+    expect(run(INITIAL_GRID, [k('ArrowUp'), k('ArrowLeft'), k('PageDown'), k('PageDown'), k('PageDown'), k('PageUp'), k('Home', { meta: true })]))
+      .toEqual([[0, 0], [0, 0], [2, 0], [4, 0], [4, 0], [2, 0], [0, 0]]);
+    expect(gridKey(INITIAL_GRID, shape, k('ArrowDown'), cells()).intent).toEqual({ kind: 'move' });
+  });
+
+  it('Enter activates; Tab, Esc and shortcuts are not the grid’s', () => {
+    expect(gridKey(INITIAL_GRID, shape, k('Enter'), cells()).intent).toEqual({ kind: 'activate' });
+    for (const key of [k('Tab'), k('Tab', { shift: true }), k('Escape'), k('k', { meta: true }), k('s', { ctrl: true }), k('Shift'), k('F5')]) {
+      expect(gridKey(INITIAL_GRID, shape, key, cells()).intent, key.key).toEqual({ kind: 'none' });
+    }
+  });
+
+  it('F2 or a printable character edits an editable cell; on a read-only one they ask for the reason', () => {
+    const name = cells((_r, c) => c === 'name');
+    expect(gridKey(INITIAL_GRID, shape, k('F2'), name)).toEqual({ state: { ...at(shape, 0, 0), mode: 'edit' }, intent: { kind: 'edit', text: null } });
+    expect(gridKey(INITIAL_GRID, shape, k('x'), name).intent).toEqual({ kind: 'edit', text: 'x' });
+    expect(gridKey(INITIAL_GRID, shape, k('é'), name).intent).toEqual({ kind: 'edit', text: 'é' });
+    const revision = at(shape, 0, 2);
+    expect(gridKey(revision, shape, k('F2'), name)).toEqual({ state: revision, intent: { kind: 'reason' } });
+    expect(gridKey(revision, shape, k('x'), name).intent).toEqual({ kind: 'reason' });
+  });
+
+  it('an empty grid ignores every key', () => {
+    const vacia = gridShape([], COLS, 1);
+    expect(gridKey(INITIAL_GRID, vacia, k('ArrowDown'), cells()).intent).toEqual({ kind: 'none' });
+  });
+});
+
+describe('gridModel: edit mode', () => {
+  const editando = (row: number, column: number): GridState => at(shape, row, column, 'edit');
+
+  it('Enter / Shift+Enter commit and move down / up; Tab / Shift+Tab right / left', () => {
+    const then = (s: GridState, key: GridKey): [number, number] => {
+      const r = gridKey(s, shape, key, cells());
+      if (r.intent.kind !== 'commit') throw new Error(r.intent.kind);
+      expect(r.state.mode).toBe('edit');
+      const p = position(r.intent.then, shape);
+      expect(r.intent.then.mode).toBe('navigate');
+      return [p.row, p.column];
+    };
+    expect(then(editando(1, 1), k('Enter'))).toEqual([2, 1]);
+    expect(then(editando(1, 1), k('Enter', { shift: true }))).toEqual([0, 1]);
+    expect(then(editando(1, 1), k('Tab'))).toEqual([1, 2]);
+    expect(then(editando(1, 1), k('Tab', { shift: true }))).toEqual([1, 0]);
+    // At the edge the active cell stays.
+    expect(then(editando(4, 2), k('Enter'))).toEqual([4, 2]);
+  });
+
+  it('Esc cancels to navigate mode; Alt+Enter is a line break only in a multi-line cell; other keys are the editor’s', () => {
+    expect(gridKey(editando(1, 1), shape, k('Escape'), cells())).toEqual({ state: at(shape, 1, 1), intent: { kind: 'cancel' } });
+    expect(gridKey(editando(1, 1), shape, k('Enter', { alt: true }), cells()).intent).toEqual({ kind: 'newline' });
+    expect(gridKey(editando(1, 0), shape, k('Enter', { alt: true }), cells()).intent.kind).toBe('commit');
+    for (const key of ['ArrowDown', 'ArrowLeft', 'Home', 'End', 'x', 'F2', 'PageDown']) {
+      expect(gridKey(editando(1, 1), shape, k(key), cells()).intent, key).toEqual({ kind: 'none' });
+    }
+  });
+});
+
+describe('gridModel: follow the row (#762 keys)', () => {
+  it('the active cell follows its row key through a re-sort, a re-filter and a re-read', () => {
+    const s = at(shape, 1, 1);
+    expect(s.row).toBe('archive/__proto__');
+    const reordenada = gridShape([...ROWS].reverse(), COLS, 2);
+    expect(position(s, reordenada)).toEqual({ row: 3, column: 1 });
+    const t = at(shape, 2, 0);
+    expect(t.row).toBe('archive/toString');
+    expect(position(t, reordenada)).toEqual({ row: 2, column: 0 });
+    expect(position(t, gridShape(['archive/toString'], COLS, 1))).toEqual({ row: 0, column: 0 });
+    // Back in the first order: the same cell.
+    expect(position(s, shape)).toEqual({ row: 1, column: 1 });
+    // A key moves from where the row is now.
+    expect(position(gridKey(s, reordenada, k('ArrowDown'), cells()).state, reordenada)).toEqual({ row: 4, column: 1 });
+  });
+
+  it('when its row is gone the active cell falls back to the same position, kept inside the grid', () => {
+    const s = at(shape, 3, 2);
+    const sin = gridShape(ROWS.filter((r) => r !== 'archive/constructor'), COLS, 2);
+    expect(position(s, sin)).toEqual({ row: 3, column: 2 });
+    expect(position(s, gridShape(['archive/a'], COLS, 1))).toEqual({ row: 0, column: 2 });
+    // A hidden column: same column position.
+    expect(position(s, gridShape(ROWS, ['name', 'description'], 2))).toEqual({ row: 3, column: 1 });
+  });
+
+  it('no row key resolves through Object.prototype', () => {
+    const sinFilas = gridShape(['archive/a'], COLS, 1);
+    for (const row of ['__proto__', 'toString', 'constructor', 'hasOwnProperty', 'valueOf']) {
+      expect(sinFilas.rowIndex.get(row)).toBeUndefined();
+      expect(position({ ...INITIAL_GRID, row, rowIndex: 0 }, sinFilas)).toEqual({ row: 0, column: 0 });
+    }
+    expect(shape.rowIndex.get('archive/__proto__')).toBe(1);
+    expect(shape.rowIndex.get('archive/toString')).toBe(2);
+  });
+});
