@@ -8,7 +8,7 @@
  * so they are kept unless unpicked (RM-03 § 8.2: an id already held is never re-checked).
  *
  * Keys: typing filters and makes the first match the active option; Up/Down move; Space toggles the
- * active option; Enter toggles it and clears the filter, and with no active option commits (the
+ * active option when no filter is typed (otherwise it is part of the filter); Enter toggles it and clears the filter, and with no active option commits (the
  * grid's Enter); Tab and Esc stay the grid's. A click on an option toggles it.
  */
 import { formatIdListCell } from '@lila-modeler/engine/bpmn';
@@ -98,7 +98,8 @@ export function CeldaLista({ editor, opciones, actuales }: Props): React.JSX.Ele
             return;
           }
           if (opcionActiva === undefined || editor.busy || e.nativeEvent.isComposing) return;
-          if (e.key === ' ' || (e.key === 'Enter' && !e.altKey && !e.metaKey && !e.ctrlKey && !e.shiftKey)) {
+          // Space is text while a filter is typed (QA of #870: «Billing clerk» could not be typed).
+          if ((e.key === ' ' && filtro === '') || (e.key === 'Enter' && !e.altKey && !e.metaKey && !e.ctrlKey && !e.shiftKey)) {
             e.preventDefault();
             e.stopPropagation();
             alternar(opcionActiva.id);

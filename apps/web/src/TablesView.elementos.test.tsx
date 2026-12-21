@@ -8,7 +8,7 @@
  * undo/redo, and the revision that goes up on `commandStack.changed`).
  */
 import Modeler from 'bpmn-js/lib/Modeler';
-import { annotateElements, readAnnotations, withRaciLetter } from '@lila-modeler/engine/bpmn';
+import { annotateElements, formatIdListCell, readAnnotations, withRaciLetter } from '@lila-modeler/engine/bpmn';
 import { layoutMissingDiagram } from '@lila-modeler/engine/edit';
 import { formatVersionOf, processesOf, raciView, updateCatalogObject, withProcesses, type ProjectDocument } from '@lila-modeler/engine/project';
 import { act, useEffect, useState } from 'react';
@@ -329,7 +329,6 @@ describe('an Elements cell of the canvas process is one canvas command (#810)', 
     const xml = await m.exportar();
     const docs = celda('Take payment', 'Documents');
     expect(docs.textContent).toBe(`[${GHOST_DOC}]`);
-    const antes = anuncio();
     for (const fin of ['Enter', 'Tab']) {
       await enfocar(celda('Take payment', 'Documents'));
       await tecla(celda('Take payment', 'Documents'), 'F2');
@@ -342,9 +341,16 @@ describe('an Elements cell of the canvas process is one canvas command (#810)', 
     await escribir(editor()!, 'none');
     await tecla(editor()!, 'Enter');
     expect(editor()).toBeNull();
-    expect(anuncio()).toBe(antes);
+    expect(anuncio()).toBe('');
     expect(pasos(m.pila)).toBe(0);
     expect(await m.exportar()).toBe(xml);
+    // Space is text while a filter is typed (QA of #870): «billing clerk» filters, nothing is toggled.
+    await enfocar(celda('Greet guest', 'Responsible (R)'));
+    await tecla(celda('Greet guest', 'Responsible (R)'), 'F2');
+    await escribir(editor()!, 'billing');
+    await tecla(editor()!, ' ');
+    expect(dialogo().querySelector('.tabla-elegidos')!.textContent).toBe(T.tabla.elegidos('Receptionist'));
+    await tecla(editor()!, 'Escape');
   });
 
   it('Close is held over a typed name and over a changed pick, not over a filter with no pick; the sentence leaves the live region after Esc', async () => {
@@ -399,6 +405,11 @@ describe('an Elements cell of the canvas process is one canvas command (#810)', 
     await tecla(editor()!, 'Enter');
     expect(rechazo()).toBe(T.tabla.motivo.control('U+0007'));
     await tecla(editor()!, 'Escape');
+    // A no-op after the refusal leaves the live region empty, not the old refusal (QA of #870).
+    await enfocar(celda('Greet guest', 'Responsible (id)'));
+    await tecla(celda('Greet guest', 'Responsible (id)'), 'F2');
+    await tecla(editor()!, 'Enter');
+    expect(anuncio()).toBe('');
     expect(pasos(m.pila)).toBe(0);
 
     await act(async () => { setLocale('es'); });
@@ -481,6 +492,43 @@ describe('an Elements cell of the canvas process is one canvas command (#810)', 
   });
 
   it.todo('#762: once #762 is fixed, names and RACI of __proto__ and toString edit like any row');
+
+  it('hostile held ids (QA of #870): the id cell shows and starts from formatIdListCell, so appending one id changes only by that id and F2 + Enter is a no-op', async () => {
+    const hostiles = ['x y', 'z;w', 'a,b', 'q"x', '[legacy]', ' sp ', '__proto__'];
+    const m = await montar(hotelDocument(1));
+    await elementos();
+    const r = (): Promise<string[]> => m.exportar().then(async (xml) => (await anotaciones(xml, 'Task_1'))!.responsibilities!.filter((x) => x.type === 'R').map((x) => x.roleRef));
+    await editarCelda('Register the guest', 'Responsible (id)', JSON.stringify(hostiles));
+    expect(editor()).toBeNull();
+    // Spaces around an id are trimmed on write, as annotateElements trims them; everything else is kept.
+    const escritos = hostiles.map((id) => id.trim());
+    expect(await r()).toEqual(escritos);
+    expect(celda('Register the guest', 'Responsible (id)').textContent).toBe(formatIdListCell(escritos));
+    // F2 + Enter with nothing typed: no command, same bytes.
+    const pila = pasos(m.pila);
+    const xml = await m.exportar();
+    await enfocar(celda('Register the guest', 'Responsible (id)'));
+    await tecla(celda('Register the guest', 'Responsible (id)'), 'F2');
+    expect(editor()!.value).toBe(formatIdListCell(escritos));
+    await tecla(editor()!, 'Enter');
+    expect(pasos(m.pila)).toBe(pila);
+    expect(await m.exportar()).toBe(xml);
+    // Appending one id inside the array the editor starts from.
+    await enfocar(celda('Register the guest', 'Responsible (id)'));
+    await tecla(celda('Register the guest', 'Responsible (id)'), 'F2');
+    await escribir(editor()!, editor()!.value.replace(/\]$/, ',"q"]'));
+    await tecla(editor()!, 'Enter');
+    expect(editor()).toBeNull();
+    expect(await r()).toEqual([...escritos, 'q']);
+    // The plain form stays plain: a list of grammar ids is shown joined by «; » and appends with «; ».
+    await editarCelda('Register the guest', 'Responsible (id)', 'cajero; role-anything');
+    expect(celda('Register the guest', 'Responsible (id)').textContent).toBe('cajero; role-anything');
+    await enfocar(celda('Register the guest', 'Responsible (id)'));
+    await tecla(celda('Register the guest', 'Responsible (id)'), 'F2');
+    await escribir(editor()!, `${editor()!.value}; q`);
+    await tecla(editor()!, 'Enter');
+    expect(await r()).toEqual(['cajero', 'role-anything', 'q']);
+  });
 
   it('version 1 project: the id cell is shown without Advanced and edited with no existence check; the companion is read-only; no upgrade', async () => {
     const doc = hotelDocument(1);

@@ -361,7 +361,8 @@ export function DataTable<Row>({
     const column = visibles[c]!;
     const terminar = (): void => { setEdicion(null); ir(luego); };
     // Nothing typed: no write, as a spreadsheet leaves an unchanged cell alone.
-    if (onCommit === undefined || e.texto === texto(cellValue(row, column.key))) { terminar(); return; }
+    // The region drops what it said before (a refusal left by Esc, QA of #870): a no-op tells nothing.
+    if (onCommit === undefined || e.texto === texto(cellValue(row, column.key))) { setAnuncioTexto(''); terminar(); return; }
     setEdicion({ ...e, ocupada: true, rechazo: null });
     setAviso(null);
     let resultado: CommitResult;
@@ -380,7 +381,8 @@ export function DataTable<Row>({
     }
     // Named as the row is after the commit (QA of #807: a rename announced the old name); nothing to tell when nothing was written.
     const guardado = R.guardado(column.label, resultado.rowName ?? nombreDeFila(row));
-    if (resultado.unchanged !== true || resultado.warning !== undefined) setAnuncio(resultado.warning === undefined ? guardado : `${guardado}. ${resultado.warning}`);
+    if (resultado.unchanged === true && resultado.warning === undefined) setAnuncioTexto('');
+    else setAnuncio(resultado.warning === undefined ? guardado : `${guardado}. ${resultado.warning}`);
     if (resultado.warning !== undefined) setAviso({ row: e.row, column: e.column, texto: resultado.warning });
     terminar();
   }

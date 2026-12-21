@@ -17,9 +17,11 @@
  * The exports go through the engine's table writers given the projection: `catalogTableCsv` and
  * `catalogTableWorkbook` (#820) take any columns and rows, so they also write the element table's
  * projection, its cells as `elementTableCells` (#821) flattens them; with every column shown and no
- * filter that is byte for byte what `elementTableCsv`/`elementTableWorkbook` write.
+ * filter that is byte for byte what `elementTableCsv`/`elementTableWorkbook` write. On screen an id
+ * cell shows `formatIdListCell` (QA of #870), which differs from the export only for an id outside
+ * the id grammar (shown as a JSON array, so editing it reads the same ids back).
  */
-import { REF_KINDS } from '@lila-modeler/engine/bpmn';
+import { formatIdListCell, REF_KINDS } from '@lila-modeler/engine/bpmn';
 import {
   CATALOG_TABLE_COLUMNS, CATALOG_TYPES, catalogColumns, catalogTable, processesOf, catalogTableCsv, catalogTableWorkbook, elementTableCells, formatVersionOf, isKnownCatalogType,
   expectedTypeOf, REFERENCE_FIELDS, repositoryElementTable,
@@ -174,6 +176,9 @@ function conProceso(tabla: RepositoryElementTable, propio: ProcesoLeido): Reposi
     .sort((a, b) => posicion(a.slug) - posicion(b.slug));
   return { ...tabla, rows, unreadable };
 }
+
+/** The id-list columns of an element row. */
+const IDS_DE_LISTA: ReadonlySet<string> = new Set<string>(['R', 'A', 'C', 'I', ...REF_KINDS]);
 
 /** The reference cells of a row and the reference kind their ids are of. */
 const CLAVES_REF: readonly (readonly [keyof ElementRow & string, 'responsibility' | (typeof REF_KINDS)[number]])[] = [
@@ -464,6 +469,12 @@ export function TablesView({
     return tabla.rows.map((row, i): FilaElemento => ({ row, cells: cells[i]! }));
   }, [elementos, conCatalogo, catalogoVivo]);
   const valorElemento = useCallback((fila: FilaElemento, key: string): DataCell => {
+    // An id cell shows (and F2 starts from) the id-list cell format, which reads back to the same ids
+    // whatever they hold (QA of #870: `z;w` joined by `; ` came back as two ids).
+    if (IDS_DE_LISTA.has(key)) {
+      const ids = (fila.row[key as 'R'] as ElementRefs).ids;
+      return ids.length === 0 ? null : formatIdListCell(ids);
+    }
     const i = columnasElementos.indice.get(key);
     return i === undefined ? null : fila.cells[i] ?? null;
   }, [columnasElementos]);
