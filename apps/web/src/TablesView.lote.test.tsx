@@ -354,8 +354,13 @@ describe('bulk edits in a catalog tab: one applyCatalogEdits call, one undo entr
     expect(document.activeElement).toBe(celda('Hotel system', H.name));
     // The visible sentence, not only the live region.
     expect(dialogo().querySelector('.tabla-resultado')!.textContent).toBe(T.tabla.lote.guardadas(1));
+    // A paste that changes nothing leaves the live region empty, not the last «Saved» (QA of #871, round 2).
+    await pegar('Hotel system');
+    expect(anuncio()).toBe('');
     await deshacer();
     expect(objeto(m.estado.doc, 'system', PMS).name).toBe('Property management system');
+    // The undo clears the visible sentence.
+    expect(dialogo().querySelector('.tabla-resultado')).toBeNull();
   });
 
   it('QA of #811: ⌘-click toggling a row off moves the active cell to a row still selected, so ⌘Enter does not write the removed row', async () => {
@@ -372,6 +377,23 @@ describe('bulk edits in a catalog tab: one applyCatalogEdits call, one undo entr
     await tecla(editor()!, 'Enter', { ctrlKey: true });
     expect(objeto(m.estado.doc, 'system', PMS).name).toBe('Hotel system');
     expect(objeto(m.estado.doc, 'system', KEY_ENCODER).name).toBe('Key card encoder');
+  });
+
+  it('QA of #871 (round 2): ⌘-click on five row headers one after another selects five rows; toggling two off leaves three', async () => {
+    const base = hotelTables();
+    const extra: CatalogObject[] = Array.from({ length: 2 }, (_, i) => ({ type: 'role', id: `role-q${String(i).padStart(11, '0')}`, name: `Role ${i}`, revision: 1 }));
+    await montar({ ...base, catalog: [...base.catalog!, ...extra] });
+    await pestana('Roles');
+    const nombres = filas().map((tr) => tr.querySelector('th')!.textContent!).slice(0, 5);
+    expect(nombres).toHaveLength(5);
+    const cmdClick = async (c: HTMLElement): Promise<void> => { await act(async () => { c.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, metaKey: true, button: 0 })); }); };
+    const filasElegidas = (): string[] => [...new Set(seleccionadas().map((x) => x.split(' · ')[0]!))];
+    await enfocar(celda(nombres[0]!, H.name));
+    for (const n of nombres.slice(1)) await cmdClick(celda(n, H.name));
+    expect(filasElegidas()).toEqual(nombres);
+    await cmdClick(celda(nombres[1]!, H.name));
+    await cmdClick(celda(nombres[3]!, H.name));
+    expect(filasElegidas()).toEqual([nombres[0], nombres[2], nombres[4]]);
   });
 
   it('refused paste: a bad URL writes nothing, lists exactly that cell and marks it; Esc dismisses the list; the fixed text applies', async () => {
@@ -474,9 +496,9 @@ describe('bulk edits in a catalog tab: one applyCatalogEdits call, one undo entr
     await pegar('Finance');
     expect(m.estado.llamadas).toBe(0);
     expect(anuncio()).toBe(T.tabla.lote.companeras(1));
-    // A name that is the reference's own is ignored silently.
+    // A name that is the reference's own is ignored silently: nothing is said (the last sentence is cleared).
     await pegar('Reception desk');
-    expect(anuncio()).toBe(T.tabla.lote.companeras(1));
+    expect(anuncio()).toBe('');
     expect(m.estado.escrituras).toBe(0);
   });
 

@@ -266,7 +266,15 @@ export function DataTable<Row>({
   const [grid, setGrid] = useState<GridState>(INITIAL_GRID);
   const [edicion, setEdicion] = useState<Edicion<Row> | null>(null);
   /** #811: the selected cells; `null` when only the active cell is. */
-  const [seleccion, setSeleccion] = useState<GridSelection | null>(null);
+  const [seleccion, setSeleccionEstado] = useState<GridSelection | null>(null);
+  /**
+   * The selection as last set, read by a cell's focus handler (QA of #871): a handler that sets the
+   * selection and then focuses a cell runs that cell's `onFocus` at once, before the render, where the
+   * closure still holds the old selection and would end the new one.
+   */
+  const seleccionViva = useRef<GridSelection | null>(seleccion);
+  seleccionViva.current = seleccion;
+  const setSeleccion = (s: GridSelection | null): void => { seleccionViva.current = s; setSeleccionEstado(s); };
   /** #811: the last bulk change refused: what to say and the refused cells, listed under the grid. */
   const [rechazos, setRechazos] = useState<{ readonly mensaje: string; readonly celdas: readonly RechazoLote[] } | null>(null);
   /** #811: a bulk change is being written. */
@@ -508,6 +516,7 @@ export function DataTable<Row>({
       e.preventDefault();
       e.stopPropagation();
       void onUndo(rehacerY || e.shiftKey).then((t) => { if (t !== null && vivo.current) setAnuncio(t); });
+      setResultado(null);
       armarSeguir();
       return;
     }
@@ -684,6 +693,7 @@ export function DataTable<Row>({
     if ('ignoradas' in resultado && resultado.ignoradas > 0) partes.push(R.lote.companeras(resultado.ignoradas));
     if (intactas > 0) partes.push(R.lote.intactas(intactas));
     if (partes.length > 0) { setAnuncio(partes.join(' ')); setResultado(partes.join(' ')); }
+    else setAnuncioTexto('');
     return true;
   }
   /** #811: a refused cell as the list says it: «row · column: reason». */
@@ -960,7 +970,8 @@ export function DataTable<Row>({
                             // Keyed by what is there (#811): the first focus of the initial cell has no keys, and an active cell without them would not follow its row.
                             if (fila !== f || col !== j || grid.row !== forma.rows[f] || grid.column !== forma.columns[j]) setGrid(at(forma, f, j));
                             // #811: a cell focused outside the selection (by the keyboard or a script) ends it: what is focused is what a paste fills.
-                            if (seleccion !== null && !seleccionada(f, j)) setSeleccion(null);
+                            const viva = seleccionViva.current;
+                            if (viva !== null && !(viva.rows.has(forma.rows[f]!) && viva.columns.has(forma.columns[j]!))) setSeleccion(null);
                           }}
                           onMouseEnter={(e) => {
                             titular(e.currentTarget, valor, razon);
@@ -1058,7 +1069,7 @@ export function DataTable<Row>({
         }))}
         onCerrar={() => { setRechazos(null); ir(grid); }}
       />}
-      {resultado !== null && rechazos === null && <p className="catalogo-aviso tabla-resultado">{resultado}</p>}
+      {resultado !== null && rechazos === null && <p className="tabla-resultado">{resultado}</p>}
       <p className="tabla-anuncio" role="status" aria-live="polite">{anuncio}</p>
     </div>
   );

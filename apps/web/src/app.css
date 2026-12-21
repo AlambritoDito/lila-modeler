@@ -3432,6 +3432,8 @@ textarea.tabla-editor { height: 6em; position: absolute; left: 0; resize: none; 
 .tabla-datos-tabla tbody { user-select: none; }
 .tabla-datos-tabla tbody .tabla-editor { user-select: text; }
 .tabla-datos-tabla .seleccionada { background: var(--bg-hover); box-shadow: inset 0 0 0 1px var(--fg-muted); }
+/* #811: what the last bulk change did, a plain result (not a warning). */
+.tabla-resultado { border-radius: 0; color: var(--fg-primary); flex-basis: 100%; margin: 4px 0 0; }
 .tabla-datos-tabla [aria-invalid='true'] { outline: 2px dashed var(--fg-primary); outline-offset: -3px; }
 .tabla-rechazos { border: 1px solid var(--border-strong); border-radius: 0; color: var(--fg-primary); margin-top: 8px; max-height: 12rem; overflow-y: auto; padding: 6px 8px; }
 .tabla-rechazos p, .tabla-rechazos ul { margin: 0 0 4px; }
