@@ -18,23 +18,15 @@ import { basename, dirname, resolve } from 'node:path';
 import {
   AnnotationContentLossError,
   describeContentLoss,
-  REF_KINDS,
   annotatableElements,
-  annotateElement,
-  categoryOf,
+  annotateElements,
+  elementEditShapeRefusals,
   documentationHolder,
-  poolOfProcess,
   parseBpmn,
   readAnnotations,
-  uniqueDefinitions,
-  validateAttributeValue,
   validateBpmnXml,
   type AnnotatableElement,
   type Annotations,
-  type AttributeDefinition,
-  type AttributeValue,
-  type RefKind,
-  type Refs,
   type Responsibility,
   type ValidateBpmnReport,
 } from '../bpmn/index.js';
@@ -121,8 +113,6 @@ export interface LilaTarget {
   readonly locale?: Locale | undefined;
 }
 
-const RACI_TYPES = ['R', 'A', 'C', 'I'] as const;
-
 /** `annotatableElements` and `readAnnotations`, with bpmn-moddle's content loss in the caller's language. */
 export async function readElements(
   xml: string,
@@ -136,16 +126,7 @@ export async function readElements(
   }
 }
 
-/** `lila:attributeDefinition` of the whole model, each id once (the first one wins, as everywhere). */
-function definitionsOf(annotations: Readonly<Record<string, Annotations>>): AttributeDefinition[] {
-  return uniqueDefinitions(Object.values(annotations).flatMap((a) => a.attributeDefinitions ?? []));
-}
-
-/** `id (name)` of every definition, for an error that has to list them. */
-export function definitionList(definitions: readonly AttributeDefinition[], locale: Locale): string {
-  if (definitions.length === 0) return agentToolMessages(locale).none();
-  return definitions.map((d) => (d.name === '' || d.name === d.id ? d.id : `${d.id} (${d.name})`)).join(', ');
-}
+export { definitionList } from '../bpmn/index.js';
 
 /** `document` with `slug`'s model replaced by `xml`, its revision one up (as the app's save does). */
 export function withModelXml(document: ProjectDocument, slug: string, xml: string): ProjectDocument {
@@ -192,133 +173,48 @@ export interface AnnotateResult {
   readonly after: Annotations;
 }
 
-/** The checks that need no model: RACI types, roles, reference kinds. Throws the first problem. */
-function checkAnnotationShape(request: AnnotateRequest, locale: Locale): void {
-  const T = agentToolMessages(locale);
-  const { documentation, responsibilities, refs, attributes } = request;
-  if (documentation === undefined && responsibilities === undefined && refs === undefined && attributes === undefined) {
-    throw new Error(T.nothingToAnnotate());
-  }
-  for (const { type, roleRef } of responsibilities ?? []) {
-    if (!(RACI_TYPES as readonly string[]).includes(type)) throw new Error(T.raciType(type));
-    if (typeof roleRef !== 'string' || roleRef.trim() === '') throw new Error(T.emptyRoleRef());
-  }
-  for (const [kind, list] of Object.entries(refs ?? {})) {
-    if (!(REF_KINDS as readonly string[]).includes(kind)) throw new Error(T.unknownRefKind(kind, REF_KINDS.join(', ')));
-    if (list.some((ref) => typeof ref !== 'string' || ref.trim() === '')) throw new Error(T.emptyRef(kind));
-  }
-}
-
 /**
- * The element's attribute values after `changes`: a value given replaces that attribute's values in
- * place (`''` drops them), a new one goes last, and the rest stay as they were. Every value is
- * checked against its definition (`validateAttributeValue`) and the element's type.
+ * Annotates one element of one process of a `.lila` (#99); see `AnnotateRequest` for what each field
+ * does. The edit goes through `annotateElements` (#804), the path the element table uses; the
+ * first of its refusals is thrown.
  */
-function mergedAttributes(
-  request: AnnotateRequest & { readonly attributes: Readonly<Record<string, string>> },
-  element: AnnotatableElement,
-  current: readonly AttributeValue[],
-  definitions: readonly AttributeDefinition[],
-  locale: Locale,
-): AttributeValue[] {
-  const T = agentToolMessages(locale);
-  const category = categoryOf(element.type);
-  const given = new Map<string, string>();
-  for (const [key, value] of Object.entries(request.attributes)) {
-    let definition = definitions.find((d) => d.id === key);
-    if (definition === undefined) {
-      // By name: the exact spelling first, else regardless of case and outer spaces, as
-      // define_attribute tells names apart (#645). The definition keeps its own spelling.
-      const exact = definitions.filter((d) => d.name === key);
-      const folded = key.trim().toLowerCase();
-      const named = exact.length > 0 ? exact : definitions.filter((d) => d.name.trim().toLowerCase() === folded);
-      if (named.length > 1) throw new Error(T.ambiguousAttribute(key, named.map((d) => d.id).join(', ')));
-      definition = named[0];
-    }
-    if (definition === undefined) throw new Error(T.unknownAttribute(key, definitionList(definitions, locale)));
-    const label = definition.name || definition.id;
-    if (definition.appliesTo !== category) {
-      throw new Error(T.attributeNotApplicable(label, definition.appliesTo, request.elementId, category ?? ''));
-    }
-    const problem = validateAttributeValue(definition, value);
-    if (problem === 'number') throw new Error(T.attributeNumber(label, value));
-    if (problem === 'date') throw new Error(T.attributeDate(label, value));
-    if (problem === 'option') throw new Error(T.attributeOption(label, value, (definition.options ?? []).join(', ') || T.none()));
-    given.set(definition.id, value);
-  }
-  const out: AttributeValue[] = [];
-  const placed = new Set<string>();
-  for (const attribute of current) {
-    if (!given.has(attribute.ref)) {
-      out.push(attribute);
-    } else if (!placed.has(attribute.ref)) {
-      placed.add(attribute.ref);
-      if (given.get(attribute.ref) !== '') out.push({ ref: attribute.ref, value: given.get(attribute.ref)! });
-    }
-  }
-  for (const [ref, value] of given) if (!placed.has(ref) && value !== '') out.push({ ref, value });
-  return out;
-}
-
-/** Annotates one element of one process of a `.lila` (#99); see `AnnotateRequest` for what each field does. */
 export async function annotateLilaElement(request: AnnotateRequest): Promise<AnnotateResult> {
   const locale = request.locale ?? 'en';
   const T = agentToolMessages(locale);
-  checkAnnotationShape(request, locale);
+  const { elementId: id, documentation, responsibilities, refs, attributes } = request;
+  if (documentation === undefined && responsibilities === undefined && refs === undefined && attributes === undefined) {
+    throw new Error(T.nothingToAnnotate());
+  }
+  // Checked before the file is opened, and with no foreign RACI type carried through: as before #804.
+  const [shape] = elementEditShapeRefusals(request, { locale });
+  if (shape !== undefined) throw new Error(shape.detail);
   const lila = await openLilaProcess(request.file, { process: request.process, locale });
   const xml = lila.process.model.xml;
   const { elements, annotations } = await readElements(xml, locale);
-  const id = request.elementId;
   if (!Object.hasOwn(elements, id)) throw new Error(T.unknownElement(id, lila.process.slug, lila.file));
   // Write where the app reads (`annotation-holders.ts`): a pool's description is its process's,
   // and a process inside a pool has its RACI and references on the pool.
-  const element = { id, ...elements[id]! };
-  const holder = documentationHolder(element);
-  if (element.type === 'bpmn:Process' && (request.responsibilities !== undefined || request.refs !== undefined)) {
-    const pool = poolOfProcess(id, Object.entries(elements).map(([key, value]) => ({ id: key, ...value })));
-    if (pool !== undefined) throw new Error(T.processRaciOnPool(id, pool));
-  }
-  const own = (key: string): Annotations => (Object.hasOwn(annotations, key) ? annotations[key]! : {});
+  const holder = documentationHolder({ id, ...elements[id]! });
   /** The element as the app shows it: its own annotations, with the description of its holder. */
   const view = (all: Readonly<Record<string, Annotations>>): Annotations => {
     const { documentation: _own, ...rest } = Object.hasOwn(all, id) ? all[id]! : {};
-    const documentation = Object.hasOwn(all, holder) ? all[holder]!.documentation : undefined;
-    return { ...(documentation === undefined ? {} : { documentation }), ...rest };
+    const description = Object.hasOwn(all, holder) ? all[holder]!.documentation : undefined;
+    return { ...(description === undefined ? {} : { documentation: description }), ...rest };
   };
   const before = view(annotations);
 
-  const change: Annotations = {};
-  if (request.documentation !== undefined && holder === id) change.documentation = request.documentation;
-  if (request.responsibilities !== undefined) {
-    change.responsibilities = request.responsibilities.map(({ type, roleRef }) => ({ type, roleRef: roleRef.trim() }));
-  }
-  if (request.refs !== undefined) {
-    const refs: Refs = {};
-    for (const [kind, list] of Object.entries(request.refs)) refs[kind as RefKind] = list.map((ref) => ref.trim());
-    change.refs = refs;
-  }
-  if (request.attributes !== undefined) {
-    change.attributes = mergedAttributes(
-      { ...request, attributes: request.attributes },
-      elements[id]!,
-      own(id).attributes ?? [],
-      definitionsOf(annotations),
-      locale,
-    );
-  }
-
-  let next = xml;
+  let result;
   try {
-    if (Object.keys(change).length > 0) next = await annotateElement(next, id, change);
-    if (request.documentation !== undefined && holder !== id) {
-      next = await annotateElement(next, holder, { documentation: request.documentation });
-    }
+    result = await annotateElements(xml, [{ elementId: id, documentation, responsibilities, refs, attributes }], { locale });
   } catch (error) {
     if (error instanceof AnnotationContentLossError) throw new Error(T.contentLoss(describeContentLoss(error.issues, messages(locale).cli)));
     throw error;
   }
+  const [refusal] = result.refusals;
+  if (refusal !== undefined) throw new Error(refusal.detail);
+  const next = result.xml;
   const after = view(await readAnnotations(next));
-  const changed = JSON.stringify(after) !== JSON.stringify(before);
+  const changed = result.changed.length > 0;
   const dryRun = request.dryRun === true;
   const written = changed && !dryRun ? await writeLilaProject(lila, withModelXml(lila.document, lila.process.slug, next), locale) : null;
   return {
