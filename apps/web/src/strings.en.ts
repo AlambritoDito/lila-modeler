@@ -2445,6 +2445,17 @@ export const en = {
     enNingunMapa: 'Not on any map',
   },
   /** The tables view (#824): the catalog as one table per type and the elements of the processes, read-only. */
+  /** #807: the tables as keyboard grids: why a cell cannot be edited, and what the live region says. */
+  tabla: {
+    identidad: 'Identity: never edited',
+    mostradoDe: (campo: string): string => `Shown from ${campo}`,
+    adjuntoEnPanel: 'Set in the catalog panel',
+    atributosEnPanel: 'Edited in the catalog panel',
+    delDiagrama: 'Shown from the diagram',
+    abrirParaEditar: (proceso: string): string => `Open ${proceso} to edit it`,
+    noAplica: 'Does not apply to this row',
+    guardado: (columna: string, fila: string): string => `Saved: ${columna} of ${fila}`,
+  },
   tablas: {
     abrir: 'Tables…',
     titulo: 'Tables',

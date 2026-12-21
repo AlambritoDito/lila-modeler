@@ -3403,6 +3403,13 @@ p.catalogo-detalle { padding: calc(20px * var(--espacio, 1)) 24px; }
 .tabla-datos-tabla td:focus-visible, .tabla-datos-tabla tbody th:focus-visible { outline: 2px solid var(--accent-tertiary); outline-offset: -2px; }
 .tabla-datos-tabla .no-aplica { background: var(--bg-hover); color: var(--fg-disabled); }
 .tabla-datos-tabla .no-en-catalogo { color: var(--status-warning); }
+.tabla-datos-tabla .solo-lectura { color: var(--fg-muted); }
+.tabla-datos-tabla .editando { overflow: visible; padding: 0; position: relative; }
+.tabla-editor { background: var(--bg-elevated); border: none; border-radius: 0; box-sizing: border-box; color: var(--fg-primary); font: inherit; height: 100%; margin: 0; min-width: 12rem; outline: 2px solid var(--fg-primary); outline-offset: -2px; padding: 0 6px; width: 100%; }
+textarea.tabla-editor { height: 6em; position: absolute; left: 0; resize: none; top: 0; z-index: 2; }
+.tabla-datos-tabla [aria-busy='true'] .tabla-editor { color: var(--fg-muted); cursor: progress; }
+.tabla-rechazo { background: var(--bg-elevated); border: 1px solid var(--border-strong); color: var(--fg-primary); left: 0; padding: 2px 6px; position: absolute; top: 100%; white-space: normal; width: max-content; max-width: 22rem; z-index: 3; }
+.tabla-anuncio { clip: rect(0 0 0 0); height: 1px; margin: 0; overflow: hidden; position: absolute; white-space: nowrap; width: 1px; }
 .tabla-datos-tabla .tabla-relleno td { border: none; height: auto; padding: 0; }
 .tabla-orden { background: none; border: none; color: var(--fg-primary); cursor: pointer; font: inherit; font-weight: 600; height: 100%; padding: 0 8px; text-align: inherit; white-space: nowrap; width: 100%; }
 .tabla-orden:focus-visible { outline: 2px solid var(--accent-tertiary); outline-offset: -2px; }

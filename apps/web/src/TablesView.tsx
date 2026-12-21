@@ -19,7 +19,7 @@ import {
   type CatalogTable, type ElementRow, type PlannedRow, type ProjectDocument, type RepositoryElementTable, type TableExportReport,
 } from '@lila-modeler/engine/project';
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
-import { DataTable, type DataCell, type DataColumn, type DataTableView } from './DataTable';
+import { DataTable, type CommitResult, type DataCell, type DataColumn, type DataTableView } from './DataTable';
 import { ImportarCatalogo, type ResultadoImportacion } from './ImportarCatalogo';
 import { strings, useStrings } from './i18n';
 import type { AlcanceRaci } from './RaciView';
@@ -52,6 +52,13 @@ interface Props {
   onLeerComoTexto?: (() => void) | undefined;
   /** #825: applies a catalog import planned against `planeado` as one catalog change; the view reads the catalog again after it. */
   onImportar?: ((planeado: ProjectDocument, filas: readonly PlannedRow[]) => Promise<ResultadoImportacion>) | undefined;
+  /**
+   * #807: the columns edit mode can enter, per table (a catalog type, or `elements`); none by
+   * default. A cell with a read-only reason stays read-only whatever this says.
+   */
+  editable?: ((tabla: string, columna: string) => boolean) | undefined;
+  /** #807: writes an edited cell of table `tabla`; wired by the issues that make columns editable. */
+  onCommit?: ((tabla: string, rowKey: string, columnKey: string, text: string) => Promise<CommitResult>) | undefined;
   onCerrar: () => void;
 }
 
@@ -63,6 +70,11 @@ function etiqueta(S: ReturnType<typeof useStrings>, key: string): string {
   const C = S.tablas.encabezados;
   return Object.hasOwn(C, key) ? C[key as keyof typeof C] : key;
 }
+
+/** The element columns the diagram owns (#807): shown, never edited in the table. */
+const DEL_DIAGRAMA = new Set(['process', 'id', 'type', 'lane', 'subprocess', 'calls', 'next']);
+/** The multi-line columns (#807): edited in a textarea. */
+const MULTILINEA = new Set(['description', 'documentation']);
 
 /** Entries a report names before «and N more». */
 const EN_INFORME = 5;
@@ -97,7 +109,7 @@ function textoInforme(
   return partes.length === 0 ? null : partes.join(' ');
 }
 
-export function TablesView({ leer, mostrarIds, avisoDeTipo: aviso = avisoDeTipo, onExportar, onAbrirObjeto, onIr, onLeerComoTexto, onImportar, onCerrar }: Props): React.JSX.Element {
+export function TablesView({ leer, mostrarIds, avisoDeTipo: aviso = avisoDeTipo, onExportar, onAbrirObjeto, onIr, onLeerComoTexto, onImportar, editable, onCommit, onCerrar }: Props): React.JSX.Element {
   const S = useStrings();
   const T = S.tablas;
   const dialogo = useRef<HTMLDialogElement>(null);
@@ -263,6 +275,7 @@ export function TablesView({ leer, mostrarIds, avisoDeTipo: aviso = avisoDeTipo,
       .filter((key) => mostrarIds || !esId(key))
       .map((key): DataColumn => ({
         key, label: etiqueta(S, key), kind: kind(key), defaultVisible: true,
+        ...(MULTILINEA.has(key) ? { multiline: true } : {}),
         ...(kind(key) === 'revision' || kind(key) === 'attachmentSize' || kind(key) === 'number' ? { align: 'end' as const } : {}),
       }));
     return { columnas, indice: new Map(catalogo.columns.map((key, i) => [key, i] as const)) };
@@ -279,7 +292,7 @@ export function TablesView({ leer, mostrarIds, avisoDeTipo: aviso = avisoDeTipo,
     const kind = (key: string): string => (key === 'id' ? 'id' : referencias.has(key) ? 'reference' : key.endsWith('.name') && referencias.has(key.slice(0, -5)) ? 'companion' : 'text');
     const columnas = keys
       .filter((key) => mostrarIds || (kind(key) !== 'id' && kind(key) !== 'reference'))
-      .map((key): DataColumn => ({ key, label: etiqueta(S, key), kind: kind(key), defaultVisible: true }));
+      .map((key): DataColumn => ({ key, label: etiqueta(S, key), kind: kind(key), defaultVisible: true, ...(MULTILINEA.has(key) ? { multiline: true } : {}) }));
     return { columnas, indice: new Map(keys.map((key, i) => [key, i] as const)) };
   }, [elementos, mostrarIds, S]);
   const filasElementos = useMemo(() => {
@@ -293,6 +306,21 @@ export function TablesView({ leer, mostrarIds, avisoDeTipo: aviso = avisoDeTipo,
   }, [columnasElementos]);
 
   const nota = pestana !== ELEMENTOS ? aviso(pestana) : null;
+
+  /** #807: why a catalog cell is not edited in the table (RM-03 § 2.6, RM-04). */
+  const razonCatalogo = (column: DataColumn): string | null => {
+    const key = column.key;
+    if (key === 'id' || key === 'revision') return S.tabla.identidad;
+    if (column.kind === 'companion') return S.tabla.mostradoDe(key.slice(0, -'.name'.length));
+    if (column.kind === 'attachmentName' || column.kind === 'attachmentSize') return S.tabla.adjuntoEnPanel;
+    if (key === 'attributes') return S.tabla.atributosEnPanel;
+    return null;
+  };
+  /** #807: only the canvas process is edited here (its ⌘Z is the canvas's); the diagram's own columns never are. */
+  const razonElemento = (fila: FilaElemento, column: DataColumn): string | null => {
+    if (leido !== null && fila.row.process !== leido.enLienzo) return S.tabla.abrirParaEditar(nombresProceso.get(fila.row.process) ?? fila.row.process);
+    return DEL_DIAGRAMA.has(column.key) ? S.tabla.delDiagrama : null;
+  };
 
   return (
     <dialog
@@ -337,6 +365,9 @@ export function TablesView({ leer, mostrarIds, avisoDeTipo: aviso = avisoDeTipo,
           rowKey={(row) => `${catalogo.type}/${String(valorCatalogo(row, 'id'))}`}
           cellValue={valorCatalogo}
           rowHeader="name"
+          readOnlyReason={(_row, column) => razonCatalogo(column)}
+          editable={(_row, column) => editable?.(catalogo.type, column.key) === true && razonCatalogo(column) === null}
+          onCommit={onCommit === undefined ? undefined : (rowKey, columnKey, text) => onCommit(catalogo.type, rowKey, columnKey, text)}
           renderCell={(row, column) => {
             const valor = valorCatalogo(row, column.key);
             if (column.kind !== 'companion' || typeof valor !== 'string') return valor === null ? '' : String(valor);
@@ -377,6 +408,9 @@ export function TablesView({ leer, mostrarIds, avisoDeTipo: aviso = avisoDeTipo,
             cellValue={valorElemento}
             rowHeader="name"
             inapplicable={(fila, column) => column.key === 'calls' && fila.row.type !== 'callActivity'}
+            readOnlyReason={razonElemento}
+            editable={(fila, column) => editable?.(ELEMENTOS, column.key) === true && razonElemento(fila, column) === null}
+            onCommit={onCommit === undefined ? undefined : (rowKey, columnKey, text) => onCommit(ELEMENTOS, rowKey, columnKey, text)}
             renderCell={(fila, column) => {
               if (column.kind === 'companion') {
                 const ref = column.key.slice(0, -'.name'.length);

@@ -2357,6 +2357,17 @@ export const es: Strings = {
     enMapas: 'En mapas',
     enNingunMapa: 'No está en ningún mapa',
   },
+  /** #807: the tables as keyboard grids: why a cell cannot be edited, and what the live region says. */
+  tabla: {
+    identidad: 'Identidad: nunca se edita',
+    mostradoDe: (campo: string): string => `Se muestra desde ${campo}`,
+    adjuntoEnPanel: 'Se fija en el panel del catálogo',
+    atributosEnPanel: 'Se edita en el panel del catálogo',
+    delDiagrama: 'Se muestra desde el diagrama',
+    abrirParaEditar: (proceso: string): string => `Abre ${proceso} para editarlo`,
+    noAplica: 'No aplica a esta fila',
+    guardado: (columna: string, fila: string): string => `Guardado: ${columna} de ${fila}`,
+  },
   tablas: {
     abrir: 'Tablas…',
     titulo: 'Tablas',
