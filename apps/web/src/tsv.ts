@@ -15,14 +15,19 @@ export function tsvCell(value: TsvValue): string {
   return /[\t\r\n"]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
 }
 
-/** A block of cells: one line per row, joined by `\n` with no final line break, cells by a tab. */
+/**
+ * A block of cells: cells joined by a tab, every row ended by `\n`, as Excel ends every copied row.
+ * `parseTsv` drops exactly that last line break, so a block whose last row or last cell is empty, an
+ * empty cell alone (`\n`) and an all-empty block read back as the same rectangle.
+ */
 export function toTsv(rows: readonly (readonly TsvValue[])[]): string {
-  return rows.map((row) => row.map(tsvCell).join('\t')).join('\n');
+  return rows.map((row) => `${row.map(tsvCell).join('\t')}\n`).join('');
 }
 
 /**
  * The cells of a pasted text. Lines end in `\r\n`, `\n` or `\r`; one line break at the very end is
- * ignored (Excel ends every copy with one). A field that starts with `"` and whose closing quote is
+ * the last row's end (Excel and `toTsv` end every row with one), so it is dropped: a text that is
+ * only a line break is one empty cell, `a\n\n` is `a` over an empty cell. A field that starts with `"` and whose closing quote is
  * followed by a tab, a line break or the end is quoted: tabs and line breaks inside it are its own,
  * `""` is a quote. Any other field is taken as it is, quotes included. Rows may have different
  * lengths (no cell is made up for a short row). Each cell then loses one formula `'` (`csvUnprefix`).

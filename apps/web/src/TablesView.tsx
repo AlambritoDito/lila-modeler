@@ -679,7 +679,7 @@ export function TablesView({
         }
       }
       const malo = modo === 'paste' ? caracterNoXml(texto) : null;
-      if (malo !== null) { rechazos.push({ row: c.rowKey, column: c.column.key, motivo: S.tabla.motivo.control(malo) }); continue; }
+      if (malo !== null) { rechazos.push({ row: c.rowKey, column: c.column.key, motivo: S.tabla.lote.controlCatalogo(malo) }); continue; }
       // The reference and its name cell, both filled or cleared: the same field, once.
       const clave = `${id}\u0000${campo}`;
       if (vistas.has(clave)) continue;
@@ -754,6 +754,16 @@ export function TablesView({
         }
         const propios = celda.nombres && modo === 'all' && c.origen !== undefined && c.text === actualesLista(c.origen, c.column.key).map((a) => a.nombre).join('; ');
         if (c.origen !== undefined && (modo === 'fill' || propios)) texto = formatIdListCell(idsDeFila(c.origen, ref));
+        // QA of #811: the ids are compared as held, before #810's builder trims them. The same list is
+        // unchanged (not written, not refused, not counted); a new list with an id that has spaces around
+        // it is refused naming it, since writing it would trim it into another id.
+        const leida = celda.nombres && texto === c.text ? null : parseIdListCell(texto);
+        if (leida !== null && 'ids' in leida) {
+          const actuales = idsActuales(p.estado, celda);
+          if (leida.ids.length === actuales.length && leida.ids.every((id, i) => id === actuales[i])) continue;
+          const espaciado = leida.ids.find((id) => id !== id.trim() && id.trim() !== '');
+          if (espaciado !== undefined) { rechazos.push({ row: c.rowKey, column: c.column.key, motivo: S.tabla.lote.espacios(espaciado) }); continue; }
+        }
       }
       const hecha = edicionDeCelda(p.estado, celda, texto, catalogo);
       if ('rechazo' in hecha) { rechazos.push({ row: c.rowKey, column: c.column.key, motivo: rechazoElemento(hecha.rechazo) }); continue; }

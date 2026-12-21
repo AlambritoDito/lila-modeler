@@ -23,7 +23,7 @@
  * its reason; Clear leaves them alone and says how many. Refused cells are marked and listed under
  * the grid (`RechazosTabla`). The copy and paste listeners act only while the focus is in the grid.
  */
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { storageKey } from './channel';
 import { at, gridKey, gridShape, INITIAL_GRID, placeBlock, position, rectangle, selectedPositions, type GridSelection, type GridState } from './gridModel';
 import { useLocale, useStrings } from './i18n';
@@ -271,6 +271,8 @@ export function DataTable<Row>({
   const [rechazos, setRechazos] = useState<{ readonly mensaje: string; readonly celdas: readonly RechazoLote[] } | null>(null);
   /** #811: a bulk change is being written. */
   const ocupado = useRef(false);
+  /** #811: what the last bulk change did, shown under the grid as the live region says it (ignored names, read-only cells left). */
+  const [resultado, setResultado] = useState<string | null>(null);
   /** #811: where a drag started. */
   const arrastre = useRef<{ readonly row: number; readonly column: number } | null>(null);
   /** What the polite live region says: a reason, a refusal, or that a cell was saved. */
@@ -307,9 +309,11 @@ export function DataTable<Row>({
   const consulta = plegar(filtro.trim());
   // The row being edited stays shown while the filter changes (QA of #807): its typed text is never dropped by a filter.
   const fijada = edicion?.row;
+  /** #811: the rows a bulk change wrote stay shown, as an edited row does, until the filter changes. */
+  const [retenidas, setRetenidas] = useState<ReadonlySet<string>>(() => new Set());
   const filtradas = useMemo(
-    () => (consulta === '' ? rows : rows.filter((row, i) => plegadas[i]!.includes(consulta) || (fijada !== undefined && rowKey(row) === fijada))),
-    [rows, plegadas, consulta, fijada, rowKey],
+    () => (consulta === '' ? rows : rows.filter((row, i) => plegadas[i]!.includes(consulta) || (fijada !== undefined && rowKey(row) === fijada) || retenidas.has(rowKey(row)))),
+    [rows, plegadas, consulta, fijada, retenidas, rowKey],
   );
   const mostradas = useMemo(() => {
     if (orden === null) return filtradas;
@@ -342,8 +346,8 @@ export function DataTable<Row>({
   const desde = Math.max(0, Math.min(inicio, mostradas.length - 1) - MARGEN);
   const hasta = Math.min(mostradas.length, Math.max(inicio, 0) + cuantas + MARGEN);
   const enVentana = (f: number): boolean => f >= desde && f < hasta;
-  // The cell Tab enters the body on: the focused one, or the same column of the first row drawn.
-  const tabulable = { fila: enVentana(fila) ? fila : desde, col };
+  // The cell Tab enters the body on: the active one, whose row is always drawn (#811).
+  const tabulable = { fila, col };
 
   useLayoutEffect(() => {
     const m = marco.current;
@@ -449,6 +453,7 @@ export function DataTable<Row>({
     if (onCommit === undefined || e.texto === texto(cellValue(row, column.key))) { setAnuncioTexto(''); terminar(); return; }
     setEdicion({ ...e, ocupada: true, rechazo: null });
     setAviso(null);
+    setResultado(null);
     let resultado: CommitResult;
     try {
       resultado = await onCommit(e.row, e.column, e.texto, e.fila);
@@ -631,6 +636,10 @@ export function DataTable<Row>({
       const row = mostradas[o.f]!;
       const column = visibles[o.c]!;
       const clave = rowKey(row);
+      // An editable cell whose text is already the cell's is unchanged: not written, not refused, not
+      // counted (QA of #811: copy → paste back must be a no-op). Fill down and ⌘Enter carry the source
+      // row (`origen`), whose ids may differ under the same names: those are compared by `onLote`.
+      if (esEditable(row, column) && o.origen === undefined && o.text === texto(cellValue(row, column.key))) continue;
       if (esEditable(row, column)) {
         celdas.push({ row, rowKey: clave, column, text: o.text, ...(o.origen === undefined ? {} : { origen: o.origen }) });
       } else if (modo === 'clear') {
@@ -640,9 +649,11 @@ export function DataTable<Row>({
       }
     }
     let resultado: ResultadoLote = { escritas: 0, ignoradas: 0 };
+    setResultado(null);
     if (celdas.length > 0) {
       ocupado.current = true;
       armarSeguir();
+      if (consulta !== '') setRetenidas(new Set([...retenidas, ...celdas.map((x) => x.rowKey)]));
       try {
         resultado = await onLote({ modo, celdas }, propios.length > 0);
       } catch (error) {
@@ -672,7 +683,7 @@ export function DataTable<Row>({
     if ('escritas' in resultado && resultado.escritas > 0) partes.push(R.lote.guardadas(resultado.escritas));
     if ('ignoradas' in resultado && resultado.ignoradas > 0) partes.push(R.lote.companeras(resultado.ignoradas));
     if (intactas > 0) partes.push(R.lote.intactas(intactas));
-    if (partes.length > 0) setAnuncio(partes.join(' '));
+    if (partes.length > 0) { setAnuncio(partes.join(' ')); setResultado(partes.join(' ')); }
     return true;
   }
   /** #811: a refused cell as the list says it: «row · column: reason». */
@@ -743,6 +754,7 @@ export function DataTable<Row>({
     if (!filas.includes(f)) filas.push(f);
     setEdicion({ ...e, ocupada: true, rechazo: null });
     setAviso(null);
+    setResultado(null);
     const hecho = await lote('all', filas.map((x) => ({ f: x, c, text: e.texto, origen: e.fila })));
     if (!vivo.current) return;
     if (hecho) { setEdicion(null); ir(at(formaActual.current, formaActual.current.rowIndex.get(e.row) ?? f, c)); return; }
@@ -840,8 +852,14 @@ export function DataTable<Row>({
     el.focus();
     el.setSelectionRange(el.value.length, el.value.length);
   };
-  const antes = desde * alto;
-  const despues = (mostradas.length - hasta) * alto;
+  // The window's rows, and the active cell's row wherever it is (QA of #811): it keeps the focus while a
+  // selection is extended or a write moves it out of view. Each gap before a row is one spacer row.
+  const dibujadas = Array.from({ length: Math.max(0, hasta - desde) }, (_, i) => desde + i);
+  if (fila < mostradas.length && !enVentana(fila)) {
+    if (fila < desde) dibujadas.unshift(fila);
+    else dibujadas.push(fila);
+  }
+  const despues = (mostradas.length - (dibujadas.length === 0 ? 0 : dibujadas.at(-1)! + 1)) * alto;
 
   return (
     <div className="tabla-datos">
@@ -851,7 +869,7 @@ export function DataTable<Row>({
           aria-label={T.filtrar}
           placeholder={T.pistaFiltrar}
           value={filtro}
-          onChange={(e) => { setFiltro(e.target.value); setInicio(0); if (marco.current) marco.current.scrollTop = 0; }}
+          onChange={(e) => { setFiltro(e.target.value); setRetenidas(new Set()); setInicio(0); if (marco.current) marco.current.scrollTop = 0; }}
         />
         <details className="tabla-columnas">
           <summary>{T.columnas}</summary>
@@ -897,11 +915,13 @@ export function DataTable<Row>({
               </tr>
             </thead>
             <tbody onKeyDown={tecla}>
-              {antes > 0 && <tr className="tabla-relleno" aria-hidden="true" style={{ height: antes }}><td colSpan={visibles.length} /></tr>}
-              {mostradas.slice(desde, hasta).map((row, i) => {
-                const f = desde + i;
+              {dibujadas.map((f, i) => {
+                const row = mostradas[f]!;
+                const hueco = (f - (i === 0 ? 0 : dibujadas[i - 1]! + 1)) * alto;
                 return (
-                  <tr key={rowKey(row)} data-fila={f} aria-rowindex={f + 2}>
+                  <Fragment key={rowKey(row)}>
+                  {hueco > 0 && <tr className="tabla-relleno" aria-hidden="true" style={{ height: hueco }}><td colSpan={visibles.length} /></tr>}
+                  <tr data-fila={f} aria-rowindex={f + 2}>
                     {visibles.map((c, j) => {
                       const Celda = c.key === rowHeader ? 'th' : 'td';
                       const valor = texto(cellValue(row, c.key));
@@ -968,8 +988,16 @@ export function DataTable<Row>({
                               else if (e.shiftKey) setSeleccion(rectangle(forma, { row: fila, column: 0 }, { row: f, column: ultima }));
                               else {
                                 const filas = new Set(seleccion !== null && seleccion.columns.size === visibles.length ? seleccion.rows : [forma.rows[fila]!]);
-                                if (filas.has(forma.rows[f]!) && filas.size > 1) filas.delete(forma.rows[f]!);
-                                else filas.add(forma.rows[f]!);
+                                if (filas.has(forma.rows[f]!) && filas.size > 1) {
+                                  // A row toggled off takes the active cell with it to the nearest row still selected (QA of #811: ⌘Enter wrote it).
+                                  filas.delete(forma.rows[f]!);
+                                  const quedan = [...filas].map((k) => forma.rowIndex.get(k)!).sort((a, b) => a - b);
+                                  const otra = quedan.find((x) => x > f) ?? quedan.at(-1)!;
+                                  setSeleccion({ end: { row: forma.rows[otra]!, column: forma.columns[j]! }, rows: filas, columns: new Set(forma.columns) });
+                                  ir(at(forma, otra, j));
+                                  return;
+                                }
+                                filas.add(forma.rows[f]!);
                                 setSeleccion({ end: { row: forma.rows[f]!, column: forma.columns[j]! }, rows: filas, columns: new Set(forma.columns) });
                                 setGrid(at(forma, f, j));
                                 e.currentTarget.focus();
@@ -1008,6 +1036,7 @@ export function DataTable<Row>({
                       );
                     })}
                   </tr>
+                  </Fragment>
                 );
               })}
               {despues > 0 && <tr className="tabla-relleno" aria-hidden="true" style={{ height: despues }}><td colSpan={visibles.length} /></tr>}
@@ -1029,6 +1058,7 @@ export function DataTable<Row>({
         }))}
         onCerrar={() => { setRechazos(null); ir(grid); }}
       />}
+      {resultado !== null && rechazos === null && <p className="catalogo-aviso tabla-resultado">{resultado}</p>}
       <p className="tabla-anuncio" role="status" aria-live="polite">{anuncio}</p>
     </div>
   );

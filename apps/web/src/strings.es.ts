@@ -2415,6 +2415,10 @@ export const es: Strings = {
       guardadas: (n: number): string => `Guardado: ${n === 1 ? '1 celda' : `${n} celdas`}.`,
       companeras: (n: number): string => `${n === 1 ? 'Se ignoró 1 celda de nombre' : `Se ignoraron ${n} celdas de nombre`}: pega los ids en la columna de id.`,
       intactas: (n: number): string => `${n === 1 ? '1 celda de solo lectura quedó' : `${n} celdas de solo lectura quedaron`} como estaba${n === 1 ? '' : 'n'}.`,
+      /** Una celda de catálogo pegada con un carácter de control (las celdas del catálogo son texto JSON, no BPMN). */
+      controlCatalogo: (codigo: string): string => `El texto tiene un carácter de control (${codigo}): quítalo.`,
+      /** Un id guardado con espacios alrededor, copiado al rellenar o con ⌘Enter: al escribirlo se recortaría, así que se rechaza. */
+      espacios: (id: string): string => `El id ${JSON.stringify(id)} tiene espacios alrededor: solo puede quedarse en la fila que lo tiene.`,
       verLista: 'No se guardó: mira las celdas rechazadas bajo la tabla.',
       unaLinea: 'No se pegó: esta celda admite una sola línea. Pulsa Esc y pega sobre la celda para llenar varias.',
       noAplicado: 'No se escribió nada: el cambio se rechazó o el catálogo cambió mientras tanto.',

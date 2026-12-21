@@ -312,6 +312,68 @@ describe('bulk edits in a catalog tab: one applyCatalogEdits call, one undo entr
     await esperar(() => { expect(document.activeElement).toBe(celda('Auditor', H.name)); });
   });
 
+  it('QA of #811 (3): a selection extended past the drawn rows keeps the focus on its anchor; ⌘C, ⌘D and Delete act on all of it', async () => {
+    const base = hotelTables();
+    const extra: CatalogObject[] = Array.from({ length: 120 }, (_, i) => ({ type: 'role', id: `role-q${String(i).padStart(11, '0')}`, name: `Role ${String(i).padStart(3, '0')}`, revision: 1 }));
+    const m = await montar({ ...base, catalog: [...base.catalog!, ...extra] });
+    await pestana('Roles');
+    const ancla = filas()[0]!.querySelector('th')!.textContent!;
+    await enfocar(celda(ancla, H.description));
+    const anclaCelda = document.activeElement;
+    for (let i = 0; i < 3; i += 1) await tecla(document.activeElement!, 'PageDown', { shiftKey: true });
+    expect(document.activeElement).toBe(anclaCelda);
+    await tecla(document.activeElement!, 'End', { shiftKey: true, metaKey: true });
+    expect(document.activeElement).toBe(anclaCelda);
+    // Shift+⌘End reaches the last cell (the columns to its right too): the column alone again, by pages.
+    await enfocar(anclaCelda as HTMLElement);
+    for (let i = 0; i < 3; i += 1) await tecla(document.activeElement!, 'PageDown', { shiftKey: true });
+    expect(document.activeElement).toBe(anclaCelda);
+    expect((await copiar()).split('\n')).toHaveLength(124 + 1);
+    // One value fills the whole selection, Delete clears it: one write each.
+    await pegar('Bulk');
+    expect(m.estado.doc.catalog!.filter((o) => o.type === 'role' && o.description === 'Bulk')).toHaveLength(124);
+    expect(document.activeElement).toBe(anclaCelda);
+    await tecla(document.activeElement!, 'Delete');
+    expect(m.estado.doc.catalog!.filter((o) => o.type === 'role' && o.description !== undefined)).toHaveLength(0);
+    expect(m.estado.escrituras).toBe(2);
+  });
+
+  it('QA of #811: a bulk write that makes its rows leave the filter keeps them shown and focused, as a single edit does; ⌘Z undoes it', async () => {
+    const m = await montar(hotelTables());
+    await pestana('Systems');
+    const filtro = dialogo().querySelector<HTMLInputElement>('input[type="search"]')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(filtro, 'property');
+      filtro.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(filas().map((tr) => tr.querySelector('th')!.textContent)).toEqual(['Property management system']);
+    await enfocar(celda('Property management system', H.name));
+    await pegar('Hotel system');
+    expect(objeto(m.estado.doc, 'system', PMS).name).toBe('Hotel system');
+    expect(filas().map((tr) => tr.querySelector('th')!.textContent)).toEqual(['Hotel system']);
+    expect(document.activeElement).toBe(celda('Hotel system', H.name));
+    // The visible sentence, not only the live region.
+    expect(dialogo().querySelector('.tabla-resultado')!.textContent).toBe(T.tabla.lote.guardadas(1));
+    await deshacer();
+    expect(objeto(m.estado.doc, 'system', PMS).name).toBe('Property management system');
+  });
+
+  it('QA of #811: ⌘-click toggling a row off moves the active cell to a row still selected, so ⌘Enter does not write the removed row', async () => {
+    const m = await montar(hotelTables());
+    await pestana('Systems');
+    await enfocar(celda('Property management system', H.name));
+    const cmdClick = async (c: HTMLElement): Promise<void> => { await act(async () => { c.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, metaKey: true, button: 0 })); }); };
+    await cmdClick(celda('Key card encoder', H.name));
+    expect(document.activeElement).toBe(celda('Key card encoder', H.name));
+    await cmdClick(celda('Key card encoder', H.name));
+    expect(document.activeElement).toBe(celda('Property management system', H.name));
+    await tecla(document.activeElement!, 'F2');
+    await escribir(editor()!, 'Hotel system');
+    await tecla(editor()!, 'Enter', { ctrlKey: true });
+    expect(objeto(m.estado.doc, 'system', PMS).name).toBe('Hotel system');
+    expect(objeto(m.estado.doc, 'system', KEY_ENCODER).name).toBe('Key card encoder');
+  });
+
   it('refused paste: a bad URL writes nothing, lists exactly that cell and marks it; Esc dismisses the list; the fixed text applies', async () => {
     const m = await montar(hotelTables());
     await pestana('Systems');
@@ -360,7 +422,7 @@ describe('bulk edits in a catalog tab: one applyCatalogEdits call, one undo entr
     const todo = await tecla(id, 'a', { metaKey: true });
     expect(todo.defaultPrevented).toBe(true);
     const texto = await copiar();
-    expect(texto).toBe(`constructor\tKey card encoder\t\t1\t${GHOST_ROLE}\t[${GHOST_ROLE}]\t\t\n${PMS}\tProperty management system\t\t3\t${RECEPTIONIST}\tReceptionist\thttps://pms.example.test/\t`);
+    expect(texto).toBe(`constructor\tKey card encoder\t\t1\t${GHOST_ROLE}\t[${GHOST_ROLE}]\t\t\n${PMS}\tProperty management system\t\t3\t${RECEPTIONIST}\tReceptionist\thttps://pms.example.test/\t\n`);
     await enfocar(celda('Key card encoder', H.id));
     await pegar(texto);
     expect(m.estado.escrituras).toBe(0);
@@ -392,14 +454,14 @@ describe('bulk edits in a catalog tab: one applyCatalogEdits call, one undo entr
     }
     await seleccionar(celda('Invoice template', H.description), celda('Invoice template', H.attributes));
     const t = await copiar();
-    expect(t).toBe('"\'=HYPERLINK(""https://x.test"")"\t"[{""name"":""Retention"",""value"":""-7 years""},{""name"":""Format"",""value"":""A4; landscape""}]"');
+    expect(t).toBe('"\'=HYPERLINK(""https://x.test"")"\t"[{""name"":""Retention"",""value"":""-7 years""},{""name"":""Format"",""value"":""A4; landscape""}]"\n');
     await pegar(t);
     expect(m.estado.escrituras).toBe(0);
     expect(lista()).toEqual([]);
     await pestana('Units');
     await enfocar(celda('Finance', H.description));
     const u = await copiar();
-    expect(u).toBe("'@finance; back office");
+    expect(u).toBe("'@finance; back office\n");
     await pegar(u);
     expect(m.estado.escrituras).toBe(0);
     expect(objeto(m.estado.doc, 'unit', FINANCE).description).toBe('@finance; back office');
@@ -452,7 +514,7 @@ describe('bulk edits in a catalog tab: one applyCatalogEdits call, one undo entr
     await enfocar(celda('Key card encoder', H.description));
     await pegar('ok\nbad\u0001');
     expect(m.estado.escrituras).toBe(0);
-    expect(lista()).toEqual([`Property management system · ${H.description}: ${T.tabla.motivo.control('U+0001')}`]);
+    expect(lista()).toEqual([`Property management system · ${H.description}: ${T.tabla.lote.controlCatalogo('U+0001')}`]);
   });
 
   it('clear on a selection holding a catalog name is refused, nothing written; without it the fields become absent', async () => {
@@ -535,13 +597,13 @@ describe('bulk edits in Elements: one escritor.lote, one ⌘Z (#811)', () => {
     await elementos();
     await seleccionar(celda('Greet guest', H.systemRef), celda('Take payment', H['documentRef.name']));
     const t = await copiar();
-    expect(t).toBe(`\t\t\t\n${PMS}\tProperty management system\t\t\n${KEY_ENCODER}; ${PMS}\tKey card encoder; Property management system\t${GHOST_DOC}\t[${GHOST_DOC}]`);
+    expect(t).toBe(`\t\t\t\n${PMS}\tProperty management system\t\t\n${KEY_ENCODER}; ${PMS}\tKey card encoder; Property management system\t${GHOST_DOC}\t[${GHOST_DOC}]\n`);
     await pegar(t);
     expect(pasos(m.pila)).toBe(0);
     expect(m.estado.revision).toBe(0);
     expect(lista()).toEqual([]);
     await seleccionar(celda('Greet guest', H.R), celda('Take payment', H.R));
-    expect(await copiar()).toBe(`${RECEPTIONIST}\n${RECEPTIONIST}\n${BILLING_CLERK}`);
+    expect(await copiar()).toBe(`${RECEPTIONIST}\n${RECEPTIONIST}\n${BILLING_CLERK}\n`);
   });
 
   it('copy one row onto another: Verify booking’s four cells onto Greet guest; one ⌘Z; no ignored-cell note', async () => {
@@ -711,6 +773,61 @@ describe('bulk edits in Elements: one escritor.lote, one ⌘Z (#811)', () => {
     await esperar(() => { expect(orden()).toContain('Greet guest'); });
     expect(await nombres()).toEqual(antes);
   }, 20000);
+
+  it('QA of #811 (1): a column whose last cell is empty, an empty cell alone and an all-empty block paste back as copied: no write, nothing said', async () => {
+    const m = await montar(hotelTables());
+    await elementos();
+    const antes = await m.exportar();
+    // Greet guest has documentation, Verify booking none.
+    await enfocar(celda('Greet guest', H.documentation));
+    await tecla(document.activeElement!, 'ArrowDown', { shiftKey: true });
+    const t = await copiar();
+    expect(t).toBe('Welcome the guest and ask for the booking reference.\n\n');
+    await pegar(t);
+    expect(pasos(m.pila)).toBe(0);
+    expect(anuncio()).toBe('');
+    expect(await m.exportar()).toBe(antes);
+    // The empty cell alone, and an all-empty block (Verify booking and Take payment, Documentation).
+    await enfocar(celda('Verify booking', H.documentation));
+    expect(await copiar()).toBe('\n');
+    await pegar('\n');
+    await tecla(document.activeElement!, 'ArrowDown', { shiftKey: true });
+    const vacias = await copiar();
+    expect(vacias).toBe('\n\n');
+    await pegar(vacias);
+    expect(pasos(m.pila)).toBe(0);
+    expect(await m.exportar()).toBe(antes);
+    // The stated rule: a text that is only a line break is one empty cell; pasted on a cell that has text it clears it.
+    await enfocar(celda('Greet guest', H.documentation));
+    await pegar('\n');
+    expect(pasos(m.pila)).toBe(1);
+    expect((await anotaciones(await m.exportar(), 'Task_Greet'))!.documentation).toBeUndefined();
+  });
+
+  it('QA of #811 (2): a held id with spaces around it is unchanged by copy → paste back; fill down from it is refused naming it, never trimmed', async () => {
+    const base = hotelTables();
+    const fuente = processesOf(base).find((p) => p.slug === 'check-in')!.model.xml;
+    // annotateElements trims ids: the spaced id is put in the XML by hand, as an older or edited file holds it.
+    const sembrado = (await annotateElements(fuente, [{ elementId: 'Task_Greet', responsibilities: [{ type: 'R', roleRef: 'SPX' }], refs: { systemRef: ['SPX', PMS] } }])).xml.replaceAll('"SPX"', '" sp "');
+    const m = await montar(conXml(base, 'check-in', sembrado), { mostrarIds: true });
+    await elementos();
+    const antes = await m.exportar();
+    expect((await anotaciones(antes, 'Task_Greet'))!.responsibilities).toEqual([{ type: 'R', roleRef: ' sp ' }]);
+    for (const [id, nombre] of [[H.R, H['R.name']], [H.systemRef, H['systemRef.name']]] as const) {
+      await seleccionar(celda('Greet guest', id), celda('Greet guest', nombre));
+      await pegar(await copiar());
+      expect(lista()).toEqual([]);
+      expect(anuncio()).toBe('');
+    }
+    expect(pasos(m.pila)).toBe(0);
+    expect(await m.exportar()).toBe(antes);
+    await enfocar(celda('Greet guest', H.R));
+    await tecla(document.activeElement!, 'ArrowDown', { shiftKey: true });
+    await tecla(document.activeElement!, 'd', { metaKey: true });
+    expect(lista()).toEqual([`Verify booking · ${H.R}: ${T.tabla.lote.espacios(' sp ')}`]);
+    expect(pasos(m.pila)).toBe(0);
+    expect(await m.exportar()).toBe(antes);
+  });
 
   it('a pasted name with a control character is refused; a read-only cell of the pasted block that changes is refused', async () => {
     const m = await montar(hotelTables(), { mostrarIds: true });

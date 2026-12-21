@@ -2509,7 +2509,11 @@ export const en = {
       ocupado: 'Wait: the last change is still being written.',
       guardadas: (n: number): string => `Saved: ${n === 1 ? '1 cell' : `${n} cells`}.`,
       companeras: (n: number): string => `${n === 1 ? '1 name cell was' : `${n} name cells were`} ignored: paste ids into the id column.`,
-      intactas: (n: number): string => `${n === 1 ? '1 read-only cell was' : `${n} read-only cells were`} left as they are.`,
+      intactas: (n: number): string => (n === 1 ? '1 read-only cell was left as it is.' : `${n} read-only cells were left as they are.`),
+      /** A pasted catalog cell with a control character (catalog cells are JSON text, not BPMN). */
+      controlCatalogo: (codigo: string): string => `The text has a control character (${codigo}): remove it.`,
+      /** A held id with spaces around it, copied by fill down or ⌘Enter: written it would be trimmed, so it is refused. */
+      espacios: (id: string): string => `The id ${JSON.stringify(id)} has spaces around it: it can only stay on the row that holds it.`,
       verLista: 'Not saved: see the refused cells under the table.',
       unaLinea: 'Not pasted: this cell takes one line. Press Esc, then paste on the cell to fill several cells.',
       noAplicado: 'Nothing was written: the change was declined, or the catalog changed meanwhile.',

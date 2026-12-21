@@ -27,9 +27,10 @@ describe('copy: tsvCell and toTsv', () => {
     expect(tsvCell('=HYPERLINK("https://x.test")')).toBe('"\'=HYPERLINK(""https://x.test"")"');
     expect(tsvCell('\tlead')).toBe('"\'\tlead"');
   });
-  it('rows joined by \\n with no final line break, cells by a tab', () => {
-    expect(toTsv([['a', 1, null], ['', 'b', true]])).toBe('a\t1\t\n\tb\ttrue');
-    expect(toTsv([['x']])).toBe('x');
+  it('every row ends with \\n, as Excel ends every copied row; cells joined by a tab', () => {
+    expect(toTsv([['a', 1, null], ['', 'b', true]])).toBe('a\t1\t\n\tb\ttrue\n');
+    expect(toTsv([['x']])).toBe('x\n');
+    expect(toTsv([['']])).toBe('\n');
   });
 });
 
@@ -68,5 +69,26 @@ describe('paste: parseTsv', () => {
     const filas = [['=a', 'b\tc', 'd\ne', '"q"', '', '@'], ['x', 'y', 'z', 'w', 'v', 'u']];
     expect(parseTsv(toTsv(filas))).toEqual(filas);
     expect(parseTsv(toTsv([["'=x"]]))).toEqual([['=x']]);
+  });
+  it('round trip (QA of #811): every N × M shape with empty cells at every edge reads back as the same rectangle', () => {
+    const valores = ['', 'a', 'b\nc'];
+    for (let alto = 1; alto <= 3; alto += 1) {
+      for (let ancho = 1; ancho <= 3; ancho += 1) {
+        // Every filling of the rectangle with '' or a text, by counting in base 3 (27 cells at most: sampled).
+        for (let n = 0; n < 3 ** (alto * ancho) && n < 400; n += 1) {
+          let k = n;
+          const filas = Array.from({ length: alto }, () => Array.from({ length: ancho }, () => { const v = valores[k % 3]!; k = Math.floor(k / 3); return v; }));
+          expect(parseTsv(toTsv(filas))).toEqual(filas);
+        }
+      }
+    }
+    expect(parseTsv(toTsv([['a'], ['']]))).toEqual([['a'], ['']]);
+    expect(parseTsv(toTsv([['', ''], ['', '']]))).toEqual([['', ''], ['', '']]);
+    expect(parseTsv(toTsv([['a', ''], ['b', '']]))).toEqual([['a', ''], ['b', '']]);
+  });
+  it('what Excel and Numbers put on the clipboard (every row ended by CRLF or LF) reads as its rectangle', () => {
+    expect(parseTsv('a\r\n\r\n')).toEqual([['a'], ['']]);
+    expect(parseTsv('a\t\r\nb\t\r\n')).toEqual([['a', ''], ['b', '']]);
+    expect(parseTsv('\t\r\n\t\r\n')).toEqual([['', ''], ['', '']]);
   });
 });
