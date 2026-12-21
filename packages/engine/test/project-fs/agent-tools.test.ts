@@ -4,6 +4,7 @@
  * the template, a new project written whole or not at all, and the catalog tools. Every refusal leaves the file
  * byte-identical, in English and in Spanish.
  */
+import { createHash } from 'node:crypto';
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -37,6 +38,7 @@ import {
 import { resolveExtends } from '../../src/scenario.js';
 import { readWorkbook } from '../../src/xlsx-read.js';
 import { HOTEL_PROCESSES, hotelLila } from '../project/fixtures/catalog-hotel.js';
+import { hotelTables } from '../project/fixtures/hotel-tables.js';
 
 const repo = fileURLToPath(new URL('../../../../', import.meta.url));
 const exampleLila = join(repo, 'examples/pedido.lila');
@@ -408,6 +410,33 @@ describe('CLI', () => {
     out = [];
     expect(await main(['process', 'nope'])).toBe(1);
     expect(out[0]).toBe('lila process: unknown subcommand "nope"; use create, show, edit, annotate, raci, export-bpmn, import or attribute.');
+  });
+
+  test('lila process annotate keeps the bytes of the #804 baselines on Hotel tables', async () => {
+    // The model bytes (the archive also stamps the engine version, which moves with every bump).
+    const modelSha = async (file: string, slug: string): Promise<string> => {
+      const { process } = await openLilaProcess(file, { process: slug });
+      return createHash('sha256').update(process.model.xml).digest('hex');
+    };
+    const fresh = (name: string): string => {
+      const file = join(scratch, `${name}.lila`);
+      writeFileSync(file, encodeLila(hotelTables()));
+      return file;
+    };
+    const greet = fresh('greet');
+    expect(await main(['process', 'annotate', greet, 'Task_Greet', '--process', 'check-in', '--responsibility', 'R:role-h5rc9p4t1n6s', '--responsibility', 'I:role-h8ad7t0r3x5q'])).toBe(0);
+    expect(await modelSha(greet, 'check-in')).toBe('7fb103e256c1f9a2243a48032f881a22d43e5f753b599c7f7adb3e079c6cdc37');
+
+    const verify = fresh('verify');
+    const untouched = readFileSync(verify);
+    out = [];
+    expect(await main(['process', 'annotate', verify, 'Task_Verify', '--process', 'check-in', '--ref', 'systemRef=system-h9pms4b7k2xw', '--ref', 'input=document-h1rg5c4rd8mz'])).toBe(0);
+    expect(out[0]).toBe('Nothing changes: the element already says this. Nothing was written.');
+    expect(readFileSync(verify)).toEqual(untouched);
+
+    const invoice = fresh('invoice');
+    expect(await main(['process', 'annotate', invoice, 'Task_Invoice', '--process', 'billing', '--documentation', 'Issue and send the invoice.'])).toBe(0);
+    expect(await modelSha(invoice, 'billing')).toBe('6cbe71dc25207434e12fc55c2ae8379c1e311cd4698c6c24e65ed0cd108e5975');
   });
 
   test('lila scenario template, then import (dry run and for real)', async () => {

@@ -28,6 +28,9 @@ export interface AgentToolMessages {
   attributeNumber: (name: string, value: string) => string;
   attributeDate: (name: string, value: string) => string;
   attributeOption: (name: string, value: string, options: string) => string;
+  // annotateElements (#804)
+  noElement: (id: string) => string;
+  noName: (id: string, type: string) => string;
   // define_attribute (#633)
   attributeIncomplete: () => string;
   attributeRemoveTarget: () => string;
@@ -228,6 +231,8 @@ const en: AgentToolMessages = {
   attributeNumber: (name, value) => `"${value}" is not a number for attribute "${name}"; write it like 12 or -3.5.`,
   attributeDate: (name, value) => `"${value}" is not a date for attribute "${name}"; write it as YYYY-MM-DD.`,
   attributeOption: (name, value, options) => `"${value}" is not an option of attribute "${name}"; use one of ${options}.`,
+  noElement: (id) => `no element of the model has the id "${id}".`,
+  noName: (id, type) => `${id} is a ${type}, which has no name.`,
   attributeIncomplete: () =>
     'pass the whole definition of the attribute: name, type and appliesTo, and its options and default when it has them.',
   attributeRemoveTarget: () => 'to remove an attribute, pass its id, or its name and appliesTo.',
@@ -468,6 +473,8 @@ const es: AgentToolMessages = {
   attributeNumber: (name, value) => `"${value}" no es un número para el atributo "${name}"; escríbelo como 12 o -3.5.`,
   attributeDate: (name, value) => `"${value}" no es una fecha para el atributo "${name}"; escríbela como AAAA-MM-DD.`,
   attributeOption: (name, value, options) => `"${value}" no es una opción del atributo "${name}"; usa una de ${options}.`,
+  noElement: (id) => `ningún elemento del modelo tiene el id "${id}".`,
+  noName: (id, type) => `${id} es un ${type}, que no tiene nombre.`,
   attributeIncomplete: () =>
     'pasa la definición entera del atributo: name, type y appliesTo, y sus opciones y su valor por defecto si los tiene.',
   attributeRemoveTarget: () => 'para quitar un atributo pasa su id, o su nombre y appliesTo.',

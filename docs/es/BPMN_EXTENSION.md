@@ -66,6 +66,15 @@ Todos (salvo `versionTag`, ver más abajo) van dentro de `bpmn:extensionElements
 Sobre el propio `bpmn:process`, `lila:riskRef`, `lila:controlRef` y `lila:kpiRef` significan un
 riesgo, control o KPI del proceso entero ([CATALOG_TYPES.md](CATALOG_TYPES.md) § 5.2).
 
+**Una letra RACI a la vez (#804).** La tabla de elementos muestra una columna por letra RACI,
+mientras que el BPMN guarda una sola lista ordenada de `lila:responsibility` para todas las letras.
+Editar la celda `C` de una fila (`withRaciLetter` en `@lila-modeler/engine/bpmn`) sustituye las
+entradas `C` del elemento, en el orden dado, en la posición de la primera, o al final cuando no
+había ninguna; las entradas de las demás letras conservan su orden, y también las que tienen un
+`type` distinto de `R`, `A`, `C` o `I` (un archivo escrito por otra herramienta). Una celda vacía
+quita la letra. Una escritura rechaza un `type` distinto de `R`/`A`/`C`/`I` salvo que ese mismo
+`type` y `roleRef` ya estén en el elemento.
+
 Todas las referencias (`roleRef`, y los `ref` de `systemRef`/`documentRef`/`riskRef`/`controlRef`/`kpiRef`/`input`/`output`) apuntan a ids de objetos del catálogo. El catálogo vive fuera del `.bpmn`, un archivo por objeto, `catalog/<tipo>/<id>.json` (ADR-032, [el contrato del repositorio](REPOSITORY_CONTRACT.md)), no el `catalog.json` monolítico de ADR-013. En un repositorio con catálogo (versión 3), una referencia cuyo id no coincida con ningún objeto del tipo que espera se conserva tal cual y se informa como el **warning** `W-REF-SIN-CATALOGO` (LILA-095, #95): nunca un error y nunca se inventa; el catálogo puede completarse después del diagrama. `lila validate` y `validate_bpmn` listan estos avisos en `catalogWarnings` ([SEMANTICS.md § 17](SEMANTICS.md#17-catálogo-de-errores-y-avisos)). Un proyecto versión 1 o 2 no tiene catálogo y sus referencias no reciben avisos.
 
 `versionTag` va como hijo de `bpmn:extensionElements` de `bpmn:process` (no de `bpmn:definitions` ni de una tarea):

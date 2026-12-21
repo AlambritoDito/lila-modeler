@@ -11,7 +11,7 @@
 import { BpmnModdle, type Moddle, type ModdleElement } from 'bpmn-moddle';
 import lila from './lila.moddle.json' with { type: 'json' };
 import type { AttributeDefinition, AttributeValue } from './attributes.js';
-import { readLossless } from './preserve.js';
+import { readLossless, type LosslessBpmn } from './preserve.js';
 
 /** Una responsabilidad RACI: `lila:responsibility type="R" roleRef="rol-1"`. */
 export interface Responsibility {
@@ -239,10 +239,9 @@ export async function annotateElement(
   annotations: Annotations,
 ): Promise<string> {
   const read = await readLossless(xml);
-  const { moddle, root: definitions } = read;
 
   let target: ModdleElement | undefined;
-  for (const el of walk(definitions)) {
+  for (const el of walk(read.root)) {
     if (el.id === id) {
       target = el;
       break;
@@ -251,7 +250,20 @@ export async function annotateElement(
   if (target === undefined) {
     throw new Error(`${id}: no existe ningún elemento con ese id en el archivo.`);
   }
+  applyAnnotations(read, target, annotations);
+  return read.write();
+}
 
+/**
+ * What `annotateElement` does to `target`, on a tree already read with `readLossless`, without
+ * writing: for `annotateElements` (#804), which edits several elements and writes once.
+ */
+export function applyAnnotations(
+  read: Pick<LosslessBpmn, 'moddle' | 'holds'>,
+  target: ModdleElement,
+  annotations: Annotations,
+): void {
+  const { moddle } = read;
   if (annotations.documentation !== undefined) {
     // La cadena vacía BORRA la documentación; si no, `readAnnotations` devolvería `undefined`
     // para algo que sí está escrito en el archivo.
@@ -305,7 +317,6 @@ export async function annotateElement(
     }
   }
 
-  return read.write();
 }
 
 /**
@@ -433,3 +444,6 @@ export async function writeAttributeDefinitions(
   }
   return read.write();
 }
+
+/** For `annotateElements` (#804): every element with an id, and one element's annotations, as `readAnnotations` reads them. */
+export { walk as walkAnnotatable, readOne as readElementAnnotations };
