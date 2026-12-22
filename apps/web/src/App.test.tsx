@@ -8352,3 +8352,34 @@ it('the matrix reads the canvas unsaved, goes to an element and to a process, an
   expect(panelCatalogo()?.open).toBe(true);
   expect(panelCatalogo()!.querySelector('section.catalogo-detalle')!.getAttribute('aria-label')).toBe(T.catalogo.panel.detalle('Key card audit'));
 });
+
+it('#924: a finished run carries savedAt into the saved project', async () => {
+  await ejecutarTrasReparse();
+  await click(T.app.guardar);
+  const [run] = vi.mocked(session.saveProject).mock.calls.at(-1)![0].runs;
+  expect(run!.savedAt).toBe(new Date(Date.parse(run!.savedAt!)).toISOString());
+});
+
+it('#924: after reopening, Results shows the last saved run of the scenario, and without dates the last by id', async () => {
+  const { avisar, reload } = await montarConVigilancia();
+  const pedido = decodeLila(readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), '../../../examples/pedido.lila')));
+  const nombre = 'as-is.scenario.json';
+  const escenario = pedido.scenarios[nombre] as { run: Record<string, unknown> };
+  const entradas = (seed: number) => ({ ...escenario, run: { ...escenario.run, seed, duration: 600, warmup: 0, replications: 1 } });
+  const { ir: irPedido } = await parseBpmn(pedido.model.xml, { scenarios: Object.values(pedido.scenarios) });
+  const result = simulate(irPedido, entradas(7) as unknown as Parameters<typeof simulate>[1], { log: false });
+  const corrida = (id: string, seed: number, savedAt?: string) => ({ id, scenarioName: nombre, result, ...(savedAt === undefined ? {} : { savedAt }),
+    inputs: { modelRevision: pedido.model.revision, scenarioRevision: pedido.scenarioRevisions[nombre] ?? 0, xml: pedido.model.xml, scenario: entradas(seed) } });
+  const semilla = async (seed: string): Promise<void> => {
+    await avisar();
+    await vi.waitFor(async () => {
+      await act(async () => { await new Promise((r) => setTimeout(r, 10)); });
+      expect(container.querySelector('.estado')!.textContent).toContain(T.app.semilla(seed));
+    });
+  };
+  // As an archive gives them: sorted by id.
+  reload.mockResolvedValue({ ...pedido, runs: [corrida('run-a', 7), corrida('run-b', 9)] });
+  await semilla('9');
+  reload.mockResolvedValue({ ...pedido, name: 'dated', runs: [corrida('run-a', 7, '2026-12-02T09:30:00.000Z'), corrida('run-b', 9, '2026-12-01T10:00:00.000Z')] });
+  await semilla('7');
+});

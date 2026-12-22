@@ -12,6 +12,7 @@ import { EJEMPLOS, proyectoDeEjemplo } from './ejemplos';
 import { en as T } from './strings.en';
 import { encodeLila } from '@lila-modeler/engine/project';
 import { urlReporteActual } from './reportarProblema';
+import { sincronizarOverlay } from './BottleneckOverlay';
 import { IndexedDbKeptStore, MemoryKeptStore } from './store/keptStore';
 import { conservadasDe } from './project';
 import { keptSix } from '../../../packages/engine/test/project/fixtures/kept-six';
@@ -27,6 +28,8 @@ vi.mock('bpmn-js/lib/NavigatedViewer', () => ({
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 // jsdom has no ResizeObserver.
+vi.mock('./BottleneckOverlay', async (original) => ({ ...(await original<typeof import('./BottleneckOverlay')>()), sincronizarOverlay: vi.fn() }));
+
 globalThis.ResizeObserver ??= class { observe(): void {} disconnect(): void {} unobserve(): void {} };
 
 let root: Root;
@@ -118,4 +121,21 @@ it('#818: the viewer opening a .lila with kept entries writes nothing to the byt
   for (const spy of guardar) expect(spy).not.toHaveBeenCalled();
   expect(localStorage.getItem('lila.kept.v1')).toBeNull();
   vi.restoreAllMocks();
+});
+
+it('#924: the viewer paints the last saved run; without dates, the last by id as before', async () => {
+  const pedido = proyectoDeEjemplo('pedido');
+  const [uno, dos] = Object.keys(pedido.scenarios) as [string, string];
+  const run = (id: string, scenarioName: string, savedAt?: string) => ({
+    id, scenarioName, ...(savedAt === undefined ? {} : { savedAt }), result: { id } as never,
+    inputs: { modelRevision: pedido.model.revision, scenarioRevision: pedido.scenarioRevisions[scenarioName] ?? 0, xml: pedido.model.xml, scenario: {} },
+  });
+  const painted = async (runs: ReturnType<typeof run>[]): Promise<unknown> => {
+    vi.mocked(sincronizarOverlay).mockClear();
+    await act(async () => root.render(<Visor key={runs.map((r) => r.savedAt).join()} inicial={{ ...pedido, runs }} />));
+    await vi.waitFor(() => expect(sincronizarOverlay).toHaveBeenCalled());
+    return vi.mocked(sincronizarOverlay).mock.lastCall![1]?.result;
+  };
+  expect(await painted([run('a', uno), run('b', dos)])).toEqual({ id: 'b' });
+  expect(await painted([run('a', uno, '2026-12-02T09:30:00.000Z'), run('b', dos, '2026-12-01T10:00:00.000Z')])).toEqual({ id: 'a' });
 });

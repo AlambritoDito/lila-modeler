@@ -38,6 +38,21 @@ construido; el [roadmap organizacional](ROADMAP.md) dice en qué orden está pla
 Las entradas se escriben en un orden canónico —manifiesto, modelo, escenarios por nombre, corridas
 por id— y con una fecha fija, así que guardar dos veces el mismo proyecto produce los mismos bytes.
 
+### Cuándo se guardó una corrida
+
+Una corrida puede llevar `savedAt`, el momento en que se guardó, tal como lo escribe
+`toISOString()` de JavaScript: en UTC y terminado en `Z` (`2026-12-02T09:30:00.000Z`; la fracción de
+segundo es opcional). Es opcional e informativo: nada más en el archivo depende de él. Una corrida
+está **sin fecha** cuando el valor falta o tiene cualquier otra forma (no es texto, no termina en
+`Z`, lleva un desfase, es solo una fecha); sigue siendo válida y el valor se conserva tal como está
+guardado. Las corridas guardadas antes de la 2.0 están sin fecha.
+
+La última corrida guardada de un proceso es la corrida con fecha del instante más reciente. Si
+ninguna tiene fecha, una corrida de las revisiones actuales del modelo y del escenario gana a una
+anterior. Los empates restantes los gana el id mayor. Dos límites: un modelo editado y luego
+deshecho cuenta como cambiado desde la corrida (la revisión solo sube), y un `model.bpmn` editado a
+mano en un proyecto de carpeta sin subir la revisión no se detecta.
+
 ## El manifiesto
 
 ```json

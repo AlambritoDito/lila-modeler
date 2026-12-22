@@ -77,6 +77,7 @@ export async function saveSimulationRun(
   const run = storedRun({
     id: crypto.randomUUID(),
     scenarioName: source.label,
+    savedAt: new Date().toISOString(),
     result,
     xml: lila.process.model.xml,
     scenario: JSON.parse(JSON.stringify({ ...scenario, model: 'model.bpmn' })) as Record<string, unknown>,
