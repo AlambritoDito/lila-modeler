@@ -184,6 +184,8 @@ export interface SimScenario {
 export interface ElementCounters {
   started: number;
   completed: number;
+  /** R-COST-1: fixed cost charged on a node that emits no log row (event, gateway, boundary). Absent when 0. */
+  fixedCost?: number;
 }
 
 /** Un caso: instante de llegada e instante en que se quedó sin tokens. */
@@ -199,6 +201,8 @@ export interface CaseRecord {
    * `process.byEndEvent` (#316). `null` mientras el caso sigue en vuelo, igual que `endedAt`.
    */
   endId: string | null;
+  /** R-COST-4: fixed costs of the events and gateways the case passed, which have no log row. Absent when 0. */
+  eventCost?: number;
 }
 
 /** Resultado intermedio de una replicación. */
@@ -651,6 +655,8 @@ interface CaseState {
    * escenario declara algún `conditions`; sin eso no se crea ni se toca (R-DEG-2).
    */
   flowsTaken?: Set<string> | undefined;
+  /** R-COST-4: see `CaseRecord.eventCost`. */
+  eventCost?: number | undefined;
   /** ADR-033 § 6: by sub-process id; only when the IR tracks sub-processes (R-BND-15). */
   subprocesses?: Map<string, SubprocessState> | undefined;
 }
@@ -1161,12 +1167,27 @@ export function runReplication(
     }
   };
 
+  /**
+   * R-COST-1: a token of the case passes a node that emits no log row (start, end, throw, gateway,
+   * boundary event). It counts `completed` and charges the node's `fixedCost`. Task and catch-event
+   * completions charge theirs on the row instead (`closeActivity`).
+   */
+  const pass = (nodeId: string, caseId: number): void => {
+    if (!isMeasuredCase(caseId)) return;
+    const counters = elements[nodeId]!;
+    counters.completed++;
+    const fee = spec[nodeId]?.fixedCost;
+    if (!fee) return;
+    counters.fixedCost = (counters.fixedCost ?? 0) + fee;
+    const state = caseStates[caseId - 1]!;
+    state.eventCost = (state.eventCost ?? 0) + fee;
+  };
+
   /** R-ERR-5 / R-BND-19: a boundary counts one `started` and one `completed` per firing, no row. */
   const countBoundaryFiring = (boundaryId: string, caseId: number): void => {
     if (!isMeasuredCase(caseId)) return;
-    const counters = elements[boundaryId]!;
-    counters.started++;
-    counters.completed++;
+    elements[boundaryId]!.started++;
+    pass(boundaryId, caseId);
   };
 
   // ADR-033 § 6: everything below only runs when a boundary event is attached to a sub-process
@@ -1861,10 +1882,8 @@ export function runReplication(
       if (activity === undefined || activity.closed) continue;
       // R-BND-6: el borde cuenta un disparo entero (un `started` y un `completed` en el mismo
       // instante) y no emite fila de log propia, interrumpa o no.
-      if (isMeasuredCase(next.caseId)) {
-        counters.started++;
-        counters.completed++;
-      }
+      if (isMeasuredCase(next.caseId)) counters.started++;
+      pass(next.nodeId, next.caseId);
       if (node.interrupting === false) {
         // R-BND-11: el host sigue como si nada —su actividad no se cierra, su token no se toca—
         // y el disparo mete en el caso un token **nuevo**. R-BND-12: ese token no hereda las
@@ -1956,7 +1975,7 @@ export function runReplication(
     switch (node.type) {
       case 'start':
         // El start no consume tiempo ni recursos: reenvía el token.
-        if (isMeasuredCase(next.caseId)) counters.completed++;
+        pass(next.nodeId, next.caseId);
         forward(node, next.caseId, next.marks, next.t);
         break;
 
@@ -2000,19 +2019,19 @@ export function runReplication(
       case 'throw':
         // R-THR-1: a none or message throw is a milestone: it counts the pass and forwards the
         // token in the same instant, with no time, no resource, no draw and no log row.
-        if (isMeasuredCase(next.caseId)) counters.completed++;
+        pass(next.nodeId, next.caseId);
         forward(node, next.caseId, next.marks, next.t);
         break;
 
       case 'xor':
-        if (isMeasuredCase(next.caseId)) counters.completed++;
+        pass(next.nodeId, next.caseId);
         // R-PERF-2: un XOR convergente (una sola salida) es una mezcla sin espera.
         if (node.outgoing.length <= 1) forward(node, next.caseId, next.marks, next.t);
         else emit([drawXor(next.nodeId, node.outgoing, state.flowsTaken)], next.caseId, next.marks, next.t);
         break;
 
       case 'eventGateway': {
-        if (isMeasuredCase(next.caseId)) counters.completed++;
+        pass(next.nodeId, next.caseId);
         // R-EVG-2/R-EVG-3: every branch is armed in this same instant, each with a delay drawn
         // from its **own** stream (§ 16), and R-EVG-4 gives the race to the earliest firing
         // instant. The comparison is strict, so a tie goes to the branch listed first in
@@ -2067,7 +2086,7 @@ export function runReplication(
           state.tokens -= node.incoming.length - 1;
           adjustInside(next.caseId, next.nodeId, -(node.incoming.length - 1));
         }
-        if (isMeasuredCase(next.caseId)) counters.completed++;
+        pass(next.nodeId, next.caseId);
         state.tokens += node.outgoing.length - 1; // R-AND-1: un token por salida, sin sorteo.
         adjustInside(next.caseId, next.nodeId, node.outgoing.length - 1);
         emit(node.outgoing, next.caseId, next.marks, next.t);
@@ -2098,7 +2117,7 @@ export function runReplication(
             marks = marks.slice(0, -1); // se desapila la marca (R-OR-4, LIFO).
           }
         }
-        if (isMeasuredCase(next.caseId)) counters.completed++;
+        pass(next.nodeId, next.caseId);
         if (node.outgoing.length <= 1) {
           forward(node, next.caseId, marks, next.t);
           break;
@@ -2116,7 +2135,7 @@ export function runReplication(
       case 'end':
         // R-EVT-4: el end consume el token; el caso termina cuando se queda sin tokens, no
         // cuando el primero toca un end.
-        if (isMeasuredCase(next.caseId)) counters.completed++;
+        pass(next.nodeId, next.caseId);
         state.tokens -= 1;
         adjustInside(next.caseId, next.nodeId, -1);
         if (state.tokens <= 0) {
@@ -2129,7 +2148,7 @@ export function runReplication(
       case 'terminate':
         // R-EVT-5: mata todos los tokens del caso, sus contadores de join y sus marcas; el
         // caso cuenta como completado en ese instante y no afecta a los demás.
-        if (isMeasuredCase(next.caseId)) counters.completed++;
+        pass(next.nodeId, next.caseId);
         state.tokens = 0;
         state.alive = false;
         state.andCounts.clear();
@@ -2207,6 +2226,7 @@ export function runReplication(
         startedAt: state.startedAt,
         endedAt: state.endedAt,
         endId: state.endId,
+        ...(state.eventCost === undefined ? {} : { eventCost: state.eventCost }),
       })),
     rows,
     flows,

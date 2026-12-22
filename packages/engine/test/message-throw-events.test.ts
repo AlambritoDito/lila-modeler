@@ -212,7 +212,7 @@ ${
     }
   });
 
-  test('R-THR-2: resources and arrival fields are refused; time, calendar and fixed cost change nothing', async () => {
+  test('R-THR-2: resources and arrival fields are refused; time and calendar change nothing, fixed cost is charged', async () => {
     const ir = await irOf(line('message'));
     const base = {
       ...ORDERS_SCENARIO,
@@ -246,8 +246,13 @@ ${
       },
     });
     const plain = run(ir, base);
-    expect(ignored.elements.Throw_Milestone!.fixedCostTotal).toBe(0);
-    expect(ignored.process.totalCost).toBe(plain.process.totalCost);
+    // #709: three tokens pass, so 3 × 7 is charged; taking the charge out leaves the same result.
+    expect(ignored.elements.Throw_Milestone!.fixedCostTotal).toBe(21);
+    expect(ignored.process.totalCost).toBe(plain.process.totalCost + 21);
+    expect(ignored.process.costPerCase).toBeCloseTo(plain.process.costPerCase + 7, 10);
+    ignored.elements.Throw_Milestone!.fixedCostTotal = 0;
+    ignored.process.totalCost = plain.process.totalCost;
+    ignored.process.costPerCase = plain.process.costPerCase;
     expect(JSON.stringify(ignored)).toBe(JSON.stringify(plain));
   });
 
