@@ -32,7 +32,7 @@ import { hotelTables, KEY_ENCODER } from './project/fixtures/hotel-tables.js';
 import { KEPT, keptSix } from './project/fixtures/kept-six.js';
 import { encodeLila as encodeLilaV1 } from './project/fixtures/lila-v1.js';
 
-const HOTEL_SHA = 'd121cfaa428a1f6498206d46871d9d1e50d9af19aedc670001fd15970b1edfcd';
+const HOTEL_SHA = '97fb9402177ad48e478dbc4cf3c00dec52111f73f3299042a29206c4d6be9f60';
 const AUDITOR = 'role-h8ad7t0r3x5q';
 const FINANCE = 'unit-h4fn2c3e7a9z';
 

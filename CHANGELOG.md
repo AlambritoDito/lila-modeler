@@ -16,6 +16,27 @@ All notable changes to Lila Modeler are documented here. The format follows
 - The repository contract, the project format, the roadmap, the BPMN extension and the READMEs now
   point at the three contracts. No version bump: documentation only.
 
+## [2.0.0-alpha.8] - 2026-12-21
+
+Session 9 of the ADONIS parity plan: the risk views. Still on the `lote/a1-v2` branch and not
+published: 1.0.x stays the stable line. The engine part of the session (#777, #779, #799, #800) is
+in 2.0.0-alpha.6.
+
+### Added
+
+- **Risk register (#782)**: every risk of the repository with its inherent and residual position,
+  owner, controls and the elements and processes that use it, with a scope for the whole repository
+  or one process, and CSV and XLSX export. An entry opens the risk in the catalog or goes to the
+  element on the canvas.
+- **Risk heatmap (#785)**: likelihood by impact on the scale of the risks, inherent or residual.
+  Risks that are not assessed or do not fit the scale are listed beside the grid, never placed in it.
+  Themes gain a ramp of colors for the bands; a custom theme without it keeps working.
+- **Risk-control matrix and coverage gaps (#787)**: risks without controls, controls without risks,
+  and elements that carry a risk with no control on the same element. The view states where controls
+  are linked, never that a risk is mitigated.
+- The three views open from the File menu, ⌘K and the desktop menu, read the open diagram with its
+  unsaved changes, and say so when a process cannot be read.
+
 ## [2.0.0-alpha.7] - 2026-12-21
 
 Session 8 of the ADONIS parity plan: risks and controls in the app. Still on the `lote/a1-v2`
