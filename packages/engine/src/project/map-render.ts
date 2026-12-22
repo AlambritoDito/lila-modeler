@@ -2,11 +2,15 @@
  * `renderMapSvg` (RM-02 § 11): a map drawn as a standalone SVG string, with no DOM, as `renderSvg`
  * draws a BPMN diagram. It applies §§ 2.2–2.6 literally through `map-geometry.ts`: square
  * rectangles in paint order, links after every node along the path of § 2.4, names resolved from
- * targets and unresolved targets drawn broken, text wrapped with `renderSvg`'s estimate.
+ * targets and unresolved targets drawn broken, text wrapped with `renderSvg`'s estimate. A node
+ * that stands for a catalog object is the box of a process node with its type at the top (RM-07 § 3).
  */
 import { wrapText } from '../bpmn/render-svg.js';
+import type { Locale } from '../messages/index.js';
 import { escapeXml } from '../xlsx.js';
-import { mapGeometry, mapOf, shownName, type MapPoint } from './map-geometry.js';
+import { printedName } from './insights-persons.js';
+import { mapGeometry, mapOf, type MapPoint } from './map-geometry.js';
+import { MAP_OBJECT_TYPES } from './map-registry.js';
 import { MAP_PALETTE, type MapColorToken, type MapNode, type MapPaletteEntry } from './maps.js';
 import type { ProjectDocument } from './types.js';
 
@@ -17,14 +21,19 @@ export interface RenderMapSvgOptions {
   readonly canvas?: 'light' | 'dark';
   /** The theme's resolved `diagram.fill`, `diagram.stroke` and `diagram.label`, for `look: 'theme'`. */
   readonly colors?: { readonly fill: string; readonly stroke: string; readonly label: string };
+  /** The language of the words the engine writes in a box (RM-07 § 3). Default `en`. */
+  readonly locale?: Locale;
 }
 
 const FONT = 'Archivo, Helvetica, Arial, sans-serif';
 const FONT_SIZE = 12;
 const LINE_HEIGHT = FONT_SIZE * 1.2;
+/** The type line of an object box, and the height from which a box has it (RM-07 § 3). */
+const SMALL_SIZE = 10;
+const SMALL_FROM = 56;
 /** Space around the drawn nodes and waypoints. */
 const MARGIN = 20;
-/** Where a group's name starts, from its left and top edges. */
+/** Where a group's name and a type line start, from the left and top edges of the box. */
 const INSET = 8;
 const PAPER = { fill: '#FFFFFF', stroke: '#000000', label: '#000000' };
 
@@ -39,10 +48,10 @@ function paletteOf(node: MapNode): MapPaletteEntry | undefined {
 }
 
 /** `<text>` lines from `top`, each anchored at `x`. */
-function textLines(lines: readonly string[], x: number, top: number, colour: string, middle: boolean): string {
+function textLines(lines: readonly string[], x: number, top: number, colour: string, middle: boolean, size = FONT_SIZE): string {
   if (lines.length === 0) return '';
-  const tspans = lines.map((line, i) => `<tspan x="${n(x)}" y="${n(top + i * LINE_HEIGHT + FONT_SIZE * 0.9)}">${escapeXml(line)}</tspan>`).join('');
-  return `<text font-family="${FONT}" font-size="${FONT_SIZE}" fill="${escapeXml(colour)}"${middle ? ' text-anchor="middle"' : ''}>${tspans}</text>`;
+  const tspans = lines.map((line, i) => `<tspan x="${n(x)}" y="${n(top + i * size * 1.2 + size * 0.9)}">${escapeXml(line)}</tspan>`).join('');
+  return `<text font-family="${FONT}" font-size="${size}" fill="${escapeXml(colour)}"${middle ? ' text-anchor="middle"' : ''}>${tspans}</text>`;
 }
 
 const wrap = (text: string, width: number): string[] => (text.trim() === '' ? [] : wrapText(text, Math.max(width, FONT_SIZE), FONT_SIZE));
@@ -84,6 +93,8 @@ export function renderMapSvg(document: ProjectDocument, mapId: string, options: 
   const theme = options.look === 'theme';
   const base = theme && options.colors !== undefined ? options.colors : PAPER;
   const dark = options.canvas === 'dark';
+  const locale = options.locale ?? 'en';
+  const shownName = printedName(document, locale);
 
   let minX = Infinity;
   let minY = Infinity;
@@ -110,14 +121,23 @@ export function renderMapSvg(document: ProjectDocument, mapId: string, options: 
     const fill = palette?.fill ?? base.fill;
     const stroke = palette === undefined ? base.stroke : dark ? palette.strokeDark : palette.stroke;
     const label = palette?.text ?? base.label;
-    const shown = shownName(document, node);
+    const shown = shownName(node);
     let text: string;
     if (node.kind === 'group') {
       text = textLines(wrap(shown.name, node.width - 2 * INSET), node.x + INSET, node.y + INSET, label, false);
     } else {
       // The broken marker (§ 8.2): a dashed border and a "!" before the name.
       const lines = wrap(shown.broken ? `! ${shown.name}` : shown.name, node.width - 2 * INSET);
-      text = textLines(lines, node.x + node.width / 2, node.y + (node.height - lines.length * LINE_HEIGHT) / 2, label, true);
+      let top = node.y + (node.height - lines.length * LINE_HEIGHT) / 2;
+      let type = '';
+      // Only a type of the registry has a word; a placeholder says no type.
+      const row = node.kind === 'object' && shown.target?.kind === 'object' ? MAP_OBJECT_TYPES[shown.target.type] : undefined;
+      if (row !== undefined && node.height >= SMALL_FROM) {
+        type = textLines([row.names[locale]], node.x + INSET, node.y + INSET, label, false, SMALL_SIZE);
+        // A name of several lines starts under the type line instead of over it.
+        top = Math.max(top, node.y + INSET + SMALL_SIZE * 1.2);
+      }
+      text = type + textLines(lines, node.x + node.width / 2, top, label, true);
     }
     const dash = shown.broken ? ' stroke-dasharray="6 4"' : '';
     body.push(`<g data-map-node="${id}"><rect ${box} fill="${escapeXml(fill)}" stroke="${escapeXml(stroke)}" stroke-width="2"${dash}/>${text}</g>`);

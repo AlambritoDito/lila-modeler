@@ -16,6 +16,7 @@ import {
   MAP_LINKS,
   MAP_NODES,
   MapError,
+  mapOutline,
   processesOf,
   renderMapSvg,
   serializeMap,
@@ -26,9 +27,13 @@ import {
   type MapNode,
   type ProjectDocument,
 } from '../../src/project/index.js';
+import { BEN_CARTER, INSIGHTS_CATALOG } from './fixtures/insights-hotel.js';
+import { leakyHotelRepository } from './fixtures/insights-leaky.js';
+import { APPLICATIONS_MAP_ID, DOCUMENTS_MAP_ID, mapKindsHotel } from './fixtures/map-kinds-hotel.js';
 import { HOTEL_MAP_ID, hotelWithMaps } from './fixtures/maps-hotel.js';
 
 const GOLDEN = fileURLToPath(new URL('./golden/hotel-map.paper.svg', import.meta.url));
+const APPLICATIONS_GOLDEN = fileURLToPath(new URL('./golden/applications-map.paper.svg', import.meta.url));
 const sha = (value: string): string => createHash('sha256').update(value).digest('hex');
 const documentOf = (variant?: Parameters<typeof hotelWithMaps>[0]): ProjectDocument => decodeLilaArchive(hotelWithMaps(variant)).document;
 const dom = new JSDOM('');
@@ -194,6 +199,101 @@ describe('renderMapSvg on broken references and odd ids', () => {
     expect(svg).toContain('&lt;b&gt;&amp;&quot;x&quot;');
     expect(svg).not.toContain('<b>');
     expect(textOf(parse(svg), 'node-pl4nn1ng0001')).toBe('<b>&"x"');
+  });
+});
+
+describe('renderMapSvg on object nodes (RM-07 § 3, #1155)', () => {
+  const document = mapKindsHotel();
+  const svg = renderMapSvg(document, APPLICATIONS_MAP_ID);
+  const xml = parse(svg);
+  const linesOf = (of: Document, id: string): [string | null, string | null, string | null, string | null][] =>
+    [...nodeOf(of, id).querySelectorAll('text')].map((t) => [t.getAttribute('font-size'), t.getAttribute('text-anchor'), t.querySelector('tspan')!.getAttribute('x'), t.textContent]);
+  const objectMap = (...nodes: Partial<MapNode>[]): MapDocument => ({
+    formatVersion: 1, id: 'map-a', name: 'A', revision: 1, links: [],
+    nodes: nodes.map((node, i) => ({ id: `node-${i}`, kind: 'object', x: i * 200, y: 0, width: 180, height: 72, ...node }) as MapNode),
+  });
+  const system = (object: string): MapNode['target'] => ({ type: 'system', object });
+
+  it('matches the golden SVG of the application map (LILA_UPDATE_GOLDEN=1 rewrites it)', () => {
+    if (process.env.LILA_UPDATE_GOLDEN === '1') writeFileSync(APPLICATIONS_GOLDEN, svg);
+    expect(svg).toBe(readFileSync(APPLICATIONS_GOLDEN, 'utf8'));
+    expect(svg).toContain('viewBox="-20 -20 780 272"');
+  });
+
+  it('draws the box of a process node with a type line, none on a placeholder', () => {
+    expect(rectOf(xml, 'node-pms000000001')).toMatchObject({ x: '270', y: '44', width: '180', height: '72', 'stroke-dasharray': null });
+    expect(linesOf(xml, 'node-pms000000001')).toEqual([['10', null, '278', 'System'], ['12', 'middle', '360', 'Property system']]);
+    expect(linesOf(xml, 'node-pay000000001')).toEqual([['10', null, '568', 'System'], ['12', 'middle', '650', 'Payment gateway']]);
+    expect(linesOf(xml, 'node-l0yalty00001').map((l) => l[0])).toEqual(['12']);
+    expect(textOf(xml, 'node-l0yalty00001').replaceAll(/\s+/g, ' ')).toBe('Loyalty app (not chosen yet)');
+  });
+
+  it('says the type in the language of `locale`', () => {
+    const es = parse(renderMapSvg(document, APPLICATIONS_MAP_ID, { locale: 'es' }));
+    expect(linesOf(es, 'node-pms000000001')[0]![3]).toBe('Sistema');
+    expect(linesOf(parse(renderMapSvg(document, DOCUMENTS_MAP_ID)), 'node-r3g000000001')[0]![3]).toBe('Document');
+    expect(linesOf(parse(renderMapSvg(document, DOCUMENTS_MAP_ID, { locale: 'es' })), 'node-r3g000000001')[0]![3]).toBe('Documento');
+  });
+
+  it('has the type line from 56 high, above a name of several lines', () => {
+    const target = system('system-h0pms00000a1');
+    const map = objectMap({ target, height: 55 }, { target, height: 56 }, { target, height: 56, name: 'one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen' });
+    const of = parse(renderMapSvg(mapKindsHotel([map]), 'map-a'));
+    expect(linesOf(of, 'node-0').map((l) => l[3])).toEqual(['Property system']);
+    expect(linesOf(of, 'node-1').map((l) => l[3])).toEqual(['System', 'Property system']);
+    // The type line ends at y + 8 + 12; the first name line starts there (baseline 0.9 of its size below).
+    expect(nodeOf(of, 'node-2').querySelectorAll('text')[1]!.querySelector('tspan')!.getAttribute('y')).toBe('30.8');
+  });
+
+  it('draws an unresolved target broken, and another type as a plain box that never reads the object', () => {
+    const role = INSIGHTS_CATALOG.find((o) => o.type === 'role')!;
+    const target = { type: 'role', object: role.id };
+    const map = objectMap({ target: system('system-h0gh0st0000x') }, { target }, { target, name: 'Desk' }, { target: system('constructor') });
+    const of = parse(renderMapSvg(mapKindsHotel([map]), 'map-a'));
+    expect(rectOf(of, 'node-0')['stroke-dasharray']).toBe('6 4');
+    expect(textOf(of, 'node-0')).toBe('System ! system-h0gh0st0000x');
+    expect(rectOf(of, 'node-1')['stroke-dasharray']).toBeNull();
+    expect(textOf(of, 'node-1')).toBe(role.id);
+    expect(textOf(of, 'node-2')).toBe('Desk');
+    expect(of.documentElement.textContent).not.toContain(role.name);
+    expect(textOf(of, 'node-3')).toBe('System ! constructor');
+  });
+
+  it('escapes a name', () => {
+    const escaped = renderMapSvg(mapKindsHotel([objectMap({ name: '=<script>&"' })]), 'map-a');
+    expect(escaped).not.toContain('<script>');
+    expect(textOf(parse(escaped), 'node-0')).toBe('=<script>&"');
+  });
+
+  it('prints no id and no name of a person, in the picture and in the text (§ 19)', async () => {
+    const map = objectMap(
+      { target: { type: 'person', object: BEN_CARTER } },
+      { target: system('person-ben-carter') },
+      { target: system('person-ben-carter'), name: 'My box' },
+      { kind: 'process', target: { process: 'person-ana' } },
+    );
+    const leaky = withMaps(await leakyHotelRepository(), [map]);
+    const persons = leaky.catalog!.filter((o) => o.type === 'person');
+    expect(persons.length).toBeGreaterThan(0);
+    for (const [locale, label] of [['en', 'a person (name left out)'], ['es', 'una persona (nombre omitido)']] as const) {
+      const picture = renderMapSvg(leaky, 'map-a', { locale });
+      const outline = mapOutline(leaky, 'map-a', { locale });
+      for (const text of [picture, JSON.stringify(outline)]) {
+        for (const secret of [BEN_CARTER, 'person-ben-carter', ...persons.map((p) => p.name)]) expect(text).not.toContain(secret);
+      }
+      const of = parse(picture);
+      expect(textOf(of, 'node-0').replaceAll(/\s+/g, ' ')).toBe(label);
+      expect(textOf(of, 'node-1').replaceAll(/\s+/g, ' ')).toBe(`${locale === 'en' ? 'System' : 'Sistema'} ! ${label}`);
+      expect(textOf(of, 'node-2')).toBe(`${locale === 'en' ? 'System' : 'Sistema'} ! My box`);
+      expect(outline.slice(0, 3)).toEqual([
+        { kind: 'object', id: 'node-0', name: label, target: { type: 'person', id: label, resolved: false } },
+        { kind: 'object', id: 'node-1', name: label, target: { type: 'system', id: label, resolved: false } },
+        { kind: 'object', id: 'node-2', name: 'My box', target: { type: 'system', id: label, resolved: false } },
+      ]);
+      // A process node is drawn and listed as before.
+      expect(textOf(of, 'node-3')).toBe('! person-ana');
+      expect(outline[3]).toMatchObject({ name: 'person-ana', target: { id: 'person-ana' } });
+    }
   });
 });
 

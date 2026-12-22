@@ -7,6 +7,8 @@ import { agentToolMessages, type Locale } from '../messages/index.js';
 import { readableField } from './catalog.js';
 import type { CardEntry, CardReference, ObjectCard, ProcessCard } from './insights-cards.js';
 import type { RepositorySummary, SummaryReference, SummarySection } from './insights-summary.js';
+import { shownName } from './map-geometry.js';
+import type { MapNode } from './maps.js';
 import { processesOf } from './repository.js';
 import type { ProcessSipoc, SipocDocument, SipocParty, SipocTask } from './sipoc.js';
 import type { ProjectDocument } from './types.js';
@@ -52,6 +54,34 @@ export function personRule(document: ProjectDocument): Hidden {
   }
   for (const { id } of processesOf(document)) if (id !== undefined) keys.add(catalogKey({ type: 'process', id }));
   return ruleFor(persons, keys, ids);
+}
+
+/**
+ * @internal RM-07 § 19, the one rule for the id of a map target, wherever it is printed (a box, a
+ * list, a warning): an unresolved one (a type without a row never resolves) that is a person's or
+ * starts with `person-` reads as left out. The rule of the document is built only when one is met.
+ */
+export function mapTargetIdPrinter(document: ProjectDocument, locale: Locale = 'en'): (target: { readonly id: string; readonly resolved: boolean }) => string {
+  let hidden: Hidden | undefined;
+  // No object has the type '': only the id itself decides.
+  return ({ id, resolved }) => (!resolved && (hidden ??= personRule(document))('', id) ? agentToolMessages(locale).insightPersonHidden() : id);
+}
+
+/**
+ * @internal `shownName` for a picture and its text alternative: an object node says no person's id
+ * (§ 19). The name the user typed in the box stays; a process node is shown as always.
+ */
+export function printedName(document: ProjectDocument, locale: Locale = 'en'): (node: MapNode) => ReturnType<typeof shownName> {
+  const print = mapTargetIdPrinter(document, locale);
+  return (node) => {
+    const shown = shownName(document, node);
+    const { target } = shown;
+    if (node.kind !== 'object' || target === undefined) return shown;
+    const id = print(target);
+    if (id === target.id) return shown;
+    // Without a name of its own the box shows the id.
+    return { ...shown, name: (node.name ?? '').trim() === '' ? id : shown.name, target: { ...target, id } };
+  };
 }
 
 /**
