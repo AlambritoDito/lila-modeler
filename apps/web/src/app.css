@@ -3340,6 +3340,8 @@ p.catalogo-detalle { padding: calc(20px * var(--espacio, 1)) 24px; }
 .catalogo-atributo > input, .catalogo-atributo > span { flex: 1 1 0; }
 /* The colour of the app's `.enlace`: `--accent-primary` is a fill, not a text colour, in some themes (QA of #674). */
 .catalogo-enlace { color: var(--accent-tertiary); }
+/* #813: likelihood and impact of one assessment, side by side. */
+.catalogo-par { display: grid; gap: 6px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 /* #773: the level lists and bands of a risk scale. */
 .catalogo-escala { display: flex; flex-direction: column; gap: 14px; }
 .catalogo-niveles { list-style: none; margin: 0; padding: 0; }

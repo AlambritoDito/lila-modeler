@@ -24,6 +24,7 @@ import { editedSince, nextCatalogUndo, undoCatalogChange, type CatalogUndoEntry 
 import { attemptDelete, rewrittenProcesses, type DeleteChoice, type ReferenceChanges } from './catalogDelete';
 import type { CatalogoPanel } from './SelectorCatalogo';
 import { CatalogPanel } from './CatalogPanel';
+import { evaluarRiesgo } from './EvaluacionRiesgo';
 import { RaciView } from './RaciView';
 import { TablesView } from './TablesView';
 import { TextualView } from './TextualView';
@@ -3819,6 +3820,8 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
           if (riesgos !== undefined && enUso !== undefined) { setErrorCatalogo(null); enUso(riesgos); }
           return escrito;
         }}
+        // #813: the scale a first assessment creates has its labels in the UI language of that moment.
+        evaluar={(riesgo, peticion) => cambiarCatalogo((doc) => evaluarRiesgo(doc, riesgo, peticion, S, locale), true)}
         puedeDeshacer={deshacerCatalogo !== null}
         onDeshacer={() => void deshacerCambioCatalogo()}
         onIr={(uso, proceso) => void irAUso(uso, proceso)}

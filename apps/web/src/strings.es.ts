@@ -2295,6 +2295,31 @@ export const es: Strings = {
       },
       /** #774: under the controls of a risk (RM-03 § 6.4). */
       controlesNota: 'Los controles son vínculos; no cambian la evaluación.',
+      /** #813: the assessment of a risk (RM-03 § 6). */
+      evaluacion: {
+        pares: { inherent: 'Inherente', residual: 'Residual' },
+        ejes: { inherentLikelihood: 'Probabilidad inherente', inherentImpact: 'Impacto inherente', residualLikelihood: 'Probabilidad residual', residualImpact: 'Impacto residual' },
+        parSinEvaluar: { inherent: 'Inherente sin evaluar', residual: 'Residual sin evaluar' },
+        sinEvaluar: 'Sin evaluar',
+        elegirEscala: 'Elige una escala',
+        seCrea: '5 × 5 (se crea al evaluar)',
+        fuera: 'fuera de la escala',
+        incompleta: 'incompleta',
+        sinElegir: 'Sin escala elegida: estos valores no se ubican.',
+        sinUbicar: 'Sin ubicar: su escala no está en el catálogo.',
+        sinRejilla: 'Los niveles de esta escala no se pueden leer.',
+        pendiente: 'Aún sin guardar: elige un nivel de la escala para probabilidad e impacto, o «Sin evaluar».',
+        /** Keyed by the other pair, the one that has to be completed. */
+        juntos: { inherent: 'Aún sin guardar: se guarda con la evaluación inherente; complétala.', residual: 'Aún sin guardar: se guarda con la evaluación residual; complétala.' },
+        fecha: 'Evaluado el',
+        sinFecha: 'Sin fecha',
+        rechazo: {
+          revision: (nombre: string): string => `${nombre} cambió mientras tanto: elige de nuevo.`,
+          noExiste: 'Este riesgo ya no está en el catálogo.',
+          fecha: 'No se guardó la fecha: escribe un año de cuatro cifras.',
+          reparar: 'No se guardó la fecha: corrige primero la evaluación (elige una escala si se pide y completa cada par o ponlo en «Sin evaluar»).',
+        },
+      },
       si: 'Sí',
       no: 'No',
       escala: {

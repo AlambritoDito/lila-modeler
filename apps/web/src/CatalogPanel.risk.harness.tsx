@@ -18,6 +18,8 @@ import { expect } from 'vitest';
 import { CatalogPanel } from './CatalogPanel';
 import { attemptDelete } from './catalogDelete';
 import { buildIndex, scanProcesses, type ProcessScan } from './catalogo';
+import { evaluarRiesgo } from './EvaluacionRiesgo';
+import { getLocale, strings } from './i18n';
 import { recordCatalogChange, undoCatalogChange, type CatalogUndoEntry } from './catalogUndo';
 import { en as T } from './strings.en';
 
@@ -79,6 +81,7 @@ export async function montar(inicial: ProjectDocument): Promise<HTMLElement> {
         if (riesgos !== undefined && enUso !== undefined) { setError(null); enUso(riesgos); }
         return escrito;
       }}
+      evaluar={(riesgo, peticion) => intentar(() => evaluarRiesgo(documento, riesgo, peticion, strings(), getLocale()))}
       eliminar={async (o, como) => {
         try {
           const intento = await attemptDelete(documento, o, como);
