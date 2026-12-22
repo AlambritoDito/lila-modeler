@@ -16,6 +16,39 @@ All notable changes to Lila Modeler are documented here. The format follows
 - The repository contract, the project format, the roadmap, the BPMN extension and the READMEs now
   point at the three contracts. No version bump: documentation only.
 
+## [2.0.0-alpha.7] - 2026-12-21
+
+Session 8 of the ADONIS parity plan: risks and controls in the app. Still on the `lote/a1-v2`
+branch and not published: 1.0.x stays the stable line. Their engine, CLI and MCP part is in
+2.0.0-alpha.6.
+
+### Added
+
+- **Controls and risk scales in the catalog panel (#773)**: forms with owner, evidence, levels and
+  bands. A scale in use cannot lose a level that a risk stands on; the refusal lists the risks.
+- **Risks in the catalog panel (#774)**: owner and controls, with unresolved references shown and
+  kept.
+- **Risk assessment (#813)**: inherent and residual likelihood and impact on the labels of the scale,
+  with score, band and date. "Not assessed" is a state of its own, never a level; a missing residual
+  is never shown as the inherent position. The first assessment of a repository creates the 5 × 5
+  scale, in the same undo. An incomplete choice is held in the form and nothing is written until the
+  assessment is whole.
+- **Risks and controls on elements and processes (#798)**: pickers in Properties, for an element and
+  for the whole process, that also create and adopt objects. References stored on the pool are shown
+  and can be moved to the process.
+- **Positions, persons, risks and controls in Tables, Excel and CSV (#881)**: a tab for each type,
+  with editors for lists, references, choices and check boxes; the assessment and the JSON lists are
+  read-only there. The import dialog accepts them, assessment included. The persons tab and its
+  export say that personal data travels with the file.
+
+### Fixed
+
+- Importing new resource pool links of a role in the app is no longer refused.
+- Properties with thousands of catalog objects: the options of a picker are built once for a catalog
+  and not on every render (#798).
+- The catalog, Tables and import dialogs no longer say that a known type comes from a newer version
+  of Lila.
+
 ## [2.0.0-alpha.6] - 2026-12-21
 
 Session 7 of the ADONIS parity plan: organization. Still on the `lote/a1-v2` branch and not

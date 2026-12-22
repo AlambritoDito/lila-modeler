@@ -177,7 +177,10 @@ it. There are three states:
   the field) and are never coerced. What a reader does with one found in a file is the table of
   § 2.6. A write is checked for the fields it changes; the rules that span fields (§ 6.3) are
   checked on the object as it would be after the operation, whenever the operation changes one of
-  the six assessment fields — so a risk with an incomplete assessment can still be renamed.
+  the six assessment fields — so a risk with an incomplete assessment can still be renamed. In
+  the same way, a change of `likelihoodLevels` or `impactLevels` checks the `bands` of the scale
+  again, also when the write does not name them. The validity of the fields is checked before
+  `scale-in-use` (§ 6.2).
 
 ### 4.2 `position`
 
