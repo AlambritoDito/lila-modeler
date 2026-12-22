@@ -662,7 +662,7 @@ export const en: Catalog = {
     manualOutside: (activity) => `${activity}: no process of this repository`,
     manualCallsHeading: () => 'Calls between processes',
     manualElementType: (local) => (Object.hasOwn(ELEMENT_TYPES, local) ? ELEMENT_TYPES[local]! : 'Element'),
-    manualRefKind: (kind) => REF_KINDS_WORDS[kind],
+    manualRefKind: (kind) => (Object.hasOwn(REF_KINDS_WORDS, kind) ? REF_KINDS_WORDS[kind] : kind),
     manualUnlisted: (count) => (count === 1 ? '1 element without a name or details is not listed.' : `${count} elements without a name or details are not listed.`),
     manualOtherElement: () => 'Another element of the diagram',
     manualUnknownProcess: (slug) => `The repository has no process "${slug}".`,
