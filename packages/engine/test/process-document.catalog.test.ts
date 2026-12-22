@@ -2,13 +2,21 @@
  * Process documents with catalog names (#733): the synthetic hotel of `project/fixtures/hotel.ts`
  * rendered with its catalog, and the same documents without it, which must not change.
  */
+import { createHash } from 'node:crypto';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { strFromU8, unzipSync } from 'fflate';
 import { describe, expect, test } from 'vitest';
 
 import { parseBpmn, readAnnotations } from '../src/bpmn/index.js';
 import { buildProcessDocument, toDocx, toHtml, type ProcessDocumentInput } from '../src/process-document.js';
-import { processesOf, updateCatalogObject, type CatalogObject, type ProjectDocument } from '../src/project/index.js';
+import { elementTable } from '../src/element-table.js';
+import { exportDocument } from '../src/project-fs/exports.js';
+import { version } from '../src/version.js';
+import { encodeLila, processesOf, updateCatalogObject, type CatalogObject, type ProjectDocument } from '../src/project/index.js';
 import { AUDITOR, BILLING_CLERK, HOTEL_CATALOG, LEGACY_ROLE, RECEPTIONIST, SHIFT_SUPERVISOR, hotelRepository } from './project/fixtures/hotel.js';
+import { LEGACY_RISK, OVERBOOKING, RECONCILIATION, riskHotelRepository, withReferences } from './project/fixtures/risk-hotel.js';
 
 const ROLE_IDS = [RECEPTIONIST, SHIFT_SUPERVISOR, BILLING_CLERK, AUDITOR];
 
@@ -115,5 +123,59 @@ describe('process document with a catalog (#733)', () => {
     const named = buildProcessDocument({ ...input, catalog: document.catalog });
     expect(named.blocks.map((b) => b.kind)).toEqual(doc.blocks.map((b) => b.kind));
     expect(Object.keys(unzipSync(toDocx(named)))).toEqual(Object.keys(unzipSync(toDocx(doc))));
+  });
+});
+
+/**
+ * RM-03 § 9 (#770): knowing `risk` and `control` changes no document. The hashes were computed with
+ * the engine of `lote/a1-v2` before the types existed (912c71ef); the engine version is replaced by
+ * `X` so that a release does not move them. Word is hashed by its `word/document.xml`.
+ */
+describe('documents are unchanged by the risk types (#770)', () => {
+  const sha = (text: string): string => createHash('sha256').update(text.replaceAll(version, 'X')).digest('hex');
+  const hashes = async (document: ProjectDocument, process: string): Promise<[string, string]> => {
+    const dir = mkdtempSync(join(tmpdir(), 'lila-770-'));
+    try {
+      const file = join(dir, 'h.lila');
+      writeFileSync(file, encodeLila(document));
+      const data = async (format: 'html' | 'docx') => (await exportDocument({ file, process, format, date: '2026-12-08' })).data;
+      return [sha((await data('html')) as string), sha(strFromU8(unzipSync((await data('docx')) as Uint8Array)['word/document.xml']!))];
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+  const refsOnly = (): Promise<ProjectDocument> =>
+    withReferences(hotelRepository(), [['check-in', 'Task_Verify', { riskRef: [OVERBOOKING], controlRef: [RECONCILIATION] }]]);
+
+  test.each([
+    ['check-in', '0e1d005b05fb86bc507ce60480b30c76aa14a6dcc08845e21c48a9182fd779d4', 'e264c80f4521788b8d9a5520a54759218a425c8774b487ede5c78ea350f1a2f4'],
+    ['billing', '6ddf136d19bbd387cbcb3a0e36a3eabe1c2d6940eb3991d4f734fcc8f9bc18a6', 'f77a8c4dd65863cfdba5041d0ab34e598dc18532603e97419759b8630a5deb46'],
+    ['check-out', '2c9410dc15241355a3fcce831fd24e9fe1aaf1409b0eca9db5a398c95be97e60', '4d2ca67cf610d195e621f911b394bf343b7722e66f4eb8df558b65f3ce38f932'],
+    ['archive', '47f25dea687b6021cb2cac5b749ba74a9eb30a6e4e22e25c47916aec5b6e37c0', 'b3e7990a3eafa2a529e0f706def75d5fff5527cc6f906ccf10c272c1092cf91e'],
+  ])('the Risk Hotel, %s', async (process, html, word) => {
+    expect(await hashes(await riskHotelRepository(), process)).toEqual([html, word]);
+  });
+
+  test('the Hotel, without and with hand-typed riskRef/controlRef and no objects of those types', async () => {
+    expect(await hashes(hotelRepository(), 'check-in')).toEqual([
+      '4867095dc8c1dff1032b70d1da7681b094c10c0a1514bb670ffdc3f357abddec', '2c890790ad5a30c5da1d76686d617e7ef00f978576161bb64400536e2070259a',
+    ]);
+    expect(await hashes(await refsOnly(), 'check-in')).toEqual([
+      'd5ac97add802756992c8c7cd6e599452c2b391c51c4799c0a1d9cc817bfe620d', 'e43eecae2fce2b7cd06c77f959c5457ea2b31c8f2378bd3bd007cbf58310cda3',
+    ]);
+  });
+
+  test('billing marks the hand-typed riskRef, the catalog holding risks', async () => {
+    const document = await riskHotelRepository();
+    const html = toHtml(buildProcessDocument({ ...(await inputOf(document, 'billing')), catalog: document.catalog }));
+    expect(html).toContain(`${LEGACY_RISK} (not in catalog)`);
+  });
+
+  test('the element table reads bare ids while the catalog holds no risk or control', async () => {
+    const document = await refsOnly();
+    const process = processesOf(document)[0]!;
+    const table = elementTable(await inputOf(document, 'check-in'), { process: { slug: process.slug, name: process.name }, catalog: document.catalog, xml: process.model.xml });
+    const row = table.rows.find((r) => r.id === 'Task_Verify')!;
+    expect([row.riskRef.names, row.controlRef.names]).toEqual([[OVERBOOKING], [RECONCILIATION]]);
   });
 });

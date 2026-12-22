@@ -31,6 +31,7 @@ import {
   freshIdAmong,
   newCatalogObject,
   referenceProblem,
+  scaleInUseProblem,
   type CatalogChange,
   type CatalogFields,
   type CatalogProblem,
@@ -276,6 +277,8 @@ function runBatch(document: ProjectDocument, rows: readonly PlannedRow[]): { doc
       const after = editedCatalogObject(current, row.baseRevision, row.changes);
       if (after === null) continue;
       assertPoolLinkProcesses(document, after, current);
+      const shrunk = scaleInUseProblem(catalog, current, after);
+      if (shrunk !== null) throw new CatalogError(shrunk);
       updated.add(key);
       staged.push({ index, before: current, after, added: addedReferences(after, current) });
     } catch (error) {

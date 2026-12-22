@@ -21,6 +21,7 @@ export {
   isCatalogType,
   isEditableCatalogObject,
   isKnownCatalogType,
+  isSilentWhenAbsent,
   newCatalogId,
   newProcessId,
   readCatalogObject,

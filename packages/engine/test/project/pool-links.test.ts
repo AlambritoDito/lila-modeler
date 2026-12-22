@@ -22,6 +22,7 @@ import {
   type CatalogObject,
   type ProjectDocument,
 } from '../../src/project/index.js';
+import { resolveExtends, ResourceSchema } from '../../src/scenario.js';
 import { CHECK_IN, HOTEL_POOLS_CATALOG, hotelPoolsRepository, MISSING_PROCESS } from './fixtures/hotel-pools.js';
 import { AUDITOR, BILLING_CLERK, HOTEL_CATALOG, RECEPTIONIST, SHIFT_SUPERVISOR } from './fixtures/hotel.js';
 
@@ -65,6 +66,13 @@ describe('writing role.poolLinks', () => {
       { sheet: 'role', row: 2, action: 'update', type: 'role', id: RECEPTIONIST, baseRevision: 1, fields: ['poolLinks'], changes: { poolLinks: [link('a', MISSING_PROCESS)] } },
     ]);
     expect(batch.refused).toMatchObject([{ column: 'poolLinks', reason: 'no-reference' }]);
+  });
+
+  test('a stored pair keeps the members this build does not know', () => {
+    const noted = { ...link('cashier'), note: 'hand-written' };
+    const grown = updateCatalogObject(withAuditor([noted]), { id: AUDITOR, baseRevision: 1, poolLinks: [link('cashier'), link('a')] });
+    expect(grown.object.poolLinks).toEqual([noted, link('a')]);
+    expect(updateCatalogObject(withAuditor([noted]), { id: AUDITOR, baseRevision: 1, poolLinks: [link('cashier')] }).changed).toBe(false);
   });
 
   test('only added pairs are checked: a list with a missing process can grow', () => {
@@ -160,14 +168,103 @@ describe('reading the links', () => {
     expect(rolePools(night, 'constructor')[0]!.scenarios).toEqual(receptionists);
   });
 
-  test('a long extends chain that grows a pool per step stays bounded', async () => {
-    const scenarios = Object.fromEntries(
-      Array.from({ length: 20_000 }, (_, i) => [`s${i}.scenario.json`, { ...(i === 0 ? {} : { extends: `s${i - 1}.scenario.json` }), resources: { [`p${i}`]: { capacity: 1 } } }]),
-    );
+  test('resolves what resolveExtends resolves, on random scenario sets', async () => {
+    let seed = 96;
+    const random = (n: number): number => (seed = (seed * 48271) % 2147483647) % n;
+    const pick = <T>(values: readonly T[]): T => values[random(values.length)]!;
+    const keys = ['a', 'b', 'c', 'constructor', '__proto__', 'toString'];
+    const fields = ['name', 'type', 'capacity', 'capacity', 'costPerHour', 'calendar', 'priority', 'extra', 'constructor'];
+    const values = [null, 1, 2, 'role', 'x', -1, [{ calendar: 'c', capacity: 1 }], [], { y: null }];
+    const record = (names: readonly string[], value: () => unknown): Record<string, unknown> =>
+      Object.fromEntries(Array.from({ length: random(4) }, () => [pick(names), value()]));
+    const resources = (): unknown =>
+      random(10) === 0 ? pick([null, 3, []]) : record(keys, () => (random(6) === 0 ? pick([null, 4, []]) : { ...(random(2) ? { capacity: 1 } : {}), ...record(fields, () => pick(values)) }));
+    let listed = 0;
+    for (let round = 0; round < 1500; round++) {
+      const count = 1 + random(7);
+      const scenarios = Object.fromEntries(
+        Array.from({ length: count }, (_, i) => {
+          const parent = random(8) === 0 ? pick([null, 7, 'gone.scenario.json', `s${random(count)}.scenario.json`]) : i > 0 && random(5) > 0 ? pick(['', './']) + `s${random(i)}.scenario.json` : undefined;
+          return [`s${i}.scenario.json`, { ...(parent === undefined ? {} : { extends: parent }), ...(random(4) === 0 ? {} : { resources: resources() }) }];
+        }),
+      );
+      const expected = Object.keys(scenarios).map((scenario) => {
+        let resolved: Record<string, unknown> = {};
+        try {
+          resolved = resolveExtends(scenario, (path) => {
+            if (!Object.hasOwn(scenarios, path)) throw new Error(path);
+            return scenarios[path];
+          });
+        } catch {
+          // A cycle or a missing parent: no pools.
+        }
+        const own = resolved['resources'];
+        const entries = typeof own === 'object' && own !== null && !Array.isArray(own) ? Object.entries(own) : [];
+        const valid = entries.flatMap(([pool, raw]) => {
+          const parsed = ResourceSchema.safeParse(raw);
+          if (!parsed.success) return [];
+          const { priority: _priority, preempt: _preempt, ...resource } = parsed.data;
+          return [[pool, resource] as const];
+        });
+        return { scenario, valid: new Map(valid) };
+      });
+      const poolLinks = keys.map((pool) => link(pool));
+      const random_ = { ...document, scenarios, catalog: HOTEL_POOLS_CATALOG.map((o) => (o.id === AUDITOR ? { ...o, poolLinks } : o)) };
+      const context = JSON.stringify(scenarios);
+      listed += expected.reduce((sum, e) => sum + e.valid.size, 0);
+      expect((await usageIndex(random_)).poolLinks.slice(-keys.length).map((l) => l.resolved), context).toEqual(keys.map((pool) => expected.some((e) => e.valid.has(pool))));
+      expect(
+        processResourcePools(random_, CHECK_IN).map((s) => [s.scenario, s.pools.map((p) => [p.pool, p.name]).sort()]),
+        context,
+      ).toEqual(expected.map((e) => [e.scenario, [...e.valid].map(([pool, r]) => [pool, r.name]).sort()]));
+      expect(rolePools(random_, AUDITOR).map((l) => l.scenarios), context).toEqual(
+        keys.map((pool) => expected.map(({ scenario, valid }) => ({ scenario, ...(valid.has(pool) ? { resource: valid.get(pool) } : {}) }))),
+      );
+    }
+    // The generator must reach valid pools often, or the comparison says little.
+    expect(listed).toBeGreaterThan(1000);
+  }, 60_000);
+});
+
+describe('large inputs stay bounded', () => {
+  const document = hotelPoolsRepository();
+  const many = <T>(n: number, entry: (i: number) => T): T[] => Array.from({ length: n }, (_, i) => entry(i));
+  const files = (n: number, scenario: (i: number) => object) => Object.fromEntries(many(n, (i) => [`s${i}.scenario.json`, scenario(i)]));
+  const within = async <T>(work: () => T | Promise<T>): Promise<T> => {
     const start = performance.now();
-    await usageIndex({ ...document, scenarios });
+    const result = await work();
+    // Each takes well under a second here; the limit is the contract's, generous under load.
     expect(performance.now() - start).toBeLessThan(5000);
+    return result;
+  };
+
+  test('many children of one large scenario are not copies of it', async () => {
+    const x = Object.fromEntries(many(40_000, (i) => [`k${i}`, {}]));
+    const scenarios = {
+      ...files(2000, () => ({ extends: 'root.scenario.json' })),
+      'root.scenario.json': { resources: { ok: { capacity: 1 }, bad: { capacity: 1, x } } },
+    };
+    const links = [link('ok'), link('bad')];
+    const large = { ...withAuditor(links), scenarios };
+    expect((await within(() => usageIndex(large))).poolLinks.slice(-2).map((l) => l.resolved)).toEqual([true, false]);
+    await within(() => lintCatalog(large));
+    expect((await within(() => processResourcePools(large, CHECK_IN))).at(-1)!.pools).toEqual([{ pool: 'ok' }]);
+    await within(() => rolePools(large, AUDITOR));
   }, 30_000);
+
+  test('5,000 links × 5,000 scenarios: what is not listed says so, and no link is called missing', async () => {
+    const links = many(5000, (i) => link(`p${i}`));
+    const large = { ...withAuditor(links), scenarios: files(5000, (i) => ({ ...(i === 0 ? {} : { extends: `s${i - 1}.scenario.json` }), resources: { [`p${i}`]: { capacity: 1 } } })) };
+    expect((await within(() => usageIndex(large))).poolLinks.slice(-5000).every((l) => l.resolved)).toBe(true);
+    const pools = await within(() => rolePools(large, AUDITOR));
+    expect(pools.filter((p) => p.truncated === undefined).map((p) => p.scenarios.length)).toEqual(many(20, () => 5000));
+    expect(pools.at(-1)).toEqual({ ...link('p4999'), scenarios: [], truncated: true });
+    const listed = await within(() => processResourcePools(large, CHECK_IN));
+    expect(listed).toHaveLength(5000);
+    expect(listed.find((s) => s.scenario === 's0.scenario.json')).toEqual({ scenario: 's0.scenario.json', pools: [{ pool: 'p0' }] });
+    expect(listed.some((s) => s.truncated === true)).toBe(true);
+    expect(listed.reduce((sum, s) => sum + s.pools.length, 0)).toBeLessThanOrEqual(100_000);
+  }, 60_000);
 });
 
 describe('withoutPoolLinksTo', () => {
