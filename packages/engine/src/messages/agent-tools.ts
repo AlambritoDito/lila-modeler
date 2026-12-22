@@ -85,6 +85,8 @@ export interface AgentToolMessages {
   /** `delete_process` of a process that map nodes target (RM-02 § 7.3, #778). */
   manageProcessOnMaps: (slug: string, count: number, uses: string) => string;
   manageProcessOnMapsHint: () => string;
+  /** `removeReferences` would take a map past RM-02 § 2.1's 2 MiB. */
+  manageDetachedMapTooLarge: (slug: string, map: string) => string;
   manageDetachedNodes: (dryRun: boolean, count: number) => string;
   /** Roles whose resource pool links to a deleted process are removed (RM-03 § 7). */
   manageUpdatedRoles: (dryRun: boolean, count: number) => string;
@@ -521,6 +523,8 @@ const en: AgentToolMessages = {
     `process ${slug} is the target of call activities in other processes: ${callers}. Point them at another process first. Nothing was written.`,
   manageProcessOnMaps: (slug, count, uses) =>
     `process ${slug} is shown on maps by ${count} ${count === 1 ? 'node' : 'nodes'}: ${uses}. Delete it with removeReferences to turn them into placeholders named after it. Nothing was written.`,
+  manageDetachedMapTooLarge: (slug, map) =>
+    `map ${map} would be larger than 2 MiB with its nodes of process ${slug} turned into placeholders named after it. Give the process a shorter name, or remove some of those nodes, and delete again. Nothing was written.`,
   manageProcessOnMapsHint: () => 'From the CLI: --remove-references turns those map nodes into placeholders named after the process, in the same write.',
   manageDetachedNodes: (dryRun, count) =>
     `${count} map ${count === 1 ? 'node' : 'nodes'} ${dryRun ? (count === 1 ? 'would become a placeholder' : 'would become placeholders') : count === 1 ? 'became a placeholder' : 'became placeholders'}.`,
@@ -1011,6 +1015,8 @@ const es: AgentToolMessages = {
     `el proceso ${slug} es el destino de actividades de llamada de otros procesos: ${callers}. Apúntalas a otro proceso antes. No se escribió nada.`,
   manageProcessOnMaps: (slug, count, uses) =>
     `el proceso ${slug} aparece en mapas en ${count} ${count === 1 ? 'nodo' : 'nodos'}: ${uses}. Bórralo con removeReferences para convertirlos en marcadores con su nombre. No se escribió nada.`,
+  manageDetachedMapTooLarge: (slug, map) =>
+    `el mapa ${map} pasaría de 2 MiB al convertir sus nodos del proceso ${slug} en marcadores con su nombre. Ponle un nombre más corto al proceso, o quita algunos de esos nodos, y bórralo de nuevo. No se escribió nada.`,
   manageProcessOnMapsHint: () => 'Desde la CLI: --remove-references convierte esos nodos de mapa en marcadores con el nombre del proceso, en la misma escritura.',
   manageDetachedNodes: (dryRun, count) =>
     `${count} ${count === 1 ? 'nodo' : 'nodos'} de mapa ${dryRun ? (count === 1 ? 'pasaría a ser un marcador' : 'pasarían a ser marcadores') : count === 1 ? 'pasó a ser un marcador' : 'pasaron a ser marcadores'}.`,
