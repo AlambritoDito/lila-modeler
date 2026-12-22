@@ -37,7 +37,7 @@ import {
   type CatalogFields,
   type CatalogProblem,
 } from './catalog-ops.js';
-import { CATALOG_TABLE_COLUMNS, CATALOG_TABLE_TYPES, catalogTable, isTableCatalogType, MAX_CELL, tableCell, type TableColumn, type TableCatalogType } from './catalog-table.js';
+import { CATALOG_TABLE_COLUMNS, CATALOG_TABLE_TYPES, isTableCatalogType, MAX_CELL, tableCell, tableOf, type TableColumn, type TableCatalogType } from './catalog-table.js';
 import type { ProjectDocument } from './types.js';
 import { withCatalog } from './upgrade.js';
 import { catalogKey } from './usage.js';
@@ -515,7 +515,9 @@ function runBatch(document: ProjectDocument, rows: readonly PlannedRow[]): { doc
  * **adds** are checked against the resulting catalog (RM-03 § 8.2), so a row may reference an object
  * another row creates. A reference to nothing, or to another type, refuses its row (`no-reference`),
  * and refusing it re-checks the rows that referenced it, to a fixed point; a new `parentRef` that
- * would close a cycle refuses its row (`parent-cycle`). The other rows still apply (#822 default).
+ * would close a cycle refuses its row (`parent-cycle`). Assessments and scales that change their
+ * number of levels are checked last, against the catalog as the batch leaves it (RM-03 § 6). The
+ * other rows still apply (#822 default).
  * `nothing` rows are skipped. Returns the input document and an empty change when nothing applies.
  */
 export function applyCatalogBatch(document: ProjectDocument, rows: readonly CatalogBatchRow[]): CatalogBatchResult {
@@ -591,7 +593,8 @@ export function planCatalogImport(document: ProjectDocument, sheets: readonly Re
       refused.push({ sheet: sheet.name, row: 1, column: missing, reason: 'invalid', message: `the sheet has no "${missing}" column.` });
       continue;
     }
-    const table = catalogTable(document, type);
+    // `tableOf`, not `catalogTable`: the report on what an export would lose is not wanted here.
+    const table = tableOf(document, type, CATALOG_TABLE_COLUMNS[type]);
     const exported = new Map(table.rows.map((cells) => [String(cells[0]), cells]));
     const exportedAt = new Map(table.columns.map((key, index) => [key, index]));
     const marked = (list: readonly { row: number; column: number }[] | undefined): Set<string> => new Set((list ?? []).map((c) => `${c.row}:${c.column}`));
@@ -732,6 +735,8 @@ export function planCatalogImport(document: ProjectDocument, sheets: readonly Re
         companionEdits.push({ sheet: c.sheet, row: c.row, column: column.key });
         continue;
       }
+      // The very cell the export writes: nothing to parse.
+      if (typeof expected === 'string' && cell === expected) continue;
       const kind = column.kind === 'attachmentSize' ? 'attachmentSize' : 'text';
       const got = parseCatalogCell(kind, cell, { format });
       const want = parseCatalogCell(kind, exportedCell(format, expected), { format });

@@ -632,9 +632,9 @@ RM-03 § 10), y la tabla de elementos de los procesos — las tools MCP `export_
 `import_catalog_sheet` ([`docs/es/MCP.md`](MCP.md#el-catálogo)) sobre las mismas funciones del motor:
 
 - `lila catalog export <proyecto.lila> --out <archivo.xlsx|archivo.csv>` escribe el catálogo: un
-  libro con una hoja por tipo (`role`, `unit`, `system`, `document`), o solo `--type t`; un `.csv`
+  libro con una hoja por tipo (`role`, `unit`, `system`, `document`, `position`, `person`, `risk-scale`, `risk`, `control`), o solo `--type t`; un `.csv`
   es un solo tipo, así que necesita `--type`. Imprime el archivo y el informe: `tipos desconocidos: 0`, o, cuando se dejan objetos fuera,
-  `tipos sin hoja` (puestos, personas, escalas de riesgo, riesgos, controles y tipos que esta versión no conoce, no se exportan), `archivos excluidos` (archivos del
+  `tipos sin hoja` (tipos que esta versión no conoce, no se exportan), `archivos excluidos` (archivos del
   catálogo que no se pudieron leer: cuenta archivos), cada celda que perdió caracteres que un libro
   de Excel no admite (`celda con pérdida: <tipo>/<id> <columna>`) y cada fila omitida por una celda
   de más de 32.767 caracteres. Nunca escribe el `.lila`. Un archivo que ya existe no se reemplaza

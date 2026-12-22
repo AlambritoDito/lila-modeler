@@ -2,7 +2,8 @@
 
 > Leer en: [English](../CATALOG_SHEETS.md)
 
-Un catálogo que se lleva en una hoja de cálculo (roles, unidades, sistemas, documentos) se puede
+Un catálogo que se lleva en una hoja de cálculo (roles, unidades, sistemas, documentos, puestos,
+personas, escalas de riesgo, riesgos, controles) se puede
 importar de una vez en lugar de escribirlo objeto por objeto. El archivo tiene el formato de la
 exportación del catálogo ([CATALOG_TYPES.md](CATALOG_TYPES.md) § 10), así que el recorrido habitual
 es: exportar, editar en Excel, LibreOffice, Numbers o Google Sheets, importar.
@@ -24,9 +25,8 @@ Desde la terminal: `lila catalog export|import` ([CLI.md](CLI.md#catalog-exporti
 
 ## Formato
 
-- Un libro tiene una hoja por tipo, con el nombre exacto del tipo: `role`, `unit`, `system`,
-  `document`. Cualquier otra hoja (`Notes`, `Summary`, un tipo que esta versión no conoce como
-  `risk`) y las hojas ocultas se ignoran y se listan. Una hoja cuyo nombre es un tipo renombrado por
+- Un libro tiene una hoja por tipo, con el nombre exacto del tipo: `role`, `unit`, `system`, `document`, `position`, `person`, `risk-scale`, `risk`, `control`. Cualquier otra hoja (`Notes`, `Summary`, un tipo que esta versión no conoce como
+  `kpi`) y las hojas ocultas se ignoran y se listan. Una hoja cuyo nombre es un tipo renombrado por
   la hoja de cálculo (`role (2)`) o una segunda hoja del mismo tipo se rechaza: renómbrala al tipo
   que contiene.
 - Un CSV es una sola tabla: al importarlo dices qué tipo contiene.
@@ -35,6 +35,46 @@ Desde la terminal: `lila catalog export|import` ([CLI.md](CLI.md#catalog-exporti
   que el tipo no tiene se ignora y se lista. Una hoja sin columna `id` o `name` se rechaza.
 - Las filas vacías se saltan. Una fila que falta en la hoja **no** se borra: una importación nunca
   borra.
+
+Las columnas de cada tipo, en el orden de la exportación ([CATALOG_TYPES.md](../CATALOG_TYPES.md) § 10):
+
+| Hoja | Columnas entre `revision` y `attributes` |
+| --- | --- |
+| `role` | `unitRef`, `unitRef.name`, `poolLinks` |
+| `unit` | `parentRef`, `parentRef.name` |
+| `system` | `ownerRef`, `ownerRef.name`, `url` |
+| `document` | `ownerRef`, `ownerRef.name`, `url`, `attachment.name`, `attachment.size` |
+| `position` | `unitRef`, `unitRef.name`, `roleRefs`, `roleRefs.name`, `head` |
+| `person` | `positionRefs`, `positionRefs.name` |
+| `risk-scale` | `likelihoodLevels`, `impactLevels`, `bands` |
+| `risk` | `ownerRef`, `ownerRef.name`, `controlRefs`, `controlRefs.name`, `scaleRef`, `scaleRef.name`, `inherentLikelihood`, `inherentImpact`, `residualLikelihood`, `residualImpact`, `assessedOn` |
+| `control` | `ownerRef`, `ownerRef.name`, `kind`, `method`, `frequency`, `key`, `evidenceRefs`, `evidenceRefs.name` |
+
+Las hojas `risk`, `control` y `risk-scale` del libro del registro de riesgos tienen las mismas
+columnas y se importan igual; su hoja de resumen se ignora.
+
+**Las personas son datos personales.** La hoja `person` lleva nombres y los puestos que ocupan, y
+viaja con cada copia del archivo ([CATALOG_TYPES.md](../CATALOG_TYPES.md) § 4.3).
+
+## Celdas
+
+- **Listas de ids** (`roleRefs`, `positionRefs`, `controlRefs`, `evidenceRefs`): los ids separados
+  por `; `, o el texto JSON de la lista (una celda que empieza por `[`). Un id repetido se rechaza
+  (`duplicate-reference`).
+- **`head`, `key`**: `TRUE`, `true` o `1`; vacía, `FALSE`, `false` o `0` significan que no.
+- **`kind`, `method`, `frequency`**: el token (`detective`), no una etiqueta traducida.
+- **Niveles** (`inherentLikelihood`…): un número. **`assessedOn`**: el texto `AAAA-MM-DD`, nunca una
+  fecha de la hoja de cálculo.
+- **`poolLinks`, `likelihoodLevels`, `impactLevels`, `bands`**: el texto JSON de la lista. Un vínculo
+  nuevo de un rol con un grupo de recursos debe nombrar un proceso del repositorio.
+
+## Evaluaciones y escalas
+
+Las celdas de evaluación de una fila `risk` se comprueban juntas, contra el catálogo tal como lo
+deja toda la importación: cada par está completo, los valores necesitan un `scaleRef` que nombre una
+escala y caben en sus niveles. Una escala no cambia su número de niveles mientras un riesgo que la
+usa conserve un valor mayor; una importación que baja esos valores en el mismo archivo sí puede
+reducirla. Una importación nunca crea la escala por defecto.
 
 ## Reglas
 
@@ -54,15 +94,16 @@ Desde la terminal: `lila catalog export|import` ([CLI.md](CLI.md#catalog-exporti
 - Los números y `TRUE`/`FALSE` en columnas de texto pasan a ser su texto (`7`, `0.5`, `TRUE`). Una
   celda con formato de fecha en la hoja de cálculo se rechaza (`cell-type`): escríbela como texto.
 - `attributes` es texto JSON, una lista de pares `{ "name", "value" }`.
-- **Las referencias se comprueban al final.** Una referencia que añades (`unitRef`, `parentRef`,
-  `ownerRef`) debe nombrar un objeto del tipo correcto una vez aplicada toda la importación, así que
+- **Las referencias se comprueban al final.** Una referencia que añades (sola o en una lista) debe nombrar un objeto del tipo correcto una vez aplicada toda la importación, así que
   una fila puede apuntar a un objeto que crea otra fila. Si no, la fila se rechaza (`no-reference`),
   y también las filas que apuntaban a la rechazada. Un `parentRef` nuevo que cerraría un ciclo de
   unidades se rechaza (`parent-cycle`). Una referencia que no cambiaste nunca se vuelve a comprobar. Una hoja
   en la que miles de filas deshacen el padre unas de otras no se comprueba hasta el final: las filas
   que quedan se rechazan (`invalid`) y la importación no aplica nada; importa las unidades en hojas
   más pequeñas.
-- **Las columnas compañeras** (`unitRef.name`, `ownerRef.name`…) y **las de adjunto**
+- **Los objetos de solo lectura** (con un campo que esta versión no puede leer) se exportan como
+  los demás; una fila que cambiaría uno se rechaza (`read-only`).
+- **Las columnas compañeras** (`unitRef.name`, `roleRefs.name`…) y **las de adjunto**
   (`attachment.name`, `attachment.size`) nunca se leen: si las editas, el plan lo dice e ignora la
   edición. Una importación nunca añade, cambia ni quita un adjunto.
 - Una fórmula sin valor guardado se rechaza (`cell-type`): abre el archivo y guárdalo de nuevo.
@@ -75,7 +116,8 @@ Desde la terminal: `lila catalog export|import` ([CLI.md](CLI.md#catalog-exporti
 
 La tabla del catálogo usa las mismas reglas de celda: las celdas se emparejan por `id`, una celda
 sin cambios no escribe nada, una celda vacía quita el campo y las referencias añadidas se comprueban
-al final. En `id`, `revision`, las columnas compañeras y de adjunto y `attributes` no se escribe. A
+al final. En `id`, `revision`, las columnas compañeras y de adjunto y `attributes` no se escribe (en
+las listas de ids, booleanos, niveles, fechas, tokens y demás listas JSON sí, como en una hoja). A
 diferencia de una importación, una edición en la tabla es todo o nada: si se rechaza alguna celda,
 no se aplica nada y se nombra cada celda rechazada.
 

@@ -615,9 +615,9 @@ and the element table of the processes — the MCP tools `export_catalog_sheet` 
 `import_catalog_sheet` ([`docs/MCP.md`](MCP.md#the-catalog)) over the same engine functions:
 
 - `lila catalog export <project.lila> --out <file.xlsx|file.csv>` writes the catalog: a workbook
-  with one sheet per type (`role`, `unit`, `system`, `document`), or only `--type t`; a `.csv` is
+  with one sheet per type (`role`, `unit`, `system`, `document`, `position`, `person`, `risk-scale`, `risk`, `control`), or only `--type t`; a `.csv` is
   one type, so it needs `--type`. It prints the file and the report: `unknown types: 0`, or, when objects are left out,
-  `types without a sheet` (positions, persons, risk scales, risks, controls and types this build does not know, not exported), `excluded files` (catalog files that could not be
+  `types without a sheet` (types this build does not know, not exported), `excluded files` (catalog files that could not be
   read: a count of files), each cell that lost characters a workbook cannot hold (`lossy cell:
   <type>/<id> <column>`) and each row left out for a cell over 32,767 characters. It never writes
   the `.lila`. An existing file is not replaced without `--force`, and the `.lila` never is.

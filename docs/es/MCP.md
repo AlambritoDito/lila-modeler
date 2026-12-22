@@ -498,9 +498,8 @@ una persona como hoja de cálculo y lo recogen de vuelta ([`docs/es/CATALOG_SHEE
 - **`export_catalog_sheet`** escribe el catálogo: `format: "xlsx"` un libro con una hoja por tipo, o
   solo `type`; `format: "csv"` un `type`. Los bytes son los de la exportación del motor, escritos con
   las reglas de las demás tools de exportación: un archivo existente solo con `overwrite: true`, el
-  propio `.lila` nunca. `report` da `unknownTypes` (objetos de tipos sin hoja: puestos, personas, escalas de riesgo,
-  riesgos, controles y tipos
-  que esta versión no conoce; no se exportan), `excluded` (archivos del catálogo que no se pudieron leer, cuenta archivos), las
+  propio `.lila` nunca. `report` da `unknownTypes` (objetos de tipos sin hoja: los que esta
+  versión no conoce; no se exportan; todo tipo conocido tiene la suya, y la hoja `person` son datos personales), `excluded` (archivos del catálogo que no se pudieron leer, cuenta archivos), las
   celdas `lossy` (se quitaron caracteres que un libro de Excel no admite) y las `tooLong` (sus filas
   se omiten), cada una como `<tipo>/<id>`.
 - **`import_catalog_sheet`** lee la hoja (un `.csv` necesita `type`; con un `.xlsx`, `type` lee solo

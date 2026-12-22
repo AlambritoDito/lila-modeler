@@ -2,7 +2,8 @@
 
 > Read this in: [Español](es/CATALOG_SHEETS.md)
 
-A catalog kept in a spreadsheet (roles, units, systems, documents) can be imported in one step
+A catalog kept in a spreadsheet (roles, units, systems, documents, positions, persons, risk scales,
+risks, controls) can be imported in one step
 instead of typing it object by object. The file has the layout of the catalog export
 ([CATALOG_TYPES.md](CATALOG_TYPES.md) § 10), so the usual round trip is: export, edit in Excel,
 LibreOffice, Numbers or Google Sheets, import.
@@ -23,8 +24,7 @@ From the terminal: `lila catalog export|import` ([CLI.md](CLI.md#catalog-exporti
 
 ## Layout
 
-- A workbook has one sheet per type, named exactly by the type: `role`, `unit`, `system`,
-  `document`. Any other sheet (`Notes`, `Summary`, a type this build does not know such as `risk`)
+- A workbook has one sheet per type, named exactly by the type: `role`, `unit`, `system`, `document`, `position`, `person`, `risk-scale`, `risk`, `control`. Any other sheet (`Notes`, `Summary`, a type this build does not know such as `kpi`)
   and hidden sheets are ignored and listed. A sheet whose name is a type renamed by the spreadsheet
   (`role (2)`) or a second sheet of one type is refused: rename it to the type it holds.
 - A CSV is one table: you say which type it holds when you import it.
@@ -32,6 +32,46 @@ From the terminal: `lila catalog export|import` ([CLI.md](CLI.md#catalog-exporti
   `revision`, the type's columns, `attributes`), in any order. A column the type does not have is
   ignored and listed. A sheet without an `id` or a `name` column is refused.
 - Empty rows are skipped. A row missing from the sheet is **not** deleted: an import never deletes.
+
+The type columns, in the export's order ([CATALOG_TYPES.md](CATALOG_TYPES.md) § 10):
+
+| Sheet | Columns between `revision` and `attributes` |
+| --- | --- |
+| `role` | `unitRef`, `unitRef.name`, `poolLinks` |
+| `unit` | `parentRef`, `parentRef.name` |
+| `system` | `ownerRef`, `ownerRef.name`, `url` |
+| `document` | `ownerRef`, `ownerRef.name`, `url`, `attachment.name`, `attachment.size` |
+| `position` | `unitRef`, `unitRef.name`, `roleRefs`, `roleRefs.name`, `head` |
+| `person` | `positionRefs`, `positionRefs.name` |
+| `risk-scale` | `likelihoodLevels`, `impactLevels`, `bands` |
+| `risk` | `ownerRef`, `ownerRef.name`, `controlRefs`, `controlRefs.name`, `scaleRef`, `scaleRef.name`, `inherentLikelihood`, `inherentImpact`, `residualLikelihood`, `residualImpact`, `assessedOn` |
+| `control` | `ownerRef`, `ownerRef.name`, `kind`, `method`, `frequency`, `key`, `evidenceRefs`, `evidenceRefs.name` |
+
+The `risk`, `control` and `risk-scale` sheets of the risk register workbook have the same columns
+and import the same way; its summary sheet is ignored.
+
+**Persons are personal data.** The `person` sheet holds names and the positions held, and travels
+with every copy of the file ([CATALOG_TYPES.md](CATALOG_TYPES.md) § 4.3).
+
+## Cells
+
+- **Lists of ids** (`roleRefs`, `positionRefs`, `controlRefs`, `evidenceRefs`): the ids separated by
+  `; `, or the JSON text of the list (a cell that starts with `[`). An id listed twice is refused
+  (`duplicate-reference`).
+- **`head`, `key`**: `TRUE`, `true` or `1`; empty, `FALSE`, `false` or `0` mean no.
+- **`kind`, `method`, `frequency`**: the token (`detective`), not a translated label.
+- **Levels** (`inherentLikelihood`…): a number. **`assessedOn`**: the text `YYYY-MM-DD`, never a
+  spreadsheet date.
+- **`poolLinks`, `likelihoodLevels`, `impactLevels`, `bands`**: the JSON text of the list. A role's
+  new pool link must name a process of the repository.
+
+## Assessments and scales
+
+The assessment cells of a `risk` row are checked together, against the catalog as the whole import
+leaves it: each pair is complete, the values need a `scaleRef` that names a scale, and they are
+inside its levels. A scale does not change its number of levels while a risk on it keeps a higher
+value; an import that lowers those values in the same file may shrink it. An import never creates
+the default scale.
 
 ## Rules
 
@@ -49,14 +89,16 @@ From the terminal: `lila catalog export|import` ([CLI.md](CLI.md#catalog-exporti
 - Numbers and `TRUE`/`FALSE` in text columns become their text (`7`, `0.5`, `TRUE`). A cell the
   spreadsheet formats as a date is refused (`cell-type`): type it as text.
 - `attributes` is JSON text, a list of `{ "name", "value" }` pairs.
-- **References are checked at the end.** A reference you add (`unitRef`, `parentRef`, `ownerRef`)
+- **References are checked at the end.** A reference you add (in a single reference or in a list)
   must name an object of the right type once the whole import is applied, so a row may point at an
   object another row creates. Otherwise the row is refused (`no-reference`), and so are the rows
   that pointed at the refused one. A new `parentRef` that would close a cycle of units is refused
   (`parent-cycle`). A reference you did not change is never re-checked. A sheet where thousands
   of rows undo the parent of one another is not checked to the end: the rows left are refused
   (`invalid`) and the import applies nothing; import the units in smaller sheets.
-- **Companion columns** (`unitRef.name`, `ownerRef.name`…) and **attachment columns**
+- **Read-only objects** (a field this build cannot read) are exported like any other; a row that
+  would change one is refused (`read-only`).
+- **Companion columns** (`unitRef.name`, `roleRefs.name`…) and **attachment columns**
   (`attachment.name`, `attachment.size`) are never read: if you edit them, the plan says so and
   ignores the edit. An import never adds, changes or removes an attachment.
 - A formula without a saved value is refused (`cell-type`): open the file and save it again.
@@ -69,7 +111,8 @@ From the terminal: `lila catalog export|import` ([CLI.md](CLI.md#catalog-exporti
 
 The catalog table uses the same cell rules: cells are matched by `id`, an unchanged cell writes
 nothing, an empty cell removes the field, and added references are checked at the end. `id`,
-`revision`, the companion and attachment columns and `attributes` are not typed into. Unlike an
+`revision`, the companion and attachment columns and `attributes` are not typed into
+(lists of ids, booleans, levels, dates, tokens and the other JSON lists are, as in a sheet). Unlike an
 import, an edit in the table is all or nothing: if any cell is refused, nothing is applied and
 every refused cell is named.
 

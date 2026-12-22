@@ -459,8 +459,8 @@ person as a spreadsheet and take it back ([`docs/CATALOG_SHEETS.md`](CATALOG_SHE
 - **`export_catalog_sheet`** writes the catalog: `format: "xlsx"` a workbook with one sheet per
   type, or only `type`; `format: "csv"` one `type`. The bytes are the engine's export, written
   through the rules of the other export tools: an existing file only with `overwrite: true`, the
-  `.lila` itself never. `report` gives `unknownTypes` (objects of types without a sheet: positions,
-  persons, risk scales, risks, controls and types this build does not know; not exported), `excluded` (catalog files that could not be read, a count of files), `lossy`
+  `.lila` itself never. `report` gives `unknownTypes` (objects of types without a sheet: those this
+  build does not know; not exported; every known type has one, and the `person` sheet is personal data), `excluded` (catalog files that could not be read, a count of files), `lossy`
   cells (characters a workbook cannot hold were dropped) and `tooLong` cells (their rows are left
   out), each named `<type>/<id>`.
 - **`import_catalog_sheet`** reads the sheet (a `.csv` needs `type`; with an `.xlsx`, `type` reads
