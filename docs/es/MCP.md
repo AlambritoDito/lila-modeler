@@ -835,6 +835,50 @@ Tres tools de solo lectura (`readOnlyHint: true`) sobre las vistas de
 { "name": "get_process_risks", "arguments": { "project": "hotel.lila", "process": "check-in" } }
 ```
 
+## Fichas y resumen
+
+Tres tools de solo lectura (`readOnlyHint: true`) que responden lo que imprime
+`lila insights process|object|summary --json` ([`docs/es/CLI.md`](CLI.md)): qué involucra un
+proceso, dónde se usa un objeto y qué falta. `project` es un archivo `.lila`; una carpeta de proyecto
+se rechaza y no se escribe nada.
+
+- **`get_process_card({ project, process?, locale? })`** — devuelve `{ id?, slug, name, checked,
+  unreadable?, roles, systems, documents, inputs, outputs, risks, controls, calls, calledBy,
+  lastRun }`. `process` es un slug, implícito cuando el proyecto tiene uno. Con `unreadable` el
+  modelo no se pudo leer y las listas no vienen. Una cifra de `lastRun` sin datos no viene; no es 0.
+- **`get_object_card({ project, id, type?, persons?, locale? })`** — devuelve la ficha de un rol,
+  unidad, sistema, documento, riesgo o control: `{ object, references, processUses, objectUses,
+  unreadable }`, más `holders` y `poolLinks` en un rol e `inherent`, `residual` y `controls` en un
+  riesgo. `type` hace falta cuando objetos de varios tipos tienen el id (el error los nombra).
+- **`get_repository_summary({ project, section?, offset?, persons?, locale? })`** — devuelve
+  `unreadable` y nueve secciones: `activitiesWithoutResponsible`, `unresolvedReferences`,
+  `unresolvedCalls`, `unresolvedPoolLinks`, `unresolvedMapTargets`, `unusedObjects`,
+  `risksWithoutControl`, `elementsWithUncontrolledRisk` y `risksWithoutAssessment`. Una revisada es
+  `{ checked, examined, total, rows, partial? }`; una sin revisar, `{ checked: false, reason }`.
+  Cada sección trae como mucho 500 `rows` (menos si la página fuera demasiado grande); el resto se
+  pide con `section` y `offset`. `total` es el único miembro que no tiene el `--json` de la CLI.
+
+**Personas.** Por defecto ninguna respuesta lleva el nombre de una persona: los titulares de un rol
+son sus `positions` y un `personCount`, y una fila del resumen sobre una persona no tiene nombre ni
+id. `persons: true` los añade. Son datos personales, y todo lo que devuelve una tool se envía al
+proveedor del modelo del agente ([`docs/CATALOG_TYPES.md`](../CATALOG_TYPES.md) § 4.3).
+
+Una respuesta que pasaría de 9 MB se rechaza (`lila insights … --json` la escribe entera). Los
+escenarios o corridas que el proyecto no pudo leer vienen en un segundo texto,
+`{ "problems": [...] }`.
+
+```json
+{ "name": "get_process_card", "arguments": { "project": "hotel.lila", "process": "check-in" } }
+```
+
+```json
+{ "name": "get_object_card", "arguments": { "project": "hotel.lila", "id": "role-h5rc9p4t1n6s" } }
+```
+
+```json
+{ "name": "get_repository_summary", "arguments": { "project": "hotel.lila", "section": "unusedObjects", "offset": 500 } }
+```
+
 ## Herramientas de modelado para agentes
 
 `annotate_element`, `define_attribute`, `get_raci_matrix`, `import_scenario_sheet`,
@@ -1076,6 +1120,9 @@ completo en un archivo, como `saveTo` (las tools responden con un resumen salvo 
 | `get_risk_heatmap` | `lila risk heatmap` | `scale` es `--scale`, `basis` es `--basis`; `--csv` es solo de la CLI. |
 | `get_risk_control_matrix` | `lila risk matrix` | `--csv` es solo de la CLI. |
 | `get_process_risks` | `lila risk register` | `process` es `--process`; `--xlsx` (el libro del registro) es solo de la CLI. |
+| `get_process_card` | `lila insights process` | `--xlsx` (el libro) es solo de la CLI. |
+| `get_object_card` | `lila insights object` | `persons` es `--persons`; `--xlsx` es solo de la CLI. |
+| `get_repository_summary` | `lila insights summary` | `persons` es `--persons`; `section` y `offset` paginan, cosa que la CLI no necesita; `--xlsx` es solo de la CLI. |
 | `delete_catalog_object` | `lila catalog delete` | `replaceWith` es `--replace-with`, `removeReferences` es `--remove-references`. |
 | `find_usages` | `lila catalog usages` | |
 | `adopt_reference` | `lila catalog adopt` | `ref` es un argumento posicional. |

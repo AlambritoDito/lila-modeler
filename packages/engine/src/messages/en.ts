@@ -120,6 +120,11 @@ const EN_USAGE = `Usage: lila validate <file.bpmn|project.lila> [--process slug]
        lila risk register <project.lila> [--process slug] [--json]
        lila risk register <project.lila> --xlsx book.xlsx [--force]
                           (every lila risk subcommand also takes --locale en|es)
+       lila insights process <project.lila> [--process slug]
+       lila insights object <project.lila> --id id [--type type]
+       lila insights summary <project.lila>
+                          (every lila insights subcommand also takes [--json] [--xlsx out.xlsx
+                          [--force]] [--persons] [--locale en|es])
        lila mcp
 
 Commands:
@@ -156,6 +161,10 @@ Commands:
   risk       Read only: heatmap (of one scale; inherent basis by default), matrix (risks by
              controls, and what is not covered) and register (every risk, or the risks and
              controls of one process; --xlsx writes the whole register). See docs/CLI.md.
+  insights   Read only: process (the card of one process), object (the card of a role, unit,
+             system, document, risk or control: where it is used) and summary (what is missing
+             in the repository). Names and ids of persons are left out unless --persons; they are
+             personal data, which an agent's model provider receives. See docs/CLI.md.
   mcp        Starts the MCP server over stdio (for Claude Code / Desktop). See docs/MCP.md.
 
 A model can be a .bpmn or a .lila project. With a .lila, a scenario is a .json path or, when no

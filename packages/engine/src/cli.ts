@@ -71,6 +71,7 @@ import type { NormalOutline } from './bpmn/outline.js';
 import { describeDistribution } from './xlsx-report.js';
 import { dispatchProcessTools, dispatchProjectTools, dispatchScenarioTools, isProcessToolSubcommand } from './cli-agent-tools.js';
 import { dispatchCatalogTools } from './cli-catalog.js';
+import { dispatchInsightsTools } from './cli-insights.js';
 import { dispatchRiskTools } from './cli-risk.js';
 
 export { resolveLocale } from './locale.js';
@@ -1256,6 +1257,7 @@ export async function main(argv: readonly string[]): Promise<number> {
     if (command === 'project') return await dispatchProjectTools(args, locale);
     if (command === 'catalog') return await dispatchCatalogTools(args, locale);
     if (command === 'risk') return await dispatchRiskTools(args, locale);
+    if (command === 'insights') return await dispatchInsightsTools(args, locale);
     if (command === 'mcp') return await dispatchMcp(args, locale);
     if (command === 'process') return await dispatchProcess(args, locale);
     console.error(C.unknownCommand(command));

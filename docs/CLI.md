@@ -729,6 +729,44 @@ npx lila risk matrix examples/pedido.lila
 ```
 Exit code: `0`.
 
+## `insights` (#927)
+
+Read-only views of a `.lila`: what one process involves, where an object is used and what is
+missing. The same figures as the app, and the same answers as the MCP tools `get_process_card`,
+`get_object_card` and `get_repository_summary`. No command writes the `.lila`, and a project folder
+is refused.
+
+- `lila insights process <project.lila> [--process slug]`: the roles (with RACI letters), systems,
+  documents, inputs, outputs, risks and controls of a process with the elements that use each, what
+  it calls, who calls it and its last saved run. `--process` is implicit when the project holds one.
+- `lila insights object <project.lila> --id id [--type type]`: the card of a role, unit, system,
+  document, risk or control: its fields and references, the processes and objects that use it and,
+  for a role, its holders and pool links; for a risk, both assessments. `--type` is needed when
+  objects of several types have the id.
+- `lila insights summary <project.lila>`: activities without a responsible, unresolved references,
+  calls, pool links and map targets, unused objects, risks without a control or an assessment and
+  elements with an uncontrolled risk. Each section says how much it examined, whether it was not
+  checked and why, and whether it is partial because a process could not be read.
+
+Every one takes `[--json] [--xlsx out.xlsx [--force]] [--persons] [--locale en|es]`. Without flags it
+prints text. `--json` prints the whole answer. `--xlsx` writes the same workbook as the app's engine,
+atomically: an existing file is not replaced without `--force`, and the `.lila` never is; with
+`--json`, stdout holds only the JSON. A figure with no data says `no data` in the text and is
+absent from the JSON. Scenarios or runs that could not be read are warnings on stderr.
+
+**Persons.** By default the output (text, JSON and workbook) carries no person's name: the holders
+of a role are its positions and how many persons hold them, and a summary row about a person has
+neither name nor id. `--persons` adds them. They are personal data: an agent that reads this output
+sends them to its model provider ([`docs/CATALOG_TYPES.md`](CATALOG_TYPES.md) § 4.3).
+
+A refusal (not a `.lila`, unknown process or id, an id of several types, a type without a card)
+exits `1`.
+
+```bash
+npx lila insights summary examples/pedido.lila
+```
+Exit code: `0`.
+
 ## `mcp`
 
 Starts the MCP server (`@lila-modeler/mcp`) over stdio, for an MCP client to launch — not something you

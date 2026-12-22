@@ -126,7 +126,8 @@ export interface ObjectCard {
   readonly controls?: readonly CardReference[];
 }
 
-const OBJECT_CARD_TYPES: ReadonlySet<string> = new Set(['role', 'unit', 'system', 'document', 'risk', 'control']);
+/** The types with an object card. */
+export const OBJECT_CARD_TYPES: ReadonlySet<string> = new Set(['role', 'unit', 'system', 'document', 'risk', 'control']);
 
 /** The order of `risk-views.ts`: name, then id; an unresolved entry by its id among the names. */
 const byEntry = (a: CardEntry, b: CardEntry): number =>
@@ -277,7 +278,7 @@ export async function objectCard(
   document: ProjectDocument,
   type: string,
   id: string,
-  options: { readonly pause?: Pause | undefined } = {},
+  options: { readonly pause?: Pause | undefined; readonly locale?: Locale | undefined } = {},
 ): Promise<ObjectCard> {
   const catalog = document.catalog ?? [];
   const objects = byKey(catalog);

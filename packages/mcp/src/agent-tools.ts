@@ -7,7 +7,8 @@
  * the catalog (#672): `list_catalog`, `get_catalog_object`, `create_catalog_object`,
  * `update_catalog_object`, `delete_catalog_object`, `find_usages` and `adopt_reference`, `assess_risk` (#772), and catalog
  * sheets (#823): `export_catalog_sheet` and `import_catalog_sheet`, and the read-only risk views (#777):
- * `get_risk_heatmap`, `get_risk_control_matrix` and `get_process_risks`.
+ * `get_risk_heatmap`, `get_risk_control_matrix` and `get_process_risks`, and the read-only insights
+ * (#927): `get_process_card`, `get_object_card` and `get_repository_summary`.
  * Thin layers over
  * `@lila-modeler/engine/project-fs`, like `lila process annotate|raci` and
  * `lila scenario import|template`; registered by `createServer` (`server.ts`).
@@ -16,7 +17,7 @@
  * answer in English only (a RACI type, a scenario that is not an object): the engine refuses those
  * in the caller's language, with nothing written.
  */
-import { messages, type Locale } from '@lila-modeler/engine/messages';
+import { agentToolMessages, messages, type Locale } from '@lila-modeler/engine/messages';
 import {
   annotateLilaElement,
   createLilaProject,
@@ -47,6 +48,9 @@ import {
   importLilaCatalogSheet,
   lilaCatalogList,
   lilaCatalogObject,
+  lilaObjectCard,
+  lilaProcessCard,
+  lilaRepositorySummary,
   lilaUsages,
   updateLilaCatalogObject,
   type CatalogFieldSpec,
@@ -61,6 +65,55 @@ function textResult(payload: unknown): CallToolResult {
 
 function failure(tool: string, error: unknown): CallToolResult {
   return { content: [{ type: 'text', text: `${tool}: ${error instanceof Error ? error.message : String(error)}` }], isError: true };
+}
+
+/** What an insights view could not read (scenarios, runs) goes in a second text, after the JSON. */
+type InsightProblems = readonly { readonly file: string; readonly message: string }[];
+
+/** An answer over 10 MB closes the SDK client connection (#908): the message stays under this. */
+const MAX_INSIGHT_BYTES = 9_000_000;
+/** Rows per section of one `get_repository_summary` answer. */
+const SUMMARY_PAGE = 500;
+const SUMMARY_SECTIONS = [
+  'activitiesWithoutResponsible',
+  'unresolvedReferences',
+  'unresolvedCalls',
+  'unresolvedPoolLinks',
+  'unresolvedMapTargets',
+  'unusedObjects',
+  'risksWithoutControl',
+  'elementsWithUncontrolledRisk',
+  'risksWithoutAssessment',
+] as const;
+
+/** The answer as sent, or `undefined` when it does not fit: its text is escaped again on the wire. */
+function insightResult(payload: unknown, problems: InsightProblems): CallToolResult | undefined {
+  const content = [JSON.stringify(payload, null, 2), ...(problems.length === 0 ? [] : [JSON.stringify({ problems })])].map(
+    (text) => ({ type: 'text' as const, text }),
+  );
+  return Buffer.byteLength(JSON.stringify(content)) > MAX_INSIGHT_BYTES ? undefined : { content, isError: false };
+}
+
+/**
+ * The summary with each checked section's `total` and at most `SUMMARY_PAGE` rows of it, from
+ * `offset` in the one `section` asked for. A page too big for the wire is halved, so `total` still
+ * says how many rows are left to ask for.
+ */
+function summaryPage(
+  summary: Awaited<ReturnType<typeof lilaRepositorySummary>>['summary'],
+  problems: InsightProblems,
+  section: (typeof SUMMARY_SECTIONS)[number] | undefined,
+  offset: number,
+): CallToolResult | undefined {
+  for (let limit = SUMMARY_PAGE; limit > 0; limit >>= 1) {
+    const sections = (section === undefined ? SUMMARY_SECTIONS : [section]).map((name) => {
+      const of = summary[name];
+      return [name, of.checked ? { ...of, total: of.rows.length, rows: of.rows.slice(offset, offset + limit) } : of];
+    });
+    const result = insightResult({ unreadable: summary.unreadable, ...Object.fromEntries(sections) }, problems);
+    if (result !== undefined) return result;
+  }
+  return undefined;
 }
 
 /** Registers the tools on `server`; `localeOf` turns a call's `locale` into the one to answer in. */
@@ -274,6 +327,105 @@ export function registerAgentTools(
         return textResult(await lilaProcessRisks({ file: project, process, locale: localeOf(locale) }));
       } catch (error) {
         return failure('get_process_risks', error);
+      }
+    },
+  );
+
+  const personsSchema = z
+    .boolean()
+    .optional()
+    .describe(
+      'Default false: no person\'s name or id. true adds them: they are personal data that your model provider receives (CATALOG_TYPES § 4.3).',
+    );
+  const tooLarge = (locale: Locale | undefined): Error => new Error(agentToolMessages(localeOf(locale)).insightAnswerTooLarge());
+
+  server.registerTool(
+    'get_process_card',
+    {
+      title: 'Get process card',
+      description:
+        'Read-only. What one process of a .lila involves: `roles` (with RACI letters), `systems`, ' +
+        '`documents`, `inputs`, `outputs`, `risks` and `controls` (each with the elements that use ' +
+        'it; `resolved: false` points at no catalog object), `calls`, `calledBy` and `lastRun` (the ' +
+        'last saved run, or null; a figure with no data is absent, not 0). With `unreadable` the ' +
+        'model could not be read and the lists are absent. Like `lila insights process --json`.',
+      inputSchema: z.object({ project: projectSchema, process: processSchema, locale: localeSchema }),
+      annotations: { readOnlyHint: true },
+    },
+    async ({ project, process, locale }): Promise<CallToolResult> => {
+      try {
+        const { card, problems } = await lilaProcessCard({ file: project, process, locale: localeOf(locale) });
+        const result = insightResult(card, problems);
+        if (result === undefined) throw tooLarge(locale);
+        return result;
+      } catch (error) {
+        return failure('get_process_card', error);
+      }
+    },
+  );
+
+  server.registerTool(
+    'get_object_card',
+    {
+      title: 'Get object card',
+      description:
+        'Read-only. One role, unit, system, document, risk or control of a .lila: the `object`, its ' +
+        '`references`, where it is used (`processUses`, `objectUses`), `unreadable` processes (it ' +
+        'may be used there) and, for a role, `holders` (`positions` and `personCount`; `persons` ' +
+        'only with `persons: true`) and `poolLinks`; for a risk, `inherent`, `residual` and ' +
+        '`controls`. `type` is needed when objects of several types have the id. Like ' +
+        '`lila insights object --json`.',
+      inputSchema: z.object({
+        project: projectSchema,
+        id: z.string().describe('Id of the catalog object.'),
+        type: z.string().optional().describe('role, unit, system, document, risk or control.'),
+        persons: personsSchema,
+        locale: localeSchema,
+      }),
+      annotations: { readOnlyHint: true },
+    },
+    async ({ project, id, type, persons, locale }): Promise<CallToolResult> => {
+      try {
+        const { card, problems } = await lilaObjectCard({ file: project, id, type, persons, locale: localeOf(locale) });
+        const result = insightResult(card, problems);
+        if (result === undefined) throw tooLarge(locale);
+        return result;
+      } catch (error) {
+        return failure('get_object_card', error);
+      }
+    },
+  );
+
+  server.registerTool(
+    'get_repository_summary',
+    {
+      title: 'Get repository summary',
+      description:
+        'Read-only. What is missing in a .lila, in nine sections (' +
+        SUMMARY_SECTIONS.join(', ') +
+        '), and the `unreadable` processes. A checked section has `examined`, `total` (its rows) ' +
+        `and at most ${SUMMARY_PAGE} \`rows\`; fewer than \`total - offset\` came when the page would be ` +
+        'too large. Page with `section` + `offset`. `checked: false` (with `reason`) is not "no ' +
+        'gaps", and `partial: true` means some process could not be read. Like ' +
+        '`lila insights summary --json`, which has no `total` and every row.',
+      inputSchema: z.object({
+        project: projectSchema,
+        section: z.enum(SUMMARY_SECTIONS).optional().describe('Return only this section.'),
+        offset: z.number().int().min(0).optional().describe('First row of `section` to return (default 0).'),
+        persons: personsSchema,
+        locale: localeSchema,
+      }),
+      annotations: { readOnlyHint: true },
+    },
+    async ({ project, section, offset, persons, locale }): Promise<CallToolResult> => {
+      try {
+        if (offset !== undefined && section === undefined) throw new Error(agentToolMessages(localeOf(locale)).insightOffsetNeedsSection());
+        const { summary, problems } = await lilaRepositorySummary({ file: project, persons, locale: localeOf(locale) });
+        const result = summaryPage(summary, problems, section, offset ?? 0);
+        if (result === undefined) throw tooLarge(locale);
+        return result;
+      } catch (error) {
+        return failure('get_repository_summary', error);
       }
     },
   );

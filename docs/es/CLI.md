@@ -742,6 +742,46 @@ npx lila --lang es risk matrix examples/pedido.lila
 ```
 Código de salida: `0`.
 
+## `insights` (#927)
+
+Vistas de solo lectura de un `.lila`: qué involucra un proceso, dónde se usa un objeto y qué falta.
+Las mismas cifras que la app y las mismas respuestas que las tools MCP `get_process_card`,
+`get_object_card` y `get_repository_summary`. Ningún comando escribe el `.lila`, y una carpeta de
+proyecto se rechaza.
+
+- `lila insights process <proyecto.lila> [--process slug]`: los roles (con letras RACI), sistemas,
+  documentos, entradas, salidas, riesgos y controles de un proceso con los elementos que usan cada
+  uno, a qué llama, quién lo llama y su última corrida guardada. `--process` es implícito cuando el
+  proyecto tiene uno.
+- `lila insights object <proyecto.lila> --id id [--type tipo]`: la ficha de un rol, unidad, sistema,
+  documento, riesgo o control: sus campos y referencias, los procesos y objetos que lo usan y, en un
+  rol, sus titulares y vínculos con pools; en un riesgo, ambas evaluaciones. `--type` hace falta
+  cuando objetos de varios tipos tienen el id.
+- `lila insights summary <proyecto.lila>`: actividades sin responsable, referencias, llamadas,
+  vínculos con pools y destinos de mapa sin resolver, objetos sin uso, riesgos sin control o sin
+  evaluación y elementos con un riesgo sin control. Cada sección dice cuánto revisó, si no se revisó
+  y por qué, y si es parcial porque un proceso no se pudo leer.
+
+Todos aceptan `[--json] [--xlsx salida.xlsx [--force]] [--persons] [--locale en|es]`. Sin flags
+imprimen texto. `--json` imprime la respuesta entera. `--xlsx` escribe el mismo libro que el motor de
+la app, de forma atómica: un archivo existente no se reemplaza sin `--force`, y el `.lila` nunca; con
+`--json`, la salida estándar solo lleva el JSON. Una cifra sin datos dice `sin datos` en el texto y
+no viene en el JSON. Los escenarios o corridas que no se pudieron leer son avisos por stderr.
+
+**Personas.** Por defecto la salida (texto, JSON y libro) no lleva el nombre de ninguna persona: los
+titulares de un rol son sus posiciones y cuántas personas las ocupan, y una fila del resumen sobre
+una persona no tiene nombre ni id. `--persons` los añade. Son datos personales: un agente que lee
+esta salida los envía al proveedor de su modelo
+([`docs/CATALOG_TYPES.md`](../CATALOG_TYPES.md) § 4.3).
+
+Un rechazo (no es un `.lila`, proceso o id desconocido, un id de varios tipos, un tipo sin ficha)
+sale con `1`.
+
+```bash
+npx lila --lang es insights summary examples/pedido.lila
+```
+Código de salida: `0`.
+
 ## `mcp`
 
 Arranca el servidor MCP (`@lila-modeler/mcp`) por stdio, para que lo lance un cliente MCP, no algo que se

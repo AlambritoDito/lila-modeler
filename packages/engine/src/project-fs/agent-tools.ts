@@ -47,6 +47,18 @@ import {
   catalogTableWorkbook,
   catalogWorkbook,
   encodeLila,
+  getCatalogObject,
+  objectCard,
+  objectCardWorkbook,
+  OBJECT_CARD_TYPES,
+  processCard,
+  processCardWorkbook,
+  repositorySummary,
+  repositorySummaryWorkbook,
+  summaryWithoutPersons,
+  type ObjectCard,
+  type ProcessCard,
+  type RepositorySummary,
   isTableCatalogType,
   planCatalogImport,
   ProjectFormatError,
@@ -99,6 +111,7 @@ import {
   type TableId,
 } from '../scenario-sheets.js';
 import { MAX_UNCOMPRESSED } from '../xlsx-read.js';
+import { localized } from './catalog.js';
 import {
   findLilaScenario,
   lilaScenarioEntryName,
@@ -441,6 +454,114 @@ export async function lilaProcessRisks(request: {
 export async function lilaRiskRegisterWorkbook(request: { readonly file: string; readonly locale?: Locale | undefined }) {
   const { project, note } = await openRisks(request.file, request.locale ?? 'en');
   return { ...(await riskRegisterWorkbook(project.document, request.locale)), file: project.file, ...note };
+}
+
+/* ------------------------------------------------------------------ *
+ * insights: process card, object card, repository summary (#927)
+ * ------------------------------------------------------------------ */
+
+interface InsightsRequest {
+  readonly file: string;
+  readonly locale?: Locale | undefined;
+}
+
+export interface LilaProcessCardRequest extends InsightsRequest {
+  /** A slug; implicit when the project holds one process. */
+  readonly process?: string | undefined;
+}
+
+export interface LilaObjectCardRequest extends InsightsRequest {
+  readonly id: string;
+  readonly type?: string | undefined;
+  /** Names and ids of persons (personal data); left out by default (CATALOG_TYPES § 4.3). */
+  readonly persons?: boolean | undefined;
+}
+
+export interface LilaSummaryRequest extends InsightsRequest {
+  readonly persons?: boolean | undefined;
+}
+
+/** The engine's card; without `persons`, the holders of a role are its positions and a count. */
+export type LilaObjectCard = Omit<ObjectCard, 'holders'> & {
+  readonly holders?:
+    | NonNullable<ObjectCard['holders']>
+    | { readonly positions: readonly CatalogObject[]; readonly personCount: number };
+};
+
+/** What the project could not read (scenarios, runs): a view may be missing what they hold. */
+type Problems = NonNullable<ProjectDocument['problems']>;
+
+async function openInsights(file: string, locale: Locale) {
+  assertLilaFile(file, locale);
+  const project = await openLilaProject(file, { locale });
+  return { project, problems: project.document.problems ?? [] };
+}
+
+async function processCardOf(request: LilaProcessCardRequest) {
+  const locale = request.locale ?? 'en';
+  const { project, problems } = await openInsights(request.file, locale);
+  const C = messages(locale).cli;
+  const slugs = project.processes.map((p) => p.process.slug).join(', ');
+  if (request.process === undefined && project.processes.length > 1) throw new Error(C.lilaProcessRequired(project.file, slugs));
+  const found = request.process === undefined ? project.processes[0] : project.processes.find((p) => p.process.slug === request.process);
+  if (found === undefined) throw new Error(C.lilaUnknownProcess(project.file, request.process!, slugs));
+  const card = await processCard(project.document, found.process.id ?? found.process.slug);
+  return { card, file: project.file, problems };
+}
+
+export async function lilaProcessCard(request: LilaProcessCardRequest): Promise<{ readonly card: ProcessCard; readonly problems: Problems }> {
+  const { card, problems } = await processCardOf(request);
+  return { card, problems };
+}
+
+export async function lilaProcessCardWorkbook(request: LilaProcessCardRequest) {
+  const { card, file, problems } = await processCardOf(request);
+  return { ...processCardWorkbook(card, request.locale), card, file, problems };
+}
+
+async function objectCardOf(request: LilaObjectCardRequest) {
+  const locale = request.locale ?? 'en';
+  const { project, problems } = await openInsights(request.file, locale);
+  const { id, type } = request;
+  const matches = (project.document.catalog ?? []).filter((o) => o.id === id && (type === undefined || o.type === type));
+  try {
+    // No object, or objects of several types: the catalog tools' refusal, which names the types.
+    if (new Set(matches.map((o) => o.type)).size !== 1) getCatalogObject(project.document, { id, type });
+    const found = matches[0]!.type;
+    if (!OBJECT_CARD_TYPES.has(found)) throw new Error(agentToolMessages(locale).insightNoCard(found, [...OBJECT_CARD_TYPES].join(', ')));
+    const card = await objectCard(project.document, found, id, { locale });
+    return { card, file: project.file, problems };
+  } catch (error) {
+    throw localized(error, project.file, locale);
+  }
+}
+
+export async function lilaObjectCard(request: LilaObjectCardRequest): Promise<{ readonly card: LilaObjectCard; readonly problems: Problems }> {
+  const { card, problems } = await objectCardOf(request);
+  if (request.persons === true || card.holders === undefined) return { card, problems };
+  const { positions, persons } = card.holders;
+  return { card: { ...card, holders: { positions, personCount: persons.length } }, problems };
+}
+
+export async function lilaObjectCardWorkbook(request: LilaObjectCardRequest) {
+  const { card, file, problems } = await objectCardOf(request);
+  return { ...objectCardWorkbook(card, { locale: request.locale, includePersons: request.persons }), file, problems };
+}
+
+async function summaryOf(request: LilaSummaryRequest) {
+  const locale = request.locale ?? 'en';
+  const { project, problems } = await openInsights(request.file, locale);
+  return { summary: await repositorySummary(project.document, { locale }), file: project.file, problems };
+}
+
+export async function lilaRepositorySummary(request: LilaSummaryRequest): Promise<{ readonly summary: RepositorySummary; readonly problems: Problems }> {
+  const { summary, problems } = await summaryOf(request);
+  return { summary: request.persons === true ? summary : summaryWithoutPersons(summary), problems };
+}
+
+export async function lilaRepositorySummaryWorkbook(request: LilaSummaryRequest) {
+  const { summary, file, problems } = await summaryOf(request);
+  return { ...repositorySummaryWorkbook(summary, { locale: request.locale, includePersons: request.persons }), file, problems };
 }
 
 /* ------------------------------------------------------------------ *
