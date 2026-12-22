@@ -60,15 +60,15 @@ describe('paste: parseTsv', () => {
     expect(parseTsv('a\tb\tc\nd\ne\tf')).toEqual([['a', 'b', 'c'], ['d'], ['e', 'f']]);
   });
   it("exactly one formula quote is removed (csvUnprefix); other quotes stay", () => {
-    expect(parseTsv("'=SUM(A1)\t'@x\t'-7\t'plain\t''=x")).toEqual([['=SUM(A1)', '@x', '-7', "'plain", "''=x"]]);
+    expect(parseTsv("'=SUM(A1)\t'@x\t'-7\t'plain\t''=x")).toEqual([['=SUM(A1)', '@x', '-7', "'plain", "'=x"]]);
     expect(parseTsv('"\'=HYPERLINK(""https://x.test"")"')).toEqual([['=HYPERLINK("https://x.test")']]);
     // Leading =, +, -, @ without the quote are text as they are.
     expect(parseTsv('=1+1\t+2\t-3\t@4')).toEqual([['=1+1', '+2', '-3', '@4']]);
   });
-  it('round trip: what toTsv writes parses back to the same texts (but a stored "\'=…", #822\'s documented limit)', () => {
+  it('round trip: what toTsv writes parses back to the same texts, a stored "\'=…" included (#1048)', () => {
     const filas = [['=a', 'b\tc', 'd\ne', '"q"', '', '@'], ['x', 'y', 'z', 'w', 'v', 'u']];
     expect(parseTsv(toTsv(filas))).toEqual(filas);
-    expect(parseTsv(toTsv([["'=x"]]))).toEqual([['=x']]);
+    expect(parseTsv(toTsv([["'=x"]]))).toEqual([["'=x"]]);
   });
   it('round trip (QA of #811): every N × M shape with empty cells at every edge reads back as the same rectangle', () => {
     const valores = ['', 'a', 'b\nc'];

@@ -14,6 +14,7 @@ import { catalogName, indexCatalog, type DocBlock, type ProcessDocument } from '
 import type { CatalogObject } from './project/catalog.js';
 import { repositorySummary, type SummarySection } from './project/insights-summary.js';
 import { processesOf } from './project/repository.js';
+import { withoutPersonValues } from './project/insights-persons.js';
 import { assessmentText, checkSize, guarded, list, stateName } from './project/risk-exports.js';
 import { byName, riskAssessment, riskControlMatrix } from './project/risk-views.js';
 import type { ProjectDocument } from './project/types.js';
@@ -46,12 +47,13 @@ export interface RiskReport {
  * The report of a version 3 repository. Throws an `Error` for a version 1 or 2 project, and a
  * `RangeError` when it would be over the size limit of the risk exports.
  */
-export async function buildRiskReport(document: ProjectDocument, options: RiskReportOptions): Promise<RiskReport> {
+export async function buildRiskReport(given: ProjectDocument, options: RiskReportOptions): Promise<RiskReport> {
   const { locale = 'en', pause } = options;
   const C = messages(locale).cli;
   const T = agentToolMessages(locale);
-  if (formatVersionOf(document) !== 3) throw new Error(C.riskReportNeedsCatalog());
+  if (formatVersionOf(given) !== 3) throw new Error(C.riskReportNeedsCatalog());
   const withoutPersons = options.persons !== true;
+  const document = withoutPersons ? withoutPersonValues(given, locale) : given;
   const catalog = document.catalog ?? [];
   const summary = await repositorySummary(document, { locale, pause });
   const { index, unreadable } = await usageOfReadable(document, { locale, pause });

@@ -2986,6 +2986,7 @@ export const es: Strings = {
     dibujo: (nombre: string): string => `Mapa ${nombre}, solo lectura`,
     error: (detalle: string): string => `No se pudo dibujar el mapa: ${detalle}`,
     noDisponible: 'No disponible para un mapa. Abre la pestaña de un proceso para usarlo.',
+    sinSimular: 'Hay un mapa en pantalla. Abre la pestaña de un proceso para simular.',
     nuevo: 'Nuevo mapa…',
     tituloNuevo: 'Nuevo mapa',
     nombre: 'Nombre del mapa',

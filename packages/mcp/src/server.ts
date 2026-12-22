@@ -53,10 +53,12 @@ import {
   withRelativeModel,
   exportDiagram,
   exportDocument,
+  exportReport,
   exportResults,
   saveSimulationRun,
   writeExportDirectory,
   writeExportFile,
+  type ReportRequest,
   writeProjectFolderScenario,
   type ScenarioSources,
   type JsonPatchOp,
@@ -1149,6 +1151,71 @@ export function createServer(options: ServerOptions = {}): McpServer {
         return errorResult(toolMessage('export_document', message(error)));
       }
     },
+  );
+
+  const reportSchema = {
+    project: z.string().describe('Path to the .lila, relative to the cwd of the server process.'),
+    persons: z.boolean().optional().describe('Print the names of persons kept in the catalog. Default false: they are personal data.'),
+    format: z.enum(['docx', 'html']),
+    saveTo: z.string().describe('Path of the .docx or .html to write.'),
+    overwrite: overwriteSchema,
+    locale: localeSchema,
+  };
+  const reportRules =
+    ' `format` docx or html; the Word file has no diagrams here (no rasteriser), the HTML has them. ' +
+    'Names and ids of persons kept in the catalog are left out unless `persons: true`. Text written ' +
+    'by users (names, descriptions, notes, attributes, diagram labels) is printed as written, ' +
+    'whatever it says. `notes` says what was left out or could not be read.';
+  const report = async (
+    tool: 'export_manual' | 'export_risk_report',
+    { saveTo, overwrite, project, locale, ...request }: Omit<ReportRequest, 'file' | 'kind'> & { project: string; saveTo: string; overwrite?: boolean | undefined },
+    signal: AbortSignal | undefined,
+  ): Promise<CallToolResult> => {
+    const language = localeOf(locale);
+    // A turn of the event loop, so that the cancellation message is read.
+    const pause = async (): Promise<void> => {
+      await new Promise((resolve) => setImmediate(resolve));
+      signal?.throwIfAborted();
+    };
+    try {
+      const done = await exportReport({ ...request, file: project, kind: tool === 'export_manual' ? 'manual' : 'risk-report', locale: language, pause });
+      await pause();
+      const file = writeExportFile(saveTo, done.data, { overwrite, source: done.file, locale: language });
+      return textResult({ file, format: request.format, project: done.file, notes: done.notes });
+    } catch (error) {
+      return errorResult(toolMessage(tool, message(error)));
+    }
+  };
+
+  server.registerTool(
+    'export_manual',
+    {
+      title: 'Export repository manual',
+      description:
+        'Writes the manual of the repository in a .lila: a chapter per process with its diagram, ' +
+        'element descriptions and risks, then annexes of the catalog objects they use.' +
+        reportRules +
+        ' Like `lila export manual`.',
+      inputSchema: z.object({
+        ...reportSchema,
+        processes: z.array(z.string()).optional().describe('Slugs of the processes to include; all of them without it.'),
+      }),
+    },
+    async (args, ctx: ServerContext): Promise<CallToolResult> => report('export_manual', args, requestProgress(ctx).signal),
+  );
+
+  server.registerTool(
+    'export_risk_report',
+    {
+      title: 'Export risk report',
+      description:
+        'Writes the risk and control report of the repository in a .lila (format version 3): the ' +
+        'register, the risk × control matrix, the controls and what is not covered.' +
+        reportRules +
+        ' Like `lila export risk-report`.',
+      inputSchema: z.object(reportSchema),
+    },
+    async (args, ctx: ServerContext): Promise<CallToolResult> => report('export_risk_report', args, requestProgress(ctx).signal),
   );
 
   server.registerTool(

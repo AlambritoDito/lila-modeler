@@ -122,6 +122,10 @@ const ES_USAGE = `Uso: lila validate <archivo.bpmn|proyecto.lila> [--process slu
                      [--process slug] [--run id|latest] [--scenario nombre] [--force]
      lila export results <proyecto.lila|carpeta> --out libro.xlsx|directorio [--format xlsx|csv]
                          [--process slug] [--run id|latest] [--scenario nombre] [--force]
+     lila export manual <proyecto.lila> --out archivo.docx|archivo.html [--format docx|html]
+                        [--process slug ...] [--persons] [--force] [--locale en|es]
+     lila export risk-report <proyecto.lila> --out archivo.docx|archivo.html [--format docx|html]
+                             [--persons] [--force] [--locale en|es]
      lila process create --outline <esquema.json> -p <proyecto.lila> [--name nombre]
                          [--process slug] [--dry-run] [--json]
      lila process show -p <proyecto.lila> [--process slug] [--json]
@@ -129,7 +133,9 @@ const ES_USAGE = `Uso: lila validate <archivo.bpmn|proyecto.lila> [--process slu
                        [--dry-run] [--no-layout] [--json]
      lila process annotate <proyecto.lila> <idElemento> [--process slug] [--documentation texto]
                            [--responsibility R|A|C|I:rol ...] [--clear-responsibilities]
-                           [--ref tipo=id ...] [--attribute id=valor ...] [--dry-run] [--json]
+                           [--ref tipo=id ...] [--attribute id=valor ...]
+                           [--supplier unit=id|role=id ...|--clear-suppliers]
+                           [--customer unit=id|role=id ...|--clear-customers] [--dry-run] [--json]
      lila process raci <proyecto.lila> [--process slug] [--json|--csv]
      lila process export-bpmn -p <proyecto.lila> [--process slug] [--out archivo.bpmn] [--force]
      lila process import -p <proyecto.lila> --bpmn <archivo.bpmn> [--replace] [--process slug]
@@ -200,6 +206,7 @@ const ES_USAGE = `Uso: lila validate <archivo.bpmn|proyecto.lila> [--process slu
      lila insights process <proyecto.lila> [--process slug]
      lila insights object <proyecto.lila> --id id [--type tipo]
      lila insights summary <proyecto.lila>
+     lila insights sipoc <proyecto.lila> [--process slug] [--csv salida.csv]
                         (todo subcomando de lila insights acepta además [--json]
                         [--xlsx salida.xlsx [--force]] [--persons] [--locale en|es])
      lila kpi status <proyecto.lila> [--process slug] [--today YYYY-MM-DD]
@@ -251,8 +258,9 @@ Comandos:
              o los riesgos y controles de un proceso; --xlsx escribe el registro completo).
              Ver docs/es/CLI.md.
   insights   Solo lectura: process (la ficha de un proceso), object (la ficha de un rol, unidad,
-             sistema, documento, riesgo o control: dónde se usa) y summary (lo que falta en el
-             repositorio). Los nombres y ids de personas se omiten salvo con --persons; son datos
+             sistema, documento, riesgo o control: dónde se usa), summary (lo que falta en el
+             repositorio) y sipoc (proveedores, entradas, tareas, salidas y clientes de un
+             proceso). Los nombres y ids de personas se omiten salvo con --persons; son datos
              personales, que recibe el proveedor del modelo de un agente. Ver docs/es/CLI.md.
   mcp        Arranca el servidor MCP por stdio (para Claude Code / Desktop). Ver docs/MCP.md.
 
@@ -300,6 +308,10 @@ Opciones de export:
   El documento Word va sin diagrama y sin las gráficas de la corrida: el motor no rasteriza. El
   documento HTML lleva ambos, salvo el histograma del tiempo de ciclo (una corrida guardada no
   conserva los tiempos por caso).
+  manual, risk-report: los informes de todo el repositorio, desde un .lila (risk-report necesita el
+  formato versión 3). --process (manual, repetible) elige capítulos. El archivo Word va aquí sin
+  diagramas; el HTML los lleva. Los nombres e ids de personas del catálogo se omiten salvo con
+  --persons. El texto escrito por usuarios (nombres, descripciones, notas, atributos) se imprime tal cual.
 Opciones de process:
   --outline archivo  create: el JSON del esquema (carriles y pasos; docs/MCP.md).
   -p, --project a    El .lila; create lo crea si no existe.
@@ -317,6 +329,9 @@ Opciones de process annotate:
   --ref tipo=id     systemRef, documentRef, riskRef, controlRef, kpiRef, input u output;
                     repetible; reemplaza las listas de los tipos dados (tipo= vacía uno).
   --attribute k=v   Un atributo extendido por id o nombre; repetible; "k=" quita su valor.
+  --supplier t=id   unit=<id> o role=<id>, repetible; reemplaza los proveedores del proceso
+                    (nombra el proceso o su pool). --clear-suppliers los quita.
+  --customer t=id   Lo mismo para sus clientes; --clear-customers los quita.
   --dry-run         Muestra el resultado sin escribir.
 
 Opciones de process import:
@@ -896,6 +911,7 @@ export const es: Catalog = {
     encodingReplaced: (file: string, readAs: string) =>
       `aviso: "${file}" tiene bytes que no son ${readAs} válido; se sustituyeron por U+FFFD. Revisa los nombres.`,
     lilaChecksum: (entry) => `el archivo .lila está dañado: ${entry} no coincide con su suma de verificación. No se modificó nada. Abre una copia de seguridad o de recuperación, o pide el archivo de nuevo.`,
+    lilaInflated: () => 'el archivo está intacto, pero descomprimido ocuparía 2 GiB o más, el límite de un .lila. No se modificó. Se puede descomprimir con cualquier herramienta ZIP y abrir la carpeta como proyecto, que no tiene ese límite.',
     lilaUnreadable: (file, detail) => `${file} no se puede abrir como proyecto .lila: ${detail}`,
     lilaScenarioNotFound: (name, slug, file, available) =>
       `no existe el archivo "${name}" ni un escenario con ese nombre en el proceso "${slug}" de ${file}; ` +
@@ -913,6 +929,7 @@ export const es: Catalog = {
       `${file} cambió en disco mientras esta llamada trabajaba con él; no se escribió nada. Vuelve a intentarlo.`,
 
     exportNeedsLila: (file) => `${file} no es un proyecto .lila ni una carpeta de proyecto (con lila-project.json): el documento y los resultados se exportan de uno de ellos.`,
+    reportNeedsLila: (file) => `${file} no es un proyecto .lila: el manual y el informe de riesgos se exportan de uno.`,
     exportRunUnknown: (id, slug, file, runs) =>
       `el proceso "${slug}" de ${file} no tiene la corrida "${id}"; ` +
       (runs === '' ? 'no tiene corridas guardadas.' : `sus corridas son: ${runs}.`),
@@ -944,10 +961,11 @@ export const es: Catalog = {
       'Los percentiles de espera por elemento quedan fuera: las entradas guardadas de la corrida no reproducen sus resultados guardados (una corrida cancelada, u otra versión del motor u otra plataforma, que puede cambiar el último dígito).',
     exportPercentilesFailed: (reason) =>
       `Los percentiles de espera por elemento quedan fuera: volver a simular las entradas guardadas de la corrida falló: ${reason}`,
+    exportSameTarget: (target) => `dos de las salidas nombran el mismo archivo, ${target}; no se escribió nada.`,
     exportTargetExists: (target) => `${target} ya existe; no se escribió nada. Pasa --force (\`overwrite\` en MCP) para reemplazarlo.`,
     exportNotDirectory: (path) => `no se puede escribir dentro de ${path}: es un archivo, no un directorio.`,
-    exportUnknownKind: (kind) => `exportación desconocida "${kind}": se espera diagram, doc o results.`,
-    exportPaths: () => 'diagram|doc|results y un <modelo.bpmn|proyecto.lila>',
+    exportUnknownKind: (kind) => `exportación desconocida "${kind}": se espera diagram, doc, results, manual o risk-report.`,
+    exportPaths: () => 'diagram|doc|results|manual|risk-report y un <modelo.bpmn|proyecto.lila>',
     exportInvalidFormat: (value, accepted) =>
       value === '' ? `elige un formato con --format: ${accepted}.` : `--format solo acepta: ${accepted}; se recibió "${value}".`,
     exportOutRequired: (kind) => `lila export ${kind} necesita --out <ruta>.`,

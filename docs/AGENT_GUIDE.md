@@ -27,7 +27,7 @@ interview ([`MCP.md`](MCP.md#resources-and-prompt)).
 | 4. Document it (optional) | `annotate_element`, `get_raci_matrix` | `lila process annotate`, `lila process raci` |
 | 5. Fill the scenario | `patch_scenario`, or `export_scenario_template` + `import_scenario_sheet` | `lila scenario patch`, or `lila scenario template` + `lila scenario import` |
 | 6. Simulate and keep the run | `run_simulation` with `saveRun: true` | `lila run … --save` |
-| 7. Hand over | `export_document`, `export_results`, `export_diagram` | `lila export doc|results|diagram` |
+| 7. Hand over | `export_document`, `export_results`, `export_diagram`, `export_manual`, `export_risk_report` | `lila export doc|results|diagram|manual|risk-report` |
 | 8. Show it | open the `.lila` in the app; it reloads on every later write | `open -a "Lila Modeler" file.lila` (macOS) |
 | Any time: tidy up | `rename_process`, `delete_process`, `rename_scenario`, `delete_scenario` | `lila process rename\|delete`, `lila scenario rename\|delete` |
 
@@ -193,6 +193,9 @@ reports progress per replication and can be cancelled.
 - `export_document` writes the process document as `docx` or `html`: process, lanes, steps with
   their descriptions and RACI, gateways with their probabilities and the results of the current
   run. The HTML embeds the diagram as SVG.
+- `export_manual` writes the manual of the whole repository (a chapter per process, catalog
+  annexes) and `export_risk_report` its risk and control report. Persons are left out unless
+  `persons: true`; text written by users is printed as written. Word has no diagrams, HTML does.
 - `export_results` writes the run's tables as `.xlsx` (or CSV files), with the wait percentiles per element.
 - `export_diagram` returns or writes the diagram as SVG.
 

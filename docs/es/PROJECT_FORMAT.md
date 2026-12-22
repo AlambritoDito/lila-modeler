@@ -178,8 +178,9 @@ catalog/<tipo>/<id>.json       un archivo por objeto de catálogo
   y, opcionalmente, `description` y `attributes` (una lista de pares de texto `{ "name", "value" }`).
   Los tipos de esta versión son `role` (`unitRef`), `unit` (`parentRef`), `system` (`ownerRef`, `url`)
   y `document` (`ownerRef`, `url`); una `url` es una dirección `http`/`https` que se muestra como
-  enlace y nunca se descarga. Los adjuntos no forman parte de esta versión (su contrato es
-  [adjuntos](ATTACHMENTS.md), sin construir). Los campos que esta versión no conoce se conservan, en
+  enlace y nunca se descarga. El `attachment` de un `document` se lee y se comprueba
+  ([adjuntos](ATTACHMENTS.md) § 2.6: lo que esté mal se avisa en `problems` y el archivo se conserva
+  siempre); ninguna operación añade, abre ni quita uno todavía. Los campos que esta versión no conoce se conservan, en
   su orden. Los objetos de un tipo que no conoce (`risk`, `control`, `kpi`…) se leen comprobando su
   sobre y conservando todos sus campos, como objetos de solo lectura; [los tipos de
   catálogo](CATALOG_TYPES.md) (RM-03) especifican `position`, `person`, `risk-scale`, `risk`,
@@ -206,7 +207,7 @@ catalog/<tipo>/<id>.json       un archivo por objeto de catálogo
   coincide con su ruta— se excluye y se explica en `problems`, y se conserva byte a byte: otros
   objetos pueden apuntar a él, y arreglarlo a mano no debe costar perderlo.
 - **`limits`**, los límites opcionales de adjuntos del manifiesto, se vuelven a escribir tal como
-  estaban; un miembro inválido se avisa en `problems`.
+  estaban; un miembro inválido (el máximo es 1 GiB, 1.073.741.824) se avisa en `problems`.
 - **Las versiones anteriores se niegan limpiamente a abrirla**: de la 1.0.0-beta.15 a la 1.0.2 con
   `LILA-MANIFEST` («declara la versión 3»; una carpeta con `E-MANIFEST`), y las que solo leen la
   versión 1 con «falta model.bpmn». Abrir no cambia ningún archivo. Guardar *encima* no es igual de
@@ -315,7 +316,8 @@ Abrir es tolerante donde el formato es flexible y estricto donde no lo es:
   una corrida que no se pudo leer (#725).
 - Los nombres reservados para fases posteriores —`maps/`, `analysis/`, `dashboards/`, `records/`,
   `attachments/` y `processes/<slug>/process.json`— se conservan sin avisar, y pasan el repositorio
-  a la versión 3. `maps/` lo especifica [el formato de mapas](MAPS_FORMAT.md), `attachments/`
+  a la versión 3. Bajo `attachments/`, un archivo al que ningún documento se refiere, uno cuyo tamaño
+  no es el que declara su documento y un nombre que no es el de un adjunto se conservan y se avisan. `maps/` lo especifica [el formato de mapas](MAPS_FORMAT.md), `attachments/`
   [adjuntos](ATTACHMENTS.md) y `records/kpi-observation/` [las mediciones de
   KPI](KPI_MEASUREMENTS.md). Los archivos de mapas y de mediciones que esta versión sabe leer son
   parte del documento; cualquier otro de esas carpetas, también uno que no se pudo leer, se conserva.
@@ -398,6 +400,12 @@ entradas. La forma de carpeta no tiene ninguno de los dos límites: una copia de
 copia cada entrada conservada de archivo a archivo, sea cual sea su tamaño
 ([adjuntos](ATTACHMENTS.md) § 2.5, § 10.1).
 
+Lo que un `.lila` ocupa una vez descomprimido también debe quedar por debajo de 2 GiB (#933): sobre
+todos los registros del directorio, el mayor de su tamaño comprimido y su tamaño sin comprimir. Todo
+lector rechaza lo demás antes de descomprimir nada, con el mismo código (`reason: 'inflated'` en el
+motor) y un mensaje que dice que el archivo está intacto y que se puede descomprimir y abrir la
+carpeta como proyecto; el escritor se niega a escribir uno.
+
 Una carpeta no vacía de un nombre reservado sigue haciendo del repositorio una versión 3, como
 arriba. No se publica ninguna versión que lea la versión 3 antes de que las apps sigan esta regla
 (valor recomendado por defecto, decisión del dueño pendiente: RM-04 § 19, decisión 5).
@@ -431,7 +439,9 @@ vuelta. El escritorio, la CLI y el servidor MCP la usan.
 Un lector no se cree ningún registro que pueda comprobar (#845): el directorio central debe estar
 donde dice el registro final, medir lo que dice y tener ese número de entradas; una entrada
 comprimida debe descomprimirse a su tamaño declarado; una entrada almacenada debe declarar los dos
-tamaños iguales y terminar donde empieza el registro siguiente, o en su descriptor de datos. Si no,
+tamaños iguales y terminar donde empieza el registro siguiente, o en su descriptor de datos. Dos
+registros no pueden solaparse ni tener el mismo nombre, y el nombre en la cabecera local de una
+entrada debe ser, byte a byte, el del directorio, porque ninguna suma lo cubre (#933). Si no,
 el archivo se rechaza entero con `LILA-ARCHIVE-DAMAGED` (`E-ARCHIVO-DANADO`) y queda como estaba.
 Además, cada entrada se comprueba contra el CRC-32 del
 directorio central (#951), y el contenido dañado nunca se toma por bueno. Una diferencia en un
@@ -441,7 +451,9 @@ suma de verificación, y el resto del proyecto se abre (tras guardar tiene una s
 poder leerse, así que sigue excluido). Una diferencia en una entrada de adjunto
 (`attachments/<sha256>[.<ext>]`) se conserva y se informa igual. Cualquier otra (el manifiesto, un
 modelo, contenido que todavía se lee, una entrada que esta versión no lee) rechaza el archivo y
-nombra la entrada. La basura y las carpetas no se comprueban.
+nombra la entrada. La basura y las carpetas no se comprueban. Una entrada cuyo nombre solo una de
+sus dos cabeceras marca como UTF-8 se lee como dice el directorio, y un registro de carpeta (un
+nombre que termina en `/`) que contiene bytes se ignora; `problems` nombra ambas.
 
 Los códigos del motor son `LILA-ZIP`, `LILA-ARCHIVE-DAMAGED`, `LILA-NO-MANIFEST`, `LILA-MANIFEST`, `LILA-NO-MODEL`,
 `LILA-ENTRY-PATH` (el contenedor) y `LILA-DOCUMENT`, `LILA-PROBLEMS`, `LILA-RUN`, `LILA-RUN-INPUTS`

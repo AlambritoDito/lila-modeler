@@ -20,6 +20,7 @@ import {
   isFaultyMapItem, lintMaps, mapGeometry, readMap, renderMapSvg, serializeMap,
   type MapDocument, type MapLink, type MapNode, type MapWarning, type ProjectDocument,
 } from '@lila-modeler/engine/project';
+import { hayBorradorPendiente } from '../edicionEnCurso';
 import { setLocale } from '../i18n';
 import { HOTEL_MAP, HOTEL_MAP_ID, hotelWithMapsDocument } from '../maps.fixture';
 import { CONSTRUCTOR_MAP } from '../../../../packages/engine/test/project/fixtures/maps-hotel.js';
@@ -520,6 +521,43 @@ describe('front and back among siblings (#808, RM-02 § 2.2)', () => {
 });
 
 describe('names in place (#808, RM-02 § 2.2)', () => {
+  it('a name counts as pending only while it holds a change to write (#1046)', async () => {
+    const m = await montar(hotelWithMapsDocument(), HOTEL_MAP_ID);
+    /** Types `texto` over the name of `id`, without committing it. */
+    const teclear = async (id: string, texto: string): Promise<void> => {
+      await un(() => m.seleccion.select(m.el(id) as never));
+      await act(async () => m.handle.renombrar());
+      expect(hayBorradorPendiente(), 'opened, not changed').toBe(false);
+      await reescribir(texto);
+    };
+    const reescribir = async (texto: string): Promise<void> => {
+      const caja = container.querySelector<HTMLElement>('.djs-direct-editing-content')!;
+      (caja as unknown as { innerText: string }).innerText = texto;
+      await act(async () => { caja.dispatchEvent(new InputEvent('input', { bubbles: true })); });
+    };
+    await teclear('node-pl4nn1ng0001', 'Plan the season TYPED');
+    expect(hayBorradorPendiente()).toBe(true);
+    await reescribir('Plan the season');
+    expect(hayBorradorPendiente(), 'typed back').toBe(false);
+    await escribir('Other', 'Escape');
+    expect(hayBorradorPendiente()).toBe(false);
+    expect(m.cambios).toHaveLength(0);
+
+    await teclear('node-pl4nn1ng0001', 'Plan the season TYPED');
+    await escribir('Plan the season TYPED');
+    expect(hayBorradorPendiente()).toBe(false);
+    expect(nodoDe(m.actual(), 'node-pl4nn1ng0001').name).toBe('Plan the season TYPED');
+
+    // An emptied label is not written, so there is nothing pending.
+    await teclear('node-n0t3l4b3l001', '');
+    expect(hayBorradorPendiente()).toBe(false);
+    await reescribir('Season 2027');
+    expect(hayBorradorPendiente()).toBe(true);
+    // The canvas gone with the name open leaves no mark behind.
+    await act(async () => root.render(null));
+    expect(hayBorradorPendiente()).toBe(false);
+  });
+
   it('Enter on the label → "Season 2027"; Esc keeps the old text; F2 on Check-in → "Arrivals", target kept', async () => {
     const doc = hotelWithMapsDocument();
     const leido = mapaDe(doc, HOTEL_MAP_ID);

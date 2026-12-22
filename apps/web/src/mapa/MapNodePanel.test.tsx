@@ -15,6 +15,7 @@ import {
   type MapDocument, type MapLink, type MapNode, type ProjectDocument,
 } from '@lila-modeler/engine/project';
 import { COLORES } from '../colores';
+import { confirmarEdicionEnCurso, hayBorradorPendiente } from '../edicionEnCurso';
 import { en } from '../strings.en';
 import { BACK_OFFICE_MAP_ID, CHECK_IN, HOTEL_MAP_ID, hotelWithMapsDocument, type HotelMapsVariant } from '../maps.fixture';
 import { MapCanvas, type MapCanvasHandle } from './MapCanvas';
@@ -449,4 +450,17 @@ describe('a 500-node map (#795)', () => {
     // jsdom is far slower than the page; the bound catches a blow-up.
     expect(peor).toBeLessThan(1_000);
   }, 60_000);
+});
+
+it('a text typed in a field and not written yet counts as pending; Esc and leaving the field clear it (#1046)', async () => {
+  const m = await montar(undefined, HOTEL_MAP_ID);
+  const nombreDelMapa = panel().querySelector<HTMLInputElement>('input[type="text"]')!;
+  await escribirYSalir(nombreDelMapa, 'Hotel TYPED', 'nada');
+  expect(hayBorradorPendiente()).toBe(true);
+  await escribirYSalir(nombreDelMapa, 'Hotel TYPED', 'Escape');
+  expect(hayBorradorPendiente()).toBe(false);
+  await escribirYSalir(nombreDelMapa, 'Hotel TYPED', 'nada');
+  await act(async () => confirmarEdicionEnCurso());
+  expect(hayBorradorPendiente()).toBe(false);
+  expect(m.mapa().name).toBe('Hotel TYPED');
 });

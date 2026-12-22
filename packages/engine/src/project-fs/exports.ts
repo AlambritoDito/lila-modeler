@@ -3,7 +3,8 @@
  * the results of a stored run as `.xlsx` or CSV, from a `.lila` or a project folder (#745); the
  * diagram from a `.lila` or a `.bpmn`.
  * The CLI (`lila export`) and the MCP server (`export_diagram`, `export_document`,
- * `export_results`) are thin layers over these functions; the work itself is the engine's own
+ * `export_results`, and `export_manual`/`export_risk_report` for the reports of the whole
+ * repository) are thin layers over these functions; the work itself is the engine's own
  * `renderSvg`, `buildProcessDocument`/`toDocx`/`toHtml`, `scenarioSheets` and the `*Csv`
  * functions, the same ones the app and `lila run` use.
  *
@@ -34,14 +35,18 @@ import type { RunResult } from '../core/result.js';
 import { elementsCsv, flowsCsv, percentilesCsv, processCsv, resourcesCsv } from '../csv.js';
 import { RESOURCE_WAIT, elementSampler } from '../element-percentiles.js';
 import { formatDuration, SECONDS_PER_UNIT, type BaseTimeUnit } from '../format.js';
+import { comparablePath } from '../cli-shared.js';
 import { messages, type Locale } from '../messages/index.js';
 import { buildProcessDocument, toDocx, toHtml } from '../process-document.js';
+import { personScrubber } from '../project/insights-persons.js';
 import { formatVersionOf, isCurrentRun, lastSavedRun, type StoredRun } from '../project/index.js';
 import { parseScenario, resolveExtends, schemaIssueLines, type ResolvedScenario } from '../scenario.js';
+import { buildRepositoryManual } from '../repository-manual.js';
+import { buildRiskReport } from '../risk-report.js';
 import { percentilesSheet, resourceNamesOf, scenarioSheets } from '../xlsx-report.js';
 import { workbook } from '../xlsx.js';
 import { lilaEncodingWarning, readBpmnFile } from './bpmn-file.js';
-import { findLilaScenario, lilaScenarioPath, lilaScenarioReader, openExportSource, openLilaProcess, type LilaProcess } from './input.js';
+import { findLilaScenario, lilaScenarioPath, lilaScenarioReader, openExportSource, openLilaProcess, openLilaProject, type LilaProcess } from './input.js';
 import { isLilaPath } from './paths.js';
 
 export interface ExportSource {
@@ -401,6 +406,53 @@ export async function exportResults(
 }
 
 /* ------------------------------------------------------------------ *
+ * The reports of the whole repository (#988)
+ * ------------------------------------------------------------------ */
+
+export interface ReportRequest {
+  /** A `.lila`. */
+  readonly file: string;
+  readonly kind: 'manual' | 'risk-report';
+  readonly format: 'docx' | 'html';
+  /** Manual only: slugs of the processes to include; all of them without it. */
+  readonly processes?: readonly string[] | undefined;
+  /** Print the names of persons kept in the catalog. Off by default. */
+  readonly persons?: boolean | undefined;
+  readonly date?: string | undefined;
+  readonly locale?: Locale | undefined;
+  /** Awaited between processes; if it rejects, so does the export (cancel). */
+  readonly pause?: (() => void | Promise<void>) | undefined;
+}
+
+export interface ReportExport {
+  readonly data: string | Uint8Array;
+  readonly file: string;
+  /** What the report leaves out or could not read; without `persons`, with no person in it. */
+  readonly notes: readonly string[];
+}
+
+/**
+ * The repository manual (`buildRepositoryManual`) or the risk report (`buildRiskReport`) of a
+ * `.lila`, as `.docx` or HTML. No rasteriser: the Word manual has no diagrams, and says so.
+ */
+export async function exportReport(request: ReportRequest): Promise<ReportExport> {
+  const { kind, format, persons, processes } = request;
+  const locale = request.locale ?? 'en';
+  if (!isLilaPath(request.file)) throw new Error(messages(locale).cli.reportNeedsLila(absolute(request.file)));
+  const project = await openLilaProject(request.file, { locale });
+  const options = { date: request.date ?? today(), locale, persons, pause: request.pause };
+  const report = kind === 'manual'
+    ? await buildRepositoryManual(project.document, { ...options, format, processes })
+    : await buildRiskReport(project.document, options);
+  const notes = [...(project.document.problems ?? []).map((p) => `${p.file}: ${p.message}`), ...report.notes];
+  return {
+    data: format === 'docx' ? toDocx(report.doc) : toHtml(report.doc),
+    file: project.file,
+    notes: persons === true ? notes : notes.map(personScrubber(project.document, locale)),
+  };
+}
+
+/* ------------------------------------------------------------------ *
  * Writing: atomic, and never over an existing file unless asked
  * ------------------------------------------------------------------ */
 
@@ -544,6 +596,26 @@ export function writeExportFile(file: string, contents: string | Uint8Array, opt
     throw error;
   }
   return target;
+}
+
+/** Whether two paths name one file: the same real path, or the same device and inode (a hard link, a case variant). */
+function sameTarget(a: string, b: string): boolean {
+  if (comparablePath(a) === comparablePath(b)) return true;
+  if (!existsSync(a) || !existsSync(b)) return false;
+  const [one, other] = [statSync(a), statSync(b)];
+  return one.dev === other.dev && one.ino === other.ino;
+}
+
+/** Several files the caller names: every conflict is reported before the first one is written. */
+export function writeExportFiles(files: readonly (readonly [string, string | Uint8Array])[], options: WriteExportOptions = {}): string[] {
+  const locale = options.locale ?? 'en';
+  const targets = files.map(([file]) => absolute(file));
+  targets.forEach((target, at) => {
+    // With `overwrite` too: the later file would replace the earlier one.
+    if (targets.slice(0, at).some((earlier) => sameTarget(earlier, target))) throw new Error(messages(locale).cli.exportSameTarget(target));
+    assertWritable(target, options, locale);
+  });
+  return files.map(([file, contents]) => writeExportFile(file, contents, options));
 }
 
 /**

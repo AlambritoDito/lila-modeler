@@ -19,13 +19,12 @@ import {
   isProcessSlug,
   processesOf,
   processSlug,
-  ProjectFormatError,
   withProcesses,
   type ProcessDocument,
   type ProjectDocument,
 } from '../project/index.js';
 import { readLilaBytes, writeLilaFile } from './lilaFile.js';
-import { openLilaProcess, writeLilaProject, type LilaProcess } from './input.js';
+import { openLilaProcess, unreadableLila, writeLilaProject, type LilaProcess } from './input.js';
 import { isLilaPath } from './paths.js';
 import { ProjectIOError } from './projectIO.js';
 
@@ -83,10 +82,7 @@ export async function existing(path: string, locale: Locale): Promise<LilaProces
   try {
     first = processesOf(decodeLila(bytes))[0]!.slug;
   } catch (error) {
-    if (error instanceof ProjectFormatError) {
-      throw new Error(messages(locale).cli.lilaUnreadable(path, `${error.code}: ${error.message}`));
-    }
-    throw error;
+    throw unreadableLila(error, path, locale);
   }
   return openLilaProcess(path, { process: first, locale });
 }
