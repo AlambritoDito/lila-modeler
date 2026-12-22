@@ -12,6 +12,7 @@
 import { agentToolMessages, type Locale } from '../messages/index.js';
 import { isCatalogId, isEditableCatalogObject, type CatalogObject } from './catalog.js';
 import { isDate } from './catalog-values.js';
+import { parseProjectJson } from './json-bounds.js';
 import { processesOf, processIds } from './repository.js';
 import type { ProjectDocument } from './types.js';
 import { asVersion3 } from './upgrade.js';
@@ -99,7 +100,7 @@ export function isMeasurementFile(value: unknown): value is MeasurementFile {
 export function readMeasurementBytes(name: string, bytes: Uint8Array): { readonly file: MeasurementFile } | { readonly problem: string } {
   let problem: string | null;
   try {
-    const parsed: unknown = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+    const parsed = parseProjectJson(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
     problem = isCatalogId(name) ? fileProblem(parsed, name) : 'the file name is not an object id (^[a-z0-9][a-z0-9-]{0,63}$).';
     if (problem === null) return { file: parsed as MeasurementFile };
   } catch (error) {

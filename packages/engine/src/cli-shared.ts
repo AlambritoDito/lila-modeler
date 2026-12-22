@@ -20,7 +20,6 @@ import {
   lstatSync,
   mkdirSync,
   openSync,
-  readFileSync,
   realpathSync,
   renameSync,
   statSync,
@@ -42,6 +41,7 @@ import { poolLinkUses } from './project/pool-links.js';
 import { withProcesses } from './project/repository.js';
 import { formatVersionOf } from './project/upgrade.js';
 import { isLilaPath } from './project-fs/paths.js';
+import { readFileSync } from './project-fs/read-file.js';
 import {
   findLilaScenario,
   lilaScenarioPath,

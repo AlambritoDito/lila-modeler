@@ -31,14 +31,17 @@ para [RM-06](SIPOC_AND_IMPACT.md) § 2.2): una app lee el archivo con su propio 
 bpmn-moddle descarta un elemento cuyo namespace conoce y cuyo tipo no. El crecimiento aditivo de
 arriba terminó por eso con 1.0.0 (ADR-039). Los tipos de elemento nuevos van en un **namespace
 hermano** con su propio descriptor y un prefijo que empieza por `lila`; todas las apps anteriores
-conservan sus elementos al abrir, editar y guardar. El primero (#1003, sección 2):
+conservan sus elementos al abrir, editar y guardar, salvo en un elemento que allí se copia, se corta y se pega o
+cambia de tipo ([RM-08](PRODUCTS_AND_DATA.md) § 5.2). El primero está hecho (#1003, sección 2); el
+segundo está planeado:
 
 | Namespace | Prefijo | Elementos | Contrato |
 |---|---|---|---|
 | `https://lila-modeler.org/schema/bpmn/sipoc/1` | `lilasipoc` | `lilasipoc:supplier`, `lilasipoc:customer` | [RM-06](SIPOC_AND_IMPACT.md) § 2 |
+| `https://lila-modeler.org/schema/bpmn/objects/1` | `lilaobjects` | `lilaobjects:makes`, `lilaobjects:uses` | [RM-08](PRODUCTS_AND_DATA.md) § 5 |
 
 «No existe una segunda copia» vale para cada uno: un descriptor por namespace, compartido por el
-editor, la CLI y el servidor (`packages/engine/src/bpmn/sipoc.moddle.json` para este). Un namespace
+editor, la CLI y el servidor (`packages/engine/src/bpmn/sipoc.moddle.json` para `lilasipoc`). Un namespace
 hermano se declara solo en un archivo que lo usa.
 
 ### Round-trip

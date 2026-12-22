@@ -188,7 +188,8 @@ process ([RM-09](VERSIONS.md)) — and DMN, release workflow, collaboration and 
 to come. These are explicitly deferred specifications, not choices silently delegated to a
 first-milestone PR. No runtime API, scenario schema or public error code changes in this
 documentation delivery.
-[RM-07](MAP_KINDS.md) (map kinds, session 14) is written too.
+[RM-07](MAP_KINDS.md) (map kinds, session 14) and [RM-08](PRODUCTS_AND_DATA.md) (products and data, session 15) are
+written too.
 
 ## 4. Acceptance and validation
 

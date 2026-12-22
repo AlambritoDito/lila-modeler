@@ -112,7 +112,7 @@ const EN_USAGE = `Usage: lila validate <file.bpmn|project.lila> [--process slug]
                 [--save]
        lila compare <model.bpmn|project.lila> <a> <b> [...] [--process slug] [--seed n]
                     [--replications n] [--json result.json] [--xlsx book.xlsx] [--all]
-       lila export diagram <model.bpmn|project.lila> [--process slug] [--out file.svg] [--force]
+       lila export diagram <model.bpmn|project.lila|folder> [--process slug] [--out file.svg] [--force]
                            [--overlay bottlenecks|heatmap] [--run id|latest] [--scenario name]
        lila export doc <project.lila|folder> --out file.docx|file.html [--format docx|html]
                        [--process slug] [--run id|latest] [--scenario name] [--force]
@@ -203,8 +203,9 @@ const EN_USAGE = `Usage: lila validate <file.bpmn|project.lila> [--process slug]
        lila insights object <project.lila> --id id [--type type]
        lila insights summary <project.lila>
        lila insights sipoc <project.lila> [--process slug] [--csv out.csv]
+       lila insights impact <project.lila> --id id [--type type] [--csv out.csv]
                           (every lila insights subcommand also takes [--json] [--xlsx out.xlsx
-                          [--force]] [--persons] [--locale en|es])
+                          [--force]] [--locale en|es] and, but for impact, [--persons])
        lila kpi status <project.lila> [--process slug] [--today YYYY-MM-DD]
        lila kpi export <project.lila> --out file.xlsx|file.csv [--force]
        lila kpi import <project.lila> <sheet.xlsx|sheet.csv> [--replace] [--dry-run]
@@ -254,8 +255,9 @@ Commands:
              controls of one process; --xlsx writes the whole register). See docs/CLI.md.
   insights   Read only: process (the card of one process), object (the card of a role, unit,
              system, document, risk or control: where it is used), summary (what is missing
-             in the repository) and sipoc (suppliers, inputs, tasks, outputs and customers of
-             a process). Names and ids of persons are left out unless --persons; they are
+             in the repository), sipoc (suppliers, inputs, tasks, outputs and customers of
+             a process) and impact (what a change to an object or a process reaches, step by
+             step). Names and ids of persons are left out unless --persons; they are
              personal data, which an agent's model provider receives. See docs/CLI.md.
   mcp        Starts the MCP server over stdio (for Claude Code / Desktop). See docs/MCP.md.
 
@@ -298,7 +300,7 @@ export options:
                     the document only takes a current run and goes without results when there is
                     none.
   --scenario name   With latest, the run of that scenario (needed when several have one).
-  --overlay o       diagram: colours it with a stored run of the .lila, as the app does:
+  --overlay o       diagram: colours it with a stored run of the project, as the app does:
                     bottlenecks (the canvas's bottleneck cut) or heatmap (Results' heat map).
   --force           Replaces existing files; without it nothing existing is overwritten.
   The Word document has no diagram and no charts of the run: the engine has no rasteriser. The
@@ -499,6 +501,12 @@ export const en: Catalog = {
       `node ${node} (map ${map}): the parent "${parent}" is not a group of this map that can contain it (missing, not valid, not a group, the node itself, or a parent cycle); the node is drawn at the top level and its parent is kept.`,
     'W-MAPA-ENLACE': (map, link) =>
       `link ${link} (map ${map}): the link leaves nothing to draw (an end that names no drawn process or group, both ends on the same node, or boxes that contain or overlap each other); it is kept in the file.`,
+    'W-MAPA-TIPO': (map, value) =>
+      `map ${map}: the kind ${value} is not one this version knows; the map is shown as a process map and the kind is kept.`,
+    'W-MAPA-OBJETO-TIPO': (map, node, type) =>
+      `node ${node} (map ${map}): objects of type "${type}" cannot be shown on a map by this version; the node is drawn as a plain box and its target is kept.`,
+    'W-MAPA-OBJETO-AUSENTE': (map, node, type, object) =>
+      `node ${node} (map ${map}): the target ${type} "${object}" matches no object of the catalog; the node is drawn broken and kept as it is.`,
   },
   chrome: coreEn.chrome,
   constructions: {
@@ -921,7 +929,7 @@ export const en: Catalog = {
     lilaChangedOnDisk: (file) =>
       `${file} changed on disk while this call was working on it; nothing was written. Try again.`,
 
-    exportNeedsLila: (file) => `${file} is not a .lila project or a project folder (one with lila-project.json): the document and the results are exported from one of them.`,
+    exportNeedsLila: (file) => `${file} is not a .lila project or a project folder (one with lila-project.json): an export is read from one of them.`,
     reportNeedsLila: (file) => `${file} is not a .lila project: the manual and the risk report are exported from one.`,
     exportRunUnknown: (id, slug, file, runs) =>
       `process "${slug}" of ${file} has no run "${id}"; ` + (runs === '' ? 'it has no stored runs.' : `its runs are: ${runs}.`),
@@ -954,6 +962,9 @@ export const en: Catalog = {
     exportPercentilesFailed: (reason) =>
       `The per-element wait percentiles are left out: simulating the run's stored inputs again failed: ${reason}`,
     exportSameTarget: (target) => `two of the outputs name the same file, ${target}; nothing was written.`,
+    exportWriteFailed: (target, code) =>
+      `cannot write ${target}: ${code === 'ENAMETOOLONG' ? 'the name is too long' : `the system refused it (${code})`}.`,
+    exportAlreadyWritten: (files) => `Already written: ${files}.`,
     exportTargetExists: (target) => `${target} already exists; nothing was written. Pass --force (\`overwrite\` in MCP) to replace it.`,
     exportNotDirectory: (path) => `cannot write into ${path}: it is a file, not a directory.`,
     exportUnknownKind: (kind) => `unknown export "${kind}": expected diagram, doc, results, manual or risk-report.`,
@@ -975,8 +986,9 @@ export const en: Catalog = {
     exportFileNeeded: (path) => `"${path}" ends with a slash; name the file to write.`,
     exportRunAndScenario: () =>
       'a run id already says which scenario: pass --run <id> or --scenario (`run` or `scenario` in MCP), not both.',
+    exportProcessNeedsProject: () => 'a process slug only applies to the diagram of a .lila project or a project folder.',
     exportOverlayNeedsLila: (file) =>
-      `${file} is not a .lila project: an overlay colours the diagram with a stored run, and is drawn only from a .lila.`,
+      `${file} is not a .lila project or a project folder: an overlay colours the diagram with a stored run, and is drawn only from one of them.`,
     exportOverlayNoRun: (overlay, detail) => `overlay "${overlay}" needs a stored run: ${detail}`,
     exportRunNeedsOverlay: () =>
       'a run (--run or --scenario, `run` or `scenario` in MCP) only applies to the diagram with an overlay: pass --overlay bottlenecks|heatmap.',
