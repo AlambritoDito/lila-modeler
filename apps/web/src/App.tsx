@@ -1402,9 +1402,9 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
    */
   const [pedidoMapa, setPedidoMapa] = useState<{ readonly mapa: string; readonly nodo?: string; readonly enfocar?: boolean } | null>(null);
   /** #796: «On maps» of the process tree: that map, the trail cleared, with the node selected (marked in the outline too, also over the read-only fallback). */
-  function abrirMapaEnNodo(mapa: string, nodo: string): void {
+  function abrirMapaEnNodo(mapa: string, nodo: string, enfocar = false): void {
     if (!abrirMapa(mapa)) return;
-    setPedidoMapa({ mapa, nodo });
+    setPedidoMapa({ mapa, nodo, enfocar });
     setSeleccionMapa({ mapa, ids: [nodo] });
   }
   /** #796: a map shown by a navigation (a map node, «Back to …»), with the keyboard focus on its canvas. */
@@ -1616,6 +1616,8 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
     const indice = procesos.findIndex((p) => p.slug === slug);
     if (indice >= 0) void cambiarProceso(indice);
   }
+  /** A new value when something the cards read changed, so none of them shows or exports what it was. */
+  const revisionDelRepositorio = useMemo(() => ({}), [extras, procesos, escenarios, projectName]);
   /** #735: what «Called process» offers; nothing in a loose diagram or a one-process project. */
   const llamables = useMemo(() => (suelto ? undefined : procesosLlamables(procesos, activo)), [suelto, procesos, activo]);
   /** #94: the repository as a save would write it (the canvas process read live), and the canvas process's slug. */
@@ -3987,6 +3989,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
       />}
       {fichaAbierta && <ProcessCard
         leer={leerParaRaci}
+        revision={revisionDelRepositorio}
         mostrarIds={avanzado}
         onExportar={(datos, proceso) => exportarRaci('xlsx', datos, `${S.fichaProceso.archivo} ${proceso}`)}
         inicial={fichaDeProceso}
@@ -3996,11 +3999,12 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
       />}
       {resumenAbierto && <RepositorySummary
         leer={leerParaRaci}
+        revision={revisionDelRepositorio}
         mostrarIds={avanzado}
         tapada={resumenTapado || fichaAbierta || fichaObjeto !== null}
         onExportar={(datos) => exportarRaci('xlsx', datos, S.resumenRepositorio.archivo)}
         onIr={irDesdeFichaObjeto}
-        onMapa={(mapa, nodo) => { soltarVistas(); abrirMapaEnNodo(mapa, nodo); }}
+        onMapa={(mapa, nodo) => { soltarVistas(); abrirMapaEnNodo(mapa, nodo, true); }}
         onFicha={setFichaObjeto}
         onProceso={(slug) => { setFichaDeProceso(slug); setFichaAbierta(true); }}
         onCatalogo={(objeto) => {
@@ -4013,6 +4017,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
       />}
       {fichaObjeto !== null && <ObjectCard
         leer={leerParaRaci}
+        revision={revisionDelRepositorio}
         pedido={fichaObjeto}
         mostrarIds={avanzado}
         tapada={fichaTapada}

@@ -30,15 +30,28 @@ export type DestinoFicha =
 export function devolverFoco(previo: HTMLElement | null): void {
   const menu = previo?.closest('details:not([open])');
   (menu?.querySelector<HTMLElement>(':scope > summary') ?? previo)?.focus?.();
+  // It may have gone while the dialog was up (an object deleted under it).
+  if (document.activeElement === document.body) document.querySelector<HTMLElement>('dialog[open] :is(select, h2[tabindex], input, button:not(:disabled))')?.focus();
+}
+
+/** After `cambios`, an open dialog that lost the focus (its row went, its button is now disabled) takes it back on `respaldo`. */
+export function useFocoDentro(dialogo: React.RefObject<HTMLDialogElement | null>, respaldo: React.RefObject<HTMLElement | null>, cambios: readonly unknown[]): void {
+  useEffect(() => {
+    const d = dialogo.current;
+    const foco = document.activeElement;
+    if (d?.open === true && (!d.contains(foco) || foco?.matches(':disabled') === true)) respaldo.current?.focus();
+  }, cambios); // eslint-disable-line react-hooks/exhaustive-deps
 }
 
 /** A button under the rows drawn so far, when there are more; it draws `paso` more. */
-export function BotonMas({ vistos, total, paso, texto, onMas }: {
+export function BotonMas({ vistos, total, paso, texto, onMas, filas = ':scope > ul > li' }: {
   vistos: number; total: number; paso: number; texto: (vistos: number, total: number) => string; onMas: (limite: number) => void;
+  /** The rows, seen from the button's parent. */
+  filas?: string;
 }): React.JSX.Element | null {
   if (total <= vistos) return null;
   return <button type="button" className="boton ficha-mas" onClick={(e) => dibujarMas(
-    () => onMas(vistos + paso), e.currentTarget.parentElement!, ':scope > ul > li', vistos)}>{texto(vistos, total)}</button>;
+    () => onMas(vistos + paso), e.currentTarget.parentElement!, filas, vistos)}>{texto(vistos, total)}</button>;
 }
 
 /**
@@ -56,6 +69,8 @@ export function useAnfitrion(): () => void {
 interface Props {
   /** The repository as it is now, and the slug of the process on the canvas. */
   leer: () => Promise<{ readonly documento: ProjectDocument; readonly enLienzo: string }>;
+  /** A new value when the repository changed: the card reads it again. */
+  revision?: unknown;
   /** Settings → Advanced: objects and elements show their id too. */
   mostrarIds: boolean;
   /** The slug of the process to show first; the one on the canvas without it. */
@@ -73,7 +88,7 @@ const LISTAS = [
   ['outputs', 'document'], ['risks', 'risk'], ['controls', 'control'],
 ] as const;
 
-export function ProcessCard({ leer, mostrarIds, inicial, onExportar, onIr, onFicha, onCerrar }: Props): React.JSX.Element {
+export function ProcessCard({ leer, revision, mostrarIds, inicial, onExportar, onIr, onFicha, onCerrar }: Props): React.JSX.Element {
   const S = useStrings();
   const F = S.fichaProceso;
   const locale = useLocale();
@@ -83,9 +98,12 @@ export function ProcessCard({ leer, mostrarIds, inicial, onExportar, onIr, onFic
   const previo = useRef(document.activeElement as HTMLElement | null);
   const base = useId();
   const restaurar = useAnfitrion();
-  const [leido, setLeido] = useState<{ readonly documento: ProjectDocument; readonly enLienzo: string } | null>(null);
+  const [leido, setLeido] = useState<{ readonly documento: ProjectDocument; readonly enLienzo: string; readonly revision: unknown } | null>(null);
   const [slug, setSlug] = useState<string | null>(null);
-  const [ficha, setFicha] = useState<Ficha | null>(null);
+  const [calculada, setCalculada] = useState<{ readonly ficha: Ficha; readonly revision: unknown } | null>(null);
+  const ficha = calculada?.ficha ?? null;
+  // Never export a card older than the repository: off until it has been read again.
+  const vieja = calculada !== null && calculada.revision !== revision;
   const [error, setError] = useState<string | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
   /** By list, the rows drawn once more were asked for; by `list/id`, the uses of one row. */
@@ -94,20 +112,30 @@ export function ProcessCard({ leer, mostrarIds, inicial, onExportar, onIr, onFic
   useEffect(() => {
     if (!dialogo.current?.open) dialogo.current?.showModal();
     primero.current?.focus();
+  }, []);
+
+  useEffect(() => {
     let vigente = true;
-    leer().then((l) => { if (vigente) { setLeido(l); setSlug(inicial ?? l.enLienzo); } }, (e: unknown) => { if (vigente) setError(unaLinea(e)); });
+    leer().then((l) => {
+      if (!vigente) return;
+      setLeido({ ...l, revision });
+      setSlug((antes) => (antes !== null && processesOf(l.documento).some((p) => p.slug === antes) ? antes : inicial ?? l.enLienzo));
+    }, (e: unknown) => { if (vigente) setError(unaLinea(e)); });
     return () => { vigente = false; };
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [revision]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (leido === null || slug === null) return undefined;
     let vigente = true;
-    setFicha(null); setError(null); setAviso(null); setLimites(new Map());
-    const proceso = processesOf(leido.documento).find((p) => p.slug === slug)!;
+    setError(null);
+    const proceso = processesOf(leido.documento).find((p) => p.slug === slug);
+    if (proceso === undefined) return undefined;
     processCard(leido.documento, proceso.id ?? proceso.slug)
-      .then((f) => { if (vigente) setFicha(f); }, (e: unknown) => { if (vigente) setError(unaLinea(e)); });
+      .then((f) => { if (vigente) setCalculada({ ficha: f, revision: leido.revision }); }, (e: unknown) => { if (vigente) setError(unaLinea(e)); });
     return () => { vigente = false; };
   }, [leido, slug]);
+
+  useFocoDentro(dialogo, primero, [ficha]);
 
   function cerrar(): void {
     dialogo.current?.close();
@@ -269,12 +297,12 @@ export function ProcessCard({ leer, mostrarIds, inicial, onExportar, onIr, onFic
         <label className="ficha-proceso">
           {F.proceso}
           {/* Never `disabled` while it reads: the focus is here from the first moment. */}
-          <select ref={primero} value={slug ?? ''} onChange={(e) => setSlug(e.target.value)}>
+          <select ref={primero} value={slug ?? ''} onChange={(e) => { if (e.target.value === slug) return; setSlug(e.target.value); setCalculada(null); setAviso(null); setLimites(new Map()); }}>
             {procesos.map((p) => <option key={p.slug} value={p.slug}>{p.name || p.slug}</option>)}
           </select>
         </label>
         <div className="ficha-acciones">
-          <button type="button" className="boton" disabled={ficha === null} onClick={() => { if (ficha !== null) void exportar(ficha); }}>{F.exportarXlsx}</button>
+          <button type="button" className="boton" disabled={ficha === null || vieja} onClick={() => { if (ficha !== null) void exportar(ficha); }}>{F.exportarXlsx}</button>
           <button type="button" className="boton" onClick={cerrar}>{F.cerrar}</button>
         </div>
       </header>

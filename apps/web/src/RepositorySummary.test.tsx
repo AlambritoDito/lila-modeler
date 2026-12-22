@@ -163,6 +163,10 @@ describe('content', () => {
     expect(texto(seccion('unresolvedReferences'))).toContain('KPI · Owner (role)');
     expect(texto(dialogo())).not.toMatch(/\bkpi\b/);
   });
+
+  it('a missing KPI keeps its capitals in Spanish (QA of #1026)', () => {
+    expect([ES.resumenRepositorio.falta('KPI', 'k'), ES.resumenRepositorio.falta('Rol', 'r')]).toEqual(['Falta KPI: k', 'Falta rol: r']);
+  });
 });
 
 describe('rows, export and keyboard', () => {
