@@ -4,9 +4,9 @@
  *
  * The fixture is synthetic (`docs/EXAMPLES_POLICY.md`): a front office with three processes.
  */
-import { usageIndex, withCatalog, withProcesses, type CatalogObject, type ProcessDocument, type ProjectDocument } from '@lila-modeler/engine/project';
+import { orgChart, usageIndex, withCatalog, withProcesses, type CatalogObject, type ProcessDocument, type ProjectDocument } from '@lila-modeler/engine/project';
 import { describe, expect, it } from 'vitest';
-import { buildIndex, groupCatalog, isProcessUse, repeatsName, scanProcesses, unitDescendants, unitRows, usesOf, type ScanCache } from './catalogo';
+import { buildIndex, groupCatalog, isProcessUse, orgRows, repeatsName, REPORTS_TO_SHOWN, scanProcesses, unitDescendants, unitRows, usesOf, type ScanCache } from './catalogo';
 import { FINANCE, FRONT_OFFICE, HOTEL_CATALOG, HOTEL_CYCLIC_CATALOG, OPERATIONS, RECEPTION_DESK } from './RaciView.fixture';
 
 const RECEPTIONIST: CatalogObject = { type: 'role', id: 'role-rec', name: 'Receptionist', revision: 1, unitRef: 'unit-front' };
@@ -197,5 +197,27 @@ describe('units tree (#736)', () => {
     const solo: CatalogObject = { type: 'unit', id: 'unit-self', name: 'Self', revision: 1, parentRef: 'unit-self' };
     const huerfana: CatalogObject = { type: 'unit', id: 'constructor', name: 'Orphan', revision: 1, parentRef: 'unit-gone' };
     expect(filas([solo, huerfana])).toEqual([['Orphan', 1, 0], ['Self', 1, 0, 'Self']]);
+  });
+});
+
+describe('orgRows (#790)', () => {
+  const unit = (i: number): CatalogObject => ({ type: 'unit', id: `u${i}`, name: `U${String(i).padStart(5, '0')}`, revision: 1, ...(i > 0 ? { parentRef: `u${i - 1}` } : {}) });
+  const head: CatalogObject = { type: 'position', id: 'h', name: 'Chief', unitRef: 'u0', head: true, revision: 1 };
+  const leaf: CatalogObject = { type: 'position', id: 'p', name: 'Clerk', unitRef: 'u4999', revision: 1 };
+  const person: CatalogObject = { type: 'person', id: 'x', name: 'Ana', positionRefs: ['p'], revision: 1 };
+
+  it('flattens a unit chain thousands deep without recursion', () => {
+    const chain = Array.from({ length: 5000 }, (_, i) => unit(i));
+    const { tree } = orgRows(orgChart([...chain, head, leaf, person]));
+    expect(tree).toHaveLength(5003);
+    expect(tree.slice(-3).map((r) => [r.kind, r.level, r.object.name])).toEqual([['unit', 5000, 'U04999'], ['position', 5001, 'Clerk'], ['person', 5002, 'Ana']]);
+    expect(tree.at(-2)).toMatchObject({ reportsTo: 'Chief' });
+  });
+
+  it('names at most REPORTS_TO_SHOWN heads and counts the rest', () => {
+    const heads: CatalogObject[] = Array.from({ length: 50 }, (_, i) => ({ type: 'position', id: `h${i}`, name: `H${String(i).padStart(2, '0')}`, unitRef: 'u0', head: true, revision: 1 }));
+    const { tree } = orgRows(orgChart([unit(0), ...heads, { ...leaf, unitRef: 'u0' }]));
+    const fila = tree.at(-1)!;
+    expect(fila).toMatchObject({ moreReportsTo: 30, reportsTo: heads.slice(0, REPORTS_TO_SHOWN).map((h) => h.name).join(', ') });
   });
 });
