@@ -3787,7 +3787,8 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
         indice={indiceCatalogo}
         procesos={procesosDelCatalogo}
         documento={documentoDePools}
-        actualizar={(objeto, campos) => cambiarCatalogo((doc) => updateCatalogObject(doc, { ...campos, id: objeto.id, type: objeto.type, baseRevision: objeto.revision }), true)}
+        // #792: a new pool link is checked against the processes, which the catalog document leaves out.
+        actualizar={(objeto, campos) => cambiarCatalogo((doc) => updateCatalogObject(campos['poolLinks'] === undefined ? doc : { ...documentoDePools!, ...extrasDe(doc) }, { ...campos, id: objeto.id, type: objeto.type, baseRevision: objeto.revision }), true)}
         puedeDeshacer={deshacerCatalogo !== null}
         onDeshacer={() => void deshacerCambioCatalogo()}
         onIr={(uso) => void irAUso(uso)}
