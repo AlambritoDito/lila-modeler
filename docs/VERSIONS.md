@@ -2,10 +2,10 @@
 
 > Read this in: [Español](es/VERSIONS.md).
 
-**Status:** proposed on 2026-12-22 (ADR-042); the contract for the versions epic (#918, session 16).
-Nothing in this document is implemented unless it says "today". It builds on
-[the repository contract](REPOSITORY_CONTRACT.md) (RM-01) and [attachments](ATTACHMENTS.md) (RM-04,
-kept entries), and amends ADR-029.
+**Status:** proposed on 2026-12-22 (ADR-042); the contract for the versions epic (#918, session 16). Nothing
+in this document is implemented unless it says "today". It builds on [the repository
+contract](REPOSITORY_CONTRACT.md) (RM-01) and [attachments](ATTACHMENTS.md) (RM-04, kept entries), and
+amends ADR-029.
 
 The words **must**, **must not** and **may** are normative. "The app" means the web app and the
 desktop app alike; "the engine" means `@lila-modeler/engine` (and through it the CLI and the MCP
@@ -173,7 +173,7 @@ for byte, as `<detail> Not loaded; kept as is.`, with the first detail that appl
 | 4 | A field that breaks § 2.2, in the order of its table | `"<field>" is not valid.`; anything wrong inside `files` is reported as `files` |
 
 While it is excluded, its frozen files are kept without a line, and every operation on that id is
-refused (`unreadable`). Frozen files whose card does not exist give one line per folder,
+refused (`unreadable-card`). Frozen files whose card does not exist give one line per folder,
 `no version file <id>.json; its files are kept as they are.` A later build that adds an optional field
 needs no new `formatVersion`; one that adds a state or changes a meaning does.
 
@@ -199,11 +199,12 @@ characters of JSON and each version adds about 64 KB of text **(ran)**; carrying
 autosave is not an option.
 
 **Content not saved yet.** A version created in the session has its files in the document
-(`versionContents`, § 9) until the first save that writes it; then they are dropped from there. So a
-version that was never saved survives the recovery copy and a browser reload with no new mechanism. When
-`recovery.lila` is restored, the frozen files it holds go back to `versionContents`, and the others are
-read from the source. A deletion not saved yet does not survive: a card the source has and the recovery copy
-lacks is loaded again, because nothing tells it from one that another program added.
+(`versionContents`, § 9) until the first save that writes it; then they are dropped from there. So a version
+that was never saved survives the recovery copy and a browser reload with no new mechanism. When
+`recovery.lila` is restored, the frozen files it holds go back to `versionContents`, and the others are read
+from the source. A deletion not saved yet does not survive: a card the source has and the recovery copy
+lacks is loaded again, because nothing tells it from one that another program added. The confirmation says
+so (§ 4.4).
 
 ## 3. Operations
 
@@ -216,14 +217,14 @@ an edit never adds, changes or removes a version.
 `draft`. Order of checks: the process exists; the card is valid; the scenario names can be frozen; something
 changed; the limits of § 10.
 
-- **Scenario names.** Today a `.lila` with `Base.scenario.json` and `base.scenario.json` in one process opens with
-  no problem, and so does one whose process has a blank name **(ran)**. The blank name is frozen as it is. Two
-  names equal under `folderNameKey`, or one a folder cannot hold (RM-04 § 9.1), refuse the creation
-  (`scenario-name`): the person renames one first.
+- **Scenario names.** Today a `.lila` with `Base.scenario.json` and `base.scenario.json` in one process
+  opens with no problem, and so does one whose process has a blank name **(ran)**. The blank name is frozen
+  as it is. Two names equal under `folderNameKey`, or one a folder cannot hold (RM-04 § 9.1), refuse the
+  creation (`scenario-name`): the person renames one first.
 - **Nothing changed**: refused (`no-changes`) when the files have the digests of the newest version of that
-  process **and the content of that version, read now, is `ok`**. A `missing` or `changed` one does not hold the
-   draft, whatever its card says, so the version is created. Newest is the latest `createdAt`; a tie goes to the
-  largest id in code units.
+  process **and the content of that version, read now, is `ok`**. A `missing` or `changed` one does not hold
+  the draft, whatever its card says, so the version is created. Newest is the latest `createdAt`; a tie goes
+  to the largest id in code units.
 - **What cannot be frozen** is a scenario of the process that could not be read. The version is created
   without it, and the answer names it in `leftOut`; the app says it before.
 - **The size is shown before and after**, with these figures: `bytes`, the sum of the UTF-8 sizes of the
@@ -236,11 +237,11 @@ changed; the limits of § 10.
 - Nothing is shared between versions: two with the same model hold it twice. It compresses to about a
   tenth **(ran)**, and sharing would make deleting one version depend on the others.
 
-`lila:versionTag` stays what it is, a text inside the BPMN for other tools
-([BPMN extension](BPMN_EXTENSION.md) § 3). Creating a version **never writes the BPMN**. The app offers
-as name the tag when it has one that no version of the process uses, and otherwise `Version <n>`
-(`Versión <n>`), `n` being one more than the versions the process has. The CLI and the MCP server
-require a name. A changed tag is a change like any other in § 6.
+`lila:versionTag` stays what it is, a text inside the BPMN for other tools ([BPMN
+extension](BPMN_EXTENSION.md) § 3). Creating a version **never writes the BPMN**. The app offers as name the
+tag when it has one that no version of the process uses, and otherwise `Version <n>` (`Versión <n>`), `n`
+being one more than the versions the process has. The CLI and the MCP server require a name. A changed tag
+is a change like any other in § 6.
 
 ### 3.2 Open, export
 
@@ -261,11 +262,12 @@ version one can export the process document, the diagram and the `.bpmn`.
 
 - A version is deleted by an explicit command with confirmation: the card and the files `files` names.
   Any state except **`released`**, which is refused (`released`): archive it first.
-- It cannot be undone, and the confirmation says so. Until the next save the file still has it.
-- **How a writer knows.** A frozen file is left out of a save in place when its card was read **or written** in
-  this session and is no longer in the document; in a folder it is deleted from disk. A browser drops them from
-   its byte store at the deletion. Files whose card this session never read or wrote are always kept. A deleted
-  version is not carried by a copy.
+- It cannot be undone. Until the next save the file still has it, and a restored recovery copy brings it back
+  (§ 2.5). The confirmation says both (§ 4.4).
+- **How a writer knows.** A frozen file is left out of a save in place when its card was read **or written**
+  in this session and is no longer in the document; in a folder it is deleted from disk. A browser drops
+  them from its byte store at the deletion. Files whose card this session never read or wrote are always
+  kept. A deleted version is not carried by a copy.
 
 ### 3.4 What happens to versions when something else changes
 
@@ -294,9 +296,9 @@ reference (`&#`), which could hide it.
 | `recovery.lila` | In it | Only `versionContents`; the rest from the source (RM-04 § 11). If the source is gone: `missing` |
 | Browser reload | From the mirror | From the byte store; what it could not keep: `missing` |
 
-What exists today, for these entries as kept entries: saving in place, and the four directions of Save as through
-the engine **(ran on alpha.8)**; the browser and recovery paths **(read)**. `lila project copy` and "Save a copy
-without attached files" are planned (RM-04 § 9).
+What exists today, for these entries as kept entries: saving in place, and the four directions of Save as
+through the engine **(ran on alpha.8)**; the browser and recovery paths **(read)**. `lila project copy` and
+"Save a copy without attached files" are planned (RM-04 § 9).
 
 ## 4. States
 
@@ -341,10 +343,10 @@ Any other is refused (`transition`), the state it already has included.
 | `released`, already there | May be moved, not removed | May be set, moved or removed | Both |
 | `archived` | Not accepted. Kept from `released`, removed from another state | The same | `releasedOn` only |
 
-`releasedOn` is never after today, and `validUntil` never before `releasedOn`, checked on what results: moving one
-past
-the other is refused with the field that was given (`validUntil` when both were). A card edited by hand can hold
-other combinations: it loads, keeps them, and prints what the table prints for its state.
+`releasedOn` is never after today, and `validUntil` never before `releasedOn`, checked on what results:
+moving one past the other is refused with the field that was given (`validUntil` when both were). A card
+edited by hand can hold other combinations: it loads, keeps them, and prints what the table prints for its
+state.
 
 ### 4.3 Expired
 
@@ -372,10 +374,11 @@ while it is the released one, and in documents (§ 8). It never interrupts and n
 | Expired | `Expired: it was valid until <date>.` | `Vencida: fue válida hasta el <date>.` |
 | `changed` | `The content changed after the version was created.` | `El contenido cambió después de crear la versión.` |
 | `missing` | `The content of this version is not in this copy.` | `El contenido de esta versión no está en esta copia.` |
+| Confirming a deletion | `This cannot be undone. The version leaves the file when you save; until then, restoring a recovery copy brings it back.` | `Esto no se puede deshacer. La versión sale del archivo cuando guardas; hasta entonces, restaurar una copia de recuperación la trae de vuelta.` |
 | Opened in a version | `The names of roles, systems and documents are today's.` | `Los nombres de roles, sistemas y documentos son los de hoy.` |
 
-The CLI and the MCP server write as they create, so the last sentence of "After creating" is left out
-there.
+The CLI and the MCP server write as they go, so they leave out the last sentence of "After creating" and of
+"Confirming a deletion".
 
 ## 5. Recovery
 
@@ -384,11 +387,10 @@ There are two destinations, and the caller always says which.
 
 **As the working draft of its process** (`as: 'draft'`; the app's default):
 
-1. **The draft is saved already** only when some version of that process has its digests **and the frozen files of
-   that
-   version, read now, are `ok`** (from the kept entries or from `versionContents`). A card alone never counts: a
-   `missing` or `changed` version no longer holds the draft. Then nothing is asked, and both options of step 2 do
-   nothing.
+1. **The draft is saved already** only when some version of that process has its digests **and the frozen
+   files of that version, read now, are `ok`** (from the kept entries or from `versionContents`). A card
+   alone never counts: a `missing` or `changed` version no longer holds the draft. Then nothing is asked,
+   and both options of step 2 do nothing.
 2. Otherwise the caller must say one of: `saveDraftAs: <name>`, which first creates a version as § 3.1
    says; or `discardDraft: true`. With neither, it is refused (`draft-not-saved`) and nothing changes.
    When that version cannot be created, the refusal of § 3.1 is the answer and nothing is recovered.
@@ -399,21 +401,20 @@ There are two destinations, and the caller always says which.
    largest among the working entry of that name and the stored runs that name it, or 1 without either. Scenarios
    the version lacks are gone from the working draft.
 4. The process keeps its id, slug, name, place and runs. The runs show as of an earlier model.
-5. If a scenario of the process could not be read and the version has one whose name is
-   equal under `folderNameKey`, it is refused (`unreadable-scenario`): writing it would lose the file somebody has
-   to fix.
+5. If a scenario of the process could not be read and the version has one whose name is equal under
+   `folderNameKey`, it is refused (`unreadable-scenario`): writing it would lose the file somebody has to
+   fix.
 
-**As a new process** (`as: 'process'`; the only one when the process was deleted): a new process id,
-a free slug, the name `<processName> (<version name>)`, or the version
-name alone when `processName` is blank, revisions at 1, no runs. BPMN ids are not
-touched (RM-01 § 3.5). So both processes declare the same `bpmn:process` id, and a call to it becomes
-ambiguous (RM-01 § 3.2); the app says so before.
+**As a new process** (`as: 'process'`; the only one when the process was deleted): a new process id, a free
+slug, the name `<processName> (<version name>)`, or the version name alone when `processName` is blank,
+revisions at 1, no runs. BPMN ids are not touched (RM-01 § 3.5). So both processes declare the same
+`bpmn:process` id, and a call to it becomes ambiguous (RM-01 § 3.2); the app says so before.
 
 - Both are one operation, all or nothing. The canvas opens the recovered model as if it were opened
   from the file, so its undo history starts empty; the way back is the version of step 2.
 - A `changed` version can be recovered, with its notice; a `missing` one cannot (`content-missing`).
-- Map nodes that showed a deleted process stay placeholders: the new process has another id, and nothing links them
-  again by itself. A recovery as the working draft changes no map.
+- Map nodes that showed a deleted process stay placeholders: the new process has another id, and nothing
+  links them again by itself. A recovery as the working draft changes no map.
 - References to objects deleted since stay and show as unresolved. Nothing is created.
 
 ## 6. Comparison
@@ -424,25 +425,44 @@ Two sides of **the same process**: two versions, or a version and the working dr
 refused (`other-process`). They are called *before* and *after*. By default *before* is the older by
 `createdAt` and the working draft is always *after*; the caller may swap them.
 
-- **A side that cannot be read** (not XML, cut short, no `bpmn:definitions`, content missing,
-  content nested more than 200 levels deep) gives
-  `unreadable` with the side and the reason, and **no lists**: not "everything was removed".
+- **A side that cannot be read** goes in `unreadable`, with its `side` and a `reason`, and there are
+  **no lists**: not "everything was removed". The reasons are the table below.
 - **A side read with losses** (a repeated or reserved id, an unknown type of a known namespace) is
   compared, and `incomplete` lists for that side what the reader left out. The reader drops the second
   element with a repeated id with only a warning **(ran)**; without this the comparison would say "no
   changes".
-- Ids are those of the file, before `sanitizeXmlIds`.
+- **Ids are those of the file.** The reader drops an element whose id is not an XML name (`"1 S"`), so
+  the text goes through the engine's `sanitizeXmlIds` first, as in `parseBpmn`, and every value equal to a
+  rewritten id is turned back by the map it returns, before anything is compared **(ran)**.
+
+| `reason` | When | English | Spanish |
+| --- | --- | --- | --- |
+| `content-missing` | The integrity of the version is `missing` | `the content of this version is not in this copy.` | `el contenido de esta versión no está en esta copia.` |
+| `not-xml` | The reader rejects the text: it is not XML, or it is cut short, which the reader does not tell apart | `the diagram is not XML, or is cut short.` | `el diagrama no es XML, o está cortado.` |
+| `no-definitions` | It is XML, and its first element is not `bpmn:definitions` | `the file is XML but not a BPMN diagram.` | `el archivo es XML pero no un diagrama BPMN.` |
+| `too-deep` | A content value (§ 6.3) has more than 200 elements one inside another, itself included | `the diagram has content nested more than 200 levels deep.` | `el diagrama tiene contenido anidado a más de 200 niveles.` |
+
+They are checked in this order. The answer carries the code; the app and the CLI write the text after the
+name of the side. `content-missing` is the same code and text as in § 9.
 
 ### 6.2 The items
 
-An **item** is an element with an `id` that is one of: a root element directly under
-`bpmn:definitions` (process, collaboration, message, error, data store…), a `bpmn:FlowElement`, a
-`bpmn:Artifact`, a `bpmn:Participant`, a `bpmn:MessageFlow` or a `bpmn:Lane`. The key is the id, exact.
-A changed id is one removed and one added.
+An **item** is an element with an `id` that is one of: a root element directly under `bpmn:definitions`
+(process, collaboration, message, error, data store…), a `bpmn:FlowElement`, a `bpmn:Artifact`, a
+`bpmn:Participant`, a `bpmn:MessageFlow` or a `bpmn:Lane`; and that is directly under `bpmn:definitions`,
+under another item, or under a lane set of an item. The key is the id, exact. A changed id is one removed
+and one added.
 
-Everything else is **content of the nearest item above it**: event definitions, loop markers, conditions, lane sets,
-extension elements. **An element of those types without an `id`** (legal in BPMN) is
-content too, with all it holds. The `id` of content is not compared, because tools regenerate it.
+Everything else is **content of the nearest item above it**: event definitions, loop markers, conditions,
+lane sets, extension elements. Two rules settle what is inside content:
+
+- **Content is whole.** An element of those types **without an `id`** (legal in BPMN) is content, and so is
+  all it holds: what is inside it is never an item, even with an id. The same goes for what is inside an
+  extension element.
+- **The exception is the lane set of an item.** Its lanes with an `id` are items, with rows of their own,
+  and are not written in the lane set; its lanes without one are.
+
+The `id` of content is not compared, because tools regenerate it.
 
 `bpmn:definitions` is not an item. What changes on it (documentation, extensions, a root element without
 `id`, and the order of the processes) goes in `file`, with the fields of § 6.3. Its `id`, namespaces, exporter,
@@ -460,9 +480,9 @@ by one, each with its `parent`.
 
 ### 6.3 Semantic fields
 
-Each side of an item becomes a list of entries `(field, path) → value`. An entry whose JSON text differs, or that
-only one side has, is one difference. `path` is present only where the table gives one; a side without the entry has
-no `before` or no `after`. This table is the whole rule:
+Each side of an item becomes a list of entries `(field, path) → value`. An entry whose JSON text differs, or
+that only one side has, is one difference. `path` is present only where the table gives one; a side without
+the entry has no `before` or no `after`. This table is the whole rule:
 
 | `field` | `path` | Value (JSON) |
 | --- | --- | --- |
@@ -470,29 +490,85 @@ no `before` or no `after`. This table is the whole rule:
 | `name` | | A string; an empty name is no entry |
 | `documentation` | | An array, in file order, one per element: its text, or its content value when it has more than the text |
 | `parent` | | The id of the item that contains it; a lane set in between does not count |
-| `lane` | | An array: the ids of the innermost lanes that list it, sorted |
+| `lane` | | An array: the ids of the innermost lanes that list it, sorted. Only lanes that are items count |
 | `source`, `target` | | The id written in `sourceRef`, `targetRef` of a flow or association |
 | `references` | | An array without repeats, sorted: `"<relation> <id>"`, with the relation of RM-01 § 4 (`"responsibility:R role-1"`) |
 | `attributes` | The definition id | An array: the values of the `lila:attributeValue` with that `ref`, in file order |
-| `properties` | The name of the BPMN property (`eventDefinitions`, `loopCharacteristics`, `calledElement`), or the type of a `lila:` element (`lila:VersionTag`, `lila:AttributeDefinition`) | Everything else that BPMN or Lila defines: a content value, or an array of them |
+| `properties` | The name of the BPMN property (`eventDefinitions`, `loopCharacteristics`, `calledElement`), or the type of a `lila:` element (`lila:VersionTag`, `lila:AttributeDefinition`) | Everything else that BPMN or Lila defines: a content value, or an array of them where BPMN allows several. A `lila:` element always gives an array |
 | `order` | `boundaryEvents`, `outgoing`, `startEvents`; `processes` in `file` | An array of ids, below |
-| `extensions` | `{<IRI>}<name>` of an element, `@{<IRI>}<name>` of an attribute | An array of content values in file order; the attribute's text |
+| `extensions` | The `$name` of a foreign element, or the key of a foreign attribute, both below | An array of content values in file order; the attribute's text |
 
-**Content value.** A string, number or boolean is itself; a reference is the id written, resolved or not; a list is
-an array in file order, whatever its length. An element is an object with its keys in code unit order: `$type` (its
-type as read), one key per attribute or child property that is present, `extensionElements` as an array, and
-`@{<IRI>}<name>` for foreign attributes. An element of a namespace Lila does not know has `$name` (`{<IRI>}<name>`),
-`@<name>` for its attributes, `$body` for text that is not only white space, and `$children`. Left out: `id` (kept
-in a
-`lila:AttributeDefinition`, where it is the key), namespace declarations, empty lists, and a value equal to its BPMN
-default, with `isExecutable="false"` as one. So an
-empty timer replaced by an empty signal, or a loop marker added, is a difference: its `$type` is.
+**Content value.**
 
-**Pairing.** Lists are never paired element by element: a list is one value, reported whole on both sides. There are
-no indexes in a path, and adding one in front does not change the entries after it.
+- **A string, number or boolean** is itself, as the reader types it. **A reference** is the id written,
+  resolved or not. **What BPMN lets repeat** is an array in file order, whatever its length; the rest is one
+  value.
+- **An element that BPMN or Lila defines** is an object: `$type`, its type as read; one key per attribute,
+  reference or child element present, under the name of its property (`timeDuration`, `lanes`);
+  `extensionElements`, the array of its children; and its foreign attributes.
+- **An element of any other namespace** is an object: `$name`, which is `{<IRI>}<name>`; its attributes;
+  `$body`, its text, when it is not only white space; and `$children`, an array.
+- **A foreign attribute**, and any attribute of an element of another namespace, has the key
+  `@{<IRI>}<name>` when it is written with a prefix and `@<name>` when it is not. Its value is its text.
+- `<IRI>` is that of the namespace in scope where it is written, empty when there is none; never a prefix,
+  nor one the reader made up for a default namespace (`ns0`). The keys of every object are in code unit
+  order.
+- **Left out**: `id`, except in a `lila:AttributeDefinition`, where it is the key; `bpmn:incoming` and
+  `bpmn:outgoing`; namespace declarations; a list with nothing in it; and an attribute equal to its default.
+  An element with nothing else in it is still written, as `{ "$type": … }`: that is how a loop marker added,
+  or an empty timer changed for an empty signal, is a difference.
+- **An attribute equal to its default** is left out of `properties` too. The defaults are those that the
+  engine's reader declares (`bpmn.json` of bpmn-moddle) and these, which it does not declare. A subtype
+  takes those of its type:
 
-**Order.** Inside a list of content it counts, and shows as a change of that entry. Of the elements that are items,
-the file order counts only where the simulator uses it, compared over the ids that both sides have:
+| Type | Attribute and default |
+| --- | --- |
+| `bpmn:Process` | `isExecutable` false, `isClosed` false, `processType` `None` |
+| `bpmn:Collaboration` | `isClosed` false |
+| `bpmn:Association` | `associationDirection` `None` |
+| `bpmn:ItemDefinition` | `itemKind` `Information` |
+| `bpmn:Transaction` | `method` `##Compensate` |
+| `bpmn:ServiceTask`, `bpmn:SendTask`, `bpmn:ReceiveTask` | `implementation` `##WebService` |
+| `bpmn:UserTask`, `bpmn:BusinessRuleTask`, `bpmn:GlobalUserTask`, `bpmn:GlobalBusinessRuleTask` | `implementation` `##unspecified` |
+
+All but `isExecutable`, for which BPMN states none, are the ones of the BPMN 2.0 schema **(ran**, the two lists
+compared**)**.
+
+**Lane sets, in full.** The process `P` had only the task `T`, and gains this **(ran)**:
+
+```xml
+<bpmn:laneSet id="LS" name="Areas">
+  <bpmn:lane id="L" name="Front desk"><bpmn:flowNodeRef>T</bpmn:flowNodeRef></bpmn:lane>
+  <bpmn:lane name="Spare" />
+</bpmn:laneSet>
+```
+
+The `items` of the answer are exactly:
+
+```json
+[
+  { "id": "L", "change": "added", "type": "bpmn:Lane", "name": "Front desk", "parent": "P", "fields": [], "visual": [] },
+  { "id": "P", "change": "changed", "type": "bpmn:Process", "fields": [
+    { "field": "properties", "path": "laneSets", "after": [
+      { "$type": "bpmn:LaneSet", "lanes": [ { "$type": "bpmn:Lane", "name": "Spare" } ], "name": "Areas" } ] } ], "visual": [] },
+  { "id": "T", "change": "changed", "type": "bpmn:Task", "parent": "P", "fields": [
+    { "field": "lane", "after": ["L"] } ], "visual": [] }
+]
+```
+
+- Without the name and the spare lane, `after` is `[{ "$type": "bpmn:LaneSet" }]`: a lane set always gives
+  an entry.
+- An empty `bpmn:childLaneSet` added to `L` gives, on `L`, `{ "field": "properties", "path": "childLaneSet",
+  "after": { "$type": "bpmn:LaneSet" } }`: an object, because a lane has one at most.
+- Renaming `L` changes `L` and not `P`; moving `T` to another lane with an id changes `T` (`lane`) and not `P`.
+- A lane without an id keeps its `flowNodeRef`, an array of ids, since no `lane` can name it: moving `T`
+  between two of those changes `P`.
+
+**Pairing.** Lists are never paired element by element: a list is one value, reported whole on both sides.
+There are no indexes in a path, and adding one in front does not change the entries after it.
+
+**Order.** Inside a list of content it counts, and shows as a change of that entry. Of the elements that are
+items, the file order counts only where the simulator uses it, compared over the ids that both sides have:
 
 | `path` of `order` | On | Order of | Why |
 | --- | --- | --- | --- |
@@ -505,15 +581,16 @@ Each of the first three gave another result with the same seed, and the fourth a
 swapped **(ran)**. Any other reordering of items gives no difference; 30 random ones on each of six models, with
 those orders kept, gave no difference and the same results **(ran)**.
 
-- `bpmn:incoming`, `bpmn:outgoing` and `flowNodeRef` are not compared as such: the flow and the element say it.
+- `bpmn:incoming`, `bpmn:outgoing` and the `flowNodeRef` of a lane that is an item are not compared as such:
+  the flow and the `lane` of the element say it.
 - An element moved to another lane is `changed` (`lane`) **(ran)**; moved inside its lane, `visual`.
-- The restaurant example written again by the engine's BPMN library gives no difference, though its text is another
-  **(ran)**.
+- The restaurant example written again by the engine's BPMN library gives no difference, though its text is
+  another **(ran)**.
 
 ### 6.4 Visual aspects
 
-From the `BPMNShape` and `BPMNEdge` elements that name the item, in file order over every diagram,
-paired by position; numbers are compared as numbers. `visual` lists the aspects that differ, in this order, without
+From the `BPMNShape` and `BPMNEdge` elements that name the item, in file order over every diagram, paired by
+position; numbers are compared as numbers. `visual` lists the aspects that differ, in this order, without
 values.
 
 | Aspect | Compares |
@@ -529,34 +606,41 @@ values.
 
 By entry name: `added`, `removed`, or `changed` with the paths that differ, as JSON pointers in code
 unit order. Scenarios are compared as stored, without resolving `extends`; the order of keys does not
-count, and a list is one value. A key that only one side has gives its own pointer, not those under it. A
-frozen scenario that is no longer a JSON object (content changed by hand) gives `unreadable`, with its `side`. **A
-scenario is not a version**: AS-IS and TO-BE are compared by the
-existing scenario comparison, and no screen mixes the two.
+count, and a list is one value. A key that only one side has gives its own pointer, not those under it.
+
+**A scenario that exists on a side and could not be read** is `unreadable`, with the `sides` where that
+happens, whatever the other side has: never `added`, `removed` or left out. In a version it is a file that
+is no longer a JSON object (content changed by hand); in the working draft, a scenario file of the process
+that opening the project left out and explained in `problems`. The screen says "could not be read" / "no se
+pudo leer".
+
+**A scenario is not a version**: AS-IS and TO-BE are compared by the existing scenario comparison, and no
+screen mixes the two.
 
 ### 6.6 The answer, its order and its cost
 
 - `items` are listed `added`, `removed`, `changed`, `visual`, and inside each group in the order of the
   file: of *after*, and of *before* for the removed ones. Fields follow the order of § 6.3, and paths
   code unit order. The result depends only on the two texts.
-- It must be linear in the size of the two files, and must not recurse by nesting depth. The prototype that gave the
-  example below, over the built reader, took 51 ms on a 70-node process, 0.7 s on 20,000 tasks and finished on 5,000
-  nested sub-processes **(ran)**. Nothing is cut by the engine; the CLI and the MCP server follow § 11.
+- It must be linear in the size of the two files, and must not recurse by nesting depth. The prototype that
+  gave the example below, over the built reader, took 51 ms on a 70-node process, 0.7 s on 20,000 tasks and
+  finished on 5,000 nested sub-processes **(ran)**. Nothing is cut by the engine; the CLI and the MCP server
+  follow § 11.
 
-**The complete JSON**, the same in `compareVersions`, `--json` and MCP. Members in this order; those marked `?` are
-left out when there is nothing to say:
+**The complete JSON**, the same in `compareVersions`, `--json` and MCP. Members in this order; those marked
+`?` are left out when there is nothing to say:
 
 | Member | Content |
 | --- | --- |
 | `process` | The process id |
 | `before`, `after` | `{ version, name, state, integrity }` or `{ "draft": true }` |
-| `unreadable?` | `[{ side, reason }]`, `side` being `before` or `after`. With it, none of the members below |
+| `unreadable?` | `[{ side, reason }]`, `side` being `before` or `after`, `reason` a code of § 6.1. With it, none of the members below |
 | `incomplete?` | `[{ side, lost }]`, `lost` being the reader's messages as they are, not translated |
 | `file` | The differences on `bpmn:definitions`: `[{ field, path?, before?, after? }]` |
-| `totals` | How many of each change |
+| `totals` | `{ added, removed, changed, visual }`: how many items of each, always counting all |
 | `items` | `[{ id, change, type, name?, parent?, fields, visual }]`; `type`, `name` and `parent` are those of *after*, or of *before* for a removed one |
-| `scenarios` | `[{ name, change, paths?, side? }]`, by name; `paths` with `changed`, `side` with `unreadable` |
-| `results?` | Only when asked for: `[{ scenario, before, after, comparison? }]`, by name: the id of the run of each side, or `null` when it has none; `comparison` is what `compare()` returns, with both |
+| `scenarios` | `[{ name, change, paths?, sides? }]`, by name; `change` is `added`, `removed`, `changed` or `unreadable` (§ 6.5); `paths` with `changed`, `sides` with `unreadable` |
+| `results?` | Only when asked for: `[{ scenario, before, after, comparison? }]`, one per scenario on both sides, by name: the id of the run of each side, or `null` when it has none; `comparison` is what `compare()` returns, with both |
 
 Example **(ran** for `file`, `totals` and `items`; the rest is by hand**)**. *Before*, inside `<bpmn:process
 id="P">`:
@@ -628,32 +712,30 @@ id="P">`:
 
 A version holds no runs and no run names a version. **A stored run is of a version when both hold:**
 
-1. **the engine simulates the same thing in both.** `parseBpmn` reads its `inputs.xml` and the version's model, each
-   with
-   all the scenarios of the version, and the JSON texts of the two `ProcessIR`, leaving `source` out, are equal.
-   That is
-   the exact input of `simulate`, orders of § 6.3 included. And the keys of `result.elements` are the ids of its
-   nodes, so that a run of another process of the same file does not count;
-2. **it ran the same scenario.** The JSON text of its `inputs.scenario` equals the one of the version's scenario of
-   the
-   same entry name after resolving `extends` inside the version and applying the schema, as the writers of a run do,
-   leaving `model` out.
+1. **the engine simulates the same thing in both.** `parseBpmn` reads its `inputs.xml` and the version's
+   model, each with all the scenarios of the version, and the JSON texts of the two `ProcessIR`, leaving
+   `source` out, are equal. That is the exact input of `simulate`, orders of § 6.3 included. And the keys of
+   `result.elements` are the ids of its nodes, so that a run of another process of the same file does not
+   count;
+2. **it ran the same scenario.** The JSON text of its `inputs.scenario` equals the one of the version's
+   scenario of the same entry name after resolving `extends` inside the version and applying the schema, as
+   the writers of a run do, leaving `model` out.
 
-When any of these cannot be read or resolved, the run is not of that version. A doubt gives "no run", never a match:
+When any of these cannot be read or resolved, the run is not of that version. A doubt is never a match:
 the person can simulate the version again. § 6 is not used here.
 
-On the restaurant example a run matches its own model, the same model with another exporter and layout of the text
-(what
-the app stores can differ so) and with a shape moved; it does not with two flows of a gateway swapped, nor does a
-run with another seed or number of replications **(ran)**. Revisions are not used: they start again for a scenario
-deleted and created with the same name.
+On the restaurant example a run matches its own model, the same model with another exporter and layout of
+the text (what the app stores can differ so) and with a shape moved; it does not with two flows of a gateway
+swapped, nor does a run with another seed or number of replications **(ran)**. Revisions are not used: they
+start again for a scenario deleted and created with the same name.
 
 - Candidates are the runs of that process. With several, `lastSavedRun` chooses. For the working draft,
   the current runs, as Results does today.
 - Per scenario entry name present on both sides, the two results go to the existing `compare()`, *before*
   as base, and are shown by the existing comparison view, apart from § 6. `compare()` does not change.
-- A side without a run gives `no-run`, never a zero. The app offers to simulate that version: it runs the
-  frozen files as they are, and that result lives in the session and is **not stored**.
+- A side without a run is `null` in `results` (§ 6.6), and "No saved run" / "Sin corrida guardada" on
+  screen, never a zero. The app offers to simulate that version: it runs the frozen files as they are, and
+  that result lives in the session and is **not stored**.
 - The runs of a deleted process are gone with it, so its versions have none.
 
 ## 8. Documents and reports
@@ -672,9 +754,9 @@ The **origin lines** are paragraphs placed right after "Generated by Lila Modele
 - "Version 1.3.0", which today's document prints for `lila:versionTag`, stays where it is and as it is.
 - The document of a version has no results and says so with today's note. Reports are always made from
   the working drafts; making them from released versions is out.
-- **Unchanged, byte for byte, with or without versions**: diagrams and maps (SVG, PNG, PDF), result workbooks and
-  CSV, RACI, SIPOC, impact and catalog sheets, risk workbook. They are data, and have no line to
-  carry it.
+- **Unchanged, byte for byte, with or without versions**: diagrams and maps (SVG, PNG, PDF), result
+  workbooks and CSV, RACI, SIPOC, impact and catalog sheets, risk workbook. They are data, and have no line
+  to carry it.
 - The persons rule of #914 does not change: a document of a version prints what the same document of
   the working draft would.
 
@@ -702,13 +784,13 @@ function updateVersion(document, read, id, change: { name?; note?: string | null
   archivePrevious?: boolean; today: string }): Promise<{ document; archived: string[] }>;
 function deleteVersion(document, id): ProjectDocument;
 function recoverVersion(document, read, id, options: { as: 'draft' | 'process'; saveDraftAs?: string; discardDraft?: boolean; createdAt: string }): Promise<{ document; process: string; savedAs?: string }>;
-function versionUses(document, read, object: { type: string; id: string }): Promise<{ uses: { version: string; process: string; element: string; relation: string }[]; unreadable: string[] }>;
+function versionUses(document, read, object: { type: string; id: string }): Promise<{ uses: { version: string; process: string; element: string; relation: string }[]; unreadable: string[] }>; // unreadable: the versions whose content could not be read
 
 type Json = string | number | boolean | readonly Json[] | { readonly [key: string]: Json };
 interface Difference { field: string; path?: string; before?: Json; after?: Json }                       // § 6.3
 interface ItemChange { id: string; change: 'added' | 'removed' | 'changed' | 'visual'; type: string; name?: string; parent?: string; fields: Difference[]; visual: string[] }
 type Side = 'before' | 'after';
-type ModelComparison = { unreadable: { side: Side; reason: string }[] }
+type ModelComparison = { unreadable: { side: Side; reason: 'content-missing' | 'not-xml' | 'no-definitions' | 'too-deep' }[] }
   | { incomplete?: { side: Side; lost: string[] }[]; file: Difference[]; totals: Record<ItemChange['change'], number>; items: ItemChange[] };
 function compareModels(before: string, after: string): Promise<ModelComparison>;
 function compareVersions(document, read, before: string | null, after: string | null, options?: { results?: boolean }): Promise<VersionComparison>; // null: the working draft; the JSON of § 6.6
@@ -724,7 +806,7 @@ Refusals: engine code `LILA-VERSION`, shown as **`E-VERSION`**, with a stable `r
 | Reason | English | Spanish |
 | --- | --- | --- |
 | `no-version` | `there is no version <id>.` | `no hay ninguna versión <id>.` |
-| `unreadable` | `the version file <file> could not be read; fix it by hand first.` | `el archivo de versión <file> no se pudo leer; corrígelo antes a mano.` |
+| `unreadable-card` | `the version file <file> could not be read; fix it by hand first.` | `el archivo de versión <file> no se pudo leer; corrígelo antes a mano.` |
 | `no-process` | `there is no process <id> in the project.` | `no hay ningún proceso <id> en el proyecto.` |
 | `invalid` | `"<field>" is not valid.` | `«<field>» no es válido.` |
 | `scenario-name` | `the scenario "<name>" cannot be saved in a version: <its name is too long for a folder/it is equal to "<other>" on many systems>. Rename it first.` | `el escenario «<name>» no se puede guardar en una versión: <su nombre es demasiado largo para una carpeta/es igual a «<other>» en muchos sistemas>. Cámbiale el nombre antes.` |
@@ -745,8 +827,8 @@ They are checked in this order, and a refusal writes nothing.
 ## 10. Limits, hostile input and cost
 
 - **Write limits: 200 versions per process and 1,000 per repository.** A repository over them opens and
-  saves; only creating is refused. The limits of an archive (RM-04 § 10.1) hold as for
-  any entry; creating does not check them, so a file at its limit is refused at the save, with nothing written.
+  saves; only creating is refused. The limits of an archive (RM-04 § 10.1) hold as for any entry; creating
+  does not check them, so a file at its limit is refused at the save, with nothing written.
 - **Measured** on `synthetic-org-l-1` (200 processes, 70 flow nodes each), built engine, on a shared
   4-core Linux machine, **not the reference hardware** of RM-01 § 9.2, median of 5; the versions were
   added as kept entries, as a build of today sees them **(ran)**:
@@ -785,7 +867,7 @@ All take the `.lila`; the exports below also take the project folder where they 
 | `set <file> <id> [--name] [--note] [--state] [--released-on] [--valid-until date\|--clear-valid-until] [--archive-previous] [--today]` | `update_process_version` | § 4. The answer carries the state text of § 4.4 in `notice` |
 | `delete <file> <id>` | `delete_process_version` | § 3.3 |
 | `recover <file> <id> --as draft\|process [--save-draft-as name\|--discard-draft]` | `recover_process_version` | § 5 |
-| `compare <file> <before> <after> [--visual] [--results] [--persons]` | `compare_process_versions` | § 6; `draft` names the working draft, so an id `draft` in a file must be written `version:draft`. `visual` items are only counted unless asked for. MCP returns 200 items unless `limit`, with `total` per change, and a `before` or `after` whose JSON text is over 2,000 characters becomes a string with its first 2,000, with `truncated: true` in that difference. With results, the rows of § 7 |
+| `compare <file> <before> <after> [--visual] [--results] [--persons]` | `compare_process_versions` | § 6; `draft` names the working draft, so an id `draft` in a file must be written `version:draft`. `visual` items are only counted unless asked for. MCP returns 200 items unless `limit`, while `totals` counts all, and a `before` or `after` whose JSON text is over 2,000 characters becomes a string with its first 2,000, with `truncated: true` in that difference. With results, the rows of § 7 |
 
 - `lila export doc`, `lila export diagram` and `lila process export-bpmn` gain `--version <id>`;
   `export_document`, `export_diagram` and `get_process_bpmn` gain `version`. With it, `--run`,
@@ -795,10 +877,10 @@ All take the `.lila`; the exports below also take the project folder where they 
   `--versions`/`versions`; the delete of an object answers `versionUses` (a count). `lila project show`
   and `get_project` gain `versions` (a count) per process. **Each new member appears only when the
   project has a version**, so every answer without versions is byte for byte today's.
-- **Persons.** `compare_process_versions` and its command follow the one rule of #993: in
-  `references`, an id that a person has, or that starts with `person-`, and does not resolve to the
-   type expected, is replaced in its `"<relation> <id>"` by "a person (name left out)" unless persons are asked for.
-  Names, notes and documentation are printed as written. On screen it shows as written.
+- **Persons.** `compare_process_versions` and its command follow the one rule of #993: in `references`, an
+  id that a person has, or that starts with `person-`, and does not resolve to the type expected, is
+  replaced in its `"<relation> <id>"` by "a person (name left out)" unless persons are asked for. Names,
+  notes and documentation are printed as written. On screen it shows as written.
 - What the MCP tools return reaches the agent's model provider, the text of old versions included.
 
 ## 12. References to a version
@@ -892,7 +974,7 @@ after the first release that writes these files.
 | --- | --- | --- | --- | --- |
 | 1 | Cards and frozen files: read, write, delete, digests, diagnostics | Engine | — | Every row of § 3.5 the engine has, in archive and folder, compares each entry byte for byte; every row of § 2.4; a card and a scenario named `constructor`; CR LF copies are `ok`; create, save, delete, save leaves no file behind; an archive without versions is identical |
 | 2 | Create, update, delete, recover; process and object delete; `versionUses` | Engine | 1 | Every cell of § 4.2; each reason of § 9; `packed` equals the growth of the archive; recovery over an unsaved draft is refused, also when a `missing` or `changed` version has its digests; every row of the dates table; every card written is read back; the day of `validUntil` and the next one |
-| 3 | `compareModels`, `compareVersions` | Engine | 1 | The example of § 6.6, exact; one fixture per row of the tables of § 6.3 and § 6.4 and per thing left out; the same output twice, and the same items with elements reordered; an element without `id`; the two hostile files of § 6.6; unreadable and incomplete sides |
+| 3 | `compareModels`, `compareVersions` | Engine | 1 | The example of § 6.6, exact; one fixture per row of the tables of § 6.3 and § 6.4 and per thing left out; the same output twice, and the same items with elements reordered; an element without `id`; **the lane sets of § 6.3, exact: a first lane set, with a name and without, a `childLaneSet`, a lane without `id`**; ids that are not XML names (`"1 S"`); each default of § 6.3 written out gives nothing; one file with other prefixes gives nothing; the two hostile files of § 6.6; each `reason` of § 6.1; a scenario unreadable in a version and in the working draft; `incomplete` sides |
 | 4 | `versionRuns` and results by version | Engine | 3 | A run stored by the app and one by the CLI match; another seed does not; nor each of the four orders of § 6.3 swapped; a scenario deleted and created again does not |
 | 5 | Origin lines; document, diagram and `.bpmn` of a version | Engine | 2 | Each row of § 8 in both languages, Word and HTML, with an injected date; bytes identical without versions |
 | 6 | CLI and MCP | Engine, `packages/mcp` | 2, 3, 4, 5 | Each row of § 11; persons sweep of `compare`; answers identical without versions |
@@ -900,7 +982,7 @@ after the first release that writes these files.
 | 8 | List of versions, create, states, notices, read-only view | New views, `strings.*`, `app.css` | 2, 7 | Sizes before and after; the texts of § 4.4; expired with a fixed clock; nothing editable |
 | 9 | Recover and delete; deleting a process with versions | The same | 8 | The three buttons; the draft comes back from its version |
 | 10 | Comparison: list and marks on the diagram | The same | 3, 8 | § 6.7, keyboard included; not by colour alone |
-| 11 | Results by version | `CompareView.tsx`, `strings.*` | 4, 10 | § 7, `no-run` included |
+| 11 | Results by version | `CompareView.tsx`, `strings.*` | 4, 10 | § 7, a side without a run included |
 | 12 | Documents of a version from the app | `strings.*` | 5, 8 | The app and the CLI give the same document for the same date |
 
 1 to 6 need no web work; 3 can go beside 2. 7 to 12 edit shared files and go one after another. Views

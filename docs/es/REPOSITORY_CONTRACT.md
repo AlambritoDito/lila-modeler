@@ -8,12 +8,12 @@ objeto, selectores, explorador). Nada de este documento está implementado salvo
 y fija lo que [ADR-029](DECISIONS.md) dejó abierto: la disposición de la versión 3, la identidad de
 los objetos, las referencias, la interfaz de almacenamiento, los adjuntos, la recuperación ante
 fallos y los presupuestos de rendimiento. La sección 10 recoge las decisiones del dueño sobre las
-preguntas de producto. El orden de entrega está en el [roadmap](ROADMAP.md). Lo amplían seis
+preguntas de producto. El orden de entrega está en el [roadmap](ROADMAP.md). Lo amplían siete
 contratos posteriores: [RM-02](MAPS_FORMAT.md) (mapas), [RM-03](CATALOG_TYPES.md) (tipos de
 catálogo), [RM-04](ATTACHMENTS.md) (adjuntos, y las entradas conservadas en todas las rutas de
 guardado), [RM-05](KPI_MEASUREMENTS.md) (mediciones de KPI), [RM-06](SIPOC_AND_IMPACT.md)
-(proveedores, clientes y unidades externas) y [RM-09](VERSIONS.md) (versiones de un proceso); cada uno manda en su parte.
-[RM-07](MAP_KINDS.md) (tipos de mapa, y de qué depende un sistema) también lo amplía.
+(proveedores, clientes y unidades externas), [RM-07](MAP_KINDS.md) (tipos de mapa, y de qué depende
+un sistema) y [RM-09](VERSIONS.md) (versiones de un proceso); cada uno manda en su parte.
 
 **Debe**, **no debe** y **puede** son normativos. «La app» es la app web y la de escritorio por
 igual; «el motor» es `@lila-modeler/engine` (y, a través de él, la CLI y el servidor MCP).

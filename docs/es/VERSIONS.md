@@ -2,16 +2,14 @@
 
 > Leer en: [English](../VERSIONS.md).
 
-**Estado:** propuesto el 2026-12-22 (ADR-042); el contrato de la épica de versiones (#918, sesión 16).
-Nada de este documento está implementado salvo lo que dice «hoy». Se apoya en
-[el contrato del repositorio](REPOSITORY_CONTRACT.md) (RM-01) y en [los adjuntos](ATTACHMENTS.md)
-(RM-04, entradas conservadas), y enmienda ADR-029.
+**Estado:** propuesto el 2026-12-22 (ADR-042); el contrato de la épica de versiones (#918, sesión 16). Nada de este
+documento está implementado salvo lo que dice «hoy». Se apoya en [el contrato del repositorio](REPOSITORY_CONTRACT.md)
+(RM-01) y en [los adjuntos](ATTACHMENTS.md) (RM-04, entradas conservadas), y enmienda ADR-029.
 
-**Debe**, **no debe** y **puede** son normativos. «La app» es la app web y la de escritorio por
-igual; «el motor» es `@lila-modeler/engine` (y, a través de él, la CLI y el servidor MCP). «Hoy»
-significa `origin/lote/a1-v2` en `4157868` (2.0.0-alpha.8); «1.0.x» significa 1.0.2. Una afirmación
-marcada **(ejecutado)** se comprobó ejecutando un motor compilado sobre archivos sintéticos;
-**(leído)** significa que se leyó el código y no se ejecutó.
+**Debe**, **no debe** y **puede** son normativos. «La app» es la app web y la de escritorio por igual; «el motor» es
+`@lila-modeler/engine` (y, a través de él, la CLI y el servidor MCP). «Hoy» significa `origin/lote/a1-v2` en `4157868`
+(2.0.0-alpha.8); «1.0.x» significa 1.0.2. Una afirmación marcada **(ejecutado)** se comprobó ejecutando un motor
+compilado sobre archivos sintéticos; **(leído)** significa que se leyó el código y no se ejecutó.
 
 Dos términos. El **borrador de trabajo** es el proceso tal como se edita hoy: `model.bpmn` y sus
 escenarios bajo `processes/<slug>/`. Una **versión** es una copia congelada de él. Sin ninguna de esas
@@ -19,8 +17,7 @@ palabras, «borrador» en este documento es el estado de § 4, que solo tiene un
 
 ## 1. Qué añade este contrato
 
-- **Una versión**: el diagrama y los escenarios de un proceso, congelados por un comando explícito
-  (§ 2, § 3).
+- **Una versión**: el diagrama y los escenarios de un proceso, congelados por un comando explícito (§ 2, § 3).
 - **Un estado** para cada versión, con «válida hasta» (§ 4).
 - **La recuperación** de una versión, sin perder el borrador de trabajo (§ 5).
 - **Una comparación** por id de elemento entre dos versiones, o entre una versión y el borrador de
@@ -178,10 +175,10 @@ conserva byte a byte, como `<detalle> Not loaded; kept as is.`, con el primer de
 | 3 | Otro `formatVersion` | `"formatVersion" <n> is not understood by this version.` |
 | 4 | Un campo que incumple § 2.2, en el orden de su tabla | `"<field>" is not valid.`; todo lo que esté mal dentro de `files` se informa como `files` |
 
-Mientras está excluida, sus archivos congelados se conservan sin línea, y toda operación sobre ese id se
-rechaza (`unreadable`). Los archivos congelados cuya ficha no existe dan una línea por carpeta,
-`no version file <id>.json; its files are kept as they are.` Una compilación posterior que añada un campo
-opcional no necesita otro `formatVersion`; una que añada un estado o cambie un significado, sí.
+Mientras está excluida, sus archivos congelados se conservan sin línea, y toda operación sobre ese id se rechaza
+(`unreadable-card`). Los archivos congelados cuya ficha no existe dan una línea por carpeta, `no version file
+<id>.json; its files are kept as they are.` Una compilación posterior que añada un campo opcional no necesita otro
+`formatVersion`; una que añada un estado o cambie un significado, sí.
 
 Avisos de lint, en `catalogWarnings` de `lila validate` y `validate_bpmn` y en la lista de la app. Ambos
 textos son normativos:
@@ -204,12 +201,12 @@ una versión a la vez, cuando se lee. En el repositorio sintético más grande e
 14,4 millones de caracteres de JSON y cada versión añade unos 64 KB de texto **(ejecutado)**; llevarlas en
 cada autoguardado no es una opción.
 
-**Contenido aún sin guardar.** Una versión creada en la sesión tiene sus archivos en el documento
-(`versionContents`, § 9) hasta el primer guardado que los escribe; entonces salen de ahí. Así, una versión
-nunca guardada sobrevive a la copia de recuperación y a recargar el navegador sin ningún mecanismo nuevo. Al
-restaurar `recovery.lila`, los archivos congelados que contiene vuelven a `versionContents`, y los demás se
-leen del origen. Un borrado aún sin guardar no sobrevive: una ficha que está en el origen y falta en la copia de
-recuperación se vuelve a cargar, porque nada la distingue de una que añadió otro programa.
+**Contenido aún sin guardar.** Una versión creada en la sesión tiene sus archivos en el documento (`versionContents`,
+§ 9) hasta el primer guardado que los escribe; entonces salen de ahí. Así, una versión nunca guardada sobrevive a la
+copia de recuperación y a recargar el navegador sin ningún mecanismo nuevo. Al restaurar `recovery.lila`, los archivos
+congelados que contiene vuelven a `versionContents`, y los demás se leen del origen. Un borrado aún sin guardar no
+sobrevive: una ficha que está en el origen y falta en la copia de recuperación se vuelve a cargar, porque nada la
+distingue de una que añadió otro programa. La confirmación lo dice (§ 4.4).
 
 ## 3. Operaciones
 
@@ -226,11 +223,10 @@ congelar; algo cambió; los límites de § 10.
   ningún problema, y también uno cuyo proceso tiene el nombre en blanco **(ejecutado)**. El nombre en blanco se congela
   tal cual. Dos nombres iguales según `folderNameKey`, o uno que una carpeta no puede tener (RM-04 § 9.1), rechazan la
   creación (`scenario-name`): la persona cambia uno antes.
-- **Nada cambió**: se rechaza (`no-changes`) cuando los archivos tienen los resúmenes de la versión más reciente de ese
-  proceso **y el contenido de esa versión, leído en ese momento, es `ok`**. Una `missing` o `changed` no contiene el
-  borrador, diga lo que diga su ficha, así que la versión se crea. La más reciente es la de mayor `createdAt`; un empate se
-  decide por el mayor id en
-  unidades de código.
+- **Nada cambió**: se rechaza (`no-changes`) cuando los archivos tienen los resúmenes de la versión más reciente de
+  ese proceso **y el contenido de esa versión, leído en ese momento, es `ok`**. Una `missing` o `changed` no contiene
+  el borrador, diga lo que diga su ficha, así que la versión se crea. La más reciente es la de mayor `createdAt`; un
+  empate se decide por el mayor id en unidades de código.
 - **Lo que no se puede congelar** es un escenario del proceso que no se pudo leer. La versión se crea sin él,
   y la respuesta lo nombra en `leftOut`; la app lo dice antes.
 - **El tamaño se muestra antes y después**, con estas cifras: `bytes`, la suma de los tamaños UTF-8 de los
@@ -243,11 +239,11 @@ congelar; algo cambió; los límites de § 10.
 - Las versiones no comparten nada: dos con el mismo modelo lo guardan dos veces. Se comprime a cerca de una
   décima parte **(ejecutado)**, y compartir haría que borrar una versión dependiera de las demás.
 
-`lila:versionTag` sigue siendo lo que es, un texto dentro del BPMN para otras herramientas
-([extensión BPMN](BPMN_EXTENSION.md) § 3). Crear una versión **nunca escribe el BPMN**. La app ofrece como
-nombre la etiqueta, cuando hay una que ninguna versión del proceso usa, y si no `Versión <n>` (`Version <n>`),
-donde `n` es uno más que las versiones que tiene el proceso. La CLI y el servidor MCP exigen un nombre. Una
-etiqueta cambiada es un cambio como cualquier otro en § 6.
+`lila:versionTag` sigue siendo lo que es, un texto dentro del BPMN para otras herramientas ([extensión
+BPMN](BPMN_EXTENSION.md) § 3). Crear una versión **nunca escribe el BPMN**. La app ofrece como nombre la etiqueta,
+cuando hay una que ninguna versión del proceso usa, y si no `Versión <n>` (`Version <n>`), donde `n` es uno más que
+las versiones que tiene el proceso. La CLI y el servidor MCP exigen un nombre. Una etiqueta cambiada es un cambio como
+cualquier otro en § 6.
 
 ### 3.2 Abrir, exportar
 
@@ -268,7 +264,8 @@ Desde una versión se pueden exportar el documento del proceso, el diagrama y el
 
 - Una versión se borra con un comando explícito y confirmación: la ficha y los archivos que nombra `files`.
   Cualquier estado salvo **`released`**, que se rechaza (`released`): primero se archiva.
-- No se puede deshacer, y la confirmación lo dice. Hasta el siguiente guardado, el archivo todavía la tiene.
+- No se puede deshacer. Hasta el próximo guardado el archivo todavía la tiene, y una copia de recuperación restaurada la
+  trae de vuelta (§ 2.5). La confirmación dice las dos cosas (§ 4.4).
 - **Cómo lo sabe quien escribe.** Un archivo congelado se deja fuera de un guardado en el sitio cuando su ficha
   se leyó **o se escribió** en esta sesión y ya no está en el documento; en una carpeta se borra del disco. Un navegador
   los quita de su almacén de bytes al borrar. Los archivos cuya ficha esta sesión nunca leyó ni escribió siempre se
@@ -348,9 +345,10 @@ Cualquier otra se rechaza (`transition`), incluido el estado que ya tiene.
 | `released`, ya lo estaba | Se puede mover, no quitar | Se puede poner, mover o quitar | Ambas |
 | `archived` | No se acepta. Se conserva desde `released`, se quita desde otro estado | Lo mismo | Solo `releasedOn` |
 
-`releasedOn` nunca es posterior a hoy, y `validUntil` nunca anterior a `releasedOn`, comprobado sobre lo que resulta: mover
-una más allá de la otra se rechaza con el campo que se dio (`validUntil` cuando se dieron ambas). Una ficha editada a mano
-puede tener otras combinaciones: se carga, las conserva e imprime lo que la tabla imprime para su estado.
+`releasedOn` nunca es posterior a hoy, y `validUntil` nunca anterior a `releasedOn`, comprobado sobre lo que resulta:
+mover una más allá de la otra se rechaza con el campo que se dio (`validUntil` cuando se dieron ambas). Una ficha
+editada a mano puede tener otras combinaciones: se carga, las conserva e imprime lo que la tabla imprime para su
+estado.
 
 ### 4.3 Vencida
 
@@ -377,9 +375,11 @@ liberada, y en los documentos (§ 8). Nunca interrumpe y nunca envía nada.
 | Vencida | `Expired: it was valid until <date>.` | `Vencida: fue válida hasta el <date>.` |
 | `changed` | `The content changed after the version was created.` | `El contenido cambió después de crear la versión.` |
 | `missing` | `The content of this version is not in this copy.` | `El contenido de esta versión no está en esta copia.` |
+| Al confirmar una eliminación | `This cannot be undone. The version leaves the file when you save; until then, restoring a recovery copy brings it back.` | `Esto no se puede deshacer. La versión sale del archivo cuando guardas; hasta entonces, restaurar una copia de recuperación la trae de vuelta.` |
 | Abierta una versión | `The names of roles, systems and documents are today's.` | `Los nombres de roles, sistemas y documentos son los de hoy.` |
 
-La CLI y el servidor MCP escriben al crear, así que allí se omite la última frase de «Después de crear».
+La CLI y el servidor MCP escriben en el momento, así que omiten la última frase de «Después de crear» y de «Al confirmar
+una eliminación».
 
 ## 5. Recuperación
 
@@ -389,28 +389,26 @@ dos destinos, y quien llama siempre dice cuál.
 **Como borrador de trabajo de su proceso** (`as: 'draft'`; lo que la app ofrece por defecto):
 
 1. **El borrador ya está guardado** solo cuando alguna versión de ese proceso tiene sus resúmenes **y los archivos
-   congelados de esa versión, leídos en ese momento, están `ok`** (de las entradas conservadas o de `versionContents`). Una
-   ficha sola nunca cuenta: una versión `missing` o `changed` ya no contiene el borrador. Entonces no se pregunta nada, y
-   las dos opciones del paso 2 no hacen nada.
+   congelados de esa versión, leídos en ese momento, están `ok`** (de las entradas conservadas o de
+   `versionContents`). Una ficha sola nunca cuenta: una versión `missing` o `changed` ya no contiene el borrador.
+   Entonces no se pregunta nada, y las dos opciones del paso 2 no hacen nada.
 2. Si no, quien llama debe decir una de estas: `saveDraftAs: <nombre>`, que primero crea una versión como dice
    § 3.1; o `discardDraft: true`. Sin ninguna, se rechaza (`draft-not-saved`) y nada cambia. Cuando esa versión no se
    puede crear, la respuesta es el rechazo de § 3.1 y no se recupera nada. La app pregunta con tres botones: **Guardar el
    borrador actual como versión y recuperar** (el primero, con el nombre ya escrito), **Recuperar sin guardarlo**,
    **Cancelar**.
-3. El texto del modelo es el de la versión, byte a byte, y su revisión sube en uno. Los escenarios son exactamente
-   los de la versión, con los mismos nombres de entrada; la revisión de cada uno es una más que la mayor entre
-   la entrada de trabajo de ese nombre y las corridas guardadas que lo nombran, o 1 si no hay ninguna. Los escenarios que la
+3. El texto del modelo es el de la versión, byte a byte, y su revisión sube en uno. Los escenarios son exactamente los
+   de la versión, con los mismos nombres de entrada; la revisión de cada uno es una más que la mayor entre la entrada
+   de trabajo de ese nombre y las corridas guardadas que lo nombran, o 1 si no hay ninguna. Los escenarios que la
    versión no tiene salen del borrador de trabajo.
 4. El proceso conserva su id, slug, nombre, lugar y corridas. Las corridas aparecen como de un modelo anterior.
-5. Si un escenario del proceso no se pudo leer y la versión tiene uno cuyo nombre es igual según
-   `folderNameKey`, se rechaza
-   (`unreadable-scenario`): escribirlo perdería el archivo que alguien tiene que corregir.
+5. Si un escenario del proceso no se pudo leer y la versión tiene uno cuyo nombre es igual según `folderNameKey`, se
+   rechaza (`unreadable-scenario`): escribirlo perdería el archivo que alguien tiene que corregir.
 
-**Como proceso nuevo** (`as: 'process'`; el único cuando se borró el proceso): un id de proceso nuevo, un slug
-libre, el nombre `<processName> (<nombre de la versión>)`, o solo el de la versión cuando `processName` está en blanco,
-revisiones en 1, sin corridas. Los ids BPMN no se tocan
-(RM-01 § 3.5). Por eso ambos procesos declaran el mismo id de `bpmn:process`, y una llamada a él pasa a ser ambigua
-(RM-01 § 3.2); la app lo dice antes.
+**Como proceso nuevo** (`as: 'process'`; el único cuando se borró el proceso): un id de proceso nuevo, un slug libre,
+el nombre `<processName> (<nombre de la versión>)`, o solo el de la versión cuando `processName` está en blanco,
+revisiones en 1, sin corridas. Los ids BPMN no se tocan (RM-01 § 3.5). Por eso ambos procesos declaran el mismo id de
+`bpmn:process`, y una llamada a él pasa a ser ambigua (RM-01 § 3.2); la app lo dice antes.
 
 - Ambas son una sola operación, todo o nada. El lienzo abre el modelo recuperado como si se abriera del archivo, así
   que su historial de deshacer empieza vacío; el camino de vuelta es la versión del paso 2.
@@ -427,24 +425,42 @@ Dos lados del **mismo proceso**: dos versiones, o una versión y el borrador de 
 (`other-process`). Se llaman *antes* y *después*. Por defecto *antes* es la más antigua por `createdAt` y el borrador
 de trabajo siempre es *después*; quien llama puede invertirlos.
 
-- **Un lado que no se puede leer** (no es XML, está cortado, no tiene `bpmn:definitions`, falta el contenido, un
-  contenido anidado a más de 200 niveles) da
-  `unreadable` con el lado y el motivo, y **ninguna lista**: no «se eliminó todo».
+- **Un lado que no se puede leer** va en `unreadable`, con su `side` y un `reason`, y no hay **ninguna lista**: no «se
+  eliminó todo». Los motivos son los de la tabla de abajo.
 - **Un lado leído con pérdidas** (un id repetido o reservado, un tipo desconocido de un namespace conocido) se
   compara, e `incomplete` lista para ese lado lo que el lector dejó fuera. El lector descarta el segundo elemento con
   un id repetido con solo un aviso **(ejecutado)**; sin esto la comparación diría «sin cambios».
-- Los ids son los del archivo, antes de `sanitizeXmlIds`.
+- **Los ids son los del archivo.** El lector descarta un elemento cuyo id no es un nombre XML (`"1 S"`), así que el texto
+  pasa antes por `sanitizeXmlIds` del motor, como en `parseBpmn`, y todo valor igual a un id reescrito vuelve al suyo con
+  el mapa que esa función devuelve, antes de comparar nada **(ejecutado)**.
+
+| `reason` | Cuándo | Inglés | Español |
+| --- | --- | --- | --- |
+| `content-missing` | La integridad de la versión es `missing` | `the content of this version is not in this copy.` | `el contenido de esta versión no está en esta copia.` |
+| `not-xml` | El lector rechaza el texto: no es XML, o está cortado, que el lector no distingue | `the diagram is not XML, or is cut short.` | `el diagrama no es XML, o está cortado.` |
+| `no-definitions` | Es XML, y su primer elemento no es `bpmn:definitions` | `the file is XML but not a BPMN diagram.` | `el archivo es XML pero no un diagrama BPMN.` |
+| `too-deep` | Un valor de contenido (§ 6.3) tiene más de 200 elementos uno dentro de otro, él incluido | `the diagram has content nested more than 200 levels deep.` | `el diagrama tiene contenido anidado a más de 200 niveles.` |
+
+Se comprueban en este orden. La respuesta lleva el código; la app y la CLI escriben el texto después del nombre del lado.
+`content-missing` es el mismo código y el mismo texto que en § 9.
 
 ### 6.2 Los ítems
 
 Un **ítem** es un elemento con `id` que es uno de estos: un elemento raíz directamente bajo `bpmn:definitions`
 (proceso, colaboración, mensaje, error, almacén de datos…), un `bpmn:FlowElement`, un `bpmn:Artifact`, un
-`bpmn:Participant`, un `bpmn:MessageFlow` o un `bpmn:Lane`. La clave es el id, exacto. Un id cambiado es uno
-eliminado y uno agregado.
+`bpmn:Participant`, un `bpmn:MessageFlow` o un `bpmn:Lane`; y que está directamente bajo `bpmn:definitions`, bajo otro
+ítem o bajo un conjunto de carriles de un ítem. La clave es el id, exacto. Un id cambiado es uno eliminado y uno agregado.
 
-Todo lo demás es **contenido del ítem más cercano por encima**: definiciones de evento, marcadores de bucle,
-condiciones, conjuntos de carriles, elementos de extensión. **Un elemento de esos tipos sin `id`** (legal en BPMN) también
-es contenido, con todo lo que tiene dentro. El `id` de un contenido no se compara, porque las herramientas lo regeneran.
+Todo lo demás es **contenido del ítem más cercano por encima**: definiciones de evento, marcadores de bucle, condiciones,
+conjuntos de carriles, elementos de extensión. Dos reglas resuelven lo que hay dentro de un contenido:
+
+- **El contenido va entero.** Un elemento de esos tipos **sin `id`** (legal en BPMN) es contenido, y también todo lo que
+  tiene dentro: lo de dentro nunca es un ítem, aunque tenga id. Lo mismo vale para lo que hay dentro de un elemento de
+  extensión.
+- **La excepción es el conjunto de carriles de un ítem.** Sus carriles con `id` son ítems, con su propia fila, y no se
+  escriben en el conjunto; los que no tienen `id`, sí.
+
+El `id` de un contenido no se compara, porque las herramientas lo regeneran.
 
 `bpmn:definitions` no es un ítem. Lo que cambia en él (documentación, extensiones, un elemento raíz sin `id` y el orden
 de los procesos) va en `file`, con los campos de § 6.3. Su `id`, sus namespaces, el exportador, `targetNamespace` y los
@@ -472,26 +488,80 @@ solo tiene un lado, es una diferencia. `path` está presente solo donde la tabla
 | `name` | | Un texto; un nombre vacío no es entrada |
 | `documentation` | | Una lista, en el orden del archivo, uno por elemento: su texto, o su valor de contenido cuando tiene más que el texto |
 | `parent` | | El id del ítem que lo contiene; un conjunto de carriles intermedio no cuenta |
-| `lane` | | Una lista: los ids de los carriles más internos que lo listan, ordenados |
+| `lane` | | Una lista: los ids de los carriles más internos que lo listan, ordenados. Solo cuentan los carriles que son ítems |
 | `source`, `target` | | El id escrito en `sourceRef`, `targetRef` de un flujo o asociación |
 | `references` | | Una lista sin repeticiones, ordenada: `"<relation> <id>"`, con la relación de RM-01 § 4 (`"responsibility:R role-1"`) |
 | `attributes` | El id de la definición | Una lista: los valores de los `lila:attributeValue` con ese `ref`, en el orden del archivo |
-| `properties` | El nombre de la propiedad BPMN (`eventDefinitions`, `loopCharacteristics`, `calledElement`), o el tipo de un elemento `lila:` (`lila:VersionTag`, `lila:AttributeDefinition`) | Todo lo demás que definen BPMN o Lila: un valor de contenido, o una lista de ellos |
+| `properties` | El nombre de la propiedad BPMN (`eventDefinitions`, `loopCharacteristics`, `calledElement`), o el tipo de un elemento `lila:` (`lila:VersionTag`, `lila:AttributeDefinition`) | Todo lo demás que definen BPMN o Lila: un valor de contenido, o una lista de ellos donde BPMN admite varios. Un elemento `lila:` siempre da una lista |
 | `order` | `boundaryEvents`, `outgoing`, `startEvents`; `processes` en `file` | Una lista de ids, abajo |
-| `extensions` | `{<IRI>}<name>` de un elemento, `@{<IRI>}<name>` de un atributo | Una lista de valores de contenido en el orden del archivo; el texto del atributo |
+| `extensions` | El `$name` de un elemento ajeno, o la clave de un atributo ajeno, ambos abajo | Una lista de valores de contenido en el orden del archivo; el texto del atributo |
 
-**Valor de contenido.** Un texto, número o booleano es él mismo; una referencia es el id escrito, resuelva o no; una lista
-es una lista en el orden del archivo, tenga el largo que tenga. Un elemento es un objeto con sus claves en orden de unidades
-de código: `$type` (su tipo tal como se lee), una clave por cada atributo o propiedad hija presente, `extensionElements`
-como lista, y `@{<IRI>}<name>` para los atributos ajenos. Un elemento de un namespace que Lila no conoce tiene `$name`
-(`{<IRI>}<name>`), `@<name>` para sus atributos, `$body` para el texto que no es solo espacios, y `$children`. Se dejan
-fuera: `id` (se conserva en un `lila:AttributeDefinition`, donde es la clave), las declaraciones de namespace, las listas vacías
-y un valor igual a su valor BPMN por defecto, con
-`isExecutable="false"` como uno de ellos. Así, un temporizador vacío cambiado por una señal vacía, o un marcador de bucle
-agregado, es una diferencia: lo es su `$type`.
+**Valor de contenido.**
 
-**Emparejamiento.** Las listas nunca se emparejan elemento a elemento: una lista es un solo valor, que se informa entero en
-ambos lados. No hay índices en un `path`, y agregar uno delante no cambia las entradas siguientes.
+- **Un texto, número o booleano** es él mismo, con el tipo que le da el lector. **Una referencia** es el id escrito,
+  resuelva o no. **Lo que BPMN deja repetir** es una lista en el orden del archivo, tenga el largo que tenga; el resto
+  es un solo valor.
+- **Un elemento que definen BPMN o Lila** es un objeto: `$type`, su tipo tal como se lee; una clave por cada atributo,
+  referencia o elemento hijo presente, con el nombre de su propiedad (`timeDuration`, `lanes`); `extensionElements`,
+  la lista de sus hijos; y sus atributos ajenos.
+- **Un elemento de cualquier otro namespace** es un objeto: `$name`, que es `{<IRI>}<name>`; sus atributos; `$body`, su
+  texto, cuando no es solo espacios; y `$children`, una lista.
+- **Un atributo ajeno**, y todo atributo de un elemento de otro namespace, tiene la clave `@{<IRI>}<name>` cuando está
+  escrito con prefijo y `@<name>` cuando no. Su valor es su texto.
+- `<IRI>` es la del namespace vigente donde está escrito, vacía cuando no hay ninguno; nunca un prefijo, ni uno que el
+  lector inventa para un namespace por defecto (`ns0`). Las claves de todo objeto van en orden de unidades de código.
+- **Se dejan fuera**: `id`, salvo en un `lila:AttributeDefinition`, donde es la clave; `bpmn:incoming` y `bpmn:outgoing`;
+  las declaraciones de namespace; una lista sin nada dentro; y un atributo igual a su valor por defecto. Un elemento sin
+  nada más se escribe igual, como `{ "$type": … }`: así son una diferencia un marcador de bucle agregado o un temporizador
+  vacío cambiado por una señal vacía.
+- **Un atributo igual a su valor por defecto** se deja fuera también de `properties`. Los valores por defecto son los que
+  declara el lector del motor (`bpmn.json` de bpmn-moddle) y estos, que no declara. Un subtipo toma los de su tipo:
+
+| Tipo | Atributo y valor por defecto |
+| --- | --- |
+| `bpmn:Process` | `isExecutable` false, `isClosed` false, `processType` `None` |
+| `bpmn:Collaboration` | `isClosed` false |
+| `bpmn:Association` | `associationDirection` `None` |
+| `bpmn:ItemDefinition` | `itemKind` `Information` |
+| `bpmn:Transaction` | `method` `##Compensate` |
+| `bpmn:ServiceTask`, `bpmn:SendTask`, `bpmn:ReceiveTask` | `implementation` `##WebService` |
+| `bpmn:UserTask`, `bpmn:BusinessRuleTask`, `bpmn:GlobalUserTask`, `bpmn:GlobalBusinessRuleTask` | `implementation` `##unspecified` |
+
+Todos menos `isExecutable`, para el que BPMN no declara ninguno, son los del esquema de BPMN 2.0 **(ejecutado**,
+comparando las dos listas**)**.
+
+**Los conjuntos de carriles, enteros.** El proceso `P` tenía solo la tarea `T`, y recibe esto **(ejecutado)**:
+
+```xml
+<bpmn:laneSet id="LS" name="Areas">
+  <bpmn:lane id="L" name="Front desk"><bpmn:flowNodeRef>T</bpmn:flowNodeRef></bpmn:lane>
+  <bpmn:lane name="Spare" />
+</bpmn:laneSet>
+```
+
+Los `items` de la respuesta son exactamente:
+
+```json
+[
+  { "id": "L", "change": "added", "type": "bpmn:Lane", "name": "Front desk", "parent": "P", "fields": [], "visual": [] },
+  { "id": "P", "change": "changed", "type": "bpmn:Process", "fields": [
+    { "field": "properties", "path": "laneSets", "after": [
+      { "$type": "bpmn:LaneSet", "lanes": [ { "$type": "bpmn:Lane", "name": "Spare" } ], "name": "Areas" } ] } ], "visual": [] },
+  { "id": "T", "change": "changed", "type": "bpmn:Task", "parent": "P", "fields": [
+    { "field": "lane", "after": ["L"] } ], "visual": [] }
+]
+```
+
+- Sin el nombre y sin el carril de sobra, `after` es `[{ "$type": "bpmn:LaneSet" }]`: un conjunto de carriles siempre da
+  una entrada.
+- Un `bpmn:childLaneSet` vacío agregado a `L` da, en `L`, `{ "field": "properties", "path": "childLaneSet", "after":
+  { "$type": "bpmn:LaneSet" } }`: un objeto, porque un carril tiene uno como máximo.
+- Cambiar el nombre de `L` cambia `L` y no `P`; mover `T` a otro carril con id cambia `T` (`lane`) y no `P`.
+- Un carril sin id conserva su `flowNodeRef`, una lista de ids, porque ningún `lane` puede nombrarlo: mover `T` entre dos
+  de esos cambia `P`.
+
+**Emparejamiento.** Las listas nunca se emparejan elemento a elemento: una lista es un solo valor, que se informa
+entero en ambos lados. No hay índices en un `path`, y agregar uno delante no cambia las entradas siguientes.
 
 **Orden.** Dentro de una lista de contenido cuenta, y se muestra como un cambio de esa entrada. De los elementos que son
 ítems, el orden del archivo cuenta solo donde lo usa el simulador, comparado sobre los ids que tienen ambos lados:
@@ -507,7 +577,8 @@ Cada uno de los tres primeros dio otro resultado con la misma semilla, y el cuar
 intercambiarlos **(ejecutado)**. Cualquier otro cambio de orden de ítems no da diferencias; 30 al azar en cada uno de seis
 modelos, conservando esos órdenes, no dieron diferencias y dieron los mismos resultados **(ejecutado)**.
 
-- `bpmn:incoming`, `bpmn:outgoing` y `flowNodeRef` no se comparan como tales: lo dicen el flujo y el elemento.
+- `bpmn:incoming`, `bpmn:outgoing` y el `flowNodeRef` de un carril que es un ítem no se comparan como tales: lo dicen el
+  flujo y el `lane` del elemento.
 - Un elemento movido a otro carril es `changed` (`lane`) **(ejecutado)**; movido dentro de su carril, `visual`.
 - El ejemplo del restaurante reescrito por la biblioteca BPMN del motor no da diferencias, aunque su texto es otro
   **(ejecutado)**.
@@ -515,8 +586,8 @@ modelos, conservando esos órdenes, no dieron diferencias y dieron los mismos re
 ### 6.4 Aspectos visuales
 
 De los elementos `BPMNShape` y `BPMNEdge` que nombran el ítem, en el orden del archivo sobre todos los diagramas,
-emparejados por posición; los números se comparan como números. `visual` lista los aspectos que difieren, en este orden, sin
-valores.
+emparejados por posición; los números se comparan como números. `visual` lista los aspectos que difieren, en este
+orden, sin valores.
 
 | Aspecto | Compara |
 | --- | --- |
@@ -531,19 +602,25 @@ valores.
 
 Por nombre de entrada: `added`, `removed`, o `changed` con las rutas que difieren, como punteros JSON en orden de
 unidades de código. Los escenarios se comparan como están guardados, sin resolver `extends`; el orden de las claves no
-cuenta, y una lista es un solo valor. Una clave que solo tiene un lado da su propio puntero, no los de debajo. Un escenario
-congelado que ya no es un objeto JSON (contenido cambiado a mano) da `unreadable`, con su `side`. **Un escenario no es una
-versión**: AS-IS y TO-BE se comparan con la comparación
-de escenarios que ya existe, y ninguna pantalla mezcla las dos.
+cuenta, y una lista es un solo valor. Una clave que solo tiene un lado da su propio puntero, no los de debajo.
+
+**Un escenario que existe en un lado y no se pudo leer** es `unreadable`, con los `sides` donde pasa, tenga lo que
+tenga el otro lado: nunca `added`, `removed` ni omitido. En una versión es un archivo que ya no es un objeto JSON
+(contenido cambiado a mano); en el borrador de trabajo, un archivo de escenario del proceso que se dejó fuera al abrir
+el proyecto y se explicó en `problems`. La pantalla dice «could not be read» / «no se pudo leer».
+
+**Un escenario no es una versión**: AS-IS y TO-BE se comparan con la comparación de escenarios que ya existe, y
+ninguna pantalla mezcla las dos.
 
 ### 6.6 La respuesta, su orden y su costo
 
 - `items` se lista `added`, `removed`, `changed`, `visual`, y dentro de cada grupo en el orden del archivo: de
   *después*, y de *antes* para los eliminados. Los campos siguen el orden de § 6.3, y las rutas el de unidades de
   código. El resultado depende solo de los dos textos.
-- Debe ser lineal en el tamaño de los dos archivos, y no debe usar recursión por profundidad de anidamiento. El prototipo
-  que dio el ejemplo de abajo, sobre el lector compilado, tardó 51 ms con un proceso de 70 nodos, 0,7 s con 20.000 tareas y
-  terminó con 5.000 subprocesos anidados **(ejecutado)**. El motor no corta nada; la CLI y el servidor MCP siguen § 11.
+- Debe ser lineal en el tamaño de los dos archivos, y no debe usar recursión por profundidad de anidamiento. El
+  prototipo que dio el ejemplo de abajo, sobre el lector compilado, tardó 51 ms con un proceso de 70 nodos, 0,7 s con 20.000
+  tareas y terminó con 5.000 subprocesos anidados **(ejecutado)**. El motor no corta nada; la CLI y el servidor MCP
+  siguen § 11.
 
 **El JSON completo**, el mismo en `compareVersions`, `--json` y MCP. Los miembros en este orden; los marcados con `?` se
 omiten cuando no hay nada que decir:
@@ -552,13 +629,13 @@ omiten cuando no hay nada que decir:
 | --- | --- |
 | `process` | El id del proceso |
 | `before`, `after` | `{ version, name, state, integrity }` o `{ "draft": true }` |
-| `unreadable?` | `[{ side, reason }]`, donde `side` es `before` o `after`. Con él, ninguno de los miembros de abajo |
+| `unreadable?` | `[{ side, reason }]`, donde `side` es `before` o `after` y `reason` un código de § 6.1. Con él, ninguno de los miembros de abajo |
 | `incomplete?` | `[{ side, lost }]`, donde `lost` son los mensajes del lector tal cual, sin traducir |
 | `file` | Las diferencias en `bpmn:definitions`: `[{ field, path?, before?, after? }]` |
-| `totals` | Cuántos hay de cada cambio |
+| `totals` | `{ added, removed, changed, visual }`: cuántos ítems hay de cada uno, contándolos siempre todos |
 | `items` | `[{ id, change, type, name?, parent?, fields, visual }]`; `type`, `name` y `parent` son los de *después*, o los de *antes* en uno eliminado |
-| `scenarios` | `[{ name, change, paths?, side? }]`, por nombre; `paths` con `changed`, `side` con `unreadable` |
-| `results?` | Solo cuando se piden: `[{ scenario, before, after, comparison? }]`, por nombre: el id de la corrida de cada lado, o `null` cuando no tiene; `comparison` es lo que devuelve `compare()`, con las dos |
+| `scenarios` | `[{ name, change, paths?, sides? }]`, por nombre; `change` es `added`, `removed`, `changed` o `unreadable` (§ 6.5); `paths` con `changed`, `sides` con `unreadable` |
+| `results?` | Solo cuando se piden: `[{ scenario, before, after, comparison? }]`, una por escenario presente en ambos lados, por nombre: el id de la corrida de cada lado, o `null` cuando no tiene; `comparison` es lo que devuelve `compare()`, con las dos |
 
 Ejemplo **(ejecutado** para `file`, `totals` e `items`; el resto está hecho a mano**)**. *Antes*, dentro de
 `<bpmn:process id="P">`:
@@ -630,28 +707,29 @@ Ejemplo **(ejecutado** para `file`, `totals` e `items`; el resto está hecho a m
 Una versión no contiene corridas y ninguna corrida nombra una versión. **Una corrida guardada es de una versión cuando
 se cumplen las dos:**
 
-1. **el motor simula lo mismo en ambos.** `parseBpmn` lee su `inputs.xml` y el modelo de la versión, cada uno con todos los
-   escenarios de la versión, y los textos JSON de los dos `ProcessIR`, dejando fuera `source`, son iguales. Esa es la
-   entrada exacta de `simulate`, incluidos los órdenes de § 6.3. Y las claves de `result.elements` son los ids de sus nodos,
-   para que una corrida de otro proceso del mismo archivo no cuente;
-2. **corrió el mismo escenario.** El texto JSON de su `inputs.scenario` es igual al del escenario de la versión con el mismo
-   nombre de entrada tras resolver `extends` dentro de la versión y aplicar el esquema, como hacen los escritores de una
-   corrida, dejando fuera `model`.
+1. **el motor simula lo mismo en ambos.** `parseBpmn` lee su `inputs.xml` y el modelo de la versión, cada uno con
+   todos los escenarios de la versión, y los textos JSON de los dos `ProcessIR`, dejando fuera `source`, son iguales.
+   Esa es la entrada exacta de `simulate`, incluidos los órdenes de § 6.3. Y las claves de `result.elements` son los
+   ids de sus nodos, para que una corrida de otro proceso del mismo archivo no cuente;
+2. **corrió el mismo escenario.** El texto JSON de su `inputs.scenario` es igual al del escenario de la versión con el
+   mismo nombre de entrada tras resolver `extends` dentro de la versión y aplicar el esquema, como hacen los
+   escritores de una corrida, dejando fuera `model`.
 
-Cuando algo de esto no se puede leer o resolver, la corrida no es de esa versión. Una duda da «sin corrida», nunca una
-coincidencia: la persona puede simular la versión de nuevo. § 6 no se usa aquí.
+Cuando algo de esto no se puede leer o resolver, la corrida no es de esa versión. Una duda nunca es una coincidencia:
+la persona puede simular la versión de nuevo. § 6 no se usa aquí.
 
-En el ejemplo del restaurante una corrida coincide con su propio modelo, con el mismo modelo con otro exportador y otro
-formato del texto (lo que guarda la app puede diferir así) y con una figura movida; no coincide con dos flujos de un gateway
-intercambiados, ni coincide una corrida con otra semilla u otro número de réplicas **(ejecutado)**. No se usan las
-revisiones: empiezan de nuevo en un escenario borrado y creado con el mismo nombre.
+En el ejemplo del restaurante una corrida coincide con su propio modelo, con el mismo modelo con otro exportador y
+otro formato del texto (lo que guarda la app puede diferir así) y con una figura movida; no coincide con dos flujos de
+un gateway intercambiados, ni coincide una corrida con otra semilla u otro número de réplicas **(ejecutado)**. No se
+usan las revisiones: empiezan de nuevo en un escenario borrado y creado con el mismo nombre.
 
 - Las candidatas son las corridas de ese proceso. Con varias, elige `lastSavedRun`. Para el borrador de trabajo, las
   corridas vigentes, como hace Resultados hoy.
 - Por cada nombre de entrada de escenario presente en ambos lados, los dos resultados van al `compare()` que ya existe,
   con *antes* como base, y los muestra la vista de comparación actual, aparte de § 6. `compare()` no cambia.
-- Un lado sin corrida da `no-run`, nunca un cero. La app ofrece simular esa versión: corre los archivos congelados tal
-  como están, y ese resultado vive en la sesión y **no se guarda**.
+- Un lado sin corrida es `null` en `results` (§ 6.6), y «No saved run» / «Sin corrida guardada» en la pantalla, nunca
+  un cero. La app ofrece simular esa versión: corre los archivos congelados tal como están, y ese resultado vive en la
+  sesión y **no se guarda**.
 - Las corridas de un proceso borrado se fueron con él, así que sus versiones no tienen ninguna.
 
 ## 8. Documentos e informes
@@ -670,8 +748,8 @@ Las **líneas de origen** son párrafos puestos justo después de «Generado por
 - «Versión 1.3.0», que el documento de hoy imprime por `lila:versionTag`, sigue donde está y como está.
 - El documento de una versión no tiene resultados y lo dice con la nota de hoy. Los informes se hacen siempre con los
   borradores de trabajo; hacerlos con versiones liberadas queda fuera.
-- **Sin cambios, byte a byte, con o sin versiones**: diagramas y mapas (SVG, PNG, PDF), libros y CSV de resultados, RACI, hojas
-  de SIPOC, impacto y catálogo, libro de riesgos. Son datos, y no tienen una línea donde llevarlo.
+- **Sin cambios, byte a byte, con o sin versiones**: diagramas y mapas (SVG, PNG, PDF), libros y CSV de resultados,
+  RACI, hojas de SIPOC, impacto y catálogo, libro de riesgos. Son datos, y no tienen una línea donde llevarlo.
 - La regla de personas de #914 no cambia: el documento de una versión imprime lo que imprimiría el mismo documento del
   borrador de trabajo.
 
@@ -699,13 +777,13 @@ function updateVersion(document, read, id, change: { name?; note?: string | null
   archivePrevious?: boolean; today: string }): Promise<{ document; archived: string[] }>;
 function deleteVersion(document, id): ProjectDocument;
 function recoverVersion(document, read, id, options: { as: 'draft' | 'process'; saveDraftAs?: string; discardDraft?: boolean; createdAt: string }): Promise<{ document; process: string; savedAs?: string }>;
-function versionUses(document, read, object: { type: string; id: string }): Promise<{ uses: { version: string; process: string; element: string; relation: string }[]; unreadable: string[] }>;
+function versionUses(document, read, object: { type: string; id: string }): Promise<{ uses: { version: string; process: string; element: string; relation: string }[]; unreadable: string[] }>; // unreadable: las versiones cuyo contenido no se pudo leer
 
 type Json = string | number | boolean | readonly Json[] | { readonly [key: string]: Json };
 interface Difference { field: string; path?: string; before?: Json; after?: Json }                       // § 6.3
 interface ItemChange { id: string; change: 'added' | 'removed' | 'changed' | 'visual'; type: string; name?: string; parent?: string; fields: Difference[]; visual: string[] }
 type Side = 'before' | 'after';
-type ModelComparison = { unreadable: { side: Side; reason: string }[] }
+type ModelComparison = { unreadable: { side: Side; reason: 'content-missing' | 'not-xml' | 'no-definitions' | 'too-deep' }[] }
   | { incomplete?: { side: Side; lost: string[] }[]; file: Difference[]; totals: Record<ItemChange['change'], number>; items: ItemChange[] };
 function compareModels(before: string, after: string): Promise<ModelComparison>;
 function compareVersions(document, read, before: string | null, after: string | null, options?: { results?: boolean }): Promise<VersionComparison>; // null: el borrador de trabajo; el JSON de § 6.6
@@ -721,7 +799,7 @@ Rechazos: código del motor `LILA-VERSION`, que se muestra como **`E-VERSION`**,
 | Razón | Inglés | Español |
 | --- | --- | --- |
 | `no-version` | `there is no version <id>.` | `no hay ninguna versión <id>.` |
-| `unreadable` | `the version file <file> could not be read; fix it by hand first.` | `el archivo de versión <file> no se pudo leer; corrígelo antes a mano.` |
+| `unreadable-card` | `the version file <file> could not be read; fix it by hand first.` | `el archivo de versión <file> no se pudo leer; corrígelo antes a mano.` |
 | `no-process` | `there is no process <id> in the project.` | `no hay ningún proceso <id> en el proyecto.` |
 | `invalid` | `"<field>" is not valid.` | `«<field>» no es válido.` |
 | `scenario-name` | `the scenario "<name>" cannot be saved in a version: <its name is too long for a folder/it is equal to "<other>" on many systems>. Rename it first.` | `el escenario «<name>» no se puede guardar en una versión: <su nombre es demasiado largo para una carpeta/es igual a «<other>» en muchos sistemas>. Cámbiale el nombre antes.` |
@@ -742,8 +820,8 @@ Se comprueban en este orden, y un rechazo no escribe nada.
 ## 10. Límites, entrada hostil y costo
 
 - **Límites de escritura: 200 versiones por proceso y 1.000 por repositorio.** Un repositorio que los supera se abre y
-  se guarda; solo se rechaza crear. Los límites de un archivo (RM-04 § 10.1) valen como para cualquier entrada; crear no los
-  comprueba, así que un archivo en su límite se rechaza al guardar, sin escribir nada.
+  se guarda; solo se rechaza crear. Los límites de un archivo (RM-04 § 10.1) valen como para cualquier entrada; crear
+  no los comprueba, así que un archivo en su límite se rechaza al guardar, sin escribir nada.
 - **Medido** en `synthetic-org-l-1` (200 procesos, 70 nodos de flujo cada uno), motor compilado, en una máquina Linux
   compartida de 4 núcleos, **no el equipo de referencia** de RM-01 § 9.2, mediana de 5; las versiones se añadieron como
   entradas conservadas, como las ve una compilación de hoy **(ejecutado)**:
@@ -770,9 +848,9 @@ Se comprueban en este orden, y un rechazo no escribe nada.
 
 ## 11. CLI y MCP
 
-Todos toman el `.lila`; las exportaciones de abajo, también la carpeta de proyecto donde ya la toman sin versión (#745).
-`--process` toma el slug, como en todas partes. Todos responden con `--json`; los que escriben
-aceptan `--dry-run`/`dryRun`.
+Todos toman el `.lila`; las exportaciones de abajo, también la carpeta de proyecto donde ya la toman sin versión
+(#745). `--process` toma el slug, como en todas partes. Todos responden con `--json`; los que escriben aceptan
+`--dry-run`/`dryRun`.
 
 | CLI `lila process version …` | MCP | |
 | --- | --- | --- |
@@ -782,7 +860,7 @@ aceptan `--dry-run`/`dryRun`.
 | `set <file> <id> [--name] [--note] [--state] [--released-on] [--valid-until date\|--clear-valid-until] [--archive-previous] [--today]` | `update_process_version` | § 4. La respuesta lleva el texto del estado de § 4.4 en `notice` |
 | `delete <file> <id>` | `delete_process_version` | § 3.3 |
 | `recover <file> <id> --as draft\|process [--save-draft-as name\|--discard-draft]` | `recover_process_version` | § 5 |
-| `compare <file> <before> <after> [--visual] [--results] [--persons]` | `compare_process_versions` | § 6; `draft` nombra el borrador de trabajo, así que un id `draft` en un archivo se escribe `version:draft`. Los ítems `visual` solo se cuentan salvo que se pidan. MCP devuelve 200 ítems salvo `limit`, con `total` por cambio, y un `before` o `after` cuyo texto JSON pasa de 2.000 caracteres pasa a ser un texto con los 2.000 primeros, con `truncated: true` en esa diferencia. Con resultados, las filas de § 7 |
+| `compare <file> <before> <after> [--visual] [--results] [--persons]` | `compare_process_versions` | § 6; `draft` nombra el borrador de trabajo, así que un id `draft` en un archivo se escribe `version:draft`. Los ítems `visual` solo se cuentan salvo que se pidan. MCP devuelve 200 ítems salvo `limit`, mientras `totals` los cuenta todos, y un `before` o `after` cuyo texto JSON pasa de 2.000 caracteres pasa a ser un texto con los 2.000 primeros, con `truncated: true` en esa diferencia. Con resultados, las filas de § 7 |
 
 - `lila export doc`, `lila export diagram` y `lila process export-bpmn` ganan `--version <id>`; `export_document`,
   `export_diagram` y `get_process_bpmn` ganan `version`. Con ella, `--run`, `--scenario` y `--overlay` se rechazan como
@@ -792,11 +870,10 @@ aceptan `--dry-run`/`dryRun`.
   responde `versionUses` (una cuenta). `lila project show` y `get_project` ganan `versions` (una cuenta) por proceso.
   **Cada miembro nuevo aparece solo cuando el proyecto tiene una versión**, así que toda respuesta sin versiones es byte a
   byte la de hoy.
-- **Personas.** `compare_process_versions` y su comando siguen la regla única de #993: en `references`, un id que tiene
-   una persona, o que empieza por `person-` y no se resuelve al tipo esperado, se cambia en su `"<relation> <id>"` por «una
-  persona (nombre omitido)» salvo
-  que se pidan las personas. Nombres, notas y documentación se imprimen como están escritos. En pantalla se muestra como
-  está escrito.
+- **Personas.** `compare_process_versions` y su comando siguen la regla única de #993: en `references`, un id que
+  tiene una persona, o que empieza por `person-` y no se resuelve al tipo esperado, se cambia en su `"<relation>
+  <id>"` por «una persona (nombre omitido)» salvo que se pidan las personas. Nombres, notas y documentación se
+  imprimen como están escritos. En pantalla se muestra como está escrito.
 - Lo que devuelven las tools MCP llega al proveedor del modelo del agente, incluido el texto de versiones antiguas.
 
 ## 12. Referencias a una versión
@@ -826,8 +903,8 @@ RM-01 § 3.3 reserva un miembro `version`. Es este:
 
 - **La versión del repositorio sigue siendo 3**: ninguna compilación que lee la versión 3 corrompe una versión al editar
   a su alrededor (RM-01 § 1.4).
-- Lo que una alpha no sabe: borra un proceso o un objeto sin decir que lo tienen versiones, y escribe documentos sin líneas
-  de origen. Nada se pierde en ninguno de los dos casos.
+- Lo que una alpha no sabe: borra un proceso o un objeto sin decir que lo tienen versiones, y escribe documentos sin
+  líneas de origen. Nada se pierde en ninguno de los dos casos.
 - **Idénticos byte a byte sin versiones**: todo archivo, carpeta, documento, informe, hoja y respuesta. **Con versiones**,
   todos ellos salvo los documentos de § 8 y los miembros de § 11. `lila run`, `compare` y el `RunResult` nunca cambian.
 - Dos copias del archivo editadas por separado: las versiones creadas en cada una tienen ids distintos y se mezclan en git
@@ -885,7 +962,7 @@ después de la primera entrega que escriba estos archivos.
 | --- | --- | --- | --- | --- |
 | 1 | Fichas y archivos congelados: leer, escribir, borrar, resúmenes, diagnósticos | Motor | — | Cada fila de § 3.5 que tiene el motor, en archivo y carpeta, compara cada entrada byte a byte; cada fila de § 2.4; una ficha y un escenario llamados `constructor`; las copias en CR LF son `ok`; crear, guardar, borrar, guardar no deja ningún archivo; un archivo sin versiones es idéntico |
 | 2 | Crear, actualizar, borrar, recuperar; borrado de proceso y de objeto; `versionUses` | Motor | 1 | Cada celda de § 4.2; cada razón de § 9; `packed` es igual a lo que crece el archivo; recuperar sobre un borrador sin guardar se rechaza, también cuando una versión `missing` o `changed` tiene sus resúmenes; cada fila de la tabla de fechas; toda ficha escrita se vuelve a leer; el día de `validUntil` y el siguiente |
-| 3 | `compareModels`, `compareVersions` | Motor | 1 | El ejemplo de § 6.6, exacto; un fixture por fila de las tablas de § 6.3 y § 6.4 y por cada cosa que se deja fuera; la misma salida dos veces, y los mismos ítems con los elementos reordenados; un elemento sin `id`; los dos archivos hostiles de § 6.6; lados ilegibles e incompletos |
+| 3 | `compareModels`, `compareVersions` | Motor | 1 | El ejemplo de § 6.6, exacto; un fixture por fila de las tablas de § 6.3 y § 6.4 y por cada cosa que se deja fuera; la misma salida dos veces, y los mismos ítems con los elementos reordenados; un elemento sin `id`; **los conjuntos de carriles de § 6.3, exactos: un primer conjunto, con nombre y sin él, un `childLaneSet`, un carril sin `id`**; ids que no son nombres XML (`"1 S"`); cada valor por defecto de § 6.3 escrito no da nada; un archivo con otros prefijos no da nada; los dos archivos hostiles de § 6.6; cada `reason` de § 6.1; un escenario ilegible en una versión y en el borrador de trabajo; lados `incomplete` |
 | 4 | `versionRuns` y resultados por versión | Motor | 3 | Coinciden una corrida guardada por la app y una de la CLI; otra semilla no; tampoco cada uno de los cuatro órdenes de § 6.3 intercambiado; un escenario borrado y creado de nuevo no |
 | 5 | Líneas de origen; documento, diagrama y `.bpmn` de una versión | Motor | 2 | Cada fila de § 8 en ambos idiomas, Word y HTML, con una fecha inyectada; bytes idénticos sin versiones |
 | 6 | CLI y MCP | Motor, `packages/mcp` | 2, 3, 4, 5 | Cada fila de § 11; barrido de personas de `compare`; respuestas idénticas sin versiones |
@@ -893,11 +970,11 @@ después de la primera entrega que escriba estos archivos.
 | 8 | Lista de versiones, crear, estados, avisos, vista de solo lectura | Vistas nuevas, `strings.*`, `app.css` | 2, 7 | Tamaños antes y después; los textos de § 4.4; vencida con un reloj fijo; nada editable |
 | 9 | Recuperar y borrar; borrar un proceso con versiones | Lo mismo | 8 | Los tres botones; el borrador vuelve desde su versión |
 | 10 | Comparación: lista y marcas sobre el diagrama | Lo mismo | 3, 8 | § 6.7, teclado incluido; no solo por color |
-| 11 | Resultados por versión | `CompareView.tsx`, `strings.*` | 4, 10 | § 7, `no-run` incluido |
+| 11 | Resultados por versión | `CompareView.tsx`, `strings.*` | 4, 10 | § 7, incluido un lado sin corrida |
 | 12 | Documentos de una versión desde la app | `strings.*` | 5, 8 | La app y la CLI dan el mismo documento para la misma fecha |
 
-Del 1 al 6 no necesitan trabajo web; el 3 puede ir junto al 2. Del 7 al 12 editan archivos compartidos y van uno tras otro.
-Las vistas son componentes que tanto la interfaz actual como la nueva (#915) pueden montar.
+Del 1 al 6 no necesitan trabajo web; el 3 puede ir junto al 2. Del 7 al 12 editan archivos compartidos y van uno tras
+otro. Las vistas son componentes que tanto la interfaz actual como la nueva (#915) pueden montar.
 
 Los issues antiguos: #89 son los cortes 1, 2, 8 y 9; #90 son 3, 4, 10 y 11; #91 es su parte local, en 2, 5, 8 y 12. Sus
 comentarios, búsqueda y aprobación quedan fuera (§ 14).

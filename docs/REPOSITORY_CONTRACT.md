@@ -9,11 +9,11 @@ in this document is implemented yet unless it says "today". It extends
 settles what [ADR-029](DECISIONS.md) left open: the version 3 layout, object identity, references,
 the storage interface, attachments, failure recovery and performance budgets. Section 10 records
 the owner's decisions on the product questions. The delivery order is in the [roadmap](ROADMAP.md).
-Six later contracts extend it: [RM-02](MAPS_FORMAT.md) (maps), [RM-03](CATALOG_TYPES.md) (catalog
+Seven later contracts extend it: [RM-02](MAPS_FORMAT.md) (maps), [RM-03](CATALOG_TYPES.md) (catalog
 types), [RM-04](ATTACHMENTS.md) (attachments, and kept entries on every save path),
 [RM-05](KPI_MEASUREMENTS.md) (KPI measurements), [RM-06](SIPOC_AND_IMPACT.md) (suppliers,
-customers and external units) and [RM-09](VERSIONS.md) (versions of a process); each holds for its own part.
-[RM-07](MAP_KINDS.md) (map kinds, and what a system depends on) extends it too.
+customers and external units), [RM-07](MAP_KINDS.md) (map kinds, and what a system depends on) and
+[RM-09](VERSIONS.md) (versions of a process); each holds for its own part.
 
 The words **must**, **must not** and **may** are normative. "The app" means the web app and the
 desktop app alike; "the engine" means `@lila-modeler/engine` (and through it the CLI and the MCP
