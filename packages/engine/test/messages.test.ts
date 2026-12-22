@@ -106,6 +106,7 @@ const COVERAGE: Record<ProblemCode, true> = {
   'W-RECURSO-SATURADO': true,
   'W-REF-DUPLICADA': true,
   // RM-05 § 9.2 (#959).
+  'W-KPI-METRICA': true,
   'W-MEDICION-SIN-KPI': true,
   'W-MEDICION-DUPLICADA': true,
   'W-MEDICION-CONFLICTO': true,
@@ -150,13 +151,13 @@ function callWithDummies(fn: (...args: unknown[]) => string): string {
 }
 
 describe('catálogo de mensajes (LILA-211)', () => {
-  test('el catálogo cubre exactamente los 84 códigos del motor', () => {
-    expect(CODES).toHaveLength(84);
+  test('el catálogo cubre exactamente los 85 códigos del motor', () => {
+    expect(CODES).toHaveLength(85);
     const fromCatalog = new Set(Object.keys(en.codes).map(codeOf));
     expect([...fromCatalog].sort()).toEqual(CODES);
   });
 
-  test('los 84 códigos son los que aparecen en `packages/engine/src`', () => {
+  test('los 85 códigos son los que aparecen en `packages/engine/src`', () => {
     const found = new Set<string>();
     // `src/project-fs/` is the project disk IO that moved from the desktop (#466): its `E-*` codes
     // (`E-CAMBIO-EXTERNO`, `E-CARPETA-OCUPADA`, …) are the desktop bridge's own vocabulary
@@ -224,7 +225,7 @@ describe('catálogo de mensajes (LILA-211)', () => {
     );
     const público = CODES.filter((code) => !INTERNAL_CODES.has(code));
 
-    expect(público).toHaveLength(73);
+    expect(público).toHaveLength(74);
     expect(INTERNAL_CODES.size).toBe(11);
     expect(público.filter((code) => !documented.has(code))).toEqual([]);
     expect([...documented].filter((code) => !CODES.includes(code as ProblemCode))).toEqual([]);

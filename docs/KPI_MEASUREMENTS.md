@@ -280,8 +280,8 @@ of the link.
   value, status and line; the target, tolerance and unit are the KPI's for all. Places that need
   different targets are different KPIs.
 - **On a place** (the process card, an element), a KPI shows the series of exactly that place. When
-  there is none, it shows the series without a place, marked **"whole indicator"**. When there is
-  none either, it has no value. It never shows the series of another place, nor adds elements up to
+  there is none, or it holds only values dated after today, it shows the series without a place,
+  marked **"whole indicator"**. When there is none either, it has no value. It never shows the series of another place, nor adds elements up to
   their process.
 - **In the list of KPIs** each KPI has one row per series, and one row without a value when it has
   none.
@@ -309,6 +309,9 @@ of the link.
 | `element.offHoursWait.mean`, `.max` | time | the element's `completed` > 0, and it **has a calendar** |
 | `element.queueLength.mean`, `.max` | count | it has `resources` or **has a calendar** |
 | `element.fixedCostTotal` | money | it has a `fixedCost` |
+
+A stored model (`inputs.xml`) that cannot be read gives no value to the metrics that need it
+(`not-in-run`).
 
 The conditions are read in the scenario the run used, `inputs.scenario`; an empty `resources` list
 counts as none:
@@ -378,8 +381,8 @@ nowhere (`not-linked`).
    `scenario-changed`.
 5. **No run at all:** no value (`no-run`).
 
-**Known limit until it is fixed:** an engine write to a parent scenario (`extends`) does not make the
-runs of its child scenarios stale, so a KPI may show such a run as current, as Results does.
+A run that was stopped (`cancelled` in its result) holds only part of what it was to simulate: it
+is never read, as if it were not there.
 
 ### 5.3 Derived, never stored
 
@@ -492,7 +495,12 @@ Every row was computed with the formula above **(ran)**. "—" is a missing fiel
 `kpiReadings` (§ 12) gives one stable reason; each front end words it. The first that applies wins.
 A `kpi` object is read-only when a field breaks its validation (§ 3); for the status and the
 readings such a field counts as absent (an unknown `metric` answers `no-metric`, `target: "4"`
-`no-target`), so no status is ever computed from what is not a number.
+`no-target`), so no status is ever computed from what is not a number. A broken `scenario` is the
+exception: it answers `no-scenario`, so that the only scenario of a process is not read in place of
+the one that was meant.
+
+On a place, a series with only values dated after today does not count: the whole indicator answers
+when it has a value, marked as such. A reading of a place without a value has that place as `place`.
 
 | Reason | Applies to | Meaning |
 | --- | --- | --- |
@@ -500,12 +508,13 @@ readings such a field counts as absent (an unknown `metric` answers `no-metric`,
 | `no-measurement` | measured | No measurement up to today. |
 | `conflict` | measured | The last date holds values that differ (§ 4.1). |
 | `no-metric` | simulated | `metric` is absent. |
+| `process-unreadable` | simulated | No process or element that can be read has this KPI, and a process could not be read: it may be linked there. |
 | `not-linked` | simulated | No process or element has this KPI. |
 | `wrong-level` | simulated | § 5.2, rule 1. |
 | `no-scenario`, `scenario-not-chosen` | simulated | § 5.2, rule 2. |
 | `no-run` | simulated | § 5.2, rule 5. |
 | `not-in-run` | simulated | The run has no such element, or the metric does not apply to its kind (§ 5.1). |
-| `no-cost` | simulated | The scenario of the run has no costs (§ 5.1). |
+| `no-cost` | simulated | The scenario of the run has no costs, or the element has no `fixedCost` for `element.fixedCostTotal` (§ 5.1). |
 | `not-entered` | simulated | The scenario lacks what the metric measures (§ 5.1). |
 | `no-observation` | simulated | No case observed it (§ 5.1). |
 | `unit-mismatch` | simulated | `unit` does not fit the metric (§ 5.1). |
@@ -823,7 +832,9 @@ issues:
 - **A file over the limits opens, saves and can be reduced.** Limits only refuse adding.
 - Budgets with 20,000 measurements in 100 KPIs, on the reference hardware A of RM-01 § 9.2 (targets to
   measure, not results): 50 ms more to open; `kpiReadings` of the repository in 100 ms with the usage
-  index built; the preview of a 5,000-row import in 1 s; a KPI's detail with its line in 100 ms.
+  index built, and in 1 s when 50 of the KPIs are simulated on 50 processes of `synthetic-org-l-1`
+  with one stored run each, the parse of their models included (measured with `npm run bench:kpi`:
+  142 ms, and 546 ms with 200 processes, on an Apple M4 Pro under load, not the reference hardware); the preview of a 5,000-row import in 1 s; a KPI's detail with its line in 100 ms.
 
 ## 14. Byte-identical outputs
 
