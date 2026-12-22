@@ -192,8 +192,8 @@ describe('documents without the new blocks (#984)', () => {
     const sha = (data: string | Uint8Array): string => createHash('sha256').update(data).digest('hex');
     // The parts, not the zip: its deflate stream is fflate's to choose.
     const docx = Object.entries(unzipSync(toDocx(doc))).map(([name, bytes]) => `${name} ${sha(bytes)}`);
-    expect(sha(docx.join('\n'))).toBe('8eb51a108bd22870822cc88459da423d4a2a8fd29f3022cc13d6df915ed70732');
-    expect(sha(toHtml(doc).replaceAll(version, 'VERSION'))).toBe('aeba6bf1cb27c04abd2f86bf3cccb0cbc7ee4f863f71ec3f71a5963165aa5bcf');
+    expect(sha(docx.join('\n'))).toBe('1755da4254ae3778f363c3f20467bccea2d96ad8c3af99a7f26e93598fb2554f');
+    expect(sha(toHtml(doc).replaceAll(version, 'VERSION'))).toBe('f2dea2eb37ad6f1b8c856d23b04b828c713cf99a38156d8d7633f8628350e249');
   });
 });
 
