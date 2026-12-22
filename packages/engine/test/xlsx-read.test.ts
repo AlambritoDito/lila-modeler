@@ -3,7 +3,7 @@
  * listed in `ReadSheet.dates`; everything else reads as before, a workbook without `styles.xml` too.
  */
 import { strToU8, zipSync } from 'fflate';
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 
 import { dateStyles, readWorkbook } from '../src/xlsx-read.js';
 import { workbook } from '../src/xlsx.js';
@@ -62,5 +62,71 @@ describe('date styles', () => {
     expect(dateStyles(`<numFmt numFmtId="200" formatCode="${'['.repeat(200000)}"/><cellXfs><xf numFmtId="200"/></cellXfs>`).size).toBe(0);
     expect([...dateStyles('<cellXfs count="2"><xf numFmtId="0"><alignment/></xf><xf numFmtId="14"/></cellXfs>')]).toEqual([1]);
     expect(performance.now() - started).toBeLessThan(2000);
+  });
+});
+
+describe('percentage cells and the date system (#963)', () => {
+  const PERCENTS =
+    '<styleSheet><numFmts count="6"><numFmt numFmtId="164" formatCode="0.0%"/><numFmt numFmtId="165" formatCode="0 &quot;%&quot;"/>' +
+    '<numFmt numFmtId="166" formatCode="0\\%"/><numFmt numFmtId="167" formatCode="[$%-409]0"/><numFmt numFmtId="168" formatCode="0_%;0*%"/>' +
+    '<numFmt numFmtId="169" formatCode="\\&quot;0%"/></numFmts><cellXfs count="10"><xf numFmtId="0"/><xf numFmtId="9"/><xf numFmtId="10"/>' +
+    '<xf numFmtId="164"/><xf numFmtId="165"/><xf numFmtId="166"/><xf numFmtId="167"/><xf numFmtId="168"/><xf numFmtId="169"/><xf numFmtId="2"/></cellXfs></styleSheet>';
+
+  test('numbers with format 9, 10 or a percentage code are listed; a literal % and text are not', () => {
+    const cells =
+      [1, 2, 3, 4, 5, 6, 7, 8, 9].map((s) => `<c s="${s}"><v>0.95</v></c>`).join('') + '<c s="1" t="inlineStr"><is><t>x</t></is></c>';
+    const [sheet] = readWorkbook(book(cells, PERCENTS));
+    expect(sheet!.rows[0]).toEqual([...Array<number>(9).fill(0.95), 'x']);
+    expect(sheet!.percents).toEqual([0, 1, 2, 7].map((column) => ({ row: 1, column })));
+  });
+
+  test('a percentage column of a workbook the engine writes is listed', () => {
+    const [sheet] = readWorkbook(workbook([{ name: '__proto__', headers: ['a', 'constructor'], rows: [[1, 0.25]], formats: ['number', 'percent'] }]));
+    expect(sheet).toEqual({ name: '__proto__', rows: [['a', 'constructor'], [1, 0.25]], percents: [{ row: 2, column: 1 }] });
+  });
+
+  test.each([
+    ['<workbookPr date1904="1"/>', true],
+    ['<x:workbookPr defaultThemeVersion="1" date1904="true"></x:workbookPr>', true],
+    ['<workbookPr date1904="0"/>', false],
+    ['<workbookPr date1904="false"/>', false],
+    ['<workbookPr/>', false],
+    ['', false],
+  ])('%s', (properties, from1904) => {
+    const sheets = readWorkbook(zipSync({
+      'xl/workbook.xml': strToU8(`<workbook>${properties}<sheets><sheet name="constructor"/><sheet name="H" state="hidden"/></sheets></workbook>`),
+      'xl/worksheets/sheet1.xml': strToU8('<worksheet><sheetData><row><c><v>45000</v></c></row></sheetData></worksheet>'),
+    }));
+    const flag = from1904 ? { date1904: true } : {};
+    expect(sheets).toStrictEqual([{ name: 'constructor', rows: [[45000]], ...flag }, { name: 'H', rows: [], hidden: true, ...flag }]);
+  });
+
+  test('a format code is classified once, however many cell formats use it (QA of #983)', () => {
+    const code = '\\'.repeat(255);
+    const styles = `<styleSheet><numFmts><numFmt numFmtId="1" formatCode="${code}"/></numFmts><cellXfs>${'<xf numFmtId="1"/>'.repeat(1000)}</cellXfs></styleSheet>`;
+    const bytes = book('<c s="1"><v>1</v></c>', styles);
+    const replace = vi.spyOn(String.prototype, 'replace');
+    readWorkbook(bytes);
+    const overTheCode = replace.mock.contexts.filter((text) => text === code).length;
+    replace.mockRestore();
+    // Decoding the attribute and the two classifications, not one of each per `xf`.
+    expect(overTheCode).toBeLessThan(10);
+  });
+
+  test('a broken reference in another workbookPr attribute reads as before (QA of #983)', () => {
+    const read = (properties: string) =>
+      readWorkbook(zipSync({ 'xl/workbook.xml': strToU8(`<workbook>${properties}<sheets><sheet name="a"/></sheets></workbook>`) }));
+    expect(read('<workbookPr codeName="&#1114112;"/>')).toStrictEqual([{ name: 'a', rows: [] }]);
+    expect(read('<workbookPr codeName="&#1114112;" date1904="1"/>')).toStrictEqual([{ name: 'a', rows: [], date1904: true }]);
+  });
+
+  test('100,000 formats and unclosed workbookPr tags stay linear', () => {
+    const started = performance.now();
+    const styles =
+      `<styleSheet><numFmts>${Array.from({ length: 100_000 }, (_, i) => `<numFmt numFmtId="${200 + i}" formatCode="${'&quot;'.repeat(3)}${'['.repeat(20)}0%"/>`).join('')}</numFmts>` +
+      `<cellXfs>${Array.from({ length: 100_000 }, (_, i) => `<xf numFmtId="${200 + i}"/>`).join('')}</cellXfs></styleSheet>`;
+    expect(readWorkbook(book('<c s="1"><v>1</v></c>', styles))).toHaveLength(1);
+    readWorkbook(zipSync({ 'xl/workbook.xml': strToU8('<workbookPr '.repeat(200_000)) }));
+    expect(performance.now() - started).toBeLessThan(4000);
   });
 });

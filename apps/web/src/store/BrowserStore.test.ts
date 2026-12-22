@@ -24,6 +24,7 @@ import { BrowserStore } from './BrowserStore';
 import type { ManejadorArchivo } from './BrowserStore';
 import { MemoryKeptStore } from './keptStore';
 import type { ProcessData, ProjectDocument } from './ProjectStore';
+import { SATISFACTION, SATISFACTION_ENTRY, TIME, TIME_ENTRY, hotelWith } from '../../../../packages/engine/test/project/fixtures/measurements-hotel.js';
 import { ATTACHMENT, KEPT, keptSix } from '../../../../packages/engine/test/project/fixtures/kept-six';
 
 /** Simula la elección del usuario: encuentra el `<input>` que crea `getProcess` y lo dispara. */
@@ -847,6 +848,21 @@ describe('kept entries across reloads (#818)', () => {
     const guardado = await ultimaDescarga();
     for (const nombre of KEPT) expect(sha(guardado[nombre]!), nombre).toBe(sha(fuente[nombre]!));
     expect(new TextDecoder().decode(guardado[ROLE])).toBe(ROLE_BYTES);
+  });
+
+  it('KPI measurements (#959): the first Save and the one after a reload write every file under records/ byte for byte, an excluded one included', async () => {
+    const records: Record<string, string> = { [TIME_ENTRY]: TIME, [SATISFACTION_ENTRY]: SATISFACTION, 'records/kpi-observation/Bad.json': '{', 'records/review/r.json': '{}' };
+    const kept = new MemoryKeptStore();
+    await abrirYGuardar(kept, await hotelWith(records));
+    const escritos = async () => Object.fromEntries(Object.entries(await ultimaDescarga()).filter(([n]) => n.startsWith('records/')).map(([n, b]) => [n, new TextDecoder().decode(b)]));
+    expect(await escritos()).toEqual(records);
+
+    const Recargado = await recargar();
+    const store = new Recargado(undefined, kept);
+    const doc = store.restoreSession()!;
+    expect(doc.measurements).toHaveLength(2);
+    await store.saveProject({ ...doc, model: { ...doc.model, xml: doc.model.xml.replace('</bpmn:definitions>', '<!-- edited --></bpmn:definitions>') } });
+    expect(await escritos()).toEqual(records);
   });
 
   it('a Save issued before the store answers waits for it', async () => {

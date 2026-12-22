@@ -13,6 +13,7 @@ import { ScenarioSchema } from '../scenario.js';
 import { runResultSchema } from '../result.schema.js';
 import { catalogObjectProblem } from './catalog.js';
 import { isMapDocument } from './maps.js';
+import { isMeasurementFile } from './measurements.js';
 import { isProcessSlug, processesOf } from './repository.js';
 import type { ProjectDocument } from './types.js';
 
@@ -47,6 +48,8 @@ export class ProjectFormatError extends Error {
   constructor(
     public readonly code: ProjectErrorCode,
     message: string,
+    /** The file the refusal is about, when a front end must name it (RM-05 § 9.1). */
+    public readonly file?: string,
   ) {
     super(message);
     this.name = 'ProjectFormatError';
@@ -148,6 +151,13 @@ function hasValidMaps(value: Record<string, unknown>): boolean {
   return new Set(value.maps.map((m: { id: string }) => m.id)).size === value.maps.length;
 }
 
+/** `measurements` (RM-05 § 2): valid files, no KPI twice. */
+function hasValidMeasurements(value: Record<string, unknown>): boolean {
+  if (value.measurements === undefined) return true;
+  if (!Array.isArray(value.measurements) || !value.measurements.every(isMeasurementFile)) return false;
+  return new Set(value.measurements.map((f: { id: string }) => f.id)).size === value.measurements.length;
+}
+
 /** Structural validation; scenarios may hold drafts that do not validate yet. */
 export function readProjectDocument(value: unknown): ProjectDocument {
   if (
@@ -158,7 +168,8 @@ export function readProjectDocument(value: unknown): ProjectDocument {
     !isProcessContent(value) ||
     !hasValidProcesses(value) ||
     !hasValidCatalog(value) ||
-    !hasValidMaps(value)
+    !hasValidMaps(value) ||
+    !hasValidMeasurements(value)
   ) {
     throw new ProjectFormatError('LILA-DOCUMENT', 'the value is not a Lila project document.');
   }

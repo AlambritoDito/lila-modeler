@@ -1,0 +1,151 @@
+/**
+ * Person ids in the Insights outputs (#993): a person's id written in a field of another type (a
+ * risk owned by a person) is not printed without `includePersons`, as their name is not. The row
+ * stays, so the problem is still reported and counted. Pure.
+ */
+import { agentToolMessages, type Locale } from '../messages/index.js';
+import type { CardEntry, CardReference, ObjectCard, ProcessCard } from './insights-cards.js';
+import type { RepositorySummary, SummaryReference, SummarySection } from './insights-summary.js';
+import { processesOf } from './repository.js';
+import type { ProjectDocument } from './types.js';
+import { catalogKey, REFERENCE_FIELDS } from './usage.js';
+
+/**
+ * Whether `id`, written where a `type` is expected, must not be printed. Without a `type` (a value
+ * of a field that is no reference), only the id of a person object is.
+ */
+type Hidden = (type: string | undefined, id: string) => boolean;
+
+/** The one rule: nothing of the expected type has the id, and it is a person's or reads as one. */
+function ruleFor(persons: ReadonlySet<string>, keys: ReadonlySet<string>, ids: ReadonlySet<string>): Hidden {
+  return (type, id) =>
+    type === undefined
+      ? persons.has(id) && !ids.has(id)
+      : !keys.has(catalogKey({ type, id })) && (persons.has(id) || id.startsWith('person-'));
+}
+
+/** Without a document nothing is known to exist: for a card or summary that is a copy. */
+const BY_PREFIX = ruleFor(new Set(), new Set(), new Set());
+
+/**
+ * The rule of the document each card or summary came from. Kept beside the object, not in it: what
+ * the app draws and what `--persons` prints stay as they were, and an export of the same object (the
+ * app's) follows the rule with nothing to pass.
+ */
+const RULES = new WeakMap<object, Hidden>();
+
+/** @internal Remembers the rule of `document` for `derived`, which it returns. */
+export function withPersonRule<T extends object>(derived: T, document: ProjectDocument): T {
+  const persons = new Set<string>();
+  const keys = new Set<string>();
+  /** Ids of objects that are not persons. */
+  const ids = new Set<string>();
+  for (const object of document.catalog ?? []) {
+    keys.add(catalogKey(object));
+    if (object.type === 'person') persons.add(object.id);
+    else ids.add(object.id);
+  }
+  for (const { id } of processesOf(document)) if (id !== undefined) keys.add(catalogKey({ type: 'process', id }));
+  RULES.set(derived, ruleFor(persons, keys, ids));
+  return derived;
+}
+
+const LIST_TYPES = { roles: 'role', systems: 'system', documents: 'document', inputs: 'document', outputs: 'document', risks: 'risk', controls: 'control' } as const;
+
+export function processCardWithoutPersons(card: ProcessCard, locale: Locale = 'en'): ProcessCard {
+  const hidden = RULES.get(card) ?? BY_PREFIX;
+  const label = agentToolMessages(locale).insightPersonHidden();
+  const lists: Partial<Record<keyof typeof LIST_TYPES, readonly CardEntry[]>> = {};
+  for (const [name, type] of Object.entries(LIST_TYPES) as [keyof typeof LIST_TYPES, string][]) {
+    const entries = card[name];
+    if (entries !== undefined) lists[name] = entries.map((e) => (!e.resolved && hidden(type, e.id) ? { ...e, id: label } : e));
+  }
+  return {
+    ...card,
+    ...lists,
+    calls: card.calls.map((c) => (c.target === undefined && hidden('process', c.calledElement) ? { ...c, calledElement: label } : c)),
+  };
+}
+
+/** `value` with every string, however deep, that is the id of a person replaced. */
+function scrubbed(value: unknown, hidden: Hidden, label: string): unknown {
+  if (typeof value === 'string') return hidden(undefined, value) ? label : value;
+  if (Array.isArray(value)) return value.map((item) => scrubbed(item, hidden, label));
+  if (typeof value !== 'object' || value === null) return value;
+  return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, scrubbed(item, hidden, label)]));
+}
+
+/** The object card without the person ids of the rule; its `holders` are the caller's to reduce. */
+export function objectCardWithoutPersons(card: ObjectCard, locale: Locale = 'en'): ObjectCard {
+  const hidden = RULES.get(card) ?? BY_PREFIX;
+  const label = agentToolMessages(locale).insightPersonHidden();
+  const { object } = card;
+  const fields = Object.hasOwn(REFERENCE_FIELDS, object.type) ? REFERENCE_FIELDS[object.type]! : {};
+  /** A pool link's process or pool, kept when the link resolves. */
+  const linked = new Set((card.poolLinks ?? []).filter((l) => l.resolved).map((l) => JSON.stringify([l.process, l.pool])));
+  const part = (type: string, value: unknown): unknown => (typeof value === 'string' && hidden(type, value) ? label : value);
+  const poolLink = <T extends { process?: unknown; pool?: unknown }>(link: T): T =>
+    linked.has(JSON.stringify([link.process, link.pool])) ? link : { ...link, process: part('process', link.process), pool: part('pool', link.pool) };
+  const field = (name: string, value: unknown): unknown => {
+    if (name === 'type' || name === 'id' || name === 'name') return value;
+    if (Object.hasOwn(fields, name)) {
+      const { type } = fields[name]!;
+      return Array.isArray(value) ? value.map((item) => part(type, item)) : part(type, value);
+    }
+    if (name === 'poolLinks' && Array.isArray(value)) {
+      return value.map((item: unknown) =>
+        typeof item === 'object' && item !== null && 'process' in item && 'pool' in item ? poolLink(item) : scrubbed(item, hidden, label));
+    }
+    return scrubbed(value, hidden, label);
+  };
+  const reference = (r: CardReference): CardReference => (!r.resolved && hidden(r.type, r.id) ? { ...r, id: label } : r);
+  return {
+    ...card,
+    object: Object.fromEntries(Object.entries(object).map(([name, value]) => [name, field(name, value)])) as ObjectCard['object'],
+    references: card.references.map(reference),
+    ...(card.controls === undefined ? {} : { controls: card.controls.map(reference) }),
+    ...(card.poolLinks === undefined ? {} : { poolLinks: card.poolLinks.map(poolLink) }),
+  };
+}
+
+/**
+ * The summary with no person's name or id (#910, #993): a reference whose source is a person keeps
+ * only the type, the field and the missing target; a person's id in the place of something else is
+ * replaced.
+ */
+export function summaryWithoutPersons(summary: RepositorySummary, locale: Locale = 'en'): RepositorySummary {
+  const hidden = RULES.get(summary) ?? BY_PREFIX;
+  const label = agentToolMessages(locale).insightPersonHidden();
+  const part = (type: string, value: string): string => (hidden(type, value) ? label : value);
+  const rows = <Row>(section: SummarySection<Row>, row: (row: Row) => Row): SummarySection<Row> =>
+    section.checked ? { ...section, rows: section.rows.map(row) } : section;
+  return {
+    ...summary,
+    unresolvedReferences: rows(summary.unresolvedReferences, (row: SummaryReference): SummaryReference => {
+      // A flagged row of an element is about a person target; of an object, when `found` says so.
+      const person = row.person === true && ('element' in row || row.found === 'person');
+      const hide = row.id !== undefined && (person || hidden(row.type, row.id));
+      if (!('source' in row) || row.source.type !== 'person') return hide ? { ...row, id: label } : row;
+      // `id` goes after `source`, where `--json` has always had it for these rows.
+      const { id, ...rest } = row;
+      return { ...rest, source: { type: 'person' }, ...(id === undefined ? {} : { id: hide ? label : id }) };
+    }),
+    unresolvedCalls: rows(summary.unresolvedCalls, (row) =>
+      row.reason === 'missing' ? { ...row, calledElement: part('process', row.calledElement) } : row),
+    unresolvedPoolLinks: rows(summary.unresolvedPoolLinks, (row) => ({
+      ...row,
+      ...(row.process === undefined ? {} : { process: part('process', row.process) }),
+      ...(row.pool === undefined ? {} : { pool: part('pool', row.pool) }),
+    })),
+    unresolvedMapTargets: rows(summary.unresolvedMapTargets, (row) => ({
+      ...row,
+      ...(row.process === undefined ? {} : { process: part('process', row.process) }),
+      ...(row.missingMap === undefined ? {} : { missingMap: part('map', row.missingMap) }),
+    })),
+    elementsWithUncontrolledRisk: rows(summary.elementsWithUncontrolledRisk, (row) => ({
+      ...row,
+      risks: row.risks.map((r) =>
+        r.person === true || (!r.resolved && r.id !== undefined && hidden('risk', r.id)) ? { id: label, resolved: false, person: true as const } : r),
+    })),
+  };
+}

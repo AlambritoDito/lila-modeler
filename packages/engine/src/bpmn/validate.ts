@@ -87,7 +87,7 @@ function unsupportedProblem(el: UnsupportedElement, catalog: Catalog): IrProblem
  * es "unparsable content", pero lo que se pierde ahí es un elemento que el perfil no conoce
  * (`bpmn:LoopCounter` de Bizagi, extensiones ajenas): no era ni iba a ser un nodo del IR.
  */
-const DISCARDED_ID_MESSAGE = /(?:illegal|duplicate) ID </;
+const DISCARDED_ID_MESSAGE = /(?:illegal|duplicate|reserved) ID </;
 
 /** Nombre calificado del elemento que moddle no pudo leer, en `unparsable content <bpmn:task>`. */
 const UNPARSABLE_QNAME = /unparsable content <([^\s>/]+)>/;

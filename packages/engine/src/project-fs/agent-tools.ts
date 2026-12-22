@@ -51,7 +51,9 @@ import {
   objectCard,
   objectCardWorkbook,
   OBJECT_CARD_TYPES,
+  objectCardWithoutPersons,
   processCard,
+  processCardWithoutPersons,
   processCardWorkbook,
   repositorySummary,
   repositorySummaryWorkbook,
@@ -468,6 +470,8 @@ interface InsightsRequest {
 export interface LilaProcessCardRequest extends InsightsRequest {
   /** A slug; implicit when the project holds one process. */
   readonly process?: string | undefined;
+  /** Ids of persons written where something else is expected; left out by default (#993). */
+  readonly persons?: boolean | undefined;
 }
 
 export interface LilaObjectCardRequest extends InsightsRequest {
@@ -511,12 +515,12 @@ async function processCardOf(request: LilaProcessCardRequest) {
 
 export async function lilaProcessCard(request: LilaProcessCardRequest): Promise<{ readonly card: ProcessCard; readonly problems: Problems }> {
   const { card, problems } = await processCardOf(request);
-  return { card, problems };
+  return { card: request.persons === true ? card : processCardWithoutPersons(card, request.locale), problems };
 }
 
 export async function lilaProcessCardWorkbook(request: LilaProcessCardRequest) {
   const { card, file, problems } = await processCardOf(request);
-  return { ...processCardWorkbook(card, request.locale), card, file, problems };
+  return { ...processCardWorkbook(card, request.locale, { includePersons: request.persons }), file, problems };
 }
 
 async function objectCardOf(request: LilaObjectCardRequest) {
@@ -537,8 +541,10 @@ async function objectCardOf(request: LilaObjectCardRequest) {
 }
 
 export async function lilaObjectCard(request: LilaObjectCardRequest): Promise<{ readonly card: LilaObjectCard; readonly problems: Problems }> {
-  const { card, problems } = await objectCardOf(request);
-  if (request.persons === true || card.holders === undefined) return { card, problems };
+  const { card: full, problems } = await objectCardOf(request);
+  if (request.persons === true) return { card: full, problems };
+  const card = objectCardWithoutPersons(full, request.locale);
+  if (card.holders === undefined) return { card, problems };
   const { positions, persons } = card.holders;
   return { card: { ...card, holders: { positions, personCount: persons.length } }, problems };
 }
@@ -556,7 +562,7 @@ async function summaryOf(request: LilaSummaryRequest) {
 
 export async function lilaRepositorySummary(request: LilaSummaryRequest): Promise<{ readonly summary: RepositorySummary; readonly problems: Problems }> {
   const { summary, problems } = await summaryOf(request);
-  return { summary: request.persons === true ? summary : summaryWithoutPersons(summary), problems };
+  return { summary: request.persons === true ? summary : summaryWithoutPersons(summary, request.locale), problems };
 }
 
 export async function lilaRepositorySummaryWorkbook(request: LilaSummaryRequest) {

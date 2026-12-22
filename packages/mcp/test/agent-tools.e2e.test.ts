@@ -25,6 +25,7 @@ import { hotelTables } from '../../engine/test/project/fixtures/hotel-tables.js'
 import { DATA_LEAK, NO_SHOW, RECONCILIATION, riskHotelLila, SCALE_5X5, TOKENISATION } from '../../engine/test/project/fixtures/risk-hotel.js';
 import { INSIGHTS_CATALOG, insightsHotelLila } from '../../engine/test/project/fixtures/insights-hotel.js';
 import { kpiHotelLila } from '../../engine/test/project/fixtures/kpi-hotel.js';
+import { leakyHotelLila } from '../../engine/test/project/fixtures/insights-leaky.js';
 import { encodeLila as encodeLilaV1 } from '../../engine/test/project/fixtures/lila-v1.js';
 
 const repo = fileURLToPath(new URL('../../../', import.meta.url));
@@ -582,4 +583,27 @@ test('a KPI through the catalog tools (#958): every field set and cleared on `co
   expect((await call('delete_catalog_object', { project, ...at })).isError).toBe(false);
   expect(await object('create_catalog_object', { type: 'kpi', name: 'New', target: 95, unit: '%' })).toMatchObject({ type: 'kpi', target: 95, revision: 1 });
   expect(await object('get_catalog_object', { id: 'constructor', type: 'risk' })).toEqual(risk);
+}, 120_000);
+
+test('insights (#993): no tool answers with a person id written where something else is expected', async () => {
+  const person = 'person-ben-carter';
+  writeFileSync(join(temp, 'leaky.lila'), await leakyHotelLila(person));
+  const catalog = decodeLila(readFileSync(join(temp, 'leaky.lila'))).catalog!;
+  const calls: [string, Record<string, unknown>][] = [
+    ['get_repository_summary', {}],
+    ...['check-in', 'billing', 'check-out', 'archive'].map((process): [string, Record<string, unknown>] => ['get_process_card', { process }]),
+    ...catalog
+      .filter((o) => ['role', 'unit', 'system', 'document', 'risk', 'control'].includes(o.type))
+      .map((o): [string, Record<string, unknown>] => ['get_object_card', { id: o.id }]),
+  ];
+  let withPersons = '';
+  for (const [name, args] of calls) {
+    for (const locale of ['en', 'es']) {
+      const result = await client.callTool({ name, arguments: { project: 'leaky.lila', locale, ...args } });
+      expect(result.isError ?? false, name).toBe(false);
+      expect(JSON.stringify(result), `${name} ${JSON.stringify(args)}`).not.toMatch(/person-ben-carter|person-h|Ben Carter|Dana Kowal/);
+    }
+    withPersons += (await call(name, { project: 'leaky.lila', persons: true, ...args })).text;
+  }
+  expect(withPersons).toContain(person);
 }, 120_000);
