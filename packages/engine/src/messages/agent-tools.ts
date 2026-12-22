@@ -421,6 +421,15 @@ export interface AgentToolMessages {
   kpiMeasurementsHeader: (key: string, total: number, shown: number) => string;
   kpiWrite: (key: string, counts: { added: number; replaced: number; unchanged: number; deleted: number }, state: 'written' | 'dry-run' | 'no-change') => string;
   kpiBadDate: (value: string) => string;
+  kpiSheetExported: (file: string, rows: number) => string;
+  kpiImportDiscarded: (measurement: string) => string;
+  kpiSheetLeftOut: (key: string, file: string, why: string) => string;
+  kpiImportMoreStored: (count: number) => string;
+  kpiImportSummary: (
+    file: string,
+    counts: { added: number; replaced: number; unchanged: number; refused: number; discarded: number },
+    state: 'written' | 'dry-run' | 'no-change',
+  ) => string;
   kpiLilaOnly: (file: string) => string;
   kpiMeasurementsGone: (count: number, dryRun: boolean) => string;
   insightNoData: () => string;
@@ -751,6 +760,12 @@ const en: AgentToolMessages = {
   kpiWrite: (key, c, state) =>
     `${key}: ${c.added} added, ${c.replaced} replaced, ${c.unchanged} unchanged, ${c.deleted} deleted (${{ written: 'written', 'dry-run': 'dry run, nothing written', 'no-change': 'nothing to change' }[state]})`,
   kpiBadDate: (value) => `"${value}" is not a date (YYYY-MM-DD).`,
+  kpiSheetExported: (file, rows) => `KPI sheet written: ${file} (rows: ${rows})`,
+  kpiImportDiscarded: (measurement) => `discards: ${measurement}`,
+  kpiSheetLeftOut: (key, file, why) => `${key} is not in the sheet: ${file}: ${why}`,
+  kpiImportMoreStored: (count) => `(stored values not quoted here: ${count}; \`lila kpi measurements\` lists them all)`,
+  kpiImportSummary: (file, c, state) =>
+    `${file}: ${c.added} added, ${c.replaced} replaced, ${c.unchanged} unchanged, ${c.refused} refused, ${c.discarded} discarded (${{ written: 'written', 'dry-run': 'dry run, nothing written', 'no-change': 'nothing written' }[state]})`,
   kpiLilaOnly: (file) => `${file} is a folder: the KPI commands open a .lila file only.`,
   kpiMeasurementsGone: (count, dryRun) => `${count} measurements ${dryRun ? 'would be deleted with it' : 'deleted with it'}.`,
   insightNoData: () => 'no data',
@@ -1254,6 +1269,12 @@ const es: AgentToolMessages = {
   kpiWrite: (key, c, state) =>
     `${key}: ${c.added} añadidas, ${c.replaced} reemplazadas, ${c.unchanged} sin cambios, ${c.deleted} borradas (${{ written: 'escrito', 'dry-run': 'simulacro, no se escribió nada', 'no-change': 'nada que cambiar' }[state]})`,
   kpiBadDate: (value) => `"${value}" no es una fecha (AAAA-MM-DD).`,
+  kpiSheetExported: (file, rows) => `Hoja de KPI escrita: ${file} (filas: ${rows})`,
+  kpiImportDiscarded: (measurement) => `descarta: ${measurement}`,
+  kpiSheetLeftOut: (key, file, why) => `${key} no está en la hoja: ${file}: ${why}`,
+  kpiImportMoreStored: (count) => `(valores guardados que aquí no se citan: ${count}; \`lila kpi measurements\` los lista todos)`,
+  kpiImportSummary: (file, c, state) =>
+    `${file}: ${c.added} añadidas, ${c.replaced} reemplazadas, ${c.unchanged} sin cambios, ${c.refused} rechazadas, ${c.discarded} descartadas (${{ written: 'escrito', 'dry-run': 'simulacro, no se escribió nada', 'no-change': 'no se escribió nada' }[state]})`,
   kpiLilaOnly: (file) => `${file} es una carpeta: los comandos de KPI solo abren un archivo .lila.`,
   kpiMeasurementsGone: (count, dryRun) => `${dryRun ? 'Se borrarían con él' : 'Se borraron con él'} ${count} mediciones.`,
   insightNoData: () => 'sin datos',

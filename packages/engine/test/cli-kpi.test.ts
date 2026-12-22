@@ -1,6 +1,6 @@
 /** #965: `lila kpi status|measurements|measure|unmeasure` and `catalog delete --delete-measurements`. */
 import { createHash } from 'node:crypto';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { linkSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -164,4 +164,140 @@ test('the engine refuses a relabel without a unit to give, trims it, and words `
   const refused = await lila('kpi', 'measure', file, CHECK_IN_TIME, '--date', '2026-10-31', '--value', '5.2');
   expect(refused.err).toContain('"unit":"min"');
   expect(refused.err).toContain('given {"date":"2026-10-31","value":5.2,"unit":"h"}');
+});
+
+/* #966: `lila kpi export|import`. */
+
+const HEAD = 'kpi,process,element,date,value,unit,source,origin';
+const sheetFile = (name: string, ...lines: string[]): string => {
+  const path = join(scratch, name);
+  writeFileSync(path, `${lines.join('\r\n')}\r\n`);
+  return path;
+};
+
+test('export then import: all unchanged and the file is the same, as a workbook and as CSV (#966)', async () => {
+  const before = sha();
+  for (const name of ['kpi.xlsx', 'kpi.csv']) {
+    const out = join(scratch, name);
+    const exported = await json('kpi', 'export', file, '--out', out);
+    expect(exported).toMatchObject({ format: name.slice(4), report: { lossy: [], tooLong: [] }, unreadable: [], leftOut: [] });
+    const answer = await json('kpi', 'import', file, out);
+    // The three of «Check-in time» and the two of the KPI `constructor`.
+    expect(answer.counts).toEqual({ added: 0, replaced: 0, unchanged: 5, refused: 0, discarded: 0 });
+    expect([answer.changed, answer.written]).toEqual([false, false]);
+    expect((await lila('kpi', 'import', file, out)).out).toContain('5 unchanged, 0 refused, 0 discarded (nothing written)');
+  }
+  expect(sha()).toBe(before);
+  expect((await lila('kpi', 'export', file, '--out', join(scratch, 'es.csv'), '--lang', 'es')).out).toContain('Hoja de KPI escrita');
+});
+
+test('import: a new row and a changed one, without and with --replace, and a dry run (#966)', async () => {
+  const before = sha();
+  const sheet = sheetFile('two.csv', `${HEAD},note`, `constructor,,,2027-01-31,93,,manual,,x`, `${CHECK_IN_TIME},,,2026-11-30,4.4,min,observed,Front desk log,`);
+  const dry = await json('kpi', 'import', file, sheet, '--replace', '--dry-run');
+  expect([dry.counts.added, dry.counts.replaced, dry.changed, dry.written]).toEqual([1, 1, true, false]);
+  expect((await lila('kpi', 'import', file, sheet, '--replace', '--dry-run')).out).toContain('dry run, nothing written');
+  expect(sha()).toBe(before);
+
+  const refused = await lila('kpi', 'import', file, sheet);
+  expect(refused.code).toBe(1);
+  expect(refused.out).toContain('row 2 add kpi/constructor: 2027-01-31  93');
+  expect(refused.out).toContain('1 added, 0 replaced, 0 unchanged, 1 refused, 0 discarded (written)');
+  expect(refused.out).toContain('ignored column: kpi-observation note');
+  expect(refused.err).toMatch(/^E-MEDICION: row 3: .*\[exists, value\]$/m);
+
+  const both = await lila('kpi', 'import', file, sheet, '--replace');
+  expect(both.code).toBe(0);
+  expect(both.out).toContain('row 3 replace kpi/' + CHECK_IN_TIME + ': 2026-11-30  4.4 min');
+  expect(both.out).toContain('discards: 2026-11-30  4.6 min');
+  expect(both.out).toContain('0 added, 1 replaced, 1 unchanged');
+  expect(textOf(readFileSync(file), TIME_ENTRY)).toContain('"date":"2026-11-30","value":4.4');
+  // The KPI `constructor` goes out and comes back as it is.
+  const after = sha();
+  const out = join(scratch, 'after.xlsx');
+  await lila('kpi', 'export', file, '--out', out);
+  expect((await json('kpi', 'import', file, out)).counts.unchanged).toBe(6);
+  expect(sha()).toBe(after);
+});
+
+test('import: a conflict settled with --replace lists every discarded value (#966)', async () => {
+  const other = '{"date":"2026-10-31","value":5,"unit":"min","source":"manual"}';
+  writeFileSync(file, await hotelWith({ [TIME_ENTRY]: TIME.replace('  ]', `  ,${other}\n  ]`) }));
+  const sheet = sheetFile('one.csv', HEAD, `${CHECK_IN_TIME},,,2026-10-31,6,,manual,`);
+  const answer = await json('kpi', 'import', file, sheet, '--replace');
+  expect(answer.counts).toMatchObject({ replaced: 1, discarded: 2 });
+  expect(answer.replaced[0]).toMatchObject({ row: 2, value: 6 });
+  expect(answer.replaced[0].discarded.map((m: { value: number }) => m.value).sort()).toEqual([5, 5.2]);
+});
+
+test('export refuses an existing file without --force, the .lila always; bad paths are refused (#966)', async () => {
+  const before = sha();
+  const out = join(scratch, 'kpi.csv');
+  writeFileSync(out, 'mine');
+  expect((await lila('kpi', 'export', file, '--out', out)).code).toBe(1);
+  expect(readFileSync(out, 'utf8')).toBe('mine');
+  expect((await lila('kpi', 'export', file, '--out', out, '--force')).code).toBe(0);
+  const alias = join(scratch, 'alias.csv');
+  linkSync(file, alias);
+  expect((await lila('kpi', 'export', file, '--out', alias, '--force')).code).toBe(1);
+  for (const args of [
+    ['export', file, '--out', file, '--force'],
+    ['export', file, '--out', join(scratch, 'kpi.txt')],
+    ['export', scratch, '--out', join(scratch, 'x.csv')],
+    ['export', file],
+    ['import', file, file],
+    ['import', scratch, out],
+    ['import', file, join(scratch, 'none.csv')],
+    ['import', file],
+  ]) {
+    expect((await lila('kpi', ...args)).code, args.join(' ')).toBe(1);
+  }
+  expect(sha()).toBe(before);
+});
+
+test('import and export name no person unless --persons (#966)', async () => {
+  const id = 'person-z9z9z9z9z9z9';
+  const document = decodeLila(await hotelWith({ [TIME_ENTRY]: TIME.replaceAll('Front desk log', id) }));
+  writeFileSync(file, await encodeLila({ ...document, catalog: [...document.catalog!, { type: 'person', id, name: 'Zoe Quill', revision: 1 }] }));
+  const sheet = sheetFile(
+    'p.csv',
+    `${HEAD},Zoe Quill,by ${id}`,
+    `${CHECK_IN_TIME},,,2026-11-30,4,,observed,${id},,`,
+    `${id},,,2026-11-30,4,,manual,,,`,
+    `${CHECK_IN_TIME},${id},,2026-12-01,4,,manual,,,`,
+    `${CHECK_IN_TIME},${CHECK_IN},${id},2026-12-02,4,,manual,,,`,
+  );
+  for (const args of [['import', file, sheet, '--dry-run'], ['import', file, sheet, '--dry-run', '--replace'], ['export', file, '--out', join(scratch, 'o.csv'), '--force']]) {
+    for (const format of [[], ['--json']]) {
+      const hidden = await lila('kpi', ...args, ...format);
+      expect(hidden.out + hidden.err).not.toContain(id);
+      expect(hidden.out + hidden.err).not.toContain('Zoe Quill');
+    }
+  }
+  const shown = await lila('kpi', 'import', file, sheet, '--dry-run', '--json', '--persons');
+  expect(shown.out).toContain(id);
+  expect(shown.out).toContain('Zoe Quill');
+});
+
+test('export names the KPI it leaves out; a long `exists` text is cut and a `limit` refusal reads well (#966)', async () => {
+  writeFileSync(file, await hotelWith({ [TIME_ENTRY]: '{' }));
+  const out = join(scratch, 'left.csv');
+  const exported = await json('kpi', 'export', file, '--out', out);
+  expect(exported.leftOut).toMatchObject([{ kpi: CHECK_IN_TIME, file: TIME_ENTRY }]);
+  expect(readFileSync(out, 'utf8')).not.toContain(CHECK_IN_TIME);
+  expect((await lila('kpi', 'export', file, '--out', out, '--force', '--lang', 'es')).out).toContain(`kpi/${CHECK_IN_TIME} no está en la hoja`);
+
+  const day = (value: number): string => `{"date":"2026-10-31","value":${value},"unit":"min","source":"manual"}`;
+  const many = Array.from({ length: 5000 }, (_, i) => day(i)).join(',');
+  writeFileSync(file, await hotelWith({ [TIME_ENTRY]: `{"formatVersion":1,"type":"kpi-observation","id":"${CHECK_IN_TIME}","measurements":[${many}]}` }));
+  const sheet = sheetFile('over.csv', HEAD, `${CHECK_IN_TIME},,,2026-10-31,-1,,manual,`, `${CHECK_IN_TIME},,,2027-01-01,1,,manual,`);
+  const refused = (await json('kpi', 'import', file, sheet)).refused;
+  expect(refused[0].message).toContain('stored values not quoted here: 4995');
+  expect(refused[0].message.length).toBeLessThan(2000);
+  expect(refused[1]).toMatchObject({ row: 3, reason: 'limit' });
+  expect(refused[1]).not.toHaveProperty('column');
+  const text = await lila('kpi', 'import', file, sheet);
+  expect(text.err).toMatch(/row 3: .*at most 5000 measurements\. \[limit\]$/m);
+  const replaced = await json('kpi', 'import', file, sheet, '--replace', '--dry-run');
+  expect(replaced.replaced[0].discarded).toHaveLength(5000);
 });

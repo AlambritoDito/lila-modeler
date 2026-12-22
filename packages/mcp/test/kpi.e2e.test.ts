@@ -64,3 +64,29 @@ test('the refusal of a different value prints no stored person id unless `person
   expect(hidden.text).not.toContain(person);
   expect((await call('record_kpi_measurements', { ...row, persons: true })).text).toContain(person);
 });
+
+test('export_kpi_sheet and import_kpi_sheet: round trip, a replacement lists what it discards (#966)', async () => {
+  const before = readFileSync(file);
+  const saveTo = join(scratch, 'kpi.csv');
+  const exported = JSON.parse((await call('export_kpi_sheet', { format: 'csv', saveTo })).text);
+  expect([exported.format, exported.leftOut]).toEqual(['csv', []]);
+  expect((await call('export_kpi_sheet', { format: 'csv', saveTo })).isError).toBe(true);
+  expect((await call('export_kpi_sheet', { format: 'csv', saveTo: file, overwrite: true })).isError).toBe(true);
+  const same = JSON.parse((await call('import_kpi_sheet', { sheet: saveTo })).text);
+  expect([same.counts.unchanged, same.written]).toEqual([5, false]);
+
+  const sheet = join(scratch, 'new.csv');
+  writeFileSync(sheet, 'kpi,date,value,source\r\nconstructor,2027-01-31,93,manual\r\nconstructor,2026-12-31,1,manual\r\n');
+  const dry = JSON.parse((await call('import_kpi_sheet', { sheet, dryRun: true, replace: true })).text);
+  expect([dry.counts.added, dry.counts.replaced, dry.written]).toEqual([1, 1, false]);
+  expect(readFileSync(file).equals(before)).toBe(true);
+  const kept = JSON.parse((await call('import_kpi_sheet', { sheet })).text);
+  expect([kept.counts.added, kept.refused[0].reason, kept.written]).toEqual([1, 'exists', true]);
+  const replaced = JSON.parse((await call('import_kpi_sheet', { sheet, replace: true })).text);
+  expect(replaced.replaced[0].discarded.map((m: { value: number }) => m.value)).toEqual([91]);
+
+  const { tools } = await client.listTools();
+  const hints = new Map(tools.map((tool) => [tool.name, tool.annotations]));
+  expect(hints.get('import_kpi_sheet')).toEqual({ destructiveHint: true });
+  expect(hints.get('export_kpi_sheet')).toEqual(hints.get('export_catalog_sheet'));
+});

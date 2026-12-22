@@ -131,6 +131,8 @@ const ES_USAGE = `Uso: lila validate <archivo.bpmn|proyecto.lila> [--process slu
                         (todo subcomando de lila insights acepta además [--json]
                         [--xlsx salida.xlsx [--force]] [--persons] [--locale en|es])
      lila kpi status <proyecto.lila> [--process slug] [--today YYYY-MM-DD]
+     lila kpi export <proyecto.lila> --out archivo.xlsx|archivo.csv [--force]
+     lila kpi import <proyecto.lila> <hoja.xlsx|hoja.csv> [--replace] [--dry-run]
      lila kpi measurements <proyecto.lila> <kpi id>
      lila kpi measure <proyecto.lila> <kpi id> --date YYYY-MM-DD --value n [--process slug
                         [--element id]] [--unit text] [--source manual|observed] [--origin text]
