@@ -10,10 +10,11 @@ import { annotateElement } from '../src/bpmn/index.js';
 import { autoLayout } from '../src/bpmn/layout.js';
 import { messages, type Locale } from '../src/messages/index.js';
 import { buildProcessDocument, pictureScale, toDocx, toHtml } from '../src/process-document.js';
-import { decodeLilaArchive, processesOf, withProcesses, type ProjectDocument } from '../src/project/index.js';
+import { decodeLilaArchive, processesOf, withProcesses, type CatalogObject, type ProjectDocument } from '../src/project/index.js';
 import { buildRepositoryManual, type RepositoryManualOptions } from '../src/repository-manual.js';
 import { BEN_CARTER, DANA_KOWAL } from './project/fixtures/insights-hotel.js';
 import { leakyHotelRepository, manualHotelRepository } from './project/fixtures/manual-hotel.js';
+import { RECEPTION_DESK } from './project/fixtures/hotel.js';
 import { OVERBOOKING } from './project/fixtures/risk-hotel.js';
 
 /** A PNG of any size, padded to `bytes`. */
@@ -85,12 +86,18 @@ function column(count: number): string {
 }
 
 const CHAPTERS = ['Check-in', 'Billing', 'Check-out', 'Archive'];
+/** The annex headings of the manual hotel (#986), in their order. */
+const ANNEXES = ['Roles', 'Units', 'Positions', 'Systems', 'Documents', 'Risks', 'Controls'];
+
+/** The cells of the «Calls between processes» tables. */
+const callCells = (dom: Document): Element[] =>
+  [...dom.querySelectorAll('h3')].filter((h) => h.textContent === 'Calls between processes').flatMap((h) => [...h.nextElementSibling!.querySelectorAll('td')]);
 
 describe('the repository manual (#985)', () => {
   test('HTML: cover, contents, a chapter per process, diagrams, landscape pages, the missing one said', async () => {
     const { dom, notes, text } = await html(await manualHotelRepository());
-    expect(texts(dom, 'nav li a')).toEqual(CHAPTERS);
-    expect(texts(dom, 'h2')).toEqual(CHAPTERS);
+    expect(texts(dom, 'nav li a')).toEqual([...CHAPTERS, ...ANNEXES]);
+    expect(texts(dom, 'h2')).toEqual([...CHAPTERS, ...ANNEXES]);
     const images = [...dom.querySelectorAll('img')];
     expect(images.map((i) => i.alt)).toEqual(['Diagram of Check-in', 'Diagram of Billing', 'Diagram of Check-out']);
     expect(images.map((i) => i.closest('.wide') !== null)).toEqual([true, false, true]);
@@ -119,23 +126,25 @@ describe('the repository manual (#985)', () => {
       const today = buildProcessDocument({ ...parsed, annotations: await readAnnotations(xml), title: process.name, date: '2026-12-22', catalog: repository.catalog, withoutPersons: true })
         .blocks.flatMap((b) => (b.kind === 'heading' && !/_\d+$/.test(b.text) ? [`${b.level + 1} ${b.text}`] : []));
       if (tree.has(process.slug)) today.unshift('2 Calls between processes');
+      // #986: the catalog table comes after the diagram, before what the process document says.
+      today.splice(tree.has(process.slug) ? 1 : 0, 0, '2 Catalog objects of this process');
       const start = headings.indexOf(`1 ${CHAPTERS[at]}`, from);
       from = start + 1 + today.length;
       expect(headings.slice(start + 1, from)).toEqual(today);
     }
-    expect(headings).toHaveLength(from);
+    expect(headings.slice(from)).toEqual(ANNEXES.map((name) => `1 ${name}`));
     expect(headings.join('\n')).not.toMatch(/Scenario|Results/);
   });
 
   test('a choice of processes: project order, links only between the included ones', async () => {
     const repository = await manualHotelRepository();
     const one = await html(repository, { processes: ['check-in'] });
-    expect(texts(one.dom, 'h2')).toEqual(['Check-in']);
-    expect(texts(one.dom, 'td')).toContain('Billing');
-    expect(one.dom.querySelectorAll('td a')).toHaveLength(0);
+    expect(texts(one.dom, 'h2').filter((h) => !ANNEXES.includes(h))).toEqual(['Check-in']);
+    expect(callCells(one.dom).map((e) => e.textContent)).toContain('Billing');
+    expect(callCells(one.dom).filter((td) => td.querySelector('a') !== null)).toHaveLength(0);
     const two = await html(repository, { processes: ['billing', 'check-in'] });
-    expect(texts(two.dom, 'h2')).toEqual(['Check-in', 'Billing']);
-    const links = [...two.dom.querySelectorAll('td a')];
+    expect(texts(two.dom, 'h2').filter((h) => !ANNEXES.includes(h))).toEqual(['Check-in', 'Billing']);
+    const links = callCells(two.dom).flatMap((td) => [...td.querySelectorAll('a')]);
     expect(links.map((a) => a.textContent)).toEqual(['Billing', 'Check-in']);
     for (const link of links) expect(two.dom.getElementById(link.getAttribute('href')!.slice(1))!.textContent).toBe(link.textContent);
     await expect(html(repository, { processes: ['nope'] })).rejects.toThrow('"nope"');
@@ -164,7 +173,8 @@ describe('the repository manual (#985)', () => {
     const without = await docx(repository);
     expect(Object.keys(without.zip).filter((n) => n.startsWith('word/media/'))).toEqual([]);
     expect(without.xml).toContain(messages('en').cli.manualNoRasterizer());
-    expect(without.xml).not.toContain('landscape');
+    // No chapter is landscape without pictures; the wide annexes after them are.
+    expect(without.doc.blocks.slice(0, without.doc.blocks.findIndex((b) => b.kind === 'heading' && b.text === 'Roles')).some((b) => b.landscape === true)).toBe(false);
     expect(without.notes.filter((n) => n === messages('en').cli.manualNoRasterizer())).toHaveLength(1);
   });
 
@@ -234,7 +244,7 @@ describe('the repository manual (#985)', () => {
   test('an unreadable process: its chapter says so, the others are written, no parser message in the file', async () => {
     const repository = await withXml(await manualHotelRepository(), 'billing', (xml) => xml.replace('</bpmn:process>', '</bpmn:oops>'));
     const { dom, notes, text } = await html(repository);
-    expect(texts(dom, 'h2')).toEqual(CHAPTERS);
+    expect(texts(dom, 'h2').slice(0, 4)).toEqual(CHAPTERS);
     expect(chapter(dom, 'Billing').map((e) => e.textContent)).toContain('This process could not be read.');
     const note = notes.find((n) => n.startsWith('Billing: This process could not be read.'))!;
     const parser = note.slice('Billing: This process could not be read.'.length).trim();
@@ -275,12 +285,12 @@ describe('the repository manual (#985)', () => {
 
   test('same names get the slug; `constructor` as slug and ids never throws', async () => {
     const twins = await withXml(await manualHotelRepository(), 'billing', (xml) => xml, 'Check-in');
-    expect(texts((await html(twins)).dom, 'h2')).toEqual(['Check-in (check-in)', 'Check-in (billing)', 'Check-out', 'Archive']);
+    expect(texts((await html(twins)).dom, 'h2').slice(0, 4)).toEqual(['Check-in (check-in)', 'Check-in (billing)', 'Check-out', 'Archive']);
     const repository = await manualHotelRepository();
     const xml = column(1).replaceAll('t0', 'constructor').replace('name="Step 1"/>', 'name="Step 1"><documentation>Built by hand</documentation></task>');
     const processes = processesOf(repository).map((p) => (p.slug === 'billing' ? { ...p, slug: 'constructor', model: { ...p.model, xml } } : p));
     const odd = await html(withProcesses(repository, processes, { repository: true }));
-    expect(texts(odd.dom, 'h2')).toEqual(['Check-in', 'Step 1', 'Check-out', 'Archive'].map((name) => (name === 'Step 1' ? 'Billing' : name)));
+    expect(texts(odd.dom, 'h2').slice(0, 4)).toEqual(CHAPTERS);
     const said = chapter(odd.dom, 'Billing').map((e) => e.textContent).join(' ');
     expect(said).toContain('Built by hand');
   });
@@ -432,7 +442,8 @@ describe('no id reaches the reader (#985)', () => {
     const { dom } = await html(repository, { processes: ['billing'] });
     const said = texts(dom, 'p');
     expect(texts(dom, 'h1')).toEqual(['Repository manual']);
-    expect(texts(dom, 'h2')).toEqual(['Process without a name']);
+    expect(texts(dom, 'h2')[0]).toBe('Process without a name');
+    expect(texts(dom, 'h2').slice(1).filter((h) => !ANNEXES.concat('KPIs').includes(h))).toEqual([]);
     expect(texts(dom, 'h3')).toEqual(expect.arrayContaining(['Lane', 'Lane / Lane (1)', 'Lane / Lane (2)']));
     expect(texts(dom, 'h4')).toEqual(expect.arrayContaining(['Pool', 'Sub-process', 'User task', 'Boundary event (1)', 'Data store', 'an unnamed element (User task) → an unnamed element (Pool)']));
     for (const line of [
@@ -447,7 +458,7 @@ describe('no id reaches the reader (#985)', () => {
       'Attribute without a name: Green',
     ]) expect(said).toContain(line);
     const both = await html(repository);
-    expect(texts(both.dom, 'nav a')).toEqual(['Check-in', 'Process without a name (billing)', 'Check-out', 'Process without a name (archive)']);
+    expect(texts(both.dom, 'nav a').slice(0, 4)).toEqual(['Check-in', 'Process without a name (billing)', 'Check-out', 'Process without a name (archive)']);
   });
 
   test('a name equal to its id is a name; two catalog objects of one name keep their ids, to tell them apart', async () => {
@@ -457,6 +468,164 @@ describe('no id reaches the reader (#985)', () => {
     const { dom } = await html({ ...base, catalog: [...base.catalog!, twin] }, { processes: ['billing'] });
     expect(texts(dom, 'h3')).toContain('zq7_lane');
     expect(texts(dom, 'td')).toEqual(expect.arrayContaining([`${twin.name} (${OVERBOOKING})`, `${twin.name} (risk-twin)`]));
+  });
+});
+
+/** The rows of the annex headed `name`, as cell texts; `[]` without that annex. */
+function annex(dom: Document, name: string): string[][] {
+  const all = [...dom.querySelectorAll('h2, table')];
+  const at = all.findIndex((e) => e.tagName === 'H2' && e.textContent === name);
+  return at === -1 ? [] : [...all[at + 1]!.querySelectorAll('tbody tr')].map((tr) => [...tr.querySelectorAll('td')].map((td) => td.textContent!));
+}
+const headers = (dom: Document, name: string): string[] => {
+  const all = [...dom.querySelectorAll('h2, table')];
+  return texts(all[all.findIndex((e) => e.tagName === 'H2' && e.textContent === name) + 1] as unknown as Document, 'th');
+};
+const names = (dom: Document, name: string): string[] => annex(dom, name).map((row) => row[0]!).sort();
+/** Under the annex `name`, the column `header` of the row of `object`. */
+const cellOf = (dom: Document, name: string, object: string, header: string): string | undefined =>
+  annex(dom, name).find((row) => row[0] === object)?.[headers(dom, name).indexOf(header)];
+/** The paragraphs under the first annex heading. */
+const opening = (dom: Document): string[] => {
+  const all = [...dom.querySelectorAll('h2, p, table')];
+  const from = all.findIndex((e) => e.tagName === 'H2' && ANNEXES.includes(e.textContent!));
+  return all.slice(from + 1, all.findIndex((e, at) => at > from && e.tagName === 'TABLE')).map((e) => e.textContent!);
+};
+const resolves = (dom: Document): void => {
+  const links = [...dom.querySelectorAll('a[href^="#"]')];
+  expect(links.length).toBeGreaterThan(0);
+  for (const link of links) expect(dom.getElementById(link.getAttribute('href')!.slice(1))).not.toBeNull();
+};
+const withCatalog = (document: ProjectDocument, changes: Record<string, Record<string, unknown>>, more: readonly CatalogObject[] = []): ProjectDocument =>
+  ({ ...document, catalog: [...document.catalog!.map((o) => ({ ...o, ...(Object.hasOwn(changes, o.name) ? changes[o.name] : {}) }) as CatalogObject), ...more] });
+
+describe('the catalog annexes (#986)', () => {
+  const ALL: Record<string, string[]> = {
+    Roles: ['Receptionist', 'Shift supervisor', 'Billing clerk', 'Auditor'],
+    Units: ['Operations', 'Front office', 'Reception desk', 'Finance'],
+    Positions: ['Receptionist (day)'],
+    Systems: ['Property system'],
+    Documents: ['Registration card', 'Invoice template', 'Night audit report'],
+    Risks: ['Overbooking', 'Card fraud at the desk', 'Lost key cards', 'Guest data leak', 'Archived records lost'],
+    Controls: ['Daily booking reconciliation', 'Deposit check at booking', 'Card tokenisation'],
+  };
+  const sorted = (sets: Record<string, string[]>): [string, string[]][] => Object.entries(sets).map(([name, list]) => [name, [...list].sort()]);
+  const written = (dom: Document): [string, string[]][] =>
+    texts(dom, 'h2').filter((h) => !CHAPTERS.includes(h)).map((name) => [name, names(dom, name)]);
+
+  test('all processes: exactly what they reach, and the rest counted', async () => {
+    const { dom, text } = await html(await manualHotelRepository());
+    expect(written(dom)).toEqual(sorted(ALL));
+    expect(text).not.toMatch(/Key card audit|Fax gateway|ana-rivera-cv/);
+    expect(opening(dom)).toEqual(['Left out because no included process reaches them: 1 system, 1 risk, 1 control.']);
+    resolves(dom);
+    expect(cellOf(dom, 'Documents', 'Registration card', 'File')).toBe('Attached file: application/pdf, 1234 bytes');
+    expect(cellOf(dom, 'Positions', 'Receptionist (day)', 'Roles')).toBe('Receptionist');
+    expect(cellOf(dom, 'Positions', 'Receptionist (day)', 'Heads its unit')).toBe('no');
+    expect(cellOf(dom, 'Units', 'Reception desk', 'Parent unit')).toBe('Front office');
+    expect(cellOf(dom, 'Systems', 'Property system', 'Used in')).toBe('Check-in');
+    expect(cellOf(dom, 'Risks', 'Overbooking', 'Inherent')).toBe('4 Likely × 3 Moderate = 12 (High)');
+    expect(cellOf(dom, 'Risks', 'Overbooking', 'Controls')).toBe('Daily booking reconciliation');
+    expect(headers(dom, 'Controls')).toEqual(expect.arrayContaining(['Kind', 'Method', 'Frequency', 'Key', 'Evidence']));
+    // A column with nothing in it is not written.
+    expect(headers(dom, 'Systems')).toEqual(['Name', 'Owner', 'Used in']);
+  });
+
+  test.each([
+    ['check-in', {
+      Roles: ALL.Roles!, Units: ALL.Units!, Positions: ALL.Positions!, Systems: ['Property system'],
+      Documents: ['Registration card', 'Night audit report'], Risks: ['Overbooking', 'Card fraud at the desk'], Controls: ALL.Controls!,
+    }],
+    ['archive', { Roles: ['Auditor'], Risks: ['Archived records lost'] }],
+  ] as [string, Record<string, string[]>][])('%s alone', async (slug, sets) => {
+    const { dom } = await html(await manualHotelRepository(), { processes: [slug] });
+    expect(written(dom).filter(([name]) => Object.hasOwn(ALL, name))).toEqual(sorted(sets));
+    resolves(dom);
+  });
+
+  test('«Used in» links the included processes and counts the others', async () => {
+    const { dom } = await html(await manualHotelRepository(), { processes: ['check-out'] });
+    expect(cellOf(dom, 'Roles', 'Receptionist', 'Used in')).toBe('Check-out, 1 other process');
+    resolves(dom);
+  });
+
+  test('each chapter lists what its process references, linked to the annex rows, in Word too', async () => {
+    const { dom } = await html(await manualHotelRepository());
+    const at = chapter(dom, 'Check-in').findIndex((e) => e.textContent === 'Catalog objects of this process');
+    expect(chapter(dom, 'Check-in')[at - 1]!.tagName).toBe('IMG');
+    const table = chapter(dom, 'Check-in')[at + 1]!;
+    for (const tr of table.querySelectorAll('tbody tr')) {
+      const link = tr.querySelector('a')!;
+      expect(dom.getElementById(link.getAttribute('href')!.slice(1))!.querySelector('td')!.textContent).toBe(link.textContent);
+    }
+    expect(texts(table as unknown as Document, 'td')).toEqual(expect.arrayContaining(['Role', 'Receptionist', 'System', 'Property system', 'Risk', 'Overbooking']));
+    const { xml } = await docx(await manualHotelRepository());
+    const marks = new Set([...xml.matchAll(/w:name="(_Toc\d+)"/g)].map((m) => m[1]));
+    const used = [...xml.matchAll(/w:anchor="(_Toc\d+)"/g)].map((m) => m[1]!);
+    expect(used.length).toBeGreaterThan(30);
+    for (const anchor of used) expect(marks).toContain(anchor);
+    expect(xml).not.toContain('ana-rivera-cv');
+  });
+
+  test.each(['en', 'es'] as const)('persons, %s: off, no part has one; on, People and «Held by»', async (locale: Locale) => {
+    const M = messages(locale).cli;
+    const kpi: CatalogObject = { type: 'kpi', id: 'kpi-h0m1nut3s000', name: 'Minutes to check in', revision: 1, ownerRef: BEN_CARTER, unit: 'min', target: 5, direction: 'lower', frequency: 'daily', source: 'manual' };
+    const leaky = await withXml(await leakyHotelRepository(), 'check-in', (xml) => annotateElement(xml, 'Task_Verify', { refs: { kpiRef: [kpi.id] } }));
+    const repository = withCatalog(leaky, { 'Property system': { ownerRef: DANA_KOWAL }, 'Daily booking reconciliation': { ownerRef: BEN_CARTER } }, [kpi]);
+    const word = await docx(repository, { locale });
+    const page = await html(repository, { locale });
+    const parts = [page.text, ...page.notes, ...word.notes, ...Object.values(word.zip).map((b) => strFromU8(b))].join('\n');
+    for (const leak of ['Ben Carter', 'Dana Kowal', BEN_CARTER, DANA_KOWAL, M.manualColumn('heldBy'), `>${M.manualAnnex('person')}<`]) expect(parts).not.toContain(leak);
+    for (const [type, object] of [['kpi', 'Minutes to check in'], ['system', 'Property system'], ['control', 'Daily booking reconciliation']] as const) {
+      expect(cellOf(page.dom, M.manualAnnex(type), object, M.docRiskOwner())).toBe(M.docPersonOmitted());
+    }
+    const on = await html(repository, { locale, persons: true });
+    const people = M.manualAnnex('person');
+    expect(annex(on.dom, people).map((row) => row.slice(0, 2))).toEqual([['Ben Carter', BEN_CARTER], ['Dana Kowal', DANA_KOWAL]]);
+    expect(annex(on.dom, people)[1]![2]).toContain('Receptionist (day)');
+    expect(cellOf(on.dom, M.manualAnnex('position'), 'Receptionist (day)', M.manualColumn('heldBy'))).toBe('Ben Carter, Dana Kowal');
+    resolves(on.dom);
+  });
+
+  test('`constructor` as an id, a missing owner and a cycle of units', async () => {
+    const repository = withCatalog(await manualHotelRepository(), { 'Property system': { ownerRef: 'role-gone' }, Operations: { parentRef: RECEPTION_DESK } });
+    const { dom } = await html(repository, { processes: ['check-in', 'archive'] });
+    expect(names(dom, 'Units')).toEqual([...ALL.Units!].sort());
+    expect(cellOf(dom, 'Systems', 'Property system', 'Owner')).toBe(messages('en').cli.docNotInCatalog('role-gone'));
+    expect(cellOf(dom, 'Risks', 'Archived records lost', 'Used in')).toBe('Archive');
+    resolves(dom);
+  });
+
+  test('a model that cannot be read: annexes, said to be incomplete, with no parser message', async () => {
+    const repository = await withXml(await manualHotelRepository(), 'billing', (xml) => xml.replace('</bpmn:process>', '</bpmn:oops>'));
+    const { dom, text, notes } = await html(repository);
+    expect(opening(dom)[1]).toBe(messages('en').cli.manualIncomplete('Billing'));
+    expect(annex(dom, 'Roles').length).toBeGreaterThan(0);
+    expect(notes.some((n) => n.startsWith(`Billing: ${messages('en').cli.manualIncomplete('Billing')} `))).toBe(true);
+    expect(text).not.toContain('oops');
+  });
+
+  test('no catalog: no annex and no chapter table, and the cover says why', async () => {
+    const repository = await manualHotelRepository();
+    for (const document of [{ ...repository, catalog: [] }, { ...repository, catalog: undefined, formatVersion: undefined }] as unknown as ProjectDocument[]) {
+      const { dom } = await html(document);
+      expect(texts(dom, 'h2')).toEqual(CHAPTERS);
+      expect(texts(dom, 'h3')).not.toContain('Catalog objects of this process');
+      expect(texts(dom, 'p')).toContain(messages('en').cli.manualNoCatalog());
+    }
+  });
+
+  test('a very long cell continues on more rows, with all its text and one anchor', async () => {
+    const description = Array.from({ length: 4000 }, (_, i) => `word${i}`).join(' ');
+    const attributes = Array.from({ length: 200 }, (_, i) => ({ name: `a${i}`, value: 'x' }));
+    const { dom } = await html(withCatalog(await manualHotelRepository(), { 'Property system': { description, attributes } }));
+    const rows = annex(dom, 'Systems');
+    expect(rows.length).toBeGreaterThan(5);
+    const column = (header: string): string => rows.map((row) => row[headers(dom, 'Systems').indexOf(header)]).join('');
+    expect(column('Description').replace(/\s/g, '')).toBe(description.replace(/\s/g, ''));
+    for (const { name } of attributes) expect(column('Attributes')).toContain(`${name}: x`);
+    expect(rows.filter((row) => row[0] !== '')).toHaveLength(1);
+    resolves(dom);
   });
 });
 

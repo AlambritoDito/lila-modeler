@@ -8,7 +8,7 @@
 import { coreEs } from '../core/messages/es.js';
 import { CATALOG_TYPES } from '../project/catalog.js';
 import type { RefKind } from '../bpmn/annotate.js';
-import type { Catalog } from './types.js';
+import type { Catalog, ManualColumn, ManualType } from './types.js';
 
 /** The words the app shows for each element type (`apps/web`, `tipos`), for the manual (#985). */
 const ELEMENT_TYPES: Record<string, string> = {
@@ -46,6 +46,27 @@ const ELEMENT_TYPES: Record<string, string> = {
   DataStoreReference: 'Almacén de datos',
   TextAnnotation: 'Anotación de texto',
   Group: 'Grupo',
+};
+
+/** #986: título del anexo, tipo de un objeto y sus cuentas, por tipo de catálogo. */
+const MANUAL_TYPES: Record<ManualType, readonly [annex: string, one: string, many: string]> = {
+  role: ['Roles', 'rol', 'roles'],
+  unit: ['Unidades', 'unidad', 'unidades'],
+  position: ['Puestos', 'puesto', 'puestos'],
+  system: ['Sistemas', 'sistema', 'sistemas'],
+  document: ['Documentos', 'documento', 'documentos'],
+  risk: ['Riesgos', 'riesgo', 'riesgos'],
+  control: ['Controles', 'control', 'controles'],
+  kpi: ['KPI', 'KPI', 'KPI'],
+  person: ['Personas', 'persona', 'personas'],
+};
+const MANUAL_OBJECT_TYPES: Record<ManualType, string> = {
+  role: 'Rol', unit: 'Unidad', position: 'Puesto', system: 'Sistema', document: 'Documento', risk: 'Riesgo', control: 'Control', kpi: 'KPI', person: 'Persona',
+};
+const MANUAL_COLUMNS: Record<ManualColumn, string> = {
+  name: 'Nombre', description: 'Descripción', parent: 'Unidad superior', roles: 'Roles', head: 'Jefatura', heldBy: 'Ocupado por', url: 'URL',
+  file: 'Archivo', assessedOn: 'Evaluado el', evidence: 'Evidencia', measuredIn: 'Unidad', target: 'Meta', direction: 'Sentido',
+  source: 'Fuente', attributes: 'Atributos', usedIn: 'Se usa en', positions: 'Puestos',
 };
 
 /** Typed by `RefKind`: a new kind does not compile until it has its word. */
@@ -770,6 +791,26 @@ export const es: Catalog = {
     manualTitle: () => 'Manual del repositorio',
     manualUnknownProcess: (slug) => `El repositorio no tiene ningún proceso «${slug}».`,
     manualNoProcess: () => 'No se eligió ningún proceso.',
+    manualAnnex: (type) => (Object.hasOwn(MANUAL_TYPES, type) ? MANUAL_TYPES[type][0] : type),
+    manualObjectType: (type) => (Object.hasOwn(MANUAL_OBJECT_TYPES, type) ? MANUAL_OBJECT_TYPES[type] : type),
+    manualCount: (type, count) => `${count} ${Object.hasOwn(MANUAL_TYPES, type) ? MANUAL_TYPES[type][count === 1 ? 1 : 2] : type}`,
+    manualColumn: (column) => (Object.hasOwn(MANUAL_COLUMNS, column) ? MANUAL_COLUMNS[column] : column),
+    manualObjectsHeading: () => 'Objetos del catálogo de este proceso',
+    manualOmitted: (counts) => `Se omiten porque ningún proceso incluido llega a ellos: ${counts}.`,
+    manualNothingOmitted: () => 'No se omitió ningún objeto del catálogo.',
+    manualNoCatalog: () => 'Este proyecto no tiene objetos de catálogo, así que el manual no tiene anexos.',
+    manualIncomplete: (processes) => `Estas listas pueden estar incompletas: no se pudieron leer las referencias al catálogo de estos procesos: ${processes}.`,
+    manualOtherUses: (count) => (count === 1 ? '1 proceso más' : `${count} procesos más`),
+    manualAttached: (mediaType, size) => `Archivo adjunto: ${mediaType}, ${size}`,
+    manualBytes: (size) => `${size} bytes`,
+    manualKpiDirection: (token) => {
+      const names = new Map([['higher', 'Mayor es mejor'], ['lower', 'Menor es mejor'], ['target', 'Ajustado a la meta']]);
+      return names.get(token) ?? token;
+    },
+    manualKpiSource: (token) => {
+      const names = new Map([['manual', 'Manual'], ['simulated', 'Simulada'], ['observed', 'Observada']]);
+      return names.get(token) ?? token;
+    },
 
     chartUtilization: () => 'Utilización por recurso (%)',
     chartInstances: () => 'Instancias iniciadas por tarea',
