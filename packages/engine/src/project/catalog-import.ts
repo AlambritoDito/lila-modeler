@@ -25,6 +25,7 @@ import { isAdoptableId, type CatalogObject, type KnownCatalogType } from './cata
 import {
   addedReferences,
   assertPoolLinkProcesses,
+  assessmentProblem,
   CatalogError,
   changeOf,
   editedCatalogObject,
@@ -187,6 +188,7 @@ function refusalOf(row: PlannedRow, problem: CatalogProblem, message: string): R
     case 'no-object':
       return { sheet: row.sheet, row: row.row, column: 'id', reason: 'unknown-id', message };
     case 'unknown-field':
+    case 'scale-range':
       return { sheet: row.sheet, row: row.row, column: problem.field, reason: 'invalid', message };
     case 'invalid': {
       // `catalogObjectProblem` names the field first: `"url" must be an http or https URL.`
@@ -372,6 +374,11 @@ function runBatch(document: ProjectDocument, rows: readonly PlannedRow[]): { doc
     return typeof parent === 'string' && parent !== s.before?.['parentRef'] ? [[s.after.id, s] as const] : [];
   }));
   let candidates: Iterable<Staged> = staged;
+  /** The catalog `assessmentProblem` reads: the scale of the risk as the batch would leave it. */
+  const assessed = (s: Staged): CatalogProblem | null => {
+    const scale = result.get(`risk-scale/${String(s.after['scaleRef'])}`);
+    return assessmentProblem(scale === undefined ? [] : [scale], s.before, s.after);
+  };
   for (;;) {
     const missing = [...candidates].filter((s) => live.has(s) && lacking(s) !== undefined);
     for (const s of missing) {
@@ -382,6 +389,15 @@ function runBatch(document: ProjectDocument, rows: readonly PlannedRow[]): { doc
     }
     if (missing.length > 0) {
       candidates = drop(missing);
+      continue;
+    }
+    const unassessable = [...candidates].filter((s) => live.has(s) && assessed(s) !== null);
+    for (const s of unassessable) {
+      const problem = assessed(s)!;
+      outcomes[s.index] = refusalOf(rows[s.index]!, problem, new CatalogError(problem).message);
+    }
+    if (unassessable.length > 0) {
+      candidates = drop(unassessable);
       continue;
     }
     // A new parent may not be the unit itself or one under it (#746), in the catalog as it would

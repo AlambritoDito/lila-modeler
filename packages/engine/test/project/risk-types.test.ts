@@ -82,9 +82,10 @@ describe('the Risk Hotel', () => {
     const scale = updateCatalogObject(document, scaleWrite({ bands: [] }));
     expect(Object.keys(scale.object)).toEqual(['type', 'id', 'name', 'revision', 'likelihoodLevels', 'impactLevels']);
 
+    // Only a risk takes the assessment fields (#771).
     for (const field of ['scaleRef', 'inherentLikelihood', 'inherentImpact', 'residualLikelihood', 'residualImpact', 'assessedOn']) {
-      expect(problemOf(() => updateCatalogObject(document, { id: OVERBOOKING, baseRevision: 1, [field]: 1 }))).toEqual({
-        reason: 'unknown-field', type: 'risk', field,
+      expect(problemOf(() => updateCatalogObject(document, { id: TOKENISATION, baseRevision: 1, [field]: 1 }))).toEqual({
+        reason: 'unknown-field', type: 'control', field,
       });
     }
     expect(problemOf(() => updateCatalogObject(document, { id: OVERBOOKING, baseRevision: 1, controlRefs: [CONTROL_MISSING] })).reason).toBe('no-reference');
@@ -157,7 +158,7 @@ describe('the Risk Hotel', () => {
     expect(problemOf(() => updateCatalogObject(document, { id, baseRevision: 1, name: 'X' })).reason).toBe('read-only');
   });
 
-  test('lint: the four object warnings, in catalog, field and list order, in both languages', async () => {
+  test('lint: the object warnings, in catalog, field and list order, in both languages', async () => {
     const { document } = await open();
     const objects = async (locale: 'en' | 'es') => (await lintCatalog(document, undefined, { locale })).filter((w) => 'object' in w);
     const control = `control/${TOKENISATION}`;
@@ -165,18 +166,20 @@ describe('the Risk Hotel', () => {
     const leak = `risk/${DATA_LEAK}`;
     expect((await objects('en')).map((w) => [w.code, w.message])).toEqual([
       ['W-REF-SIN-CATALOGO', `${control}: the evidenceRefs reference "${DOCUMENT_MISSING}" matches no document object in the catalog; it is kept as it is.`],
+      ['W-RIESGO-EVALUACION-INCOMPLETA', expect.stringContaining('risk/constructor: ')],
       ['W-REF-DUPLICADA', `${fraud}: controlRefs lists "${TOKENISATION}" more than once; it counts once.`],
+      ['W-RIESGO-FUERA-DE-ESCALA', expect.stringContaining(`risk/${LOST_KEYS}: `)],
       ['W-REF-SIN-CATALOGO', `${leak}: the controlRefs reference "${CONTROL_MISSING}" matches no control object in the catalog; it is kept as it is.`],
       ['W-REF-SIN-CATALOGO', `${leak}: the scaleRef reference "${SCALE_MISSING}" matches no risk-scale object in the catalog; it is kept as it is.`],
     ]);
-    expect((await objects('es')).map((w) => w.message)).toEqual([
+    expect((await objects('es')).filter((w) => !w.code.startsWith('W-RIESGO')).map((w) => w.message)).toEqual([
       `${control}: la referencia evidenceRefs "${DOCUMENT_MISSING}" no coincide con ningún objeto document del catálogo; se conserva tal cual.`,
       `${fraud}: controlRefs lista "${TOKENISATION}" más de una vez; cuenta una vez.`,
       `${leak}: la referencia controlRefs "${CONTROL_MISSING}" no coincide con ningún objeto control del catálogo; se conserva tal cual.`,
       `${leak}: la referencia scaleRef "${SCALE_MISSING}" no coincide con ningún objeto risk-scale del catálogo; se conserva tal cual.`,
     ]);
     const all = await lintCatalog(document);
-    expect(all.slice(-4).every((w) => 'object' in w)).toBe(true);
+    expect(all.slice(-6).every((w) => 'object' in w)).toBe(true);
     expect(find(document, ARCHIVE_LOST).type).toBe('risk');
   });
 });

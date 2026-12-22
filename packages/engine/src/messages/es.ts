@@ -342,6 +342,11 @@ export const es: Catalog = {
     'W-ENLACE-POOL/recurso': (object, process, pool) =>
       `${object}: ningún escenario del proceso ${process} tiene un recurso "${pool}"; el vínculo se conserva tal cual.`,
     'W-ENLACE-POOL/formato': (object) => `${object}: poolLinks no es una lista de pares { "process", "pool" } sin repetidos; se conserva tal cual.`,
+    'W-RIESGO-FUERA-DE-ESCALA': (object, pair, likelihood, impact, scale) =>
+      `${object}: la evaluación ${pair === 'inherent' ? 'inherente' : pair} (${likelihood}, ${impact}) está fuera de la escala ${scale}; se conserva tal cual y no se ubica.`,
+    'W-RIESGO-EVALUACION-INCOMPLETA': (object, pair, field, partner) =>
+      `${object}: la evaluación ${pair === 'inherent' ? 'inherente' : pair} tiene ${field} sin ${partner}; se conserva tal cual y no se ubica.`,
+    'W-RIESGO-EVALUACION-INCOMPLETA/sin-escala': (object) => `${object}: la evaluación tiene valores y no tiene scaleRef; se conserva tal cual y no se ubica.`,
 
     'W-MAPA-ELEMENTO/nodo': (map, item) =>
       `nodo ${item} (mapa ${map}): el nodo no es válido (un campo ausente o de tipo incorrecto, un tipo desconocido, un destino sin exactamente un miembro o un id que repite uno anterior); no se dibuja y se conserva en el archivo.`,

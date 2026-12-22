@@ -1551,6 +1551,11 @@ version 1 or 2 project: a warning never makes validation fail.
   the repository, or whose pool no scenario of that process has once `extends` is resolved, or a
   `poolLinks` value that is not a list of pairs without repeats. It comes after the object warnings,
   in catalog order and then link order. The value is kept as it is.
+- `W-RIESGO-FUERA-DE-ESCALA` (#771): a pair of a risk's assessment holds a level above those of
+  its scale. `<scale>` is the scale's id. The values are kept, never clamped.
+- `W-RIESGO-EVALUACION-INCOMPLETA` (#771): a pair with one value only, or values without
+  `scaleRef`. Both entries are `{ code, object, field, message }`, after the reference warnings of
+  the same object. A risk whose `scaleRef` matches no scale gets only `W-REF-SIN-CATALOGO`.
 - `W-ACTIVIDAD-SIN-RESPONSABLE`: a task (of any kind), sub-process (event sub-processes,
   transactions and ad hoc ones included) or call activity with no `lila:responsibility type="R"`
   (an uppercase `R`, as written by the app and `annotate_element`), whether or not its role
@@ -1565,6 +1570,9 @@ W-REF-DUPLICADA: <type>/<id>: <field> lists "<ref>" more than once; it counts on
 W-ENLACE-POOL: role/<id>: the resource pool link "<pool>" names process <process>, which is not in the repository; it is kept as it is.
 W-ENLACE-POOL: role/<id>: no scenario of process <process> has a resource "<pool>"; the link is kept as it is.
 W-ENLACE-POOL: role/<id>: poolLinks is not a list of { "process", "pool" } pairs without repeats; it is kept as it is.
+W-RIESGO-FUERA-DE-ESCALA: risk/<id>: the <inherent|residual> assessment (<l>, <i>) is outside the scale <scale>; it is kept as it is and not placed.
+W-RIESGO-EVALUACION-INCOMPLETA: risk/<id>: the <inherent|residual> assessment has <field> without <partner>; it is kept as it is and not placed.
+W-RIESGO-EVALUACION-INCOMPLETA: risk/<id>: the assessment has values and no scaleRef; it is kept as it is and not placed.
 ```
 
 ```
