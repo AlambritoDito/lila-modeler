@@ -805,6 +805,49 @@ Three read-only tools (`readOnlyHint: true`) over the views of
 { "name": "get_process_risks", "arguments": { "project": "hotel.lila", "process": "check-in" } }
 ```
 
+## Insights
+
+Three read-only tools (`readOnlyHint: true`) that answer what
+`lila insights process|object|summary --json` prints ([`docs/CLI.md`](CLI.md)): what one process
+involves, where an object is used and what is missing. `project` is a `.lila` file; a project folder
+is refused and nothing is written.
+
+- **`get_process_card({ project, process?, locale? })`** returns `{ id?, slug, name, checked,
+  unreadable?, roles, systems, documents, inputs, outputs, risks, controls, calls, calledBy,
+  lastRun }`. `process` is a slug, implicit when the project holds one. With `unreadable` the model
+  could not be read and the lists are absent. A figure of `lastRun` with no data is absent, not 0.
+- **`get_object_card({ project, id, type?, persons?, locale? })`** returns the card of a role,
+  unit, system, document, risk or control: `{ object, references, processUses, objectUses,
+  unreadable }`, plus `holders` and `poolLinks` for a role and `inherent`, `residual` and `controls`
+  for a risk. `type` is needed when objects of several types have the id (the error names them).
+- **`get_repository_summary({ project, section?, offset?, persons?, locale? })`** returns
+  `unreadable` and nine sections: `activitiesWithoutResponsible`, `unresolvedReferences`,
+  `unresolvedCalls`, `unresolvedPoolLinks`, `unresolvedMapTargets`, `unusedObjects`,
+  `risksWithoutControl`, `elementsWithUncontrolledRisk` and `risksWithoutAssessment`. A checked one
+  is `{ checked, examined, total, rows, partial? }`, an unchecked one `{ checked: false, reason }`.
+  Each section brings at most 500 `rows` (fewer when the page would be too large); ask for the
+  rest with `section` and `offset`. `total` is the only member the CLI's `--json` does not have.
+
+**Persons.** By default no answer carries a person's name: the holders of a role are its
+`positions` and a `personCount`, and a summary row about a person has neither name nor id.
+`persons: true` adds them. They are personal data, and whatever a tool returns is sent to the
+provider of the agent's model ([`docs/CATALOG_TYPES.md`](CATALOG_TYPES.md) § 4.3).
+
+An answer that would pass 9 MB is refused (`lila insights … --json` writes it whole). Scenarios or
+runs the project could not read come in a second text item, `{ "problems": [...] }`.
+
+```json
+{ "name": "get_process_card", "arguments": { "project": "hotel.lila", "process": "check-in" } }
+```
+
+```json
+{ "name": "get_object_card", "arguments": { "project": "hotel.lila", "id": "role-h5rc9p4t1n6s" } }
+```
+
+```json
+{ "name": "get_repository_summary", "arguments": { "project": "hotel.lila", "section": "unusedObjects", "offset": 500 } }
+```
+
 ## Modelling tools for agents
 
 `annotate_element`, `define_attribute`, `get_raci_matrix`, `import_scenario_sheet`,
@@ -1050,6 +1093,9 @@ answer with a summary unless `detail: "full"`).
 | `get_risk_heatmap` | `lila risk heatmap` | `scale` is `--scale`, `basis` is `--basis`; `--csv` is CLI only. |
 | `get_risk_control_matrix` | `lila risk matrix` | `--csv` is CLI only. |
 | `get_process_risks` | `lila risk register` | `process` is `--process`; `--xlsx` (the register workbook) is CLI only. |
+| `get_process_card` | `lila insights process` | `--xlsx` (the workbook) is CLI only. |
+| `get_object_card` | `lila insights object` | `persons` is `--persons`; `--xlsx` is CLI only. |
+| `get_repository_summary` | `lila insights summary` | `persons` is `--persons`; `section` and `offset` page, which the CLI does not need; `--xlsx` is CLI only. |
 | `delete_catalog_object` | `lila catalog delete` | `replaceWith` is `--replace-with`, `removeReferences` is `--remove-references`. |
 | `find_usages` | `lila catalog usages` | |
 | `adopt_reference` | `lila catalog adopt` | `ref` is a positional. |
