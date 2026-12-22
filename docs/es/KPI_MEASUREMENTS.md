@@ -284,8 +284,8 @@ vínculo.
   estado y su línea; la meta, la tolerancia y la unidad son las del KPI para todas. Los lugares que
   necesitan metas distintas son KPI distintos.
 - **En un lugar** (la ficha del proceso, un elemento), un KPI muestra la serie de exactamente ese lugar.
-  Cuando no la hay, muestra la serie sin lugar, marcada **«indicador completo»**. Cuando tampoco la hay,
-  no tiene valor. Nunca muestra la serie de otro lugar, ni suma los elementos para su proceso.
+  Cuando no la hay, o solo tiene valores posteriores a hoy, muestra la serie sin lugar, marcada
+  **«indicador completo»**. Cuando tampoco la hay, no tiene valor. Nunca muestra la serie de otro lugar, ni suma los elementos para su proceso.
 - **En la lista de KPI** cada KPI tiene una fila por serie, y una fila sin valor cuando no tiene
   ninguna.
 - Una medición de un lugar desde el que el KPI no está vinculado se acepta y se muestra en la lista del
@@ -314,6 +314,9 @@ vínculo.
 | `element.offHoursWait.mean`, `.max` | tiempo | `completed` del elemento > 0, y **tiene un calendario** |
 | `element.queueLength.mean`, `.max` | cantidad | tiene `resources` o **tiene un calendario** |
 | `element.fixedCostTotal` | dinero | tiene un `fixedCost` |
+
+Un modelo guardado (`inputs.xml`) que no se puede leer no da valor a las métricas que lo necesitan
+(`not-in-run`).
 
 Las condiciones se leen en el escenario que usó la corrida, `inputs.scenario`; una lista `resources`
 vacía cuenta como ninguna:
@@ -383,9 +386,8 @@ vinculado desde ninguno (`not-linked`).
    `scenario-changed`.
 5. **Ninguna corrida:** sin valor (`no-run`).
 
-**Límite conocido hasta que se corrija:** una escritura del motor en un escenario padre (`extends`) no
-deja desactualizadas las corridas de sus escenarios hijos, así que un KPI puede mostrar una de ellas
-como vigente, igual que Resultados.
+Una corrida detenida (`cancelled` en su resultado) solo tiene parte de lo que iba a simular: nunca se
+lee, como si no estuviera.
 
 ### 5.3 Derivado, nunca almacenado
 
@@ -499,7 +501,12 @@ Cada fila se calculó con la fórmula de arriba **(ejecutado)**. «—» es un c
 `kpiReadings` (§ 12) da un motivo estable; cada front end lo redacta. Gana el primero que aplica.
 Un objeto `kpi` es de solo lectura cuando un campo incumple su validación (§ 3); para el estado y las
 lecturas ese campo cuenta como ausente (un `metric` desconocido responde `no-metric`, `target: "4"`
-`no-target`), así que nunca se calcula un estado a partir de algo que no es un número.
+`no-target`), así que nunca se calcula un estado a partir de algo que no es un número. Un `scenario`
+roto es la excepción: responde `no-scenario`, para que no se lea el único escenario de un proceso en
+lugar del que se quería.
+
+En un lugar, una serie con solo valores posteriores a hoy no cuenta: responde el indicador completo
+cuando tiene un valor, marcado como tal. La lectura de un lugar sin valor tiene ese lugar en `place`.
 
 | Motivo | Aplica a | Significado |
 | --- | --- | --- |
@@ -507,12 +514,13 @@ lecturas ese campo cuenta como ausente (un `metric` desconocido responde `no-met
 | `no-measurement` | medidos | Ninguna medición hasta hoy. |
 | `conflict` | medidos | La última fecha tiene valores que difieren (§ 4.1). |
 | `no-metric` | simulados | Falta `metric`. |
+| `process-unreadable` | simulados | Ningún proceso ni elemento que se pueda leer tiene este KPI, y un proceso no se pudo leer: puede estar vinculado ahí. |
 | `not-linked` | simulados | Ningún proceso ni elemento tiene este KPI. |
 | `wrong-level` | simulados | § 5.2, regla 1. |
 | `no-scenario`, `scenario-not-chosen` | simulados | § 5.2, regla 2. |
 | `no-run` | simulados | § 5.2, regla 5. |
 | `not-in-run` | simulados | La corrida no tiene ese elemento, o la métrica no aplica a su clase (§ 5.1). |
-| `no-cost` | simulados | El escenario de la corrida no tiene costos (§ 5.1). |
+| `no-cost` | simulados | El escenario de la corrida no tiene costos, o el elemento no tiene `fixedCost` para `element.fixedCostTotal` (§ 5.1). |
 | `not-entered` | simulados | Al escenario le falta lo que la métrica mide (§ 5.1). |
 | `no-observation` | simulados | Ningún caso lo observó (§ 5.1). |
 | `unit-mismatch` | simulados | `unit` no corresponde a la métrica (§ 5.1). |
@@ -832,7 +840,9 @@ los issues:
   impiden añadir.
 - Presupuestos con 20.000 mediciones en 100 KPI, en el hardware de referencia A de RM-01 § 9.2 (metas por
   medir, no resultados): 50 ms más al abrir; `kpiReadings` del repositorio en 100 ms con el índice de
-  usos construido; la vista previa de una importación de 5.000 filas en 1 s; el detalle de un KPI con su
+  usos construido, y en 1 s cuando 50 de los KPI son simulados en 50 procesos de `synthetic-org-l-1`
+  con una corrida guardada cada uno, incluido el análisis de sus modelos (medido con `npm run bench:kpi`:
+  142 ms, y 546 ms con 200 procesos, en un Apple M4 Pro con carga, no el hardware de referencia); la vista previa de una importación de 5.000 filas en 1 s; el detalle de un KPI con su
   línea en 100 ms.
 
 ## 14. Salidas idénticas byte a byte
