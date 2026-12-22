@@ -3,6 +3,7 @@
  */
 import { coreEn } from '../core/messages/en.js';
 import { CATALOG_TYPES } from '../project/catalog.js';
+import type { RefKind } from '../bpmn/annotate.js';
 import type { Catalog } from './types.js';
 
 /** zod type names in English, for `invalid_type`. */
@@ -17,6 +18,55 @@ const TYPES: Record<string, string> = {
   record: 'an object',
   string: 'a string',
   undefined: 'nothing',
+};
+
+/** The words the app shows for each element type (`apps/web`, `tipos`), for the manual (#985). */
+const ELEMENT_TYPES: Record<string, string> = {
+  Task: 'Task',
+  UserTask: 'User task',
+  ManualTask: 'Manual task',
+  ServiceTask: 'Service task',
+  ScriptTask: 'Script task',
+  SendTask: 'Send task',
+  ReceiveTask: 'Receive task',
+  BusinessRuleTask: 'Business rule task',
+  CallActivity: 'Call activity',
+  SubProcess: 'Sub-process',
+  Transaction: 'Transaction',
+  AdHocSubProcess: 'Ad hoc sub-process',
+  StartEvent: 'Start event',
+  EndEvent: 'End event',
+  IntermediateCatchEvent: 'Intermediate catch event',
+  IntermediateThrowEvent: 'Intermediate throw event',
+  BoundaryEvent: 'Boundary event',
+  ExclusiveGateway: 'Exclusive gateway (XOR)',
+  ParallelGateway: 'Parallel gateway (AND)',
+  InclusiveGateway: 'Inclusive gateway (OR)',
+  EventBasedGateway: 'Event-based gateway',
+  ComplexGateway: 'Complex gateway',
+  Participant: 'Pool',
+  Lane: 'Lane',
+  Process: 'Process',
+  Collaboration: 'Collaboration',
+  SequenceFlow: 'Sequence flow',
+  MessageFlow: 'Message flow',
+  Association: 'Association',
+  DataObject: 'Data object',
+  DataObjectReference: 'Data object',
+  DataStoreReference: 'Data store',
+  TextAnnotation: 'Text annotation',
+  Group: 'Group',
+};
+
+/** Typed by `RefKind`: a new kind does not compile until it has its word. */
+const REF_KINDS_WORDS: Record<RefKind, string> = {
+  systemRef: 'Systems',
+  documentRef: 'Documents',
+  riskRef: 'Risks',
+  controlRef: 'Controls',
+  kpiRef: 'KPIs',
+  input: 'Inputs',
+  output: 'Outputs',
 };
 
 /** Node types of the IR in prose, for the summary of `describe_process`. */
@@ -684,6 +734,38 @@ export const en: Catalog = {
     docRiskTruncated: (count) =>
       `Truncated: ${count} more risk and control ${count === 1 ? 'row is' : 'rows are'} not listed.`,
 
+    manualProcessCount: (included, total) => `Processes included: ${included} of ${total} in the repository.`,
+    manualPersonsLeftOut: () =>
+      'Names of persons kept in the catalog are left out. Text written by users (names, descriptions, notes, attributes, diagram labels) is printed as written.',
+    manualNoRasterizer: () => 'This Word manual has no diagrams. The HTML manual and the app include them.',
+    manualDiagramAlt: (process) => `Diagram of ${process}`,
+    manualScale: (percent) => `The diagram is printed at ${percent} % of its size.`,
+    manualNoDiagram: () => 'This process has no diagram.',
+    manualNotDrawable: () => 'The diagram of this process could not be drawn.',
+    manualRasterFailed: () => 'The diagram of this process could not be turned into a picture.',
+    manualTooLarge: () => 'The diagram of this process was left out: the pictures of the manual would be too large.',
+    manualUnreadable: () => 'This process could not be read.',
+    manualNoDescriptions: () => 'The descriptions and references of this process could not be read.',
+    manualNotSimulated: (count) =>
+      `${count === 1 ? '1 element of this model is' : `${count} elements of this model are`} not described: Lila does not simulate ${count === 1 ? 'it' : 'them'}.`,
+    manualOtherProcesses: () => 'This model holds more than one process: only the simulated one is described.',
+    manualNote: (process, note) => `${process}: ${note}`,
+    manualRelation: () => 'Relation',
+    manualProcess: () => 'Process',
+    manualCalls: () => 'Calls',
+    manualCalledBy: () => 'Called by',
+    manualOutside: (activity) => `${activity}: no process of this repository`,
+    manualCallsHeading: () => 'Calls between processes',
+    manualElementType: (local) => (Object.hasOwn(ELEMENT_TYPES, local) ? ELEMENT_TYPES[local]! : 'Element'),
+    manualRefKind: (kind) => (Object.hasOwn(REF_KINDS_WORDS, kind) ? REF_KINDS_WORDS[kind] : kind),
+    manualUnlisted: (count) => (count === 1 ? '1 element without a name or details is not listed.' : `${count} elements without a name or details are not listed.`),
+    manualUnnamed: (type) => `an unnamed element (${type})`,
+    manualUnnamedAttribute: () => 'Attribute without a name',
+    manualUnnamedProcess: () => 'Process without a name',
+    manualTitle: () => 'Repository manual',
+    manualUnknownProcess: (slug) => `The repository has no process "${slug}".`,
+    manualNoProcess: () => 'No process was chosen.',
+
     chartUtilization: () => 'Utilization by resource (%)',
     chartInstances: () => 'Instances started by task',
     chartPercentiles: (unit) => `Cycle and wait time percentiles (${unit})`,
@@ -1087,6 +1169,11 @@ export const en: Catalog = {
     patchedMissingRun: () => 'the resulting scenario does not declare run.',
     patchedName: (name) => `${name} (patched)`,
     inlineScenario: () => 'inline scenario',
+    answerTooLarge: (narrower, written) =>
+      `the answer is too large for MCP (over 9 MB) and is not returned. ${
+        written === null ? '' : written ? 'The write HAPPENED: do not repeat it. ' : 'Nothing was written. '
+      }${narrower === null ? 'Use' : `Ask for less with ${narrower}, or use`} the lila CLI, which has no such limit.`,
+    errorTooLarge: (beginning) => `${beginning}… (the rest of this error is left out: it is too large for MCP)`,
     projectNotLila: (file) => `\`project\` must be a .lila file; got ${file}.`,
     patchNoChange: () =>
       'the patch changes nothing, so nothing was written: the scenario keeps its revision and its runs stay current.',

@@ -1515,6 +1515,9 @@ servidor, igual que una ruta.
 
 ## Qué significa `isError`
 
+Una respuesta de más de unos 9 MB no se envía: es un error que nombra el argumento que pide menos, si todavía
+queda uno (si no, la CLI), y, en una herramienta que escribe, si escribió (con más de 10 MB el cliente cerraría la conexión).
+
 `isError: true` marca que **falló la tool**: faltan argumentos o sobran (`path` y `xml` a la vez),
 el archivo no existe o no se puede leer, el XML es impenetrable. Un modelo que la validación
 rechaza **no** es un fallo de la tool: `validate_bpmn` responde `isError: false` con el reporte

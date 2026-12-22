@@ -67,6 +67,8 @@ import { CATALOG_TYPES } from '@lila-modeler/engine/project';
 import type { CallToolResult, McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 
+import { fits } from './answer-size.js';
+
 function textResult(payload: unknown): CallToolResult {
   return { content: [{ type: 'text', text: JSON.stringify(payload, null, 2) }], isError: false };
 }
@@ -78,8 +80,6 @@ function failure(tool: string, error: unknown): CallToolResult {
 /** What an insights view could not read (scenarios, runs) goes in a second text, after the JSON. */
 type InsightProblems = readonly { readonly file: string; readonly message: string }[];
 
-/** An answer over 10 MB closes the SDK client connection (#908): the message stays under this. */
-const MAX_INSIGHT_BYTES = 9_000_000;
 /** Rows per section of one `get_repository_summary` answer. */
 const SUMMARY_PAGE = 500;
 const SUMMARY_SECTIONS = [
@@ -94,12 +94,11 @@ const SUMMARY_SECTIONS = [
   'risksWithoutAssessment',
 ] as const;
 
-/** The answer as sent, or `undefined` when it does not fit: its text is escaped again on the wire. */
-function insightResult(payload: unknown, problems: InsightProblems): CallToolResult | undefined {
+function insightResult(payload: unknown, problems: InsightProblems): CallToolResult {
   const content = [JSON.stringify(payload, null, 2), ...(problems.length === 0 ? [] : [JSON.stringify({ problems })])].map(
     (text) => ({ type: 'text' as const, text }),
   );
-  return Buffer.byteLength(JSON.stringify(content)) > MAX_INSIGHT_BYTES ? undefined : { content, isError: false };
+  return { content, isError: false };
 }
 
 /**
@@ -112,16 +111,16 @@ function summaryPage(
   problems: InsightProblems,
   section: (typeof SUMMARY_SECTIONS)[number] | undefined,
   offset: number,
-): CallToolResult | undefined {
-  for (let limit = SUMMARY_PAGE; limit > 0; limit >>= 1) {
+): CallToolResult {
+  for (let limit = SUMMARY_PAGE; ; limit >>= 1) {
     const sections = (section === undefined ? SUMMARY_SECTIONS : [section]).map((name) => {
       const of = summary[name];
       return [name, of.checked ? { ...of, total: of.rows.length, rows: of.rows.slice(offset, offset + limit) } : of];
     });
     const result = insightResult({ unreadable: summary.unreadable, ...Object.fromEntries(sections) }, problems);
-    if (result !== undefined) return result;
+    // Not even one row fits: the bound on every answer refuses it (`answer-size.ts`).
+    if (limit <= 1 || fits(result)) return result;
   }
-  return undefined;
 }
 
 /** Registers the tools on `server`; `localeOf` turns a call's `locale` into the one to answer in. */
@@ -345,7 +344,6 @@ export function registerAgentTools(
     .describe(
       'Default false: no person\'s name or id. true adds them: they are personal data that your model provider receives (CATALOG_TYPES § 4.3).',
     );
-  const tooLarge = (locale: Locale | undefined): Error => new Error(agentToolMessages(localeOf(locale)).insightAnswerTooLarge());
 
   const kpiSchema = z.string().describe('The id of the KPI.');
   // Loose values: the engine refuses them in the caller's language, naming the row and the field.
@@ -375,9 +373,7 @@ export function registerAgentTools(
     async ({ project, process, today, persons, locale }): Promise<CallToolResult> => {
       try {
         const status = await lilaKpiStatus({ file: project, process, today, persons, locale: localeOf(locale) });
-        const result = insightResult(status, []);
-        if (result === undefined) throw tooLarge(locale);
-        return result;
+        return insightResult(status, []);
       } catch (error) {
         return failure('get_kpi_status', error);
       }
@@ -403,9 +399,7 @@ export function registerAgentTools(
     async ({ project, kpi, limit, persons, locale }): Promise<CallToolResult> => {
       try {
         const list = await lilaKpiMeasurements({ file: project, kpi, limit: limit ?? 200, persons, locale: localeOf(locale) });
-        const result = insightResult(list, []);
-        if (result === undefined) throw tooLarge(locale);
-        return result;
+        return insightResult(list, []);
       } catch (error) {
         return failure('list_kpi_measurements', error);
       }
@@ -548,9 +542,7 @@ export function registerAgentTools(
     async ({ project, process, persons, locale }): Promise<CallToolResult> => {
       try {
         const { card, problems } = await lilaProcessCard({ file: project, process, persons, locale: localeOf(locale) });
-        const result = insightResult(card, problems);
-        if (result === undefined) throw tooLarge(locale);
-        return result;
+        return insightResult(card, problems);
       } catch (error) {
         return failure('get_process_card', error);
       }
@@ -580,9 +572,7 @@ export function registerAgentTools(
     async ({ project, id, type, persons, locale }): Promise<CallToolResult> => {
       try {
         const { card, problems } = await lilaObjectCard({ file: project, id, type, persons, locale: localeOf(locale) });
-        const result = insightResult(card, problems);
-        if (result === undefined) throw tooLarge(locale);
-        return result;
+        return insightResult(card, problems);
       } catch (error) {
         return failure('get_object_card', error);
       }
@@ -614,9 +604,7 @@ export function registerAgentTools(
       try {
         if (offset !== undefined && section === undefined) throw new Error(agentToolMessages(localeOf(locale)).insightOffsetNeedsSection());
         const { summary, problems } = await lilaRepositorySummary({ file: project, persons, locale: localeOf(locale) });
-        const result = summaryPage(summary, problems, section, offset ?? 0);
-        if (result === undefined) throw tooLarge(locale);
-        return result;
+        return summaryPage(summary, problems, section, offset ?? 0);
       } catch (error) {
         return failure('get_repository_summary', error);
       }

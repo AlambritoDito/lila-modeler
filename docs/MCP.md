@@ -1451,6 +1451,9 @@ For an invalid model, call `validate_bpmn` to inspect the full report before att
 
 ## What `isError` means
 
+An answer over about 9 MB is not sent: it is an error that names the argument that asks for less, when one is
+still left to use (or else the CLI), and, for a tool that writes, whether it wrote (over 10 MB the client would close the connection).
+
 `validate_bpmn` and `describe_process` return `isError: false` for a successfully generated
 validation report, even when `errors[]` is nonempty. Missing arguments, unreadable files or
 unparseable XML fail the tool. The CLI exit code is different: model validation errors produce

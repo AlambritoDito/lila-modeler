@@ -142,7 +142,11 @@ function scrubber(document: ProjectDocument, persons: boolean | undefined, local
   if (persons === true) return (text) => text;
   const label = agentToolMessages(locale).insightPersonHidden();
   const ids = new Set((document.catalog ?? []).filter((o) => o.type === 'person').map((o) => o.id));
-  return (text) => text.replace(/[a-z0-9][a-z0-9-]*/g, (word) => (ids.has(word) || word.startsWith('person-') ? label : word));
+  // `JSON.parse` quotes a window of the file, which may hold only the tail of an id: the quote goes whole.
+  return (text) =>
+    text
+      .replace(/(?:\.\.\.)?"[\s\S]*"(?:\.\.\.)?(?= is not valid JSON)/, '…')
+      .replace(/[a-z0-9][a-z0-9-]*/g, (word) => (ids.has(word) || word.startsWith('person-') ? label : word));
 }
 
 /** `value`, unless it is the id of a person and they were not asked for. */
