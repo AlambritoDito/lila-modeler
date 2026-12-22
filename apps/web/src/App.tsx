@@ -18,7 +18,7 @@ import { CompareView } from './CompareView';
 import { runMetaFrom } from './compareWarnings';
 import { catalogToken, changeToken, mapsToken, defaultElement, defaultScenarios, documentToken, encodeProject, escenariosDelProyecto, MODELO_PROYECTO, newModelXml, nextScenarioRevisions, procesoDelProyecto, projectStore, proyectoDeSuelto, readLila, readProject, repositoryToken, tokenPart, tomarAvisoRecuperacion } from './project';
 import { conIds } from './procesoIds';
-import { adoptReference, applyCatalogBatch, applyCatalogEdits, createCatalogObject, createMap, deleteMap, detachProcess, formatVersionOf, mapIndex, resolveMapTarget, serializeMap, updateCatalogObject, updateMap, withMaps, isCurrentRun, newProcessId, processesOf, processIds, processSlug, storedRun, withProcesses, type CatalogBatchResult, type CatalogEdit, type CatalogEditsResult, type CatalogObject, type CatalogOperationResult, type KnownCatalogType, type MapDocument, type MapNode, type ProcessDocument, type ProcessUse } from '@lila-modeler/engine/project';
+import { adoptReference, applyCatalogBatch, applyCatalogEdits, catalogKey, createCatalogObject, createMap, deleteMap, detachProcess, formatVersionOf, mapIndex, resolveMapTarget, serializeMap, updateCatalogObject, updateMap, withMaps, isCurrentRun, newProcessId, processesOf, processIds, processSlug, storedRun, withProcesses, type CatalogBatchResult, type CatalogEdit, type CatalogEditsResult, type CatalogObject, type CatalogOperationResult, type KnownCatalogType, type MapDocument, type MapNode, type ProcessDocument, type ProcessUse } from '@lila-modeler/engine/project';
 import { confirmUpgrade, type UpgradeQuestion } from './catalogUpgrade';
 import { editedSince, nextCatalogUndo, undoCatalogChange, type CatalogUndoEntry } from './catalogUndo';
 import { attemptDelete, rewrittenProcesses, type DeleteChoice, type ReferenceChanges } from './catalogDelete';
@@ -28,6 +28,7 @@ import { RaciView } from './RaciView';
 import { TablesView } from './TablesView';
 import { TextualView } from './TextualView';
 import { ProcessTree } from './ProcessTree';
+import { OrgChart } from './OrgChart';
 import { buildIndex, scanProcesses, type ProcessScan, type ScanCache } from './catalogo';
 import { PestanasProcesos } from './PestanasProcesos';
 import { mapasEnOrden, MapView } from './MapView';
@@ -665,6 +666,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
   const [raciAbierto, setRaciAbierto] = useState(false);
   /** #735: the process tree dialog. */
   const [arbolAbierto, setArbolAbierto] = useState(false);
+  const [organigramaAbierto, setOrganigramaAbierto] = useState(false);
   /** #824: the tables view, a dialog mounted while open. */
   const [tablasAbierto, setTablasAbierto] = useState(false);
   /** #826: the textual view of the canvas process, a dialog mounted while open. */
@@ -1268,6 +1270,11 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
   function abrirArbol(): void {
     if (suelto || ioBusy || karaoke || modelador === null || document.querySelector('dialog[open], .bienvenida') !== null) return;
     setArbolAbierto(true);
+  }
+  /** #790: the organization chart, under the same conditions as the catalog panel. */
+  function abrirOrganigrama(): void {
+    if (suelto || ioBusy || karaoke || modelador === null || document.querySelector('dialog[open], .bienvenida') !== null) return;
+    setOrganigramaAbierto(true);
   }
   /** #791: the maps as the Maps list, ⌘K and File → Open map… show them (RM-02 § 1.1); none in a loose diagram. */
   const mapas = useMemo(() => (suelto ? undefined : mapasEnOrden(extras.maps)), [suelto, extras.maps]);
@@ -2847,6 +2854,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
       !suelto && modelador !== null && { grupo: 'acciones', nombre: S.tablas.abrir, elegir: abrirTablas },
       !suelto && modelador !== null && bpmnEnLienzo && { grupo: 'acciones', nombre: S.texto.abrir, elegir: abrirTexto },
       !suelto && modelador !== null && { grupo: 'acciones', nombre: S.arbolProcesos.abrir, elegir: abrirArbol },
+      !suelto && modelador !== null && { grupo: 'acciones', nombre: S.organigrama.abrir, elegir: abrirOrganigrama },
       accion('imprimir', modelador !== null),
       accion('ejecutar', libre && !corriendo), accion('cancelar', corriendo),
       accion('zoomMas', conLienzo), accion('zoomMenos', conLienzo), accion('ajustarVista', conLienzo), accion('renombrar', conLienzo),
@@ -3800,6 +3808,12 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
         onCerrar={() => setTablasAbierto(false)}
       />}
       {textoAbierto && <TextualView leer={leerParaRaci} onIr={(destino) => void irAUso(destino)} onCerrar={() => setTextoAbierto(false)} />}
+      {organigramaAbierto && <OrgChart
+        catalogo={extras.catalog ?? []}
+        // The chart has closed by then: the panel opens on the object, as from a table row (#824).
+        onAbrir={(objeto) => { if (abrirCatalogo()) setObjetoPedido(catalogKey(objeto)); }}
+        onCerrar={() => setOrganigramaAbierto(false)}
+      />}
       {arbolAbierto && <ProcessTree
         leer={leerParaRaci}
         onAbrir={abrirProcesoDelArbol}
@@ -3900,6 +3914,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
               <button type="button" title={suelto ? S.catalogo.necesitaProyecto : undefined} disabled={suelto || ioBusy || modelador === null} onClick={abrirTablas}>{S.tablas.abrir}</button>
               <button type="button" title={suelto ? S.catalogo.necesitaProyecto : undefined} disabled={suelto || ioBusy || modelador === null || !bpmnEnLienzo} onClick={abrirTexto}>{S.texto.abrir}</button>
               <button type="button" title={suelto ? S.catalogo.necesitaProyecto : undefined} disabled={suelto || ioBusy || modelador === null} onClick={abrirArbol}>{S.arbolProcesos.abrir}</button>
+              <button type="button" title={suelto ? S.catalogo.necesitaProyecto : undefined} disabled={suelto || ioBusy || modelador === null} onClick={abrirOrganigrama}>{S.organigrama.abrir}</button>
               <button type="button" disabled={deshacerCatalogo === null} onClick={() => void deshacerCambioCatalogo()}>{S.catalogo.deshacer}</button>
               {mapas !== undefined && <button type="button" disabled={ioBusy || modelador === null} onClick={abrirListaMapas}>{S.mapas.abrirMenu}</button>}
               {(mapas?.length ?? 0) > 0 && <button type="button" disabled={ioBusy || modelador === null} onClick={abrirElMapa}>{S.mapas.abrirElMapa}</button>}
@@ -3923,6 +3938,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
               <button type="button" title={suelto ? S.catalogo.necesitaProyecto : undefined} disabled={suelto || ioBusy || modelador === null} onClick={abrirTablas}>{S.tablas.abrir}</button>
               <button type="button" title={suelto ? S.catalogo.necesitaProyecto : undefined} disabled={suelto || ioBusy || modelador === null || !bpmnEnLienzo} onClick={abrirTexto}>{S.texto.abrir}</button>
               <button type="button" title={suelto ? S.catalogo.necesitaProyecto : undefined} disabled={suelto || ioBusy || modelador === null} onClick={abrirArbol}>{S.arbolProcesos.abrir}</button>
+              <button type="button" title={suelto ? S.catalogo.necesitaProyecto : undefined} disabled={suelto || ioBusy || modelador === null} onClick={abrirOrganigrama}>{S.organigrama.abrir}</button>
               <button type="button" disabled={deshacerCatalogo === null} onClick={() => void deshacerCambioCatalogo()}>{S.catalogo.deshacer}</button>
               {mapas !== undefined && <button type="button" disabled={ioBusy || modelador === null} onClick={abrirListaMapas}>{S.mapas.abrirMenu}</button>}
               {(mapas?.length ?? 0) > 0 && <button type="button" disabled={ioBusy || modelador === null} onClick={abrirElMapa}>{S.mapas.abrirElMapa}</button>}
