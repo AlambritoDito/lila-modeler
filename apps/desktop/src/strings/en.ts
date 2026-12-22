@@ -44,6 +44,7 @@ export const en = {
     /** The repository's catalog entries (#742): same texts as the web catalog's. */
     catalogo: 'Catalog…',
     raci: 'RACI matrix…',
+    registroRiesgos: 'Risk register…',
     tablas: 'Tables…',
     texto: 'Read as text…',
     arbolProcesos: 'Process tree…',

@@ -101,6 +101,8 @@ describe('LILA-213 · the two desktop catalogs are the same catalog in two langu
       // #826: the textual view is new.
       texto: 'Leer como texto…',
       arbolProcesos: 'Árbol de procesos…',
+      // #782: the risk register is new.
+      registroRiesgos: 'Registro de riesgos…',
       deshacerCatalogo: 'Deshacer el último cambio del catálogo',
       // #797: new.
       abrirElMapa: 'Abrir el mapa',

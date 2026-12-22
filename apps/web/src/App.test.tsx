@@ -9,7 +9,7 @@ import { startStartup, finishStartup } from './startup';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Modelador } from './Modeler';
-import { parseBpmn } from '@lila-modeler/engine/bpmn';
+import { annotateElement, parseBpmn } from '@lila-modeler/engine/bpmn';
 import { simulate } from '@lila-modeler/engine';
 import { catalogTable, catalogTableWorkbook, decodeLila, lintCatalog, processesOf, decodeLilaArchive, encodeLila, lilaEntryNames, renderMapSvg, withCatalog } from '@lila-modeler/engine/project';
 import { DesktopStore } from './store/DesktopStore';
@@ -67,6 +67,8 @@ const mocks = vi.hoisted(() => ({ gate: vi.fn(), worker: vi.fn(), exportXml: vi.
   publicarEstado: (_estado: unknown) => {},
   // #410: the command palette focuses the canvas after picking an element.
   enfocar: vi.fn(),
+  // #782: whether the canvas draws an element; absent, as a canvas that cannot say.
+  elemento: undefined as undefined | ((id: string) => unknown),
   // QA S1 of #507: the label editor bpmn-js opens on every append.
   edicionActiva: vi.fn(), completarEdicion: vi.fn(),
   // #453: how many shapes the selection has to align, what was asked, and the selection listener.
@@ -199,6 +201,7 @@ vi.mock('./Modeler', () => ({ Lienzo: ({ onListo, onEstado, onSeleccion }: { onL
   useEffect(() => { mocks.montajes += 1; mocks.publicarEstado = onEstado; mocks.listo = () => onListo({
     exportar: mocks.exportXml, abrir: mocks.abrir, cuellos: mocks.cuellos, ajustar: mocks.ajustar, zoom: mocks.zoom,
     repintar: mocks.repintar, exportarSvg: mocks.exportarSvg,
+    get elemento() { return mocks.elemento as never; },
     validacion: mocks.validacion, seleccionar: mocks.seleccionar, simulacionTokens: mocks.simulacionTokens, enfocar: mocks.enfocar,
     porcentajes: mocks.porcentajes, etiquetasPaso: mocks.etiquetasPaso, referencias: mocks.referencias,
     suscribir: (events: string[], callback: () => void) => {
@@ -8052,4 +8055,111 @@ it('the risk form assesses through the app: a refusal is worded, a write is save
   await escapeEnCatalogo();
   await click(T.app.guardar);
   expect(objeto()).toEqual(antes);
+});
+
+// ---------- risk register: File menu, ⌘K, native menu, live canvas, navigation (#782) ----------
+
+const registro = () => container.querySelector<HTMLDialogElement>('dialog.registro-riesgos');
+const botonRegistro = () => [...container.querySelectorAll<HTMLButtonElement>('.menu-archivo button')].find((b) => b.textContent === T.registroRiesgos.abrir)!;
+async function registroListo(): Promise<void> {
+  expect(registro()?.open).toBe(true);
+  await vi.waitFor(() => { expect(registro()!.textContent).not.toContain(T.registroRiesgos.pendiente); });
+}
+const escapeEnRegistro = () => act(async () => { registro()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); });
+const enRegistro = async (texto: string, fila?: string): Promise<void> => {
+  const raiz: ParentNode = fila === undefined ? registro()! : [...registro()!.querySelectorAll('tbody tr')].find((tr) => tr.children[0]!.textContent === fila)!;
+  await act(async () => { [...raiz.querySelectorAll('button')].find((b) => b.textContent === texto)!.click(); });
+};
+
+it('the risk register opens from the File menu, ⌘K and the native menu; Esc returns the focus; a loose diagram has it disabled (#782)', async () => {
+  lienzoQueRecuerda();
+  let menuNativo: ((a: unknown) => void) | null = null;
+  vi.stubGlobal('lila', { onMenu: (cb: (a: unknown) => void) => { menuNativo = cb; return () => {}; }, setMenuState: vi.fn(),
+    pendingOpenPath: async () => null, onOpenPath: () => () => {},
+    readSettings: async () => ({}), writeSettings: async () => {} });
+  await act(async () => root.unmount());
+  root = createRoot(container);
+  await act(async () => root.render(<App store={session} />));
+  // A version 1 or 2 project: enabled, and there is nothing to list.
+  await abrirDocumento(proyecto('p782', 'Sin catálogo') as ProjectDocument);
+  const menu = container.querySelector<HTMLDetailsElement>('.menu-archivo')!;
+  const entradas = [...menu.querySelectorAll('button')].map((b) => b.textContent);
+  expect(entradas.indexOf(T.registroRiesgos.abrir)).toBe(entradas.indexOf(T.organigrama.abrir) + 1);
+  menu.open = true;
+  botonRegistro().focus();
+  await act(async () => { botonRegistro().click(); });
+  await registroListo();
+  expect(menu.open).toBe(false);
+  expect(registro()!.textContent).toContain(T.registroRiesgos.vacio);
+  await escapeEnRegistro();
+  expect(registro()).toBeNull();
+  expect(document.activeElement).toBe(menu.querySelector('summary'));
+
+  await abrirConTeclado();
+  await escribir(T.registroRiesgos.abrir);
+  expect(opciones()).toEqual([T.registroRiesgos.abrir]);
+  await teclaPaleta('Enter');
+  await registroListo();
+  await escapeEnRegistro();
+  await act(async () => { menuNativo!('registroRiesgos'); });
+  await registroListo();
+  await escapeEnRegistro();
+
+  vi.mocked(session.openProject).mockResolvedValueOnce({ ...proyecto('p782s', 'Suelto'), loose: true } as ProjectDocument);
+  await click(T.app.abrir);
+  if (container.querySelector<HTMLDialogElement>('dialog.confirmar-reemplazo')?.open === true) await click(T.app.descartar);
+  expect([botonRegistro().disabled, botonRegistro().title]).toEqual([true, T.catalogo.necesitaProyecto]);
+  await act(async () => { menuNativo!('registroRiesgos'); });
+  expect(registro()).toBeNull();
+  await abrirConTeclado();
+  await escribir(T.registroRiesgos.abrir);
+  expect(opciones()).toEqual([]);
+});
+
+it('the risk register reads the canvas unsaved, goes to elements and processes, says when it cannot, and opens a risk in the catalog (#782)', async () => {
+  const lienzo = lienzoQueRecuerda();
+  const doc = await riskHotelRepository();
+  await abrirRepositorio(doc);
+  await asentarReparse();
+  const abrir = async (): Promise<void> => {
+    await act(async () => { botonRegistro().click(); });
+    await registroListo();
+  };
+  // A reference added on the canvas, not saved.
+  const sinGuardar = await annotateElement(doc.model.xml, 'Task_Greet', { refs: { riskRef: [OVERBOOKING] } });
+  mocks.exportXml.mockImplementation(async () => sinGuardar);
+  await abrir();
+  await act(async () => { registro()!.querySelectorAll<HTMLInputElement>('.registro-alcance input')[1]!.click(); });
+  expect([...registro()!.querySelectorAll('tbody th')].map((th) => th.textContent)).toContain('Greet guest');
+  await escapeEnRegistro();
+
+  mocks.exportXml.mockImplementation(async () => lienzo.xml());
+  await abrir();
+  mocks.seleccionar.mockClear();
+  await enRegistro('Check-out', 'Lost key cards');
+  expect(registro()).toBeNull();
+  expect(pestanasProceso()[2]!.getAttribute('aria-current')).toBe('true');
+  expect(mocks.seleccionar).toHaveBeenLastCalledWith('Task_Close', { centrar: true });
+
+  await abrir();
+  await enRegistro(T.registroRiesgos.usoProceso('Billing'));
+  expect(pestanasProceso()[1]!.getAttribute('aria-current')).toBe('true');
+  expect(mocks.seleccionar).toHaveBeenLastCalledWith([]);
+
+  // The canvas draws no such element.
+  mocks.elemento = () => undefined;
+  await abrir();
+  await enRegistro('Archive', 'Archived records lost');
+  expect(container.textContent).toContain(T.registroRiesgos.sinDibujo('File documents'));
+  mocks.elemento = undefined;
+  // The next navigation that works takes the notice away.
+  await abrir();
+  await enRegistro('Check-out', 'Lost key cards');
+  expect(container.textContent).not.toContain(T.registroRiesgos.sinDibujo('File documents'));
+
+  await abrir();
+  await enRegistro('Overbooking', 'Overbooking');
+  expect(registro()).toBeNull();
+  expect(panelCatalogo()?.open).toBe(true);
+  expect(panelCatalogo()!.querySelector('section.catalogo-detalle')!.getAttribute('aria-label')).toBe(T.catalogo.panel.detalle('Overbooking'));
 });
