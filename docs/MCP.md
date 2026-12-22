@@ -459,8 +459,8 @@ person as a spreadsheet and take it back ([`docs/CATALOG_SHEETS.md`](CATALOG_SHE
 - **`export_catalog_sheet`** writes the catalog: `format: "xlsx"` a workbook with one sheet per
   type, or only `type`; `format: "csv"` one `type`. The bytes are the engine's export, written
   through the rules of the other export tools: an existing file only with `overwrite: true`, the
-  `.lila` itself never. `report` gives `unknownTypes` (objects of types without a sheet: positions,
-  persons, risk scales, risks, controls and types this build does not know; not exported), `excluded` (catalog files that could not be read, a count of files), `lossy`
+  `.lila` itself never. `report` gives `unknownTypes` (objects of types without a sheet: those this
+  build does not know; not exported; every known type has one, and the `person` sheet is personal data), `excluded` (catalog files that could not be read, a count of files), `lossy`
   cells (characters a workbook cannot hold were dropped) and `tooLong` cells (their rows are left
   out), each named `<type>/<id>`.
 - **`import_catalog_sheet`** reads the sheet (a `.csv` needs `type`; with an `.xlsx`, `type` reads
@@ -773,6 +773,37 @@ ends first and the case ends where its main path does. To put the same deadline 
     "duration": "48h", "interrupting": false, "label": "No decision in 48 h", "to": "escalate" } } ] } }
 ```
 
+## Risk views
+
+Three read-only tools (`readOnlyHint: true`) over the views of
+[`docs/CATALOG_TYPES.md`](CATALOG_TYPES.md) § 6.5 and § 11, answering what
+`lila risk heatmap|matrix|register --json` prints. `project` is a `.lila` file. Each answer has
+`names` (id → catalog name); a project without a catalog gives empty results and a `note`.
+
+- **`get_risk_heatmap({ project, scale?, basis?, locale? })`** returns
+  `{ scale, basis, cells, notAssessed, notPlaceable, unresolvedScale, names }`. `basis` is
+  `inherent` (default) or `residual`; `scale` is implicit when the catalog has one, required with
+  several (the error names them), and `null` in the answer when there is none.
+- **`get_risk_control_matrix({ project, locale? })`** returns
+  `{ risks, controls, cells, unresolved, risksWithoutControls, controlsWithoutRisks, coverage, names }`.
+  With `truncated: true` (over 1,000,000 cells) `cells` is empty because it was not evaluated, not
+  because nothing is linked; the lists are whole and `note` says so.
+- **`get_process_risks({ project, process?, locale? })`** returns, with `process` (a slug),
+  `{ process, slug, processLevel, elements, names }`; without it, every risk as
+  `{ columns, rows, names }`.
+
+```json
+{ "name": "get_risk_heatmap", "arguments": { "project": "hotel.lila", "basis": "residual" } }
+```
+
+```json
+{ "name": "get_risk_control_matrix", "arguments": { "project": "hotel.lila" } }
+```
+
+```json
+{ "name": "get_process_risks", "arguments": { "project": "hotel.lila", "process": "check-in" } }
+```
+
 ## Modelling tools for agents
 
 `annotate_element`, `define_attribute`, `get_raci_matrix`, `import_scenario_sheet`,
@@ -1015,6 +1046,9 @@ answer with a summary unless `detail: "full"`).
 | `create_catalog_object` | `lila catalog create` | `unitRef`, `parentRef`, `ownerRef` are `--unit-ref`, `--parent-ref`, `--owner-ref`; `attributes` are `--attribute name=value`; `roleRefs`, `positionRefs`, `poolLinks` are a repeated `--role-ref`, `--position-ref`, `--pool-link process=pool`; `head` is `--head`/`--no-head`; `controlRefs`, `evidenceRefs` are a repeated `--control-ref`, `--evidence-ref`; `key` is `--key`/`--no-key`; `likelihoodLevels`, `impactLevels`, `bands` are a repeated `--likelihood-level`, `--impact-level`, `--band from=name`. |
 | `update_catalog_object` | `lila catalog update` | `baseRevision` is `--base-revision`; `null` is `""`, and `--clear-attributes`, `--clear-role-refs`, `--clear-position-refs`, `--clear-pool-links`, `--clear-control-refs`, `--clear-evidence-refs`, `--clear-bands` for the lists. |
 | `assess_risk` | `lila catalog assess` | `scaleRef` is `--scale`; `inherent` and `residual` are `--inherent L,I` and `--residual L,I`, their `null` `--clear-inherent` and `--clear-residual`; `assessedOn` is `--assessed-on`. |
+| `get_risk_heatmap` | `lila risk heatmap` | `scale` is `--scale`, `basis` is `--basis`; `--csv` is CLI only. |
+| `get_risk_control_matrix` | `lila risk matrix` | `--csv` is CLI only. |
+| `get_process_risks` | `lila risk register` | `process` is `--process`; `--xlsx` (the register workbook) is CLI only. |
 | `delete_catalog_object` | `lila catalog delete` | `replaceWith` is `--replace-with`, `removeReferences` is `--remove-references`. |
 | `find_usages` | `lila catalog usages` | |
 | `adopt_reference` | `lila catalog adopt` | `ref` is a positional. |
@@ -1235,7 +1269,7 @@ mcp_servers:
   `mcp_lila_<tool>` (`mcp_lila_create_process`); the arguments are the ones on this page.
 - `tools: { include: [...] }` limits what the agent sees, for example to the read-only
   `get_project`, `get_scenario`, `validate_bpmn`, `describe_process`, `get_process_outline`,
-  `get_raci_matrix` and `run_simulation` (which writes only with `saveTo`, `saveRun` or `logTo`).
+  `get_raci_matrix`, the three [risk views](#risk-views) and `run_simulation` (which writes only with `saveTo`, `saveRun` or `logTo`).
 
 The same block, with `command` and `args`, is the generic stdio configuration for any other MCP
 client.

@@ -632,9 +632,9 @@ RM-03 § 10), y la tabla de elementos de los procesos — las tools MCP `export_
 `import_catalog_sheet` ([`docs/es/MCP.md`](MCP.md#el-catálogo)) sobre las mismas funciones del motor:
 
 - `lila catalog export <proyecto.lila> --out <archivo.xlsx|archivo.csv>` escribe el catálogo: un
-  libro con una hoja por tipo (`role`, `unit`, `system`, `document`), o solo `--type t`; un `.csv`
+  libro con una hoja por tipo (`role`, `unit`, `system`, `document`, `position`, `person`, `risk-scale`, `risk`, `control`), o solo `--type t`; un `.csv`
   es un solo tipo, así que necesita `--type`. Imprime el archivo y el informe: `tipos desconocidos: 0`, o, cuando se dejan objetos fuera,
-  `tipos sin hoja` (puestos, personas, escalas de riesgo, riesgos, controles y tipos que esta versión no conoce, no se exportan), `archivos excluidos` (archivos del
+  `tipos sin hoja` (tipos que esta versión no conoce, no se exportan), `archivos excluidos` (archivos del
   catálogo que no se pudieron leer: cuenta archivos), cada celda que perdió caracteres que un libro
   de Excel no admite (`celda con pérdida: <tipo>/<id> <columna>`) y cada fila omitida por una celda
   de más de 32.767 caracteres. Nunca escribe el `.lila`. Un archivo que ya existe no se reemplaza
@@ -696,6 +696,45 @@ update role/role-h8ad7t0r3x5q unitRef
 roles fila 3 columna unitRef: no-reference: the unitRef reference "unit-h0n0n3x1st00" matches no unit object in the catalog.
 Se aplicó 1 fila en /…/hotel.lila, 1 rechazada.
 ```
+
+## `risk` (#777)
+
+Vistas de solo lectura de los riesgos y controles de un `.lila`
+([`docs/CATALOG_TYPES.md`](../CATALOG_TYPES.md) § 6.5 y § 11), con las mismas respuestas que la app
+y que las tools MCP `get_risk_heatmap`, `get_risk_control_matrix` y `get_process_risks`. Ningún
+comando escribe el `.lila`. Todos aceptan `--locale en|es`; `--json` imprime lo que devuelve su
+tool, con `names` (id → nombre del catálogo). Una carpeta de proyecto se rechaza, como en
+`lila export doc`.
+
+- `lila risk heatmap <proyecto.lila> [--scale id] [--basis inherent|residual] [--json|--csv]`: la
+  cuadrícula de una escala (filas de probabilidad de mayor a menor, nombres de riesgo en las celdas,
+  `·` si está vacía) y después los riesgos sin evaluar, los no ubicables y los que apuntan a una
+  escala ausente del catálogo. `--basis` es `inherent` si no se indica. `--scale` es implícita cuando
+  el catálogo tiene una escala; con varias es obligatoria (el rechazo las nombra); sin ninguna no hay
+  cuadrícula (`"scale": null`) y las listas conservan los riesgos.
+- `lila risk matrix <proyecto.lila> [--json|--csv]`: los controles de cada riesgo, los riesgos sin
+  controles, los controles sin riesgos, los ids de control que no corresponden a ninguno y los
+  elementos con un riesgo y sin control en ese mismo elemento (`coverage` en `--json`). Por encima de
+  1.000.000 de celdas la matriz no se evalúa: el texto y `note` lo dicen, `truncated` es `true`, las
+  listas están completas y `--csv` se rechaza.
+- `lila risk register <proyecto.lila> [--process slug] [--json]`: sin `--process`, todos los riesgos
+  (dueño, controles, ambas evaluaciones, fecha y procesos; `columns` y `rows` en `--json`). Con él,
+  los riesgos y controles del proceso y de cada uno de sus elementos. Un elemento sin id no se lista.
+- `lila risk register <proyecto.lila> --xlsx libro.xlsx [--force]` escribe el libro del registro de
+  todo el proyecto (las hojas `risk`, `control`, `risk-scale` y un resumen), de forma atómica. Un
+  archivo existente no se reemplaza sin `--force`, y el `.lila` nunca. No admite `--process` ni
+  `--json`.
+
+Un valor del resumen de más de 32.767 caracteres se sustituye por una nota, como en el libro, y una
+salida que repetiría nombres por encima de 50.000.000 de caracteres se rechaza.
+
+Un proyecto sin catálogo (versión 1 o 2) responde con resultados vacíos, lo dice y sale con `0`. Un
+rechazo (escala desconocida o ambigua, proceso desconocido, una base que no lo es) sale con `1`.
+
+```bash
+npx lila --lang es risk matrix examples/pedido.lila
+```
+Código de salida: `0`.
 
 ## `mcp`
 
