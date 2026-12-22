@@ -51,6 +51,7 @@ import { BOOKING_DESK, SIPOC_PARTIES, sipocHotelRepository } from '../project/fi
 
 const SIPOC = 'https://lila-modeler.org/schema/bpmn/sipoc/1';
 const LILA = 'https://lila-modeler.org/schema/bpmn/1';
+const OBJECTS = 'https://lila-modeler.org/schema/bpmn/objects/1';
 const ACME = 'http://acme.example/sipoc';
 
 const hotel = await sipocHotelRepository();
@@ -580,7 +581,7 @@ describe('one set of descriptors', () => {
       .map((name) => [`${folder}/${name}`.replaceAll('\\', '/'), readFileSync(join(ROOT, folder, name), 'utf8').replace(/^\s*(?:\/?\*|\/\/).*$/gm, '')] as const),
   );
 
-  test('every `BpmnModdle(` and `moddleExtensions` of the sources takes both', () => {
+  test('every `BpmnModdle(` and `moddleExtensions` of the sources takes all the descriptors', () => {
     const found = sources.flatMap(([file, text]) => [...text.matchAll(/\b(?:BpmnModdle\(([^)]*)\)|moddleExtensions\s*:\s*([^\n]*?)\s*(?:[,}]|$))/gm)].map((match) => [file, match[1] ?? match[2]!]));
     // Two read or write no element of Lila: they take no descriptor. `moddle.ts` declares the function.
     const bare = found.filter(([, given]) => !/^LILA_MODDLE(?:,|$)/.test(given)).map(([file]) => file!);
@@ -590,7 +591,7 @@ describe('one set of descriptors', () => {
     expect(importers).toEqual(['packages/engine/src/bpmn/moddle-extensions.ts']);
   });
 
-  test('the constant holds the two descriptors under their prefixes', () => {
-    expect(Object.entries(LILA_MODDLE).map(([key, { prefix, uri }]) => [key, prefix, uri])).toEqual([['lila', 'lila', LILA], ['lilasipoc', 'lilasipoc', SIPOC]]);
+  test('the constant holds the three descriptors under their prefixes', () => {
+    expect(Object.entries(LILA_MODDLE).map(([key, { prefix, uri }]) => [key, prefix, uri])).toEqual([['lila', 'lila', LILA], ['lilasipoc', 'lilasipoc', SIPOC], ['lilaobjects', 'lilaobjects', OBJECTS]]);
   });
 });
