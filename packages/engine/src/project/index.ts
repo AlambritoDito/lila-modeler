@@ -131,3 +131,17 @@ export type {
 } from './risk-views.js';
 export { objectCard, objectCardWorkbook, processCard, processCardWorkbook } from './insights-cards.js';
 export type { CardElementUse, CardEntry, CardFigures, CardReference, CardRun, ObjectCard, ProcessCard } from './insights-cards.js';
+export { repositorySummary, repositorySummaryWorkbook, summaryWithoutPersons } from './insights-summary.js';
+export type {
+  RepositorySummary,
+  SummaryActivity,
+  SummaryCall,
+  SummaryMapTarget,
+  SummaryObject,
+  SummaryPoolLink,
+  SummaryReference,
+  SummaryRisk,
+  SummarySection,
+  SummaryUnassessedRisk,
+  SummaryUncontrolled,
+} from './insights-summary.js';

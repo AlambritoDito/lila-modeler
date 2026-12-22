@@ -7,7 +7,7 @@
  */
 import { AnnotationContentLossError, describeContentLoss, readCatalogReferences, type CatalogReference } from '../bpmn/annotate.js';
 import type { UnreadableProcess } from '../element-table.js';
-import { agentToolMessages, messages } from '../messages/index.js';
+import { agentToolMessages, messages, type Locale } from '../messages/index.js';
 import type { CatalogObject } from './catalog.js';
 import { poolLinkUses, type PoolLinkUse } from './pool-links.js';
 import { processesOf, processIds } from './repository.js';
@@ -165,17 +165,17 @@ export function usageIndex(document: ProjectDocument): Promise<UsageIndex> {
  */
 export async function usageOfReadable(
   document: ProjectDocument,
-  options: { readonly pause?: Pause | undefined } = {},
+  options: { readonly pause?: Pause | undefined; readonly locale?: Locale | undefined } = {},
 ): Promise<{ readonly index: UsageIndex; readonly unreadable: readonly UnreadableProcess[] }> {
   const unreadable: UnreadableProcess[] = [];
-  const index = await buildIndex(document, { unreadable, pause: options.pause });
+  const index = await buildIndex(document, { unreadable, pause: options.pause, locale: options.locale });
   return { index, unreadable };
 }
 
 /** The index of `usageIndex`; with `unreadable`, a model that cannot be read is listed there instead of thrown. */
 async function buildIndex(
   document: ProjectDocument,
-  options: { readonly unreadable?: UnreadableProcess[]; readonly pause?: Pause | undefined },
+  options: { readonly unreadable?: UnreadableProcess[]; readonly pause?: Pause | undefined; readonly locale?: Locale | undefined },
 ): Promise<UsageIndex> {
   const catalog = document.catalog ?? [];
   const uses: Record<string, CatalogUse[]> = Object.create(null) as Record<string, CatalogUse[]>;
@@ -203,7 +203,7 @@ async function buildIndex(
       if (options.unreadable === undefined) throw error;
       const message =
         error instanceof AnnotationContentLossError
-          ? agentToolMessages('en').contentLoss(describeContentLoss(error.issues, messages('en').cli))
+          ? agentToolMessages(options.locale ?? 'en').contentLoss(describeContentLoss(error.issues, messages(options.locale ?? 'en').cli))
           : error instanceof Error ? error.message : String(error);
       options.unreadable.push({ slug: process.slug, ...(process.id !== undefined ? { id: process.id } : {}), name: process.name, message });
     }
