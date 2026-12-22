@@ -385,6 +385,8 @@ export interface ScenarioPanelProps {
    * the first problem — its step, its element selected, the step's banner — and says why.
    */
   onSimular?: () => void;
+  /** Why nothing can be simulated now (#1046: a map is shown), or `null`: «▶ Simulate» is off and the panel says it. */
+  sinSimular?: string | null;
   /** Lote M: the number of problems that hold the run back, for the shell's «▶ Simulate» badge. */
   onConteoProblemas?: (n: number) => void;
   /**
@@ -438,6 +440,7 @@ export function ScenarioPanel({
   pasoPedido = null,
   onPasoAtendido,
   onSimular,
+  sinSimular = null,
   onConteoProblemas,
   irAlProblema = null,
   onProblemaAtendido,
@@ -1027,7 +1030,8 @@ export function ScenarioPanel({
           <button
             type="button"
             className="boton primario sim-simular"
-            title={`${S.pasosSim.simular} (${atajoSimular})`}
+            title={sinSimular ?? `${S.pasosSim.simular} (${atajoSimular})`}
+            disabled={sinSimular !== null}
             onClick={simular}
           >
             <span aria-hidden="true">▶ </span>
@@ -1071,8 +1075,8 @@ export function ScenarioPanel({
           <p className="ayuda">{S.escenario.pasoAyuda[paso]}</p>
         </div>
 
-        {aviso !== null && (
-          <p role="status" className="sim-aviso">{aviso}</p>
+        {(sinSimular ?? aviso) !== null && (
+          <p role="status" className="sim-aviso">{sinSimular ?? aviso}</p>
         )}
 
         {delPaso.length > 0 && (
@@ -1167,7 +1171,7 @@ export function ScenarioPanel({
               {S.pasosSim.siguiente(S.escenario.paso[siguiente] ?? siguiente)}
             </button>
           ) : (
-            <button type="button" className="boton primario" onClick={simular}>
+            <button type="button" className="boton primario" disabled={sinSimular !== null} onClick={simular}>
               <span aria-hidden="true">▶ </span>
               {S.pasosSim.simular}
             </button>
