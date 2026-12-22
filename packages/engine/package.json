@@ -17,6 +17,7 @@
     },
     "./bpmn/lila.moddle.json": "./dist/bpmn/lila.moddle.json",
     "./bpmn/sipoc.moddle.json": "./dist/bpmn/sipoc.moddle.json",
+    "./bpmn/lilaobjects.moddle.json": "./dist/bpmn/lilaobjects.moddle.json",
     "./outline": {
       "types": "./dist/bpmn/outline.d.ts",
       "default": "./dist/bpmn/outline.js"

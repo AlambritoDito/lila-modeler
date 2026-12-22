@@ -116,10 +116,10 @@ every element, resource, flow and outcome. `--json <file>` writes the `CompareRe
 Produces the deliverables without the app — no window, no browser — from the same engine code
 the app uses:
 
-- `lila export diagram <model.bpmn|project.lila>` draws the diagram with the engine's own SVG
+- `lila export diagram <model.bpmn|project.lila|folder>` draws the diagram with the engine's own SVG
   renderer (the BPMN DI geometry, Lila Light colours on white). Without `--out` it prints the SVG
   on stdout. With `--overlay bottlenecks|heatmap` (#669) it colours the diagram with a stored run
-  of the `.lila` on the app's scale and Lila Light's `sim.bottleneck` colours: `bottlenecks` tints
+  of the `.lila` or project folder on the app's scale and Lila Light's `sim.bottleneck` colours: `bottlenecks` tints
   the canvas's bottleneck cut, each with its mean wait and utilization; `heatmap` tints every
   measured task as the Results heat map does, with its wait, and marks the cut. The run is drawn
   on the model it ran on. An overlay on a `.bpmn`, or with no stored run, is an error; so is
@@ -140,13 +140,12 @@ the app uses:
   (another engine version or platform), they are left out and a note on stderr says why
   (`docs/RESULTS_FORMAT.md` § 12).
 
-**A project folder** (#745, `docs/PROJECT_FORMAT.md`) is taken by `doc` and `results` in place of
+**A project folder** (#745, `docs/PROJECT_FORMAT.md`) is taken by `diagram`, `doc` and `results` in place of
 the `.lila`, named by itself or by its `lila-project.json`, and gives the same files as the `.lila`
-of those contents, unless a file of the folder starts with a byte order mark: a `.lila` reads such a
-file and a folder does not. A folder without that manifest is refused, and so is one whose manifest is broken
+of those contents, byte order marks included (`docs/PROJECT_FORMAT.md`). A folder without that manifest is refused, and so is one whose manifest is broken
 or that lacks a model. A scenario or run that cannot be read is left out, as in a `.lila`. No file of
 the folder's project layout is ever a destination, `--force` or not; a new file in the folder is
-written as anywhere else. `diagram` takes no folder.
+written as anywhere else.
 
 `--format` defaults to the extension of `--out` (`.docx`, `.html`, `.xlsx`). `--process` picks
 the process of a repository, as elsewhere. **Runs** are the ones the app saved in the `.lila`:
@@ -524,6 +523,7 @@ same rules. Every subcommand takes the `.lila` as its first positional:
   `--attribute name=value` (repeatable, in order), `--unit-ref id` (a role or a position),
   `--parent-ref id` (a unit), `--external`/`--no-external` (a unit that is outside the organization, and
   with it every unit under it), `--owner-ref id` and `--url url` (a system or a document),
+  `--depends-on-ref id` (a system it needs to work; repeatable, never itself),
   `--role-ref id` (a position; repeatable, in order), `--head`/`--no-head` (a position),
   `--position-ref id` (a person; repeatable, in order) and `--pool-link process=pool` (a role;
   repeatable; the pool is everything after the first `=`) set its fields. A `person` is personal
@@ -546,7 +546,7 @@ same rules. Every subcommand takes the `.lila` as its first positional:
   optional field (MCP's `null`; in `create`, `""` is stored as given, as MCP stores it);
   `--attribute` replaces the whole list and `--clear-attributes` removes it. So do `--role-ref`,
   `--position-ref` and `--pool-link` with their lists, removed by `--clear-role-refs`,
-  `--clear-position-refs` and `--clear-pool-links`; `--no-head` removes `head` and `--no-external` removes `external`. Likewise
+  `--clear-position-refs` and `--clear-pool-links`; `--depends-on-ref` replaces its list too, removed by `--clear-depends-on-refs`; `--no-head` removes `head` and `--no-external` removes `external`. Likewise
   `--control-ref`/`--clear-control-refs`, `--evidence-ref`/`--clear-evidence-refs`, `--band`/`--clear-bands`
   and `--no-key`; the two level lists of a scale are required, so clearing them is refused. A revision other than the object's exits `1` with `E-REVISION`: read it again.
   `create` and `update` refuse (exit `1`) a reference they add to an id that names no object of

@@ -109,6 +109,8 @@ export interface OuterCodeMessages {
   'W-RIESGO-EVALUACION-INCOMPLETA/sin-escala': (object: string) => string;
   /** `role.poolLinks` (RM-03 § 8.2): a missing process, a missing resource, a malformed value. */
   'W-UNIDAD-EXTERNA': (object: string) => string;
+  'W-SISTEMA-DEPENDENCIA': (object: string) => string;
+  'W-SISTEMA-DEPENDENCIA/propio': (object: string) => string;
   'W-ENLACE-POOL/proceso': (object: string, pool: string, process: string) => string;
   'W-ENLACE-POOL/recurso': (object: string, process: string, pool: string) => string;
   'W-ENLACE-POOL/formato': (object: string) => string;
@@ -552,6 +554,7 @@ export interface CliMessages {
   exportFileNeeded: (path: string) => string;
   exportRunAndScenario: () => string;
   /* --- the run overlay of `lila export diagram` / `export_diagram` (#669) -- */
+  exportProcessNeedsProject: () => string;
   exportOverlayNeedsLila: (file: string) => string;
   exportOverlayNoRun: (overlay: string, detail: string) => string;
   exportRunNeedsOverlay: () => string;

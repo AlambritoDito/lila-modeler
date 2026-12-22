@@ -62,6 +62,7 @@ import {
   type CatalogObject,
 } from './catalog.js';
 import { ProjectFormatError, isPlainObject, isRevision, readProjectDocument, runProblem } from './document.js';
+import { JsonBoundsError, parseProjectJson } from './json-bounds.js';
 import { compareMaps, mapFileBytes, readMapBytes, type MapDocument } from './maps.js';
 import { compareMeasurementFiles, measurementFileBytes, measurementPath, readMeasurementBytes, type MeasurementFile } from './measurements.js';
 import { isProcessSlug, processesOf, withProcesses } from './repository.js';
@@ -339,14 +340,14 @@ function checkFolderRecord(name: string, raw: Uint8Array, problems: ProjectProbl
 
 /** A scenario entry's content, or an error saying why it cannot be one. A draft only has to be a JSON object. */
 function readScenarioEntry(raw: Uint8Array): ScenarioDocument {
-  const parsed: unknown = JSON.parse(strFromU8(raw));
+  const parsed = parseProjectJson(strFromU8(raw));
   if (!isPlainObject(parsed)) throw new Error('the content is not a JSON object.');
   return parsed;
 }
 
 /** A run entry's content, or an error saying why it cannot be one. */
 function readRunEntry(raw: Uint8Array): StoredRun {
-  const parsed: unknown = JSON.parse(strFromU8(raw));
+  const parsed = parseProjectJson(strFromU8(raw));
   const problem = runProblem(parsed);
   if (problem !== null) throw problem;
   return parsed as unknown as StoredRun;
@@ -951,7 +952,7 @@ function unzip(bytes: Uint8Array, damaged: string[] = [], skipped?: Map<string, 
 function readManifest(raw: Uint8Array, problems: ProjectProblem[]): Manifest | null {
   let parsed: unknown;
   try {
-    parsed = JSON.parse(strFromU8(raw));
+    parsed = parseProjectJson(strFromU8(raw));
   } catch (error) {
     problems.push({ file: MANIFEST_FILE, message: (error as Error).message });
     return null;
@@ -1225,8 +1226,10 @@ export function readLilaPreserved(bytes: Uint8Array): { readonly id: string; rea
 
 function peekManifest(raw: Uint8Array): unknown {
   try {
-    return JSON.parse(strFromU8(raw));
-  } catch {
+    return parseProjectJson(strFromU8(raw));
+  } catch (error) {
+    // Refused here, or a repository would be blamed for a missing root `model.bpmn` (#1080).
+    if (error instanceof JsonBoundsError) throw new ProjectFormatError('LILA-MANIFEST', `"${MANIFEST_FILE}": ${error.message}`);
     return undefined;
   }
 }

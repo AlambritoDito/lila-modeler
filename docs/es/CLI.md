@@ -120,10 +120,10 @@ Comparación (la tool MCP `compare_scenarios` escribe los mismos bytes con `form
 Produce los entregables sin la app —sin ventana ni navegador— con el mismo código del motor que
 usa la app:
 
-- `lila export diagram <modelo.bpmn|proyecto.lila>` dibuja el diagrama con el renderizador SVG
+- `lila export diagram <modelo.bpmn|proyecto.lila|carpeta>` dibuja el diagrama con el renderizador SVG
   propio del motor (la geometría del DI de BPMN, colores de Lila Light sobre blanco). Sin `--out`
   imprime el SVG por stdout. Con `--overlay bottlenecks|heatmap` (#669) colorea el diagrama con una
-  corrida guardada del `.lila`, con la escala de la app y los colores `sim.bottleneck` de Lila
+  corrida guardada del `.lila` o de la carpeta de proyecto, con la escala de la app y los colores `sim.bottleneck` de Lila
   Light: `bottlenecks` tiñe el corte de cuellos del lienzo, cada uno con su espera media y su
   utilización; `heatmap` tiñe cada tarea medida como el mapa de calor de Resultados, con su espera,
   y marca el corte. La corrida se dibuja sobre el modelo con el que corrió. Una capa sobre un
@@ -145,14 +145,12 @@ usa la app:
   cuando esa nueva corrida no reproduce los KPI guardados (otra versión del motor u otra
   plataforma), quedan fuera y una nota por stderr dice por qué (`docs/es/RESULTS_FORMAT.md` § 12).
 
-**Una carpeta de proyecto** (#745, `docs/es/PROJECT_FORMAT.md`) sirve a `doc` y `results` en lugar
+**Una carpeta de proyecto** (#745, `docs/es/PROJECT_FORMAT.md`) sirve a `diagram`, `doc` y `results` en lugar
 del `.lila`, nombrada por sí misma o por su `lila-project.json`, y da los mismos archivos que el
-`.lila` con ese contenido, salvo que un archivo de la carpeta empiece con una marca de orden de
-bytes (BOM): un `.lila` lee ese archivo y una carpeta no. Se rechaza una carpeta sin ese manifiesto, con el manifiesto dañado o a la
+`.lila` con ese contenido, incluidas las marcas de orden de bytes (`docs/es/PROJECT_FORMAT.md`). Se rechaza una carpeta sin ese manifiesto, con el manifiesto dañado o a la
 que le falta un modelo. Un escenario o una corrida que no se puede leer queda fuera, como en un
 `.lila`. Ningún archivo de la estructura de proyecto de la carpeta es nunca un destino, con `--force`
-o sin él; un archivo nuevo dentro de la carpeta se escribe como en cualquier otro sitio. `diagram`
-no admite carpetas.
+o sin él; un archivo nuevo dentro de la carpeta se escribe como en cualquier otro sitio.
 
 `--format` sale por defecto de la extensión de `--out` (`.docx`, `.html`, `.xlsx`). `--process`
 elige el proceso de un repositorio, como en el resto. Las **corridas** son las que la app guardó en
@@ -536,7 +534,8 @@ y con las mismas reglas. Todos los subcomandos reciben el `.lila` como primer ar
   objeto con un id generado (`<tipo>-` y 12 caracteres) y revisión 1. `--description texto`,
   `--attribute nombre=valor` (repetible, en orden), `--unit-ref id` (un rol o un puesto),
   `--parent-ref id` (una unidad), `--external`/`--no-external` (una unidad que está fuera de la
-  organización, y con ella todas las que cuelgan de ella), `--owner-ref id` y `--url url` (un sistema o un documento),
+  organización, y con ella todas las que cuelgan de ella), `--owner-ref id` y `--url url` (un sistema o un documento), `--depends-on-ref id` (un sistema que
+  necesita para funcionar; repetible, nunca él mismo),
   `--role-ref id` (un puesto; repetible, en orden), `--head`/`--no-head` (un puesto),
   `--position-ref id` (una persona; repetible, en orden) y `--pool-link proceso=pool` (un rol;
   repetible; el pool es todo lo que sigue al primer `=`) fijan sus campos. Una persona (`person`)
@@ -560,7 +559,7 @@ y con las mismas reglas. Todos los subcomandos reciben el `.lila` como primer ar
   `""` quita un campo opcional (el `null` del MCP; en `create`, `""` se guarda tal cual, como lo
   guarda el MCP); `--attribute` reemplaza la lista entera y `--clear-attributes` la quita. Igual `--role-ref`,
   `--position-ref` y `--pool-link` con sus listas, que quitan `--clear-role-refs`,
-  `--clear-position-refs` y `--clear-pool-links`; `--no-head` quita `head` y `--no-external` quita `external`. Lo mismo con
+  `--clear-position-refs` y `--clear-pool-links`; `--depends-on-ref` también reemplaza su lista, que quita `--clear-depends-on-refs`; `--no-head` quita `head` y `--no-external` quita `external`. Lo mismo con
   `--control-ref`/`--clear-control-refs`, `--evidence-ref`/`--clear-evidence-refs`, `--band`/`--clear-bands`
   y `--no-key`; las dos listas de niveles de una escala son obligatorias, así que quitarlas se
   rechaza. Una revisión distinta de la del objeto sale con `1` y
