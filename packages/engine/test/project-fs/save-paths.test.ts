@@ -143,6 +143,7 @@ describe('every kept entry survives every engine save path (RM-04 § 9.1, #816)'
     expect(out.document.maps?.map((m) => m.id)).toEqual(['map-b4ck0ff1c3x9', 'map-h0t3lm4pr00t']);
     const problems = out.problems.map((p) => p.file).sort();
     // `maps/m.json` holds no map (#775): explained on every open, and kept like the other entries.
-    expect(problems).toEqual(into === 'lila' && notesTravel ? ['maps/m.json', 'notes.md', BROKEN].sort() : ['maps/m.json', BROKEN].sort());
+    // No document names the attachment: reported too (RM-04 § 2.6, V5).
+    expect(problems).toEqual(into === 'lila' && notesTravel ? [ATT, 'maps/m.json', 'notes.md', BROKEN].sort() : [ATT, 'maps/m.json', BROKEN].sort());
   });
 });
