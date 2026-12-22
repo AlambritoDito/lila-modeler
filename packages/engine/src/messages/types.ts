@@ -106,6 +106,10 @@ export interface OuterCodeMessages {
   'W-MEDICION-CONFLICTO': (file: string, count: number, date: string) => string;
   'W-MEDICION-AMBITO': (file: string, count: number, process: string, element: string | undefined) => string;
 
+  /* --- project/catalog-lint.ts (#962, RM-05 § 9.2) ------------------- */
+  'W-KPI-METRICA/unidad': (kpi: string, unit: string, metric: string) => string;
+  'W-KPI-METRICA/nivel': (kpi: string, metric: string, process: string, element: string | undefined) => string;
+
   /* --- project/map-lint.ts (#776, RM-02 § 8.2) ----------------------- */
   /** `item` is the node's or link's id, or `#<position>` (from 1) when it has no string id. */
   'W-MAPA-ELEMENTO/nodo': (map: string, item: string) => string;

@@ -1,6 +1,6 @@
 /**
- * KPI status, readings and series (#961, RM-05 §§ 4, 6, 7, 12). The values of simulated KPIs are
- * #962.
+ * KPI status, readings and series (#961, RM-05 §§ 4, 6, 7, 12). The values of simulated KPIs:
+ * `kpi-simulated.test.ts`.
  */
 import { describe, expect, it } from 'vitest';
 import {
@@ -123,8 +123,8 @@ describe('the fixture of #959', () => {
     expect(readings.map((r) => [r.kpi, r.place?.element, r.value?.value ?? null, r.status ?? r.reason])).toEqual([
       [CHECK_IN_TIME, undefined, 4.6, 'near'],
       [CHECK_IN_TIME, 'Task_Verify', 1.5, 'met'],
-      [CHECK_IN_TIME_SIMULATED, undefined, null, 'no-run'],
-      [CHECK_IN_COST_SIMULATED, undefined, null, 'no-run'],
+      [CHECK_IN_TIME_SIMULATED, undefined, null, 'no-scenario'],
+      [CHECK_IN_COST_SIMULATED, undefined, null, 'scenario-not-chosen'],
       [GUEST_SATISFACTION, undefined, null, 'no-measurement'],
     ]);
     expect(readings[0]).toEqual({
@@ -146,8 +146,8 @@ describe('the fixture of #959', () => {
     expect(readings.map((r) => [r.kpi, r.at, r.place, r.value?.value ?? null, r.status ?? r.reason])).toEqual([
       [CHECK_IN_TIME, process, null, 4.6, 'near'],
       [CHECK_IN_TIME, verify, verify, 1.5, 'met'],
-      [CHECK_IN_TIME_SIMULATED, process, process, null, 'no-run'],
-      [CHECK_IN_COST_SIMULATED, process, process, null, 'no-run'],
+      [CHECK_IN_TIME_SIMULATED, process, process, null, 'no-scenario'],
+      [CHECK_IN_COST_SIMULATED, process, process, null, 'scenario-not-chosen'],
     ]);
     expect(await kpiReadings(document, await usageIndex(document), { today: TODAY, process: CHECK_IN, kpi: CHECK_IN_TIME })).toEqual(readings.slice(0, 2));
   });
@@ -164,6 +164,23 @@ describe('the fixture of #959', () => {
     const unmeasured = await kpiReadings({ ...document, measurements: [] }, index, { today: TODAY, process: CHECK_IN, kpi: CHECK_IN_TIME });
     expect(unmeasured.map((r) => [r.place, r.value, r.reason])).toEqual(unmeasured.map((r) => [r.at, null, 'no-measurement']));
     expect(unmeasured).toHaveLength(2);
+  });
+
+  it('falls back to the whole indicator when a place has only later values', async () => {
+    const later = TIME.replace('"element":"Task_Verify","date":"2026-11-30"', '"element":"Task_Verify","date":"2027-11-30"');
+    const document = decodeLila(await hotelWith({ [TIME_ENTRY]: later }));
+    const index = await usageIndex(document);
+    const verify = { process: CHECK_IN, element: 'Task_Verify' };
+    const card = async (changed: ProjectDocument) =>
+      (await kpiReadings(changed, index, { today: TODAY, process: CHECK_IN, kpi: CHECK_IN_TIME })).find((r) => r.at!.element === 'Task_Verify')!;
+    expect(await card(document)).toMatchObject({ at: verify, place: null, value: { value: 4.6 }, status: 'near' });
+    // With nothing up to today anywhere, there is no value, and the place is the one asked about.
+    const none = await card({ ...document, measurements: document.measurements!.map((f) => ({ ...f, measurements: f.measurements.map((m) => ({ ...m, date: '2027-11-30' })) })) });
+    expect(none).toMatchObject({ at: verify, place: verify, value: null, reason: 'no-measurement' });
+    // The same for a conflict in the whole indicator.
+    const whole = { date: '2026-12-01', source: 'manual' as const, unit: 'min' };
+    const conflict = await card({ ...document, measurements: [{ formatVersion: 1, type: 'kpi-observation', id: CHECK_IN_TIME, measurements: [{ ...whole, value: 1 }, { ...whole, value: 2 }] }] });
+    expect(conflict).toMatchObject({ at: verify, place: verify, value: null, reason: 'conflict' });
   });
 
   it('says that an excluded file cannot be read', async () => {

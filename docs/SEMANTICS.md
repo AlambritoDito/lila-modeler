@@ -1557,6 +1557,10 @@ version 1 or 2 project: a warning never makes validation fail.
   the repository, or whose pool no scenario of that process has once `extends` is resolved, or a
   `poolLinks` value that is not a list of pairs without repeats. It comes after the object warnings,
   in catalog order and then link order. The value is kept as it is.
+- `W-KPI-METRICA` (#962): a `simulated` KPI ([KPI measurements](KPI_MEASUREMENTS.md) § 9.2) whose
+  `unit` does not fit its `metric`, or linked from a place of the other level. The entry is
+  `{ code, object, field, process?, element?, message }`, before the measurement warnings, in
+  catalog order. A money unit depends on the run and is never a warning.
 - `W-MEDICION-SIN-KPI`, `W-MEDICION-DUPLICADA`, `W-MEDICION-CONFLICTO` and `W-MEDICION-AMBITO` (#959):
   a KPI measurement file ([KPI measurements](KPI_MEASUREMENTS.md) § 9.2) of a KPI that is not in the
   catalog, with equal or different entries for one place and date, or measuring a process or an
@@ -1581,6 +1585,8 @@ W-RIESGO-EVALUACION-INCOMPLETA: risk/<id>: the assessment has values and no scal
 W-ENLACE-POOL: role/<id>: the resource pool link "<pool>" names process <process>, which is not in the repository; it is kept as it is.
 W-ENLACE-POOL: role/<id>: no scenario of process <process> has a resource "<pool>"; the link is kept as it is.
 W-ENLACE-POOL: role/<id>: poolLinks is not a list of { "process", "pool" } pairs without repeats; it is kept as it is.
+W-KPI-METRICA: kpi/<id>: the unit "<unit>" does not fit the metric <metric>; it has no value.
+W-KPI-METRICA: kpi/<id>: the metric <metric> does not apply to <place>, where it is linked.
 W-MEDICION-SIN-KPI: <file>: no KPI <id> in the catalog; its <n> measurements are kept as they are.
 W-MEDICION-DUPLICADA: <file>: <n> equal entries for <date>; they count once.
 W-MEDICION-CONFLICTO: <file>: <n> different values for <date>; none is used until one is chosen.
