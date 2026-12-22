@@ -787,7 +787,8 @@ Three read-only tools (`readOnlyHint: true`) over the views of
 - **`get_risk_control_matrix({ project, locale? })`** returns
   `{ risks, controls, cells, unresolved, risksWithoutControls, controlsWithoutRisks, coverage, names }`.
   With `truncated: true` (over 1,000,000 cells) `cells` is empty because it was not evaluated, not
-  because nothing is linked; the lists are whole and `note` says so.
+  because nothing is linked; the lists are whole and `note` says so. `coverage` counts a pool and the
+  process it refers to as one element, listed as the process.
 - **`get_process_risks({ project, process?, locale? })`** returns, with `process` (a slug),
   `{ process, slug, processLevel, elements, names }`; without it, every risk as
   `{ columns, rows, names }`.

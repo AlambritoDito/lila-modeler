@@ -817,7 +817,8 @@ Tres tools de solo lectura (`readOnlyHint: true`) sobre las vistas de
 - **`get_risk_control_matrix({ project, locale? })`** — devuelve
   `{ risks, controls, cells, unresolved, risksWithoutControls, controlsWithoutRisks, coverage, names }`.
   Con `truncated: true` (más de 1.000.000 de celdas) `cells` está vacío porque no se evaluó, no
-  porque no haya vínculos; las listas están completas y `note` lo dice.
+  porque no haya vínculos; las listas están completas y `note` lo dice. `coverage` cuenta un pool y el
+  proceso al que hace referencia como un solo elemento, listado como el proceso.
 - **`get_process_risks({ project, process?, locale? })`** — con `process` (un slug) devuelve
   `{ process, slug, processLevel, elements, names }`; sin él, todos los riesgos como
   `{ columns, rows, names }`.

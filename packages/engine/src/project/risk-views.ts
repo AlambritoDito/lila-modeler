@@ -80,7 +80,7 @@ export interface RiskCoverageProcess {
   readonly elementsWithoutControl: readonly {
     readonly element: string;
     readonly name: string;
-    /** `true` for the `bpmn:process` itself. */
+    /** `true` for the `bpmn:process` itself, which a pool that refers to it counts as (#908). */
     readonly processLevel: boolean;
     readonly risks: readonly RiskViewRef[];
   }[];
@@ -279,13 +279,22 @@ function refsOf(ids: ReadonlySet<string>, objects: ReadonlyMap<string, CatalogOb
     .sort((a, b) => byText(a.name ?? a.id, a.id, b.name ?? b.id, b.id));
 }
 
-/** The elements of `process` that hold a risk or a control, in model order. */
-async function placedElements(process: ProcessDocument, index: UsageIndex): Promise<[string, AnnotatableElement, Placed][]> {
+/**
+ * The elements of `process` that hold a risk or a control, in model order; for a pool, also the
+ * `bpmn:process` it refers to.
+ */
+async function placedElements(
+  process: ProcessDocument,
+  index: UsageIndex,
+): Promise<[string, AnnotatableElement, Placed, ([string, AnnotatableElement] | undefined)][]> {
   const placed = placementsOf(index).get(process.slug);
   if (placed === undefined) return [];
-  return Object.entries(await annotatableElements(process.model.xml)).flatMap(([id, element]): [string, AnnotatableElement, Placed][] => {
+  const all = await annotatableElements(process.model.xml);
+  return Object.entries(all).flatMap(([id, element]): [string, AnnotatableElement, Placed, ([string, AnnotatableElement] | undefined)][] => {
     const at = placed.get(id);
-    return at === undefined ? [] : [[id, element, at]];
+    if (at === undefined) return [];
+    const ref = element.type === 'bpmn:Participant' ? element.processRef : undefined;
+    return [[id, element, at, ref !== undefined && all[ref]?.type === 'bpmn:Process' ? [ref, all[ref]] : undefined]];
   });
 }
 
@@ -293,15 +302,24 @@ const headOf = (process: ProcessDocument) => ({ ...(process.id !== undefined ? {
 
 /**
  * Per process, in project order, the elements (the process itself included) with a risk and no
- * resolved control on that same element. `index` is `usageIndex(document)`.
+ * resolved control on that same element. A pool and the process it refers to are one place, listed
+ * under the process (#908). `index` is `usageIndex(document)`.
  */
 export async function riskCoverage(document: ProjectDocument, index: UsageIndex): Promise<RiskCoverageProcess[]> {
   const { risks, controls } = indexOf(document.catalog ?? []);
   const out: RiskCoverageProcess[] = [];
   for (const process of processesOf(document)) {
-    const elementsWithoutControl = (await placedElements(process, index))
-      .filter(([, , at]) => at.riskRef.size > 0 && ![...at.controlRef].some((id) => controls.has(id)))
-      .map(([element, { name, type }, at]) => ({ element, name, processLevel: type === 'bpmn:Process', risks: refsOf(at.riskRef, risks) }));
+    const places = new Map<string, Placed & { readonly holder: AnnotatableElement }>();
+    for (const [id, element, at, pooled] of await placedElements(process, index)) {
+      const [key, holder] = pooled ?? [id, element];
+      let place = places.get(key);
+      if (place === undefined) places.set(key, (place = { holder, riskRef: new Set(), controlRef: new Set() }));
+      for (const risk of at.riskRef) place.riskRef.add(risk);
+      for (const control of at.controlRef) place.controlRef.add(control);
+    }
+    const elementsWithoutControl = [...places]
+      .filter(([, at]) => at.riskRef.size > 0 && ![...at.controlRef].some((id) => controls.has(id)))
+      .map(([element, { holder: { name, type }, riskRef }]) => ({ element, name, processLevel: type === 'bpmn:Process', risks: refsOf(riskRef, risks) }));
     out.push({ ...headOf(process), elementsWithoutControl });
   }
   return out;

@@ -209,6 +209,39 @@ describe('riskCoverage and processRegister', () => {
     expect((await coverage(document))['check-in']).toEqual([['Task_Verify', false, [OVERBOOKING]]]);
   });
 
+  describe('a pool and its process are one place (#908)', () => {
+    /** Check-out with two pools on processes of their own and a black box, plus `controls` on the catalog. */
+    async function pooled(refs: Record<string, { riskRef?: string[]; controlRef?: string[] }>) {
+      const document = await riskHotelRepository();
+      const processes = document.processes!.map((p) => p.slug !== 'check-out' ? p : { ...p, model: { ...p.model, xml: p.model.xml.replace(
+        /(<(?:bpmn:)?process )/,
+        '<bpmn:collaboration id="C"><bpmn:participant id="Pool_1" processRef="Process_CheckOut"/><bpmn:participant id="Pool_2" processRef="Process_Other"/>' +
+          '<bpmn:participant id="Pool_Box"/></bpmn:collaboration><bpmn:process id="Process_Other"/>$1',
+      ) } });
+      const annotated = await withReferences({ ...document, processes }, Object.entries(refs).map(([element, r]) => ['check-out', element, r] as const));
+      return (await coverage(annotated))['check-out']!.filter(([element]) => element !== 'Task_Close');
+    }
+    const controlRef = [DEPOSIT_CHECK];
+
+    test.each([['Pool_1', 'Process_CheckOut'], ['Process_CheckOut', 'Pool_1']])('a risk on %s is covered by the control on %s', async (risked, controlled) => {
+      expect(await pooled({ [risked]: { riskRef: [OVERBOOKING] }, [controlled]: { controlRef } })).toEqual([]);
+    });
+
+    test('both sides, or the pool alone, are one entry of the process', async () => {
+      expect(await pooled({ Pool_1: { riskRef: ['__proto__', OVERBOOKING] }, Process_CheckOut: { riskRef: [OVERBOOKING, 'constructor'] } }))
+        .toEqual([['Process_CheckOut', true, ['__proto__', 'constructor', OVERBOOKING]]]);
+      expect(await pooled({ Pool_1: { riskRef: [OVERBOOKING], controlRef: [CONTROL_MISSING] } })).toEqual([['Process_CheckOut', true, [OVERBOOKING]]]);
+    });
+
+    test('other pools and a black box are places of their own', async () => {
+      expect(await pooled({ Pool_1: { riskRef: [OVERBOOKING] }, Pool_2: { controlRef }, Pool_Box: { controlRef } }))
+        .toEqual([['Process_CheckOut', true, [OVERBOOKING]]]);
+      expect(await pooled({ Pool_1: { riskRef: [OVERBOOKING] }, Pool_2: { riskRef: [NO_SHOW] }, Pool_Box: { riskRef: [LOST_KEYS] } }))
+        // Model order: the collaboration's pools come first.
+        .toEqual([['Process_CheckOut', true, [OVERBOOKING]], ['Process_Other', true, [NO_SHOW]], ['Pool_Box', false, [LOST_KEYS]]]);
+    });
+  });
+
   test('registers', async () => {
     const document = await riskHotelRepository();
     const index = await usageIndex(document);

@@ -714,7 +714,8 @@ tool, con `names` (id → nombre del catálogo). Una carpeta de proyecto se rech
   cuadrícula (`"scale": null`) y las listas conservan los riesgos.
 - `lila risk matrix <proyecto.lila> [--json|--csv]`: los controles de cada riesgo, los riesgos sin
   controles, los controles sin riesgos, los ids de control que no corresponden a ninguno y los
-  elementos con un riesgo y sin control en ese mismo elemento (`coverage` en `--json`). Por encima de
+  elementos con un riesgo y sin control en ese mismo elemento (`coverage` en `--json`; un pool y el
+  proceso al que hace referencia son aquí un solo elemento, listado como el proceso). Por encima de
   1.000.000 de celdas la matriz no se evalúa: el texto y `note` lo dicen, `truncated` es `true`, las
   listas están completas y `--csv` se rechaza.
 - `lila risk register <proyecto.lila> [--process slug] [--json]`: sin `--process`, todos los riesgos

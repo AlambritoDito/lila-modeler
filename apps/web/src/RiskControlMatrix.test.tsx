@@ -194,7 +194,8 @@ describe('Coverage', () => {
     const m = await montar(withProcesses(doc, procesos, { repository: true }));
     await aCobertura();
     await pulsar(boton('Check-out — the process — Overbooking'));
-    expect(m.ir).toHaveBeenLastCalledWith({ slug: 'check-out', element: 'Pool_1', nombre: 'Front desk' }, false);
+    // The entry is the process (#908), named after the process; the pool is still what is selected.
+    expect(m.ir).toHaveBeenLastCalledWith({ slug: 'check-out', element: 'Pool_1', nombre: 'Check-out' }, false);
   });
 
   it('a process that cannot be read is named, the list says it is incomplete, and XLSX is refused', async () => {
