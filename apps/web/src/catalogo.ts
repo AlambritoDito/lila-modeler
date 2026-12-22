@@ -32,7 +32,7 @@ function fold(text: string): string {
 }
 
 /** The types the panel creates and edits, in the order it lists them. */
-export const PANEL_TYPES = ['role', 'unit', 'system', 'document', 'position', 'person', 'control', 'risk-scale', 'risk'] as const;
+export const PANEL_TYPES = ['role', 'unit', 'system', 'document', 'position', 'person', 'control', 'risk-scale', 'risk', 'kpi'] as const;
 export type PanelType = (typeof PANEL_TYPES)[number];
 
 export function isPanelType(type: string): type is PanelType {
@@ -42,7 +42,7 @@ export function isPanelType(type: string): type is PanelType {
 /** The objects of one type, as the panel lists them. */
 export interface CatalogGroup {
   readonly type: string;
-  /** A type the panel does not edit (`PANEL_TYPES`; `kpi`…): listed, never edited (RM-01 § 2.4). */
+  /** A type the panel does not edit (`PANEL_TYPES`): listed, never edited (RM-01 § 2.4). */
   readonly readOnly: boolean;
   /** By name and then id. */
   readonly objects: readonly CatalogObject[];

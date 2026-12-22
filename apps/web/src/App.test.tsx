@@ -3414,7 +3414,7 @@ function puenteRecuperacion(copia: Uint8Array | null, extra: object = {}) {
     pendingOpenPath: vi.fn().mockResolvedValue(null), onOpenPath: () => () => {},
     onMenu: (cb: (a: unknown) => void) => { puente.menu = cb; return () => {}; },
     readSettings: async () => ({}), writeSettings: async () => {},
-    writeRecovery: vi.fn().mockResolvedValue(undefined), takeRecovery: vi.fn().mockResolvedValue(copia),
+    writeRecovery: vi.fn().mockResolvedValue(undefined), takeRecovery: vi.fn().mockResolvedValue(copia === null ? null : { bytes: copia }),
     menu: (_a: unknown) => {}, ...extra,
   };
   vi.stubGlobal('lila', puente);
@@ -8902,4 +8902,48 @@ it('the summary reads again after a rename under it, on screen and in the XLSX (
   const libro = await libroExportado(resumen()!);
   expect(libro).toContain('Telex gateway');
   expect(libro).not.toContain('Fax gateway');
+});
+
+// ---------- KPIs in the catalog panel: writes, delete with measurements, recovery (#967) ----------
+
+const KPI_967 = { type: 'kpi', id: 'kpi-time', name: 'Check-in time', revision: 1, unit: 'min', target: 4 };
+const MEDICIONES_967 = [{ formatVersion: 1 as const, type: 'kpi-observation' as const, id: KPI_967.id, measurements: [
+  { date: '2026-10-31', value: 5.2, unit: 'min', source: 'observed' as const },
+  { date: '2026-11-30', value: 4.6, unit: 'min', source: 'observed' as const },
+] }];
+const pulsarPanel967 = (texto: string) => pulsarEnCatalogo(botonEnCatalogo(texto));
+
+it('a KPI is edited from the catalog panel, deleted with its measurements and both restored by one undo, through the real app (#967, #888)', async () => {
+  lienzoQueRecuerda();
+  const doc = tresProcesos();
+  await abrirRepositorio({ ...doc, catalog: [RECEPCIONISTA, KPI_967], measurements: MEDICIONES_967 });
+  await abrirCatalogo();
+  await elegirEnCatalogo(KPI_967.name);
+  const unidad = campoCatalogo(T.catalogo.panel.campos.unit);
+  teclear(unidad, 's');
+  await act(async () => { unidad.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); });
+  expect(panelCatalogo()!.textContent).toContain(T.kpi.otraUnidad(2, 's'));
+  await borrarEnCatalogo(KPI_967.name);
+  expect(rechazoCatalogo()!.textContent).toContain(T.kpi.confirmarBorrado(KPI_967.name, 2));
+  await pulsarPanel967(T.kpi.borrarConMediciones);
+  const sin = await guardarYLeer();
+  expect(sin.catalog).toEqual([RECEPCIONISTA]);
+  expect(sin.measurements ?? []).toEqual([]);
+
+  await abrirCatalogo();
+  await pulsarPanel967(T.catalogo.deshacer);
+  const con = await guardarYLeer();
+  expect(con.catalog).toEqual([RECEPCIONISTA, { ...KPI_967, unit: 's', revision: 2 }]);
+  expect(con.measurements).toEqual(MEDICIONES_967);
+});
+
+it('after a desktop recovery, a KPI whose measurement file cannot be read is not deleted (#967)', async () => {
+  const file = `records/kpi-observation/${KPI_967.id}.json`;
+  const copia = encodeLila(withCatalog(proyecto('p967', 'Recuperado') as ProjectDocument, [KPI_967]));
+  puenteRecuperacion(copia, { takeRecovery: vi.fn().mockResolvedValue({ bytes: copia, problems: [{ file, message: 'bad' }] }) });
+  await montar();
+  await abrirCatalogo();
+  await borrarEnCatalogo(KPI_967.name);
+  expect(rechazoCatalogo()!.textContent).toContain(T.kpi.ilegible(KPI_967.name, file));
+  expect(mocks.catalogo?.objetos).toEqual([KPI_967]);
 });

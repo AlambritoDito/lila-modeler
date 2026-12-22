@@ -34,7 +34,7 @@
  */
 import { categoryOf, formatIdListCell, parseIdListCell, REF_KINDS, validateAttributeValue, type AttributeDefinition, type AttributeValue, type ElementCategory } from '@lila-modeler/engine/bpmn';
 import {
-  applyCatalogEdits, CATALOG_TABLE_COLUMNS, CATALOG_TABLE_TYPES, catalogColumns, catalogTable, CONTROL_TOKENS, formatCatalogCell, isEditableCatalogObject, processesOf, catalogTableCsv, catalogTableWorkbook, elementTableCells, formatVersionOf, isKnownCatalogType, isSilentWhenAbsent,
+  applyCatalogEdits, CATALOG_TABLE_COLUMNS, CATALOG_TABLE_TYPES, catalogColumns, catalogTable, CONTROL_TOKENS, formatCatalogCell, isEditableCatalogObject, processesOf, catalogTableCsv, catalogTableWorkbook, elementTableCells, formatVersionOf, isKnownCatalogType, isSilentWhenAbsent, KPI_TOKENS,
   expectedTypeOf, REFERENCE_FIELDS, repositoryElementTable,
   type CatalogColumn, type CatalogEdit, type ElementRefs, type CatalogEditRefusal, type CatalogEditsResult, type CatalogObject, type CatalogTable, type ElementRow, type KnownCatalogType,
   type PlannedRow, type ProjectDocument, type RepositoryElementTable, type TableExportReport,
@@ -186,6 +186,12 @@ function CeldaOpcion({ editor, actual, opciones, ninguno }: {
       {opciones.map(([token, label]) => <option key={token} value={token}>{label}</option>)}
     </select>
   );
+}
+
+/** The tokens of an enum column of `type`, or `undefined`: the engine's, never a list of the app's. */
+function tokensDe(type: string, key: string): readonly string[] | undefined {
+  const tokens: Readonly<Record<string, readonly string[]>> = type === 'kpi' ? KPI_TOKENS : CONTROL_TOKENS;
+  return Object.hasOwn(tokens, key) ? tokens[key] : undefined;
 }
 
 /** The label of a column key; a key this build does not name reads as itself. */
@@ -425,8 +431,7 @@ export function TablesView({
     return porTipo;
   }, [documento]);
 
-  // #958: KPIs have no labels or form in the app yet (#967): their tab shows only where there are KPIs.
-  const pestanas: Pestana[] = [...CATALOG_TABLE_TYPES.filter((t) => t !== 'kpi' || (tablas.get(t)?.rows.length ?? 0) > 0), ELEMENTOS];
+  const pestanas: Pestana[] = [...CATALOG_TABLE_TYPES, ELEMENTOS];
   const nombrePestana = (p: Pestana): string => {
     const tipos = S.catalogo.panel.tipos;
     return p === ELEMENTOS ? T.elementos : Object.hasOwn(tipos, p) ? tipos[p as keyof typeof tipos] : p;
@@ -793,7 +798,9 @@ export function TablesView({
       }
     }
     if (r.reason === 'cell-type' && (r.key === 'head' || r.key === 'key')) return M.noEsBooleano;
-    if (r.reason === 'invalid' && Object.hasOwn(CONTROL_TOKENS, r.key)) return M.noEsOpcion(CONTROL_TOKENS[r.key as keyof typeof CONTROL_TOKENS].join(', '));
+    const opciones = tokensDe(r.type, r.key);
+    if (r.reason === 'invalid' && opciones !== undefined) return M.noEsOpcion(opciones.join(', '));
+    if (r.type === 'kpi' && (r.reason === 'invalid' || r.reason === 'cell-type') && Object.hasOwn(S.kpi.invalido, r.key)) return S.kpi.invalido[r.key as keyof typeof S.kpi.invalido];
     switch (r.reason) {
       case 'revision': return objeto === undefined ? M.noExiste : M.revision(objeto.name, base, objeto.revision);
       case 'invalid':
@@ -1048,10 +1055,11 @@ export function TablesView({
           renderEditor={(row, column, props) => {
             if (!editaCatalogo) return null;
             if (column.kind === 'boolean') return <CeldaBooleana editor={props} actual={textoDe(row, column.key)} />;
-            if (column.kind === 'enum' && Object.hasOwn(CONTROL_TOKENS, column.key)) {
+            const tokens = column.kind === 'enum' ? tokensDe(catalogo.type, column.key) : undefined;
+            if (tokens !== undefined) {
               const etiquetas = (S.catalogo.panel.opciones as Record<string, Record<string, string>>)[column.key]!;
               return <CeldaOpcion editor={props} actual={textoDe(row, column.key)} ninguno={S.tabla.ninguno}
-                opciones={CONTROL_TOKENS[column.key as keyof typeof CONTROL_TOKENS].map((t) => [t, etiquetas[t] ?? t] as const)} />;
+                opciones={tokens.map((t) => [t, etiquetas[t] ?? t] as const)} />;
             }
             if (column.kind !== 'companion') return null;
             const campo = column.key.slice(0, -'.name'.length);

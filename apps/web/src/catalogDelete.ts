@@ -25,18 +25,24 @@ import {
 } from '@lila-modeler/engine/project';
 import type { CatalogIndexState } from './catalogo';
 
-/** What happens to the references of an object in use when it is deleted (RM-01 § 3.4). */
-export type DeleteChoice = { readonly replaceWith: string } | { readonly removeReferences: true };
+/**
+ * What happens to the references of an object in use when it is deleted (RM-01 § 3.4), and whether
+ * the measurements of a KPI go with it (RM-05 § 10.4).
+ */
+export type DeleteChoice = ({ readonly replaceWith: string } | { readonly removeReferences: true } | {}) & { readonly deleteMeasurements?: true };
 
-/** A delete that went through, or one refused because the object is in use, with its uses. */
-export type DeleteAttempt =
-  | { readonly state: 'deleted'; readonly result: CatalogOperationResult }
-  | { readonly state: 'in-use'; readonly uses: readonly CatalogUse[] };
+/** Why a delete was refused: the object is in use, has measurements, or their file cannot be read. */
+export type DeleteRefusal =
+  | { readonly state: 'in-use'; readonly uses: readonly CatalogUse[] }
+  | { readonly state: 'has-measurements'; readonly count: number }
+  | { readonly state: 'unreadable'; readonly file: string };
+
+export type DeleteAttempt = { readonly state: 'deleted'; readonly result: CatalogOperationResult } | DeleteRefusal;
 
 /**
  * Deletes `object` from `document` — which must hold every process, or a use would be missed.
  * Without a `choice` an object in use is refused (`in-use`, the engine's `LILA-OBJECT-IN-USE`) and
- * nothing changes. Any other refusal (the object changed since it was read, the replacement is of
+ * nothing changes; a KPI with measurements and one with an unreadable file are answered too. Any other refusal (the object changed since it was read, the replacement is of
  * another type…) throws the engine's `CatalogError`.
  */
 export async function attemptDelete(
@@ -49,6 +55,8 @@ export async function attemptDelete(
     return { state: 'deleted', result };
   } catch (e) {
     if (e instanceof CatalogError && e.problem.reason === 'in-use') return { state: 'in-use', uses: e.problem.uses };
+    if (e instanceof CatalogError && e.problem.reason === 'has-measurements') return { state: 'has-measurements', count: e.problem.count };
+    if (e instanceof CatalogError && e.problem.reason === 'unreadable') return { state: 'unreadable', file: e.problem.file };
     throw e;
   }
 }

@@ -1,7 +1,7 @@
 /**
  * The catalog panel (#674, RM-01 § 2.3, § 2.4, § 3.4, § 4): one place to list the roles, units,
- * systems, documents, positions and persons (#789, RM-03 § 4), controls, risk scales (#773) and
- * risks (#774) of the repository, see where each is used and go there, create and rename.
+ * systems, documents, positions and persons (#789, RM-03 § 4), controls, risk scales (#773),
+ * risks (#774) and KPIs (#967) of the repository, see where each is used and go there, create and rename.
  * A modal `<dialog>` opened from the File menu and ⌘K (`App.tsx`), mounted only while open, as the
  * command palette: the browser traps the focus and closes on Esc, and closing puts the focus back
  * where it was.
@@ -19,10 +19,11 @@
  * cannot be an id gets a generated id and those references are rewritten in every process. Each of
  * these is the last catalog change, so «Undo last catalog change» takes it back whole.
  */
-import { catalogKey, isEditableCatalogObject, OBJECT_CARD_TYPES, roleHolders, type CatalogAttribute, type CatalogFields, type CatalogObject, type CatalogUse, type KnownCatalogType, type ProcessUse, type ProjectDocument } from '@lila-modeler/engine/project';
+import { catalogKey, isEditableCatalogObject, measurementsInOtherUnit, OBJECT_CARD_TYPES, processesOf, roleHolders, type CatalogAttribute, type CatalogFields, type CatalogObject, type CatalogUse, type KnownCatalogType, type ProcessUse, type ProjectDocument } from '@lila-modeler/engine/project';
 import { Fragment, useEffect, useId, useRef, useState } from 'react';
 import { CampoTexto } from './CampoTexto';
-import { adoptionPlaces, adoptionRewrites, type DeleteChoice } from './catalogDelete';
+import { KpiFields } from './KpiFields';
+import { adoptionPlaces, adoptionRewrites, type DeleteChoice, type DeleteRefusal } from './catalogDelete';
 import { groupCatalog, isProcessUse, repeatsName, unitDescendants, unitRows, usesOf, type CatalogIndexState, isPanelType, PANEL_TYPES, type PanelType } from './catalogo';
 import { EditorEscala } from './EditorEscala';
 import { EnlacesPool } from './EnlacesPool';
@@ -50,9 +51,10 @@ interface Props {
   evaluar?: (riesgo: CatalogObject, peticion: PeticionEvaluacion) => Promise<CatalogObject | null>;
   /**
    * #675: deletes `objeto`. Without `como` an object in use is refused: resolves to its uses, and
-   * nothing changes. `'deleted'` when it went; `null` when it failed (the reason is `error`).
+   * nothing changes; a KPI's measurements are asked about, or refused when their file cannot be read
+   * (RM-05 § 10.4). `'deleted'` when it went; `null` when it failed (the reason is `error`).
    */
-  eliminar: (objeto: CatalogObject, como?: DeleteChoice) => Promise<'deleted' | readonly CatalogUse[] | null>;
+  eliminar: (objeto: CatalogObject, como?: DeleteChoice) => Promise<'deleted' | DeleteRefusal | null>;
   /** #675: an unresolved value to adopt, asked for by a picker: the panel opens on its review. */
   adopcion?: { readonly type: KnownCatalogType; readonly id: string } | null | undefined;
   /** #824: the object (`<type>/<id>`, as `catalogKey`) the panel opens on, asked for by a table row. */
@@ -96,6 +98,12 @@ export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documen
   const [atributoValor, setAtributoValor] = useState('');
   /** #675: the delete that was refused: the object (`<type>/<id>`) and the uses the engine found. */
   const [enUso, setEnUso] = useState<{ readonly clave: string; readonly usos: readonly CatalogUse[] } | null>(null);
+  /** #967: the KPI (`<type>/<id>`) whose delete needs a yes for its measurements, or cannot be. */
+  const [medido, setMedido] = useState<{ readonly clave: string; readonly cuantas: number } | { readonly clave: string; readonly archivo: string } | null>(null);
+  const medidoGrupo = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (medido !== null) (medidoGrupo.current?.querySelector<HTMLElement>('button') ?? medidoGrupo.current)?.focus();
+  }, [medido?.clave]); // eslint-disable-line react-hooks/exhaustive-deps
   /** #675: the id picked in «Replace with». */
   const [reemplazo, setReemplazo] = useState('');
   /** #675: the unresolved value under review to be adopted; it takes the place of the details. */
@@ -151,7 +159,9 @@ export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documen
   /** How a use reads: the process, element and relation, or the object and field that refer. */
   const textoUso = (uso: CatalogUse): string => (isProcessUse(uso)
     ? P.usoProceso(nombreProceso(uso.slug), delProceso(uso) ? P.elProceso : uso.element, relacion(uso.relation))
-    : P.usoObjeto(nombreObjeto(uso.object), campoDe(uso.field)));
+    : P.usoObjeto(
+      // #967: a KPI is named with its type: its name alone reads like anything a role may own.
+      uso.object.startsWith('kpi/') ? `${P.tipo.kpi} ${nombreObjeto(uso.object)}` : nombreObjeto(uso.object), campoDe(uso.field)));
   /** A use in a process opens it on the canvas (the panel closes); one in an object shows that object. */
   const irA = (uso: CatalogUse): void => {
     if (!isProcessUse(uso)) { elegir(uso.object); return; }
@@ -166,12 +176,12 @@ export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documen
   };
   // One map for every risk row, not a scan per row.
   const roles = new Map(objetos.filter((o) => o.type === 'role').map((o) => [o.id, o.name]));
-  /** What a row says of a control (kind, frequency), a scale (its size) or a risk (its owner); `''` for the rest. */
+  /** What a row says of a control (kind, frequency), a scale (its size) or a risk or a KPI (its owner); `''` for the rest. */
   const resumen = (objeto: CatalogObject): string => {
     if (objeto.type === 'control') {
       return (['kind', 'frequency'] as const).flatMap((campo) => { const v = objeto[campo]; return typeof v === 'string' ? [etiquetaDe(campo, v)] : []; }).join(' · ');
     }
-    if (objeto.type === 'risk') return typeof objeto['ownerRef'] === 'string' ? roles.get(objeto['ownerRef']) ?? '' : '';
+    if (objeto.type === 'risk' || objeto.type === 'kpi') return typeof objeto['ownerRef'] === 'string' ? roles.get(objeto['ownerRef']) ?? '' : '';
     const { likelihoodLevels: probabilidad, impactLevels: impacto } = objeto;
     return objeto.type === 'risk-scale' && Array.isArray(probabilidad) && Array.isArray(impacto) ? `${probabilidad.length} × ${impacto.length}` : '';
   };
@@ -195,6 +205,7 @@ export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documen
   function elegir(clave: string | null): void {
     setSeleccion(clave);
     setEnUso(null);
+    setMedido(null);
     setReemplazo('');
     setAdopcion(null);
   }
@@ -207,10 +218,11 @@ export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documen
       if (hecho === 'deleted') {
         elegir(null);
         buscador.current?.focus();
-      } else {
-        setReemplazo('');
-        setEnUso({ clave, usos: hecho });
+        return;
       }
+      setReemplazo('');
+      setEnUso(hecho.state === 'in-use' ? { clave, usos: hecho.uses } : null);
+      setMedido(hecho.state === 'has-measurements' ? { clave, cuantas: hecho.count } : hecho.state === 'unreadable' ? { clave, archivo: hecho.file } : null);
     });
   }
 
@@ -311,6 +323,15 @@ export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documen
     };
     const url = texto('url') ?? '';
     const usos = usesOf(indice, objeto);
+    /** #967: the scenarios of the processes that link the KPI, by entry name. */
+    const escenarios = (): string[] => {
+      if (typeof usos === 'string' || documento === undefined) return [];
+      const enlazados = new Set(usos.filter(isProcessUse).map((uso) => uso.slug));
+      return [...new Set(processesOf(documento).filter((p) => enlazados.has(p.slug)).flatMap((p) => Object.keys(p.scenarios)))].sort();
+    };
+    /** #967: its measurements, which go with it when it is deleted. */
+    const mediciones = objeto.type === 'kpi' ? documento?.measurements?.find((file) => file.id === objeto.id)?.measurements.length ?? 0 : 0;
+    const seBorran = mediciones > 0 ? { deleteMeasurements: true as const } : {};
     return (
       <section className="catalogo-detalle campos" aria-label={P.detalle(objeto.name)} key={catalogKey(objeto)}>
         {!editable && <p className="catalogo-nota">{isPanelType(objeto.type) ? P.soloLecturaCampo(objeto.type, objeto.id) : P.soloLectura(objeto.type)}</p>}
@@ -376,6 +397,15 @@ export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documen
             onEvaluar={(peticion) => (cerrando.current ? Promise.resolve(null) : evaluar(objeto, peticion))}
           />}
         </>}
+        {objeto.type === 'kpi' && <KpiFields
+          kpi={objeto}
+          editable={editable}
+          catalogo={catalogoDetalle}
+          escenarios={escenarios()}
+          otraUnidad={documento === undefined ? 0 : measurementsInOtherUnit(documento, objeto.id)}
+          descartar={cerrando}
+          onCambiar={cambiar}
+        />}
         {objeto.type === 'risk-scale' && (
           <EditorEscala
             escala={objeto}
@@ -465,6 +495,7 @@ export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documen
           <div ref={rechazo} className="campo catalogo-en-uso" role="group" aria-label={P.enUsoGrupo(objeto.name)} tabIndex={-1}>
             <p className="catalogo-aviso" role="alert">{P.enUso(objeto.name, enUso.usos.length)}</p>
             {objeto.type === 'risk-scale' && <p className="catalogo-aviso">{P.escala.quitarBorraEvaluaciones}</p>}
+            {mediciones > 0 && <p className="catalogo-aviso">{S.kpi.seBorranConElla(mediciones)}</p>}
             <ul className="catalogo-usos" aria-label={P.enUsoLista}>
               {enUso.usos.map((uso, i) => (
                 <li key={i}><button type="button" className="catalogo-uso" title={P.irAUso(textoUso(uso))} onClick={() => irA(uso)}>{textoUso(uso)}</button></li>
@@ -481,9 +512,19 @@ export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documen
               />
             </label>
             <div className="acciones">
-              <button type="button" className="boton" disabled={reemplazo === ''} onClick={() => borrar(objeto, { replaceWith: reemplazo })}>{P.reemplazarYBorrar}</button>
-              <button type="button" className="boton" onClick={() => borrar(objeto, { removeReferences: true })}>{P.quitarYBorrar}</button>
+              <button type="button" className="boton" disabled={reemplazo === ''} onClick={() => borrar(objeto, { replaceWith: reemplazo, ...seBorran })}>{P.reemplazarYBorrar}</button>
+              <button type="button" className="boton" onClick={() => borrar(objeto, { removeReferences: true, ...seBorran })}>{P.quitarYBorrar}</button>
               <button type="button" className="boton" onClick={() => { setEnUso(null); setReemplazo(''); }}>{S.app.cancelar}</button>
+            </div>
+          </div>
+        )}
+        {editable && medido?.clave === catalogKey(objeto) && (
+          // RM-05 § 10.4: the measurements go with the KPI only after their number is said.
+          <div ref={medidoGrupo} className="campo catalogo-en-uso" role="group" aria-label={P.borrarDe(objeto.name)} tabIndex={-1}>
+            <p className="catalogo-aviso" role="alert">{'cuantas' in medido ? S.kpi.confirmarBorrado(objeto.name, medido.cuantas) : S.kpi.ilegible(objeto.name, medido.archivo)}</p>
+            <div className="acciones">
+              {'cuantas' in medido && <button type="button" className="boton" onClick={() => borrar(objeto, { deleteMeasurements: true })}>{S.kpi.borrarConMediciones}</button>}
+              <button type="button" className="boton" onClick={() => { setMedido(null); buscador.current?.focus(); }}>{S.app.cancelar}</button>
             </div>
           </div>
         )}

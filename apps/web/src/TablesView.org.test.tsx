@@ -5,7 +5,7 @@
  * data line and the export → import round trip. The harness is #809's (`TablesView.catalogo.test.tsx`).
  */
 import {
-  applyCatalogEdits, CATALOG_TABLE_TYPES, planCatalogImport, readCatalogSheets,
+  applyCatalogEdits, CATALOG_TABLE_TYPES, catalogTable, KPI_TOKENS, planCatalogImport, readCatalogSheets,
   type CatalogEdit, type CatalogEditsResult, type CatalogObject, type ProjectDocument,
 } from '@lila-modeler/engine/project';
 import { act, useState } from 'react';
@@ -42,6 +42,7 @@ const EXTRA: CatalogObject[] = [
   { type: 'risk-scale', id: 'scale-a', name: 'Three', revision: 1, likelihoodLevels: ['Rare', 'Likely', 'Sure'], impactLevels: ['Low', 'Mid', 'High'], bands: [{ name: 'Low', from: 1 }, { name: 'High', from: 6 }] },
   { type: 'control', id: 'control-a', name: 'Daily check', revision: 1, ownerRef: ROLE, kind: 'detective', method: 'manual', frequency: 'daily', key: true, evidenceRefs: [id('document')] },
   { type: 'risk', id: 'risk-a', name: 'Theft', revision: 1, ownerRef: ROLE, controlRefs: ['control-a'], scaleRef: 'scale-a', inherentLikelihood: 3, inherentImpact: 2, assessedOn: '2026-11-30' },
+  { type: 'kpi', id: 'kpi-a', name: 'Check-in time', revision: 1, ownerRef: ROLE, unit: 'min', target: 4, tolerance: 1, direction: 'lower', frequency: 'monthly', source: 'simulated', metric: 'process.cycleTime.mean', scenario: 'as-is.scenario.json' },
 ];
 const documento = (): ProjectDocument => ({ ...base, catalog: [...base.catalog!, ...EXTRA] });
 
@@ -126,34 +127,32 @@ async function elegirTodo(): Promise<void> {
   await tecla(primera, 'a', { metaKey: true });
 }
 
-const PESTANAS = ['Roles', 'Units', 'Systems', 'Documents', 'Positions', 'Persons', 'Risk scales', 'Risks', 'Controls'];
+const PESTANAS = ['Roles', 'Units', 'Systems', 'Documents', 'Positions', 'Persons', 'Risk scales', 'Risks', 'Controls', 'KPIs'];
 
-describe('the nine type tabs (#881)', () => {
+describe('the ten type tabs (#881)', () => {
   it('one tab per type before Elements, in both languages, and empty tabs without error on a project without the new types', async () => {
     await montar(base);
     expect(tabs().map((t) => t.textContent)).toEqual([...PESTANAS, T.tablas.elementos]);
-    // #958: `kpi` has a table, but no tab while the repository holds no KPI.
-    expect(PESTANAS).toHaveLength(CATALOG_TABLE_TYPES.length - 1);
+    expect(PESTANAS).toHaveLength(CATALOG_TABLE_TYPES.length);
     for (const nombre of PESTANAS.slice(4)) {
       await pestana(nombre);
       expect(dialogo().textContent).toContain(T.tablas.vacio);
       expect(dialogo().querySelector('.catalogo-error')).toBeNull();
     }
     act(() => setLocale('es'));
-    expect(tabs().map((t) => t.textContent)).toEqual(['Roles', 'Unidades', 'Sistemas', 'Documentos', 'Puestos', 'Personas', 'Escalas de riesgo', 'Riesgos', 'Controles', ES.tablas.elementos]);
+    expect(tabs().map((t) => t.textContent)).toEqual(['Roles', 'Unidades', 'Sistemas', 'Documentos', 'Puestos', 'Personas', 'Escalas de riesgo', 'Riesgos', 'Controles', 'KPI', ES.tablas.elementos]);
   });
 
-  it('a repository with a KPI has its `kpi` tab, after the others (#958; labels: #967)', async () => {
+  it('a KPI reads in the `KPIs` tab (#958, #967)', async () => {
     await montar({ ...base, catalog: [...base.catalog!, { type: 'kpi', id: 'constructor', name: 'Guest satisfaction', revision: 1, unit: '%' }] });
-    expect(tabs().map((t) => t.textContent)).toEqual([...PESTANAS, 'kpi', T.tablas.elementos]);
-    await pestana('kpi');
+    await pestana('KPIs');
     expect(filas()).toHaveLength(1);
     expect(dialogo().textContent).toContain('Guest satisfaction');
     expect(dialogo().querySelector('.catalogo-error')).toBeNull();
   });
 });
 
-describe('copy and paste back of any selection is a no-op, on all nine types (#881)', () => {
+describe('copy and paste back of any selection is a no-op, on all ten types (#881)', () => {
   for (const mostrarIds of [false, true]) {
     it(`Advanced ${mostrarIds ? 'on' : 'off'}, odd and read-only objects included`, async () => {
       const estado = await montar(documento(), { mostrarIds });
@@ -316,6 +315,49 @@ describe('export (#881)', () => {
       const plan = planCatalogImport(doc, hojas, csv ? { format: 'csv', type } : { format: 'xlsx' });
       expect([plan.refused, plan.companionEdits, plan.rows.filter((r) => r.action !== 'nothing')], `${type} ${csv ? 'csv' : 'xlsx'}`).toEqual([[], [], []]);
     });
-    expect(estado.exportado).toHaveLength(18);
+    expect(estado.exportado).toHaveLength(2 * PESTANAS.length);
+  });
+});
+
+describe('the KPIs tab (#967)', () => {
+  const KPI: CatalogObject = { type: 'kpi', id: 'constructor', name: 'Guest satisfaction', revision: 1, unit: '%', target: 95, direction: 'higher', frequency: 'yearly', source: 'simulated', metric: 'process.costPerCase' };
+  const conKpi = (): ProjectDocument => ({ ...base, catalog: [...base.catalog!, KPI] });
+
+  it('has EN and ES headers for every column and shows the tokens in words', async () => {
+    await montar(conKpi(), { mostrarIds: true });
+    await pestana('KPIs');
+    for (const lang of [T, ES]) {
+      act(() => setLocale(lang === T ? 'en' : 'es'));
+      const claves = catalogTable(conKpi(), 'kpi').columns;
+      const rotulos = lang.tablas.encabezados as Record<string, string>;
+      for (const clave of claves) expect(rotulos, clave).toHaveProperty([clave]);
+    }
+    act(() => setLocale('es'));
+    for (const texto of ['Más alto es mejor', 'Anual', 'Simulado', 'Costo por caso', 'Meta', 'Métrica']) expect(dialogo().textContent).toContain(texto);
+  });
+
+  it.each(['Direction', 'Frequency', 'Source', 'Metric'])('%s is edited with a picker of the engine’s tokens', async (columna) => {
+    const estado = await montar(conKpi());
+    await pestana('KPIs');
+    const editor = await f2('Guest satisfaction', columna) as HTMLSelectElement;
+    const clave = columna.toLowerCase() as 'direction' | 'frequency' | 'source' | 'metric';
+    expect([...editor.options].map((o) => o.value)).toEqual(['', ...KPI_TOKENS[clave]]);
+    expect(estado.escrituras).toBe(0);
+  });
+
+  it.each([
+    ['Target', 'soon', ES.kpi.invalido.target], ['Tolerance', '-1', ES.kpi.invalido.tolerance], ['Scenario', 'as-is', ES.kpi.invalido.scenario], ['Unit', 'x'.repeat(33), ES.kpi.invalido.unit],
+  ])('a refused %s is worded in the UI language', async (columna, texto, mensaje) => {
+    setLocale('es');
+    const estado = await montar(conKpi());
+    await pestana('KPI');
+    const editor = await f2('Guest satisfaction', ES.tablas.encabezados[columna.toLowerCase() as 'target']) as HTMLInputElement;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(editor, texto);
+      editor.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await tecla(editor, 'Enter');
+    expect(rechazo()).toContain(mensaje);
+    expect(estado.escrituras).toBe(0);
   });
 });

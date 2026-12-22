@@ -315,6 +315,9 @@ async function cargarTema(id: TemaId): Promise<Theme> {
  * `soloDesktop` entries are announced only inside Electron: the browser keeps ⌘N, ⌘, and ⌘1…⌘6.
  */
 const DESKTOP = typeof window !== 'undefined' && typeof window.lila !== 'undefined';
+/** What `takeRecovery` of the desktop bridge answers. */
+type Copia = NonNullable<Awaited<ReturnType<NonNullable<NonNullable<Window['lila']>['takeRecovery']>>>>;
+
 /** Desktop autosave (#459): the recovery copy is written this long after the last change. */
 const AUTOGUARDADO_MS = 5000;
 function atajo(id: AtajoId): string {
@@ -3171,7 +3174,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
   }, [modelador]);
 
   /** The autosave copy the user chose to restore (#459), waiting for the canvas like `rutaPendiente`. */
-  const copiaPendiente = useRef<Uint8Array | null>(null);
+  const copiaPendiente = useRef<Copia | null>(null);
   /**
    * Opens the recovery copy DIRTY and with no file behind it (`saved = false`, and the store has
    * no folder yet on this launch): the first Save goes through «Save as», so the user's own file is
@@ -3179,12 +3182,13 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
    * ponytail: the copy does not remember where the project came from, so Save cannot go back to
    * it; upgrade path: store the source path in the copy and re-authorize it in main on restore.
    */
-  function restaurarCopia(copia: Uint8Array): void {
+  function restaurarCopia(copia: Copia): void {
     if (modelador === null) { copiaPendiente.current = copia; return; }
     // An open or save the user started while main was still handing the copy over goes first.
     const soltar = tomarIoLock();
     if (soltar === null) { setTimeout(() => restaurarCopiaRef.current(copia), 300); return; }
-    void (async () => activate(readLila(copia), false, tokenRef.current))()
+    // The copy does not say which measurement files its source cannot read (#967): main does.
+    void (async () => activate({ ...readLila(copia.bytes), ...(copia.problems?.length ? { problems: copia.problems } : {}) }, false, tokenRef.current))()
       .catch((error: unknown) => {
         setIoError(S.app.errorCopiaRecuperacion(error instanceof Error ? error.message : String(error)));
         // An unreadable copy must not come back on every launch: a clean document makes main
@@ -3946,9 +3950,9 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
         eliminar={async (objeto: CatalogObject, como?: DeleteChoice) => {
           const intento = await cambiarCatalogoEnProcesos(async (doc) => {
             const hecho = await attemptDelete(doc, objeto, como);
-            return hecho.state === 'deleted' ? { result: hecho.result } : { uses: hecho.uses };
+            return hecho.state === 'deleted' ? { result: hecho.result } : { refused: hecho };
           });
-          return intento === null ? null : 'uses' in intento ? intento.uses : 'deleted';
+          return intento === null ? null : 'refused' in intento ? intento.refused : 'deleted';
         }}
         adopcion={adopcionPedida}
         objeto={objetoPedido}

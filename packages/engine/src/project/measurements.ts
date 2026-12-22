@@ -567,6 +567,12 @@ export function deleteMeasurements(document: ProjectDocument, kpi: string, keys:
   return { document: changed ? writeFile(document, kpi, kept) : document, changed, added: [], replaced: [], unchanged: [], discarded, warnings: [] };
 }
 
+/** How many measurements of `kpi` are in another unit than the KPI's of today (RM-05 § 4.4). */
+export function measurementsInOtherUnit(document: ProjectDocument, kpi: string): number {
+  const unit = unitText(document.catalog?.find((o) => o.type === 'kpi' && o.id === kpi)?.unit);
+  return document.measurements?.find((file) => file.id === kpi)?.measurements.filter((entry) => unitText(entry.unit) !== unit).length ?? 0;
+}
+
 /**
  * Changes the text of the unit `from` to `to` in every measurement of `kpi` that has it, and no
  * number (RM-05 § 4.4). `null` is no unit. It needs only a readable file, as a deletion.

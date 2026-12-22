@@ -5,6 +5,8 @@
 import { strToU8 } from 'fflate';
 import { describe, expect, it } from 'vitest';
 import {
+  updateCatalogObject,
+  measurementsInOtherUnit,
   type CatalogError,
   decodeLila,
   decodeLilaArchive,
@@ -475,5 +477,15 @@ describe('deleteMeasurements and relabelMeasurements', () => {
     expect(relabelMeasurements(document, CHECK_IN_TIME, 'h', 'min').document).toBe(document);
     expect(relabelMeasurements(document, CHECK_IN_TIME, 'min', 'min').document).toBe(document);
     expect(refusal(() => relabelMeasurements(document, CHECK_IN_TIME, 'min', ' ')).reason).toBe('invalid');
+  });
+});
+
+describe('measurementsInOtherUnit (#967)', () => {
+  it('counts the measurements whose unit is not the KPI’s of today, by trimmed text', async () => {
+    const document = decodeLila(await measuredHotel());
+    expect(measurementsInOtherUnit(document, CHECK_IN_TIME)).toBe(0);
+    const en = (unit: string | null) => measurementsInOtherUnit(updateCatalogObject(document, { id: CHECK_IN_TIME, type: 'kpi', baseRevision: 1, unit }).document, CHECK_IN_TIME);
+    expect([en('s'), en(' min '), en(null)]).toEqual([3, 0, 3]);
+    expect(measurementsInOtherUnit(document, 'kpi-none')).toBe(0);
   });
 });

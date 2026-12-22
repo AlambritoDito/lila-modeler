@@ -203,7 +203,7 @@ export interface LilaBridge {
    * left behind. Resolves to its bytes on «Restore», and to `null` when there was no copy or the
    * user discarded it (which deletes it).
    */
-  takeRecovery?(): Promise<Uint8Array | null>;
+  takeRecovery?(): Promise<{ readonly bytes: Uint8Array; readonly problems?: readonly { readonly file: string; readonly message: string }[] } | null>;
 }
 
 /**
