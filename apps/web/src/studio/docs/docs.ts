@@ -77,6 +77,7 @@ export function createDocs({ project: first, win, storage }: {
   const floor = (): number => Math.max(0, top - VISITS + 1);
   const here = (): Address => shown(tabs)!;
   const placeOf = (): string => `${tabs.active} ${docKey(here())}`;
+  const onScreen = (): string => `${tabs.active} ${hashOf(here())} ${encodeSelection(selection).join(' ')}`;
 
   /** Writes the place shown to the history and to storage, and tells who listens. */
   function commit(how: 'push' | 'replace'): void {
@@ -156,18 +157,18 @@ export function createDocs({ project: first, win, storage }: {
     const { hash } = win.location;
     if (entry !== null && entry.run === run && entry.project === project.id) {
       const from = i;
+      const before = onScreen();
       i = entry.i;
       top = Math.max(top, i);
       const address = addressOf(entry.hash, project);
       if (address !== null) visit({ address, half: entry.half, selection: decodeSelection(entry.selection) });
-      else {
-        notice = bad(entry.hash);
-        // Go on the same way while there is somewhere to go; else this entry becomes what is shown.
-        if (i < from ? i > floor() : i > from && i < top) {
-          skipping = true;
-          win.history.go(i < from ? -1 : 1);
-          return publish();
-        }
+      else notice = bad(entry.hash);
+      // An entry of something gone, or one that shows what was already shown (a tab that left
+      // replaced its entry), is passed over while there is somewhere to go the same way.
+      if (onScreen() === before && (i < from ? i > floor() : i > from && i < top)) {
+        skipping = true;
+        win.history.go(i < from ? -1 : 1);
+        return publish();
       }
       place = placeOf();
       return commit('replace');

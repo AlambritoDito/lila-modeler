@@ -149,6 +149,18 @@ describe('documents, Back and Forward (#1103)', () => {
     expect(now()).toBe('#/process/c');
   });
 
+  it('no press of Back is wasted where a tab that left replaced its entry', () => {
+    const { docs, now } = setup();
+    docs.open(diagram('a'));
+    docs.open(diagram('b'));
+    docs.open(diagram('c'), { beside: true });
+    docs.focus(0);
+    docs.focus(1);
+    docs.setProject(fake(['a', 'b']));
+    docs.back();
+    expect(now()).toBe('#/process/a');
+  });
+
   it('opens the address of the page, or says why not', () => {
     expect(setup('#/process/b?sel=Task_Pay').now()).toBe('#/process/b?sel=Task_Pay');
     const gone = setup('#/process/constructor');
