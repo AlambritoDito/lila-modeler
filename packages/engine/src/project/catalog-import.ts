@@ -24,6 +24,7 @@ import { parseCatalogCell, type ParsedCatalogCell } from './catalog-cells.js';
 import { isAdoptableId, type CatalogObject, type KnownCatalogType } from './catalog.js';
 import {
   addedReferences,
+  assessmentProblem,
   assertPoolLinkProcesses,
   CatalogError,
   changeOf,
@@ -187,6 +188,7 @@ function refusalOf(row: PlannedRow, problem: CatalogProblem, message: string): R
     case 'no-object':
       return { sheet: row.sheet, row: row.row, column: 'id', reason: 'unknown-id', message };
     case 'unknown-field':
+    case 'scale-range':
       return { sheet: row.sheet, row: row.row, column: problem.field, reason: 'invalid', message };
     case 'invalid': {
       // `catalogObjectProblem` names the field first: `"url" must be an http or https URL.`
@@ -372,6 +374,12 @@ function runBatch(document: ProjectDocument, rows: readonly PlannedRow[]): { doc
     return typeof parent === 'string' && parent !== s.before?.['parentRef'] ? [[s.after.id, s] as const] : [];
   }));
   let candidates: Iterable<Staged> = staged;
+  const grids = new Map<CatalogObject, readonly [number, number] | null>();
+  /** `assessmentProblem` with the scale of the risk as the batch would leave it. */
+  const assessed = (s: Staged): CatalogProblem | null => {
+    const scale = result.get(`risk-scale/${String(s.after['scaleRef'])}`);
+    return assessmentProblem(scale === undefined ? [] : [scale], s.before, s.after, grids);
+  };
   for (;;) {
     const missing = [...candidates].filter((s) => live.has(s) && lacking(s) !== undefined);
     for (const s of missing) {
@@ -404,8 +412,21 @@ function runBatch(document: ProjectDocument, rows: readonly PlannedRow[]): { doc
       const problem: CatalogProblem = { reason: 'parent-cycle', id: s.after.id, parentRef: s.after['parentRef'] as string };
       outcomes[s.index] = refusalOf(rows[s.index]!, problem, new CatalogError(problem).message);
     }
-    if (cycles.length === 0) break;
-    candidates = drop(cycles);
+    if (cycles.length > 0) {
+      candidates = drop(cycles);
+      continue;
+    }
+    // Last, when nothing else is left to refuse: every row still standing, against the batch as it
+    // ends up, whatever was refused on the way. No row points at a risk, so this settles at once.
+    const refused: Staged[] = [];
+    for (const s of live) {
+      const problem = assessed(s);
+      if (problem === null) continue;
+      refused.push(s);
+      outcomes[s.index] = refusalOf(rows[s.index]!, problem, new CatalogError(problem).message);
+    }
+    if (refused.length === 0) break;
+    candidates = drop(refused);
   }
   staged = staged.filter((s) => live.has(s));
 

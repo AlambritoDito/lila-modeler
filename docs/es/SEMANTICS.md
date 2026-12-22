@@ -1554,6 +1554,11 @@ proyecto versión 1 o 2: un aviso nunca hace fallar la validación.
   está en el repositorio, o cuyo pool no tiene ningún escenario de ese proceso una vez resuelto
   `extends`, o un valor de `poolLinks` que no es una lista de pares sin repetidos. Va después de los
   avisos de objeto, en orden de catálogo y luego de vínculo. El valor se conserva tal cual.
+- `W-RIESGO-FUERA-DE-ESCALA` (#771): un par de la evaluación de un riesgo tiene un nivel por encima
+  de los de su escala. `<scale>` es el id de la escala. Los valores se conservan, nunca se recortan.
+- `W-RIESGO-EVALUACION-INCOMPLETA` (#771): un par con un solo valor, o valores sin `scaleRef`. Las
+  dos entradas son `{ code, object, field, message }`, después de los avisos de referencia del mismo
+  objeto. Un riesgo cuyo `scaleRef` no coincide con ninguna escala recibe solo `W-REF-SIN-CATALOGO`.
 - `W-ACTIVIDAD-SIN-RESPONSABLE`: una tarea (de cualquier tipo), un subproceso (incluidos los
   subprocesos de evento, los de transacción y los ad hoc) o una call activity sin ningún
   `lila:responsibility type="R"` (una `R` mayúscula, como la escriben la app y `annotate_element`),
@@ -1570,6 +1575,9 @@ W-ACTIVIDAD-SIN-RESPONSABLE: <element> (proceso <process>): la actividad no tien
 W-REF-SIN-CATALOGO: <type>/<id>: la referencia <field> "<ref>" no coincide con ningún objeto <expected> del catálogo; se conserva tal cual.
 W-REF-SIN-CATALOGO: <type>/<id>: la referencia <field> "<ref>" no coincide con ningún objeto <expected> del catálogo (un <found> tiene ese id); se conserva tal cual.
 W-REF-DUPLICADA: <type>/<id>: <field> lista "<ref>" más de una vez; cuenta una vez.
+W-RIESGO-FUERA-DE-ESCALA: risk/<id>: la evaluación <inherent|residual> (<l>, <i>) está fuera de la escala <scale>; se conserva tal cual y no se ubica.
+W-RIESGO-EVALUACION-INCOMPLETA: risk/<id>: la evaluación <inherent|residual> tiene <field> sin <partner>; se conserva tal cual y no se ubica.
+W-RIESGO-EVALUACION-INCOMPLETA: risk/<id>: la evaluación tiene valores y no tiene scaleRef; se conserva tal cual y no se ubica.
 W-ENLACE-POOL: role/<id>: el vínculo con el pool de recursos "<pool>" nombra el proceso <process>, que no está en el repositorio; se conserva tal cual.
 W-ENLACE-POOL: role/<id>: ningún escenario del proceso <process> tiene un recurso "<pool>"; el vínculo se conserva tal cual.
 W-ENLACE-POOL: role/<id>: poolLinks no es una lista de pares { "process", "pool" } sin repetidos; se conserva tal cual.

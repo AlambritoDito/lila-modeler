@@ -14,6 +14,7 @@ import { agentToolMessages, messages, type Locale } from './messages/index.js';
 import {
   adoptLilaReference,
   CATALOG_CODES,
+  CATALOG_FIELDS,
   createLilaCatalogObject,
   deleteLilaCatalogObject,
   exportLilaCatalogSheet,
@@ -27,12 +28,15 @@ import {
   type CatalogSheetImportResult,
   type LilaCatalogWrite,
 } from './project-fs/index.js';
-import type { CatalogObject, CatalogUse } from './project/index.js';
+import { CATALOG_TYPES, type CatalogObject, type CatalogUse } from './project/index.js';
 
 /** The subcommands of `lila catalog`, in the order the help lists them. */
 export const CATALOG_SUBCOMMANDS = ['list', 'show', 'create', 'update', 'delete', 'usages', 'adopt', 'export', 'import'] as const;
 
 type Options = NonNullable<ParseArgsConfig['options']>;
+
+/** `--type`'s values where an object is made: every type of the catalog. */
+const TYPE_OPTION = `--type ${CATALOG_TYPES.join('|')}`;
 
 /** The options every subcommand takes. */
 const COMMON: Options = { type: { type: 'string' }, json: { type: 'boolean' }, locale: { type: 'string' } };
@@ -43,11 +47,17 @@ const FIELDS: Options = {
   name: { type: 'string' },
   description: { type: 'string' },
   attribute: { type: 'string', multiple: true },
-  'unit-ref': { type: 'string' },
-  'parent-ref': { type: 'string' },
-  'owner-ref': { type: 'string' },
-  url: { type: 'string' },
+  ...Object.fromEntries(
+    CATALOG_FIELDS.flatMap(({ kind, option }): [string, Options[string]][] => {
+      if (kind === 'boolean') return [[option, { type: 'boolean' }], [`no-${option}`, { type: 'boolean' }]];
+      return [[option, { type: 'string', multiple: kind === 'ids' || kind === 'pool-links' }]];
+    }),
+  ),
 };
+/** `update` only: what removes a list. */
+const CLEARS: Options = Object.fromEntries(
+  CATALOG_FIELDS.filter(({ kind }) => kind === 'ids' || kind === 'pool-links').map(({ option }) => [`clear-${option}s`, { type: 'boolean' }]),
+);
 
 /** An option's value as `parseArgs` returns it. */
 type Value = string | boolean | (string | boolean)[] | undefined;
@@ -88,18 +98,47 @@ function revisionOf(raw: string | undefined, locale: Locale): number | undefined
 }
 
 /**
- * `--attribute name=value` (repeatable) → the object's `attributes`, in order. The name is everything
- * before the first `=`, kept as written (MCP stores it as given), and must not be blank.
+ * A repeatable `key=value` option, in order. The key is everything before the first `=`, kept as
+ * written (MCP stores it as given), and must not be blank; the value may contain `=`.
  */
-function attributesOf(values: Parsed['values'], locale: Locale): { name: string; value: string }[] | undefined {
-  const list = values.attribute;
+function pairsOf(values: Parsed['values'], option: string, locale: Locale): [string, string][] | undefined {
+  const list = values[option];
   if (!Array.isArray(list)) return undefined;
   return list.map((raw) => {
     const value = String(raw);
     const equals = value.indexOf('=');
-    if (equals < 0 || value.slice(0, equals).trim() === '') throw new Error(agentToolMessages(locale).badPairArgument('--attribute', value));
-    return { name: value.slice(0, equals), value: value.slice(equals + 1) };
+    if (equals < 0 || value.slice(0, equals).trim() === '') throw new Error(agentToolMessages(locale).badPairArgument(`--${option}`, value));
+    return [value.slice(0, equals), value.slice(equals + 1)];
   });
+}
+
+/** `--attribute name=value` → the object's `attributes`. */
+function attributesOf(values: Parsed['values'], locale: Locale): { name: string; value: string }[] | undefined {
+  return pairsOf(values, 'attribute', locale)?.map(([name, value]) => ({ name, value }));
+}
+
+/** Two options that contradict each other, when both are given. */
+function conflictOf(values: Parsed['values']): [string, string] | undefined {
+  const pairs: [string, string][] = [['attribute', 'clear-attributes']];
+  for (const { kind, option } of CATALOG_FIELDS) pairs.push(kind === 'boolean' ? [option, `no-${option}`] : [option, `clear-${option}s`]);
+  const found = pairs.find(([a, b]) => values[a] !== undefined && values[b] !== undefined);
+  return found && [`--${found[0]}`, `--${found[1]}`];
+}
+
+/**
+ * The type fields of the options given, one row of `CATALOG_FIELDS` each. In an update, `""` removes
+ * a single-valued field (MCP's `null`) and `--clear-<option>s` a list.
+ */
+function fieldsOf(values: Parsed['values'], update: boolean, locale: Locale): Record<string, unknown> {
+  return Object.fromEntries(
+    CATALOG_FIELDS.map(({ field, kind, option }): [string, unknown] => {
+      if (kind === 'ref' || kind === 'url') return [field, update ? optional(values[option]) : text(values[option])];
+      if (kind === 'boolean') return [field, values[option] === true ? true : values[`no-${option}`] === true ? false : undefined];
+      if (values[`clear-${option}s`] === true) return [field, null];
+      if (kind === 'ids') return [field, values[option]];
+      return [field, pairsOf(values, option, locale)?.map(([process, pool]) => ({ process, pool }))];
+    }),
+  );
 }
 
 /** One use, as the in-use refusal lists it: `check-in Task_1 responsibility:R`, or `role/x unitRef`. */
@@ -168,19 +207,18 @@ async function createCommand(argv: readonly string[], locale: Locale): Promise<n
   const C = messages(lang).cli;
   if (positionals.length !== 1) return usageError('create', C.expectedPositionals('<project.lila>'), lang);
   const type = text(values.type);
-  if (type === undefined) return usageError('create', C.processMissingOption('--type role|unit|system|document'), lang);
+  if (type === undefined) return usageError('create', C.processMissingOption(TYPE_OPTION), lang);
   const name = text(values.name);
   if (name === undefined) return usageError('create', C.processMissingOption('--name <name>'), lang);
+  const conflict = conflictOf(values);
+  if (conflict) return usageError('create', agentToolMessages(lang).catalogEitherOption(...conflict), lang);
   const result = await createLilaCatalogObject({
     file: positionals[0]!,
     type,
     name,
     description: text(values.description),
     attributes: attributesOf(values, lang),
-    unitRef: text(values['unit-ref']),
-    parentRef: text(values['parent-ref']),
-    ownerRef: text(values['owner-ref']),
-    url: text(values.url),
+    ...fieldsOf(values, false, lang),
     dryRun: values['dry-run'] === true,
     locale: lang,
   });
@@ -194,15 +232,14 @@ function optional(value: Value): string | null | undefined {
 }
 
 async function updateCommand(argv: readonly string[], locale: Locale): Promise<number> {
-  const options: Options = { ...WRITES, ...FIELDS, 'base-revision': { type: 'string' }, 'clear-attributes': { type: 'boolean' } };
+  const options: Options = { ...WRITES, ...FIELDS, ...CLEARS, 'base-revision': { type: 'string' }, 'clear-attributes': { type: 'boolean' } };
   const { values, positionals, locale: lang } = parse(argv, options, locale);
   const C = messages(lang).cli;
   if (positionals.length !== 2) return usageError('update', C.expectedPositionals('<project.lila> <id>'), lang);
   const baseRevision = revisionOf(text(values['base-revision']), lang);
   if (baseRevision === undefined) return usageError('update', C.processMissingOption('--base-revision <n>'), lang);
-  if (values['clear-attributes'] === true && values.attribute !== undefined) {
-    return usageError('update', agentToolMessages(lang).catalogEitherOption('--attribute', '--clear-attributes'), lang);
-  }
+  const conflict = conflictOf(values);
+  if (conflict) return usageError('update', agentToolMessages(lang).catalogEitherOption(...conflict), lang);
   const [file, id] = positionals as [string, string];
   const result = await updateLilaCatalogObject({
     file,
@@ -212,10 +249,7 @@ async function updateCommand(argv: readonly string[], locale: Locale): Promise<n
     name: text(values.name),
     description: optional(values.description),
     attributes: values['clear-attributes'] === true ? null : attributesOf(values, lang),
-    unitRef: optional(values['unit-ref']),
-    parentRef: optional(values['parent-ref']),
-    ownerRef: optional(values['owner-ref']),
-    url: optional(values.url),
+    ...fieldsOf(values, true, lang),
     dryRun: values['dry-run'] === true,
     locale: lang,
   });
@@ -283,7 +317,7 @@ async function adoptCommand(argv: readonly string[], locale: Locale): Promise<nu
   const C = messages(lang).cli;
   if (positionals.length !== 2) return usageError('adopt', C.expectedPositionals('<project.lila> <ref>'), lang);
   const type = text(values.type);
-  if (type === undefined) return usageError('adopt', C.processMissingOption('--type role|unit|system|document'), lang);
+  if (type === undefined) return usageError('adopt', C.processMissingOption(TYPE_OPTION), lang);
   const [file, ref] = positionals as [string, string];
   const result = await adoptLilaReference({ file, type, ref, name: text(values.name), dryRun: values['dry-run'] === true, locale: lang });
   return output(values.json === true, result, () => printWrite('adopt', result, lang));

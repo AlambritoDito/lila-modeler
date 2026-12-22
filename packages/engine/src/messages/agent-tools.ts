@@ -162,6 +162,7 @@ export interface AgentToolMessages {
   catalogUseInProcess: (slug: string, element: string, relation: string) => string;
   catalogUseInObject: (object: string, field: string) => string;
   catalogUnknownType: (type: string, accepted: string) => string;
+  catalogNoSheet: (type: string, accepted: string) => string;
   catalogReadOnly: (key: string) => string;
   catalogReadOnlyField: (key: string) => string;
   catalogUnknownField: (type: string, field: string, accepted: string) => string;
@@ -175,6 +176,7 @@ export interface AgentToolMessages {
   catalogNoReference: (field: string, id: string, type: string) => string;
   catalogDuplicateReference: (field: string, id: string) => string;
   catalogScaleInUse: (key: string, risks: string) => string;
+  catalogScaleRange: (field: string, level: number, key: string, levels: number) => string;
   catalogReplaceScale: (key: string, replacement: string) => string;
   catalogUpgradeNote: () => string;
   // `lila catalog` (#673)
@@ -411,6 +413,7 @@ const en: AgentToolMessages = {
   catalogUseInProcess: (slug, element, relation) => `${slug} ${element} ${relation}`,
   catalogUseInObject: (object, field) => `${object} ${field}`,
   catalogUnknownType: (type, accepted) => `"${type}" is not a catalog type this build can create; accepted: ${accepted}.`,
+  catalogNoSheet: (type, accepted) => `"${type}" has no catalog sheet yet; the sheets cover: ${accepted}.`,
   catalogReadOnly: (key) => `${key} is of a type this build does not know: it is read-only.`,
   catalogReadOnlyField: (key) => `${key} has a field this build cannot read (see the project's problems); it is read-only until the file is fixed.`,
   catalogUnknownField: (type, field, accepted) => `a ${type} has no field "${field}"; its fields: ${accepted}.`,
@@ -425,6 +428,7 @@ const en: AgentToolMessages = {
     type === 'process' ? `the ${field} reference "${id}" matches no process of the repository.` : `the ${field} reference "${id}" matches no ${type} object in the catalog.`,
   catalogDuplicateReference: (field, id) => `${field} lists "${id}" more than once.`,
   catalogScaleInUse: (key, risks) => `${key} cannot have that number of levels: these risks hold a higher value: ${risks}.`,
+  catalogScaleRange: (field, level, key, levels) => `"${field}" is ${level}, above the ${levels} levels of ${key}.`,
   catalogReplaceScale: (key, replacement) => `${replacement} does not have as many likelihood and impact levels as ${key}.`,
   catalogUpgradeNote: () =>
     'This change saves the file as repository version 3 (it adds a catalog). Lila 1.0.0-beta.15 to 1.0.0-beta.28 and older builds cannot open it; the upgrade cannot be undone.',
@@ -451,7 +455,7 @@ const en: AgentToolMessages = {
   tableExtension: (file) => `${file}: give an .xlsx or a .csv file.`,
   catalogCsvType: () => 'a CSV catalog sheet is one table: give its type.',
   catalogExported: (file) => `Catalog: ${file}`,
-  catalogReportCounts: (unknownTypes, excluded) => `unknown types: ${unknownTypes}; excluded files: ${excluded}`,
+  catalogReportCounts: (unknownTypes, excluded) => `${unknownTypes === 0 ? 'unknown types' : 'types without a sheet'}: ${unknownTypes}; excluded files: ${excluded}`,
   tableReportLossy: (key, column) => `lossy cell: ${key} ${column} (characters a workbook cannot hold were dropped)`,
   tableReportTooLong: (key, column, length) => `row left out: ${key} ${column} has ${length} characters, over 32,767`,
   catalogImportNewKey: (type, sheet, row) => `${type} (${sheet} row ${row})`,
@@ -660,6 +664,7 @@ const es: AgentToolMessages = {
   catalogUseInProcess: (slug, element, relation) => `${slug} ${element} ${relation}`,
   catalogUseInObject: (object, field) => `${object} ${field}`,
   catalogUnknownType: (type, accepted) => `"${type}" no es un tipo de catálogo que esta versión pueda crear; se aceptan: ${accepted}.`,
+  catalogNoSheet: (type, accepted) => `"${type}" todavía no tiene hoja de catálogo; las hojas cubren: ${accepted}.`,
   catalogReadOnly: (key) => `${key} es de un tipo que esta versión no conoce: es de solo lectura.`,
   catalogReadOnlyField: (key) => `${key} tiene un campo que esta versión no puede leer (ver los problemas del proyecto); es de solo lectura hasta que se corrija el archivo.`,
   catalogUnknownField: (type, field, accepted) => `un ${type} no tiene el campo "${field}"; sus campos: ${accepted}.`,
@@ -674,6 +679,7 @@ const es: AgentToolMessages = {
     type === 'process' ? `la referencia ${field} "${id}" no coincide con ningún proceso del repositorio.` : `la referencia ${field} "${id}" no coincide con ningún objeto ${type} del catálogo.`,
   catalogDuplicateReference: (field, id) => `${field} lista "${id}" más de una vez.`,
   catalogScaleInUse: (key, risks) => `${key} no puede tener ese número de niveles: estos riesgos tienen un valor mayor: ${risks}.`,
+  catalogScaleRange: (field, level, key, levels) => `"${field}" vale ${level}, más que los ${levels} niveles de ${key}.`,
   catalogReplaceScale: (key, replacement) => `${replacement} no tiene tantos niveles de probabilidad e impacto como ${key}.`,
   catalogUpgradeNote: () =>
     'Este cambio guarda el archivo como repositorio versión 3 (añade un catálogo). Lila 1.0.0-beta.15 a 1.0.0-beta.28 y las versiones anteriores no pueden abrirlo; la actualización no se puede deshacer.',
@@ -700,7 +706,7 @@ const es: AgentToolMessages = {
   tableExtension: (file) => `${file}: indica un archivo .xlsx o .csv.`,
   catalogCsvType: () => 'una hoja de catálogo CSV es una sola tabla: indica su tipo.',
   catalogExported: (file) => `Catálogo: ${file}`,
-  catalogReportCounts: (unknownTypes, excluded) => `tipos desconocidos: ${unknownTypes}; archivos excluidos: ${excluded}`,
+  catalogReportCounts: (unknownTypes, excluded) => `${unknownTypes === 0 ? 'tipos desconocidos' : 'tipos sin hoja'}: ${unknownTypes}; archivos excluidos: ${excluded}`,
   tableReportLossy: (key, column) => `celda con pérdida: ${key} ${column} (se quitaron caracteres que un libro de Excel no admite)`,
   tableReportTooLong: (key, column, length) => `fila omitida: ${key} ${column} tiene ${length} caracteres, más de 32.767`,
   catalogImportNewKey: (type, sheet, row) => `${type} (${sheet} fila ${row})`,
