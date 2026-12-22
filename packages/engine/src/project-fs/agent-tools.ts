@@ -93,6 +93,7 @@ import {
   type RepositoryElementTable,
   type ScenarioDocument,
 } from '../project/index.js';
+import { scrubbedMessages, scrubber, withPersonRule } from '../project/insights-persons.js';
 import {
   parseScenario,
   resolveExtends,
@@ -500,21 +501,25 @@ export type LilaObjectCard = Omit<ObjectCard, 'holders'> & {
 /** What the project could not read (scenarios, runs): a view may be missing what they hold. */
 type Problems = NonNullable<ProjectDocument['problems']>;
 
-async function openInsights(file: string, locale: Locale) {
+/** `problems` as the answer shows them: without `persons`, no reason quotes a person id (#1061). */
+async function openInsights(file: string, locale: Locale, persons: boolean | undefined) {
   assertLilaFile(file, locale);
   const project = await openLilaProject(file, { locale });
-  return { project, problems: project.document.problems ?? [] };
+  return { project, problems: scrubbedMessages(project.document.problems ?? [], project.document, persons, locale) };
 }
 
 async function processCardOf(request: LilaProcessCardRequest) {
   const locale = request.locale ?? 'en';
-  const { project, problems } = await openInsights(request.file, locale);
+  const { project, problems } = await openInsights(request.file, locale, request.persons);
   const C = messages(locale).cli;
   const slugs = project.processes.map((p) => p.process.slug).join(', ');
   if (request.process === undefined && project.processes.length > 1) throw new Error(C.lilaProcessRequired(project.file, slugs));
   const found = request.process === undefined ? project.processes[0] : project.processes.find((p) => p.process.slug === request.process);
   if (found === undefined) throw new Error(C.lilaUnknownProcess(project.file, request.process!, slugs));
-  const card = await processCard(project.document, found.process.id ?? found.process.slug);
+  let card = await processCard(project.document, found.process.id ?? found.process.slug);
+  if (card.unreadable !== undefined) {
+    card = withPersonRule({ ...card, unreadable: scrubber(project.document, request.persons, locale)(card.unreadable) }, project.document);
+  }
   return { card, file: project.file, problems };
 }
 
@@ -530,7 +535,7 @@ export async function lilaProcessCardWorkbook(request: LilaProcessCardRequest) {
 
 async function objectCardOf(request: LilaObjectCardRequest) {
   const locale = request.locale ?? 'en';
-  const { project, problems } = await openInsights(request.file, locale);
+  const { project, problems } = await openInsights(request.file, locale, request.persons);
   const { id, type } = request;
   const matches = (project.document.catalog ?? []).filter((o) => o.id === id && (type === undefined || o.type === type));
   try {
@@ -538,7 +543,9 @@ async function objectCardOf(request: LilaObjectCardRequest) {
     if (new Set(matches.map((o) => o.type)).size !== 1) getCatalogObject(project.document, { id, type });
     const found = matches[0]!.type;
     if (!OBJECT_CARD_TYPES.has(found)) throw new Error(agentToolMessages(locale).insightNoCard(found, [...OBJECT_CARD_TYPES].join(', ')));
-    const card = await objectCard(project.document, found, id, { locale });
+    const read = await objectCard(project.document, found, id, { locale });
+    const unreadable = scrubbedMessages(read.unreadable, project.document, request.persons, locale);
+    const card = withPersonRule({ ...read, unreadable }, project.document);
     return { card, file: project.file, problems };
   } catch (error) {
     throw localized(error, project.file, locale);
@@ -561,8 +568,10 @@ export async function lilaObjectCardWorkbook(request: LilaObjectCardRequest) {
 
 async function summaryOf(request: LilaSummaryRequest) {
   const locale = request.locale ?? 'en';
-  const { project, problems } = await openInsights(request.file, locale);
-  return { summary: await repositorySummary(project.document, { locale }), file: project.file, problems };
+  const { project, problems } = await openInsights(request.file, locale, request.persons);
+  const read = await repositorySummary(project.document, { locale });
+  const unreadable = scrubbedMessages(read.unreadable, project.document, request.persons, locale);
+  return { summary: withPersonRule({ ...read, unreadable }, project.document), file: project.file, problems };
 }
 
 export async function lilaRepositorySummary(request: LilaSummaryRequest): Promise<{ readonly summary: RepositorySummary; readonly problems: Problems }> {
@@ -980,13 +989,15 @@ export async function lilaElementTable(request: {
     throw new Error(messages(locale).cli.lilaUnknownProcess(project.file, request.process, slugs));
   }
   const table = await repositoryElementTable(project.document, request.process === undefined ? {} : { processes: [request.process] });
-  if (locale === 'en' || table.unreadable.length === 0) return { file: project.file, ...table };
+  // No `persons` option here: a reason never quotes a person id (#1061).
+  const clean = (list: typeof table.unreadable) => scrubbedMessages(list, project.document, false, locale);
+  if (locale === 'en' || table.unreadable.length === 0) return { file: project.file, ...table, unreadable: clean(table.unreadable) };
   // The table's messages are English (#821 has no locale): `raciView`, which words the same check,
   // gives them in the caller's language, reading only the unreadable processes again.
   const view = await raciView(project.document, { processes: table.unreadable.map((p) => p.slug), locale });
   const worded = new Map(view.unreadable.map((p) => [p.slug, p.message]));
   const unreadable = table.unreadable.map((p) => ({ ...p, message: worded.get(p.slug) ?? p.message }));
-  return { file: project.file, ...table, unreadable };
+  return { file: project.file, ...table, unreadable: clean(unreadable) };
 }
 
 /* ------------------------------------------------------------------ *
