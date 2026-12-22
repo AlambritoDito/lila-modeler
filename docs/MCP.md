@@ -866,6 +866,7 @@ is refused and nothing is written.
   unit, system, document, risk or control: `{ object, references, processUses, objectUses,
   unreadable }`, plus `holders` and `poolLinks` for a role and `inherent`, `residual` and `controls`
   for a risk. `type` is needed when objects of several types have the id (the error names them).
+  An object that maps show also has `mapUses`, each `{ map, mapName, node, nodeName, group? }`.
 - **`get_repository_summary({ project, section?, offset?, persons?, locale? })`** returns
   `unreadable` and nine sections: `activitiesWithoutResponsible`, `unresolvedReferences`,
   `unresolvedCalls`, `unresolvedPoolLinks`, `unresolvedMapTargets`, `unusedObjects`,
@@ -873,6 +874,9 @@ is refused and nothing is written.
   is `{ checked, examined, total, rows, partial? }`, an unchecked one `{ checked: false, reason }`.
   Each section brings at most 500 `rows` (fewer when the page would be too large); ask for the
   rest with `section` and `offset`. `total` is the only member the CLI's `--json` does not have.
+  A row of `unresolvedMapTargets` names what is missing in `process`, `missingMap` or
+  `missingObject: { type, id }`; a row of `unusedObjects` whose object maps show has `onMaps`, the
+  number of maps.
 
 - **`get_process_sipoc({ project, process?, persons?, locale? })`** returns the SIPOC table of one
   process ([`docs/SIPOC_AND_IMPACT.md`](SIPOC_AND_IMPACT.md) § 4): `{ id?, slug, name, checked,
