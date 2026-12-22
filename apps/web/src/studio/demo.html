@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Lila Modeler: Studio base (demo, #1101)</title>
+    <link rel="icon" href="data:," />
+    <!--
+      A development page: `vite dev` serves it at /src/studio/demo.html and the build leaves it out.
+      ?theme=<built-in id | same-accent | one-colour>&density=compacta|normal|comoda&lang=en|es
+      The layout below is the page's own; every component and state comes from base.css.
+    -->
+    <style>
+      html, body { margin: 0; height: 100%; }
+      .demo { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; height: 100vh; }
+      .demo .top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 44px; padding: 4px 8px; background: var(--bg-surface); border-bottom: 1px solid var(--border); }
+      .demo .top .field { width: auto; }
+      .demo .spacer { flex: 1; }
+      .demo .body { display: grid; grid-template-columns: 236px minmax(0, 1fr) 300px; min-height: 0; }
+      .demo .panel { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--bg-surface); border-inline-end: 1px solid var(--border); }
+      .demo .scroll { overflow: auto; flex: 1; min-height: 0; }
+      .demo .pad { padding: var(--space-3); }
+      .demo .stack { display: grid; gap: var(--space-4); align-content: start; }
+      .demo .line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
+      .demo .states { display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: var(--space-3); align-items: end; padding-bottom: var(--space-3); border-bottom: 1px solid var(--border); }
+      .demo .states > div { display: grid; gap: var(--space-1); justify-items: start; min-width: 0; }
+      .demo .states > div > .row, .demo .states .field { width: 100%; }
+      .demo .states .tabs, .demo .states .row { max-width: 100%; }
+      .demo .states .btn { max-width: 100%; white-space: normal; }
+      .demo .form { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: var(--space-2) var(--space-3); align-items: center; }
+      .demo .form label, .demo .form .k { color: var(--fg-muted); font-size: var(--fs-s); overflow-wrap: anywhere; line-height: 1.25; }
+      .demo h3 { padding: var(--space-3) var(--space-3) var(--space-2); color: var(--fg-muted); font-size: var(--fs-xs); }
+      .demo .indent { padding-inline-start: 26px; }
+      .demo .status { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; min-height: 26px; padding: 0 8px; background: var(--bg-surface); border-top: 1px solid var(--border); font-size: var(--fs-s); }
+      .demo svg { width: 14px; height: 14px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; }
+      .demo .dots path { stroke-width: 3; }
+      .demo .diagram { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 12px; background: var(--canvas-bg); border: 1px solid var(--border); }
+      .demo .node { padding: 8px 12px; background: var(--diagram-fill); color: var(--diagram-label); border: 1.5px solid var(--diagram-stroke); border-radius: 6px; font: 400 12px var(--font-diagram); }
+      .demo .node.on { border-color: var(--dia-sel); box-shadow: 0 0 0 2px var(--dia-sel); }
+      .demo .flow { flex: 0 0 48px; height: 1.5px; background: var(--dia-flow); }
+      .demo .band { padding: 0 6px; border-radius: 2px; font-size: var(--fs-s); }
+      @media (max-width: 900px) {
+        .demo { height: auto; min-height: 100vh; }
+        .demo .body { grid-template-columns: minmax(0, 1fr); }
+        .demo .scroll { overflow: visible; }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="studio demo" id="studio"></div>
+    <script type="module">
+      import '@fontsource/archivo/400.css';
+      import '@fontsource/archivo/500.css';
+      import '@fontsource/archivo/600.css';
+      import '@fontsource/jetbrains-mono/400.css';
+      import '../theme/tokens.css';
+      import './base.css';
+      import { applyTheme } from '../theme/applyTheme';
+      import { aplicarColores } from './colores';
+
+      const files = import.meta.glob('../theme/themes/*.json', { eager: true, import: 'default' });
+      const themes = Object.fromEntries(Object.entries(files).map(([path, theme]) => [path.match(/([\w-]+)\.json$/)[1], theme]));
+      const lilaLight = themes['lila-light'].tokens;
+      // Two a user could make: the accent is the panel; everything is one colour.
+      themes['same-accent'] = { name: 'Accent = panel', tokens: { ...lilaLight, 'accent.primary': lilaLight['bg.surface'], 'fg.onAccent': lilaLight['fg.primary'], 'diagram.selected': lilaLight['diagram.fill'] } };
+      themes['one-colour'] = { name: 'One colour', tokens: Object.fromEntries(Object.entries(lilaLight).map(([k, v]) => [k, v.startsWith('#') && k !== 'shadow' ? '#808080' : v])) };
+
+      const T = {
+        en: {
+          theme: 'Theme', density: 'Density', lang: 'Language', compacta: 'Compact', normal: 'Normal', comoda: 'Comfortable',
+          run: 'Run', search: 'Search or run a command', repository: 'Repository', shapes: 'Shapes', filter: 'Filter by name', processes: 'Processes',
+          core: 'Core', booking: 'Booking', checkin: 'Check-in', billing: 'Billing and payment of the stay', archive: 'Archive', problem: '1 error', warnings: '2 warnings', done: 'Valid',
+          diagram: 'Diagram', card: 'Card', text: 'Text', states: 'Components and states', rest: 'Rest', hover: 'Hover', focus: 'Focus', on: 'Pressed or on', invalid: 'Invalid', disabled: 'Disabled',
+          button: 'Validate paths', main: 'Run', quiet: 'Fit', icon: 'More actions', field: 'Description', select: 'Unit of time', minutes: 'minutes', row: 'Reception', tab: 'Card', link: 'Reception',
+          sentence: 'This task belongs to', sentenceEnd: 'and is run every night.', type: 'Type and space', title: 'Title of a page', heading: 'Verify booking', body: 'Fields, buttons and text', table: 'Tables, tabs and field labels', small: 'Group headings, keys and zoom',
+          inspector: 'Inspector', taskKind: 'User task in Check-in', general: 'General', name: 'Name', description: 'Find the booking by name or number and check the arrival date.', lane: 'Lane', duration: 'Duration of processing', resource: 'Resource', who: 'Receptionist (2)', last: 'Last run', noRun: 'no run',
+          wrong: 'Error: write a number above zero.', better: '+12 % better', worse: '−3 % worse', risk: '12 High', overbooking: 'Overbooking', add: 'Add a role…', remove: 'Remove', menu: 'Menu', left: 'Move to the left', right: 'Move to the right', close: 'Close panel', names: ['Button', 'Toggle, on', 'Main button', 'Quiet button', 'Icon button', 'Field', 'Select', 'Row', 'Tab', 'Open tab', 'Link'], errorsN: 'Error: 1', warnN: 'Warnings: 7', scenario: 'Scenario AS-IS', progress: 'Processes read', open: 'Open', fold: 'Core',
+        },
+        es: {
+          theme: 'Tema', density: 'Densidad', lang: 'Idioma', compacta: 'Compacta', normal: 'Normal', comoda: 'Cómoda',
+          run: 'Ejecutar', search: 'Busca o ejecuta un comando', repository: 'Repositorio', shapes: 'Figuras', filter: 'Filtra por nombre', processes: 'Procesos',
+          core: 'Principales', booking: 'Reservación', checkin: 'Registro de entrada', billing: 'Facturación y cobro de la estancia del huésped', archive: 'Archivo histórico', problem: '1 error', warnings: '2 advertencias', done: 'Válido',
+          diagram: 'Diagrama', card: 'Ficha', text: 'Texto', states: 'Componentes y estados', rest: 'En reposo', hover: 'Puntero encima', focus: 'Con el foco', on: 'Presionado o activo', invalid: 'No válido', disabled: 'Desactivado',
+          button: 'Validar todas las rutas', main: 'Ejecutar', quiet: 'Ajustar', icon: 'Más acciones', field: 'Descripción', select: 'Unidad de tiempo', minutes: 'minutos', row: 'Recepción', tab: 'Ficha', link: 'Recepción',
+          sentence: 'Esta tarea pertenece a', sentenceEnd: 'y se ejecuta todas las noches.', type: 'Letra y espacio', title: 'Título de una página', heading: 'Verificar la reservación', body: 'Campos, botones y texto', table: 'Tablas, pestañas y rótulos de campo', small: 'Encabezados de grupo, teclas y zoom',
+          inspector: 'Inspector', taskKind: 'Tarea de usuario en Registro de entrada', general: 'General', name: 'Nombre', description: 'Busca la reservación por nombre o número y revisa la fecha de llegada.', lane: 'Carril', duration: 'Duración del procesamiento', resource: 'Recurso', who: 'Recepcionista (2)', last: 'Última ejecución', noRun: 'sin ejecutar',
+          wrong: 'Error: escribe un número mayor que cero.', better: '+12 % mejor', worse: '−3 % peor', risk: '12 Alto', overbooking: 'Sobreventa de habitaciones', add: 'Añade un rol…', remove: 'Quitar', menu: 'Menú', left: 'Mover a la izquierda', right: 'Mover a la derecha', close: 'Cerrar el panel', names: ['Botón', 'Interruptor activo', 'Botón principal', 'Botón discreto', 'Botón de icono', 'Campo', 'Lista desplegable', 'Fila', 'Pestaña', 'Pestaña abierta', 'Enlace'], errorsN: 'Errores: 1', warnN: 'Advertencias: 7', scenario: 'Escenario AS-IS', progress: 'Procesos leídos', open: 'Abrir', fold: 'Principales',
+        },
+      };
+
+      const query = new URLSearchParams(location.search);
+      const theme = themes[query.get('theme')] ? query.get('theme') : 'lila-light';
+      const density = ['compacta', 'normal', 'comoda'].includes(query.get('density')) ? query.get('density') : 'normal';
+      const lang = query.get('lang') === 'es' ? 'es' : 'en';
+      const t = T[lang];
+      document.documentElement.lang = lang;
+
+      const icon = (d) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
+      const more = `<span class="dots">${icon('M5 12h.1M12 12h.1M19 12h.1')}</span>`;
+      const chevron = `<span class="twisty">${icon('M6 9l6 6 6-6')}</span>`;
+      const option = (value, label, now) => `<option value="${value}"${value === now ? ' selected' : ''}>${label}</option>`;
+      const chooser = (name, label, list, now) => `<label class="small muted">${label} <select class="field" name="${name}">${list.map(([v, l]) => option(v, l, now)).join('')}</select></label>`;
+
+      // `force` is 'data-hover', 'data-focus', … : the page shows a state at rest.
+      const state = (name, html) => `<div><span class="tiny muted">${name}</span>${html}</div>`;
+      const line = (label, make, { pressed, pressedName = t.on } = {}) => `<div class="states">${[
+        state(`${label}: ${t.rest}`, make('')), state(t.hover, make('data-hover')), state(t.focus, make('data-focus')),
+        pressed === null ? '' : state(pressedName, make(pressed ?? 'data-active')), state(t.disabled, make('disabled')),
+      ].join('')}</div>`;
+
+      const row = (attrs, html, cls = '') => `<button type="button" class="row ${cls}" ${attrs}>${html}</button>`;
+
+      document.getElementById('studio').innerHTML = `
+        <header class="top">
+          <h2>Studio</h2>
+          ${chooser('theme', t.theme, Object.entries(themes).map(([k, v]) => [k, v.name]), theme)}
+          ${chooser('density', t.density, ['compacta', 'normal', 'comoda'].map((d) => [d, t[d]]), density)}
+          ${chooser('lang', t.lang, [['en', 'English'], ['es', 'Español']], lang)}
+          <span class="spacer"></span>
+          <button type="button" class="btn">${icon('M11 4a7 7 0 1 1 0 14 7 7 0 0 1 0-14M16 16l4 4')}${t.search}</button>
+          <button type="button" class="btn primary">${icon('M7 5l12 7-12 7z')}${t.run}</button>
+        </header>
+        <div class="body">
+          <nav class="panel" aria-label="${t.repository}">
+            <div class="tabs" role="tablist"><button type="button" role="tab" class="tab" aria-selected="true">${t.repository}</button><button type="button" role="tab" class="tab" aria-selected="false">${t.shapes}</button></div>
+            <div class="pad"><input class="field" aria-label="${t.filter}" placeholder="${t.filter}"></div>
+            <div class="scroll">
+              <h3>${t.processes}</h3>
+              ${row('aria-expanded="true"', `${chevron}<span class="ellipsis">${t.core}</span>`)}
+              ${row('', `<span class="ellipsis">${t.booking}</span>`, 'indent')}
+              ${row('aria-current="true"', `<span class="ellipsis">${t.checkin}</span>`, 'indent')}
+              ${row(`title="${t.billing}"`, `<span class="ellipsis">${t.billing}</span><span class="spacer"></span><span class="tiny err">${t.problem}</span>`, 'indent')}
+              ${row('', `<span class="ellipsis">${t.checkin}</span><span class="spacer"></span><span class="tiny warn">${t.warnings}</span>`, 'indent')}
+              ${row('', `<span class="ellipsis">${t.booking}</span><span class="spacer"></span><span class="tiny ok">${t.done}</span>`, 'indent')}
+              ${row('aria-disabled="true"', `<span class="ellipsis">${t.archive}</span>`, 'indent')}
+              ${row('aria-expanded="false"', `${chevron}<span class="ellipsis">${t.fold}</span>`)}
+              <div class="pad">
+                <div class="menu" role="menu" aria-label="${t.menu}">
+                  <button type="button" role="menuitem" class="row">${t.left}</button>
+                  <button type="button" role="menuitem" class="row" data-hover>${t.right}</button>
+                  <button type="button" role="menuitem" class="row" aria-disabled="true">${t.close}</button>
+                </div>
+              </div>
+            </div>
+          </nav>
+          <main class="panel">
+            <div class="tabs" role="tablist"><button type="button" role="tab" class="tab" aria-selected="true">${t.states}</button><button type="button" role="tab" class="tab" aria-selected="false">${t.diagram}</button></div>
+            <div class="scroll pad stack">
+              ${line(t.names[0], (f) => `<button type="button" class="btn" ${f}>${t.button}</button>`)}
+              ${line(t.names[1], (f) => `<button type="button" class="btn" aria-pressed="true" ${f}>${t.diagram}</button>`, { pressed: null })}
+              ${line(t.names[2], (f) => `<button type="button" class="btn primary" ${f}>${t.main}</button>`)}
+              ${line(t.names[3], (f) => `<button type="button" class="btn quiet" ${f}>${t.quiet}</button>`)}
+              ${line(t.names[4], (f) => `<button type="button" class="btn icon quiet" aria-label="${t.icon}" title="${t.icon}" ${f}>${more}</button>`)}
+              ${line(t.names[5], (f) => `<input class="field" aria-label="${t.field}" value="${t.row}" ${f}>`, { pressed: 'aria-invalid="true"', pressedName: t.invalid })}
+              ${line(t.names[6], (f) => `<select class="field" aria-label="${t.select}" ${f}><option>${t.minutes}</option></select>`, { pressed: 'aria-invalid="true"', pressedName: t.invalid })}
+              ${line(t.names[7], (f) => row(f === 'disabled' ? 'aria-disabled="true"' : f === 'on' ? 'aria-current="true"' : f, `<span class="ellipsis">${t.row}</span>`), { pressed: 'on' })}
+              ${line(t.names[8], (f) => `<div class="tabs" role="tablist"><button type="button" role="tab" class="tab" aria-selected="false" ${f === 'on' ? '' : f}>${t.tab}</button></div>`)}
+              ${line(t.names[9], (f) => `<div class="tabs" role="tablist"><button type="button" role="tab" class="tab" aria-selected="true" ${f}>${t.tab}</button></div>`, { pressed: null })}
+              ${line(t.names[10], (f) => `<button type="button" class="link alone" ${f}>${t.link}</button>`)}
+              <p>${t.sentence} <a class="link" href="#lane">${t.link}</a> ${t.sentenceEnd}</p>
+              <h2>${t.type}</h2>
+              <div>
+                <h1>20 · ${t.title}</h1>
+                <h2>15 · ${t.heading}</h2>
+                <p>13 · ${t.body}</p>
+                <p class="small">12 · ${t.table}</p>
+                <p class="tiny muted">11 · ${t.small} <span class="mono">⌘K 1,284.50</span></p>
+              </div>
+              <div class="diagram">
+                <span class="node">${t.booking}</span><span class="flow"></span><span class="node on">${t.heading}</span><span class="flow"></span><span class="node">${t.checkin}</span>
+              </div>
+              <div class="line">
+                <span class="ok">${t.better}</span><span class="err">${t.worse}</span><span class="warn">${t.warnings}</span>
+                ${[1, 2, 3, 4, 5].map((n) => `<span class="band" style="background:var(--risk-band-${n})">${n}</span>`).join('')}
+                <progress max="200" value="137" aria-label="${t.progress}" style="accent-color:var(--edge)"></progress>
+              </div>
+            </div>
+          </main>
+          <aside class="panel" aria-label="${t.inspector}">
+            <div class="tabs" role="tablist"><button type="button" role="tab" class="tab" aria-selected="true">${t.inspector}</button></div>
+            <div class="scroll">
+              <div class="pad"><h2>${t.heading}</h2><p class="small muted">${t.taskKind}</p></div>
+              ${row('aria-expanded="true"', `${chevron}<b>${t.general}</b>`)}
+              <div class="pad form">
+                <label for="d-name">${t.name}</label><input id="d-name" class="field" value="${t.heading}">
+                <label for="d-text">${t.field}</label><textarea id="d-text" class="field" rows="3">${t.description}</textarea>
+                <span class="k" id="lane">${t.lane}</span><span><button type="button" class="link alone">${t.link}</button></span>
+                <label for="d-time">${t.duration}</label><input id="d-time" class="field" value="-5" aria-invalid="true" aria-describedby="d-wrong">
+                <span></span><span class="small err" id="d-wrong">${t.wrong}</span>
+                <label for="d-res">${t.resource}</label><input id="d-res" class="field" value="${t.who}" disabled>
+                <span class="k">${t.last}</span><span class="small muted">${t.noRun}</span>
+              </div>
+              ${row(`aria-label="${t.open}: ${t.overbooking}"`, `<span class="ellipsis">${t.overbooking}</span><span class="spacer"></span><span class="band" style="background:var(--risk-band-4)">${t.risk}</span>`)}
+              <div class="row"><span class="ellipsis">${t.row}</span><span class="spacer"></span><button type="button" class="btn icon quiet" aria-label="${t.remove}: ${t.row}">${icon('M7 7l10 10M17 7L7 17')}</button></div>
+              <div class="pad"><input class="field" aria-label="${t.add}" placeholder="${t.add}"></div>
+            </div>
+          </aside>
+        </div>
+        <footer class="status"><span class="err">${t.errorsN}</span><span class="warn">${t.warnN}</span><span class="ok">${t.done}</span><span>${t.scenario}</span></footer>`;
+
+      // The states at rest: a copy of each :hover, :focus-visible and :active rule of base.css, for an attribute.
+      for (const sheet of document.styleSheets) {
+        for (let i = sheet.cssRules.length - 1; i >= 0; i -= 1) {
+          const rule = sheet.cssRules[i];
+          if (!rule.selectorText?.startsWith('.studio') || !/:(hover|active|focus-visible)/.test(rule.selectorText)) continue;
+          const copy = rule.cssText.replace(/:(hover|active|focus-visible)/g, (_, s) => `[data-${s === 'focus-visible' ? 'focus' : s}]`);
+          sheet.insertRule(copy, i + 1);
+        }
+      }
+
+      const studio = document.getElementById('studio');
+      studio.dataset.densidad = density;
+      applyTheme(themes[theme]);
+      aplicarColores(studio, themes[theme].tokens);
+      studio.addEventListener('change', (e) => {
+        if (!['theme', 'density', 'lang'].includes(e.target.name)) return;
+        query.set(e.target.name, e.target.value);
+        location.search = query.toString();
+      });
+    </script>
+  </body>
+</html>

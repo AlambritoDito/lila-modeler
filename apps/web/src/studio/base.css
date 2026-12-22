@@ -55,6 +55,7 @@
 .studio .btn:hover { background: var(--bg-hover); }
 .studio .btn:active { background: var(--bg-elevated); }
 .studio .btn[aria-pressed='true'] { background: var(--fg-primary); border-color: var(--fg-primary); color: var(--bg-surface); }
+.studio .btn[aria-pressed='true']:hover { box-shadow: inset 0 0 0 1px var(--bg-surface); }
 /* `--edge` is the accent wherever the accent shows against a panel, and the button's outline where it does not. */
 .studio .btn.primary { background: var(--accent-primary); border-color: var(--edge); color: var(--fg-onAccent); font-weight: 600; }
 .studio .btn.primary:hover { box-shadow: inset 0 0 0 1px var(--fg-onAccent); }
@@ -72,11 +73,11 @@
 .studio textarea.field { display: block; resize: vertical; }
 .studio select.field { padding-inline-end: var(--space-1); }
 .studio .field::placeholder { color: var(--fg-muted); opacity: 1; }
-.studio .field:hover { border-color: var(--fg-muted); }
+.studio .field:hover { background: var(--bg-hover); }
 .studio .field[aria-invalid='true'] { border-color: var(--err); box-shadow: inset 3px 0 var(--err); }
 /* Disabled reads as plain text. */
 .studio .field:disabled {
-  border-color: transparent; background: transparent; color: var(--fg-primary);
+  border-color: transparent; background: transparent; color: var(--fg-primary); padding-inline: 0;
   -webkit-text-fill-color: currentColor; opacity: 1; appearance: none; resize: none;
 }
 
@@ -85,7 +86,7 @@
   display: flex; align-items: center; gap: var(--space-3); width: 100%; min-width: 0;
   min-height: var(--row); padding: 0 var(--space-3);
   border: 0; border-bottom: 1px solid var(--border); background: transparent;
-  text-align: start; font-size: var(--fs-s); cursor: default;
+  text-align: start; font-size: var(--fs-s); white-space: nowrap; cursor: default;
 }
 .studio .row .btn { min-height: 24px; }
 .studio .row .btn.icon { width: 24px; }
