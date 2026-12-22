@@ -18,6 +18,7 @@ import type { ValidationResult } from './bpmn/validate.js';
 import { validateBpmnXml } from './bpmn/validate-report.js';
 import {
   absolutePath,
+  alreadyWarned,
   assertReplaceableFile,
   comparablePath,
   compareWarnings,
@@ -29,6 +30,7 @@ import {
   stageFile,
   targetScenarios,
   validatedModelOf,
+  warnOnUnreadableModels,
   withRunOverrides,
   writeBytesAtomic,
   writeJsonAtomic,
@@ -48,8 +50,6 @@ import {
 import { compare, type CompareResult, type CompareScope } from './core/compare.js';
 import { compareWorkbook, resourceName, resourceNamesOf, scenarioWorkbook } from './xlsx-report.js';
 import { DIAGRAM_OVERLAYS, exportDiagram, exportDocument, exportResults, writeExportDirectory, writeExportFile, type DiagramOverlay } from './project-fs/exports.js';
-import { lilaEncodingWarning } from './project-fs/bpmn-file.js';
-import { onLilaProcessOpened } from './project-fs/input.js';
 import { isLilaPath } from './project-fs/paths.js';
 import { saveSimulationRun } from './project-fs/save-run.js';
 import { readFileSync } from './project-fs/read-file.js';
@@ -960,7 +960,7 @@ function exportFormat<K extends 'doc' | 'results'>(
  * `lila export diagram|doc|results` (#538; `manual|risk-report` in `cli-report.ts`): the same engine functions as the MCP export tools
  * (`@lila-modeler/engine/project-fs`), printing the paths written and any note on stderr.
  */
-async function dispatchExport(argv: readonly string[], locale: Locale, warned: ReadonlySet<string>): Promise<number> {
+async function dispatchExport(argv: readonly string[], locale: Locale): Promise<number> {
   // The two reports have their own flags, so the kind is found before the flags are checked.
   const text = { type: 'string' } as const;
   const kindOnly = parseArgs({
@@ -1027,7 +1027,7 @@ async function dispatchExport(argv: readonly string[], locale: Locale, warned: R
     const format = exportFormat('doc', values.format, values.out, locale);
     const doc = await exportDocument({ ...source, ...selection, format });
     console.log(`${format.toUpperCase()}: ${writeExportFile(values.out, doc.data, { ...write, source: doc.file })}`);
-    for (const note of doc.notes) if (!warned.has(note)) console.error(note);
+    for (const note of doc.notes) if (!alreadyWarned(note)) console.error(note);
     return 0;
   }
   const format = exportFormat('results', values.format, values.out, locale);
@@ -1267,20 +1267,14 @@ export async function main(argv: readonly string[]): Promise<number> {
     return 0;
   }
 
-  // #1147: every command that opens a `.lila` says so when a model in it is not UTF-8, once.
-  const warned = new Set<string>();
-  const stop = command === 'mcp' ? undefined : onLilaProcessOpened((lila) => {
-    const { encodingWarning } = lilaEncodingWarning(lila, locale);
-    if (encodingWarning === undefined || warned.has(encodingWarning)) return;
-    warned.add(encodingWarning);
-    console.error(encodingWarning);
-  });
+  // #1147: every command that opens a `.lila` says so when a model in it is not UTF-8.
+  const stop = command === 'mcp' ? undefined : warnOnUnreadableModels(locale);
 
   try {
     if (command === 'validate') return await dispatchValidate(args, locale);
     if (command === 'run') return await dispatchRun(args, locale);
     if (command === 'compare') return await dispatchCompare(args, locale);
-    if (command === 'export') return await dispatchExport(args, locale, warned);
+    if (command === 'export') return await dispatchExport(args, locale);
     if (command === 'process' && isProcessToolSubcommand(args)) return await dispatchProcessTools(args, locale);
     if (command === 'scenario') return await dispatchScenarioTools(args, locale);
     if (command === 'project') return await dispatchProjectTools(args, locale);

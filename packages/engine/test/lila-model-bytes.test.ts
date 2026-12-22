@@ -11,6 +11,7 @@ import { unzipSync, zipSync } from 'fflate';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { main } from '../src/cli.js';
+import { openLilaProcess, writeLilaProject } from '../src/project-fs/input.js';
 import { decodeLilaArchive, encodeLila, readLilaPreserved } from '../src/project/lila.js';
 import { processesOf, withProcesses } from '../src/project/repository.js';
 
@@ -65,6 +66,8 @@ describe('encodeLila keeps the bytes of an unchanged model that is not UTF-8', (
     const two = withProcesses(document, [process('a'), process('b')]);
     const unfolded = encodeLila(two, preserved);
     expect(models(unfolded)['processes/a/model.bpmn']).toBe(original);
+    // Only the first one was at the root: a second one with the same text is written from it.
+    expect(models(unfolded)['processes/b/model.bpmn']).not.toBe(original);
     const hand = zipSync({ ...unzipSync(unfolded), 'processes/b/model.bpmn': other });
     expect(models(rewrite(hand))).toEqual(models(hand));
     // Folding back to one process: the one that stays keeps its bytes.
@@ -120,9 +123,11 @@ describe('lila commands', () => {
     ['catalog', 'list', '@'],
     ['risk', 'matrix', '@'],
     ['insights', 'summary', '@'],
+    // Reads the project twice, for the book and for the JSON.
+    ['insights', 'summary', '@', '--xlsx', 'summary.xlsx', '--json', '--force'],
     ['kpi', 'status', '@'],
   ])('%s %s %s warns once and keeps the model’s bytes', async (...argv) => {
-    const args = argv.map((a, i) => (a === '@' ? file : argv[i - 1] === '--out' ? at(`${argv[1]}-${a}`) : a));
+    const args = argv.map((a, i) => (a === '@' ? file : argv[i - 1] === '--out' || argv[i - 1] === '--xlsx' ? at(`${argv[1]}-${a}`) : a));
     expect(await main(args), err.join('\n')).toBe(0);
     expect(warnings()).toBe(1);
     expect(out.join('\n')).not.toContain('not valid UTF-8');
@@ -159,6 +164,39 @@ describe('lila commands', () => {
     writeFileSync(at('good.bpmn'), model);
     expect(await main(['process', 'import', '-p', file, '--bpmn', at('good.bpmn'), '--replace']), err.join('\n')).toBe(0);
     expect(Buffer.from(unzipSync(readFileSync(file))['model.bpmn']!).toString()).toContain('Café');
+  }, 30_000);
+
+  it('the only process is still checked when its slug follows a new project name', async () => {
+    const input = await openLilaProcess(file);
+    const next = { ...input.document, name: 'Renamed', model: { ...input.document.model, xml: input.document.model.xml.replace('Pack order', 'Box it') } };
+    await expect(writeLilaProject(input, next)).rejects.toMatchObject({ code: 'E-MODELO-NO-UTF8' });
+  });
+
+  /** A repository of two processes, `a` and `b`, neither model UTF-8. */
+  const twoDamaged = (): void => {
+    const { document, preserved } = decodeLilaArchive(archive(cp1252));
+    const [first] = processesOf(document);
+    const two = withProcesses(document, ['a', 'b'].map((slug) => ({ ...first!, slug, name: slug, model: { ...first!.model, id: `m_${slug}` } })));
+    const bytes = encodeLila(two, preserved);
+    writeFileSync(file, zipSync({ ...unzipSync(bytes), 'processes/b/model.bpmn': cp1252 }));
+  };
+
+  it.each([
+    ['catalog', 'list', '@'],
+    ['export', 'manual', '@', '--out', 'two.html'],
+    ['export', 'risk-report', '@', '--out', 'risk.html'],
+    ['insights', 'summary', '@'],
+    ['insights', 'process', '@', '--process', 'a'],
+  ])('%s %s warns once about each damaged model, in the language of --locale', async (...argv) => {
+    twoDamaged();
+    if (argv[1] === 'risk-report') expect(await main(['catalog', 'create', file, '--type', 'role', '--name', 'Cook'])).toBe(0);
+    err = [];
+    const args = argv.map((a, i) => (a === '@' ? file : argv[i - 1] === '--out' ? at(a) : a));
+    expect(await main([...args, '--locale', 'es']), err.join('\n')).toBe(0);
+    const said = err.join('\n');
+    for (const slug of ['a', 'b']) expect(said.split(`processes/${slug}/model.bpmn`).length - 1, said).toBe(1);
+    expect(said.split('no son UTF-8 válido').length - 1, said).toBe(2);
+    expect(said).not.toContain('not UTF-8');
   }, 30_000);
 
   it('a plain UTF-8 project says nothing', async () => {

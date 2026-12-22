@@ -38,10 +38,14 @@ by id — with a fixed timestamp, so saving the same project twice produces iden
 
 A `model.bpmn` is UTF-8. One that is not (an archive made by hand or by another tool) opens with
 U+FFFD in place of what cannot be read, and every `lila` command that opens its process says so on
-stderr. While its text is unchanged, saving the `.lila` writes back the bytes it had. The CLI and MCP
-tools that would edit that model refuse (`E-MODELO-NO-UTF8`): convert it to UTF-8 and import it again
-(`lila process import --replace`). The app saves what you edit, as UTF-8. A copy to a project folder
-holds the replacement characters; the `.lila` it came from is not touched.
+stderr. While its text is unchanged, a CLI or MCP write of the `.lila` writes back the bytes it had. The
+CLI and MCP tools that would edit that model refuse (`E-MODELO-NO-UTF8`): convert it to UTF-8 and
+import it again (`lila process import --replace`).
+
+The app does not keep them for the diagram it has open: it writes that diagram again, so a save, even
+with no edit, replaces the bytes with UTF-8 holding the replacement characters. Only the processes
+that were not opened keep them. «Save as» to a project folder writes the replacement characters too;
+the `.lila` it came from is not touched.
 
 ### When a run was saved
 

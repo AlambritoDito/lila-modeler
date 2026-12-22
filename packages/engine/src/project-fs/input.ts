@@ -151,21 +151,24 @@ function lilaProcessOf(
   read: { path: string; document: ProjectDocument; snapshot: LilaSnapshot },
   process: ProcessDocument,
   slugs: readonly string[],
+  locale: Locale | undefined,
 ): LilaProcess {
   const { path, document, snapshot } = read;
   const root = isVersion2(document) ? `${path}/processes/${process.slug}/` : `${path}/`;
   const lila = { file: path, document, process, slugs, root, modelPath: `${root}${MODEL_FILE}`, snapshot };
-  opened?.(lila);
+  opened?.(lila, locale);
   return lila;
 }
 
-let opened: ((lila: LilaProcess) => void) | undefined;
+type Opened = (lila: LilaProcess, locale: Locale | undefined) => void;
+
+let opened: Opened | undefined;
 
 /**
  * #1147: calls `listener` with every process opened from now on, so `lila` warns about its model in
  * one place, whatever the command. Returns the function that stops it.
  */
-export function onLilaProcessOpened(listener: (lila: LilaProcess) => void): () => void {
+export function onLilaProcessOpened(listener: Opened): () => void {
   opened = listener;
   return () => {
     opened = undefined;
@@ -202,7 +205,7 @@ function selectProcess(
   } else {
     throw new Error(C.lilaProcessRequired(read.path, slugs.join(', ')));
   }
-  return lilaProcessOf(read, selected as ProcessDocument, slugs);
+  return lilaProcessOf(read, selected as ProcessDocument, slugs, options.locale);
 }
 
 /** `process` as an archive holds it: scenarios by name, only the runs it would load, by id. */
@@ -274,7 +277,7 @@ export async function openLilaProject(
     file: read.path,
     document: read.document,
     formatVersion: formatVersionOf(read.document) === 3 ? 3 : isVersion2(read.document) ? 2 : 1,
-    processes: all.map((p) => lilaProcessOf(read, p, slugs)),
+    processes: all.map((p) => lilaProcessOf(read, p, slugs, options.locale)),
   };
 }
 
