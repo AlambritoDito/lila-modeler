@@ -27,6 +27,7 @@ export const es: Strings = {
     guardarComoCarpeta: 'Guardar como carpeta…',
     catalogo: 'Catálogo…',
     registroRiesgos: 'Registro de riesgos…',
+    mapaRiesgos: 'Mapa de calor de riesgos…',
     matrizRiesgos: 'Matriz riesgo–control…',
     raci: 'Matriz RACI…',
     tablas: 'Tablas…',

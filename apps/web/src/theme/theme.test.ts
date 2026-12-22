@@ -116,6 +116,28 @@ describe.each(themes.filter(([slug]) => slug.startsWith('lila-')))('theme %s (#6
   });
 });
 
+// #785: the ramp a risk scale's bands are drawn with. Text on it is `fg.primary` (score, band name and
+// risks), and neighbouring steps differ in lightness, not in hue alone. A step may be translucent: it
+// lies over `bg.surface`, the heatmap's table.
+describe.each(themes)('theme %s: the risk band ramp (#785)', (_slug, theme) => {
+  const t = theme.tokens;
+  const sobre = (color: string, fondo: string): string => {
+    const a = color.length === 9 ? Number.parseInt(color.slice(7), 16) / 255 : 1;
+    const canal = (h: string, i: number): number => Number.parseInt(h.slice(i, i + 2), 16);
+    return `#${[1, 3, 5].map((i) => Math.round(canal(color, i) * a + canal(fondo, i) * (1 - a)).toString(16).padStart(2, '0')).join('')}`;
+  };
+  const rampa = (de: Theme): string[] => ([1, 2, 3, 4, 5] as const).map((i) => sobre(de.tokens[`risk.band.${i}`]!, t['bg.surface']!));
+
+  // Its own ramp, and Eva-01's: the default of `tokens.css`, which a theme without the tokens keeps.
+  it.each([['its own', theme], ['the default', themes[0]![1]]] as const)('%s: AA text on every step and steps told apart', (_caso, de) => {
+    const pasos = rampa(de);
+    for (const [i, paso] of pasos.entries()) {
+      expect(contrast(t['fg.primary']!, paso), `fg.primary on step ${i + 1}`).toBeGreaterThanOrEqual(4.5);
+      if (i > 0) expect(contrast(paso, pasos[i - 1]!), `steps ${i} and ${i + 1}`).toBeGreaterThanOrEqual(1.17);
+    }
+  });
+});
+
 describe('tokenToCssVar', () => {
   it('convierte los nombres del brief', () => {
     expect(tokenToCssVar('bg.base')).toBe('--bg-base');

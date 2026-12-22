@@ -47,6 +47,12 @@ export const TOKEN_NAMES = [
   'sim.utilization.mid',
   'sim.utilization.high',
   'sim.token',
+  // Riesgo: la rampa de las bandas de una escala (#785), por orden de banda
+  'risk.band.1',
+  'risk.band.2',
+  'risk.band.3',
+  'risk.band.4',
+  'risk.band.5',
   // Tipografía
   'font.ui',
   'font.mono',

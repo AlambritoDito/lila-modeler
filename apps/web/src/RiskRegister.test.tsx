@@ -39,7 +39,7 @@ async function montar(documento: ProjectDocument, enLienzo = 'check-in', mostrar
   boton.focus();
   const raiz = createRoot(contenedor);
   const exportar = vi.fn<(tipo: 'csv' | 'xlsx', datos: string | Uint8Array) => void>();
-  const ir = vi.fn<(destino: { slug: string; element: string }, delProceso: boolean) => void>();
+  const ir = vi.fn<(destino: { slug: string; element: string; nombre: string }, delProceso: boolean) => void>();
   const abrir = vi.fn<(id: string) => void>();
   const leer = vi.fn(async () => ({ documento, enLienzo }));
   function Arnes(): React.JSX.Element | null {
@@ -107,13 +107,13 @@ describe('All risks', () => {
     expect(m.abrir).toHaveBeenLastCalledWith(ARCHIVE_LOST);
     m = await montar(doc);
     await pulsar(boton('Archive', trDe('Archived records lost')));
-    expect(m.ir).toHaveBeenLastCalledWith({ slug: 'archive', element: 'Task_File' }, false);
+    expect(m.ir).toHaveBeenLastCalledWith({ slug: 'archive', element: 'Task_File', nombre: 'File documents' }, false);
     m = await montar(doc);
     await pulsar(boton('Check-out', trDe('Lost key cards')));
-    expect(m.ir).toHaveBeenLastCalledWith({ slug: 'check-out', element: 'Task_Close' }, false);
+    expect(m.ir).toHaveBeenLastCalledWith({ slug: 'check-out', element: 'Task_Close', nombre: 'Close the stay' }, false);
     m = await montar(doc);
     await pulsar(boton(R.usoProceso('Billing')));
-    expect(m.ir).toHaveBeenLastCalledWith({ slug: 'billing', element: '' }, true);
+    expect(m.ir).toHaveBeenLastCalledWith({ slug: 'billing', element: '', nombre: '' }, true);
   });
 
   it('with Advanced on, names the id; in Spanish reads in Spanish', async () => {
@@ -149,8 +149,13 @@ describe('All risks', () => {
     const doc = await riskHotelRepository([...RISK_CATALOG, ...muchos]);
     await montar(doc);
     expect(filas()).toHaveLength(FILAS_POR_TANDA);
-    await pulsar(boton(R.mas(FILAS_POR_TANDA, muchos.length + 6)));
+    const mas = boton(R.mas(FILAS_POR_TANDA, muchos.length + 6));
+    mas.focus();
+    await pulsar(mas);
     expect(filas()).toHaveLength(muchos.length + 6);
+    // The button is gone: the first new row has the focus.
+    expect(mas.isConnected).toBe(false);
+    expect(document.activeElement).toBe(dialogo().querySelectorAll('tbody tr')[FILAS_POR_TANDA]!.querySelector('button'));
   });
 
   it('draws at most twenty uses of one risk until asked for more, naming each element of a repeated process', async () => {
@@ -163,8 +168,11 @@ describe('All risks', () => {
     const usos = () => trDe('Card fraud at the desk').querySelectorAll('li button');
     expect(usos()).toHaveLength(USOS_VISIBLES);
     expect(usos()[0]!.textContent).toBe('Check-in — Take payment');
-    await pulsar(boton(R.masUsos(USOS_VISIBLES, USOS_VISIBLES + 2)));
+    const mas = boton(R.masUsos(USOS_VISIBLES, USOS_VISIBLES + 2));
+    mas.focus();
+    await pulsar(mas);
     expect(usos()).toHaveLength(USOS_VISIBLES + 2);
+    expect(document.activeElement).toBe(usos()[USOS_VISIBLES]);
   });
 
   it('a process that cannot be read is named, and the others are still listed', async () => {
@@ -173,7 +181,8 @@ describe('All risks', () => {
     await montar(withProcesses(doc, procesos, { repository: true }));
     const avisos = [...dialogo().querySelectorAll('.catalogo-error')].map((p) => p.textContent!);
     expect(avisos).toHaveLength(1);
-    expect(avisos[0]!.startsWith(R.ilegible('Billing', ''))).toBe(true);
+    // One line, not the parser's four.
+    expect(avisos[0]).toBe(R.ilegible('Billing', 'unparsable content <not-bpmn detected'));
     expect(filas()).toHaveLength(6);
     expect(fila('Overbooking')[6]).toBe('Check-in');
   });
@@ -197,7 +206,7 @@ describe('This process', () => {
       ['Take payment', 'Card fraud at the desk', 'Card tokenisation'],
     ]);
     await pulsar(boton('Take payment'));
-    expect(m.ir).toHaveBeenLastCalledWith({ slug: 'check-in', element: 'Task_Payment' }, false);
+    expect(m.ir).toHaveBeenLastCalledWith({ slug: 'check-in', element: 'Task_Payment', nombre: 'Take payment' }, false);
   });
 
   it('shows a hand-typed reference as not in the catalog', async () => {
@@ -217,7 +226,7 @@ describe('This process', () => {
     expect(filas().map((f) => f[0])).not.toContain('Hotel');
     await pulsar(dialogo().querySelectorAll<HTMLInputElement>('.registro-alcance input')[0]!);
     await pulsar(boton(R.usoProceso('Check-in'), trDe('Lost key cards')));
-    expect(m.ir).toHaveBeenLastCalledWith({ slug: 'check-in', element: 'Pool_1' }, false);
+    expect(m.ir).toHaveBeenLastCalledWith({ slug: 'check-in', element: 'Pool_1', nombre: 'Pool_1' }, false);
   });
 
   it('an empty reference row, added in the panel and not filled in, is not a row of the register', async () => {

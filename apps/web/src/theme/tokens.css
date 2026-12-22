@@ -54,6 +54,13 @@
   --sim-utilization-high: #FF4D4D;
   --sim-token: #9EF01A;
 
+  /* Riesgo (#785): translúcidos, para que un tema sin ellos se lea sobre su propia superficie */
+  --risk-band-1: #2BAB5621;
+  --risk-band-2: #7C86134D;
+  --risk-band-3: #A7700477;
+  --risk-band-4: #E047069A;
+  --risk-band-5: #F91F31BA;
+
   /* Tipografía */
   --font-ui: Archivo, Inter, system-ui, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;

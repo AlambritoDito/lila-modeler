@@ -1,6 +1,8 @@
 /**
- * The multi-select picker of a list companion cell of the `Elements` tab (#810, RM-01 § 3.1): the
- * roles of one RACI letter, or the systems, documents, inputs or outputs of an element. It shows
+ * The multi-select picker of a list companion cell (#810, RM-01 § 3.1): in the `Elements` tab the
+ * roles of one RACI letter, or the systems, documents, inputs or outputs of an element; in a catalog
+ * tab (#881) the roles of a position, the positions of a person, the controls of a risk or the
+ * evidence of a control. It shows
  * names and writes ids: the edit's text (`EditorProps.value`) is the picked ids in the id-list cell
  * format (`formatIdListCell`), in picking order with the ids already held first.
  *
@@ -39,7 +41,9 @@ export function CeldaLista({ editor, opciones, actuales }: Props): React.JSX.Ele
   const [elegidos, setElegidos] = useState<readonly string[]>(() => actuales.map((a) => a.id));
   const todas = useMemo(() => {
     const conocidos = new Set(opciones.map((o) => o.id));
-    return [...actuales.filter((a) => !conocidos.has(a.id)).map((a) => ({ id: a.id, label: a.nombre })), ...opciones];
+    // A stored list may repeat an id (RM-03 § 2.6): one option for it.
+    const sueltos = new Map(actuales.filter((a) => !conocidos.has(a.id)).map((a) => [a.id, { id: a.id, label: a.nombre }] as const));
+    return [...sueltos.values(), ...opciones];
   }, [opciones, actuales]);
   const filtrar = (texto: string): readonly OpcionReferencia[] => {
     const aguja = plegar(texto.trim());
@@ -58,7 +62,8 @@ export function CeldaLista({ editor, opciones, actuales }: Props): React.JSX.Ele
     const nuevos = elegidos.includes(id) ? elegidos.filter((x) => x !== id) : [...elegidos, id];
     setElegidos(nuevos);
     const iguales = nuevos.length === actuales.length && nuevos.every((x, i) => x === actuales[i]!.id);
-    editor.onChange(iguales ? textoActual : formatIdListCell(nuevos));
+    // A changed list is written canonically (RM-03 § 4.1): an id it repeated goes once.
+    editor.onChange(iguales ? textoActual : formatIdListCell([...new Set(nuevos)]));
   }
   function teclear(texto: string): void {
     setFiltro(texto);

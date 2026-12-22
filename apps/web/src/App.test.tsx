@@ -17,7 +17,7 @@ import { encodeProject, newModelXml, readLila, seedModelXml } from './project';
 import type { ProjectDocument, ProjectSessionStore } from './store/ProjectStore';
 import { App, temaClaro } from './App';
 import { AUDITOR, BILLING_CLERK, HOTEL_CATALOG, hotelRepository, LEGACY_ROLE, RECEPTIONIST as RECEPTIONIST_HOTEL, SHIFT_SUPERVISOR } from './RaciView.fixture';
-import { ARCHIVE_LOST, DATA_LEAK, KEY_CARD_AUDIT, LOST_KEYS, OVERBOOKING, RECONCILIATION, RISK_CATALOG, riskHotelRepository, SCALE_5X5, TOKENISATION } from './RiskHotel.fixture';
+import { ARCHIVE_LOST, DATA_LEAK, KEY_CARD_AUDIT, LOST_KEYS, NO_SHOW, OVERBOOKING, RECONCILIATION, RISK_CATALOG, riskHotelRepository, SCALE_5X5, TOKENISATION } from './RiskHotel.fixture';
 import { HOTEL_POOLS_CATALOG } from './catalogPools.fixture';
 import { hotelTables } from '../../../packages/engine/test/project/fixtures/hotel-tables.js';
 import { applyTheme } from './theme/applyTheme';
@@ -4431,6 +4431,23 @@ it('a catalog import from the tables view is one catalog change: File → Undo c
   expect(guardado.catalog!.map((o) => o.name)).toEqual(['Receptionist']);
 });
 
+it('a new pool link imported from the tables view is checked against the processes and applied (#881)', async () => {
+  const doc = hotelTables();
+  await abrirDocumento(doc);
+  const proceso = processesOf(doc)[0]!.id!;
+  await act(async () => { botonTablas().click(); });
+  await vistaTablasLista();
+  const roles = catalogTable(doc, 'role');
+  const enlaces = JSON.stringify([{ process: proceso, pool: 'cashier' }]);
+  const importar = await importarEnTablas('roles.xlsx', catalogTableWorkbook([{ type: 'role', columns: roles.columns,
+    rows: roles.rows.map((r) => (r[0] === AUDITOR ? r.map((c, i) => (roles.columns[i] === 'poolLinks' ? enlaces : c)) : r)) }]).bytes);
+  await act(async () => { [...importar.querySelectorAll('button')].find((b) => b.textContent === T.tablas.importacion.aplicar)!.click(); });
+  await vi.waitFor(() => { expect(importar.textContent).toContain('1 object updated.'); });
+  await click(T.app.guardar);
+  const guardado = vi.mocked(session.saveProject).mock.calls.at(-1)![0] as ProjectDocument;
+  expect(guardado.catalog!.find((o) => o.id === AUDITOR)!.poolLinks).toEqual([{ process: proceso, pool: 'cashier' }]);
+});
+
 it('a catalog import whose catalog changed under the preview is refused by the app: nothing applied, «import it again» (#825)', async () => {
   const doc = hotelTables();
   await abrirDocumento(doc);
@@ -8004,6 +8021,42 @@ it('the risk form writes owner and controls through the app, the assessment unto
   expect(objeto(ARCHIVE_LOST)).toEqual(antes(ARCHIVE_LOST));
 });
 
+it('the risk form assesses through the app: a refusal is worded, a write is saved and undone (#813)', async () => {
+  lienzoQueRecuerda();
+  await abrirRepositorio(await riskHotelRepository());
+  await asentarReparse();
+  await abrirCatalogo();
+  const E = T.catalogo.panel.evaluacion;
+  const nivel = async (etiqueta: string, valor: string): Promise<void> => {
+    const select = campoCatalogo(etiqueta) as unknown as HTMLSelectElement;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(select, valor);
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+  };
+  await elegirEnCatalogo('Lost key cards');
+  const fecha = campoCatalogo(E.fecha);
+  await act(async () => { fecha.focus(); });
+  teclear(fecha, '2026-12-01');
+  await act(async () => { fecha.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); });
+  await vi.waitFor(() => expect(panelCatalogo()!.querySelector('.catalogo-error')?.textContent).toBe(T.catalogo.error(E.rechazo.reparar)));
+  await elegirEnCatalogo('No-show without deposit');
+  await nivel(E.ejes.inherentLikelihood, '2');
+  await nivel(E.ejes.inherentImpact, '3');
+  expect(panelCatalogo()!.querySelector('.catalogo-error')).toBeNull();
+  await escapeEnCatalogo();
+  await click(T.app.guardar);
+  const objeto = () => vi.mocked(session.saveProject).mock.calls.at(-1)![0].catalog!.find((o) => o.id === NO_SHOW)!;
+  const antes = RISK_CATALOG.find((o) => o.id === NO_SHOW)!;
+  expect(objeto()).toEqual({ ...antes, revision: 2, inherentLikelihood: 2, inherentImpact: 3 });
+
+  await abrirCatalogo();
+  await act(async () => { [...panelCatalogo()!.querySelectorAll('button')].find((b) => b.textContent === T.catalogo.deshacer)!.click(); });
+  await escapeEnCatalogo();
+  await click(T.app.guardar);
+  expect(objeto()).toEqual(antes);
+});
+
 // ---------- risk register: File menu, ⌘K, native menu, live canvas, navigation (#782) ----------
 
 const registro = () => container.querySelector<HTMLDialogElement>('dialog.registro-riesgos');
@@ -8097,14 +8150,111 @@ it('the risk register reads the canvas unsaved, goes to elements and processes, 
   mocks.elemento = () => undefined;
   await abrir();
   await enRegistro('Archive', 'Archived records lost');
-  expect(container.textContent).toContain(T.registroRiesgos.sinDibujo('Task_File'));
+  expect(container.textContent).toContain(T.registroRiesgos.sinDibujo('File documents'));
   mocks.elemento = undefined;
+  // The next navigation that works takes the notice away.
+  await abrir();
+  await enRegistro('Check-out', 'Lost key cards');
+  expect(container.textContent).not.toContain(T.registroRiesgos.sinDibujo('File documents'));
 
   await abrir();
   await enRegistro('Overbooking', 'Overbooking');
   expect(registro()).toBeNull();
   expect(panelCatalogo()?.open).toBe(true);
   expect(panelCatalogo()!.querySelector('section.catalogo-detalle')!.getAttribute('aria-label')).toBe(T.catalogo.panel.detalle('Overbooking'));
+});
+
+// ---------- risk heatmap: File menu, ⌘K, native menu, catalog panel (#785) ----------
+
+const mapa = () => container.querySelector<HTMLDialogElement>('dialog.mapa-riesgos');
+const escapeEnMapa = () => act(async () => { mapa()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); });
+
+it('the risk heatmap opens from the File menu, ⌘K and the native menu, opens a risk in the catalog; a loose diagram has it disabled (#785)', async () => {
+  lienzoQueRecuerda();
+  let menuNativo: ((a: unknown) => void) | null = null;
+  vi.stubGlobal('lila', { onMenu: (cb: (a: unknown) => void) => { menuNativo = cb; return () => {}; }, setMenuState: vi.fn(),
+    pendingOpenPath: async () => null, onOpenPath: () => () => {},
+    readSettings: async () => ({}), writeSettings: async () => {} });
+  await act(async () => root.unmount());
+  root = createRoot(container);
+  await act(async () => root.render(<App store={session} />));
+  await abrirRepositorio(await riskHotelRepository());
+  await asentarReparse();
+  const menu = container.querySelector<HTMLDetailsElement>('.menu-archivo')!;
+  const entradas = [...menu.querySelectorAll('button')].map((b) => b.textContent);
+  expect(entradas.indexOf(T.mapaRiesgos.abrir)).toBe(entradas.indexOf(T.registroRiesgos.abrir) + 1);
+  menu.open = true;
+  const entrada = [...menu.querySelectorAll('button')].find((b) => b.textContent === T.mapaRiesgos.abrir)!;
+  entrada.focus();
+  await act(async () => { entrada.click(); });
+  expect(mapa()?.open).toBe(true);
+  expect(menu.open).toBe(false);
+  await escapeEnMapa();
+  expect(mapa()).toBeNull();
+  expect(document.activeElement).toBe(menu.querySelector('summary'));
+
+  await abrirConTeclado();
+  await escribir(T.mapaRiesgos.abrir);
+  expect(opciones()).toEqual([T.mapaRiesgos.abrir]);
+  await teclaPaleta('Enter');
+  expect(mapa()?.open).toBe(true);
+  await escapeEnMapa();
+  await act(async () => { menuNativo!('mapaRiesgos'); });
+  await act(async () => { [...mapa()!.querySelectorAll('button')].find((b) => b.textContent === 'Overbooking')!.click(); });
+  expect(mapa()).toBeNull();
+  const panel = container.querySelector<HTMLDialogElement>('dialog.catalogo')!;
+  expect(panel.open).toBe(true);
+  expect(panel.querySelector('.catalogo-objeto[aria-current="true"]')!.textContent).toContain('Overbooking');
+  await act(async () => { panel.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); });
+
+  vi.mocked(session.openProject).mockResolvedValueOnce({ ...proyecto('p785s', 'Suelto'), loose: true } as ProjectDocument);
+  await click(T.app.abrir);
+  if (container.querySelector<HTMLDialogElement>('dialog.confirmar-reemplazo')?.open === true) await click(T.app.descartar);
+  const suelta = [...container.querySelectorAll<HTMLButtonElement>('.menu-archivo button')].find((b) => b.textContent === T.mapaRiesgos.abrir)!;
+  expect([suelta.disabled, suelta.title]).toEqual([true, T.catalogo.necesitaProyecto]);
+  await act(async () => { menuNativo!('mapaRiesgos'); });
+  expect(mapa()).toBeNull();
+  await abrirConTeclado();
+  await escribir(T.mapaRiesgos.abrir);
+  expect(opciones()).toEqual([]);
+});
+
+it('the risk heatmap follows an assessment made in the catalog panel, and its undo (#785, #813)', async () => {
+  lienzoQueRecuerda();
+  await abrirRepositorio(await riskHotelRepository());
+  await asentarReparse();
+  const E = T.catalogo.panel.evaluacion;
+  const abrirMapa = () => act(async () => {
+    [...container.querySelectorAll<HTMLButtonElement>('.menu-archivo button')].find((b) => b.textContent === T.mapaRiesgos.abrir)!.click();
+  });
+  /** «No-show without deposit» as the reopened heatmap has it: the header of its cell's row and its column, or its list. */
+  const donde = async (): Promise<string> => {
+    await abrirMapa();
+    const b = [...mapa()!.querySelectorAll('button')].find((x) => x.textContent === 'No-show without deposit')!;
+    const td = b.closest('td');
+    const sitio = td === null ? b.closest('[data-lista]')!.getAttribute('data-lista')!
+      : `${td.parentElement!.querySelector('th')!.textContent!.split(' ')[0]},${td.cellIndex}`;
+    await escapeEnMapa();
+    return sitio;
+  };
+  const nivel = async (etiqueta: string, valor: string): Promise<void> => {
+    const select = campoCatalogo(etiqueta) as unknown as HTMLSelectElement;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(select, valor);
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+  };
+  expect(await donde()).toBe('sin-evaluar');
+  await abrirCatalogo();
+  await elegirEnCatalogo('No-show without deposit');
+  await nivel(E.ejes.inherentLikelihood, '2');
+  await nivel(E.ejes.inherentImpact, '3');
+  await escapeEnCatalogo();
+  expect(await donde()).toBe('2,3');
+  await abrirCatalogo();
+  await act(async () => { [...panelCatalogo()!.querySelectorAll('button')].find((b) => b.textContent === T.catalogo.deshacer)!.click(); });
+  await escapeEnCatalogo();
+  expect(await donde()).toBe('sin-evaluar');
 });
 
 // ---------- risk–control matrix: File menu, ⌘K, native menu, live canvas, navigation (#787) ----------

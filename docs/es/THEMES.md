@@ -11,7 +11,7 @@ Un tema de Lila Modeler es un único archivo JSON con un objeto plano:
 `name` es la etiqueta que ve el usuario en la lista de temas. `tokens` es un mapa
 de nombre de token a valor. Las claves válidas son **solo** las de
 `apps/web/src/theme/tokens.ts` (`TOKEN_NAMES`), que son las del brief
-`prompts/claude-design-ui.md`; los dos temas integrados traen las 40. Los valores de
+`prompts/claude-design-ui.md`; todos los temas integrados traen las 45. Los valores de
 color son hex (`#rgb`, `#rrggbb` o `#rrggbbaa`, este último para `shadow`); los
 de `font.ui`, `font.mono` y `font.diagram` son listas de familias CSS;
 `font.size.base` es una longitud CSS y `density` es `compacta`, `normal` o
@@ -49,6 +49,17 @@ LILA-114) tiene que capturar ese error y enseñárselo al usuario; la página de
 humo de `main.tsx` lo hace en `--status-error`. Los
 temas integrados se sirven como archivos estáticos y se piden por `fetch`, así
 que cambiar un valor del JSON y recargar cambia la UI sin recompilar.
+
+## Rampa de bandas de riesgo (#785)
+
+`risk.band.1` … `risk.band.5` son los fondos de las casillas del mapa de calor de riesgos. Una escala
+de riesgo no guarda colores: con *k* bandas, la banda *j* toma el paso
+`round(1 + (j − 1) × 4 / (k − 1))` (una sola banda toma el paso 1; más de cinco bandas comparten
+pasos). El texto encima es `fg.primary`, así que cada paso debe darle al menos 4.5:1, y los pasos
+vecinos deben distinguirse por la luminosidad, no solo por el tono, sobre `bg.surface`
+(`theme.test.ts` comprueba ambas cosas). Los valores por defecto de `tokens.css` son translúcidos
+(`#rrggbbaa`): un tema sin estos tokens los conserva, teñidos sobre su propio `bg.surface`, de modo
+que un tema claro sigue siendo claro.
 
 ## Elegir tema (LILA-113, versión mínima)
 

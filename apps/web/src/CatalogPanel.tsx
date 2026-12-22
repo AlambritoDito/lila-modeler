@@ -26,6 +26,7 @@ import { adoptionPlaces, adoptionRewrites, type DeleteChoice } from './catalogDe
 import { groupCatalog, isProcessUse, repeatsName, unitDescendants, unitRows, usesOf, type CatalogIndexState, isPanelType, PANEL_TYPES, type PanelType } from './catalogo';
 import { EditorEscala } from './EditorEscala';
 import { EnlacesPool } from './EnlacesPool';
+import { EvaluacionRiesgo, type PeticionEvaluacion } from './EvaluacionRiesgo';
 import { useStrings } from './i18n';
 import { ListaCatalogo } from './ListaCatalogo';
 import { SelectorCatalogo, type CatalogoPanel } from './SelectorCatalogo';
@@ -45,6 +46,8 @@ interface Props {
    * instead of `error`.
    */
   actualizar: (objeto: CatalogObject, campos: CatalogFields, enUso?: (riesgos: readonly string[]) => void) => Promise<CatalogObject | null>;
+  /** #813: assesses a risk through `assessRisk`; `null` when nothing changed (the reason is `error`). Without it no assessment is shown. */
+  evaluar?: (riesgo: CatalogObject, peticion: PeticionEvaluacion) => Promise<CatalogObject | null>;
   /**
    * #675: deletes `objeto`. Without `como` an object in use is refused: resolves to its uses, and
    * nothing changes. `'deleted'` when it went; `null` when it failed (the reason is `error`).
@@ -70,7 +73,7 @@ interface Props {
 /** As the engine checks a `url` (RM-01 § 2.2): absolute `http`/`https`. The engine has the last word. */
 const ES_URL = /^https?:\/\/\S+$/i;
 
-export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documento, actualizar, eliminar, adopcion: adopcionPedida, objeto, puedeDeshacer, onDeshacer, onIr, error, onCerrar }: Props): React.JSX.Element {
+export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documento, actualizar, evaluar, eliminar, adopcion: adopcionPedida, objeto, puedeDeshacer, onDeshacer, onIr, error, onCerrar }: Props): React.JSX.Element {
   const S = useStrings();
   const P = S.catalogo.panel;
   // A risk scale is invalid without its levels (RM-03 § 4.4): a new one is the default 5 × 5.
@@ -350,6 +353,13 @@ export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documen
             ? <>{referencia('ownerRef', 'role')}{lista('controlRefs', 'control')}</>
             : <>{soloTexto('ownerRef')}{soloTexto('controlRefs')}</>}
           <p className="catalogo-nota">{P.controlesNota}</p>
+          {evaluar !== undefined && <EvaluacionRiesgo
+            riesgo={objeto}
+            objetos={objetos}
+            editable={editable}
+            descartar={cerrando}
+            onEvaluar={(peticion) => (cerrando.current ? Promise.resolve(null) : evaluar(objeto, peticion))}
+          />}
         </>}
         {objeto.type === 'risk-scale' && (
           <EditorEscala
@@ -505,7 +515,12 @@ export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documen
         {/* One level: the button disables itself, so the focus goes to the search field instead of nowhere. */}
         <button type="button" className="boton" disabled={!puedeDeshacer} onClick={() => { onDeshacer(); buscador.current?.focus(); }}>{S.catalogo.deshacer}</button>
         {/* A press here must not take the focus from a field first: that would write its draft before the panel closes. */}
-        <button type="button" className="boton" onMouseDown={(e) => e.preventDefault()} onClick={cerrar}>{P.cerrar}</button>
+        <button type="button" className="boton" onMouseDown={(e) => e.preventDefault()} onClick={() => {
+          // #813: a date in the field looks written: it is, before the panel closes. Esc still discards it.
+          const enFoco = document.activeElement;
+          if (enFoco instanceof HTMLInputElement && enFoco.type === 'date') enFoco.blur();
+          cerrar();
+        }}>{P.cerrar}</button>
       </header>
       {typeof error === 'string' && error !== '' && <p className="catalogo-error" role="alert">{error}</p>}
       <div className="catalogo-cuerpo">
