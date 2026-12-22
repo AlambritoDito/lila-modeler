@@ -1271,7 +1271,7 @@ One person needs to know what changed, go back, and say which version is the one
    says that it can be discarded.
 5. **The comparison is by element id** over the BPMN model, not over its text: what changed in meaning
    apart from what only moved. Results are compared apart, with the existing `compare()`, for the runs
-   whose inputs match the version.
+   that simulated exactly what the version holds.
 
 Consequences: the repository version stays 3, and nothing changes in a project without versions. A
 shared file carries its old versions, deleted text included, and the app says so when creating one.

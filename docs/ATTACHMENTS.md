@@ -719,7 +719,7 @@ This contract constrains the sessions that build tables, Excel import and typed 
   — whatever the command is called. Everything already there that the session did not change or
   delete stays as it is; staged attachments are written; the entries § 4.3 allows are removed, and
   so is the file of a map loaded and then deleted in the session (RM-02 § 2.5), and those of a
-  version deleted in it ([RM-09](VERSIONS.md) § 3.3). Nothing is
+  version read or written in it and then deleted ([RM-09](VERSIONS.md) § 3.3). Nothing is
   re-hashed except the staged entries (§ 14.2).
 - **Copy.** Any other destination. The copy carries **every kept entry, byte for byte**:
   attachments a document refers to, unreferenced ones (V5), names outside the grammar (V6), the

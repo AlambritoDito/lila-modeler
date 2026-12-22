@@ -765,7 +765,7 @@ tipados:
   escribió por última vez — se llame como se llame el comando. Todo lo que ya está ahí y que la
   sesión no cambió ni borró se queda como está; los adjuntos preparados se escriben; se quitan las
   entradas que permite el § 4.3, y también el archivo de un mapa cargado y luego borrado en la
-  sesión (RM-02 § 2.5) y los de una versión borrada en ella ([RM-09](VERSIONS.md) § 3.3). No se recalcula ningún hash salvo el de las entradas preparadas (§ 14.2).
+  sesión (RM-02 § 2.5) y los de una versión leída o escrita en ella y luego borrada ([RM-09](VERSIONS.md) § 3.3). No se recalcula ningún hash salvo el de las entradas preparadas (§ 14.2).
 - **Copia.** Cualquier otro destino. La copia lleva **toda entrada conservada, byte a byte**: los
   adjuntos a los que se refiere un documento, los que no tienen referencias (V5), los nombres
   fuera de la gramática (V6), las entradas bajo `maps/` y los demás nombres reservados que el

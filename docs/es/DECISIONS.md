@@ -1339,7 +1339,7 @@ Una sola persona necesita saber qué cambió, volver atrás y decir qué versió
    llama dice que se puede descartar.
 5. **La comparación es por id de elemento** sobre el modelo BPMN, no sobre su texto: lo que cambió de
    significado, aparte de lo que solo se movió. Los resultados se comparan aparte, con el `compare()` que
-   ya existe, para las corridas cuyas entradas coinciden con la versión.
+   ya existe, para las corridas que simularon exactamente lo que contiene la versión.
 
 Consecuencias: la versión del repositorio sigue siendo 3, y nada cambia en un proyecto sin versiones. Un
 archivo compartido lleva sus versiones antiguas, incluido el texto borrado, y la app lo dice al crear una.
