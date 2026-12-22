@@ -19,7 +19,9 @@ issues do not say: where things stand, in what order to go, and what has gone wr
   with more than 65,535 entries is read truncated and a save drops the rest), #802 (a resource pool
   named `constructor` is dropped and can crash `lila run`) and #762 (ids of that kind make a process
   unreadable).
-- Other open follow-ups: #827, #839, #843, #844, #851, #862, #874, #897, #907, #908.
+- Other open follow-ups on 2026-12-22: #517, #645, #706, #709, #719, #726, #745, #747, #757, #758,
+  #759, #760, #761, #764, #827, #839, #843, #844, #851, #862, #874, #897, #907, #908. The list of
+  open issues on GitHub is what counts, not this one.
 
 ## 2. Order
 
@@ -88,9 +90,9 @@ The epics list the defaults of each session, open to change by the owner with a 
 - The current interface stays unchanged and default; the new one is a setting.
   It is built only after an independent critic passes the proposal (#915), and the current one is
   kept so that going back is always possible.
-- The reports and analysis exports that #910–#914 add leave out names of persons unless a box, off by
+- The two reports of #914 and the exports that #910 and #912 add leave out names of persons unless a box, off by
   default, is ticked. This does not change what already exists: the `.lila`, the folder, the catalog
-  tables, CLI, MCP and the organization chart keep carrying persons, with their notice, as
+  tables, the existing CLI and MCP commands and the organization chart keep carrying persons, with their notice, as
   [CATALOG_TYPES.md](CATALOG_TYPES.md) § 4.3 says.
 - Missing is not zero, and every indicator says where its value comes from.
 - A local "released" state is a label, not an approval.
