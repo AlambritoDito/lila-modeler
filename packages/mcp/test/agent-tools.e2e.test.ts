@@ -4,6 +4,7 @@
  * it back, and manage its catalog. Refusals come back as `isError` in English and Spanish with the file untouched, and a
  * repository's other process stays byte-identical. Requires `dist/` (built before the tests).
  */
+import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -17,6 +18,8 @@ import { afterAll, beforeAll, expect, test } from 'vitest';
 
 import { catalogCsv, catalogWorkbook, decodeLila, encodeLila, formatVersionOf, type ProjectDocument } from '../../engine/src/project/index.js';
 import { HOTEL_PROCESSES, hotelDocument, hotelLila } from '../../engine/test/project/fixtures/catalog-hotel.js';
+import { AUDITOR, FRONT_OFFICE, RECEPTIONIST } from '../../engine/test/project/fixtures/hotel.js';
+import { DANA, DAY_RECEPTIONIST, hotelOrgRepository, NIGHT_RECEPTIONIST } from '../../engine/test/project/fixtures/hotel-org.js';
 import { hotelPoolsRepository } from '../../engine/test/project/fixtures/hotel-pools.js';
 import { hotelTables } from '../../engine/test/project/fixtures/hotel-tables.js';
 import { encodeLila as encodeLilaV1 } from '../../engine/test/project/fixtures/lila-v1.js';
@@ -341,3 +344,58 @@ test('delete_process removes the role pool links that name the process (#96)', a
   const links = (decodeLila(readFileSync(file)).catalog ?? []).flatMap((o) => (Array.isArray(o.poolLinks) ? o.poolLinks : []));
   expect(links).toEqual([{ process: 'process-h9n0n3x1st00', pool: 'auditor' }]);
 });
+
+test('#786: positions, persons and pool links are written like the CLI, and no member is dropped', async () => {
+  const bytes = encodeLila(hotelOrgRepository());
+  writeFileSync(join(temp, 'org-mcp.lila'), bytes);
+  writeFileSync(join(temp, 'org-cli.lila'), bytes);
+  const cli = (...argv: string[]): unknown => {
+    const run = spawnSync(process.execPath, [lilaBin, 'catalog', ...argv, '--json'], { cwd: temp, encoding: 'utf8' });
+    expect(run.status, run.stderr).toBe(0);
+    return (JSON.parse(run.stdout) as { object: unknown }).object;
+  };
+  const mcp = async (name: string, args: Record<string, unknown>): Promise<Record<string, unknown>> => {
+    const result = await call(name, { project: 'org-mcp.lila', ...args });
+    expect(result.isError, result.text).toBe(false);
+    return (JSON.parse(result.text) as { object: Record<string, unknown> }).object;
+  };
+  const update = (id: string, revision: number, ...options: string[]): unknown => cli('update', 'org-cli.lila', id, '--base-revision', String(revision), ...options);
+
+  expect(await mcp('update_catalog_object', { id: NIGHT_RECEPTIONIST, baseRevision: 1, roleRefs: [AUDITOR], head: true }))
+    .toEqual(update(NIGHT_RECEPTIONIST, 1, '--role-ref', AUDITOR, '--head'));
+  const headless = await mcp('update_catalog_object', { id: NIGHT_RECEPTIONIST, baseRevision: 2, head: null });
+  expect(headless).toEqual(update(NIGHT_RECEPTIONIST, 2, '--no-head'));
+  expect(headless).not.toHaveProperty('head');
+  expect(await mcp('update_catalog_object', { id: DANA, baseRevision: 1, positionRefs: [DAY_RECEPTIONIST] }))
+    .toEqual(update(DANA, 1, '--position-ref', DAY_RECEPTIONIST));
+  const link = { process: 'process-h1chk1n0a2b3', pool: 'receptionist' };
+  expect(await mcp('update_catalog_object', { id: RECEPTIONIST, baseRevision: 1, poolLinks: [link] }))
+    .toEqual(update(RECEPTIONIST, 1, '--pool-link', 'process-h1chk1n0a2b3=receptionist'));
+
+  const person = await mcp('create_catalog_object', { type: 'person', name: 'Fay Ortiz', positionRefs: [DAY_RECEPTIONIST] });
+  expect({ ...person, id: '' }).toEqual({ ...(cli('create', 'org-cli.lila', '--type', 'person', '--name', 'Fay Ortiz', '--position-ref', DAY_RECEPTIONIST) as object), id: '' });
+  const position = await mcp('create_catalog_object', { type: 'position', name: 'Night auditor', unitRef: FRONT_OFFICE, roleRefs: [AUDITOR], head: true });
+  expect(position).toMatchObject({ unitRef: FRONT_OFFICE, roleRefs: [AUDITOR], head: true });
+
+  const settled = readFileSync(join(temp, 'org-mcp.lila'));
+  const refused = async (name: string, args: Record<string, unknown>, text: string): Promise<void> => {
+    const result = await call(name, { project: 'org-mcp.lila', ...args });
+    expect(result.isError, result.text).toBe(true);
+    expect(result.text).toContain(text);
+  };
+  const target = { id: NIGHT_RECEPTIONIST, baseRevision: 3 };
+  await refused('update_catalog_object', { ...target, rolesRefs: [AUDITOR] }, 'rolesRefs');
+  await refused('create_catalog_object', { type: 'person', name: 'X', positionRef: [] }, 'positionRef');
+  await refused('update_catalog_object', { ...target, attributes: [{ name: 'a', value: 'b', unit: 'c' }] }, 'unit');
+  await refused('update_catalog_object', { id: RECEPTIONIST, baseRevision: 2, poolLinks: [{ ...link, name: 'x' }] }, 'name');
+  await refused('update_catalog_object', { id: RECEPTIONIST, baseRevision: 2, positionRefs: [DAY_RECEPTIONIST] }, 'a role has no field "positionRefs"; its fields: unitRef, poolLinks.');
+  for (const name of ['list_catalog', 'get_catalog_object', 'delete_catalog_object', 'find_usages', 'adopt_reference', 'export_catalog_sheet', 'import_catalog_sheet']) {
+    await refused(name, { id: DANA, type: 'person', ref: 'x', format: 'csv', saveTo: 'x.csv', sheet: 'x.csv', bogusMember: 1 }, 'bogusMember');
+  }
+  expect(readFileSync(join(temp, 'org-mcp.lila'))).toEqual(settled);
+
+  const { tools } = await client.listTools();
+  for (const name of ['list_catalog', 'get_catalog_object']) {
+    expect(tools.find((t) => t.name === name)!.description).toContain('`person` objects are personal data that travels with every copy of the file.');
+  }
+}, 120_000);

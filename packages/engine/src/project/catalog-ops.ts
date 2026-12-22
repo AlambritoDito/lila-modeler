@@ -94,6 +94,8 @@ function englishOf(problem: CatalogProblem): string {
     case 'in-use':
       return `${problem.type}/${problem.id} is in use (${problem.uses.length}); delete it with replaceWith or removeReferences.`;
     case 'unknown-type':
+      // A known type gets here only from the sheets, which do not cover it yet.
+      if (isKnownCatalogType(problem.type)) return `"${problem.type}" has no catalog sheet yet.`;
       return `"${problem.type}" is not a catalog type of this build (${CATALOG_TYPES.join(', ')}).`;
     case 'read-only':
       // An object of a known type is read-only only for a field it holds (RM-03 § 12).
@@ -175,7 +177,7 @@ export interface CatalogFields {
 }
 
 /** The type fields an agent may set, by type (`attachment` is for #93's attachments, not here). */
-const SETTABLE: Readonly<Record<string, readonly string[]>> = {
+export const SETTABLE: Readonly<Record<string, readonly string[]>> = {
   role: ['unitRef', 'poolLinks'],
   unit: ['parentRef'],
   system: ['ownerRef', 'url'],
