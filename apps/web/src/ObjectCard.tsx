@@ -19,7 +19,7 @@ import {
 import { useEffect, useId, useRef, useState } from 'react';
 import { useLocale, useStrings } from './i18n';
 import { BotonMas, devolverFoco, type DestinoFicha } from './ProcessCard';
-import { FILAS_POR_TANDA, unaLinea } from './RiskRegister';
+import { ceder, FILAS_POR_TANDA, unaLinea } from './RiskRegister';
 
 /** A catalog object by its type and id. */
 export interface ObjetoFicha {
@@ -128,7 +128,7 @@ export function ObjectCard({ leer, pedido, mostrarIds, tapada, onExportar, onIr,
     // Yields by time, not per process: a yield for each of 200 processes adds seconds.
     const pause = async (): Promise<void> => {
       if (performance.now() - desde < TRAMO) return;
-      await new Promise((r) => setTimeout(r, 0));
+      await ceder();
       if (!vigente) throw new Error('closed');
       desde = performance.now();
     };

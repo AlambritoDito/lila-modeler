@@ -84,6 +84,15 @@ async function leerProceso(documento: ProjectDocument, p: ReturnType<typeof proc
   };
 }
 
+/** Yields to the page with a message, not a timer: timers are throttled to one a second or less in a hidden tab. */
+export function ceder(): Promise<void> {
+  return new Promise<void>((r) => {
+    const canal = new MessageChannel();
+    canal.port1.onmessage = () => { canal.port1.close(); r(); };
+    canal.port2.postMessage(null);
+  });
+}
+
 async function leerRegistro(documento: ProjectDocument, vigente: () => boolean): Promise<Pick<Leido, 'procesos' | 'ilegibles'>> {
   const procesos: Proceso[] = [];
   const ilegibles: Leido['ilegibles'][number][] = [];
@@ -97,12 +106,7 @@ async function leerRegistro(documento: ProjectDocument, vigente: () => boolean):
     }
     // The parser resolves within microtasks: without a real pause the page would freeze until the last process.
     if (performance.now() - pausa > 50) {
-      // A message, not a timer: timers are throttled to one a second or less in a hidden tab.
-      await new Promise<void>((r) => {
-        const canal = new MessageChannel();
-        canal.port1.onmessage = () => { canal.port1.close(); r(); };
-        canal.port2.postMessage(null);
-      });
+      await ceder();
       pausa = performance.now();
     }
   }
