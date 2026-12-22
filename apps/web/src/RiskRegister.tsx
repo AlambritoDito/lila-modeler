@@ -14,6 +14,7 @@ import {
   type CatalogObject, type ProcessRegister, type ProjectDocument, type RiskAssessment, type RiskBasis,
 } from '@lila-modeler/engine/project';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { useLocale, useStrings } from './i18n';
 
 /** Rows and uses drawn at a time (a cell starts with fewer uses): a repository holds thousands of both. */
@@ -41,6 +42,12 @@ const collator = new Intl.Collator('en', { sensitivity: 'base' });
 /** The engine's order of its lists: name (`en` collation), then id. */
 const porNombre = (a: { name?: string; id: string }, b: { name?: string; id: string }): number =>
   collator.compare(a.name ?? a.id, b.name ?? b.id) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+
+/** The first line of an error, cut short: a parser says where it failed on three more. */
+const unaLinea = (e: unknown): string => {
+  const linea = (e instanceof Error ? e.message : String(e)).split('\n', 1)[0]!;
+  return linea.length > 120 ? `${linea.slice(0, 119)}…` : linea;
+};
 
 async function leerProceso(documento: ProjectDocument, p: ReturnType<typeof processesOf>[number]): Promise<Proceso> {
   const solo: ProjectDocument = {
@@ -80,7 +87,7 @@ async function leerRegistro(documento: ProjectDocument, vigente: () => boolean):
     try {
       procesos.push(await leerProceso(documento, p));
     } catch (e) {
-      ilegibles.push({ slug: p.slug, name: p.name, message: e instanceof Error ? e.message : String(e) });
+      ilegibles.push({ slug: p.slug, name: p.name, message: unaLinea(e) });
     }
     // The parser resolves within microtasks: without a real pause the page would freeze until the last process.
     if (performance.now() - pausa > 50) {
@@ -121,8 +128,8 @@ interface Props {
   mostrarIds: boolean;
   /** Saves an export: the CSV text or the XLSX bytes. */
   onExportar: (tipo: 'csv' | 'xlsx', datos: string | Uint8Array) => void;
-  /** Opens the process and selects `element`, or nothing for a use by the process itself; the dialog has closed. */
-  onIr: (destino: { readonly slug: string; readonly element: string }, delProceso: boolean) => void;
+  /** Opens the process and selects `element` (`nombre` says which in a message), or nothing for a use by the process itself; the dialog has closed. */
+  onIr: (destino: { readonly slug: string; readonly element: string; readonly nombre: string }, delProceso: boolean) => void;
   /** Opens the catalog panel on the risk; the dialog has closed. */
   onAbrirRiesgo: (id: string) => void;
   onCerrar: () => void;
@@ -155,7 +162,7 @@ export function RiskRegister({ leer, mostrarIds, onExportar, onIr, onAbrirRiesgo
         const registro = await leerRegistro(documento, () => vigente);
         if (vigente) setLeido({ documento, enLienzo, ...registro });
       } catch (e) {
-        if (vigente) setError(e instanceof Error ? e.message : String(e));
+        if (vigente) setError(unaLinea(e));
       }
     })();
     return () => { vigente = false; };
@@ -192,7 +199,7 @@ export function RiskRegister({ leer, mostrarIds, onExportar, onIr, onAbrirRiesgo
       const perdidas = hecho.report.lossy.length + hecho.report.tooLong.length;
       if (perdidas > 0) setAviso(R.incompleto(perdidas));
     } catch (e) {
-      setAviso(R.errorExportar(e instanceof Error ? e.message : String(e)));
+      setAviso(R.errorExportar(unaLinea(e)));
     }
   }
 
@@ -202,7 +209,13 @@ export function RiskRegister({ leer, mostrarIds, onExportar, onIr, onAbrirRiesgo
   const marca = (falta: boolean): string | undefined => (falta && conCatalogo ? 'no-resuelto' : undefined);
   const conId = (nombre: string, id: string): React.JSX.Element => <>{nombre}{mostrarIds && nombre !== id && <span className="registro-id">{id}</span>}</>;
 
-  function ir(destino: { slug: string; element: string }, delProceso: boolean): void {
+  /** Draws more rows or uses, and moves the focus to the first new one: the button that had it may be gone. */
+  function dibujarMas(dibujar: () => void, contenedor: Element, nuevos: string, antes: number): void {
+    flushSync(dibujar);
+    contenedor.querySelectorAll(nuevos)[antes]?.querySelector('button')?.focus();
+  }
+
+  function ir(destino: { slug: string; element: string; nombre: string }, delProceso: boolean): void {
     cerrar();
     onIr(destino, delProceso);
   }
@@ -248,12 +261,12 @@ export function RiskRegister({ leer, mostrarIds, onExportar, onIr, onAbrirRiesgo
             return (
               <li key={`${u.slug}/${u.element}`}>
                 <button type="button" className="catalogo-uso" title={R.irA(elProceso ? R.elProceso : u.nombre, u.proceso)}
-                  onClick={() => ir({ slug: u.slug, element: u.element }, u.delProceso)}>{texto}</button>
+                  onClick={() => ir({ slug: u.slug, element: u.element, nombre: u.nombre || u.element }, u.delProceso)}>{texto}</button>
               </li>
             );
           })}
         </ul>
-        {usos.length > visibles && <button type="button" className="boton" onClick={() => setAbiertos(new Map(abiertos).set(id, visibles + USOS_POR_TANDA))}>{R.masUsos(visibles, usos.length)}</button>}
+        {usos.length > visibles && <button type="button" className="boton" onClick={(e) => dibujarMas(() => setAbiertos(new Map(abiertos).set(id, visibles + USOS_POR_TANDA)), e.currentTarget.parentElement!, 'li', visibles)}>{R.masUsos(visibles, usos.length)}</button>}
       </td>
     );
   }
@@ -291,7 +304,7 @@ export function RiskRegister({ leer, mostrarIds, onExportar, onIr, onAbrirRiesgo
       <tr key={element ?? ''}>
         <th scope="row">
           <button type="button" className="catalogo-uso" title={R.irA(nombre, lienzo!.name)}
-            onClick={() => ir({ slug: lienzo!.slug, element: element ?? '' }, element === null)}>{element === null ? nombre : conId(nombre, element)}</button>
+            onClick={() => ir({ slug: lienzo!.slug, element: element ?? '', nombre }, element === null)}>{element === null ? nombre : conId(nombre, element)}</button>
         </th>
         <td>{risks.length === 0 ? '—' : <ul className="registro-lista">{risks.map((r) => <li key={r.id}>{riesgo(r.id, r.name)}</li>)}</ul>}</td>
         <td>{controls.length === 0 ? '—' : <ul className="registro-lista">{controls.map((c) => <li key={c.id} className={marca(!c.resolved)}>{c.name ?? faltante(c.id)}</li>)}</ul>}</td>
@@ -342,7 +355,10 @@ export function RiskRegister({ leer, mostrarIds, onExportar, onIr, onAbrirRiesgo
             {lienzo.elementos.slice(0, limite).map((e) => filaProceso(e.element, e.name || e.element, e.risks, e.controls))}
           </tbody>
         </table>}
-        {total > limite && <button type="button" className="boton registro-mas" onClick={() => setLimite(limite + FILAS_POR_TANDA)}>{R.mas(limite, total)}</button>}
+        {total > limite && <button type="button" className="boton registro-mas" onClick={(e) => {
+          const cuerpo = e.currentTarget.parentElement!;
+          dibujarMas(() => setLimite(limite + FILAS_POR_TANDA), cuerpo, 'tbody tr', cuerpo.querySelectorAll('tbody tr').length);
+        }}>{R.mas(limite, total)}</button>}
       </div>
     </dialog>
   );

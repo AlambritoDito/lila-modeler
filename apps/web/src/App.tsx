@@ -701,6 +701,8 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
   /** Diagrama suelto: un `.bpmn` abierto en una carpeta que no es un proyecto (LILA-072). */
   const [suelto, setSuelto] = useState(false);
   const [ioError, setIoError] = useState<string | null>(null);
+  /** #782: the last «is not drawn» notice, so that a later navigation that works takes it away. */
+  const avisoSinDibujo = useRef<string | null>(null);
   const [ioBusy, setIoBusy] = useState(false);
   /** The file lock (#522): the operation that holds it, taken and released only through `tomarIoLock`. */
   const ioLock = useRef<object | null>(null);
@@ -1630,15 +1632,19 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
     // A use by the process itself (RM-03 § 5.2) is read with nothing selected.
     if (delProceso) modelador?.seleccionar?.([]);
     else modelador?.seleccionar?.(uso.element, { centrar: true });
+    setIoError((e) => (e === avisoSinDibujo.current ? null : e));
     modelador?.enfocar?.();
   }
 
   /** #782: a use picked in the risk register. An element the canvas does not draw cannot be selected, and that is said. */
-  async function irAUsoDeRiesgo(uso: Pick<ProcessUse, 'slug' | 'element'>, delProceso: boolean): Promise<void> {
+  async function irAUsoDeRiesgo(uso: Pick<ProcessUse, 'slug' | 'element'> & { readonly nombre: string }, delProceso: boolean): Promise<void> {
     await irAUso(uso, delProceso);
     // A switch of process that was refused has said why itself.
     if (delProceso || (procesos.length > 1 && procesoEnLienzo.current !== uso.slug)) return;
-    if (modelador?.elemento !== undefined && modelador.elemento(uso.element) === undefined) setIoError(S.registroRiesgos.sinDibujo(uso.element));
+    if (modelador?.elemento !== undefined && modelador.elemento(uso.element) === undefined) {
+      avisoSinDibujo.current = S.registroRiesgos.sinDibujo(uso.nombre);
+      setIoError(avisoSinDibujo.current);
+    }
   }
 
   /** The process on the canvas as it is now: the exported XML plus its scenarios and runs. */

@@ -8097,8 +8097,12 @@ it('the risk register reads the canvas unsaved, goes to elements and processes, 
   mocks.elemento = () => undefined;
   await abrir();
   await enRegistro('Archive', 'Archived records lost');
-  expect(container.textContent).toContain(T.registroRiesgos.sinDibujo('Task_File'));
+  expect(container.textContent).toContain(T.registroRiesgos.sinDibujo('File documents'));
   mocks.elemento = undefined;
+  // The next navigation that works takes the notice away.
+  await abrir();
+  await enRegistro('Check-out', 'Lost key cards');
+  expect(container.textContent).not.toContain(T.registroRiesgos.sinDibujo('File documents'));
 
   await abrir();
   await enRegistro('Overbooking', 'Overbooking');
