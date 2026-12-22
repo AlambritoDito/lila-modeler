@@ -171,6 +171,12 @@ scenario) and contains only the changed keys. `extends` is relative to the new f
 or parent is rejected because it would create an inheritance cycle. Existing destination files
 are overwritten; “new file” describes the derived scenario, not an exclusive-create guarantee.
 
+**In a project folder** (a file next to `lila-project.json`, or in `processes/<slug>/` of a
+repository), both modes also raise in that manifest the revision of the written scenario and of
+every scenario that extends it, directly or not, in the same write, so their saved runs stop being
+current (#997). Nothing else of the folder is touched. If the manifest cannot be read, the call is
+refused and nothing is written. A scenario outside a project folder is written alone.
+
 Supported operations are `add`, `replace`, `remove` and `test`, with RFC 6901 pointers such as
 `/resources/cajero/capacity`. `move` and `copy` are unsupported. Invalid operations, out-of-range
 probabilities, nonpositive capacity, unknown resources and unknown BPMN IDs return

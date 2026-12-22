@@ -210,6 +210,7 @@ export interface AgentToolMessages {
   scenarioShowRunnable: (runnable: boolean) => string;
   // `lila scenario patch` / `patch_scenario` `dryRun`, `lila project create` (#635)
   patchDryRun: (entry: string) => string;
+  patchManifestUnreadable: (manifest: string) => string;
   patchRequired: () => string;
   patchNotList: (file: string) => string;
   scenarioPatched: (entry: string, slug: string, file: string) => string;
@@ -729,6 +730,8 @@ const en: AgentToolMessages = {
   scenarioShowNotes: (count) => `${count} ${count === 1 ? 'note' : 'notes'} from the validator:`,
   scenarioShowRunnable: (runnable) => (runnable ? 'It can run.' : 'It cannot run as it is: see the errors above.'),
   patchDryRun: (entry) => `Dry run: the result validates and would be written to ${entry}; nothing was written.`,
+  patchManifestUnreadable: (manifest) =>
+    `${manifest} cannot be read, so the revisions of the project's scenarios cannot be raised and saved runs would still count as current. Nothing was written. Fix that file, or patch a .lila of the project (project and scenario names).`,
   patchRequired: () => 'needs --patch <ops.json>.',
   patchNotList: (file) =>
     `${file} must be a non-empty JSON list of operations, each with "op" and "path" (RFC 6902); nothing was written.`,
@@ -1151,6 +1154,8 @@ const es: AgentToolMessages = {
   scenarioShowNotes: (count) => `${count} ${count === 1 ? 'nota' : 'notas'} del validador:`,
   scenarioShowRunnable: (runnable) => (runnable ? 'Se puede correr.' : 'No se puede correr así: mira los errores de arriba.'),
   patchDryRun: (entry) => `Simulacro: el resultado valida y se escribiría en ${entry}; no se escribió nada.`,
+  patchManifestUnreadable: (manifest) =>
+    `no se puede leer ${manifest}, así que no se pueden subir las revisiones de los escenarios del proyecto y las corridas guardadas seguirían contando como actuales. No se escribió nada. Corrige ese archivo o parchea un .lila del proyecto (project y nombres de escenario).`,
   patchRequired: () => 'necesita --patch <operaciones.json>.',
   patchNotList: (file) =>
     `${file} debe ser una lista JSON no vacía de operaciones, cada una con "op" y "path" (RFC 6902); no se escribió nada.`,

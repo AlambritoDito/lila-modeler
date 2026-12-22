@@ -2302,3 +2302,32 @@ async function foreignFiles(processDir: string, process: Pick<ProcessDocument, '
   }
   return stale;
 }
+
+/**
+ * Replaces a few files of an existing project folder (#997) with what `writeProjectFolder` does for
+ * its own: every destination checked (`assertValidDestination`), refused when one changed on disk
+ * since this process last read it (`E-CAMBIO-EXTERNO`), temporaries first and then the commit with
+ * rollback. Nothing else of the folder is touched. The caller reads each file (`rememberSnapshot`)
+ * before building `writes`.
+ */
+export async function commitProjectFiles(
+  dir: string,
+  writes: readonly { readonly dest: string; readonly content: string }[],
+  fsImpl: WriteProjectFsImpl = {},
+): Promise<void> {
+  for (const { dest } of writes) await assertValidDestination(dest, new Set<string>());
+  await assertNoExternalChanges(writes, false);
+  const tmpPaths: string[] = [];
+  try {
+    for (const { dest, content } of writes) {
+      const tmp = `${dest}.tmp-${randomSuffix()}`;
+      tmpPaths.push(tmp);
+      await writeTemp(tmp, content);
+    }
+  } catch (error) {
+    await Promise.all(tmpPaths.map((tmp) => unlink(tmp).catch(() => {})));
+    throw error;
+  }
+  await commitWithRollback(dir, writes, tmpPaths, fsImpl);
+  for (const { dest } of writes) await rememberSnapshot(dest);
+}
