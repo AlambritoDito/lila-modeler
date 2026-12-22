@@ -25,6 +25,7 @@ import { attemptDelete, rewrittenProcesses, type DeleteChoice, type ReferenceCha
 import type { CatalogoPanel } from './SelectorCatalogo';
 import { CatalogPanel } from './CatalogPanel';
 import { RaciView } from './RaciView';
+import { RiskRegister } from './RiskRegister';
 import { TablesView } from './TablesView';
 import { TextualView } from './TextualView';
 import { ProcessTree } from './ProcessTree';
@@ -664,6 +665,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
   const [catalogoAbierto, setCatalogoAbierto] = useState(false);
   /** #94: the RACI view, a dialog mounted while open. */
   const [raciAbierto, setRaciAbierto] = useState(false);
+  const [registroAbierto, setRegistroAbierto] = useState(false);
   /** #735: the process tree dialog. */
   const [arbolAbierto, setArbolAbierto] = useState(false);
   const [organigramaAbierto, setOrganigramaAbierto] = useState(false);
@@ -1256,6 +1258,11 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
     if (suelto || ioBusy || karaoke || modelador === null || document.querySelector('dialog[open], .bienvenida') !== null) return;
     setRaciAbierto(true);
   }
+  /** #782: the risk register, under the same conditions as the catalog panel. */
+  function abrirRegistroRiesgos(): void {
+    if (suelto || ioBusy || karaoke || modelador === null || document.querySelector('dialog[open], .bienvenida') !== null) return;
+    setRegistroAbierto(true);
+  }
   /** #824: the tables view, under the same conditions as the catalog panel. */
   function abrirTablas(): void {
     if (suelto || ioBusy || karaoke || modelador === null || document.querySelector('dialog[open], .bienvenida') !== null) return;
@@ -1624,6 +1631,14 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
     if (delProceso) modelador?.seleccionar?.([]);
     else modelador?.seleccionar?.(uso.element, { centrar: true });
     modelador?.enfocar?.();
+  }
+
+  /** #782: a use picked in the risk register. An element the canvas does not draw cannot be selected, and that is said. */
+  async function irAUsoDeRiesgo(uso: Pick<ProcessUse, 'slug' | 'element'>, delProceso: boolean): Promise<void> {
+    await irAUso(uso, delProceso);
+    // A switch of process that was refused has said why itself.
+    if (delProceso || (procesos.length > 1 && procesoEnLienzo.current !== uso.slug)) return;
+    if (modelador?.elemento !== undefined && modelador.elemento(uso.element) === undefined) setIoError(S.registroRiesgos.sinDibujo(uso.element));
   }
 
   /** The process on the canvas as it is now: the exported XML plus its scenarios and runs. */
@@ -2735,6 +2750,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
     // #742: the catalog entries of the native File menu, through the same guards as the in-window ones.
     else if (accion === 'catalogo') abrirCatalogo();
     else if (accion === 'raci') abrirRaci();
+    else if (accion === 'registroRiesgos') abrirRegistroRiesgos();
     else if (accion === 'tablas') abrirTablas();
     else if (accion === 'texto') abrirTexto();
     else if (accion === 'arbolProcesos') abrirArbol();
@@ -2890,6 +2906,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
       !suelto && modelador !== null && bpmnEnLienzo && { grupo: 'acciones', nombre: S.texto.abrir, elegir: abrirTexto },
       !suelto && modelador !== null && { grupo: 'acciones', nombre: S.arbolProcesos.abrir, elegir: abrirArbol },
       !suelto && modelador !== null && { grupo: 'acciones', nombre: S.organigrama.abrir, elegir: abrirOrganigrama },
+      !suelto && modelador !== null && { grupo: 'acciones', nombre: S.registroRiesgos.abrir, elegir: abrirRegistroRiesgos },
       accion('imprimir', modelador !== null),
       accion('ejecutar', libre && !corriendo), accion('cancelar', corriendo),
       accion('zoomMas', conLienzo), accion('zoomMenos', conLienzo), accion('ajustarVista', conLienzo), accion('renombrar', conLienzo),
@@ -3833,6 +3850,15 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
         onIr={(destino) => void irAUso(destino)}
         onCerrar={() => setRaciAbierto(false)}
       />}
+      {registroAbierto && <RiskRegister
+        leer={leerParaRaci}
+        mostrarIds={avanzado}
+        onExportar={(tipo, datos) => void exportarRaci(tipo, datos, S.registroRiesgos.archivo)}
+        onIr={(destino, delProceso) => void irAUsoDeRiesgo(destino, delProceso)}
+        // The register has closed by then: the panel opens on the risk, as from a table row (#824).
+        onAbrirRiesgo={(id) => { if (abrirCatalogo()) setObjetoPedido(catalogKey({ type: 'risk', id })); }}
+        onCerrar={() => setRegistroAbierto(false)}
+      />}
       {tablasAbierto && <TablesView
         leer={leerParaRaci}
         mostrarIds={avanzado}
@@ -3967,6 +3993,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
               <button type="button" title={suelto ? S.catalogo.necesitaProyecto : undefined} disabled={suelto || ioBusy || modelador === null || !bpmnEnLienzo} onClick={abrirTexto}>{S.texto.abrir}</button>
               <button type="button" title={suelto ? S.catalogo.necesitaProyecto : undefined} disabled={suelto || ioBusy || modelador === null} onClick={abrirArbol}>{S.arbolProcesos.abrir}</button>
               <button type="button" title={suelto ? S.catalogo.necesitaProyecto : undefined} disabled={suelto || ioBusy || modelador === null} onClick={abrirOrganigrama}>{S.organigrama.abrir}</button>
+              <button type="button" title={suelto ? S.catalogo.necesitaProyecto : undefined} disabled={suelto || ioBusy || modelador === null} onClick={abrirRegistroRiesgos}>{S.registroRiesgos.abrir}</button>
               <button type="button" disabled={deshacerCatalogo === null} onClick={() => void deshacerCambioCatalogo()}>{S.catalogo.deshacer}</button>
               {mapas !== undefined && <button type="button" disabled={ioBusy || modelador === null} onClick={abrirListaMapas}>{S.mapas.abrirMenu}</button>}
               {(mapas?.length ?? 0) > 0 && <button type="button" disabled={ioBusy || modelador === null} onClick={abrirElMapa}>{S.mapas.abrirElMapa}</button>}
@@ -3991,6 +4018,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
               <button type="button" title={suelto ? S.catalogo.necesitaProyecto : undefined} disabled={suelto || ioBusy || modelador === null || !bpmnEnLienzo} onClick={abrirTexto}>{S.texto.abrir}</button>
               <button type="button" title={suelto ? S.catalogo.necesitaProyecto : undefined} disabled={suelto || ioBusy || modelador === null} onClick={abrirArbol}>{S.arbolProcesos.abrir}</button>
               <button type="button" title={suelto ? S.catalogo.necesitaProyecto : undefined} disabled={suelto || ioBusy || modelador === null} onClick={abrirOrganigrama}>{S.organigrama.abrir}</button>
+              <button type="button" title={suelto ? S.catalogo.necesitaProyecto : undefined} disabled={suelto || ioBusy || modelador === null} onClick={abrirRegistroRiesgos}>{S.registroRiesgos.abrir}</button>
               <button type="button" disabled={deshacerCatalogo === null} onClick={() => void deshacerCambioCatalogo()}>{S.catalogo.deshacer}</button>
               {mapas !== undefined && <button type="button" disabled={ioBusy || modelador === null} onClick={abrirListaMapas}>{S.mapas.abrirMenu}</button>}
               {(mapas?.length ?? 0) > 0 && <button type="button" disabled={ioBusy || modelador === null} onClick={abrirElMapa}>{S.mapas.abrirElMapa}</button>}
