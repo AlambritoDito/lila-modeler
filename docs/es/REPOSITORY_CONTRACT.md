@@ -8,13 +8,13 @@ objeto, selectores, explorador). Nada de este documento está implementado salvo
 y fija lo que [ADR-029](DECISIONS.md) dejó abierto: la disposición de la versión 3, la identidad de
 los objetos, las referencias, la interfaz de almacenamiento, los adjuntos, la recuperación ante
 fallos y los presupuestos de rendimiento. La sección 10 recoge las decisiones del dueño sobre las
-preguntas de producto. El orden de entrega está en el [roadmap](ROADMAP.md). Lo amplían ocho
+preguntas de producto. El orden de entrega está en el [roadmap](ROADMAP.md). Lo amplían nueve
 contratos posteriores: [RM-02](MAPS_FORMAT.md) (mapas), [RM-03](CATALOG_TYPES.md) (tipos de
 catálogo), [RM-04](ATTACHMENTS.md) (adjuntos, y las entradas conservadas en todas las rutas de
 guardado), [RM-05](KPI_MEASUREMENTS.md) (mediciones de KPI), [RM-06](SIPOC_AND_IMPACT.md)
 (proveedores, clientes y unidades externas), [RM-07](MAP_KINDS.md) (tipos de mapa, y de qué depende
-un sistema), [RM-09](VERSIONS.md) (versiones de un proceso) y [RM-10](QUALITY_RECORDS.md) (registros
-de calidad); cada uno manda en su parte.
+un sistema), [RM-08](PRODUCTS_AND_DATA.md) (productos y entidades de datos), [RM-09](VERSIONS.md)
+(versiones de un proceso) y [RM-10](QUALITY_RECORDS.md) (registros de calidad); cada uno manda en su parte.
 
 **Debe**, **no debe** y **puede** son normativos. «La app» es la app web y la de escritorio por
 igual; «el motor» es `@lila-modeler/engine` (y, a través de él, la CLI y el servidor MCP).
@@ -229,7 +229,7 @@ línea final, como los escenarios:
 | `role` | `unitRef?`: id de unidad; `poolLinks?`: [CATALOG_TYPES.md](CATALOG_TYPES.md) § 7 | Un responsable en RACI (`lila:responsibility roleRef`). Nunca crea capacidad de simulación: el vínculo explícito con un pool de recursos de simulación es `poolLinks` ([CATALOG_TYPES.md](CATALOG_TYPES.md) § 7), que tampoco crea capacidad. |
 | `unit` | `parentRef?`: id de unidad; `external?`: [SIPOC_AND_IMPACT.md](SIPOC_AND_IMPACT.md) § 3 | Unidad organizativa. La jerarquía es `parentRef`; un ciclo se informa y se muestra cortado en la unidad repetida. |
 | `system` | `ownerRef?`: id de rol; `url?`: URL `http`/`https`; `dependsOnRefs?`: [MAP_KINDS.md](MAP_KINDS.md) § 5 | Aplicación o sistema (`lila:systemRef`). La URL se muestra como enlace y nunca se descarga. |
-| `document` | `ownerRef?`: id de rol; `url?`; `attachment?`: § 6 | Documento o dato (`lila:documentRef`, `lila:input`, `lila:output`). |
+| `document` | `ownerRef?`: id de rol; `url?`; `attachment?`: § 6 | Documento (`lila:documentRef`, `lila:input`, `lila:output`). Lo que se registra sobre algo, esté en el documento que esté, es una `data-entity` ([RM-08](PRODUCTS_AND_DATA.md)). |
 
 El responsable apunta a un rol, no a una persona ni a una unidad: una responsabilidad la tiene un
 rol, y la unidad del rol da el departamento. Los puestos y las personas se definen en
@@ -315,9 +315,9 @@ Ejemplos (datos sintéticos, [política de ejemplos](EXAMPLES_POLICY.md)):
 ### 2.5 Tipos reservados
 
 Listados para que A1 no ocupe sus nombres; sus campos son de contratos posteriores:
-`control-objective`, `requirement`, `product`, `partner`, `resource`, `cost-centre`, `goal`,
+`control-objective`, `requirement`, `partner`, `resource`, `cost-centre`, `goal`,
 `initiative`. `position`, `person`, `risk`, `control`, `kpi` y `risk-scale` los define RM-03
-([CATALOG_TYPES.md](CATALOG_TYPES.md)). Campos reservados de `document`, para el control documental
+([CATALOG_TYPES.md](CATALOG_TYPES.md)), y `product` y `data-entity`, RM-08 ([PRODUCTS_AND_DATA.md](PRODUCTS_AND_DATA.md)). Campos reservados de `document`, para el control documental
 de la fase 7: `code`, `version`, `status`; los escritores de A1 no los crean y los conservan como
 cualquier campo desconocido.
 
@@ -335,6 +335,7 @@ La extensión `lila:` no cambia. Los atributos que existen hoy (`packages/engine
 | `lila:documentRef ref`, `lila:input ref`, `lila:output ref` | `document` |
 | `lila:riskRef ref`, `lila:controlRef ref`, `lila:kpiRef ref` | `risk`, `control`, `kpi` ([CATALOG_TYPES.md](CATALOG_TYPES.md)) |
 | `lilasipoc:supplier type ref`, `lilasipoc:customer type ref`, planeados, en el `bpmn:process` | `role` o `unit`, según diga `type` ([SIPOC_AND_IMPACT.md](SIPOC_AND_IMPACT.md) § 2) |
+| `lilaobjects:makes type ref`, `lilaobjects:uses type ref`, planeados | `product` o `data-entity`, según diga `type` ([RM-08](PRODUCTS_AND_DATA.md) § 5) |
 
 El BPMN nunca guarda el nombre de un objeto de catálogo ni ninguna otra copia de sus campos. El
 documento del proceso (Word/HTML) y todas las vistas resuelven los nombres al pintar. Hoy el panel

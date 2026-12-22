@@ -278,6 +278,8 @@ English is the base language; Spanish versions live under `docs/es/`.
 - [`SIPOC_AND_IMPACT.md`](docs/SIPOC_AND_IMPACT.md) — suppliers and customers of a process, external
   units, the SIPOC table and the impact report (RM-06, ADR-039), planned.
 - [`MAP_KINDS.md`](docs/MAP_KINDS.md) — document and application maps (RM-07, ADR-040), planned.
+- [`PRODUCTS_AND_DATA.md`](docs/PRODUCTS_AND_DATA.md) — products, data entities and their maps (RM-08,
+  ADR-041), planned.
 - [`VERSIONS.md`](docs/VERSIONS.md) — saved versions of a process, their states, recovery and
   comparison (RM-09, ADR-042), planned.
 - [`QUALITY_RECORDS.md`](docs/QUALITY_RECORDS.md) — quality records (RM-10, ADR-043), planned.

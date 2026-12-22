@@ -193,7 +193,8 @@ calidad ([RM-10](QUALITY_RECORDS.md))— y faltan
 DMN, flujo de liberación, colaboración y conectores. Son especificaciones diferidas explícitamente, no
 decisiones ocultas para el PR del primer hito. Esta entrega documental no cambia APIs de ejecución,
 escenarios ni códigos públicos de error.
-[RM-07](MAP_KINDS.md) (tipos de mapa, sesión 14) también está escrito.
+[RM-07](MAP_KINDS.md) (tipos de mapa, sesión 14) y [RM-08](PRODUCTS_AND_DATA.md) (productos y datos, sesión 15) también están
+escritos.
 
 ## 4. Aceptación y validación
 

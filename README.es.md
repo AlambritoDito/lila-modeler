@@ -292,6 +292,8 @@ El inglés es el idioma base; las versiones en español viven en `docs/es/`.
   unidades externas, la tabla SIPOC y el informe de impacto (RM-06, ADR-039), planeados.
 - [`MAP_KINDS.md`](docs/es/MAP_KINDS.md) — mapas de documentos y de aplicaciones (RM-07, ADR-040),
   planeados.
+- [`PRODUCTS_AND_DATA.md`](docs/es/PRODUCTS_AND_DATA.md) — productos, entidades de datos y sus mapas
+  (RM-08, ADR-041), planeados.
 - [`VERSIONS.md`](docs/es/VERSIONS.md) — versiones guardadas de un proceso, sus estados,
   recuperación y comparación (RM-09, ADR-042), planeadas.
 - [`QUALITY_RECORDS.md`](docs/es/QUALITY_RECORDS.md) — registros de calidad (RM-10, ADR-043).

@@ -10,7 +10,9 @@ the sentences listed in the pull request that adds this file. Sibling contracts:
 (`docs/MAPS_FORMAT.md`), attachments are RM-04 (`docs/ATTACHMENTS.md`), KPI measurements are RM-05
 ([KPI_MEASUREMENTS.md](KPI_MEASUREMENTS.md)), and suppliers, customers and `unit.external` are RM-06
 ([SIPOC_AND_IMPACT.md](SIPOC_AND_IMPACT.md)); this document never specifies their part. Nor that of
-RM-07 ([MAP_KINDS.md](MAP_KINDS.md)): `system.dependsOnRefs`.
+RM-07 ([MAP_KINDS.md](MAP_KINDS.md)): `system.dependsOnRefs`; nor that of RM-08
+([PRODUCTS_AND_DATA.md](PRODUCTS_AND_DATA.md)): the types `product` and `data-entity`, which follow the rules of the six
+types here except where it says otherwise.
 
 The words **must**, **must not** and **may** are normative. "Today" and "2.0.0-alpha.2" mean
 `origin/lote/a1-v2` at `59db7d91`; "1.0.x" means 1.0.2 on `origin/main`. A claim marked **(ran)**
@@ -411,6 +413,8 @@ Each relation is stored on **one side only**; the other side is derived from the
 | control evidenced by document | `control` | `evidenceRefs` | `document` |
 | element or process has risk, control, KPI | the BPMN | `lila:riskRef`, `lila:controlRef`, `lila:kpiRef` | `risk`, `control`, `kpi` |
 | system depends on system ([RM-07](MAP_KINDS.md) § 5) | `system` | `dependsOnRefs` | `system` |
+| owner of a product or a data entity; product contains product; entity relates to entity | `product`, `data-entity` | [RM-08](PRODUCTS_AND_DATA.md) §§ 2 and 3 | `role`; `product`; `data-entity` |
+| element or process makes or uses a product or a data entity | the BPMN | `lilaobjects:makes`, `lilaobjects:uses` ([RM-08](PRODUCTS_AND_DATA.md) § 5) | `product`, `data-entity` |
 | role ↔ simulation resource pool | `role` | `poolLinks` | a process id and a resource pool key (§ 7) |
 
 ### 5.2 From BPMN: elements and whole processes
@@ -621,6 +625,8 @@ stop at a unit it has already visited.
 
 `system.dependsOnRefs`, which [RM-07](MAP_KINDS.md) § 5 adds, does point at its own type. It is not a
 hierarchy: its cycles are accepted, and only a system that depends on itself is refused on write.
+Two fields of [RM-08](PRODUCTS_AND_DATA.md) also point at their own type: a cycle of `product.componentRefs` is
+**refused** on write, and one of `data-entity.relatesTo` is accepted (§§ 2 and 3.3 there).
 
 ### 8.2 References to objects that do not exist (#761)
 
@@ -708,6 +714,7 @@ One undoable command; every object it changes goes one revision up, once.
 - Deleting a `risk` or a `control` never changes an assessment field of any other object (§ 6.4).
 - Deleting a `person` is never refused for use: nothing references a person.
 - Map nodes that show an object are uses for its delete too ([RM-07](MAP_KINDS.md) § 10.3).
+- `product.componentRefs` and `data-entity.relatesTo`: [RM-08](PRODUCTS_AND_DATA.md) § 6.
 - Deleting a `kpi` that has measurements is refused unless the caller also deletes them
   ([RM-05](KPI_MEASUREMENTS.md) § 10.4). `replaceWith` never moves them.
 - Deleting a `document` that a control lists in `evidenceRefs` is refused like any other use; what
@@ -753,7 +760,7 @@ This section is normative so that an export imports back as a no-op; the import 
 conflicts, what happens to the other rows when one is refused) belongs to its issue.
 
 **Sheets.** One sheet per known type, named by the type token, which is fixed and at most 31
-characters for all ten (`role`, `unit`, `system`, `document`, `position`, `person`, `risk-scale`,
+characters for all of them, the two of [RM-08](PRODUCTS_AND_DATA.md) § 11 included (`role`, `unit`, `system`, `document`, `position`, `person`, `risk-scale`,
 `risk`, `control`, `kpi`). Objects of types the build does not know, and excluded files, are not
 exported; the export's report says how many. Row 1 holds the column keys below, exactly; a
 localized header may sit in a cell comment or a second header row, never instead of the key.
@@ -774,6 +781,7 @@ below, then `attributes`. Each reference or id-list column is followed by its co
 | `risk` | `ownerRef`, `ownerRef.name`, `controlRefs`, `controlRefs.name`, `scaleRef`, `scaleRef.name`, `inherentLikelihood`, `inherentImpact`, `residualLikelihood`, `residualImpact`, `assessedOn` |
 | `control` | `ownerRef`, `ownerRef.name`, `kind`, `method`, `frequency`, `key`, `evidenceRefs`, `evidenceRefs.name` |
 | `kpi` | `ownerRef`, `ownerRef.name`, `unit`, `target`, `tolerance`, `direction`, `frequency`, `source`, `metric`, `scenario` |
+| `product`, `data-entity` | [RM-08](PRODUCTS_AND_DATA.md) § 11 |
 
 **Cells.**
 
@@ -791,6 +799,7 @@ below, then `attributes`. Each reference or id-list column is followed by its co
 | Companion of a reference or list | `<field>.name` | The names of the referenced objects, in the same order, joined by `; `; an unresolved reference shows as its text in square brackets. | **Read-only: never parsed.** A changed companion is ignored and the import says so. |
 | Attachment (`attachment.name`, `attachment.size`) | as named | The original file name and the size in bytes, or empty. Owned by RM-04. | **Read-only: never parsed.** An import never creates, changes or removes `attachment`. |
 | Lists that are not ids (`likelihoodLevels`, `impactLevels`, `bands`, `poolLinks`, `attributes`) | the field | The JSON text of the stored value, compact (`["Rare","Unlikely"]`). Labels, resource keys and attribute values may contain any character, so a separator cannot be safe. | Parsed as JSON; text that is not valid for the field refuses the row. Empty: absent. |
+| Lists of entries (`dataFields`, `relatesTo`) | the field | One line per entry, or JSON: [RM-08](PRODUCTS_AND_DATA.md) § 4. | The same section. |
 
 **Rules.**
 
