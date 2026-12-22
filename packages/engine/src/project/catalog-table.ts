@@ -56,7 +56,7 @@ const reference = (field: string, kind: 'reference' | 'idList' = 'reference'): T
 /** The type columns of each table type (RM-03 § 10), between `revision` and `attributes`. */
 export const CATALOG_TABLE_COLUMNS: Readonly<Record<TableCatalogType, readonly TableColumn[]>> = {
   role: [...reference('unitRef'), column('poolLinks', 'json')],
-  unit: reference('parentRef'),
+  unit: [...reference('parentRef'), column('external', 'boolean')],
   system: [...reference('ownerRef'), column('url', 'text')],
   document: [
     ...reference('ownerRef'),
@@ -135,6 +135,15 @@ export const MAX_CELL = 32_767;
 /** The characters `escapeXml` (`xlsx.ts`, #744) drops: keep the two in step. */
 export const DROPPED_BY_XML = /[\u0000-\u0008\u000B\u000C\u000E-\u001F￾￿\p{Cs}]/u;
 
+/** `value` as compact JSON; one nested past what can be written is a text no cell holds, so its row is reported. */
+function jsonCell(value: unknown): string {
+  try {
+    return JSON.stringify(value);
+  } catch {
+    return '…'.repeat(MAX_CELL + 1);
+  }
+}
+
 /** A stored value as a cell: text and numbers as they are, anything else as compact JSON. */
 function plainCell(value: unknown): CellValue {
   if (value === undefined || value === null) return null;
@@ -199,6 +208,8 @@ function namesOf(ids: readonly unknown[], name: (id: unknown) => string): string
  * `name` words one referenced object for a companion, and is given the expected type and the id.
  */
 export function tableCell(type: string, column: TableColumn, value: unknown, name: (target: string, id: string) => string): CellValue {
+  // #1005 (RM-06 § 3.4): `TRUE` or empty; a value that is neither is its JSON, so it imports back unchanged.
+  if (column.field === 'external') return value === true ? true : value === undefined || value === false ? null : jsonCell(value);
   switch (column.kind) {
     case 'companion': {
       const reference = REFERENCE_FIELDS[type]?.[column.field];
