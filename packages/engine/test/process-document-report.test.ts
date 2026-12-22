@@ -245,7 +245,7 @@ describe('persons left out (#984)', () => {
     const person: CatalogObject = { type: 'person', id: 'person-ben-carter', name: 'Ben Carter', revision: 1 };
     for (const catalog of [[person], [], undefined]) {
       const { lines, text } = await withRefs({ riskRef: ['person-ben-carter'] }, 'person-ana-rivera', catalog);
-      expect(lines.get('lila:riskRef')).toBe(OMITTED);
+      expect(lines.get('Risks')).toBe(OMITTED);
       expect(lines.get('Responsibilities (RACI)')).toBe(`R: ${OMITTED}`);
       expect(text).not.toContain('person-');
     }
@@ -255,7 +255,7 @@ describe('persons left out (#984)', () => {
     const of = (type: string, name: string): CatalogObject => ({ type, id: 'constructor', name, revision: 1 });
     const a = [of('risk', 'Archived records lost'), of('role', 'Archivist'), of('person', 'Ben Carter')];
     const both = await withRefs({ riskRef: ['constructor'] }, 'constructor', a);
-    expect(both.lines.get('lila:riskRef')).toBe('Archived records lost');
+    expect(both.lines.get('Risks')).toBe('Archived records lost');
     expect(both.lines.get('Responsibilities (RACI)')).toBe('R: Archivist');
     const without = await withRefs({ riskRef: ['constructor'] }, 'constructor', a.filter((o) => o.type !== 'role'));
     expect(without.lines.get('Responsibilities (RACI)')).toBe(`R: ${OMITTED}`);

@@ -806,9 +806,11 @@ function recordMeasurements(document, kpi: string, rows: readonly MeasurementInp
 function deleteMeasurements(document, kpi: string, keys: readonly MeasurementKey[] | 'all'): MeasurementResult;
 function relabelMeasurements(document, kpi: string, from: string | null, to: string | null): MeasurementResult;
 
-function measurementTable(document, index: UsageIndex): { columns: string[]; rows: CellValue[][] };          // § 8.1
-function planMeasurementImport(document, sheet: ReadSheet, options): MeasurementPlan;   // § 8.2
-function applyMeasurementImport(document, plan: MeasurementPlan): MeasurementResult;
+// Asíncrona: `element.name` se lee de los modelos analizados.
+function measurementTable(document, index: UsageIndex): Promise<{ type: 'kpi-observation'; columns: string[]; rows: CellValue[][] }>; // § 8.1
+// Recibe todas las hojas del archivo: cuál se lee es parte del plan (§ 8.1).
+function planMeasurementImport(document, sheets: readonly ReadSheet[], options?: { replace?: boolean }): MeasurementPlan;   // § 8.2
+function applyMeasurementImport(document, plan: MeasurementPlan): MeasurementResult & { plan: MeasurementPlan };
 ```
 
 `kpiReadings` devuelve, en el orden de § 4.5 y por nombre de KPI y luego id, las lecturas de un proceso y

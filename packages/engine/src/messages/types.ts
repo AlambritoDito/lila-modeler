@@ -391,7 +391,7 @@ export interface CliMessages {
   manualCallsHeading: () => string;
   /** A BPMN element type in words, by its local name (`CallActivity`); unknown ones read «Element». */
   manualElementType: (local: string) => string;
-  /** The label of the line of `lila:*Ref` ids of one kind. */
+  /** The label of the line of `lila:*Ref` ids of one kind, in the process document and the manual. */
   manualRefKind: (kind: RefKind) => string;
   manualUnlisted: (count: number) => string;
   /** An element without a name where another one mentions it; `type` is its type in words. */
@@ -528,6 +528,9 @@ export interface CliMessages {
   exportInvalidFormat: (value: string, accepted: string) => string;
   exportOutRequired: (kind: string) => string;
   exportTargetIsSource: (target: string) => string;
+  exportTargetInProject: (target: string) => string;
+  /** `code` is the reader's own; `reason` says what it found. */
+  exportFolderUnreadable: (folder: string, code: string, reason: 'model' | 'link' | 'manifest') => string;
   exportFileNeeded: (path: string) => string;
   exportRunAndScenario: () => string;
   /* --- the run overlay of `lila export diagram` / `export_diagram` (#669) -- */
@@ -751,6 +754,9 @@ export interface CliMessages {
  * As in `CliMessages`, entries are bodies: `<tool>: ` is added by the caller.
  */
 export interface McpMessages {
+  /** #1049: `narrower` are arguments that shrink the answer; `written` is `null` for a tool that only reads. */
+  answerTooLarge: (narrower: string | null, written: boolean | null) => string;
+  errorTooLarge: (beginning: string) => string;
   /* --- `describe_process` summary ----------------------------------- */
   /** Node type of the IR (`task`, `xor`, …) in prose. An unknown type comes back unchanged. */
   nodeType: (type: string) => string;
