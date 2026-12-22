@@ -40,11 +40,33 @@ export function unitTree(catalog: readonly CatalogObject[]): UnitNode[] {
   const byId = new Map(units.map((u) => [u.id, u]));
   const parentOf = (unit: CatalogObject): CatalogObject | undefined =>
     typeof unit.parentRef === 'string' ? byId.get(unit.parentRef) : undefined;
+  // By `parentRef` once, and a stack instead of recursion: a catalog may hold as many units as an
+  // archive has entries, all siblings or one chain.
+  const childrenOf = new Map<unknown, CatalogObject[]>();
+  for (const unit of units) {
+    const siblings = childrenOf.get(unit.parentRef);
+    if (siblings === undefined) childrenOf.set(unit.parentRef, [unit]);
+    else siblings.push(unit);
+  }
   const placed = new Set<string>();
-  const node = (unit: CatalogObject, cycle: boolean): UnitNode => {
-    placed.add(unit.id);
-    const children = units.filter((u) => u.parentRef === unit.id && !placed.has(u.id)).map((u) => node(u, false));
-    return { unit, children, ...(cycle ? { cycle: true as const } : {}) };
+  const node = (root: CatalogObject, cycle: boolean): UnitNode => {
+    const stack: { pending: readonly CatalogObject[]; next: number; into: UnitNode[] }[] = [];
+    const enter = (unit: CatalogObject, flag: boolean): UnitNode => {
+      placed.add(unit.id);
+      // Which children it takes is settled on entry, before any of them is walked.
+      const pending = (childrenOf.get(unit.id) ?? []).filter((u) => !placed.has(u.id));
+      const children: UnitNode[] = [];
+      stack.push({ pending, next: 0, into: children });
+      return { unit, children, ...(flag ? { cycle: true as const } : {}) };
+    };
+    const tree = enter(root, cycle);
+    while (stack.length > 0) {
+      const frame = stack[stack.length - 1]!;
+      const child = frame.pending[frame.next++];
+      if (child === undefined) stack.pop();
+      else frame.into.push(enter(child, false));
+    }
+    return tree;
   };
   const roots = units.filter((u) => parentOf(u) === undefined).map((u) => node(u, false));
   // What is left hangs from a cycle: walk up from it until a unit repeats, and break there.
