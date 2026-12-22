@@ -10,9 +10,7 @@
  * whole document.
  */
 import {
-  CATALOG_TYPES,
   catalogKey,
-  isKnownCatalogType,
   objectUses,
   unitTree,
   usageIndex,
@@ -28,27 +26,35 @@ function fold(text: string): string {
   return text.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase().trim();
 }
 
+/** The types the panel creates and edits; positions and persons are only listed until #789. */
+export const PANEL_TYPES = ['role', 'unit', 'system', 'document'] as const;
+export type PanelType = (typeof PANEL_TYPES)[number];
+
+export function isPanelType(type: string): type is PanelType {
+  return (PANEL_TYPES as readonly string[]).includes(type);
+}
+
 /** The objects of one type, as the panel lists them. */
 export interface CatalogGroup {
   readonly type: string;
-  /** A type this build does not know (`risk`, `control`…): listed, never edited (RM-01 § 2.4). */
+  /** A type the panel does not edit (`PANEL_TYPES`; `risk`, `control`…): listed, never edited (RM-01 § 2.4). */
   readonly readOnly: boolean;
   /** By name and then id. */
   readonly objects: readonly CatalogObject[];
 }
 
 /**
- * `catalog` by type: the four known types first, in their order, then the unknown ones by token.
+ * `catalog` by type: `PANEL_TYPES` first, in their order, then the others by token.
  * `query` keeps the objects whose name or id contains it (accents and case ignored). Without a
  * query a known type with no objects is still listed, empty; with one, only the groups that match.
  */
 export function groupCatalog(catalog: readonly CatalogObject[], query = ''): CatalogGroup[] {
   const needle = fold(query);
-  const unknown = [...new Set(catalog.map((o) => o.type).filter((t) => !isKnownCatalogType(t)))].sort();
-  return [...CATALOG_TYPES, ...unknown]
+  const unknown = [...new Set(catalog.map((o) => o.type).filter((t) => !isPanelType(t)))].sort();
+  return [...PANEL_TYPES, ...unknown]
     .map((type): CatalogGroup => ({
       type,
-      readOnly: !isKnownCatalogType(type),
+      readOnly: !isPanelType(type),
       objects: catalog
         .filter((o) => o.type === type && (needle === '' || fold(o.name).includes(needle) || o.id.includes(needle)))
         .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)),

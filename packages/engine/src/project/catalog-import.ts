@@ -21,7 +21,7 @@ import { readScenarioFile } from '../scenario-sheets.js';
 import { escapeXml, type CellValue } from '../xlsx.js';
 import { decodeXml, type ReadCell, type ReadSheet } from '../xlsx-read.js';
 import { parseCatalogCell, type ParsedCatalogCell } from './catalog-cells.js';
-import { isAdoptableId, isKnownCatalogType, type CatalogObject, type KnownCatalogType } from './catalog.js';
+import { isAdoptableId, type CatalogObject, type KnownCatalogType } from './catalog.js';
 import {
   addedReferences,
   CatalogError,
@@ -34,7 +34,7 @@ import {
   type CatalogFields,
   type CatalogProblem,
 } from './catalog-ops.js';
-import { CATALOG_TABLE_COLUMNS, catalogTable, type TableColumn } from './catalog-table.js';
+import { CATALOG_TABLE_COLUMNS, catalogTable, type TableColumn, isTableCatalogType, type TableCatalogType } from './catalog-table.js';
 import type { ProjectDocument } from './types.js';
 import { withCatalog } from './upgrade.js';
 import { catalogKey, REFERENCE_FIELDS } from './usage.js';
@@ -142,7 +142,7 @@ function same(a: unknown, b: unknown): boolean {
 }
 
 /** Every column of `type`'s sheet, in order (`catalog-table.ts`): the envelope, the type columns, `attributes`. */
-function columnsOf(type: KnownCatalogType): readonly TableColumn[] {
+function columnsOf(type: TableCatalogType): readonly TableColumn[] {
   return [
     { key: 'id', field: 'id', kind: 'text' },
     { key: 'name', field: 'name', kind: 'text' },
@@ -466,10 +466,10 @@ export function planCatalogImport(document: ProjectDocument, sheets: readonly Re
   const candidates: Candidate[] = [];
   const firstRow = new Map<string, { sheet: string; row: number }>();
 
-  const tables: { sheet: ReadSheet; type: KnownCatalogType }[] = [];
+  const tables: { sheet: ReadSheet; type: TableCatalogType }[] = [];
   if (format === 'csv') {
     for (const sheet of sheets) {
-      if (isKnownCatalogType(options.type)) tables.push({ sheet, type: options.type });
+      if (isTableCatalogType(options.type)) tables.push({ sheet, type: options.type });
       else refused.push({ sheet: sheet.name, row: 1, reason: 'invalid', message: 'a CSV file is one table: give its catalog type (role, unit, system, document).' });
     }
   } else {
@@ -477,10 +477,10 @@ export function planCatalogImport(document: ProjectDocument, sheets: readonly Re
     for (const sheet of sheets) {
       // A type name the writer had to change (`role (2)`), or a second sheet of one type: refused, never guessed.
       const renamed = /^(.*?) \(\d+\)$/.exec(sheet.name)?.[1];
-      if (sheet.hidden !== true && isKnownCatalogType(sheet.name) && !read.has(sheet.name)) {
+      if (sheet.hidden !== true && isTableCatalogType(sheet.name) && !read.has(sheet.name)) {
         read.add(sheet.name);
         tables.push({ sheet, type: sheet.name });
-      } else if (sheet.hidden !== true && (read.has(sheet.name) || isKnownCatalogType(renamed))) {
+      } else if (sheet.hidden !== true && (read.has(sheet.name) || isTableCatalogType(renamed))) {
         refused.push({ sheet: sheet.name, row: 1, reason: 'invalid', message: `the sheet "${sheet.name}" is not read: only one sheet per type, named exactly by its type, is imported.` });
       } else ignoredSheets.push(sheet.name);
     }

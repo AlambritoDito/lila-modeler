@@ -38,6 +38,8 @@ export const REFERENCE_FIELDS: Readonly<Record<string, Readonly<Record<string, R
   unit: { parentRef: { type: 'unit' } },
   system: { ownerRef: { type: 'role' } },
   document: { ownerRef: { type: 'role' } },
+  position: { unitRef: { type: 'unit' }, roleRefs: { type: 'role', many: true } },
+  person: { positionRefs: { type: 'position', many: true } },
 };
 
 export type ReferenceTable = typeof REFERENCE_FIELDS;

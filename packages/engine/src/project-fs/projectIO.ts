@@ -41,6 +41,7 @@ import {
   ARCHIVE_ENTRIES,
   asVersion3,
   catalogObjectPath,
+  catalogFieldProblems,
   catalogObjectProblem,
   catalogObjectText,
   checkLimits,
@@ -663,6 +664,8 @@ async function readCatalog(
       await rememberSnapshot(path);
       const read = readCatalogObject(type.name, name.slice(0, -JSON_SUFFIX.length), raw.toString('utf8'));
       if ('object' in read) {
+        const [field] = catalogFieldProblems(read.object);
+        if (field !== undefined) problems.push({ file, message: `${field} Loaded read-only; kept as is.` });
         objects.push(read.object);
         bytes.set(file, asBytes(raw));
         noteCatalogObjectFile(path, true);

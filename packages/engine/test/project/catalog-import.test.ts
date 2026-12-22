@@ -11,7 +11,7 @@ import { toCsv } from '../../src/csv.js';
 import * as entry from '../../src/index.js';
 import {
   applyCatalogBatch,
-  CATALOG_TYPES,
+  CATALOG_TABLE_TYPES,
   catalogCsv,
   catalogWorkbook,
   decodeLilaArchive,
@@ -106,7 +106,7 @@ describe('an unmodified export is a no-op', () => {
     expect(catalogCsv(document, 'document').text).toContain(`"'=HYPERLINK(""https://x.test"")"`);
     expect(catalogCsv(document, 'unit').text).toContain(`'@finance; back office`);
     let current = document;
-    for (const type of CATALOG_TYPES) {
+    for (const type of CATALOG_TABLE_TYPES) {
       const plan = planCatalogImport(current, csv(current, type), { format: 'csv', type });
       expect(plan.refused, type).toEqual([]);
       expect(plan.companionEdits, type).toEqual([]);
@@ -120,7 +120,7 @@ describe('an unmodified export is a no-op', () => {
   test('variants: a lossy BEL, a hand-formatted file at revision 4, an unknown type and an excluded file stay as they are', () => {
     const { document, preserved } = variants();
     expect(sha(encodeLila(document, preserved))).toBe(VARIANTS_SHA);
-    for (const sheets of [xlsx(document), ...CATALOG_TYPES.map((type) => csv(document, type))]) {
+    for (const sheets of [xlsx(document), ...CATALOG_TABLE_TYPES.map((type) => csv(document, type))]) {
       const options: CatalogImportOptions = sheets.length === 1 ? { format: 'csv', type: sheets[0]!.name } : XLSX;
       const plan = planCatalogImport(document, sheets, options);
       expect(plan.refused).toEqual([]);
@@ -547,7 +547,7 @@ describe('the public helpers', () => {
     expect(typeof entry.csvUnprefix).toBe('function');
     expect(typeof entry.parseCatalogCell).toBe('function');
     const { document } = hotel();
-    for (const type of CATALOG_TYPES) {
+    for (const type of CATALOG_TABLE_TYPES) {
       const { text } = catalogCsv(document, type);
       const lines = text.split('\r\n').filter((line) => line !== '');
       // Every line of the export is its cells through csvCell, joined by commas.

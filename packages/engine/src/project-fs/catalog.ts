@@ -15,6 +15,7 @@ import { agentToolMessages, type Locale } from '../messages/index.js';
 import {
   adoptReference,
   CATALOG_TYPES,
+  isKnownCatalogType,
   CatalogError,
   catalogKey,
   createCatalogObject,
@@ -47,6 +48,8 @@ const FIELDS_OF: Readonly<Record<string, string>> = {
   unit: 'parentRef',
   system: 'ownerRef, url',
   document: 'ownerRef, url',
+  position: 'unitRef, roleRefs, head',
+  person: 'positionRefs',
 };
 
 /** At most 20 uses in a message, then how many more. */
@@ -84,7 +87,7 @@ function localized(error: unknown, file: string, locale: Locale): unknown {
       message = T.catalogUnknownType(p.type, CATALOG_TYPES.join(', '));
       break;
     case 'read-only':
-      message = T.catalogReadOnly(`${p.type}/${p.id}`);
+      message = isKnownCatalogType(p.type) ? T.catalogReadOnlyField(`${p.type}/${p.id}`) : T.catalogReadOnly(`${p.type}/${p.id}`);
       break;
     case 'unknown-field':
       message = T.catalogUnknownField(p.type, p.field, FIELDS_OF[p.type] ?? T.none());

@@ -38,7 +38,7 @@ import { agentToolMessages, messages, type Locale } from '../messages/index.js';
 import { raciMatrix, type RaciMatrix } from '../process-document.js';
 import {
   applyCatalogBatch,
-  CATALOG_TYPES,
+  CATALOG_TABLE_TYPES,
   catalogCsv,
   catalogNames,
   catalogTable,
@@ -46,7 +46,7 @@ import {
   catalogTableWorkbook,
   catalogWorkbook,
   encodeLila,
-  isKnownCatalogType,
+  isTableCatalogType,
   planCatalogImport,
   ProjectFormatError,
   processesOf,
@@ -55,7 +55,7 @@ import {
   repositoryElementTable,
   withProcesses,
   type CatalogImportPlan,
-  type KnownCatalogType,
+  type TableCatalogType,
   type ProcessDocument,
   type ProjectDocument,
   type RefusedRow,
@@ -481,9 +481,9 @@ function assertLilaFile(file: string, locale: Locale): void {
   if (!isLilaPath(path) || (existsSync(path) && statSync(path).isDirectory())) throw new Error(messages(locale).cli.processNotLila(path));
 }
 
-/** A catalog `type` argument: one of the four known types. */
-function knownType(type: string, locale: Locale): KnownCatalogType {
-  if (!isKnownCatalogType(type)) throw new Error(agentToolMessages(locale).catalogUnknownType(type, CATALOG_TYPES.join(', ')));
+/** A `type` argument of a catalog sheet: one of the types that have a table. */
+function tableType(type: string, locale: Locale): TableCatalogType {
+  if (!isTableCatalogType(type)) throw new Error(agentToolMessages(locale).catalogUnknownType(type, CATALOG_TABLE_TYPES.join(', ')));
   return type;
 }
 
@@ -497,7 +497,7 @@ export interface CatalogSheetExport {
   /** The `.lila` read. */
   readonly file: string;
   readonly format: 'xlsx' | 'csv';
-  readonly types: readonly KnownCatalogType[];
+  readonly types: readonly TableCatalogType[];
   /** The workbook (XLSX) or the CSV text: `catalogWorkbook` / `catalogCsv`, byte for byte. */
   readonly data: Uint8Array | string;
   readonly report: {
@@ -526,7 +526,7 @@ export async function exportLilaCatalogSheet(request: {
   const locale = request.locale ?? 'en';
   assertLilaFile(request.file, locale);
   if (request.format === 'csv' && request.type === undefined) throw new Error(agentToolMessages(locale).catalogCsvType());
-  const types = request.type === undefined ? [...CATALOG_TYPES] : [knownType(request.type, locale)];
+  const types = request.type === undefined ? [...CATALOG_TABLE_TYPES] : [tableType(request.type, locale)];
   const project = await openLilaProject(request.file, { locale });
   const { document } = project;
   const exported = request.format === 'csv' ? catalogCsv(document, types[0]!) : catalogWorkbook(document, types);
@@ -625,7 +625,7 @@ export async function importLilaCatalogSheet(request: CatalogSheetImportRequest)
   assertLilaFile(request.file, locale);
   const format = tableFormatOf(request.sheet, locale);
   if (format === 'csv' && request.type === undefined) throw new Error(T.catalogCsvType());
-  const type = request.type === undefined ? undefined : knownType(request.type, locale);
+  const type = request.type === undefined ? undefined : tableType(request.type, locale);
   const read = readCatalogSheetFile(request.sheet, locale);
   // With a workbook, `type` reads only that type's sheet; the others are listed as ignored.
   const only = format === 'xlsx' && type !== undefined;
