@@ -13,14 +13,21 @@ import {
   applyCatalogBatch,
   catalogCsv,
   catalogWorkbook,
+  measurementTable,
+  measurementTableCsv,
+  measurementTableWorkbook,
   planCatalogImport,
+  planMeasurementImport,
   readCatalogSheets,
+  usageIndex,
+  withMeasurements,
   type CatalogObject,
   type ProjectDocument,
 } from '../src/project/index.js';
 import { escapeXml, uniqueSheetNames, workbook } from '../src/xlsx.js';
 import { decodeXml, readWorkbook } from '../src/xlsx-read.js';
 import { hotelTables } from './project/fixtures/hotel-tables.js';
+import { CHECK_IN_TIME, kpiHotelRepository } from './project/fixtures/kpi-hotel.js';
 
 const written = (names: string[]): string[] =>
   readWorkbook(workbook(names.map((name) => ({ name, headers: ['a'], rows: [] })))).map((sheet) => sheet.name);
@@ -166,4 +173,17 @@ test('a long run of apostrophes and of spaces is read in linear time', () => {
   csvUnprefix(csvText(`${"'".repeat(1_000_000)}x`));
   uniqueSheetNames([`a${' '.repeat(1_000_000)}b`, `${"'".repeat(1_000_000)}c`]);
   expect(performance.now() - start).toBeLessThan(5_000);
+});
+
+test.each(['xlsx', 'csv'] as const)('a measurement text goes through %s to a repository without it unchanged (#964)', async (format) => {
+  const origins = ['_x0041_', '_x000D_', "'=1", "''=1", '=1'];
+  const source = await kpiHotelRepository();
+  const measured = (document: ProjectDocument, list: NonNullable<ProjectDocument["measurements"]>) => withMeasurements(document, list);
+  const measurements = origins.map((origin, i) => ({ date: `2026-01-0${i + 1}`, value: i, unit: 'min', source: 'observed' as const, origin }));
+  const full = measured(source, [{ type: 'kpi-observation', id: CHECK_IN_TIME, measurements }]);
+  const table = await measurementTable(full, await usageIndex(full));
+  const bytes = format === 'csv' ? new TextEncoder().encode(measurementTableCsv(table).text) : measurementTableWorkbook(table).bytes;
+  const plan = planMeasurementImport(measured(source, []), readCatalogSheets(`m.${format}`, bytes));
+  expect(plan.refused).toEqual([]);
+  expect(plan.rows.filter((r) => r.kpi === CHECK_IN_TIME).map((r) => r.entry.origin)).toEqual(origins);
 });

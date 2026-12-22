@@ -171,12 +171,17 @@ describe('an unmodified export changes nothing', () => {
 
   it('a changed value keeps the text the sheet could not carry; an element spelled like another is not guessed, nor one read as an escape', async () => {
     const document = holding(await hotel(), {
-      [CHECK_IN_TIME]: [at('2020-01-01', 1, { origin: "'=x", unit: 'min' }), ...["'=x", '=x'].map((element, i) => at('2022-01-01', i, { process: CHECK_IN, element, unit: 'min' }))],
+      [CHECK_IN_TIME]: [at('2020-01-01', 1, { origin: "'=x", unit: 'min' }), ...[' =x ', '=x'].map((element, i) => at('2022-01-01', i, { process: CHECK_IN, element, unit: 'min' }))],
     });
     const sheets = await exported(document, 'csv');
     const plan = planMeasurementImport(document, changed(sheets, [[2, 'value', '9'], [4, 'value', '9']]), { replace: true });
     expect(plan.rows[0]).toMatchObject({ row: 2, action: 'replace', entry: { value: 9, origin: "'=x" } });
     expect(refusals(plan)).toEqual(['4 element invalid']);
+    // `'=x` and `=x` are two cells of a CSV (#1048): neither is taken for the other.
+    const apart = holding(await hotel(), { [CHECK_IN_TIME]: ["'=x", '=x'].map((element, i) => at('2022-01-01', i, { process: CHECK_IN, element, unit: 'min' })) });
+    const told = planMeasurementImport(apart, changed(await exported(apart, 'csv'), [[3, 'value', '9'], [4, 'value', '8']]), { replace: true });
+    expect(refusals(told)).toEqual([]);
+    expect(told.rows.map((r) => [r.entry.element, r.entry.value])).toEqual([["'=x", 9], ['=x', 8]]);
     // A template row of an element whose id reads as an escape keeps it.
     const processes = [...processesOf(await hotel())].map((p) => ({ ...p, model: { ...p.model, xml: p.model.xml.replaceAll('Task_Verify', 'Task_x0041_1') } }));
     const renamed = withMeasurements(withProcesses(await hotel(), processes, { repository: true }), []);
