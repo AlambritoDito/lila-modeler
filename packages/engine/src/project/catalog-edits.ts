@@ -12,9 +12,9 @@ import { parseCatalogCell } from './catalog-cells.js';
 import { applyCatalogBatch, type CatalogBatchRow, type CatalogImportReason } from './catalog-import.js';
 import { compareCatalogObjects, isEditableCatalogObject, type CatalogObject, type KnownCatalogType } from './catalog.js';
 import { CatalogError, type CatalogChange, type CatalogFields } from './catalog-ops.js';
-import { CATALOG_TABLE_COLUMNS, isTableCatalogType, type TableColumn } from './catalog-table.js';
+import { CATALOG_TABLE_COLUMNS, isTableCatalogType, tableCell, type TableColumn } from './catalog-table.js';
 import type { ProjectDocument } from './types.js';
-import { catalogKey } from './usage.js';
+import { catalogKey, REFERENCE_FIELDS } from './usage.js';
 
 /** Why a column cannot be typed into. */
 export type CatalogColumnToken = 'identity' | 'companion' | 'attachment' | 'edit-in-panel' | 'read-only';
@@ -23,8 +23,10 @@ export type CatalogColumnToken = 'identity' | 'companion' | 'attachment' | 'edit
 export interface CatalogColumn {
   readonly key: string;
   readonly editable: boolean;
-  /** For a companion (`<field>.name`): the reference it names, edited through a picker (#809). */
+  /** For the companion (`<field>.name`) of a single reference: that field, edited through a picker (#809). */
   readonly field?: string;
+  /** For the companion of a list of ids: the list's field. A one-object picker must not write it. */
+  readonly listField?: string;
   readonly reason?: CatalogColumnToken;
 }
 
@@ -40,7 +42,7 @@ export interface CatalogEdit {
 /** A parsed cell: the field value (`null` = absent), or why the cell is refused. */
 export type ParsedCatalogEdit =
   | { readonly value: unknown }
-  | { readonly reason: 'cell-type' | 'invalid'; readonly message: string }
+  | { readonly reason: 'cell-type' | 'invalid' | 'duplicate-reference'; readonly message: string }
   | { readonly reason: 'read-only-column'; readonly token: CatalogColumnToken; readonly message: string };
 
 /** A refused cell (`index` into the edits). `token` is set for `read-only-column`. */
@@ -76,13 +78,16 @@ function tableColumns(type: string): readonly TableColumn[] {
   ];
 }
 
-function columnOf(column: TableColumn, readOnly: boolean): CatalogColumn {
+function columnOf(type: string, column: TableColumn, readOnly: boolean): CatalogColumn {
   if (readOnly) return { key: column.key, editable: false, reason: 'read-only' };
   if (column.key === 'id' || column.kind === 'revision') return { key: column.key, editable: false, reason: 'identity' };
-  if (column.kind === 'companion') return { key: column.key, editable: false, field: column.field, reason: 'companion' };
+  if (column.kind === 'companion') {
+    const list = REFERENCE_FIELDS[type]?.[column.field]?.many === true;
+    return { key: column.key, editable: false, ...(list ? { listField: column.field } : { field: column.field }), reason: 'companion' };
+  }
   if (column.kind === 'attachmentName' || column.kind === 'attachmentSize') return { key: column.key, editable: false, reason: 'attachment' };
-  if (column.kind === 'text' || column.kind === 'reference') return { key: column.key, editable: true };
-  return { key: column.key, editable: false, reason: 'edit-in-panel' };
+  if (column.key === 'attributes') return { key: column.key, editable: false, reason: 'edit-in-panel' };
+  return { key: column.key, editable: true };
 }
 
 /**
@@ -93,39 +98,25 @@ function columnOf(column: TableColumn, readOnly: boolean): CatalogColumn {
  */
 export function catalogColumns(object: CatalogObject): CatalogColumn[] {
   const readOnly = !isEditableCatalogObject(object);
-  return tableColumns(object.type).map((column) => columnOf(column, readOnly));
+  return tableColumns(object.type).map((column) => columnOf(object.type, column, readOnly));
 }
 
 function fieldOf(object: object, field: string): unknown {
   return Object.hasOwn(object, field) ? (object as Record<string, unknown>)[field] : undefined;
 }
 
-function cellText(value: unknown): string {
-  if (value === undefined || value === null) return '';
-  if (typeof value === 'string') return value;
-  if (typeof value === 'number' || typeof value === 'boolean') return String(value);
-  return JSON.stringify(value);
-}
-
 /**
  * The cell of `object` under `key` as text, as #820's table writes it: absent is `''`, a number its
- * decimal text, JSON compact. No formula prefix (that is CSV's and the clipboard's). A companion
- * needs the catalog to name its target, so here it is `[<id>]`, as the table writes an unresolved
- * one; take the table's cell to show it. `''` for a key the type does not have.
+ * decimal text, `true` is `TRUE`, a list of ids joined by `; `, JSON compact. No formula prefix
+ * (that is CSV's and the clipboard's). A companion needs the catalog to name its targets, so here
+ * each is `[<id>]`, as the table writes an unresolved one; take the table's cell to show it. `''`
+ * for a key the type does not have.
  */
 export function formatCatalogCell(object: CatalogObject, key: string): string {
   const column = tableColumns(object.type).find((c) => c.key === key);
   if (column === undefined) return '';
-  const value = fieldOf(object, column.field);
-  switch (column.kind) {
-    case 'companion':
-      return typeof value === 'string' ? `[${value}]` : '';
-    case 'attachmentName':
-    case 'attachmentSize':
-      return typeof value === 'object' && value !== null ? cellText(fieldOf(value, column.kind === 'attachmentName' ? 'name' : 'size')) : '';
-    default:
-      return cellText(value);
-  }
+  const cell = tableCell(object.type, column, fieldOf(object, column.field), (_type, id) => `[${id}]`);
+  return cell === null ? '' : typeof cell === 'boolean' ? (cell ? 'TRUE' : 'FALSE') : String(cell);
 }
 
 const NAME_EMPTY = new CatalogError({ reason: 'invalid', detail: '"name" must be text that is not empty.' }).message;
@@ -133,13 +124,13 @@ const NAME_EMPTY = new CatalogError({ reason: 'invalid', detail: '"name" must be
 /**
  * One typed cell of `object` parsed (RM-03 § 10): `read-only-column` with its token for a column
  * that is not typed into; an empty cell in `description`, `url` or a reference is `null` (the field
- * becomes absent) and in `name` is refused `invalid`; otherwise #822's `parseCatalogCell`. Never
+ * becomes absent, as in every other column) and in `name` is refused `invalid`; otherwise #822's `parseCatalogCell`. Never
  * coerces: a name in a reference cell is refused by the id grammar when written, never resolved.
  */
 export function parseCatalogEdit(object: CatalogObject, key: string, text: string): ParsedCatalogEdit {
   const column = tableColumns(object.type).find((c) => c.key === key);
   if (column === undefined) return { reason: 'invalid', message: `a ${object.type} has no column "${key}".` };
-  const shape = columnOf(column, !isEditableCatalogObject(object));
+  const shape = columnOf(object.type, column, !isEditableCatalogObject(object));
   if (!shape.editable) {
     return { reason: 'read-only-column', token: shape.reason!, message: `"${key}" of ${object.type}/${object.id} cannot be typed into (${shape.reason!}).` };
   }
@@ -152,8 +143,8 @@ export function parseCatalogEdit(object: CatalogObject, key: string, text: strin
 /** #822's no-op rule: the cell's parse equals the parse of the cell written for the stored value. */
 function unchanged(object: CatalogObject, key: string, value: unknown): boolean {
   const stored = parseCatalogEdit(object, key, formatCatalogCell(object, key));
-  const before = 'value' in stored ? stored.value : undefined;
-  return JSON.stringify(before ?? null) === JSON.stringify(value ?? null);
+  // A stored form the parser refuses (a repeated id) equals only its own text, taken care of before.
+  return 'value' in stored && JSON.stringify(stored.value) === JSON.stringify(value);
 }
 
 /**
@@ -186,7 +177,9 @@ export function applyCatalogEdits(document: ProjectDocument, edits: readonly Cat
     const object = objects.get(key);
     if (object === undefined) return refuse(index, 'unknown-id', new CatalogError({ reason: 'no-object', id: edit.id, type: edit.type }).message);
     if (!isEditableCatalogObject(object)) return refuse(index, 'read-only', new CatalogError({ reason: 'read-only', type: object.type, id: object.id }).message);
-    const parsed = parseCatalogEdit(object, edit.key, edit.text);
+    // The text the cell already shows changes nothing, whatever the stored form is (RM-03 § 10).
+    const shown = edit.text === formatCatalogCell(object, edit.key) && catalogColumns(object).some((c) => c.key === edit.key && c.editable);
+    const parsed = shown ? { value: undefined } : parseCatalogEdit(object, edit.key, edit.text);
     if ('reason' in parsed) return refuse(index, parsed.reason, parsed.message, 'token' in parsed ? parsed.token : undefined);
     let row = rows.get(key);
     if (row === undefined) {
@@ -198,7 +191,7 @@ export function applyCatalogEdits(document: ProjectDocument, edits: readonly Cat
     const field = tableColumns(object.type).find((c) => c.key === edit.key)!.field;
     columnFields.set(edit.key, field);
     row.cells.push({ index, key: edit.key });
-    if (unchanged(object, edit.key, parsed.value)) row.changes.delete(field);
+    if (shown || unchanged(object, edit.key, parsed.value)) row.changes.delete(field);
     else row.changes.set(field, parsed.value);
   });
 

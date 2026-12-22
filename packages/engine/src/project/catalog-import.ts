@@ -37,10 +37,10 @@ import {
   type CatalogFields,
   type CatalogProblem,
 } from './catalog-ops.js';
-import { CATALOG_TABLE_COLUMNS, catalogTable, type TableColumn, isTableCatalogType, type TableCatalogType } from './catalog-table.js';
+import { CATALOG_TABLE_COLUMNS, CATALOG_TABLE_TYPES, isTableCatalogType, MAX_CELL, tableCell, tableOf, type TableColumn, type TableCatalogType } from './catalog-table.js';
 import type { ProjectDocument } from './types.js';
 import { withCatalog } from './upgrade.js';
-import { catalogKey, REFERENCE_FIELDS } from './usage.js';
+import { catalogKey } from './usage.js';
 
 /** Why a row is refused (RM-03 § 10, § 12): all of them `LILA-CATALOG`, except `revision` (`LILA-REVISION`). */
 export type CatalogImportReason = 'cell-type' | 'unknown-id' | 'no-reference' | 'duplicate-reference' | 'invalid' | 'read-only' | 'revision' | 'parent-cycle';
@@ -185,6 +185,10 @@ function refusalOf(row: PlannedRow, problem: CatalogProblem, message: string): R
       return { sheet: row.sheet, row: row.row, column: problem.field, reason: 'no-reference', message };
     case 'duplicate-reference':
       return { sheet: row.sheet, row: row.row, column: problem.field, reason: 'duplicate-reference', message };
+    case 'scale-in-use': {
+      const column = row.fields.find((f) => f === 'likelihoodLevels' || f === 'impactLevels');
+      return { sheet: row.sheet, row: row.row, ...at(column), reason: 'invalid', message };
+    }
     case 'no-object':
       return { sheet: row.sheet, row: row.row, column: 'id', reason: 'unknown-id', message };
     case 'unknown-field':
@@ -193,12 +197,16 @@ function refusalOf(row: PlannedRow, problem: CatalogProblem, message: string): R
     case 'invalid': {
       // `catalogObjectProblem` names the field first: `"url" must be an http or https URL.`
       const field = /^"([A-Za-z]+)"/.exec(problem.detail)?.[1];
-      return { sheet: row.sheet, row: row.row, ...at(field !== undefined && row.fields.includes(field) ? field : field === 'name' ? 'name' : undefined), reason: 'invalid', message };
+      // An incomplete assessment names the cell that is missing, which the row may not change.
+      const named = field !== undefined && (row.fields.includes(field) || field === 'name' || (row.type === 'risk' && /^(scaleRef|(inherent|residual)(Likelihood|Impact))$/.test(field)));
+      return { sheet: row.sheet, row: row.row, ...at(named ? field : undefined), reason: 'invalid', message };
     }
     default:
       return { sheet: row.sheet, row: row.row, reason: 'invalid', message };
   }
 }
+
+const LEVEL_FIELDS = ['inherentLikelihood', 'inherentImpact', 'residualLikelihood', 'residualImpact'] as const;
 
 /** The steps `runBatch` may climb looking for new cycles after its first look (see `climb`). */
 const CYCLE_CLIMB_BUDGET = 3_000_000;
@@ -279,8 +287,6 @@ function runBatch(document: ProjectDocument, rows: readonly PlannedRow[]): { doc
       const after = editedCatalogObject(current, row.baseRevision, row.changes);
       if (after === null) continue;
       assertPoolLinkProcesses(document, after, current);
-      const shrunk = scaleInUseProblem(catalog, current, after);
-      if (shrunk !== null) throw new CatalogError(shrunk);
       updated.add(key);
       staged.push({ index, before: current, after, added: addedReferences(after, current) });
     } catch (error) {
@@ -302,13 +308,117 @@ function runBatch(document: ProjectDocument, rows: readonly PlannedRow[]): { doc
     else list.push(value);
   };
   for (const o of result.values()) listed(typesOf, o.id, o.type);
-  const dependents = new Map<string, Staged[]>();
-  for (const s of staged) for (const a of s.added) listed(dependents, a.id, s);
+  /**
+   * The checks of an assessment (RM-03 § 6.3) and of a scale that changes its number of levels
+   * (§ 6.2), against the catalog the batch leaves. The rule, in order:
+   *
+   * 1. What is wrong whatever the scale is (half a pair, values without `scaleRef`) is refused.
+   * 2. A scale keeps its levels only for a value **already stored** above the new number that no
+   *    row of the batch can bring within it or move away. A new value above the new number is its
+   *    own row's fault and never holds the scale.
+   * 3. Every row is then judged against the scales as they end up.
+   *
+   * A scale is decided after the scales its holders move to; a refused one is never taken back, so
+   * only scales of one batch that pass risks among themselves in a circle can be refused where
+   * another order would not.
+   * Each risk, row and scale is looked at a bounded number of times.
+   */
+  function checkAssessments(): void {
+    const refuseRow = (s: Staged, problem: CatalogProblem): void => {
+      outcomes[s.index] = refusalOf(rows[s.index]!, problem, new CatalogError(problem).message);
+      drop([s]);
+    };
+    const rowOfRisk = new Map<string, Staged>();
+    const rowsOnto = new Map<unknown, Staged[]>();
+    for (const s of [...live]) {
+      if (s.after.type !== 'risk') continue;
+      const problem = assessmentProblem([], s.before, s.after);
+      if (problem !== null) refuseRow(s, problem);
+      else {
+        rowOfRisk.set(s.after.id, s);
+        listed(rowsOnto, s.after['scaleRef'], s);
+      }
+    }
+    const grids = new Map<CatalogObject, readonly [number, number] | null>();
+    /** Why the row cannot be written with the scales as they are now; `null` when it can. */
+    const rowProblem = (s: Staged): CatalogProblem | null => {
+      const scale = result.get(`risk-scale/${String(s.after['scaleRef'])}`);
+      const problem = assessmentProblem(scale === undefined ? [] : [scale], s.before, s.after, grids);
+      if (problem !== null || scale !== undefined) return problem;
+      // As `assessRisk`: no level is given on a scale the repository does not have.
+      const level = LEVEL_FIELDS.some((field) => s.after[field] !== undefined && s.after[field] !== s.before?.[field]);
+      return level ? { reason: 'no-reference', field: 'scaleRef', type: 'risk-scale', id: String(s.after['scaleRef']) } : null;
+    };
+
+    const resized = new Map<unknown, Staged>();
+    for (const s of live) if (s.before !== undefined && s.after.type === 'risk-scale') resized.set(s.after.id, s);
+    /** By resized scale: its stored risks above a new number of levels, which may hold it. */
+    const above = new Map<unknown, CatalogObject[]>();
+    for (const o of catalog) {
+      const scale = o.type === 'risk' ? resized.get(o['scaleRef']) : undefined;
+      if (scale !== undefined && scaleInUseProblem([o], scale.before!, scale.after) !== null) listed(above, scale.after.id, o);
+    }
+    /** `true` when the stored risk `o` still has a value above `scale`'s new number of levels after the batch. */
+    const holds = (scale: Staged, o: CatalogObject): boolean => {
+      const row = rowOfRisk.get(o.id);
+      return scaleInUseProblem([row === undefined || rowProblem(row) !== null ? o : row.after], scale.before!, scale.after) !== null;
+    };
+
+    // A scale comes after those its holders move to (a walk of its own, not recursion).
+    const order: Staged[] = [];
+    const seen = new Set<Staged>();
+    const next = (scale: Staged): Staged[] =>
+      (above.get(scale.after.id) ?? []).flatMap((o) => resized.get(rowOfRisk.get(o.id)?.after['scaleRef']) ?? []);
+    for (const root of resized.values()) {
+      if (seen.has(root)) continue;
+      seen.add(root);
+      const stack = [{ scale: root, to: next(root), at: 0 }];
+      while (stack.length > 0) {
+        const top = stack[stack.length - 1]!;
+        const child = top.to[top.at++];
+        if (child === undefined) order.push(stack.pop()!.scale);
+        else if (!seen.has(child)) {
+          seen.add(child);
+          stack.push({ scale: child, to: next(child), at: 0 });
+        }
+      }
+    }
+
+    const refused: Staged[] = [];
+    const refuseScale = (scale: Staged, holders: readonly CatalogObject[]): void => {
+      refuseRow(scale, scaleInUseProblem(holders, scale.before!, scale.after)!);
+      refused.push(scale);
+    };
+    for (const scale of order) {
+      if (!live.has(scale)) continue;
+      const holders = (above.get(scale.after.id) ?? []).filter((o) => holds(scale, o));
+      if (holders.length > 0) refuseScale(scale, holders);
+      // A scale that stays as it was may not take a row that used its new levels; the risk of that
+      // row stays where it is stored, and may hold that scale in turn.
+      for (let back = refused.pop(); back !== undefined; back = refused.pop()) {
+        for (const row of rowsOnto.get(back.after.id) ?? []) {
+          const from = row.before === undefined ? undefined : resized.get(row.before['scaleRef']);
+          if (from === undefined || !live.has(from) || rowProblem(row) === null) continue;
+          if (scaleInUseProblem([row.before!], from.before!, from.after) !== null) refuseScale(from, [row.before!]);
+        }
+      }
+    }
+    for (const s of rowOfRisk.values()) {
+      const problem = rowProblem(s);
+      if (problem !== null) refuseRow(s, problem);
+    }
+  }
+
+  /** By `<type>/<id>`: the rows that add a reference to it, with that reference. */
+  const dependents = new Map<string, [Staged, Staged['added'][number]][]>();
+  for (const s of staged) for (const a of s.added) listed(dependents, catalogKey(a), [s, a]);
   const live = new Set(staged);
-  const lacking = (s: Staged): Staged['added'][number] | undefined => s.added.find((a) => !result.has(`${a.type}/${a.id}`));
-  /** Takes the refused rows out of `result`; the rows to look at again are those pointing at a create that left. */
-  const drop = (refused: readonly Staged[]): Set<Staged> => {
-    const again = new Set<Staged>();
+  /**
+   * Takes the refused rows out of `result`; returns the rows that pointed at a create that left,
+   * each with the reference it now lacks (never searched again: a long list is read once).
+   */
+  const drop = (refused: Iterable<Staged>): Map<Staged, Staged['added'][number]> => {
+    const again = new Map<Staged, Staged['added'][number]>();
     for (const s of refused) {
       live.delete(s);
       if (s.before !== undefined) {
@@ -317,7 +427,7 @@ function runBatch(document: ProjectDocument, rows: readonly PlannedRow[]): { doc
         if (s.before.type === 'unit') reverted.push(s.before.id);
       } else {
         result.delete(catalogKey(s.after));
-        for (const d of dependents.get(s.after.id) ?? []) again.add(d);
+        for (const [d, a] of dependents.get(catalogKey(s.after)) ?? []) again.set(d, a);
       }
     }
     return again;
@@ -373,23 +483,20 @@ function runBatch(document: ProjectDocument, rows: readonly PlannedRow[]): { doc
     const parent = s.after.type === 'unit' ? s.after['parentRef'] : undefined;
     return typeof parent === 'string' && parent !== s.before?.['parentRef'] ? [[s.after.id, s] as const] : [];
   }));
-  let candidates: Iterable<Staged> = staged;
-  const grids = new Map<CatalogObject, readonly [number, number] | null>();
-  /** `assessmentProblem` with the scale of the risk as the batch would leave it. */
-  const assessed = (s: Staged): CatalogProblem | null => {
-    const scale = result.get(`risk-scale/${String(s.after['scaleRef'])}`);
-    return assessmentProblem(scale === undefined ? [] : [scale], s.before, s.after, grids);
-  };
+  let candidates = new Map<Staged, Staged['added'][number]>();
+  for (const s of staged) {
+    const lacking = s.added.find((a) => !result.has(catalogKey(a)));
+    if (lacking !== undefined) candidates.set(s, lacking);
+  }
   for (;;) {
-    const missing = [...candidates].filter((s) => live.has(s) && lacking(s) !== undefined);
-    for (const s of missing) {
-      const a = lacking(s)!;
+    const missing = [...candidates].filter(([s]) => live.has(s));
+    for (const [s, a] of missing) {
       const holders = (typesOf.get(a.id) ?? []).flatMap((type) => result.get(`${type}/${a.id}`) ?? []);
       const problem = referenceProblem(holders, a.type, a.field, a.id)!;
       outcomes[s.index] = refusalOf(rows[s.index]!, problem, new CatalogError(problem).message);
     }
     if (missing.length > 0) {
-      candidates = drop(missing);
+      candidates = drop(missing.map(([row]) => row));
       continue;
     }
     // A new parent may not be the unit itself or one under it (#746), in the catalog as it would
@@ -416,18 +523,12 @@ function runBatch(document: ProjectDocument, rows: readonly PlannedRow[]): { doc
       candidates = drop(cycles);
       continue;
     }
-    // Last, when nothing else is left to refuse: every row still standing, against the batch as it
-    // ends up, whatever was refused on the way. No row points at a risk, so this settles at once.
-    const refused: Staged[] = [];
-    for (const s of live) {
-      const problem = assessed(s);
-      if (problem === null) continue;
-      refused.push(s);
-      outcomes[s.index] = refusalOf(rows[s.index]!, problem, new CatalogError(problem).message);
-    }
-    if (refused.length === 0) break;
-    candidates = drop(refused);
+    break;
   }
+  // Last, when nothing else is left to refuse: the assessments and the scales, against the batch as
+  // it ends up. No row points at a risk, and only updates of a scale fall here, so no reference or
+  // cycle check has to run again.
+  checkAssessments();
   staged = staged.filter((s) => live.has(s));
 
   if (staged.length === 0) return { document, change: changeOf(document, document, {}), outcomes };
@@ -452,7 +553,9 @@ function runBatch(document: ProjectDocument, rows: readonly PlannedRow[]): { doc
  * **adds** are checked against the resulting catalog (RM-03 § 8.2), so a row may reference an object
  * another row creates. A reference to nothing, or to another type, refuses its row (`no-reference`),
  * and refusing it re-checks the rows that referenced it, to a fixed point; a new `parentRef` that
- * would close a cycle refuses its row (`parent-cycle`). The other rows still apply (#822 default).
+ * would close a cycle refuses its row (`parent-cycle`). Assessments and scales that change their
+ * number of levels are checked last, against the catalog as the batch leaves it (RM-03 § 6). The
+ * other rows still apply (#822 default).
  * `nothing` rows are skipped. Returns the input document and an empty change when nothing applies.
  */
 export function applyCatalogBatch(document: ProjectDocument, rows: readonly CatalogBatchRow[]): CatalogBatchResult {
@@ -497,7 +600,7 @@ export function planCatalogImport(document: ProjectDocument, sheets: readonly Re
   if (format === 'csv') {
     for (const sheet of sheets) {
       if (isTableCatalogType(options.type)) tables.push({ sheet, type: options.type });
-      else refused.push({ sheet: sheet.name, row: 1, reason: 'invalid', message: 'a CSV file is one table: give its catalog type (role, unit, system, document).' });
+      else refused.push({ sheet: sheet.name, row: 1, reason: 'invalid', message: `a CSV file is one table: give its catalog type (${CATALOG_TABLE_TYPES.join(', ')}).` });
     }
   } else {
     const read = new Set<string>();
@@ -528,7 +631,8 @@ export function planCatalogImport(document: ProjectDocument, sheets: readonly Re
       refused.push({ sheet: sheet.name, row: 1, column: missing, reason: 'invalid', message: `the sheet has no "${missing}" column.` });
       continue;
     }
-    const table = catalogTable(document, type);
+    // `tableOf`, not `catalogTable`: the report on what an export would lose is not wanted here.
+    const table = tableOf(document, type, CATALOG_TABLE_COLUMNS[type]);
     const exported = new Map(table.rows.map((cells) => [String(cells[0]), cells]));
     const exportedAt = new Map(table.columns.map((key, index) => [key, index]));
     const marked = (list: readonly { row: number; column: number }[] | undefined): Set<string> => new Set((list ?? []).map((c) => `${c.row}:${c.column}`));
@@ -596,6 +700,10 @@ export function planCatalogImport(document: ProjectDocument, sheets: readonly Re
           extra.push({ column: c, cell });
           continue;
         }
+        const written = current === undefined ? null : exportedCell(format, stored?.[exportedAt.get(c.key)!] ?? null);
+        // The very cell the export writes changes nothing, even one the parser would refuse (a
+        // repeated id, a value of a read-only object).
+        if (current !== undefined && !dates.has(`${row}:${at.get(c.key)}`) && same(written, cell === '' ? null : cell)) continue;
         const parsed = parse(c, cell);
         if ('reason' in parsed) {
           refuse(parsed.reason, parsed.message, c.key);
@@ -611,7 +719,7 @@ export function planCatalogImport(document: ProjectDocument, sheets: readonly Re
           if (parsed.value !== undefined) changes.set(c.field, parsed.value);
           continue;
         }
-        const before = parseCatalogCell(c.kind, exportedCell(format, stored?.[exportedAt.get(c.key)!] ?? null), { format, key: c.key });
+        const before = parseCatalogCell(c.kind, written, { format, key: c.key });
         if ('value' in before && same(before.value, parsed.value)) continue;
         changes.set(c.field, parsed.value === undefined ? null : parsed.value);
       }
@@ -655,19 +763,18 @@ export function planCatalogImport(document: ProjectDocument, sheets: readonly Re
   for (const c of candidates) {
     const current = c.id === undefined ? undefined : byKey.get(`${c.type}/${c.id}`);
     for (const { column, cell } of c.extra) {
-      let expected: CellValue = null;
-      if (column.kind === 'companion') {
-        const value = c.fields.includes(column.field) ? (c.changes as Record<string, unknown>)[column.field] : current !== undefined && Object.hasOwn(current, column.field) ? current[column.field] : undefined;
-        const target = REFERENCE_FIELDS[c.type]?.[column.field]?.type;
-        if (typeof value === 'string') expected = (target === undefined ? undefined : names.get(`${target}/${value}`)) ?? `[${value}]`;
-      } else if (current !== undefined) {
-        const attachment = Object.hasOwn(current, column.field) ? current[column.field] : undefined;
-        const part = column.kind === 'attachmentName' ? 'name' : 'size';
-        if (typeof attachment === 'object' && attachment !== null && Object.hasOwn(attachment, part)) {
-          const value = (attachment as Record<string, unknown>)[part];
-          expected = typeof value === 'string' || typeof value === 'number' ? value : value === undefined || value === null ? null : JSON.stringify(value);
-        }
+      const changed = column.kind === 'companion' && c.fields.includes(column.field);
+      const value = changed
+        ? (c.changes as Record<string, unknown>)[column.field]
+        : current !== undefined && Object.hasOwn(current, column.field) ? current[column.field] : undefined;
+      const expected = tableCell(c.type, column, value, (type, id) => names.get(`${type}/${id}`) ?? `[${id}]`);
+      // A name cell no spreadsheet holds: told apart by its length, never built whole to compare.
+      if (typeof expected === 'string' && expected.length > MAX_CELL && !(typeof cell === 'string' && cell.length >= expected.length)) {
+        companionEdits.push({ sheet: c.sheet, row: c.row, column: column.key });
+        continue;
       }
+      // The very cell the export writes: nothing to parse.
+      if (typeof expected === 'string' && cell === expected) continue;
       const kind = column.kind === 'attachmentSize' ? 'attachmentSize' : 'text';
       const got = parseCatalogCell(kind, cell, { format });
       const want = parseCatalogCell(kind, exportedCell(format, expected), { format });

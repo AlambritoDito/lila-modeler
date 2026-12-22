@@ -615,9 +615,9 @@ and the element table of the processes — the MCP tools `export_catalog_sheet` 
 `import_catalog_sheet` ([`docs/MCP.md`](MCP.md#the-catalog)) over the same engine functions:
 
 - `lila catalog export <project.lila> --out <file.xlsx|file.csv>` writes the catalog: a workbook
-  with one sheet per type (`role`, `unit`, `system`, `document`), or only `--type t`; a `.csv` is
+  with one sheet per type (`role`, `unit`, `system`, `document`, `position`, `person`, `risk-scale`, `risk`, `control`), or only `--type t`; a `.csv` is
   one type, so it needs `--type`. It prints the file and the report: `unknown types: 0`, or, when objects are left out,
-  `types without a sheet` (positions, persons, risk scales, risks, controls and types this build does not know, not exported), `excluded files` (catalog files that could not be
+  `types without a sheet` (types this build does not know, not exported), `excluded files` (catalog files that could not be
   read: a count of files), each cell that lost characters a workbook cannot hold (`lossy cell:
   <type>/<id> <column>`) and each row left out for a cell over 32,767 characters. It never writes
   the `.lila`. An existing file is not replaced without `--force`, and the `.lila` never is.
@@ -683,6 +683,45 @@ update role/role-h8ad7t0r3x5q unitRef
 roles row 3 column unitRef: no-reference: the unitRef reference "unit-h0n0n3x1st00" matches no unit object in the catalog.
 Applied 1 row to /…/hotel.lila, 1 refused.
 ```
+
+## `risk` (#777)
+
+Read-only views of the risks and controls of a `.lila` ([`docs/CATALOG_TYPES.md`](CATALOG_TYPES.md)
+§ 6.5 and § 11), the same answers as the app and as the MCP tools `get_risk_heatmap`,
+`get_risk_control_matrix` and `get_process_risks`. No command writes the `.lila`. Every one takes
+`--locale en|es`; `--json` prints what its tool returns, with `names` (id → catalog name). A project
+folder is refused, as by `lila export doc`.
+
+- `lila risk heatmap <project.lila> [--scale id] [--basis inherent|residual] [--json|--csv]`: the
+  grid of one scale (likelihood rows highest first, risk names in the cells, `·` when empty), then
+  the risks not assessed, not placeable and on a scale that is not in the catalog. `--basis` is
+  `inherent` by default. `--scale` is implicit when the catalog has one scale; with several it is
+  required (the refusal names them); with none there is no grid (`"scale": null`) and the lists
+  still hold the risks.
+- `lila risk matrix <project.lila> [--json|--csv]`: per risk its controls, the risks without
+  controls, the controls without risks, the control ids that match no control, and the elements
+  with a risk and no control on that same element (`coverage` in `--json`). Past 1,000,000 cells the
+  matrix is not evaluated: the text and `note` say so, `truncated` is `true`, the lists are whole,
+  and `--csv` is refused.
+- `lila risk register <project.lila> [--process slug] [--json]`: without `--process`, every risk
+  (owner, controls, both assessments, date and processes; `columns` and `rows` in `--json`). With
+  it, the risks and controls of the process and of each of its elements. An element without an id
+  is not listed.
+- `lila risk register <project.lila> --xlsx book.xlsx [--force]` writes the register workbook of the
+  whole project (the sheets `risk`, `control`, `risk-scale` and a summary), atomically. An existing
+  file is not replaced without `--force`, and the `.lila` never is. It takes neither `--process` nor
+  `--json`.
+
+A summary value over 32,767 characters is replaced by a note, as in the workbook, and an output that
+would repeat names past 50,000,000 characters is refused.
+
+A project without a catalog (version 1 or 2) answers with empty results, says so, and exits `0`. A
+refusal (unknown or ambiguous scale, unknown process, a basis that is not one) exits `1`.
+
+```bash
+npx lila risk matrix examples/pedido.lila
+```
+Exit code: `0`.
 
 ## `mcp`
 
