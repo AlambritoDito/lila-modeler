@@ -337,7 +337,8 @@ function writeBands(base: CatalogObject, out: Record<string, unknown>): void {
   if (value.length === before.length) {
     value.forEach((band, at) => {
       const old = before[at];
-      if (!matched.has(band) && isBand(old) && free.has(old)) matched.set(band, old);
+      // A band with nothing to keep stays as the writer sends it, key order included.
+      if (!matched.has(band) && isBand(old) && free.has(old) && Object.keys(old).some((member) => member !== 'name' && member !== 'from')) matched.set(band, old);
     });
   }
   out['bands'] = value.map((band) => {
