@@ -1,7 +1,9 @@
 import type { SaveOutcome } from '../../desktop/src/bridge.js';
 // @vitest-environment jsdom
 import { hotelOrgRepository } from './catalogOrg.fixture';
+import { Blob as NodeBlob } from 'node:buffer';
 import { readFileSync } from 'node:fs';
+import { readWorkbook } from '../../../packages/engine/src/xlsx-read.js';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { act, StrictMode, useEffect } from 'react';
@@ -8752,4 +8754,79 @@ it('a map row of the summary opens that map at its node; a loose diagram has the
   await abrirConTeclado();
   await escribir(T.resumenRepositorio.abrir);
   expect(opciones()).toEqual([]);
+});
+
+// ---------- a card never shows nor exports what was renamed or deleted under it (QA of #1010) ----------
+
+/** The workbook the next export downloads, as the text of its cells. */
+async function libroExportado(dialogo: HTMLDialogElement): Promise<string> {
+  // jsdom's Blob cannot be read back; Node's can.
+  const anterior = globalThis.Blob;
+  vi.stubGlobal('Blob', NodeBlob);
+  mocks.descargar.mockClear();
+  const boton = botonDe(dialogo, T.fichaProceso.exportarXlsx);
+  await vi.waitFor(() => { expect(boton.disabled).toBe(false); });
+  await act(async () => { boton.click(); });
+  vi.stubGlobal('Blob', anterior);
+  const blob = mocks.descargar.mock.calls.at(-1)![0] as Blob;
+  return JSON.stringify(readWorkbook(new Uint8Array(await blob.arrayBuffer())));
+}
+
+it('the process card reads again after a rename under it, on screen and in the XLSX (QA of #1010)', async () => {
+  lienzoQueRecuerda();
+  await abrirRepositorio(await insightsHotelRepository());
+  await asentarReparse();
+  await abrirFichaDe();
+  const roles = () => ficha()!.querySelector('[data-seccion="roles"]')!;
+  await activar(botonDe(roles(), 'Receptionist'));
+  await fichaObjetoLista('Receptionist');
+  await activar(botonDe(fichaObjeto()!, T.fichaObjeto.editar));
+  await renombrarEnCatalogo('Night boss');
+  await escapeEnCatalogo();
+  await fichaObjetoLista('Night boss');
+  await escapar(fichaObjeto()!);
+  await vi.waitFor(() => { expect(botonDe(roles(), 'Night boss')).toBeDefined(); });
+  expect(roles().textContent).not.toContain('Receptionist');
+  expect(ficha()!.contains(document.activeElement)).toBe(true);
+  const libro = await libroExportado(ficha()!);
+  expect(libro).toContain('Night boss');
+  expect(libro).not.toContain('"Receptionist"');
+});
+
+it('a chain of object cards reads again after a rename and a delete under it; the focus stays inside (QA of #1010)', async () => {
+  lienzoQueRecuerda();
+  await abrirRepositorio(await insightsHotelRepository());
+  await asentarReparse();
+  await abrirConTeclado();
+  await escribir(T.fichaObjeto.comando('Receptionist'));
+  await teclaPaleta('Enter');
+  await fichaObjetoLista('Receptionist');
+  const referencias = () => fichaObjeto()!.querySelector('[data-seccion="references"]')!;
+  const unidad = referencias().querySelector<HTMLButtonElement>('button')!.textContent!;
+  await activar(botonDe(referencias(), unidad));
+  await fichaObjetoLista(unidad);
+  await activar(botonDe(fichaObjeto()!, T.fichaObjeto.editar));
+  await renombrarEnCatalogo('West wing');
+  await escapeEnCatalogo();
+  await fichaObjetoLista('West wing');
+  await activar(botonDe(fichaObjeto()!, T.fichaObjeto.volver));
+  await fichaObjetoLista('Receptionist');
+  await vi.waitFor(() => { expect(botonDe(referencias(), 'West wing')).toBeDefined(); });
+  const libro = await libroExportado(fichaObjeto()!);
+  expect(libro).toContain('West wing');
+  expect(libro).not.toContain(`"${unidad}"`);
+
+  // Deleted under the card: the buttons go off and the focus stays in the dialog.
+  await escapar(fichaObjeto()!);
+  await abrirConTeclado();
+  await escribir(T.fichaObjeto.comando('Fax gateway'));
+  await teclaPaleta('Enter');
+  await fichaObjetoLista('Fax gateway');
+  await activar(botonDe(fichaObjeto()!, T.fichaObjeto.editar));
+  await act(async () => { botonDe(panelCatalogo()!, T.catalogo.panel.borrar).click(); });
+  await vi.waitFor(() => { expect(panelCatalogo()!.textContent).not.toContain('Fax gateway'); });
+  await escapeEnCatalogo();
+  await vi.waitFor(() => { expect(fichaObjeto()!.textContent).toContain(T.fichaObjeto.noEsta); });
+  expect(botonDe(fichaObjeto()!, T.fichaObjeto.editar).disabled).toBe(true);
+  expect(document.activeElement).toBe(fichaObjeto()!.querySelector('h2'));
 });
