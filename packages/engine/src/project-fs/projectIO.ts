@@ -83,6 +83,7 @@ import type { CatalogObject, UnloadedCatalogFile, LilaPreserved, MapDocument, Me
 import type { ProjectDocument, ProjectProblem, ScenarioDocument, StoredRun } from '../project/index.js';
 import { assertNotSkipped, assertSafeEntryName, excludedMeasurementEntry } from '../project/lila.js';
 import { decodeBpmnBytes, type DecodedBpmn } from '../bpmn/decode.js';
+import { JsonBoundsError, localizedReason, parseProjectJson } from '../project/json-bounds.js';
 import { isLilaPath, isMiscasedModelFile, isSymlink } from './paths.js';
 import { readFile, textOf } from './read-file.js';
 
@@ -293,7 +294,7 @@ async function readManifest(dir: string, problems: ProjectProblem[]): Promise<Ma
     throw error;
   }
   try {
-    const parsed: unknown = JSON.parse(raw);
+    const parsed = parseProjectJson(raw);
     if (!isPlainObject(parsed)) {
       throw new Error('el JSON raíz no es un objeto.');
     }
@@ -353,7 +354,7 @@ async function readScenarios(
       }
       const raw = await readFile(filePath, 'utf8');
       await rememberSnapshot(filePath);
-      const parsed: unknown = JSON.parse(raw);
+      const parsed = parseProjectJson(raw);
       if (!isPlainObject(parsed)) {
         throw new Error('el contenido no es un objeto JSON.');
       }
@@ -398,7 +399,7 @@ async function readRuns(dir: string, problems: ProjectProblem[]): Promise<Stored
         throw new Error('es un symlink; se excluye por seguridad (no se sigue fuera de la carpeta autorizada).');
       }
       const raw = await readFile(join(runsDir, name), 'utf8');
-      const parsed: unknown = JSON.parse(raw);
+      const parsed = parseProjectJson(raw);
       if (
         !isPlainObject(parsed) ||
         typeof parsed.id !== 'string' ||
@@ -914,8 +915,10 @@ async function readRepositoryManifestOf(dir: string): Promise<Record<string, unk
   if (await isSymlink(target)) return null;
   let parsed: unknown;
   try {
-    parsed = JSON.parse(await readFile(target, 'utf8'));
-  } catch {
+    parsed = parseProjectJson(await readFile(target, 'utf8'));
+  } catch (error) {
+    // Not rebuilt like a broken one: a save would write over what it holds (#1080).
+    if (error instanceof JsonBoundsError) throw new ProjectIOError('E-MANIFEST', `"${MANIFEST_FILE}": ${localizedReason(error.message, 'es')}`);
     return null;
   }
   if (!isPlainObject(parsed) || typeof parsed.version !== 'number' || parsed.version === 1) return null;
@@ -1783,9 +1786,13 @@ async function assertFolderNotOccupied(dir: string, documentId: string): Promise
   let manifestId: string | null = null;
   try {
     const raw = await readFile(join(dir, MANIFEST_FILE), 'utf8');
-    const parsed: unknown = JSON.parse(raw);
+    const parsed = parseProjectJson(raw);
     if (isPlainObject(parsed) && typeof parsed.id === 'string') manifestId = parsed.id;
   } catch (error) {
+    // Another project's, for all that can be told: never written over (#1080).
+    if (error instanceof JsonBoundsError) {
+      throw new ProjectIOError('E-CARPETA-OCUPADA', `La carpeta ya contiene "${MANIFEST_FILE}": ${localizedReason(error.message, 'es')}`);
+    }
     if (!isNotFound(error)) {
       // Manifiesto ilegible (no JSON, permisos, etc.): no se puede determinar el dueño: se sigue
       // como si no existiera en vez de bloquear con un falso positivo.
@@ -2453,7 +2460,7 @@ async function assertKnownManifestVersion(dir: string): Promise<void> {
   if (await isSymlink(target)) return;
   let parsed: unknown;
   try {
-    parsed = JSON.parse(await readFile(target, 'utf8'));
+    parsed = parseProjectJson(await readFile(target, 'utf8'));
   } catch {
     return;
   }

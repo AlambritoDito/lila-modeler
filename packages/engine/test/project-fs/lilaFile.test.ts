@@ -518,6 +518,10 @@ describe('a .lila of a version this build cannot read is never replaced (#1056)'
     ['a manifest that does not match its CRC-32', patch(newer(), '"version":4', '"version":5')],
     ['a manifest that is not JSON', zip({ 'lila-project.json': strToU8('{'), 'model.bpmn': strToU8(XML) })],
     ['a version that is not a number', newer('4')],
+    [
+      'a manifest over the JSON bounds (#1080), which is not parsed',
+      zipSync({ 'lila-project.json': strToU8(`{"version":4,"x":[${'1,'.repeat(2_100_000)}1]}`) }),
+    ],
   ];
   it.each(unreadable)('%s: «Save as» replaces it, as before', async (_name, bytes) => {
     const file = join(await carpeta(), 'old.lila');
