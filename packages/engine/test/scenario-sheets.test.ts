@@ -295,7 +295,7 @@ describe('(c) rows that match nothing, and ambiguous names', () => {
 });
 
 describe('ids from the file never reach Object.prototype', () => {
-  test('__proto__, constructor and prototype are row errors; inherited names match nothing', () => {
+  test('__proto__ is a row error; other inherited names are ids like any other (#802)', () => {
     const plan = planScenarioImport(
       [
         ...csv('Elements.csv', 'id;fixedCost;calendar\n__proto__;7;\ntoString;7;\nconstructor;7;\nTask_Preparar;1;constructor\n'),
@@ -310,14 +310,13 @@ describe('ids from the file never reach Object.prototype', () => {
     const probe = {} as Record<string, unknown>;
     for (const key of ['fixedCost', 'capacity', 'costPerHour', 'intervals', 'resources']) expect(probe[key], key).toBeUndefined();
     expect(Object.getOwnPropertyNames(Object.prototype).sort()).not.toContain('fixedCost');
-    expect(plan.changes).toEqual([]);
+    expect(plan.changes.map((change) => [change.sheet, change.row, change.target])).toEqual([['Resources', 3, 'prototype']]);
     expect(plan.issues.map((issue) => [issue.sheet, issue.row, issue.kind])).toEqual([
       ['Calendars', 2, 'error'],
       ['Resources', 2, 'error'],
-      ['Resources', 3, 'error'],
       ['Elements', 2, 'error'],
       ['Elements', 3, 'unmatched'],
-      ['Elements', 4, 'error'],
+      ['Elements', 4, 'unmatched'],
       ['Elements', 5, 'error'],
       ['Arrivals', 2, 'unmatched'],
       ['Assignments', 2, 'unmatched'],

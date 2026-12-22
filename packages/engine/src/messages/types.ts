@@ -611,6 +611,8 @@ export interface CliMessages {
   extendsCycle: (chain: string) => string;
   scenarioNotObject: (file: string) => string;
   extendsNotPath: (file: string) => string;
+  /** `__proto__` as a calendar, pool or element key (#802). */
+  scenarioReservedId: (path: string) => string;
   patchRoot: () => string;
   patchBadPointer: (pointer: string) => string;
   patchForbiddenSegment: (key: string, pointer: string) => string;
