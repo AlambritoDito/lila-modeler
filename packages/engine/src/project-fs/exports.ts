@@ -40,6 +40,7 @@ import { formatVersionOf, isCurrentRun, lastSavedRun, type StoredRun } from '../
 import { parseScenario, resolveExtends, schemaIssueLines, type ResolvedScenario } from '../scenario.js';
 import { percentilesSheet, resourceNamesOf, scenarioSheets } from '../xlsx-report.js';
 import { workbook } from '../xlsx.js';
+import { lilaEncodingWarning, readBpmnFile } from './bpmn-file.js';
 import { findLilaScenario, lilaScenarioPath, lilaScenarioReader, openExportSource, openLilaProcess, type LilaProcess } from './input.js';
 import { isLilaPath } from './paths.js';
 
@@ -103,14 +104,16 @@ async function diagramSvg(xml: string, options: { readonly tint?: Record<string,
  */
 export async function exportDiagram(
   source: ExportSource & RunSelection & { readonly overlay?: DiagramOverlay | undefined },
-): Promise<{ svg: string; file: string; process?: string; run?: ExportedRun }> {
+): Promise<{ svg: string; file: string; process?: string; run?: ExportedRun; encodingWarning?: string }> {
   const locale = source.locale ?? 'en';
   const C = messages(locale).cli;
   if (source.overlay !== undefined && !DIAGRAM_OVERLAYS.includes(source.overlay)) throw new Error(C.exportInvalidOverlay(String(source.overlay)));
   if (source.overlay === undefined && (source.run !== undefined || source.scenario !== undefined)) throw new Error(C.exportRunNeedsOverlay());
   if (isLilaPath(source.file)) {
     const lila = await openLilaProcess(source.file, { process: source.process, locale });
-    if (source.overlay === undefined) return { svg: await diagramSvg(lila.process.model.xml, {}, locale), file: lila.file, process: lila.process.slug };
+    if (source.overlay === undefined) {
+      return { svg: await diagramSvg(lila.process.model.xml, {}, locale), file: lila.file, process: lila.process.slug, ...lilaEncodingWarning(lila, locale) };
+    }
     // No run at all says what the overlay needs; any other selection error speaks for itself.
     if (lila.process.runs.length === 0) {
       throw new Error(C.exportOverlayNoRun(source.overlay, C.exportNoRun(lila.file, lila.process.slug, '')));
@@ -128,7 +131,8 @@ export async function exportDiagram(
   const file = absolute(source.file);
   if (source.overlay !== undefined) throw new Error(C.exportOverlayNeedsLila(file));
   if (!existsSync(file)) throw new Error(messages(locale).mcp.fileMissing(file));
-  return { svg: await diagramSvg(readFileSync(file, 'utf8'), {}, locale), file };
+  const { xml, encodingWarning } = readBpmnFile(file, locale);
+  return { svg: await diagramSvg(xml, {}, locale), file, ...(encodingWarning === undefined ? {} : { encodingWarning }) };
 }
 
 /** From the coarsest unit to the finest: the first one in which the wait is 1 or more wins. */
@@ -268,7 +272,8 @@ export async function exportDocument(
   // A model bpmn-moddle cannot rewrite still gets its document, without the descriptions (as in the app).
   const annotations = await readAnnotations(xml).catch(() => ({}));
   const textNotes = await readTextNotes(xml).catch(() => ({}));
-  const notes: string[] = [];
+  const { encodingWarning } = lilaEncodingWarning(lila, locale);
+  const notes: string[] = encodingWarning === undefined ? [] : [encodingWarning];
   let svg: string | undefined;
   try {
     svg = await renderSvg(xml);
