@@ -81,7 +81,7 @@ Definiciones operativas (todas se calculan sobre las instancias del elemento que
 - **`resourceWait.{min,max,mean,sd,total}`** — estadísticas de `startedAt − enabledAt − offHoursWait[enabledAt, startedAt]`: tiempo abierto en que la instancia esperó exclusivamente a que un recurso quedara disponible (R-REC-8). `sd` es la desviación estándar muestral (`n−1` en el denominador) del mismo conjunto. Si el elemento no requiere recursos (`resources` vacío en el escenario), toda instancia tiene `resourceWait = 0` — degradación de capacidad infinita (ADR-016 y sección 6). *(prueba: LILA-028)*
 - **`offHoursWait.{min,max,mean,sd,total}`** — estadísticas del tiempo cerrado dentro de todo el intervalo `[enabledAt, endedAt]`, incluido tanto el cierre antes de arrancar como las pausas durante el procesamiento (R-CAL-7). Se acumula por separado de `resourceWait`; si el elemento usa calendario 24×7 (default sin calendario asignado), siempre vale 0. *(prueba de agregación: LILA-028; semántica de calendario: LILA-041)*
 - **`queueLength.{mean,max}`** — longitud de la cola de instancias esperando el elemento. Cada instancia de actividad (no cada fila: una AND con dos pools aporta **una** sola vez) contribuye el intervalo **semiabierto** `[enabledAt, startedAt)`, o `[enabledAt, observedUntil)` si seguía en cola al cortar. `mean` es la integral de la longitud instantánea sobre la ventana estadística dividida entre su duración (`statisticsDuration`, es decir la corrida menos el `warmup`, ver sección 8); `max` es el máximo instantáneo. Consecuencias de que el intervalo sea semiabierto: una espera de duración cero nunca forma cola (sin recursos, `queueLength = {mean: 0, max: 0}` para todo elemento, R-DEG-1), y la instancia que sale de la cola en el mismo instante en que otra entra no se cuentan juntas. *(prueba: LILA-036)*
-- **`fixedCostTotal`** — `elements[id].fixedCost × completed` (costo fijo por token completado, definido en el escenario; ver `SCENARIO_FORMAT.md`). Se obtiene como `Σ row.elementCost`, nunca `Σ row.cost` (R-COST-4).
+- **`fixedCostTotal`** — `elements[id].fixedCost × completed` (costo fijo por token completado, definido en el escenario; ver `SCENARIO_FORMAT.md`). En tareas y eventos de captura se obtiene como `Σ row.elementCost`, nunca `Σ row.cost`; los demás eventos, las compuertas y los eventos adjuntos no tienen fila y lo suman al pasar cada token (R-COST-1, R-COST-4).
 
 **El conjunto vacío** *(#356)*. Un elemento que no completó ninguna instancia en una replicación
 conserva `processing`, `resourceWait` y `offHoursWait`, todos en 0, para que el conjunto de claves
@@ -190,7 +190,7 @@ interface Percentiles {
 - **`cycleTime.*`** — estadísticas del tiempo total de vida de un caso (`caseEndedAt − caseEnabledAt`, sumando todos los elementos por los que pasó); `p50`/`p90`/`p95` son los percentiles 50, 90 y 95 empíricos (interpolación lineal sobre la muestra ordenada) del mismo conjunto de duraciones. Solo se calculan sobre casos **completados**. `simulate(ir, scenario, { onCycleTimes })` entrega ese conjunto, por replicación, a quien quiera su distribución (el histograma de Resultados, #460) sin reconstruirlo desde el event log.
 - **`waitTime.*`** — mismas estadísticas y percentiles, sobre la suma de `resourceWait + offHoursWait` de las actividades que completaron processing en el caso, y solo sobre casos **completados**. Una fila `terminated`/`interrupted`/`inFlight` no entra en esta métrica aunque su lifecycle raw conserve la espera observada: es la regla de lifecycle parcial fijada por LILA-036 (sección 2). *(prueba: LILA-036)*
 - **`throughputPerHour`** — `completed / (duración efectiva de la corrida en horas)`, donde la duración efectiva excluye el `warmup` (ver sección 8).
-- **`costPerCase`** — media de `Σ row.cost` sobre los casos completados. Los costos de casos en vuelo sí forman parte de `totalCost`, pero no de esta media (R-COST-4). *(prueba: LILA-028)*
+- **`costPerCase`** — media, sobre los casos completados, de `Σ row.cost` más los costos fijos de los eventos y compuertas por los que pasó cada uno. Los costos de casos en vuelo sí forman parte de `totalCost`, pero no de esta media (R-COST-4). *(prueba: LILA-028)*
 - **`totalCost`** — suma de `fixedCostTotal` de todos los elementos más `totalCost` de todos los recursos (costo total del escenario en la replicación).
 
 Con varias replicaciones, una replicación sin ningún caso completado tiene los mismos ceros de
@@ -282,6 +282,11 @@ obtiene de `Σ elementCost`: el fijo vive solo en la fila canónica de menor `al
 efectivamente emitida. `process.totalCost = Σ cost`; sumar `cost` para el fijo del
 elemento duplicaría recursos y está prohibido. *(decisión: ADR-025; prueba: LILA-033, LILA-034,
 LILA-036, LILA-037)*
+
+El log solo tiene filas de actividades: el costo fijo de un evento o una compuerta no está en él,
+así que con un costo de esos `Σ cost` del log es menor que `process.totalCost` en el
+`fixedCostTotal` de esos elementos (R-COST-4, #709). El log incluye todos los casos, los de warm-up
+también, y las métricas solo los medidos.
 
 `started`, `completed`, `processing`, `resourceWait`, `offHoursWait`, `waitTime` y el intervalo de
 cola que alimenta `queueLength` se agregan una vez por `(replication, activityInstanceId)`; costos
