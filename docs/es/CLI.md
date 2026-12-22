@@ -128,7 +128,7 @@ usa la app:
   utilización; `heatmap` tiñe cada tarea medida como el mapa de calor de Resultados, con su espera,
   y marca el corte. La corrida se dibuja sobre el modelo con el que corrió. Una capa sobre un
   `.bpmn`, o sin corrida guardada, es un error; también `--run` o `--scenario` sin `--overlay`.
-- `lila export doc <proyecto.lila> --out archivo.docx|archivo.html` escribe el documento del
+- `lila export doc <proyecto.lila|carpeta> --out archivo.docx|archivo.html` escribe el documento del
   proceso, como «Exportar documento» de la app: diagrama, descripciones en orden de flujo (con las
   anotaciones de texto de cada elemento como líneas `Nota`; las de un flujo, un carril o de nada,
   bajo la descripción del proceso), el escenario y los resultados de una corrida guardada. El HTML incrusta el diagrama SVG y las
@@ -136,7 +136,7 @@ usa la app:
   de ciclo (una corrida guardada no conserva los tiempos por caso). El Word va **sin diagrama y sin
   gráficas**: Word necesita un PNG y el motor no rasteriza. Una nota por stderr dice qué quedó
   fuera.
-- `lila export results <proyecto.lila> --out libro.xlsx|directorio` escribe los resultados de una
+- `lila export results <proyecto.lila|carpeta> --out libro.xlsx|directorio` escribe los resultados de una
   corrida guardada: un `.xlsx` (Resumen, Elementos, Flujos, Recursos, Parámetros) o, con
   `--format csv`, `elements.csv`, `flows.csv`, `resources.csv` y `process.csv` en el directorio,
   los mismos archivos que escribe `lila run` (una corrida guardada no conserva el log de eventos,
@@ -144,6 +144,15 @@ usa la app:
   `Percentiles` o `percentiles.csv`, volviendo a simular las entradas guardadas de la corrida;
   cuando esa nueva corrida no reproduce los KPI guardados (otra versión del motor u otra
   plataforma), quedan fuera y una nota por stderr dice por qué (`docs/es/RESULTS_FORMAT.md` § 12).
+
+**Una carpeta de proyecto** (#745, `docs/es/PROJECT_FORMAT.md`) sirve a `doc` y `results` en lugar
+del `.lila`, nombrada por sí misma o por su `lila-project.json`, y da los mismos archivos que el
+`.lila` con ese contenido, salvo que un archivo de la carpeta empiece con una marca de orden de
+bytes (BOM): un `.lila` lee ese archivo y una carpeta no. Se rechaza una carpeta sin ese manifiesto, con el manifiesto dañado o a la
+que le falta un modelo. Un escenario o una corrida que no se puede leer queda fuera, como en un
+`.lila`. Ningún archivo de la estructura de proyecto de la carpeta es nunca un destino, con `--force`
+o sin él; un archivo nuevo dentro de la carpeta se escribe como en cualquier otro sitio. `diagram`
+no admite carpetas.
 
 `--format` sale por defecto de la extensión de `--out` (`.docx`, `.html`, `.xlsx`). `--process`
 elige el proceso de un repositorio, como en el resto. Las **corridas** son las que la app guardó en
@@ -536,7 +545,8 @@ y con las mismas reglas. Todos los subcomandos reciben el `.lila` como primer ar
   por encima de los de la escala se rechaza. `--json` y `--dry-run` funcionan como en `create`.
 - `lila catalog delete <proyecto.lila> <id>` borra un objeto que nada usa. Uno en uso sale con `1`,
   `E-OBJETO-EN-USO` y la lista de sus usos, salvo con `--replace-with <id>` (otro objeto del mismo
-  tipo se queda con cada referencia) o `--remove-references`. `--base-revision n` se comprueba si se
+  tipo se queda con cada referencia) o `--remove-references`. Un `kpi` con mediciones necesita además `--delete-measurements`, que borra
+  su archivo de mediciones con él. `--base-revision n` se comprueba si se
   da.
 - `lila catalog usages <proyecto.lila> [<id>]` es «dónde se usa» (`find_usages`): los usos de ese
   objeto, cada uno `slug elemento relación` u `objeto campo`, o, si ningún objeto tiene ese id, las
@@ -708,8 +718,7 @@ Vistas de solo lectura de los riesgos y controles de un `.lila`
 ([`docs/CATALOG_TYPES.md`](../CATALOG_TYPES.md) § 6.5 y § 11), con las mismas respuestas que la app
 y que las tools MCP `get_risk_heatmap`, `get_risk_control_matrix` y `get_process_risks`. Ningún
 comando escribe el `.lila`. Todos aceptan `--locale en|es`; `--json` imprime lo que devuelve su
-tool, con `names` (id → nombre del catálogo). Una carpeta de proyecto se rechaza, como en
-`lila export doc`.
+tool, con `names` (id → nombre del catálogo). Una carpeta de proyecto se rechaza.
 
 - `lila risk heatmap <proyecto.lila> [--scale id] [--basis inherent|residual] [--json|--csv]`: la
   cuadrícula de una escala (filas de probabilidad de mayor a menor, nombres de riesgo en las celdas,
@@ -782,6 +791,34 @@ sale con `1`.
 npx lila --lang es insights summary examples/pedido.lila
 ```
 Código de salida: `0`.
+
+## `kpi` (#965)
+
+Cuánto vale cada KPI y si cumple su meta, y sus mediciones
+([KPI_MEASUREMENTS.md](KPI_MEASUREMENTS.md)). Todo subcomando admite `--json` (lo que devuelve la
+herramienta MCP), `--locale en|es` y `--persons`; sin esta última, los ids de personas se omiten.
+
+- `lila kpi status <proyecto.lila> [--process slug] [--today AAAA-MM-DD]`: una línea por serie, o
+  por lugar de un proceso, con el valor, su fecha y origen, el estado y si es antiguo. Sin valor o
+  sin estado dice por qué. `--today` es por omisión la fecha local, que se imprime. Se listan los
+  procesos, archivos de mediciones y ejecuciones que no se pudieron leer.
+- `lila kpi measurements <proyecto.lila> <id de kpi>`: todas las mediciones, de la más reciente a la
+  más antigua.
+- `lila kpi measure <proyecto.lila> <id de kpi> --date AAAA-MM-DD --value n`, con `--process slug`
+  (y `--element id`) para un valor de un proceso o elemento (un valor negativo es `--value=-5`), `--unit`, `--source manual|observed` y
+  `--origin texto` (`""` lo quita; sin nombres de personas). Hay un valor por lugar y fecha: uno
+  distinto sale con `1`, `E-MEDICION` y ambos valores, salvo con `--replace`.
+- `lila kpi unmeasure <proyecto.lila> <id de kpi> --date AAAA-MM-DD` (repetible), con los mismos
+  `--process` y `--element`; una fecha sin medición se rechaza (`not-found`). Para un proceso que ya
+  no existe, `--process` admite el id que muestra la lista.
+
+`measure` y `unmeasure` no escriben nada si se rechazan o con `--dry-run`, y rechazan un archivo que
+cambió desde que se leyó (`E-CAMBIO-EXTERNO`).
+
+```bash
+lila kpi status hotel.lila --today 2026-12-22
+lila kpi measure hotel.lila kpi-h1ch3ck1nm1n --date 2026-12-31 --value 4.2 --origin "Bitácora de recepción"
+```
 
 ## `mcp`
 

@@ -799,9 +799,11 @@ function recordMeasurements(document, kpi: string, rows: readonly MeasurementInp
 function deleteMeasurements(document, kpi: string, keys: readonly MeasurementKey[] | 'all'): MeasurementResult;
 function relabelMeasurements(document, kpi: string, from: string | null, to: string | null): MeasurementResult;
 
-function measurementTable(document, index: UsageIndex): { columns: string[]; rows: CellValue[][] };          // § 8.1
-function planMeasurementImport(document, sheet: ReadSheet, options): MeasurementPlan;   // § 8.2
-function applyMeasurementImport(document, plan: MeasurementPlan): MeasurementResult;
+// Asynchronous: `element.name` is read from the parsed models.
+function measurementTable(document, index: UsageIndex): Promise<{ type: 'kpi-observation'; columns: string[]; rows: CellValue[][] }>; // § 8.1
+// It takes every sheet of the file: which one is read is part of the plan (§ 8.1).
+function planMeasurementImport(document, sheets: readonly ReadSheet[], options?: { replace?: boolean }): MeasurementPlan;   // § 8.2
+function applyMeasurementImport(document, plan: MeasurementPlan): MeasurementResult & { plan: MeasurementPlan };
 ```
 
 `kpiReadings` returns, in the order of § 4.5 and by KPI name then id, the readings of a process and

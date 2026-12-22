@@ -99,11 +99,15 @@ describe.each(IDIOMAS)('menuTemplate (%s)', (locale) => {
       S.tablas,
       S.texto,
       S.arbolProcesos,
+      S.organigrama,
       S.registroRiesgos,
       S.mapaRiesgos,
       S.matrizRiesgos,
+      S.fichaProceso,
+      S.resumenRepositorio,
       S.deshacerCatalogo,
       // #797: the in-window «Open the map» of #796.
+      S.mapas,
       S.abrirElMapa,
       S.exportarSvg,
       S.exportarPng,
@@ -414,7 +418,7 @@ describe.each(IDIOMAS)('menuTemplate · a map on the canvas (#797, %s)', (locale
     const send = vi.fn();
     const archivo = flat(menuTemplate([], 'darwin', send, desktopStrings(locale), { estado: estado() }));
     const i = archivo.findIndex((x) => x.label === S.abrirElMapa);
-    expect(archivo[i - 1]!.label).toBe(S.deshacerCatalogo);
+    expect([archivo[i - 2]!.label, archivo[i - 1]!.label]).toEqual([S.deshacerCatalogo, S.mapas]);
     (archivo[i]!.click as () => void)();
     expect(send).toHaveBeenLastCalledWith('abrirMapa');
     expect(enabled(estado(), S.abrirElMapa)).toBe(true);

@@ -1,6 +1,7 @@
 /**
  * App-free exports for agents (#538): the diagram as SVG, the process document as Word or HTML and
- * the results of a stored run as `.xlsx` or CSV, from a `.lila` (or, for the diagram, a `.bpmn`).
+ * the results of a stored run as `.xlsx` or CSV, from a `.lila` or a project folder (#745); the
+ * diagram from a `.lila` or a `.bpmn`.
  * The CLI (`lila export`) and the MCP server (`export_diagram`, `export_document`,
  * `export_results`) are thin layers over these functions; the work itself is the engine's own
  * `renderSvg`, `buildProcessDocument`/`toDocx`/`toHtml`, `scenarioSheets` and the `*Csv`
@@ -18,7 +19,7 @@
  * no charts; the HTML carries both as SVG (`chartsSvg`, #636), except the cycle time histogram, as
  * a stored run keeps no per-case times. Every export says what it left out in its `notes`.
  */
-import { closeSync, existsSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync, type Stats } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 
 import { BpmnModdle } from '../bpmn/moddle.js';
@@ -40,11 +41,11 @@ import { parseScenario, resolveExtends, schemaIssueLines, type ResolvedScenario 
 import { percentilesSheet, resourceNamesOf, scenarioSheets } from '../xlsx-report.js';
 import { workbook } from '../xlsx.js';
 import { readBpmnFile } from './bpmn-file.js';
-import { findLilaScenario, lilaScenarioPath, lilaScenarioReader, openLilaProcess, type LilaProcess } from './input.js';
+import { findLilaScenario, lilaScenarioPath, lilaScenarioReader, openExportSource, openLilaProcess, type LilaProcess } from './input.js';
 import { isLilaPath } from './paths.js';
 
 export interface ExportSource {
-  /** A `.lila` (or, for `exportDiagram` only, a `.bpmn`). */
+  /** A `.lila`; a project folder or its `lila-project.json`, not for the diagram; or a `.bpmn`, only for it. */
   readonly file: string;
   /** Slug of the process; implicit when the project has one. */
   readonly process?: string | undefined;
@@ -68,12 +69,6 @@ export interface ExportedRun {
 
 function absolute(file: string): string {
   return resolve(file).replaceAll('\\', '/');
-}
-
-async function openLila(source: ExportSource): Promise<LilaProcess> {
-  const locale = source.locale ?? 'en';
-  if (!isLilaPath(source.file)) throw new Error(messages(locale).cli.exportNeedsLila(absolute(source.file)));
-  return openLilaProcess(source.file, { process: source.process, locale });
 }
 
 /** A stored run drawn over the diagram (#669), with the app's scale (`bottleneck-levels.ts`). */
@@ -250,13 +245,13 @@ export interface DocumentExport {
 }
 
 /** Today as `YYYY-MM-DD`, local time. */
-function today(): string {
+export function today(): string {
   const now = new Date();
   return [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((n) => String(n).padStart(2, '0')).join('-');
 }
 
 /**
- * The process document of one process of a `.lila`, like the app's «Export document»: diagram,
+ * The process document of one process of a `.lila` or a project folder, like the app's «Export document»: diagram,
  * descriptions, the scenario and the results of the current run when there is one.
  */
 export async function exportDocument(
@@ -264,7 +259,7 @@ export async function exportDocument(
 ): Promise<DocumentExport> {
   const locale = source.locale ?? 'en';
   const C = messages(locale).cli;
-  const lila = await openLila(source);
+  const lila = await openExportSource(source.file, source);
   const run = selectRun(lila, source, true, locale);
   if (run !== undefined && !isCurrent(lila, run)) throw new Error(C.exportRunStale(run.id, lila.process.slug, lila.file));
   const xml = lila.process.model.xml;
@@ -371,7 +366,7 @@ export async function exportResults(
   source: ExportSource & RunSelection & { readonly format: 'xlsx' | 'csv' },
 ): Promise<ResultsExport> {
   const locale = source.locale ?? 'en';
-  const lila = await openLila(source);
+  const lila = await openExportSource(source.file, source);
   const run = selectRun(lila, source, false, locale)!;
   // #546: the process that run simulated, chosen as the app chose it.
   const { ir } = await parseBpmn(run.inputs.xml, { scenarios: [run.inputs.scenario, ...Object.values(lila.process.scenarios)] });
@@ -457,6 +452,27 @@ function publish(temporary: string, target: string, overwrite: boolean, locale: 
   }
 }
 
+/** The folders of a project folder's layout (RM-01 § 1). */
+const PROJECT_FOLDERS = new Set(['analysis', 'attachments', 'catalog', 'dashboards', 'maps', 'processes', 'records', 'runs']);
+
+/**
+ * `true` when `target` exists and is a file of the project folder `folder`. The folders above it are
+ * compared by device and inode, so no spelling of the path gets around it.
+ */
+function isProjectFile(target: string, folder: { readonly dev: number; readonly ino: number }): boolean {
+  if (!existsSync(target)) return false;
+  const parts = [basename(target).toLowerCase()];
+  for (let path = realpathSync(dirname(target)); ; path = dirname(path)) {
+    const info = statSync(path);
+    if (info.dev === folder.dev && info.ino === folder.ino) break;
+    if (dirname(path) === path) return false;
+    parts.unshift(basename(path).toLowerCase());
+  }
+  const first = parts[0]!;
+  if (parts.length > 1) return PROJECT_FOLDERS.has(first);
+  return first === 'lila-project.json' || first === 'model.bpmn' || first.endsWith('.scenario.json');
+}
+
 /**
  * Refuses `target` when it is the file the export was read from (QA of #552): with `overwrite`,
  * an export to the project's own path would replace the `.lila` with an SVG or a document. An
@@ -465,12 +481,14 @@ function publish(temporary: string, target: string, overwrite: boolean, locale: 
  */
 function assertNotSource(target: string, source: string | undefined, locale: Locale): void {
   if (source === undefined) return;
-  let origin: { dev: number; ino: number };
+  let origin: Stats;
   try {
     origin = statSync(source);
   } catch {
     return;
   }
+  // A project folder (#745): none of its files is a destination.
+  if (origin.isDirectory() && isProjectFile(target, origin)) throw new Error(messages(locale).cli.exportTargetInProject(target));
   let same: boolean;
   try {
     const info = statSync(target);

@@ -3,6 +3,7 @@
  */
 import { coreEn } from '../core/messages/en.js';
 import { CATALOG_TYPES } from '../project/catalog.js';
+import type { RefKind } from '../bpmn/annotate.js';
 import type { Catalog } from './types.js';
 
 /** zod type names in English, for `invalid_type`. */
@@ -17,6 +18,55 @@ const TYPES: Record<string, string> = {
   record: 'an object',
   string: 'a string',
   undefined: 'nothing',
+};
+
+/** The words the app shows for each element type (`apps/web`, `tipos`), for the manual (#985). */
+const ELEMENT_TYPES: Record<string, string> = {
+  Task: 'Task',
+  UserTask: 'User task',
+  ManualTask: 'Manual task',
+  ServiceTask: 'Service task',
+  ScriptTask: 'Script task',
+  SendTask: 'Send task',
+  ReceiveTask: 'Receive task',
+  BusinessRuleTask: 'Business rule task',
+  CallActivity: 'Call activity',
+  SubProcess: 'Sub-process',
+  Transaction: 'Transaction',
+  AdHocSubProcess: 'Ad hoc sub-process',
+  StartEvent: 'Start event',
+  EndEvent: 'End event',
+  IntermediateCatchEvent: 'Intermediate catch event',
+  IntermediateThrowEvent: 'Intermediate throw event',
+  BoundaryEvent: 'Boundary event',
+  ExclusiveGateway: 'Exclusive gateway (XOR)',
+  ParallelGateway: 'Parallel gateway (AND)',
+  InclusiveGateway: 'Inclusive gateway (OR)',
+  EventBasedGateway: 'Event-based gateway',
+  ComplexGateway: 'Complex gateway',
+  Participant: 'Pool',
+  Lane: 'Lane',
+  Process: 'Process',
+  Collaboration: 'Collaboration',
+  SequenceFlow: 'Sequence flow',
+  MessageFlow: 'Message flow',
+  Association: 'Association',
+  DataObject: 'Data object',
+  DataObjectReference: 'Data object',
+  DataStoreReference: 'Data store',
+  TextAnnotation: 'Text annotation',
+  Group: 'Group',
+};
+
+/** Typed by `RefKind`: a new kind does not compile until it has its word. */
+const REF_KINDS_WORDS: Record<RefKind, string> = {
+  systemRef: 'Systems',
+  documentRef: 'Documents',
+  riskRef: 'Risks',
+  controlRef: 'Controls',
+  kpiRef: 'KPIs',
+  input: 'Inputs',
+  output: 'Outputs',
 };
 
 /** Node types of the IR in prose, for the summary of `describe_process`. */
@@ -42,9 +92,9 @@ const EN_USAGE = `Usage: lila validate <file.bpmn|project.lila> [--process slug]
                     [--replications n] [--json result.json] [--xlsx book.xlsx] [--all]
        lila export diagram <model.bpmn|project.lila> [--process slug] [--out file.svg] [--force]
                            [--overlay bottlenecks|heatmap] [--run id|latest] [--scenario name]
-       lila export doc <project.lila> --out file.docx|file.html [--format docx|html]
+       lila export doc <project.lila|folder> --out file.docx|file.html [--format docx|html]
                        [--process slug] [--run id|latest] [--scenario name] [--force]
-       lila export results <project.lila> --out book.xlsx|directory [--format xlsx|csv]
+       lila export results <project.lila|folder> --out book.xlsx|directory [--format xlsx|csv]
                            [--process slug] [--run id|latest] [--scenario name] [--force]
        lila process create --outline <outline.json> -p <project.lila> [--name name]
                            [--process slug] [--dry-run] [--json]
@@ -105,7 +155,8 @@ const EN_USAGE = `Usage: lila validate <file.bpmn|project.lila> [--process slug]
                            [--band from=name ...|--clear-bands]
                            [--pool-link process=pool ...|--clear-pool-links] [--dry-run] [--json]
        lila catalog delete <project.lila> <id> [--type type] [--base-revision n]
-                           [--replace-with id|--remove-references] [--dry-run] [--json]
+                           [--replace-with id|--remove-references] [--delete-measurements]
+                           [--dry-run] [--json]
        lila catalog usages <project.lila> [<id>] [--type type] [--json]
        lila catalog adopt <project.lila> <ref> --type type [--name name] [--dry-run] [--json]
        lila catalog assess <project.lila> <risk id> --base-revision n [--type risk] [--scale id]
@@ -125,6 +176,15 @@ const EN_USAGE = `Usage: lila validate <file.bpmn|project.lila> [--process slug]
        lila insights summary <project.lila>
                           (every lila insights subcommand also takes [--json] [--xlsx out.xlsx
                           [--force]] [--persons] [--locale en|es])
+       lila kpi status <project.lila> [--process slug] [--today YYYY-MM-DD]
+       lila kpi measurements <project.lila> <kpi id>
+       lila kpi measure <project.lila> <kpi id> --date YYYY-MM-DD --value n [--process slug
+                          [--element id]] [--unit text] [--source manual|observed] [--origin text]
+                          [--replace] [--dry-run]
+       lila kpi unmeasure <project.lila> <kpi id> --date YYYY-MM-DD ... [--process slug
+                          [--element id]] [--dry-run]
+                          (every lila kpi subcommand also takes [--json] [--persons] [--locale en|es];
+                          write a negative value as --value=-5)
        lila mcp
 
 Commands:
@@ -672,6 +732,38 @@ export const en: Catalog = {
     docRiskTruncated: (count) =>
       `Truncated: ${count} more risk and control ${count === 1 ? 'row is' : 'rows are'} not listed.`,
 
+    manualProcessCount: (included, total) => `Processes included: ${included} of ${total} in the repository.`,
+    manualPersonsLeftOut: () =>
+      'Names of persons kept in the catalog are left out. Text written by users (names, descriptions, notes, attributes, diagram labels) is printed as written.',
+    manualNoRasterizer: () => 'This Word manual has no diagrams. The HTML manual and the app include them.',
+    manualDiagramAlt: (process) => `Diagram of ${process}`,
+    manualScale: (percent) => `The diagram is printed at ${percent} % of its size.`,
+    manualNoDiagram: () => 'This process has no diagram.',
+    manualNotDrawable: () => 'The diagram of this process could not be drawn.',
+    manualRasterFailed: () => 'The diagram of this process could not be turned into a picture.',
+    manualTooLarge: () => 'The diagram of this process was left out: the pictures of the manual would be too large.',
+    manualUnreadable: () => 'This process could not be read.',
+    manualNoDescriptions: () => 'The descriptions and references of this process could not be read.',
+    manualNotSimulated: (count) =>
+      `${count === 1 ? '1 element of this model is' : `${count} elements of this model are`} not described: Lila does not simulate ${count === 1 ? 'it' : 'them'}.`,
+    manualOtherProcesses: () => 'This model holds more than one process: only the simulated one is described.',
+    manualNote: (process, note) => `${process}: ${note}`,
+    manualRelation: () => 'Relation',
+    manualProcess: () => 'Process',
+    manualCalls: () => 'Calls',
+    manualCalledBy: () => 'Called by',
+    manualOutside: (activity) => `${activity}: no process of this repository`,
+    manualCallsHeading: () => 'Calls between processes',
+    manualElementType: (local) => (Object.hasOwn(ELEMENT_TYPES, local) ? ELEMENT_TYPES[local]! : 'Element'),
+    manualRefKind: (kind) => (Object.hasOwn(REF_KINDS_WORDS, kind) ? REF_KINDS_WORDS[kind] : kind),
+    manualUnlisted: (count) => (count === 1 ? '1 element without a name or details is not listed.' : `${count} elements without a name or details are not listed.`),
+    manualUnnamed: (type) => `an unnamed element (${type})`,
+    manualUnnamedAttribute: () => 'Attribute without a name',
+    manualUnnamedProcess: () => 'Process without a name',
+    manualTitle: () => 'Repository manual',
+    manualUnknownProcess: (slug) => `The repository has no process "${slug}".`,
+    manualNoProcess: () => 'No process was chosen.',
+
     chartUtilization: () => 'Utilization by resource (%)',
     chartInstances: () => 'Instances started by task',
     chartPercentiles: (unit) => `Cycle and wait time percentiles (${unit})`,
@@ -756,7 +848,7 @@ export const en: Catalog = {
     lilaChangedOnDisk: (file) =>
       `${file} changed on disk while this call was working on it; nothing was written. Try again.`,
 
-    exportNeedsLila: (file) => `${file} is not a .lila project: the document and the results are exported from one.`,
+    exportNeedsLila: (file) => `${file} is not a .lila project or a project folder (one with lila-project.json): the document and the results are exported from one of them.`,
     exportRunUnknown: (id, slug, file, runs) =>
       `process "${slug}" of ${file} has no run "${id}"; ` + (runs === '' ? 'it has no stored runs.' : `its runs are: ${runs}.`),
     exportNoRun: (file, slug, scenario) =>
@@ -796,11 +888,20 @@ export const en: Catalog = {
     exportOutRequired: (kind) => `lila export ${kind} needs --out <path>.`,
     exportTargetIsSource: (target) =>
       `${target} is the file being exported; nothing was written. Choose another destination.`,
+    exportTargetInProject: (target) =>
+      `${target} is a file of the project being exported; nothing was written. Choose another destination.`,
+    exportFolderUnreadable: (folder, code, reason) =>
+      `${folder} cannot be read as a project folder (${code}): ` +
+      (reason === 'model'
+        ? 'a model.bpmn is missing.'
+        : reason === 'link'
+          ? 'a model or a process folder is a symbolic link, which is not followed.'
+          : 'lila-project.json is broken, a symbolic link or of a version this build does not read.'),
     exportFileNeeded: (path) => `"${path}" ends with a slash; name the file to write.`,
     exportRunAndScenario: () =>
       'a run id already says which scenario: pass --run <id> or --scenario (`run` or `scenario` in MCP), not both.',
     exportOverlayNeedsLila: (file) =>
-      `${file} is not a .lila project: an overlay colours the diagram with a stored run, and runs are stored in a .lila.`,
+      `${file} is not a .lila project: an overlay colours the diagram with a stored run, and is drawn only from a .lila.`,
     exportOverlayNoRun: (overlay, detail) => `overlay "${overlay}" needs a stored run: ${detail}`,
     exportRunNeedsOverlay: () =>
       'a run (--run or --scenario, `run` or `scenario` in MCP) only applies to the diagram with an overlay: pass --overlay bottlenecks|heatmap.',
@@ -1081,6 +1182,11 @@ export const en: Catalog = {
     patchedMissingRun: () => 'the resulting scenario does not declare run.',
     patchedName: (name) => `${name} (patched)`,
     inlineScenario: () => 'inline scenario',
+    answerTooLarge: (narrower, written) =>
+      `the answer is too large for MCP (over 9 MB) and is not returned. ${
+        written === null ? '' : written ? 'The write HAPPENED: do not repeat it. ' : 'Nothing was written. '
+      }${narrower === null ? 'Use' : `Ask for less with ${narrower}, or use`} the lila CLI, which has no such limit.`,
+    errorTooLarge: (beginning) => `${beginning}… (the rest of this error is left out: it is too large for MCP)`,
     projectNotLila: (file) => `\`project\` must be a .lila file; got ${file}.`,
     patchNoChange: () =>
       'the patch changes nothing, so nothing was written: the scenario keeps its revision and its runs stay current.',

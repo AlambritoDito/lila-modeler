@@ -81,6 +81,8 @@ export interface AgentToolMessages {
   /** `delete_process` of a process that map nodes target (RM-02 § 7.3, #778). */
   manageProcessOnMaps: (slug: string, count: number, uses: string) => string;
   manageProcessOnMapsHint: () => string;
+  /** `removeReferences` would take a map past RM-02 § 2.1's 2 MiB. */
+  manageDetachedMapTooLarge: (slug: string, map: string) => string;
   manageDetachedNodes: (dryRun: boolean, count: number) => string;
   /** Roles whose resource pool links to a deleted process are removed (RM-03 § 7). */
   manageUpdatedRoles: (dryRun: boolean, count: number) => string;
@@ -263,6 +265,10 @@ export interface AgentToolMessages {
   measurementLimitKpi: (key: string, limit: number) => string;
   measurementLimitRepository: (limit: number) => string;
   measurementElementUnchecked: (element: string, process: string) => string;
+  // KPI measurement sheets (RM-05 § 8, #964)
+  measurementSheet: (why: 'none' | 'missing' | 'repeated', column: string) => string;
+  measurementCellType: (column: string, cause: 'formula' | 'shown' | 'number' | 'date') => string;
+  measurementDuplicateRow: (row: number) => string;
   catalogUpgradeNote: () => string;
   // `lila catalog` (#673)
   catalogListHeader: (file: string, count: number, version: number) => string;
@@ -399,8 +405,25 @@ export interface AgentToolMessages {
   insightNoCard: (type: string, accepted: string) => string;
   insightNotFound: () => string;
   insightPersonHidden: () => string;
+  // KPI status and measurements (#965)
+  kpiStatusHeader: (file: string, today: string) => string;
+  kpiNone: () => string;
+  kpiWhole: () => string;
+  kpiShownFor: (place: string) => string;
+  kpiNoValue: (why: string) => string;
+  kpiNoStatus: (why: string) => string;
+  kpiStatusWord: (status: 'met' | 'near' | 'missed') => string;
+  kpiOld: (why: 'age' | 'model-changed' | 'scenario-changed') => string;
+  /** By the reason code of RM-05 § 6.4. */
+  kpiReasons: () => Readonly<Record<string, string>>;
+  kpiUnreadRun: () => string;
+  kpiUnreadProcesses: (count: number, names: string) => string;
+  kpiMeasurementsHeader: (key: string, total: number, shown: number) => string;
+  kpiWrite: (key: string, counts: { added: number; replaced: number; unchanged: number; deleted: number }, state: 'written' | 'dry-run' | 'no-change') => string;
+  kpiBadDate: (value: string) => string;
+  kpiLilaOnly: (file: string) => string;
+  kpiMeasurementsGone: (count: number, dryRun: boolean) => string;
   insightNoData: () => string;
-  insightAnswerTooLarge: () => string;
   insightOffsetNeedsSection: () => string;
 }
 
@@ -496,6 +519,8 @@ const en: AgentToolMessages = {
     `process ${slug} is the target of call activities in other processes: ${callers}. Point them at another process first. Nothing was written.`,
   manageProcessOnMaps: (slug, count, uses) =>
     `process ${slug} is shown on maps by ${count} ${count === 1 ? 'node' : 'nodes'}: ${uses}. Delete it with removeReferences to turn them into placeholders named after it. Nothing was written.`,
+  manageDetachedMapTooLarge: (slug, map) =>
+    `map ${map} would be larger than 2 MiB with its nodes of process ${slug} turned into placeholders named after it. Give the process a shorter name, or remove some of those nodes, and delete again. Nothing was written.`,
   manageProcessOnMapsHint: () => 'From the CLI: --remove-references turns those map nodes into placeholders named after the process, in the same write.',
   manageDetachedNodes: (dryRun, count) =>
     `${count} map ${count === 1 ? 'node' : 'nodes'} ${dryRun ? (count === 1 ? 'would become a placeholder' : 'would become placeholders') : count === 1 ? 'became a placeholder' : 'became placeholders'}.`,
@@ -690,8 +715,44 @@ const en: AgentToolMessages = {
   insightNoCard: (type, accepted) => `a ${type} has no object card; the types with one are ${accepted}.`,
   insightNotFound: () => 'not found',
   insightPersonHidden: () => 'a person (name left out)',
+  kpiStatusHeader: (file, today) => `KPIs of ${file} on ${today}:`,
+  kpiNone: () => 'no KPI to show',
+  kpiWhole: () => 'whole indicator',
+  kpiShownFor: (place) => `whole indicator, shown for ${place}`,
+  kpiNoValue: (why) => `no value: ${why}`,
+  kpiNoStatus: (why) => `no status: ${why}`,
+  kpiStatusWord: (status) => ({ met: 'met', near: 'near', missed: 'missed' })[status],
+  kpiOld: (why) => ({ age: 'old', 'model-changed': 'old: the model changed since the run', 'scenario-changed': 'old: the scenario changed since the run' })[why],
+  kpiReasons: () => ({
+    unreadable: 'the measurement file cannot be read',
+    'no-measurement': 'no measurement up to that day',
+    conflict: 'the last date holds values that differ',
+    'no-metric': 'the KPI has no metric',
+    'not-linked': 'no process or element has this KPI',
+    'process-unreadable': 'no link was read, and a process could not be read',
+    'wrong-level': 'the metric does not apply to where it is linked',
+    'no-scenario': 'the process has no such scenario',
+    'scenario-not-chosen': 'the process has several scenarios and the KPI names none',
+    'no-run': 'no saved run',
+    'not-in-run': 'the run has no such figure for this element',
+    'no-cost': 'the scenario of the run has no costs',
+    'not-entered': 'the scenario lacks what the metric measures',
+    'no-observation': 'no case observed it',
+    'unit-mismatch': 'the unit does not fit the metric',
+    'other-unit': 'the last value is in another unit',
+    'no-target': 'the KPI has no target',
+    'no-direction': 'the KPI has no direction',
+    'no-tolerance': 'the KPI has no tolerance',
+  }),
+  kpiUnreadRun: () => 'a saved run of this process could not be read, so this may not be the newest',
+  kpiUnreadProcesses: (count, names) => `${count === 1 ? '1 process' : `${count} processes`} could not be read: ${names}`,
+  kpiMeasurementsHeader: (key, total, shown) => `${key}: ${total === 1 ? '1 measurement' : `${total} measurements`}${shown < total ? `, the newest ${shown}` : ''}, newest first`,
+  kpiWrite: (key, c, state) =>
+    `${key}: ${c.added} added, ${c.replaced} replaced, ${c.unchanged} unchanged, ${c.deleted} deleted (${{ written: 'written', 'dry-run': 'dry run, nothing written', 'no-change': 'nothing to change' }[state]})`,
+  kpiBadDate: (value) => `"${value}" is not a date (YYYY-MM-DD).`,
+  kpiLilaOnly: (file) => `${file} is a folder: the KPI commands open a .lila file only.`,
+  kpiMeasurementsGone: (count, dryRun) => `${count === 1 ? '1 measurement' : `${count} measurements`} ${dryRun ? 'would be deleted with it' : 'deleted with it'}.`,
   insightNoData: () => 'no data',
-  insightAnswerTooLarge: () => 'the answer is too large for MCP (over 9 MB). Nothing was returned; the lila CLI (`lila insights … --json`) writes it whole.',
   insightOffsetNeedsSection: () => '`offset` pages one section: pass `section` too.',
   riskProcessUnreadable: (name, slug, message) => `Process "${name}" (${slug}) cannot be read, so nothing was exported: ${message}`,
   // `lila risk` (#777)
@@ -797,7 +858,7 @@ const en: AgentToolMessages = {
   catalogScaleInUse: (key, risks) => `${key} cannot have that number of levels: these risks hold a higher value: ${risks}.`,
   catalogScaleRange: (field, level, key, levels) => `"${field}" is ${level}, above the ${levels} levels of ${key}.`,
   catalogReplaceScale: (key, replacement) => `${replacement} does not have as many likelihood and impact levels as ${key}.`,
-  catalogHasMeasurements: (key, count) => `${key} has measurements (${count}) and deleting it would lose them; nothing was deleted.`,
+  catalogHasMeasurements: (key, count) => `${key} has measurements (${count}) and deleting it would lose them; nothing was deleted. To delete them with it, pass deleteMeasurements (CLI: --delete-measurements).`,
   measurementRefused: (text) => `E-MEDICION: ${text}`,
   measurementRow: (row) => `row ${row}`,
   measurementNoKpi: (key) => `there is no ${key} in the catalog.`,
@@ -814,6 +875,20 @@ const en: AgentToolMessages = {
   measurementLimitKpi: (key, limit) => `${key} holds at most ${limit} measurements.`,
   measurementLimitRepository: (limit) => `a repository holds at most ${limit} measurements.`,
   measurementElementUnchecked: (element, process) => `the element ${element} of process ${process} was not checked against its diagram.`,
+  measurementSheet: (why, column) =>
+    why === 'none'
+      ? 'the workbook has no visible sheet named "kpi-observation", nor a single visible sheet to read instead.'
+      : `the sheet has ${why === 'missing' ? 'no' : 'more than one'} "${column}" column.`,
+  measurementCellType: (column, cause) =>
+    `"${column}" ${
+      {
+        formula: 'holds a formula without a saved value: open the file in a spreadsheet program and save it again.',
+        shown: 'is shown as a percentage, a date or a time, so its stored number is not the one on screen; write it as a plain number or as text.',
+        number: 'must be a number, with a decimal point.',
+        date: 'must be a date cell, of March 1900 or later, or the text YYYY-MM-DD.',
+      }[cause]
+    }`,
+  measurementDuplicateRow: (row) => `it is for the same KPI, place and date as row ${row}; neither is written.`,
   catalogUnreadableMeasurements: (key, file) =>
     `the measurements of ${key} (${file}) could not be read and are kept as they are; fix or remove that file by hand before deleting the KPI. Nothing was deleted.`,
   catalogUpgradeNote: () =>
@@ -946,6 +1021,8 @@ const es: AgentToolMessages = {
     `el proceso ${slug} es el destino de actividades de llamada de otros procesos: ${callers}. Apúntalas a otro proceso antes. No se escribió nada.`,
   manageProcessOnMaps: (slug, count, uses) =>
     `el proceso ${slug} aparece en mapas en ${count} ${count === 1 ? 'nodo' : 'nodos'}: ${uses}. Bórralo con removeReferences para convertirlos en marcadores con su nombre. No se escribió nada.`,
+  manageDetachedMapTooLarge: (slug, map) =>
+    `el mapa ${map} pasaría de 2 MiB al convertir sus nodos del proceso ${slug} en marcadores con su nombre. Ponle un nombre más corto al proceso, o quita algunos de esos nodos, y bórralo de nuevo. No se escribió nada.`,
   manageProcessOnMapsHint: () => 'Desde la CLI: --remove-references convierte esos nodos de mapa en marcadores con el nombre del proceso, en la misma escritura.',
   manageDetachedNodes: (dryRun, count) =>
     `${count} ${count === 1 ? 'nodo' : 'nodos'} de mapa ${dryRun ? (count === 1 ? 'pasaría a ser un marcador' : 'pasarían a ser marcadores') : count === 1 ? 'pasó a ser un marcador' : 'pasaron a ser marcadores'}.`,
@@ -1140,8 +1217,45 @@ const es: AgentToolMessages = {
   insightNoCard: (type, accepted) => `un ${type} no tiene ficha de objeto; los tipos que la tienen son ${accepted}.`,
   insightNotFound: () => 'no encontrado',
   insightPersonHidden: () => 'una persona (nombre omitido)',
+  kpiStatusHeader: (file, today) => `KPI de ${file} al ${today}:`,
+  kpiNone: () => 'no hay ningún KPI que mostrar',
+  kpiWhole: () => 'indicador completo',
+  kpiShownFor: (place) => `indicador completo, mostrado para ${place}`,
+  kpiNoValue: (why) => `sin valor: ${why}`,
+  kpiNoStatus: (why) => `sin estado: ${why}`,
+  kpiStatusWord: (status) => ({ met: 'cumple', near: 'cerca', missed: 'no cumple' })[status],
+  kpiOld: (why) => ({ age: 'antiguo', 'model-changed': 'antiguo: el modelo cambió desde la ejecución', 'scenario-changed': 'antiguo: el escenario cambió desde la ejecución' })[why],
+  kpiReasons: () => ({
+    unreadable: 'no se puede leer el archivo de mediciones',
+    'no-measurement': 'no hay mediciones hasta ese día',
+    conflict: 'la última fecha tiene valores distintos',
+    'no-metric': 'el KPI no tiene métrica',
+    'not-linked': 'ningún proceso ni elemento tiene este KPI',
+    'process-unreadable': 'no se leyó ningún vínculo y un proceso no se pudo leer',
+    'wrong-level': 'la métrica no aplica al lugar donde está vinculado',
+    'no-scenario': 'el proceso no tiene ese escenario',
+    'scenario-not-chosen': 'el proceso tiene varios escenarios y el KPI no nombra ninguno',
+    'no-run': 'no hay ninguna ejecución guardada',
+    'not-in-run': 'la ejecución no tiene esa cifra para este elemento',
+    'no-cost': 'el escenario de la ejecución no tiene costos',
+    'not-entered': 'al escenario le falta lo que mide la métrica',
+    'no-observation': 'ningún caso la observó',
+    'unit-mismatch': 'la unidad no corresponde a la métrica',
+    'other-unit': 'el último valor está en otra unidad',
+    'no-target': 'el KPI no tiene meta',
+    'no-direction': 'el KPI no tiene sentido',
+    'no-tolerance': 'el KPI no tiene tolerancia',
+  }),
+  kpiUnreadRun: () => 'una ejecución guardada de este proceso no se pudo leer, así que esta puede no ser la más reciente',
+  kpiUnreadProcesses: (count, names) => `${count === 1 ? '1 proceso no se pudo leer' : `${count} procesos no se pudieron leer`}: ${names}`,
+  kpiMeasurementsHeader: (key, total, shown) => `${key}: ${total === 1 ? '1 medición' : `${total} mediciones`}${shown < total ? `, las ${shown} más recientes` : ''}, de la más reciente a la más antigua`,
+  kpiWrite: (key, c, state) =>
+    `${key}: ${c.added} añadidas, ${c.replaced} reemplazadas, ${c.unchanged} sin cambios, ${c.deleted} borradas (${{ written: 'escrito', 'dry-run': 'simulacro, no se escribió nada', 'no-change': 'nada que cambiar' }[state]})`,
+  kpiBadDate: (value) => `"${value}" no es una fecha (AAAA-MM-DD).`,
+  kpiLilaOnly: (file) => `${file} es una carpeta: los comandos de KPI solo abren un archivo .lila.`,
+  kpiMeasurementsGone: (count, dryRun) =>
+    count === 1 ? `${dryRun ? 'Se borraría' : 'Se borró'} con él 1 medición.` : `${dryRun ? 'Se borrarían' : 'Se borraron'} con él ${count} mediciones.`,
   insightNoData: () => 'sin datos',
-  insightAnswerTooLarge: () => 'la respuesta es demasiado grande para MCP (más de 9 MB). No se devolvió nada; la CLI de lila (`lila insights … --json`) la escribe entera.',
   insightOffsetNeedsSection: () => '`offset` pagina una sección: pasa también `section`.',
   riskProcessUnreadable: (name, slug, message) => `No se puede leer el proceso "${name}" (${slug}), así que no se exportó nada: ${message}`,
   // `lila risk` (#777)
@@ -1247,7 +1361,7 @@ const es: AgentToolMessages = {
   catalogScaleInUse: (key, risks) => `${key} no puede tener ese número de niveles: estos riesgos tienen un valor mayor: ${risks}.`,
   catalogScaleRange: (field, level, key, levels) => `"${field}" vale ${level}, más que los ${levels} niveles de ${key}.`,
   catalogReplaceScale: (key, replacement) => `${replacement} no tiene tantos niveles de probabilidad e impacto como ${key}.`,
-  catalogHasMeasurements: (key, count) => `${key} tiene mediciones (${count}) y borrarlo las perdería; no se borró nada.`,
+  catalogHasMeasurements: (key, count) => `${key} tiene mediciones (${count}) y borrarlo las perdería; no se borró nada. Para borrarlas con él, pasa deleteMeasurements (CLI: --delete-measurements).`,
   measurementRefused: (text) => `E-MEDICION: ${text}`,
   measurementRow: (row) => `fila ${row}`,
   measurementNoKpi: (key) => `no hay ningún ${key} en el catálogo.`,
@@ -1264,6 +1378,20 @@ const es: AgentToolMessages = {
   measurementLimitKpi: (key, limit) => `${key} admite como máximo ${limit} mediciones.`,
   measurementLimitRepository: (limit) => `un repositorio admite como máximo ${limit} mediciones.`,
   measurementElementUnchecked: (element, process) => `el elemento ${element} del proceso ${process} no se comprobó contra su diagrama.`,
+  measurementSheet: (why, column) =>
+    why === 'none'
+      ? 'el libro no tiene una hoja visible llamada "kpi-observation", ni una sola hoja visible que leer en su lugar.'
+      : `la hoja ${why === 'missing' ? 'no tiene la' : 'tiene más de una'} columna "${column}".`,
+  measurementCellType: (column, cause) =>
+    `"${column}" ${
+      {
+        formula: 'tiene una fórmula sin valor guardado: abre el archivo en un programa de hojas de cálculo y guárdalo otra vez.',
+        shown: 'se muestra como porcentaje, fecha u hora, así que el número guardado no es el que se ve; escríbelo como número simple o como texto.',
+        number: 'debe ser un número, con punto decimal.',
+        date: 'debe ser una celda de fecha, de marzo de 1900 o posterior, o el texto AAAA-MM-DD.',
+      }[cause]
+    }`,
+  measurementDuplicateRow: (row) => `es del mismo KPI, lugar y fecha que la fila ${row}; no se escribe ninguna.`,
   catalogUnreadableMeasurements: (key, file) =>
     `las mediciones de ${key} (${file}) no se pudieron leer y se conservan tal cual; corrige o quita ese archivo a mano antes de borrar el KPI. No se borró nada.`,
   catalogUpgradeNote: () =>

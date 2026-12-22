@@ -10,6 +10,7 @@
  * purpose: the web worker bundles `core/` only, and it has no console and no tools to describe.
  */
 import type { CoreChrome, CoreCodeMessages } from '../core/messages/types.js';
+import type { RefKind } from '../bpmn/annotate.js';
 import type { ConstructionId } from './constructions.js';
 
 export type { Locale } from '../core/messages/types.js';
@@ -358,6 +359,41 @@ export interface CliMessages {
   docRiskMore: (count: number) => string;
   docRiskTruncated: (count: number) => string;
 
+  /* --- `buildRepositoryManual` (repository-manual.ts, #985) --- */
+  manualProcessCount: (included: number, total: number) => string;
+  manualPersonsLeftOut: () => string;
+  manualNoRasterizer: () => string;
+  manualDiagramAlt: (process: string) => string;
+  manualScale: (percent: number) => string;
+  manualNoDiagram: () => string;
+  manualNotDrawable: () => string;
+  manualRasterFailed: () => string;
+  manualTooLarge: () => string;
+  manualUnreadable: () => string;
+  manualNoDescriptions: () => string;
+  manualNotSimulated: (count: number) => string;
+  manualOtherProcesses: () => string;
+  manualNote: (process: string, note: string) => string;
+  manualRelation: () => string;
+  manualProcess: () => string;
+  manualCalls: () => string;
+  manualCalledBy: () => string;
+  manualOutside: (activity: string) => string;
+  manualCallsHeading: () => string;
+  /** A BPMN element type in words, by its local name (`CallActivity`); unknown ones read «Element». */
+  manualElementType: (local: string) => string;
+  /** The label of the line of `lila:*Ref` ids of one kind. */
+  manualRefKind: (kind: RefKind) => string;
+  manualUnlisted: (count: number) => string;
+  /** An element without a name where another one mentions it; `type` is its type in words. */
+  manualUnnamed: (type: string) => string;
+  manualUnnamedAttribute: () => string;
+  manualUnnamedProcess: () => string;
+  /** The title of the manual of a repository without a name. */
+  manualTitle: () => string;
+  manualUnknownProcess: (slug: string) => string;
+  manualNoProcess: () => string;
+
   /* --- `chartsSvg()` (charts.ts, #636): the app's Results charts --- */
   chartUtilization: () => string;
   chartInstances: () => string;
@@ -459,6 +495,9 @@ export interface CliMessages {
   exportInvalidFormat: (value: string, accepted: string) => string;
   exportOutRequired: (kind: string) => string;
   exportTargetIsSource: (target: string) => string;
+  exportTargetInProject: (target: string) => string;
+  /** `code` is the reader's own; `reason` says what it found. */
+  exportFolderUnreadable: (folder: string, code: string, reason: 'model' | 'link' | 'manifest') => string;
   exportFileNeeded: (path: string) => string;
   exportRunAndScenario: () => string;
   /* --- the run overlay of `lila export diagram` / `export_diagram` (#669) -- */
@@ -682,6 +721,9 @@ export interface CliMessages {
  * As in `CliMessages`, entries are bodies: `<tool>: ` is added by the caller.
  */
 export interface McpMessages {
+  /** #1049: `narrower` are arguments that shrink the answer; `written` is `null` for a tool that only reads. */
+  answerTooLarge: (narrower: string | null, written: boolean | null) => string;
+  errorTooLarge: (beginning: string) => string;
   /* --- `describe_process` summary ----------------------------------- */
   /** Node type of the IR (`task`, `xor`, …) in prose. An unknown type comes back unchanged. */
   nodeType: (type: string) => string;
