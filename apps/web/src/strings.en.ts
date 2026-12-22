@@ -1776,6 +1776,9 @@ export const en = {
       `Delete «${nombre}» with its scenarios and runs? The other processes of the project stay.`,
     /** #793: after `confirmarBorrar` when maps show the process; the nodes follow as a list. */
     confirmarBorrarEnMapas: 'These map nodes show it. They stay on their maps as placeholders, with the name they show now, pointing to nothing:',
+    /** #803: after the map nodes when roles link a resource pool of the process. */
+    confirmarBorrarEnRoles: (n: number, roles: string): string =>
+      `${n === 1 ? '1 role loses its link' : `${n} roles lose their link`} to this process's resource pools: ${roles}`,
     /** Breadcrumb back from a called process (#461). */
     volverA: (nombre: string): string => `Back to ${nombre}`,
     /** Double-click on a call activity whose `calledElement` is not a process here (#461). */

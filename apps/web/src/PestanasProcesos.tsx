@@ -20,7 +20,7 @@ export interface PestanaProceso {
   readonly name: string;
 }
 
-type Peticion = { tipo: 'nuevo' } | { tipo: 'renombrar'; indice: number } | { tipo: 'borrar'; indice: number; usos: readonly string[] };
+type Peticion = { tipo: 'nuevo' } | { tipo: 'renombrar'; indice: number } | { tipo: 'borrar'; indice: number; usos: readonly string[]; roles: readonly string[] };
 
 export function PestanasProcesos(props: {
   /** Every process, in order; one entry for a one-process project. */
@@ -55,6 +55,8 @@ export function PestanasProcesos(props: {
   usosDeMapa?: (id: string) => readonly string[];
   /** #793: the map nodes that target the process at `indice`; its delete confirmation lists them. */
   usosDeProceso?: (indice: number) => readonly string[];
+  /** #803: the names of the roles with a pool link to the process at `indice`; the same confirmation names them. */
+  rolesDeProceso?: (indice: number) => readonly string[];
 }): React.JSX.Element {
   const S = useStrings();
   const [peticion, setPeticion] = useState<Peticion | null>(null);
@@ -101,7 +103,7 @@ export function PestanasProcesos(props: {
           </button>
           {i === actual && <>
             <button type="button" className="cerrar" aria-label={S.procesos.renombrarProceso(p.name)} title={S.procesos.renombrar} disabled={props.deshabilitado} onClick={() => pedir({ tipo: 'renombrar', indice: i })}>✎</button>
-            <button type="button" className="cerrar" aria-label={S.procesos.borrarProceso(p.name)} title={S.procesos.borrar} disabled={props.deshabilitado} onClick={() => pedir({ tipo: 'borrar', indice: i, usos: props.usosDeProceso?.(i) ?? [] })}>✕</button>
+            <button type="button" className="cerrar" aria-label={S.procesos.borrarProceso(p.name)} title={S.procesos.borrar} disabled={props.deshabilitado} onClick={() => pedir({ tipo: 'borrar', indice: i, usos: props.usosDeProceso?.(i) ?? [], roles: props.rolesDeProceso?.(i) ?? [] })}>✕</button>
           </>}
         </span>
       )) : (
@@ -130,6 +132,8 @@ export function PestanasProcesos(props: {
                   <p>{S.procesos.confirmarBorrarEnMapas}</p>
                   <ul className="usos-mapa">{peticion.usos.map((u, i) => <li key={i}>{u}</li>)}</ul>
                 </>}
+                {/* #803: the roles that lose a pool link with it (RM-03 § 7), after the map nodes. */}
+                {peticion.roles.length > 0 && <p>{S.procesos.confirmarBorrarEnRoles(peticion.roles.length, peticion.roles.join(', '))}</p>}
               </>
               : (
                 <label className="campo-proceso">

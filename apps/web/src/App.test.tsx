@@ -11,12 +11,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Modelador } from './Modeler';
 import { parseBpmn } from '@lila-modeler/engine/bpmn';
 import { simulate } from '@lila-modeler/engine';
-import { catalogTable, catalogTableWorkbook, decodeLila, processesOf, decodeLilaArchive, encodeLila, lilaEntryNames, renderMapSvg, withCatalog } from '@lila-modeler/engine/project';
+import { catalogTable, catalogTableWorkbook, decodeLila, lintCatalog, processesOf, decodeLilaArchive, encodeLila, lilaEntryNames, renderMapSvg, withCatalog } from '@lila-modeler/engine/project';
 import { DesktopStore } from './store/DesktopStore';
 import { encodeProject, newModelXml, readLila, seedModelXml } from './project';
 import type { ProjectDocument, ProjectSessionStore } from './store/ProjectStore';
 import { App, temaClaro } from './App';
-import { AUDITOR, HOTEL_CATALOG, hotelRepository, LEGACY_ROLE, RECEPTIONIST as RECEPTIONIST_HOTEL, SHIFT_SUPERVISOR } from './RaciView.fixture';
+import { AUDITOR, BILLING_CLERK, HOTEL_CATALOG, hotelRepository, LEGACY_ROLE, RECEPTIONIST as RECEPTIONIST_HOTEL, SHIFT_SUPERVISOR } from './RaciView.fixture';
+import { HOTEL_POOLS_CATALOG } from './catalogPools.fixture';
 import { hotelTables } from '../../../packages/engine/test/project/fixtures/hotel-tables.js';
 import { applyTheme } from './theme/applyTheme';
 // The app boots in English (jsdom's `navigator.language` is `en-US`), so the texts this suite
@@ -7171,6 +7172,89 @@ describe('create, rename and delete maps; a process delete detaches map nodes (#
     const { textos, nodos } = await pedirBorrarProceso('Housekeeping');
     expect(textos).toEqual([T.procesos.confirmarBorrar('Housekeeping')]);
     expect(nodos).toEqual([]);
+  });
+
+  /** #803: #793's Hotel with #96's pool links, and Receptionist also linked to Check-out. */
+  function hotelConEnlaces(): ProjectDocument {
+    const doc = hotelWithMapsDocument();
+    const enlaces = new Map(HOTEL_POOLS_CATALOG.map((o) => [o.id, o.poolLinks]));
+    return { ...doc, catalog: doc.catalog!.map((o) => {
+      const poolLinks = enlaces.get(o.id) as { process: string; pool: string }[] | undefined;
+      if (poolLinks === undefined) return o;
+      return { ...o, poolLinks: o.id === RECEPTIONIST_HOTEL ? [...poolLinks, { process: 'process-h3chk0ut6d7e', pool: 'front-desk' }] : poolLinks };
+    }) };
+  }
+  const rol = (doc: ProjectDocument, id: string) => doc.catalog!.find((o) => o.id === id)!;
+  const enlacesA = async (doc: ProjectDocument, proceso: string) => (await lintCatalog(doc)).filter((w) => w.code === 'W-ENLACE-POOL' && JSON.stringify(w).includes(proceso));
+  const entradaDeRol = (id: string) => `catalog/role/${id}.json`;
+
+  it.each([false, true])('#803: Delete Check-out: the map nodes, then the roles; Cancel changes nothing; yes rewrites the map and Receptionist in one change (Advanced %s)', async (avanzado) => {
+    if (avanzado) { localStorage.setItem(storageKey('avanzado'), '1'); await montar(); }
+    lienzoQueRecuerda();
+    const original = entradas(hotelConEnlaces());
+    await abrirHotel(hotelConEnlaces());
+    const lineas = [T.procesos.confirmarBorrar('Check-out'), T.procesos.confirmarBorrarEnMapas, T.procesos.confirmarBorrarEnRoles(1, 'Receptionist')];
+    const pedido = await pedirBorrarProceso('Check-out');
+    expect(pedido).toEqual({ textos: lineas, nodos: ['Hotel › Check-out'] });
+    await responder(dialogoProceso()!, T.app.cancelar);
+    expect(sinGuardar()).toBe(false);
+    await click(T.app.guardar);
+    const trasCancelar = entradas(guardado());
+    // Visiting a tab seeds its default scenarios; nothing else is new.
+    expect(Object.keys(trasCancelar).filter((n) => !(n in original) && !n.endsWith('.scenario.json'))).toEqual([]);
+    expect(Object.keys(original).filter((n) => Buffer.compare(original[n]!, trasCancelar[n] ?? new Uint8Array()) !== 0)).toEqual([]);
+
+    await pedirBorrarProceso('Check-out');
+    await responder(dialogoProceso()!, T.procesos.borrar);
+    expect(sinGuardar()).toBe(true);
+    await click(T.app.guardar);
+    const doc = guardado();
+    const archivo = entradas(doc);
+    expect(sha256(archivo[HOTEL_MAP_ENTRY]!)).toBe('f2eeb8b17d1e5a838793d62913244638a0346dfd44ae79ce62206b93fd2315c3');
+    expect(rol(doc, RECEPTIONIST_HOTEL)).toMatchObject({ revision: 2, poolLinks: [{ process: 'process-h1chk1n0a2b3', pool: 'receptionist' }] });
+    for (const n of Object.keys(original).filter((n) => n.startsWith('catalog/') && n !== entradaDeRol(RECEPTIONIST_HOTEL))) expect(archivo[n], n).toEqual(original[n]);
+    expect(await enlacesA(doc, 'process-h3chk0ut6d7e')).toEqual([]);
+  });
+
+  it('#803: Delete Check-in: three roles lose every link to it; Auditor keeps its dangling link', async () => {
+    lienzoQueRecuerda();
+    await abrirHotel(hotelConEnlaces());
+    const pedido = await pedirBorrarProceso('Check-in');
+    expect(pedido.nodos).toEqual(['Hotel › Check-in']);
+    expect(pedido.textos.at(-1)).toBe(T.procesos.confirmarBorrarEnRoles(3, 'Billing clerk, Receptionist, Shift supervisor'));
+    await responder(dialogoProceso()!, T.procesos.borrar);
+    await click(T.app.guardar);
+    const doc = guardado();
+    expect(rol(doc, BILLING_CLERK)).not.toHaveProperty('poolLinks');
+    expect(rol(doc, SHIFT_SUPERVISOR)).not.toHaveProperty('poolLinks');
+    expect(rol(doc, RECEPTIONIST_HOTEL).poolLinks).toEqual([{ process: 'process-h3chk0ut6d7e', pool: 'front-desk' }]);
+    expect(rol(doc, AUDITOR)).toEqual(rol(hotelConEnlaces(), AUDITOR));
+    expect(await enlacesA(doc, 'process-h1chk1n0a2b3')).toEqual([]);
+  });
+
+  it('#803: Delete Archive, which no role links: the map line and no role line', async () => {
+    lienzoQueRecuerda();
+    await abrirHotel(hotelConEnlaces());
+    expect(await pedirBorrarProceso('Archive')).toEqual({ textos: [T.procesos.confirmarBorrar('Archive'), T.procesos.confirmarBorrarEnMapas], nodos: ['Hotel › Archive'] });
+  });
+
+  it('#803: without maps the roles are still named, and «Undo last catalog change» after the delete brings no link back', async () => {
+    lienzoQueRecuerda();
+    const { maps: _sinMapas, ...sinMapas } = hotelConEnlaces();
+    await abrirHotel(sinMapas);
+    await abrirCatalogo();
+    await elegirEnCatalogo('Receptionist');
+    await renombrarEnCatalogo('Front desk');
+    await escapeEnCatalogo();
+    const pedido = await pedirBorrarProceso('Check-in');
+    expect(pedido).toEqual({ textos: [T.procesos.confirmarBorrar('Check-in'), T.procesos.confirmarBorrarEnRoles(3, 'Billing clerk, Front desk, Shift supervisor')], nodos: [] });
+    await responder(dialogoProceso()!, T.procesos.borrar);
+    await act(async () => botonDeshacerCatalogo().click());
+    await click(T.app.guardar);
+    const doc = guardado();
+    expect(rol(doc, RECEPTIONIST_HOTEL)).toMatchObject({ name: 'Receptionist', poolLinks: [{ process: 'process-h3chk0ut6d7e', pool: 'front-desk' }] });
+    expect(rol(doc, BILLING_CLERK)).not.toHaveProperty('poolLinks');
+    expect(await enlacesA(doc, 'process-h1chk1n0a2b3')).toEqual([]);
   });
 
   it('cycle: Delete Hotel lists «Back office › Up to Hotel»; the node keeps its own name, loses its target, and Back office is rewritten at revision 3', async () => {
