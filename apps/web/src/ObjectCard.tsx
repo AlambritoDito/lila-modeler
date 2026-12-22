@@ -18,7 +18,7 @@ import {
 } from '@lila-modeler/engine/project';
 import { useEffect, useId, useRef, useState } from 'react';
 import { useLocale, useStrings } from './i18n';
-import { BotonMas, devolverFoco, type DestinoFicha } from './ProcessCard';
+import { BotonMas, devolverFoco, type DestinoFicha, useFocoDentro } from './ProcessCard';
 import { ceder, FILAS_POR_TANDA, unaLinea } from './RiskRegister';
 
 /** A catalog object by its type and id. */
@@ -33,6 +33,8 @@ const TRAMO = 30;
 interface Props {
   /** The repository as it is now. */
   leer: () => Promise<{ readonly documento: ProjectDocument }>;
+  /** A new value when the repository changed: the card reads it again. */
+  revision?: unknown;
   /** The object to show. A new value while mounted opens it, with «Back» to the one before. */
   pedido: ObjetoFicha;
   /** Settings → Advanced: objects and elements show their id too. */
@@ -58,7 +60,7 @@ interface Paso {
   readonly limites?: ReadonlyMap<string, number>;
 }
 
-export function ObjectCard({ leer, pedido, mostrarIds, tapada, onExportar, onIr, onCatalogo, onCerrar }: Props): React.JSX.Element {
+export function ObjectCard({ leer, revision, pedido, mostrarIds, tapada, onExportar, onIr, onCatalogo, onCerrar }: Props): React.JSX.Element {
   const S = useStrings();
   const F = S.fichaObjeto;
   const C = S.fichaProceso;
@@ -74,8 +76,9 @@ export function ObjectCard({ leer, pedido, mostrarIds, tapada, onExportar, onIr,
   const base = useId();
   const [pila, setPila] = useState<readonly Paso[]>([{ objeto: pedido }]);
   const actual = pila[pila.length - 1]!;
-  const [documento, setDocumento] = useState<ProjectDocument | null>(null);
-  const [leida, setLeida] = useState<{ readonly ficha: Ficha; readonly documento: ProjectDocument } | null>(null);
+  const [repositorio, setRepositorio] = useState<{ readonly documento: ProjectDocument; readonly revision: unknown } | null>(null);
+  const documento = repositorio?.documento ?? null;
+  const [leida, setLeida] = useState<{ readonly ficha: Ficha; readonly documento: ProjectDocument; readonly revision: unknown } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
   const [personas, setPersonas] = useState(false);
@@ -87,17 +90,20 @@ export function ObjectCard({ leer, pedido, mostrarIds, tapada, onExportar, onIr,
   const dejado = useRef<HTMLElement | null>(null);
 
   function releer(vigente: () => boolean = () => true): void {
-    leer().then((l) => { if (vigente()) setDocumento(l.documento); }, (e: unknown) => { if (vigente()) setError(unaLinea(e)); });
+    leer().then((l) => { if (vigente()) setRepositorio({ documento: l.documento, revision }); }, (e: unknown) => { if (vigente()) setError(unaLinea(e)); });
   }
 
   useEffect(() => {
     if (anfitrion?.open === true) anfitrion.close();
     if (!dialogo.current?.open) dialogo.current?.showModal();
     titulo.current?.focus();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
     let vigente = true;
     releer(() => vigente);
     return () => { vigente = false; };
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [revision]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const tapado = useRef(tapada);
   useEffect(() => {
@@ -105,7 +111,8 @@ export function ObjectCard({ leer, pedido, mostrarIds, tapada, onExportar, onIr,
     tapado.current = tapada;
     if (tapada) return;
     if (!dialogo.current?.open) dialogo.current?.showModal();
-    (dejado.current?.isConnected === true ? dejado.current : titulo.current)?.focus();
+    const antes = dejado.current;
+    (antes?.isConnected === true && !antes.matches(':disabled') ? antes : titulo.current)?.focus();
     releer();
   }, [tapada]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -135,11 +142,14 @@ export function ObjectCard({ leer, pedido, mostrarIds, tapada, onExportar, onIr,
     setError(null);
     if (!documento.catalog?.some((o) => o.type === type && o.id === id)) { setLeida(null); setError(F.noEsta); return undefined; }
     objectCard(documento, type, id, { pause, locale }).then(
-      (f) => { if (vigente) setLeida({ ficha: f, documento }); },
+      (f) => { if (vigente) setLeida({ ficha: f, documento, revision: repositorio!.revision }); },
       (e: unknown) => { if (vigente) setError(F.error(unaLinea(e))); },
     );
     return () => { vigente = false; };
-  }, [documento, type, id, locale]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [repositorio, type, id, locale]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Never export a card older than the repository: off until it has been read again.
+  const vieja = leida !== null && leida.revision !== revision;
 
   const clave = `${type}/${id}`;
   useEffect(() => {
@@ -149,6 +159,8 @@ export function ObjectCard({ leer, pedido, mostrarIds, tapada, onExportar, onIr,
     const destino = fila === undefined ? undefined : dialogo.current?.querySelector<HTMLElement>(`[data-fila="${CSS.escape(fila)}"]`);
     (destino ?? encabezado.current)?.focus();
   }, [ficha === null, clave]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useFocoDentro(dialogo, titulo, [objeto === undefined, ficha, tapada]);
 
   function mostrar(pasos: readonly Paso[], limitesNuevos: ReadonlyMap<string, number> = new Map()): void {
     setPila(pasos);
@@ -310,7 +322,8 @@ export function ObjectCard({ leer, pedido, mostrarIds, tapada, onExportar, onIr,
           </li>
         ))}
       </ul>
-      {mas('processUses', total)}
+      <BotonMas vistos={cuantas('processUses')} total={total} paso={FILAS_POR_TANDA} texto={C.mas} filas=":scope .ficha-filas > li"
+        onMas={(n) => setLimites(new Map(limites).set('processUses', n))} />
     </>);
   }
 
@@ -375,7 +388,7 @@ export function ObjectCard({ leer, pedido, mostrarIds, tapada, onExportar, onIr,
             <input type="checkbox" checked={personas} onChange={(e) => setPersonas(e.target.checked)} />
             {F.incluirPersonas}
           </label>}
-          <button type="button" className="boton" disabled={ficha === null} onClick={() => { if (ficha !== null) void exportar(ficha); }}>{C.exportarXlsx}</button>
+          <button type="button" className="boton" disabled={ficha === null || vieja} onClick={() => { if (ficha !== null) void exportar(ficha); }}>{C.exportarXlsx}</button>
           <button type="button" className="boton" disabled={objeto === undefined} onClick={() => alCatalogo(actual.objeto)}>{F.editar}</button>
           <button type="button" className="boton" onClick={cerrar}>{C.cerrar}</button>
         </div>

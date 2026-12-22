@@ -1598,6 +1598,8 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
     const indice = procesos.findIndex((p) => p.slug === slug);
     if (indice >= 0) void cambiarProceso(indice);
   }
+  /** A new value when something the cards read changed, so none of them shows or exports what it was. */
+  const revisionDelRepositorio = useMemo(() => ({}), [extras, procesos, escenarios, projectName]);
   /** #735: what «Called process» offers; nothing in a loose diagram or a one-process project. */
   const llamables = useMemo(() => (suelto ? undefined : procesosLlamables(procesos, activo)), [suelto, procesos, activo]);
   /** #94: the repository as a save would write it (the canvas process read live), and the canvas process's slug. */
@@ -3962,6 +3964,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
       />}
       {fichaAbierta && <ProcessCard
         leer={leerParaRaci}
+        revision={revisionDelRepositorio}
         mostrarIds={avanzado}
         onExportar={(datos, proceso) => exportarRaci('xlsx', datos, `${S.fichaProceso.archivo} ${proceso}`)}
         onIr={(destino) => void irDesdeFicha(destino)}
@@ -3970,6 +3973,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
       />}
       {fichaObjeto !== null && <ObjectCard
         leer={leerParaRaci}
+        revision={revisionDelRepositorio}
         pedido={fichaObjeto}
         mostrarIds={avanzado}
         tapada={fichaTapada}

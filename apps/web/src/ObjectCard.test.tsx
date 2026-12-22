@@ -159,6 +159,20 @@ describe('content', () => {
     expect(pares('objectUses')).toHaveLength(400);
     expect(document.activeElement).toBe(seccion('objectUses').querySelectorAll('li button')[200]);
   });
+  it('«Show more» on uses grouped by process keeps the focus on the rows, to the last batch (QA of #1010)', async () => {
+    const role = de('Receptionist').id;
+    const tareas = Array.from({ length: 450 }, (_, i) => `<bpmn:task id="Task_n${i}" name="Step ${i}"><bpmn:extensionElements><lila:responsibility type="R" roleRef="${role}" /></bpmn:extensionElements></bpmn:task>`).join('');
+    const muchos = withProcesses(hotel, processesOf(hotel).map((p) => (p.slug === 'archive'
+      ? { ...p, model: { ...p.model, xml: p.model.xml.replace('</bpmn:process>', `${tareas}</bpmn:process>`) } } : p)), { repository: true });
+    await montar(muchos, 'Receptionist');
+    const botones = (): HTMLButtonElement[] => [...seccion('processUses').querySelectorAll<HTMLButtonElement>('.ficha-filas > li button')];
+    expect(botones()).toHaveLength(200);
+    for (const antes of [200, 400]) {
+      await act(async () => seccion('processUses').querySelector<HTMLButtonElement>('.ficha-mas')!.click());
+      expect(document.activeElement).toBe(botones()[antes]);
+    }
+    expect(seccion('processUses').querySelector('.ficha-mas')).toBeNull();
+  });
 });
 
 describe('rows, export and keyboard', () => {

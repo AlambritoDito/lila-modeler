@@ -52,7 +52,10 @@ export const unaLinea = (e: unknown): string => {
 /** Draws more rows or uses, and moves the focus to the first new one: the button that had it may be gone. */
 export function dibujarMas(dibujar: () => void, contenedor: Element, nuevos: string, antes: number): void {
   flushSync(dibujar);
-  contenedor.querySelectorAll(nuevos)[antes]?.querySelector('button')?.focus();
+  // A row may have nothing to press; the focus never falls out of the dialog.
+  const filas = [...contenedor.querySelectorAll(nuevos)];
+  const fila = filas.slice(antes).find((f) => f.querySelector('button') !== null) ?? filas.reverse().find((f) => f.querySelector('button') !== null);
+  (fila?.querySelector('button') ?? contenedor.closest('dialog')?.querySelector<HTMLElement>('h2[tabindex], select, button'))?.focus();
 }
 
 async function leerProceso(documento: ProjectDocument, p: ReturnType<typeof processesOf>[number]): Promise<Proceso> {
