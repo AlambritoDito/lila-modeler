@@ -1032,9 +1032,13 @@ destruía, con adjuntos o sin ellos. 1.0.x lo sigue haciendo. Las reglas de abaj
 - **Un archivo cuyos registros no concuerdan entre sí o con su contenido se rechaza** con
   `LILA-ARCHIVE-DAMAGED` (`E-ARCHIVO-DANADO`), nunca se lee truncado: esa regla es de #845 (un
   recuento de entradas que dio la vuelta, un tamaño que miente, un directorio que no está donde dice
-  el registro final). Un archivo cortado es `LILA-ZIP`. Las dos cosas existen hoy (ejecutado). El
-  CRC-32 no se comprueba. Cuando #951 añada esa comprobación, una diferencia en una entrada de adjunto
-  sigue V4 (§ 2.6): la entrada se conserva y se informa, y el repositorio se abre.
+  el registro final). Un archivo cortado es `LILA-ZIP`. Las dos cosas existen hoy (ejecutado). Cada
+  entrada se comprueba contra el CRC-32 del directorio central (#951); una que no coincide rechaza el
+  archivo y se nombra, salvo que el lector ya excluya ese archivo por ilegible
+  (`docs/es/PROJECT_FORMAT.md`). Una diferencia en una entrada de adjunto sigue V4 (§ 2.6): la entrada
+  se conserva y el repositorio se abre, con una línea en `problems` `does not match its checksum: the
+  attachment is damaged; kept as is.` (se detecta al abrir, a diferencia de un hash distinto). La
+  basura y las carpetas no se comprueban.
 - **Lo que un archivo puede ocupar una vez descomprimido** (la cota de inflado, #933). El tamaño del
   archivo no dice nada de lo que reserva abrirlo. Antes de inflar o copiar ninguna entrada, todo
   lector — `decodeLila`, `decodeLilaArchive` con `'skip'` o sin él, `readLilaPreserved` — toma el

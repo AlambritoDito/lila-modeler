@@ -48,15 +48,16 @@ async function montar(documento: ProjectDocument, enLienzo = 'check-in') {
   const raiz = createRoot(contenedor);
   const exportar = vi.fn<(datos: Uint8Array, proceso: string) => void>();
   const ir = vi.fn<(destino: DestinoFicha) => void>();
+  const ficha = vi.fn<(objeto: { type: string; id: string }) => void>();
   function Arnes(): React.JSX.Element | null {
     const [abierto, setAbierto] = useState(true);
     if (!abierto) return null;
-    return <ProcessCard leer={async () => ({ documento, enLienzo })} mostrarIds={false} onExportar={exportar} onIr={ir} onCerrar={() => setAbierto(false)} />;
+    return <ProcessCard leer={async () => ({ documento, enLienzo })} mostrarIds={false} onExportar={exportar} onIr={ir} onFicha={ficha} onCerrar={() => setAbierto(false)} />;
   }
   await act(async () => { raiz.render(<Arnes />); });
   desmontar.push(() => { act(() => { raiz.unmount(); }); contenedor.remove(); });
   await leido();
-  return { boton, exportar, ir };
+  return { boton, exportar, ir, ficha };
 }
 
 async function elegir(slug: string): Promise<void> {
@@ -172,9 +173,16 @@ describe('content', () => {
 });
 
 describe('every row has a target', () => {
-  it('an object, an unresolved one, calls, callers', async () => {
+  it('a resolved object asks for its card and this one stays', async () => {
+    const { ir, ficha } = await montar(hotel, 'archive');
+    await act(async () => boton('Archived records lost', seccion('risks')).click());
+    expect(ficha).toHaveBeenCalledExactlyOnceWith({ type: 'risk', id: 'constructor' });
+    expect(ir).not.toHaveBeenCalled();
+    expect(dialogo().open).toBe(true);
+  });
+
+  it('an unresolved object, calls, callers', async () => {
     const casos: Array<[string, string, () => HTMLButtonElement, DestinoFicha]> = [
-      ['check-in', 'resolved object', () => boton('Auditor', seccion('roles')), { tipo: 'objeto', objeto: { type: 'role', id: hotel.catalog!.find((o) => o.name === 'Auditor')!.id } }],
       ['check-in', 'use', () => boton('Take payment', seccion('roles')), { tipo: 'elemento', slug: 'check-in', element: 'Task_Payment', nombre: 'Take payment', delProceso: false }],
       ['check-in', 'process-level use', () => boton(T.registroRiesgos.elProceso, seccion('controls')), { tipo: 'elemento', slug: 'check-in', element: 'Process_CheckIn', nombre: T.registroRiesgos.elProceso, delProceso: true }],
       ['check-in', 'unresolved system', () => boton(SYSTEM_MISSING, seccion('systems')), { tipo: 'elemento', slug: 'check-in', element: 'Task_Payment', nombre: 'Take payment', delProceso: false }],
@@ -183,7 +191,6 @@ describe('every row has a target', () => {
       ['billing', 'unresolved risk', () => boton('risk-legacy', seccion('risks')), { tipo: 'elemento', slug: 'billing', element: 'Task_Invoice', nombre: 'Issue invoice', delProceso: false }],
       ['billing', 'caller', () => boton('Bill the stay', filas('calledBy')[1]!), { tipo: 'elemento', slug: 'check-out', element: 'Call_Bill', nombre: 'Bill the stay', delProceso: false }],
       ['check-out', 'unresolved call', () => boton('Process_Missing', seccion('calls')), { tipo: 'elemento', slug: 'check-out', element: 'Call_Partner', nombre: 'Notify partner', delProceso: false }],
-      ['archive', 'risk constructor', () => boton('Archived records lost', seccion('risks')), { tipo: 'objeto', objeto: { type: 'risk', id: 'constructor' } }],
     ];
     for (const [slug, nombre, buscar, esperado] of casos) {
       const { ir } = await montar(hotel, slug);

@@ -476,7 +476,7 @@ export const en = {
       titulo: 'Command palette',
       pista: 'Search elements, scenarios, modes and actions',
       sinResultados: (consulta: string): string => `Nothing matches «${consulta}».`,
-      grupos: { elementos: 'Elements', escenarios: 'Scenarios', modos: 'Modes', acciones: 'Actions' },
+      grupos: { elementos: 'Elements', escenarios: 'Scenarios', modos: 'Modes', acciones: 'Actions', objetos: 'Catalog' },
     },
     grupos: {
       eventosInicio: 'Start events',
@@ -1761,6 +1761,7 @@ export const en = {
     /** The five failures of the `.lila` CONTAINER (ADR-027), as opposed to the document's. */
     errorZip: 'This file is not a readable .lila (it could not be decompressed).',
     errorArchivoDanado: 'This .lila file is damaged: its records do not match its content. It was not changed.',
+    errorSumaArchivo: (entry: string) => `This .lila file is damaged: ${entry} does not match its checksum. It was not changed. Open a backup or a recovery copy, or ask for the file again.`,
     errorSinManifiesto: 'The file has no "lila-project.json": it is not a .lila project.',
     errorManifiesto: 'The file\u2019s "lila-project.json" is invalid or of an unsupported version.',
     errorSinModelo: 'The file has no "model.bpmn": it is not a .lila project.',
@@ -1829,8 +1830,8 @@ export const en = {
       'Try again in a moment.',
     /** `E-CAMBIO-EXTERNO` from the disk (#539): `nombre` changed outside Lila since it was last read. */
     errorCambioExterno: (nombre: string): string =>
-      `E-CAMBIO-EXTERNO: ${nombre} changed outside Lila since Lila last read or saved it, so nothing was saved. ` +
-      'Reload to get the other version, or use Save As to keep yours in another file.',
+      `E-CAMBIO-EXTERNO: ${nombre} changed or was removed outside Lila since Lila last read or saved it, so nothing was saved. ` +
+      'Use Save As to keep yours in another file. If the other version is still there, open it again to get it.',
     /** `E-CARPETA-OCUPADA` from the disk (#517): `ruta` holds another project's files. */
     errorCarpetaOcupada: (ruta: string): string =>
       `E-CARPETA-OCUPADA: ${ruta} holds files of another project or process, and saving would ` +
@@ -2644,6 +2645,41 @@ export const en = {
     ilegible: (motivo: string): string => `This process could not be read, so its lists are not shown: ${motivo}`,
     error: (detalle: string): string => `The process card could not be built: ${detalle}`,
     errorExportar: (detalle: string): string => `The process card could not be exported: ${detalle}`,
+    incompleto: (celdas: number): string => `Exported, but ${celdas} cell(s) could not be written whole.`,
+  },
+  /** The object card (#929): a read view of one catalog object. */
+  fichaObjeto: {
+    abrir: 'Open card',
+    comando: (nombre: string): string => `Object card: ${nombre}`,
+    titulo: 'Object card',
+    archivo: 'Object card',
+    volver: 'Back',
+    editar: 'Edit in catalog',
+    incluirPersonas: 'Include names of persons',
+    pendiente: 'Reading the repository…',
+    sinDescripcion: 'No description',
+    secciones: {
+      references: 'References',
+      assessment: 'Assessment',
+      holders: 'Holders',
+      poolLinks: 'Resource pools',
+      processUses: 'Used in processes',
+      objectUses: 'Used by other objects',
+      unreadable: 'May be used there',
+    },
+    sinUso: 'This object is not used.',
+    sinUsoLegible: 'No use found in the processes that could be read.',
+    noLegible: 'process could not be read',
+    sinResolver: 'not found',
+    ubicado: 'Placed',
+    estado: 'State',
+    probabilidad: 'Likelihood',
+    impacto: 'Impact',
+    puntaje: 'Score',
+    abrirFicha: (nombre: string): string => `Open the card of ${nombre}`,
+    noEsta: 'This object is no longer in the catalog.',
+    error: (detalle: string): string => `The object card could not be built: ${detalle}`,
+    errorExportar: (detalle: string): string => `The object card could not be exported: ${detalle}`,
     incompleto: (celdas: number): string => `Exported, but ${celdas} cell(s) could not be written whole.`,
   },
   /** The risk heatmap (#785): a dialog from the File menu and ⌘K, one scale, inherent or residual. */

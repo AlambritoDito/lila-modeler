@@ -739,6 +739,7 @@ export const en: Catalog = {
       `warning: "${file}" declares the encoding ${declared}, which does not match its bytes; it was read as ${readAs}. Check the accented names.`,
     encodingReplaced: (file: string, readAs: string) =>
       `warning: "${file}" has bytes that are not valid ${readAs}; they were replaced by U+FFFD. Check the names.`,
+    lilaChecksum: (entry) => `the .lila archive is damaged: ${entry} does not match its checksum. Nothing was changed. Open a backup or a recovery copy, or ask for the file again.`,
     lilaUnreadable: (file, detail) => `${file} cannot be opened as a .lila project: ${detail}`,
     lilaScenarioNotFound: (name, slug, file, available) =>
       `there is no file "${name}" and no scenario of that name in process "${slug}" of ${file}; ` +

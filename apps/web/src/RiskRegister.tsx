@@ -52,7 +52,10 @@ export const unaLinea = (e: unknown): string => {
 /** Draws more rows or uses, and moves the focus to the first new one: the button that had it may be gone. */
 export function dibujarMas(dibujar: () => void, contenedor: Element, nuevos: string, antes: number): void {
   flushSync(dibujar);
-  contenedor.querySelectorAll(nuevos)[antes]?.querySelector('button')?.focus();
+  // A row may have nothing to press; the focus never falls out of the dialog.
+  const filas = [...contenedor.querySelectorAll(nuevos)];
+  const fila = filas.slice(antes).find((f) => f.querySelector('button') !== null) ?? filas.reverse().find((f) => f.querySelector('button') !== null);
+  (fila?.querySelector('button') ?? contenedor.closest('dialog')?.querySelector<HTMLElement>('h2[tabindex], select, button'))?.focus();
 }
 
 async function leerProceso(documento: ProjectDocument, p: ReturnType<typeof processesOf>[number]): Promise<Proceso> {
@@ -84,6 +87,15 @@ async function leerProceso(documento: ProjectDocument, p: ReturnType<typeof proc
   };
 }
 
+/** Yields to the page with a message, not a timer: timers are throttled to one a second or less in a hidden tab. */
+export function ceder(): Promise<void> {
+  return new Promise<void>((r) => {
+    const canal = new MessageChannel();
+    canal.port1.onmessage = () => { canal.port1.close(); r(); };
+    canal.port2.postMessage(null);
+  });
+}
+
 async function leerRegistro(documento: ProjectDocument, vigente: () => boolean): Promise<Pick<Leido, 'procesos' | 'ilegibles'>> {
   const procesos: Proceso[] = [];
   const ilegibles: Leido['ilegibles'][number][] = [];
@@ -97,12 +109,7 @@ async function leerRegistro(documento: ProjectDocument, vigente: () => boolean):
     }
     // The parser resolves within microtasks: without a real pause the page would freeze until the last process.
     if (performance.now() - pausa > 50) {
-      // A message, not a timer: timers are throttled to one a second or less in a hidden tab.
-      await new Promise<void>((r) => {
-        const canal = new MessageChannel();
-        canal.port1.onmessage = () => { canal.port1.close(); r(); };
-        canal.port2.postMessage(null);
-      });
+      await ceder();
       pausa = performance.now();
     }
   }

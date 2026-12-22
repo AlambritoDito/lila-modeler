@@ -57,6 +57,7 @@ import {
   saveSimulationRun,
   writeExportDirectory,
   writeExportFile,
+  writeProjectFolderScenario,
   type JsonPatchOp,
   type LilaProcess,
 } from '@lila-modeler/engine/project-fs';
@@ -581,6 +582,12 @@ function existingJson(file: string, locale: Locale): unknown {
   }
 }
 
+/** `scenario` over `file`; in a project folder, with the revisions of `lila-project.json` (#997). */
+async function writeScenario(file: string, scenario: unknown, locale: Locale): Promise<{ file: string; notes: string[] }> {
+  const { written, note } = await writeProjectFolderScenario(file, scenario, locale);
+  return { file: written ? file : writeJsonAtomic(file, scenario, locale), notes: note === undefined ? [] : [note] };
+}
+
 interface PatchScenarioInput {
   scenario: string;
   project?: string | undefined;
@@ -647,12 +654,8 @@ async function patchScenario(input: PatchScenarioInput, locale: Locale): Promise
       return textResult({ scenario: outcome.scenario, file: scenarioPath, written: false, dryRun, notes: [agentToolMessages(locale).patchDryRun(scenarioPath), ...outcome.notes] });
     }
     try {
-      const file = writeJsonAtomic(
-        scenarioPath,
-        withRelativeModel(outcome.scenario, scenarioPath),
-        locale,
-      );
-      return textResult({ scenario: outcome.scenario, file, written: true, dryRun, notes: outcome.notes });
+      const { file, notes } = await writeScenario(scenarioPath, withRelativeModel(outcome.scenario, scenarioPath), locale);
+      return textResult({ scenario: outcome.scenario, file, written: true, dryRun, notes: [...notes, ...outcome.notes] });
     } catch (error) {
       return fail(message(error));
     }
@@ -691,8 +694,8 @@ async function patchScenario(input: PatchScenarioInput, locale: Locale): Promise
   }
 
   try {
-    const file = writeJsonAtomic(saveToPath, candidate, locale);
-    return textResult({ scenario: outcome.scenario, file, written: true, dryRun, notes: outcome.notes });
+    const { file, notes } = await writeScenario(saveToPath, candidate, locale);
+    return textResult({ scenario: outcome.scenario, file, written: true, dryRun, notes: [...notes, ...outcome.notes] });
   } catch (error) {
     return fail(message(error));
   }
@@ -930,7 +933,10 @@ export function createServer(options: ServerOptions = {}): McpServer {
         'outside `[0,1]`, `capacity` < 1, a `ref` that does not exist in `resources`, …) is rejected ' +
         'without writing anything. With `project` (a .lila), `scenario`, `extendsFrom` and `saveTo` ' +
         'are scenario names inside that process, and the archive is rewritten atomically with every ' +
-        'other process unchanged. `dryRun: true` validates and writes nothing. Like `lila scenario ' +
+        'other process unchanged. Without `project`, a file that belongs to a project folder ' +
+        '(`lila-project.json`) also raises there the revision of the scenario and of every scenario ' +
+        'that extends it, so their saved runs stop being current; if that manifest cannot be read, ' +
+        'nothing is written. `dryRun: true` validates and writes nothing. Like `lila scenario ' +
         'patch` (for a .lila).',
       inputSchema: z.object({
         scenario: z

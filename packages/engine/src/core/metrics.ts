@@ -447,6 +447,12 @@ export function aggregateReplication(
     costByCase.set(row.caseId, (costByCase.get(row.caseId) ?? 0) + row.cost);
 
   }
+  // R-COST-4: events and gateways have no row; their charges arrive on the case and the counters.
+  for (const record of run.cases) {
+    if (record.eventCost === undefined) continue;
+    const caseId = String(record.caseId);
+    costByCase.set(caseId, (costByCase.get(caseId) ?? 0) + record.eventCost);
+  }
 
   // Una actividad AND tendrá varias filas: processing/esperas pertenecen a la instancia y se
   // agregan una sola vez; costos por pool sí se sumaron fila por fila arriba (ADR-025).
@@ -534,6 +540,7 @@ export function aggregateReplication(
   }
 
   const elements: Record<string, ElementMetrics> = {};
+  let eventCostTotal = 0;
   for (const nodeId of Object.keys(ir.nodes)) {
     const counters = run.elements[nodeId] ?? { started: 0, completed: 0 };
     const metrics = emptyElementMetrics(counters.started, counters.completed);
@@ -541,7 +548,8 @@ export function aggregateReplication(
     metrics.resourceWait = statSd(resourceWaitByElement.get(nodeId) ?? []);
     metrics.offHoursWait = statSd(offHoursWaitByElement.get(nodeId) ?? []);
     metrics.queueLength = queueLength(queueByElement.get(nodeId) ?? [], windowDuration);
-    metrics.fixedCostTotal = fixedCostByElement.get(nodeId) ?? 0;
+    metrics.fixedCostTotal = (fixedCostByElement.get(nodeId) ?? 0) + (counters.fixedCost ?? 0);
+    eventCostTotal += counters.fixedCost ?? 0;
     elements[nodeId] = metrics;
   }
 
@@ -745,7 +753,7 @@ export function aggregateReplication(
     };
   }
   const completedCaseCosts = completedCases.map((record) => costByCase.get(String(record.caseId)) ?? 0);
-  const totalCost = includedRows.reduce((total, row) => total + row.cost, 0);
+  const totalCost = includedRows.reduce((total, row) => total + row.cost, 0) + eventCostTotal;
   const effectiveSeconds = Math.max(0, run.statisticsDuration);
 
   return {

@@ -411,7 +411,14 @@ A reader believes no record it can check (#845): the central directory must be w
 as, the end record says, and hold that many entries; a deflated entry must inflate to its declared
 size; a stored entry must declare the same two sizes and end where the next record starts, or at its
 data descriptor. Otherwise the archive is refused whole with `LILA-ARCHIVE-DAMAGED`
-(`E-ARCHIVO-DANADO`) and the file is left as it was. CRC-32 is not checked.
+(`E-ARCHIVO-DANADO`) and the file is left as it was. Every entry is also checked against the CRC-32
+of the central directory (#951), and damaged content is never taken as good. A mismatch in a
+scenario, run, measurement, map or catalog file that no longer reads is treated as any unreadable
+one: excluded, kept byte for byte and reported in `problems`, with the checksum, and the rest of the
+project opens (after a save it has a valid checksum and still does not read, so it stays excluded).
+A mismatch in an attachment entry (`attachments/<sha256>[.<ext>]`) is kept and reported in the same
+way. Any other mismatch (the manifest, a model, content that still reads, an entry this version does
+not read) refuses the archive, naming the entry. Litter and folder records are not checked.
 
 The engine's codes are `LILA-ZIP`, `LILA-ARCHIVE-DAMAGED`, `LILA-NO-MANIFEST`, `LILA-MANIFEST`, `LILA-NO-MODEL`,
 `LILA-ENTRY-PATH` (the container) and `LILA-DOCUMENT`, `LILA-PROBLEMS`, `LILA-RUN`,

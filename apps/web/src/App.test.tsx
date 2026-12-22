@@ -1,7 +1,9 @@
 import type { SaveOutcome } from '../../desktop/src/bridge.js';
 // @vitest-environment jsdom
 import { hotelOrgRepository } from './catalogOrg.fixture';
+import { Blob as NodeBlob } from 'node:buffer';
 import { readFileSync } from 'node:fs';
+import { readWorkbook } from '../../../packages/engine/src/xlsx-read.js';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { act, StrictMode, useEffect } from 'react';
@@ -12,7 +14,7 @@ import type { Modelador } from './Modeler';
 import { annotateElement, parseBpmn } from '@lila-modeler/engine/bpmn';
 import { parseScenario, type ResolvedScenario } from '@lila-modeler/engine/schema';
 import { simulate } from '@lila-modeler/engine';
-import { catalogTable, catalogTableWorkbook, decodeLila, lintCatalog, defaultScenario, processesOf, storedRun, withProcesses, decodeLilaArchive, encodeLila, lilaEntryNames, renderMapSvg, withCatalog } from '@lila-modeler/engine/project';
+import { catalogTable, catalogTableWorkbook, decodeLila, lintCatalog, defaultScenario, processesOf, storedRun, withProcesses, decodeLilaArchive, encodeLila, lilaEntryNames, renderMapSvg, withCatalog, objectCard } from '@lila-modeler/engine/project';
 import { DesktopStore } from './store/DesktopStore';
 import { encodeProject, newModelXml, readLila, seedModelXml } from './project';
 import type { ProjectDocument, ProjectSessionStore } from './store/ProjectStore';
@@ -3853,7 +3855,7 @@ it('a project opened while the version 3 question is up cancels it; nothing chan
 
 // ---------- catalog panel: File menu, ⌘K, where used, rename and undo (#674) ----------
 
-const panelCatalogo = () => container.querySelector<HTMLDialogElement>('dialog.catalogo');
+const panelCatalogo = () => container.querySelector<HTMLDialogElement>('dialog.catalogo:not(.ficha)');
 const botonCatalogo = () => [...container.querySelectorAll<HTMLButtonElement>('.menu-archivo button')].find((b) => b.textContent === T.catalogo.panel.abrir)!;
 const filasCatalogo = () => [...panelCatalogo()!.querySelectorAll<HTMLButtonElement>('.catalogo-objeto')].map((b) => [b.querySelector('.nombre')!.textContent, b.querySelector('.conteo')!.textContent]);
 const usosCatalogo = () => [...panelCatalogo()!.querySelectorAll<HTMLButtonElement>('section.catalogo-detalle .catalogo-uso')];
@@ -8520,8 +8522,113 @@ it('the process card reads the canvas unsaved and every kind of row lands on its
 
   await abrirFichaDe('archive');
   await enFicha('risks', 'Archived records lost');
-  expect(panelCatalogo()?.open).toBe(true);
-  expect(panelCatalogo()!.querySelector('section.catalogo-detalle')!.getAttribute('aria-label')).toBe(T.catalogo.panel.detalle('Archived records lost'));
+  await fichaObjetoLista('Archived records lost');
+  expect(ficha()!.open).toBe(false);
+});
+
+// ---------- object card: entry points, one dialog at a time, navigation (#929) ----------
+
+const fichaObjeto = () => container.querySelector<HTMLDialogElement>('dialog.ficha-de-objeto');
+const abiertos = (): number => container.querySelectorAll('dialog[open]').length;
+async function fichaObjetoLista(nombre: string): Promise<void> {
+  await vi.waitFor(() => { expect(fichaObjeto()?.querySelector('.ficha-identidad h3')?.textContent).toBe(nombre); });
+  expect(fichaObjeto()!.open).toBe(true);
+  expect(abiertos()).toBe(1);
+}
+const escapar = (d: HTMLDialogElement) => act(async () => { d.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); });
+const botonDe = (raiz: ParentNode, rotulo: string): HTMLButtonElement =>
+  [...raiz.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === rotulo)!;
+const activar = (b: HTMLButtonElement) => act(async () => { b.focus(); b.click(); });
+const detalleDelPanel = (): string | null | undefined => panelCatalogo()!.querySelector('section.catalogo-detalle')?.getAttribute('aria-label');
+
+it('the object card from the process card: Esc returns to the row; a holder opens the panel over it and back (#929)', async () => {
+  lienzoQueRecuerda();
+  const doc = await insightsHotelRepository();
+  await abrirRepositorio(doc);
+  await asentarReparse();
+  await abrirFichaDe();
+  const fila = botonDe(ficha()!.querySelector('[data-seccion="roles"]')!, 'Receptionist');
+  await activar(fila);
+  await fichaObjetoLista('Receptionist');
+
+  await activar(botonDe(fichaObjeto()!.querySelector('[data-seccion="holders"]')!, 'Ben Carter'));
+  expect(abiertos()).toBe(1);
+  expect(detalleDelPanel()).toBe(T.catalogo.panel.detalle('Ben Carter'));
+  await escapar(panelCatalogo()!);
+  await fichaObjetoLista('Receptionist');
+  expect(document.activeElement?.textContent).toBe('Ben Carter');
+
+  await escapar(fichaObjeto()!);
+  expect(fichaObjeto()).toBeNull();
+  expect(ficha()!.open).toBe(true);
+  expect(abiertos()).toBe(1);
+  expect(document.activeElement).toBe(fila);
+
+  // A use leads to the canvas and takes every dialog with it.
+  await activar(fila);
+  await fichaObjetoLista('Receptionist');
+  mocks.seleccionar.mockClear();
+  const uso = fichaObjeto()!.querySelector<HTMLButtonElement>('[data-seccion="processUses"] button')!;
+  const destino = (await objectCard(doc, 'role', doc.catalog!.find((o) => o.name === 'Receptionist')!.id)).processUses[0]!;
+  await activar(uso);
+  await vi.waitFor(() => { expect(mocks.seleccionar).toHaveBeenLastCalledWith(destino.uses[0]!.element, { centrar: true }); });
+  expect([ficha(), fichaObjeto(), abiertos()]).toEqual([null, null, 0]);
+  expect(pestanaActual()).toBe(processesOf(doc).findIndex((p) => p.slug === destino.slug));
+});
+
+it('the object card from the catalog panel and ⌘K (#929)', async () => {
+  lienzoQueRecuerda();
+  await abrirRepositorio(await insightsHotelRepository());
+  await asentarReparse();
+  await abrirConTeclado();
+  await escribir(T.fichaObjeto.comando('Fax gateway'));
+  await teclaPaleta('Enter');
+  await fichaObjetoLista('Fax gateway');
+  expect(fichaObjeto()!.textContent).toContain(T.fichaObjeto.sinUso);
+
+  // «Edit in catalog», then «Open card» there.
+  await activar(botonDe(fichaObjeto()!, T.fichaObjeto.editar));
+  expect(detalleDelPanel()).toBe(T.catalogo.panel.detalle('Fax gateway'));
+  expect(abiertos()).toBe(1);
+  await activar(botonDe(panelCatalogo()!, T.fichaObjeto.abrir));
+  // The panel was over the card, so it gives way to it: still one card, no panel.
+  await fichaObjetoLista('Fax gateway');
+  expect(panelCatalogo()).toBeNull();
+  await escapar(fichaObjeto()!);
+  expect([fichaObjeto(), abiertos()]).toEqual([null, 0]);
+
+  await abrirConTeclado();
+  await escribir(T.fichaObjeto.comando('Property system'));
+  await teclaPaleta('Enter');
+  await fichaObjetoLista('Property system');
+  await activar(botonDe(fichaObjeto()!, T.fichaObjeto.editar));
+  await escapar(panelCatalogo()!);
+  await fichaObjetoLista('Property system');
+  await escapar(fichaObjeto()!);
+
+  // From the panel: the text typed in its form is kept, Esc returns to the button.
+  await click(T.catalogo.panel.abrir);
+  const nuevo = panelCatalogo()!.querySelector<HTMLInputElement>(`input[aria-label="${T.catalogo.panel.nuevoNombre}"]`)!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(nuevo, 'Half typed');
+    nuevo.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await act(async () => { [...panelCatalogo()!.querySelectorAll<HTMLButtonElement>('.catalogo-objeto')].find((b) => b.textContent!.startsWith('Receptionist'))!.click(); });
+  const abrir = botonDe(panelCatalogo()!, T.fichaObjeto.abrir);
+  await activar(abrir);
+  await fichaObjetoLista('Receptionist');
+  expect(panelCatalogo()!.open).toBe(false);
+  await escapar(fichaObjeto()!);
+  expect(panelCatalogo()!.open).toBe(true);
+  expect(document.activeElement).toBe(abrir);
+  expect(nuevo.value).toBe('Half typed');
+  // A holder's panel is the one under the card.
+  await activar(abrir);
+  await fichaObjetoLista('Receptionist');
+  await activar(botonDe(fichaObjeto()!.querySelector('[data-seccion="holders"]')!, 'Dana Kowal'));
+  expect([fichaObjeto(), abiertos()]).toEqual([null, 1]);
+  expect(detalleDelPanel()).toBe(T.catalogo.panel.detalle('Dana Kowal'));
+  expect(nuevo.value).toBe('Half typed');
 });
 
 it('a scenario row of the process card selects it: Results for a current run, Simulate for a stale one (#928)', async () => {
@@ -8546,4 +8653,79 @@ it('a scenario row of the process card selects it: Results for a current run, Si
   await enFicha('lastRun', 'Peak');
   await vi.waitFor(() => { expect(modoActivo()).toBe(T.app.modos.simular); });
   expect(pestanaActual()).toBe(3);
+});
+
+// ---------- a card never shows nor exports what was renamed or deleted under it (QA of #1010) ----------
+
+/** The workbook the next export downloads, as the text of its cells. */
+async function libroExportado(dialogo: HTMLDialogElement): Promise<string> {
+  // jsdom's Blob cannot be read back; Node's can.
+  const anterior = globalThis.Blob;
+  vi.stubGlobal('Blob', NodeBlob);
+  mocks.descargar.mockClear();
+  const boton = botonDe(dialogo, T.fichaProceso.exportarXlsx);
+  await vi.waitFor(() => { expect(boton.disabled).toBe(false); });
+  await act(async () => { boton.click(); });
+  vi.stubGlobal('Blob', anterior);
+  const blob = mocks.descargar.mock.calls.at(-1)![0] as Blob;
+  return JSON.stringify(readWorkbook(new Uint8Array(await blob.arrayBuffer())));
+}
+
+it('the process card reads again after a rename under it, on screen and in the XLSX (QA of #1010)', async () => {
+  lienzoQueRecuerda();
+  await abrirRepositorio(await insightsHotelRepository());
+  await asentarReparse();
+  await abrirFichaDe();
+  const roles = () => ficha()!.querySelector('[data-seccion="roles"]')!;
+  await activar(botonDe(roles(), 'Receptionist'));
+  await fichaObjetoLista('Receptionist');
+  await activar(botonDe(fichaObjeto()!, T.fichaObjeto.editar));
+  await renombrarEnCatalogo('Night boss');
+  await escapeEnCatalogo();
+  await fichaObjetoLista('Night boss');
+  await escapar(fichaObjeto()!);
+  await vi.waitFor(() => { expect(botonDe(roles(), 'Night boss')).toBeDefined(); });
+  expect(roles().textContent).not.toContain('Receptionist');
+  expect(ficha()!.contains(document.activeElement)).toBe(true);
+  const libro = await libroExportado(ficha()!);
+  expect(libro).toContain('Night boss');
+  expect(libro).not.toContain('"Receptionist"');
+});
+
+it('a chain of object cards reads again after a rename and a delete under it; the focus stays inside (QA of #1010)', async () => {
+  lienzoQueRecuerda();
+  await abrirRepositorio(await insightsHotelRepository());
+  await asentarReparse();
+  await abrirConTeclado();
+  await escribir(T.fichaObjeto.comando('Receptionist'));
+  await teclaPaleta('Enter');
+  await fichaObjetoLista('Receptionist');
+  const referencias = () => fichaObjeto()!.querySelector('[data-seccion="references"]')!;
+  const unidad = referencias().querySelector<HTMLButtonElement>('button')!.textContent!;
+  await activar(botonDe(referencias(), unidad));
+  await fichaObjetoLista(unidad);
+  await activar(botonDe(fichaObjeto()!, T.fichaObjeto.editar));
+  await renombrarEnCatalogo('West wing');
+  await escapeEnCatalogo();
+  await fichaObjetoLista('West wing');
+  await activar(botonDe(fichaObjeto()!, T.fichaObjeto.volver));
+  await fichaObjetoLista('Receptionist');
+  await vi.waitFor(() => { expect(botonDe(referencias(), 'West wing')).toBeDefined(); });
+  const libro = await libroExportado(fichaObjeto()!);
+  expect(libro).toContain('West wing');
+  expect(libro).not.toContain(`"${unidad}"`);
+
+  // Deleted under the card: the buttons go off and the focus stays in the dialog.
+  await escapar(fichaObjeto()!);
+  await abrirConTeclado();
+  await escribir(T.fichaObjeto.comando('Fax gateway'));
+  await teclaPaleta('Enter');
+  await fichaObjetoLista('Fax gateway');
+  await activar(botonDe(fichaObjeto()!, T.fichaObjeto.editar));
+  await act(async () => { botonDe(panelCatalogo()!, T.catalogo.panel.borrar).click(); });
+  await vi.waitFor(() => { expect(panelCatalogo()!.textContent).not.toContain('Fax gateway'); });
+  await escapeEnCatalogo();
+  await vi.waitFor(() => { expect(fichaObjeto()!.textContent).toContain(T.fichaObjeto.noEsta); });
+  expect(botonDe(fichaObjeto()!, T.fichaObjeto.editar).disabled).toBe(true);
+  expect(document.activeElement).toBe(fichaObjeto()!.querySelector('h2'));
 });
