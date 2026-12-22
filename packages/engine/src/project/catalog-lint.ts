@@ -15,7 +15,7 @@
  * Only a version 3 repository is linted: a version 1 or 2 project has no catalog to check against,
  * and its typed ids get no warnings. Read-only and never fatal: these are warnings, not errors.
  */
-import { annotatableElements } from '../bpmn/annotate.js';
+import { annotatableElements, type AnnotatableElement } from '../bpmn/annotate.js';
 import { messages, type Locale } from '../messages/index.js';
 import { gridOf, type CatalogObject } from './catalog.js';
 import { hasMalformedPoolLinks, type PoolLinkUse } from './pool-links.js';
@@ -117,6 +117,34 @@ function isProcessUse(use: CatalogUse): use is ProcessUse {
   return 'element' in use;
 }
 
+/** @internal `slug\nelement` of every element with a Responsible, resolved or not: one whose role is missing is still one. */
+export function responsibleElements(usage: UsageIndex): Set<string> {
+  const responsible = new Set<string>();
+  for (const use of [...Object.values(usage.uses).flat(), ...usage.unresolved]) {
+    if (isProcessUse(use) && use.relation === 'responsibility:R') responsible.add(`${use.slug}\n${use.element}`);
+  }
+  return responsible;
+}
+
+/**
+ * @internal The activities of one model (its `annotatableElements`) and those of them with no
+ * Responsible, in walk order: `W-ACTIVIDAD-SIN-RESPONSABLE`, shared with the repository summary (#926).
+ */
+export function activityWalk(
+  elements: Readonly<Record<string, AnnotatableElement>>,
+  slug: string,
+  responsible: ReadonlySet<string>,
+): { activities: number; without: string[] } {
+  let activities = 0;
+  const without: string[] = [];
+  for (const [element, { type }] of Object.entries(elements)) {
+    if (!ACTIVITY_TYPES.has(type)) continue;
+    activities += 1;
+    if (!responsible.has(`${slug}\n${element}`)) without.push(element);
+  }
+  return { activities, without };
+}
+
 /**
  * The assessment warnings of the risk `object` (RM-03 § 6.3), in field order. None for a risk whose
  * `scaleRef` matches no scale: its `W-REF-SIN-CATALOGO` is the one warning. A scale without a grid
@@ -202,12 +230,15 @@ export function objectWarnings(
   return warnings;
 }
 
-/**
- * `W-ENLACE-POOL` (RM-03 § 8.2), in catalog order and then link order: a malformed value, or a
- * link whose process or pool does not exist. `links` is `UsageIndex.poolLinks`.
- */
-function poolLinkWarnings(document: ProjectDocument, links: readonly PoolLinkUse[], locale: Locale): CatalogWarning[] {
-  const M = messages(locale).codes;
+/** @internal A case of `W-ENLACE-POOL`: a malformed value (no `link`), or a link that does not resolve. */
+export interface BrokenPoolLink {
+  readonly role: CatalogObject;
+  readonly link?: PoolLinkUse;
+  readonly reason: 'malformed' | 'process' | 'pool';
+}
+
+/** @internal The cases of `W-ENLACE-POOL`, in catalog order and then link order. `links` is `UsageIndex.poolLinks`. */
+export function brokenPoolLinks(document: ProjectDocument, links: readonly PoolLinkUse[]): BrokenPoolLink[] {
   const processes = new Set(processesOf(document).map((p) => p.id));
   const byRole = new Map<string, PoolLinkUse[]>();
   for (const link of links) {
@@ -216,16 +247,29 @@ function poolLinkWarnings(document: ProjectDocument, links: readonly PoolLinkUse
     if (list === undefined) byRole.set(link.role, [link]);
     else list.push(link);
   }
-  return (document.catalog ?? []).flatMap((object): CatalogWarning[] => {
-    if (object.type !== 'role') return [];
-    const base = { code: 'W-ENLACE-POOL', object: catalogKey(object), field: 'poolLinks' } as const;
-    if (hasMalformedPoolLinks(object)) return [{ ...base, message: M['W-ENLACE-POOL/formato'](base.object) }];
-    return (byRole.get(object.id) ?? []).map(({ process, pool }) => ({
+  return (document.catalog ?? []).flatMap((role): BrokenPoolLink[] => {
+    if (role.type !== 'role') return [];
+    if (hasMalformedPoolLinks(role)) return [{ role, reason: 'malformed' }];
+    return (byRole.get(role.id) ?? []).map((link) => ({ role, link, reason: processes.has(link.process) ? 'pool' : 'process' }));
+  });
+}
+
+/**
+ * `W-ENLACE-POOL` (RM-03 § 8.2), in catalog order and then link order: a malformed value, or a
+ * link whose process or pool does not exist. `links` is `UsageIndex.poolLinks`.
+ */
+function poolLinkWarnings(document: ProjectDocument, links: readonly PoolLinkUse[], locale: Locale): CatalogWarning[] {
+  const M = messages(locale).codes;
+  return brokenPoolLinks(document, links).map(({ role, link, reason }): CatalogWarning => {
+    const base = { code: 'W-ENLACE-POOL', object: catalogKey(role), field: 'poolLinks' } as const;
+    if (link === undefined) return { ...base, message: M['W-ENLACE-POOL/formato'](base.object) };
+    const { process, pool } = link;
+    return {
       ...base,
       ref: pool,
       process,
-      message: processes.has(process) ? M['W-ENLACE-POOL/recurso'](base.object, process, pool) : M['W-ENLACE-POOL/proceso'](base.object, pool, process),
-    }));
+      message: reason === 'pool' ? M['W-ENLACE-POOL/recurso'](base.object, process, pool) : M['W-ENLACE-POOL/proceso'](base.object, pool, process),
+    };
   });
 }
 
@@ -247,12 +291,7 @@ export async function lintCatalog(
   const M = messages(options.locale ?? 'en').codes;
   const usage = index ?? (await usageIndex(document));
 
-  // Every element with an R, resolved or not: a Responsible whose role is missing is still one.
-  const responsible = new Set<string>();
-  const uses = [...Object.values(usage.uses).flat(), ...usage.unresolved];
-  for (const use of uses) {
-    if (isProcessUse(use) && use.relation === 'responsibility:R') responsible.add(`${use.slug}\n${use.element}`);
-  }
+  const responsible = responsibleElements(usage);
 
   const warnings: CatalogWarning[] = [];
   for (const process of processesOf(document)) {
@@ -275,8 +314,7 @@ export async function lintCatalog(
       });
     }
     const elements = await annotatableElements(process.model.xml);
-    for (const [element, { type }] of Object.entries(elements)) {
-      if (!ACTIVITY_TYPES.has(type) || responsible.has(`${process.slug}\n${element}`)) continue;
+    for (const element of activityWalk(elements, process.slug, responsible).without) {
       warnings.push({
         code: 'W-ACTIVIDAD-SIN-RESPONSABLE',
         ...where,

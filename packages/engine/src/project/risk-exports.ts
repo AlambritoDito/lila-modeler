@@ -46,7 +46,8 @@ export interface Sheet extends SheetSpec {
 }
 
 /** `; `-joined with `+=`: the names stay shared until the size of the export is known. */
-function list(texts: readonly string[]): string {
+/** @internal Joined by concatenation, so a huge list costs its lengths until it is written. */
+export function list(texts: readonly string[]): string {
   let out = '';
   for (let at = 0; at < texts.length; at++) out += `${at === 0 ? '' : '; '}${texts[at]!}`;
   return out;

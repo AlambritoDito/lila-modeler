@@ -9,7 +9,7 @@ import { catalogFieldProblems, isLevels, type CatalogObject } from './catalog.js
 import { CatalogError } from './catalog-ops.js';
 import { processesOf } from './repository.js';
 import type { ProcessDocument, ProjectDocument } from './types.js';
-import { referencesOf, type UsageIndex } from './usage.js';
+import { referencesOf, type Pause, type UsageIndex } from './usage.js';
 
 export type RiskBasis = 'inherent' | 'residual';
 
@@ -303,11 +303,25 @@ const headOf = (process: ProcessDocument) => ({ ...(process.id !== undefined ? {
 /**
  * Per process, in project order, the elements (the process itself included) with a risk and no
  * resolved control on that same element. A pool and the process it refers to are one place, listed
- * under the process (#908). `index` is `usageIndex(document)`.
+ * under the process (#908). `index` is `usageIndex(document)`; `pause` is awaited between processes.
  */
-export async function riskCoverage(document: ProjectDocument, index: UsageIndex): Promise<RiskCoverageProcess[]> {
+export async function riskCoverage(
+  document: ProjectDocument,
+  index: UsageIndex,
+  options: { readonly pause?: Pause | undefined } = {},
+): Promise<RiskCoverageProcess[]> {
+  return (await riskPlaces(document, index, options.pause)).processes;
+}
+
+/** @internal `riskCoverage` plus `examined`, the places with a risk that it looked at (#926). */
+export async function riskPlaces(
+  document: ProjectDocument,
+  index: UsageIndex,
+  pause?: Pause,
+): Promise<{ processes: RiskCoverageProcess[]; examined: number }> {
   const { risks, controls } = indexOf(document.catalog ?? []);
   const out: RiskCoverageProcess[] = [];
+  let examined = 0;
   for (const process of processesOf(document)) {
     const places = new Map<string, Placed & { readonly holder: AnnotatableElement }>();
     for (const [id, element, at, pooled] of await placedElements(process, index)) {
@@ -317,12 +331,15 @@ export async function riskCoverage(document: ProjectDocument, index: UsageIndex)
       for (const risk of at.riskRef) place.riskRef.add(risk);
       for (const control of at.controlRef) place.controlRef.add(control);
     }
-    const elementsWithoutControl = [...places]
-      .filter(([, at]) => at.riskRef.size > 0 && ![...at.controlRef].some((id) => controls.has(id)))
+    const atRisk = [...places].filter(([, at]) => at.riskRef.size > 0);
+    examined += atRisk.length;
+    const elementsWithoutControl = atRisk
+      .filter(([, at]) => ![...at.controlRef].some((id) => controls.has(id)))
       .map(([element, { holder: { name, type }, riskRef }]) => ({ element, name, processLevel: type === 'bpmn:Process', risks: refsOf(riskRef, risks) }));
     out.push({ ...headOf(process), elementsWithoutControl });
+    await pause?.();
   }
-  return out;
+  return { processes: out, examined };
 }
 
 /**
