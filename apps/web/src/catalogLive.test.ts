@@ -164,4 +164,12 @@ describe('suppliers and customers on the live canvas (#1004)', () => {
       expect(await canvas.xml()).toBe(before);
     });
   }
+
+  it('keeps the copies of a repeated one that the change does not touch', async () => {
+    const xml = SIPOC_XML.replace('<lila:versionTag', '<lilasipoc:customer type="unit" ref="unit-front" />'.repeat(2) + '<lila:versionTag');
+    const attempt = await attemptDelete({ ...doc, model: { ...doc.model, xml } }, desk, { removeReferences: true });
+    if (attempt.state !== 'deleted') throw new Error('refused');
+    const [rewritten] = await rewrittenProcesses({ ...doc, model: { ...doc.model, xml } }, attempt.result);
+    expect(rewritten!.apply.get('P')!.filter((r) => r.id === front.id)).toHaveLength(2);
+  });
 });
