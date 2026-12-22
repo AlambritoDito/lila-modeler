@@ -207,7 +207,10 @@ it. There are three states:
   "description": "Runs the reception desk on the day shift.",
   "revision": 1,
   "unitRef": "unit-h3rc6p1d5k8e",
-  "roleRefs": ["role-h5rc9p4t1n6s", "role-h6sh3f8t2s7v"],
+  "roleRefs": [
+    "role-h5rc9p4t1n6s",
+    "role-h6sh3f8t2s7v"
+  ],
   "head": true
 }
 ```
@@ -228,7 +231,9 @@ Several positions of one unit may be `head` (co-heads); it is not reported.
   "id": "person-h4an4r1v3r4s",
   "name": "Ana Rivera",
   "revision": 1,
-  "positionRefs": ["position-h3fr0ntd3skl"]
+  "positionRefs": [
+    "position-h3fr0ntd3skl"
+  ]
 }
 ```
 
@@ -269,13 +274,37 @@ is invalid — refused on write, and read-only when found in a file (§ 2.6), ne
   "id": "risk-scale-h5sc4l35x5a1",
   "name": "5 × 5",
   "revision": 1,
-  "likelihoodLevels": ["Rare", "Unlikely", "Possible", "Likely", "Almost certain"],
-  "impactLevels": ["Insignificant", "Minor", "Moderate", "Major", "Severe"],
+  "likelihoodLevels": [
+    "Rare",
+    "Unlikely",
+    "Possible",
+    "Likely",
+    "Almost certain"
+  ],
+  "impactLevels": [
+    "Insignificant",
+    "Minor",
+    "Moderate",
+    "Major",
+    "Severe"
+  ],
   "bands": [
-    { "name": "Low", "from": 1 },
-    { "name": "Medium", "from": 5 },
-    { "name": "High", "from": 12 },
-    { "name": "Critical", "from": 20 }
+    {
+      "name": "Low",
+      "from": 1
+    },
+    {
+      "name": "Medium",
+      "from": 5
+    },
+    {
+      "name": "High",
+      "from": 12
+    },
+    {
+      "name": "Critical",
+      "from": 20
+    }
   ]
 }
 ```
@@ -304,7 +333,9 @@ hold several scales; each risk names the one its numbers are on.
   "description": "More bookings are confirmed than rooms are free.",
   "revision": 4,
   "ownerRef": "role-h6sh3f8t2s7v",
-  "controlRefs": ["control-h0d41lyr3c0n"],
+  "controlRefs": [
+    "control-h0d41lyr3c0n"
+  ],
   "scaleRef": "risk-scale-h5sc4l35x5a1",
   "inherentLikelihood": 4,
   "inherentImpact": 3,
@@ -340,7 +371,9 @@ consequence and treatment are not fields (§ 16); `attributes` holds what a team
   "method": "manual",
   "frequency": "daily",
   "key": true,
-  "evidenceRefs": ["document-h6n1ght4ud1t"]
+  "evidenceRefs": [
+    "document-h6n1ght4ud1t"
+  ]
 }
 ```
 
@@ -566,7 +599,12 @@ The explicit link is stored **on the catalog side**, in the role:
   "name": "Receptionist",
   "revision": 3,
   "unitRef": "unit-h3rc6p1d5k8e",
-  "poolLinks": [{ "process": "process-h1chk1n0a2b3", "pool": "receptionist" }]
+  "poolLinks": [
+    {
+      "process": "process-h1chk1n0a2b3",
+      "pool": "receptionist"
+    }
+  ]
 }
 ```
 
@@ -718,8 +756,8 @@ One undoable command; every object it changes goes one revision up, once.
 - Deleting a `kpi` that has measurements is refused unless the caller also deletes them
   ([RM-05](KPI_MEASUREMENTS.md) § 10.4). `replaceWith` never moves them.
 - Deleting a `document` that a control lists in `evidenceRefs` is refused like any other use; what
-  happens to its bytes is RM-04's. One that a quality record names as evidence is refused unless the
-  caller says `deleteEvidence`; no other delete is refused by a quality record
+  happens to its bytes is RM-04's. One that is, or may be, evidence of a quality record is refused
+  unless the caller says `dropEvidence`; no other delete is refused by a quality record
   ([RM-10](QUALITY_RECORDS.md) § 5.3).
 - Uses in objects loaded read-only (§ 2.6) count for the refusal. `replaceWith` and
   `removeReferences` are refused while such an object holds a use (`LILA-CATALOG`, reason

@@ -198,11 +198,22 @@ The manifest's optional `limits` (RM-01 § 1.2) stands, with one change (the cei
   "id": "6f1c2d4e-0b7a-4c55-9a51-3e2f8d7b9c10",
   "name": "Hotel",
   "processes": [
-    { "id": "process-4k9w2m7q1z8c", "slug": "front-desk", "name": "Front desk",
-      "model": { "id": "Process_FrontDesk", "name": "model.bpmn", "revision": 2 },
-      "scenarioRevisions": {} }
+    {
+      "id": "process-4k9w2m7q1z8c",
+      "slug": "front-desk",
+      "name": "Front desk",
+      "model": {
+        "id": "Process_FrontDesk",
+        "name": "model.bpmn",
+        "revision": 2
+      },
+      "scenarioRevisions": {}
+    }
   ],
-  "limits": { "attachmentBytes": 52428800, "repositoryBytes": 524288000 },
+  "limits": {
+    "attachmentBytes": 52428800,
+    "repositoryBytes": 524288000
+  },
   "engine": "2.0.0"
 }
 ```
@@ -646,7 +657,8 @@ name defaults to the file name without its extension.
 Replace is add on a document that already has an attachment: the field is replaced whole. Remove
 (detach) deletes the field; on a document that has none it is refused (`no-attachment`), and on
 state `invalid` it is allowed. In both, the old entry is not touched until the save, where the rule
-of § 4.3 decides.
+of § 4.3 decides. Both are refused first when the document is, or may be, evidence of a quality record
+([RM-10](QUALITY_RECORDS.md) § 5.3).
 
 ### 6.3 Open, preview and export one
 

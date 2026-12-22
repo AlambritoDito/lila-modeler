@@ -218,7 +218,10 @@ secciones la siguen. Hay tres estados:
   "description": "Runs the reception desk on the day shift.",
   "revision": 1,
   "unitRef": "unit-h3rc6p1d5k8e",
-  "roleRefs": ["role-h5rc9p4t1n6s", "role-h6sh3f8t2s7v"],
+  "roleRefs": [
+    "role-h5rc9p4t1n6s",
+    "role-h6sh3f8t2s7v"
+  ],
   "head": true
 }
 ```
@@ -240,7 +243,9 @@ informa.
   "id": "person-h4an4r1v3r4s",
   "name": "Ana Rivera",
   "revision": 1,
-  "positionRefs": ["position-h3fr0ntd3skl"]
+  "positionRefs": [
+    "position-h3fr0ntd3skl"
+  ]
 }
 ```
 
@@ -284,13 +289,37 @@ inválido — se rechaza al escribir, y queda en solo lectura cuando se encuentr
   "id": "risk-scale-h5sc4l35x5a1",
   "name": "5 × 5",
   "revision": 1,
-  "likelihoodLevels": ["Rare", "Unlikely", "Possible", "Likely", "Almost certain"],
-  "impactLevels": ["Insignificant", "Minor", "Moderate", "Major", "Severe"],
+  "likelihoodLevels": [
+    "Rare",
+    "Unlikely",
+    "Possible",
+    "Likely",
+    "Almost certain"
+  ],
+  "impactLevels": [
+    "Insignificant",
+    "Minor",
+    "Moderate",
+    "Major",
+    "Severe"
+  ],
   "bands": [
-    { "name": "Low", "from": 1 },
-    { "name": "Medium", "from": 5 },
-    { "name": "High", "from": 12 },
-    { "name": "Critical", "from": 20 }
+    {
+      "name": "Low",
+      "from": 1
+    },
+    {
+      "name": "Medium",
+      "from": 5
+    },
+    {
+      "name": "High",
+      "from": 12
+    },
+    {
+      "name": "Critical",
+      "from": 20
+    }
   ]
 }
 ```
@@ -319,7 +348,9 @@ repositorio puede tener varias escalas; cada riesgo nombra aquella en la que est
   "description": "More bookings are confirmed than rooms are free.",
   "revision": 4,
   "ownerRef": "role-h6sh3f8t2s7v",
-  "controlRefs": ["control-h0d41lyr3c0n"],
+  "controlRefs": [
+    "control-h0d41lyr3c0n"
+  ],
   "scaleRef": "risk-scale-h5sc4l35x5a1",
   "inherentLikelihood": 4,
   "inherentImpact": 3,
@@ -356,7 +387,9 @@ mientras tanto `attributes` guarda lo que un equipo quiera.
   "method": "manual",
   "frequency": "daily",
   "key": true,
-  "evidenceRefs": ["document-h6n1ght4ud1t"]
+  "evidenceRefs": [
+    "document-h6n1ght4ud1t"
+  ]
 }
 ```
 
@@ -593,7 +626,12 @@ en el rol:
   "name": "Receptionist",
   "revision": 3,
   "unitRef": "unit-h3rc6p1d5k8e",
-  "poolLinks": [{ "process": "process-h1chk1n0a2b3", "pool": "receptionist" }]
+  "poolLinks": [
+    {
+      "process": "process-h1chk1n0a2b3",
+      "pool": "receptionist"
+    }
+  ]
 }
 ```
 
@@ -750,8 +788,8 @@ solo comando deshacible; cada objeto que cambia sube una revisión, una vez.
 - Borrar un `kpi` que tiene mediciones se rechaza salvo que quien llama las borre también
   ([RM-05](KPI_MEASUREMENTS.md) § 10.4). `replaceWith` nunca las mueve.
 - Borrar un `document` que un control lista en `evidenceRefs` se rechaza como cualquier otro uso;
-  qué pasa con sus bytes es de RM-04. Uno que un registro de calidad nombra como evidencia se rechaza
-  salvo que quien llama diga `deleteEvidence`; un registro de calidad no hace rechazar ningún otro
+  qué pasa con sus bytes es de RM-04. Uno que es, o puede ser, evidencia de un registro de calidad se
+  rechaza salvo que quien llama diga `dropEvidence`; un registro de calidad no hace rechazar ningún otro
   borrado ([RM-10](QUALITY_RECORDS.md) § 5.3).
 - Los usos en objetos cargados en solo lectura (§ 2.6) cuentan para el rechazo. `replaceWith` y
   `removeReferences` se rechazan mientras un objeto así tenga un uso (`LILA-CATALOG`, motivo

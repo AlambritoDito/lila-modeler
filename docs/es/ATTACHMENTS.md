@@ -207,11 +207,22 @@ El miembro opcional `limits` del manifiesto (RM-01 § 1.2) sigue en pie, con un 
   "id": "6f1c2d4e-0b7a-4c55-9a51-3e2f8d7b9c10",
   "name": "Hotel",
   "processes": [
-    { "id": "process-4k9w2m7q1z8c", "slug": "front-desk", "name": "Front desk",
-      "model": { "id": "Process_FrontDesk", "name": "model.bpmn", "revision": 2 },
-      "scenarioRevisions": {} }
+    {
+      "id": "process-4k9w2m7q1z8c",
+      "slug": "front-desk",
+      "name": "Front desk",
+      "model": {
+        "id": "Process_FrontDesk",
+        "name": "model.bpmn",
+        "revision": 2
+      },
+      "scenarioRevisions": {}
+    }
   ],
-  "limits": { "attachmentBytes": 52428800, "repositoryBytes": 524288000 },
+  "limits": {
+    "attachmentBytes": 52428800,
+    "repositoryBytes": 524288000
+  },
   "engine": "2.0.0"
 }
 ```
@@ -690,7 +701,8 @@ del objeto es por defecto el nombre del archivo sin su extensión.
 Sustituir es añadir sobre un documento que ya tiene adjunto: el campo se sustituye entero. Quitar
 (detach) borra el campo; en un documento que no tiene se rechaza (`no-attachment`), y en estado
 `invalid` se permite. En los dos casos la entrada antigua no se toca hasta el guardado, donde
-decide la regla del § 4.3.
+decide la regla del § 4.3. Los dos se rechazan antes cuando el documento es, o puede ser, evidencia de un
+registro de calidad ([RM-10](QUALITY_RECORDS.md) § 5.3).
 
 ### 6.3 Abrir, previsualizar y exportar uno
 

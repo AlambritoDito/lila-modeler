@@ -1426,8 +1426,9 @@ ADR-029 dejó sitio para registros de calidad opcionales. `docs/es/QUALITY_RECOR
    Sin historial, sin firma, sin nombre de una persona y sin afirmar nada sobre una norma. Quien responde es
    un rol.
 4. **Un registro no cambia nada, y nada cambia un registro.** Borrar lo que nombra no se rechaza y dice
-   cuántos registros pierden su destino. La única excepción es el documento que guarda su evidencia, porque
-   su archivo se perdería con él.
+   cuántos registros pierden su destino. La única excepción es el documento que guarda su evidencia, cuyo
+   archivo se perdería: borrarlo, o quitar o reemplazar su archivo, pregunta antes, y también con cualquier
+   documento con adjunto mientras un archivo de registro no se pueda leer.
 5. **La evidencia es un `document`** del catálogo, con los adjuntos de RM-04 tal como son.
 6. **Una copia sin registros** deja fuera esos archivos y el interruptor, y lista los documentos de evidencia
    que se quedan. Ningún documento, hoja o informe existente gana un registro.

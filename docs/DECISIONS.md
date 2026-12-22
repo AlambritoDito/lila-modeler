@@ -1354,7 +1354,8 @@ ADR-029 left room for optional quality records. `docs/QUALITY_RECORDS.md` (RM-10
    signature, no name of a person, and no claim about any standard. Who answers is a role.
 4. **A record changes nothing, and nothing changes a record.** Deleting what it names is not refused and
    says how many records lose their target. The one exception is the document that holds its evidence,
-   because its file would be lost with it.
+   whose file would be lost: deleting it, or removing or replacing its file, asks first, and so it does for any
+   attached document while a record file cannot be read.
 5. **Evidence is a `document`** of the catalog, with the attachments of RM-04 as they are.
 6. **A copy without records** leaves out those files and the switch, and lists the evidence documents that
    stay. No existing document, sheet or report gains a record.
