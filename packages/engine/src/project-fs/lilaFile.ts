@@ -15,6 +15,7 @@ import type { CatalogErrorCode, DecodedLila, LilaPreserved, MapErrorCode, Projec
 import {
   assertNotAnotherProject,
   assertPathsUnchanged,
+  excludedMeasurements,
   ProjectIOError,
   rememberSnapshot,
   type WriteProjectOptions,
@@ -113,6 +114,7 @@ export async function readLilaBytes(file: string): Promise<Uint8Array> {
 export function asProjectIOError(error: unknown): never {
   if (error instanceof ProjectFormatError) {
     const { code, message } = CODES[error.code];
+    if (error.file !== undefined) throw new ProjectIOError(code, excludedMeasurements(error.file));
     // An entry-path refusal names the entry and the reason (#725), a name clash the two names
     // (RM-04 § 9.1): the fixed text alone would not.
     const named = error.code === 'LILA-ENTRY-PATH' || error.code === 'LILA-NAME-CLASH' || error.code === 'LILA-MAP-LIMIT';

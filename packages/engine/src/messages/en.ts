@@ -365,6 +365,11 @@ export const en: Catalog = {
     'W-ENLACE-POOL/recurso': (object, process, pool) =>
       `${object}: no scenario of process ${process} has a resource "${pool}"; the link is kept as it is.`,
     'W-ENLACE-POOL/formato': (object) => `${object}: poolLinks is not a list of { "process", "pool" } pairs without repeats; it is kept as it is.`,
+    'W-MEDICION-SIN-KPI': (file, kpi, count) => `${file}: no KPI ${kpi} in the catalog; its ${count} measurements are kept as they are.`,
+    'W-MEDICION-DUPLICADA': (file, count, date) => `${file}: ${count} equal entries for ${date}; they count once.`,
+    'W-MEDICION-CONFLICTO': (file, count, date) => `${file}: ${count} different values for ${date}; none is used until one is chosen.`,
+    'W-MEDICION-AMBITO': (file, count, process, element) =>
+      `${file}: ${count} measurements are of ${element === undefined ? process : `${element} (process ${process})`}, which is not in the repository; they are kept as they are.`,
 
     'W-MAPA-ELEMENTO/nodo': (map, item) =>
       `node ${item} (map ${map}): the node is not valid (a missing or mistyped field, an unknown kind, a target without exactly one member, or an id that repeats an earlier one); it is not drawn and is kept in the file.`,

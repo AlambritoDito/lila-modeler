@@ -15,7 +15,7 @@
  * rather than lose that edit to the snapshot.
  */
 import type { ReferenceChanges, RewrittenProcess } from './catalogDelete';
-import { processesOf, withCatalog, withProcesses, type CatalogBatchResult, type CatalogChange, type CatalogOperationResult, type ProcessDocument, type ProjectDocument } from '@lila-modeler/engine/project';
+import { processesOf, withCatalog, withMeasurements, withProcesses, type CatalogBatchResult, type CatalogChange, type CatalogOperationResult, type ProcessDocument, type ProjectDocument } from '@lila-modeler/engine/project';
 
 /** The one change that can be undone: the document before it and what it changed. */
 export interface CatalogUndoEntry {
@@ -77,7 +77,9 @@ export function editedSince(current: ProjectDocument, entry: CatalogUndoEntry, c
 /**
  * `current` with the catalog of `entry.before`, and the BPMN of each process the change rewrote (by
  * slug) as it was before, its revision one up as any other model change (its runs become stale).
- * Everything else of `current` — scenarios, other processes — stays. A version 3 document stays
+ * The measurements of a KPI the change deleted come back with it, and only those (RM-05 § 10.4): what
+ * was written to another KPI since stays. Everything else of `current` — scenarios, other processes —
+ * stays. A version 3 document stays
  * version 3.
  */
 export function undoCatalogChange(current: ProjectDocument, entry: CatalogUndoEntry): ProjectDocument {
@@ -91,5 +93,8 @@ export function undoCatalogChange(current: ProjectDocument, entry: CatalogUndoEn
     });
     document = withProcesses(current, processes, { repository: current.process !== undefined });
   }
-  return withCatalog(document, entry.before.catalog ?? []);
+  const restored = withCatalog(document, entry.before.catalog ?? []);
+  const held = new Set((restored.measurements ?? []).map((file) => file.id));
+  const lost = (entry.before.measurements ?? []).filter((file) => entry.change.deleted.includes(`kpi/${file.id}`) && !held.has(file.id));
+  return lost.length === 0 ? restored : withMeasurements(restored, [...(restored.measurements ?? []), ...lost]);
 }

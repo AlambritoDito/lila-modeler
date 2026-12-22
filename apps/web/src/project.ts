@@ -2,7 +2,7 @@ import { resolveScenarioPath } from '@lila-modeler/engine/schema';
 import { marcarExportador } from '@lila-modeler/engine/bpmn';
 import type { ProcessIR } from '@lila-modeler/engine';
 import { ARCHIVE_BYTES, decodeLilaArchive, encodeLila, processesOf, ProjectFormatError, readProjectDocument } from '@lila-modeler/engine/project';
-import type { LilaPreserved, ProcessDocument } from '@lila-modeler/engine/project';
+import type { LilaPreserved, MeasurementFile, ProcessDocument } from '@lila-modeler/engine/project';
 import type { ProjectErrorCode } from '@lila-modeler/engine/project';
 import type { ProjectDocument, ProjectSessionStore, ProjectStore, ScenarioDocument } from './store/ProjectStore';
 import { strings } from './i18n';
@@ -295,6 +295,21 @@ export function catalogToken(doc: Pick<ProjectDocument, 'formatVersion' | 'catal
  */
 export function mapsToken(doc: Pick<ProjectDocument, 'maps'>): string {
   return JSON.stringify((doc.maps ?? []).map((m) => [m.id, m.revision]));
+}
+
+const measurementSerials = new WeakMap<MeasurementFile, number>();
+let lastMeasurementSerial = 0;
+/**
+ * The KPI measurements part of a document's change state (#959): each file's KPI id and the object
+ * that holds it. A measurement file has no revision (RM-05 § 2.2) and may hold thousands of lines, so
+ * nothing is read: a change stores a new object, and an undo the very object of before.
+ */
+export function measurementsToken(doc: Pick<ProjectDocument, 'measurements'>): string {
+  return (doc.measurements ?? []).map((file) => {
+    const serial = measurementSerials.get(file) ?? ++lastMeasurementSerial;
+    measurementSerials.set(file, serial);
+    return `|${file.id}:${serial}`;
+  }).join('');
 }
 
 /** The one model file of a project folder or `.lila`. */

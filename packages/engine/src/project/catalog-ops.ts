@@ -29,6 +29,7 @@ import {
   type CatalogAttribute,
   type CatalogObject,
 } from './catalog.js';
+import { measurementPath, withMeasurements } from './measurements.js';
 import { isPoolLink, poolLinkKey } from './pool-links.js';
 import { unitsUnder } from './raci-view.js';
 import { processesOf, withProcesses } from './repository.js';
@@ -59,7 +60,11 @@ export type CatalogProblem =
   | { readonly reason: 'duplicate-reference'; readonly field: string; readonly id: string }
   | { readonly reason: 'scale-in-use'; readonly id: string; readonly risks: readonly string[] }
   | { readonly reason: 'scale-range'; readonly field: string; readonly id: string; readonly level: number; readonly levels: number }
-  | { readonly reason: 'replace-scale'; readonly id: string; readonly replaceWith: string };
+  | { readonly reason: 'replace-scale'; readonly id: string; readonly replaceWith: string }
+  /** A KPI with measurements (RM-05 § 10.4): deleting it needs `deleteMeasurements`. */
+  | { readonly reason: 'has-measurements'; readonly id: string; readonly count: number }
+  /** A KPI whose measurement file was excluded because it could not be read. */
+  | { readonly reason: 'unreadable'; readonly id: string; readonly file: string };
 
 const CODE_OF: Readonly<Record<CatalogProblem['reason'], CatalogErrorCode>> = {
   'no-object': 'LILA-NO-OBJECT',
@@ -81,6 +86,8 @@ const CODE_OF: Readonly<Record<CatalogProblem['reason'], CatalogErrorCode>> = {
   'scale-in-use': 'LILA-CATALOG',
   'scale-range': 'LILA-CATALOG',
   'replace-scale': 'LILA-CATALOG',
+  'has-measurements': 'LILA-CATALOG',
+  unreadable: 'LILA-CATALOG',
 };
 
 function englishOf(problem: CatalogProblem): string {
@@ -130,6 +137,10 @@ function englishOf(problem: CatalogProblem): string {
       return `"${problem.field}" is ${problem.level}, above the ${problem.levels} levels of risk-scale/${problem.id}.`;
     case 'replace-scale':
       return `risk-scale/${problem.replaceWith} does not have as many likelihood and impact levels as risk-scale/${problem.id}.`;
+    case 'has-measurements':
+      return `kpi/${problem.id} has measurements (${problem.count}); delete it with deleteMeasurements to delete them too.`;
+    case 'unreadable':
+      return `the measurements of kpi/${problem.id} (${problem.file}) could not be read, so it cannot be deleted; fix or remove that file by hand first.`;
   }
 }
 
@@ -772,6 +783,10 @@ export function assessRisk(document: ProjectDocument, request: AssessRiskRequest
  * the same type (every reference rewritten to it) or `removeReferences`. Rewritten models get their
  * revision one up; other objects whose reference fields change get theirs. `baseRevision`, when
  * given, is checked as on update.
+ *
+ * A KPI that has measurements is refused too (`has-measurements`, RM-05 § 10.4) unless
+ * `deleteMeasurements`, and then its file goes with it; one whose file was excluded (`document.problems`
+ * names it) is always refused (`unreadable`). Neither `replaceWith` nor `removeReferences` moves them.
  */
 export async function deleteCatalogObject(
   document: ProjectDocument,
@@ -781,6 +796,7 @@ export async function deleteCatalogObject(
     readonly baseRevision?: number | undefined;
     readonly replaceWith?: string | undefined;
     readonly removeReferences?: boolean | undefined;
+    readonly deleteMeasurements?: boolean | undefined;
   },
 ): Promise<CatalogOperationResult> {
   const current = getCatalogObject(document, { id: request.id, type: request.type });
@@ -813,6 +829,14 @@ export async function deleteCatalogObject(
   if (uses.length > 0 && request.replaceWith === undefined && !remove) {
     fail({ reason: 'in-use', type: current.type, id: current.id, uses });
   }
+  const measured = current.type === 'kpi' ? document.measurements?.find((file) => file.id === current.id) : undefined;
+  if (measured !== undefined && measured.measurements.length > 0 && request.deleteMeasurements !== true) {
+    fail({ reason: 'has-measurements', id: current.id, count: measured.measurements.length });
+  }
+  const file = measurementPath(current.id);
+  if (current.type === 'kpi' && measured === undefined && document.problems?.some((p) => p.file === file) === true) {
+    fail({ reason: 'unreadable', id: current.id, file });
+  }
 
   const { document: rewritten, touched } = await rewriteProcesses(document, (reference) =>
     expectedTypeOf(reference.kind) === current.type && reference.ref === current.id ? to : undefined,
@@ -824,7 +848,8 @@ export async function deleteCatalogObject(
     to,
   );
   assertRewritable(document.catalog ?? [], updated);
-  const after = withCatalog(rewritten, catalog);
+  const remaining = withCatalog(rewritten, catalog);
+  const after = measured === undefined ? remaining : withMeasurements(remaining, (remaining.measurements ?? []).filter((f) => f !== measured));
   return {
     document: after,
     object: current,

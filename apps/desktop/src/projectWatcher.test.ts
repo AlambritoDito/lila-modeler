@@ -213,6 +213,14 @@ describe('watchProject on a project folder (#539)', () => {
     expect(relevantProjectFile(join('otra', 'sub', 'as-is.scenario.json'))).toBe(false);
     expect(relevantProjectFile('borrador.bpmn')).toBe(false); // Not the project's model.
     expect(relevantProjectFile(join('runs', 'as-is.result.json'))).toBe(false);
+    // #959: the KPI measurement files, and nothing else under records/.
+    expect(relevantProjectFile(join('records', 'kpi-observation', 'constructor.json'))).toBe(true);
+    expect(relevantProjectFile('records\\kpi-observation\\constructor.json')).toBe(true);
+    expect(relevantProjectFile(join('records', 'kpi-observation', '.json'))).toBe(false);
+    expect(relevantProjectFile(join('records', 'kpi-observation', 'constructor.json.tmp-1'))).toBe(false);
+    expect(relevantProjectFile(join('records', 'kpi-observation', 'old', 'constructor.json'))).toBe(false);
+    expect(relevantProjectFile(join('records', 'review', 'constructor.json'))).toBe(false);
+    expect(relevantProjectFile(join('records', 'constructor.json'))).toBe(false);
     expect(relevantProjectFile('model.bpmn.tmp-1234')).toBe(false);
     expect(relevantProjectFile('.DS_Store')).toBe(false);
     expect(relevantProjectFile('diagrama.png')).toBe(false);

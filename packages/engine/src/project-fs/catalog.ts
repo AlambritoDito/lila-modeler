@@ -123,6 +123,12 @@ function localized(error: unknown, file: string, locale: Locale): unknown {
     case 'replace-scale':
       message = T.catalogReplaceScale(`risk-scale/${p.id}`, `risk-scale/${p.replaceWith}`);
       break;
+    case 'has-measurements':
+      message = T.catalogHasMeasurements(`kpi/${p.id}`, p.count);
+      break;
+    case 'unreadable':
+      message = T.catalogUnreadableMeasurements(`kpi/${p.id}`, p.file);
+      break;
   }
   const code = CATALOG_CODES[error.code];
   return code === null ? new Error(message) : Object.assign(new Error(`${code}: ${message}`), { code });
