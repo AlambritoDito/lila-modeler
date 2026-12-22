@@ -584,6 +584,10 @@ proceso, estructurados, con `get_process_outline`, `get_raci_matrix` y `find_usa
   corrida. Cuando esa nueva corrida no devuelve exactamente los resultados guardados (otra
   versión del motor, o arm64 frente a x64), quedan fuera y `percentiles` es
   `{ included: false, note }`. Ver `docs/es/RESULTS_FORMAT.md` § 12.
+- **Una carpeta de proyecto** (#745): `project` de `export_document` y `export_results` admite
+  también una carpeta de proyecto o su `lila-project.json`, como `lila export doc|results`
+  (`docs/es/CLI.md`). Ningún archivo de la estructura de proyecto de la carpeta es un destino, con
+  `overwrite` o sin él.
 - **No se sobrescribe nada.** Si ya existe un archivo en `saveTo` (o, en CSV, cualquiera de los
   suyos en el directorio), la tool devuelve `isError` y no escribe nada, salvo con
   `overwrite: true`. El proyecto (o `.bpmn`) que se exporta nunca es un destino, con `overwrite` o
