@@ -450,7 +450,9 @@ a repository is written under the lock of the repository.
   When nothing had been replaced the answer is `E-ARCHIVO-OCUPADO`, otherwise `E-GUARDADO-CORTADO`.
 - **A folder left half written**, by a lost lock or by a crash, still has its `*.prev-*` files. The
   next time it is opened, the project's problems say that a save was cut short and name them. They
-  are never deleted for the user. If a lock is still there, opening waits for the save to end, or for
-  the lock to count as a crash's.
+  are never deleted for the user.
+- **Opening during a save.** What opens is one save, never the files of two. Opening waits for the
+  save to end, or for its lock to count as a crash's, and reads the folder again if a save ran while
+  it was being read. A save still running after 11 seconds is reported in the project's problems.
 - `patch_scenario` refuses, as changed on disk, when a file it worked out its result from was saved by
   another writer before it got the lock.

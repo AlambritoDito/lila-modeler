@@ -6,7 +6,7 @@
 import { cp, mkdtemp, readdir, readFile, rename, rm, stat, unlink, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { decodeLilaArchive } from '../../src/project/index.js';
 import type { ProcessDocument, ProjectDocument } from '../../src/project/index.js';
 import {
@@ -19,13 +19,21 @@ import {
   type WriteProjectFsImpl,
 } from '../../src/project-fs/index.js';
 
+/** Called before each file the engine reads. */
+let onRead: (path: string) => Promise<void> = async () => {};
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const fs = await importOriginal<typeof import('node:fs/promises')>();
+  const read = fs.readFile as (...args: unknown[]) => Promise<unknown>;
+  return { ...fs, readFile: async (...args: unknown[]) => { await onRead(String(args[0])); return read(...args); } };
+});
+
 let base: string;
 let dir: string;
 beforeEach(async () => {
   base = await mkdtemp(join(tmpdir(), 'lila-1031-'));
   dir = await mkdtemp(join(base, 'project-'));
 });
-afterEach(async () => { await rm(base, { recursive: true, force: true }); });
+afterEach(async () => { onRead = async () => {}; await rm(base, { recursive: true, force: true }); });
 
 const MANIFEST = 'lila-project.json';
 const AS_IS = 'as-is.scenario.json';
@@ -272,8 +280,55 @@ describe('the lock of a folder', () => {
     await writeFile(lockOf(dir), 'crashed');
     const recent = new Date(Date.now() - 9_500);
     await utimes(lockOf(dir), recent, recent);
-    expect((await readProjectFolder(dir)).problems).toHaveLength(1);
+    const { problems } = await readProjectFolder(dir);
+    expect(Date.now() - recent.getTime()).toBeGreaterThan(10_000);
+    expect(problems.map((p) => p.message)).toEqual([expect.stringContaining('cut short')]);
   });
+
+  it.each(CASES)('opening while another writer saves returns that save, wherever it had got to: %s', async (_name, before, after) => {
+    let steps = 0;
+    for (let n = 1; ; n++) {
+      dir = await mkdtemp(join(base, 'project-'));
+      await writeProjectFolder(dir, before);
+      let resume!: () => void;
+      const goOn = new Promise<void>((resolve) => (resume = resolve));
+      let save!: Promise<unknown>;
+      const stopped = await new Promise<boolean>((resolve) => {
+        save = writeProjectFolder(dir, after, {}, around(n, { before: async () => { resolve(true); await goOn; } })).then(() => resolve(false));
+      });
+      if (!stopped) break;
+      steps = n;
+      const opened = readProjectFolder(dir);
+      const first = await Promise.race([opened.then(() => 'opened'), new Promise((resolve) => { setTimeout(resolve, 120, 'waiting'); })]);
+      resume();
+      await save;
+      expect(first, `step ${n}`).toBe('waiting');
+      expect(await opened, `step ${n}`).toMatchObject({ document: after, problems: [] });
+    }
+    expect(steps).toBeGreaterThan(3);
+  });
+
+  it.each(CASES)('a save that runs whole while the folder is read: it is read again: %s', async (_name, before, after) => {
+    await writeProjectFolder(dir, before);
+    let saves = 0;
+    onRead = async (path) => {
+      if (saves > 0 || !path.endsWith(AS_IS)) return; // the model has been read by now, the scenarios not yet
+      saves++;
+      await writeProjectFolder(dir, after);
+    };
+    expect(await readProjectFolder(dir)).toMatchObject({ document: after, problems: [] });
+    expect(saves).toBe(1);
+  });
+
+  it('a save that outlasts the wait: the folder opens and says so', async () => {
+    await writeProjectFolder(dir, v1('old'));
+    const ahead = new Date(Date.now() + 60_000); // touched all the time, as a writer at work does
+    await writeFile(lockOf(dir), 'at work');
+    await utimes(lockOf(dir), ahead, ahead);
+    const { document, problems } = await readProjectFolder(dir);
+    expect(document).toEqual(v1('old'));
+    expect(problems.map((p) => p.message)).toEqual([expect.stringContaining('still saving')]);
+  }, 20_000);
 
   it('left by a crash it is taken over; one touched a moment ago is waited for', async () => {
     await writeProjectFolder(dir, v1('old'));
@@ -292,6 +347,7 @@ describe('the lock of a folder', () => {
     await writeProjectFolder(dir, repository('old'));
     const uuid = crypto.randomUUID();
     for (const name of [`${MANIFEST}.lock`, `${MANIFEST}.lock.stale-${uuid}`, `model.bpmn.tmp-1-${uuid}`]) await writeFile(join(dir, name), 'x');
+    await utimes(lockOf(dir), new Date(0), new Date(0)); // a crash's
     const { document, problems, kept } = await readProjectFolder(dir);
     expect([problems, kept.entries]).toEqual([[], []]);
     const file = join(base, 'copy.lila');

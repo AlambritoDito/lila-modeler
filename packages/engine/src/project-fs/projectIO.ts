@@ -445,8 +445,38 @@ async function assertNotMiscasedInProject(dir: string, modelFile: string): Promi
  * escenarios/corridas salen vacíos— y `model.name` pasa a ser ESE nombre en vez del del
  * manifiesto: es el archivo que el usuario pulsó y el que la UI debe mostrar. `main.ts` valida que
  * sea un nombre plano dentro de `dir` antes de llegar aquí.
+ *
+ * What it returns is one save, never the files of two (#1031): a save that is running is waited for,
+ * and the folder is read again when a save ran while it was being read. Every save of a project
+ * replaces its manifest under the lock, so the lock and the manifest tell. The wait lasts at most
+ * until a crash's lock counts as old; past it, `problems` says that somebody was still saving.
  */
 export async function readProjectFolder(dir: string, modelFile: string = MODEL_FILE): Promise<ProjectFolderRead> {
+  if (modelFile !== MODEL_FILE) return readFolderOnce(dir, modelFile); // one `.bpmn`, replaced whole
+  const manifest = async (): Promise<string> => {
+    const info = await lstat(join(dir, MANIFEST_FILE), { bigint: true }).catch(() => null);
+    return info === null ? '' : `${info.ino} ${info.size} ${info.mtimeNs} ${info.ctimeNs}`;
+  };
+  const deadline = Date.now() + LOCK_STALE_MS + 1_000;
+  for (;;) {
+    while ((await beingSaved(dir)) && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, LOCK_POLL_MS));
+    const before = await manifest();
+    const read = await readFolderOnce(dir, modelFile).then(
+      (value) => ({ value }),
+      (error: unknown) => ({ error }),
+    );
+    const left = 'value' in read && !read.value.loose ? await prevCopies(dir) : [];
+    // The lock first: a save that ends between the two looks has replaced the manifest by the second.
+    const whole = !(await beingSaved(dir)) && (await manifest()) === before;
+    if (!whole && Date.now() < deadline) continue;
+    if ('error' in read) throw read.error;
+    if (whole && left.length === 0) return read.value;
+    return { ...read.value, problems: [...read.value.problems, whole ? cutSave(left) : STILL_SAVING] };
+  }
+}
+
+/** One reading of the folder, whatever else is happening to it (`readProjectFolder`). */
+async function readFolderOnce(dir: string, modelFile: string): Promise<ProjectFolderRead> {
   await assertNotMiscasedInProject(dir, modelFile);
   if (modelFile === MODEL_FILE) {
     const repository = await readRepositoryManifestOf(dir);
@@ -535,7 +565,6 @@ export async function readProjectFolder(dir: string, modelFile: string = MODEL_F
     catalog === null
       ? { entries: [], uncarried: [], objects: new Map<string, Uint8Array>(), slugs: [], models: {} }
       : await keptOf(dir, problems, [...unread.map((p) => p.file), ...catalog.excluded], [], {}, catalog.bytes);
-  if (!loose) await reportCutSave(dir, problems);
   return { document, problems, loose, kept };
 }
 
@@ -890,31 +919,37 @@ async function prevCopies(dir: string): Promise<string[]> {
   return found.sort();
 }
 
+/** How often a reader looks whether a save has ended. */
+const LOCK_POLL_MS = 50;
+
+/** Whether somebody holds the lock of the folder; one that counts as a crash's does not. */
+async function beingSaved(dir: string): Promise<boolean> {
+  const lock = await stat(join(dir, `${MANIFEST_FILE}.lock`)).catch(() => null);
+  return lock !== null && Date.now() - lock.mtimeMs <= LOCK_STALE_MS;
+}
+
 /**
- * Reports, in `problems`, a save that was cut short (a crash, or a lock lost halfway, #1031): the
- * commit removes its `.prev-*` copies only when every file is in place, so one that is still there
- * with nobody saving means that the files may be from before it and from after. While a lock is
- * there a save may still be running: it is waited for, at most until a crash's lock counts as old.
+ * The problem of a save that was cut short (a crash, or a lock lost halfway, #1031): the commit
+ * removes its `.prev-*` copies only when every file is in place, so `left`, still there with nobody
+ * saving, means that the files may be from before it and from after.
  */
-async function reportCutSave(dir: string, problems: ProjectProblem[]): Promise<void> {
-  const deadline = Date.now() + LOCK_STALE_MS + 1_000;
-  let left = await prevCopies(dir);
-  while (left.length > 0 && Date.now() < deadline) {
-    const lock = await stat(join(dir, `${MANIFEST_FILE}.lock`)).catch(() => null);
-    if (lock === null || Date.now() - lock.mtimeMs > LOCK_STALE_MS) break;
-    await new Promise((resolve) => setTimeout(resolve, 100));
-    left = await prevCopies(dir);
-  }
-  if (left.length === 0) return;
+function cutSave(left: readonly string[]): ProjectProblem {
   const shown = left.slice(0, 5).join(', ');
-  problems.push({
+  return {
     file: MANIFEST_FILE,
     message:
       `a save of this project was cut short, so some files may be from before it and some from after. ` +
       `The previous ones are still beside them: ${shown}${left.length > 5 ? ` and ${left.length - 5} more` : ''}. ` +
       'Compare them with the current files, keep what you need, then delete these copies.',
-  });
+  };
 }
+
+const STILL_SAVING: ProjectProblem = {
+  file: MANIFEST_FILE,
+  message:
+    'another program was still saving this project when it was opened, so some files may be from before that save and some from after. ' +
+    'Open it again when that save has ended.',
+};
 
 /** `true` si `dir` es `processes/<slug>/` de un repositorio que lista ese slug. */
 async function isRepositoryProcessFolder(dir: string): Promise<boolean> {
@@ -1017,7 +1052,6 @@ async function readRepositoryFolder(dir: string, parsed: Record<string, unknown>
   const slugs = manifests.map((m) => m.slug);
   const models = Object.fromEntries(manifests.map((m) => [m.slug, m.model.id]));
   const kept = await keptOf(dir, problems, [...unread, ...catalog.excluded], slugs, models, catalog.bytes);
-  await reportCutSave(dir, problems);
   return { document, problems, loose: false, kept };
 }
 
@@ -2048,7 +2082,7 @@ async function commitWithRollback(
     const cutShort = async (): Promise<never> => {
       await Promise.all(tmpPaths.filter((tmp) => tmp !== '').map((tmp) => unlink(tmp).catch(() => {})));
       // No rollback: putting old contents back could undo what the other writer saved. The `.prev-*`
-      // copies stay, and the next open reports them (`reportCutSave`).
+      // copies stay, and the next open reports them (`cutSave`).
       if (steps.some((step) => step.tmpMoved || (step.moved && step.movedToPrev))) {
         throw new ProjectIOError(
           'E-GUARDADO-CORTADO',

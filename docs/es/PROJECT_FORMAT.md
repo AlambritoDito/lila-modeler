@@ -469,7 +469,10 @@ de un proceso de un repositorio se escribe con el bloqueo del repositorio.
   había reemplazado nada responde `E-ARCHIVO-OCUPADO`; si no, `E-GUARDADO-CORTADO`.
 - **Una carpeta escrita a medias**, por un bloqueo perdido o por un cierre inesperado, conserva sus
   `*.prev-*`. La próxima vez que se abre, los problemas del proyecto dicen que un guardado se cortó y
-  los nombran. Nunca se borran por el usuario. Si todavía hay un bloqueo, al abrir se espera a que
-  termine el guardado o a que el bloqueo cuente como restos de un cierre.
+  los nombran. Nunca se borran por el usuario.
+- **Abrir durante un guardado.** Lo que se abre es un solo guardado, nunca los archivos de dos. Al
+  abrir se espera a que termine el guardado, o a que su bloqueo cuente como restos de un cierre, y la
+  carpeta se vuelve a leer si hubo un guardado mientras se leía. Si a los 11 segundos sigue en marcha,
+  los problemas del proyecto lo dicen.
 - `patch_scenario` se niega, como cambio en disco, cuando otro guardó uno de los archivos con los que
   calculó su resultado antes de que él tuviera el bloqueo.
