@@ -24,7 +24,7 @@ const RULES = {
   told: 'what no longer can be undone or redone is said',
   exported: 'a diagram is written to the text of its file before its modeler goes or is set aside',
   inherit: 'putting back a scenario raises those that inherit from it',
-  ids: 'a process keeps the id it was given for the whole session',
+  ids: 'a process keeps the id it was given while the project is open',
   counts: '“Unsaved” also counts what only Studio can change',
   again: 'a name used again starts above any revision it had',
   onlyCurrent: 'a change in place never touches a modeler set aside',
