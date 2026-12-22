@@ -52,7 +52,7 @@ If time runs out, cut #917 first and then #916.
 ## 3. Contracts
 
 Read before writing issues or code. New formats get a contract in `docs/` and an ADR (the next
-free number is 040) before their implementation.
+free number is 043; 040 and 041 are taken by #916 and #917) before their implementation.
 
 | Topic | Document |
 |---|---|
@@ -62,11 +62,12 @@ free number is 040) before their implementation.
 | Attachments (kept entries are built, attachments are not) | [ATTACHMENTS.md](ATTACHMENTS.md) (RM-04) |
 | KPI measurements | [KPI_MEASUREMENTS.md](KPI_MEASUREMENTS.md) (RM-05) |
 | Suppliers, customers, external units, SIPOC and impact | [SIPOC_AND_IMPACT.md](SIPOC_AND_IMPACT.md) (RM-06) |
+| Versions of a process, states, recovery, comparison | [VERSIONS.md](VERSIONS.md) (RM-09) |
 | BPMN extension | [BPMN_EXTENSION.md](BPMN_EXTENSION.md) |
 | Phases and rules of the product | [ROADMAP.md](ROADMAP.md) |
 | Themes and branding | [THEMES.md](THEMES.md), [branding decision](design/branding/DECISION.md) |
 
-Still to be written: map kinds, products and data, versions, quality records.
+Still to be written: map kinds, products and data, quality records.
 
 ## 4. How each change is made
 

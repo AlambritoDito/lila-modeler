@@ -8,11 +8,11 @@ objeto, selectores, explorador). Nada de este documento está implementado salvo
 y fija lo que [ADR-029](DECISIONS.md) dejó abierto: la disposición de la versión 3, la identidad de
 los objetos, las referencias, la interfaz de almacenamiento, los adjuntos, la recuperación ante
 fallos y los presupuestos de rendimiento. La sección 10 recoge las decisiones del dueño sobre las
-preguntas de producto. El orden de entrega está en el [roadmap](ROADMAP.md). Lo amplían cinco
+preguntas de producto. El orden de entrega está en el [roadmap](ROADMAP.md). Lo amplían seis
 contratos posteriores: [RM-02](MAPS_FORMAT.md) (mapas), [RM-03](CATALOG_TYPES.md) (tipos de
 catálogo), [RM-04](ATTACHMENTS.md) (adjuntos, y las entradas conservadas en todas las rutas de
-guardado), [RM-05](KPI_MEASUREMENTS.md) (mediciones de KPI) y [RM-06](SIPOC_AND_IMPACT.md)
-(proveedores, clientes y unidades externas); cada uno manda en su parte.
+guardado), [RM-05](KPI_MEASUREMENTS.md) (mediciones de KPI), [RM-06](SIPOC_AND_IMPACT.md)
+(proveedores, clientes y unidades externas) y [RM-09](VERSIONS.md) (versiones de un proceso); cada uno manda en su parte.
 
 **Debe**, **no debe** y **puede** son normativos. «La app» es la app web y la de escritorio por
 igual; «el motor» es `@lila-modeler/engine` (y, a través de él, la CLI y el servidor MCP).
@@ -35,8 +35,9 @@ attachments/<sha256>[.<ext>]         bytes de los objetos documento (sección 6)
 
 Nombres reservados, **que A1 no escribe**: `maps/` (mapas de procesos; su esquema es
 [RM-02](MAPS_FORMAT.md)), `analysis/`, `dashboards/`, `records/` (ADR-029; su
-`records/kpi-observation/` es [RM-05](KPI_MEASUREMENTS.md)) y
-`processes/<slug>/process.json` (responsable y estado de liberación de un proceso). Los esquemas de
+`records/kpi-observation/` es [RM-05](KPI_MEASUREMENTS.md) y su `records/process-version/` es
+[RM-09](VERSIONS.md)) y `processes/<slug>/process.json` (metadatos de un proceso; el estado de
+liberación lo tienen sus versiones, RM-09 § 4.1). Los esquemas de
 los demás son de contratos posteriores. Un lector A1 los conserva (§ 1.4).
 
 `attachments/` no está en el esbozo de ADR-029. El nombre es el que `docs/PROJECT_FORMAT.md` ya
@@ -383,8 +384,8 @@ El vínculo de un rol con un pool de recursos de simulación ([CATALOG_TYPES.md]
 
 `process` es el id del proceso; `element` es el id del elemento BPMN, que BPMN ya nunca regenera
 (`docs/BPMN_EXTENSION.md` § 3). Una referencia al proceso mismo omite `element`. Ids de elemento
-iguales en dos procesos nunca se mezclan, porque la clave es el par. Queda reservado un miembro
-`version` para la identidad de las liberaciones (fase 7); sin él, la referencia es a la versión de
+iguales en dos procesos nunca se mezclan, porque la clave es el par. Un miembro
+`version`, el id de una versión guardada, lo define [RM-09](VERSIONS.md) § 12; sin él, la referencia es a la versión de
 trabajo. Nunca se escriben nombres ni rutas en una referencia. Un riesgo, control o KPI de un
 elemento o de un proceso no es una de estas: es el `lila:riskRef`, `lila:controlRef` o `lila:kpiRef`
 del BPMN ([CATALOG_TYPES.md](CATALOG_TYPES.md) § 5.2).
@@ -413,7 +414,8 @@ del BPMN ([CATALOG_TYPES.md](CATALOG_TYPES.md) § 5.2).
   regla con su propio código, `E-PROCESO-EN-USO`, y solo con `removeReferences`, como una operación
   que hoy no se puede deshacer ([RM-02](MAPS_FORMAT.md) § 7.3). Las mediciones de KPI son hechos del
   pasado, no referencias en este sentido: borrar el proceso que midieron las conserva
-  ([RM-05](KPI_MEASUREMENTS.md) § 10.4).
+  ([RM-05](KPI_MEASUREMENTS.md) § 10.4). Las versiones guardadas también se conservan, salvo que se
+  pida borrarlas, y un uso en una versión no rechaza un borrado ([RM-09](VERSIONS.md) § 3.4).
 - Los usos dentro de entradas que esta versión conserva pero no entiende (un mapa de un
   `formatVersion` más nuevo, [RM-02](MAPS_FORMAT.md) § 1.3) no son visibles para ella. Borrar un
   objeto así deja esas referencias sin resolver, y la versión que las entiende las muestra como
@@ -787,8 +789,8 @@ decisiones del dueño de § 10 se mantienen.
   con su contenido; misma sección), `E-NOMBRE-DUPLICADO` (una copia a una carpeta escribiría dos
   nombres que solo difieren en mayúsculas o en la forma Unicode; [RM-04](ATTACHMENTS.md) § 9.1),
   `E-PROCESO-EN-USO` ([RM-02](MAPS_FORMAT.md) § 7.3), `E-MAPA-EN-USO` ([RM-02](MAPS_FORMAT.md)
-  § 7.4) y `E-MEDICION` (una escritura de mediciones de KPI rechazada; [RM-05](KPI_MEASUREMENTS.md)
-  § 9.3). Los códigos que ya existen conservan su significado.
+  § 7.4), `E-MEDICION` (una escritura de mediciones de KPI rechazada; [RM-05](KPI_MEASUREMENTS.md)
+  § 9.3) y `E-VERSION` (una operación sobre una versión rechazada; [RM-09](VERSIONS.md) § 9). Los códigos que ya existen conservan su significado.
 - `docs/BPMN_EXTENSION.md` ya apunta las referencias al catálogo por objeto y dice que todavía no se
   comprueban. La regla de «se informa y se descarta» de `docs/PROJECT_FORMAT.md` la actualiza A1
   junto con el código, para que nunca describa algo que no está construido.

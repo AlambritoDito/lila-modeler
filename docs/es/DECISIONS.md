@@ -540,7 +540,8 @@ proceso), que es lo que permite a un dashboard contar no conformidades por contr
 
 *(Enmendado el 2026-12-22 por ADR-037: `records/` guarda también las mediciones de KPI, que no son
 registros de calidad ni están detrás de esta elección. La advertencia sobre dos personas editando dos
-copias vale también para ellas.)*
+copias vale también para ellas. Por ADR-042 guarda además las versiones de un proceso, en los mismos
+términos, y el estado de liberación vive en ellas, no en `process.json`.)*
 
 **Consecuencia para la app:** el `ProjectDocument` completo deja de cruzar el IPC y el espejo de
 `localStorage` de una vez. `ProjectStore` pasa a listar/leer/escribir por objeto con carga
@@ -1314,6 +1315,37 @@ referencia sin resolver y no pierde nada. La hoja `unit` gana una columna. Un av
 
 ---
 
+## ADR-042 — Versiones de un proceso: copias congeladas bajo `records/`, y un estado que es solo una etiqueta
+
+**Status:** Proposed (2026-12-22) como contrato de la épica de versiones (#918); las decisiones del
+dueño están en § 16 del contrato. Sin implementar. Enmienda ADR-029.
+
+Una sola persona necesita saber qué cambió, volver atrás y decir qué versión es la que hay que seguir.
+`docs/es/VERSIONS.md` (RM-09) fija:
+
+1. **Una versión es una copia congelada** del diagrama y los escenarios de un proceso, hecha solo por un
+   comando explícito. Su id nunca depende de su nombre ni del slug. Las corridas, los nombres del
+   catálogo y los adjuntos no están en ella: las referencias se resuelven al catálogo de hoy, y el
+   documento lo dice.
+2. **Vive en `records/process-version/`**: una ficha con lo que puede cambiar, y una carpeta con los
+   archivos congelados, cuyo SHA-256 está en la ficha. Ejecutado en alpha.3 y alpha.8: bajo `versions/`
+   o `processes/<slug>/versions/`, copiar una carpeta pierde los archivos sin decir nada; bajo `records/`
+   todas las rutas los conservan. El resumen detecta un cambio; no es prueba contra una manipulación.
+3. **Los estados son etiquetas**: borrador, en revisión, liberada, archivada, con un «válida hasta»
+   opcional que solo avisa. Una versión liberada por proceso. No prueban una aprobación, no se recoge
+   ningún nombre, y solo una versión tiene estado. ADR-029 lo ponía en `process.json`; ese archivo sigue
+   reservado, sin él.
+4. **Recuperar nunca pierde el borrador de trabajo en silencio**: primero se guarda como versión, o quien
+   llama dice que se puede descartar.
+5. **La comparación es por id de elemento** sobre el modelo BPMN, no sobre su texto: lo que cambió de
+   significado, aparte de lo que solo se movió. Los resultados se comparan aparte, con el `compare()` que
+   ya existe, para las corridas cuyas entradas coinciden con la versión.
+
+Consecuencias: la versión del repositorio sigue siendo 3, y nada cambia en un proyecto sin versiones. Un
+archivo compartido lleva sus versiones antiguas, incluido el texto borrado, y la app lo dice al crear una.
+
+---
+
 ## Ver también
 
 - `LILA_MODELER_ESTRUCTURA.md` — documento de estructura completo (fuente de verdad de todas las ADR de este archivo).
@@ -1331,5 +1363,6 @@ referencia sin resolver y no pierde nada. La hoja `unit` gana una columna. Un av
 - `docs/es/KPI_MEASUREMENTS.md` — contrato operativo de ADR-037 (RM-05: mediciones de KPI — archivo, identidad, estado, antigüedad, valores simulados, Excel/CSV).
 - `docs/es/SIPOC_AND_IMPACT.md` — contrato operativo de ADR-039 (RM-06: proveedores y clientes de un
   proceso, unidades externas, la tabla SIPOC, el informe de impacto).
+- `docs/es/VERSIONS.md` — contrato operativo de ADR-042 (RM-09: versiones guardadas, estados, recuperación, comparación).
 - `docs/DECISIONS-corpus-previo.md` — texto original de ADR-001 a ADR-008 (corpus previo, proyecto entonces llamado *Open Process Platform*).
 - `BACKLOG.md` — desglose en épicas y tickets por hito.
