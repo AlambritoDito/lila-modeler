@@ -22,7 +22,7 @@ Prototype: [a-studio.html](prototypes/a-studio.html). What it implements for rea
 | ![Organization chart](img/computer/view-org.webp) Organization chart | ![Long names, Spanish](img/computer/view-org-long-es-dark.webp) The same, long names, Spanish, dark |
 | ![RACI](img/computer/view-raci-200-dark.webp) RACI, 200 processes | ![Process tree](img/computer/view-tree-es-dark.webp) Process tree |
 | ![Heatmap](img/computer/view-heatmap-200.webp) Register and heatmap, 200 processes | ![Risk–control matrix](img/computer/view-matrix.webp) Risk–control matrix |
-| ![Card](img/computer/view-card.webp) Card (#910) | ![Text](img/computer/view-text-long-dark.webp) Text, long names |
+| ![Card](img/computer/view-card.webp) Card | ![Text](img/computer/view-text-long-dark.webp) Text, long names |
 | ![Position](img/computer/page-position-dark.webp) Page of a position | ![File menu](img/computer/file-menu.webp) File menu |
 
 **The inspector by kind of selection**
@@ -120,6 +120,7 @@ The views that are dialogs today. The complete list, command by command and fiel
 | Import from Excel | document with its steps, over the same component | centre |
 | RACI matrix, role report | view; page of the role | centre |
 | Read as text | facet Text of the process | centre |
+| Process card | facet Card of the process, with the same sections and its export | centre |
 | Process tree, Organization chart | views | centre |
 | Risk register, heatmap, risk–control matrix | views; the first two side by side in Risks | centre |
 | Attribute definitions | section of the list document of its type | centre |
@@ -132,11 +133,11 @@ The views that are dialogs today. The complete list, command by command and fiel
 | Settings, About, confirmations | dialogs, unchanged | over |
 | Welcome (desktop) | Home when there is no file | centre |
 
-For the engineer: each view is a component that calls `showModal()` on its own `<dialog>` when mounted and takes `onCerrar`. The change is the same nine times: move what is inside the dialog to a component without frame, keep the dialog as a thin wrapper for the classic interface, mount the inside in a document for Studio. “Go to” no longer closes anything.
+For the engineer: each view is a component that calls `showModal()` on its own `<dialog>` when mounted and takes `onCerrar`. The change is the same ten times (nine views and the process card; the card already takes explicit props and reads nothing of the app): move what is inside the dialog to a component without frame, keep the dialog as a thin wrapper for the classic interface, mount the inside in a document for Studio. “Go to” no longer closes anything.
 
 ## 4.4 Behaviour
 
-**Inspector.** Name (editable in place), type and where it lives, then sections. An element: General, Simulation, Responsibilities, Systems, Documents, Risks, Controls, Inputs, Outputs, KPI, Appearance, Attributes. All of them exist today; what #911 plans is the indicator as a catalog object, and #913 adds Attachments. Gateway, flow, start event, call activity, lane, process, several elements and each of the nine catalog types have their own list ([7.3](07-coverage.md#73-inspector-field-by-field)). A risk: Inherent, Residual, Controls, General, Where used. Label column 92 px, value to its right, so labels line up from section to section. Edits apply on Enter or on leaving the field, are undone with ⌘Z, and announce themselves with an Undo. Rules:
+**Inspector.** Name (editable in place), type and where it lives, then sections. An element: General, Simulation, Responsibilities, Systems, Documents, Risks, Controls, Inputs, Outputs, KPI, Appearance, Attributes. All of them exist today; #911 turns the indicator into a catalog object with its form (its type is already in the engine), and #913 adds Attachments. Gateway, flow, start event, call activity, lane, process, several elements and each of the ten catalog types have their own list ([7.3](07-coverage.md#73-inspector-field-by-field)). A risk: Inherent, Residual, Controls, General, Where used. Label column 92 px, value to its right, so labels line up from section to section. Edits apply on Enter or on leaving the field, are undone with ⌘Z, and announce themselves with an Undo. Rules:
 
 - Duration takes a number directly; the distribution is constant unless changed (**new**: today one chooses the distribution first). Figures of the last run keep the name of their scenario and, after an edit, say they are out of date (**new**; not in the prototype).
 - “Add…” is a text field that filters the catalog: type, Enter. A name that is not in it is **not** ignored: the text stays, says “No role is called ‘Archivist’” and offers *Create it*. The same in Problems.
@@ -289,20 +290,23 @@ Added to the map in `atajos.ts`; everything not listed stays.
 | Tab | one stop per tree, list, table, tab strip and tool group. The Model screen has 32 (it had 179) | today every row is a stop |
 | ↑ ↓ Home End, Enter in a table | walk the rows, open; → enters the links and fields of the row, ← returns | rows select while walking |
 | ↑ ↓ Home End ← → in a tree | walk; fold and unfold | same as a system tree |
-| ⌘Z, ⇧⌘Z | undo, redo in the whole project | wider; inside a text field they are the field's |
+| ⌘Z, ⇧⌘Z | undo, redo in the whole project, without leaving the place; a held key stops before a change in another process | wider; inside a text field they are the field's |
 | Space on the diagram, in Results | play, pause | same |
 | F2, ⌫ on the diagram | type the name on the shape; delete | same |
 | arrows on a separator | resize | new |
 | F1 | Help panel | new; not in the prototype |
 
-Focus: a redraw keeps it; closing a panel gives it to its neighbour; a dialog returns it. The group in use has a 2 px accent line on top. Live regions announce the result of an edit, a move or a run.
+**Stops of the inspector.** Its headers are one stop: ↑ ↓ walk them, → ← unfold and fold. Each field is one. A list of references (systems, risks, roles…) is one, with its Add: ↑ ↓ walk it, Enter follows the link, ⌫ removes. The bar of the inspector (trail, open the page, “…”) is one. That makes about 20 for a task with everything unfolded, and 30 at most.
+
+Focus: a redraw keeps it; closing a panel gives it to its neighbour; a dialog returns it; after an undo it stays on the same control or, if that is gone, goes to what the undo selected. It is never left on the body of the page. The group in use has a 2 px accent line on top. Live regions announce the result of an edit, a move or a run.
 
 ## 4.7 What exists, what is planned, what is new
 
 | | |
 |---|---|
-| **Existing**, rearranged | the diagram and its tools, properties, documentation (KPIs, inputs and outputs included), the nine catalog types and their form, uses, element tables, RACI, tree, organization, risk views, text, maps, the six steps, results with heat map, tokens, replay, charts and four tables, progress and Cancel, comparison with Swap, exports, themes, densities, detached windows |
-| **Planned**, marked on screen | card of a process or object and gaps (#910), indicators (#911), files on a document (#913), versions (#918) |
+| **Existing**, rearranged | the diagram and its tools, properties, documentation (KPIs, inputs and outputs included), nine catalog types and their form, the tenth (`kpi`) to read, the process card with its export, uses, element tables, RACI, tree, organization, risk views, text, maps, the six steps, results with heat map, tokens, replay, charts and four tables, progress and Cancel, comparison with Swap and with every simulated scenario, exports, themes, densities, detached windows |
+| **In the engine**, CLI and MCP, without a screen | card of an object and summary of the repository with its gaps, both with their export (#910) |
+| **Planned**, marked on screen | form, values and status of indicators (#911), files on a document (#913), versions (#918) |
 | **New** | docking, six layouts and their memory; tabs and addresses for objects and views; Back and Forward over everything; references as links with a trail; search over the repository; one list of problems with its fix in the row; one undo across processes; editing a process that is not on the canvas; Home; Help panel; object pages; diagram beside a table; duration without choosing a distribution; derived colours |
 
 On screen only planned content and two new blocks carry a mark; marking the frame itself would hide it.
@@ -311,7 +315,7 @@ On screen only planned content and two new blocks carry a mark; marking the fram
 
 - **No UI framework and no docking library.** The dock is a CSS grid with three variables and a reducer over the `Layout` below. In the prototype, docking, resizing and memory take about 100 lines without types or tests.
 - **A second mode.** Settings → Appearance → Interface: *Classic* or *Studio*; the File menu of Studio has “Go to the classic interface”. The change applies without reloading.
-- `App.tsx` (4,702 lines, some 160 hooks) holds the state both interfaces need and the arrangement of one of them. Separating the two is phase 1 and the main risk of the project.
+- `App.tsx` (4,745 lines, some 160 hooks) holds the state both interfaces need and the arrangement of one of them. Separating the two is phase 1 and the main risk of the project.
 
 ### Several open processes
 
@@ -322,22 +326,69 @@ Today there is one modeler. Opening another process creates a new one and destro
 | What is alive | **One bpmn-js modeler per open process**, plus those that are closed but still have entries in the history. The rest is not mounted |
 | Where it lives | In a registry above both shells. A document that shows a process attaches its modeler (`attachTo`, as `Modeler.tsx` does today when it changes diagram) and detaches it when hidden. Changing tab, half, dock or layout never destroys it |
 | Hidden ones | detached, without overlays or replay; on showing, `canvas.resized()` and its own zoom and scroll |
-| Limits | 12 modelers, 100 history entries. Passing either forgets the **oldest** entries, never one in the middle, until a process that is not on screen has none left; that modeler is destroyed. A tab whose modeler went is still a tab: showing it imports the process again |
+| Limit | 12 modelers (about 11 MB of memory with 155 elements each). To make room: first one that is hidden and has no steps in the history; then the oldest entries are forgotten until a hidden one has none. A tab whose modeler went is still a tab: showing it imports the process again |
 | Two halves | two different processes, both editable; or one process and any view of it. **The same diagram never twice**: a modeler has one place. Its Card, Text or Elements can stand beside it |
 | Comparing | two read-only viewers (`NavigatedViewer`, as `MapasComparados` today); the modeler waits, detached |
 | Map | its canvas is a view over the project document; it has no limit |
 
 ### Undo: one history for the project
 
-One line of changes, in the order made, for diagrams, maps, catalog and scenarios. Undo and Redo name what they take back and **open the process it is in**. It replaces “Undo last catalog change”.
+In Studio there is one line of changes, in the order made, for diagrams, maps, catalog and scenarios. Undo and Redo name what they take back. It replaces “Undo last catalog change”.
 
 - *Why not one per process:* deleting a role rewrites several processes. With separate stacks, undoing one of them could leave the catalog and the diagrams saying different things; today's app refuses that case with a notice. In a single order it cannot happen.
-- Each canvas command adds one entry from the `commandStack` of its modeler. Undoing it calls `undo()` there. As the order is one, that command is always the last of its own stack. The keys ⌘Z and ⇧⌘Z are taken from bpmn-js and given to the window.
-- A change that touches several places is **one** entry; its parts are undone in reverse.
-- A new change discards what could be redone, in every process. A modeler may keep old commands to redo; nobody calls them and its next command removes them.
-- Saving does not empty it. “Unsaved” means: the position in the history is not the one saved.
-- Runs are not in it. Undoing marks results as out of date, as editing does.
-- **Classic keeps its own undo exactly as it is.** The history is recorded in both, but Classic only uses it when the user has come from Studio in the same session; otherwise crossing over would lose changes (B2). Going the other way, the commands of the canvas are already in it.
+- A change that touches several places is **one** entry; its parts are undone in reverse. A new change discards what could be redone.
+- Saving does not empty it. “Unsaved” means: the position in the history is not the one saved. Opening another file empties it.
+- Runs are not in it. Undoing marks results as out of date, as editing does. Files attached to a document are not copied into it: the entry holds the object, and the file waits where #913 keeps removed files.
+- The keys ⌘Z and ⇧⌘Z are taken from bpmn-js and given to the window.
+- In Classic, Undo and Redo act only on the diagram or map on screen, and “Undo last catalog change” stays a separate command, whether or not Studio was used. Neither opens another process. Changes made in Studio are never lost by crossing: those Classic cannot undo stay in the history for the return to Studio. If something undone in Classic makes an entry impossible to undo exactly, that entry leaves the history and Studio says so.
+
+**It stays where the person is.** After an undo or a redo:
+
+1. What changed is selected where it can already be seen, in this order: the half in use, the other half, a panel. A view that contains it scrolls to it. Nothing opens or closes. With the RACI matrix open, undoing a role given in Archive selects its cell and the matrix stays.
+2. Only when no open view or panel shows it does its document open, in the half in use. Back returns.
+3. The message names the change and the process, and offers the way back: “Undone: give File documents a role, in Archive. **Redo**”.
+4. Focus follows the rule of [4.6](#46-keyboard).
+5. A held key undoes one entry after another **in the same process**. When the next one is in another process, or in the catalog, it stops and says so: “Next: 2 changes in Billing. Press ⌘Z again”. Releasing and pressing continues.
+
+**What an entry keeps.** Every place is a file of the project: a diagram, a scenario, a catalog object, a map, the manifest. Each one has a **version**, a number that changes with every change and comes back with every undo.
+
+| Part of an entry | Keeps | Undone by |
+|---|---|---|
+| One command on a canvas | nothing but its two versions; the command is in the `commandStack` of its modeler | `undo()` in that modeler |
+| Any other change | the text of the file before and after, `null` when there was none | putting back the earlier text |
+
+- Only the files that changed are kept, and equal texts are held once: the text after one change is the text before the next.
+- **The rule that makes it exact:** a part is undone only when its file is at the version the part left it at, and redone only when it is at the version it started from. In Studio that is always so, because nothing else writes. Text is not compared: after undoing on the canvas bpmn-js can write the same model in another order (`flowNodeRef`).
+
+**When a diagram has both kinds.** A catalog change rewrites Archive, closed, as text. Archive is opened and edited; then both are undone. The second undo needs the text from before the change, which the modeler never had. It is **not** imported into the same modeler, because that empties its `commandStack` and leaves the first redo with nothing to call. Instead:
+
+1. That modeler, already back at the version it was opened at, is **set aside** with its commands to redo.
+2. Another one imports the earlier text and takes its place, zoom and scroll.
+3. Redoing the catalog change brings the first modeler back; redoing the edit calls its `redo()`. A new change discards the redo and destroys it.
+
+The one set aside counts among the 12. If room is needed and nothing older is left to forget, the furthest entries to redo go first. [`check-history.mjs`](tools/check-history.mjs) runs this sequence on bpmn-js: set aside, the redo is exact; imported again, there is nothing to redo.
+
+**Limits, and what the person is told**
+
+| Limit | Why |
+|---|---|
+| 100 entries | what a person can go back through |
+| **256 MB of text**, counted at 2 bytes per character | the 200 synthetic diagrams are 12.7 MB of characters. A change that rewrites them all costs 25 MB in the count, and the first one twice that. Measured with 100 of them: 9 stay, 123 MB of memory (244 MB with letters outside Latin). A change to one object costs a few KB and to one closed process about 250 KB, so the 100 come first |
+| 12 modelers | above |
+
+| An entry leaves when | What is said |
+|---|---|
+| one of the limits is passed: the **oldest**, never one in the middle | at the end of the history the button is disabled with “Lila keeps the last 100 changes” or “Earlier changes took too much memory to keep”. If one change pushes out others by its size, its message says so at once: “Deleted Auditor in 140 processes. 12 earlier changes can no longer be undone” |
+| one change alone passes 256 MB | that one stays, by itself: Classic too keeps the whole project before the last catalog change |
+| a new change is made after undoing | nothing, as in every program: Redo is disabled |
+| something undone in Classic leaves it impossible to undo exactly | on returning to Studio, once: “2 changes can no longer be undone, because part of them was undone in Classic: Delete Auditor, Rename Auditor” |
+
+**In Classic.** Its commands call what they call today. The history only listens, so that the return works:
+
+- ⌘Z on the canvas takes back the last command of that diagram. If it is the last entry of the history, the position moves back. If later changes elsewhere follow it, the entry has been undone, so it leaves. If the entry had other parts (a role deleted in the catalog and in this diagram), those remain done and it can no longer be undone exactly: it leaves with a notice, and so does any older one that no longer meets the rule of versions. Redo in Classic enters as a new change.
+- “Undo last catalog change” enters as a new change with its texts, so Studio can undo it too.
+- Opening another process still starts with an empty ⌘Z, as today, on a new modeler. The one Studio used is set aside, and returns when its diagram is again at its version.
+- Until Studio is used for the first time in a session there is one modeler, as today: when Classic leaves a process, its commands leave the history. They are already lost in Classic (#974).
 
 ### Writing to a process that is not on the canvas
 
@@ -346,7 +397,7 @@ T8 needs it, and today's table answers “Open Archive to edit it”.
 1. The registry gives the modeler of that process. If there is none it creates it hidden, outside the window, as `crearCandidato()` does today, and imports it (the row shows it is working after 200 ms).
 2. The change goes through the same canvas commands as if the process were in front. There is **one way to write**, so names, references and lanes follow the same rules.
 3. The process is marked as changed, its run becomes out of date, the entry enters the history, and the live region says “Auditor is now responsible for File documents, in Archive. Undo”.
-4. Changes to the catalog that rewrite many processes keep the path they have (`cambiarCatalogoEnProcesos`): commands on the live ones; for the rest, the text before and after, without opening 200 modelers. If one of these is opened later and the change undone, it is imported again with the earlier text.
+4. Changes to the catalog that rewrite many processes keep the path they have (`cambiarCatalogoEnProcesos`): commands on the live ones; for the rest, the text before and after, without opening 200 modelers. If one of these is opened later and the change undone, its modeler is set aside ([above](#undo-one-history-for-the-project)).
 
 **When it cannot be done**, nothing is written, what was typed stays, and the row says why:
 
@@ -366,7 +417,8 @@ The file `studio/contracts.ts`, types only, is the first thing merged. Everyone 
 import type { CATALOG_TYPES } from '@lila-modeler/engine/project';
 
 export type ObjectType = (typeof CATALOG_TYPES)[number];
-// 'role' | 'unit' | 'system' | 'document' | 'position' | 'person' | 'risk-scale' | 'risk' | 'control'
+// 'role' | 'unit' | 'system' | 'document' | 'position' | 'person' | 'risk-scale' | 'risk' | 'control' | 'kpi'
+// Read from the engine: a new type reaches the addresses, the lists and the inspector without touching this file.
 
 /** Something with an identity. */
 export type Ref =
@@ -393,7 +445,7 @@ export interface Selection { readonly primary: Ref | null; readonly items: reado
 
 export type ViewId = 'home' | 'elements' | 'raci' | 'process-tree' | 'org' | 'register'
   | 'heatmap' | 'risk-control' | 'import';
-/** A document tab. Written as in 2.2; read back by `addressOf(hash)`, null when unknown. */
+/** A document tab. Written as in 2.2; read back by `addressOf(hash)`, null when unknown: no tab, and a notice says why. */
 export type Address =
   | { readonly doc: 'process'; readonly process: string; readonly facet: 'diagram' | 'text' | 'card' }
   | { readonly doc: 'results'; readonly process: string }
@@ -409,15 +461,20 @@ export interface Visit { readonly address: Address; readonly half: 0 | 1; readon
 export interface HistoryEntry {
   readonly id: number;
   readonly label: string;            // already in the language of the interface: "Give File documents a role"
-  readonly at: Ref | null;           // what undo shows and selects
+  readonly at: Ref | null;           // what undo selects, where it can be seen
   readonly parts: readonly Change[]; // undone from the last to the first
 }
+/** Path of a file inside the .lila: `processes/archive/model.bpmn`, `catalog/role/<id>.json`, `lila-project.json`… Never a run. */
+export type ProjectFile = string;
+/** Grows with every change of that file; undo returns to the earlier one. Never reused. */
+export type Version = number;
+/** Undone only when `file` is at `to`; redone only when it is at `from`. */
 export type Change =
-  | { readonly on: 'canvas'; readonly process: string }                                   // one command of its commandStack
-  | { readonly on: 'xml'; readonly process: string; readonly before: string; readonly after: string }
-  | { readonly on: 'scenario'; readonly process: string; readonly file: string; readonly before: string | null; readonly after: string | null }
-  | { readonly on: 'catalog'; readonly before: Catalog; readonly after: Catalog }
-  | { readonly on: 'map'; readonly map: string; readonly before: MapDocument | null; readonly after: MapDocument | null };
+  | { readonly on: 'canvas'; readonly file: ProjectFile; readonly from: Version; readonly to: Version } // one command of the modeler that is at `to`
+  | { readonly on: 'text'; readonly file: ProjectFile; readonly from: Version; readonly to: Version; readonly before: string | null; readonly after: string | null };
+export declare const HISTORY_LIMITS: { readonly entries: 100; readonly bytes: 268_435_456; readonly modelers: 12 }; // bytes: 2 per character, equal texts once
+/** Selects `ref` in this view and scrolls to it. False when the view does not contain it; it never opens anything. */
+export type Reveal = (ref: Ref) => boolean;
 
 export type PanelId = 'navigator' | 'shapes' | 'scenario' | 'inspector' | 'summary'
   | 'results' | 'elements' | 'uses' | 'problems' | 'help';
@@ -455,6 +512,7 @@ export interface PanelProps {
   readonly project: ProjectDocument; readonly selection: Selection;
   readonly process: string | null;   // the current one: of the half in use, or the last one that was
   readonly go: Go; readonly edit: Edit; readonly readOnly: boolean;
+  readonly onReveal: (reveal: Reveal) => () => void; // registers it while mounted; undo asks in order
 }
 /** A view in the centre: also where it is, and a state to keep (sort, filter, scroll), JSON, 4 KB at most. */
 export interface ViewProps<S = unknown> extends PanelProps {
@@ -462,7 +520,7 @@ export interface ViewProps<S = unknown> extends PanelProps {
 }
 ```
 
-`Catalog`, `MapDocument` and `ProjectDocument` are the engine's; `ElementChange`, `CatalogOperation`, `ScenarioChange` and `MapChange` are the operations that the properties panel, the catalog, the steps and the map editor already build, given a name.
+`ProjectDocument` is the engine's; `ElementChange`, `CatalogOperation`, `ScenarioChange` and `MapChange` are the operations that the properties panel, the catalog, the steps and the map editor already build, given a name.
 
 ### Who touches what
 
@@ -488,11 +546,12 @@ The rule of the handoff holds: **one chain of web PRs at a time touches `App.tsx
 | 2. Dock: reducer, sanitiser, separators, drag, menu | `studio/dock/` | after 0 |
 | 3. Documents: tabs, addresses, Back and Forward | `studio/docs/` | after 0 |
 | 4. Selection, keys, `go`, trail | `studio/seleccion/` | after 0 |
-| 5. Nine views and the catalog without their dialog | each view's own file: the inside becomes `<Name>Body`, the dialog stays as its wrapper | after 0; two agents, by file |
+| 5. Nine views, the process card and the catalog without their dialog | each view's own file: the inside becomes `<Name>Body`, the dialog stays as its wrapper | after 0; two agents, by file |
 | 6. Inspector | `studio/inspector/`; reads the fields of `PropertiesPanel` and `CatalogPanel` through components that piece 5 extracts | after 4 and 5 |
 | 7. Repository panel; search | `studio/repositorio/` | after 0, joins with 3 and 4 |
 | 8. Problems | `studio/problemas/`; its list is a pure function over the project, tested in Node | after 0 |
 | 9. Derived colours, type scale, states | `studio/base.css`, `studio/colores.ts` | after 0 |
+| 10. History: entries, versions, shared texts, limits, what leaves and why | `studio/historia/`, without React or bpmn-js, tested in Node; the shell connects it | after 0 |
 
 **So that they do not collide:**
 
@@ -504,30 +563,44 @@ The rule of the handoff holds: **one chain of web PRs at a time touches `App.tsx
 
 ### Proof that Classic is untouched
 
-Every PR of phase 1, on its base and on its head, with the same Chrome, machine and data, clock fixed, animation and caret off, fonts loaded. **Zero different pixels.** A script takes them; the ones that differ are attached to the PR and explain a rejection, not an exception.
+**What is seen.** Every PR of phase 1, on its base and on its head, with the same Chrome, machine and data, clock fixed, animation and caret off, fonts loaded. **Zero different pixels.** A script takes them; the ones that differ are attached to the PR and explain a rejection, not an exception.
 
 | What | Sizes | Theme, language |
 |---|---|---|
 | Model: nothing, a task (three tabs), a gateway, a lane, several elements, a map; File menu; ⌘K | 1280 × 720, 1440 × 900, 1920 × 1080, 820 × 900 | Lila Light and Lila Dark, English |
 | Simulate, six steps; running; Results, four tabs, heat map, tokens; Compare | same | same |
-| Catalog and the nine views, attribute definitions, Settings (three tabs), one confirmation | 1440 × 900 | same |
+| Catalog, the nine views and the process card, attribute definitions, Settings (three tabs), one confirmation | 1440 × 900 | same |
 | All of the above | 1440 × 900 | Lila Light, Spanish |
 | Model and Results | 1440 × 900 | the other five themes; compact and comfortable |
+
+**What it does.** One script of keys and clicks, run on the base and on the head of the same PR; the two records must be equal. After each step it records the BPMN, the catalog and the scenarios as saved, the selection, the focused control, whether Undo, Redo and “Undo last catalog change” are enabled, “Saved” or “Unsaved”, and the text of the live regions.
+
+| Part | Steps |
+|---|---|
+| Shortcuts | every entry of `atajos.ts`, in Model, Simulate and Results, with the focus on the canvas and in a text field |
+| Undo in a diagram | name, move, append, delete, colour, a field of the panel; ⌘Z to the end, ⇧⌘Z to the end, by key and by button |
+| Undo in a map | move, link, rename, delete a box; the same |
+| Undo in the catalog | create, rename, delete with replacement in four processes, one of them on screen; ⌘Z, then “Undo last catalog change”; the same with one process edited afterwards, which today refuses |
+| Changing process | edit A, open B, edit it, return to A, ⌘Z; by tab, by a call, from the tree and from a map |
+
+From step 8 on, the same script also runs after a visit to Studio that changes nothing, and after one that edits A and gives a role in B: the record of what is done afterwards in Classic is the same.
 
 And: no existing test is edited (`git diff` over `*.test.*` that already existed is empty; a file that moves leaves a re-export at its old path); the desktop smoke test passes; Classic's first load does not download Studio's code.
 
 ## 4.9 Requirements for the build
 
-Binding. They come from the independent review of this proposal. “In the prototype” says what [`check-studio.mjs`](tools/check-studio.mjs) already proves here; the build has to prove all of it in the app.
+Binding. They come from the two independent reviews of this proposal. “In the prototype” says what [`check-studio.mjs`](tools/check-studio.mjs) already proves here; the build has to prove all of it in the app.
 
 | | Requirement | How it is tested | In the prototype |
 |---|---|---|---|
-| **B1** | Phase 1 changes nothing that is seen in Classic. | Existing tests pass **without edits**; the captures above, before and after, are equal. | — |
-| **B2** | Changing interface keeps the project, unsaved changes, selection and undo, in both directions. | Browser test: edit a diagram, the catalog and a scenario; select; change to Studio, undo one, change to Classic, undo the other two; compare project, selection and “unsaved” at each step. Repeat with two processes edited, and with a run in progress. | — |
-| **B3** | A damaged stored layout always opens the default one. | Unit test of the sanitiser with a list of values: not JSON, `null`, `[]`, a string, `{"model":{}}`, unknown panel, panel twice, three groups, negative or huge size, another version, unknown layout; and 200 generated at random. In the browser: each one, reload, the diagram and a panel are visible, no error in the console. | nine values |
+| **B1** | Phase 1 changes nothing in Classic: neither what is seen nor what it does. | Existing tests pass **without edits**; in every PR the captures and the script of behaviour [above](#proof-that-classic-is-untouched), before and after, are equal. | — |
+| **B2** | Project, selection, unsaved state and history survive both crossings. In Classic each command undoes what it undoes today. | Browser tests. (a) In Studio edit a diagram, the catalog and a scenario; select; undo one; cross to Classic: project, selection and “unsaved” are the same, ⌘Z acts only on the diagram on screen; return: what was not undone in Classic can be undone. (b) The same sequence of edits and ⌘Z in Classic, with and without a visit to Studio before it, gives the same result. (c) A role deleted in Studio that rewrote the diagram on screen; ⌘Z in Classic; return: that entry has gone, the notice names it, and the rest is undone exactly. All with two processes edited, and with a run in progress. | — |
+| **B3** | A damaged stored layout always opens the default one. An address that no longer exists never leaves a blank window: its tab is dropped and a notice says why (“Archive is no longer in this project”); if it was the only one, Home opens. | Unit test of the sanitiser with a list of values: not JSON, `null`, `[]`, a string, `{"model":{}}`, unknown panel, panel twice, three groups, negative or huge size, another version, unknown layout; and 200 generated at random. In the browser: each one, reload, the diagram and a panel are visible, no error in the console. Addresses, both stored and typed: a deleted process, map and object, an unknown view, an unknown type, `#/process/constructor`; and undoing the creation of a process that is open. | nine values of the layout. **Not the addresses:** an unknown one still leaves the prototype blank |
 | **B4** | On the repository of 200 processes, opening, searching, changing tab and typing are **no slower than Classic**, and within: search 150 ms after the last key, a tab already open 100 ms, a key typed 50 ms, first paint of a list 200 ms. | Script on `npm run synthetic -- --size l`, production build, median and 95th percentile of 20, Classic and Studio one after the other on the same machine. Fails if the median of Studio passes Classic's by more than 10 % or any limit is passed at the 95th. Where Classic has no equivalent, the limit alone. | — |
-| **B5** | A tree, a list, a table, a tab strip or a tool group is **one** Tab stop; arrows move inside. | Browser test: at most 45 stops in each of the six layouts, with 8 and with 200 processes; in each tree ↑ ↓ ← → Home End; focus is never lost after an edit, a close or a change of layout. | Model: 32 |
+| **B5** | A tree, a list, a table, a tab strip or a tool group is **one** Tab stop; arrows move inside. In the inspector, as in [4.6](#46-keyboard). | Browser test, **with a task selected** and all its sections unfolded: at most 45 stops outside the inspector and 30 inside it, in each of the six layouts, with 8 and with 200 processes; in each tree ↑ ↓ ← → Home End; focus is never lost after an edit, a close, a change of layout or an undo that changes document. | Model with nothing selected: 32. **Not with a task:** 76 to 103, because each header, link, × and Add of its inspector is a stop |
 | **B6** | At 200 % on a 1280 × 720 screen (640 × 360) the diagram keeps **at least 400 × 220 px** and everything can be reached. | Browser test at 640 × 360 and 720 × 450: size of the canvas, no horizontal scroll of the page, every panel opens and closes with the keyboard, the bpmn.io mark free with a drawer open. | 578 × 230 |
 | **B7** | A table that is cut says that it continues and how much. | Browser test at 1280 with each table and with long names: when a column is out of sight the notice shows the right number, the button takes you there, and at the end it goes. | register, heatmap, RACI, elements, matrix, controls, at 1280 and 800 |
 | **B8** | T1 keeps typing on the shape. | [`measure-today.mjs`](tools/measure-today.mjs) translated to Studio: T1 in 3 actions, 0 changes of surface, with the focus in the shape's editor. | 3 / 0 / 0 |
-| **B9** | Before Studio is offered beyond a preview: a pass with a real screen reader, and **two or three people new to Lila** trying T1, T5 and T8. | VoiceOver with Safari or Chrome over the ten tasks, by keyboard alone, with written notes. The people: without help, noting whether they finish, how long, and where they stop. Anyone who does not finish a task is a defect to fix before going on. Until then Studio is labelled *Preview*. | — |
+| **B9** | Before Studio stops being a *Preview*: a pass with a real screen reader, and **two or three people new to Lila** trying T1, T5 and T8. It is not optional and cannot be done by an agent. | VoiceOver with Safari or Chrome over the ten tasks, by keyboard alone, with written notes. The people: without help, noting whether they finish, how long, and where they stop. Anyone who does not finish a task is a defect to fix before going on. Until then Studio is labelled *Preview*, in Settings and in its own bar. | — |
+| **B10** | Undo and Redo stay where the person is. | Browser tests. The RACI matrix open, a role given from Problems to a task of Archive; ⌘Z: the matrix is still there with that cell selected, the message names Archive and offers Redo, the focus is not on the body. The same with the changed object in no open view: its document opens and Back returns. Two edits in each of two processes and ⌘Z held: it stops after the second, and goes on when pressed again. | — (it opens the document of the change, and leaves the focus on the body) |
+| **B11** | The history is exact and bounded in bytes. | In Node: 1,000 random sequences of changes, undo, redo, opening, closing and crossing, with limits lowered so that entries leave; every undo and redo returns the files to those of that version, and what cannot be exact is not offered. In the browser: a catalog change rewrites a closed process, it is opened and edited, both undone, both redone; the model is the one before undoing. 100 catalog changes that rewrite 200 processes: the count never passes 256 MB, the memory of the page grows less than 10 % over that, and the button says why there is nothing earlier. | [`check-history.mjs`](tools/check-history.mjs): the sequence on bpmn-js and the memory, outside the prototype |

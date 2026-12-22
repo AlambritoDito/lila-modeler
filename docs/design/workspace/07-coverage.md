@@ -1,6 +1,6 @@
 # 7. Coverage: where everything of today goes in Studio
 
-Read from the code at `7ee7ff80`: `App.tsx`, `apps/desktop/src/menu.ts`, `atajos.ts`, the command palette, `Paleta`, `Modeler`, `PropertiesPanel`, `ScenarioPanel` and its steps, `ResultsView`, `CatalogPanel`, the nine views, Settings and the dialogs. English and Spanish have the same entries: both catalogs are checked by one test, so one table serves both.
+Read from the code at `7ee7ff80` and again at `c385baf3`, with the app running: `App.tsx`, `apps/desktop/src/menu.ts`, `atajos.ts`, the command palette, `Paleta`, `Modeler`, `PropertiesPanel`, `ScenarioPanel` and its steps, `ResultsView`, `CatalogPanel`, the nine views, the process card, Settings and the dialogs. English and Spanish have the same entries: both catalogs are checked by one test, so one table serves both.
 
 **Rule: nothing is lost.** What is dropped or merged says so in bold. Shortcuts stay as they are unless [4.6](04-computer.md#46-keyboard) says otherwise, and every command below is also in ⌘K.
 
@@ -28,7 +28,8 @@ Read from the code at `7ee7ff80`: `App.tsx`, `apps/desktop/src/menu.ts`, `atajos
 | Viewer mode (browser) | File | ◐ |
 | About, Report a problem | File; About keeps its own window and its Easter egg | ◐ |
 | Catalog, Tables, RACI, Read as text, Process tree, Organization chart, Risk register, Risk heatmap, Risk–control matrix | Repository panel, not File ([7.5](#75-catalog-and-repository-views)) | ● |
-| Undo, Redo buttons | top bar; the tooltip names what they take back | ● |
+| Undo, Redo buttons | top bar; the tooltip names what they take back, and they do not change place | ● |
+| Process card (File, ⌘K) | facet Card of the process; ⌘K opens it for the current one ([7.5](#75-catalog-and-repository-views)) | ● |
 | Undo last catalog change (File, ⌘K, inside the catalog) | **merged** into Undo: one history for diagrams and catalog ([4.8](04-computer.md#undo-one-history-for-the-project)) | ● |
 | Maps list, Open the map, Open map: name | Repository panel, Views → each map; ⌘K by name | ● |
 | Close project or file | File → Close | ○ |
@@ -45,7 +46,7 @@ Read from the code at `7ee7ff80`: `App.tsx`, `apps/desktop/src/menu.ts`, `atajos
 | Menu | Change |
 |---|---|
 | Lila Modeler | none (About, Settings ⌘, , Services, Hide, Quit) |
-| File | the nine views leave it and go to View; Organization chart, which today is missing from the native menu, comes with them |
+| File | the nine views leave it and go to View; Organization chart and the process card, which today are missing from the native menu, come with them (#994) |
 | Edit | none (Undo, Redo, Cut, Copy, Paste, Delete, Select all) |
 | View | search ⌘K; six layouts ⌘1–⌘6; the views of the repository; panels; full screen |
 | Simulation | Run ⌘↩; Cancel; Compare with |
@@ -66,7 +67,9 @@ Read from the code at `7ee7ff80`: `App.tsx`, `apps/desktop/src/menu.ts`, `atajos
 | Lanes on the canvas: add here, drag or Alt+↑↓ | unchanged; also in the inspector of the process and of the lane | ○ / ◐ inspector |
 | Collapsed sub-process: double click enters | same; the document bar shows the path back | ○ |
 | Call activity: double click opens the process; “Back to …” | same; back is ⌘[ and the path in the document bar | ● |
-| Hint of the active simulation step | badges on the shapes for that step (times, routes) | ● times |
+| Hint of the active simulation step: the times, resources and calendar of each shape; “Pick a task or the name of a lane” | badges on the shapes for that step; the hint is the first line of the step | ● times, ○ rest |
+| **Percentages of the routes on the canvas:** in Routes, a field on the label of each flow out of an exclusive or inclusive gateway (type, ↑ ↓ by 5, Enter, Esc; red when they do not add up); in the other steps, the figure alone | unchanged, on the canvas of the Simulate layout. It is the same value as the split in the Scenario panel and in the inspector: writing in one changes the other two | ○ on the canvas, ● in the inspector |
+| **Assign a lane:** in Resources, a click on the name of a lane chooses it | unchanged: the click selects the lane and the step offers “Lane … · n tasks → resource, Assign” ([7.4](#74-simulate-and-results)) | ○ |
 | Notice of a call that calls nothing here | problem with its fix: choose the process | ○ |
 | Process tabs: new, rename, delete, switch | open processes are document tabs; new, rename and delete in the menu of the process in the Repository panel, F2 to rename. The confirmation of delete names map nodes and roles that lose links, as today | ● switch, ○ rest |
 | Map canvas: palette (group, process box, label), pad (link, delete, front, back), outline, read-only drawing | the map as a document; its palette is the Shapes panel; the pad is the same; the outline is the facet List | ● reading, ○ editing |
@@ -88,7 +91,7 @@ Today: tabs Properties, Documentation, Simulation. In Studio: one list of sectio
 | Loop, multi-instance (times or probability) | Simulation → Repeats | ● |
 | Responsibilities, type and role | Responsibilities | ● |
 | Systems, Documents, Risks, Controls | one section each, references as links | ● |
-| **KPIs, Inputs, Outputs** | one section each. They exist today; indicators as catalog objects are what #911 plans | ● |
+| **KPIs, Inputs, Outputs** | one section each. They exist today; #911 makes the indicator an object chosen from the catalog | ● |
 | “Not in the catalog” + Adopt | the value in the error colour + Create it, here and in Problems | ● |
 | Colour, none and eight | Appearance | ● |
 | Width | Appearance | ● |
@@ -115,6 +118,7 @@ Today: tabs Properties, Documentation, Simulation. In Studio: one list of sectio
 | System, document | owner, URL; attachment of a document | ● / ○ attachment |
 | Risk | inherent, residual, controls, owner, scale, assessed on | ● |
 | Control | owner, type, method, frequency, key control, evidence | ● / ○ method, key |
+| KPI | owner, unit, target, tolerance, direction, frequency, source, metric and scenario of the simulation. Today it is only read, name and id, as an object “from a newer version”; its form is #967, its values #970 and #972 | ○ |
 | Risk scale | levels of both axes, bands; editing 2–10 levels and the limits of the bands on its page | ● reading, ○ editing |
 
 ## 7.4 Simulate and Results
@@ -126,6 +130,7 @@ Today: tabs Properties, Documentation, Simulation. In Studio: one list of sectio
 | Six steps, with their state and problems; ⌥1–⌥6 | Scenario panel, always in sight as an index over the form of the active step | ● |
 | Arrivals, Times (14 distributions, fixed cost, loop), Routes, Resources (capacity, shifts, costs, calendar, type, tasks, role of the catalog), Calendars (templates, week, holidays, repetitions), Run (length, warm-up, replications, seed, units, currency, service level, time zone) | the forms of today, moved whole: `Paso*` components. The prototype draws the first fields of each | ● first fields, ○ rest |
 | Priority, preemption, batches, resources in alternative or together, quantity | same forms, group More | ○ |
+| **Assign a whole lane to a resource:** lane, resource, “Assign lane → resource”; from the list, from the sheet of a resource, or by clicking the name of the lane | the same three ways: in the step Resources, in the sheet, and on the canvas. In the inspector of a lane, “Assign its tasks to…” | ○ |
 | Values inherited from another scenario, and restoring them; values of deleted elements | mark beside the value; the orphans in Problems, with Remove | ○ |
 | Heat map, Tokens | document bar of the process in Results: two independent switches | ● |
 | Replay: play, pause, back to start, position, clock, speeds 1× to 600× and instant, resources busy of capacity, legend, counters | strip under the diagram, there while either switch is on; Space plays | ● |
@@ -134,8 +139,10 @@ Today: tabs Properties, Documentation, Simulation. In Studio: one list of sectio
 | Charts: utilization, cases by activity, percentiles, histogram | Full results; “Open as a document” gives them the centre | ● |
 | Summary with intervals, bottlenecks, selected activity | Summary panel | ● |
 | Compare with…, choose, close | document bar of the process | ● |
+| Simulating a second scenario opens the comparison with the base | same | ○ |
 | **Swap** sides | next to Compare | ● |
 | Two maps, differences, tables and charts, significance, every indicator | two halves; the change per activity in Results and per figure in Summary; Full results with both sides | ● / ○ significance |
+| **Comparing more than two scenarios:** the tables have a column for every scenario with a run that is up to date, the reference first; the charts take up to eight and say how many are left out; a legend hides each one; “Show every KPI”; warnings of each; XLSX | Full results as a document (`#/results/<slug>`), the same component, whole. The two halves keep comparing two; “Compare all (n)” in the menu of Compare opens it. Not cut to two anywhere | ○ (the prototype compares two) |
 | Side being simulated, cancelled, failed, no second scenario | text in that half, with Retry or Create scenario | ○ |
 | No run yet, failed run (“Go to the first one”, Retry) | Results panel with Run; the causes in Problems | ● / ○ failed |
 | Results in their own window | the panel keeps its tabs there; the map and its replay stay in the main window | ◐ |
@@ -144,16 +151,22 @@ Today: tabs Properties, Documentation, Simulation. In Studio: one list of sectio
 
 | Today | In Studio | |
 |---|---|---|
-| Catalog: the list, its search, New | Repository panel, **nine types**: roles, units, positions, persons, systems, documents, risks, controls, risk scales; each opens its list document | ● / ◐ New |
+| Catalog: the list, its search, New | Repository panel, **ten types**: roles, units, positions, persons, systems, documents, risks, controls, risk scales and KPIs; each opens its list document. KPIs appear when there is one, as today, until they can be created (#967). A type this version does not know is listed under its own name, to read only | ● nine / ○ KPIs / ◐ New |
 | Object form | Inspector, and the page of the object | ● |
 | Where used | Where used panel; last section of the inspector | ● |
 | Unresolved references, adopt | Problems | ● |
 | Delete: replace with, or remove the references | “…” of the object; the same dialog | ○ |
-| Tables: Elements and nine types; scope, filter, columns | list documents; Elements also as a panel of the process | ● / ○ choosing columns |
+| Tables: Elements and ten types (KPIs when there is one); scope, filter, columns | list documents; Elements also as a panel of the process | ● / ○ choosing columns |
 | Editing in cells, paste blocks, fill, refused cells, CSV and XLSX | the same `DataTable`, moved whole; the refused cells stay on screen until dismissed | ○ / ◐ exports |
 | “Open Archive to edit it” | **dropped**: the cell can be edited ([4.8](04-computer.md#writing-to-a-process-that-is-not-on-the-canvas)) | ● in Problems |
 | RACI: scope, unit, role report, exports | view; the report also from the page of the role | ● / ◐ |
 | Read as text, show details | facet Text of the process | ● |
+| **Process card:** last run (scenario as a link, date, figures; “the model has changed since”, “the scenario has changed since”, “stopped before it finished”, or not simulated) | facet Card, first block; the link opens Results, or Simulate when the run is out of date | ● figures, ○ notices |
+| Process card: roles with their letters, systems, documents, **inputs, outputs**, risks, controls, calls and called by, each with its elements as links | facet Card, one block each, all ten even when empty (“None”) | ● / ○ the elements of each |
+| Process card: “not in the catalog”, “no such process”, a process that cannot be read, more than the rows shown | the same marks in the block; the reference also in Problems. The block grows, without another scroll | ○ |
+| Process card: choose the process; **export XLSX**, and what the export leaves out | the selector is **dropped**: the card is of the process of its tab. Export XLSX goes in the bar of the facet, with the same notice | ◐ |
+| **Card of an object** (`lila insights object` and MCP; screen #929): fields, uses in processes and in objects, processes it could not read, holders and linked resources of a role, inherent, residual and controls of a risk; XLSX. For role, unit, system, document, risk and control | the page of the object: the same blocks under its form, with Export XLSX. The other four types have the page without the card | ● uses / ○ export |
+| **Summary of the repository** (`lila insights summary` and MCP; screen #930): activities without a responsible, unresolved references, calls, linked resources and map targets, objects without use, risks without control or assessment, elements with an uncontrolled risk, processes it could not read; each section checked or not, and why; XLSX | Home, “To fix”: one line per section with its count, and Export XLSX. A line opens Problems with that filter, where each row has its fix. A section not checked says so, it is not a zero | ● “To fix” / ○ sections, export |
 | Process tree: called by, used in, unresolved, on maps, Open | view; unresolved calls in Problems | ● |
 | Organization chart; positions without unit, persons without position | view; both lists under the chart | ● / ○ both lists |
 | Risk register: scope, uses, show more, exports | view; the list draws only visible rows, so “show more” is **dropped** | ● |
@@ -169,5 +182,5 @@ They stay what they are: a question to answer before going on ○ (none is in th
 |---|---|
 | Unsaved changes; what a save or an export loses; upgrade to version 3; missing files; delete a process, map, object in use, or lane with elements | the same dialogs, the same components |
 | Theme changed by the system (Keep, Turn off), beta notice, viewer notice, blocked window notice, recovered copy | the same notices, over the status bar |
-| Settings: General (language, Advanced), Appearance (density, themes, follow the system, theme editor, fonts, size), Shortcuts | the same dialog; Appearance gains **Interface: Classic or Studio** |
+| Settings: General (language, Advanced), Appearance (density, themes, follow the system, theme editor, fonts, size), Shortcuts | the same dialog; Appearance gains **Interface: Classic or Studio (Preview)** |
 | Welcome (desktop): open, new, seven examples, recents, documentation, what is new, theme and density | Home when there is no file |
