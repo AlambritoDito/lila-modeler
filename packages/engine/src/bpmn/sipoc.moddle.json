@@ -1,0 +1,28 @@
+{
+  "name": "LilaSipoc",
+  "uri": "https://lila-modeler.org/schema/bpmn/sipoc/1",
+  "prefix": "lilasipoc",
+  "xml": {
+    "tagAlias": "lowerCase"
+  },
+  "types": [
+    {
+      "name": "Supplier",
+      "superClass": ["Element"],
+      "meta": { "allowedIn": ["bpmn:ExtensionElements"] },
+      "properties": [
+        { "name": "type", "isAttr": true, "type": "String" },
+        { "name": "ref", "isAttr": true, "type": "String" }
+      ]
+    },
+    {
+      "name": "Customer",
+      "superClass": ["Element"],
+      "meta": { "allowedIn": ["bpmn:ExtensionElements"] },
+      "properties": [
+        { "name": "type", "isAttr": true, "type": "String" },
+        { "name": "ref", "isAttr": true, "type": "String" }
+      ]
+    }
+  ]
+}
