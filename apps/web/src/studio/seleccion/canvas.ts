@@ -49,9 +49,13 @@ export function linkCanvas(store: SelectionStore, drawing: Drawing, port: Canvas
     } finally { telling = false; }
   }
 
+  /** What is selected that is drawn here, the last chosen last. */
+  const drawnSelection = (): string[] =>
+    store.get().selection.items.map(idOf).filter((id): id is string => id !== null && port.has(id));
+
   function take(scroll: boolean): void {
     if (!alive || busy > 0) return;
-    const ids = store.get().selection.items.map(idOf).filter((id): id is string => id !== null && port.has(id));
+    const ids = drawnSelection();
     if (written(ids) !== has) put(ids, scroll);
   }
 
@@ -87,7 +91,9 @@ export function linkCanvas(store: SelectionStore, drawing: Drawing, port: Canvas
         === (drawing.kind === 'process' ? drawing.process : drawing.map)) { put([], false); return true; }
       const id = idOf(ref);
       if (id === null || !port.has(id)) return false;
-      put([id], true);
+      // One of several selected here is shown without deselecting the others.
+      const all = drawnSelection();
+      put(all.includes(id) ? all : [id], true);
       return true;
     },
     dispose() {

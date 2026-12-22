@@ -108,8 +108,12 @@ export function createSelection(window: Window): SelectionStore {
   let snapshot: Snapshot = { selection: EMPTY, trail: [] };
   /** Grows with every change: what was asked before it is checked against it after a call out. */
   let version = 0;
-  /** What was opened to be shown, until a view of the half in use has shown it. */
-  let pending: string | null = null;
+  /**
+   * What was opened to be shown. A UI redraws when it pleases, so the views of the place left may
+   * still be here when the documents return: they are asked, but only a view that was not registered
+   * before the jump ends the wait. So does a selection that moves on.
+   */
+  let pending: { readonly selection: Selection; readonly before: WeakSet<Reveal> } | null = null;
   const listeners = new Set<() => void>();
   const views = new Set<View>();
   let telling = false;
@@ -134,7 +138,7 @@ export function createSelection(window: Window): SelectionStore {
   function commit(selection: Selection, trail: readonly Ref[]): void {
     if (same(selection, snapshot.selection) && keys(trail) === keys(snapshot.trail)) return;
     version += 1;
-    if (primaryKey(selection) !== pending) pending = null;
+    if (pending !== null && !same(selection, pending.selection)) pending = null;
     snapshot = { selection, trail };
     tell();
   }
@@ -151,22 +155,30 @@ export function createSelection(window: Window): SelectionStore {
     try { return view.reveal(ref) === true; } catch (error) { console.error(error); return false; }
   }
 
-  function retry(): void {
+  /** Asks `asked`, those of them in the half in use, for what was opened to be shown. */
+  function retry(asked: readonly View[] = inOrder()): void {
+    const waiting = pending;
     const ref = snapshot.selection.primary;
-    if (ref === null || keyOf(ref) !== pending) return;
+    if (waiting === null || ref === null || !same(snapshot.selection, waiting.selection)) return;
     const half = window.half();
-    if (inOrder().some((v) => v.place === half && ask(v, ref))) pending = null;
+    for (const view of asked) {
+      if (view.place !== half) continue;
+      const shown = ask(view, ref);
+      if (pending !== waiting) return;
+      if (shown && !waiting.before.has(view.reveal)) { pending = null; return; }
+    }
   }
 
   /** Goes to the document at `address` with `next` selected there. */
   function jump(address: Address, next: Selection, trail: readonly Ref[], beside: boolean): void {
     const before = version;
-    pending = primaryKey(next);
+    const waiting = { selection: next, before: new WeakSet([...views].map((v) => v.reveal)) };
+    pending = waiting;
     // The documents first: the selection of the place left stays with it.
     window.open(address, { selection: next, ...(beside ? { beside } : {}) });
     // Unless the selection was moved elsewhere meanwhile; the documents themselves may have set it.
     if (version === before || same(next, snapshot.selection)) {
-      pending = primaryKey(next);
+      pending = waiting;
       commit(next, trail);
       retry();
     }
@@ -255,19 +267,23 @@ export function createSelection(window: Window): SelectionStore {
       return (reveal) => {
         const view: View = { place, reveal, region };
         views.add(view);
-        retry();
+        retry([view]);
         return () => { views.delete(view); };
       };
     },
-    retry,
+    retry: () => retry(),
     hold(fallback) {
       return restoreFocus(() => {
         const key = primaryKey(snapshot.selection);
-        const regions = inOrder().flatMap((v) => v.region?.() ?? []);
+        // A view that cannot say where it is must not leave the focus on the body.
+        const found = (region: (() => HTMLElement | null) | undefined): HTMLElement[] => {
+          try { return [region?.() ?? []].flat(); } catch (error) { console.error(error); return []; }
+        };
+        const regions = inOrder().flatMap((v) => found(v.region));
         // The row, cell or field of what is selected (`data-ref`), else the view that has it, else any.
         const selected = key === null ? [] : regions.flatMap((region) =>
           [...region.querySelectorAll<HTMLElement>('[data-ref]')].filter((el) => el.getAttribute('data-ref') === key));
-        return [...selected, ...regions, fallback?.() ?? null];
+        return [...selected, ...regions, ...found(fallback)];
       });
     },
   };

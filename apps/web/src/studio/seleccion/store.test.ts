@@ -290,7 +290,111 @@ describe('undo shows what changed where the person is', () => {
   });
 });
 
+describe('a jump that opens', () => {
+  const mounts: [string, (mount: () => void) => void | Promise<void>][] = [
+    ['inside open', (mount) => mount()],
+    ['in a microtask', async (mount) => { await null; mount(); }],
+    ['in a later task', (mount) => new Promise((done) => setTimeout(() => { mount(); done(); }))],
+  ];
+
+  it.each(mounts)('asks the view of the document opened, mounted %s, though the view left had it', async (_name, later) => {
+    let mounted: void | Promise<void> = undefined;
+    const fresh = vi.fn(() => true);
+    let off = (): void => {};
+    const store: SelectionStore = setup({ open: () => { mounted = later(() => { off(); store.onReveal(0)(fresh); }); } }).store;
+    const list = vi.fn(() => true);
+    off = store.onReveal(0)(list);
+    store.go(el('a'), { open: true });
+    await mounted;
+    expect(fresh.mock.calls).toEqual([[el('a')]]);
+    // Shown once: nothing moves it again.
+    store.retry();
+    expect(fresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks a target that was already open at once', () => {
+    const { store, use } = setup();
+    const left = vi.fn(() => true);
+    const right = vi.fn(() => true);
+    store.onReveal(0)(left);
+    store.onReveal(1)(right);
+    store.go(el('a'), { open: true });
+    expect(left.mock.calls).toEqual([[el('a')]]);
+    expect(right).not.toHaveBeenCalled();
+    use(1);
+    store.go(el('b'), { beside: true });
+    expect(right.mock.calls).toEqual([[el('b')]]);
+  });
+
+  it('the view left does not end the wait by registering again', () => {
+    const { store } = setup();
+    const list = vi.fn(() => true);
+    const off = store.onReveal(0)(list);
+    store.go(el('a'), { open: true });
+    off();
+    store.onReveal(0)(list)();
+    const fresh = vi.fn(() => true);
+    store.onReveal(0)(fresh);
+    expect(fresh).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['another object', (s: SelectionStore) => { s.go(role('x')); s.go(el('a')); }],
+    ['one more element', (s: SelectionStore) => { s.pick([el('b'), el('a')]); }],
+  ])('stops waiting when the selection moves on: %s', (_name, move) => {
+    const { store } = setup();
+    store.go(el('a'), { open: true });
+    move(store);
+    const fresh = vi.fn(() => true);
+    store.onReveal(0)(fresh);
+    store.retry();
+    expect(fresh).not.toHaveBeenCalled();
+  });
+});
+
+describe('what nothing else holds', () => {
+  it('a step of the trail to what is gone does nothing, before the store is told of the change', () => {
+    const { store, gone } = setup();
+    store.go(role('a'));
+    store.follow(role('b'));
+    gone.add(keyOf(role('a')));
+    store.back(role('a'));
+    expect(primary(store)).toEqual(role('b'));
+    expect(store.get().trail).toEqual([role('a')]);
+  });
+
+  it('being told back the selection it has changes nothing, whatever is known of it', () => {
+    const { store, gone } = setup();
+    store.go(role('a'));
+    store.follow(el('new'));
+    gone.add(keyOf(el('new')));
+    store.set(store.get().selection);
+    expect(primary(store)).toEqual(el('new'));
+    expect(store.get().trail).toEqual([role('a')]);
+  });
+
+  it('a primary that is not among the items is kept alone', () => {
+    const { store } = setup();
+    store.set({ primary: el('c'), items: [el('a'), el('b')] });
+    expect(store.get().selection).toEqual({ primary: el('c'), items: [el('c')] });
+  });
+});
+
 describe('listeners', () => {
+  it('none is called again while it runs', () => {
+    const { store } = setup();
+    let running = false;
+    let entered = 0;
+    store.subscribe(() => {
+      if (running) entered += 1;
+      running = true;
+      if (keyOf(primary(store)!) === 'role:a') store.go(role('b'));
+      running = false;
+    });
+    store.go(role('a'));
+    expect(entered).toBe(0);
+  });
+
   it('one that throws or leaves does not stop the others, and a change from inside is told in order', () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {});
     const { store } = setup();

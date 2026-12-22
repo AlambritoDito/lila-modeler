@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { Ref } from '../contracts';
 import { linkCanvas, type CanvasPort, type Drawing } from './canvas';
 import { createSelection, type SelectionStore } from './store';
@@ -100,6 +100,66 @@ describe('a canvas and the selection', () => {
     c.emit(['Task_a']);
     expect(c.link.reveal(el('Task_a'))).toBe(false);
     expect(c.calls.length).toBe(before);
+  });
+
+  it.each([
+    ['mounted and drawn when the documents return', 0],
+    ['still drawing then', 1],
+  ])('the diagram a jump opens brings the element into view: %s', (_name, late) => {
+    let done = (): void => {};
+    let c: ReturnType<typeof fake> | undefined;
+    let off = (): void => {};
+    const s: SelectionStore = createSelection({
+      half: () => 0,
+      exists: () => true,
+      open: () => {
+        queueMicrotask(() => {
+          off();
+          c = fake(s, ['Task_a']);
+          if (late === 1) done = c.link.drawing();
+          s.onReveal(0)(c.link.reveal);
+        });
+      },
+    });
+    off = s.onReveal(0)(() => true); // the list the jump is made from
+    s.go(el('Task_a'), { open: true });
+    return Promise.resolve().then(() => {
+      done();
+      expect(c?.calls.at(-1)).toEqual({ ids: ['Task_a'], scroll: true });
+    });
+  });
+
+  it('showing one of several selected keeps the others, also for a jump still waiting', () => {
+    const s = store();
+    s.show(el('Task_a'));
+    s.pick([el('Task_b'), el('Task_a')]);
+    const c = fake(s, ['Task_a', 'Task_b']);
+    s.onReveal(0)(c.link.reveal);
+    expect(c.selected()).toEqual(['Task_b', 'Task_a']);
+    expect(c.link.reveal(el('Task_b'))).toBe(true);
+    expect(c.selected()).toEqual(['Task_b', 'Task_a']);
+  });
+
+  it('a draw that ends twice does not end another, and nothing is shown while one runs', () => {
+    const s = store();
+    const c = fake(s, ['Task_a']);
+    const one = c.link.drawing();
+    const two = c.link.drawing();
+    one();
+    one();
+    expect(c.link.reveal(el('Task_a'))).toBe(false);
+    two();
+    expect(c.link.reveal(el('Task_a'))).toBe(true);
+  });
+
+  it('stops listening to the store and to the canvas when disposed', () => {
+    const s = store();
+    const offStore = vi.fn();
+    const offCanvas = vi.fn();
+    linkCanvas({ ...s, subscribe: () => offStore }, { kind: 'process', process: 'archive' },
+      { has: () => true, select: () => {}, onSelect: () => offCanvas }).dispose();
+    expect(offStore).toHaveBeenCalledOnce();
+    expect(offCanvas).toHaveBeenCalledOnce();
   });
 
   it('a map takes and gives its nodes', () => {
