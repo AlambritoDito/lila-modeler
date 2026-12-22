@@ -491,6 +491,7 @@ export interface CliMessages {
 
   /* --- app-free exports (#538): `lila export` and the MCP export tools -- */
   exportNeedsLila: (file: string) => string;
+  reportNeedsLila: (file: string) => string;
   /** `runs` arrives already joined (`id (scenario), …`), empty when the process has none. */
   exportRunUnknown: (id: string, slug: string, file: string, runs: string) => string;
   /** `scenario` is empty when no scenario was named. */
@@ -518,6 +519,9 @@ export interface CliMessages {
   exportInvalidFormat: (value: string, accepted: string) => string;
   exportOutRequired: (kind: string) => string;
   exportTargetIsSource: (target: string) => string;
+  exportTargetInProject: (target: string) => string;
+  /** `code` is the reader's own; `reason` says what it found. */
+  exportFolderUnreadable: (folder: string, code: string, reason: 'model' | 'link' | 'manifest') => string;
   exportFileNeeded: (path: string) => string;
   exportRunAndScenario: () => string;
   /* --- the run overlay of `lila export diagram` / `export_diagram` (#669) -- */
@@ -741,6 +745,9 @@ export interface CliMessages {
  * As in `CliMessages`, entries are bodies: `<tool>: ` is added by the caller.
  */
 export interface McpMessages {
+  /** #1049: `narrower` are arguments that shrink the answer; `written` is `null` for a tool that only reads. */
+  answerTooLarge: (narrower: string | null, written: boolean | null) => string;
+  errorTooLarge: (beginning: string) => string;
   /* --- `describe_process` summary ----------------------------------- */
   /** Node type of the IR (`task`, `xor`, …) in prose. An unknown type comes back unchanged. */
   nodeType: (type: string) => string;

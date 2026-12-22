@@ -15,7 +15,7 @@ import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import { strFromU8, unzipSync } from 'fflate';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 
-import { pedidoWithRuns } from '../../engine/test/project-fs/export-fixture.js';
+import { asFolder, pedidoWithRuns } from '../../engine/test/project-fs/export-fixture.js';
 import { leakyHotelRepository as cardsHotel } from '../../engine/test/project/fixtures/insights-leaky.js';
 import { leakyHotelRepository as manualHotel } from '../../engine/test/project/fixtures/manual-hotel.js';
 import { RECEPTIONIST } from '../../engine/test/project/fixtures/hotel.js';
@@ -201,6 +201,20 @@ test('an export never writes over the project, even with overwrite', async () =>
   }
   expect(readFileSync(project).equals(before)).toBe(true);
   expect((await call('export_diagram', { project: 'pedido.lila' })).isError).toBe(false);
+}, 120_000);
+
+test('export_document and export_results take a project folder (#745)', async () => {
+  asFolder(project, join(temp, 'folder'));
+  const html = async (from: string, saveTo: string): Promise<string> => {
+    const answer = await call('export_document', { project: from, format: 'html', saveTo });
+    expect(answer.isError, answer.text).toBe(false);
+    return readFileSync(join(temp, saveTo), 'utf8');
+  };
+  expect(await html('folder', 'out/folder.html')).toBe(await html('pedido.lila', 'out/lila.html'));
+  const results = await call('export_results', { project: 'folder/lila-project.json', format: 'xlsx', saveTo: 'out/folder.xlsx' });
+  expect(results.isError, results.text).toBe(false);
+  const over = await call('export_document', { project: 'folder', format: 'html', saveTo: 'folder/model.bpmn', overwrite: true });
+  expect(over.text).toMatch(/^export_document: .*is a file of the project being exported/);
 }, 120_000);
 
 /** Every byte a person could be read in: the parts of a zip, and the drawings inside an HTML. */
