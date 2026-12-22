@@ -1014,21 +1014,21 @@ export function createServer(options: ServerOptions = {}): McpServer {
     {
       title: 'Export diagram',
       description:
-        'Draws the diagram of a .bpmn, or of one process of a .lila, as SVG with the engine\'s own ' +
+        'Draws the diagram of a .bpmn, or of one process of a .lila or project folder, as SVG with the engine\'s own ' +
         'renderer (no app, no browser): the BPMN DI geometry in the Lila Light colours on white. ' +
-        'With `overlay`, coloured with a stored run of the .lila (`run`/`scenario` select it as in ' +
+        'With `overlay`, coloured with a stored run of the project (`run`/`scenario` select it as in ' +
         '`export_document`) on the app\'s scale: "bottlenecks" tints the canvas\'s bottleneck cut, ' +
         '"heatmap" every measured task as the Results heat map does; `run` in the answer says which. ' +
         'Without `saveTo` the SVG comes back in `svg`; with it, it is written atomically and `file` ' +
         'is the absolute path. Like `lila export diagram`.',
       inputSchema: z.object({
-        project: z.string().optional().describe('Path to a .lila, relative to the cwd of the server process.'),
-        path: z.string().optional().describe('Path to a .bpmn (or .lila), instead of `project`.'),
+        project: z.string().optional().describe('Path to a .lila or project folder, relative to the cwd of the server process.'),
+        path: z.string().optional().describe('Path to a .bpmn (or .lila or project folder), instead of `project`.'),
         process: processSchema,
         overlay: z
           .enum(['bottlenecks', 'heatmap'])
           .optional()
-          .describe('Colour the diagram with a stored run (needs a .lila with one): the bottleneck cut or the heat map.'),
+          .describe('Colour the diagram with a stored run (needs a .lila or project folder with one): the bottleneck cut or the heat map.'),
         run: runSchema,
         scenario: scenarioSchema,
         saveTo: z.string().optional().describe('Path of the .svg to write.'),

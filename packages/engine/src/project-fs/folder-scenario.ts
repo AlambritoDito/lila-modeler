@@ -4,7 +4,7 @@
  * `lila-project.json` with the write, or the saved runs of the old values would still count as
  * current. Node only.
  */
-import { lstat, readdir, readFile, realpath } from 'node:fs/promises';
+import { lstat, readdir, realpath } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 
 import { agentToolMessages } from '../messages/agent-tools.js';
@@ -13,6 +13,7 @@ import type { Locale } from '../messages/types.js';
 import { nextScenarioRevisions, readRepositoryManifest, type ScenarioDocument } from '../project/index.js';
 import { withLilaLock } from './lock.js';
 import { commitProjectFiles, ProjectIOError, rememberSnapshot, type WriteProjectFsImpl } from './projectIO.js';
+import { readFile } from './read-file.js';
 
 const MANIFEST_FILE = 'lila-project.json';
 const PROCESSES_DIR = 'processes';
