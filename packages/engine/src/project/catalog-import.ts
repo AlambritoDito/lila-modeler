@@ -22,7 +22,7 @@ import { readScenarioFile } from '../scenario-sheets.js';
 import { escapeXml, type CellValue } from '../xlsx.js';
 import { decodeXml, type ReadCell, type ReadSheet } from '../xlsx-read.js';
 import { parseCatalogCell, type ParsedCatalogCell } from './catalog-cells.js';
-import { isAdoptableId, type CatalogObject, type KnownCatalogType } from './catalog.js';
+import { hasMalformedExternal, isAdoptableId, type CatalogObject, type KnownCatalogType } from './catalog.js';
 import {
   addedReferences,
   assessmentProblem,
@@ -732,8 +732,14 @@ export function planCatalogImport(document: ProjectDocument, sheets: readonly Re
           if (parsed.value !== undefined) changes.set(c.field, parsed.value);
           continue;
         }
-        const before = parseCatalogCell(c.kind, written, { format, key: c.key });
-        if ('value' in before && same(before.value, parsed.value)) continue;
+        // #1005: the JSON of a malformed `external` may itself read as a boolean (`1`, `0`), so only that
+        // text is "no change": any other boolean cell sets or clears the field.
+        if (c.field === 'external' && hasMalformedExternal(current)) {
+          if (typeof cell === 'number' && String(cell) === written) continue;
+        } else {
+          const before = parseCatalogCell(c.kind, written, { format, key: c.key });
+          if ('value' in before && same(before.value, parsed.value)) continue;
+        }
         changes.set(c.field, parsed.value === undefined ? null : parsed.value);
       }
       if (refusedHere) continue;

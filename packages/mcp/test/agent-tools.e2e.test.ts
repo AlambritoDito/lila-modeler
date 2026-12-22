@@ -640,3 +640,15 @@ test('validate_bpmn (#1001): a link to another process\'s pool is not reported, 
     expect(listed.filter((w) => w.code === 'W-ENLACE-POOL'), slug).toEqual(whole);
   }
 });
+
+test('MCP sets and clears `external` on a unit (#1005)', async () => {
+  writeFileSync(join(temp, 'external.lila'), hotelLila());
+  const project = 'external.lila';
+  const made = await call('create_catalog_object', { project, type: 'unit', name: 'Guests', external: true });
+  expect(made.isError, made.text).toBe(false);
+  const { object } = JSON.parse(made.text);
+  expect(object.external).toBe(true);
+  const cleared = await call('update_catalog_object', { project, id: object.id, baseRevision: 1, external: false });
+  expect(cleared.isError, cleared.text).toBe(false);
+  expect(JSON.parse(cleared.text).object).not.toHaveProperty('external');
+}, 120_000);
