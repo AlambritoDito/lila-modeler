@@ -629,6 +629,43 @@ describe('the catalog annexes (#986)', () => {
   });
 });
 
+describe('the catalog annexes: what QA found (#986)', () => {
+  const emoji = `x${'\u{1F600}'.repeat(2000)} ${'\u{20000}'.repeat(900)}`;
+  test('a long cell is never cut inside a character, in HTML or Word', async () => {
+    const repository = withCatalog(await manualHotelRepository(), { Receptionist: { description: emoji } });
+    const { dom } = await html(repository);
+    const at = headers(dom, 'Roles').indexOf('Description');
+    const from = annex(dom, 'Roles').findIndex((row) => row[0] === 'Receptionist');
+    const rows = annex(dom, 'Roles').slice(from);
+    const pieces = rows.slice(0, 1 + rows.slice(1).findIndex((row) => row[0] !== '')).map((row) => row[at]!);
+    expect(pieces.length).toBeGreaterThan(1);
+    expect(pieces.join('').replaceAll(' ', '')).toBe(emoji.replaceAll(' ', ''));
+    for (const piece of pieces) expect(piece).toBe(Buffer.from(piece, 'utf8').toString('utf8'));
+    const { xml } = await docx(repository);
+    expect([...xml.matchAll(/\u{1F600}/gu)]).toHaveLength(2000);
+    expect([...xml.matchAll(/\u{20000}/gu)]).toHaveLength(900);
+  });
+
+  test('an unreadable process that is not in the manual: its missing from the counts is said', async () => {
+    const repository = await withXml(await manualHotelRepository(), 'billing', (xml) => xml.replace('</bpmn:process>', '</bpmn:oops>'));
+    const { dom, text, notes } = await html(repository, { processes: ['check-in'] });
+    const line = messages('en').cli.manualUncounted('Billing');
+    expect(opening(dom)).toContain(line);
+    expect(opening(dom)).not.toContain(messages('en').cli.manualIncomplete('Billing'));
+    expect(notes.some((n) => n.startsWith(`Billing: ${line} `))).toBe(true);
+    expect(text).not.toContain('oops');
+  });
+
+  test.each([{}, { mediaType: 'application/pdf' }, { size: 3 }, { mediaType: 'application/pdf', size: 'ana-rivera-cv' }, { mediaType: '', size: 3 }])(
+    'attachment metadata %j prints no half line',
+    async (attachment) => {
+      const { dom, text } = await html(withCatalog(await manualHotelRepository(), { 'Registration card': { attachment } }));
+      expect(headers(dom, 'Documents')).not.toContain('File');
+      expect(text).not.toMatch(/Attached file|ana-rivera-cv/);
+    },
+  );
+});
+
 describe('the repository manual at size (#985)', () => {
   const sized = async (size: 's' | 'l') => {
     const decoded = await decodeLilaArchive(await syntheticOrgLila(size));

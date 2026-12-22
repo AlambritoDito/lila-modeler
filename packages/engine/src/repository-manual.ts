@@ -208,8 +208,8 @@ type Column = readonly [header: string, width: number, cell: (object: CatalogObj
 /** `cell` in pieces of at most `CELL_LINES` lines of `width` characters. */
 function pieces(cell: Cell, width: number): Cell[] {
   if (typeof cell === 'string') {
-    // The rest of a line, or what fits of it up to a space, or a hard cut.
-    const lines = cell.match(new RegExp(`[^\\n]{0,${width}}(?:\\n|$)|[^\\n]{0,${width}}[^\\S\\n]|[^\\n]{1,${width}}`, 'g'))!;
+    // The rest of a line, or what fits of it up to a space, or a hard cut: between code points (`u`).
+    const lines = cell.match(new RegExp(`[^\\n]{0,${width}}(?:\\n|$)|[^\\n]{0,${width}}[^\\S\\n]|[^\\n]{1,${width}}`, 'gu'))!;
     if (lines.length <= CELL_LINES) return [cell];
     const out: string[] = [];
     for (let at = 0; at < lines.length; at += CELL_LINES) out.push(lines.slice(at, at + CELL_LINES).join('').trimEnd());
@@ -284,6 +284,8 @@ function catalogParts(
   labels: ReadonlyMap<string, string>,
   chapterAnchors: ReadonlyMap<string, string>,
   incomplete: readonly DocBlock[],
+  /** Said only over the annexes, where the counts are. */
+  uncounted: readonly DocBlock[],
   { locale, persons }: RepositoryManualOptions,
 ): Catalog {
   const C = messages(locale).cli;
@@ -361,7 +363,9 @@ function catalogParts(
   const attached = ({ attachment }: CatalogObject): string => {
     if (typeof attachment !== 'object' || attachment === null) return '';
     const { mediaType, size } = attachment as { mediaType?: unknown; size?: unknown };
-    return C.manualAttached(text(mediaType), C.manualBytes(text(size)));
+    // Nothing checks this metadata: a half of the line, or a file name for a size, is not printed.
+    if (typeof mediaType !== 'string' || mediaType === '' || typeof size !== 'number' || !Number.isFinite(size)) return '';
+    return C.manualAttached(mediaType, C.manualBytes(String(size)));
   };
 
   const listed = new Map<AnnexType, CatalogObject[]>(
@@ -463,7 +467,7 @@ function catalogParts(
     const run = landscape ? { landscape } : {};
     const first = annexes.length === 0;
     annexes.push({ kind: 'heading', level: 1, text: C.manualAnnex(type), pageBreakBefore: true, ...run });
-    if (first) for (const block of opening) annexes.push({ ...block, ...run });
+    if (first) for (const block of [...opening, ...uncounted]) annexes.push({ ...block, ...run });
     annexes.push({ ...table, ...run });
   }
 
@@ -599,7 +603,15 @@ export async function buildRepositoryManual(document: ProjectDocument, options: 
     incomplete.push({ kind: 'paragraph', text: line });
     for (const process of lost) notes.push(C.manualNote(labels.get(process.slug)!, `${line} ${process.message}`));
   }
-  const { annexes, chapters, cover } = catalogParts(document, index, chosen, labels, anchors, incomplete, options);
+  // A process left out of the manual and unreadable is missing from «and N other processes».
+  const others = unreadable.filter((process) => !wanted.has(process.slug));
+  const uncounted: DocBlock[] = [];
+  if (others.length > 0) {
+    const line = C.manualUncounted(others.map((process) => labels.get(process.slug)!).join(', '));
+    uncounted.push({ kind: 'paragraph', text: line });
+    for (const process of others) notes.push(C.manualNote(labels.get(process.slug)!, `${line} ${process.message}`));
+  }
+  const { annexes, chapters, cover } = catalogParts(document, index, chosen, labels, anchors, incomplete, uncounted, options);
   // From the last, so the earlier places hold.
   for (const [at, slug] of tables.reverse()) blocks.splice(at, 0, ...(chapters.get(slug) ?? []));
   blocks.splice(contentsAt, 0, ...cover);
