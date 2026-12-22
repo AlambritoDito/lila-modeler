@@ -52,6 +52,7 @@ export {
 } from './exports.js';
 export type { DiagramOverlay, DocumentExport, ExportedRun, ExportSource, ResultsExport, RunSelection, WriteExportOptions } from './exports.js';
 export { writeProjectFolderScenario } from './folder-scenario.js';
+export type { FolderScenarioWrite, ScenarioSources } from './folder-scenario.js';
 export { saveLilaRun, saveSimulationRun } from './save-run.js';
 export type { SavedRun } from './save-run.js';
 export { BASE_SCENARIO, createLilaProcess, readLilaOutline } from './outline.js';

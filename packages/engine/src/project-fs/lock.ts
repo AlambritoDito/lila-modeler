@@ -90,8 +90,18 @@ export async function withLilaLock<T>(file: string, work: (held: LockHeld) => Pr
     void utimes(lock, now, now).catch(() => {});
   }, LOCK_REFRESH_MS);
   refresh.unref();
+  const held = async (): Promise<boolean> => {
+    let seen = await lockToken(lock).catch(() => null);
+    if (seen === null) {
+      // Missing: gone, or for an instant in the hands of a writer that took it for a stale one and
+      // is putting it back. Only a second look tells a lost lock from that.
+      await new Promise((resolve) => setTimeout(resolve, LOCK_RETRY_MS));
+      seen = await lockToken(lock).catch(() => null);
+    }
+    return seen === token;
+  };
   try {
-    return await work(async () => (await lockToken(lock).catch(() => null)) === token);
+    return await work(held);
   } finally {
     clearInterval(refresh);
     if ((await lockToken(lock).catch(() => null)) === token) await unlink(lock).catch(() => {});

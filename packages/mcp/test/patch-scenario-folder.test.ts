@@ -180,7 +180,7 @@ describe('patch_scenario on a file of a project folder (#997)', () => {
 });
 
 /** A `rename` that stops after its first call until `release`, and says when it got there. */
-function gate(): { reached: Promise<void>; release: () => void; rename: (a: string, b: string) => Promise<void> } {
+function gate(): { reached: Promise<void>; release: () => void; hold: () => Promise<void>; rename: (a: string, b: string) => Promise<void> } {
   let release!: () => void;
   let paused!: () => void;
   const open = new Promise<void>((r) => (release = r));
@@ -189,6 +189,11 @@ function gate(): { reached: Promise<void>; release: () => void; rename: (a: stri
   return {
     reached,
     release,
+    /** Stops here until `release`. */
+    hold: async () => {
+      paused();
+      await open;
+    },
     rename: async (a, b) => {
       await rename(a, b);
       if (++calls === 1) {
@@ -260,6 +265,53 @@ describe('patch_scenario with another writer in the folder (#997)', () => {
     await save;
     expect(refused).toMatchObject({ code: 'E-CAMBIO-EXTERNO' });
     expect(manifestOf().scenarioRevisions[AS_IS]).toBe(2);
+  });
+
+  test.each([
+    ['the same scenario', AS_IS, undefined],
+    ['the parent its result is worked out from', TO_BE, undefined],
+    ['the new file', AS_IS, 'late.scenario.json'],
+  ])('the app saves %s while the patch waits: the patch is refused and the change of the app stays (#1031)', async (_name, scenario, saveTo) => {
+    await folder();
+    const { document } = await readProjectFolder(dir);
+    const edited = saveTo ?? AS_IS;
+    const g = gate();
+    const next = { ...document, scenarios: { ...document.scenarios, [edited]: { ...document.scenarios[AS_IS], description: 'from the app' } } };
+    // Held before its first file: the patch reads what the app is about to replace.
+    const save = writeProjectFolder(dir, next, {}, { rename: async (a, b) => { await g.hold(); await rename(a, b); } });
+    await g.reached;
+    const second = patch({ scenario: join(dir, scenario), ...(saveTo === undefined ? {} : { saveTo: join(dir, saveTo) }) });
+    await new Promise((r) => setTimeout(r, 200));
+    g.release();
+    await save;
+    const result = await second;
+    expect([result.isError, result.text.includes('changed on disk')]).toEqual([true, true]);
+    expect(JSON.parse(readFileSync(join(dir, edited), 'utf8'))).toMatchObject({ description: 'from the app' });
+  });
+
+  test('a version 1 folder without a manifest: the patch takes the same lock as the app (#1031)', async () => {
+    copyFileSync(join(dirname(EXAMPLE), 'pedido/as-is.scenario.json'), join(dir, AS_IS));
+    copyFileSync(join(dirname(EXAMPLE), 'pedido/model.bpmn'), join(dir, 'model.bpmn'));
+    writeFileSync(join(dir, 'lila-project.json.lock'), 'the app');
+    let answered = false;
+    const waiting = patch({ scenario: join(dir, AS_IS) }).then((r) => ((answered = true), r));
+    await new Promise((r) => setTimeout(r, 200));
+    expect(answered).toBe(false);
+    rmSync(join(dir, 'lila-project.json.lock'));
+    expect((await waiting).isError).toBe(false);
+    expect(readdirSync(dir).sort()).toEqual([AS_IS, 'model.bpmn']);
+  });
+
+  test('only a temporary copy of the manifest is left: the message says to delete it, not to rename it (#1031)', async () => {
+    await folder();
+    const manifest = join(dir, 'lila-project.json');
+    renameSync(manifest, `${manifest}.tmp-1-abc`);
+    for (const [locale, words] of [['en', 'delete the "lila-project.json.tmp-*"'], ['es', 'borra los restos "lila-project.json.tmp-*"']] as const) {
+      const refused = await patch({ scenario: join(dir, AS_IS), locale });
+      expect(refused.isError).toBe(true);
+      expect(refused.text).toContain(words);
+      expect(refused.text).not.toContain('.prev-');
+    }
   });
 
   test('left by a crash: a manifest only as .prev-* says what to do; an old lock does not block', async () => {

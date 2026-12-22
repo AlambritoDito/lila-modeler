@@ -199,6 +199,15 @@ export async function rememberSnapshot(path: string): Promise<void> {
 }
 
 /**
+ * After a write that lost its lock while it recorded `paths` (#1031): what was recorded may be
+ * another writer's file, never read here. Recorded as something no file matches, so the next save
+ * says that it changed (`E-CAMBIO-EXTERNO`) instead of writing over it.
+ */
+export function forgetSnapshots(paths: Iterable<string>): void {
+  for (const path of paths) lastSeen.set(path, { mtimeMs: -1, size: -1 });
+}
+
+/**
  * `true` when `path` on disk is exactly what this process last read or wrote (#539): the desktop
  * watcher uses it to tell Lila's own saves from an agent's. A file this process never saw and that
  * does not exist counts as own (an atomic write's temporary file that is already gone); one that
@@ -526,7 +535,7 @@ export async function readProjectFolder(dir: string, modelFile: string = MODEL_F
     catalog === null
       ? { entries: [], uncarried: [], objects: new Map<string, Uint8Array>(), slugs: [], models: {} }
       : await keptOf(dir, problems, [...unread.map((p) => p.file), ...catalog.excluded], [], {}, catalog.bytes);
-  if (!loose) await cutShortSave(dir, problems);
+  if (!loose) await reportCutSave(dir, problems);
   return { document, problems, loose, kept };
 }
 
@@ -858,33 +867,51 @@ export async function occupiedSlugs(dir: string): Promise<string[]> {
   }
 }
 
-/** A copy a commit keeps beside the file it replaces, removed when the commit ends. */
-const PREV_COPY = /^(.+)\.prev-\d+-[0-9a-f-]{36}$/;
+/** A copy a commit keeps beside the file it replaces, removed when the commit ends (`randomSuffix`). */
+const PREV_COPY = /\.prev-\d+-[0-9a-f-]{36}$/;
+
+/** The `.prev-*` copies in the folders a commit writes to, relative to `dir`. */
+async function prevCopies(dir: string): Promise<string[]> {
+  const folders = ['', RUNS_DIR];
+  for (const parent of [PROCESSES_DIR, CATALOG_DIR]) {
+    for (const entry of await listDir(join(dir, parent))) if (entry.isDirectory()) folders.push(`${parent}/${entry.name}`);
+  }
+  const found: string[] = [];
+  const list = async (folder: string, deep: boolean): Promise<void> => {
+    for (const entry of await listDir(join(dir, folder))) {
+      const path = folder === '' ? entry.name : `${folder}/${entry.name}`;
+      if (entry.isFile() && PREV_COPY.test(entry.name)) found.push(path);
+      else if (deep && entry.isDirectory()) await list(path, true);
+    }
+  };
+  for (const folder of folders) await list(folder, false);
+  for (const folder of RESERVED_DIRS) await list(folder, true);
+  return found.sort();
+}
 
 /**
- * Reports, in `problems`, the `.prev-*` copies left in the folder by a save that was cut short (a
- * crash, or a lost lock, #1031): the files may be from before it and from after. Not while a lock
- * is there, that is, while a save may still be running.
+ * Reports, in `problems`, a save that was cut short (a crash, or a lock lost halfway, #1031): the
+ * commit removes its `.prev-*` copies only when every file is in place, so one that is still there
+ * with nobody saving means that the files may be from before it and from after. While a lock is
+ * there a save may still be running: it is waited for, at most until a crash's lock counts as old.
  */
-async function cutShortSave(dir: string, problems: ProjectProblem[]): Promise<void> {
-  const lock = await stat(join(dir, `${MANIFEST_FILE}.lock`)).catch(() => null);
-  if (lock !== null && Date.now() - lock.mtimeMs <= LOCK_STALE_MS) return;
-  const below = async (folder: string): Promise<string[]> =>
-    (await listDir(join(dir, folder))).filter((entry) => entry.isDirectory()).map((entry) => `${folder}/${entry.name}`);
-  const folders = ['', ...(await below(PROCESSES_DIR)), ...(await below(CATALOG_DIR)), MAPS_DIR, MEASUREMENTS_DIR];
-  const left: string[] = [];
-  for (const folder of folders) {
-    for (const entry of await listDir(join(dir, folder))) {
-      const of = entry.isFile() ? PREV_COPY.exec(entry.name)?.[1] : undefined;
-      if (of !== undefined && /\.(json|bpmn)$/.test(of)) left.push(folder === '' ? entry.name : `${folder}/${entry.name}`);
-    }
+async function reportCutSave(dir: string, problems: ProjectProblem[]): Promise<void> {
+  const deadline = Date.now() + LOCK_STALE_MS + 1_000;
+  let left = await prevCopies(dir);
+  while (left.length > 0 && Date.now() < deadline) {
+    const lock = await stat(join(dir, `${MANIFEST_FILE}.lock`)).catch(() => null);
+    if (lock === null || Date.now() - lock.mtimeMs > LOCK_STALE_MS) break;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    left = await prevCopies(dir);
   }
   if (left.length === 0) return;
+  const shown = left.slice(0, 5).join(', ');
   problems.push({
-    file: left.sort()[0]!,
+    file: MANIFEST_FILE,
     message:
-      `A save of this project was cut short (${left.length} previous ${left.length === 1 ? 'copy' : 'copies'} left, *.prev-*), ` +
-      'so some files may be from before it and some from after. Compare them with those copies, then delete the copies.',
+      `a save of this project was cut short, so some files may be from before it and some from after. ` +
+      `The previous ones are still beside them: ${shown}${left.length > 5 ? ` and ${left.length - 5} more` : ''}. ` +
+      'Compare them with the current files, keep what you need, then delete these copies.',
   });
 }
 
@@ -989,7 +1016,7 @@ async function readRepositoryFolder(dir: string, parsed: Record<string, unknown>
   const slugs = manifests.map((m) => m.slug);
   const models = Object.fromEntries(manifests.map((m) => [m.slug, m.model.id]));
   const kept = await keptOf(dir, problems, [...unread, ...catalog.excluded], slugs, models, catalog.bytes);
-  await cutShortSave(dir, problems);
+  await reportCutSave(dir, problems);
   return { document, problems, loose: false, kept };
 }
 
@@ -1807,6 +1834,8 @@ async function assertNothingAppeared(dir: string, writes: readonly PendingWrite[
  */
 export interface WriteProjectFsImpl {
   readonly rename?: (oldPath: string, newPath: string) => Promise<void>;
+  /** The hard link a commit keeps the previous file with; one that throws stands for a disk without them. */
+  readonly link?: (existingPath: string, newPath: string) => Promise<void>;
 }
 
 /** Estado de un destino durante la fase de commit — lo que hace falta para deshacerlo si algo después falla. */
@@ -1832,23 +1861,31 @@ interface CommitStep {
  * between its lock check and its rename fails instead of writing over the newer file.
  */
 async function dropLeftoverTemps(writes: readonly PendingWrite[], held: LockHeld | undefined): Promise<void> {
-  if (held === undefined) return;
+  if (held === undefined || !(await held())) return;
   const names = new Map<string, string[]>();
   for (const { dest } of writes) {
     const folder = dirname(dest);
     let entries = names.get(folder);
     if (entries === undefined) names.set(folder, (entries = (await listDir(folder)).map((entry) => entry.name)));
     const start = `${basename(dest)}.tmp-`;
-    for (const name of entries) if (name.startsWith(start)) await unlink(join(folder, name)).catch(() => {});
+    // Only this writer's own names (`randomSuffix`): another program's temporary is left alone.
+    for (const name of entries) {
+      if (name.startsWith(start) && /^\d+-[0-9a-f-]{36}$/.test(name.slice(start.length))) await unlink(join(folder, name)).catch(() => {});
+    }
   }
 }
 
 /** `prev` holds what `dest` holds, and `dest` stays: a hard link, or a copy where the disk has none. */
-async function keepCopy(dest: string, prev: string): Promise<void> {
+async function keepCopy(dest: string, prev: string, doLink: NonNullable<WriteProjectFsImpl['link']>): Promise<void> {
   try {
-    await link(dest, prev);
+    await doLink(dest, prev);
   } catch {
-    await copyFile(dest, prev);
+    try {
+      await copyFile(dest, prev);
+    } catch (error) {
+      await unlink(prev).catch(() => {}); // half a copy would pass for the previous file
+      throw error;
+    }
   }
 }
 
@@ -1876,10 +1913,12 @@ async function undoCommitStep(step: CommitStep, doRename: NonNullable<WriteProje
 async function rollbackCommit(
   steps: readonly CommitStep[],
   doRename: NonNullable<WriteProjectFsImpl['rename']>,
+  assertHeld: () => Promise<void>,
 ): Promise<readonly string[]> {
   const pending: string[] = [];
   for (let i = steps.length - 1; i >= 0; i--) {
     const step = steps[i]!;
+    await assertHeld(); // lost while undoing: what is there now may be another writer's (#1031)
     const ok = await undoCommitStep(step, doRename);
     if (!ok) pending.push(step.prevPath ?? step.dest);
   }
@@ -1897,11 +1936,16 @@ async function writeRecoveryFile(dir: string, pending: readonly string[]): Promi
  * versión anterior (todos los `rename` en un `Promise.all`, donde un fallo a mitad de camino podía
  * dejar, p. ej., `model.bpmn` ya cambiado mientras un escenario fallaba), esto renombra
  * secuencialmente y lleva un journal en memoria (`steps`): por archivo, primero aparta el destino
- * existente (si lo había) a `<destino>.prev-<token>`, luego mueve el temporal al destino. Si
+ * existente (si lo había) a `<destino>.prev-<token>`, luego mueve el temporal al destino (desde
+ * #1031 lo copia en vez de apartarlo, salvo en una retirada: `dest` nunca falta). Si
  * cualquier paso falla, deshace TODO lo ya hecho en orden inverso (`rollbackCommit`) y rechaza con
  * el error original. Si el propio rollback no logra restaurar algún `.prev-*`, en vez de perderlo
  * en silencio se escribe `lila-recovery.json` y se rechaza con `E-RECUPERACION-PENDIENTE`. Al
  * terminar con éxito, borra los `.prev-*` (ya no hacen falta).
+ *
+ * `held` (#1031) is asked before every step and at the end. A writer that lost the folder's lock
+ * stops there, removes its own temporaries and rolls nothing back: `E-ARCHIVO-OCUPADO` if it had
+ * replaced nothing yet, `E-GUARDADO-CORTADO` otherwise, with its `.prev-*` copies left in place.
  */
 async function commitWithRollback(
   dir: string,
@@ -1940,7 +1984,7 @@ async function commitWithRollback(
       steps.push(step); // ya en el journal ANTES de intentar nada: si algo de abajo lanza, el rollback lo ve.
 
       if (prevPath !== null) {
-        await (moved ? doRename(dest, prevPath) : keepCopy(dest, prevPath));
+        await (moved ? doRename(dest, prevPath) : keepCopy(dest, prevPath, fsImpl.link ?? link));
         step.movedToPrev = true;
       }
       // Retirada (#498): apartarlo a `.prev-*` ya es quitarlo, y el éxito borra el `.prev-*`.
@@ -1952,10 +1996,10 @@ async function commitWithRollback(
     await assertHeld();
   } catch (error) {
     // A temporary removed by the writer that took the lock over fails the rename: the same case.
-    if (error === lost || (held !== undefined && !(await held()))) {
+    const cutShort = async (): Promise<never> => {
       await Promise.all(tmpPaths.filter((tmp) => tmp !== '').map((tmp) => unlink(tmp).catch(() => {})));
       // No rollback: putting old contents back could undo what the other writer saved. The `.prev-*`
-      // copies stay, and the next open reports them (`cutShortSave`).
+      // copies stay, and the next open reports them (`reportCutSave`).
       if (steps.some((step) => step.tmpMoved || (step.moved && step.movedToPrev))) {
         throw new ProjectIOError(
           'E-GUARDADO-CORTADO',
@@ -1965,8 +2009,14 @@ async function commitWithRollback(
       }
       await Promise.all(steps.filter((step) => step.movedToPrev).map((step) => unlink(step.prevPath!).catch(() => {})));
       throw new ProjectIOError('E-ARCHIVO-OCUPADO', 'Otro programa está guardando este proyecto; no se guardó nada.');
+    };
+    if (error === lost || (held !== undefined && !(await held()))) return await cutShort();
+    let pending: readonly string[];
+    try {
+      pending = await rollbackCommit(steps, doRename, assertHeld);
+    } catch {
+      return await cutShort(); // only `assertHeld` throws there
     }
-    const pending = await rollbackCommit(steps, doRename);
     // Limpia cualquier `.tmp-*` que no llegó a moverse (los ya movidos ya no existen en su ruta
     // temporal: `unlink` sobre ellos es un ENOENT silencioso).
     await Promise.all(tmpPaths.filter((tmp) => tmp !== '').map((tmp) => unlink(tmp).catch(() => {})));
@@ -2182,9 +2232,13 @@ async function writeLockedProjectFolder(
   // Snapshot posterior a la escritura: para el próximo `writeProjectFolder` de este proceso, "lo
   // que acabamos de escribir" ya cuenta como "lo último que vimos" (solo para los archivos
   // rastreados; ver `assertNoExternalChanges`).
-  for (const { dest } of [...(copy?.writes ?? []), ...trackedWrites, ...removals]) {
-    await rememberSnapshot(dest);
-  }
+  await rememberWritten([...(copy?.writes ?? []), ...trackedWrites, ...removals].map(({ dest }) => dest), held);
+}
+
+/** Records what a commit wrote, still under its lock; if the lock was lost meanwhile, `forgetSnapshots`. */
+async function rememberWritten(paths: readonly string[], held: LockHeld | undefined): Promise<void> {
+  for (const path of paths) await rememberSnapshot(path);
+  if (held !== undefined && !(await held())) forgetSnapshots(paths);
 }
 
 /**
@@ -2427,15 +2481,11 @@ async function writeRepositoryFolder(
     await removeFolders(created);
     throw error;
   }
-  for (const { dest } of [...(copy?.writes ?? []), ...trackedWrites, ...catalog.writes, manifestWrite, ...removals, ...catalog.removals, ...replaced]) {
-    await rememberSnapshot(dest);
-  }
   // The object files now hold exactly the document's objects, written or kept: those are the ones a
   // later save may remove, and an external change to them is `E-CAMBIO-EXTERNO`.
-  for (const path of catalog.kept) {
-    catalogObjectFiles.add(path);
-    await rememberSnapshot(path);
-  }
+  for (const path of catalog.kept) catalogObjectFiles.add(path);
+  const written = [...(copy?.writes ?? []), ...trackedWrites, ...catalog.writes, manifestWrite, ...removals, ...catalog.removals, ...replaced];
+  await rememberWritten([...written.map(({ dest }) => dest), ...catalog.kept], held);
   for (const { dest } of [...catalog.removals, ...replaced]) catalogObjectFiles.delete(dest);
 }
 
@@ -2664,5 +2714,7 @@ export async function commitProjectFiles(
     await Promise.all(tmpPaths.map((tmp) => unlink(tmp).catch(() => {})));
     throw error;
   }
+  // Not recorded as seen: whoever holds the whole document in this process has not read this change,
+  // so its next save is refused instead of undoing it.
   await commitWithRollback(dir, writes, tmpPaths, fsImpl, held);
 }

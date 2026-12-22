@@ -57,6 +57,7 @@ import {
   writeExportDirectory,
   writeExportFile,
   writeProjectFolderScenario,
+  type ScenarioSources,
   type JsonPatchOp,
   type LilaProcess,
 } from '@lila-modeler/engine/project-fs';
@@ -577,8 +578,8 @@ function existingJson(file: string, locale: Locale): unknown {
 }
 
 /** `scenario` over `file`; in a project folder, with the revisions of `lila-project.json` (#997). */
-async function writeScenario(file: string, scenario: unknown, locale: Locale): Promise<{ file: string; notes: string[] }> {
-  const { written, note } = await writeProjectFolderScenario(file, scenario, locale);
+async function writeScenario(file: string, scenario: unknown, locale: Locale, sources: ScenarioSources): Promise<{ file: string; notes: string[] }> {
+  const { written, note } = await writeProjectFolderScenario(file, scenario, locale, {}, sources);
   return { file: written ? file : writeJsonAtomic(file, scenario, locale), notes: note === undefined ? [] : [note] };
 }
 
@@ -619,9 +620,19 @@ async function patchScenario(input: PatchScenarioInput, locale: Locale): Promise
   const dryRun = input.dryRun === true;
   const M = messages(locale).mcp;
   const scenarioPath = absolutePath(scenario);
+  // What the patch is worked out from: another writer may save these files before this one does (#1031).
+  const sources = new Map<string, string | undefined>();
   let base: ResolvedScenario;
   try {
-    base = loadResolvedScenario(scenarioPath, undefined, locale);
+    base = loadResolvedScenario(
+      scenarioPath,
+      (file) => {
+        const value = readJsonFile(file, locale);
+        sources.set(file, JSON.stringify(value));
+        return value;
+      },
+      locale,
+    );
   } catch (error) {
     return fail(message(error));
   }
@@ -648,7 +659,7 @@ async function patchScenario(input: PatchScenarioInput, locale: Locale): Promise
       return textResult({ scenario: outcome.scenario, file: scenarioPath, written: false, dryRun, notes: [agentToolMessages(locale).patchDryRun(scenarioPath), ...outcome.notes] });
     }
     try {
-      const { file, notes } = await writeScenario(scenarioPath, withRelativeModel(outcome.scenario, scenarioPath), locale);
+      const { file, notes } = await writeScenario(scenarioPath, withRelativeModel(outcome.scenario, scenarioPath), locale, sources);
       return textResult({ scenario: outcome.scenario, file, written: true, dryRun, notes: [...notes, ...outcome.notes] });
     } catch (error) {
       return fail(message(error));
@@ -680,7 +691,9 @@ async function patchScenario(input: PatchScenarioInput, locale: Locale): Promise
 
   const outcome = await validatePatchedScenario(resolvedCandidate, locale);
   if (!outcome.ok) return fail(outcome.error);
-  if (sameScenario(existingJson(saveToPath, locale), candidate)) {
+  const existing = existingJson(saveToPath, locale);
+  sources.set(saveToPath, existing === undefined ? undefined : JSON.stringify(existing));
+  if (sameScenario(existing, candidate)) {
     return textResult({ scenario: outcome.scenario, file: saveToPath, written: false, dryRun, notes: [M.patchSameTarget(saveToPath), ...outcome.notes] });
   }
   if (dryRun) {
@@ -688,7 +701,7 @@ async function patchScenario(input: PatchScenarioInput, locale: Locale): Promise
   }
 
   try {
-    const { file, notes } = await writeScenario(saveToPath, candidate, locale);
+    const { file, notes } = await writeScenario(saveToPath, candidate, locale, sources);
     return textResult({ scenario: outcome.scenario, file, written: true, dryRun, notes: [...notes, ...outcome.notes] });
   } catch (error) {
     return fail(message(error));

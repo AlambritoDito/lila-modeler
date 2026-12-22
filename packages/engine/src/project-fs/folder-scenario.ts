@@ -155,6 +155,26 @@ export function raiseRevisions(
   return raised.size > 0;
 }
 
+/**
+ * The JSON files a scenario was worked out from, by absolute path, each as `JSON.stringify` gives it
+ * (`undefined`: there was none to read). Checked again under the lock of the folder (#1031).
+ */
+export type ScenarioSources = ReadonlyMap<string, string | undefined>;
+
+/** Whether every file of `sources` still holds what was read from it. */
+async function sameSources(sources: ScenarioSources): Promise<boolean> {
+  for (const [path, before] of sources) {
+    let now: string | undefined;
+    try {
+      now = JSON.stringify(JSON.parse(await readFile(path, 'utf8')));
+    } catch {
+      now = undefined;
+    }
+    if (now !== before) return false;
+  }
+  return true;
+}
+
 /** What `writeProjectFolderScenario` did: `written` is false when the file belongs to no project. */
 export interface FolderScenarioWrite {
   readonly written: boolean;
@@ -169,12 +189,17 @@ export interface FolderScenarioWrite {
  * file. Everything is decided holding the lock of the folder. Throws, writing nothing, when the
  * manifest cannot be read, is missing while a save has the folder open (or was cut short), a file
  * changed meanwhile or another writer of this folder holds it.
+ *
+ * `sources` are the files the caller built `scenario` from, read before the lock was taken: when one
+ * holds something else by now, another writer saved in between and its change would be lost, so the
+ * write is refused as a file that changed on disk.
  */
 export async function writeProjectFolderScenario(
   file: string,
   scenario: unknown,
   locale: Locale = 'en',
   fsImpl: WriteProjectFsImpl = {},
+  sources: ScenarioSources = new Map(),
 ): Promise<FolderScenarioWrite> {
   const target = await onDisk(resolve(file));
   if (target === undefined) return { written: false };
@@ -187,6 +212,7 @@ export async function writeProjectFolderScenario(
 
   try {
     const written = await withLilaLock(manifestPath, async (held): Promise<boolean | 'alone'> => {
+      if (!(await sameSources(sources))) throw new Error(C.lilaChangedOnDisk(dir));
       const info = await lstat(manifestPath).catch(() => null);
       if (info === null) {
         const cut = await interrupted(dir);
@@ -244,7 +270,7 @@ export async function writeProjectFolderScenario(
     if (written === 'alone') return { written: true, note: await looseNote(target, locale) };
     return written ? { written } : loose();
   } catch (error) {
-    // A file taken away under this call (the app's save takes no lock).
+    // A file taken away under this call, by a program that does not take the lock.
     if ((error as { code?: unknown }).code === 'ENOENT') throw new Error(C.lilaChangedOnDisk(dir));
     if (!(error instanceof ProjectIOError)) throw error;
     if (error.code === 'E-GUARDADO-CORTADO') throw new Error(M.patchSaveCut(dir));

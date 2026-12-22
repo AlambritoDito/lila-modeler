@@ -708,15 +708,17 @@ decisiones del dueño de § 10 se mantienen.
 
 ## 7. Recuperación ante fallos
 
-- **Carpeta.** `commitWithRollback` (`projectIO.ts`) ya escribe archivos temporales, aparta cada
-  destino a `.prev-*`, mueve los nuevos a su sitio, deshace en orden inverso si algo falla, y deja
+- **Carpeta.** `commitWithRollback` (`projectIO.ts`) ya escribe archivos temporales, conserva cada
+  destino a su lado como `.prev-*`, renombra los nuevos encima, deshace en orden inverso si algo falla, y deja
   `lila-recovery.json` con `E-RECUPERACION-PENDIENTE` cuando falla hasta el deshacer. Un commit de la
   versión 3 lo usa sin cambios, en este orden: primero los adjuntos nuevos (nombres nuevos, nunca
   pisan nada, así que un cierre inesperado deja como mucho un adjunto sin referencias), después los
   archivos de procesos y los objetos, luego el manifiesto, y las retiradas al final: el orden que ya
   usa el guardado de la versión 2 (QA de #511), así que un cierre inesperado deja el manifiesto
   antiguo apuntando a archivos que todavía existen. El orden exacto, también el de una copia, está en
-  [RM-04](ATTACHMENTS.md) § 14.1. Los lectores ignoran `*.tmp-*` y `*.prev-*`.
+  [RM-04](ATTACHMENTS.md) § 14.1. Los lectores ignoran `*.tmp-*` y avisan de los `*.prev-*` como un
+  guardado que se cortó. Todo ocurre con el bloqueo de la carpeta
+  ([PROJECT_FORMAT.md](PROJECT_FORMAT.md#varios-programas-escribiendo-en-una-carpeta)).
 - **Archivo `.lila`.** `writeLilaFile` escribe un archivo temporal junto al destino y lo renombra
   encima del antiguo dentro del `.lila.lock` (`withLilaLock`): el archivo en disco es siempre el
   antiguo o el nuevo. No cambia nada.

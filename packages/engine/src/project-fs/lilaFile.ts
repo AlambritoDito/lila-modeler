@@ -10,7 +10,7 @@
  */
 import { open, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises';
 import { basename } from 'node:path';
-import { errorCode, withLilaLock } from './lock.js';
+import { errorCode, withLilaLock, type LockHeld } from './lock.js';
 import { ARCHIVE_BYTES, decodeLilaArchive, encodeLila, ProjectFormatError, readLilaPreserved } from '../project/index.js';
 import type { CatalogErrorCode, DecodedLila, LilaPreserved, MapErrorCode, ProjectDocument, ProjectErrorCode, ProjectProblem } from '../project/index.js';
 import {
@@ -18,6 +18,7 @@ import {
   assertPathsUnchanged,
   excludedMeasurements,
   ProjectIOError,
+  forgetSnapshots,
   rememberSnapshot,
   type WriteProjectOptions,
 } from './projectIO.js';
@@ -223,11 +224,11 @@ export async function writeLilaFile(
   document: ProjectDocument,
   options: WriteLilaOptions = {},
 ): Promise<void> {
-  await withLilaLock(file, () => writeLilaFileLocked(file, document, options));
+  await withLilaLock(file, (held) => writeLilaFileLocked(file, document, options, held));
 }
 
 /** `writeLilaFile` with the lock already held. */
-async function writeLilaFileLocked(file: string, document: ProjectDocument, options: WriteLilaOptions): Promise<void> {
+async function writeLilaFileLocked(file: string, document: ProjectDocument, options: WriteLilaOptions, held: LockHeld): Promise<void> {
   await options.beforeWrite?.();
   let existing: Awaited<ReturnType<typeof existingProject>> = null;
   if (options.saveAs === true || options.preserved === undefined) {
@@ -255,10 +256,13 @@ async function writeLilaFileLocked(file: string, document: ProjectDocument, opti
   const tmp = `${file}.tmp-${crypto.randomUUID()}`;
   try {
     await writeFile(tmp, bytes);
+    // Suspended for longer than the lock lasts: another writer may have saved meanwhile (#1031).
+    if (!(await held())) throw new ProjectIOError('E-ARCHIVO-OCUPADO', `Otro programa está guardando este archivo; no se guardó nada: ${basename(file)}.`);
     await rename(tmp, file);
   } catch (error) {
     await unlink(tmp).catch(() => {});
     throw error;
   }
   await rememberSnapshot(file);
+  if (!(await held())) forgetSnapshots([file]);
 }
