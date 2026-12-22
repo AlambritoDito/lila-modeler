@@ -14,7 +14,7 @@ import { resolve } from 'node:path';
 import { agentToolMessages, messages, type Locale } from '../messages/index.js';
 import { readableField } from '../project/catalog.js';
 import { isDate } from '../project/catalog-values.js';
-import { personRule } from '../project/insights-persons.js';
+import { personRule, scrubber } from '../project/insights-persons.js';
 import { kpiReadings, type KpiPlace, type KpiReading, type KpiValue } from '../project/kpi-readings.js';
 import {
   applyMeasurementImport,
@@ -132,21 +132,6 @@ interface Read extends LilaCatalogTarget {
 async function openProject(file: string, locale: Locale): ReturnType<typeof openLilaProject> {
   if ((await stat(file).catch(() => null))?.isDirectory() === true) throw new Error(agentToolMessages(locale).kpiLilaOnly(file));
   return openLilaProject(file, { locale });
-}
-
-/**
- * A text of the engine or a parser, which may quote a piece of a file: without `persons`, every
- * person id in it, and anything that reads as one (a parser cuts its quotes), is replaced.
- */
-function scrubber(document: ProjectDocument, persons: boolean | undefined, locale: Locale): (text: string) => string {
-  if (persons === true) return (text) => text;
-  const label = agentToolMessages(locale).insightPersonHidden();
-  const ids = new Set((document.catalog ?? []).filter((o) => o.type === 'person').map((o) => o.id));
-  // `JSON.parse` quotes a window of the file, which may hold only the tail of an id: the quote goes whole.
-  return (text) =>
-    text
-      .replace(/(?:\.\.\.)?"[\s\S]*"(?:\.\.\.)?(?= is not valid JSON)/, '…')
-      .replace(/[a-z0-9][a-z0-9-]*/g, (word) => (ids.has(word) || word.startsWith('person-') ? label : word));
 }
 
 /** `value`, unless it is the id of a person and they were not asked for. */

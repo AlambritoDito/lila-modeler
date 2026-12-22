@@ -399,15 +399,19 @@ export function planMeasurementImport(
     let element = row.element ?? undefined;
     const names = stored.elements.get(placeKey(process, element));
     if (names !== undefined) {
-      // Two stored places a sheet spells alike: which one a changed row means is not guessed.
-      const alike = names.size === 1 ? undefined : stored.alike.get(identity({ process, element, date: row.date }));
-      const equal = row.problem === undefined && alike !== undefined ? matches(row, alike, stored).first : undefined;
-      if (names.size > 1 && equal === undefined) {
-        const why = row.problem ?? { reason: 'invalid' as const, kpi: row.kpi, row: row.row, field: 'element' };
-        refuse(row.row, why, columnOf(why));
+      if (names.size > 1) {
+        // Two stored places a sheet spells alike: which one a row is about is not guessed. An equal row
+        // is `unchanged` and settles nothing; any other one is refused.
+        const alike = stored.alike.get(identity({ process, element, date: row.date }));
+        const equal = row.problem === undefined && alike !== undefined ? matches(row, alike, stored).first : undefined;
+        if (equal !== undefined) rows.push({ row: row.row, action: 'unchanged', kpi: row.kpi, entry: equal, discarded: [] });
+        else {
+          const why = row.problem ?? { reason: 'invalid' as const, kpi: row.kpi, row: row.row, field: 'element', alike: true };
+          refuse(row.row, why, columnOf(why));
+        }
         continue;
       }
-      element = equal === undefined ? [...names][0] : equal.element;
+      element = [...names][0];
     }
     const place = places.place({ process, element, date: row.date }, stored.groups);
     const key = identity(place);
@@ -465,8 +469,11 @@ export function planMeasurementImport(
       group.forEach((_, index) => unchanged(index));
       continue;
     }
+    // With replace, one row that differs from what is stored makes the equal ones ambiguous too:
+    // writing it would turn each of them into the changed row of the next import.
+    const mixed = replace && found.some((f) => f.count === 0);
     const rest = [...group.keys()].filter((index) => {
-      if (settles || found[index]!.count === 0) return true;
+      if (settles || mixed || found[index]!.count === 0) return true;
       unchanged(index);
       return false;
     });

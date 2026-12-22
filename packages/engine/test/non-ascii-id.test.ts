@@ -78,6 +78,17 @@ describe('readers', () => {
 });
 
 describe('writers', () => {
+  test('suppliers and customers (#1003) are read, and writing them refuses', async () => {
+    const party = { type: 'unit', ref: 'unit-1' };
+    const xml = XML.replace('xmlns:lila=', 'xmlns:lilasipoc="https://lila-modeler.org/schema/bpmn/sipoc/1" xmlns:lila=').replace(
+      /(<bpmn:process [^>]*>)/,
+      '$1<bpmn:extensionElements><lilasipoc:supplier type="unit" ref="unit-1" /></bpmn:extensionElements>',
+    );
+    expect((await readAnnotations(xml))['Process_CheckIn']!.suppliers).toEqual([party]);
+    await illegal(annotateElement(xml, 'Process_CheckIn', { customers: [party] }));
+    await illegal(annotateElements(xml, [{ elementId: 'Pool_1', suppliers: [] }]));
+  });
+
   test('every one refuses as before, even with nothing to change', async () => {
     await illegal(annotateElement(XML, 'Task_Verify', { documentation: 'x' }));
     await illegal(annotateElements(XML, [{ elementId: 'Task_Verify', documentation: 'x' }]));
