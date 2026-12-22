@@ -107,6 +107,9 @@ export const es: Strings = {
     perdido: (ruta) =>
       `El trabajo recuperado venía de ${ruta}, que ya no está o ahora es otro proyecto. La copia recuperada solo tiene el documento: los archivos que el original guardaba al lado (adjuntos, mapas, entradas que esta versión no lee) no se incluyen.`,
   },
+  /** #951: an archive entry that does not match its CRC-32 (`E-ARCHIVO-DANADO`). */
+  archivoDanado: (entrada: string) =>
+    `El archivo .lila está dañado: ${entrada} no coincide con su suma de verificación. No se modificó. Abre una copia de seguridad o de recuperación, o pide el archivo de nuevo.`,
   copiaOrigen: {
     noCopiable: (entrada, origen) =>
       `La copia no se guardó: "${entrada}", en ${origen}, no se pudo leer o su nombre no se puede copiar (mira los problemas que se mostraron al abrir el proyecto). No se escribió nada. Corrígelo o cámbiale el nombre allí y vuelve a guardar.`,

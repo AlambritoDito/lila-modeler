@@ -226,8 +226,15 @@ export async function restoreSource(
   }
   // A record written beside another copy does not describe this one.
   if (projectHash(id) !== record.project) return { kind: 'none' };
+  let path = record.source;
+  // A source that cannot be reached or read: what the crashed session saw of it is still adopted, so
+  // a later save onto it does not write over what changed or appeared since (#1028).
+  const unread = (): RestoredSource => {
+    if (record.files !== undefined) adoptDiskState(path, record.files);
+    return { kind: 'gone', path: record.source! };
+  };
   try {
-    const path = await realpath(record.source);
+    path = await realpath(record.source);
     if (isLilaPath(path)) {
       const { document, preserved } = await readQuietly(() => readLilaFile(path));
       if (document.id !== id) return { kind: 'gone', path: record.source };
@@ -236,11 +243,12 @@ export async function restoreSource(
       return { kind: 'registered', path, container: 'lila' };
     }
     const { document, kept, loose } = await readQuietly(() => readProjectFolder(path));
-    if (loose || document.id !== id) return { kind: 'gone', path: record.source };
+    if (loose) return unread();
+    if (document.id !== id) return { kind: 'gone', path: record.source };
     adoptDiskState(path, record.files ?? []);
     registry.set(id, { kind: 'folder', path, kept });
     return { kind: 'registered', path, container: 'folder' };
   } catch {
-    return { kind: 'gone', path: record.source };
+    return unread();
   }
 }
