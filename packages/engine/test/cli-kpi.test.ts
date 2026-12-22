@@ -112,6 +112,39 @@ test('ids of persons are left out unless --persons', async () => {
   expect((await lila('kpi', 'measurements', file, CHECK_IN_TIME, '--json', '--persons')).out).toContain('person-x');
 });
 
+test('a refusal, a warning and the message of a broken file print no person id unless --persons', async () => {
+  const person = 'person-h2b3nc4rt3r5';
+  const stored = TIME.replace('"Front desk log"}\n  ]', 'x')
+    .replaceAll('"Front desk log"', `"${person}"`)
+    .replace('"element":"Task_Verify"', `"element":"${person}"`);
+  writeFileSync(file, await hotelWith({ [TIME_ENTRY]: stored }));
+  const measure = ['kpi', 'measure', file, CHECK_IN_TIME, '--date', '2026-11-30', '--value', '4'];
+  for (const args of [measure, [...measure, '--process', 'check-in', '--element', person]]) {
+    const refused = await lila(...args);
+    expect(refused.err).toContain('[exists]');
+    expect(refused.err).not.toContain(`"origin":"${person}"`);
+    expect((await lila(...args, '--persons')).err).toContain(person);
+  }
+  const bare = await lila(...measure, '--process', 'check-in', '--element', person);
+  expect(bare.err).toContain('a person (name left out)');
+  expect(bare.err).not.toContain(person);
+  const warned = await lila('kpi', 'measure', file, CHECK_IN_TIME, '--date', '2026-12-01', '--value', '1', '--process', 'check-in', '--element', person, '--json');
+  expect(warned.out).not.toContain(person);
+  writeFileSync(file, await hotelWith({ [TIME_ENTRY]: person }));
+  for (const args of [['kpi', 'status', file], ['kpi', 'measurements', file, CHECK_IN_TIME]]) {
+    const answer = await lila(...args);
+    expect(answer.out + answer.err).not.toContain('person-');
+  }
+});
+
+test('a folder is refused in words, a negative value is written with =, a delete says how many go', async () => {
+  expect((await lila('kpi', 'status', scratch)).err).toContain('.lila file only');
+  expect((await lila('kpi', 'measure', file, CHECK_IN_TIME, '--date', '2026-12-01', '--value=-5', '--dry-run')).code).toBe(0);
+  const gone = await lila('catalog', 'delete', file, CHECK_IN_TIME, '--remove-references', '--delete-measurements', '--dry-run');
+  expect(gone.out).toContain('3 measurements would be deleted');
+  expect((await json('kpi', 'status', file)).readings[0].place ?? (await json('kpi', 'status', file)).readings[1].place).toMatchObject({ slug: 'check-in' });
+});
+
 test('catalog delete of a KPI with measurements needs --delete-measurements', async () => {
   const before = sha();
   const refused = await lila('catalog', 'delete', file, CHECK_IN_TIME, '--remove-references');

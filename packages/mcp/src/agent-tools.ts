@@ -371,7 +371,7 @@ export function registerAgentTools(
     },
     async ({ project, process, today, persons, locale }): Promise<CallToolResult> => {
       try {
-        const { slugs: _slugs, ...status } = await lilaKpiStatus({ file: project, process, today, persons, locale: localeOf(locale) });
+        const status = await lilaKpiStatus({ file: project, process, today, persons, locale: localeOf(locale) });
         const result = insightResult(status, []);
         if (result === undefined) throw tooLarge(locale);
         return result;

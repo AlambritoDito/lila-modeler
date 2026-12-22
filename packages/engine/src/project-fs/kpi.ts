@@ -4,8 +4,11 @@
  * `delete_kpi_measurements`. Thin layers over `kpiReadings` and the measurement writes of
  * `@lila-modeler/engine/project`, saved like a catalog write (`writeLilaProject`). A command line
  * names a process by its slug; the file stores its id. Ids of persons are left out unless
- * `persons`, by the rule of #993.
+ * `persons`, by the rule of #993: from the answers, the warnings, the refusals and the messages of
+ * files that could not be read.
  */
+import { stat } from 'node:fs/promises';
+
 import { agentToolMessages, messages, type Locale } from '../messages/index.js';
 import { readableField } from '../project/catalog.js';
 import { isDate } from '../project/catalog-values.js';
@@ -22,6 +25,7 @@ import {
   recordMeasurements,
   type Measurement,
   type MeasurementInput,
+  type MeasurementProblem,
   type MeasurementResult,
   type MeasurementWriteWarning,
 } from '../project/measurements.js';
@@ -35,9 +39,14 @@ import { openLilaProject, writeLilaProject } from './input.js';
 
 type Problem = { readonly file: string; readonly message: string };
 
+/** A place of a reading, with the slug `--process` takes (`null` without one in the repository). */
+export type LilaKpiPlace = KpiPlace & { readonly slug: string | null };
+
 /** One reading of `kpiReadings`, with the KPI's name and every optional part present, `null` when missing. */
-export interface LilaKpiReading extends Omit<KpiReading, 'value' | 'reason'> {
+export interface LilaKpiReading extends Omit<KpiReading, 'value' | 'reason' | 'place' | 'at'> {
   readonly name: string;
+  readonly place: LilaKpiPlace | null;
+  readonly at?: LilaKpiPlace;
   readonly value: (Omit<KpiValue, 'unit' | 'origin'> & { readonly unit: string | null; readonly origin: string | null }) | null;
   readonly reason: string | null;
   /** A simulated value of a process with a run that could not be read: it may not be the newest. */
@@ -53,8 +62,6 @@ export interface LilaKpiStatus {
   readonly unreadable: readonly UnreadableProcess[];
   /** Measurement and run files that could not be loaded. */
   readonly problems: readonly Problem[];
-  /** The slug of each process id, to name the places. */
-  readonly slugs: Readonly<Record<string, string>>;
 }
 
 /** One measurement as answered: the fields of RM-05 § 2.3 and no other, `null` when missing. */
@@ -110,6 +117,23 @@ interface Read extends LilaCatalogTarget {
   readonly persons?: boolean | undefined;
 }
 
+/** A `.lila` only: a project folder would fail as `EISDIR`. */
+async function openProject(file: string, locale: Locale): ReturnType<typeof openLilaProject> {
+  if ((await stat(file).catch(() => null))?.isDirectory() === true) throw new Error(agentToolMessages(locale).kpiLilaOnly(file));
+  return openLilaProject(file, { locale });
+}
+
+/**
+ * A text of the engine or a parser, which may quote a piece of a file: without `persons`, every
+ * person id in it, and anything that reads as one (a parser cuts its quotes), is replaced.
+ */
+function scrubber(document: ProjectDocument, persons: boolean | undefined, locale: Locale): (text: string) => string {
+  if (persons === true) return (text) => text;
+  const label = agentToolMessages(locale).insightPersonHidden();
+  const ids = new Set((document.catalog ?? []).filter((o) => o.type === 'person').map((o) => o.id));
+  return (text) => text.replace(/[a-z0-9][a-z0-9-]*/g, (word) => (ids.has(word) || word.startsWith('person-') ? label : word));
+}
+
 /** `value`, unless it is the id of a person and they were not asked for. */
 function hider(document: ProjectDocument, persons: boolean | undefined, locale: Locale) {
   const hidden = personRule(document);
@@ -138,7 +162,7 @@ export async function lilaKpiStatus(
   request: Read & { readonly process?: string | undefined; readonly today?: string | undefined },
 ): Promise<LilaKpiStatus> {
   const locale = request.locale ?? 'en';
-  const project = await openLilaProject(request.file, { locale });
+  const project = await openProject(request.file, locale);
   const { document } = project;
   const today = request.today ?? localToday();
   if (!isDate(today)) throw new Error(agentToolMessages(locale).kpiBadDate(today));
@@ -161,49 +185,83 @@ export async function lilaKpiStatus(
     return slug !== undefined && problems.some((p) => p.file.startsWith(`processes/${slug}/runs/`) || p.file.startsWith('runs/'));
   };
   const hide = hider(document, request.persons, locale);
-  const place = <T extends KpiPlace>(at: T): T =>
-    ({ process: hide(at.process, 'process'), ...(at.element === undefined ? {} : { element: hide(at.element) }) }) as T;
+  const place = (at: KpiPlace): LilaKpiPlace => ({
+    process: hide(at.process, 'process'),
+    slug: slugs.get(at.process) ?? null,
+    ...(at.element === undefined ? {} : { element: hide(at.element) }),
+  });
+  const scrub = scrubber(document, request.persons, locale);
   const readings = (await kpiReadings(document, index, { today, process: only })).map((r): LilaKpiReading => {
     const kpi = kpis.get(r.kpi)!;
     const process = (r.at ?? r.place)?.process;
     const simulated = readableField(kpi, 'source') === 'simulated';
     return {
       kpi: r.kpi,
-      name: kpi.name,
+      name: hide(kpi.name),
       place: r.place === null ? null : place(r.place),
       ...(r.at === undefined ? {} : { at: place(r.at) }),
-      value: r.value === null ? null : { ...r.value, unit: hide(r.value.unit ?? null), origin: hide(r.value.origin ?? null) },
+      value:
+        r.value === null
+          ? null
+          : {
+              ...r.value,
+              unit: hide(r.value.unit ?? null),
+              origin: hide(r.value.origin ?? null),
+              ...(r.value.run === undefined ? {} : { run: { id: hide(r.value.run.id), scenario: hide(r.value.run.scenario) } }),
+            },
       status: r.status,
       reason: r.reason ?? null,
       old: r.old,
       ...(simulated && process !== undefined && brokenRuns(process) ? { unreadableRun: true as const } : {}),
     };
   });
-  return { file: project.file, today, readings, unreadable, problems, slugs: Object.fromEntries(slugs) };
+  return {
+    file: project.file,
+    today,
+    readings,
+    unreadable: unreadable.map((u) => ({ ...u, name: hide(u.name), message: scrub(u.message) })),
+    problems: problems.map((p) => ({ file: p.file, message: scrub(p.message) })),
+  };
+}
+
+/** What a refusal quotes (stored measurements, the KPI's unit, the row given) under the same rule. */
+function withoutPersons(problem: MeasurementProblem, document: ProjectDocument, persons: boolean | undefined, locale: Locale): MeasurementProblem {
+  const hide = hider(document, persons, locale);
+  if (problem.reason === 'unit-mismatch') return { ...problem, expected: hide(problem.expected) };
+  if (problem.reason !== 'exists') return problem;
+  // What the caller typed too, as an answer shows it.
+  const shown = <T extends MeasurementInput>(m: T): T => {
+    const out = { ...(m as object) } as Record<string, unknown>;
+    for (const field of ['element', 'unit', 'origin'] as const) if (out[field] !== undefined) out[field] = hide(out[field] as string | null);
+    if (m.process !== undefined) out['process'] = hide(m.process, 'process');
+    return out as unknown as T;
+  };
+  return { ...problem, stored: problem.stored.map(shown), given: shown(problem.given), unit: hide(problem.unit) };
 }
 
 /** The refusal in the caller's language, with its stable reason. */
-function refusal(error: unknown, locale: Locale): unknown {
+function refusal(error: unknown, document: ProjectDocument, persons: boolean | undefined, locale: Locale): unknown {
   if (!(error instanceof MeasurementError)) return error;
-  return Object.assign(new Error(`${measurementProblemText(error.problem, locale)} [${error.problem.reason}]`), { code: 'E-MEDICION' });
+  const text = measurementProblemText(withoutPersons(error.problem, document, persons, locale), locale);
+  return Object.assign(new Error(`${text} [${error.problem.reason}]`), { code: 'E-MEDICION' });
 }
 
 export async function lilaKpiMeasurements(
   request: Read & { readonly kpi: string; readonly limit?: number | undefined },
 ): Promise<LilaKpiMeasurements> {
   const locale = request.locale ?? 'en';
-  const project = await openLilaProject(request.file, { locale });
+  const project = await openProject(request.file, locale);
   const { document } = project;
   const { kpi } = request;
   const path = measurementPath(kpi);
   const broken = document.problems?.find((p) => p.file === path);
   if (broken !== undefined) {
     const text = measurementProblemText({ reason: 'unreadable', kpi, file: path }, locale);
-    throw Object.assign(new Error(`${text} ${broken.message} [unreadable]`), { code: 'E-MEDICION' });
+    throw Object.assign(new Error(`${text} ${scrubber(document, request.persons, locale)(broken.message)} [unreadable]`), { code: 'E-MEDICION' });
   }
   const object = document.catalog?.find((o) => o.type === 'kpi' && o.id === kpi);
   const file = document.measurements?.find((f) => f.id === kpi);
-  if (object === undefined && file === undefined) throw refusal(new MeasurementError({ reason: 'no-kpi', kpi }), locale);
+  if (object === undefined && file === undefined) throw refusal(new MeasurementError({ reason: 'no-kpi', kpi }), document, request.persons, locale);
   // Identical entries count once (§ 4.1); entries that differ are all listed.
   const distinct = [...new Map((file?.measurements ?? []).map((m) => [measurementLine(m), m])).values()].sort((a, b) =>
     a.date === b.date ? compareMeasurements(a, b) : a.date < b.date ? 1 : -1,
@@ -211,8 +269,8 @@ export async function lilaKpiMeasurements(
   return {
     file: project.file,
     kpi,
-    name: object?.name ?? null,
-    unit: (object === undefined ? undefined : (readableField(object, 'unit') as string | undefined)) ?? null,
+    name: hider(document, request.persons, locale)(object?.name ?? null),
+    unit: hider(document, request.persons, locale)((object === undefined ? undefined : (readableField(object, 'unit') as string | undefined)) ?? null),
     total: distinct.length,
     measurements: distinct.slice(0, request.limit ?? distinct.length).map(measurementsOf(document, request.persons, locale)),
   };
@@ -223,7 +281,7 @@ async function write(
   operation: (document: ProjectDocument, processId: (process: string, stored: boolean) => string) => MeasurementResult,
 ): Promise<LilaKpiWrite> {
   const locale = target.locale ?? 'en';
-  const project = await openLilaProject(target.file, { locale });
+  const project = await openProject(target.file, locale);
   const { document } = project;
   const processes = processesOf(document);
   const byslug = new Map(processes.map((p) => [p.slug, p.id]));
@@ -238,12 +296,13 @@ async function write(
   try {
     result = operation(document, processId);
   } catch (error) {
-    throw refusal(error, locale);
+    throw refusal(error, document, target.persons, locale);
   }
   const dryRun = target.dryRun === true;
   const written = result.changed && !dryRun;
   if (written) await writeLilaProject(project.processes[0]!, result.document, locale);
   const shown = measurementsOf(document, target.persons, locale);
+  const hide = hider(document, target.persons, locale);
   return {
     file: project.file,
     kpi: target.kpi,
@@ -254,7 +313,10 @@ async function write(
     replaced: result.replaced.map(shown),
     unchanged: result.unchanged.map(shown),
     discarded: result.discarded.map(shown),
-    warnings: result.warnings.map((w) => ({ ...w, message: measurementWarningText(w, locale) })),
+    warnings: result.warnings.map((w) => {
+      const warning = { ...w, process: hide(w.process, 'process'), element: hide(w.element) };
+      return { ...warning, message: measurementWarningText(warning, locale) };
+    }),
   };
 }
 

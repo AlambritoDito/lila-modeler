@@ -209,6 +209,7 @@ function printWrite(kind: 'create' | 'update' | 'delete' | 'adopt', result: Lila
   const key = `${result.object.type}/${result.object.id}`;
   console.log(T.catalogWrite(kind, key, result.file, state));
   if (kind !== 'delete') printObject(result.object, locale);
+  if (result.deletedMeasurements !== undefined) console.log(T.kpiMeasurementsGone(result.deletedMeasurements, result.dryRun));
   for (const other of result.created) if (other !== key) console.log(T.catalogAlsoCreated(other));
   for (const other of result.updated) if (other !== key) console.log(T.catalogAlsoUpdated(other));
   for (const { slug, references } of result.processes) console.log(T.catalogRewritten(slug, references, removed));

@@ -185,7 +185,7 @@ mismo pipeline (`loadResolvedScenario`, `validateScenario`, `writeJsonAtomic`).
   (#772) — fija o quita la evaluación de un riesgo. Devuelve lo mismo que `create_catalog_object`.
 - **`delete_catalog_object({ project, id, type?, baseRevision?, replaceWith?, removeReferences?, deleteMeasurements?, dryRun?, locale? })`**
   (#672) — borra un objeto; uno en uso, solo con `replaceWith` o `removeReferences`, y un `kpi` con
-  mediciones, solo con `deleteMeasurements`. Devuelve lo
+  mediciones, solo con `deleteMeasurements`, y entonces `deletedMeasurements` dice cuántas. Devuelve lo
   mismo que `create_catalog_object`.
 - **`find_usages({ project, id?, type?, locale? })`** (#672) — dice dónde se usan los objetos, sin
   escribir nada. Devuelve `{ file, type?, id, resolved, uses }` para un id, o `{ file, uses,
@@ -891,7 +891,7 @@ personas se omiten salvo con `persons`. Todas admiten `locale`.
   `{ file, today, readings, unreadable, problems }`. Una lectura tiene `kpi`, `name`, `place`,
   `value` (`{ value, unit, date, source, origin, run? }`, o `null`, nunca 0), `status`, `reason`
   (por qué no hay valor o estado) y `old`; `unreadableRun` marca un valor simulado cuyo proceso
-  tiene una ejecución que no se pudo leer. `today` es por omisión la fecha local del servidor.
+  tiene una ejecución que no se pudo leer. Un lugar lleva el id del proceso y su `slug`. `today` es por omisión la fecha local del servidor.
 - **`list_kpi_measurements({ project, kpi, limit?, persons?, locale? })`** — solo lectura. De la
   más reciente a la más antigua, 200 salvo que `limit` diga otra cosa, con `total`.
 - **`record_kpi_measurements({ project, kpi, measurements, replace?, dryRun?, persons?, locale? })`**

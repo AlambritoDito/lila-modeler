@@ -781,7 +781,7 @@ returns), `--locale en|es` and `--persons`; ids of persons are left out without 
   Processes, measurement files and runs that could not be read are listed.
 - `lila kpi measurements <project.lila> <kpi id>`: every measurement, newest first.
 - `lila kpi measure <project.lila> <kpi id> --date YYYY-MM-DD --value n`, with `--process slug`
-  (and `--element id`) for a value of one process or element, `--unit`, `--source manual|observed`
+  (and `--element id`) for a value of one process or element (a negative value is `--value=-5`), `--unit`, `--source manual|observed`
   and `--origin text` (`""` removes it; no person names). There is one value per place and date: a
   different one exits `1` with `E-MEDICION` and both values, unless `--replace`.
 - `lila kpi unmeasure <project.lila> <kpi id> --date YYYY-MM-DD` (repeatable), with the same

@@ -136,7 +136,7 @@ JSON Schema as resources, and the guide's flow as the prompt `interview-to-proce
   sets or clears the assessment of a risk. Returns what `create_catalog_object` returns.
 - **`delete_catalog_object({ project, id, type?, baseRevision?, replaceWith?, removeReferences?, deleteMeasurements?, dryRun?, locale? })`**
   deletes an object; one in use only with `replaceWith` or `removeReferences`, and a `kpi` with
-  measurements only with `deleteMeasurements`. Returns what
+  measurements only with `deleteMeasurements`, and then `deletedMeasurements` says how many. Returns what
   `create_catalog_object` returns.
 - **`find_usages({ project, id?, type?, locale? })`** says where objects are used, writing nothing.
   Returns `{ file, type?, id, resolved, uses }` for one id, or `{ file, uses, unresolved,
@@ -869,7 +869,7 @@ these return, `origin` included, reaches your model provider. Ids of persons are
   `{ file, today, readings, unreadable, problems }`. A reading has `kpi`, `name`, `place`, `value`
   (`{ value, unit, date, source, origin, run? }`, or `null`, never 0), `status`, `reason` (why there
   is no value or status) and `old`; `unreadableRun` marks a simulated value whose process has a run
-  that could not be read. `today` defaults to the local date of the server.
+  that could not be read. A place has the process id and its `slug`. `today` defaults to the local date of the server.
 - **`list_kpi_measurements({ project, kpi, limit?, persons?, locale? })`** — read-only. Newest
   first, 200 unless `limit` says otherwise, with `total`.
 - **`record_kpi_measurements({ project, kpi, measurements, replace?, dryRun?, persons?, locale? })`**

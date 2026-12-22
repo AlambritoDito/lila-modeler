@@ -11,6 +11,7 @@ import {
   lilaKpiMeasurements,
   lilaKpiStatus,
   recordLilaKpiMeasurements,
+  type LilaKpiPlace,
   type LilaKpiStatus,
   type LilaKpiWrite,
   type LilaMeasurement,
@@ -38,9 +39,8 @@ function printStatus(status: LilaKpiStatus, locale: Locale): void {
   const T = agentToolMessages(locale);
   const reasons = T.kpiReasons();
   const why = (code: string): string => (Object.hasOwn(reasons, code) ? reasons[code]! : code);
-  const slugs = new Map(Object.entries(status.slugs));
-  const named = (at: { readonly process: string; readonly element?: string }): string => {
-    const process = slugs.get(at.process) ?? at.process;
+  const named = (at: LilaKpiPlace): string => {
+    const process = at.slug ?? at.process;
     return at.element === undefined ? process : `${process} › ${at.element}`;
   };
   console.log(T.kpiStatusHeader(status.file, status.today));
@@ -106,8 +106,7 @@ export async function dispatchKpiTools(args: readonly string[], locale: Locale):
       persons: values.persons === true,
       locale: lang,
     });
-    const { slugs: _slugs, ...shown } = status;
-    return output(values.json === true, shown, () => printStatus(status, lang));
+    return output(values.json === true, status, () => printStatus(status, lang));
   }
 
   const options =

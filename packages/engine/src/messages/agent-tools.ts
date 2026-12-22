@@ -415,6 +415,8 @@ export interface AgentToolMessages {
   kpiMeasurementsHeader: (key: string, total: number, shown: number) => string;
   kpiWrite: (key: string, counts: { added: number; replaced: number; unchanged: number; deleted: number }, state: 'written' | 'dry-run' | 'no-change') => string;
   kpiBadDate: (value: string) => string;
+  kpiLilaOnly: (file: string) => string;
+  kpiMeasurementsGone: (count: number, dryRun: boolean) => string;
   insightNoData: () => string;
   insightAnswerTooLarge: () => string;
   insightOffsetNeedsSection: () => string;
@@ -741,6 +743,8 @@ const en: AgentToolMessages = {
   kpiWrite: (key, c, state) =>
     `${key}: ${c.added} added, ${c.replaced} replaced, ${c.unchanged} unchanged, ${c.deleted} deleted (${{ written: 'written', 'dry-run': 'dry run, nothing written', 'no-change': 'nothing to change' }[state]})`,
   kpiBadDate: (value) => `"${value}" is not a date (YYYY-MM-DD).`,
+  kpiLilaOnly: (file) => `${file} is a folder: the KPI commands open a .lila file only.`,
+  kpiMeasurementsGone: (count, dryRun) => `${count} measurements ${dryRun ? 'would be deleted with it' : 'deleted with it'}.`,
   insightNoData: () => 'no data',
   insightAnswerTooLarge: () => 'the answer is too large for MCP (over 9 MB). Nothing was returned; the lila CLI (`lila insights … --json`) writes it whole.',
   insightOffsetNeedsSection: () => '`offset` pages one section: pass `section` too.',
@@ -1226,6 +1230,8 @@ const es: AgentToolMessages = {
   kpiWrite: (key, c, state) =>
     `${key}: ${c.added} añadidas, ${c.replaced} reemplazadas, ${c.unchanged} sin cambios, ${c.deleted} borradas (${{ written: 'escrito', 'dry-run': 'simulacro, no se escribió nada', 'no-change': 'nada que cambiar' }[state]})`,
   kpiBadDate: (value) => `"${value}" no es una fecha (AAAA-MM-DD).`,
+  kpiLilaOnly: (file) => `${file} es una carpeta: los comandos de KPI solo abren un archivo .lila.`,
+  kpiMeasurementsGone: (count, dryRun) => `${dryRun ? 'Se borrarían con él' : 'Se borraron con él'} ${count} mediciones.`,
   insightNoData: () => 'sin datos',
   insightAnswerTooLarge: () => 'la respuesta es demasiado grande para MCP (más de 9 MB). No se devolvió nada; la CLI de lila (`lila insights … --json`) la escribe entera.',
   insightOffsetNeedsSection: () => '`offset` pagina una sección: pasa también `section`.',

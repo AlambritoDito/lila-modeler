@@ -797,7 +797,7 @@ herramienta MCP), `--locale en|es` y `--persons`; sin esta última, los ids de p
 - `lila kpi measurements <proyecto.lila> <id de kpi>`: todas las mediciones, de la más reciente a la
   más antigua.
 - `lila kpi measure <proyecto.lila> <id de kpi> --date AAAA-MM-DD --value n`, con `--process slug`
-  (y `--element id`) para un valor de un proceso o elemento, `--unit`, `--source manual|observed` y
+  (y `--element id`) para un valor de un proceso o elemento (un valor negativo es `--value=-5`), `--unit`, `--source manual|observed` y
   `--origin texto` (`""` lo quita; sin nombres de personas). Hay un valor por lugar y fecha: uno
   distinto sale con `1`, `E-MEDICION` y ambos valores, salvo con `--replace`.
 - `lila kpi unmeasure <proyecto.lila> <id de kpi> --date AAAA-MM-DD` (repetible), con los mismos

@@ -137,7 +137,8 @@ const ES_USAGE = `Uso: lila validate <archivo.bpmn|proyecto.lila> [--process slu
                         [--replace] [--dry-run]
      lila kpi unmeasure <proyecto.lila> <kpi id> --date YYYY-MM-DD ... [--process slug
                         [--element id]] [--dry-run]
-                        (todo subcomando de lila kpi acepta además [--json] [--persons] [--locale en|es])
+                        (todo subcomando de lila kpi acepta además [--json] [--persons] [--locale en|es];
+                        un valor negativo se escribe --value=-5)
      lila mcp
 
 Comandos:
