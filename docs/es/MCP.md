@@ -842,7 +842,7 @@ Tres tools de solo lectura (`readOnlyHint: true`) que responden lo que imprime
 proceso, dónde se usa un objeto y qué falta. `project` es un archivo `.lila`; una carpeta de proyecto
 se rechaza y no se escribe nada.
 
-- **`get_process_card({ project, process?, locale? })`** — devuelve `{ id?, slug, name, checked,
+- **`get_process_card({ project, process?, persons?, locale? })`** — devuelve `{ id?, slug, name, checked,
   unreadable?, roles, systems, documents, inputs, outputs, risks, controls, calls, calledBy,
   lastRun }`. `process` es un slug, implícito cuando el proyecto tiene uno. Con `unreadable` el
   modelo no se pudo leer y las listas no vienen. Una cifra de `lastRun` sin datos no viene; no es 0.
@@ -860,7 +860,8 @@ se rechaza y no se escribe nada.
 
 **Personas.** Por defecto ninguna respuesta lleva el nombre de una persona: los titulares de un rol
 son sus `positions` y un `personCount`, y una fila del resumen sobre una persona no tiene nombre ni
-id. `persons: true` los añade. Son datos personales, y todo lo que devuelve una tool se envía al
+id. El id de una persona escrito donde se espera otra cosa (un riesgo cuyo dueño es una persona) se lee
+`una persona (nombre omitido)`. `persons: true` los añade. Son datos personales, y todo lo que devuelve una tool se envía al
 proveedor del modelo del agente ([`docs/CATALOG_TYPES.md`](../CATALOG_TYPES.md) § 4.3).
 
 Una respuesta que pasaría de 9 MB se rechaza (`lila insights … --json` la escribe entera). Los

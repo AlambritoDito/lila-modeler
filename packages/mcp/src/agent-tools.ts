@@ -349,12 +349,12 @@ export function registerAgentTools(
         'it; `resolved: false` points at no catalog object), `calls`, `calledBy` and `lastRun` (the ' +
         'last saved run, or null; a figure with no data is absent, not 0). With `unreadable` the ' +
         'model could not be read and the lists are absent. Like `lila insights process --json`.',
-      inputSchema: z.object({ project: projectSchema, process: processSchema, locale: localeSchema }),
+      inputSchema: z.object({ project: projectSchema, process: processSchema, persons: personsSchema, locale: localeSchema }),
       annotations: { readOnlyHint: true },
     },
-    async ({ project, process, locale }): Promise<CallToolResult> => {
+    async ({ project, process, persons, locale }): Promise<CallToolResult> => {
       try {
-        const { card, problems } = await lilaProcessCard({ file: project, process, locale: localeOf(locale) });
+        const { card, problems } = await lilaProcessCard({ file: project, process, persons, locale: localeOf(locale) });
         const result = insightResult(card, problems);
         if (result === undefined) throw tooLarge(locale);
         return result;

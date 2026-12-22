@@ -110,7 +110,7 @@ export { ELEMENT_TABLE_COLUMNS, elementTable, elementTableCells, elementTableCsv
 export type { ElementCall, ElementNext, ElementRefs, ElementRow, ElementTable, ElementTableContext, UnreadableProcess } from '../element-table.js';
 export { repositoryElementTable } from './element-table.js';
 export type { RepositoryElementTable } from './element-table.js';
-export { isCurrentRun, lastSavedRun, storedRun, withStoredRun } from './runs.js';
+export { isCurrentRun, lastSavedRun, nextScenarioRevisions, storedRun, withStoredRun } from './runs.js';
 export { DEFAULT_ARRIVALS, DEFAULT_PROCESSING_TIME, DEFAULT_RUN, defaultScenario } from './default-scenario.js';
 export type { LastSavedRun, RunsOfProcess, StoredRunInput } from './runs.js';
 export { callActivitiesOf, processTree } from './process-tree.js';
@@ -133,7 +133,8 @@ export type {
 } from './risk-views.js';
 export { OBJECT_CARD_TYPES, objectCard, objectCardWorkbook, processCard, processCardWorkbook } from './insights-cards.js';
 export type { CardElementUse, CardEntry, CardFigures, CardReference, CardRun, ObjectCard, ProcessCard } from './insights-cards.js';
-export { repositorySummary, repositorySummaryWorkbook, summaryWithoutPersons } from './insights-summary.js';
+export { objectCardWithoutPersons, processCardWithoutPersons, summaryWithoutPersons } from './insights-persons.js';
+export { repositorySummary, repositorySummaryWorkbook } from './insights-summary.js';
 export type {
   RepositorySummary,
   SummaryActivity,

@@ -193,6 +193,34 @@ describe('rows, export and keyboard', () => {
     expect(await nombres()).toEqual([false, false]);
   });
 
+  it('an owner who is a person keeps a hand-written id off the file until the box is ticked (#993)', async () => {
+    const documento: ProjectDocument = { ...hotel, catalog: [
+      ...hotel.catalog!.map((o) => (o.name === 'Property system' ? { ...o, ownerRef: 'ben-carter' } : o)),
+      { type: 'person', id: 'ben-carter', name: 'Benjamin Hand', revision: 1 },
+    ] };
+    const { exportar } = await montar(documento, 'Property system');
+    // On screen it stays as the file holds it.
+    expect(pares('references')).toEqual([[P.campos.ownerRef, `ben-carter${T.fichaProceso.noEnCatalogo}`]]);
+    await act(async () => boton(T.fichaProceso.exportarXlsx).click());
+    const [datos] = exportar.mock.calls.at(-1)!;
+    expect(JSON.stringify(readWorkbook(datos))).not.toContain('ben-carter');
+  });
+
+  it('the same from a role card, with the box off and on (#993)', async () => {
+    const documento: ProjectDocument = { ...hotel, catalog: [
+      ...hotel.catalog!.map((o) => (o.name === 'Receptionist' ? { ...o, unitRef: 'ben-carter' } : o)),
+      { type: 'person', id: 'ben-carter', name: 'Benjamin Hand', revision: 1 },
+    ] };
+    const { exportar } = await montar(documento, 'Receptionist');
+    const exportado = async (): Promise<string> => {
+      await act(async () => boton(T.fichaProceso.exportarXlsx).click());
+      return JSON.stringify(readWorkbook(exportar.mock.calls.at(-1)![0]));
+    };
+    expect(await exportado()).not.toContain('ben-carter');
+    await act(async () => dialogo().querySelector<HTMLInputElement>('input[type="checkbox"]')!.click());
+    expect(await exportado()).toContain('ben-carter');
+  });
+
   it('only a role has the box; a save that fails is said in the dialog', async () => {
     const { exportar } = await montar(hotel, 'Fax gateway');
     expect(dialogo().querySelector('input[type="checkbox"]')).toBeNull();

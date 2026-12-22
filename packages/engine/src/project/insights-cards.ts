@@ -13,6 +13,7 @@ import type { CatalogObject } from './catalog.js';
 import { CatalogError } from './catalog-ops.js';
 import type { TableExportReport } from './catalog-table.js';
 import { repositoryElementTable } from './element-table.js';
+import { objectCardWithoutPersons, processCardWithoutPersons, withPersonRule } from './insights-persons.js';
 import { roleHolders } from './org-chart.js';
 import type { PoolLinkUse } from './pool-links.js';
 import { callActivitiesOf, processTree } from './process-tree.js';
@@ -247,7 +248,7 @@ export async function processCard(document: ProjectDocument, processId: string):
     }
     return ofCaller.get(element) ?? '';
   };
-  return {
+  return withPersonRule<ProcessCard>({
     ...(process.id !== undefined ? { id: process.id } : {}),
     slug: process.slug,
     name: process.name,
@@ -266,7 +267,7 @@ export async function processCard(document: ProjectDocument, processId: string):
       elementName: callName(slug, element),
     })),
     lastRun: cardRun(process),
-  };
+  }, document);
 }
 
 /**
@@ -324,7 +325,7 @@ export async function objectCard(
     const found = objects.get(catalogKey({ type: target, id: ref }));
     return { field, type: target, id: ref, ...(found === undefined ? {} : { name: found.name }), resolved: found !== undefined };
   });
-  return {
+  return withPersonRule<ObjectCard>({
     object,
     references,
     processUses,
@@ -338,7 +339,7 @@ export async function objectCard(
           controls: references.filter((r) => r.field === 'controlRefs'),
         }
       : {}),
-  };
+  }, document);
 }
 
 /** @internal The workbook of the Insights reports (#925, #926), its size and cells bounded. */
@@ -353,9 +354,17 @@ export const sheetOf = (name: string, headers: string[], rows: CellValue[][], id
 
 const yesNo = (T: AgentToolMessages, value: boolean): string => (value ? T.raciViewYes() : T.raciViewNo());
 
-/** One sheet per list of the card, one row per object and use. */
-export function processCardWorkbook(card: ProcessCard, locale: Locale = 'en'): { bytes: Uint8Array; report: TableExportReport } {
+/**
+ * One sheet per list of the card, one row per object and use. Without `includePersons`, a person's
+ * id in the place of another object is not written (#993).
+ */
+export function processCardWorkbook(
+  processCard: ProcessCard,
+  locale: Locale = 'en',
+  options: { readonly includePersons?: boolean | undefined } = {},
+): { bytes: Uint8Array; report: TableExportReport } {
   const T = agentToolMessages(locale);
+  const card = options.includePersons === true ? processCard : processCardWithoutPersons(processCard, locale);
   const list = (name: string, entries: readonly CardEntry[] | undefined, raci = false): Sheet => {
     const headers = [T.insightId(), T.insightName(), T.insightInCatalog(), T.insightElementId(), T.insightElementName(), ...(raci ? [T.insightRaci()] : [])];
     // No list is not an empty list: the model was not read.
@@ -424,10 +433,11 @@ export function processCardWorkbook(card: ProcessCard, locale: Locale = 'en'): {
  * (#910): without it the holders are the positions and how many persons hold them.
  */
 export function objectCardWorkbook(
-  card: ObjectCard,
+  objectCard: ObjectCard,
   options: { readonly locale?: Locale | undefined; readonly includePersons?: boolean | undefined } = {},
 ): { bytes: Uint8Array; report: TableExportReport } {
   const T = agentToolMessages(options.locale ?? 'en');
+  const card = options.includePersons === true ? objectCard : objectCardWithoutPersons(objectCard, options.locale);
   const { object } = card;
   const sheets: Sheet[] = [
     sheetOf(

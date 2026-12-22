@@ -28,7 +28,7 @@
  * other process is carried through unchanged, and nothing is written on a dry run.
  */
 import { agentToolMessages, type Locale } from '../messages/index.js';
-import { callActivitiesOf, detachProcess, processesOf, processIds, withoutPoolLinksTo, withProcesses, type ProcessDocument, type ProjectDocument } from '../project/index.js';
+import { callActivitiesOf, detachProcess, nextScenarioRevisions, processesOf, processIds, withoutPoolLinksTo, withProcesses, type ProcessDocument, type ProjectDocument } from '../project/index.js';
 import { resolveScenarioPath } from '../scenario.js';
 import { findLilaScenario, lilaWritten, openLilaProcess, writeLilaProject, type LilaProcess } from './input.js';
 import { MAP_CODES } from './lilaFile.js';
@@ -252,20 +252,6 @@ function childrenOf(scenarios: ProcessDocument['scenarios'], entry: string): str
     });
 }
 
-/** `entry` and every scenario that extends it, directly or not. */
-function withDescendants(scenarios: ProcessDocument['scenarios'], entry: string): Set<string> {
-  const affected = new Set([entry]);
-  const pending = [entry];
-  while (pending.length > 0) {
-    for (const child of childrenOf(scenarios, pending.pop()!)) {
-      if (affected.has(child)) continue;
-      affected.add(child);
-      pending.push(child);
-    }
-  }
-  return affected;
-}
-
 /** Renames a scenario of a process of `file` (see the header). Throws, writing nothing, on a refusal. */
 export async function renameLilaScenario(request: RenameLilaScenarioRequest): Promise<RenameLilaScenarioResult> {
   const locale = request.locale ?? 'en';
@@ -286,8 +272,7 @@ export async function renameLilaScenario(request: RenameLilaScenarioRequest): Pr
   let slug = input.process.slug;
   let revision = scenarioRevisions[entry] ?? 0;
   if (changed) {
-    const revisions = { ...scenarioRevisions };
-    for (const name of withDescendants(scenarios, entry)) revisions[name] = (scenarioRevisions[name] ?? 0) + 1;
+    const revisions = nextScenarioRevisions([entry], scenarios, scenarioRevisions);
     revision = revisions[entry]!;
     const next = withProcess(input, (p) => ({
       ...p,

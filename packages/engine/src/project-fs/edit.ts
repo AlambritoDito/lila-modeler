@@ -18,7 +18,7 @@ import { editBpmn, EditError, type CallTarget, type EditChange, type EditIssue }
 import type { ValidationResult } from '../bpmn/validate.js';
 import type { ProcessIR } from '../core/ir.js';
 import { messages, type Locale } from '../messages/index.js';
-import { processesOf, processIds, withProcesses, type ProcessDocument, type ScenarioDocument } from '../project/index.js';
+import { nextScenarioRevisions, processesOf, processIds, withProcesses, type ProcessDocument, type ScenarioDocument } from '../project/index.js';
 import { parseScenario, resolveExtends, validateScenario } from '../scenario.js';
 import { lilaScenarioPath, lilaScenarioReader, lilaWritten, openLilaProcess, writeLilaProject, type LilaProcess } from './input.js';
 import { BASE_SCENARIO } from './outline.js';
@@ -275,8 +275,7 @@ export async function editLilaProcess(file: string, operations: unknown, options
   const { scenarios, scenarioRemovals } = pruned;
   const changedScenarios = new Set<string>([...(edit.scenario === undefined ? [] : [BASE_SCENARIO]), ...pruned.changed]);
 
-  const scenarioRevisions = { ...current.scenarioRevisions };
-  for (const name of changedScenarios) scenarioRevisions[name] = (current.scenarioRevisions[name] ?? 0) + 1;
+  const scenarioRevisions = nextScenarioRevisions(changedScenarios, scenarios, current.scenarioRevisions);
   const edited: ProcessDocument = {
     ...current,
     model: { ...current.model, xml: edit.xml, revision: current.model.revision + 1 },
