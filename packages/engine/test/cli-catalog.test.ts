@@ -33,7 +33,7 @@ import { KEPT, keptSix } from './project/fixtures/kept-six.js';
 import { GUEST_SATISFACTION, KPI_MISSING, kpiHotelLila } from './project/fixtures/kpi-hotel.js';
 import { encodeLila as encodeLilaV1 } from './project/fixtures/lila-v1.js';
 
-const HOTEL_SHA = '97fb9402177ad48e478dbc4cf3c00dec52111f73f3299042a29206c4d6be9f60';
+const HOTEL_SHA = '8cb86bba18cf1f3b69d11c88a05efd5edd6a78dac89a8e204dfdff60f0a27b29';
 const AUDITOR = 'role-h8ad7t0r3x5q';
 const FINANCE = 'unit-h4fn2c3e7a9z';
 
