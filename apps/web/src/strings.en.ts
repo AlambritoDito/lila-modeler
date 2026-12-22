@@ -2425,6 +2425,11 @@ export const en = {
         juntos: { inherent: 'Not saved yet: it is saved with the inherent assessment; complete that one.', residual: 'Not saved yet: it is saved with the residual assessment; complete that one.' },
         fecha: 'Assessed on',
         sinFecha: 'Undated',
+        /** #1044: under a date that stays in the field and is not in the file. */
+        fechaRetenida: {
+          entera: 'Not saved yet: press Enter in this field to save it, or to see what it needs first.',
+          aMedias: 'Not saved yet: complete the date or clear it, then press Enter in this field.',
+        },
         rechazo: {
           revision: (nombre: string): string => `${nombre} changed meanwhile: choose again.`,
           noExiste: 'This risk is no longer in the catalog.',

@@ -276,3 +276,101 @@ describe('leaving commits first, and a refused commit is pending (#1044)', () =>
     expect(aviso(d)).toBe('');
   });
 });
+
+describe('a date that is not in the file never looks saved (#1044)', () => {
+  const nota = (d: HTMLElement, etiqueta: string = E.fecha): string | null => {
+    const id = fecha(d, etiqueta).getAttribute('aria-describedby');
+    return id === null ? null : document.getElementById(id)!.textContent;
+  };
+  /** Pointer down on another field: the date loses the focus and is confirmed. */
+  const sal = async (d: HTMLElement): Promise<void> => {
+    await act(async () => { control(d, P.descripcion).focus(); });
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+  };
+
+  it.each(['en', 'es'] as const)('refused, then the scale is chosen: still said; Enter writes it (%s)', async (idioma) => {
+    setLocale(idioma);
+    const F = (idioma === 'en' ? T : ES).catalogo.panel;
+    const campo = F.evaluacion.fecha;
+    const d = await abrir('Card fraud at the desk');
+    await teclear(fecha(d, campo), '2026-12-01');
+    expect(nota(d, campo)).toBeNull();
+    await act(async () => { control(d, F.campos.scaleRef).focus(); });
+    expect(nota(d, campo)).toBe(F.evaluacion.fechaRetenida.entera);
+    await elige(d, F.campos.scaleRef, SCALE_5X5);
+    expect(objeto(CARD_FRAUD)).toMatchObject({ scaleRef: SCALE_5X5, revision: 2 });
+    expect(objeto(CARD_FRAUD).assessedOn).toBeUndefined();
+    expect(d.querySelector('.catalogo-error')).toBeNull();
+    expect(fecha(d, campo).value).toBe('2026-12-01');
+    expect(nota(d, campo)).toBe(F.evaluacion.fechaRetenida.entera);
+    await tecla(fecha(d, campo), 'Enter');
+    expect(objeto(CARD_FRAUD)).toMatchObject({ assessedOn: '2026-12-01', revision: 3 });
+    expect(nota(d, campo)).toBeNull();
+  });
+
+  it('refused over a stored date, then the risk is renamed: still said', async () => {
+    const d = await abrir('Lost key cards');
+    const guardada = objeto(LOST_KEYS).assessedOn;
+    await teclear(fecha(d), '12026-12-01');
+    await sal(d);
+    await teclear(control(d, P.nombre), 'Renamed');
+    await sal(d);
+    expect(objeto(LOST_KEYS)).toMatchObject({ name: 'Renamed', assessedOn: guardada });
+    expect(d.querySelector('.catalogo-error')).toBeNull();
+    expect(nota(d)).toBe(E.fechaRetenida.entera);
+    // Typed back to the stored one there is no draft.
+    await teclear(fecha(d), String(guardada));
+    expect(nota(d)).toBeNull();
+    // Being cleared, it is not «Undated»: the file still has it.
+    await teclear(fecha(d), '');
+    expect(detalle(d).textContent).not.toContain(E.sinFecha);
+  });
+
+  it('half typed and left: said with what to do, until it is emptied', async () => {
+    const d = await abrir('Constructor');
+    fecha(d).focus();
+    aMedias(fecha(d));
+    await sal(d);
+    expect(nota(d)).toBe(E.fechaRetenida.aMedias);
+    Object.defineProperty(fecha(d), 'validity', { configurable: true, value: { badInput: false } });
+    await act(async () => { fecha(d).dispatchEvent(new KeyboardEvent('keyup', { key: 'Backspace', bubbles: true })); });
+    expect(nota(d)).toBeNull();
+  });
+
+  it('Esc on a full date, then the focus goes on to Close: not written, and Close discards it as said', async () => {
+    const d = await abrir('Constructor');
+    await teclear(fecha(d), '2026-12-01');
+    await escape(d);
+    expect(nota(d)).toBe(E.fechaRetenida.entera);
+    await act(async () => { boton(d, P.cerrar).focus(); });
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+    expect(objeto('constructor')).toEqual(UNASSESSED);
+    expect(aviso(d)).toBe(P.sinGuardar(E.fecha, 'Constructor'));
+    await pulsar(boton(d, P.cerrar));
+    expect(abierto(d)).toBe(false);
+    expect(objeto('constructor')).toEqual(UNASSESSED);
+  });
+
+  it('Esc on a full date, then Enter in the field: written', async () => {
+    const d = await abrir('Constructor');
+    await teclear(fecha(d), '2026-12-01');
+    await escape(d);
+    expect(nota(d)).toBe(E.fechaRetenida.entera);
+    await tecla(fecha(d), 'Enter');
+    expect(objeto('constructor').assessedOn).toBe('2026-12-01');
+    expect([aviso(d), nota(d)]).toEqual(['', null]);
+  });
+
+  it('a double click on Close, or Enter held on it, is one press', async () => {
+    const d = await abrir('Card fraud at the desk');
+    await teclear(fecha(d), '2026-12-01');
+    await cierra(d);
+    const cerrar = boton(d, P.cerrar);
+    await act(async () => { cerrar.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 2 })); });
+    // The browser clicks a button on each Enter keydown that is not prevented.
+    await act(async () => { if (cerrar.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', repeat: true, bubbles: true, cancelable: true }))) cerrar.click(); });
+    expect(abierto(d)).toBe(true);
+    await cierra(d);
+    expect(abierto(d)).toBe(false);
+  });
+});

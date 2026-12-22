@@ -92,6 +92,7 @@ export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documen
   const soltarEspera = (): void => setAviso((a) => (a?.espera === true ? null : a));
   const salida = (objeto: CatalogObject): Salida => ({
     leer: borrador,
+    avisada: aviso?.espera === true,
     descartado: (campos) => setAviso({ texto: S.tabla.descartada(campos, objeto.name), clave: catalogKey(objeto), espera: false }),
     limpio: soltarEspera,
   });
@@ -610,8 +611,12 @@ export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documen
       aria-labelledby={`${base}-titulo`}
       // The browser's own Esc. A picker with its list open keeps Esc for itself (`SelectorCatalogo`).
       onCancel={(e) => { e.preventDefault(); void cerrar(); }}
-      // A held key is one press, not «close again».
-      onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); if (!e.repeat) void cerrar(); } }}
+      // A held key is one press, not «close again», and so is a double click.
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') { e.preventDefault(); if (!e.repeat) void cerrar(); }
+        else if (e.key === 'Enter' && e.repeat && e.target instanceof HTMLButtonElement) e.preventDefault();
+      }}
+      onClickCapture={(e) => { if (e.detail > 1 && aviso?.espera === true) e.stopPropagation(); }}
     >
       <header className="catalogo-encabezado">
         <h2 id={`${base}-titulo`}>{P.titulo}</h2>

@@ -2342,6 +2342,10 @@ export const es: Strings = {
         juntos: { inherent: 'Aún sin guardar: se guarda con la evaluación inherente; complétala.', residual: 'Aún sin guardar: se guarda con la evaluación residual; complétala.' },
         fecha: 'Evaluado el',
         sinFecha: 'Sin fecha',
+        fechaRetenida: {
+          entera: 'Aún sin guardar: pulsa Enter en este campo para guardarla o para ver qué necesita antes.',
+          aMedias: 'Aún sin guardar: completa la fecha o bórrala y pulsa Enter en este campo.',
+        },
         rechazo: {
           revision: (nombre: string): string => `${nombre} cambió mientras tanto: elige de nuevo.`,
           noExiste: 'Este riesgo ya no está en el catálogo.',
