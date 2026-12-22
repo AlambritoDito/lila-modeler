@@ -3,6 +3,7 @@
  * risk owned by a person) is not printed without `includePersons`, as their name is not. The row
  * stays, so the problem is still reported and counted. Pure.
  */
+import type { ImpactReport } from './impact.js';
 import { agentToolMessages, type Locale } from '../messages/index.js';
 import { readableField } from './catalog.js';
 import type { CardEntry, CardReference, ObjectCard, ProcessCard } from './insights-cards.js';
@@ -287,5 +288,20 @@ export function summaryWithoutPersons(summary: RepositorySummary, locale: Locale
       risks: row.risks.map((r) =>
         r.person === true || (!r.resolved && r.id !== undefined && hidden('risk', r.id)) ? { id: label, resolved: false, person: true as const } : r),
     })),
+  };
+}
+
+/**
+ * The impact report without person ids (RM-06 § 8). Every id it prints resolved, but for what a file
+ * can still carry: the type of a `responsibility:<type>` relation and the reason of an unreadable
+ * process. There is no option to keep them.
+ */
+export function impactWithoutPersons(report: ImpactReport, document: ProjectDocument, locale: Locale = 'en'): ImpactReport {
+  const clean = personScrubber(document, locale);
+  const relation = (text: string): string => text.replace(/^(responsibility:)(?![RACI]$)([\s\S]*)$/, (_all, head: string, type: string) => head + clean(type));
+  return {
+    ...report,
+    elements: report.elements.map((e) => ({ ...e, through: e.through.map((from) => ({ ...from, relations: from.relations.map(relation) })) })),
+    unreadable: scrubbedMessages(report.unreadable, document, false, locale),
   };
 }

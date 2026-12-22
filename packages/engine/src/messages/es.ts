@@ -207,8 +207,9 @@ const ES_USAGE = `Uso: lila validate <archivo.bpmn|proyecto.lila> [--process slu
      lila insights object <proyecto.lila> --id id [--type tipo]
      lila insights summary <proyecto.lila>
      lila insights sipoc <proyecto.lila> [--process slug] [--csv salida.csv]
+     lila insights impact <proyecto.lila> --id id [--type tipo] [--csv salida.csv]
                         (todo subcomando de lila insights acepta además [--json]
-                        [--xlsx salida.xlsx [--force]] [--persons] [--locale en|es])
+                        [--xlsx salida.xlsx [--force]] [--locale en|es] y, salvo impact, [--persons])
      lila kpi status <proyecto.lila> [--process slug] [--today YYYY-MM-DD]
      lila kpi export <proyecto.lila> --out archivo.xlsx|archivo.csv [--force]
      lila kpi import <proyecto.lila> <hoja.xlsx|hoja.csv> [--replace] [--dry-run]
@@ -259,8 +260,9 @@ Comandos:
              Ver docs/es/CLI.md.
   insights   Solo lectura: process (la ficha de un proceso), object (la ficha de un rol, unidad,
              sistema, documento, riesgo o control: dónde se usa), summary (lo que falta en el
-             repositorio) y sipoc (proveedores, entradas, tareas, salidas y clientes de un
-             proceso). Los nombres y ids de personas se omiten salvo con --persons; son datos
+             repositorio), sipoc (proveedores, entradas, tareas, salidas y clientes de un
+             proceso) e impact (lo que alcanza un cambio a un objeto o un proceso, paso a
+             paso). Los nombres y ids de personas se omiten salvo con --persons; son datos
              personales, que recibe el proveedor del modelo de un agente. Ver docs/es/CLI.md.
   mcp        Arranca el servidor MCP por stdio (para Claude Code / Desktop). Ver docs/MCP.md.
 
