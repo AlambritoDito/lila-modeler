@@ -80,6 +80,7 @@ import {
 import type { CatalogObject, LilaPreserved, MapDocument, MeasurementFile, ProcessDocument, ProcessManifest } from '../project/index.js';
 import type { ProjectDocument, ProjectProblem, ScenarioDocument, StoredRun } from '../project/index.js';
 import { assertSafeEntryName, excludedMeasurementEntry } from '../project/lila.js';
+import { decodeBpmnBytes, type DecodedBpmn } from '../bpmn/decode.js';
 import { isLilaPath, isMiscasedModelFile, isSymlink } from './paths.js';
 
 const MODEL_FILE = 'model.bpmn';
@@ -431,6 +432,13 @@ async function assertNotMiscasedInProject(dir: string, modelFile: string): Promi
   );
 }
 
+/** #726: a `model.bpmn` or loose diagram that was not plain UTF-8 is read, and says how. */
+function encodingProblems(file: string, { encoding }: DecodedBpmn): ProjectProblem[] {
+  if (encoding === undefined) return [];
+  const message = `not UTF-8 as expected; read as ${encoding.readAs}. Check accented names before saving.`;
+  return [{ file, message, encoding }];
+}
+
 /**
  * Lee una carpeta de proyecto. Tolerante: un `*.scenario.json` o `runs/*.result.json` roto, o un
  * `lila-project.json` roto/ausente/symlink, no aborta la lectura — se excluye y queda en
@@ -495,9 +503,9 @@ async function readFolderOnce(dir: string, modelFile: string): Promise<ProjectFo
       `"${modelFile}" es un symlink; no se lee para no seguirlo fuera de la carpeta autorizada.`,
     );
   }
-  let xml: string;
+  let decoded: DecodedBpmn;
   try {
-    xml = await readFile(modelPath, 'utf8');
+    decoded = decodeBpmnBytes(await readFile(modelPath));
     await rememberSnapshot(modelPath);
   } catch (error) {
     if (isNotFound(error)) {
@@ -506,7 +514,8 @@ async function readFolderOnce(dir: string, modelFile: string): Promise<ProjectFo
     throw error;
   }
 
-  const problems: ProjectProblem[] = [];
+  const { xml } = decoded;
+  const problems: ProjectProblem[] = encodingProblems(modelFile, decoded);
   const manifest = await readManifest(dir, problems);
   // Kept apart first, then added in the same order: the files of these problems are the scenarios
   // and runs that could not be read, kept entries of the folder (RM-04 § 9.1).
@@ -1002,9 +1011,9 @@ async function readRepositoryFolder(dir: string, parsed: Record<string, unknown>
     await assertNotSymlink(processDir);
     const modelPath = join(processDir, MODEL_FILE);
     await assertNotSymlink(modelPath);
-    let xml: string;
+    let decoded: DecodedBpmn;
     try {
-      xml = await readFile(modelPath, 'utf8');
+      decoded = decodeBpmnBytes(await readFile(modelPath));
       await rememberSnapshot(modelPath);
     } catch (error) {
       if (isNotFound(error) || isNotDirectory(error)) {
@@ -1012,6 +1021,8 @@ async function readRepositoryFolder(dir: string, parsed: Record<string, unknown>
       }
       throw error;
     }
+    const { xml } = decoded;
+    problems.push(...encodingProblems(`${prefix}${MODEL_FILE}`, decoded));
     const own: ProjectProblem[] = [];
     const scenarios = await readScenarios(processDir, own);
     const runs = await readRuns(processDir, own);

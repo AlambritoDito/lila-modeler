@@ -40,7 +40,7 @@ Las columnas de cada tipo, en el orden de la exportación ([CATALOG_TYPES.md](..
 | Hoja | Columnas entre `revision` y `attributes` |
 | --- | --- |
 | `role` | `unitRef`, `unitRef.name`, `poolLinks` |
-| `unit` | `parentRef`, `parentRef.name` |
+| `unit` | `parentRef`, `parentRef.name`, `external` |
 | `system` | `ownerRef`, `ownerRef.name`, `url` |
 | `document` | `ownerRef`, `ownerRef.name`, `url`, `attachment.name`, `attachment.size` |
 | `position` | `unitRef`, `unitRef.name`, `roleRefs`, `roleRefs.name`, `head` |
@@ -61,7 +61,11 @@ viaja con cada copia del archivo ([CATALOG_TYPES.md](../CATALOG_TYPES.md) § 4.3
 - **Listas de ids** (`roleRefs`, `positionRefs`, `controlRefs`, `evidenceRefs`): los ids separados
   por `; `, o el texto JSON de la lista (una celda que empieza por `[`). Un id repetido se rechaza
   (`duplicate-reference`).
-- **`head`, `key`**: `TRUE`, `true` o `1`; vacía, `FALSE`, `false` o `0` significan que no.
+- **`head`, `key`, `external`**: `TRUE`, `true` o `1`; vacía, `FALSE`, `false` o `0` significan que no.
+  Un `external` que otra herramienta guardó como algo que no es verdadero ni falso se exporta como
+  su texto JSON (`"yes"`, comillas incluidas): ese mismo texto de vuelta no cambia nada, un valor de
+  la lista anterior lo sustituye y cualquier otro texto se rechaza (`cell-type`). Una hoja sin la
+  columna no cambia ningún `external`.
 - **`kind`, `method`, `frequency`**: el token (`detective`), no una etiqueta traducida.
 - **Niveles** (`inherentLikelihood`…): un número. **`assessedOn`**: el texto `AAAA-MM-DD`, nunca una
   fecha de la hoja de cálculo.
@@ -123,7 +127,7 @@ cualquier otro miembro de su JSON se omite sin aviso. Uno ya guardado conserva s
 La tabla del catálogo usa las mismas reglas de celda: las celdas se emparejan por `id`, una celda
 sin cambios no escribe nada, una celda vacía quita el campo y las referencias añadidas se comprueban
 al final. Una referencia se elige por nombre, una lista de ids de una lista de nombres, un `kind`,
-`method` o `frequency` por sus etiquetas traducidas, y `head` o `key` con una casilla. En `id`,
+`method` o `frequency` por sus etiquetas traducidas, y `head`, `key` o `external` con una casilla. En `id`,
 `revision`, las columnas compañeras de una exportación, las de adjunto y `attributes` no se escribe.
 Dos grupos que una hoja sí admite son de solo lectura en la tabla y se fijan en el panel del
 catálogo: la evaluación de un riesgo (`scaleRef`, los cuatro niveles y `assessedOn`: una sola celda
