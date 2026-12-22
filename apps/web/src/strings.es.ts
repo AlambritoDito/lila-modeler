@@ -1713,6 +1713,7 @@ export const es: Strings = {
     errorEntradasCorrida: 'Las entradas de la corrida guardada son inválidas.',
 
     errorZip: 'Este archivo no es un .lila legible (no se pudo descomprimir).',
+    errorArchivoDanado: 'El archivo .lila está dañado: sus índices no coinciden con su contenido. No se modificó.',
     errorSinManifiesto: 'Al archivo le falta "lila-project.json": no es un proyecto .lila.',
     errorManifiesto: 'El "lila-project.json" del archivo es inválido o de una versión no soportada.',
     errorSinModelo: 'Al archivo le falta "model.bpmn": no es un proyecto .lila.',
