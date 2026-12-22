@@ -287,13 +287,14 @@ export async function objectCard(
   const processes = new Map(processesOf(document).map((p) => [p.slug, p]));
   const uses = Object.hasOwn(index.uses, catalogKey(object)) ? index.uses[catalogKey(object)]! : [];
 
-  const bySlug = new Map<string, { element: string; relation: string }[]>();
+  /** By slug, then element and relation: a reference an element holds twice is one row, as on the process card. */
+  const bySlug = new Map<string, Map<string, { element: string; relation: string }>>();
   const objectUses: ObjectCard['objectUses'][number][] = [];
   for (const use of uses) {
     if ('slug' in use) {
-      const list = bySlug.get(use.slug);
-      if (list === undefined) bySlug.set(use.slug, [use]);
-      else list.push(use);
+      let rows = bySlug.get(use.slug);
+      if (rows === undefined) bySlug.set(use.slug, (rows = new Map()));
+      rows.set(`${use.element}\n${use.relation}`, use);
     } else {
       const user = objects.get(use.object)!;
       objectUses.push({ type: user.type, id: user.id, name: user.name, field: use.field });
@@ -308,7 +309,7 @@ export async function objectCard(
       slug,
       name: process.name,
       // Listed by the element that holds the reference, as "where used" does: a pool is not merged here.
-      uses: list.map(({ element, relation }) => ({
+      uses: [...list.values()].map(({ element, relation }) => ({
         element,
         elementName: Object.hasOwn(elements, element) ? elements[element]!.name : '',
         processLevel: placeOf(elements, element).processLevel,
@@ -339,14 +340,15 @@ export async function objectCard(
   };
 }
 
-function bookOf(sheets: readonly Sheet[], T: AgentToolMessages): { bytes: Uint8Array; report: TableExportReport } {
+/** @internal The workbook of the Insights reports (#925, #926), its size and cells bounded. */
+export function bookOf(sheets: readonly Sheet[], T: AgentToolMessages): { bytes: Uint8Array; report: TableExportReport } {
   checkSize(sheets, T);
   const report = { lossy: [], tooLong: [] };
   return { bytes: workbook(sheets.map((sheet) => guarded(sheet, true, report, T))), report };
 }
 
-/** A sheet whose first column names what each row is about, for the export report. */
-const sheetOf = (name: string, headers: string[], rows: CellValue[][]): Sheet => ({ name, headers, rows, idOf: (row) => String(rows[row]?.[0] ?? '') });
+/** @internal A sheet whose column `id` names what each row is about, for the export report. */
+export const sheetOf = (name: string, headers: string[], rows: CellValue[][], id = 0): Sheet => ({ name, headers, rows, idOf: (row) => String(rows[row]?.[id] ?? '') });
 
 const yesNo = (T: AgentToolMessages, value: boolean): string => (value ? T.raciViewYes() : T.raciViewNo());
 
@@ -458,7 +460,7 @@ export function objectCardWorkbook(
     const rows: CellValue[][] = positions.map((p) => [p.type, p.id, p.name]);
     if (options.includePersons === true) for (const p of persons) rows.push([p.type, p.id, p.name]);
     else if (persons.length > 0) rows.push(['person', null, T.insightPersonsOmitted(persons.length)]);
-    sheets.push(sheetOf(T.insightHoldersSheet(), [T.insightKind(), T.insightId(), T.insightName()], rows));
+    sheets.push(sheetOf(T.insightHoldersSheet(), [T.insightKind(), T.insightId(), T.insightName()], rows, 1));
   }
   if (card.poolLinks !== undefined) {
     sheets.push(sheetOf(
