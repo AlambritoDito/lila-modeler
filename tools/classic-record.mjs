@@ -7,7 +7,8 @@
  *   … node tools/classic-record.mjs --url http://127.0.0.1:5915/ --out head.jsonl   # a running app
  *   node tools/classic-record.mjs --compare base.jsonl head.jsonl
  *
- * `--part <name>` (repeatable) runs one part; `--port` changes the port of the server it starts.
+ * `--part <name>` (repeatable) runs one part; `--port` changes the port of the server it starts;
+ * `--windows` how many parts run at once in the one browser (2), which does not change the record.
  * Run `npm run build` first: the app under test imports the built engine.
  *
  * After each step: selection, focused control, Undo / Redo / «Undo last catalog change», Saved or
@@ -69,7 +70,7 @@ export class Session {
 
   async type(text) { await this.page.keyboard.type(text); }
 
-  /** A shape or connection of the visible canvas. */
+  /** A shape or connection of the visible canvas. Clicked with `force`: the wait for it to be still costs 100 ms. */
   element(id) { return this.page.locator(`.djs-container [data-element-id="${id}"] > .djs-hit`).first(); }
 
   /** Clicks the empty canvas, so that nothing is selected. */
@@ -80,8 +81,8 @@ export class Session {
 
   async select(id, ...more) {
     await this.deselect();
-    await this.element(id).click();
-    for (const other of more) await this.element(other).click({ modifiers: ['Shift'] });
+    await this.element(id).click({ force: true });
+    for (const other of more) await this.element(other).click({ force: true, modifiers: ['Shift'] });
   }
 
   pad(action) { return this.page.click(`.djs-context-pad.open [data-action="${action}"]`); }
@@ -608,35 +609,28 @@ async function shortcutGroup(s, mode, where) {
 /** Entries with nothing to see on the web: the modes are the desktop's, and copying shows when pasting. */
 const UNSEEN = ['modo:modelar', 'modo:simular', 'modo:resultados', 'copiar'];
 
-async function shortcuts(first, another) {
-  let s = first;
-  const seen = new Set(UNSEEN);
-  for (const mode of ['Model', 'Simulate', 'Results']) {
-    for (const where of ['canvas', 'field']) {
-      s ??= await another();
-      s.effects = [];
-      await shortcutGroup(s, mode, where);
-      // What had an effect is part of the record, to read it at a glance.
-      s.record.write(s.part, `${mode}, ${where}: entries with an effect`, { effects: s.effects });
-      await s.files(`${mode}, ${where}: files as saved`);
-      for (const id of s.effects) seen.add(id);
-      if (mode === 'Results' && where === 'field') {
-        for (const id of Object.keys(KEYS).filter((k) => !seen.has(k))) {
-          s.record.check(s.part, id, false, 'it had no effect in any mode: the script does not see it');
-        }
-      }
-      s = undefined;
-    }
-  }
-}
+/** One job per mode and focus, each in its own window; a job answers which entries had an effect. */
+const shortcuts = ['Model', 'Simulate', 'Results'].flatMap((mode) => ['canvas', 'field'].map((where) => async (s) => {
+  s.effects = [];
+  await shortcutGroup(s, mode, where);
+  // What had an effect is part of the record, to read it at a glance.
+  s.record.write(s.part, `${mode}, ${where}: entries with an effect`, { effects: s.effects });
+  await s.files(`${mode}, ${where}: files as saved`);
+  return s.effects;
+}));
+const unseen = (effects, record) => {
+  const seen = new Set([...UNSEEN, ...effects.flat()]);
+  for (const id of Object.keys(KEYS).filter((k) => !seen.has(k))) record.check('shortcuts', id, false, 'it had no effect in any mode: the script does not see it');
+};
 
+/** Each part is a list of jobs, each on a new profile; the record keeps their order, whoever ends first. */
 export const PARTS = {
   shortcuts,
-  'diagram-undo': diagramUndo,
-  'map-undo': mapUndo,
-  'catalog-undo': catalogUndo,
-  'process-change': processChange,
-  'save-open': saveOpen,
+  'diagram-undo': [diagramUndo],
+  'map-undo': [mapUndo],
+  'catalog-undo': [catalogUndo],
+  'process-change': [processChange],
+  'save-open': [saveOpen],
 };
 
 // --- the script ------------------------------------------------------------------------------------
@@ -651,25 +645,30 @@ export async function serve(port) {
   return { url: `http://127.0.0.1:${port}/`, close: () => server.close() };
 }
 
-export async function record({ url, out, parts, log = console.log }) {
+export async function record({ url, out, parts, windows = 2, log = console.log }) {
   const fixtures = mkdtempSync(join(tmpdir(), 'classic-record-'));
-  await writeFixtures(fixtures);
   const browser = await launchBrowser();
   const lines = new Record(out);
-  const apps = [];
-  try {
-    for (const name of parts) {
-      const started = Date.now();
-      const open = async () => {
-        const app = await newApp(browser, `${url.replace(/\/$/, '')}/?editor`);
-        apps.push(app);
-        return new Session(lines, name, app, fixtures);
-      };
-      await PARTS[name](await open(), open);
-      for (const app of apps.splice(0)) await app.context.close();
-      log(`${name}: ${Math.round((Date.now() - started) / 1000)} s`);
+  const jobs = parts.flatMap((part) => PARTS[part].map((run, i) => ({ part, run, record: new Record(join(fixtures, `${part}-${i}.jsonl`)) })));
+  const started = Date.now();
+  let next = 0;
+  const window_ = async () => {
+    while (next < jobs.length) {
+      const job = jobs[next++];
+      const app = await newApp(browser, `${url.replace(/\/$/, '')}/?editor`);
+      const folder = mkdtempSync(join(fixtures, 'job-'));
+      await writeFixtures(folder);
+      job.result = await job.run(new Session(job.record, job.part, app, folder));
+      await app.context.close();
+      log(`${job.part}: done at ${Math.round((Date.now() - started) / 1000)} s`);
     }
+  };
+  try {
+    await Promise.all(Array.from({ length: windows }, window_));
+    if (parts.includes('shortcuts')) unseen(jobs.filter((j) => j.part === 'shortcuts').map((j) => j.result), lines);
   } finally {
+    // Also after a failure: what was recorded says where it stopped.
+    for (const job of jobs) lines.append(job.record);
     await browser.close();
     rmSync(fixtures, { recursive: true, force: true });
   }
@@ -680,7 +679,7 @@ async function main() {
   const { values, positionals } = parseArgs({
     allowPositionals: true,
     options: {
-      url: { type: 'string' }, port: { type: 'string', default: '5915' }, out: { type: 'string', default: 'classic-record.jsonl' },
+      url: { type: 'string' }, port: { type: 'string', default: '5915' }, windows: { type: 'string', default: '2' }, out: { type: 'string', default: 'classic-record.jsonl' },
       part: { type: 'string', multiple: true }, compare: { type: 'boolean' }, visit: { type: 'string' },
     },
   });
@@ -699,7 +698,7 @@ async function main() {
   const started = Date.now();
   let lines;
   try {
-    lines = await record({ url: values.url ?? server.url, out: resolve(values.out), parts: values.part ?? Object.keys(PARTS) });
+    lines = await record({ url: values.url ?? server.url, out: resolve(values.out), parts: values.part ?? Object.keys(PARTS), windows: Number(values.windows) });
   } finally { await server?.close(); }
   console.log(`${lines.count} steps in ${Math.round((Date.now() - started) / 1000)} s → ${values.out}`);
   for (const unmet of lines.unmet) console.error(`Not met: ${unmet}`);

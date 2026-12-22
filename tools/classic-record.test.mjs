@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -75,6 +75,13 @@ describe('Record', () => {
       r.check('p', 'one', true, 'nothing');
       r.check('p', 'two', false, 'the shape did not move');
       expect(r.unmet).toEqual(['p › two: the shape did not move']);
+      // A part recorded apart is taken over whole: its lines, their count and what it did not meet.
+      const other = new Record(join(folder, 'other.jsonl'));
+      other.write('q', 'one', {});
+      other.check('q', 'one', false, 'nothing opened');
+      r.append(other);
+      expect(readFileSync(r.path, 'utf8')).toBe('{"part":"q","step":"one"}\n');
+      expect([r.count, r.unmet.length]).toEqual([1, 2]);
     } finally { rmSync(folder, { recursive: true, force: true }); }
   });
 });

@@ -168,21 +168,20 @@ export function readState() {
   };
 }
 
-/** Waits until the window is the same five times in a row, 80 ms apart, and returns it. */
+/** Waits until the window has been the same for `quiet` ms, and returns it. */
 export async function settle(page, { busy = false, quiet = 400 } = {}) {
-  const needed = Math.ceil(quiet / 80);
   const until = Date.now() + 30_000;
   let previous = '';
-  let same = 0;
+  let since = Date.now();
   for (;;) {
     const state = await page.evaluate(readState);
     const now = JSON.stringify(state);
     // A run that ends is waited for, unless the step is about one in progress.
-    same = now === previous && (busy || !state.running) ? same + 1 : 0;
-    if (same >= needed) return state;
+    if (now !== previous || (state.running && !busy)) since = Date.now();
+    else if (Date.now() - since >= quiet) return state;
     previous = now;
     if (Date.now() > until) throw new Error(`the window did not settle: ${now.slice(0, 400)}`);
-    await page.waitForTimeout(80);
+    await page.waitForTimeout(40);
   }
 }
 
@@ -221,6 +220,13 @@ export class Record {
   write(part, step, data) {
     this.count += 1;
     appendFileSync(this.path, `${JSON.stringify({ part, step, ...data })}\n`);
+  }
+
+  /** Takes over the lines and the unmet steps of `other`. */
+  append(other) {
+    appendFileSync(this.path, readFileSync(other.path));
+    this.count += other.count;
+    this.unmet.push(...other.unmet);
   }
 
   check(part, step, ok, what) {
