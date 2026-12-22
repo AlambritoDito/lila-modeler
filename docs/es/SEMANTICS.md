@@ -1563,6 +1563,10 @@ proyecto versión 1 o 2: un aviso nunca hace fallar la validación.
   código, con `found` cuando otro tipo tiene el id.
 - `W-REF-DUPLICADA`: un campo de lista de un objeto del catálogo nombra un id más de una vez (cuenta
   una). Ningún tipo de esta versión tiene todavía un campo de lista.
+- `W-UNIDAD-EXTERNA` (#1005, [RM-06](SIPOC_AND_IMPACT.md) § 3): una unidad cuyo `external` no es
+  `true` ni `false`. La unidad cuenta como no marcada, sigue editable y el valor se conserva. La
+  entrada es `{ code, object, field: "external", message }`, después de los avisos de referencias de
+  la misma unidad.
 - `W-ENLACE-POOL`: un vínculo de `role.poolLinks` (`docs/es/CATALOG_TYPES.md` § 7) cuyo proceso no
   está en el repositorio, o cuyo pool no tiene ningún escenario de ese proceso una vez resuelto
   `extends`, o un valor de `poolLinks` que no es una lista de pares sin repetidos. Va después de los
@@ -1602,6 +1606,7 @@ W-REF-DUPLICADA: <type>/<id>: <field> lista "<ref>" más de una vez; cuenta una 
 W-RIESGO-FUERA-DE-ESCALA: risk/<id>: la evaluación <inherent|residual> (<l>, <i>) está fuera de la escala <scale>; se conserva tal cual y no se ubica.
 W-RIESGO-EVALUACION-INCOMPLETA: risk/<id>: la evaluación <inherent|residual> tiene <field> sin <partner>; se conserva tal cual y no se ubica.
 W-RIESGO-EVALUACION-INCOMPLETA: risk/<id>: la evaluación tiene valores y no tiene scaleRef; se conserva tal cual y no se ubica.
+W-UNIDAD-EXTERNA: unit/<id>: "external" no es true ni false; cuenta como no marcada y se conserva tal cual.
 W-ENLACE-POOL: role/<id>: el vínculo con el pool de recursos "<pool>" nombra el proceso <process>, que no está en el repositorio; se conserva tal cual.
 W-ENLACE-POOL: role/<id>: ningún escenario del proceso <process> tiene un recurso "<pool>"; el vínculo se conserva tal cual.
 W-ENLACE-POOL: role/<id>: poolLinks no es una lista de pares { "process", "pool" } sin repetidos; se conserva tal cual.

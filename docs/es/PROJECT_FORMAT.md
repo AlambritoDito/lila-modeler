@@ -207,8 +207,12 @@ catalog/<tipo>/<id>.json       un archivo por objeto de catálogo
   objetos pueden apuntar a él, y arreglarlo a mano no debe costar perderlo.
 - **`limits`**, los límites opcionales de adjuntos del manifiesto, se vuelven a escribir tal como
   estaban; un miembro inválido se avisa en `problems`.
-- **Las versiones anteriores la rechazan limpiamente**: de la 1.0.0-beta.15 a la beta.28 con
-  `LILA-MANIFEST` («declara la versión 3»), y las que solo leen la versión 1 con «falta model.bpmn».
+- **Las versiones anteriores se niegan limpiamente a abrirla**: de la 1.0.0-beta.15 a la 1.0.2 con
+  `LILA-MANIFEST` («declara la versión 3»; una carpeta con `E-MANIFEST`), y las que solo leen la
+  versión 1 con «falta model.bpmn». Abrir no cambia ningún archivo. Guardar *encima* no es igual de
+  seguro: «Guardar como» sobre un `.lila` versión 3 lo sustituye, como cualquier archivo que la
+  versión no puede leer, y la 1.0.x también guarda encima de la carpeta versión 3 del mismo proyecto
+  si tiene un solo proceso (#1056).
 - **En una carpeta** (#671) la versión 3 son los mismos archivos, descomprimidos; el manifiesto de la
   carpeta no lleva `engine`, como en las versiones 1 y 2. El primer guardado versión 3 de una carpeta
   versión 1 mueve sus archivos a `processes/<slug>/` en el mismo commit de todo o nada que usa la
@@ -451,3 +455,28 @@ procesos distintos (el escritorio, la CLI, servidores MCP) se turnen; quien no c
 3 segundos rechaza con `E-ARCHIVO-OCUPADO` (no se escribe nada). Quien lo tiene lo toca cada 2
 segundos, así que un bloqueo sin tocar durante 10 segundos se borra como restos de un cierre
 inesperado; nadie borra un bloqueo cuyo token (un id aleatorio escrito dentro) no haya comprobado.
+
+### Varios programas escribiendo en una carpeta
+
+Quien escribe en una carpeta de proyecto (el guardado del escritorio, `patch_scenario`) tiene
+`lila-project.json.lock` en la carpeta, con las mismas reglas, desde que comprueba hasta que registra
+lo que escribió. El nombre no depende del manifiesto: una carpeta versión 1 que solo tiene un
+`model.bpmn` usa el mismo bloqueo, y también quien guarda un solo `.bpmn` de la carpeta. La carpeta
+de un proceso de un repositorio se escribe con el bloqueo del repositorio.
+
+- **Ningún archivo falta nunca.** Cada archivo anterior se conserva junto al nuevo como `*.prev-*`
+  (un enlace duro, o una copia donde el disco no los admite) y el nuevo se renombra encima. Solo se
+  aparta un archivo que el guardado quita. Los `*.prev-*` se borran cuando todo está en su sitio.
+- **Un bloqueo perdido.** A quien queda detenido más de 10 segundos (un equipo en reposo) otro puede
+  quitarle el bloqueo. Vuelve a leer su token antes de cada archivo: si ya no está, se detiene, borra
+  sus propios temporales y no deshace nada, porque deshacer podría borrar lo que guardó el otro. Si no
+  había reemplazado nada responde `E-ARCHIVO-OCUPADO`; si no, `E-GUARDADO-CORTADO`.
+- **Una carpeta escrita a medias**, por un bloqueo perdido o por un cierre inesperado, conserva sus
+  `*.prev-*`. La próxima vez que se abre, los problemas del proyecto dicen que un guardado se cortó y
+  los nombran. Nunca se borran por el usuario.
+- **Abrir durante un guardado.** Lo que se abre es un solo guardado, nunca los archivos de dos. Al
+  abrir se espera a que termine el guardado, o a que su bloqueo cuente como restos de un cierre, y la
+  carpeta se vuelve a leer si hubo un guardado mientras se leía. Si a los 11 segundos sigue en marcha,
+  los problemas del proyecto lo dicen.
+- `patch_scenario` se niega, como cambio en disco, cuando otro guardó uno de los archivos con los que
+  calculó su resultado antes de que él tuviera el bloqueo.

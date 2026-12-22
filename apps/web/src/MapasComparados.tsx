@@ -14,10 +14,9 @@ import NavigatedViewer from 'bpmn-js/lib/NavigatedViewer';
 import type Modeler from 'bpmn-js/lib/Modeler';
 import type Canvas from 'diagram-js/lib/core/Canvas';
 import type { BaseTimeUnit } from '@lila-modeler/engine/format';
-import lila from '@lila-modeler/engine/bpmn/lila.moddle.json';
 import { aplicarDeltas, applyOverlay, deltasDeEspera, type Corrida } from './BottleneckOverlay';
 import { useStrings } from './i18n';
-import { idSafe } from '@lila-modeler/engine/bpmn';
+import { idSafe, LILA_MODDLE } from '@lila-modeler/engine/bpmn';
 import { exigirIdsDibujables, idsNoDibujados } from './modelerXml';
 
 export interface MapasComparadosProps {
@@ -53,7 +52,7 @@ function Mapa({ xml, corrida, tareas, titulo, sub, deltasDe, tema }: {
     let visor: NavigatedViewer | null = null;
     setFallo(null);
     try {
-      visor = new NavigatedViewer({ container: contenedor, bpmnRenderer: colores(), moddleExtensions: { lila } });
+      visor = new NavigatedViewer({ container: contenedor, bpmnRenderer: colores(), moddleExtensions: LILA_MODDLE });
       idSafe(visor.get<object>('moddle'));
     } catch { setFallo(S.c5.comparar.sinMapa); return undefined; }
     void exigirIdsDibujables(xml).then(() => visor!.importXML(xml)).then(() => {

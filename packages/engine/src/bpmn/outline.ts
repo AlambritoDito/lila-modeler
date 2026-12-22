@@ -60,7 +60,7 @@
 import { BpmnModdle } from './moddle.js';
 import { z } from 'zod';
 
-import lila from './lila.moddle.json' with { type: 'json' };
+import { LILA_MODDLE } from './moddle-extensions.js';
 import { isNCName, marcarExportador } from './ids.js';
 import { autoLayout, labelFlows, layOutLanes, LayoutError, separateSubprocessPlanes, sortOutgoing, type Create, type El } from './layout.js';
 import { Diagram, everything, placeArtifacts } from './edit-layout.js';
@@ -1197,7 +1197,7 @@ interface Built {
 }
 
 function buildSemantic(graph: Graph, processId: string, C: CliMessages): Built {
-  const moddle = BpmnModdle({ lila });
+  const moddle = BpmnModdle(LILA_MODDLE);
   const create = (type: string, attrs: Record<string, unknown> = {}): El => moddle.create(type, attrs) as El;
 
   // Ids Lila generates must not clash with an id of the outline (a start, a step, a boundary event),
@@ -1515,7 +1515,7 @@ export async function outlineToBpmn(outline: unknown, options: OutlineToBpmnOpti
   const graph = toGraph(outline, C);
   const built = buildSemantic(graph, options.processId ?? 'Process_1', C);
 
-  const moddle = BpmnModdle({ lila });
+  const moddle = BpmnModdle(LILA_MODDLE);
   const { xml: semantic } = await moddle.toXML(built.definitions);
   let laidOut: string;
   try {
@@ -1635,7 +1635,7 @@ const definitionsOf = (el: El): string[] => ((el['eventDefinitions'] ?? []) as E
  */
 export async function bpmnToOutline(xml: string, options: BpmnToOutlineOptions = {}): Promise<OutlineReading> {
   const C = messages(options.locale ?? 'en').cli;
-  const moddle = BpmnModdle({ lila });
+  const moddle = BpmnModdle(LILA_MODDLE);
   const { rootElement } = await moddle.fromXML(xml);
   const roots = ((rootElement as El)['rootElements'] ?? []) as El[];
   const participant = roots

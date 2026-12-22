@@ -31,6 +31,7 @@ import {
   type ValidateBpmnReport,
 } from '../bpmn/index.js';
 import { drawMissingDiagram } from '../bpmn/edit.js';
+import { prefixesFirst } from '../bpmn/preserve.js';
 import { LayoutError } from '../bpmn/layout.js';
 import type { ProcessIR } from '../core/ir.js';
 import { toCsv } from '../csv.js';
@@ -92,6 +93,7 @@ import {
   type RepositoryElementTable,
   type ScenarioDocument,
 } from '../project/index.js';
+import { scrubbedMessages, scrubber, withPersonRule } from '../project/insights-persons.js';
 import {
   parseScenario,
   resolveExtends,
@@ -113,6 +115,7 @@ import {
   type TableId,
 } from '../scenario-sheets.js';
 import { MAX_UNCOMPRESSED } from '../xlsx-read.js';
+import { readBpmnFile } from './bpmn-file.js';
 import { localized } from './catalog.js';
 import {
   findLilaScenario,
@@ -221,45 +224,48 @@ export async function annotateLilaElement(request: AnnotateRequest): Promise<Ann
   if (shape !== undefined) throw new Error(shape.detail);
   const lila = await openLilaProcess(request.file, { process: request.process, locale });
   const xml = lila.process.model.xml;
-  const { elements, annotations } = await readElements(xml, locale);
-  if (!Object.hasOwn(elements, id)) throw new Error(T.unknownElement(id, lila.process.slug, lila.file));
-  // Write where the app reads (`annotation-holders.ts`): a pool's description is its process's,
-  // and a process inside a pool has its RACI and references on the pool.
-  const holder = documentationHolder({ id, ...elements[id]! });
-  /** The element as the app shows it: its own annotations, with the description of its holder. */
-  const view = (all: Readonly<Record<string, Annotations>>): Annotations => {
-    const { documentation: _own, ...rest } = Object.hasOwn(all, id) ? all[id]! : {};
-    const description = Object.hasOwn(all, holder) ? all[holder]!.documentation : undefined;
-    return { ...(description === undefined ? {} : { documentation: description }), ...rest };
-  };
-  const before = view(annotations);
+  // A prefix the file uses for another namespace is said before any other refusal (RM-06 § 2.2).
+  return prefixesFirst(xml, async () => {
+    const { elements, annotations } = await readElements(xml, locale);
+    if (!Object.hasOwn(elements, id)) throw new Error(T.unknownElement(id, lila.process.slug, lila.file));
+    // Write where the app reads (`annotation-holders.ts`): a pool's description is its process's,
+    // and a process inside a pool has its RACI and references on the pool.
+    const holder = documentationHolder({ id, ...elements[id]! });
+    /** The element as the app shows it: its own annotations, with the description of its holder. */
+    const view = (all: Readonly<Record<string, Annotations>>): Annotations => {
+      const { documentation: _own, ...rest } = Object.hasOwn(all, id) ? all[id]! : {};
+      const description = Object.hasOwn(all, holder) ? all[holder]!.documentation : undefined;
+      return { ...(description === undefined ? {} : { documentation: description }), ...rest };
+    };
+    const before = view(annotations);
 
-  let result;
-  try {
-    result = await annotateElements(xml, [{ elementId: id, documentation, responsibilities, refs, attributes }], { locale });
-  } catch (error) {
-    if (error instanceof AnnotationContentLossError) throw new Error(T.contentLoss(describeContentLoss(error.issues, messages(locale).cli)));
-    throw error;
-  }
-  const [refusal] = result.refusals;
-  if (refusal !== undefined) throw new Error(refusal.detail);
-  const next = result.xml;
-  const after = view(await readAnnotations(next));
-  const changed = result.changed.length > 0;
-  const dryRun = request.dryRun === true;
-  const written = changed && !dryRun ? await writeLilaProject(lila, withModelXml(lila.document, lila.process.slug, next), locale) : null;
-  return {
-    file: lila.file,
-    // The slug in the file as written (#613): a one-process version 2 archive is version 1 after it.
-    process: written === null ? lila.process.slug : lilaWritten(lila, written).slug,
-    elementId: id,
-    ...(holder === id ? {} : { documentationOn: holder }),
-    dryRun,
-    changed,
-    written: changed && !dryRun,
-    before,
-    after,
-  };
+    let result;
+    try {
+      result = await annotateElements(xml, [{ elementId: id, documentation, responsibilities, refs, attributes }], { locale });
+    } catch (error) {
+      if (error instanceof AnnotationContentLossError) throw new Error(T.contentLoss(describeContentLoss(error.issues, messages(locale).cli)));
+      throw error;
+    }
+    const [refusal] = result.refusals;
+    if (refusal !== undefined) throw new Error(refusal.detail);
+    const next = result.xml;
+    const after = view(await readAnnotations(next));
+    const changed = result.changed.length > 0;
+    const dryRun = request.dryRun === true;
+    const written = changed && !dryRun ? await writeLilaProject(lila, withModelXml(lila.document, lila.process.slug, next), locale) : null;
+    return {
+      file: lila.file,
+      // The slug in the file as written (#613): a one-process version 2 archive is version 1 after it.
+      process: written === null ? lila.process.slug : lilaWritten(lila, written).slug,
+      elementId: id,
+      ...(holder === id ? {} : { documentationOn: holder }),
+      dryRun,
+      changed,
+      written: changed && !dryRun,
+      before,
+      after,
+    };
+  }, locale);
 }
 
 /* ------------------------------------------------------------------ *
@@ -495,21 +501,25 @@ export type LilaObjectCard = Omit<ObjectCard, 'holders'> & {
 /** What the project could not read (scenarios, runs): a view may be missing what they hold. */
 type Problems = NonNullable<ProjectDocument['problems']>;
 
-async function openInsights(file: string, locale: Locale) {
+/** `problems` as the answer shows them: without `persons`, no reason quotes a person id (#1061). */
+async function openInsights(file: string, locale: Locale, persons: boolean | undefined) {
   assertLilaFile(file, locale);
   const project = await openLilaProject(file, { locale });
-  return { project, problems: project.document.problems ?? [] };
+  return { project, problems: scrubbedMessages(project.document.problems ?? [], project.document, persons, locale) };
 }
 
 async function processCardOf(request: LilaProcessCardRequest) {
   const locale = request.locale ?? 'en';
-  const { project, problems } = await openInsights(request.file, locale);
+  const { project, problems } = await openInsights(request.file, locale, request.persons);
   const C = messages(locale).cli;
   const slugs = project.processes.map((p) => p.process.slug).join(', ');
   if (request.process === undefined && project.processes.length > 1) throw new Error(C.lilaProcessRequired(project.file, slugs));
   const found = request.process === undefined ? project.processes[0] : project.processes.find((p) => p.process.slug === request.process);
   if (found === undefined) throw new Error(C.lilaUnknownProcess(project.file, request.process!, slugs));
-  const card = await processCard(project.document, found.process.id ?? found.process.slug);
+  let card = await processCard(project.document, found.process.id ?? found.process.slug);
+  if (card.unreadable !== undefined) {
+    card = withPersonRule({ ...card, unreadable: scrubber(project.document, request.persons, locale)(card.unreadable) }, project.document);
+  }
   return { card, file: project.file, problems };
 }
 
@@ -525,7 +535,7 @@ export async function lilaProcessCardWorkbook(request: LilaProcessCardRequest) {
 
 async function objectCardOf(request: LilaObjectCardRequest) {
   const locale = request.locale ?? 'en';
-  const { project, problems } = await openInsights(request.file, locale);
+  const { project, problems } = await openInsights(request.file, locale, request.persons);
   const { id, type } = request;
   const matches = (project.document.catalog ?? []).filter((o) => o.id === id && (type === undefined || o.type === type));
   try {
@@ -533,7 +543,9 @@ async function objectCardOf(request: LilaObjectCardRequest) {
     if (new Set(matches.map((o) => o.type)).size !== 1) getCatalogObject(project.document, { id, type });
     const found = matches[0]!.type;
     if (!OBJECT_CARD_TYPES.has(found)) throw new Error(agentToolMessages(locale).insightNoCard(found, [...OBJECT_CARD_TYPES].join(', ')));
-    const card = await objectCard(project.document, found, id, { locale });
+    const read = await objectCard(project.document, found, id, { locale });
+    const unreadable = scrubbedMessages(read.unreadable, project.document, request.persons, locale);
+    const card = withPersonRule({ ...read, unreadable }, project.document);
     return { card, file: project.file, problems };
   } catch (error) {
     throw localized(error, project.file, locale);
@@ -556,8 +568,10 @@ export async function lilaObjectCardWorkbook(request: LilaObjectCardRequest) {
 
 async function summaryOf(request: LilaSummaryRequest) {
   const locale = request.locale ?? 'en';
-  const { project, problems } = await openInsights(request.file, locale);
-  return { summary: await repositorySummary(project.document, { locale }), file: project.file, problems };
+  const { project, problems } = await openInsights(request.file, locale, request.persons);
+  const read = await repositorySummary(project.document, { locale });
+  const unreadable = scrubbedMessages(read.unreadable, project.document, request.persons, locale);
+  return { summary: withPersonRule({ ...read, unreadable }, project.document), file: project.file, problems };
 }
 
 export async function lilaRepositorySummary(request: LilaSummaryRequest): Promise<{ readonly summary: RepositorySummary; readonly problems: Problems }> {
@@ -849,12 +863,12 @@ export async function exportLilaCatalogSheet(request: {
 }
 
 /**
- * A catalog sheet named on the command line or by an agent: untrusted. Refused before it is read
+ * @internal A catalog or KPI sheet named on the command line or by an agent: untrusted. Refused before it is read
  * when it is missing, not a regular file, or larger than a workbook may expand to
  * (`MAX_UNCOMPRESSED`); then read with `readCatalogSheets`, its failures worded as the scenario
  * import words them.
  */
-function readCatalogSheetFile(file: string, locale: Locale): ReturnType<typeof readCatalogSheets> {
+export function readCatalogSheetFile(file: string, locale: Locale): ReturnType<typeof readCatalogSheets> {
   const T = agentToolMessages(locale);
   const path = absolute(file);
   let info: ReturnType<typeof statSync>;
@@ -975,13 +989,15 @@ export async function lilaElementTable(request: {
     throw new Error(messages(locale).cli.lilaUnknownProcess(project.file, request.process, slugs));
   }
   const table = await repositoryElementTable(project.document, request.process === undefined ? {} : { processes: [request.process] });
-  if (locale === 'en' || table.unreadable.length === 0) return { file: project.file, ...table };
+  // No `persons` option here: a reason never quotes a person id (#1061).
+  const clean = (list: typeof table.unreadable) => scrubbedMessages(list, project.document, false, locale);
+  if (locale === 'en' || table.unreadable.length === 0) return { file: project.file, ...table, unreadable: clean(table.unreadable) };
   // The table's messages are English (#821 has no locale): `raciView`, which words the same check,
   // gives them in the caller's language, reading only the unreadable processes again.
   const view = await raciView(project.document, { processes: table.unreadable.map((p) => p.slug), locale });
   const worded = new Map(view.unreadable.map((p) => [p.slug, p.message]));
   const unreadable = table.unreadable.map((p) => ({ ...p, message: worded.get(p.slug) ?? p.message }));
-  return { file: project.file, ...table, unreadable };
+  return { file: project.file, ...table, unreadable: clean(unreadable) };
 }
 
 /* ------------------------------------------------------------------ *
@@ -1064,7 +1080,7 @@ export async function withDiagram(
     const { xml: drawn, gap } = await drawMissingDiagram(xml, { processId, locale });
     if (drawn !== undefined) return { xml: drawn, laidOut: true };
     if (gap === undefined) return { xml, laidOut: false };
-    return { xml, laidOut: false, note: gap.kind === 'unreadable' ? T.diagramUnreadable(gap.detail) : T.diagramPartial(gap.missing) };
+    return { xml, laidOut: false, note: gap.kind === 'partial' ? T.diagramPartial(gap.missing) : gap.kind === 'prefix-in-use' ? T.diagramRefused(gap.detail) : T.diagramUnreadable(gap.detail) };
   } catch (error) {
     if (!(error instanceof LayoutError)) throw error;
     return { xml, laidOut: false, note: T.diagramLayoutFailed(error.message) };
@@ -1076,12 +1092,15 @@ export async function withDiagram(
  * with `<`, otherwise a path to a `.bpmn`, read as UTF-8 (`file` is then its absolute path). A
  * blank one is neither (#645).
  */
-export function readBpmnArgument(bpmn: string, locale: Locale): { readonly xml: string; readonly file?: string } {
+export function readBpmnArgument(
+  bpmn: string,
+  locale: Locale,
+): { readonly xml: string; readonly file?: string; readonly encodingWarning?: string } {
   if (bpmn.trim() === '') throw new Error(agentToolMessages(locale).bpmnEmpty());
   if (bpmn.trimStart().startsWith('<')) return { xml: bpmn };
   const source = absolute(bpmn);
   if (!existsSync(source) || lstatSync(source).isDirectory()) throw new Error(messages(locale).mcp.fileMissing(source));
-  return { xml: readFileSync(source, 'utf8'), file: source };
+  return { ...readBpmnFile(source, locale), file: source };
 }
 
 /** What `checkScenario` found: the scenario as far as it could be read, and its problems. */
@@ -1167,7 +1186,8 @@ export async function createLilaProject(request: CreateProjectRequest): Promise<
   const name = request.name.trim();
   if (name === '') throw new Error(T.createEmptyName());
 
-  let { xml } = readBpmnArgument(request.bpmn, locale);
+  const source = readBpmnArgument(request.bpmn, locale);
+  let { xml } = source;
   let report: ValidateBpmnReport;
   try {
     // #546: validated as the process its scenarios target, the one that will run.
@@ -1245,7 +1265,7 @@ export async function createLilaProject(request: CreateProjectRequest): Promise<
     processId: report.ir.id,
     laidOut,
     warnings: report.warnings.map(problemText),
-    notes: [...report.errors.map((problem) => T.unsimulatableNote(problemText(problem))), ...(drawing.note === undefined ? [] : [drawing.note])],
+    notes: [...(source.encodingWarning === undefined ? [] : [source.encodingWarning]), ...report.errors.map((problem) => T.unsimulatableNote(problemText(problem))), ...(drawing.note === undefined ? [] : [drawing.note])],
     scenarios: Object.keys(scenarios).sort().map((entry) => scenarioDiagnostics(root, entry, scenarios, report, locale)),
   };
 }

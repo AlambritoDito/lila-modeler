@@ -17,7 +17,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { BpmnModdle } from 'bpmn-moddle';
-import lila from '../src/bpmn/lila.moddle.json' with { type: 'json' };
+import { LILA_MODDLE } from '../src/bpmn/moddle-extensions.js';
 import { autoLayout, layOutLanes, type El } from '../src/bpmn/layout.js';
 import { decodeLilaArchive, encodeLila, processesOf, usageIndex, withProcesses, type ProjectDocument } from '../src/project/index.js';
 import { syntheticOrg, type SyntheticOrgSize } from '../test/fixtures/synthetic-org.js';
@@ -26,7 +26,7 @@ const is = (el: El, type: string): boolean => (el['$instanceOf'] as (t: string) 
 
 /** `xml` with a diagram: the flow from `autoLayout`, then the pool and its lanes from `layOutLanes`. */
 async function laidOut(xml: string): Promise<string> {
-  const moddle = BpmnModdle({ lila });
+  const moddle = BpmnModdle(LILA_MODDLE);
   const { rootElement } = await moddle.fromXML(await autoLayout(xml));
   const definitions = rootElement as unknown as El;
   const create = (type: string, attrs: Record<string, unknown> = {}): El => moddle.create(type, attrs) as unknown as El;
@@ -66,7 +66,7 @@ export interface ProcessCounts {
 
 /** The counts of one model: every flow node (nested ones too), participant and lane, and their shapes. */
 export async function processCounts(slug: string, xml: string): Promise<ProcessCounts> {
-  const { rootElement } = await BpmnModdle({ lila }).fromXML(xml);
+  const { rootElement } = await BpmnModdle(LILA_MODDLE).fromXML(xml);
   const definitions = rootElement as unknown as El;
   const flowNodes = new Set<El>();
   const pools = new Set<El>();

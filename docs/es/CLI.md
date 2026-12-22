@@ -505,7 +505,8 @@ y con las mismas reglas. Todos los subcomandos reciben el `.lila` como primer ar
 - `lila catalog create <proyecto.lila> --type role|unit|system|document|position|person|risk-scale|risk|control|kpi --name <nombre>` crea un
   objeto con un id generado (`<tipo>-` y 12 caracteres) y revisión 1. `--description texto`,
   `--attribute nombre=valor` (repetible, en orden), `--unit-ref id` (un rol o un puesto),
-  `--parent-ref id` (una unidad), `--owner-ref id` y `--url url` (un sistema o un documento),
+  `--parent-ref id` (una unidad), `--external`/`--no-external` (una unidad que está fuera de la
+  organización, y con ella todas las que cuelgan de ella), `--owner-ref id` y `--url url` (un sistema o un documento),
   `--role-ref id` (un puesto; repetible, en orden), `--head`/`--no-head` (un puesto),
   `--position-ref id` (una persona; repetible, en orden) y `--pool-link proceso=pool` (un rol;
   repetible; el pool es todo lo que sigue al primer `=`) fijan sus campos. Una persona (`person`)
@@ -529,7 +530,7 @@ y con las mismas reglas. Todos los subcomandos reciben el `.lila` como primer ar
   `""` quita un campo opcional (el `null` del MCP; en `create`, `""` se guarda tal cual, como lo
   guarda el MCP); `--attribute` reemplaza la lista entera y `--clear-attributes` la quita. Igual `--role-ref`,
   `--position-ref` y `--pool-link` con sus listas, que quitan `--clear-role-refs`,
-  `--clear-position-refs` y `--clear-pool-links`; `--no-head` quita `head`. Lo mismo con
+  `--clear-position-refs` y `--clear-pool-links`; `--no-head` quita `head` y `--no-external` quita `external`. Lo mismo con
   `--control-ref`/`--clear-control-refs`, `--evidence-ref`/`--clear-evidence-refs`, `--band`/`--clear-bands`
   y `--no-key`; las dos listas de niveles de una escala son obligatorias, así que quitarlas se
   rechaza. Una revisión distinta de la del objeto sale con `1` y
@@ -775,7 +776,8 @@ Todos aceptan `[--json] [--xlsx salida.xlsx [--force]] [--persons] [--locale en|
 imprimen texto. `--json` imprime la respuesta entera. `--xlsx` escribe el mismo libro que el motor de
 la app, de forma atómica: un archivo existente no se reemplaza sin `--force`, y el `.lila` nunca; con
 `--json`, la salida estándar solo lleva el JSON. Una cifra sin datos dice `sin datos` en el texto y
-no viene en el JSON. Los escenarios o corridas que no se pudieron leer son avisos por stderr.
+no viene en el JSON. Los escenarios o corridas que no se pudieron leer son avisos por stderr; sin
+`--persons` sus motivos no llevan el id de ninguna persona ni el texto que cita el analizador.
 
 **Personas.** Por defecto la salida (texto, JSON y libro) no lleva el nombre de ninguna persona: los
 titulares de un rol son sus posiciones y cuántas personas las ocupan, y una fila del resumen sobre
@@ -792,7 +794,7 @@ npx lila --lang es insights summary examples/pedido.lila
 ```
 Código de salida: `0`.
 
-## `kpi` (#965)
+## `kpi` (#965, #966)
 
 Cuánto vale cada KPI y si cumple su meta, y sus mediciones
 ([KPI_MEASUREMENTS.md](KPI_MEASUREMENTS.md)). Todo subcomando admite `--json` (lo que devuelve la
@@ -812,12 +814,28 @@ herramienta MCP), `--locale en|es` y `--persons`; sin esta última, los ids de p
   `--process` y `--element`; una fecha sin medición se rechaza (`not-found`). Para un proceso que ya
   no existe, `--process` admite el id que muestra la lista.
 
-`measure` y `unmeasure` no escriben nada si se rechazan o con `--dry-run`, y rechazan un archivo que
+- `lila kpi export <proyecto.lila> --out <archivo.xlsx|archivo.csv>` escribe todas las mediciones
+  como una hoja, `kpi-observation` (KPI_MEASUREMENTS.md § 8.1), con filas en blanco para rellenar
+  donde aún no hay medición. Un archivo existente exige `--force`; nunca se escribe sobre el propio
+  `.lila`. Las celdas que un libro no admite y los procesos que no se pudieron leer son advertencias,
+  y también cada KPI que queda fuera porque su archivo de mediciones no se pudo leer. La hoja lleva nombres, ids y `origin` tal como están guardados;
+  `--persons` solo afecta a lo que se imprime.
+- `lila kpi import <proyecto.lila> <hoja.xlsx|hoja.csv>` lee una hoja así (§ 8.2) y escribe las
+  filas aceptadas como un solo cambio. Imprime cada medición añadida o reemplazada, con todo valor
+  descartado, cada rechazo con su fila, columna y motivo, las columnas ignoradas, las advertencias y
+  los totales (las filas sin cambios solo se cuentan). Una fila con un valor distinto del guardado se
+  rechaza (`exists`) salvo con `--replace`, que vale para toda la importación. `--dry-run` no escribe
+  nada, y tampoco una hoja que no cambia nada. Sale con `1` si se rechaza alguna fila, aunque las
+  demás se escriban.
+
+`measure`, `unmeasure` e `import` no escriben nada con `--dry-run`, y rechazan un archivo que
 cambió desde que se leyó (`E-CAMBIO-EXTERNO`).
 
 ```bash
 lila kpi status hotel.lila --today 2026-12-22
 lila kpi measure hotel.lila kpi-h1ch3ck1nm1n --date 2026-12-31 --value 4.2 --origin "Bitácora de recepción"
+lila kpi export hotel.lila --out kpi.xlsx
+lila kpi import hotel.lila kpi.xlsx --dry-run
 ```
 
 ## `mcp`

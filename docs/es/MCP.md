@@ -175,11 +175,11 @@ mismo pipeline (`loadResolvedScenario`, `validateScenario`, `writeJsonAtomic`).
   `.lila`, sin escribir nada. Devuelve `{ file, formatVersion, objects }`.
 - **`get_catalog_object({ project, id, type?, locale? })`** (#672) — lee un objeto del catálogo, sin
   escribir nada. Devuelve `{ file, object }`.
-- **`create_catalog_object({ project, type, name, description?, attributes?, unitRef?, parentRef?, ownerRef?, url?, roleRefs?, head?, positionRefs?, poolLinks?, controlRefs?, kind?, method?, frequency?, key?, evidenceRefs?, unit?, target?, tolerance?, direction?, source?, metric?, scenario?, likelihoodLevels?, impactLevels?, bands?, dryRun?, locale? })`**
+- **`create_catalog_object({ project, type, name, description?, attributes?, unitRef?, parentRef?, external?, ownerRef?, url?, roleRefs?, head?, positionRefs?, poolLinks?, controlRefs?, kind?, method?, frequency?, key?, evidenceRefs?, unit?, target?, tolerance?, direction?, source?, metric?, scenario?, likelihoodLevels?, impactLevels?, bands?, dryRun?, locale? })`**
   (#672) — crea un rol, una unidad, un sistema, un documento, un puesto, una persona, una escala de
   riesgo, un riesgo, un control o un KPI. Devuelve `{ file, dryRun, changed,
   written, object, created, updated, deleted, processes, wouldUpgrade, note? }`.
-- **`update_catalog_object({ project, id, type?, baseRevision, name?, description?, attributes?, unitRef?, parentRef?, ownerRef?, url?, roleRefs?, head?, positionRefs?, poolLinks?, controlRefs?, kind?, method?, frequency?, key?, evidenceRefs?, unit?, target?, tolerance?, direction?, source?, metric?, scenario?, likelihoodLevels?, impactLevels?, bands?, dryRun?, locale? })`**
+- **`update_catalog_object({ project, id, type?, baseRevision, name?, description?, attributes?, unitRef?, parentRef?, external?, ownerRef?, url?, roleRefs?, head?, positionRefs?, poolLinks?, controlRefs?, kind?, method?, frequency?, key?, evidenceRefs?, unit?, target?, tolerance?, direction?, source?, metric?, scenario?, likelihoodLevels?, impactLevels?, bands?, dryRun?, locale? })`**
   (#672) — renombra un objeto o cambia sus campos. Devuelve lo mismo que `create_catalog_object`.
 - **`assess_risk({ project, id, baseRevision, scaleRef?, inherent?, residual?, assessedOn?, dryRun?, locale? })`**
   (#772) — fija o quita la evaluación de un riesgo. Devuelve lo mismo que `create_catalog_object`.
@@ -261,7 +261,7 @@ descubrir sus procesos, escenarios y corridas por los errores de otras tools.
 - **`get_project`** devuelve `{ file, name, formatVersion, processes, problems }`. `problems` lista
   las entradas que el archivo tiene pero no pudo usar (`{ file, message }`: un escenario o una
   corrida ilegible, un archivo fuera de la estructura); toda escritura las conserva byte a byte
-  (#725). `formatVersion` es 3 para
+  (#725). Un `message` no lleva el id de ninguna persona ni el texto del archivo que cita el analizador. `formatVersion` es 3 para
   un repositorio con catálogo ([formato de proyecto](PROJECT_FORMAT.md#versión-3-el-catálogo)), 2 para
   un repositorio de varios procesos y 1 si no. Cada proceso trae `slug` (lo que recibe `process`),
   `name`, `processId` (su `bpmn:process`), `modelRevision`, `elements` (nodos de flujo: tareas,
@@ -427,7 +427,7 @@ los objetos:
 
 - **`list_catalog`** y **`get_catalog_object`** leen los objetos enteros: `type`, `id`, `name`,
   `revision` y los campos que tengan (`description`, `attributes`, y `unitRef` y `poolLinks` en un
-  rol, `parentRef` en una unidad, `ownerRef` y `url` en un sistema o un documento, `unitRef`,
+  rol, `parentRef` y `external` en una unidad, `ownerRef` y `url` en un sistema o un documento, `unitRef`,
   `roleRefs` y `head` en un puesto, `positionRefs` en una persona, `likelihoodLevels`,
   `impactLevels` y `bands` en una escala de riesgo, `ownerRef`, `controlRefs` y la evaluación en un
   riesgo, `ownerRef`, `kind`, `method`, `frequency`, `key` y `evidenceRefs` en un control, `ownerRef`, `unit`, `target`, `tolerance`, `direction`, `frequency`, `source`, `metric` y `scenario` en un KPI). Una
@@ -871,7 +871,7 @@ proveedor del modelo del agente ([`docs/CATALOG_TYPES.md`](../CATALOG_TYPES.md) 
 
 Una respuesta que pasaría de 9 MB se rechaza (`lila insights … --json` la escribe entera). Los
 escenarios o corridas que el proyecto no pudo leer vienen en un segundo texto,
-`{ "problems": [...] }`.
+`{ "problems": [...] }`; sin `persons` sus mensajes no llevan el id de ninguna persona ni el texto que cita el analizador.
 
 ```json
 { "name": "get_process_card", "arguments": { "project": "hotel.lila", "process": "check-in" } }
@@ -904,12 +904,30 @@ personas se omiten salvo con `persons`. Todas admiten `locale`.
   (`E-MEDICION`, `exists`) salvo con `replace`.
 - **`delete_kpi_measurements({ project, kpi, measurements, dryRun?, persons?, locale? })`** — cada
   fila nombra `{ date, process?, element? }`; una que no existe se rechaza (`not-found`).
+- **`export_kpi_sheet({ project, format, saveTo, overwrite?, persons?, locale? })`** escribe todas
+  las mediciones como una hoja, `kpi-observation` ([KPI_MEASUREMENTS.md](KPI_MEASUREMENTS.md) § 8),
+  en `.xlsx` o `.csv`, con filas en blanco para rellenar. No sobrescribe un archivo salvo con
+  `overwrite`, y nunca el `.lila`. Devuelve `{ file, project, format, rows, report, unreadable,
+  leftOut }`: `report` tiene las celdas `lossy` y `tooLong`, y `leftOut` los KPI sin ninguna fila
+  porque su archivo de mediciones no se pudo leer, con el motivo. La hoja lleva nombres, ids y `origin` tal como están guardados.
+- **`import_kpi_sheet({ project, sheet, replace?, dryRun?, persons?, locale? })`** escribe las filas
+  aceptadas de una hoja así como un solo cambio. Llámala primero con `dryRun: true`. Devuelve
+  `{ file, sheet, format, replace, dryRun, changed, written, counts, added, replaced, refused,
+  ignoredColumns, warnings }`: `counts` tiene `added`, `replaced`, `unchanged`, `refused` y
+  `discarded`; cada elemento de `replaced` lleva el valor nuevo y, en `discarded`, todos los
+  guardados que reemplaza; cada elemento de `refused` lleva `row`, `column` (ausente en un `limit`), `reason` y `message` (un texto `exists` cita como
+  mucho cinco valores guardados y cuenta el resto). Un
+  valor distinto se rechaza (`exists`) salvo con `replace`; las filas rechazadas no detienen las
+  demás. No se escribe nada si nada cambia. Una respuesta por encima del límite de MCP se rechaza
+  entera; `lila kpi import` la imprime.
 
 ```json
 { "name": "get_kpi_status", "arguments": { "project": "hotel.lila", "today": "2026-12-22" } }
 { "name": "list_kpi_measurements", "arguments": { "project": "hotel.lila", "kpi": "kpi-h1ch3ck1nm1n" } }
 { "name": "delete_kpi_measurements", "arguments": { "project": "hotel.lila", "kpi": "kpi-h1ch3ck1nm1n", "measurements": [{ "date": "2026-12-31" }], "dryRun": true } }
 { "name": "record_kpi_measurements", "arguments": { "project": "hotel.lila", "kpi": "kpi-h1ch3ck1nm1n", "measurements": [{ "date": "2026-12-31", "value": 4.2 }], "dryRun": true } }
+{ "name": "export_kpi_sheet", "arguments": { "project": "hotel.lila", "format": "xlsx", "saveTo": "kpi.xlsx" } }
+{ "name": "import_kpi_sheet", "arguments": { "project": "hotel.lila", "sheet": "kpi.xlsx", "dryRun": true } }
 ```
 
 ## Herramientas de modelado para agentes
@@ -1147,7 +1165,7 @@ completo en un archivo, como `saveTo` (las tools responden con un resumen salvo 
 | `delete_scenario` | `lila scenario delete` | `dryRun` es `--dry-run`. |
 | `list_catalog` | `lila catalog list` | |
 | `get_catalog_object` | `lila catalog show` | |
-| `create_catalog_object` | `lila catalog create` | `unitRef`, `parentRef`, `ownerRef` son `--unit-ref`, `--parent-ref`, `--owner-ref`; `attributes` son `--attribute nombre=valor`; `roleRefs`, `positionRefs`, `poolLinks` son `--role-ref`, `--position-ref`, `--pool-link proceso=pool` repetidos; `head` es `--head`/`--no-head`; `controlRefs`, `evidenceRefs` son `--control-ref`, `--evidence-ref` repetidos; `key` es `--key`/`--no-key`; `unit`, `target`, `tolerance`, `direction`, `source`, `metric`, `scenario` son `--unit`, `--target`, `--tolerance`, `--direction`, `--source`, `--metric`, `--scenario` (un número negativo se escribe `--target=-1`); `likelihoodLevels`, `impactLevels`, `bands` son `--likelihood-level`, `--impact-level`, `--band desde=nombre` repetidos. |
+| `create_catalog_object` | `lila catalog create` | `unitRef`, `parentRef`, `ownerRef` son `--unit-ref`, `--parent-ref`, `--owner-ref`; `attributes` son `--attribute nombre=valor`; `roleRefs`, `positionRefs`, `poolLinks` son `--role-ref`, `--position-ref`, `--pool-link proceso=pool` repetidos; `head` es `--head`/`--no-head`; `controlRefs`, `evidenceRefs` son `--control-ref`, `--evidence-ref` repetidos; `key` es `--key`/`--no-key`; `external` es `--external`/`--no-external`; `unit`, `target`, `tolerance`, `direction`, `source`, `metric`, `scenario` son `--unit`, `--target`, `--tolerance`, `--direction`, `--source`, `--metric`, `--scenario` (un número negativo se escribe `--target=-1`); `likelihoodLevels`, `impactLevels`, `bands` son `--likelihood-level`, `--impact-level`, `--band desde=nombre` repetidos. |
 | `update_catalog_object` | `lila catalog update` | `baseRevision` es `--base-revision`; `null` es `""`, y `--clear-attributes`, `--clear-role-refs`, `--clear-position-refs`, `--clear-pool-links`, `--clear-control-refs`, `--clear-evidence-refs`, `--clear-bands` para las listas. |
 | `assess_risk` | `lila catalog assess` | `scaleRef` es `--scale`; `inherent` y `residual` son `--inherent P,I` y `--residual P,I`, sus `null` `--clear-inherent` y `--clear-residual`; `assessedOn` es `--assessed-on`. |
 | `get_risk_heatmap` | `lila risk heatmap` | `scale` es `--scale`, `basis` es `--basis`; `--csv` es solo de la CLI. |
@@ -1161,6 +1179,8 @@ completo en un archivo, como `saveTo` (las tools responden con un resumen salvo 
 | `list_kpi_measurements` | `lila kpi measurements` | La CLI las lista todas; `limit` es solo de MCP. |
 | `record_kpi_measurements` | `lila kpi measure` | Una fila por llamada; `process`, `replace`, `dryRun` son `--process`, `--replace`, `--dry-run`. |
 | `delete_kpi_measurements` | `lila kpi unmeasure` | `--date` repetido, un lugar por llamada. |
+| `export_kpi_sheet` | `lila kpi export` | `saveTo` es `--out`, `overwrite` es `--force`; la CLI toma el formato de la extensión. |
+| `import_kpi_sheet` | `lila kpi import` | `sheet` es un argumento posicional; `dryRun` es `--dry-run`; la CLI sale con `1` si se rechaza una fila. |
 | `find_usages` | `lila catalog usages` | |
 | `adopt_reference` | `lila catalog adopt` | `ref` es un argumento posicional. |
 | `export_catalog_sheet` | `lila catalog export` | `saveTo` es `--out`, `overwrite` es `--force`; la CLI toma el formato de la extensión. |
