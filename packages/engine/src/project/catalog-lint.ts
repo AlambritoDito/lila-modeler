@@ -141,8 +141,8 @@ export interface MeasurementCatalogWarning {
 
 export type CatalogWarning = ProcessCatalogWarning | ObjectCatalogWarning | AssessmentCatalogWarning | ExternalUnitCatalogWarning | PoolLinkCatalogWarning | KpiCatalogWarning | MeasurementCatalogWarning;
 
-/** The BPMN types `W-ACTIVIDAD-SIN-RESPONSABLE` looks at: tasks, sub-processes and call activities. */
-const ACTIVITY_TYPES: ReadonlySet<string> = new Set([
+/** @internal The BPMN types `W-ACTIVIDAD-SIN-RESPONSABLE` looks at: tasks, sub-processes and call activities. */
+export const ACTIVITY_TYPES: ReadonlySet<string> = new Set([
   'bpmn:Task',
   'bpmn:UserTask',
   'bpmn:ManualTask',

@@ -165,6 +165,12 @@ export function isUnknownParty(relation: string): boolean {
   return /^(supplier|customer):/.test(relation) && !/^(supplier|customer):(role|unit)$/.test(relation);
 }
 
+/** @internal Why a model could not be read, in the caller's language. */
+export function unreadableReason(error: unknown, locale: Locale = 'en'): string {
+  if (!(error instanceof AnnotationContentLossError)) return error instanceof Error ? error.message : String(error);
+  return agentToolMessages(locale).contentLoss(describeContentLoss(error.issues, messages(locale).cli));
+}
+
 /** Awaited between processes, so a caller with a page to draw can yield to it. */
 export type Pause = () => void | Promise<void>;
 
@@ -229,10 +235,7 @@ async function buildIndex(
       for (const id of new Set(processIds(process.model.xml))) declared.set(id, [...(declared.get(id) ?? []), process.slug]);
     } catch (error) {
       if (options.unreadable === undefined) throw error;
-      const message =
-        error instanceof AnnotationContentLossError
-          ? agentToolMessages(options.locale ?? 'en').contentLoss(describeContentLoss(error.issues, messages(options.locale ?? 'en').cli))
-          : error instanceof Error ? error.message : String(error);
+      const message = unreadableReason(error, options.locale);
       options.unreadable.push({ slug: process.slug, ...(process.id !== undefined ? { id: process.id } : {}), name: process.name, message });
     }
     await options.pause?.();

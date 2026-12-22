@@ -8,8 +8,9 @@ import { readableField } from './catalog.js';
 import type { CardEntry, CardReference, ObjectCard, ProcessCard } from './insights-cards.js';
 import type { RepositorySummary, SummaryReference, SummarySection } from './insights-summary.js';
 import { processesOf } from './repository.js';
+import type { ProcessSipoc, SipocDocument, SipocParty, SipocTask } from './sipoc.js';
 import type { ProjectDocument } from './types.js';
-import { catalogKey, isUnknownParty, REFERENCE_FIELDS } from './usage.js';
+import { catalogKey, expectedTypeOf, isUnknownParty, REFERENCE_FIELDS } from './usage.js';
 
 /**
  * Whether `id`, written where a `type` is expected, must not be printed. Without a `type` (a value
@@ -34,6 +35,9 @@ const BY_PREFIX = ruleFor(new Set(), new Set(), new Set());
  * app's) follows the rule with nothing to pass.
  */
 const RULES = new WeakMap<object, Hidden>();
+
+/** The document itself, for a result that quotes a reason of the reader (`scrubber`). */
+const SOURCES = new WeakMap<object, ProjectDocument>();
 
 /** @internal The rule of `document`, for an output that is not a card or a summary (KPIs, #965). */
 export function personRule(document: ProjectDocument): Hidden {
@@ -104,6 +108,7 @@ export function withoutPersonValues(document: ProjectDocument, locale: Locale): 
 /** @internal Remembers the rule of `document` for `derived`, which it returns. */
 export function withPersonRule<T extends object>(derived: T, document: ProjectDocument): T {
   RULES.set(derived, personRule(document));
+  SOURCES.set(derived, document);
   return derived;
 }
 
@@ -161,6 +166,42 @@ export function processCardWithoutPersons(card: ProcessCard, locale: Locale = 'e
     ...card,
     ...lists,
     calls: card.calls.map((c) => (c.target === undefined && hidden('process', c.calledElement) ? { ...c, calledElement: label } : c)),
+  };
+}
+
+/**
+ * The SIPOC table without the person ids of the rule (RM-06 § 8); a row that had one says `person`.
+ * A supplier or customer of an unknown type never resolves: no object has the type ''.
+ */
+export function processSipocWithoutPersons(sipoc: ProcessSipoc, locale: Locale = 'en'): ProcessSipoc {
+  // A copy has no document: what reads as a person's id still goes.
+  if (!('tables' in sipoc)) return { ...sipoc, unreadable: scrubber(SOURCES.get(sipoc) ?? ({} as ProjectDocument), false, locale)(sipoc.unreadable) };
+  const hidden = RULES.get(sipoc) ?? BY_PREFIX;
+  const label = agentToolMessages(locale).insightPersonHidden();
+  const party = (p: SipocParty): SipocParty => {
+    const known = expectedTypeOf({ kind: 'supplier', type: p.type }) !== undefined;
+    const type = !known && hidden('', p.type) ? label : p.type;
+    return !p.resolved && hidden(known ? p.type : '', p.id) ? { ...p, type, id: label, person: true } : { ...p, type };
+  };
+  const document = (d: SipocDocument): SipocDocument => ({
+    ...d,
+    ...(!d.resolved && hidden('document', d.id) ? { id: label, person: true as const } : {}),
+  });
+  // Element ids are written as they are, as the cards do; only what a call names is a reference.
+  const task = (t: SipocTask): SipocTask =>
+    t.calls !== undefined && 'calledElement' in t.calls && hidden('process', t.calls.calledElement)
+      ? { ...t, calls: { calledElement: label, person: true } }
+      : t;
+  return {
+    ...sipoc,
+    tables: sipoc.tables.map((table) => ({
+      ...table,
+      suppliers: table.suppliers.map(party),
+      inputs: table.inputs.map(document),
+      tasks: table.tasks.map(task),
+      outputs: table.outputs.map(document),
+      customers: table.customers.map(party),
+    })),
   };
 }
 
