@@ -372,6 +372,9 @@ ninguno de los dos lleva bytes con honestidad. La regla es la de [adjuntos](ATTA
   `recovery-source.json` junto a la copia, así que un proyecto restaurado vuelve a llevarlas y
   guardar en esa misma ruta es un guardado en el sitio. Si ese origen ya no está o ahora es otro
   proyecto, la restauración lo dice y el proyecto restaurado solo tiene el documento.
+  El registro también lista lo que la sesión sabía de los archivos de ese origen, así que una
+  restauración no borra ningún archivo añadido desde entonces, y trata un archivo cambiado o borrado
+  desde entonces como un cambio externo (#1002).
 - **La app web** las guarda en memoria para el archivo que abrió y las escribe en cada guardado a un
   archivo. La copia en `localStorage` que recupera la sesión tras recargar no puede tenerlas, así que
   al abrir un archivo así se muestra un aviso de que la recuperación automática no las incluirá.

@@ -41,6 +41,7 @@ import { parseMenuState } from './menuState.js';
 import { findBpmnArg, isBpmnPath, isLilaPath, openPathRequest, withLilaExtension } from './openPath.js';
 import {
   asProjectIOError,
+  diskState,
   isOwnSnapshot,
   isRecordableProject,
   occupiedSlugs,
@@ -826,7 +827,8 @@ function registerIpcHandlers(win: BrowserWindow): void {
     let record: RecoverySource | null = null;
     try {
       const { id } = readLilaPreserved(bytes);
-      record = { version: 1, project: projectHash(id), source: sources.get(id)?.path ?? null };
+      const source = sources.get(id)?.path ?? null;
+      record = { version: 1, project: projectHash(id), source, ...(source === null ? {} : { files: diskState(source) }) };
     } catch {
       // Not a readable `.lila`: the copy is written as before, with no record.
     }

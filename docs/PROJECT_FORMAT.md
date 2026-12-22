@@ -356,6 +356,8 @@ IPC boundary (`structuredClone`) and goes into the browser's `localStorage` mirr
   `recovery-source.json` beside the copy names, so a restored project carries them again and a save
   to that same path is in place. If that source is gone or is now another project, the restore says
   so and the restored project holds the document only.
+  The record also lists what the session knew about the files of that source, so a restore removes
+  no file added since, and reports a file changed or removed since as an external change (#1002).
 - **The web app** keeps them in memory for the file it opened and writes them on every save to a
   file. The `localStorage` copy that brings the session back after a reload cannot hold them, so
   opening such a file shows a warning that automatic recovery will not include them. After a reload

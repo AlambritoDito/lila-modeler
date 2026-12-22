@@ -8,8 +8,10 @@
  * in-memory codec, which the web app bundles); nothing in this subpath may be imported from there.
  */
 export {
+  adoptDiskState,
   assertNotAnotherProject,
   assertPathsUnchanged,
+  diskState,
   hasProjectModel,
   isOwnSnapshot,
   isRecordableProject,
@@ -21,10 +23,11 @@ export {
   ProjectIOError,
   readKeptEntry,
   readProjectFolder,
+  readQuietly,
   rememberSnapshot,
   writeProjectFolder,
 } from './projectIO.js';
-export type { FolderKept, KeptEntries, KeptEntry, ProjectFolderRead, ProjectFolderReply, WriteProjectFsImpl, WriteProjectOptions } from './projectIO.js';
+export type { DiskState, FolderKept, KeptEntries, KeptEntry, ProjectFolderRead, ProjectFolderReply, WriteProjectFsImpl, WriteProjectOptions } from './projectIO.js';
 export { asProjectIOError, readLilaFile, withLilaLock, writeLilaFile } from './lilaFile.js';
 export type { WriteLilaOptions } from './lilaFile.js';
 export { isLilaPath, isMiscasedModelFile, isSymlink } from './paths.js';
