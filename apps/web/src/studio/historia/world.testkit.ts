@@ -15,14 +15,22 @@ export const scenarioFile = (slug: string, name: string): string => `processes/$
 export const mapFile = (n: number): string => `maps/${n}.json`;
 export const role = (id: string | number): string => `catalog/role/${id}.json`;
 type Kind = 'd' | 's' | 'm' | 'c' | 'manifest';
-const kind = (f: string): Kind => (f === MANIFEST ? 'manifest' : f.startsWith('maps/') ? 'm' : f.startsWith('catalog/') ? 'c' : f.endsWith('.bpmn') ? 'd' : 's');
+const memo = <T>(make: (key: string) => T): ((key: string) => T) => {
+  const made = new Map<string, T>();
+  return (key) => { let v = made.get(key); if (v === undefined) made.set(key, (v = make(key))); return v; };
+};
+/** By the first letter of the path: it is asked very often. */
+const kind = (f: string): Kind => (f[0] === 'p' ? (f.endsWith('.bpmn') ? 'd' : 's') : f[0] === 'm' ? 'm' : f[0] === 'c' ? 'c' : 'manifest');
 const isCanvas = (f: string): boolean => kind(f) === 'd' || kind(f) === 'm';
-const slugOf = (f: string): string => f.split('/')[1]!;
+const slugOf = (f: string): string => f.slice(10, f.indexOf('/', 10)); // processes/<slug>/…
 const nameOf = (f: string): string => f.split('/')[3]!.slice(0, -5);
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the contents of the fake files are free JSON
 type Json = any;
 const read = (t: string | null): Json => (t === null ? null : JSON.parse(t));
 const str = JSON.stringify;
+/** A content only looked at: parsed once. */
+const peek = memo((t): Json => JSON.parse(t));
+const withoutIds = memo((t) => str({ ...JSON.parse(t), ids: 0 }));
 
 export interface Canvas { readonly id: number; readonly file: string; c: string; st: { before: number[]; after: number[] }[]; i: number; lossy?: boolean }
 interface Run { id: number; slug: string; scen: string; mrev: number; srev: number; of: string }
@@ -58,6 +66,7 @@ export class World {
 
   // ---- the oracle's own memory -------------------------------------------------------------------
   private truth = new Map<string, string>();
+  private lastSeen = new Map<string, { v: number; c: string | null }>();
   private high = new Map<string, number>();
   private deleted = new Set<string>();
   private idSeen = new Map<string, string>();
@@ -102,14 +111,18 @@ export class World {
     const again = f && (f.c !== null || !this.o.restartsNames) ? f.rev : 0;
     this.files.set(path, { c, rev: c === null ? f!.rev : again + 1 });
   }
-  paths(k: Kind): string[] { return [...this.files].filter(([p, f]) => f.c !== null && kind(p) === k).map(([p]) => p); }
-  slugs(): string[] { return read(this.content(MANIFEST)).order; }
+  paths(k: Kind): string[] {
+    const found: string[] = [];
+    for (const [p, f] of this.files) if (f.c !== null && kind(p) === k) found.push(p);
+    return found;
+  }
+  slugs(): string[] { return [...peek(this.content(MANIFEST)!).order]; }
   scenarios(slug: string): string[] { return this.paths('s').filter((p) => slugOf(p) === slug).sort(); }
   private give(slug: string): void { if (!this.ids.has(slug)) this.ids.set(slug, `id-${slug}-${(this.idn += 1)}`); }
   private toV3(): void { this.v3 = true; for (const s of this.slugs()) this.give(s); }
   private heirsOf(path: string): string[] {
     if (kind(path) !== 's') return [];
-    return this.paths('s').filter((p) => slugOf(p) === slugOf(path) && read(this.files.get(p)!.c).base === nameOf(path));
+    return this.paths('s').filter((p) => slugOf(p) === slugOf(path) && peek(this.files.get(p)!.c!).base === nameOf(path));
   }
   /** `nextScenarioRevisions`: what the app does when it writes a scenario. */
   private raiseHeirs(path: string): void {
@@ -149,7 +162,8 @@ export class World {
       write: (p, text) => {
         if (this.fail.write) { this.fail.write = false; this.expectFailed = true; throw new Error('the write threw'); }
         const f = this.files.get(p);
-        this.files.set(p, { c: text, rev: f?.rev ?? 0 });
+        // A file that was removed and returns is new to the app: without the history it starts at 1.
+        this.files.set(p, { c: text, rev: f && f.c !== null ? f.rev : text === null ? f!.rev : 1 });
         if (p === MANIFEST) { this.ids = new Map(read(text).ids); if (this.v3) this.toV3(); }
       },
       revision: (p) => { this.listen(); const f = this.files.get(p); return f && f.c !== null ? f.rev : null; },
@@ -187,6 +201,7 @@ export class World {
     if (!this.fail.listening) return;
     this.fail.listening = false;
     this.expectFailed = true;
+    this.lastSeen.clear();
     this.truth.clear(); // nothing is kept after it: what a version was before is not held to any more
     throw new Error('the listener threw');
   }
@@ -512,15 +527,18 @@ export class World {
     this.hand('redo', [{ on: 'canvas', modeler: canvas.id }], before, []);
   }
   /** The project as saved. The ids version 3 gives are not content. */
-  private allText(): string { return str([...this.snapshot()].filter(([, c]) => c !== null).map(([p, c]) => [p, p === MANIFEST ? str({ ...read(c), ids: 0 }) : c]).sort(([a], [b]) => (a! < b! ? -1 : 1))); }
+  private allText(): string { return str([...this.snapshot()].filter(([, c]) => c !== null).map(([p, c]) => [p, p === MANIFEST ? withoutIds(c!) : c]).sort(([a], [b]) => (a! < b! ? -1 : 1))); }
   private runIds(): string { return str(this.runs.map((r) => r.id).sort()); }
   /** `dirty` of App.tsx: revisions of diagrams and scenarios, runs; the text of catalog and maps; and what only
    *  Studio can change. It is the app's, not the history's. */
   private token(): string {
-    const m = read(this.content(MANIFEST));
+    const m = peek(this.content(MANIFEST)!);
     const one = m.order.length === 1;
-    return str([m.order.map((s: string) => [...(one ? [] : [s, m.names[s]]), this.rev(diagram(s)), this.scenarios(s).filter((p) => this.rev(p) > 1).map((p) => [p, this.rev(p)]), this.runs.filter((r) => r.slug === s).map((r) => r.id)]),
-      this.o.dirtyWithoutStudio ? null : [m.title, m.order, m.names, m.order.map((s: string) => this.scenarios(s))],
+    const bySlug = new Map<string, string[]>(m.order.map((s: string) => [s, []]));
+    for (const p of this.paths('s')) bySlug.get(slugOf(p))?.push(p);
+    for (const list of bySlug.values()) list.sort();
+    return str([m.order.map((s: string) => [...(one ? [] : [s, m.names[s]]), this.rev(diagram(s)), bySlug.get(s)!.filter((p) => this.rev(p) > 1).map((p) => [p, this.rev(p)]), this.runs.filter((r) => r.slug === s).map((r) => r.id)]),
+      this.o.dirtyWithoutStudio ? null : [m.title, m.order, m.names, [...bySlug.values()]],
       [...this.paths('c'), ...this.paths('m')].sort().map((p) => [p, this.rev(p), this.content(p)])]);
   }
   private position(): number { return this.history.back.at(-1)?.id ?? 0; }
@@ -557,7 +575,7 @@ export class World {
     for (const [p, f] of copy.files) this.files.set(p, f);
     Object.assign(this, { runs: copy.runs, v3: copy.v3, ids: copy.ids, slot: null, today: new Map() });
     this.canvases.clear();
-    this.truth.clear(); this.high.clear(); this.deleted.clear(); this.idSeen.clear(); this.waiting.clear(); this.known.clear();
+    this.truth.clear(); this.lastSeen.clear(); this.high.clear(); this.deleted.clear(); this.idSeen.clear(); this.waiting.clear(); this.known.clear();
     this.savedToken = this.token();
     this.savedAt = 0;
     this.screen = { d: diagram(this.slugs()[0]!), m: null };
@@ -649,8 +667,12 @@ export class World {
     if (this.visited) {
       for (const [path] of this.files) {
         const c = this.content(path);
-        const key = `${path}@${history.version(path)}`;
-        const value = c === null ? 'null' : path === MANIFEST ? str({ ...read(c), ids: 0 }) : c;
+        const version = history.version(path);
+        const last = this.lastSeen.get(path);
+        if (last && last.v === version && last.c === c) continue;
+        this.lastSeen.set(path, { v: version, c });
+        const key = `${path}@${version}`;
+        const value = c === null ? 'null' : path === MANIFEST ? withoutIds(c) : c;
         const has = this.truth.get(key);
         if (has === undefined) this.truth.set(key, value); else assert.equal(value, has, `one version, two contents: ${path}`);
         const id = isCanvas(path) ? history.current(path) : undefined;
@@ -699,7 +721,8 @@ export class World {
       }
     }
     const processes = new Set(this.slugs().map((s) => this.ids.get(s)));
-    for (const p of this.paths('c')) { const to = read(this.content(p)).link; assert.ok(to === null || processes.has(to), 'a link to a process that is not there'); }
+    
+    for (const p of this.paths('c')) { const to = peek(this.content(p)!).link; assert.ok(to === null || processes.has(to), 'a link to a process that is not there'); }
     // In Studio the one that waited at this version is shown, not another one imported.
     if (this.studio) {
       for (const [path] of this.files) {

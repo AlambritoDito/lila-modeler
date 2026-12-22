@@ -549,6 +549,8 @@ export class History {
         this.waiting.set(entry.id, runs.set(p.file, taken.map((r) => this.texts.hold(r))));
       }
       const heirs = this.heirs(p.file);
+      // What it has now, saved or raised since the history last saw it: none ever goes back.
+      for (const file of [p.file, ...heirs]) this.note(file);
       try { this.port.write(p.file, text); }
       catch (error) { if (taken.length) this.port.putRuns(p.file, taken); throw error; }
       this.setVersion(p.file, goal);

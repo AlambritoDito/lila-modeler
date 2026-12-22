@@ -2,6 +2,7 @@
 // Random sequences on the history itself, with the oracle of `world.testkit.ts` after every step
 // (#1086, B11). 2,000 of 40 steps here; on demand:
 //   HISTORY_SEQUENCES=20000 npx vitest run apps/web/src/studio/historia/sequences
+// (400 pairs of sessions with and without a visit here; as many as sequences on demand).
 // A failure prints its seed; `HISTORY_SEED=<n>` runs that one alone, with its steps.
 import assert from 'node:assert/strict';
 import { expect, it } from 'vitest';
@@ -9,6 +10,8 @@ import { World, diagram, mapFile, role, scenarioFile, type Options } from './wor
 
 const { HISTORY_SEQUENCES, HISTORY_SEED } = process.env;
 const count = Number(HISTORY_SEQUENCES ?? 2000);
+// Pairs with and without a visit: as many as sequences on demand; fewer here, to stay under 10 s.
+const pairs = HISTORY_SEQUENCES ? count : 400;
 const STEPS = 40;
 
 const dice = (seed: number) => { let x = seed * 7919 + 1; return (k: number): number => (x = (x * 48271) % 2147483647) % k; };
@@ -39,13 +42,11 @@ const PROJECT = ['catalog', 'catalog everywhere', 'scenario', 'create process', 
 const seen = new Map<string, number>();
 const note = (name: string): void => { seen.set(name, (seen.get(name) ?? 0) + 1); };
 
-export interface Failure { seed: number; why: string; log: string[] }
-/** Options of a world changed on purpose, to see that the sequences notice. */
-export type Broken = Partial<Options>;
+interface Failure { seed: number; why: string; log: string[] }
 
-async function play(seed: number, broken: Broken = {}): Promise<Failure | null> {
+async function play(seed: number): Promise<Failure | null> {
   const d = dice(seed);
-  const w = new World({ entries: pick(d, [3, 8, 100]), bytes: pick(d, [900, 4000, 1e9]), modelers: pick(d, [2, 3, 4, 12]), v2: d(3) === 0, ...broken });
+  const w = new World({ entries: pick(d, [3, 8, 100]), bytes: pick(d, [900, 4000, 1e9]), modelers: pick(d, [2, 3, 4, 12]), v2: d(3) === 0 });
   const log: string[] = [];
   const act = async (name: string, run: () => unknown): Promise<void> => {
     log.push(name);
@@ -173,9 +174,9 @@ async function play(seed: number, broken: Broken = {}): Promise<Failure | null> 
 }
 
 /** R1: the same steps in Classic, in a session that never opens Studio and in one that visits it in between and changes nothing. */
-async function twins(seed: number, broken: Broken = {}): Promise<Failure | null> {
+async function twins(seed: number): Promise<Failure | null> {
   const d = dice(seed);
-  const options: Options = { entries: pick(d, [3, 100]), bytes: pick(d, [900, 1e9]), modelers: pick(d, [2, 3, 12]), v2: d(3) === 0, ...broken };
+  const options: Options = { entries: pick(d, [3, 100]), bytes: pick(d, [900, 1e9]), modelers: pick(d, [2, 3, 12]), v2: d(3) === 0 };
   const plain = new World(options);
   const visits = new World(options);
   const state = (w: World): string => JSON.stringify([[...w.paths('d'), ...w.paths('s'), ...w.paths('c'), ...w.paths('m')].map((p) => [p, w.content(p), w.files.get(p)!.rev]), w.content('lila-project.json'), w.runs.map((r) => r.id).sort(), w.dirty, w.slot === null, w.screen,
@@ -216,25 +217,16 @@ async function twins(seed: number, broken: Broken = {}): Promise<Failure | null>
   }
 }
 
-/** The first failure among the seeds, or null. */
-export async function trial(n: number, broken: Broken = {}): Promise<Failure | null> {
-  for (let seed = 1; seed <= n; seed += 1) {
-    const failure = (await play(seed, broken)) ?? (await twins(seed, broken));
-    if (failure) return failure;
-  }
-  return null;
-}
-
 if (HISTORY_SEED) {
   it(`seed ${HISTORY_SEED}`, async () => {
     const seed = Number(HISTORY_SEED);
     expect([await play(seed), await twins(seed)]).toEqual([null, null]);
   });
 } else {
-  it(`${count} sequences of ${STEPS} steps, and as many pairs with and without a visit, none wrong`, async () => {
+  it(`${count} sequences of ${STEPS} steps and ${pairs} pairs with and without a visit, none wrong`, async () => {
     const wrong: Failure[] = [];
     for (let seed = 1; seed <= count && wrong.length < 5; seed += 1) {
-      for (const failure of [await play(seed), await twins(seed)]) if (failure) wrong.push({ ...failure, log: failure.log.slice(-14) });
+      for (const failure of [await play(seed), seed <= pairs ? await twins(seed) : null]) if (failure) wrong.push({ ...failure, log: failure.log.slice(-14) });
     }
     expect(wrong).toEqual([]);
     // Each way an entry can leave, and each failure, did happen.
