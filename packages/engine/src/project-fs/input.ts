@@ -31,7 +31,7 @@ import {
   type ProjectDocument,
   type ScenarioDocument,
 } from '../project/index.js';
-import { parseProjectJson } from '../project/json-bounds.js';
+import { localizedReason, parseProjectJson } from '../project/json-bounds.js';
 import { readLilaBytes, writeLilaFile } from './lilaFile.js';
 import { isLilaPath } from './paths.js';
 import { ProjectIOError, readProjectFolder } from './projectIO.js';
@@ -142,7 +142,7 @@ export function unreadableLila(error: unknown, path: string, locale: Locale): un
   const [code, why] =
     error.reason === 'inflated'
       ? ['E-LIMITE-ARCHIVO', C.lilaInflated()]
-      : [error.code, error.damagedEntry === undefined ? error.message : C.lilaChecksum(JSON.stringify(error.damagedEntry))];
+      : [error.code, error.damagedEntry === undefined ? localizedReason(error.message, locale) : C.lilaChecksum(JSON.stringify(error.damagedEntry))];
   return new Error(C.lilaUnreadable(path, `${code}: ${why}`));
 }
 

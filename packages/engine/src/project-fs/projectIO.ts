@@ -82,7 +82,7 @@ import type { CatalogObject, UnloadedCatalogFile, LilaPreserved, MapDocument, Me
 import type { ProjectDocument, ProjectProblem, ScenarioDocument, StoredRun } from '../project/index.js';
 import { assertNotSkipped, assertSafeEntryName, excludedMeasurementEntry } from '../project/lila.js';
 import { decodeBpmnBytes, type DecodedBpmn } from '../bpmn/decode.js';
-import { JsonBoundsError, parseProjectJson } from '../project/json-bounds.js';
+import { JsonBoundsError, localizedReason, parseProjectJson } from '../project/json-bounds.js';
 import { isLilaPath, isMiscasedModelFile, isSymlink } from './paths.js';
 
 const MODEL_FILE = 'model.bpmn';
@@ -913,7 +913,7 @@ async function readRepositoryManifestOf(dir: string): Promise<Record<string, unk
     parsed = parseProjectJson(await readFile(target, 'utf8'));
   } catch (error) {
     // Not rebuilt like a broken one: a save would write over what it holds (#1080).
-    if (error instanceof JsonBoundsError) throw new ProjectIOError('E-MANIFEST', `"${MANIFEST_FILE}": ${error.message}`);
+    if (error instanceof JsonBoundsError) throw new ProjectIOError('E-MANIFEST', `"${MANIFEST_FILE}": ${localizedReason(error.message, 'es')}`);
     return null;
   }
   if (!isPlainObject(parsed) || typeof parsed.version !== 'number' || parsed.version === 1) return null;
@@ -1753,6 +1753,10 @@ async function assertFolderNotOccupied(dir: string, documentId: string): Promise
     const parsed = parseProjectJson(raw);
     if (isPlainObject(parsed) && typeof parsed.id === 'string') manifestId = parsed.id;
   } catch (error) {
+    // Another project's, for all that can be told: never written over (#1080).
+    if (error instanceof JsonBoundsError) {
+      throw new ProjectIOError('E-CARPETA-OCUPADA', `La carpeta ya contiene "${MANIFEST_FILE}": ${localizedReason(error.message, 'es')}`);
+    }
     if (!isNotFound(error)) {
       // Manifiesto ilegible (no JSON, permisos, etc.): no se puede determinar el dueño: se sigue
       // como si no existiera en vez de bloquear con un falso positivo.

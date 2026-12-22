@@ -11,12 +11,20 @@ import type { Locale } from '../messages/index.js';
 export const JSON_SMALL = 1_000_000;
 /** Arrays and objects inside one another. Real files stay under ten; unknown fields have room. */
 export const JSON_DEPTH = 100;
-/** Arrays, objects and commas: at least the number of values of the text. */
+/**
+ * Arrays, objects and commas (at least the number of values of the text) that any text may hold.
+ * A longer one may hold one per `JSON_CHARS_PER_VALUE` characters: there is no limit on the size of
+ * a model, so none on a run of it. What separates a hostile text from a real one is density: `{},`
+ * is 1.5 characters a value; a run Lila writes, some 28 (14 minified); its densest file, a
+ * measurement file, some 10.
+ */
 export const JSON_VALUES = 2_000_000;
+export const JSON_CHARS_PER_VALUE = 8;
 
 /** Which bound a long `text` is over, or `null`. One pass that skips strings, stopping at the bound. */
 function excess(text: string): 'depth' | 'values' | null {
   if (text.length <= JSON_SMALL) return null;
+  const most = Math.max(JSON_VALUES, text.length / JSON_CHARS_PER_VALUE);
   let depth = 0;
   let values = 0;
   for (let at = 0; at < text.length; at++) {
@@ -32,9 +40,9 @@ function excess(text: string): 'depth' | 'values' | null {
       }
     } else if (code === 91 || code === 123) {
       if (++depth > JSON_DEPTH) return 'depth';
-      if (++values > JSON_VALUES) return 'values';
+      if (++values > most) return 'values';
     } else if (code === 93 || code === 125) depth--;
-    else if (code === 44 && ++values > JSON_VALUES) return 'values';
+    else if (code === 44 && ++values > most) return 'values';
   }
   return null;
 }
@@ -42,7 +50,7 @@ function excess(text: string): 'depth' | 'values' | null {
 /** The reason of each bound, as `problems` holds it: in English, naming no content of the file. */
 const reasons = (locale: Locale): { readonly depth: string; readonly values: string } => ({
   depth: agentToolMessages(locale).jsonTooDeep(JSON_DEPTH),
-  values: agentToolMessages(locale).jsonTooManyValues(JSON_VALUES),
+  values: agentToolMessages(locale).jsonTooManyValues(),
 });
 
 /** `JSON.parse` for a file of a project: a text over a bound is refused before it is parsed. */
@@ -54,12 +62,11 @@ export function parseProjectJson(text: string): unknown {
 
 export class JsonBoundsError extends Error {}
 
-/** A reason of `problems` in `locale`, when it is one of the bounds above; any other stays. */
+/** `message` with the reason of a bound, if it holds one, in `locale`; any other stays. */
 export function localizedReason(message: string, locale: Locale): string {
   if (locale === 'en') return message;
   const english = reasons('en');
-  const bound = (['depth', 'values'] as const).find((key) => message.startsWith(english[key]));
+  const bound = (['depth', 'values'] as const).find((key) => message.includes(english[key]));
   if (bound === undefined) return message;
-  const rest = message.slice(english[bound].length);
-  return `${reasons(locale)[bound]}${rest === ' Not loaded; kept as is.' ? ` ${agentToolMessages(locale).jsonNotLoaded()}` : rest}`;
+  return message.replace(english[bound], reasons(locale)[bound]).replace(' Not loaded; kept as is.', ` ${agentToolMessages(locale).jsonNotLoaded()}`);
 }
