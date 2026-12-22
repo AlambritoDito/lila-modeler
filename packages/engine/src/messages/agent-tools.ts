@@ -269,6 +269,7 @@ export interface AgentToolMessages {
   measurementSheet: (why: 'none' | 'missing' | 'repeated', column: string) => string;
   measurementCellType: (column: string, cause: 'formula' | 'shown' | 'number' | 'date') => string;
   measurementDuplicateRow: (row: number) => string;
+  measurementAlike: () => string;
   catalogUpgradeNote: () => string;
   // `lila catalog` (#673)
   catalogListHeader: (file: string, count: number, version: number) => string;
@@ -892,7 +893,7 @@ const en: AgentToolMessages = {
   measurementElementUnchecked: (element, process) => `the element ${element} of process ${process} was not checked against its diagram.`,
   measurementSheet: (why, column) =>
     why === 'none'
-      ? 'the workbook has no visible sheet named "kpi-observation", nor a single visible sheet to read instead.'
+      ? 'there is no sheet to read: a sheet named "kpi-observation" must be visible and the only one of that name; without a sheet of that name, the workbook must have exactly one visible sheet.'
       : `the sheet has ${why === 'missing' ? 'no' : 'more than one'} "${column}" column.`,
   measurementCellType: (column, cause) =>
     `"${column}" ${
@@ -904,6 +905,7 @@ const en: AgentToolMessages = {
       }[cause]
     }`,
   measurementDuplicateRow: (row) => `it is for the same KPI, place and date as row ${row}; neither is written.`,
+  measurementAlike: () => '"element" is not valid: a sheet writes two stored elements the same way, and only a row equal to a stored value of one of them says which is meant.',
   catalogUnreadableMeasurements: (key, file) =>
     `the measurements of ${key} (${file}) could not be read and are kept as they are; fix or remove that file by hand before deleting the KPI. Nothing was deleted.`,
   catalogUpgradeNote: () =>
@@ -1401,7 +1403,7 @@ const es: AgentToolMessages = {
   measurementElementUnchecked: (element, process) => `el elemento ${element} del proceso ${process} no se comprobó contra su diagrama.`,
   measurementSheet: (why, column) =>
     why === 'none'
-      ? 'el libro no tiene una hoja visible llamada "kpi-observation", ni una sola hoja visible que leer en su lugar.'
+      ? 'no hay hoja que leer: una hoja llamada "kpi-observation" debe estar visible y ser la única con ese nombre; sin una hoja con ese nombre, el libro debe tener exactamente una hoja visible.'
       : `la hoja ${why === 'missing' ? 'no tiene la' : 'tiene más de una'} columna "${column}".`,
   measurementCellType: (column, cause) =>
     `"${column}" ${
@@ -1413,6 +1415,7 @@ const es: AgentToolMessages = {
       }[cause]
     }`,
   measurementDuplicateRow: (row) => `es del mismo KPI, lugar y fecha que la fila ${row}; no se escribe ninguna.`,
+  measurementAlike: () => '"element" no es válido: una hoja escribe igual dos elementos guardados, y solo una fila igual a un valor guardado de uno de ellos dice cuál es.',
   catalogUnreadableMeasurements: (key, file) =>
     `las mediciones de ${key} (${file}) no se pudieron leer y se conservan tal cual; corrige o quita ese archivo a mano antes de borrar el KPI. No se borró nada.`,
   catalogUpgradeNote: () =>
