@@ -114,6 +114,13 @@ export async function readLilaBytes(file: string): Promise<Uint8Array> {
 export function asProjectIOError(error: unknown): never {
   if (error instanceof ProjectFormatError) {
     const { code, message } = CODES[error.code];
+    if (error.damagedEntry !== undefined) {
+      throw new ProjectIOError(
+        code,
+        `El archivo .lila está dañado: la entrada ${JSON.stringify(error.damagedEntry)} no coincide con su suma de verificación (CRC-32). No se modificó. Abre una copia de seguridad o de recuperación, o pide el archivo de nuevo.`,
+        error.damagedEntry,
+      );
+    }
     if (error.file !== undefined) throw new ProjectIOError(code, excludedMeasurements(error.file));
     // An entry-path refusal names the entry and the reason (#725), a name clash the two names
     // (RM-04 § 9.1): the fixed text alone would not.

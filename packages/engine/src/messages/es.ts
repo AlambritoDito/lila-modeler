@@ -109,7 +109,8 @@ const ES_USAGE = `Uso: lila validate <archivo.bpmn|proyecto.lila> [--process slu
                          [--band desde=nombre ...|--clear-bands]
                          [--pool-link process=pool ...|--clear-pool-links] [--dry-run] [--json]
      lila catalog delete <proyecto.lila> <id> [--type tipo] [--base-revision n]
-                         [--replace-with id|--remove-references] [--dry-run] [--json]
+                         [--replace-with id|--remove-references] [--delete-measurements]
+                           [--dry-run] [--json]
      lila catalog usages <proyecto.lila> [<id>] [--type tipo] [--json]
      lila catalog adopt <proyecto.lila> <ref> --type tipo [--name nombre] [--dry-run] [--json]
      lila catalog assess <proyecto.lila> <id del riesgo> --base-revision n [--type risk] [--scale id]
@@ -129,6 +130,15 @@ const ES_USAGE = `Uso: lila validate <archivo.bpmn|proyecto.lila> [--process slu
      lila insights summary <proyecto.lila>
                         (todo subcomando de lila insights acepta además [--json]
                         [--xlsx salida.xlsx [--force]] [--persons] [--locale en|es])
+     lila kpi status <proyecto.lila> [--process slug] [--today YYYY-MM-DD]
+     lila kpi measurements <proyecto.lila> <kpi id>
+     lila kpi measure <proyecto.lila> <kpi id> --date YYYY-MM-DD --value n [--process slug
+                        [--element id]] [--unit text] [--source manual|observed] [--origin text]
+                        [--replace] [--dry-run]
+     lila kpi unmeasure <proyecto.lila> <kpi id> --date YYYY-MM-DD ... [--process slug
+                        [--element id]] [--dry-run]
+                        (todo subcomando de lila kpi acepta además [--json] [--persons] [--locale en|es];
+                        un valor negativo se escribe --value=-5)
      lila mcp
 
 Comandos:
@@ -385,6 +395,9 @@ export const es: Catalog = {
     'W-MEDICION-CONFLICTO': (file, count, date) => `${file}: ${count} valores distintos para ${date}; no se usa ninguno hasta que se elija uno.`,
     'W-MEDICION-AMBITO': (file, count, process, element) =>
       `${file}: ${count} mediciones son de ${element === undefined ? process : `${element} (proceso ${process})`}, que no está en el repositorio; se conservan tal cual.`,
+    'W-KPI-METRICA/unidad': (kpi, unit, metric) => `kpi/${kpi}: la unidad "${unit}" no corresponde a la métrica ${metric}; no tiene valor.`,
+    'W-KPI-METRICA/nivel': (kpi, metric, process, element) =>
+      `kpi/${kpi}: la métrica ${metric} no aplica a ${element === undefined ? process : `${element} (proceso ${process})`}, donde está vinculado.`,
 
     'W-MAPA-ELEMENTO/nodo': (map, item) =>
       `nodo ${item} (mapa ${map}): el nodo no es válido (un campo ausente o de tipo incorrecto, un tipo desconocido, un destino sin exactamente un miembro o un id que repite uno anterior); no se dibuja y se conserva en el archivo.`,
@@ -572,6 +585,76 @@ export const es: Catalog = {
     docNotInCatalog: (id) => `${id} (no está en el catálogo)`,
     docContents: () => 'Contenido',
     docPersonOmitted: () => 'una persona (nombre omitido)',
+
+    riskReportTitle: () => 'Informe de riesgos y controles',
+    riskReportNeedsCatalog: () =>
+      'El informe de riesgos y controles necesita el catálogo de un repositorio (versión 3). No se escribió nada.',
+    riskReportRepository: () => 'Repositorio',
+    riskReportFreeText: () =>
+      'Los nombres de las personas del catálogo se omiten. El texto escrito por los usuarios (nombres, descripciones, notas, atributos, etiquetas del diagrama) se imprime tal cual.',
+    riskReportSection: (section) =>
+      ({
+        summary: 'Resumen',
+        register: 'Registro de riesgos',
+        matrix: 'Matriz de riesgos y controles',
+        controls: 'Controles',
+        gaps: 'Huecos de cobertura',
+        unassessed: 'Riesgos sin evaluar',
+        holders: 'Quién ocupa los roles responsables',
+      })[section] ?? section,
+    riskReportGap: (gap) =>
+      ({
+        risks: 'Riesgos sin control',
+        elements: 'Elementos con un riesgo y sin control',
+        controls: 'Controles sin ningún riesgo',
+        references: 'Referencias a un riesgo o control que no existe',
+      })[gap] ?? gap,
+    riskReportColumn: (column) =>
+      ({
+        measure: 'Medida', value: 'Valor', counted: 'Qué se cuenta y de dónde', number: 'N.º', name: 'Nombre', id: 'Id',
+        method: 'Método', risks: 'Riesgos que lo listan', missing: 'Id que falta', writtenIn: 'Escrito en', element: 'Elemento',
+        reason: 'Motivo', role: 'Rol', persons: 'Personas',
+      })[column] ?? column,
+    riskReportMeasure: (measure) =>
+      ({
+        risks: 'Riesgos',
+        controls: 'Controles',
+        uncontrolled: 'Riesgos sin control',
+        elements: 'Elementos con un riesgo y sin control en el mismo elemento',
+        unassessed: 'Riesgos sin evaluar',
+      })[measure] ?? measure,
+    riskReportCounted: (measure) =>
+      ({
+        risks: 'Riesgos del catálogo.',
+        controls: 'Controles del catálogo.',
+        uncontrolled: 'Riesgos del catálogo que no listan ningún control del catálogo.',
+        elements: 'De los elementos y procesos con una referencia a un riesgo en los modelos, los que no tienen control en el mismo elemento.',
+        unassessed: 'De los riesgos del catálogo, aquellos cuya evaluación inherente no está ubicada en una escala.',
+      })[measure] ?? measure,
+    riskReportOf: (count, examined) => `${count} de ${examined}`,
+    riskReportIncomplete: (processes) =>
+      `Las cifras tomadas de los modelos de proceso pueden estar incompletas: no se pudieron leer estos procesos: ${processes}.`,
+    riskReportNone: () => 'Ninguno',
+    riskReportNotSet: () => 'Sin definir',
+    riskReportMethod: (token) => {
+      const names = new Map([['manual', 'Manual'], ['semi-automated', 'Semiautomático'], ['automated', 'Automático']]);
+      return names.get(token) ?? token;
+    },
+    riskReportReason: (reason) =>
+      ({
+        outside: 'un valor está fuera de la escala',
+        incomplete: 'falta la probabilidad o el impacto',
+        'no-scale': 'no tiene escala',
+        'no-grid': 'la escala no tiene niveles legibles',
+      })[reason] ?? reason,
+    riskReportMatrixKey: () =>
+      'Una x indica que el riesgo lista el control. La clave sobre cada tabla nombra los controles numerados; la sección Controles los describe.',
+    riskReportMatrixTooLarge: (risks, controls) =>
+      `La matriz no se dibuja: ${risks} riesgos por ${controls} controles supera las 20.000 celdas. El registro de riesgos lista los controles de cada riesgo.`,
+    riskReportCatalog: (name) => `Catálogo: ${name}`,
+    riskReportIsPerson: (name) => `${name} (una persona)`,
+    riskReportUnreadable: (name, slug, message) =>
+      `No se puede leer el proceso «${name}» (${slug}); las cifras tomadas de los modelos de proceso pueden estar incompletas: ${message}`,
     docUnit: () => 'Unidad',
     docElement: () => 'Elemento',
     docRoleTotals: () => 'Totales',
@@ -668,6 +751,7 @@ export const es: Catalog = {
       `${file} contiene varios procesos (${slugs}): elige uno con --process <slug> (\`process\` en MCP).`,
     lilaUnknownProcess: (file, slug, slugs) => `${file} no tiene el proceso "${slug}"; sus procesos son: ${slugs}.`,
     processOnlyForLila: () => 'el slug de proceso solo aplica cuando el modelo es un archivo .lila.',
+    lilaChecksum: (entry) => `el archivo .lila está dañado: ${entry} no coincide con su suma de verificación. No se modificó nada. Abre una copia de seguridad o de recuperación, o pide el archivo de nuevo.`,
     lilaUnreadable: (file, detail) => `${file} no se puede abrir como proyecto .lila: ${detail}`,
     lilaScenarioNotFound: (name, slug, file, available) =>
       `no existe el archivo "${name}" ni un escenario con ese nombre en el proceso "${slug}" de ${file}; ` +

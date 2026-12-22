@@ -25,12 +25,15 @@ import {
   preservedFromFolder,
   ProjectIOError,
   readLilaFile,
+  adoptDiskState,
   readProjectFolder,
+  readQuietly,
   writeLilaFile,
   writeProjectFolder,
   type FolderKept,
   type ProjectFolderReply,
   type WriteLilaOptions,
+  type DiskState,
 } from '@lila-modeler/engine/project-fs';
 import type { Strings } from './strings/index.js';
 
@@ -71,7 +74,7 @@ export async function readProjectKeeping(
  */
 async function freshKept(source: Extract<Source, { kind: 'folder' }>): Promise<FolderKept> {
   try {
-    return (await readProjectFolder(source.path)).kept;
+    return (await readQuietly(() => readProjectFolder(source.path))).kept;
   } catch {
     return source.kept;
   }
@@ -123,7 +126,8 @@ export async function writeProjectKeeping(
   if (options.diagramOnly === true) return;
   let written: Awaited<ReturnType<typeof readProjectFolder>> | null = null;
   try {
-    written = await readProjectFolder(dir);
+    // Quiet: what the writer wrote is already recorded, and a file added outside must not become ours (#1002).
+    written = await readQuietly(() => readProjectFolder(dir));
   } catch {
     // As for a `.lila` above.
   }
@@ -203,11 +207,15 @@ export type RestoredSource =
  * On «Restore» (RM-04 § 11): finds the source `record` names for the project in `recoveryBytes`
  * and registers it, so that the first save of the restored project to that path is in place and a
  * save elsewhere is a copy from it. Never throws: a kept entry never makes the restore fail.
+ *
+ * The source is read without recording it, and `record.files` (`diskState`, taken with the copy)
+ * is adopted instead (#1002): the first save removes only what the crashed session owned, and sees
+ * what changed since as an external change. A record without `files` owns nothing.
  */
 export async function restoreSource(
   registry: SourceRegistry,
   recoveryBytes: Uint8Array,
-  record: { readonly project: string; readonly source: string | null } | null,
+  record: { readonly project: string; readonly source: string | null; readonly files?: DiskState } | null,
 ): Promise<RestoredSource> {
   if (record === null || record.source === null) return { kind: 'none' };
   let id: string;
@@ -218,19 +226,29 @@ export async function restoreSource(
   }
   // A record written beside another copy does not describe this one.
   if (projectHash(id) !== record.project) return { kind: 'none' };
+  let path = record.source;
+  // A source that cannot be reached or read: what the crashed session saw of it is still adopted, so
+  // a later save onto it does not write over what changed or appeared since (#1028).
+  const unread = (): RestoredSource => {
+    if (record.files !== undefined) adoptDiskState(path, record.files);
+    return { kind: 'gone', path: record.source! };
+  };
   try {
-    const path = await realpath(record.source);
+    path = await realpath(record.source);
     if (isLilaPath(path)) {
-      const { document, preserved } = await readLilaFile(path);
+      const { document, preserved } = await readQuietly(() => readLilaFile(path));
       if (document.id !== id) return { kind: 'gone', path: record.source };
+      adoptDiskState(path, record.files ?? []);
       registry.set(id, { kind: 'lila', path, preserved });
       return { kind: 'registered', path, container: 'lila' };
     }
-    const { document, kept, loose } = await readProjectFolder(path);
-    if (loose || document.id !== id) return { kind: 'gone', path: record.source };
+    const { document, kept, loose } = await readQuietly(() => readProjectFolder(path));
+    if (loose) return unread();
+    if (document.id !== id) return { kind: 'gone', path: record.source };
+    adoptDiskState(path, record.files ?? []);
     registry.set(id, { kind: 'folder', path, kept });
     return { kind: 'registered', path, container: 'folder' };
   } catch {
-    return { kind: 'gone', path: record.source };
+    return unread();
   }
 }

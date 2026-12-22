@@ -217,6 +217,8 @@ export interface LilaCatalogWrite extends CatalogChange {
   readonly object: CatalogObject;
   /** With `wouldUpgrade`: that older builds cannot open the upgraded file. */
   readonly note?: string;
+  /** With `deleteMeasurements`: how many measurements go (or would) with the KPI. */
+  readonly deletedMeasurements?: number;
 }
 
 /** Runs `operation` on the document of `target.file` and writes the result unless `dryRun`. */
@@ -292,11 +294,21 @@ export async function deleteLilaCatalogObject(
     readonly baseRevision?: number | undefined;
     readonly replaceWith?: string | undefined;
     readonly removeReferences?: boolean | undefined;
+    /** A `kpi` with measurements: delete them with it (RM-05 § 10.4). */
+    readonly deleteMeasurements?: boolean | undefined;
     readonly dryRun?: boolean | undefined;
   },
 ): Promise<LilaCatalogWrite> {
   const { file: _file, locale: _locale, dryRun: _dryRun, ...options } = request;
-  return writeOperation(request, (document) => deleteCatalogObject(document, options));
+  let measured = 0;
+  const result = await writeOperation(request, async (document) => {
+    const done = await deleteCatalogObject(document, options);
+    if (options.deleteMeasurements === true && done.object.type === 'kpi') {
+      measured = document.measurements?.find((f) => f.id === done.object.id)?.measurements.length ?? 0;
+    }
+    return done;
+  });
+  return measured === 0 ? result : { ...result, deletedMeasurements: measured };
 }
 
 /** `adopt_reference`: a hand-typed reference becomes an object (RM-01 § 2.3). */

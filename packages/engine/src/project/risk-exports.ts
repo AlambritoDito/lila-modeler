@@ -118,7 +118,8 @@ function bookOf(sheets: readonly Sheet[], T: AgentToolMessages): { bytes: Uint8A
 
 const basisName = (T: AgentToolMessages, basis: RiskHeatmap['basis']): string => (basis === 'inherent' ? T.riskInherent() : T.riskResidual());
 
-const stateName = (T: AgentToolMessages, state: RiskAssessment['state']): string =>
+/** @internal shared with `risk-report.ts` (#987). */
+export const stateName = (T: AgentToolMessages, state: RiskAssessment['state']): string =>
   state === 'placed' ? T.riskPlaced()
     : state === 'not-assessed' ? T.riskNotAssessed()
       : state === 'not-placeable' ? T.riskNotPlaceable()
@@ -299,6 +300,13 @@ export async function riskSummary(document: ProjectDocument, locale: Locale = 'e
   return { columns: headers, rows };
 }
 
+/** One assessment as a register cell: `3 × 5 = 15 (High)`, or the state of a risk not placed. @internal */
+export function assessmentText(catalog: readonly CatalogObject[], id: string, basis: RiskHeatmap['basis'], T: AgentToolMessages): string {
+  const at = riskAssessment(catalog, id, basis);
+  if (at.state !== 'placed') return stateName(T, at.state);
+  return `${at.likelihood} × ${at.impact} = ${at.score}${at.band === null ? '' : ` (${at.band})`}`;
+}
+
 /** Per risk: who owns it, its controls, both assessments and the processes that reference it. */
 async function summarySheet(document: ProjectDocument, T: AgentToolMessages): Promise<Sheet> {
   const catalog = document.catalog ?? [];
@@ -307,11 +315,6 @@ async function summarySheet(document: ProjectDocument, T: AgentToolMessages): Pr
   const processNames = new Map(processesOf(document).map((p) => [p.slug, p.name]));
   const { uses } = await usageIndex(document).catch((error: unknown) => unreadableProcess(document, error, T));
   const risks = catalog.filter((o) => o.type === 'risk').sort(byName);
-  const assessment = (id: string, basis: RiskHeatmap['basis']): string => {
-    const at = riskAssessment(catalog, id, basis);
-    if (at.state !== 'placed') return stateName(T, at.state);
-    return `${at.likelihood} × ${at.impact} = ${at.score}${at.band === null ? '' : ` (${at.band})`}`;
-  };
   return {
     name: T.riskSummarySheet(),
     headers: [T.riskId(), T.riskName(), T.riskOwner(), T.riskControls(), T.riskInherent(), T.riskResidual(), T.riskAssessedOn(), T.riskProcesses()],
@@ -323,8 +326,8 @@ async function summarySheet(document: ProjectDocument, T: AgentToolMessages): Pr
         risk.name,
         typeof risk.ownerRef === 'string' ? nameOf('role', risk.ownerRef) : '',
         list([...controls].map((id) => nameOf('control', id))),
-        assessment(risk.id, 'inherent'),
-        assessment(risk.id, 'residual'),
+        assessmentText(catalog, risk.id, 'inherent', T),
+        assessmentText(catalog, risk.id, 'residual', T),
         typeof risk.assessedOn === 'string' ? risk.assessedOn : T.riskUndated(),
         list([...slugs].map((slug) => processNames.get(slug) ?? slug)),
       ];

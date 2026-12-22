@@ -536,7 +536,8 @@ y con las mismas reglas. Todos los subcomandos reciben el `.lila` como primer ar
   por encima de los de la escala se rechaza. `--json` y `--dry-run` funcionan como en `create`.
 - `lila catalog delete <proyecto.lila> <id>` borra un objeto que nada usa. Uno en uso sale con `1`,
   `E-OBJETO-EN-USO` y la lista de sus usos, salvo con `--replace-with <id>` (otro objeto del mismo
-  tipo se queda con cada referencia) o `--remove-references`. `--base-revision n` se comprueba si se
+  tipo se queda con cada referencia) o `--remove-references`. Un `kpi` con mediciones necesita además `--delete-measurements`, que borra
+  su archivo de mediciones con él. `--base-revision n` se comprueba si se
   da.
 - `lila catalog usages <proyecto.lila> [<id>]` es «dónde se usa» (`find_usages`): los usos de ese
   objeto, cada uno `slug elemento relación` u `objeto campo`, o, si ningún objeto tiene ese id, las
@@ -782,6 +783,34 @@ sale con `1`.
 npx lila --lang es insights summary examples/pedido.lila
 ```
 Código de salida: `0`.
+
+## `kpi` (#965)
+
+Cuánto vale cada KPI y si cumple su meta, y sus mediciones
+([KPI_MEASUREMENTS.md](KPI_MEASUREMENTS.md)). Todo subcomando admite `--json` (lo que devuelve la
+herramienta MCP), `--locale en|es` y `--persons`; sin esta última, los ids de personas se omiten.
+
+- `lila kpi status <proyecto.lila> [--process slug] [--today AAAA-MM-DD]`: una línea por serie, o
+  por lugar de un proceso, con el valor, su fecha y origen, el estado y si es antiguo. Sin valor o
+  sin estado dice por qué. `--today` es por omisión la fecha local, que se imprime. Se listan los
+  procesos, archivos de mediciones y ejecuciones que no se pudieron leer.
+- `lila kpi measurements <proyecto.lila> <id de kpi>`: todas las mediciones, de la más reciente a la
+  más antigua.
+- `lila kpi measure <proyecto.lila> <id de kpi> --date AAAA-MM-DD --value n`, con `--process slug`
+  (y `--element id`) para un valor de un proceso o elemento (un valor negativo es `--value=-5`), `--unit`, `--source manual|observed` y
+  `--origin texto` (`""` lo quita; sin nombres de personas). Hay un valor por lugar y fecha: uno
+  distinto sale con `1`, `E-MEDICION` y ambos valores, salvo con `--replace`.
+- `lila kpi unmeasure <proyecto.lila> <id de kpi> --date AAAA-MM-DD` (repetible), con los mismos
+  `--process` y `--element`; una fecha sin medición se rechaza (`not-found`). Para un proceso que ya
+  no existe, `--process` admite el id que muestra la lista.
+
+`measure` y `unmeasure` no escriben nada si se rechazan o con `--dry-run`, y rechazan un archivo que
+cambió desde que se leyó (`E-CAMBIO-EXTERNO`).
+
+```bash
+lila kpi status hotel.lila --today 2026-12-22
+lila kpi measure hotel.lila kpi-h1ch3ck1nm1n --date 2026-12-31 --value 4.2 --origin "Bitácora de recepción"
+```
 
 ## `mcp`
 

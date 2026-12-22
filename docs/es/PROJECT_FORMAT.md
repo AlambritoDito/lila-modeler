@@ -372,6 +372,9 @@ ninguno de los dos lleva bytes con honestidad. La regla es la de [adjuntos](ATTA
   `recovery-source.json` junto a la copia, así que un proyecto restaurado vuelve a llevarlas y
   guardar en esa misma ruta es un guardado en el sitio. Si ese origen ya no está o ahora es otro
   proyecto, la restauración lo dice y el proyecto restaurado solo tiene el documento.
+  El registro también lista lo que la sesión sabía de los archivos de ese origen, así que una
+  restauración no borra ningún archivo añadido desde entonces, y trata un archivo cambiado o borrado
+  desde entonces como un cambio externo (#1002).
 - **La app web** las guarda en memoria para el archivo que abrió y las escribe en cada guardado a un
   archivo. La copia en `localStorage` que recupera la sesión tras recargar no puede tenerlas, así que
   al abrir un archivo así se muestra un aviso de que la recuperación automática no las incluirá.
@@ -426,7 +429,15 @@ donde dice el registro final, medir lo que dice y tener ese número de entradas;
 comprimida debe descomprimirse a su tamaño declarado; una entrada almacenada debe declarar los dos
 tamaños iguales y terminar donde empieza el registro siguiente, o en su descriptor de datos. Si no,
 el archivo se rechaza entero con `LILA-ARCHIVE-DAMAGED` (`E-ARCHIVO-DANADO`) y queda como estaba.
-El CRC-32 no se comprueba.
+Además, cada entrada se comprueba contra el CRC-32 del
+directorio central (#951), y el contenido dañado nunca se toma por bueno. Una diferencia en un
+escenario, corrida, medición, mapa u objeto de catálogo que ya no se puede leer se trata como
+cualquier archivo ilegible: se excluye, se conserva byte a byte y se informa en `problems`, con la
+suma de verificación, y el resto del proyecto se abre (tras guardar tiene una suma válida y sigue sin
+poder leerse, así que sigue excluido). Una diferencia en una entrada de adjunto
+(`attachments/<sha256>[.<ext>]`) se conserva y se informa igual. Cualquier otra (el manifiesto, un
+modelo, contenido que todavía se lee, una entrada que esta versión no lee) rechaza el archivo y
+nombra la entrada. La basura y las carpetas no se comprueban.
 
 Los códigos del motor son `LILA-ZIP`, `LILA-ARCHIVE-DAMAGED`, `LILA-NO-MANIFEST`, `LILA-MANIFEST`, `LILA-NO-MODEL`,
 `LILA-ENTRY-PATH` (el contenedor) y `LILA-DOCUMENT`, `LILA-PROBLEMS`, `LILA-RUN`, `LILA-RUN-INPUTS`

@@ -39,7 +39,10 @@ const MENSAJES: Record<ProjectErrorCode, (S: ReturnType<typeof strings>) => stri
  * message into a Spanish UI (finding 5 of the QA on #323).
  */
 export function localizado(error: unknown): never {
-  if (error instanceof ProjectFormatError) throw new Error(MENSAJES[error.code](strings()));
+  if (error instanceof ProjectFormatError) {
+    const { proyecto } = strings();
+    throw new Error(error.damagedEntry === undefined ? MENSAJES[error.code](strings()) : proyecto.errorSumaArchivo(JSON.stringify(error.damagedEntry)));
+  }
   throw error;
 }
 

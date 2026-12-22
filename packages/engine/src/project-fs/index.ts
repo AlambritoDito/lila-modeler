@@ -8,8 +8,10 @@
  * in-memory codec, which the web app bundles); nothing in this subpath may be imported from there.
  */
 export {
+  adoptDiskState,
   assertNotAnotherProject,
   assertPathsUnchanged,
+  diskState,
   hasProjectModel,
   isOwnSnapshot,
   isRecordableProject,
@@ -21,10 +23,11 @@ export {
   ProjectIOError,
   readKeptEntry,
   readProjectFolder,
+  readQuietly,
   rememberSnapshot,
   writeProjectFolder,
 } from './projectIO.js';
-export type { FolderKept, KeptEntries, KeptEntry, ProjectFolderRead, ProjectFolderReply, WriteProjectFsImpl, WriteProjectOptions } from './projectIO.js';
+export type { DiskState, FolderKept, KeptEntries, KeptEntry, ProjectFolderRead, ProjectFolderReply, WriteProjectFsImpl, WriteProjectOptions } from './projectIO.js';
 export { asProjectIOError, readLilaFile, withLilaLock, writeLilaFile } from './lilaFile.js';
 export type { WriteLilaOptions } from './lilaFile.js';
 export { isLilaPath, isMiscasedModelFile, isSymlink } from './paths.js';
@@ -48,6 +51,7 @@ export {
   writeExportFile,
 } from './exports.js';
 export type { DiagramOverlay, DocumentExport, ExportedRun, ExportSource, ResultsExport, RunSelection, WriteExportOptions } from './exports.js';
+export { writeProjectFolderScenario } from './folder-scenario.js';
 export { saveLilaRun, saveSimulationRun } from './save-run.js';
 export type { SavedRun } from './save-run.js';
 export { BASE_SCENARIO, createLilaProcess, readLilaOutline } from './outline.js';
@@ -115,6 +119,8 @@ export {
   updateLilaCatalogObject,
 } from './catalog.js';
 export type { LilaCatalogList, LilaCatalogTarget, LilaCatalogWrite, LilaObjectUsages } from './catalog.js';
+export { deleteLilaKpiMeasurements, lilaKpiMeasurements, lilaKpiStatus, recordLilaKpiMeasurements } from './kpi.js';
+export type { LilaKpiMeasurements, LilaKpiPlace, LilaKpiReading, LilaKpiStatus, LilaKpiWrite, LilaMeasurement, LilaMeasurementKeyInput, LilaMeasurementRow } from './kpi.js';
 export { CATALOG_FIELDS, catalogTypesWithField, isListKind } from './catalog-fields.js';
 export type { CatalogFieldSpec } from './catalog-fields.js';
 export { CATALOG_CODES, MAP_CODES } from './lilaFile.js';

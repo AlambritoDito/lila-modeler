@@ -4,9 +4,15 @@
  * and when the bytes it was read from are written back — shared by the archive (`lila.ts`) and the
  * folder (`projectIO.ts`). A file is loaded whole or not at all (§ 9.1), and a loaded one keeps
  * every field this build does not know.
+ *
+ * It ends with the writes (RM-05 § 12, #960): record, delete and relabel. Each one is pure, takes a
+ * document and returns a new one, and is all or nothing: a refusal is a `MeasurementError`
+ * (`LILA-MEASUREMENT`, shown as `E-MEDICION`) and nothing changed.
  */
-import { isCatalogId } from './catalog.js';
+import { agentToolMessages, type Locale } from '../messages/index.js';
+import { isCatalogId, isEditableCatalogObject } from './catalog.js';
 import { isDate } from './catalog-values.js';
+import { processesOf, processIds } from './repository.js';
 import type { ProjectDocument } from './types.js';
 import { asVersion3 } from './upgrade.js';
 
@@ -171,4 +177,414 @@ export function withMeasurements(document: ProjectDocument, files: readonly Meas
   if (files.length > 0) return asVersion3({ ...document, measurements: [...files].sort(compareMeasurementFiles) });
   const { measurements: _measurements, ...rest } = document;
   return rest;
+}
+
+/** Write limits (RM-05 § 13): they only refuse adding. */
+const MAX_PER_KPI = 5000;
+const MAX_PER_REPOSITORY = 20000;
+
+/** What a write gives for one measurement (RM-05 § 4.1). Other fields are not read. */
+export interface MeasurementInput {
+  readonly process?: string | undefined;
+  readonly element?: string | undefined;
+  readonly date: string;
+  readonly value: number;
+  /** Left out: the unit of the KPI. */
+  readonly unit?: string | undefined;
+  /** Left out: the stored one, or the KPI's for a new measurement. */
+  readonly source?: 'manual' | 'observed' | undefined;
+  /** Left out: the stored one is kept. `null` removes it. */
+  readonly origin?: string | null | undefined;
+}
+
+/** The identity of a measurement inside the file of one KPI. */
+export interface MeasurementKey {
+  readonly process?: string | undefined;
+  readonly element?: string | undefined;
+  readonly date: string;
+}
+
+/** What exactly was refused. `row` is the position, from 1, in the list the caller gave. */
+export type MeasurementProblem = { readonly kpi: string; readonly row?: number } & (
+  | { readonly reason: 'no-kpi' | 'read-only' | 'simulated' | 'no-source' }
+  | { readonly reason: 'unreadable'; readonly file: string }
+  /** A field breaks § 2.3; with `sameAs`, this row and that one give one measurement two contents. */
+  | { readonly reason: 'invalid'; readonly field?: string; readonly sameAs?: number }
+  | { readonly reason: 'no-process'; readonly process: string }
+  | { readonly reason: 'unit-mismatch'; readonly unit: string | undefined; readonly expected: string | undefined }
+  /** `unit`: the KPI's, which a `given` without one is read in. */
+  | { readonly reason: 'exists'; readonly stored: readonly Measurement[]; readonly given: MeasurementInput; readonly unit?: string | undefined }
+  | { readonly reason: 'not-found'; readonly key: MeasurementKey }
+  | { readonly reason: 'limit'; readonly scope: 'kpi' | 'repository'; readonly limit: number }
+);
+
+/** A measurement was accepted for an element that no write checks against the diagram (§ 10.3). */
+export interface MeasurementWriteWarning {
+  readonly code: 'element-not-checked';
+  readonly row: number;
+  readonly process: string;
+  readonly element: string;
+}
+
+export interface MeasurementResult {
+  /** The document after the write; the input itself when nothing changed. */
+  readonly document: ProjectDocument;
+  readonly changed: boolean;
+  readonly added: readonly Measurement[];
+  /** The new content of the measurements that were replaced or relabelled. */
+  readonly replaced: readonly Measurement[];
+  /** The stored measurements that a row brought again. */
+  readonly unchanged: readonly Measurement[];
+  /** Every stored value that is gone: replaced or deleted. */
+  readonly discarded: readonly Measurement[];
+  readonly warnings: readonly MeasurementWriteWarning[];
+}
+
+/** `fields` with only the known ones of a measurement. */
+function known(fields: object): Measurement {
+  return compact<Measurement>(Object.fromEntries(Object.entries(fields).filter(([field]) => MEASUREMENT_NAMES.has(field))));
+}
+
+/** The text of a refusal, led by `E-MEDICION`. */
+export function measurementProblemText(problem: MeasurementProblem, locale: Locale = 'en'): string {
+  const T = agentToolMessages(locale);
+  const kpi = `kpi/${problem.kpi}`;
+  let text: string;
+  switch (problem.reason) {
+    case 'no-kpi':
+      text = T.measurementNoKpi(kpi);
+      break;
+    case 'read-only':
+      text = T.catalogReadOnlyField(kpi);
+      break;
+    case 'simulated':
+      text = T.measurementSimulated(kpi);
+      break;
+    case 'no-source':
+      text = T.measurementNoSource(kpi);
+      break;
+    case 'unreadable':
+      text = T.measurementUnreadable(kpi, problem.file);
+      break;
+    case 'invalid':
+      text = problem.sameAs === undefined ? T.measurementInvalid(problem.field ?? null) : T.measurementRepeated(problem.sameAs);
+      break;
+    case 'no-process':
+      text = T.measurementNoProcess(problem.process);
+      break;
+    case 'unit-mismatch':
+      text = T.measurementUnitMismatch(problem.unit ?? null, problem.expected ?? null);
+      break;
+    case 'exists':
+      // Only the fields of § 2.3, and the unit on both sides: after `kpi.unit` changes they differ only there.
+      text = T.measurementExists(
+        problem.stored.map((m) => measurementLine(known(m))).join(', '),
+        measurementLine(known({ ...problem.given, unit: problem.given.unit ?? problem.unit })),
+      );
+      break;
+    case 'not-found':
+      text = T.measurementNotFound(JSON.stringify(problem.key));
+      break;
+    case 'limit':
+      text = problem.scope === 'kpi' ? T.measurementLimitKpi(kpi, problem.limit) : T.measurementLimitRepository(problem.limit);
+      break;
+  }
+  return T.measurementRefused(problem.row === undefined ? text : `${T.measurementRow(problem.row)}: ${text}`);
+}
+
+/** The text of a warning of a write. */
+export function measurementWarningText(warning: MeasurementWriteWarning, locale: Locale = 'en'): string {
+  const T = agentToolMessages(locale);
+  return `${T.measurementRow(warning.row)}: ${T.measurementElementUnchecked(warning.element, warning.process)}`;
+}
+
+/** A refused write. Nothing was changed. */
+export class MeasurementError extends Error {
+  readonly code = 'LILA-MEASUREMENT';
+  constructor(readonly problem: MeasurementProblem) {
+    super(measurementProblemText(problem));
+    this.name = 'MeasurementError';
+  }
+}
+
+function refuse(problem: MeasurementProblem): never {
+  throw new MeasurementError(problem);
+}
+
+/** The identity (§ 4.1) inside one KPI's file; never joined with a separator an id could hold. */
+function identity({ process, element, date }: MeasurementKey): string {
+  return JSON.stringify([process ?? null, element ?? null, date]);
+}
+
+/** `fields` without the absent ones. */
+function compact<T>(fields: Record<string, unknown>): T {
+  return Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined)) as T;
+}
+
+/** Two units are the same when their trimmed text is identical (§ 4.4). */
+function unitText(unit: unknown): string | null {
+  return typeof unit === 'string' ? unit.trim() : null;
+}
+
+/** The file of `kpi`, its entries by identity, with identical ones once (§ 4.1). */
+function openFile(document: ProjectDocument, kpi: string) {
+  const path = measurementPath(kpi);
+  if (document.problems?.some((p) => p.file === path) === true) refuse({ reason: 'unreadable', kpi, file: path });
+  const file = document.measurements?.find((f) => f.id === kpi);
+  const groups = new Map<string, Map<string, Measurement>>();
+  for (const entry of file?.measurements ?? []) {
+    const key = identity(entry);
+    let group = groups.get(key);
+    if (group === undefined) groups.set(key, (group = new Map()));
+    group.set(measurementLine(entry), entry);
+  }
+  return { file, groups };
+}
+
+/** `document` with `list` as the measurements of `kpi`; no measurement, no file (§ 2.1). */
+function writeFile(document: ProjectDocument, kpi: string, list: readonly Measurement[]): ProjectDocument {
+  const file = document.measurements?.find((f) => f.id === kpi);
+  const others = (document.measurements ?? []).filter((f) => f !== file);
+  if (list.length === 0) return withMeasurements(document, others);
+  const distinct = new Map([...list].sort(compareMeasurements).map((m) => [measurementLine(m), m]));
+  const base = file ?? { formatVersion: 1 as const, type: 'kpi-observation' as const, id: kpi };
+  return withMeasurements(document, [...others, { ...base, measurements: [...distinct.values()] }]);
+}
+
+/** Drops `element` when it is a `bpmn:process` of its process (§ 2.3), unless the file already names it. */
+function placer(document: ProjectDocument, stored: ReadonlyMap<string, unknown>) {
+  const processes = new Map(processesOf(document).flatMap((p) => (p.id === undefined ? [] : [[p.id, p.model.xml] as const])));
+  const roots = new Map<string, ReadonlySet<string>>();
+  return {
+    has: (id: string): boolean => processes.has(id),
+    place<T extends MeasurementKey>(key: T): T {
+      const { process, element } = key;
+      if (process === undefined || element === undefined || stored.has(identity(key)) || !processes.has(process)) return key;
+      let ids = roots.get(process);
+      if (ids === undefined) roots.set(process, (ids = new Set(processIds(processes.get(process)!))));
+      if (!ids.has(element)) return key;
+      const { element: _element, ...rest } = key;
+      return rest as T;
+    },
+  };
+}
+
+/** The first field of `row` that breaks § 2.3, or `null`. */
+function badField(row: unknown, fields: readonly string[]): string | null {
+  if (!isPlainObject(row)) return 'row';
+  const bad = MEASUREMENT_FIELDS.find(([field, holds]) => {
+    if (!fields.includes(field)) return false;
+    const value = row[field];
+    // A write may leave the source out, and removes the origin with `null`.
+    if ((field === 'source' && value === undefined) || (field === 'origin' && value === null)) return false;
+    return !holds(value, row);
+  });
+  return bad?.[0] ?? null;
+}
+
+interface Row {
+  readonly row: number;
+  readonly input: MeasurementInput;
+}
+
+/** What a row (or a stored entry read with the same shape) says, as one comparable text. */
+function contentKey(input: MeasurementInput, unit: unknown, source: unknown, origin: unknown): string {
+  return JSON.stringify([
+    input.value,
+    unitText(unit),
+    input.source === undefined ? 0 : [source],
+    input.origin === undefined ? 0 : [origin ?? null],
+  ]);
+}
+
+/** The stored entries each row equals, without comparing every row with every entry. */
+function matcher(entries: readonly Measurement[], kpiUnit: unknown): (input: MeasurementInput) => readonly Measurement[] {
+  const byShape = new Map<string, Map<string, Measurement[]>>();
+  return (input) => {
+    const shape = `${input.source === undefined}/${input.origin === undefined}`;
+    let index = byShape.get(shape);
+    if (index === undefined) {
+      byShape.set(shape, (index = new Map()));
+      for (const entry of entries) {
+        const key = contentKey({ ...input, value: entry.value }, entry.unit, entry.source, entry.origin);
+        const list = index.get(key);
+        if (list === undefined) index.set(key, [entry]);
+        else list.push(entry);
+      }
+    }
+    return index.get(contentKey(input, input.unit ?? kpiUnit, input.source, input.origin)) ?? [];
+  };
+}
+
+/** `true` when `rows` bring each of the `count` entries of a conflict exactly once. */
+function bringsEach(rows: readonly Row[], match: (input: MeasurementInput) => readonly Measurement[], count: number): boolean {
+  if (rows.length !== count) return false;
+  const used = new Set<Measurement>();
+  const next = new Map<readonly Measurement[], number>();
+  return rows.every(({ input }) => {
+    const found = match(input);
+    let at = next.get(found) ?? 0;
+    while (at < found.length && used.has(found[at]!)) at += 1;
+    next.set(found, at + 1);
+    if (at >= found.length) return false;
+    used.add(found[at]!);
+    return true;
+  });
+}
+
+/**
+ * Records `rows` in the file of `kpi` (RM-05 § 4.1). A row equal to what is stored writes nothing;
+ * one that changes a stored value needs `replace`, which also settles a conflict (§ 8.2). Refusals
+ * about the KPI, the unit, the process or the source apply only to rows that would write.
+ */
+export function recordMeasurements(
+  document: ProjectDocument,
+  kpi: string,
+  rows: readonly MeasurementInput[],
+  options: { readonly replace?: boolean | undefined } = {},
+): MeasurementResult {
+  const { file, groups } = openFile(document, kpi);
+  const object = document.catalog?.find((o) => o.type === 'kpi' && o.id === kpi);
+  const places = placer(document, groups);
+
+  const wanted = new Map<string, Row[]>();
+  rows.forEach((given, at) => {
+    const bad = badField(given, MEASUREMENT_FIELDS.map(([field]) => field));
+    if (bad !== null) refuse({ reason: 'invalid', kpi, row: at + 1, field: bad });
+    const input = places.place(given);
+    const key = identity(input);
+    const list = wanted.get(key);
+    if (list === undefined) wanted.set(key, [{ row: at + 1, input }]);
+    else list.push({ row: at + 1, input });
+  });
+
+  const added: Measurement[] = [];
+  const addedRows: number[] = [];
+  const replaced: Measurement[] = [];
+  const unchanged: Measurement[] = [];
+  const discarded: Measurement[] = [];
+  const warnings: MeasurementWriteWarning[] = [];
+
+  for (const [key, group] of wanted) {
+    const stored = [...(groups.get(key)?.values() ?? [])];
+    const match = matcher(stored, object?.unit);
+    const found = group.map(({ input }) => match(input));
+    const settles = stored.length > 1 && options.replace === true;
+    const same = settles
+      ? group.length > 1 && bringsEach(group, match, stored.length)
+      : stored.length > 0 && found.every((entries) => entries.length > 0);
+    if (same) {
+      for (const entries of found) unchanged.push(entries[0]!);
+      continue;
+    }
+
+    // This identity is written: by the first row that does not repeat a stored value.
+    const writer = group[Math.max(0, found.findIndex((entries) => entries.length === 0))]!;
+    const { row, input } = writer;
+    const where = { kpi, row };
+    if (object === undefined) refuse({ ...where, reason: 'no-kpi' });
+    if (!isEditableCatalogObject(object)) refuse({ ...where, reason: 'read-only' });
+    if (object.source === 'simulated') refuse({ ...where, reason: 'simulated' });
+    const unit = object.unit as string | undefined;
+    if (input.unit !== undefined && unitText(input.unit) !== unitText(unit)) {
+      refuse({ ...where, reason: 'unit-mismatch', unit: input.unit, expected: unit });
+    }
+    if (stored.length === 0 && input.process !== undefined && !places.has(input.process)) {
+      refuse({ ...where, reason: 'no-process', process: input.process });
+    }
+    const content = (i: MeasurementInput): string => contentKey(i, i.unit ?? unit, i.source, i.origin);
+    // One write per identity: rows that differ, or several that settle one conflict, are ambiguous.
+    const other = group.find((r) => r !== writer && (settles || content(r.input) !== content(input)));
+    if (other !== undefined) refuse({ kpi, reason: 'invalid', row: Math.max(row, other.row), sameAs: Math.min(row, other.row) });
+    if (stored.length > 0 && options.replace !== true) refuse({ ...where, reason: 'exists', stored, given: input, unit });
+
+    // What is not given comes from the only entry there is, or the one of a conflict that the row equals.
+    const base = stored.length === 1 ? stored[0] : found[group.indexOf(writer)]!.length === 1 ? found[group.indexOf(writer)]![0] : undefined;
+    const source = input.source ?? base?.source ?? object.source;
+    if (source !== 'manual' && source !== 'observed') refuse({ ...where, reason: 'no-source' });
+    const entry = compact<Measurement>({
+      ...base,
+      process: input.process,
+      element: input.element,
+      date: input.date,
+      value: input.value === 0 ? 0 : input.value,
+      unit,
+      source,
+      origin: input.origin === undefined ? base?.origin : (input.origin ?? undefined),
+    });
+    groups.set(key, new Map([[measurementLine(entry), entry]]));
+    if (stored.length === 0) {
+      added.push(entry);
+      addedRows.push(row);
+    } else {
+      replaced.push(entry);
+      const line = measurementLine(entry);
+      discarded.push(...stored.filter((m) => measurementLine(m) !== line));
+    }
+    if (entry.element !== undefined) warnings.push({ code: 'element-not-checked', row, process: entry.process!, element: entry.element });
+  }
+
+  if (added.length === 0 && replaced.length === 0) {
+    return { document, changed: false, added, replaced, unchanged, discarded, warnings };
+  }
+  const list = [...groups.values()].flatMap((group) => [...group.values()]);
+  if (added.length > 0) {
+    const others = (document.measurements ?? []).reduce((sum, f) => (f === file ? sum : sum + f.measurements.length), 0);
+    const room = Math.min(MAX_PER_KPI, MAX_PER_REPOSITORY - others);
+    if (list.length > room) {
+      const scope = list.length > MAX_PER_KPI ? 'kpi' : 'repository';
+      const row = addedRows[Math.max(0, room - (list.length - added.length))] ?? addedRows.at(-1)!;
+      refuse({ reason: 'limit', kpi, row, scope, limit: scope === 'kpi' ? MAX_PER_KPI : MAX_PER_REPOSITORY });
+    }
+  }
+  return { document: writeFile(document, kpi, list), changed: true, added, replaced, unchanged, discarded, warnings };
+}
+
+/**
+ * Deletes the measurements `keys` names, or all of them (RM-05 § 4.3): every entry of each identity.
+ * It needs only a readable file, so it works on a simulated, read-only or missing KPI.
+ */
+export function deleteMeasurements(document: ProjectDocument, kpi: string, keys: readonly MeasurementKey[] | 'all'): MeasurementResult {
+  const { file, groups } = openFile(document, kpi);
+  const gone = new Set<string>();
+  if (keys === 'all') {
+    for (const key of groups.keys()) gone.add(key);
+  } else {
+    const places = placer(document, groups);
+    keys.forEach((given, at) => {
+      const bad = badField(given, ['process', 'element', 'date']);
+      if (bad !== null) refuse({ reason: 'invalid', kpi, row: at + 1, field: bad });
+      const key = identity(places.place(given));
+      if (!groups.has(key)) refuse({ reason: 'not-found', kpi, row: at + 1, key: given });
+      gone.add(key);
+    });
+  }
+  const kept: Measurement[] = [];
+  const discarded: Measurement[] = [];
+  for (const entry of file?.measurements ?? []) (gone.has(identity(entry)) ? discarded : kept).push(entry);
+  // `all` also removes a file that holds no measurement.
+  const changed = discarded.length > 0 || (keys === 'all' && file !== undefined);
+  return { document: changed ? writeFile(document, kpi, kept) : document, changed, added: [], replaced: [], unchanged: [], discarded, warnings: [] };
+}
+
+/**
+ * Changes the text of the unit `from` to `to` in every measurement of `kpi` that has it, and no
+ * number (RM-05 § 4.4). `null` is no unit. It needs only a readable file, as a deletion.
+ */
+export function relabelMeasurements(document: ProjectDocument, kpi: string, from: string | null, to: string | null): MeasurementResult {
+  const { file } = openFile(document, kpi);
+  // A unit left out is refused, never read as «no unit»: that is `null`.
+  for (const unit of [from, to]) {
+    if (unit !== null && (unit === undefined || badField({ unit }, ['unit']) !== null)) refuse({ reason: 'invalid', kpi, field: 'unit' });
+  }
+  const unit = to === null ? null : to.trim();
+  const replaced: Measurement[] = [];
+  const list = (file?.measurements ?? []).map((entry) => {
+    if (unitText(entry.unit) !== unitText(from) || (entry.unit ?? null) === unit) return entry;
+    const next = compact<Measurement>({ ...entry, unit: unit ?? undefined });
+    replaced.push(next);
+    return next;
+  });
+  const changed = replaced.length > 0;
+  return { document: changed ? writeFile(document, kpi, list) : document, changed, added: [], replaced, unchanged: [], discarded: [], warnings: [] };
 }

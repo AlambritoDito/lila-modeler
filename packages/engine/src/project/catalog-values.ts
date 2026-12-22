@@ -51,6 +51,29 @@ export const KPI_TOKENS = {
   metric: Object.keys(KPI_METRICS) as [keyof typeof KPI_METRICS, ...(keyof typeof KPI_METRICS)[]],
 } as const;
 
+/** What each unit of time holds, in seconds; `d` is 24 hours (RM-05 § 5.1). */
+const TIME_UNITS: ReadonlyMap<string, number> = new Map([['s', 1], ['min', 60], ['h', 3600], ['d', 86_400]]);
+
+/**
+ * How a result of `metric` reads in `unit` (RM-05 § 5.1): the conversion from what the engine
+ * reports (seconds, a fraction, the run's `currency`), or `undefined` when `unit` does not fit.
+ */
+export function kpiUnitConversion(
+  metric: keyof typeof KPI_METRICS,
+  unit: string | undefined,
+  currency?: unknown,
+): ((value: number) => number) | undefined {
+  const dimension = KPI_METRICS[metric];
+  const given = unit?.trim();
+  if (dimension === 'time') {
+    const seconds = given === undefined ? undefined : TIME_UNITS.get(given);
+    return seconds === undefined ? undefined : (value) => value / seconds;
+  }
+  if (dimension === 'fraction') return given === '%' ? (value) => value * 100 : undefined;
+  if (dimension === 'money' && (given === undefined || given !== currency)) return undefined;
+  return (value) => value;
+}
+
 /** A calendar date as `YYYY-MM-DD`: `2026-02-30` is not one. */
 export function isDate(value: unknown): boolean {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;

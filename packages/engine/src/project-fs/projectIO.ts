@@ -32,8 +32,8 @@
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createWriteStream, type BigIntStats, type Dirent } from 'node:fs';
-import { access, constants, lstat, mkdir, open, rmdir, readFile, readdir, rename, stat, unlink, writeFile } from 'node:fs/promises';
-import { basename, dirname, join } from 'node:path';
+import { access, constants, copyFile, lstat, mkdir, open, rmdir, readFile, readdir, rename, stat, unlink, writeFile } from 'node:fs/promises';
+import { basename, dirname, join, relative, sep } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import type { FileHandle } from 'node:fs/promises';
 import {
@@ -103,6 +103,8 @@ export class ProjectIOError extends Error {
   constructor(
     public readonly code: string,
     message: string,
+    /** The archive entry whose content does not match its CRC-32 (`E-ARCHIVO-DANADO`, #951). */
+    public readonly damagedEntry?: string,
   ) {
     super(message);
     this.name = 'ProjectIOError';
@@ -204,6 +206,38 @@ export async function rememberSnapshot(path: string): Promise<void> {
  */
 export async function isOwnSnapshot(path: string): Promise<boolean> {
   return sameSnapshot(await currentSnapshot(path), lastSeen.get(path) ?? null);
+}
+
+/** `read` without recording anything: no snapshot, no ownership of object files. For a read that only lists. */
+export function readQuietly<T>(read: () => Promise<T>): Promise<T> {
+  return quiet.run(true, read);
+}
+
+/** What this process knows about one file under a project: `[path relative to it, mtimeMs, size, owned object file]`. */
+export type DiskState = readonly (readonly [string, number, number, boolean])[];
+
+const under = (root: string, path: string): boolean => path === root || path.startsWith(root + sep);
+
+/** The snapshots and object ownership of the project at `root` (a folder or a `.lila`), for a recovery copy (#1002). */
+export function diskState(root: string): DiskState {
+  return [...lastSeen]
+    .filter(([path]) => under(root, path))
+    .map(([path, { mtimeMs, size }]) => [relative(root, path), mtimeMs, size, catalogObjectFiles.has(path)] as const);
+}
+
+/**
+ * Replaces what this process knows about `root` with `state`, after a `readQuietly` of it (#1002): a
+ * file added since `state` was taken is never one a save removes, and a file changed or removed
+ * since is `E-CAMBIO-EXTERNO`, as if the session that took it had never ended.
+ */
+export function adoptDiskState(root: string, state: DiskState): void {
+  for (const path of lastSeen.keys()) if (under(root, path)) lastSeen.delete(path);
+  for (const path of catalogObjectFiles) if (under(root, path)) catalogObjectFiles.delete(path);
+  for (const [name, mtimeMs, size, owned] of state) {
+    const path = join(root, name);
+    lastSeen.set(path, { mtimeMs, size });
+    if (owned) catalogObjectFiles.add(path);
+  }
 }
 
 /**
@@ -1130,7 +1164,7 @@ export interface CheckedEntry {
  * an external change from the next save); a caller that already read the folder uses `kept.entries`.
  */
 export async function listKeptEntries(dir: string): Promise<KeptEntry[]> {
-  return quiet.run(true, async () => [...(await readProjectFolder(dir)).kept.entries]);
+  return readQuietly(async () => [...(await readProjectFolder(dir)).kept.entries]);
 }
 
 /** A plain `Uint8Array` view of `buffer`, as an archive's bytes are, without copying. */
@@ -1665,8 +1699,8 @@ async function assertValidDestination(dest: string, runsDir: string | ReadonlySe
  * Rechaza (`E-CAMBIO-EXTERNO`) si algún archivo de `trackedWrites` cambió en disco desde el último
  * snapshot que este proceso registró de él (`lastSeen`, poblado por `readProjectFolder`/una
  * escritura anterior). Sin snapshot conocido para un archivo (nunca se leyó ni se escribió en este
- * proceso) no hay base para decir que "cambió" — se deja pasar, aunque exista con contenido ajeno;
- * eso es responsabilidad de `assertFolderNotOccupied` (solo en "Guardar como"), no de esto.
+ * proceso) no hay base para decir que "cambió" — se deja pasar aquí; un archivo que apareció dentro
+ * de una carpeta ya leída lo rechaza `assertNothingAppeared` (#1028).
  * `options.overwrite === true` salta la comprobación entera (el llamador ya decidió sobrescribir).
  */
 async function assertNoExternalChanges(trackedWrites: readonly PendingWrite[], overwrite: boolean): Promise<void> {
@@ -1686,12 +1720,49 @@ export async function assertPathsUnchanged(paths: readonly string[], overwrite: 
     const current = await currentSnapshot(dest);
     if (!sameSnapshot(current, known)) changed.push(basename(dest));
   }
+  refuseChanged(changed);
+}
+
+function refuseChanged(changed: readonly string[]): void {
   if (changed.length > 0) {
     throw new ProjectIOError(
       'E-CAMBIO-EXTERNO',
       `Cambiaron en disco desde la última lectura/escritura, sin guardar: ${changed.join(', ')}.`,
     );
   }
+}
+
+/**
+ * Whether `dest` is an unchanged file this process knows under a name the disk treats as the same
+ * one (letter case, `ß`/`SS`, Unicode form): the same inode, whatever the two names look like.
+ */
+async function isKnownUnderAnotherName(dest: string): Promise<boolean> {
+  const { ino, dev } = await stat(dest);
+  for (const [path, known] of lastSeen) {
+    if (dirname(path) !== dirname(dest)) continue;
+    const other = await stat(path).catch(() => null);
+    if (other?.ino === ino && other.dev === dev) return sameSnapshot(await currentSnapshot(dest), known);
+  }
+  return false;
+}
+
+/**
+ * #1028: in a folder this process has read or written (it knows its manifest, or the `model.bpmn` of
+ * a folder that has none), a file it never saw
+ * that holds something else than what would be written appeared since, and is not written over. A
+ * folder it does not know (first save, «Save As») is not checked.
+ */
+async function assertNothingAppeared(dir: string, writes: readonly PendingWrite[], overwrite: boolean): Promise<void> {
+  if (overwrite || !(lastSeen.has(join(dir, MANIFEST_FILE)) || lastSeen.has(join(dir, MODEL_FILE)))) return;
+  const appeared: string[] = [];
+  for (const { dest, content } of writes) {
+    // A kept entry to be copied is not a file the writer composes.
+    if (content === null || (typeof content !== 'string' && 'copyFrom' in content)) continue;
+    if (lastSeen.has(dest) || !(await isRegularFile(dest))) continue;
+    const same = await readFile(dest).then((current) => current.equals(typeof content === 'string' ? Buffer.from(content) : content), () => false);
+    if (!same && !(await isKnownUnderAnotherName(dest))) appeared.push(basename(dest));
+  }
+  refuseChanged(appeared);
 }
 
 /**
@@ -1940,6 +2011,7 @@ export async function writeProjectFolder(
   const { early, late } = copy === null ? { early: [], late: [] } : await copyRemovals(dir, copy, []);
   const removals = [...early, ...late];
   await assertNoExternalChanges([...trackedWrites, ...removals], options.overwrite === true);
+  await assertNothingAppeared(dir, trackedWrites, options.overwrite === true);
 
   // A copy (RM-04 § 14, "Folder commit order"): the kept entries first, then the process files, then
   // the removals that replace the destination whole, then the manifest, then the process files the
@@ -1990,7 +2062,7 @@ export async function writeProjectFolder(
   // Snapshot posterior a la escritura: para el próximo `writeProjectFolder` de este proceso, "lo
   // que acabamos de escribir" ya cuenta como "lo último que vimos" (solo para los archivos
   // rastreados; ver `assertNoExternalChanges`).
-  for (const { dest } of [...trackedWrites, ...removals]) {
+  for (const { dest } of [...(copy?.writes ?? []), ...trackedWrites, ...removals]) {
     await rememberSnapshot(dest);
   }
 }
@@ -2180,6 +2252,18 @@ async function writeRepositoryFolder(
       );
     }
   }
+  // The version 1 → repository move also removes the root scenarios: one that appeared at the root
+  // holds something else than what moves to the process folder (#1028).
+  const moved = enDisco === null ? Object.entries(processes[0]!.scenarios) : [];
+  await assertNothingAppeared(
+    dir,
+    [
+      ...trackedWrites,
+      ...catalog.writes,
+      ...moved.map(([name, scenario]) => ({ dest: join(dir, name), content: `${JSON.stringify(scenario, null, 2)}\n` })),
+    ],
+    options.overwrite === true,
+  );
   // The manifest goes after every process file and before the retirements (QA of #511, nit 4): a
   // crash half-way through the first version 2 save leaves the version 1 manifest pointing at the
   // root files, still there, instead of a version 2 one pointing at folders not written yet.
@@ -2221,7 +2305,7 @@ async function writeRepositoryFolder(
     await removeFolders(created);
     throw error;
   }
-  for (const { dest } of [...trackedWrites, ...catalog.writes, manifestWrite, ...removals, ...catalog.removals, ...replaced]) {
+  for (const { dest } of [...(copy?.writes ?? []), ...trackedWrites, ...catalog.writes, manifestWrite, ...removals, ...catalog.removals, ...replaced]) {
     await rememberSnapshot(dest);
   }
   // The object files now hold exactly the document's objects, written or kept: those are the ones a
@@ -2429,4 +2513,58 @@ async function foreignFiles(processDir: string, process: Pick<ProcessDocument, '
     }
   }
   return stale;
+}
+
+/**
+ * Replaces a few files of an existing project folder (#997), checked as `writeProjectFolder` checks
+ * its own: every destination (`assertValidDestination`), refused when one changed on disk since this
+ * process last read it (`E-CAMBIO-EXTERNO`), temporaries first. Unlike its commit, no file is ever
+ * absent meanwhile: each old one is copied (not moved) to `.prev-*` and the new one renamed over it,
+ * so a reader never takes a project folder for a loose one. A failure puts the old ones back.
+ * Nothing else of the folder is touched. The caller reads each file (`rememberSnapshot`) before
+ * building `writes`.
+ */
+export async function commitProjectFiles(
+  dir: string,
+  writes: readonly { readonly dest: string; readonly content: string }[],
+  fsImpl: WriteProjectFsImpl = {},
+): Promise<void> {
+  const doRename = fsImpl.rename ?? rename;
+  for (const { dest } of writes) await assertValidDestination(dest, new Set<string>());
+  await assertNoExternalChanges(writes, false);
+  const tmpPaths: string[] = [];
+  /** The destinations already replaced, with the copy of what each one held. */
+  const done: { dest: string; prev: string | null }[] = [];
+  const copies: string[] = [];
+  try {
+    for (const { dest, content } of writes) {
+      const tmp = `${dest}.tmp-${randomSuffix()}`;
+      tmpPaths.push(tmp);
+      await writeTemp(tmp, content);
+    }
+    for (const [i, { dest }] of writes.entries()) {
+      let prev: string | null = null;
+      if (await pathExists(dest)) {
+        prev = `${dest}.prev-${randomSuffix()}`;
+        copies.push(prev);
+        await copyFile(dest, prev);
+      }
+      await doRename(tmpPaths[i]!, dest);
+      done.push({ dest, prev });
+    }
+  } catch (error) {
+    const pending: string[] = [];
+    for (const { dest, prev } of done.reverse()) {
+      await (prev === null ? unlink(dest) : doRename(prev, dest)).catch(() => pending.push(prev ?? dest));
+    }
+    await Promise.all([...tmpPaths, ...copies.filter((copy) => !pending.includes(copy))].map((p) => unlink(p).catch(() => {})));
+    if (pending.length === 0) throw error;
+    await writeRecoveryFile(dir, pending).catch(() => {});
+    throw new ProjectIOError(
+      'E-RECUPERACION-PENDIENTE',
+      `El guardado falló y el deshacer no pudo restaurar por completo: ${pending.join(', ')}. Revisa "${RECOVERY_FILE}" en la carpeta del proyecto.`,
+    );
+  }
+  await Promise.all(copies.map((copy) => unlink(copy).catch(() => {})));
+  for (const { dest } of writes) await rememberSnapshot(dest);
 }
