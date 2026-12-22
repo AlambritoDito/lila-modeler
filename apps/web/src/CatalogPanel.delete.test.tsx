@@ -36,7 +36,7 @@ const P = T.catalogo.panel;
 const RECEPTIONIST: CatalogObject = { type: 'role', id: 'role-rec', name: 'Receptionist', revision: 1 };
 const AGENT: CatalogObject = { type: 'role', id: 'role-agent', name: 'Front desk agent', revision: 1 };
 const TEMP: CatalogObject = { type: 'role', id: 'role-temp', name: 'Temp', revision: 1 };
-const RISK: CatalogObject = { type: 'risk', id: 'risk-x', name: 'Overbooking', revision: 1 };
+const RISK: CatalogObject = { type: 'kpi', id: 'risk-x', name: 'Overbooking', revision: 1 };
 
 const xml = (task: string, extensions: string): string => `<?xml version="1.0" encoding="UTF-8"?>
 <bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:lila="https://lila-modeler.org/schema/bpmn/1" id="D_${task}" targetNamespace="urn:test">

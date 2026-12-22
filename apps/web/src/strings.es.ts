@@ -2263,8 +2263,8 @@ export const es: Strings = {
       buscar: 'Buscar en el catálogo',
       pistaBuscar: 'Busca por nombre o id',
       objetos: 'Objetos del catálogo',
-      tipos: { role: 'Roles', unit: 'Unidades', system: 'Sistemas', document: 'Documentos', position: 'Puestos', person: 'Personas', control: 'Controles', 'risk-scale': 'Escalas de riesgo' },
-      tipo: { role: 'Rol', unit: 'Unidad', system: 'Sistema', document: 'Documento', position: 'Puesto', person: 'Persona', control: 'Control', 'risk-scale': 'Escala de riesgo' },
+      tipos: { role: 'Roles', unit: 'Unidades', system: 'Sistemas', document: 'Documentos', position: 'Puestos', person: 'Personas', control: 'Controles', 'risk-scale': 'Escalas de riesgo', risk: 'Riesgos' },
+      tipo: { role: 'Rol', unit: 'Unidad', system: 'Sistema', document: 'Documento', position: 'Puesto', person: 'Persona', control: 'Control', 'risk-scale': 'Escala de riesgo', risk: 'Riesgo' },
       vacio: 'Ninguno todavía',
       sinResultados: 'Nada del catálogo coincide',
       usos: (n: number): string => (n === 1 ? '1 uso' : `${n} usos`),
@@ -2293,6 +2293,8 @@ export const es: Strings = {
         method: { manual: 'Manual', 'semi-automated': 'Semiautomático', automated: 'Automático' },
         frequency: { continuous: 'Continua', 'per-event': 'Por evento', daily: 'Diaria', weekly: 'Semanal', monthly: 'Mensual', quarterly: 'Trimestral', yearly: 'Anual', 'ad-hoc': 'Ocasional' },
       },
+      /** #774: under the controls of a risk (RM-03 § 6.4). */
+      controlesNota: 'Los controles son vínculos; no cambian la evaluación.',
       si: 'Sí',
       no: 'No',
       escala: {

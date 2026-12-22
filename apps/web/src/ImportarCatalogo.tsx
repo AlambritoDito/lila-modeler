@@ -14,7 +14,7 @@
  *   listed in a `DataTable`, which draws only those in view.
  */
 import {
-  CATALOG_TABLE_TYPES, planCatalogImport, readCatalogSheets, REFERENCE_FIELDS,
+  CATALOG_TABLE_TYPES, isKnownCatalogType, planCatalogImport, readCatalogSheets, REFERENCE_FIELDS,
   type CatalogBatchResult, type CatalogImportPlan, type PlannedRow, type ProjectDocument, type RefusedRow,
 } from '@lila-modeler/engine/project';
 import { WorkbookReadError, type ReadSheet } from '@lila-modeler/engine/scenario-sheets';
@@ -238,7 +238,8 @@ export function ImportarCatalogo({ documento, tipoInicial, mostrarIds, aplicar, 
         case 'parent-cycle':
           return M.cicloPadre(nombreDe('unit', celda(r.sheet, r.row, 'parentRef') ?? ''));
         case 'read-only':
-          return M.soloLectura;
+          // As in the panel (RM-03 § 12): a known type is read-only for a field it holds.
+          return isKnownCatalogType(type) ? S.catalogo.panel.soloLecturaCampo(type, celda(r.sheet, r.row, 'id') ?? '') : M.soloLectura;
         case 'cell-type':
           return M.celda(r.message);
         default:
