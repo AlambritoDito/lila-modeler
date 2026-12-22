@@ -2377,6 +2377,33 @@ export const en = {
       },
       /** #774: under the controls of a risk (RM-03 § 6.4). */
       controlesNota: 'Controls are links; they do not change the assessment.',
+      /** #813: the assessment of a risk (RM-03 § 6). */
+      evaluacion: {
+        pares: { inherent: 'Inherent', residual: 'Residual' },
+        ejes: { inherentLikelihood: 'Inherent likelihood', inherentImpact: 'Inherent impact', residualLikelihood: 'Residual likelihood', residualImpact: 'Residual impact' },
+        parSinEvaluar: { inherent: 'Inherent not assessed', residual: 'Residual not assessed' },
+        sinEvaluar: 'Not assessed',
+        elegirEscala: 'Choose a scale',
+        seCrea: '5 × 5 (created when you assess)',
+        fuera: 'outside the scale',
+        incompleta: 'incomplete',
+        sinElegir: 'No scale chosen: these values are not placed.',
+        sinUbicar: 'Not placed: its scale is not in the catalog.',
+        sinRejilla: 'The levels of this scale cannot be read.',
+        pendiente: 'Not saved yet: choose both likelihood and impact.',
+        juntos: 'Not saved yet: repair the other assessment too; both are saved together.',
+        fecha: 'Assessed on',
+        sinFecha: 'Undated',
+        rechazo: {
+          revision: (nombre: string): string => `${nombre} changed meanwhile: choose again.`,
+          noExiste: 'This risk is no longer in the catalog.',
+          sinEscala: (id: string): string => `No risk scale has the id ${id}.`,
+          fueraDeEscala: (eje: string, valor: number, niveles: number, escala: string): string =>
+            `${eje} ${valor} is above the ${niveles} levels of the scale «${escala}».`,
+          mitad: (par: 'inherent' | 'residual'): string => `The ${par} assessment is incomplete: complete it or set it to «Not assessed» first.`,
+          otro: (detalle: string): string => detalle,
+        },
+      },
       si: 'Yes',
       no: 'No',
       /** #773: the levels and bands of a risk scale (RM-03 § 4.4, § 6.2). */

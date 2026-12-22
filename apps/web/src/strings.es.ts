@@ -2295,6 +2295,34 @@ export const es: Strings = {
       },
       /** #774: under the controls of a risk (RM-03 § 6.4). */
       controlesNota: 'Los controles son vínculos; no cambian la evaluación.',
+      /** #813: the assessment of a risk (RM-03 § 6). */
+      evaluacion: {
+        pares: { inherent: 'Inherente', residual: 'Residual' },
+        ejes: { inherentLikelihood: 'Probabilidad inherente', inherentImpact: 'Impacto inherente', residualLikelihood: 'Probabilidad residual', residualImpact: 'Impacto residual' },
+        parSinEvaluar: { inherent: 'Inherente sin evaluar', residual: 'Residual sin evaluar' },
+        sinEvaluar: 'Sin evaluar',
+        elegirEscala: 'Elige una escala',
+        seCrea: '5 × 5 (se crea al evaluar)',
+        fuera: 'fuera de la escala',
+        incompleta: 'incompleta',
+        sinElegir: 'Sin escala elegida: estos valores no se ubican.',
+        sinUbicar: 'Sin ubicar: su escala no está en el catálogo.',
+        sinRejilla: 'Los niveles de esta escala no se pueden leer.',
+        pendiente: 'Aún sin guardar: elige probabilidad e impacto.',
+        juntos: 'Aún sin guardar: corrige también la otra evaluación; se guardan juntas.',
+        fecha: 'Evaluado el',
+        sinFecha: 'Sin fecha',
+        rechazo: {
+          revision: (nombre: string): string => `${nombre} cambió mientras tanto: elige de nuevo.`,
+          noExiste: 'Este riesgo ya no está en el catálogo.',
+          sinEscala: (id: string): string => `Ninguna escala de riesgo tiene el id ${id}.`,
+          fueraDeEscala: (eje: string, valor: number, niveles: number, escala: string): string =>
+            `${eje} ${valor} supera los ${niveles} niveles de la escala «${escala}».`,
+          mitad: (par: 'inherent' | 'residual'): string =>
+            `La evaluación ${par === 'inherent' ? 'inherente' : 'residual'} está incompleta: complétala o ponla en «Sin evaluar» primero.`,
+          otro: (detalle: string): string => detalle,
+        },
+      },
       si: 'Sí',
       no: 'No',
       escala: {
