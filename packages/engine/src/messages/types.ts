@@ -660,6 +660,11 @@ export interface CliMessages {
   lossOther: (detail: string) => string;
   /** One of Lila's prefixes is bound to another namespace and used (RM-06 § 7). */
   prefixInUse: (prefix: string, iri: string) => string;
+  /* Why a side of a comparison of versions cannot be read (RM-09, `docs/VERSIONS.md` § 6.1). */
+  unreadableContentMissing: () => string;
+  unreadableNotXml: () => string;
+  unreadableNoDefinitions: () => string;
+  unreadableTooDeep: () => string;
   editUnknownId: (id: string) => string;
   editNotAStep: (id: string, type: string) => string;
   editOtherProcess: (id: string, process: string) => string;
