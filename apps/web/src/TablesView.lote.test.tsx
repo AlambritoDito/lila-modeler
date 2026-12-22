@@ -436,7 +436,7 @@ describe('bulk edits in a catalog tab: one applyCatalogEdits call, one undo entr
     expect(marcadas()).toEqual([`Receptionist · ${H.unitRef}`, `Shift supervisor · ${H.unitRef}`]);
   });
 
-  it('exact copy (Systems, Advanced on, eight columns, both rows); pasted back it writes nothing and keeps the undo entry', async () => {
+  it('exact copy (Systems, Advanced on, ten columns, both rows); pasted back it writes nothing and keeps the undo entry', async () => {
     const m = await montar(hotelTables(), { mostrarIds: true });
     await pestana('Systems');
     const id = celda('Key card encoder', H.id);
@@ -444,7 +444,7 @@ describe('bulk edits in a catalog tab: one applyCatalogEdits call, one undo entr
     const todo = await tecla(id, 'a', { metaKey: true });
     expect(todo.defaultPrevented).toBe(true);
     const texto = await copiar();
-    expect(texto).toBe(`constructor\tKey card encoder\t\t1\t${GHOST_ROLE}\t[${GHOST_ROLE}]\t\t\n${PMS}\tProperty management system\t\t3\t${RECEPTIONIST}\tReceptionist\thttps://pms.example.test/\t\n`);
+    expect(texto).toBe(`constructor\tKey card encoder\t\t1\t${GHOST_ROLE}\t[${GHOST_ROLE}]\t\t\t\t\n${PMS}\tProperty management system\t\t3\t${RECEPTIONIST}\tReceptionist\thttps://pms.example.test/\t\t\t\n`);
     await enfocar(celda('Key card encoder', H.id));
     await pegar(texto);
     expect(m.estado.escrituras).toBe(0);
@@ -526,8 +526,8 @@ describe('bulk edits in a catalog tab: one applyCatalogEdits call, one undo entr
     await enfocar(celda('Property management system', H.description));
     await pegar('a\nb\nc');
     expect(m.estado.escrituras).toBe(0);
-    expect(dialogo().querySelector('.tabla-rechazos p')!.textContent).toBe(T.tabla.lote.noCabe(3, 1, 1, 6));
-    expect(anuncio()).toBe(T.tabla.lote.noCabe(3, 1, 1, 6));
+    expect(dialogo().querySelector('.tabla-rechazos p')!.textContent).toBe(T.tabla.lote.noCabe(3, 1, 1, 8));
+    expect(anuncio()).toBe(T.tabla.lote.noCabe(3, 1, 1, 8));
   });
 
   it('a pasted catalog cell with a control character is refused, naming the code point', async () => {

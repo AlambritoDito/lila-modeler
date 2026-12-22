@@ -261,7 +261,7 @@ English is the base language; Spanish versions live under `docs/es/`.
   "for agents" section.
 - [`MCP.md`](docs/MCP.md) — the MCP server and its fifty-one tools.
 - [`THEMES.md`](docs/THEMES.md) — the theme format.
-- [`DECISIONS.md`](docs/DECISIONS.md) — architecture decision records (ADR-001 … ADR-042).
+- [`DECISIONS.md`](docs/DECISIONS.md) — architecture decision records (ADR-001 … ADR-043).
 - [`ROADMAP.md`](docs/ROADMAP.md) — the organizational roadmap: planned repository, catalog,
   tables, RACI, Insights, maps, risks and governance; current gaps and phased acceptance
   (research notes in [`docs/research/`](docs/research/README.md)).
@@ -282,6 +282,7 @@ English is the base language; Spanish versions live under `docs/es/`.
   ADR-041), planned.
 - [`VERSIONS.md`](docs/VERSIONS.md) — saved versions of a process, their states, recovery and
   comparison (RM-09, ADR-042), planned.
+- [`QUALITY_RECORDS.md`](docs/QUALITY_RECORDS.md) — quality records (RM-10, ADR-043), planned.
 - [`BIZAGI_PARITY.md`](docs/BIZAGI_PARITY.md) — reference behaviour checklist and documented
   differences.
 - [`COMING-FROM-BIZAGI.md`](docs/COMING-FROM-BIZAGI.md) — screen-by-screen guide for Bizagi users.

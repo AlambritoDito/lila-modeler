@@ -56,7 +56,7 @@ Phase numbers below are roadmap phases, not the historical M0–M6 milestones.
 | Version history and semantic comparison | Partial: version tag only, B2 | Snapshots, history and semantic diff | 7 / repository identities | Compare published and draft versions without confusing scenarios |
 | Approval, release and process portal | Planned, B7 | Review, validity, publication and reader navigation | 7 / history and server | Reader sees released content; editor changes a draft |
 | Team collaboration | Planned, B5/B7 | Server, accounts, permissions, comments, audit, notifications, conflict handling | 7 / object storage | Unauthorized writes fail; concurrent edits cannot silently overwrite |
-| Operational quality records | Planned, B7 | Audits, findings, nonconformities and CAPA | 7 / server governance | Record has owner, due date, history and design-object links |
+| Operational quality records | Planned, B7 | Audits, findings, nonconformities and CAPA | 7 / server governance | Record has an owner role, due date and design-object links ([RM-10](QUALITY_RECORDS.md)); a history of changes needs the server |
 | Repository API/MCP and AI assistance | Partial: per-process modelling, annotation, simulation and export tools with dry-run, B6 | Catalog and repository tools, interviews, reviewed proposals | 8 / repository services | A proposed change is inspectable before application |
 | Mining, measured KPIs and workflow integrations | Planned; connector compatibility unverified, B7 | Observed-data import and external adapters | 8 / provenance and API | Compare observed and simulated data with declared units and mappings |
 | Full vendor parity and proprietary import | Unverified | Edition-specific audit and real round-trip fixtures | Separate assessment / access to source tools | Publish tested coverage and losses, never infer support from screenshots |
@@ -180,16 +180,15 @@ chart are not ([RM-03](CATALOG_TYPES.md) derives the org chart from catalog obje
 
 Before the first milestone, RM-01 defines repository version 3 (process ids, catalog, attachments)
 on top of the shipped v2 layout and settles reference identity, the storage/revision interface,
-attachment rules and failure recovery. Later phases get separate contracts: six are written — map
+attachment rules and failure recovery. Later phases get separate contracts: nine are written — map
 types ([RM-02](MAPS_FORMAT.md), the drawn macroprocess map), catalog types and risk scoring
 ([RM-03](CATALOG_TYPES.md)), attachments ([RM-04](ATTACHMENTS.md)), KPI measurements
-([RM-05](KPI_MEASUREMENTS.md)), SIPOC and impact ([RM-06](SIPOC_AND_IMPACT.md)) and versions of a
-process ([RM-09](VERSIONS.md)) — and DMN, release workflow, collaboration and connectors are still
+([RM-05](KPI_MEASUREMENTS.md)), SIPOC and impact ([RM-06](SIPOC_AND_IMPACT.md)), map kinds
+([RM-07](MAP_KINDS.md)), products and data ([RM-08](PRODUCTS_AND_DATA.md)), versions of a
+process ([RM-09](VERSIONS.md)) and quality records ([RM-10](QUALITY_RECORDS.md)) — and DMN, release workflow, collaboration and connectors are still
 to come. These are explicitly deferred specifications, not choices silently delegated to a
 first-milestone PR. No runtime API, scenario schema or public error code changes in this
 documentation delivery.
-[RM-07](MAP_KINDS.md) (map kinds, session 14) and [RM-08](PRODUCTS_AND_DATA.md) (products and data, session 15) are
-written too.
 
 ## 4. Acceptance and validation
 

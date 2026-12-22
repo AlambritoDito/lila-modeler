@@ -210,19 +210,19 @@ const LILA_NAMESPACES: ReadonlyMap<string, string> = new Map(Object.values(LILA_
 const LILA_BINDING = new RegExp(`xmlns:(${[...LILA_NAMESPACES.keys()].join('|')})\\s*=\\s*(?:"([^"]*)"|'([^']*)')`, 'g');
 
 /**
- * The first use, in file order, of the prefix `lila` or `lilasipoc` for a namespace that is not its
- * own (RM-06 § 2.2), the other one of Lila included: an element or an attribute, at any depth,
+ * The first use, in file order, of one of Lila's prefixes for a namespace that is not its own
+ * (RM-06 § 2.2), another one of Lila's included: an element or an attribute, at any depth,
  * wherever the prefix is declared. Read with it, bpmn-moddle renames an unknown namespace to one it
  * cannot write: writing the model throws (an element) or drops the content (an attribute); and with
- * a known one it may write an element under a prefix that is bound to the other there. `undefined`
+ * a known one it may write an element under a prefix that is bound to another there. `undefined`
  * when there is none, as in a file that only declares the prefix.
  *
- * The rename holds for the namespace and not for the prefix. So once one of the two prefixes is the
+ * The rename holds for the namespace and not for the prefix. So once one of Lila's prefixes is the
  * first to be bound to a namespace, a use of that namespace through another prefix (the default
  * namespace is written well) is as lost: it is the answer when the prefix itself has no use.
  */
 export function foreignPrefixUse(xml: string): ForeignPrefixUse | undefined {
-  // Nearly every file: neither prefix is bound to anything but its own namespace.
+  // Nearly every file: no prefix of Lila's is bound to anything but its own namespace.
   if ([...xml.matchAll(LILA_BINDING)].every(([, prefix, double, single]) => LILA_NAMESPACES.get(prefix!) === (double ?? single))) return undefined;
 
   const known = new Set(BpmnModdle(LILA_MODDLE).getPackages().map((pkg) => pkg.uri));
