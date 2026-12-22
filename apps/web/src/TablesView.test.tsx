@@ -169,14 +169,14 @@ describe('the catalog tabs', () => {
     primera.quitar();
 
     const segunda = await montar(doc);
-    expect(cabeceras()).toEqual(['Name', 'Revision', 'Unit', 'Attributes']);
+    expect(cabeceras()).toEqual(['Name', 'Revision', 'Unit', 'poolLinks', 'Attributes']);
     expect(casilla('Description')!.checked).toBe(false);
     await boton(T.tablas.exportarXlsx);
     const [tipo, bytes, nombre] = segunda.exportar.mock.calls[0]!;
     expect([tipo, nombre]).toEqual(['xlsx', 'Roles']);
     const hojas = readWorkbook(bytes as Uint8Array);
     expect(hojas.map((h) => h.name)).toEqual(['role']);
-    expect(hojas[0]!.rows[0]).toEqual(['name', 'revision', 'unitRef.name', 'attributes']);
+    expect(hojas[0]!.rows[0]).toEqual(['name', 'revision', 'unitRef.name', 'poolLinks', 'attributes']);
   });
 
   it('Advanced on: the id columns are shown and offered', async () => {
@@ -454,7 +454,7 @@ describe('the dialog', () => {
     await tecla(document.activeElement!, 'ArrowRight');
     expect(document.activeElement!.getAttribute('data-celda')).toBe('1:1');
     await tecla(document.activeElement!, 'End');
-    expect(document.activeElement!.getAttribute('data-celda')).toBe('1:4');
+    expect(document.activeElement!.getAttribute('data-celda')).toBe('1:5');
     await tecla(document.activeElement!, 'Home', { ctrlKey: true });
     expect(document.activeElement!.getAttribute('data-celda')).toBe('0:0');
     // One tab stop in the body.

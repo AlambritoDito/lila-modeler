@@ -71,6 +71,9 @@ export function ListaCatalogo({ campo, tipo, ids, catalogo, onCambiar }: Props):
                 // to a «×» that by then removes another entry.
                 else if (elegido === '') quitar(i);
                 else escribir(ids.map((otro, j) => (j === i ? elegido : otro)));
+                // A stored repeat is dropped with this write: when that takes this row away, the focus
+                // goes to «Add» rather than with it.
+                if (elegido !== '' && i >= new Set(i === ids.length ? [...ids, elegido] : ids.map((otro, j) => (j === i ? elegido : otro))).size) anadir.current?.focus();
               }}
             />
             {/* A press must not blur a field first: that would write it and move the rows under the pointer. */}
