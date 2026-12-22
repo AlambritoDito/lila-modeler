@@ -336,6 +336,9 @@ Agents, the CLI and the desktop app can work on the same `.lila`:
   holds it for more than 3 seconds, the call fails with `E-ARCHIVO-OCUPADO` («another program is
   saving … right now; nothing was written. Try again in a moment.»). A lock untouched for 10
   seconds is treated as left by a crash and removed.
+- **Links and read-only files.** A `.lila` that is a symbolic link is written through it, and the
+  link stays one. A read-only file, or a link that leads to no file, is refused and nothing is
+  written.
 - **Changed on disk.** If the file changed between the tool's read and its write, nothing is written
   and the call fails («… changed on disk while this call was working on it; nothing was written.
   Try again.»). Call it again: it reads the new file. A saved run is the exception: it is appended
