@@ -2,6 +2,8 @@
 
 Commit `7ee7ff80` (2.0.0-alpha.8), browser build, Chrome headless, 1440 × 900, English, Lila Light, normal density. Three inputs: the demo the app opens with (simulation), the synthetic hotel of the web tests ([`tools/fixture.mts`](tools/fixture.mts)) and `npm run synthetic -- --size l` (200 processes, 5,000 catalog objects, 14,000 elements). The desktop app was not opened; its differences come from `apps/desktop/src/menu.ts`.
 
+Since then the app has gained one more dialog, the process card (#980), and the engine a tenth catalog type, `kpi`. The counts below are of that commit; [part 7](07-coverage.md) covers both.
+
 ## 1.1 What the audit says
 
 1. **The repository lives in a File menu.** Nine views (catalog, RACI, tables, text, process tree, organization chart, register, heatmap, risk–control matrix) sit between “Save as” and “Export”, in a list of 24 entries. ⌘K reaches them too.
