@@ -35,6 +35,9 @@ const BY_PREFIX = ruleFor(new Set(), new Set(), new Set());
  */
 const RULES = new WeakMap<object, Hidden>();
 
+/** The document itself, for a result that quotes a reason of the reader (`scrubber`). */
+const SOURCES = new WeakMap<object, ProjectDocument>();
+
 /** @internal The rule of `document`, for an output that is not a card or a summary (KPIs, #965). */
 export function personRule(document: ProjectDocument): Hidden {
   const persons = new Set<string>();
@@ -53,7 +56,48 @@ export function personRule(document: ProjectDocument): Hidden {
 /** @internal Remembers the rule of `document` for `derived`, which it returns. */
 export function withPersonRule<T extends object>(derived: T, document: ProjectDocument): T {
   RULES.set(derived, personRule(document));
+  SOURCES.set(derived, document);
   return derived;
+}
+
+/**
+ * The one rule for a text of the engine or of a parser, which may quote a piece of a file (a reason
+ * in `problems` or `unreadable`): without `persons`, every person id in it, and anything that reads
+ * as one, is replaced (#965, #1061).
+ */
+export function scrubber(document: ProjectDocument, persons: boolean | undefined, locale: Locale = 'en'): (text: string) => string {
+  if (persons === true) return (text) => text;
+  const label = agentToolMessages(locale).insightPersonHidden();
+  const ids = new Set((document.catalog ?? []).filter((o) => o.type === 'person').map((o) => o.id));
+  // `JSON.parse` quotes a window of the file, which may hold only the tail of an id: the quote goes whole.
+  return (text) => withoutJsonQuote(text).replace(/[a-z0-9][a-z0-9-]*/g, (word) => (ids.has(word) || word.startsWith('person-') ? label : word));
+}
+
+/**
+ * `text` with what `JSON.parse` quotes, from the first `"` to the one before ` is not valid JSON`,
+ * cut to `…`. Any other reason, however many quotes it has, stays. Linear: a regex that restarts at
+ * every quote takes half a minute on a long reason of a model (#1061).
+ */
+function withoutJsonQuote(text: string): string {
+  const after = text.lastIndexOf(' is not valid JSON');
+  if (after < 0) return text;
+  const quoted = text.slice(0, after);
+  let from = quoted.indexOf('"');
+  const to = quoted.endsWith('...') ? after - 4 : after - 1;
+  if (from < 0 || to <= from || text[to] !== '"') return text;
+  if (quoted.slice(0, from).endsWith('...')) from -= 3;
+  return `${text.slice(0, from)}…${text.slice(after)}`;
+}
+
+/** `list` with each reason under `scrubber`; `file` and the rest, which say what to fix, stay. */
+export function scrubbedMessages<T extends { readonly message: string }>(
+  list: readonly T[],
+  document: ProjectDocument,
+  persons: boolean | undefined,
+  locale: Locale = 'en',
+): T[] {
+  const scrub = scrubber(document, persons, locale);
+  return list.map((item) => ({ ...item, message: scrub(item.message) }));
 }
 
 const LIST_TYPES = { roles: 'role', systems: 'system', documents: 'document', inputs: 'document', outputs: 'document', risks: 'risk', controls: 'control' } as const;
@@ -78,7 +122,8 @@ export function processCardWithoutPersons(card: ProcessCard, locale: Locale = 'e
  * A supplier or customer of an unknown type never resolves: no object has the type ''.
  */
 export function processSipocWithoutPersons(sipoc: ProcessSipoc, locale: Locale = 'en'): ProcessSipoc {
-  if (!('tables' in sipoc)) return sipoc;
+  // A copy has no document: what reads as a person's id still goes.
+  if (!('tables' in sipoc)) return { ...sipoc, unreadable: scrubber(SOURCES.get(sipoc) ?? ({} as ProjectDocument), false, locale)(sipoc.unreadable) };
   const hidden = RULES.get(sipoc) ?? BY_PREFIX;
   const label = agentToolMessages(locale).insightPersonHidden();
   const party = (p: SipocParty): SipocParty => {

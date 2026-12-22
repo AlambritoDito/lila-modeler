@@ -277,6 +277,23 @@ describe('exports', () => {
     expect(everything(processSipocWorkbook(check, { includePersons: true }).bytes)).toContain(person);
   });
 
+  test('no person id in the reason of a model that cannot be read', async () => {
+    const document = await sipocHotelRepository();
+    for (const person of [BEN_CARTER, 'person-ben-carter']) {
+      const sipoc = await sipocOf(process(task(person) + task(person)), document);
+      const reason = (sipoc as { unreadable: string }).unreadable;
+      expect(reason).toContain(person);
+      expect(processSipocCsv(sipoc, { includePersons: true }).text).toContain(person);
+      for (const shown of [sipoc, { ...sipoc }]) {
+        // A copy knows no person: it hides what reads as one.
+        if (shown !== sipoc && person === BEN_CARTER) continue;
+        expect(processSipocCsv(shown).text).not.toContain(person);
+        expect(processSipocCsv(shown, { locale: 'es' }).text).toContain('una persona (nombre omitido)');
+        expect(everything(processSipocWorkbook(shown).bytes)).not.toContain(person);
+      }
+    }
+  });
+
   test('a person who exists does not make a type="person" entry resolve', async () => {
     const document = await sipocHotelRepository();
     const sipoc = await sipocOf(process(ext(`<lilasipoc:supplier type="person" ref="${BEN_CARTER}" />`)), document);
