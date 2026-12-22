@@ -66,6 +66,12 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 const optional = (rule: Rule): Rule => (value, card) => value === undefined || rule(value, card);
 const isText: Rule = (value) => typeof value === 'string';
 
+/** A real instant as `toISOString()` writes it: the form of `savedAt`, without its 30 February or hour 24. */
+function isCreationTime(value: unknown): boolean {
+  const instant = instantOf(value);
+  return instant !== undefined && new Date(instant).toISOString().startsWith((value as string).slice(0, 19));
+}
+
 /** `true` for text of at most `max` code points. */
 function atMost(text: string, max: number): boolean {
   return text.length <= max || (text.length <= 2 * max && [...text].length <= max);
@@ -107,7 +113,7 @@ const CARD_FIELDS: readonly (readonly [string, Rule])[] = [
   ['processName', isText],
   // Written trimmed: the length is that of the trimmed text. A control character is refused anywhere.
   ['name', (value) => typeof value === 'string' && value.trim() !== '' && atMost(value.trim(), 120) && !/\p{Cc}/u.test(value)],
-  ['createdAt', (value) => instantOf(value) !== undefined],
+  ['createdAt', isCreationTime],
   ['state', (value) => STATES.has(value)],
   ['releasedOn', optional(isDate)],
   ['validUntil', optional(isDate)],

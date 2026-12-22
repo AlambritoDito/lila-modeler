@@ -171,6 +171,8 @@ describe('a card with anything invalid is excluded, explained and kept (§ 2.4)'
     ['name ending in a line break', { name: '1.0\n' }, invalid('name')],
     ['createdAt without a time', { createdAt: '2026-12-02' }, invalid('createdAt')],
     ['createdAt with an offset', { createdAt: '2026-12-02T09:30:00+01:00' }, invalid('createdAt')],
+    ['createdAt on 30 February', { createdAt: '2026-02-30T09:30:00Z' }, invalid('createdAt')],
+    ['createdAt at hour 24', { createdAt: '2026-12-02T24:00:00Z' }, invalid('createdAt')],
     ['a state a newer build adds', { state: 'retired' }, invalid('state')],
     ['releasedOn that is no date', { releasedOn: '4 December' }, invalid('releasedOn')],
     ['validUntil 2026-02-30', { validUntil: '2026-02-30' }, invalid('validUntil')],
