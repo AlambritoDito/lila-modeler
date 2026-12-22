@@ -972,6 +972,22 @@ describe('rows that fit on a page (#1083)', () => {
     for (const row of rows) expect([...row].length).toBeLessThanOrEqual(600);
   });
 
+  test('a KPI name too long for a row goes on the next ones in the table of values, linked each time', async () => {
+    const name = '漢'.repeat(2000);
+    const base = await manualHotelRepository();
+    const kpi = { type: 'kpi', id: 'kpi-long', name } as CatalogObject;
+    const repository = await withXml(withCatalog(base, {}, [kpi]), 'check-in', (xml) => annotateElement(xml, 'Task_Verify', { refs: { kpiRef: [kpi.id] } }));
+    const { dom } = await html(repository);
+    const links = [...dom.querySelectorAll('td a')].filter((a) => a.textContent!.startsWith('漢'));
+    const perTable = new Map<Element, string[]>();
+    for (const a of links) perTable.set(a.closest('table')!, [...(perTable.get(a.closest('table')!) ?? []), a.textContent!]);
+    const continued = [...perTable.values()].filter((parts) => parts.length > 1);
+    // The values of the annex and of the chapter.
+    expect(continued.length).toBeGreaterThanOrEqual(2);
+    for (const parts of continued) expect(parts.join('')).toBe(name);
+    resolves(dom);
+  });
+
   test('a row is not cut inside a combining sequence or a joined emoji', async () => {
     for (const cluster of ['x\u0301\u0302', '\u{1F468}\u200D\u{1F469}\u200D\u{1F467}', '\u{1F1F2}\u{1F1FD}']) {
       const rows = await rowsOf(`z${cluster.repeat(3000)}`);

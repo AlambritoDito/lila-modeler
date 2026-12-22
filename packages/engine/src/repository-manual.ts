@@ -276,12 +276,16 @@ function pieces(cell: Cell, width: number, room: number): Cell[] {
   const out: CellLink[][] = [[]];
   let used = 0;
   for (const link of cell) {
-    used += units(link.text) + 2;
-    if (used > CELL_LINES * width && out.at(-1)!.length > 0) {
-      out.push([]);
-      used = units(link.text);
+    // A text too long for one row goes on the next ones, each part a link of its own.
+    for (const [at, text] of (pieces(link.text, width, room) as string[]).entries()) {
+      used += units(text) + 2;
+      // Never two parts of one text in a row: they would be joined by a comma.
+      if ((at > 0 || used > CELL_LINES * width) && out.at(-1)!.length > 0) {
+        out.push([]);
+        used = units(text);
+      }
+      out.at(-1)!.push({ ...link, text });
     }
-    out.at(-1)!.push(link);
   }
   return out;
 }
