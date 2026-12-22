@@ -96,4 +96,38 @@ describe('ListaCatalogo (#789)', () => {
     tecla(campos(raiz)[1]!, 'Enter');
     expect(escrito).toHaveBeenCalledExactlyOnceWith(['ghost']);
   });
+
+  it('an emptied row leaves the focus on «Add», also the last row', () => {
+    const { raiz, escrito } = montar(['receptionist', 'auditor']);
+    const anadir = (): HTMLButtonElement => boton(raiz, P.listaAnadirA('Roles'));
+    teclear(campos(raiz)[0]!, '');
+    act(() => { campos(raiz)[0]!.blur(); });
+    expect(escrito).toHaveBeenLastCalledWith(['auditor']);
+    expect(document.activeElement).toBe(anadir());
+    teclear(campos(raiz)[0]!, '');
+    tecla(campos(raiz)[0]!, 'Enter');
+    expect(escrito).toHaveBeenLastCalledWith(null);
+    expect(document.activeElement).toBe(anadir());
+  });
+
+  it('an added row does not come back when the list returns to what it was (undo)', () => {
+    const raiz = document.createElement('div');
+    document.body.append(raiz);
+    const react = createRoot(raiz);
+    const catalogo: CatalogoPanel = { objetos: OBJETOS, conCatalogo: true, crear: vi.fn(async () => null), adoptar: vi.fn(async () => null) };
+    const pintar = (ids: readonly string[]): void => act(() => { react.render(<ListaCatalogo campo="Roles" tipo="role" ids={ids} catalogo={catalogo} onCambiar={() => {}} />); });
+    desmontar.push(() => { act(() => { react.unmount(); }); raiz.remove(); });
+    pintar(['receptionist']);
+    pulsar(boton(raiz, P.listaAnadirA('Roles')));
+    pintar(['receptionist', 'auditor']);
+    pintar(['receptionist']);
+    expect(valores(raiz)).toEqual(['Receptionist']);
+  });
+
+  it('describes the field of a repeated entry with its note', () => {
+    const { raiz } = montar(['receptionist', 'receptionist']);
+    const id = campos(raiz)[1]!.getAttribute('aria-describedby')!;
+    expect(document.getElementById(id)!.textContent).toBe(P.listaRepetido);
+    expect(campos(raiz)[0]!.hasAttribute('aria-describedby')).toBe(false);
+  });
 });

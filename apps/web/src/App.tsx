@@ -29,7 +29,7 @@ import { TablesView } from './TablesView';
 import { TextualView } from './TextualView';
 import { ProcessTree } from './ProcessTree';
 import { OrgChart } from './OrgChart';
-import { buildIndex, scanProcesses, type ProcessScan, type ScanCache } from './catalogo';
+import { rolesByPool, buildIndex, scanProcesses, type ProcessScan, type ScanCache } from './catalogo';
 import { PestanasProcesos } from './PestanasProcesos';
 import { mapasEnOrden, MapView } from './MapView';
 import type { MapCanvasHandle } from './mapa/MapCanvas';
@@ -1549,6 +1549,24 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
       setIoError(e instanceof Error ? e.message : String(e));
     }
   }
+  /**
+   * #792: the repository as the pool links read it — process ids and names, and the canvas
+   * process's scenarios as they are now. One object per change; the engine is asked by the panel.
+   */
+  const documentoDePools = useMemo((): ProjectDocument | undefined => {
+    if (suelto) return undefined;
+    const base = documentoDelCatalogo(extras);
+    const lista: readonly ProcessDocument[] = procesos.length > 0
+      ? procesos.map((p, i) => (i === activo ? { ...p, scenarios: escenarios } : p))
+      : [{ ...(idSinLista.current !== undefined ? { id: idSinLista.current } : {}), slug: processSlug(projectName), name: projectName,
+        model: base.model, scenarios: escenarios, scenarioRevisions: {}, runs: [] }];
+    return withProcesses(base, lista);
+    // `documentoDelCatalogo` reads the project's identity, listed here.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [suelto, extras, procesos, activo, escenarios, projectId, projectName, procesoId, archivo]);
+  /** #792: the roles linked to each pool of the canvas process, for the Resources step and Results. */
+  const idDelProcesoEnLienzo = procesos.length > 0 ? procesos[activo]?.id : idSinLista.current;
+  const rolesDelProceso = useMemo(() => rolesByPool(extras.catalog ?? [], idDelProcesoEnLienzo), [extras.catalog, idDelProcesoEnLienzo]);
   /** #674: the slug each process is indexed by; a one-process project has no list, and its slug is the project's. */
   const procesosDelCatalogo = procesos.length > 0 ? procesos : [{ slug: processSlug(projectName), name: projectName }];
   const activoDelCatalogo = procesos.length > 0 ? activo : 0;
@@ -3555,6 +3573,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
    */
   const vistaResultados = corrida !== null && ir !== null
     ? <ResultsView ir={ir} scenario={corrida.scenario} result={corrida.result}
+        roles={rolesDelProceso}
         log={corridaActual === undefined ? undefined : logs.current.get(corridaActual.id)} />
     : <p>{S.app.sinResultados} {runs.length > 0 && S.app.sinCorridaActual}</p>;
 
@@ -3654,6 +3673,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
    */
   const panelEscenario = (
     <ScenarioPanel
+      rolesDePool={suelto ? undefined : { porPool: rolesDelProceso, abrirCatalogo: () => { abrirCatalogo(); } }}
       enVentana={ventanaEscenario !== null}
       archivo={escenarioId}
       escenarios={escenarios}
@@ -3766,7 +3786,9 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
         objeto={objetoPedido}
         indice={indiceCatalogo}
         procesos={procesosDelCatalogo}
-        actualizar={(objeto, campos) => cambiarCatalogo((doc) => updateCatalogObject(doc, { ...campos, id: objeto.id, type: objeto.type, baseRevision: objeto.revision }), true)}
+        documento={documentoDePools}
+        // #792: a new pool link is checked against the processes, which the catalog document leaves out.
+        actualizar={(objeto, campos) => cambiarCatalogo((doc) => updateCatalogObject(campos['poolLinks'] === undefined ? doc : { ...documentoDePools!, ...extrasDe(doc) }, { ...campos, id: objeto.id, type: objeto.type, baseRevision: objeto.revision }), true)}
         puedeDeshacer={deshacerCatalogo !== null}
         onDeshacer={() => void deshacerCambioCatalogo()}
         onIr={(uso) => void irAUso(uso)}

@@ -7791,3 +7791,25 @@ it('the organization chart opens from the File menu and ⌘K and hands a row to 
   await teclaPaleta('Enter');
   expect(carta()?.open).toBe(true);
 });
+
+it('a pool link added in the catalog panel is checked against the processes and saved (#792)', async () => {
+  lienzoQueRecuerda();
+  const doc = hotelRepository();
+  await abrirRepositorio({ ...doc, scenarios: { 'as-is.scenario.json': { version: 1, name: 'AS-IS', model: 'model.bpmn', resources: { cashier: { capacity: 1 } } } }, scenarioRevisions: { 'as-is.scenario.json': 1 } });
+  await asentarReparse();
+  await abrirCatalogo();
+  await elegirEnCatalogo('Auditor');
+  const panel = (): HTMLElement => container.querySelector<HTMLElement>('.catalogo-pools')!;
+  const poner = async (etiqueta: string, valor: string): Promise<void> => {
+    const s = panel().querySelector<HTMLSelectElement>(`[aria-label="${etiqueta}"]`)!;
+    await act(async () => { Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(s, valor); s.dispatchEvent(new Event('change', { bubbles: true })); });
+  };
+  const P = T.catalogo.panel.pools;
+  await act(async () => { [...panel().querySelectorAll('button')].find((b) => b.textContent === P.anadir)!.click(); });
+  await poner(P.proceso(1), processesOf(doc)[0]!.id!);
+  await poner(P.pool(1), 'cashier');
+  await escapeEnCatalogo();
+  await click(T.app.guardar);
+  const guardado = vi.mocked(session.saveProject).mock.calls.at(-1)![0];
+  expect(guardado.catalog!.find((o) => o.name === 'Auditor')!.poolLinks).toEqual([{ process: processesOf(doc)[0]!.id, pool: 'cashier' }]);
+});
