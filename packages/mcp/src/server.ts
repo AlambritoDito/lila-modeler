@@ -577,9 +577,9 @@ function existingJson(file: string, locale: Locale): unknown {
 }
 
 /** `scenario` over `file`; in a project folder, with the revisions of `lila-project.json` (#997). */
-async function writeScenario(file: string, scenario: unknown, locale: Locale): Promise<string> {
-  if (await writeProjectFolderScenario(file, scenario, locale)) return file;
-  return writeJsonAtomic(file, scenario, locale);
+async function writeScenario(file: string, scenario: unknown, locale: Locale): Promise<{ file: string; notes: string[] }> {
+  const { written, note } = await writeProjectFolderScenario(file, scenario, locale);
+  return { file: written ? file : writeJsonAtomic(file, scenario, locale), notes: note === undefined ? [] : [note] };
 }
 
 interface PatchScenarioInput {
@@ -648,8 +648,8 @@ async function patchScenario(input: PatchScenarioInput, locale: Locale): Promise
       return textResult({ scenario: outcome.scenario, file: scenarioPath, written: false, dryRun, notes: [agentToolMessages(locale).patchDryRun(scenarioPath), ...outcome.notes] });
     }
     try {
-      const file = await writeScenario(scenarioPath, withRelativeModel(outcome.scenario, scenarioPath), locale);
-      return textResult({ scenario: outcome.scenario, file, written: true, dryRun, notes: outcome.notes });
+      const { file, notes } = await writeScenario(scenarioPath, withRelativeModel(outcome.scenario, scenarioPath), locale);
+      return textResult({ scenario: outcome.scenario, file, written: true, dryRun, notes: [...notes, ...outcome.notes] });
     } catch (error) {
       return fail(message(error));
     }
@@ -688,8 +688,8 @@ async function patchScenario(input: PatchScenarioInput, locale: Locale): Promise
   }
 
   try {
-    const file = await writeScenario(saveToPath, candidate, locale);
-    return textResult({ scenario: outcome.scenario, file, written: true, dryRun, notes: outcome.notes });
+    const { file, notes } = await writeScenario(saveToPath, candidate, locale);
+    return textResult({ scenario: outcome.scenario, file, written: true, dryRun, notes: [...notes, ...outcome.notes] });
   } catch (error) {
     return fail(message(error));
   }
