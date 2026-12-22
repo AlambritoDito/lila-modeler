@@ -50,7 +50,6 @@ import {
 import { compare, type CompareResult, type CompareScope } from './core/compare.js';
 import { compareWorkbook, resourceName, resourceNamesOf, scenarioWorkbook } from './xlsx-report.js';
 import { DIAGRAM_OVERLAYS, exportDiagram, exportDocument, exportResults, writeExportDirectory, writeExportFile, type DiagramOverlay } from './project-fs/exports.js';
-import { isLilaPath } from './project-fs/paths.js';
 import { saveSimulationRun } from './project-fs/save-run.js';
 import { readFileSync } from './project-fs/read-file.js';
 import { simulate } from './core/run.js';
@@ -1008,8 +1007,8 @@ async function dispatchExport(argv: readonly string[], locale: Locale): Promise<
       return 1;
     }
     const { svg, file: from, encodingWarning } = await exportDiagram({ ...source, run: values.run, scenario: values.scenario, overlay });
-    // A `.lila` (the one with a `process`) has already warned on opening.
-    if (!isLilaPath(from) && encodingWarning !== undefined) console.error(encodingWarning);
+    // A `.lila` or a project folder has already warned on opening.
+    if (encodingWarning !== undefined && !alreadyWarned(encodingWarning)) console.error(encodingWarning);
     if (values.out === undefined) process.stdout.write(`${svg}\n`);
     else console.log(`SVG: ${writeExportFile(values.out, svg, { ...write, source: from })}`);
     return 0;

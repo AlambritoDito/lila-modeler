@@ -2,7 +2,7 @@
  * #1147: a `.lila` made by hand whose model is not UTF-8. Every `lila` command that opens it warns,
  * an unchanged model is written back with the bytes it had, and a command that would edit it refuses.
  */
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -133,6 +133,16 @@ describe('lila commands', () => {
     expect(out.join('\n')).not.toContain('not valid UTF-8');
     expect(Object.values(models(readFileSync(file)))).toEqual([original]);
   }, 60_000);
+
+  it.each(['folder', 'lila-project.json', 'model.bpmn'])('export diagram of a project folder (%s) warns once', async (given) => {
+    const folder = at('project');
+    for (const [name, bytes] of Object.entries(unzipSync(archive(cp1252)))) {
+      mkdirSync(dirname(join(folder, name)), { recursive: true });
+      writeFileSync(join(folder, name), bytes);
+    }
+    expect(await main(['export', 'diagram', given === 'folder' ? folder : join(folder, given)]), err.join('\n')).toBe(0);
+    expect(err.filter((line) => line.includes('UTF-8')), err.join('\n')).toHaveLength(1);
+  });
 
   it('export results and an overlay of a stored run warn too', async () => {
     expect(await main(['run', file, 'as-is', '--replications', '1', '--save'])).toBe(0);
