@@ -192,3 +192,16 @@ export function columnHeader(scope: ResultScope, metric: string, unit: BaseTimeU
   const label = columnLabel(scope, metric);
   return isDurationMetric(metric) ? `${label} (${unit})` : label;
 }
+
+/** What XML 1.0 cannot hold: the C0 controls but tab, LF and CR, U+FFFE, U+FFFF and lone surrogates. */
+export const REFUSED_BY_XML = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF\p{Cs}]/u;
+
+/** `text` without what `REFUSED_BY_XML` names (#744): one such character makes a whole file unreadable. */
+export function xmlSafe(text: string): string {
+  return text.replace(new RegExp(REFUSED_BY_XML, 'gu'), '');
+}
+
+/** The one escape of SVG and HTML text and attributes (double-quoted): `xmlSafe`, then the entities. */
+export function escapeMarkup(text: string): string {
+  return xmlSafe(text).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
+}

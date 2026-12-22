@@ -128,12 +128,14 @@ all or nothing: if any cell is refused, nothing is applied and every refused cel
 ## CSV and the leading `'`
 
 The CSV export puts a `'` before a text that starts with `=`, `+`, `-`, `@`, a tab or a carriage
-return, so a spreadsheet does not run it as a formula. On import, a CSV cell that starts with `'`
-followed by one of those characters loses that one `'`: `'=SUM(A1)` imports as `=SUM(A1)`. Nothing
-else is stripped: `'quoted` and `''=x` import as they are. An Excel workbook is never stripped.
+return, so a spreadsheet does not run it as a formula. A text that has apostrophes of its own before
+such a character gets one more: `'=1` is written `''=1`. On import, a CSV cell that starts with one
+or more `'` followed by one of those characters loses one `'`: `'=SUM(A1)` imports as `=SUM(A1)` and
+`''=1` as `'=1`. Nothing else is stripped: `'quoted` imports as it is. An Excel workbook is never
+stripped. When you write a CSV by hand, a value that itself starts with `'=` needs that extra `'`.
 
-The limit: a value that itself starts with `'=` (or `'+`, `'-`, `'@`) cannot be **set** through a
-CSV; use a workbook. If the object already has that value, an unchanged cell leaves it as it is.
+A file exported by an earlier version and not edited still changes nothing on an object that has the
+value it was exported from.
 
 ## Limits
 
