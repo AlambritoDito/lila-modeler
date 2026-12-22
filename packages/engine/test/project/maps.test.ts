@@ -411,7 +411,7 @@ describe('the archive (RM-02 §§ 2.5, 9, 10)', () => {
   it('a version 3 document without maps encodes as before and gains no maps/', () => {
     const bytes = encodeLila(hotelRepository());
     expect(lilaEntryNames(bytes).some((n) => n.startsWith('maps/'))).toBe(false);
-    // The sha of `encodeLila(hotelRepository())` on origin/lote/a1-v2 at 721fa299 (engine 2.0.0-alpha.5).
+    // The sha of `encodeLila(hotelRepository())` on origin/lote/a1-v2 at 8aa6207e (engine 2.0.0-alpha.6).
     expect(sha(bytes)).toBe(BASE_ARCHIVE_SHA);
   });
 
@@ -453,7 +453,7 @@ describe('the palette (RM-02 § 2.6)', () => {
   });
 });
 
-const BASE_ARCHIVE_SHA = '26f4176e9b94d89da34c210dbb62786e3b0d557be771f3cd2b100c9b048ec61a';
+const BASE_ARCHIVE_SHA = '4bb270a55d089064d783d912e687431f59d63439608a777b187b437f3ec6fd2a';
 
 describe('bounds (RM-02 § 3): every call finishes well within 5 s, without recursion', () => {
   const head = '{"formatVersion":1,"id":"map-a","name":"A","revision":1,';
