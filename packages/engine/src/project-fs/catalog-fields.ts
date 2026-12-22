@@ -3,16 +3,16 @@
  * can set (#786): one row per field of `SETTABLE` (`catalog-ops.ts`, which says what each type
  * takes), with the kind its CLI option and MCP member are built from. A new field is a row here.
  */
-import { CONTROL_TOKENS } from '../project/catalog.js';
+import { CONTROL_TOKENS, KPI_TOKENS } from '../project/catalog.js';
 import { SETTABLE } from '../project/catalog-ops.js';
 
 export interface CatalogFieldSpec {
   readonly field: string;
   /**
-   * `ref`, `url`: one text. `token`: one of `tokens`. `boolean`. The others are lists, replaced
+   * `ref`, `url`, `text`: one text. `number`. `token`: one of `tokens`. `boolean`. The others are lists, replaced
    * whole: `ids`, `labels` (texts), `bands` (`{ from, name }`), `pool-links` (`{ process, pool }`).
    */
-  readonly kind: 'ref' | 'url' | 'token' | 'boolean' | 'ids' | 'labels' | 'bands' | 'pool-links';
+  readonly kind: 'ref' | 'url' | 'text' | 'number' | 'token' | 'boolean' | 'ids' | 'labels' | 'bands' | 'pool-links';
   readonly tokens?: readonly [string, ...string[]];
   /** The CLI option; a list field also has `--clear-<option>s`, a boolean `--no-<option>`. */
   readonly option: string;
@@ -35,6 +35,13 @@ export const CATALOG_FIELDS: readonly CatalogFieldSpec[] = [
   { field: 'frequency', kind: 'token', option: 'frequency', tokens: CONTROL_TOKENS.frequency, about: 'how often it is performed.' },
   { field: 'key', kind: 'boolean', option: 'key', about: 'true for a key control; false removes it.' },
   { field: 'evidenceRefs', kind: 'ids', option: 'evidence-ref', about: 'the ids of the documents that evidence it, in order; replaces the list.' },
+  { field: 'unit', kind: 'text', option: 'unit', about: 'the unit of its value, e.g. "min" or "%"; at most 32 characters.' },
+  { field: 'target', kind: 'number', option: 'target', about: 'the value aimed for, in `unit`.' },
+  { field: 'tolerance', kind: 'number', option: 'tolerance', about: 'how far from the target is still near it, in `unit`; 0 or more.' },
+  { field: 'direction', kind: 'token', option: 'direction', tokens: KPI_TOKENS.direction, about: 'whether higher, lower or closest to the target is better.' },
+  { field: 'source', kind: 'token', option: 'source', tokens: KPI_TOKENS.source, about: 'how it gets its values.' },
+  { field: 'metric', kind: 'token', option: 'metric', tokens: KPI_TOKENS.metric, about: 'the simulation result a simulated indicator reads.' },
+  { field: 'scenario', kind: 'text', option: 'scenario', about: 'the scenario whose run it reads, e.g. "as-is.scenario.json".' },
   {
     field: 'likelihoodLevels',
     kind: 'labels',

@@ -425,7 +425,8 @@ export function TablesView({
     return porTipo;
   }, [documento]);
 
-  const pestanas: Pestana[] = [...CATALOG_TABLE_TYPES, ELEMENTOS];
+  // #958: KPIs have no labels or form in the app yet (#967): their tab shows only where there are KPIs.
+  const pestanas: Pestana[] = [...CATALOG_TABLE_TYPES.filter((t) => t !== 'kpi' || (tablas.get(t)?.rows.length ?? 0) > 0), ELEMENTOS];
   const nombrePestana = (p: Pestana): string => {
     const tipos = S.catalogo.panel.tipos;
     return p === ELEMENTOS ? T.elementos : Object.hasOwn(tipos, p) ? tipos[p as keyof typeof tipos] : p;

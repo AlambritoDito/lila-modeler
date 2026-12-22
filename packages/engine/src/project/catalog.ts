@@ -4,19 +4,19 @@
  * object half — the envelope, the type fields, the ids and their grammar — and stays free of any
  * container: `lila.ts` reads and writes the files, `repository.ts` folds processes.
  *
- * Objects of a type this build does not know (`kpi`…, RM-01 § 2.4) are loaded with the envelope
+ * Objects of a type this build does not know (RM-01 § 2.4) are loaded with the envelope
  * checked and every field kept, and are read-only; so is an object of an RM-03 type (position,
- * person, risk scale, risk, control) with a type field it cannot read (§ 2.6, `catalogFieldProblems`). When the bytes they were read
+ * person, risk scale, risk, control, KPI) with a type field it cannot read (§ 2.6, `catalogFieldProblems`). When the bytes they were read
  * with travel too (`LilaPreserved.objects`), an unchanged object is written back with them;
  * otherwise (a browser reload) it is written canonically, with the same fields.
  */
-import { CONTROL_TOKENS, isDate } from './catalog-values.js';
+import { CONTROL_TOKENS, isDate, KPI_METRICS, KPI_TOKENS } from './catalog-values.js';
 import { RESERVED } from './repository.js';
 
-export { CONTROL_TOKENS, isDate };
+export { CONTROL_TOKENS, isDate, KPI_METRICS, KPI_TOKENS };
 
 /** The catalog types of lot A1 (owner, 2026-10-16) and of RM-03. Anything else is a type this build does not know. */
-export const CATALOG_TYPES = ['role', 'unit', 'system', 'document', 'position', 'person', 'risk-scale', 'risk', 'control'] as const;
+export const CATALOG_TYPES = ['role', 'unit', 'system', 'document', 'position', 'person', 'risk-scale', 'risk', 'control', 'kpi'] as const;
 export type KnownCatalogType = (typeof CATALOG_TYPES)[number];
 
 /** A type token: the `<type>` folder of `catalog/<type>/<id>.json` (RM-01 § 2.4). */
@@ -58,15 +58,16 @@ export const TYPE_FIELDS: Readonly<Record<KnownCatalogType, readonly string[]>> 
   'risk-scale': ['likelihoodLevels', 'impactLevels', 'bands'],
   risk: ['ownerRef', 'controlRefs', 'scaleRef', 'inherentLikelihood', 'inherentImpact', 'residualLikelihood', 'residualImpact', 'assessedOn'],
   control: ['ownerRef', 'kind', 'method', 'frequency', 'key', 'evidenceRefs'],
+  kpi: ['ownerRef', 'unit', 'target', 'tolerance', 'direction', 'frequency', 'source', 'metric', 'scenario'],
 };
 
 /**
  * `true` for a type whose absence from a catalog says nothing about a BPMN reference to it (RM-03 § 9):
- * one this build does not know, and `risk` and `control`, whose ids were typed before they were known.
+ * one this build does not know, and `risk`, `control` and `kpi`, whose ids were typed before they were known.
  * With no object of such a type, documents and tables read the id bare, never "not in catalog".
  */
 export function isSilentWhenAbsent(type: string): boolean {
-  return type === 'risk' || type === 'control' || !isKnownCatalogType(type);
+  return type === 'risk' || type === 'control' || type === 'kpi' || !isKnownCatalogType(type);
 }
 
 /** A rule of RM-03 § 4 on one stored value, and what to say when it does not hold. */
@@ -93,6 +94,7 @@ const level: FieldRule = {
 /** @internal a level list a grid can be built from (RM-03 § 4.4). */
 export const isLevels = (value: unknown): value is string[] =>
   Array.isArray(value) && value.length >= 2 && value.length <= 10 && value.every((label) => typeof label === 'string' && label.trim() !== '');
+const finite: FieldRule = { holds: (value) => Number.isFinite(value), detail: 'must be a number.' };
 const levels: FieldRule = { holds: isLevels, detail: 'must be a list of 2 to 10 labels, none empty.', required: true };
 
 /**
@@ -154,6 +156,23 @@ const FIELD_RULES: Readonly<Record<string, Readonly<Record<string, FieldRule>>>>
     frequency: oneOf(...CONTROL_TOKENS.frequency),
     key: flag,
     evidenceRefs: ID_LIST,
+  },
+  kpi: {
+    ownerRef: ref,
+    unit: {
+      holds: (value) => typeof value === 'string' && value.trim() !== '' && value.length <= 32,
+      detail: 'must be text that is not empty, at most 32 characters.',
+    },
+    target: finite,
+    tolerance: { holds: (value) => Number.isFinite(value) && (value as number) >= 0, detail: 'must be a number of 0 or more.' },
+    direction: oneOf(...KPI_TOKENS.direction),
+    frequency: oneOf(...KPI_TOKENS.frequency),
+    source: oneOf(...KPI_TOKENS.source),
+    metric: oneOf(...KPI_TOKENS.metric),
+    scenario: {
+      holds: (value) => typeof value === 'string' && value.endsWith('.scenario.json') && !value.includes('/'),
+      detail: 'must be the file name of a scenario, ending in .scenario.json, without "/".',
+    },
   },
 };
 

@@ -25,8 +25,7 @@ Desde la terminal: `lila catalog export|import` ([CLI.md](CLI.md#catalog-exporti
 
 ## Formato
 
-- Un libro tiene una hoja por tipo, con el nombre exacto del tipo: `role`, `unit`, `system`, `document`, `position`, `person`, `risk-scale`, `risk`, `control`. Cualquier otra hoja (`Notes`, `Summary`, un tipo que esta versión no conoce como
-  `kpi`) y las hojas ocultas se ignoran y se listan. Una hoja cuyo nombre es un tipo renombrado por
+- Un libro tiene una hoja por tipo, con el nombre exacto del tipo: `role`, `unit`, `system`, `document`, `position`, `person`, `risk-scale`, `risk`, `control`, `kpi`. Cualquier otra hoja (`Notes`, `Summary`, un tipo que esta versión no conoce) y las hojas ocultas se ignoran y se listan. Una hoja cuyo nombre es un tipo renombrado por
   la hoja de cálculo (`role (2)`) o una segunda hoja del mismo tipo se rechaza: renómbrala al tipo
   que contiene.
 - Un CSV es una sola tabla: al importarlo dices qué tipo contiene.
@@ -49,6 +48,7 @@ Las columnas de cada tipo, en el orden de la exportación ([CATALOG_TYPES.md](..
 | `risk-scale` | `likelihoodLevels`, `impactLevels`, `bands` |
 | `risk` | `ownerRef`, `ownerRef.name`, `controlRefs`, `controlRefs.name`, `scaleRef`, `scaleRef.name`, `inherentLikelihood`, `inherentImpact`, `residualLikelihood`, `residualImpact`, `assessedOn` |
 | `control` | `ownerRef`, `ownerRef.name`, `kind`, `method`, `frequency`, `key`, `evidenceRefs`, `evidenceRefs.name` |
+| `kpi` | `ownerRef`, `ownerRef.name`, `unit`, `target`, `tolerance`, `direction`, `frequency`, `source`, `metric`, `scenario` |
 
 Las hojas `risk`, `control` y `risk-scale` del libro del registro de riesgos tienen las mismas
 columnas y se importan igual; su hoja de resumen se ignora.

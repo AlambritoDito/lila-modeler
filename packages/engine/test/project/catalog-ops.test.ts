@@ -92,7 +92,7 @@ describe('createCatalogObject', () => {
 
   test('refuses an unknown type, an empty name, a bad url and a field the type does not have', async () => {
     const document = hotelDocument(2);
-    expect((await refusal(() => createCatalogObject(document, { type: 'kpi', name: 'No-show' }))).problem).toEqual({ reason: 'unknown-type', type: 'kpi' });
+    expect((await refusal(() => createCatalogObject(document, { type: 'goal', name: 'No-show' }))).problem).toEqual({ reason: 'unknown-type', type: 'goal' });
     expect((await refusal(() => createCatalogObject(document, { type: 'role', name: '   ' }))).problem.reason).toBe('invalid');
     expect((await refusal(() => createCatalogObject(document, { type: 'document', name: 'Form', url: 'ftp://x' }))).problem.reason).toBe('invalid');
     expect((await refusal(() => createCatalogObject(document, { type: 'role', name: 'R', url: 'https://x.example' }))).problem).toEqual({
@@ -142,7 +142,7 @@ describe('updateCatalogObject', () => {
   test('an unknown id is LILA-NO-OBJECT; an object of an unknown type is read-only', async () => {
     const { document } = receptionistHotel();
     expect((await refusal(() => updateCatalogObject(document, { id: 'role-nothere00000', baseRevision: 1, name: 'X' }))).code).toBe('LILA-NO-OBJECT');
-    const risk: CatalogObject = { type: 'kpi', id: 'kpi-c5n2v8b1x7qa', name: 'No-show', revision: 1, likelihood: 'high' };
+    const risk: CatalogObject = { type: 'goal', id: 'goal-c5n2v8b1x7qa', name: 'No-show', revision: 1, likelihood: 'high' };
     const withRisk: ProjectDocument = { ...document, catalog: [...document.catalog!, risk] };
     expect((await refusal(() => updateCatalogObject(withRisk, { id: risk.id, baseRevision: 1, name: 'X' }))).problem.reason).toBe('read-only');
     expect((await refusal(() => deleteCatalogObject(withRisk, { id: risk.id }))).problem.reason).toBe('read-only');

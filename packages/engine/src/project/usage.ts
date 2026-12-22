@@ -45,6 +45,7 @@ export const REFERENCE_FIELDS: Readonly<Record<string, Readonly<Record<string, R
   person: { positionRefs: { type: 'position', many: true } },
   risk: { ownerRef: { type: 'role' }, controlRefs: { type: 'control', many: true }, scaleRef: { type: 'risk-scale' } },
   control: { ownerRef: { type: 'role' }, evidenceRefs: { type: 'document', many: true } },
+  kpi: { ownerRef: { type: 'role' } },
 };
 
 export type ReferenceTable = typeof REFERENCE_FIELDS;

@@ -23,6 +23,8 @@ export {
   isEditableCatalogObject,
   isKnownCatalogType,
   isSilentWhenAbsent,
+  KPI_METRICS,
+  KPI_TOKENS,
   newCatalogId,
   newProcessId,
   readCatalogObject,
