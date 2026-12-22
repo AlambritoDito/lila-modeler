@@ -478,8 +478,19 @@ export function encodeLila(document: ProjectDocument, preserved: LilaPreserved |
   const valid = readProjectDocument(document);
   // Without a prototype: a kept entry may be called `__proto__`.
   const files = Object.create(null) as Record<string, [Uint8Array, { mtime: Date; level: 0 | 6 }]>;
+  // The readers see a name decoded from UTF-8, which drops a leading U+FEFF and turns a lone surrogate
+  // into U+FFFD: what they refuse of that name, a repeated one included, is never written (#933).
+  const readAs = new Map<string, string>();
   const put = (name: string, bytes: Uint8Array, level: 0 | 6 = 6): void => {
     assertSafeEntryName(name);
+    const read = strFromU8(strToU8(name));
+    assertSafeEntryName(read);
+    const other = readAs.get(read);
+    if (other !== undefined && other !== name) {
+      const [a, b] = [other, name].map((n) => JSON.stringify(n).replaceAll('\ufeff', '\\ufeff')); // invisible as it is
+      throw new ProjectFormatError('LILA-ENTRY-PATH', `the entries ${a} and ${b} would have the same name in the archive; rename one of them. Nothing was written.`);
+    }
+    readAs.set(read, name);
     files[name] = [bytes, { mtime: FIXED_MTIME, level }];
   };
   /** One process's version 1 layout under `prefix` (`''` for a version 1 archive). */

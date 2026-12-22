@@ -50,7 +50,9 @@ function centralDirectory(d: Uint8Array): { readonly records: CentralRecord[]; r
   let count = u16(d, end + 8);
   let size = u32(d, end + 12);
   let start = u32(d, end + 16);
-  const z64 = u32(d, end - 20) === 0x07064b50 ? u32(d, end - 12) : -1;
+  // A ZIP64 record sits between the directory and the end record. When the directory reaches the end
+  // record there is none: what looks like its locator is the end of the last name.
+  const z64 = start + size !== end && u32(d, end - 20) === 0x07064b50 ? u32(d, end - 12) : -1;
   const zip64 = z64 >= 0 && u32(d, z64) === 0x06064b50;
   if (zip64) {
     count = u32(d, z64 + 32);

@@ -4,16 +4,17 @@
  * never touched. The large sizes are only declared, in patched headers: nothing large is allocated.
  */
 import { createHash } from 'node:crypto';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { copyFile, cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { strToU8, zipSync, type Zippable } from 'fflate';
 import { afterAll, afterEach, describe, expect, test, vi } from 'vitest';
 
 import { main } from '../../src/cli.js';
 import { ARCHIVE_BYTES, decodeLila, decodeLilaArchive, encodeLila, lilaEntryNames, ProjectFormatError, readLilaPreserved, type LilaPreserved } from '../../src/project/index.js';
-import { openLilaProcess, readLilaFile, writeLilaFile } from '../../src/project-fs/index.js';
+import { openLilaProcess, readLilaFile, readProjectFolder, writeLilaFile } from '../../src/project-fs/index.js';
 import { hotelRepository } from './fixtures/hotel.js';
 import { NAME_TWICE, REAL_WRITERS } from './fixtures/real-writers.js';
 
@@ -241,6 +242,70 @@ describe('records that overlap, or share a name', () => {
     await expect(writeLilaFile(file, decodeLila(archive()), { overwrite: true })).rejects.toMatchObject({ code: 'E-ARCHIVO-DANADO' });
     expect(sha256(await readFile(file))).toBe(sha256(NAME_TWICE));
     expect(Object.keys(decodeLilaArchive(archive({ 'a.txt': strToU8('1'), 'A.txt': strToU8('2') })).preserved.entries)).toEqual(['A.txt', 'a.txt']);
+  });
+});
+
+describe('the writer refuses names that no reader would take', () => {
+  const EXAMPLES = fileURLToPath(new URL('../../../../examples/', import.meta.url));
+  const TWIN = '\ufeffto-be-3-cajeros';
+
+  test('encodeLila: two names that read back as one, whoever holds them', () => {
+    const { document, preserved } = decodeLilaArchive(archive());
+    const scenarios = (...names: string[]) => ({ ...document, scenarios: Object.fromEntries(names.map((name) => [`${name}.scenario.json`, {}])) });
+    const kept = (...names: string[]): LilaPreserved => ({ ...preserved, entries: Object.fromEntries(names.map((name) => [name, strToU8(name)])) });
+    const cases: [() => unknown, string][] = [
+      [() => encodeLila(scenarios('a', '\ufeffa')), String.raw`"a.scenario.json" and "\ufeffa.scenario.json"`],
+      [() => encodeLila(scenarios('a\ud800', 'a\ud801')), String.raw`"a\ud800.scenario.json" and "a\ud801.scenario.json"`],
+      [() => encodeLila(scenarios('a\ud800', 'a\ufffd')), 'would have the same name'],
+      [() => encodeLila(document, kept('notes.md', '\ufeffnotes.md')), 'would have the same name'],
+      [() => encodeLila(document, kept('\ufefflila-project.json')), 'would have the same name'],
+      [() => encodeLila(scenarios('a'), kept('\ufeffa.scenario.json')), 'would have the same name'],
+      // Safe as given, not as read.
+      [() => encodeLila(scenarios('\ufeffC:x')), 'unsafe entry name'],
+      [() => encodeLila(document, kept('\ufeff../x')), 'unsafe entry name'],
+      [() => encodeLila(document, kept('\ufeff')), 'unsafe entry name'],
+      [() => encodeLila(document, kept('x'.repeat(65_536))), 'longer than 65,535 bytes'],
+    ];
+    for (const [write, message] of cases) {
+      const error = refusal(write);
+      expect(error.code, message).toBe('LILA-ENTRY-PATH');
+      expect(error.message).toContain(message);
+    }
+    // Names that stay apart are written as before, the longest one included.
+    for (const names of [['\ufeffa', 'b'], ['a', 'A', '\ufffd', 'ñ', 'n\u0303'], ['x'.repeat(65_535)]]) {
+      const read = decodeLilaArchive(encodeLila(document, kept(...names)));
+      expect(Object.keys(read.preserved.entries)).toHaveLength(names.length);
+    }
+  });
+
+  test('a last name that ends like a ZIP64 locator still opens', () => {
+    const { document, preserved } = decodeLilaArchive(archive());
+    const stored = new Uint8Array(400);
+    stored.set(strToU8('PK\x06\x06'), 50);
+    const write = (name: string): Uint8Array => encodeLila(document, { ...preserved, entries: { 'attachments/x': stored, [name]: strToU8('z') } });
+    const at = Buffer.from(write('zz')).indexOf('PK\x06\x06');
+    expect(at & 0x80).toBe(0); // the offset is written as two ASCII characters
+    const name = `zz${'PK\x06\x07'}${'\0'.repeat(4)}${String.fromCharCode(at & 0xff, at >> 8)}${'\0'.repeat(10)}`;
+    expect(decodeLilaArchive(write(name)).preserved.entries[name]).toEqual(strToU8('z'));
+  });
+
+  test('a save that would do it is refused, and the file is not touched', async () => {
+    const source = await readFile(join(EXAMPLES, 'pedido.lila'));
+    const file = await onDisk(source);
+    const ops = `${file}.json`;
+    await writeFile(ops, JSON.stringify([{ op: 'add', path: '/description', value: 'x' }]));
+    const { code, text } = await cli('scenario', 'patch', file, 'as-is', '--patch', ops, '--save-to', TWIN);
+    expect(code, text).not.toBe(0);
+    expect(text).toContain(String.raw`"\ufeffto-be-3-cajeros.scenario.json"`);
+    expect(sha256(await readFile(file))).toBe(sha256(source));
+
+    // A folder that holds both names, saved as a .lila over it.
+    const folder = `${file}-folder`;
+    await cp(join(EXAMPLES, 'pedido'), folder, { recursive: true });
+    await copyFile(join(folder, 'to-be-3-cajeros.scenario.json'), join(folder, `${TWIN}.scenario.json`));
+    const { document } = await readProjectFolder(folder);
+    await expect(writeLilaFile(file, document, { overwrite: true })).rejects.toMatchObject({ code: 'E-ENTRY-PATH', message: expect.stringContaining('would have the same name') });
+    expect(sha256(await readFile(file))).toBe(sha256(source));
   });
 });
 
