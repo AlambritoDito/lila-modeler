@@ -47,6 +47,13 @@ function json(raw: Uint8Array | undefined): Record<string, unknown> {
   return JSON.parse(strFromU8(raw as Uint8Array)) as Record<string, unknown>;
 }
 
+/** The text of a `.lila` manifest as this version writes it: the stored text with the running engine's stamp. */
+function restamped(manifest: Uint8Array | undefined): string {
+  const text = strFromU8(manifest as Uint8Array);
+  expect(text.match(/"engine": "[^"]+"/g)).toHaveLength(1);
+  return text.replace(/"engine": "[^"]+"/, `"engine": "${version}"`);
+}
+
 function withJson(entries: Record<string, Uint8Array>, name: string, edit: (value: Record<string, unknown>) => Record<string, unknown>): void {
   entries[name] = strToU8(`${JSON.stringify(edit(json(entries[name])), null, 2)}\n`);
 }
@@ -110,7 +117,8 @@ describe('frozen archives written by released versions (#699)', () => {
     expect(Object.keys(saved)).toEqual(Object.keys(frozen));
     for (const entry of Object.keys(frozen)) {
       if (entry === 'lila-project.json') {
-        expect(json(saved[entry]), entry).toEqual({ ...json(frozen[entry]), engine: version });
+        // As text: line endings, indent, key order and the final newline are part of the promise.
+        expect(strFromU8(saved[entry] as Uint8Array), entry).toBe(restamped(frozen[entry]));
       } else {
         expect(saved[entry], entry).toEqual(frozen[entry]);
       }
@@ -186,15 +194,14 @@ describe('the legacy loose-diagram archive (#613, #699)', () => {
 
   test('only the retargeted model changes: XML, ids, revisions and parameters stay byte for byte', () => {
     const entries = unzipSync(fixture(LEGACY));
-    const manifest = json(entries['lila-project.json']);
     const saved = unzipSync(encodeLila(decodeLila(fixture(LEGACY))));
 
     expect(Object.keys(saved)).toEqual(Object.keys(entries));
     expect(saved['model.bpmn']).toEqual(entries['model.bpmn']);
     // The only differences in the manifest: the model's name, and the stamp of the engine that saved.
-    const { engine: _old, ...before } = manifest;
-    const { engine: _new, ...after } = json(saved['lila-project.json']);
-    expect(after).toEqual({ ...before, model: { ...(before.model as object), name: 'model.bpmn' } });
+    const before = restamped(entries['lila-project.json']);
+    expect(before.split(`"name": "${LEGACY_MODEL}"`)).toHaveLength(2);
+    expect(strFromU8(saved['lila-project.json'] as Uint8Array)).toBe(before.replace(`"name": "${LEGACY_MODEL}"`, '"name": "model.bpmn"'));
     // AS IS differs in `model` only; TO BE, which inherits it, not at all.
     expect(json(saved['as-is.scenario.json'])).toEqual({ ...json(entries['as-is.scenario.json']), model: 'model.bpmn' });
     expect(saved['to-be.scenario.json']).toEqual(entries['to-be.scenario.json']);

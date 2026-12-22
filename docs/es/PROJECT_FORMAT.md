@@ -211,7 +211,8 @@ catalog/<tipo>/<id>.json       un archivo por objeto de catálogo
   `LILA-MANIFEST` («declara la versión 3»; una carpeta con `E-MANIFEST`), y las que solo leen la
   versión 1 con «falta model.bpmn». Abrir no cambia ningún archivo. Guardar *encima* no es igual de
   seguro: «Guardar como» sobre un `.lila` versión 3 lo sustituye, como cualquier archivo que la
-  versión no puede leer (#1056).
+  versión no puede leer, y la 1.0.x también guarda encima de la carpeta versión 3 del mismo proyecto
+  si tiene un solo proceso (#1056).
 - **En una carpeta** (#671) la versión 3 son los mismos archivos, descomprimidos; el manifiesto de la
   carpeta no lleva `engine`, como en las versiones 1 y 2. El primer guardado versión 3 de una carpeta
   versión 1 mueve sus archivos a `processes/<slug>/` en el mismo commit de todo o nada que usa la

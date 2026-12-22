@@ -205,7 +205,8 @@ catalog/<type>/<id>.json       one file per catalog object
 - **Older builds refuse to open it cleanly**: 1.0.0-beta.15 up to 1.0.2 with `LILA-MANIFEST`
   («declares version 3»; a folder with `E-MANIFEST`), and the builds that only read version 1 with
   «no model.bpmn». Opening changes no file. Saving *over* it is not as safe: «Save As» onto a
-  version 3 `.lila` replaces it, like any file the build cannot read (#1056).
+  version 3 `.lila` replaces it, like any file the build cannot read, and 1.0.x also saves over the
+  version 3 folder of the same project when it has one process (#1056).
 - **In a folder** (#671) version 3 is the same files, unzipped; the folder manifest has no `engine`,
   as in versions 1 and 2. The first version 3 save of a version 1 folder moves its files into
   `processes/<slug>/` in the same all-or-nothing commit version 2 uses, together with the catalog
