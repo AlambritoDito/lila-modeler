@@ -8,11 +8,30 @@ import { syntheticOrgLila } from '../bench/synthetic-org-lila.js';
 import { REF_KINDS } from '../src/bpmn/annotate.js';
 import { annotateElement } from '../src/bpmn/index.js';
 import { autoLayout } from '../src/bpmn/layout.js';
-import { messages, type Locale } from '../src/messages/index.js';
+import { agentToolMessages, messages, type Locale } from '../src/messages/index.js';
 import { buildProcessDocument, pictureScale, toDocx, toHtml } from '../src/process-document.js';
-import { decodeLilaArchive, processesOf, withProcesses, type CatalogObject, type ProjectDocument } from '../src/project/index.js';
+import {
+  decodeLilaArchive,
+  kpiReadings,
+  processesOf,
+  usageIndex,
+  withProcesses,
+  type CatalogObject,
+  type KpiReading,
+  type ProjectDocument,
+} from '../src/project/index.js';
 import { buildRepositoryManual, type RepositoryManualOptions } from '../src/repository-manual.js';
 import { BEN_CARTER, DANA_KOWAL } from './project/fixtures/insights-hotel.js';
+import {
+  CHECK_IN_TIME,
+  CHECK_IN_TIME_SIMULATED,
+  CHECK_IN_SCENARIO,
+  GUEST_SATISFACTION,
+  KPI_CATALOG,
+  KPI_OBJECTS,
+  kpiHotelSimulated,
+} from './project/fixtures/kpi-hotel.js';
+import { CHECK_IN, TIME, TIME_ENTRY } from './project/fixtures/measurements-hotel.js';
 import { leakyHotelRepository, manualHotelRepository } from './project/fixtures/manual-hotel.js';
 import { RECEPTION_DESK } from './project/fixtures/hotel.js';
 import { OVERBOOKING } from './project/fixtures/risk-hotel.js';
@@ -626,6 +645,129 @@ describe('the catalog annexes (#986)', () => {
     for (const { name } of attributes) expect(column('Attributes')).toContain(`${name}: x`);
     expect(rows.filter((row) => row[0] !== '')).toHaveLength(1);
     resolves(dom);
+  });
+});
+
+describe('KPI values in the manual (#989)', () => {
+  const MEASUREMENTS = JSON.parse(TIME) as NonNullable<ProjectDocument['measurements']>[number];
+  /** The KPI Hotel with one stored run of check-in and the measurements of «Check-in time». */
+  const measured = async (
+    measurements: readonly Record<string, unknown>[] = MEASUREMENTS.measurements,
+    catalog: readonly CatalogObject[] = KPI_CATALOG,
+    scenario: Readonly<Record<string, unknown>> = CHECK_IN_SCENARIO,
+  ): Promise<ProjectDocument> => ({
+    ...(await kpiHotelSimulated(catalog, scenario)),
+    measurements: [{ ...MEASUREMENTS, measurements: measurements as unknown as typeof MEASUREMENTS.measurements }],
+  });
+  const nameOf = (id: string): string => KPI_OBJECTS.find((o) => o.id === id)!.name;
+  /** The rows of the table after the `level` heading `name`, as cell texts by header. */
+  const rows = (nodes: readonly Element[], name: string): Record<string, string>[] => {
+    const at = nodes.findIndex((e) => e.textContent === name);
+    const table = nodes.slice(at + 1).find((e) => e.tagName === 'TABLE');
+    if (at === -1 || table === undefined) return [];
+    const head = [...table.querySelectorAll('th')].map((e) => e.textContent!);
+    return [...table.querySelectorAll('tbody tr')].map((tr) =>
+      Object.fromEntries([...tr.querySelectorAll('td')].map((td, i) => [head[i]!, td.textContent!])));
+  };
+  const annexValues = (dom: Document, date: string, locale: Locale = 'en') =>
+    rows([...dom.querySelectorAll('h3, table')], messages(locale).cli.manualKpiValues(date));
+  const chapterValues = (dom: Document, name: string, locale: Locale = 'en') => rows(chapter(dom, name), messages(locale).cli.manualKpiHeading());
+
+  /** What a row says must be what the reading says. */
+  const same = (row: Record<string, string>, reading: KpiReading, locale: Locale): void => {
+    const M = messages(locale).cli;
+    const T = agentToolMessages(locale);
+    const [kpi, value, status, source, date] = [M.manualObjectType('kpi'), ...(['value', 'status', 'source', 'date'] as const).map((c) => M.manualColumn(c))];
+    expect(row[kpi!]).toBe(nameOf(reading.kpi));
+    if (reading.value === null) {
+      expect(row[value!]).toBe(T.kpiNoValue(T.kpiReasons()[reading.reason!]!));
+      expect([row[status!] ?? '', row[source!] ?? '', row[date!] ?? '']).toEqual(['', '', '']);
+      return;
+    }
+    expect(row[value!]).toBe(`${reading.value.value} ${reading.value.unit}`);
+    expect(row[status!]).toBe([reading.status === null ? T.kpiNoStatus(T.kpiReasons()[reading.reason!]!) : T.kpiStatusWord(reading.status),
+      ...(reading.old === null ? [] : [T.kpiOld(reading.old)])].join('; '));
+    expect(row[source!]!.startsWith(M.manualKpiSource(reading.value.source))).toBe(true);
+    if (reading.value.origin !== undefined) expect(row[source!]).toContain(reading.value.origin);
+    expect(row[date!]).toBe(reading.value.date ?? M.manualKpiUndated());
+  };
+
+  test.each([['en', '2026-12-22'], ['es', '2027-06-01']] as const)(
+    '%s, %s: annex and chapter say what `kpiReadings` says for the date of the manual',
+    async (locale, date) => {
+      const document = await measured();
+      const index = await usageIndex(document);
+      const { dom } = await html(document, { locale, date });
+      // `constructor` is linked from nowhere in the fixture: the manual leaves it out (#986).
+      const all = (await kpiReadings(document, index, { today: date })).filter((r) => r.kpi !== GUEST_SATISFACTION);
+      const annexRows = annexValues(dom, date, locale);
+      expect(annexRows.length).toBe(all.length);
+      all.forEach((reading, i) => same(annexRows[i]!, reading, locale));
+      const own = await kpiReadings(document, index, { today: date, process: CHECK_IN });
+      const chapterRows = chapterValues(dom, 'Check-in', locale);
+      expect(chapterRows.length).toBe(own.length);
+      own.forEach((reading, i) => same(chapterRows[i]!, reading, locale));
+      expect(chapterValues(dom, 'Billing', locale)).toEqual([]);
+      resolves(dom);
+      // Old by age on the later date only.
+      expect(chapterRows.some((row) => Object.values(row).some((cell) => cell.includes(agentToolMessages(locale).kpiOld('age'))))).toBe(date === '2027-06-01');
+    },
+  );
+
+  test('the place by name, the run of a simulated value, and no 0 for what is missing', async () => {
+    const { dom } = await html(await measured([]));
+    const M = messages('en').cli;
+    const T = agentToolMessages('en');
+    const mine = chapterValues(dom, 'Check-in');
+    const satisfaction = annexValues(dom, '2026-12-22').find((row) => row.KPI === nameOf(GUEST_SATISFACTION));
+    // Not linked anywhere, so not listed; see the next test for `constructor` linked.
+    expect(satisfaction).toBeUndefined();
+    for (const row of mine.filter((r) => r.KPI === nameOf(CHECK_IN_TIME))) {
+      expect(row.Value).toBe(T.kpiNoValue(T.kpiReasons()['no-measurement']!));
+    }
+    expect(mine.map((row) => row.Value)).not.toContain('0 min');
+    expect(mine.find((row) => row.KPI === nameOf(CHECK_IN_TIME_SIMULATED))!.Source).toBe(`${M.manualKpiSource('simulated')}, ${M.manualKpiRun('AS-IS', 1)}`);
+    expect(mine.map((row) => row.Where)).toContain('Verify booking');
+    const five = await html(await measured([], KPI_CATALOG, { ...CHECK_IN_SCENARIO, run: { ...CHECK_IN_SCENARIO.run, replications: 5 } }), { locale: 'es' });
+    expect(chapterValues(five.dom, 'Check-in', 'es').some((row) => row.Fuente!.includes('escenario AS-IS, 5 réplicas'))).toBe(true);
+  });
+
+  test('`constructor`, a real 0, a place of a process left out and a damaged file', async () => {
+    const zero = await measured();
+    const linked = await withXml(
+      { ...zero, measurements: [...zero.measurements!, { ...MEASUREMENTS, id: GUEST_SATISFACTION, measurements: [{ date: '2026-12-01', value: 0, unit: '%', source: 'manual' }] }] },
+      'billing',
+      (xml) => annotateElement(xml, /<bpmn:process id="([^"]+)"/.exec(xml)![1]!, { refs: { kpiRef: [GUEST_SATISFACTION] } }),
+    );
+    const { dom } = await html(linked);
+    expect(chapterValues(dom, 'Billing')).toEqual([expect.objectContaining({ KPI: 'Guest satisfaction', Value: '0 %' })]);
+    expect(annexValues(dom, '2026-12-22').map((row) => row.KPI)).toContain('Guest satisfaction');
+    const some = await html(linked, { processes: ['billing'] });
+    expect(annexValues(some.dom, '2026-12-22').map((row) => row.KPI)).toEqual(['Guest satisfaction']);
+
+    const elsewhere = await html(await measured([{ process: 'process-gone', date: '2026-12-01', value: 9, unit: 'min', source: 'manual' }]));
+    expect(texts(elsewhere.dom, 'p')).toContain(messages('en').cli.manualKpiElsewhere(1));
+    expect(elsewhere.text).not.toContain('process-gone');
+
+    const broken = { ...(await kpiHotelSimulated()), problems: [{ file: TIME_ENTRY, message: 'cut' }] } as ProjectDocument;
+    const damaged = await html(broken);
+    const T = agentToolMessages('en');
+    expect(chapterValues(damaged.dom, 'Check-in').find((row) => row.KPI === nameOf(CHECK_IN_TIME))!.Value).toBe(T.kpiNoValue(T.kpiReasons().unreadable!));
+  });
+
+  test('persons off: an origin or unit that is a person id is not written; Word has the same table', async () => {
+    const person: CatalogObject = { type: 'person', id: 'person-h0ben0000000', name: 'Ben Carter', revision: 1 };
+    const document = await measured([{ date: '2026-12-01', value: 3, unit: person.id, source: 'manual', origin: person.id }], [...KPI_CATALOG, person]);
+    const word = await docx(document);
+    const page = await html(document);
+    expect(word.xml + page.text).not.toContain(person.id);
+    expect(word.xml).toContain(messages('en').cli.manualKpiValues('2026-12-22'));
+    expect((await html(document, { persons: true })).text).toContain(person.id);
+  });
+
+  test('without KPIs nothing of this is written', async () => {
+    const { text } = await html(await manualHotelRepository());
+    for (const heading of [messages('en').cli.manualKpiHeading(), messages('en').cli.manualKpiValues('2026-12-22')]) expect(text).not.toContain(heading);
   });
 });
 

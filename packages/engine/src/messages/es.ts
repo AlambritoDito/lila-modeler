@@ -67,6 +67,7 @@ const MANUAL_COLUMNS: Record<ManualColumn, string> = {
   name: 'Nombre', description: 'Descripción', parent: 'Unidad superior', roles: 'Roles', head: 'Jefatura', heldBy: 'Ocupado por', url: 'URL',
   file: 'Archivo', assessedOn: 'Evaluado el', evidence: 'Evidencia', measuredIn: 'Unidad', target: 'Meta', direction: 'Sentido',
   source: 'Fuente', attributes: 'Atributos', usedIn: 'Se usa en', positions: 'Puestos',
+  where: 'Lugar', value: 'Valor', status: 'Estado', date: 'Fecha',
 };
 
 /** Typed by `RefKind`: a new kind does not compile until it has its word. */
@@ -803,6 +804,13 @@ export const es: Catalog = {
     manualOtherUses: (count) => (count === 1 ? '1 proceso más' : `${count} procesos más`),
     manualAttached: (mediaType, size) => `Archivo adjunto: ${mediaType}, ${size}`,
     manualBytes: (size) => `${size} bytes`,
+    manualKpiHeading: () => 'KPI de este proceso',
+    manualKpiValues: (date) => `Valores de los KPI al ${date}`,
+    manualKpiRun: (scenario, replications) => `escenario ${scenario}, ${replications === 1 ? '1 réplica' : `${replications} réplicas`}`,
+    manualKpiUndated: () => 'fecha no registrada',
+    manualKpiNoElement: () => 'un elemento que no está en el modelo',
+    manualKpiElsewhere: (count) =>
+      `${count === 1 ? '1 fila no se lista' : `${count} filas no se listan`}: de lugares de procesos que este manual no incluye.`,
     manualKpiDirection: (token) => {
       const names = new Map([['higher', 'Mayor es mejor'], ['lower', 'Menor es mejor'], ['target', 'Ajustado a la meta']]);
       return names.get(token) ?? token;
