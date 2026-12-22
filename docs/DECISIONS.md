@@ -185,7 +185,8 @@ Diagram and per-element documentation **inside** the `.bpmn` (standard `bpmn:doc
 
 `xmlns:lila="https://lila-modeler.org/schema/bpmn/1"` (the IRI does not need to resolve; it must be stable and decided before M4). moddle JSON descriptor in `packages/engine/src/bpmn/lila.moddle.json`, shared by the editor, CLI, and server. Elements (not attributes) to allow lists. Grows additively. bpmn-moddle preserves unknown namespaces on round-trip (verified today with real BPSim, qbp, and Bizagi files); preservation by Camunda/Signavio/ADONIS is tested in M4, and the fallback plan is an `annotations.json` sidecar keyed by id with the same descriptor.
 
-> Full operational implementation in `docs/BPMN_EXTENSION.md`.
+> Full operational implementation in `docs/BPMN_EXTENSION.md`. Amended by ADR-039: new element types
+> go in a sibling namespace, because a published release drops a type its `lila:` descriptor lacks.
 
 ---
 
@@ -1213,6 +1214,36 @@ attachments, are left to an issue of their own.
 
 ---
 
+## ADR-039 — Suppliers, customers and external units: a second BPMN namespace, everything else derived
+
+**Status:** Proposed (2026-12-22) as the contract for the SIPOC and impact epic (#912); the owner
+decisions are listed in § 16 of the contract. Not implemented. Amends ADR-014.
+
+A SIPOC needs two relations Lila does not have, and "who is outside" on a unit.
+`docs/SIPOC_AND_IMPACT.md` (RM-06) settles:
+
+1. **Suppliers and customers are references on the `bpmn:process`** to a role or a unit:
+   `sipoc:supplier` and `sipoc:customer`, with `type` and `ref`. BPMN → catalog, as every reference.
+2. **They live in a new namespace,** `https://lila-modeler.org/schema/bpmn/sipoc/1`. Run on 1.0.0,
+   1.0.2 and two alphas: a new element under `lila:` is dropped without a word when any of them saves
+   the file, and one in a namespace they do not know is kept. So **no element type is added to a
+   namespace a release already knows**; ADR-014's additive growth ended with 1.0.0. The alternative,
+   refusing the file in older apps, would need a new repository version and would not protect a loose
+   `.bpmn`.
+3. **`external: true` on a unit** means outside the organization. Units under it are external too, and
+   a role is when its unit is. Derived, never written; no partner type.
+4. **The SIPOC table is derived**, one per `bpmn:process`, with one normative order of tasks. Inputs
+   are not tied to suppliers, nor outputs to customers.
+5. **The impact report is derived**: from the referenced to what references it, step by step. Direct
+   is one step. Each item appears once, with all that leads to it; cycles are listed, and what could
+   not be read is said. What a role owns is listed and not followed. Persons are never reached.
+
+Consequences: the repository version stays 3. Safe delete and "where used" see the new references; an
+older alpha does not, and deletes such a unit without asking, which leaves an unresolved reference and
+loses nothing. The `unit` sheet gains a column. One new lint warning, `W-UNIDAD-EXTERNA`.
+
+---
+
 ## See also
 
 - `LILA_MODELER_ESTRUCTURA.md` — the full structure document (source of truth for every ADR in this file).
@@ -1227,5 +1258,7 @@ attachments, are left to an issue of their own.
   entry, limits, storage per front end, recovery — and kept entries on every save path), amended by
   ADR-038 (hostile archives, folder names, downloaded files).
 - `docs/KPI_MEASUREMENTS.md` — operational contract of ADR-037 (RM-05: KPI measurements — file, identity, status, age, simulated values, Excel/CSV).
+- `docs/SIPOC_AND_IMPACT.md` — operational contract of ADR-039 (RM-06: suppliers and customers of a
+  process, external units, the SIPOC table, the impact report).
 - `docs/DECISIONS-corpus-previo.md` — original text of ADR-001 through ADR-008 (earlier corpus, project then called *Open Process Platform*).
 - `BACKLOG.md` — breakdown into epics and tickets per milestone.

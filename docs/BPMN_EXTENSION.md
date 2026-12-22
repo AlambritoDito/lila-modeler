@@ -24,6 +24,21 @@ The namespace is declared **exactly once**, in `bpmn:definitions`, and is used t
 
 All three read the same descriptor: `packages/engine/src/bpmn/lila.moddle.json` (section 5 of the structure document). There is no second copy of the descriptor anywhere else in the repository.
 
+### A second namespace, and why new types do not go in this one
+
+**A type added to `lila:` after a release is lost in that release** (checked for
+[RM-06](SIPOC_AND_IMPACT.md) § 2.2): an app reads the file with its own descriptor, and bpmn-moddle
+drops an element whose namespace it knows and whose type it does not. The additive growth above
+therefore ended with 1.0.0 (ADR-039). New element types go in a **sibling namespace** with its own
+descriptor, which every older app keeps whole. The first one, planned:
+
+| Namespace | Prefix | Elements | Contract |
+|---|---|---|---|
+| `https://lila-modeler.org/schema/bpmn/sipoc/1` | `sipoc` | `sipoc:supplier`, `sipoc:customer` | [RM-06](SIPOC_AND_IMPACT.md) § 2 |
+
+"No second copy" holds for each: one descriptor per namespace, shared by the editor, the CLI and the
+server. A sibling namespace is declared only in a file that uses it.
+
 ### Round-trip
 
 bpmn-moddle preserves unknown namespaces when doing `saveXML` after `importXML` (verified with real BPSim, qbp, and Bizagi Modeler files — see `investigacion-2026-09-03/02-bizagi-simulacion.md` and `03-editor-bpmn.md`). This is what lets `lila:*` survive a tool that does not know it (a round trip through Camunda Modeler, Signavio, ADORIS, etc.) without that tool needing the descriptor. That behavior is verified for bpmn-moddle and bpmn-js — the core of Camunda Desktop Modeler — in section 8, with and without the descriptor. Should a tool that matters turn out not to preserve foreign namespaces, plan B is an `annotations.json` sidecar keyed by element `id` with the same vocabulary (the same field names as the `lila:*` elements), outside the `.bpmn`; nothing verified so far needs it.
@@ -353,7 +368,7 @@ Correspondence with the referenced catalog (one file per object, `catalog/<type>
 ## 6. Consistency with the ADRs
 
 - **ADR-012** (element and process identity): implemented in section 3 of this document — NCName with a type prefix, never regenerated, new on copy, reversible sanitization, process key = `process@id` + `versionTag`, `exporter`/`exporterVersion` in `definitions`.
-- **ADR-014** (a single namespace, defined once): implemented in sections 1, 2, and 4 — a single IRI, a single descriptor shared by editor/CLI/server, elements (not attributes at the insertion point) to allow lists, additive growth, round-trip verified headless in section 8 (the `annotations.json` fallback was not needed).
+- **ADR-014** (a single namespace, defined once): implemented in sections 1, 2, and 4 — a single IRI, a single descriptor shared by editor/CLI/server, elements (not attributes at the insertion point) to allow lists, additive growth until the first release (ADR-039, section 1), round-trip verified headless in section 8 (the `annotations.json` fallback was not needed).
 
 If in the future some decision in this document conflicts with a new or revised ADR, the ADR wins and this document is updated to reflect it (never the other way around).
 

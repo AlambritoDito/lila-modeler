@@ -8,7 +8,8 @@ half of session 11 (KPIs). Nothing in this document is implemented unless it say
 extends [the repository contract](REPOSITORY_CONTRACT.md) (RM-01), which stays as it is except for
 the sentences listed in the pull request that adds this file. Sibling contracts: maps are RM-02
 (`docs/MAPS_FORMAT.md`), attachments are RM-04 (`docs/ATTACHMENTS.md`), KPI measurements are RM-05
-([KPI_MEASUREMENTS.md](KPI_MEASUREMENTS.md)); this document never specifies their part.
+([KPI_MEASUREMENTS.md](KPI_MEASUREMENTS.md)), and suppliers, customers and `unit.external` are RM-06
+([SIPOC_AND_IMPACT.md](SIPOC_AND_IMPACT.md)); this document never specifies their part.
 
 The words **must**, **must not** and **may** are normative. "Today" and "2.0.0-alpha.2" mean
 `origin/lote/a1-v2` at `59db7d91`; "1.0.x" means 1.0.2 on `origin/main`. A claim marked **(ran)**
@@ -407,7 +408,7 @@ Each relation is stored on **one side only**; the other side is derived from the
 
 ### 5.2 From BPMN: elements and whole processes
 
-The BPMN extension does not change (orchestrator decision 3; RM-01 § 3.1). `lila:riskRef`,
+The `lila:` extension does not change (orchestrator decision 3; RM-01 § 3.1). `lila:riskRef`,
 `lila:controlRef` and `lila:kpiRef` on an element hold the id of a `risk`, `control` or `kpi`.
 
 **A risk, control or KPI of a whole process** is the same element on the `bpmn:process` itself.
@@ -751,7 +752,7 @@ below, then `attributes`. Each reference or id-list column is followed by its co
 | Sheet | Type columns, in order |
 | --- | --- |
 | `role` | `unitRef`, `unitRef.name`, `poolLinks` |
-| `unit` | `parentRef`, `parentRef.name` |
+| `unit` | `parentRef`, `parentRef.name`, `external` ([RM-06](SIPOC_AND_IMPACT.md) § 3.4) |
 | `system` | `ownerRef`, `ownerRef.name`, `url` |
 | `document` | `ownerRef`, `ownerRef.name`, `url`, `attachment.name`, `attachment.size` |
 | `position` | `unitRef`, `unitRef.name`, `roleRefs`, `roleRefs.name`, `head` |

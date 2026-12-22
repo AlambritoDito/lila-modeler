@@ -185,7 +185,9 @@ Diagrama y documentación por elemento **dentro** del `.bpmn` (`bpmn:documentati
 
 `xmlns:lila="https://lila-modeler.org/schema/bpmn/1"` (el IRI no necesita resolver; debe ser estable y decidirse antes de M4). Descriptor moddle JSON en `packages/engine/src/bpmn/lila.moddle.json`, compartido por editor, CLI y servidor. Elementos (no atributos) para permitir listas. Crece de forma aditiva. bpmn-moddle preserva namespaces desconocidos en round-trip (verificado hoy con archivos BPSim, qbp y Bizagi reales); la preservación por Camunda/Signavio/ADONIS se prueba en M4 y el plan B es `annotations.json` sidecar keyed por id con el mismo descriptor.
 
-> Implementación operativa completa en `docs/BPMN_EXTENSION.md`.
+> Implementación operativa completa en `docs/BPMN_EXTENSION.md`. Enmendada por ADR-039: los tipos de
+> elemento nuevos van en un namespace hermano, porque una versión publicada descarta un tipo que su
+> descriptor de `lila:` no tiene.
 
 ---
 
@@ -1274,6 +1276,39 @@ rechaza, en entradas conservadas que no son adjuntos, quedan para un issue propi
 
 ---
 
+## ADR-039 — Proveedores, clientes y unidades externas: un segundo namespace BPMN, y todo lo demás derivado
+
+**Status:** Proposed (2026-12-22) como contrato de la épica de SIPOC e impacto (#912); las decisiones
+del dueño están en § 16 del contrato. Sin implementar. Enmienda ADR-014.
+
+Un SIPOC necesita dos relaciones que Lila no tiene, y «quién está fuera» en una unidad.
+`docs/es/SIPOC_AND_IMPACT.md` (RM-06) fija:
+
+1. **Los proveedores y clientes son referencias en el `bpmn:process`** a un rol o una unidad:
+   `sipoc:supplier` y `sipoc:customer`, con `type` y `ref`. BPMN → catálogo, como toda referencia.
+2. **Viven en un namespace nuevo,** `https://lila-modeler.org/schema/bpmn/sipoc/1`. Ejecutado en 1.0.0,
+   1.0.2 y dos alphas: un elemento nuevo bajo `lila:` se descarta sin decir nada cuando cualquiera de
+   ellas guarda el archivo, y uno en un namespace que no conocen se conserva. Por eso **no se añade
+   ningún tipo de elemento a un namespace que una versión publicada ya conoce**; el crecimiento aditivo
+   de ADR-014 terminó con 1.0.0. La alternativa, que las apps anteriores rechacen el archivo, pediría
+   una versión de repositorio nueva y no protegería un `.bpmn` suelto.
+3. **`external: true` en una unidad** significa fuera de la organización. Las unidades bajo ella
+   también son externas, y un rol lo es cuando lo es su unidad. Derivado, nunca escrito; sin tipo
+   «socio».
+4. **La tabla SIPOC es derivada**, una por `bpmn:process`, con un solo orden normativo de las tareas.
+   Las entradas no se atan a los proveedores, ni las salidas a los clientes.
+5. **El informe de impacto es derivado**: de lo referenciado a quien lo referencia, paso a paso.
+   Directo es un paso. Cada cosa aparece una vez, con todo lo que lleva a ella; los ciclos se listan y
+   lo que no se pudo leer se dice. Aquello de lo que un rol es dueño se lista y no se sigue. Nunca se
+   llega a personas.
+
+Consecuencias: la versión del repositorio sigue siendo 3. El borrado seguro y «dónde se usa» ven las
+referencias nuevas; una alpha anterior no, y borra sin preguntar una unidad así, lo que deja una
+referencia sin resolver y no pierde nada. La hoja `unit` gana una columna. Un aviso de lint nuevo,
+`W-UNIDAD-EXTERNA`.
+
+---
+
 ## Ver también
 
 - `LILA_MODELER_ESTRUCTURA.md` — documento de estructura completo (fuente de verdad de todas las ADR de este archivo).
@@ -1289,5 +1324,7 @@ rechaza, en entradas conservadas que no son adjuntos, quedan para un issue propi
   todas las rutas de guardado), enmendado por ADR-038 (archivos hostiles, nombres de carpeta,
   archivos descargados).
 - `docs/es/KPI_MEASUREMENTS.md` — contrato operativo de ADR-037 (RM-05: mediciones de KPI — archivo, identidad, estado, antigüedad, valores simulados, Excel/CSV).
+- `docs/es/SIPOC_AND_IMPACT.md` — contrato operativo de ADR-039 (RM-06: proveedores y clientes de un
+  proceso, unidades externas, la tabla SIPOC, el informe de impacto).
 - `docs/DECISIONS-corpus-previo.md` — texto original de ADR-001 a ADR-008 (corpus previo, proyecto entonces llamado *Open Process Platform*).
 - `BACKLOG.md` — desglose en épicas y tickets por hito.

@@ -1,0 +1,711 @@
+# SIPOC and impact (RM-06): suppliers, customers, external units and what a change reaches
+
+> Read this in: [Español](es/SIPOC_AND_IMPACT.md).
+
+**Status:** proposed on 2026-12-22 (ADR-039); the contract for the SIPOC and impact epic (#912,
+session 12). Nothing in this document is implemented unless it says "today". It builds on
+[the repository contract](REPOSITORY_CONTRACT.md) (RM-01), [the catalog types](CATALOG_TYPES.md)
+(RM-03) and [the BPMN extension](BPMN_EXTENSION.md), and amends ADR-014.
+
+The words **must**, **must not** and **may** are normative. "The app" means the web app and the
+desktop app alike; "the engine" means `@lila-modeler/engine` (and through it the CLI and the MCP
+server). "Today" means `origin/lote/a1-v2` at `2e83ee25` (2.0.0-alpha.8); "1.0.x" means 1.0.0 and
+1.0.2. A claim marked **(ran)** was checked by running a built engine, or the bpmn-js of that build,
+on hand-made files; **(read)** means the code was read and not run.
+
+## 1. What this contract adds
+
+- **Suppliers and customers of a process**: references from the BPMN process to roles or units of the
+  catalog (§ 2).
+- **`external`** on a unit: it is outside the organization (§ 3).
+- **The SIPOC table** of a process: suppliers, inputs, tasks, outputs, customers. Derived (§ 4).
+- **The impact report** of an object or a process: what a change to it reaches, directly and
+  indirectly. Derived (§ 6).
+
+Four rules hold everywhere, in every view, export and tool answer:
+
+1. **Nothing derived is stored.** The SIPOC table and the impact report are pure functions of the
+   document. The only new stored data are the two BPMN elements of § 2 and the field of § 3.
+2. **The direction stays BPMN → catalog** (RM-01 § 3.1). A role or a unit never lists the processes it
+   supplies.
+3. **What was not read is said.** Unreadable processes, unresolved calls and cut lists are part of
+   the answer. "Nothing found" and "not checked" never look alike.
+4. **Nothing is guessed.** A pool, a lane, a message flow or a name never becomes a supplier, a
+   customer or an external unit.
+
+## 2. Suppliers and customers
+
+### 2.1 The elements
+
+```xml
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"
+                  xmlns:lila="https://lila-modeler.org/schema/bpmn/1"
+                  xmlns:sipoc="https://lila-modeler.org/schema/bpmn/sipoc/1" id="Defs_1"
+                  targetNamespace="https://lila-modeler.org/bpmn">
+  <bpmn:process id="Process_CheckIn" name="Check-in" isExecutable="false">
+    <bpmn:extensionElements>
+      <lila:controlRef ref="control-h0d41lyr3c0n" />
+      <sipoc:supplier type="unit" ref="unit-h6b00k1ngd3k" />
+      <sipoc:supplier type="role" ref="role-h9gu3st0000a" />
+      <sipoc:customer type="role" ref="role-h9gu3st0000a" />
+    </bpmn:extensionElements>
+    …
+  </bpmn:process>
+</bpmn:definitions>
+```
+
+| Element | Attribute | Type | Required on write | Meaning |
+| --- | --- | --- | --- | --- |
+| `sipoc:supplier` | `type` | `role` or `unit` | yes | The catalog type of `ref`. |
+| | `ref` | catalog id | yes | Who provides something the process needs. |
+| `sipoc:customer` | `type` | `role` or `unit` | yes | The catalog type of `ref`. |
+| | `ref` | catalog id | yes | Who receives something the process produces. |
+
+- `type` is needed because one id may belong to objects of two types (RM-01 § 2.3) and every other
+  reference element points at exactly one type.
+- **Reading is total.** `type="role"` expects a role. Any other value, and no `type`, expects a
+  `unit`. The attribute is kept as found. So `type="person"` is a reference to a unit that does not
+  exist, and `type="system"` never resolves to a system.
+- The same role or unit may be both supplier and customer.
+
+### 2.2 Why a second namespace
+
+`https://lila-modeler.org/schema/bpmn/1` was meant to grow by adding elements. That does not work for
+an app already published: each build reads the file with **its own** descriptor of that namespace, and
+bpmn-moddle drops an element whose namespace it knows and whose type it does not.
+
+| The app of | `<lila:supplier …/>`, then edit and save | `<sipoc:supplier …/>`, then edit and save |
+| --- | --- | --- |
+| 1.0.0 | **Lost** **(ran)** | Kept **(ran)** |
+| 1.0.2 | **Lost** (its descriptor with bpmn-moddle) **(ran)** | Kept **(ran)** |
+| 2.0.0-alpha.3 | **Lost** **(ran)** | Kept **(ran)** |
+| 2.0.0-alpha.8 | **Lost** **(ran)** | Kept **(ran)** |
+| bpmn-js with no Lila descriptor, as other tools have | Kept **(ran)** | Kept **(ran)** |
+
+The loss is silent: `advertenciasDePerdida` (`apps/web/src/modelerXml.ts`) reports an illegal or
+repeated id and not an unknown type **(read)**. An unknown namespace is kept whole by all of them.
+
+So the two elements live in **`https://lila-modeler.org/schema/bpmn/sipoc/1`**, canonical prefix
+`sipoc`, with their own descriptor, `sipoc.moddle.json`, next to `lila.moddle.json`. The IRI does not resolve and does not
+change. The rule for later contracts, which amends ADR-014: **once a release carries a descriptor, its
+namespace gets no new element type; new types go in a new sibling namespace.**
+
+A file is read by namespace, whatever its prefix **(ran)**. `<lila:supplier>` is not read.
+
+### 2.3 Where they are written
+
+- **On the `bpmn:process`**, inside `bpmn:extensionElements`, as process-level risks are (RM-03
+  § 5.2). In a collaboration each process carries its own. That is the only place Lila writes them.
+- A write addressed to a **participant with a process** goes to its process. A write to anything else
+  (a task, a lane, the collaboration, a pool without a process) is refused (§ 7).
+- A file made by hand may hold them elsewhere. On a participant with a process they count as its
+  process's, as `placeOf` does today. Anywhere else they are kept, they are uses in the usage index
+  (§ 5.1), and the SIPOC table does not list them: it says how many references are outside (§ 4.5).
+
+### 2.4 Order, duplicates and canonical write
+
+- **Order has no meaning.** Reading keeps file order; views sort by name (§ 4.4).
+- **Duplicates.** The same element name, `type` as read and `ref` twice in one process counts once.
+  A write never adds a second one. Existing duplicates are kept until someone writes that list.
+- **An empty or missing `ref`** is a row not filled in: no view lists it. It stays an unresolved
+  reference for the lint, as today for every kind.
+- **Canonical write.** A write replaces the whole list it names (suppliers, customers, or both) and
+  leaves the other alone. The new elements go after every kept extension element, in this order: the
+  existing kinds as `applyAnnotations` writes them, then suppliers, then customers, each in the order
+  given, and then the `lila:versionTag` and the extended attributes that the same write carries. The
+  attributes go in the order `type`, `ref`.
+- `extensionElements` left empty is removed. `xmlns:sipoc` is written only in a file that has one of
+  these elements: a file without them serializes to the same text with and without the new descriptor
+  registered **(ran)**.
+
+### 2.5 Inputs and outputs are not tied to a supplier or a customer
+
+This version does not say which supplier provides which input, nor which customer receives which
+output. A tie would be a third reference (process, party, document) stored in one more place, and the
+reference product has none on the pages read (§ 14). A later version may add an optional attribute to
+the two elements: an unknown attribute is kept by every app tested **(ran)**.
+
+## 3. `external` on a unit
+
+### 3.1 The field
+
+| Field | Type | Required | Meaning |
+| --- | --- | --- | --- |
+| `external` | boolean | no | `true`: the unit is outside the organization (a travel agency, a regulator, the guests). |
+
+```json
+{
+  "type": "unit",
+  "id": "unit-h5tr4v3lag3n",
+  "name": "Travel agency",
+  "revision": 1,
+  "external": true
+}
+```
+
+- **Only `true` is written**, after `parentRef`. Absent and `false` mean the same: not marked. A
+  reader accepts `false` and does not rewrite it (RM-03 § 4.1).
+- A role has no such field: **a role is external when its unit is.** There is no "external partner"
+  type: a unit marked external is one, and `partner` stays a reserved name (RM-01 § 2.5).
+- **Any other value** (`"yes"`, `1`, `null`) reads as not marked. The object stays **editable**, the
+  value is kept until someone sets the field, and the lint says so (§ 7). It must not exclude the
+  object or make it read-only: a unit may already hold a field of that name, and today it opens.
+
+### 3.2 Inheritance
+
+A unit is **external** when it, or any unit above it by `parentRef`, has `external: true`. This is
+derived and never written.
+
+- `external: false` under an external unit does not take it back inside. Move it under another parent.
+- The walk up stops at an unresolved `parentRef` and at a unit already visited, so a cycle ends. Every
+  unit of a cycle that has one marked unit is external.
+- Views say which: "external", or "external (from Travel agency)", naming the nearest marked unit.
+
+One engine function answers it for the whole catalog (§ 9); no view walks the tree on its own.
+
+### 3.3 What it changes in what exists
+
+| Place | Effect |
+| --- | --- |
+| Organization chart, RACI view, role report | A mark in words next to the unit, or to the role by its unit. Nothing is hidden, moved or counted apart. |
+| Their CSV and XLSX | None: same bytes. |
+| `W-ACTIVIDAD-SIN-RESPONSABLE` and every other lint | None. An external role that is Responsible is a Responsible. |
+| Simulation, resource pools, `poolLinks` | None. |
+| Catalog sheet of `unit`, tables editor | One more column (§ 3.4). |
+
+### 3.4 Excel and CSV
+
+The `unit` sheet of RM-03 § 10 becomes `parentRef`, `parentRef.name`, `external`. The column is there
+in every export, with or without external units. A cell is `TRUE` or empty, read as every boolean of
+that section, with one addition: a stored value that is neither `true` nor `false` is exported as its
+compact JSON text (`"yes"`), and that same text back is "no change". Any other text is refused
+(`cell-type`).
+
+A sheet without the column changes nothing. An older alpha that imports a sheet with it ignores it and
+says so **(ran)**.
+
+## 4. The SIPOC table
+
+### 4.1 One table per `bpmn:process`
+
+A process of the repository is one `.bpmn`, which may hold several `bpmn:process`. The answer is a
+list with one table for each, in file order, including the ones with no tasks. A pool without a
+process (black box) has no table and is never read as a supplier or a customer. A process called by a
+call activity is another table, never expanded here.
+
+### 4.2 The five columns
+
+| Column | What it lists |
+| --- | --- |
+| Suppliers | `sipoc:supplier` of the process (§ 2.3) |
+| Inputs | `lila:input` on the process, on its pool or on any element inside it |
+| Process | Its activities (§ 4.3) |
+| Outputs | `lila:output`, as the inputs |
+| Customers | `sipoc:customer` of the process |
+
+- "Any element inside it" is what `annotatableElements` reaches from that `bpmn:process`: flow
+  elements at any depth, sequence flows, lanes and artifacts.
+- A document is listed **once per column**, with the elements that name it. One that a task produces
+  and a later one consumes is in both columns: the table does not decide which ones cross the border.
+- `lila:documentRef` is neither input nor output and is not listed. Data objects, data stores and
+  their associations have no catalog id: they are not listed, and the table says how many
+  `dataObjectReference` and `dataStoreReference` the process has, at any depth (§ 4.5).
+
+### 4.3 The tasks and their order
+
+The activities are the types `W-ACTIVIDAD-SIN-RESPONSABLE` looks at: every kind of task, sub-process
+(ad hoc, transaction and event ones included) and call activity. Gateways and events are not listed.
+
+They are listed in reading order. For one container (the process, or a sub-process):
+
+1. The queue starts with its flow nodes that no sequence flow of the container enters, in file order,
+   except boundary events and event sub-processes.
+2. Take the first of the queue. If it was visited, skip it. Else visit it: list it when it is an
+   activity and, when it is a sub-process, list its contents right after it by these same steps, with
+   it as `parent`. Then queue its boundary events, in file order, and then the targets of its outgoing
+   sequence flows, in file order of the flows.
+3. When the queue is empty, visit every node not visited yet, in file order, without queueing anything:
+   event sub-processes, and nodes only reachable from a loop with no start.
+
+A sequence flow whose source or target is not in the container is ignored.
+`<bpmn:incoming>`/`<bpmn:outgoing>` are not read: they are optional.
+
+For a process with, in file order, an event sub-process `OnCancel` (holding `Refund`), `Pack`,
+`Close`, a start, a gateway, a sub-process `Prepare` (holding `Clean` and `Inspect`, with a flow from
+`Inspect` to `Clean`) and its boundary event `Late`, then `Escalate`, `Alone1` and `Alone2`; and the
+flows start → gateway, gateway → `Prepare`, gateway → `Pack`, `Prepare` → `Close`, `Pack` → `Close`,
+`Close` → gateway, `Late` → `Escalate`, `Alone1` ⇄ `Alone2`, the order is `Prepare`, `Inspect`,
+`Clean`, `Pack`, `Close`, `Escalate`, `OnCancel`, `Refund`, `Alone1`, `Alone2` (a prototype of these
+steps, **(ran)**).
+
+This is not the order of the process document, which describes one simulated process with its
+sub-processes flattened. The two agree on processes without them.
+
+A call activity shows the process it resolves to, by the rule of `processTree`; one that resolves to
+nothing shows its `calledElement` text.
+
+### 4.4 Order of the other columns
+
+By name and then id, an unresolved one by its id, with the comparison `processCard` uses. The elements
+of an entry follow file order. Rows of different columns are **not related**: the first supplier does
+not provide the first input. Views and the sheet's documentation say so.
+
+### 4.5 What the table says about itself
+
+`dataObjects` (how many are drawn and not listed), `outside` (supplier, customer, input and output
+references of the file on an element that belongs to no process: the collaboration, a message flow, a
+pool without a process; plus suppliers and customers on an element that is neither a process nor its
+pool) and, for a version 1 or 2 project, that ids were not looked up (`checked: false`). A model that
+cannot be read has no table and gives the reason; it is never an empty table.
+
+### 4.6 An example
+
+The Insights Hotel (`packages/engine/test/project/fixtures/insights-hotel.ts`) with five more objects:
+units `Travel agency` (external), `Booking desk` (under it) and `Guests` (external), unit `constructor`
+"Night cleaning" (`"external": "yes"`) and role `Guest` (unit `Guests`). Check-in has the suppliers
+Booking desk, Guest, `unit-h0gh0st0000x` and a hand-written `type="person" ref="person-ben-carter"`,
+and the customers Guest and Reception desk. By the rules above (a prototype over the built engine,
+**(ran)**):
+
+| Suppliers | Inputs | Process | Outputs | Customers |
+| --- | --- | --- | --- | --- |
+| Booking desk (external, from Travel agency) | Registration card | Greet guest | Registration card | Guest (external, from Guests) |
+| Guest (external, from Guests) | | Verify booking | | Reception desk |
+| [person-ben-carter] | | Take payment | | |
+| [unit-h0gh0st0000x] | | Bill the stay → Billing | | |
+
+In an export without persons, the third supplier reads as § 8 says.
+
+### 4.7 Export
+
+- **XLSX**, two sheets. `sipoc`: `process`, `supplier`, `input`, `task`, `output`, `customer`; for
+  each table as many rows as its longest column, at least one, with `process` (the name of the
+  `bpmn:process`, or its id when it has none) on every row. `entries`: one row per entry, with the
+  columns below.
+- **CSV**: the `entries` table.
+
+| Column of `entries` | Value |
+| --- | --- |
+| `process` | The slug |
+| `bpmnProcess` | The id of the `bpmn:process` |
+| `column` | `supplier`, `input`, `task`, `output` or `customer` |
+| `type` | `role`, `unit`, `document`, or the BPMN type of an activity without its prefix (`UserTask`) |
+| `id` | The id |
+| `name` | The name; empty when unresolved or when the element has none |
+| `external` | `TRUE` for a role or unit that is external (§ 3.2), else empty |
+| `resolved` | `TRUE` or `FALSE`; empty for a task |
+| `elements` | The element ids that name it, joined by `; `; empty for a task |
+| `parent` | For an activity inside a sub-process, the sub-process's id |
+| `calls` | For a call activity, the slug it calls, or its `calledElement` in square brackets |
+
+Rows go by table, then in the order of § 4.2, then in each column's order. In `sipoc`, an unresolved
+entry is its id in square brackets and an activity without a name is its id. The column keys and tokens
+are not translated.
+
+## 5. References, objects that do not exist, safe rename and safe delete
+
+### 5.1 In the usage index
+
+`sipoc:supplier` and `sipoc:customer` are uses like any other BPMN reference (RM-01 § 4), in file order
+among them. The relation carries the type, as a responsibility carries its letter:
+**`supplier:role`, `supplier:unit`, `customer:role`, `customer:unit`**, with the type as read (§ 2.1).
+`readCatalogReferences` gives `kind: 'supplier' | 'customer'` with that `type`; the expected type of a
+reference comes from the reference, no longer from its kind alone.
+
+"Where used", the object card and the repository summary take them from the index with no rule of their
+own. A unit that only supplies a process stops being an unused object.
+
+### 5.2 References that do not resolve (#761)
+
+They are kept as written and reported with the existing `W-REF-SIN-CATALOGO`, whose `<relation>` and
+`<type>` come from § 5.1. For example: `Process_CheckIn (process process-h1chk1n0a2b3): the
+supplier:unit reference "unit-h0gh0st0000x" matches no unit object in the catalog; it is kept as it
+is.` Nothing refuses to open, simulate or save. Whether a write may add an unresolved id follows what
+each writer does today for the other references.
+
+### 5.3 Rename
+
+Renaming a role or a unit changes its `name` and nothing else: no BPMN is rewritten, and every view
+shows the new name.
+
+### 5.4 Delete
+
+RM-01 § 3.4 applies unchanged, now seeing these uses:
+
+- An object in use is refused (`LILA-OBJECT-IN-USE`) with its uses.
+- `replaceWith` an object of the **same type** rewrites `ref`. One that would repeat an entry of the
+  same list is dropped. A unit is never replaced by a role: today's refusal (`replace-type`) stands.
+- `removeReferences` removes the elements.
+- `adoptReference` turns an unresolved supplier or customer into an object of the type as read. When
+  the element said something else (`type="person"`), its `type` becomes the adopted one.
+
+### 5.5 Undo
+
+- In the process panel, adding or removing a supplier or a customer is one step of the canvas's own
+  undo (⌘Z), as a risk of the process is.
+- A catalog delete, replace or adopt stays one operation, undone by "Undo last catalog change", which
+  puts back the BPMN and the catalog together. On the live canvas it must restore each element with its
+  `type`.
+- Setting `external` is a catalog change like any other field.
+
+## 6. The impact report
+
+### 6.1 The question and its subject
+
+"If this changes, what does it reach?" The subject is an object of any known type except `person` and
+`position` (no process, map or other object depends on them through the relations of § 6.2), or a
+process, by its id or, in a version 1 or 2 project, its slug. Another type is refused
+(`LILA-CATALOG`, reason `no-reference`), as `objectCard` does.
+
+### 6.2 What is followed, and in which direction
+
+Always from **the referenced to the one that references it**. Never the other way: a change to a
+control does not reach the document it uses as evidence.
+
+| From | To | By | Goes on from there |
+| --- | --- | --- | --- |
+| unit | the units under it | `unit.parentRef` | yes |
+| unit | its roles | `role.unitRef` | yes |
+| unit, role | positions | `position.unitRef`, `position.roleRefs` | no |
+| role | what it owns | `ownerRef` of system, document, risk, control, kpi | no |
+| document | the controls it is evidence of | `control.evidenceRefs` | yes |
+| control | the risks it addresses | `risk.controlRefs` | yes |
+| risk scale | the risks assessed on it | `risk.scaleRef` | yes |
+| object | the elements that name it | every BPMN reference, `supplier` and `customer` included | yes |
+| element | its process | — | yes |
+| process | the processes that call it | call activities, as `processTree` resolves them | yes |
+| process | the map nodes that show it | `target.process`, as `mapIndex` resolves them | no |
+
+- **Ownership is listed and not followed.** Changing the role that owns a system changes who answers
+  for the system, not the tasks that use it. The system has its own report.
+- Persons are never reached: only `person.positionRefs` leads to them, and positions stop the walk.
+- Not followed: maps that show another map, a unit's parent, the next task of the flow, and
+  `role.poolLinks`, which the object card of the role shows.
+- An element is a place as `placeOf` gives it: a pool with a process is its process.
+
+### 6.3 Direct and indirect
+
+Every item has a **distance**: the fewest steps of § 6.2 from the subject. The step from an element to
+its process costs 0; every other one costs 1. **Direct is distance 1. Indirect is 2 or more.**
+
+| Subject | Direct | Indirect |
+| --- | --- | --- |
+| role | Elements and processes where it has a responsibility, supplies or receives; positions; what it owns | Callers of those processes; maps |
+| unit | Units right under it, its roles and positions; processes it supplies or receives from | Elements of its roles and of the units under it; what its roles own; callers; maps |
+| system, kpi | Elements that name it and their processes | Callers; maps |
+| document | Elements that name it and their processes; controls it is evidence of | Those controls' elements and risks; those risks' elements; callers; maps |
+| control | Elements where it is performed; the risks it addresses | Those risks' elements; callers; maps |
+| risk | Elements that name it and their processes | Callers; maps |
+| risk scale | The risks assessed on it | Those risks' elements; callers; maps |
+| process | Processes that call it; maps that show it | Callers of the callers; their maps |
+
+### 6.4 What the report holds
+
+Each item appears **once**, with its distance and everything that leads to it, so no path is lost and
+the report stays the size of the repository however many paths there are. "Leads to it" means a step
+of § 6.2 from the subject or from another item of the report that the walk goes on from: a control
+listed only because the role owns it leads nowhere, and no row names it in `through`.
+
+| List | Each row | Order |
+| --- | --- | --- |
+| `objects` | `type`, `id`, `name`, `distance`, `through`: the objects that lead to it, each with the field of this one that names it | distance, then name, then id |
+| `elements` | process, element id and name, whether it is the whole process, `distance`, `through`: the objects that lead to it, each with its relations | process in project order, then file order |
+| `processes` | id, slug, name, `distance`, `calls`: its call activities that call the subject or a listed process, each with its target | distance, then project order |
+| `maps` | map id and name, node id and name, the process shown, `distance` | map name, map id, then node in file order |
+
+- The subject is never a row of its own report. A process-level element row does not replace the row
+  of its process.
+- `through` lists objects in the order of `objects`, the subject first, and relations in file order,
+  each once. `calls` follows file order.
+- `objects` never holds what a listed element happens to use as well. It is empty for a process.
+- Comparison of names and ids is that of `processCard` for `objects` and that of `mapIndex` for maps.
+
+A **tree** is a drawing of these rows: subject → objects → elements grouped by process → callers. An
+item with several ways in is drawn under the nearest one, first by the order above, and says how many
+others it has. No second function computes it.
+
+### 6.5 Cycles, shown cut
+
+Calls may form a loop, and so may `parentRef` in a file edited by hand. The walk visits each item once,
+so it ends. The report has a `cycles` list with every step followed whose two ends are in the
+same loop, a process that calls itself and a unit that is its own parent included: for calls, the
+calling process, the element and the called process; for units, the unit and its parent. Views draw
+such a step cut, with the name of the one it goes back to. The order is project order and file order
+for calls, then catalog order for units.
+
+### 6.6 Limits, said and never silent
+
+- `processesRead` and `unreadable`: processes whose model cannot be read, with the reason. The
+  subject may be used there, so a report with any is **partial**, and says it before its lists. Their
+  calls still count: reading them does not need the whole model.
+- `unresolvedCalls`: how many call activities of the repository resolve to no process. A caller may be
+  hidden behind one. `ambiguous` on a call whose target is one of several with that id.
+- With nothing reached the report says "Nothing found in N processes", never only an empty list.
+- The engine does not cut. A front end that shows or returns part of a list gives its total. The MCP
+  server returns 200 rows per list unless asked for more, 1,000 at most, with `total` and an `offset`.
+
+### 6.7 What it does not duplicate
+
+| | Answers | Reaches |
+| --- | --- | --- |
+| Usage index (RM-01 § 4) | Which references name this object | One step, ids only |
+| Object card (`objectCard`) | What this object is and where it is used | One step, with names, holders and assessments |
+| Impact report | What a change reaches | Every step of § 6.2 |
+
+It is built on `usageOfReadable`, `processTree` and `mapIndex`, each called once. Its direct elements
+are the `processUses` of the object card, except that a pool counts as its process.
+
+### 6.8 Export
+
+One table, in CSV and in the sheet `impact` of the workbook. The rows are `objects`, `elements`,
+`processes` and `maps`, in that order, each in its own order.
+
+| Column | Object | Element | Process | Map |
+| --- | --- | --- | --- | --- |
+| `kind` | `object` | `element` | `process` | `map` |
+| `reach` | `direct` or `indirect` | same | same | same |
+| `distance` | number | number | number | number |
+| `type` | catalog type | `process` for the whole process, else `element` | `process` | `map` |
+| `id` | id | element id | process id, or its slug without one | map id |
+| `name` | name | element name | name | map name |
+| `process` | empty | slug | slug | slug of the process shown |
+| `node` | empty | empty | empty | node id |
+| `through` | `<type>/<id> <field>` joined by `; ` | `<type>/<id> <relation>` joined by `; ` | `<element> → <slug>` joined by `; ` | empty |
+
+The workbook adds `summary` (subject, totals per list and reach, `processesRead`, `unresolvedCalls`),
+`cycles` and `unreadable`. The last two sheets are there only when they have rows. A cell over 32,767
+characters follows the rule of `elementTableWorkbook`: its row is left out and reported.
+
+### 6.9 Examples
+
+On the hotel of § 4.6 with the two maps of `maps-hotel.ts` (a prototype over the built engine,
+**(ran)**):
+
+- **Property system**: elements `Task_Verify` and `Task_Payment` of Check-in (direct); process
+  Check-in (direct); the node of Check-in on the map Hotel (indirect).
+- **Travel agency**: unit Booking desk (direct); the process Check-in, which Booking desk supplies
+  (indirect, 2); its map node (3).
+- **Night audit report**: control Daily booking reconciliation (direct) and risk Overbooking (2);
+  Check-in as a whole through the control (2) and `Task_Verify` through the risk (3).
+- **Process Archive**: Billing calls it (direct); Check-in and Check-out call Billing (2); Archive's
+  own map node (direct), the two of Billing (2), those of Check-in and Check-out (3).
+- **Unit `constructor`**: nothing found in 4 processes.
+
+## 7. Diagnostics
+
+No existing code changes its meaning.
+
+| Case | Code | Text (EN) | Text (ES) |
+| --- | --- | --- | --- |
+| Supplier or customer that matches no object | `W-REF-SIN-CATALOGO` | Today's (§ 5.2) | Today's |
+| `external` neither `true` nor `false` | `W-UNIDAD-EXTERNA` (new; lint only) | `unit/<id>: "external" is not true or false; it counts as not marked and is kept as it is.` | `unit/<id>: "external" no es true ni false; cuenta como no marcada y se conserva tal cual.` |
+| Write of a supplier or customer to an element that is not a process or a pool with one | the refusal of the annotate operation, reason `not-a-process` | `<element>: suppliers and customers go on a process, or on a pool that has one.` | `<element>: los proveedores y clientes van en un proceso, o en un pool que tenga uno.` |
+| Write with a `type` other than `role` or `unit` | the same, reason `party-type` | `a supplier or customer is a role or a unit, not "<type>".` | `un proveedor o cliente es un rol o una unidad, no "<type>".` |
+| Write with an empty `ref` | the same, reason `empty-ref` | Today's | Today's |
+| `external` set to something other than `true`, `false` or `null` | `LILA-CATALOG`, reason `invalid` | Today's shape for a boolean field | Today's |
+| Impact report of a person, a position or an unknown object | `LILA-CATALOG`, reason `no-reference` | Today's | Today's |
+
+`W-UNIDAD-EXTERNA` is `{ code, object, field: "external", message }`, with the warnings of its object
+and after those of its references.
+
+## 8. Persons, valid ids and privacy
+
+- **Persons.** A supplier or a customer is a role or a unit, never a person, and no picker offers one.
+  An id written by hand may still be a person's. Every output of this contract (files, CLI text and
+  JSON, MCP) follows the rule of #993 and its one function: unless persons are asked for, an id that
+  does not resolve to the type expected, and that a person has or that starts with `person-`, is
+  replaced by "a person (name left out)". The row stays and counts. On screen it shows as written.
+- **The impact report has no such option**: every id it prints is one that resolved, and it never
+  reaches a person. The name of a position is not a person's.
+- **Ids named like object members** (#762). `constructor` is a valid object id: a unit with it is
+  supplied, received from and reported like any other. `toString` and `__proto__` are outside the
+  grammar of object ids, so a `ref` with one never resolves; it is kept and shown. Every lookup by an
+  id read from a file goes through a `Map` or an own-property check.
+- **An element with such an id** (`constructor`, `toString`, `__proto__`) makes its process unreadable
+  today **(ran)**, because bpmn-moddle takes it for a repeated id. Until #762 changes that, the SIPOC
+  table gives the reason and the impact report lists the process in `unreadable`; neither may show it
+  as a process without tasks.
+- An id is compared exactly: case matters and nothing is trimmed, as for every reference today.
+
+## 9. Engine surface (sketch)
+
+A sketch: names and shapes for issues to state acceptance against, not code that exists. Pure
+functions in `packages/engine/src/project/` and `src/bpmn/`, without `node:*` and without a clock.
+
+```ts
+interface Party { readonly type: 'role' | 'unit'; readonly ref: string }
+interface Annotations { /* as today, plus */ suppliers?: readonly Party[]; customers?: readonly Party[] }
+type CatalogReference = /* as today, or */ { elementId: string; kind: 'supplier' | 'customer'; type: 'role' | 'unit'; ref: string };
+function expectedTypeOf(reference: Pick<CatalogReference, 'kind' | 'type'>): string;
+
+/** unit id → the nearest marked unit, itself included. A unit that is not external has no entry. */
+function externalUnits(catalog: readonly CatalogObject[]): ReadonlyMap<string, string>;
+
+interface SipocParty { type: 'role' | 'unit'; id: string; name?: string; resolved: boolean; external?: string }
+interface SipocDocument { id: string; name?: string; resolved: boolean; uses: { element: string; elementName: string; processLevel: boolean }[] }
+interface SipocTask { element: string; name: string; type: string; parent?: string; calls?: { slug: string; name: string } | { calledElement: string } }
+interface SipocTable { bpmnProcess: string; name: string; suppliers: SipocParty[]; inputs: SipocDocument[];
+  tasks: SipocTask[]; outputs: SipocDocument[]; customers: SipocParty[]; dataObjects: number }
+type ProcessSipoc = { id?: string; slug: string; name: string; checked: boolean } &
+  ({ tables: SipocTable[]; outside: number } | { unreadable: string });
+function processSipoc(document, processId: string, options?: { locale? }): Promise<ProcessSipoc>;
+function processSipocWorkbook(sipoc, options: { locale?; includePersons? }): { bytes: Uint8Array; report: TableExportReport };
+function processSipocCsv(sipoc, options: { locale?; includePersons? }): { text: string; report: TableExportReport };
+
+interface ImpactReport { subject: { type: string; id: string; name: string };
+  objects: ImpactObject[]; elements: ImpactElement[]; processes: ImpactProcess[]; maps: ImpactMap[]; // § 6.4
+  cycles: ImpactCycle[]; processesRead: number; unreadable: UnreadableProcess[]; unresolvedCalls: number }
+function impactReport(document, subject: { type: string; id: string }, options?: { pause?; locale? }): Promise<ImpactReport>;
+function impactReportWorkbook(report, options: { locale? }): { bytes: Uint8Array; report: TableExportReport };
+function impactReportCsv(report, options: { locale? }): { text: string; report: TableExportReport };
+```
+
+| CLI | MCP | |
+| --- | --- | --- |
+| `lila process annotate <file> <element> --supplier unit=<id> --customer role=<id>`, `--clear-suppliers`, `--clear-customers` | `annotate_element` with `suppliers`, `customers` | § 2 |
+| `lila catalog create`/`update … --external true\|false` | `create_catalog_object`, `update_catalog_object` with `external` | § 3 |
+| `lila insights sipoc <file> [--process slug] [--json] [--xlsx out] [--csv out] [--persons]` | `get_process_sipoc` | § 4 |
+| `lila insights impact <file> --id id [--type type] [--json] [--xlsx out] [--csv out]` | `get_impact_report` | § 6 |
+
+## 10. Compatibility on open
+
+### 10.1 What each build does
+
+The file is the hotel of § 4.6. "Saves" is the engine's own save; what the app's canvas does is § 2.2.
+
+| Build | Version 3 `.lila` | Version 1 `.lila` or a loose `.bpmn` with the elements of § 2 |
+| --- | --- | --- |
+| 1.0.0, 1.0.2 | Refuses: "declares version 3" **(ran)**. Never writes. | Opens, parses with no warning, keeps the BPMN byte for byte on save and all the elements when a task is annotated **(ran on the `.lila`)**. |
+| 2.0.0-alpha.3 to alpha.7 | Opens. Keeps `external` on save and when the unit is renamed, and the suppliers when a task is annotated; of the file's entries only `lila-project.json` changes on save **(ran, alpha.3 and alpha.7)**. | Not run. |
+| 2.0.0-alpha.8 | The same, and saves byte for byte **(ran)**. | Opens and saves byte for byte **(ran)**. |
+
+What an older alpha gets wrong, without losing anything:
+
+- It **deletes a unit that only supplies a process without asking**, because it does not see the use.
+  The reference stays and shows as unresolved in the first build that reads it **(ran)**.
+- It keeps a malformed `external` when the unit is renamed **(ran)**.
+- It ignores the `external` column of a sheet and says so **(ran)**.
+- It lists such a unit as unused **(read)**.
+
+### 10.2 Other tools
+
+A tool that keeps unknown namespaces keeps these elements, as it does `lila:` (BPMN_EXTENSION § 8).
+bpmn-js without any Lila descriptor does **(ran)**. No other tool was run.
+
+### 10.3 Version
+
+**The repository version stays 3**, and neither the elements nor the field force it: RM-01 § 1.4 takes
+a new version only when an older reader would corrupt a file by editing around it, and none does. The
+elements may be in a version 1 or 2 project, where ids are not looked up, as for every other
+reference. `external` lives in the catalog, so only in version 3. Nothing is migrated on open.
+
+## 11. Byte-identical outputs
+
+These **must** stay identical, byte for byte:
+
+- Version 1, 2 and 3 archives and folders after opening and saving, with or without the new data.
+- A `.bpmn` without the new elements after any write (annotate, edit, layout, catalog delete): the same
+  text as before this contract, with no `xmlns:sipoc`.
+- Every other catalog object, and a unit nobody changed.
+- `lila run`, `run_simulation`, stored runs and every export of results. A model gives the same internal
+  model with and without the elements **(ran)**.
+- The process document (Word, HTML), the element table, the RACI and risk exports, the process card
+  and its workbook, and every catalog sheet other than `unit`. None of them lists suppliers or
+  customers, with or without them in the file.
+- The object card, "where used" and the repository summary of a repository without suppliers or
+  customers.
+
+One output changes on purpose: the `unit` sheet and CSV, by the column of § 3.4, always.
+
+The exports of § 4.7 and § 6.8 are the same bytes on every run, machine and time zone: no clock, no
+path, no locale-dependent number, and nothing from the environment. `locale` changes messages only.
+
+## 12. Bounds
+
+- The SIPOC table reads one model. Its order visits each flow node and each sequence flow once, and
+  must look flows up by source, not scan them per node.
+- The impact report is linear in references, calls and map nodes. It must not use `usedIn.paths` of
+  `processTree`, which is cut at 100.
+- Both must yield between processes with the existing `pause` option when a page draws them.
+- The issues set the times on `synthetic-org-l`; this contract sets none.
+
+## 13. Out of scope
+
+- Tying an input to a supplier or an output to a customer (§ 2.5); quantities, requirements or
+  measures of an input.
+- Suppliers and customers in the process document, in the element table and in the tables editor.
+- Suggesting suppliers from black-box pools, message flows or `poolLinks`.
+- A SIPOC of the whole repository, or of a process with the ones it calls expanded.
+- Ishikawa, a graphical dependency modeller, a visual graph, simulating a change, saved queries.
+- Impact of a person or a position; KPI measurements (RM-05), attachments (RM-04) and `poolLinks` in
+  the impact report.
+- Maps that show other maps in the impact report.
+- Multiple users, accounts, permissions, portal, server, comments, and release workflow.
+
+## 14. ADONIS evidence
+
+Pages of the ADONIS 19.1 user manual opened on 2026-12-22. Nothing was observed in a running ADONIS.
+
+| Topic | What the page says | Page | What Lila does |
+| --- | --- | --- | --- |
+| SIPOC | A widget of the dashboard of a business process diagram, with five columns. **Documented.** | [igh-000000](https://docs.boc-group.com/adonis/en/docs/19.1/user_manual/igh-000000/) | § 4 |
+| Supplier and customer | External partners, organizational units and roles listed as process suppliers or customers of the diagram. **Documented.** | same | Roles and units; an external partner is a unit marked `external` |
+| Input and output | Documents listed as input or output of the diagram, or as data input or output of its objects. **Documented.** | same | `lila:input`/`lila:output` on the process or its elements; no data objects |
+| Process | All the tasks of the diagram. **Documented.** Their order: **not on the page.** | same | § 4.3 |
+| Internal or external | Suppliers and customers can be either. **Documented.** | same | `external`, on the unit |
+| Which supplier gives which input | **Not on the pages read.** | same | Out (§ 13) |
+| Dependencies | The dependency modeller shows incoming and outgoing references of an object as a tree by type, one step at a time, and builds a model. **Documented.** | [dep-000000](https://docs.boc-group.com/adonis/en/docs/19.1/user_manual/dep-000000/) | A computed list of every step, one direction; no model |
+| Direct and indirect, cycles, limits | **Not on the pages read.** | same | § 6, Lila's own |
+| Usage in models | A table of the models that contain an object. **Documented.** | [igh-000000](https://docs.boc-group.com/adonis/en/docs/19.1/user_manual/igh-000000/) | "Where used" and the object card, already built |
+
+## 15. Promises the current code cannot keep
+
+No new IPC channel, storage or dependency. What does not exist:
+
+| Needed | Today | Size |
+| --- | --- | --- |
+| A second descriptor, registered everywhere the first one is | `BpmnModdle({ lila })` in ten places of the engine and `moddleExtensions: { lila }` in three of the web app, each on its own; one shared constant must replace them, or a writer without it treats the elements as foreign | S |
+| A reference whose expected type is not fixed by its kind | `expectedTypeOf(kind)`, used by the index, the lint, delete, adopt, the cards, the tables and the document | S |
+| Suppliers and customers kept out of the outputs driven by `REF_KINDS` | The element table and its CSV and XLSX make two columns per entry of that list; the new kinds must not join it | S |
+| The live canvas after a catalog delete or its undo | `RELATION_OF` in `apps/web/src/catalogLive.ts` lists the elements it knows, each with only a `ref`; without the new ones the canvas would keep a deleted reference | S |
+| `adoptReference` that also changes a `type` | `rewriteCatalogReferences` changes ids only | S |
+| `external`, malformed and still editable | Units have no boolean, and the boolean fields that exist make their object read-only when malformed | S |
+| Activities in reading order for any process of a file, with their sub-process | `flowOrder` works on the flattened model of one simulated process | S |
+| The walk of § 6.2 | Nothing goes past one step; `processTree` has direct callers and up to 100 paths | M |
+
+Not checked: what bpmn-js does with these elements when the first pool is drawn around a process or
+the last one is deleted. The issue of the web panel must test it; `lila:riskRef` on a process has the
+same question.
+
+## 16. Owner decisions needed
+
+The contract is written with each recommended default, so nothing blocks.
+
+1. **A second namespace for the new elements** (§ 2.2). Recommended and written, because the same
+   element under `lila:` is lost, without a word, by every app published so far. The alternative keeps
+   one namespace and accepts that loss for files opened in 1.0.x or an earlier alpha.
+2. **A unit under an external one is external** (§ 3.2). Recommended and written. The alternative is
+   to mark each unit by hand.
+3. **Inputs are not tied to suppliers, nor outputs to customers** (§ 2.5). Recommended and written.
+4. **The impact report lists what a role owns and does not go on from there** (§ 6.2). Recommended and
+   written. Going on would make the report of any role that owns a common system the whole repository.
+
+All four can be changed until the first release that writes these files; the first one cannot be
+changed after it.
+
+## 17. Suggested delivery slices (not normative)
+
+| # | Slice | Touches |
+| --- | --- | --- |
+| 1 | The two elements: descriptor, read, write, index, lint, delete, adopt | Engine |
+| 2 | `external`: field, derived value, lint, sheet, CLI and MCP of the catalog | Engine, `packages/mcp` |
+| 3 | `processSipoc` and its exports | Engine |
+| 4 | `impactReport` and its exports | Engine |
+| 5 | CLI and MCP of the annotations, the SIPOC table and the impact report | Engine, `packages/mcp` |
+| 6 | Suppliers and customers in the process panel; the live canvas after a delete | `PropertiesPanel.tsx`, `catalogLive.ts`, `strings.*` |
+| 7 | `external` in the catalog panel, the organization chart and the RACI view | `CatalogPanel.tsx`, `strings.*` |
+| 8 | The SIPOC view | New view, `strings.*`, `app.css` |
+| 9 | The impact view | New view, `strings.*`, `app.css` |
+
+Slices 1 to 5 need no web work. 3 depends on 1 and 2; 4 on 1; 5 on all of them; 6 to 9 edit the string
+catalogs and go one after another.

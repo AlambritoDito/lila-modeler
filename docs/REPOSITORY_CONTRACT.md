@@ -9,9 +9,10 @@ in this document is implemented yet unless it says "today". It extends
 settles what [ADR-029](DECISIONS.md) left open: the version 3 layout, object identity, references,
 the storage interface, attachments, failure recovery and performance budgets. Section 10 records
 the owner's decisions on the product questions. The delivery order is in the [roadmap](ROADMAP.md).
-Four later contracts extend it: [RM-02](MAPS_FORMAT.md) (maps), [RM-03](CATALOG_TYPES.md) (catalog
-types), [RM-04](ATTACHMENTS.md) (attachments, and kept entries on every save path) and
-[RM-05](KPI_MEASUREMENTS.md) (KPI measurements); each holds for its own part.
+Five later contracts extend it: [RM-02](MAPS_FORMAT.md) (maps), [RM-03](CATALOG_TYPES.md) (catalog
+types), [RM-04](ATTACHMENTS.md) (attachments, and kept entries on every save path),
+[RM-05](KPI_MEASUREMENTS.md) (KPI measurements) and [RM-06](SIPOC_AND_IMPACT.md) (suppliers,
+customers and external units); each holds for its own part.
 
 The words **must**, **must not** and **may** are normative. "The app" means the web app and the
 desktop app alike; "the engine" means `@lila-modeler/engine` (and through it the CLI and the MCP
@@ -213,7 +214,7 @@ final newline, like scenarios:
 | Type | Extra fields | Notes |
 | --- | --- | --- |
 | `role` | `unitRef?`: unit id; `poolLinks?`: [CATALOG_TYPES.md](CATALOG_TYPES.md) § 7 | A responsibility in RACI (`lila:responsibility roleRef`). Never creates simulation capacity: the explicit link to a simulation resource pool is `poolLinks` ([CATALOG_TYPES.md](CATALOG_TYPES.md) § 7), which never creates capacity either. |
-| `unit` | `parentRef?`: unit id | Organizational unit. The hierarchy is `parentRef`; a cycle is reported and displayed broken at the repeated unit. |
+| `unit` | `parentRef?`: unit id; `external?`: [SIPOC_AND_IMPACT.md](SIPOC_AND_IMPACT.md) § 3 | Organizational unit. The hierarchy is `parentRef`; a cycle is reported and displayed broken at the repeated unit. |
 | `system` | `ownerRef?`: role id; `url?`: `http`/`https` URL | Application or IT system (`lila:systemRef`). The URL is shown as a link and never fetched. |
 | `document` | `ownerRef?`: role id; `url?`; `attachment?`: § 6 | Document or data (`lila:documentRef`, `lila:input`, `lila:output`). |
 
@@ -308,7 +309,7 @@ Listed so A1 does not take their names; their fields belong to later contracts: 
 
 ### 3.1 From BPMN to the catalog
 
-The BPMN extension does not change. The attributes that exist today
+The `lila:` extension does not change. The attributes that exist today
 (`packages/engine/src/bpmn/annotate.ts`, `REF_KINDS` and `Responsibility`) hold a **catalog id**:
 
 | BPMN | Expected type |
@@ -317,6 +318,7 @@ The BPMN extension does not change. The attributes that exist today
 | `lila:systemRef ref` | `system` |
 | `lila:documentRef ref`, `lila:input ref`, `lila:output ref` | `document` |
 | `lila:riskRef ref`, `lila:controlRef ref`, `lila:kpiRef ref` | `risk`, `control`, `kpi` ([CATALOG_TYPES.md](CATALOG_TYPES.md)) |
+| `sipoc:supplier type ref`, `sipoc:customer type ref`, planned, on the `bpmn:process` | `role` or `unit`, as `type` says ([SIPOC_AND_IMPACT.md](SIPOC_AND_IMPACT.md) § 2) |
 
 The BPMN never stores a catalog object's name or any other copy of its fields. The process
 document (Word/HTML) and every view resolve names when they render. Today the properties panel
@@ -423,7 +425,9 @@ every git merge or hand edit, and rebuilding is cheap enough (§ 9).
 It maps each `(type, id)` to its uses, in process order and then document order:
 
 - `{ "process": <process id>, "element": <BPMN id>, "relation": "responsibility:R" | "systemRef" |
-  "documentRef" | "input" | "output" | "riskRef" | "controlRef" | "kpiRef" }`;
+  "documentRef" | "input" | "output" | "riskRef" | "controlRef" | "kpiRef" }`; under
+  [RM-06](SIPOC_AND_IMPACT.md) § 5.1 also `"supplier:role"`, `"supplier:unit"`, `"customer:role"` and
+  `"customer:unit"`;
 - `{ "object": <type>/<id>, "field": "unitRef" | "parentRef" | "ownerRef" | "roleRefs" |
   "positionRefs" | "controlRefs" | "evidenceRefs" | "scaleRef" }`; a list field gives one use per
   distinct id ([CATALOG_TYPES.md](CATALOG_TYPES.md) § 8.3).

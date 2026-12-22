@@ -8,10 +8,11 @@ objeto, selectores, explorador). Nada de este documento está implementado salvo
 y fija lo que [ADR-029](DECISIONS.md) dejó abierto: la disposición de la versión 3, la identidad de
 los objetos, las referencias, la interfaz de almacenamiento, los adjuntos, la recuperación ante
 fallos y los presupuestos de rendimiento. La sección 10 recoge las decisiones del dueño sobre las
-preguntas de producto. El orden de entrega está en el [roadmap](ROADMAP.md). Lo amplían cuatro
+preguntas de producto. El orden de entrega está en el [roadmap](ROADMAP.md). Lo amplían cinco
 contratos posteriores: [RM-02](MAPS_FORMAT.md) (mapas), [RM-03](CATALOG_TYPES.md) (tipos de
 catálogo), [RM-04](ATTACHMENTS.md) (adjuntos, y las entradas conservadas en todas las rutas de
-guardado) y [RM-05](KPI_MEASUREMENTS.md) (mediciones de KPI); cada uno manda en su parte.
+guardado), [RM-05](KPI_MEASUREMENTS.md) (mediciones de KPI) y [RM-06](SIPOC_AND_IMPACT.md)
+(proveedores, clientes y unidades externas); cada uno manda en su parte.
 
 **Debe**, **no debe** y **puede** son normativos. «La app» es la app web y la de escritorio por
 igual; «el motor» es `@lila-modeler/engine` (y, a través de él, la CLI y el servidor MCP).
@@ -223,7 +224,7 @@ línea final, como los escenarios:
 | Tipo | Campos propios | Notas |
 | --- | --- | --- |
 | `role` | `unitRef?`: id de unidad; `poolLinks?`: [CATALOG_TYPES.md](CATALOG_TYPES.md) § 7 | Un responsable en RACI (`lila:responsibility roleRef`). Nunca crea capacidad de simulación: el vínculo explícito con un pool de recursos de simulación es `poolLinks` ([CATALOG_TYPES.md](CATALOG_TYPES.md) § 7), que tampoco crea capacidad. |
-| `unit` | `parentRef?`: id de unidad | Unidad organizativa. La jerarquía es `parentRef`; un ciclo se informa y se muestra cortado en la unidad repetida. |
+| `unit` | `parentRef?`: id de unidad; `external?`: [SIPOC_AND_IMPACT.md](SIPOC_AND_IMPACT.md) § 3 | Unidad organizativa. La jerarquía es `parentRef`; un ciclo se informa y se muestra cortado en la unidad repetida. |
 | `system` | `ownerRef?`: id de rol; `url?`: URL `http`/`https` | Aplicación o sistema (`lila:systemRef`). La URL se muestra como enlace y nunca se descarga. |
 | `document` | `ownerRef?`: id de rol; `url?`; `attachment?`: § 6 | Documento o dato (`lila:documentRef`, `lila:input`, `lila:output`). |
 
@@ -321,7 +322,7 @@ cualquier campo desconocido.
 
 ### 3.1 Del BPMN al catálogo
 
-La extensión BPMN no cambia. Los atributos que existen hoy (`packages/engine/src/bpmn/annotate.ts`,
+La extensión `lila:` no cambia. Los atributos que existen hoy (`packages/engine/src/bpmn/annotate.ts`,
 `REF_KINDS` y `Responsibility`) guardan un **id de catálogo**:
 
 | BPMN | Tipo esperado |
@@ -330,6 +331,7 @@ La extensión BPMN no cambia. Los atributos que existen hoy (`packages/engine/sr
 | `lila:systemRef ref` | `system` |
 | `lila:documentRef ref`, `lila:input ref`, `lila:output ref` | `document` |
 | `lila:riskRef ref`, `lila:controlRef ref`, `lila:kpiRef ref` | `risk`, `control`, `kpi` ([CATALOG_TYPES.md](CATALOG_TYPES.md)) |
+| `sipoc:supplier type ref`, `sipoc:customer type ref`, planeados, en el `bpmn:process` | `role` o `unit`, según diga `type` ([SIPOC_AND_IMPACT.md](SIPOC_AND_IMPACT.md) § 2) |
 
 El BPMN nunca guarda el nombre de un objeto de catálogo ni ninguna otra copia de sus campos. El
 documento del proceso (Word/HTML) y todas las vistas resuelven los nombres al pintar. Hoy el panel
@@ -439,7 +441,9 @@ desfasada con cada mezcla de git o edición a mano, y reconstruirlo es lo bastan
 Asocia cada `(tipo, id)` con sus usos, en el orden de los procesos y luego del documento:
 
 - `{ "process": <id de proceso>, "element": <id BPMN>, "relation": "responsibility:R" | "systemRef"
-  | "documentRef" | "input" | "output" | "riskRef" | "controlRef" | "kpiRef" }`;
+  | "documentRef" | "input" | "output" | "riskRef" | "controlRef" | "kpiRef" }`; con
+  [RM-06](SIPOC_AND_IMPACT.md) § 5.1 también `"supplier:role"`, `"supplier:unit"`, `"customer:role"` y
+  `"customer:unit"`;
 - `{ "object": <tipo>/<id>, "field": "unitRef" | "parentRef" | "ownerRef" | "roleRefs" |
   "positionRefs" | "controlRefs" | "evidenceRefs" | "scaleRef" }`; un campo de lista da un uso por
   cada id distinto ([CATALOG_TYPES.md](CATALOG_TYPES.md) § 8.3).

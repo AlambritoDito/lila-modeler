@@ -8,7 +8,8 @@ definición de la sesión 11 (KPI). Nada de este documento está implementado sa
 Amplía [el contrato del repositorio](REPOSITORY_CONTRACT.md) (RM-01), que se queda como está salvo
 las frases que enumera el pull request que añade este archivo. Contratos hermanos: los mapas son
 RM-02 (`docs/MAPS_FORMAT.md`), los adjuntos son RM-04 (`docs/ATTACHMENTS.md`), las mediciones de KPI
-son RM-05 ([KPI_MEASUREMENTS.md](KPI_MEASUREMENTS.md)); este documento nunca especifica su parte.
+son RM-05 ([KPI_MEASUREMENTS.md](KPI_MEASUREMENTS.md)), y los proveedores, los clientes y
+`unit.external` son RM-06 ([SIPOC_AND_IMPACT.md](SIPOC_AND_IMPACT.md)); este documento nunca especifica su parte.
 
 **Debe**, **no debe** y **puede** son normativos. «Hoy» y «2.0.0-alpha.2» significan
 `origin/lote/a1-v2` en `59db7d91`; «1.0.x» significa 1.0.2 en `origin/main`. Una afirmación marcada
@@ -425,7 +426,7 @@ Cada relación se guarda **en un solo lado**; el otro lado se deriva del índice
 
 ### 5.2 Desde el BPMN: elementos y procesos enteros
 
-La extensión BPMN no cambia (decisión 3 del orquestador; RM-01 § 3.1). `lila:riskRef`,
+La extensión `lila:` no cambia (decisión 3 del orquestador; RM-01 § 3.1). `lila:riskRef`,
 `lila:controlRef` y `lila:kpiRef` en un elemento guardan el id de un `risk`, `control` o `kpi`.
 
 **Un riesgo, control o KPI de un proceso entero** es el mismo elemento en el propio `bpmn:process`.
@@ -788,7 +789,7 @@ acompañante `<field>.name`.
 | Hoja | Columnas del tipo, en orden |
 | --- | --- |
 | `role` | `unitRef`, `unitRef.name`, `poolLinks` |
-| `unit` | `parentRef`, `parentRef.name` |
+| `unit` | `parentRef`, `parentRef.name`, `external` ([RM-06](SIPOC_AND_IMPACT.md) § 3.4) |
 | `system` | `ownerRef`, `ownerRef.name`, `url` |
 | `document` | `ownerRef`, `ownerRef.name`, `url`, `attachment.name`, `attachment.size` |
 | `position` | `unitRef`, `unitRef.name`, `roleRefs`, `roleRefs.name`, `head` |
