@@ -952,6 +952,7 @@ export const en: Catalog = {
       'The per-element wait percentiles are left out: the run\'s stored inputs do not reproduce its stored results (a cancelled run, or another engine version or platform, which can change the last digit).',
     exportPercentilesFailed: (reason) =>
       `The per-element wait percentiles are left out: simulating the run's stored inputs again failed: ${reason}`,
+    exportSameTarget: (target) => `two of the outputs name the same file, ${target}; nothing was written.`,
     exportTargetExists: (target) => `${target} already exists; nothing was written. Pass --force (\`overwrite\` in MCP) to replace it.`,
     exportNotDirectory: (path) => `cannot write into ${path}: it is a file, not a directory.`,
     exportUnknownKind: (kind) => `unknown export "${kind}": expected diagram, doc, results, manual or risk-report.`,

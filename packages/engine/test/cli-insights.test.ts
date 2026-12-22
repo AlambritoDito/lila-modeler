@@ -4,9 +4,9 @@
  * workbook, and no command changes the archive.
  */
 import { createHash } from 'node:crypto';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, linkSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 
 import { strFromU8, unzipSync } from 'fflate';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
@@ -280,4 +280,37 @@ test.each([BEN_CARTER, 'person-ben-carter'])('sipoc: no person name or id of %s 
   }
   const file = write(await encodeLila(await sipocHotelRepository({ catalog: SIPOC_CATALOG })), 'on.lila');
   expect((await insights('sipoc', file, '--process', 'check-in', '--persons', '--json')).out).toContain(PERSON_SUPPLIER);
+});
+
+test('sipoc: one file for --xlsx and --csv, or the project as an output, writes nothing, --force too', async () => {
+  const file = await sipocHotel();
+  const before = sha(file);
+  const run = (...argv: string[]) => insights('sipoc', file, '--process', 'check-in', ...argv);
+  const out = join(scratch, 'one');
+  for (const other of [out, `${scratch}/./one`, relative(process.cwd(), out)]) {
+    for (const force of [[], ['--force']]) {
+      const result = await run('--xlsx', out, '--csv', other, ...force);
+      expect(result.code, other).toBe(1);
+      expect(result.err).toContain('two of the outputs name the same file');
+      expect(existsSync(out)).toBe(false);
+    }
+  }
+  expect((await run('--xlsx', out, '--csv', out, '--locale', 'es')).err).toContain('dos de las salidas nombran el mismo archivo');
+
+  writeFileSync(out, 'kept');
+  const [soft, hard] = [join(scratch, 'soft'), join(scratch, 'hard')];
+  symlinkSync(out, soft);
+  linkSync(out, hard);
+  for (const other of [soft, hard]) {
+    const result = await run('--xlsx', out, '--csv', other, '--force');
+    expect(result.err, other).toContain('two of the outputs name the same file');
+    expect(readFileSync(out, 'utf8')).toBe('kept');
+  }
+
+  // The project is never an output, and the other file is not written first.
+  const good = join(scratch, 'good.xlsx');
+  const own = await run('--xlsx', good, '--csv', file, '--force');
+  expect(own.code).toBe(1);
+  expect(existsSync(good)).toBe(false);
+  expect(sha(file)).toBe(before);
 });
