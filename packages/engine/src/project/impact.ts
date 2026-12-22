@@ -93,6 +93,9 @@ const GOES_ON: ReadonlyMap<string, boolean> = new Map([
   ['risk.scaleRef', true],
 ]);
 
+/** No report of these: positions and persons (RM-06 § 6.1), and products until the walk has their steps (RM-08 § 10, #1252). */
+const NO_REPORT: ReadonlySet<string> = new Set(['person', 'position', 'product']);
+
 /** key → the values added to it, each once, in the order they came. */
 type Through = Map<string, Set<string>>;
 
@@ -113,7 +116,7 @@ function fileOrder(xml: string): Map<string, number> {
 }
 
 /**
- * The impact report of a catalog object of a known type other than `person` and `position`, or of a
+ * The impact report of a catalog object of a known type that is not in `NO_REPORT`, or of a
  * process (`type` `process`, by its id, or by its slug when it has none). Anything else is a
  * `CatalogError` (reason `no-reference`). `pause` is awaited between processes.
  */
@@ -131,7 +134,7 @@ export async function impactReport(
   const subjectKey = catalogKey({ type, id });
   const subject = type === 'process'
     ? subjectProcess
-    : isKnownCatalogType(type) && type !== 'person' && type !== 'position' ? objects.get(subjectKey) : undefined;
+    : isKnownCatalogType(type) && !NO_REPORT.has(type) ? objects.get(subjectKey) : undefined;
   if (subject === undefined) throw new CatalogError({ reason: 'no-reference', field: 'id', type, id });
 
   const { index, unreadable } = await usageOfReadable(document, options);

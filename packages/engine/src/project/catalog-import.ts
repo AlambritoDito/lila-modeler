@@ -446,6 +446,8 @@ function runBatch(document: ProjectDocument, rows: readonly PlannedRow[], locale
         }
       } else {
         result.delete(catalogKey(s.after));
+        // What a row that leaves would have contained closes no loop for the rows that stay.
+        if (s.after.type === 'product') graph.delete(s.after.id);
         for (const [d, a] of dependents.get(catalogKey(s.after)) ?? []) again.set(d, a);
       }
     }

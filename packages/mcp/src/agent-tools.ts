@@ -1151,7 +1151,7 @@ export function registerAgentTools(
     {
       title: 'List catalog',
       description:
-        'The catalog objects of a .lila (roles, units, systems, documents, positions, persons, risk scales, risks, controls, KPIs, and objects ' +
+        'The catalog objects of a .lila (roles, units, systems, documents, positions, persons, risk scales, risks, controls, KPIs, products, and objects ' +
         'of types this build only reads), by type then id, each whole: `type`, `id`, `name`, `revision`, and ' +
         'its fields. `formatVersion` says whether the file is already a version 3 repository. Read-only. ' +
         personalData,
@@ -1399,7 +1399,7 @@ export function registerAgentTools(
       title: 'Export catalog sheet',
       description:
         'Writes the catalog of a .lila as a sheet (docs/CATALOG_SHEETS.md): `format: "xlsx"` gives one ' +
-        'sheet per type (role, unit, system, document, position, person, risk-scale, risk, control), or only `type`; `format: "csv"` gives one ' +
+        `sheet per type (${CATALOG_TYPES.join(', ')}), or only \`type\`; \`format: "csv"\` gives one ` +
         'type, so it needs `type`. Hand it to a person to fill in, then `import_catalog_sheet`. ' +
         'Never overwrites an existing file unless `overwrite`, and never the .lila itself. Returns ' +
         '`{ file, project, format, types, report }`; `report` has `unknownTypes` (objects of types ' +
@@ -1407,7 +1407,7 @@ export function registerAgentTools(
         '`lossy` cells and `tooLong` cells (their rows are left out). Like `lila catalog export`.',
       inputSchema: z.strictObject({
         project: catalogProjectSchema,
-        type: z.string().optional().describe('role, unit, system, document, position, person, risk-scale, risk or control. Required for csv; for xlsx, only that sheet.'),
+        type: z.string().optional().describe(`${typeList}. Required for csv; for xlsx, only that sheet.`),
         format: z.enum(['xlsx', 'csv']).describe('xlsx: a workbook; csv: one type as a CSV table.'),
         saveTo: z.string().describe('Path of the .xlsx or .csv to write.'),
         overwrite: z.boolean().optional().describe('Replace an existing file. Default false.'),
@@ -1445,7 +1445,7 @@ export function registerAgentTools(
       inputSchema: z.strictObject({
         project: catalogProjectSchema,
         sheet: z.string().describe('Path to the .xlsx or .csv, relative to the cwd of the server process.'),
-        type: z.string().optional().describe('role, unit, system, document, position, person, risk-scale, risk or control. Required for a .csv; for an .xlsx, only that sheet is read.'),
+        type: z.string().optional().describe(`${typeList}. Required for a .csv; for an .xlsx, only that sheet is read.`),
         createWithIds: z.boolean().optional().describe('Create a row whose id no object has, with that id. Default false: refused.'),
         dryRun: dryRunSchema,
         locale: localeSchema,

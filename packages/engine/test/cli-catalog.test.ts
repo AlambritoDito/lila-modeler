@@ -31,6 +31,7 @@ import { hotelDocument } from './project/fixtures/catalog-hotel.js';
 import { hotelTables, KEY_ENCODER } from './project/fixtures/hotel-tables.js';
 import { KEPT, keptSix } from './project/fixtures/kept-six.js';
 import { GUEST_SATISFACTION, KPI_MISSING, kpiHotelLila } from './project/fixtures/kpi-hotel.js';
+import { BREAKFAST, HOTEL_STAY, product, PRODUCT_MANAGER, productsHotelLila, ROOM_NIGHT, WEEKEND_PACKAGE } from './project/fixtures/products-hotel.js';
 import { encodeLila as encodeLilaV1 } from './project/fixtures/lila-v1.js';
 
 const HOTEL_SHA = '8cb86bba18cf1f3b69d11c88a05efd5edd6a78dac89a8e204dfdff60f0a27b29';
@@ -120,7 +121,7 @@ describe('lila catalog export', () => {
     writeFileSync(join(scratch, 'taken.xlsx'), 'mine');
     symlinkSync(file, join(scratch, 'link.xlsx'));
     const cases: [string[], string][] = [
-      [['--out', join(scratch, 'role.csv')], 'lila catalog export: a CSV catalog sheet is one table: give its type. missing --type role|unit|system|document|position|person|risk-scale|risk|control|kpi.'],
+      [['--out', join(scratch, 'role.csv')], 'lila catalog export: a CSV catalog sheet is one table: give its type. missing --type role|unit|system|document|position|person|risk-scale|risk|control|kpi|product.'],
       [['--out', join(scratch, 'x.xlsx'), '--type', 'goal'], '"goal" is not a catalog type'],
       [['--out', join(scratch, 'x.xlsx'), '--type', 'constructor'], '"constructor" is not a catalog type'],
       [['--out', join(scratch, 'x.xlsx'), '--type', '__proto__'], '"__proto__" is not a catalog type'],
@@ -135,7 +136,7 @@ describe('lila catalog export', () => {
       expect(err).toContain(message);
     }
     const es = await lila('catalog', 'export', file, '--out', join(scratch, 'role.csv'), '--locale', 'es');
-    expect(es.err).toBe('lila catalog export: una hoja de catálogo CSV es una sola tabla: indica su tipo. falta --type role|unit|system|document|position|person|risk-scale|risk|control|kpi.');
+    expect(es.err).toBe('lila catalog export: una hoja de catálogo CSV es una sola tabla: indica su tipo. falta --type role|unit|system|document|position|person|risk-scale|risk|control|kpi|product.');
     expect(readFileSync(join(scratch, 'taken.xlsx'), 'utf8')).toBe('mine');
     expect(identity(file)).toEqual(before);
     mkdirSync(join(scratch, 'folder'));
@@ -338,7 +339,7 @@ describe('lila catalog import', () => {
       [[join(scratch, 'notes.txt')], 'give an .xlsx or a .csv file.'],
       [[big, '--type', 'role'], `${big} is too large to import.`],
       [[join(scratch, 'bad.xlsx')], 'cannot be read as a spreadsheet'],
-      [[join(scratch, 'role.csv')], 'lila catalog import: a CSV catalog sheet is one table: give its type. missing --type role|unit|system|document|position|person|risk-scale|risk|control|kpi.'],
+      [[join(scratch, 'role.csv')], 'lila catalog import: a CSV catalog sheet is one table: give its type. missing --type role|unit|system|document|position|person|risk-scale|risk|control|kpi|product.'],
       [[join(scratch, 'role.csv'), '--type', 'constructor'], '"constructor" is not a catalog type'],
       [[join(scratch, 'role.csv'), '--type', '__proto__'], '"__proto__" is not a catalog type'],
       [[], 'expected <project.lila> <sheet.xlsx|sheet.csv>.'],
@@ -419,6 +420,45 @@ test('lila catalog on a KPI (#958): create, set and clear every field, adopt, de
   expect(JSON.parse(entry(`catalog/kpi/${KPI_MISSING}.json`))).toEqual({ type: 'kpi', id: KPI_MISSING, name: 'Adopted', revision: 1 });
   expect((await lila('catalog', 'create', file, '--type', 'kpi', '--name', 'New', '--target', '95', '--unit', '%')).code).toBe(0);
   expect(entry('catalog/risk/constructor.json')).toBe(risk);
+});
+
+test('lila catalog on a product (#1244): create, components and their loops, safe delete, the sheet', async () => {
+  const file = join(scratch, 'products.lila');
+  writeFileSync(file, productsHotelLila(product(WEEKEND_PACKAGE, 'Weekend package', [HOTEL_STAY])));
+  const entry = (id: string): string => strFromU8(unzipSync(readFileSync(file))[`catalog/product/${id}.json`]!);
+  const loop = {
+    en: `product/${HOTEL_STAY} is product/${ROOM_NIGHT} or contains it: as its component it would close a loop of components.`,
+    es: `product/${HOTEL_STAY} es product/${ROOM_NIGHT} o lo contiene: como componente suyo cerraría un ciclo de componentes.`,
+  };
+  const before = identity(file);
+
+  const sheet = join(scratch, 'products.csv');
+  writeFileSync(sheet, `id,name,revision,componentRefs\n${ROOM_NIGHT},Room night,1,${HOTEL_STAY}\n`);
+  for (const locale of ['en', 'es'] as const) {
+    const refused = await lila('catalog', 'update', file, ROOM_NIGHT, '--type', 'product', '--base-revision', '1', '--component-ref', HOTEL_STAY, '--locale', locale);
+    expect([refused.code, refused.err]).toEqual([1, expect.stringContaining(loop[locale])]);
+    const imported = await lila('catalog', 'import', file, sheet, '--type', 'product', '--locale', locale);
+    expect([imported.code, imported.out + imported.err]).toEqual([1, expect.stringContaining(loop[locale])]);
+  }
+  const used = await lila('catalog', 'delete', file, ROOM_NIGHT, '--type', 'product');
+  expect([used.code, used.err]).toEqual([1, expect.stringMatching(new RegExp(`E-OBJETO-EN-USO[^]*${HOTEL_STAY}[^]*componentRefs`))]);
+  const owner = await lila('catalog', 'delete', file, PRODUCT_MANAGER, '--type', 'role');
+  expect([owner.code, owner.err]).toEqual([1, expect.stringMatching(new RegExp(`E-OBJETO-EN-USO[^]*${HOTEL_STAY}[^]*ownerRef`))]);
+  const looping = await lila('catalog', 'delete', file, BREAKFAST, '--type', 'product', '--replace-with', WEEKEND_PACKAGE);
+  expect([looping.code, looping.err]).toEqual([1, expect.stringContaining(`product/${WEEKEND_PACKAGE} is product/${HOTEL_STAY} or contains it`)]);
+  const missing = await lila('catalog', 'update', file, ROOM_NIGHT, '--type', 'product', '--base-revision', '1', '--component-ref', PRODUCT_MANAGER);
+  expect([missing.code, missing.err]).toEqual([1, expect.stringContaining(PRODUCT_MANAGER)]);
+  expect(identity(file)).toEqual(before);
+
+  const created = await lila('catalog', 'create', file, '--type', 'product', '--name', 'Late check-out', '--component-ref', ROOM_NIGHT, '--json');
+  expect(created.code, created.err).toBe(0);
+  const { object } = JSON.parse(created.out) as { object: { id: string } };
+  expect(entry(object.id)).toBe(`${JSON.stringify({ type: 'product', id: object.id, name: 'Late check-out', revision: 1, componentRefs: [ROOM_NIGHT] }, null, 2)}\n`);
+  expect(formatVersionOf(decodeLila(new Uint8Array(readFileSync(file))))).toBe(3);
+  expect((await lila('catalog', 'update', file, object.id, '--base-revision', '1', '--clear-component-refs')).code).toBe(0);
+  expect(JSON.parse(entry(object.id))).toEqual({ type: 'product', id: object.id, name: 'Late check-out', revision: 2 });
+  expect((await lila('catalog', 'delete', file, ROOM_NIGHT, '--replace-with', BREAKFAST)).code).toBe(0);
+  expect(JSON.parse(entry(HOTEL_STAY))).toMatchObject({ componentRefs: [BREAKFAST], revision: 2 });
 });
 
 test('a text such as _x0041_ goes through catalog export and import unchanged (#1071)', async () => {

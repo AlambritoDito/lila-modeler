@@ -810,6 +810,7 @@ export function TablesView({
         return M.otro(r.message);
       case 'no-reference': return destino === undefined ? M.otro(r.message) : M.sinReferencia(tipo(destino), texto);
       case 'parent-cycle': return M.ciclo(objeto?.name ?? r.id, doc.catalog?.find((o) => o.type === 'unit' && o.id === texto)?.name ?? texto);
+      case 'component-cycle': return M.cicloComponentes;
       case 'read-only': return soloLectura(r.type, r.id);
       case 'read-only-column':
         return r.token === 'identity' ? S.tabla.identidad : r.token === 'attachment' ? S.tabla.adjuntoEnPanel
