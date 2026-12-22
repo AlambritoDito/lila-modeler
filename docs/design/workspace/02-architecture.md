@@ -20,11 +20,14 @@ A process has **facets**: the same document shown another way, not another place
 |---|---|---|---|
 | Home | `#/` | — | new; “To fix” planned (#910) |
 | Process | `#/process/<slug>` | Diagram, Text (existing); Card (#910) | mixed |
-| Object: role, unit, system, document, risk, control | `#/role/<id>` … | — | form existing, as a page new; card (#910) |
-| List of one type | `#/list/roles` | — | existing in Catalog and Tables |
+| Object, nine types: role, unit, position, person, system, document, risk, control, risk scale | `#/role/<id>`, `#/position/<id>`, `#/person/<id>`, `#/risk-scale/<id>` … | — | form existing, as a page new; card (#910) |
+| List of one type | `#/list/role` | — | existing in Catalog and Tables |
 | Views: elements, RACI, tree, organization, register, heatmap, risk–control matrix | `#/view/raci` | process or repository scope | existing, as dialogs |
 | Map | `#/map/<id>` | Canvas, List | existing |
+| Results of a process | `#/results/<slug>` | — | existing, as a dock |
 | Coming: indicators (#911), SIPOC and impact (#912), document and application maps (#916), product and data maps (#917), versions and comparison (#918), quality records (#919) | `#/view/…`, facet or section | | planned |
+
+An address names a document. What is selected in it is a second part, `#/process/check-in?sel=Task_Pay`, or `?sel=node:<id>` in a map, so a link can point at a step. The words are the types of the engine (`CATALOG_TYPES`), not translated.
 
 New work has a place without a new menu: a KPI, an attachment (#913) or a version is a **section** in the inspector and in the page of its object; a new map or list is a **view**; the manual (#914) is an **export**.
 

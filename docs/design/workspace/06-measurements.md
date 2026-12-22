@@ -8,7 +8,9 @@
 - **Start:** 1440 × 900, English, repository open, the process on screen, nothing selected, default arrangement. In B “the process on screen” is its page. T4 starts with a finished run.
 - The shortest route is counted, for today and for the prototypes.
 
-Every task is performed by a script that checks that it ended where it should: [`measure-today.mjs`](tools/measure-today.mjs) on the app, [`measure-prototypes.mjs`](tools/measure-prototypes.mjs) on the prototypes. Counts say how much one has to do, **not** how long it takes, how easy it is to find, or how often one errs. That needs people, and no one new has used these prototypes yet. Today's figures use the app's demo and the web tests' hotel; the prototypes an extended hotel with the same names.
+- **Equal points:** in T2 the activity has a constant duration in every version; in T4 the task ends when the second diagram shows the change of each activity.
+
+Every task is performed by a script that checks that it ended where it should, T8 also that it opened the task and not its neighbour: [`measure-today.mjs`](tools/measure-today.mjs) on the app, [`measure-prototypes.mjs`](tools/measure-prototypes.mjs) on the prototypes. Counts say how much one has to do, **not** how long it takes, how easy it is to find, or how often one errs. That needs people, and no one new has used these prototypes yet. Today's figures use the app's demo and the web tests' hotel; the prototypes an extended hotel with the same names.
 
 ## 6.2 The ten tasks
 
@@ -16,25 +18,26 @@ Actions / changes of surface / diagram covered.
 
 | Task | Today | **A · Studio** | B · Library | C · Two rooms |
 |---|---:|---:|---:|---:|
-| T1 Add a task after another and name it | 3 / 0 / 0 | **3** / 1 / 0 | 4 / 2 / 0 | 3 / 1 / 0 |
-| T2 Give an activity a duration and run | 5 / 1 / 0 | **3** / 1 / 0 | 4 / 2 / 0 | 3 / 1 / 0 |
+| T1 Add a task after another and name it | 3 / 0 / 0 | **3** / 0 / 0 | 4 / 1 / 0 | 3 / 0 / 0 |
+| T2 Give an activity a duration and run | 4 / 1 / 0 | **3** / 1 / 0 | 4 / 2 / 0 | 3 / 1 / 0 |
 | T3 Run and read where cases wait most | 1 / 0 / 0 | **1** / 0 / 0 | 1 / 0 / 0 | 1 / 0 / 0 |
-| T4 Compare with another scenario, by activity | 3 / 2 / 0 | **2** / 1 / 0 | 2 / 1 / 0 | 2 / 1 / 0 |
+| T4 Compare with another scenario, by activity | 2 / 1 / 0 | **2** / 1 / 0 | 2 / 1 / 0 | 2 / 1 / 0 |
 | T5 See all a role does and open one activity | 4 / 2 / 1 | **3** / 2 / 1 | 3 / 2 / 1 | 3 / 2 / 1 |
 | T6 Visit three places where a role is used | 12 / 6 / 3 | **5** / 3 / 1 | 7 / 6 / 1 | 7 / 2 / 1 |
 | T7 Highest risk with no residual level: assess it | 6 / 3 / 1 | **4** / 3 / 0 | 4 / 3 / 0 | 5 / 4 / 0 |
 | T8 Activity with nobody responsible: give it one | 8 / 3 / 1 | **2** / 2 / 0 | 2 / 2 / 0 | 2 / 2 / 0 |
 | T9 Open one process of 200 by name | 6 / 2 / 1 | **2** / 1 / 1 | 2 / 1 / 1 | 2 / 1 / 1 |
 | T10 From a task to its risk, its control, and back | 8 / 3 / 1 | **4** / 1 / 0 | 5 / 3 / 0 | 4 / 1 / 0 |
-| **Total** | 56 / 22 / 8 | **29** / 15 / 3 | 34 / 22 / 3 | 32 / 15 / 3 |
+| **Total** | 54 / 21 / 8 | **29** / 14 / 3 | 34 / 21 / 3 | 32 / 14 / 3 |
+
+**These gains are targets, not results.** The prototypes have their data ready, search answers at once, and no real modeler or engine is behind them. The app proves them, or not, at the end of phases 2 and 3 with the same script.
 
 **Worse or no better in A:**
 
-- **T1** takes the same three actions and one more change of surface: the prototype names the new task in the inspector. The real one should keep typing on the shape, as bpmn-js does today; then it is 3 / 0 / 0.
-- **T3** was already one action.
-- **T5** and **T6** still cover the diagram once, with search. From the Repository panel they do not, at one or two actions more.
+- **T1, T3 and T4** take what they take today; T2 saves one action, the click on “Edit in Times”. The saving is in the repository: 44 actions to 20.
+- **T5** and **T6** cover the diagram once, with search. With the mouse from the Repository panel they take the same 3 and 5 actions and never cover it; the script measures both ways.
 - **T7** changes surface as often as today.
-- **A shape that is not among the frequent ones:** with a 720 px high window the Shapes panel shows six shapes, so it takes a scroll or typing in its filter; today the palette shows more at once.
+- **A shape that is not among the frequent ones:** with a 720 px high window the Shapes panel shows about six shapes, so it takes a scroll or typing in its filter; today the palette shows more at once.
 - **Two docks open leave less diagram** than today at 1280 and 1440:
 
 | Share of the window for the diagram | 1280 × 720 | 1440 × 900 | 1920 × 1080 |
@@ -57,11 +60,11 @@ Nothing below exists. Size is relative: **S** one issue, **M** two to four, **L*
 
 | Phase | Contents | Size | Main risk | Done when |
 |---|---|---|---|---|
-| 0. Gate | an independent critic; the owner looks at the prototypes; one or two people who never saw Lila try T1, T5 and T8 | S | finding late that a newcomer gets lost | `Design gate: PASS` |
-| 1. Foundations | shell out of `App.tsx`; `lila.interfaz`; `Selection` and `go`; nine views without their dialog; derived colours | L | regressions in the classic interface, with `App.tsx` at 4,702 lines | the classic interface passes all its tests and looks the same |
-| 2. Studio frame | dock, documents, history, Model, Simulate and Results | L | unmounting bpmn-js; detached windows | [`check-studio.mjs`](tools/check-studio.mjs) translated to the app passes; T1–T4 as in 6.2 |
-| 3. Repository in Studio | Repository panel, inspector for objects, pages, search, Problems, Repository, Risks and Read | L | search speed with 14,000 elements | T5–T10 as in 6.2 on the 200-process repository |
-| 4. Finish | keyboard everywhere, Help, saved layouts, seven themes, Spanish, 200 % zoom, reader with VoiceOver | M | the details that make it feel finished are left for later | the tables of [part 4](04-computer.md) hold in the app |
+| 0. Gate | an independent critic; the owner looks at the prototypes | S | building the wrong thing | `Design gate: PASS` |
+| 1. Foundations | shell out of `App.tsx`; `lila.interfaz`; `Selection` and `go`; nine views without their dialog; derived colours | L | regressions in the classic interface, with `App.tsx` at 4,702 lines | B1 and B2 of [4.9](04-computer.md#49-requirements-for-the-build) |
+| 2. Studio frame | dock, documents, history, Model, Simulate and Results | L | unmounting bpmn-js; detached windows | [`check-studio.mjs`](tools/check-studio.mjs) translated to the app passes; T1–T4 as in 6.2; B3, B5, B6, B8 |
+| 3. Repository in Studio | Repository panel, inspector for objects, pages, search, Problems, Repository, Risks and Read | L | search speed with 14,000 elements | T5–T10 as in 6.2 on the 200-process repository; B4, B7; every row of [part 7](07-coverage.md) |
+| 4. Finish | keyboard everywhere, Help, saved layouts, seven themes, Spanish, 200 % zoom, reader with VoiceOver | M | the details that make it feel finished are left for later | the tables of [part 4](04-computer.md) hold in the app; B9, before Studio is offered beyond preview |
 | 5. Decide | Studio as default? | S | keeping two interfaces costs in every later epic | the owner decides |
 | — Phone | not planned; Steps and Detail would come first | L | behaviour of installed web apps on iPhone | — |
 

@@ -4,16 +4,16 @@
 
 ## In three minutes
 
-**The problem.** Lila has a good simulator and a good repository, but the repository lives in a File menu: nine views, each a dialog that covers the diagram, closes when a link is followed and starts over. Search does not know the other processes. Ten frequent tasks take **56 actions** and cover the diagram 8 times. [Audit →](01-audit.md)
+**The problem.** Lila has a good simulator and a good repository, but the repository lives in a File menu: nine views, each a dialog that covers the diagram, closes when a link is followed and starts over. Search does not know the other processes. Ten frequent tasks take **54 actions** and cover the diagram 8 times. [Audit →](01-audit.md)
 
-**The proposal for the computer: A · Studio.** A workbench in the way of Ableton Live or Premiere. The document in the centre; docked, resizable panels around it; a layout for each kind of work; one selection shared by everything. The same ten tasks take **29 actions**. [Prototype](prototypes/a-studio.html) · [Detail →](04-computer.md)
+**The proposal for the computer: A · Studio.** A workbench in the way of Ableton Live or Premiere. The document in the centre; docked, resizable panels around it; a layout for each kind of work; one selection shared by everything. In the prototype the same ten tasks take **29 actions**; that is the target for the build, not yet a result. [Prototype](prototypes/a-studio.html) · [Detail →](04-computer.md)
 
 ![Model](img/computer/model-light-1440.webp)
 
 | | |
 |---|---|
 | ![Results, comparing two scenarios](img/computer/results-compare-dark.webp) | ![Risks: register and heatmap](img/computer/risks-light.webp) |
-| Results: two scenarios on the same diagram | Risks: register, heatmap and inspector on one selection |
+| Results: two scenarios on the same diagram, with the replay | Risks: register, heatmap and inspector on one selection |
 | ![Repository](img/computer/repository-light.webp) | ![Diagram and table](img/computer/model-beside-1920.webp) |
 | Repository: who uses a role, while working | Diagram and table side by side |
 
@@ -27,16 +27,17 @@
 |---|---|---|---|
 | ![Continue](img/phone/home.webp) | ![Steps](img/phone/steps.webp) | ![Walking the diagram](img/phone/diagram.webp) | ![Notes](img/phone/notes-offline-dark.webp) |
 
-**Not known yet.** No person new to Lila has tried this; the counts say how much one does, not how easy it is. The phone was tried in an emulated browser, not in a real one. No screen reader was used.
+**Not known yet.** No person new to Lila has tried this (two or three must before it leaves preview); the counts say how much one does, not how easy it is. The phone was tried in an emulated browser, not in a real one. No screen reader was used.
 
 ## Parts
 
 1. [Audit of the app as it is](01-audit.md)
 2. [Information architecture](02-architecture.md)
 3. [Three directions](03-directions.md): [A · Studio](prototypes/a-studio.html), [B · Library](prototypes/b-library.html), [C · Two rooms](prototypes/c-two-rooms.html)
-4. [Computer, in detail](04-computer.md): panels, sizes, docking, memory, dialog by dialog, states, scales, contrast, keyboard, how to build it
+4. [Computer, in detail](04-computer.md): panels, sizes, docking, memory, dialog by dialog, states, scales, contrast, keyboard, how to build it, nine binding requirements
 5. [Phone, in detail](05-phone.md)
 6. [Measurements and phased outline](06-measurements.md), not started
+7. [Coverage](07-coverage.md): where every command, view, field and dialog of today goes
 
 ## Opening the prototypes
 

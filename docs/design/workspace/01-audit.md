@@ -37,7 +37,7 @@ More: [tables](img/audit/tables.webp), [risk register](img/audit/risk-register.w
 | Print | M K | ⌘P |
 | Settings (language, density, Advanced, themes, shortcuts) | B K* | ⌘, (desktop) |
 | About, Report a problem | M K* | — |
-| Undo, Redo | B | ⌘Z, ⇧⌘Z |
+| Undo, Redo (two buttons in the top bar; one stack per process, lost when another process is opened) | B | ⌘Z, ⇧⌘Z |
 | Undo last catalog change | M; K* when there is one; also inside the catalog | — |
 | Catalog, RACI matrix, Tables, Read as text, Process tree, Organization chart, Risk register, Risk heatmap, Risk–control matrix | M K | — |
 | Maps list | M B (tab strip) | — |
@@ -49,6 +49,9 @@ More: [tables](img/audit/tables.webp), [risk register](img/audit/risk-register.w
 | Choose, duplicate, create, rename or delete a scenario | B (scenario menu); choosing also K | — |
 | Compare with… | B K | — |
 | Heat map, Tokens, Play | B; Play also K | Space (Play) |
+| Swap the sides of a comparison; close it | B | — |
+| CSV and XLSX of the results; the four result tabs | B | — |
+| Close the project or the file | B (tab strip) | — |
 | Zoom in, out, fit | B K | ⌘+ ⌘− ⌘0 |
 | Rename element, delete, copy, paste, select all | canvas; rename also K | F2 ⌫ ⌘C ⌘V ⌘A |
 | Lasso, hand, connect, edit label, replace | canvas and context pad | L H C E R |
@@ -58,19 +61,23 @@ More: [tables](img/audit/tables.webp), [risk register](img/audit/risk-register.w
 | New, rename, delete, switch process | B (tab strip) | — |
 | Viewer mode | “View” menu (browser) | — |
 | Search commands | B | ⌘K |
+| Cut, Copy, Paste, Select all, full screen, Documentation, window commands | native menu (desktop) | the system's |
+
+The native menu repeats the File menu except **Organization chart**, which it lacks.
 
 ## 1.3 Views: what each one is today
 
 | View | Kind | Opened from | Keeps the diagram visible |
 |---|---|---|---|
 | Canvas, minimap, shape palette | main window | always | — |
-| Properties, Documentation, Simulation | right panel, three tabs | selection | yes |
+| Properties (name, type, id, size, colour, attributes, lanes), Documentation (description, version, responsibilities, systems, documents, risks, controls, KPIs, inputs, outputs), Simulation | right panel, three tabs | selection | yes |
 | Quick view of the simulation | inside Properties and Documentation | selection | yes |
 | Simulate steps 1–6, calendars, resource sheet | right panel or own window | Simulate | yes |
-| Results summary, table (4 tabs), replay | right and bottom panels, or own window | Results | yes |
+| Results summary; table with Tasks, Full results (with charts), Run log and Warnings; Heat map and Tokens layers; replay with its time bar | right and bottom panels, bar over the diagram, or own window | Results | yes |
+| Progress of a run, with Cancel | in place of Run | Run | yes |
 | Compare | takes the centre | Results | two maps |
 | Map canvas, map as a list, node panel | takes the centre and the right panel | Maps | — |
-| Catalog and object form | modal 922 × 686 | M K, from other views | no |
+| Catalog and object form, nine types: role, unit, system, document, position, person, risk scale, risk, control | modal 922 × 686 | M K, from other views | no |
 | RACI matrix, role report | modal 922 × 686 | M K | no |
 | Tables (10 tabs), import from Excel | modal 1282 × 686, second modal on top | M K | no |
 | Read as text | modal 862 × 686 | M K, Tables | no |
@@ -82,22 +89,26 @@ More: [tables](img/audit/tables.webp), [risk register](img/audit/risk-register.w
 | Confirmations (unsaved changes, losses on export, upgrade, missing files, delete a process, map or lane) | modals | the action | no |
 | Welcome | overlay, desktop only | start | no |
 
+Where each command, view and field goes is in [7. Coverage](07-coverage.md).
+
 ## 1.4 The ten tasks today
 
-The counting rule is in [6. Measurements](06-measurements.md). [`tools/measure-today.mjs`](tools/measure-today.mjs) performs each task on the real app and checks that it ended where it should. Where two routes exist the shortest is counted: the File menu opens a repository view in two actions; ⌘K in three (⌘K, type, Enter) or two by clicking a visible row, so it never wins.
+The counting rule is in [6. Measurements](06-measurements.md). [`tools/measure-today.mjs`](tools/measure-today.mjs) performs each task on the real app and checks that it ended where it should (since the review also which element T8 opens: it used to open the start event of the row above). Where two routes exist the shortest is counted: the File menu opens a repository view in two actions; ⌘K in three (⌘K, type, Enter) or two by clicking a visible row, so it never wins.
 
 | Task | Actions | Changes of surface | Diagram covered |
 |---|---:|---:|---:|
 | T1 Add a task after another and name it | 3 | 0 | 0 |
-| T2 Give an activity a duration and run | 5 | 1 | 0 |
+| T2 Give an activity a duration and run | 4 | 1 | 0 |
 | T3 Run and read where cases wait most | 1 | 0 | 0 |
-| T4 Compare the run with another scenario, by activity | 3 | 2 | 0 |
+| T4 Compare the run with another scenario, by activity | 2 | 1 | 0 |
 | T5 See all a role does, in every process, and open one activity | 4 | 2 | 1 |
 | T6 Visit three places where a role is used | 12 | 6 | 3 |
 | T7 Find the highest risk with no residual level and assess it | 6 | 3 | 1 |
 | T8 Find an activity with nobody responsible and give it one | 8 | 3 | 1 |
 | T9 Open one process out of 200 by name | 6 | 2 | 1 |
 | T10 From a task to its risk, to that risk's control, and back | 8 | 3 | 1 |
+
+**Total: 54 actions, 21 changes of surface, the diagram covered 8 times.** In T2 the activity already has a constant duration, as in the prototypes; one that has none needs a fifth action, choosing the distribution. In T4 the second map already labels each activity with its change in waiting.
 
 T9 takes the route through Tables → Elements → filter, which is shorter than the process tree (8). A person has to know that.
 

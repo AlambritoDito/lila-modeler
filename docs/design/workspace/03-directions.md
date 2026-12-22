@@ -36,13 +36,13 @@ The ten tasks, in actions, measured on the prototypes ([part 6](06-measurements.
 
 | | Today | A | B | C |
 |---|---:|---:|---:|---:|
-| Modelling and simulation (T1–T4) | 12 | 9 | 11 | 9 |
+| Modelling and simulation (T1–T4) | 10 | 9 | 11 | 9 |
 | Repository (T5–T10) | 44 | 20 | 23 | 23 |
-| Total | 56 | **29** | 34 | 32 |
+| Total | 54 | **29** | 34 | 32 |
 | Canvas at 1280 × 720 | 48 % | 45 % | 51 % | 53 % |
 | Canvas at 1440 × 900 | 54 % | 52 % | 57 % | 59 % |
 
-Most of the gain, in all three, comes from the architecture: links, search and a list of problems with its fix. **C gets 24 of the 27 actions that A saves.** The case for A is therefore not the count. The judgements below are ours, not measured with people:
+Most of the gain, in all three, comes from the architecture: links, search and a list of problems with its fix. Modelling and simulation hardly change (10 to 9). **C gets 22 of the 25 actions that A saves.** The case for A is therefore not the count. The judgements below are ours, not measured with people:
 
 | For whom | Best | Why |
 |---|---|---|
