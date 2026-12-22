@@ -126,12 +126,12 @@ const filas = (d: HTMLElement, campo: string): string[] => {
 };
 
 describe('catalog panel: positions and persons (#789)', () => {
-  it('lists six groups, positions by name, and offers six types', async () => {
+  it('lists a group per panel type, positions by name, and offers those types', async () => {
     const d = await montar();
     expect([...d.querySelectorAll('.catalogo-lista h3')].map((h) => h.textContent)).toEqual([...Object.values(P.tipos), P.sinResolver]);
     const puestos = [...d.querySelectorAll('.catalogo-lista section')][4]!;
     expect([...puestos.querySelectorAll('.nombre')].map((n) => n.textContent)).toEqual(['Cashier', 'Concierge', 'Front office manager', 'Receptionist (day)', 'Receptionist (night)']);
-    expect(control<HTMLSelectElement>(d, P.nuevoTipo).options).toHaveLength(6);
+    expect(control<HTMLSelectElement>(d, P.nuevoTipo).options).toHaveLength(8);
   });
 
   it('a position: its roles with the repeat noted; removing one writes the list once; undo restores it', async () => {
@@ -245,7 +245,7 @@ describe('catalog panel: positions and persons (#789)', () => {
   it('a position loaded read-only says why and has no edit controls', async () => {
     const d = await montar(hotelOrgRepository([...HOTEL_ORG_CATALOG, { type: 'position', id: 'position-bad', name: 'Broken', revision: 1, head: 'yes' }]));
     await elegir(d, 'Broken');
-    expect(detalle(d).textContent).toContain(P.soloLecturaCampo);
+    expect(detalle(d).textContent).toContain(P.soloLecturaCampo('position', 'position-bad'));
     expect(detalle(d).querySelector('input, textarea, .acciones')).toBeNull();
   });
 });
