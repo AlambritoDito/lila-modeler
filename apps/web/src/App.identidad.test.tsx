@@ -21,6 +21,10 @@ import { newModelXml } from './project';
 import type { ProjectSessionStore } from './store/ProjectStore';
 import { en as T } from './strings.en';
 import { atajoPorId, etiqueta } from './atajos';
+import type { MenuItemConstructorOptions } from 'electron';
+import { menuTemplate } from '../../desktop/src/menu';
+import { desktopStrings } from '../../desktop/src/strings';
+import { hotelWithMapsDocument } from './maps.fixture';
 
 vi.mock('./simulationGate', () => ({ prepareSimulation: vi.fn() }));
 vi.mock('./simulationClient', () => ({ runInWorker: vi.fn() }));
@@ -36,7 +40,7 @@ vi.mock('./Modeler', () => ({
         // #411: the new desktop menu's "Save project"/"Save as" go through here
         // (`App.tsx`'s `snapshot()` → `modelador.exportar` → `parseBpmn`), so a real XML is
         // needed instead of the `undefined` an unimplemented `vi.fn()` returns.
-        exportar: vi.fn().mockResolvedValue(newModelXml()), abrir: vi.fn(), cuellos: vi.fn(), ajustar: vi.fn(), zoom: vi.fn(),
+        exportar: vi.fn().mockResolvedValue(newModelXml()), abrir: vi.fn().mockResolvedValue({ warnings: [] }), cuellos: vi.fn(), ajustar: vi.fn(), zoom: vi.fn(),
         repintar: vi.fn(), validacion: vi.fn(), seleccionar: vi.fn(), simulacionTokens: vi.fn(),
         suscribir: () => () => {},
         servicios: {
@@ -312,4 +316,38 @@ it('in Electron each mode tab names its ⌘1…⌘3 key in its title; on the web
   ]);
   // The visible text, and so the accessible name, stays the mode's alone.
   expect(contenedor.querySelector('.modos .modo')!.textContent).toBe(T.app.modos.modelar);
+});
+
+/**
+ * #994: what the desktop window's File menu has, the menu bar has. Every entry of the window's menu
+ * must be found by the same name in the native menu, or be listed here with the reason it is not, so
+ * a new entry cannot be forgotten in silence.
+ */
+const SOLO_EN_LA_VENTANA: ReadonlyArray<readonly [entry: string, why: string]> = [];
+
+it.each(['en', 'es'] as const)('every entry of the desktop File menu is in the native menu, and Open map… opens the list (%s, #994)', async (idioma) => {
+  const puente = puenteEscritorio();
+  vi.resetModules();
+  const { setLocale } = await import('./i18n');
+  const { contenedor } = await montarApp({ openProject: vi.fn().mockResolvedValue(await hotelWithMapsDocument()), occupiedSlugs: () => [] });
+  const botones = (): HTMLElement[] => [...contenedor.querySelectorAll<HTMLElement>('.menu-archivo > div button, .menu-archivo > div summary')];
+  await act(async () => { botones().find((b) => b.textContent === T.app.menuEscritorio.abrirProyecto)!.click(); });
+  await vi.waitFor(async () => { await tick(); expect(botones().map((b) => b.textContent)).toContain(T.mapas.abrirElMapa); });
+  await act(async () => setLocale(idioma));
+
+  const S = desktopStrings(idioma);
+  const planas = (items: MenuItemConstructorOptions[]): string[] =>
+    items.flatMap((i) => [i.label ?? '', ...(Array.isArray(i.submenu) ? planas(i.submenu) : [])]);
+  const nativo = planas(menuTemplate([], 'darwin', () => {}, S, { estado: { catalog: true, loose: false, undoCatalog: true, map: false, maps: true } }));
+  const ventana = botones().map((b) => b.textContent!);
+  // The whole menu was read: a project with maps shows every entry.
+  expect(ventana).toContain(S.menu.abrirElMapa);
+  const fuera = SOLO_EN_LA_VENTANA.map(([entry]) => entry);
+  expect(ventana.filter((rotulo) => !nativo.includes(rotulo))).toEqual(fuera);
+
+  const enviar = puente.onMenu.mock.calls.at(-1)![0];
+  await act(async () => { enviar('mapas'); });
+  await tick();
+  expect(contenedor.querySelector('.mapas-lista')).not.toBeNull();
+  setLocale('en');
 });

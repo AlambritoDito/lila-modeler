@@ -10,7 +10,7 @@ Shared by the computer and the phone. Status of each thing: **existing**, **plan
 | **Panel** | A lens on the selection, or a tool | Inspector, Repository, Elements, Where used, Problems, Shapes, Scenario, Results, Help | Docked, always about the same one selection, never covers the document |
 | **Dialog** | A question that has to be answered before going on | unsaved changes, what an export loses, deleting an object in use, upgrading a file, missing files | Blocks; nothing else may |
 
-Today nine repository views and the catalog are dialogs. In this architecture none is. Settings stays a dialog: it is visited rarely and concerns no document.
+Today nine repository views, the process card and the catalog are dialogs. In this architecture none is. Settings stays a dialog: it is visited rarely and concerns no document.
 
 ## 2.2 Documents and their addresses
 
@@ -18,14 +18,14 @@ A process has **facets**: the same document shown another way, not another place
 
 | Document | Address (new) | Facets | Status |
 |---|---|---|---|
-| Home | `#/` | — | new; “To fix” planned (#910) |
-| Process | `#/process/<slug>` | Diagram, Text (existing); Card (#910) | mixed |
-| Object, nine types: role, unit, position, person, system, document, risk, control, risk scale | `#/role/<id>`, `#/position/<id>`, `#/person/<id>`, `#/risk-scale/<id>` … | — | form existing, as a page new; card (#910) |
+| Home | `#/` | — | new; “To fix” is the summary of the repository (#926, in the engine; its screen, #930) |
+| Process | `#/process/<slug>` | Diagram, Text, Card | existing; Card (#928) as a dialog |
+| Object, ten types: role, unit, position, person, system, document, risk, control, risk scale, KPI | `#/role/<id>`, `#/position/<id>`, `#/risk-scale/<id>`, `#/kpi/<id>` … | — | form existing for all but KPI (#967), as a page new; card of six types (#925, in the engine; its screen, #929) |
 | List of one type | `#/list/role` | — | existing in Catalog and Tables |
 | Views: elements, RACI, tree, organization, register, heatmap, risk–control matrix | `#/view/raci` | process or repository scope | existing, as dialogs |
 | Map | `#/map/<id>` | Canvas, List | existing |
 | Results of a process | `#/results/<slug>` | — | existing, as a dock |
-| Coming: indicators (#911), SIPOC and impact (#912), document and application maps (#916), product and data maps (#917), versions and comparison (#918), quality records (#919) | `#/view/…`, facet or section | | planned |
+| Coming: board of indicators (#911), SIPOC and impact (#912), document and application maps (#916), product and data maps (#917), versions and comparison (#918), quality records (#919) | `#/view/…`, facet or section | | planned |
 
 An address names a document. What is selected in it is a second part, `#/process/check-in?sel=Task_Pay`, or `?sel=node:<id>` in a map, so a link can point at a step. The words are the types of the engine (`CATALOG_TYPES`), not translated.
 
