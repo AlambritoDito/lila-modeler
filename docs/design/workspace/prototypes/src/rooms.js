@@ -14,4 +14,4 @@ const shell = {
   act(c, v) { if (c === 'room') R.room = v; else if (c === 'mode') R.mode = v; else if (c === 'view') { R.room = 'repo'; R.view = v; } else if (c === 'page') { R.room = 'repo'; R.view = `cat-${get(v).t}`; } else if (c === 'compare') { S.cmp = v || null; S.ran = true; R.mode = 'results'; } else if (c === 'problems') R.prob = !R.prob; else return false; render(); return true; },
   ran() { R.mode = 'results'; R.room = 'model'; }, reset() { R.room = S.data === 'hotel' ? 'model' : 'repo'; R.proc = S.data === 'large' ? LARGE[0].k : 'process:checkin'; },
 };
-if (S.data !== 'hotel') shell.reset(); if (Q.get('sel')) S.sel = Q.get('sel'); applyTheme(); render();
+if (S.data === 'large') fillLarge(); if (S.data !== 'hotel') shell.reset(); if (Q.get('sel')) S.sel = Q.get('sel'); applyTheme(); render();

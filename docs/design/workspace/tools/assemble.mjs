@@ -3,6 +3,7 @@
 //   node docs/design/workspace/tools/assemble.mjs
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { BPMNIO_IMG } from '../../../../node_modules/bpmn-js/lib/util/PoweredByUtil.js';
 
 const at = (p) => fileURLToPath(new URL(p, import.meta.url));
 const src = (n) => readFileSync(at(`../prototypes/src/${n}`), 'utf8');
@@ -16,7 +17,7 @@ const logo = `data:image/webp;base64,${readFileSync(at('../prototypes/src/lila-6
 
 for (const [out, title, name] of [['a-studio', 'A · Studio', 'studio'], ['b-library', 'B · Library', 'library'], ['c-two-rooms', 'C · Two rooms', 'rooms'], ['phone', 'Phone', 'phone']]) {
   if (!existsSync(at(`../prototypes/src/${name}.js`))) continue;
-  const js = [`const THEMES=${JSON.stringify(themes)};const LOGO=${JSON.stringify(logo)};const DATA_LARGE=${src('large.json')};`, src('data.js'), src('core.js'), src(`${name}.js`)].join('\n');
+  const js = [`const THEMES=${JSON.stringify(themes)};const LOGO=${JSON.stringify(logo)};const DATA_LARGE=${src('large.json')};const BPMNIO=${JSON.stringify(BPMNIO_IMG)};`, src('data.js'), src('core.js'), src('views.js'), src('run.js'), src(`${name}.js`)].join('\n');
   writeFileSync(at(`../prototypes/${out}.html`), `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Lila Modeler — prototype ${title}</title>

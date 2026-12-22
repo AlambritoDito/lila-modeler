@@ -21,4 +21,4 @@ const shell = {
   act(c, v) { if (c === 'to' || c === 'page') { visit(v); if (v.startsWith('edit:')) S.sel = null; } else if (c === 'edit') { S.mode = 'model'; visit(`edit:${v}`); } else if (c === 'sim') { S.mode = 'simulate'; visit(`edit:${v}`); } else if (c === 'mode') S.mode = v; else if (c === 'hist') { A.hi += +v; A.at = A.hist[A.hi]; S.sel = get(A.at) ? A.at : null; } else if (c === 'view') visit(`view:${v}`); else if (c === 'problems') visit('view:problems'); else if (c === 'compare') { S.cmp = v || null; S.ran = true; S.mode = 'results'; } else if (c === 'insert') { act('append'); return true; } else return false; render(); return true; },
   ran() { S.mode = 'results'; const o = get(A.at); const p = o?.t === 'process' ? o.k : o?.proc; if (p) { visit(`edit:${p}`); S.sel = null; } }, reset() { A.at = 'home'; A.hist = ['home']; A.hi = 0; },
 };
-A.hist = [A.at]; A.hi = 0; if (get(A.at)) S.sel = A.at; applyTheme(); render();
+if (S.data === 'large') fillLarge(); A.hist = [A.at]; A.hi = 0; if (get(A.at)) S.sel = A.at; applyTheme(); render();

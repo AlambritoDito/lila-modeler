@@ -19,23 +19,28 @@ for (const [v, x] of Object.entries(V)) {
   const task = async (id, name, q = x.start) => new Task(`${v}-${id}`, name, await at(x.file, q), base[v] ?? 'canvas');
   { const t = await task('T1', 'Add a task after another and name it'); await x.edit(t);
     await t.act('canvas', 'click “Verify booking”', (p) => p.click(el('verify')));
-    await t.act('canvas', 'click “Append a task” beside it', (p) => p.click('.pad'));
-    await t.act(x.inspector, 'type the name, Enter', async (p) => { await p.keyboard.type('Check passport'); await p.keyboard.press('Enter'); });
+    await t.act('canvas', 'click “Append a task” beside it', (p) => p.click('.pad [data-a="append:task"]'));
+    await t.act('canvas', 'type the name on the shape, Enter', async (p) => { await p.keyboard.type('Check passport'); await p.keyboard.press('Enter'); });
     await t.done((p) => p.evaluate(() => [...OBJ.values()].some((o) => o.n === 'Check passport'))); }
   { const t = await task('T2', 'Give an activity a duration and run'); await x.edit(t);
     await t.act('canvas', 'click “Take payment”', (p) => p.click(el('pay')));
     await t.act(x.inspector, 'type the duration', (p) => p.fill('[data-edit=dur]', '7'));
-    await t.act(x.inspector, 'press ⌘↩', (p) => p.keyboard.press('Meta+Enter'), 900);
-    await t.done((p) => p.evaluate(() => S.ran && get('el:checkin/pay').dur === 7)); }
+    await t.act(x.inspector, 'press ⌘↩', (p) => p.keyboard.press('Meta+Enter'), 1600);
+    await t.done((p) => p.evaluate(() => S.ran && !S.running && get('el:checkin/pay').dur === 7)); }
   { const t = await task('T3', 'Run and read where cases wait most');
-    await t.act(base[v] ?? 'canvas', 'press ⌘↩', (p) => p.keyboard.press('Meta+Enter'), 900);
+    await t.act(base[v] ?? 'canvas', 'press ⌘↩', (p) => p.keyboard.press('Meta+Enter'), 1600);
     await t.done((p) => p.locator('.nd.h3:visible').first().isVisible()); }
-  { const t = await task('T4', 'Compare the run with another scenario, by activity'); await t.page.keyboard.press('Meta+Enter'); await t.page.waitForTimeout(900); t.at = 'canvas';
+  { const t = await task('T4', 'Compare the run with another scenario, by activity'); await t.page.keyboard.press('Meta+Enter'); await t.page.waitForTimeout(1600); t.at = 'canvas';
     await t.act('document bar', 'open “Compare with…”', (p) => p.click('#cmp summary'));
     await t.act('document bar', 'choose “TO-BE”', (p) => p.click('#cmp [data-a="compare:TO-BE"]'));
-    await t.done((p) => p.locator('[data-table=results] th:has-text("Change")').isVisible()); }
+    await t.done(async (p) => (await p.locator('[data-table=results] th:has-text("Change")').isVisible()) && (await p.locator('.tagv text:has-text("−4.9 min")').count()) > 0); }
   { const t = await task('T5', 'See all a role does, in every process, and open one activity'); await find(t, 'Receptionist');
     await t.act(v === 'C' ? 'inspector' : 'page', 'click “Close the stay”', (p) => p.locator(`${x.use} ${link('checkout/close')}`).first().click());
+    await t.done(async (p) => (await sel(p)) === 'el:checkout/close'); }
+  if (v === 'A') { const t = await task('T5m', 'T5 with the mouse, from the Repository panel');
+    await t.act('repository panel', 'open “Roles”', (p) => p.click('[data-f="nh-t-role"]'));
+    await t.act('repository panel', 'click “Receptionist”', (p) => p.click('[data-f="n-role:recep"]'));
+    await t.act('uses panel', 'click “Close the stay”', (p) => p.locator(`${x.use} ${link('checkout/close')}`).first().click());
     await t.done(async (p) => (await sel(p)) === 'el:checkout/close'); }
   { const t = await task('T6', 'Visit three places where a role is used'); await find(t, 'Receptionist');
     for (const [i, u] of ['checkin/greet', 'checkin/verify', 'checkout/close'].entries()) {
@@ -44,6 +49,11 @@ for (const [v, x] of Object.entries(V)) {
       await t.act(v === 'C' ? 'inspector' : v === 'A' && i ? 'uses panel' : 'page', `click the use ${u}`, (p) => p.locator(`${x.use} ${link(u)}`).last().click());
       if ((await sel(t.page)) !== `el:${u}`) throw new Error(`${v} T6: ${u}`);
     }
+    await t.done(async (p) => (await sel(p)) === 'el:checkout/close'); }
+  if (v === 'A') { const t = await task('T6m', 'T6 with the mouse, from the Repository panel');
+    await t.act('repository panel', 'open “Roles”', (p) => p.click('[data-f="nh-t-role"]'));
+    await t.act('repository panel', 'click “Receptionist”', (p) => p.click('[data-f="n-role:recep"]'));
+    for (const u of ['checkin/greet', 'checkin/verify', 'checkout/close']) { await t.act('uses panel', `click the use ${u}`, (p) => p.locator(`${x.use} ${link(u)}`).last().click()); if ((await sel(t.page)) !== `el:${u}`) throw new Error(`T6m: ${u}`); }
     await t.done(async (p) => (await sel(p)) === 'el:checkout/close'); }
   { const t = await task('T7', 'Find the highest risk with no residual level and assess it');
     if (v === 'A') await t.act('layouts', 'layout “Risks”', (p) => p.click('[data-a="lay:risks"]'));

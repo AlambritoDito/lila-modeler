@@ -14,6 +14,14 @@
 .shapes{overflow:auto;padding:0 0 8px}.shapes button{display:flex;gap:8px;align-items:center;width:100%;min-height:var(--row);padding:0 var(--pad);font-size:var(--fs-s)}.shapes button:hover{background:var(--bg-hover)}.shapes h3{padding:8px var(--pad) 2px;color:var(--fg-muted);font-size:var(--fs-xs)}
 .drop{position:fixed;z-index:50;border:2px solid var(--edge);background:color-mix(in srgb,var(--edge) 18%,transparent);pointer-events:none;display:grid;place-items:center}.drop span{background:var(--fg-primary);color:var(--bg-surface);padding:2px 8px;font-size:var(--fs-s)}.ghost{position:fixed;z-index:51;pointer-events:none;background:var(--bg-surface);border:1px solid var(--edge);padding:4px 10px;font-size:var(--fs-s);box-shadow:0 6px 18px var(--shadow)}
 .max .dock,.max .stage .pg:not(.maxed){display:none}.max .work{grid-template-columns:minmax(0,1fr)}.max .dock.has{display:flex;position:absolute;inset:44px 0 26px;height:auto;z-index:20}.max .dock.has .pg:not(.maxed),.max .dock.has .split{display:none}
-.runbar{height:3px;background:var(--bg-elevated);position:absolute;top:0;left:0;right:0;overflow:hidden;z-index:4}.runbar i{position:absolute;inset:0;background:var(--edge);animation:rb .9s linear}@keyframes rb{from{transform:translateX(-100%)}to{transform:none}}
-@media (max-width:1100px){.brand small,.search kbd{display:none}}
-@media (max-width:900px){.lay{overflow:auto}.st{grid-template-rows:auto minmax(0,1fr) 26px}.top{flex-wrap:wrap;padding-block:4px}.lay{height:36px;order:9;width:100%;margin:0}}
+.runbar{height:3px;background:var(--bg-elevated);flex:none;position:relative}.runbar i{position:absolute;inset-block:0;inset-inline-start:0;background:var(--edge)}
+.hist{display:flex;align-items:center;gap:1px;flex:none}.hist>i{width:1px;height:16px;background:var(--line);margin:0 5px}.lay-m{display:none}
+.hb{display:flex;gap:10px;align-items:baseline;padding:4px 12px;font-size:var(--fs-s);background:var(--bg-surface);border-bottom:1px solid var(--line);flex:none}
+.drawer{position:absolute;z-index:25;top:0;bottom:0;display:flex;flex-direction:column;background:var(--bg-surface);border:1px solid var(--field-line);box-shadow:0 0 24px var(--shadow)}.left>.drawer{inset-inline-start:100%}.right>.drawer{inset-inline-end:100%}.drawer .body{display:flex!important}
+.short .dock.bottom:not(.collapsed){position:absolute;inset:auto 0 0;height:var(--bh);z-index:24;box-shadow:0 0 24px var(--shadow)}.short .mid{position:relative}.st.short{grid-template-rows:40px minmax(0,1fr)}.short .status{display:none}.short .mini{display:none}
+@media (max-width:1240px){.brand small,.search kbd{display:none}}
+@media (max-width:1100px){.lay{display:none}.lay-m{display:block}}
+@media (max-width:820px){.brand b,.nav-h,.hist>i,.search span{display:none}.search{width:34px;justify-content:center}.top{gap:6px}.prog>span{min-width:0}.pools,.transport .lgd{display:none}.bar{min-height:32px;flex-wrap:nowrap;overflow:auto hidden}.bar .crumb{display:none}}
+.st.short{--bh:min(60vh - 24px,300px)}.short .zoom output{display:none}
+/* A drawer covers the diagram, never the mark of bpmn.io: the mark steps aside. */
+.work:has(.right>.drawer) .stage .pg:last-child .bjs{right:calc(var(--dw) + 6px)}.short .mid:has(.dock.bottom:not(.collapsed)) .bjs{bottom:calc(var(--bh) + 4px)}.work:has(.right>.drawer) .zoom,.short .mid:has(.dock.bottom:not(.collapsed)) .zoom{display:none}

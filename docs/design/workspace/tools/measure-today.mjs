@@ -25,11 +25,13 @@ const selected = (p) => p.$$eval('.djs-shape.selected', (s) => s.map((x) => x.ge
   await t.act('canvas', 'type the name, Enter', async (p) => { await p.keyboard.type('Add receipt'); await p.keyboard.press('Enter'); });
   await t.done((p) => p.locator('text=Add receipt').first().isVisible()); }
 
-{ const t = new Task('T2', 'Give an activity a duration and run', await app());
-  await t.act('canvas', 'click “Pack order”', (p) => p.locator(shape('Task_Empacar')).first().click());
+{ // Like the prototypes, it starts on an activity that already has a constant duration, so no distribution is chosen.
+  const t = new Task('T2', 'Give an activity a duration and run', await app());
+  await t.act('canvas', 'click “Review order”', (p) => p.locator(shape('Task_Revisar')).first().click());
   await t.act('right panel', 'click “Edit in Times”', (p) => p.click('text=Edit in Times'), 700);
-  await t.act('right panel', 'choose the distribution', (p) => p.locator('aside.panel select:visible').first().selectOption({ label: 'Constant' }));
-  await t.act('right panel', 'type the value', async (p) => { const f = p.locator('aside.panel input[type=number]:visible, aside.panel input[inputmode=decimal]:visible, aside.panel .campo-distribucion input:visible').first(); await f.fill('4'); await f.press('Tab'); });
+  const field = t.page.locator('aside.panel input[type=number]:visible, aside.panel input[inputmode=decimal]:visible, aside.panel .campo-distribucion input:visible').first();
+  if (!(Number(await field.inputValue()) > 0)) throw new Error('T2: the activity had no constant duration');
+  await t.act('right panel', 'type the value', async () => { await field.fill('7'); await field.press('Tab'); });
   await t.act('right panel', 'press ⌘↩', (p) => p.keyboard.press('Meta+Enter'), 5000);
   await t.done((p) => p.locator('.modo.activo:has-text("Results")').isVisible()); }
 
@@ -41,8 +43,8 @@ const selected = (p) => p.$$eval('.djs-shape.selected', (s) => s.map((x) => x.ge
   const t = new Task('T4', 'Compare the run with another scenario, by activity', p0);
   await t.act('sub-bar', 'open “Compare with…”', (p) => p.click('.c5-comparar-con summary, .c5-comparar-con button'));
   await t.act('sub-bar', 'choose “TO-BE 3 cashiers”', (p) => p.click('text=TO-BE 3 cashiers'), 6000);
-  await t.act('canvas', 'open “Comparison tables and charts”', (p) => p.click('text=Comparison tables and charts'), 800);
-  await t.done((p) => p.locator('text=Comparison tables and charts').isVisible()); }
+  // The second map labels each activity with the difference in waiting: no third action is needed.
+  await t.done((p) => p.locator('.c5-mapa').last().locator('.lila-delta').first().isVisible()); }
 
 { const t = new Task('T5', 'See all a role does, in every process, and open one activity', await repo('hotel.lila'));
   await openMenu(t); await pick(t, 'RACI matrix…');
@@ -71,8 +73,9 @@ const selected = (p) => p.$$eval('.djs-shape.selected', (s) => s.map((x) => x.ge
   await openMenu(t); await pick(t, 'Tables…');
   await t.act('Tables dialog', 'tab “Elements”', (p) => p.locator(`${dlg} >> text="Elements"`).first().click(), 500);
   await t.act('Tables dialog', 'scope “All processes”', (p) => p.click(`${dlg} label:has-text("All processes")`), 700);
-  await t.act('Tables dialog', 'read the empty cells of “Responsible”, double-click “File documents”', (p) => p.locator(`${dlg} >> text="File documents"`).first().dblclick(), 1500);
+  await t.act('Tables dialog', 'read the empty cells of “Responsible”, double-click the row of “File documents”', (p) => p.locator(`${dlg} [role=rowheader]:text-is("File documents")`).first().dblclick(), 1500);
   if (await t.page.locator(dlg).count() > 0) throw new Error('T8: the row did not open the element');
+  const opened = await selected(t.page); if (!opened.some((id) => /^Task_/.test(id))) throw new Error(`T8: opened ${opened}, not the task`);
   await t.act('right panel', 'tab “Documentation”', (p) => p.click('.pestana:has-text("Documentation")'));
   await t.act('right panel', '“+ Add responsibility”', (p) => p.click('text=+ Add responsibility'));
   await t.act('right panel', 'type the role in its field, Enter', async (p) => { await p.locator('aside.panel input[aria-label="Role 1"], aside.panel input[placeholder="Pick a role"]').first().click(); await p.keyboard.type('Auditor'); await p.waitForTimeout(300); await p.keyboard.press('ArrowDown'); await p.keyboard.press('Enter'); }, 700);
