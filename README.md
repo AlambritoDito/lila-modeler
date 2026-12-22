@@ -280,8 +280,7 @@ English is the base language; Spanish versions live under `docs/es/`.
 - [`MAP_KINDS.md`](docs/MAP_KINDS.md) — document and application maps (RM-07, ADR-040), planned.
 - [`VERSIONS.md`](docs/VERSIONS.md) — saved versions of a process, their states, recovery and
   comparison (RM-09, ADR-042), planned.
-- [`QUALITY_RECORDS.md`](docs/QUALITY_RECORDS.md) — optional audits, findings and actions, off by
-  default (RM-10, ADR-043), planned.
+- [`QUALITY_RECORDS.md`](docs/QUALITY_RECORDS.md) — quality records (RM-10, ADR-043), planned.
 - [`BIZAGI_PARITY.md`](docs/BIZAGI_PARITY.md) — reference behaviour checklist and documented
   differences.
 - [`COMING-FROM-BIZAGI.md`](docs/COMING-FROM-BIZAGI.md) — screen-by-screen guide for Bizagi users.

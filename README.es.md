@@ -294,8 +294,7 @@ El inglés es el idioma base; las versiones en español viven en `docs/es/`.
   planeados.
 - [`VERSIONS.md`](docs/es/VERSIONS.md) — versiones guardadas de un proceso, sus estados,
   recuperación y comparación (RM-09, ADR-042), planeadas.
-- [`QUALITY_RECORDS.md`](docs/es/QUALITY_RECORDS.md) — auditorías, hallazgos y acciones opcionales,
-  apagados por defecto (RM-10, ADR-043), planeados.
+- [`QUALITY_RECORDS.md`](docs/es/QUALITY_RECORDS.md) — registros de calidad (RM-10, ADR-043).
 - [`BIZAGI_PARITY.md`](docs/es/BIZAGI_PARITY.md) — checklist de comportamiento de referencia y
   diferencias documentadas.
 - [`COMING-FROM-BIZAGI.md`](docs/es/COMING-FROM-BIZAGI.md) — guía pantalla por pantalla para
