@@ -66,8 +66,10 @@ export { asVersion3, formatVersionOf, upgradesToVersion3, withCatalog } from './
 export { catalogKey, expectedTypeOf, objectUses, REFERENCE_FIELDS, referencesOf, relationOf, usageIndex } from './usage.js';
 export type { CatalogUse, ObjectUse, ProcessUse, ReferenceField, ReferenceTable, UnresolvedReference, UsageIndex } from './usage.js';
 export { lintCatalog, objectWarnings } from './catalog-lint.js';
-export type { CatalogWarning, CatalogWarningCode, ObjectCatalogWarning, ProcessCatalogWarning } from './catalog-lint.js';
+export type { AssessmentCatalogWarning, CatalogWarning, CatalogWarningCode, ObjectCatalogWarning, ProcessCatalogWarning } from './catalog-lint.js';
 export {
+  assessRisk,
+  DEFAULT_SCALE_LABELS,
   adoptReference,
   CatalogError,
   catalogNames,
@@ -79,7 +81,7 @@ export {
   rewriteObjectFields,
   updateCatalogObject,
 } from './catalog-ops.js';
-export type { CatalogChange, CatalogErrorCode, CatalogFields, CatalogOperationResult, CatalogProblem } from './catalog-ops.js';
+export type { AssessRiskRequest, CatalogChange, CatalogErrorCode, CatalogFields, CatalogOperationResult, CatalogProblem, DefaultScaleLabels } from './catalog-ops.js';
 export { CATALOG_TABLE_COLUMNS, CATALOG_TABLE_TYPES, catalogCsv, catalogTable, catalogTableCsv, catalogTableWorkbook, catalogWorkbook, isTableCatalogType } from './catalog-table.js';
 export type { CatalogTable, CatalogTableInput, CatalogTableReport, TableColumn, TableColumnKind, TableCatalogType, TableExportReport } from './catalog-table.js';
 export { applyCatalogBatch, parseCatalogCell, planCatalogImport, readCatalogSheets } from './catalog-import.js';

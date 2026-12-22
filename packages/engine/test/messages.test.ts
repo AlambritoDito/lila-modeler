@@ -30,7 +30,7 @@ const SEMANTICS = readFileSync(
 );
 
 /**
- * Los 77 códigos que emite `packages/engine/src`. El tipo obliga a que estén **todos** y a que no
+ * Los 79 códigos que emite `packages/engine/src`. El tipo obliga a que estén **todos** y a que no
  * sobre ninguno: un código nuevo sin su fila aquí no compila, y una fila de un código que ya no
  * existe tampoco.
  */
@@ -106,6 +106,9 @@ const COVERAGE: Record<ProblemCode, true> = {
   'W-RECURSO-SATURADO': true,
   'W-REF-DUPLICADA': true,
   'W-REF-SIN-CATALOGO': true,
+  // RM-03 § 8.2 (#771).
+  'W-RIESGO-EVALUACION-INCOMPLETA': true,
+  'W-RIESGO-FUERA-DE-ESCALA': true,
   'W-REPLICACIONES-SIN-OBSERVACIONES': true,
   'W-SIN-SEED': true,
   'W-START-SIN-LLEGADAS': true,
@@ -140,13 +143,13 @@ function callWithDummies(fn: (...args: unknown[]) => string): string {
 }
 
 describe('catálogo de mensajes (LILA-211)', () => {
-  test('el catálogo cubre exactamente los 77 códigos del motor', () => {
-    expect(CODES).toHaveLength(77);
+  test('el catálogo cubre exactamente los 79 códigos del motor', () => {
+    expect(CODES).toHaveLength(79);
     const fromCatalog = new Set(Object.keys(en.codes).map(codeOf));
     expect([...fromCatalog].sort()).toEqual(CODES);
   });
 
-  test('los 77 códigos son los que aparecen en `packages/engine/src`', () => {
+  test('los 79 códigos son los que aparecen en `packages/engine/src`', () => {
     const found = new Set<string>();
     // `src/project-fs/` is the project disk IO that moved from the desktop (#466): its `E-*` codes
     // (`E-CAMBIO-EXTERNO`, `E-CARPETA-OCUPADA`, …) are the desktop bridge's own vocabulary
@@ -211,7 +214,7 @@ describe('catálogo de mensajes (LILA-211)', () => {
     );
     const público = CODES.filter((code) => !INTERNAL_CODES.has(code));
 
-    expect(público).toHaveLength(66);
+    expect(público).toHaveLength(68);
     expect(INTERNAL_CODES.size).toBe(11);
     expect(público.filter((code) => !documented.has(code))).toEqual([]);
     expect([...documented].filter((code) => !CODES.includes(code as ProblemCode))).toEqual([]);

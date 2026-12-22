@@ -1547,6 +1547,11 @@ version 1 or 2 project: a warning never makes validation fail.
   no object of the type it expects gets the same code, with `found` when another type has the id.
 - `W-REF-DUPLICADA`: a list field of a catalog object names an id more than once (it counts once).
   No type of this build has a list field yet.
+- `W-RIESGO-FUERA-DE-ESCALA` (#771): a pair of a risk's assessment holds a level above those of
+  its scale. `<scale>` is the scale's id. The values are kept, never clamped.
+- `W-RIESGO-EVALUACION-INCOMPLETA` (#771): a pair with one value only, or values without
+  `scaleRef`. Both entries are `{ code, object, field, message }`, after the reference warnings of
+  the same object. A risk whose `scaleRef` matches no scale gets only `W-REF-SIN-CATALOGO`.
 - `W-ACTIVIDAD-SIN-RESPONSABLE`: a task (of any kind), sub-process (event sub-processes,
   transactions and ad hoc ones included) or call activity with no `lila:responsibility type="R"`
   (an uppercase `R`, as written by the app and `annotate_element`), whether or not its role
@@ -1558,6 +1563,9 @@ W-ACTIVIDAD-SIN-RESPONSABLE: <element> (process <process>): the activity has no 
 W-REF-SIN-CATALOGO: <type>/<id>: the <field> reference "<ref>" matches no <expected> object in the catalog; it is kept as it is.
 W-REF-SIN-CATALOGO: <type>/<id>: the <field> reference "<ref>" matches no <expected> object in the catalog (a <found> has that id); it is kept as it is.
 W-REF-DUPLICADA: <type>/<id>: <field> lists "<ref>" more than once; it counts once.
+W-RIESGO-FUERA-DE-ESCALA: risk/<id>: the <inherent|residual> assessment (<l>, <i>) is outside the scale <scale>; it is kept as it is and not placed.
+W-RIESGO-EVALUACION-INCOMPLETA: risk/<id>: the <inherent|residual> assessment has <field> without <partner>; it is kept as it is and not placed.
+W-RIESGO-EVALUACION-INCOMPLETA: risk/<id>: the assessment has values and no scaleRef; it is kept as it is and not placed.
 ```
 
 ```

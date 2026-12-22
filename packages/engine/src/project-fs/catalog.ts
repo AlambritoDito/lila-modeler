@@ -51,7 +51,7 @@ const FIELDS_OF: Readonly<Record<string, string>> = {
   position: 'unitRef, roleRefs, head',
   person: 'positionRefs',
   'risk-scale': 'likelihoodLevels, impactLevels, bands',
-  risk: 'ownerRef, controlRefs',
+  risk: 'ownerRef, controlRefs, scaleRef, inherentLikelihood, inherentImpact, residualLikelihood, residualImpact, assessedOn',
   control: 'ownerRef, kind, method, frequency, key, evidenceRefs',
 };
 
@@ -124,6 +124,9 @@ function localized(error: unknown, file: string, locale: Locale): unknown {
       break;
     case 'scale-in-use':
       message = T.catalogScaleInUse(`risk-scale/${p.id}`, p.risks.join(', '));
+      break;
+    case 'scale-range':
+      message = T.catalogScaleRange(p.field, p.level, `risk-scale/${p.id}`, p.levels);
       break;
     case 'replace-scale':
       message = T.catalogReplaceScale(`risk-scale/${p.id}`, `risk-scale/${p.replaceWith}`);
