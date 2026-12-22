@@ -8,7 +8,7 @@
 import { coreEs } from '../core/messages/es.js';
 import { CATALOG_TYPES } from '../project/catalog.js';
 import type { RefKind } from '../bpmn/annotate.js';
-import type { Catalog } from './types.js';
+import type { Catalog, ManualColumn, ManualType } from './types.js';
 
 /** The words the app shows for each element type (`apps/web`, `tipos`), for the manual (#985). */
 const ELEMENT_TYPES: Record<string, string> = {
@@ -46,6 +46,27 @@ const ELEMENT_TYPES: Record<string, string> = {
   DataStoreReference: 'Almacén de datos',
   TextAnnotation: 'Anotación de texto',
   Group: 'Grupo',
+};
+
+/** #986: título del anexo, tipo de un objeto y sus cuentas, por tipo de catálogo. */
+const MANUAL_TYPES: Record<ManualType, readonly [annex: string, one: string, many: string]> = {
+  role: ['Roles', 'rol', 'roles'],
+  unit: ['Unidades', 'unidad', 'unidades'],
+  position: ['Puestos', 'puesto', 'puestos'],
+  system: ['Sistemas', 'sistema', 'sistemas'],
+  document: ['Documentos', 'documento', 'documentos'],
+  risk: ['Riesgos', 'riesgo', 'riesgos'],
+  control: ['Controles', 'control', 'controles'],
+  kpi: ['KPI', 'KPI', 'KPI'],
+  person: ['Personas', 'persona', 'personas'],
+};
+const MANUAL_OBJECT_TYPES: Record<ManualType, string> = {
+  role: 'Rol', unit: 'Unidad', position: 'Puesto', system: 'Sistema', document: 'Documento', risk: 'Riesgo', control: 'Control', kpi: 'KPI', person: 'Persona',
+};
+const MANUAL_COLUMNS: Record<ManualColumn, string> = {
+  name: 'Nombre', description: 'Descripción', parent: 'Unidad superior', roles: 'Roles', head: 'Jefatura', heldBy: 'Ocupado por', url: 'URL',
+  file: 'Archivo', assessedOn: 'Evaluado el', evidence: 'Evidencia', measuredIn: 'Unidad', target: 'Meta', direction: 'Sentido',
+  source: 'Fuente', attributes: 'Atributos', usedIn: 'Se usa en', positions: 'Puestos',
 };
 
 /** Typed by `RefKind`: a new kind does not compile until it has its word. */
@@ -138,7 +159,7 @@ const ES_USAGE = `Uso: lila validate <archivo.bpmn|proyecto.lila> [--process slu
      lila catalog show <proyecto.lila> <id> [--type tipo] [--json]
      lila catalog create <proyecto.lila> --type ${CATALOG_TYPES.join('|')}
                          --name nombre [--description texto] [--attribute nombre=valor ...]
-                         [--unit-ref id] [--parent-ref id] [--owner-ref id] [--url url]
+                         [--unit-ref id] [--parent-ref id] [--external|--no-external] [--owner-ref id] [--url url]
                          [--role-ref id ...] [--head|--no-head] [--position-ref id ...]
                          [--control-ref id ...] [--evidence-ref id ...] [--kind clase] [--method método]
                          [--unit texto] [--target número] [--tolerance número] [--direction valor]
@@ -148,7 +169,7 @@ const ES_USAGE = `Uso: lila validate <archivo.bpmn|proyecto.lila> [--process slu
                          [--pool-link process=pool ...] [--dry-run] [--json]
      lila catalog update <proyecto.lila> <id> --base-revision n [--type tipo] [--name nombre]
                          [--description texto] [--attribute nombre=valor ...]
-                         [--clear-attributes] [--unit-ref id] [--parent-ref id]
+                         [--clear-attributes] [--unit-ref id] [--parent-ref id] [--external|--no-external]
                          [--owner-ref id] [--url url] [--role-ref id ...|--clear-role-refs]
                          [--head|--no-head] [--position-ref id ...|--clear-position-refs]
                          [--control-ref id ...|--clear-control-refs] [--evidence-ref id ...|--clear-evidence-refs]
@@ -435,6 +456,7 @@ export const es: Catalog = {
     'W-RIESGO-EVALUACION-INCOMPLETA': (object, pair, field, partner) =>
       `${object}: la evaluación ${pair === 'inherent' ? 'inherente' : pair} tiene ${field} sin ${partner}; se conserva tal cual y no se ubica.`,
     'W-RIESGO-EVALUACION-INCOMPLETA/sin-escala': (object) => `${object}: la evaluación tiene valores y no tiene scaleRef; se conserva tal cual y no se ubica.`,
+    'W-UNIDAD-EXTERNA': (object) => `${object}: "external" no es true ni false; cuenta como no marcada y se conserva tal cual.`,
     'W-ENLACE-POOL/proceso': (object, pool, process) =>
       `${object}: el vínculo con el pool de recursos "${pool}" nombra el proceso ${process}, que no está en el repositorio; se conserva tal cual.`,
     'W-ENLACE-POOL/recurso': (object, process, pool) =>
@@ -770,6 +792,27 @@ export const es: Catalog = {
     manualTitle: () => 'Manual del repositorio',
     manualUnknownProcess: (slug) => `El repositorio no tiene ningún proceso «${slug}».`,
     manualNoProcess: () => 'No se eligió ningún proceso.',
+    manualAnnex: (type) => (Object.hasOwn(MANUAL_TYPES, type) ? MANUAL_TYPES[type][0] : type),
+    manualObjectType: (type) => (Object.hasOwn(MANUAL_OBJECT_TYPES, type) ? MANUAL_OBJECT_TYPES[type] : type),
+    manualCount: (type, count) => `${count} ${Object.hasOwn(MANUAL_TYPES, type) ? MANUAL_TYPES[type][count === 1 ? 1 : 2] : type}`,
+    manualColumn: (column) => (Object.hasOwn(MANUAL_COLUMNS, column) ? MANUAL_COLUMNS[column] : column),
+    manualObjectsHeading: () => 'Objetos del catálogo de este proceso',
+    manualOmitted: (counts) => `Se omiten porque ningún proceso incluido llega a ellos: ${counts}.`,
+    manualNothingOmitted: () => 'No se omitió ningún objeto del catálogo.',
+    manualNoCatalog: () => 'Este proyecto no tiene objetos de catálogo, así que el manual no tiene anexos.',
+    manualIncomplete: (processes) => `Estas listas pueden estar incompletas: no se pudieron leer las referencias al catálogo de estos procesos: ${processes}.`,
+    manualOtherUses: (count) => (count === 1 ? '1 proceso más' : `${count} procesos más`),
+    manualUncounted: (processes) => `Las cuentas de otros procesos pueden quedarse cortas: no se pudieron leer estos procesos: ${processes}.`,
+    manualAttached: (mediaType, size) => `Archivo adjunto: ${mediaType}, ${size}`,
+    manualBytes: (size) => `${size} bytes`,
+    manualKpiDirection: (token) => {
+      const names = new Map([['higher', 'Mayor es mejor'], ['lower', 'Menor es mejor'], ['target', 'Ajustado a la meta']]);
+      return names.get(token) ?? token;
+    },
+    manualKpiSource: (token) => {
+      const names = new Map([['manual', 'Manual'], ['simulated', 'Simulada'], ['observed', 'Observada']]);
+      return names.get(token) ?? token;
+    },
 
     chartUtilization: () => 'Utilización por recurso (%)',
     chartInstances: () => 'Instancias iniciadas por tarea',
