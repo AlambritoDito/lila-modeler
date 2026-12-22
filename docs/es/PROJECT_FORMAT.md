@@ -357,6 +357,12 @@ ninguno de los dos lleva bytes con honestidad. La regla es la de [adjuntos](ATTA
   carpeta reemplaza el destino entero, y rechaza los nombres que serían el mismo archivo en muchos
   sistemas (`LILA-NAME-CLASH`, mostrado como `E-NOMBRE-DUPLICADO`) antes de escribir nada. Quien
   llama al motor y escribe un destino nuevo sin pasarlas lo escribe sin ellas.
+- **En Windows, se rechazan los nombres que no puede tener.** Una escritura a una carpeta (una
+  copia, un guardado en el sitio, un escenario que crea `patch_scenario`) que crearía un nombre de
+  dispositivo reservado (`con`, `nul`, `com1`…, también con extensión), un nombre acabado en punto o
+  espacio, o uno con `< > : " | ? *` o un carácter de control, no escribe nada y lista los nombres
+  (`LILA-ENTRY-PATH`, [adjuntos](ATTACHMENTS.md) § 9.1). Guardar como `.lila` funciona. Un nombre que
+  la carpeta ya tiene no se rechaza; macOS y Linux no cambian.
 - **Las entradas conservadas de una carpeta** son los archivos de la disposición que el lector no
   cargó (`listKeptEntries`, `readKeptEntry`): todo archivo bajo `attachments/`,
   `analysis/`, `dashboards/` y `records/`, en `maps/` solo un mapa excluido y cualquier archivo ajeno

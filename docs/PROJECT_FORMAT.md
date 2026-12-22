@@ -342,6 +342,12 @@ IPC boundary (`structuredClone`) and goes into the browser's `localStorage` mirr
   folder replaces the destination whole, and refuses names that would be the same file on many
   systems (`LILA-NAME-CLASH`, shown as `E-NOMBRE-DUPLICADO`) before writing anything. An engine
   caller that writes a new destination without them writes it without them.
+- **On Windows, names it cannot hold are refused.** A write to a folder (a copy, a save in place,
+  a scenario `patch_scenario` creates) that would create a reserved device name (`con`, `nul`,
+  `com1`…, also with an extension), a name ending in a dot or a space, or one with `< > : " | ? *`
+  or a control character, writes nothing and lists the names (`LILA-ENTRY-PATH`, [attachments](ATTACHMENTS.md)
+  § 9.1). Saving as `.lila` works. A name the folder already holds is not refused; macOS and Linux
+  are not affected.
 - **A folder's kept entries** are the files under the layout that the reader did not load
   (`listKeptEntries`, `readKeptEntry`): every file under `attachments/`, `analysis/`,
   `dashboards/` and `records/`, in `maps/` only an excluded map and any foreign file (a valid map is

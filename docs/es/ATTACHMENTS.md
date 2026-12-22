@@ -859,6 +859,17 @@ tipados:
   escriben y 210 fallan, con un pid de cinco dígitos), y un segmento de 256 bytes en medio de un
   nombre deja atrás, vacías, las carpetas que había creado (ejecutado). Una entrada de adjunto nunca
   se ve afectada: su nombre tiene como mucho 75 bytes tras `attachments/`.
+- **Nombres que Windows no puede tener** (#977). Solo en Windows, toda escritura de un proyecto a
+  una carpeta (una copia, un guardado en el sitio y el escenario que crea `patch_scenario`) se
+  rechaza antes de escribir nada, `LILA-ENTRY-PATH`, cuando una parte de un nombre que crearía es un
+  nombre de dispositivo reservado (`con`, `prn`, `aux`, `nul`, `conin$`, `conout$`, `com` o `lpt`
+  seguidos de `0`–`9`, `¹`, `²` o `³`; también con extensión y con espacios antes de ella; en
+  cualquier combinación de mayúsculas), termina en punto o espacio, o contiene `< > : " | ? *` o un
+  carácter de control (U+0000–U+001F). Cubre las entradas conservadas y los archivos que nombra el
+  documento (escenarios, slugs de proceso, ids del catálogo, de mapas y de KPI, corridas). El mensaje
+  lista hasta diez nombres, cuenta los demás y dice que guardar como `.lila` funciona y los conserva.
+  Un nombre que la carpeta ya lista no se rechaza, así que guardar un proyecto existente no empieza a
+  fallar. En macOS y Linux no cambia nada, y un `.lila` guarda estos nombres en todas partes.
 - **«Sin archivos adjuntos»** (§ 9.3) es la regla de copia menos exactamente las entradas bajo
   `attachments/` — con referencias, V5 y V6 por igual — y nada más.
 - **Las entradas de adjunto que se escriben nuevas** — las preparadas (§ 14) — llegan a un
@@ -1780,7 +1791,6 @@ páginas leídas.
 - Arrastrar y soltar archivos sobre la ventana del escritorio.
 - Adjuntar desde el servidor MCP (decisión del dueño 2).
 - Llevar a una copia los demás archivos ajenos de una carpeta (un `README.md`, `.git/`) (§ 9.1).
-- Los nombres que solo Windows rechaza en entradas conservadas que no son adjuntos (§ 20).
 - Todo lo que la decisión 4 del orquestador excluye del plan entero: multiusuario, cuentas,
   permisos, portal, servidor, comentarios, flujo de liberación. Nada de aquí los bloquea: las
   entradas son inmutables y direccionadas por contenido, que es lo que quiere un almacén de
@@ -1873,7 +1883,6 @@ guardado con pérdida). El lector de #845 rechaza los archivos dañados. Lo que 
 | Requisito | Mecanismo que falta | Tamaño |
 | --- | --- | --- |
 | Los archivos bajo `catalog/` o `processes/` que una carpeta no sabe que conserva los lleva una copia (§ 9.1) | Un lector de carpeta que los liste; hasta entonces el hueco está documentado en `PROJECT_FORMAT.md` | S |
-| Una copia a una carpeta en Windows conserva todo nombre de V6 o desconocido | Una regla para los nombres que solo Windows rechaza o cambia: dispositivos reservados, un punto o espacio final, `< > : " \| ? *`. En macOS se escriben tal cual (ejecutado); en Windows no se probó. Las entradas de adjunto no pueden tener nombres así. Por decidir antes de publicar una versión 2.0 de escritorio para Windows | S |
 | Una carpeta reservada con otras mayúsculas (`Attachments/<sha256>.pdf`, `Catalog/document/x.json`; solo la tiene un archivo hecho a mano) sigue siendo una entrada conservada tras una copia a una carpeta en macOS | Una regla en el plan de copia. Hoy no produce ningún choque, y la carpeta se vuelve a leer con ella como adjunto, o como objeto cargado (ejecutado por el revisor de este contrato) | S |
 | Un `.lila` de 2 GiB o más | Un lector de archivo que tome el archivo por trozos, y su equivalente en el navegador | L |
 | RM-01 § 9.3: 400 MB de memoria del renderer con el repositorio abierto, en el navegador — en riesgo por lectura del código, no medido (§ 5.3) | Si la medida falla: lectura perezosa del archivo (conservar el `File`, leer entradas por trozos) y un escritor que reutilice las entradas intactas | L |
