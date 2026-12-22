@@ -73,6 +73,10 @@ export type AttachmentRefusal =
 export interface AttachmentProblem {
   readonly reason: AttachmentRefusal;
   readonly limit?: number;
+  /** A writer's `unreadable`: the entry, the file name the field gives it and what uses it (`<type>/<id>`). */
+  readonly entry?: string;
+  readonly name?: string;
+  readonly documents?: readonly string[];
 }
 
 const ENGLISH: Readonly<Record<AttachmentRefusal, string>> = {
@@ -96,7 +100,10 @@ const ENGLISH: Readonly<Record<AttachmentRefusal, string>> = {
 export class AttachmentError extends Error {
   readonly code = 'LILA-ATTACHMENT';
   constructor(readonly problem: AttachmentProblem) {
-    super(`${ENGLISH[problem.reason]}${problem.limit === undefined ? '' : ` (at most ${problem.limit} bytes)`}.`);
+    const { reason, limit, name, documents } = problem;
+    const which = name === undefined ? '' : `: ${JSON.stringify(name)}`;
+    const users = documents === undefined ? '' : ` (used by ${documents.join(', ')}); nothing was written. Add the file again or remove the attachment`;
+    super(`${ENGLISH[reason]}${limit === undefined ? '' : ` (at most ${limit} bytes)`}${which}${users}.`);
     this.name = 'AttachmentError';
   }
 }
@@ -638,6 +645,27 @@ function namedIn(objects: Iterable<CatalogObject>): (entry: string) => boolean {
     if (file !== undefined) files.add(file);
   }
   return (entry) => files.has(entry) || hashes.has(hashOf(entry));
+}
+
+/** `true` for an entry that an `attachment` field of one of `objects`, valid or not, names (§ 4.3). */
+export function referredEntries(objects: Iterable<CatalogObject>): (entry: string) => boolean {
+  return namedIn(objects);
+}
+
+/**
+ * The bytes of an unloaded `catalog/**\/*.json` as `settleAttachments` and `pruneAttachments` take
+ * them: without a byte order mark, `null` when they are too long to be a string. A macOS AppleDouble
+ * file (`._x.json`, on a disk without extended attributes) is binary: its NULs would stop every
+ * removal for ever, so they are taken out, and a hash written in it still counts.
+ */
+export function catalogTextOf(bytes: Uint8Array): string | null {
+  try {
+    const text = new TextDecoder().decode(bytes);
+    const appleDouble = bytes[0] === 0 && bytes[1] === 5 && bytes[2] === 22 && bytes[3] === 7;
+    return appleDouble ? text.replaceAll('\0', '') : text;
+  } catch {
+    return null;
+  }
 }
 
 /**

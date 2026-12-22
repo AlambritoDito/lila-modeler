@@ -31,6 +31,7 @@
  * stays a kept entry, untouched.
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { createHash } from 'node:crypto';
 import { createWriteStream, type BigIntStats, type Dirent } from 'node:fs';
 import { access, constants, copyFile, link, lstat, mkdir, open, rmdir, readFile, readdir, rename, stat, unlink, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, relative, sep } from 'node:path';
@@ -41,17 +42,21 @@ import {
   ARCHIVE_BYTES,
   ARCHIVE_ENTRIES,
   asVersion3,
+  AttachmentError,
   attachmentIndex,
+  attachmentOf,
   catalogObjectPath,
   catalogFieldProblems,
   catalogObjectProblem,
   catalogObjectText,
+  catalogTextOf,
   checkLimits,
   compareCatalogObjects,
   compareMeasurementFiles,
   folderEntryPath,
   folderNameClash,
   formatVersionOf,
+  isAttachmentEntry,
   isCatalogType,
   isLitter,
   isMapDocument,
@@ -63,17 +68,20 @@ import {
   placeKeptEntries,
   processesOf,
   ProjectFormatError,
+  pruneAttachments,
   readCatalogObject,
   mapFileBytes,
   readMapBytes,
   readMeasurementBytes,
   readRepositoryManifest,
+  referredEntries,
   repeatedCatalogIds,
   repositoryManifestOf,
   sameCatalogObject,
   sameCatalogObjectBytes,
   sameMapBytes,
   sameMeasurementBytes,
+  settleAttachments,
   survivorOf,
   version3ManifestOf,
   withProcesses,
@@ -1154,39 +1162,105 @@ interface PendingWrite {
    * con rollback que las escrituras, así que un fallo a mitad de camino los devuelve a su sitio.
    */
   readonly content: string | Uint8Array | null | { readonly copyFrom: CheckedEntry };
+  /** Refuses (`E-SYMLINK`) a symlink on the way to `dest`: asked again right before touching it. */
+  readonly guard?: () => Promise<void>;
+  /** Hashes the content as it is written; with `mustMatch`, other bytes than those refuse the write. */
+  readonly measure?: { readonly seen: (found: Measured) => void; readonly mustMatch?: string | undefined };
+  /** What a `copyFrom` that cannot be read throws: a staged file is not the source of a copy. */
+  readonly unreadable?: () => Error;
+  /** A removal that is decided inside the commit, when its turn comes: `true` leaves `dest`. */
+  readonly stays?: () => Promise<boolean>;
 }
 
 /**
- * Phase 1 of a commit: `content` into the temporary file `tmp`. A kept entry of a folder is streamed
- * from the very file that was checked (`openChecked`), never held in memory whole, so a folder →
- * folder copy has no size limit (RM-04 § 2.5) and never takes bytes from outside the project. A
- * failed read of it is `E-CAMBIO-EXTERNO`.
+ * Phase 1 of a commit: the content of `write` into the temporary file `tmp`. A kept entry of a folder
+ * or a staged file is streamed from the very file that was checked (`openChecked`), never held in
+ * memory whole, so a folder → folder copy has no size limit (RM-04 § 2.5) and never takes bytes from
+ * outside the project. A failed read of it is `E-CAMBIO-EXTERNO`, or `write.unreadable`.
  */
-async function writeTemp(tmp: string, content: string | Uint8Array | { readonly copyFrom: CheckedEntry }): Promise<void> {
+async function writeTemp(tmp: string, write: PendingWrite): Promise<void> {
+  const { content, measure } = write;
+  if (content === null) return;
+  const hash = measure === undefined ? null : createHash('sha256');
+  let size = 0;
+  const take = (chunk: Uint8Array): void => {
+    hash?.update(chunk);
+    size += chunk.length;
+  };
   if (!(typeof content === 'object' && 'copyFrom' in content)) {
-    await writeFile(tmp, content, 'utf8');
-    return;
+    if (measure === undefined) {
+      await writeFile(tmp, content, 'utf8');
+      return;
+    }
+    take(content as Uint8Array);
+    await writeFile(tmp, content, { flag: 'wx' });
+  } else {
+    const entry = content.copyFrom;
+    const { handle, info } = await openChecked(entry).catch((error: unknown) => {
+      throw write.unreadable?.() ?? error;
+    });
+    try {
+      // A small entry in one read (cheaper for thousands of them); a large one streamed. Either way the
+      // temporary file is kept only if the source did not change while it was read.
+      if (info.size <= STREAM_FROM) {
+        const bytes = await readOpened(entry, handle, info.size);
+        await assertUnchangedSinceOpen(entry, handle, info, bytes.length);
+        take(bytes);
+        await writeFile(tmp, bytes, { flag: 'wx' });
+      } else {
+        const out = createWriteStream(tmp, { flags: 'wx' });
+        await pipeline(
+          handle.createReadStream({ autoClose: false }),
+          async function* (chunks: AsyncIterable<Buffer>) {
+            for await (const chunk of chunks) {
+              take(chunk);
+              yield chunk;
+            }
+          },
+          out,
+        );
+        await assertUnchangedSinceOpen(entry, handle, info, out.bytesWritten);
+      }
+    } catch (error) {
+      if ((error as { syscall?: unknown }).syscall === 'read') throw write.unreadable?.() ?? changedInSource(entry.name);
+      throw error;
+    } finally {
+      await handle.close();
+    }
   }
-  const entry = content.copyFrom;
-  const { handle, info } = await openChecked(entry);
+  if (hash === null) return;
+  const found = { sha256: hash.digest('hex'), size };
+  // Chosen to replace an entry because it matched its name, and changed since: nothing is replaced.
+  if (measure!.mustMatch !== undefined && found.sha256 !== measure!.mustMatch) throw write.unreadable!();
+  measure!.seen(found);
+}
+
+/**
+ * Phase 1 for every write of a commit: the temporary files, in the order of `writes`. If one fails,
+ * those made are removed and nothing has been renamed.
+ */
+async function writeTemps(writes: readonly PendingWrite[], fsImpl: WriteProjectFsImpl, held: LockHeld | undefined): Promise<string[]> {
+  await fsImpl.preflighted?.();
+  for (const write of writes) await write.guard?.();
+  await dropLeftoverTemps(writes, held);
+  const tmpPaths: string[] = [];
   try {
-    // A small entry in one read (cheaper for thousands of them); a large one streamed. Either way the
-    // temporary file is kept only if the source did not change while it was read.
-    if (info.size <= STREAM_FROM) {
-      const bytes = await readOpened(entry, handle, info.size);
-      await assertUnchangedSinceOpen(entry, handle, info, bytes.length);
-      await writeFile(tmp, bytes, { flag: 'wx' });
-    } else {
-      const out = createWriteStream(tmp, { flags: 'wx' });
-      await pipeline(handle.createReadStream({ autoClose: false }), out);
-      await assertUnchangedSinceOpen(entry, handle, info, out.bytesWritten);
+    for (const write of writes) {
+      // A removal has no temporary; the gap keeps `writes` and `tmpPaths` aligned.
+      if (write.content === null) {
+        tmpPaths.push('');
+        continue;
+      }
+      await write.guard?.();
+      const tmp = `${write.dest}.tmp-${randomSuffix()}`;
+      tmpPaths.push(tmp); // before writing: a temporary file left half-written is removed too
+      await writeTemp(tmp, write);
     }
   } catch (error) {
-    if ((error as { syscall?: unknown }).syscall === 'read') throw changedInSource(entry.name);
+    await Promise.all(tmpPaths.filter((tmp) => tmp !== '').map((tmp) => unlink(tmp).catch(() => {})));
     throw error;
-  } finally {
-    await handle.close();
   }
+  return tmpPaths;
 }
 
 /** Kept entries larger than this are streamed into a copy rather than read in one go. */
@@ -1260,6 +1334,167 @@ export interface WriteProjectOptions {
    * an archive's `preserved`. A save in place passes none.
    */
   readonly kept?: KeptEntries;
+  /**
+   * Attachment entries added in the session, or removed by one of its saves (RM-04 § 14.2): entry name
+   * of § 2.2 → its bytes, or a checked file to stream them from. One is written only if `document`
+   * refers to it and what the save keeps or carries does not have it, or has it with bytes that do not
+   * match its name while these do.
+   */
+  readonly staged?: ReadonlyMap<string, Uint8Array | CheckedEntry>;
+  /**
+   * The document as last read from, or written to, this destination (§ 4.3): a save in place removes
+   * the entries it referred to and nothing refers to now. Without it, nothing is removed. A copy
+   * ignores it.
+   */
+  readonly baseline?: ProjectDocument | null;
+  /** § 4.3, the explicit clean-up: a save in place also removes the entries nothing refers to. */
+  readonly prune?: boolean;
+}
+
+/** What a save did with the attachments (RM-04 § 14.2): entry names, each list sorted. */
+export interface WriteReport {
+  /** In place, what this save added or replaced; in a copy, every entry of § 2.2 it wrote. */
+  readonly attachmentsWritten: readonly string[];
+  /** Removed by § 4.3; always empty in a copy. */
+  readonly attachmentsRemoved: readonly string[];
+  /** Named by a valid field and not in the result. */
+  readonly attachmentsNotIncluded: readonly string[];
+  /** Hashed or measured by this save and not what a field says (V3, V4). Written or kept as found. */
+  readonly attachmentsDamaged: readonly string[];
+}
+
+/** The hash and length of bytes a save read or wrote. */
+export interface Measured {
+  readonly sha256: string;
+  readonly size: number;
+}
+
+/** Whether `found` are the bytes `entry` is named after. */
+export const matchesName = (entry: string, found: Measured): boolean => entry.startsWith(`attachments/${found.sha256}`);
+
+/** The `WriteReport` of a save of `document` whose result holds the entries `has` says. */
+export function writeReport(
+  document: ProjectDocument,
+  written: Iterable<string>,
+  removed: Iterable<string>,
+  has: (entry: string) => boolean,
+  measured: ReadonlyMap<string, Measured>,
+): WriteReport {
+  const notIncluded = new Set<string>();
+  const damaged = new Set<string>();
+  for (const [entry, found] of measured) if (!matchesName(entry, found)) damaged.add(entry);
+  for (const object of document.catalog ?? []) {
+    const ref = attachmentOf(object);
+    if (ref === null) continue;
+    if (!has(ref.file)) notIncluded.add(ref.file);
+    else if ((measured.get(ref.file)?.size ?? ref.size) !== ref.size) damaged.add(ref.file);
+  }
+  return {
+    attachmentsWritten: [...written].sort(),
+    attachmentsRemoved: [...removed].sort(),
+    attachmentsNotIncluded: [...notIncluded].sort(),
+    attachmentsDamaged: [...damaged].sort(),
+  };
+}
+
+const NO_REPORT: WriteReport = { attachmentsWritten: [], attachmentsRemoved: [], attachmentsNotIncluded: [], attachmentsDamaged: [] };
+
+/** A staged file a save needs and cannot read (`LILA-ATTACHMENT`, `unreadable`), said by what uses it. */
+export function unreadableAttachment(document: ProjectDocument, entry: string): AttachmentError {
+  const users = (document.catalog ?? []).filter((object) => referredEntries([object])(entry));
+  const name = users.map((object) => attachmentOf(object)?.name).find((found) => found !== undefined);
+  return new AttachmentError({
+    reason: 'unreadable',
+    entry,
+    ...(name === undefined ? {} : { name }),
+    documents: users.map((object) => `${object.type}/${object.id}`),
+  });
+}
+
+/** The names of `staged` a save of `document` considers: entries of § 2.2 that it refers to. */
+export function stagedFor(document: ProjectDocument, staged: ReadonlyMap<string, unknown> | undefined): string[] {
+  if (staged === undefined || staged.size === 0) return [];
+  const referred = referredEntries(document.catalog ?? []);
+  return [...staged.keys()].filter((name) => isAttachmentEntry(name) && referred(name)).sort();
+}
+
+/** The hash of the checked file `entry`, streamed, or `null` when it cannot be read. */
+async function measureChecked(entry: CheckedEntry): Promise<Measured | null> {
+  try {
+    const { handle } = await openChecked(entry);
+    try {
+      const hash = createHash('sha256');
+      let size = 0;
+      for await (const chunk of handle.createReadStream({ autoClose: false }) as AsyncIterable<Buffer>) {
+        hash.update(chunk);
+        size += chunk.length;
+      }
+      return { sha256: hash.digest('hex'), size };
+    } finally {
+      await handle.close();
+    }
+  } catch {
+    return null;
+  }
+}
+
+const measureBytes = (bytes: Uint8Array): Measured => ({ sha256: createHash('sha256').update(bytes).digest('hex'), size: bytes.length });
+
+/** The hash of a staged source, or `null` when its file cannot be read. */
+const measureStaged = (source: Uint8Array | CheckedEntry): Promise<Measured | null> =>
+  source instanceof Uint8Array ? Promise.resolve(measureBytes(source)) : measureChecked(source);
+
+/** Whether a staged source can be opened, without reading it. */
+async function isReadable(source: Uint8Array | CheckedEntry): Promise<boolean> {
+  if (source instanceof Uint8Array) return true;
+  return openChecked(source).then(
+    ({ handle }) => handle.close().then(() => true),
+    () => false,
+  );
+}
+
+/** The hash of the regular file at `path` of a destination, or `null` when there is none. */
+async function measureDestination(name: string, path: string): Promise<Measured | null> {
+  let info;
+  try {
+    info = await lstat(path, { bigint: true });
+  } catch (error) {
+    if (isNotFound(error) || isNotDirectory(error)) return null;
+    throw error;
+  }
+  if (!info.isFile()) return null;
+  const found = await measureChecked({ name, path, dev: info.dev, ino: info.ino });
+  if (found === null) throw new ProjectIOError('E-CAMBIO-EXTERNO', `"${name}" no se pudo leer en el destino; no se escribió nada.`);
+  return found;
+}
+
+/** The write of the staged `source` over or into `name` under `dir`. */
+function stagedWrite(
+  dir: string,
+  document: ProjectDocument,
+  name: string,
+  source: Uint8Array | CheckedEntry,
+  measured: Map<string, Measured>,
+  mustMatch?: string,
+): PendingWrite {
+  return {
+    dest: join(dir, ...name.split('/')),
+    content: source instanceof Uint8Array ? source : { copyFrom: source },
+    guard: noSymlinks(dir, name),
+    measure: { seen: (found) => measured.set(name, found), mustMatch },
+    unreadable: () => unreadableAttachment(document, name),
+  };
+}
+
+/** A `guard` for `name` under `dir`: `E-SYMLINK` when it, or a folder on its way, is a symlink. */
+function noSymlinks(dir: string, name: string): () => Promise<void> {
+  return async () => {
+    let path = dir;
+    for (const segment of name.split('/')) {
+      path = join(path, segment);
+      await assertNotSymlink(path);
+    }
+  };
 }
 
 /**
@@ -1357,6 +1592,8 @@ async function checkKeptEntry(dir: string, name: string): Promise<CheckedEntry |
 }
 
 const O_NOFOLLOW = constants.O_NOFOLLOW ?? 0;
+/** A FIFO put where a file was checked would otherwise block the open until somebody writes to it. */
+const O_NONBLOCK = constants.O_NONBLOCK ?? 0;
 
 /** `E-CAMBIO-EXTERNO` for kept entry `name`, which changed in the source after it was checked. */
 function changedInSource(name: string): ProjectIOError {
@@ -1372,7 +1609,7 @@ function changedInSource(name: string): ProjectIOError {
 async function openChecked(entry: CheckedEntry): Promise<{ handle: FileHandle; info: BigIntStats }> {
   let handle: FileHandle;
   try {
-    handle = await open(entry.path, constants.O_RDONLY | O_NOFOLLOW);
+    handle = await open(entry.path, constants.O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
   } catch (error) {
     const code = (error as { code?: unknown }).code;
     if (code === 'ELOOP') {
@@ -1426,7 +1663,7 @@ async function assertUnchangedSinceOpen(entry: CheckedEntry, handle: FileHandle,
 }
 
 /** The bytes of the checked file `entry` (`openChecked`); a failed read is `E-CAMBIO-EXTERNO`. */
-async function readChecked(entry: CheckedEntry): Promise<Uint8Array> {
+export async function readChecked(entry: CheckedEntry): Promise<Uint8Array> {
   const { handle, info } = await openChecked(entry);
   try {
     const bytes = await readOpened(entry, handle, info.size);
@@ -1565,6 +1802,8 @@ interface CopyPlan {
   /** The folders the kept entries need, from the shallowest. */
   readonly folders: readonly string[];
   readonly objects: ReadonlyMap<string, Uint8Array>;
+  /** What the save reports about its attachments, once committed. */
+  readonly report: () => WriteReport;
 }
 
 /**
@@ -1574,7 +1813,7 @@ interface CopyPlan {
  * (`LILA-ENTRY-PATH`, `unholdable`) or that collide in one (`LILA-NAME-CLASH`), and the bytes of every kept entry, read from the source: one the
  * source no longer has refuses the copy. Nothing is written.
  */
-async function planCopy(dir: string, document: ProjectDocument, kept: KeptEntries): Promise<CopyPlan> {
+async function planCopy(dir: string, document: ProjectDocument, kept: KeptEntries, staged: WriteProjectOptions['staged']): Promise<CopyPlan> {
   const version = formatVersionOf(document);
   const excluded = excludedMeasurementEntry(document, (name) => kept.names.includes(name));
   if (excluded !== undefined) throw new ProjectIOError('E-DOCUMENTO', excludedMeasurements(excluded));
@@ -1583,6 +1822,9 @@ async function planCopy(dir: string, document: ProjectDocument, kept: KeptEntrie
   const written = new Set(names);
   const placed = placeKeptEntries(kept.names, kept, { version, slugs, survivor: survivorOf(document, kept) }, (name) => written.has(name));
   names.push(...placed.map(([target]) => target));
+  const added = stagedFor(document, staged);
+  const listed = new Set(names);
+  names.push(...added.filter((name) => !listed.has(name)));
   const nowhere = placed.find(([target]) => folderEntryPath(target) === '');
   if (nowhere !== undefined) {
     throw new ProjectFormatError('LILA-ENTRY-PATH', `the copy to a folder was not written: the entry ${JSON.stringify(nowhere[1])} names no file in a folder.`);
@@ -1602,21 +1844,252 @@ async function planCopy(dir: string, document: ProjectDocument, kept: KeptEntrie
       `the copy to a folder was not written: "${clash[0]}" and "${clash[1]}" would be the same file on many systems (they differ only in letter case or Unicode form). Rename or remove one of them in the source, then save again.`,
     );
   }
-  const writes: PendingWrite[] = [];
+  // Attachment entries go first (§ 14.2, "Commit order"): a crash leaves at most unreferenced ones.
+  const attachments: PendingWrite[] = [];
+  const others: PendingWrite[] = [];
   const folders = new Set<string>();
+  const folderOf = (segments: readonly string[]): void => {
+    for (let i = 1; i < segments.length; i++) folders.add(join(dir, ...segments.slice(0, i)));
+  };
+  const referred = referredEntries(document.catalog ?? []);
+  const measured = new Map<string, Measured>();
+  const wrote: string[] = [];
+  const stayed: string[] = [];
+  const considered = new Set(added);
+  const carried = async (source: string): Promise<PendingWrite['content']> => {
+    if (kept.copyFrom === undefined) return kept.source(source);
+    const from = await kept.copyFrom(source);
+    return from === null ? null : { copyFrom: from };
+  };
+  const carriedFrom = new Map<string, string>();
   for (const [target, source] of placed) {
-    const from = kept.copyFrom === undefined ? undefined : await kept.copyFrom(source);
-    const content = from === undefined ? await kept.source(source) : from === null ? null : { copyFrom: from };
+    if (considered.has(target)) {
+      carriedFrom.set(target, source);
+      continue;
+    }
+    const content = await carried(source);
     if (content === null) {
       throw new ProjectIOError('E-CAMBIO-EXTERNO', `"${source}" ya no está en el origen de la copia; no se escribió nada.`);
     }
     // Written where the folder path lands (`maps//x.json` at `maps/x.json`); the clash check above
     // compared those paths.
     const segments = folderEntryPath(target).split('/');
-    for (let i = 1; i < segments.length; i++) folders.add(join(dir, ...segments.slice(0, i)));
-    writes.push({ dest: join(dir, ...segments), content });
+    folderOf(segments);
+    const write: PendingWrite = { dest: join(dir, ...segments), content };
+    if (segments[0] !== 'attachments') {
+      others.push(write);
+      continue;
+    }
+    const entry = segments.join('/');
+    if (!isAttachmentEntry(entry)) {
+      attachments.push({ ...write, guard: noSymlinks(dir, entry) });
+      continue;
+    }
+    wrote.push(entry);
+    // Hash-verified on the way (§ 9.1): a mismatch is copied as found and reported.
+    const seen = (found: Measured): void => void measured.set(entry, found);
+    attachments.push({ ...write, guard: noSymlinks(dir, entry), ...(referred(entry) ? { measure: { seen } } : {}) });
   }
-  return { names, writes, folders: [...folders].sort((a, b) => a.length - b.length), objects: kept.objects };
+  // The staged ones: what the copy carries if it matches its name, else the staged bytes if they do,
+  // else a right file the destination already has, else what is carried as found, else the staged
+  // bytes as found.
+  for (const name of added) {
+    const source = staged!.get(name)!;
+    const from = carriedFrom.get(name);
+    const content = from === undefined ? null : await carried(from);
+    const dest = join(dir, ...name.split('/'));
+    folderOf(name.split('/'));
+    const carry = (): void => {
+      wrote.push(name);
+      const seen = (found: Measured): void => void measured.set(name, found);
+      attachments.push({ dest, content, guard: noSymlinks(dir, name), measure: { seen } });
+    };
+    const stage = (mustMatch?: string): void => {
+      wrote.push(name);
+      attachments.push(stagedWrite(dir, document, name, source, measured, mustMatch));
+    };
+    if (content !== null) {
+      const found = typeof content === 'object' && 'copyFrom' in content ? await measureChecked(content.copyFrom) : measureBytes(content as Uint8Array);
+      if (found !== null && matchesName(name, found)) {
+        carry();
+        continue;
+      }
+    }
+    await noSymlinks(dir, name)();
+    const there = await measureDestination(name, dest);
+    if (content === null && there === null) {
+      if (!(await isReadable(source))) throw unreadableAttachment(document, name);
+      stage();
+      continue;
+    }
+    const found = await measureStaged(source);
+    if (found !== null && matchesName(name, found)) stage(found.sha256);
+    else if (there !== null && matchesName(name, there)) {
+      stayed.push(name);
+      measured.set(name, there);
+    } else if (found === null) throw unreadableAttachment(document, name);
+    else if (content !== null) carry();
+    else stage();
+  }
+  const report = (): WriteReport => {
+    const has = new Set([...wrote, ...stayed]);
+    return writeReport(document, wrote, [], (entry) => has.has(entry), measured);
+  };
+  return {
+    names,
+    writes: [...attachments, ...others],
+    folders: [...folders].sort((a, b) => a.length - b.length),
+    objects: kept.objects,
+    report,
+  };
+}
+
+/** What a save in place does with the attachment entries. */
+interface AttachmentPlan {
+  /** New and replaced entries: before every other write. */
+  readonly writes: readonly PendingWrite[];
+  /** The entries § 4.3 may remove: after every other write, each decided again inside the commit. */
+  readonly removals: readonly PendingWrite[];
+  readonly report: () => WriteReport;
+}
+
+/**
+ * Every `catalog/**\/*.json` of `dir`, loaded or not, as it is now (§ 4.3, condition 3). Whatever
+ * cannot be vouched for has no text, so that nothing is removed: a symlink, a folder or file that
+ * cannot be read, something that is not a regular file.
+ */
+async function freshCatalog(dir: string): Promise<UnloadedCatalogFile[]> {
+  let top;
+  try {
+    top = await lstat(join(dir, CATALOG_DIR));
+  } catch (error) {
+    return isNotFound(error) ? [] : [{ file: CATALOG_DIR, text: null }];
+  }
+  if (!top.isDirectory()) return [{ file: CATALOG_DIR, text: null }];
+  const files: UnloadedCatalogFile[] = [];
+  const folders: string[] = [CATALOG_DIR];
+  for (let rel = folders.pop(); rel !== undefined; rel = folders.pop()) {
+    let list: Dirent[];
+    try {
+      list = await readdir(join(dir, ...rel.split('/')), { withFileTypes: true });
+    } catch {
+      files.push({ file: rel, text: null });
+      continue;
+    }
+    for (const entry of list) {
+      const file = `${rel}/${entry.name}`;
+      if (entry.isDirectory()) folders.push(file);
+      else if (entry.isSymbolicLink()) files.push({ file, text: null });
+      else if (file.toLowerCase().endsWith(JSON_SUFFIX)) {
+        const text = entry.isFile() ? await readFile(join(dir, ...file.split('/'))).then(catalogTextOf, () => null) : null;
+        files.push({ file, text });
+      }
+    }
+  }
+  return files;
+}
+
+/**
+ * The plan of a save in place for the attachments (RM-04 § 4.3, § 14.2). `attachments/` is listed
+ * once, by name; only the entries of `staged` are read, and `catalog/` only when something may be
+ * removed, inside the commit.
+ */
+async function planAttachments(dir: string, document: ProjectDocument, options: WriteProjectOptions): Promise<AttachmentPlan> {
+  const { staged, prune = false } = options;
+  const baseline = options.baseline ?? null;
+  const added = stagedFor(document, staged);
+  const removing = baseline !== null || prune;
+  const referring = (document.catalog ?? []).some((object) => attachmentOf(object) !== null);
+  const writes: PendingWrite[] = [];
+  const removals: PendingWrite[] = [];
+  const measured = new Map<string, Measured>();
+  const written: string[] = [];
+  const removed: string[] = [];
+  const files = new Set<string>();
+  const links = new Set<string>();
+  const folder = join(dir, 'attachments');
+  const linked = await isSymlink(folder);
+  const refuseLink = (name: string): ProjectIOError =>
+    new ProjectIOError('E-SYMLINK', `"${name}" es un symlink; no se escribe ni se borra a través de él.`);
+  if (!linked && (added.length > 0 || referring || removing)) {
+    try {
+      for (const entry of await listDir(folder)) {
+        const name = `attachments/${entry.name}`;
+        if (entry.isFile()) files.add(name);
+        else if (entry.isSymbolicLink()) links.add(name);
+      }
+    } catch (error) {
+      if (added.length > 0 || removing) throw error; // otherwise only the report needs it
+    }
+  }
+
+  for (const name of added) {
+    if (linked) throw refuseLink('attachments');
+    if (links.has(name)) throw refuseLink(name);
+    const source = staged!.get(name)!;
+    const there = await measureDestination(name, join(dir, ...name.split('/')));
+    let mustMatch: string | undefined;
+    if (there === null) {
+      if (!(await isReadable(source))) throw unreadableAttachment(document, name);
+    } else {
+      // Right already: the staged file is not even read.
+      if (matchesName(name, there)) {
+        measured.set(name, there);
+        continue;
+      }
+      // Not listed under this name: another spelling on a case-insensitive disk, somebody else's file.
+      if (!files.has(name)) {
+        throw new ProjectFormatError(
+          'LILA-NAME-CLASH',
+          `the save was not written: "${name}" and a file of "attachments/" that differs only in letter case would be the same file. Rename or remove it, then save again.`,
+        );
+      }
+      const found = await measureStaged(source);
+      if (found === null) throw unreadableAttachment(document, name);
+      if (!matchesName(name, found)) {
+        measured.set(name, there); // damaged either way: what is there stays
+        continue;
+      }
+      mustMatch = found.sha256;
+    }
+    writes.push(stagedWrite(dir, document, name, source, measured, mustMatch));
+    written.push(name);
+  }
+
+  if (removing) {
+    const listed = [...files, ...links].map((file) => ({ file, size: 0 }));
+    const decide = (unloaded: readonly UnloadedCatalogFile[]): ReadonlySet<string> =>
+      new Set([
+        ...(baseline === null ? [] : settleAttachments(baseline, document, listed, unloaded).remove),
+        ...(prune ? pruneAttachments(document, listed, unloaded).remove : []),
+      ]);
+    if (linked) {
+      // What is behind the link is not listed: refused when the save could have something to remove there.
+      const before = (baseline?.catalog ?? []).flatMap((object) => attachmentOf(object) ?? []).map(({ file }) => ({ file, size: 0 }));
+      if (prune || settleAttachments(baseline, document, before, []).remove.length > 0) throw refuseLink('attachments');
+    }
+    let fresh: Promise<ReadonlySet<string>> | undefined;
+    for (const name of decide([])) {
+      if (links.has(name)) throw refuseLink(name);
+      removals.push({
+        dest: join(dir, ...name.split('/')),
+        content: null,
+        guard: noSymlinks(dir, name),
+        // Condition 3: `catalog/` as it is once every other write of this commit is in place.
+        stays: async () => {
+          if (!(await (fresh ??= freshCatalog(dir).then(decide))).has(name)) return true;
+          removed.push(name);
+          return false;
+        },
+      });
+    }
+  }
+  const report = (): WriteReport => {
+    const gone = new Set(removed);
+    const has = new Set([...files, ...written, ...measured.keys()]);
+    return writeReport(document, written, removed, (entry) => has.has(entry) && !gone.has(entry), measured);
+  };
+  return { writes, removals, report };
 }
 
 /**
@@ -1966,6 +2439,8 @@ export interface WriteProjectFsImpl {
   readonly rename?: (oldPath: string, newPath: string) => Promise<void>;
   /** The hard link a commit keeps the previous file with; one that throws stands for a disk without them. */
   readonly link?: (existingPath: string, newPath: string) => Promise<void>;
+  /** Runs once every destination has passed the preflight, before anything is written. */
+  readonly preflighted?: () => Promise<void>;
 }
 
 /** Estado de un destino durante la fase de commit — lo que hace falta para deshacerlo si algo después falla. */
@@ -1982,6 +2457,7 @@ interface CommitStep {
   movedToPrev: boolean;
   /** `true` una vez `rename(tmp, dest)` completó con éxito: el contenido nuevo ya está en `dest`. */
   tmpMoved: boolean;
+  readonly guard: PendingWrite['guard'];
 }
 
 /**
@@ -2021,6 +2497,9 @@ async function keepCopy(dest: string, prev: string, doLink: NonNullable<WritePro
 
 /** Deshace un único `CommitStep` en el estado en el que haya quedado. `true` si el deshacer funcionó. */
 async function undoCommitStep(step: CommitStep, doRename: NonNullable<WriteProjectFsImpl['rename']>): Promise<boolean> {
+  // A folder on the way became a symlink: nothing is touched through it. A file that was new takes
+  // nothing of the previous project with it.
+  if ((step.tmpMoved || step.movedToPrev) && (await step.guard?.().then(() => false, () => true)) === true) return step.prevPath === null;
   try {
     if (step.tmpMoved && step.prevPath === null) {
       await unlink(step.dest); // it did not exist before
@@ -2095,10 +2574,13 @@ async function commitWithRollback(
 
   try {
     for (let i = 0; i < writes.length; i++) {
+      const { guard, stays } = writes[i]!;
+      if (stays !== undefined && (await stays())) continue;
       await assertHeld();
       const dest = writes[i]!.dest;
       const tmp = tmpPaths[i]!;
       const removal = writes[i]!.content === null;
+      await guard?.();
       const existedBefore = await pathExists(dest);
       const prevPath = existedBefore ? `${dest}.prev-${randomSuffix()}` : null;
       // A name the disk takes for an existing file's but spells otherwise (case, `ß`/`SS`): renaming
@@ -2110,15 +2592,18 @@ async function commitWithRollback(
         if (names === undefined) listed.set(folder, (names = new Set(await readdir(folder))));
         moved = !names.has(basename(dest));
       }
-      const step: CommitStep = { dest, moved, prevPath, movedToPrev: false, tmpMoved: false };
+      const step: CommitStep = { dest, moved, prevPath, movedToPrev: false, tmpMoved: false, guard };
       steps.push(step); // ya en el journal ANTES de intentar nada: si algo de abajo lanza, el rollback lo ve.
 
       if (prevPath !== null) {
+        // The instant between this check and the rename stays open: Node has no `renameat` to close it.
+        await guard?.();
         await (moved ? doRename(dest, prevPath) : keepCopy(dest, prevPath, fsImpl.link ?? link));
         step.movedToPrev = true;
       }
       // Retirada (#498): apartarlo a `.prev-*` ya es quitarlo, y el éxito borra el `.prev-*`.
       if (removal) continue;
+      await guard?.(); // the same window as above
       await doRename(tmp, dest);
       step.tmpMoved = true;
     }
@@ -2192,7 +2677,7 @@ export async function writeProjectFolder(
   document: ProjectDocument,
   options: WriteProjectOptions = {},
   fsImpl: WriteProjectFsImpl = {},
-): Promise<void> {
+): Promise<WriteReport> {
   // #1031: every writer of a project folder holds `lila-project.json.lock`, whether or not the folder
   // has a manifest yet, from its checks to the end of its commit. A process folder of a repository
   // locks the repository. A folder that is missing or cannot be written takes no lock: the writer
@@ -2200,9 +2685,9 @@ export async function writeProjectFolder(
   const root = (await isRepositoryProcessFolder(dir)) ? dirname(dirname(dir)) : dir;
   const lockable =
     (await stat(root).then((info) => info.isDirectory(), () => false)) && (await access(root, constants.W_OK).then(() => true, () => false));
-  const write = (held?: LockHeld): Promise<void> => writeFolder(dir, document, options, fsImpl, held);
+  const write = (held?: LockHeld): Promise<WriteReport> => writeFolder(dir, document, options, fsImpl, held);
   try {
-    await (lockable ? withLilaLock(join(root, MANIFEST_FILE), write) : write());
+    return await (lockable ? withLilaLock(join(root, MANIFEST_FILE), write) : write());
   } catch (error) {
     // Only a copy: a save in place keeps the system's error.
     throw options.kept === undefined ? error : asPathTooLong(dir, error);
@@ -2215,15 +2700,14 @@ async function writeFolder(
   options: WriteProjectOptions,
   fsImpl: WriteProjectFsImpl,
   held: LockHeld | undefined,
-): Promise<void> {
+): Promise<WriteReport> {
   const modelFile = options.modelFile ?? MODEL_FILE;
   // A copy (RM-04 § 9.1): placed, checked for clashing names and read before the disk is touched.
-  const copy = options.kept === undefined ? null : await planCopy(dir, document, options.kept);
+  const copy = options.kept === undefined ? null : await planCopy(dir, document, options.kept, options.staged);
   await assertNotMiscasedInProject(dir, modelFile);
   // A repository (version 2) or a version 3 document, even with one process (RM-01 § 1.3).
   if (formatVersionOf(document) !== 1) {
-    await writeRepositoryFolder(dir, document, options, fsImpl, copy, held);
-    return;
+    return writeRepositoryFolder(dir, document, options, fsImpl, copy, held);
   }
   if (options.saveAs === true) {
     // «Guardar como» crea un proyecto COMPLETO en la carpeta elegida, y un proyecto solo se reabre
@@ -2317,43 +2801,32 @@ async function writeFolder(
   await assertNoExternalChanges([...trackedWrites, ...removals], options.overwrite === true);
   await assertNothingAppeared(dir, trackedWrites, options.overwrite === true);
 
+  // A loose diagram is saved alone: it has no attachments.
+  const attachments = copy === null && !diagramOnly ? await planAttachments(dir, document, options) : null;
   // A copy (RM-04 § 14, "Folder commit order"): the kept entries first, then the process files, then
   // the removals that replace the destination whole, then the manifest, then the process files the
   // copy does not have (so a crash before the manifest leaves the old one with every file it names).
   const writes: PendingWrite[] =
     copy === null
-      ? [...trackedWrites, ...runWrites]
+      ? [...(attachments?.writes ?? []), ...trackedWrites, ...runWrites, ...(attachments?.removals ?? [])]
       : [...copy.writes, ...trackedWrites.filter((w) => w !== manifestWrite), ...runWrites, ...early, manifestWrite, ...late];
-  const creatable = new Set([runsDir, ...(copy?.folders ?? [])]);
-  for (const folder of copy?.folders ?? []) await assertDirUsable(folder);
+  const folders = [...(copy?.folders ?? []), ...((attachments?.writes.length ?? 0) > 0 ? [join(dir, 'attachments')] : [])];
+  const creatable = new Set([runsDir, ...folders]);
+  for (const folder of folders) await assertDirUsable(folder);
 
   // Preflight final: vuelve a validar TODOS los destinos (modelo, manifiesto, escenarios y
   // corridas incluidos) justo antes de tocar disco, para que ningún camino nuevo que se añada aquí
   // pueda olvidarse de la comprobación. Nada se ha escrito todavía en este punto.
   for (const { dest, content } of writes) {
-    if (content !== null) await assertValidDestination(dest, copy === null ? runsDir : creatable);
+    if (content !== null) await assertValidDestination(dest, creatable);
   }
 
   // A refused write removes the folders it created (still empty), so a copy leaves nothing behind.
-  const created = await makeFolders([...(runWrites.length > 0 ? [runsDir] : []), ...(copy?.folders ?? [])]);
+  const created = await makeFolders([...(runWrites.length > 0 ? [runsDir] : []), ...folders]);
   try {
-
     // Fase 1: todos los temporales. Si alguno falla, se borran los ya creados y no se renombra
     // nada — los destinos anteriores (si existían) quedan exactamente como estaban.
-    await dropLeftoverTemps(writes, held);
-    const tmpPaths: string[] = [];
-    try {
-      for (const { dest, content } of writes) {
-        // Una retirada no tiene temporal; el hueco mantiene alineados `writes` y `tmpPaths`.
-        if (content === null) { tmpPaths.push(''); continue; }
-        const tmp = `${dest}.tmp-${randomSuffix()}`;
-        tmpPaths.push(tmp); // before writing: a temporary file left half-written is removed too
-        await writeTemp(tmp, content);
-      }
-    } catch (error) {
-      await Promise.all(tmpPaths.filter((tmp) => tmp !== '').map((tmp) => unlink(tmp).catch(() => {})));
-      throw error;
-    }
+    const tmpPaths = await writeTemps(writes, fsImpl, held);
 
     // Fase 2: commit secuencial con rollback (ver `commitWithRollback`) — ya no es un `Promise.all`
     // de renames independientes: un fallo a mitad de camino deshace lo ya hecho en vez de dejar el
@@ -2368,6 +2841,7 @@ async function writeFolder(
   // que acabamos de escribir" ya cuenta como "lo último que vimos" (solo para los archivos
   // rastreados; ver `assertNoExternalChanges`).
   await rememberWritten([...(copy?.writes ?? []), ...trackedWrites, ...removals].map(({ dest }) => dest), held);
+  return copy?.report() ?? attachments?.report() ?? NO_REPORT;
 }
 
 /** Records what a commit wrote, still under its lock; if the lock was lost meanwhile, `forgetSnapshots`. */
@@ -2441,7 +2915,7 @@ async function writeRepositoryFolder(
   fsImpl: WriteProjectFsImpl,
   copy: CopyPlan | null,
   held: LockHeld | undefined,
-): Promise<void> {
+): Promise<WriteReport> {
   if ((options.modelFile ?? MODEL_FILE) !== MODEL_FILE || options.diagramOnly === true) {
     throw new ProjectIOError(
       'E-DESTINO-INVALIDO',
@@ -2582,8 +3056,14 @@ async function writeRepositoryFolder(
   // A copy (RM-04 § 14, "Folder commit order"): the kept entries first; the files the copy does not
   // write are removed (the destination is replaced whole), the catalog and reserved ones before the
   // manifest, the process files after it, with the retirements.
+  const attachments = copy === null ? await planAttachments(dir, document, options) : null;
+  if ((attachments?.writes.length ?? 0) > 0) {
+    await assertDirUsable(join(dir, 'attachments'));
+    creatable.add(join(dir, 'attachments'));
+  }
   const writes: PendingWrite[] = [
     ...(copy?.writes ?? []),
+    ...(attachments?.writes ?? []),
     ...trackedWrites,
     ...runWrites,
     ...catalog.writes,
@@ -2592,25 +3072,14 @@ async function writeRepositoryFolder(
     ...late,
     ...removals,
     ...catalog.removals,
+    ...(attachments?.removals ?? []),
   ];
   for (const { dest, content } of writes) {
     if (content !== null) await assertValidDestination(dest, creatable);
   }
   const created = await makeFolders(creatable);
   try {
-    await dropLeftoverTemps(writes, held);
-    const tmpPaths: string[] = [];
-    try {
-      for (const { dest, content } of writes) {
-        if (content === null) { tmpPaths.push(''); continue; }
-        const tmp = `${dest}.tmp-${randomSuffix()}`;
-        tmpPaths.push(tmp); // before writing: a temporary file left half-written is removed too
-        await writeTemp(tmp, content);
-      }
-    } catch (error) {
-      await Promise.all(tmpPaths.filter((tmp) => tmp !== '').map((tmp) => unlink(tmp).catch(() => {})));
-      throw error;
-    }
+    const tmpPaths = await writeTemps(writes, fsImpl, held);
     await commitWithRollback(dir, writes, tmpPaths, fsImpl, held);
   } catch (error) {
     await removeFolders(created);
@@ -2622,6 +3091,7 @@ async function writeRepositoryFolder(
   const written = [...(copy?.writes ?? []), ...trackedWrites, ...catalog.writes, manifestWrite, ...removals, ...catalog.removals, ...replaced];
   await rememberWritten([...written.map(({ dest }) => dest), ...catalog.kept], held);
   for (const { dest } of [...catalog.removals, ...replaced]) catalogObjectFiles.delete(dest);
+  return copy?.report() ?? attachments?.report() ?? NO_REPORT;
 }
 
 /**
@@ -2843,7 +3313,7 @@ export async function commitProjectFiles(
     for (const { dest, content } of writes) {
       const tmp = `${dest}.tmp-${randomSuffix()}`;
       tmpPaths.push(tmp);
-      await writeTemp(tmp, content);
+      await writeTemp(tmp, { dest, content });
     }
   } catch (error) {
     await Promise.all(tmpPaths.map((tmp) => unlink(tmp).catch(() => {})));
