@@ -539,7 +539,7 @@ describe("decodeLilaArchive(…, { attachments: 'skip' }) (§ 5.1)", () => {
       expect(code({ attachments: 'skip' })).toBe(code());
     };
     refused(record + 24, 21); // the uncompressed size of a stored entry
-    refused(record + 20, 0x7fffffff); // data that runs into the directory
+    refused(record + 20, 0x00ffffff); // data that runs into the next entry
     refused(record + 42, 1); // no local header there
     refused(record + 8, 0x00630000); // an unknown compression method
     refused(source.length - 10, 7); // the size of the directory
