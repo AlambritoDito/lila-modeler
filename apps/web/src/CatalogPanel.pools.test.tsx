@@ -140,6 +140,10 @@ describe('catalog panel: simulation resource pools of a role (#792)', () => {
     const antes = enlaces(AUDITOR);
     await pulsar(boton(bloque(d), P2.anadir));
     expect(boton(bloque(d), P2.anadir).disabled).toBe(true);
+    expect(document.activeElement).toBe(selector(d, P2.proceso(2)));
+    await pulsar(control(bloque(d), P2.quitar(2)));
+    expect(document.activeElement).toBe(boton(bloque(d), P2.anadir));
+    await pulsar(boton(bloque(d), P2.anadir));
     await elegirTipo(d, CHECK_IN, P2.proceso(2));
     expect(enlaces(AUDITOR)).toEqual(antes);
     const pool = selector(d, P2.pool(2));

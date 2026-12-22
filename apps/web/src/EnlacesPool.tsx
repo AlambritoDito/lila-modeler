@@ -15,6 +15,7 @@ import {
   type ProjectDocument,
 } from '@lila-modeler/engine/project';
 import { useId, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 
 import { useStrings } from './i18n';
 
@@ -100,7 +101,8 @@ export function EnlacesPool({ documento, role, onCambiar }: Props): React.JSX.El
 
   function quitar(i: number): void {
     if (i < links.length) void escribir(links.filter((_, j) => j !== i));
-    else setBorrador(null);
+    // At once: «Add link» is disabled while the row is there, and could not take the focus.
+    else flushSync(() => setBorrador(null));
     anadir.current?.focus();
   }
 
@@ -133,6 +135,8 @@ export function EnlacesPool({ documento, role, onCambiar }: Props): React.JSX.El
               <div className="catalogo-pool" key={i}>
                 <div className="catalogo-atributo">
                   <select
+                    // A row just added takes the focus: «Add link» disables itself.
+                    autoFocus={!guardado}
                     aria-label={P.proceso(i + 1)}
                     aria-describedby={marca !== null ? nota : undefined}
                     value={link.process}
