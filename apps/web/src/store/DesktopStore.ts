@@ -441,6 +441,9 @@ function traducirOcupada(error: unknown, dir: string): never {
   if (error instanceof Error && error.message.includes('E-ARCHIVO-OCUPADO')) {
     throw new Error(strings().almacen.errorArchivoOcupado(dir));
   }
+  if (error instanceof Error && error.message.includes('E-GUARDADO-CORTADO')) {
+    throw new Error(strings().almacen.errorGuardadoCortado(dir));
+  }
   // `E-CAMBIO-EXTERNO`: something else (an agent, #539) wrote the project after Lila last read it,
   // and the user chose «Keep mine». Main's detail lists the changed files' names in Spanish.
   if (error instanceof Error && error.message.includes('E-CAMBIO-EXTERNO')) {

@@ -14,7 +14,9 @@
  * is unavailable, corrupt or full, the store keeps working in memory and only warns on the
  * console.
  */
+import type { ImportedBpmn } from '../../../desktop/src/bridge.js';
 import type { RunResult } from '@lila-modeler/engine';
+import { decodeBpmnBytes, type DecodedBpmn } from '@lila-modeler/engine/bpmn';
 import type { Scenario } from '@lila-modeler/engine/schema';
 import { strings } from '../i18n';
 import type { Faltantes } from '../project';
@@ -228,6 +230,12 @@ async function puedeEscribir(handle: ManejadorArchivo): Promise<boolean> {
   }
 }
 
+/** A chosen `.bpmn` as text (#726), without the byte-order mark, as `file.text()` gave it. */
+async function leerBpmn(file: File): Promise<DecodedBpmn> {
+  const { xml, encoding } = decodeBpmnBytes(new Uint8Array(await file.arrayBuffer()));
+  return { xml: xml.replace(/^\uFEFF/, ''), ...(encoding === undefined ? {} : { encoding }) };
+}
+
 /** Reads a chosen `.lila` (ZIP) or `.lila.json`; the name decides which (see `openProject`). */
 async function leerProyecto(file: File): Promise<ProjectDocument> {
   if (file.name.toLowerCase().endsWith(LILA_EXT)) {
@@ -350,9 +358,9 @@ export class BrowserStore implements ProjectSessionStore {
   }
 
   /** #591: the file's text and name; nothing is kept or downloaded until the user saves. */
-  async importBpmn(): Promise<{ xml: string; name: string } | null> {
+  async importBpmn(): Promise<ImportedBpmn | null> {
     const archivo = await elegirArchivo();
-    return archivo === null ? null : { xml: await archivo.text(), name: archivo.name };
+    return archivo === null ? null : { ...(await leerBpmn(archivo)), name: archivo.name };
   }
 
   /**
@@ -596,7 +604,7 @@ export class BrowserStore implements ProjectSessionStore {
     if (cargado !== undefined) return cargado;
     const archivo = await elegirArchivo();
     if (archivo === null) return null;
-    const datos: ProcessData = { xml: await archivo.text(), name: archivo.name };
+    const datos: ProcessData = { xml: (await leerBpmn(archivo)).xml, name: archivo.name };
     this.procesos.set(id, datos);
     this.guardar();
     return datos;

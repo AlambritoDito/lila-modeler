@@ -9,7 +9,8 @@
  * sheets (#823): `export_catalog_sheet` and `import_catalog_sheet`, and the read-only risk views (#777):
  * `get_risk_heatmap`, `get_risk_control_matrix` and `get_process_risks`, and the read-only insights
  * (#927): `get_process_card`, `get_object_card` and `get_repository_summary`, and the KPIs (#965):
- * `get_kpi_status`, `list_kpi_measurements`, `record_kpi_measurements` and `delete_kpi_measurements`.
+ * `get_kpi_status`, `list_kpi_measurements`, `record_kpi_measurements` and `delete_kpi_measurements`,
+ * and their sheet (#966): `export_kpi_sheet` and `import_kpi_sheet`.
  * Thin layers over
  * `@lila-modeler/engine/project-fs`, like `lila process annotate|raci` and
  * `lila scenario import|template`; registered by `createServer` (`server.ts`).
@@ -41,6 +42,8 @@ import {
   writeExportFile,
   adoptLilaReference,
   deleteLilaKpiMeasurements,
+  exportLilaKpiSheet,
+  importLilaKpiSheet,
   lilaKpiMeasurements,
   lilaKpiStatus,
   recordLilaKpiMeasurements,
@@ -455,6 +458,70 @@ export function registerAgentTools(
         return textResult(await deleteLilaKpiMeasurements({ file: project, kpi, keys, dryRun, persons, locale: localeOf(locale) }));
       } catch (error) {
         return failure('delete_kpi_measurements', error);
+      }
+    },
+  );
+
+  server.registerTool(
+    'export_kpi_sheet',
+    {
+      title: 'Export KPI sheet',
+      description:
+        'Writes every KPI measurement of a .lila as one sheet, `kpi-observation` (.xlsx, or the same table ' +
+        'as .csv), with blank rows to fill in where there is no measurement yet. Hand it to a person, then ' +
+        '`import_kpi_sheet`. Never overwrites an existing file unless `overwrite`, and never the .lila ' +
+        'itself. Returns `{ file, project, format, rows, report, unreadable, leftOut }`: `report` has ' +
+        '`lossy` cells and `tooLong` cells (their rows are left out), `leftOut` the KPIs that have no row ' +
+        'because their measurement file could not be read, with why. The sheet holds names, ids and `origin` as ' +
+        'stored. Like `lila kpi export`.',
+      inputSchema: z.strictObject({
+        project: projectSchema,
+        format: z.enum(['xlsx', 'csv']).describe('xlsx: a workbook; csv: the same table as CSV.'),
+        saveTo: z.string().describe('Path of the .xlsx or .csv to write.'),
+        overwrite: z.boolean().optional().describe('Replace an existing file. Default false.'),
+        persons: personsSchema,
+        locale: localeSchema,
+      }),
+    },
+    async ({ project, format, saveTo, overwrite, persons, locale }): Promise<CallToolResult> => {
+      const language = localeOf(locale);
+      try {
+        const { data, file: source, ...sheet } = await exportLilaKpiSheet({ file: project, format, persons, locale: language });
+        const file = writeExportFile(saveTo, data, { overwrite, source, locale: language });
+        return textResult({ file, project: source, ...sheet });
+      } catch (error) {
+        return failure('export_kpi_sheet', error);
+      }
+    },
+  );
+
+  server.registerTool(
+    'import_kpi_sheet',
+    {
+      title: 'Import KPI sheet',
+      description:
+        'Applies a KPI measurement sheet (.xlsx or .csv, as `export_kpi_sheet` writes it) to a .lila. Call ' +
+        'it with `dryRun: true` first and show the result: `counts`, `added`, `replaced` (each with every ' +
+        'stored value it discards), `refused` (each with `row`, `column`, `reason`, `message`), ' +
+        '`ignoredColumns` and `warnings`. Without `replace` a row with another value than the stored one is ' +
+        'refused (`exists`). Without `dryRun` the accepted rows are written as one change, atomically; ' +
+        'refused rows do not stop the others (read `refused`). Nothing is written when nothing changes. ' +
+        '`origin` reaches your model provider. Like `lila kpi import`.',
+      inputSchema: z.strictObject({
+        project: projectSchema,
+        sheet: z.string().describe('Path to the .xlsx or .csv, relative to the cwd of the server process.'),
+        replace: z.boolean().optional().describe('Replace stored values that differ, for the whole import. Default false.'),
+        dryRun: dryRunSchema,
+        persons: personsSchema,
+        locale: localeSchema,
+      }),
+      annotations: { destructiveHint: true },
+    },
+    async ({ project, sheet, replace, dryRun, persons, locale }): Promise<CallToolResult> => {
+      try {
+        return textResult(await importLilaKpiSheet({ file: project, sheet, replace, dryRun, persons, locale: localeOf(locale) }));
+      } catch (error) {
+        return failure('import_kpi_sheet', error);
       }
     },
   );

@@ -904,12 +904,30 @@ personas se omiten salvo con `persons`. Todas admiten `locale`.
   (`E-MEDICION`, `exists`) salvo con `replace`.
 - **`delete_kpi_measurements({ project, kpi, measurements, dryRun?, persons?, locale? })`** — cada
   fila nombra `{ date, process?, element? }`; una que no existe se rechaza (`not-found`).
+- **`export_kpi_sheet({ project, format, saveTo, overwrite?, persons?, locale? })`** escribe todas
+  las mediciones como una hoja, `kpi-observation` ([KPI_MEASUREMENTS.md](KPI_MEASUREMENTS.md) § 8),
+  en `.xlsx` o `.csv`, con filas en blanco para rellenar. No sobrescribe un archivo salvo con
+  `overwrite`, y nunca el `.lila`. Devuelve `{ file, project, format, rows, report, unreadable,
+  leftOut }`: `report` tiene las celdas `lossy` y `tooLong`, y `leftOut` los KPI sin ninguna fila
+  porque su archivo de mediciones no se pudo leer, con el motivo. La hoja lleva nombres, ids y `origin` tal como están guardados.
+- **`import_kpi_sheet({ project, sheet, replace?, dryRun?, persons?, locale? })`** escribe las filas
+  aceptadas de una hoja así como un solo cambio. Llámala primero con `dryRun: true`. Devuelve
+  `{ file, sheet, format, replace, dryRun, changed, written, counts, added, replaced, refused,
+  ignoredColumns, warnings }`: `counts` tiene `added`, `replaced`, `unchanged`, `refused` y
+  `discarded`; cada elemento de `replaced` lleva el valor nuevo y, en `discarded`, todos los
+  guardados que reemplaza; cada elemento de `refused` lleva `row`, `column` (ausente en un `limit`), `reason` y `message` (un texto `exists` cita como
+  mucho cinco valores guardados y cuenta el resto). Un
+  valor distinto se rechaza (`exists`) salvo con `replace`; las filas rechazadas no detienen las
+  demás. No se escribe nada si nada cambia. Una respuesta por encima del límite de MCP se rechaza
+  entera; `lila kpi import` la imprime.
 
 ```json
 { "name": "get_kpi_status", "arguments": { "project": "hotel.lila", "today": "2026-12-22" } }
 { "name": "list_kpi_measurements", "arguments": { "project": "hotel.lila", "kpi": "kpi-h1ch3ck1nm1n" } }
 { "name": "delete_kpi_measurements", "arguments": { "project": "hotel.lila", "kpi": "kpi-h1ch3ck1nm1n", "measurements": [{ "date": "2026-12-31" }], "dryRun": true } }
 { "name": "record_kpi_measurements", "arguments": { "project": "hotel.lila", "kpi": "kpi-h1ch3ck1nm1n", "measurements": [{ "date": "2026-12-31", "value": 4.2 }], "dryRun": true } }
+{ "name": "export_kpi_sheet", "arguments": { "project": "hotel.lila", "format": "xlsx", "saveTo": "kpi.xlsx" } }
+{ "name": "import_kpi_sheet", "arguments": { "project": "hotel.lila", "sheet": "kpi.xlsx", "dryRun": true } }
 ```
 
 ## Herramientas de modelado para agentes
@@ -1161,6 +1179,8 @@ completo en un archivo, como `saveTo` (las tools responden con un resumen salvo 
 | `list_kpi_measurements` | `lila kpi measurements` | La CLI las lista todas; `limit` es solo de MCP. |
 | `record_kpi_measurements` | `lila kpi measure` | Una fila por llamada; `process`, `replace`, `dryRun` son `--process`, `--replace`, `--dry-run`. |
 | `delete_kpi_measurements` | `lila kpi unmeasure` | `--date` repetido, un lugar por llamada. |
+| `export_kpi_sheet` | `lila kpi export` | `saveTo` es `--out`, `overwrite` es `--force`; la CLI toma el formato de la extensión. |
+| `import_kpi_sheet` | `lila kpi import` | `sheet` es un argumento posicional; `dryRun` es `--dry-run`; la CLI sale con `1` si se rechaza una fila. |
 | `find_usages` | `lila catalog usages` | |
 | `adopt_reference` | `lila catalog adopt` | `ref` es un argumento posicional. |
 | `export_catalog_sheet` | `lila catalog export` | `saveTo` es `--out`, `overwrite` es `--force`; la CLI toma el formato de la extensión. |

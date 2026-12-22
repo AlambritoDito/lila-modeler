@@ -5,9 +5,9 @@
  */
 import { describe, expect, test } from 'vitest';
 
-import { asVersion3, decodeLilaArchive, objectUses, processesOf, referencesOf, usageIndex, withProcesses, type CatalogObject, type ProjectDocument } from '../../src/project/index.js';
+import { asVersion3, decodeLilaArchive, deleteCatalogObject, objectUses, processesOf, referencesOf, usageIndex, withProcesses, type CatalogObject, type ProjectDocument } from '../../src/project/index.js';
 import { HOTEL_PROCESSES, hotelDocument, hotelModel } from './fixtures/catalog-hotel.js';
-import { AUDITOR, BILLING_CLERK, HOTEL_CATALOG, RECEPTIONIST as HOTEL_RECEPTIONIST, hotelRepository } from './fixtures/hotel.js';
+import { AUDITOR, BILLING_CLERK, FINANCE, HOTEL_CATALOG, RECEPTIONIST as HOTEL_RECEPTIONIST, hotelRepository } from './fixtures/hotel.js';
 import { CTOR_KIT, FRONT_KIT, KIT_TABLE } from './fixtures/kit.js';
 import {
   ARCHIVE_LOST, CARD_FRAUD, CONTROL_MISSING, DATA_LEAK, DOCUMENT_MISSING, KEY_CARD_AUDIT, LEGACY_RISK, LOST_KEYS, NIGHT_AUDIT,
@@ -157,10 +157,23 @@ describe('suppliers and customers (#1004, RM-06 § 5.1)', () => {
     const of = (key: string): string[] => index.uses[key]!.flatMap((use) => ('element' in use ? [`${use.element} ${use.relation}`] : []));
     expect(of(`unit/${BOOKING_DESK}`)).toEqual(['Process_CheckIn supplier:unit']);
     expect(of(`role/${GUEST}`)).toEqual([
-      'Process_CheckIn supplier:role', 'Process_CheckIn customer:role', 'Process_Billing customer:role', 'Process_Billing customer:role',
+      'Process_CheckIn supplier:role', 'Process_CheckIn customer:role', 'Process_Billing customer:role',
     ]);
     expect(index.unresolved).toContainEqual(expect.objectContaining({ type: 'unit', id: UNIT_MISSING, relation: 'supplier:unit' }));
     expect(index.unresolved).toContainEqual(expect.objectContaining({ type: 'person', id: PERSON_SUPPLIER, relation: 'supplier:person' }));
+  });
+
+  test('a repeated one counts once, resolved or not; delete, replace and remove take every copy', async () => {
+    const base = await sipocHotelRepository();
+    const twice = (xml: string): string => xml.replace(/( *<lilasipoc:(?:supplier|customer) [^>]*>\n)/g, '$1$1');
+    const document = withProcesses(base, processesOf(base).map((p) => ({ ...p, model: { ...p.model, xml: twice(p.model.xml) } })), { repository: true });
+    expect(await usageIndex(document)).toEqual(await usageIndex(base));
+    for (const choice of [{ removeReferences: true }, { replaceWith: FINANCE }]) {
+      const { document: after } = await deleteCatalogObject(document, { id: BOOKING_DESK, ...choice });
+      expect(processesOf(after).map((p) => p.model.xml).join()).not.toContain(BOOKING_DESK);
+    }
+    const guest = await deleteCatalogObject(document, { id: GUEST, removeReferences: true });
+    expect(processesOf(guest.document).map((p) => p.model.xml).join()).not.toContain(GUEST);
   });
 
   test('one of an unknown type is no object\'s use, whatever has that type and id', async () => {

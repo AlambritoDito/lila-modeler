@@ -114,6 +114,7 @@ import {
   type TableId,
 } from '../scenario-sheets.js';
 import { MAX_UNCOMPRESSED } from '../xlsx-read.js';
+import { readBpmnFile } from './bpmn-file.js';
 import { localized } from './catalog.js';
 import {
   findLilaScenario,
@@ -853,12 +854,12 @@ export async function exportLilaCatalogSheet(request: {
 }
 
 /**
- * A catalog sheet named on the command line or by an agent: untrusted. Refused before it is read
+ * @internal A catalog or KPI sheet named on the command line or by an agent: untrusted. Refused before it is read
  * when it is missing, not a regular file, or larger than a workbook may expand to
  * (`MAX_UNCOMPRESSED`); then read with `readCatalogSheets`, its failures worded as the scenario
  * import words them.
  */
-function readCatalogSheetFile(file: string, locale: Locale): ReturnType<typeof readCatalogSheets> {
+export function readCatalogSheetFile(file: string, locale: Locale): ReturnType<typeof readCatalogSheets> {
   const T = agentToolMessages(locale);
   const path = absolute(file);
   let info: ReturnType<typeof statSync>;
@@ -1080,12 +1081,15 @@ export async function withDiagram(
  * with `<`, otherwise a path to a `.bpmn`, read as UTF-8 (`file` is then its absolute path). A
  * blank one is neither (#645).
  */
-export function readBpmnArgument(bpmn: string, locale: Locale): { readonly xml: string; readonly file?: string } {
+export function readBpmnArgument(
+  bpmn: string,
+  locale: Locale,
+): { readonly xml: string; readonly file?: string; readonly encodingWarning?: string } {
   if (bpmn.trim() === '') throw new Error(agentToolMessages(locale).bpmnEmpty());
   if (bpmn.trimStart().startsWith('<')) return { xml: bpmn };
   const source = absolute(bpmn);
   if (!existsSync(source) || lstatSync(source).isDirectory()) throw new Error(messages(locale).mcp.fileMissing(source));
-  return { xml: readFileSync(source, 'utf8'), file: source };
+  return { ...readBpmnFile(source, locale), file: source };
 }
 
 /** What `checkScenario` found: the scenario as far as it could be read, and its problems. */
@@ -1171,7 +1175,8 @@ export async function createLilaProject(request: CreateProjectRequest): Promise<
   const name = request.name.trim();
   if (name === '') throw new Error(T.createEmptyName());
 
-  let { xml } = readBpmnArgument(request.bpmn, locale);
+  const source = readBpmnArgument(request.bpmn, locale);
+  let { xml } = source;
   let report: ValidateBpmnReport;
   try {
     // #546: validated as the process its scenarios target, the one that will run.
@@ -1249,7 +1254,7 @@ export async function createLilaProject(request: CreateProjectRequest): Promise<
     processId: report.ir.id,
     laidOut,
     warnings: report.warnings.map(problemText),
-    notes: [...report.errors.map((problem) => T.unsimulatableNote(problemText(problem))), ...(drawing.note === undefined ? [] : [drawing.note])],
+    notes: [...(source.encodingWarning === undefined ? [] : [source.encodingWarning]), ...report.errors.map((problem) => T.unsimulatableNote(problemText(problem))), ...(drawing.note === undefined ? [] : [drawing.note])],
     scenarios: Object.keys(scenarios).sort().map((entry) => scenarioDiagnostics(root, entry, scenarios, report, locale)),
   };
 }

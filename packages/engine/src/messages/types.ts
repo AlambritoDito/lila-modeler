@@ -21,7 +21,8 @@ export type ManualType = Exclude<KnownCatalogType, 'risk-scale'>;
 /** The annex columns of the manual that no other document has. */
 export type ManualColumn =
   | 'name' | 'description' | 'parent' | 'roles' | 'head' | 'heldBy' | 'url' | 'file' | 'assessedOn' | 'evidence'
-  | 'measuredIn' | 'target' | 'direction' | 'source' | 'attributes' | 'usedIn' | 'positions';
+  | 'measuredIn' | 'target' | 'direction' | 'source' | 'attributes' | 'usedIn' | 'positions'
+  | 'where' | 'value' | 'status' | 'date';
 
 /** Message bodies of the codes emitted outside `core/`. */
 export interface OuterCodeMessages {
@@ -423,6 +424,15 @@ export interface CliMessages {
   manualKpiDirection: (token: string) => string;
   manualKpiSource: (token: string) => string;
   manualBytes: (size: string) => string;
+  /* --- the KPI values of the manual (#989); their words are those of `lila kpi status` --- */
+  manualKpiHeading: () => string;
+  manualKpiValues: (date: string) => string;
+  /** The run of a simulated value. */
+  manualKpiRun: (scenario: string, replications: number) => string;
+  manualKpiUndated: () => string;
+  manualKpiNoElement: () => string;
+  manualKpiElsewhere: (count: number) => string;
+  manualKpiOnlyElsewhere: () => string;
 
   /* --- `chartsSvg()` (charts.ts, #636): the app's Results charts --- */
   chartUtilization: () => string;
@@ -480,6 +490,10 @@ export interface CliMessages {
   lilaProcessRequired: (file: string, slugs: string) => string;
   lilaUnknownProcess: (file: string, slug: string, slugs: string) => string;
   processOnlyForLila: () => string;
+  /** #726: warnings of a `.bpmn` that is not the UTF-8 it should be. */
+  encodingAssumed: (file: string) => string;
+  encodingMismatch: (file: string, declared: string, readAs: string) => string;
+  encodingReplaced: (file: string, readAs: string) => string;
   lilaUnreadable: (file: string, detail: string) => string;
   lilaChecksum: (entry: string) => string;
   /** `available` arrives already joined, or empty when the process has no scenarios. */

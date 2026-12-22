@@ -13,6 +13,7 @@ Five later contracts extend it: [RM-02](MAPS_FORMAT.md) (maps), [RM-03](CATALOG_
 types), [RM-04](ATTACHMENTS.md) (attachments, and kept entries on every save path),
 [RM-05](KPI_MEASUREMENTS.md) (KPI measurements) and [RM-06](SIPOC_AND_IMPACT.md) (suppliers,
 customers and external units); each holds for its own part.
+[RM-07](MAP_KINDS.md) (map kinds, and what a system depends on) extends it too.
 
 The words **must**, **must not** and **may** are normative. "The app" means the web app and the
 desktop app alike; "the engine" means `@lila-modeler/engine` (and through it the CLI and the MCP
@@ -215,7 +216,7 @@ final newline, like scenarios:
 | --- | --- | --- |
 | `role` | `unitRef?`: unit id; `poolLinks?`: [CATALOG_TYPES.md](CATALOG_TYPES.md) § 7 | A responsibility in RACI (`lila:responsibility roleRef`). Never creates simulation capacity: the explicit link to a simulation resource pool is `poolLinks` ([CATALOG_TYPES.md](CATALOG_TYPES.md) § 7), which never creates capacity either. |
 | `unit` | `parentRef?`: unit id; `external?`: [SIPOC_AND_IMPACT.md](SIPOC_AND_IMPACT.md) § 3 | Organizational unit. The hierarchy is `parentRef`; a cycle is reported and displayed broken at the repeated unit. |
-| `system` | `ownerRef?`: role id; `url?`: `http`/`https` URL | Application or IT system (`lila:systemRef`). The URL is shown as a link and never fetched. |
+| `system` | `ownerRef?`: role id; `url?`: `http`/`https` URL; `dependsOnRefs?`: [MAP_KINDS.md](MAP_KINDS.md) § 5 | Application or IT system (`lila:systemRef`). The URL is shown as a link and never fetched. |
 | `document` | `ownerRef?`: role id; `url?`; `attachment?`: § 6 | Document or data (`lila:documentRef`, `lila:input`, `lila:output`). |
 
 Ownership points at a role, not at a person or a unit: a responsibility is held by a role, and the
@@ -357,7 +358,8 @@ reported as an ambiguity, not resolved by guess.
 ### 3.3 References to an element of another model
 
 Wherever a repository document points at a process or an element of one (a map node,
-[RM-02](MAPS_FORMAT.md) § 2.3; a record, a later phase), it writes:
+[RM-02](MAPS_FORMAT.md) § 2.3; a record, a later phase), it writes (a map node that stands for a
+catalog object is [RM-07](MAP_KINDS.md) § 3):
 
 ```json
 { "process": "process-4k9w2m7q1z8c", "element": "Task_7f3k2q1" }
@@ -395,7 +397,8 @@ these: it is the BPMN's `lila:riskRef`, `lila:controlRef` or `lila:kpiRef`
   `E-OBJETO-EN-USO` unless the caller says `replaceWith` or `removeReferences`. List fields and
   `scaleRef` follow [CATALOG_TYPES.md](CATALOG_TYPES.md) § 8.4. Deleting a process that a map shows
   follows the same rule with its own code, `E-PROCESO-EN-USO`, and `removeReferences` only, as one
-  operation that is not undoable today ([RM-02](MAPS_FORMAT.md) § 7.3). KPI measurements are facts
+  operation that is not undoable today ([RM-02](MAPS_FORMAT.md) § 7.3). The map nodes that show an
+  object count as uses for its delete ([RM-07](MAP_KINDS.md) § 10.3). KPI measurements are facts
   about the past, not references in this sense: deleting the process they measured keeps them
   ([RM-05](KPI_MEASUREMENTS.md) § 10.4).
 - Uses inside entries this build preserves but does not understand (a map of a newer
@@ -429,12 +432,13 @@ It maps each `(type, id)` to its uses, in process order and then document order:
   [RM-06](SIPOC_AND_IMPACT.md) § 5.1 also `"supplier:role"`, `"supplier:unit"`, `"customer:role"` and
   `"customer:unit"`;
 - `{ "object": <type>/<id>, "field": "unitRef" | "parentRef" | "ownerRef" | "roleRefs" |
-  "positionRefs" | "controlRefs" | "evidenceRefs" | "scaleRef" }`; a list field gives one use per
+  "positionRefs" | "controlRefs" | "evidenceRefs" | "scaleRef" | "dependsOnRefs" }`; a list field gives one use per
   distinct id ([CATALOG_TYPES.md](CATALOG_TYPES.md) § 8.3).
 
 It also lists every unresolved reference (same shape, plus the missing id) and the BPMN process ids
 declared by more than one process, and, under RM-03, each role's `poolLinks`. Uses of a *process* by
-map nodes are not part of this index; they are in the map index ([RM-02](MAPS_FORMAT.md) § 7.1).
+map nodes, and nodes that show an *object*, are not part of this index; they are in the map index
+([RM-02](MAPS_FORMAT.md) § 7.1, [RM-07](MAP_KINDS.md) § 10.1).
 
 It is built after open, in the background (a worker in the web app), from every process's model
 and the catalog, by a pure engine function, so the app, the CLI and the MCP server answer "where
@@ -679,14 +683,16 @@ decisions of § 10 stand.
 
 ## 7. Failure recovery
 
-- **Folder.** `commitWithRollback` (`projectIO.ts`) already writes temporary files, renames each
-  destination aside to `.prev-*`, renames the new ones in, rolls back in reverse order on failure,
+- **Folder.** `commitWithRollback` (`projectIO.ts`) already writes temporary files, keeps each
+  destination beside it as `.prev-*`, renames the new ones over, rolls back in reverse order on failure,
   and leaves `lila-recovery.json` with `E-RECUPERACION-PENDIENTE` when even the rollback fails. A
   version 3 commit uses it unchanged, in this order: new attachments first (new names, never
   overwrite anything, so a crash leaves at most an unreferenced attachment), then process files and
   objects, then the manifest, and the removals last — the order the version 2 save already uses (QA
   of #511), so a crash leaves the old manifest pointing at files that still exist. The exact order,
-  a copy's included, is in [RM-04](ATTACHMENTS.md) § 14.1. Readers ignore `*.tmp-*` and `*.prev-*`.
+  a copy's included, is in [RM-04](ATTACHMENTS.md) § 14.1. Readers ignore `*.tmp-*`, and report `*.prev-*` as a save that was cut
+  short. All of it runs under the folder's lock
+  ([PROJECT_FORMAT.md](PROJECT_FORMAT.md#more-than-one-writer-of-a-folder)).
 - **Archive.** `writeLilaFile` writes a temporary file next to the destination and renames it over
   the old one inside the `.lila.lock` (`withLilaLock`): the archive on disk is always the old one or
   the new one. Nothing changes.

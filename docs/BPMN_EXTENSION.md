@@ -216,8 +216,8 @@ of the engine is refused, before any other check, with "this file uses the prefi
 http://acme.example/sipoc, so it cannot be written." The other namespace of Lila counts as
 another: `lila` for the `lilasipoc` one is refused too. A declaration nothing uses does not count,
 and Lila's namespaces may have any other prefix. When a file binds that other prefix again, inside,
-to a second namespace, and an element would change namespace with the write, the write is
-refused too, as content that cannot be written back.
+to a second namespace, and an element of Lila or BPMN would change namespace with the write, the
+write is refused too, as content that cannot be written back.
 
 ### What is NOT v1
 
