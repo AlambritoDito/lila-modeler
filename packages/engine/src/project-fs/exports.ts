@@ -248,7 +248,7 @@ export interface DocumentExport {
 }
 
 /** Today as `YYYY-MM-DD`, local time. */
-function today(): string {
+export function today(): string {
   const now = new Date();
   return [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((n) => String(n).padStart(2, '0')).join('-');
 }

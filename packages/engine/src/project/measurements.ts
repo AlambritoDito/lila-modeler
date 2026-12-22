@@ -212,7 +212,8 @@ export type MeasurementProblem = { readonly kpi: string; readonly row?: number }
   | { readonly reason: 'invalid'; readonly field?: string; readonly sameAs?: number }
   | { readonly reason: 'no-process'; readonly process: string }
   | { readonly reason: 'unit-mismatch'; readonly unit: string | undefined; readonly expected: string | undefined }
-  | { readonly reason: 'exists'; readonly stored: readonly Measurement[]; readonly given: MeasurementInput }
+  /** `unit`: the KPI's, which a `given` without one is read in. */
+  | { readonly reason: 'exists'; readonly stored: readonly Measurement[]; readonly given: MeasurementInput; readonly unit?: string | undefined }
   | { readonly reason: 'not-found'; readonly key: MeasurementKey }
   | { readonly reason: 'limit'; readonly scope: 'kpi' | 'repository'; readonly limit: number }
 );
@@ -237,6 +238,11 @@ export interface MeasurementResult {
   /** Every stored value that is gone: replaced or deleted. */
   readonly discarded: readonly Measurement[];
   readonly warnings: readonly MeasurementWriteWarning[];
+}
+
+/** `fields` with only the known ones of a measurement. */
+function known(fields: object): Measurement {
+  return compact<Measurement>(Object.fromEntries(Object.entries(fields).filter(([field]) => MEASUREMENT_NAMES.has(field))));
 }
 
 /** The text of a refusal, led by `E-MEDICION`. */
@@ -270,7 +276,11 @@ export function measurementProblemText(problem: MeasurementProblem, locale: Loca
       text = T.measurementUnitMismatch(problem.unit ?? null, problem.expected ?? null);
       break;
     case 'exists':
-      text = T.measurementExists(problem.stored.map(measurementLine).join(', '), measurementLine(problem.given as Measurement));
+      // Only the fields of § 2.3, and the unit on both sides: after `kpi.unit` changes they differ only there.
+      text = T.measurementExists(
+        problem.stored.map((m) => measurementLine(known(m))).join(', '),
+        measurementLine(known({ ...problem.given, unit: problem.given.unit ?? problem.unit })),
+      );
       break;
     case 'not-found':
       text = T.measurementNotFound(JSON.stringify(problem.key));
@@ -486,7 +496,7 @@ export function recordMeasurements(
     // One write per identity: rows that differ, or several that settle one conflict, are ambiguous.
     const other = group.find((r) => r !== writer && (settles || content(r.input) !== content(input)));
     if (other !== undefined) refuse({ kpi, reason: 'invalid', row: Math.max(row, other.row), sameAs: Math.min(row, other.row) });
-    if (stored.length > 0 && options.replace !== true) refuse({ ...where, reason: 'exists', stored, given: input });
+    if (stored.length > 0 && options.replace !== true) refuse({ ...where, reason: 'exists', stored, given: input, unit });
 
     // What is not given comes from the only entry there is, or the one of a conflict that the row equals.
     const base = stored.length === 1 ? stored[0] : found[group.indexOf(writer)]!.length === 1 ? found[group.indexOf(writer)]![0] : undefined;
@@ -563,13 +573,15 @@ export function deleteMeasurements(document: ProjectDocument, kpi: string, keys:
  */
 export function relabelMeasurements(document: ProjectDocument, kpi: string, from: string | null, to: string | null): MeasurementResult {
   const { file } = openFile(document, kpi);
+  // A unit left out is refused, never read as «no unit»: that is `null`.
   for (const unit of [from, to]) {
-    if (unit !== null && badField({ unit }, ['unit']) !== null) refuse({ reason: 'invalid', kpi, field: 'unit' });
+    if (unit !== null && (unit === undefined || badField({ unit }, ['unit']) !== null)) refuse({ reason: 'invalid', kpi, field: 'unit' });
   }
+  const unit = to === null ? null : to.trim();
   const replaced: Measurement[] = [];
   const list = (file?.measurements ?? []).map((entry) => {
-    if (unitText(entry.unit) !== unitText(from) || (entry.unit ?? null) === to) return entry;
-    const next = compact<Measurement>({ ...entry, unit: to ?? undefined });
+    if (unitText(entry.unit) !== unitText(from) || (entry.unit ?? null) === unit) return entry;
+    const next = compact<Measurement>({ ...entry, unit: unit ?? undefined });
     replaced.push(next);
     return next;
   });
