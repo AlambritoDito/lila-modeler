@@ -30,7 +30,7 @@ const SEMANTICS = readFileSync(
 );
 
 /**
- * Los 79 códigos que emite `packages/engine/src`. El tipo obliga a que estén **todos** y a que no
+ * Los 80 códigos que emite `packages/engine/src`. El tipo obliga a que estén **todos** y a que no
  * sobre ninguno: un código nuevo sin su fila aquí no compila, y una fila de un código que ya no
  * existe tampoco.
  */
@@ -105,6 +105,8 @@ const COVERAGE: Record<ProblemCode, true> = {
   'W-PROB-IGNORADA': true,
   'W-RECURSO-SATURADO': true,
   'W-REF-DUPLICADA': true,
+  // RM-03 § 8.2 (#96).
+  'W-ENLACE-POOL': true,
   'W-REF-SIN-CATALOGO': true,
   // RM-03 § 8.2 (#771).
   'W-RIESGO-EVALUACION-INCOMPLETA': true,
@@ -143,13 +145,13 @@ function callWithDummies(fn: (...args: unknown[]) => string): string {
 }
 
 describe('catálogo de mensajes (LILA-211)', () => {
-  test('el catálogo cubre exactamente los 79 códigos del motor', () => {
-    expect(CODES).toHaveLength(79);
+  test('el catálogo cubre exactamente los 80 códigos del motor', () => {
+    expect(CODES).toHaveLength(80);
     const fromCatalog = new Set(Object.keys(en.codes).map(codeOf));
     expect([...fromCatalog].sort()).toEqual(CODES);
   });
 
-  test('los 79 códigos son los que aparecen en `packages/engine/src`', () => {
+  test('los 80 códigos son los que aparecen en `packages/engine/src`', () => {
     const found = new Set<string>();
     // `src/project-fs/` is the project disk IO that moved from the desktop (#466): its `E-*` codes
     // (`E-CAMBIO-EXTERNO`, `E-CARPETA-OCUPADA`, …) are the desktop bridge's own vocabulary
@@ -214,7 +216,7 @@ describe('catálogo de mensajes (LILA-211)', () => {
     );
     const público = CODES.filter((code) => !INTERNAL_CODES.has(code));
 
-    expect(público).toHaveLength(68);
+    expect(público).toHaveLength(69);
     expect(INTERNAL_CODES.size).toBe(11);
     expect(público.filter((code) => !documented.has(code))).toEqual([]);
     expect([...documented].filter((code) => !CODES.includes(code as ProblemCode))).toEqual([]);
@@ -307,7 +309,8 @@ describe('#519 — Spanish messages contain no English field names', () => {
     /\b(?:capacity|quantity|calendars?|processingTime|interTriggerTimer|triggerCount|probability|sequence\s+flow|resources?|duration|seed|defaults?|start|currency|holidays|days|monthDays|monthWeekdays|dates|nth|mean|sd|from|to|min|max|mode|pool|timer|gateway|terminate|join|fork|user|process|isDefault|conditionExpression|run\.[a-zA-Z]+|compare\(\))\b/i;
 
   /** Drops what is quoted (`"HH:MM"`) or in backticks: identifiers are allowed there. */
-  const withoutQuoted = (text: string): string => text.replace(/`[^`]*`/g, '').replace(/"[^"]*"/g, '');
+  // "pool de recursos" is the contract's normative Spanish term (RM-03 § 8.2, W-ENLACE-POOL).
+  const withoutQuoted = (text: string): string => text.replace(/`[^`]*`/g, '').replace(/"[^"]*"/g, '').replace(/pool de recursos/g, '');
 
   test.each(['codes', 'zod'] as const)('every `es.%s` entry', (namespace) => {
     const offenders: string[] = [];

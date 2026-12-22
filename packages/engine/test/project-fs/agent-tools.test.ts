@@ -25,6 +25,7 @@ import {
   createLilaCatalogObject,
   createLilaProject,
   deleteLilaCatalogObject,
+  deleteLilaProcess,
   importLilaScenarioSheet,
   lilaCatalogList,
   lilaCatalogObject,
@@ -39,6 +40,8 @@ import { resolveExtends } from '../../src/scenario.js';
 import { readWorkbook } from '../../src/xlsx-read.js';
 import { HOTEL_PROCESSES, hotelLila } from '../project/fixtures/catalog-hotel.js';
 import { hotelTables } from '../project/fixtures/hotel-tables.js';
+import { CHECK_IN, hotelPoolsRepository } from '../project/fixtures/hotel-pools.js';
+import { AUDITOR, BILLING_CLERK, HOTEL_CATALOG, RECEPTIONIST, SHIFT_SUPERVISOR } from '../project/fixtures/hotel.js';
 
 const repo = fileURLToPath(new URL('../../../../', import.meta.url));
 const exampleLila = join(repo, 'examples/pedido.lila');
@@ -1020,5 +1023,62 @@ describe('lila catalog (#673)', () => {
     expect(out.join('\n')).toContain('lila catalog adopt <project.lila> <ref> --type type');
     expect(out.join('\n')).toContain('--locale en|es');
     expect((await lila('catalog', '--help', '--locale', 'es')).text).toContain('lila catalog adopt <proyecto.lila> <ref> --type tipo');
+  });
+});
+
+describe('role pool links (#96)', () => {
+  const write = (name: string, document: ProjectDocument): string => {
+    const file = join(scratch, name);
+    writeFileSync(file, encodeLila(document));
+    return file;
+  };
+  const roleEntries = (file: string): Record<string, string> =>
+    Object.fromEntries(Object.entries(unzipSync(readFileSync(file))).filter(([name]) => name.startsWith('catalog/role/')).map(([name, bytes]) => [name, strFromU8(bytes)]));
+
+  test('lila run gives the same bytes with and without links', async () => {
+    const outputs = async (name: string, document: ProjectDocument): Promise<Buffer[]> => {
+      const file = write(`${name}.lila`, document);
+      const files: Buffer[] = [];
+      for (const scenario of ['as-is.scenario.json', 'to-be.scenario.json']) {
+        const base = join(scratch, `${name}-${scenario}`);
+        expect(await main(['run', file, scenario, '--process', 'check-in', '--seed', '7', '--json', `${base}.json`, '--csv', `${base}.csv`, '--xlsx', `${base}.xlsx`]), out.join('\n')).toBe(0);
+        files.push(readFileSync(`${base}.json`), readFileSync(`${base}.xlsx`), ...readdirSync(`${base}.csv`).sort().map((csv) => readFileSync(join(`${base}.csv`, csv))));
+      }
+      return files;
+    };
+    expect(await outputs('links', hotelPoolsRepository())).toEqual(await outputs('plain', hotelPoolsRepository(HOTEL_CATALOG)));
+  });
+
+  test('lila process delete removes the links that name the process; a dry run and a refusal write nothing', async () => {
+    const file = write('pools.lila', hotelPoolsRepository());
+    const before = readFileSync(file);
+    const updatedRoles = [`role/${RECEPTIONIST}`, `role/${SHIFT_SUPERVISOR}`, `role/${BILLING_CLERK}`];
+    const dry = await deleteLilaProcess({ file, process: 'check-in', dryRun: true });
+    expect(dry.updatedRoles).toEqual(updatedRoles);
+    expect(dry.notes).toContain('3 roles would lose their resource pool links to the process.');
+    expect(readFileSync(file).equals(before)).toBe(true);
+
+    // Billing is called by Check-in: refused, and its link stays.
+    const called = write('called.lila', hotelPoolsRepository(HOTEL_CATALOG.map((o) => (o.id === AUDITOR ? { ...o, poolLinks: [{ process: 'process-h2b1ll1ng4c5', pool: 'x' }] } : o))));
+    const bytes = readFileSync(called);
+    await expect(deleteLilaProcess({ file: called, process: 'billing' })).rejects.toThrow(/call/i);
+    expect(readFileSync(called).equals(bytes)).toBe(true);
+
+    const roles = roleEntries(file);
+    expect(await main(['process', 'delete', file, 'check-in', '--json']), out.join('\n')).toBe(0);
+    expect(JSON.parse(out.at(-1)!)).toMatchObject({ written: true, updatedRoles });
+    const after = roleEntries(file);
+    for (const id of [RECEPTIONIST, SHIFT_SUPERVISOR, BILLING_CLERK]) {
+      expect(JSON.parse(after[`catalog/role/${id}.json`]!)).toMatchObject({ revision: 2 });
+      expect(after[`catalog/role/${id}.json`]).not.toContain(CHECK_IN);
+    }
+    expect(after[`catalog/role/${AUDITOR}.json`]).toBe(roles[`catalog/role/${AUDITOR}.json`]);
+  });
+
+  test('a delete with no link to the process reports no updatedRoles', async () => {
+    const file = write('plain.lila', hotelPoolsRepository(HOTEL_CATALOG));
+    const result = await deleteLilaProcess({ file, process: 'check-in', dryRun: true });
+    expect(result).not.toHaveProperty('updatedRoles');
+    expect(result.notes).toEqual([]);
   });
 });
