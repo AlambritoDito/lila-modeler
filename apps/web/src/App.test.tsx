@@ -8370,17 +8370,19 @@ it('#924: after reopening, Results shows the last saved run of the scenario, and
   const result = simulate(irPedido, entradas(7) as unknown as Parameters<typeof simulate>[1], { log: false });
   const corrida = (id: string, seed: number, savedAt?: string) => ({ id, scenarioName: nombre, result, ...(savedAt === undefined ? {} : { savedAt }),
     inputs: { modelRevision: pedido.model.revision, scenarioRevision: pedido.scenarioRevisions[nombre] ?? 0, xml: pedido.model.xml, scenario: entradas(seed) } });
-  // Showing the run waits for a real parse: the default second is not enough on a loaded CI machine.
   const semilla = async (seed: string): Promise<void> => {
     await avisar();
     await vi.waitFor(async () => {
       await act(async () => { await new Promise((r) => setTimeout(r, 10)); });
       expect(container.querySelector('.estado')!.textContent).toContain(T.app.semilla(seed));
-    }, { timeout: 20_000 });
+    });
   };
+  // The canvas gives back this same model: the default mock's one would seed its tasks into the scenario on a late
+  // reparse, and a project with changes is not reloaded.
+  mocks.exportXml.mockResolvedValue(pedido.model.xml);
   // As an archive gives them: sorted by id.
   reload.mockResolvedValue({ ...pedido, runs: [corrida('run-a', 7), corrida('run-b', 9)] });
   await semilla('9');
   reload.mockResolvedValue({ ...pedido, name: 'dated', runs: [corrida('run-a', 7, '2026-12-02T09:30:00.000Z'), corrida('run-b', 9, '2026-12-01T10:00:00.000Z')] });
   await semilla('7');
-}, 60_000);
+});
