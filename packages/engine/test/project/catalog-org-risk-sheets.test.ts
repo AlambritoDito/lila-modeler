@@ -148,7 +148,8 @@ describe('an unmodified export is a no-op', () => {
   });
 
   test('export, then import into an empty repository with given ids: every field arrives', () => {
-    const source = open(ORG);
+    // A new band is written as `{ name, from }` (#771): a member this build does not know stays behind.
+    const source = open(ORG.map((o) => (o === SCALE ? { ...SCALE, bands: [{ name: 'Low', from: 1 }, { name: 'High', from: 10 }] } : o)));
     const empty = open([]);
     const p = planCatalogImport(empty, workbookSheets(source), { ...XLSX, createWithIds: true });
     expect(p.refused).toEqual([]);
