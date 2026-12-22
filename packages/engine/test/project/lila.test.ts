@@ -16,6 +16,7 @@ import {
   decodeLilaArchive,
   encodeLila,
   folderNameClash,
+  folderNameKey,
   lilaEntryNames,
   placeKeptEntries,
   ProjectFormatError,
@@ -330,5 +331,72 @@ describe('placeKeptEntries and folderNameClash (#815)', () => {
     expect(folderNameClash(['maps/A/b.json', 'maps/a'])).toEqual(['maps/A/b.json', 'maps/a']);
     expect(folderNameClash(['maps/./q.json', 'maps//q.json'])).toEqual(['maps/./q.json', 'maps//q.json']);
     expect(folderNameClash(['maps/a.json', 'maps/a.json.bak', 'maps/ab/c'])).toBeNull();
+  });
+});
+
+describe('folderNameClash, made linear, finds the same pair as before (#1079)', () => {
+  /** `folderNameClash` as it was, building every folder of every name: the reference. */
+  function byPrefixes(names: readonly string[]): readonly [string, string] | null {
+    const files = new Map<string, string>();
+    const folders = new Map<string, string>();
+    for (const name of names) {
+      const key = folderNameKey(name);
+      const clash = files.get(key) ?? folders.get(key);
+      if (clash !== undefined) return [clash, name];
+      const segments = key.split('/');
+      for (let i = 1; i < segments.length; i++) {
+        const folder = segments.slice(0, i).join('/');
+        const file = files.get(folder);
+        if (file !== undefined) return [file, name];
+        if (!folders.has(folder)) folders.set(folder, name);
+      }
+      files.set(key, name);
+    }
+    return null;
+  }
+
+  test('on random lists: case, Unicode forms, dots and spaces, files against folders, shared prefixes', () => {
+    // A fixed linear congruential generator: the same lists on every run.
+    let seed = 1079;
+    const below = (n: number): number => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return Math.floor((seed / 2 ** 32) * n);
+    };
+    const few = ['a', 'A', 'b', '/', '/', '.', ' ', '\u00e9', 'e\u0301', '\u00df', 'SS'];
+    const all = [...few, '..', './', '//', '\u017f', '\u03c2', '\u03a3', '\ufb01', 'fi', '\u0131', '\u0130', 'i', '\u212a', 'k', '\0', '\u0001', '-', 'constructor', '__proto__', 'toString'];
+    let found = 0;
+    for (let i = 0; i < 5_000; i++) {
+      const atoms = i % 2 === 0 ? few : all;
+      const prefix = i % 4 === 0 ? 'p/'.repeat(below(50)) : '';
+      const names = Array.from({ length: below(i % 10 === 0 ? 60 : 8) }, () => prefix + Array.from({ length: below(10) }, () => atoms[below(atoms.length)]).join(''));
+      const expected = byPrefixes(names);
+      if (expected !== null) found++;
+      expect(folderNameClash(names), JSON.stringify(names)).toEqual(expected);
+    }
+    expect(found).toBeGreaterThan(1_000);
+  });
+
+  test('on 60,000 short names, with and without a clash', () => {
+    const names = Array.from({ length: 60_000 }, (_, i) => `maps/${i}.json`);
+    expect(folderNameClash(names)).toBeNull();
+    for (const extra of ['maps/5.JSON', 'maps/5.json/x', 'MAPS']) {
+      const list = [...names.slice(0, 30_000), extra, ...names.slice(30_000)];
+      expect(folderNameClash(list)).toEqual(byPrefixes(list));
+    }
+  });
+
+  test('twice the folders costs about twice', () => {
+    // Building every folder of these names takes gigabytes and fails; the slack only absorbs a busy machine.
+    const time = (folders: number): number => {
+      const names = [`${'a/'.repeat(folders)}x`, `${'a/'.repeat(folders)}y`];
+      const runs = Array.from({ length: 3 }, () => {
+        const start = performance.now();
+        expect(folderNameClash(names)).toBeNull();
+        return performance.now() - start;
+      });
+      return Math.min(...runs);
+    };
+    const half = time(16_000);
+    expect(time(32_000)).toBeLessThan(3 * half + 250);
   });
 });
