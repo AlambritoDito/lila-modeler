@@ -138,9 +138,6 @@ or more `'` followed by one of those characters loses one `'`: `'=SUM(A1)` impor
 `''=1` as `'=1`. Nothing else is stripped: `'quoted` imports as it is. An Excel workbook is never
 stripped. When you write a CSV by hand, a value that itself starts with `'=` needs that extra `'`.
 
-A file exported by an earlier version and not edited still changes nothing on an object that has the
-value it was exported from.
-
 ## Limits
 
 The same as the scenario import ([SCENARIO_SHEETS.md](SCENARIO_SHEETS.md)): a workbook larger than

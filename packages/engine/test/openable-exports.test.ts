@@ -24,8 +24,8 @@ import {
   type CatalogObject,
   type ProjectDocument,
 } from '../src/project/index.js';
-import { escapeXml, uniqueSheetNames, workbook } from '../src/xlsx.js';
-import { decodeXml, readWorkbook } from '../src/xlsx-read.js';
+import { uniqueSheetNames, workbook } from '../src/xlsx.js';
+import { readWorkbook } from '../src/xlsx-read.js';
 import { hotelTables } from './project/fixtures/hotel-tables.js';
 import { CHECK_IN_TIME, kpiHotelRepository } from './project/fixtures/kpi-hotel.js';
 
@@ -133,19 +133,6 @@ describe.each(['xlsx', 'csv'] as const)('a catalog text through %s', (format) =>
     expect(role['description']).toBe(text);
     const again = planCatalogImport(document, sheetsOf(document, format), options);
     expect(again.rows.find((r) => r.id === AUDIT_ID)).toMatchObject({ action: 'nothing', fields: [] });
-  });
-
-  test.each(TEXTS)('an unmodified export of an earlier version still changes nothing: %j', (text) => {
-    const document = withRole(text);
-    const sheets = sheetsOf(document, format);
-    const header = sheets[0]!.rows[0]!;
-    const row = sheets[0]!.rows.find((r) => r[0] === AUDIT_ID)!;
-    // The cell as the earlier writers left it for the reader.
-    row[header.indexOf('description')] =
-      format === 'xlsx' ? decodeXml(escapeXml(text).replaceAll('\r', '&#13;')) : text.startsWith("'") ? text : csvText(text);
-    const plan = planCatalogImport(document, sheets, options);
-    expect(plan.refused).toEqual([]);
-    expect(plan.rows.find((r) => r.id === AUDIT_ID)).toMatchObject({ action: 'nothing' });
   });
 });
 

@@ -145,9 +145,6 @@ importar, una celda CSV que empieza por uno o más `'` seguidos de uno de esos c
 importa tal cual. Un libro de Excel nunca se modifica así. Si escribes un CSV a mano, un valor que
 empieza a su vez por `'=` necesita ese `'` de más.
 
-Un archivo exportado por una versión anterior y sin editar sigue sin cambiar nada en un objeto que
-tiene el valor del que se exportó.
-
 ## Límites
 
 Los mismos que en la importación del escenario ([SCENARIO_SHEETS.md](SCENARIO_SHEETS.md)): se

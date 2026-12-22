@@ -19,8 +19,8 @@
 import { csvText } from '../csv.js';
 import { xmlSafe } from '../format.js';
 import { readScenarioFile } from '../scenario-sheets.js';
-import { escapeXml, type CellValue } from '../xlsx.js';
-import { decodeXml, type ReadCell, type ReadSheet } from '../xlsx-read.js';
+import { type CellValue } from '../xlsx.js';
+import { type ReadCell, type ReadSheet } from '../xlsx-read.js';
 import { parseCatalogCell, type ParsedCatalogCell } from './catalog-cells.js';
 import { hasMalformedExternal, isAdoptableId, type CatalogObject, type KnownCatalogType } from './catalog.js';
 import {
@@ -127,16 +127,6 @@ export function exportedCell(format: 'xlsx' | 'csv', value: CellValue): ReadCell
   if (typeof value === 'boolean') return format === 'xlsx' ? value : value ? 'TRUE' : 'FALSE';
   if (typeof value === 'number') return format === 'xlsx' && Number.isFinite(value) ? value : String(value);
   return format === 'xlsx' ? xmlSafe(value) : csvText(value);
-}
-
-/**
- * The same cell as Lila wrote it before #1048, which escaped neither a literal `_xHHHH_` (XLSX) nor
- * a `'` before a formula sign (CSV): an unmodified older export still changes nothing.
- */
-function olderCell(format: 'xlsx' | 'csv', value: CellValue): ReadCell {
-  if (typeof value !== 'string' || value === '') return exportedCell(format, value);
-  if (format === 'xlsx') return decodeXml(escapeXml(value).replaceAll('\r', '&#13;'));
-  return value.startsWith("'") ? value : csvText(value);
 }
 
 /**
@@ -711,12 +701,10 @@ export function planCatalogImport(document: ProjectDocument, sheets: readonly Re
           extra.push({ column: c, cell });
           continue;
         }
-        const value = stored?.[exportedAt.get(c.key)!] ?? null;
-        const written = current === undefined ? null : exportedCell(format, value);
-        const read = cell === '' ? null : cell;
+        const written = current === undefined ? null : exportedCell(format, stored?.[exportedAt.get(c.key)!] ?? null);
         // The very cell the export writes changes nothing, even one the parser would refuse (a
         // repeated id, a value of a read-only object).
-        if (current !== undefined && !dates.has(`${row}:${at.get(c.key)}`) && (same(written, read) || same(olderCell(format, value), read))) continue;
+        if (current !== undefined && !dates.has(`${row}:${at.get(c.key)}`) && same(written, cell === '' ? null : cell)) continue;
         const parsed = parse(c, cell);
         if ('reason' in parsed) {
           refuse(parsed.reason, parsed.message, c.key);
@@ -793,7 +781,7 @@ export function planCatalogImport(document: ProjectDocument, sheets: readonly Re
         continue;
       }
       // The very cell the export writes: nothing to parse.
-      if (typeof expected === 'string' && (cell === expected || cell === olderCell(format, expected))) continue;
+      if (typeof expected === 'string' && cell === expected) continue;
       const kind = column.kind === 'attachmentSize' ? 'attachmentSize' : 'text';
       const got = parseCatalogCell(kind, cell, { format });
       const want = parseCatalogCell(kind, exportedCell(format, expected), { format });
