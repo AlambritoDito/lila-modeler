@@ -313,7 +313,8 @@ function writeBands(base: CatalogObject, out: Record<string, unknown>): void {
   const isBand = (band: unknown): band is Band => typeof band === 'object' && band !== null && !Array.isArray(band);
   const value = out['bands'];
   if (base.type !== 'risk-scale' || !Array.isArray(value) || !value.every(isBand)) return;
-  const free = new Set<Band>(Array.isArray(base.bands) ? base.bands.filter(isBand) : []);
+  const before: unknown[] = Array.isArray(base.bands) ? base.bands : [];
+  const free = new Set<Band>(before.filter(isBand));
   const matched = new Map<Band, Band>();
   /** Pairs the unmatched bands whose `key` is on exactly one of them on each side. */
   const match = (key: (band: Band) => unknown): void => {
@@ -333,6 +334,12 @@ function writeBands(base: CatalogObject, out: Record<string, unknown>): void {
   match((band) => JSON.stringify([band['name'], band['from']]));
   match((band) => band['name']);
   match((band) => band['from']);
+  if (value.length === before.length) {
+    value.forEach((band, at) => {
+      const old = before[at];
+      if (!matched.has(band) && isBand(old) && free.has(old)) matched.set(band, old);
+    });
+  }
   out['bands'] = value.map((band) => {
     const stored = matched.get(band);
     if (stored) return { ...stored, name: band['name'], from: band['from'] };
