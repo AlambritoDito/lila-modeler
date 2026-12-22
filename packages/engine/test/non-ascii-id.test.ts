@@ -20,6 +20,11 @@ import {
   writeAttributeDefinitions,
 } from '../src/bpmn/index.js';
 import { editBpmn } from '../src/bpmn/edit.js';
+import { elementTableCsv } from '../src/element-table.js';
+import { repositoryElementTable } from '../src/project/element-table.js';
+import { raciView } from '../src/project/raci-view.js';
+import { exportDocument, lilaRaciMatrix } from '../src/project-fs/index.js';
+import { buildRepositoryManual } from '../src/repository-manual.js';
 import { main } from '../src/cli.js';
 import { catalogKey, decodeLila, encodeLila, processesOf, usageIndex } from '../src/project/index.js';
 import { CHECK_IN_XML, hotelTables, KEY_ENCODER } from './project/fixtures/hotel-tables.js';
@@ -139,5 +144,70 @@ describe('a .lila with such a process', () => {
     const removal = await lila('catalog', 'delete', file, KEY_ENCODER, '--base-revision', '1', '--remove-references');
     expect(removal.out).toContain('Táche_1');
     expect(readFileSync(file).equals(bytes)).toBe(true);
+  });
+});
+
+/** Every id of a process: itself, its pool and lane, two nested sub-processes, tasks and events. */
+const NAMES = ['Proceso', 'Pool', 'Lane', 'Sub', 'Nido', 'Tarea', 'Inicio', 'Fin'] as const;
+const nested = (suffix: string): string => {
+  const [process, pool, lane, sub, inner, task, start, end] = NAMES.map((name) => name + suffix) as [string, string, string, string, string, string, string, string];
+  const said = (what: string): string =>
+    `<bpmn:documentation>${what} DESCRIPTION</bpmn:documentation><bpmn:extensionElements><lila:responsibility type="R" roleRef="role-${what}" /><lila:systemRef ref="system-${what}" /><lila:riskRef ref="risk-${what}" /></bpmn:extensionElements>`;
+  const flow = (n: number, from: string, to: string): string => `<bpmn:sequenceFlow id="Flow_${suffix}${n}" sourceRef="${from}" targetRef="${to}" />`;
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:lila="https://lila-modeler.org/schema/bpmn/1" id="Defs_1" targetNamespace="x">
+<bpmn:collaboration id="Collab_1"><bpmn:participant id="${pool}" name="Hotel" processRef="${process}" /></bpmn:collaboration>
+<bpmn:process id="${process}" name="Stay">${said('PROCESS')}
+<bpmn:laneSet id="Set_1"><bpmn:lane id="${lane}" name="Desk"><bpmn:flowNodeRef>${start}</bpmn:flowNodeRef><bpmn:flowNodeRef>${sub}</bpmn:flowNodeRef><bpmn:flowNodeRef>${end}</bpmn:flowNodeRef></bpmn:lane></bpmn:laneSet>
+<bpmn:startEvent id="${start}" name="In">${said('START')}</bpmn:startEvent>
+<bpmn:subProcess id="${sub}" name="Outer">${said('OUTER')}
+<bpmn:startEvent id="${start}_2" />
+<bpmn:subProcess id="${inner}" name="Inner">${said('INNER')}
+<bpmn:startEvent id="${start}_3" /><bpmn:task id="${task}" name="Work">${said('TASK')}</bpmn:task><bpmn:endEvent id="${end}_3" />
+${flow(1, `${start}_3`, task)}${flow(2, task, `${end}_3`)}</bpmn:subProcess>
+<bpmn:endEvent id="${end}_2" />${flow(3, `${start}_2`, inner)}${flow(4, inner, `${end}_2`)}</bpmn:subProcess>
+<bpmn:endEvent id="${end}" name="Out">${said('END')}</bpmn:endEvent>
+${flow(5, start, sub)}${flow(6, sub, end)}</bpmn:process>
+</bpmn:definitions>`;
+};
+
+describe('every view that joins the parsed model with what was read (process and sub-process ids too)', () => {
+  const SUFFIX = 'ñ';
+  /** `text` with the ids of the non-ASCII file, as the file or the parser spells them, made ASCII. */
+  const ascii = (text: string): string => text.replaceAll(SUFFIX, '');
+  const project = (suffix: string) => {
+    const base = hotelTables();
+    return { ...base, model: { ...base.model, id: `Proceso${suffix}`, xml: nested(suffix) }, processes: undefined };
+  };
+  const views: [string, (suffix: string, scratch: string) => Promise<string>][] = [
+    ['element table and textual view', async (s) => elementTableCsv(await repositoryElementTable(project(s))).text],
+    ['RACI of the repository', async (s) => JSON.stringify((await raciView(project(s))).processes)],
+    ['usages', async (s) => JSON.stringify(await usageIndex(project(s)))],
+    ['RACI and process document of a .lila', async (s, scratch) => {
+      const file = join(scratch, `p${s}.lila`);
+      writeFileSync(file, encodeLila(project(s)));
+      const { rows } = await lilaRaciMatrix({ file });
+      const { data } = await exportDocument({ file, format: 'html', date: '2026-12-22' });
+      return JSON.stringify(rows) + Buffer.from(data).toString('utf8').replace(/<svg[\s\S]*<\/svg>/, '');
+    }],
+    ['manual', async (s) => {
+      const document = project(s);
+      const [process] = processesOf(document);
+      const manual = await buildRepositoryManual({ ...document, processes: [process!] }, { date: '2026-12-22', locale: 'en', format: 'html' });
+      return JSON.stringify([manual.notes, manual.doc.blocks.filter((b) => b.kind !== 'image')]);
+    }],
+  ];
+
+  test.each(views)('%s says the same as with ASCII ids', async (name, view) => {
+    const scratch = mkdtempSync(join(tmpdir(), 'lila-non-ascii-views-'));
+    try {
+      const expected = await view('', scratch);
+      // The tables have no row for the process itself.
+      for (const what of ['OUTER', 'INNER', 'TASK']) expect(expected).toContain(what);
+      if (/document|manual|usages/.test(name)) expect(expected).toContain('PROCESS');
+      expect(ascii(await view(SUFFIX, scratch))).toBe(expected);
+    } finally {
+      rmSync(scratch, { recursive: true, force: true });
+    }
   });
 });

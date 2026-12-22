@@ -1309,6 +1309,13 @@ export async function parseBpmn(xmlIn: string, options: ParseBpmnOptions = {}): 
   for (const id of [...Object.keys(c.nodes), ...Object.keys(c.flows)]) {
     originalIds[id] = c.originalIds[id] ?? id;
   }
+  // #1072: a view looks up the process and the flattened sub-processes in what was read from the
+  // file too (description, RACI, references), by the id written there. Only for an id outside
+  // ASCII, which the readers take, so no other output changes.
+  for (const id of [main.id, ...Object.keys(c.subprocesses)]) {
+    const original = c.sanitizedToOriginal.get(id);
+    if (original !== undefined && /[^\0-\x7F]/.test(original)) originalIds[id] = original;
+  }
 
   return {
     ir: {
