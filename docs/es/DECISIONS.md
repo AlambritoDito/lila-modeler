@@ -1204,8 +1204,9 @@ fija:
    cambia nada. Un valor distinto para la misma identidad se rechaza salvo que se elija reemplazar; dos
    valores distintos encontrados en un archivo son un conflicto y no dan valor.
 4. **`manual` y `observed` se almacenan; `simulated` se deriva** de una corrida guardada cada vez y
-   nunca se almacena. La corrida es la vigente más reciente del escenario del KPI. Las corridas
-   guardadas ganan un `savedAt` opcional, porque hoy no tienen fecha.
+   nunca se almacena. La elige `lastSavedRun` y la fecha el `savedAt` opcional, ambos de #924,
+   exactamente como en Resultados. Un costo, una duración o un recurso que nadie escribió no da valor, no
+   un 0.
 5. **Estado** (`met`, `near`, `missed`) a partir de la meta y una sola tolerancia absoluta, para
    `higher`, `lower` y `target`. Un valor ausente nunca es 0; la falta de valor y la de estado llevan
    cada una su motivo. Un valor se marca como antiguo tras un período entero sin uno nuevo, o cuando su
@@ -1217,8 +1218,8 @@ fija:
 Consecuencias: el tipo `kpi` gana `tolerance`, `metric` y `scenario`; el código público `E-MEDICION`
 (con motivos) y cinco avisos (`W-MEDICION-SIN-KPI`, `W-MEDICION-DUPLICADA`, `W-MEDICION-CONFLICTO`,
 `W-MEDICION-AMBITO`, `W-KPI-METRICA`). Borrar un KPI que tiene mediciones se rechaza salvo que quien
-llama lo pida; borrar un proceso las conserva. Resultados y un KPI deben elegir la corrida con una sola
-regla. Quedan fuera objetivos, iniciativas, cuadros de mando, ingesta, agregación y umbrales libres.
+llama lo pida; borrar un proceso las conserva. Quedan fuera objetivos, iniciativas, cuadros de
+mando, ingesta, agregación y umbrales libres.
 
 ---
 

@@ -1151,8 +1151,8 @@ settles them:
    changes nothing. A different value for the same identity is refused unless replacing is chosen;
    two different values found in a file are a conflict and give no value.
 4. **`manual` and `observed` are stored; `simulated` is derived** from a saved run each time and
-   never stored. The run is the newest current one of the KPI's scenario. Stored runs gain an optional
-   `savedAt`, because they have no date today.
+   never stored. The run is chosen by `lastSavedRun` and dated by the optional `savedAt`, both of #924,
+   exactly as in Results. A cost, a duration or a resource nobody entered gives no value, not 0.
 5. **Status** (`met`, `near`, `missed`) from the target and one absolute tolerance, for `higher`,
    `lower` and `target`. A missing value is never 0; no value and no status each carry a reason. A
    value is marked old after a whole period without a new one, or when its run is no longer current.
@@ -1162,9 +1162,8 @@ settles them:
 Consequences: the `kpi` type gains `tolerance`, `metric` and `scenario`; the public code
 `E-MEDICION` (with reasons) and five warnings (`W-MEDICION-SIN-KPI`, `W-MEDICION-DUPLICADA`,
 `W-MEDICION-CONFLICTO`, `W-MEDICION-AMBITO`, `W-KPI-METRICA`). Deleting a KPI that has measurements
-is refused unless the caller says so; deleting a process keeps them. Results and a KPI must choose
-the run by one rule. Goals, initiatives, scorecards, ingestion, aggregation and free thresholds are
-out.
+is refused unless the caller says so; deleting a process keeps them. Goals, initiatives, scorecards,
+ingestion, aggregation and free thresholds are out.
 
 ---
 

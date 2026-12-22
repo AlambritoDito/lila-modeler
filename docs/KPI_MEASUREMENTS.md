@@ -19,8 +19,8 @@ server). "Today" means `origin/lote/a1-v2` at `7ee7ff80` (2.0.0-alpha.8); "1.0.x
   about one place, the process or element it measures. Typed by hand or imported from Excel or CSV.
 - **One file per KPI**, `records/kpi-observation/<KPI id>.json` (§ 2).
 - **Three fields on the `kpi` object**: `tolerance`, `metric` and `scenario` (§ 3).
-- **Simulated values**, read from a saved run and never stored (§ 5), and one optional field on a
-  stored run, `savedAt`, without which a simulated value has no date (§ 5.4).
+- **Simulated values**, read from a saved run and never stored (§ 5). Their date is the optional
+  `savedAt` of a stored run (#924).
 - **A status** of three levels from a target and one tolerance (§ 6), and a rule for when a value is
   **old** (§ 7).
 
@@ -93,6 +93,11 @@ own check for external changes (`E-CAMBIO-EXTERNO`), which exists today.
 `{ process, element }` is the reference of RM-01 § 3.3, as two flat fields so that each one is a
 column of a sheet.
 
+A measurement of the process itself has **no `element`**, also when the usage index names the
+`bpmn:process` (RM-01 § 3.3); a write whose `element` is a `bpmn:process` of that model stores none. The
+several `bpmn:process` of a collaboration are one place. Found in a file, such an `element` is not one
+of the model's elements: it is kept and reported (`W-MEDICION-AMBITO`).
+
 **No person names.** There is no author, owner or "measured by" field and none is reserved. The role
 that answers for the indicator is `kpi.ownerRef`, a **role** of the catalog and never a person
 (RM-03 § 5.3). `origin` is free text, so the form and the import screen **must** say next to it that
@@ -117,7 +122,9 @@ it travels with every copy of the file and is not the place for a person's name.
   per line** in compact JSON, its fields in the order of § 2.3. One line per value is what lets git
   show and merge measurements one by one.
 - Measurements are sorted by `process` (absent first), then `element` (absent first), then `date`,
-  each by code unit. The order carries no meaning; a reader accepts any.
+  each by code unit; entries with the same identity keep their order. The order carries no meaning; a
+  reader accepts any.
+- Numbers are written as `JSON.stringify` writes them: `-0` becomes `0`, and `1e21` becomes `1e+21`.
 - Fields this build does not know are kept after the known ones, in a measurement and in the file.
 - A file nobody changed keeps the bytes it was read with, however it is formatted, as catalog
   objects and maps do today.
@@ -210,9 +217,11 @@ imported twice two measurements.
 | An identity it has, and every field given equals the stored one | The same | Nothing is written: `unchanged`. Importing the same sheet any number of times changes nothing. |
 | An identity it has, with another value, unit, source or origin | Something else | **Refused**, reason `exists`, showing both, unless the caller asks to **replace**. |
 
-- A field the write does not give (an absent column) is not compared and, on a replace, keeps its
-  stored value. An empty cell of a present column removes `origin`; for the others, § 8.2 says what
-  it means.
+- **`unit` not given means `kpi.unit`**, always: the value is read in the KPI's unit of today, so
+  against a value stored in another unit it is a different measurement. `source` or `origin` not given
+  is not compared and, on a replace, keeps its stored value; for a new identity `source` is the KPI's.
+  In a sheet, an absent column and an empty cell both mean "not given", except an empty `origin` cell
+  in a present column, which removes it.
 - Several values a day are out (§ 15): summarize them before writing.
 
 **Found in a file** (a merge, a hand edit), more than one entry with the same identity:
@@ -285,27 +294,49 @@ of the link.
 `metric` is one of these tokens. Each is a field of `RunResult` ([results format](RESULTS_FORMAT.md)
 § 2 and § 5); `element.` stands for `elements[<the linked element>]`.
 
-| Token | Dimension | Has a value when |
+| Token | Dimension | Has a value when `process.started` > 0 and |
 | --- | --- | --- |
-| `process.cycleTime.mean`, `.p50`, `.p90`, `.p95`, `.max` | time | `process.completed` > 0 |
-| `process.waitTime.mean`, `.p50`, `.p90`, `.p95`, `.max` | time | `process.completed` > 0 |
-| `process.completed` | count of cases | always |
-| `process.throughputPerHour` | cases per hour | always |
-| `process.costPerCase` | money | `process.completed` > 0 |
-| `process.totalCost` | money | always |
-| `process.withinServiceLevel` | fraction | `process.completed` > 0 and the run declares `run.serviceLevel` |
-| `element.completed` | count | always |
-| `element.processing.mean`, `.max` | time | the element's `completed` > 0 |
-| `element.resourceWait.mean`, `.max` | time | the element's `completed` > 0 |
-| `element.offHoursWait.mean`, `.max` | time | the element's `completed` > 0 |
-| `element.queueLength.mean`, `.max` | count | always |
-| `element.fixedCostTotal` | money | always |
+| `process.cycleTime.mean`, `.p50`, `.p90`, `.p95`, `.max` | time | `process.completed` > 0, and the scenario **has a duration** |
+| `process.waitTime.mean`, `.p50`, `.p90`, `.p95`, `.max` | time | `process.completed` > 0, and the scenario **has a wait** |
+| `process.completed` | count of cases | — |
+| `process.throughputPerHour` | cases per hour | — |
+| `process.costPerCase` | money | `process.completed` > 0, and the scenario **has a cost** |
+| `process.totalCost` | money | the scenario **has a cost** |
+| `process.withinServiceLevel` | fraction | `process.completed` > 0, the scenario declares `run.serviceLevel` and **has a duration** |
+| `element.completed` | count | — |
+| `element.processing.mean`, `.max` | time | the element's `completed` > 0, and it has a `processingTime` |
+| `element.resourceWait.mean`, `.max` | time | the element's `completed` > 0, and it has `resources` |
+| `element.offHoursWait.mean`, `.max` | time | the element's `completed` > 0, and it **has a calendar** |
+| `element.queueLength.mean`, `.max` | count | it has `resources` or **has a calendar** |
+| `element.fixedCostTotal` | money | it has a `fixedCost` |
 
-- "Has a value when" is what keeps a missing value from reading as 0: the engine writes 0 for a time
-  that no case observed (the results format, § 2 "The empty set"). There the KPI has **no value**
-  (reason `no-observation`). A 0 with `completed` above 0 is a real 0.
-- The three `element.` time metrics apply to tasks, call activities and intermediate timers. A
-  gateway or an event has no duration, and its 0 is not a measurement (reason `not-in-run`).
+The conditions are read in the scenario the run used, `inputs.scenario`; an empty `resources` list
+counts as none:
+
+- It **has a cost** when some `resources[].costPerHour`, `resources[].fixedCost` or
+  `elements[].fixedCost` is above 0. A resolved scenario fills the costs of resources with 0, so there
+  a cost nobody entered cannot be told from one entered as 0.
+- An element **has a calendar** when it, or a pool in its `resources`, has a `calendar`; when such a
+  pool has its capacity by calendar; or when it has `resources` and there is a calendar named
+  `default`.
+- It **has a duration** when some task, call activity or intermediate timer has a `processingTime`. It
+  **has a wait** when some of them has `resources` or has a calendar.
+
+**Why.** The engine writes 0 both for what no case observed (the results format, § 2 "The empty set")
+and for what nobody entered: the same model without costs, without resources or without durations gives
+a cost, a wait or a cycle time of exactly 0 **(ran)**. "Cost per case, lower, target 50" would then
+read as met. The KPI has **no value** instead:
+
+- `no-cost`: the scenario of the run has no cost for the metric.
+- `not-entered`: a duration, resources, a calendar or the service level that the metric needs is
+  missing.
+- `no-observation`: no case started, or none completed where the metric needs one.
+
+When these conditions hold, a 0 is a real 0.
+
+- The `element.` time metrics and `queueLength` apply to tasks, call activities and intermediate
+  timers. On a gateway or another event they are always 0, which is not a measurement (reason
+  `not-in-run`). An embedded sub-process has no entry in a run (`not-in-run` too).
 - With several replications the value is the top-level one, the mean across replications.
 - Metrics of resource pools, flows and outcomes (`byEndEvent`) are not in the list: no `lila:kpiRef`
   points at a pool, and the others can be added as tokens later. The prefixes `resource.` and
@@ -330,19 +361,21 @@ A simulated KPI has **one value per place it is linked from**, and none when it 
 nowhere (`not-linked`).
 
 1. **Level.** A `process.` metric needs a link on the `bpmn:process`; an `element.` metric needs a
-   link on an element. Otherwise: `wrong-level`. In a collaboration, a run covers the whole model, so
-   each linked process of that model gets the same `process.` value.
+   link on an element. Otherwise: `wrong-level`. In a collaboration a run covers
+   the whole model, so its linked processes give one `process.` reading.
 2. **Scenario.** The scenario named by `scenario` in that process; when it has none by that name,
    `no-scenario`. When the field is absent and the process has exactly one scenario, that one;
    otherwise `scenario-not-chosen`.
-3. **Run.** Among the stored runs of that scenario, leaving out cancelled ones (`result.cancelled`):
-   the **current** ones (`isCurrentRun`: same model and scenario revision as now), and among them the
-   newest `savedAt`. Runs without `savedAt` count as older than any with it; ties go to the greatest
-   `id`.
-4. **No current run, but older ones:** the one with the highest model revision, then the highest
-   scenario revision, then as in 3. The value is shown as **old**, saying whether the model or the
-   scenario changed since (§ 7).
+3. **Run.** `lastSavedRun` (#924, `project/runs.ts`) is the only rule that orders stored runs; this
+   contract adds none. It is given the **current** runs of that scenario (`isCurrentRun`), exactly as
+   Results does.
+4. **No current run, but older ones:** `lastSavedRun` over all the runs of that scenario. The value is
+   shown as **old** (§ 7): `model-changed` when it reports `modelChanged`, otherwise
+   `scenario-changed`.
 5. **No run at all:** no value (`no-run`).
+
+**Known limit until it is fixed:** an engine write to a parent scenario (`extends`) does not make the
+runs of its child scenarios stale, so a KPI may show such a run as current, as Results does.
 
 ### 5.3 Derived, never stored
 
@@ -364,19 +397,19 @@ as a measurement. A copy would keep saying a number after the run that explains 
 A stored run has no date today: `StoredRun` is `id`, `scenarioName`, `result` and `inputs`
 **(read)**, `inputs.scenario.run.start` is the simulated calendar and not when it ran, and an archive
 writes the runs sorted by their random id, so their order says nothing either **(ran)**. Rule 2 of
-§ 1 cannot be met without one more field:
+§ 1 needs the optional `savedAt` of #924. Its form, and when a run counts as undated, are defined only
+in [the project format](PROJECT_FORMAT.md), "When a run was saved". `storedRun` takes it as an
+argument; its callers (the app, `lila run --save`, `run_simulation` with `saveRun`) read the clock.
+Runs already stored are never given one.
 
-| Field of `StoredRun` | Type | Required | Meaning |
-| --- | --- | --- | --- |
-| `savedAt` | string | no | The instant the run was stored, UTC, as `2026-12-01T10:00:00.000Z`. |
-
-- The app, `lila run --save` and `run_simulation` with `saveRun` write it on **new** runs. The engine
-  takes it as an argument and reads no clock. Runs already stored are never given one.
-- It is an optional field, which [the project format](PROJECT_FORMAT.md) allows in every version. A
-  1.0.0 build and 2.0.0-alpha.8 both open a run that has it, report nothing and write it back
-  **(ran)**; 1.0.2 has the same check **(read)**.
-- The value's date is the calendar date of `savedAt` where the reader is. Without the field, or when
-  it is not such an instant, the value says **"date not recorded"**, and nothing is guessed.
+- 1.0.0, 1.0.2 and 2.0.0-alpha.8 all open a run that has it, report nothing and write it back
+  **(ran)**.
+- **On screen**, the app shows the calendar date of that instant where the reader is.
+- **In files and answers** (JSON, MCP, the text of the CLI, any export), the date is `savedAt` exactly
+  as stored, an instant in UTC. The same file and the same `today` give the same output on every
+  machine.
+- When the run is undated, the value says **"date not recorded"** (`null` in JSON), and nothing is
+  guessed.
 
 ## 6. Status
 
@@ -389,7 +422,7 @@ are three levels: **`met`**, **`near`** and **`missed`**.
 | --- | --- | --- | --- |
 | `higher` | *v* ≥ *T* | *T* − *t* ≤ *v* < *T* | *v* < *T* − *t* |
 | `lower` | *v* ≤ *T* | *T* < *v* ≤ *T* + *t* | *v* > *T* + *t* |
-| `target` | \|*v* − *T*\| ≤ *t* | *t* < \|*v* − *T*\| ≤ 2*t* | \|*v* − *T*\| > 2*t* |
+| `target` | *T* − *t* ≤ *v* ≤ *T* + *t* | not `met`, and *T* − 2*t* ≤ *v* ≤ *T* + 2*t* | otherwise |
 
 - **`tolerance` is an amount in the unit, not a percentage**, so it works with a target of zero and
   with negative targets, where a percentage does not.
@@ -400,10 +433,11 @@ are three levels: **`met`**, **`near`** and **`missed`**.
   With `target`, 0 means only the exact value is `met` and there is no `near`; missing means there is
   no status (`no-tolerance`), because nobody said how close is close enough.
 - **Missing target, direction or value:** no status, with the reason. A target of 0 is a target.
-- **Decimal comparison.** The stored *v* is used, not the rounded one on screen. Each of *v*, *T* and
-  the results of *T* ± *t*, \|*v* − *T*\| and 2*t* is rounded to 12 significant digits before it is
-  compared (`Number(x.toPrecision(12))`). Without it, 0.7 against a target of 0.8 and a tolerance of
-  0.1 would be `missed`, since 0.8 − 0.1 is 0.7000000000000001 in binary.
+- **Decimal comparison.** The stored *v* is used, not the rounded one on screen. Each of *v*, *T*,
+  *T* ± *t* and *T* ± 2*t* is rounded to 12 significant digits before it is compared
+  (`Number(x.toPrecision(12))`). Without it, 0.7 against a target of 0.8 and a tolerance of 0.1 would
+  be `missed`, since 0.8 − 0.1 is 0.7000000000000001 in binary. A difference *v* − *T* is never
+  compared: subtracting close numbers loses the digits the rounding needs.
 
 ### 6.2 Worked examples
 
@@ -431,6 +465,8 @@ Every row was computed with the formula above **(ran)**. "—" is a missing fiel
 | | `target` | 21 | 1 | 24 | `missed` |
 | | `target` | 21 | 0 | 21.1 | `missed` |
 | | `target` | 21 | — | 21 | none: `no-tolerance` |
+| Fill weight, g | `target` | 10000 | 0.01 | 10000.01 | `met` |
+| | `target` | 10000 | 0.01 | 9999.98 | `near` |
 | Any | `higher` | — | 1 | 5 | none: `no-target` |
 | | — | 4 | 1 | 5 | none: `no-direction` |
 
@@ -461,7 +497,9 @@ Every row was computed with the formula above **(ran)**. "—" is a missing fiel
 | `wrong-level` | simulated | § 5.2, rule 1. |
 | `no-scenario`, `scenario-not-chosen` | simulated | § 5.2, rule 2. |
 | `no-run` | simulated | § 5.2, rule 5. |
-| `not-in-run` | simulated | The run has no such element or field, or the element has no duration. |
+| `not-in-run` | simulated | The run has no such element, or the metric does not apply to its kind (§ 5.1). |
+| `no-cost` | simulated | The scenario of the run has no costs (§ 5.1). |
+| `not-entered` | simulated | The scenario lacks what the metric measures (§ 5.1). |
 | `no-observation` | simulated | No case observed it (§ 5.1). |
 | `unit-mismatch` | simulated | `unit` does not fit the metric (§ 5.1). |
 | `other-unit` | status only | The last value is in another unit (§ 4.4). |
@@ -469,7 +507,9 @@ Every row was computed with the formula above **(ran)**. "—" is a missing fiel
 
 ## 7. When a value is old
 
-**Measured values** are old by age: when the days from `date` to today are **more than** this:
+**Measured values** are old by age: when the days from `date` to today are **more than** this. Days
+are whole calendar days, the difference of the two dates as UTC midnights; no time zone or clock change
+enters.
 
 | `frequency` | Days | Example |
 | --- | --- | --- |
@@ -507,9 +547,9 @@ these keys, exactly:
 | `element` | The BPMN id, or empty. | Only with `process`. |
 | `element.name` | Its name. | Never read. |
 | `date` | **Text** `YYYY-MM-DD`. | Required. Also a date cell (below). |
-| `value` | Number. | Required. Text is accepted when it is a number with a decimal point; `4,6` is refused, not guessed. |
+| `value` | Number. | Required. A cell shown as a percentage, a date or a time is refused (`cell-type`): its stored number is not the one on screen. Text is accepted when it is a number with a decimal point; `4,6` is refused, not guessed. |
 | `unit` | Text. | Empty or absent: the KPI's. |
-| `source` | `manual` or `observed`. | Empty or absent: the KPI's. |
+| `source` | `manual` or `observed`. | Empty or absent: not given (§ 4.1). |
 | `origin` | Text. | Optional. |
 
 - The smallest sheet that imports has `kpi`, `date` and `value`. Unknown columns are ignored and the
@@ -533,10 +573,14 @@ these keys, exactly:
   the old value next to the new one.
 - **Replacing is a choice made once for the import**, off by default. While it is off, a row with
   another value is refused with `exists`. The rest of the accepted rows are still written.
-- Two rows with the same identity in one sheet are both refused (`duplicate-row`), equal or not.
-- A row equal to what is stored is `unchanged` before any other check, so **an unmodified export is
-  a no-op**: also for measurements in an old unit, of a KPI that is now simulated, or whose process is
-  gone.
+- The export writes equal entries once and every entry of a conflict. On import, a row equal to **any**
+  stored entry of its identity is `unchanged`; among the remaining rows, two with the same identity are
+  both refused (`duplicate-row`). A replace of a conflict leaves the new value as the only one of its
+  date.
+- "Equal" compares each cell given with the cell the export would write for that entry, as the catalog
+  import does, and comes before any other check. So **an unmodified export is a no-op**: also for
+  measurements in an old unit or without one, of a KPI that is now simulated, or whose process is gone,
+  and for text a sheet changes on the way.
 - One import is one undoable command. Applied to a document that changed since the plan, it is
   planned again.
 - CSV uses the engine's CSV writer, with its formula-injection rule (#743), undone on import.
@@ -646,7 +690,8 @@ Measurements are not uses in the usage index of RM-01 § 4.
 - **Deleting a KPI that has measurements is refused**, `LILA-CATALOG` with the reason
   `has-measurements` and their number, unless the caller passes `deleteMeasurements`. Then the object
   and its file go in one undoable command. In the app, the confirmation says how many and is that
-  option. An excluded file is never deleted, so with one the deletion is refused (`unreadable`).
+  option. An excluded file is never deleted, so with one the deletion is refused (`unreadable`). A
+  file with no measurements (`[]`) goes with its KPI and refuses nothing.
 - The rule of RM-01 § 3.4 about links comes first and is unchanged (`E-OBJETO-EN-USO`).
   `replaceWith` and `removeReferences` rewrite the BPMN and **never move measurements** to the
   replacement: they measured another indicator.
@@ -664,9 +709,9 @@ Measurements are not uses in the usage index of RM-01 § 4.
 
 | Container | 1.0.x | 2.0.0-alpha.8 |
 | --- | --- | --- |
-| Version 3 `.lila` | Refuses, `LILA-MANIFEST`, "declares version 3" (1.0.0 **ran**, 1.0.2 **read**). Never writes. | Opens. The `kpi` is a read-only object of an unknown type; measurement files are kept silently, no `problems` **(ran)**. Saves both byte for byte, and two saves are identical **(ran)**. |
-| Version 3 folder | Refuses, `E-MANIFEST` (1.0.0 **ran**). | Opens with no `problems`; a save does not touch the measurement file **(ran)**. |
-| Version 1 `.lila` with a `records/` added by hand | Opens and reports the entry; 1.0.0 does not write it back **(ran)**, 1.0.2 keeps it **(read)**. | Opens as version 3 **(ran)** and saves version 3. |
+| Version 3 `.lila` | Refuses, `LILA-MANIFEST`, "declares version 3" **(ran)**. Never writes. | Opens. The `kpi` is a read-only object of an unknown type; measurement files are kept silently, no `problems` **(ran)**. Saves both byte for byte, and two saves are identical **(ran)**. |
+| Version 3 folder | Refuses, `E-MANIFEST` **(ran)**. | Opens with no `problems`; a save does not touch the measurement file **(ran)**. |
+| Version 1 `.lila` with a `records/` added by hand | Opens and reports the entry; 1.0.0 does not write it back, 1.0.2 keeps it **(ran)**. | Opens as version 3 **(ran)** and saves version 3. |
 
 - 2.0.0-alpha.8 refuses to edit or delete a `kpi`, with or without `removeReferences` **(ran)**. It can
   delete a process that measurements name; they show as unresolved in the first build that reads them.
@@ -697,16 +742,16 @@ interface Measurement { readonly process?: string; readonly element?: string; re
 interface MeasurementFile { readonly formatVersion: 1; readonly type: 'kpi-observation';
   readonly id: string; readonly measurements: readonly Measurement[]; readonly [field: string]: unknown }
 interface ProjectDocument { /* as today, plus */ readonly measurements?: readonly MeasurementFile[] }
-interface StoredRun { /* as today, plus */ readonly savedAt?: string }
 
-// The run a scenario shows (§ 5.2, rules 3 and 4). Results must use it too.
-function selectRun(process: ProcessDocument, scenario: string): { run: StoredRun; current: boolean } | null;
+// The run: lastSavedRun of project/runs.ts (#924), called as § 5.2 says.
 
 type KpiStatus = 'met' | 'near' | 'missed';
 function kpiStatus(kpi: CatalogObject, value: number): { status: KpiStatus } | { reason: string }; // § 6.1
 interface KpiReading {
   readonly kpi: string;
   readonly place: { readonly process: string; readonly element?: string } | null; // null: whole indicator
+  // date — measured: the calendar date. Simulated: `savedAt` as stored (an instant), or null when
+  // undated; only a screen turns it into a local date.
   readonly value: { readonly value: number; readonly unit?: string; readonly date: string | null;
     readonly source: 'manual' | 'observed' | 'simulated'; readonly origin?: string;
     readonly run?: { readonly id: string; readonly scenario: string } } | null;
@@ -719,13 +764,13 @@ function kpiSeries(document, request: { kpi: string; process?: string; element?:
   { points: Measurement[]; older: number; otherUnit: number; conflicts: string[]; future: Measurement[] };
 
 // Writes: one operation each, all or nothing.
-function recordMeasurements(document, kpi: string, rows: readonly MeasurementInput[], options?: { replace?: boolean }): MeasurementResult;
+function recordMeasurements(document, index: UsageIndex, kpi: string, rows: readonly MeasurementInput[], options?: { replace?: boolean }): MeasurementResult;
 function deleteMeasurements(document, kpi: string, keys: readonly MeasurementKey[] | 'all'): MeasurementResult;
 function relabelMeasurements(document, kpi: string, from: string | null, to: string | null): MeasurementResult;
 
 function measurementTable(document, index: UsageIndex): { columns: string[]; rows: CellValue[][] };          // § 8.1
-function planMeasurementImport(document, sheet: ReadSheet, options): MeasurementPlan;   // § 8.2
-function applyMeasurementImport(document, plan: MeasurementPlan): MeasurementResult;
+function planMeasurementImport(document, index: UsageIndex, sheet: ReadSheet, options): MeasurementPlan;   // § 8.2
+function applyMeasurementImport(document, index: UsageIndex, plan: MeasurementPlan): MeasurementResult;
 ```
 
 `kpiReadings` returns, in the order of § 4.5 and by KPI name then id, the readings of a process and
@@ -743,7 +788,7 @@ issues:
 | `lila kpi export`, `lila kpi import` | `export_kpi_sheet`, `import_kpi_sheet` | § 8 |
 
 - An answer always carries `source`, `date`, `unit`, `old` and `reason`; a missing value is `null`,
-  never 0 and never left out.
+  never 0 and never left out. It also states the `today` it used.
 - What the MCP tools return reaches the agent's model provider. That includes `origin`, one more
   reason for keeping names out of it.
 
@@ -770,8 +815,7 @@ These **must** stay identical, byte for byte:
   scenario or its revision.
 - The process document (Word, HTML), the RACI and risk exports, and the catalog sheets of every type
   other than `kpi`.
-- Runs already stored. **New** stored runs gain `savedAt`: the one deliberate change, in every
-  version. They already hold a random id, so no two saves of a run were ever the same bytes.
+- Runs already stored. New ones gain `savedAt` by #924, not by this contract.
 
 ## 15. Out of scope
 
@@ -812,11 +856,8 @@ No new IPC channel, IndexedDB store or dependency. What does not exist:
 | `kpi` as a known type, with forms, table and pickers | An unknown, read-only type (`CATALOG_TYPES`, `packages/engine/src/project/catalog.ts`) | M; it comes first |
 | Measurement files as part of the document | Kept entries. Maps show every place to touch: `lila.ts`, `projectIO.ts`, `document.ts`, `upgrade.ts`, `projectWatcher.ts`, the app's dirty mark and undo | M |
 | A file whose measurements are one per line | Every writer uses two-space JSON | S |
-| `savedAt` on new runs | `storedRun` (`runs.ts`) has no date; three callers | S |
-| One rule for the run on show | `App.tsx` and `Visor.tsx` take the last current run of the list, which after reopening is the one with the greatest random id. They **must** move to `selectRun`, or Results and a KPI can show different runs | S |
-| The date system of a workbook | `readWorkbook` lists the date cells and does not say whether the workbook counts from 1904 | S |
-| Element types for § 5.1 | In the parsed model only: the usage index would carry the type of an element with a `kpiRef` | S |
-| Staleness through `extends` | `isCurrentRun` compares the scenario's own revision. An engine write to a parent (`writeLilaScenario`) raises the parent's alone **(read)**, so the runs of its children still count as current. This gap exists today and this contract inherits it | S, its own issue |
+| The date system and percentage cells of a workbook | `readWorkbook` lists the date cells and does not say whether the workbook counts from 1904, nor which cells are shown as percentages | S |
+| Element types for § 5.1 | In the parsed model only: the usage index would carry the type of an element with a `kpiRef`, and the ids of each model's `bpmn:process` (§ 2.3) | S |
 
 ## 18. Owner decisions needed
 
@@ -841,7 +882,7 @@ KPI is a role.
 | --- | --- | --- |
 | 1 | The `kpi` type in the engine, with § 3; its CLI, MCP and sheet columns | Engine, `packages/mcp` |
 | 2 | Measurement files in the document: reading, writing, diagnostics, safe delete | Engine, desktop watcher |
-| 3 | `savedAt` and `selectRun`, used by Results | Engine, `App.tsx`, `Visor.tsx` |
+| 3 | Done by #924: `savedAt` and `lastSavedRun`, used by Results | — |
 | 4 | `kpiStatus`, `kpiReadings`, `kpiSeries` | Engine |
 | 5 | The sheet: table, plan and apply | Engine |
 | 6 | `lila kpi` and the MCP tools | Engine, `packages/mcp` |
@@ -849,5 +890,5 @@ KPI is a role.
 | 8 | A KPI's measurements: form, list, line, import preview | New view, `strings.*`, `app.css` |
 | 9 | The KPI list, and KPIs on the process card (session 10) | New view, `strings.*`, `app.css` |
 
-Slices 1–6 need no web work. 2 to 5 depend on 1; 7 to 9 edit the string catalogs and go one after
+Slices 1–6 need no web work. 2, 4 and 5 depend on 1; 7 to 9 edit the string catalogs and go one after
 another.

@@ -19,8 +19,8 @@ archivos hechos a mano; **(leído)** significa que se leyó el código y no se e
   solo lugar, el proceso o el elemento que mide. Se escribe a mano o se importa de Excel o CSV.
 - **Un archivo por KPI**, `records/kpi-observation/<id del KPI>.json` (§ 2).
 - **Tres campos en el objeto `kpi`**: `tolerance`, `metric` y `scenario` (§ 3).
-- **Valores simulados**, leídos de una corrida guardada y nunca almacenados (§ 5), y un campo opcional
-  en la corrida guardada, `savedAt`, sin el cual un valor simulado no tiene fecha (§ 5.4).
+- **Valores simulados**, leídos de una corrida guardada y nunca almacenados (§ 5). Su fecha es el
+  `savedAt` opcional de la corrida guardada (#924).
 - **Un estado** de tres niveles a partir de una meta y una sola tolerancia (§ 6), y una regla para
   saber cuándo un valor es **antiguo** (§ 7).
 
@@ -93,6 +93,11 @@ de cambios externos del propio contenedor (`E-CAMBIO-EXTERNO`), que existe hoy.
 `{ process, element }` es la referencia de RM-01 § 3.3, como dos campos planos para que cada uno sea
 una columna de la hoja.
 
+Una medición del proceso mismo **no tiene `element`**, tampoco cuando el índice de usos nombra el
+`bpmn:process` (RM-01 § 3.3); una escritura cuyo `element` es un `bpmn:process` de ese modelo no guarda
+ninguno. Los varios `bpmn:process` de una colaboración son un solo lugar. Encontrado en un archivo, un
+`element` así no es un elemento del modelo: se conserva y se informa (`W-MEDICION-AMBITO`).
+
 **Sin nombres de personas.** No hay campo de autor, de responsable ni de «medido por», y no se reserva
 ninguno. El rol que responde por el indicador es `kpi.ownerRef`, un **rol** del catálogo y nunca una
 persona (RM-03 § 5.3). `origin` es texto libre, así que el formulario y la pantalla de importación
@@ -118,8 +123,9 @@ una persona.
   por línea** en JSON compacto, con sus campos en el orden de § 2.3. Una línea por valor es lo que
   permite a git mostrar y mezclar las mediciones una a una.
 - Las mediciones se ordenan por `process` (primero las que no lo tienen), luego por `element` (primero
-  las que no lo tienen) y luego por `date`, cada uno por unidad de código. El orden no significa nada;
-  un lector acepta cualquiera.
+  las que no lo tienen) y luego por `date`, cada uno por unidad de código; las entradas con la
+  misma identidad mantienen su orden. El orden no significa nada; un lector acepta cualquiera.
+- Los números se escriben como los escribe `JSON.stringify`: `-0` queda `0`, y `1e21` queda `1e+21`.
 - Los campos que la versión no conoce se conservan después de los conocidos, en una medición y en el
   archivo.
 - Un archivo que nadie cambió conserva los bytes con que se leyó, sea cual sea su formato, como hoy los
@@ -214,9 +220,11 @@ veces en dos mediciones.
 | Una identidad que ya tiene, y todo campo dado es igual al almacenado | Lo mismo | No se escribe nada: `unchanged`. Importar la misma hoja las veces que sea no cambia nada. |
 | Una identidad que ya tiene, con otro valor, unidad, fuente u origen | Otra cosa | **Se rechaza**, motivo `exists`, mostrando ambos, salvo que quien llama pida **reemplazar**. |
 
-- Un campo que la escritura no da (una columna ausente) no se compara y, al reemplazar, mantiene su
-  valor almacenado. Una celda vacía de una columna presente quita `origin`; para las demás, § 8.2 dice
-  qué significa.
+- **`unit` sin dar significa `kpi.unit`**, siempre: el valor se lee en la unidad que el KPI tiene hoy,
+  así que frente a un valor almacenado en otra unidad es una medición distinta. `source` u `origin` sin
+  dar no se comparan y, al reemplazar, mantienen su valor almacenado; en una identidad nueva, `source`
+  es el del KPI. En una hoja, una columna ausente y una celda vacía significan las dos «sin dar», salvo
+  una celda `origin` vacía en una columna presente, que lo quita.
 - Varios valores al día quedan fuera (§ 15): resúmelos antes de escribir.
 
 **Encontradas en un archivo** (una mezcla, una edición a mano), más de una entrada con la misma
@@ -291,28 +299,49 @@ vínculo.
 ([formato de resultados](RESULTS_FORMAT.md) § 2 y § 5); `element.` representa
 `elements[<el elemento vinculado>]`.
 
-| Valor | Dimensión | Tiene valor cuando |
+| Valor | Dimensión | Tiene valor cuando `process.started` > 0 y |
 | --- | --- | --- |
-| `process.cycleTime.mean`, `.p50`, `.p90`, `.p95`, `.max` | tiempo | `process.completed` > 0 |
-| `process.waitTime.mean`, `.p50`, `.p90`, `.p95`, `.max` | tiempo | `process.completed` > 0 |
-| `process.completed` | cantidad de casos | siempre |
-| `process.throughputPerHour` | casos por hora | siempre |
-| `process.costPerCase` | dinero | `process.completed` > 0 |
-| `process.totalCost` | dinero | siempre |
-| `process.withinServiceLevel` | fracción | `process.completed` > 0 y la corrida declara `run.serviceLevel` |
-| `element.completed` | cantidad | siempre |
-| `element.processing.mean`, `.max` | tiempo | `completed` del elemento > 0 |
-| `element.resourceWait.mean`, `.max` | tiempo | `completed` del elemento > 0 |
-| `element.offHoursWait.mean`, `.max` | tiempo | `completed` del elemento > 0 |
-| `element.queueLength.mean`, `.max` | cantidad | siempre |
-| `element.fixedCostTotal` | dinero | siempre |
+| `process.cycleTime.mean`, `.p50`, `.p90`, `.p95`, `.max` | tiempo | `process.completed` > 0, y el escenario **tiene una duración** |
+| `process.waitTime.mean`, `.p50`, `.p90`, `.p95`, `.max` | tiempo | `process.completed` > 0, y el escenario **tiene una espera** |
+| `process.completed` | cantidad de casos | — |
+| `process.throughputPerHour` | casos por hora | — |
+| `process.costPerCase` | dinero | `process.completed` > 0, y el escenario **tiene un costo** |
+| `process.totalCost` | dinero | el escenario **tiene un costo** |
+| `process.withinServiceLevel` | fracción | `process.completed` > 0, el escenario declara `run.serviceLevel` y **tiene una duración** |
+| `element.completed` | cantidad | — |
+| `element.processing.mean`, `.max` | tiempo | `completed` del elemento > 0, y tiene un `processingTime` |
+| `element.resourceWait.mean`, `.max` | tiempo | `completed` del elemento > 0, y tiene `resources` |
+| `element.offHoursWait.mean`, `.max` | tiempo | `completed` del elemento > 0, y **tiene un calendario** |
+| `element.queueLength.mean`, `.max` | cantidad | tiene `resources` o **tiene un calendario** |
+| `element.fixedCostTotal` | dinero | tiene un `fixedCost` |
 
-- «Tiene valor cuando» es lo que impide que un valor ausente se lea como 0: el motor escribe 0 para un
-  tiempo que ningún caso observó (el formato de resultados, § 2, «El conjunto vacío»). Ahí el KPI
-  **no tiene valor** (motivo `no-observation`). Un 0 con `completed` mayor que 0 es un 0 real.
-- Las tres métricas de tiempo de `element.` aplican a tareas, actividades de llamada y temporizadores
-  intermedios. Una compuerta o un evento no tiene duración, y su 0 no es una medición (motivo
-  `not-in-run`).
+Las condiciones se leen en el escenario que usó la corrida, `inputs.scenario`; una lista `resources`
+vacía cuenta como ninguna:
+
+- **Tiene un costo** cuando algún `resources[].costPerHour`, `resources[].fixedCost` o
+  `elements[].fixedCost` es mayor que 0. Un escenario resuelto rellena con 0 los costos de los recursos,
+  así que ahí un costo que nadie escribió no se distingue de uno escrito como 0.
+- Un elemento **tiene un calendario** cuando él, o un pool de sus `resources`, tiene un `calendar`; cuando
+  un pool así tiene su capacidad por calendario; o cuando tiene `resources` y existe un calendario llamado
+  `default`.
+- **Tiene una duración** cuando alguna tarea, actividad de llamada o temporizador intermedio tiene un
+  `processingTime`. **Tiene una espera** cuando alguno de ellos tiene `resources` o tiene un calendario.
+
+**Por qué.** El motor escribe 0 tanto para lo que ningún caso observó (el formato de resultados, § 2, «El
+conjunto vacío») como para lo que nadie escribió: el mismo modelo sin costos, sin recursos o sin
+duraciones da un costo, una espera o un tiempo de ciclo de exactamente 0 **(ejecutado)**. «Costo por
+caso, `lower`, meta 50» se leería entonces como cumplido. En su lugar, el KPI **no tiene valor**:
+
+- `no-cost`: el escenario de la corrida no tiene ningún costo para la métrica.
+- `not-entered`: falta una duración, unos recursos, un calendario o el nivel de servicio que la métrica
+  necesita.
+- `no-observation`: no empezó ningún caso, o no terminó ninguno donde la métrica lo necesita.
+
+Cuando se cumplen estas condiciones, un 0 es un 0 real.
+
+- Las métricas de tiempo de `element.` y `queueLength` aplican a tareas, actividades de llamada y
+  temporizadores intermedios. En una compuerta u otro evento son siempre 0, y eso no es una medición
+  (motivo `not-in-run`). Un subproceso embebido no tiene entrada en una corrida (también `not-in-run`).
 - Con varias réplicas, el valor es el del nivel superior, la media entre réplicas.
 - Las métricas de pools de recursos, flujos y resultados finales (`byEndEvent`) no están en la lista:
   ningún `lila:kpiRef` apunta a un pool, y las otras pueden añadirse después. Los prefijos `resource.` y
@@ -337,19 +366,22 @@ Un KPI simulado tiene **un valor por cada lugar desde el que está vinculado**, 
 vinculado desde ninguno (`not-linked`).
 
 1. **Nivel.** Una métrica `process.` necesita un vínculo en el `bpmn:process`; una métrica `element.`
-   necesita un vínculo en un elemento. Si no: `wrong-level`. En una colaboración, una corrida cubre el
-   modelo entero, así que cada proceso vinculado de ese modelo recibe el mismo valor `process.`.
+   necesita un vínculo en un elemento. Si no: `wrong-level`. En una colaboración una corrida cubre
+   el modelo entero, así que sus procesos vinculados dan una sola lectura `process.`.
 2. **Escenario.** El escenario que nombra `scenario` en ese proceso; cuando no tiene ninguno con ese
    nombre, `no-scenario`. Cuando el campo falta y el proceso tiene exactamente un escenario, ese; si no,
    `scenario-not-chosen`.
-3. **Corrida.** Entre las corridas guardadas de ese escenario, sin contar las canceladas
-   (`result.cancelled`): las **vigentes** (`isCurrentRun`: la misma revisión de modelo y de escenario que
-   ahora), y entre ellas la de `savedAt` más reciente. Las corridas sin `savedAt` cuentan como más
-   antiguas que cualquiera que lo tenga; los empates los gana el `id` mayor.
-4. **Ninguna vigente, pero sí anteriores:** la de mayor revisión de modelo, luego la de mayor revisión de
-   escenario, luego como en 3. El valor se muestra como **antiguo**, diciendo si desde entonces cambió
-   el modelo o el escenario (§ 7).
+3. **Corrida.** `lastSavedRun` (#924, `project/runs.ts`) es la única regla que ordena las corridas
+   guardadas; este contrato no añade ninguna. Recibe las corridas **vigentes** de ese escenario
+   (`isCurrentRun`), exactamente como hace Resultados.
+4. **Ninguna vigente, pero sí anteriores:** `lastSavedRun` sobre todas las corridas de ese escenario. El
+   valor se muestra como **antiguo** (§ 7): `model-changed` cuando informa `modelChanged`, si no
+   `scenario-changed`.
 5. **Ninguna corrida:** sin valor (`no-run`).
+
+**Límite conocido hasta que se corrija:** una escritura del motor en un escenario padre (`extends`) no
+deja desactualizadas las corridas de sus escenarios hijos, así que un KPI puede mostrar una de ellas
+como vigente, igual que Resultados.
 
 ### 5.3 Derivado, nunca almacenado
 
@@ -371,19 +403,19 @@ como medición. Una copia seguiría diciendo un número después de desaparecer 
 Una corrida guardada no tiene fecha hoy: `StoredRun` es `id`, `scenarioName`, `result` e `inputs`
 **(leído)**, `inputs.scenario.run.start` es el calendario simulado y no cuándo se ejecutó, y un archivo
 escribe las corridas ordenadas por su id aleatorio, así que su orden tampoco dice nada **(ejecutado)**.
-La regla 2 de § 1 no puede cumplirse sin un campo más:
+La regla 2 de § 1 necesita el `savedAt` opcional de #924. Su forma, y cuándo una corrida cuenta como sin
+fecha, se definen solo en [el formato del proyecto](PROJECT_FORMAT.md), «Cuándo se guardó una corrida».
+`storedRun` lo recibe como argumento; quienes lo llaman (la app, `lila run --save`, `run_simulation` con
+`saveRun`) leen el reloj. A las corridas ya guardadas nunca se les pone.
 
-| Campo de `StoredRun` | Tipo | Obligatorio | Significado |
-| --- | --- | --- | --- |
-| `savedAt` | texto | no | El instante en que se guardó la corrida, en UTC, como `2026-12-01T10:00:00.000Z`. |
-
-- La app, `lila run --save` y `run_simulation` con `saveRun` lo escriben en las corridas **nuevas**. El
-  motor lo recibe como argumento y no lee ningún reloj. A las corridas ya guardadas nunca se les pone.
-- Es un campo opcional, que [el formato del proyecto](PROJECT_FORMAT.md) permite en toda versión. Una
-  versión 1.0.0 y la 2.0.0-alpha.8 abren ambas una corrida que lo tiene, no informan nada y lo vuelven a
-  escribir **(ejecutado)**; 1.0.2 tiene la misma comprobación **(leído)**.
-- La fecha del valor es la fecha de calendario de `savedAt` donde está quien lee. Sin el campo, o cuando
-  no es un instante así, el valor dice **«fecha no registrada»**, y no se adivina nada.
+- 1.0.0, 1.0.2 y 2.0.0-alpha.8 abren una corrida que lo tiene, no informan nada y lo vuelven a escribir
+  **(ejecutado)**.
+- **En pantalla**, la app muestra la fecha de calendario de ese instante donde está quien lee.
+- **En archivos y respuestas** (JSON, MCP, el texto de la CLI, cualquier exportación), la fecha es
+  `savedAt` exactamente como está guardado, un instante en UTC. El mismo archivo y el mismo `today` dan
+  la misma salida en cualquier máquina.
+- Cuando la corrida no tiene fecha, el valor dice **«fecha no registrada»** (`null` en JSON), y no se
+  adivina nada.
 
 ## 6. Estado
 
@@ -396,7 +428,7 @@ niveles: **`met`** (cumple), **`near`** (cerca) y **`missed`** (no cumple).
 | --- | --- | --- | --- |
 | `higher` | *v* ≥ *T* | *T* − *t* ≤ *v* < *T* | *v* < *T* − *t* |
 | `lower` | *v* ≤ *T* | *T* < *v* ≤ *T* + *t* | *v* > *T* + *t* |
-| `target` | \|*v* − *T*\| ≤ *t* | *t* < \|*v* − *T*\| ≤ 2*t* | \|*v* − *T*\| > 2*t* |
+| `target` | *T* − *t* ≤ *v* ≤ *T* + *t* | no es `met`, y *T* − 2*t* ≤ *v* ≤ *T* + 2*t* | en otro caso |
 
 - **`tolerance` es una cantidad en la unidad, no un porcentaje**, así que funciona con una meta de cero
   y con metas negativas, donde un porcentaje no.
@@ -407,10 +439,11 @@ niveles: **`met`** (cumple), **`near`** (cerca) y **`missed`** (no cumple).
   `target`, 0 significa que solo el valor exacto es `met` y no hay `near`; ausente significa que no hay
   estado (`no-tolerance`), porque nadie dijo cuánto es lo bastante cerca.
 - **Meta, dirección o valor ausentes:** sin estado, con el motivo. Una meta de 0 es una meta.
-- **Comparación decimal.** Se usa el *v* almacenado, no el redondeado en pantalla. *v*, *T* y los
-  resultados de *T* ± *t*, \|*v* − *T*\| y 2*t* se redondean cada uno a 12 cifras significativas antes de
-  compararse (`Number(x.toPrecision(12))`). Sin eso, 0,7 contra una meta de 0,8 y una tolerancia de 0,1
-  sería `missed`, ya que 0,8 − 0,1 es 0,7000000000000001 en binario.
+- **Comparación decimal.** Se usa el *v* almacenado, no el redondeado en pantalla. *v*, *T*, *T* ± *t* y
+  *T* ± 2*t* se redondean cada uno a 12 cifras significativas antes de compararse
+  (`Number(x.toPrecision(12))`). Sin eso, 0,7 contra una meta de 0,8 y una tolerancia de 0,1 sería
+  `missed`, ya que 0,8 − 0,1 es 0,7000000000000001 en binario. Una diferencia *v* − *T* nunca se compara:
+  restar números cercanos pierde las cifras que el redondeo necesita.
 
 ### 6.2 Ejemplos resueltos
 
@@ -438,6 +471,8 @@ Cada fila se calculó con la fórmula de arriba **(ejecutado)**. «—» es un c
 | | `target` | 21 | 1 | 24 | `missed` |
 | | `target` | 21 | 0 | 21,1 | `missed` |
 | | `target` | 21 | — | 21 | ninguno: `no-tolerance` |
+| Peso de llenado, g | `target` | 10000 | 0,01 | 10000,01 | `met` |
+| | `target` | 10000 | 0,01 | 9999,98 | `near` |
 | Cualquiera | `higher` | — | 1 | 5 | ninguno: `no-target` |
 | | — | 4 | 1 | 5 | ninguno: `no-direction` |
 
@@ -469,7 +504,9 @@ Cada fila se calculó con la fórmula de arriba **(ejecutado)**. «—» es un c
 | `wrong-level` | simulados | § 5.2, regla 1. |
 | `no-scenario`, `scenario-not-chosen` | simulados | § 5.2, regla 2. |
 | `no-run` | simulados | § 5.2, regla 5. |
-| `not-in-run` | simulados | La corrida no tiene ese elemento o campo, o el elemento no tiene duración. |
+| `not-in-run` | simulados | La corrida no tiene ese elemento, o la métrica no aplica a su clase (§ 5.1). |
+| `no-cost` | simulados | El escenario de la corrida no tiene costos (§ 5.1). |
+| `not-entered` | simulados | Al escenario le falta lo que la métrica mide (§ 5.1). |
 | `no-observation` | simulados | Ningún caso lo observó (§ 5.1). |
 | `unit-mismatch` | simulados | `unit` no corresponde a la métrica (§ 5.1). |
 | `other-unit` | solo el estado | El último valor está en otra unidad (§ 4.4). |
@@ -477,7 +514,9 @@ Cada fila se calculó con la fórmula de arriba **(ejecutado)**. «—» es un c
 
 ## 7. Cuándo un valor es antiguo
 
-**Los valores medidos** son antiguos por edad: cuando los días de `date` a hoy son **más que** estos:
+**Los valores medidos** son antiguos por edad: cuando los días de `date` a hoy son **más que** estos. Los
+días son días de calendario enteros, la diferencia de las dos fechas como medianoches UTC; no entra
+ninguna zona horaria ni cambio de hora.
 
 | `frequency` | Días | Ejemplo |
 | --- | --- | --- |
@@ -515,9 +554,9 @@ fila 1 lleva estas claves, exactamente:
 | `element` | El id BPMN, o vacía. | Solo con `process`. |
 | `element.name` | Su nombre. | Nunca se lee. |
 | `date` | **Texto** `YYYY-MM-DD`. | Obligatoria. También una celda de fecha (abajo). |
-| `value` | Número. | Obligatoria. Se acepta texto cuando es un número con punto decimal; `4,6` se rechaza, no se adivina. |
+| `value` | Número. | Obligatoria. Una celda que se muestra como porcentaje, fecha u hora se rechaza (`cell-type`): su número almacenado no es el de la pantalla. Se acepta texto cuando es un número con punto decimal; `4,6` se rechaza, no se adivina. |
 | `unit` | Texto. | Vacía o ausente: la del KPI. |
-| `source` | `manual` u `observed`. | Vacía o ausente: la del KPI. |
+| `source` | `manual` u `observed`. | Vacía o ausente: sin dar (§ 4.1). |
 | `origin` | Texto. | Opcional. |
 
 - La hoja más pequeña que se importa tiene `kpi`, `date` y `value`. Las columnas desconocidas se ignoran
@@ -541,10 +580,14 @@ fila 1 lleva estas claves, exactamente:
   y el valor anterior junto al nuevo.
 - **Reemplazar es una elección que se hace una vez por importación**, desactivada por defecto. Mientras
   lo está, una fila con otro valor se rechaza con `exists`. Las demás filas aceptadas se escriben igual.
-- Dos filas con la misma identidad en una hoja se rechazan las dos (`duplicate-row`), iguales o no.
-- Una fila igual a lo almacenado es `unchanged` antes de cualquier otra comprobación, así que **una
-  exportación sin modificar no cambia nada**: tampoco con mediciones en una unidad anterior, de un KPI
-  que ahora es simulado o cuyo proceso ya no está.
+- La exportación escribe una vez las entradas iguales y todas las entradas de un conflicto. Al importar,
+  una fila igual a **cualquier** entrada almacenada de su identidad es `unchanged`; entre las filas
+  restantes, dos con la misma identidad se rechazan las dos (`duplicate-row`). Reemplazar un conflicto
+  deja el valor nuevo como el único de su fecha.
+- «Igual» compara cada celda dada con la que la exportación escribiría para esa entrada, como hace la
+  importación del catálogo, y va antes de cualquier otra comprobación. Así que **una exportación sin
+  modificar no cambia nada**: tampoco con mediciones en una unidad anterior o sin ella, de un KPI que
+  ahora es simulado o cuyo proceso ya no está, ni con texto que una hoja altera por el camino.
 - Una importación es un solo comando que se puede deshacer. Aplicada a un documento que cambió desde el
   plan, se vuelve a planificar.
 - El CSV usa el escritor CSV del motor, con su regla contra la inyección de fórmulas (#743), deshecha al
@@ -656,6 +699,7 @@ Las mediciones no son usos en el índice de usos de RM-01 § 4.
   número, salvo que quien llama pase `deleteMeasurements`. Entonces el objeto y su archivo se van en un
   solo comando que se puede deshacer. En la app, la confirmación dice cuántas son y es esa opción. Un
   archivo excluido nunca se borra, así que con uno el borrado se rechaza (`unreadable`).
+  Un archivo sin mediciones (`[]`) se va con su KPI y no impide nada.
 - La regla de RM-01 § 3.4 sobre los vínculos va primero y no cambia (`E-OBJETO-EN-USO`). `replaceWith` y
   `removeReferences` reescriben el BPMN y **nunca pasan mediciones** al sustituto: medían otro indicador.
 - **Borrar un proceso o un elemento conserva sus mediciones**, que se muestran entonces como no
@@ -672,9 +716,9 @@ Las mediciones no son usos en el índice de usos de RM-01 § 4.
 
 | Contenedor | 1.0.x | 2.0.0-alpha.8 |
 | --- | --- | --- |
-| `.lila` de versión 3 | Lo rechaza, `LILA-MANIFEST`, «declares version 3» (1.0.0 **ejecutado**, 1.0.2 **leído**). Nunca escribe. | Lo abre. El `kpi` es un objeto de solo lectura de un tipo desconocido; los archivos de mediciones se conservan en silencio, sin `problems` **(ejecutado)**. Guarda ambos byte a byte, y dos guardados son idénticos **(ejecutado)**. |
-| Carpeta de versión 3 | La rechaza, `E-MANIFEST` (1.0.0 **ejecutado**). | La abre sin `problems`; un guardado no toca el archivo de mediciones **(ejecutado)**. |
-| `.lila` de versión 1 con un `records/` añadido a mano | Lo abre e informa la entrada; 1.0.0 no la vuelve a escribir **(ejecutado)**, 1.0.2 la conserva **(leído)**. | Lo abre como versión 3 **(ejecutado)** y guarda versión 3. |
+| `.lila` de versión 3 | Lo rechaza, `LILA-MANIFEST`, «declares version 3» **(ejecutado)**. Nunca escribe. | Lo abre. El `kpi` es un objeto de solo lectura de un tipo desconocido; los archivos de mediciones se conservan en silencio, sin `problems` **(ejecutado)**. Guarda ambos byte a byte, y dos guardados son idénticos **(ejecutado)**. |
+| Carpeta de versión 3 | La rechaza, `E-MANIFEST` **(ejecutado)**. | La abre sin `problems`; un guardado no toca el archivo de mediciones **(ejecutado)**. |
+| `.lila` de versión 1 con un `records/` añadido a mano | Lo abre e informa la entrada; 1.0.0 no la vuelve a escribir, 1.0.2 la conserva **(ejecutado)**. | Lo abre como versión 3 **(ejecutado)** y guarda versión 3. |
 
 - 2.0.0-alpha.8 se niega a editar o borrar un `kpi`, con o sin `removeReferences` **(ejecutado)**. Puede
   borrar un proceso que nombran unas mediciones; se muestran como no resueltas en la primera versión que
@@ -706,16 +750,16 @@ interface Measurement { readonly process?: string; readonly element?: string; re
 interface MeasurementFile { readonly formatVersion: 1; readonly type: 'kpi-observation';
   readonly id: string; readonly measurements: readonly Measurement[]; readonly [field: string]: unknown }
 interface ProjectDocument { /* como hoy, más */ readonly measurements?: readonly MeasurementFile[] }
-interface StoredRun { /* como hoy, más */ readonly savedAt?: string }
 
-// La corrida que muestra un escenario (§ 5.2, reglas 3 y 4). Resultados debe usarla también.
-function selectRun(process: ProcessDocument, scenario: string): { run: StoredRun; current: boolean } | null;
+// La corrida: lastSavedRun de project/runs.ts (#924), llamada como dice § 5.2.
 
 type KpiStatus = 'met' | 'near' | 'missed';
 function kpiStatus(kpi: CatalogObject, value: number): { status: KpiStatus } | { reason: string }; // § 6.1
 interface KpiReading {
   readonly kpi: string;
   readonly place: { readonly process: string; readonly element?: string } | null; // null: indicador completo
+  // date — medido: la fecha de calendario. Simulado: `savedAt` como está guardado (un instante), o null
+  // sin fecha; solo una pantalla lo convierte en fecha local.
   readonly value: { readonly value: number; readonly unit?: string; readonly date: string | null;
     readonly source: 'manual' | 'observed' | 'simulated'; readonly origin?: string;
     readonly run?: { readonly id: string; readonly scenario: string } } | null;
@@ -728,13 +772,13 @@ function kpiSeries(document, request: { kpi: string; process?: string; element?:
   { points: Measurement[]; older: number; otherUnit: number; conflicts: string[]; future: Measurement[] };
 
 // Escrituras: una operación cada una, todo o nada.
-function recordMeasurements(document, kpi: string, rows: readonly MeasurementInput[], options?: { replace?: boolean }): MeasurementResult;
+function recordMeasurements(document, index: UsageIndex, kpi: string, rows: readonly MeasurementInput[], options?: { replace?: boolean }): MeasurementResult;
 function deleteMeasurements(document, kpi: string, keys: readonly MeasurementKey[] | 'all'): MeasurementResult;
 function relabelMeasurements(document, kpi: string, from: string | null, to: string | null): MeasurementResult;
 
 function measurementTable(document, index: UsageIndex): { columns: string[]; rows: CellValue[][] };          // § 8.1
-function planMeasurementImport(document, sheet: ReadSheet, options): MeasurementPlan;   // § 8.2
-function applyMeasurementImport(document, plan: MeasurementPlan): MeasurementResult;
+function planMeasurementImport(document, index: UsageIndex, sheet: ReadSheet, options): MeasurementPlan;   // § 8.2
+function applyMeasurementImport(document, index: UsageIndex, plan: MeasurementPlan): MeasurementResult;
 ```
 
 `kpiReadings` devuelve, en el orden de § 4.5 y por nombre de KPI y luego id, las lecturas de un proceso y
@@ -752,7 +796,7 @@ los issues:
 | `lila kpi export`, `lila kpi import` | `export_kpi_sheet`, `import_kpi_sheet` | § 8 |
 
 - Una respuesta lleva siempre `source`, `date`, `unit`, `old` y `reason`; un valor ausente es `null`,
-  nunca 0 y nunca omitido.
+  nunca 0 y nunca omitido. También dice el `today` que usó.
 - Lo que devuelven las herramientas MCP llega al proveedor del modelo del agente. Eso incluye `origin`,
   una razón más para no poner nombres en él.
 
@@ -782,9 +826,7 @@ Esto **debe** quedar idéntico, byte a byte:
   revisión.
 - El documento del proceso (Word, HTML), las exportaciones RACI y de riesgos, y las hojas del catálogo de
   todo tipo que no sea `kpi`.
-- Las corridas ya guardadas. Las corridas guardadas **nuevas** ganan `savedAt`: el único cambio
-  deliberado, en toda versión. Ya llevan un id aleatorio, así que dos guardados de una corrida nunca
-  fueron los mismos bytes.
+- Las corridas ya guardadas. Las nuevas ganan `savedAt` por #924, no por este contrato.
 
 ## 15. Fuera de alcance
 
@@ -825,11 +867,8 @@ Ningún canal IPC, almacén IndexedDB ni dependencia nuevos. Lo que no existe:
 | `kpi` como tipo conocido, con formularios, tabla y selectores | Un tipo desconocido y de solo lectura (`CATALOG_TYPES`, `packages/engine/src/project/catalog.ts`) | M; va primero |
 | Los archivos de mediciones como parte del documento | Entradas conservadas. Los mapas muestran cada sitio que hay que tocar: `lila.ts`, `projectIO.ts`, `document.ts`, `upgrade.ts`, `projectWatcher.ts`, la marca de cambios sin guardar y el deshacer de la app | M |
 | Un archivo con una medición por línea | Todo escritor usa JSON con dos espacios | S |
-| `savedAt` en las corridas nuevas | `storedRun` (`runs.ts`) no tiene fecha; tres llamadores | S |
-| Una sola regla para la corrida que se muestra | `App.tsx` y `Visor.tsx` toman la última corrida vigente de la lista, que tras reabrir es la de mayor id aleatorio. **Deben** pasar a `selectRun`, o Resultados y un KPI pueden mostrar corridas distintas | S |
-| El sistema de fechas de un libro | `readWorkbook` enumera las celdas de fecha y no dice si el libro cuenta desde 1904 | S |
-| Tipos de elemento para § 5.1 | Solo en el modelo analizado: el índice de usos llevaría el tipo de un elemento con `kpiRef` | S |
-| Vigencia a través de `extends` | `isCurrentRun` compara la revisión del propio escenario. Una escritura del motor en un padre (`writeLilaScenario`) sube solo la del padre **(leído)**, así que las corridas de sus hijos siguen contando como vigentes. Este hueco existe hoy y este contrato lo hereda | S, su propio issue |
+| El sistema de fechas y las celdas de porcentaje de un libro | `readWorkbook` enumera las celdas de fecha y no dice si el libro cuenta desde 1904, ni qué celdas se muestran como porcentaje | S |
+| Tipos de elemento para § 5.1 | Solo en el modelo analizado: el índice de usos llevaría el tipo de un elemento con `kpiRef`, y los ids de los `bpmn:process` de cada modelo (§ 2.3) | S |
 
 ## 18. Decisiones del dueño pendientes
 
@@ -854,7 +893,7 @@ responsable de un KPI es un rol.
 | --- | --- | --- |
 | 1 | El tipo `kpi` en el motor, con § 3; su CLI, MCP y columnas de hoja | Motor, `packages/mcp` |
 | 2 | Los archivos de mediciones en el documento: lectura, escritura, diagnósticos, borrado seguro | Motor, vigilante de escritorio |
-| 3 | `savedAt` y `selectRun`, usados por Resultados | Motor, `App.tsx`, `Visor.tsx` |
+| 3 | Hecho por #924: `savedAt` y `lastSavedRun`, usados por Resultados | — |
 | 4 | `kpiStatus`, `kpiReadings`, `kpiSeries` | Motor |
 | 5 | La hoja: tabla, plan y aplicación | Motor |
 | 6 | `lila kpi` y las herramientas MCP | Motor, `packages/mcp` |
@@ -862,5 +901,5 @@ responsable de un KPI es un rol.
 | 8 | Las mediciones de un KPI: formulario, lista, línea, vista previa de importación | Vista nueva, `strings.*`, `app.css` |
 | 9 | La lista de KPI, y los KPI en la ficha del proceso (sesión 10) | Vista nueva, `strings.*`, `app.css` |
 
-Los cortes 1–6 no necesitan trabajo web. Del 2 al 5 dependen del 1; del 7 al 9 editan los catálogos de
+Los cortes 1–6 no necesitan trabajo web. El 2, el 4 y el 5 dependen del 1; del 7 al 9 editan los catálogos de
 textos y van uno tras otro.
