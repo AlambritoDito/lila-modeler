@@ -51,6 +51,21 @@ import {
   planCatalogImport,
   ProjectFormatError,
   processesOf,
+  processRegister,
+  readableUsageIndex,
+  riskControlMatrix,
+  riskControlMatrixCsv,
+  riskCoverage,
+  riskHeatmap,
+  riskHeatmapCsv,
+  riskRegisterWorkbook,
+  riskSummary,
+  type CatalogObject,
+  type ProcessRegister,
+  type RiskControlMatrix,
+  type RiskCoverageProcess,
+  type RiskHeatmap,
+  type RiskViewRef,
   raciView,
   readCatalogSheets,
   repositoryElementTable,
@@ -272,6 +287,160 @@ export function raciCsv(matrix: RaciMatrix): string {
     ['id', 'name', 'lane', ...matrix.roles],
     matrix.rows.map((row) => [row.id, row.name, row.lane ?? '', ...matrix.roles.map((role) => (Object.hasOwn(row.cells, role) ? row.cells[role]! : ''))]),
   );
+}
+
+/* ------------------------------------------------------------------ *
+ * get_risk_heatmap, get_risk_control_matrix, get_process_risks (#777)
+ *
+ * Thin layers over the views of `risk-views.ts` and `risk-exports.ts` (RM-03 § 11): nothing is
+ * assessed here. All read-only. `names` maps the ids of the answer to catalog names; `note` says
+ * the project has no catalog, or that the matrix was too large to be evaluated.
+ * ------------------------------------------------------------------ */
+
+/** The names of an answer may repeat per element or per cell: past this many characters it is refused. */
+const MAX_VIEW_CHARS = 50_000_000;
+/** How many scales a refusal lists. */
+const LISTED_SCALES = 50;
+
+export interface RiskHeatmapRequest {
+  readonly file: string;
+  /** The id of a `risk-scale`; implicit when the catalog has one. */
+  readonly scale?: string | undefined;
+  /** `inherent` (default) or `residual`. */
+  readonly basis?: string | undefined;
+  readonly locale?: Locale | undefined;
+}
+
+export interface LilaRiskHeatmap extends Omit<RiskHeatmap, 'scale'> {
+  /** `null`: the catalog has no `risk-scale`, so there is no grid. */
+  readonly scale: string | null;
+  readonly names: Readonly<Record<string, string>>;
+  readonly note?: string;
+}
+
+export interface LilaRiskMatrix extends RiskControlMatrix {
+  readonly coverage: readonly RiskCoverageProcess[];
+  readonly names: Readonly<Record<string, string>>;
+  readonly note?: string;
+}
+
+export type LilaProcessRisks = ProcessRegister & { readonly names: Readonly<Record<string, string>>; readonly note?: string };
+
+/** Without a process: the `Summary` sheet of the register; `rows[n][0]` is the risk id. */
+export interface LilaRiskSummary {
+  readonly columns: readonly string[];
+  readonly rows: Awaited<ReturnType<typeof riskSummary>>['rows'];
+  readonly names: Readonly<Record<string, string>>;
+  readonly note?: string;
+}
+
+async function openRisks(file: string, locale: Locale) {
+  assertLilaFile(file, locale);
+  const project = await openLilaProject(file, { locale });
+  const catalog = project.document.catalog ?? [];
+  const note = catalog.length === 0 ? { note: agentToolMessages(locale).riskNoCatalog(project.file) } : {};
+  return { project, catalog, note };
+}
+
+/** id → name of the objects of `types`; a later type wins an id two share. */
+function namesOf(catalog: readonly CatalogObject[], ...types: readonly string[]): Record<string, string> {
+  return Object.fromEntries(types.flatMap((type) => catalog.filter((o) => o.type === type).map((o): [string, string] => [o.id, o.name])));
+}
+
+function checkViewSize(chars: number, locale: Locale): void {
+  if (chars > MAX_VIEW_CHARS) throw new Error(agentToolMessages(locale).riskViewTooLarge());
+}
+
+const refChars = (refs: readonly RiskViewRef[]): number => refs.reduce((sum, ref) => sum + ref.id.length + (ref.name?.length ?? 0), 0);
+
+async function heatmapOf(request: RiskHeatmapRequest) {
+  const locale = request.locale ?? 'en';
+  const T = agentToolMessages(locale);
+  const basis = request.basis ?? 'inherent';
+  if (basis !== 'inherent' && basis !== 'residual') throw new Error(T.riskBadBasis(basis));
+  const { catalog, note } = await openRisks(request.file, locale);
+  const scales = catalog.filter((o) => o.type === 'risk-scale');
+  const available = (): string => {
+    const listed = scales.slice(0, LISTED_SCALES).map((o) => `${o.id} (${o.name})`).join(', ');
+    return scales.length > LISTED_SCALES ? `${listed}, +${scales.length - LISTED_SCALES}` : listed;
+  };
+  if (request.scale !== undefined && !scales.some((o) => o.id === request.scale)) throw new Error(T.riskUnknownScale(request.scale, available()));
+  if (request.scale === undefined && scales.length > 1) throw new Error(T.riskScaleRequired(available()));
+  const scale = request.scale ?? scales[0]?.id;
+  // Without any scale the sets of RM-03 § 6.5 still hold their risks: ask for one without a grid.
+  const view =
+    scale === undefined
+      ? riskHeatmap([...catalog, { type: 'risk-scale', id: '', name: '', revision: 1 }], { scale: '', basis })
+      : riskHeatmap(catalog, { scale, basis });
+  return { catalog, view, scale: scale ?? null, note };
+}
+
+export async function lilaRiskHeatmap(request: RiskHeatmapRequest): Promise<LilaRiskHeatmap> {
+  return (await lilaRiskHeatmapWithLevels(request)).heatmap;
+}
+
+/** `lilaRiskHeatmap` with the level labels of its scale, for the text grid (none without a scale). */
+export async function lilaRiskHeatmapWithLevels(request: RiskHeatmapRequest) {
+  const { catalog, view, scale, note } = await heatmapOf(request);
+  const found = catalog.find((o) => o.type === 'risk-scale' && o.id === scale);
+  const labels = (value: unknown): readonly string[] => (Array.isArray(value) ? value.map(String) : []);
+  const heatmap: LilaRiskHeatmap = { ...view, scale, names: namesOf(catalog, 'risk-scale', 'risk'), ...note };
+  return { heatmap, likelihood: labels(found?.['likelihoodLevels']), impact: labels(found?.['impactLevels']) };
+}
+
+/** `riskHeatmapCsv` of the same view. */
+export async function lilaRiskHeatmapCsv(request: RiskHeatmapRequest) {
+  const { catalog, view, note } = await heatmapOf(request);
+  return { ...riskHeatmapCsv(catalog, view, request.locale), ...note };
+}
+
+/** The matrix and the coverage lists. */
+export async function lilaRiskMatrix(request: { readonly file: string; readonly locale?: Locale | undefined }): Promise<LilaRiskMatrix> {
+  const locale = request.locale ?? 'en';
+  const { project, catalog, note } = await openRisks(request.file, locale);
+  const matrix = riskControlMatrix(catalog);
+  const coverage = await riskCoverage(project.document, await readableUsageIndex(project.document, locale));
+  // The answer repeats a risk's name once per element it is left uncovered on.
+  let chars = 0;
+  for (const process of coverage) for (const element of process.elementsWithoutControl) chars += refChars(element.risks);
+  checkViewSize(chars, locale);
+  const truncated = matrix.truncated === true ? { note: agentToolMessages(locale).riskMatrixNotEvaluated(matrix.risks.length, matrix.controls.length) } : {};
+  return { ...matrix, coverage, names: namesOf(catalog, 'control', 'risk'), ...note, ...truncated };
+}
+
+/** `riskControlMatrixCsv`; a truncated matrix is refused there. */
+export async function lilaRiskMatrixCsv(request: { readonly file: string; readonly locale?: Locale | undefined }) {
+  const { catalog, note } = await openRisks(request.file, request.locale ?? 'en');
+  return { ...riskControlMatrixCsv(riskControlMatrix(catalog), request.locale), ...note };
+}
+
+/** `processRegister` of the process `process` (a slug), or every risk (`riskSummary`) without one. */
+export async function lilaProcessRisks(request: {
+  readonly file: string;
+  readonly process?: string | undefined;
+  readonly locale?: Locale | undefined;
+}): Promise<LilaProcessRisks | LilaRiskSummary> {
+  const locale = request.locale ?? 'en';
+  const { project, catalog, note } = await openRisks(request.file, locale);
+  const names = namesOf(catalog, 'control', 'risk');
+  if (request.process === undefined) return { ...(await riskSummary(project.document, locale)), names: namesOf(catalog, 'risk'), ...note };
+  const found = project.processes.find((p) => p.process.slug === request.process);
+  if (found === undefined) {
+    const slugs = project.processes.map((p) => p.process.slug).join(', ');
+    throw new Error(messages(locale).cli.lilaUnknownProcess(project.file, request.process, slugs));
+  }
+  const index = await readableUsageIndex(project.document, locale);
+  const register = await processRegister(project.document, index, found.process.id ?? found.process.slug);
+  let chars = refChars(register.processLevel.risks) + refChars(register.processLevel.controls);
+  for (const element of register.elements) chars += refChars(element.risks) + refChars(element.controls);
+  checkViewSize(chars, locale);
+  return { ...register, names, ...note };
+}
+
+/** `riskRegisterWorkbook` of the whole project, with `file`, the archive it was read from. */
+export async function lilaRiskRegisterWorkbook(request: { readonly file: string; readonly locale?: Locale | undefined }) {
+  const { project, note } = await openRisks(request.file, request.locale ?? 'en');
+  return { ...(await riskRegisterWorkbook(project.document, request.locale)), file: project.file, ...note };
 }
 
 /* ------------------------------------------------------------------ *
