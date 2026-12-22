@@ -8206,4 +8206,53 @@ it('the risk heatmap opens from the File menu, ⌘K and the native menu, opens a
   expect(panel.open).toBe(true);
   expect(panel.querySelector('.catalogo-objeto[aria-current="true"]')!.textContent).toContain('Overbooking');
   await act(async () => { panel.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); });
+
+  vi.mocked(session.openProject).mockResolvedValueOnce({ ...proyecto('p785s', 'Suelto'), loose: true } as ProjectDocument);
+  await click(T.app.abrir);
+  if (container.querySelector<HTMLDialogElement>('dialog.confirmar-reemplazo')?.open === true) await click(T.app.descartar);
+  const suelta = [...container.querySelectorAll<HTMLButtonElement>('.menu-archivo button')].find((b) => b.textContent === T.mapaRiesgos.abrir)!;
+  expect([suelta.disabled, suelta.title]).toEqual([true, T.catalogo.necesitaProyecto]);
+  await act(async () => { menuNativo!('mapaRiesgos'); });
+  expect(mapa()).toBeNull();
+  await abrirConTeclado();
+  await escribir(T.mapaRiesgos.abrir);
+  expect(opciones()).toEqual([]);
+});
+
+it('the risk heatmap follows an assessment made in the catalog panel, and its undo (#785, #813)', async () => {
+  lienzoQueRecuerda();
+  await abrirRepositorio(await riskHotelRepository());
+  await asentarReparse();
+  const E = T.catalogo.panel.evaluacion;
+  const abrirMapa = () => act(async () => {
+    [...container.querySelectorAll<HTMLButtonElement>('.menu-archivo button')].find((b) => b.textContent === T.mapaRiesgos.abrir)!.click();
+  });
+  /** «No-show without deposit» as the reopened heatmap has it: the header of its cell's row and its column, or its list. */
+  const donde = async (): Promise<string> => {
+    await abrirMapa();
+    const b = [...mapa()!.querySelectorAll('button')].find((x) => x.textContent === 'No-show without deposit')!;
+    const td = b.closest('td');
+    const sitio = td === null ? b.closest('[data-lista]')!.getAttribute('data-lista')!
+      : `${td.parentElement!.querySelector('th')!.textContent!.split(' ')[0]},${td.cellIndex}`;
+    await escapeEnMapa();
+    return sitio;
+  };
+  const nivel = async (etiqueta: string, valor: string): Promise<void> => {
+    const select = campoCatalogo(etiqueta) as unknown as HTMLSelectElement;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(select, valor);
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+  };
+  expect(await donde()).toBe('sin-evaluar');
+  await abrirCatalogo();
+  await elegirEnCatalogo('No-show without deposit');
+  await nivel(E.ejes.inherentLikelihood, '2');
+  await nivel(E.ejes.inherentImpact, '3');
+  await escapeEnCatalogo();
+  expect(await donde()).toBe('2,3');
+  await abrirCatalogo();
+  await act(async () => { [...panelCatalogo()!.querySelectorAll('button')].find((b) => b.textContent === T.catalogo.deshacer)!.click(); });
+  await escapeEnCatalogo();
+  expect(await donde()).toBe('sin-evaluar');
 });

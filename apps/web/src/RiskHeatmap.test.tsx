@@ -172,17 +172,33 @@ describe('other catalogs', () => {
     expect(abrirCatalogo).toHaveBeenCalledOnce();
   });
 
+  it('shows the stored text of a level that is not a number, never a blank or a dash for it', async () => {
+    const riesgo = (id: string, extra: object): CatalogObject => ({ type: 'risk', id, name: id, revision: 1, scaleRef: SCALE_5X5, ...extra });
+    await montar([SCALE, riesgo('a', { inherentLikelihood: '1', inherentImpact: '2' }), riesgo('b', { inherentLikelihood: 'x'.repeat(50), inherentImpact: 2 })]);
+    expect(lista('no-colocables')!.entradas).toEqual([
+      'a — inherent ("1", "2") outside the scale', `b — inherent ("${'x'.repeat(19)}…", 2) outside the scale`,
+    ]);
+  });
+
   it('draws a full cell and a long list in steps', async () => {
     const riesgo = (n: number, extra: object): CatalogObject => ({ type: 'risk', id: `risk-${n}`, name: `R ${String(n).padStart(4, '0')}`, revision: 1, scaleRef: SCALE_5X5, ...extra });
     await montar([SCALE,
       ...Array.from({ length: 500 }, (_, n) => riesgo(n, { inherentLikelihood: 1, inherentImpact: 1 })),
       ...Array.from({ length: 300 }, (_, n) => riesgo(1000 + n, {}))]);
     expect(nombres(casilla(1, 1))).toHaveLength(EN_CASILLA);
-    await pulsar(boton(M.mas(EN_CASILLA, 500)));
+    const enCasilla = boton(M.mas(EN_CASILLA, 500));
+    enCasilla.focus();
+    await pulsar(enCasilla);
     expect(nombres(casilla(1, 1))).toHaveLength(EN_CASILLA + 200);
+    // The focus is on the first new risk, not on <body>.
+    expect(document.activeElement).toBe(casilla(1, 1).querySelectorAll('button.catalogo-uso')[EN_CASILLA]);
     expect(lista('sin-evaluar')!.entradas).toHaveLength(EN_LISTA);
-    await pulsar(boton(M.mas(EN_LISTA, 300)));
+    const enLista = boton(M.mas(EN_LISTA, 300));
+    enLista.focus();
+    await pulsar(enLista);
     expect(lista('sin-evaluar')!.entradas).toHaveLength(300);
+    expect(enLista.isConnected).toBe(false);
+    expect(document.activeElement).toBe(dialogo().querySelectorAll('[data-lista="sin-evaluar"] li button')[EN_LISTA]);
   });
 
   it.each([

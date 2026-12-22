@@ -5630,7 +5630,7 @@ select.tabla-editor { width: 100%; }
 .mapa-rejilla tbody th span { max-height: 12em; min-width: 7rem; }
 .mapa-casilla { max-width: 14rem; min-width: 7rem; overflow-wrap: anywhere; }
 .mapa-puntos { font-variant-numeric: tabular-nums; font-weight: 600; margin-right: 8px; }
-.mapa-riesgos .catalogo-uso { border-radius: 0; padding: 0; scroll-margin: 6rem 0 0 12rem; }
+.mapa-riesgos .catalogo-uso { border-radius: 0; padding: 0; }
 .mapa-riesgos td .catalogo-uso:focus-visible { outline-color: currentColor; }
 .mapa-id { display: block; font-size: 11px; }
 .mapa-lista h3 { color: var(--status-warning); font-size: 1em; margin: calc(14px * var(--espacio, 1)) 0 4px; }

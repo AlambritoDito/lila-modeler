@@ -13,6 +13,7 @@ import {
 } from '@lila-modeler/engine/project';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useLocale, useStrings } from './i18n';
+import { dibujarMas, unaLinea } from './RiskRegister';
 
 /** Risks drawn at a time in a cell and in a list, and how many more on asking: both hold hundreds. */
 export const EN_CASILLA = 20;
@@ -110,7 +111,7 @@ export function RiskHeatmap({ catalogo, mostrarIds, onExportar, onAbrirRiesgo, o
       const perdidas = hecho.report.lossy.length + hecho.report.tooLong.length;
       if (perdidas > 0) setAviso(M.incompleto(perdidas));
     } catch (e) {
-      setAviso(M.errorExportar(e instanceof Error ? e.message : String(e)));
+      setAviso(M.errorExportar(unaLinea(e)));
     }
   }
 
@@ -123,6 +124,18 @@ export function RiskHeatmap({ catalogo, mostrarIds, onExportar, onAbrirRiesgo, o
     );
   }
 
+  /**
+   * A risk reached by keyboard is scrolled clear of the sticky headers and the grid's edges: the
+   * browser leaves a partly hidden one where it is. Not for the mouse, whose click would miss.
+   */
+  function mostrar(e: React.FocusEvent<HTMLDivElement>): void {
+    const boton = e.target as HTMLElement;
+    if (boton.scrollIntoView === undefined || !boton.matches(':focus-visible')) return;
+    const rejilla = e.currentTarget;
+    rejilla.style.scrollPadding = `${rejilla.querySelector('thead')!.offsetHeight}px 0 0 ${rejilla.querySelector('tbody th')!.getBoundingClientRect().width}px`;
+    boton.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }
+
   /** The first risks of `ids`, and a button for the next ones. */
   function lista(clave: string, ids: readonly string[], primeros: number, detalle?: (id: string) => string): React.JSX.Element {
     const visibles = abiertos.get(clave) ?? primeros;
@@ -131,17 +144,23 @@ export function RiskHeatmap({ catalogo, mostrarIds, onExportar, onAbrirRiesgo, o
         <ul className="registro-lista">
           {ids.slice(0, visibles).map((id) => <li key={id}>{riesgo(id)}{detalle !== undefined && <span className="mapa-detalle">{detalle(id)}</span>}</li>)}
         </ul>
-        {ids.length > visibles && <button type="button" className="boton" onClick={() => setAbiertos(new Map(abiertos).set(clave, visibles + POR_TANDA))}>{M.mas(visibles, ids.length)}</button>}
+        {ids.length > visibles && <button type="button" className="boton" onClick={(e) => dibujarMas(() => setAbiertos(new Map(abiertos).set(clave, visibles + POR_TANDA)), e.currentTarget.parentElement!, 'li', visibles)}>{M.mas(visibles, ids.length)}</button>}
       </>
     );
   }
 
-  /** What a listed risk says after its name: why it is not in a cell, with the stored numbers. */
+  /** A stored level as it is, a number or not: a read-only risk may hold text (RM-03 § 2.6). */
+  const guardado = (v: unknown): string =>
+    v === undefined ? '—' : typeof v === 'number' ? String(v) : typeof v === 'string' ? `"${v.length > 20 ? `${v.slice(0, 19)}…` : v}"` : '?';
+
+  /** What a listed risk says after its name: why it is not in a cell, with the stored values. */
   function motivo(id: string): string {
     const at = riskAssessment(catalogo, id, basis);
-    const numeros = at.likelihood === undefined && at.impact === undefined ? '' : `(${at.likelihood ?? '—'}, ${at.impact ?? '—'})`;
+    const risk = riesgos.get(id)!;
+    const [probabilidad, impacto] = [risk[`${basis}Likelihood`], risk[`${basis}Impact`]];
+    const numeros = probabilidad === undefined && impacto === undefined ? '' : `(${guardado(probabilidad)}, ${guardado(impacto)})`;
     const nombreBase = M.bases[basis];
-    if (at.state === 'scale-not-in-catalog') return ` — ${String(riesgos.get(id)!['scaleRef'])}${numeros && ` · ${nombreBase} ${numeros}`}`;
+    if (at.state === 'scale-not-in-catalog') return ` — ${String(risk['scaleRef'])}${numeros && ` · ${nombreBase} ${numeros}`}`;
     if (at.reason === 'incomplete') return ` — ${M.incompleta(nombreBase)} ${numeros}`;
     const porque = at.reason === 'outside' ? M.fueraDeEscala : at.reason === 'no-scale' ? M.sinEscala : M.sinNiveles;
     return ` — ${nombreBase} ${numeros} ${porque}`;
@@ -198,7 +217,7 @@ export function RiskHeatmap({ catalogo, mostrarIds, onExportar, onAbrirRiesgo, o
         )}
         {escala !== undefined && vista.cells.length === 0 && <p className="catalogo-vacio">{M.sinRejilla(escala.name)}</p>}
         {vista.cells.length > 0 && (
-          <div className="mapa-rejilla">
+          <div className="mapa-rejilla" onFocus={mostrar}>
             <table>
               <caption>{M.leyenda(escala!.name, M.opciones[basis])}</caption>
               <thead>
