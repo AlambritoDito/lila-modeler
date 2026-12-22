@@ -850,12 +850,12 @@ export async function exportLilaCatalogSheet(request: {
 }
 
 /**
- * A catalog sheet named on the command line or by an agent: untrusted. Refused before it is read
+ * @internal A catalog or KPI sheet named on the command line or by an agent: untrusted. Refused before it is read
  * when it is missing, not a regular file, or larger than a workbook may expand to
  * (`MAX_UNCOMPRESSED`); then read with `readCatalogSheets`, its failures worded as the scenario
  * import words them.
  */
-function readCatalogSheetFile(file: string, locale: Locale): ReturnType<typeof readCatalogSheets> {
+export function readCatalogSheetFile(file: string, locale: Locale): ReturnType<typeof readCatalogSheets> {
   const T = agentToolMessages(locale);
   const path = absolute(file);
   let info: ReturnType<typeof statSync>;
