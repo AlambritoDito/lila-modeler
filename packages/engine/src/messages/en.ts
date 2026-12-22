@@ -203,8 +203,9 @@ const EN_USAGE = `Usage: lila validate <file.bpmn|project.lila> [--process slug]
        lila insights object <project.lila> --id id [--type type]
        lila insights summary <project.lila>
        lila insights sipoc <project.lila> [--process slug] [--csv out.csv]
+       lila insights impact <project.lila> --id id [--type type] [--csv out.csv]
                           (every lila insights subcommand also takes [--json] [--xlsx out.xlsx
-                          [--force]] [--persons] [--locale en|es])
+                          [--force]] [--locale en|es] and, but for impact, [--persons])
        lila kpi status <project.lila> [--process slug] [--today YYYY-MM-DD]
        lila kpi export <project.lila> --out file.xlsx|file.csv [--force]
        lila kpi import <project.lila> <sheet.xlsx|sheet.csv> [--replace] [--dry-run]
@@ -254,8 +255,9 @@ Commands:
              controls of one process; --xlsx writes the whole register). See docs/CLI.md.
   insights   Read only: process (the card of one process), object (the card of a role, unit,
              system, document, risk or control: where it is used), summary (what is missing
-             in the repository) and sipoc (suppliers, inputs, tasks, outputs and customers of
-             a process). Names and ids of persons are left out unless --persons; they are
+             in the repository), sipoc (suppliers, inputs, tasks, outputs and customers of
+             a process) and impact (what a change to an object or a process reaches, step by
+             step). Names and ids of persons are left out unless --persons; they are
              personal data, which an agent's model provider receives. See docs/CLI.md.
   mcp        Starts the MCP server over stdio (for Claude Code / Desktop). See docs/MCP.md.
 
@@ -960,6 +962,9 @@ export const en: Catalog = {
     exportPercentilesFailed: (reason) =>
       `The per-element wait percentiles are left out: simulating the run's stored inputs again failed: ${reason}`,
     exportSameTarget: (target) => `two of the outputs name the same file, ${target}; nothing was written.`,
+    exportWriteFailed: (target, code) =>
+      `cannot write ${target}: ${code === 'ENAMETOOLONG' ? 'the name is too long' : `the system refused it (${code})`}.`,
+    exportAlreadyWritten: (files) => `Already written: ${files}.`,
     exportTargetExists: (target) => `${target} already exists; nothing was written. Pass --force (\`overwrite\` in MCP) to replace it.`,
     exportNotDirectory: (path) => `cannot write into ${path}: it is a file, not a directory.`,
     exportUnknownKind: (kind) => `unknown export "${kind}": expected diagram, doc, results, manual or risk-report.`,
