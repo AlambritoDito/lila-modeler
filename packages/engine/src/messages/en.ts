@@ -298,7 +298,7 @@ export options:
                     the document only takes a current run and goes without results when there is
                     none.
   --scenario name   With latest, the run of that scenario (needed when several have one).
-  --overlay o       diagram: colours it with a stored run of the .lila, as the app does:
+  --overlay o       diagram: colours it with a stored run of the project, as the app does:
                     bottlenecks (the canvas's bottleneck cut) or heatmap (Results' heat map).
   --force           Replaces existing files; without it nothing existing is overwritten.
   The Word document has no diagram and no charts of the run: the engine has no rasteriser. The
@@ -974,8 +974,9 @@ export const en: Catalog = {
     exportFileNeeded: (path) => `"${path}" ends with a slash; name the file to write.`,
     exportRunAndScenario: () =>
       'a run id already says which scenario: pass --run <id> or --scenario (`run` or `scenario` in MCP), not both.',
+    exportProcessNeedsProject: () => 'a process slug only applies to the diagram of a .lila project or a project folder.',
     exportOverlayNeedsLila: (file) =>
-      `${file} is not a .lila project: an overlay colours the diagram with a stored run, and is drawn only from a .lila.`,
+      `${file} is not a .lila project or a project folder: an overlay colours the diagram with a stored run, and is drawn only from one of them.`,
     exportOverlayNoRun: (overlay, detail) => `overlay "${overlay}" needs a stored run: ${detail}`,
     exportRunNeedsOverlay: () =>
       'a run (--run or --scenario, `run` or `scenario` in MCP) only applies to the diagram with an overlay: pass --overlay bottlenecks|heatmap.',

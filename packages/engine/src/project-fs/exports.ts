@@ -135,7 +135,7 @@ export async function exportDiagram(
       run: { id: run.id, scenario: run.scenarioName, current: isCurrent(lila, run) },
     };
   }
-  if (source.process !== undefined) throw new Error(C.processOnlyForLila());
+  if (source.process !== undefined) throw new Error(C.exportProcessNeedsProject());
   const file = absolute(source.file);
   if (source.overlay !== undefined) throw new Error(C.exportOverlayNeedsLila(file));
   if (!existsSync(file)) throw new Error(messages(locale).mcp.fileMissing(file));

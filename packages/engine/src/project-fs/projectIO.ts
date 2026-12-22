@@ -1158,7 +1158,7 @@ interface PendingWrite {
    * archivos del primer proceso se MUEVEN de la raíz a `processes/<slug>/`. Va por el mismo commit
    * con rollback que las escrituras, así que un fallo a mitad de camino los devuelve a su sitio.
    */
-  readonly content: string | Uint8Array | null | { readonly copyFrom: CheckedEntry };
+  content: string | Uint8Array | null | { readonly copyFrom: CheckedEntry };
 }
 
 /**
@@ -2304,17 +2304,23 @@ async function writeFolder(
     scenarioRevisions: document.scenarioRevisions,
   };
 
-  const manifestWrite = await composed(join(dir, MANIFEST_FILE), `${JSON.stringify(manifest, null, 2)}\n`);
-  const trackedWrites: PendingWrite[] = [await composed(join(dir, modelFile), document.model.xml)];
-  if (!diagramOnly) {
-    trackedWrites.push(manifestWrite);
-    for (const [name, scenario] of Object.entries(document.scenarios)) {
-      trackedWrites.push(await composed(join(dir, name), `${JSON.stringify(scenario, null, 2)}\n`));
-    }
-  }
+  const manifestWrite: PendingWrite = { dest: join(dir, MANIFEST_FILE), content: `${JSON.stringify(manifest, null, 2)}\n` };
+  const trackedWrites: PendingWrite[] = [
+    { dest: join(dir, modelFile), content: document.model.xml },
+    ...(diagramOnly
+      ? []
+      : [
+          manifestWrite,
+          ...Object.entries(document.scenarios).map(([name, scenario]) => ({
+            dest: join(dir, name),
+            content: `${JSON.stringify(scenario, null, 2)}\n`,
+          })),
+        ]),
+  ];
   const { early, late } = copy === null ? { early: [], late: [] } : await copyRemovals(dir, copy, []);
   const removals = [...early, ...late];
   await assertNoExternalChanges([...trackedWrites, ...removals], options.overwrite === true);
+  await keepMarked(trackedWrites);
   await assertNothingAppeared(dir, trackedWrites, options.overwrite === true);
 
   // A copy (RM-04 § 14, "Folder commit order"): the kept entries first, then the process files, then
@@ -2388,9 +2394,14 @@ async function markedOriginal(dest: string, content: string): Promise<Buffer | n
   }
 }
 
-/** The write of a file the writer composes, keeping a marked file that already says it (`markedOriginal`). */
-async function composed(dest: string, content: string): Promise<PendingWrite> {
-  return { dest, content: (await markedOriginal(dest, content)) ?? content };
+/**
+ * Gives each composed write of `writes` the bytes of a marked file that already says it
+ * (`markedOriginal`). After `assertNoExternalChanges`: a file replaced from outside is not parsed.
+ */
+async function keepMarked(writes: readonly PendingWrite[]): Promise<void> {
+  for (const write of writes) {
+    if (typeof write.content === 'string') write.content = (await markedOriginal(write.dest, write.content)) ?? write.content;
+  }
 }
 
 /** Records what a commit wrote, still under its lock; if the lock was lost meanwhile, `forgetSnapshots`. */
@@ -2490,10 +2501,10 @@ async function writeRepositoryFolder(
   } catch {
     // A manifest that does not read: no slug on disk counts as listed.
   }
-  const manifestWrite = await composed(
-    join(dir, MANIFEST_FILE),
-    `${JSON.stringify(version3 ? version3ManifestOf(document, processes) : repositoryManifestOf(document), null, 2)}\n`,
-  );
+  const manifestWrite: PendingWrite = {
+    dest: join(dir, MANIFEST_FILE),
+    content: `${JSON.stringify(version3 ? version3ManifestOf(document, processes) : repositoryManifestOf(document), null, 2)}\n`,
+  };
   const trackedWrites: PendingWrite[] = [];
   const runWrites: PendingWrite[] = [];
   const removals: PendingWrite[] = [];
@@ -2501,9 +2512,9 @@ async function writeRepositoryFolder(
     const processDir = join(processesDir, process.slug);
     await assertDirUsable(processDir);
     creatable.add(processDir);
-    trackedWrites.push(await composed(join(processDir, MODEL_FILE), process.model.xml));
+    trackedWrites.push({ dest: join(processDir, MODEL_FILE), content: process.model.xml });
     for (const [name, scenario] of Object.entries(process.scenarios)) {
-      trackedWrites.push(await composed(join(processDir, name), `${JSON.stringify(scenario, null, 2)}\n`));
+      trackedWrites.push({ dest: join(processDir, name), content: `${JSON.stringify(scenario, null, 2)}\n` });
     }
     const runsDir = join(processDir, RUNS_DIR);
     if (process.runs.length > 0) {
@@ -2587,10 +2598,10 @@ async function writeRepositoryFolder(
   }
   // The version 1 → repository move also removes the root scenarios: one that appeared at the root
   // holds something else than what moves to the process folder (#1028).
-  const moved: PendingWrite[] = [];
-  for (const [name, scenario] of enDisco === null ? Object.entries(processes[0]!.scenarios) : []) {
-    moved.push(await composed(join(dir, name), `${JSON.stringify(scenario, null, 2)}\n`));
-  }
+  const moved = (enDisco === null ? Object.entries(processes[0]!.scenarios) : []).map(
+    ([name, scenario]): PendingWrite => ({ dest: join(dir, name), content: `${JSON.stringify(scenario, null, 2)}\n` }),
+  );
+  await keepMarked([manifestWrite, ...trackedWrites, ...moved]);
   await assertNothingAppeared(dir, [...trackedWrites, ...catalog.writes, ...moved], options.overwrite === true);
   // The manifest goes after every process file and before the retirements (QA of #511, nit 4): a
   // crash half-way through the first version 2 save leaves the version 1 manifest pointing at the

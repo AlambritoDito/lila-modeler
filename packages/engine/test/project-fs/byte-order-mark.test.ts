@@ -162,6 +162,18 @@ describe('the CLI over marked files (#1070)', () => {
     expect(await main(['export', 'diagram', root, '--out', join(root, 'model.bpmn'), '--force'])).toBe(1);
   });
 
+  it.each([
+    ['en', 'is not a .lila project or a project folder', 'a .lila project or a project folder'],
+    ['es', 'no es un proyecto .lila ni una carpeta de proyecto', 'un proyecto .lila o de una carpeta de proyecto'],
+  ])('says that a folder takes --overlay and --process too, on a loose .bpmn (%s)', async (locale, overlay, slug) => {
+    const bpmn = join(await folderOf({ 'm.bpmn': strToU8('<x/>') }, 'loose'), 'm.bpmn');
+    const { err } = quiet();
+    expect(await main(['export', 'diagram', bpmn, '--overlay', 'heatmap', '--lang', locale])).toBe(1);
+    expect(err()).toContain(overlay);
+    expect(await main(['export', 'diagram', bpmn, '--process', 'x', '--lang', locale])).toBe(1);
+    expect(err()).toContain(slug);
+  });
+
   it.each(['en', 'es'])('refuses a folder that is not a project with a message (%s)', async (locale) => {
     const root = await folderOf({ 'model.bpmn': strToU8('<x/>') }, 'loose');
     const { err } = quiet();

@@ -66,8 +66,8 @@ stderr). A `.lila` is UTF-8: a model inside it that is not is listed in the proj
   writes nothing (`written: false`, with a note). For a `.lila` it is `lila scenario patch`.
 
 - **`export_diagram({ project | path, process?, overlay?, run?, scenario?, saveTo?, overwrite?, locale? })`**
-  draws the diagram of a `.lila` process (`project`) or a `.bpmn` (`path`) as SVG with the engine's
-  own renderer. Returns `{ process, svg }`, or with `saveTo` `{ process, file }`. With `overlay`
+  draws the diagram of a process of a `.lila` or project folder (`project`), or of a `.bpmn`
+  (`path`), as SVG with the engine's own renderer. Returns `{ process, svg }`, or with `saveTo` `{ process, file }`. With `overlay`
   (`"bottlenecks"` | `"heatmap"`, #669) it colours the diagram with a stored run, as `lila export
   diagram --overlay` does (`docs/CLI.md`), and the answer adds the `run` it used.
 - **`export_document({ project, process?, run?, scenario?, format, saveTo, overwrite?, locale? })`**
