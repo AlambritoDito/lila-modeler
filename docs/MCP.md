@@ -117,7 +117,7 @@ JSON Schema as resources, and the guide's flow as the prompt `interview-to-proce
   `.lila`; its slug stays. Returns `{ file, dryRun, written, process, before, after, summary, notes }`.
 - **`delete_process({ project, process, removeReferences?, dryRun?, locale? })`** deletes a process
   with its scenarios and saved runs. Returns `{ file, dryRun, written, process, name,
-  removedScenarios, removedRuns, slugs, detached, summary, notes }`.
+  removedScenarios, removedRuns, slugs, detached, updatedRoles?, summary, notes }`.
 - **`rename_scenario({ project, process?, scenario, name, dryRun?, locale? })`** renames a scenario;
   its file stays. Returns `{ file, dryRun, written, process, entry, before, after, revision,
   summary, notes }`.
@@ -137,7 +137,7 @@ JSON Schema as resources, and the guide's flow as the prompt `interview-to-proce
   `create_catalog_object` returns.
 - **`find_usages({ project, id?, type?, locale? })`** says where objects are used, writing nothing.
   Returns `{ file, type?, id, resolved, uses }` for one id, or `{ file, uses, unresolved,
-  duplicateProcessIds }`.
+  poolLinks, duplicateProcessIds }`.
 - **`adopt_reference({ project, type, ref, name?, dryRun?, locale? })`** turns a reference typed by
   hand into a catalog object. Returns what `create_catalog_object` returns.
 - **`export_catalog_sheet({ project, type?, format, saveTo, overwrite?, locale? })`** writes the
@@ -349,7 +349,9 @@ the file was saved; `summary` says what happened in one line.
   unless `removeReferences: true`: then those nodes become placeholders named after the process in
   the same write, listed in `detached` (`[]` when none). `removeReferences` does not override the
   call-activity refusal. When no map targets the process, the result (with `detached: []`) and every
-  `maps/` entry are as before.
+  `maps/` entry are as before. The `poolLinks` of catalog roles that name the process
+  (`docs/CATALOG_TYPES.md` § 7) are removed in the same write, each such role one revision up and
+  listed in `updatedRoles` (`role/<id>`; absent when none). A refused delete removes no link.
 - **`rename_scenario`** sets the scenario's `"name"`; its entry (`<name>.scenario.json`) stays. Its
   revision goes up, and so do those of the scenarios that extend it, as in the app, so their saved
   runs go stale. A name that another scenario of the process already answers to (its `"name"`, or
@@ -409,7 +411,7 @@ exactly as given, without checking them against the catalog. These seven tools m
   relation }` (`relation` is `responsibility:R`, `systemRef`, `documentRef`, `input`, `output`…;
   `process` is the process id, absent in a version 1 or 2 file) or `{ object, field }`. When no object has that id it answers `resolved: false` with the unresolved
   references to it. Without `id` it returns the whole index: `uses` by `<type>/<id>`, every
-  `unresolved` reference, and `duplicateProcessIds`, the BPMN process ids declared by more than one
+  `unresolved` reference, `poolLinks` (each role's resource pool links, `{ role, process, pool, resolved }`) and `duplicateProcessIds`, the BPMN process ids declared by more than one
   process. The index is derived from the models on every call and never stored.
 - **`adopt_reference`** turns a reference typed by hand before the catalog existed into an object.
   A value that is a valid id (lowercase letters, digits and hyphens, at most 64, like `cajero`),

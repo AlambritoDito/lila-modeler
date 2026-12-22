@@ -437,7 +437,10 @@ Ordenar un `.lila` — las tools MCP `rename_process`, `delete_process`, `rename
   y una pista que nombra `--remove-references`; con `--remove-references` el proceso se borra y esos
   nodos pasan a ser marcadores con su nombre, en la misma escritura (`detached` en `--json`). Nunca
   anula el rechazo por actividades de llamada. Si ningún mapa apunta al proceso, la salida y cada
-  entrada de `maps/` quedan como antes.
+  entrada de `maps/` quedan como antes. Los `poolLinks` de los roles del catálogo que nombran el
+  proceso (`docs/es/CATALOG_TYPES.md` § 7) se quitan en la misma escritura, cada uno de esos roles
+  con una revisión más; la salida dice cuántos roles (`updatedRoles` en `--json`, ausente si no hay
+  ninguno). Un borrado rechazado no quita ningún vínculo.
 - `lila scenario rename <proyecto.lila> <escenario> --name <nombre>` renombra un escenario; su
   archivo no cambia, y sube su revisión y la de los escenarios que heredan de él. Un nombre por el
   que ya se encuentra otro escenario del proceso sale con `1`.

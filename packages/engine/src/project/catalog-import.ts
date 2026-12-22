@@ -24,6 +24,7 @@ import { parseCatalogCell, type ParsedCatalogCell } from './catalog-cells.js';
 import { isAdoptableId, type CatalogObject, type KnownCatalogType } from './catalog.js';
 import {
   addedReferences,
+  assertPoolLinkProcesses,
   CatalogError,
   changeOf,
   editedCatalogObject,
@@ -254,6 +255,7 @@ function runBatch(document: ProjectDocument, rows: readonly PlannedRow[]): { doc
           continue;
         }
         const after = newCatalogObject(row.type, row.id ?? freshIdAmong(taken, row.type), row.changes);
+        assertPoolLinkProcesses(document, after);
         taken.add(after.id);
         staged.push({ index, after, added: addedReferences(after) });
         continue;
@@ -274,6 +276,7 @@ function runBatch(document: ProjectDocument, rows: readonly PlannedRow[]): { doc
       }
       const after = editedCatalogObject(current, row.baseRevision, row.changes);
       if (after === null) continue;
+      assertPoolLinkProcesses(document, after, current);
       const shrunk = scaleInUseProblem(catalog, current, after);
       if (shrunk !== null) throw new CatalogError(shrunk);
       updated.add(key);

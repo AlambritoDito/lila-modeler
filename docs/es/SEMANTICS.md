@@ -1550,6 +1550,10 @@ proyecto versión 1 o 2: un aviso nunca hace fallar la validación.
   código, con `found` cuando otro tipo tiene el id.
 - `W-REF-DUPLICADA`: un campo de lista de un objeto del catálogo nombra un id más de una vez (cuenta
   una). Ningún tipo de esta versión tiene todavía un campo de lista.
+- `W-ENLACE-POOL`: un vínculo de `role.poolLinks` (`docs/es/CATALOG_TYPES.md` § 7) cuyo proceso no
+  está en el repositorio, o cuyo pool no tiene ningún escenario de ese proceso una vez resuelto
+  `extends`, o un valor de `poolLinks` que no es una lista de pares sin repetidos. Va después de los
+  avisos de objeto, en orden de catálogo y luego de vínculo. El valor se conserva tal cual.
 - `W-ACTIVIDAD-SIN-RESPONSABLE`: una tarea (de cualquier tipo), un subproceso (incluidos los
   subprocesos de evento, los de transacción y los ad hoc) o una call activity sin ningún
   `lila:responsibility type="R"` (una `R` mayúscula, como la escriben la app y `annotate_element`),
@@ -1566,6 +1570,9 @@ W-ACTIVIDAD-SIN-RESPONSABLE: <element> (proceso <process>): la actividad no tien
 W-REF-SIN-CATALOGO: <type>/<id>: la referencia <field> "<ref>" no coincide con ningún objeto <expected> del catálogo; se conserva tal cual.
 W-REF-SIN-CATALOGO: <type>/<id>: la referencia <field> "<ref>" no coincide con ningún objeto <expected> del catálogo (un <found> tiene ese id); se conserva tal cual.
 W-REF-DUPLICADA: <type>/<id>: <field> lista "<ref>" más de una vez; cuenta una vez.
+W-ENLACE-POOL: role/<id>: el vínculo con el pool de recursos "<pool>" nombra el proceso <process>, que no está en el repositorio; se conserva tal cual.
+W-ENLACE-POOL: role/<id>: ningún escenario del proceso <process> tiene un recurso "<pool>"; el vínculo se conserva tal cual.
+W-ENLACE-POOL: role/<id>: poolLinks no es una lista de pares { "process", "pool" } sin repetidos; se conserva tal cual.
 ```
 
 Como en todo este apartado, el código viaja en su propio campo y el `message` es el texto que

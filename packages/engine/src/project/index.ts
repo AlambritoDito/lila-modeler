@@ -66,7 +66,9 @@ export { asVersion3, formatVersionOf, upgradesToVersion3, withCatalog } from './
 export { catalogKey, expectedTypeOf, objectUses, REFERENCE_FIELDS, referencesOf, relationOf, usageIndex } from './usage.js';
 export type { CatalogUse, ObjectUse, ProcessUse, ReferenceField, ReferenceTable, UnresolvedReference, UsageIndex } from './usage.js';
 export { lintCatalog, objectWarnings } from './catalog-lint.js';
-export type { CatalogWarning, CatalogWarningCode, ObjectCatalogWarning, ProcessCatalogWarning } from './catalog-lint.js';
+export { processResourcePools, rolePools, withoutPoolLinksTo } from './pool-links.js';
+export type { PoolLink, PoolLinkUse, PoolResource, RolePool, ScenarioPools } from './pool-links.js';
+export type { CatalogWarning, CatalogWarningCode, ObjectCatalogWarning, PoolLinkCatalogWarning, ProcessCatalogWarning } from './catalog-lint.js';
 export {
   adoptReference,
   CatalogError,
