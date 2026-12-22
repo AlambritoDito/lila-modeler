@@ -1,7 +1,7 @@
 /**
  * Operations on the catalog of a repository (#672, RM-01 § 2.3, § 3.4, § 5.4): list, read, create,
  * update, delete and adopt catalog objects. One mechanism for the known catalog types (role, unit,
- * system, document, position, person).
+ * system, document, position, person, risk scale, risk, control).
  *
  * Every operation is pure: it takes a document and returns a new one plus a change summary, and
  * never mutates its input, so a caller can keep the previous document as an undo snapshot (#93)
@@ -24,6 +24,7 @@ import {
   isEditableCatalogObject,
   isKnownCatalogType,
   newCatalogId,
+  TYPE_FIELDS,
   type CatalogAttribute,
   type CatalogObject,
 } from './catalog.js';
@@ -54,7 +55,9 @@ export type CatalogProblem =
   | { readonly reason: 'empty-ref' }
   | { readonly reason: 'parent-cycle'; readonly id: string; readonly parentRef: string }
   | { readonly reason: 'no-reference'; readonly field: string; readonly type: string; readonly id: string; readonly found?: string }
-  | { readonly reason: 'duplicate-reference'; readonly field: string; readonly id: string };
+  | { readonly reason: 'duplicate-reference'; readonly field: string; readonly id: string }
+  | { readonly reason: 'scale-in-use'; readonly id: string; readonly risks: readonly string[] }
+  | { readonly reason: 'replace-scale'; readonly id: string; readonly replaceWith: string };
 
 const CODE_OF: Readonly<Record<CatalogProblem['reason'], CatalogErrorCode>> = {
   'no-object': 'LILA-NO-OBJECT',
@@ -73,6 +76,8 @@ const CODE_OF: Readonly<Record<CatalogProblem['reason'], CatalogErrorCode>> = {
   'parent-cycle': 'LILA-CATALOG',
   'no-reference': 'LILA-CATALOG',
   'duplicate-reference': 'LILA-CATALOG',
+  'scale-in-use': 'LILA-CATALOG',
+  'replace-scale': 'LILA-CATALOG',
 };
 
 function englishOf(problem: CatalogProblem): string {
@@ -116,6 +121,10 @@ function englishOf(problem: CatalogProblem): string {
         : `the ${problem.field} reference "${problem.id}" matches no ${problem.type} object in the catalog.`;
     case 'duplicate-reference':
       return `${problem.field} lists "${problem.id}" more than once.`;
+    case 'scale-in-use':
+      return `risk-scale/${problem.id} cannot have that number of levels: these risks hold a higher value: ${problem.risks.join(', ')}.`;
+    case 'replace-scale':
+      return `risk-scale/${problem.replaceWith} does not have as many likelihood and impact levels as risk-scale/${problem.id}.`;
   }
 }
 
@@ -170,8 +179,13 @@ export const SETTABLE: Readonly<Record<string, readonly string[]>> = {
   document: ['ownerRef', 'url'],
   position: ['unitRef', 'roleRefs', 'head'],
   person: ['positionRefs'],
+  'risk-scale': ['likelihoodLevels', 'impactLevels', 'bands'],
+  // The assessment fields of a risk are not settable here: they are written with their own checks (#771).
+  risk: ['ownerRef', 'controlRefs'],
+  control: ['ownerRef', 'kind', 'method', 'frequency', 'key', 'evidenceRefs'],
 };
-const TYPE_FIELD_NAMES = [...new Set(Object.values(SETTABLE).flat())];
+/** Every field a request may name: a type that does not take one refuses it (`unknown-field`). */
+const TYPE_FIELD_NAMES = [...new Set([...Object.values(SETTABLE).flat(), ...TYPE_FIELDS.risk])];
 
 function fail(problem: CatalogProblem): never {
   throw new CatalogError(problem);
@@ -232,9 +246,11 @@ function applyFields(base: CatalogObject, fields: CatalogFields): CatalogObject 
       fail({ reason: 'invalid', detail: `"${field}" must be the id of an object (^[a-z0-9][a-z0-9-]{0,63}$).` });
     }
     // An absent boolean is `false` and an absent list is empty: neither is stored (RM-03 § 4.1).
-    const list = reference?.many === true || field === 'poolLinks';
-    const empty = field === 'head' ? value === false : list && Array.isArray(value) && value.length === 0;
-    set(field, empty ? null : Array.isArray(value) ? [...(value as unknown[])] : value);
+    const list = reference?.many === true || field === 'bands' || field === 'poolLinks';
+    const empty = field === 'head' || field === 'key' ? value === false : list && Array.isArray(value) && value.length === 0;
+    // A list is copied, and so is each band: the caller's objects never become the document's.
+    const copy = (entry: unknown): unknown => (typeof entry === 'object' && entry !== null ? { ...entry } : entry);
+    set(field, empty ? null : Array.isArray(value) ? (value as unknown[]).map(copy) : value);
   }
   const listProblem = listWriteProblem(base, out as CatalogObject);
   if (listProblem !== null) fail(listProblem);
@@ -247,7 +263,7 @@ function applyFields(base: CatalogObject, fields: CatalogFields): CatalogObject 
 
 /**
  * Checks a `poolLinks` value being written (RM-03 § 7) and leaves it in `out` as `{ process, pool }`
- * pairs: `invalid` for anything but a list of them, `duplicate-reference` for a repeated pair. A
+ * pairs, a stored pair keeping the members this build does not know (§ 4.1): `invalid` for anything but a list of them, `duplicate-reference` for a repeated pair. A
  * value left as `base` stores it is not looked at, however it is (§ 2.6).
  */
 function writePoolLinks(base: CatalogObject, out: Record<string, unknown>): void {
@@ -261,7 +277,8 @@ function writePoolLinks(base: CatalogObject, out: Record<string, unknown>): void
     if (seen.has(poolLinkKey(link))) fail({ reason: 'duplicate-reference', field: 'poolLinks', id: link.pool });
     seen.add(poolLinkKey(link));
   }
-  out['poolLinks'] = value.map(({ process, pool }) => ({ process, pool }));
+  const stored = new Map((Array.isArray(base.poolLinks) ? base.poolLinks.filter(isPoolLink) : []).map((l) => [poolLinkKey(l), l]));
+  out['poolLinks'] = value.map((link) => stored.get(poolLinkKey(link)) ?? { process: link.process, pool: link.pool });
 }
 
 /**
@@ -358,6 +375,35 @@ export function parentCycleProblem(catalog: readonly CatalogObject[], id: string
   return null;
 }
 
+const levelCount = (scale: CatalogObject, field: 'likelihoodLevels' | 'impactLevels'): number | undefined => {
+  const value = scale[field];
+  return Array.isArray(value) ? value.length : undefined;
+};
+
+/**
+ * Why the scale `before` cannot become `after` in `catalog` (RM-03 § 6.2): a number of levels that
+ * changes while a risk on the scale holds a higher value. `null` when it can, and for any other type.
+ * @internal shared by `updateCatalogObject` and `applyCatalogBatch`.
+ */
+export function scaleInUseProblem(catalog: readonly CatalogObject[], before: CatalogObject, after: CatalogObject): CatalogProblem | null {
+  if (after.type !== 'risk-scale') return null;
+  const limits = (['likelihood', 'impact'] as const).flatMap((axis) => {
+    const count = levelCount(after, `${axis}Levels`);
+    if (count === undefined || count === levelCount(before, `${axis}Levels`)) return [];
+    return [[[`inherent${axis === 'impact' ? 'Impact' : 'Likelihood'}`, `residual${axis === 'impact' ? 'Impact' : 'Likelihood'}`], count] as const];
+  });
+  if (limits.length === 0) return null;
+  const risks = catalog
+    .filter(
+      (o) =>
+        o.type === 'risk' &&
+        o.scaleRef === after.id &&
+        limits.some(([fields, count]) => fields.some((field) => typeof o[field] === 'number' && (o[field] as number) > count)),
+    )
+    .map(catalogKey);
+  return risks.length === 0 ? null : { reason: 'scale-in-use', id: after.id, risks };
+}
+
 /**
  * A new object of `type` with the id `id` and revision 1, `fields` applied and checked; throws
  * `CatalogError` as `createCatalogObject` does. The id is the caller's to choose and check.
@@ -430,12 +476,16 @@ async function rewriteProcesses(
   return { document: withProcesses(document, processes, { repository: document.process !== undefined }), touched };
 }
 
+/** What a risk holds on its scale (RM-03 § 6.1): removed with `scaleRef`, never on its own (§ 8.4). */
+const ASSESSMENT_FIELDS = ['inherentLikelihood', 'inherentImpact', 'residualLikelihood', 'residualImpact', 'assessedOn'] as const;
+
 /**
  * The catalog with the reference fields of other objects that point at `type`/`id` rewritten to
  * `to`, each such object one revision up, and the keys it changed (RM-03 § 8.4). A scalar takes `to`,
  * or is removed when `to` is `null`. A list replaces `id` in place (or drops it when `to` is `null`
  * or already listed) and is written without repeats; a list left empty is removed. The object `to`
  * itself loses the reference instead: pointing it at itself (a unit its own parent) would make a cycle.
+ * A risk that loses its `scaleRef` loses its assessment with it: numbers without a scale mean nothing.
  */
 export function rewriteObjectFields(
   catalog: readonly CatalogObject[],
@@ -460,6 +510,7 @@ export function rewriteObjectFields(
       }
       if (value === null) delete next[field];
       else next[field] = value;
+      if (value === null && field === 'scaleRef') for (const assessed of ASSESSMENT_FIELDS) delete next[assessed];
     }
     updated.push(catalogKey(object));
     return canonicalCatalogObject(next as CatalogObject);
@@ -521,6 +572,8 @@ export function updateCatalogObject(
     const cycle = parentCycleProblem(document.catalog ?? [], current.id, object.parentRef);
     if (cycle !== null) fail(cycle);
   }
+  const shrunk = scaleInUseProblem(document.catalog ?? [], current, object);
+  if (shrunk !== null) fail(shrunk);
   const after = withCatalog(document, catalog);
   return { document: after, object, changed: true, change: changeOf(document, after, { updated: [catalogKey(object)] }) };
 }
@@ -559,6 +612,9 @@ export async function deleteCatalogObject(
       fail({ reason: 'replace-type', id: current.id, type: current.type, replaceWith: request.replaceWith, replaceType: candidates[0]!.type });
     }
     to = replacement.id;
+    if (current.type === 'risk-scale' && (['likelihoodLevels', 'impactLevels'] as const).some((f) => levelCount(current, f) !== levelCount(replacement, f))) {
+      fail({ reason: 'replace-scale', id: current.id, replaceWith: replacement.id });
+    }
     // The children of `current` get `to` as parent: refused when `to` is under one of them (#746).
     const units = (document.catalog ?? []).filter((o) => o.type === 'unit' && o !== current);
     const closing = current.type === 'unit' ? units.find((o) => o.parentRef === current.id && o.id !== replacement.id && unitsUnder(units, o.id).includes(replacement.id)) : undefined;

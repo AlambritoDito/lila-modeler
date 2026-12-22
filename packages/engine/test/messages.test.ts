@@ -87,7 +87,7 @@ const COVERAGE: Record<ProblemCode, true> = {
   'W-COND-INALCANZABLE': true,
   'W-ELEMENTO-SIN-PARAMETROS': true,
   'W-JOIN-BLOQUEADO': true,
-  // RM-02 § 8.2 (#786).
+  // RM-02 § 8.2 (#776).
   'W-MAPA-CICLO': true,
   'W-MAPA-ELEMENTO': true,
   'W-MAPA-ENLACE': true,

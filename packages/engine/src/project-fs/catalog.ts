@@ -110,6 +110,12 @@ function localized(error: unknown, file: string, locale: Locale): unknown {
     case 'duplicate-reference':
       message = T.catalogDuplicateReference(p.field, p.id);
       break;
+    case 'scale-in-use':
+      message = T.catalogScaleInUse(`risk-scale/${p.id}`, p.risks.join(', '));
+      break;
+    case 'replace-scale':
+      message = T.catalogReplaceScale(`risk-scale/${p.id}`, `risk-scale/${p.replaceWith}`);
+      break;
   }
   const code = CATALOG_CODES[error.code];
   return code === null ? new Error(message) : Object.assign(new Error(`${code}: ${message}`), { code });

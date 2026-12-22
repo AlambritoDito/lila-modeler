@@ -21,6 +21,7 @@ export {
   isCatalogType,
   isEditableCatalogObject,
   isKnownCatalogType,
+  isSilentWhenAbsent,
   newCatalogId,
   newProcessId,
   readCatalogObject,
@@ -98,6 +99,8 @@ export type {
 export { csvCell, csvUnprefix } from '../csv.js';
 export { raciView, raciViewCsv, raciViewWorkbook, roleAssignments, unitsUnder, unitTree } from './raci-view.js';
 export type { RaciView, RaciViewOptions, RaciViewProcess, RaciViewRole, RoleAssignments, UnitNode } from './raci-view.js';
+export { orgChart, roleHolders } from './org-chart.js';
+export type { OrgPosition, OrgUnitNode } from './org-chart.js';
 export { ELEMENT_TABLE_COLUMNS, elementTable, elementTableCells, elementTableCsv, elementTableWorkbook, RACI_KEYS, sequenceFlowsOf } from '../element-table.js';
 export type { ElementCall, ElementNext, ElementRefs, ElementRow, ElementTable, ElementTableContext, UnreadableProcess } from '../element-table.js';
 export { repositoryElementTable } from './element-table.js';
