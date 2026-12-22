@@ -379,6 +379,9 @@ export function Docks({ state, onChange, panel: content, keep = [], title, child
     const { el, scrolled } = hostOf(p);
     if (el.parentNode === slot) return;
     slot.replaceChildren(el);
+    // Focus that was inside comes along: moving the element took it away.
+    const was = last.current?.el;
+    if (was && el.contains(was) && document.activeElement === document.body) was.focus();
     for (const [node, [top, left]] of scrolled) {
       if (!node.isConnected) continue;
       node.scrollTop = top;

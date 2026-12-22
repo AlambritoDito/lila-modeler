@@ -1,0 +1,292 @@
+// @vitest-environment jsdom
+// The dock of Studio (#1102): keyboard and focus, and that the menu offers what the drag does.
+import { act, useState, type ReactNode } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { setLocale } from '../../i18n';
+import type { PanelId, StoredLayouts } from '../contracts';
+import { Docks } from './Docks';
+import { currentLayout, defaults, placeOf, reduce, type Action } from './modelo';
+import { dropAt, movesOf, type Box, type GroupBox } from './moves';
+import { textos } from './textos';
+
+(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+let root: Root;
+let container: HTMLDivElement;
+let state: StoredLayouts;
+const mounts: PanelId[] = [];
+
+function Body({ id, broken }: { id: PanelId; broken?: PanelId }): ReactNode {
+  useState(() => mounts.push(id));
+  if (id === broken) throw new Error('broken');
+  return <input aria-label={id} />;
+}
+
+function Host({ first, broken }: { first: StoredLayouts; broken?: PanelId }): ReactNode {
+  const [now, set] = useState(first);
+  state = now;
+  return (
+    <div className="studio">
+      <Docks state={now} onChange={set} keep={['elements']} panel={(id) => <Body id={id} broken={broken} />} />
+    </div>
+  );
+}
+
+const size = (width: number, height: number): void => {
+  Object.assign(window, { innerWidth: width, innerHeight: height });
+  window.dispatchEvent(new Event('resize'));
+};
+const mount = async (first: StoredLayouts = defaults(), broken?: PanelId): Promise<void> => {
+  await act(async () => root.render(<Host first={first} broken={broken} />));
+};
+const after = (actions: Action[]): StoredLayouts => actions.reduce(reduce, defaults());
+const el = (f: string): HTMLElement => {
+  const found = container.querySelector<HTMLElement>(`[data-f="${f}"]`);
+  if (!found) throw new Error(`no ${f}`);
+  return found;
+};
+const focused = (): string => (document.activeElement as HTMLElement).dataset.f ?? document.activeElement!.tagName;
+const key = async (k: string, init: KeyboardEventInit = {}): Promise<void> => {
+  await act(async () => { document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...init })); });
+};
+const click = async (target: HTMLElement): Promise<void> => { await act(async () => { target.focus(); target.click(); }); };
+const said = (): string => container.querySelector('[role=status]')!.textContent!;
+const items = (): HTMLElement[] => [...container.querySelectorAll<HTMLElement>('[role=menuitem]')];
+const item = (text: string): HTMLElement => items().find((i) => i.textContent === text)!;
+const tabs = (side: string): string[] => [...container.querySelectorAll(`[data-side=${side}] [role=tab]`)].map((t) => t.textContent!);
+
+beforeEach(() => {
+  setLocale('en');
+  size(1440, 900);
+  mounts.length = 0;
+  container = document.createElement('div');
+  document.body.append(container);
+  root = createRoot(container);
+});
+afterEach(async () => {
+  await act(async () => root.unmount());
+  container.remove();
+});
+
+describe('tabs', () => {
+  it('a strip is one Tab stop; arrows, Home and End move inside and bring the panel to the front', async () => {
+    await mount(after([{ type: 'fold', side: 'bottom', open: true }]));
+    const strip = [...container.querySelectorAll<HTMLElement>('[data-side=bottom] [role=tab]')];
+    expect(strip.map((t) => t.tabIndex)).toEqual([0, -1, -1]);
+    await act(async () => el('tab-elements').focus());
+    await key('ArrowRight');
+    expect(focused()).toBe('tab-uses');
+    expect(el('tab-uses').getAttribute('aria-selected')).toBe('true');
+    expect(container.querySelector('[data-side=bottom] [role=tabpanel] input')!.getAttribute('aria-label')).toBe('uses');
+    await key('End');
+    expect(focused()).toBe('tab-problems');
+    await key('Home');
+    await key('ArrowLeft');
+    expect(focused()).toBe('tab-problems');
+    expect([...container.querySelectorAll<HTMLElement>('[data-side=bottom] [role=tab]')].map((t) => t.tabIndex)).toEqual([-1, -1, 0]);
+  });
+
+  it('closing gives the focus to the neighbour, and the last of a dock to its rail, never to the body', async () => {
+    await mount(after([{ type: 'fold', side: 'bottom', open: true }]));
+    await act(async () => el('tab-elements').focus());
+    await key('Delete');
+    expect(focused()).toBe('tab-uses');
+    await key('Delete');
+    expect(focused()).toBe('tab-problems');
+    await key('Delete');
+    // The last one stays in the strip of its closed dock.
+    expect(focused()).toBe('tab-problems');
+    expect(currentLayout(state).docks.bottom.open).toBe(false);
+    expect(said()).toBe('Problems closed.');
+    // A group of one, with another group in the dock: to that group.
+    await act(async () => el('tab-navigator').focus());
+    await key('Delete');
+    expect(focused()).toBe('tab-shapes');
+    await key('Delete');
+    expect(focused()).toBe('rail-shapes');
+  });
+});
+
+describe('the menu', () => {
+  it('offers every move the drag does', () => {
+    const groups: GroupBox[] = [
+      { side: 'left', group: 0, box: { left: 0, top: 0, width: 200, height: 400 } },
+      { side: 'left', group: 1, box: { left: 0, top: 400, width: 200, height: 400 } },
+      { side: 'right', group: 0, box: { left: 800, top: 0, width: 200, height: 800 } },
+    ];
+    const frame: Box = { left: 0, top: 0, width: 1000, height: 800 };
+    const centre: Box = { left: 200, top: 0, width: 600, height: 800 };
+    const start = defaults();
+    for (const panel of ['navigator', 'shapes', 'inspector', 'elements'] as const) {
+      const menu = new Set(movesOf(start, panel).map((m) => JSON.stringify(m.action)));
+      for (let x = 5; x < 1000; x += 20) {
+        for (let y = 5; y < 800; y += 10) {
+          const drop = dropAt(x, y, start, panel, groups, frame, centre, ['bottom']);
+          if (drop) expect(menu, `${panel} at ${x},${y}`).toContain(JSON.stringify(drop.action));
+        }
+      }
+    }
+  });
+
+  it('draws nothing where the reducer would change nothing', () => {
+    const box = { left: 800, top: 0, width: 200, height: 800 };
+    // The inspector is alone in its group: neither stacking it there nor splitting it moves it.
+    for (const y of [10, 400, 790]) {
+      expect(dropAt(900, y, defaults(), 'inspector', [{ side: 'right', group: 0, box }], box, box, [])).toBeNull();
+    }
+  });
+
+  it('makes each move by keyboard, keeps the focus on the panel and says where it went', async () => {
+    const start = defaults();
+    for (const [i, move] of movesOf(start, 'shapes').entries()) {
+      await act(async () => root.render(<Host key={i} first={start} />));
+      await click(el('menu-left-1'));
+      expect(document.activeElement).toBe(items()[0]);
+      for (let n = 0; n < i; n++) await key('ArrowDown');
+      await click(document.activeElement as HTMLElement);
+      expect(state, JSON.stringify(move.action)).toEqual(reduce(start, move.action));
+      expect(focused()).toBe('tab-shapes');
+      expect(said()).toContain(`Shapes moved to the ${textos.en.docks[placeOf(currentLayout(state), 'shapes')!.side].toLowerCase()}`);
+    }
+  });
+
+  it('closes with Esc and returns the focus to its button; sizes and folds without a drag', async () => {
+    await mount();
+    await click(el('menu-right-0'));
+    await key('Escape');
+    expect(focused()).toBe('menu-right-0');
+    expect(container.querySelector('[role=menu]')).toBeNull();
+    await click(el('menu-right-0'));
+    await click(item('Make wider'));
+    expect(currentLayout(state).docks.right.size).toBe(348);
+    expect(focused()).toBe('menu-right-0');
+    expect(said()).toBe('Right dock: 348 pixels.');
+    await click(el('menu-right-0'));
+    await click(item('Fold this dock'));
+    expect(focused()).toBe('rail-inspector');
+    expect(said()).toBe('Right dock folded.');
+  });
+
+  it('speaks Spanish', async () => {
+    setLocale('es');
+    await mount();
+    await click(el('menu-left-1'));
+    await click(item('Mover a la derecha'));
+    expect(said()).toBe('Figuras se movió a la zona derecha.');
+  });
+});
+
+describe('separators', () => {
+  it('has its values, moves 12 px and 48 with Shift, and Enter closes', async () => {
+    await mount();
+    const separator = el('separator-left');
+    expect(separator.getAttribute('role')).toBe('separator');
+    expect([separator.getAttribute('aria-valuenow'), separator.getAttribute('aria-valuemin'), separator.getAttribute('aria-valuemax')])
+      .toEqual(['236', '200', '420']);
+    await act(async () => separator.focus());
+    await key('ArrowRight');
+    expect(currentLayout(state).docks.left.size).toBe(248);
+    await key('ArrowLeft', { shiftKey: true });
+    expect(currentLayout(state).docks.left.size).toBe(200);
+    await key('Enter');
+    expect(currentLayout(state).docks.left.open).toBe(false);
+    expect(focused()).toBe('rail-navigator');
+  });
+
+  it('steps from the size that is drawn, not from a stored one the window cut', async () => {
+    size(1000, 900);
+    await mount(after([{ type: 'resize', side: 'right', size: 480 }]));
+    await act(async () => el('separator-right').focus());
+    expect(el('separator-right').getAttribute('aria-valuenow')).toBe('400');
+    await key('ArrowLeft');
+    expect(currentLayout(state).docks.right.size).toBe(480);
+    await key('ArrowRight');
+    expect(currentLayout(state).docks.right.size).toBe(388);
+  });
+});
+
+describe('a small window', () => {
+  it('a panel of a rail is a drawer; Esc closes it and returns the focus', async () => {
+    size(640, 360);
+    await mount();
+    expect(container.querySelector('.dk-drawer')).toBeNull();
+    await click(el('rail-inspector'));
+    expect(container.querySelector('[data-side=right] .dk-drawer input')).not.toBeNull();
+    expect(focused()).toBe('tab-inspector');
+    await key('Escape');
+    expect(container.querySelector('.dk-drawer')).toBeNull();
+    expect(focused()).toBe('rail-inspector');
+    // The bottom dock is a drawer too under 480 px of height.
+    await click(el('tab-problems'));
+    expect(container.querySelector('[data-side=bottom] .dk-drawer')).not.toBeNull();
+    await key('Escape');
+    expect(container.querySelector('.dk-drawer')).toBeNull();
+    expect(focused()).toBe('tab-problems');
+  });
+
+  it('keeps the focus when the window narrows under it', async () => {
+    await mount();
+    await act(async () => el('tab-navigator').focus());
+    await act(async () => size(640, 360));
+    expect(focused()).toBe('rail-navigator');
+  });
+});
+
+describe('panels', () => {
+  it('one that asks to be kept stays mounted when its dock folds; the others do not', async () => {
+    await mount(after([{ type: 'fold', side: 'bottom', open: true }]));
+    await click(el('tab-uses'));
+    await click(el('tab-elements'));
+    expect(currentLayout(state).docks.bottom.open).toBe(true);
+    await click(el('tab-elements')); // the front tab of the bottom dock folds it
+    expect(currentLayout(state).docks.bottom.open).toBe(false);
+    await click(el('tab-elements'));
+    expect(mounts.filter((p) => p === 'elements')).toHaveLength(1);
+    await click(el('tab-uses'));
+    expect(mounts.filter((p) => p === 'uses')).toHaveLength(2);
+  });
+
+  it('moving a panel, or another one, mounts nothing again', async () => {
+    await mount();
+    await click(el('menu-left-0'));
+    await click(item('Move to the right'));
+    await click(el('menu-left-0'));
+    await click(item('Move to the right'));
+    expect(tabs('right')).toEqual(['Inspector', 'Repository', 'Shapes']);
+    expect(mounts.filter((p) => p === 'shapes')).toHaveLength(1);
+  });
+
+  it('one that throws does not take the dock down', async () => {
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await mount(defaults(), 'inspector');
+    expect(container.querySelector('[data-side=right] [role=alert]')!.textContent).toContain('Inspector stopped working.');
+    expect(container.querySelector('input[aria-label=navigator]')).not.toBeNull();
+    quiet.mockRestore();
+  });
+});
+
+describe('a drag', () => {
+  const pointer = async (target: EventTarget, type: string, x: number, y: number): Promise<void> => {
+    await act(async () => {
+      target.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0, buttons: 1, pointerId: 1, isPrimary: true }));
+    });
+  };
+  it.each(['Escape', 'lostpointercapture', 'resize'])('is cancelled by %s, and the focus goes back', async (how) => {
+    await mount();
+    await act(async () => el('tab-inspector').focus());
+    await pointer(el('tab-shapes'), 'pointerdown', 10, 10);
+    await pointer(window, 'pointermove', 40, 40);
+    expect(container.querySelector('.dk-ghost')!.textContent).toBe('Shapes');
+    await act(async () => {
+      if (how === 'Escape') window.dispatchEvent(new KeyboardEvent('keydown', { key: how, cancelable: true }));
+      else if (how === 'resize') window.dispatchEvent(new Event('resize'));
+      else window.dispatchEvent(new PointerEvent(how, { pointerId: 1 }));
+    });
+    expect(container.querySelector('.dk-ghost')).toBeNull();
+    expect(focused()).toBe('tab-inspector');
+    expect(said()).toBe('Cancelled.');
+    await pointer(window, 'pointerup', 40, 40);
+    expect(state).toEqual(defaults());
+  });
+});

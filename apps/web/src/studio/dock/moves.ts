@@ -75,6 +75,6 @@ export function dropAt(
   const edge: Side | null = x < frame.left + 40 ? 'left' : x > frame.left + frame.width - 40 ? 'right'
     : inside(x, y, centre) && y > centre.top + centre.height - 60 ? 'bottom' : null;
   if (!edge || !closed.includes(edge) || placeOf(currentLayout(state), panel)?.side === edge) return null;
-  const action: Action = { type: 'move', panel, side: edge };
-  return reduce(state, action) === state ? null : { side: edge, kind: 'dock', action, box: frame };
+  const dock = moves.find((m) => m.side === edge && m.kind === 'stack' && m.at === 0);
+  return dock ? { side: edge, kind: 'dock', action: dock.action, box: frame } : null;
 }
