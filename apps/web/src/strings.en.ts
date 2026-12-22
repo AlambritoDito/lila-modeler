@@ -2580,6 +2580,11 @@ export const en = {
     sinRehacer: 'Catalog changes cannot be redone.',
     /** #810: the Elements tab writes the canvas process; ⌘Z / ⇧⌘Z there are the diagram's. */
     enPropiedades: 'Picked in Properties',
+    /** #881: the cells of the catalog tabs that are set in the panel's forms. */
+    evaluacionEnFormulario: 'Assessed in the risk form of the catalog panel',
+    escalaEnFormulario: 'Edited in the risk scale form of the catalog panel',
+    poolsEnFormulario: 'Edited in the role form of the catalog panel',
+    banda: (nombre: string, desde: number): string => `${nombre} from ${desde}`,
     enColumnasAtributo: 'Edited in the attribute columns',
     idsSinCatalogo: 'No catalog: type the ids in the id column',
     /** #812: the extended attribute columns (#509). `categorias` names an element type inside a sentence. */
@@ -2595,7 +2600,7 @@ export const en = {
     nadaQueDeshacerLienzo: 'There is nothing to undo on the diagram.',
     nadaQueRehacerLienzo: 'There is nothing to redo on the diagram.',
     /** #809: why a catalog cell was not written, per refusal reason (RM-03 § 10). `tipos` names a type inside a sentence. */
-    tipos: { role: 'role', unit: 'unit', system: 'system', document: 'document' } as Record<string, string>,
+    tipos: { role: 'role', unit: 'unit', system: 'system', document: 'document', position: 'position', person: 'person', 'risk-scale': 'risk scale', risk: 'risk', control: 'control' } as Record<string, string>,
     motivo: {
       revision: (nombre: string, esperada: number, actual: number): string =>
         `${nombre} changed since you started editing (revision ${esperada} → ${actual}). Your text is kept: Enter applies it to the current version, Esc discards it.`,
@@ -2612,6 +2617,8 @@ export const en = {
       listaInvalida: 'Not a list of ids: separate them with «;», or write a JSON array of ids.',
       control: (codigo: string): string => `The text has a character a BPMN file cannot hold (${codigo}): remove it.`,
       sinElemento: 'This element is no longer on the diagram: nothing was written.',
+      noEsBooleano: 'Write TRUE or FALSE, or leave it empty.',
+      noEsOpcion: (valores: string): string => `Write one of: ${valores}.`,
       /** #812: a JSON array of several values pasted or filled into an attribute cell. */
       variosValores: 'Several values: an attribute cell takes one. Nothing was written.',
     },
@@ -2667,6 +2674,8 @@ export const en = {
       `${n === 1 ? '1 cell lost' : `${n} cells lost`} characters a spreadsheet cannot hold: ${ejemplos}.`,
     informeLargas: (n: number, ejemplos: string): string =>
       `${n === 1 ? '1 cell is' : `${n} cells are`} over 32,767 characters: ${n === 1 ? 'its row was' : 'their rows were'} left out: ${ejemplos}.`,
+    /** #881 (RM-03 § 4.3): after an export of persons. */
+    exportadoConPersonas: (aviso: string): string => `Persons exported. ${aviso}`,
     /** #825: the catalog import from Excel/CSV, a dialog over the tables view. */
     importar: 'Import Excel/CSV…',
     importacion: {
@@ -2718,6 +2727,7 @@ export const en = {
         sinReferencia: (campo: string, valor: string): string => `${campo} "${valor}" is not an object of the right type in the catalog, nor one this import creates.`,
         invalido: (detalle: string): string => `This row was not imported: ${detalle}`,
         soloLectura: 'This object is of a type from a newer version of Lila: it cannot be changed here.',
+        sinProceso: (ids: string): string => `A resource pool link names a process this repository does not have: ${ids}.`,
         revision: (exportada: string, actual: string): string =>
           `This row was exported at revision ${exportada}, but the object is now at revision ${actual}: export again and redo the change.`,
         cicloPadre: (unidad: string): string => `The new parent unit, ${unidad}, is this unit or one under it: it would close a cycle of units.`,
@@ -2735,6 +2745,11 @@ export const en = {
       riskRef: 'Risks (id)', 'riskRef.name': 'Risks', controlRef: 'Controls (id)', 'controlRef.name': 'Controls',
       kpiRef: 'KPIs (id)', 'kpiRef.name': 'KPIs', input: 'Inputs (id)', 'input.name': 'Inputs', output: 'Outputs (id)', 'output.name': 'Outputs',
       calls: 'Calls', next: 'Next',
+      roleRefs: 'Roles performed (id)', 'roleRefs.name': 'Roles performed', head: 'Heads its unit', positionRefs: 'Positions held (id)', 'positionRefs.name': 'Positions held',
+      poolLinks: 'Resource pools', likelihoodLevels: 'Likelihood levels', impactLevels: 'Impact levels', bands: 'Bands',
+      controlRefs: 'Controls (id)', 'controlRefs.name': 'Controls', scaleRef: 'Scale (id)', 'scaleRef.name': 'Scale',
+      inherentLikelihood: 'Inherent likelihood', inherentImpact: 'Inherent impact', residualLikelihood: 'Residual likelihood', residualImpact: 'Residual impact',
+      assessedOn: 'Assessed on', kind: 'Kind', method: 'Method', frequency: 'Frequency', key: 'Key control', evidenceRefs: 'Evidence (id)', 'evidenceRefs.name': 'Evidence',
     },
   },
   /** The textual view (#826): a process read as text, element by element, read-only. */

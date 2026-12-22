@@ -403,3 +403,30 @@ describe('the catalog import (#825)', () => {
     expect(celda.textContent!.length).toBeLessThan(200);
   });
 });
+
+describe('the preview words the fields of positions, controls and pool links (#881)', () => {
+  it('lists by name, booleans and tokens translated, the unknown ids of a list and a pool link’s missing process', async () => {
+    const base = hotel().document;
+    const auditor = base.catalog!.find((o) => o.name === 'Auditor')!.id;
+    const clerk = base.catalog!.find((o) => o.name === 'Billing clerk')!.id;
+    const doc: ProjectDocument = { ...base, catalog: [...base.catalog!,
+      { type: 'position', id: 'position-a', name: 'Front lead', revision: 1, roleRefs: [auditor] },
+      { type: 'position', id: 'position-b', name: 'Porter', revision: 1 },
+      { type: 'control', id: 'control-a', name: 'Daily check', revision: 1, kind: 'detective' },
+    ] };
+    await montar(doc);
+    await abrirImportar();
+    await elegir('org.xlsx', libro(doc, (poner) => {
+      poner('position', 'position-a', { roleRefs: `${auditor}; ${clerk}`, head: true });
+      poner('position', 'position-b', { roleRefs: `${clerk}; role-nope` });
+      poner('control', 'control-a', { kind: 'preventive' });
+      poner('role', auditor, { poolLinks: '[{"process":"process-nope","pool":"cashier"}]' });
+    }));
+    const todas = lineas().join('\n');
+    expect(todas).toContain('Roles performed: Auditor → Auditor; Billing clerk');
+    expect(todas).toContain('Heads its unit: — → Yes');
+    expect(todas).toContain('Kind: Detective → Preventive');
+    expect(todas).toContain(I.motivos.sinReferencia('Roles performed', 'role-nope'));
+    expect(todas).toContain(I.motivos.sinProceso('process-nope'));
+  });
+});

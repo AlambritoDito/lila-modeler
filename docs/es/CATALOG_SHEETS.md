@@ -122,10 +122,14 @@ cualquier otro miembro de su JSON se omite sin aviso. Uno ya guardado conserva s
 
 La tabla del catálogo usa las mismas reglas de celda: las celdas se emparejan por `id`, una celda
 sin cambios no escribe nada, una celda vacía quita el campo y las referencias añadidas se comprueban
-al final. En `id`, `revision`, las columnas compañeras y de adjunto y `attributes` no se escribe (en
-las listas de ids, booleanos, niveles, fechas, tokens y demás listas JSON sí, como en una hoja). A
-diferencia de una importación, una edición en la tabla es todo o nada: si se rechaza alguna celda,
-no se aplica nada y se nombra cada celda rechazada.
+al final. Una referencia se elige por nombre, una lista de ids de una lista de nombres, un `kind`,
+`method` o `frequency` por sus etiquetas traducidas, y `head` o `key` con una casilla. En `id`,
+`revision`, las columnas compañeras de una exportación, las de adjunto y `attributes` no se escribe.
+Dos grupos que una hoja sí admite son de solo lectura en la tabla y se fijan en el panel del
+catálogo: la evaluación de un riesgo (`scaleRef`, los cuatro niveles y `assessedOn`: una sola celda
+escrita no puede ser una evaluación completa) y las listas JSON (`poolLinks`, `likelihoodLevels`,
+`impactLevels`, `bands`). A diferencia de una importación, una edición en la tabla es todo o nada:
+si se rechaza alguna celda, no se aplica nada y se nombra cada celda rechazada.
 
 ## CSV y el `'` inicial
 
