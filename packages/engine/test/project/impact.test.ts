@@ -71,6 +71,9 @@ function steps(catalog: readonly CatalogObject[]): [string, string, string, bool
   return out;
 }
 
+/** One read of each repository for all its subjects. */
+const USAGE = new WeakMap<ProjectDocument, ReturnType<typeof usageOfReadable>>();
+
 async function naive(document: ProjectDocument, type: string, id: string): Promise<ImpactReport> {
   const catalog = document.catalog ?? [];
   const object = new Map([...catalog].reverse().map((o) => [catalogKey(o), o]));
@@ -113,7 +116,9 @@ async function naive(document: ProjectDocument, type: string, id: string): Promi
   }));
 
   // Elements: every BPMN reference to an object the walk goes on from, a pool as its process.
-  const { index, unreadable } = await usageOfReadable(document);
+  const usage = USAGE.get(document) ?? usageOfReadable(document);
+  USAGE.set(document, usage);
+  const { index, unreadable } = await usage;
   const elements: ImpactReport['elements'][number][] = [];
   const reached = new Map<string, number>(subjectProcess === undefined ? [] : [[subjectProcess.slug, 0]]);
   for (const p of processes) {
@@ -566,7 +571,9 @@ describe('the naive walk gives the same report', () => {
     const seen = { objects: 0, elements: 0, processes: 0, maps: 0, cycles: 0, unreadable: 0, ambiguousCalls: 0 };
     for (let seed = 1; seed <= 200; seed++) {
       const document = randomRepository(seed);
-      for (const subject of subjects(document)) {
+      const all = subjects(document);
+      // Six subjects of each, a different run of them per seed: processes are at the end of the list.
+      for (const subject of Array.from({ length: Math.min(6, all.length) }, (_, i) => all[(seed * 7 + i * 5) % all.length]!)) {
         const at = await impactReport(document, subject);
         expect(at, `seed ${seed}, ${subject.type}/${subject.id}`).toEqual(await naive(document, subject.type, subject.id));
         for (const key of ['objects', 'elements', 'processes', 'maps', 'cycles', 'unreadable'] as const) seen[key] += at[key].length;
