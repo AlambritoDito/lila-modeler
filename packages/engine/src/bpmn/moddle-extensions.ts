@@ -1,9 +1,11 @@
 /**
- * The descriptors of Lila's own BPMN namespaces (ADR-014, ADR-039), for every `BpmnModdle(…)` and
- * every `moddleExtensions` of the repository. Registering only one of them would make the other's
- * elements foreign content, which no reader of annotations sees (`sipoc-elements.test.ts` greps it).
+ * The descriptors of Lila's own BPMN namespaces (ADR-014, ADR-039, ADR-041), for every
+ * `BpmnModdle(…)` and every `moddleExtensions` of the repository. The elements of one left out would
+ * be foreign content, which no reader of annotations sees and the canvas drops from a shape it copies,
+ * cuts or changes the type of (`sipoc-elements.test.ts` greps the registrations).
  */
 import lila from './lila.moddle.json' with { type: 'json' };
+import lilaobjects from './lilaobjects.moddle.json' with { type: 'json' };
 import lilasipoc from './sipoc.moddle.json' with { type: 'json' };
 
-export const LILA_MODDLE = { lila, lilasipoc };
+export const LILA_MODDLE = { lila, lilasipoc, lilaobjects };
