@@ -335,6 +335,8 @@ export type MenuAction =
   | 'organigrama'
   | 'fichaProceso'
   | 'resumenRepositorio'
+  // #994: the Maps list, enabled as «RACI matrix…».
+  | 'mapas'
   // #797: File → Open the map (RM-02 § 1.1), the in-window entry of #796.
   | 'abrirMapa'
   | { readonly openRecent: string }

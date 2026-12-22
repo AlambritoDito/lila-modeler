@@ -105,6 +105,7 @@ describe('LILA-213 · the two desktop catalogs are the same catalog in two langu
       organigrama: 'Organigrama…',
       fichaProceso: 'Ficha del proceso…',
       resumenRepositorio: 'Resumen del repositorio',
+      mapas: 'Abrir mapa…',
       // #782: the risk register is new.
       registroRiesgos: 'Registro de riesgos…',
       // #785: new.

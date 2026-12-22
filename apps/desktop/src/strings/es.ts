@@ -38,6 +38,7 @@ export const es: Strings = {
     resumenRepositorio: 'Resumen del repositorio',
     deshacerCatalogo: 'Deshacer el último cambio del catálogo',
     abrirElMapa: 'Abrir el mapa',
+    mapas: 'Abrir mapa…',
     necesitaProyecto: 'Requiere un proyecto: guarda primero este diagrama como proyecto.',
     exportarSvg: 'Exportar diagrama como SVG…',
     exportarPng: 'Exportar diagrama como PNG…',
