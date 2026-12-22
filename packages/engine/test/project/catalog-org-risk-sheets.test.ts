@@ -232,6 +232,12 @@ describe('cell kinds', () => {
     expect(find(edited.document, 'scale-a').bands).toEqual([{ name: 'Low', from: 1, color: 'kept' }, { name: 'Top', from: 10 }]);
   });
 
+  test('an imported bands cell without them keeps the unknown members of the stored bands', () => {
+    const p = plan(document, 'risk-scale', [['id', 'name', 'revision', 'bands'], ['scale-a', 'Five', 1, '[{"name":"Low","from":1},{"name":"Top","from":12}]']]);
+    expect(p.refused).toEqual([]);
+    expect(find(applyCatalogBatch(document, p.rows).document, 'scale-a').bands).toEqual([{ name: 'Low', from: 1, color: 'kept' }, { name: 'Top', from: 12 }]);
+  });
+
   test('a missing column is untouched, an empty cell removes the field', () => {
     const p = plan(document, 'position', [['id', 'name', 'revision', 'head'], ['position-a', 'Front desk lead', 1, '']]);
     expect(p.rows[0]!.changes).toEqual({ head: null });
