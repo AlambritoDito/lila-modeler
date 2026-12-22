@@ -29,6 +29,7 @@ import type { Salida } from './borradorPanel';
 import { EditorEscala } from './EditorEscala';
 import { EnlacesPool } from './EnlacesPool';
 import { EvaluacionRiesgo, type PeticionEvaluacion } from './EvaluacionRiesgo';
+import { sinDobleClic } from './confirmacion';
 import { useStrings } from './i18n';
 import { ListaCatalogo } from './ListaCatalogo';
 import { SelectorCatalogo, type CatalogoPanel } from './SelectorCatalogo';
@@ -53,9 +54,10 @@ interface Props {
   /**
    * #675: deletes `objeto`. Without `como` an object in use is refused: resolves to its uses, and
    * nothing changes; a KPI's measurements are asked about, or refused when their file cannot be read
-   * (RM-05 § 10.4). `'deleted'` when it went; `null` when it failed (the reason is `error`).
+   * (RM-05 § 10.4). `visto`: the refusal `como` answers; it is refused again when that is no longer
+   * what there is (#1045). `'deleted'` when it went; `null` when it failed (the reason is `error`).
    */
-  eliminar: (objeto: CatalogObject, como?: DeleteChoice) => Promise<'deleted' | DeleteRefusal | null>;
+  eliminar: (objeto: CatalogObject, como?: DeleteChoice, visto?: DeleteRefusal) => Promise<'deleted' | DeleteRefusal | null>;
   /** #675: an unresolved value to adopt, asked for by a picker: the panel opens on its review. */
   adopcion?: { readonly type: KnownCatalogType; readonly id: string } | null | undefined;
   /** #824: the object (`<type>/<id>`, as `catalogKey`) the panel opens on, asked for by a table row. */
@@ -107,12 +109,14 @@ export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documen
   const [atributoValor, setAtributoValor] = useState('');
   /** #675: the delete that was refused: the object (`<type>/<id>`) and the uses the engine found. */
   const [enUso, setEnUso] = useState<{ readonly clave: string; readonly usos: readonly CatalogUse[] } | null>(null);
+  /** #1045: the refusal on screen is another one than the user had just answered. */
+  const [cambio, setCambio] = useState(false);
   /** #967: the KPI (`<type>/<id>`) whose delete needs a yes for its measurements, or cannot be. */
   const [medido, setMedido] = useState<{ readonly clave: string; readonly cuantas: number } | { readonly clave: string; readonly archivo: string } | null>(null);
   const medidoGrupo = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (medido !== null) (medidoGrupo.current?.querySelector<HTMLElement>('button') ?? medidoGrupo.current)?.focus();
-  }, [medido?.clave]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (medido !== null) ((cambio ? null : medidoGrupo.current?.querySelector<HTMLElement>('button')) ?? medidoGrupo.current)?.focus();
+  }, [medido]); // eslint-disable-line react-hooks/exhaustive-deps
   /** #675: the id picked in «Replace with». */
   const [reemplazo, setReemplazo] = useState('');
   /** #675: the unresolved value under review to be adopted; it takes the place of the details. */
@@ -121,8 +125,8 @@ export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documen
   const revision = useRef<HTMLElement>(null);
   // A refusal or a review that just appeared takes the focus: its first control, or itself.
   useEffect(() => {
-    if (enUso !== null) (rechazo.current?.querySelector<HTMLElement>('input') ?? rechazo.current)?.focus();
-  }, [enUso?.clave]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (enUso !== null) ((cambio ? null : rechazo.current?.querySelector<HTMLElement>('input')) ?? rechazo.current)?.focus();
+  }, [enUso]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (adopcion !== null) revision.current?.querySelector<HTMLElement>('.acciones button:not(:disabled)')?.focus();
   }, [adopcion?.type, adopcion?.id]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -230,7 +234,10 @@ export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documen
   /** #675: deletes `objeto`; in use and without `como`, shows the refusal instead. */
   function borrar(objeto: CatalogObject, como?: DeleteChoice): void {
     const clave = catalogKey(objeto);
-    void eliminar(objeto, como).then((hecho) => {
+    const visto: DeleteRefusal | undefined = como === undefined ? undefined
+      : enUso?.clave === clave ? { state: 'in-use', uses: enUso.usos }
+        : medido?.clave === clave && 'cuantas' in medido ? { state: 'has-measurements', count: medido.cuantas } : undefined;
+    void eliminar(objeto, como, visto).then((hecho) => {
       if (hecho === null) return;
       if (hecho === 'deleted') {
         elegir(null);
@@ -238,6 +245,7 @@ export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documen
         return;
       }
       setReemplazo('');
+      setCambio(visto !== undefined);
       setEnUso(hecho.state === 'in-use' ? { clave, usos: hecho.uses } : null);
       setMedido(hecho.state === 'has-measurements' ? { clave, cuantas: hecho.count } : hecho.state === 'unreadable' ? { clave, archivo: hecho.file } : null);
     });
@@ -511,7 +519,8 @@ export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documen
         </div>}
         {editable && isPanelType(objeto.type) && enUso?.clave === catalogKey(objeto) && (
           // The refusal (RM-01 § 3.4): why, where it is used, and the two ways out. No forced delete.
-          <div ref={rechazo} className="campo catalogo-en-uso" role="group" aria-label={P.enUsoGrupo(objeto.name)} tabIndex={-1}>
+          <div ref={rechazo} className="campo catalogo-en-uso" role="group" aria-label={P.enUsoGrupo(objeto.name)} tabIndex={-1} onClickCapture={cambio ? sinDobleClic : undefined}>
+            {cambio && <p className="catalogo-aviso" role="alert">{S.app.confirmarCambio}</p>}
             <p className="catalogo-aviso" role="alert">{P.enUso(objeto.name, enUso.usos.length)}</p>
             {objeto.type === 'risk-scale' && <p className="catalogo-aviso">{P.escala.quitarBorraEvaluaciones}</p>}
             {mediciones > 0 && <p className="catalogo-aviso">{S.kpi.seBorranConElla(mediciones)}</p>}
@@ -539,7 +548,8 @@ export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documen
         )}
         {editable && medido?.clave === catalogKey(objeto) && (
           // RM-05 § 10.4: the measurements go with the KPI only after their number is said.
-          <div ref={medidoGrupo} className="campo catalogo-en-uso" role="group" aria-label={P.borrarDe(objeto.name)} tabIndex={-1}>
+          <div ref={medidoGrupo} className="campo catalogo-en-uso" role="group" aria-label={P.borrarDe(objeto.name)} tabIndex={-1} onClickCapture={cambio ? sinDobleClic : undefined}>
+            {cambio && <p className="catalogo-aviso" role="alert">{S.app.confirmarCambio}</p>}
             <p className="catalogo-aviso" role="alert">{'cuantas' in medido ? S.kpi.confirmarBorrado(objeto.name, medido.cuantas) : S.kpi.ilegible(objeto.name, medido.archivo)}</p>
             <div className="acciones">
               {'cuantas' in medido && <button type="button" className="boton" onClick={() => borrar(objeto, { deleteMeasurements: true })}>{S.kpi.borrarConMediciones}</button>}

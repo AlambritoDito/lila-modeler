@@ -9,6 +9,7 @@
  * `<map name> › <node shown name>`): they become placeholders in the same change (RM-02 § 7.4).
  */
 import { useEffect, useRef, useState } from 'react';
+import { AvisoConfirmacion, cerrarDialogo, mismoContenido, sinDobleClic, type Aviso } from './confirmacion';
 import { useStrings } from './i18n';
 
 export interface MapaListado {
@@ -16,9 +17,12 @@ export interface MapaListado {
   readonly name: string;
 }
 
-type Peticion = { tipo: 'nuevo' } | { tipo: 'renombrar'; mapa: MapaListado } | { tipo: 'borrar'; mapa: MapaListado; usos: readonly string[] };
+type Objetivo = { proyecto: string | undefined; mapa: MapaListado };
+type Peticion = { tipo: 'nuevo' } | ({ tipo: 'renombrar' } & Objetivo) | ({ tipo: 'borrar'; usos: readonly string[] } & Objetivo);
 
 export function MapsMenu(props: {
+  /** #1045: the project's id: a map of another one with the same id is another map. */
+  proyecto?: string | undefined;
   /** The maps in list order. */
   mapas: readonly MapaListado[];
   /** The map on the canvas; `null` while a process is. */
@@ -69,26 +73,38 @@ export function MapsMenu(props: {
 
   const [peticion, setPeticion] = useState<Peticion | null>(null);
   const [nombre, setNombre] = useState('');
+  const [aviso, setAviso] = useState<Aviso | null>(null);
   const dialogo = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     if (peticion !== null && !dialogo.current?.open) dialogo.current?.showModal();
   }, [peticion]);
   const pedir = (p: Peticion): void => {
     setNombre(p.tipo === 'renombrar' ? p.mapa.name : '');
+    setAviso(null);
     setPeticion(p);
   };
-  const cerrar = (): void => { dialogo.current?.close(); setPeticion(null); };
+  const pedirBorrar = (m: MapaListado): void => pedir({ tipo: 'borrar', proyecto: props.proyecto, mapa: m, usos: props.usos?.(m.id) ?? [] });
+  const cerrar = (): void => { cerrarDialogo(dialogo.current, botonMapas.current); setPeticion(null); };
   const aceptar = (): void => {
-    if (peticion === null) return;
+    // While a file operation holds the app nothing would be done: the dialog stays.
+    if (peticion === null || props.deshabilitado) return;
     const limpio = nombre.trim();
+    if (peticion.tipo !== 'borrar' && limpio === '') return;
+    // #1045: the map the dialog names, as it is now (`confirmacion.tsx`).
+    const ahora = peticion.tipo === 'nuevo' || props.proyecto !== peticion.proyecto ? undefined : props.mapas.find((m) => m.id === peticion.mapa.id);
+    if (peticion.tipo !== 'nuevo' && ahora === undefined) { setAviso({ texto: S.app.confirmarPerdido(peticion.mapa.name), fin: true }); return; }
     if (peticion.tipo === 'borrar') {
+      if (ahora!.name !== peticion.mapa.name || !mismoContenido(props.usos?.(ahora!.id) ?? [], peticion.usos)) {
+        pedirBorrar(ahora!);
+        setAviso({ texto: S.app.confirmarCambio, fin: false });
+        return;
+      }
       cerrar();
       // The tab that opened the dialog goes with the map: focus goes to the Maps button.
       botonMapas.current?.focus();
       props.onBorrar?.(peticion.mapa.id);
       return;
     }
-    if (limpio === '') return;
     cerrar();
     if (peticion.tipo === 'nuevo') props.onNuevo?.(limpio);
     else props.onRenombrar?.(peticion.mapa.id, limpio);
@@ -126,29 +142,30 @@ export function MapsMenu(props: {
           <button type="button" className="pestana-mapa" aria-current="true">{S.mapas.pestana(mapa.name)}</button>
           {props.onRenombrar !== undefined && (
             <button type="button" className="cerrar" aria-label={S.mapas.renombrarMapa(mapa.name)} title={S.mapas.renombrar} disabled={props.deshabilitado}
-              onClick={() => pedir({ tipo: 'renombrar', mapa })}>✎</button>
+              onClick={() => pedir({ tipo: 'renombrar', proyecto: props.proyecto, mapa })}>✎</button>
           )}
           {props.onBorrar !== undefined && (
             <button type="button" className="cerrar" aria-label={S.mapas.borrarMapa(mapa.name)} title={S.mapas.borrar} disabled={props.deshabilitado}
-              onClick={() => pedir({ tipo: 'borrar', mapa, usos: props.usos?.(mapa.id) ?? [] })}>✕</button>
+              onClick={() => pedirBorrar(mapa)}>✕</button>
           )}
         </span>
       )}
 
       {peticion !== null && (
-        <dialog ref={dialogo} className="confirmar-reemplazo dialogo-mapa" aria-labelledby="mapa-titulo" onCancel={(e) => { e.preventDefault(); cerrar(); }}>
+        <dialog ref={dialogo} className="confirmar-reemplazo dialogo-mapa" aria-labelledby="mapa-titulo" onClickCapture={aviso === null ? undefined : sinDobleClic} onCancel={(e) => { e.preventDefault(); cerrar(); }}>
           <form method="dialog" onSubmit={(e) => { e.preventDefault(); aceptar(); }}>
             <h2 id="mapa-titulo">
               {peticion.tipo === 'nuevo' ? S.mapas.tituloNuevo : peticion.tipo === 'renombrar' ? S.mapas.tituloRenombrar : S.mapas.tituloBorrar}
             </h2>
-            {peticion.tipo === 'borrar'
-              ? <>
+            {aviso !== null && <AvisoConfirmacion aviso={aviso} detalle="mapa-detalle" />}
+            {aviso?.fin === true ? null : peticion.tipo === 'borrar'
+              ? <div id="mapa-detalle">
                 <p>{S.mapas.confirmarBorrar(peticion.mapa.name)}</p>
                 {peticion.usos.length > 0 && <>
                   <p>{S.mapas.confirmarBorrarUsos}</p>
                   <ul className="usos-mapa">{peticion.usos.map((u, i) => <li key={i}>{u}</li>)}</ul>
                 </>}
-              </>
+              </div>
               : (
                 <label className="campo-proceso">
                   {S.mapas.nombre}
@@ -156,10 +173,10 @@ export function MapsMenu(props: {
                 </label>
               )}
             <div className="acciones">
-              <button type="submit" className="boton primario" disabled={peticion.tipo !== 'borrar' && nombre.trim() === ''}>
+              {aviso?.fin !== true && <button type="submit" className="boton primario" disabled={peticion.tipo !== 'borrar' && nombre.trim() === ''}>
                 {peticion.tipo === 'nuevo' ? S.mapas.crear : peticion.tipo === 'renombrar' ? S.mapas.renombrar : S.mapas.borrar}
-              </button>
-              <button type="button" className="boton" onClick={cerrar}>{S.app.cancelar}</button>
+              </button>}
+              <button type="button" className="boton" onClick={cerrar}>{aviso?.fin === true ? S.app.cerrar : S.app.cancelar}</button>
             </div>
           </form>
         </dialog>

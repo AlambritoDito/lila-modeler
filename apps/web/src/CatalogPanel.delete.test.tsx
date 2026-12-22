@@ -67,6 +67,8 @@ interface Montado {
   ir: ReturnType<typeof vi.fn<(uso: ProcessUse) => void>>;
   /** Waits for the usage index, read again after every change as the app reads it. */
   indexado: () => Promise<void>;
+  /** #1045: the project as a reload behind the panel leaves it. */
+  recargar: (doc: ProjectDocument) => void;
 }
 
 /** Mounts the panel over a whole repository: every operation gets the document with its processes, as #675 needs. */
@@ -76,9 +78,11 @@ function montar(inicial: ProjectDocument, opciones: { preguntar?: (q: { appVersi
   const raiz = createRoot(contenedor);
   const ir = vi.fn<(uso: ProcessUse) => void>();
   let ultimo = inicial;
+  let poner: (doc: ProjectDocument) => void = () => {};
   let pendiente: Promise<unknown> = Promise.resolve();
   function Arnes(): React.JSX.Element | null {
     const [doc, setDoc] = useState(inicial);
+    poner = setDoc;
     const [leidos, setLeidos] = useState<readonly ProcessScan[] | 'pending'>('pending');
     const [entrada, setEntrada] = useState<CatalogUndoEntry | null>(null);
     const [error, setError] = useState<string | null>(null);
@@ -117,10 +121,10 @@ function montar(inicial: ProjectDocument, opciones: { preguntar?: (q: { appVersi
       error={error}
       adopcion={opciones.adopcion}
       actualizar={(objeto, campos) => cambiar((d) => updateCatalogObject(d, { ...campos, id: objeto.id, type: objeto.type, baseRevision: objeto.revision }))}
-      eliminar={async (objeto, como) => {
+      eliminar={async (objeto, como, visto) => {
         let usos: Awaited<ReturnType<typeof attemptDelete>> | undefined;
         const borrado = await cambiar(async (d) => {
-          usos = await attemptDelete(d, objeto, como);
+          usos = await attemptDelete(d, objeto, como, visto);
           if (usos.state !== 'deleted') return { document: d, object: objeto, changed: false, change: { created: [], updated: [], deleted: [], processes: [], wouldUpgrade: false } };
           return usos.result;
         });
@@ -138,6 +142,7 @@ function montar(inicial: ProjectDocument, opciones: { preguntar?: (q: { appVersi
     dialogo: () => contenedor.querySelector('dialog.catalogo')!,
     doc: () => ultimo,
     ir,
+    recargar: (doc) => { act(() => { poner(doc); }); },
     indexado: async () => { await act(async () => { await pendiente; }); },
   };
 }
@@ -226,6 +231,31 @@ describe('catalog panel: safe delete (#675)', () => {
 
     await pulsar(usosDelRechazo(dialogo())[1]!);
     expect(ir).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ slug: 'billing', element: 'Task_Charge', relation: 'responsibility:R' }));
+  });
+
+  it('#1045: a use added behind the refusal is listed and asked about before «remove references» touches it', async () => {
+    const { dialogo, doc, recargar, indexado } = montar(V3);
+    await indexado();
+    await elegir(dialogo(), 'Receptionist');
+    await pulsar(porEtiqueta(dialogo(), P.borrarDe('Receptionist')));
+    const lista = processesOf(V3);
+    const otro = { ...proceso('archive', 'Archive', 'Task_File', R), id: 'process-aaaaaaaaaaaa' };
+    // The same content read again is no change; the use of the new process is.
+    const cambiado = withProcesses(V3, [...lista.slice(0, 2), otro]);
+    recargar(cambiado);
+    await indexado();
+    await pulsar(boton(rechazo(dialogo())!, P.quitarYBorrar));
+    expect(doc()).toBe(cambiado);
+    expect([...rechazo(dialogo())!.querySelectorAll('[role="alert"]')].map((a) => a.textContent)).toEqual([T.app.confirmarCambio, P.enUso('Receptionist', 3)]);
+    expect(usosDelRechazo(dialogo()).at(-1)!.textContent).toContain('Task_File');
+    // Off the button just pressed: a held Enter confirms nothing.
+    expect(document.activeElement).toBe(rechazo(dialogo()));
+
+    recargar(structuredClone(cambiado));
+    await indexado();
+    await pulsar(boton(rechazo(dialogo())!, P.quitarYBorrar));
+    expect(doc().catalog!.map((o) => o.id)).not.toContain('role-rec');
+    expect(xmlDe(doc()).join()).not.toContain('role-rec');
   });
 
   it('Cancel leaves the object and closes the refusal; so does selecting another object', async () => {

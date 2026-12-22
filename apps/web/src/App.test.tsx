@@ -7581,6 +7581,89 @@ describe('create, rename and delete maps; a process delete detaches map nodes (#
     expect(await enlacesA(doc, 'process-h1chk1n0a2b3')).toEqual([]);
   });
 
+  describe('#1045: the project changes behind the confirmation', () => {
+    const CHECK_OUT = 'process-h3chk0ut6d7e';
+    /** The Hotel open and watched; `recargar` is a reload that leaves `doc`. */
+    async function vigilado(): Promise<(doc: ProjectDocument) => Promise<void>> {
+      const { avisar, reload } = await montarConVigilancia();
+      lienzoQueRecuerda();
+      await abrirHotel();
+      return async (doc) => {
+        reload.mockResolvedValue(doc);
+        await avisar();
+        await vi.waitFor(async () => {
+          await act(async () => { await new Promise((r) => setTimeout(r, 10)); });
+          expect(pestanasProceso().map((b) => [b.textContent, b.disabled])).toEqual(processesOf(doc).map((p) => [p.name, false]));
+        });
+      };
+    }
+
+    it('a role linked to the process meanwhile is named, and only the second confirm deletes', async () => {
+      const recargar = await vigilado();
+      expect((await pedirBorrarProceso('Check-out')).textos).toEqual([T.procesos.confirmarBorrar('Check-out'), T.procesos.confirmarBorrarEnMapas]);
+      await recargar(hotelConEnlaces());
+      await responder(dialogoProceso()!, T.procesos.borrar);
+      expect(dialogoProceso()!.open).toBe(true);
+      expect(dialogoProceso()!.textContent).toContain(T.app.confirmarCambio);
+      expect(dialogoProceso()!.textContent).toContain(T.procesos.confirmarBorrarEnRoles(1, 'Receptionist'));
+      expect(mocks.pestanas.map((p) => p.id)).toContain(CHECK_OUT);
+      expect(sinGuardar()).toBe(false);
+      await responder(dialogoProceso()!, T.procesos.borrar);
+      expect(dialogoProceso()).toBeNull();
+      expect(mocks.pestanas.map((p) => p.id)).not.toContain(CHECK_OUT);
+      await click(T.app.guardar);
+      expect(rol(guardado(), RECEPTIONIST_HOTEL).poolLinks).toEqual([{ process: 'process-h1chk1n0a2b3', pool: 'receptionist' }]);
+    });
+
+    it('processes in another order: the one named goes; with it already gone, none does', async () => {
+      const recargar = await vigilado();
+      const doc = hotelWithMapsDocument();
+      const lista = processesOf(doc);
+      await pedirBorrarProceso('Check-out');
+      await recargar(withProcesses(doc, [...lista].reverse()));
+      await responder(dialogoProceso()!, T.procesos.borrar);
+      expect(dialogoProceso()).toBeNull();
+      expect(pestanasProceso().map((b) => b.textContent)).toEqual(lista.map((p) => p.name).filter((n) => n !== 'Check-out').reverse());
+      await click(T.app.guardar);
+
+      await pedirBorrarProceso('Archive');
+      const quedan = lista.filter((p) => p.name !== 'Archive');
+      await recargar(withProcesses(doc, quedan));
+      await responder(dialogoProceso()!, T.procesos.borrar);
+      expect(dialogoProceso()!.textContent).toContain(T.app.confirmarPerdido('Archive'));
+      await responder(dialogoProceso()!, T.app.cerrar);
+      expect(pestanasProceso().map((b) => b.textContent)).toEqual(quedan.map((p) => p.name));
+      expect(sinGuardar()).toBe(false);
+    });
+
+    it('the native «Undo last catalog change» does nothing behind Settings, a confirmation or a panel, and works once they close', async () => {
+      const menu = await remontarConMenu();
+      lienzoQueRecuerda();
+      await abrirHotel();
+      await abrirCatalogo();
+      await elegirEnCatalogo('Receptionist');
+      await renombrarEnCatalogo('Front desk');
+      const nombres = () => mocks.catalogo!.objetos.map((o) => o.name);
+      await act(async () => { menu('deshacerCatalogo'); });
+      expect(nombres()).toContain('Front desk');
+      await escapeEnCatalogo();
+
+      await act(async () => { menu('ajustes'); });
+      await act(async () => { menu('deshacerCatalogo'); });
+      expect(nombres()).toContain('Front desk');
+      await act(async () => { container.querySelector<HTMLDialogElement>('dialog.ajustes')!.close(); });
+
+      await pedirBorrarProceso('Check-out');
+      await act(async () => { menu('deshacerCatalogo'); });
+      expect(nombres()).toContain('Front desk');
+      await responder(dialogoProceso()!, T.app.cancelar);
+
+      await act(async () => { menu('deshacerCatalogo'); });
+      expect(nombres()).not.toContain('Front desk');
+      expect(nombres()).toContain('Receptionist');
+    });
+  });
+
   it('#803: Delete Archive, which no role links: the map line and no role line', async () => {
     lienzoQueRecuerda();
     await abrirHotel(hotelConEnlaces());

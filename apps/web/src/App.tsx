@@ -22,7 +22,7 @@ import { conIds } from './procesoIds';
 import { adoptReference, applyCatalogBatch, applyCatalogEdits, CatalogError, catalogKey, createCatalogObject, createMap, deleteMap, detachProcess, formatVersionOf, mapIndex, resolveMapTarget, serializeMap, updateCatalogObject, updateMap, withMaps, withoutPoolLinksTo, isCurrentRun, lastSavedRun, newProcessId, nextScenarioRevisions, processesOf, processIds, processSlug, storedRun, withProcesses, type CatalogBatchResult, type CatalogEdit, type CatalogEditsResult, type CatalogObject, type CatalogOperationResult, type KnownCatalogType, type MapDocument, type MapNode, type ProcessDocument, type ProcessUse, OBJECT_CARD_TYPES } from '@lila-modeler/engine/project';
 import { confirmUpgrade, type UpgradeQuestion } from './catalogUpgrade';
 import { editedSince, nextCatalogUndo, undoCatalogChange, type CatalogUndoEntry } from './catalogUndo';
-import { attemptDelete, rewrittenProcesses, type DeleteChoice, type ReferenceChanges } from './catalogDelete';
+import { attemptDelete, rewrittenProcesses, type DeleteChoice, type DeleteRefusal, type ReferenceChanges } from './catalogDelete';
 import type { CatalogoPanel } from './SelectorCatalogo';
 import { CatalogPanel } from './CatalogPanel';
 import { evaluarRiesgo } from './EvaluacionRiesgo';
@@ -2934,7 +2934,8 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
     else if (accion === 'fichaProceso') abrirFicha();
     else if (accion === 'resumenRepositorio') abrirResumen();
     else if (accion === 'mapas') abrirListaMapas();
-    else if (accion === 'deshacerCatalogo') void deshacerCambioCatalogo();
+    // #1045: like the shortcuts below, not behind a dialog: what it changes could not be seen.
+    else if (accion === 'deshacerCatalogo') { if (!bloqueado()) void deshacerCambioCatalogo(); }
     // #797: File → Open the map of the native menu, the in-window entry of #796.
     else if (accion === 'abrirMapa') abrirElMapa();
     // A shortcut the native menu owns (#413): same handlers as the keyboard; unknown ids are ignored.
@@ -4005,9 +4006,9 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
           // #675: from the panel an adopt may rewrite references in every process.
           adoptar: async (tipo, id) => (await cambiarCatalogoEnProcesos(async (doc) => ({ result: await adoptReference(doc, { type: tipo, ref: id }) })))?.result.object ?? null,
         }}
-        eliminar={async (objeto: CatalogObject, como?: DeleteChoice) => {
+        eliminar={async (objeto: CatalogObject, como?: DeleteChoice, visto?: DeleteRefusal) => {
           const intento = await cambiarCatalogoEnProcesos(async (doc) => {
-            const hecho = await attemptDelete(doc, objeto, como);
+            const hecho = await attemptDelete(doc, objeto, como, visto);
             return hecho.state === 'deleted' ? { result: hecho.result } : { refused: hecho };
           });
           return intento === null ? null : 'refused' in intento ? intento.refused : 'deleted';
@@ -4818,6 +4819,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
 
       <PestanasProcesos
         idRegion={ID_REGION.diagramas}
+        proyecto={projectId}
         procesos={procesos.length > 1 ? procesos : [{ slug: processSlug(projectName), name: projectName }]}
         activo={procesos.length > 1 ? activo : 0}
         archivo={archivo}

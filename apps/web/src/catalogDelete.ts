@@ -26,6 +26,7 @@ import {
 } from '@lila-modeler/engine/project';
 import { readCatalogReferences } from '@lila-modeler/engine/bpmn';
 import type { CatalogIndexState } from './catalogo';
+import { mismoContenido } from './confirmacion';
 
 /**
  * What happens to the references of an object in use when it is deleted (RM-01 § 3.4), and whether
@@ -46,12 +47,21 @@ export type DeleteAttempt = { readonly state: 'deleted'; readonly result: Catalo
  * Without a `choice` an object in use is refused (`in-use`, the engine's `LILA-OBJECT-IN-USE`) and
  * nothing changes; a KPI with measurements and one with an unreadable file are answered too. Any other refusal (the object changed since it was read, the replacement is of
  * another type…) throws the engine's `CatalogError`.
+ *
+ * #1045: `seen` is the refusal `choice` answers. When the object is refused for something else now
+ * (another use, another number of measurements), that is answered instead and nothing changes.
  */
 export async function attemptDelete(
   document: ProjectDocument,
   object: Pick<CatalogObject, 'id' | 'type' | 'revision'>,
   choice?: DeleteChoice,
+  seen?: DeleteRefusal,
 ): Promise<DeleteAttempt> {
+  if (seen !== undefined) {
+    const now = await attemptDelete(document, object);
+    const said = (r: DeleteRefusal): readonly unknown[] => (r.state === 'in-use' ? r.uses : [r]);
+    if (now.state !== 'deleted' && !(now.state === seen.state && mismoContenido(said(now), said(seen)))) return now;
+  }
   try {
     const result = await deleteCatalogObject(document, { id: object.id, type: object.type, baseRevision: object.revision, ...choice });
     return { state: 'deleted', result };

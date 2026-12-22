@@ -264,6 +264,9 @@ export const en = {
     cambioExterno: 'The file changed outside Lila',
     recargarCambioExterno: 'Reload',
     mantenerMios: 'Keep mine',
+    /** #1045: a delete dialog whose target changed, or went, behind it. */
+    confirmarCambio: 'The project changed while this was open. This is what will be deleted or changed now: check it and confirm again.',
+    confirmarPerdido: (nombre: string): string => `«${nombre}» is no longer in the project. Nothing was changed.`,
     datosDelPoolPerdidos: 'Deleting the only pool removed the data of its process (name, documentation, references). Undo brings it back.',
     cerrarAvisoPool: 'Close',
     diagramaSuelto: 'Loose diagram: scenarios and runs are not saved until «Save as»',
@@ -1796,6 +1799,8 @@ export const en = {
       `Delete «${nombre}» with its scenarios and runs? The other processes of the project stay.`,
     /** #793: after `confirmarBorrar` when maps show the process; the nodes follow as a list. */
     confirmarBorrarEnMapas: 'These map nodes show it. They stay on their maps as placeholders, with the name they show now, pointing to nothing:',
+    /** #1045: the others went while a rename or delete dialog was open. */
+    soloUno: 'The project now has only one process, which cannot be renamed or deleted here. Nothing was changed.',
     /** #803: after the map nodes when roles link a resource pool of the process. */
     confirmarBorrarEnRoles: (n: number, roles: string): string =>
       `${n === 1 ? '1 role loses its link' : `${n} roles lose their link`} to this process's resource pools: ${roles}`,
