@@ -18,7 +18,7 @@
  */
 import { annotatableElements, type AnnotatableElement } from '../bpmn/annotate.js';
 import { messages, type Locale } from '../messages/index.js';
-import { gridOf, readableField, type CatalogObject } from './catalog.js';
+import { gridOf, hasMalformedExternal, readableField, type CatalogObject } from './catalog.js';
 import { kpiUnitConversion, KPI_METRICS } from './catalog-values.js';
 import { compareMeasurements, measurementLine, measurementPath, type Measurement } from './measurements.js';
 import { hasMalformedPoolLinks, type PoolLinkUse } from './pool-links.js';
@@ -268,7 +268,7 @@ export function objectWarnings(
       }
       if (twice.has(ref)) warnings.push({ code: 'W-REF-DUPLICADA', ...base, message: M['W-REF-DUPLICADA'](at, field, ref) });
     }
-    if (object.type === 'unit' && Object.hasOwn(object, 'external') && typeof object['external'] !== 'boolean') {
+    if (hasMalformedExternal(object)) {
       warnings.push({ code: 'W-UNIDAD-EXTERNA', object: at, field: 'external', message: M['W-UNIDAD-EXTERNA'](at) });
     }
     if (object.type === 'risk') warnings.push(...assessmentWarnings(object, grids, options.locale ?? 'en'));

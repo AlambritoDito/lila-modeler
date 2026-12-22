@@ -265,7 +265,7 @@ function applyFields(base: CatalogObject, fields: CatalogFields): CatalogObject 
     // #1005: `external` has no read rule (a value of another tool keeps the unit editable), so it is checked here.
     if (field === 'external') {
       if (value !== null && typeof value !== 'boolean') fail({ reason: 'invalid', detail: '"external" must be true or false.' });
-      if (value === base[field]) continue; // a stored `false` set to `false` writes nothing
+      if (value === false && base[field] === false) continue; // a stored `false` is not rewritten
     }
     // An absent boolean is `false` and an absent list is empty: neither is stored (RM-03 § 4.1).
     const list = reference?.many === true || field === 'bands' || field === 'poolLinks';
