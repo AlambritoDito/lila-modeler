@@ -583,7 +583,8 @@ export const es: Catalog = {
       return names.get(token) ?? token;
     },
     docRiskMore: (count) => `y ${count} más`,
-    docRiskTruncated: (count) => `Truncado: no se listan ${count} filas más de riesgos y controles.`,
+    docRiskTruncated: (count) =>
+      `Truncado: ${count === 1 ? 'no se lista 1 fila' : `no se listan ${count} filas`} más de riesgos y controles.`,
 
     chartUtilization: () => 'Utilización por recurso (%)',
     chartInstances: () => 'Instancias iniciadas por tarea',

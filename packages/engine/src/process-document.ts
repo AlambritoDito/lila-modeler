@@ -180,6 +180,8 @@ function catalogName(catalog: ReadonlyMap<string, TypeIndex>, kind: CatalogRefer
 
 /** The process or one element, with its `lila:*Ref` ids. */
 interface RiskScope {
+  /** The element's id; absent for the process. */
+  readonly id?: string;
   readonly heading: string;
   readonly refs: Refs;
 }
@@ -204,6 +206,9 @@ function riskSection(
   if (risks === undefined && controls === undefined) return [];
   const C = messages(locale).cli;
   const named = (kind: CatalogReference['kind'], id: string): string => catalogName(index, kind, id, locale);
+  // In the section an id with no object always says so: its empty cells would read as "not judged".
+  const listed = (kind: 'riskRef' | 'controlRef', id: string): string =>
+    (kind === 'riskRef' ? risks : controls)?.has(id) === true ? named(kind, id) : C.docNotInCatalog(id);
   const owner = (object: CatalogObject): string =>
     typeof object.ownerRef === 'string' && object.ownerRef !== '' ? named('responsibility', object.ownerRef) : '';
   const sorted = (ids: readonly string[], objects: ReadonlyMap<string, CatalogObject> | undefined): string[] =>
@@ -230,7 +235,7 @@ function riskSection(
     const ids = sorted(referencesOf(risk).filter((r) => r.field === 'controlRefs').map((r) => r.id), controls);
     let text = '';
     for (const [at, id] of ids.entries()) {
-      const next = at === 0 ? named('controlRef', id) : `${text}, ${named('controlRef', id)}`;
+      const next = at === 0 ? listed('controlRef', id) : `${text}, ${listed('controlRef', id)}`;
       if (at > 0 && next.length > RISK_CELL_CHARS) return `${text}, ${C.docRiskMore(ids.length - at)}`;
       text = next;
     }
@@ -243,18 +248,18 @@ function riskSection(
     if (row === undefined) {
       const risk = risks?.get(id);
       row = risk === undefined
-        ? [named('riskRef', id), '', '', '', '']
-        : [named('riskRef', id), owner(risk), assessment(risk, 'inherent'), assessment(risk, 'residual'), controlNames(risk)];
+        ? [listed('riskRef', id), '', '', '', '']
+        : [listed('riskRef', id), owner(risk), assessment(risk, 'inherent'), assessment(risk, 'residual'), controlNames(risk)];
       riskRows.set(id, row);
     }
     return row;
   };
   const controlRow = (id: string): readonly string[] => {
     const control = controls?.get(id);
-    if (control === undefined) return [named('controlRef', id), '', '', '', ''];
+    if (control === undefined) return [listed('controlRef', id), '', '', '', ''];
     const { kind, frequency } = control;
     return [
-      named('controlRef', id),
+      listed('controlRef', id),
       owner(control),
       typeof kind === 'string' ? C.docRiskControlKind(kind) : '',
       typeof frequency === 'string' ? C.docRiskFrequency(frequency) : '',
@@ -265,7 +270,9 @@ function riskSection(
   const blocks: DocBlock[] = [];
   let left = RISK_SECTION_CHARS;
   let omitted = 0;
-  for (const { heading, refs } of scopes) {
+  const headings = new Map<string, number>();
+  for (const { heading } of scopes) headings.set(heading, (headings.get(heading) ?? 0) + 1);
+  for (const { id, heading, refs } of scopes) {
     const tables: DocBlock[] = [];
     const table = (headers: readonly string[], ids: readonly string[], rowOf: (id: string) => readonly string[]): void => {
       const rows: (readonly string[])[] = [];
@@ -284,7 +291,8 @@ function riskSection(
     table([C.docRisk(), C.docRiskOwner(), C.docRiskInherent(), C.docRiskResidual(), C.docRiskControls()], sorted(refs.riskRef ?? [], risks), riskRow);
     table([C.docRiskControl(), C.docRiskOwner(), C.docRiskKind(), C.docRiskFrequencyHeader(), C.docRiskKey()], sorted(refs.controlRef ?? [], controls), controlRow);
     if (tables.length === 0) continue;
-    blocks.push({ kind: 'heading', level: 2, text: heading });
+    // Elements that share a name, or are named like the process's heading, get their id.
+    blocks.push({ kind: 'heading', level: 2, text: id !== undefined && headings.get(heading)! > 1 ? `${heading} (${id})` : heading });
     for (const block of tables) blocks.push(block);
   }
   if (omitted > 0) blocks.push({ kind: 'paragraph', text: C.docRiskTruncated(omitted) });
@@ -521,10 +529,19 @@ export function build(input: ProcessDocumentInput, visit?: SectionVisitor): Proc
     if (text !== undefined && text !== '') blocks.push({ kind: 'paragraph', label, text });
   };
   // #779: what the "Risks and controls" section reads, the process first, then the sections in order.
-  const riskScopes: RiskScope[] = [{ heading: C.docRiskProcess(), refs: process.refs ?? {} }];
+  // A pooled process's own references are on its pool (the panel, `annotate_elements`), on the
+  // `bpmn:process`, or both: all of them are process-level.
+  const pool = input.pool === undefined ? undefined : annotations[input.pool]?.refs;
+  const processRefs: Refs = {
+    riskRef: [...(process.refs?.riskRef ?? []), ...(pool?.riskRef ?? [])],
+    controlRef: [...(process.refs?.controlRef ?? []), ...(pool?.controlRef ?? [])],
+  };
+  const riskScopes: RiskScope[] = [{ heading: C.docRiskProcess(), refs: processRefs }];
+  const scoped = new Set([original(ir.id), input.pool]);
   const section = (id: string, heading: string, type: string, lane: string | undefined, sub: string | undefined): void => {
     const notes = notesOf(id);
-    if (notes.refs !== undefined) riskScopes.push({ heading: heading || original(id), refs: notes.refs });
+    scoped.add(original(id));
+    if (notes.refs !== undefined) riskScopes.push({ id: original(id), heading: heading || original(id), refs: notes.refs });
     blocks.push({ kind: 'heading', level: 2, text: heading || original(id) });
     line(C.docType(), type);
     line(C.docId(), original(id));
@@ -594,6 +611,14 @@ export function build(input: ProcessDocumentInput, visit?: SectionVisitor): Proc
   else for (const [lane, ids] of lanes) if (lane === null || parents[lane] === undefined || !lanes.has(parents[lane])) emit(lane, ids);
   // A visitor (`raciMatrix`, `elementTable`) reads the sections, not the blocks.
   if (catalog !== undefined && visit === undefined) {
+    // Then every other element of the file with references (a lane, a flow, a data store, an empty
+    // sub-process, another pool…), which has no section: by its name where the input has it.
+    for (const [id, { refs }] of Object.entries(annotations)) {
+      if (refs === undefined || scoped.has(id)) continue;
+      const lane = input.lanes !== undefined && Object.hasOwn(input.lanes, id) ? input.lanes[id] : undefined;
+      const sub = Object.hasOwn(subs, id) ? subs[id]!.name : undefined;
+      riskScopes.push({ id, heading: lane || sub || id, refs });
+    }
     for (const block of riskSection(input.catalog!, catalog, riskScopes, locale)) blocks.push(block);
   }
 
