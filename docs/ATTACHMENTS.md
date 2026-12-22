@@ -967,8 +967,9 @@ attachments. 1.0.x still does. The rules below are built (#814), except where th
   `LILA-ARCHIVE-DAMAGED` (`E-ARCHIVO-DANADO`), never read truncated: #845 owns that rule (a wrapped
   entry count, a size that lies, a directory that is not where the end record says). A file cut
   short is `LILA-ZIP`. Both exist today (ran). Every entry is checked against the CRC-32 of the
-  central directory (#951); one that does not match refuses the archive, naming the entry. A
-  mismatch in an attachment entry instead follows V4 (§ 2.6): the entry is kept and the repository
+  central directory (#951); one that does not match refuses the archive, naming the entry, unless
+  the reader excludes that file as unreadable anyway (`docs/PROJECT_FORMAT.md`). A
+  mismatch in an attachment entry follows V4 (§ 2.6): the entry is kept and the repository
   opens, with a `problems` line `does not match its checksum: the attachment is damaged; kept as is.`
   (found on open, unlike a hash mismatch). Litter and folder records are not checked.
 - **What an archive may take once unpacked** (the inflate bound, #933). The size of the file says

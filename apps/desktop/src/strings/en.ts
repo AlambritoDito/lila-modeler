@@ -141,6 +141,9 @@ export const en = {
     perdido: (ruta: string) =>
       `The restored work came from ${ruta}, which is no longer there or is now another project. The restored copy holds the document only: files the original kept beside it (attachments, maps, entries this version does not read) are not included.`,
   },
+  /** #951: an archive entry that does not match its CRC-32 (`E-ARCHIVO-DANADO`). */
+  archivoDanado: (entrada: string) =>
+    `The .lila file is damaged: ${entrada} does not match its checksum. Nothing was changed. Open a backup or a recovery copy, or ask for the file again.`,
   /** #817: a copy refused because of the folder the project was opened from (`keptEntries.ts`, `CopySourceError`). */
   copiaOrigen: {
     noCopiable: (entrada: string, origen: string) =>

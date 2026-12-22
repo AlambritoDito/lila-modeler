@@ -117,7 +117,8 @@ export function asProjectIOError(error: unknown): never {
     if (error.damagedEntry !== undefined) {
       throw new ProjectIOError(
         code,
-        `El archivo .lila está dañado: la entrada ${JSON.stringify(error.damagedEntry)} no coincide con su suma de verificación (CRC-32). No se modificó.`,
+        `El archivo .lila está dañado: la entrada ${JSON.stringify(error.damagedEntry)} no coincide con su suma de verificación (CRC-32). No se modificó. Abre una copia de seguridad o de recuperación, o pide el archivo de nuevo.`,
+        error.damagedEntry,
       );
     }
     if (error.file !== undefined) throw new ProjectIOError(code, excludedMeasurements(error.file));

@@ -15,6 +15,8 @@ import { main } from '../../src/cli.js';
 import { tableCrc32 } from '../../src/project/crc32.js';
 import { decodeLilaArchive, encodeLila, ProjectFormatError, readLilaPreserved } from '../../src/project/index.js';
 import { openLilaProcess, readLilaFile, writeLilaFile } from '../../src/project-fs/index.js';
+import { hotelRepository } from './fixtures/hotel.js';
+import { measuredHotel } from './fixtures/measurements-hotel.js';
 
 const manifest = JSON.stringify({ version: 1, id: 'p', name: 'p', model: { id: 'm', name: 'model.bpmn', revision: 0 } });
 
@@ -148,5 +150,82 @@ describe('the CRC-32 of every entry (#951)', () => {
     expect(preserved.entries['notes.md']).toEqual(noise);
     expect(document.problems?.map((p) => p.file)).toEqual(['empty.txt', 'notes.md']); // not damaged, only unknown
     expect(document.problems?.some((p) => p.message.includes('checksum'))).toBe(false);
+  });
+});
+
+/** A file of each kind the reader excludes when it cannot read it, as entry name and content. */
+const id = 'constructor';
+const run = {
+  id: 'r1',
+  scenarioName: 'as-is.scenario.json',
+  result: { replications: [] },
+  inputs: { modelRevision: 0, scenarioRevision: 0, xml: '<a/>', scenario: {} },
+};
+const repository = JSON.stringify({
+  version: 3,
+  id: 'p',
+  name: 'p',
+  processes: [{ id: 'uno', slug: 'uno', name: 'Uno', model: { id: 'm', name: 'model.bpmn', revision: 0 }, scenarioRevisions: {} }],
+});
+const hotel = unzipSync(encodeLila(hotelRepository()));
+const measurements = unzipSync(await measuredHotel());
+const entryOf = (entries: Record<string, Uint8Array>, prefix: RegExp): [string, Uint8Array] => Object.entries(entries).find(([name]) => prefix.test(name))!;
+
+describe('a damaged file the decoder excludes anyway does not lock the repository (#951)', () => {
+  const kinds: readonly (readonly [string, Record<string, Uint8Array>, string])[] = [
+    ['run', { 'lila-project.json': strToU8(manifest), 'model.bpmn': strToU8('<a/>'), 'runs/r1.result.json': strToU8(JSON.stringify(run)) }, 'runs/r1.result.json'],
+    ['scenario', { 'lila-project.json': strToU8(manifest), 'model.bpmn': strToU8('<a/>'), 'as-is.scenario.json': strToU8('{"version":1,"name":"x"}') }, 'as-is.scenario.json'],
+    ['run of a repository', { 'lila-project.json': strToU8(repository), 'processes/uno/model.bpmn': strToU8('<a/>'), 'processes/uno/runs/r1.result.json': strToU8(JSON.stringify(run)) }, 'processes/uno/runs/r1.result.json'],
+    ['catalog object', hotel, entryOf(hotel, /^catalog\//)[0]],
+    ['measurement file', measurements, entryOf(measurements, /^records\/kpi-observation\//)[0]],
+  ];
+
+  test.each(kinds)('%s: every flipped bit opens without it, or refuses, never takes it', (_kind, entries, name) => {
+    const bytes = zipSync(entries, { level: 6 });
+    const view = new DataView(bytes.buffer, bytes.byteOffset);
+    let at = 0;
+    while (Buffer.from(bytes.subarray(at + 30, at + 30 + view.getUint16(at + 26, true))).toString() !== name) {
+      at += 30 + view.getUint16(at + 26, true) + view.getUint16(at + 28, true) + view.getUint32(at + 18, true);
+    }
+    const from = at + 30 + view.getUint16(at + 26, true) + view.getUint16(at + 28, true);
+    const to = from + view.getUint32(at + 18, true);
+    let excluded = 0;
+    for (let bit = from * 8; bit < to * 8; bit++) {
+      const copy = bytes.slice();
+      copy[bit >> 3]! ^= 1 << (bit & 7);
+      let read: ReturnType<typeof decodeLilaArchive>;
+      try {
+        read = decodeLilaArchive(copy);
+      } catch (error) {
+        expect((error as ProjectFormatError).code).toMatch(/^LILA-/);
+        continue;
+      }
+      const damaged = read.document.problems?.filter((p) => p.message.includes('checksum')) ?? [];
+      if (damaged.length === 0) {
+        expect(Buffer.from(unzipSync(copy)[name]!).equals(entries[name]!)).toBe(true); // a padding bit
+        continue;
+      }
+      excluded++;
+      expect(damaged.map((p) => p.file)).toEqual([name]);
+      const kept = read.preserved.entries[name]!;
+      expect(readLilaPreserved(copy).preserved.entries[name]).toEqual(kept);
+      if (excluded % 25 !== 1) continue;
+      // Saved, it has a valid checksum and still does not read: excluded and kept, never back as good.
+      const saved = encodeLila(read.document, read.preserved);
+      const again = decodeLilaArchive(saved);
+      expect(again.preserved.entries[name]).toEqual(kept);
+      expect(again.document.problems?.map((p) => p.file)).toContain(name);
+    }
+    expect(excluded).toBeGreaterThan(0);
+  }, 30_000);
+
+  test('the manifest and a model are never excluded; content that still reads is refused', () => {
+    for (const name of ['lila-project.json', 'model.bpmn']) {
+      expect(refusal(() => decodeLilaArchive(flipped(archive(0, { [name]: noise }), name))).damagedEntry).toBe(name);
+    }
+    const still = zipSync({ 'lila-project.json': strToU8(manifest), 'model.bpmn': strToU8('<a/>'), 'as-is.scenario.json': strToU8('{"name":"abc"}') }, { level: 0 });
+    const text = Buffer.from(still);
+    still[text.indexOf('abc')]! ^= 2; // `abc` → `cbc`: still JSON
+    expect(refusal(() => decodeLilaArchive(still)).damagedEntry).toBe('as-is.scenario.json');
   });
 });

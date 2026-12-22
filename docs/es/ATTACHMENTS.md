@@ -1034,7 +1034,8 @@ destruía, con adjuntos o sin ellos. 1.0.x lo sigue haciendo. Las reglas de abaj
   recuento de entradas que dio la vuelta, un tamaño que miente, un directorio que no está donde dice
   el registro final). Un archivo cortado es `LILA-ZIP`. Las dos cosas existen hoy (ejecutado). Cada
   entrada se comprueba contra el CRC-32 del directorio central (#951); una que no coincide rechaza el
-  archivo y se nombra. Una diferencia en una entrada de adjunto sigue en cambio V4 (§ 2.6): la entrada
+  archivo y se nombra, salvo que el lector ya excluya ese archivo por ilegible
+  (`docs/es/PROJECT_FORMAT.md`). Una diferencia en una entrada de adjunto sigue V4 (§ 2.6): la entrada
   se conserva y el repositorio se abre, con una línea en `problems` `does not match its checksum: the
   attachment is damaged; kept as is.` (se detecta al abrir, a diferencia de un hash distinto). La
   basura y las carpetas no se comprueban.
