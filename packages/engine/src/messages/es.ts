@@ -7,7 +7,57 @@
  */
 import { coreEs } from '../core/messages/es.js';
 import { CATALOG_TYPES } from '../project/catalog.js';
+import type { RefKind } from '../bpmn/annotate.js';
 import type { Catalog } from './types.js';
+
+/** The words the app shows for each element type (`apps/web`, `tipos`), for the manual (#985). */
+const ELEMENT_TYPES: Record<string, string> = {
+  Task: 'Tarea',
+  UserTask: 'Tarea de usuario',
+  ManualTask: 'Tarea manual',
+  ServiceTask: 'Tarea de servicio',
+  ScriptTask: 'Tarea de script',
+  SendTask: 'Tarea de envío',
+  ReceiveTask: 'Tarea de recepción',
+  BusinessRuleTask: 'Tarea de regla de negocio',
+  CallActivity: 'Actividad de llamada',
+  SubProcess: 'Subproceso',
+  Transaction: 'Transacción',
+  AdHocSubProcess: 'Subproceso ad hoc',
+  StartEvent: 'Evento de inicio',
+  EndEvent: 'Evento de fin',
+  IntermediateCatchEvent: 'Evento intermedio de captura',
+  IntermediateThrowEvent: 'Evento intermedio de lanzamiento',
+  BoundaryEvent: 'Evento de borde',
+  ExclusiveGateway: 'Compuerta exclusiva (XOR)',
+  ParallelGateway: 'Compuerta paralela (AND)',
+  InclusiveGateway: 'Compuerta inclusiva (OR)',
+  EventBasedGateway: 'Compuerta basada en eventos',
+  ComplexGateway: 'Compuerta compleja',
+  Participant: 'Pool',
+  Lane: 'Carril',
+  Process: 'Proceso',
+  Collaboration: 'Colaboración',
+  SequenceFlow: 'Flujo de secuencia',
+  MessageFlow: 'Flujo de mensaje',
+  Association: 'Asociación',
+  DataObject: 'Objeto de datos',
+  DataObjectReference: 'Objeto de datos',
+  DataStoreReference: 'Almacén de datos',
+  TextAnnotation: 'Anotación de texto',
+  Group: 'Grupo',
+};
+
+/** Typed by `RefKind`: a new kind does not compile until it has its word. */
+const REF_KINDS_WORDS: Record<RefKind, string> = {
+  systemRef: 'Sistemas',
+  documentRef: 'Documentos',
+  riskRef: 'Riesgos',
+  controlRef: 'Controles',
+  kpiRef: 'KPI',
+  input: 'Entradas',
+  output: 'Salidas',
+};
 
 /** Nombres de tipo de zod en español, para `invalid_type`. */
 const TIPOS: Record<string, string> = {
@@ -688,6 +738,38 @@ export const es: Catalog = {
     docRiskMore: (count) => `y ${count} más`,
     docRiskTruncated: (count) =>
       `Truncado: ${count === 1 ? 'no se lista 1 fila' : `no se listan ${count} filas`} más de riesgos y controles.`,
+
+    manualProcessCount: (included, total) => `Procesos incluidos: ${included} de ${total} del repositorio.`,
+    manualPersonsLeftOut: () =>
+      'Los nombres de las personas del catálogo se omiten. El texto escrito por los usuarios (nombres, descripciones, notas, atributos, etiquetas del diagrama) se imprime tal cual.',
+    manualNoRasterizer: () => 'Este manual en Word no tiene diagramas. El manual en HTML y la aplicación sí los incluyen.',
+    manualDiagramAlt: (process) => `Diagrama de ${process}`,
+    manualScale: (percent) => `El diagrama se imprime al ${percent} % de su tamaño.`,
+    manualNoDiagram: () => 'Este proceso no tiene diagrama.',
+    manualNotDrawable: () => 'No se pudo dibujar el diagrama de este proceso.',
+    manualRasterFailed: () => 'No se pudo convertir en imagen el diagrama de este proceso.',
+    manualTooLarge: () => 'Se omitió el diagrama de este proceso: las imágenes del manual pesarían demasiado.',
+    manualUnreadable: () => 'No se pudo leer este proceso.',
+    manualNoDescriptions: () => 'No se pudieron leer las descripciones ni las referencias de este proceso.',
+    manualNotSimulated: (count) =>
+      `${count === 1 ? 'No se describe 1 elemento de este modelo: Lila no lo simula.' : `No se describen ${count} elementos de este modelo: Lila no los simula.`}`,
+    manualOtherProcesses: () => 'Este modelo tiene más de un proceso: solo se describe el que se simula.',
+    manualNote: (process, note) => `${process}: ${note}`,
+    manualRelation: () => 'Relación',
+    manualProcess: () => 'Proceso',
+    manualCalls: () => 'Llama a',
+    manualCalledBy: () => 'Llamado por',
+    manualOutside: (activity) => `${activity}: ningún proceso de este repositorio`,
+    manualCallsHeading: () => 'Llamadas entre procesos',
+    manualElementType: (local) => (Object.hasOwn(ELEMENT_TYPES, local) ? ELEMENT_TYPES[local]! : 'Elemento'),
+    manualRefKind: (kind) => (Object.hasOwn(REF_KINDS_WORDS, kind) ? REF_KINDS_WORDS[kind] : kind),
+    manualUnlisted: (count) => (count === 1 ? '1 elemento sin nombre ni detalles no se lista.' : `${count} elementos sin nombre ni detalles no se listan.`),
+    manualUnnamed: (type) => `un elemento sin nombre (${type})`,
+    manualUnnamedAttribute: () => 'Atributo sin nombre',
+    manualUnnamedProcess: () => 'Proceso sin nombre',
+    manualTitle: () => 'Manual del repositorio',
+    manualUnknownProcess: (slug) => `El repositorio no tiene ningún proceso «${slug}».`,
+    manualNoProcess: () => 'No se eligió ningún proceso.',
 
     chartUtilization: () => 'Utilización por recurso (%)',
     chartInstances: () => 'Instancias iniciadas por tarea',

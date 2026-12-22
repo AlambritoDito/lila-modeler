@@ -83,6 +83,10 @@
     "./process-document": {
       "types": "./dist/process-document.d.ts",
       "default": "./dist/process-document.js"
+    },
+    "./repository-manual": {
+      "types": "./dist/repository-manual.d.ts",
+      "default": "./dist/repository-manual.js"
     }
   },
   "files": [
