@@ -5,6 +5,7 @@
  */
 import { agentToolMessages, type Locale } from '../messages/index.js';
 import { readableField } from './catalog.js';
+import { localizedReason } from './json-bounds.js';
 import type { CardEntry, CardReference, ObjectCard, ProcessCard } from './insights-cards.js';
 import type { RepositorySummary, SummaryReference, SummarySection } from './insights-summary.js';
 import { processesOf } from './repository.js';
@@ -118,11 +119,11 @@ export function withPersonRule<T extends object>(derived: T, document: ProjectDo
  * as one, is replaced (#965, #1061).
  */
 export function scrubber(document: ProjectDocument, persons: boolean | undefined, locale: Locale = 'en'): (text: string) => string {
-  if (persons === true) return (text) => text;
+  if (persons === true) return (text) => localizedReason(text, locale);
   const label = agentToolMessages(locale).insightPersonHidden();
   const ids = new Set((document.catalog ?? []).filter((o) => o.type === 'person').map((o) => o.id));
   // `JSON.parse` quotes a window of the file, which may hold only the tail of an id: the quote goes whole.
-  return (text) => withoutJsonQuote(text).replace(/[a-z0-9][a-z0-9-]*/g, (word) => (ids.has(word) || word.startsWith('person-') ? label : word));
+  return (text) => withoutJsonQuote(localizedReason(text, locale)).replace(/[a-z0-9][a-z0-9-]*/g, (word) => (ids.has(word) || word.startsWith('person-') ? label : word));
 }
 
 /**

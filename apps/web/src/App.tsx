@@ -19,7 +19,7 @@ import { runMetaFrom } from './compareWarnings';
 import { catalogToken, mapsToken, measurementsToken, defaultElement, defaultScenarios, documentToken, encodeProject, escenariosDelProyecto, MODELO_PROYECTO, newModelXml, procesoDelProyecto, projectStore, proyectoDeSuelto, readLila, readProject, repositoryToken, tokenPart, tomarAvisoRecuperacion } from './project';
 import type { ProcessTokenPart } from './project';
 import { conIds } from './procesoIds';
-import { adoptReference, applyCatalogBatch, applyCatalogEdits, CatalogError, catalogKey, createCatalogObject, createMap, deleteMap, detachProcess, formatVersionOf, mapIndex, resolveMapTarget, serializeMap, updateCatalogObject, updateMap, withMaps, withoutPoolLinksTo, isCurrentRun, lastSavedRun, newProcessId, nextScenarioRevisions, processesOf, processIds, processSlug, storedRun, withProcesses, type CatalogBatchResult, type CatalogEdit, type CatalogEditsResult, type CatalogObject, type CatalogOperationResult, type KnownCatalogType, type MapDocument, type MapNode, type ProcessDocument, type ProcessUse, OBJECT_CARD_TYPES } from '@lila-modeler/engine/project';
+import { adoptReference, applyCatalogBatch, localizedReason, applyCatalogEdits, CatalogError, catalogKey, createCatalogObject, createMap, deleteMap, detachProcess, formatVersionOf, mapIndex, resolveMapTarget, serializeMap, updateCatalogObject, updateMap, withMaps, withoutPoolLinksTo, isCurrentRun, lastSavedRun, newProcessId, nextScenarioRevisions, processesOf, processIds, processSlug, storedRun, withProcesses, type CatalogBatchResult, type CatalogEdit, type CatalogEditsResult, type CatalogObject, type CatalogOperationResult, type KnownCatalogType, type MapDocument, type MapNode, type ProcessDocument, type ProcessUse, OBJECT_CARD_TYPES } from '@lila-modeler/engine/project';
 import { confirmUpgrade, type UpgradeQuestion } from './catalogUpgrade';
 import { editedSince, nextCatalogUndo, undoCatalogChange, type CatalogUndoEntry } from './catalogUndo';
 import { attemptDelete, rewrittenProcesses, type DeleteChoice, type ReferenceChanges } from './catalogDelete';
@@ -1971,7 +1971,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
     // #92: a `.lila` read with entries this version does not interpret says, once, that the
     // browser's automatic recovery will not carry them (owner decision 4 of #127). Not on the
     // desktop (`window.lila`), whose recovery copy is a `.lila` of its own.
-    const avisos = [...saltados, ...(doc.problems ?? []).map((p) => p.encoding ? S.app.avisoCodificacion(p.file, p.encoding.kind, p.encoding.readAs, p.encoding.declared) : S.app.problemaDeArchivo(p.file, p.message)), ...[window.lila === undefined ? tomarAvisoRecuperacion(doc.id) : null].filter((a) => a !== null)];
+    const avisos = [...saltados, ...(doc.problems ?? []).map((p) => p.encoding ? S.app.avisoCodificacion(p.file, p.encoding.kind, p.encoding.readAs, p.encoding.declared) : S.app.problemaDeArchivo(p.file, localizedReason(p.message, getLocale()))), ...[window.lila === undefined ? tomarAvisoRecuperacion(doc.id) : null].filter((a) => a !== null)];
     if (avisos.length) setIoError(avisos.join(' · '));
     setProjectId(doc.id); setProjectName(doc.name); setProcesoId(propio.model.id); setArchivo(propio.model.name);
     // Una carpeta sin `*.scenario.json` —un `.bpmn` suelto abierto por doble clic (LILA-072), o

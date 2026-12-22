@@ -10,6 +10,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { agentToolMessages } from '../messages/agent-tools.js';
 import { messages } from '../messages/index.js';
 import type { Locale } from '../messages/types.js';
+import { parseProjectJson } from '../project/json-bounds.js';
 import { nextScenarioRevisions, readRepositoryManifest, type ScenarioDocument } from '../project/index.js';
 import { withLilaLock } from './lock.js';
 import { commitProjectFiles, ProjectIOError, rememberSnapshot, type WriteProjectFsImpl } from './projectIO.js';
@@ -31,7 +32,7 @@ const exists = (path: string): Promise<boolean> => lstat(path).then(() => true, 
 async function readObject(path: string): Promise<Json | undefined> {
   try {
     if (!(await lstat(path)).isFile()) return undefined;
-    const value: unknown = JSON.parse(await readFile(path, 'utf8'));
+    const value = parseProjectJson(await readFile(path, 'utf8'));
     return isObject(value) ? value : undefined;
   } catch {
     return undefined;
@@ -166,7 +167,7 @@ async function sameSources(sources: ScenarioSources): Promise<boolean> {
   for (const [path, before] of sources) {
     let now: string | undefined;
     try {
-      now = JSON.stringify(JSON.parse(await readFile(path, 'utf8')));
+      now = JSON.stringify(parseProjectJson(await readFile(path, 'utf8')));
     } catch {
       now = undefined;
     }

@@ -31,6 +31,7 @@ import {
   type ProjectDocument,
   type ScenarioDocument,
 } from '../project/index.js';
+import { parseProjectJson } from '../project/json-bounds.js';
 import { readLilaBytes, writeLilaFile } from './lilaFile.js';
 import { isLilaPath } from './paths.js';
 import { ProjectIOError, readProjectFolder } from './projectIO.js';
@@ -218,7 +219,7 @@ export async function openExportSource(
   if (info === null) throw new Error(C.exportNeedsLila(path));
   let manifest: { id?: unknown } | null = null;
   try {
-    if (info.isFile()) manifest = JSON.parse(await readFile(join(path, MANIFEST_FILE), 'utf8')) as { id?: unknown } | null;
+    if (info.isFile()) manifest = parseProjectJson(await readFile(join(path, MANIFEST_FILE), 'utf8')) as { id?: unknown } | null;
   } catch {
     // not JSON
   }
