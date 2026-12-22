@@ -24,6 +24,7 @@ import {
   writeAttributeDefinitions,
   type Party,
 } from '../../src/bpmn/index.js';
+import { withDiagram } from '../../src/project-fs/agent-tools.js';
 import { AGENT_TOOL_MESSAGES } from '../../src/messages/index.js';
 import { buildProcessDocument, toHtml } from '../../src/process-document.js';
 import {
@@ -335,15 +336,15 @@ const EN = (prefix: string, iri = ACME): string => `this file uses the prefix "$
 const ES = (prefix: string, iri = ACME): string => `este archivo usa el prefijo "${prefix}" para ${iri}, así que no se puede escribir.`;
 
 /** Every write of a model refuses `xml` with the text of § 7, before anything else that is wrong with it. */
-async function refusedEverywhere(xml: string, prefix: string): Promise<void> {
-  for (const [locale, text] of [['en', EN(prefix)], ['es', ES(prefix)]] as const) {
+async function refusedEverywhere(xml: string, prefix: string, namespace = ACME): Promise<void> {
+  for (const [locale, text] of [['en', EN(prefix, namespace)], ['es', ES(prefix, namespace)]] as const) {
     for (const edit of [{ elementId: 'Task', name: 'New' }, { elementId: 'Process', suppliers: [unit('u')] }, { elementId: 'Nothing', name: 'x' }, { elementId: 'Task', suppliers: [person('')] }]) {
       expect(await annotateElements(xml, [edit], { locale })).toEqual({ xml, changed: [], refusals: [{ index: 0, elementId: edit.elementId, reason: 'prefix-in-use', detail: text }] });
     }
     for (const id of ['Task', 'Nothing']) {
       const single = annotateElement(xml, id, { suppliers: [person('')] }, { locale });
       await expect(single).rejects.toThrow(text);
-      await expect(single).rejects.toMatchObject({ name: 'PrefixInUseError', reason: 'prefix-in-use', use: { prefix, namespace: ACME } });
+      await expect(single).rejects.toMatchObject({ name: 'PrefixInUseError', reason: 'prefix-in-use', use: { prefix, namespace } });
     }
     for (const layout of [true, false]) {
       for (const operations of [[{ op: 'rename', id: 'Task', name: 'New' }], [{ op: 'nonsense' }], []]) {
@@ -355,8 +356,8 @@ async function refusedEverywhere(xml: string, prefix: string): Promise<void> {
     expect(await drawMissingDiagram(xml, { locale })).toEqual({ gap: { kind: 'prefix-in-use', detail: text } });
   }
   expect(await layoutMissingDiagram(xml)).toBeUndefined();
-  await expect(roundTripXml(xml)).rejects.toThrow(EN(prefix));
-  await expect(writeAttributeDefinitions(xml, [])).rejects.toThrow(EN(prefix));
+  await expect(roundTripXml(xml)).rejects.toThrow(EN(prefix, namespace));
+  await expect(writeAttributeDefinitions(xml, [])).rejects.toThrow(EN(prefix, namespace));
 }
 
 describe('a foreign use of a prefix (§ 2.2)', () => {
@@ -429,17 +430,56 @@ describe('a foreign use of a prefix (§ 2.2)', () => {
     expect(foreignPrefixUse(foreign(` xmlns:lila="${LILA}" xmlns:o="urn:o"`, { inner: `<o:a xmlns:lila="${ACME}"><o:b /></o:a><lila:riskRef ref="r" />` }))).toBeUndefined();
   });
 
-  it('Lila\'s namespaces are written under either prefix, or another one', async () => {
-    const swapped = foreign(` xmlns:lilasipoc="${LILA}" xmlns:lila="${SIPOC}"`, { inner: '<lilasipoc:riskRef ref="r" /><lila:supplier type="unit" ref="u" />' });
-    expect(foreignPrefixUse(swapped)).toBeUndefined();
-    const xml = await annotateElement(swapped, 'Process', { suppliers: [unit('u'), unit('v')], refs: { controlRef: ['c'] } });
-    expect((await readAnnotations(xml))['Process']).toEqual({ suppliers: [unit('u'), unit('v')], refs: { riskRef: ['r'], controlRef: ['c'] } });
-    expect(xml).toContain('<lila:supplier type="unit" ref="v" />');
-    // One of the two only: the other namespace takes a prefix that is free.
-    const one = foreign(` xmlns:lilasipoc="${LILA}"`, { inner: '<lilasipoc:riskRef ref="r" />' });
-    const added = await annotateElement(one, 'Process', { suppliers: [unit('u')] });
-    expect(added).toContain('<lilasipoc_1:supplier type="unit" ref="u" />');
-    expect((await readAnnotations(added))['Process']).toEqual({ suppliers: [unit('u')], refs: { riskRef: ['r'] } });
+  it('the other namespace of Lila is another one: swapped, or under one of the two prefixes, it is refused', async () => {
+    const swapped = foreign(` xmlns:lilasipoc="${LILA}" xmlns:lila="${SIPOC}"`, { inner: '<lilasipoc:riskRef ref="r" /><lila:supplier type="unit" ref="w" />' });
+    await refusedEverywhere(swapped, 'lilasipoc', LILA);
+    await refusedEverywhere(foreign(` xmlns:lila="${SIPOC}"`, { inner: '<lila:supplier type="unit" ref="w" />' }), 'lila', SIPOC);
+    expect((await readAnnotations(swapped))['Process']).toEqual({ suppliers: [unit('w')], refs: { riskRef: ['r'] } });
+    // Only declared, it is written: the other namespace takes a prefix that is free.
+    const declared = await annotateElement(foreign(` xmlns:lilasipoc="${LILA}"`), 'Process', { suppliers: [unit('u')], refs: { riskRef: ['r'] } });
+    expect((await readAnnotations(declared))['Process']).toEqual({ suppliers: [unit('u')], refs: { riskRef: ['r'] } });
+  });
+
+  /** `riskRef` under the alias `b`, on a task where `prefix`, an alias of the same namespace, is bound again to that of suppliers. */
+  const rebound = (prefix: string): string =>
+    foreign(` xmlns:b="${LILA}" xmlns:${prefix}="${LILA}"`, { taskAttrs: ` xmlns:${prefix}="${SIPOC}"`, taskInner: `<b:riskRef ref="risk-1" /><${prefix}:supplier type="unit" ref="u" />` });
+
+  it('a reference of Lila does not move to its other namespace with a write of another element', async () => {
+    const xml = rebound('lila');
+    expect((await readAnnotations(xml))['Task']).toEqual({ refs: { riskRef: ['risk-1'] }, suppliers: [unit('u')] });
+    await refusedEverywhere(xml, 'lila', SIPOC);
+    expect(await withDiagram(xml, 'Process', 'en')).toEqual({ xml, laidOut: false, note: AGENT_TOOL_MESSAGES.en.diagramRefused(EN('lila', SIPOC)) });
+  });
+
+  it('nor when the prefix is a neutral one', async () => {
+    const xml = rebound('x');
+    expect(foreignPrefixUse(xml)).toBeUndefined();
+    const issues = [{ kind: 'reboundPrefix', prefix: 'x', namespace: SIPOC }];
+    for (const write of [
+      () => annotateElement(xml, 'Process', { documentation: 'x' }),
+      () => annotateElements(xml, [{ elementId: 'Start', name: 'x' }]),
+      () => roundTripXml(xml),
+      () => writeAttributeDefinitions(xml, []),
+    ]) await expect(write()).rejects.toMatchObject({ name: 'ContentLossError', issues });
+    await expect(editBpmn(xml, [{ op: 'rename', id: 'Start', name: 'New' }], { locale: 'es' })).rejects.toThrow(ES('x', SIPOC));
+    expect(await drawMissingDiagram(xml, { locale: 'es' })).toEqual({ gap: { kind: 'unreadable', detail: ES('x', SIPOC) } });
+    expect((await withDiagram(xml, 'Process', 'en')).xml).toBe(xml);
+  });
+
+  it('nor an element of BPMN, when it is a prefix of BPMN that is bound to one of Lila', async () => {
+    const xml = foreign(' xmlns:b="http://www.omg.org/spec/BPMN/20100524/MODEL"', { taskAttrs: ` xmlns:b="${SIPOC}"`, taskInner: '<b:supplier type="unit" ref="u" />' });
+    await expect(annotateElement(xml, 'Process', { documentation: 'x' })).rejects.toMatchObject({ issues: [{ kind: 'reboundPrefix', prefix: 'b' }] });
+  });
+
+  it('a new supplier is not written under a prefix bound to another namespace there', async () => {
+    const xml = foreign(` xmlns:x="${SIPOC}"`, { inner: '<x:riskRef ref="r" />' }).replace('<bpmn:process', `<bpmn:process xmlns:x="${LILA}"`);
+    await expect(annotateElement(xml, 'Process', { suppliers: [unit('u')] })).rejects.toMatchObject({ issues: [{ kind: 'reboundPrefix', prefix: 'x', namespace: LILA }] });
+    // Nothing of Lila's changes namespace with this one: it is written.
+    expect((await readAnnotations(await annotateElement(xml, 'Process', { documentation: 'x' })))['Process']).toEqual({ documentation: 'x', refs: { riskRef: ['r'] } });
+    // Nor where bpmn-moddle gives the other namespace a prefix that is free.
+    const acme = await annotateElement(foreign(` xmlns:x="${SIPOC}"`).replace('<bpmn:process', `<bpmn:process xmlns:x="${ACME}"`), 'Process', { suppliers: [unit('u')] });
+    expect(acme).toContain(`xmlns:x_1="${ACME}"`);
+    expect((await readAnnotations(acme))['Process']).toEqual({ suppliers: [unit('u')] });
   });
 
   it('counts a namespace one of the prefixes was the first to bind, through any prefix: it would be lost', async () => {

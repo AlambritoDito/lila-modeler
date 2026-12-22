@@ -29,7 +29,7 @@ import { z } from 'zod';
 
 import { LILA_MODDLE } from './moddle-extensions.js';
 import { isNCName, marcarExportador } from './ids.js';
-import { ContentLossError, describeContentLoss, foreignPrefixUse, readLossless } from './preserve.js';
+import { ContentLossError, describeContentLoss, foreignPrefixUse, namespacesKept, readLossless } from './preserve.js';
 import {
   associationsOf,
   attachData,
@@ -1816,7 +1816,7 @@ function fail(C: CliMessages, issues: EditIssue[], wrap: (detail: string) => str
  * Why `drawMissingDiagram` left the simulated process without a full drawing (#645):
  * `prefix-in-use`, the file uses one of Lila's prefixes for another namespace, so it cannot be
  * written (`detail`, that refusal in the caller's language); `unreadable`, bpmn-moddle cannot read
- * the model whole (`detail`, its warnings), so writing it back would lose content; `partial`, only
+ * the model whole (`detail`, its warnings), or cannot write it whole, so writing it back would lose content; `partial`, only
  * some of its nodes have a shape (`missing`, the others), and the drawing there is kept rather than
  * redrawn.
  */
@@ -1855,7 +1855,12 @@ export async function drawMissingDiagram(
   const editor = new Editor(moddle, definitions, process, messages(options.locale ?? 'en').cli, undefined, 'as-is.scenario.json');
   await relayout({ definitions, process, participant: editor.participant, pool: editor.pool, diagram: editor.diagram });
   const { xml: out } = await moddle.toXML(rootElement, { format: true });
-  return { xml: marcarExportador(out) };
+  try {
+    return { xml: marcarExportador(await namespacesKept(moddle, out, rootElement)) };
+  } catch (error) {
+    if (!(error instanceof ContentLossError)) throw error;
+    return { gap: { kind: 'unreadable', detail: describeContentLoss(error.issues, messages(options.locale ?? 'en').cli) } };
+  }
 }
 
 /** `drawMissingDiagram`'s XML alone: `undefined` when it drew nothing. Throws `LayoutError`. */

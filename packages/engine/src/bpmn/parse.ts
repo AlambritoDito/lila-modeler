@@ -13,7 +13,7 @@ import type { Locale } from '../messages/types.js';
 import type { ModdleElement, ModdleWarning } from 'bpmn-moddle';
 import { BpmnModdle } from './moddle.js';
 import { LILA_MODDLE } from './moddle-extensions.js';
-import { assertPrefixesFree } from './preserve.js';
+import { assertPrefixesFree, namespacesKept } from './preserve.js';
 import { newId, sanitizeXmlIds } from './ids.js';
 import type { Flow, MultiInstance, Node, NodeType, ProcessIR, SourceWarning, SubprocessIR } from '../core/ir.js';
 import type { ConstructionId } from '../messages/constructions.js';
@@ -1374,5 +1374,5 @@ export async function roundTripXml(xmlIn: string): Promise<string> {
   const moddle = BpmnModdle(LILA_MODDLE);
   const { rootElement } = await moddle.fromXML(xml);
   const { xml: out } = await moddle.toXML(rootElement);
-  return out;
+  return namespacesKept(moddle, out, rootElement);
 }
