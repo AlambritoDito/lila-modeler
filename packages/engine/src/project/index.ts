@@ -11,6 +11,7 @@ export type { DecodedLila, LilaPreserved, ProcessManifest, RepositoryManifest } 
 export {
   ATTACHMENT_TYPES,
   AttachmentError,
+  attachFile,
   attachmentExtension,
   attachmentIndex,
   attachmentName,
@@ -20,15 +21,19 @@ export {
   attachmentReferences,
   checkNewAttachment,
   DEFAULT_LIMITS,
+  detachFile,
   isAttachmentEntry,
   isLitter,
   limitsOf,
   MAX_LIMIT,
   PREVIEW_BYTES,
   PREVIEWABLE,
+  pruneAttachments,
   safeExportName,
+  settleAttachments,
   sha256Hex,
   verifyAttachment,
+  withAttachments,
 } from './attachments.js';
 export type { AttachmentEntry, AttachmentIndex, AttachmentProblem, AttachmentRef, AttachmentRefusal, AttachmentState, UnloadedCatalogFile } from './attachments.js';
 export {

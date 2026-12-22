@@ -1331,8 +1331,13 @@ export function sha256Hex(bytes: Uint8Array): Promise<string>;               // 
 
 /** What is there: names and sizes only, from the ZIP directory or a directory listing. Same shape as KeptEntry. */
 export interface AttachmentEntry { readonly file: string; readonly size: number }
-/** A `catalog/**/*.json` file of any type folder that was not loaded, as text (§ 4.3). */
-export interface UnloadedCatalogFile { readonly file: string; readonly text: string }
+/**
+ * A `catalog/**/*.json` file of any type folder that was not loaded, as text (§ 4.3). `text: null`
+ * when the text is not available or not trustworthy (unreadable, a symlink, too long to be a string,
+ * damaged bytes). Then, or when a text holds a NUL character (UTF-16 read as UTF-8), `settleAttachments`
+ * and `pruneAttachments` remove nothing.
+ */
+export interface UnloadedCatalogFile { readonly file: string; readonly text: string | null }
 
 /** The entry names `text` refers to (§ 4.3): by its `attachment` field if it is JSON, by any 64-hex run if not. */
 export function attachmentReferences(text: string, entries: Iterable<AttachmentEntry>): readonly string[];
