@@ -8,13 +8,15 @@
  */
 import { isAdoptableId, type CatalogObject, type KnownCatalogType } from '@lila-modeler/engine/project';
 
-/** The catalog type each `lila:` reference of the panel expects (RM-01 § 3.1); risks, controls and KPIs are reserved. */
+/** The catalog type each `lila:` reference of the panel expects (RM-01 § 3.1, RM-03 § 5.1); KPIs are reserved. */
 const KIND_OF: Readonly<Record<string, KnownCatalogType>> = {
   'lila:Responsibility': 'role',
   'lila:SystemRef': 'system',
   'lila:DocumentRef': 'document',
   'lila:Input': 'document',
   'lila:Output': 'document',
+  'lila:RiskRef': 'risk',
+  'lila:ControlRef': 'control',
 };
 
 /** The catalog type the moddle `$type` points at, or `null` for a reference that stays free text. */

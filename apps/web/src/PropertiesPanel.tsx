@@ -22,7 +22,7 @@
 import { documentationHolder } from '@lila-modeler/engine/bpmn';
 import { processIds, type ProcessDocument } from '@lila-modeler/engine/project';
 import { isExpanded } from 'bpmn-js/lib/util/DiUtil';
-import { useEffect, useReducer, useRef, useState } from 'react';
+import { useEffect, useReducer, useRef, useState, Fragment } from 'react';
 import { ANCHO_MAXIMO, ANCHO_MINIMO, conAncho, problemaDeMedida } from './ancho';
 import { carrilesDe, eje, elementosDe, nombreCarril, tamanoMinimo, TAMANO_MAXIMO, TAMANO_MINIMO, vertical, type Forma } from './carriles';
 import type { Elemento, Modelador, Servicios } from './Modeler';
@@ -31,7 +31,7 @@ import { AtributosDelElemento } from './AtributosExtendidos';
 import { COLORES, colorComun, pintable, type ColorId, type ElementoColoreable } from './colores';
 import { iconoDeTipo } from './Paleta';
 import { LaneRole } from './LaneRole';
-import { pickerKindOf } from './catalogPicker';
+import { pickerKindOf, resolveReference } from './catalogPicker';
 import { SelectorCatalogo, type CatalogoPanel } from './SelectorCatalogo';
 import { strings, useStrings } from './i18n';
 import type { PestanaId } from './ids';
@@ -1231,19 +1231,107 @@ function Documentacion({ elemento, escritor, refrescar, catalogo, carrilRol }: P
         <LaneRole key={elemento.id} carril={elemento} catalogo={catalogo} carrilRol={carrilRol} />
       )}
 
-      {referencias().map(([tipo, etiqueta, ayuda]) => (
-        <ListaDeReferencias
-          key={tipo}
-          tipo={tipo}
-          etiqueta={etiqueta}
-          ayuda={ayuda}
-          elemento={elemento}
-          escritor={escritor}
-          refrescar={refrescar}
-          catalogo={catalogo}
-        />
-      ))}
+      {referencias().map(([tipo, etiqueta, ayuda]) => {
+        const comunes = { tipo, escritor, refrescar, catalogo };
+        if (tipo !== 'lila:RiskRef' && tipo !== 'lila:ControlRef') return <ListaDeReferencias key={tipo} {...comunes} ayuda={ayuda} etiqueta={etiqueta} elemento={elemento} />;
+        // RM-03 § 5.2: the risks and controls of a pool are its process's, never the participant's.
+        const enPool = elemento.businessObject.$type === 'bpmn:Participant';
+        const destino = enPool ? proceso : elemento;
+        const delProceso = tipo === 'lila:RiskRef' ? S.propiedades.riesgosDelProceso : S.propiedades.controlesDelProceso;
+        return (
+          <Fragment key={tipo}>
+            {destino !== undefined && <ListaDeReferencias key={destino.id} {...comunes} ayuda={ayuda} etiqueta={proceso === undefined ? etiqueta : delProceso} elemento={destino} />}
+            {enPool && <EnElPool key={`pool:${elemento.id}`} {...comunes} etiqueta={etiqueta} pool={elemento} proceso={proceso} />}
+          </Fragment>
+        );
+      })}
     </div>
+  );
+}
+
+/**
+ * The `lila:riskRef`/`controlRef` a participant holds (an older build, or by hand): read-only, with
+ * one command that moves them to the pool's process. A pool without a process can only drop them.
+ */
+function EnElPool({ tipo, etiqueta, pool, proceso, escritor, refrescar, catalogo }: {
+  tipo: string;
+  etiqueta: string;
+  pool: ElementoLienzo;
+  proceso: ElementoLienzo | undefined;
+  escritor: Escritor;
+  refrescar: () => void;
+  catalogo?: CatalogoPanel | undefined;
+}): React.JSX.Element | null {
+  const S = useStrings();
+  const enPool = leerExtensiones(pool, tipo);
+  if (enPool.length === 0) return null;
+  const clase = pickerKindOf(tipo)!;
+  const nombre = (id: string): string => {
+    if (catalogo?.conCatalogo !== true) return id;
+    const r = resolveReference(catalogo.objetos, clase, id);
+    return r.state === 'object' ? r.label : r.state === 'unresolved' ? S.catalogo.noEnCatalogo(r.id) : id;
+  };
+  /** The button is about to go: the focus moves to the list it was about, or the first field. */
+  const enfocar = (boton: HTMLElement): void => {
+    const campos = boton.closest('.campos');
+    (campos?.querySelector<HTMLElement>(`[data-anadir="${tipo}"]`) ?? campos?.querySelector('textarea'))?.focus();
+  };
+  const mover = (destino: ElementoLienzo): void => {
+    const ya = new Set(leerExtensiones(destino, tipo).map((r) => r.ref));
+    const hacer = (): void => {
+      for (const referencia of enPool) {
+        // The id exactly as it is held, resolved or not; an empty row and a repeated one add nothing.
+        if ((referencia.ref ?? '') === '' || ya.has(referencia.ref)) continue;
+        ya.add(referencia.ref);
+        const hijo = anadirExtension(escritor, destino, tipo, {});
+        hijo.ref = referencia.ref!;
+        Object.assign((hijo as { $attrs?: object }).$attrs ?? {}, (referencia as { $attrs?: object }).$attrs);
+      }
+      reemplazarExtensiones(escritor, pool, tipo, []);
+    };
+    if (escritor.lote === undefined) hacer();
+    else escritor.lote(hacer);
+    refrescar();
+  };
+
+  return (
+    <section className="grupo">
+      <h3>{etiqueta}</h3>
+      <p className="nota-pool">{proceso === undefined ? S.propiedades.enPoolSinProceso : S.propiedades.enElPool}</p>
+      {enPool.map((referencia, i) => (
+        <div className="fila" key={i}>
+          <input type="text" readOnly aria-label={S.propiedades.referenciaEnPool(etiqueta, i + 1)} value={nombre(referencia.ref ?? '')} />
+          {proceso === undefined && (
+            <button
+              type="button"
+              className="quitar"
+              title={S.propiedades.quitarDe(etiqueta)}
+              aria-label={S.propiedades.quitarDeN(etiqueta, i + 1)}
+              onClick={(e) => {
+                enfocar(e.currentTarget);
+                quitarExtension(escritor, pool, referencia);
+                refrescar();
+              }}
+            >
+              {S.propiedades.cruz}
+            </button>
+          )}
+        </div>
+      ))}
+      {proceso !== undefined && (
+        <button
+          type="button"
+          className="anadir"
+          aria-label={S.propiedades.moverAlProcesoDe(etiqueta)}
+          onClick={(e) => {
+            enfocar(e.currentTarget);
+            mover(proceso);
+          }}
+        >
+          {S.propiedades.moverAlProceso}
+        </button>
+      )}
+    </section>
   );
 }
 
@@ -1258,7 +1346,10 @@ function ListaDeReferencias({
 }: PropsPestana & { tipo: string; etiqueta: string; ayuda: string; catalogo?: CatalogoPanel | undefined }): React.JSX.Element {
   const S = useStrings();
   const referencias = leerExtensiones(elemento, tipo);
-  const tipoCatalogo = catalogo === undefined ? null : pickerKindOf(tipo);
+  const anadir = useRef<HTMLButtonElement>(null);
+  const riesgo = tipo === 'lila:RiskRef' || tipo === 'lila:ControlRef';
+  // Risks and controls stay typed ids until the project has a catalog (version 3).
+  const tipoCatalogo = catalogo === undefined || (riesgo && !catalogo.conCatalogo) ? null : pickerKindOf(tipo);
 
   return (
     <section className="grupo">
@@ -1272,6 +1363,8 @@ function ListaDeReferencias({
               tipo={tipoCatalogo}
               valor={referencia.ref}
               catalogo={catalogo}
+              // A risk or control already on this element is not offered twice.
+              {...(riesgo && { ocultos: new Set(referencias.filter((r) => r !== referencia).map((r) => r.ref ?? '')) })}
               onElegir={(id) => {
                 editarExtension(escritor, elemento, referencia, { ref: id });
                 refrescar();
@@ -1295,6 +1388,7 @@ function ListaDeReferencias({
             title={S.propiedades.quitarDe(etiqueta)}
             aria-label={S.propiedades.quitarDeN(etiqueta, i + 1)}
             onClick={() => {
+              anadir.current?.focus();
               quitarExtension(escritor, elemento, referencia);
               refrescar();
             }}
@@ -1304,6 +1398,8 @@ function ListaDeReferencias({
         </div>
       ))}
       <button
+        ref={anadir}
+        data-anadir={tipo}
         type="button"
         className="anadir"
         aria-label={S.propiedades.anadirA(etiqueta)}

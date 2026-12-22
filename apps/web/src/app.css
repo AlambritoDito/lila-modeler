@@ -1497,6 +1497,12 @@ body {
   margin: 0;
 }
 
+/* #798: why a reference held by a pool is read-only. */
+.grupo .nota-pool {
+  color: var(--fg-muted);
+  margin: 0;
+}
+
 .fila {
   align-items: center;
   display: flex;

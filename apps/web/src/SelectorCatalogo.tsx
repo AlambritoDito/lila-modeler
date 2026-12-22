@@ -14,7 +14,7 @@
  * cannot be an id is handed to the catalog panel («Adopt…», #675), which rewrites it across processes.
  */
 import type { CatalogFields, CatalogObject, KnownCatalogType } from '@lila-modeler/engine/project';
-import { useId, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { createName, pickerOptions, resolveReference } from './catalogPicker';
 import type { PanelType } from './catalogo';
 import { useStrings } from './i18n';
@@ -57,6 +57,7 @@ type Fila = { readonly clave: string; readonly texto: string; readonly elegir: (
 export function SelectorCatalogo({ campo, tipo, valor, catalogo, onElegir, ocultos, descripcion }: Props): React.JSX.Element {
   const S = useStrings();
   const base = useId();
+  const entrada = useRef<HTMLInputElement>(null);
   const listaId = `${base}-lista`;
   /** What is being typed; `null` while the field shows the current value. */
   const [consulta, setConsulta] = useState<string | null>(null);
@@ -108,6 +109,7 @@ export function SelectorCatalogo({ campo, tipo, valor, catalogo, onElegir, ocult
     <div className="selector-catalogo">
       <div className="selector-catalogo-campo">
         <input
+          ref={entrada}
           type="text"
           role="combobox"
           aria-label={campo}
@@ -172,7 +174,8 @@ export function SelectorCatalogo({ campo, tipo, valor, catalogo, onElegir, ocult
           className="boton adoptar"
           aria-label={S.catalogo.adoptarDe(campo, resolucion.id)}
           title={S.catalogo.adoptarDe(campo, resolucion.id)}
-          onClick={() => void catalogo.adoptar(tipo, resolucion.id)}
+          // The button goes with the adoption: its field takes the focus.
+          onClick={() => void catalogo.adoptar(tipo, resolucion.id).then((objeto) => { if (objeto !== null) entrada.current?.focus(); })}
         >
           {S.catalogo.adoptar}
         </button>

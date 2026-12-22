@@ -165,7 +165,7 @@ describe('usesOf', () => {
   it('is pending until the index is built, and for an object the index has not seen yet: never an empty list', () => {
     expect(usesOf('pending', RECEPTIONIST)).toBe('pending');
     expect(usesOf('unavailable', RECEPTIONIST)).toBe('unavailable');
-    expect(usesOf({ uses: {}, unresolved: [] }, RECEPTIONIST)).toBe('pending');
+    expect(usesOf({ uses: {}, unresolved: [], procesos: new Map() }, RECEPTIONIST)).toBe('pending');
     expect(usesOf(buildIndex([RECEPTIONIST], []), RECEPTIONIST)).toEqual([]);
   });
 });

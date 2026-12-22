@@ -23,6 +23,7 @@ import {
   poolLinksOf,
   type OrgPosition,
   type OrgUnitNode,
+  processIds,
 } from '@lila-modeler/engine/project';
 
 /** Accents and case ignored, as the pickers and ⌘K search. */
@@ -212,6 +213,8 @@ export interface ProcessSource {
 /** Every catalog reference of one process, in document order, each with the type and id it points at. */
 export interface ProcessScan {
   readonly slug: string;
+  /** The ids of the `bpmn:process` elements of the model. */
+  readonly processes: readonly string[];
   readonly references: readonly (ProcessUse & { readonly type: string; readonly id: string })[];
 }
 
@@ -238,7 +241,7 @@ export async function scanProcesses(processes: readonly ProcessSource[], cache: 
       scenarios: {}, scenarioRevisions: {}, runs: [],
       process: { slug: source.slug, name: source.slug, ...(source.id !== undefined ? { id: source.id } : {}) },
     });
-    const scan: ProcessScan = { slug: source.slug, references: index.unresolved.filter((r): r is ProcessUse & { type: string; id: string } => 'element' in r) };
+    const scan: ProcessScan = { slug: source.slug, processes: processIds(source.xml), references: index.unresolved.filter((r): r is ProcessUse & { type: string; id: string } => 'element' in r) };
     cache.set(source.slug, { source, scan });
     scans.push(scan);
   }
@@ -252,6 +255,8 @@ export interface CatalogIndex {
   /** By `<type>/<id>`, one key per object: process uses in process and document order, then uses in other objects. */
   readonly uses: Readonly<Record<string, readonly CatalogUse[]>>;
   readonly unresolved: readonly UnresolvedReference[];
+  /** By slug, the BPMN process ids of that model: a use of one is a use by the process (RM-03 § 5.2). */
+  readonly procesos: ReadonlyMap<string, ReadonlySet<string>>;
 }
 
 /**
@@ -274,7 +279,7 @@ export function buildIndex(catalog: readonly CatalogObject[], scans: readonly Pr
   const objects = objectUses(catalog);
   for (const [key, list] of Object.entries(objects.uses)) for (const use of list) uses[key]!.push(use);
   for (const reference of objects.unresolved) unresolved.push(reference);
-  return { uses, unresolved };
+  return { uses, unresolved, procesos: new Map(scans.map((scan) => [scan.slug, new Set(scan.processes)])) };
 }
 
 /**

@@ -778,6 +778,13 @@ export const en = {
     /** Symbol of the remove button; not a text that gets translated. */
     cruz: '×',
 
+    riesgosDelProceso: 'Risks of the process',
+    controlesDelProceso: 'Controls of the process',
+    enElPool: 'On the pool, not on its process',
+    enPoolSinProceso: 'On the pool, which has no process',
+    referenciaEnPool: (etiqueta: string, i: number): string => `${etiqueta} on the pool ${i}`,
+    moverAlProceso: 'Move to the process',
+    moverAlProcesoDe: (etiqueta: string): string => `Move to the process (${etiqueta})`,
     /** The loose `lila:*Ref`s: moddle type, group label and help text of the field. */
     referencias: [
       ['lila:SystemRef', 'Systems', 'system id'],
@@ -2292,7 +2299,7 @@ export const en = {
   /** #93: the catalog pickers of the properties panel, the version 3 confirmation and «Undo last catalog change». */
   catalogo: {
     /** What an empty picker field invites, by the catalog type it expects: short, it shares a row in a narrow panel. */
-    pista: { role: 'Pick a role', unit: 'Pick a unit', system: 'Pick a system', document: 'Pick a document', position: 'Pick a position', person: 'Pick a person', control: 'Pick a control', 'risk-scale': 'Pick a scale' },
+    pista: { role: 'Pick a role', unit: 'Pick a unit', system: 'Pick a system', document: 'Pick a document', position: 'Pick a position', person: 'Pick a person', control: 'Pick a control', risk: 'Pick a risk', 'risk-scale': 'Pick a scale' },
     /** A value that matches no object of a version 3 repository (RM-01 § 3.4): kept and shown with its id. */
     noEnCatalogo: (id: string): string => `${id} — not in catalog`,
     /** The listbox of a picker, named after its field («Role 1»). */
@@ -2446,6 +2453,8 @@ export const en = {
       atributoAnadir: 'Add attribute',
       dondeSeUsa: 'Where used',
       sinUsos: 'Not used anywhere',
+      /** RM-03 § 5.2: the element of a use by the process itself. */
+      elProceso: 'the process',
       /** One use in a process: the process, the BPMN element and how it refers to the object. */
       usoProceso: (proceso: string, elemento: string, relacion: string): string => `${proceso} · ${elemento} · ${relacion}`,
       usoObjeto: (objeto: string, campo: string): string => `${objeto} · ${campo}`,
