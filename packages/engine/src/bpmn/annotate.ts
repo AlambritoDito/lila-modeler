@@ -116,19 +116,23 @@ const REF_TYPE_TO_KIND = new Map<string, RefKind>(REF_KINDS.map((k) => [moddleTy
  * `docs/BPMN_EXTENSION.md` §2 declara anotable: procesos, nodos de flujo (también dentro de
  * subprocesos), sequence flows, colaboraciones, participantes, message flows, lanes y artefactos.
  */
-function* walk(el: ModdleElement): Generator<ModdleElement> {
-  if (typeof el.id === 'string') yield el;
-  const children = [
-    ...(el.rootElements ?? []),
-    ...(el.flowElements ?? []),
-    ...(el.participants ?? []),
-    ...(el.messageFlows ?? []),
-    ...(el.artifacts ?? []),
-    ...(el.laneSets ?? []),
-    ...(el.lanes ?? []),
-    ...(el.childLaneSet === undefined ? [] : [el.childLaneSet]),
-  ];
-  for (const child of children) yield* walk(child);
+function* walk(root: ModdleElement): Generator<ModdleElement> {
+  // A stack of its own: sub-processes nest thousands of levels deep.
+  const pending = [root];
+  for (let el = pending.pop(); el !== undefined; el = pending.pop()) {
+    if (typeof el.id === 'string') yield el;
+    const children = [
+      ...(el.rootElements ?? []),
+      ...(el.flowElements ?? []),
+      ...(el.participants ?? []),
+      ...(el.messageFlows ?? []),
+      ...(el.artifacts ?? []),
+      ...(el.laneSets ?? []),
+      ...(el.lanes ?? []),
+      ...(el.childLaneSet === undefined ? [] : [el.childLaneSet]),
+    ];
+    for (let i = children.length - 1; i >= 0; i--) pending.push(children[i]!);
+  }
 }
 
 /**
@@ -150,10 +154,11 @@ export interface AnnotatableElement {
 /**
  * Every element `annotateElement` can annotate, keyed by id (#99): what a caller checks an id
  * against before writing, and where the element type of an extended attribute comes from.
- * Throws `AnnotationContentLossError` where `annotateElement` would.
+ * Throws `AnnotationContentLossError` where `annotateElement` would, except for an id outside
+ * ASCII, which it reads (#1072): only the writer refuses that file.
  */
 export async function annotatableElements(xml: string): Promise<Record<string, AnnotatableElement>> {
-  const { root: definitions } = await readLossless(xml);
+  const { root: definitions } = await readLossless(xml, { readOnly: true });
   const result: Record<string, AnnotatableElement> = Object.create(null) as Record<string, AnnotatableElement>;
   for (const el of walk(definitions)) {
     if (Object.hasOwn(result, el.id)) continue;
@@ -182,10 +187,9 @@ export interface ProcessParties extends Readonly<Record<PartyList, ReadonlyMap<s
 export function processParties(root: ModdleElement): ReadonlyMap<ModdleElement, ProcessParties> {
   const pools = new Map<ModdleElement, ModdleElement[]>();
   const participants: ModdleElement[] = [];
-  for (const el of walk(root)) {
-    if (el.$type === 'bpmn:Process') pools.set(el, []);
-    else if (el.$type === 'bpmn:Participant') participants.push(el);
-  }
+  // From the root: `walk` passes over a process without an id.
+  for (const el of root.rootElements ?? []) if (el.$type === 'bpmn:Process') pools.set(el, []);
+  for (const el of walk(root)) if (el.$type === 'bpmn:Participant') participants.push(el);
   for (const pool of participants) if (pool.processRef !== undefined) pools.get(pool.processRef)?.push(pool);
   const result = new Map<ModdleElement, ProcessParties>();
   for (const [process, own] of pools) {
@@ -339,7 +343,7 @@ function readOne(el: ModdleElement): Annotations {
  * algo que contar: un elemento sin documentación ni `lila:` no entra en el resultado.
  */
 export async function readAnnotations(xml: string): Promise<Record<string, Annotations>> {
-  const { root: definitions } = await readLossless(xml);
+  const { root: definitions } = await readLossless(xml, { readOnly: true });
 
   const result: Record<string, Annotations> = {};
   for (const el of walk(definitions)) {
@@ -356,7 +360,7 @@ export async function readAnnotations(xml: string): Promise<Record<string, Annot
  * document lists what it can.
  */
 export async function readTextNotes(xml: string): Promise<Record<string, string[]>> {
-  const { rootElement: definitions } = await BpmnModdle(LILA_MODDLE).fromXML(xml);
+  const { rootElement: definitions } = await BpmnModdle(LILA_MODDLE, { unicodeIds: true }).fromXML(xml);
   const all = [...walk(definitions)];
   const associations = all.filter((el) => el.$type === 'bpmn:Association');
   const result: Record<string, string[]> = {};
@@ -537,26 +541,29 @@ function keepBindings(value: ModdleElement, target: ModdleElement): void {
 /**
  * One catalog reference of an element (RM-01 § 3.1): a `lila:responsibility` (`kind:
  * 'responsibility'`, its RACI `type` and `roleRef` as `ref`) or a `lila:*Ref`/`lila:input`/
- * `lila:output` (`kind` is the `RefKind`).
+ * `lila:output` (`kind` is the `RefKind`), or a `lilasipoc:supplier`/`customer` (RM-06 § 5.1).
  */
 export interface CatalogReference {
   readonly elementId: string;
-  readonly kind: 'responsibility' | RefKind;
-  /** The RACI type of a responsibility (`R`, `A`, `C`, `I`); absent for the other kinds. */
+  readonly kind: 'responsibility' | RefKind | 'supplier' | 'customer';
+  /**
+   * The RACI type of a responsibility (`R`, `A`, `C`, `I`) or the `type` of a supplier or customer,
+   * as found (`''` without one); absent for the other kinds.
+   */
   readonly type?: string;
   readonly ref: string;
 }
 
 /**
  * Every catalog reference of the diagram (#672), in document order and, inside an element, in file
- * order: what the usage index scans. Throws `AnnotationContentLossError` where `annotateElement` would.
+ * order: what the usage index scans. Throws `AnnotationContentLossError` where `annotatableElements` would.
  */
 export async function readCatalogReferences(xml: string): Promise<CatalogReference[]> {
   const out: CatalogReference[] = [];
   await rewriteReferences(xml, (reference) => {
     out.push(reference);
     return undefined;
-  });
+  }, { readOnly: true });
   return out;
 }
 
@@ -580,8 +587,9 @@ export async function rewriteCatalogReferences(
 async function rewriteReferences(
   xml: string,
   rewrite: (reference: CatalogReference) => string | null | undefined,
+  { readOnly = false } = {},
 ): Promise<{ readonly xml: string; readonly changed: number }> {
-  const read = await readLossless(xml);
+  const read = await readLossless(xml, { readOnly });
   const { root } = read;
   let changed = 0;
   const seen = new Set<ModdleElement>();
@@ -596,10 +604,12 @@ async function rewriteReferences(
       JSON.stringify([value.$type, value.type ?? '', (value.$type === RESPONSIBILITY_TYPE ? value.roleRef : value.ref) ?? '']);
     for (const value of values) {
       const responsibility = value.$type === RESPONSIBILITY_TYPE;
-      const kind = responsibility ? 'responsibility' : REF_TYPE_TO_KIND.get(value.$type);
+      const list = partyListOf(value);
+      const party = list === undefined ? undefined : list === 'suppliers' ? 'supplier' : 'customer';
+      const kind = responsibility ? 'responsibility' : (party ?? REF_TYPE_TO_KIND.get(value.$type));
       if (kind === undefined) continue;
       const ref: string = (responsibility ? value.roleRef : value.ref) ?? '';
-      const next = rewrite({ elementId: el.id, kind, ...(responsibility ? { type: value.type ?? '' } : {}), ref });
+      const next = rewrite({ elementId: el.id, kind, ...(responsibility || party !== undefined ? { type: value.type ?? '' } : {}), ref });
       if (next === undefined || next === ref) continue;
       changed++;
       if (next === null) removed.add(value);

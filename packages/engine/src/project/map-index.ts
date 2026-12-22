@@ -46,8 +46,8 @@ function compareCodePoints(a: string, b: string): number {
   return x.length - y.length;
 }
 
-/** Maps by `name`, then `id` (§ 1.1). */
-function byNameThenId(a: MapDocument, b: MapDocument): number {
+/** @internal Maps by `name`, then `id` (§ 1.1). */
+export function byNameThenId(a: MapDocument, b: MapDocument): number {
   return compareCodePoints(a.name, b.name) || compareCodePoints(a.id, b.id);
 }
 
@@ -58,10 +58,10 @@ function push<K, V>(index: Map<K, V[]>, key: K, value: V): void {
 }
 
 /**
- * The strongly connected components of the sub-map graph: for each map id, the index of its
- * component. Tarjan's algorithm without recursion; linear in maps plus edges.
+ * @internal The strongly connected components of a graph, the sub-map one here: for each id of
+ * `ids` and each one `edges` reaches, the index of its component. Tarjan's algorithm without recursion; linear in maps plus edges.
  */
-function components(ids: readonly string[], edges: ReadonlyMap<string, readonly string[]>): Map<string, number> {
+export function components(ids: readonly string[], edges: ReadonlyMap<string, readonly string[]>): Map<string, number> {
   const order = new Map<string, number>();
   const low = new Map<string, number>();
   const component = new Map<string, number>();

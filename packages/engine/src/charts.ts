@@ -15,7 +15,7 @@
  */
 import type { ProcessIR } from './core/ir.js';
 import type { RunResult } from './core/result.js';
-import { columnLabel, formatNumber, SECONDS_PER_UNIT, type BaseTimeUnit } from './format.js';
+import { columnLabel, escapeMarkup, formatNumber, SECONDS_PER_UNIT, type BaseTimeUnit } from './format.js';
 import { messages, type Locale } from './messages/index.js';
 import type { ResolvedScenario } from './scenario.js';
 
@@ -302,25 +302,21 @@ function column(x: number, base: number, w: number, h: number): string {
  * SVG text
  * ------------------------------------------------------------------ */
 
-function escapeSvg(text: string): string {
-  return text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
-}
-
 type Attributes = Readonly<Record<string, string | number>>;
 
 function element(name: string, attributes: Attributes, content?: string): string {
-  const attrs = Object.entries(attributes).map(([key, value]) => ` ${key}="${escapeSvg(String(value))}"`).join('');
+  const attrs = Object.entries(attributes).map(([key, value]) => ` ${key}="${escapeMarkup(String(value))}"`).join('');
   return content === undefined ? `<${name}${attrs}/>` : `<${name}${attrs}>${content}</${name}>`;
 }
 
-const text = (attributes: Attributes, content: string): string => element('text', attributes, escapeSvg(content));
+const text = (attributes: Attributes, content: string): string => element('text', attributes, escapeMarkup(content));
 
 function svgRoot(width: number, height: number, palette: ChartPalette, title: string, description: string, body: string): string {
   return element(
     'svg',
     { xmlns: 'http://www.w3.org/2000/svg', role: 'img', width, height, viewBox: `0 0 ${width} ${height}`, 'font-family': palette.font },
-    element('title', {}, escapeSvg(title)) +
-      element('desc', {}, escapeSvg(description)) +
+    element('title', {}, escapeMarkup(title)) +
+      element('desc', {}, escapeMarkup(description)) +
       (palette.background === undefined ? '' : element('rect', { width, height, fill: palette.background })) +
       body,
   );

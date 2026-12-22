@@ -118,6 +118,10 @@ const EN_USAGE = `Usage: lila validate <file.bpmn|project.lila> [--process slug]
                        [--process slug] [--run id|latest] [--scenario name] [--force]
        lila export results <project.lila|folder> --out book.xlsx|directory [--format xlsx|csv]
                            [--process slug] [--run id|latest] [--scenario name] [--force]
+       lila export manual <project.lila> --out file.docx|file.html [--format docx|html]
+                          [--process slug ...] [--persons] [--force] [--locale en|es]
+       lila export risk-report <project.lila> --out file.docx|file.html [--format docx|html]
+                               [--persons] [--force] [--locale en|es]
        lila process create --outline <outline.json> -p <project.lila> [--name name]
                            [--process slug] [--dry-run] [--json]
        lila process show -p <project.lila> [--process slug] [--json]
@@ -295,6 +299,10 @@ export options:
   --force           Replaces existing files; without it nothing existing is overwritten.
   The Word document has no diagram and no charts of the run: the engine has no rasteriser. The
   HTML document has both, except the cycle time histogram (a stored run keeps no per-case times).
+  manual, risk-report: the reports of the whole repository, from a .lila (risk-report needs format
+  version 3). --process (manual, repeatable) chooses chapters. The Word file has no diagrams here;
+  the HTML has them. Names and ids of persons kept in the catalog are left out unless --persons.
+  Text written by users (names, descriptions, notes, attributes) is printed as written.
 process options:
   --outline file    create: the outline JSON (lanes plus steps; docs/MCP.md).
   -p, --project f   The .lila; create makes it when it does not exist.
@@ -443,6 +451,8 @@ export const en: Catalog = {
 
     'W-REF-SIN-CATALOGO': (process, element, relation, ref, type) =>
       `${element} (process ${process}): the ${relation} reference "${ref}" matches no ${type} object in the catalog; it is kept as it is.`,
+    'W-REF-SIN-CATALOGO/tipo': (process, element, relation, ref) =>
+      `${element} (process ${process}): the type of the ${relation} reference "${ref}" is neither role nor unit, so it points at no object; it is kept as it is.`,
     'W-ACTIVIDAD-SIN-RESPONSABLE': (process, element) =>
       `${element} (process ${process}): the activity has no Responsible role (lila:responsibility type="R").`,
     'W-REF-SIN-CATALOGO/objeto': (object, field, ref, expected, found) =>
@@ -886,6 +896,7 @@ export const en: Catalog = {
     encodingReplaced: (file: string, readAs: string) =>
       `warning: "${file}" has bytes that are not valid ${readAs}; they were replaced by U+FFFD. Check the names.`,
     lilaChecksum: (entry) => `the .lila archive is damaged: ${entry} does not match its checksum. Nothing was changed. Open a backup or a recovery copy, or ask for the file again.`,
+    lilaInflated: () => 'the file is intact, but it would take 2 GiB or more once unpacked, which is the limit of a .lila. It was not changed. It can be unzipped with any ZIP tool and the folder opened as a project, which has no such limit.',
     lilaUnreadable: (file, detail) => `${file} cannot be opened as a .lila project: ${detail}`,
     lilaScenarioNotFound: (name, slug, file, available) =>
       `there is no file "${name}" and no scenario of that name in process "${slug}" of ${file}; ` +
@@ -903,6 +914,7 @@ export const en: Catalog = {
       `${file} changed on disk while this call was working on it; nothing was written. Try again.`,
 
     exportNeedsLila: (file) => `${file} is not a .lila project or a project folder (one with lila-project.json): the document and the results are exported from one of them.`,
+    reportNeedsLila: (file) => `${file} is not a .lila project: the manual and the risk report are exported from one.`,
     exportRunUnknown: (id, slug, file, runs) =>
       `process "${slug}" of ${file} has no run "${id}"; ` + (runs === '' ? 'it has no stored runs.' : `its runs are: ${runs}.`),
     exportNoRun: (file, slug, scenario) =>
@@ -935,8 +947,8 @@ export const en: Catalog = {
       `The per-element wait percentiles are left out: simulating the run's stored inputs again failed: ${reason}`,
     exportTargetExists: (target) => `${target} already exists; nothing was written. Pass --force (\`overwrite\` in MCP) to replace it.`,
     exportNotDirectory: (path) => `cannot write into ${path}: it is a file, not a directory.`,
-    exportUnknownKind: (kind) => `unknown export "${kind}": expected diagram, doc or results.`,
-    exportPaths: () => 'diagram|doc|results and a <model.bpmn|project.lila>',
+    exportUnknownKind: (kind) => `unknown export "${kind}": expected diagram, doc, results, manual or risk-report.`,
+    exportPaths: () => 'diagram|doc|results|manual|risk-report and a <model.bpmn|project.lila>',
     exportInvalidFormat: (value, accepted) =>
       value === '' ? `choose a format with --format: ${accepted}.` : `--format only accepts: ${accepted}; got "${value}".`,
     exportOutRequired: (kind) => `lila export ${kind} needs --out <path>.`,

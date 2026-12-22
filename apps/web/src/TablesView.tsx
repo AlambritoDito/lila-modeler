@@ -289,7 +289,7 @@ function conNombres(tabla: RepositoryElementTable, catalogo: readonly CatalogObj
     let nueva: Record<string, ElementRefs> | null = null;
     for (const [key, kind] of CLAVES_REF) {
       const refs = row[key] as ElementRefs;
-      const type = expectedTypeOf(kind);
+      const type = expectedTypeOf({ kind })!;
       const deTipo = porTipo.get(type);
       if (refs.ids.length === 0 || (deTipo === undefined && isSilentWhenAbsent(type))) continue;
       const names = refs.ids.map((id) => deTipo?.get(id) ?? `[${id}]`);

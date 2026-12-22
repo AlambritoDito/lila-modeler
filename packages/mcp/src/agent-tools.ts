@@ -1192,7 +1192,7 @@ export function registerAgentTools(
       title: 'Find usages',
       description:
         'Where catalog objects are used in a .lila. With `id`: the uses of that object, each ' +
-        '`{ process, slug, element, relation }` (relation `responsibility:R`, `systemRef`, `input`…; ' +
+        '`{ process, slug, element, relation }` (relation `responsibility:R`, `systemRef`, `input`, `supplier:unit`…; ' +
         '`process` is the process id, absent in a version 1 or 2 file) ' +
         'or `{ object, field }`; when no object has that id, `resolved: false` and the unresolved ' +
         'references to it (what `adopt_reference` would adopt). Without `id`: `uses` of every object ' +

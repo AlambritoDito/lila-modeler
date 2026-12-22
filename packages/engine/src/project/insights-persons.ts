@@ -4,11 +4,13 @@
  * stays, so the problem is still reported and counted. Pure.
  */
 import { agentToolMessages, type Locale } from '../messages/index.js';
+import { readableField } from './catalog.js';
 import type { CardEntry, CardReference, ObjectCard, ProcessCard } from './insights-cards.js';
 import type { RepositorySummary, SummaryReference, SummarySection } from './insights-summary.js';
 import { processesOf } from './repository.js';
+import type { ProcessSipoc, SipocDocument, SipocParty, SipocTask } from './sipoc.js';
 import type { ProjectDocument } from './types.js';
-import { catalogKey, REFERENCE_FIELDS } from './usage.js';
+import { catalogKey, expectedTypeOf, isUnknownParty, REFERENCE_FIELDS } from './usage.js';
 
 /**
  * Whether `id`, written where a `type` is expected, must not be printed. Without a `type` (a value
@@ -34,6 +36,9 @@ const BY_PREFIX = ruleFor(new Set(), new Set(), new Set());
  */
 const RULES = new WeakMap<object, Hidden>();
 
+/** The document itself, for a result that quotes a reason of the reader (`scrubber`). */
+const SOURCES = new WeakMap<object, ProjectDocument>();
+
 /** @internal The rule of `document`, for an output that is not a card or a summary (KPIs, #965). */
 export function personRule(document: ProjectDocument): Hidden {
   const persons = new Set<string>();
@@ -49,9 +54,61 @@ export function personRule(document: ProjectDocument): Hidden {
   return ruleFor(persons, keys, ids);
 }
 
+/**
+ * @internal For messages that are not part of a file (the reports' `notes`), which quote whatever a
+ * parser found: every person's id and name in them, and any `person-` id nothing else has, replaced.
+ */
+export function personScrubber(document: ProjectDocument, locale: Locale): (text: string) => string {
+  const catalog = document.catalog ?? [];
+  const processes = processesOf(document);
+  const others = new Set([
+    ...catalog.flatMap((o) => (o.type === 'person' ? [] : [o.id])),
+    ...processes.flatMap((p) => [p.slug, p.id ?? p.slug]),
+  ]);
+  const escape = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const known = catalog
+    .flatMap((o) => (o.type === 'person' ? [o.id, o.name] : []))
+    .filter((text) => text.trim() !== '' && !others.has(text))
+    .sort((a, b) => b.length - a.length);
+  // Whole words only, so that a short id does not eat the middle of another word.
+  const pattern = new RegExp(`(?<![\\p{L}\\p{N}_-])(?:${[...known.map(escape), 'person-[\\p{L}\\p{N}_.-]*[\\p{L}\\p{N}_]'].join('|')})(?![\\p{L}\\p{N}_-])`, 'gu');
+  const label = agentToolMessages(locale).insightPersonHidden();
+  return (text) => text.replace(pattern, (found) => (others.has(found) ? found : label));
+}
+
+/** The catalog fields the manual and the risk report print as stored; a KPI's unit is read there. */
+const PRINTED = new Set([
+  'name', 'description', 'attributes', 'url', 'attachment', 'likelihoodLevels', 'impactLevels', 'bands', 'assessedOn', 'kind', 'method', 'frequency',
+]);
+/** Those of `PRINTED` with a closed set of values: a valid one says what it means, whoever has it as an id. */
+const TOKENS = new Set(['assessedOn', 'kind', 'method', 'frequency']);
+
+/**
+ * @internal The document the manual and the risk report are written from without persons (#988): a
+ * printed catalog value that is exactly a person's id reads as left out; free text that only
+ * contains an id stays as written. Only the printed fields are read, as deep as the builders do (a
+ * list and the fields of its items): what an unknown field holds may be nested without limit.
+ */
+export function withoutPersonValues(document: ProjectDocument, locale: Locale): ProjectDocument {
+  if (document.catalog === undefined) return document;
+  const hidden = personRule(document);
+  const label = agentToolMessages(locale).insightPersonHidden();
+  const text = (value: unknown): unknown => (typeof value === 'string' && hidden(undefined, value) ? label : value);
+  const item = (value: unknown): unknown =>
+    typeof value === 'object' && value !== null && !Array.isArray(value)
+      ? Object.fromEntries(Object.entries(value).map(([key, field]) => [key, text(field)]))
+      : text(value);
+  const catalog = document.catalog.map((object) =>
+    object.type === 'person' ? object : (Object.fromEntries(Object.entries(object).map(([key, value]) =>
+      [key, !PRINTED.has(key) || (TOKENS.has(key) && readableField(object, key) !== undefined) ? value
+        : Array.isArray(value) ? value.map(item) : item(value)])) as unknown as typeof object));
+  return { ...document, catalog };
+}
+
 /** @internal Remembers the rule of `document` for `derived`, which it returns. */
 export function withPersonRule<T extends object>(derived: T, document: ProjectDocument): T {
   RULES.set(derived, personRule(document));
+  SOURCES.set(derived, document);
   return derived;
 }
 
@@ -112,6 +169,42 @@ export function processCardWithoutPersons(card: ProcessCard, locale: Locale = 'e
   };
 }
 
+/**
+ * The SIPOC table without the person ids of the rule (RM-06 § 8); a row that had one says `person`.
+ * A supplier or customer of an unknown type never resolves: no object has the type ''.
+ */
+export function processSipocWithoutPersons(sipoc: ProcessSipoc, locale: Locale = 'en'): ProcessSipoc {
+  // A copy has no document: what reads as a person's id still goes.
+  if (!('tables' in sipoc)) return { ...sipoc, unreadable: scrubber(SOURCES.get(sipoc) ?? ({} as ProjectDocument), false, locale)(sipoc.unreadable) };
+  const hidden = RULES.get(sipoc) ?? BY_PREFIX;
+  const label = agentToolMessages(locale).insightPersonHidden();
+  const party = (p: SipocParty): SipocParty => {
+    const known = expectedTypeOf({ kind: 'supplier', type: p.type }) !== undefined;
+    const type = !known && hidden('', p.type) ? label : p.type;
+    return !p.resolved && hidden(known ? p.type : '', p.id) ? { ...p, type, id: label, person: true } : { ...p, type };
+  };
+  const document = (d: SipocDocument): SipocDocument => ({
+    ...d,
+    ...(!d.resolved && hidden('document', d.id) ? { id: label, person: true as const } : {}),
+  });
+  // Element ids are written as they are, as the cards do; only what a call names is a reference.
+  const task = (t: SipocTask): SipocTask =>
+    t.calls !== undefined && 'calledElement' in t.calls && hidden('process', t.calls.calledElement)
+      ? { ...t, calls: { calledElement: label, person: true } }
+      : t;
+  return {
+    ...sipoc,
+    tables: sipoc.tables.map((table) => ({
+      ...table,
+      suppliers: table.suppliers.map(party),
+      inputs: table.inputs.map(document),
+      tasks: table.tasks.map(task),
+      outputs: table.outputs.map(document),
+      customers: table.customers.map(party),
+    })),
+  };
+}
+
 /** `value` with every string, however deep, that is the id of a person replaced. */
 function scrubbed(value: unknown, hidden: Hidden, label: string): unknown {
   if (typeof value === 'string') return hidden(undefined, value) ? label : value;
@@ -169,7 +262,9 @@ export function summaryWithoutPersons(summary: RepositorySummary, locale: Locale
     unresolvedReferences: rows(summary.unresolvedReferences, (row: SummaryReference): SummaryReference => {
       // A flagged row of an element is about a person target; of an object, when `found` says so.
       const person = row.person === true && ('element' in row || row.found === 'person');
-      const hide = row.id !== undefined && (person || hidden(row.type, row.id));
+      // A supplier or customer of an unknown type never resolves (RM-06 § 8): no object has the type ''.
+      const type = 'element' in row && isUnknownParty(row.relation) ? '' : row.type;
+      const hide = row.id !== undefined && (person || hidden(type, row.id));
       if (!('source' in row) || row.source.type !== 'person') return hide ? { ...row, id: label } : row;
       // `id` goes after `source`, where `--json` has always had it for these rows.
       const { id, ...rest } = row;

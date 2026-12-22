@@ -122,6 +122,10 @@ const ES_USAGE = `Uso: lila validate <archivo.bpmn|proyecto.lila> [--process slu
                      [--process slug] [--run id|latest] [--scenario nombre] [--force]
      lila export results <proyecto.lila|carpeta> --out libro.xlsx|directorio [--format xlsx|csv]
                          [--process slug] [--run id|latest] [--scenario nombre] [--force]
+     lila export manual <proyecto.lila> --out archivo.docx|archivo.html [--format docx|html]
+                        [--process slug ...] [--persons] [--force] [--locale en|es]
+     lila export risk-report <proyecto.lila> --out archivo.docx|archivo.html [--format docx|html]
+                             [--persons] [--force] [--locale en|es]
      lila process create --outline <esquema.json> -p <proyecto.lila> [--name nombre]
                          [--process slug] [--dry-run] [--json]
      lila process show -p <proyecto.lila> [--process slug] [--json]
@@ -300,6 +304,10 @@ Opciones de export:
   El documento Word va sin diagrama y sin las gráficas de la corrida: el motor no rasteriza. El
   documento HTML lleva ambos, salvo el histograma del tiempo de ciclo (una corrida guardada no
   conserva los tiempos por caso).
+  manual, risk-report: los informes de todo el repositorio, desde un .lila (risk-report necesita el
+  formato versión 3). --process (manual, repetible) elige capítulos. El archivo Word va aquí sin
+  diagramas; el HTML los lleva. Los nombres e ids de personas del catálogo se omiten salvo con
+  --persons. El texto escrito por usuarios (nombres, descripciones, notas, atributos) se imprime tal cual.
 Opciones de process:
   --outline archivo  create: el JSON del esquema (carriles y pasos; docs/MCP.md).
   -p, --project a    El .lila; create lo crea si no existe.
@@ -449,6 +457,8 @@ export const es: Catalog = {
 
     'W-REF-SIN-CATALOGO': (process, element, relation, ref, type) =>
       `${element} (proceso ${process}): la referencia ${relation} "${ref}" no coincide con ningún objeto ${type} del catálogo; se conserva tal cual.`,
+    'W-REF-SIN-CATALOGO/tipo': (process, element, relation, ref) =>
+      `${element} (proceso ${process}): el tipo de la referencia ${relation} "${ref}" no es ni role ni unit, así que no apunta a ningún objeto; se conserva tal cual.`,
     'W-ACTIVIDAD-SIN-RESPONSABLE': (process, element) =>
       `${element} (proceso ${process}): la actividad no tiene ningún rol Responsable (lila:responsibility type="R").`,
     'W-REF-SIN-CATALOGO/objeto': (object, field, ref, expected, found) =>
@@ -894,6 +904,7 @@ export const es: Catalog = {
     encodingReplaced: (file: string, readAs: string) =>
       `aviso: "${file}" tiene bytes que no son ${readAs} válido; se sustituyeron por U+FFFD. Revisa los nombres.`,
     lilaChecksum: (entry) => `el archivo .lila está dañado: ${entry} no coincide con su suma de verificación. No se modificó nada. Abre una copia de seguridad o de recuperación, o pide el archivo de nuevo.`,
+    lilaInflated: () => 'el archivo está intacto, pero descomprimido ocuparía 2 GiB o más, el límite de un .lila. No se modificó. Se puede descomprimir con cualquier herramienta ZIP y abrir la carpeta como proyecto, que no tiene ese límite.',
     lilaUnreadable: (file, detail) => `${file} no se puede abrir como proyecto .lila: ${detail}`,
     lilaScenarioNotFound: (name, slug, file, available) =>
       `no existe el archivo "${name}" ni un escenario con ese nombre en el proceso "${slug}" de ${file}; ` +
@@ -911,6 +922,7 @@ export const es: Catalog = {
       `${file} cambió en disco mientras esta llamada trabajaba con él; no se escribió nada. Vuelve a intentarlo.`,
 
     exportNeedsLila: (file) => `${file} no es un proyecto .lila ni una carpeta de proyecto (con lila-project.json): el documento y los resultados se exportan de uno de ellos.`,
+    reportNeedsLila: (file) => `${file} no es un proyecto .lila: el manual y el informe de riesgos se exportan de uno.`,
     exportRunUnknown: (id, slug, file, runs) =>
       `el proceso "${slug}" de ${file} no tiene la corrida "${id}"; ` +
       (runs === '' ? 'no tiene corridas guardadas.' : `sus corridas son: ${runs}.`),
@@ -944,8 +956,8 @@ export const es: Catalog = {
       `Los percentiles de espera por elemento quedan fuera: volver a simular las entradas guardadas de la corrida falló: ${reason}`,
     exportTargetExists: (target) => `${target} ya existe; no se escribió nada. Pasa --force (\`overwrite\` en MCP) para reemplazarlo.`,
     exportNotDirectory: (path) => `no se puede escribir dentro de ${path}: es un archivo, no un directorio.`,
-    exportUnknownKind: (kind) => `exportación desconocida "${kind}": se espera diagram, doc o results.`,
-    exportPaths: () => 'diagram|doc|results y un <modelo.bpmn|proyecto.lila>',
+    exportUnknownKind: (kind) => `exportación desconocida "${kind}": se espera diagram, doc, results, manual o risk-report.`,
+    exportPaths: () => 'diagram|doc|results|manual|risk-report y un <modelo.bpmn|proyecto.lila>',
     exportInvalidFormat: (value, accepted) =>
       value === '' ? `elige un formato con --format: ${accepted}.` : `--format solo acepta: ${accepted}; se recibió "${value}".`,
     exportOutRequired: (kind) => `lila export ${kind} necesita --out <ruta>.`,

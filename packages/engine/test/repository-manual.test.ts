@@ -21,6 +21,7 @@ import {
   type ProjectDocument,
 } from '../src/project/index.js';
 import { buildRepositoryManual, type RepositoryManualOptions } from '../src/repository-manual.js';
+import { buildRiskReport } from '../src/risk-report.js';
 import { BEN_CARTER, DANA_KOWAL } from './project/fixtures/insights-hotel.js';
 import {
   CHECK_IN_TIME,
@@ -784,9 +785,136 @@ describe('KPI values in the manual (#989)', () => {
     expect((await html(document, { persons: true })).text).toContain(person.id);
   });
 
+  test('a person whose id is a token or a unit of time changes nothing in either report (#988)', async () => {
+    const control: CatalogObject = {
+      type: 'control', id: 'ctl-count', name: 'Key count', revision: 1, kind: 'preventive', method: 'automated', frequency: 'daily',
+    };
+    const document = await withXml(await measured(undefined, [...KPI_CATALOG, control]), 'billing', (xml) =>
+      annotateElement(xml, /<bpmn:process id="([^"]+)"/.exec(xml)![1]!, { refs: { controlRef: [control.id] } }));
+    const persons = ['simulated', 'observed', 'lower', 'min', 'monthly', 'preventive', 'automated', 'daily']
+      .map((id): CatalogObject => ({ type: 'person', id, name: 'Ben Carter', revision: 1 }));
+    const crowded = { ...document, catalog: [...document.catalog!, ...persons] };
+    const manual = { date: '2026-12-22', locale: 'en', format: 'html' } as const;
+    expect((await buildRepositoryManual(crowded, manual)).doc).toEqual((await buildRepositoryManual(document, manual)).doc);
+    expect((await buildRiskReport(crowded, manual)).doc).toEqual((await buildRiskReport(document, manual)).doc);
+  });
+
+  test('an unknown field nested 100,000 levels does not stop either report (#988)', async () => {
+    const deep: unknown = JSON.parse('['.repeat(100_000) + ']'.repeat(100_000));
+    const document = await manualHotelRepository();
+    const nested = {
+      ...document,
+      catalog: document.catalog!.map((o): CatalogObject =>
+        ({ ...o, extra: deep, ...(o.attachment === undefined ? {} : { attachment: { ...(o.attachment as object), extra: deep } }) })),
+    };
+    const options = { date: '2026-12-22', locale: 'en', format: 'html' } as const;
+    // Compared as text: a failed `toEqual` would print the nesting.
+    expect(toHtml((await buildRepositoryManual(nested, options)).doc) === toHtml((await buildRepositoryManual(document, options)).doc)).toBe(true);
+    expect(toHtml((await buildRiskReport(nested, options)).doc) === toHtml((await buildRiskReport(document, options)).doc)).toBe(true);
+  });
+
   test('without KPIs nothing of this is written', async () => {
     const { text } = await html(await manualHotelRepository());
     for (const heading of [messages('en').cli.manualKpiHeading(), messages('en').cli.manualKpiValues('2026-12-22')]) expect(text).not.toContain(heading);
+  });
+});
+
+describe('equal names are told apart in the manual (#1128)', () => {
+  type Refs = Parameters<typeof annotateElement>[2]['refs'];
+  const kpiRef = { kpiRef: [CHECK_IN_TIME] };
+  const minutes = (element: string, value: number) => ({ process: CHECK_IN, element, date: '2026-12-01', value, unit: 'min', source: 'manual' as const });
+
+  /** Check-in as `xml` with those references and measured values of one KPI. */
+  async function manual(xml: string, refs: Record<string, Refs>, values: Record<string, number>): Promise<ProjectDocument> {
+    const document = {
+      ...(await kpiHotelSimulated()),
+      measurements: [{ ...(JSON.parse(TIME) as { id: string }), id: CHECK_IN_TIME, measurements: Object.entries(values).map(([element, value]) => minutes(element, value)) }],
+    } as unknown as ProjectDocument;
+    return withXml(document, 'check-in', async () => {
+      let changed = xml;
+      for (const [id, added] of Object.entries(refs)) changed = await annotateElement(changed, id, { refs: added! });
+      return changed;
+    });
+  }
+  /** «where: value» of the rows with a value of the table after the heading `name`. */
+  const places = (nodes: readonly Element[], name: string): string[] => {
+    const table = nodes.slice(nodes.findIndex((e) => e.textContent === name) + 1).find((e) => e.tagName === 'TABLE')!;
+    return [...table.querySelectorAll('tbody tr')]
+      .map((tr) => [...tr.querySelectorAll('td')].map((td) => td.textContent!))
+      .filter((cells) => cells[2]!.endsWith(' min'))
+      .map((cells) => `${cells[1]}: ${cells[2]}`)
+      .sort();
+  };
+  const read = async (document: ProjectDocument, locale: Locale = 'en') => {
+    const { dom, text } = await html(document, { locale, processes: ['check-in'] });
+    const M = messages(locale).cli;
+    const mine = chapter(dom, 'Check-in');
+    return {
+      text,
+      headings: mine.filter((e) => e.tagName === 'H4').map((e) => e.textContent!),
+      lanes: mine.filter((e) => e.tagName === 'H3').map((e) => e.textContent!),
+      lines: mine.filter((e) => e.tagName === 'P').map((e) => e.textContent!),
+      table: places(mine, M.manualKpiHeading()),
+      annex: places([...dom.querySelectorAll('h3, table')], M.manualKpiValues('2026-12-22')),
+    };
+  };
+  const inCheckIn = (rows: readonly string[]): string[] => rows.map((row) => `Check-in › ${row}`);
+
+  test.each(['en', 'es'] as const)('two tasks of one name, and two unnamed ones: the number of the heading, %s', async (locale) => {
+    const xml = column(4).replace('name="Step 1"', 'name="Check"').replace('name="Step 2"', 'name="Check"').replace(/ name="Step [34]"/g, '');
+    const all = { t0: kpiRef, t1: kpiRef, t2: kpiRef, t3: kpiRef };
+    const { headings, table, annex } = await read(await manual(xml, all, { t0: 3, t1: 7, t2: 11, t3: 13 }), locale);
+    const task = messages(locale).cli.manualElementType('Task');
+    expect(headings).toEqual(expect.arrayContaining(['Check (1)', 'Check (2)', `${task} (1)`, `${task} (2)`]));
+    expect(table).toEqual(['Check (1): 3 min', 'Check (2): 7 min', `${task} (1): 11 min`, `${task} (2): 13 min`]);
+    expect(annex).toEqual(inCheckIn(table));
+  });
+
+  test('a name that already looks numbered keeps it, and the risks and the mentions use the same numbers', async () => {
+    const xml = column(3).replace('name="Step 1"', 'name="Check"').replace('name="Step 2"', 'name="Check (2)"').replace('name="Step 3"', 'name="Check"')
+      .replace('</process>', '<boundaryEvent id="b" name="Late" attachedToRef="t2"><timerEventDefinition/></boundaryEvent><sequenceFlow id="f9" sourceRef="b" targetRef="e"/>' +
+        '<dataStoreReference id="ds" name="Check"/><textAnnotation id="n"><text>Remark</text></textAnnotation><association id="a" sourceRef="f1" targetRef="n"/></process>');
+    const risk = { riskRef: [OVERBOOKING] };
+    const document = await manual(xml, { t0: { ...kpiRef, ...risk }, t1: kpiRef, t2: risk, b: risk, ds: { documentRef: ['document-gone'] } }, { t0: 3, t1: 7, t2: 11 });
+    const { headings, lines, table } = await read(document);
+    expect(table).toEqual(['Check (1): 3 min', 'Check (2): 7 min', 'Check (3): 11 min']);
+    // Sections, then «Risks and controls»; the data store has no table here and takes no number.
+    expect(headings).toEqual(['Check (1)', 'Check (2)', 'Check (3)', 'Late', 'Check (1)', 'Check (3)', 'Late']);
+    expect(lines).toEqual(expect.arrayContaining(['Attached to: Check (3)', 'Note: Remark (Check (1) → Check (2))']));
+  });
+
+  test('a flow whose own name looks numbered keeps it to itself', async () => {
+    const xml = column(2).replace(/name="Step [12]"/g, 'name="Check"').replace('id="f1"', 'id="f1" name="Check (1)"');
+    const { table } = await read(await manual(xml, { t0: kpiRef, t1: kpiRef, f1: kpiRef }, { t0: 3, t1: 7, f1: 11 }));
+    expect(table).toEqual(['Check (1): 11 min', 'Check (2): 3 min', 'Check (3): 7 min']);
+  });
+
+  test('a measured element without a section, a flow and lanes are told apart too', async () => {
+    const xml = column(3).replace(/ name="Step [123]"/g, '')
+      .replace('<startEvent', '<laneSet id="ls"><lane id="l1" name="Desk"><flowNodeRef>s</flowNodeRef><flowNodeRef>t0</flowNodeRef></lane>' +
+        '<lane id="l2" name="Desk"><flowNodeRef>t1</flowNodeRef><flowNodeRef>t2</flowNodeRef><flowNodeRef>e</flowNodeRef></lane></laneSet><startEvent');
+    // t0 is listed for its link; t1 only has a value, t2 nothing.
+    const document = await manual(xml, { t0: kpiRef, l1: kpiRef, l2: kpiRef }, { t0: 3, t1: 7, l1: 11, l2: 13, f1: 17, f2: 19 });
+    const { headings, lanes, table } = await read(document);
+    expect(lanes).toEqual(expect.arrayContaining(['Desk (1)']));
+    expect(headings).toContain('Task (1)');
+    expect(table).toEqual([
+      'Desk (1): 11 min',
+      'Desk (2): 13 min',
+      'Task (1) → Task (2): 17 min',
+      'Task (1): 3 min',
+      'Task (2) → an unnamed element (Task): 19 min',
+      'Task (2): 7 min',
+    ]);
+  });
+
+  test('an unreadable model numbers nothing', async () => {
+    const xml = column(2).replace(/Step [12]/g, 'Check').replace('</process>', '</oops>');
+    // Linked from Billing, so that the annex lists the KPI although Check-in cannot be read.
+    const document = await withXml(await manual(xml, {}, { t0: 3, t1: 7 }), 'billing', (billing) =>
+      annotateElement(billing, /<bpmn:process id="([^"]+)"/.exec(billing)![1]!, { refs: kpiRef }));
+    const { dom } = await html(document);
+    expect(places([...dom.querySelectorAll('h3, table')], messages('en').cli.manualKpiValues('2026-12-22'))).toEqual(['Check-in › Element: 3 min', 'Check-in › Element: 7 min']);
   });
 });
 

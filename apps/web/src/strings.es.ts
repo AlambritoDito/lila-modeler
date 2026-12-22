@@ -2428,6 +2428,7 @@ export const es: Strings = {
       relaciones: {
         'responsibility:R': 'Responsable (R)', 'responsibility:A': 'Aprobador (A)', 'responsibility:C': 'Consultado (C)', 'responsibility:I': 'Informado (I)',
         systemRef: 'Sistema', documentRef: 'Documento', input: 'Entrada', output: 'Salida', riskRef: 'Riesgo', controlRef: 'Control', kpiRef: 'KPI',
+        'supplier:role': 'Proveedor', 'supplier:unit': 'Proveedor', 'customer:role': 'Cliente', 'customer:unit': 'Cliente',
       },
       sinResolver: 'Referencias sin resolver',
       sinResolverNinguna: 'Ninguna: todas las referencias apuntan a un objeto del catálogo.',

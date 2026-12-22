@@ -98,6 +98,8 @@ export interface OuterCodeMessages {
   /* --- project/catalog-lint.ts (#95) --------------------------------- */
   /** `process` is the process id (its slug when it has none); `relation` as in the usage index. */
   'W-REF-SIN-CATALOGO': (process: string, element: string, relation: string, ref: string, type: string) => string;
+  /** A supplier or customer whose type is neither role nor unit (RM-06 § 7). */
+  'W-REF-SIN-CATALOGO/tipo': (process: string, element: string, relation: string, ref: string) => string;
   'W-ACTIVIDAD-SIN-RESPONSABLE': (process: string, element: string) => string;
   /** A reference field of a catalog object; `object` is `<type>/<id>`, `found` another type that has the id (RM-03 § 8.2). */
   'W-REF-SIN-CATALOGO/objeto': (object: string, field: string, ref: string, expected: string, found: string | undefined) => string;
@@ -494,6 +496,7 @@ export interface CliMessages {
   encodingReplaced: (file: string, readAs: string) => string;
   lilaUnreadable: (file: string, detail: string) => string;
   lilaChecksum: (entry: string) => string;
+  lilaInflated: () => string;
   /** `available` arrives already joined, or empty when the process has no scenarios. */
   lilaScenarioNotFound: (name: string, slug: string, file: string, available: string) => string;
   /** Same as `lilaScenarioNotFound`, where no file of that name was looked for. */
@@ -506,6 +509,7 @@ export interface CliMessages {
 
   /* --- app-free exports (#538): `lila export` and the MCP export tools -- */
   exportNeedsLila: (file: string) => string;
+  reportNeedsLila: (file: string) => string;
   /** `runs` arrives already joined (`id (scenario), …`), empty when the process has none. */
   exportRunUnknown: (id: string, slug: string, file: string, runs: string) => string;
   /** `scenario` is empty when no scenario was named. */

@@ -23,6 +23,8 @@ import { HOTEL_PROCESSES, hotelDocument, hotelModel } from './fixtures/catalog-h
 import { AUDITOR, BILLING_CLERK, HOTEL_CATALOG, RECEPTIONIST as RECEPTIONIST_ID, SHIFT_SUPERVISOR, hotelRepository } from './fixtures/hotel.js';
 import { CTOR_KIT, FRONT_KIT, KIT_TABLE } from './fixtures/kit.js';
 import { DATA_LEAK, RISK_CATALOG, SCALE_5X5, riskHotelLila, riskHotelRepository } from './fixtures/risk-hotel.js';
+import { PERSON_SUPPLIER, sipocHotelRepository, UNIT_MISSING } from './fixtures/sipoc-hotel.js';
+import { BEN_CARTER } from './fixtures/insights-hotel.js';
 
 const RECEPTIONIST: CatalogObject = { type: 'role', id: 'role-7k2m9q4x1pzd', name: 'Receptionist', revision: 1, unitRef: 'unit-b3r8w1c6k0qe' };
 const FRONT_OFFICE: CatalogObject = { type: 'unit', id: 'unit-b3r8w1c6k0qe', name: 'Front office', revision: 1 };
@@ -248,5 +250,30 @@ describe('the assessment warnings of the Risk Hotel (#771)', () => {
       o.id === SCALE_5X5 ? { ...o, id: 'constructor' } : o.scaleRef === SCALE_5X5 ? ({ ...o, scaleRef: 'constructor' } as CatalogObject) : o,
     );
     expect((await assessmentOf(renamed)).map((w) => w.message).join('\n')).toContain('outside the scale constructor;');
+  });
+});
+
+describe('suppliers and customers (#1004, RM-06 § 7)', () => {
+  const texts = async (locale: 'en' | 'es', edit: (xml: string) => string = (xml) => xml): Promise<string[]> => {
+    const base = await sipocHotelRepository();
+    const document = withProcesses(base, processesOf(base).map((p) => ({ ...p, model: { ...p.model, xml: edit(p.model.xml) } })), { repository: true });
+    return (await lintCatalog(document, undefined, { locale })).flatMap((w) => (/(supplier|customer):/.test(w.message) ? [w.message] : []));
+  };
+
+  test('a missing unit and an entry of an unknown type, in both languages', async () => {
+    expect(await texts('en')).toEqual([
+      `Process_CheckIn (process process-h1chk1n0a2b3): the supplier:unit reference "${UNIT_MISSING}" matches no unit object in the catalog; it is kept as it is.`,
+      `Process_CheckIn (process process-h1chk1n0a2b3): the type of the supplier:person reference "${PERSON_SUPPLIER}" is neither role nor unit, so it points at no object; it is kept as it is.`,
+    ]);
+    expect(await texts('es')).toEqual([
+      `Process_CheckIn (proceso process-h1chk1n0a2b3): la referencia supplier:unit "${UNIT_MISSING}" no coincide con ningún objeto unit del catálogo; se conserva tal cual.`,
+      `Process_CheckIn (proceso process-h1chk1n0a2b3): el tipo de la referencia supplier:person "${PERSON_SUPPLIER}" no es ni role ni unit, así que no apunta a ningún objeto; se conserva tal cual.`,
+    ]);
+  });
+
+  test('a person who exists does not change it; no type and an empty ref', async () => {
+    expect((await texts('en', (xml) => xml.replace(PERSON_SUPPLIER, BEN_CARTER)))[1]).toContain(`supplier:person reference "${BEN_CARTER}" is neither role nor unit`);
+    expect((await texts('en', (xml) => xml.replace(' type="person"', '')))[1]).toContain(`the type of the supplier: reference "${PERSON_SUPPLIER}"`);
+    expect((await texts('en', (xml) => xml.replace(UNIT_MISSING, '')))[0]).toContain('the supplier:unit reference "" matches no unit object');
   });
 });

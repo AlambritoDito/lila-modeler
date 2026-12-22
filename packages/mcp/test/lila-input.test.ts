@@ -348,3 +348,22 @@ describe('patch_scenario on a .lila', () => {
     expect(absent.text).toContain('its scenarios are: solo.scenario.json');
   });
 });
+
+test('a .lila that takes 2 GiB or more once unpacked is refused, and its file is not touched (#933)', async () => {
+  const bytes = encodeLila(repositoryDocument());
+  const header = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  // The first record of the central directory only says it is that large.
+  header.setUint32(header.getUint32(bytes.length - 6, true) + 24, 2_147_483_648, true);
+  const file = join(scratch, 'inflated.lila');
+  writeFileSync(file, bytes);
+  for (const [name, args] of [
+    ['get_project', {}],
+    ['create_catalog_object', { type: 'role', name: 'Receptionist' }],
+  ] as const) {
+    const { isError, text } = await call(name, { project: file, ...args });
+    expect(isError, name).toBe(true);
+    expect(text, name).toMatch(/E-LIMITE-ARCHIVO: the file is intact.*unzipped.*folder opened as a project/);
+    expect(text, name).not.toMatch(/nothing was written/i);
+    expect(readFileSync(file).equals(bytes), name).toBe(true);
+  }
+});
