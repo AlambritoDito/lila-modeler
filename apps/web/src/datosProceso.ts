@@ -31,7 +31,12 @@ interface Contexto {
   process?: Figura;
   processRef?: Proceso;
   hints?: { process?: Figura; processRef?: Proceso; participant?: Figura };
+  newRoot?: Figura;
+  lilaSalida?: Salida;
 }
+
+/** A pool's process leaving the diagram, by a delete of the only pool or by a cut. */
+interface Salida { proceso: Proceso; definiciones: { rootElements: Proceso[] }; cortado: boolean }
 
 interface Evento { context: Contexto; descriptor: { processRef?: Proceso }; element: Figura }
 
@@ -46,8 +51,10 @@ export class DatosDelProceso {
 
   /** Pasted process → the id of the one it is a copy of. */
   private readonly copias = new WeakMap<Proceso, string | undefined>();
-  /** Processes with data that left with the only pool → the definitions they were in. */
-  private readonly borrados = new Map<Proceso, { rootElements: Proceso[] }>();
+  /** The empty processes bpmn-js made when the last pool left: the only ones a paste replaces. */
+  private readonly vacios = new WeakSet<Proceso>();
+  /** The departures that are applied now, in order: undo takes one out and redo puts it back. */
+  private readonly salidas = new Map<Contexto, Salida>();
 
   constructor(
     eventBus: { on(evento: string, prioridad: number, escuchar: (e: Evento) => void): void },
@@ -55,6 +62,12 @@ export class DatosDelProceso {
     moddle: { ids: { assigned(id: string): unknown; claim(id: string, elemento: unknown): void } },
     bpmnFactory: { create(tipo: 'bpmn:ExtensionElements'): NonNullable<Proceso['extensionElements']> },
   ) {
+    // Only `modeling.makeProcess` swaps the root for a process: one the file came with stays.
+    eventBus.on('commandStack.canvas.updateRoot.execute', 500, ({ context }) => {
+      const raiz = context.newRoot?.businessObject;
+      if (raiz?.$type === 'bpmn:Process') this.vacios.add(raiz);
+    });
+
     // A cut takes the data with it to the clipboard: nothing to tell. bpmn-js fires no event of its own.
     let cortando = false;
     const cortar = copyPaste.cut.bind(copyPaste);
@@ -85,14 +98,14 @@ export class DatosDelProceso {
     });
 
     // After `CreateParticipantBehavior` has put the canvas' process on the pasted pool. The pasted one
-    // wins when that process has nothing of its own; bpmn-js's revert already restores it on undo.
+    // wins over an empty process of `vacios` nobody wrote on; bpmn-js's revert restores it on undo.
     eventBus.on('commandStack.shape.create.execute', 500, ({ context }) => {
       const { shape, hints = {} } = context;
       const raiz = (context.process ?? hints.process)?.businessObject;
       if (raiz === undefined || (hints.participant !== undefined && hints.participant !== shape)) return;
       const pegado = context.processRef ?? hints.processRef;
       if (pegado === undefined || !this.copias.has(pegado)) return;
-      if (tieneDatos(raiz) || Object.keys(raiz.$attrs ?? {}).length > 0) return;
+      if (!this.vacios.has(raiz) || tieneDatos(raiz) || Object.keys(raiz.$attrs ?? {}).length > 0) return;
       // The copy gets a new id when the old one is still claimed, by an undone or cancelled paste
       // or because it is named like a member of `Object`. Nothing in the diagram holds it then.
       const id = this.copias.get(pegado);
@@ -125,21 +138,28 @@ export class DatosDelProceso {
       const pool = context.shape;
       const proceso = pool.businessObject.processRef;
       if (pool.type !== 'bpmn:Participant' || !proceso?.$parent) return;
-      if (cortando) this.borrados.delete(proceso);
-      else if (pool.parent?.businessObject.participants?.length === 1 && tieneDatos(proceso)) {
-        this.borrados.set(proceso, proceso.$parent);
-      }
+      if (!cortando && !(pool.parent?.businessObject.participants?.length === 1 && tieneDatos(proceso))) return;
+      context.lilaSalida = { proceso, definiciones: proceso.$parent, cortado: cortando };
     });
+    // Redo runs `executed` again with the same context, so it needs no `preExecute` of its own.
+    eventBus.on('commandStack.shape.delete.executed', 500, ({ context }) => {
+      if (context.lilaSalida !== undefined) this.salidas.set(context, context.lilaSalida);
+    });
+    eventBus.on('commandStack.shape.delete.reverted', 500, ({ context }) => { this.salidas.delete(context); });
   }
 
-  /** Whether a delete of the only pool has a process' data out of the diagram right now. */
+  /**
+   * Whether a delete of the only pool has a process' data out of the diagram right now. A later cut
+   * of the same process has the last word: the clipboard has it.
+   */
   perdidos(): boolean {
-    return [...this.borrados].some(([p, definiciones]) =>
-      !definiciones.rootElements.some((r) => r === p || (p.id !== undefined && this.copias.get(r) === p.id)));
+    const ultimas = new Map([...this.salidas.values()].map((s) => [s.proceso.id, s]));
+    return [...ultimas.values()].some(({ proceso, definiciones, cortado }) => !cortado &&
+      !definiciones.rootElements.some((r) => r === proceso || (proceso.id !== undefined && this.copias.get(r) === proceso.id)));
   }
 
   descartar(): void {
-    this.borrados.clear();
+    this.salidas.clear();
   }
 }
 

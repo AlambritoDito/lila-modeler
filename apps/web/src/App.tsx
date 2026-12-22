@@ -3559,6 +3559,8 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
   const botonHuerfanas = errorSimOculto !== null && quitarHuerfanas;
   // And on the Results error card, where a failed Run lands when it is pressed from Results.
   const botonHuerfanasTarjeta = quitarHuerfanas;
+  // Over a map, Undo is the map's: the notice waits for the diagram.
+  const avisoDatosPerdidos = datosPerdidos && mapaEnLienzo === undefined;
   /**
    * An error the status bar is showing right now. A hidden status bar comes back for it: an
    * error nobody can see is worse than a bar the user asked to hide. Errors only — the loose
@@ -3566,7 +3568,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
    * the whole session (QA of #429).
    */
   const hayAlerta = ioError !== null || perdidasAlExportar.length > 0 || estado.error !== null || avisoTema !== null
-    || errorSimOculto !== null || cambioExterno || datosPerdidos;
+    || errorSimOculto !== null || cambioExterno || avisoDatosPerdidos;
   const visible: Record<Region, boolean> = {
     izquierda: hayIzquierda && visibles.izquierda,
     derecha: derechaVisible,
@@ -4871,7 +4873,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
           <span className="aviso">{S.app.diagramaSuelto}</span>
         )}
         {avisoLlamada !== null && <span role="status" className="aviso">{avisoLlamada}</span>}
-        {datosPerdidos && (
+        {avisoDatosPerdidos && (
           <span role="alert" className="aviso">
             {S.app.datosDelPoolPerdidos}{' '}
             <button type="button" className="enlace" onClick={() => { modelador?.descartarDatosPerdidos?.(); setDatosPerdidos(false); modelador?.enfocar?.(); }}>{S.app.cerrarAvisoPool}</button>
