@@ -848,11 +848,11 @@ escalamiento siguen fuera del perfil (§3, #639).
   emite fila en el log de eventos. Cualquier otro disparador, o varios, sigue siendo `E-NOSOP` con
   la construcción `intermediateThrowEvent` (§3). *(prueba: #698)*
 - **R-THR-2 — Un evento de lanzamiento no tiene campos propios.** `resources` sobre él es
-  `E-CAMPO-NO-APLICA` (R-REC-10), y también `interTriggerTimer` y `triggerCount` (R5 de
-  `SCENARIO_FORMAT.md`). `processingTime`, `calendar` y `fixedCost` se aceptan y no cambian nada,
-  como en un evento de fin: el lanzamiento no consume tiempo, y su `fixedCost` no cobra nada porque
-  solo las filas de una actividad llevan `elementCost` (R-COST-3). El panel Simular no ofrece
-  ningún campo en él. *(prueba: #698)*
+  `E-CAMPO-NO-APLICA` (R-REC-10), igual que `interTriggerTimer` y `triggerCount` (R5 de
+  `SCENARIO_FORMAT.md`). `processingTime` y `calendar` se aceptan y no cambian nada, como en un
+  evento de fin: el lanzamiento no consume tiempo. Su `fixedCost` se cobra una vez por token que
+  pasa (R-COST-1, #709). El panel Simular no ofrece ningún campo sobre él.
+  *(prueba: #698, #709)*
 - **R-THR-3 — Los mismos números con eventos de mensaje o *none*.** Un evento de lanzamiento no
   sortea nada, así que no mueve el flujo de ningún otro elemento (§16). El mismo diagrama dibujado
   con eventos de mensaje o *none*, con los mismos ids y referencias de mensaje que se resuelven (un
@@ -877,8 +877,9 @@ Su campo del escenario es `elements[<borde>].errorProbability`, un número en `[
 (`E-PROB-RANGO`); en cualquier otro elemento es `E-CAMPO-NO-APLICA`. Los valores declarados en los
 bordes de error de un mismo host suman como mucho 1 (`E-PROB-ERROR-SUMA` por encima de `1 + 1e-9`,
 desde el lint y otra vez desde `core/` antes del primer evento). `resources` en el borde es
-`E-CAMPO-NO-APLICA` (R-REC-10); `processingTime`, `calendar` y `fixedCost` se aceptan y no cambian
-nada, como en un evento de lanzamiento (R-THR-2); `W-ELEMENTO-SIN-PARAMETROS` no se le aplica.
+`E-CAMPO-NO-APLICA` (R-REC-10); `processingTime` y `calendar` se aceptan y no cambian nada, como
+en un evento de lanzamiento (R-THR-2), y `fixedCost` se cobra por disparo (R-COST-1);
+`W-ELEMENTO-SIN-PARAMETROS` no se le aplica.
 
 - **R-ERR-1 — Cuándo se decide el error.** Con una tarea como host, en cada **terminación** de una
   de sus instancias de actividad; una instancia interrumpida, terminada o todavía en curso no decide
@@ -1259,8 +1260,16 @@ Desde #82 un intervalo también puede repetirse por mes o por año (`monthDays`,
 ## 13. Costos
 
 - **R-COST-1 — Costo por elemento.** `element.fixedCostTotal = elements[id].fixedCost × completados`
-  (solo los completados dentro de la ventana de estadísticas). Se carga en `ended`.
-  *(prueba: LILA-036)*
+  (solo los completados dentro de la ventana estadística), en cualquier nodo. Las tareas
+  (incluidas las call activities) y los eventos de captura lo cobran en su fila del log, al
+  `ended`. Los eventos de inicio, fin, terminación y lanzamiento, las compuertas y los eventos
+  adjuntos no tienen fila (#709): cada uno lo cobra cuando cuenta `completed`, es decir una vez
+  por token que pasa, una vez por disparo de un join AND u OR (no por token que llega) y una vez
+  por disparo de un evento adjunto, interruptor o no. Una compuerta basada en eventos cobra al
+  armar sus ramas. Una instancia de actividad interrumpida o terminada no cobra nada, tampoco una
+  entrada multiinstancia con `N = 0`; un subproceso embebido no admite `fixedCost`
+  (`E-SUBPROC-PARAMETRO`).
+  *(prueba: LILA-036, #709)*
 - **R-COST-2 — Costo por recurso.**
   `resource.fixedCost = pool.fixedCost × usos`, donde *usos* es la suma de `quantity` sobre las
   filas del log que ocupan el pool (una tarea que ocupa 2 unidades son 2 usos);
@@ -1275,11 +1284,14 @@ Desde #82 un intervalo también puede repetirse por mes o por año (`monthDays`,
   × busyTime_fila / 3600` si el pool llegó a ocuparse, y 0 mientras siguió en cola. Así el fijo del
   elemento no se duplica en AND y cada componente es reconstruible. *(decisión: ADR-025; prueba:
   LILA-037, LILA-036)*
-- **R-COST-4 — Costo por caso y total.** `costo(caso) = Σ row.cost de sus filas`;
-  `process.costPerCase` = media sobre los casos **completados** de la ventana;
-  `process.totalCost = Σ row.cost` de todas las filas de la ventana, incluidas las parciales de
-  casos en vuelo. `element.fixedCostTotal = Σ row.elementCost`, no `Σ row.cost`. De ahí sale la identidad verificable
-  `totalCost = Σ fijo × usos + Σ porHora × horas ocupadas`. *(prueba: LILA-036)*
+- **R-COST-4 — Costo por caso y total.** `costo(caso) = Σ row.cost de sus filas` más los costos
+  fijos de los nodos sin fila por los que pasó (R-COST-1); `process.costPerCase` = media sobre los
+  casos **completados** de la ventana; `process.totalCost = Σ row.cost` de todas las filas de la
+  ventana, incluidas las parciales de casos en vuelo, más `elements[id].fixedCost × completados` de
+  cada nodo sin fila. `element.fixedCostTotal = Σ row.elementCost` (nunca `Σ row.cost`) en un nodo
+  con filas. De ahí sale la identidad verificable
+  `totalCost = Σ fixedCostTotal + Σ fijo × usos + Σ porHora × horas ocupadas`.
+  *(prueba: LILA-036, #709)*
 - **R-COST-5 — Costos ausentes.** `fixedCost` y `costPerHour` ausentes valen 0. Costos negativos los
   rechaza el esquema. *(prueba: LILA-013)*
 - **R-COST-6 — Nada de costo por espera.** En v1 esperar no cuesta: un recurso ocioso o una cola no
