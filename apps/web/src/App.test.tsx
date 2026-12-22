@@ -4428,6 +4428,23 @@ it('a catalog import from the tables view is one catalog change: File → Undo c
   expect(guardado.catalog!.map((o) => o.name)).toEqual(['Receptionist']);
 });
 
+it('a new pool link imported from the tables view is checked against the processes and applied (#881)', async () => {
+  const doc = hotelTables();
+  await abrirDocumento(doc);
+  const proceso = processesOf(doc)[0]!.id!;
+  await act(async () => { botonTablas().click(); });
+  await vistaTablasLista();
+  const roles = catalogTable(doc, 'role');
+  const enlaces = JSON.stringify([{ process: proceso, pool: 'cashier' }]);
+  const importar = await importarEnTablas('roles.xlsx', catalogTableWorkbook([{ type: 'role', columns: roles.columns,
+    rows: roles.rows.map((r) => (r[0] === AUDITOR ? r.map((c, i) => (roles.columns[i] === 'poolLinks' ? enlaces : c)) : r)) }]).bytes);
+  await act(async () => { [...importar.querySelectorAll('button')].find((b) => b.textContent === T.tablas.importacion.aplicar)!.click(); });
+  await vi.waitFor(() => { expect(importar.textContent).toContain('1 object updated.'); });
+  await click(T.app.guardar);
+  const guardado = vi.mocked(session.saveProject).mock.calls.at(-1)![0] as ProjectDocument;
+  expect(guardado.catalog!.find((o) => o.id === AUDITOR)!.poolLinks).toEqual([{ process: proceso, pool: 'cashier' }]);
+});
+
 it('a catalog import whose catalog changed under the preview is refused by the app: nothing applied, «import it again» (#825)', async () => {
   const doc = hotelTables();
   await abrirDocumento(doc);

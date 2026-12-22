@@ -169,7 +169,7 @@ describe('the catalog tabs', () => {
     primera.quitar();
 
     const segunda = await montar(doc);
-    expect(cabeceras()).toEqual(['Name', 'Revision', 'Unit', 'poolLinks', 'Attributes']);
+    expect(cabeceras()).toEqual(['Name', 'Revision', 'Unit', 'Resource pools', 'Attributes']);
     expect(casilla('Description')!.checked).toBe(false);
     await boton(T.tablas.exportarXlsx);
     const [tipo, bytes, nombre] = segunda.exportar.mock.calls[0]!;

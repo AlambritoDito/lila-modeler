@@ -14,9 +14,10 @@
  *   listed in a `DataTable`, which draws only those in view.
  */
 import {
-  CATALOG_TABLE_TYPES, isKnownCatalogType, planCatalogImport, readCatalogSheets, REFERENCE_FIELDS,
+  CATALOG_TABLE_TYPES, isKnownCatalogType, planCatalogImport, processesOf, readCatalogSheets, REFERENCE_FIELDS,
   type CatalogBatchResult, type CatalogImportPlan, type PlannedRow, type ProjectDocument, type RefusedRow,
 } from '@lila-modeler/engine/project';
+import { parseIdListCell } from '@lila-modeler/engine/bpmn';
 import { WorkbookReadError, type ReadSheet } from '@lila-modeler/engine/scenario-sheets';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { DataTable, type DataColumn } from './DataTable';
@@ -182,7 +183,12 @@ export function ImportarCatalogo({ documento, tipoInicial, mostrarIds, aplicar, 
   const etiquetaCampo = (campo: string): string => {
     const campos = P.campos as Record<string, string>;
     if (Object.hasOwn(campos, campo)) return campos[campo]!;
-    return campo === 'name' ? P.nombre : campo === 'description' ? P.descripcion : campo === 'attributes' ? P.atributos : campo;
+    if (campo === 'name') return P.nombre;
+    if (campo === 'description') return P.descripcion;
+    if (campo === 'attributes') return P.atributos;
+    // #881: the fields the panel does not label (the assessment, the levels, the pool links) read as their column.
+    const columnas = S.tablas.encabezados as Record<string, string>;
+    return Object.hasOwn(columnas, campo) ? columnas[campo]! : campo;
   };
 
   /** Names by `<type>/<id>`: the catalog's, then those the plan gives (a rename, a create with its id). */
@@ -217,7 +223,11 @@ export function ImportarCatalogo({ documento, tipoInicial, mostrarIds, aplicar, 
       const destinos = Object.hasOwn(REFERENCE_FIELDS, type) ? REFERENCE_FIELDS[type]! : {};
       const destino = Object.hasOwn(destinos, campo) ? destinos[campo]!.type : undefined;
       if (destino !== undefined && typeof v === 'string') return nombreDe(destino, v);
-      if (Array.isArray(v)) return v.map((a: { name?: unknown; value?: unknown }) => `${String(a.name)}: ${String(a.value)}`).join('; ');
+      if (destino !== undefined && Array.isArray(v)) return v.map((id) => nombreDe(destino, String(id))).join('; ');
+      if (typeof v === 'boolean') return v ? P.si : P.no;
+      const opciones = P.opciones as Record<string, Record<string, string>>;
+      if (typeof v === 'string' && Object.hasOwn(opciones, campo)) return Object.hasOwn(opciones[campo]!, v) ? opciones[campo]![v]! : v;
+      if (campo === 'attributes' && Array.isArray(v)) return v.map((a: { name?: unknown; value?: unknown }) => `${String(a.name)}: ${String(a.value)}`).join('; ');
       return typeof v === 'string' ? v : JSON.stringify(v);
     };
     const motivo = (r: RefusedRow): string => {
@@ -233,8 +243,22 @@ export function ImportarCatalogo({ documento, tipoInicial, mostrarIds, aplicar, 
           const actual = objetos.get(`${type}/${celda(r.sheet, r.row, 'id') ?? ''}`)?.revision;
           return exportada !== null && actual !== undefined ? M.revision(exportada, String(actual)) : M.invalido(r.message);
         }
-        case 'no-reference':
-          return M.sinReferencia(etiquetaCampo(r.column ?? ''), celda(r.sheet, r.row, r.column) ?? '');
+        case 'no-reference': {
+          const escrito = celda(r.sheet, r.row, r.column) ?? '';
+          const campo = r.column ?? '';
+          if (campo === 'poolLinks') {
+            const hay = new Set(processesOf(informe.planeado).map((x) => x.id));
+            let enlaces: unknown;
+            try { enlaces = JSON.parse(escrito); } catch { return M.invalido(r.message); }
+            const faltan = (Array.isArray(enlaces) ? enlaces as { process?: unknown }[] : []).map((x) => String(x?.process)).filter((id) => !hay.has(id));
+            return M.sinProceso([...new Set(faltan)].join(', '));
+          }
+          // #881: of a list, only the ids that name nothing, here or among the rows the plan creates.
+          const destinos = Object.hasOwn(REFERENCE_FIELDS, type) ? REFERENCE_FIELDS[type]! : {};
+          const leida = Object.hasOwn(destinos, campo) && destinos[campo]!.many === true ? parseIdListCell(escrito) : null;
+          const faltan = leida !== null && 'ids' in leida ? leida.ids.filter((id) => !nombres.has(`${destinos[campo]!.type}/${id}`)) : [];
+          return M.sinReferencia(etiquetaCampo(campo), faltan.length > 0 ? faltan.join(', ') : escrito);
+        }
         case 'parent-cycle':
           return M.cicloPadre(nombreDe('unit', celda(r.sheet, r.row, 'parentRef') ?? ''));
         case 'read-only':

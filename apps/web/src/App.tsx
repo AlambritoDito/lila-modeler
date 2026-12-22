@@ -3846,7 +3846,8 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
         onLeerComoTexto={abrirTexto}
         // #825: planned against what the view read; refused when the catalog changed since.
         onImportar={async (planeado, filas) => (catalogToken(planeado) !== catalogToken(extrasDelRepositorio.current) ? 'cambiado'
-          : cambiarCatalogo((doc) => applyCatalogBatch(doc, filas)))}
+          // #881: a role's new pool link is checked against the processes, which the catalog document leaves out (as #792's panel).
+          : cambiarCatalogo((doc) => applyCatalogBatch(documentoDePools === undefined ? doc : { ...documentoDePools, ...extrasDe(doc) }, filas)))}
         catalogo={extras.catalog}
         onEditarCatalogo={editarCeldaCatalogo}
         puedeDeshacerCatalogo={deshacerCatalogo !== null}
