@@ -430,3 +430,34 @@ describe('the preview words the fields of positions, controls and pool links (#8
     expect(todas).toContain(I.motivos.sinProceso('process-nope'));
   });
 });
+
+describe('KPIs in an import (#967)', () => {
+  const KPI: CatalogObject = { type: 'kpi', id: 'kpi-time', name: 'Check-in time', revision: 1, unit: 'min' };
+
+  it('a preview that creates a KPI says its measurements are not included, in EN and ES', async () => {
+    await montar(hotel().document);
+    await abrirImportar();
+    await elegir('kpis.csv', catalogCsv({ ...hotel().document, catalog: [KPI] }, 'kpi').text);
+    await act(async () => {
+      const tipo = dialogo()!.querySelector<HTMLSelectElement>('select')!;
+      // `kpi` is offered in a repository without KPIs.
+      expect([...tipo.options].map((o) => o.value)).toContain('kpi');
+      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(tipo, 'kpi');
+      tipo.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await listoElPlan();
+    await marcar(I.crearConIds);
+    expect(dialogo()!.textContent).toContain(T.kpi.sinMediciones);
+    act(() => setLocale('es'));
+    expect(dialogo()!.textContent).toContain(ES.kpi.sinMediciones);
+  });
+
+  it('a preview that only updates KPIs says nothing about measurements', async () => {
+    const doc = { ...hotel().document, catalog: [...hotel().document.catalog!, KPI] };
+    await montar(doc);
+    await abrirImportar();
+    await elegir('kpis.xlsx', libro(doc, (poner) => poner('kpi', KPI.id, { name: 'Time to check in' })));
+    expect(dialogo()!.textContent).toContain(I.cuentas(1, 0, 0, 0));
+    expect(dialogo()!.textContent).not.toContain(T.kpi.sinMediciones);
+  });
+});

@@ -46,7 +46,7 @@
  */
 import { deflateSync, strFromU8, strToU8 } from 'fflate';
 import { version as engineVersion } from '../version.js';
-import { attachmentIndex, isAttachmentEntry, isLimit, isLitter, MAX_LIMIT, type AttachmentEntry, type UnloadedCatalogFile } from './attachments.js';
+import { assertNotSkipped, attachmentIndex, isAttachmentEntry, isLimit, isLitter, MAX_LIMIT, type AttachmentEntry, type UnloadedCatalogFile } from './attachments.js';
 import {
   canonicalCatalogObject,
   catalogObjectPath,
@@ -176,12 +176,7 @@ export interface LilaPreserved {
   readonly skipped?: readonly AttachmentEntry[];
 }
 
-/** Throws when `preserved` was read without its attachments: writing it would lose them (RM-04 § 5.1). */
-export function assertNotSkipped(preserved: LilaPreserved | null): void {
-  if (preserved?.skipped !== undefined) {
-    throw new TypeError("this repository was read without its attachments (attachments: 'skip'), so it cannot be written.");
-  }
-}
+export { assertNotSkipped };
 
 /** Top-level folders RM-01 § 1.1 reserves for later phases (and `attachments/`, not read in A1): kept silently. */
 const RESERVED_DIRS = ['analysis/', 'attachments/', 'dashboards/', 'maps/', 'records/'];
@@ -364,11 +359,11 @@ function preservedOf(extras: Extras): LilaPreserved {
 function* unloadedCatalog(entries: Extras['entries']): Generator<UnloadedCatalogFile> {
   for (const file of Object.keys(entries)) {
     if (!file.startsWith('catalog/') || !file.endsWith('.json')) continue;
-    let text = '';
+    let text: string | null = null;
     try {
       text = strFromU8(entries[file]!);
     } catch {
-      // Longer than a string can be: it opens as before, and refers to nothing.
+      // Longer than a string can be: it opens as before, and no removal is decided past it.
     }
     yield { file, text };
   }

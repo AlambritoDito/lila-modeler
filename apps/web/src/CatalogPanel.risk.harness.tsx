@@ -44,10 +44,10 @@ export async function montar(inicial: ProjectDocument): Promise<HTMLElement> {
     const [documento, setDocumento] = useState(inicial);
     const [entrada, setEntrada] = useState<CatalogUndoEntry | null>(null);
     const [error, setError] = useState<string | null>(null);
-    const [escaneos, setEscaneos] = useState<readonly ProcessScan[] | 'pending'>('pending');
+    const [escaneos, setEscaneos] = useState<readonly ProcessScan[] | 'pending' | 'unavailable'>('pending');
     doc = documento;
     useEffect(() => {
-      void scanProcesses(processesOf(documento).map((p) => ({ slug: p.slug, id: p.id, xml: p.model.xml })), new Map()).then(setEscaneos);
+      void scanProcesses(processesOf(documento).map((p) => ({ slug: p.slug, id: p.id, xml: p.model.xml })), new Map()).then(setEscaneos, () => setEscaneos('unavailable'));
     }, [documento]);
     const aplicar = (resultado: CatalogOperationResult): CatalogObject => {
       setDocumento(resultado.document);
@@ -66,8 +66,9 @@ export async function montar(inicial: ProjectDocument): Promise<HTMLElement> {
         crear: (type, name, campos) => intentar(() => createCatalogObject(documento, { ...campos, type, name })),
         adoptar: (type, ref) => intentar(() => adoptReference(documento, { type, ref })),
       }}
-      indice={escaneos === 'pending' ? 'pending' : buildIndex(documento.catalog ?? [], escaneos)}
+      indice={typeof escaneos === 'string' ? escaneos : buildIndex(documento.catalog ?? [], escaneos)}
       procesos={processesOf(documento)}
+      documento={documento}
       actualizar={async (o, campos, enUso) => {
         let riesgos: readonly string[] | undefined;
         const escrito = await intentar(() => {
@@ -85,7 +86,7 @@ export async function montar(inicial: ProjectDocument): Promise<HTMLElement> {
       eliminar={async (o, como) => {
         try {
           const intento = await attemptDelete(documento, o, como);
-          if (intento.state === 'in-use') return intento.uses;
+          if (intento.state !== 'deleted') return intento;
           aplicar(intento.result);
           return 'deleted';
         } catch (e) { setError(T.catalogo.error((e as Error).message)); return null; }

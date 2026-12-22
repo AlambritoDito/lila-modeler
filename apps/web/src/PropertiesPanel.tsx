@@ -326,8 +326,8 @@ export const raci = (): Strings['propiedades']['raci'] => strings().propiedades.
 /**
  * Los `lila:*Ref` que son una referencia suelta al catálogo, con su etiqueta y el texto de
  * ayuda del campo. With a catalog (`Props.catalogo`), the ones of a known catalog type get the
- * picker (#93, `SelectorCatalogo`); risks, controls and KPIs, and every field without a catalog,
- * keep the typed id.
+ * picker (#93, `SelectorCatalogo`); every field without a catalog keeps the typed id, and so do
+ * risks, controls and KPIs until the project has one.
  */
 export const referencias = (): Strings['propiedades']['referencias'] => strings().propiedades.referencias;
 
@@ -1233,11 +1233,11 @@ function Documentacion({ elemento, escritor, refrescar, catalogo, carrilRol }: P
 
       {referencias().map(([tipo, etiqueta, ayuda]) => {
         const comunes = { tipo, escritor, refrescar, catalogo };
-        if (tipo !== 'lila:RiskRef' && tipo !== 'lila:ControlRef') return <ListaDeReferencias key={tipo} {...comunes} ayuda={ayuda} etiqueta={etiqueta} elemento={elemento} />;
-        // RM-03 § 5.2: the risks and controls of a pool are its process's, never the participant's.
+        if (!DEL_PROCESO.has(tipo)) return <ListaDeReferencias key={tipo} {...comunes} ayuda={ayuda} etiqueta={etiqueta} elemento={elemento} />;
+        // RM-03 § 5.2: the risks, controls and KPIs of a pool are its process's, never the participant's.
         const enPool = elemento.businessObject.$type === 'bpmn:Participant';
         const destino = enPool ? proceso : elemento;
-        const delProceso = tipo === 'lila:RiskRef' ? S.propiedades.riesgosDelProceso : S.propiedades.controlesDelProceso;
+        const delProceso = tipo === 'lila:RiskRef' ? S.propiedades.riesgosDelProceso : tipo === 'lila:ControlRef' ? S.propiedades.controlesDelProceso : S.propiedades.kpisDelProceso;
         return (
           <Fragment key={tipo}>
             {destino !== undefined && <ListaDeReferencias key={destino.id} {...comunes} ayuda={ayuda} etiqueta={proceso === undefined ? etiqueta : delProceso} elemento={destino} />}
@@ -1249,8 +1249,11 @@ function Documentacion({ elemento, escritor, refrescar, catalogo, carrilRol }: P
   );
 }
 
+/** The references a whole process holds (RM-03 § 5.2), typed until the project has a catalog. */
+const DEL_PROCESO: ReadonlySet<string> = new Set(['lila:RiskRef', 'lila:ControlRef', 'lila:KpiRef']);
+
 /**
- * The `lila:riskRef`/`controlRef` a participant holds (an older build, or by hand): read-only, with
+ * The `lila:riskRef`/`controlRef`/`kpiRef` a participant holds (an older build, or by hand): read-only, with
  * one command that moves them to the pool's process. A pool without a process can only drop them.
  */
 function EnElPool({ tipo, etiqueta, pool, proceso, escritor, refrescar, catalogo }: {
@@ -1349,8 +1352,8 @@ function ListaDeReferencias({
   const S = useStrings();
   const referencias = leerExtensiones(elemento, tipo);
   const anadir = useRef<HTMLButtonElement>(null);
-  const riesgo = tipo === 'lila:RiskRef' || tipo === 'lila:ControlRef';
-  // Risks and controls stay typed ids until the project has a catalog (version 3).
+  const riesgo = DEL_PROCESO.has(tipo);
+  // Risks, controls and KPIs stay typed ids until the project has a catalog (version 3).
   const tipoCatalogo = catalogo === undefined || (riesgo && !catalogo.conCatalogo) ? null : pickerKindOf(tipo);
 
   return (
@@ -1365,7 +1368,7 @@ function ListaDeReferencias({
               tipo={tipoCatalogo}
               valor={referencia.ref}
               catalogo={catalogo}
-              // A risk or control already on this element is not offered twice.
+              // A risk, control or KPI already on this element is not offered twice.
               {...(riesgo && { ocultos: new Set(referencias.filter((r) => r !== referencia).map((r) => r.ref ?? '')) })}
               onElegir={(id) => {
                 editarExtension(escritor, elemento, referencia, { ref: id });

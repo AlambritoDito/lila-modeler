@@ -112,7 +112,9 @@ function englishOf(problem: CatalogProblem): string {
         ? `${problem.type}/${problem.id} has a field this build cannot read (see the project's problems); it is read-only until the file is fixed.`
         : `${problem.type}/${problem.id} is of a type this build does not know; it is read-only.`;
     case 'unknown-field':
-      return `a ${problem.type} has no field "${problem.field}".`;
+      return problem.field === 'attachment'
+        ? '"attachment" is set with attach and removed with detach; leave it out.'
+        : `a ${problem.type} has no field "${problem.field}".`;
     case 'invalid':
       return problem.detail;
     case 'replace-and-remove':
@@ -191,7 +193,7 @@ export interface CatalogFields {
   readonly [field: string]: unknown;
 }
 
-/** The type fields an agent may set, by type (`attachment` is for #93's attachments, not here). */
+/** The type fields an agent may set, by type (`attachment` is only `attachFile`'s and `detachFile`'s). */
 export const SETTABLE: Readonly<Record<string, readonly string[]>> = {
   role: ['unitRef', 'poolLinks'],
   unit: ['parentRef', 'external'],
@@ -255,6 +257,8 @@ function applyFields(base: CatalogObject, fields: CatalogFields): CatalogObject 
     if (value === null) delete out[field];
     else out[field] = value;
   };
+  // Refused, not ignored, whatever its value (RM-04 § 4.2).
+  if (fields['attachment'] !== undefined) fail({ reason: 'unknown-field', type: base.type, field: 'attachment' });
   if (fields.name !== undefined) out['name'] = typeof fields.name === 'string' ? fields.name.trim() : fields.name;
   set('description', fields.description);
   set('attributes', fields.attributes === undefined || fields.attributes === null ? fields.attributes : fields.attributes.map((a) => ({ name: a.name, value: a.value })));
