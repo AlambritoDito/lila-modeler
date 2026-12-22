@@ -127,19 +127,29 @@ describe('process document with a catalog (#733)', () => {
 });
 
 /**
- * RM-03 § 9 (#770): knowing `risk` and `control` changes no document. The hashes were computed with
+ * RM-03 § 9 (#770): knowing `risk` and `control` changes no document (apart from the section of #779,
+ * which is cut off here). The hashes were computed with
  * the engine of `lote/a1-v2` before the types existed (912c71ef); the engine version is replaced by
  * `X` so that a release does not move them. Word is hashed by its `word/document.xml`.
  */
 describe('documents are unchanged by the risk types (#770)', () => {
   const sha = (text: string): string => createHash('sha256').update(text.replaceAll(version, 'X')).digest('hex');
+  // #779 added one section for repositories with risks or controls; without it the bytes are the same.
+  const withoutRisks = {
+    html: (text: string): string => text.replace(/\n<h2>Risks and controls<\/h2>[\s\S]*(?=\n<\/body>)/, ''),
+    word: (xml: string): string =>
+      xml.replace(/<w:p><w:pPr><w:pStyle w:val="Heading1"\/><\/w:pPr><w:r><w:t xml:space="preserve">Risks and controls<[\s\S]*(?=<w:sectPr>)/, ''),
+  };
   const hashes = async (document: ProjectDocument, process: string): Promise<[string, string]> => {
     const dir = mkdtempSync(join(tmpdir(), 'lila-770-'));
     try {
       const file = join(dir, 'h.lila');
       writeFileSync(file, encodeLila(document));
       const data = async (format: 'html' | 'docx') => (await exportDocument({ file, process, format, date: '2026-12-08' })).data;
-      return [sha((await data('html')) as string), sha(strFromU8(unzipSync((await data('docx')) as Uint8Array)['word/document.xml']!))];
+      return [
+        sha(withoutRisks.html((await data('html')) as string)),
+        sha(withoutRisks.word(strFromU8(unzipSync((await data('docx')) as Uint8Array)['word/document.xml']!))),
+      ];
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
