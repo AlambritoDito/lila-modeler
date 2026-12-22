@@ -162,6 +162,27 @@ el `.lila`: `--run latest` (por defecto) es la corrida del modelo y escenario ac
 y, sin ella, va sin resultados; `results` sin corrida es un error que lo dice. Los resultados de
 una corrida anterior se exportan contra el modelo con el que corrió.
 
+### `export manual` y `export risk-report` (#988)
+
+Los dos informes de todo el repositorio, solo desde un `.lila`:
+
+```text
+lila export manual <repo.lila> --out f.docx|f.html [--format docx|html] [--process <slug>]… [--persons] [--force] [--locale en|es]
+lila export risk-report <repo.lila> --out f.docx|f.html [--format docx|html] [--persons] [--force] [--locale en|es]
+```
+
+- `manual` escribe un capítulo por proceso (diagrama, descripciones de los elementos, riesgos y
+  controles) y anexos con los objetos del catálogo que usan. `--process`, repetible, elige los
+  capítulos; quedan en el orden del proyecto, y un slug desconocido es un error que lo nombra.
+- `risk-report` escribe el registro de riesgos, la matriz riesgo × control, los controles y lo que
+  no está cubierto. Necesita un repositorio de versión 3.
+- El HTML lleva los diagramas. El Word del manual va **sin ninguno** (no hay rasterizador).
+- Los nombres e ids de personas guardadas en el catálogo se **omiten** salvo con `--persons`; son
+  datos personales. **El texto escrito por usuarios** (nombres, descripciones, notas, atributos,
+  etiquetas del diagrama) se imprime tal cual, diga lo que diga.
+- La ruta escrita va por stdout; lo que quedó fuera o no se pudo leer, por stderr. Valen las reglas
+  de abajo sobre sobrescribir.
+
 **No se sobrescribe nada**: un archivo de salida que ya existe es un error y no se escribe nada,
 salvo con `--force`. El archivo que se exporta (el `.lila` o `.bpmn`) nunca es un destino, con
 `--force` o sin él, por ninguna ruta que llegue a él. Cada archivo se escribe en un temporal a su
@@ -212,6 +233,15 @@ matriz RACI:
   atributo extendido, comprobado contra las definiciones de atributos del proyecto (`id=` quita el
   valor; los atributos que no se dan se quedan). Imprime el elemento como queda; `--json` imprime
   `{ file, process, elementId, dryRun, changed, written, before, after }`.
+- `--supplier unit=<id>|role=<id>` y `--customer unit=<id>|role=<id>` (repetibles) reemplazan los
+  proveedores o los clientes de un proceso ([SIPOC_AND_IMPACT.md](SIPOC_AND_IMPACT.md) § 2);
+  `--clear-suppliers` y `--clear-customers` los vacían. Junto con la opción de la misma lista son un
+  error de uso. El elemento es el proceso o un pool que tenga uno. El texto se parte en el primer
+  `=`, y un id que el catálogo no tiene se escribe como lo escribe `--ref` (`lila validate` lo
+  avisa). Un `type` distinto de `role` o `unit` se rechaza salvo que el proceso ya tenga esa misma
+  entrada. Las entradas escritas a mano en el pool del proceso se quitan de él, y la respuesta dice
+  cuántas (`removedFromPools` en `--json`, donde `before` y `after` listan los proveedores y
+  clientes del proceso).
 - `lila process raci <proyecto.lila>` imprime la matriz RACI: una fila por elemento con
   responsabilidades, en el orden del documento del proceso (`lila export doc`), una columna por
   rol. `--json` imprime `{ file, process, roles, rows }`; `--csv` imprime `id,name,lane,<roles>`
@@ -771,12 +801,24 @@ proyecto se rechaza.
   vínculos con pools y destinos de mapa sin resolver, objetos sin uso, riesgos sin control o sin
   evaluación y elementos con un riesgo sin control. Cada sección dice cuánto revisó, si no se revisó
   y por qué, y si es parcial porque un proceso no se pudo leer.
+- `lila insights sipoc <proyecto.lila> [--process slug] [--csv salida.csv]`: la tabla SIPOC de un
+  proceso ([SIPOC_AND_IMPACT.md](SIPOC_AND_IMPACT.md) § 4): un bloque por cada `bpmn:process` de su
+  modelo, con proveedores, entradas, tareas (en orden de lectura), salidas y clientes. Las columnas
+  no se relacionan por fila. `--process` acepta también el id del proceso y, cuando el slug de un
+  proceso es el id de otro, gana el id. Dice cuántos objetos de datos están dibujados y no se
+  listan, cuántas referencias no pertenecen a ningún proceso y, en un proyecto sin catálogo
+  (versión 1 o 2), que los ids no se buscaron. Un modelo que no se puede leer imprime la razón en
+  vez de una tabla y sale con `0`, como `insights process`. `--json` imprime lo que devuelve
+  `get_process_sipoc`. `--xlsx` y `--csv` (uno, o los dos a la vez) escriben las exportaciones del
+  § 4.7; no se escribe ninguno si uno de ellos ya existe y no se da `--force`. El CSV no lleva los
+  dos conteos, así que el comando los imprime.
 
 Todos aceptan `[--json] [--xlsx salida.xlsx [--force]] [--persons] [--locale en|es]`. Sin flags
 imprimen texto. `--json` imprime la respuesta entera. `--xlsx` escribe el mismo libro que el motor de
 la app, de forma atómica: un archivo existente no se reemplaza sin `--force`, y el `.lila` nunca; con
 `--json`, la salida estándar solo lleva el JSON. Una cifra sin datos dice `sin datos` en el texto y
-no viene en el JSON. Los escenarios o corridas que no se pudieron leer son avisos por stderr.
+no viene en el JSON. Los escenarios o corridas que no se pudieron leer son avisos por stderr; sin
+`--persons` sus motivos no llevan el id de ninguna persona ni el texto que cita el analizador.
 
 **Personas.** Por defecto la salida (texto, JSON y libro) no lleva el nombre de ninguna persona: los
 titulares de un rol son sus posiciones y cuántas personas las ocupan, y una fila del resumen sobre
@@ -793,7 +835,7 @@ npx lila --lang es insights summary examples/pedido.lila
 ```
 Código de salida: `0`.
 
-## `kpi` (#965)
+## `kpi` (#965, #966)
 
 Cuánto vale cada KPI y si cumple su meta, y sus mediciones
 ([KPI_MEASUREMENTS.md](KPI_MEASUREMENTS.md)). Todo subcomando admite `--json` (lo que devuelve la
@@ -813,12 +855,28 @@ herramienta MCP), `--locale en|es` y `--persons`; sin esta última, los ids de p
   `--process` y `--element`; una fecha sin medición se rechaza (`not-found`). Para un proceso que ya
   no existe, `--process` admite el id que muestra la lista.
 
-`measure` y `unmeasure` no escriben nada si se rechazan o con `--dry-run`, y rechazan un archivo que
+- `lila kpi export <proyecto.lila> --out <archivo.xlsx|archivo.csv>` escribe todas las mediciones
+  como una hoja, `kpi-observation` (KPI_MEASUREMENTS.md § 8.1), con filas en blanco para rellenar
+  donde aún no hay medición. Un archivo existente exige `--force`; nunca se escribe sobre el propio
+  `.lila`. Las celdas que un libro no admite y los procesos que no se pudieron leer son advertencias,
+  y también cada KPI que queda fuera porque su archivo de mediciones no se pudo leer. La hoja lleva nombres, ids y `origin` tal como están guardados;
+  `--persons` solo afecta a lo que se imprime.
+- `lila kpi import <proyecto.lila> <hoja.xlsx|hoja.csv>` lee una hoja así (§ 8.2) y escribe las
+  filas aceptadas como un solo cambio. Imprime cada medición añadida o reemplazada, con todo valor
+  descartado, cada rechazo con su fila, columna y motivo, las columnas ignoradas, las advertencias y
+  los totales (las filas sin cambios solo se cuentan). Una fila con un valor distinto del guardado se
+  rechaza (`exists`) salvo con `--replace`, que vale para toda la importación. `--dry-run` no escribe
+  nada, y tampoco una hoja que no cambia nada. Sale con `1` si se rechaza alguna fila, aunque las
+  demás se escriban.
+
+`measure`, `unmeasure` e `import` no escriben nada con `--dry-run`, y rechazan un archivo que
 cambió desde que se leyó (`E-CAMBIO-EXTERNO`).
 
 ```bash
 lila kpi status hotel.lila --today 2026-12-22
 lila kpi measure hotel.lila kpi-h1ch3ck1nm1n --date 2026-12-31 --value 4.2 --origin "Bitácora de recepción"
+lila kpi export hotel.lila --out kpi.xlsx
+lila kpi import hotel.lila kpi.xlsx --dry-run
 ```
 
 ## `mcp`

@@ -130,13 +130,19 @@ async function readLila(
   try {
     return { path, document: decodeLila(bytes), snapshot };
   } catch (error) {
-    if (error instanceof ProjectFormatError) {
-      const C = messages(locale).cli;
-      const why = error.damagedEntry === undefined ? error.message : C.lilaChecksum(JSON.stringify(error.damagedEntry));
-      throw new Error(C.lilaUnreadable(path, `${error.code}: ${why}`));
-    }
-    throw error;
+    throw unreadableLila(error, path, locale);
   }
+}
+
+/** A `ProjectFormatError` of the archive at `path` as the CLI and the MCP server say it; anything else as it is. */
+export function unreadableLila(error: unknown, path: string, locale: Locale): unknown {
+  if (!(error instanceof ProjectFormatError)) return error;
+  const C = messages(locale).cli;
+  const [code, why] =
+    error.reason === 'inflated'
+      ? ['E-LIMITE-ARCHIVO', C.lilaInflated()]
+      : [error.code, error.damagedEntry === undefined ? error.message : C.lilaChecksum(JSON.stringify(error.damagedEntry))];
+  return new Error(C.lilaUnreadable(path, `${code}: ${why}`));
 }
 
 function lilaProcessOf(
@@ -219,7 +225,10 @@ export async function openExportSource(
   let document: ProjectDocument;
   try {
     if (typeof manifest?.id !== 'string') throw new ProjectIOError('E-MANIFEST', MANIFEST_FILE);
-    ({ document } = await readProjectFolder(path));
+    const read = await readProjectFolder(path);
+    // #726: how a model was decoded, for `lilaEncodingWarning`; an archive carries it the same way.
+    const decoded = read.problems.filter((p) => p.encoding !== undefined);
+    document = decoded.length === 0 ? read.document : { ...read.document, problems: decoded };
     // `readProjectFolder` rebuilds a manifest it cannot use, with an id of its own.
     if (document.id !== manifest.id) throw new ProjectIOError('E-MANIFEST', MANIFEST_FILE);
   } catch (error) {

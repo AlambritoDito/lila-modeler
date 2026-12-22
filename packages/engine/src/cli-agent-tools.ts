@@ -14,7 +14,7 @@ import { existsSync, lstatSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
-import type { Annotations, AttributeDefinition, Responsibility } from './bpmn/index.js';
+import { PARTY_LISTS, type Annotations, type AttributeDefinition, type Party, type PartyList, type Responsibility } from './bpmn/index.js';
 import { readJsonFile } from './cli-shared.js';
 import { agentToolMessages, messages, type Locale } from './messages/index.js';
 import { elementTableCsv, elementTableWorkbook } from './project/index.js';
@@ -52,7 +52,7 @@ export const PROCESS_TOOL_SUBCOMMANDS = ['annotate', 'raci', 'export-bpmn', 'imp
 /** Options of `lila process` (any subcommand) that take a value, so their value is not a subcommand. */
 const PROCESS_VALUE_OPTIONS = new Set([
   '--outline', '--project', '-p', '--process', '--name',
-  '--documentation', '--responsibility', '--ref', '--attribute', '--bpmn', '--out',
+  '--documentation', '--responsibility', '--ref', '--attribute', '--supplier', '--customer', '--bpmn', '--out',
   '--id', '--type', '--applies-to', '--option', '--default',
 ]);
 
@@ -137,6 +137,10 @@ async function annotateCommand(argv: readonly string[], locale: Locale): Promise
       'clear-responsibilities': { type: 'boolean' },
       ref: { type: 'string', multiple: true },
       attribute: { type: 'string', multiple: true },
+      supplier: { type: 'string', multiple: true },
+      'clear-suppliers': { type: 'boolean' },
+      customer: { type: 'string', multiple: true },
+      'clear-customers': { type: 'boolean' },
       'dry-run': { type: 'boolean' },
       json: { type: 'boolean' },
     },
@@ -159,6 +163,21 @@ async function annotateCommand(argv: readonly string[], locale: Locale): Promise
   const attributes = values.attribute === undefined
     ? undefined
     : Object.fromEntries(values.attribute.map((value) => pairOf('--attribute', value, locale)));
+  const parties: Partial<Record<PartyList, Party[]>> = {};
+  for (const list of PARTY_LISTS) {
+    const option = list === 'suppliers' ? 'supplier' : 'customer';
+    const given = values[option];
+    if (values[`clear-${list}`] === true) {
+      if (given !== undefined) return usageError('process annotate', T.partyAndClear(`--${option}`, `--clear-${list}`), locale);
+      parties[list] = [];
+    } else if (given !== undefined) {
+      // `type=id`, split at the first `=`: an id may hold one.
+      parties[list] = given.map((value) => {
+        const [type, ref] = pairOf(`--${option}`, value, locale);
+        return { type, ref };
+      });
+    }
+  }
   const result = await annotateLilaElement({
     file,
     process: values.process,
@@ -167,6 +186,7 @@ async function annotateCommand(argv: readonly string[], locale: Locale): Promise
     responsibilities,
     refs,
     attributes,
+    ...parties,
     dryRun: values['dry-run'] === true,
     locale,
   });
@@ -175,7 +195,13 @@ async function annotateCommand(argv: readonly string[], locale: Locale): Promise
     return 0;
   }
   console.log(!result.changed ? T.noChange() : result.dryRun ? T.annotateDryRun(elementId) : T.annotated(elementId, result.file));
-  printAnnotations(result.after, locale);
+  // Suppliers and customers only when this call writes them: the rest of the answer stays as it was.
+  const { suppliers, customers, ...after } = result.after;
+  printAnnotations(after, locale);
+  for (const [label, list, of] of [[T.sipocSuppliers(), 'suppliers', suppliers], [T.sipocCustomers(), 'customers', customers]] as const) {
+    if (parties[list] !== undefined && of !== undefined) console.log(`  ${label}: ${of.map((p) => `${p.type}=${p.ref}`).join(', ')}`);
+  }
+  if (result.removedFromPools) console.log(T.partiesRemovedFromPools(result.removedFromPools, result.dryRun));
   return 0;
 }
 
@@ -226,6 +252,7 @@ async function exportBpmnCommand(argv: readonly string[], locale: Locale): Promi
   if (project === null) return usageError('process export-bpmn', C.expectedPositionals('<project.lila>'), locale);
   if (project === undefined) return usageError('process export-bpmn', C.processMissingOption('-p/--project <file.lila>'), locale);
   const read = await readLilaProcessBpmn(project, { process: values.process, locale });
+  if (read.encodingWarning !== undefined) console.error(read.encodingWarning);
   if (values.out === undefined) process.stdout.write(read.xml);
   else console.log(T.bpmnWritten(writeExportFile(values.out, read.xml, { overwrite: values.force === true, source: read.file, locale })));
   return 0;

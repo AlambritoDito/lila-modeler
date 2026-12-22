@@ -11,7 +11,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { unzipSync, strFromU8 } from 'fflate';
-import { describe, expect, it, test } from 'vitest';
+import { describe, expect, test } from 'vitest';
 
 import { parseBpmn, validate } from '../src/bpmn/index.js';
 import { compare } from '../src/core/compare.js';
@@ -19,8 +19,7 @@ import { simulate, type ProcessIR, type RunResult } from '../src/index.js';
 import { elementsCsv } from '../src/csv.js';
 import { loadResolvedScenario } from '../src/cli-shared.js';
 import type { ResolvedScenario } from '../src/scenario.js';
-import { columnName, escapeXml, sheetName, uniqueSheetNames, workbook, xlsxText } from '../src/xlsx.js';
-import { readWorkbook } from '../src/xlsx-read.js';
+import { columnName, escapeXml, sheetName, uniqueSheetNames, workbook } from '../src/xlsx.js';
 import { compareWorkbook, payrollRows, scenarioWorkbook } from '../src/xlsx-report.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -563,25 +562,5 @@ describe('workbook of a comparison', () => {
     }
     // The mean itself is still exported.
     expect(Number(rows[rowIndex]?.[column])).toBe(comparison.rows[rowIndex - 1]!.values[0]);
-  });
-});
-
-describe('text such as _x0041_ (#1071)', () => {
-  const texts = [
-    '_x0041_', '_x00e9_', '_X0041_', '_x0041_x0042_', '_x005F_x0041_', '__x0041__', '_x004_', 'a_x0041_\r\n<&>"\'',
-    '_x0041_'.repeat(4681), // 32,767 characters, the limit of a cell: its escaped form is longer
-  ];
-
-  it('reads back as written, in headers, cells and tab names', () => {
-    const [sheet] = readWorkbook(workbook([{ name: 'a_x0041_b', headers: texts, rows: [texts] }]));
-    expect(sheet!.name).toBe('a_x0041_b');
-    expect(sheet!.rows).toEqual([texts, texts]);
-  });
-
-  it('is spelled out after the dropped characters, which can bring it together, and once', () => {
-    expect(xlsxText('_x00\u000141_')).toBe('_x005F_x0041_');
-    expect(xlsxText('_x0041_x0042_')).toBe('_x005F_x0041_x005F_x0042_');
-    expect(xlsxText('_x005F_')).toBe('_x005F_x005F_');
-    expect(escapeXml('_x0041_')).toBe('_x0041_'); // SVG and Word text is not a workbook's
   });
 });

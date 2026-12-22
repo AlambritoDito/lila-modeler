@@ -3,7 +3,7 @@
 > Leer en: [English](../MCP.md)
 
 `packages/mcp` (`@lila-modeler/mcp`) es un servidor [MCP](https://modelcontextprotocol.io) por stdio sobre
-`@lila-modeler/engine`, sin lógica propia: veinticinco tools, sobre el mismo pipeline de validación y
+`@lila-modeler/engine`, sin lógica propia: cincuenta tools, sobre el mismo pipeline de validación y
 simulación que la CLI — ver [`docs/es/CLI.md`](CLI.md) para ese mismo pipeline manejado desde una
 terminal en vez de un cliente MCP.
 
@@ -111,6 +111,14 @@ mismo pipeline (`loadResolvedScenario`, `validateScenario`, `writeJsonAtomic`).
 - **`export_document({ project, process?, run?, scenario?, format, saveTo, overwrite?, locale? })`** —
   escribe el documento del proceso (`format`: `docx` o `html`) con los resultados de una corrida
   guardada. Devuelve `{ file, format, project, process, run, notes }`.
+- **`export_manual({ project, processes?, persons?, format, saveTo, overwrite?, locale? })`** —
+  escribe el manual del repositorio de un `.lila` (`format`: `docx` o `html`), de todos los procesos
+  o de los slugs de `processes`. Devuelve `{ file, format, project, notes }`.
+- **`export_risk_report({ project, persons?, format, saveTo, overwrite?, locale? })`** — escribe el
+  informe de riesgos y controles de un repositorio de versión 3. Misma respuesta.
+  En ambas: el Word va aquí sin diagramas (el HTML los lleva); los nombres e ids de personas se
+  omiten salvo con `persons: true`; el texto escrito por usuarios se imprime tal cual. Como `lila
+  export manual|risk-report` (`docs/es/CLI.md`).
 - **`export_results({ project, process?, run?, scenario?, format, saveTo, overwrite?, locale? })`** —
   escribe los resultados de una corrida guardada (`format`: `xlsx`, o `csv` en el directorio
   `saveTo`). Devuelve `{ files, format, project, process, run, percentiles }`; `percentiles` es
@@ -128,7 +136,7 @@ mismo pipeline (`loadResolvedScenario`, `validateScenario`, `writeJsonAtomic`).
   setCalledProcess) a un proceso de un `.lila`, todas o ninguna. Devuelve `{ file, slug, name, dryRun, summary, changes, removed,
   scenarioRemovals, notes, warnings, outline }`. Ver [Editar un proceso](#editar-un-proceso).
 
-- **`annotate_element({ project, process?, elementId, documentation?, responsibilities?, refs?, attributes?, dryRun?, locale? })`** —
+- **`annotate_element({ project, process?, elementId, documentation?, responsibilities?, refs?, attributes?, suppliers?, customers?, dryRun?, locale? })`** —
   escribe la descripción, el RACI, las referencias al catálogo y los atributos extendidos de un
   elemento de un proceso de un `.lila`. Devuelve
   `{ file, process, elementId, documentationOn?, dryRun, changed, written, before, after }`.
@@ -261,7 +269,7 @@ descubrir sus procesos, escenarios y corridas por los errores de otras tools.
 - **`get_project`** devuelve `{ file, name, formatVersion, processes, problems }`. `problems` lista
   las entradas que el archivo tiene pero no pudo usar (`{ file, message }`: un escenario o una
   corrida ilegible, un archivo fuera de la estructura); toda escritura las conserva byte a byte
-  (#725). `formatVersion` es 3 para
+  (#725). Un `message` no lleva el id de ninguna persona ni el texto del archivo que cita el analizador. `formatVersion` es 3 para
   un repositorio con catálogo ([formato de proyecto](PROJECT_FORMAT.md#versión-3-el-catálogo)), 2 para
   un repositorio de varios procesos y 1 si no. Cada proceso trae `slug` (lo que recibe `process`),
   `name`, `processId` (su `bpmn:process`), `modelRevision`, `elements` (nodos de flujo: tareas,
@@ -602,6 +610,14 @@ proceso, estructurados, con `get_process_outline`, `get_raci_matrix` y `find_usa
 ```
 
 ```json
+{ "name": "export_manual", "arguments": { "project": "hotel.lila", "format": "html", "saveTo": "out/manual.html" } }
+```
+
+```json
+{ "name": "export_risk_report", "arguments": { "project": "hotel.lila", "format": "docx", "saveTo": "out/riesgos.docx", "locale": "es" } }
+```
+
+```json
 { "name": "export_results", "arguments": { "project": "proyecto.lila", "scenario": "as-is", "format": "xlsx", "saveTo": "out/as-is.xlsx" } }
 ```
 
@@ -842,8 +858,8 @@ Tres tools de solo lectura (`readOnlyHint: true`) sobre las vistas de
 
 ## Fichas y resumen
 
-Tres tools de solo lectura (`readOnlyHint: true`) que responden lo que imprime
-`lila insights process|object|summary --json` ([`docs/es/CLI.md`](CLI.md)): qué involucra un
+Cuatro tools de solo lectura (`readOnlyHint: true`) que responden lo que imprime
+`lila insights process|object|summary|sipoc --json` ([`docs/es/CLI.md`](CLI.md)): qué involucra un
 proceso, dónde se usa un objeto y qué falta. `project` es un archivo `.lila`; una carpeta de proyecto
 se rechaza y no se escribe nada.
 
@@ -862,6 +878,15 @@ se rechaza y no se escribe nada.
   `{ checked, examined, total, rows, partial? }`; una sin revisar, `{ checked: false, reason }`.
   Cada sección trae como mucho 500 `rows` (menos si la página fuera demasiado grande); el resto se
   pide con `section` y `offset`. `total` es el único miembro que no tiene el `--json` de la CLI.
+- **`get_process_sipoc({ project, process?, persons?, locale? })`** — devuelve la tabla SIPOC de un
+  proceso ([`docs/es/SIPOC_AND_IMPACT.md`](SIPOC_AND_IMPACT.md) § 4): `{ id?, slug, name, checked,
+  tables, outside }`, o `unreadable` en vez de `tables` y `outside`. Cada tabla es un
+  `bpmn:process` con `suppliers`, `inputs`, `tasks` (en orden de lectura), `outputs`, `customers` y
+  `dataObjects`; las columnas no se relacionan por fila. `process` es un slug o el id del proceso
+  (cuando el slug de un proceso es el id de otro, gana el id), implícito cuando el proyecto tiene
+  uno. `external` en un proveedor o cliente es el id de la unidad marcada como externa más cercana,
+  y `checked: false` significa que los ids no se buscaron. No escribe archivos;
+  `lila insights sipoc` tiene `--xlsx` y `--csv`.
 
 **Personas.** Por defecto ninguna respuesta lleva el nombre de una persona: los titulares de un rol
 son sus `positions` y un `personCount`, y una fila del resumen sobre una persona no tiene nombre ni
@@ -871,10 +896,14 @@ proveedor del modelo del agente ([`docs/CATALOG_TYPES.md`](../CATALOG_TYPES.md) 
 
 Una respuesta que pasaría de 9 MB se rechaza (`lila insights … --json` la escribe entera). Los
 escenarios o corridas que el proyecto no pudo leer vienen en un segundo texto,
-`{ "problems": [...] }`.
+`{ "problems": [...] }`; sin `persons` sus mensajes no llevan el id de ninguna persona ni el texto que cita el analizador.
 
 ```json
 { "name": "get_process_card", "arguments": { "project": "hotel.lila", "process": "check-in" } }
+```
+
+```json
+{ "name": "get_process_sipoc", "arguments": { "project": "hotel.lila", "process": "check-in" } }
 ```
 
 ```json
@@ -904,12 +933,30 @@ personas se omiten salvo con `persons`. Todas admiten `locale`.
   (`E-MEDICION`, `exists`) salvo con `replace`.
 - **`delete_kpi_measurements({ project, kpi, measurements, dryRun?, persons?, locale? })`** — cada
   fila nombra `{ date, process?, element? }`; una que no existe se rechaza (`not-found`).
+- **`export_kpi_sheet({ project, format, saveTo, overwrite?, persons?, locale? })`** escribe todas
+  las mediciones como una hoja, `kpi-observation` ([KPI_MEASUREMENTS.md](KPI_MEASUREMENTS.md) § 8),
+  en `.xlsx` o `.csv`, con filas en blanco para rellenar. No sobrescribe un archivo salvo con
+  `overwrite`, y nunca el `.lila`. Devuelve `{ file, project, format, rows, report, unreadable,
+  leftOut }`: `report` tiene las celdas `lossy` y `tooLong`, y `leftOut` los KPI sin ninguna fila
+  porque su archivo de mediciones no se pudo leer, con el motivo. La hoja lleva nombres, ids y `origin` tal como están guardados.
+- **`import_kpi_sheet({ project, sheet, replace?, dryRun?, persons?, locale? })`** escribe las filas
+  aceptadas de una hoja así como un solo cambio. Llámala primero con `dryRun: true`. Devuelve
+  `{ file, sheet, format, replace, dryRun, changed, written, counts, added, replaced, refused,
+  ignoredColumns, warnings }`: `counts` tiene `added`, `replaced`, `unchanged`, `refused` y
+  `discarded`; cada elemento de `replaced` lleva el valor nuevo y, en `discarded`, todos los
+  guardados que reemplaza; cada elemento de `refused` lleva `row`, `column` (ausente en un `limit`), `reason` y `message` (un texto `exists` cita como
+  mucho cinco valores guardados y cuenta el resto). Un
+  valor distinto se rechaza (`exists`) salvo con `replace`; las filas rechazadas no detienen las
+  demás. No se escribe nada si nada cambia. Una respuesta por encima del límite de MCP se rechaza
+  entera; `lila kpi import` la imprime.
 
 ```json
 { "name": "get_kpi_status", "arguments": { "project": "hotel.lila", "today": "2026-12-22" } }
 { "name": "list_kpi_measurements", "arguments": { "project": "hotel.lila", "kpi": "kpi-h1ch3ck1nm1n" } }
 { "name": "delete_kpi_measurements", "arguments": { "project": "hotel.lila", "kpi": "kpi-h1ch3ck1nm1n", "measurements": [{ "date": "2026-12-31" }], "dryRun": true } }
 { "name": "record_kpi_measurements", "arguments": { "project": "hotel.lila", "kpi": "kpi-h1ch3ck1nm1n", "measurements": [{ "date": "2026-12-31", "value": 4.2 }], "dryRun": true } }
+{ "name": "export_kpi_sheet", "arguments": { "project": "hotel.lila", "format": "xlsx", "saveTo": "kpi.xlsx" } }
+{ "name": "import_kpi_sheet", "arguments": { "project": "hotel.lila", "sheet": "kpi.xlsx", "dryRun": true } }
 ```
 
 ## Herramientas de modelado para agentes
@@ -938,7 +985,11 @@ cambiaría y no escribe nada.
   descripción de un pool es la del proceso al que apunta (se escribe ahí y se nombra en
   `documentationOn`), y un proceso dentro de un pool guarda su RACI y sus referencias en el pool,
   así que `responsibilities` o `refs` sobre ese proceso se rechazan con un mensaje que nombra el
-  pool.
+  pool. `suppliers` y `customers` (`[{ "type": "unit"|"role", "ref": "<id>" }]`,
+  [SIPOC_AND_IMPACT.md](SIPOC_AND_IMPACT.md) § 2) reemplazan esa lista de un proceso, nombrado él
+  mismo o su pool; `[]` la vacía. Un id que el catálogo no tiene se escribe, como en `refs`; otro
+  `type` se rechaza salvo que el proceso ya tenga esa entrada. Las entradas escritas a mano en el
+  pool se quitan de él y `removedFromPools` dice cuántas.
 - **`define_attribute`** declara un atributo extendido (#633) para que `annotate_element` lo
   rellene: `get_project` lista los que define cada proceso. Se pasa siempre la definición entera:
   `name`, `type` (`text`, `number`, `list`, `date`), `appliesTo` (`task`, `gateway`, `event`,
@@ -1127,6 +1178,8 @@ completo en un archivo, como `saveTo` (las tools responden con un resumen salvo 
 | `patch_scenario` sin `project` | ninguno | Parchear un escenario `.json` suelto es solo de MCP; desde la CLI, se edita el archivo. |
 | `export_diagram` | `lila export diagram` | |
 | `export_document` | `lila export doc` | |
+| `export_manual` | `lila export manual` | |
+| `export_risk_report` | `lila export risk-report` | |
 | `export_results` | `lila export results` | La misma hoja `Percentiles` y `percentiles.csv`; la CLI imprime la `percentiles.note` por stderr. |
 | `create_process` | `lila process create` | |
 | `get_process_outline` | `lila process show` | |
@@ -1156,11 +1209,14 @@ completo en un archivo, como `saveTo` (las tools responden con un resumen salvo 
 | `get_process_card` | `lila insights process` | `--xlsx` (el libro) es solo de la CLI. |
 | `get_object_card` | `lila insights object` | `persons` es `--persons`; `--xlsx` es solo de la CLI. |
 | `get_repository_summary` | `lila insights summary` | `persons` es `--persons`; `section` y `offset` paginan, cosa que la CLI no necesita; `--xlsx` es solo de la CLI. |
+| `get_process_sipoc` | `lila insights sipoc` | `persons` es `--persons`; `--xlsx` y `--csv` son solo de la CLI. |
 | `delete_catalog_object` | `lila catalog delete` | `replaceWith` es `--replace-with`, `removeReferences` es `--remove-references`. `deleteMeasurements` es `--delete-measurements`. |
 | `get_kpi_status` | `lila kpi status` | |
 | `list_kpi_measurements` | `lila kpi measurements` | La CLI las lista todas; `limit` es solo de MCP. |
 | `record_kpi_measurements` | `lila kpi measure` | Una fila por llamada; `process`, `replace`, `dryRun` son `--process`, `--replace`, `--dry-run`. |
 | `delete_kpi_measurements` | `lila kpi unmeasure` | `--date` repetido, un lugar por llamada. |
+| `export_kpi_sheet` | `lila kpi export` | `saveTo` es `--out`, `overwrite` es `--force`; la CLI toma el formato de la extensión. |
+| `import_kpi_sheet` | `lila kpi import` | `sheet` es un argumento posicional; `dryRun` es `--dry-run`; la CLI sale con `1` si se rechaza una fila. |
 | `find_usages` | `lila catalog usages` | |
 | `adopt_reference` | `lila catalog adopt` | `ref` es un argumento posicional. |
 | `export_catalog_sheet` | `lila catalog export` | `saveTo` es `--out`, `overwrite` es `--force`; la CLI toma el formato de la extensión. |

@@ -396,13 +396,13 @@ describe('cells', () => {
     expect(csvRevision.rows.find((r) => r.id === AUDITOR)).toMatchObject({ action: 'update', baseRevision: 1 });
   });
 
-  test("the CSV ' rule: one ' before =, +, -, @, TAB or CR is the export's; nothing else is stripped; XLSX never", () => {
+  test("the CSV ' rule: one ' before =, +, -, @, TAB or CR is the export's; one more for a text that has its own; nothing else is stripped; XLSX never", () => {
     const { document } = hotel();
     const row = (description: string): string => toCsv(['id', 'name', 'revision', 'description'], [[AUDITOR, 'Auditor', 1, description]]).replace(/^'/, '');
     const cases: [string, string][] = [
       [`'=SUM(A1)`, '=SUM(A1)'],
       [`'=x`, '=x'],
-      [`''=x`, `''=x`],
+      [`''=x`, `'=x`],
       [`'quoted`, `'quoted`],
       [`'-7 years`, '-7 years'],
     ];
@@ -560,7 +560,7 @@ describe('the public helpers', () => {
     expect(entry.csvCell(1)).toBe('1');
     expect(entry.csvCell(null)).toBe('');
     expect(entry.csvUnprefix(`'=x`)).toBe('=x');
-    expect(entry.csvUnprefix(`''=x`)).toBe(`''=x`);
+    expect(entry.csvUnprefix(`''=x`)).toBe(`'=x`);
     expect(entry.parseCatalogCell('reference', '', { format: 'xlsx' })).toEqual({ value: undefined });
     // QA of #836: a long run of digits that is not a number is refused in linear time.
     const started = performance.now();
@@ -658,15 +658,9 @@ describe('text that a workbook reads as an escape (#1071)', () => {
     expect(created.document.catalog).toHaveLength(2);
   });
 
-  test('a sheet written by an older version, where the text read decoded, changes nothing', () => {
-    let sheets = edit(xlsx(document()), 'role', role, { name: 'ClerkéxE9_', description: 'a\r\n\n_x4100_ _', unitRef: unit });
-    sheets = edit(sheets, 'role', role, { 'unitRef.name': 'Ops A' });
-    sheets = edit(sheets, 'unit', unit, { name: 'Ops A' });
-    // What the older writer's text read as, computed as the reader does.
-    const older = (text: string): string => text.replace(/_x([0-9A-Fa-f]{4})_/g, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)));
-    sheets = edit(sheets, 'role', role, { name: older(names.role), description: older(document().catalog![1]!['description'] as string) });
-    const plan = planCatalogImport(document(), sheets, XLSX);
-    expect(plan).toMatchObject({ refused: [], companionEdits: [] });
-    expect(plan.rows.map((row) => row.action)).toEqual(['nothing', 'nothing']);
+  // No released version wrote catalog sheets before the writer spelled these out (#1048).
+  test('an edit to the decoded spelling is a change, not the same text', () => {
+    const plan = planCatalogImport(document(), edit(xlsx(document()), 'unit', unit, { name: 'Ops A' }), XLSX);
+    expect(plan.rows.map((row) => [row.id, row.action, row.fields])).toContainEqual([unit, 'update', ['name']]);
   });
 });

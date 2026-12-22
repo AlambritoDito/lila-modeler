@@ -35,6 +35,7 @@ import {
   insightsHotelRepository,
 } from './fixtures/insights-hotel.js';
 import { BACK_OFFICE_MAP, HOTEL_MAP } from './fixtures/maps-hotel.js';
+import { GUEST, BOOKING_DESK, PERSON_SUPPLIER, sipocHotelRepository, UNIT_MISSING } from './fixtures/sipoc-hotel.js';
 
 const SECTIONS = [
   'activitiesWithoutResponsible',
@@ -252,5 +253,35 @@ describe('the workbook', () => {
     const many = Array.from({ length: 2000 }, (_, i) => ({ type: 'system', id: `system-${String(i).padStart(12, '0')}`, name: 'y'.repeat(30_000), revision: 1 }));
     const of = await repositorySummary(withCatalogOf([...huge, ...many]));
     expect(() => repositorySummaryWorkbook(of)).toThrow(RangeError);
+  });
+});
+
+describe('suppliers and customers in the summary (#1004)', () => {
+  test('9 unresolved references and 4 unused objects; Booking desk and Guest are used', async () => {
+    const summary = await repositorySummary(await sipocHotelRepository());
+    const { unresolvedReferences: unresolved, unusedObjects: unused } = summary;
+    if (!unresolved.checked || !unused.checked) throw new Error('not checked');
+    expect(unresolved.rows).toHaveLength(9);
+    expect(unused.rows).toHaveLength(4);
+    expect(unused.rows.map((r) => r.id)).not.toContain(BOOKING_DESK);
+    expect(unused.rows.map((r) => r.id)).not.toContain(GUEST);
+    const before = await repositorySummary(await sipocHotelRepository({ parties: false }));
+    expect(before.unresolvedReferences.checked && before.unresolvedReferences.rows).toHaveLength(7);
+    expect(before.unusedObjects.checked && before.unusedObjects.rows).toHaveLength(6);
+  });
+
+  test('an entry of an unknown type never names a person, whatever has its id (RM-06 § 8)', async () => {
+    const base = await sipocHotelRepository();
+    for (const [type, id] of [['person', PERSON_SUPPLIER], ['person', 'person-ben-carter'], ['system', 'person-x']] as const) {
+      const catalog = [...base.catalog!, { type: 'system', id: 'person-x', name: 'Odd', revision: 1 }];
+      const document = withProcesses({ ...base, catalog }, processesOf(base).map((p) => ({
+        ...p, model: { ...p.model, xml: p.model.xml.replace(`type="person" ref="${PERSON_SUPPLIER}"`, `type="${type}" ref="${id}"`) },
+      })), { repository: true });
+      const without = summaryWithoutPersons(await repositorySummary(document));
+      const listed = JSON.stringify(without.unresolvedReferences);
+      expect(listed).not.toContain(id);
+      expect(listed).toContain(UNIT_MISSING);
+      expect(without.unresolvedReferences.checked && without.unresolvedReferences.rows.filter((r) => 'relation' in r && r.relation === `supplier:${type}`)).toHaveLength(1);
+    }
   });
 });
