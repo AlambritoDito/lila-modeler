@@ -10,10 +10,11 @@ import { basename, dirname, join } from 'node:path';
 import { strToU8, unzipSync, zipSync } from 'fflate';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { encodeLila, readLilaPreserved, type ProjectDocument } from '@lila-modeler/engine/project';
-import { adoptDiskState, diskState, readLilaFile } from '@lila-modeler/engine/project-fs';
+import { adoptDiskState, diskState, readLilaFile, type NewerLilaError } from '@lila-modeler/engine/project-fs';
 import { HOTEL_MAP, HOTEL_MAP_ENTRY, HOTEL_MAP_ID } from '../../../packages/engine/test/project/fixtures/maps-hotel.js';
 import { hotelWith, SATISFACTION, SATISFACTION_ENTRY, TIME, TIME_ENTRY } from '../../../packages/engine/test/project/fixtures/measurements-hotel.js';
 import {
+  diskErrorMessage,
   CopySourceError,
   copySourceMessage,
   projectHash,
@@ -191,7 +192,12 @@ describe('«Save as» of a .lila on the desktop (#690)', () => {
     });
     expect(new Uint8Array(await readFile(target))).toEqual(before);
     expect(sources.size).toBe(0);
-    for (const locale of ['en', 'es'] as const) expect(desktopStrings(locale).archivoMasNuevo('nuevo.lila', 4)).toContain('nuevo.lila');
+    const error = await writeProjectKeeping(sources, target, documento(), { saveAs: true }).catch((e: unknown) => e as NewerLilaError);
+    for (const locale of ['en', 'es'] as const) {
+      const strings = desktopStrings(locale);
+      expect(diskErrorMessage(strings, error as NewerLilaError)).toBe(strings.archivoMasNuevo('nuevo.lila', 4));
+    }
+    expect(diskErrorMessage(desktopStrings('en'), error as NewerLilaError)).toContain('Save under another name');
   });
 
   it('a project that was never read from a .lila is saved as before, with nothing kept', async () => {

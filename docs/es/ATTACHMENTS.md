@@ -1030,8 +1030,9 @@ destruía, con adjuntos o sin ellos. 1.0.x lo sigue haciendo. Las reglas de abaj
   un ZIP, una vez que el usuario confirmó sustituirlo, **lo sustituye** — es un destino, no el
   archivo de este proyecto, y la copia lleva las entradas conservadas propias del repositorio
   abierto (§ 9.1). La única excepción (#1056): un `.lila` cuyo manifiesto declara una versión de
-  formato que esta versión no sabe leer no se reemplaza nunca, con ninguna escritura
-  (`E-MANIFEST`; [formato del proyecto](PROJECT_FORMAT.md)).
+  formato que esta versión no sabe leer no se reemplaza nunca al guardar, crear o editar un proyecto
+  (`E-MANIFEST`; [formato del proyecto](PROJECT_FORMAT.md)). Las rutas que se indican para
+  exportaciones y resultados, y el «Guardar como» del navegador, no se comprueban.
 - **Un archivo cuyos registros no concuerdan entre sí o con su contenido se rechaza** con
   `LILA-ARCHIVE-DAMAGED` (`E-ARCHIVO-DANADO`), nunca se lee truncado: esa regla es de #845 (un
   recuento de entradas que dio la vuelta, un tamaño que miente, un directorio que no está donde dice

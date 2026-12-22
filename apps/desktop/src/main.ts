@@ -29,6 +29,7 @@ import { isTrustedSender, permiteVentanaHija } from './ipcGuards.js';
 import {
   CopySourceError,
   copySourceMessage,
+  diskErrorMessage,
   projectHash,
   readProjectKeeping,
   restoreSource,
@@ -41,7 +42,6 @@ import { parseMenuState } from './menuState.js';
 import { findBpmnArg, isBpmnPath, isLilaPath, openPathRequest, withLilaExtension } from './openPath.js';
 import {
   asProjectIOError,
-  NewerLilaError,
   diskState,
   isOwnSnapshot,
   isRecordableProject,
@@ -412,15 +412,9 @@ function strings(): Strings {
   return desktopStrings(desktopLocale);
 }
 
-/** A disk refusal as the renderer gets it; a damaged archive is said in the app's language (#951). */
+/** A disk refusal as the renderer gets it, said as `diskErrorMessage` says it. */
 function ioError(error: ProjectIOError): Error {
-  const message =
-    error instanceof NewerLilaError
-      ? strings().archivoMasNuevo(error.file, error.version)
-      : error.damagedEntry === undefined
-        ? error.message
-        : strings().archivoDanado(JSON.stringify(error.damagedEntry));
-  return new Error(`${error.code}: ${message}`);
+  return new Error(`${error.code}: ${diskErrorMessage(strings(), error)}`);
 }
 
 /** Re-resolves `desktopLocale` from the persisted preference and the system language. */

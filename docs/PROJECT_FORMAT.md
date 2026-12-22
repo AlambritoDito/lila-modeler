@@ -208,9 +208,11 @@ catalog/<type>/<id>.json       one file per catalog object
   «no model.bpmn». Opening changes no file. Saving *over* it is not as safe: in those builds «Save As» onto a
   version 3 `.lila` replaces it, like any file they cannot read, and 1.0.x also saves over the
   version 3 folder of the same project when it has one process (#1056).
-- **A newer version is never written over** (#1056). No write of this version replaces a `.lila`
-  whose manifest declares a version it cannot read (a number other than 1, 2 and 3): «Save As»,
-  «overwrite» and `create_project` / `lila project create --force` included. The refusal is
+- **Saving a project never writes over a newer version** (#1056). No save, creation or edit of a
+  project by this version replaces a `.lila` whose manifest declares a version it cannot read (a
+  number other than 1, 2 and 3): «Save As», «overwrite» and `create_project` /
+  `lila project create --force` included. A path you name for an export or a result file (`--out`,
+  `--json`, `saveTo`) is not checked, and the browser build's «Save as» does not check either. The refusal is
   `E-MANIFEST`, and nothing is written. It is decided by the manifest alone, so it holds even when
   this version would refuse something else in the archive first. A file whose manifest cannot be
   read (not a ZIP, truncated, damaged, 2 GiB or more) is treated as any unreadable file.

@@ -468,10 +468,23 @@ describe('a .lila of a version this build cannot read is never replaced (#1056)'
   };
   const notes = { 'notes.txt': strToU8('keep me') };
 
+  /** `bytes` with every `from` turned into `to`: the only way to two entries of the same name. */
+  const patchAll = (bytes: Uint8Array, from: string, to: string): Uint8Array =>
+    new Uint8Array(Buffer.from(Buffer.from(bytes).toString('latin1').replaceAll(from, to), 'latin1'));
+
   const newerArchives: readonly (readonly [string, Uint8Array])[] = [
     ['version 4', newer()],
     ['version 0', newer(0)],
     ['version 2.5', newer(2.5)],
+    ['the manifest after another entry', zip({ 'model.bpmn': strToU8(XML), 'lila-project.json': manifest(4) })],
+    [
+      'a second manifest after one this build reads',
+      patchAll(zip({ 'lila-project.json': manifest(1), 'lila-project.jsoN': manifest(4) }), '.jsoN', '.json'),
+    ],
+    [
+      'a large manifest that compresses about a thousand times',
+      zipSync({ 'lila-project.json': strToU8(`{"version":4${' '.repeat(8_000_000)}}`) }, { level: 9 }),
+    ],
     ['no model.bpmn', zip({ 'lila-project.json': manifest(4) })],
     ['an entry path this build refuses', newer(4, { '../out': strToU8('x') })],
     ['another entry with a wrong CRC-32', patch(newer(4, notes), 'keep me', 'KEEP me')],

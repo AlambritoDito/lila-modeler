@@ -169,6 +169,8 @@ export function readZipEntry(d: Uint8Array, name: string): Uint8Array[] {
       if (u32(d, local) !== 0x04034b50) return [];
       const from = dataStart(d, local);
       const data = d.subarray(from, from + packed);
+      // Deflate grows 1032 times at most: a larger declared size is a lie, not worth allocating.
+      if (method === 8 && size > data.length * 1032) return [];
       const content = method === 0 ? data : inflateSync(data, { out: new Uint8Array(size + 1) });
       return content.length === size && crc32(content) === crc ? [content] : [];
     } catch {

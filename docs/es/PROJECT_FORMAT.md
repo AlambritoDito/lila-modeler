@@ -214,10 +214,12 @@ catalog/<tipo>/<id>.json       un archivo por objeto de catálogo
   seguro: en esas versiones «Guardar como» sobre un `.lila` versión 3 lo sustituye, como cualquier
   archivo que no pueden leer, y la 1.0.x también guarda encima de la carpeta versión 3 del mismo
   proyecto si tiene un solo proceso (#1056).
-- **Nunca se escribe encima de una versión más nueva** (#1056). Ninguna escritura de esta versión
-  reemplaza un `.lila` cuyo manifiesto declara una versión que no sabe leer (un número distinto de
-  1, 2 y 3): ni «Guardar como», ni «sobrescribir», ni `create_project` / `lila project create
-  --force`. El rechazo es `E-MANIFEST` y no se escribe nada. Lo decide solo el manifiesto, así que
+- **Guardar un proyecto nunca escribe encima de una versión más nueva** (#1056). Ningún guardado,
+  creación ni edición de un proyecto con esta versión reemplaza un `.lila` cuyo manifiesto declara
+  una versión que no sabe leer (un número distinto de 1, 2 y 3): ni «Guardar como», ni
+  «sobrescribir», ni `create_project` / `lila project create --force`. Una ruta que tú indicas para
+  una exportación o un archivo de resultados (`--out`, `--json`, `saveTo`) no se comprueba, y el
+  «Guardar como» de la versión del navegador tampoco comprueba. El rechazo es `E-MANIFEST` y no se escribe nada. Lo decide solo el manifiesto, así que
   se cumple aunque esta versión rechace antes otra cosa del archivo. Un archivo cuyo manifiesto no
   se puede leer (no es un ZIP, truncado, dañado, de 2 GiB o más) se trata como cualquier archivo
   ilegible.
