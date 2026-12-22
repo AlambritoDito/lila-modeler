@@ -30,6 +30,7 @@ import { readWorkbook } from '../src/xlsx-read.js';
 import { hotelDocument } from './project/fixtures/catalog-hotel.js';
 import { hotelTables, KEY_ENCODER } from './project/fixtures/hotel-tables.js';
 import { KEPT, keptSix } from './project/fixtures/kept-six.js';
+import { GUEST_SATISFACTION, KPI_MISSING, kpiHotelLila } from './project/fixtures/kpi-hotel.js';
 import { encodeLila as encodeLilaV1 } from './project/fixtures/lila-v1.js';
 
 const HOTEL_SHA = '97fb9402177ad48e478dbc4cf3c00dec52111f73f3299042a29206c4d6be9f60';
@@ -119,8 +120,8 @@ describe('lila catalog export', () => {
     writeFileSync(join(scratch, 'taken.xlsx'), 'mine');
     symlinkSync(file, join(scratch, 'link.xlsx'));
     const cases: [string[], string][] = [
-      [['--out', join(scratch, 'role.csv')], 'lila catalog export: a CSV catalog sheet is one table: give its type. missing --type role|unit|system|document|position|person|risk-scale|risk|control.'],
-      [['--out', join(scratch, 'x.xlsx'), '--type', 'kpi'], '"kpi" is not a catalog type'],
+      [['--out', join(scratch, 'role.csv')], 'lila catalog export: a CSV catalog sheet is one table: give its type. missing --type role|unit|system|document|position|person|risk-scale|risk|control|kpi.'],
+      [['--out', join(scratch, 'x.xlsx'), '--type', 'goal'], '"goal" is not a catalog type'],
       [['--out', join(scratch, 'x.xlsx'), '--type', 'constructor'], '"constructor" is not a catalog type'],
       [['--out', join(scratch, 'x.xlsx'), '--type', '__proto__'], '"__proto__" is not a catalog type'],
       [['--out', join(scratch, 'taken.xlsx')], 'already exists; nothing was written'],
@@ -134,7 +135,7 @@ describe('lila catalog export', () => {
       expect(err).toContain(message);
     }
     const es = await lila('catalog', 'export', file, '--out', join(scratch, 'role.csv'), '--locale', 'es');
-    expect(es.err).toBe('lila catalog export: una hoja de catálogo CSV es una sola tabla: indica su tipo. falta --type role|unit|system|document|position|person|risk-scale|risk|control.');
+    expect(es.err).toBe('lila catalog export: una hoja de catálogo CSV es una sola tabla: indica su tipo. falta --type role|unit|system|document|position|person|risk-scale|risk|control|kpi.');
     expect(readFileSync(join(scratch, 'taken.xlsx'), 'utf8')).toBe('mine');
     expect(identity(file)).toEqual(before);
     mkdirSync(join(scratch, 'folder'));
@@ -337,7 +338,7 @@ describe('lila catalog import', () => {
       [[join(scratch, 'notes.txt')], 'give an .xlsx or a .csv file.'],
       [[big, '--type', 'role'], `${big} is too large to import.`],
       [[join(scratch, 'bad.xlsx')], 'cannot be read as a spreadsheet'],
-      [[join(scratch, 'role.csv')], 'lila catalog import: a CSV catalog sheet is one table: give its type. missing --type role|unit|system|document|position|person|risk-scale|risk|control.'],
+      [[join(scratch, 'role.csv')], 'lila catalog import: a CSV catalog sheet is one table: give its type. missing --type role|unit|system|document|position|person|risk-scale|risk|control|kpi.'],
       [[join(scratch, 'role.csv'), '--type', 'constructor'], '"constructor" is not a catalog type'],
       [[join(scratch, 'role.csv'), '--type', '__proto__'], '"__proto__" is not a catalog type'],
       [[], 'expected <project.lila> <sheet.xlsx|sheet.csv>.'],
@@ -383,4 +384,39 @@ test('every report entry names its type: a lossy cell and a too-long row', async
   const csv = await lila('catalog', 'export', file, '--out', join(scratch, 'unit.csv'), '--type', 'unit');
   expect(csv.out.split('\n').slice(2)).toEqual([`warning row left out: unit/${FINANCE} description has 32768 characters, over 32,767`]);
   expect(readFileSync(join(scratch, 'unit.csv'), 'utf8')).toBe(catalogTableCsv(catalogTable(decodeLila(new Uint8Array(readFileSync(file))), 'unit')).text);
+});
+
+test('lila catalog on a KPI (#958): create, set and clear every field, adopt, delete; the risk of the same id stays', async () => {
+  const file = join(scratch, 'kpi.lila');
+  writeFileSync(file, await kpiHotelLila());
+  const entry = (path: string): string => strFromU8(unzipSync(readFileSync(file))[path]!);
+  const risk = entry('catalog/risk/constructor.json');
+  const stored = (): Record<string, unknown> => JSON.parse(entry('catalog/kpi/constructor.json')) as Record<string, unknown>;
+  const set = ['--unit', 'h', '--target=-1.5', '--tolerance', '0', '--direction', 'target', '--frequency', 'daily',
+    '--source', 'simulated', '--metric', 'process.completed', '--scenario', 'as-is.scenario.json'];
+  const owner = (JSON.parse(entry('catalog/kpi/kpi-h1ch3ck1nm1n.json')) as { ownerRef: string }).ownerRef;
+  const update = (revision: number, ...args: string[]) =>
+    lila('catalog', 'update', file, GUEST_SATISFACTION, '--type', 'kpi', '--base-revision', String(revision), ...args);
+
+  expect((await update(1, '--owner-ref', owner, ...set)).code).toBe(0);
+  expect(stored()).toMatchObject({ ownerRef: owner, unit: 'h', target: -1.5, tolerance: 0, direction: 'target', frequency: 'daily', source: 'simulated', metric: 'process.completed', scenario: 'as-is.scenario.json', revision: 2 });
+  const settled = identity(file);
+  expect((await update(2, '--owner-ref', owner, ...set)).code).toBe(0);
+  expect(identity(file)).toEqual(settled);
+
+  for (const bad of [['--tolerance=-1'], ['--target', 'four'], ['--metric', 'process.sigma'], ['--scenario', 'a/b.scenario.json'], ['--owner-ref', KPI_MISSING]]) {
+    expect((await update(2, ...bad)).code, bad.join(' ')).toBe(1);
+  }
+  expect(identity(file)).toEqual(settled);
+
+  const clear = ['owner-ref', 'unit', 'target', 'tolerance', 'direction', 'frequency', 'source', 'metric', 'scenario'].flatMap((o) => [`--${o}`, '']);
+  expect((await update(2, ...clear)).code).toBe(0);
+  expect(Object.keys(stored())).toEqual(['type', 'id', 'name', 'revision']);
+
+  expect((await lila('catalog', 'delete', file, GUEST_SATISFACTION, '--type', 'kpi')).code).toBe(0);
+  expect(unzipSync(readFileSync(file))['catalog/kpi/constructor.json']).toBeUndefined();
+  expect((await lila('catalog', 'adopt', file, KPI_MISSING, '--type', 'kpi', '--name', 'Adopted')).code).toBe(0);
+  expect(JSON.parse(entry(`catalog/kpi/${KPI_MISSING}.json`))).toEqual({ type: 'kpi', id: KPI_MISSING, name: 'Adopted', revision: 1 });
+  expect((await lila('catalog', 'create', file, '--type', 'kpi', '--name', 'New', '--target', '95', '--unit', '%')).code).toBe(0);
+  expect(entry('catalog/risk/constructor.json')).toBe(risk);
 });

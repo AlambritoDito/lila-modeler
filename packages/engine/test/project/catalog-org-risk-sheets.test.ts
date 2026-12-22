@@ -97,6 +97,7 @@ describe('the sheets', () => {
       'risk-scale': 'likelihoodLevels impactLevels bands',
       risk: 'ownerRef ownerRef.name controlRefs controlRefs.name scaleRef scaleRef.name inherentLikelihood inherentImpact residualLikelihood residualImpact assessedOn',
       control: 'ownerRef ownerRef.name kind method frequency key evidenceRefs evidenceRefs.name',
+      kpi: 'ownerRef ownerRef.name unit target tolerance direction frequency source metric scenario',
     });
     for (const sheet of sheets) {
       expect(sheet.rows[0]!.slice(0, 4)).toEqual(['id', 'name', 'description', 'revision']);
