@@ -3,13 +3,18 @@
  * can set (#786): one row per field of `SETTABLE` (`catalog-ops.ts`, which says what each type
  * takes), with the kind its CLI option and MCP member are built from. A new field is a row here.
  */
+import { CONTROL_TOKENS } from '../project/catalog.js';
 import { SETTABLE } from '../project/catalog-ops.js';
 
 export interface CatalogFieldSpec {
   readonly field: string;
-  /** `ref`, `url`: one text. `ids`: a list of ids, replaced whole. `boolean`. `pool-links`: `{ process, pool }` pairs. */
-  readonly kind: 'ref' | 'url' | 'ids' | 'boolean' | 'pool-links';
-  /** The CLI option; an `ids` or `pool-links` field also has `--clear-<option>s`, a boolean `--no-<option>`. */
+  /**
+   * `ref`, `url`: one text. `token`: one of `tokens`. `boolean`. The others are lists, replaced
+   * whole: `ids`, `labels` (texts), `bands` (`{ from, name }`), `pool-links` (`{ process, pool }`).
+   */
+  readonly kind: 'ref' | 'url' | 'token' | 'boolean' | 'ids' | 'labels' | 'bands' | 'pool-links';
+  readonly tokens?: readonly [string, ...string[]];
+  /** The CLI option; a list field also has `--clear-<option>s`, a boolean `--no-<option>`. */
   readonly option: string;
   /** What the field holds, for the MCP member's description. */
   readonly about: string;
@@ -24,7 +29,38 @@ export const CATALOG_FIELDS: readonly CatalogFieldSpec[] = [
   { field: 'head', kind: 'boolean', option: 'head', about: 'true when it heads its unit; false removes it.' },
   { field: 'positionRefs', kind: 'ids', option: 'position-ref', about: 'the ids of the positions held, in order; replaces the list.' },
   { field: 'poolLinks', kind: 'pool-links', option: 'pool-link', about: 'the scenario resource pools it stands for; replaces the list.' },
+  { field: 'controlRefs', kind: 'ids', option: 'control-ref', about: 'the ids of the controls that treat it, in order; replaces the list.' },
+  { field: 'kind', kind: 'token', option: 'kind', tokens: CONTROL_TOKENS.kind, about: 'whether it prevents, detects or corrects.' },
+  { field: 'method', kind: 'token', option: 'method', tokens: CONTROL_TOKENS.method, about: 'how it is performed.' },
+  { field: 'frequency', kind: 'token', option: 'frequency', tokens: CONTROL_TOKENS.frequency, about: 'how often it is performed.' },
+  { field: 'key', kind: 'boolean', option: 'key', about: 'true for a key control; false removes it.' },
+  { field: 'evidenceRefs', kind: 'ids', option: 'evidence-ref', about: 'the ids of the documents that evidence it, in order; replaces the list.' },
+  {
+    field: 'likelihoodLevels',
+    kind: 'labels',
+    option: 'likelihood-level',
+    about: 'the likelihood labels, lowest first, 2 to 10, none empty; level 1 is the first. Required; replaces the list.',
+  },
+  {
+    field: 'impactLevels',
+    kind: 'labels',
+    option: 'impact-level',
+    about: 'the impact labels, lowest first, 2 to 10, none empty; level 1 is the first. Required; replaces the list.',
+  },
+  {
+    field: 'bands',
+    kind: 'bands',
+    option: 'band',
+    about:
+      'named score ranges, a score being likelihood × impact: `from` is the lowest score of the band, the first 1, ascending, ' +
+      'at most likelihood levels × impact levels; replaces the list.',
+  },
 ];
+
+/** `true` for the kinds that hold a list: repeatable options with a `--clear-<option>s`. */
+export function isListKind(kind: CatalogFieldSpec['kind']): boolean {
+  return kind === 'ids' || kind === 'labels' || kind === 'bands' || kind === 'pool-links';
+}
 
 /** The types that take `field`. */
 export function catalogTypesWithField(field: string): string[] {

@@ -10,6 +10,7 @@ export { ARCHIVE_BYTES, ARCHIVE_ENTRIES, archiveSize, checkLimits, decodeLila, d
 export type { DecodedLila, LilaPreserved, ProcessManifest, RepositoryManifest } from './lila.js';
 export {
   CATALOG_TYPES,
+  CONTROL_TOKENS,
   canonicalCatalogObject,
   catalogObjectPath,
   catalogFieldProblems,

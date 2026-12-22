@@ -493,7 +493,7 @@ y con las mismas reglas. Todos los subcomandos reciben el `.lila` como primer ar
   `{ file, formatVersion, objects }`.
 - `lila catalog show <proyecto.lila> <id>` imprime un objeto entero, con su revisión (pásala como
   `--base-revision` a `update`). `--json` imprime lo de `get_catalog_object`, `{ file, object }`.
-- `lila catalog create <proyecto.lila> --type role|unit|system|document|position|person --name <nombre>` crea un
+- `lila catalog create <proyecto.lila> --type role|unit|system|document|position|person|risk-scale|risk|control --name <nombre>` crea un
   objeto con un id generado (`<tipo>-` y 12 caracteres) y revisión 1. `--description texto`,
   `--attribute nombre=valor` (repetible, en orden), `--unit-ref id` (un rol o un puesto),
   `--parent-ref id` (una unidad), `--owner-ref id` y `--url url` (un sistema o un documento),
@@ -501,15 +501,34 @@ y con las mismas reglas. Todos los subcomandos reciben el `.lila` como primer ar
   `--position-ref id` (una persona; repetible, en orden) y `--pool-link proceso=pool` (un rol;
   repetible; el pool es todo lo que sigue al primer `=`) fijan sus campos. Una persona (`person`)
   es un dato personal que viaja con cada copia del archivo.
+  Para un riesgo (`risk`): `--owner-ref` y `--control-ref id` (repetible, en orden). Para un control:
+  `--owner-ref`, `--kind preventive|detective|corrective`, `--method manual|semi-automated|automated`,
+  `--frequency continuous|per-event|daily|weekly|monthly|quarterly|yearly|ad-hoc`, `--key`/`--no-key`
+  (un control clave) y `--evidence-ref id` (un documento; repetible, en orden). Para una escala de
+  riesgo (`risk-scale`): `--likelihood-level etiqueta` e `--impact-level etiqueta` (repetibles, de
+  menor a mayor, de 2 a 10 de cada una, las dos obligatorias) y `--band desde=nombre` (repetible;
+  `desde` es la puntuación mínima de la banda, probabilidad por impacto, la primera `1`, en orden
+  ascendente; el nombre es todo lo que sigue al primer `=`). La evaluación de un riesgo no se fija
+  aquí: ver `assess`.
 - `lila catalog update <proyecto.lila> <id> --base-revision n` lo renombra (`--name`) o cambia los
   campos que se den, con las opciones de `create`. Una opción que no se da deja su campo como está;
   `""` quita un campo opcional (el `null` del MCP; en `create`, `""` se guarda tal cual, como lo
   guarda el MCP); `--attribute` reemplaza la lista entera y `--clear-attributes` la quita. Igual `--role-ref`,
   `--position-ref` y `--pool-link` con sus listas, que quitan `--clear-role-refs`,
-  `--clear-position-refs` y `--clear-pool-links`; `--no-head` quita `head`. Una revisión distinta de la del objeto sale con `1` y
+  `--clear-position-refs` y `--clear-pool-links`; `--no-head` quita `head`. Lo mismo con
+  `--control-ref`/`--clear-control-refs`, `--evidence-ref`/`--clear-evidence-refs`, `--band`/`--clear-bands`
+  y `--no-key`; las dos listas de niveles de una escala son obligatorias, así que quitarlas se
+  rechaza. Una revisión distinta de la del objeto sale con `1` y
   `E-REVISION`: vuelve a leerlo.
   `create` y `update` rechazan (salen con `1`) una referencia que añaden a un id que no nombra
   ningún objeto del tipo esperado; los ids ya guardados no se vuelven a comprobar.
+- `lila catalog assess <proyecto.lila> <id del riesgo> --base-revision n` fija o quita la evaluación
+  de un riesgo (`assess_risk`): `--inherent P,I` y `--residual P,I` (primero probabilidad y luego
+  impacto, números de nivel de la escala, `1` el primero), `--clear-inherent`, `--clear-residual`,
+  `--assessed-on AAAA-MM-DD`, `--clear-assessed-on` y `--scale id`. Sin `--scale` se usa la escala
+  del riesgo, o si no, la única; un archivo sin ninguna recibe una 5 × 5 por defecto, con etiquetas
+  en el idioma de `--locale`, en la misma escritura. `--type risk` solo desambigua un id. Un nivel
+  por encima de los de la escala se rechaza. `--json` y `--dry-run` funcionan como en `create`.
 - `lila catalog delete <proyecto.lila> <id>` borra un objeto que nada usa. Uno en uso sale con `1`,
   `E-OBJETO-EN-USO` y la lista de sus usos, salvo con `--replace-with <id>` (otro objeto del mismo
   tipo se queda con cada referencia) o `--remove-references`. `--base-revision n` se comprueba si se
@@ -553,6 +572,21 @@ Simulacro: se crearía role/role-1do2zmmcwzfi en /…/examples/pedido.lila. No s
 role/role-1do2zmmcwzfi  "Cajero"  revisión 1
 aviso Este cambio guarda el archivo como repositorio versión 3 (añade un catálogo). Lila 1.0.0-beta.15 a 1.0.0-beta.28 y las versiones anteriores no pueden abrirlo; la actualización no se puede deshacer.
 ```
+
+```bash
+npx lila --lang es catalog create examples/pedido.lila --type control --name Conciliacion --kind detective --method manual --frequency daily --key --dry-run
+```
+Código de salida: `0`.
+
+En un repositorio con el riesgo `risk-h2n0sh0wd3p0`, se evalúa en su escala (en un archivo sin
+escala, esto crea además la escala por defecto):
+
+```text
+npx lila catalog assess hotel.lila risk-h2n0sh0wd3p0 --base-revision 1 --inherent 3,4 --assessed-on 2026-12-01
+```
+
+`show` imprime las listas de un riesgo, un control o una escala de riesgo con una entrada por línea,
+con el nombre de cada objeto referenciado, y cada banda como `Nombre ≥ desde`.
 
 ```bash
 npx lila catalog adopt examples/pedido.lila cajero --type role --dry-run --json
@@ -600,7 +634,7 @@ RM-03 § 10), y la tabla de elementos de los procesos — las tools MCP `export_
 - `lila catalog export <proyecto.lila> --out <archivo.xlsx|archivo.csv>` escribe el catálogo: un
   libro con una hoja por tipo (`role`, `unit`, `system`, `document`), o solo `--type t`; un `.csv`
   es un solo tipo, así que necesita `--type`. Imprime el archivo y el informe: `tipos desconocidos: 0`, o, cuando se dejan objetos fuera,
-  `tipos sin hoja` (puestos, personas y tipos que esta versión no conoce, no se exportan), `archivos excluidos` (archivos del
+  `tipos sin hoja` (puestos, personas, escalas de riesgo, riesgos, controles y tipos que esta versión no conoce, no se exportan), `archivos excluidos` (archivos del
   catálogo que no se pudieron leer: cuenta archivos), cada celda que perdió caracteres que un libro
   de Excel no admite (`celda con pérdida: <tipo>/<id> <columna>`) y cada fila omitida por una celda
   de más de 32.767 caracteres. Nunca escribe el `.lila`. Un archivo que ya existe no se reemplaza

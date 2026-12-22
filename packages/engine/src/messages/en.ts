@@ -86,17 +86,27 @@ const EN_USAGE = `Usage: lila validate <file.bpmn|project.lila> [--process slug]
                            --name name [--description text] [--attribute name=value ...]
                            [--unit-ref id] [--parent-ref id] [--owner-ref id] [--url url]
                            [--role-ref id ...] [--head|--no-head] [--position-ref id ...]
+                           [--control-ref id ...] [--evidence-ref id ...] [--kind kind] [--method method]
+                           [--frequency frequency] [--key|--no-key] [--likelihood-level label ...]
+                           [--impact-level label ...] [--band from=name ...]
                            [--pool-link process=pool ...] [--dry-run] [--json]
        lila catalog update <project.lila> <id> --base-revision n [--type type] [--name name]
                            [--description text] [--attribute name=value ...]
                            [--clear-attributes] [--unit-ref id] [--parent-ref id]
                            [--owner-ref id] [--url url] [--role-ref id ...|--clear-role-refs]
                            [--head|--no-head] [--position-ref id ...|--clear-position-refs]
+                           [--control-ref id ...|--clear-control-refs] [--evidence-ref id ...|--clear-evidence-refs]
+                           [--kind kind] [--method method] [--frequency frequency] [--key|--no-key]
+                           [--likelihood-level label ...] [--impact-level label ...]
+                           [--band from=name ...|--clear-bands]
                            [--pool-link process=pool ...|--clear-pool-links] [--dry-run] [--json]
        lila catalog delete <project.lila> <id> [--type type] [--base-revision n]
                            [--replace-with id|--remove-references] [--dry-run] [--json]
        lila catalog usages <project.lila> [<id>] [--type type] [--json]
        lila catalog adopt <project.lila> <ref> --type type [--name name] [--dry-run] [--json]
+       lila catalog assess <project.lila> <risk id> --base-revision n [--type risk] [--scale id]
+                           [--inherent L,I|--clear-inherent] [--residual L,I|--clear-residual]
+                           [--assessed-on YYYY-MM-DD|--clear-assessed-on] [--dry-run] [--json]
        lila catalog export <project.lila> --out file.xlsx|file.csv [--type type] [--force]
        lila catalog import <project.lila> <sheet.xlsx|sheet.csv> [--type type] [--create-with-ids]
                            [--dry-run] [--json]
@@ -130,7 +140,8 @@ Commands:
   project    show: lists the processes of a .lila, their scenarios and saved runs. Read only.
              create: makes a new .lila from a .bpmn and optional scenarios.
   catalog    list, show, create, update, delete, usages and adopt the roles, units, systems
-             and documents of a .lila's catalog (the MCP catalog tools). export: the catalog as
+             and documents of a .lila's catalog (the MCP catalog tools). assess: rates a risk
+             on a scale (assess_risk). export: the catalog as
              .xlsx (or one type as .csv). import: applies such a sheet (dry run with --dry-run).
              See docs/CLI.md.
   mcp        Starts the MCP server over stdio (for Claude Code / Desktop). See docs/MCP.md.

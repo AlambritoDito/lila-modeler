@@ -84,6 +84,7 @@ export type {
 } from './agent-tools.js';
 export {
   adoptLilaReference,
+  assessLilaRisk,
   createLilaCatalogObject,
   deleteLilaCatalogObject,
   lilaCatalogList,
@@ -92,7 +93,7 @@ export {
   updateLilaCatalogObject,
 } from './catalog.js';
 export type { LilaCatalogList, LilaCatalogTarget, LilaCatalogWrite, LilaObjectUsages } from './catalog.js';
-export { CATALOG_FIELDS, catalogTypesWithField } from './catalog-fields.js';
+export { CATALOG_FIELDS, catalogTypesWithField, isListKind } from './catalog-fields.js';
 export type { CatalogFieldSpec } from './catalog-fields.js';
 export { CATALOG_CODES, MAP_CODES } from './lilaFile.js';
 export { attributeDefinitionsOf, defineLilaAttribute, lilaAttributeList } from './attributes.js';

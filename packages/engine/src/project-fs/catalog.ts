@@ -14,6 +14,9 @@ import { AnnotationContentLossError } from '../bpmn/index.js';
 import { agentToolMessages, type Locale } from '../messages/index.js';
 import {
   adoptReference,
+  assessRisk,
+  DEFAULT_SCALE_LABELS,
+  type AssessRiskRequest,
   CATALOG_TYPES,
   isKnownCatalogType,
   CatalogError,
@@ -105,7 +108,8 @@ function localized(error: unknown, file: string, locale: Locale): unknown {
       message = T.catalogParentCycle(`unit/${p.id}`, `unit/${p.parentRef}`);
       break;
     case 'no-reference':
-      message = T.catalogNoReference(p.field, p.id, p.type);
+      message = // The risk type fields also say what the id is instead (#772); the older fields keep their words.
+      message = T.catalogNoReference(p.field, p.id, p.type, p.field === 'controlRefs' || p.field === 'evidenceRefs' ? p.found : undefined);
       break;
     case 'duplicate-reference':
       message = T.catalogDuplicateReference(p.field, p.id);
@@ -248,6 +252,22 @@ export async function updateLilaCatalogObject(
 ): Promise<LilaCatalogWrite> {
   const { file: _file, locale: _locale, dryRun: _dryRun, ...fields } = request;
   return writeOperation(request, async (document) => updateCatalogObject(document, fields));
+}
+
+/**
+ * `assess_risk` (RM-03 § 6.2): sets or clears the assessment of a risk through `assessRisk`; a
+ * default scale it creates is labelled in `locale`. `type` only disambiguates an id: nothing but
+ * `risk` can be assessed.
+ */
+export async function assessLilaRisk(
+  request: LilaCatalogTarget &
+    Omit<AssessRiskRequest, 'defaultScaleLabels'> & { readonly type?: string | undefined; readonly dryRun?: boolean | undefined },
+): Promise<LilaCatalogWrite> {
+  const { file: _file, locale, dryRun: _dryRun, type, ...assessment } = request;
+  return writeOperation(request, async (document) => {
+    if (type !== undefined && type !== 'risk') throw new CatalogError({ reason: 'unknown-type', type });
+    return assessRisk(document, { ...assessment, defaultScaleLabels: DEFAULT_SCALE_LABELS[locale ?? 'en'] });
+  });
 }
 
 /** `delete_catalog_object`: refused while in use unless `replaceWith` or `removeReferences` (RM-01 § 3.4). */
