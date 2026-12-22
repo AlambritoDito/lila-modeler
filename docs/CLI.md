@@ -481,7 +481,7 @@ same rules. Every subcommand takes the `.lila` as its first positional:
   with the file's format version. `--json` prints `list_catalog`'s `{ file, formatVersion, objects }`.
 - `lila catalog show <project.lila> <id>` prints one object whole, with its revision (pass it as
   `--base-revision` to `update`). `--json` prints `get_catalog_object`'s `{ file, object }`.
-- `lila catalog create <project.lila> --type role|unit|system|document|position|person --name <name>` creates an
+- `lila catalog create <project.lila> --type role|unit|system|document|position|person|risk-scale|risk|control --name <name>` creates an
   object with a generated id (`<type>-` and 12 characters) and revision 1. `--description text`,
   `--attribute name=value` (repeatable, in order), `--unit-ref id` (a role or a position),
   `--parent-ref id` (a unit), `--owner-ref id` and `--url url` (a system or a document),
@@ -489,14 +489,31 @@ same rules. Every subcommand takes the `.lila` as its first positional:
   `--position-ref id` (a person; repeatable, in order) and `--pool-link process=pool` (a role;
   repeatable; the pool is everything after the first `=`) set its fields. A `person` is personal
   data that travels with every copy of the file.
+  For a risk: `--owner-ref` and `--control-ref id` (repeatable, in order). For a control:
+  `--owner-ref`, `--kind preventive|detective|corrective`, `--method manual|semi-automated|automated`,
+  `--frequency continuous|per-event|daily|weekly|monthly|quarterly|yearly|ad-hoc`, `--key`/`--no-key`
+  (a key control) and `--evidence-ref id` (a document; repeatable, in order). For a risk scale:
+  `--likelihood-level label` and `--impact-level label` (repeatable, lowest first, 2 to 10 of
+  each, both required) and `--band from=name` (repeatable; `from` is the lowest score, likelihood
+  times impact, of the band, the first `1`, ascending; the name is everything after the first `=`).
+  The assessment of a risk is not set here: see `assess`.
 - `lila catalog update <project.lila> <id> --base-revision n` renames it (`--name`) or changes the
   fields given, with the options of `create`. An option left out keeps its field; `""` removes an
   optional field (MCP's `null`; in `create`, `""` is stored as given, as MCP stores it);
   `--attribute` replaces the whole list and `--clear-attributes` removes it. So do `--role-ref`,
   `--position-ref` and `--pool-link` with their lists, removed by `--clear-role-refs`,
-  `--clear-position-refs` and `--clear-pool-links`; `--no-head` removes `head`. A revision other than the object's exits `1` with `E-REVISION`: read it again.
+  `--clear-position-refs` and `--clear-pool-links`; `--no-head` removes `head`. Likewise
+  `--control-ref`/`--clear-control-refs`, `--evidence-ref`/`--clear-evidence-refs`, `--band`/`--clear-bands`
+  and `--no-key`; the two level lists of a scale are required, so clearing them is refused. A revision other than the object's exits `1` with `E-REVISION`: read it again.
   `create` and `update` refuse (exit `1`) a reference they add to an id that names no object of
   the expected type; ids already stored are not re-checked.
+- `lila catalog assess <project.lila> <risk id> --base-revision n` sets or clears the assessment of
+  a risk (`assess_risk`): `--inherent L,I` and `--residual L,I` (likelihood then impact, level
+  numbers of the scale, `1` the first), `--clear-inherent`, `--clear-residual`, `--assessed-on
+  YYYY-MM-DD`, `--clear-assessed-on` and `--scale id`. Without `--scale` the risk's own scale is
+  used, else the only one; a file with none gets a default 5 × 5, labelled in `--locale`, in the
+  same write. `--type risk` only disambiguates an id. A level above the scale's is refused.
+  `--json` and `--dry-run` work as in `create`.
 - `lila catalog delete <project.lila> <id>` deletes an object nothing uses. One in use exits `1`
   with `E-OBJETO-EN-USO` and the list of its uses, unless `--replace-with <id>` (another object of
   the same type takes over every reference) or `--remove-references`. `--base-revision n` is
@@ -538,6 +555,21 @@ Dry run: would create role/role-1do2zmmcwzfi in /…/examples/pedido.lila. Nothi
 role/role-1do2zmmcwzfi  "Cashier"  revision 1
 warning This change saves the file as repository version 3 (it adds a catalog). Lila 1.0.0-beta.15 to 1.0.0-beta.28 and older builds cannot open it; the upgrade cannot be undone.
 ```
+
+```bash
+npx lila catalog create examples/pedido.lila --type control --name Reconciliation --kind detective --method manual --frequency daily --key --dry-run
+```
+Exit code: `0`.
+
+On a repository with the risk `risk-h2n0sh0wd3p0`, rate it on its scale (in a file with no scale,
+this also creates the default one):
+
+```text
+npx lila catalog assess hotel.lila risk-h2n0sh0wd3p0 --base-revision 1 --inherent 3,4 --assessed-on 2026-12-01
+```
+
+`show` prints the lists of a risk, control or risk scale one entry per line, with the name of each
+referenced object, and each band as `Name ≥ from`.
 
 ```bash
 npx lila catalog adopt examples/pedido.lila cajero --type role --dry-run --json
@@ -585,7 +617,7 @@ and the element table of the processes — the MCP tools `export_catalog_sheet` 
 - `lila catalog export <project.lila> --out <file.xlsx|file.csv>` writes the catalog: a workbook
   with one sheet per type (`role`, `unit`, `system`, `document`), or only `--type t`; a `.csv` is
   one type, so it needs `--type`. It prints the file and the report: `unknown types: 0`, or, when objects are left out,
-  `types without a sheet` (positions, persons and types this build does not know, not exported), `excluded files` (catalog files that could not be
+  `types without a sheet` (positions, persons, risk scales, risks, controls and types this build does not know, not exported), `excluded files` (catalog files that could not be
   read: a count of files), each cell that lost characters a workbook cannot hold (`lossy cell:
   <type>/<id> <column>`) and each row left out for a cell over 32,767 characters. It never writes
   the `.lila`. An existing file is not replaced without `--force`, and the `.lila` never is.

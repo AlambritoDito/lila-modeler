@@ -55,6 +55,7 @@ test('`lila mcp` sirve sus tools por stdio', async () => {
   expect(tools.map((tool) => tool.name).sort()).toEqual([
     'adopt_reference',
     'annotate_element',
+    'assess_risk',
     'compare_scenarios',
     'create_catalog_object',
     'create_process',

@@ -127,11 +127,13 @@ JSON Schema as resources, and the guide's flow as the prompt `interview-to-proce
   nothing. Returns `{ file, formatVersion, objects }`.
 - **`get_catalog_object({ project, id, type?, locale? })`** reads one catalog object, writing
   nothing. Returns `{ file, object }`.
-- **`create_catalog_object({ project, type, name, description?, attributes?, unitRef?, parentRef?, ownerRef?, url?, roleRefs?, head?, positionRefs?, poolLinks?, dryRun?, locale? })`**
-  creates a role, unit, system, document, position or person. Returns `{ file, dryRun, changed, written, object,
+- **`create_catalog_object({ project, type, name, description?, attributes?, unitRef?, parentRef?, ownerRef?, url?, roleRefs?, head?, positionRefs?, poolLinks?, controlRefs?, kind?, method?, frequency?, key?, evidenceRefs?, likelihoodLevels?, impactLevels?, bands?, dryRun?, locale? })`**
+  creates a role, unit, system, document, position, person, risk scale, risk or control. Returns `{ file, dryRun, changed, written, object,
   created, updated, deleted, processes, wouldUpgrade, note? }`.
-- **`update_catalog_object({ project, id, type?, baseRevision, name?, description?, attributes?, unitRef?, parentRef?, ownerRef?, url?, roleRefs?, head?, positionRefs?, poolLinks?, dryRun?, locale? })`**
+- **`update_catalog_object({ project, id, type?, baseRevision, name?, description?, attributes?, unitRef?, parentRef?, ownerRef?, url?, roleRefs?, head?, positionRefs?, poolLinks?, controlRefs?, kind?, method?, frequency?, key?, evidenceRefs?, likelihoodLevels?, impactLevels?, bands?, dryRun?, locale? })`**
   renames an object or changes its fields. Returns what `create_catalog_object` returns.
+- **`assess_risk({ project, id, baseRevision, scaleRef?, inherent?, residual?, assessedOn?, dryRun?, locale? })`**
+  sets or clears the assessment of a risk. Returns what `create_catalog_object` returns.
 - **`delete_catalog_object({ project, id, type?, baseRevision?, replaceWith?, removeReferences?, dryRun?, locale? })`**
   deletes an object; one in use only with `replaceWith` or `removeReferences`. Returns what
   `create_catalog_object` returns.
@@ -152,7 +154,7 @@ The three export tools are described in [App-free exports](#app-free-exports); t
 them in [Modelling tools for agents](#modelling-tools-for-agents); `get_project` and
 `get_scenario` in [Reading a project](#reading-a-project); `get_process_bpmn` and
 `put_process_bpmn` in [Raw BPMN of a process](#raw-bpmn-of-a-process); the four after them in
-[Renaming and deleting](#renaming-and-deleting); the last nine in [The catalog](#the-catalog).
+[Renaming and deleting](#renaming-and-deleting); the last ten in [The catalog](#the-catalog).
 
 Every tool that takes a model also takes a `.lila` project; see [A `.lila` as input](#a-lila-as-input).
 
@@ -382,19 +384,23 @@ the file was saved; `summary` says what happened in one line.
 ## The catalog
 
 The catalog of a repository (`docs/REPOSITORY_CONTRACT.md`, #672) holds the roles, units, systems
-and documents its models refer to. Models never hold a name, only an object's id:
+and documents its models refer to, and positions, persons, risk scales, risks and controls
+([`docs/CATALOG_TYPES.md`](CATALOG_TYPES.md)). Models never hold a name, only an object's id:
 `annotate_element` writes it in `responsibilities[].roleRef` or in `refs`, and it keeps writing ids
-exactly as given, without checking them against the catalog. These seven tools manage the objects:
+exactly as given, without checking them against the catalog. These eight tools manage the objects:
 
 - **`list_catalog`** and **`get_catalog_object`** read objects whole: `type`, `id`, `name`,
   `revision`, and the fields they have (`description`, `attributes`, and `unitRef` and `poolLinks`
   for a role, `parentRef` for a unit, `ownerRef` and `url` for a system or a document, `unitRef`,
-  `roleRefs` and `head` for a position, `positionRefs` for a person). A `person` is personal data
-  that travels with every copy of the file. Objects of types this
-  build does not know (a `risk` written by a newer build) are listed too, and are read-only.
+  `roleRefs` and `head` for a position, `positionRefs` for a person, `likelihoodLevels`,
+  `impactLevels` and `bands` for a risk scale, `ownerRef`, `controlRefs` and the assessment for a
+  risk, `ownerRef`, `kind`, `method`, `frequency`, `key` and `evidenceRefs` for a control). A
+  `person` is personal data that travels with every copy of the file. Objects of types this
+  build does not know (written by a newer build) are listed too, and are read-only.
 - The catalog tools take only the members listed above: any other one is an error that names it,
-  and nothing is written. A list (`roleRefs`, `positionRefs`, `poolLinks`) is replaced whole;
-  `null`, or `[]`, removes it.
+  and nothing is written. A list (`roleRefs`, `positionRefs`, `poolLinks`, `controlRefs`,
+  `evidenceRefs`, `bands`) is replaced whole; `null`, or `[]`, removes it. The two level lists of a
+  risk scale are required.
 - **`create_catalog_object`** gives the object a generated id, `<type>-` and 12 random characters,
   and revision 1. Names are not unique and never a key; refer to the object by its id.
 - **`update_catalog_object`** takes `baseRevision`, the revision you read. If the object changed
@@ -402,14 +408,20 @@ exactly as given, without checking them against the catalog. These seven tools m
   `null` removes an optional one, and the revision goes up by one. A rename writes only the object's
   file (`catalog/<type>/<id>.json`): no model changes, because models hold the id. An update that
   changes nothing writes nothing.
-  A create or update that adds a reference (`unitRef`, `parentRef`, `ownerRef`, `roleRefs`, `positionRefs`) to an id that names
+  A create or update that adds a reference (`unitRef`, `parentRef`, `ownerRef`, `roleRefs`, `positionRefs`, `controlRefs`, `evidenceRefs`) to an id that names
   no object of the expected type is refused and writes nothing (create the unit before what points
   at it); ids already stored are not re-checked.
+- **`assess_risk`** is the one way to set the assessment of a risk (`scaleRef`, `inherent`,
+  `residual`, `assessedOn`; `update_catalog_object` refuses these members). `inherent` and
+  `residual` are `{ likelihood, impact }`, level numbers of the scale from `1`; `null` removes the
+  pair, left out it stays, and nothing is derived from anything. Without `scaleRef` the risk's own
+  scale is used, else the only one; a file with no scale gets a default 5 × 5 in the same write,
+  labelled in `locale` and listed in `created`. A level above the scale's is refused.
 - **`delete_catalog_object`** refuses an object in use, in a model or in a reference field of
   another object, with `E-OBJETO-EN-USO` and the list of its uses. Say what
   happens to the references: `replaceWith` another object of the same type (every reference is
   rewritten to it) or `removeReferences: true`. There is no forced delete that leaves broken
-  references. References held by objects of types this build does not know (a `risk`'s fields)
+  references. References held by objects of types this build does not know
   are not seen, as RM-01 § 3.4 accepts. A replacement that would repeat a reference an element
   already has is written once, and an object never becomes its own parent or owner.
 - **`find_usages`** with `id` lists the uses of that object, each `{ process, slug, element,
@@ -448,7 +460,7 @@ person as a spreadsheet and take it back ([`docs/CATALOG_SHEETS.md`](CATALOG_SHE
   type, or only `type`; `format: "csv"` one `type`. The bytes are the engine's export, written
   through the rules of the other export tools: an existing file only with `overwrite: true`, the
   `.lila` itself never. `report` gives `unknownTypes` (objects of types without a sheet: positions,
-  persons and types this build does not know; not exported), `excluded` (catalog files that could not be read, a count of files), `lossy`
+  persons, risk scales, risks, controls and types this build does not know; not exported), `excluded` (catalog files that could not be read, a count of files), `lossy`
   cells (characters a workbook cannot hold were dropped) and `tooLong` cells (their rows are left
   out), each named `<type>/<id>`.
 - **`import_catalog_sheet`** reads the sheet (a `.csv` needs `type`; with an `.xlsx`, `type` reads
@@ -482,6 +494,10 @@ process, structured, from `get_process_outline`, `get_raci_matrix` and `find_usa
 
 ```json
 { "name": "update_catalog_object", "arguments": { "project": "hotel.lila", "id": "role-4k9w2m7q1z8c", "baseRevision": 1, "name": "Front desk agent" } }
+```
+
+```json
+{ "name": "assess_risk", "arguments": { "project": "hotel.lila", "id": "risk-h2n0sh0wd3p0", "baseRevision": 1, "inherent": { "likelihood": 3, "impact": 4 }, "assessedOn": "2026-12-01", "dryRun": true } }
 ```
 
 ```json
@@ -996,8 +1012,9 @@ answer with a summary unless `detail: "full"`).
 | `delete_scenario` | `lila scenario delete` | `dryRun` is `--dry-run`. |
 | `list_catalog` | `lila catalog list` | |
 | `get_catalog_object` | `lila catalog show` | |
-| `create_catalog_object` | `lila catalog create` | `unitRef`, `parentRef`, `ownerRef` are `--unit-ref`, `--parent-ref`, `--owner-ref`; `attributes` are `--attribute name=value`; `roleRefs`, `positionRefs`, `poolLinks` are a repeated `--role-ref`, `--position-ref`, `--pool-link process=pool`; `head` is `--head`/`--no-head`. |
-| `update_catalog_object` | `lila catalog update` | `baseRevision` is `--base-revision`; `null` is `""`, and `--clear-attributes`, `--clear-role-refs`, `--clear-position-refs`, `--clear-pool-links` for the lists. |
+| `create_catalog_object` | `lila catalog create` | `unitRef`, `parentRef`, `ownerRef` are `--unit-ref`, `--parent-ref`, `--owner-ref`; `attributes` are `--attribute name=value`; `roleRefs`, `positionRefs`, `poolLinks` are a repeated `--role-ref`, `--position-ref`, `--pool-link process=pool`; `head` is `--head`/`--no-head`; `controlRefs`, `evidenceRefs` are a repeated `--control-ref`, `--evidence-ref`; `key` is `--key`/`--no-key`; `likelihoodLevels`, `impactLevels`, `bands` are a repeated `--likelihood-level`, `--impact-level`, `--band from=name`. |
+| `update_catalog_object` | `lila catalog update` | `baseRevision` is `--base-revision`; `null` is `""`, and `--clear-attributes`, `--clear-role-refs`, `--clear-position-refs`, `--clear-pool-links`, `--clear-control-refs`, `--clear-evidence-refs`, `--clear-bands` for the lists. |
+| `assess_risk` | `lila catalog assess` | `scaleRef` is `--scale`; `inherent` and `residual` are `--inherent L,I` and `--residual L,I`, their `null` `--clear-inherent` and `--clear-residual`; `assessedOn` is `--assessed-on`. |
 | `delete_catalog_object` | `lila catalog delete` | `replaceWith` is `--replace-with`, `removeReferences` is `--remove-references`. |
 | `find_usages` | `lila catalog usages` | |
 | `adopt_reference` | `lila catalog adopt` | `ref` is a positional. |

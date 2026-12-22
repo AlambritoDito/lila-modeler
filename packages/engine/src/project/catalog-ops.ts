@@ -260,6 +260,7 @@ function applyFields(base: CatalogObject, fields: CatalogFields): CatalogObject 
   const listProblem = listWriteProblem(base, out as CatalogObject);
   if (listProblem !== null) fail(listProblem);
   writePoolLinks(base, out);
+  writeBands(base, out);
   const object = canonicalCatalogObject(out as CatalogObject);
   const problem = catalogObjectProblem(object) ?? catalogFieldProblems(object)[0] ?? null;
   if (problem !== null) fail({ reason: 'invalid', detail: problem });
@@ -284,6 +285,47 @@ function writePoolLinks(base: CatalogObject, out: Record<string, unknown>): void
   }
   const stored = new Map((Array.isArray(base.poolLinks) ? base.poolLinks.filter(isPoolLink) : []).map((l) => [poolLinkKey(l), l]));
   out['poolLinks'] = value.map((link) => stored.get(poolLinkKey(link)) ?? { process: link.process, pool: link.pool });
+}
+
+/**
+ * Leaves the bands being written as `{ name, from }`, a stored band keeping the members this build
+ * does not know (RM-03 § 2.5), as `writePoolLinks` does for its pairs. Each written band is at most
+ * one stored band and no stored band is two: first the one with its `name` and `from`; then, among
+ * those left, the one with its `name` when that name is on one band of each side; then the one with
+ * its `from`, which is distinct in any stored list that can be edited (`areBands`: strictly
+ * ascending, else the scale is read-only). A band that matches none is new. A value that is not a
+ * list of objects is left for the field rules.
+ */
+function writeBands(base: CatalogObject, out: Record<string, unknown>): void {
+  type Band = Record<string, unknown>;
+  const isBand = (band: unknown): band is Band => typeof band === 'object' && band !== null && !Array.isArray(band);
+  const value = out['bands'];
+  if (base.type !== 'risk-scale' || !Array.isArray(value) || !value.every(isBand)) return;
+  const free = new Set<Band>(Array.isArray(base.bands) ? base.bands.filter(isBand) : []);
+  const matched = new Map<Band, Band>();
+  /** Pairs the unmatched bands whose `key` is on exactly one of them on each side. */
+  const match = (key: (band: Band) => unknown): void => {
+    const only = (bands: Iterable<Band>): Map<unknown, Band | null> => {
+      const found = new Map<unknown, Band | null>();
+      for (const band of bands) found.set(key(band), found.has(key(band)) ? null : band);
+      return found;
+    };
+    const stored = only(free);
+    for (const [at, band] of only(value.filter((written) => !matched.has(written)))) {
+      const old = stored.get(at);
+      if (band === null || !old) continue;
+      matched.set(band, old);
+      free.delete(old);
+    }
+  };
+  match((band) => JSON.stringify([band['name'], band['from']]));
+  match((band) => band['name']);
+  match((band) => band['from']);
+  out['bands'] = value.map((band) => {
+    const stored = matched.get(band);
+    if (stored) return { ...stored, name: band['name'], from: band['from'] };
+    return Object.fromEntries(Object.entries(band).filter(([member]) => member === 'name' || member === 'from'));
+  });
 }
 
 /**
