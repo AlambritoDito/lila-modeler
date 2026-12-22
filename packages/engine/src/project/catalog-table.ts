@@ -10,7 +10,7 @@
  */
 import { toCsv } from '../csv.js';
 import { workbook, type CellValue } from '../xlsx.js';
-import { catalogObjectPath, type CatalogObject } from './catalog.js';
+import { catalogObjectPath, isCatalogId, type CatalogObject } from './catalog.js';
 import { CatalogError, listCatalog } from './catalog-ops.js';
 import type { ProjectDocument } from './types.js';
 import { REFERENCE_FIELDS } from './usage.js';
@@ -69,14 +69,14 @@ export const CATALOG_TABLE_COLUMNS: Readonly<Record<TableCatalogType, readonly T
   ],
 };
 
-/** The full column list of `type`: the envelope, the type columns, then `attributes`. */
-function columnsOf(type: TableCatalogType): readonly TableColumn[] {
+/** A full column list: the envelope, the type columns, then `attributes`. */
+function columnsOf(typeColumns: readonly TableColumn[]): readonly TableColumn[] {
   return [
     { key: 'id', field: 'id', kind: 'text' },
     { key: 'name', field: 'name', kind: 'text' },
     { key: 'description', field: 'description', kind: 'text' },
     { key: 'revision', field: 'revision', kind: 'revision' },
-    ...CATALOG_TABLE_COLUMNS[type],
+    ...typeColumns,
     { key: 'attributes', field: 'attributes', kind: 'json' },
   ];
 }
@@ -112,10 +112,10 @@ export interface CatalogTable extends CatalogTableInput {
 }
 
 /** The limit of a spreadsheet cell. */
-const MAX_CELL = 32_767;
+export const MAX_CELL = 32_767;
 
 /** The characters `escapeXml` (`xlsx.ts`, #744) drops: keep the two in step. */
-const DROPPED_BY_XML = /[\u0000-\u0008\u000B\u000C\u000E-\u001F￾￿\p{Cs}]/u;
+export const DROPPED_BY_XML = /[\u0000-\u0008\u000B\u000C\u000E-\u001F￾￿\p{Cs}]/u;
 
 /** A stored value as a cell: text and numbers as they are, anything else as compact JSON. */
 function plainCell(value: unknown): CellValue {
@@ -129,7 +129,7 @@ function fieldOf(object: CatalogObject, field: string): unknown {
 }
 
 /** The lossy and too-long cells of `rows`, and the rows to write: those without a too-long cell. */
-function inspect(input: CatalogTableInput, xlsx: boolean): { rows: (readonly CellValue[])[]; report: TableExportReport } {
+export function inspect(input: CatalogTableInput, xlsx: boolean): { rows: (readonly CellValue[])[]; report: TableExportReport } {
   const idAt = input.columns.indexOf('id');
   const rows: (readonly CellValue[])[] = [];
   const lossy: { id: string; column: string }[] = [];
@@ -153,7 +153,7 @@ function inspect(input: CatalogTableInput, xlsx: boolean): { rows: (readonly Cel
 }
 
 /** The objects a catalog export of `document` leaves out: types without a table and files excluded at read. */
-function leftOut(document: ProjectDocument): { unknownTypes: number; excluded: number } {
+export function leftOut(document: ProjectDocument): { unknownTypes: number; excluded: number } {
   const catalog = document.catalog ?? [];
   // A repeated id (RM-01 § 2.3) is reported under its own path but stays loaded: not excluded.
   const loaded = new Set(catalog.map(catalogObjectPath));
@@ -163,14 +163,24 @@ function leftOut(document: ProjectDocument): { unknownTypes: number; excluded: n
   };
 }
 
+/** A `; `-joined list of the names of `ids`, `[id]` for one that names nothing. */
+function namesOf(ids: readonly unknown[], name: (id: unknown) => string): string {
+  let text = '';
+  for (let at = 0; at < ids.length; at++) {
+    // `+=`, not `join`: a list of long names stays a rope, never a copy per row. Past 2^24
+    // characters the cell is over any limit already, so the rest is not appended.
+    if (text.length > 2 ** 24) break;
+    text += `${at === 0 ? '' : '; '}${name(ids[at])}`;
+  }
+  return text;
+}
+
 /**
- * The table of `type` (RM-03 § 10): the column keys and one row per object, in catalog order.
- * Every object is a row, a too-long one included (`report` says what an export would leave out).
- * Throws `CatalogError` `unknown-type` for a type without a table.
+ * The keys and rows of the objects of `type`, in catalog order, for the given type columns
+ * (RM-03 § 10 cells). `catalogTable` and the risk register workbook (#800) share it.
  */
-export function catalogTable(document: ProjectDocument, type: string): CatalogTable {
-  if (!isTableCatalogType(type)) throw new CatalogError({ reason: 'unknown-type', type });
-  const columns = columnsOf(type);
+export function tableOf(document: ProjectDocument, type: string, typeColumns: readonly TableColumn[]): { columns: string[]; rows: CellValue[][] } {
+  const columns = columnsOf(typeColumns);
   // By `<type>/<id>` in a Map: an id such as `constructor` is an id like any other (#762).
   const names = new Map((document.catalog ?? []).map((o) => [`${o.type}/${o.id}`, o.name]));
   const rows = listCatalog(document, { type }).map((object) =>
@@ -178,11 +188,17 @@ export function catalogTable(document: ProjectDocument, type: string): CatalogTa
       const value = fieldOf(object, column.field);
       switch (column.kind) {
         case 'companion': {
-          if (typeof value !== 'string') return null;
-          const target = REFERENCE_FIELDS[type]?.[column.field]?.type;
-          const name = target === undefined ? undefined : names.get(`${target}/${value}`);
-          return name ?? `[${value}]`;
+          const reference = REFERENCE_FIELDS[type]?.[column.field];
+          const name = (id: unknown): string => names.get(`${reference?.type}/${String(id)}`) ?? `[${String(id)}]`;
+          if (reference?.many === true) return Array.isArray(value) && value.length > 0 ? namesOf(value, name) : null;
+          return typeof value === 'string' ? name(value) : null;
         }
+        case 'idList':
+          if (!Array.isArray(value)) return plainCell(value);
+          if (value.length === 0) return null;
+          return value.every(isCatalogId) ? value.join('; ') : JSON.stringify(value);
+        case 'boolean':
+          return value === false ? null : plainCell(value);
         case 'attachmentName':
         case 'attachmentSize': {
           if (typeof value !== 'object' || value === null) return null;
@@ -193,7 +209,17 @@ export function catalogTable(document: ProjectDocument, type: string): CatalogTa
       }
     }),
   );
-  const keys = columns.map((column) => column.key);
+  return { columns: columns.map((column) => column.key), rows };
+}
+
+/**
+ * The table of `type` (RM-03 § 10): the column keys and one row per object, in catalog order.
+ * Every object is a row, a too-long one included (`report` says what an export would leave out).
+ * Throws `CatalogError` `unknown-type` for a type without a table.
+ */
+export function catalogTable(document: ProjectDocument, type: string): CatalogTable {
+  if (!isTableCatalogType(type)) throw new CatalogError({ reason: 'unknown-type', type });
+  const { columns: keys, rows } = tableOf(document, type, CATALOG_TABLE_COLUMNS[type]);
   return { type, columns: keys, rows, report: { ...leftOut(document), ...inspect({ type, columns: keys, rows }, true).report } };
 }
 
@@ -211,8 +237,9 @@ export function catalogTableWorkbook(tables: readonly CatalogTableInput[]): { by
   const tooLong: TableExportReport['tooLong'][number][] = [];
   const sheets = tables.map((table) => {
     const { rows, report } = inspect(table, true);
-    lossy.push(...report.lossy);
-    tooLong.push(...report.tooLong);
+    // Loops, not `push(...list)`: a list of this size overflows the call stack.
+    for (const entry of report.lossy) lossy.push(entry);
+    for (const entry of report.tooLong) tooLong.push(entry);
     return { name: table.type, headers: table.columns, rows };
   });
   return { bytes: workbook(sheets), report: { lossy, tooLong } };

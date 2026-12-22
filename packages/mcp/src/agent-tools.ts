@@ -34,6 +34,8 @@ import {
   renameLilaScenario,
   writeExportFile,
   adoptLilaReference,
+  CATALOG_FIELDS,
+  catalogTypesWithField,
   createLilaCatalogObject,
   deleteLilaCatalogObject,
   exportLilaCatalogSheet,
@@ -42,7 +44,9 @@ import {
   lilaCatalogObject,
   lilaUsages,
   updateLilaCatalogObject,
+  type CatalogFieldSpec,
 } from '@lila-modeler/engine/project-fs';
+import { CATALOG_TYPES } from '@lila-modeler/engine/project';
 import type { CallToolResult, McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 
@@ -555,32 +559,43 @@ export function registerAgentTools(
     'the result (a dry run too) says `wouldUpgrade: true` with a `note`, because Lila 1.0.0-beta.15 ' +
     'to beta.28 and older cannot open the upgraded file.';
   const catalogProjectSchema = z.string().describe('Path to the .lila, relative to the cwd of the server process.');
-  const typeSchema = z.string().describe('role, unit, system or document.');
+  const typeList = `${CATALOG_TYPES.slice(0, -1).join(', ')} or ${CATALOG_TYPES.at(-1)}`;
+  const typeSchema = z.string().describe(`${typeList}.`);
   const optionalTypeSchema = z
     .string()
     .optional()
     .describe('The object\'s type; needed only when objects of several types share the id.');
   const idSchema = z.string().describe('The object\'s id, e.g. "role-4k9w2m7q1z8c".');
   const attributesSchema = z
-    .array(z.object({ name: z.string(), value: z.string() }))
+    .array(z.strictObject({ name: z.string(), value: z.string() }))
     .describe('Free extended attributes, { name, value } text pairs, in order.');
-  const fieldsShape = {
-    description: z.string().describe('Plain text.'),
-    unitRef: z.string().describe('role: the id of its unit.'),
-    parentRef: z.string().describe('unit: the id of its parent unit.'),
-    ownerRef: z.string().describe('system, document: the id of the owning role.'),
-    url: z.string().describe('system, document: an http or https URL, shown as a link, never fetched.'),
+  const descriptionSchema = z.string().describe('Plain text.');
+  const valueSchemaOf = (kind: CatalogFieldSpec['kind']) => {
+    if (kind === 'ids') return z.array(z.string());
+    if (kind === 'boolean') return z.boolean();
+    if (kind === 'pool-links') return z.array(z.strictObject({ process: z.string(), pool: z.string() }));
+    return z.string();
   };
+  /** One member per row of the engine's field table; `removable` (an update) also takes null. */
+  const fieldMembers = (removable: boolean) =>
+    Object.fromEntries(
+      CATALOG_FIELDS.map(({ field, kind, about }) => {
+        const value = valueSchemaOf(kind).describe(`${catalogTypesWithField(field).join(', ')}: ${about}`);
+        return [field, removable ? value.nullable().optional() : value.optional()];
+      }),
+    );
+  const personalData = '`person` objects are personal data that travels with every copy of the file.';
 
   server.registerTool(
     'list_catalog',
     {
       title: 'List catalog',
       description:
-        'The catalog objects of a .lila (roles, units, systems, documents, and objects of types this ' +
-        'build only reads), by type then id, each whole: `type`, `id`, `name`, `revision`, and its ' +
-        'fields. `formatVersion` says whether the file is already a version 3 repository. Read-only.',
-      inputSchema: z.object({
+        'The catalog objects of a .lila (roles, units, systems, documents, positions, persons, and objects ' +
+        'of types this build only reads), by type then id, each whole: `type`, `id`, `name`, `revision`, and ' +
+        'its fields. `formatVersion` says whether the file is already a version 3 repository. Read-only. ' +
+        personalData,
+      inputSchema: z.strictObject({
         project: catalogProjectSchema,
         type: z.string().optional().describe('Only objects of this type.'),
         locale: localeSchema,
@@ -602,8 +617,8 @@ export function registerAgentTools(
       title: 'Get catalog object',
       description:
         'One catalog object of a .lila by id, whole, with its `revision`: pass that revision as ' +
-        '`baseRevision` to `update_catalog_object`. An unknown id is an error. Read-only.',
-      inputSchema: z.object({ project: catalogProjectSchema, id: idSchema, type: optionalTypeSchema, locale: localeSchema }),
+        '`baseRevision` to `update_catalog_object`. An unknown id is an error. Read-only. ' + personalData,
+      inputSchema: z.strictObject({ project: catalogProjectSchema, id: idSchema, type: optionalTypeSchema, locale: localeSchema }),
       annotations: { readOnlyHint: true },
     },
     async ({ project, id, type, locale }): Promise<CallToolResult> => {
@@ -620,21 +635,18 @@ export function registerAgentTools(
     {
       title: 'Create catalog object',
       description:
-        'Creates a catalog object (role, unit, system or document) in a .lila with a generated id ' +
+        `Creates a catalog object (${typeList}) in a .lila with a generated id ` +
         '(`<type>-` and 12 characters) and revision 1, and saves the project atomically. Names are ' +
         'not unique and never a key: refer to the object by the returned id (`annotate_element` ' +
         'writes it in `responsibilities[].roleRef` or `refs`). ' + upgradeText +
         ' Returns `{ file, dryRun, changed, written, object, created, updated, deleted, processes, wouldUpgrade, note? }`.',
-      inputSchema: z.object({
+      inputSchema: z.strictObject({
         project: catalogProjectSchema,
         type: typeSchema,
         name: z.string().describe('What people read. Not empty.'),
-        description: fieldsShape.description.optional(),
+        description: descriptionSchema.optional(),
         attributes: attributesSchema.optional(),
-        unitRef: fieldsShape.unitRef.optional(),
-        parentRef: fieldsShape.parentRef.optional(),
-        ownerRef: fieldsShape.ownerRef.optional(),
-        url: fieldsShape.url.optional(),
+        ...fieldMembers(false),
         dryRun: dryRunSchema,
         locale: localeSchema,
       }),
@@ -659,18 +671,15 @@ export function registerAgentTools(
         'the call fails with E-REVISION and writes nothing. A field left out stays; null removes an ' +
         'optional one. Its revision goes up by one; an update that changes nothing writes nothing. ' +
         'Objects of types this build does not know are read-only. Returns what `create_catalog_object` returns.',
-      inputSchema: z.object({
+      inputSchema: z.strictObject({
         project: catalogProjectSchema,
         id: idSchema,
         type: optionalTypeSchema,
         baseRevision: z.number().int().describe('The revision you read.'),
         name: z.string().optional().describe('The new name. Not empty.'),
-        description: fieldsShape.description.nullable().optional(),
+        description: descriptionSchema.nullable().optional(),
         attributes: attributesSchema.nullable().optional(),
-        unitRef: fieldsShape.unitRef.nullable().optional(),
-        parentRef: fieldsShape.parentRef.nullable().optional(),
-        ownerRef: fieldsShape.ownerRef.nullable().optional(),
-        url: fieldsShape.url.nullable().optional(),
+        ...fieldMembers(true),
         dryRun: dryRunSchema,
         locale: localeSchema,
       }),
@@ -690,14 +699,14 @@ export function registerAgentTools(
       title: 'Delete catalog object',
       description:
         'Deletes a catalog object of a .lila and saves the project atomically. An object in use (in ' +
-        'a model, or in another object\'s unitRef/parentRef/ownerRef) is refused with E-OBJETO-EN-USO, ' +
+        'a model, or in a reference field of another object) is refused with E-OBJETO-EN-USO, ' +
         'listing its uses, unless you say what happens to the references: `replaceWith` another ' +
         'object of the same type (every reference is rewritten to it) or `removeReferences: true`. ' +
         'Rewritten models get a new revision, so their saved runs become stale; `processes` lists ' +
         'them. There is no forced delete that leaves broken references (references held by objects ' +
         'of types this build does not know are not seen). Returns what ' +
         '`create_catalog_object` returns; `object` is the deleted one.',
-      inputSchema: z.object({
+      inputSchema: z.strictObject({
         project: catalogProjectSchema,
         id: idSchema,
         type: optionalTypeSchema,
@@ -733,7 +742,7 @@ export function registerAgentTools(
         '(by `<type>/<id>`), every `unresolved` reference, `poolLinks` (each role\'s links to scenario ' +
         'resource pools, with `resolved`), and `duplicateProcessIds` (BPMN process ' +
         'ids declared by more than one process). Derived from the models; read-only.',
-      inputSchema: z.object({
+      inputSchema: z.strictObject({
         project: catalogProjectSchema,
         id: z.string().optional().describe('An object id, or a reference value that matches no object.'),
         type: z.string().optional().describe('The type, when several types share the id or to narrow unresolved references.'),
@@ -763,7 +772,7 @@ export function registerAgentTools(
         'with that value, in every process, is rewritten to it (`processes` lists them). `name` ' +
         'defaults to the value. ' + upgradeText +
         ' Returns what `create_catalog_object` returns.',
-      inputSchema: z.object({
+      inputSchema: z.strictObject({
         project: catalogProjectSchema,
         type: typeSchema,
         ref: z.string().describe('The reference as it is written in the models.'),
@@ -791,9 +800,9 @@ export function registerAgentTools(
         'type, so it needs `type`. Hand it to a person to fill in, then `import_catalog_sheet`. ' +
         'Never overwrites an existing file unless `overwrite`, and never the .lila itself. Returns ' +
         '`{ file, project, format, types, report }`; `report` has `unknownTypes` (objects of types ' +
-        'this build does not know, not exported), `excluded` (catalog files that could not be read), ' +
+        'without a sheet, such as positions, persons or types this build does not know; not exported), `excluded` (catalog files that could not be read), ' +
         '`lossy` cells and `tooLong` cells (their rows are left out). Like `lila catalog export`.',
-      inputSchema: z.object({
+      inputSchema: z.strictObject({
         project: catalogProjectSchema,
         type: z.string().optional().describe('role, unit, system or document. Required for csv; for xlsx, only that sheet.'),
         format: z.enum(['xlsx', 'csv']).describe('xlsx: a workbook; csv: one type as a CSV table.'),
@@ -830,7 +839,7 @@ export function registerAgentTools(
         'creates a row whose id no object has with that id; without it such a row is refused ' +
         '(`unknown-id`). ' + upgradeText +
         ' Returns the plan with `{ file, sheet, format, dryRun, written, applied, created, updated, note? }`. Like `lila catalog import`.',
-      inputSchema: z.object({
+      inputSchema: z.strictObject({
         project: catalogProjectSchema,
         sheet: z.string().describe('Path to the .xlsx or .csv, relative to the cwd of the server process.'),
         type: z.string().optional().describe('role, unit, system or document. Required for a .csv; for an .xlsx, only that sheet is read.'),

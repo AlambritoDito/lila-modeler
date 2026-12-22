@@ -92,6 +92,9 @@ export interface OuterCodeMessages {
   /** A reference field of a catalog object; `object` is `<type>/<id>`, `found` another type that has the id (RM-03 § 8.2). */
   'W-REF-SIN-CATALOGO/objeto': (object: string, field: string, ref: string, expected: string, found: string | undefined) => string;
   'W-REF-DUPLICADA': (object: string, field: string, ref: string) => string;
+  'W-RIESGO-FUERA-DE-ESCALA': (object: string, pair: string, likelihood: number, impact: number, scale: string) => string;
+  'W-RIESGO-EVALUACION-INCOMPLETA': (object: string, pair: string, field: string, partner: string) => string;
+  'W-RIESGO-EVALUACION-INCOMPLETA/sin-escala': (object: string) => string;
   /** `role.poolLinks` (RM-03 § 8.2): a missing process, a missing resource, a malformed value. */
   'W-ENLACE-POOL/proceso': (object: string, pool: string, process: string) => string;
   'W-ENLACE-POOL/recurso': (object: string, process: string, pool: string) => string;

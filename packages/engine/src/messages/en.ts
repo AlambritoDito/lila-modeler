@@ -2,6 +2,7 @@
  * English message catalog of the engine outside `core/` (LILA-211). This is the default locale.
  */
 import { coreEn } from '../core/messages/en.js';
+import { CATALOG_TYPES } from '../project/catalog.js';
 import type { Catalog } from './types.js';
 
 /** zod type names in English, for `invalid_type`. */
@@ -81,13 +82,17 @@ const EN_USAGE = `Usage: lila validate <file.bpmn|project.lila> [--process slug]
                            [--force] [--allow-unsimulatable] [--json]
        lila catalog list <project.lila> [--type type] [--json]
        lila catalog show <project.lila> <id> [--type type] [--json]
-       lila catalog create <project.lila> --type role|unit|system|document --name name
-                           [--description text] [--attribute name=value ...] [--unit-ref id]
-                           [--parent-ref id] [--owner-ref id] [--url url] [--dry-run] [--json]
+       lila catalog create <project.lila> --type ${CATALOG_TYPES.join('|')}
+                           --name name [--description text] [--attribute name=value ...]
+                           [--unit-ref id] [--parent-ref id] [--owner-ref id] [--url url]
+                           [--role-ref id ...] [--head|--no-head] [--position-ref id ...]
+                           [--pool-link process=pool ...] [--dry-run] [--json]
        lila catalog update <project.lila> <id> --base-revision n [--type type] [--name name]
                            [--description text] [--attribute name=value ...]
                            [--clear-attributes] [--unit-ref id] [--parent-ref id]
-                           [--owner-ref id] [--url url] [--dry-run] [--json]
+                           [--owner-ref id] [--url url] [--role-ref id ...|--clear-role-refs]
+                           [--head|--no-head] [--position-ref id ...|--clear-position-refs]
+                           [--pool-link process=pool ...|--clear-pool-links] [--dry-run] [--json]
        lila catalog delete <project.lila> <id> [--type type] [--base-revision n]
                            [--replace-with id|--remove-references] [--dry-run] [--json]
        lila catalog usages <project.lila> [<id>] [--type type] [--json]
@@ -327,6 +332,11 @@ export const en: Catalog = {
     'W-REF-SIN-CATALOGO/objeto': (object, field, ref, expected, found) =>
       `${object}: the ${field} reference "${ref}" matches no ${expected} object in the catalog${found === undefined ? '' : ` (a ${found} has that id)`}; it is kept as it is.`,
     'W-REF-DUPLICADA': (object, field, ref) => `${object}: ${field} lists "${ref}" more than once; it counts once.`,
+    'W-RIESGO-FUERA-DE-ESCALA': (object, pair, likelihood, impact, scale) =>
+      `${object}: the ${pair} assessment (${likelihood}, ${impact}) is outside the scale ${scale}; it is kept as it is and not placed.`,
+    'W-RIESGO-EVALUACION-INCOMPLETA': (object, pair, field, partner) =>
+      `${object}: the ${pair} assessment has ${field} without ${partner}; it is kept as it is and not placed.`,
+    'W-RIESGO-EVALUACION-INCOMPLETA/sin-escala': (object) => `${object}: the assessment has values and no scaleRef; it is kept as it is and not placed.`,
     'W-ENLACE-POOL/proceso': (object, pool, process) =>
       `${object}: the resource pool link "${pool}" names process ${process}, which is not in the repository; it is kept as it is.`,
     'W-ENLACE-POOL/recurso': (object, process, pool) =>

@@ -493,14 +493,20 @@ y con las mismas reglas. Todos los subcomandos reciben el `.lila` como primer ar
   `{ file, formatVersion, objects }`.
 - `lila catalog show <proyecto.lila> <id>` imprime un objeto entero, con su revisión (pásala como
   `--base-revision` a `update`). `--json` imprime lo de `get_catalog_object`, `{ file, object }`.
-- `lila catalog create <proyecto.lila> --type role|unit|system|document --name <nombre>` crea un
+- `lila catalog create <proyecto.lila> --type role|unit|system|document|position|person --name <nombre>` crea un
   objeto con un id generado (`<tipo>-` y 12 caracteres) y revisión 1. `--description texto`,
-  `--attribute nombre=valor` (repetible, en orden), `--unit-ref id` (un rol), `--parent-ref id` (una
-  unidad), `--owner-ref id` y `--url url` (un sistema o un documento) fijan sus campos.
+  `--attribute nombre=valor` (repetible, en orden), `--unit-ref id` (un rol o un puesto),
+  `--parent-ref id` (una unidad), `--owner-ref id` y `--url url` (un sistema o un documento),
+  `--role-ref id` (un puesto; repetible, en orden), `--head`/`--no-head` (un puesto),
+  `--position-ref id` (una persona; repetible, en orden) y `--pool-link proceso=pool` (un rol;
+  repetible; el pool es todo lo que sigue al primer `=`) fijan sus campos. Una persona (`person`)
+  es un dato personal que viaja con cada copia del archivo.
 - `lila catalog update <proyecto.lila> <id> --base-revision n` lo renombra (`--name`) o cambia los
   campos que se den, con las opciones de `create`. Una opción que no se da deja su campo como está;
   `""` quita un campo opcional (el `null` del MCP; en `create`, `""` se guarda tal cual, como lo
-  guarda el MCP); `--attribute` reemplaza la lista entera y `--clear-attributes` la quita. Una revisión distinta de la del objeto sale con `1` y
+  guarda el MCP); `--attribute` reemplaza la lista entera y `--clear-attributes` la quita. Igual `--role-ref`,
+  `--position-ref` y `--pool-link` con sus listas, que quitan `--clear-role-refs`,
+  `--clear-position-refs` y `--clear-pool-links`; `--no-head` quita `head`. Una revisión distinta de la del objeto sale con `1` y
   `E-REVISION`: vuelve a leerlo.
   `create` y `update` rechazan (salen con `1`) una referencia que añaden a un id que no nombra
   ningún objeto del tipo esperado; los ids ya guardados no se vuelven a comprobar.
@@ -522,7 +528,7 @@ guarda el `.lila` de forma atómica y con su candado (ver
 [Un `.lila` como entrada](#un-lila-como-entrada-466)); un modelo reescrito recibe una revisión
 nueva, así que sus corridas guardadas quedan obsoletas. `--dry-run` lo comprueba todo y no escribe
 nada; una actualización que no cambia nada no escribe nada. Una escritura imprime lo que hizo, el
-objeto (no en un borrado), los demás objetos cuyo `unitRef`/`parentRef`/`ownerRef` cambió y una
+objeto (no en un borrado), los demás objetos cuyos campos de referencia cambió y una
 línea por cada modelo que reescribió; `--json` imprime el resultado de la tool,
 `{ file, dryRun, changed, written, object, created, updated, deleted, processes, wouldUpgrade, note? }`.
 `--locale en|es` es el `locale` de las tools, lo mismo que el `--lang` global.
@@ -593,8 +599,8 @@ RM-03 § 10), y la tabla de elementos de los procesos — las tools MCP `export_
 
 - `lila catalog export <proyecto.lila> --out <archivo.xlsx|archivo.csv>` escribe el catálogo: un
   libro con una hoja por tipo (`role`, `unit`, `system`, `document`), o solo `--type t`; un `.csv`
-  es un solo tipo, así que necesita `--type`. Imprime el archivo y el informe: `tipos desconocidos`
-  (objetos de tipos que esta versión no conoce, no se exportan), `archivos excluidos` (archivos del
+  es un solo tipo, así que necesita `--type`. Imprime el archivo y el informe: `tipos desconocidos: 0`, o, cuando se dejan objetos fuera,
+  `tipos sin hoja` (puestos, personas y tipos que esta versión no conoce, no se exportan), `archivos excluidos` (archivos del
   catálogo que no se pudieron leer: cuenta archivos), cada celda que perdió caracteres que un libro
   de Excel no admite (`celda con pérdida: <tipo>/<id> <columna>`) y cada fila omitida por una celda
   de más de 32.767 caracteres. Nunca escribe el `.lila`. Un archivo que ya existe no se reemplaza

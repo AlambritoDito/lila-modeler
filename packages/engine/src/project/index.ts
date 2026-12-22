@@ -68,8 +68,10 @@ export type { CatalogUse, ObjectUse, ProcessUse, ReferenceField, ReferenceTable,
 export { lintCatalog, objectWarnings } from './catalog-lint.js';
 export { hasMalformedPoolLinks, poolLinksOf, processResourcePools, rolePools, withoutPoolLinksTo } from './pool-links.js';
 export type { PoolLink, PoolLinkUse, PoolResource, RolePool, ScenarioPools } from './pool-links.js';
-export type { CatalogWarning, CatalogWarningCode, ObjectCatalogWarning, PoolLinkCatalogWarning, ProcessCatalogWarning } from './catalog-lint.js';
+export type { AssessmentCatalogWarning, CatalogWarning, CatalogWarningCode, ObjectCatalogWarning, PoolLinkCatalogWarning, ProcessCatalogWarning } from './catalog-lint.js';
 export {
+  assessRisk,
+  DEFAULT_SCALE_LABELS,
   adoptReference,
   CatalogError,
   catalogNames,
@@ -81,7 +83,7 @@ export {
   rewriteObjectFields,
   updateCatalogObject,
 } from './catalog-ops.js';
-export type { CatalogChange, CatalogErrorCode, CatalogFields, CatalogOperationResult, CatalogProblem } from './catalog-ops.js';
+export type { AssessRiskRequest, CatalogChange, CatalogErrorCode, CatalogFields, CatalogOperationResult, CatalogProblem, DefaultScaleLabels } from './catalog-ops.js';
 export { CATALOG_TABLE_COLUMNS, CATALOG_TABLE_TYPES, catalogCsv, catalogTable, catalogTableCsv, catalogTableWorkbook, catalogWorkbook, isTableCatalogType } from './catalog-table.js';
 export type { CatalogTable, CatalogTableInput, CatalogTableReport, TableColumn, TableColumnKind, TableCatalogType, TableExportReport } from './catalog-table.js';
 export { applyCatalogBatch, parseCatalogCell, planCatalogImport, readCatalogSheets } from './catalog-import.js';
@@ -112,3 +114,16 @@ export { callActivitiesOf, processTree } from './process-tree.js';
 export type { CallActivity, ProcessCall, ProcessTree, ProcessTreeNode, ProcessUsedIn, UnresolvedCall } from './process-tree.js';
 export { applyCatalogEdits, catalogColumns, formatCatalogCell, parseCatalogEdit } from './catalog-edits.js';
 export type { CatalogColumn, CatalogColumnToken, CatalogEdit, CatalogEditRefusal, CatalogEditsResult, ParsedCatalogEdit } from './catalog-edits.js';
+export { riskControlMatrixCsv, riskControlMatrixWorkbook, riskHeatmapCsv, riskHeatmapWorkbook, riskRegisterWorkbook } from './risk-exports.js';
+export { MATRIX_CELLS, processRegister, riskAssessment, riskControlMatrix, riskCoverage, riskHeatmap } from './risk-views.js';
+export type {
+  HeatmapCell,
+  ProcessRegister,
+  RiskAssessment,
+  RiskBasis,
+  RiskControlMatrix,
+  RiskCoverageProcess,
+  RiskHeatmap,
+  RiskHeatmapOptions,
+  RiskViewRef,
+} from './risk-views.js';

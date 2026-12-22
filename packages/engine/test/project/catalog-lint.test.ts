@@ -9,6 +9,7 @@ import { AnnotationContentLossError } from '../../src/bpmn/annotate.js';
 import {
   asVersion3,
   decodeLila,
+  decodeLilaArchive,
   encodeLila,
   lintCatalog,
   objectWarnings,
@@ -21,6 +22,7 @@ import {
 import { HOTEL_PROCESSES, hotelDocument, hotelModel } from './fixtures/catalog-hotel.js';
 import { AUDITOR, BILLING_CLERK, HOTEL_CATALOG, RECEPTIONIST as RECEPTIONIST_ID, SHIFT_SUPERVISOR, hotelRepository } from './fixtures/hotel.js';
 import { CTOR_KIT, FRONT_KIT, KIT_TABLE } from './fixtures/kit.js';
+import { DATA_LEAK, RISK_CATALOG, SCALE_5X5, riskHotelLila, riskHotelRepository } from './fixtures/risk-hotel.js';
 
 const RECEPTIONIST: CatalogObject = { type: 'role', id: 'role-7k2m9q4x1pzd', name: 'Receptionist', revision: 1, unitRef: 'unit-b3r8w1c6k0qe' };
 const FRONT_OFFICE: CatalogObject = { type: 'unit', id: 'unit-b3r8w1c6k0qe', name: 'Front office', revision: 1 };
@@ -196,5 +198,55 @@ describe('object warnings (#780)', () => {
 
   test('a version 2 project gets none', async () => {
     expect(await lintCatalog({ ...broken(), formatVersion: 2, catalog: undefined } as unknown as ProjectDocument)).toEqual([]);
+  });
+});
+
+describe('the assessment warnings of the Risk Hotel (#771)', () => {
+  const assessmentOf = async (catalog: readonly CatalogObject[], locale: 'en' | 'es' = 'en') =>
+    (await lintCatalog((await decodeLilaArchive(await riskHotelLila(catalog))).document, undefined, { locale })).filter((w) => w.code.startsWith('W-RIESGO'));
+
+  test('two warnings, in both languages', async () => {
+    expect((await assessmentOf(RISK_CATALOG)).map((w) => [w.code, w.message])).toEqual([
+      ['W-RIESGO-EVALUACION-INCOMPLETA', 'risk/constructor: the residual assessment has residualLikelihood without residualImpact; it is kept as it is and not placed.'],
+      ['W-RIESGO-FUERA-DE-ESCALA', `risk/risk-h3l0stk3yc4d: the inherent assessment (6, 2) is outside the scale ${SCALE_5X5}; it is kept as it is and not placed.`],
+    ]);
+    expect((await assessmentOf(RISK_CATALOG, 'es')).map((w) => w.message)).toEqual([
+      'risk/constructor: la evaluación residual tiene residualLikelihood sin residualImpact; se conserva tal cual y no se ubica.',
+      `risk/risk-h3l0stk3yc4d: la evaluación inherente (6, 2) está fuera de la escala ${SCALE_5X5}; se conserva tal cual y no se ubica.`,
+    ]);
+  });
+
+  test('the full order of the object warnings', async () => {
+    const all = await lintCatalog((await decodeLilaArchive(await riskHotelLila())).document);
+    const first = all.findIndex((w) => 'object' in w);
+    expect(all.slice(first).map((w) => ('object' in w ? [w.object, w.code, w.field] : []))).toEqual([
+      ['control/control-h2c4rdt0k3n0', 'W-REF-SIN-CATALOGO', 'evidenceRefs'],
+      ['risk/constructor', 'W-RIESGO-EVALUACION-INCOMPLETA', 'residualLikelihood'],
+      ['risk/risk-h1c4rdfr4ud0', 'W-REF-DUPLICADA', 'controlRefs'],
+      ['risk/risk-h3l0stk3yc4d', 'W-RIESGO-FUERA-DE-ESCALA', 'inherentLikelihood'],
+      ['risk/risk-h4gu3std4t4l', 'W-REF-SIN-CATALOGO', 'controlRefs'],
+      ['risk/risk-h4gu3std4t4l', 'W-REF-SIN-CATALOGO', 'scaleRef'],
+    ]);
+  });
+
+  test('one warning per cause; values without a scale; a scale without a grid; an id `constructor`', async () => {
+    const patched = (id: string, patch: Record<string, unknown>) => RISK_CATALOG.map((o) => (o.id === id ? ({ ...o, ...patch } as CatalogObject) : o));
+    const codesOf = async (catalog: readonly CatalogObject[]) =>
+      (await lintCatalog(await riskHotelRepository(catalog))).flatMap((w) => ('object' in w && w.object === `risk/${DATA_LEAK}` ? [w.code] : []));
+    expect(await codesOf(patched(DATA_LEAK, { inherentLikelihood: 9, inherentImpact: 9, residualImpact: 1 }))).toEqual(['W-REF-SIN-CATALOGO', 'W-REF-SIN-CATALOGO']);
+
+    const loose = patched(DATA_LEAK, { scaleRef: undefined, residualImpact: 1 });
+    expect((await assessmentOf(loose)).filter((w) => 'object' in w && w.object === `risk/${DATA_LEAK}`).map((w) => w.message)).toEqual([
+      `risk/${DATA_LEAK}: the assessment has values and no scaleRef; it is kept as it is and not placed.`,
+      `risk/${DATA_LEAK}: the residual assessment has residualImpact without residualLikelihood; it is kept as it is and not placed.`,
+    ]);
+
+    const gridless = patched(SCALE_5X5, { likelihoodLevels: ['Only'] });
+    expect((await assessmentOf(gridless)).map((w) => w.code)).toEqual(['W-RIESGO-EVALUACION-INCOMPLETA']);
+
+    const renamed = RISK_CATALOG.map((o) =>
+      o.id === SCALE_5X5 ? { ...o, id: 'constructor' } : o.scaleRef === SCALE_5X5 ? ({ ...o, scaleRef: 'constructor' } as CatalogObject) : o,
+    );
+    expect((await assessmentOf(renamed)).map((w) => w.message).join('\n')).toContain('outside the scale constructor;');
   });
 });
