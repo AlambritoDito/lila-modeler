@@ -237,8 +237,9 @@ export function catalogTableWorkbook(tables: readonly CatalogTableInput[]): { by
   const tooLong: TableExportReport['tooLong'][number][] = [];
   const sheets = tables.map((table) => {
     const { rows, report } = inspect(table, true);
-    lossy.push(...report.lossy);
-    tooLong.push(...report.tooLong);
+    // Loops, not `push(...list)`: a list of this size overflows the call stack.
+    for (const entry of report.lossy) lossy.push(entry);
+    for (const entry of report.tooLong) tooLong.push(entry);
     return { name: table.type, headers: table.columns, rows };
   });
   return { bytes: workbook(sheets), report: { lossy, tooLong } };

@@ -8,12 +8,13 @@
  * a missing row would read as a risk that does not exist. The register's `risk`, `control` and
  * `risk-scale` sheets follow § 10 instead (the row is left out). Both are listed in `tooLong`.
  */
+import { readCatalogReferences } from '../bpmn/annotate.js';
 import { toCsv } from '../csv.js';
 import { agentToolMessages, type AgentToolMessages, type Locale } from '../messages/index.js';
 import { workbook, type CellValue, type SheetSpec } from '../xlsx.js';
 import { isKnownCatalogType, isLevels, type CatalogObject } from './catalog.js';
 import { DROPPED_BY_XML, inspect, leftOut, MAX_CELL, tableOf, type CatalogTableReport, type TableColumn, type TableExportReport } from './catalog-table.js';
-import { processesOf } from './repository.js';
+import { processesOf, processIds } from './repository.js';
 import {
   byName,
   riskAssessment,
@@ -67,12 +68,26 @@ function list(texts: readonly string[]): string {
   return out;
 }
 
-function checkSize(sheets: readonly SheetSpec[], T: AgentToolMessages): void {
+/**
+ * Refuses an export of more than `MAX_CHARS`, counting what would be written and reading only
+ * lengths: a cell over the limit is its note or, in a § 10 sheet (`leftOutRows`), no row at all.
+ */
+function checkSize(sheets: readonly SheetSpec[], T: AgentToolMessages, leftOutRows: readonly SheetSpec[] = []): void {
+  const note = T.riskCellTooLong().length;
   let total = 0;
-  for (const sheet of sheets) {
+  for (const sheet of [...sheets, ...leftOutRows]) {
+    const dropped = leftOutRows.includes(sheet);
     for (const row of [sheet.headers, ...sheet.rows]) {
-      // A longer cell is never written: it is replaced, or its row left out.
-      for (const cell of row) if (typeof cell === 'string') total += Math.min(cell.length, MAX_CELL);
+      let written = 0;
+      for (const cell of row) {
+        if (typeof cell !== 'string') continue;
+        if (cell.length <= MAX_CELL) written += cell.length;
+        else if (dropped) {
+          written = 0;
+          break;
+        } else written += note;
+      }
+      total += written;
     }
     if (total > MAX_CHARS) throw new RangeError(T.riskExportTooLarge());
   }
@@ -177,16 +192,35 @@ export function riskHeatmapCsv(catalog: readonly CatalogObject[], view: RiskHeat
   return csvOf(heatmapTable(catalog, view, basisName(T, view.basis), T), T);
 }
 
-/** Per view, the table of `riskHeatmapCsv` on a sheet named by its basis; then per view its grid. */
+/** The sheet under a row that says which scale it is: its headers become row 2. */
+function titled(sheet: Sheet, title: string): Sheet {
+  return {
+    name: sheet.name,
+    headers: [title],
+    rows: [sheet.headers, ...sheet.rows],
+    idOf: (row, at) => sheet.idOf?.(row - 1, at) ?? '',
+  };
+}
+
+/**
+ * Per view, the table of `riskHeatmapCsv` on a sheet named by its basis; then per view its grid.
+ * Views of more than one scale get a first row naming theirs; no view at all, one sheet saying so.
+ */
 export function riskHeatmapWorkbook(
   catalog: readonly CatalogObject[],
   views: readonly RiskHeatmap[],
   locale: Locale = 'en',
 ): { bytes: Uint8Array; report: TableExportReport } {
   const T = agentToolMessages(locale);
+  // A workbook needs at least one sheet.
+  if (views.length === 0) return bookOf([{ name: T.riskHeatmapSheet(), headers: [T.riskNoViews()], rows: [] }], T);
+  const scales = new Map(catalog.filter((o) => o.type === 'risk-scale').map((o) => [o.id, o.name]));
+  const several = new Set(views.map((view) => view.scale)).size > 1;
+  const named = (sheet: Sheet, view: RiskHeatmap): Sheet =>
+    several ? titled(sheet, `${T.riskScale()}: ${scales.get(view.scale) ?? `[${view.scale}]`}`) : sheet;
   return bookOf([
-    ...views.map((view) => heatmapTable(catalog, view, basisName(T, view.basis), T)),
-    ...views.map((view) => gridSheet(catalog, view, T)),
+    ...views.map((view) => named(heatmapTable(catalog, view, basisName(T, view.basis), T), view)),
+    ...views.map((view) => named(gridSheet(catalog, view, T), view)),
   ], T);
 }
 
@@ -245,13 +279,26 @@ export function riskControlMatrixWorkbook(
   ], T);
 }
 
+/** Rethrows what `usageIndex` threw, naming the process whose model it is about. */
+async function unreadableProcess(document: ProjectDocument, error: unknown, T: AgentToolMessages): Promise<never> {
+  for (const process of processesOf(document)) {
+    try {
+      await readCatalogReferences(process.model.xml);
+      processIds(process.model.xml);
+    } catch (own) {
+      throw new Error(T.riskProcessUnreadable(process.name, process.slug, own instanceof Error ? own.message : String(own)), { cause: own });
+    }
+  }
+  throw error;
+}
+
 /** Per risk: who owns it, its controls, both assessments and the processes that reference it. */
 async function summarySheet(document: ProjectDocument, T: AgentToolMessages): Promise<Sheet> {
   const catalog = document.catalog ?? [];
   const objects = new Map(catalog.map((o) => [catalogKey(o), o]));
   const nameOf = (type: string, id: string): string => objects.get(`${type}/${id}`)?.name ?? `[${id}]`;
   const processNames = new Map(processesOf(document).map((p) => [p.slug, p.name]));
-  const { uses } = await usageIndex(document);
+  const { uses } = await usageIndex(document).catch((error: unknown) => unreadableProcess(document, error, T));
   const risks = catalog.filter((o) => o.type === 'risk').sort(byName);
   const assessment = (id: string, basis: RiskHeatmap['basis']): string => {
     const at = riskAssessment(catalog, id, basis);
@@ -288,12 +335,13 @@ export async function riskRegisterWorkbook(document: ProjectDocument, locale: Lo
   const T = agentToolMessages(locale);
   const tables = REGISTER_SHEETS.map(([type, columns]) => ({ type, ...tableOf(document, type, columns) }));
   const summary = await summarySheet(document, T);
-  checkSize([...tables.map((t) => ({ name: t.type, headers: t.columns, rows: t.rows })), summary], T);
+  checkSize([summary], T, tables.map((t) => ({ name: t.type, headers: t.columns, rows: t.rows })));
   const report = { lossy: [] as TableExportReport['lossy'][number][], tooLong: [] as TableExportReport['tooLong'][number][] };
   const sheets: SheetSpec[] = tables.map((table) => {
     const { rows, report: own } = inspect(table, true);
-    report.lossy.push(...own.lossy);
-    report.tooLong.push(...own.tooLong);
+    // Loops, not `push(...list)`: a list of this size overflows the call stack.
+    for (const entry of own.lossy) report.lossy.push(entry);
+    for (const entry of own.tooLong) report.tooLong.push(entry);
     return { name: table.type, headers: table.columns, rows };
   });
   sheets.push(guarded(summary, true, report, T));

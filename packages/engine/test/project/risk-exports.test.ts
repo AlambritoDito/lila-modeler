@@ -1,6 +1,7 @@
 /** The risk exports of #800 (RM-03 § 6.5, § 10) on the Risk Hotel. */
 import { describe, expect, test } from 'vitest';
 import {
+  catalogTableWorkbook,
   decodeLilaArchive,
   MATRIX_CELLS,
   riskControlMatrix,
@@ -86,6 +87,16 @@ describe('heatmap', () => {
     const catalog = [...RISK_CATALOG, scale];
     const broken = riskHeatmap(catalog, { scale: scale.id, basis: 'inherent' });
     expect(sheets(riskHeatmapWorkbook(catalog, [broken]).bytes)['Inherent grid']![1]![0]).toContain('no grid');
+  });
+
+  test('views of two scales name theirs; no view at all is one sheet that says so', () => {
+    const small: CatalogObject = { type: 'risk-scale', id: 'risk-scale-small', name: '2 × 2', revision: 1, likelihoodLevels: ['L', 'H'], impactLevels: ['L', 'H'] };
+    const catalog = [...RISK_CATALOG, small];
+    const two = [view('inherent', catalog), riskHeatmap(catalog, { scale: small.id, basis: 'inherent' })];
+    const book = sheets(riskHeatmapWorkbook(catalog, two).bytes);
+    expect(Object.values(book).map((rows) => rows[0]![0])).toEqual(['Scale: 5 × 5', 'Scale: 2 × 2', 'Scale: 5 × 5', 'Scale: 2 × 2']);
+    expect(book['Inherent']![1]![0]).toBe('Risk id');
+    expect(Object.keys(sheets(riskHeatmapWorkbook(catalog, []).bytes))).toEqual(['Heatmap']);
   });
 });
 
@@ -182,6 +193,34 @@ describe('register', () => {
     expect(report.lossy).toContainEqual({ id: 'risk-fffe', column: 'Risk' });
     expect(report.tooLong).toContainEqual({ id: 'risk-long', column: 'name', length: 32_768 });
     expect(report.unknownTypes).toBe(1);
+  });
+
+  test('more lossy cells than a call takes arguments', async () => {
+    // Four lossy cells per risk in the `risk` sheet: its name, description and the two companions.
+    const catalog: CatalogObject[] = [
+      { type: 'role', id: 'role-a', name: 'Front\u000Bdesk', revision: 1 },
+      { type: 'risk-scale', id: 'risk-scale-a', name: '5\u000Bx5', revision: 1, likelihoodLevels: ['a', 'b'], impactLevels: ['x', 'y'], bands: [] },
+      ...Array.from({ length: 33_000 }, (_, n): CatalogObject => ({ type: 'risk', id: `r${n}`, name: `Risk\u000B${n}`, description: 'two\u000Blines', revision: 1, ownerRef: 'role-a', scaleRef: 'risk-scale-a' })),
+    ];
+    const { report } = await riskRegisterWorkbook({ ...(await riskHotelRepository()), catalog });
+    expect(report.lossy.filter((l) => l.column.endsWith('.name') || l.column === 'name' || l.column === 'description').length).toBeGreaterThan(130_000);
+    const tables = ['risk'].map(() => ({ type: 'role', columns: ['id', 'name'], rows: Array.from({ length: 140_000 }, (_, n) => [`r${n}`, 'a\u000Bb']) }));
+    expect(catalogTableWorkbook(tables).report.lossy).toHaveLength(140_000);
+  }, 60_000);
+
+  test('a too-long name shared by many risks does not count against the size limit', async () => {
+    const catalog: CatalogObject[] = [
+      { type: 'role', id: 'role-a', name: 'n'.repeat(40_000), revision: 1 },
+      ...Array.from({ length: 4_000 }, (_, n): CatalogObject => ({ type: 'risk', id: `r${n}`, name: `r${n}`, revision: 1, ownerRef: 'role-a' })),
+    ];
+    const { report } = await riskRegisterWorkbook({ ...(await riskHotelRepository()), catalog });
+    expect(report.tooLong).toHaveLength(8_000);
+  });
+
+  test('an unreadable process is named', async () => {
+    const document = await riskHotelRepository();
+    const processes = document.processes!.map((p) => (p.slug === 'archive' ? { ...p, model: { ...p.model, xml: '<nope' } } : p));
+    await expect(riskRegisterWorkbook({ ...document, processes })).rejects.toThrow(/\(archive\) cannot be read/);
   });
 
   test('a long control name repeated in many lists is refused, not written', async () => {

@@ -154,6 +154,10 @@ export interface AgentToolMessages {
   riskCellTooLong: () => string;
   riskMatrixTooLarge: (risks: number, controls: number) => string;
   riskExportTooLarge: () => string;
+  riskScale: () => string;
+  riskHeatmapSheet: () => string;
+  riskNoViews: () => string;
+  riskProcessUnreadable: (name: string, slug: string, message: string) => string;
   importChanges: (count: number) => string;
   importNotApplied: (count: number) => string;
   importNotes: (count: number) => string;
@@ -435,6 +439,10 @@ const en: AgentToolMessages = {
   riskCellTooLong: () => 'Not written: over 32,767 characters.',
   riskMatrixTooLarge: (risks, controls) => `The matrix is not written: ${risks} risks by ${controls} controls is too large.`,
   riskExportTooLarge: () => 'The export is too large to write. Nothing was exported.',
+  riskScale: () => 'Scale',
+  riskHeatmapSheet: () => 'Heatmap',
+  riskNoViews: () => 'There is nothing to show: no risk scale was given.',
+  riskProcessUnreadable: (name, slug, message) => `Process "${name}" (${slug}) cannot be read, so nothing was exported: ${message}`,
   importChanges: (count) => `${count} ${count === 1 ? 'change' : 'changes'}:`,
   importNotApplied: (count) => `${count} ${count === 1 ? 'row' : 'rows'} not applied:`,
   importNotes: (count) => `${count} ${count === 1 ? 'note' : 'notes'}:`,
@@ -722,6 +730,10 @@ const es: AgentToolMessages = {
   riskCellTooLong: () => 'No escrito: supera los 32.767 caracteres.',
   riskMatrixTooLarge: (risks, controls) => `La matriz no se escribe: ${risks} riesgos por ${controls} controles es demasiado grande.`,
   riskExportTooLarge: () => 'La exportación es demasiado grande para escribirla. No se exportó nada.',
+  riskScale: () => 'Escala',
+  riskHeatmapSheet: () => 'Mapa de calor',
+  riskNoViews: () => 'No hay nada que mostrar: no se indicó ninguna escala de riesgo.',
+  riskProcessUnreadable: (name, slug, message) => `No se puede leer el proceso "${name}" (${slug}), así que no se exportó nada: ${message}`,
   importChanges: (count) => `${count} ${count === 1 ? 'cambio' : 'cambios'}:`,
   importNotApplied: (count) => `${count} ${count === 1 ? 'fila no aplicada' : 'filas no aplicadas'}:`,
   importNotes: (count) => `${count} ${count === 1 ? 'nota' : 'notas'}:`,
