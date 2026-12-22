@@ -632,3 +632,41 @@ describe('a sheet built to make the cycle check climb one chain thousands of tim
     expect(applyCatalogBatch(huge.document, refusedAll.rows).applied).toBe(0);
   }, 60000);
 });
+
+describe('text that a workbook reads as an escape (#1071)', () => {
+  // A catalog id has no `_`: only texts can hold the pattern.
+  const unit = 'unit-x0041';
+  const role = 'role-x0041';
+  const names = { unit: 'Ops _x0041_', role: 'Clerk_x00e9_x00E9_', description: 'a_x000D_\r\n_x\u00074100_ _x005F_' };
+  const document = (): ProjectDocument => ({
+    ...hotel().document,
+    catalog: [
+      { type: 'unit', id: unit, name: names.unit, revision: 1 },
+      { type: 'role', id: role, name: names.role, revision: 1, unitRef: unit, description: names.description.replace('\u0007', '') },
+    ],
+  });
+
+  test('survives the export and the import', () => {
+    const sheets = xlsx(document());
+    const same = planCatalogImport(document(), sheets, XLSX);
+    expect(same).toMatchObject({ refused: [], companionEdits: [] });
+    expect(same.rows.map((row) => row.action)).toEqual(['nothing', 'nothing']);
+    const empty = { ...document(), catalog: [] };
+    const created = applyCatalogBatch(empty, planCatalogImport(empty, sheets, { format: 'xlsx', createWithIds: true }).rows);
+    expect(created.refused).toEqual([]);
+    expect(created.document.catalog).toEqual(expect.arrayContaining([...document().catalog!]));
+    expect(created.document.catalog).toHaveLength(2);
+  });
+
+  test('a sheet written by an older version, where the text read decoded, changes nothing', () => {
+    let sheets = edit(xlsx(document()), 'role', role, { name: 'ClerkéxE9_', description: 'a\r\n\n_x4100_ _', unitRef: unit });
+    sheets = edit(sheets, 'role', role, { 'unitRef.name': 'Ops A' });
+    sheets = edit(sheets, 'unit', unit, { name: 'Ops A' });
+    // What the older writer's text read as, computed as the reader does.
+    const older = (text: string): string => text.replace(/_x([0-9A-Fa-f]{4})_/g, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)));
+    sheets = edit(sheets, 'role', role, { name: older(names.role), description: older(document().catalog![1]!['description'] as string) });
+    const plan = planCatalogImport(document(), sheets, XLSX);
+    expect(plan).toMatchObject({ refused: [], companionEdits: [] });
+    expect(plan.rows.map((row) => row.action)).toEqual(['nothing', 'nothing']);
+  });
+});

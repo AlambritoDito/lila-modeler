@@ -127,6 +127,15 @@ export function escapeXml(text: string): string {
     .replaceAll("'", '&apos;');
 }
 
+/**
+ * A workbook's own text (`ST_Xstring`): there `_x0041_` spells `A`, so a text that holds it is written
+ * with its `_` spelled out (#1071). After the drops of `escapeXml`, which can bring the pattern together.
+ * A literal CR is read back as LF by every XML parser (line-end normalisation): `&#13;` keeps it (#822).
+ */
+export function xlsxText(text: string): string {
+  return escapeXml(text).replace(/_(?=x[0-9A-Fa-f]{4}_)/g, '_x005F_').replaceAll('\r', '&#13;');
+}
+
 /** `0 -> A`, `25 -> Z`, `26 -> AA`: the column part of an A1 reference. */
 export function columnName(index: number): string {
   let name = '';
@@ -147,8 +156,7 @@ function cellXml(value: CellValue, reference: string, format?: CellFormat): stri
     return `<c r="${reference}"${style}><v>${value}</v></c>`;
   }
   const text = typeof value === 'number' ? String(value) : value;
-  // A literal CR is read back as LF by every XML parser (line-end normalisation): `&#13;` keeps it (#822).
-  return `<c r="${reference}" t="inlineStr"><is><t xml:space="preserve">${escapeXml(text).replaceAll('\r', '&#13;')}</t></is></c>`;
+  return `<c r="${reference}" t="inlineStr"><is><t xml:space="preserve">${xlsxText(text)}</t></is></c>`;
 }
 
 function rowXml(
@@ -196,7 +204,7 @@ function contentTypesXml(count: number): string {
 
 function workbookXml(names: readonly string[]): string {
   const sheets = names
-    .map((name, index) => `<sheet name="${escapeXml(name)}" sheetId="${index + 1}" r:id="rId${index + 1}"/>`)
+    .map((name, index) => `<sheet name="${xlsxText(name)}" sheetId="${index + 1}" r:id="rId${index + 1}"/>`)
     .join('');
   return (
     `${XML_HEADER}<workbook xmlns="${MAIN_NS}" xmlns:r="${REL_NS}">` +

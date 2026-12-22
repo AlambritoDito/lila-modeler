@@ -18,7 +18,7 @@
  */
 import { csvText } from '../csv.js';
 import { readScenarioFile } from '../scenario-sheets.js';
-import { escapeXml, type CellValue } from '../xlsx.js';
+import { escapeXml, xlsxText, type CellValue } from '../xlsx.js';
 import { decodeXml, type ReadCell, type ReadSheet } from '../xlsx-read.js';
 import { parseCatalogCell, type ParsedCatalogCell } from './catalog-cells.js';
 import { hasMalformedExternal, isAdoptableId, type CatalogObject, type KnownCatalogType } from './catalog.js';
@@ -120,12 +120,23 @@ export function readCatalogSheets(fileName: string, bytes: Uint8Array): ReadShee
   return readScenarioFile(fileName, bytes);
 }
 
-/** @internal The cell a reader gets back from `value` as `format` writes it: XLSX after `escapeXml`'s drops, CSV after the `'` prefix. */
+/** @internal The cell a reader gets back from `value` as `format` writes it: XLSX after `xlsxText`'s drops, CSV after the `'` prefix. */
 export function exportedCell(format: 'xlsx' | 'csv', value: CellValue): ReadCell {
   if (value === null || value === undefined || value === '') return null;
   if (typeof value === 'boolean') return format === 'xlsx' ? value : value ? 'TRUE' : 'FALSE';
   if (typeof value === 'number') return format === 'xlsx' && Number.isFinite(value) ? value : String(value);
-  return format === 'xlsx' ? decodeXml(escapeXml(value).replaceAll('\r', '&#13;')) : csvText(value);
+  return format === 'xlsx' ? decodeXml(xlsxText(value)) : csvText(value);
+}
+
+/**
+ * The cells an export of `value` may hold: today's, and for a text such as `_x0041_` also what a
+ * workbook written before #1071, which did not spell it out, gives back (`A`).
+ */
+function exportedCells(format: 'xlsx' | 'csv', value: CellValue): ReadCell[] {
+  const cell = exportedCell(format, value);
+  if (format !== 'xlsx' || typeof value !== 'string' || value === '') return [cell];
+  const older = decodeXml(escapeXml(value).replaceAll('\r', '&#13;'));
+  return older === cell ? [cell] : [cell, older];
 }
 
 /**
@@ -700,10 +711,10 @@ export function planCatalogImport(document: ProjectDocument, sheets: readonly Re
           extra.push({ column: c, cell });
           continue;
         }
-        const written = current === undefined ? null : exportedCell(format, stored?.[exportedAt.get(c.key)!] ?? null);
+        const written = current === undefined ? [null] : exportedCells(format, stored?.[exportedAt.get(c.key)!] ?? null);
         // The very cell the export writes changes nothing, even one the parser would refuse (a
         // repeated id, a value of a read-only object).
-        if (current !== undefined && !dates.has(`${row}:${at.get(c.key)}`) && same(written, cell === '' ? null : cell)) continue;
+        if (current !== undefined && !dates.has(`${row}:${at.get(c.key)}`) && written.some((w) => same(w, cell === '' ? null : cell))) continue;
         const parsed = parse(c, cell);
         if ('reason' in parsed) {
           refuse(parsed.reason, parsed.message, c.key);
@@ -722,11 +733,11 @@ export function planCatalogImport(document: ProjectDocument, sheets: readonly Re
         // #1005: the JSON of a malformed `external` may itself read as a boolean (`1`, `0`), so only that
         // text is "no change": any other boolean cell sets or clears the field.
         if (c.field === 'external' && hasMalformedExternal(current)) {
-          if (typeof cell === 'number' && String(cell) === written) continue;
-        } else {
-          const before = parseCatalogCell(c.kind, written, { format, key: c.key });
-          if ('value' in before && same(before.value, parsed.value)) continue;
-        }
+          if (typeof cell === 'number' && written.includes(String(cell))) continue;
+        } else if (written.some((w) => {
+          const before = parseCatalogCell(c.kind, w, { format, key: c.key });
+          return 'value' in before && same(before.value, parsed.value);
+        })) continue;
         changes.set(c.field, parsed.value === undefined ? null : parsed.value);
       }
       if (refusedHere) continue;
@@ -783,8 +794,11 @@ export function planCatalogImport(document: ProjectDocument, sheets: readonly Re
       if (typeof expected === 'string' && cell === expected) continue;
       const kind = column.kind === 'attachmentSize' ? 'attachmentSize' : 'text';
       const got = parseCatalogCell(kind, cell, { format });
-      const want = parseCatalogCell(kind, exportedCell(format, expected), { format });
-      if (!('value' in got) || !('value' in want) || !same(got.value, want.value)) companionEdits.push({ sheet: c.sheet, row: c.row, column: column.key });
+      const matches = 'value' in got && exportedCells(format, expected).some((w) => {
+        const want = parseCatalogCell(kind, w, { format });
+        return 'value' in want && same(got.value, want.value);
+      });
+      if (!matches) companionEdits.push({ sheet: c.sheet, row: c.row, column: column.key });
     }
   }
 

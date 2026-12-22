@@ -118,12 +118,9 @@ export function measurementTableCsv(table: MeasurementTable): { text: string; re
   return catalogTableCsv(table);
 }
 
-/** `_x0041_` is how a workbook spells `A`: a text that holds it is written with its `_` spelled out. */
-const spelled = (text: string): string => text.replace(/_(?=x[0-9A-Fa-f]{4}_)/g, '_x005F_');
-
 /** The table as a workbook of one sheet, `kpi-observation`. */
 export function measurementTableWorkbook(table: MeasurementTable): { bytes: Uint8Array; report: TableExportReport } {
-  return catalogTableWorkbook([{ ...table, rows: table.rows.map((row) => row.map((cell) => (typeof cell === 'string' ? spelled(cell) : cell))) }]);
+  return catalogTableWorkbook([table]);
 }
 
 /* ------------------------------------------------------------------ *
@@ -217,7 +214,7 @@ function reader(sheet: ReadSheet, at: ReadonlyMap<string, number>) {
   /** The text a reader of this format gets for a stored one. */
   const written = (text: string | undefined): string | null => {
     if (text === undefined) return null;
-    const cell = exportedCell(format, format === 'xlsx' ? spelled(text) : text);
+    const cell = exportedCell(format, text);
     return cell === null || cell === '' ? null : comparable(format === 'csv' ? csvUnprefix(String(cell)) : String(cell));
   };
   /** An id or a unit: the spaces around it say nothing. */
