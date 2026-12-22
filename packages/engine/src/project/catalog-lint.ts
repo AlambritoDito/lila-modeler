@@ -18,10 +18,11 @@
  */
 import { annotatableElements, type AnnotatableElement } from '../bpmn/annotate.js';
 import { messages, type Locale } from '../messages/index.js';
-import { gridOf, type CatalogObject } from './catalog.js';
+import { gridOf, readableField, type CatalogObject } from './catalog.js';
+import { kpiUnitConversion, KPI_METRICS } from './catalog-values.js';
 import { compareMeasurements, measurementLine, measurementPath, type Measurement } from './measurements.js';
 import { hasMalformedPoolLinks, type PoolLinkUse } from './pool-links.js';
-import { processesOf } from './repository.js';
+import { processesOf, processIds } from './repository.js';
 import type { ProjectDocument } from './types.js';
 import { formatVersionOf } from './upgrade.js';
 import {
@@ -42,7 +43,8 @@ export type CatalogWarningCode =
   | 'W-RIESGO-FUERA-DE-ESCALA'
   | 'W-RIESGO-EVALUACION-INCOMPLETA'
   | 'W-ENLACE-POOL'
-  | MeasurementCatalogWarning['code'];
+  | MeasurementCatalogWarning['code']
+  | KpiCatalogWarning['code'];
 
 /** A warning about an element of a process. */
 export interface ProcessCatalogWarning {
@@ -98,6 +100,19 @@ export interface PoolLinkCatalogWarning {
   readonly message: string;
 }
 
+/** A simulated KPI that can have no value: its unit, or a place it is linked from (RM-05 § 9.2). */
+export interface KpiCatalogWarning {
+  readonly code: 'W-KPI-METRICA';
+  /** The KPI, as `kpi/<id>`. */
+  readonly object: string;
+  /** `unit`: the unit does not fit the metric. `metric`: the metric does not apply to the place. */
+  readonly field: 'unit' | 'metric';
+  /** `metric` only: the place. */
+  readonly process?: string;
+  readonly element?: string;
+  readonly message: string;
+}
+
 /** A warning about a KPI measurement file (RM-05 § 9.2): loaded, and every entry kept. */
 export interface MeasurementCatalogWarning {
   readonly code: 'W-MEDICION-SIN-KPI' | 'W-MEDICION-DUPLICADA' | 'W-MEDICION-CONFLICTO' | 'W-MEDICION-AMBITO';
@@ -113,7 +128,7 @@ export interface MeasurementCatalogWarning {
   readonly message: string;
 }
 
-export type CatalogWarning = ProcessCatalogWarning | ObjectCatalogWarning | AssessmentCatalogWarning | PoolLinkCatalogWarning | MeasurementCatalogWarning;
+export type CatalogWarning = ProcessCatalogWarning | ObjectCatalogWarning | AssessmentCatalogWarning | PoolLinkCatalogWarning | KpiCatalogWarning | MeasurementCatalogWarning;
 
 /** The BPMN types `W-ACTIVIDAD-SIN-RESPONSABLE` looks at: tasks, sub-processes and call activities. */
 const ACTIVITY_TYPES: ReadonlySet<string> = new Set([
@@ -274,9 +289,10 @@ export function brokenPoolLinks(document: ProjectDocument, links: readonly PoolL
 
 /**
  * `W-ENLACE-POOL` (RM-03 § 8.2), in catalog order and then link order: a malformed value, or a
- * link whose process or pool does not exist. `links` is `UsageIndex.poolLinks`.
+ * link whose process or pool does not exist. `links` is `UsageIndex.poolLinks`. A link may name any
+ * process, so `document` is the whole repository (it reads no model).
  */
-function poolLinkWarnings(document: ProjectDocument, links: readonly PoolLinkUse[], locale: Locale): CatalogWarning[] {
+export function poolLinkWarnings(document: ProjectDocument, links: readonly PoolLinkUse[], locale: Locale): CatalogWarning[] {
   const M = messages(locale).codes;
   return brokenPoolLinks(document, links).map(({ role, link, reason }): CatalogWarning => {
     const base = { code: 'W-ENLACE-POOL', object: catalogKey(role), field: 'poolLinks' } as const;
@@ -289,6 +305,47 @@ function poolLinkWarnings(document: ProjectDocument, links: readonly PoolLinkUse
       message: reason === 'pool' ? M['W-ENLACE-POOL/recurso'](base.object, process, pool) : M['W-ENLACE-POOL/proceso'](base.object, pool, process),
     };
   });
+}
+
+/**
+ * `W-KPI-METRICA` for the simulated KPIs with a metric, in catalog order: the unit, then each linked
+ * place of the wrong level, as `usage` lists them. A money unit depends on the run: never a warning.
+ */
+function kpiWarnings(document: ProjectDocument, usage: UsageIndex, locale: Locale): KpiCatalogWarning[] {
+  const M = messages(locale).codes;
+  const roots = new Map(processesOf(document).map((p) => [p.id, new Set(processIds(p.model.xml))]));
+  const warnings: KpiCatalogWarning[] = [];
+  for (const kpi of document.catalog ?? []) {
+    if (kpi.type !== 'kpi' || readableField(kpi, 'source') !== 'simulated') continue;
+    const metric = readableField(kpi, 'metric') as keyof typeof KPI_METRICS | undefined;
+    if (metric === undefined) continue;
+    const object = catalogKey(kpi);
+    const unit = readableField(kpi, 'unit') as string | undefined;
+    const money = KPI_METRICS[metric] === 'money';
+    if (!money && kpiUnitConversion(metric, unit) === undefined) {
+      warnings.push({ code: 'W-KPI-METRICA', object, field: 'unit', message: M['W-KPI-METRICA/unidad'](kpi.id, unit ?? '', metric) });
+    }
+    const seen = new Set<string>();
+    for (const use of Object.hasOwn(usage.uses, object) ? usage.uses[object]! : []) {
+      if (!isProcessUse(use) || use.relation !== 'kpiRef') continue;
+      const { process } = use;
+      const element = roots.get(process)?.has(use.element) === true ? undefined : use.element;
+      if ((element === undefined) === metric.startsWith('process.')) continue;
+      const key = JSON.stringify([process ?? use.slug, element ?? null]);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const label = process ?? use.slug;
+      warnings.push({
+        code: 'W-KPI-METRICA',
+        object,
+        field: 'metric',
+        ...(process === undefined ? {} : { process }),
+        ...(element === undefined ? {} : { element }),
+        message: M['W-KPI-METRICA/nivel'](kpi.id, metric, label, element),
+      });
+    }
+  }
+  return warnings;
 }
 
 /** `list` in runs of consecutive entries `same` puts together. */
@@ -360,7 +417,7 @@ export async function measurementWarnings(
  * in the order the usage index lists them, then its activities without a Responsible, each in the
  * order the model is walked (flow elements, a sub-process's content right after it, then lanes).
  * Every `bpmn:process` of the model counts, pools that are not simulated included. The object
- * warnings (`objectWarnings`), which are of the whole repository, follow, then `W-ENLACE-POOL`, then `measurementWarnings`. `[]` for a
+ * warnings (`objectWarnings`), which are of the whole repository, follow, then `W-ENLACE-POOL`, `W-KPI-METRICA` and `measurementWarnings`. `[]` for a
  * version 1 or 2 document. `index` is `usageIndex(document)` when the caller already has it.
  * Throws `AnnotationContentLossError` where `usageIndex` would.
  */
@@ -409,6 +466,7 @@ export async function lintCatalog(
     ...warnings,
     ...objectWarnings(document.catalog ?? [], { locale: options.locale }),
     ...poolLinkWarnings(document, usage.poolLinks, options.locale ?? 'en'),
+    ...kpiWarnings(document, usage, options.locale ?? 'en'),
     ...(await measurementWarnings(document, options)),
   ];
 }

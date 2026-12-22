@@ -14,6 +14,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { MessageBoxOptions } from 'electron';
+import type { DiskState } from '@lila-modeler/engine/project-fs';
 import type { Strings } from './strings/index.js';
 
 /** What the user answered to the launch offer. */
@@ -46,6 +47,8 @@ export interface RecoverySource {
   readonly version: 1;
   readonly project: string;
   readonly source: string | null;
+  /** What the session knew about the files of `source` when the copy was taken (`diskState`, #1002). */
+  readonly files?: DiskState;
 }
 
 /** `recovery-source.json`, beside the copy `file`. */
@@ -64,6 +67,11 @@ export async function writeRecoveryCopy(file: string, bytes: Uint8Array, record:
   await writeRecoveryFile(file, bytes);
 }
 
+function isDiskState(value: unknown): value is DiskState {
+  return Array.isArray(value) && value.every((entry) => Array.isArray(entry)
+    && typeof entry[0] === 'string' && typeof entry[1] === 'number' && typeof entry[2] === 'number' && typeof entry[3] === 'boolean');
+}
+
 /**
  * The `recovery-source.json` beside the copy `file`, or `null` when there is none (a copy written
  * by an older build restores as before) or it is not a record of this shape.
@@ -75,7 +83,8 @@ export async function readRecoverySource(file: string): Promise<RecoverySource |
     const { version, project, source } = value as Record<string, unknown>;
     if (version !== 1 || typeof project !== 'string' || !/^[0-9a-f]{64}$/.test(project)) return null;
     if (source !== null && (typeof source !== 'string' || !path.isAbsolute(source))) return null;
-    return { version, project, source };
+    const { files } = value as Record<string, unknown>;
+    return { version, project, source, ...(isDiskState(files) ? { files } : {}) };
   } catch {
     return null;
   }

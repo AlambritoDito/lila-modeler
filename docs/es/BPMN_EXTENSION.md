@@ -24,6 +24,22 @@ El namespace se declara **una sola vez**, en `bpmn:definitions`, y se usa igual 
 
 Los tres leen el mismo descriptor: `packages/engine/src/bpmn/lila.moddle.json` (sección 5 del documento de estructura). No existe una segunda copia del descriptor en ninguna otra parte del repositorio.
 
+### Un segundo namespace, y por qué los tipos nuevos no van en este
+
+**Un tipo añadido a `lila:` después de una versión publicada se pierde en esa versión** (comprobado
+para [RM-06](SIPOC_AND_IMPACT.md) § 2.2): una app lee el archivo con su propio descriptor, y
+bpmn-moddle descarta un elemento cuyo namespace conoce y cuyo tipo no. El crecimiento aditivo de
+arriba terminó por eso con 1.0.0 (ADR-039). Los tipos de elemento nuevos van en un **namespace
+hermano** con su propio descriptor y un prefijo que empieza por `lila`; todas las apps anteriores
+conservan sus elementos al abrir, editar y guardar. El primero, planeado:
+
+| Namespace | Prefijo | Elementos | Contrato |
+|---|---|---|---|
+| `https://lila-modeler.org/schema/bpmn/sipoc/1` | `lilasipoc` | `lilasipoc:supplier`, `lilasipoc:customer` | [RM-06](SIPOC_AND_IMPACT.md) § 2 |
+
+«No existe una segunda copia» vale para cada uno: un descriptor por namespace, compartido por el
+editor, la CLI y el servidor. Un namespace hermano se declara solo en un archivo que lo usa.
+
 ### Round-trip
 
 bpmn-moddle preserva namespaces desconocidos al hacer `saveXML` tras `importXML` (verificado con archivos reales de BPSim, qbp y Bizagi — ver `investigacion-2026-09-03/02-bizagi-simulacion.md` y `03-editor-bpmn.md`). Esto es lo que permite que `lila:*` sobreviva a una herramienta que no lo conoce (round-trip por Camunda Modeler, Signavio, ADORIS, etc.) sin que esa herramienta necesite el descriptor. Ese comportamiento está verificado para bpmn-moddle y bpmn-js —el núcleo de Camunda Desktop Modeler— en la sección 8, con y sin el descriptor. Si alguna herramienta que importe resultara no preservar namespaces ajenos, el plan B es un sidecar `annotations.json` keyed por `id` de elemento con el mismo vocabulario (mismos nombres de campo que los elementos `lila:*`), fuera del `.bpmn`; nada de lo verificado hasta ahora lo necesita.
@@ -355,7 +371,7 @@ Correspondencia con el catálogo referenciado (un archivo por objeto, `catalog/<
 ## 6. Consistencia con las ADR
 
 - **ADR-012** (identidad de elemento y de proceso): implementado en la sección 3 de este documento — NCName con prefijo por tipo, nunca regenerado, nuevo al copiar, sanitización reversible, clave de proceso = `process@id` + `versionTag`, `exporter`/`exporterVersion` en `definitions`.
-- **ADR-014** (namespace único, definido una sola vez): implementado en las secciones 1, 2 y 4 — un solo IRI, un solo descriptor compartido por editor/CLI/servidor, elementos (no atributos en el punto de inserción) para permitir listas, crecimiento aditivo, round-trip verificado en headless en la sección 8 (no hizo falta el fallback a `annotations.json`).
+- **ADR-014** (namespace único, definido una sola vez): implementado en las secciones 1, 2 y 4 — un solo IRI, un solo descriptor compartido por editor/CLI/servidor, elementos (no atributos en el punto de inserción) para permitir listas, crecimiento aditivo hasta la primera versión publicada (ADR-039, sección 1), round-trip verificado en headless en la sección 8 (no hizo falta el fallback a `annotations.json`).
 
 Si en el futuro alguna decisión de este documento entra en conflicto con una ADR nueva o revisada, gana la ADR y este documento se actualiza para reflejarla (nunca al revés).
 

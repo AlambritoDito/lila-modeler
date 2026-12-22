@@ -210,6 +210,10 @@ export interface AgentToolMessages {
   scenarioShowRunnable: (runnable: boolean) => string;
   // `lila scenario patch` / `patch_scenario` `dryRun`, `lila project create` (#635)
   patchDryRun: (entry: string) => string;
+  patchManifestUnreadable: (manifest: string) => string;
+  patchManifestMissing: (manifest: string) => string;
+  patchProjectBusy: (lock: string) => string;
+  patchNotRaised: (project: string) => string;
   patchRequired: () => string;
   patchNotList: (file: string) => string;
   scenarioPatched: (entry: string, slug: string, file: string) => string;
@@ -243,6 +247,22 @@ export interface AgentToolMessages {
   /** A KPI with measurements, and one whose measurement file cannot be read (RM-05 § 10.4). */
   catalogHasMeasurements: (key: string, count: number) => string;
   catalogUnreadableMeasurements: (key: string, file: string) => string;
+  // KPI measurement writes (RM-05 § 9.3, #960)
+  measurementRefused: (text: string) => string;
+  measurementRow: (row: number) => string;
+  measurementNoKpi: (key: string) => string;
+  measurementSimulated: (key: string) => string;
+  measurementNoSource: (key: string) => string;
+  measurementUnreadable: (key: string, file: string) => string;
+  measurementInvalid: (field: string | null) => string;
+  measurementRepeated: (row: number) => string;
+  measurementNoProcess: (process: string) => string;
+  measurementUnitMismatch: (unit: string | null, expected: string | null) => string;
+  measurementExists: (stored: string, given: string) => string;
+  measurementNotFound: (key: string) => string;
+  measurementLimitKpi: (key: string, limit: number) => string;
+  measurementLimitRepository: (limit: number) => string;
+  measurementElementUnchecked: (element: string, process: string) => string;
   catalogUpgradeNote: () => string;
   // `lila catalog` (#673)
   catalogListHeader: (file: string, count: number, version: number) => string;
@@ -734,6 +754,14 @@ const en: AgentToolMessages = {
   scenarioShowNotes: (count) => `${count} ${count === 1 ? 'note' : 'notes'} from the validator:`,
   scenarioShowRunnable: (runnable) => (runnable ? 'It can run.' : 'It cannot run as it is: see the errors above.'),
   patchDryRun: (entry) => `Dry run: the result validates and would be written to ${entry}; nothing was written.`,
+  patchManifestMissing: (manifest) =>
+    `${manifest} is missing while a save has its folder open, or one was cut short. Nothing was written. Wait for the save to end and try again; if none is running, rename the newest "lila-project.json.prev-*" back to "lila-project.json" (or, if the folder is no longer a project, delete the "lila-project.json.*" leftovers).`,
+  patchProjectBusy: (lock) =>
+    `another program is saving this project right now; nothing was written. Try again in a moment. If none is, ${lock} was left by a crash: it is cleared on its own after 10 seconds, or delete it.`,
+  patchNotRaised: (project) =>
+    `No revision was raised: this scenario is not in the folders that hold the scenarios of ${project} (a subfolder of it, or outside it). Saved runs of that project's scenarios that extend it may still read as current: simulate them again.`,
+  patchManifestUnreadable: (manifest) =>
+    `${manifest} cannot be read, so the revisions of the project's scenarios cannot be raised and saved runs would still count as current. Nothing was written. Fix that file, or patch a .lila of the project (project and scenario names).`,
   patchRequired: () => 'needs --patch <ops.json>.',
   patchNotList: (file) =>
     `${file} must be a non-empty JSON list of operations, each with "op" and "path" (RFC 6902); nothing was written.`,
@@ -770,6 +798,22 @@ const en: AgentToolMessages = {
   catalogScaleRange: (field, level, key, levels) => `"${field}" is ${level}, above the ${levels} levels of ${key}.`,
   catalogReplaceScale: (key, replacement) => `${replacement} does not have as many likelihood and impact levels as ${key}.`,
   catalogHasMeasurements: (key, count) => `${key} has measurements (${count}) and deleting it would lose them; nothing was deleted.`,
+  measurementRefused: (text) => `E-MEDICION: ${text}`,
+  measurementRow: (row) => `row ${row}`,
+  measurementNoKpi: (key) => `there is no ${key} in the catalog.`,
+  measurementSimulated: (key) => `${key} is simulated: its values are read from a run, none is recorded.`,
+  measurementNoSource: (key) => `no source: give manual or observed, or set it on ${key}.`,
+  measurementUnreadable: (key, file) => `the measurements of ${key} (${file}) could not be read and are kept as they are; fix or remove that file by hand first.`,
+  measurementInvalid: (field) => (field === null || field === 'row' ? 'not a valid measurement.' : `"${field}" is not valid.`),
+  measurementRepeated: (row) => `another content for the same measurement as row ${row}.`,
+  measurementNoProcess: (process) => `the repository has no process ${process}.`,
+  measurementUnitMismatch: (unit, expected) =>
+    `the unit ${unit === null ? '(none)' : `"${unit}"`} is not the unit of the KPI, ${expected === null ? '(none)' : `"${expected}"`}; nothing is converted.`,
+  measurementExists: (stored, given) => `there is already a different value: stored ${stored}, given ${given}. Replace it to change it.`,
+  measurementNotFound: (key) => `there is no measurement ${key}.`,
+  measurementLimitKpi: (key, limit) => `${key} holds at most ${limit} measurements.`,
+  measurementLimitRepository: (limit) => `a repository holds at most ${limit} measurements.`,
+  measurementElementUnchecked: (element, process) => `the element ${element} of process ${process} was not checked against its diagram.`,
   catalogUnreadableMeasurements: (key, file) =>
     `the measurements of ${key} (${file}) could not be read and are kept as they are; fix or remove that file by hand before deleting the KPI. Nothing was deleted.`,
   catalogUpgradeNote: () =>
@@ -1160,6 +1204,14 @@ const es: AgentToolMessages = {
   scenarioShowNotes: (count) => `${count} ${count === 1 ? 'nota' : 'notas'} del validador:`,
   scenarioShowRunnable: (runnable) => (runnable ? 'Se puede correr.' : 'No se puede correr así: mira los errores de arriba.'),
   patchDryRun: (entry) => `Simulacro: el resultado valida y se escribiría en ${entry}; no se escribió nada.`,
+  patchManifestMissing: (manifest) =>
+    `falta ${manifest} mientras un guardado tiene abierta su carpeta, o uno quedó cortado. No se escribió nada. Espera a que termine y vuelve a intentarlo; si no hay ninguno en curso, devuelve el nombre "lila-project.json" al "lila-project.json.prev-*" más reciente (o, si la carpeta ya no es un proyecto, borra los restos "lila-project.json.*").`,
+  patchProjectBusy: (lock) =>
+    `otro programa está guardando este proyecto ahora mismo; no se escribió nada. Vuelve a intentarlo en un momento. Si no hay ninguno, ${lock} quedó de un fallo: se borra solo a los 10 segundos, o bórralo.`,
+  patchNotRaised: (project) =>
+    `No se subió ninguna revisión: este escenario no está en las carpetas que guardan los escenarios de ${project} (está en una subcarpeta o fuera de él). Las corridas guardadas de los escenarios de ese proyecto que lo extienden pueden seguir figurando como vigentes: vuelve a simularlos.`,
+  patchManifestUnreadable: (manifest) =>
+    `no se puede leer ${manifest}, así que no se pueden subir las revisiones de los escenarios del proyecto y las corridas guardadas seguirían contando como actuales. No se escribió nada. Corrige ese archivo o parchea un .lila del proyecto (project y nombres de escenario).`,
   patchRequired: () => 'necesita --patch <operaciones.json>.',
   patchNotList: (file) =>
     `${file} debe ser una lista JSON no vacía de operaciones, cada una con "op" y "path" (RFC 6902); no se escribió nada.`,
@@ -1196,6 +1248,22 @@ const es: AgentToolMessages = {
   catalogScaleRange: (field, level, key, levels) => `"${field}" vale ${level}, más que los ${levels} niveles de ${key}.`,
   catalogReplaceScale: (key, replacement) => `${replacement} no tiene tantos niveles de probabilidad e impacto como ${key}.`,
   catalogHasMeasurements: (key, count) => `${key} tiene mediciones (${count}) y borrarlo las perdería; no se borró nada.`,
+  measurementRefused: (text) => `E-MEDICION: ${text}`,
+  measurementRow: (row) => `fila ${row}`,
+  measurementNoKpi: (key) => `no hay ningún ${key} en el catálogo.`,
+  measurementSimulated: (key) => `${key} es simulado: sus valores se leen de una corrida, no se registra ninguno.`,
+  measurementNoSource: (key) => `falta el origen del dato (source): indica manual u observed, o ponlo en ${key}.`,
+  measurementUnreadable: (key, file) => `las mediciones de ${key} (${file}) no se pudieron leer y se conservan tal cual; corrige o quita antes ese archivo a mano.`,
+  measurementInvalid: (field) => (field === null || field === 'row' ? 'no es una medición válida.' : `"${field}" no es válido.`),
+  measurementRepeated: (row) => `otro contenido para la misma medición que la fila ${row}.`,
+  measurementNoProcess: (process) => `el repositorio no tiene el proceso ${process}.`,
+  measurementUnitMismatch: (unit, expected) =>
+    `la unidad ${unit === null ? '(ninguna)' : `"${unit}"`} no es la del KPI, ${expected === null ? '(ninguna)' : `"${expected}"`}; no se convierte nada.`,
+  measurementExists: (stored, given) => `ya hay un valor distinto: guardado ${stored}, recibido ${given}. Reemplázalo para cambiarlo.`,
+  measurementNotFound: (key) => `no existe la medición ${key}.`,
+  measurementLimitKpi: (key, limit) => `${key} admite como máximo ${limit} mediciones.`,
+  measurementLimitRepository: (limit) => `un repositorio admite como máximo ${limit} mediciones.`,
+  measurementElementUnchecked: (element, process) => `el elemento ${element} del proceso ${process} no se comprobó contra su diagrama.`,
   catalogUnreadableMeasurements: (key, file) =>
     `las mediciones de ${key} (${file}) no se pudieron leer y se conservan tal cual; corrige o quita ese archivo a mano antes de borrar el KPI. No se borró nada.`,
   catalogUpgradeNote: () =>
