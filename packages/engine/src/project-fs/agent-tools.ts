@@ -25,12 +25,15 @@ import {
   parseBpmn,
   readAnnotations,
   validateBpmnXml,
+  PARTY_LISTS,
   type AnnotatableElement,
   type Annotations,
+  type Party,
   type Responsibility,
   type ValidateBpmnReport,
 } from '../bpmn/index.js';
 import { drawMissingDiagram } from '../bpmn/edit.js';
+import { prefixesFirst } from '../bpmn/preserve.js';
 import { LayoutError } from '../bpmn/layout.js';
 import type { ProcessIR } from '../core/ir.js';
 import { toCsv } from '../csv.js';
@@ -55,11 +58,16 @@ import {
   processCard,
   processCardWithoutPersons,
   processCardWorkbook,
+  processSipoc,
+  processSipocCsv,
+  processSipocWithoutPersons,
+  processSipocWorkbook,
   repositorySummary,
   repositorySummaryWorkbook,
   summaryWithoutPersons,
   type ObjectCard,
   type ProcessCard,
+  type ProcessSipoc,
   type RepositorySummary,
   isTableCatalogType,
   planCatalogImport,
@@ -92,6 +100,7 @@ import {
   type RepositoryElementTable,
   type ScenarioDocument,
 } from '../project/index.js';
+import { scrubbedMessages, scrubber, withPersonRule } from '../project/insights-persons.js';
 import {
   parseScenario,
   resolveExtends,
@@ -187,6 +196,12 @@ export interface AnnotateRequest extends LilaTarget {
    * Merged into what the element has: `''` removes a value, the attributes left out stay.
    */
   readonly attributes?: Readonly<Record<string, string>> | undefined;
+  /**
+   * Replaces the whole list of suppliers (or customers) of the process that `elementId` is, or is
+   * the pool of (RM-06 § 2.4); `[]` clears it.
+   */
+  readonly suppliers?: readonly Party[] | undefined;
+  readonly customers?: readonly Party[] | undefined;
   readonly dryRun?: boolean | undefined;
 }
 
@@ -203,6 +218,11 @@ export interface AnnotateResult {
   readonly written: boolean;
   readonly before: Annotations;
   readonly after: Annotations;
+  /**
+   * With `suppliers` or `customers`: how many entries of the lists given were written on a pool of
+   * the process and were (or, in a dry run, would be) removed from it.
+   */
+  readonly removedFromPools?: number;
 }
 
 /**
@@ -213,8 +233,9 @@ export interface AnnotateResult {
 export async function annotateLilaElement(request: AnnotateRequest): Promise<AnnotateResult> {
   const locale = request.locale ?? 'en';
   const T = agentToolMessages(locale);
-  const { elementId: id, documentation, responsibilities, refs, attributes } = request;
-  if (documentation === undefined && responsibilities === undefined && refs === undefined && attributes === undefined) {
+  const { elementId: id, documentation, responsibilities, refs, attributes, suppliers, customers } = request;
+  const lists = PARTY_LISTS.filter((list) => request[list] !== undefined);
+  if (documentation === undefined && responsibilities === undefined && refs === undefined && attributes === undefined && lists.length === 0) {
     throw new Error(T.nothingToAnnotate());
   }
   // Checked before the file is opened, and with no foreign RACI type carried through: as before #804.
@@ -222,45 +243,63 @@ export async function annotateLilaElement(request: AnnotateRequest): Promise<Ann
   if (shape !== undefined) throw new Error(shape.detail);
   const lila = await openLilaProcess(request.file, { process: request.process, locale });
   const xml = lila.process.model.xml;
-  const { elements, annotations } = await readElements(xml, locale);
-  if (!Object.hasOwn(elements, id)) throw new Error(T.unknownElement(id, lila.process.slug, lila.file));
-  // Write where the app reads (`annotation-holders.ts`): a pool's description is its process's,
-  // and a process inside a pool has its RACI and references on the pool.
-  const holder = documentationHolder({ id, ...elements[id]! });
-  /** The element as the app shows it: its own annotations, with the description of its holder. */
-  const view = (all: Readonly<Record<string, Annotations>>): Annotations => {
-    const { documentation: _own, ...rest } = Object.hasOwn(all, id) ? all[id]! : {};
-    const description = Object.hasOwn(all, holder) ? all[holder]!.documentation : undefined;
-    return { ...(description === undefined ? {} : { documentation: description }), ...rest };
-  };
-  const before = view(annotations);
+  // A prefix the file uses for another namespace is said before any other refusal (RM-06 § 2.2).
+  return prefixesFirst(xml, async () => {
+    const { elements, annotations } = await readElements(xml, locale);
+    if (!Object.hasOwn(elements, id)) throw new Error(T.unknownElement(id, lila.process.slug, lila.file));
+    // Write where the app reads (`annotation-holders.ts`): a pool's description is its process's,
+    // and a process inside a pool has its RACI and references on the pool.
+    const holder = documentationHolder({ id, ...elements[id]! });
+    // Suppliers and customers are those of a process, whichever of it or its pools is named (RM-06 § 2.4).
+    const partiesOf = elements[id]!.processRef ?? (elements[id]!.type === 'bpmn:Process' ? id : undefined);
+    const pools = lists.length === 0 || partiesOf === undefined ? [] : Object.keys(elements).filter((key) => elements[key]!.processRef === partiesOf);
+    /** The element as the app shows it: its own annotations, with the description of its holder. */
+    const view = (all: Readonly<Record<string, Annotations>>): Annotations => {
+      const { documentation: _own, ...rest }: Annotations = Object.hasOwn(all, id) ? { ...all[id]! } : {};
+      if (lists.length > 0 && partiesOf !== undefined) {
+        for (const list of PARTY_LISTS) {
+          const entries = [partiesOf, ...pools].flatMap((key) => (Object.hasOwn(all, key) ? (all[key]![list] ?? []) : []));
+          if (entries.length > 0) rest[list] = entries;
+          else delete rest[list];
+        }
+      }
+      const description = Object.hasOwn(all, holder) ? all[holder]!.documentation : undefined;
+      return { ...(description === undefined ? {} : { documentation: description }), ...rest };
+    };
+    const before = view(annotations);
 
-  let result;
-  try {
-    result = await annotateElements(xml, [{ elementId: id, documentation, responsibilities, refs, attributes }], { locale });
-  } catch (error) {
-    if (error instanceof AnnotationContentLossError) throw new Error(T.contentLoss(describeContentLoss(error.issues, messages(locale).cli)));
-    throw error;
-  }
-  const [refusal] = result.refusals;
-  if (refusal !== undefined) throw new Error(refusal.detail);
-  const next = result.xml;
-  const after = view(await readAnnotations(next));
-  const changed = result.changed.length > 0;
-  const dryRun = request.dryRun === true;
-  const written = changed && !dryRun ? await writeLilaProject(lila, withModelXml(lila.document, lila.process.slug, next), locale) : null;
-  return {
-    file: lila.file,
-    // The slug in the file as written (#613): a one-process version 2 archive is version 1 after it.
-    process: written === null ? lila.process.slug : lilaWritten(lila, written).slug,
-    elementId: id,
-    ...(holder === id ? {} : { documentationOn: holder }),
-    dryRun,
-    changed,
-    written: changed && !dryRun,
-    before,
-    after,
-  };
+    let result;
+    try {
+      result = await annotateElements(xml, [{ elementId: id, documentation, responsibilities, refs, attributes, suppliers, customers }], { locale });
+    } catch (error) {
+      if (error instanceof AnnotationContentLossError) throw new Error(T.contentLoss(describeContentLoss(error.issues, messages(locale).cli)));
+      throw error;
+    }
+    const [refusal] = result.refusals;
+    if (refusal !== undefined) throw new Error(refusal.detail);
+    const next = result.xml;
+    const after = view(await readAnnotations(next));
+    const changed = result.changed.length > 0;
+    const removedFromPools = !changed ? 0 : pools.reduce(
+      (sum, key) => sum + lists.reduce((of, list) => of + (Object.hasOwn(annotations, key) ? (annotations[key]![list]?.length ?? 0) : 0), 0),
+      0,
+    );
+    const dryRun = request.dryRun === true;
+    const written = changed && !dryRun ? await writeLilaProject(lila, withModelXml(lila.document, lila.process.slug, next), locale) : null;
+    return {
+      file: lila.file,
+      // The slug in the file as written (#613): a one-process version 2 archive is version 1 after it.
+      process: written === null ? lila.process.slug : lilaWritten(lila, written).slug,
+      elementId: id,
+      ...(holder === id ? {} : { documentationOn: holder }),
+      dryRun,
+      changed,
+      written: changed && !dryRun,
+      before,
+      after,
+      ...(lists.length === 0 ? {} : { removedFromPools }),
+    };
+  }, locale);
 }
 
 /* ------------------------------------------------------------------ *
@@ -496,21 +535,25 @@ export type LilaObjectCard = Omit<ObjectCard, 'holders'> & {
 /** What the project could not read (scenarios, runs): a view may be missing what they hold. */
 type Problems = NonNullable<ProjectDocument['problems']>;
 
-async function openInsights(file: string, locale: Locale) {
+/** `problems` as the answer shows them: without `persons`, no reason quotes a person id (#1061). */
+async function openInsights(file: string, locale: Locale, persons: boolean | undefined) {
   assertLilaFile(file, locale);
   const project = await openLilaProject(file, { locale });
-  return { project, problems: project.document.problems ?? [] };
+  return { project, problems: scrubbedMessages(project.document.problems ?? [], project.document, persons, locale) };
 }
 
 async function processCardOf(request: LilaProcessCardRequest) {
   const locale = request.locale ?? 'en';
-  const { project, problems } = await openInsights(request.file, locale);
+  const { project, problems } = await openInsights(request.file, locale, request.persons);
   const C = messages(locale).cli;
   const slugs = project.processes.map((p) => p.process.slug).join(', ');
   if (request.process === undefined && project.processes.length > 1) throw new Error(C.lilaProcessRequired(project.file, slugs));
   const found = request.process === undefined ? project.processes[0] : project.processes.find((p) => p.process.slug === request.process);
   if (found === undefined) throw new Error(C.lilaUnknownProcess(project.file, request.process!, slugs));
-  const card = await processCard(project.document, found.process.id ?? found.process.slug);
+  let card = await processCard(project.document, found.process.id ?? found.process.slug);
+  if (card.unreadable !== undefined) {
+    card = withPersonRule({ ...card, unreadable: scrubber(project.document, request.persons, locale)(card.unreadable) }, project.document);
+  }
   return { card, file: project.file, problems };
 }
 
@@ -526,7 +569,7 @@ export async function lilaProcessCardWorkbook(request: LilaProcessCardRequest) {
 
 async function objectCardOf(request: LilaObjectCardRequest) {
   const locale = request.locale ?? 'en';
-  const { project, problems } = await openInsights(request.file, locale);
+  const { project, problems } = await openInsights(request.file, locale, request.persons);
   const { id, type } = request;
   const matches = (project.document.catalog ?? []).filter((o) => o.id === id && (type === undefined || o.type === type));
   try {
@@ -534,7 +577,9 @@ async function objectCardOf(request: LilaObjectCardRequest) {
     if (new Set(matches.map((o) => o.type)).size !== 1) getCatalogObject(project.document, { id, type });
     const found = matches[0]!.type;
     if (!OBJECT_CARD_TYPES.has(found)) throw new Error(agentToolMessages(locale).insightNoCard(found, [...OBJECT_CARD_TYPES].join(', ')));
-    const card = await objectCard(project.document, found, id, { locale });
+    const read = await objectCard(project.document, found, id, { locale });
+    const unreadable = scrubbedMessages(read.unreadable, project.document, request.persons, locale);
+    const card = withPersonRule({ ...read, unreadable }, project.document);
     return { card, file: project.file, problems };
   } catch (error) {
     throw localized(error, project.file, locale);
@@ -557,8 +602,10 @@ export async function lilaObjectCardWorkbook(request: LilaObjectCardRequest) {
 
 async function summaryOf(request: LilaSummaryRequest) {
   const locale = request.locale ?? 'en';
-  const { project, problems } = await openInsights(request.file, locale);
-  return { summary: await repositorySummary(project.document, { locale }), file: project.file, problems };
+  const { project, problems } = await openInsights(request.file, locale, request.persons);
+  const read = await repositorySummary(project.document, { locale });
+  const unreadable = scrubbedMessages(read.unreadable, project.document, request.persons, locale);
+  return { summary: withPersonRule({ ...read, unreadable }, project.document), file: project.file, problems };
 }
 
 export async function lilaRepositorySummary(request: LilaSummaryRequest): Promise<{ readonly summary: RepositorySummary; readonly problems: Problems }> {
@@ -569,6 +616,53 @@ export async function lilaRepositorySummary(request: LilaSummaryRequest): Promis
 export async function lilaRepositorySummaryWorkbook(request: LilaSummaryRequest) {
   const { summary, file, problems } = await summaryOf(request);
   return { ...repositorySummaryWorkbook(summary, { locale: request.locale, includePersons: request.persons }), file, problems };
+}
+
+/* ------------------------------------------------------------------ *
+ * get_process_sipoc (#1011)
+ * ------------------------------------------------------------------ */
+
+export interface LilaProcessSipoc {
+  /** As `--json` and `get_process_sipoc` answer it: without person ids unless `persons`. */
+  readonly sipoc: ProcessSipoc;
+  /** Unit id → name, to say which unit makes a supplier or a customer external. */
+  readonly units: ReadonlyMap<string, string>;
+  readonly file: string;
+  readonly problems: Problems;
+}
+
+async function sipocOf(request: LilaProcessCardRequest) {
+  const locale = request.locale ?? 'en';
+  const { project, problems } = await openInsights(request.file, locale, request.persons);
+  const C = messages(locale).cli;
+  const all = project.processes.map((p) => p.process);
+  const slugs = all.map((p) => p.slug).join(', ');
+  if (request.process === undefined && all.length > 1) throw new Error(C.lilaProcessRequired(project.file, slugs));
+  // An id or a slug; when the slug of one process is the id of another, the id wins.
+  const found = request.process === undefined ? all[0] : (all.find((p) => p.id === request.process) ?? all.find((p) => p.slug === request.process));
+  if (found === undefined) throw new Error(C.lilaUnknownProcess(project.file, request.process!, slugs));
+  const read = await processSipoc(project.document, found.id ?? found.slug, { locale });
+  const units = new Map((project.document.catalog ?? []).flatMap((o) => (o.type === 'unit' ? [[o.id, o.name] as const] : [])));
+  return { read, units, file: project.file, problems };
+}
+
+export async function lilaProcessSipoc(request: LilaProcessCardRequest): Promise<LilaProcessSipoc> {
+  const { read, ...rest } = await sipocOf(request);
+  return { sipoc: request.persons === true ? read : processSipocWithoutPersons(read, request.locale), ...rest };
+}
+
+/** `lilaProcessSipoc` with the XLSX and the CSV of the same read. */
+export async function lilaProcessSipocExports(request: LilaProcessCardRequest, formats: { readonly xlsx: boolean; readonly csv: boolean }) {
+  const { read, units, file, problems } = await sipocOf(request);
+  const options = { locale: request.locale, includePersons: request.persons };
+  return {
+    sipoc: request.persons === true ? read : processSipocWithoutPersons(read, request.locale),
+    units,
+    file,
+    problems,
+    workbook: formats.xlsx ? processSipocWorkbook(read, options) : undefined,
+    csv: formats.csv ? processSipocCsv(read, options) : undefined,
+  };
 }
 
 /* ------------------------------------------------------------------ *
@@ -850,12 +944,12 @@ export async function exportLilaCatalogSheet(request: {
 }
 
 /**
- * A catalog sheet named on the command line or by an agent: untrusted. Refused before it is read
+ * @internal A catalog or KPI sheet named on the command line or by an agent: untrusted. Refused before it is read
  * when it is missing, not a regular file, or larger than a workbook may expand to
  * (`MAX_UNCOMPRESSED`); then read with `readCatalogSheets`, its failures worded as the scenario
  * import words them.
  */
-function readCatalogSheetFile(file: string, locale: Locale): ReturnType<typeof readCatalogSheets> {
+export function readCatalogSheetFile(file: string, locale: Locale): ReturnType<typeof readCatalogSheets> {
   const T = agentToolMessages(locale);
   const path = absolute(file);
   let info: ReturnType<typeof statSync>;
@@ -976,13 +1070,15 @@ export async function lilaElementTable(request: {
     throw new Error(messages(locale).cli.lilaUnknownProcess(project.file, request.process, slugs));
   }
   const table = await repositoryElementTable(project.document, request.process === undefined ? {} : { processes: [request.process] });
-  if (locale === 'en' || table.unreadable.length === 0) return { file: project.file, ...table };
+  // No `persons` option here: a reason never quotes a person id (#1061).
+  const clean = (list: typeof table.unreadable) => scrubbedMessages(list, project.document, false, locale);
+  if (locale === 'en' || table.unreadable.length === 0) return { file: project.file, ...table, unreadable: clean(table.unreadable) };
   // The table's messages are English (#821 has no locale): `raciView`, which words the same check,
   // gives them in the caller's language, reading only the unreadable processes again.
   const view = await raciView(project.document, { processes: table.unreadable.map((p) => p.slug), locale });
   const worded = new Map(view.unreadable.map((p) => [p.slug, p.message]));
   const unreadable = table.unreadable.map((p) => ({ ...p, message: worded.get(p.slug) ?? p.message }));
-  return { file: project.file, ...table, unreadable };
+  return { file: project.file, ...table, unreadable: clean(unreadable) };
 }
 
 /* ------------------------------------------------------------------ *
@@ -1065,7 +1161,7 @@ export async function withDiagram(
     const { xml: drawn, gap } = await drawMissingDiagram(xml, { processId, locale });
     if (drawn !== undefined) return { xml: drawn, laidOut: true };
     if (gap === undefined) return { xml, laidOut: false };
-    return { xml, laidOut: false, note: gap.kind === 'unreadable' ? T.diagramUnreadable(gap.detail) : T.diagramPartial(gap.missing) };
+    return { xml, laidOut: false, note: gap.kind === 'partial' ? T.diagramPartial(gap.missing) : gap.kind === 'prefix-in-use' ? T.diagramRefused(gap.detail) : T.diagramUnreadable(gap.detail) };
   } catch (error) {
     if (!(error instanceof LayoutError)) throw error;
     return { xml, laidOut: false, note: T.diagramLayoutFailed(error.message) };

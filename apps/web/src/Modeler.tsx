@@ -6,7 +6,6 @@
  * propiedades (LILA-060), el overlay de cuellos de botella (LILA-064) y el Worker (LILA-059)
  * pueden crecer sin repartir bpmn-js por toda la aplicación.
  */
-import { idSafe } from '@lila-modeler/engine/bpmn';
 import Modeler from 'bpmn-js/lib/Modeler';
 // Se importa como VALOR, no solo como tipo: `repintar()` vuelve a ejecutar este constructor sobre
 // el renderer vivo para cambiar de tema sin remontar el lienzo (LILA-113; el porqué, allí abajo).
@@ -30,10 +29,10 @@ import type EventBus from 'diagram-js/lib/core/EventBus';
 import type CommandStack from 'diagram-js/lib/command/CommandStack';
 import type Selection from 'diagram-js/lib/features/selection/Selection';
 import { useEffect, useRef } from 'react';
-// El descriptor de la extensión `lila:` es el de `packages/engine/src/bpmn/lila.moddle.json`,
-// única definición del namespace (ADR-012). Se importa del paquete compilado, así que
+// Los descriptores de los namespaces de Lila son los de `packages/engine/src/bpmn/*.moddle.json`,
+// única definición de cada uno (ADR-012, ADR-039). Se importan del paquete compilado, así que
 // `npm run build` de la raíz tiene que haber corrido antes de `vite` (ver package.json).
-import lila from '@lila-modeler/engine/bpmn/lila.moddle.json';
+import { idSafe, LILA_MODDLE } from '@lila-modeler/engine/bpmn';
 // El overlay de cuellos de botella (LILA-064) es el único módulo fuera de este archivo que
 // necesita el `Modeler` de bpmn-js en crudo; en vez de exponerlo, `Modelador.cuellos` le pasa
 // el modelador desde aquí y el resto del shell sigue sin ver bpmn-js.
@@ -348,8 +347,8 @@ export function Lienzo({ xmlInicial, onListo, onEstado, onSeleccion }: Props): R
     if (container === null) return;
 
     const opciones = {
-      // La extensión `lila:` sobrevive a abrir y exportar sin que el modelador la entienda.
-      moddleExtensions: { lila },
+      // Las extensiones de Lila sobreviven a abrir y exportar sin que el modelador las entienda.
+      moddleExtensions: LILA_MODDLE,
       // `moduloColoresDelTema` va DETRÁS de `tokenSimulationModule` a propósito: en didi la
       // última definición de un servicio gana, y así la animación pinta el diagrama con los
       // tokens del tema en vez de en blanco y negro (#264).

@@ -17,12 +17,13 @@
  * What is derived from the whole document (the map index, the lint, the process and map lists) is
  * computed once per document object (`derivados`), not on every selection change.
  */
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   lintMaps, MAP_PALETTE, mapGeometry, mapIndex, processesOf, resolveMapTarget, shownName,
   type MapColorToken, type MapDocument, type MapIndex, type MapNode, type MapTarget, type MapUse, type MapWarning, type ProcessDocument, type ProjectDocument,
 } from '@lila-modeler/engine/project';
 import { COLORES } from '../colores';
+import { marcarBorrador } from '../edicionEnCurso';
 import { useLocale, useStrings } from '../i18n';
 import { mapasEnOrden } from '../MapView';
 import { mapasQueCierranCiclo } from './cyclePicker';
@@ -172,6 +173,10 @@ function CampoTexto({ etiqueta, valor, placeholder, multilinea, confirmar }: {
   const [borrador, setBorrador] = useState(valor);
   const [previo, setPrevio] = useState(valor);
   if (previo !== valor) { setPrevio(valor); setBorrador(valor); }
+  // A draft not written yet makes the project unsaved, as a name typed on the canvas (#1046).
+  const [campo] = useState(() => ({}));
+  useEffect(() => marcarBorrador(campo, borrador !== valor), [campo, borrador, valor]);
+  useEffect(() => () => marcarBorrador(campo, false), [campo]);
   const fijar = (): void => { if (borrador !== valor && !confirmar(borrador)) setBorrador(valor); };
   const teclas = (e: React.KeyboardEvent): void => {
     if (e.key === 'Escape') { e.stopPropagation(); setBorrador(valor); }

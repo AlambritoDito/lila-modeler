@@ -18,7 +18,7 @@ Decidido en ADR-014. El IRI **no necesita resolver** (no hay nada publicado en e
 
 El namespace se declara **una sola vez**, en `bpmn:definitions`, y se usa igual en:
 
-- el editor (`apps/web`, vía `BpmnModeler({ moddleExtensions: { lila } })`),
+- el editor (`apps/web`, vía `BpmnModeler({ moddleExtensions: LILA_MODDLE })`),
 - la CLI y el motor (`packages/engine`),
 - cualquier servidor futuro (`packages/server`, M6).
 
@@ -31,7 +31,8 @@ para [RM-06](SIPOC_AND_IMPACT.md) § 2.2): una app lee el archivo con su propio 
 bpmn-moddle descarta un elemento cuyo namespace conoce y cuyo tipo no. El crecimiento aditivo de
 arriba terminó por eso con 1.0.0 (ADR-039). Los tipos de elemento nuevos van en un **namespace
 hermano** con su propio descriptor y un prefijo que empieza por `lila`; todas las apps anteriores
-conservan sus elementos al abrir, editar y guardar. Los dos primeros, planeados:
+conservan sus elementos al abrir, editar y guardar. El primero está hecho (#1003, sección 2); el
+segundo está planeado:
 
 | Namespace | Prefijo | Elementos | Contrato |
 |---|---|---|---|
@@ -39,7 +40,8 @@ conservan sus elementos al abrir, editar y guardar. Los dos primeros, planeados:
 | `https://lila-modeler.org/schema/bpmn/objects/1` | `lilaobjects` | `lilaobjects:makes`, `lilaobjects:uses` | [RM-08](PRODUCTS_AND_DATA.md) § 5 |
 
 «No existe una segunda copia» vale para cada uno: un descriptor por namespace, compartido por el
-editor, la CLI y el servidor. Un namespace hermano se declara solo en un archivo que lo usa.
+editor, la CLI y el servidor (`packages/engine/src/bpmn/sipoc.moddle.json` para `lilasipoc`). Un namespace
+hermano se declara solo en un archivo que lo usa.
 
 ### Round-trip
 
@@ -170,6 +172,58 @@ viajan con el proceso y el contenedor del proyecto no cambia.
   actividades de llamada incluidas, por su tipo BPMN) en su sección.
 - Un modelo sin atributos extendidos se escribe byte a byte como antes; uno con ellos se abre sin
   avisos en una herramienta que no tiene el descriptor `lila`, y vuelve intacto (sección 8).
+
+### Proveedores y clientes de un proceso (#1003)
+
+Quién le da al proceso sus entradas y quién recibe sus salidas, como referencias al catálogo. El
+contrato es [RM-06](SIPOC_AND_IMPACT.md) § 2; el namespace es el hermano de la sección 1.
+
+```xml
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"
+                  xmlns:lila="https://lila-modeler.org/schema/bpmn/1"
+                  xmlns:lilasipoc="https://lila-modeler.org/schema/bpmn/sipoc/1" …>
+  <bpmn:process id="Process_CheckIn" isExecutable="false">
+    <bpmn:extensionElements>
+      <lila:controlRef ref="control-h0d41lyr3c0n" />
+      <lilasipoc:supplier type="unit" ref="unit-h6b00k1ngd3k" />
+      <lilasipoc:customer type="role" ref="role-h9gu3st0000a" />
+    </bpmn:extensionElements>
+    …
+```
+
+| Elemento | Atributos | Qué documenta | Apunta a |
+|---|---|---|---|
+| `lilasipoc:supplier` | `type` (`role`\|`unit`), `ref` | Un proveedor del proceso. | id del objeto `role` o `unit`. |
+| `lilasipoc:customer` | `type` (`role`\|`unit`), `ref` | Un cliente del proceso. | id del objeto `role` o `unit`. |
+
+El descriptor es `packages/engine/src/bpmn/sipoc.moddle.json`, exportado como
+`@lila-modeler/engine/bpmn/sipoc.moddle.json`. `LILA_MODDLE` (`@lila-modeler/engine/bpmn`) lo reúne
+con `lila.moddle.json`, y es lo que toma cada registro en el motor y en la app.
+
+- Son referencias al catálogo (#1004): «dónde se usa», el aviso de referencia sin resolver y el
+  borrado seguro las ven ([RM-06](SIPOC_AND_IMPACT.md) § 5). El documento del proceso y el manual
+  del repositorio no las listan.
+- Van en un `bpmn:process`. Lo que se escribe en un pool va a su proceso. Las entradas que otra
+  herramienta dejó en un pool se leen como de su proceso, después de las propias, y pasan al proceso
+  con la siguiente escritura de esa lista. Cualquier otro elemento se rechaza.
+- El orden es el del archivo. Una escritura reemplaza la lista entera, escribe cada `type` y `ref`
+  una vez, y deja como estaban las entradas que conserva, con los atributos o el contenido que tengan.
+- Una escritura acepta solo los tipos `role` y `unit`, salvo que el proceso ya tenga esa entrada. Un
+  lector entrega un tipo desconocido tal como está. Un `ref` vacío se rechaza.
+- Abrir y guardar un archivo con estos elementos en una app que no los conoce, incluida cualquier
+  Lila anterior a 2.0.0-alpha.11, los conserva: bpmn-moddle devuelve un namespace desconocido
+  (sección 8).
+- Sin estos elementos, un archivo no declara el namespace y sus bytes son los de antes.
+
+**Un archivo que usa `lila` o `lilasipoc` para otro namespace** se puede leer, simular y exportar,
+pero no escribir: bpmn-moddle perdería los elementos y atributos de ese prefijo. Toda escritura del
+motor se rechaza, antes que cualquier otra comprobación, con «este archivo usa el prefijo
+"lilasipoc" para http://acme.example/sipoc, así que no se puede escribir.» El otro namespace de
+Lila también es otro: `lila` para el de `lilasipoc` se rechaza igual. Una declaración que nada usa no
+cuenta, y los namespaces de Lila pueden llevar cualquier otro prefijo. Cuando un archivo vuelve a
+ligar ese otro prefijo, más adentro, a un segundo namespace, y un elemento de Lila o de BPMN
+cambiaría de namespace al escribir, la escritura también se rechaza, como contenido que no se puede escribir de
+vuelta.
 
 ### Qué NO es v1
 
@@ -454,7 +508,7 @@ que la fidelidad byte a byte no es una promesa.
 |---|---|---|---|
 | Camunda Desktop Modeler (y cualquier editor construido sobre las librerías de bpmn.io) | bpmn-js 18.28.0 sobre bpmn-moddle 10.2.0 | se conserva | round-trip headless sobre ese mismo núcleo, con y sin el descriptor (`apps/web/src/bpmnRoundtrip.test.ts`) |
 | Cualquier herramienta sobre bpmn-moddle a secas (conversores, servidores, la CLI de Lila) | bpmn-moddle 10.2.0 | se conserva | `packages/engine/test/bpmn-roundtrip.test.ts` |
-| Lila Modeler mismo (web y escritorio) | bpmn-js con `moddleExtensions: { lila }` | se conserva | sección 7, más `apps/web/src/exportar.test.ts` |
+| Lila Modeler mismo (web y escritorio) | bpmn-js con `moddleExtensions: LILA_MODDLE` | se conserva | sección 7, más `apps/web/src/exportar.test.ts` |
 | Signavio | propietaria, SaaS | sin verificar | no hay cuenta disponible |
 | ADONIS | propietaria | sin verificar | no hay licencia disponible |
 | Bizagi Modeler | propietaria | sin verificar | no hay licencia disponible; la dirección opuesta —que Lila conserve un `bizagi:` ajeno al abrir y exportar— la cubren los fixtures de `examples/bizagi-exports` en `apps/web/src/exportar.test.ts` |

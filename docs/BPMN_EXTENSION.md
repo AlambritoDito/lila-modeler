@@ -18,7 +18,7 @@ Decided in ADR-014. The IRI **does not need to resolve** (nothing is published a
 
 The namespace is declared **exactly once**, in `bpmn:definitions`, and is used the same way in:
 
-- the editor (`apps/web`, via `BpmnModeler({ moddleExtensions: { lila } })`),
+- the editor (`apps/web`, via `BpmnModeler({ moddleExtensions: LILA_MODDLE })`),
 - the CLI and the engine (`packages/engine`),
 - any future server (`packages/server`, M6).
 
@@ -31,7 +31,7 @@ All three read the same descriptor: `packages/engine/src/bpmn/lila.moddle.json` 
 drops an element whose namespace it knows and whose type it does not. The additive growth above
 therefore ended with 1.0.0 (ADR-039). New element types go in a **sibling namespace** with its own
 descriptor and a prefix that starts with `lila`; every older app keeps its elements on open, edit and
-save. The first two, planned:
+save. The first one is built (#1003, section 2); the second is planned:
 
 | Namespace | Prefix | Elements | Contract |
 |---|---|---|---|
@@ -39,7 +39,8 @@ save. The first two, planned:
 | `https://lila-modeler.org/schema/bpmn/objects/1` | `lilaobjects` | `lilaobjects:makes`, `lilaobjects:uses` | [RM-08](PRODUCTS_AND_DATA.md) § 5 |
 
 "No second copy" holds for each: one descriptor per namespace, shared by the editor, the CLI and the
-server. A sibling namespace is declared only in a file that uses it.
+server (`packages/engine/src/bpmn/sipoc.moddle.json` for `lilasipoc`). A sibling namespace is declared
+only in a file that uses it.
 
 ### Round-trip
 
@@ -168,6 +169,56 @@ the project container does not change.
   BPMN type) in its section.
 - A model without extended attributes is written byte for byte as before; one with them opens in a
   tool without the `lila` descriptor with no warnings, and comes back intact (section 8).
+
+### Suppliers and customers of a process (#1003)
+
+Who gives the process its inputs and who gets its outputs, as references to the catalog. The
+contract is [RM-06](SIPOC_AND_IMPACT.md) § 2; the namespace is the sibling one of section 1.
+
+```xml
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"
+                  xmlns:lila="https://lila-modeler.org/schema/bpmn/1"
+                  xmlns:lilasipoc="https://lila-modeler.org/schema/bpmn/sipoc/1" …>
+  <bpmn:process id="Process_CheckIn" isExecutable="false">
+    <bpmn:extensionElements>
+      <lila:controlRef ref="control-h0d41lyr3c0n" />
+      <lilasipoc:supplier type="unit" ref="unit-h6b00k1ngd3k" />
+      <lilasipoc:customer type="role" ref="role-h9gu3st0000a" />
+    </bpmn:extensionElements>
+    …
+```
+
+| Element | Attributes | What it documents | Points to |
+|---|---|---|---|
+| `lilasipoc:supplier` | `type` (`role`\|`unit`), `ref` | A supplier of the process. | id of the `role` or `unit` object. |
+| `lilasipoc:customer` | `type` (`role`\|`unit`), `ref` | A customer of the process. | id of the `role` or `unit` object. |
+
+The descriptor is `packages/engine/src/bpmn/sipoc.moddle.json`, exported as
+`@lila-modeler/engine/bpmn/sipoc.moddle.json`. `LILA_MODDLE` (`@lila-modeler/engine/bpmn`) holds it
+together with `lila.moddle.json`, and is what every registration in the engine and the app takes.
+
+- They are catalog references (#1004): "where used", the unresolved-reference warning and safe delete
+  see them ([RM-06](SIPOC_AND_IMPACT.md) § 5). The process document and the repository manual do not
+  list them.
+- They go on a `bpmn:process`. A write to a pool goes to its process. Entries that another tool left
+  on a pool are read as its process's, after the process's own, and move to the process with the
+  next write of that list. Any other element is refused.
+- The order is the order in the file. A write replaces the whole list, writes each `type` and `ref`
+  once, and leaves the entries it carries as they were, with any attribute or content of their own.
+- A write takes only the types `role` and `unit`, unless the process has that entry already. A
+  reader gives an unknown type as found. An empty `ref` is refused.
+- Opening and saving a file with these elements in an app that does not know them, any Lila before
+  2.0.0-alpha.11 included, keeps them: bpmn-moddle writes an unknown namespace back (section 8).
+- Without these elements a file does not declare the namespace, and its bytes are as before.
+
+**A file that uses `lila` or `lilasipoc` for another namespace** can be read, simulated and exported,
+but not written: bpmn-moddle would lose the elements and attributes under that prefix. Every write
+of the engine is refused, before any other check, with "this file uses the prefix "lilasipoc" for
+http://acme.example/sipoc, so it cannot be written." The other namespace of Lila counts as
+another: `lila` for the `lilasipoc` one is refused too. A declaration nothing uses does not count,
+and Lila's namespaces may have any other prefix. When a file binds that other prefix again, inside,
+to a second namespace, and an element of Lila or BPMN would change namespace with the write, the
+write is refused too, as content that cannot be written back.
 
 ### What is NOT v1
 
@@ -453,7 +504,7 @@ is not a promise.
 |---|---|---|---|
 | Camunda Desktop Modeler (and any editor built on bpmn.io's libraries) | bpmn-js 18.28.0 over bpmn-moddle 10.2.0 | preserved | headless round trip over that same core, with and without the descriptor (`apps/web/src/bpmnRoundtrip.test.ts`) |
 | Any tool on bpmn-moddle alone (converters, servers, the Lila CLI) | bpmn-moddle 10.2.0 | preserved | `packages/engine/test/bpmn-roundtrip.test.ts` |
-| Lila Modeler itself (web and desktop) | bpmn-js with `moddleExtensions: { lila }` | preserved | section 7, plus `apps/web/src/exportar.test.ts` |
+| Lila Modeler itself (web and desktop) | bpmn-js with `moddleExtensions: LILA_MODDLE` | preserved | section 7, plus `apps/web/src/exportar.test.ts` |
 | Signavio | proprietary, SaaS | not verified | no account available |
 | ADONIS | proprietary | not verified | no licence available |
 | Bizagi Modeler | proprietary | not verified | no licence available; the opposite direction — Lila keeping a foreign `bizagi:` across open/export — is covered by the `examples/bizagi-exports` fixtures in `apps/web/src/exportar.test.ts` |

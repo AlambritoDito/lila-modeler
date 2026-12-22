@@ -14,7 +14,7 @@ import {
   CatalogError,
   isAdoptableId,
   processesOf,
-  usageIndex,
+  isUnknownParty,
   type CatalogObject,
   type CatalogOperationResult,
   type CatalogUse,
@@ -22,7 +22,9 @@ import {
   type ProjectDocument,
   type UnresolvedReference,
   deleteCatalogObject,
+  relationOf,
 } from '@lila-modeler/engine/project';
+import { readCatalogReferences } from '@lila-modeler/engine/bpmn';
 import type { CatalogIndexState } from './catalogo';
 
 /** What happens to the references of an object in use when it is deleted (RM-01 § 3.4). */
@@ -65,7 +67,8 @@ export function adoptionRewrites(catalog: readonly CatalogObject[], id: string):
 /** The unresolved references adopting `id` as a `type` resolves, or why they are not known yet. */
 export function adoptionPlaces(index: CatalogIndexState, type: string, id: string): readonly UnresolvedReference[] | 'pending' | 'unavailable' {
   if (typeof index === 'string') return index;
-  return index.unresolved.filter((r) => r.type === type && r.id === id);
+  // A supplier or customer of an unknown type is not adopted: it points at no object (RM-06 § 5.4).
+  return index.unresolved.filter((r) => r.type === type && r.id === id && !('element' in r && isUnknownParty(r.relation)));
 }
 
 /** One catalog reference of an element: its relation (`responsibility:R`, `systemRef`…) and the id it holds. */
@@ -77,19 +80,16 @@ export interface ElementReference {
 /** By element id, the catalog references that element must end up with, in order (`[]`: none). */
 export type ReferenceChanges = ReadonlyMap<string, readonly ElementReference[]>;
 
-/** Every catalog reference of `xml` by element, in document order, as the engine's usage index reads them. */
+/**
+ * Every catalog reference of `xml` by element, in document order, each copy of a repeated one: the
+ * usage index counts a repeated supplier or customer once, and the canvas must keep them all.
+ */
 async function referencesByElement(xml: string): Promise<Map<string, ElementReference[]>> {
-  const index = await usageIndex({
-    version: 1, id: 'scan', name: 'scan',
-    model: { id: 'scan', name: 'model.bpmn', xml, revision: 0 },
-    scenarios: {}, scenarioRevisions: {}, runs: [],
-  });
   const out = new Map<string, ElementReference[]>();
-  for (const reference of index.unresolved) {
-    if (!('element' in reference)) continue;
-    const list = out.get(reference.element) ?? [];
-    list.push({ relation: reference.relation, id: reference.id });
-    out.set(reference.element, list);
+  for (const reference of await readCatalogReferences(xml)) {
+    const list = out.get(reference.elementId) ?? [];
+    list.push({ relation: relationOf(reference), id: reference.ref });
+    out.set(reference.elementId, list);
   }
   return out;
 }

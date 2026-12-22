@@ -1782,6 +1782,10 @@ export const es: Strings = {
     errorArchivoOcupado: (ruta: string): string =>
       `E-ARCHIVO-OCUPADO: otro programa está guardando ${ruta} ahora mismo, así que no se guardó nada. ` +
       'Vuelve a intentarlo en un momento.',
+    /** `E-GUARDADO-CORTADO` del disco (#1031): el guardado perdió su bloqueo a la mitad. */
+    errorGuardadoCortado: (ruta: string): string =>
+      `E-GUARDADO-CORTADO: otro programa tomó el relevo en ${ruta} mientras este guardado estaba detenido, así que se cortó a la mitad y hay archivos nuevos y anteriores. ` +
+      'Las copias anteriores quedan al lado (*.prev-*). Vuelve a abrirlo y revisa, o usa «Guardar como» para escribir la tuya entera en otro sitio.',
     /** `E-CAMBIO-EXTERNO` del disco (#539): `nombre` cambió fuera de Lila desde la última lectura. */
     errorCambioExterno: (nombre: string): string =>
       `E-CAMBIO-EXTERNO: ${nombre} cambió o se quitó fuera de Lila desde que Lila lo leyó o guardó por última vez, así que no se guardó nada. ` +
@@ -2412,6 +2416,7 @@ export const es: Strings = {
       relaciones: {
         'responsibility:R': 'Responsable (R)', 'responsibility:A': 'Aprobador (A)', 'responsibility:C': 'Consultado (C)', 'responsibility:I': 'Informado (I)',
         systemRef: 'Sistema', documentRef: 'Documento', input: 'Entrada', output: 'Salida', riskRef: 'Riesgo', controlRef: 'Control', kpiRef: 'KPI',
+        'supplier:role': 'Proveedor', 'supplier:unit': 'Proveedor', 'customer:role': 'Cliente', 'customer:unit': 'Cliente',
       },
       sinResolver: 'Referencias sin resolver',
       sinResolverNinguna: 'Ninguna: todas las referencias apuntan a un objeto del catálogo.',
@@ -2981,6 +2986,7 @@ export const es: Strings = {
     dibujo: (nombre: string): string => `Mapa ${nombre}, solo lectura`,
     error: (detalle: string): string => `No se pudo dibujar el mapa: ${detalle}`,
     noDisponible: 'No disponible para un mapa. Abre la pestaña de un proceso para usarlo.',
+    sinSimular: 'Hay un mapa en pantalla. Abre la pestaña de un proceso para simular.',
     nuevo: 'Nuevo mapa…',
     tituloNuevo: 'Nuevo mapa',
     nombre: 'Nombre del mapa',

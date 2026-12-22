@@ -685,14 +685,16 @@ decisions of § 10 stand.
 
 ## 7. Failure recovery
 
-- **Folder.** `commitWithRollback` (`projectIO.ts`) already writes temporary files, renames each
-  destination aside to `.prev-*`, renames the new ones in, rolls back in reverse order on failure,
+- **Folder.** `commitWithRollback` (`projectIO.ts`) already writes temporary files, keeps each
+  destination beside it as `.prev-*`, renames the new ones over, rolls back in reverse order on failure,
   and leaves `lila-recovery.json` with `E-RECUPERACION-PENDIENTE` when even the rollback fails. A
   version 3 commit uses it unchanged, in this order: new attachments first (new names, never
   overwrite anything, so a crash leaves at most an unreferenced attachment), then process files and
   objects, then the manifest, and the removals last — the order the version 2 save already uses (QA
   of #511), so a crash leaves the old manifest pointing at files that still exist. The exact order,
-  a copy's included, is in [RM-04](ATTACHMENTS.md) § 14.1. Readers ignore `*.tmp-*` and `*.prev-*`.
+  a copy's included, is in [RM-04](ATTACHMENTS.md) § 14.1. Readers ignore `*.tmp-*`, and report `*.prev-*` as a save that was cut
+  short. All of it runs under the folder's lock
+  ([PROJECT_FORMAT.md](PROJECT_FORMAT.md#more-than-one-writer-of-a-folder)).
 - **Archive.** `writeLilaFile` writes a temporary file next to the destination and renames it over
   the old one inside the `.lila.lock` (`withLilaLock`): the archive on disk is always the old one or
   the new one. Nothing changes.

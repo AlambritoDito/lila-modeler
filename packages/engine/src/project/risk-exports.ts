@@ -8,12 +8,13 @@
  * a missing row would read as a risk that does not exist. The register's `risk`, `control` and
  * `risk-scale` sheets follow § 10 instead (the row is left out). Both are listed in `tooLong`.
  */
+import { REFUSED_BY_XML } from '../format.js';
 import { readCatalogReferences } from '../bpmn/annotate.js';
 import { toCsv } from '../csv.js';
 import { agentToolMessages, type AgentToolMessages, type Locale } from '../messages/index.js';
 import { workbook, type CellValue, type SheetSpec } from '../xlsx.js';
 import { isLevels, type CatalogObject } from './catalog.js';
-import { CATALOG_TABLE_COLUMNS, DROPPED_BY_XML, inspect, leftOut, MAX_CELL, tableOf, type CatalogTableReport, type TableExportReport } from './catalog-table.js';
+import { CATALOG_TABLE_COLUMNS, inspect, leftOut, MAX_CELL, tableOf, type CatalogTableReport, type TableExportReport } from './catalog-table.js';
 import { processesOf, processIds } from './repository.js';
 import {
   byName,
@@ -91,7 +92,7 @@ export function guarded(sheet: Sheet, xlsx: boolean, report: { lossy: { id: stri
       report.tooLong.push({ ...where(), length: cell.length });
       return T.riskCellTooLong();
     }
-    if (xlsx && DROPPED_BY_XML.test(cell)) report.lossy.push(where());
+    if (xlsx && REFUSED_BY_XML.test(cell)) report.lossy.push(where());
     return cell;
   };
   return {

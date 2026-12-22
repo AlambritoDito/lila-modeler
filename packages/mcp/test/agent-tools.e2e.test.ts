@@ -317,6 +317,26 @@ test('the catalog sheet tools (#823): export, a dry run that writes nothing, one
   expect(missing).toEqual({ isError: true, text: `import_catalog_sheet: no existe el archivo ${temp}/none.xlsx.` });
 }, 120_000);
 
+test('#1048: a role description _x0041_, _x000D_ or \'=1 goes to a repository without that role unchanged, as XLSX and as CSV', async () => {
+  const texts = ['_x0041_', '_x000D_', "'=1"];
+  writeFileSync(join(temp, 'source.lila'), hotelLila(2));
+  for (const [i, description] of texts.entries()) {
+    const created = await call('create_catalog_object', { project: 'source.lila', type: 'role', name: `Auditor ${i}`, description });
+    expect(created.isError, created.text).toBe(false);
+  }
+  for (const format of ['xlsx', 'csv'] as const) {
+    const target = `target-${format}.lila`;
+    writeFileSync(join(temp, target), hotelLila(2));
+    const type = format === 'csv' ? { type: 'role' } : {};
+    const exported = await call('export_catalog_sheet', { project: 'source.lila', format, saveTo: `1048.${format}`, ...type });
+    expect(exported.isError, exported.text).toBe(false);
+    const imported = await call('import_catalog_sheet', { project: target, sheet: `1048.${format}`, createWithIds: true, ...type });
+    expect(imported.isError, imported.text).toBe(false);
+    const stored = decodeLila(readFileSync(join(temp, target))).catalog ?? [];
+    expect(texts.map((_, i) => stored.find((o) => o.name === `Auditor ${i}`)?.['description'])).toEqual(texts);
+  }
+}, 120_000);
+
 test('#780: validate_bpmn lists an object reference to nothing with the object shape', async () => {
   writeFileSync(join(temp, 'refs.lila'), hotelLila(2));
   const created = await call('create_catalog_object', { project: 'refs.lila', type: 'role', name: 'Receptionist' });

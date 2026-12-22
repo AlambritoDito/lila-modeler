@@ -147,3 +147,18 @@ describe('reference changes (#675)', () => {
     expect(plano(await referenceChanges(a, xml('T', '')))).toEqual({ T: [] });
   });
 });
+
+describe('suppliers of an unknown type (#1004)', () => {
+  const sipoc = xml('Task_Sipoc', '')
+    .replace('xmlns:lila=', 'xmlns:lilasipoc="https://lila-modeler.org/schema/bpmn/sipoc/1" xmlns:lila=')
+    .replace('<bpmn:task', '<bpmn:extensionElements><lilasipoc:supplier type="person" ref="person-x" /><lilasipoc:customer type="unit" ref="unit-x" /></bpmn:extensionElements><bpmn:task');
+
+  it('resolve to nothing in the panel index and are not adopted', async () => {
+    const person: CatalogObject = { type: 'person', id: 'person-x', name: 'X', revision: 1 };
+    const index = buildIndex([person], await scanProcesses([{ slug: 'sipoc', xml: sipoc }], new Map()));
+    expect(index.uses['person/person-x']).toEqual([]);
+    expect(index.unresolved.map((r) => r.id)).toContain('person-x');
+    expect(adoptionPlaces(index, 'person', 'person-x')).toEqual([]);
+    expect(adoptionPlaces(index, 'unit', 'unit-x')).toHaveLength(1);
+  });
+});

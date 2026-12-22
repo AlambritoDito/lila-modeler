@@ -246,11 +246,7 @@ export function seedModelXml(): string {
 <bpmndi:BPMNEdge id="EdgeB_${suffix}" bpmnElement="${g}"><di:waypoint x="360" y="198"/><di:waypoint x="430" y="198"/></bpmndi:BPMNEdge>
 </bpmndi:BPMNPlane></bpmndi:BPMNDiagram></bpmn:definitions>`);
 }
-export function changeToken(id: string, modelRevision: number, scenarios: Readonly<Record<string, number>>, runIds: readonly string[]): string {
-  return JSON.stringify([id, modelRevision, scenarios, runIds]);
-}
-
-/** What the change token of a repository (#498) reads from each process. */
+/** What the change token (#498) reads from each process. */
 export interface ProcessTokenPart {
   readonly slug: string;
   readonly name: string;
@@ -260,10 +256,10 @@ export interface ProcessTokenPart {
 }
 
 /**
- * The change token of a project with more than one process: every process in order, so adding,
- * renaming, deleting or editing any of them — not only the one on the canvas — marks it dirty, and
- * switching tabs does not. A one-process project keeps `changeToken`, whose tuple the loose-diagram
- * save still parses (`App.tsx`).
+ * The change token of a project: every process in order, so adding, renaming, deleting or editing
+ * any of them — not only the one on the canvas — marks it dirty, and switching tabs does not. One
+ * process alone also counts with its slug and name (#1033): it may not be the one in the file. The
+ * loose-diagram save parses it (`App.tsx`).
  */
 export function repositoryToken(id: string, processes: readonly ProcessTokenPart[]): string {
   return JSON.stringify([id, processes.map((p) => [p.slug, p.name, p.revision, p.scenarioRevisions, p.runIds])]);
@@ -273,11 +269,9 @@ export function tokenPart(process: ProcessDocument): ProcessTokenPart {
   return { slug: process.slug, name: process.name, revision: process.model.revision, scenarioRevisions: process.scenarioRevisions, runIds: process.runs.map((r) => r.id) };
 }
 
-/** The change token of a whole document, as saved or opened. */
+/** The change token of a whole document, as opened. */
 export function documentToken(doc: ProjectDocument): string {
-  return (doc.processes?.length ?? 0) > 0
-    ? repositoryToken(doc.id, processesOf(doc).map(tokenPart))
-    : changeToken(doc.id, doc.model.revision, doc.scenarioRevisions, doc.runs.map((r) => r.id));
+  return repositoryToken(doc.id, processesOf(doc).map(tokenPart));
 }
 
 /**

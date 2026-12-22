@@ -9,6 +9,7 @@
  *
  * Pure: no `node:*`, no clock.
  */
+import { REFUSED_BY_XML } from './format.js';
 import { REF_KINDS, type RefKind } from './bpmn/annotate.js';
 import { toCsv } from './csv.js';
 import { build, type ProcessDocumentInput } from './process-document.js';
@@ -153,7 +154,7 @@ export function elementTable(input: ProcessDocumentInput, context: ElementTableC
   }
   const refs = (kind: RefKind | 'responsibility', ids: readonly string[]): ElementRefs => {
     if (context.catalog === undefined) return { ids, names: ids };
-    const type = expectedTypeOf(kind);
+    const type = expectedTypeOf({ kind })!;
     const ofType = byType.get(type);
     // As the document's `catalogName`: the absence of a whole type may say nothing (`isSilentWhenAbsent`).
     if (ofType === undefined && isSilentWhenAbsent(type)) return { ids, names: ids };
@@ -207,8 +208,6 @@ export interface UnreadableProcess {
   readonly message: string;
 }
 
-/** The characters `escapeXml` drops. */
-const DROPPED = /[\u0000-\u0008\u000B\u000C\u000E-\u001F￾￿\p{Cs}]/u;
 const CELL_LIMIT = 32_767;
 
 /** The cells to export and the report; `xlsx` decides whether dropped characters are lossy. */
@@ -225,7 +224,7 @@ function exported(table: ElementTable, xlsx: boolean): { rows: (string | null)[]
       return false;
     }
     if (xlsx) cells.forEach((cell, column) => {
-      if (typeof cell === 'string' && DROPPED.test(cell)) lossy.push({ id, column: table.columns[column]! });
+      if (typeof cell === 'string' && REFUSED_BY_XML.test(cell)) lossy.push({ id, column: table.columns[column]! });
     });
     return true;
   });
