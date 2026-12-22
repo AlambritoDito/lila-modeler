@@ -60,6 +60,7 @@ import { expectedTypeOf, referencesOf } from './project/usage.js';
 import type { ResolvedScenario } from './scenario.js';
 import { version as ENGINE_VERSION } from './version.js';
 import { parametersSheet, resourceNamesOf, scenarioSheets } from './xlsx-report.js';
+import { escapeMarkup, xmlSafe } from './format.js';
 import { escapeXml, FIXED_MTIME, type CellFormat, type CellValue, type SheetSpec } from './xlsx.js';
 
 /** One block of the document, in reading order. Table cells are already text. */
@@ -615,8 +616,12 @@ export function build(
 
   // Extended attributes (#509): one labelled line per filled-in attribute, under the element.
   const definitions = Object.values(annotations).flatMap((a) => a.attributeDefinitions ?? []);
-  const attributesOf = (id: string, category: ElementCategory | undefined) =>
-    effectiveAttributes(definitions, category, own(annotations, id)?.attributes ?? []);
+  const attributesOf = (id: string, category: ElementCategory | undefined) => {
+    const attributes = effectiveAttributes(definitions, category, own(annotations, id)?.attributes ?? []);
+    // In the manual without persons (#988), a value that is exactly a person's id. `export doc` prints it as stored.
+    if (chapter === undefined || !withoutPersons) return attributes;
+    return attributes.map((a) => (catalog?.get('person')?.objects.has(a.value) === true ? { ...a, value: C.docPersonOmitted() } : a));
+  };
   // An attribute without a name, or whose definition is gone, comes under its id.
   const attributeNames = new Set(definitions.map((d) => d.name).filter((name) => name.trim() !== ''));
   const attributeLines = (id: string, category: ElementCategory | undefined): void => {
@@ -1312,12 +1317,8 @@ export function toDocx(doc: ProcessDocument): Uint8Array {
  * HTML
  * ------------------------------------------------------------------ */
 
-function escapeHtml(text: string): string {
-  return text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
-}
-
 function htmlText(text: string): string {
-  return escapeHtml(text.replace(/\r\n?/g, '\n')).replaceAll('\n', '<br>');
+  return escapeMarkup(text.replace(/\r\n?/g, '\n')).replaceAll('\n', '<br>');
 }
 
 /**
@@ -1381,7 +1382,7 @@ export function toHtml(doc: ProcessDocument): string {
       case 'contents': {
         const items = marks.entries.map(({ mark, text }) => `<li><a href="#_Toc${mark}">${htmlText(text)}</a></li>`).join('');
         const title = block.title === undefined ? '' : `<p>${htmlText(block.title)}</p>`;
-        return items === '' ? '' : `<nav aria-label="${escapeHtml(messages(doc.locale).cli.docContents())}">${title}<ol>${items}</ol></nav>`;
+        return items === '' ? '' : `<nav aria-label="${escapeMarkup(messages(doc.locale).cli.docContents())}">${title}<ol>${items}</ol></nav>`;
       }
       case 'image': {
         // Twips to millimetres: the height `pictureScale` leaves the picture on its page.
@@ -1390,12 +1391,12 @@ export function toHtml(doc: ProcessDocument): string {
           : ` style="--h:${(((pictureBox(block.landscape === true, block.room)[1] / 635) * 25.4) / 1440).toFixed(1)}mm"`;
         const svg = block.chart === undefined ? doc.svg : doc.charts?.[block.chart]?.svg;
         if (svg !== undefined) {
-          return `<img src="data:image/svg+xml;base64,${btoa(strFromU8(strToU8(svg), true))}" alt="${escapeHtml(block.alt)}"${room}>`;
+          return `<img src="data:image/svg+xml;base64,${btoa(strFromU8(strToU8(xmlSafe(svg)), true))}" alt="${escapeMarkup(block.alt)}"${room}>`;
         }
         const bytes = block.chart === undefined ? png : doc.charts?.[block.chart]?.png;
         return bytes === undefined
           ? ''
-          : `<img src="data:image/png;base64,${btoa(strFromU8(bytes, true))}" alt="${escapeHtml(block.alt)}"${room}>`;
+          : `<img src="data:image/png;base64,${btoa(strFromU8(bytes, true))}" alt="${escapeMarkup(block.alt)}"${room}>`;
       }
       case 'table': {
         const header = block.headers.map((text) => `<th${report ? ' scope="col"' : ''}>${htmlText(text)}</th>`).join('');
@@ -1442,7 +1443,7 @@ export function toHtml(doc: ProcessDocument): string {
     `<!doctype html>\n<html lang="${doc.locale}"><head><meta charset="utf-8">` +
     '<meta name="viewport" content="width=device-width, initial-scale=1">' +
     `<meta name="generator" content="Lila Modeler ${ENGINE_VERSION}">` +
-    `<title>${escapeHtml(doc.title)}</title><style>${HTML_STYLE}${report ? REPORT_STYLE : ''}${doc.paged === true ? PAGED_STYLE : ''}</style></head>\n` +
+    `<title>${escapeMarkup(doc.title)}</title><style>${HTML_STYLE}${report ? REPORT_STYLE : ''}${doc.paged === true ? PAGED_STYLE : ''}</style></head>\n` +
     `<body>\n${report ? `<main${wraps ? ' style="overflow-wrap:anywhere"' : ''}>\n${body}\n</main>` : body}\n</body></html>\n`
   );
 }
