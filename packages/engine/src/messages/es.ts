@@ -763,6 +763,7 @@ export const es: Catalog = {
       `la corrida "${id}" del proceso "${slug}" de ${file} es de un modelo o escenario anterior: el documento ` +
       'mezclaría el modelo de hoy con resultados viejos. Exporta sus resultados o vuelve a simular.',
     exportNoDiagram: () => 'El modelo no tiene diagrama (BPMN DI): el documento va sin él.',
+    reservedModelId: (element) => `El ${element} tiene el id "__proto__", que está reservado: cámbialo en la herramienta que escribió el archivo.`,
     exportDiagramNone: () =>
       'el modelo no tiene diagrama (BPMN DI) que dibujar. Maquétalo con edit_process (layout: true, lila process edit) o dibújalo en un editor BPMN; put_process_bpmn y create_project maquetan un modelo que reciben sin él.',
     exportDiagramUnreadable: (detail) =>
@@ -806,6 +807,7 @@ export const es: Catalog = {
     outlineInvalid: (detail) => `el esquema del proceso no es válido:\n${detail}`,
     outlineDuplicateId: (id) => `el id "${id}" se usa más de una vez (pasos, inicios y eventos adjuntos comparten un solo conjunto de ids).`,
     outlineBadId: (id) => `el id "${id}" no es un id BPMN válido (letras, dígitos, "_", "-" y ".", sin empezar por dígito).`,
+    outlineProtoId: (id) => `el id "${id}" está reservado y no se puede usar.`,
     outlineReservedId: (id) => `el id de paso "${id}" choca con un id que Lila genera (inicio, fin, flujos, carriles, diagrama); renombra el paso.`,
     outlineDuplicateLane: (lane) => `el carril "${lane}" aparece más de una vez.`,
     outlineUnknownLane: (step, lane) => `paso "${step}": el carril "${lane}" no está en "lanes".`,
@@ -893,6 +895,8 @@ export const es: Catalog = {
     editContentLoss: (detail) => `el modelo tiene contenido que el lector BPMN no sabe reescribir, así que editarlo lo perdería: ${detail}`,
     lossDuplicateId: (id, tag, line) =>
       `línea ${line}: <${tag}> repite el id "${id}" de un elemento anterior, y el id es la única clave de un elemento; dale a uno de los dos un id propio (y apunta a él las referencias que le correspondan)`,
+    lossReservedId: (id, tag, line) =>
+      `línea ${line}: el id "${id}" de <${tag}> está reservado y no se puede usar; cámbialo, y también las referencias a él`,
     lossIllegalId: (id, tag, line) =>
       `línea ${line}: el id "${id}" de <${tag}> no es un nombre XML; renómbralo, y las referencias a él, para que empiece por letra o "_" y use solo letras, dígitos, "_", "-" y "."`,
     lossStrayText: (text, line) =>

@@ -3,6 +3,7 @@
  * refusal listed, the input string kept when nothing changes; plus the RACI-letter rule and the
  * id-list cell of the element table. On session 4's "Hotel tables" fixture (#820).
  */
+import { parseBpmn } from '../../src/bpmn/parse.js';
 import { describe, expect, it, test } from 'vitest';
 
 import {
@@ -174,13 +175,20 @@ describe('annotateElements (#804)', () => {
     expect(bad.refusals.map((x) => x.reason)).toEqual(['attribute-number', 'unknown-attribute', 'attribute-not-applicable']);
   });
 
-  test('elements with Object.prototype names (#762): rejects with the ContentLossError annotateElement throws', async () => {
+  test('`__proto__` (#762): rejects with the ContentLossError annotateElement throws, naming it', async () => {
     const xml = modelOf('archive', hotelTablesIds());
-    await expect(annotateElement(xml, '__proto__', { documentation: 'x' })).rejects.toBeInstanceOf(AnnotationContentLossError);
+    await expect(annotateElement(xml, '__proto__', { documentation: 'x' })).rejects.toThrow('"kind":"reservedId","id":"__proto__"');
     await expect(annotateElements(xml, [{ elementId: '__proto__', documentation: 'x' }])).rejects.toBeInstanceOf(AnnotationContentLossError);
   });
 
-  it.todo('once #762 is fixed, edits of __proto__ and toString apply and are read back with Object.hasOwn');
+  test.each(['constructor', 'toString', 'valueOf', 'hasOwnProperty'])('the element id `%s` (#762) is edited and read back', async (id) => {
+    const xml = modelOf('archive', hotelTablesIds()).replaceAll('__proto__', 'Task_File').replaceAll('"toString"', '"Task_Shred"').replaceAll('Task_File', id);
+    const edited = await annotateElements(xml, [{ elementId: id, documentation: 'x' }]);
+    expect(edited.refusals).toEqual([]);
+    const read = await readAnnotations(edited.xml);
+    expect(Object.hasOwn(read, id) && read[id]!.documentation).toBe('x');
+    expect((await parseBpmn(edited.xml)).ir.nodes[id]).toMatchObject({ type: 'task' });
+  });
 });
 
 describe('withRaciLetter (#804)', () => {

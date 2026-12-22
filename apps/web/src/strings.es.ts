@@ -1519,6 +1519,8 @@ export const es: Strings = {
     plegarMinimapa: 'Plegar minimapa',
     desplegarMinimapa: 'Desplegar minimapa',
     errorSinBpmn: 'El modelador todavía no tiene un BPMN abierto.',
+    errorIdsReservados: (ids: string) => `El diagrama no puede mostrar elementos con estos ids: ${ids}. Cámbialos en la herramienta que escribió el archivo, o con la CLI: lila process export-bpmn, cambia el id, lila process import.`,
+    noDibujados: (ids: string) => `No se dibuja en el lienzo, y guardar puede quitarlo: ${ids}`,
     moverCarrilArriba: 'Mover carril arriba',
     moverCarrilAbajo: 'Mover carril abajo',
 

@@ -754,6 +754,7 @@ export const en: Catalog = {
       `run "${id}" of process "${slug}" of ${file} is of an older model or scenario: the document would ` +
       'mix today\'s model with old results. Export its results instead, or simulate again.',
     exportNoDiagram: () => 'The model has no diagram (BPMN DI): the document goes without one.',
+    reservedModelId: (element) => `The ${element} has the id "__proto__", which is reserved: rename it in the tool that wrote the file.`,
     exportDiagramNone: () =>
       'the model has no diagram (BPMN DI) to draw. Lay it out with edit_process (layout: true, lila process edit), or draw it in a BPMN editor; put_process_bpmn and create_project lay out a model they receive without one.',
     exportDiagramUnreadable: (detail) =>
@@ -797,6 +798,7 @@ export const en: Catalog = {
     outlineInvalid: (detail) => `the outline is invalid:\n${detail}`,
     outlineDuplicateId: (id) => `id "${id}" is used more than once (steps, starts and boundary events share one set of ids).`,
     outlineBadId: (id) => `id "${id}" is not a valid BPMN id (letters, digits, "_", "-" and ".", not starting with a digit).`,
+    outlineProtoId: (id) => `id "${id}" is reserved and cannot be used.`,
     outlineReservedId: (id) => `step id "${id}" clashes with an id Lila generates (start, end, flows, lanes, diagram); rename the step.`,
     outlineDuplicateLane: (lane) => `lane "${lane}" is listed more than once.`,
     outlineUnknownLane: (step, lane) => `step "${step}": lane "${lane}" is not in "lanes".`,
@@ -884,6 +886,8 @@ export const en: Catalog = {
     editContentLoss: (detail) => `the model has content the BPMN reader cannot write back, so editing it would lose it: ${detail}`,
     lossDuplicateId: (id, tag, line) =>
       `line ${line}: <${tag}> repeats the id "${id}" of an earlier element, and the id is the only key of an element; give one of the two an id of its own (and point at it the references meant for it)`,
+    lossReservedId: (id, tag, line) =>
+      `line ${line}: the id "${id}" of <${tag}> is reserved and cannot be used; rename it, and the references to it`,
     lossIllegalId: (id, tag, line) =>
       `line ${line}: the id "${id}" of <${tag}> is not an XML name; rename it, and the references to it, to start with a letter or "_" and use only letters, digits, "_", "-" and "."`,
     lossStrayText: (text, line) =>

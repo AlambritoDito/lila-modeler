@@ -25,13 +25,16 @@
  *
  * A file without warnings takes none of these paths: its output is what bpmn-moddle writes.
  */
-import { BpmnModdle, type Moddle, type ModdleElement, type ModdleWarning } from 'bpmn-moddle';
+import type { Moddle, ModdleElement, ModdleWarning } from 'bpmn-moddle';
+import { BpmnModdle } from './moddle.js';
 import lila from './lila.moddle.json' with { type: 'json' };
 import { messages, type CliMessages } from '../messages/index.js';
 
 /** Why a file cannot be written back; `line` is 1-based, in the file as it was read. */
 export type ContentLossIssue =
   | { readonly kind: 'duplicateId'; readonly id: string; readonly tag: string; readonly line: number }
+  /** `__proto__`, the one id the reader refuses by name (#762, `moddle.ts`). */
+  | { readonly kind: 'reservedId'; readonly id: string; readonly tag: string; readonly line: number }
   | { readonly kind: 'illegalId'; readonly id: string; readonly tag: string; readonly line: number }
   | { readonly kind: 'strayText'; readonly text: string; readonly line: number }
   /** An element bpmn-moddle does not know stands in the middle of the text of `parent`. */
@@ -67,6 +70,8 @@ export function describeContentLoss(issues: readonly ContentLossIssue[], C: CliM
       switch (issue.kind) {
         case 'duplicateId':
           return C.lossDuplicateId(issue.id, issue.tag, issue.line);
+        case 'reservedId':
+          return C.lossReservedId(issue.id, issue.tag, issue.line);
         case 'illegalId':
           return C.lossIllegalId(issue.id, issue.tag, issue.line);
         case 'strayText':
@@ -522,6 +527,7 @@ function sort(xml: string, warnings: readonly ModdleWarning[]): Sorted {
     const quoted = /<([\s\S]*)>$/.exec(nested)?.[1] ?? '';
     if (nested.startsWith('duplicate ID ')) sorted.issues.push({ kind: 'duplicateId', id: quoted, tag, line });
     else if (nested.startsWith('illegal ID ')) sorted.issues.push({ kind: 'illegalId', id: quoted, tag, line });
+    else if (nested.startsWith('reserved ID ')) sorted.issues.push({ kind: 'reservedId', id: quoted, tag, line });
     else if (nested.startsWith('unexpected body text ')) sorted.issues.push({ kind: 'strayText', text: quoted.trim().replace(/\s+/g, ' '), line });
     else if (nested.startsWith('unrecognized element ') || nested.startsWith('unknown type ')) {
       // saxen's line and column are 0-based.

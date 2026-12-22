@@ -2077,6 +2077,17 @@ async function borrarConfirmando(nombre: string): Promise<void> {
   await act(async () => container.querySelector<HTMLButtonElement>('dialog.dialogo-proceso button[type="submit"]')!.click());
 }
 
+it('a first process the canvas refuses does not keep the repository shut (#762)', async () => {
+  lienzoQueRecuerda();
+  const doc = repositorio([{ slug: 'malo', name: 'Malo' }, { slug: 'cobro', name: 'Cobro' }]);
+  const xml = doc.model.xml.replace('isExecutable="false"/>', 'isExecutable="false"><bpmn:task id="constructor" /></bpmn:process>');
+  expect(xml).not.toBe(doc.model.xml);
+  await abrirRepositorio({ ...doc, model: { ...doc.model, xml } });
+  expect(pestanasProceso().map((b) => b.textContent)).toEqual(['Malo', 'Cobro']);
+  expect(mocks.abrir).toHaveBeenLastCalledWith(doc.processes![0]!.model.xml);
+  expect(container.textContent).toContain(`Malo: ${T.lienzo.errorIdsReservados('constructor')}`);
+});
+
 it('deleting down to one process and adding another keeps the first in its own folder (#517, item 4)', async () => {
   lienzoQueRecuerda();
   await abrirRepositorio(repositorio([{ slug: 'pedido', name: 'Pedido' }, { slug: 'cobro', name: 'Cobro' }]));
