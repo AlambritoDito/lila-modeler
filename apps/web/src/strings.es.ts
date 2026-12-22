@@ -242,6 +242,8 @@ export const es: Strings = {
     cambioExterno: 'El archivo cambió fuera de Lila',
     recargarCambioExterno: 'Recargar',
     mantenerMios: 'Conservar los míos',
+    datosDelPoolPerdidos: 'Al eliminar el único pool, su proceso perdió sus datos (nombre, documentación, referencias). Si deshaces, los recuperas.',
+    cerrarAvisoPool: 'Cerrar',
     diagramaSuelto: 'Diagrama suelto: los escenarios y las corridas no se guardan hasta «Guardar como»',
     perdidaAlExportar: (n: number, lista: string): string =>
       `${n} ${n === 1 ? 'elemento o referencia' : 'elementos o referencias'} ${
@@ -1783,6 +1785,12 @@ export const es: Strings = {
     errorArchivoOcupado: (ruta: string): string =>
       `E-ARCHIVO-OCUPADO: otro programa está guardando ${ruta} ahora mismo, así que no se guardó nada. ` +
       'Vuelve a intentarlo en un momento.',
+    /** `E-SOLO-LECTURA` del disco (#1042): el `.lila` no tiene permiso de escritura. */
+    errorSoloLectura: (ruta: string): string =>
+      `E-SOLO-LECTURA: ${ruta} es de solo lectura, así que no se guardó nada. Permite escribir en él, o usa «Guardar como» para dejar lo tuyo en otro archivo.`,
+    /** `E-ENLACE-ROTO` del disco (#1042): el `.lila` es un enlace que no lleva a ningún archivo. */
+    errorEnlaceRoto: (ruta: string): string =>
+      `E-ENLACE-ROTO: ${ruta} es un enlace que no lleva a ningún archivo, así que no se guardó nada. Usa «Guardar como» para dejar lo tuyo en otro archivo.`,
     /** `E-GUARDADO-CORTADO` del disco (#1031): el guardado perdió su bloqueo a la mitad. */
     errorGuardadoCortado: (ruta: string): string =>
       `E-GUARDADO-CORTADO: otro programa tomó el relevo en ${ruta} mientras este guardado estaba detenido, así que se cortó a la mitad y hay archivos nuevos y anteriores. ` +
@@ -2303,7 +2311,7 @@ export const es: Strings = {
       descripcion: 'Descripción',
       sinFormulario: 'Esta versión lista los productos aquí, pero aún no tiene un formulario para ellos. Edítalos en Tablas.',
       soloLectura: (tipo: string): string => `Este objeto es de un tipo (${tipo}) de una versión más nueva de Lila. Se muestra tal cual y aquí no se puede editar.`,
-      campos: { external: 'Externa', unitRef: 'Unidad', parentRef: 'Unidad superior', ownerRef: 'Responsable (rol)', url: 'URL', roleRefs: 'Roles que desempeña', positionRefs: 'Puestos que ocupa', head: 'Dirige su unidad', kind: 'Clase', method: 'Método', frequency: 'Frecuencia', key: 'Control clave', evidenceRefs: 'Evidencia', scaleRef: 'Escala', controlRefs: 'Controles', componentRefs: 'Componentes', unit: 'Unidad', target: 'Meta', tolerance: 'Tolerancia', direction: 'Sentido', source: 'Fuente', metric: 'Métrica', scenario: 'Escenario' },
+      campos: { external: 'Externa', unitRef: 'Unidad', parentRef: 'Unidad superior', ownerRef: 'Responsable (rol)', url: 'URL', roleRefs: 'Roles que desempeña', positionRefs: 'Puestos que ocupa', dependsOnRefs: 'Depende de', head: 'Dirige su unidad', kind: 'Clase', method: 'Método', frequency: 'Frecuencia', key: 'Control clave', evidenceRefs: 'Evidencia', scaleRef: 'Escala', controlRefs: 'Controles', componentRefs: 'Componentes', unit: 'Unidad', target: 'Meta', tolerance: 'Tolerancia', direction: 'Sentido', source: 'Fuente', metric: 'Métrica', scenario: 'Escenario' },
       opciones: {
         kind: { preventive: 'Preventivo', detective: 'Detectivo', corrective: 'Correctivo' },
         method: { manual: 'Manual', 'semi-automated': 'Semiautomático', automated: 'Automático' },
@@ -2956,7 +2964,7 @@ export const es: Strings = {
     encabezados: {
       id: 'Id', name: 'Nombre', description: 'Descripción', revision: 'Revisión', attributes: 'Atributos',
       unitRef: 'Unidad (id)', 'unitRef.name': 'Unidad', parentRef: 'Unidad superior (id)', 'parentRef.name': 'Unidad superior', external: 'Externa',
-      ownerRef: 'Propietario (id)', 'ownerRef.name': 'Propietario', url: 'URL', 'attachment.name': 'Adjunto', 'attachment.size': 'Tamaño del adjunto (bytes)',
+      ownerRef: 'Propietario (id)', 'ownerRef.name': 'Propietario', url: 'URL', dependsOnRefs: 'Depende de (ids)', 'dependsOnRefs.name': 'Depende de', 'attachment.name': 'Adjunto', 'attachment.size': 'Tamaño del adjunto (bytes)',
       process: 'Proceso', type: 'Tipo', lane: 'Carril', subprocess: 'Subproceso', documentation: 'Documentación',
       R: 'Responsable (id)', 'R.name': 'Responsable (R)', A: 'Aprobador (id)', 'A.name': 'Aprobador (A)',
       C: 'Consultado (id)', 'C.name': 'Consultado (C)', I: 'Informado (id)', 'I.name': 'Informado (I)',

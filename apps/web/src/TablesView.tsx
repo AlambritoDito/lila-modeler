@@ -751,7 +751,8 @@ export function TablesView({
   const actualesDe = (tipo: string, row: FilaCatalogo, campo: string): { id: string; nombre: string }[] => {
     const objeto = objetosPorClave.get(`${tipo}/${textoDe(row, 'id')}`);
     const ids = objeto !== undefined && Object.hasOwn(objeto, campo) ? objeto[campo] : undefined;
-    return Array.isArray(ids) ? ids.map((x: unknown) => ({ id: String(x), nombre: nombreDeRef(destinoDe(tipo, campo), String(x)) })) : [];
+    // Text entries only: a malformed list (RM-07 § 5) may hold anything, and `String` of an object can throw.
+    return Array.isArray(ids) ? ids.filter((x: unknown) => typeof x === 'string').map((x) => ({ id: x, nombre: nombreDeRef(destinoDe(tipo, campo), x) })) : [];
   };
 
   /** #881: a JSON list cell as text to read (its cell's value stays the JSON, which pastes and filters). */

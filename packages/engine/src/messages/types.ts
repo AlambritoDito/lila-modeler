@@ -111,6 +111,8 @@ export interface OuterCodeMessages {
   'W-PRODUCTO-CICLO': (object: string) => string;
   /** `role.poolLinks` (RM-03 § 8.2): a missing process, a missing resource, a malformed value. */
   'W-UNIDAD-EXTERNA': (object: string) => string;
+  'W-SISTEMA-DEPENDENCIA': (object: string) => string;
+  'W-SISTEMA-DEPENDENCIA/propio': (object: string) => string;
   'W-ENLACE-POOL/proceso': (object: string, pool: string, process: string) => string;
   'W-ENLACE-POOL/recurso': (object: string, process: string, pool: string) => string;
   'W-ENLACE-POOL/formato': (object: string) => string;
@@ -513,6 +515,8 @@ export interface CliMessages {
   lilaChangedOnDisk: (file: string) => string;
   /** Another writer held the file's lock for too long (the busy code of `project-fs/lilaFile.ts`). */
   lilaBusy: (file: string) => string;
+  lilaReadOnly: (file: string) => string;
+  lilaBrokenLink: (file: string) => string;
 
   /* --- app-free exports (#538): `lila export` and the MCP export tools -- */
   exportNeedsLila: (file: string) => string;
@@ -664,6 +668,8 @@ export interface CliMessages {
   lossPrefixedAttribute: (attribute: string, element: string) => string;
   lossDanglingRef: (property: string, ref: string, element: string) => string;
   lossOther: (detail: string) => string;
+  /** `options="a,b"` on a `lila:attributeDefinition` (#1042); `id` is `''` when it has none. */
+  lossListAttribute: (tag: string, id: string, line: number) => string;
   /** One of Lila's prefixes is bound to another namespace and used (RM-06 § 7). */
   prefixInUse: (prefix: string, iri: string) => string;
   editUnknownId: (id: string) => string;

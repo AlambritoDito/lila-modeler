@@ -167,6 +167,7 @@ const ES_USAGE = `Uso: lila validate <archivo.bpmn|proyecto.lila> [--process slu
      lila catalog create <proyecto.lila> --type ${CATALOG_TYPES.join('|')}
                          --name nombre [--description texto] [--attribute nombre=valor ...]
                          [--unit-ref id] [--parent-ref id] [--external|--no-external] [--owner-ref id] [--url url]
+                         [--depends-on-ref id ...]
                          [--role-ref id ...] [--head|--no-head] [--position-ref id ...]
                          [--component-ref id ...]
                          [--control-ref id ...] [--evidence-ref id ...] [--kind clase] [--method método]
@@ -179,6 +180,7 @@ const ES_USAGE = `Uso: lila validate <archivo.bpmn|proyecto.lila> [--process slu
                          [--description texto] [--attribute nombre=valor ...]
                          [--clear-attributes] [--unit-ref id] [--parent-ref id] [--external|--no-external]
                          [--owner-ref id] [--url url] [--role-ref id ...|--clear-role-refs]
+                         [--depends-on-ref id ...|--clear-depends-on-refs]
                          [--head|--no-head] [--position-ref id ...|--clear-position-refs]
                          [--component-ref id ...|--clear-component-refs]
                          [--control-ref id ...|--clear-control-refs] [--evidence-ref id ...|--clear-evidence-refs]
@@ -481,6 +483,8 @@ export const es: Catalog = {
       `${object}: la evaluación ${pair === 'inherent' ? 'inherente' : pair} tiene ${field} sin ${partner}; se conserva tal cual y no se ubica.`,
     'W-RIESGO-EVALUACION-INCOMPLETA/sin-escala': (object) => `${object}: la evaluación tiene valores y no tiene scaleRef; se conserva tal cual y no se ubica.`,
     'W-UNIDAD-EXTERNA': (object) => `${object}: "external" no es true ni false; cuenta como no marcada y se conserva tal cual.`,
+    'W-SISTEMA-DEPENDENCIA': (object) => `${object}: dependsOnRefs no es una lista de ids de sistemas; se conserva tal cual.`,
+    'W-SISTEMA-DEPENDENCIA/propio': (object) => `${object}: dependsOnRefs lista el propio sistema; se conserva tal cual y no se dibuja.`,
     'W-PRODUCTO-CICLO': (object) => `${object}: se contiene a sí mismo, directamente o a través de sus componentes; componentRefs se conserva tal cual.`,
     'W-ENLACE-POOL/proceso': (object, pool, process) =>
       `${object}: el vínculo con el pool de recursos "${pool}" nombra el proceso ${process}, que no está en el repositorio; se conserva tal cual.`,
@@ -937,6 +941,10 @@ export const es: Catalog = {
       `"${name}" no es un nombre de escenario dentro de un .lila: usa un <nombre>.scenario.json plano, sin carpetas.`,
     lilaBusy: (file) =>
       `otro programa está guardando ${file} ahora mismo; no se escribió nada. Vuelve a intentarlo en un momento.`,
+    lilaReadOnly: (file) =>
+      `${file} es de solo lectura; no se escribió nada. Permite escribir en él, o guarda en otro archivo.`,
+    lilaBrokenLink: (file) =>
+      `${file} es un enlace simbólico que no lleva a ningún archivo; no se escribió nada. Apúntalo a un archivo que exista, o quita el enlace.`,
     lilaChangedOnDisk: (file) =>
       `${file} cambió en disco mientras esta llamada trabajaba con él; no se escribió nada. Vuelve a intentarlo.`,
 
@@ -1120,6 +1128,8 @@ export const es: Catalog = {
       `el atributo ${attribute} de "${element}" no es BPMN y se escribiría sin su prefijo; quítalo, escríbelo sin prefijo o dale un espacio de nombres propio`,
     lossDanglingRef: (property, ref, element) =>
       `"${element}" hace referencia a "${ref}" (${property}), un id que ningún elemento tiene, y lo que este cambio hace de "${element}" no tiene sitio para esa referencia; quita antes la referencia del modelo, o deja "${element}" fuera del cambio`,
+    lossListAttribute: (tag, id, line) =>
+      `línea ${line}: <${tag}>${id === '' ? '' : ` "${id}"`} escribe su lista "options" como atributo XML, que no se puede conservar; pon dentro un elemento <lila:option value="…"/> por cada opción`,
     lossOther: (detail) => `${detail} (el lector BPMN descartaría este contenido; quítalo o corrígelo en el archivo)`,
     prefixInUse: (prefix, iri) => `este archivo usa el prefijo "${prefix}" para ${iri}, así que no se puede escribir.`,
     editUnknownId: (id) => `"${id}" no es el id de un elemento del modelo.`,

@@ -53,6 +53,7 @@ export type CatalogProblem =
   | { readonly reason: 'invalid'; readonly detail: string }
   | { readonly reason: 'replace-and-remove' }
   | { readonly reason: 'replace-self'; readonly id: string }
+  | { readonly reason: 'self-reference'; readonly id: string }
   | { readonly reason: 'replace-type'; readonly id: string; readonly type: string; readonly replaceWith: string; readonly replaceType: string }
   | { readonly reason: 'already-resolved'; readonly type: string; readonly id: string }
   | { readonly reason: 'empty-ref' }
@@ -80,6 +81,7 @@ const CODE_OF: Readonly<Record<CatalogProblem['reason'], CatalogErrorCode>> = {
   invalid: 'LILA-CATALOG',
   'replace-and-remove': 'LILA-CATALOG',
   'replace-self': 'LILA-CATALOG',
+  'self-reference': 'LILA-CATALOG',
   'replace-type': 'LILA-CATALOG',
   'already-resolved': 'LILA-CATALOG',
   'empty-ref': 'LILA-CATALOG',
@@ -123,6 +125,8 @@ function englishOf(problem: CatalogProblem): string {
       return 'give replaceWith or removeReferences, not both.';
     case 'replace-self':
       return `${problem.id} cannot replace itself.`;
+    case 'self-reference':
+      return `system/${problem.id} cannot depend on itself.`;
     case 'replace-type':
       return `${problem.replaceWith} is a ${problem.replaceType}, not a ${problem.type} like ${problem.id}.`;
     case 'already-resolved':
@@ -185,7 +189,7 @@ export interface CatalogOperationResult {
 /**
  * The editable fields of an object, by name. On create a field left out is not set; on update a
  * field left out stays, and `null` removes an optional one. The type fields are those of
- * RM-01 § 2.2 and RM-03 § 4 (`unitRef`, `parentRef`, `ownerRef`, `url`, `roleRefs`, `head`,
+ * RM-01 § 2.2, RM-03 § 4 and RM-07 § 5 (`unitRef`, `parentRef`, `ownerRef`, `url`, `dependsOnRefs`, `roleRefs`, `head`,
  * `positionRefs`, `external`) and RM-08 § 2 (`componentRefs`); a list is replaced whole.
  */
 export interface CatalogFields {
@@ -199,7 +203,7 @@ export interface CatalogFields {
 export const SETTABLE: Readonly<Record<string, readonly string[]>> = {
   role: ['unitRef', 'poolLinks'],
   unit: ['parentRef', 'external'],
-  system: ['ownerRef', 'url'],
+  system: ['ownerRef', 'url', 'dependsOnRefs'],
   document: ['ownerRef', 'url'],
   position: ['unitRef', 'roleRefs', 'head'],
   person: ['positionRefs'],
@@ -383,7 +387,8 @@ export function assertPoolLinkProcesses(document: ProjectDocument, after: Catalo
 
 /**
  * Why a list reference field cannot be written as `after` has it (RM-03 § 4.1, § 8.2): a repeated id
- * (`duplicate-reference`), or an added entry outside the id grammar (`invalid`). `null` when it can,
+ * (`duplicate-reference`), an entry that is not text or an added one outside the id grammar (`invalid`),
+ * or a system that adds itself to `dependsOnRefs` (`self-reference`, RM-07 § 5). `null` when it can,
  * and for a list left as `before` stores it: stored ids are never re-checked.
  * @internal exported for its test.
  */
@@ -394,7 +399,7 @@ export function listWriteProblem(before: CatalogObject, after: CatalogObject, ta
     const old = Object.hasOwn(before, field) ? before[field] : undefined;
     if (many !== true || value === undefined || JSON.stringify(value) === JSON.stringify(old)) continue;
     const stored = new Set<unknown>(Array.isArray(old) ? old : []);
-    if (!Array.isArray(value) || !value.every((id) => stored.has(id) || isCatalogId(id))) {
+    if (!Array.isArray(value) || !value.every((id) => isCatalogId(id) || (typeof id === 'string' && stored.has(id)))) {
       return { reason: 'invalid', detail: `"${field}" must be a list of object ids (^[a-z0-9][a-z0-9-]{0,63}$).` };
     }
     const seen = new Set<string>();
@@ -402,6 +407,7 @@ export function listWriteProblem(before: CatalogObject, after: CatalogObject, ta
       if (seen.has(id)) return { reason: 'duplicate-reference', field, id };
       seen.add(id);
     }
+    if (field === 'dependsOnRefs' && seen.has(after.id) && !stored.has(after.id)) return { reason: 'self-reference', id: after.id };
   }
   return null;
 }

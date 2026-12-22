@@ -39,7 +39,7 @@ export interface ReferenceField {
 export const REFERENCE_FIELDS: Readonly<Record<string, Readonly<Record<string, ReferenceField>>>> = {
   role: { unitRef: { type: 'unit' } },
   unit: { parentRef: { type: 'unit' } },
-  system: { ownerRef: { type: 'role' } },
+  system: { ownerRef: { type: 'role' }, dependsOnRefs: { type: 'system', many: true } },
   document: { ownerRef: { type: 'role' } },
   position: { unitRef: { type: 'unit' }, roleRefs: { type: 'role', many: true } },
   person: { positionRefs: { type: 'position', many: true } },

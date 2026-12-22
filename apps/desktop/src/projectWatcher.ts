@@ -9,13 +9,15 @@
  *   `.bpmn` (LILA-072) is watched the same way: its folder may be `~/Downloads` or the home folder,
  *   and nothing else in it is the user's document.
  * - A project folder is watched recursively, and only the files a project is made of count
- *   (`relevantProjectFile`).
+ *   (`relevantProjectFile`). On Linux, Node's recursive watch follows each file's inode and goes
+ *   deaf to a file after the first rename over it (#1064), so each folder that can hold project
+ *   files is watched on its own instead (`watchFolders`).
  * - Lila's own writes are told apart by `isOwn` (main passes `isOwnSnapshot` from
  *   `@lila-modeler/engine/project-fs`): what is on disk is exactly what this process last read or
  *   wrote. It is asked after the debounce, when the save that caused the event has recorded its
  *   snapshot.
  */
-import { watch as fsWatch } from 'node:fs';
+import { lstatSync, readdirSync, watch as fsWatch } from 'node:fs';
 import type { FSWatcher } from 'node:fs';
 import path from 'node:path';
 
@@ -34,6 +36,8 @@ export interface ProjectWatcherOptions {
   readonly debounceMs?: number;
   /** Test seam: `fs.watch`. */
   readonly watch?: typeof fsWatch;
+  /** Test seam: `process.platform`. */
+  readonly platform?: NodeJS.Platform;
 }
 
 export interface ProjectWatcher {
@@ -66,6 +70,88 @@ export function relevantProjectFile(relative: string): boolean {
   return parts[0] === 'processes' && modelOrScenario;
 }
 
+/** The folders, relative to the project's, where a `relevantProjectFile` or one of these can be. */
+function relevantProjectFolder(relative: string): boolean {
+  const [top = '', sub, ...rest] = relative.split(/[\\/]/);
+  if (rest.length > 0) return false;
+  if (sub === undefined) return ['processes', 'catalog', 'maps', 'records'].includes(top);
+  if (top === 'processes') return !sub.startsWith('.');
+  if (top === 'catalog') return /^[a-z][a-z0-9-]{0,31}$/.test(sub);
+  return top === 'records' && sub === 'kpi-observation';
+}
+
+/**
+ * One non-recursive watch per folder of the project (`relevantProjectFolder`): a folder's watch
+ * reports its entries by name, so a rename over a file does not end it. Nothing else under `root`
+ * (`.git`, `node_modules`) is read or watched. A folder that appears, goes or is replaced is
+ * watched again from scratch, and every project file it had or now has is reported, so that what
+ * was written before the new watch existed is not missed (`isOwn` drops what Lila wrote). A folder
+ * that cannot be watched (inotify limit, no permission) is left out; only `root` failing throws.
+ * ponytail: `root` itself replaced by another folder is not noticed, as before.
+ */
+function watchFolders(
+  root: string,
+  watch: typeof fsWatch,
+  onFile: (relative: string) => void,
+  onRootLost: () => void,
+): { close(): void } {
+  const folders = new Map<string, { watcher: FSWatcher; files: Set<string> }>();
+
+  const drop = (folder: string): void => {
+    for (const [key, { watcher, files }] of folders) {
+      if (key !== folder && !key.startsWith(folder + path.sep)) continue;
+      watcher.close();
+      folders.delete(key);
+      files.forEach(onFile);
+    }
+  };
+
+  const add = (folder: string, report: boolean): void => {
+    const full = path.join(root, folder);
+    const files = new Set<string>();
+    const watcher = watch(full, { recursive: false, persistent: false }, (_event, filename) => {
+      if (filename === null) return;
+      const child = path.join(folder, filename.toString());
+      if (relevantProjectFile(child)) {
+        files.add(child);
+        onFile(child);
+      } else if (relevantProjectFolder(child)) {
+        drop(child);
+        addIfPresent(child, true);
+      }
+    });
+    watcher.on('error', () => (folder === '' ? onRootLost() : drop(folder)));
+    folders.set(folder, { watcher, files });
+    // Read after the watch exists: an entry created in between is seen by one of the two.
+    for (const entry of readdirSync(full, { withFileTypes: true })) {
+      const child = path.join(folder, entry.name);
+      if (entry.isDirectory()) {
+        if (relevantProjectFolder(child)) addIfPresent(child, report);
+      } else if (relevantProjectFile(child)) {
+        files.add(child);
+        if (report) onFile(child);
+      }
+    }
+  };
+
+  const addIfPresent = (folder: string, report: boolean): void => {
+    try {
+      // `lstat`: a link is not followed, so the watch never leaves the project.
+      if (lstatSync(path.join(root, folder)).isDirectory()) add(folder, report);
+    } catch {
+      // Gone again, or it cannot be watched: the rest of the project still is.
+    }
+  };
+
+  add('', false);
+  return {
+    close: () => {
+      for (const { watcher } of folders.values()) watcher.close();
+      folders.clear();
+    },
+  };
+}
+
 export function watchProject(options: ProjectWatcherOptions): ProjectWatcher {
   const { target, singleFile, isOwn, onChange } = options;
   const debounceMs = options.debounceMs ?? RELOAD_DEBOUNCE_MS;
@@ -91,18 +177,28 @@ export function watchProject(options: ProjectWatcherOptions): ProjectWatcher {
     }
   };
 
-  let watcher: FSWatcher;
+  const note = (file: string): void => {
+    if (closed) return;
+    changed.add(file);
+    if (timer !== null) clearTimeout(timer);
+    timer = setTimeout(() => void settle(), debounceMs);
+  };
+
+  let watcher: { close(): void };
   try {
-    watcher = watch(dir, { recursive: !singleFile, persistent: false }, (_event, filename) => {
-      if (closed || filename === null) return;
-      const relative = filename.toString();
-      if (singleFile ? relative !== name : !relevantProjectFile(relative)) return;
-      changed.add(singleFile ? target : path.join(dir, relative));
-      if (timer !== null) clearTimeout(timer);
-      timer = setTimeout(() => void settle(), debounceMs);
-    });
-    // A watched folder that is deleted or unmounted: stop quietly, the next save says what happened.
-    watcher.on('error', () => close());
+    if (!singleFile && (options.platform ?? process.platform) === 'linux') {
+      watcher = watchFolders(dir, watch, (relative) => note(path.join(dir, relative)), () => close());
+    } else {
+      const native = watch(dir, { recursive: !singleFile, persistent: false }, (_event, filename) => {
+        if (filename === null) return;
+        const relative = filename.toString();
+        if (singleFile ? relative !== name : !relevantProjectFile(relative)) return;
+        note(singleFile ? target : path.join(dir, relative));
+      });
+      // A watched folder that is deleted or unmounted: stop quietly, the next save says what happened.
+      native.on('error', () => close());
+      watcher = native;
+    }
   } catch {
     // The folder cannot be watched (gone, no permission, unsupported): the app works as before.
     return { target, close: () => {} };

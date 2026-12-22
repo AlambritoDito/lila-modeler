@@ -322,8 +322,8 @@ Abrir es tolerante donde el formato es flexible y estricto donde no lo es:
   `attachments/` y `processes/<slug>/process.json`— se conservan sin avisar, y pasan el repositorio
   a la versión 3. Bajo `attachments/`, un archivo al que ningún documento se refiere, uno cuyo tamaño
   no es el que declara su documento y un nombre que no es el de un adjunto se conservan y se avisan. `maps/` lo especifica [el formato de mapas](MAPS_FORMAT.md), `attachments/`
-  [adjuntos](ATTACHMENTS.md) y `records/kpi-observation/` [las mediciones de
-  KPI](KPI_MEASUREMENTS.md). Los archivos de mapas y de mediciones que esta versión sabe leer son
+  [adjuntos](ATTACHMENTS.md), `records/kpi-observation/` [las mediciones de
+  KPI](KPI_MEASUREMENTS.md) y los registros de calidad [su contrato](QUALITY_RECORDS.md). Los archivos de mapas y de mediciones que esta versión sabe leer son
   parte del documento; cualquier otro de esas carpetas, también uno que no se pudo leer, se conserva.
 - La basura del sistema operativo (`__MACOSX/`, `.DS_Store`, `Thumbs.db`) y los restos de los propios
   escritores (`*.tmp-*`, `*.prev-*`, `*.lock`) se descartan sin avisar.
@@ -410,6 +410,14 @@ lector rechaza lo demás antes de descomprimir nada, con el mismo código (`reas
 motor) y un mensaje que dice que el archivo está intacto y que se puede descomprimir y abrir la
 carpeta como proyecto; el escritor se niega a escribir uno.
 
+Un archivo JSON de un proyecto (manifiesto, objeto del catálogo, escenario, corrida, archivo de
+mediciones) de más de 1 000 000 de caracteres no se analiza si anida listas y objetos a más de 100
+niveles, o si contiene a la vez más de 2 000 000 de valores y más de uno por cada 8 caracteres (#1080): un archivo comprimido pequeño puede inflarse
+hasta un texto así, que costaría gigabytes. Un manifiesto se rechaza con `LILA-MANIFEST`
+(`E-MANIFEST`, también en una carpeta); cualquier otro archivo queda fuera, se explica en `problems`
+y se conserva byte a byte. Un mapa está acotado por sus 2 MiB ([mapas](MAPS_FORMAT.md) § 8.1). Las
+cotas son por archivo, no sobre el proyecto entero.
+
 Una carpeta no vacía de un nombre reservado sigue haciendo del repositorio una versión 3, como
 arriba. No se publica ninguna versión que lea la versión 3 antes de que las apps sigan esta regla
 (valor recomendado por defecto, decisión del dueño pendiente: RM-04 § 19, decisión 5).
@@ -471,6 +479,12 @@ procesos distintos (el escritorio, la CLI, servidores MCP) se turnen; quien no c
 3 segundos rechaza con `E-ARCHIVO-OCUPADO` (no se escribe nada). Quien lo tiene lo toca cada 2
 segundos, así que un bloqueo sin tocar durante 10 segundos se borra como restos de un cierre
 inesperado; nadie borra un bloqueo cuyo token (un id aleatorio escrito dentro) no haya comprobado.
+
+Guardar un `.lila` que es un enlace simbólico escribe el archivo al que apunta, así que el enlace
+sigue siéndolo; el temporal y el bloqueo quedan junto a ese archivo, los mismos para los dos nombres.
+Un enlace que no lleva a ningún archivo se rechaza con `E-ENLACE-ROTO`. Un archivo sin permiso de
+escritura (el atributo de solo lectura en Windows) se rechaza con `E-SOLO-LECTURA`, también si se
+pidió sobrescribir. Ninguno escribe nada.
 
 ### Varios programas escribiendo en una carpeta
 

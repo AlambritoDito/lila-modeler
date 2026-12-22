@@ -6,6 +6,7 @@
 import type { ImpactReport } from './impact.js';
 import { agentToolMessages, type Locale } from '../messages/index.js';
 import { readableField } from './catalog.js';
+import { localizedReason } from './json-bounds.js';
 import type { CardEntry, CardReference, ObjectCard, ProcessCard } from './insights-cards.js';
 import type { RepositorySummary, SummaryReference, SummarySection } from './insights-summary.js';
 import { shownName } from './map-geometry.js';
@@ -151,11 +152,11 @@ export function withPersonRule<T extends object>(derived: T, document: ProjectDo
  * as one, is replaced (#965, #1061).
  */
 export function scrubber(document: ProjectDocument, persons: boolean | undefined, locale: Locale = 'en'): (text: string) => string {
-  if (persons === true) return (text) => text;
+  if (persons === true) return (text) => localizedReason(text, locale);
   const label = agentToolMessages(locale).insightPersonHidden();
   const ids = new Set((document.catalog ?? []).filter((o) => o.type === 'person').map((o) => o.id));
   // `JSON.parse` quotes a window of the file, which may hold only the tail of an id: the quote goes whole.
-  return (text) => withoutJsonQuote(text).replace(/[a-z0-9][a-z0-9-]*/g, (word) => (ids.has(word) || word.startsWith('person-') ? label : word));
+  return (text) => withoutJsonQuote(localizedReason(text, locale)).replace(/[a-z0-9][a-z0-9-]*/g, (word) => (ids.has(word) || word.startsWith('person-') ? label : word));
 }
 
 /**
@@ -257,11 +258,16 @@ export function objectCardWithoutPersons(card: ObjectCard, locale: Locale = 'en'
   const part = (type: string, value: unknown): unknown => (typeof value === 'string' && hidden(type, value) ? label : value);
   const poolLink = <T extends { process?: unknown; pool?: unknown }>(link: T): T =>
     linked.has(JSON.stringify([link.process, link.pool])) ? link : { ...link, process: part('process', link.process), pool: part('pool', link.pool) };
+  /** A reference field holding something else (RM-07 § 5): every text in it, however deep, names what it references. */
+  const referenced = (type: string, value: unknown): unknown =>
+    Array.isArray(value) ? value.map((item) => referenced(type, item))
+      : typeof value !== 'object' || value === null ? part(type, value)
+        : Object.fromEntries(Object.entries(value).map(([key, item]) => [part(type, key), referenced(type, item)]));
   const field = (name: string, value: unknown): unknown => {
     if (name === 'type' || name === 'id' || name === 'name') return value;
     if (Object.hasOwn(fields, name)) {
       const { type } = fields[name]!;
-      return Array.isArray(value) ? value.map((item) => part(type, item)) : part(type, value);
+      return referenced(type, value);
     }
     if (name === 'poolLinks' && Array.isArray(value)) {
       return value.map((item: unknown) =>

@@ -215,6 +215,20 @@ describe('what a file may hold (§ 7)', () => {
   });
 });
 
+test('a read-only product exports whatever its list holds, and the sheet imports back as a no-op', () => {
+  for (const [value, cells] of [
+    ['x', ['x', null]],
+    [['a', 3], ['["a",3]', '[a]']],
+    [[{ toString: 1 }], ['[{"toString":1}]', null]],
+  ] as const) {
+    const document = productsHotel(product(ROOM_NIGHT, 'Room night', value));
+    const row = catalogTable(document, 'product').rows.find((r) => r[0] === ROOM_NIGHT)!;
+    expect(row.slice(6, 8)).toEqual(cells);
+    const plan = planCatalogImport(document, readCatalogSheets('c.xlsx', catalogWorkbook(document).bytes), { format: 'xlsx' });
+    expect([plan.refused, plan.companionEdits, plan.rows.filter((r) => r.action !== 'nothing')]).toEqual([[], [], []]);
+  }
+});
+
 describe('safe delete (§ 6)', () => {
   const remove = (document: ProjectDocument, id: string, options: object = {}, type = 'product') =>
     deleteCatalogObject(document, { id, type, baseRevision: 1, ...options });

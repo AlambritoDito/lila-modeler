@@ -90,7 +90,7 @@ describe('the sheets', () => {
     expect(own).toEqual({
       role: 'unitRef unitRef.name poolLinks',
       unit: 'parentRef parentRef.name external',
-      system: 'ownerRef ownerRef.name url',
+      system: 'ownerRef ownerRef.name url dependsOnRefs dependsOnRefs.name',
       document: 'ownerRef ownerRef.name url attachment.name attachment.size',
       position: 'unitRef unitRef.name roleRefs roleRefs.name head',
       person: 'positionRefs positionRefs.name',

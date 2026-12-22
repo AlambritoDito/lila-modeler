@@ -309,8 +309,8 @@ contract](REPOSITORY_CONTRACT.md) § 1.4):
   `attachments/` and `processes/<slug>/process.json` — are kept without a report, and make the
   repository version 3. Under `attachments/`, a file no document refers to, one whose size is not
   the one its document declares, and a name that is not an attachment's are kept and reported. `maps/` is specified by [the map format](MAPS_FORMAT.md), `attachments/`
-  by [attachments](ATTACHMENTS.md) and `records/kpi-observation/` by [KPI
-  measurements](KPI_MEASUREMENTS.md). The files of maps and measurements this build can read are part
+  by [attachments](ATTACHMENTS.md), `records/kpi-observation/` by [KPI
+  measurements](KPI_MEASUREMENTS.md) and the quality records by [their contract](QUALITY_RECORDS.md). The files of maps and measurements this build can read are part
   of the document; every other file of those folders, one it could not read included, is kept.
 - Operating-system litter (`__MACOSX/`, `.DS_Store`, `Thumbs.db`) and the writers' own leftovers
   (`*.tmp-*`, `*.prev-*`, `*.lock`) are dropped without a report.
@@ -391,6 +391,13 @@ before inflating anything, with the same code (`reason: 'inflated'` in the engin
 that says that the file is intact, and that it can be unzipped and the folder opened as a project;
 the writer refuses to write one.
 
+A JSON file of a project (manifest, catalog object, scenario, run, measurement file) longer than
+1,000,000 characters is not parsed when it nests arrays and objects more than 100 levels deep, or
+holds both more than 2,000,000 values and more than one per 8 characters (#1080): a small archive can inflate to such a text, which would
+cost gigabytes. A manifest is refused with `LILA-MANIFEST` (`E-MANIFEST`, also in a folder); any
+other file is left out, reported in `problems` and kept byte for byte. A map is bounded by its own
+2 MiB ([maps](MAPS_FORMAT.md) § 8.1). The bounds are per file, not over the project.
+
 A non-empty folder of a reserved name still makes the repository version 3, as above. No build that
 reads version 3 is published before the apps follow this rule (recommended default, owner decision
 pending: RM-04 § 19, decision 5).
@@ -451,6 +458,12 @@ writes, so writers in different processes (the desktop, the CLI, MCP servers) ta
 that cannot get the lock within 3 seconds refuses with `E-ARCHIVO-OCUPADO` (nothing is written). The
 holder touches the lock every 2 seconds, so a lock untouched for 10 seconds is removed as left by a
 crash; a writer only removes a lock whose token (a random id written into it) it has checked.
+
+A save of a `.lila` that is a symbolic link writes the file the link points to, so the link stays
+one; the temporary file and the lock are beside that file, the same for both names. A link that leads
+to no file is refused with `E-ENLACE-ROTO`. A file with no write permission (the read-only attribute
+on Windows) is refused with `E-SOLO-LECTURA`, also when the caller asked to overwrite. Neither
+writes anything.
 
 ### More than one writer of a folder
 

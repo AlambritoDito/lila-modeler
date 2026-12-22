@@ -70,10 +70,10 @@ describe('the column list', () => {
 describe('catalogTable', () => {
   test('system: the header and the rows, `constructor` an ordinary row with an unresolved owner', () => {
     const table = catalogTable(doc(), 'system');
-    expect(table.columns).toEqual(['id', 'name', 'description', 'revision', 'ownerRef', 'ownerRef.name', 'url', 'attributes']);
+    expect(table.columns).toEqual(['id', 'name', 'description', 'revision', 'ownerRef', 'ownerRef.name', 'url', 'dependsOnRefs', 'dependsOnRefs.name', 'attributes']);
     expect(table.rows).toEqual([
-      ['constructor', 'Key card encoder', null, 1, 'role-h0gh0st0000r', '[role-h0gh0st0000r]', null, null],
-      [PMS, 'Property management system', null, 3, 'role-h5rc9p4t1n6s', 'Receptionist', 'https://pms.example.test/', null],
+      ['constructor', 'Key card encoder', null, 1, 'role-h0gh0st0000r', '[role-h0gh0st0000r]', null, null, null, null],
+      [PMS, 'Property management system', null, 3, 'role-h5rc9p4t1n6s', 'Receptionist', 'https://pms.example.test/', null, null, null],
     ]);
     expect(table.report).toEqual({ unknownTypes: 0, excluded: 0, lossy: [], tooLong: [] });
   });

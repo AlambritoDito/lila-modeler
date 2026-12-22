@@ -11,6 +11,7 @@
  * otherwise (a browser reload) it is written canonically, with the same fields.
  */
 import { CONTROL_TOKENS, isDate, KPI_METRICS, KPI_TOKENS } from './catalog-values.js';
+import { parseProjectJson } from './json-bounds.js';
 import { RESERVED } from './repository.js';
 
 export { CONTROL_TOKENS, isDate, KPI_METRICS, KPI_TOKENS };
@@ -33,7 +34,7 @@ export interface CatalogAttribute {
 
 /**
  * One catalog object (RM-01 § 2.1, § 5.2). The envelope fields are typed; the type fields of § 2.2
- * (`unitRef`, `parentRef`, `ownerRef`, `url`, `attachment`, `roleRefs`, `head`, `positionRefs`) and any field this build does not know
+ * (`unitRef`, `parentRef`, `ownerRef`, `url`, `dependsOnRefs`, `attachment`, `roleRefs`, `head`, `positionRefs`) and any field this build does not know
  * live in the index signature and are kept, in their order, by every write.
  */
 export interface CatalogObject {
@@ -51,7 +52,7 @@ const ENVELOPE = ['type', 'id', 'name', 'description', 'revision', 'attributes']
 export const TYPE_FIELDS: Readonly<Record<KnownCatalogType, readonly string[]>> = {
   role: ['unitRef', 'poolLinks'],
   unit: ['parentRef', 'external'],
-  system: ['ownerRef', 'url'],
+  system: ['ownerRef', 'url', 'dependsOnRefs'],
   document: ['ownerRef', 'url', 'attachment'],
   position: ['unitRef', 'roleRefs', 'head'],
   person: ['positionRefs'],
@@ -185,6 +186,17 @@ const FIELD_RULES: Readonly<Record<string, Readonly<Record<string, FieldRule>>>>
  */
 export function hasMalformedExternal(object: CatalogObject): boolean {
   return object.type === 'unit' && Object.hasOwn(object, 'external') && typeof object['external'] !== 'boolean';
+}
+
+/**
+ * A system whose `dependsOnRefs` is not a list of text (RM-07 § 5). Like `external`, it has no field
+ * rule: the system stays editable.
+ * @internal
+ */
+export function hasMalformedDependsOn(object: CatalogObject): boolean {
+  if (object.type !== 'system' || !Object.hasOwn(object, 'dependsOnRefs')) return false;
+  const value = object['dependsOnRefs'];
+  return !Array.isArray(value) || !value.every(isText);
 }
 
 /** The type fields of `object` that are invalid on their own (RM-03 § 4.2–§ 4.6), `[]` when none. */
@@ -341,7 +353,7 @@ export function catalogObjectText(object: CatalogObject): string {
  */
 export function readCatalogObject(type: string, file: string, text: string): { readonly object: CatalogObject } | { readonly problem: string } {
   try {
-    const parsed: unknown = JSON.parse(text);
+    const parsed = parseProjectJson(text);
     const problem = isCatalogId(file)
       ? catalogObjectProblem(parsed, { type, id: file })
       : 'the file name is not an object id (^[a-z0-9][a-z0-9-]{0,63}$).';
@@ -357,7 +369,7 @@ export function readCatalogObject(type: string, file: string, text: string): { r
  */
 export function sameCatalogObject(text: string, object: CatalogObject): boolean {
   try {
-    return catalogObjectText(JSON.parse(text) as CatalogObject) === catalogObjectText(object);
+    return catalogObjectText(parseProjectJson(text) as CatalogObject) === catalogObjectText(object);
   } catch {
     return false;
   }

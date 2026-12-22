@@ -26,6 +26,7 @@ export const CATALOG_FIELDS: readonly CatalogFieldSpec[] = [
   { field: 'external', kind: 'boolean', option: 'external', about: 'true when the unit is outside the organization, and so are the units under it; false removes it.' },
   { field: 'ownerRef', kind: 'ref', option: 'owner-ref', about: 'the id of the owning role.' },
   { field: 'url', kind: 'url', option: 'url', about: 'an http or https URL, shown as a link, never fetched.' },
+  { field: 'dependsOnRefs', kind: 'ids', option: 'depends-on-ref', about: 'the ids of the systems it needs to work; replaces the list.' },
   { field: 'roleRefs', kind: 'ids', option: 'role-ref', about: 'the ids of its roles, in order; replaces the list.' },
   { field: 'head', kind: 'boolean', option: 'head', about: 'true when it heads its unit; false removes it.' },
   { field: 'positionRefs', kind: 'ids', option: 'position-ref', about: 'the ids of the positions held, in order; replaces the list.' },

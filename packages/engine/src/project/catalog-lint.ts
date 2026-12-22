@@ -19,7 +19,7 @@
  */
 import { annotatableElements, type AnnotatableElement } from '../bpmn/annotate.js';
 import { messages, type Locale } from '../messages/index.js';
-import { gridOf, hasMalformedExternal, readableField, type CatalogObject } from './catalog.js';
+import { gridOf, hasMalformedDependsOn, hasMalformedExternal, readableField, type CatalogObject } from './catalog.js';
 import { kpiUnitConversion, KPI_METRICS } from './catalog-values.js';
 import { componentCycles } from './catalog-ops.js';
 import { compareMeasurements, measurementLine, measurementPath, type Measurement } from './measurements.js';
@@ -47,6 +47,7 @@ export type CatalogWarningCode =
   | 'W-RIESGO-EVALUACION-INCOMPLETA'
   | 'W-ENLACE-POOL'
   | 'W-UNIDAD-EXTERNA'
+  | 'W-SISTEMA-DEPENDENCIA'
   | 'W-PRODUCTO-CICLO'
   | MeasurementCatalogWarning['code']
   | KpiCatalogWarning['code'];
@@ -102,6 +103,15 @@ export interface ExternalUnitCatalogWarning {
   readonly message: string;
 }
 
+/** `system.dependsOnRefs` is not a list of ids, or lists the system itself (RM-07 § 5): kept as it is. */
+export interface SystemDependencyCatalogWarning {
+  readonly code: 'W-SISTEMA-DEPENDENCIA';
+  /** The system, as `system/<id>`. */
+  readonly object: string;
+  readonly field: 'dependsOnRefs';
+  readonly message: string;
+}
+
 /** A product that contains itself, directly or through its components (RM-08 § 7): kept and editable. */
 export interface ProductCatalogWarning {
   readonly code: 'W-PRODUCTO-CICLO';
@@ -151,7 +161,7 @@ export interface MeasurementCatalogWarning {
   readonly message: string;
 }
 
-export type CatalogWarning = ProcessCatalogWarning | ObjectCatalogWarning | AssessmentCatalogWarning | ExternalUnitCatalogWarning | ProductCatalogWarning | PoolLinkCatalogWarning | KpiCatalogWarning | MeasurementCatalogWarning;
+export type CatalogWarning = ProcessCatalogWarning | ObjectCatalogWarning | AssessmentCatalogWarning | ExternalUnitCatalogWarning | SystemDependencyCatalogWarning | ProductCatalogWarning | PoolLinkCatalogWarning | KpiCatalogWarning | MeasurementCatalogWarning;
 
 /** @internal The BPMN types `W-ACTIVIDAD-SIN-RESPONSABLE` looks at: tasks, sub-processes and call activities. */
 export const ACTIVITY_TYPES: ReadonlySet<string> = new Set([
@@ -284,6 +294,14 @@ export function objectWarnings(
     }
     if (hasMalformedExternal(object)) {
       warnings.push({ code: 'W-UNIDAD-EXTERNA', object: at, field: 'external', message: M['W-UNIDAD-EXTERNA'](at) });
+    }
+    if (object.type === 'system') {
+      const warn = (message: string): void => {
+        warnings.push({ code: 'W-SISTEMA-DEPENDENCIA', object: at, field: 'dependsOnRefs', message });
+      };
+      if (hasMalformedDependsOn(object)) warn(M['W-SISTEMA-DEPENDENCIA'](at));
+      const value = object['dependsOnRefs'];
+      if (Array.isArray(value) && value.includes(object.id)) warn(M['W-SISTEMA-DEPENDENCIA/propio'](at));
     }
     if (object.type === 'product' && loops.has(object.id)) {
       warnings.push({ code: 'W-PRODUCTO-CICLO', object: at, field: 'componentRefs', message: M['W-PRODUCTO-CICLO'](at) });
