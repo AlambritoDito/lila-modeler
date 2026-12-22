@@ -711,13 +711,11 @@ async function catalogParts(
     if (objects.length === 0) continue;
     chapters.set(slug, [
       { kind: 'heading', level: 2, text: C.manualObjectsHeading() },
-      {
-        kind: 'table',
-        headers: [C.docType(), C.manualColumn('name')],
-        widths: [1, 4],
-        rows: objects.map((o) => [C.manualObjectType(o.type as AnnexType), name[2](o) as string]),
-        links: objects.map((o) => [undefined, anchors.get(o)]),
-      },
+      // As an annex, so that a name too long for a row goes on the next ones (#1083).
+      annexTable(objects, [
+        [C.docType(), 1, (o) => C.manualObjectType(o.type as AnnexType)],
+        [C.manualColumn('name'), 4, (o) => [{ text: name[2](o) as string, anchor: anchors.get(o) }]],
+      ], new Map()).table,
       ...(values.chapters.get(slug) ?? []),
     ]);
   }

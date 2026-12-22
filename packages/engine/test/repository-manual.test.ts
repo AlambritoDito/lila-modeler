@@ -972,8 +972,8 @@ describe('rows that fit on a page (#1083)', () => {
     for (const row of rows) expect([...row].length).toBeLessThanOrEqual(600);
   });
 
-  test('a KPI name too long for a row goes on the next ones in the table of values, linked each time', async () => {
-    const name = '漢'.repeat(2000);
+  test('a KPI name too long for a row goes on the next ones in the tables of a chapter and of values, linked each time', async () => {
+    const name = '漢'.repeat(4000);
     const base = await manualHotelRepository();
     const kpi = { type: 'kpi', id: 'kpi-long', name } as CatalogObject;
     const repository = await withXml(withCatalog(base, {}, [kpi]), 'check-in', (xml) => annotateElement(xml, 'Task_Verify', { refs: { kpiRef: [kpi.id] } }));
@@ -982,8 +982,8 @@ describe('rows that fit on a page (#1083)', () => {
     const perTable = new Map<Element, string[]>();
     for (const a of links) perTable.set(a.closest('table')!, [...(perTable.get(a.closest('table')!) ?? []), a.textContent!]);
     const continued = [...perTable.values()].filter((parts) => parts.length > 1);
-    // The values of the annex and of the chapter.
-    expect(continued.length).toBeGreaterThanOrEqual(2);
+    // The values of the annex, and of the chapter both the objects and the values.
+    expect(continued).toHaveLength(3);
     for (const parts of continued) expect(parts.join('')).toBe(name);
     resolves(dom);
   });
