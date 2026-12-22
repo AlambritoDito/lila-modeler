@@ -1829,6 +1829,12 @@ export const en = {
     errorArchivoOcupado: (ruta: string): string =>
       `E-ARCHIVO-OCUPADO: another program is saving ${ruta} right now, so nothing was saved. ` +
       'Try again in a moment.',
+    /** `E-SOLO-LECTURA` from the disk (#1042): the `.lila` has no write permission. */
+    errorSoloLectura: (ruta: string): string =>
+      `E-SOLO-LECTURA: ${ruta} is read-only, so nothing was saved. Make it writable, or use Save As to keep yours in another file.`,
+    /** `E-ENLACE-ROTO` from the disk (#1042): the `.lila` is a link that leads to no file. */
+    errorEnlaceRoto: (ruta: string): string =>
+      `E-ENLACE-ROTO: ${ruta} is a link that leads to no file, so nothing was saved. Use Save As to keep yours in another file.`,
     /** `E-GUARDADO-CORTADO` from the disk (#1031): the save lost its lock halfway. */
     errorGuardadoCortado: (ruta: string): string =>
       `E-GUARDADO-CORTADO: another program took over ${ruta} while this save was paused, so it stopped halfway and some files are new and some old. ` +

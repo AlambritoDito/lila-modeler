@@ -368,8 +368,16 @@ async function exclusive<T>(file: string, work: () => Promise<T>): Promise<T> {
  * tell «changed on disk» (`E-CAMBIO-EXTERNO`) and «busy» (`E-ARCHIVO-OCUPADO`) apart without
  * reading the text.
  */
-function codedError(message: string, code: 'E-CAMBIO-EXTERNO' | 'E-ARCHIVO-OCUPADO'): Error & { code: string } {
+function codedError(message: string, code: 'E-CAMBIO-EXTERNO' | 'E-ARCHIVO-OCUPADO' | 'E-SOLO-LECTURA' | 'E-ENLACE-ROTO'): Error & { code: string } {
   return Object.assign(new Error(message), { code });
+}
+
+/** A `writeLilaFile` refusal as the CLI and the MCP server say it. */
+export function lilaWriteError(error: ProjectIOError, file: string, locale: Locale): Error {
+  const C = messages(locale).cli;
+  if (error.code === 'E-SOLO-LECTURA') return codedError(C.lilaReadOnly(file), error.code);
+  if (error.code === 'E-ENLACE-ROTO') return codedError(C.lilaBrokenLink(file), error.code);
+  return new Error(`${file}: ${error.code}: ${error.message}`);
 }
 
 export async function writeLilaProject(
@@ -397,7 +405,7 @@ export async function writeLilaProject(
       if (error instanceof ProjectIOError && error.code === 'E-CAMBIO-EXTERNO') {
         throw codedError(messages(locale).cli.lilaChangedOnDisk(input.file), 'E-CAMBIO-EXTERNO');
       }
-      if (error instanceof ProjectIOError) throw new Error(`${input.file}: ${error.code}: ${error.message}`);
+      if (error instanceof ProjectIOError) throw lilaWriteError(error, input.file, locale);
       throw error;
     }
     return clean;

@@ -48,6 +48,8 @@ export type ContentLossIssue =
   | { readonly kind: 'misplaced'; readonly tag: string; readonly line: number; readonly anchor: string }
   /** A reference to an id no element has (`ref`) has no place in what the change made of `element`. */
   | { readonly kind: 'danglingRef'; readonly property: string; readonly ref: string; readonly element: string }
+  /** A list of a `lila:` element written as an XML attribute (#1042): bpmn-moddle cannot write it. */
+  | { readonly kind: 'listAttribute'; readonly tag: string; readonly id: string; readonly line: number }
   /** A prefix of one of Lila's namespaces is bound to another one too, and an element would change its namespace. */
   | { readonly kind: 'reboundPrefix'; readonly prefix: string; readonly namespace: string }
   /** What this module has no words for: bpmn-moddle's own text. */
@@ -89,6 +91,8 @@ export function describeContentLoss(issues: readonly ContentLossIssue[], C: CliM
           return C.lossMisplaced(issue.tag, issue.line, issue.anchor);
         case 'danglingRef':
           return C.lossDanglingRef(issue.property, issue.ref, issue.element);
+        case 'listAttribute':
+          return C.lossListAttribute(issue.tag, issue.id, issue.line);
         case 'reboundPrefix':
           return C.prefixInUse(issue.prefix, issue.namespace);
         default:
@@ -807,6 +811,31 @@ function standIn(danglings: readonly Dangling[], root: ModdleElement, removed: R
 /* ------------------------------------------------------------------------------------------- */
 
 /**
+ * Every `<lila:attributeDefinition options="a,b">` of `xml` (#1042). `options` is the one list among
+ * Lila's elements: written as an attribute, bpmn-moddle keeps its text where the list goes, without a
+ * warning, and then throws on writing it.
+ */
+export function listAttributeIssues(xml: string): ContentLossIssue[] {
+  // Nearly every file: no attribute of that name anywhere.
+  if (!/options\s*=/.test(xml)) return [];
+  const issues: ContentLossIssue[] = [];
+  let starts: number[] | undefined;
+  walkXml(
+    xml,
+    (tag, _stack, scope) => {
+      const lila = (name: string): boolean => unescapeXml(scope.get(prefixOf(name)) ?? '') === LILA_MODDLE.lila.uri;
+      if (local(tag.name) !== 'attributeDefinition' || !lila(tag.name)) return;
+      if (!tag.attrs.some(([name]) => name === 'options' || (local(name) === 'options' && name.includes(':') && lila(name)))) return;
+      starts ??= lineStarts(xml);
+      const id = tag.attrs.find(([name]) => name === 'id')?.[1] ?? '';
+      issues.push({ kind: 'listAttribute', tag: tag.name, id: unescapeXml(id), line: lineOf(starts, tag.start) });
+    },
+    () => undefined,
+  );
+  return issues;
+}
+
+/**
  * Reads `xml` with bpmn-moddle (and Lila's extensions) for a writer. Throws `ContentLossError`
  * when the file has content that neither bpmn-moddle nor this module can carry to the output.
  *
@@ -816,6 +845,8 @@ function standIn(danglings: readonly Dangling[], root: ModdleElement, removed: R
 export async function readLossless(xml: string, { readOnly = false } = {}): Promise<LosslessBpmn> {
   const moddle = BpmnModdle(LILA_MODDLE, { unicodeIds: readOnly });
   let read = await moddle.fromXML(xml);
+  const lists = listAttributeIssues(xml);
+  if (lists.length > 0) throw new ContentLossError(lists);
   // The common case, and the only one before #724: nothing to carry, bpmn-moddle's output as it is.
   if (read.warnings.length === 0) {
     const root = read.rootElement;
