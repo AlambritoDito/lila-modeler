@@ -755,6 +755,25 @@ describe('KPI values in the manual (#989)', () => {
     expect(chapterValues(damaged.dom, 'Check-in').find((row) => row.KPI === nameOf(CHECK_IN_TIME))!.Value).toBe(T.kpiNoValue(T.kpiReasons().unreadable!));
   });
 
+  test('an element of a model that cannot be read is not said to be missing from it', async () => {
+    const linked = await withXml(await measured(), 'billing', (xml) =>
+      annotateElement(xml, /<bpmn:process id="([^"]+)"/.exec(xml)![1]!, { refs: { kpiRef: [CHECK_IN_TIME] } }));
+    const broken = await withXml(linked, 'check-in', (xml) => xml.replace('</bpmn:process>', '</bpmn:oops>'));
+    const { dom, text } = await html(broken);
+    expect(annexValues(dom, '2026-12-22').map((row) => row.Where)).toContain('Check-in › Element');
+    expect(text).not.toContain(messages('en').cli.manualKpiNoElement());
+  });
+
+  test('a linked KPI whose values are all outside the chosen processes still has a row', async () => {
+    const document = await withXml(await measured([{ process: CHECK_IN, date: '2026-12-01', value: 9, unit: 'min', source: 'manual' }]), 'billing', (xml) =>
+      annotateElement(xml, /<bpmn:process id="([^"]+)"/.exec(xml)![1]!, { refs: { kpiRef: [CHECK_IN_TIME] } }));
+    const { dom } = await html(document, { processes: ['billing'] });
+    expect(annexValues(dom, '2026-12-22')).toEqual([
+      expect.objectContaining({ KPI: nameOf(CHECK_IN_TIME), Value: messages('en').cli.manualKpiOnlyElsewhere() }),
+    ]);
+    expect(texts(dom, 'p')).toContain(messages('en').cli.manualKpiElsewhere(1));
+  });
+
   test('persons off: an origin or unit that is a person id is not written; Word has the same table', async () => {
     const person: CatalogObject = { type: 'person', id: 'person-h0ben0000000', name: 'Ben Carter', revision: 1 };
     const document = await measured([{ date: '2026-12-01', value: 3, unit: person.id, source: 'manual', origin: person.id }], [...KPI_CATALOG, person]);

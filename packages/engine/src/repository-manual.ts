@@ -318,7 +318,8 @@ async function kpiTables(
   const placeName = (slug: string, element: string | undefined): string => {
     if (element === undefined) return labels.get(slug)!;
     const found = elements.get(slug)?.get(element);
-    if (found === undefined) return C.manualKpiNoElement();
+    // Without the elements of the model, whether it is there is not known: only that it is an element.
+    if (found === undefined) return elements.has(slug) ? C.manualKpiNoElement() : C.manualElementType('');
     return found.name.trim() !== '' ? found.name : C.manualElementType(found.type.slice(found.type.indexOf(':') + 1));
   };
   /** The scenario's own name and the replications of the stored run a simulated value was read from. */
@@ -366,14 +367,19 @@ async function kpiTables(
   ];
   const table = (rows: readonly KpiRow[]): DocBlock => annexTable(rows, columns, new Map()).table;
 
-  const annexRows: KpiRow[] = [];
+  /** Per KPI, in the order of the readings: a KPI without a row of its own still gets one. */
+  const byKpi = new Map<string, KpiRow[]>();
   let elsewhere = 0;
   for (const reading of await kpiReadings({ ...document, catalog: listed }, index, { today })) {
     const { place } = reading;
     const slug = place === null ? undefined : slugById.get(place.process);
+    let rows = byKpi.get(reading.kpi);
+    if (rows === undefined) byKpi.set(reading.kpi, (rows = []));
     if (place !== null && slug === undefined) elsewhere++;
-    else annexRows.push(row(reading, slug, place === null ? T.kpiWhole() : place.element === undefined ? labels.get(slug!)! : `${labels.get(slug!)!} › ${placeName(slug!, place.element)}`));
+    else rows.push(row(reading, slug, place === null ? T.kpiWhole() : place.element === undefined ? labels.get(slug!)! : `${labels.get(slug!)!} › ${placeName(slug!, place.element)}`));
   }
+  const annexRows = [...byKpi].flatMap(([id, rows]) =>
+    rows.length > 0 ? rows : [{ kpi: linked(kpis.get(id)!), where: '', value: C.manualKpiOnlyElsewhere(), status: '', source: '', date: '' }]);
   const annex: DocBlock[] = [{ kind: 'heading', level: 2, text: C.manualKpiValues(today) }];
   if (elsewhere > 0) annex.push({ kind: 'paragraph', text: C.manualKpiElsewhere(elsewhere) });
   if (annexRows.length > 0) annex.push(table(annexRows));

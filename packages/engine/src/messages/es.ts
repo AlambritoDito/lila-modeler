@@ -810,6 +810,7 @@ export const es: Catalog = {
     manualKpiRun: (scenario, replications) => `escenario ${scenario}, ${replications === 1 ? '1 réplica' : `${replications} réplicas`}`,
     manualKpiUndated: () => 'fecha no registrada',
     manualKpiNoElement: () => 'un elemento que no está en el modelo',
+    manualKpiOnlyElsewhere: () => 'sus únicos registros están en lugares fuera de los procesos de este manual',
     manualKpiElsewhere: (count) =>
       `${count === 1 ? '1 fila no se lista' : `${count} filas no se listan`}: de lugares de procesos que este manual no incluye.`,
     manualKpiDirection: (token) => {

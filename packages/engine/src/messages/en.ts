@@ -803,6 +803,7 @@ export const en: Catalog = {
     manualKpiRun: (scenario, replications) => `scenario ${scenario}, ${replications === 1 ? '1 replication' : `${replications} replications`}`,
     manualKpiUndated: () => 'date not recorded',
     manualKpiNoElement: () => 'an element that is not in the model',
+    manualKpiOnlyElsewhere: () => 'its only entries are at places outside the processes of this manual',
     manualKpiElsewhere: (count) =>
       `${count === 1 ? '1 row is' : `${count} rows are`} not listed: of places in processes this manual does not include.`,
     manualKpiDirection: (token) => {

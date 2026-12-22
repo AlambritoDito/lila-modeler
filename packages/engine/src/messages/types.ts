@@ -429,6 +429,7 @@ export interface CliMessages {
   manualKpiUndated: () => string;
   manualKpiNoElement: () => string;
   manualKpiElsewhere: (count: number) => string;
+  manualKpiOnlyElsewhere: () => string;
 
   /* --- `chartsSvg()` (charts.ts, #636): the app's Results charts --- */
   chartUtilization: () => string;
