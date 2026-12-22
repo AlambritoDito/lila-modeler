@@ -59,6 +59,8 @@ export async function buildRiskReport(document: ProjectDocument, options: RiskRe
 
   const names = indexCatalog(catalog);
   const named = (type: 'role' | 'risk' | 'control', id: string): string => {
+    const person = withoutPersons || names.get(type)?.objects.has(id) === true ? undefined : names.get('person')?.objects.get(id);
+    if (person !== undefined) return C.riskReportIsPerson(person.name);
     const text = catalogName(names, type, id, locale, withoutPersons);
     // With no object of its type at all, a risk or control id reads bare: here it always says so.
     return names.get(type)?.objects.has(id) === true || text === C.docPersonOmitted() ? text : C.docNotInCatalog(id);
@@ -101,9 +103,9 @@ export async function buildRiskReport(document: ProjectDocument, options: RiskRe
   const heading = (level: 1 | 2, text: string): void => add({ kind: 'heading', level, text });
   const paragraph = (text: string): void => add({ kind: 'paragraph', text });
   /** A table, or "None": never a table without rows. */
-  const table = (headers: readonly string[], rows: readonly (readonly string[])[]): void => {
+  const table = (widths: readonly number[], headers: readonly string[], rows: readonly (readonly string[])[]): void => {
     if (rows.length === 0) paragraph(C.riskReportNone());
-    else add({ kind: 'table', headers, rows });
+    else add({ kind: 'table', widths, headers, rows });
   };
   const incomplete = unreadable.length === 0 ? undefined : C.riskReportIncomplete(list(unreadable.map((p) => p.name)));
   const fromModels = (): void => {
@@ -118,11 +120,12 @@ export async function buildRiskReport(document: ProjectDocument, options: RiskRe
   const unassessed = rowsOf(summary.risksWithoutAssessment);
   const uncovered = rowsOf(summary.risksWithoutControl);
 
-  heading(1, C.riskReportSection('summary'));
+  // On its own page, so that the cover stands apart.
+  add({ kind: 'heading', level: 1, text: C.riskReportSection('summary'), pageBreakBefore: true });
   fromModels();
   const measure = (key: 'risks' | 'controls' | 'uncontrolled' | 'elements' | 'unassessed', value: string): string[] =>
     [C.riskReportMeasure(key), value, C.riskReportCounted(key)];
-  table([C.riskReportColumn('measure'), C.riskReportColumn('value'), C.riskReportColumn('counted')], [
+  table([30, 12, 58], [C.riskReportColumn('measure'), C.riskReportColumn('value'), C.riskReportColumn('counted')], [
     measure('risks', String(matrix.risks.length)),
     measure('controls', String(matrix.controls.length)),
     measure('uncontrolled', String(uncovered.rows.length)),
@@ -134,6 +137,7 @@ export async function buildRiskReport(document: ProjectDocument, options: RiskRe
   heading(1, C.riskReportSection('register'));
   fromModels();
   table(
+    [18, 12, 11, 11, 11, 8, 18, 11],
     [T.riskName(), T.riskId(), T.riskOwner(), T.riskInherent(), T.riskResidual(), T.riskAssessedOn(), T.riskControls(), T.riskProcesses()],
     matrix.risks.map(({ id }) => {
       const risk = risks!.get(id)!;
@@ -159,7 +163,9 @@ export async function buildRiskReport(document: ProjectDocument, options: RiskRe
     paragraph(C.riskReportMatrixKey());
     for (let from = 0; from < matrix.controls.length; from += MATRIX_COLUMNS) {
       const columns = matrix.controls.slice(from, from + MATRIX_COLUMNS);
+      paragraph(list(columns.map((control) => `${numberOf.get(control.id)!} = ${named('control', control.id)}`)));
       table(
+        [28, ...columns.map(() => 9)],
         [T.riskName(), ...columns.map((control) => numberOf.get(control.id)!)],
         matrix.risks.map((risk, r) => [named('risk', risk.id), ...matrix.cells[r]!.slice(from, from + MATRIX_COLUMNS).map((on) => (on ? 'x' : ''))]),
       );
@@ -171,6 +177,7 @@ export async function buildRiskReport(document: ProjectDocument, options: RiskRe
   const set = (value: unknown, name: (token: string) => string): string =>
     typeof value === 'string' ? name(value) : C.riskReportNotSet();
   table(
+    [5, 16, 13, 8, 11, 9, 5, 9, 16, 8],
     [
       C.riskReportColumn('number'), C.riskReportColumn('name'), C.riskReportColumn('id'), C.docRiskKind(), C.riskReportColumn('method'),
       C.docRiskFrequencyHeader(), C.docRiskKey(), T.riskOwner(), C.riskReportColumn('risks'), T.riskProcesses(),
@@ -196,11 +203,12 @@ export async function buildRiskReport(document: ProjectDocument, options: RiskRe
   landscape = false;
   heading(1, C.riskReportSection('gaps'));
   heading(2, C.riskReportGap('risks'));
-  table([T.riskName(), T.riskId()], uncovered.rows.map(({ id }) => [named('risk', id), id]));
+  table([60, 40], [T.riskName(), T.riskId()], uncovered.rows.map(({ id }) => [named('risk', id), id]));
 
   heading(2, C.riskReportGap('elements'));
   fromModels();
   table(
+    [25, 30, 45],
     [T.riskProcess(), C.riskReportColumn('element'), T.riskRisks()],
     uncontrolled.rows.map((row) => [
       row.processName,
@@ -211,6 +219,7 @@ export async function buildRiskReport(document: ProjectDocument, options: RiskRe
 
   heading(2, C.riskReportGap('controls'));
   table(
+    [8, 57, 35],
     [C.riskReportColumn('number'), C.riskReportColumn('name'), C.riskReportColumn('id')],
     matrix.controlsWithoutRisks.map((id) => [numberOf.get(id)!, named('control', id), id]),
   );
@@ -218,6 +227,7 @@ export async function buildRiskReport(document: ProjectDocument, options: RiskRe
   heading(2, C.riskReportGap('references'));
   fromModels();
   table(
+    [12, 30, 33, 25],
     [C.docType(), C.riskReportColumn('missing'), C.riskReportColumn('writtenIn'), C.riskReportColumn('element')],
     rowsOf(summary.unresolvedReferences).rows.flatMap((row) => {
       if (row.type !== 'risk' && row.type !== 'control') return [];
@@ -232,6 +242,7 @@ export async function buildRiskReport(document: ProjectDocument, options: RiskRe
 
   heading(1, C.riskReportSection('unassessed'));
   table(
+    [26, 22, 17, 18, 17],
     [T.riskName(), T.riskId(), T.riskInherent(), C.riskReportColumn('reason'), T.riskResidual()],
     unassessed.rows.map((row) => {
       // `not assessed` and a missing scale say why by themselves.
@@ -251,7 +262,7 @@ export async function buildRiskReport(document: ProjectDocument, options: RiskRe
 
   if (!withoutPersons) {
     heading(1, C.riskReportSection('holders'));
-    table([C.riskReportColumn('role'), C.riskReportColumn('persons')], holderRows(catalog, matrix, named, C.riskReportNone()));
+    table([35, 65], [C.riskReportColumn('role'), C.riskReportColumn('persons')], holderRows(catalog, matrix, named, C.riskReportNone()));
   }
 
   // The size guard of the risk exports: counted first, then a cell over the limit says so.
@@ -264,7 +275,7 @@ export async function buildRiskReport(document: ProjectDocument, options: RiskRe
 
   return {
     doc: { locale, title: `${C.riskReportTitle()}: ${document.name}`, blocks: written },
-    notes: unreadable.map((p) => T.riskProcessUnreadable(p.name, p.slug, p.message)),
+    notes: unreadable.map((p) => C.riskReportUnreadable(p.name, p.slug, p.message)),
   };
 }
 

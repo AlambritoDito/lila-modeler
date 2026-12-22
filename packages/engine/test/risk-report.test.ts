@@ -91,6 +91,7 @@ describe('the Insights Hotel (#987)', () => {
     ]);
     expect(rows(doc.blocks, 'Controls').find((r) => r[1] === 'Key card audit')!.slice(6)).toEqual(['Not set', 'None', 'None', 'None']);
 
+    expect(paragraphs(section(doc.blocks, 'Risk–control matrix'))[1]).toBe(matrix.controls.map((c, at) => `C${at + 1} = ${c.name}`).join('; '));
     const [grid] = tables(doc.blocks, 'Risk–control matrix');
     expect(grid!.headers).toEqual(['Risk', 'C1', 'C2', 'C3', 'C4']);
     expect(grid!.rows.map((r) => r[0])).toEqual(matrix.risks.map((r) => r.name));
@@ -160,7 +161,9 @@ describe('the Insights Hotel (#987)', () => {
     expect(holders.filter((r) => r[1] !== 'None')).toHaveLength(1);
     expect(holders.map((r) => r[0])).toEqual(['Auditor', 'Billing clerk', 'Receptionist', 'Shift supervisor']);
     const leaky = await build(await wrongTypeHotel(BEN_CARTER), { persons: true });
-    expect(written(leaky.doc)).toContain(`${BEN_CARTER} (not in catalog)`);
+    // A person of the catalog written as an owner or a control is named as one, not as missing.
+    expect(rows(leaky.doc.blocks, 'Risk register').find((r) => r[1] === 'risk-h1c4rdfr4ud0')![2]).toBe('Ben Carter (a person)');
+    expect(written(leaky.doc)).not.toContain(`${BEN_CARTER} (not in catalog)`);
   });
 
   test('a version 1 project is refused', async () => {
@@ -179,9 +182,26 @@ describe('the Insights Hotel (#987)', () => {
       expect(paragraphs(section(doc.blocks, title)), title).toContain(incomplete);
     }
     expect(notes).toHaveLength(1);
-    const message = notes[0]!.slice(notes[0]!.lastIndexOf(': ') + 2);
+    const message = notes[0]!.slice(notes[0]!.indexOf('incomplete: ') + 'incomplete: '.length);
     expect(message.length).toBeGreaterThan(5);
     expect(written(doc)).not.toContain(message);
+    expect(notes[0]).toBe(messages('en').cli.riskReportUnreadable('Billing', 'billing', message));
+  });
+
+  test.each([250, 1_000])('a name of %i unbroken characters wraps inside fixed columns', async (length) => {
+    const long = 'W'.repeat(length);
+    const catalog = INSIGHTS_CATALOG.map((o) => (o.type === 'risk' || o.type === 'control' || o.type === 'role' ? { ...o, name: `${long}${o.id}` } : o));
+    const { doc } = await build(await insightsHotelRepository(catalog));
+    const all = doc.blocks.filter((b): b is Table => b.kind === 'table');
+    expect(all.every((t) => t.widths?.length === t.headers.length)).toBe(true);
+    const html = toHtml(doc);
+    expect(html).toContain('<main style="overflow-wrap:anywhere">');
+    expect(html.match(/<table style="table-layout:fixed"><colgroup>/g)).toHaveLength(all.length);
+    // In Word the columns take the same shares: the name of the matrix is the widest.
+    const grids = [...strFromU8(unzipSync(toDocx(doc))['word/document.xml']!).matchAll(/<w:tblGrid>(.*?)<\/w:tblGrid>/g)]
+      .map((m) => [...m[1]!.matchAll(/w:w="(\d+)"/g)].map((c) => Number(c[1])));
+    const matrix = grids[all.findIndex((t) => t.headers.includes('C1'))]!;
+    expect(matrix[0]).toBeGreaterThan(3 * matrix[1]!);
   });
 
   test('both formats: landscape run, repeated headers, the same bytes twice', async () => {

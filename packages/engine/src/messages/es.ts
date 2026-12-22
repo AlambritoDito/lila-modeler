@@ -630,10 +630,13 @@ export const es: Catalog = {
         'no-grid': 'la escala no tiene niveles legibles',
       })[reason] ?? reason,
     riskReportMatrixKey: () =>
-      'Una x indica que el riesgo lista el control. Los números de control son los de la sección Controles.',
+      'Una x indica que el riesgo lista el control. La clave sobre cada tabla nombra los controles numerados; la sección Controles los describe.',
     riskReportMatrixTooLarge: (risks, controls) =>
       `La matriz no se dibuja: ${risks} riesgos por ${controls} controles supera las 20.000 celdas. El registro de riesgos lista los controles de cada riesgo.`,
     riskReportCatalog: (name) => `Catálogo: ${name}`,
+    riskReportIsPerson: (name) => `${name} (una persona)`,
+    riskReportUnreadable: (name, slug, message) =>
+      `No se puede leer el proceso «${name}» (${slug}); las cifras tomadas de los modelos de proceso pueden estar incompletas: ${message}`,
     docUnit: () => 'Unidad',
     docElement: () => 'Elemento',
     docRoleTotals: () => 'Totales',

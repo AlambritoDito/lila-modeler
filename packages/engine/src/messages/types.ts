@@ -316,6 +316,10 @@ export interface CliMessages {
   riskReportMatrixKey: () => string;
   riskReportMatrixTooLarge: (risks: number, controls: number) => string;
   riskReportCatalog: (name: string) => string;
+  /** With persons on: a person written where a role, risk or control belongs. */
+  riskReportIsPerson: (name: string) => string;
+  /** A note for the caller of a report that was written. */
+  riskReportUnreadable: (name: string, slug: string, message: string) => string;
   /** #733, the report per role. */
   docUnit: () => string;
   docElement: () => string;
