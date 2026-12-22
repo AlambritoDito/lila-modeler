@@ -854,6 +854,12 @@ describe('equal names are told apart in the manual (#1128)', () => {
     expect(lines).toEqual(expect.arrayContaining(['Attached to: Check (3)', 'Note: Remark (Check (1) → Check (2))']));
   });
 
+  test('a flow whose own name looks numbered keeps it to itself', async () => {
+    const xml = column(2).replace(/name="Step [12]"/g, 'name="Check"').replace('id="f1"', 'id="f1" name="Check (1)"');
+    const { table } = await read(await manual(xml, { t0: kpiRef, t1: kpiRef, f1: kpiRef }, { t0: 3, t1: 7, f1: 11 }));
+    expect(table).toEqual(['Check (1): 11 min', 'Check (2): 3 min', 'Check (3): 7 min']);
+  });
+
   test('a measured element without a section, a flow and lanes are told apart too', async () => {
     const xml = column(3).replace(/ name="Step [123]"/g, '')
       .replace('<startEvent', '<laneSet id="ls"><lane id="l1" name="Desk"><flowNodeRef>s</flowNodeRef><flowNodeRef>t0</flowNodeRef></lane>' +

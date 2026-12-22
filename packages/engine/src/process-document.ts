@@ -809,7 +809,8 @@ export function build(
     }
     const heading = (id: string): string => (lanesById.has(id) ? path(lanesById.get(id)!) : unnumbered(id, false));
     // A name may already look numbered, «Check (2)»: that number is not given again.
-    const taken = new Set([...members].map(heading));
+    // A table may write the name alone: a flow or a nested lane, whose heading says more than that.
+    const taken = new Set([...members].flatMap((id) => [heading(id), plain(id)]));
     // Flows last: their ends read with their numbers.
     for (const flows of [false, true]) {
       const alike = new Map<string, string[]>();
