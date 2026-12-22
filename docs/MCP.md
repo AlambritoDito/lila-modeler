@@ -151,10 +151,10 @@ stderr). A `.lila` is UTF-8: a model inside it that is not is listed in the proj
 - **`delete_catalog_object({ project, id, type?, baseRevision?, replaceWith?, removeReferences?, deleteMeasurements?, dryRun?, locale? })`**
   deletes an object; one in use only with `replaceWith` or `removeReferences`, and a `kpi` with
   measurements only with `deleteMeasurements`, and then `deletedMeasurements` says how many. Returns what
-  `create_catalog_object` returns.
+  `create_catalog_object` returns, plus `maps`, the ids of the maps rewritten, only when there are any.
 - **`find_usages({ project, id?, type?, locale? })`** says where objects are used, writing nothing.
   Returns `{ file, type?, id, resolved, uses }` for one id, or `{ file, uses, unresolved,
-  poolLinks, duplicateProcessIds }`.
+  poolLinks, duplicateProcessIds }`, plus `mapUses` when maps show the objects.
 - **`adopt_reference({ project, type, ref, name?, dryRun?, locale? })`** turns a reference typed by
   hand into a catalog object. Returns what `create_catalog_object` returns.
 - **`export_catalog_sheet({ project, type?, format, saveTo, overwrite?, locale? })`** writes the
@@ -449,13 +449,21 @@ exactly as given, without checking them against the catalog. These eight tools m
   rewritten to it) or `removeReferences: true`. There is no forced delete that leaves broken
   references. References held by objects of types this build does not know
   are not seen, as RM-01 § 3.4 accepts. A replacement that would repeat a reference an element
-  already has is written once, and an object never becomes its own parent or owner.
+  already has is written once, and an object never becomes its own parent or owner. A system or
+  document that nodes of maps show is in use too, each node listed as `map <map id>/<node id>`:
+  `removeReferences` turns them into placeholders with the object's name and `replaceWith` makes them
+  show the other object (a name typed on a node stays), in the same write; `maps` lists the maps
+  rewritten. A map that would pass 2 MiB refuses the whole delete. Maps this build could not read
+  keep nothing in use and are not touched.
 - **`find_usages`** with `id` lists the uses of that object, each `{ process, slug, element,
   relation }` (`relation` is `responsibility:R`, `systemRef`, `documentRef`, `input`, `output`…;
   `process` is the process id, absent in a version 1 or 2 file) or `{ object, field }`. When no object has that id it answers `resolved: false` with the unresolved
   references to it. Without `id` it returns the whole index: `uses` by `<type>/<id>`, every
   `unresolved` reference, `poolLinks` (each role's resource pool links, `{ role, process, pool, resolved }`) and `duplicateProcessIds`, the BPMN process ids declared by more than one
-  process. The index is derived from the models on every call and never stored.
+  process. The index is derived from the models on every call and never stored. The nodes of maps
+  that show an object are apart, in `mapUses`, only when there are any: with `id` a list of
+  `{ map, node }` (with `resolved: false`, the broken nodes that name the id), without it an object
+  by `<type>/<id>`.
 - **`adopt_reference`** turns a reference typed by hand before the catalog existed into an object.
   A value that is a valid id (lowercase letters, digits and hyphens, at most 64, like `cajero`),
   not a reserved Windows name (`con`, `nul`…) and not the id of another object becomes the
