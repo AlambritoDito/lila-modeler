@@ -89,6 +89,8 @@ export interface UsageIndex {
   readonly unresolved: readonly UnresolvedReference[];
   /** The `poolLinks` of the roles (RM-03 § 8.3): a process and a pool are not catalog objects, so not uses. */
   readonly poolLinks: readonly PoolLinkUse[];
+  /** `usageOfReadable` only, when there are any: the processes whose links are not in `uses`. */
+  readonly unreadable?: readonly UnreadableProcess[];
   /** BPMN process ids declared by more than one process (RM-01 § 3.2), with the slugs that declare each. */
   readonly duplicateProcessIds: readonly { readonly id: string; readonly slugs: readonly string[] }[];
 }
@@ -214,5 +216,6 @@ async function buildIndex(
   for (const [key, list] of Object.entries(objects.uses)) for (const use of list) uses[key]!.push(use);
   for (const reference of objects.unresolved) unresolved.push(reference);
   const duplicateProcessIds = [...declared].filter(([, slugs]) => slugs.length > 1).map(([id, slugs]) => ({ id, slugs }));
-  return { uses, unresolved, poolLinks: poolLinkUses(document), duplicateProcessIds };
+  const unreadable = options.unreadable ?? [];
+  return { uses, unresolved, poolLinks: poolLinkUses(document), duplicateProcessIds, ...(unreadable.length > 0 ? { unreadable } : {}) };
 }

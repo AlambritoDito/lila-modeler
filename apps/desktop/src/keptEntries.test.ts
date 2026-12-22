@@ -6,11 +6,12 @@
 import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { strToU8, unzipSync, zipSync } from 'fflate';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { encodeLila, readLilaPreserved, type ProjectDocument } from '@lila-modeler/engine/project';
-import { readLilaFile } from '@lila-modeler/engine/project-fs';
+import { diskState, readLilaFile } from '@lila-modeler/engine/project-fs';
+import { HOTEL_MAP, HOTEL_MAP_ENTRY, HOTEL_MAP_ID } from '../../../packages/engine/test/project/fixtures/maps-hotel.js';
 import { hotelWith, SATISFACTION, SATISFACTION_ENTRY, TIME, TIME_ENTRY } from '../../../packages/engine/test/project/fixtures/measurements-hotel.js';
 import {
   CopySourceError,
@@ -543,5 +544,152 @@ describe('KPI measurement files (#959, RM-05 § 2)', () => {
     expect(await recordsOf(src)).toEqual(HASHES);
     await writeProjectKeeping(sources, join(dir, 'copy.lila'), restored, { saveAs: true });
     expect(await recordsOf(join(dir, 'copy.lila'))).toEqual(HASHES);
+  });
+});
+
+describe('a restored recovery copy and the files added after the crash (#1002)', () => {
+  const ADDED_ROLE = 'catalog/role/role-added0outside.json';
+  const ADDED_MAP = 'maps/map-added0outside.json';
+  /** Every kind of file a project holds, added from outside: none is in the recovery copy. */
+  const added = async (): Promise<Record<string, Uint8Array>> => ({
+    [SATISFACTION_ENTRY]: strToU8(SATISFACTION),
+    [ADDED_ROLE]: json({ type: 'role', id: 'role-added0outside', name: 'Night porter', revision: 1 }),
+    [ADDED_MAP]: strToU8(HOTEL_MAP.replaceAll(HOTEL_MAP_ID, 'map-added0outside')),
+    'processes/check-in/added.scenario.json': json({ version: 1, name: 'Added' }),
+    'processes/check-in/runs/added.result.json': strToU8('{}\n'),
+  });
+  let folder: string;
+  let lila: string;
+  let recovery: string;
+
+  beforeEach(async () => {
+    const bytes = await hotelWith({ [TIME_ENTRY]: TIME, [HOTEL_MAP_ENTRY]: HOTEL_MAP });
+    lila = join(dir, 'hotel.lila');
+    await writeFile(lila, bytes);
+    folder = join(dir, 'hotel');
+    await writeFolder(folder, unzipSync(bytes));
+    recovery = join(dir, 'userData', 'recovery.lila');
+  });
+
+  /** Open `source`, edit, autosave, crash: what `lila:writeRecovery` leaves. */
+  async function crash(source: string, edit: (document: ProjectDocument) => ProjectDocument = (d) => d): Promise<void> {
+    const before: SourceRegistry = new Map();
+    const document = edit((await readProjectKeeping(before, source)).document);
+    const id = document.id;
+    await writeRecoveryCopy(recovery, encodeLila(document), { version: 1, project: projectHash(id), source, files: diskState(source) });
+  }
+
+  /** «Restore» on the next launch; returns what the first save writes. */
+  async function restore(): Promise<ProjectDocument> {
+    const bytes = (await readRecoveryFile(recovery))!.bytes;
+    expect((await restoreSource(sources, bytes, await readRecoverySource(recovery))).kind).toBe('registered');
+    return (await readLilaFile(recovery)).document;
+  }
+
+  const firstObject = 'role';
+  const without = (document: ProjectDocument): ProjectDocument => {
+    const gone = document.catalog!.find((object) => object.type === firstObject)!;
+    return { ...document, catalog: document.catalog!.filter((object) => object !== gone), maps: [], measurements: [] };
+  };
+
+  it('a folder keeps every added file, byte for byte, on the first save and on the next', async () => {
+    await crash(folder);
+    const extra = await added();
+    await writeFolder(folder, extra);
+    const document = await restore();
+    const expected = Object.fromEntries(Object.entries(extra).map(([name, bytes]) => [name, sha256(bytes)]));
+    for (const options of [{ saveAs: true }, {}]) {
+      await writeProjectKeeping(sources, folder, document, options);
+      expect(pick(await folderHashes(folder), Object.keys(extra))).toEqual(expected);
+    }
+  });
+
+  it('a second save keeps a file added to an open folder, no crash needed', async () => {
+    const { document } = await readProjectKeeping(sources, folder);
+    await writeFolder(folder, await added());
+    await writeProjectKeeping(sources, folder, document, {});
+    await writeProjectKeeping(sources, folder, document, {});
+    expect(Object.keys(await folderHashes(folder))).toEqual(expect.arrayContaining(Object.keys(await added())));
+  });
+
+  it('what the person deleted before the crash is still deleted', async () => {
+    const before = Object.keys(await folderHashes(folder));
+    await crash(folder, without);
+    await writeFolder(folder, await added());
+    await writeProjectKeeping(sources, folder, await restore(), { saveAs: true });
+    const after = Object.keys(await folderHashes(folder));
+    const gone = before.filter((name) => !after.includes(name));
+    expect(gone.map((name) => name.split('/')[0]).sort()).toEqual(['catalog', 'maps', 'records']);
+    expect(after).toEqual(expect.arrayContaining(Object.keys(await added())));
+  });
+
+  it.each([
+    ['a changed measurement file', TIME_ENTRY, async (path: string) => writeFile(path, TIME.replace('5.2', '5.25'))],
+    ['a removed map', HOTEL_MAP_ENTRY, async (path: string) => rm(path)],
+    // A process added from outside is a changed manifest: the notice names it, nothing is written.
+    ['a process added to the manifest', 'lila-project.json', async (path: string) => {
+      const manifest = JSON.parse(await readFile(path, 'utf8'));
+      manifest.processes.push({ ...manifest.processes[0], id: 'process-added0outside', slug: 'added' });
+      await writeFile(path, JSON.stringify(manifest));
+      const model = await readFile(join(dirname(path), 'processes', manifest.processes[0].slug, 'model.bpmn'));
+      await writeFolder(dirname(path), { 'processes/added/model.bpmn': model });
+    }],
+  ])('%s after the crash is an external change', async (_name, entry, change) => {
+    await crash(folder);
+    await change(join(folder, entry));
+    const document = await restore();
+    const hashes = await folderHashes(folder);
+    await expect(writeProjectKeeping(sources, folder, document, { saveAs: true })).rejects.toMatchObject({
+      code: 'E-CAMBIO-EXTERNO',
+      message: expect.stringContaining(entry.split('/').at(-1)!),
+    });
+    expect(await folderHashes(folder)).toEqual(hashes);
+  });
+
+  it('a .lila changed after the crash is not written; unchanged, it is saved as without a crash', async () => {
+    await crash(lila);
+    const changed = await hotelWith({ [TIME_ENTRY]: TIME, [HOTEL_MAP_ENTRY]: HOTEL_MAP, ...(await added()) });
+    const original = await readFile(lila);
+    await writeFile(lila, changed);
+    const document = await restore();
+    await expect(writeProjectKeeping(sources, lila, document, { saveAs: true })).rejects.toMatchObject({ code: 'E-CAMBIO-EXTERNO' });
+    expect(sha256(await readFile(lila))).toBe(sha256(changed));
+
+    await writeFile(lila, original);
+    await crash(lila);
+    const again = await restore();
+    await writeProjectKeeping(sources, lila, again, { saveAs: true });
+    const restored = await archiveHashes(lila);
+    await writeFile(lila, original);
+    const plain: SourceRegistry = new Map();
+    await writeProjectKeeping(plain, lila, (await readProjectKeeping(plain, lila)).document, {});
+    expect(restored).toEqual(await archiveHashes(lila));
+  });
+
+  it('a folder without outside changes is saved as without a crash', async () => {
+    const copy = join(dir, 'plain');
+    await writeFolder(copy, unzipSync(await readFile(lila)));
+    await crash(folder);
+    await writeProjectKeeping(sources, folder, await restore(), { saveAs: true });
+    const plain: SourceRegistry = new Map();
+    await writeProjectKeeping(plain, copy, (await readProjectKeeping(plain, copy)).document, {});
+    expect(await folderHashes(folder)).toEqual(await folderHashes(copy));
+  });
+
+  it('a file renamed outside to another letter case is not removed', async () => {
+    await crash(folder, without);
+    const renamed = join(folder, 'records', 'kpi-observation', basename(TIME_ENTRY).toUpperCase().replace('.JSON', '.json'));
+    await rename(join(folder, TIME_ENTRY), renamed);
+    await writeProjectKeeping(sources, folder, await restore(), { saveAs: true });
+    expect(await readFile(renamed, 'utf8')).toBe(TIME);
+  });
+
+  it('a record without the file list (an older build) removes nothing', async () => {
+    await crash(folder, without);
+    const record = (await readRecoverySource(recovery))!;
+    await writeRecoveryCopy(recovery, (await readRecoveryFile(recovery))!.bytes, { version: 1, project: record.project, source: folder });
+    const before = Object.keys(await folderHashes(folder));
+    await writeProjectKeeping(sources, folder, await restore(), { saveAs: true });
+    expect(Object.keys(await folderHashes(folder))).toEqual(expect.arrayContaining(before));
   });
 });

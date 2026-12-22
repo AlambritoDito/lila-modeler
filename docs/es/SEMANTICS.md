@@ -1555,6 +1555,10 @@ proyecto versión 1 o 2: un aviso nunca hace fallar la validación.
   está en el repositorio, o cuyo pool no tiene ningún escenario de ese proceso una vez resuelto
   `extends`, o un valor de `poolLinks` que no es una lista de pares sin repetidos. Va después de los
   avisos de objeto, en orden de catálogo y luego de vínculo. El valor se conserva tal cual.
+- `W-KPI-METRICA` (#962): un KPI `simulated` ([mediciones de KPI](KPI_MEASUREMENTS.md) § 9.2) cuya
+  `unit` no corresponde a su `metric`, o vinculado desde un lugar del otro nivel. La entrada es
+  `{ code, object, field, process?, element?, message }`, antes de los avisos de medición, en el orden
+  del catálogo. Una unidad de dinero depende de la corrida y nunca es un aviso.
 - `W-MEDICION-SIN-KPI`, `W-MEDICION-DUPLICADA`, `W-MEDICION-CONFLICTO` y `W-MEDICION-AMBITO` (#959):
   un archivo de mediciones ([las mediciones de KPI](KPI_MEASUREMENTS.md) § 9.2) de un KPI que no está
   en el catálogo, con entradas iguales o distintas para un mismo lugar y fecha, o que mide un proceso
@@ -1589,6 +1593,8 @@ W-RIESGO-EVALUACION-INCOMPLETA: risk/<id>: la evaluación tiene valores y no tie
 W-ENLACE-POOL: role/<id>: el vínculo con el pool de recursos "<pool>" nombra el proceso <process>, que no está en el repositorio; se conserva tal cual.
 W-ENLACE-POOL: role/<id>: ningún escenario del proceso <process> tiene un recurso "<pool>"; el vínculo se conserva tal cual.
 W-ENLACE-POOL: role/<id>: poolLinks no es una lista de pares { "process", "pool" } sin repetidos; se conserva tal cual.
+W-KPI-METRICA: kpi/<id>: la unidad "<unit>" no corresponde a la métrica <metric>; no tiene valor.
+W-KPI-METRICA: kpi/<id>: la métrica <metric> no aplica a <place>, donde está vinculado.
 W-MEDICION-SIN-KPI: <file>: no hay ningún KPI <id> en el catálogo; sus <n> mediciones se conservan tal cual.
 W-MEDICION-DUPLICADA: <file>: <n> entradas iguales para <date>; cuentan una vez.
 W-MEDICION-CONFLICTO: <file>: <n> valores distintos para <date>; no se usa ninguno hasta que se elija uno.
