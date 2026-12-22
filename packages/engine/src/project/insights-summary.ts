@@ -12,6 +12,7 @@ import type { CatalogObject } from './catalog.js';
 import { activityWalk, brokenPoolLinks, responsibleElements, type BrokenPoolLink } from './catalog-lint.js';
 import type { TableExportReport } from './catalog-table.js';
 import { bookOf, sheetOf } from './insights-cards.js';
+import { summaryWithoutPersons, withPersonRule } from './insights-persons.js';
 import { mapGeometry, mapOf, shownName } from './map-geometry.js';
 import { mapIndex, type MapUnresolved } from './map-index.js';
 import type { MapNode } from './maps.js';
@@ -233,7 +234,7 @@ export async function repositorySummary(
     unresolvedMapTargets: section(targets, lostTargets),
   };
   if (formatVersionOf(document) !== 3) {
-    return {
+    return withPersonRule<RepositorySummary>({
       ...found,
       unresolvedReferences: NO_CATALOG,
       unresolvedPoolLinks: NO_CATALOG,
@@ -241,7 +242,7 @@ export async function repositorySummary(
       risksWithoutControl: NO_CATALOG,
       elementsWithUncontrolledRisk: NO_CATALOG,
       risksWithoutAssessment: NO_CATALOG,
-    };
+    }, document);
   }
 
   const unresolved = references.dangling.map((use): SummaryReference => {
@@ -313,7 +314,7 @@ export async function repositorySummary(
       risks: risks.map((risk) => (persons.has(risk.id) ? { ...risk, person: true as const } : risk)),
     })));
 
-  return {
+  return withPersonRule<RepositorySummary>({
     ...found,
     unresolvedReferences: section(references.examined, unresolved, true),
     unresolvedPoolLinks: section(links, lostLinks),
@@ -321,34 +322,7 @@ export async function repositorySummary(
     risksWithoutControl: section(matrix.risks.length, matrix.risksWithoutControls.map(riskRow)),
     elementsWithUncontrolledRisk: section(places.examined, uncontrolled, true),
     risksWithoutAssessment: section(matrix.risks.length, unassessed),
-  };
-}
-
-/**
- * The summary with no person's name or id (#910): a reference whose source is a person keeps only the
- * type, the field and the missing target; a target that is a person loses its id.
- */
-export function summaryWithoutPersons(summary: RepositorySummary): RepositorySummary {
-  const references = summary.unresolvedReferences;
-  const uncontrolled = summary.elementsWithUncontrolledRisk;
-  return {
-    ...summary,
-    unresolvedReferences: !references.checked ? references : {
-      ...references,
-      rows: references.rows.map((row): SummaryReference => {
-        if (row.person !== true) return row;
-        const { id, ...rest } = row;
-        if (!('source' in rest)) return rest;
-        const source = rest.source.type === 'person' ? { type: 'person' } : rest.source;
-        // The missing target stays unless it is a person itself.
-        return { ...rest, source, ...(rest.found === 'person' || id === undefined ? {} : { id }) };
-      }),
-    },
-    elementsWithUncontrolledRisk: !uncontrolled.checked ? uncontrolled : {
-      ...uncontrolled,
-      rows: uncontrolled.rows.map((row) => ({ ...row, risks: row.risks.map((r) => (r.person === true ? { resolved: false, person: true as const } : r)) })),
-    },
-  };
+  }, document);
 }
 
 /**
@@ -361,7 +335,7 @@ export function repositorySummaryWorkbook(
   options: { readonly locale?: Locale | undefined; readonly includePersons?: boolean | undefined } = {},
 ): { bytes: Uint8Array; report: TableExportReport } {
   const T = agentToolMessages(options.locale ?? 'en');
-  const s = options.includePersons === true ? summary : summaryWithoutPersons(summary);
+  const s = options.includePersons === true ? summary : summaryWithoutPersons(summary, options.locale);
   const overview: CellValue[][] = [];
   const sheets: Sheet[] = [];
   /** `id` is the column of `headers` that names the row in the export report. */
