@@ -95,6 +95,26 @@ async function refused(read: Read, document: ProjectDocument = read.document): P
   return messages[0]!;
 }
 
+describe('a name with thousands of folders (#1079)', () => {
+  it.each([8_000, 30_000])('%i folders: refused in little time, nothing written', async (folders) => {
+    const read = await archive(six({ [`extra/${'a/'.repeat(folders)}x`]: strToU8('x') }));
+    const start = performance.now();
+    const message = await refused(read);
+    expect(message).toContain('the path "extra/a/a/');
+    // Well under a second when linear; building every folder of the name takes gigabytes.
+    expect(performance.now() - start).toBeLessThan(5_000);
+  });
+
+  it('writes a deep name the system can hold, and the folders beside it', async () => {
+    const deep = `extra/${'a/'.repeat(100)}`;
+    const read = await archive(six({ [`${deep}x`]: strToU8('x'), [`${deep}b/y`]: strToU8('y'), 'extra/c/z': strToU8('z') }));
+    const to = join(dir, 'deep');
+    await mkdir(to);
+    await copy(to, read);
+    expect([await readFile(join(to, `${deep}x`), 'utf8'), await readFile(join(to, `${deep}b/y`), 'utf8'), await readFile(join(to, 'extra/c/z'), 'utf8')]).toEqual(['x', 'y', 'z']);
+  });
+});
+
 describe('names no folder can hold (#981)', () => {
   it('the limits are those of the contract', () => {
     expect([TEMP_SUFFIX_BYTES, MAX_SEGMENT_BYTES]).toEqual([50, 205]);

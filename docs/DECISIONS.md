@@ -1280,6 +1280,34 @@ unresolved reference and loses nothing.
 
 ---
 
+## ADR-041 — Products and data entities: two catalog types, and who makes or uses them
+
+**Status:** Proposed (2026-12-22) as the contract for the epic of product and data maps (#917); the owner
+decisions are listed in § 21 of the contract. Not implemented. Builds on ADR-035, ADR-039 and ADR-040.
+
+`docs/PRODUCTS_AND_DATA.md` (RM-08) settles:
+
+1. **One type, `product`, for products and components.** A component is a product that is part of another.
+   `componentRefs`, on the product that contains, makes a graph with shared parts and no loops, and no
+   quantities.
+2. **A type `data-entity`** with a readable list, `dataFields` (a name and a description), and `relatesTo`
+   (another entity and a few words). No data types, keys, lengths or formal cardinality: it is not a
+   database design tool.
+3. **Both lists are lines of text in one cell** of the sheet when that reads back exactly, and JSON when not.
+4. **A process or a task makes or uses them**, with `lilaobjects:makes` and `lilaobjects:uses` in a second
+   sibling namespace. Run again: under `lila:` the apps published so far drop them on save. BPMN data
+   objects play no part. The SIPOC table lists what is made and used among outputs and inputs.
+5. **The product map and the data map are rows** of the registry of ADR-040. One sentence of RM-07 changed: a
+   type at the end of two rows from a process has two numbers.
+
+Consequences: the workbook of the whole catalog gains two sheets; everything else is the same bytes for a
+repository that uses none of this. One new warning, `W-PRODUCTO-CICLO`. An older alpha shows the two types
+read-only and keeps them; it does not see what they refer to, so it can leave an unresolved reference.
+In any app published before this, changing the type of a task, or cutting and pasting it, drops the references of
+that task without a word. The versions stay: it is an edit of that very element.
+
+---
+
 ## ADR-042 — Versions of a process: frozen copies under `records/`, a state that is only a label
 
 **Status:** Proposed (2026-12-22) as the contract for the versions epic (#918); the owner decisions
@@ -1326,6 +1354,7 @@ shared file carries its old versions, deleted text included, and the app says so
 - `docs/SIPOC_AND_IMPACT.md` — operational contract of ADR-039 (RM-06: suppliers and customers of a
   process, external units, the SIPOC table, the impact report).
 - `docs/MAP_KINDS.md` — operational contract of ADR-040 (RM-07: document and application maps, `system.dependsOnRefs`).
+- `docs/PRODUCTS_AND_DATA.md` — operational contract of ADR-041 (RM-08: products, data entities, their maps).
 - `docs/VERSIONS.md` — operational contract of ADR-042 (RM-09: saved versions, states, recovery, comparison).
 - `docs/DECISIONS-corpus-previo.md` — original text of ADR-001 through ADR-008 (earlier corpus, project then called *Open Process Platform*).
 - `BACKLOG.md` — breakdown into epics and tickets per milestone.
