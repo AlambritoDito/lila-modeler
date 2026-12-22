@@ -15,6 +15,12 @@ JSON Schema as resources, and the guide's flow as the prompt `interview-to-proce
 
 ## Tools
 
+A `.bpmn` read from a path (by any tool, and by the CLI) is read as UTF-8 when its bytes are valid
+UTF-8. Otherwise a UTF-16 file and a declared encoding are honoured, and a file that declares none is
+read as Windows-1252. When the encoding had to be guessed, or the declaration does not match the
+bytes, the answer says so (`encodingWarning`, `notes` or a second text block; the CLI writes it to
+stderr). A `.lila` is UTF-8: a model inside it that is not is listed in the project's problems.
+
 - **`validate_bpmn({ path | xml, process?, locale? })`** parses and validates BPMN and returns the same JSON
   as `lila validate --json`: IR, `ignoredProcessIds`, `errors` and `warnings`. Supply exactly
   one of `path` and inline `xml`; supplying both is an error. For a `.lila` with a catalog

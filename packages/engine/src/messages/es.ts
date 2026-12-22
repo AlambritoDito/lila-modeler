@@ -884,6 +884,12 @@ export const es: Catalog = {
       `${file} contiene varios procesos (${slugs}): elige uno con --process <slug> (\`process\` en MCP).`,
     lilaUnknownProcess: (file, slug, slugs) => `${file} no tiene el proceso "${slug}"; sus procesos son: ${slugs}.`,
     processOnlyForLila: () => 'el slug de proceso solo aplica cuando el modelo es un archivo .lila.',
+    encodingAssumed: (file: string) =>
+      `aviso: "${file}" no es UTF-8 y no declara codificación; se leyó como Windows-1252. Revisa los nombres con acentos.`,
+    encodingMismatch: (file: string, declared: string, readAs: string) =>
+      `aviso: "${file}" declara la codificación ${declared}, que no coincide con sus bytes; se leyó como ${readAs}. Revisa los nombres con acentos.`,
+    encodingReplaced: (file: string, readAs: string) =>
+      `aviso: "${file}" tiene bytes que no son ${readAs} válido; se sustituyeron por U+FFFD. Revisa los nombres.`,
     lilaChecksum: (entry) => `el archivo .lila está dañado: ${entry} no coincide con su suma de verificación. No se modificó nada. Abre una copia de seguridad o de recuperación, o pide el archivo de nuevo.`,
     lilaUnreadable: (file, detail) => `${file} no se puede abrir como proyecto .lila: ${detail}`,
     lilaScenarioNotFound: (name, slug, file, available) =>
