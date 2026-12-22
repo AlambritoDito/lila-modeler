@@ -654,8 +654,8 @@ construye sobre `unitTree` y hereda esa presentación. La línea de reporte deri
 
 `system.dependsOnRefs`, que añade [RM-07](MAP_KINDS.md) § 5, sí apunta a su propio tipo. No es una
 jerarquía: sus ciclos se aceptan, y solo se rechaza al escribir que un sistema dependa de sí mismo.
-También `product.componentRefs`, cuyos ciclos se rechazan al escribir, y `data-entity.relatesTo`, cuyos ciclos se
-aceptan ([RM-08](PRODUCTS_AND_DATA.md) §§ 2 y 3.3).
+Otros dos campos de [RM-08](PRODUCTS_AND_DATA.md) apuntan a su propio tipo: un ciclo de `product.componentRefs` se
+**rechaza** al escribir, y uno de `data-entity.relatesTo` se acepta (§§ 2 y 3.3 de ese).
 
 ### 8.2 Referencias a objetos que no existen (#761)
 

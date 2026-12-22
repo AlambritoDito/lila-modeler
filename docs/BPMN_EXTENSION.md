@@ -31,7 +31,7 @@ All three read the same descriptor: `packages/engine/src/bpmn/lila.moddle.json` 
 drops an element whose namespace it knows and whose type it does not. The additive growth above
 therefore ended with 1.0.0 (ADR-039). New element types go in a **sibling namespace** with its own
 descriptor and a prefix that starts with `lila`; every older app keeps its elements on open, edit and
-save. The first one is built (#1003, section 2); the second is planned:
+save, except on an element that is copied, cut and pasted or changes its type there ([RM-08](PRODUCTS_AND_DATA.md) § 5.2). The first one is built (#1003, section 2); the second is planned:
 
 | Namespace | Prefix | Elements | Contract |
 |---|---|---|---|

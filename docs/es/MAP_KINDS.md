@@ -169,7 +169,7 @@ Valen para cualquier fila del registro, las de hoy y las posteriores, en el dibu
 | En el panel del nodo | El mismo número y luego la lista de procesos por nombre, cada uno con sus relaciones, marcados los que ya están en el mapa. Muestra 100 a la vez y da el total |
 | En el mapa | Una línea `uses` a cada proceso que está en el mapa |
 
-- N cuenta procesos distintos con una relación `uses`, de todo el repositorio y no solo los del mapa.
+- N cuenta procesos distintos con una relación de la fila `uses`, de todo el repositorio y no solo los del mapa.
 - Un tipo que es extremo de otra fila que sale de `process` tiene un número por fila; el contrato de esa fila
   da sus palabras y el nombre de su número ([RM-08](PRODUCTS_AND_DATA.md) § 8).
 - Solo lo tiene un nodo cuyo destino se resuelve, y solo para un tipo que es extremo de `uses`. Un marcador,
@@ -697,7 +697,7 @@ createMap(document, { name, description?, kind? }): MapWriteResult;
 mapIndex(document): MapIndex;      // gains `objects`, and object entries in `unresolved`
 interface MapRelations {
   readonly relations: readonly { relation: string; from: string; to: string; drawn: boolean; labels?: string[]; moreLabels?: number }[];  // at most 4,000
-  readonly processes: ReadonlyMap<string, readonly { slug: string; relations: readonly string[] }[]>;  // by <type>/<id>; usedBy counts those with `uses`
+  readonly processes: ReadonlyMap<string, readonly { slug: string; relations: readonly string[] }[]>;  // by <type>/<id>; relations: BPMN tokens as in `source`; usedBy counts the processes with a token of the row `uses`, which with the rows of this document is all
   readonly partial: boolean;       // some process could not be read
   readonly notListed: number;      // over the limit of § 4.5
 }

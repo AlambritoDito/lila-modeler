@@ -1302,6 +1302,8 @@ decisions are listed in § 21 of the contract. Not implemented. Builds on ADR-03
 Consequences: the workbook of the whole catalog gains two sheets; everything else is the same bytes for a
 repository that uses none of this. One new warning, `W-PRODUCTO-CICLO`. An older alpha shows the two types
 read-only and keeps them; it does not see what they refer to, so it can leave an unresolved reference.
+In any app published before this, changing the type of a task, or cutting and pasting it, drops the references of
+that task without a word. The versions stay: it is an edit of that very element.
 
 ---
 

@@ -10,7 +10,7 @@ adds rows to the registry of the last. What it does not mention stays as those s
 
 The words **must**, **must not** and **may** are normative. "The app" means the web app and the
 desktop app alike; "the engine" means `@lila-modeler/engine` (and through it the CLI and the MCP
-server). "Today" means `origin/lote/a1-v2` at `06acb213`; "1.0.x" means 1.0.2. A claim marked **(ran)**
+server). "Today" means `origin/lote/a1-v2` at `a9d25dd4`; "1.0.x" means 1.0.2. A claim marked **(ran)**
 was checked by running the named version on hand-made files; **(read)** means the code was read and not
 run.
 
@@ -126,7 +126,8 @@ The token is `data-entity` and not `entity`, which people also use for a company
 
 - **Members not in the tables are kept**, after the known ones. In the form, an edit of an entry keeps its
   own. In any other write, an entry whose known members equal those of a stored one is written as that
-  one, its other members included; each stored entry answers for one. The others are written as given.
+  one, its other members included, **unless it is given with other members of its own**: then it is written as
+  given, and an edit of them is not dropped. Each stored entry answers for one. The others are written as given.
 - A list is replaced whole and an empty one is not written, as every list of RM-03.
 
 ## 4. A list as text
@@ -146,6 +147,9 @@ Nights
 - **Writing.** The lines, when reading them back gives the stored value: the same entries in the same
   order with the same members. Otherwise the compact JSON of the value. So a name such as
   `Address: street`, a leading space, an unknown member and a value that is not a list lose nothing.
+- **A first name that starts with `[`** (`[VIP] flag`) is read as JSON, and refused with the second message for
+  `dataFields` or `relatesTo` in § 7, which says what to write. In the form each entry has its own boxes, and an
+  option of the CLI is one entry and never JSON, so the rule is not there.
 - **A valid list always fits a cell in this form**: at the bounds of § 3 it is 32,299 characters, and a
   cell holds 32,767. The JSON form of a list near the bounds may not; that row is then left out and
   reported (RM-03 § 10).
@@ -193,11 +197,21 @@ bpmn-js of each build with its own descriptor:
 | `<lila:uses …>`, `<lila:makes …>`, `<lila:productRef …>`: open and save, edited or not | **Lost** (ran) | **Lost** (ran) | **Lost** (ran) |
 | `<lilaobjects:uses …>`, `<lilaobjects:makes …>`: open, edit another task, undo, save | Kept (ran) | Kept (ran) | Kept (ran) |
 | The same on a task that is copied and pasted | The copy lacks them, the original keeps them (ran) | The same (ran) | The same (ran) |
+| The same on a task whose **type is changed** (Task to User Task, to a sub-process) | **Lost** from that task (ran) | **Lost** (ran) | **Lost** (ran) |
+| The same on a task that is **cut and pasted** | **Lost** from that task (ran) | **Lost** (ran) | **Lost** (ran) |
 
-The engine's own writer kept both forms in the three **(ran)**: only the canvas loses them. With the new
-descriptor registered, the copy has them **(ran)**. They cannot go under `lilasipoc` either: builds with
-that descriptor will be out before this contract is built. What RM-06 § 2.2 says about a file that uses a
-prefix of Lila's for something else holds for `lilaobjects`, with the same message.
+**What is lost, and what the user sees.** In the three edits bpmn-js makes a new element and copies only the
+extension elements it has a descriptor for (RM-06 § 2.2). The references of *that* element go (in the first edit,
+only from the copy); those of the process and of every other element stay. When what is cut and pasted is a
+pool, everything in it is a new element, its process included **(ran)**. **The app says nothing**, no older app shows these references, and a
+newer one cannot tell that they were there. Undoing the change of type brings them back, and so does undoing
+both the paste and the cut. Today's base does the same **(ran)**. With the new descriptor registered
+all three edits keep them **(ran)**, so the descriptor can be registered before the rest is built (§ 22).
+
+The engine's own writer kept both forms in the three **(ran)**: only the canvas loses them. What RM-06 § 2.2
+says about a file that uses a prefix of Lila's for something else holds for `lilaobjects`, with the same
+message. Whether the two elements go in `lilasipoc` instead, which is possible only until a release carries
+that descriptor, is § 21, decision 6.
 
 ### 5.3 Where, order and duplicates
 
@@ -221,10 +235,21 @@ prefix of Lila's for something else holds for `lilaobjects`, with the same messa
   (RM-06 § 1, rule 4). The app does not offer these references on them; one written there by hand is a
   use like any other.
 - **The SIPOC table lists them** (RM-06 § 4): what a process `uses` is in Inputs and what it `makes` in
-  Outputs, among the documents and by the same rules, unresolved entries and `outside` included. The `type`
-  of an entry is `product` or `data-entity` (for an unknown one, the text found); in the JSON it is
-  there only when the entry is not a document. So a process that makes a product never shows an empty
-  Outputs. Nothing is stored for it.
+  Outputs, among the documents. So a process that makes a product never shows an empty Outputs. Nothing is
+  stored for it.
+
+The table is built (#1006, #1011) and this only adds to it. Without `uses` and `makes` every output is the
+same bytes:
+
+| Output | What is added |
+| --- | --- |
+| An entry | One per `type` and `id`: a document and a product with the same id are two. An element that names it twice is there once. An empty `ref` is not listed |
+| Order | RM-06 § 4.4, by name, then id, then type: `document`, `product`, `data-entity`, then any other by its text |
+| `inputs`, `outputs` in the JSON | `type`, before `id`, **only when the entry is not a document**: `product`, `data-entity`, or the text found for an unknown one, `""` without one |
+| Unresolved, or not looked up | As a document: `resolved: false` and no `name`; `[<id>]` in the sheet `sipoc`; an empty `name` in `entries` |
+| Sheet `entries` and the CSV | No new column. `type` holds the type; `external` is empty |
+| `outside` | Counts them by the rule of `lila:input` (RM-06 § 4.5) |
+| Text of `lila insights sipoc` | The line of a document, with the type and a space in front, unless it is empty |
 
 ## 6. Where used, rename and delete
 
@@ -259,7 +284,9 @@ object. In the order of the field tables:
 The `<detail>` of the new fields, in English in both languages, as every one of `catalogFieldProblems`
 today **(read)**: `"componentRefs" must be a list of object ids.`; `"dataFields" must be a list of 1 to 100 {
 "name", "description" } entries: one line of text each, at most 80 and 240 characters.`; `"relatesTo" must be a
-list of 1 to 100 { "ref", "label" } entries: an id, and one line of text of at most 80 characters.`
+list of 1 to 100 { "ref", "label" } entries: an id, and one line of text of at most 80 characters.`; and for a
+text of § 4 that starts with `[` and is not JSON, `"<field>" starts with "[", so it is read as JSON, and it is
+not valid JSON: write the list as JSON, or put another entry first.`
 
 **Writes** check the ids they add (RM-03 § 8.2), in this order: `invalid`, `duplicate-reference`,
 `no-reference`, `component-cycle`. Refusals and warnings that are new, both texts normative:
@@ -310,7 +337,7 @@ RM-07 § 4.4 counts each apart (its sentence changes with this contract):
 | --- | --- |
 | At the bottom of the box | `Made by N · Used by M` / `Lo producen N · Lo usan M`. When some process cannot be read, each number is followed by `+` |
 | Panel and text alternative | `Made by N processes`, `Made by 1 process`, `Made by no process`, `Made by at least N processes` / `Lo producen N procesos`, `Lo produce 1 proceso`, `No lo produce ningún proceso`, `Lo producen al menos N procesos`; then the sentence of RM-07 for `uses` |
-| `mapOutline`, `lila map show`, `get_map` | `madeBy`, before `usedBy`, on nodes of these two types only |
+| `mapOutline`, `lila map show`, `get_map` | `madeBy`, before `usedBy`, on nodes of these two types only: the processes with a token of the row `makes` |
 
 **A box does not list the data fields**: with them the map becomes the table diagram this is not. They are in
 the panel of the node and in the card (§ 21, decision 5).
@@ -345,20 +372,37 @@ ref="product-h0stay0000a1" />` on its `bpmn:process`. `maps/map-data0000001a.jso
 | Relations of the map, in order | Check-in uses Booking; Check-in makes Booking; Booking relates to Guest (made by) |
 | Boxes | Booking `Made by 1 · Used by 1`; Guest `Made by 0 · Used by 0` |
 | SIPOC of Check-in | Inputs: Booking. Outputs: Booking, Hotel stay. And its documents |
-| Impact of Room night | Hotel stay (1); Check-in as a whole through Hotel stay (2) |
-| Impact of Guest | Booking (1), listed and not followed |
+| Impact of Room night | Hotel stay (1); Check-in as a whole through Hotel stay (2); every node of Check-in on a map, the one above included (3) |
+| Impact of Guest | Booking (1), listed and not followed; its own node on the map above (1) |
 | Unused | Guest is not: Booking relates to it. An entity nobody names is |
 
 ## 10. Summaries, cards and impact
 
-- **Repository summary:** the two types are counted and listed like any other. "Unused" keeps its meaning,
-  no use in the usage index: a product that nobody makes, uses or contains.
-- **Process card:** two lists more, `makes` and `uses`, each entry with its `type`, only when there are any,
-  and then their sheets.
-- **Object card:** `dataFields` as stored, only on an entity that has them. In references and object uses, a
-  row of `relatesTo` has `labels`, the distinct ones in order, only when there are any.
-- **Impact** (RM-06 § 6). The elements that make or use an object are reached as every BPMN reference is.
-  Besides:
+**What the outputs gain.** `product` and `data-entity` join the types with an object card, after `control`.
+
+| Output | What is added |
+| --- | --- |
+| Repository summary | "Unused" lists the two types after `control`; it keeps its meaning, no use in the usage index: a product that nobody makes, uses or contains. An unresolved reference has the relation of § 6 (`uses:product`) or the field. No new sheet or column |
+| Process card, JSON | `uses` and then `makes`, after `controls`: `{ type, id, name?, resolved, uses }`, the last as in the other lists. **Each only when it has an entry**; neither for a model that cannot be read. One entry per `type` and `id`, by name, id and type (`product`, `data-entity`, any other by its text). An empty `ref` is not listed |
+| Process card, workbook | A sheet for each of the two lists that is there, below, after `Controls` / `Controles` and before `Calls` / `Llamadas` |
+| Object card, JSON | `labels`, last, on a row of `references` or `objectUses` whose field is `relatesTo`: the distinct labels between the two entities, in file order. Absent when there are none. The data fields are in `object`, which holds the object as stored: **no new member** |
+| Object card, workbook | A last column `Labels` / `Etiquetas` in the sheets `References` / `Referencias` and `Used by objects` / `Uso en objetos`, **only in a sheet where some row has labels**: joined by `; `, empty without them. The data fields are the row `dataFields` of `Object` / `Objeto`, as JSON, like every list there |
+
+| Sheet | Rows | Columns, in order |
+| --- | --- | --- |
+| `Uses` / `Usa` | One per object and element that uses it | `Type` / `Tipo`, `Id` / `Id`, `Name` / `Nombre`, `In catalog` / `En el catálogo`, `Element id` / `Id del elemento`, `Element name` / `Nombre del elemento` |
+| `Makes` / `Produce` | One per object and element that makes it | The same |
+
+- **Values.** `Type` is the token, or the text found for an unknown one. An unresolved entry has an empty name and
+  `no` in `In catalog`; `Not checked` / `No revisado` when ids are not looked up. The process itself is
+  `the process` / `el proceso`, as in the other sheets.
+- **Text of the CLI.** `insights process` prints the two lists under the same headings and in the same place, only
+  when they are there, each line as today with the type and a space in front. `insights object` adds ` · ` and the
+  labels, joined by `; `, to a row that has them. `process annotate` prints `Uses` / `Usa` and `Makes` / `Produce`
+  after the customers, as `<type>=<id>` joined by `, `, only the ones the call writes.
+
+**Impact** (RM-06 § 6; built, #1008 and #1009). The elements that make or use an object are reached as every
+BPMN reference is, with the relations of § 6 in `through`. The exports gain no sheet or column. Besides:
 
 | From | To | By | Goes on from there |
 | --- | --- | --- | --- |
@@ -369,7 +413,7 @@ ref="product-h0stay0000a1" />` on its `bpmn:process`. `maps/map-data0000001a.jso
 A relation between entities is listed and not followed, as ownership: in a data map almost everything is
 joined, and following it would make every report the whole repository. `cycles` gains the steps between
 products in one loop, `kind` = `product`, `from` the product that contains, `to` the component, after the
-systems. As with systems, a product that lists itself is one step.
+systems of RM-07 § 11.3. As with systems, a product that lists itself is one step.
 
 ## 11. Tables and Excel
 
@@ -388,8 +432,17 @@ Two sheets, in this order after `kpi`, by the rules of RM-03 § 10:
   valid for the field refuses the row with `invalid` or `duplicate-reference`.
 - In the app's table the cell is edited as text of several lines, as `description` is today; an entry that
   the lines cannot carry shows the JSON.
-- **Element table** (`elementTable`, its CSV and XLSX): columns `uses`, `uses.name`, `makes`, `makes.name` after
-  `output.name`, **only in a table where some row has one**. The ids are `<type>/<id>` joined by `; `.
+- **Element table** (`elementTable`, its JSON, CSV and XLSX): the columns `uses`, `uses.name`, `makes`,
+  `makes.name`, after `output.name`, **the four together and only in a table where some row has one of them**; a
+  row without them has empty cells.
+
+| Cell | Resolved | Unresolved | Ids not looked up (version 1 or 2) |
+| --- | --- | --- | --- |
+| `uses`, `makes` | `<type>/<id>` | `<type>/<id>`, the type as found | `<type>/<id>` |
+| `uses.name`, `makes.name` | The name | `[<type>/<id>]` | `<type>/<id>` |
+
+Entries are in file order, each once, joined by `; `, with a name for each id. In a row of the JSON, `uses` and
+`makes` are `{ ids, names }` as the other references, with those same texts, and only on a row that has any.
 
 ## 12. CLI and MCP
 
@@ -432,17 +485,22 @@ A repository and a loose version 1 project were run on each build, with the engi
 | Save; archive → folder, folder → archive, folder → folder | Every object, map and model byte for byte | The same | — |
 | Save without the bytes read (a browser reload) | The objects are written canonically, nothing lost | The same | — |
 | Annotate another task; rename or delete another process | The references and the objects are kept | The same | — |
-| Copy and paste a task on the canvas | § 5.2 | § 5.2 | § 5.2 |
+| Copy, cut and paste a task, or change its type, on the canvas | **That task loses its references**, § 5.2 | The same | The same |
 | Who uses it | Says 0 uses: it sees no reference from the BPMN or from these objects | The same | — |
 | Delete the role that owns a product | **Not refused**; `ownerRef` stays, unresolved in a newer build | The same | — |
 | Export to Excel | Leaves the two types out and says how many | The same | — |
-| Import a sheet named `product` | Ignored, and says so; nothing is written | Not run | — |
+| Import a sheet named `product` | Ignored, and says so; nothing is written | The same | — |
 | A map of kind `products` with an object box | As RM-07 § 16 says for any kind and type | As RM-07 § 16 | — |
 | A version 1 `.lila` or a loose `.bpmn` with the elements of § 5 | Opens; the model is saved byte for byte | The same | The same |
 
-- **1.0.2 loses nothing** of a version 1 file: ids are not looked up there, as for every reference.
-- **The versions stay** (RM-01 § 1.4, RM-07 § 16): the worst an older alpha does is leave a reference
-  unresolved, which is kept and reported.
+- **1.0.2** opens a version 1 file and keeps all of it, except the references of a task whose type is changed
+  there, or that is cut and pasted (§ 5.2). Ids are not looked up, as for every reference.
+- **An older alpha does two things wrong**: it leaves a reference unresolved, which is kept and reported, and on
+  its canvas it drops the references of a task whose type is changed, or that is cut and pasted (or is in a pool
+  that is), **without a word**.
+- **The versions stay all the same.** RM-01 § 1.4 takes a new one only when an older reader would corrupt a file
+  by editing *around* what it does not know. These are edits of that very element or of the pool it is in, the argument of RM-06 § 10.3;
+  every edit of anything else keeps them. A new version would shut 1.0.2 and every alpha out of the whole file.
 - **A file written by hand under `catalog/product/`** before this contract, a name RM-01 reserved, follows
   RM-03 § 2.5: nothing is rewritten on open, and § 7 decides its state.
 
@@ -457,8 +515,8 @@ browser reload. An object nobody edited keeps its bytes, read-only ones included
 | Rename a process | — | Kept |
 | Duplicate a process | — | The copy has them: it is one more process that makes or uses |
 | Delete a process | None changes | Go with it |
-| Copy and paste an element | — | The copy has them, with the descriptor of § 5.2 |
-| Import a process from another repository (RM-01 § 3.5) | Those it references come with it, `componentRefs` and `relatesTo` as they are; ids that did not come are unresolved | Kept |
+| Copy, cut and paste an element, or change its type | — | Kept, with the descriptor of § 5.2; without it, § 5.2 |
+| Import a process from another repository (RM-01 § 3.5) | Those it references come with it. `componentRefs` and `relatesTo` are as they were, except the id of an object the user imports as a new one, which is rewritten in them; ids that did not come are unresolved | Kept, rewritten in the same case |
 
 ## 16. Byte-identical outputs
 
@@ -492,7 +550,7 @@ the repository manual, the risk report, the RACI, and every other catalog sheet.
 
 ## 18. Cost
 
-On the largest synthetic repository (RM-07 § 20 describes it), with 2,000 products of 5 components and 1,000
+On the largest synthetic repository (RM-07 § 20 describes it) at `06acb213`, with 2,000 products of 5 components and 1,000
 entities of 20 data fields and 4 relations added. Medians on a shared 4-core Linux machine, Node 22:
 
 | Step | Time (ran) |
@@ -503,7 +561,8 @@ entities of 20 data fields and 4 relations added. Medians on a shared 4-core Lin
 | Loops of the whole catalog for the lint: 2,000 products; one loop of 20,000 (prototype) | 7 ms; 40 ms |
 | Text of § 4 for 1,000 entities (prototype) | 9 ms |
 
-A batch or an import **must** check loops once for all its rows, not once per row. **Target, not measured:** the
+A batch or an import **must not** check loops once per row: once for all its rows, and again each time a refused
+row is put back as it was, which can close a loop. **Target, not measured:** the
 form of an entity with 100 data fields answers a key within 50 ms.
 
 ## 19. Engine surface and what the code lacks
@@ -524,12 +583,15 @@ function componentCycles(catalog: readonly CatalogObject[]): ReadonlySet<string>
 
 | Needed | Today (read) | Size |
 | --- | --- | --- |
-| A reference whose type is in the element | `expectedTypeOf(kind)`; RM-06's first slice changes it | With RM-06 |
+| References whose type is in the element | `expectedTypeOf` takes the type from the reference (#1003), for `supplier` and `customer` with `role` and `unit`; `uses` and `makes` need their own pair of types | S |
+| The descriptor registered everywhere | One shared constant, `LILA_MODDLE` (#1003) | S |
 | A reference field that holds more than ids | `REFERENCE_FIELDS` knows one id or a list of ids; index, delete, checks and lint read it | M |
-| References that are not in `REF_KINDS` | The element table, the card and the document are driven by that list; the new kinds must not join it | S |
+| References that are not in `REF_KINDS` | Suppliers and customers are already apart (#1003); the new kinds follow them. `ELEMENT_TABLE_COLUMNS` is one fixed list | S |
+| Entries of more than one type in the SIPOC columns, and in the lists of a card | `SipocDocument` (#1006) and `CardEntry` have no `type`; `sipoc.ts` looks only for documents | S |
+| Steps of a loop of products in the impact report | `impact.ts` (#1008) finds loops of calls and of units | S |
 | A loop check over a graph | `parentCycleProblem` walks one parent | S |
 | A list of entries in one cell | The kinds of `TableColumnKind` have none; the app's table has editors of several lines | S |
-| The live canvas after a delete | `RELATION_OF` in `catalogLive.ts` has only elements with a `ref` | With RM-06 |
+| The live canvas after a delete | `catalogLive.ts` puts back elements with a `type` (`PARTY_OF`, #1004); the two new ones join that list | S |
 
 ## 20. Out of scope
 
@@ -552,20 +614,29 @@ Each has the default taken, so nothing blocks.
 3. **Make and use, without more detail** (default), or create, read, change and delete for data?
 4. **Products and data in the SIPOC table**, as inputs and outputs (default), or only documents there?
 5. **Data fields on the box of a data map.** Not drawn (default), or an option of the map?
-6. **A second sibling namespace**, `lilaobjects` (default). The alternative, `lila:`, is lost by every released
-   app. The only one that cannot be changed after the first release that writes it.
+6. **The namespace of the two elements.** The only decision that cannot be changed after the first release that
+   writes them, and option B has an earlier deadline.
+
+| Option | For | Against |
+| --- | --- | --- |
+| A. A second sibling namespace, `lilaobjects` (default) | No deadline: nothing published knows it. The name says what it holds. Its descriptor alone can go in the next release, with the gain of B | One more descriptor and one more reserved prefix |
+| B. `uses` and `makes` in `lilasipoc` | One namespace instead of two. Every app from the next release on keeps them on copy, cut and change of type, even before this is built | Only **until the first release that carries the `lilasipoc` descriptor**: none published does, and the merged code already has it (#1003). The names and attributes must be fixed and merged before that release. The prefix says SIPOC and would hold data entities |
+| C. `lila:` | No new namespace | Every released app loses them on open and save, unedited (§ 5.2) |
+
+Apps already published behave the same with A and B.
 
 ## 22. Suggested delivery slices (not normative)
 
-Engine before web. Every slice keeps § 16. They need RM-06's slice 1 and the RM-07 slices named.
+Engine before web. Every slice keeps § 16. RM-06's engine slices they need are merged; the RM-07
+slices are named.
 
 | # | Slice | Acceptance tests |
 | --- | --- | --- |
 | 1 | The two types: fields, checks, lint, index, delete, loops | Every row of §§ 6 and 7; entries with unknown members; id `constructor`; an untouched file keeps its bytes |
 | 2 | Text of § 4, sheets, table cells, CLI and MCP of the catalog | The 16 lists of § 4 in XLSX and CSV; an untouched export imports as a no-op; the largest valid list |
-| 3 | `lilaobjects`: descriptor, read, write, index, delete, adopt, annotate in CLI and MCP | A model without them is the same text; unknown type carried; a prefix in use elsewhere; the canvas of alpha.8 keeps them |
+| 3 | `lilaobjects`: descriptor (which may go in alone, before a release), read, write, index, delete, adopt, annotate in CLI and MCP | A model without them is the same text; unknown type carried; a prefix in use elsewhere; the canvas keeps them on change of type, cut, copy and paste; alpha.8 keeps them on an edit of anything else |
 | 4 | Registry rows; the two numbers; `madeBy` (after RM-07's 1, 3, 4 and 5) | The example of § 9 in SVG, outline and `get_map`; self-relation with a label; a loop in a file |
-| 5 | Cards, summary, element table; the SIPOC columns and impact, with or after RM-06's | The example of § 9; tables without the new references are the same bytes |
+| 5 | Cards, summary, element table; the SIPOC columns and impact | The example of § 9; every row of the tables of §§ 5.4, 10 and 11, in both languages; tables without the new references are the same bytes |
 | 6 | Catalog panel and tables of the two types | Text not lost on closing; reorder; undo; an entry with unknown members edited in the form |
 | 7 | "Makes" and "Uses" in the properties panel; the live canvas after a delete | One undo per change; copy and paste of a task keeps them |
 | 8 | The two kinds of map in the app (after RM-07's 6 to 8) | Create both maps, pick several objects, panel, text alternative |

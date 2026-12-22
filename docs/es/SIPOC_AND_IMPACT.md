@@ -89,8 +89,10 @@ La pérdida es silenciosa: `advertenciasDePerdida` (`apps/web/src/modelerXml.ts`
 ilegal o repetido y no de un tipo desconocido **(leído)**. Un namespace desconocido lo conservan
 todas ellas al abrir, editar, deshacer y guardar. **Una excepción (ejecutado):** bpmn-js no copia un
 elemento de extensión para el que no tiene descriptor, así que en esas apps un pool que se copia, o
-se corta, y se pega tiene un proceso sin sus proveedores ni clientes. Bajo `lila:` también se
-perderían ahí. (El único pool de un diagrama, cortado y pegado, pierde todos los datos de su proceso
+se corta, y se pega tiene un proceso sin sus proveedores ni clientes. Lo mismo le pasa a uno escrito a mano en un
+pool o en una tarea (§ 2.3) cuando se cambia el tipo de ese elemento, o se corta y se pega **(ejecutado)**. Bajo
+`lila:` también se perderían ahí. Cambiar un pool a uno vacío quita su proceso con todos sus datos en cualquier
+compilación, hasta que se deshace **(ejecutado)**. (El único pool de un diagrama, cortado y pegado, pierde todos los datos de su proceso
 en cualquier compilación: § 15.)
 
 Por eso los dos elementos viven en **`https://lila-modeler.org/schema/bpmn/sipoc/1`**, prefijo
@@ -322,7 +324,7 @@ no se resuelve a nada muestra el texto de su `calledElement`.
 
 ### 4.4 Orden de las demás columnas
 
-Por nombre, luego id y luego `type` (`role`, `unit` y después cualquier otro por su texto), y una sin
+Por nombre, luego id y luego `type` (`role`, `unit`; en entradas y salidas `document`, `product`, `data-entity`; y después cualquier otro por su texto), y una sin
 resolver por su id, con la comparación que usa `processCard`. Los elementos de una entrada siguen el
 orden del archivo. Las filas de columnas distintas **no están relacionadas**: el primer proveedor no
 aporta la primera entrada. Las vistas y la documentación de la hoja lo dicen.
@@ -332,7 +334,7 @@ aporta la primera entrada. Las vistas y la documentación de la hoja lo dicen.
 `dataObjects` (cuántos están dibujados y no listados), `outside` (referencias de proveedor, cliente,
 entrada y salida del archivo en un elemento que no pertenece a ningún proceso: la colaboración, un
 flujo de mensaje, un pool sin proceso; más los proveedores y clientes en un elemento que no es ni un
-proceso ni su pool; cada elemento cuenta una vez, repetidos incluidos, y uno con `ref` vacío no
+proceso ni su pool; productos y entidades de datos ([RM-08](PRODUCTS_AND_DATA.md) § 5.4) con la regla de las entradas y salidas; cada elemento cuenta una vez, repetidos incluidos, y uno con `ref` vacío no
 cuenta) y, en un proyecto de versión 1 o 2, que los ids no se buscaron (`checked: false`). Un modelo
 que no se puede leer no tiene tabla y da el motivo; nunca es una tabla vacía.
 
@@ -706,7 +708,7 @@ function expectedTypeOf(reference: Pick<CatalogReference, 'kind' | 'type'>): str
 function externalUnits(catalog: readonly CatalogObject[]): ReadonlyMap<string, string>;
 
 interface SipocParty { type: string; id: string; name?: string; resolved: boolean; external?: string }
-interface SipocDocument { id: string; name?: string; resolved: boolean; uses: { element: string; elementName: string; processLevel: boolean }[] }
+interface SipocDocument { type?: string; /* RM-08 § 5.4: only when it is not a document */ id: string; name?: string; resolved: boolean; uses: { element: string; elementName: string; processLevel: boolean }[] }
 interface SipocTask { element: string; name: string; type: string; parent?: string; calls?: { slug: string; name: string } | { calledElement: string } }
 interface SipocTable { bpmnProcess: string; name: string; suppliers: SipocParty[]; inputs: SipocDocument[];
   tasks: SipocTask[]; outputs: SipocDocument[]; customers: SipocParty[]; dataObjects: number }
@@ -772,7 +774,7 @@ ejecutó ninguna otra herramienta.
 
 **La versión del repositorio sigue siendo 3**, y ni los elementos ni el campo la fuerzan: RM-01 § 1.4
 toma una versión nueva solo cuando un lector anterior corrompería un archivo al editar a su
-alrededor, y ninguno lo hace: un pool pegado (§ 10.1) es una edición de ese mismo proceso. Los
+alrededor, y ninguno lo hace: un pool pegado (§ 10.1) o un cambio de tipo (§ 2.2) es una edición de ese mismo proceso o elemento. Los
 elementos pueden estar en un proyecto de versión 1 o 2, donde los ids no se buscan, como todas las
 demás referencias. `external` vive en el catálogo, así que solo en la versión
 3. Nada se migra al abrir.

@@ -89,7 +89,9 @@ The loss is silent: `advertenciasDePerdida` (`apps/web/src/modelerXml.ts`) repor
 repeated id and not an unknown type **(read)**. An unknown namespace is kept by all of them on open,
 edit, undo and save. **One exception (ran):** bpmn-js does not copy an extension element it has no
 descriptor for, so in those apps a pool that is copied, or cut, and pasted has a process without its
-suppliers and customers. Under `lila:` they would be lost there too. (The only pool of a diagram, cut
+suppliers and customers. The same happens to one written by hand on a pool or a task (§ 2.3) when the type of that
+element is changed, or it is cut and pasted **(ran)**. Under `lila:` they would be lost there too. Changing a pool
+to an empty one removes its process with all its data in every build, until it is undone **(ran)**. (The only pool of a diagram, cut
 and pasted, loses all the data of its process in every build: § 15.)
 
 So the two elements live in **`https://lila-modeler.org/schema/bpmn/sipoc/1`**, canonical prefix
@@ -308,7 +310,7 @@ nothing shows its `calledElement` text.
 
 ### 4.4 Order of the other columns
 
-By name, then id, then `type` (`role`, `unit`, then any other by its text), an unresolved one by its
+By name, then id, then `type` (`role`, `unit`; in inputs and outputs `document`, `product`, `data-entity`; then any other by its text), an unresolved one by its
 id, with the comparison `processCard` uses. The elements of an entry follow file order. Rows of
 different columns are **not related**: the first supplier does not provide the first input. Views and
 the sheet's documentation say so.
@@ -318,7 +320,7 @@ the sheet's documentation say so.
 `dataObjects` (how many are drawn and not listed), `outside` (supplier, customer, input and output
 references of the file on an element that belongs to no process: the collaboration, a message flow, a
 pool without a process; plus suppliers and customers on an element that is neither a process nor its
-pool; each element counts once, repeated ones included, and one with an empty `ref` does not count)
+pool; products and data entities ([RM-08](PRODUCTS_AND_DATA.md) § 5.4) by the rule of inputs and outputs; each element counts once, repeated ones included, and one with an empty `ref` does not count)
 and, for a version 1 or 2 project, that ids were not looked up (`checked: false`). A model that
 cannot be read has no table and gives the reason; it is never an empty table.
 
@@ -678,7 +680,7 @@ function expectedTypeOf(reference: Pick<CatalogReference, 'kind' | 'type'>): str
 function externalUnits(catalog: readonly CatalogObject[]): ReadonlyMap<string, string>;
 
 interface SipocParty { type: string; id: string; name?: string; resolved: boolean; external?: string }
-interface SipocDocument { id: string; name?: string; resolved: boolean; uses: { element: string; elementName: string; processLevel: boolean }[] }
+interface SipocDocument { type?: string; /* RM-08 § 5.4: only when it is not a document */ id: string; name?: string; resolved: boolean; uses: { element: string; elementName: string; processLevel: boolean }[] }
 interface SipocTask { element: string; name: string; type: string; parent?: string; calls?: { slug: string; name: string } | { calledElement: string } }
 interface SipocTable { bpmnProcess: string; name: string; suppliers: SipocParty[]; inputs: SipocDocument[];
   tasks: SipocTask[]; outputs: SipocDocument[]; customers: SipocParty[]; dataObjects: number }
@@ -742,7 +744,7 @@ bpmn-js without any Lila descriptor does **(ran)**. No other tool was run.
 
 **The repository version stays 3**, and neither the elements nor the field force it: RM-01 § 1.4
 takes a new version only when an older reader would corrupt a file by editing around it, and none
-does: a pasted pool (§ 10.1) is an edit of that very process. The elements may be in a version 1 or 2
+does: a pasted pool (§ 10.1) or a change of type (§ 2.2) is an edit of that very process or element. The elements may be in a version 1 or 2
 project, where ids are not looked up, as for every other reference. `external` lives in the catalog,
 so only in version 3. Nothing is migrated on open.
 

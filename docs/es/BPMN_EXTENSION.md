@@ -31,7 +31,8 @@ para [RM-06](SIPOC_AND_IMPACT.md) § 2.2): una app lee el archivo con su propio 
 bpmn-moddle descarta un elemento cuyo namespace conoce y cuyo tipo no. El crecimiento aditivo de
 arriba terminó por eso con 1.0.0 (ADR-039). Los tipos de elemento nuevos van en un **namespace
 hermano** con su propio descriptor y un prefijo que empieza por `lila`; todas las apps anteriores
-conservan sus elementos al abrir, editar y guardar. El primero está hecho (#1003, sección 2); el
+conservan sus elementos al abrir, editar y guardar, salvo en un elemento que allí se copia, se corta y se pega o
+cambia de tipo ([RM-08](PRODUCTS_AND_DATA.md) § 5.2). El primero está hecho (#1003, sección 2); el
 segundo está planeado:
 
 | Namespace | Prefijo | Elementos | Contrato |

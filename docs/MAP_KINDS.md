@@ -168,7 +168,7 @@ These hold for any row of the registry, today's and later ones, in the picture a
 | In the panel of the node | The same number, then the list of processes by name, each with its relations, those already on the map marked. It shows 100 at a time and gives the total |
 | On the map | A `uses` line to each process that is on the map |
 
-- N counts distinct processes with a `uses` relation, of the whole repository and not only those on the map.
+- N counts distinct processes with a relation of the row `uses`, of the whole repository and not only those on the map.
 - A type that is an end of another row from `process` has one number per row; the contract of that row
   gives its words and the name of its number ([RM-08](PRODUCTS_AND_DATA.md) § 8).
 - Only a node whose target resolves has it, and only for a type that is an end of `uses`. A placeholder, a
@@ -673,7 +673,7 @@ createMap(document, { name, description?, kind? }): MapWriteResult;
 mapIndex(document): MapIndex;      // gains `objects`, and object entries in `unresolved`
 interface MapRelations {
   readonly relations: readonly { relation: string; from: string; to: string; drawn: boolean; labels?: string[]; moreLabels?: number }[];  // at most 4,000
-  readonly processes: ReadonlyMap<string, readonly { slug: string; relations: readonly string[] }[]>;  // by <type>/<id>; usedBy counts those with `uses`
+  readonly processes: ReadonlyMap<string, readonly { slug: string; relations: readonly string[] }[]>;  // by <type>/<id>; relations: BPMN tokens as in `source`; usedBy counts the processes with a token of the row `uses`, which with the rows of this document is all
   readonly partial: boolean;       // some process could not be read
   readonly notListed: number;      // over the limit of § 4.5
 }

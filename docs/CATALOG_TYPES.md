@@ -625,8 +625,8 @@ stop at a unit it has already visited.
 
 `system.dependsOnRefs`, which [RM-07](MAP_KINDS.md) § 5 adds, does point at its own type. It is not a
 hierarchy: its cycles are accepted, and only a system that depends on itself is refused on write.
-So do `product.componentRefs`, whose cycles are refused on write, and `data-entity.relatesTo`, whose cycles are
-accepted ([RM-08](PRODUCTS_AND_DATA.md) §§ 2 and 3.3).
+Two fields of [RM-08](PRODUCTS_AND_DATA.md) also point at their own type: a cycle of `product.componentRefs` is
+**refused** on write, and one of `data-entity.relatesTo` is accepted (§§ 2 and 3.3 there).
 
 ### 8.2 References to objects that do not exist (#761)
 

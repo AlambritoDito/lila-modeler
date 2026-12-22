@@ -1371,6 +1371,8 @@ ADR-040.
 Consecuencias: el libro de todo el catálogo gana dos hojas; todo lo demás son los mismos bytes en un
 repositorio que no usa nada de esto. Un aviso nuevo, `W-PRODUCTO-CICLO`. Una alpha anterior muestra los dos
 tipos en solo lectura y los conserva; no ve a qué se refieren, así que puede dejar una referencia sin resolver.
+En toda app publicada antes de esto, cambiar el tipo de una tarea, o cortarla y pegarla, quita sin decir nada las
+referencias de esa tarea. Las versiones se quedan: es una edición de ese mismo elemento.
 
 ---
 
