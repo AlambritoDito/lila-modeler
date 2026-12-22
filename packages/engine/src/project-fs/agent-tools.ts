@@ -31,6 +31,7 @@ import {
   type ValidateBpmnReport,
 } from '../bpmn/index.js';
 import { drawMissingDiagram } from '../bpmn/edit.js';
+import { prefixesFirst } from '../bpmn/preserve.js';
 import { LayoutError } from '../bpmn/layout.js';
 import type { ProcessIR } from '../core/ir.js';
 import { toCsv } from '../csv.js';
@@ -221,45 +222,48 @@ export async function annotateLilaElement(request: AnnotateRequest): Promise<Ann
   if (shape !== undefined) throw new Error(shape.detail);
   const lila = await openLilaProcess(request.file, { process: request.process, locale });
   const xml = lila.process.model.xml;
-  const { elements, annotations } = await readElements(xml, locale);
-  if (!Object.hasOwn(elements, id)) throw new Error(T.unknownElement(id, lila.process.slug, lila.file));
-  // Write where the app reads (`annotation-holders.ts`): a pool's description is its process's,
-  // and a process inside a pool has its RACI and references on the pool.
-  const holder = documentationHolder({ id, ...elements[id]! });
-  /** The element as the app shows it: its own annotations, with the description of its holder. */
-  const view = (all: Readonly<Record<string, Annotations>>): Annotations => {
-    const { documentation: _own, ...rest } = Object.hasOwn(all, id) ? all[id]! : {};
-    const description = Object.hasOwn(all, holder) ? all[holder]!.documentation : undefined;
-    return { ...(description === undefined ? {} : { documentation: description }), ...rest };
-  };
-  const before = view(annotations);
+  // A prefix the file uses for another namespace is said before any other refusal (RM-06 § 2.2).
+  return prefixesFirst(xml, async () => {
+    const { elements, annotations } = await readElements(xml, locale);
+    if (!Object.hasOwn(elements, id)) throw new Error(T.unknownElement(id, lila.process.slug, lila.file));
+    // Write where the app reads (`annotation-holders.ts`): a pool's description is its process's,
+    // and a process inside a pool has its RACI and references on the pool.
+    const holder = documentationHolder({ id, ...elements[id]! });
+    /** The element as the app shows it: its own annotations, with the description of its holder. */
+    const view = (all: Readonly<Record<string, Annotations>>): Annotations => {
+      const { documentation: _own, ...rest } = Object.hasOwn(all, id) ? all[id]! : {};
+      const description = Object.hasOwn(all, holder) ? all[holder]!.documentation : undefined;
+      return { ...(description === undefined ? {} : { documentation: description }), ...rest };
+    };
+    const before = view(annotations);
 
-  let result;
-  try {
-    result = await annotateElements(xml, [{ elementId: id, documentation, responsibilities, refs, attributes }], { locale });
-  } catch (error) {
-    if (error instanceof AnnotationContentLossError) throw new Error(T.contentLoss(describeContentLoss(error.issues, messages(locale).cli)));
-    throw error;
-  }
-  const [refusal] = result.refusals;
-  if (refusal !== undefined) throw new Error(refusal.detail);
-  const next = result.xml;
-  const after = view(await readAnnotations(next));
-  const changed = result.changed.length > 0;
-  const dryRun = request.dryRun === true;
-  const written = changed && !dryRun ? await writeLilaProject(lila, withModelXml(lila.document, lila.process.slug, next), locale) : null;
-  return {
-    file: lila.file,
-    // The slug in the file as written (#613): a one-process version 2 archive is version 1 after it.
-    process: written === null ? lila.process.slug : lilaWritten(lila, written).slug,
-    elementId: id,
-    ...(holder === id ? {} : { documentationOn: holder }),
-    dryRun,
-    changed,
-    written: changed && !dryRun,
-    before,
-    after,
-  };
+    let result;
+    try {
+      result = await annotateElements(xml, [{ elementId: id, documentation, responsibilities, refs, attributes }], { locale });
+    } catch (error) {
+      if (error instanceof AnnotationContentLossError) throw new Error(T.contentLoss(describeContentLoss(error.issues, messages(locale).cli)));
+      throw error;
+    }
+    const [refusal] = result.refusals;
+    if (refusal !== undefined) throw new Error(refusal.detail);
+    const next = result.xml;
+    const after = view(await readAnnotations(next));
+    const changed = result.changed.length > 0;
+    const dryRun = request.dryRun === true;
+    const written = changed && !dryRun ? await writeLilaProject(lila, withModelXml(lila.document, lila.process.slug, next), locale) : null;
+    return {
+      file: lila.file,
+      // The slug in the file as written (#613): a one-process version 2 archive is version 1 after it.
+      process: written === null ? lila.process.slug : lilaWritten(lila, written).slug,
+      elementId: id,
+      ...(holder === id ? {} : { documentationOn: holder }),
+      dryRun,
+      changed,
+      written: changed && !dryRun,
+      before,
+      after,
+    };
+  }, locale);
 }
 
 /* ------------------------------------------------------------------ *
@@ -1064,7 +1068,7 @@ export async function withDiagram(
     const { xml: drawn, gap } = await drawMissingDiagram(xml, { processId, locale });
     if (drawn !== undefined) return { xml: drawn, laidOut: true };
     if (gap === undefined) return { xml, laidOut: false };
-    return { xml, laidOut: false, note: gap.kind === 'unreadable' ? T.diagramUnreadable(gap.detail) : T.diagramPartial(gap.missing) };
+    return { xml, laidOut: false, note: gap.kind === 'partial' ? T.diagramPartial(gap.missing) : gap.kind === 'prefix-in-use' ? T.diagramRefused(gap.detail) : T.diagramUnreadable(gap.detail) };
   } catch (error) {
     if (!(error instanceof LayoutError)) throw error;
     return { xml, laidOut: false, note: T.diagramLayoutFailed(error.message) };

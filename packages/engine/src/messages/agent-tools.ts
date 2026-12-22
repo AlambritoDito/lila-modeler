@@ -21,6 +21,9 @@ export interface AgentToolMessages {
   emptyRoleRef: () => string;
   unknownRefKind: (kind: string, accepted: string) => string;
   emptyRef: (kind: string) => string;
+  // Suppliers and customers (RM-06 § 7)
+  notAProcess: (id: string) => string;
+  partyType: (type: string) => string;
   unknownAttribute: (key: string, available: string) => string;
   ambiguousAttribute: (name: string, ids: string) => string;
   attributeNotApplicable: (name: string, appliesTo: string, id: string, category: string) => string;
@@ -64,6 +67,7 @@ export interface AgentToolMessages {
   bpmnEmpty: () => string;
   // #645: a model whose simulated process is left undrawn by `create_project` / `put_process_bpmn`
   diagramUnreadable: (detail: string) => string;
+  diagramRefused: (detail: string) => string;
   diagramPartial: (missing: readonly string[]) => string;
   diagramLayoutFailed: (detail: string) => string;
   putScenarioBroken: (detail: string) => string;
@@ -439,6 +443,8 @@ const en: AgentToolMessages = {
   emptyRoleRef: () => 'every responsibility needs a roleRef.',
   unknownRefKind: (kind, accepted) => `"${kind}" is not a kind of reference; use one of ${accepted}.`,
   emptyRef: (kind) => `a ${kind} reference cannot be empty.`,
+  notAProcess: (id) => `${id}: suppliers and customers go on a process, or on a pool that has one.`,
+  partyType: (type) => `a supplier or customer is a role or a unit, not "${type}".`,
   unknownAttribute: (key, available) => `no extended attribute has the id or name "${key}"; defined: ${available}.`,
   ambiguousAttribute: (name, ids) => `the name "${name}" is shared by the attributes ${ids}; use the id.`,
   attributeNotApplicable: (name, appliesTo, id, category) =>
@@ -486,6 +492,7 @@ const en: AgentToolMessages = {
   putReplaceName: () => 'with mode "replace" the process keeps its name; `name` only names a process that is added. Nothing was written.',
   putEmptyName: () => '`name` cannot be blank: leave it out to name the process after its pool, process or file. Nothing was written.',
   bpmnEmpty: () => '`bpmn` is empty: give inline BPMN XML (starting with `<`) or the path to a .bpmn file. Nothing was written.',
+  diagramRefused: (detail) => `the process it simulates has no diagram (BPMN DI) and was saved as given: ${detail}`,
   diagramUnreadable: (detail) =>
     `the process it simulates has no diagram (BPMN DI) and was saved as given: bpmn-moddle cannot read the model whole (${detail}), so laying it out would lose that content. export_diagram cannot draw it; add the diagram in a BPMN editor.`,
   diagramPartial: (missing) =>
@@ -926,6 +933,8 @@ const es: AgentToolMessages = {
   emptyRoleRef: () => 'cada responsabilidad necesita un roleRef.',
   unknownRefKind: (kind, accepted) => `"${kind}" no es un tipo de referencia; usa uno de ${accepted}.`,
   emptyRef: (kind) => `una referencia ${kind} no puede estar vacía.`,
+  notAProcess: (id) => `${id}: los proveedores y clientes van en un proceso, o en un pool que tenga uno.`,
+  partyType: (type) => `un proveedor o cliente es un rol o una unidad, no "${type}".`,
   unknownAttribute: (key, available) => `ningún atributo extendido tiene el id o el nombre "${key}"; definidos: ${available}.`,
   ambiguousAttribute: (name, ids) => `el nombre "${name}" lo comparten los atributos ${ids}; usa el id.`,
   attributeNotApplicable: (name, appliesTo, id, category) =>
@@ -973,6 +982,7 @@ const es: AgentToolMessages = {
   putReplaceName: () => 'con mode "replace" el proceso conserva su nombre; `name` solo nombra un proceso que se añade. No se escribió nada.',
   putEmptyName: () => '`name` no puede estar en blanco: omítelo para que el proceso tome el nombre de su pool, de su proceso o del archivo. No se escribió nada.',
   bpmnEmpty: () => '`bpmn` está vacío: da el XML BPMN en línea (empieza por `<`) o la ruta de un .bpmn. No se escribió nada.',
+  diagramRefused: (detail) => `el proceso que simula no tiene diagrama (BPMN DI) y se guardó como llegó: ${detail}`,
   diagramUnreadable: (detail) =>
     `el proceso que simula no tiene diagrama (BPMN DI) y se guardó como llegó: bpmn-moddle no puede leer el modelo entero (${detail}), así que maquetarlo perdería ese contenido. export_diagram no puede dibujarlo; añade el diagrama en un editor BPMN.`,
   diagramPartial: (missing) =>

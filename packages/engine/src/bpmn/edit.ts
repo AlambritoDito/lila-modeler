@@ -29,7 +29,7 @@ import { z } from 'zod';
 
 import { LILA_MODDLE } from './moddle-extensions.js';
 import { isNCName, marcarExportador } from './ids.js';
-import { ContentLossError, describeContentLoss, readLossless } from './preserve.js';
+import { ContentLossError, describeContentLoss, foreignPrefixUse, readLossless } from './preserve.js';
 import {
   associationsOf,
   attachData,
@@ -1814,12 +1814,14 @@ function fail(C: CliMessages, issues: EditIssue[], wrap: (detail: string) => str
 
 /**
  * Why `drawMissingDiagram` left the simulated process without a full drawing (#645):
- * `unreadable`, bpmn-moddle cannot read the model whole (`detail`, its warnings), so writing it
- * back would lose content; `partial`, only some of its nodes have a shape (`missing`, the others),
- * and the drawing there is kept rather than redrawn.
+ * `prefix-in-use`, the file uses one of Lila's prefixes for another namespace, so it cannot be
+ * written (`detail`, that refusal in the caller's language); `unreadable`, bpmn-moddle cannot read
+ * the model whole (`detail`, its warnings), so writing it back would lose content; `partial`, only
+ * some of its nodes have a shape (`missing`, the others), and the drawing there is kept rather than
+ * redrawn.
  */
 export type DiagramGap =
-  | { readonly kind: 'unreadable'; readonly detail: string }
+  | { readonly kind: 'prefix-in-use' | 'unreadable'; readonly detail: string }
   | { readonly kind: 'partial'; readonly missing: readonly string[] };
 
 /**
@@ -1843,6 +1845,10 @@ export async function drawMissingDiagram(
   const drawn = new Diagram(definitions, (type, attrs) => moddle.create(type, attrs) as unknown as El, (base) => base);
   const missing = nodes.filter((node) => !drawn.shapes.has(node.id)).map((node) => node.id);
   if (missing.length === 0) return {};
+  const foreign = foreignPrefixUse(xml);
+  if (foreign !== undefined && missing.length === nodes.length) {
+    return { gap: { kind: 'prefix-in-use', detail: messages(options.locale ?? 'en').cli.prefixInUse(foreign.prefix, foreign.namespace) } };
+  }
   // Writing back what the reader could not take whole would lose it: such a model stays as it is.
   if (warnings.length > 0) return { gap: { kind: 'unreadable', detail: warnings.map((w) => w.message).join('; ') } };
   if (missing.length < nodes.length) return { gap: { kind: 'partial', missing } };
@@ -1864,6 +1870,9 @@ export async function layoutMissingDiagram(xml: string, options: { processId?: s
 export async function editBpmn(xml: string, operations: unknown, options: EditBpmnOptions = {}): Promise<BpmnEdit> {
   const locale = options.locale ?? 'en';
   const C = messages(locale).cli;
+  // Before any other refusal (RM-06 § 2.2): an edit always writes the model.
+  const foreign = foreignPrefixUse(xml);
+  if (foreign !== undefined) fail(C, [{ op: null, path: 'bpmn', message: C.prefixInUse(foreign.prefix, foreign.namespace) }]);
   const shapeIssues: EditIssue[] = [];
   const ops = readOperations(operations, C, shapeIssues);
   if (ops.length === 0) fail(C, shapeIssues);

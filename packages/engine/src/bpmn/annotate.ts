@@ -12,13 +12,29 @@ import type { Moddle, ModdleElement } from './moddle.js';
 import { BpmnModdle } from './moddle.js';
 import { LILA_MODDLE } from './moddle-extensions.js';
 import type { AttributeDefinition, AttributeValue } from './attributes.js';
-import { readLossless, type LosslessBpmn } from './preserve.js';
+import { agentToolMessages, type Locale } from '../messages/index.js';
+import { prefixesFirst, readLossless, type LosslessBpmn } from './preserve.js';
 
 /** Una responsabilidad RACI: `lila:responsibility type="R" roleRef="rol-1"`. */
 export interface Responsibility {
   type: string;
   roleRef: string;
 }
+
+/** A supplier or a customer of a process (RM-06 § 2): `lilasipoc:supplier type="unit" ref="unit-1"`. */
+export interface Party {
+  /** Written: one of `PARTY_TYPES`. Read: the text found, `''` without one. */
+  type: string;
+  ref: string;
+}
+
+/** The catalog types a supplier or a customer may be of. */
+export const PARTY_TYPES = ['role', 'unit'] as const;
+
+/** The two lists of parties a process has, in the order they are written. */
+export const PARTY_LISTS = ['suppliers', 'customers'] as const;
+
+export type PartyList = (typeof PARTY_LISTS)[number];
 
 /** Los `lila:*Ref` que son una simple referencia al catálogo, agrupados por tipo. */
 export type Refs = Partial<Record<RefKind, string[]>>;
@@ -36,11 +52,17 @@ export const REF_KINDS = [
 
 export type RefKind = (typeof REF_KINDS)[number];
 
-/** `lila:` de un elemento, más su `bpmn:documentation`. */
+/** Los elementos de Lila de un elemento, más su `bpmn:documentation`. */
 export interface Annotations {
   documentation?: string;
   responsibilities?: Responsibility[];
   refs?: Refs;
+  /**
+   * `lilasipoc:supplier` and `lilasipoc:customer` (RM-06 § 2), in file order. Read: what this element
+   * holds, whatever it is. Written: the whole list of a process, addressed by it or by its pool.
+   */
+  suppliers?: Party[];
+  customers?: Party[];
   /** `lila:versionTag`, que cuelga del `bpmn:process`. */
   versionTag?: string;
   /**
@@ -62,6 +84,8 @@ const RESPONSIBILITY_TYPE = moddleType('responsibility');
 const VERSION_TAG_TYPE = moddleType('versionTag');
 const DEFINITION_TYPE = moddleType('attributeDefinition');
 const VALUE_TYPE = moddleType('attributeValue');
+const PARTY_ELEMENT: Readonly<Record<PartyList, string>> = { suppliers: 'lilasipoc:Supplier', customers: 'lilasipoc:Customer' };
+const partyListOf = (value: ModdleElement): PartyList | undefined => PARTY_LISTS.find((list) => PARTY_ELEMENT[list] === value.$type);
 
 function createDefinition(moddle: Moddle, { options, ...definition }: AttributeDefinition): ModdleElement {
   // `default` goes in as text: see `readDefinition`.
@@ -138,6 +162,102 @@ export async function annotatableElements(xml: string): Promise<Record<string, A
   return result;
 }
 
+const partyOf = (value: ModdleElement): Party => ({ type: value.type ?? '', ref: value.ref ?? '' });
+
+/** What makes two parties of one list the same: the type as found and the ref. */
+const partyKey = ({ type, ref }: Party): string => JSON.stringify([type, ref]);
+
+/**
+ * A process with the pools that show it (RM-06 § 2.4), and its suppliers and customers: its own
+ * elements, then those of its pools, in file order, the first of each `type` and `ref`, without
+ * the ones that have no `ref`. The keys are those of `partyKey`.
+ */
+export interface ProcessParties extends Readonly<Record<PartyList, ReadonlyMap<string, ModdleElement>>> {
+  readonly process: ModdleElement;
+  readonly pools: readonly ModdleElement[];
+}
+
+/** The parties of every process of `root`, by the process and by each pool that has one. */
+export function processParties(root: ModdleElement): ReadonlyMap<ModdleElement, ProcessParties> {
+  const pools = new Map<ModdleElement, ModdleElement[]>();
+  const participants: ModdleElement[] = [];
+  for (const el of walk(root)) {
+    if (el.$type === 'bpmn:Process') pools.set(el, []);
+    else if (el.$type === 'bpmn:Participant') participants.push(el);
+  }
+  for (const pool of participants) if (pool.processRef !== undefined) pools.get(pool.processRef)?.push(pool);
+  const result = new Map<ModdleElement, ProcessParties>();
+  for (const [process, own] of pools) {
+    const holders = [process, ...own];
+    const listed = (list: PartyList): Map<string, ModdleElement> => {
+      const found = new Map<string, ModdleElement>();
+      for (const value of holders.flatMap((holder) => holder.extensionElements?.values ?? [])) {
+        if (value.$type !== PARTY_ELEMENT[list] || isBlank(value.ref)) continue;
+        const key = partyKey(partyOf(value));
+        if (!found.has(key)) found.set(key, value);
+      }
+      return found;
+    };
+    const parties: ProcessParties = { process, pools: own, suppliers: listed('suppliers'), customers: listed('customers') };
+    for (const holder of holders) result.set(holder, parties);
+  }
+  return result;
+}
+
+const isBlank = (ref: unknown): boolean => typeof ref !== 'string' || ref.trim() === '';
+
+/** The element of `list` that `party` names, as found or once its `ref` is trimmed. */
+const carried = (list: ReadonlyMap<string, ModdleElement>, party: Party): ModdleElement | undefined =>
+  list.get(partyKey(party)) ?? list.get(partyKey({ type: party.type, ref: party.ref.trim() }));
+
+/** Why suppliers or customers cannot be written; `type`, the one that is neither a role nor a unit. */
+export type PartyProblem =
+  | { readonly list: PartyList; readonly reason: 'not-a-process' | 'empty-ref' }
+  | { readonly list: PartyList; readonly reason: 'party-type'; readonly type: string };
+
+/**
+ * What is wrong with the suppliers and customers of `given` for the process `parties`
+ * (`processParties`, of the model as read), or for an element that stands for none (`undefined`). An
+ * entry of an unknown type passes only when that list of the process already has it.
+ */
+export function partyProblems(
+  given: { readonly [list in PartyList]?: readonly Party[] | undefined },
+  parties: ProcessParties | undefined,
+): PartyProblem[] {
+  const out: PartyProblem[] = [];
+  for (const list of PARTY_LISTS) {
+    const entries = given[list];
+    if (entries === undefined) continue;
+    if (parties === undefined) {
+      out.push({ list, reason: 'not-a-process' });
+      continue;
+    }
+    if (entries.some(({ ref }) => isBlank(ref))) out.push({ list, reason: 'empty-ref' });
+    for (const party of entries) {
+      if ((PARTY_TYPES as readonly string[]).includes(party.type) || isBlank(party.ref) || carried(parties[list], party) !== undefined) continue;
+      out.push({ list, reason: 'party-type', type: party.type });
+    }
+  }
+  return out;
+}
+
+/** `problem` of a write to the element `id`, in the caller's language. */
+export function partyProblemText(problem: PartyProblem, id: string, locale?: Locale): string {
+  const T = agentToolMessages(locale);
+  if (problem.reason === 'not-a-process') return T.notAProcess(id);
+  return problem.reason === 'party-type' ? T.partyType(problem.type) : T.emptyRef(problem.list === 'suppliers' ? 'supplier' : 'customer');
+}
+
+/** The refusal of `annotateElement` to write suppliers or customers; nothing was written. */
+export class PartyRefusedError extends Error {
+  readonly reason: PartyProblem['reason'];
+  constructor(problem: PartyProblem, id: string, locale?: Locale) {
+    super(partyProblemText(problem, id, locale));
+    this.name = 'PartyRefusedError';
+    this.reason = problem.reason;
+  }
+}
+
 function readOne(el: ModdleElement): Annotations {
   const annotations: Annotations = {};
 
@@ -167,6 +287,11 @@ function readOne(el: ModdleElement): Annotations {
     }
     if (value.$type === VERSION_TAG_TYPE) {
       annotations.versionTag = value.value ?? '';
+      continue;
+    }
+    const party = partyListOf(value);
+    if (party !== undefined) {
+      (annotations[party] ??= []).push(partyOf(value));
       continue;
     }
     const kind = REF_TYPE_TO_KIND.get(value.$type);
@@ -227,7 +352,10 @@ export async function readTextNotes(xml: string): Promise<Record<string, string[
  *
  * Cada clave presente en `annotations` REEMPLAZA lo que hubiera de ese tipo; una clave ausente
  * deja intacto lo que ya estaba. Los elementos de extensión ajenos (`bizagi:`, `bpsim:`, …) se
- * conservan siempre: solo se tocan los `lila:` y la `bpmn:documentation`.
+ * conservan siempre: solo se tocan los de Lila y la `bpmn:documentation`.
+ *
+ * Throws `PrefixInUseError`, before any other refusal, for a file that uses one of Lila's prefixes
+ * for another namespace, and `PartyRefusedError` for suppliers or customers that cannot be written.
  *
  * ponytail: bpmn-moddle reserializa el documento entero, así que el "diff mínimo" que pide
  * LILA-022 es mínimo respecto de otra salida de bpmn-moddle, no respecto del XML escrito a
@@ -239,33 +367,50 @@ export async function annotateElement(
   xml: string,
   id: string,
   annotations: Annotations,
+  options: { readonly locale?: Locale } = {},
 ): Promise<string> {
-  const read = await readLossless(xml);
+  const { locale } = options;
+  return prefixesFirst(xml, async () => {
+    const read = await readLossless(xml);
 
-  let target: ModdleElement | undefined;
-  for (const el of walk(read.root)) {
-    if (el.id === id) {
-      target = el;
-      break;
+    let target: ModdleElement | undefined;
+    for (const el of walk(read.root)) {
+      if (el.id === id) {
+        target = el;
+        break;
+      }
     }
-  }
-  if (target === undefined) {
-    throw new Error(`${id}: no existe ningún elemento con ese id en el archivo.`);
-  }
-  applyAnnotations(read, target, annotations);
-  return read.write();
+    if (target === undefined) {
+      throw new Error(`${id}: no existe ningún elemento con ese id en el archivo.`);
+    }
+    const parties = PARTY_LISTS.some((list) => annotations[list] !== undefined) ? processParties(read.root).get(target) : undefined;
+    const [problem] = partyProblems(annotations, parties);
+    if (problem !== undefined) throw new PartyRefusedError(problem, id, locale);
+    applyAnnotations(read, target, annotations, parties);
+    return read.write();
+  }, locale);
 }
 
 /**
  * What `annotateElement` does to `target`, on a tree already read with `readLossless`, without
- * writing: for `annotateElements` (#804), which edits several elements and writes once.
+ * writing: for `annotateElements` (#804), which edits several elements and writes once. Suppliers
+ * and customers need `parties`, the process `target` stands for, as read before any edit, and go on
+ * that process, whatever pool `target` is; `partyProblems` checked them.
  */
 export function applyAnnotations(
   read: Pick<LosslessBpmn, 'moddle' | 'holds'>,
   target: ModdleElement,
   annotations: Annotations,
+  parties?: ProcessParties,
 ): void {
   const { moddle } = read;
+  const lists = parties === undefined ? [] : PARTY_LISTS.filter((list) => annotations[list] !== undefined);
+  if (lists.length > 0 && target !== parties!.process) {
+    const { suppliers, customers, ...rest } = annotations;
+    applyAnnotations(read, target, rest);
+    applyAnnotations(read, parties!.process, { ...(suppliers && { suppliers }), ...(customers && { customers }) }, parties);
+    return;
+  }
   if (annotations.documentation !== undefined) {
     // La cadena vacía BORRA la documentación; si no, `readAnnotations` devolvería `undefined`
     // para algo que sí está escrito en el archivo.
@@ -278,6 +423,7 @@ export function applyAnnotations(
   if (
     annotations.responsibilities !== undefined ||
     annotations.refs !== undefined ||
+    lists.length > 0 ||
     annotations.versionTag !== undefined ||
     annotations.attributeDefinitions !== undefined ||
     annotations.attributes !== undefined
@@ -288,6 +434,8 @@ export function applyAnnotations(
       if (value.$type === VERSION_TAG_TYPE) return annotations.versionTag === undefined;
       if (value.$type === DEFINITION_TYPE) return annotations.attributeDefinitions === undefined;
       if (value.$type === VALUE_TYPE) return annotations.attributes === undefined;
+      const party = partyListOf(value);
+      if (party !== undefined) return !lists.includes(party);
       const kind = REF_TYPE_TO_KIND.get(value.$type);
       if (kind === undefined) return true; // extensión ajena: intacta
       return annotations.refs?.[kind] === undefined;
@@ -302,6 +450,20 @@ export function applyAnnotations(
         added.push(moddle.create(moddleType(kind), { ref }));
       }
     }
+    const here = new Set(existing);
+    for (const list of lists) {
+      const written = new Set<ModdleElement | string>();
+      for (const party of annotations[list]!) {
+        // One the process already had goes as found, with whatever else it says, wherever it was.
+        const found = carried(parties![list], party);
+        const next = { type: party.type, ref: party.ref.trim() };
+        const same = found ?? partyKey(next);
+        if (written.has(same)) continue;
+        written.add(same);
+        if (found !== undefined && !here.has(found)) keepBindings(found, target);
+        added.push(found ?? moddle.create(PARTY_ELEMENT[list], next));
+      }
+    }
     if (annotations.versionTag !== undefined && annotations.versionTag !== '') {
       added.push(moddle.create(VERSION_TAG_TYPE, { value: annotations.versionTag }));
     }
@@ -311,14 +473,36 @@ export function applyAnnotations(
     }
 
     // One that holds elements set aside (#724) stays the object it is: they go back into it.
-    if (target.extensionElements !== undefined && read.holds(target.extensionElements)) target.extensionElements.values = [...kept, ...added];
+    // So does one a list of parties is written in: its own attributes may bind a prefix an entry uses.
+    if (target.extensionElements !== undefined && (lists.length > 0 || read.holds(target.extensionElements))) target.extensionElements.values = [...kept, ...added];
     else {
       target.extensionElements = moddle.create('bpmn:ExtensionElements', {
         values: [...kept, ...added],
       });
     }
+    if (lists.length > 0) {
+      dropEmptyExtensions(target, read.holds);
+      // The list written is the only one of the process: its pools keep none of it.
+      const outdated = (value: ModdleElement): boolean => lists.some((list) => value.$type === PARTY_ELEMENT[list]);
+      for (const pool of parties!.pools) keepExtensions(pool, (value) => !outdated(value), read.holds);
+    }
   }
 
+}
+
+/** Declares on `value`, which moves into `target`, the prefixes of its attributes that are not bound the same there. */
+function keepBindings(value: ModdleElement, target: ModdleElement): void {
+  const binding = (from: ModdleElement | undefined, declaration: string): unknown => {
+    let at = from;
+    while (at !== undefined && at.$attrs?.[declaration] === undefined) at = at.$parent;
+    return at?.$attrs?.[declaration];
+  };
+  for (const name of Object.keys(value.$attrs ?? {})) {
+    if (!name.includes(':') || name.startsWith('xmlns:')) continue;
+    const declaration = `xmlns:${name.slice(0, name.indexOf(':'))}`;
+    const uri = binding(value, declaration);
+    if (uri !== undefined && uri !== binding(target.extensionElements ?? target, declaration)) value.$attrs![declaration] = uri;
+  }
 }
 
 /**
@@ -340,7 +524,7 @@ export interface CatalogReference {
  */
 export async function readCatalogReferences(xml: string): Promise<CatalogReference[]> {
   const out: CatalogReference[] = [];
-  await rewriteCatalogReferences(xml, (reference) => {
+  await rewriteReferences(xml, (reference) => {
     out.push(reference);
     return undefined;
   });
@@ -353,9 +537,18 @@ export async function readCatalogReferences(xml: string): Promise<CatalogReferen
  * left with no extension elements loses its empty `bpmn:extensionElements`. Returns the new XML and
  * how many references changed; with none, `xml` comes back **as given**, not reserialized, so a
  * model nobody had to touch keeps its bytes. Throws `AnnotationContentLossError` where
- * `annotateElement` would.
+ * `annotateElement` would, and `PrefixInUseError` for a model with something to change that uses one
+ * of Lila's prefixes for another namespace.
  */
 export async function rewriteCatalogReferences(
+  xml: string,
+  rewrite: (reference: CatalogReference) => string | null | undefined,
+): Promise<{ readonly xml: string; readonly changed: number }> {
+  return prefixesFirst(xml, () => rewriteReferences(xml, rewrite));
+}
+
+/** `rewriteCatalogReferences`, also for `readCatalogReferences`, which changes nothing and refuses no prefix. */
+async function rewriteReferences(
   xml: string,
   rewrite: (reference: CatalogReference) => string | null | undefined,
 ): Promise<{ readonly xml: string; readonly changed: number }> {
@@ -411,8 +604,13 @@ function keepExtensions(el: ModdleElement, keep: (value: ModdleElement) => boole
   if (values === undefined) return;
   const kept = values.filter(keep);
   if (kept.length === values.length) return;
-  if (kept.length === 0 && !holds(el.extensionElements!)) delete el.extensionElements;
-  else el.extensionElements!.values = kept;
+  el.extensionElements!.values = kept;
+  dropEmptyExtensions(el, holds);
+}
+
+/** Removes an `extensionElements` with nothing in it, unless elements set aside go back into it. */
+function dropEmptyExtensions(el: ModdleElement, holds: (element: ModdleElement) => boolean): void {
+  if (el.extensionElements !== undefined && (el.extensionElements.values ?? []).length === 0 && !holds(el.extensionElements)) delete el.extensionElements;
 }
 
 /**
@@ -422,29 +620,31 @@ function keepExtensions(el: ModdleElement, keep: (value: ModdleElement) => boole
  * diagram (participants and flow nodes included, which `readAnnotations` also reads), so copies left
  * elsewhere are consolidated. The `lila:attributeValue`s `dropValue` picks, anywhere
  * in the diagram, are removed with them. Everything else stays as it was. Throws
- * `AnnotationContentLossError` where `annotateElement` would.
+ * `AnnotationContentLossError` or `PrefixInUseError` where `annotateElement` would.
  */
 export async function writeAttributeDefinitions(
   xml: string,
   definitions: readonly AttributeDefinition[],
   dropValue: (value: HeldAttributeValue) => boolean = () => false,
 ): Promise<string> {
-  const read = await readLossless(xml);
-  const { moddle, root } = read;
-  const roots = (root.rootElements ?? []).filter((el) => el.$type === 'bpmn:Collaboration' || el.$type === 'bpmn:Process');
-  const host = roots.find((el) => el.$type === 'bpmn:Collaboration') ?? roots[0];
-  if (host === undefined) throw new Error('the file has no bpmn:process to hold the attribute definitions.');
-  for (const el of walk(root)) {
-    keepExtensions(el, (value) =>
-      value.$type !== DEFINITION_TYPE &&
-      (value.$type !== VALUE_TYPE || !dropValue({ elementId: el.id, ref: value.ref ?? '', value: value.value ?? '' })), read.holds);
-  }
-  if (definitions.length > 0) {
-    const created = definitions.map((definition) => createDefinition(moddle, definition));
-    if (host.extensionElements === undefined) host.extensionElements = moddle.create('bpmn:ExtensionElements', { values: created });
-    else host.extensionElements.values = [...(host.extensionElements.values ?? []), ...created];
-  }
-  return read.write();
+  return prefixesFirst(xml, async () => {
+    const read = await readLossless(xml);
+    const { moddle, root } = read;
+    const roots = (root.rootElements ?? []).filter((el) => el.$type === 'bpmn:Collaboration' || el.$type === 'bpmn:Process');
+    const host = roots.find((el) => el.$type === 'bpmn:Collaboration') ?? roots[0];
+    if (host === undefined) throw new Error('the file has no bpmn:process to hold the attribute definitions.');
+    for (const el of walk(root)) {
+      keepExtensions(el, (value) =>
+        value.$type !== DEFINITION_TYPE &&
+        (value.$type !== VALUE_TYPE || !dropValue({ elementId: el.id, ref: value.ref ?? '', value: value.value ?? '' })), read.holds);
+    }
+    if (definitions.length > 0) {
+      const created = definitions.map((definition) => createDefinition(moddle, definition));
+      if (host.extensionElements === undefined) host.extensionElements = moddle.create('bpmn:ExtensionElements', { values: created });
+      else host.extensionElements.values = [...(host.extensionElements.values ?? []), ...created];
+    }
+    return read.write();
+  });
 }
 
 /** For `annotateElements` (#804): every element with an id, and one element's annotations, as `readAnnotations` reads them. */

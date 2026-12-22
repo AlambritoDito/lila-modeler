@@ -567,6 +567,8 @@ export interface CliMessages {
   lossPrefixedAttribute: (attribute: string, element: string) => string;
   lossDanglingRef: (property: string, ref: string, element: string) => string;
   lossOther: (detail: string) => string;
+  /** One of Lila's prefixes is bound to another namespace and used (RM-06 § 7). */
+  prefixInUse: (prefix: string, iri: string) => string;
   editUnknownId: (id: string) => string;
   editNotAStep: (id: string, type: string) => string;
   editOtherProcess: (id: string, process: string) => string;
