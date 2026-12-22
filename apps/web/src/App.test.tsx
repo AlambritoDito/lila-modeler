@@ -2131,6 +2131,103 @@ it('once saved back to one process (version 1), growing again takes a new folder
   expect(guardado.processes?.map((p) => p.slug)).toEqual(['envio']);
 });
 
+describe('the unsaved mark sees which process is left, and its name (#1033)', () => {
+  const marca = () => (container.textContent!.includes(T.app.sinGuardar) ? 'unsaved' : container.textContent!.includes(T.app.guardado) ? 'saved' : 'none');
+  async function renombrar(nombre: string, nuevo: string): Promise<void> {
+    await act(async () => pestanasProceso().find((b) => b.textContent === nombre)!.click());
+    await act(async () => porEtiqueta(T.procesos.renombrarProceso(nombre)).click());
+    teclear(container.querySelector<HTMLInputElement>('dialog.dialogo-proceso input')!, nuevo);
+    await act(async () => container.querySelector<HTMLButtonElement>('dialog.dialogo-proceso button[type="submit"]')!.click());
+  }
+  const v2 = () => repositorio([{ slug: 'archivo', name: 'Archivo' }]);
+  const { process: _process, ...v1 } = v2();
+  // Name of the only process once opened: a version 1 file has the project's.
+  const VERSIONES: [string, ProjectDocument, string][] = [
+    ['1', v1, 'Organización'],
+    ['2', v2(), 'Archivo'],
+    ['3', { ...v2(), formatVersion: 3, process: { id: 'process-aaaaaaaaaaaa', slug: 'archivo', name: 'Archivo' } }, 'Archivo'],
+  ];
+  /** Opens `doc` with every folder in `ocupados` already on disk. */
+  async function abrirCon(doc: ProjectDocument, ocupados: readonly string[] = []): Promise<void> {
+    lienzoQueRecuerda();
+    (session as { occupiedSlugs?: () => readonly string[] }).occupiedSlugs = () => ocupados;
+    vi.mocked(session.openProject).mockResolvedValueOnce(doc);
+    await click(T.app.abrir);
+  }
+
+  it.each(VERSIONES)('version %s: opens Saved; a second process added and deleted says Saved again; a save leaves it Saved', async (_v, doc, nombre) => {
+    // `organizacion` on disk makes the version 1 process take another slug when it grows.
+    await abrirCon(doc, ['organizacion']);
+    expect(marca()).toBe('saved');
+    await nuevoProcesoConNombre('Segundo');
+    expect(marca()).toBe('unsaved');
+    await borrarConfirmando('Segundo');
+    expect(marca()).toBe('saved');
+    await act(async () => mocks.changed());
+    expect(marca()).toBe('unsaved');
+    await click(T.app.guardar);
+    expect(marca()).toBe('saved');
+    expect(vi.mocked(session.setDirty!)).toHaveBeenLastCalledWith(false);
+    // The same once saved by this session.
+    await nuevoProcesoConNombre('Tercero');
+    expect(pestanasProceso()[0]!.textContent).toBe(nombre);
+    await borrarConfirmando('Tercero');
+    expect(marca()).toBe('saved');
+  });
+
+  it.each(VERSIONES)('version %s, A: the process left was renamed: Unsaved until it is saved', async (_v, doc, nombre) => {
+    await abrirCon(doc);
+    await nuevoProcesoConNombre('Segundo');
+    await renombrar(nombre, 'Renombrado');
+    await borrarConfirmando('Segundo');
+    expect(marca()).toBe('unsaved');
+    expect(vi.mocked(session.setDirty!)).toHaveBeenLastCalledWith(true);
+    await click(T.app.guardar);
+    expect(marca()).toBe('saved');
+    expect(vi.mocked(session.setDirty!)).toHaveBeenLastCalledWith(false);
+  });
+
+  it.each(VERSIONES)('version %s, A: renamed back to the name in the file, Saved again', async (_v, doc, nombre) => {
+    await abrirCon(doc);
+    await nuevoProcesoConNombre('Segundo');
+    await renombrar(nombre, 'Renombrado');
+    await renombrar('Renombrado', nombre);
+    await borrarConfirmando('Segundo');
+    expect(marca()).toBe('saved');
+  });
+
+  it.each(VERSIONES)('version %s, B: another process, at the same revision, is the one left: Unsaved until it is saved', async (_v, doc, nombre) => {
+    await abrirCon(doc);
+    // The same name too: only the slug tells them apart.
+    await nuevoProcesoConNombre(nombre);
+    await act(async () => pestanasProceso()[0]!.click());
+    await act(async () => porEtiqueta(T.procesos.borrarProceso(nombre)).click());
+    await act(async () => container.querySelector<HTMLButtonElement>('dialog.dialogo-proceso button[type="submit"]')!.click());
+    expect(pestanasProceso()).toEqual([]);
+    expect(marca()).toBe('unsaved');
+    await click(T.app.guardar);
+    expect(marca()).toBe('saved');
+  });
+
+  it('a loose .bpmn whose only process was renamed: ⌘S writes the diagram and says Saved, with an edited scenario still Unsaved', async () => {
+    (session as unknown as { openRecent: unknown }).openRecent = vi.fn().mockResolvedValue({ ...proyecto('p1033', 'Ventas'), loose: true });
+    const puente = puenteConRutas({ dir: '/p/descargas', file: 'ventas.bpmn' });
+    await remontar();
+    lienzoQueRecuerda();
+    expect(marca()).toBe('saved');
+    await nuevoProcesoConNombre('Segundo');
+    await renombrar('Ventas', 'Renombrado');
+    await borrarConfirmando('Segundo');
+    expect(marca()).toBe('unsaved');
+    await act(async () => { puente.menu('guardar'); });
+    expect(marca()).toBe('saved');
+    await click(T.app.pestanas.simulacion);
+    await act(async () => mocks.scenarioChange());
+    await act(async () => { puente.menu('guardar'); });
+    expect(marca()).toBe('unsaved');
+  });
+});
+
 it('doble clic en una actividad de llamada abre el proceso llamado y «Volver a» regresa (#461)', async () => {
   const lienzo = lienzoQueRecuerda();
   const primero = lienzo.xml();

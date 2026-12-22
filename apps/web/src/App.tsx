@@ -16,7 +16,8 @@ import { resolveExtends, resolveScenarioPath, type ResolvedScenario } from '@lil
 import { compare } from '@lila-modeler/engine';
 import { CompareView } from './CompareView';
 import { runMetaFrom } from './compareWarnings';
-import { catalogToken, changeToken, mapsToken, measurementsToken, defaultElement, defaultScenarios, documentToken, encodeProject, escenariosDelProyecto, MODELO_PROYECTO, newModelXml, procesoDelProyecto, projectStore, proyectoDeSuelto, readLila, readProject, repositoryToken, tokenPart, tomarAvisoRecuperacion } from './project';
+import { catalogToken, mapsToken, measurementsToken, defaultElement, defaultScenarios, documentToken, encodeProject, escenariosDelProyecto, MODELO_PROYECTO, newModelXml, procesoDelProyecto, projectStore, proyectoDeSuelto, readLila, readProject, repositoryToken, tokenPart, tomarAvisoRecuperacion } from './project';
+import type { ProcessTokenPart } from './project';
 import { conIds } from './procesoIds';
 import { adoptReference, applyCatalogBatch, applyCatalogEdits, CatalogError, catalogKey, createCatalogObject, createMap, deleteMap, detachProcess, formatVersionOf, mapIndex, resolveMapTarget, serializeMap, updateCatalogObject, updateMap, withMaps, withoutPoolLinksTo, isCurrentRun, lastSavedRun, newProcessId, nextScenarioRevisions, processesOf, processIds, processSlug, storedRun, withProcesses, type CatalogBatchResult, type CatalogEdit, type CatalogEditsResult, type CatalogObject, type CatalogOperationResult, type KnownCatalogType, type MapDocument, type MapNode, type ProcessDocument, type ProcessUse, OBJECT_CARD_TYPES } from '@lila-modeler/engine/project';
 import { confirmUpgrade, type UpgradeQuestion } from './catalogUpgrade';
@@ -619,7 +620,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
   const [procesoId, setProcesoId] = useState(PROCESO_INICIAL);
   const [projectId, setProjectId] = useState('demo-pedido');
   const [projectName, setProjectName] = useState<string>(S.app.proyectoDemo);
-  const [savedToken, setSavedToken] = useState(changeToken('demo-pedido', 0, {}, []));
+  const [savedToken, setSavedToken] = useState(() => repositoryToken('demo-pedido', [{ slug: processSlug(S.app.proyectoDemo), name: S.app.proyectoDemo, revision: 0, scenarioRevisions: {}, runIds: [] }]));
   const [projectProblems, setProjectProblems] = useState<NonNullable<ProjectDocument['problems']>>([]);
   /**
    * The processes of a repository (ADR-029, #498), `[]` for a one-process project. The active
@@ -982,11 +983,14 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
    */
   const logs = useRef(new Map<string, LogDeCorrida>());
 
-  const currentToken = procesos.length > 1
-    ? repositoryToken(projectId, procesos.map((p, i) => (i === activo
-      ? { slug: p.slug, name: p.name, revision, scenarioRevisions, runIds: runs.map((r) => r.id) }
-      : tokenPart(p))))
-    : changeToken(projectId, revision, scenarioRevisions, runs.map((r) => r.id));
+  /** The processes as the change token reads them, the canvas one at `revisionDelLienzo`; without a list, the project's name is the process's, as in `documentToken`. */
+  const partesDelToken = (revisionDelLienzo: number): ProcessTokenPart[] => {
+    const lienzo = { revision: revisionDelLienzo, scenarioRevisions, runIds: runs.map((r) => r.id) };
+    return procesos.length > 0
+      ? procesos.map((p, i) => (i === activo ? { slug: p.slug, name: p.name, ...lienzo } : tokenPart(p)))
+      : [{ slug: processSlug(projectName), name: projectName, ...lienzo }];
+  };
+  const currentToken = repositoryToken(projectId, partesDelToken(revision));
   // A value still being typed in an extended attribute also counts as unsaved (#509).
   const borradorPendiente = useBorradorPendiente();
   // A catalog change (#93) is unsaved too: the version 3 mark and the objects are part of the file.
@@ -1858,11 +1862,12 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
       // #613: saved as a project, a loose diagram becomes its `model.bpmn` (`proyectoDeSuelto`).
       const deSuelto = suelto && (saveAs || repositorio);
       const doc = deSuelto ? proyectoDeSuelto(leido) : leido;
-      const previo: readonly [string, number, Record<string, number>, string[]] | null =
+      const previo: readonly [string, readonly [readonly [string, string, number, Record<string, number>, string[]]]] | null =
         suelto && !saveAs && !repositorio && savedToken !== '' ? JSON.parse(savedToken) : null;
-      const token = previo === null
-        ? documentToken(doc)
-        : changeToken(doc.id, doc.model.revision, previo[2], previo[3]);
+      // From the session, not from `doc` (#1033): a version 1 document holds no process slug or name.
+      const partes = partesDelToken(revisionGuardada);
+      const token = repositoryToken(doc.id, previo === null ? partes
+        : partes.map((p) => ({ ...p, scenarioRevisions: previo[1][0][3], runIds: previo[1][0][4] })));
       const saved = await adapter.saveProject(doc, { saveAs, ...(asFolder ? { asFolder: true } : {}) });
       if (saved === null) return 'cancelled';
       // A one-process save writes version 1: its old `processes/<slug>/` is no longer its own (#517).
@@ -2044,7 +2049,11 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
         model: { id: parsed.ir.id, name: 'model.bpmn', xml, revision: 0 },
         scenarios: defaultScenarios(parsed.ir), scenarioRevisions: {}, runs: [],
       };
-      if (await cargarProceso([...lista, nuevo], lista.length)) setRastro(SIN_RASTRO);
+      if (!await cargarProceso([...lista, nuevo], lista.length)) return;
+      setRastro(SIN_RASTRO);
+      // #1033: growing may give the only process its slug (`procesoActual`); if it was saved, it still is
+      // under that one, so deleting the new process says Saved again.
+      if (lista.length === 1) setSavedToken((guardado) => (guardado === currentToken ? repositoryToken(projectId, lista.map(tokenPart)) : guardado));
     });
   }
 
