@@ -81,7 +81,6 @@ export function processSipocWithoutPersons(sipoc: ProcessSipoc, locale: Locale =
   if (!('tables' in sipoc)) return sipoc;
   const hidden = RULES.get(sipoc) ?? BY_PREFIX;
   const label = agentToolMessages(locale).insightPersonHidden();
-  const element = (id: string): string => (hidden(undefined, id) ? label : id);
   const party = (p: SipocParty): SipocParty => {
     const known = expectedTypeOf({ kind: 'supplier', type: p.type }) !== undefined;
     const type = !known && hidden('', p.type) ? label : p.type;
@@ -90,14 +89,12 @@ export function processSipocWithoutPersons(sipoc: ProcessSipoc, locale: Locale =
   const document = (d: SipocDocument): SipocDocument => ({
     ...d,
     ...(!d.resolved && hidden('document', d.id) ? { id: label, person: true as const } : {}),
-    uses: d.uses.map((use) => ({ ...use, element: element(use.element) })),
   });
-  const task = ({ parent, calls, ...t }: SipocTask): SipocTask => ({
-    ...t,
-    element: element(t.element),
-    ...(parent === undefined ? {} : { parent: element(parent) }),
-    ...(calls === undefined ? {} : { calls: 'calledElement' in calls && hidden('process', calls.calledElement) ? { calledElement: label, person: true as const } : calls }),
-  });
+  // Element ids are written as they are, as the cards do; only what a call names is a reference.
+  const task = (t: SipocTask): SipocTask =>
+    t.calls !== undefined && 'calledElement' in t.calls && hidden('process', t.calls.calledElement)
+      ? { ...t, calls: { calledElement: label, person: true } }
+      : t;
   return {
     ...sipoc,
     tables: sipoc.tables.map((table) => ({

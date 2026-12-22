@@ -251,7 +251,7 @@ describe('exports', () => {
     const documents = [
       leaky,
       await sipocHotelRepository(),
-      withModel(definitions(process(ext(parties) + task(person, ext(`<lila:output ref="${person}" />`)))), leaky),
+      withModel(definitions(process(ext(parties) + task('T', ext(`<lila:output ref="${person}" />`)))), leaky),
     ];
     const leak = new RegExp(`${person}|ben-carter|Ben Carter|Dana Kowal`);
     let hidden = 0;
