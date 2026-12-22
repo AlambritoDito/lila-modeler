@@ -372,6 +372,10 @@ está en el lienzo lo vuelve a dibujar y termina el historial de deshacer del li
 borrado de un proceso (`MapCanvas.tsx`) **(leído)**; si no, deshacer después en el lienzo devolvería un
 destino que el borrado quitó.
 
+Eso es la interfaz actual. En Studio hay una sola línea de cambios, para mapas y catálogo por igual ([su
+contrato](../design/workspace/04-computer.md), en inglés); ahí un mapa reescrito por un cambio del
+catálogo es uno de los archivos de esa entrada, y sus reglas reemplazan esta sección.
+
 ## 11. Resúmenes, fichas e impacto
 
 ### 11.1 Resumen del repositorio
@@ -485,7 +489,8 @@ Las vistas son componentes que tanto la interfaz actual como «Studio» (#915) p
 - **El panel** de un nodo de objeto: nombre, color, qué muestra, con *Abrir*, *Elegir otro* y *Separar* como
   tiene un nodo de proceso; los procesos que lo usan; en un sistema, de qué depende y qué lo necesita. Las
   dependencias se editan ahí con el editor del formulario del sistema: es un cambio del **catálogo**, se
-  deshace con «Deshacer el último cambio del catálogo», y el panel lo dice.
+  deshace con «Deshacer el último cambio del catálogo» (en Studio, con su único Deshacer), y el panel lo
+  dice.
 - Enter o doble clic en un nodo de objeto abre su ficha, desde la que «En mapas» lleva a cada mapa.
 - La confirmación de un borrado lista los nodos como `<nombre del mapa> › <nombre del nodo>` junto con los
   demás usos.

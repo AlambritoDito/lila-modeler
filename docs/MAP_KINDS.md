@@ -366,6 +366,10 @@ them was edited since. A catalog change that rewrites the map on the canvas redr
 canvas's own undo history, as a process delete does today (`MapCanvas.tsx`) **(read)**; otherwise a later
 undo on the canvas would bring back a target the delete removed.
 
+This is the current interface. In Studio there is one line of changes, for maps and catalog alike
+([its contract](design/workspace/04-computer.md)); there a map rewritten by a catalog change is one of the
+files of that entry, and its rules replace this section.
+
 ## 11. Summaries, cards and impact
 
 ### 11.1 Repository summary
@@ -470,7 +474,7 @@ Views are components both the current interface and "Studio" (#915) can mount.
 - **The panel** of an object node: name, colour, what it shows with *Open*, *Pick another* and *Detach*
   as a process node has; the processes that use it; for a system, what it depends on and what needs it.
   The dependencies are edited there with the editor of the system's form: it is a change of the
-  **catalog**, undone with "Undo last catalog change", and the panel says so.
+  **catalog**, undone with "Undo last catalog change" (in Studio, by its one Undo), and the panel says so.
 - Enter or a double click on an object node opens its card, from which "On maps" leads to every map.
 - The confirmation of a delete lists the nodes as `<map name> › <node name>` with the other uses.
 
