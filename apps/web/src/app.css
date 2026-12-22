@@ -404,7 +404,10 @@ body {
   display: flex;
   flex-direction: column;
   left: 0;
+  /* #994: never past the bottom of the window (`--arriba` is set when it opens). */
+  max-height: calc(100dvh - var(--arriba, 4rem) - 8px);
   min-width: 14rem;
+  overflow-y: auto;
   position: absolute;
   top: 100%;
   z-index: 2;
