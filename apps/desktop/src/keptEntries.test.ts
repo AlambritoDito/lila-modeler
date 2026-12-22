@@ -783,7 +783,7 @@ describe('a restored recovery copy and the files added after the crash (#1002)',
     const bytes = (await readRecoveryFile(recovery))!.bytes;
     expect((await restoreSource(sources, bytes, await readRecoverySource(recovery))).kind).toBe('gone');
     await rename(away, folder);
-    await writeFile(join(folder, TIME_ENTRY), TIME.replace('5.2', '5.25'));
+    await writeFile(join(folder, 'processes', 'check-in', 'model.bpmn'), '<definitions/>');
     const hashes = await folderHashes(folder);
     const document = (await readLilaFile(recovery)).document;
     await expect(writeProjectKeeping(sources, folder, document, { saveAs: true })).rejects.toMatchObject({ code: 'E-CAMBIO-EXTERNO' });
