@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 
 import { act, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { simulate, type ProcessIR } from '@lila-modeler/engine';
 import { parseBpmn } from '@lila-modeler/engine/bpmn';
@@ -1235,6 +1235,23 @@ describe('ventana desacoplada (diseño 2c)', () => {
     expect(pie.textContent).toContain(es.escenario.pieVentana);
     expect([...pie.querySelectorAll('button')].map((b) => b.textContent)).toEqual([es.escenario.duplicar]);
     expect(guardados).toHaveLength(0);
+  });
+
+  it('with `sinSimular` no «▶ Simulate» runs and the panel says why (#1046)', () => {
+    const onSimular = vi.fn();
+    const panel = (sinSimular: string | null): React.JSX.Element => (
+      <ScenarioPanel archivo="as-is.scenario.json" escenarios={{ 'as-is.scenario.json': asIsCorto() }} onCambio={() => {}} onGuardar={() => {}} onDuplicar={() => {}}
+        ir={ir} seleccion={null} onSeleccionar={() => {}} enVentana pasoInicial="run" onSimular={onSimular} sinSimular={sinSimular} />
+    );
+    const botones = (): HTMLButtonElement[] => [...document.querySelectorAll('button')].filter((b) => b.textContent!.includes(es.pasosSim.simular));
+    montar(panel(es.mapas.sinSimular));
+    expect(botones().map((b) => b.disabled)).toEqual([true, true]);
+    expect(document.querySelector('.sim-aviso')!.textContent).toBe(es.mapas.sinSimular);
+    act(() => raiz!.render(panel(null)));
+    expect(botones().map((b) => b.disabled)).toEqual([false, false]);
+    expect(document.querySelector('.sim-aviso')).toBeNull();
+    act(() => botones()[0]!.click());
+    expect(onSimular).toHaveBeenCalledOnce();
   });
 });
 
