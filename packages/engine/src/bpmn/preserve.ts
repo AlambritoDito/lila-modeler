@@ -58,7 +58,10 @@ export type ContentLossIssue =
 /** The file has content that would be lost by writing it back; `issues` name each construct. */
 export class ContentLossError extends Error {
   constructor(readonly issues: readonly ContentLossIssue[]) {
-    super(`the file has content that cannot be written back: ${issues.map((issue) => JSON.stringify(issue)).join('; ')}`);
+    // A list written as an attribute (#1042) is worded here too: a caller that prints `message` shows no object.
+    const text = (issue: ContentLossIssue): string =>
+      issue.kind === 'listAttribute' ? describeContentLoss([issue], messages('en').cli) : JSON.stringify(issue);
+    super(`the file has content that cannot be written back: ${issues.map(text).join('; ')}`);
     this.name = 'ContentLossError';
   }
 
@@ -813,7 +816,7 @@ function standIn(danglings: readonly Dangling[], root: ModdleElement, removed: R
 /**
  * Every `<lila:attributeDefinition options="a,b">` of `xml` (#1042). `options` is the one list among
  * Lila's elements: written as an attribute, bpmn-moddle keeps its text where the list goes, without a
- * warning, and then throws on writing it.
+ * warning. The model reads; reading that definition (`readAnnotations`) or writing it throws.
  */
 export function listAttributeIssues(xml: string): ContentLossIssue[] {
   // Nearly every file: no attribute of that name anywhere.
@@ -835,6 +838,12 @@ export function listAttributeIssues(xml: string): ContentLossIssue[] {
   return issues;
 }
 
+/** For a `catch`: throws the raw `TypeError` such a list gives (#1042) as the refusal that names it, anything else as it is. */
+export function namedListCrash(xml: string, error: unknown): never {
+  const lists = error instanceof TypeError ? listAttributeIssues(xml) : [];
+  throw lists.length > 0 ? new ContentLossError(lists) : error;
+}
+
 /**
  * Reads `xml` with bpmn-moddle (and Lila's extensions) for a writer. Throws `ContentLossError`
  * when the file has content that neither bpmn-moddle nor this module can carry to the output.
@@ -845,14 +854,13 @@ export function listAttributeIssues(xml: string): ContentLossIssue[] {
 export async function readLossless(xml: string, { readOnly = false } = {}): Promise<LosslessBpmn> {
   const moddle = BpmnModdle(LILA_MODDLE, { unicodeIds: readOnly });
   let read = await moddle.fromXML(xml);
-  const lists = listAttributeIssues(xml);
-  if (lists.length > 0) throw new ContentLossError(lists);
   // The common case, and the only one before #724: nothing to carry, bpmn-moddle's output as it is.
   if (read.warnings.length === 0) {
     const root = read.rootElement;
     const write = async (): Promise<string> => {
       assertPrefixesFree(xml);
-      return namespacesKept(moddle, (await moddle.toXML(root, { format: true })).xml, root);
+      const out = await moddle.toXML(root, { format: true }).catch((error: unknown) => namedListCrash(xml, error));
+      return namespacesKept(moddle, out.xml, root);
     };
     return { moddle, root, reserved: new Set(), holds: () => false, write };
   }
@@ -900,6 +908,8 @@ export async function readLossless(xml: string, { readOnly = false } = {}): Prom
       let out: string;
       try {
         out = await namespacesKept(moddle, (await moddle.toXML(root, { format: true })).xml, root);
+      } catch (error) {
+        namedListCrash(xml, error);
       } finally {
         restore();
       }

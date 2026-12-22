@@ -378,7 +378,8 @@ El lado CLI de las tools MCP `patch_scenario` (para un `.lila`) y `create_projec
   `--scenario nombre=archivo.json` (repetible) añade un escenario que se guarda como
   `nombre.scenario.json`; uno que todavía no puede correr se guarda como borrador y se lista con lo
   que le falta. Un modelo sin diagrama recibe uno. El archivo se escribe entero o nada, y un
-  archivo que ya existe sale con `1` salvo con `--force`. `--json` imprime
+  archivo que ya existe sale con `1` salvo con `--force`. Sobre un enlace simbólico, `--force`
+  escribe el archivo al que apunta el enlace, se llame como se llame. `--json` imprime
   `{ file, name, processId, laidOut, warnings, notes, scenarios }`.
 
 ```bash

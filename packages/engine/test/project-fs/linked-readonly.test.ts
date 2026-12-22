@@ -8,11 +8,12 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
-import { annotateElement, readAnnotations } from '../../src/bpmn/index.js';
+import { annotatableElements, annotateElement, readAnnotations, readCatalogReferences, rewriteCatalogReferences } from '../../src/bpmn/index.js';
 import { drawMissingDiagram } from '../../src/bpmn/edit.js';
 import { main } from '../../src/cli.js';
-import { decodeLila, encodeLila, type ProjectDocument } from '../../src/project/index.js';
+import { decodeLila, encodeLila, processesOf, withProcesses, type ProjectDocument } from '../../src/project/index.js';
 import { createLilaProject, deleteLilaProcess, putLilaProcessBpmn, readLilaFile, writeLilaFile } from '../../src/project-fs/index.js';
+import { sipocHotelRepository } from '../project/fixtures/sipoc-hotel.js';
 
 const model = (extensions = ''): string =>
   '<?xml version="1.0" encoding="UTF-8"?>\n' +
@@ -224,9 +225,12 @@ describe('options of an attribute definition written as an XML attribute', () =>
     expect(readFileSync(at('a.lila'))).toEqual(before);
   });
 
-  test('the readers and writers of a stored model name it', async () => {
-    await expect(readAnnotations(bad)).rejects.toThrow('listAttribute');
-    await expect(annotateElement(bad, 'S', { documentation: 'x' })).rejects.toThrow('listAttribute');
+  test('a stored model is named where it would be written, or where reading it used to crash', async () => {
+    await expect(readAnnotations(bad)).rejects.toThrow(named);
+    await expect(annotateElement(bad, 'S', { documentation: 'x' })).rejects.toThrow(named);
+    await expect(annotatableElements(bad)).resolves.toHaveProperty('S');
+    await expect(readCatalogReferences(bad)).resolves.toEqual([]);
+    await expect(rewriteCatalogReferences(bad, () => undefined)).resolves.toEqual({ xml: bad, changed: 0 });
     expect((await drawMissingDiagram(bad)).gap).toMatchObject({ kind: 'unreadable', detail: expect.stringContaining(named) as string });
     // A project folder holding the model, read by a command that writes nothing into it.
     mkdirSync(at('folder'));
@@ -250,6 +254,56 @@ describe('options of an attribute definition written as an XML attribute', () =>
   });
 
   test.each(['lila:options="a,b"', 'options=""'])('%s is', async (attribute) => {
-    await expect(readAnnotations(model(`<lila:attributeDefinition id="Attr_a" ${attribute}/>`))).rejects.toThrow('listAttribute');
+    await expect(readAnnotations(model(`<lila:attributeDefinition id="Attr_a" ${attribute}/>`))).rejects.toThrow('writes its list');
+  });
+});
+
+describe('a project that already stores the list as an XML attribute reads as without it', () => {
+  const stored = async (definition: string): Promise<ProjectDocument> => {
+    const hotel = await sipocHotelRepository();
+    const [first, ...rest] = processesOf(hotel);
+    const xml = first!.model.xml.replace(/(<bpmn:process\b[^>]*[^/]>)/, `$1<bpmn:extensionElements>${definition}</bpmn:extensionElements>`);
+    expect(xml).toContain(definition);
+    return withProcesses(hotel, [{ ...first!, model: { ...first!.model, xml } }, ...rest]);
+  };
+  const attribute = '<lila:attributeDefinition id="Attr_a" name="A" type="list" appliesTo="task" options="a,b"/>';
+
+  /** Exit code and everything printed by each read, over the project with `definition` in its first process. */
+  const reads = async (folder: string, definition: string): Promise<string[]> => {
+    mkdirSync(at(folder));
+    const file = at(folder, 'p.lila');
+    writeFileSync(file, encodeLila(await stored(definition)));
+    const out: string[] = [];
+    const print = (...args: unknown[]) => void out.push(args.join(' '));
+    vi.mocked(console.log).mockImplementation(print);
+    const results: string[] = [];
+    const run = async (...argv: string[]): Promise<string> => {
+      out.length = 0;
+      errors = [];
+      const code = await main(argv);
+      const result = `${argv.slice(0, 2).join(' ')} ${code}\n${[...out, ...errors].join('\n')}`.replaceAll(at(folder), '');
+      results.push(result);
+      return result;
+    };
+    await run('catalog', 'usages', file);
+    await run('risk', 'register', file);
+    await run('risk', 'matrix', file);
+    await run('insights', 'sipoc', file, '--process', 'check-in');
+    await run('insights', 'summary', file);
+    await run('export', 'manual', file, '--out', at(folder, 'manual.html'), '--format', 'html');
+    await run('export', 'risk-report', file, '--out', at(folder, 'risk.html'), '--format', 'html');
+    const created = await run('catalog', 'create', file, '--type', 'role', '--name', 'Unused', '--json');
+    const id = /"id": "(role-[a-z0-9]+)"/.exec(created)![1]!;
+    await run('catalog', 'delete', file, id);
+    // The new role's id is random: not part of what is compared.
+    results.splice(-2, 2, ...results.slice(-2).map((result) => result.replaceAll(id, 'ID')));
+    for (const name of ['manual.html', 'risk.html']) results.push(readFileSync(at(folder, name), 'utf8'));
+    return results;
+  };
+
+  test('usages, risk, insights, documents and an unrelated delete', async () => {
+    const without = await reads('without', '');
+    expect(without.slice(0, 9).map((result) => result.split('\n')[0])).toEqual(without.slice(0, 9).map((result) => expect.stringMatching(/ 0$/) as string));
+    expect(await reads('with', attribute)).toEqual(without);
   });
 });

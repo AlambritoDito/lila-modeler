@@ -367,7 +367,8 @@ The CLI side of the MCP tools `patch_scenario` (for a `.lila`) and `create_proje
   kept as a diagram that does not simulate, its errors printed as notes. `--scenario name=file.json`
   (repeatable) adds a scenario saved as `name.scenario.json`; a scenario that cannot run yet is
   kept as a draft and listed with what it lacks. A model without a diagram gets one. The file is
-  written whole or not at all, and an existing file exits `1` unless `--force`. `--json` prints
+  written whole or not at all, and an existing file exits `1` unless `--force`. Over a
+  symbolic link, `--force` writes the file the link points to, whatever its name. `--json` prints
   `{ file, name, processId, laidOut, warnings, notes, scenarios }`.
 
 ```bash
