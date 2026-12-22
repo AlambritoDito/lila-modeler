@@ -953,6 +953,9 @@ export const en: Catalog = {
     exportPercentilesFailed: (reason) =>
       `The per-element wait percentiles are left out: simulating the run's stored inputs again failed: ${reason}`,
     exportSameTarget: (target) => `two of the outputs name the same file, ${target}; nothing was written.`,
+    exportWriteFailed: (target, code) =>
+      `cannot write ${target}: ${code === 'ENAMETOOLONG' ? 'the name is too long' : `the system refused it (${code})`}.`,
+    exportAlreadyWritten: (files) => `Already written: ${files}.`,
     exportTargetExists: (target) => `${target} already exists; nothing was written. Pass --force (\`overwrite\` in MCP) to replace it.`,
     exportNotDirectory: (path) => `cannot write into ${path}: it is a file, not a directory.`,
     exportUnknownKind: (kind) => `unknown export "${kind}": expected diagram, doc, results, manual or risk-report.`,

@@ -962,6 +962,9 @@ export const es: Catalog = {
     exportPercentilesFailed: (reason) =>
       `Los percentiles de espera por elemento quedan fuera: volver a simular las entradas guardadas de la corrida falló: ${reason}`,
     exportSameTarget: (target) => `dos de las salidas nombran el mismo archivo, ${target}; no se escribió nada.`,
+    exportWriteFailed: (target, code) =>
+      `no se puede escribir ${target}: ${code === 'ENAMETOOLONG' ? 'el nombre es demasiado largo' : `el sistema lo rechazó (${code})`}.`,
+    exportAlreadyWritten: (files) => `Ya se escribió: ${files}.`,
     exportTargetExists: (target) => `${target} ya existe; no se escribió nada. Pasa --force (\`overwrite\` en MCP) para reemplazarlo.`,
     exportNotDirectory: (path) => `no se puede escribir dentro de ${path}: es un archivo, no un directorio.`,
     exportUnknownKind: (kind) => `exportación desconocida "${kind}": se espera diagram, doc, results, manual o risk-report.`,

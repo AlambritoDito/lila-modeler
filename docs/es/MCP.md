@@ -139,7 +139,7 @@ mismo pipeline (`loadResolvedScenario`, `validateScenario`, `writeJsonAtomic`).
 - **`annotate_element({ project, process?, elementId, documentation?, responsibilities?, refs?, attributes?, suppliers?, customers?, dryRun?, locale? })`** —
   escribe la descripción, el RACI, las referencias al catálogo y los atributos extendidos de un
   elemento de un proceso de un `.lila`. Devuelve
-  `{ file, process, elementId, documentationOn?, dryRun, changed, written, before, after }`.
+  `{ file, process, elementId, documentationOn?, dryRun, changed, written, before, after, removedFromPools? }`.
 - **`define_attribute({ project, process?, id?, name?, type?, appliesTo?, options?, default?, remove?, dryRun?, locale? })`**
   (#633) — define, cambia o quita un atributo extendido de un proceso de un `.lila`, el que luego
   rellena `annotate_element`. Devuelve

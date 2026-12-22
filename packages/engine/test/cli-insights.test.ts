@@ -4,7 +4,7 @@
  * workbook, and no command changes the archive.
  */
 import { createHash } from 'node:crypto';
-import { existsSync, linkSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, linkSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 
@@ -313,4 +313,18 @@ test('sipoc: one file for --xlsx and --csv, or the project as an output, writes 
   expect(own.code).toBe(1);
   expect(existsSync(good)).toBe(false);
   expect(sha(file)).toBe(before);
+});
+
+test('sipoc: a second file that cannot be written is said in our words, and no file is left', async () => {
+  const file = await sipocHotel();
+  writeFileSync(join(scratch, 'plain'), 'x');
+  const xlsx = join(scratch, 'first.xlsx');
+  for (const [csv, message] of [[join(scratch, 'plain', 'x.csv'), 'it is a file, not a directory'], [join(scratch, `${'a'.repeat(300)}.csv`), 'the name is too long']] as const) {
+    const result = await insights('sipoc', file, '--process', 'check-in', '--xlsx', xlsx, '--csv', csv);
+    expect(result).toMatchObject({ code: 1, out: '' });
+    expect(result.err).toContain(message);
+    expect(result.err).not.toMatch(/EEXIST|ENOTDIR|mkdir|\.tmp-/);
+    expect(existsSync(xlsx)).toBe(false);
+  }
+  expect(readdirSync(scratch).filter((name) => name.includes('.tmp-'))).toEqual([]);
 });

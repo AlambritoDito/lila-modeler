@@ -100,7 +100,7 @@ stderr). A `.lila` is UTF-8: a model inside it that is not is listed in the proj
 
 - **`annotate_element({ project, process?, elementId, documentation?, responsibilities?, refs?, attributes?, suppliers?, customers?, dryRun?, locale? })`**
   writes the description, RACI, catalog references and extended attributes of one element of a
-  `.lila` process. Returns `{ file, process, elementId, documentationOn?, dryRun, changed, written, before, after }`.
+  `.lila` process. Returns `{ file, process, elementId, documentationOn?, dryRun, changed, written, before, after, removedFromPools? }`.
 - **`define_attribute({ project, process?, id?, name?, type?, appliesTo?, options?, default?, remove?, dryRun?, locale? })`**
   defines, changes or removes an extended attribute of a `.lila` process, the one `annotate_element`
   fills in. Returns `{ file, process, dryRun, changed, written, before, after, removedValues, definitions }`.
