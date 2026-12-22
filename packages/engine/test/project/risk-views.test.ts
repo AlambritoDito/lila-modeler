@@ -261,11 +261,22 @@ describe('riskCoverage and processRegister', () => {
     await expect(processRegister(document, index, 'process-nope')).rejects.toThrow(RangeError);
   });
 
-  test.each(['toString', '__proto__'])('an element id `%s` is still refused by usageIndex (#762)', async (id) => {
+  const renamed = async (id: string): Promise<ProjectDocument> => {
     const document = await riskHotelRepository();
     const processes = document.processes!.map((p) =>
       p.slug === 'archive' ? { ...p, model: { ...p.model, xml: p.model.xml.replaceAll('Task_File', id) } } : p);
-    await expect(usageIndex({ ...document, processes })).rejects.toThrow(`"kind":"duplicateId","id":"${id}"`);
+    return { ...document, processes };
+  };
+
+  test.each(['constructor', 'toString', 'valueOf', 'hasOwnProperty'])('an element id `%s` is an id like any other (#762)', async (id) => {
+    const document = await renamed(id);
+    const index = await usageIndex(document);
+    expect(JSON.stringify(await riskCoverage(document, index))).toContain(`"${id}"`);
+    expect((await processRegister(document, index, 'process-h4arch1v8f9g')).elements.map((e) => e.element)).toContain(id);
+  });
+
+  test('the element id `__proto__` is refused by name (#762)', async () => {
+    await expect(usageIndex(await renamed('__proto__'))).rejects.toThrow('"kind":"reservedId","id":"__proto__"');
   });
 
   test('deterministic, on the decoded archive too, and nothing is mutated', async () => {

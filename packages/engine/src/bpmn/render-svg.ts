@@ -21,7 +21,8 @@
  * to a sub-plane: the export means it expanded. Upgrade path:
  * add the missing markers here as they are needed; real metrics would need a font file.
  */
-import { BpmnModdle, type ModdleElement } from 'bpmn-moddle';
+import type { ModdleElement } from 'bpmn-moddle';
+import { BpmnModdle } from './moddle.js';
 import lila from './lila.moddle.json' with { type: 'json' };
 import { sanitizeXmlIds } from './ids.js';
 import { escapeXml } from '../xlsx.js';

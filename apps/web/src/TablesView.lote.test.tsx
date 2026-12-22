@@ -863,5 +863,4 @@ describe('bulk edits in Elements: one escritor.lote, one ⌘Z (#811)', () => {
     expect(pasos(m.pila)).toBe(0);
   });
 
-  it.todo('#762: when #762 makes a model with the element ids __proto__/toString readable, a copy and paste over their rows works');
 });

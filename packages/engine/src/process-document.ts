@@ -43,6 +43,7 @@
  * headings.
  */
 
+import { own } from './core/own.js';
 import { strFromU8, strToU8, zipSync } from 'fflate';
 
 import type { Annotations, CatalogReference, RefKind, Refs } from './bpmn/annotate.js';
@@ -502,8 +503,8 @@ export function build(
   const { ir, annotations, locale = 'en' } = input;
   const M = messages(locale);
   const C = M.cli;
-  const original = (id: string): string => ir.source.originalIds[id] ?? id;
-  const notesOf = (id: string): Annotations => annotations[original(id)] ?? {};
+  const original = (id: string): string => own(ir.source.originalIds, id) ?? id;
+  const notesOf = (id: string): Annotations => own(annotations, original(id)) ?? {};
   const png = pngSize(input.png) === null ? undefined : input.png;
   const catalog = input.catalog === undefined ? undefined : indexCatalog(input.catalog);
   const withoutPersons = input.withoutPersons === true;
@@ -534,7 +535,7 @@ export function build(
   // Extended attributes (#509): one labelled line per filled-in attribute, under the element.
   const definitions = Object.values(annotations).flatMap((a) => a.attributeDefinitions ?? []);
   const attributesOf = (id: string, category: ElementCategory | undefined) =>
-    effectiveAttributes(definitions, category, annotations[id]?.attributes ?? []);
+    effectiveAttributes(definitions, category, own(annotations, id)?.attributes ?? []);
   const attributeLines = (id: string, category: ElementCategory | undefined): void => {
     for (const { name, value } of attributesOf(id, category)) {
       blocks.push({ kind: 'paragraph', label: name === '' ? C.docAttributeNoRef() : name, text: value });
@@ -551,8 +552,8 @@ export function build(
   // is the only shape the lane lists, and the sub-process gets its own section before them.
   const subs = input.subprocesses ?? {};
   const subLane = (sub: string | undefined): string | undefined =>
-    sub === undefined ? undefined : (subs[sub]?.lane ?? subLane(subs[sub]?.parent));
-  const subName = (sub: string): string => subs[sub]?.name || original(sub);
+    sub === undefined ? undefined : (own(subs, sub)?.lane ?? subLane(own(subs, sub)?.parent));
+  const subName = (sub: string): string => own(subs, sub)?.name || original(sub);
   const laneOf = (id: string): string | undefined => ir.nodes[id]!.lane ?? subLane(ir.nodes[id]!.subprocessId);
 
   // Lanes are keyed by id when the parse gave them (#516): same-named lanes stay apart, and a
@@ -560,9 +561,9 @@ export function build(
   const nodeLanes = input.nodeLanes;
   const parents = input.laneParents ?? {};
   const subLaneKey = (sub: string | undefined): string | undefined =>
-    sub === undefined ? undefined : (nodeLanes?.[sub] ?? subLaneKey(subs[sub]?.parent));
+    sub === undefined ? undefined : (own(nodeLanes, sub) ?? subLaneKey(own(subs, sub)?.parent));
   const laneKeyOf = (id: string): string | undefined =>
-    nodeLanes === undefined ? laneOf(id) : (nodeLanes[id] ?? subLaneKey(ir.nodes[id]!.subprocessId));
+    nodeLanes === undefined ? laneOf(id) : (own(nodeLanes, id) ?? subLaneKey(ir.nodes[id]!.subprocessId));
   const names = new Map<string, string>(Object.entries(input.lanes ?? {}));
   for (const id of Object.keys(ir.nodes)) {
     const key = laneKeyOf(id);
@@ -571,7 +572,7 @@ export function build(
   }
   const ancestry = (key: string): string[] => {
     const chain = [key];
-    for (let at = parents[key]; at !== undefined && !chain.includes(at); at = parents[at]) chain.unshift(at);
+    for (let at = own(parents, key); at !== undefined && !chain.includes(at); at = own(parents, at)) chain.unshift(at);
     return chain;
   };
   // A nested lane reads `Parent / Child`; a heading two lanes still share gets the lane's id.
@@ -592,7 +593,7 @@ export function build(
   // #779: what the "Risks and controls" section reads, the process first, then the sections in order.
   // A pooled process's own references are on its pool (the panel, `annotate_elements`), on the
   // `bpmn:process`, or both: all of them are process-level.
-  const pool = input.pool === undefined ? undefined : annotations[input.pool]?.refs;
+  const pool = input.pool === undefined ? undefined : own(annotations, input.pool)?.refs;
   const processRefs: Refs = {
     riskRef: [...(process.refs?.riskRef ?? []), ...(pool?.riskRef ?? [])],
     controlRef: [...(process.refs?.controlRef ?? []), ...(pool?.controlRef ?? [])],
@@ -608,18 +609,19 @@ export function build(
     line(C.docId(), original(id));
     line(C.docLane(), laneTitleOf(lane));
     line(C.docSubprocess(), sub === undefined ? undefined : subName(sub));
-    const host = ir.nodes[id]?.attachedTo;
+    const node = own(ir.nodes, id);
+    const host = node?.attachedTo;
     // ADR-033 § 6: the host can be a flattened sub-process, which is no node.
-    if (host !== undefined) line(C.docAttachedTo(), ir.nodes[host] === undefined ? subName(host) : ir.nodes[host]!.name || original(host));
+    if (host !== undefined) line(C.docAttachedTo(), own(ir.nodes, host) === undefined ? subName(host) : own(ir.nodes, host)!.name || original(host));
     line(C.docDocumentation(), notes.documentation);
-    for (const text of textNotes[original(id)] ?? []) line(C.docNote(), text);
+    for (const text of own(textNotes, original(id)) ?? []) line(C.docNote(), text);
     line(C.docResponsibilities(), notes.responsibilities?.map((r) => `${r.type}: ${named('responsibility', r.roleRef)}`).join(', '));
     for (const [kind, refs] of Object.entries(notes.refs ?? {})) line(`lila:${kind}`, refs.map((ref) => named(kind as RefKind, ref)).join(', '));
-    const bpmnType = input.types?.[id];
-    const fallback = ir.nodes[id] === undefined ? 'subProcess' : NODE_CATEGORY[ir.nodes[id].type];
+    const bpmnType = own(input.types, id);
+    const fallback = node === undefined ? 'subProcess' : NODE_CATEGORY[node.type];
     attributeLines(original(id), bpmnType === undefined ? fallback : categoryOf(bpmnType));
     const local = bpmnType?.slice(bpmnType.indexOf(':') + 1);
-    const hostName = host === undefined ? undefined : ir.nodes[host] === undefined ? subName(host) : ir.nodes[host]!.name || original(host);
+    const hostName = host === undefined ? undefined : own(ir.nodes, host) === undefined ? subName(host) : own(ir.nodes, host)!.name || original(host);
     visit?.({
       id: original(id),
       name: heading || original(id),
@@ -638,8 +640,8 @@ export function build(
   const openSub = (sub: string | undefined): void => {
     if (sub === undefined || opened.has(sub)) return;
     opened.add(sub);
-    openSub(subs[sub]?.parent);
-    section(sub, subName(sub), C.docSubprocess(), nodeLanes === undefined ? subLane(sub) : subLaneKey(sub), subs[sub]?.parent);
+    openSub(own(subs, sub)?.parent);
+    section(sub, subName(sub), C.docSubprocess(), nodeLanes === undefined ? subLane(sub) : subLaneKey(sub), own(subs, sub)?.parent);
   };
 
   // Lanes in order of first appearance along the flow, a parent lane before its children and a
@@ -666,18 +668,18 @@ export function build(
       openSub(node.subprocessId);
       section(id, node.name, M.mcp.nodeType(node.type), laneKeyOf(id), node.subprocessId);
     }
-    for (const [child, childIds] of lanes) if (child !== null && lane !== null && parents[child] === lane) emit(child, childIds);
+    for (const [child, childIds] of lanes) if (child !== null && lane !== null && own(parents, child) === lane) emit(child, childIds);
   };
   if (!withLanes) emit(null, order);
-  else for (const [lane, ids] of lanes) if (lane === null || parents[lane] === undefined || !lanes.has(parents[lane])) emit(lane, ids);
+  else for (const [lane, ids] of lanes) if (lane === null || own(parents, lane) === undefined || !lanes.has(own(parents, lane)!)) emit(lane, ids);
   // A visitor (`raciMatrix`, `elementTable`) reads the sections, not the blocks.
   if (catalog !== undefined && visit === undefined) {
     // Then every other element of the file with references (a lane, a flow, a data store, an empty
     // sub-process, another pool…), which has no section: by its name where the input has it.
     for (const [id, { refs }] of Object.entries(annotations)) {
       if (refs === undefined || scoped.has(id)) continue;
-      const lane = input.lanes !== undefined && Object.hasOwn(input.lanes, id) ? input.lanes[id] : undefined;
-      const sub = Object.hasOwn(subs, id) ? subs[id]!.name : undefined;
+      const lane = own(input.lanes, id);
+      const sub = own(subs, id)?.name;
       riskScopes.push({ id, heading: lane || sub || id, refs });
     }
     for (const block of riskSection(input.catalog!, catalog, riskScopes, locale, withoutPersons)) blocks.push(block);

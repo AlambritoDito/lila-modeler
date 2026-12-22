@@ -49,10 +49,25 @@ export function sortOutgoing(nodes: Iterable<El>, order: readonly string[]): voi
   for (const node of nodes) (node['outgoing'] as El[] | undefined)?.sort((a, b) => at(a) - at(b));
 }
 
-/** `layoutProcess` of `bpmn-auto-layout`, with its failures as `LayoutError`. */
+/**
+ * `layoutProcess` of `bpmn-auto-layout`, with its failures as `LayoutError`.
+ *
+ * It reads with its own moddle and keys plain objects by id, so an id named like an
+ * `Object.prototype` member (#762) goes in under a stand-in and comes back out, in every attribute
+ * and reference and in the DI ids derived from it.
+ */
 export async function autoLayout(xml: string): Promise<string> {
+  let input = xml;
+  const standIns: [string, string][] = [];
+  for (const id of Object.getOwnPropertyNames(Object.prototype)) {
+    const quoted = new RegExp(`(\\sid\\s*=\\s*)(["'])${id}\\2`);
+    if (!quoted.test(input)) continue;
+    const standIn = `lila-standin-${standIns.length}-`;
+    standIns.push([standIn, id]);
+    input = input.replace(new RegExp(`(["'>])${id}(?=["'<])`, 'g'), `$1${standIn}`);
+  }
   try {
-    return await layoutProcess(xml);
+    return standIns.reduce((out, [standIn, id]) => out.replaceAll(standIn, id), await layoutProcess(input));
   } catch (error) {
     throw new LayoutError(error instanceof Error ? error.message : String(error));
   }
