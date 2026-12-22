@@ -165,17 +165,18 @@ nueva**: un lector de la versión 3 que no los entiende los conserva. Un añadid
 `version` nueva solo si un lector anterior que edita a su alrededor lo corrompería: la regla de
 `PROJECT_FORMAT.md` § Versiones («lo que haría que un lector malinterpretara un archivo toma una
 versión nueva») no cambia. Todo lo que escriba una fase posterior debe forzar la versión 3, para que
-ningún lector que lo descarte pueda abrir el archivo: las versiones de 1.0.0-beta.15 a beta.26
-descartan las entradas desconocidas al guardar un `.lila` (`decodeLila`, `decodeRepository`).
+ningún lector que lo descarte pueda abrir el archivo: las versiones hasta 1.0.0 descartan las
+entradas desconocidas al guardar un `.lila` (`decodeLila`, `decodeRepository`; 1.0.1 las conserva,
+#725).
 
 **Todas las rutas de guardado.** Las entradas conservadas sobreviven a todas las rutas de guardado,
 en el sitio o hacia otro contenedor, y una copia escribe cada objeto y mapa sin cambios con los
-bytes con que se leyó, por la regla de [RM-04](ATTACHMENTS.md) § 9.1. Hoy (2.0.0-alpha.2) se
-descartan al cambiar de contenedor, en un *Guardar como* que no las pasa, al guardar en el navegador
-tras una recarga y al guardar sobre un archivo que no se puede volver a leer (#769). **No se publica
-ninguna versión que lea la versión 3 antes de que las entradas conservadas sobrevivan a todas las
-rutas de guardado** (RM-04 § 12; [RM-02](MAPS_FORMAT.md) § 9.3; valor recomendado por defecto,
-decisión del dueño pendiente, RM-04 § 19, decisión 5, y RM-02 § 14, decisión 5).
+bytes con que se leyó, por la regla de [RM-04](ATTACHMENTS.md) § 9.1. Está construido (#814–#819);
+2.0.0-alpha.1 y alpha.2 las descartaban al cambiar de contenedor y en un *Guardar como* que no las
+pasaba (#769). **No se publica ninguna versión que lea la versión 3 antes de que las entradas
+conservadas sobrevivan a todas las rutas de guardado** (RM-04 § 12; [RM-02](MAPS_FORMAT.md) § 9.3;
+valor recomendado por defecto, decisión del dueño pendiente, RM-04 § 19, decisión 5, y RM-02 § 14,
+decisión 5).
 
 ### 1.5 Orden canónico
 
@@ -638,18 +639,19 @@ decisiones del dueño de § 10 se mantienen.
   la carpeta pueda abrir el archivo; la identidad es el hash.
 - **Metadatos** en el campo `attachment` del documento: `file` (la ruta de la entrada), `name` (el
   nombre original, que se muestra y se usa al abrir o exportar el archivo), `mediaType` (por la
-  extensión al añadirlo, nunca adivinado por el contenido), `size` (bytes) y `sha256` (hexadecimal en
-  minúsculas). `file` debe ser la ruta que se deriva de `sha256` y `name`; si no, el documento se
-  informa y su adjunto tiene el estado **invalid**; el campo se conserva tal como está escrito
-  ([RM-04](ATTACHMENTS.md) § 2.6, V1). El contenido de `name` nunca lo invalida
-  ([RM-04](ATTACHMENTS.md) § 2.3).
-- **Inmutable y compartido.** Un adjunto nunca se reescribe: cambiar el archivo de un documento
-  escribe una entrada nueva y apunta el documento a ella. Dos documentos con los mismos bytes
-  comparten una entrada. Un guardado en el sitio quita una entrada solo si un documento cargado se
-  refería a ella cuando el repositorio se leyó o escribió por última vez, ya nada se refiere a ella
-  y, en una carpeta, un listado nuevo no encuentra ningún archivo que lo haga; ante cualquier duda
-  se conserva ([RM-04](ATTACHMENTS.md) § 4.3). Una entrada sin referencias encontrada al abrir (una
-  mezcla, una edición a mano) se informa y se conserva.
+  extensión al añadirlo, nunca adivinado por el contenido), `size` (bytes) y `sha256` (hexadecimal
+  en minúsculas). `file` se deriva de `sha256` y `name` al añadir el archivo, y debe ser siempre un
+  nombre de entrada cuyo hash es `sha256`; si no, el documento se informa y su adjunto tiene el
+  estado **invalid**; el campo se conserva tal como está escrito ([RM-04](ATTACHMENTS.md) § 2.6,
+  V1). Nada de `name`, tampoco su extensión, lo invalida ([RM-04](ATTACHMENTS.md) § 2.3).
+- **Inmutable y compartido.** Un adjunto cuyos bytes corresponden a su nombre nunca se reescribe
+  ([RM-04](ATTACHMENTS.md) § 2.2): cambiar el archivo de un documento escribe una entrada nueva y
+  apunta el documento a ella. Dos documentos con los mismos bytes comparten una entrada. Un guardado
+  en el sitio quita una entrada solo si un documento cargado se refería a ella cuando el repositorio
+  se leyó o escribió por última vez, ya nada se refiere a ella y, en una carpeta, un listado nuevo
+  no encuentra ningún archivo que lo haga; ante cualquier duda se conserva ([RM-04](ATTACHMENTS.md)
+  § 4.3). Una entrada sin referencias encontrada al abrir (una mezcla, una edición a mano) se
+  informa y se conserva.
 - **Integridad:** el hash se calcula al añadir el archivo y se verifica siempre que se leen los bytes
   (abrir, exportar, copiar a otro contenedor). Una discrepancia impide abrir o exportar ese archivo
   (`E-ADJUNTO`, `hash-mismatch`) y lo marca como dañado durante la sesión; no añade ninguna línea a
@@ -686,10 +688,10 @@ decisiones del dueño de § 10 se mantienen.
   no se abre.
 - También se rechaza un archivo vacío (`E-ADJUNTO`, motivo `empty`; [RM-04](ATTACHMENTS.md) § 19,
   decisión 3, valor recomendado por defecto).
-- **Antes de Guardar:** un adjunto preparado vive fuera del repositorio (el escritorio lo copia a la
-  carpeta de datos de la app al añadirlo, el navegador lo guarda en memoria y lo refleja en
-  IndexedDB cuando puede; sin IndexedDB se avisa de que una recarga lo perderá), así que, allí donde
-  existe la copia preparada, un cierre inesperado antes de Guardar no lo pierde y el archivo original puede moverse entretanto. La copia
+- **Antes de Guardar:** un adjunto preparado vive fuera del repositorio. El escritorio lo copia a la
+  carpeta de datos de la app al añadirlo, así que un cierre inesperado antes de Guardar no lo pierde y
+  el archivo original puede moverse entretanto; el navegador lo guarda en memoria, y una recarga antes
+  de Guardar lo pierde junto con el cambio que lo añadió ([RM-04](ATTACHMENTS.md) § 5.3). La copia
   preparada se queda hasta que se cierra el repositorio, para que deshacer tras un guardado pueda
   restaurar la entrada ([RM-04](ATTACHMENTS.md) § 4.3, § 5.2).
 - **Ida y vuelta:** carpeta ↔ archivo es la misma ruta y los mismos bytes; `unzip` y `zip -r` siguen
@@ -706,9 +708,10 @@ decisiones del dueño de § 10 se mantienen.
   `lila-recovery.json` con `E-RECUPERACION-PENDIENTE` cuando falla hasta el deshacer. Un commit de la
   versión 3 lo usa sin cambios, en este orden: primero los adjuntos nuevos (nombres nuevos, nunca
   pisan nada, así que un cierre inesperado deja como mucho un adjunto sin referencias), después los
-  objetos y los archivos de procesos, luego el manifiesto, y las retiradas al final: el orden que ya
+  archivos de procesos y los objetos, luego el manifiesto, y las retiradas al final: el orden que ya
   usa el guardado de la versión 2 (QA de #511), así que un cierre inesperado deja el manifiesto
-  antiguo apuntando a archivos que todavía existen. Los lectores ignoran `*.tmp-*` y `*.prev-*`.
+  antiguo apuntando a archivos que todavía existen. El orden exacto, también el de una copia, está en
+  [RM-04](ATTACHMENTS.md) § 14.1. Los lectores ignoran `*.tmp-*` y `*.prev-*`.
 - **Archivo `.lila`.** `writeLilaFile` escribe un archivo temporal junto al destino y lo renombra
   encima del antiguo dentro del `.lila.lock` (`withLilaLock`): el archivo en disco es siempre el
   antiguo o el nuevo. No cambia nada.
@@ -726,7 +729,7 @@ decisiones del dueño de § 10 se mantienen.
   la copia es la señal, y se borra cuando el documento deja de tener cambios sin guardar. Un
   `recovery.lila` que quede de una versión anterior es un proyecto completo y se restaura como hoy.
   Para encontrar ese origen tras un reinicio, la copia lo registra en `recovery-source.json`
-  ([RM-04](ATTACHMENTS.md) § 11); hoy no lo hace, y un repositorio restaurado no tiene origen.
+  ([RM-04](ATTACHMENTS.md) § 11; construido, #817).
 - **Diseño de reserva, solo si falla el presupuesto de autoguardado de § 9:** la copia pasa a ser
   **el conjunto de cambios pendiente**. El renderer envía el mismo `ChangeSet` que confirmaría, y el
   proceso principal escribe `userData/recovery-changes.zip` con una marca `autosave.json`
@@ -774,12 +777,13 @@ decisiones del dueño de § 10 se mantienen.
   `E-REVISION` (`baseRevision` desfasada, § 5.4) y `E-ADJUNTO` (una operación de adjunto rechazada;
   sus motivos están en [RM-04](ATTACHMENTS.md) § 2.6), con sus equivalentes del motor en el mapa
   explícito de `lilaFile.ts`. Los contratos posteriores añaden `E-LIMITE-ARCHIVO` (el archivo
-  llegaría a 2.147.483.648 bytes o a 65.535 entradas, al escribir o al leer; [RM-04](ATTACHMENTS.md)
-  § 10.1), `E-NOMBRE-DUPLICADO` (una copia a una carpeta escribiría dos nombres que solo difieren en
-  mayúsculas o en la forma Unicode; [RM-04](ATTACHMENTS.md) § 9.1), `E-PROCESO-EN-USO`
-  ([RM-02](MAPS_FORMAT.md) § 7.3), `E-MAPA-EN-USO` ([RM-02](MAPS_FORMAT.md) § 7.4) y `E-MEDICION`
-  (una escritura de mediciones de KPI rechazada; [RM-05](KPI_MEASUREMENTS.md) § 9.3). Los códigos que
-  ya existen conservan su significado.
+  llegaría a 2.147.483.648 bytes, comprimido o descomprimido, o a 65.535 entradas, al escribir o al
+  leer; [RM-04](ATTACHMENTS.md) § 10.1), `E-ARCHIVO-DANADO` (sus registros no concuerdan entre sí o
+  con su contenido; misma sección), `E-NOMBRE-DUPLICADO` (una copia a una carpeta escribiría dos
+  nombres que solo difieren en mayúsculas o en la forma Unicode; [RM-04](ATTACHMENTS.md) § 9.1),
+  `E-PROCESO-EN-USO` ([RM-02](MAPS_FORMAT.md) § 7.3), `E-MAPA-EN-USO` ([RM-02](MAPS_FORMAT.md)
+  § 7.4) y `E-MEDICION` (una escritura de mediciones de KPI rechazada; [RM-05](KPI_MEASUREMENTS.md)
+  § 9.3). Los códigos que ya existen conservan su significado.
 - `docs/BPMN_EXTENSION.md` ya apunta las referencias al catálogo por objeto y dice que todavía no se
   comprueban. La regla de «se informa y se descarta» de `docs/PROJECT_FORMAT.md` la actualiza A1
   junto con el código, para que nunca describa algo que no está construido.
