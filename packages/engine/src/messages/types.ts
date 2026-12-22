@@ -292,6 +292,8 @@ export interface CliMessages {
   docDiagramAlt: () => string;
   /** #733: a reference whose id is no object of the type it expects, in a document with catalog names. */
   docNotInCatalog: (id: string) => string;
+  docContents: () => string;
+  docPersonOmitted: () => string;
   /** #733, the report per role. */
   docUnit: () => string;
   docElement: () => string;
