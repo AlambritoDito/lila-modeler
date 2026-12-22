@@ -46,7 +46,7 @@ import type { SubprocessInfo } from './bpmn/parse.js';
 import type { ProcessIR } from './core/ir.js';
 import type { RunResult } from './core/result.js';
 import { messages, type Locale } from './messages/index.js';
-import { isKnownCatalogType, type CatalogObject } from './project/catalog.js';
+import { isSilentWhenAbsent, type CatalogObject } from './project/catalog.js';
 // Type only: `raci-view.ts` imports this module.
 import type { RoleAssignments } from './project/raci-view.js';
 import { expectedTypeOf } from './project/usage.js';
@@ -147,13 +147,13 @@ export interface ProcessDocumentInput {
  * How a reference of `kind` to `id` reads against `catalog` (#733, RM-01 § 3.1): the name of the
  * object of the type the reference expects; `Name (id)` when two objects of that type share the
  * name; the id marked as not in the catalog when no object of that type has it. A `riskRef`,
- * `controlRef` or `kpiRef` stays the bare id while the catalog holds no object of its type: this
- * build cannot create those, so their absence says nothing.
+ * `controlRef` or `kpiRef` stays the bare id while the catalog holds no object of its type: those
+ * ids were typed before this build knew the type, so their absence says nothing (`isSilentWhenAbsent`).
  */
 function catalogName(catalog: readonly CatalogObject[], kind: CatalogReference['kind'], id: string, locale: Locale): string {
   const type = expectedTypeOf(kind);
   const ofType = catalog.filter((o) => o.type === type);
-  if (ofType.length === 0 && !isKnownCatalogType(type)) return id;
+  if (ofType.length === 0 && isSilentWhenAbsent(type)) return id;
   const found = ofType.find((o) => o.id === id);
   if (found === undefined) return messages(locale).cli.docNotInCatalog(id);
   return ofType.some((o) => o !== found && o.name === found.name) ? `${found.name} (${id})` : found.name;

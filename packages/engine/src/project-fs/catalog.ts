@@ -50,6 +50,9 @@ const FIELDS_OF: Readonly<Record<string, string>> = {
   document: 'ownerRef, url',
   position: 'unitRef, roleRefs, head',
   person: 'positionRefs',
+  'risk-scale': 'likelihoodLevels, impactLevels, bands',
+  risk: 'ownerRef, controlRefs',
+  control: 'ownerRef, kind, method, frequency, key, evidenceRefs',
 };
 
 /** At most 20 uses in a message, then how many more. */
@@ -118,6 +121,12 @@ function localized(error: unknown, file: string, locale: Locale): unknown {
       break;
     case 'duplicate-reference':
       message = T.catalogDuplicateReference(p.field, p.id);
+      break;
+    case 'scale-in-use':
+      message = T.catalogScaleInUse(`risk-scale/${p.id}`, p.risks.join(', '));
+      break;
+    case 'replace-scale':
+      message = T.catalogReplaceScale(`risk-scale/${p.id}`, `risk-scale/${p.replaceWith}`);
       break;
   }
   const code = CATALOG_CODES[error.code];

@@ -109,12 +109,12 @@ describe('catalogTable', () => {
   });
 
   test('an unknown type throws LILA-CATALOG', () => {
-    expect(() => catalogTable(doc(), 'risk')).toThrow(CatalogError);
+    expect(() => catalogTable(doc(), 'kpi')).toThrow(CatalogError);
     try {
-      catalogTable(doc(), 'risk');
+      catalogTable(doc(), 'kpi');
     } catch (error) {
       expect((error as CatalogError).code).toBe('LILA-CATALOG');
-      expect((error as CatalogError).message).toBe('"risk" is not a catalog type of this build (role, unit, system, document, position, person).');
+      expect((error as CatalogError).message).toBe('"kpi" is not a catalog type of this build (role, unit, system, document, position, person, risk-scale, risk, control).');
     }
   });
 

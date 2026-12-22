@@ -610,7 +610,7 @@ describe('catalog tools (#672)', () => {
     expect(unknown.message).toContain('has no catalog object with the id "role-nothere00000"');
     const unknownEs = await failure(() => deleteLilaCatalogObject({ file, id: 'role-nothere00000', locale: 'es' }));
     expect(unknownEs.message).toContain('no tiene ningún objeto de catálogo');
-    expect((await failure(() => createLilaCatalogObject({ file, type: 'risk', name: 'X' }))).message).toContain('role, unit, system, document');
+    expect((await failure(() => createLilaCatalogObject({ file, type: 'kpi', name: 'X' }))).message).toContain('role, unit, system, document');
     expect((await failure(() => createLilaCatalogObject({ file, type: 'role', name: 'X', url: 'https://x.example' }))).message).toContain('its fields: unitRef');
     expect((await failure(() => createLilaCatalogObject({ file, type: 'system', name: 'X', url: 'javascript:alert(1)', locale: 'es' }))).message).toContain('quedaría inválido');
     expect(readFileSync(file)).toEqual(settled);
@@ -998,7 +998,7 @@ describe('lila catalog (#673)', () => {
       [['catalog', 'remove', file], 'unknown subcommand "remove"'],
       [['catalog', 'create', file, '--name', 'X'], 'missing --type role|unit|system|document.'],
       [['catalog', 'create', file, '--type', 'role'], 'missing --name <name>.'],
-      [['catalog', 'create', file, '--type', 'risk', '--name', 'X'], 'role, unit, system, document'],
+      [['catalog', 'create', file, '--type', 'kpi', '--name', 'X'], 'role, unit, system, document'],
       [['catalog', 'create', file, '--type', 'role', '--name', 'X', '--url', 'https://x.example'], 'its fields: unitRef'],
       [['catalog', 'create', file, '--type', 'role', '--name', 'X', '--attribute', 'novalue'], '--attribute takes key=value; got "novalue".'],
       [['catalog', 'update', file, 'role-x'], 'missing --base-revision <n>.'],
