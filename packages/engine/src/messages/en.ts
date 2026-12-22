@@ -114,9 +114,9 @@ const EN_USAGE = `Usage: lila validate <file.bpmn|project.lila> [--process slug]
                     [--replications n] [--json result.json] [--xlsx book.xlsx] [--all]
        lila export diagram <model.bpmn|project.lila> [--process slug] [--out file.svg] [--force]
                            [--overlay bottlenecks|heatmap] [--run id|latest] [--scenario name]
-       lila export doc <project.lila> --out file.docx|file.html [--format docx|html]
+       lila export doc <project.lila|folder> --out file.docx|file.html [--format docx|html]
                        [--process slug] [--run id|latest] [--scenario name] [--force]
-       lila export results <project.lila> --out book.xlsx|directory [--format xlsx|csv]
+       lila export results <project.lila|folder> --out book.xlsx|directory [--format xlsx|csv]
                            [--process slug] [--run id|latest] [--scenario name] [--force]
        lila process create --outline <outline.json> -p <project.lila> [--name name]
                            [--process slug] [--dry-run] [--json]
@@ -156,7 +156,7 @@ const EN_USAGE = `Usage: lila validate <file.bpmn|project.lila> [--process slug]
        lila catalog show <project.lila> <id> [--type type] [--json]
        lila catalog create <project.lila> --type ${CATALOG_TYPES.join('|')}
                            --name name [--description text] [--attribute name=value ...]
-                           [--unit-ref id] [--parent-ref id] [--owner-ref id] [--url url]
+                           [--unit-ref id] [--parent-ref id] [--external|--no-external] [--owner-ref id] [--url url]
                            [--role-ref id ...] [--head|--no-head] [--position-ref id ...]
                            [--control-ref id ...] [--evidence-ref id ...] [--kind kind] [--method method]
                            [--unit text] [--target number] [--tolerance number] [--direction token]
@@ -166,7 +166,7 @@ const EN_USAGE = `Usage: lila validate <file.bpmn|project.lila> [--process slug]
                            [--pool-link process=pool ...] [--dry-run] [--json]
        lila catalog update <project.lila> <id> --base-revision n [--type type] [--name name]
                            [--description text] [--attribute name=value ...]
-                           [--clear-attributes] [--unit-ref id] [--parent-ref id]
+                           [--clear-attributes] [--unit-ref id] [--parent-ref id] [--external|--no-external]
                            [--owner-ref id] [--url url] [--role-ref id ...|--clear-role-refs]
                            [--head|--no-head] [--position-ref id ...|--clear-position-refs]
                            [--control-ref id ...|--clear-control-refs] [--evidence-ref id ...|--clear-evidence-refs]
@@ -451,6 +451,7 @@ export const en: Catalog = {
     'W-RIESGO-EVALUACION-INCOMPLETA': (object, pair, field, partner) =>
       `${object}: the ${pair} assessment has ${field} without ${partner}; it is kept as it is and not placed.`,
     'W-RIESGO-EVALUACION-INCOMPLETA/sin-escala': (object) => `${object}: the assessment has values and no scaleRef; it is kept as it is and not placed.`,
+    'W-UNIDAD-EXTERNA': (object) => `${object}: "external" is not true or false; it counts as not marked and is kept as it is.`,
     'W-ENLACE-POOL/proceso': (object, pool, process) =>
       `${object}: the resource pool link "${pool}" names process ${process}, which is not in the repository; it is kept as it is.`,
     'W-ENLACE-POOL/recurso': (object, process, pool) =>
@@ -893,7 +894,7 @@ export const en: Catalog = {
     lilaChangedOnDisk: (file) =>
       `${file} changed on disk while this call was working on it; nothing was written. Try again.`,
 
-    exportNeedsLila: (file) => `${file} is not a .lila project: the document and the results are exported from one.`,
+    exportNeedsLila: (file) => `${file} is not a .lila project or a project folder (one with lila-project.json): the document and the results are exported from one of them.`,
     exportRunUnknown: (id, slug, file, runs) =>
       `process "${slug}" of ${file} has no run "${id}"; ` + (runs === '' ? 'it has no stored runs.' : `its runs are: ${runs}.`),
     exportNoRun: (file, slug, scenario) =>
@@ -933,11 +934,20 @@ export const en: Catalog = {
     exportOutRequired: (kind) => `lila export ${kind} needs --out <path>.`,
     exportTargetIsSource: (target) =>
       `${target} is the file being exported; nothing was written. Choose another destination.`,
+    exportTargetInProject: (target) =>
+      `${target} is a file of the project being exported; nothing was written. Choose another destination.`,
+    exportFolderUnreadable: (folder, code, reason) =>
+      `${folder} cannot be read as a project folder (${code}): ` +
+      (reason === 'model'
+        ? 'a model.bpmn is missing.'
+        : reason === 'link'
+          ? 'a model or a process folder is a symbolic link, which is not followed.'
+          : 'lila-project.json is broken, a symbolic link or of a version this build does not read.'),
     exportFileNeeded: (path) => `"${path}" ends with a slash; name the file to write.`,
     exportRunAndScenario: () =>
       'a run id already says which scenario: pass --run <id> or --scenario (`run` or `scenario` in MCP), not both.',
     exportOverlayNeedsLila: (file) =>
-      `${file} is not a .lila project: an overlay colours the diagram with a stored run, and runs are stored in a .lila.`,
+      `${file} is not a .lila project: an overlay colours the diagram with a stored run, and is drawn only from a .lila.`,
     exportOverlayNoRun: (overlay, detail) => `overlay "${overlay}" needs a stored run: ${detail}`,
     exportRunNeedsOverlay: () =>
       'a run (--run or --scenario, `run` or `scenario` in MCP) only applies to the diagram with an overlay: pass --overlay bottlenecks|heatmap.',
@@ -1218,6 +1228,11 @@ export const en: Catalog = {
     patchedMissingRun: () => 'the resulting scenario does not declare run.',
     patchedName: (name) => `${name} (patched)`,
     inlineScenario: () => 'inline scenario',
+    answerTooLarge: (narrower, written) =>
+      `the answer is too large for MCP (over 9 MB) and is not returned. ${
+        written === null ? '' : written ? 'The write HAPPENED: do not repeat it. ' : 'Nothing was written. '
+      }${narrower === null ? 'Use' : `Ask for less with ${narrower}, or use`} the lila CLI, which has no such limit.`,
+    errorTooLarge: (beginning) => `${beginning}… (the rest of this error is left out: it is too large for MCP)`,
     projectNotLila: (file) => `\`project\` must be a .lila file; got ${file}.`,
     patchNoChange: () =>
       'the patch changes nothing, so nothing was written: the scenario keeps its revision and its runs stay current.',

@@ -71,6 +71,8 @@ export {
 } from './measurements.js';
 export type { Measurement, MeasurementFile, MeasurementInput, MeasurementKey, MeasurementProblem, MeasurementResult, MeasurementWriteWarning } from './measurements.js';
 export { kpiReadings, kpiSeries, kpiStatus } from './kpi-readings.js';
+export { applyMeasurementImport, measurementTable, measurementTableCsv, measurementTableWorkbook, planMeasurementImport } from './measurement-sheets.js';
+export type { MeasurementImportResult, MeasurementPlan, MeasurementTable, PlannedMeasurement, RefusedMeasurement } from './measurement-sheets.js';
 export type { KpiPlace, KpiReading, KpiSeries, KpiSeriesRequest, KpiStatus, KpiValue } from './kpi-readings.js';
 export { MapError } from './map-error.js';
 export type { MapErrorCode, MapErrorDetails } from './map-error.js';
@@ -89,10 +91,11 @@ export type { MapDetachResult, MapOperationResult, MapWriteResult } from './map-
 export { asVersion3, formatVersionOf, upgradesToVersion3, withCatalog } from './upgrade.js';
 export { catalogKey, expectedTypeOf, objectUses, REFERENCE_FIELDS, referencesOf, relationOf, usageIndex, usageOfReadable } from './usage.js';
 export type { CatalogUse, ObjectUse, Pause, ProcessUse, ReferenceField, ReferenceTable, UnresolvedReference, UsageIndex } from './usage.js';
+export { externalUnits } from './external-units.js';
 export { lintCatalog, measurementWarnings, objectWarnings } from './catalog-lint.js';
 export { hasMalformedPoolLinks, poolLinksOf, processResourcePools, rolePools, withoutPoolLinksTo } from './pool-links.js';
 export type { PoolLink, PoolLinkUse, PoolResource, RolePool, ScenarioPools } from './pool-links.js';
-export type { AssessmentCatalogWarning, CatalogWarning, CatalogWarningCode, KpiCatalogWarning, MeasurementCatalogWarning, ObjectCatalogWarning, PoolLinkCatalogWarning, ProcessCatalogWarning } from './catalog-lint.js';
+export type { AssessmentCatalogWarning, CatalogWarning, CatalogWarningCode, KpiCatalogWarning, MeasurementCatalogWarning, ObjectCatalogWarning, ExternalUnitCatalogWarning, PoolLinkCatalogWarning, ProcessCatalogWarning } from './catalog-lint.js';
 export {
   assessRisk,
   DEFAULT_SCALE_LABELS,

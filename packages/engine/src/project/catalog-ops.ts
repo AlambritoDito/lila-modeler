@@ -178,7 +178,7 @@ export interface CatalogOperationResult {
  * The editable fields of an object, by name. On create a field left out is not set; on update a
  * field left out stays, and `null` removes an optional one. The type fields are those of
  * RM-01 § 2.2 and RM-03 § 4 (`unitRef`, `parentRef`, `ownerRef`, `url`, `roleRefs`, `head`,
- * `positionRefs`); a list is replaced whole.
+ * `positionRefs`, `external`); a list is replaced whole.
  */
 export interface CatalogFields {
   readonly name?: string | undefined;
@@ -190,7 +190,7 @@ export interface CatalogFields {
 /** The type fields an agent may set, by type (`attachment` is for #93's attachments, not here). */
 export const SETTABLE: Readonly<Record<string, readonly string[]>> = {
   role: ['unitRef', 'poolLinks'],
-  unit: ['parentRef'],
+  unit: ['parentRef', 'external'],
   system: ['ownerRef', 'url'],
   document: ['ownerRef', 'url'],
   position: ['unitRef', 'roleRefs', 'head'],
@@ -262,9 +262,14 @@ function applyFields(base: CatalogObject, fields: CatalogFields): CatalogObject 
     if (reference !== undefined && reference.many !== true && value !== null && !isCatalogId(value)) {
       fail({ reason: 'invalid', detail: `"${field}" must be the id of an object (^[a-z0-9][a-z0-9-]{0,63}$).` });
     }
+    // #1005: `external` has no read rule (a value of another tool keeps the unit editable), so it is checked here.
+    if (field === 'external') {
+      if (value !== null && typeof value !== 'boolean') fail({ reason: 'invalid', detail: '"external" must be true or false.' });
+      if (value === false && base[field] === false) continue; // a stored `false` is not rewritten
+    }
     // An absent boolean is `false` and an absent list is empty: neither is stored (RM-03 § 4.1).
     const list = reference?.many === true || field === 'bands' || field === 'poolLinks';
-    const empty = field === 'head' || field === 'key' ? value === false : list && Array.isArray(value) && value.length === 0;
+    const empty = field === 'head' || field === 'key' || field === 'external' ? value === false : list && Array.isArray(value) && value.length === 0;
     // A list is copied, and so is each band: the caller's objects never become the document's.
     const copy = (entry: unknown): unknown => (typeof entry === 'object' && entry !== null ? { ...entry } : entry);
     set(field, empty ? null : Array.isArray(value) ? (value as unknown[]).map(copy) : value);

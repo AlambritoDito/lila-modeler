@@ -128,7 +128,7 @@ usa la app:
   utilización; `heatmap` tiñe cada tarea medida como el mapa de calor de Resultados, con su espera,
   y marca el corte. La corrida se dibuja sobre el modelo con el que corrió. Una capa sobre un
   `.bpmn`, o sin corrida guardada, es un error; también `--run` o `--scenario` sin `--overlay`.
-- `lila export doc <proyecto.lila> --out archivo.docx|archivo.html` escribe el documento del
+- `lila export doc <proyecto.lila|carpeta> --out archivo.docx|archivo.html` escribe el documento del
   proceso, como «Exportar documento» de la app: diagrama, descripciones en orden de flujo (con las
   anotaciones de texto de cada elemento como líneas `Nota`; las de un flujo, un carril o de nada,
   bajo la descripción del proceso), el escenario y los resultados de una corrida guardada. El HTML incrusta el diagrama SVG y las
@@ -136,7 +136,7 @@ usa la app:
   de ciclo (una corrida guardada no conserva los tiempos por caso). El Word va **sin diagrama y sin
   gráficas**: Word necesita un PNG y el motor no rasteriza. Una nota por stderr dice qué quedó
   fuera.
-- `lila export results <proyecto.lila> --out libro.xlsx|directorio` escribe los resultados de una
+- `lila export results <proyecto.lila|carpeta> --out libro.xlsx|directorio` escribe los resultados de una
   corrida guardada: un `.xlsx` (Resumen, Elementos, Flujos, Recursos, Parámetros) o, con
   `--format csv`, `elements.csv`, `flows.csv`, `resources.csv` y `process.csv` en el directorio,
   los mismos archivos que escribe `lila run` (una corrida guardada no conserva el log de eventos,
@@ -144,6 +144,15 @@ usa la app:
   `Percentiles` o `percentiles.csv`, volviendo a simular las entradas guardadas de la corrida;
   cuando esa nueva corrida no reproduce los KPI guardados (otra versión del motor u otra
   plataforma), quedan fuera y una nota por stderr dice por qué (`docs/es/RESULTS_FORMAT.md` § 12).
+
+**Una carpeta de proyecto** (#745, `docs/es/PROJECT_FORMAT.md`) sirve a `doc` y `results` en lugar
+del `.lila`, nombrada por sí misma o por su `lila-project.json`, y da los mismos archivos que el
+`.lila` con ese contenido, salvo que un archivo de la carpeta empiece con una marca de orden de
+bytes (BOM): un `.lila` lee ese archivo y una carpeta no. Se rechaza una carpeta sin ese manifiesto, con el manifiesto dañado o a la
+que le falta un modelo. Un escenario o una corrida que no se puede leer queda fuera, como en un
+`.lila`. Ningún archivo de la estructura de proyecto de la carpeta es nunca un destino, con `--force`
+o sin él; un archivo nuevo dentro de la carpeta se escribe como en cualquier otro sitio. `diagram`
+no admite carpetas.
 
 `--format` sale por defecto de la extensión de `--out` (`.docx`, `.html`, `.xlsx`). `--process`
 elige el proceso de un repositorio, como en el resto. Las **corridas** son las que la app guardó en
@@ -496,7 +505,8 @@ y con las mismas reglas. Todos los subcomandos reciben el `.lila` como primer ar
 - `lila catalog create <proyecto.lila> --type role|unit|system|document|position|person|risk-scale|risk|control|kpi --name <nombre>` crea un
   objeto con un id generado (`<tipo>-` y 12 caracteres) y revisión 1. `--description texto`,
   `--attribute nombre=valor` (repetible, en orden), `--unit-ref id` (un rol o un puesto),
-  `--parent-ref id` (una unidad), `--owner-ref id` y `--url url` (un sistema o un documento),
+  `--parent-ref id` (una unidad), `--external`/`--no-external` (una unidad que está fuera de la
+  organización, y con ella todas las que cuelgan de ella), `--owner-ref id` y `--url url` (un sistema o un documento),
   `--role-ref id` (un puesto; repetible, en orden), `--head`/`--no-head` (un puesto),
   `--position-ref id` (una persona; repetible, en orden) y `--pool-link proceso=pool` (un rol;
   repetible; el pool es todo lo que sigue al primer `=`) fijan sus campos. Una persona (`person`)
@@ -520,7 +530,7 @@ y con las mismas reglas. Todos los subcomandos reciben el `.lila` como primer ar
   `""` quita un campo opcional (el `null` del MCP; en `create`, `""` se guarda tal cual, como lo
   guarda el MCP); `--attribute` reemplaza la lista entera y `--clear-attributes` la quita. Igual `--role-ref`,
   `--position-ref` y `--pool-link` con sus listas, que quitan `--clear-role-refs`,
-  `--clear-position-refs` y `--clear-pool-links`; `--no-head` quita `head`. Lo mismo con
+  `--clear-position-refs` y `--clear-pool-links`; `--no-head` quita `head` y `--no-external` quita `external`. Lo mismo con
   `--control-ref`/`--clear-control-refs`, `--evidence-ref`/`--clear-evidence-refs`, `--band`/`--clear-bands`
   y `--no-key`; las dos listas de niveles de una escala son obligatorias, así que quitarlas se
   rechaza. Una revisión distinta de la del objeto sale con `1` y
@@ -709,8 +719,7 @@ Vistas de solo lectura de los riesgos y controles de un `.lila`
 ([`docs/CATALOG_TYPES.md`](../CATALOG_TYPES.md) § 6.5 y § 11), con las mismas respuestas que la app
 y que las tools MCP `get_risk_heatmap`, `get_risk_control_matrix` y `get_process_risks`. Ningún
 comando escribe el `.lila`. Todos aceptan `--locale en|es`; `--json` imprime lo que devuelve su
-tool, con `names` (id → nombre del catálogo). Una carpeta de proyecto se rechaza, como en
-`lila export doc`.
+tool, con `names` (id → nombre del catálogo). Una carpeta de proyecto se rechaza.
 
 - `lila risk heatmap <proyecto.lila> [--scale id] [--basis inherent|residual] [--json|--csv]`: la
   cuadrícula de una escala (filas de probabilidad de mayor a menor, nombres de riesgo en las celdas,

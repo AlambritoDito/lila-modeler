@@ -12,10 +12,13 @@ import { describe, expect, test } from 'vitest';
 import { parseBpmn, readAnnotations } from '../src/bpmn/index.js';
 import { buildProcessDocument, toDocx, toHtml, type ProcessDocumentInput } from '../src/process-document.js';
 import { elementTable } from '../src/element-table.js';
+import { messages } from '../src/messages/index.js';
 import { exportDocument } from '../src/project-fs/exports.js';
 import { version } from '../src/version.js';
+import { REF_KINDS } from '../src/bpmn/annotate.js';
 import { encodeLila, processesOf, updateCatalogObject, type CatalogObject, type ProjectDocument } from '../src/project/index.js';
 import { AUDITOR, BILLING_CLERK, HOTEL_CATALOG, LEGACY_ROLE, RECEPTIONIST, SHIFT_SUPERVISOR, hotelRepository } from './project/fixtures/hotel.js';
+import { manualHotelRepository } from './project/fixtures/manual-hotel.js';
 import { LEGACY_RISK, OVERBOOKING, RECONCILIATION, riskHotelRepository, withReferences } from './project/fixtures/risk-hotel.js';
 
 const ROLE_IDS = [RECEPTIONIST, SHIFT_SUPERVISOR, BILLING_CLERK, AUDITOR];
@@ -74,7 +77,7 @@ describe('process document with a catalog (#733)', () => {
     expect(html).not.toContain('Receptionist');
   });
 
-  test('lila:*Ref lines read names by the type each expects; duplicates get the id; unknown types stay ids', async () => {
+  test('reference lines read names by the type each expects; duplicates get the id; unknown types stay ids', async () => {
     const document = hotelRepository();
     const PMS = 'system-h9pm5s2y8t1m';
     const FORM = 'document-h0rg1f4m7x3d';
@@ -93,19 +96,19 @@ describe('process document with a catalog (#733)', () => {
       .replace(`<lila:responsibility type="I" roleRef="${AUDITOR}" />`, `<lila:responsibility type="I" roleRef="${AUDITOR}" />${refs}`);
     const input = await inputOf(document, 'check-in', xml);
     const html = toHtml(buildProcessDocument({ ...input, catalog }));
-    expect(html).toContain(`<p><strong>lila:systemRef:</strong> Property management system, ${AUDITOR} (not in catalog)</p>`);
-    expect(html).toContain('<p><strong>lila:documentRef:</strong> Registration form</p>');
-    expect(html).toContain('<p><strong>lila:input:</strong> Registration form</p>');
-    expect(html).toContain('<p><strong>lila:output:</strong> paper (not in catalog)</p>');
+    expect(html).toContain(`<p><strong>Systems:</strong> Property management system, ${AUDITOR} (not in catalog)</p>`);
+    expect(html).toContain('<p><strong>Documents:</strong> Registration form</p>');
+    expect(html).toContain('<p><strong>Inputs:</strong> Registration form</p>');
+    expect(html).toContain('<p><strong>Outputs:</strong> paper (not in catalog)</p>');
     expect(html).toContain(`R: Billing clerk, I: Auditor (${AUDITOR})`);
     // No risk in the catalog: the reference is not judged.
-    expect(html).toContain('<p><strong>lila:riskRef:</strong> risk-1</p>');
+    expect(html).toContain('<p><strong>Risks:</strong> risk-1</p>');
     // With an object of that type the reference resolves like the others.
     const withRisk = toHtml(buildProcessDocument({ ...input, catalog: [...catalog, { type: 'risk', id: 'risk-2', name: 'Overbooking', revision: 1 }] }));
-    expect(withRisk).toContain('<p><strong>lila:riskRef:</strong> risk-1 (not in catalog)</p>');
+    expect(withRisk).toContain('<p><strong>Risks:</strong> risk-1 (not in catalog)</p>');
     // Without the catalog every line is the ids as written.
     const plain = toHtml(buildProcessDocument(input));
-    expect(plain).toContain(`<p><strong>lila:systemRef:</strong> ${PMS}, ${AUDITOR}</p>`);
+    expect(plain).toContain(`<p><strong>Systems:</strong> ${PMS}, ${AUDITOR}</p>`);
     expect(plain).toContain(`<p><strong>Responsibilities (RACI):</strong> R: ${BILLING_CLERK}, I: ${AUDITOR}</p>`);
   });
 
@@ -126,6 +129,43 @@ describe('process document with a catalog (#733)', () => {
   });
 });
 
+/** #1024: the process document says what the app says, never the tag of the file. */
+describe('reference lines are labelled in words (#1024)', () => {
+  test.each(['en', 'es'] as const)('every reference kind has a word, in HTML and in Word (%s)', async (locale) => {
+    const refs = REF_KINDS.map((kind) => `<lila:${kind} ref="ref-${kind}" />`).join('');
+    const xml = processesOf(hotelRepository())[0]!.model.xml
+      .replace(`<lila:responsibility type="I" roleRef="${AUDITOR}" />`, `<lila:responsibility type="I" roleRef="${AUDITOR}" />${refs}`);
+    const doc = buildProcessDocument({ ...(await inputOf(hotelRepository(), 'check-in', xml)), locale });
+    const [html, word] = [toHtml(doc), wordText(toDocx(doc))];
+    for (const kind of REF_KINDS) {
+      const label = messages(locale).cli.manualRefKind(kind);
+      // A kind without a word of its own reads as itself.
+      expect(label, kind).not.toBe(kind);
+      expect(html).toContain(`<p><strong>${label}:</strong> ref-${kind}</p>`);
+      expect(word).toContain(`${label}: ref-${kind}\n`);
+    }
+    expect(html + word).not.toContain('lila:');
+  });
+
+  test('the exported documents of the manual hotel hold no tag, in either language', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'lila-1024-'));
+    try {
+      const file = join(dir, 'h.lila');
+      const repository = await manualHotelRepository();
+      writeFileSync(file, encodeLila(repository));
+      for (const { slug } of processesOf(repository)) {
+        for (const locale of ['en', 'es'] as const) {
+          const source = { file, process: slug, date: '2026-12-22', locale };
+          expect((await exportDocument({ ...source, format: 'html' })).data, slug).not.toContain('lila:');
+          expect(wordText((await exportDocument({ ...source, format: 'docx' })).data as Uint8Array), slug).not.toContain('lila:');
+        }
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
 /**
  * RM-03 § 9 (#770): knowing `risk` and `control` changes no document (apart from the section of #779,
  * which is cut off here). The hashes were computed with
@@ -134,6 +174,12 @@ describe('process document with a catalog (#733)', () => {
  */
 describe('documents are unchanged by the risk types (#770)', () => {
   const sha = (text: string): string => createHash('sha256').update(text.replaceAll(version, 'X')).digest('hex');
+  // #1024 changed the labels of the reference lines; with the tags back the bytes are the same.
+  const tagged = (text: string): string =>
+    REF_KINDS.reduce((out, kind) => {
+      const word = messages('en').cli.manualRefKind(kind);
+      return out.replaceAll(`<strong>${word}:</strong>`, `<strong>lila:${kind}:</strong>`).replaceAll(`>${word}: </w:t>`, `>lila:${kind}: </w:t>`);
+    }, text);
   // #779 added one section for repositories with risks or controls; without it the bytes are the same.
   const withoutRisks = {
     html: (text: string): string => text.replace(/\n<h2>Risks and controls<\/h2>[\s\S]*(?=\n<\/body>)/, ''),
@@ -147,8 +193,8 @@ describe('documents are unchanged by the risk types (#770)', () => {
       writeFileSync(file, encodeLila(document));
       const data = async (format: 'html' | 'docx') => (await exportDocument({ file, process, format, date: '2026-12-08' })).data;
       return [
-        sha(withoutRisks.html((await data('html')) as string)),
-        sha(withoutRisks.word(strFromU8(unzipSync((await data('docx')) as Uint8Array)['word/document.xml']!))),
+        sha(tagged(withoutRisks.html((await data('html')) as string))),
+        sha(tagged(withoutRisks.word(strFromU8(unzipSync((await data('docx')) as Uint8Array)['word/document.xml']!)))),
       ];
     } finally {
       rmSync(dir, { recursive: true, force: true });

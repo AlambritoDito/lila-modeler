@@ -725,7 +725,7 @@ export function build(
     for (const text of own(textNotes, original(id)) ?? []) line(C.docNote(), text);
     line(C.docResponsibilities(), notes.responsibilities?.map((r) => `${r.type}: ${named('responsibility', r.roleRef)}`).join(', '));
     for (const [kind, refs] of Object.entries(notes.refs ?? {})) {
-      line(chapter !== undefined ? C.manualRefKind(kind as RefKind) : `lila:${kind}`, refs.map((ref) => named(kind as RefKind, ref)).join(', '));
+      line(C.manualRefKind(kind as RefKind), refs.map((ref) => named(kind as RefKind, ref)).join(', '));
     }
     const bpmnType = own(input.types, id);
     const fallback = node === undefined ? 'subProcess' : NODE_CATEGORY[node.type];

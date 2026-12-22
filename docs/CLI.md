@@ -124,14 +124,14 @@ the app uses:
   measured task as the Results heat map does, with its wait, and marks the cut. The run is drawn
   on the model it ran on. An overlay on a `.bpmn`, or with no stored run, is an error; so is
   `--run` or `--scenario` without `--overlay`.
-- `lila export doc <project.lila> --out file.docx|file.html` writes the process document, as the
+- `lila export doc <project.lila|folder> --out file.docx|file.html` writes the process document, as the
   app's «Export document»: diagram, descriptions in flow order (with each element's text
   annotations as `Note` lines; those on a flow, a lane or nothing under the process description),
   the scenario and the results of a stored run. The HTML embeds the SVG diagram and the run's charts as SVG, the same as the app's
   Results charts, except the cycle time histogram (a stored run keeps no per-case times). The
   Word file has **no diagram and no charts**: Word needs a PNG and the engine has no rasteriser.
   A note on stderr says what was left out.
-- `lila export results <project.lila> --out book.xlsx|directory` writes the results of a stored
+- `lila export results <project.lila|folder> --out book.xlsx|directory` writes the results of a stored
   run: one `.xlsx` (Summary, Elements, Flows, Resources, Parameters), or with `--format csv`
   `elements.csv`, `flows.csv`, `resources.csv` and `process.csv` in the directory, the same files
   `lila run` writes (a stored run keeps no event log, so there is no `log.csv`). It adds the
@@ -139,6 +139,14 @@ the app uses:
   simulating the run's stored inputs again; when that re-run does not reproduce the stored KPIs
   (another engine version or platform), they are left out and a note on stderr says why
   (`docs/RESULTS_FORMAT.md` § 12).
+
+**A project folder** (#745, `docs/PROJECT_FORMAT.md`) is taken by `doc` and `results` in place of
+the `.lila`, named by itself or by its `lila-project.json`, and gives the same files as the `.lila`
+of those contents, unless a file of the folder starts with a byte order mark: a `.lila` reads such a
+file and a folder does not. A folder without that manifest is refused, and so is one whose manifest is broken
+or that lacks a model. A scenario or run that cannot be read is left out, as in a `.lila`. No file of
+the folder's project layout is ever a destination, `--force` or not; a new file in the folder is
+written as anywhere else. `diagram` takes no folder.
 
 `--format` defaults to the extension of `--out` (`.docx`, `.html`, `.xlsx`). `--process` picks
 the process of a repository, as elsewhere. **Runs** are the ones the app saved in the `.lila`:
@@ -484,7 +492,8 @@ same rules. Every subcommand takes the `.lila` as its first positional:
 - `lila catalog create <project.lila> --type role|unit|system|document|position|person|risk-scale|risk|control|kpi --name <name>` creates an
   object with a generated id (`<type>-` and 12 characters) and revision 1. `--description text`,
   `--attribute name=value` (repeatable, in order), `--unit-ref id` (a role or a position),
-  `--parent-ref id` (a unit), `--owner-ref id` and `--url url` (a system or a document),
+  `--parent-ref id` (a unit), `--external`/`--no-external` (a unit that is outside the organization, and
+  with it every unit under it), `--owner-ref id` and `--url url` (a system or a document),
   `--role-ref id` (a position; repeatable, in order), `--head`/`--no-head` (a position),
   `--position-ref id` (a person; repeatable, in order) and `--pool-link process=pool` (a role;
   repeatable; the pool is everything after the first `=`) set its fields. A `person` is personal
@@ -507,7 +516,7 @@ same rules. Every subcommand takes the `.lila` as its first positional:
   optional field (MCP's `null`; in `create`, `""` is stored as given, as MCP stores it);
   `--attribute` replaces the whole list and `--clear-attributes` removes it. So do `--role-ref`,
   `--position-ref` and `--pool-link` with their lists, removed by `--clear-role-refs`,
-  `--clear-position-refs` and `--clear-pool-links`; `--no-head` removes `head`. Likewise
+  `--clear-position-refs` and `--clear-pool-links`; `--no-head` removes `head` and `--no-external` removes `external`. Likewise
   `--control-ref`/`--clear-control-refs`, `--evidence-ref`/`--clear-evidence-refs`, `--band`/`--clear-bands`
   and `--no-key`; the two level lists of a scale are required, so clearing them is refused. A revision other than the object's exits `1` with `E-REVISION`: read it again.
   `create` and `update` refuse (exit `1`) a reference they add to an id that names no object of
@@ -696,7 +705,7 @@ Read-only views of the risks and controls of a `.lila` ([`docs/CATALOG_TYPES.md`
 § 6.5 and § 11), the same answers as the app and as the MCP tools `get_risk_heatmap`,
 `get_risk_control_matrix` and `get_process_risks`. No command writes the `.lila`. Every one takes
 `--locale en|es`; `--json` prints what its tool returns, with `names` (id → catalog name). A project
-folder is refused, as by `lila export doc`.
+folder is refused.
 
 - `lila risk heatmap <project.lila> [--scale id] [--basis inherent|residual] [--json|--csv]`: the
   grid of one scale (likelihood rows highest first, risk names in the cells, `·` when empty), then
