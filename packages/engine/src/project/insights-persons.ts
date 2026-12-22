@@ -108,10 +108,10 @@ export function personScrubber(document: ProjectDocument, locale: Locale): (text
 
 /** The catalog fields the manual and the risk report print as stored; a KPI's unit is read there. */
 const PRINTED = new Set([
-  'name', 'description', 'attributes', 'url', 'attachment', 'likelihoodLevels', 'impactLevels', 'bands', 'assessedOn', 'kind', 'method', 'frequency',
+  'name', 'description', 'attributes', 'url', 'attachment', 'likelihoodLevels', 'impactLevels', 'bands', 'assessedOn', 'kind', 'method', 'frequency', 'direction', 'source',
 ]);
 /** Those of `PRINTED` with a closed set of values: a valid one says what it means, whoever has it as an id. */
-const TOKENS = new Set(['assessedOn', 'kind', 'method', 'frequency']);
+const TOKENS = new Set(['assessedOn', 'kind', 'method', 'frequency', 'direction', 'source']);
 
 /**
  * @internal The document the manual and the risk report are written from without persons (#988): a

@@ -10,8 +10,9 @@
  * of a model that cannot be read goes to `notes` only.
  */
 import { agentToolMessages, messages, type Locale } from './messages/index.js';
-import { catalogName, indexCatalog, type DocBlock, type ProcessDocument } from './process-document.js';
+import { catalogName, indexCatalog, storedValueText, type DocBlock, type ProcessDocument } from './process-document.js';
 import type { CatalogObject } from './project/catalog.js';
+import { CONTROL_TOKENS } from './project/catalog-values.js';
 import { repositorySummary, type SummarySection } from './project/insights-summary.js';
 import { processesOf } from './project/repository.js';
 import { withoutPersonValues } from './project/insights-persons.js';
@@ -176,8 +177,8 @@ export async function buildRiskReport(given: ProjectDocument, options: RiskRepor
 
   heading(1, C.riskReportSection('controls'));
   fromModels();
-  const set = (value: unknown, name: (token: string) => string): string =>
-    typeof value === 'string' ? name(value) : C.riskReportNotSet();
+  const set = (value: unknown, tokens: readonly string[], say: (token: string) => string): string =>
+    storedValueText(value, tokens, say, locale) || C.riskReportNotSet();
   table(
     [5, 16, 13, 8, 11, 9, 5, 9, 16, 8],
     [
@@ -190,9 +191,9 @@ export async function buildRiskReport(given: ProjectDocument, options: RiskRepor
         numberOf.get(id)!,
         named('control', id),
         id,
-        set(control.kind, C.docRiskControlKind),
-        set(control.method, C.riskReportMethod),
-        set(control.frequency, C.docRiskFrequency),
+        set(control.kind, CONTROL_TOKENS.kind, C.docRiskControlKind),
+        set(control.method, CONTROL_TOKENS.method, C.riskReportMethod),
+        set(control.frequency, CONTROL_TOKENS.frequency, C.docRiskFrequency),
         typeof control.key === 'boolean' ? (control.key ? T.raciViewYes() : T.raciViewNo()) : C.riskReportNotSet(),
         owner(control),
         list(risksListing.get(id) ?? []) || C.riskReportNone(),

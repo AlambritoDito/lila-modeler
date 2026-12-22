@@ -479,9 +479,9 @@ sub-process the marker stays `E-NOSOP` (§3).
 
 ## 6. Exclusive gateway (XOR), diverging
 
-Let an `xor` have outgoing flows `f1…fn` in **document order** (the order of `bpmn:outgoing` in
-the XML, preserved in `ir.nodes[g].outgoing`), and let `p(fi)` be the `probability` declared in
-`scenario.elements[fi]`.
+Let an `xor` have outgoing flows `f1…fn` in **document order** (the order of their
+`bpmn:sequenceFlow` elements in the XML, preserved in `ir.nodes[g].outgoing`), and let `p(fi)` be
+the `probability` declared in `scenario.elements[fi]`.
 
 - **R-XOR-1 — With no probabilities, an even split.** If no `fi` declares `probability`, each one
   receives `1/n` (`isDefault` included). *(test: LILA-026)*

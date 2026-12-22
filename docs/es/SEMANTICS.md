@@ -483,7 +483,7 @@ se ignoran. En un subproceso el marcador sigue siendo `E-NOSOP` (§3).
 
 ## 6. Gateway exclusivo (XOR) divergente
 
-Sea un `xor` con salidas `f1…fn` en **orden de documento** (el orden de `bpmn:outgoing` en el XML,
+Sea un `xor` con salidas `f1…fn` en **orden de documento** (el orden de sus elementos `bpmn:sequenceFlow` en el XML,
 conservado en `ir.nodes[g].outgoing`), y `p(fi)` el `probability` declarado en
 `scenario.elements[fi]`.
 

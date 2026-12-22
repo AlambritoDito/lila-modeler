@@ -180,10 +180,11 @@ chart are not ([RM-03](CATALOG_TYPES.md) derives the org chart from catalog obje
 
 Before the first milestone, RM-01 defines repository version 3 (process ids, catalog, attachments)
 on top of the shipped v2 layout and settles reference identity, the storage/revision interface,
-attachment rules and failure recovery. Later phases get separate contracts: five are written — map
+attachment rules and failure recovery. Later phases get separate contracts: six are written — map
 types ([RM-02](MAPS_FORMAT.md), the drawn macroprocess map), catalog types and risk scoring
 ([RM-03](CATALOG_TYPES.md)), attachments ([RM-04](ATTACHMENTS.md)), KPI measurements
-([RM-05](KPI_MEASUREMENTS.md)) and SIPOC and impact ([RM-06](SIPOC_AND_IMPACT.md)) — and DMN, release workflow, collaboration and connectors are still
+([RM-05](KPI_MEASUREMENTS.md)), SIPOC and impact ([RM-06](SIPOC_AND_IMPACT.md)) and versions of a
+process ([RM-09](VERSIONS.md)) — and DMN, release workflow, collaboration and connectors are still
 to come. These are explicitly deferred specifications, not choices silently delegated to a
 first-milestone PR. No runtime API, scenario schema or public error code changes in this
 documentation delivery.
