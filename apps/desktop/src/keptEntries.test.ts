@@ -10,7 +10,7 @@ import { basename, dirname, join } from 'node:path';
 import { strToU8, unzipSync, zipSync } from 'fflate';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { encodeLila, readLilaPreserved, type ProjectDocument } from '@lila-modeler/engine/project';
-import { diskState, readLilaFile } from '@lila-modeler/engine/project-fs';
+import { adoptDiskState, diskState, readLilaFile } from '@lila-modeler/engine/project-fs';
 import { HOTEL_MAP, HOTEL_MAP_ENTRY, HOTEL_MAP_ID } from '../../../packages/engine/test/project/fixtures/maps-hotel.js';
 import { hotelWith, SATISFACTION, SATISFACTION_ENTRY, TIME, TIME_ENTRY } from '../../../packages/engine/test/project/fixtures/measurements-hotel.js';
 import {
@@ -691,5 +691,66 @@ describe('a restored recovery copy and the files added after the crash (#1002)',
     const before = Object.keys(await folderHashes(folder));
     await writeProjectKeeping(sources, folder, await restore(), { saveAs: true });
     expect(Object.keys(await folderHashes(folder))).toEqual(expect.arrayContaining(before));
+  });
+  const NIGHT = 'processes/check-in/night.scenario.json';
+  const withNight = (document: ProjectDocument): ProjectDocument => ({
+    ...document,
+    scenarios: { ...document.scenarios, 'night.scenario.json': { version: 1, name: 'Night' } },
+  });
+
+  it.each([
+    ['a new scenario', NIGHT, withNight],
+    ['a new catalog object', ADDED_ROLE, (d: ProjectDocument) => ({ ...d, catalog: [...d.catalog!, { type: 'role' as const, id: 'role-added0outside', name: 'Mine', revision: 1 }] })],
+    ['a new map', ADDED_MAP, (d: ProjectDocument) => ({ ...d, maps: [...d.maps!, JSON.parse(HOTEL_MAP.replaceAll(HOTEL_MAP_ID, 'map-added0outside'))] })],
+  ])('%s does not overwrite a file of that name created outside (#1028)', async (_name, entry, edit) => {
+    const document = edit((await readProjectKeeping(sources, folder)).document);
+    await writeFolder(folder, { [entry]: strToU8('{"outside":true}\n') });
+    const hashes = await folderHashes(folder);
+    await expect(writeProjectKeeping(sources, folder, document, {})).rejects.toMatchObject({
+      code: 'E-CAMBIO-EXTERNO',
+      message: expect.stringContaining(entry.split('/').at(-1)!),
+    });
+    expect(await folderHashes(folder)).toEqual(hashes);
+    await writeProjectKeeping(sources, folder, document, { overwrite: true });
+    expect((await folderHashes(folder))[entry]).not.toBe(hashes[entry]);
+  });
+
+  it('a file that appeared with the content to be written does not refuse the save, nor does a case-only rename', async () => {
+    const document = withNight((await readProjectKeeping(sources, folder)).document);
+    await writeFolder(folder, { [NIGHT]: strToU8(`${JSON.stringify({ version: 1, name: 'Night' }, null, 2)}\n`) });
+    await writeProjectKeeping(sources, folder, document, {});
+    const renamed = withNight(document);
+    const scenarios = renamed.scenarios as Record<string, unknown>;
+    scenarios['Night.scenario.json'] = { version: 1, name: 'Night again' };
+    delete scenarios['night.scenario.json'];
+    // On a case-sensitive file system this is just a new file.
+    await writeProjectKeeping(sources, folder, renamed, {});
+  });
+
+  it('a version 1 folder: a new scenario does not overwrite one created outside (#1028)', async () => {
+    const one = join(dir, 'one');
+    await mkdir(one);
+    const first: ProjectDocument = { id: 'p1', name: 'One', model: { id: 'm', name: 'model.bpmn', revision: 1, xml: '<definitions/>' }, scenarios: {}, scenarioRevisions: {}, runs: [] };
+    await writeProjectKeeping(sources, one, first, {});
+    const { document } = await readProjectKeeping(sources, one);
+    await writeFolder(one, { 'night.scenario.json': strToU8('{"outside":true}\n') });
+    const hashes = await folderHashes(one);
+    const edited = { ...document, scenarios: { 'night.scenario.json': { version: 1, name: 'Night' } } };
+    await expect(writeProjectKeeping(sources, one, edited, {})).rejects.toMatchObject({ code: 'E-CAMBIO-EXTERNO' });
+    expect(await folderHashes(one)).toEqual(hashes);
+  });
+
+  it('after a restore whose source could not be read, a save does not overwrite what changed (#1028)', async () => {
+    await crash(folder, withNight);
+    const model = join(folder, 'processes', 'check-in', 'model.bpmn');
+    await rm(model);
+    await writeFolder(folder, { [NIGHT]: strToU8('{"outside":true}\n') });
+    adoptDiskState(folder, []); // the next launch knows nothing of the folder
+    const bytes = (await readRecoveryFile(recovery))!.bytes;
+    expect((await restoreSource(sources, bytes, await readRecoverySource(recovery))).kind).toBe('gone');
+    const hashes = await folderHashes(folder);
+    const document = (await readLilaFile(recovery)).document;
+    await expect(writeProjectKeeping(sources, folder, document, { saveAs: true })).rejects.toMatchObject({ code: 'E-CAMBIO-EXTERNO' });
+    expect(await folderHashes(folder)).toEqual(hashes);
   });
 });

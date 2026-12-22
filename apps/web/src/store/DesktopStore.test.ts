@@ -658,7 +658,7 @@ describe('DesktopStore — extensiones de OP-14 incremento 2 (recientes, apertur
         expect(error?.message).toMatch(/^E-CAMBIO-EXTERNO: pedido\.lila /);
       }
       expect(S.almacen.errorCambioExterno('x')).toMatch(/Save As/);
-      expect(es.almacen.errorCambioExterno('x')).toMatch(/Recarga/);
+      expect(es.almacen.errorCambioExterno('x')).toMatch(/Vuelve a abrirlo/);
     } finally {
       setLocale('en');
     }
