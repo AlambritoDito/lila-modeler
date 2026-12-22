@@ -1105,7 +1105,7 @@ describe('lila catalog: positions, persons and pool links (#786)', () => {
   }
 
   test('every settable field has a row in the field table, except those #772 still has to add', () => {
-    const pending = ['likelihoodLevels', 'impactLevels', 'bands', 'controlRefs', 'kind', 'method', 'frequency', 'key', 'evidenceRefs'];
+    const pending = ['likelihoodLevels', 'impactLevels', 'bands', 'controlRefs', 'kind', 'method', 'frequency', 'key', 'evidenceRefs', 'scaleRef', 'inherentLikelihood', 'inherentImpact', 'residualLikelihood', 'residualImpact', 'assessedOn'];
     expect([...CATALOG_FIELDS.map((f) => f.field), ...pending].sort()).toEqual([...new Set(Object.values(SETTABLE).flat())].sort());
   });
 
