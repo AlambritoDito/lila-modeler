@@ -25,7 +25,7 @@
  *
  * A file without warnings takes none of these paths: its output is what bpmn-moddle writes.
  */
-import type { Moddle, ModdleElement, ModdleWarning } from 'bpmn-moddle';
+import type { Moddle, ModdleElement, ModdleWarning } from './moddle.js';
 import { BpmnModdle } from './moddle.js';
 import lila from './lila.moddle.json' with { type: 'json' };
 import { messages, type CliMessages } from '../messages/index.js';
