@@ -63,7 +63,7 @@ test('status says why there is no value: unreadable file, unreadable process, un
   expect(answer.problems.map((p: { file: string }) => p.file)).toContain(TIME_ENTRY);
   expect(answer.readings.some((r: { unreadableRun?: true }) => r.unreadableRun === true)).toBe(true);
   const text = (await lila('kpi', 'status', file)).out;
-  expect(text).toContain('1 processes could not be read');
+  expect(text).toContain('1 process could not be read');
   expect(text).toContain('the measurement file cannot be read');
   expect(text).toContain('could not be read, so this may not be the newest');
   const listed = await lila('kpi', 'measurements', file, CHECK_IN_TIME);
@@ -143,6 +143,17 @@ test('a folder is refused in words, a negative value is written with =, a delete
   const gone = await lila('catalog', 'delete', file, CHECK_IN_TIME, '--remove-references', '--delete-measurements', '--dry-run');
   expect(gone.out).toContain('3 measurements would be deleted');
   expect((await json('kpi', 'status', file)).readings[0].place ?? (await json('kpi', 'status', file)).readings[1].place).toMatchObject({ slug: 'check-in' });
+});
+
+test('a parser quote cut inside a person id prints no part of it; one measurement is singular', async () => {
+  writeFileSync(file, await hotelWith({ [TIME_ENTRY]: `["person-h2b3nc4rt3r5",x]` }));
+  for (const args of [['kpi', 'status', file], ['kpi', 'measurements', file, CHECK_IN_TIME]]) {
+    const { out, err } = await lila(...args);
+    expect(out + err).toContain('is not valid JSON');
+    expect(out + err).not.toContain('rt3r5');
+  }
+  writeFileSync(file, await hotelWith({ [TIME_ENTRY]: '{"formatVersion":1,"type":"kpi-observation","id":"kpi-h1ch3ck1nm1n","measurements":[{"date":"2026-01-01","value":1,"source":"manual"}]}' }));
+  expect((await lila('kpi', 'measurements', file, CHECK_IN_TIME)).out).toContain('1 measurement,');
 });
 
 test('catalog delete of a KPI with measurements needs --delete-measurements', async () => {

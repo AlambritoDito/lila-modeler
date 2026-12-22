@@ -7,7 +7,78 @@
  */
 import { coreEs } from '../core/messages/es.js';
 import { CATALOG_TYPES } from '../project/catalog.js';
-import type { Catalog } from './types.js';
+import type { RefKind } from '../bpmn/annotate.js';
+import type { Catalog, ManualColumn, ManualType } from './types.js';
+
+/** The words the app shows for each element type (`apps/web`, `tipos`), for the manual (#985). */
+const ELEMENT_TYPES: Record<string, string> = {
+  Task: 'Tarea',
+  UserTask: 'Tarea de usuario',
+  ManualTask: 'Tarea manual',
+  ServiceTask: 'Tarea de servicio',
+  ScriptTask: 'Tarea de script',
+  SendTask: 'Tarea de envío',
+  ReceiveTask: 'Tarea de recepción',
+  BusinessRuleTask: 'Tarea de regla de negocio',
+  CallActivity: 'Actividad de llamada',
+  SubProcess: 'Subproceso',
+  Transaction: 'Transacción',
+  AdHocSubProcess: 'Subproceso ad hoc',
+  StartEvent: 'Evento de inicio',
+  EndEvent: 'Evento de fin',
+  IntermediateCatchEvent: 'Evento intermedio de captura',
+  IntermediateThrowEvent: 'Evento intermedio de lanzamiento',
+  BoundaryEvent: 'Evento de borde',
+  ExclusiveGateway: 'Compuerta exclusiva (XOR)',
+  ParallelGateway: 'Compuerta paralela (AND)',
+  InclusiveGateway: 'Compuerta inclusiva (OR)',
+  EventBasedGateway: 'Compuerta basada en eventos',
+  ComplexGateway: 'Compuerta compleja',
+  Participant: 'Pool',
+  Lane: 'Carril',
+  Process: 'Proceso',
+  Collaboration: 'Colaboración',
+  SequenceFlow: 'Flujo de secuencia',
+  MessageFlow: 'Flujo de mensaje',
+  Association: 'Asociación',
+  DataObject: 'Objeto de datos',
+  DataObjectReference: 'Objeto de datos',
+  DataStoreReference: 'Almacén de datos',
+  TextAnnotation: 'Anotación de texto',
+  Group: 'Grupo',
+};
+
+/** #986: título del anexo, tipo de un objeto y sus cuentas, por tipo de catálogo. */
+const MANUAL_TYPES: Record<ManualType, readonly [annex: string, one: string, many: string]> = {
+  role: ['Roles', 'rol', 'roles'],
+  unit: ['Unidades', 'unidad', 'unidades'],
+  position: ['Puestos', 'puesto', 'puestos'],
+  system: ['Sistemas', 'sistema', 'sistemas'],
+  document: ['Documentos', 'documento', 'documentos'],
+  risk: ['Riesgos', 'riesgo', 'riesgos'],
+  control: ['Controles', 'control', 'controles'],
+  kpi: ['KPI', 'KPI', 'KPI'],
+  person: ['Personas', 'persona', 'personas'],
+};
+const MANUAL_OBJECT_TYPES: Record<ManualType, string> = {
+  role: 'Rol', unit: 'Unidad', position: 'Puesto', system: 'Sistema', document: 'Documento', risk: 'Riesgo', control: 'Control', kpi: 'KPI', person: 'Persona',
+};
+const MANUAL_COLUMNS: Record<ManualColumn, string> = {
+  name: 'Nombre', description: 'Descripción', parent: 'Unidad superior', roles: 'Roles', head: 'Jefatura', heldBy: 'Ocupado por', url: 'URL',
+  file: 'Archivo', assessedOn: 'Evaluado el', evidence: 'Evidencia', measuredIn: 'Unidad', target: 'Meta', direction: 'Sentido',
+  source: 'Fuente', attributes: 'Atributos', usedIn: 'Se usa en', positions: 'Puestos',
+};
+
+/** Typed by `RefKind`: a new kind does not compile until it has its word. */
+const REF_KINDS_WORDS: Record<RefKind, string> = {
+  systemRef: 'Sistemas',
+  documentRef: 'Documentos',
+  riskRef: 'Riesgos',
+  controlRef: 'Controles',
+  kpiRef: 'KPI',
+  input: 'Entradas',
+  output: 'Salidas',
+};
 
 /** Nombres de tipo de zod en español, para `invalid_type`. */
 const TIPOS: Record<string, string> = {
@@ -46,9 +117,9 @@ const ES_USAGE = `Uso: lila validate <archivo.bpmn|proyecto.lila> [--process slu
                   [--replications n] [--json resultado.json] [--xlsx libro.xlsx] [--all]
      lila export diagram <modelo.bpmn|proyecto.lila> [--process slug] [--out archivo.svg] [--force]
                          [--overlay bottlenecks|heatmap] [--run id|latest] [--scenario nombre]
-     lila export doc <proyecto.lila> --out archivo.docx|archivo.html [--format docx|html]
+     lila export doc <proyecto.lila|carpeta> --out archivo.docx|archivo.html [--format docx|html]
                      [--process slug] [--run id|latest] [--scenario nombre] [--force]
-     lila export results <proyecto.lila> --out libro.xlsx|directorio [--format xlsx|csv]
+     lila export results <proyecto.lila|carpeta> --out libro.xlsx|directorio [--format xlsx|csv]
                          [--process slug] [--run id|latest] [--scenario nombre] [--force]
      lila process create --outline <esquema.json> -p <proyecto.lila> [--name nombre]
                          [--process slug] [--dry-run] [--json]
@@ -88,7 +159,7 @@ const ES_USAGE = `Uso: lila validate <archivo.bpmn|proyecto.lila> [--process slu
      lila catalog show <proyecto.lila> <id> [--type tipo] [--json]
      lila catalog create <proyecto.lila> --type ${CATALOG_TYPES.join('|')}
                          --name nombre [--description texto] [--attribute nombre=valor ...]
-                         [--unit-ref id] [--parent-ref id] [--owner-ref id] [--url url]
+                         [--unit-ref id] [--parent-ref id] [--external|--no-external] [--owner-ref id] [--url url]
                          [--role-ref id ...] [--head|--no-head] [--position-ref id ...]
                          [--control-ref id ...] [--evidence-ref id ...] [--kind clase] [--method método]
                          [--unit texto] [--target número] [--tolerance número] [--direction valor]
@@ -98,7 +169,7 @@ const ES_USAGE = `Uso: lila validate <archivo.bpmn|proyecto.lila> [--process slu
                          [--pool-link process=pool ...] [--dry-run] [--json]
      lila catalog update <proyecto.lila> <id> --base-revision n [--type tipo] [--name nombre]
                          [--description texto] [--attribute nombre=valor ...]
-                         [--clear-attributes] [--unit-ref id] [--parent-ref id]
+                         [--clear-attributes] [--unit-ref id] [--parent-ref id] [--external|--no-external]
                          [--owner-ref id] [--url url] [--role-ref id ...|--clear-role-refs]
                          [--head|--no-head] [--position-ref id ...|--clear-position-refs]
                          [--control-ref id ...|--clear-control-refs] [--evidence-ref id ...|--clear-evidence-refs]
@@ -385,6 +456,7 @@ export const es: Catalog = {
     'W-RIESGO-EVALUACION-INCOMPLETA': (object, pair, field, partner) =>
       `${object}: la evaluación ${pair === 'inherent' ? 'inherente' : pair} tiene ${field} sin ${partner}; se conserva tal cual y no se ubica.`,
     'W-RIESGO-EVALUACION-INCOMPLETA/sin-escala': (object) => `${object}: la evaluación tiene valores y no tiene scaleRef; se conserva tal cual y no se ubica.`,
+    'W-UNIDAD-EXTERNA': (object) => `${object}: "external" no es true ni false; cuenta como no marcada y se conserva tal cual.`,
     'W-ENLACE-POOL/proceso': (object, pool, process) =>
       `${object}: el vínculo con el pool de recursos "${pool}" nombra el proceso ${process}, que no está en el repositorio; se conserva tal cual.`,
     'W-ENLACE-POOL/recurso': (object, process, pool) =>
@@ -689,6 +761,59 @@ export const es: Catalog = {
     docRiskTruncated: (count) =>
       `Truncado: ${count === 1 ? 'no se lista 1 fila' : `no se listan ${count} filas`} más de riesgos y controles.`,
 
+    manualProcessCount: (included, total) => `Procesos incluidos: ${included} de ${total} del repositorio.`,
+    manualPersonsLeftOut: () =>
+      'Los nombres de las personas del catálogo se omiten. El texto escrito por los usuarios (nombres, descripciones, notas, atributos, etiquetas del diagrama) se imprime tal cual.',
+    manualNoRasterizer: () => 'Este manual en Word no tiene diagramas. El manual en HTML y la aplicación sí los incluyen.',
+    manualDiagramAlt: (process) => `Diagrama de ${process}`,
+    manualScale: (percent) => `El diagrama se imprime al ${percent} % de su tamaño.`,
+    manualNoDiagram: () => 'Este proceso no tiene diagrama.',
+    manualNotDrawable: () => 'No se pudo dibujar el diagrama de este proceso.',
+    manualRasterFailed: () => 'No se pudo convertir en imagen el diagrama de este proceso.',
+    manualTooLarge: () => 'Se omitió el diagrama de este proceso: las imágenes del manual pesarían demasiado.',
+    manualUnreadable: () => 'No se pudo leer este proceso.',
+    manualNoDescriptions: () => 'No se pudieron leer las descripciones ni las referencias de este proceso.',
+    manualNotSimulated: (count) =>
+      `${count === 1 ? 'No se describe 1 elemento de este modelo: Lila no lo simula.' : `No se describen ${count} elementos de este modelo: Lila no los simula.`}`,
+    manualOtherProcesses: () => 'Este modelo tiene más de un proceso: solo se describe el que se simula.',
+    manualNote: (process, note) => `${process}: ${note}`,
+    manualRelation: () => 'Relación',
+    manualProcess: () => 'Proceso',
+    manualCalls: () => 'Llama a',
+    manualCalledBy: () => 'Llamado por',
+    manualOutside: (activity) => `${activity}: ningún proceso de este repositorio`,
+    manualCallsHeading: () => 'Llamadas entre procesos',
+    manualElementType: (local) => (Object.hasOwn(ELEMENT_TYPES, local) ? ELEMENT_TYPES[local]! : 'Elemento'),
+    manualRefKind: (kind) => (Object.hasOwn(REF_KINDS_WORDS, kind) ? REF_KINDS_WORDS[kind] : kind),
+    manualUnlisted: (count) => (count === 1 ? '1 elemento sin nombre ni detalles no se lista.' : `${count} elementos sin nombre ni detalles no se listan.`),
+    manualUnnamed: (type) => `un elemento sin nombre (${type})`,
+    manualUnnamedAttribute: () => 'Atributo sin nombre',
+    manualUnnamedProcess: () => 'Proceso sin nombre',
+    manualTitle: () => 'Manual del repositorio',
+    manualUnknownProcess: (slug) => `El repositorio no tiene ningún proceso «${slug}».`,
+    manualNoProcess: () => 'No se eligió ningún proceso.',
+    manualAnnex: (type) => (Object.hasOwn(MANUAL_TYPES, type) ? MANUAL_TYPES[type][0] : type),
+    manualObjectType: (type) => (Object.hasOwn(MANUAL_OBJECT_TYPES, type) ? MANUAL_OBJECT_TYPES[type] : type),
+    manualCount: (type, count) => `${count} ${Object.hasOwn(MANUAL_TYPES, type) ? MANUAL_TYPES[type][count === 1 ? 1 : 2] : type}`,
+    manualColumn: (column) => (Object.hasOwn(MANUAL_COLUMNS, column) ? MANUAL_COLUMNS[column] : column),
+    manualObjectsHeading: () => 'Objetos del catálogo de este proceso',
+    manualOmitted: (counts) => `Se omiten porque ningún proceso incluido llega a ellos: ${counts}.`,
+    manualNothingOmitted: () => 'No se omitió ningún objeto del catálogo.',
+    manualNoCatalog: () => 'Este proyecto no tiene objetos de catálogo, así que el manual no tiene anexos.',
+    manualIncomplete: (processes) => `Estas listas pueden estar incompletas: no se pudieron leer las referencias al catálogo de estos procesos: ${processes}.`,
+    manualOtherUses: (count) => (count === 1 ? '1 proceso más' : `${count} procesos más`),
+    manualUncounted: (processes) => `Las cuentas de otros procesos pueden quedarse cortas: no se pudieron leer estos procesos: ${processes}.`,
+    manualAttached: (mediaType, size) => `Archivo adjunto: ${mediaType}, ${size}`,
+    manualBytes: (size) => `${size} bytes`,
+    manualKpiDirection: (token) => {
+      const names = new Map([['higher', 'Mayor es mejor'], ['lower', 'Menor es mejor'], ['target', 'Ajustado a la meta']]);
+      return names.get(token) ?? token;
+    },
+    manualKpiSource: (token) => {
+      const names = new Map([['manual', 'Manual'], ['simulated', 'Simulada'], ['observed', 'Observada']]);
+      return names.get(token) ?? token;
+    },
+
     chartUtilization: () => 'Utilización por recurso (%)',
     chartInstances: () => 'Instancias iniciadas por tarea',
     chartPercentiles: (unit) => `Percentiles de tiempo de ciclo y de espera (${unit})`,
@@ -768,7 +893,7 @@ export const es: Catalog = {
     lilaChangedOnDisk: (file) =>
       `${file} cambió en disco mientras esta llamada trabajaba con él; no se escribió nada. Vuelve a intentarlo.`,
 
-    exportNeedsLila: (file) => `${file} no es un proyecto .lila: el documento y los resultados se exportan de uno.`,
+    exportNeedsLila: (file) => `${file} no es un proyecto .lila ni una carpeta de proyecto (con lila-project.json): el documento y los resultados se exportan de uno de ellos.`,
     exportRunUnknown: (id, slug, file, runs) =>
       `el proceso "${slug}" de ${file} no tiene la corrida "${id}"; ` +
       (runs === '' ? 'no tiene corridas guardadas.' : `sus corridas son: ${runs}.`),
@@ -809,11 +934,20 @@ export const es: Catalog = {
     exportOutRequired: (kind) => `lila export ${kind} necesita --out <ruta>.`,
     exportTargetIsSource: (target) =>
       `${target} es el archivo que se exporta; no se escribió nada. Elige otro destino.`,
+    exportTargetInProject: (target) =>
+      `${target} es un archivo del proyecto que se exporta; no se escribió nada. Elige otro destino.`,
+    exportFolderUnreadable: (folder, code, reason) =>
+      `${folder} no se puede leer como carpeta de proyecto (${code}): ` +
+      (reason === 'model'
+        ? 'falta un model.bpmn.'
+        : reason === 'link'
+          ? 'un modelo o una carpeta de proceso es un enlace simbólico, que no se sigue.'
+          : 'lila-project.json está dañado, es un enlace simbólico o es de una versión que esta versión no lee.'),
     exportFileNeeded: (path) => `"${path}" termina en barra; nombra el archivo que se escribe.`,
     exportRunAndScenario: () =>
       'el id de una corrida ya dice qué escenario: pasa --run <id> o --scenario (`run` o `scenario` en MCP), no los dos.',
     exportOverlayNeedsLila: (file) =>
-      `${file} no es un proyecto .lila: una capa colorea el diagrama con una corrida guardada, y las corridas se guardan en un .lila.`,
+      `${file} no es un proyecto .lila: una capa colorea el diagrama con una corrida guardada, y solo se dibuja desde un .lila.`,
     exportOverlayNoRun: (overlay, detail) => `la capa "${overlay}" necesita una corrida guardada: ${detail}`,
     exportRunNeedsOverlay: () =>
       'una corrida (--run o --scenario, `run` o `scenario` en MCP) solo aplica al diagrama con una capa: pasa --overlay bottlenecks|heatmap.',
@@ -1094,6 +1228,11 @@ export const es: Catalog = {
     patchedMissingRun: () => 'el escenario resultante no declara run.',
     patchedName: (name) => `${name} (parcheado)`,
     inlineScenario: () => 'escenario inline',
+    answerTooLarge: (narrower, written) =>
+      `la respuesta es demasiado grande para MCP (más de 9 MB) y no se devuelve. ${
+        written === null ? '' : written ? 'La escritura SÍ se hizo: no la repitas. ' : 'No se escribió nada. '
+      }${narrower === null ? 'Usa' : `Pide menos con ${narrower}, o usa`} la CLI de lila, que no tiene ese límite.`,
+    errorTooLarge: (beginning) => `${beginning}… (se omite el resto de este error: es demasiado grande para MCP)`,
     projectNotLila: (file) => `\`project\` tiene que ser un archivo .lila; se recibió ${file}.`,
     patchNoChange: () =>
       'el patch no cambia nada, así que no se escribió nada: el escenario conserva su revisión y sus corridas siguen vigentes.',
