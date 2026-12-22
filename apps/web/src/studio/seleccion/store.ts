@@ -85,9 +85,9 @@ function selectionOf(items: readonly unknown[], primary?: unknown): Selection {
 }
 
 const keys = (refs: readonly Ref[]): string => JSON.stringify(refs.map(keyOf));
-const sameItems = (a: Selection, b: Selection): boolean => keys(a.items) === keys(b.items)
-  || (a.items.length === b.items.length && keys(a.items.toSorted(byKeyOrder)) === keys(b.items.toSorted(byKeyOrder)));
-const byKeyOrder = (a: Ref, b: Ref): number => (keyOf(a) < keyOf(b) ? -1 : 1);
+/** The same things, in whatever order. */
+const sameItems = (a: Selection, b: Selection): boolean =>
+  JSON.stringify(a.items.map(keyOf).sort()) === JSON.stringify(b.items.map(keyOf).sort());
 const primaryKey = (s: Selection): string | null => (s.primary === null ? null : keyOf(s.primary));
 const same = (a: Selection, b: Selection): boolean => primaryKey(a) === primaryKey(b) && sameItems(a, b);
 
@@ -229,7 +229,10 @@ export function createSelection(window: Window): SelectionStore {
       const next = selectionOf(items);
       if (!sameItems(next, snapshot.selection)) commit(next, []);
     },
-    set({ items, primary }) {
+    set(selection) {
+      // Told back what it already has (the documents echo each change): nothing to ask.
+      if (same(selection, snapshot.selection)) return;
+      const { items, primary } = selection;
       const there = (r: Ref): boolean => isRef(r) && window.exists(r);
       const next = selectionOf(items.filter(there), primary !== null && there(primary) ? primary : undefined);
       if (!same(next, snapshot.selection)) commit(next, []);

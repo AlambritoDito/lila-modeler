@@ -44,6 +44,15 @@ describe('the focus after a change', () => {
     expect(document.activeElement?.id).toBe('row');
   });
 
+  it('leaves a control that was disabled (Undo with nothing left)', () => {
+    const store = page();
+    byId('button').focus();
+    const restore = store.hold();
+    byId('button').setAttribute('disabled', '');
+    restore();
+    expect(document.activeElement?.id).toBe('row');
+  });
+
   it('leaves it where the person has put it meanwhile', () => {
     const store = page();
     byId('button').focus();
