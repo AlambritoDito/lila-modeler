@@ -491,7 +491,6 @@ describe('an Elements cell of the canvas process is one canvas command (#810)', 
     expect(dialogo().querySelectorAll('.tabla-editor')).toHaveLength(0);
   });
 
-  it.todo('#762: once #762 is fixed, names and RACI of __proto__ and toString edit like any row');
 
   it('hostile held ids (QA of #870): the id cell shows and starts from formatIdListCell, so appending one id changes only by that id and F2 + Enter is a no-op', async () => {
     const hostiles = ['x y', 'z;w', 'a,b', 'q"x', '[legacy]', ' sp ', '__proto__'];

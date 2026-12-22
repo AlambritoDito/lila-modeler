@@ -36,7 +36,7 @@ import type { EventLogRow, RunResult } from './core/result.js';
 import { eventLogCsvWriter } from './csv.js';
 import type { BaseTimeUnit } from './format.js';
 import { messages, type Locale } from './messages/index.js';
-import { lintCatalog, type CatalogWarning } from './project/catalog-lint.js';
+import { lintCatalog, measurementWarnings, type CatalogWarning } from './project/catalog-lint.js';
 import { withProcesses } from './project/repository.js';
 import { formatVersionOf } from './project/upgrade.js';
 import { isLilaPath } from './project-fs/paths.js';
@@ -186,6 +186,8 @@ export function targetScenarios(
  * #95: the catalog warnings of the process of a `.lila` (`lintCatalog`), for `lila validate` and
  * `validate_bpmn`. Only that process is read: its references resolve against the catalog alone, so
  * the other processes' models cannot change the answer, and a broken one cannot break it.
+ * The KPI measurements are the exception (RM-05 § 9.2): a file may name any process, so they are
+ * linted against the whole repository, where a broken model says nothing about its elements.
  * `undefined`, so the report keeps its shape byte for byte, for a `.bpmn` or inline XML, a version
  * 1 or 2 project (RM-01 § 3.4), and a model the lint cannot read (content bpmn-moddle would lose,
  * `AnnotationContentLossError`, or XML it cannot parse): a warning never makes validation fail.
@@ -196,7 +198,9 @@ export async function lilaCatalogWarnings(
 ): Promise<CatalogWarning[] | undefined> {
   if (lila === undefined || formatVersionOf(lila.document) !== 3) return undefined;
   try {
-    return await lintCatalog(withProcesses(lila.document, [lila.process]), undefined, { locale });
+    const { measurements: _measurements, ...document } = lila.document;
+    const warnings = await lintCatalog(withProcesses(document, [lila.process]), undefined, { locale });
+    return [...warnings, ...(await measurementWarnings(lila.document, { locale }))];
   } catch {
     return undefined;
   }

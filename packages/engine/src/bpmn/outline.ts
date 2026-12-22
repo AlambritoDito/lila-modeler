@@ -57,7 +57,7 @@
  * - text annotations with no text are left out, and so are those that repeat a text already
  *   attached to the same step (the step's `notes` keep it once).
  */
-import { BpmnModdle } from 'bpmn-moddle';
+import { BpmnModdle } from './moddle.js';
 import { z } from 'zod';
 
 import lila from './lila.moddle.json' with { type: 'json' };
@@ -756,6 +756,7 @@ function toGraph(input: unknown, C: CliMessages): Graph {
   const claim = (id: string, path: string): void => {
     if (id === '') return;
     if (!isNCName(id)) issues.push({ path, message: C.outlineBadId(id) });
+    if (id === '__proto__') issues.push({ path, message: C.outlineProtoId(id) }); // #762
     if (taken.has(id)) issues.push({ path, message: C.outlineDuplicateId(id) });
     taken.add(id);
   };
@@ -1590,7 +1591,7 @@ function scenarioOutside(scenario: Record<string, any>, startIds: readonly strin
   const elements = record(scenario['elements']);
   const resources = record(scenario['resources']);
   const entries = [...Object.values(elements), ...Object.values(resources)].map(record);
-  const arrivals = startIds.map((id) => elements[id]).filter((e) => e !== undefined);
+  const arrivals = startIds.filter((id) => Object.hasOwn(elements, id)).map((id) => elements[id]);
   // By value, not by key order: a scenario written back by patch_scenario may list the keys otherwise.
   if (arrivals.some((e) => canonical(e) !== canonical(DEFAULT_ARRIVALS))) kinds.push('arrivals');
   if (Object.keys(record(scenario['calendars'])).length > 0 || entries.some((e) => e['calendar'] !== undefined)) kinds.push('calendars');

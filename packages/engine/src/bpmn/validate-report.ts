@@ -38,7 +38,7 @@ export async function validateBpmnModel(
   options: ValidateBpmnXmlOptions = {},
 ): Promise<ValidatedBpmnModel> {
   const { ir, ignoredProcessIds, unsupported, messageFlowCount, conditionFlowIds, elsewhere } =
-    await parseBpmn(xml, { scenarios: options.scenarios });
+    await parseBpmn(xml, { scenarios: options.scenarios, locale: options.locale });
   const validation = validate(ir, {
     unsupported,
     messageFlowCount,

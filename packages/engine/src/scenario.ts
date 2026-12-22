@@ -10,6 +10,7 @@
  * clave, nunca el nombre.
  */
 
+import { own } from './core/own.js';
 import { z } from 'zod';
 
 import { checkDistribution } from './core/distributions.js';
@@ -900,7 +901,7 @@ export function validateScenario(
         });
       }
       if (subprocessFields.length === 0 && !misplacedError) {
-        const other = options.elsewhere !== undefined && Object.hasOwn(options.elsewhere, id) ? options.elsewhere[id] : undefined;
+        const other = own(options.elsewhere, id);
         problems.push({
           code: 'E-ELEMENTO-DESCONOCIDO',
           path: `elements.${id}`,
@@ -967,7 +968,7 @@ export function validateScenario(
         const anteriores = flowsBefore(ir, flow!.from);
         for (const [i, condition] of element.conditions.entries()) {
           const ruta = `elements.${id}.conditions[${i}].flowTaken`;
-          if (ir.flows[condition.flowTaken] === undefined) {
+          if (!Object.hasOwn(ir.flows, condition.flowTaken)) {
             problems.push({
               code: 'E-REF-DESCONOCIDA',
               path: ruta,
@@ -1213,7 +1214,7 @@ export function validateScenario(
       && node.outgoing.length > 1
       && !node.outgoing.some((flowId) =>
         elements[flowId]?.probability !== undefined || (elements[flowId]?.conditions?.length ?? 0) > 0);
-    if (elements[id] === undefined && (takesParameters || unconfiguredSplit)) {
+    if (own(elements, id) === undefined && (takesParameters || unconfiguredSplit)) {
       problems.push({
         code: 'W-ELEMENTO-SIN-PARAMETROS',
         path: `elements.${id}`,

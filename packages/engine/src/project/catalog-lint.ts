@@ -10,7 +10,8 @@
  *
  * The reference fields of the objects (`unitRef`, `ownerRef`…) get `W-REF-SIN-CATALOGO` too, and
  * `W-REF-DUPLICADA` for an id repeated in a list, and a risk whose assessment cannot be placed on
- * its scale gets one warning per cause (`objectWarnings`).
+ * its scale gets one warning per cause (`objectWarnings`). KPI measurement files (RM-05 § 9.2) get
+ * theirs from `measurementWarnings`.
  *
  * Only a version 3 repository is linted: a version 1 or 2 project has no catalog to check against,
  * and its typed ids get no warnings. Read-only and never fatal: these are warnings, not errors.
@@ -18,6 +19,7 @@
 import { annotatableElements, type AnnotatableElement } from '../bpmn/annotate.js';
 import { messages, type Locale } from '../messages/index.js';
 import { gridOf, type CatalogObject } from './catalog.js';
+import { compareMeasurements, measurementLine, measurementPath, type Measurement } from './measurements.js';
 import { hasMalformedPoolLinks, type PoolLinkUse } from './pool-links.js';
 import { processesOf } from './repository.js';
 import type { ProjectDocument } from './types.js';
@@ -39,7 +41,8 @@ export type CatalogWarningCode =
   | 'W-REF-DUPLICADA'
   | 'W-RIESGO-FUERA-DE-ESCALA'
   | 'W-RIESGO-EVALUACION-INCOMPLETA'
-  | 'W-ENLACE-POOL';
+  | 'W-ENLACE-POOL'
+  | MeasurementCatalogWarning['code'];
 
 /** A warning about an element of a process. */
 export interface ProcessCatalogWarning {
@@ -95,7 +98,22 @@ export interface PoolLinkCatalogWarning {
   readonly message: string;
 }
 
-export type CatalogWarning = ProcessCatalogWarning | ObjectCatalogWarning | AssessmentCatalogWarning | PoolLinkCatalogWarning;
+/** A warning about a KPI measurement file (RM-05 § 9.2): loaded, and every entry kept. */
+export interface MeasurementCatalogWarning {
+  readonly code: 'W-MEDICION-SIN-KPI' | 'W-MEDICION-DUPLICADA' | 'W-MEDICION-CONFLICTO' | 'W-MEDICION-AMBITO';
+  /** `records/kpi-observation/<KPI id>.json`. */
+  readonly file: string;
+  /** The place, of the last three: absent for the KPI as a whole. */
+  readonly process?: string;
+  readonly element?: string;
+  /** `W-MEDICION-DUPLICADA` and `W-MEDICION-CONFLICTO` only. */
+  readonly date?: string;
+  /** How many measurements the warning is about: the `<n>` of its message. */
+  readonly count: number;
+  readonly message: string;
+}
+
+export type CatalogWarning = ProcessCatalogWarning | ObjectCatalogWarning | AssessmentCatalogWarning | PoolLinkCatalogWarning | MeasurementCatalogWarning;
 
 /** The BPMN types `W-ACTIVIDAD-SIN-RESPONSABLE` looks at: tasks, sub-processes and call activities. */
 const ACTIVITY_TYPES: ReadonlySet<string> = new Set([
@@ -273,12 +291,76 @@ function poolLinkWarnings(document: ProjectDocument, links: readonly PoolLinkUse
   });
 }
 
+/** `list` in runs of consecutive entries `same` puts together. */
+function runsOf(list: readonly Measurement[], same: (a: Measurement, b: Measurement) => boolean): Measurement[][] {
+  const runs: Measurement[][] = [];
+  for (const entry of list) {
+    const last = runs.at(-1);
+    if (last !== undefined && same(last[0]!, entry)) last.push(entry);
+    else runs.push([entry]);
+  }
+  return runs;
+}
+
+/**
+ * The warnings of the KPI measurement files of `document` (RM-05 § 9.2), by file: no such KPI, then
+ * equal and different entries of one identity, in canonical order, then one per place that is not in
+ * the repository. `document` must hold every process: a place is looked for in all of them. A
+ * process whose model cannot be read says nothing about its elements.
+ */
+export async function measurementWarnings(
+  document: ProjectDocument,
+  options: { readonly locale?: Locale | undefined } = {},
+): Promise<MeasurementCatalogWarning[]> {
+  const M = messages(options.locale ?? 'en').codes;
+  const kpis = new Set((document.catalog ?? []).flatMap((o) => (o.type === 'kpi' ? [o.id] : [])));
+  const models = new Map(processesOf(document).flatMap((p) => (p.id === undefined ? [] : [[p.id, p.model.xml] as const])));
+  /** The elements of each process a measurement names, read once; `null` when its model cannot be. */
+  const elements = new Map<string, Readonly<Record<string, AnnotatableElement>> | null>();
+  const isThere = async ({ process, element }: Measurement): Promise<boolean> => {
+    if (process === undefined) return true;
+    const xml = models.get(process);
+    if (xml === undefined || element === undefined) return xml !== undefined;
+    let found = elements.get(process);
+    if (found === undefined) elements.set(process, (found = await annotatableElements(xml).catch(() => null)));
+    // A measurement of the process itself has no `element` (RM-05 § 2.3): its id is not an element's.
+    return found === null || (Object.hasOwn(found, element) && found[element]!.type !== 'bpmn:Process');
+  };
+  const warnings: MeasurementCatalogWarning[] = [];
+  for (const { id, measurements } of document.measurements ?? []) {
+    const file = measurementPath(id);
+    const total = measurements.length;
+    if (total > 0 && !kpis.has(id)) warnings.push({ code: 'W-MEDICION-SIN-KPI', file, count: total, message: M['W-MEDICION-SIN-KPI'](file, id, total) });
+    const sorted = [...measurements].sort(compareMeasurements);
+    const placeOf = ({ process, element }: Measurement) => ({ ...(process === undefined ? {} : { process }), ...(element === undefined ? {} : { element }) });
+    for (const same of runsOf(sorted, (a, b) => compareMeasurements(a, b) === 0)) {
+      if (same.length === 1) continue;
+      const { date } = same[0]!;
+      const times = new Map<string, number>();
+      for (const entry of same) times.set(measurementLine(entry), (times.get(measurementLine(entry)) ?? 0) + 1);
+      for (const count of times.values()) {
+        if (count > 1) warnings.push({ code: 'W-MEDICION-DUPLICADA', file, ...placeOf(same[0]!), date, count, message: M['W-MEDICION-DUPLICADA'](file, count, date) });
+      }
+      if (times.size > 1) {
+        warnings.push({ code: 'W-MEDICION-CONFLICTO', file, ...placeOf(same[0]!), date, count: times.size, message: M['W-MEDICION-CONFLICTO'](file, times.size, date) });
+      }
+    }
+    for (const place of runsOf(sorted, (a, b) => a.process === b.process && a.element === b.element)) {
+      const [first] = place as [Measurement];
+      if (await isThere(first)) continue;
+      const count = place.length;
+      warnings.push({ code: 'W-MEDICION-AMBITO', file, ...placeOf(first), count, message: M['W-MEDICION-AMBITO'](file, count, first.process!, first.element) });
+    }
+  }
+  return warnings;
+}
+
 /**
  * The catalog warnings of `document`, in process order; inside a process, its unresolved references
  * in the order the usage index lists them, then its activities without a Responsible, each in the
  * order the model is walked (flow elements, a sub-process's content right after it, then lanes).
  * Every `bpmn:process` of the model counts, pools that are not simulated included. The object
- * warnings (`objectWarnings`), which are of the whole repository, follow, then `W-ENLACE-POOL`. `[]` for a
+ * warnings (`objectWarnings`), which are of the whole repository, follow, then `W-ENLACE-POOL`, then `measurementWarnings`. `[]` for a
  * version 1 or 2 document. `index` is `usageIndex(document)` when the caller already has it.
  * Throws `AnnotationContentLossError` where `usageIndex` would.
  */
@@ -327,5 +409,6 @@ export async function lintCatalog(
     ...warnings,
     ...objectWarnings(document.catalog ?? [], { locale: options.locale }),
     ...poolLinkWarnings(document, usage.poolLinks, options.locale ?? 'en'),
+    ...(await measurementWarnings(document, options)),
   ];
 }

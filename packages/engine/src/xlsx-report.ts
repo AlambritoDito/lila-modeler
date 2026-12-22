@@ -337,7 +337,7 @@ export function parametersSheet(
   }
 
   for (const [id, element] of Object.entries(scenario.elements ?? {})) {
-    const name = ir.nodes[id]?.name ?? ir.flows[id]?.name ?? '';
+    const name = (Object.hasOwn(ir.nodes, id) ? ir.nodes[id]!.name : Object.hasOwn(ir.flows, id) ? ir.flows[id]!.name : undefined) ?? '';
     const section =
       element.interTriggerTimer !== undefined
         ? C.xlsxSectionArrivals()

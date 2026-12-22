@@ -40,6 +40,9 @@
  * Maps (RM-02) are `maps/<id>.json`, one level deep: a valid one is loaded into `maps` and the bytes
  * it was read from travel in `LilaPreserved.objects`, as a catalog object's do, so an unchanged map
  * is written back with them; an excluded one is explained in `problems` and kept as an entry.
+ *
+ * KPI measurements (RM-05) are `records/kpi-observation/<KPI id>.json`, read and written the same way
+ * into `measurements`; every other name under `records/` stays reserved.
  */
 import { deflateSync, strFromU8, strToU8 } from 'fflate';
 import { version as engineVersion } from '../version.js';
@@ -57,6 +60,7 @@ import {
 } from './catalog.js';
 import { ProjectFormatError, isPlainObject, isRevision, readProjectDocument, runProblem } from './document.js';
 import { compareMaps, mapFileBytes, readMapBytes, type MapDocument } from './maps.js';
+import { compareMeasurementFiles, measurementFileBytes, measurementPath, readMeasurementBytes, type MeasurementFile } from './measurements.js';
 import { isProcessSlug, processesOf, withProcesses } from './repository.js';
 import type { ProcessDocument, ProjectDocument, ProjectProblem, ScenarioDocument, StoredRun } from './types.js';
 import { asVersion3, formatVersionOf } from './upgrade.js';
@@ -146,8 +150,8 @@ export interface LilaPreserved {
    */
   readonly entries: Readonly<Record<string, Uint8Array>>;
   /**
-   * The bytes each catalog object and each map (`maps/<id>.json`, RM-02 § 2.5) was read from, by
-   * entry name: an unchanged object or map is written back with them.
+   * The bytes each catalog object, each map (`maps/<id>.json`, RM-02 § 2.5) and each measurement
+   * file (RM-05 § 2.4) was read from, by entry name: an unchanged one is written back with them.
    */
   readonly objects: Readonly<Record<string, Uint8Array>>;
   /**
@@ -171,6 +175,9 @@ const CATALOG_ENTRY = /^catalog\/([^/]+)\/([^/]+)\.json$/;
 
 /** `maps/<file>.json`, one level deep (RM-02 § 1.1). */
 const MAP_ENTRY = /^maps\/([^/]*)\.json$/;
+
+/** `records/kpi-observation/<file>.json`, one level deep (RM-05 § 2.1). */
+const MEASUREMENT_ENTRY = /^records\/kpi-observation\/([^/]*)\.json$/;
 
 /** The entry of map `id`. */
 function mapPath(id: string): string {
@@ -196,6 +203,7 @@ interface Extras {
   readonly problems: ProjectProblem[];
   readonly catalog: CatalogObject[];
   readonly maps: MapDocument[];
+  readonly measurements: MeasurementFile[];
   readonly entries: Record<string, Uint8Array>;
   readonly objects: Record<string, Uint8Array>;
   /** Slugs listed by the manifest (none in version 1): their `process.json` is a reserved name. */
@@ -212,6 +220,7 @@ function newExtras(manifests: readonly ProcessManifest[] = []): Extras {
     problems: [],
     catalog: [],
     maps: [],
+    measurements: [],
     entries: Object.create(null) as Record<string, Uint8Array>,
     objects: Object.create(null) as Record<string, Uint8Array>,
     slugs: manifests.map((m) => m.slug),
@@ -253,6 +262,20 @@ function readOtherEntry(name: string, raw: Uint8Array, extras: Extras): void {
       extras.objects[name] = raw;
     } else {
       // Excluded and explained (RM-02 § 8.1), and kept byte for byte.
+      extras.problems.push({ file: name, message: read.problem });
+      extras.entries[name] = raw;
+    }
+    return;
+  }
+  const kpi = MEASUREMENT_ENTRY.exec(name);
+  if (kpi !== null) {
+    extras.version3 = true;
+    const read = readMeasurementBytes(kpi[1] as string, raw);
+    if ('file' in read) {
+      extras.measurements.push(read.file);
+      extras.objects[name] = raw;
+    } else {
+      // Excluded whole and explained (RM-05 § 9.1), and kept byte for byte.
       extras.problems.push({ file: name, message: read.problem });
       extras.entries[name] = raw;
     }
@@ -313,6 +336,20 @@ function finishCatalog(extras: Extras): CatalogObject[] {
 /** The maps as read, sorted by id; with none, nothing to add to the document. */
 function mapsOf(extras: Extras): { maps?: MapDocument[] } {
   return extras.maps.length > 0 ? { maps: [...extras.maps].sort(compareMaps) } : {};
+}
+
+/** The measurement files as read, sorted by KPI id; with none, nothing to add to the document. */
+function measurementsOf(extras: Extras): { measurements?: MeasurementFile[] } {
+  return extras.measurements.length > 0 ? { measurements: [...extras.measurements].sort(compareMeasurementFiles) } : {};
+}
+
+/**
+ * The first kept entry (`isKept`) `document` has measurements for: a file that was excluded because
+ * it could not be read, which a list never replaces (RM-05 § 9.1: somebody has to fix it by hand).
+ * Both writers ask before writing anything, and refuse naming it.
+ */
+export function excludedMeasurementEntry(document: ProjectDocument, isKept: (name: string) => boolean): string | undefined {
+  return (document.measurements ?? []).map(({ id }) => measurementPath(id)).find(isKept);
 }
 
 /** `true` for a flat `<name>.scenario.json` at the root of the archive. */
@@ -440,14 +477,28 @@ export function encodeLila(document: ProjectDocument, preserved: LilaPreserved |
 
   // Maps go with the kept entries, sorted by name with them (RM-02 § 2.5 "Archive order"): an
   // untouched archive that holds maps is the same bytes as when they were kept entries.
-  const maps = new Map<string, Uint8Array>();
+  const own = new Map<string, Uint8Array>();
   for (const map of valid.maps ?? []) {
     const path = mapPath(map.id);
-    maps.set(path, mapFileBytes(map, preserved?.objects[path]));
+    own.set(path, mapFileBytes(map, preserved?.objects[path]));
   }
-  const tail: [string, Uint8Array][] = [...maps];
+  // Measurement files too (RM-05 § 2.4).
+  for (const file of valid.measurements ?? []) {
+    const path = measurementPath(file.id);
+    const bytes = measurementFileBytes(file, preserved?.objects[path]);
+    if (bytes !== null) own.set(path, bytes);
+  }
+  const tail: [string, Uint8Array][] = [...own];
   if (preserved !== null) {
-    const written = (name: string): boolean => Object.hasOwn(files, name) || maps.has(name);
+    const excluded = excludedMeasurementEntry(valid, (name) => Object.hasOwn(preserved.entries, name));
+    if (excluded !== undefined) {
+      throw new ProjectFormatError(
+        'LILA-DOCUMENT',
+        `"${excluded}" could not be read and is kept as is, so the measurements of that KPI cannot be written over it. Fix or remove that file by hand first.`,
+        excluded,
+      );
+    }
+    const written = (name: string): boolean => Object.hasOwn(files, name) || own.has(name);
     const placed = placeKeptEntries(Object.keys(preserved.entries), preserved, { version, slugs, survivor: survivorOf(valid, preserved) }, written);
     for (const [name, source] of placed) tail.push([name, preserved.entries[source] as Uint8Array]);
   }
@@ -926,7 +977,7 @@ export function decodeLilaArchive(bytes: Uint8Array): DecodedLila {
   };
   // A catalog object or a reserved name in a version 1 archive (added by hand or by another tool)
   // is loaded, and makes the document version 3 (RM-01 § 1.3): its next save writes it as one.
-  const read = extras.version3 ? asVersion3({ ...document, catalog, ...mapsOf(extras) }) : document;
+  const read = extras.version3 ? asVersion3({ ...document, catalog, ...mapsOf(extras), ...measurementsOf(extras) }) : document;
   return { document: readProjectDocument(read), preserved: preservedOf(extras) };
 }
 
@@ -1127,12 +1178,12 @@ function decodeRepository(parsed: Record<string, unknown>, entries: Record<strin
     scenarios: first.scenarios,
     scenarioRevisions: first.scenarioRevisions,
     runs: first.runs,
-    ...(version3 ? { formatVersion: 3 as const, catalog, ...mapsOf(extras) } : {}),
+    ...(version3 ? { formatVersion: 3 as const, catalog, ...mapsOf(extras), ...measurementsOf(extras) } : {}),
     ...(version3 && parsed.limits !== undefined ? { limits: parsed.limits } : {}),
     ...(problems.length > 0 ? { problems } : {}),
   };
   const read = withProcesses(base, processes, { repository: true });
   // A version 2 archive with a catalog object or a reserved name becomes version 3 (RM-01 § 1.3).
-  const document = !version3 && extras.version3 ? asVersion3({ ...read, catalog, ...mapsOf(extras) }) : read;
+  const document = !version3 && extras.version3 ? asVersion3({ ...read, catalog, ...mapsOf(extras), ...measurementsOf(extras) }) : read;
   return { document: readProjectDocument(document), preserved: preservedOf(extras) };
 }

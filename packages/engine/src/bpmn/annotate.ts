@@ -8,7 +8,8 @@
  * El `id` BPMN es la única clave: `annotateElement` localiza el elemento por su `id`, nunca
  * por su nombre.
  */
-import { BpmnModdle, type Moddle, type ModdleElement } from 'bpmn-moddle';
+import type { Moddle, ModdleElement } from 'bpmn-moddle';
+import { BpmnModdle } from './moddle.js';
 import lila from './lila.moddle.json' with { type: 'json' };
 import type { AttributeDefinition, AttributeValue } from './attributes.js';
 import { readLossless, type LosslessBpmn } from './preserve.js';
@@ -206,7 +207,8 @@ export async function readTextNotes(xml: string): Promise<Record<string, string[
   const associations = all.filter((el) => el.$type === 'bpmn:Association');
   const result: Record<string, string[]> = {};
   const add = (key: string, text: string): void => {
-    const texts = (result[key] ??= []);
+    if (!Object.hasOwn(result, key)) result[key] = []; // `??=` would keep an inherited member (#762).
+    const texts = result[key]!;
     if (!texts.includes(text)) texts.push(text);
   };
   for (const note of all) {

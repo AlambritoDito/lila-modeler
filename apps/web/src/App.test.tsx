@@ -20,6 +20,7 @@ import { App, temaClaro } from './App';
 import { AUDITOR, BILLING_CLERK, HOTEL_CATALOG, hotelRepository, LEGACY_ROLE, RECEPTIONIST as RECEPTIONIST_HOTEL, SHIFT_SUPERVISOR } from './RaciView.fixture';
 import { ARCHIVE_LOST, DATA_LEAK, KEY_CARD_AUDIT, LOST_KEYS, NO_SHOW, OVERBOOKING, RECONCILIATION, RISK_CATALOG, riskHotelRepository, SCALE_5X5, TOKENISATION } from './RiskHotel.fixture';
 import { HOTEL_POOLS_CATALOG } from './catalogPools.fixture';
+import { hotelWith, SATISFACTION, SATISFACTION_ENTRY, TIME, TIME_ENTRY } from '../../../packages/engine/test/project/fixtures/measurements-hotel.js';
 import { hotelTables } from '../../../packages/engine/test/project/fixtures/hotel-tables.js';
 import { insightsHotelRepository, SYSTEM_MISSING } from '../../../packages/engine/test/project/fixtures/insights-hotel.js';
 import { applyTheme } from './theme/applyTheme';
@@ -2077,6 +2078,17 @@ async function borrarConfirmando(nombre: string): Promise<void> {
   await act(async () => container.querySelector<HTMLButtonElement>('dialog.dialogo-proceso button[type="submit"]')!.click());
 }
 
+it('a first process the canvas refuses does not keep the repository shut (#762)', async () => {
+  lienzoQueRecuerda();
+  const doc = repositorio([{ slug: 'malo', name: 'Malo' }, { slug: 'cobro', name: 'Cobro' }]);
+  const xml = doc.model.xml.replace('isExecutable="false"/>', 'isExecutable="false"><bpmn:task id="constructor" /></bpmn:process>');
+  expect(xml).not.toBe(doc.model.xml);
+  await abrirRepositorio({ ...doc, model: { ...doc.model, xml } });
+  expect(pestanasProceso().map((b) => b.textContent)).toEqual(['Malo', 'Cobro']);
+  expect(mocks.abrir).toHaveBeenLastCalledWith(doc.processes![0]!.model.xml);
+  expect(container.textContent).toContain(`Malo: ${T.lienzo.errorIdsReservados('constructor')}`);
+});
+
 it('deleting down to one process and adding another keeps the first in its own folder (#517, item 4)', async () => {
   lienzoQueRecuerda();
   await abrirRepositorio(repositorio([{ slug: 'pedido', name: 'Pedido' }, { slug: 'cobro', name: 'Cobro' }]));
@@ -3536,6 +3548,30 @@ it('a version 3 project keeps its catalog, its version and its process id throug
   expect(guardado).toMatchObject({ formatVersion: 3, catalog: [RECEPCIONISTA], process: { id: v3.process!.id, slug: v3.process!.slug } });
   expect(guardado.processes).toBeUndefined();
   expect(lilaEntryNames(encodeLila(guardado))).toContain(`processes/${v3.process!.slug}/model.bpmn`);
+});
+
+it('KPI measurements go through the app: a save, a new process, a catalog change and its undo keep every file under records/ (#959)', async () => {
+  const records: Record<string, string> = { [TIME_ENTRY]: TIME, [SATISFACTION_ENTRY]: SATISFACTION, 'records/kpi-observation/Bad.json': '{' };
+  const hotel = readLila(await hotelWith(records));
+  vi.mocked(session.openProject).mockResolvedValueOnce(hotel);
+  await click(T.app.abrir);
+  if (container.querySelector<HTMLDialogElement>('dialog.confirmar-reemplazo')?.open === true) await click(T.app.descartar);
+  const escritos = async (): Promise<Record<string, string>> => {
+    await click(T.app.guardar);
+    const guardado = vi.mocked(session.saveProject).mock.calls.at(-1)![0];
+    expect(guardado.measurements).toEqual(hotel.measurements);
+    return Object.fromEntries(Object.entries(unzipSync(encodeProject(guardado))).filter(([n]) => n.startsWith('records/')).map(([n, b]) => [n, strFromU8(b)]));
+  };
+  expect(await escritos()).toEqual(records);
+  await act(async () => porEtiqueta(T.procesos.nuevo).click());
+  await act(async () => container.querySelector<HTMLButtonElement>('dialog.dialogo-proceso button[type="submit"]')!.click());
+  expect(await escritos()).toEqual(records);
+  await click(T.app.pestanas.documentacion);
+  await asentarReparse();
+  await (await enCatalogo((c) => c.crear('role', 'Valet'))).resultado;
+  expect(await escritos()).toEqual(records);
+  await act(async () => { botonDeshacerCatalogo().click(); });
+  expect(await escritos()).toEqual(records);
 });
 
 it('a process added to a version 3 project gets one id, the same in every save (#92)', async () => {
