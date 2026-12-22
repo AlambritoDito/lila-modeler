@@ -5715,6 +5715,8 @@ select.tabla-editor { width: 100%; }
 .ficha-grupos h4 { font-size: 1em; margin: 0; overflow-wrap: anywhere; padding-top: calc(10px * var(--espacio, 1)); }
 .resumen-repositorio h2:focus { outline: none; }
 .resumen-repositorio h2 { margin-right: auto; }
+/* Narrow: «Close» stays beside the title; the box and the export take their own row. */
+@media (max-width: 480px) { .resumen-repositorio .ficha-acciones { flex-basis: 100%; order: 1; } }
 .resumen-total { margin: 0; }
 .resumen-ilegibles { border-left: 3px solid var(--status-warning); padding-left: 10px; }
 .resumen-ilegibles p { margin: 0; }

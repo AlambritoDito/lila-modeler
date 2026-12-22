@@ -17,7 +17,7 @@ import {
 import { useEffect, useId, useRef, useState } from 'react';
 import { useLocale, useStrings } from './i18n';
 import type { ObjetoFicha } from './ObjectCard';
-import { BotonMas, devolverFoco, type DestinoFicha } from './ProcessCard';
+import { BotonMas, devolverFoco, useFocoDentro, type DestinoFicha } from './ProcessCard';
 import { ceder, FILAS_POR_TANDA, unaLinea } from './RiskRegister';
 
 /** Milliseconds of work between two yields to the page. */
@@ -33,6 +33,8 @@ type Seccion = (typeof SECCIONES)[number];
 interface Props {
   /** The repository as it is now. */
   leer: () => Promise<{ readonly documento: ProjectDocument }>;
+  /** A new value when the repository changed: the summary reads it again. */
+  revision?: unknown;
   /** Settings → Advanced: objects and elements show their id too. */
   mostrarIds: boolean;
   /** A dialog opened from the summary is over it. */
@@ -52,7 +54,7 @@ interface Props {
   onCerrar: () => void;
 }
 
-export function RepositorySummary({ leer, mostrarIds, tapada, onExportar, onIr, onMapa, onFicha, onProceso, onCatalogo, onCerrar }: Props): React.JSX.Element {
+export function RepositorySummary({ leer, revision, mostrarIds, tapada, onExportar, onIr, onMapa, onFicha, onProceso, onCatalogo, onCerrar }: Props): React.JSX.Element {
   const S = useStrings();
   const F = S.resumenRepositorio;
   const C = S.fichaProceso;
@@ -64,8 +66,9 @@ export function RepositorySummary({ leer, mostrarIds, tapada, onExportar, onIr, 
   // Captured on the first render, before `showModal` moves the focus into the dialog.
   const previo = useRef(document.activeElement as HTMLElement | null);
   const base = useId();
-  const [documento, setDocumento] = useState<ProjectDocument | null>(null);
-  const [resumen, setResumen] = useState<Resumen | null>(null);
+  const [repositorio, setRepositorio] = useState<{ readonly documento: ProjectDocument; readonly revision: unknown } | null>(null);
+  const [calculado, setCalculado] = useState<{ readonly resumen: Resumen; readonly revision: unknown } | null>(null);
+  const resumen = calculado?.resumen ?? null;
   const [leyendo, setLeyendo] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
@@ -77,16 +80,19 @@ export function RepositorySummary({ leer, mostrarIds, tapada, onExportar, onIr, 
 
   function releer(vigente: () => boolean = () => true): void {
     setLeyendo(true);
-    leer().then((l) => { if (vigente()) setDocumento(l.documento); }, (e: unknown) => { if (vigente()) { setError(unaLinea(e)); setLeyendo(false); } });
+    leer().then((l) => { if (vigente()) setRepositorio({ documento: l.documento, revision }); }, (e: unknown) => { if (vigente()) { setError(unaLinea(e)); setLeyendo(false); } });
   }
 
   useEffect(() => {
     if (!dialogo.current?.open) dialogo.current?.showModal();
     titulo.current?.focus();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
     let vigente = true;
     releer(() => vigente);
     return () => { vigente = false; };
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [revision]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const tapado = useRef(tapada);
   useEffect(() => {
@@ -99,7 +105,7 @@ export function RepositorySummary({ leer, mostrarIds, tapada, onExportar, onIr, 
   }, [tapada]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    if (documento === null) return undefined;
+    if (repositorio === null) return undefined;
     let vigente = true;
     let desde = performance.now();
     // Closing, or reading again, stops the work at the next pause.
@@ -111,12 +117,14 @@ export function RepositorySummary({ leer, mostrarIds, tapada, onExportar, onIr, 
       desde = performance.now();
     };
     setError(null);
-    repositorySummary(documento, { pause, locale }).then(
-      (r) => { if (vigente) { setResumen(r); setLeyendo(false); } },
-      (e: unknown) => { if (vigente) { setError(unaLinea(e)); setResumen(null); setLeyendo(false); } },
+    repositorySummary(repositorio.documento, { pause, locale }).then(
+      (r) => { if (vigente) { setCalculado({ resumen: r, revision: repositorio.revision }); setLeyendo(false); } },
+      (e: unknown) => { if (vigente) { setError(unaLinea(e)); setCalculado(null); setLeyendo(false); } },
     );
     return () => { vigente = false; };
-  }, [documento, locale]);
+  }, [repositorio, locale]);
+
+  useFocoDentro(dialogo, titulo, [resumen, tapada]);
 
   function cerrar(): void {
     dialogo.current?.close();
@@ -290,9 +298,9 @@ export function RepositorySummary({ leer, mostrarIds, tapada, onExportar, onIr, 
             <input type="checkbox" checked={personas} onChange={(e) => setPersonas(e.target.checked)} />
             {S.fichaObjeto.incluirPersonas}
           </label>
-          <button type="button" className="boton" disabled={resumen === null || leyendo} onClick={() => { if (resumen !== null) void exportar(resumen); }}>{C.exportarXlsx}</button>
-          <button type="button" className="boton" onClick={cerrar}>{C.cerrar}</button>
+          <button type="button" className="boton" disabled={resumen === null || leyendo || calculado?.revision !== revision} onClick={() => { if (resumen !== null) void exportar(resumen); }}>{C.exportarXlsx}</button>
         </div>
+        <button type="button" className="boton resumen-cerrar" onClick={cerrar}>{C.cerrar}</button>
       </header>
       <div className="ficha-cuerpo">
         {aviso !== null && <p className="catalogo-error" role="alert">{aviso}</p>}

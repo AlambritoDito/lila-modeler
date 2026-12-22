@@ -8746,6 +8746,8 @@ it('a map row of the summary opens that map at its node; a loose diagram has the
   await act(async () => { seccionResumen('unresolvedMapTargets').querySelector<HTMLButtonElement>('.ficha-objeto button')!.click(); });
   expect(resumen()).toBeNull();
   await vi.waitFor(() => { expect(mocks.seleccionarMapa).toHaveBeenLastCalledWith('node-arch1v300001'); });
+  // The map takes the focus (QA of #1026).
+  await vi.waitFor(() => { expect(document.activeElement?.getAttribute('data-mock')).toBe('lienzo-mapa'); });
 
   vi.mocked(session.openProject).mockResolvedValueOnce({ ...proyecto('p930s', 'Suelto'), loose: true } as ProjectDocument);
   await click(T.app.abrir);
@@ -8829,4 +8831,25 @@ it('a chain of object cards reads again after a rename and a delete under it; th
   await vi.waitFor(() => { expect(fichaObjeto()!.textContent).toContain(T.fichaObjeto.noEsta); });
   expect(botonDe(fichaObjeto()!, T.fichaObjeto.editar).disabled).toBe(true);
   expect(document.activeElement).toBe(fichaObjeto()!.querySelector('h2'));
+});
+
+it('the summary reads again after a rename under it, on screen and in the XLSX (QA of #1026)', async () => {
+  lienzoQueRecuerda();
+  await abrirRepositorio(await insightsHotelRepository());
+  await asentarReparse();
+  await abrirResumenDeMenu();
+  await desplegar('unusedObjects');
+  await enResumen('unusedObjects', 'Fax gateway');
+  await fichaObjetoLista('Fax gateway');
+  await activar(botonDe(fichaObjeto()!, T.fichaObjeto.editar));
+  await renombrarEnCatalogo('Telex gateway');
+  await escapeEnCatalogo();
+  await fichaObjetoLista('Telex gateway');
+  await escapar(fichaObjeto()!);
+  await vi.waitFor(() => { expect(botonDe(seccionResumen('unusedObjects'), 'Telex gateway')).toBeDefined(); });
+  expect(seccionResumen('unusedObjects').textContent).not.toContain('Fax gateway');
+  expect(resumen()!.contains(document.activeElement)).toBe(true);
+  const libro = await libroExportado(resumen()!);
+  expect(libro).toContain('Telex gateway');
+  expect(libro).not.toContain('Fax gateway');
 });
