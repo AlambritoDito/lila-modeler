@@ -23,7 +23,7 @@ const MAX_PICTURE_BYTES = 48 * 1024 * 1024;
 /** What `rasterize` is asked for at most: canvases have limits. */
 const MAX_SIDE_PX = 8192;
 const MAX_PIXELS = 16_000_000;
-/** The portrait text width in pixels: a wider diagram goes on a landscape page. */
+/** The portrait text width in pixels: only a wider diagram may go on a landscape page. */
 const PORTRAIT_PX = 601;
 /** Under this scale the chapter says at what size the diagram is printed. */
 const SMALL_SCALE = 0.4;
@@ -154,6 +154,24 @@ function room(heading: string, lines: readonly string[], landscape: boolean): nu
 }
 
 /**
+ * The diagram of a chapter on a portrait or landscape page: the room it leaves, its scale and, under
+ * `SMALL_SCALE`, the line that says so. The figure said is the writer's own, with that line's room.
+ */
+function place(
+  size: readonly [number, number],
+  heading: string,
+  lines: readonly string[],
+  C: ReturnType<typeof messages>['cli'],
+  landscape: boolean,
+): { room: number; scale: number; line?: string } {
+  const said = room(heading, [...lines, C.manualScale(100)], landscape);
+  const scale = pictureScale(size, landscape, said);
+  if (scale < SMALL_SCALE) return { room: said, scale, line: C.manualScale(Math.max(1, Math.floor(scale * 100))) };
+  const free = room(heading, lines, landscape);
+  return { room: free, scale: pictureScale(size, landscape, free) };
+}
+
+/**
  * The manual of `document`. Write it with `toDocx` or `toHtml`, as `options.format` says. Rejects
  * when no process is chosen, when a chosen slug is not of the repository, and when `pause` does.
  */
@@ -230,23 +248,18 @@ export async function buildRepositoryManual(document: ProjectDocument, options: 
       }
     }
 
-    const landscape = picture !== undefined && picture.size![0] > PORTRAIT_PX;
+    // Landscape only when the diagram is wider than the portrait text and is shown larger there:
+    // a wide and tall one is limited by the height, which portrait has more of.
+    const placed = picture === undefined ? undefined : place(picture.size!, label, lines, C, false);
+    const wide = placed !== undefined && picture!.size![0] > PORTRAIT_PX ? place(picture!.size!, label, lines, C, true) : undefined;
+    const landscape = wide !== undefined && wide.scale > placed!.scale;
+    const chosenPlace = landscape ? wide : placed;
+    if (chosenPlace?.line !== undefined) lines.push(chosenPlace.line);
     const run = landscape ? { landscape } : {};
-    let free = 0;
-    if (picture !== undefined) {
-      free = room(label, lines, landscape);
-      // The figure said is the writer's own, with the line that says it already taken into account.
-      const said = room(label, [...lines, C.manualScale(100)], landscape);
-      const scale = pictureScale(picture.size!, landscape, said);
-      if (scale < SMALL_SCALE) {
-        lines.push(C.manualScale(Math.max(1, Math.floor(scale * 100))));
-        free = said;
-      }
-    }
     blocks.push({ kind: 'heading', level: 1, text: label, anchor: anchors.get(process.slug)!, pageBreakBefore: true, ...run });
     for (const text of lines) blocks.push({ kind: 'paragraph', text, ...run });
     if (picture !== undefined) {
-      blocks.push({ kind: 'image', alt: C.manualDiagramAlt(label), chart: charts.length, room: free, ...run });
+      blocks.push({ kind: 'image', alt: C.manualDiagramAlt(label), chart: charts.length, room: chosenPlace!.room, ...run });
       charts.push(picture);
     }
     const calls = callsTable(tree, process.slug, labels, anchors, locale);

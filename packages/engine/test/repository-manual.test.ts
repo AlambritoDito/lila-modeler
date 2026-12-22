@@ -201,6 +201,30 @@ describe('the repository manual (#985)', () => {
     expect(wide.xml).toContain(`<wp:extent cx="${Math.round(chart.size![0] * 9525 * scale)}"`);
   });
 
+  /** A model whose drawing is exactly `width` × `height`: two tasks in opposite corners, 20 px of margin. */
+  const sized = (width: number, height: number): string =>
+    column(1).replace(/<bpmndi:BPMNShape[\s\S]*<\/bpmndi:BPMNShape>/, [['s', 0, 0], ['t0', width - 140, height - 120], ['e', 0, 0]]
+      .map(([id, x, y]) => `<bpmndi:BPMNShape id="di_${id}" bpmnElement="${id}"><dc:Bounds x="${x}" y="${y}" width="100" height="80"/></bpmndi:BPMNShape>`).join(''));
+
+  test.each([
+    ['wide and short', 1800, 200, true, undefined],
+    ['wide and tall', 1800, 2340, false, 33],
+    ['just wide enough for landscape', 1000, 830, true, undefined],
+    ['just too tall for landscape', 1000, 850, false, undefined],
+  ] as const)('%s: landscape only when the diagram is shown larger there', async (_name, width, height, landscape, percent) => {
+    const repository = await withXml(await manualHotelRepository(), 'billing', () => sized(width, height));
+    const { doc, xml } = await docx(repository, { processes: ['billing'], rasterize: async (_svg, w, h) => png(w, h) });
+    const image = doc.blocks.flatMap((b) => (b.kind === 'image' ? [b] : []))[0]!;
+    expect(doc.charts![0]!.size).toEqual([width, height]);
+    expect(image.landscape === true).toBe(landscape);
+    const scale = pictureScale([width, height], landscape, image.room);
+    expect(scale).toBeGreaterThanOrEqual(pictureScale([width, height], !landscape, image.room));
+    expect(xml).toContain(`<wp:extent cx="${Math.round(width * 9525 * scale)}"`);
+    if (percent === undefined) expect(xml).not.toContain('of its size');
+    else expect(xml).toContain(`printed at ${percent} % of its size`);
+    expect(Math.floor(scale * 100)).toBe(percent ?? Math.floor(scale * 100));
+  });
+
   test('an unreadable process: its chapter says so, the others are written, no parser message in the file', async () => {
     const repository = await withXml(await manualHotelRepository(), 'billing', (xml) => xml.replace('</bpmn:process>', '</bpmn:oops>'));
     const { dom, notes, text } = await html(repository);
