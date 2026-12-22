@@ -63,8 +63,10 @@ export type Change =
   | { readonly on: 'canvas'; readonly file: ProjectFile; readonly from: Version; readonly to: Version; readonly modeler: number } // one command of that modeler, or canvas of a map; the number is never reused
   | { readonly on: 'in-place'; readonly file: ProjectFile; readonly from: Version; readonly to: Version; readonly modeler: number; readonly changes: InPlace; readonly revert: InPlace } // outside the commandStack
   | { readonly on: 'text'; readonly file: ProjectFile; readonly from: Version; readonly to: Version; readonly before: string | null; readonly after: string | null };
-/** The references of a diagram that a catalog change rewrites, or the name of a map: both keep the ⌘Z of their canvas. */
-export type InPlace = ReferenceChanges | { readonly name: string };
+/** One of a map's own fields, as its panel writes it: an empty `description` removes it. */
+export type MapOwnFields = { readonly name: string } | { readonly description: string };
+/** The references of a diagram that a catalog change rewrites, or a field of a map: both keep the ⌘Z of their canvas. */
+export type InPlace = ReferenceChanges | MapOwnFields;
 export const HISTORY_LIMITS = { entries: 100, bytes: 268_435_456, modelers: 12 } as const; // bytes: 2 per character, equal texts once
 /** Selects `ref` in this view and scrolls to it. False when the view does not contain it; it never opens anything. */
 export type Reveal = (ref: Ref) => boolean;
@@ -96,10 +98,10 @@ export type CatalogOperation = (document: ProjectDocument) =>
   CatalogOperationResult | CatalogBatchResult | CatalogEditsResult | Promise<CatalogOperationResult>;
 /** What the scenario panel and its steps hand up: the whole new content of the scenario file (its delta). */
 export type ScenarioChange = Parameters<ScenarioPanelProps['onCambio']>[1];
-/** The two writes of the map editor: one node, as `cambiarNodo` of its canvas takes it, or the map's name. */
+/** The writes of the map editor's panel: one node, as `cambiarNodo` of its canvas takes it, or a field of the map. */
 export type MapChange =
   | { readonly node: string; readonly change: Parameters<MapCanvasHandle['cambiarNodo']>[1] }
-  | { readonly name: string };
+  | MapOwnFields;
 
 /** The one way to write. False: refused, with the reason to show next to the field. */
 export type Written = { readonly ok: true } | { readonly ok: false; readonly reason: string; readonly retry: boolean };
