@@ -252,7 +252,6 @@ async function exportBpmnCommand(argv: readonly string[], locale: Locale): Promi
   if (project === null) return usageError('process export-bpmn', C.expectedPositionals('<project.lila>'), locale);
   if (project === undefined) return usageError('process export-bpmn', C.processMissingOption('-p/--project <file.lila>'), locale);
   const read = await readLilaProcessBpmn(project, { process: values.process, locale });
-  if (read.encodingWarning !== undefined) console.error(read.encodingWarning);
   if (values.out === undefined) process.stdout.write(read.xml);
   else console.log(T.bpmnWritten(writeExportFile(values.out, read.xml, { overwrite: values.force === true, source: read.file, locale })));
   return 0;

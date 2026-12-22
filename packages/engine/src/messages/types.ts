@@ -503,6 +503,8 @@ export interface CliMessages {
   lilaScenarioUnknown: (name: string, slug: string, file: string, available: string) => string;
   lilaScenarioAmbiguous: (name: string, matches: string) => string;
   lilaScenarioEntryName: (name: string) => string;
+  /** #1147: `entry` (a `model.bpmn` of `file`) is not UTF-8 and the write would change it. */
+  lilaModelNotUtf8: (file: string, entry: string) => string;
   lilaChangedOnDisk: (file: string) => string;
   /** Another writer held the file's lock for too long (the busy code of `project-fs/lilaFile.ts`). */
   lilaBusy: (file: string) => string;

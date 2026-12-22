@@ -48,6 +48,9 @@ import {
 import { compare, type CompareResult, type CompareScope } from './core/compare.js';
 import { compareWorkbook, resourceName, resourceNamesOf, scenarioWorkbook } from './xlsx-report.js';
 import { DIAGRAM_OVERLAYS, exportDiagram, exportDocument, exportResults, writeExportDirectory, writeExportFile, type DiagramOverlay } from './project-fs/exports.js';
+import { lilaEncodingWarning } from './project-fs/bpmn-file.js';
+import { onLilaProcessOpened } from './project-fs/input.js';
+import { isLilaPath } from './project-fs/paths.js';
 import { saveSimulationRun } from './project-fs/save-run.js';
 import { simulate } from './core/run.js';
 import type { EventLogRow, RunResult } from './core/result.js';
@@ -148,7 +151,7 @@ async function validateCommand(
   const C = messages(locale).cli;
   const { xml, lila, encodingWarning } = await loadModelSource(file, { process, locale });
   // #726: stderr, so `--json` stays the report alone.
-  if (encodingWarning !== undefined) console.error(encodingWarning);
+  if (lila === undefined && encodingWarning !== undefined) console.error(encodingWarning);
   // ponytail: el reporte lo arma `validateBpmnXml`, compartido con el servidor MCP (LILA-053).
   // #546: in a `.lila`, the process its scenarios target, as `run` simulates it.
   const report = await validateBpmnXml(xml, { locale, scenarios: targetScenarios(lila) });
@@ -522,7 +525,7 @@ async function runCommand(
   const C = messages(locale).cli;
   const source = await loadModelSource(modelFile, { process: options.process, locale });
   const { lila } = source;
-  if (source.encodingWarning !== undefined) console.error(source.encodingWarning);
+  if (source.lila === undefined && source.encodingWarning !== undefined) console.error(source.encodingWarning);
   if (options.save === true && lila === undefined) throw new Error(C.saveRunNeedsLila());
   // The scenario comes first: the process it targets is the one simulated (#546).
   const { scenario: resolvedScenario } = resolveScenarioArgument(scenarioFile, lila, locale);
@@ -771,7 +774,7 @@ async function compareCommand(
   const C = messages(locale).cli;
   const source = await loadModelSource(modelFile, { process: options.process, locale });
   const { lila } = source;
-  if (source.encodingWarning !== undefined) console.error(source.encodingWarning);
+  if (source.lila === undefined && source.encodingWarning !== undefined) console.error(source.encodingWarning);
   // The scenarios come first: the process they target is the one simulated (#546).
   const resolvedScenarios = scenarioFiles.map(
     (scenarioFile) => resolveScenarioArgument(scenarioFile, lila, locale).scenario,
@@ -956,7 +959,7 @@ function exportFormat<K extends 'doc' | 'results'>(
  * `lila export diagram|doc|results` (#538; `manual|risk-report` in `cli-report.ts`): the same engine functions as the MCP export tools
  * (`@lila-modeler/engine/project-fs`), printing the paths written and any note on stderr.
  */
-async function dispatchExport(argv: readonly string[], locale: Locale): Promise<number> {
+async function dispatchExport(argv: readonly string[], locale: Locale, warned: ReadonlySet<string>): Promise<number> {
   // The two reports have their own flags, so the kind is found before the flags are checked.
   const text = { type: 'string' } as const;
   const kindOnly = parseArgs({
@@ -1004,7 +1007,8 @@ async function dispatchExport(argv: readonly string[], locale: Locale): Promise<
       return 1;
     }
     const { svg, file: from, encodingWarning } = await exportDiagram({ ...source, run: values.run, scenario: values.scenario, overlay });
-    if (encodingWarning !== undefined) console.error(encodingWarning);
+    // A `.lila` (the one with a `process`) has already warned on opening.
+    if (!isLilaPath(from) && encodingWarning !== undefined) console.error(encodingWarning);
     if (values.out === undefined) process.stdout.write(`${svg}\n`);
     else console.log(`SVG: ${writeExportFile(values.out, svg, { ...write, source: from })}`);
     return 0;
@@ -1022,7 +1026,7 @@ async function dispatchExport(argv: readonly string[], locale: Locale): Promise<
     const format = exportFormat('doc', values.format, values.out, locale);
     const doc = await exportDocument({ ...source, ...selection, format });
     console.log(`${format.toUpperCase()}: ${writeExportFile(values.out, doc.data, { ...write, source: doc.file })}`);
-    for (const note of doc.notes) console.error(note);
+    for (const note of doc.notes) if (!warned.has(note)) console.error(note);
     return 0;
   }
   const format = exportFormat('results', values.format, values.out, locale);
@@ -1262,11 +1266,20 @@ export async function main(argv: readonly string[]): Promise<number> {
     return 0;
   }
 
+  // #1147: every command that opens a `.lila` says so when a model in it is not UTF-8, once.
+  const warned = new Set<string>();
+  const stop = command === 'mcp' ? undefined : onLilaProcessOpened((lila) => {
+    const { encodingWarning } = lilaEncodingWarning(lila, locale);
+    if (encodingWarning === undefined || warned.has(encodingWarning)) return;
+    warned.add(encodingWarning);
+    console.error(encodingWarning);
+  });
+
   try {
     if (command === 'validate') return await dispatchValidate(args, locale);
     if (command === 'run') return await dispatchRun(args, locale);
     if (command === 'compare') return await dispatchCompare(args, locale);
-    if (command === 'export') return await dispatchExport(args, locale);
+    if (command === 'export') return await dispatchExport(args, locale, warned);
     if (command === 'process' && isProcessToolSubcommand(args)) return await dispatchProcessTools(args, locale);
     if (command === 'scenario') return await dispatchScenarioTools(args, locale);
     if (command === 'project') return await dispatchProjectTools(args, locale);
@@ -1282,5 +1295,7 @@ export async function main(argv: readonly string[]): Promise<number> {
   } catch (error) {
     console.error(C.commandError(command, error instanceof Error ? error.message : String(error)));
     return 1;
+  } finally {
+    stop?.();
   }
 }

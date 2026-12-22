@@ -19,7 +19,9 @@ A `.bpmn` read from a path (by any tool, and by the CLI) is read as UTF-8 when i
 UTF-8. Otherwise a UTF-16 file and a declared encoding are honoured, and a file that declares none is
 read as Windows-1252. When the encoding had to be guessed, or the declaration does not match the
 bytes, the answer says so (`encodingWarning`, `notes` or a second text block; the CLI writes it to
-stderr). A `.lila` is UTF-8: a model inside it that is not is listed in the project's problems.
+stderr). A `.lila` is UTF-8: a model inside it that is not is listed in the project's problems, keeps
+its bytes while it is not edited, and is not edited by any tool (`E-MODELO-NO-UTF8`,
+[PROJECT_FORMAT.md](PROJECT_FORMAT.md#layout)).
 
 - **`validate_bpmn({ path | xml, process?, locale? })`** parses and validates BPMN and returns the same JSON
   as `lila validate --json`: IR, `ignoredProcessIds`, `errors` and `warnings`. Supply exactly

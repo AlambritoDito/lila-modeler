@@ -152,7 +152,22 @@ function lilaProcessOf(
 ): LilaProcess {
   const { path, document, snapshot } = read;
   const root = isVersion2(document) ? `${path}/processes/${process.slug}/` : `${path}/`;
-  return { file: path, document, process, slugs, root, modelPath: `${root}${MODEL_FILE}`, snapshot };
+  const lila = { file: path, document, process, slugs, root, modelPath: `${root}${MODEL_FILE}`, snapshot };
+  opened?.(lila);
+  return lila;
+}
+
+let opened: ((lila: LilaProcess) => void) | undefined;
+
+/**
+ * #1147: calls `listener` with every process opened from now on, so `lila` warns about its model in
+ * one place, whatever the command. Returns the function that stops it.
+ */
+export function onLilaProcessOpened(listener: (lila: LilaProcess) => void): () => void {
+  opened = listener;
+  return () => {
+    opened = undefined;
+  };
 }
 
 /**
@@ -368,8 +383,25 @@ async function exclusive<T>(file: string, work: () => Promise<T>): Promise<T> {
  * tell «changed on disk» (`E-CAMBIO-EXTERNO`) and «busy» (`E-ARCHIVO-OCUPADO`) apart without
  * reading the text.
  */
-function codedError(message: string, code: 'E-CAMBIO-EXTERNO' | 'E-ARCHIVO-OCUPADO'): Error & { code: string } {
+function codedError(message: string, code: 'E-CAMBIO-EXTERNO' | 'E-ARCHIVO-OCUPADO' | 'E-MODELO-NO-UTF8'): Error & { code: string } {
   return Object.assign(new Error(message), { code });
+}
+
+/**
+ * #1147: the entry of a model that was not UTF-8 and that `after` changes while replacement
+ * characters are still in it, so its original bytes would be lost for them. A replacement that has
+ * none (a model converted and imported again) and a deleted process are not.
+ */
+function editedUnreadableModel(before: ProjectDocument, after: ProjectDocument): string | undefined {
+  const old = processesOf(before);
+  const next = processesOf(after);
+  return before.problems?.find(({ file, encoding }) => {
+    if (encoding === undefined) return false;
+    const was = file === MODEL_FILE ? old[0] : old.find((p) => file === `processes/${p.slug}/${MODEL_FILE}`);
+    // The only process of a project stays itself even when its slug follows its name.
+    const is = old.length === 1 && next.length === 1 ? next[0] : next.find((p) => p.slug === was?.slug);
+    return was !== undefined && is !== undefined && is.model.xml !== was.model.xml && is.model.xml.includes('\uFFFD');
+  })?.file;
 }
 
 export async function writeLilaProject(
@@ -378,6 +410,8 @@ export async function writeLilaProject(
   locale: Locale = 'en',
 ): Promise<ProjectDocument> {
   const { problems: _problems, loose: _loose, ...clean } = document;
+  const entry = editedUnreadableModel(input.document, clean);
+  if (entry !== undefined) throw codedError(messages(locale).cli.lilaModelNotUtf8(input.file, entry), 'E-MODELO-NO-UTF8');
   return exclusive(input.file, async () => {
     try {
       // `overwrite`: the check in `beforeWrite`, against this caller's own snapshot and inside the
