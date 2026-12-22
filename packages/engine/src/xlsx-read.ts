@@ -100,22 +100,113 @@ function attributes(text: string): Record<string, string> {
 }
 
 /**
+ * The elements `<name …/>` and `<name …>…</name>` of `xml`, in order: what
+ * `<name\b([^>]*?)(?:\/>|>([\s\S]*?)<\/name>)` matches, in one pass. That expression scans to the
+ * end of the part once per unclosed tag, so a 3 KB file took a minute (#1051).
+ */
+function* elements(xml: string, name: string, selfClosing = true): Generator<{ attrs: string; inner: string }> {
+  const open = new RegExp(`<${name}\\b`, 'g');
+  const close = `</${name}>`;
+  let end = -1;
+  let closable = true; // `false` once no closing tag is left: only `<name/>` can match after that
+  while (open.exec(xml) !== null) {
+    const from = open.lastIndex;
+    // Many unclosed names can share one `>`: it is looked for once, not once per name.
+    if (end < from) end = xml.indexOf('>', from);
+    if (end < 0) return;
+    if (selfClosing && xml[end - 1] === '/') {
+      open.lastIndex = end + 1;
+      yield { attrs: xml.slice(from, end - 1), inner: '' };
+    } else if (closable) {
+      const stop = xml.indexOf(close, end + 1);
+      if (stop < 0) closable = false;
+      else {
+        open.lastIndex = stop + close.length;
+        yield { attrs: xml.slice(from, end), inner: xml.slice(end + 1, stop) };
+      }
+    }
+  }
+}
+
+/** The attribute text of each `<name …>` opening tag, without the `/` of a self-closing one. */
+function* openTags(xml: string, name: string): Generator<string> {
+  const open = new RegExp(`<${name}\\b`, 'g');
+  while (open.exec(xml) !== null) {
+    const from = open.lastIndex;
+    const end = xml.indexOf('>', from);
+    if (end < 0) return;
+    open.lastIndex = end + 1;
+    yield xml.slice(from, xml[end - 1] === '/' ? end - 1 : end);
+  }
+}
+
+/** The first `<name …>…</name>`, or `undefined`. */
+function content(xml: string, name: string): string | undefined {
+  return elements(xml, name, false).next().value?.inner;
+}
+
+/** `xml` without its `<rPh …</rPh>` runs. */
+function dropPhonetics(xml: string): string {
+  const open = /<rPh\b/g;
+  let kept = '';
+  let last = 0;
+  for (let match = open.exec(xml); match !== null; match = open.exec(xml)) {
+    const stop = xml.indexOf('</rPh>', open.lastIndex);
+    if (stop < 0) break;
+    kept += xml.slice(last, match.index);
+    last = open.lastIndex = stop + '</rPh>'.length;
+  }
+  return kept + xml.slice(last);
+}
+
+/**
+ * `xml` without its DOCTYPE, internal subset included: `<!DOCTYPE[^[>]*(\[[\s\S]*?\])?\s*>` in one
+ * pass, for the same reason as `elements`.
+ */
+function dropDoctype(xml: string): string {
+  const open = /<!DOCTYPE/g;
+  const bracket = /[[>]/g;
+  const subsetEnd = /\]\s*>/g;
+  let kept = '';
+  let last = 0;
+  let subsetClosable = true;
+  for (let match = open.exec(xml); match !== null; match = open.exec(xml)) {
+    if (bracket.lastIndex <= open.lastIndex) {
+      bracket.lastIndex = open.lastIndex;
+      if (bracket.exec(xml) === null) break;
+    }
+    const at = bracket.lastIndex - 1;
+    let stop = bracket.lastIndex;
+    if (xml[at] === '[') {
+      if (!subsetClosable) continue;
+      subsetEnd.lastIndex = stop;
+      if (subsetEnd.exec(xml) === null) {
+        subsetClosable = false;
+        continue;
+      }
+      stop = subsetEnd.lastIndex;
+    }
+    kept += xml.slice(last, match.index);
+    last = open.lastIndex = stop;
+  }
+  return kept + xml.slice(last);
+}
+
+/**
  * The text of a string item (`<si>` or `<is>`): every `<t>` run joined, without the phonetic
  * guides (`<rPh>`) that Japanese workbooks carry next to the text.
  */
 function itemText(xml: string): string {
-  const withoutPhonetics = xml.replace(/<rPh\b[\s\S]*?<\/rPh>/g, '');
   let text = '';
-  for (const match of withoutPhonetics.matchAll(/<t\b[^>]*?(?:\/>|>([\s\S]*?)<\/t>)/g)) {
-    text += decodeXml(match[1] ?? '');
-  }
+  for (const { inner } of elements(dropPhonetics(xml), 't')) text += decodeXml(inner);
   return text;
 }
 
 /** `B7` → `1`; the letters of an A1 reference to a 0-based column. */
 function columnIndex(reference: string): number {
   let index = 0;
-  for (const char of reference.replace(/\d+$/, '').toUpperCase()) {
+  // The lookbehind tries a run of digits only at its start, not once per digit.
+  for (const char of reference.replace(/(?<!\d)\d+$/, '').toUpperCase()) {
     index = index * 26 + (char.charCodeAt(0) - 64);
   }
   return index - 1;
@@ -127,18 +218,18 @@ function columnIndex(reference: string): number {
 
 function sharedStrings(xml: string | undefined): string[] {
   if (xml === undefined) return [];
-  return [...xml.matchAll(/<si\b[^>]*?(?:\/>|>([\s\S]*?)<\/si>)/g)].map((match) => itemText(match[1] ?? ''));
+  return Array.from(elements(xml, 'si'), ({ inner }) => itemText(inner));
 }
 
 function cellValue(attrs: Record<string, string>, inner: string, shared: readonly string[]): ReadCell {
   const type = attrs['t'];
   if (type === 'inlineStr') {
-    const is = /<is\b[^>]*>([\s\S]*?)<\/is>/.exec(inner);
-    return is === null ? null : itemText(is[1]!);
+    const is = content(inner, 'is');
+    return is === undefined ? null : itemText(is);
   }
-  const v = /<v\b[^>]*>([\s\S]*?)<\/v>/.exec(inner);
-  if (v === null) return null;
-  const raw = decodeXml(v[1]!);
+  const v = content(inner, 'v');
+  if (v === undefined) return null;
+  const raw = decodeXml(v);
   switch (type) {
     case 's':
       return shared[Number(raw)] ?? null;
@@ -247,8 +338,8 @@ export function worksheetRows(
 ): ReadCell[][] {
   const rows: ReadCell[][] = [];
   let nextRow = 0;
-  for (const rowMatch of xml.matchAll(/<row\b([^>]*?)(?:\/>|>([\s\S]*?)<\/row>)/g)) {
-    const rowAttrs = attributes(rowMatch[1]!);
+  for (const row of elements(xml, 'row')) {
+    const rowAttrs = attributes(row.attrs);
     const rowIndex = rowAttrs['r'] !== undefined ? Number(rowAttrs['r']) - 1 : nextRow;
     if (!Number.isInteger(rowIndex) || rowIndex < 0 || rowIndex >= MAX_ROWS) {
       throw new WorkbookReadError('out-of-bounds', `row ${rowAttrs['r'] ?? rowIndex + 1}`);
@@ -256,12 +347,12 @@ export function worksheetRows(
     nextRow = rowIndex + 1;
     const cells: ReadCell[] = [];
     let nextColumn = 0;
-    for (const cellMatch of (rowMatch[2] ?? '').matchAll(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
-      const cellAttrs = attributes(cellMatch[1]!);
+    for (const cell of elements(row.inner, 'c')) {
+      const cellAttrs = attributes(cell.attrs);
       const column = cellAttrs['r'] !== undefined ? columnIndex(cellAttrs['r']) : nextColumn;
       if (column < 0 || column >= MAX_COLUMNS) throw new WorkbookReadError('out-of-bounds', `cell ${cellAttrs['r'] ?? column}`);
       nextColumn = column + 1;
-      const inner = cellMatch[2] ?? '';
+      const inner = cell.inner;
       const value = cellValue(cellAttrs, inner, shared);
       if (value === null) {
         // An empty cell (only a style, say) takes no room: nothing reads it.
@@ -364,16 +455,15 @@ export function readWorkbook(bytes: Uint8Array): ReadSheet[] {
     // read as one more shared string and shift every index after it.
     return content === undefined
       ? undefined
-      : strFromU8(content)
-          .replace(/<!DOCTYPE[^[>]*(\[[\s\S]*?\])?\s*>/g, '')
+      : dropDoctype(strFromU8(content))
           .replace(/<(\/?)[A-Za-z_][\w.-]*:/g, '<$1');
   };
   const book = text('xl/workbook.xml');
   if (book === undefined) throw new WorkbookReadError('not-a-workbook', 'xl/workbook.xml');
 
   const targets = new Map<string, string>();
-  for (const match of (text('xl/_rels/workbook.xml.rels') ?? '').matchAll(/<Relationship\b([^>]*?)\/?>/g)) {
-    const attrs = attributes(match[1]!);
+  for (const tag of openTags(text('xl/_rels/workbook.xml.rels') ?? '', 'Relationship')) {
+    const attrs = attributes(tag);
     if (attrs['Id'] !== undefined && attrs['Target'] !== undefined) targets.set(attrs['Id'], partPath(attrs['Target']));
   }
 
@@ -387,8 +477,8 @@ export function readWorkbook(bytes: Uint8Array): ReadSheet[] {
   const sheets: ReadSheet[] = [];
   /** One budget for the whole workbook, not per sheet. */
   const budget = { cells: 0 };
-  for (const [index, match] of [...book.matchAll(/<sheet\b([^>]*?)\/?>/g)].entries()) {
-    const attrs = attributes(match[1]!);
+  for (const [index, tag] of [...openTags(book, 'sheet')].entries()) {
+    const attrs = attributes(tag);
     const relation = Object.entries(attrs).find(([key]) => key === 'id' || key.endsWith(':id'))?.[1];
     const path = (relation !== undefined ? targets.get(relation) : undefined) ?? `xl/worksheets/sheet${index + 1}.xml`;
     const name = attrs['name'] ?? `Sheet${index + 1}`;

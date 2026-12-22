@@ -28,7 +28,8 @@
  * other process is carried through unchanged, and nothing is written on a dry run.
  */
 import { agentToolMessages, type Locale } from '../messages/index.js';
-import { callActivitiesOf, detachProcess, nextScenarioRevisions, processesOf, processIds, withoutPoolLinksTo, withProcesses, type ProcessDocument, type ProjectDocument } from '../project/index.js';
+import { mapUseKeys, processMapUses } from '../project/map-ops.js';
+import { callActivitiesOf, detachProcess, MapError, nextScenarioRevisions, processesOf, processIds, withoutPoolLinksTo, withProcesses, type ProcessDocument, type ProjectDocument } from '../project/index.js';
 import { resolveScenarioPath } from '../scenario.js';
 import { findLilaScenario, lilaWritten, openLilaProcess, writeLilaProject, type LilaProcess } from './input.js';
 import { MAP_CODES } from './lilaFile.js';
@@ -204,12 +205,24 @@ export async function deleteLilaProcess(request: DeleteLilaProcessRequest): Prom
     .filter((file) => file.startsWith(prefix) && /^(?:[^/]+\.scenario\.json|runs\/[^/]+\.result\.json)$/.test(file.slice(prefix.length)));
   if (unreadable.length > 0) throw new Error(T.manageProcessHoldsUnreadable(deleted.slug, unreadable.join(', ')));
   // RM-02 § 7.3: the map nodes that target it are refused, or with `removeReferences` detached in the same write.
-  const { document: detachedDocument, detached } = deleted.id === undefined ? { document: input.document, detached: [] } : detachProcess(input.document, deleted.id);
-  if (detached.length > 0 && request.removeReferences !== true) {
-    const code = MAP_CODES['LILA-PROCESS-IN-USE']!;
-    const uses = detached.length > 20 ? `${detached.slice(0, 20).join(', ')} (+${detached.length - 20})` : detached.join(', ');
-    throw Object.assign(new Error(`${code}: ${T.manageProcessOnMaps(deleted.slug, detached.length, uses)}`), { code, uses: detached });
+  // The refusal comes from the uses alone: a map that would pass 2 MiB once detached is still in use (#1047).
+  if (deleted.id !== undefined && request.removeReferences !== true) {
+    const keys = mapUseKeys(processMapUses(input.document, deleted.id));
+    if (keys.length > 0) {
+      const code = MAP_CODES['LILA-PROCESS-IN-USE']!;
+      const uses = keys.length > 20 ? `${keys.slice(0, 20).join(', ')} (+${keys.length - 20})` : keys.join(', ');
+      throw Object.assign(new Error(`${code}: ${T.manageProcessOnMaps(deleted.slug, keys.length, uses)}`), { code, uses: keys });
+    }
   }
+  let detachment: { document: ProjectDocument; detached: readonly string[] } = { document: input.document, detached: [] };
+  try {
+    if (deleted.id !== undefined) detachment = detachProcess(input.document, deleted.id);
+  } catch (error) {
+    // Placeholders only add a name, so the one way a detached map cannot be written is its size.
+    if (!(error instanceof MapError) || error.code !== 'LILA-MAP-INVALID') throw error;
+    throw new MapError(error.code, T.manageDetachedMapTooLarge(deleted.slug, error.details.map!), error.details);
+  }
+  const { document: detachedDocument, detached } = detachment;
   // RM-03 § 7: the role links that name it go in the same write, after every refusal above.
   const { document: cleaned, updated: updatedRoles } =
     deleted.id === undefined ? { document: detachedDocument, updated: [] } : withoutPoolLinksTo(detachedDocument, deleted.id);
