@@ -36,7 +36,7 @@ const P = T.catalogo.panel;
 const RECEPTIONIST: CatalogObject = { type: 'role', id: 'role-rec', name: 'Receptionist', revision: 1 };
 const FRONT: CatalogObject = { type: 'unit', id: 'unit-front', name: 'Front office', revision: 1 };
 const MANUAL: CatalogObject = { type: 'document', id: 'doc-manual', name: 'Welcome manual', revision: 1, url: 'https://example.org/manual', attributes: [{ name: 'Retention', value: '5 years' }] };
-const RISK: CatalogObject = { type: 'risk', id: 'risk-x', name: 'Overbooking', description: 'More guests than rooms.', revision: 3, attributes: [{ name: 'Level', value: 'High' }], likelihood: 4 };
+const RISK: CatalogObject = { type: 'kpi', id: 'risk-x', name: 'Overbooking', description: 'More guests than rooms.', revision: 3, attributes: [{ name: 'Level', value: 'High' }], likelihood: 4 };
 
 const xml = (task: string, extensions: string): string => `<?xml version="1.0" encoding="UTF-8"?>
 <bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:lila="https://lila-modeler.org/schema/bpmn/1" id="D_${task}" targetNamespace="urn:test">
@@ -182,10 +182,10 @@ describe('catalog panel (#674)', () => {
       [P.tipos.role]: [['Receptionist', P.usos(3)]],
       [P.tipos.unit]: [['Front office', P.usos(0)]],
       [P.tipos.document]: [['Welcome manual', P.usos(0)]],
-      risk: [['Overbooking', P.usos(0)]],
+      kpi: [['Overbooking', P.usos(0)]],
     });
     // A known type with no objects is still there, empty; the search field has the focus.
-    expect([...dialogo().querySelectorAll('.catalogo-lista h3')].map((h) => h.textContent)).toEqual([P.tipos.role, P.tipos.unit, P.tipos.system, P.tipos.document, P.tipos.position, P.tipos.person, P.tipos.control, P.tipos['risk-scale'], 'risk', P.sinResolver]);
+    expect([...dialogo().querySelectorAll('.catalogo-lista h3')].map((h) => h.textContent)).toEqual([P.tipos.role, P.tipos.unit, P.tipos.system, P.tipos.document, P.tipos.position, P.tipos.person, P.tipos.control, P.tipos['risk-scale'], P.tipos.risk, 'kpi', P.sinResolver]);
     expect(document.activeElement).toBe(campo(dialogo(), P.buscar));
   });
 
@@ -455,11 +455,11 @@ describe('catalog panel (#674)', () => {
     expect(estado().doc.catalog!.map((o) => o.name).sort()).toEqual(['PMS', 'Receptionist']);
   });
 
-  it('a `risk` object from a newer build is listed read-only: shown as it is, with nothing to edit', async () => {
+  it('a `kpi` object from a newer build is listed read-only: shown as it is, with nothing to edit', async () => {
     const { dialogo, estado } = montar(V3, ESCANEOS);
     await elegir(dialogo(), 'Overbooking');
     const d = detalle(dialogo());
-    expect(d.textContent).toContain(P.soloLectura('risk'));
+    expect(d.textContent).toContain(P.soloLectura('kpi'));
     expect(d.textContent).toContain('Overbooking');
     expect(d.textContent).toContain('risk-x');
     expect(d.textContent).toContain('More guests than rooms.');
@@ -468,7 +468,7 @@ describe('catalog panel (#674)', () => {
     expect(d.querySelectorAll('input, textarea, select')).toHaveLength(0);
     expect([...d.querySelectorAll('button')].filter((b) => !b.classList.contains('catalogo-uso'))).toHaveLength(0);
     // And no type to create it under.
-    expect([...campo<HTMLSelectElement>(dialogo(), P.nuevoTipo).options].map((o) => o.value)).toEqual(['role', 'unit', 'system', 'document', 'position', 'person', 'control', 'risk-scale']);
+    expect([...campo<HTMLSelectElement>(dialogo(), P.nuevoTipo).options].map((o) => o.value)).toEqual(['role', 'unit', 'system', 'document', 'position', 'person', 'control', 'risk-scale', 'risk']);
     expect(estado().doc.catalog).toContainEqual(RISK);
   });
 
@@ -551,7 +551,7 @@ describe('catalog panel (#674)', () => {
     teclear(campo(dialogo(), P.buscar), 'MANUAL');
     expect(lista(dialogo())).toEqual({ [P.tipos.document]: [['Welcome manual', P.usos(0)]] });
     teclear(campo(dialogo(), P.buscar), 'risk-');
-    expect(lista(dialogo())).toEqual({ risk: [['Overbooking', P.usos(0)]] });
+    expect(lista(dialogo())).toEqual({ kpi: [['Overbooking', P.usos(0)]] });
     teclear(campo(dialogo(), P.buscar), 'zzz');
     expect(dialogo().textContent).toContain(P.sinResultados);
   });

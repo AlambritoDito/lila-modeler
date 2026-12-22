@@ -684,6 +684,8 @@ export function TablesView({
     const objeto = doc.catalog?.find((o) => o.type === r.type && o.id === r.id);
     const destino = Object.hasOwn(REFERENCE_FIELDS, r.type) && Object.hasOwn(REFERENCE_FIELDS[r.type]!, r.key) ? REFERENCE_FIELDS[r.type]![r.key]!.type : undefined;
     const tipo = (t: string): string => (Object.hasOwn(S.tabla.tipos, t) ? S.tabla.tipos[t]! : t);
+    // A known type is read-only for a field it holds; only an unknown one is «from a newer version» (RM-03 § 12).
+    const soloLectura = (t: string, id: string): string => (isKnownCatalogType(t) ? P.soloLecturaCampo(t, id) : P.soloLectura(t));
     switch (r.reason) {
       case 'revision': return objeto === undefined ? M.noExiste : M.revision(objeto.name, base, objeto.revision);
       case 'invalid':
@@ -693,10 +695,10 @@ export function TablesView({
         return M.otro(r.message);
       case 'no-reference': return destino === undefined ? M.otro(r.message) : M.sinReferencia(tipo(destino), texto);
       case 'parent-cycle': return M.ciclo(objeto?.name ?? r.id, doc.catalog?.find((o) => o.type === 'unit' && o.id === texto)?.name ?? texto);
-      case 'read-only': return P.soloLectura(r.type);
+      case 'read-only': return soloLectura(r.type, r.id);
       case 'read-only-column':
         return r.token === 'identity' ? S.tabla.identidad : r.token === 'attachment' ? S.tabla.adjuntoEnPanel
-          : r.token === 'edit-in-panel' ? S.tabla.atributosEnPanel : r.token === 'read-only' ? P.soloLectura(r.type) : M.otro(r.message);
+          : r.token === 'edit-in-panel' ? S.tabla.atributosEnPanel : r.token === 'read-only' ? soloLectura(r.type, r.id) : M.otro(r.message);
       case 'unknown-id': return M.noExiste;
       default: return M.otro(r.message);
     }

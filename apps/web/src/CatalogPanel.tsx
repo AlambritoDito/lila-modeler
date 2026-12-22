@@ -1,7 +1,7 @@
 /**
  * The catalog panel (#674, RM-01 § 2.3, § 2.4, § 3.4, § 4): one place to list the roles, units,
- * systems, documents, positions and persons (#789, RM-03 § 4), controls and risk scales (#773) of
- * the repository, see where each is used and go there, create and rename.
+ * systems, documents, positions and persons (#789, RM-03 § 4), controls, risk scales (#773) and
+ * risks (#774) of the repository, see where each is used and go there, create and rename.
  * A modal `<dialog>` opened from the File menu and ⌘K (`App.tsx`), mounted only while open, as the
  * command palette: the browser traps the focus and closes on Esc, and closing puts the focus back
  * where it was.
@@ -149,11 +149,14 @@ export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documen
     const etiquetas: Readonly<Record<string, string>> = P.opciones[campo];
     return Object.hasOwn(etiquetas, token) ? etiquetas[token]! : token;
   };
-  /** What a row says of a control (kind, frequency) or a scale (its size); `''` for the rest. */
+  // One map for every risk row, not a scan per row.
+  const roles = new Map(objetos.filter((o) => o.type === 'role').map((o) => [o.id, o.name]));
+  /** What a row says of a control (kind, frequency), a scale (its size) or a risk (its owner); `''` for the rest. */
   const resumen = (objeto: CatalogObject): string => {
     if (objeto.type === 'control') {
       return (['kind', 'frequency'] as const).flatMap((campo) => { const v = objeto[campo]; return typeof v === 'string' ? [etiquetaDe(campo, v)] : []; }).join(' · ');
     }
+    if (objeto.type === 'risk') return typeof objeto['ownerRef'] === 'string' ? roles.get(objeto['ownerRef']) ?? '' : '';
     const { likelihoodLevels: probabilidad, impactLevels: impacto } = objeto;
     return objeto.type === 'risk-scale' && Array.isArray(probabilidad) && Array.isArray(impacto) ? `${probabilidad.length} × ${impacto.length}` : '';
   };
@@ -246,9 +249,10 @@ export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documen
     // #675: a value that cannot be an id is reviewed here: the panel is already open.
     const catalogoDetalle: CatalogoPanel = { ...catalogo, revisarAdopcion: (type, id) => { elegir(null); setAdopcion({ type, id }); } };
     /** The ids a list field stores; a read-only object may hold anything, and shows no picker. */
-    const ids = (campo: 'roleRefs' | 'positionRefs' | 'evidenceRefs'): readonly string[] => (objeto[campo] ?? []) as readonly string[];
-    const lista = (campo: 'roleRefs' | 'positionRefs' | 'evidenceRefs', tipo: KnownCatalogType): React.JSX.Element => (
-      <ListaCatalogo campo={P.campos[campo]} tipo={tipo} ids={ids(campo)} catalogo={catalogoDetalle} onCambiar={(valor) => cambiar({ [campo]: valor })} />
+    const ids = (campo: 'roleRefs' | 'positionRefs' | 'evidenceRefs' | 'controlRefs'): readonly string[] => (objeto[campo] ?? []) as readonly string[];
+    const lista = (campo: 'roleRefs' | 'positionRefs' | 'evidenceRefs' | 'controlRefs', tipo: KnownCatalogType): React.JSX.Element => (
+      // A control stored twice is one control of the risk (RM-03 § 8.2): shown once, and kept as stored until the list changes.
+      <ListaCatalogo campo={P.campos[campo]} tipo={tipo} ids={campo === 'controlRefs' ? [...new Set(ids(campo))] : ids(campo)} catalogo={catalogoDetalle} onCambiar={(valor) => cambiar({ [campo]: valor })} />
     );
     const responsables = objeto.type === 'role' ? roleHolders(objetos, objeto.id) : null;
     const quienes = responsables === null ? [] : [...responsables.positions, ...responsables.persons];
@@ -275,8 +279,8 @@ export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documen
         </select>
       </label>
     );
-    /** A read-only control (RM-03 § 2.6): what the file holds, as text. */
-    const soloTexto = (campo: 'ownerRef' | 'kind' | 'method' | 'frequency' | 'key' | 'evidenceRefs'): React.JSX.Element | null => {
+    /** A read-only control or risk (RM-03 § 2.6): what the file holds, as text. */
+    const soloTexto = (campo: 'ownerRef' | 'kind' | 'method' | 'frequency' | 'key' | 'evidenceRefs' | 'controlRefs'): React.JSX.Element | null => {
       const valor = objeto[campo];
       if (valor === undefined) return null;
       // One map for the whole list, not a scan per id.
@@ -284,8 +288,9 @@ export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documen
       const nombre = (tipo: string, id: unknown): string => (typeof id === 'string' ? nombres.get(catalogKey({ type: tipo, id })) ?? S.catalogo.noEnCatalogo(id) : JSON.stringify(id));
       const escrito = campo === 'ownerRef' ? nombre('role', valor)
         : campo === 'evidenceRefs' && Array.isArray(valor) ? valor.map((id) => nombre('document', id)).join(', ')
-          : campo === 'key' && typeof valor === 'boolean' ? (valor ? P.si : P.no)
-            : campo !== 'key' && campo !== 'evidenceRefs' && typeof valor === 'string' ? etiquetaDe(campo, valor)
+          : campo === 'controlRefs' && Array.isArray(valor) ? [...new Set(valor)].map((id) => nombre('control', id)).join(', ')
+            : campo === 'key' && typeof valor === 'boolean' ? (valor ? P.si : P.no)
+              : (campo === 'kind' || campo === 'method' || campo === 'frequency') && typeof valor === 'string' ? etiquetaDe(campo, valor)
               : JSON.stringify(valor);
       return <div className="campo"><span>{P.campos[campo]}</span><output>{escrito}</output></div>;
     };
@@ -340,6 +345,12 @@ export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documen
         </> : <>
           {(['ownerRef', 'kind', 'method', 'frequency', 'key', 'evidenceRefs'] as const).map((campo) => <Fragment key={campo}>{soloTexto(campo)}</Fragment>)}
         </>)}
+        {objeto.type === 'risk' && <>
+          {editable
+            ? <>{referencia('ownerRef', 'role')}{lista('controlRefs', 'control')}</>
+            : <>{soloTexto('ownerRef')}{soloTexto('controlRefs')}</>}
+          <p className="catalogo-nota">{P.controlesNota}</p>
+        </>}
         {objeto.type === 'risk-scale' && (
           <EditorEscala
             escala={objeto}
