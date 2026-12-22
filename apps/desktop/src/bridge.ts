@@ -331,6 +331,10 @@ export type MenuAction =
   // #826: the textual view, enabled as «Tables…».
   | 'texto'
   | 'arbolProcesos'
+  // #994: the organization chart, the process card and the repository summary, enabled as «RACI matrix…».
+  | 'organigrama'
+  | 'fichaProceso'
+  | 'resumenRepositorio'
   // #797: File → Open the map (RM-02 § 1.1), the in-window entry of #796.
   | 'abrirMapa'
   | { readonly openRecent: string }

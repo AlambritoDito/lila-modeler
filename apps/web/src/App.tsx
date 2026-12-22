@@ -2870,6 +2870,9 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
     else if (accion === 'tablas') abrirTablas();
     else if (accion === 'texto') abrirTexto();
     else if (accion === 'arbolProcesos') abrirArbol();
+    else if (accion === 'organigrama') abrirOrganigrama();
+    else if (accion === 'fichaProceso') abrirFicha();
+    else if (accion === 'resumenRepositorio') abrirResumen();
     else if (accion === 'deshacerCatalogo') void deshacerCambioCatalogo();
     // #797: File → Open the map of the native menu, the in-window entry of #796.
     else if (accion === 'abrirMapa') abrirElMapa();
@@ -2899,6 +2902,8 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
       cerrarMenuFuera.current = null;
     }
     if (!el.open) return;
+    // #994: a menu taller than the window scrolls; the room is what is left under its button.
+    if (el.classList.contains('menu-archivo')) el.style.setProperty('--arriba', `${el.getBoundingClientRect().bottom}px`);
     for (const otro of document.querySelectorAll<HTMLDetailsElement>('.barra > details[open]')) {
       if (otro !== el) otro.open = false;
     }

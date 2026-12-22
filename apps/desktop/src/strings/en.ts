@@ -50,6 +50,9 @@ export const en = {
     tablas: 'Tables…',
     texto: 'Read as text…',
     arbolProcesos: 'Process tree…',
+    organigrama: 'Organization chart…',
+    fichaProceso: 'Process card…',
+    resumenRepositorio: 'Repository summary',
     deshacerCatalogo: 'Undo last catalog change',
     /** #797: shows the repository's first map (RM-02 § 1.1); same text as the web catalog's. */
     abrirElMapa: 'Open the map',
