@@ -40,7 +40,7 @@ import { withCatalog } from './upgrade.js';
 import { catalogKey, REFERENCE_FIELDS } from './usage.js';
 
 /** Why a row is refused (RM-03 § 10, § 12): all of them `LILA-CATALOG`, except `revision` (`LILA-REVISION`). */
-export type CatalogImportReason = 'cell-type' | 'unknown-id' | 'no-reference' | 'invalid' | 'read-only' | 'revision' | 'parent-cycle';
+export type CatalogImportReason = 'cell-type' | 'unknown-id' | 'no-reference' | 'duplicate-reference' | 'invalid' | 'read-only' | 'revision' | 'parent-cycle';
 
 /** A refused row: nothing of it is applied. `row` is the spreadsheet row (the header is row 1). */
 export interface RefusedRow {
@@ -181,7 +181,7 @@ function refusalOf(row: PlannedRow, problem: CatalogProblem, message: string): R
     case 'no-reference':
       return { sheet: row.sheet, row: row.row, column: problem.field, reason: 'no-reference', message };
     case 'duplicate-reference':
-      return { sheet: row.sheet, row: row.row, column: problem.field, reason: 'invalid', message };
+      return { sheet: row.sheet, row: row.row, column: problem.field, reason: 'duplicate-reference', message };
     case 'no-object':
       return { sheet: row.sheet, row: row.row, column: 'id', reason: 'unknown-id', message };
     case 'unknown-field':

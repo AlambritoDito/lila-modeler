@@ -483,7 +483,7 @@ una persona como hoja de cálculo y lo recogen de vuelta ([`docs/es/CATALOG_SHEE
 - **`import_catalog_sheet`** lee la hoja (un `.csv` necesita `type`; con un `.xlsx`, `type` lee solo
   esa hoja) y la planifica: `rows`, cada una `create`, `update` (con los `fields` que cambia) o
   `nothing`; `refused`, cada una `{ sheet, row, column, reason, message }` (`reason`: `cell-type`,
-  `unknown-id`, `no-reference`, `invalid`, `read-only`, `revision`, `parent-cycle`; el mensaje está
+  `unknown-id`, `no-reference`, `duplicate-reference`, `invalid`, `read-only`, `revision`, `parent-cycle`; el mensaje está
   en inglés); `ignoredColumns`, `ignoredSheets`, `companionEdits` (celdas de nombre y de adjunto,
   nunca se importan) y `wouldUpgrade`. Llámala primero con `dryRun: true` y muestra ese plan. Sin
   `dryRun` las filas aceptadas se aplican como un solo cambio y el `.lila` se guarda una vez, con la

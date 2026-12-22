@@ -7,6 +7,7 @@ import { describe, expect, test } from 'vitest';
 
 import {
   adoptReference,
+  applyCatalogBatch,
   applyCatalogEdits,
   CatalogError,
   catalogColumns,
@@ -114,6 +115,14 @@ describe('writes', () => {
     expect(updateCatalogObject(document, { id: DANA, baseRevision: 1, name: 'Dana K.' }).object.revision).toBe(2);
     const positionRefs = [DAY_RECEPTIONIST, GHOST_POSITION, CASHIER];
     expect(updateCatalogObject(document, { id: DANA, baseRevision: 1, positionRefs }).object).toMatchObject({ positionRefs, revision: 2 });
+  });
+
+  test('in a batch, a repeated id is duplicate-reference and an empty list is not written', () => {
+    const row = (sheetRow: number, id: string, changes: Record<string, unknown>) =>
+      ({ sheet: 'position', row: sheetRow, type: 'position' as const, action: 'update' as const, id, baseRevision: 1, fields: Object.keys(changes), changes });
+    const result = applyCatalogBatch(document, [row(2, DAY_RECEPTIONIST, { roleRefs: [AUDITOR, AUDITOR] }), row(3, FRONT_OFFICE_MANAGER, { roleRefs: [] })]);
+    expect(result.refused.map((r) => [r.row, r.column, r.reason])).toEqual([[2, 'roleRefs', 'duplicate-reference']]);
+    expect(byId(result.document, FRONT_OFFICE_MANAGER)).not.toHaveProperty('roleRefs');
   });
 
   test('head: false and an empty list remove the field', () => {
