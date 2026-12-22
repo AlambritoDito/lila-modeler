@@ -134,7 +134,12 @@ function conflictOf(values: Parsed['values']): [string, string] | undefined {
 function fieldsOf(values: Parsed['values'], update: boolean, locale: Locale): Record<string, unknown> {
   return Object.fromEntries(
     CATALOG_FIELDS.map(({ field, kind, option }): [string, unknown] => {
-      if (kind === 'ref' || kind === 'url' || kind === 'token') return [field, update ? optional(values[option]) : text(values[option])];
+      if (kind === 'ref' || kind === 'url' || kind === 'text' || kind === 'token') return [field, update ? optional(values[option]) : text(values[option])];
+      if (kind === 'number') {
+        const raw = update ? optional(values[option]) : text(values[option]);
+        // Text that is not a number stays text, for the engine to refuse.
+        return [field, typeof raw === 'string' && raw.trim() !== '' && Number.isFinite(Number(raw)) ? Number(raw) : raw];
+      }
       if (kind === 'boolean') return [field, values[option] === true ? true : values[`no-${option}`] === true ? false : undefined];
       if (values[`clear-${option}s`] === true) return [field, null];
       if (kind === 'ids' || kind === 'labels') return [field, values[option]];

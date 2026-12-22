@@ -334,7 +334,7 @@ export function ImportarCatalogo({ documento, tipoInicial, mostrarIds, aplicar, 
             <label>
               {T.tipoCsv}{' '}
               <select required value={informe.tipo} disabled={hecho !== null} onChange={(e) => replanear({ tipo: e.target.value })}>
-                {CATALOG_TABLE_TYPES.map((type) => <option key={type} value={type}>{isPanelType(type) ? P.tipos[type] : type}</option>)}
+                {CATALOG_TABLE_TYPES.filter((type) => type !== 'kpi' || documento.catalog?.some((o) => o.type === 'kpi') === true).map((type) => <option key={type} value={type}>{isPanelType(type) ? P.tipos[type] : type}</option>)}
               </select>
             </label>
           )}

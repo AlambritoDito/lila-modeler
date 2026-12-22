@@ -127,10 +127,10 @@ JSON Schema as resources, and the guide's flow as the prompt `interview-to-proce
   nothing. Returns `{ file, formatVersion, objects }`.
 - **`get_catalog_object({ project, id, type?, locale? })`** reads one catalog object, writing
   nothing. Returns `{ file, object }`.
-- **`create_catalog_object({ project, type, name, description?, attributes?, unitRef?, parentRef?, ownerRef?, url?, roleRefs?, head?, positionRefs?, poolLinks?, controlRefs?, kind?, method?, frequency?, key?, evidenceRefs?, likelihoodLevels?, impactLevels?, bands?, dryRun?, locale? })`**
-  creates a role, unit, system, document, position, person, risk scale, risk or control. Returns `{ file, dryRun, changed, written, object,
+- **`create_catalog_object({ project, type, name, description?, attributes?, unitRef?, parentRef?, ownerRef?, url?, roleRefs?, head?, positionRefs?, poolLinks?, controlRefs?, kind?, method?, frequency?, key?, evidenceRefs?, unit?, target?, tolerance?, direction?, source?, metric?, scenario?, likelihoodLevels?, impactLevels?, bands?, dryRun?, locale? })`**
+  creates a role, unit, system, document, position, person, risk scale, risk, control or KPI. Returns `{ file, dryRun, changed, written, object,
   created, updated, deleted, processes, wouldUpgrade, note? }`.
-- **`update_catalog_object({ project, id, type?, baseRevision, name?, description?, attributes?, unitRef?, parentRef?, ownerRef?, url?, roleRefs?, head?, positionRefs?, poolLinks?, controlRefs?, kind?, method?, frequency?, key?, evidenceRefs?, likelihoodLevels?, impactLevels?, bands?, dryRun?, locale? })`**
+- **`update_catalog_object({ project, id, type?, baseRevision, name?, description?, attributes?, unitRef?, parentRef?, ownerRef?, url?, roleRefs?, head?, positionRefs?, poolLinks?, controlRefs?, kind?, method?, frequency?, key?, evidenceRefs?, unit?, target?, tolerance?, direction?, source?, metric?, scenario?, likelihoodLevels?, impactLevels?, bands?, dryRun?, locale? })`**
   renames an object or changes its fields. Returns what `create_catalog_object` returns.
 - **`assess_risk({ project, id, baseRevision, scaleRef?, inherent?, residual?, assessedOn?, dryRun?, locale? })`**
   sets or clears the assessment of a risk. Returns what `create_catalog_object` returns.
@@ -384,7 +384,7 @@ the file was saved; `summary` says what happened in one line.
 ## The catalog
 
 The catalog of a repository (`docs/REPOSITORY_CONTRACT.md`, #672) holds the roles, units, systems
-and documents its models refer to, and positions, persons, risk scales, risks and controls
+and documents its models refer to, and positions, persons, risk scales, risks, controls and KPIs
 ([`docs/CATALOG_TYPES.md`](CATALOG_TYPES.md)). Models never hold a name, only an object's id:
 `annotate_element` writes it in `responsibilities[].roleRef` or in `refs`, and it keeps writing ids
 exactly as given, without checking them against the catalog. These eight tools manage the objects:
@@ -394,7 +394,7 @@ exactly as given, without checking them against the catalog. These eight tools m
   for a role, `parentRef` for a unit, `ownerRef` and `url` for a system or a document, `unitRef`,
   `roleRefs` and `head` for a position, `positionRefs` for a person, `likelihoodLevels`,
   `impactLevels` and `bands` for a risk scale, `ownerRef`, `controlRefs` and the assessment for a
-  risk, `ownerRef`, `kind`, `method`, `frequency`, `key` and `evidenceRefs` for a control). A
+  risk, `ownerRef`, `kind`, `method`, `frequency`, `key` and `evidenceRefs` for a control, `ownerRef`, `unit`, `target`, `tolerance`, `direction`, `frequency`, `source`, `metric` and `scenario` for a KPI). A
   `person` is personal data that travels with every copy of the file. Objects of types this
   build does not know (written by a newer build) are listed too, and are read-only.
 - The catalog tools take only the members listed above: any other one is an error that names it,
@@ -1087,7 +1087,7 @@ answer with a summary unless `detail: "full"`).
 | `delete_scenario` | `lila scenario delete` | `dryRun` is `--dry-run`. |
 | `list_catalog` | `lila catalog list` | |
 | `get_catalog_object` | `lila catalog show` | |
-| `create_catalog_object` | `lila catalog create` | `unitRef`, `parentRef`, `ownerRef` are `--unit-ref`, `--parent-ref`, `--owner-ref`; `attributes` are `--attribute name=value`; `roleRefs`, `positionRefs`, `poolLinks` are a repeated `--role-ref`, `--position-ref`, `--pool-link process=pool`; `head` is `--head`/`--no-head`; `controlRefs`, `evidenceRefs` are a repeated `--control-ref`, `--evidence-ref`; `key` is `--key`/`--no-key`; `likelihoodLevels`, `impactLevels`, `bands` are a repeated `--likelihood-level`, `--impact-level`, `--band from=name`. |
+| `create_catalog_object` | `lila catalog create` | `unitRef`, `parentRef`, `ownerRef` are `--unit-ref`, `--parent-ref`, `--owner-ref`; `attributes` are `--attribute name=value`; `roleRefs`, `positionRefs`, `poolLinks` are a repeated `--role-ref`, `--position-ref`, `--pool-link process=pool`; `head` is `--head`/`--no-head`; `controlRefs`, `evidenceRefs` are a repeated `--control-ref`, `--evidence-ref`; `key` is `--key`/`--no-key`; `unit`, `target`, `tolerance`, `direction`, `source`, `metric`, `scenario` are `--unit`, `--target`, `--tolerance`, `--direction`, `--source`, `--metric`, `--scenario` (write a negative number as `--target=-1`); `likelihoodLevels`, `impactLevels`, `bands` are a repeated `--likelihood-level`, `--impact-level`, `--band from=name`. |
 | `update_catalog_object` | `lila catalog update` | `baseRevision` is `--base-revision`; `null` is `""`, and `--clear-attributes`, `--clear-role-refs`, `--clear-position-refs`, `--clear-pool-links`, `--clear-control-refs`, `--clear-evidence-refs`, `--clear-bands` for the lists. |
 | `assess_risk` | `lila catalog assess` | `scaleRef` is `--scale`; `inherent` and `residual` are `--inherent L,I` and `--residual L,I`, their `null` `--clear-inherent` and `--clear-residual`; `assessedOn` is `--assessed-on`. |
 | `get_risk_heatmap` | `lila risk heatmap` | `scale` is `--scale`, `basis` is `--basis`; `--csv` is CLI only. |

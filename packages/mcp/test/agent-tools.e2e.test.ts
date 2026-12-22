@@ -24,6 +24,7 @@ import { hotelPoolsRepository } from '../../engine/test/project/fixtures/hotel-p
 import { hotelTables } from '../../engine/test/project/fixtures/hotel-tables.js';
 import { DATA_LEAK, NO_SHOW, RECONCILIATION, riskHotelLila, SCALE_5X5, TOKENISATION } from '../../engine/test/project/fixtures/risk-hotel.js';
 import { INSIGHTS_CATALOG, insightsHotelLila } from '../../engine/test/project/fixtures/insights-hotel.js';
+import { kpiHotelLila } from '../../engine/test/project/fixtures/kpi-hotel.js';
 import { encodeLila as encodeLilaV1 } from '../../engine/test/project/fixtures/lila-v1.js';
 
 const repo = fileURLToPath(new URL('../../../', import.meta.url));
@@ -256,7 +257,7 @@ test('the catalog sheet tools (#823): export, a dry run that writes nothing, one
   const exported = await call('export_catalog_sheet', { project: 'hotel-tables.lila', format: 'xlsx', saveTo: 'cat.xlsx' });
   expect(exported.isError, exported.text).toBe(false);
   expect(JSON.parse(exported.text)).toEqual({
-    file: join(temp, 'cat.xlsx'), project: file, format: 'xlsx', types: ['role', 'unit', 'system', 'document', 'position', 'person', 'risk-scale', 'risk', 'control'],
+    file: join(temp, 'cat.xlsx'), project: file, format: 'xlsx', types: ['role', 'unit', 'system', 'document', 'position', 'person', 'risk-scale', 'risk', 'control', 'kpi'],
     report: { unknownTypes: 0, excluded: 0, lossy: [], tooLong: [] },
   });
   expect(sha(readFileSync(join(temp, 'cat.xlsx')))).toBe(sha(catalogWorkbook(document).bytes));
@@ -552,3 +553,33 @@ test('insights (#927): a section over 500 rows pages to the CLI rows; a huge ans
   expect(page.rows.length).toBeGreaterThan(0);
   expect(page.rows.length).toBeLessThan(500);
 });
+
+test('a KPI through the catalog tools (#958): every field set and cleared on `constructor`, the risk untouched', async () => {
+  const project = 'kpi.lila';
+  const file = join(temp, project);
+  writeFileSync(file, await kpiHotelLila());
+  const object = async (tool: string, args: Record<string, unknown>): Promise<Record<string, unknown>> => {
+    const result = await call(tool, { project, ...args });
+    expect(result.isError, result.text).toBe(false);
+    return (JSON.parse(result.text) as { object: Record<string, unknown> }).object;
+  };
+  const risk = await object('get_catalog_object', { id: 'constructor', type: 'risk' });
+  const fields = {
+    ownerRef: RECEPTIONIST, unit: 'h', target: -1.5, tolerance: 0, direction: 'target', frequency: 'daily', source: 'simulated',
+    metric: 'process.completed', scenario: 'as-is.scenario.json',
+  };
+  const at = { id: 'constructor', type: 'kpi' };
+  expect(await object('update_catalog_object', { ...at, baseRevision: 1, ...fields })).toMatchObject({ ...fields, revision: 2 });
+  const settled = readFileSync(file);
+  await object('update_catalog_object', { ...at, baseRevision: 2, ...fields });
+  expect(readFileSync(file)).toEqual(settled);
+  for (const bad of [{ tolerance: -1 }, { tolerance: '1' }, { metric: 'process.sigma' }, { scenario: '' }, { unit: '   ' }]) {
+    expect((await call('update_catalog_object', { project, ...at, baseRevision: 2, ...bad })).isError, JSON.stringify(bad)).toBe(true);
+  }
+  expect(readFileSync(file)).toEqual(settled);
+  const cleared = await object('update_catalog_object', { ...at, baseRevision: 2, ...Object.fromEntries(Object.keys(fields).map((f) => [f, null])) });
+  expect(Object.keys(cleared)).toEqual(['type', 'id', 'name', 'revision']);
+  expect((await call('delete_catalog_object', { project, ...at })).isError).toBe(false);
+  expect(await object('create_catalog_object', { type: 'kpi', name: 'New', target: 95, unit: '%' })).toMatchObject({ type: 'kpi', target: 95, revision: 1 });
+  expect(await object('get_catalog_object', { id: 'constructor', type: 'risk' })).toEqual(risk);
+}, 120_000);

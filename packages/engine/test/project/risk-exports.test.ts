@@ -193,7 +193,7 @@ describe('register', () => {
       { type: 'risk', id: 'risk-formula', name: '=HYPERLINK("x")', revision: 1 },
       { type: 'risk', id: 'risk-fffe', name: 'bad\uFFFEname', revision: 1 },
       { type: 'risk', id: 'risk-long', name: 'x'.repeat(32_768), revision: 1 },
-      { type: 'kpi', id: 'kpi-one', name: 'A KPI', revision: 1 },
+      { type: 'goal', id: 'goal-one', name: 'A goal', revision: 1 },
     ];
     const catalog = [...RISK_CATALOG, ...extra];
     const csv = riskHeatmapCsv(catalog, view('inherent', catalog));

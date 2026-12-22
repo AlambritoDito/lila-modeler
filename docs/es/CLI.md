@@ -493,7 +493,7 @@ y con las mismas reglas. Todos los subcomandos reciben el `.lila` como primer ar
   `{ file, formatVersion, objects }`.
 - `lila catalog show <proyecto.lila> <id>` imprime un objeto entero, con su revisión (pásala como
   `--base-revision` a `update`). `--json` imprime lo de `get_catalog_object`, `{ file, object }`.
-- `lila catalog create <proyecto.lila> --type role|unit|system|document|position|person|risk-scale|risk|control --name <nombre>` crea un
+- `lila catalog create <proyecto.lila> --type role|unit|system|document|position|person|risk-scale|risk|control|kpi --name <nombre>` crea un
   objeto con un id generado (`<tipo>-` y 12 caracteres) y revisión 1. `--description texto`,
   `--attribute nombre=valor` (repetible, en orden), `--unit-ref id` (un rol o un puesto),
   `--parent-ref id` (una unidad), `--owner-ref id` y `--url url` (un sistema o un documento),
@@ -504,7 +504,12 @@ y con las mismas reglas. Todos los subcomandos reciben el `.lila` como primer ar
   Para un riesgo (`risk`): `--owner-ref` y `--control-ref id` (repetible, en orden). Para un control:
   `--owner-ref`, `--kind preventive|detective|corrective`, `--method manual|semi-automated|automated`,
   `--frequency continuous|per-event|daily|weekly|monthly|quarterly|yearly|ad-hoc`, `--key`/`--no-key`
-  (un control clave) y `--evidence-ref id` (un documento; repetible, en orden). Para una escala de
+  (un control clave) y `--evidence-ref id` (un documento; repetible, en orden). Para un KPI (`kpi`):
+  `--owner-ref` (un rol), `--unit texto` (32 caracteres como máximo), `--target n`, `--tolerance n`
+  (0 o más), `--direction higher|lower|target`, `--frequency` (como en un control),
+  `--source manual|simulated|observed`, `--metric valor`
+  ([KPI_MEASUREMENTS.md](KPI_MEASUREMENTS.md) § 5.1) y `--scenario nombre.scenario.json`; un número
+  negativo se escribe `--target=-1`. Para una escala de
   riesgo (`risk-scale`): `--likelihood-level etiqueta` e `--impact-level etiqueta` (repetibles, de
   menor a mayor, de 2 a 10 de cada una, las dos obligatorias) y `--band desde=nombre` (repetible;
   `desde` es la puntuación mínima de la banda, probabilidad por impacto, la primera `1`, en orden
@@ -632,7 +637,7 @@ RM-03 § 10), y la tabla de elementos de los procesos — las tools MCP `export_
 `import_catalog_sheet` ([`docs/es/MCP.md`](MCP.md#el-catálogo)) sobre las mismas funciones del motor:
 
 - `lila catalog export <proyecto.lila> --out <archivo.xlsx|archivo.csv>` escribe el catálogo: un
-  libro con una hoja por tipo (`role`, `unit`, `system`, `document`, `position`, `person`, `risk-scale`, `risk`, `control`), o solo `--type t`; un `.csv`
+  libro con una hoja por tipo (`role`, `unit`, `system`, `document`, `position`, `person`, `risk-scale`, `risk`, `control`, `kpi`), o solo `--type t`; un `.csv`
   es un solo tipo, así que necesita `--type`. Imprime el archivo y el informe: `tipos desconocidos: 0`, o, cuando se dejan objetos fuera,
   `tipos sin hoja` (tipos que esta versión no conoce, no se exportan), `archivos excluidos` (archivos del
   catálogo que no se pudieron leer: cuenta archivos), cada celda que perdió caracteres que un libro

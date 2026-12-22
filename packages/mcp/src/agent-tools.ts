@@ -804,6 +804,7 @@ export function registerAgentTools(
     if (kind === 'ids' || kind === 'labels') return z.array(z.string());
     if (kind === 'bands') return z.array(z.strictObject({ from: z.number().int(), name: z.string() }));
     if (kind === 'boolean') return z.boolean();
+    if (kind === 'number') return z.number();
     if (kind === 'pool-links') return z.array(z.strictObject({ process: z.string(), pool: z.string() }));
     return z.string();
   };
@@ -823,7 +824,7 @@ export function registerAgentTools(
     {
       title: 'List catalog',
       description:
-        'The catalog objects of a .lila (roles, units, systems, documents, positions, persons, risk scales, risks, controls, and objects ' +
+        'The catalog objects of a .lila (roles, units, systems, documents, positions, persons, risk scales, risks, controls, KPIs, and objects ' +
         'of types this build only reads), by type then id, each whole: `type`, `id`, `name`, `revision`, and ' +
         'its fields. `formatVersion` says whether the file is already a version 3 repository. Read-only. ' +
         personalData,
