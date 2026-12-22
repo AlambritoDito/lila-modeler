@@ -11,6 +11,7 @@ import { strToU8, unzipSync, zipSync } from 'fflate';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { encodeLila, readLilaPreserved, type ProjectDocument } from '@lila-modeler/engine/project';
 import { readLilaFile } from '@lila-modeler/engine/project-fs';
+import { hotelWith, SATISFACTION, SATISFACTION_ENTRY, TIME, TIME_ENTRY } from '../../../packages/engine/test/project/fixtures/measurements-hotel.js';
 import {
   CopySourceError,
   copySourceMessage,
@@ -496,5 +497,51 @@ describe('a restored recovery copy finds its source again (#817, RM-04 § 11)', 
     await crashAfterEditing(src);
     await clearRecoveryFile(recovery);
     expect(await readdir(join(dir, 'userData'))).toEqual([]);
+  });
+});
+
+describe('KPI measurement files (#959, RM-05 § 2)', () => {
+  /** Loaded, hand-formatted, excluded and foreign. */
+  const RECORDS = { [TIME_ENTRY]: TIME, [SATISFACTION_ENTRY]: SATISFACTION, 'records/kpi-observation/Bad.json': '{', 'records/review/r.json': '{}' };
+  const HASHES = Object.fromEntries(Object.entries(RECORDS).map(([name, text]) => [name, sha256(strToU8(text))]));
+  const recordsOf = async (path: string): Promise<Record<string, string>> =>
+    Object.fromEntries(Object.entries(path.endsWith('.lila') ? await archiveHashes(path) : await folderHashes(path)).filter(([name]) => name.startsWith('records/')));
+  async function sourceAt(kind: string): Promise<string> {
+    const bytes = await hotelWith(RECORDS);
+    const path = join(dir, kind);
+    if (kind.endsWith('.lila')) await writeFile(path, bytes);
+    else await writeFolder(path, unzipSync(bytes));
+    return path;
+  }
+  /** What the renderer sends back: the document through the IPC's structured clone, with a rename. */
+  const overIpc = (document: ProjectDocument): ProjectDocument => ({ ...structuredClone(document), name: 'Renamed' });
+
+  it.each([['src.lila', 'copy.lila'], ['src.lila', 'copy'], ['src', 'copy'], ['src', 'copy.lila']])('%s → %s, then a save in place: every file under records/ byte for byte', async (from, to) => {
+    const src = await sourceAt(from);
+    const { document } = await readProjectKeeping(sources, src);
+    expect(document.measurements).toHaveLength(2);
+    const out = join(dir, to);
+    if (!to.endsWith('.lila')) await mkdir(out);
+    await writeProjectKeeping(sources, out, overIpc(document), { saveAs: true });
+    expect(await recordsOf(out)).toEqual(HASHES);
+    await writeProjectKeeping(sources, out, { ...overIpc(document), name: 'Again' }, {});
+    expect(await recordsOf(out)).toEqual(HASHES);
+    expect(await recordsOf(src)).toEqual(HASHES);
+  });
+
+  it.each(['src.lila', 'src'])('a restored recovery copy of %s saves in place and to a copy with the same bytes', async (from) => {
+    const src = await sourceAt(from);
+    const { document } = await readProjectKeeping(sources, src);
+    const recovery = join(dir, 'recuperacion.lila');
+    const bytes = encodeLila(overIpc(document));
+    await writeRecoveryCopy(recovery, bytes, { version: 1, project: projectHash(document.id), source: src });
+    sources = new Map();
+    expect(await restoreSource(sources, bytes, await readRecoverySource(recovery))).toMatchObject({ kind: 'registered' });
+    const restored = (await readLilaFile(recovery)).document;
+    expect(restored.measurements!.map((f) => [f.id, f.measurements.length])).toEqual(document.measurements!.map((f) => [f.id, f.measurements.length]));
+    await writeProjectKeeping(sources, src, restored, { saveAs: true });
+    expect(await recordsOf(src)).toEqual(HASHES);
+    await writeProjectKeeping(sources, join(dir, 'copy.lila'), restored, { saveAs: true });
+    expect(await recordsOf(join(dir, 'copy.lila'))).toEqual(HASHES);
   });
 });

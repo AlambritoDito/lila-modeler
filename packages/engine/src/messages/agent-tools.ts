@@ -240,6 +240,9 @@ export interface AgentToolMessages {
   catalogScaleInUse: (key: string, risks: string) => string;
   catalogScaleRange: (field: string, level: number, key: string, levels: number) => string;
   catalogReplaceScale: (key: string, replacement: string) => string;
+  /** A KPI with measurements, and one whose measurement file cannot be read (RM-05 § 10.4). */
+  catalogHasMeasurements: (key: string, count: number) => string;
+  catalogUnreadableMeasurements: (key: string, file: string) => string;
   catalogUpgradeNote: () => string;
   // `lila catalog` (#673)
   catalogListHeader: (file: string, count: number, version: number) => string;
@@ -766,6 +769,9 @@ const en: AgentToolMessages = {
   catalogScaleInUse: (key, risks) => `${key} cannot have that number of levels: these risks hold a higher value: ${risks}.`,
   catalogScaleRange: (field, level, key, levels) => `"${field}" is ${level}, above the ${levels} levels of ${key}.`,
   catalogReplaceScale: (key, replacement) => `${replacement} does not have as many likelihood and impact levels as ${key}.`,
+  catalogHasMeasurements: (key, count) => `${key} has measurements (${count}) and deleting it would lose them; nothing was deleted.`,
+  catalogUnreadableMeasurements: (key, file) =>
+    `the measurements of ${key} (${file}) could not be read and are kept as they are; fix or remove that file by hand before deleting the KPI. Nothing was deleted.`,
   catalogUpgradeNote: () =>
     'This change saves the file as repository version 3 (it adds a catalog). Lila 1.0.0-beta.15 to 1.0.0-beta.28 and older builds cannot open it; the upgrade cannot be undone.',
   catalogListHeader: (file, count, version) =>
@@ -1189,6 +1195,9 @@ const es: AgentToolMessages = {
   catalogScaleInUse: (key, risks) => `${key} no puede tener ese número de niveles: estos riesgos tienen un valor mayor: ${risks}.`,
   catalogScaleRange: (field, level, key, levels) => `"${field}" vale ${level}, más que los ${levels} niveles de ${key}.`,
   catalogReplaceScale: (key, replacement) => `${replacement} no tiene tantos niveles de probabilidad e impacto como ${key}.`,
+  catalogHasMeasurements: (key, count) => `${key} tiene mediciones (${count}) y borrarlo las perdería; no se borró nada.`,
+  catalogUnreadableMeasurements: (key, file) =>
+    `las mediciones de ${key} (${file}) no se pudieron leer y se conservan tal cual; corrige o quita ese archivo a mano antes de borrar el KPI. No se borró nada.`,
   catalogUpgradeNote: () =>
     'Este cambio guarda el archivo como repositorio versión 3 (añade un catálogo). Lila 1.0.0-beta.15 a 1.0.0-beta.28 y las versiones anteriores no pueden abrirlo; la actualización no se puede deshacer.',
   catalogListHeader: (file, count, version) =>

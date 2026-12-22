@@ -1557,6 +1557,13 @@ version 1 or 2 project: a warning never makes validation fail.
   the repository, or whose pool no scenario of that process has once `extends` is resolved, or a
   `poolLinks` value that is not a list of pairs without repeats. It comes after the object warnings,
   in catalog order and then link order. The value is kept as it is.
+- `W-MEDICION-SIN-KPI`, `W-MEDICION-DUPLICADA`, `W-MEDICION-CONFLICTO` and `W-MEDICION-AMBITO` (#959):
+  a KPI measurement file ([KPI measurements](KPI_MEASUREMENTS.md) § 9.2) of a KPI that is not in the
+  catalog, with equal or different entries for one place and date, or measuring a process or an
+  element that is not in the repository (one per file and place, `<element> (process <id>)` for an
+  element). The entry is `{ code, file, process?, element?, date?, count, message }`, last of all, by
+  file. They look at the whole repository, whichever process is validated; a model that cannot be read
+  says nothing about its elements. Every measurement is kept.
 - `W-ACTIVIDAD-SIN-RESPONSABLE`: a task (of any kind), sub-process (event sub-processes,
   transactions and ad hoc ones included) or call activity with no `lila:responsibility type="R"`
   (an uppercase `R`, as written by the app and `annotate_element`), whether or not its role
@@ -1574,6 +1581,10 @@ W-RIESGO-EVALUACION-INCOMPLETA: risk/<id>: the assessment has values and no scal
 W-ENLACE-POOL: role/<id>: the resource pool link "<pool>" names process <process>, which is not in the repository; it is kept as it is.
 W-ENLACE-POOL: role/<id>: no scenario of process <process> has a resource "<pool>"; the link is kept as it is.
 W-ENLACE-POOL: role/<id>: poolLinks is not a list of { "process", "pool" } pairs without repeats; it is kept as it is.
+W-MEDICION-SIN-KPI: <file>: no KPI <id> in the catalog; its <n> measurements are kept as they are.
+W-MEDICION-DUPLICADA: <file>: <n> equal entries for <date>; they count once.
+W-MEDICION-CONFLICTO: <file>: <n> different values for <date>; none is used until one is chosen.
+W-MEDICION-AMBITO: <file>: <n> measurements are of <place>, which is not in the repository; they are kept as they are.
 ```
 
 ```

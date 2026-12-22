@@ -16,7 +16,7 @@ import { resolveExtends, resolveScenarioPath, type ResolvedScenario } from '@lil
 import { compare } from '@lila-modeler/engine';
 import { CompareView } from './CompareView';
 import { runMetaFrom } from './compareWarnings';
-import { catalogToken, changeToken, mapsToken, defaultElement, defaultScenarios, documentToken, encodeProject, escenariosDelProyecto, MODELO_PROYECTO, newModelXml, procesoDelProyecto, projectStore, proyectoDeSuelto, readLila, readProject, repositoryToken, tokenPart, tomarAvisoRecuperacion } from './project';
+import { catalogToken, changeToken, mapsToken, measurementsToken, defaultElement, defaultScenarios, documentToken, encodeProject, escenariosDelProyecto, MODELO_PROYECTO, newModelXml, procesoDelProyecto, projectStore, proyectoDeSuelto, readLila, readProject, repositoryToken, tokenPart, tomarAvisoRecuperacion } from './project';
 import { conIds } from './procesoIds';
 import { adoptReference, applyCatalogBatch, applyCatalogEdits, CatalogError, catalogKey, createCatalogObject, createMap, deleteMap, detachProcess, formatVersionOf, mapIndex, resolveMapTarget, serializeMap, updateCatalogObject, updateMap, withMaps, withoutPoolLinksTo, isCurrentRun, lastSavedRun, newProcessId, nextScenarioRevisions, processesOf, processIds, processSlug, storedRun, withProcesses, type CatalogBatchResult, type CatalogEdit, type CatalogEditsResult, type CatalogObject, type CatalogOperationResult, type KnownCatalogType, type MapDocument, type MapNode, type ProcessDocument, type ProcessUse } from '@lila-modeler/engine/project';
 import { confirmUpgrade, type UpgradeQuestion } from './catalogUpgrade';
@@ -468,15 +468,16 @@ let ultimaSerieDeMapa = 0;
 /**
  * #794: `mapsToken` plus each map's object: a command of the map canvas stores a new object at the
  * same revision (RM-02 § 2.1: the save gives it `revision + 1`), and undoing back to the map as read
- * stores that very object again, so the document is clean again.
+ * stores that very object again, so the document is clean again. #959: the KPI measurement files too
+ * (`measurementsToken`).
  */
-function marcaDeMapas(doc: Pick<ProjectDocument, 'maps'>): string {
+function marcaDeMapas(doc: Pick<ProjectDocument, 'maps' | 'measurements'>): string {
   const serie = (m: MapDocument): number => { let n = serieDeMapas.get(m); if (n === undefined) { n = ++ultimaSerieDeMapa; serieDeMapas.set(m, n); } return n; };
-  return `${mapsToken(doc)}${(doc.maps ?? []).map(serie).join(',')}`;
+  return `${mapsToken(doc)}${(doc.maps ?? []).map(serie).join(',')}${measurementsToken(doc)}`;
 }
 
 /** #92: what a document holds beyond its processes, which the app carries as it is (`extrasDelRepositorio`). */
-type ExtrasRepositorio = Pick<ProjectDocument, 'formatVersion' | 'catalog' | 'limits' | 'maps'>;
+type ExtrasRepositorio = Pick<ProjectDocument, 'formatVersion' | 'catalog' | 'limits' | 'maps' | 'measurements'>;
 
 /** The version 3 mark, the catalog and the `limits` of `doc`, the ones it has. */
 function extrasDe(doc: ExtrasRepositorio): ExtrasRepositorio {
@@ -485,6 +486,7 @@ function extrasDe(doc: ExtrasRepositorio): ExtrasRepositorio {
     ...(doc.catalog !== undefined ? { catalog: doc.catalog } : {}),
     ...(doc.limits !== undefined ? { limits: doc.limits } : {}),
     ...(doc.maps !== undefined ? { maps: doc.maps } : {}),
+    ...(doc.measurements !== undefined ? { measurements: doc.measurements } : {}),
   };
 }
 

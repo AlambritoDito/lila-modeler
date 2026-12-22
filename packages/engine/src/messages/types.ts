@@ -100,6 +100,12 @@ export interface OuterCodeMessages {
   'W-ENLACE-POOL/recurso': (object: string, process: string, pool: string) => string;
   'W-ENLACE-POOL/formato': (object: string) => string;
 
+  /** A KPI measurement file (RM-05 § 9.2): `file` is its path; a place is a process id, and an element of it. */
+  'W-MEDICION-SIN-KPI': (file: string, kpi: string, count: number) => string;
+  'W-MEDICION-DUPLICADA': (file: string, count: number, date: string) => string;
+  'W-MEDICION-CONFLICTO': (file: string, count: number, date: string) => string;
+  'W-MEDICION-AMBITO': (file: string, count: number, process: string, element: string | undefined) => string;
+
   /* --- project/map-lint.ts (#776, RM-02 § 8.2) ----------------------- */
   /** `item` is the node's or link's id, or `#<position>` (from 1) when it has no string id. */
   'W-MAPA-ELEMENTO/nodo': (map: string, item: string) => string;
