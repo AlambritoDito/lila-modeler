@@ -496,6 +496,7 @@ export interface CliMessages {
   encodingReplaced: (file: string, readAs: string) => string;
   lilaUnreadable: (file: string, detail: string) => string;
   lilaChecksum: (entry: string) => string;
+  lilaInflated: () => string;
   /** `available` arrives already joined, or empty when the process has no scenarios. */
   lilaScenarioNotFound: (name: string, slug: string, file: string, available: string) => string;
   /** Same as `lilaScenarioNotFound`, where no file of that name was looked for. */
@@ -508,6 +509,7 @@ export interface CliMessages {
 
   /* --- app-free exports (#538): `lila export` and the MCP export tools -- */
   exportNeedsLila: (file: string) => string;
+  reportNeedsLila: (file: string) => string;
   /** `runs` arrives already joined (`id (scenario), …`), empty when the process has none. */
   exportRunUnknown: (id: string, slug: string, file: string, runs: string) => string;
   /** `scenario` is empty when no scenario was named. */

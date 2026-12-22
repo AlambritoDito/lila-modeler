@@ -46,11 +46,12 @@ export {
   DIAGRAM_OVERLAYS,
   exportDiagram,
   exportDocument,
+  exportReport,
   exportResults,
   writeExportDirectory,
   writeExportFile,
 } from './exports.js';
-export type { DiagramOverlay, DocumentExport, ExportedRun, ExportSource, ResultsExport, RunSelection, WriteExportOptions } from './exports.js';
+export type { DiagramOverlay, DocumentExport, ExportedRun, ExportSource, ReportExport, ReportRequest, ResultsExport, RunSelection, WriteExportOptions } from './exports.js';
 export { writeProjectFolderScenario } from './folder-scenario.js';
 export type { FolderScenarioWrite, ScenarioSources } from './folder-scenario.js';
 export { saveLilaRun, saveSimulationRun } from './save-run.js';

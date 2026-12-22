@@ -28,7 +28,7 @@ flujo de abajo con una entrevista ([`MCP.md`](MCP.md#recursos-y-prompt)).
 | 4. Documentarlo (opcional) | `annotate_element`, `get_raci_matrix` | `lila process annotate`, `lila process raci` |
 | 5. Llenar el escenario | `patch_scenario`, o `export_scenario_template` + `import_scenario_sheet` | `lila scenario patch`, o `lila scenario template` + `lila scenario import` |
 | 6. Simular y guardar la corrida | `run_simulation` con `saveRun: true` | `lila run … --save` |
-| 7. Entregar | `export_document`, `export_results`, `export_diagram` | `lila export doc|results|diagram` |
+| 7. Entregar | `export_document`, `export_results`, `export_diagram`, `export_manual`, `export_risk_report` | `lila export doc|results|diagram|manual|risk-report` |
 | 8. Mostrarlo | abrir el `.lila` en la app; se recarga con cada escritura posterior | `open -a "Lila Modeler" archivo.lila` (macOS) |
 | En cualquier momento: ordenar | `rename_process`, `delete_process`, `rename_scenario`, `delete_scenario` | `lila process rename\|delete`, `lila scenario rename\|delete` |
 
@@ -199,6 +199,9 @@ progreso por replicación y se puede cancelar.
 - `export_document` escribe el documento del proceso como `docx` o `html`: proceso, carriles, pasos
   con su descripción y RACI, compuertas con sus probabilidades y los resultados de la corrida
   vigente. El HTML lleva el diagrama en SVG.
+- `export_manual` escribe el manual de todo el repositorio (un capítulo por proceso, anexos del
+  catálogo) y `export_risk_report` su informe de riesgos y controles. Las personas se omiten salvo
+  con `persons: true`; el texto de los usuarios se imprime tal cual. El Word va sin diagramas; el HTML no.
 - `export_results` escribe las tablas de la corrida como `.xlsx` (o CSV), con los percentiles de espera por elemento.
 - `export_diagram` devuelve o escribe el diagrama en SVG.
 

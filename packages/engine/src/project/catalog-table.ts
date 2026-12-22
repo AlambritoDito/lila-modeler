@@ -8,6 +8,7 @@
  * they are given (a projection), so the app can export what it shows (#824); the document-level
  * writers wrap them. Pure: no `node:*`, no clock; same input, same bytes.
  */
+import { REFUSED_BY_XML } from '../format.js';
 import { toCsv } from '../csv.js';
 import { workbook, type CellValue } from '../xlsx.js';
 import { formatIdListCell } from '../bpmn/annotate-batch.js';
@@ -132,9 +133,6 @@ export interface CatalogTable extends CatalogTableInput {
 /** The limit of a spreadsheet cell. */
 export const MAX_CELL = 32_767;
 
-/** The characters `escapeXml` (`xlsx.ts`, #744) drops: keep the two in step. */
-export const DROPPED_BY_XML = /[\u0000-\u0008\u000B\u000C\u000E-\u001F￾￿\p{Cs}]/u;
-
 /** `value` as compact JSON; one nested past what can be written is a text no cell holds, so its row is reported. */
 function jsonCell(value: unknown): string {
   try {
@@ -174,7 +172,7 @@ export function inspect(input: CatalogTableInput, xlsx: boolean): { rows: (reado
     rows.push(row);
     if (!xlsx) continue;
     row.forEach((cell, at) => {
-      if (typeof cell === 'string' && DROPPED_BY_XML.test(cell)) lossy.push({ id, column: input.columns[at] ?? '' });
+      if (typeof cell === 'string' && REFUSED_BY_XML.test(cell)) lossy.push({ id, column: input.columns[at] ?? '' });
     });
   }
   return { rows, report: { lossy, tooLong } };

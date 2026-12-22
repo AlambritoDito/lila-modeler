@@ -116,19 +116,23 @@ const REF_TYPE_TO_KIND = new Map<string, RefKind>(REF_KINDS.map((k) => [moddleTy
  * `docs/BPMN_EXTENSION.md` §2 declara anotable: procesos, nodos de flujo (también dentro de
  * subprocesos), sequence flows, colaboraciones, participantes, message flows, lanes y artefactos.
  */
-function* walk(el: ModdleElement): Generator<ModdleElement> {
-  if (typeof el.id === 'string') yield el;
-  const children = [
-    ...(el.rootElements ?? []),
-    ...(el.flowElements ?? []),
-    ...(el.participants ?? []),
-    ...(el.messageFlows ?? []),
-    ...(el.artifacts ?? []),
-    ...(el.laneSets ?? []),
-    ...(el.lanes ?? []),
-    ...(el.childLaneSet === undefined ? [] : [el.childLaneSet]),
-  ];
-  for (const child of children) yield* walk(child);
+function* walk(root: ModdleElement): Generator<ModdleElement> {
+  // A stack of its own: sub-processes nest thousands of levels deep.
+  const pending = [root];
+  for (let el = pending.pop(); el !== undefined; el = pending.pop()) {
+    if (typeof el.id === 'string') yield el;
+    const children = [
+      ...(el.rootElements ?? []),
+      ...(el.flowElements ?? []),
+      ...(el.participants ?? []),
+      ...(el.messageFlows ?? []),
+      ...(el.artifacts ?? []),
+      ...(el.laneSets ?? []),
+      ...(el.lanes ?? []),
+      ...(el.childLaneSet === undefined ? [] : [el.childLaneSet]),
+    ];
+    for (let i = children.length - 1; i >= 0; i--) pending.push(children[i]!);
+  }
 }
 
 /**
@@ -183,10 +187,9 @@ export interface ProcessParties extends Readonly<Record<PartyList, ReadonlyMap<s
 export function processParties(root: ModdleElement): ReadonlyMap<ModdleElement, ProcessParties> {
   const pools = new Map<ModdleElement, ModdleElement[]>();
   const participants: ModdleElement[] = [];
-  for (const el of walk(root)) {
-    if (el.$type === 'bpmn:Process') pools.set(el, []);
-    else if (el.$type === 'bpmn:Participant') participants.push(el);
-  }
+  // From the root: `walk` passes over a process without an id.
+  for (const el of root.rootElements ?? []) if (el.$type === 'bpmn:Process') pools.set(el, []);
+  for (const el of walk(root)) if (el.$type === 'bpmn:Participant') participants.push(el);
   for (const pool of participants) if (pool.processRef !== undefined) pools.get(pool.processRef)?.push(pool);
   const result = new Map<ModdleElement, ProcessParties>();
   for (const [process, own] of pools) {
