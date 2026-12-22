@@ -1086,12 +1086,20 @@ async function writeTemp(tmp: string, content: string | Uint8Array | { readonly 
 /** Kept entries larger than this are streamed into a copy rather than read in one go. */
 const STREAM_FROM = 8n * 1024n * 1024n;
 
-/** Creates `folders` (parents first) and returns the ones that did not exist, for `removeFolders`. */
+/**
+ * Creates `folders` (parents first) and returns the ones that did not exist, for `removeFolders`.
+ * When one cannot be created, those already created are removed.
+ */
 async function makeFolders(folders: Iterable<string>): Promise<string[]> {
   const created: string[] = [];
-  for (const folder of [...folders].sort((a, b) => a.length - b.length)) {
-    if (!(await pathExists(folder))) created.push(folder);
-    await mkdir(folder, { recursive: true });
+  try {
+    for (const folder of [...folders].sort((a, b) => a.length - b.length)) {
+      if (!(await pathExists(folder))) created.push(folder);
+      await mkdir(folder, { recursive: true });
+    }
+  } catch (error) {
+    await removeFolders(created);
+    throw error;
   }
   return created;
 }
@@ -1410,6 +1418,38 @@ export async function preservedFromFolder(dir: string, kept: FolderKept, documen
   return { entries, objects, slugs: kept.slugs, ...(kept.slugs.length > 0 ? { models: kept.models } : {}) };
 }
 
+/** Bytes of the longest suffix the writer adds to a file while it commits: `.prev-<pid of up to 7 digits>-<uuid>`. */
+export const TEMP_SUFFIX_BYTES = 50;
+/** Longest segment of a path, in UTF-8 bytes; the same on every platform (RM-04 § 9.1). */
+const SEGMENT_BYTES = 255;
+/** Longest last segment of a name a copy into a folder writes: it must also fit with the writer's suffix. */
+export const MAX_SEGMENT_BYTES = SEGMENT_BYTES - TEMP_SUFFIX_BYTES;
+
+/** Why no folder can hold `name` (RM-04 § 9.1, "Names a folder cannot hold"), or `null` when it can. */
+function unholdable(name: string): string | null {
+  if (name.includes('\0')) return 'holds a NUL character (U+0000)';
+  const segments = folderEntryPath(name).split('/');
+  if (segments.some((segment) => Buffer.byteLength(segment) > SEGMENT_BYTES)) return `has a part longer than ${SEGMENT_BYTES} bytes`;
+  if (Buffer.byteLength(segments.at(-1)!) > MAX_SEGMENT_BYTES) return `has a file name longer than ${MAX_SEGMENT_BYTES} bytes`;
+  return null;
+}
+
+/**
+ * A failed copy into `dir`: the system's `ENAMETOOLONG` as `LILA-ENTRY-PATH` (RM-04 § 9.1), naming
+ * the path inside `dir` when the system gives it; anything else as it is. How long a path may be
+ * depends on the destination, so only the system can tell.
+ */
+function asPathTooLong(dir: string, error: unknown): unknown {
+  const { code, path } = (error ?? {}) as { code?: unknown; path?: unknown };
+  if (code !== 'ENAMETOOLONG') return error;
+  const inside = typeof path === 'string' ? relative(dir, path).replace(/\.(tmp|prev)-\d+-[0-9a-f-]{36}$/, '') : '';
+  const named = inside === '' || inside.startsWith('..') ? 'a path' : `the path ${JSON.stringify(inside.split(sep).join('/'))}`;
+  return new ProjectFormatError(
+    'LILA-ENTRY-PATH',
+    `the copy to a folder was not written: ${named} is too long for the destination. Choose a folder with a shorter path, or a shorter name, then save again.`,
+  );
+}
+
 /** What a copy writes besides the document, worked out before the disk is touched. */
 interface CopyPlan {
   /** Every name the copy writes, document files and kept entries, relative, in canonical order. */
@@ -1424,8 +1464,8 @@ interface CopyPlan {
 /**
  * The plan of a copy of `document` with `kept` into `dir` (RM-04 § 9.1): the names the document
  * writes in canonical order (RM-04 § 2.7, as `encodeLila` lists them), the kept entries placed by
- * `placeKeptEntries` (`LILA-ENTRY-PATH` as in an archive), the refusal of names that collide in a
- * folder (`LILA-NAME-CLASH`), and the bytes of every kept entry, read from the source: one the
+ * `placeKeptEntries` (`LILA-ENTRY-PATH` as in an archive), the refusal of names no folder can hold
+ * (`LILA-ENTRY-PATH`, `unholdable`) or that collide in one (`LILA-NAME-CLASH`), and the bytes of every kept entry, read from the source: one the
  * source no longer has refuses the copy. Nothing is written.
  */
 async function planCopy(dir: string, document: ProjectDocument, kept: KeptEntries): Promise<CopyPlan> {
@@ -1440,6 +1480,14 @@ async function planCopy(dir: string, document: ProjectDocument, kept: KeptEntrie
   const nowhere = placed.find(([target]) => folderEntryPath(target) === '');
   if (nowhere !== undefined) {
     throw new ProjectFormatError('LILA-ENTRY-PATH', `the copy to a folder was not written: the entry ${JSON.stringify(nowhere[1])} names no file in a folder.`);
+  }
+  for (const name of names) {
+    const why = unholdable(name);
+    if (why === null) continue;
+    throw new ProjectFormatError(
+      'LILA-ENTRY-PATH',
+      `the copy to a folder was not written: the entry ${JSON.stringify(name)} ${why}, so no folder can hold it. Rename or remove it in the source, then save again.`,
+    );
   }
   const clash = folderNameClash(names);
   if (clash !== null) {
@@ -1947,6 +1995,20 @@ export async function writeProjectFolder(
   document: ProjectDocument,
   options: WriteProjectOptions = {},
   fsImpl: WriteProjectFsImpl = {},
+): Promise<void> {
+  try {
+    await writeFolder(dir, document, options, fsImpl);
+  } catch (error) {
+    // Only a copy: a save in place keeps the system's error.
+    throw options.kept === undefined ? error : asPathTooLong(dir, error);
+  }
+}
+
+async function writeFolder(
+  dir: string,
+  document: ProjectDocument,
+  options: WriteProjectOptions,
+  fsImpl: WriteProjectFsImpl,
 ): Promise<void> {
   const modelFile = options.modelFile ?? MODEL_FILE;
   // A copy (RM-04 § 9.1): placed, checked for clashing names and read before the disk is touched.

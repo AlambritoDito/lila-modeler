@@ -265,6 +265,10 @@ export interface AgentToolMessages {
   measurementLimitKpi: (key: string, limit: number) => string;
   measurementLimitRepository: (limit: number) => string;
   measurementElementUnchecked: (element: string, process: string) => string;
+  // KPI measurement sheets (RM-05 § 8, #964)
+  measurementSheet: (why: 'none' | 'missing' | 'repeated', column: string) => string;
+  measurementCellType: (column: string, cause: 'formula' | 'shown' | 'number' | 'date') => string;
+  measurementDuplicateRow: (row: number) => string;
   catalogUpgradeNote: () => string;
   // `lila catalog` (#673)
   catalogListHeader: (file: string, count: number, version: number) => string;
@@ -420,7 +424,6 @@ export interface AgentToolMessages {
   kpiLilaOnly: (file: string) => string;
   kpiMeasurementsGone: (count: number, dryRun: boolean) => string;
   insightNoData: () => string;
-  insightAnswerTooLarge: () => string;
   insightOffsetNeedsSection: () => string;
 }
 
@@ -742,15 +745,14 @@ const en: AgentToolMessages = {
     'no-tolerance': 'the KPI has no tolerance',
   }),
   kpiUnreadRun: () => 'a saved run of this process could not be read, so this may not be the newest',
-  kpiUnreadProcesses: (count, names) => `${count} processes could not be read: ${names}`,
-  kpiMeasurementsHeader: (key, total, shown) => `${key}: ${total} measurements${shown < total ? `, the newest ${shown}` : ''}, newest first`,
+  kpiUnreadProcesses: (count, names) => `${count === 1 ? '1 process' : `${count} processes`} could not be read: ${names}`,
+  kpiMeasurementsHeader: (key, total, shown) => `${key}: ${total === 1 ? '1 measurement' : `${total} measurements`}${shown < total ? `, the newest ${shown}` : ''}, newest first`,
   kpiWrite: (key, c, state) =>
     `${key}: ${c.added} added, ${c.replaced} replaced, ${c.unchanged} unchanged, ${c.deleted} deleted (${{ written: 'written', 'dry-run': 'dry run, nothing written', 'no-change': 'nothing to change' }[state]})`,
   kpiBadDate: (value) => `"${value}" is not a date (YYYY-MM-DD).`,
   kpiLilaOnly: (file) => `${file} is a folder: the KPI commands open a .lila file only.`,
-  kpiMeasurementsGone: (count, dryRun) => `${count} measurements ${dryRun ? 'would be deleted with it' : 'deleted with it'}.`,
+  kpiMeasurementsGone: (count, dryRun) => `${count === 1 ? '1 measurement' : `${count} measurements`} ${dryRun ? 'would be deleted with it' : 'deleted with it'}.`,
   insightNoData: () => 'no data',
-  insightAnswerTooLarge: () => 'the answer is too large for MCP (over 9 MB). Nothing was returned; the lila CLI (`lila insights … --json`) writes it whole.',
   insightOffsetNeedsSection: () => '`offset` pages one section: pass `section` too.',
   riskProcessUnreadable: (name, slug, message) => `Process "${name}" (${slug}) cannot be read, so nothing was exported: ${message}`,
   // `lila risk` (#777)
@@ -873,6 +875,20 @@ const en: AgentToolMessages = {
   measurementLimitKpi: (key, limit) => `${key} holds at most ${limit} measurements.`,
   measurementLimitRepository: (limit) => `a repository holds at most ${limit} measurements.`,
   measurementElementUnchecked: (element, process) => `the element ${element} of process ${process} was not checked against its diagram.`,
+  measurementSheet: (why, column) =>
+    why === 'none'
+      ? 'the workbook has no visible sheet named "kpi-observation", nor a single visible sheet to read instead.'
+      : `the sheet has ${why === 'missing' ? 'no' : 'more than one'} "${column}" column.`,
+  measurementCellType: (column, cause) =>
+    `"${column}" ${
+      {
+        formula: 'holds a formula without a saved value: open the file in a spreadsheet program and save it again.',
+        shown: 'is shown as a percentage, a date or a time, so its stored number is not the one on screen; write it as a plain number or as text.',
+        number: 'must be a number, with a decimal point.',
+        date: 'must be a date cell, of March 1900 or later, or the text YYYY-MM-DD.',
+      }[cause]
+    }`,
+  measurementDuplicateRow: (row) => `it is for the same KPI, place and date as row ${row}; neither is written.`,
   catalogUnreadableMeasurements: (key, file) =>
     `the measurements of ${key} (${file}) could not be read and are kept as they are; fix or remove that file by hand before deleting the KPI. Nothing was deleted.`,
   catalogUpgradeNote: () =>
@@ -1231,15 +1247,15 @@ const es: AgentToolMessages = {
     'no-tolerance': 'el KPI no tiene tolerancia',
   }),
   kpiUnreadRun: () => 'una ejecución guardada de este proceso no se pudo leer, así que esta puede no ser la más reciente',
-  kpiUnreadProcesses: (count, names) => `${count} procesos no se pudieron leer: ${names}`,
-  kpiMeasurementsHeader: (key, total, shown) => `${key}: ${total} mediciones${shown < total ? `, las ${shown} más recientes` : ''}, de la más reciente a la más antigua`,
+  kpiUnreadProcesses: (count, names) => `${count === 1 ? '1 proceso no se pudo leer' : `${count} procesos no se pudieron leer`}: ${names}`,
+  kpiMeasurementsHeader: (key, total, shown) => `${key}: ${total === 1 ? '1 medición' : `${total} mediciones`}${shown < total ? `, las ${shown} más recientes` : ''}, de la más reciente a la más antigua`,
   kpiWrite: (key, c, state) =>
     `${key}: ${c.added} añadidas, ${c.replaced} reemplazadas, ${c.unchanged} sin cambios, ${c.deleted} borradas (${{ written: 'escrito', 'dry-run': 'simulacro, no se escribió nada', 'no-change': 'nada que cambiar' }[state]})`,
   kpiBadDate: (value) => `"${value}" no es una fecha (AAAA-MM-DD).`,
   kpiLilaOnly: (file) => `${file} es una carpeta: los comandos de KPI solo abren un archivo .lila.`,
-  kpiMeasurementsGone: (count, dryRun) => `${dryRun ? 'Se borrarían con él' : 'Se borraron con él'} ${count} mediciones.`,
+  kpiMeasurementsGone: (count, dryRun) =>
+    count === 1 ? `${dryRun ? 'Se borraría' : 'Se borró'} con él 1 medición.` : `${dryRun ? 'Se borrarían' : 'Se borraron'} con él ${count} mediciones.`,
   insightNoData: () => 'sin datos',
-  insightAnswerTooLarge: () => 'la respuesta es demasiado grande para MCP (más de 9 MB). No se devolvió nada; la CLI de lila (`lila insights … --json`) la escribe entera.',
   insightOffsetNeedsSection: () => '`offset` pagina una sección: pasa también `section`.',
   riskProcessUnreadable: (name, slug, message) => `No se puede leer el proceso "${name}" (${slug}), así que no se exportó nada: ${message}`,
   // `lila risk` (#777)
@@ -1362,6 +1378,20 @@ const es: AgentToolMessages = {
   measurementLimitKpi: (key, limit) => `${key} admite como máximo ${limit} mediciones.`,
   measurementLimitRepository: (limit) => `un repositorio admite como máximo ${limit} mediciones.`,
   measurementElementUnchecked: (element, process) => `el elemento ${element} del proceso ${process} no se comprobó contra su diagrama.`,
+  measurementSheet: (why, column) =>
+    why === 'none'
+      ? 'el libro no tiene una hoja visible llamada "kpi-observation", ni una sola hoja visible que leer en su lugar.'
+      : `la hoja ${why === 'missing' ? 'no tiene la' : 'tiene más de una'} columna "${column}".`,
+  measurementCellType: (column, cause) =>
+    `"${column}" ${
+      {
+        formula: 'tiene una fórmula sin valor guardado: abre el archivo en un programa de hojas de cálculo y guárdalo otra vez.',
+        shown: 'se muestra como porcentaje, fecha u hora, así que el número guardado no es el que se ve; escríbelo como número simple o como texto.',
+        number: 'debe ser un número, con punto decimal.',
+        date: 'debe ser una celda de fecha, de marzo de 1900 o posterior, o el texto AAAA-MM-DD.',
+      }[cause]
+    }`,
+  measurementDuplicateRow: (row) => `es del mismo KPI, lugar y fecha que la fila ${row}; no se escribe ninguna.`,
   catalogUnreadableMeasurements: (key, file) =>
     `las mediciones de ${key} (${file}) no se pudieron leer y se conservan tal cual; corrige o quita ese archivo a mano antes de borrar el KPI. No se borró nada.`,
   catalogUpgradeNote: () =>

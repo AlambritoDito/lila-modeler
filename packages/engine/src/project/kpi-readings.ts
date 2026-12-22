@@ -104,7 +104,8 @@ function checkToday(today: string): void {
 /** The files `document` could not load, among them excluded measurement files (RM-05 § 9.1). */
 const excluded = (document: ProjectDocument): ReadonlySet<string> => new Set(document.problems?.map((problem) => problem.file));
 
-const placeKey = (process?: string, element?: string): string => JSON.stringify([process ?? null, element ?? null]);
+/** @internal */
+export const placeKey = (process?: string, element?: string): string => JSON.stringify([process ?? null, element ?? null]);
 
 /** The order of RM-05 § 4.5: the whole indicator, then by process and element. */
 const comparePlaces = (a: KpiPlace, b: KpiPlace): number => compareMeasurements(a as unknown as Measurement, b as unknown as Measurement);
@@ -114,6 +115,28 @@ function placeOf({ process, element }: { readonly process?: string; readonly ele
 }
 
 const collator = new Intl.Collator('en', { sensitivity: 'base' });
+
+/** @internal By name, then id: the order KPIs are listed in. */
+export const compareKpis = (a: CatalogObject, b: CatalogObject): number => collator.compare(a.name, b.name) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+
+type ProcessRoots = ReadonlyMap<string | undefined, ReadonlySet<string>>;
+
+/** @internal The `bpmn:process` ids of each process: a link on any of them is the process itself (RM-05 § 2.3). */
+export const processRoots = (document: ProjectDocument): ProcessRoots =>
+  new Map(processesOf(document).map((p) => [p.id, new Set(processIds(p.model.xml))]));
+
+/** @internal The places `kpi` is linked from (only those of `process`, when given), by `placeKey`. */
+export function linkedPlaces(kpi: CatalogObject, index: UsageIndex, roots: ProcessRoots, process?: string): Map<string, KpiPlace> {
+  const key = catalogKey(kpi);
+  const linked = new Map<string, KpiPlace>();
+  for (const use of Object.hasOwn(index.uses, key) ? index.uses[key]! : []) {
+    if (!('element' in use) || use.relation !== 'kpiRef' || use.process === undefined) continue;
+    if (process !== undefined && use.process !== process) continue;
+    const element = roots.get(use.process)?.has(use.element) === true ? undefined : use.element;
+    linked.set(placeKey(use.process, element), placeOf({ process: use.process, ...(element === undefined ? {} : { element }) })!);
+  }
+  return linked;
+}
 
 /**
  * The readings of every KPI (one per series, or one without a value), or with `process` those of
@@ -129,10 +152,9 @@ export async function kpiReadings(
   checkToday(today);
   const kpis = (document.catalog ?? [])
     .filter((object) => object.type === 'kpi' && (options.kpi === undefined || object.id === options.kpi))
-    .sort((a, b) => collator.compare(a.name, b.name) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    .sort(compareKpis);
   const files = new Map((document.measurements ?? []).map((file) => [file.id, file.measurements]));
-  /** The `bpmn:process` ids of each process: a link on any of them is the process itself (RM-05 § 2.3). */
-  const roots = new Map(processesOf(document).map((p) => [p.id, new Set(processIds(p.model.xml))]));
+  const roots = processRoots(document);
 
   const unloaded = excluded(document);
 
@@ -140,14 +162,7 @@ export async function kpiReadings(
 
   const readings: KpiReading[] = [];
   for (const kpi of kpis) {
-    const key = catalogKey(kpi);
-    const linked = new Map<string, KpiPlace>();
-    for (const use of Object.hasOwn(index.uses, key) ? index.uses[key]! : []) {
-      if (!('element' in use) || use.relation !== 'kpiRef' || use.process === undefined) continue;
-      if (process !== undefined && use.process !== process) continue;
-      const element = roots.get(use.process)?.has(use.element) === true ? undefined : use.element;
-      linked.set(placeKey(use.process, element), placeOf({ process: use.process, ...(element === undefined ? {} : { element }) })!);
-    }
+    const linked = linkedPlaces(kpi, index, roots, process);
     /** A reading without a value, about `place`. */
     const none = (place: KpiPlace | null, reason: string): KpiReading => ({
       kpi: kpi.id,

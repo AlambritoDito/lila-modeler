@@ -41,7 +41,7 @@ const withObjects = (base: ProjectDocument, ...objects: CatalogObject[]): Projec
 describe('the Hotel tables fixture', () => {
   test('encodes to the bytes the issue measured, with no problems', () => {
     const bytes = encodeLila(hotelTables());
-    expect(sha(bytes)).toBe('97fb9402177ad48e478dbc4cf3c00dec52111f73f3299042a29206c4d6be9f60');
+    expect(sha(bytes)).toBe('8cb86bba18cf1f3b69d11c88a05efd5edd6a78dac89a8e204dfdff60f0a27b29');
     expect(bytes.length).toBe(6538);
     expect(decodeLilaArchive(bytes).document.problems ?? []).toEqual([]);
   });

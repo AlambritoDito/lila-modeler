@@ -46,7 +46,7 @@
 import { own } from './core/own.js';
 import { strFromU8, strToU8, zipSync } from 'fflate';
 
-import type { Annotations, CatalogReference, RefKind, Refs } from './bpmn/annotate.js';
+import type { Annotations, CatalogReference, ElementLabel, RefKind, Refs } from './bpmn/annotate.js';
 import { categoryOf, effectiveAttributes, type ElementCategory } from './bpmn/attributes.js';
 import type { SubprocessInfo } from './bpmn/parse.js';
 import type { ProcessIR } from './core/ir.js';
@@ -75,7 +75,13 @@ export type DocBlock = (
     }
   | { readonly kind: 'paragraph'; readonly text: string; readonly label?: string }
   /** The diagram, or with `chart` the chart at that index of `ProcessDocument.charts`. */
-  | { readonly kind: 'image'; readonly alt: string; readonly chart?: number }
+  | {
+      readonly kind: 'image';
+      readonly alt: string;
+      readonly chart?: number;
+      /** Twips of the page's text height the picture leaves free, for what sits above it (`pictureScale`). */
+      readonly room?: number;
+    }
   | {
       readonly kind: 'table';
       readonly headers: readonly string[];
@@ -88,17 +94,31 @@ export type DocBlock = (
       readonly widths?: readonly number[];
       /** An `anchor` per row, by row index; `undefined` for a row nothing links to. */
       readonly rowAnchors?: readonly (string | undefined)[];
-      /** `links[row][column]`: the `anchor` that cell links to. One that no block has is plain text. */
-      readonly links?: readonly (readonly (string | undefined)[] | undefined)[];
+      /**
+       * `links[row][column]`: the `anchor` that cell links to, or several texts, each with its own,
+       * written joined by `, ` in place of the cell's. An anchor no block has is plain text.
+       */
+      readonly links?: readonly (readonly (string | readonly CellLink[] | undefined)[] | undefined)[];
     }
-  /** The level 1 headings of the whole document, each a link to it. */
-  | { readonly kind: 'contents' }
+  /** The level 1 headings of the whole document, each a link to it. With `title`, on a new page under it. */
+  | { readonly kind: 'contents'; readonly title?: string }
 ) & {
   /** Consecutive blocks with this mark are printed on landscape pages of their own. */
   readonly landscape?: boolean;
 };
 
+/** One of the links of a cell that holds several. */
+export interface CellLink {
+  readonly text: string;
+  readonly anchor?: string | undefined;
+}
+
 export interface ProcessDocument {
+  /**
+   * HTML only: printed with the page and picture sizes of the Word file, so that a picture is at
+   * the same scale in both.
+   */
+  readonly paged?: boolean;
   readonly locale: Locale;
   readonly title: string;
   /** The diagram; only present when the bytes are a PNG (its size is read from the header). */
@@ -118,6 +138,8 @@ export interface DocumentChartImage {
   readonly png?: Uint8Array;
   /** A standalone `<svg>` element, e.g. from `chartsSvg` (#636). */
   readonly svg?: string;
+  /** Its size at 100 %, in pixels, when the PNG is not at 1×; without it, the PNG's own. */
+  readonly size?: readonly [number, number];
 }
 
 /**
@@ -210,6 +232,7 @@ export function indexCatalog(catalog: readonly CatalogObject[]): ReadonlyMap<str
  * `kind` is a BPMN reference kind or, for a catalog field (`unitRef`, `roleRefs`…), the type itself.
  * With `withoutPersons` (#984) an id no object of that type has, but a `person` object has or that
  * starts with `person-`, is not printed. The report builders write every catalog reference here.
+ * With `explicit` (#985) no id is ever bare: what is not in the catalog always says so.
  */
 export function catalogName(
   catalog: ReadonlyMap<string, TypeIndex>,
@@ -217,6 +240,7 @@ export function catalogName(
   id: string,
   locale: Locale,
   withoutPersons = false,
+  explicit = false,
 ): string {
   // `expectedTypeOf` has nothing for a type name, which is then the type.
   const type = expectedTypeOf(kind as CatalogReference['kind']) ?? kind;
@@ -225,7 +249,7 @@ export function catalogName(
   if (found === undefined && withoutPersons && (id.startsWith('person-') || catalog.get('person')?.objects.has(id) === true)) {
     return messages(locale).cli.docPersonOmitted();
   }
-  if (ofType === undefined && isSilentWhenAbsent(type)) return id;
+  if (ofType === undefined && !explicit && isSilentWhenAbsent(type)) return id;
   if (found === undefined) return messages(locale).cli.docNotInCatalog(id);
   return ofType!.names.get(found.name)! > 1 ? `${found.name} (${id})` : found.name;
 }
@@ -253,6 +277,7 @@ function riskSection(
   scopes: readonly RiskScope[],
   locale: Locale,
   withoutPersons: boolean,
+  chapter: boolean,
 ): DocBlock[] {
   const risks = index.get('risk')?.objects;
   const controls = index.get('control')?.objects;
@@ -327,7 +352,9 @@ function riskSection(
   let omitted = 0;
   const headings = new Map<string, number>();
   for (const { heading } of scopes) headings.set(heading, (headings.get(heading) ?? 0) + 1);
+  const seen = new Map<string, number>();
   for (const { id, heading, refs } of scopes) {
+    seen.set(heading, (seen.get(heading) ?? 0) + 1);
     const tables: DocBlock[] = [];
     const table = (headers: readonly string[], ids: readonly string[], rowOf: (id: string) => readonly string[]): void => {
       const rows: (readonly string[])[] = [];
@@ -346,8 +373,10 @@ function riskSection(
     table([C.docRisk(), C.docRiskOwner(), C.docRiskInherent(), C.docRiskResidual(), C.docRiskControls()], sorted(refs.riskRef ?? [], risks), riskRow);
     table([C.docRiskControl(), C.docRiskOwner(), C.docRiskKind(), C.docRiskFrequencyHeader(), C.docRiskKey()], sorted(refs.controlRef ?? [], controls), controlRow);
     if (tables.length === 0) continue;
-    // Elements that share a name, or are named like the process's heading, get their id.
-    blocks.push({ kind: 'heading', level: 2, text: id !== undefined && headings.get(heading)! > 1 ? `${heading} (${id})` : heading });
+    // Elements that share a name, or are named like the process's heading, get their id; in a
+    // chapter of the manual (#985), their number.
+    const mark = chapter ? seen.get(heading)! : id;
+    blocks.push({ kind: 'heading', level: 2, text: id !== undefined && headings.get(heading)! > 1 ? `${heading} (${mark})` : heading });
     for (const block of tables) blocks.push(block);
   }
   if (omitted > 0) blocks.push({ kind: 'paragraph', text: C.docRiskTruncated(omitted) });
@@ -499,30 +528,51 @@ export type SectionVisitor = (row: Omit<RaciRow, 'cells'>, details: SectionDetai
 /**
  * The document model, with `visit` called for every element section (#99, #821). With `chapter`
  * (#984), the process as a chapter of a longer document: no title, date or generated-by lines,
- * and every heading one level down.
+ * and every heading one level down. A chapter reads for a person (#985): `chapter` is
+ * `readElementLabels` of the model, and every element is written through `called`, every
+ * catalog reference through `named` and every attribute through `attributeLines`, which never
+ * give an id, except one that is not in the catalog (which says so) or that tells two catalog
+ * objects of the same name apart.
  */
 export function build(
   input: ProcessDocumentInput,
   visit?: SectionVisitor,
-  { chapter = false }: { readonly chapter?: boolean } = {},
+  { chapter }: { readonly chapter?: ReadonlyMap<string, ElementLabel> | undefined } = {},
 ): ProcessDocument {
   const { ir, annotations, locale = 'en' } = input;
   const M = messages(locale);
   const C = M.cli;
   const original = (id: string): string => own(ir.source.originalIds, id) ?? id;
+  /**
+   * What an element is called in a chapter (#985): its name, or its type in words; a flow, by its
+   * two ends as well. `inText`, where it is mentioned and not headed: «an unnamed element (Task)».
+   */
+  const called = (id: string, inText = false): string => {
+    const element = chapter?.get(id);
+    const one = (at: ElementLabel | undefined, mention: boolean): string => {
+      if (at !== undefined && at.name.trim() !== '') return at.name;
+      const words = C.manualElementType(at?.type.slice(at.type.indexOf(':') + 1) ?? '');
+      return mention ? C.manualUnnamed(words) : words;
+    };
+    if (element?.from === undefined || element.to === undefined) return one(element, inText);
+    const ends = `${one(chapter!.get(element.from), true)} → ${one(chapter!.get(element.to), true)}`;
+    return element.name.trim() === '' ? ends : `${element.name} (${ends})`;
+  };
   const notesOf = (id: string): Annotations => own(annotations, original(id)) ?? {};
   const png = pngSize(input.png) === null ? undefined : input.png;
-  const catalog = input.catalog === undefined ? undefined : indexCatalog(input.catalog);
+  // In a chapter every reference is held against a catalog, an empty one if the project has none.
+  const objects = input.catalog ?? (chapter === undefined ? undefined : []);
+  const catalog = objects === undefined ? undefined : indexCatalog(objects);
   const withoutPersons = input.withoutPersons === true;
   const named = (kind: CatalogReference['kind'], id: string): string => {
-    if (catalog !== undefined) return catalogName(catalog, kind, id, locale, withoutPersons);
+    if (catalog !== undefined) return catalogName(catalog, kind, id, locale, withoutPersons, chapter !== undefined);
     return withoutPersons && id.startsWith('person-') ? C.docPersonOmitted() : id;
   };
 
-  const blocks: DocBlock[] = chapter ? [] : [{ kind: 'title', text: input.title }];
+  const blocks: DocBlock[] = chapter !== undefined ? [] : [{ kind: 'title', text: input.title }];
   const process = notesOf(ir.id);
   if (process.versionTag) blocks.push({ kind: 'paragraph', text: C.docVersion(process.versionTag) });
-  if (!chapter) {
+  if (chapter === undefined) {
     blocks.push({ kind: 'paragraph', text: C.docDate(input.date) });
     blocks.push({ kind: 'paragraph', text: C.docGeneratedBy(ENGINE_VERSION) });
   }
@@ -535,22 +585,27 @@ export function build(
   const sectioned = new Set([...Object.keys(ir.nodes), ...Object.keys(input.subprocesses ?? {})].map(original));
   for (const [id, texts] of Object.entries(textNotes)) {
     if (sectioned.has(id)) continue;
-    for (const text of texts) blocks.push({ kind: 'paragraph', label: C.docNote(), text: id === '' ? text : `${text} (${id})` });
+    // In a chapter, one on the process itself needs no place: it is in its description.
+    const place = chapter === undefined ? id : id === original(ir.id) ? '' : id && called(id, true);
+    for (const text of texts) blocks.push({ kind: 'paragraph', label: C.docNote(), text: place === '' ? text : `${text} (${place})` });
   }
 
   // Extended attributes (#509): one labelled line per filled-in attribute, under the element.
   const definitions = Object.values(annotations).flatMap((a) => a.attributeDefinitions ?? []);
   const attributesOf = (id: string, category: ElementCategory | undefined) =>
     effectiveAttributes(definitions, category, own(annotations, id)?.attributes ?? []);
+  // An attribute without a name, or whose definition is gone, comes under its id.
+  const attributeNames = new Set(definitions.map((d) => d.name).filter((name) => name.trim() !== ''));
   const attributeLines = (id: string, category: ElementCategory | undefined): void => {
     for (const { name, value } of attributesOf(id, category)) {
-      blocks.push({ kind: 'paragraph', label: name === '' ? C.docAttributeNoRef() : name, text: value });
+      const label = chapter !== undefined && !attributeNames.has(name) ? C.manualUnnamedAttribute() : name;
+      blocks.push({ kind: 'paragraph', label: label === '' ? C.docAttributeNoRef() : label, text: value });
     }
   };
   attributeLines(original(ir.id), 'process');
   // The pool's lines under its own heading (#516), or they read as the process's.
   if (input.pool !== undefined && attributesOf(input.pool, 'lane').length > 0) {
-    blocks.push({ kind: 'heading', level: 2, text: input.poolName || input.pool });
+    blocks.push({ kind: 'heading', level: 2, text: chapter === undefined ? input.poolName || input.pool : called(input.pool) });
     attributeLines(input.pool, 'lane');
   }
 
@@ -582,15 +637,25 @@ export function build(
     return chain;
   };
   // A nested lane reads `Parent / Child`; a heading two lanes still share gets the lane's id.
-  const path = (key: string): string => ancestry(key).map((k) => names.get(k) ?? k).join(' / ');
+  const path = (key: string): string => ancestry(key).map((k) => (chapter === undefined ? names.get(k) ?? k : called(k))).join(' / ');
   const laneKeys = new Set(Object.keys(ir.nodes).flatMap((id) => {
     const key = laneKeyOf(id);
     return key === undefined ? [] : ancestry(key);
   }));
   const pathCount = new Map<string, number>();
-  for (const key of laneKeys) pathCount.set(path(key), (pathCount.get(path(key)) ?? 0) + 1);
-  const laneTitle = (key: string): string =>
-    nodeLanes === undefined ? key : (pathCount.get(path(key))! > 1 ? `${path(key)} (${key})` : path(key));
+  /** The place of a lane among those that share its path. */
+  const laneNumber = new Map<string, number>();
+  for (const key of laneKeys) {
+    const at = path(key);
+    pathCount.set(at, (pathCount.get(at) ?? 0) + 1);
+    laneNumber.set(key, pathCount.get(at)!);
+  }
+  const laneTitle = (key: string): string => {
+    if (nodeLanes === undefined) return key;
+    if (pathCount.get(path(key))! === 1) return path(key);
+    // A chapter numbers lanes that share a name; the process document gives their ids.
+    return `${path(key)} (${chapter === undefined ? key : laneNumber.get(key)!})`;
+  };
   const laneTitleOf = (key: string | undefined): string | undefined => (key === undefined ? undefined : laneTitle(key));
 
   const line = (label: string, text: string | undefined): void => {
@@ -605,29 +670,52 @@ export function build(
     controlRef: [...(process.refs?.controlRef ?? []), ...(pool?.controlRef ?? [])],
   };
   const riskScopes: RiskScope[] = [{ heading: C.docRiskProcess(), refs: processRefs }];
+  /** Elements of a chapter with no name and nothing to say: counted, not listed. */
+  let unlisted = 0;
   const scoped = new Set([original(ir.id), input.pool]);
   const section = (id: string, heading: string, type: string, lane: string | undefined, sub: string | undefined): void => {
     const notes = notesOf(id);
     scoped.add(original(id));
-    if (notes.refs !== undefined) riskScopes.push({ id: original(id), heading: heading || original(id), refs: notes.refs });
-    blocks.push({ kind: 'heading', level: 2, text: heading || original(id) });
-    line(C.docType(), type);
-    line(C.docId(), original(id));
-    line(C.docLane(), laneTitleOf(lane));
-    line(C.docSubprocess(), sub === undefined ? undefined : subName(sub));
     const node = own(ir.nodes, id);
     const host = node?.attachedTo;
+    const title = chapter === undefined ? heading || original(id) : called(id);
+    const unnamed = chapter !== undefined && (chapter.get(id)?.name ?? '').trim() === '';
+    if (notes.refs !== undefined) riskScopes.push({ id: original(id), heading: title, refs: notes.refs });
+    const start = blocks.length;
+    blocks.push({ kind: 'heading', level: 2, text: title });
+    if (chapter === undefined) {
+      line(C.docType(), type);
+      line(C.docId(), original(id));
+      line(C.docLane(), laneTitleOf(lane));
+      line(C.docSubprocess(), sub === undefined ? undefined : subName(sub));
+    } else {
+      // No id, and no lane: the sections are already under their lane's heading.
+      const bpmn = chapter.get(id)?.type ?? '';
+      if (!unnamed) line(C.docType(), C.manualElementType(bpmn.slice(bpmn.indexOf(':') + 1)));
+      line(C.docSubprocess(), sub === undefined ? undefined : called(sub, true));
+    }
+    const said = blocks.length;
     // ADR-033 § 6: the host can be a flattened sub-process, which is no node.
-    if (host !== undefined) line(C.docAttachedTo(), own(ir.nodes, host) === undefined ? subName(host) : own(ir.nodes, host)!.name || original(host));
+    const hostName = host === undefined
+      ? undefined
+      : chapter !== undefined
+        ? called(host, true)
+        : (own(ir.nodes, host) === undefined ? own(subs, host)?.name : own(ir.nodes, host)!.name) || original(host);
+    line(C.docAttachedTo(), hostName);
     line(C.docDocumentation(), notes.documentation);
     for (const text of own(textNotes, original(id)) ?? []) line(C.docNote(), text);
     line(C.docResponsibilities(), notes.responsibilities?.map((r) => `${r.type}: ${named('responsibility', r.roleRef)}`).join(', '));
-    for (const [kind, refs] of Object.entries(notes.refs ?? {})) line(`lila:${kind}`, refs.map((ref) => named(kind as RefKind, ref)).join(', '));
+    for (const [kind, refs] of Object.entries(notes.refs ?? {})) {
+      line(chapter !== undefined ? C.manualRefKind(kind as RefKind) : `lila:${kind}`, refs.map((ref) => named(kind as RefKind, ref)).join(', '));
+    }
     const bpmnType = own(input.types, id);
     const fallback = node === undefined ? 'subProcess' : NODE_CATEGORY[node.type];
     attributeLines(original(id), bpmnType === undefined ? fallback : categoryOf(bpmnType));
+    if (unnamed && blocks.length === said) {
+      blocks.length = start;
+      unlisted += 1;
+    }
     const local = bpmnType?.slice(bpmnType.indexOf(':') + 1);
-    const hostName = host === undefined ? undefined : own(ir.nodes, host) === undefined ? subName(host) : own(ir.nodes, host)!.name || original(host);
     visit?.({
       id: original(id),
       name: heading || original(id),
@@ -676,19 +764,31 @@ export function build(
     }
     for (const [child, childIds] of lanes) if (child !== null && lane !== null && own(parents, child) === lane) emit(child, childIds);
   };
+  const firstElement = blocks.length;
   if (!withLanes) emit(null, order);
   else for (const [lane, ids] of lanes) if (lane === null || own(parents, lane) === undefined || !lanes.has(own(parents, lane)!)) emit(lane, ids);
+  if (chapter !== undefined) {
+    // A chapter has no heading with nothing under it (#985), and says how many elements it left out.
+    const isGroup = (block: DocBlock | undefined): boolean => block === undefined || (block.kind === 'heading' && block.level === 1);
+    const kept = blocks.splice(firstElement).filter((block, at, all) => !(block.kind === 'heading' && block.level === 1 && isGroup(all[at + 1])));
+    for (const block of kept) blocks.push(block);
+    if (unlisted > 0) {
+      if (!kept.some((block) => block.kind === 'heading' && block.level === 1)) blocks.push({ kind: 'heading', level: 1, text: C.docElements() });
+      blocks.push({ kind: 'paragraph', text: C.manualUnlisted(unlisted) });
+    }
+  }
   // A visitor (`raciMatrix`, `elementTable`) reads the sections, not the blocks.
   if (catalog !== undefined && visit === undefined) {
     // Then every other element of the file with references (a lane, a flow, a data store, an empty
     // sub-process, another pool…), which has no section: by its name where the input has it.
     for (const [id, { refs }] of Object.entries(annotations)) {
       if (refs === undefined || scoped.has(id)) continue;
-      const lane = own(input.lanes, id);
-      const sub = own(subs, id)?.name;
-      riskScopes.push({ id, heading: lane || sub || id, refs });
+      const heading = chapter === undefined
+        ? own(input.lanes, id) || own(subs, id)?.name || id
+        : laneKeys.has(id) ? laneTitle(id) : called(id);
+      riskScopes.push({ id, heading, refs });
     }
-    for (const block of riskSection(input.catalog!, catalog, riskScopes, locale, withoutPersons)) blocks.push(block);
+    for (const block of riskSection(objects!, catalog, riskScopes, locale, withoutPersons, chapter !== undefined)) blocks.push(block);
   }
 
   const { scenario, result } = input;
@@ -715,7 +815,7 @@ export function build(
   return {
     locale,
     title: input.title,
-    blocks: chapter
+    blocks: chapter !== undefined
       ? blocks.map((block) => (block.kind === 'heading' ? { ...block, level: Math.min(3, block.level + 1) as 2 | 3 } : block))
       : blocks,
     ...(png === undefined ? {} : { png }),
@@ -789,9 +889,7 @@ const PKG_REL_NS = 'http://schemas.openxmlformats.org/package/2006/relationships
 /** A4 in twips, 1-inch margins: the text is 9026 twips wide and 13958 tall. */
 const PAGE = { width: 11906, height: 16838, margin: 1440 } as const;
 const TEXT_WIDTH_TWIPS = PAGE.width - 2 * PAGE.margin;
-/** 635 EMU per twip: 5 731 510 × 8 863 330 EMU of text area. */
-const TEXT_WIDTH_EMU = TEXT_WIDTH_TWIPS * 635;
-const TEXT_HEIGHT_EMU = (PAGE.height - 2 * PAGE.margin) * 635;
+/** 635 EMU per twip: the text area is 5 731 510 × 8 863 330 EMU. */
 /** 9525 EMU per pixel at 96 dpi. */
 const EMU_PER_PX = 9525;
 
@@ -800,6 +898,23 @@ const BRAND = '7028F0';
 const LANDSCAPE_TEXT_WIDTH_TWIPS = PAGE.height - 2 * PAGE.margin;
 /** In a report, what a picture leaves free on its page so that its heading fits above it. */
 const HEADING_RESERVE_TWIPS = 1440;
+
+/**
+ * The scale Word shows a picture of `[width, height]` pixels at (1 is 100 %): as large as the page
+ * takes, never larger than it is. `room` is the text height left free above it, in twips.
+ */
+export function pictureScale([width, height]: readonly [number, number], landscape: boolean, room = 0): number {
+  const [maxWidth, maxHeight] = pictureBox(landscape, room);
+  return Math.min(1, maxWidth / (width * EMU_PER_PX), maxHeight / (height * EMU_PER_PX));
+}
+
+/** `[width, height]` in EMU of the box a picture has on its page. */
+function pictureBox(landscape: boolean, room: number): readonly [number, number] {
+  return [
+    (landscape ? LANDSCAPE_TEXT_WIDTH_TWIPS : TEXT_WIDTH_TWIPS) * 635,
+    ((landscape ? TEXT_WIDTH_TWIPS : PAGE.height - 2 * PAGE.margin) - room) * 635,
+  ];
+}
 
 /** Whether the document uses anything #984 added. One that does not is written as before it. */
 function isReport(doc: ProcessDocument): boolean {
@@ -871,17 +986,16 @@ const chartRid = (index: number): string => `rId${index + 3}`;
 function imageXml(
   alt: string,
   [width, height]: readonly [number, number],
-  { id, rid, file }: { readonly id: number; readonly rid: string; readonly file: string } = { id: 1, rid: 'rId2', file: 'diagram.png' },
-  [maxWidth, maxHeight]: readonly [number, number] = [TEXT_WIDTH_EMU, TEXT_HEIGHT_EMU],
+  { id, name, rid, file }: { readonly id: number; readonly name: string; readonly rid: string; readonly file: string },
+  scale: number,
   after = '',
 ): string {
-  const scale = Math.min(1, maxWidth / (width * EMU_PER_PX), maxHeight / (height * EMU_PER_PX));
   const cx = Math.round(width * EMU_PER_PX * scale);
   const cy = Math.round(height * EMU_PER_PX * scale);
   return paragraph(
     '<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0">' +
       `<wp:extent cx="${cx}" cy="${cy}"/>` +
-      `<wp:docPr id="${id}" name="${id === 1 ? 'Diagram' : `Chart ${id - 1}`}" descr="${escapeXml(alt)}"/>` +
+      `<wp:docPr id="${id}" name="${name}" descr="${escapeXml(alt)}"/>` +
       '<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic>' +
       `<pic:nvPicPr><pic:cNvPr id="${id}" name="${file}"/><pic:cNvPicPr/></pic:nvPicPr>` +
       `<pic:blipFill><a:blip r:embed="${rid}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>` +
@@ -910,19 +1024,23 @@ function tableXml(
   const grid = Array.from({ length: columns }, (_, index) =>
     Math.floor(total === undefined ? textWidth / columns : (textWidth * block.widths![index]!) / total));
   let width = grid[0]!;
-  const cell = (text: string, bold: boolean, link?: number, mark?: number): string => {
-    let content = text === '' ? '' : run(text, bold);
-    if (link !== undefined && content !== '') {
-      const linked = content.replace('<w:r>', '<w:r><w:rPr><w:color w:val="0563C1"/><w:u w:val="single"/></w:rPr>');
-      content = `<w:hyperlink w:anchor="_Toc${link}" w:history="1">${linked}</w:hyperlink>`;
-    }
+  const part = (text: string, bold: boolean, link: number | undefined): string => {
+    const content = text === '' ? '' : run(text, bold);
+    if (link === undefined || content === '') return content;
+    const linked = content.replace('<w:r>', '<w:r><w:rPr><w:color w:val="0563C1"/><w:u w:val="single"/></w:rPr>');
+    return `<w:hyperlink w:anchor="_Toc${link}" w:history="1">${linked}</w:hyperlink>`;
+  };
+  const cell = (text: string, bold: boolean, link?: string | readonly CellLink[], mark?: number): string => {
+    const content = typeof link === 'object'
+      ? link.map((one) => part(one.text, bold, target(one.anchor))).join(run(', ', bold))
+      : part(text, bold, target(link));
     return `<w:tc><w:tcPr><w:tcW w:w="${width}" w:type="dxa"/></w:tcPr>${paragraph(bookmarked(mark, content))}</w:tc>`;
   };
   const row = (cells: readonly string[], header: boolean, at = -1): string => {
     const properties = `${report ? '<w:cantSplit/>' : ''}${header ? '<w:tblHeader/>' : ''}`;
     const written = Array.from({ length: columns }, (_, index) => {
       width = grid[index]!;
-      return cell(cells[index] ?? '', header, target(block.links?.[at]?.[index]), index === 0 ? marks?.[at] : undefined);
+      return cell(cells[index] ?? '', header, block.links?.[at]?.[index], index === 0 ? marks?.[at] : undefined);
     });
     return `<w:tr>${properties === '' ? '' : `<w:trPr>${properties}</w:trPr>`}${written.join('')}</w:tr>`;
   };
@@ -952,8 +1070,14 @@ function documentXml(doc: ProcessDocument): string {
   const size = pngSize(doc.png);
   const report = isReport(doc);
   const marks = bookmarks(doc);
-  const picture = (block: Extract<DocBlock, { kind: 'image' }>) =>
-    block.chart === undefined ? size : pngSize(doc.charts?.[block.chart]?.png);
+  const picture = (block: Extract<DocBlock, { kind: 'image' }>) => {
+    const chart = block.chart === undefined ? undefined : doc.charts?.[block.chart];
+    const own = block.chart === undefined ? size : pngSize(chart?.png);
+    return own === null ? null : (chart?.size ?? own);
+  };
+  // `wp:docPr` ids are unique in the file: a picture used again takes one above all the others.
+  const used = new Set<number>();
+  let free = (doc.charts?.length ?? 0) + 2;
   // What Word writes at all: a section must end on a block that is there.
   const drawn = doc.blocks
     .map((block, index) => ({ block, index }))
@@ -977,10 +1101,13 @@ function documentXml(doc: ProcessDocument): string {
             `${breaks ? '<w:pageBreakBefore/>' : ''}${sectPr}`,
           );
         }
-        case 'paragraph':
-          return paragraph(`${block.label === undefined ? '' : run(`${block.label}: `, true)}${run(block.text)}`, undefined, sectPr);
+        case 'paragraph': {
+          // In the manual the labelled lines of an element sit together (#985).
+          const close = doc.paged === true && block.label !== undefined ? '<w:spacing w:after="0" w:line="240" w:lineRule="auto"/>' : '';
+          return paragraph(`${block.label === undefined ? '' : run(`${block.label}: `, true)}${run(block.text)}`, undefined, `${close}${sectPr}`);
+        }
         case 'contents':
-          return marks.entries
+          return (block.title === undefined ? '' : paragraph(run(block.title, true), undefined, '<w:pageBreakBefore/>')) + marks.entries
             .map(({ mark, text }, entry) => {
               const begin =
                 entry === 0
@@ -998,15 +1125,17 @@ function documentXml(doc: ProcessDocument): string {
             .join('');
         case 'image': {
           const chart = block.chart;
-          const reserve = report ? HEADING_RESERVE_TWIPS : 0;
+          const own = chart === undefined ? 1 : chart + 2;
+          const id = used.has(own) ? free++ : own;
+          used.add(id);
+          const media = chart === undefined
+            ? { rid: 'rId2', file: 'diagram.png' }
+            : { rid: chartRid(chart), file: `chart-${chart + 1}.png` };
           return imageXml(
             block.alt,
             picture(block)!,
-            chart === undefined ? undefined : { id: chart + 2, rid: chartRid(chart), file: `chart-${chart + 1}.png` },
-            [
-              (landscape ? LANDSCAPE_TEXT_WIDTH_TWIPS : TEXT_WIDTH_TWIPS) * 635,
-              ((landscape ? TEXT_WIDTH_TWIPS : PAGE.height - 2 * PAGE.margin) - reserve) * 635,
-            ],
+            { id, name: id === 1 ? 'Diagram' : `Chart ${id - 1}`, ...media },
+            pictureScale(picture(block)!, landscape, block.room ?? (report ? HEADING_RESERVE_TWIPS : 0)),
             // Single line spacing in a report: Word would scale the picture's line by 1.1.
             `${report ? '<w:spacing w:line="240" w:lineRule="auto"/>' : ''}${sectPr}`,
           );
@@ -1032,10 +1161,10 @@ function documentXml(doc: ProcessDocument): string {
  */
 function stylesXml(doc: ProcessDocument): string {
   const locale = doc.locale;
-  const heading = (level: 1 | 2 | 3, size: number, before: number): string =>
+  const heading = (level: 1 | 2 | 3, size: number, before: number, after = 120): string =>
     `<w:style w:type="paragraph" w:styleId="Heading${level}"><w:name w:val="heading ${level}"/>` +
     '<w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:uiPriority w:val="9"/><w:qFormat/>' +
-    `<w:pPr><w:keepNext/><w:spacing w:before="${before}" w:after="120"/><w:outlineLvl w:val="${level - 1}"/></w:pPr>` +
+    `<w:pPr><w:keepNext/><w:spacing w:before="${before}" w:after="${after}"/><w:outlineLvl w:val="${level - 1}"/></w:pPr>` +
     `<w:rPr><w:b/><w:color w:val="${BRAND}"/><w:sz w:val="${size}"/><w:szCs w:val="${size}"/></w:rPr></w:style>`;
   const border = (side: string): string => `<w:${side} w:val="single" w:sz="4" w:space="0" w:color="auto"/>`;
   return (
@@ -1049,7 +1178,7 @@ function stylesXml(doc: ProcessDocument): string {
     `<w:rPr><w:b/><w:color w:val="${BRAND}"/><w:sz w:val="48"/><w:szCs w:val="48"/></w:rPr></w:style>` +
     heading(1, 32, 360) +
     heading(2, 26, 240) +
-    (doc.blocks.some((block) => block.kind === 'heading' && block.level === 3) ? heading(3, 22, 200) : '') +
+    (doc.blocks.some((block) => block.kind === 'heading' && block.level === 3) ? heading(3, 22, doc.paged === true ? 160 : 200, doc.paged === true ? 40 : 120) : '') +
     (doc.blocks.some((block) => block.kind === 'contents')
       ? '<w:style w:type="paragraph" w:styleId="TOC1"><w:name w:val="toc 1"/><w:basedOn w:val="Normal"/>' +
         '<w:next w:val="Normal"/><w:uiPriority w:val="39"/><w:pPr><w:spacing w:after="100"/></w:pPr></w:style>'
@@ -1151,6 +1280,16 @@ const REPORT_STYLE =
   '@page{size:A4}@page wide{size:A4 landscape}' +
   '@media print{h4{break-after:avoid}.pb{break-before:page}img{max-height:240mm}.wide{page:wide}.wide img{max-height:150mm}}';
 
+/**
+ * Added for a `paged` document: the margins of the Word file, so that a picture is printed at the
+ * scale `pictureScale` says. `--h` is the height one picture has left on its page.
+ */
+const PAGED_STYLE =
+  '@page{margin:25.4mm}@page wide{margin:25.4mm}nav p{font-weight:bold}h1,h2,h3,h4,p,th,td,nav a{overflow-wrap:anywhere}' +
+  // The labelled lines of an element sit together, closer than the elements do.
+  'body{line-height:1.35}p{margin:4px 0}p.l{margin:0}h3{margin:14px 0 4px}h4{margin:9px 0 1px}' +
+  '@media print{nav{break-before:page}h2.pb{margin-top:0}img{margin:8px 0;max-height:var(--h,220mm)}.wide img{max-height:var(--h,133mm)}}';
+
 /** The single-page HTML, with the same text as `toDocx`. Title → `h1`, levels 1–3 → `h2`–`h4`. */
 export function toHtml(doc: ProcessDocument): string {
   const png = pngSize(doc.png) === null ? undefined : doc.png;
@@ -1166,27 +1305,36 @@ export function toHtml(doc: ProcessDocument): string {
         return `<h${block.level + 1}${id(marks.headings.get(index))}${breaks}>${htmlText(block.text)}</h${block.level + 1}>`;
       }
       case 'paragraph':
-        return `<p>${block.label === undefined ? '' : `<strong>${htmlText(block.label)}:</strong> `}${htmlText(block.text)}</p>`;
+        return `<p${doc.paged === true && block.label !== undefined ? ' class="l"' : ''}>${block.label === undefined ? '' : `<strong>${htmlText(block.label)}:</strong> `}${htmlText(block.text)}</p>`;
       case 'contents': {
         const items = marks.entries.map(({ mark, text }) => `<li><a href="#_Toc${mark}">${htmlText(text)}</a></li>`).join('');
-        return items === '' ? '' : `<nav aria-label="${escapeHtml(messages(doc.locale).cli.docContents())}"><ol>${items}</ol></nav>`;
+        const title = block.title === undefined ? '' : `<p>${htmlText(block.title)}</p>`;
+        return items === '' ? '' : `<nav aria-label="${escapeHtml(messages(doc.locale).cli.docContents())}">${title}<ol>${items}</ol></nav>`;
       }
       case 'image': {
+        // Twips to millimetres: the height `pictureScale` leaves the picture on its page.
+        const room = block.room === undefined
+          ? ''
+          : ` style="--h:${(((pictureBox(block.landscape === true, block.room)[1] / 635) * 25.4) / 1440).toFixed(1)}mm"`;
         const svg = block.chart === undefined ? doc.svg : doc.charts?.[block.chart]?.svg;
         if (svg !== undefined) {
-          return `<img src="data:image/svg+xml;base64,${btoa(strFromU8(strToU8(svg), true))}" alt="${escapeHtml(block.alt)}">`;
+          return `<img src="data:image/svg+xml;base64,${btoa(strFromU8(strToU8(svg), true))}" alt="${escapeHtml(block.alt)}"${room}>`;
         }
         const bytes = block.chart === undefined ? png : doc.charts?.[block.chart]?.png;
         return bytes === undefined
           ? ''
-          : `<img src="data:image/png;base64,${btoa(strFromU8(bytes, true))}" alt="${escapeHtml(block.alt)}">`;
+          : `<img src="data:image/png;base64,${btoa(strFromU8(bytes, true))}" alt="${escapeHtml(block.alt)}"${room}>`;
       }
       case 'table': {
         const header = block.headers.map((text) => `<th${report ? ' scope="col"' : ''}>${htmlText(text)}</th>`).join('');
         const row = (cells: readonly string[], at: number): string => {
+          const part = (text: string, anchor: string | undefined): string => {
+            const link = marks.target(anchor);
+            return link === undefined || text === '' ? htmlText(text) : `<a href="#_Toc${link}">${htmlText(text)}</a>`;
+          };
           const written = cells.map((text, column) => {
-            const link = marks.target(block.links?.[at]?.[column]);
-            return `<td>${link === undefined || text === '' ? htmlText(text) : `<a href="#_Toc${link}">${htmlText(text)}</a>`}</td>`;
+            const link = block.links?.[at]?.[column];
+            return `<td>${typeof link === 'object' ? link.map((one) => part(one.text, one.anchor)).join(', ') : part(text, link)}</td>`;
           });
           return `<tr${id(marks.rows.get(index)?.[at])}>${written.join('')}</tr>`;
         };
@@ -1222,7 +1370,7 @@ export function toHtml(doc: ProcessDocument): string {
     `<!doctype html>\n<html lang="${doc.locale}"><head><meta charset="utf-8">` +
     '<meta name="viewport" content="width=device-width, initial-scale=1">' +
     `<meta name="generator" content="Lila Modeler ${ENGINE_VERSION}">` +
-    `<title>${escapeHtml(doc.title)}</title><style>${HTML_STYLE}${report ? REPORT_STYLE : ''}</style></head>\n` +
+    `<title>${escapeHtml(doc.title)}</title><style>${HTML_STYLE}${report ? REPORT_STYLE : ''}${doc.paged === true ? PAGED_STYLE : ''}</style></head>\n` +
     `<body>\n${report ? `<main${wraps ? ' style="overflow-wrap:anywhere"' : ''}>\n${body}\n</main>` : body}\n</body></html>\n`
   );
 }
