@@ -24,7 +24,7 @@
  *
  * Browser-safe, like `outline.ts`.
  */
-import { BpmnModdle } from 'bpmn-moddle';
+import { BpmnModdle } from './moddle.js';
 import { z } from 'zod';
 
 import lila from './lila.moddle.json' with { type: 'json' };
@@ -684,7 +684,9 @@ class Editor {
     if (this.scenario === undefined) return undefined;
     const elements = (this.scenario['elements'] ??= {}) as Record<string, any>;
     this.scenarioChanged = true;
-    return (elements[id] ??= {});
+    // Not `??=`: for the id `constructor` it would read, and write into, `Object` itself (#762).
+    if (!Object.hasOwn(elements, id)) elements[id] = {};
+    return elements[id];
   }
 
   resourceRef(name: string, quantity: number): string {

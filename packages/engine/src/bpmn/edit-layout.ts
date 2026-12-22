@@ -21,7 +21,7 @@
  *
  * Browser-safe, like `outline.ts`.
  */
-import { BpmnModdle } from 'bpmn-moddle';
+import { BpmnModdle } from './moddle.js';
 
 import {
   autoLayout,

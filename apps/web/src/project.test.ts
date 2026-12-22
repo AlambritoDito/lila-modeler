@@ -4,7 +4,7 @@ import { compare, simulate } from '@lila-modeler/engine';
 import { parseBpmn } from '@lila-modeler/engine/bpmn';
 import { createMap, deleteMap, detachProcess, encodeLila, ProjectFormatError, updateMap } from '@lila-modeler/engine/project';
 import { unzipSync, zipSync } from 'fflate';
-import { cargarConservadas, conservadasDe, conservadasListas, defaultScenarios, encodeProject, localizado, mapsToken, newModelXml, readLila, readProject, seedModelXml } from './project';
+import { cargarConservadas, conservadasDe, conservadasListas, defaultScenarios, encodeProject, localizado, mapsToken, measurementsToken, newModelXml, readLila, readProject, seedModelXml } from './project';
 import { en } from './strings.en';
 import { es } from './strings.es';
 import { prepareSimulation } from './simulationGate';
@@ -121,6 +121,16 @@ it('maps (RM-02, #775): open and save keep both map entries byte for byte, also 
     expect(after[BACK_OFFICE_MAP_ENTRY], variant).toEqual(before[BACK_OFFICE_MAP_ENTRY]);
     expect(new TextDecoder().decode(after[BACK_OFFICE_MAP_ENTRY]), variant).toBe(BACK_OFFICE_MAP);
   }
+});
+
+it('measurementsToken (#959): a file replaced by another object changes it, the same object put back restores it; no measurements, no token', () => {
+  const file = (id: string) => ({ formatVersion: 1 as const, type: 'kpi-observation' as const, id, measurements: [] });
+  const [a, b] = [file('constructor'), file('kpi-b')];
+  const before = measurementsToken({ measurements: [a, b] });
+  expect(measurementsToken({ measurements: [{ ...a }, b] })).not.toBe(before);
+  expect(measurementsToken({ measurements: [b] })).not.toBe(before);
+  expect(measurementsToken({ measurements: [a, b] })).toBe(before);
+  expect(measurementsToken({})).toBe('');
 });
 
 it('mapsToken (#793): a map created, renamed, deleted or detached changes it; a reopen of the same file does not', () => {

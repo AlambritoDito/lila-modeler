@@ -276,7 +276,7 @@ describe('the repository manual (#985)', () => {
     const odd = await html(withProcesses(repository, processes, { repository: true }));
     expect(texts(odd.dom, 'h2')).toEqual(['Check-in', 'Step 1', 'Check-out', 'Archive'].map((name) => (name === 'Step 1' ? 'Billing' : name)));
     const said = chapter(odd.dom, 'Billing').map((e) => e.textContent).join(' ');
-    expect(said).toContain(messages('en').cli.manualNoDescriptions());
+    expect(said).toContain('Built by hand');
   });
 
   test('Spanish', async () => {

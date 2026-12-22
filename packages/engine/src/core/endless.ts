@@ -124,7 +124,7 @@ export function findEndlessCycle(ir: ProcessIR, scenario: EndlessCheckScenario):
     const next: string[] = [];
     for (const flowId of flows) {
       const to = ir.flows[flowId]?.to;
-      if (to !== undefined && nodes[to] !== undefined) next.push(to);
+      if (to !== undefined && Object.hasOwn(nodes, to)) next.push(to);
     }
     for (const boundaryId of boundaries.get(id) ?? []) next.push(boundaryId);
     return next;
@@ -196,7 +196,7 @@ export function findEndlessCycle(ir: ProcessIR, scenario: EndlessCheckScenario):
       if (!propagates(id)) continue;
       for (const flowId of nodes[id]!.outgoing) {
         const to = ir.flows[flowId]?.to;
-        if (to === undefined || nodes[to] === undefined || certain.has(to)) continue;
+        if (to === undefined || !Object.hasOwn(nodes, to) || certain.has(to)) continue;
         const target = nodes[to]!;
         if (isJoin(target) && [...sourcesOf(target)].some((from) => !certain.has(from) || !propagates(from))) continue;
         certain.add(to);

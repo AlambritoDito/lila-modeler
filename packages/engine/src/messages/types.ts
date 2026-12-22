@@ -100,6 +100,12 @@ export interface OuterCodeMessages {
   'W-ENLACE-POOL/recurso': (object: string, process: string, pool: string) => string;
   'W-ENLACE-POOL/formato': (object: string) => string;
 
+  /** A KPI measurement file (RM-05 § 9.2): `file` is its path; a place is a process id, and an element of it. */
+  'W-MEDICION-SIN-KPI': (file: string, kpi: string, count: number) => string;
+  'W-MEDICION-DUPLICADA': (file: string, count: number, date: string) => string;
+  'W-MEDICION-CONFLICTO': (file: string, count: number, date: string) => string;
+  'W-MEDICION-AMBITO': (file: string, count: number, process: string, element: string | undefined) => string;
+
   /* --- project/map-lint.ts (#776, RM-02 § 8.2) ----------------------- */
   /** `item` is the node's or link's id, or `#<position>` (from 1) when it has no string id. */
   'W-MAPA-ELEMENTO/nodo': (map: string, item: string) => string;
@@ -422,6 +428,7 @@ export interface CliMessages {
   exportRunAmbiguous: (file: string, slug: string, scenarios: string) => string;
   exportRunStale: (id: string, slug: string, file: string) => string;
   exportNoDiagram: () => string;
+  reservedModelId: (element: string) => string;
   exportDiagramNone: () => string;
   exportDiagramUnreadable: (detail: string) => string;
   exportDocxNoDiagram: () => string;
@@ -461,6 +468,7 @@ export interface CliMessages {
   outlineInvalid: (detail: string) => string;
   outlineDuplicateId: (id: string) => string;
   outlineBadId: (id: string) => string;
+  outlineProtoId: (id: string) => string;
   outlineReservedId: (id: string) => string;
   outlineDuplicateLane: (lane: string) => string;
   outlineUnknownLane: (step: string, lane: string) => string;
@@ -542,6 +550,7 @@ export interface CliMessages {
   editContentLoss: (detail: string) => string;
   /* --- content a writer cannot carry to its output (#724); `line` is 1-based ---- */
   lossDuplicateId: (id: string, tag: string, line: number) => string;
+  lossReservedId: (id: string, tag: string, line: number) => string;
   lossIllegalId: (id: string, tag: string, line: number) => string;
   lossStrayText: (text: string, line: number) => string;
   lossMisplaced: (tag: string, line: number, anchor: string) => string;

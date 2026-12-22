@@ -220,11 +220,14 @@ catalog/<tipo>/<id>.json       un archivo por objeto de catálogo
   solo si esta versión lo leyó como objeto; un archivo que otro añadió mientras tanto, o uno roto, se
   queda. Un archivo de objeto que cambió en disco desde que se leyó es `E-CAMBIO-EXTERNO`, como un
   modelo o un escenario, y el escritorio recarga cuando otro programa cambia un archivo de
-  `catalog/`. Como en el archivo, un catálogo o una carpeta no vacía de un nombre reservado (`maps/`…)
+  `catalog/`. Un archivo de mediciones de KPI (`records/kpi-observation/<id del KPI>.json`) sigue las
+  mismas reglas y una más: las mediciones nunca se escriben sobre un archivo de esa ruta que esta
+  versión no pudo leer, sea cual sea el guardado (`E-DOCUMENTO` en una carpeta, `LILA-DOCUMENT` en un
+  `.lila`, y los dos nombran el archivo). Como en el archivo, un catálogo o una carpeta no vacía de un nombre reservado (`maps/`…)
   que aparece en una carpeta versión 1 o 2 se lee como versión 3, y el siguiente guardado la escribe.
 
 Las entradas se escriben manifiesto, procesos (como en la versión 2), objetos de catálogo ordenados
-por tipo y luego por id, y al final las entradas que se conservan tal como estaban (abajo) ordenadas
+por tipo y luego por id, los archivos de mapas y de mediciones, y al final las entradas que se conservan tal como estaban (abajo) ordenadas
 por nombre, con la misma fecha fija: dos guardados del mismo repositorio siguen dando los mismos bytes.
 
 ## Versiones
@@ -310,7 +313,8 @@ Abrir es tolerante donde el formato es flexible y estricto donde no lo es:
   `attachments/` y `processes/<slug>/process.json`— se conservan sin avisar, y pasan el repositorio
   a la versión 3. `maps/` lo especifica [el formato de mapas](MAPS_FORMAT.md), `attachments/`
   [adjuntos](ATTACHMENTS.md) y `records/kpi-observation/` [las mediciones de
-  KPI](KPI_MEASUREMENTS.md); hasta que esos contratos se construyan, se conservan como los demás.
+  KPI](KPI_MEASUREMENTS.md). Los archivos de mapas y de mediciones que esta versión sabe leer son
+  parte del documento; cualquier otro de esas carpetas, también uno que no se pudo leer, se conserva.
 - La basura del sistema operativo (`__MACOSX/`, `.DS_Store`, `Thumbs.db`) y los restos de los propios
   escritores (`*.tmp-*`, `*.prev-*`, `*.lock`) se descartan sin avisar.
 - Un escenario o una corrida ilegible pertenece a su proceso y se mueve con él cuando el proyecto
