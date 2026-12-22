@@ -2385,7 +2385,7 @@ export const en = {
       tipoCampo: 'Type',
       descripcion: 'Description',
       soloLectura: (tipo: string): string => `This object is of a type (${tipo}) from a newer version of Lila. It is shown as it is and cannot be edited here.`,
-      campos: { external: 'External', unitRef: 'Unit', parentRef: 'Parent unit', ownerRef: 'Owner (role)', url: 'URL', roleRefs: 'Roles performed', positionRefs: 'Positions held', head: 'Heads its unit', kind: 'Kind', method: 'Method', frequency: 'Frequency', key: 'Key control', evidenceRefs: 'Evidence', scaleRef: 'Scale', controlRefs: 'Controls', unit: 'Unit', target: 'Target', tolerance: 'Tolerance', direction: 'Direction', source: 'Source', metric: 'Metric', scenario: 'Scenario' },
+      campos: { external: 'External', unitRef: 'Unit', parentRef: 'Parent unit', ownerRef: 'Owner (role)', url: 'URL', roleRefs: 'Roles performed', positionRefs: 'Positions held', dependsOnRefs: 'Depends on', head: 'Heads its unit', kind: 'Kind', method: 'Method', frequency: 'Frequency', key: 'Key control', evidenceRefs: 'Evidence', scaleRef: 'Scale', controlRefs: 'Controls', unit: 'Unit', target: 'Target', tolerance: 'Tolerance', direction: 'Direction', source: 'Source', metric: 'Metric', scenario: 'Scenario' },
       /** #773: the fixed tokens of a control (RM-03 § 4.6), shown translated. */
       opciones: {
         kind: { preventive: 'Preventive', detective: 'Detective', corrective: 'Corrective' },
@@ -3072,7 +3072,7 @@ export const en = {
     encabezados: {
       id: 'Id', name: 'Name', description: 'Description', revision: 'Revision', attributes: 'Attributes',
       unitRef: 'Unit (id)', 'unitRef.name': 'Unit', parentRef: 'Parent unit (id)', 'parentRef.name': 'Parent unit', external: 'External',
-      ownerRef: 'Owner (id)', 'ownerRef.name': 'Owner', url: 'URL', 'attachment.name': 'Attachment', 'attachment.size': 'Attachment size (bytes)',
+      ownerRef: 'Owner (id)', 'ownerRef.name': 'Owner', url: 'URL', dependsOnRefs: 'Depends on (ids)', 'dependsOnRefs.name': 'Depends on', 'attachment.name': 'Attachment', 'attachment.size': 'Attachment size (bytes)',
       process: 'Process', type: 'Type', lane: 'Lane', subprocess: 'Sub-process', documentation: 'Documentation',
       R: 'Responsible (id)', 'R.name': 'Responsible (R)', A: 'Accountable (id)', 'A.name': 'Accountable (A)',
       C: 'Consulted (id)', 'C.name': 'Consulted (C)', I: 'Informed (id)', 'I.name': 'Informed (I)',

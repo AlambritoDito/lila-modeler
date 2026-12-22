@@ -73,6 +73,8 @@ describe('catalogColumns', () => {
       { key: 'ownerRef', editable: true },
       { key: 'ownerRef.name', editable: false, field: 'ownerRef', reason: 'companion' },
       { key: 'url', editable: true },
+      { key: 'dependsOnRefs', editable: true },
+      { key: 'dependsOnRefs.name', editable: false, listField: 'dependsOnRefs', reason: 'companion' },
       { key: 'attributes', editable: false, reason: 'edit-in-panel' },
     ]);
   });

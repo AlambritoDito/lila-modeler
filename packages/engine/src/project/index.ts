@@ -131,7 +131,7 @@ export { impactReportCsv, impactReportWorkbook } from './impact-exports.js';
 export { lintCatalog, measurementWarnings, objectWarnings } from './catalog-lint.js';
 export { hasMalformedPoolLinks, poolLinksOf, processResourcePools, rolePools, withoutPoolLinksTo } from './pool-links.js';
 export type { PoolLink, PoolLinkUse, PoolResource, RolePool, ScenarioPools } from './pool-links.js';
-export type { AssessmentCatalogWarning, CatalogWarning, CatalogWarningCode, KpiCatalogWarning, MeasurementCatalogWarning, ObjectCatalogWarning, ExternalUnitCatalogWarning, PoolLinkCatalogWarning, ProcessCatalogWarning } from './catalog-lint.js';
+export type { AssessmentCatalogWarning, CatalogWarning, CatalogWarningCode, KpiCatalogWarning, MeasurementCatalogWarning, ObjectCatalogWarning, ExternalUnitCatalogWarning, SystemDependencyCatalogWarning, PoolLinkCatalogWarning, ProcessCatalogWarning } from './catalog-lint.js';
 export {
   assessRisk,
   DEFAULT_SCALE_LABELS,

@@ -39,7 +39,7 @@ The type columns, in the export's order ([CATALOG_TYPES.md](CATALOG_TYPES.md) §
 | --- | --- |
 | `role` | `unitRef`, `unitRef.name`, `poolLinks` |
 | `unit` | `parentRef`, `parentRef.name`, `external` |
-| `system` | `ownerRef`, `ownerRef.name`, `url` |
+| `system` | `ownerRef`, `ownerRef.name`, `url`, `dependsOnRefs`, `dependsOnRefs.name` |
 | `document` | `ownerRef`, `ownerRef.name`, `url`, `attachment.name`, `attachment.size` |
 | `position` | `unitRef`, `unitRef.name`, `roleRefs`, `roleRefs.name`, `head` |
 | `person` | `positionRefs`, `positionRefs.name` |
@@ -56,9 +56,13 @@ with every copy of the file ([CATALOG_TYPES.md](CATALOG_TYPES.md) § 4.3).
 
 ## Cells
 
-- **Lists of ids** (`roleRefs`, `positionRefs`, `controlRefs`, `evidenceRefs`): the ids separated by
+- **Lists of ids** (`roleRefs`, `positionRefs`, `controlRefs`, `evidenceRefs`, `dependsOnRefs`): the ids separated by
   `; `, or the JSON text of the list (a cell that starts with `[`). An id listed twice is refused
   (`duplicate-reference`).
+  A `dependsOnRefs` that is not a list of text ([MAP_KINDS.md](MAP_KINDS.md) § 5) is exported as its
+  JSON text (`"x"`, quotes included, or `["a",3]`): that same text back changes nothing, and any other
+  text is read as a list of ids. A system added to its own list is refused (`self-reference`). A sheet
+  without the column changes no `dependsOnRefs`.
 - **`head`, `key`, `external`**: `TRUE`, `true` or `1`; empty, `FALSE`, `false` or `0` mean no.
   An `external` stored by another tool as something that is not true or false is exported as its
   JSON text (`"yes"`, quotes included): that same text back changes nothing, a value of the list
