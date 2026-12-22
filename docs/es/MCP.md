@@ -183,8 +183,9 @@ mismo pipeline (`loadResolvedScenario`, `validateScenario`, `writeJsonAtomic`).
   (#672) — renombra un objeto o cambia sus campos. Devuelve lo mismo que `create_catalog_object`.
 - **`assess_risk({ project, id, baseRevision, scaleRef?, inherent?, residual?, assessedOn?, dryRun?, locale? })`**
   (#772) — fija o quita la evaluación de un riesgo. Devuelve lo mismo que `create_catalog_object`.
-- **`delete_catalog_object({ project, id, type?, baseRevision?, replaceWith?, removeReferences?, dryRun?, locale? })`**
-  (#672) — borra un objeto; uno en uso, solo con `replaceWith` o `removeReferences`. Devuelve lo
+- **`delete_catalog_object({ project, id, type?, baseRevision?, replaceWith?, removeReferences?, deleteMeasurements?, dryRun?, locale? })`**
+  (#672) — borra un objeto; uno en uso, solo con `replaceWith` o `removeReferences`, y un `kpi` con
+  mediciones, solo con `deleteMeasurements`, y entonces `deletedMeasurements` dice cuántas. Devuelve lo
   mismo que `create_catalog_object`.
 - **`find_usages({ project, id?, type?, locale? })`** (#672) — dice dónde se usan los objetos, sin
   escribir nada. Devuelve `{ file, type?, id, resolved, uses }` para un id, o `{ file, uses,
@@ -880,6 +881,33 @@ escenarios o corridas que el proyecto no pudo leer vienen en un segundo texto,
 { "name": "get_repository_summary", "arguments": { "project": "hotel.lila", "section": "unusedObjects", "offset": 500 } }
 ```
 
+## KPI
+
+Los KPI de un `.lila` y sus mediciones ([KPI_MEASUREMENTS.md](KPI_MEASUREMENTS.md)). Lo que
+devuelven estas herramientas, `origin` incluido, llega a tu proveedor de modelos. Los ids de
+personas se omiten salvo con `persons`. Todas admiten `locale`.
+
+- **`get_kpi_status({ project, process?, today?, persons?, locale? })`** — solo lectura. Devuelve
+  `{ file, today, readings, unreadable, problems }`. Una lectura tiene `kpi`, `name`, `place`,
+  `value` (`{ value, unit, date, source, origin, run? }`, o `null`, nunca 0), `status`, `reason`
+  (por qué no hay valor o estado) y `old`; `unreadableRun` marca un valor simulado cuyo proceso
+  tiene una ejecución que no se pudo leer. Un lugar lleva el id del proceso y su `slug`. `today` es por omisión la fecha local del servidor.
+- **`list_kpi_measurements({ project, kpi, limit?, persons?, locale? })`** — solo lectura. De la
+  más reciente a la más antigua, 200 salvo que `limit` diga otra cosa, con `total`.
+- **`record_kpi_measurements({ project, kpi, measurements, replace?, dryRun?, persons?, locale? })`**
+  — cada fila es `{ date, value, process?, element?, unit?, source?, origin? }`, con `process` como
+  slug. Todas las filas o ninguna; un valor distinto para un lugar y fecha se rechaza
+  (`E-MEDICION`, `exists`) salvo con `replace`.
+- **`delete_kpi_measurements({ project, kpi, measurements, dryRun?, persons?, locale? })`** — cada
+  fila nombra `{ date, process?, element? }`; una que no existe se rechaza (`not-found`).
+
+```json
+{ "name": "get_kpi_status", "arguments": { "project": "hotel.lila", "today": "2026-12-22" } }
+{ "name": "list_kpi_measurements", "arguments": { "project": "hotel.lila", "kpi": "kpi-h1ch3ck1nm1n" } }
+{ "name": "delete_kpi_measurements", "arguments": { "project": "hotel.lila", "kpi": "kpi-h1ch3ck1nm1n", "measurements": [{ "date": "2026-12-31" }], "dryRun": true } }
+{ "name": "record_kpi_measurements", "arguments": { "project": "hotel.lila", "kpi": "kpi-h1ch3ck1nm1n", "measurements": [{ "date": "2026-12-31", "value": 4.2 }], "dryRun": true } }
+```
+
 ## Herramientas de modelado para agentes
 
 `annotate_element`, `define_attribute`, `get_raci_matrix`, `import_scenario_sheet`,
@@ -1124,7 +1152,11 @@ completo en un archivo, como `saveTo` (las tools responden con un resumen salvo 
 | `get_process_card` | `lila insights process` | `--xlsx` (el libro) es solo de la CLI. |
 | `get_object_card` | `lila insights object` | `persons` es `--persons`; `--xlsx` es solo de la CLI. |
 | `get_repository_summary` | `lila insights summary` | `persons` es `--persons`; `section` y `offset` paginan, cosa que la CLI no necesita; `--xlsx` es solo de la CLI. |
-| `delete_catalog_object` | `lila catalog delete` | `replaceWith` es `--replace-with`, `removeReferences` es `--remove-references`. |
+| `delete_catalog_object` | `lila catalog delete` | `replaceWith` es `--replace-with`, `removeReferences` es `--remove-references`. `deleteMeasurements` es `--delete-measurements`. |
+| `get_kpi_status` | `lila kpi status` | |
+| `list_kpi_measurements` | `lila kpi measurements` | La CLI las lista todas; `limit` es solo de MCP. |
+| `record_kpi_measurements` | `lila kpi measure` | Una fila por llamada; `process`, `replace`, `dryRun` son `--process`, `--replace`, `--dry-run`. |
+| `delete_kpi_measurements` | `lila kpi unmeasure` | `--date` repetido, un lugar por llamada. |
 | `find_usages` | `lila catalog usages` | |
 | `adopt_reference` | `lila catalog adopt` | `ref` es un argumento posicional. |
 | `export_catalog_sheet` | `lila catalog export` | `saveTo` es `--out`, `overwrite` es `--force`; la CLI toma el formato de la extensión. |

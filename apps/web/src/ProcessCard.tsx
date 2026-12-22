@@ -54,6 +54,18 @@ export function BotonMas({ vistos, total, paso, texto, onMas, filas = ':scope > 
     () => onMas(vistos + paso), e.currentTarget.parentElement!, filas, vistos)}>{texto(vistos, total)}</button>;
 }
 
+/**
+ * For a dialog that may be opened over another one (a card over the catalog panel or the repository
+ * summary): the one below is closed while this is up, so there is never a second modal, and the
+ * function returned shows it again, as it was. Call it before the effect that opens this dialog.
+ */
+export function useAnfitrion(): () => void {
+  // Read on the first render, before this dialog exists.
+  const [anfitrion] = useState(() => document.querySelector<HTMLDialogElement>('dialog[open]'));
+  useEffect(() => { if (anfitrion?.open === true) anfitrion.close(); }, [anfitrion]);
+  return () => { if (anfitrion?.isConnected === true && !anfitrion.open) anfitrion.showModal(); };
+}
+
 interface Props {
   /** The repository as it is now, and the slug of the process on the canvas. */
   leer: () => Promise<{ readonly documento: ProjectDocument; readonly enLienzo: string }>;
@@ -61,6 +73,8 @@ interface Props {
   revision?: unknown;
   /** Settings → Advanced: objects and elements show their id too. */
   mostrarIds: boolean;
+  /** The slug of the process to show first; the one on the canvas without it. */
+  inicial?: string | undefined;
   /** Saves the XLSX of the card shown, named after the process. */
   onExportar: (datos: Uint8Array, proceso: string) => Promise<string | null> | void;
   onIr: (destino: DestinoFicha) => void;
@@ -74,7 +88,7 @@ const LISTAS = [
   ['outputs', 'document'], ['risks', 'risk'], ['controls', 'control'],
 ] as const;
 
-export function ProcessCard({ leer, revision, mostrarIds, onExportar, onIr, onFicha, onCerrar }: Props): React.JSX.Element {
+export function ProcessCard({ leer, revision, mostrarIds, inicial, onExportar, onIr, onFicha, onCerrar }: Props): React.JSX.Element {
   const S = useStrings();
   const F = S.fichaProceso;
   const locale = useLocale();
@@ -83,6 +97,7 @@ export function ProcessCard({ leer, revision, mostrarIds, onExportar, onIr, onFi
   // Captured on the first render, before `showModal` moves the focus into the dialog.
   const previo = useRef(document.activeElement as HTMLElement | null);
   const base = useId();
+  const restaurar = useAnfitrion();
   const [leido, setLeido] = useState<{ readonly documento: ProjectDocument; readonly enLienzo: string; readonly revision: unknown } | null>(null);
   const [slug, setSlug] = useState<string | null>(null);
   const [calculada, setCalculada] = useState<{ readonly ficha: Ficha; readonly revision: unknown } | null>(null);
@@ -104,7 +119,7 @@ export function ProcessCard({ leer, revision, mostrarIds, onExportar, onIr, onFi
     leer().then((l) => {
       if (!vigente) return;
       setLeido({ ...l, revision });
-      setSlug((antes) => (antes !== null && processesOf(l.documento).some((p) => p.slug === antes) ? antes : l.enLienzo));
+      setSlug((antes) => (antes !== null && processesOf(l.documento).some((p) => p.slug === antes) ? antes : inicial ?? l.enLienzo));
     }, (e: unknown) => { if (vigente) setError(unaLinea(e)); });
     return () => { vigente = false; };
   }, [revision]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -124,6 +139,7 @@ export function ProcessCard({ leer, revision, mostrarIds, onExportar, onIr, onFi
 
   function cerrar(): void {
     dialogo.current?.close();
+    restaurar();
     devolverFoco(previo.current);
     onCerrar();
   }

@@ -134,8 +134,9 @@ JSON Schema as resources, and the guide's flow as the prompt `interview-to-proce
   renames an object or changes its fields. Returns what `create_catalog_object` returns.
 - **`assess_risk({ project, id, baseRevision, scaleRef?, inherent?, residual?, assessedOn?, dryRun?, locale? })`**
   sets or clears the assessment of a risk. Returns what `create_catalog_object` returns.
-- **`delete_catalog_object({ project, id, type?, baseRevision?, replaceWith?, removeReferences?, dryRun?, locale? })`**
-  deletes an object; one in use only with `replaceWith` or `removeReferences`. Returns what
+- **`delete_catalog_object({ project, id, type?, baseRevision?, replaceWith?, removeReferences?, deleteMeasurements?, dryRun?, locale? })`**
+  deletes an object; one in use only with `replaceWith` or `removeReferences`, and a `kpi` with
+  measurements only with `deleteMeasurements`, and then `deletedMeasurements` says how many. Returns what
   `create_catalog_object` returns.
 - **`find_usages({ project, id?, type?, locale? })`** says where objects are used, writing nothing.
   Returns `{ file, type?, id, resolved, uses }` for one id, or `{ file, uses, unresolved,
@@ -858,6 +859,33 @@ runs the project could not read come in a second text item, `{ "problems": [...]
 { "name": "get_repository_summary", "arguments": { "project": "hotel.lila", "section": "unusedObjects", "offset": 500 } }
 ```
 
+## KPIs
+
+The KPIs of a `.lila` and their measurements ([KPI_MEASUREMENTS.md](KPI_MEASUREMENTS.md)). What
+these return, `origin` included, reaches your model provider. Ids of persons are left out unless
+`persons`. Every one takes `locale`.
+
+- **`get_kpi_status({ project, process?, today?, persons?, locale? })`** — read-only. Returns
+  `{ file, today, readings, unreadable, problems }`. A reading has `kpi`, `name`, `place`, `value`
+  (`{ value, unit, date, source, origin, run? }`, or `null`, never 0), `status`, `reason` (why there
+  is no value or status) and `old`; `unreadableRun` marks a simulated value whose process has a run
+  that could not be read. A place has the process id and its `slug`. `today` defaults to the local date of the server.
+- **`list_kpi_measurements({ project, kpi, limit?, persons?, locale? })`** — read-only. Newest
+  first, 200 unless `limit` says otherwise, with `total`.
+- **`record_kpi_measurements({ project, kpi, measurements, replace?, dryRun?, persons?, locale? })`**
+  — each row is `{ date, value, process?, element?, unit?, source?, origin? }`, `process` a slug. All
+  rows or none; a different value for a place and date is refused (`E-MEDICION`, `exists`) unless
+  `replace`.
+- **`delete_kpi_measurements({ project, kpi, measurements, dryRun?, persons?, locale? })`** — each
+  row names `{ date, process?, element? }`; a missing one is refused (`not-found`).
+
+```json
+{ "name": "get_kpi_status", "arguments": { "project": "hotel.lila", "today": "2026-12-22" } }
+{ "name": "list_kpi_measurements", "arguments": { "project": "hotel.lila", "kpi": "kpi-h1ch3ck1nm1n" } }
+{ "name": "delete_kpi_measurements", "arguments": { "project": "hotel.lila", "kpi": "kpi-h1ch3ck1nm1n", "measurements": [{ "date": "2026-12-31" }], "dryRun": true } }
+{ "name": "record_kpi_measurements", "arguments": { "project": "hotel.lila", "kpi": "kpi-h1ch3ck1nm1n", "measurements": [{ "date": "2026-12-31", "value": 4.2 }], "dryRun": true } }
+```
+
 ## Modelling tools for agents
 
 `annotate_element`, `define_attribute`, `get_raci_matrix`, `import_scenario_sheet`,
@@ -1106,7 +1134,11 @@ answer with a summary unless `detail: "full"`).
 | `get_process_card` | `lila insights process` | `--xlsx` (the workbook) is CLI only. |
 | `get_object_card` | `lila insights object` | `persons` is `--persons`; `--xlsx` is CLI only. |
 | `get_repository_summary` | `lila insights summary` | `persons` is `--persons`; `section` and `offset` page, which the CLI does not need; `--xlsx` is CLI only. |
-| `delete_catalog_object` | `lila catalog delete` | `replaceWith` is `--replace-with`, `removeReferences` is `--remove-references`. |
+| `delete_catalog_object` | `lila catalog delete` | `replaceWith` is `--replace-with`, `removeReferences` is `--remove-references`. `deleteMeasurements` is `--delete-measurements`. |
+| `get_kpi_status` | `lila kpi status` | |
+| `list_kpi_measurements` | `lila kpi measurements` | The CLI lists all; `limit` is MCP only. |
+| `record_kpi_measurements` | `lila kpi measure` | One row per call; `process`, `replace`, `dryRun` are `--process`, `--replace`, `--dry-run`. |
+| `delete_kpi_measurements` | `lila kpi unmeasure` | A repeated `--date`, one place per call. |
 | `find_usages` | `lila catalog usages` | |
 | `adopt_reference` | `lila catalog adopt` | `ref` is a positional. |
 | `export_catalog_sheet` | `lila catalog export` | `saveTo` is `--out`, `overwrite` is `--force`; the CLI takes the format from the extension. |

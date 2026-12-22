@@ -14,7 +14,7 @@ import type { Modelador } from './Modeler';
 import { annotateElement, parseBpmn } from '@lila-modeler/engine/bpmn';
 import { parseScenario, type ResolvedScenario } from '@lila-modeler/engine/schema';
 import { simulate } from '@lila-modeler/engine';
-import { catalogTable, catalogTableWorkbook, decodeLila, lintCatalog, defaultScenario, processesOf, storedRun, withProcesses, decodeLilaArchive, encodeLila, lilaEntryNames, renderMapSvg, withCatalog, objectCard } from '@lila-modeler/engine/project';
+import { catalogTable, catalogTableWorkbook, decodeLila, lintCatalog, defaultScenario, processesOf, storedRun, withProcesses, decodeLilaArchive, encodeLila, lilaEntryNames, renderMapSvg, withCatalog, objectCard, withMaps } from '@lila-modeler/engine/project';
 import { DesktopStore } from './store/DesktopStore';
 import { encodeProject, newModelXml, readLila, seedModelXml } from './project';
 import type { ProjectDocument, ProjectSessionStore } from './store/ProjectStore';
@@ -8655,6 +8655,109 @@ it('a scenario row of the process card selects it: Results for a current run, Si
   expect(pestanaActual()).toBe(3);
 });
 
+// ---------- repository summary: entry points, the live canvas, rows and the way back (#930) ----------
+
+const resumen = () => container.querySelector<HTMLDialogElement>('dialog.resumen-repositorio');
+const seccionResumen = (nombre: string): HTMLElement => resumen()!.querySelector<HTMLElement>(`[data-seccion="${nombre}"]`)!;
+const estadoResumen = (nombre: string): string => seccionResumen(nombre).querySelector('.resumen-estado')!.textContent!;
+async function resumenListo(): Promise<void> {
+  await vi.waitFor(() => { expect(resumen()!.querySelector('.resumen-lista')).not.toBeNull(); });
+  expect(resumen()!.open).toBe(true);
+  expect(container.querySelectorAll('dialog[open]')).toHaveLength(1);
+}
+const botonResumen = () => [...container.querySelectorAll<HTMLButtonElement>('.menu-archivo button')].find((b) => b.textContent === T.resumenRepositorio.abrir)!;
+async function abrirResumenDeMenu(): Promise<void> {
+  await act(async () => { botonResumen().click(); });
+  await resumenListo();
+}
+const desplegar = (nombre: string) => act(async () => { seccionResumen(nombre).querySelector('summary')!.click(); });
+const enResumen = (nombre: string, rotulo: string) => act(async () => {
+  const b = [...seccionResumen(nombre).querySelectorAll<HTMLButtonElement>('button')].find((x) => x.textContent === rotulo)!;
+  b.focus(); b.click();
+});
+const escaparDe = (selector: string) => act(async () => {
+  container.querySelector<HTMLDialogElement>(selector)!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+});
+
+it('the repository summary opens from the File menu and ⌘K, reads the canvas unsaved, and rows come back (#930)', async () => {
+  const lienzo = lienzoQueRecuerda();
+  const doc = await insightsHotelRepository();
+  await abrirRepositorio(doc);
+  await asentarReparse();
+  await abrirConTeclado();
+  await escribir(T.resumenRepositorio.abrir);
+  expect(opciones()).toEqual([T.resumenRepositorio.abrir]);
+  await teclaPaleta('Enter');
+  await resumenListo();
+  expect(estadoResumen('activitiesWithoutResponsible')).toContain('4 of 10');
+
+  // A card from a row, over the summary, and back to the row.
+  await desplegar('unusedObjects');
+  await enResumen('unusedObjects', 'Fax gateway');
+  await fichaObjetoLista('Fax gateway');
+  await escaparDe('dialog.ficha-de-objeto');
+  await resumenListo();
+  expect(document.activeElement?.textContent).toBe('Fax gateway');
+  // The process card, and an object card over it.
+  await desplegar('activitiesWithoutResponsible');
+  await enResumen('activitiesWithoutResponsible', 'Billing');
+  await fichaLista();
+  expect(resumen()!.open).toBe(false);
+  expect(ficha()!.querySelector('select')!.value).toBe('billing');
+  await escaparDe('dialog.ficha');
+  await resumenListo();
+  // The catalog panel over it, and back.
+  await desplegar('unresolvedReferences');
+  await enResumen('unresolvedReferences', 'Dana Kowal');
+  expect(panelCatalogo()!.open).toBe(true);
+  expect(container.querySelectorAll('dialog[open]')).toHaveLength(1);
+  await escaparDe('dialog.catalogo:not(.ficha)');
+  await resumenListo();
+  await escaparDe('dialog.resumen-repositorio');
+  expect(resumen()).toBeNull();
+
+  // An R on Call_Bill of Check-in, on the canvas and not saved.
+  const receptionist = doc.catalog!.find((o) => o.name === 'Receptionist')!.id;
+  const conR = doc.model.xml.replace(/<bpmn:callActivity id="Call_Bill"([^>]*?)>/, (todo) => `${todo}<bpmn:extensionElements><lila:responsibility type="R" roleRef="${receptionist}" /></bpmn:extensionElements>`);
+  expect(conR).not.toBe(doc.model.xml);
+  mocks.exportXml.mockImplementation(async () => conR);
+  await abrirResumenDeMenu();
+  expect(estadoResumen('activitiesWithoutResponsible')).toContain('3 of 10');
+  mocks.exportXml.mockImplementation(async () => lienzo.xml());
+
+  // An element row leads to the canvas.
+  await desplegar('activitiesWithoutResponsible');
+  mocks.seleccionar.mockClear();
+  await enResumen('activitiesWithoutResponsible', 'Notify partner');
+  await vi.waitFor(() => { expect(mocks.seleccionar).toHaveBeenLastCalledWith('Call_Partner', { centrar: true }); });
+  expect(container.querySelectorAll('dialog[open]')).toHaveLength(0);
+  expect(resumen()).toBeNull();
+});
+
+it('a map row of the summary opens that map at its node; a loose diagram has the summary disabled (#930)', async () => {
+  lienzoQueRecuerda();
+  const doc = await insightsHotelRepository();
+  const roto = JSON.parse(HOTEL_MAP.replace('process-h4arch1v8f9g', 'process-zz9m1ss1ng00'));
+  await abrirRepositorio(withMaps(doc, [roto, JSON.parse(BACK_OFFICE_MAP)]));
+  await asentarReparse();
+  await abrirResumenDeMenu();
+  expect(estadoResumen('unresolvedMapTargets')).toContain('1 of 6');
+  await desplegar('unresolvedMapTargets');
+  await act(async () => { seccionResumen('unresolvedMapTargets').querySelector<HTMLButtonElement>('.ficha-objeto button')!.click(); });
+  expect(resumen()).toBeNull();
+  await vi.waitFor(() => { expect(mocks.seleccionarMapa).toHaveBeenLastCalledWith('node-arch1v300001'); });
+  // The map takes the focus (QA of #1026).
+  await vi.waitFor(() => { expect(document.activeElement?.getAttribute('data-mock')).toBe('lienzo-mapa'); });
+
+  vi.mocked(session.openProject).mockResolvedValueOnce({ ...proyecto('p930s', 'Suelto'), loose: true } as ProjectDocument);
+  await click(T.app.abrir);
+  if (container.querySelector<HTMLDialogElement>('dialog.confirmar-reemplazo')?.open === true) await click(T.app.descartar);
+  expect([botonResumen().disabled, botonResumen().title]).toEqual([true, T.catalogo.necesitaProyecto]);
+  await abrirConTeclado();
+  await escribir(T.resumenRepositorio.abrir);
+  expect(opciones()).toEqual([]);
+});
+
 // ---------- a card never shows nor exports what was renamed or deleted under it (QA of #1010) ----------
 
 /** The workbook the next export downloads, as the text of its cells. */
@@ -8728,4 +8831,25 @@ it('a chain of object cards reads again after a rename and a delete under it; th
   await vi.waitFor(() => { expect(fichaObjeto()!.textContent).toContain(T.fichaObjeto.noEsta); });
   expect(botonDe(fichaObjeto()!, T.fichaObjeto.editar).disabled).toBe(true);
   expect(document.activeElement).toBe(fichaObjeto()!.querySelector('h2'));
+});
+
+it('the summary reads again after a rename under it, on screen and in the XLSX (QA of #1026)', async () => {
+  lienzoQueRecuerda();
+  await abrirRepositorio(await insightsHotelRepository());
+  await asentarReparse();
+  await abrirResumenDeMenu();
+  await desplegar('unusedObjects');
+  await enResumen('unusedObjects', 'Fax gateway');
+  await fichaObjetoLista('Fax gateway');
+  await activar(botonDe(fichaObjeto()!, T.fichaObjeto.editar));
+  await renombrarEnCatalogo('Telex gateway');
+  await escapeEnCatalogo();
+  await fichaObjetoLista('Telex gateway');
+  await escapar(fichaObjeto()!);
+  await vi.waitFor(() => { expect(botonDe(seccionResumen('unusedObjects'), 'Telex gateway')).toBeDefined(); });
+  expect(seccionResumen('unusedObjects').textContent).not.toContain('Fax gateway');
+  expect(resumen()!.contains(document.activeElement)).toBe(true);
+  const libro = await libroExportado(resumen()!);
+  expect(libro).toContain('Telex gateway');
+  expect(libro).not.toContain('Fax gateway');
 });
