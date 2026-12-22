@@ -31,19 +31,19 @@ issues do not say: where things stand, in what order to go, and what has gone wr
 | SIPOC and impact | #912 | alpha.11 | Same |
 | Attachments | #913 | alpha.12 | Interface proposal |
 | Repository manual and risk report | #914 | alpha.13 | Interface proposal |
-| Interface proposals, computer and phone (documentation only) | #915 | — | Everything |
+| New interface: foundation, then surfaces | #915 | alpha.14, alpha.15 | Engine and contracts of #916 and #918 |
 | Document and application maps | #916 | alpha.16 | Engine of #918 |
 | Product and data maps | #917 | alpha.17 | Engine of #918 |
 | Versions, comparison, single-user release | #918 | alpha.18 | — |
 | Quality records | #919 | alpha.19 | — |
 | Parity audit and closing | #920 | alpha.20 | — |
 
-The interface is **proposals only** until the owner approves one on #915: the current interface does
-not change and no new mode is built. alpha.14 and alpha.15 are kept for it and skipped for now;
-#916–#919 ship in the current interface.
+Why the interface sits in the middle: built earlier, it would lack Insights, KPIs and reports to
+arrange; built last, every view of #916–#919 would be made for the old one and moved later. Its
+**proposal** touches no code and should start on day one.
 
 Only one chain of web PRs at a time, across sessions too: they all touch `App.tsx`,
-`strings.*.ts` and `app.css`.
+`strings.*.ts` and `app.css`. Splitting `App.tsx` (#915, foundation) needs that chain empty.
 
 If time runs out, cut #917 first and then #916.
 
@@ -85,7 +85,7 @@ findings that did not block, and an entry in #290, the orchestrator's log.
 
 The epics list the defaults of each session, open to change by the owner with a comment. Besides:
 
-- The current interface stays unchanged; a new one is only proposed, for computer and phone (#915).
+- The current interface stays unchanged and default; the new one is a setting.
 - The reports and analysis exports that #910–#914 add leave out names of persons unless a box, off by
   default, is ticked. This does not change what already exists: the `.lila`, the folder, the catalog
   tables, CLI, MCP and the organization chart keep carrying persons, with their notice, as
