@@ -82,6 +82,7 @@ async function banco(xml: string) {
     clic: (id: string) => { act(() => { selection.select([figura(id)] as never); }); },
     deshacer: () => { act(() => { commandStack.undo(); }); },
     /** The `lila:riskRef`/`controlRef` values of `id` in the exported XML. */
+    exportar: async (): Promise<string> => (await moddle.toXML(definitions)).xml,
     refs: async (id: string, tipo: 'riskRef' | 'controlRef'): Promise<string[]> => {
       const exportado = (await moddle.toXML(definitions)).xml;
       const { elementsById } = await BpmnModdle({ lila }).fromXML(exportado) as unknown as { elementsById: Record<string, ElementoModdle> };
@@ -239,6 +240,8 @@ describe('risks and controls of a process (#798)', () => {
     act(() => { const mover = boton(contenedor, T.propiedades.moverAlProcesoDe('Risks')); mover.focus(); mover.click(); });
     expect(await b.refs('Participant_1', 'riskRef')).toEqual([]);
     expect(await b.refs('Process_CheckIn', 'riskRef')).toEqual([OVERBOOKING, 'risk-gone']);
+    // The participant keeps no empty `extensionElements`.
+    expect(await b.exportar()).toMatch(/<bpmn:participant id="Participant_1" processRef="Process_CheckIn" ?\/>/);
     expect(contenedor.textContent).not.toContain(T.propiedades.enElPool);
     expect(document.activeElement).toBe(boton(contenedor, T.propiedades.anadirA(riesgosDelProceso)));
 
