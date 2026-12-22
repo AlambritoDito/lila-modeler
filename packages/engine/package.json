@@ -76,6 +76,10 @@
       "types": "./dist/scenario-sheets.d.ts",
       "default": "./dist/scenario-sheets.js"
     },
+    "./risk-report": {
+      "types": "./dist/risk-report.d.ts",
+      "default": "./dist/risk-report.js"
+    },
     "./process-document": {
       "types": "./dist/process-document.d.ts",
       "default": "./dist/process-document.js"
