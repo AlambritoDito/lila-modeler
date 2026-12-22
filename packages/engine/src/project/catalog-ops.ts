@@ -21,9 +21,9 @@ import {
   compareCatalogObjects,
   isAdoptableId,
   isCatalogId,
+  gridOf,
   isEditableCatalogObject,
   isKnownCatalogType,
-  isLevels,
   newCatalogId,
   TYPE_FIELDS,
   type CatalogAttribute,
@@ -422,9 +422,15 @@ const PAIRS = ['inherent', 'residual'] as const;
  * `catalog`, the catalog as the operation leaves it (`scale-range`). `null` when it can, and for a
  * write that changes no assessment field. A stored `scaleRef` that matches no scale, and a scale
  * without a grid, give no range to check; an added `scaleRef` is checked with the other references.
+ * `grids` keeps the level counts of the scales across calls (`gridOf`).
  * @internal shared by create, update, `assessRisk` and `applyCatalogBatch`.
  */
-export function assessmentProblem(catalog: readonly CatalogObject[], before: CatalogObject | undefined, after: CatalogObject): CatalogProblem | null {
+export function assessmentProblem(
+  catalog: readonly CatalogObject[],
+  before: CatalogObject | undefined,
+  after: CatalogObject,
+  grids: Map<CatalogObject, readonly [number, number] | null> = new Map(),
+): CatalogProblem | null {
   if (after.type !== 'risk' || SCALE_FIELDS.every((field) => after[field] === before?.[field])) return null;
   for (const pair of PAIRS) {
     const [likelihood, impact] = [`${pair}Likelihood`, `${pair}Impact`];
@@ -438,12 +444,15 @@ export function assessmentProblem(catalog: readonly CatalogObject[], before: Cat
     return valued ? { reason: 'invalid', detail: '"scaleRef" is required: an assessment is on a scale.' } : null;
   }
   const scale = catalog.find((o) => o.type === 'risk-scale' && o.id === after.scaleRef);
-  if (scale === undefined || !isLevels(scale.likelihoodLevels) || !isLevels(scale.impactLevels)) return null;
+  if (scale === undefined) return null;
+  let grid = grids.get(scale);
+  if (grid === undefined) grids.set(scale, (grid = gridOf(scale)));
+  if (grid === null) return null;
   for (const pair of PAIRS) {
-    for (const [axis, list] of [['Likelihood', scale.likelihoodLevels], ['Impact', scale.impactLevels]] as const) {
+    for (const [axis, levels] of [['Likelihood', grid[0]], ['Impact', grid[1]]] as const) {
       const field = `${pair}${axis}`;
       const level = after[field];
-      if (typeof level === 'number' && level > list.length) return { reason: 'scale-range', field, id: scale.id, level, levels: list.length };
+      if (typeof level === 'number' && level > levels) return { reason: 'scale-range', field, id: scale.id, level, levels };
     }
   }
   return null;
