@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events';
-import { watch as realWatch } from 'node:fs';
+import { mkdirSync, watch as realWatch, writeFileSync } from 'node:fs';
 import type { watch as fsWatch } from 'node:fs';
 import { appendFile, mkdir, mkdtemp, readdir, realpath, rename, rm, symlink, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -365,9 +365,10 @@ describe.runIf(process.platform === 'linux')('watchProject on a project folder o
     for (const watcher of abiertos.splice(0)) watcher.close();
   });
 
-  async function proyecto(): Promise<{ dir: string; avisos: () => number; espera: (change: () => Promise<unknown>) => Promise<void>; calla: (change: () => Promise<unknown>) => Promise<void>; watched: Map<object, string> }> {
+  async function proyecto(antesDeVigilar: (dir: string) => Promise<unknown> = async () => {}): Promise<{ dir: string; avisos: () => number; espera: (change: () => Promise<unknown>) => Promise<void>; calla: (change: () => Promise<unknown>) => Promise<void>; watched: Map<object, string> }> {
     const dir = await realpath(await mkdtemp(join(tmpdir(), 'lila-watch-')));
     await writeProjectFolder(dir, documento());
+    await antesDeVigilar(dir);
     // The real `fs.watch`, keeping count of what is watched and not yet closed.
     const watched = new Map<object, string>();
     const watch = ((folder: string, options: object, listener: () => void) => {
@@ -425,8 +426,8 @@ describe.runIf(process.platform === 'linux')('watchProject on a project folder o
     const { dir, espera } = await proyecto();
     const alta = join(dir, 'processes', 'alta');
     const model = join(alta, 'model.bpmn');
-    // All at once: the model may well be there before `processes/alta` is watched.
-    await espera(async () => { await mkdir(alta, { recursive: true }); await writeFile(model, XML); });
+    // Synchronous, so no event can run in between: the model is there before any watch of its folder.
+    await espera(async () => { mkdirSync(alta, { recursive: true }); writeFileSync(model, XML); });
     await espera(() => appendFile(model, '\n'));
     await espera(() => rm(join(dir, 'processes'), { recursive: true }));
     await espera(async () => { await mkdir(alta, { recursive: true }); await writeFile(model, XML); });
@@ -449,15 +450,27 @@ describe.runIf(process.platform === 'linux')('watchProject on a project folder o
     await calla(() => appendFile(join(dir2, 'alta', 'model.bpmn'), '\n'));
   }, 30_000);
 
+  it('a folder that was there when the watch started is missed when it goes, with the folders inside', async () => {
+    const fuera = await realpath(await mkdtemp(join(tmpdir(), 'lila-fuera-')));
+    const model = join('processes', 'alta', 'model.bpmn');
+    const { dir, espera, watched } = await proyecto(async (root) => {
+      await mkdir(join(root, 'processes', 'alta'), { recursive: true });
+      await writeFile(join(root, model), XML);
+      await rememberSnapshot(join(root, model)); // The app has read it.
+    });
+    await espera(() => rename(join(dir, 'processes'), join(fuera, 'processes')));
+    expect([...watched.values()]).toEqual([dir]);
+  }, 30_000);
+
   it('watches only the folders of a project, and close() leaves none', async () => {
     const fuera = await mkdtemp(join(tmpdir(), 'lila-fuera-'));
     const { dir, espera, calla, watched } = await proyecto();
     await calla(async () => {
-      for (const folder of ['.git/refs', 'node_modules/x', 'copia-vieja', 'processes/alta/runs', 'catalog/Bad Type']) await mkdir(join(dir, folder), { recursive: true });
+      for (const folder of ['.git/refs', 'node_modules/x', 'copia-vieja', 'processes/alta/runs', 'processes/.oculta', 'records/review', 'catalog/Bad Type']) await mkdir(join(dir, folder), { recursive: true });
       await symlink(fuera, join(dir, 'maps'));
       await writeFile(join(fuera, 'ajeno.json'), '{}');
     });
-    expect([...watched.values()].sort()).toEqual(['', 'catalog', 'processes', 'processes/alta'].map((folder) => join(dir, folder)).sort());
+    expect([...watched.values()].sort()).toEqual(['', 'catalog', 'processes', 'processes/alta', 'records'].map((folder) => join(dir, folder)).sort());
     await espera(() => appendFile(join(dir, 'model.bpmn'), '\n'));
     for (const watcher of abiertos.splice(0)) watcher.close();
     expect(watched.size).toBe(0);
