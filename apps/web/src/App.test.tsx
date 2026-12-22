@@ -6466,6 +6466,183 @@ it('the status bar shows the seed of the run on screen, not only the scenario\'s
   expect(container.querySelector('.estado')!.textContent).not.toContain(T.app.semilla('42'));
 });
 
+// ---------- a reparse that lands late (#973) ----------
+
+describe('a read of the canvas that lands when its document is no longer open is discarded (#973)', () => {
+  const ESCENARIO = 'as-is.scenario.json';
+  const pasar = (ms: number) => act(async () => { await new Promise((r) => { setTimeout(r, ms); }); });
+  /** The canvas of `lienzoQueRecuerda` whose export answers `ms` later, with the diagram there was when it was asked. */
+  function lienzoLento(ms: number): { ms: number; dibujar: (xml: string) => Promise<void> } {
+    const lienzo = { ms, dibujar: async (xml: string) => { enLienzo = xml; await act(async () => mocks.changed()); } };
+    let enLienzo = modelo([], []);
+    mocks.abrir.mockImplementation(async (xml: string) => { enLienzo = xml; return true; });
+    mocks.exportXml.mockImplementation(async () => {
+      const xml = enLienzo;
+      if (lienzo.ms > 0) await new Promise((r) => { setTimeout(r, lienzo.ms); });
+      return xml;
+    });
+    return lienzo;
+  }
+  /** One version of the same project on disk, all with the same ids and model revision, with a saved run of `seed`. */
+  async function version(tareas: string[], seed: number): Promise<ProjectDocument> {
+    const pasos = ['Start_A', ...tareas, 'End_A'];
+    const xml = modelo(['Start_A'], tareas).replace('</bpmn:process>', `${pasos.slice(1)
+      .map((id, i) => `<bpmn:sequenceFlow id="Flow_${i}" sourceRef="${pasos[i]}" targetRef="${id}"/>`).join('')}</bpmn:process>`);
+    const escenario = { version: 1, name: 'AS-IS', model: 'model.bpmn', run: { start: '2026-01-05T08:00:00Z', duration: 60, seed: 42 }, resources: {}, elements: {} };
+    const entradas = { ...escenario, run: { ...escenario.run, seed } };
+    const result = simulate((await parseBpmn(xml)).ir, entradas as unknown as Parameters<typeof simulate>[1], { log: false });
+    return { version: 1, id: 'fuera', name: `Version ${seed}`, model: { id: 'Process_semilla', name: 'model.bpmn', xml, revision: 3 },
+      scenarios: { [ESCENARIO]: escenario }, scenarioRevisions: {},
+      runs: [{ id: `run-${seed}`, scenarioName: ESCENARIO, result, inputs: { modelRevision: 3, scenarioRevision: 0, xml, scenario: entradas } }] };
+  }
+  const LARGA = () => version(['Task_A', 'Task_Extra'], 7);
+  const CORTA = () => version(['Task_A'], 8);
+
+  it.each([['the longer version first', LARGA, CORTA], ['the shorter version first', CORTA, LARGA]])('two reloads with the reparse of the first still running, %s', async (_orden, una, otra) => {
+    const [primera, segunda] = [await una(), await otra()];
+    const { avisar, reload } = await montarConVigilancia();
+    await pasar(200);
+    lienzoLento(500);
+    reload.mockResolvedValueOnce(primera).mockResolvedValueOnce(segunda);
+    await avisar();
+    await pasar(250); // The reparse of the first version has read the canvas and waits.
+    await avisar();
+    expect(container.textContent).toContain(segunda.name);
+    await pasar(900);
+
+    expect(reload).toHaveBeenCalledTimes(2);
+    expect(asIs()).toEqual({});
+    expect(vi.mocked(session.setDirty!).mock.calls.at(-1)).toEqual([false]);
+    // Its last saved run is the one shown.
+    expect(container.querySelector('.estado')!.textContent).toContain(T.app.semilla(segunda.name.split(' ')[1]!));
+    // And another change outside reloads at once: nothing is unsaved.
+    reload.mockResolvedValueOnce(primera);
+    await avisar();
+    expect(avisoCambioExterno()).toBeUndefined();
+    expect(reload).toHaveBeenCalledTimes(3);
+  });
+
+  it('two reloads one right after the other end with the second', async () => {
+    const { avisar, reload } = await montarConVigilancia();
+    const [A, B] = [await LARGA(), await CORTA()];
+    const lenta = deferred<ProjectDocument>();
+    lienzoLento(300);
+    reload.mockReturnValueOnce(lenta.promise).mockResolvedValueOnce(B);
+    await avisar();
+    await avisar(); // The first still holds the lock: looked at again 500 ms later.
+    await act(async () => lenta.resolve(A));
+    await pasar(1500);
+    expect(reload).toHaveBeenCalledTimes(2);
+    expect(container.textContent).toContain(B.name);
+    expect(asIs()).toEqual({});
+    expect(vi.mocked(session.setDirty!).mock.calls.at(-1)).toEqual([false]);
+  });
+
+  /** Two processes with the same BPMN id and revision: only the load tells them apart. */
+  async function abrirDos(): Promise<void> {
+    const doc = repositorio([{ slug: 'uno', name: 'Uno' }, { slug: 'dos', name: 'Dos' }]);
+    const model = (tareas: string[]) => ({ id: 'Process_semilla', name: 'model.bpmn', xml: modelo(['Start_A'], tareas), revision: 0 });
+    await abrirRepositorio({ ...doc, model: model(['Task_A']), processes: [{ ...doc.processes![0]!, model: model(['Task_B']) }] });
+    await click(T.app.modos.simular);
+    await pasar(200);
+  }
+
+  it('a reparse running when the process on the canvas changes does not reach the other process', async () => {
+    const lienzo = lienzoLento(0);
+    await abrirDos();
+    lienzo.ms = 600;
+    await lienzo.dibujar(modelo(['Start_A'], ['Task_A', 'Task_Nueva']));
+    await pasar(200); // That reparse waits for its export; the switch reads the canvas at once.
+    lienzo.ms = 0;
+    await act(async () => pestanasProceso()[1]!.click());
+    await pasar(900);
+    expect(pestanasProceso()[1]!.getAttribute('aria-current')).toBe('true');
+    expect(asIs()).toEqual({});
+  });
+
+  it('a task drawn right before leaving its process is seeded there, once, and saved', async () => {
+    const lienzo = lienzoLento(0);
+    await abrirDos();
+    await lienzo.dibujar(modelo(['Start_A'], ['Task_A', 'Task_Nueva']));
+    await act(async () => pestanasProceso()[1]!.click()); // Well within the 150 ms of the reparse.
+    expect(asIs()).toEqual({});
+    await pasar(200);
+    expect(asIs()).toEqual({});
+    await act(async () => pestanasProceso()[0]!.click());
+    await pasar(200);
+    const semilla = { Task_Nueva: { processingTime: { type: 'constant', value: 60 } } };
+    expect(asIs()).toEqual(semilla);
+    await click(T.app.guardar);
+    const guardado = vi.mocked(session.saveProject).mock.calls.at(-1)![0];
+    expect(guardado.scenarios[ESCENARIO]!['elements']).toEqual(semilla);
+    expect(guardado.scenarioRevisions[ESCENARIO]).toBe(1);
+  });
+
+  it('the seeding is kept when the reparse lands while the process is being left', async () => {
+    const lienzo = lienzoLento(0);
+    await abrirDos();
+    await lienzo.dibujar(modelo(['Start_A'], ['Task_A', 'Task_Nueva']));
+    lienzo.ms = 400;
+    // The switch reads the canvas for 400 ms; the reparse starts meanwhile and answers first.
+    await act(async () => pestanasProceso()[1]!.click());
+    lienzo.ms = 0;
+    await pasar(800);
+    await act(async () => pestanasProceso()[0]!.click());
+    await pasar(200);
+    expect(asIs()).toEqual({ Task_Nueva: { processingTime: { type: 'constant', value: 60 } } });
+  });
+
+  it('of two quick edits the last one stays, although the first reparse ends later', async () => {
+    const lienzo = lienzoLento(0);
+    await abrirDos();
+    lienzo.ms = 600;
+    await lienzo.dibujar(modelo(['Start_A'], ['Task_A', 'Task_Uno']));
+    await pasar(200);
+    lienzo.ms = 0;
+    await lienzo.dibujar(modelo(['Start_A'], ['Task_A', 'Task_Dos']));
+    await pasar(900);
+    expect(Object.keys(asIs())).toEqual(['Task_Dos']);
+  });
+
+  it('Run waiting for the reparse of a process does not run the one it is left for', async () => {
+    const lienzo = lienzoLento(0);
+    await abrirDos();
+    await lienzo.dibujar(modelo(['Start_A'], ['Task_A', 'Task_Nueva']));
+    await click(T.app.ejecutar);
+    await act(async () => pestanasProceso()[1]!.click());
+    await pasar(300);
+    expect(mocks.gate).not.toHaveBeenCalled();
+    expect(modoActivo()).toBe(T.app.modos.simular);
+  });
+
+  it('a recovery copy being read when the process changes is not written with the two mixed, and is made again', async () => {
+    const puente = puenteRecuperacion(null);
+    vi.useFakeTimers();
+    const avanzar = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+    try {
+      const lienzo = lienzoLento(0);
+      await montar();
+      const doc = repositorio([{ slug: 'uno', name: 'Uno' }, { slug: 'dos', name: 'Dos' }]);
+      const model = (tarea: string) => ({ id: 'Process_semilla', name: 'model.bpmn', xml: modelo(['Start_A'], [tarea]), revision: 1 });
+      await abrirRepositorio({ ...doc, model: { ...model('Task_A'), revision: 0 }, processes: [{ ...doc.processes![0]!, model: model('Task_B') }] });
+      await avanzar(200);
+      await lienzo.dibujar(modelo(['Start_A'], ['Task_A', 'Task_Nueva']));
+      await avanzar(4500);
+      lienzo.ms = 1000;
+      await avanzar(700); // The copy is waiting for the canvas.
+      lienzo.ms = 0;
+      await act(async () => pestanasProceso()[1]!.click());
+      await avanzar(1000);
+      expect(puente.writeRecovery).not.toHaveBeenCalled();
+      await avanzar(5000);
+      expect(puente.writeRecovery).toHaveBeenCalledOnce();
+      const copia = decodeLila(puente.writeRecovery.mock.calls[0]![0] as Uint8Array);
+      expect(copia.model.xml).toContain('Task_Nueva');
+      expect(copia.processes![0]!.model.xml).toContain('Task_B');
+    } finally { vi.useRealTimers(); }
+  });
+});
+
 // ---------- Lote M, C5: results on the map, Space, compare from a duplicate ----------
 
 it('Space plays and pauses the tokens on the Results map, never while typing, on a button, or outside Results (Lote M)', async () => {
