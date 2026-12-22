@@ -980,8 +980,8 @@ const es: AgentToolMessages = {
   insightSimulated: () => 'simulado',
   insightDateUnknown: () => 'fecha desconocida',
   insightNotSimulated: () => 'Sin simular',
-  insightCostPerCase: (currency) => `Costo por caso (${currency ?? 'run currency'})`,
-  insightTotalCost: (currency) => `Costo total (${currency ?? 'run currency'})`,
+  insightCostPerCase: (currency) => `Costo por caso (${currency ?? 'moneda de la corrida'})`,
+  insightTotalCost: (currency) => `Costo total (${currency ?? 'moneda de la corrida'})`,
   insightPersonsOmitted: (count) => `${count} ${count === 1 ? 'persona, nombre no incluido' : 'personas, nombres no incluidos'}`,
   riskProcessUnreadable: (name, slug, message) => `No se puede leer el proceso "${name}" (${slug}), así que no se exportó nada: ${message}`,
   // `lila risk` (#777)

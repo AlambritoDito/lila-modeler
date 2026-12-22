@@ -26,6 +26,7 @@ import type { CatalogoPanel } from './SelectorCatalogo';
 import { CatalogPanel } from './CatalogPanel';
 import { evaluarRiesgo } from './EvaluacionRiesgo';
 import { RaciView } from './RaciView';
+import { ProcessCard, type DestinoFicha } from './ProcessCard';
 import { RiskRegister } from './RiskRegister';
 import { RiskHeatmap } from './RiskHeatmap';
 import { RiskControlMatrix } from './RiskControlMatrix';
@@ -669,6 +670,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
   /** #94: the RACI view, a dialog mounted while open. */
   const [raciAbierto, setRaciAbierto] = useState(false);
   const [registroAbierto, setRegistroAbierto] = useState(false);
+  const [fichaAbierta, setFichaAbierta] = useState(false);
   /** #785: the risk heatmap. */
   const [mapaAbierto, setMapaAbierto] = useState(false);
   const [matrizAbierta, setMatrizAbierta] = useState(false);
@@ -1276,6 +1278,11 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
     if (suelto || ioBusy || karaoke || modelador === null || document.querySelector('dialog[open], .bienvenida') !== null) return;
     setRegistroAbierto(true);
   }
+  /** #928: the process card, under the same conditions as the catalog panel. */
+  function abrirFicha(): void {
+    if (suelto || ioBusy || karaoke || modelador === null || document.querySelector('dialog[open], .bienvenida') !== null) return;
+    setFichaAbierta(true);
+  }
   /** #785: the risk heatmap, under the same conditions as the catalog panel. */
   function abrirMapaRiesgos(): void {
     if (suelto || ioBusy || karaoke || modelador === null || document.querySelector('dialog[open], .bienvenida') !== null) return;
@@ -1666,6 +1673,27 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
       avisoSinDibujo.current = S.registroRiesgos.sinDibujo(uso.nombre);
       setIoError(avisoSinDibujo.current);
     }
+  }
+
+  /** #928: a row of the process card opens its source; the card has closed by then. */
+  async function irDesdeFicha(destino: DestinoFicha): Promise<void> {
+    if (destino.tipo === 'elemento') return irAUsoDeRiesgo(destino, destino.delProceso);
+    if (destino.tipo === 'proceso') return abrirProcesoDelArbol(destino.slug);
+    // The panel opens on the object, as from the risk register.
+    if (destino.tipo === 'objeto') { if (abrirCatalogo()) setObjetoPedido(catalogKey(destino.objeto)); return; }
+    const indice = procesos.findIndex((p) => p.slug === destino.slug);
+    volverAlProceso();
+    if (procesos.length > 1 && indice >= 0 && indice !== activo) {
+      await cambiarProceso(indice);
+      if (procesoEnLienzo.current !== destino.slug) return;
+    }
+    setComparacion(null);
+    // A scenario removed since the run is not selected: the process keeps the one it has.
+    const escenariosDeEse = procesos.length > 1 ? procesos[indice]?.scenarios ?? {} : escenarios;
+    if (Object.hasOwn(escenariosDeEse, destino.escenario)) { setEscenarioId(destino.escenario); soltarSeleccion(); cancelarCorrida(); }
+    setModo(destino.vigente ? 'resultados' : 'simular');
+    setPestana('simulacion');
+    setReproduciendo(false);
   }
 
   /** The process on the canvas as it is now: the exported XML plus its scenarios and runs. */
@@ -2947,6 +2975,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
       // Validate paths (LILA-065) lost its mode (Lote M): a Model tool, here and over the canvas.
       modelador !== null && bpmnEnLienzo && { grupo: 'acciones', nombre: S.c5.validarRutas, elegir: () => { elegirModo('modelar'); setRutasActivas(true); } },
       accion('ajustes'),
+      !suelto && modelador !== null && { grupo: 'acciones', nombre: S.fichaProceso.abrir, elegir: abrirFicha },
       // The exports have no key of their own (#451): the File menu's entries, reachable from here too.
       // #797: with a map shown they export the map.
       modelador !== null && { grupo: 'acciones', nombre: (DESKTOP ? S.app.menuEscritorio : S.app).exportarSvg, elegir: () => ejecutar('exportarSvg') },
@@ -3883,6 +3912,13 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
         onIr={(destino) => void irAUso(destino)}
         onCerrar={() => setRaciAbierto(false)}
       />}
+      {fichaAbierta && <ProcessCard
+        leer={leerParaRaci}
+        mostrarIds={avanzado}
+        onExportar={(datos, proceso) => void exportarRaci('xlsx', datos, `${S.fichaProceso.archivo} ${proceso}`)}
+        onIr={(destino) => void irDesdeFicha(destino)}
+        onCerrar={() => setFichaAbierta(false)}
+      />}
       {registroAbierto && <RiskRegister
         leer={leerParaRaci}
         mostrarIds={avanzado}
@@ -4047,6 +4083,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
               <button type="button" title={suelto ? S.catalogo.necesitaProyecto : undefined} disabled={suelto || ioBusy || modelador === null} onClick={abrirRegistroRiesgos}>{S.registroRiesgos.abrir}</button>
               <button type="button" title={suelto ? S.catalogo.necesitaProyecto : undefined} disabled={suelto || ioBusy || modelador === null} onClick={abrirMapaRiesgos}>{S.mapaRiesgos.abrir}</button>
               <button type="button" title={suelto ? S.catalogo.necesitaProyecto : undefined} disabled={suelto || ioBusy || modelador === null} onClick={abrirMatrizRiesgos}>{S.matrizRiesgos.abrir}</button>
+              <button type="button" title={suelto ? S.catalogo.necesitaProyecto : undefined} disabled={suelto || ioBusy || modelador === null} onClick={abrirFicha}>{S.fichaProceso.abrir}</button>
               <button type="button" disabled={deshacerCatalogo === null} onClick={() => void deshacerCambioCatalogo()}>{S.catalogo.deshacer}</button>
               {mapas !== undefined && <button type="button" disabled={ioBusy || modelador === null} onClick={abrirListaMapas}>{S.mapas.abrirMenu}</button>}
               {(mapas?.length ?? 0) > 0 && <button type="button" disabled={ioBusy || modelador === null} onClick={abrirElMapa}>{S.mapas.abrirElMapa}</button>}
@@ -4074,6 +4111,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
               <button type="button" title={suelto ? S.catalogo.necesitaProyecto : undefined} disabled={suelto || ioBusy || modelador === null} onClick={abrirRegistroRiesgos}>{S.registroRiesgos.abrir}</button>
               <button type="button" title={suelto ? S.catalogo.necesitaProyecto : undefined} disabled={suelto || ioBusy || modelador === null} onClick={abrirMapaRiesgos}>{S.mapaRiesgos.abrir}</button>
               <button type="button" title={suelto ? S.catalogo.necesitaProyecto : undefined} disabled={suelto || ioBusy || modelador === null} onClick={abrirMatrizRiesgos}>{S.matrizRiesgos.abrir}</button>
+              <button type="button" title={suelto ? S.catalogo.necesitaProyecto : undefined} disabled={suelto || ioBusy || modelador === null} onClick={abrirFicha}>{S.fichaProceso.abrir}</button>
               <button type="button" disabled={deshacerCatalogo === null} onClick={() => void deshacerCambioCatalogo()}>{S.catalogo.deshacer}</button>
               {mapas !== undefined && <button type="button" disabled={ioBusy || modelador === null} onClick={abrirListaMapas}>{S.mapas.abrirMenu}</button>}
               {(mapas?.length ?? 0) > 0 && <button type="button" disabled={ioBusy || modelador === null} onClick={abrirElMapa}>{S.mapas.abrirElMapa}</button>}
