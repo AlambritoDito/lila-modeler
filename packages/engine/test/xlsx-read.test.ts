@@ -130,3 +130,54 @@ describe('percentage cells and the date system (#963)', () => {
     expect(performance.now() - started).toBeLessThan(4000);
   });
 });
+
+describe('unclosed tags are read in linear time (#1051)', () => {
+  const W = 'xl/worksheets/sheet1.xml';
+  const crafted: Record<string, (n: number) => [string, string]> = {
+    row: (n) => [W, '<row>'.repeat(n)],
+    'row without ">"': (n) => [W, '<row '.repeat(n)],
+    c: (n) => [W, `<row>${'<c>'.repeat(n)}</row>`],
+    v: (n) => [W, `<row><c>${'<v>'.repeat(n)}</c></row>`],
+    is: (n) => [W, `<row><c t="inlineStr">${'<is>'.repeat(n)}</c></row>`],
+    'cell reference of digits': (n) => [W, `<row><c r="${'1'.repeat(n)}a"><v>1</v></c></row>`],
+    si: (n) => ['xl/sharedStrings.xml', '<si>'.repeat(n)],
+    t: (n) => ['xl/sharedStrings.xml', `<si>${'<t>'.repeat(n)}</si>`],
+    rPh: (n) => ['xl/sharedStrings.xml', `<si>${'<rPh>'.repeat(n)}</si>`],
+    DOCTYPE: (n) => [W, '<!DOCTYPE '.repeat(n)],
+    'DOCTYPE subset': (n) => [W, '<!DOCTYPE['.repeat(n)],
+    sheet: (n) => ['xl/workbook.xml', '<sheet '.repeat(n)],
+    Relationship: (n) => ['xl/_rels/workbook.xml.rels', '<Relationship '.repeat(n)],
+  };
+
+  /** Best of three, in ms: the noise of a loaded machine only adds time. */
+  function best(part: string, xml: string): number {
+    const bytes = zipSync({ 'xl/workbook.xml': strToU8('<sheet name="S"/>'), [part]: strToU8(xml) });
+    return Math.min(
+      ...[0, 1, 2].map(() => {
+        const started = performance.now();
+        try {
+          readWorkbook(bytes);
+        } catch (error) {
+          expect(error).toHaveProperty('reason', 'out-of-bounds');
+        }
+        return performance.now() - started;
+      }),
+    );
+  }
+
+  test.each(Object.entries(crafted))('%s: 8 times the tags takes about 8 times as long, not 64', (_name, make) => {
+    // The floor keeps a sub-millisecond reading from making the ratio noise.
+    const small = Math.max(best(...make(10_000)), 3);
+    expect(best(...make(80_000)) / small).toBeLessThan(24);
+  }, 120_000);
+
+  test('what follows an unclosed tag is still read as before', () => {
+    expect(readWorkbook(book('<c r="B1"><v>1</v><c r="C1"/><c r="D1"><v>2</v></c>'))[0]!.rows).toEqual([[null, 1]]);
+    const [sheet] = readWorkbook(zipSync({
+      'xl/workbook.xml': strToU8('<!DOCTYPE x [<!ENTITY a "<si>">] ><sheet name="S"/><sheet'),
+      'xl/sharedStrings.xml': strToU8('<si><t>a</t><rPh><t>no</t></rPh><t/><rPh></si><si/><si><t>b</t></si><si>'),
+      [W]: strToU8('<row r="1"><c t="s"><v>0</v></c><c t="s"><v>2</v></c></row><row><row r="2"/><row/>'),
+    }));
+    expect(sheet!.rows).toEqual([['a', 'b'], [], []]);
+  });
+});
