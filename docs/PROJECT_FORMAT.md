@@ -435,3 +435,27 @@ writes, so writers in different processes (the desktop, the CLI, MCP servers) ta
 that cannot get the lock within 3 seconds refuses with `E-ARCHIVO-OCUPADO` (nothing is written). The
 holder touches the lock every 2 seconds, so a lock untouched for 10 seconds is removed as left by a
 crash; a writer only removes a lock whose token (a random id written into it) it has checked.
+
+### More than one writer of a folder
+
+Every writer of a project folder (the desktop's save, `patch_scenario`) holds
+`lila-project.json.lock` in the folder, under the same rules, from its checks until it has recorded
+what it wrote. The name does not depend on the manifest: a version 1 folder that holds only a
+`model.bpmn` uses the same lock, and so does a save of one `.bpmn` of the folder. A process folder of
+a repository is written under the lock of the repository.
+
+- **No file goes missing.** Each previous file is kept beside the new one as `*.prev-*` (a hard link,
+  or a copy where the disk has none) and the new one is renamed over it. Only a file that the save
+  removes is moved aside. The `*.prev-*` files are deleted when every file is in place.
+- **A lost lock.** A writer suspended for more than 10 seconds (a computer that sleeps) can lose its
+  lock to another one. It reads its token again before each file: if it is not there, it stops,
+  deletes its own temporary files and undoes nothing, because undoing could erase the other's save.
+  When nothing had been replaced the answer is `E-ARCHIVO-OCUPADO`, otherwise `E-GUARDADO-CORTADO`.
+- **A folder left half written**, by a lost lock or by a crash, still has its `*.prev-*` files. The
+  next time it is opened, the project's problems say that a save was cut short and name them. They
+  are never deleted for the user.
+- **Opening during a save.** What opens is one save, never the files of two. Opening waits for the
+  save to end, or for its lock to count as a crash's, and reads the folder again if a save ran while
+  it was being read. A save still running after 11 seconds is reported in the project's problems.
+- `patch_scenario` refuses, as changed on disk, when a file it worked out its result from was saved by
+  another writer before it got the lock.

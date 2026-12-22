@@ -7,7 +7,7 @@
  * annotated copy of `examples/pedido/model.bpmn` and compare the same inventory.
  *
  * **What is exercised, and why it is bpmn-js and not an imitation.** A real `Modeler` is built
- * here, with the same `moddleExtensions: { lila }` as `Modeler.tsx`, and the round trip goes
+ * here, with the same `moddleExtensions: LILA_MODDLE` as `Modeler.tsx`, and the round trip goes
  * through `modeler.get('moddle')`. That service is not a lookalike: `BaseViewer` builds one
  * moddle in its constructor, publishes it to the injector as `moddle: [ 'value', moddle ]`, and
  * that is the object its `importXML` reads the XML with (`this._moddle.fromXML(xml,
@@ -26,8 +26,10 @@
  */
 import Modeler from 'bpmn-js/lib/Modeler';
 import type { Moddle } from 'bpmn-moddle';
+import { LILA_MODDLE, readAnnotations } from '@lila-modeler/engine/bpmn';
+import { processesOf } from '@lila-modeler/engine/project';
 import { describe, expect, it } from 'vitest';
-import lila from '../../../packages/engine/src/bpmn/lila.moddle.json' with { type: 'json' };
+import { SIPOC_PARTIES, sipocHotelRepository } from '../../../packages/engine/test/project/fixtures/sipoc-hotel.js';
 import {
   LILA_URI,
   annotatedPedido,
@@ -43,7 +45,7 @@ import {
 function moddleDeBpmnJs(descriptor: boolean): Moddle {
   const container = document.createElement('div');
   document.body.appendChild(container);
-  const opciones = descriptor ? { container, moddleExtensions: { lila } } : { container };
+  const opciones = descriptor ? { container, moddleExtensions: LILA_MODDLE } : { container };
   const modeler = new Modeler(opciones);
   const moddle = modeler.get('moddle') as Moddle;
 
@@ -104,5 +106,18 @@ describe('what the descriptor changes, and what it does not', () => {
     expect(lilaInventory(sin)).toEqual(lilaInventory(con));
     expect(con).toContain(`xmlns:lila="${LILA_URI}"`);
     expect(sin).toContain(`xmlns:lila="${LILA_URI}"`);
+  });
+});
+
+/** #1003: the canvas half (import, rename with the command, save) is in `sipocLienzo.test.ts`. */
+describe('suppliers and customers of a process', () => {
+  it.each([['with the descriptors', true], ['without them, as an older or a foreign app', false]])('%s, a renamed task leaves the six of Check-in', async (_name, descriptor) => {
+    const xml = processesOf(await sipocHotelRepository()).find((p) => p.slug === 'check-in')!.model.xml;
+    const moddle = moddleDeBpmnJs(descriptor);
+    const { rootElement, elementsById } = await moddle.fromXML(xml, 'bpmn:Definitions');
+    (elementsById!['Task_Greet'] as { name?: string }).name = 'Welcome guest';
+    const out = (await moddle.toXML(rootElement, { format: true })).xml;
+    expect(out).toContain('name="Welcome guest"');
+    expect((await readAnnotations(out))['Process_CheckIn']).toMatchObject(SIPOC_PARTIES['check-in']);
   });
 });
