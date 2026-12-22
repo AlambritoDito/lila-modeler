@@ -45,11 +45,13 @@ interface Props {
   catalogo: CatalogoPanel;
   /** Writes the reference: an object's id, or `''` to clear it. */
   onElegir: (id: string) => void;
+  /** #789: ids not offered (a list field's other entries); they still resolve, and are not offered to «Create». */
+  ocultos?: ReadonlySet<string>;
 }
 
 type Fila = { readonly clave: string; readonly texto: string; readonly elegir: () => void };
 
-export function SelectorCatalogo({ campo, tipo, valor, catalogo, onElegir }: Props): React.JSX.Element {
+export function SelectorCatalogo({ campo, tipo, valor, catalogo, onElegir, ocultos }: Props): React.JSX.Element {
   const S = useStrings();
   const base = useId();
   const listaId = `${base}-lista`;
@@ -86,7 +88,7 @@ export function SelectorCatalogo({ campo, tipo, valor, catalogo, onElegir }: Pro
   const texto = consulta ?? '';
   const filas: Fila[] = abierto
     ? [
-      ...pickerOptions(catalogo.objetos, tipo, texto).map((o): Fila => ({ clave: `o:${o.object.id}`, texto: o.label, elegir: () => elegir(o.object.id) })),
+      ...pickerOptions(catalogo.objetos, tipo, texto).filter((o) => ocultos?.has(o.object.id) !== true).map((o): Fila => ({ clave: `o:${o.object.id}`, texto: o.label, elegir: () => elegir(o.object.id) })),
       ...[createName(catalogo.objetos, tipo, texto)].filter((n) => n !== null).map((nombre): Fila => ({ clave: 'crear', texto: S.catalogo.crear(nombre), elegir: () => crear(nombre) })),
     ]
     : [];
