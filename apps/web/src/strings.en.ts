@@ -264,6 +264,8 @@ export const en = {
     cambioExterno: 'The file changed outside Lila',
     recargarCambioExterno: 'Reload',
     mantenerMios: 'Keep mine',
+    datosDelPoolPerdidos: 'Deleting the only pool removed the data of its process (name, documentation, references). Undo brings it back.',
+    cerrarAvisoPool: 'Close',
     diagramaSuelto: 'Loose diagram: scenarios and runs are not saved until «Save as»',
     perdidaAlExportar: (n: number, lista: string): string =>
       `${n} ${n === 1 ? 'element or reference' : 'elements or references'} will be lost on export: ${lista}`,
@@ -3174,6 +3176,8 @@ export const en = {
     modelado: {
       grupo: 'Group',
       proceso: 'Process box',
+      /** A box that stands for a catalog object (RM-07 § 3); it titles the panel. */
+      objeto: 'Object box',
       etiqueta: 'Label',
       enlace: 'Link',
       enlazar: 'Link to another box',

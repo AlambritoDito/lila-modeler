@@ -200,9 +200,11 @@ autosave is not an option.
 
 **Content not saved yet.** A version created in the session has its files in the document
 (`versionContents`, § 9) until the first save that writes it; then they are dropped from there. So a version
-that was never saved survives the recovery copy and a browser reload with no new mechanism. When
-`recovery.lila` is restored, the frozen files it holds go back to `versionContents`, and the others are read
-from the source. A deletion not saved yet does not survive: a card the source has and the recovery copy
+that was never saved survives the desktop's recovery copy with no new mechanism. A browser has no recovery
+copy: a reload opens the last document saved there, so a version created since then is lost with every other
+unsaved change, and the browser asks before leaving the page **(ran** with a change of today's app**)**.
+When `recovery.lila` is restored, the frozen files it holds go back to `versionContents`, and the others are
+read from the source. A deletion not saved yet does not survive: a card the source has and the recovery copy
 lacks is loaded again, because nothing tells it from one that another program added. The confirmation says
 so (§ 4.4).
 
@@ -266,8 +268,9 @@ version one can export the process document, the diagram and the `.bpmn`.
   (§ 2.5). The confirmation says both (§ 4.4).
 - **How a writer knows.** A frozen file is left out of a save in place when its card was read **or written**
   in this session and is no longer in the document; in a folder it is deleted from disk. A browser drops
-  them from its byte store at the deletion. Files whose card this session never read or wrote are always
-  kept. A deleted version is not carried by a copy.
+  them from its byte store with the save that writes the deletion, not before: a reload without saving
+  brings the card back, and its files must still be there. Files whose card this session never read or wrote
+  are always kept. A deleted version is not carried by a copy.
 
 ### 3.4 What happens to versions when something else changes
 
@@ -278,7 +281,7 @@ version one can export the process document, the diagram and the `.bpmn`.
 | Import a process or a repository into another | They do not come; the import says so |
 | Duplicate a process | No command does it today (read). One that comes later does not copy them |
 | Copy the repository | They go with it, whole |
-| **Delete a catalog object** that only versions use | Not refused. Uses in the working drafts and on maps ([RM-07](MAP_KINDS.md) § 10.3) refuse it as always. The confirmation and the answer say in how many versions it appears; it shows there as unresolved |
+| **Delete a catalog object** that only versions use | Not refused. Uses in the working drafts and on maps ([RM-07](MAP_KINDS.md) § 10.3) refuse it as always. The confirmation and the answer say in how many versions it appears, and which could not be read; it shows there as unresolved |
 | `replaceWith`, `removeReferences`, adopting an id | Never touch frozen content |
 
 **Where used.** The usage index of RM-01 § 4 covers the working drafts and does not change. Uses in
@@ -294,7 +297,7 @@ reference (`&#`), which could hide it.
 | Save as in the four directions, `lila project copy`, browser download or save after a reload | Same | Carried (RM-04 § 9.1); no digest check, as found |
 | "Save a copy without attached files" | Same | Carried |
 | `recovery.lila` | In it | Only `versionContents`; the rest from the source (RM-04 § 11). If the source is gone: `missing` |
-| Browser reload | From the mirror | From the byte store; what it could not keep: `missing` |
+| Browser reload | From the mirror, which holds the last saved document | From the byte store; what it could not keep: `missing` |
 
 What exists today, for these entries as kept entries: saving in place, and the four directions of Save as
 through the engine **(ran on alpha.8)**; the browser and recovery paths **(read)**. `lila project copy` and
@@ -874,9 +877,11 @@ All take the `.lila`; the exports below also take the project folder where they 
   `--scenario` and `--overlay` are refused as invalid use.
 - `lila process delete` and `delete_process` gain `--delete-versions`/`deleteVersions`, and the answer
   `keptVersions` or `deletedVersions` (ids); `lila catalog usages` and `find_usages` gain
-  `--versions`/`versions`; the delete of an object answers `versionUses` (a count). `lila project show`
-  and `get_project` gain `versions` (a count) per process. **Each new member appears only when the
-  project has a version**, so every answer without versions is byte for byte today's.
+  `--versions`/`versions`; the delete of an object answers `versionUses` (how many versions use it, each
+  counted once) and, only when there are some, `unreadableVersions` (the ids of the versions whose content
+  could not be read, which are not in the count). `lila project show` and `get_project` gain `versions` (a
+  count) per process. **Each new member appears only when the project has a version**, so every answer
+  without versions is byte for byte today's.
 - **Persons.** `compare_process_versions` and its command follow the one rule of #993: in `references`, an
   id that a person has, or that starts with `person-`, and does not resolve to the type expected, is
   replaced in its `"<relation> <id>"` by "a person (name left out)" unless persons are asked for. Names,
@@ -978,7 +983,7 @@ after the first release that writes these files.
 | 4 | `versionRuns` and results by version | Engine | 3 | A run stored by the app and one by the CLI match; another seed does not; nor each of the four orders of § 6.3 swapped; a scenario deleted and created again does not |
 | 5 | Origin lines; document, diagram and `.bpmn` of a version | Engine | 2 | Each row of § 8 in both languages, Word and HTML, with an injected date; bytes identical without versions |
 | 6 | CLI and MCP | Engine, `packages/mcp` | 2, 3, 4, 5 | Each row of § 11; persons sweep of `compare`; answers identical without versions |
-| 7 | The app's plumbing: reading a version, watcher, recovery, reload | `apps/web/src/store/`, `apps/desktop/src/` | 1 | A version not saved yet survives a reload and a restored recovery copy; Save as in the four directions |
+| 7 | The app's plumbing: reading a version, watcher, recovery, reload | `apps/web/src/store/`, `apps/desktop/src/` | 1 | A version not saved yet survives a restored recovery copy; a saved one survives a browser reload; Save as in the four directions |
 | 8 | List of versions, create, states, notices, read-only view | New views, `strings.*`, `app.css` | 2, 7 | Sizes before and after; the texts of § 4.4; expired with a fixed clock; nothing editable |
 | 9 | Recover and delete; deleting a process with versions | The same | 8 | The three buttons; the draft comes back from its version |
 | 10 | Comparison: list and marks on the diagram | The same | 3, 8 | § 6.7, keyboard included; not by colour alone |

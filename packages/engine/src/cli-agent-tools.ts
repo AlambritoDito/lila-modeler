@@ -199,7 +199,8 @@ async function annotateCommand(argv: readonly string[], locale: Locale): Promise
   const { suppliers, customers, ...after } = result.after;
   printAnnotations(after, locale);
   for (const [label, list, of] of [[T.sipocSuppliers(), 'suppliers', suppliers], [T.sipocCustomers(), 'customers', customers]] as const) {
-    if (parties[list] !== undefined && of !== undefined) console.log(`  ${label}: ${of.map((p) => `${p.type}=${p.ref}`).join(', ')}`);
+    // A list this call cleared is absent from `after`: it still gets its line.
+    if (parties[list] !== undefined) console.log(`  ${label}: ${of?.map((p) => `${p.type}=${p.ref}`).join(', ') || T.riskNone()}`);
   }
   if (result.removedFromPools) console.log(T.partiesRemovedFromPools(result.removedFromPools, result.dryRun));
   return 0;

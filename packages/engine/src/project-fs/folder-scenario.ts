@@ -4,15 +4,17 @@
  * `lila-project.json` with the write, or the saved runs of the old values would still count as
  * current. Node only.
  */
-import { lstat, readdir, readFile, realpath } from 'node:fs/promises';
+import { lstat, readdir, realpath } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 
 import { agentToolMessages } from '../messages/agent-tools.js';
 import { messages } from '../messages/index.js';
 import type { Locale } from '../messages/types.js';
+import { parseProjectJson } from '../project/json-bounds.js';
 import { nextScenarioRevisions, readRepositoryManifest, type ScenarioDocument } from '../project/index.js';
 import { withLilaLock } from './lock.js';
 import { commitProjectFiles, ProjectIOError, rememberSnapshot, type WriteProjectFsImpl } from './projectIO.js';
+import { readFile } from './read-file.js';
 
 const MANIFEST_FILE = 'lila-project.json';
 const PROCESSES_DIR = 'processes';
@@ -31,7 +33,7 @@ const exists = (path: string): Promise<boolean> => lstat(path).then(() => true, 
 async function readObject(path: string): Promise<Json | undefined> {
   try {
     if (!(await lstat(path)).isFile()) return undefined;
-    const value: unknown = JSON.parse(await readFile(path, 'utf8'));
+    const value = parseProjectJson(await readFile(path, 'utf8'));
     return isObject(value) ? value : undefined;
   } catch {
     return undefined;
@@ -166,7 +168,7 @@ async function sameSources(sources: ScenarioSources): Promise<boolean> {
   for (const [path, before] of sources) {
     let now: string | undefined;
     try {
-      now = JSON.stringify(JSON.parse(await readFile(path, 'utf8')));
+      now = JSON.stringify(parseProjectJson(await readFile(path, 'utf8')));
     } catch {
       now = undefined;
     }

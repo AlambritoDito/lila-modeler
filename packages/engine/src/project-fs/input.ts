@@ -14,7 +14,7 @@
  * the project folder and in the web app, and the CLI's model-mismatch check needs no special case.
  * Those paths never exist on disk; `lilaScenarioReader` serves them from memory.
  */
-import { lstat, readFile, stat } from 'node:fs/promises';
+import { lstat, stat } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 
 import { messages, type Locale } from '../messages/index.js';
@@ -31,9 +31,11 @@ import {
   type ProjectDocument,
   type ScenarioDocument,
 } from '../project/index.js';
+import { localizedReason, parseProjectJson } from '../project/json-bounds.js';
 import { readLilaBytes, writeLilaFile } from './lilaFile.js';
 import { isLilaPath } from './paths.js';
 import { ProjectIOError, readProjectFolder } from './projectIO.js';
+import { readFile } from './read-file.js';
 
 const SCENARIO_SUFFIX = '.scenario.json';
 const MODEL_FILE = 'model.bpmn';
@@ -141,7 +143,7 @@ export function unreadableLila(error: unknown, path: string, locale: Locale): un
   const [code, why] =
     error.reason === 'inflated'
       ? ['E-LIMITE-ARCHIVO', C.lilaInflated()]
-      : [error.code, error.damagedEntry === undefined ? error.message : C.lilaChecksum(JSON.stringify(error.damagedEntry))];
+      : [error.code, error.damagedEntry === undefined ? localizedReason(error.message, locale) : C.lilaChecksum(JSON.stringify(error.damagedEntry))];
   return new Error(C.lilaUnreadable(path, `${code}: ${why}`));
 }
 
@@ -233,7 +235,7 @@ export async function openExportSource(
   if (info === null) throw new Error(C.exportNeedsLila(path));
   let manifest: { id?: unknown } | null = null;
   try {
-    if (info.isFile()) manifest = JSON.parse(await readFile(join(path, MANIFEST_FILE), 'utf8')) as { id?: unknown } | null;
+    if (info.isFile()) manifest = parseProjectJson(await readFile(join(path, MANIFEST_FILE), 'utf8')) as { id?: unknown } | null;
   } catch {
     // not JSON
   }

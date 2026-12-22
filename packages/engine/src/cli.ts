@@ -10,7 +10,7 @@
  * `docs/BIZAGI_PARITY.md`.
  */
 
-import { mkdirSync, readFileSync } from 'node:fs';
+import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
@@ -52,6 +52,7 @@ import { lilaEncodingWarning } from './project-fs/bpmn-file.js';
 import { onLilaProcessOpened } from './project-fs/input.js';
 import { isLilaPath } from './project-fs/paths.js';
 import { saveSimulationRun } from './project-fs/save-run.js';
+import { readFileSync } from './project-fs/read-file.js';
 import { simulate } from './core/run.js';
 import type { EventLogRow, RunResult } from './core/result.js';
 import {
