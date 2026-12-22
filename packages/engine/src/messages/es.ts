@@ -67,6 +67,7 @@ const MANUAL_COLUMNS: Record<ManualColumn, string> = {
   name: 'Nombre', description: 'Descripción', parent: 'Unidad superior', roles: 'Roles', head: 'Jefatura', heldBy: 'Ocupado por', url: 'URL',
   file: 'Archivo', assessedOn: 'Evaluado el', evidence: 'Evidencia', measuredIn: 'Unidad', target: 'Meta', direction: 'Sentido',
   source: 'Fuente', attributes: 'Atributos', usedIn: 'Se usa en', positions: 'Puestos',
+  where: 'Lugar', value: 'Valor', status: 'Estado', date: 'Fecha',
 };
 
 /** Typed by `RefKind`: a new kind does not compile until it has its word. */
@@ -206,6 +207,8 @@ const ES_USAGE = `Uso: lila validate <archivo.bpmn|proyecto.lila> [--process slu
                         (todo subcomando de lila insights acepta además [--json]
                         [--xlsx salida.xlsx [--force]] [--persons] [--locale en|es])
      lila kpi status <proyecto.lila> [--process slug] [--today YYYY-MM-DD]
+     lila kpi export <proyecto.lila> --out archivo.xlsx|archivo.csv [--force]
+     lila kpi import <proyecto.lila> <hoja.xlsx|hoja.csv> [--replace] [--dry-run]
      lila kpi measurements <proyecto.lila> <kpi id>
      lila kpi measure <proyecto.lila> <kpi id> --date YYYY-MM-DD --value n [--process slug
                         [--element id]] [--unit text] [--source manual|observed] [--origin text]
@@ -813,6 +816,14 @@ export const es: Catalog = {
     manualUncounted: (processes) => `Las cuentas de otros procesos pueden quedarse cortas: no se pudieron leer estos procesos: ${processes}.`,
     manualAttached: (mediaType, size) => `Archivo adjunto: ${mediaType}, ${size}`,
     manualBytes: (size) => `${size} bytes`,
+    manualKpiHeading: () => 'KPI de este proceso',
+    manualKpiValues: (date) => `Valores de los KPI al ${date}`,
+    manualKpiRun: (scenario, replications) => `escenario ${scenario}, ${replications === 1 ? '1 réplica' : `${replications} réplicas`}`,
+    manualKpiUndated: () => 'fecha no registrada',
+    manualKpiNoElement: () => 'un elemento que no está en el modelo',
+    manualKpiOnlyElsewhere: () => 'sus únicos registros están en lugares fuera de los procesos de este manual',
+    manualKpiElsewhere: (count) =>
+      `${count === 1 ? '1 fila no se lista' : `${count} filas no se listan`}: de lugares de procesos que este manual no incluye.`,
     manualKpiDirection: (token) => {
       const names = new Map([['higher', 'Mayor es mejor'], ['lower', 'Menor es mejor'], ['target', 'Ajustado a la meta']]);
       return names.get(token) ?? token;

@@ -814,7 +814,7 @@ npx lila --lang es insights summary examples/pedido.lila
 ```
 Código de salida: `0`.
 
-## `kpi` (#965)
+## `kpi` (#965, #966)
 
 Cuánto vale cada KPI y si cumple su meta, y sus mediciones
 ([KPI_MEASUREMENTS.md](KPI_MEASUREMENTS.md)). Todo subcomando admite `--json` (lo que devuelve la
@@ -834,12 +834,28 @@ herramienta MCP), `--locale en|es` y `--persons`; sin esta última, los ids de p
   `--process` y `--element`; una fecha sin medición se rechaza (`not-found`). Para un proceso que ya
   no existe, `--process` admite el id que muestra la lista.
 
-`measure` y `unmeasure` no escriben nada si se rechazan o con `--dry-run`, y rechazan un archivo que
+- `lila kpi export <proyecto.lila> --out <archivo.xlsx|archivo.csv>` escribe todas las mediciones
+  como una hoja, `kpi-observation` (KPI_MEASUREMENTS.md § 8.1), con filas en blanco para rellenar
+  donde aún no hay medición. Un archivo existente exige `--force`; nunca se escribe sobre el propio
+  `.lila`. Las celdas que un libro no admite y los procesos que no se pudieron leer son advertencias,
+  y también cada KPI que queda fuera porque su archivo de mediciones no se pudo leer. La hoja lleva nombres, ids y `origin` tal como están guardados;
+  `--persons` solo afecta a lo que se imprime.
+- `lila kpi import <proyecto.lila> <hoja.xlsx|hoja.csv>` lee una hoja así (§ 8.2) y escribe las
+  filas aceptadas como un solo cambio. Imprime cada medición añadida o reemplazada, con todo valor
+  descartado, cada rechazo con su fila, columna y motivo, las columnas ignoradas, las advertencias y
+  los totales (las filas sin cambios solo se cuentan). Una fila con un valor distinto del guardado se
+  rechaza (`exists`) salvo con `--replace`, que vale para toda la importación. `--dry-run` no escribe
+  nada, y tampoco una hoja que no cambia nada. Sale con `1` si se rechaza alguna fila, aunque las
+  demás se escriban.
+
+`measure`, `unmeasure` e `import` no escriben nada con `--dry-run`, y rechazan un archivo que
 cambió desde que se leyó (`E-CAMBIO-EXTERNO`).
 
 ```bash
 lila kpi status hotel.lila --today 2026-12-22
 lila kpi measure hotel.lila kpi-h1ch3ck1nm1n --date 2026-12-31 --value 4.2 --origin "Bitácora de recepción"
+lila kpi export hotel.lila --out kpi.xlsx
+lila kpi import hotel.lila kpi.xlsx --dry-run
 ```
 
 ## `mcp`

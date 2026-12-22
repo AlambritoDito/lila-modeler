@@ -799,7 +799,7 @@ npx lila insights summary examples/pedido.lila
 ```
 Exit code: `0`.
 
-## `kpi` (#965)
+## `kpi` (#965, #966)
 
 What every KPI is worth and whether it meets its target, and its measurements
 ([KPI_MEASUREMENTS.md](KPI_MEASUREMENTS.md)). Every subcommand takes `--json` (what the MCP tool
@@ -818,12 +818,28 @@ returns), `--locale en|es` and `--persons`; ids of persons are left out without 
   `--process` and `--element`; a date with no measurement is refused (`not-found`). For a process
   that is gone, `--process` takes the id the list shows.
 
-`measure` and `unmeasure` write nothing when refused or with `--dry-run`, and refuse a file changed
+- `lila kpi export <project.lila> --out <file.xlsx|file.csv>` writes every measurement as one sheet,
+  `kpi-observation` (KPI_MEASUREMENTS.md § 8.1), with blank rows to fill in where there is no
+  measurement yet. An existing file needs `--force`; the `.lila` itself is never written over. Cells a
+  workbook cannot hold and processes that could not be read are warnings, and so is each KPI left
+  out because its measurement file could not be read. The
+  sheet holds names, ids and `origin` as stored; `--persons` is only about what is printed.
+- `lila kpi import <project.lila> <sheet.xlsx|sheet.csv>` reads such a sheet (§ 8.2) and writes the
+  accepted rows as one change. It prints each measurement added or replaced, with every value
+  discarded, each refusal with its row, column and reason, the ignored columns, the warnings and the
+  counts (`unchanged` rows are only counted). A row with another value than the stored one is refused
+  (`exists`) unless `--replace`, which counts for the whole import. `--dry-run` writes nothing, nor
+  does a sheet that changes nothing. It exits `1` when any row is refused, the other rows written all
+  the same.
+
+`measure`, `unmeasure` and `import` write nothing with `--dry-run`, and refuse a file changed
 since it was read (`E-CAMBIO-EXTERNO`).
 
 ```bash
 lila kpi status hotel.lila --today 2026-12-22
 lila kpi measure hotel.lila kpi-h1ch3ck1nm1n --date 2026-12-31 --value 4.2 --origin "Front desk log"
+lila kpi export hotel.lila --out kpi.xlsx
+lila kpi import hotel.lila kpi.xlsx --dry-run
 ```
 
 ## `mcp`
