@@ -385,7 +385,12 @@ export interface CliMessages {
   /** The label of the line of `lila:*Ref` ids of one kind. */
   manualRefKind: (kind: RefKind) => string;
   manualUnlisted: (count: number) => string;
-  manualOtherElement: () => string;
+  /** An element without a name where another one mentions it; `type` is its type in words. */
+  manualUnnamed: (type: string) => string;
+  manualUnnamedAttribute: () => string;
+  manualUnnamedProcess: () => string;
+  /** The title of the manual of a repository without a name. */
+  manualTitle: () => string;
   manualUnknownProcess: (slug: string) => string;
   manualNoProcess: () => string;
 

@@ -14,6 +14,7 @@ import { decodeLilaArchive, processesOf, withProcesses, type ProjectDocument } f
 import { buildRepositoryManual, type RepositoryManualOptions } from '../src/repository-manual.js';
 import { BEN_CARTER, DANA_KOWAL } from './project/fixtures/insights-hotel.js';
 import { leakyHotelRepository, manualHotelRepository } from './project/fixtures/manual-hotel.js';
+import { OVERBOOKING } from './project/fixtures/risk-hotel.js';
 
 /** A PNG of any size, padded to `bytes`. */
 function png(width: number, height: number, bytes = 0): Uint8Array {
@@ -342,6 +343,120 @@ describe('the manual reads for a person, not a parser (#985)', () => {
     const word = await docx(repository, { rasterize });
     for (const [, value] of word.xml.matchAll(/ c[xy]="(-?\d+)"/g)) expect(Number(value)).toBeGreaterThan(0);
     for (const [, value] of (await html(repository)).text.matchAll(/--h:(-?[\d.]+)mm/g)) expect(Number(value)).toBeGreaterThanOrEqual(50);
+  });
+});
+
+/**
+ * A model in which nothing has a name, with something to say in every place the manual writes: two
+ * pools, nested lanes, a sub-process in a sub-process, boundary events, a call, flows, a data store,
+ * notes, references and attributes. Every id holds `zq7`; every reference to nothing, `gone`.
+ */
+function nameless(lane = 'zq7_lane'): string {
+  const lila = (body: string): string => `<extensionElements>${body}</extensionElements>`;
+  const risks = `<lila:riskRef ref="${OVERBOOKING}"/><lila:riskRef ref="risk-gone"/><lila:controlRef ref="control-gone"/>`;
+  const every = REF_KINDS.map((kind) => `<lila:${kind} ref="${kind}-gone"/>`).join('') + '<lila:responsibility type="R" roleRef="role-gone"/>';
+  const note = (id: string, on: string): string =>
+    `<textAnnotation id="zq7_n${id}"><text>Remark ${id}</text></textAnnotation><association id="zq7_a${id}" sourceRef="${on}" targetRef="zq7_n${id}"/>`;
+  const definition = (id: string, appliesTo: string): string => `<lila:attributeDefinition id="zq7_${id}" name="" type="text" appliesTo="${appliesTo}"/>`;
+  const value = '<lila:attributeValue ref="zq7_d1" value="Blue"/><lila:attributeValue ref="zq7_lost" value="Green"/>';
+  const flows = [['s', 'sub'], ['sub', 't1'], ['t1', 'call'], ['call', 'e'], ['b1', 'e2'], ['b2', 'e3']];
+  const shapes = ['s', 'sub', 't1', 'call', 'e', 'e2', 'e3', 'b1', 'b2'];
+  return (
+    '<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:lila="https://lila-modeler.org/schema/bpmn/1" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" ' +
+    'xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI" id="zq7_defs" targetNamespace="x">' +
+    `<collaboration id="zq7_col">${lila(definition('d1', 'task') + definition('d2', 'lane'))}` +
+    `<participant id="zq7_pool" processRef="zq7_proc">${lila('<lila:attributeValue ref="zq7_d2" value="Red"/>')}</participant>` +
+    `<participant id="zq7_other">${lila(risks)}</participant>` +
+    `<messageFlow id="zq7_mf" sourceRef="zq7_t1" targetRef="zq7_other">${lila(risks)}</messageFlow></collaboration>` +
+    `<process id="zq7_proc" isExecutable="true">${lila(every)}` +
+    `<laneSet id="zq7_ls"><lane id="${lane}">${lila(risks + '<lila:attributeValue ref="zq7_d2" value="Pink"/>')}<flowNodeRef>zq7_s</flowNodeRef><childLaneSet id="zq7_cls">` +
+    '<lane id="zq7_c1"><flowNodeRef>zq7_sub</flowNodeRef><flowNodeRef>zq7_t1</flowNodeRef><flowNodeRef>zq7_b1</flowNodeRef><flowNodeRef>zq7_b2</flowNodeRef></lane>' +
+    '<lane id="zq7_c2"><flowNodeRef>zq7_call</flowNodeRef><flowNodeRef>zq7_e</flowNodeRef></lane></childLaneSet></lane></laneSet>' +
+    `<startEvent id="zq7_s">${lila(risks)}</startEvent>` +
+    `<subProcess id="zq7_sub">${lila(every)}<startEvent id="zq7_is"/><subProcess id="zq7_in"><startEvent id="zq7_js"/><task id="zq7_jt">${lila(every)}</task><endEvent id="zq7_je"/>` +
+    '<sequenceFlow id="zq7_j1" sourceRef="zq7_js" targetRef="zq7_jt"/><sequenceFlow id="zq7_j2" sourceRef="zq7_jt" targetRef="zq7_je"/></subProcess><endEvent id="zq7_ie"/>' +
+    '<sequenceFlow id="zq7_i1" sourceRef="zq7_is" targetRef="zq7_in"/><sequenceFlow id="zq7_i2" sourceRef="zq7_in" targetRef="zq7_ie"/></subProcess>' +
+    `<userTask id="zq7_t1">${lila(every + value)}</userTask>` +
+    `<callActivity id="zq7_call" calledElement="zq7_nowhere">${lila(risks)}</callActivity>` +
+    `<boundaryEvent id="zq7_b1" attachedToRef="zq7_t1">${lila(risks)}<timerEventDefinition id="zq7_td1"/></boundaryEvent>` +
+    `<boundaryEvent id="zq7_b2" attachedToRef="zq7_sub">${lila(risks)}<timerEventDefinition id="zq7_td2"/></boundaryEvent>` +
+    '<endEvent id="zq7_e"/><endEvent id="zq7_e2"/><endEvent id="zq7_e3"/>' +
+    `<dataStoreReference id="zq7_ds">${lila(risks)}</dataStoreReference>` +
+    flows.map(([from, to], at) => `<sequenceFlow id="zq7_f${at}" sourceRef="zq7_${from}" targetRef="zq7_${to}">${at === 1 ? lila(risks) : ''}</sequenceFlow>`).join('') +
+    note('1', 'zq7_t1') + note('2', 'zq7_f2') + note('3', 'zq7_ds') + note('4', 'zq7_c1') + note('5', 'zq7_proc') + note('6', 'zq7_mf') +
+    '</process><bpmndi:BPMNDiagram id="zq7_D"><bpmndi:BPMNPlane id="zq7_P" bpmnElement="zq7_col">' +
+    shapes.map((id, at) => `<bpmndi:BPMNShape id="zq7_di_${id}" bpmnElement="zq7_${id}"><dc:Bounds x="${at * 150}" y="0" width="100" height="80"/></bpmndi:BPMNShape>`).join('') +
+    '</bpmndi:BPMNPlane></bpmndi:BPMNDiagram></definitions>'
+  );
+}
+
+describe('no id reaches the reader (#985)', () => {
+  const rasterize = async (_svg: string, w: number, h: number) => png(w, h);
+  const unnamed = async (xml: string): Promise<ProjectDocument> => {
+    const repository = { ...(await manualHotelRepository()), name: ' ' };
+    const processes = processesOf(repository).map((p) => (p.slug === 'billing' || p.slug === 'archive' ? { ...p, name: '', model: { ...p.model, xml } } : p));
+    return withProcesses(repository, processes, { repository: true });
+  };
+  /** Everything a reader, a screen reader or a search in either file can find. */
+  const everything = async (repository: ProjectDocument, locale: Locale): Promise<string[]> => {
+    const word = await docx(repository, { locale, rasterize });
+    const page = await html(repository, { locale });
+    const svgs = [...page.text.matchAll(/data:image\/svg\+xml;base64,([^"]+)/g)].map((m) => Buffer.from(m[1]!, 'base64').toString('utf8'));
+    expect(svgs.length).toBeGreaterThan(0);
+    return [page.text.replaceAll(/base64,[^"]+/g, ''), ...svgs, ...Object.entries(word.zip).filter(([name]) => !name.endsWith('.png')).map(([, bytes]) => strFromU8(bytes))];
+  };
+
+  // The second lane id is not an XML name: `parseBpmn` gives the lane another one.
+  test.each([['en', 'zq7_lane'], ['es', 'zq7_lane'], ['en', '7 zq7 lane'], ['es', '7 zq7 lane']] as const)('nothing has a name: %s, lane %s', async (locale, lane) => {
+    const repository = await unnamed(nameless(lane));
+    const says = messages(locale).cli.docNotInCatalog('');
+    for (const part of await everything(repository, locale)) {
+      expect(part).not.toMatch(/zq7/);
+      for (const { index } of part.matchAll(/gone/g)) expect(part.slice(index + 4, index + 4 + says.length)).toBe(says);
+    }
+    const { dom } = await html(repository, { locale });
+    for (const text of texts(dom, 'h1, h2, h3, h4, nav a, p strong')) expect(text.trim()).not.toBe('');
+  });
+
+  test('without a catalog, or without a risk, a control or a KPI in it, a reference still says so', async () => {
+    const repository = await unnamed(nameless());
+    for (const document of [{ ...repository, catalog: [] }, { ...repository, catalog: undefined, formatVersion: undefined }] as unknown as ProjectDocument[]) {
+      const { dom } = await html(document, { processes: ['billing'] });
+      expect(dom.body.textContent).toContain('kpiRef-gone (not in catalog)');
+      for (const text of texts(dom, 'p, td')) expect(text.replaceAll(/\S+ \(not in catalog\)/g, '')).not.toMatch(/gone|zq7/);
+    }
+  });
+
+  test('what it reads instead', async () => {
+    const repository = await unnamed(nameless());
+    const { dom } = await html(repository, { processes: ['billing'] });
+    const said = texts(dom, 'p');
+    expect(texts(dom, 'h1')).toEqual(['Repository manual']);
+    expect(texts(dom, 'h2')).toEqual(['Process without a name']);
+    expect(texts(dom, 'h3')).toEqual(expect.arrayContaining(['Lane', 'Lane / Lane (1)', 'Lane / Lane (2)']));
+    expect(texts(dom, 'h4')).toEqual(expect.arrayContaining(['Pool', 'Sub-process', 'User task', 'Boundary event (1)', 'Data store', 'an unnamed element (User task) → an unnamed element (Pool)']));
+    for (const line of [
+      'Attached to: an unnamed element (User task)',
+      'Attached to: an unnamed element (Sub-process)',
+      'Sub-process: an unnamed element (Sub-process)',
+      'Note: Remark 1',
+      'Note: Remark 2 (an unnamed element (User task) → an unnamed element (Call activity))',
+      'Note: Remark 3 (an unnamed element (Data store))',
+      'Note: Remark 5',
+      'Attribute without a name: Blue',
+      'Attribute without a name: Green',
+    ]) expect(said).toContain(line);
+    const both = await html(repository);
+    expect(texts(both.dom, 'nav a')).toEqual(['Check-in', 'Process without a name (billing)', 'Check-out', 'Process without a name (archive)']);
+  });
+
+  test('a name equal to its id is a name; two catalog objects of one name keep their ids, to tell them apart', async () => {
+    const xml = nameless().replace('<lane id="zq7_lane">', '<lane id="zq7_lane" name="zq7_lane">').replace('risk-gone', 'risk-twin');
+    const base = await unnamed(xml);
+    const twin = { ...base.catalog!.find((o) => o.id === OVERBOOKING)!, id: 'risk-twin' };
+    const { dom } = await html({ ...base, catalog: [...base.catalog!, twin] }, { processes: ['billing'] });
+    expect(texts(dom, 'h3')).toContain('zq7_lane');
+    expect(texts(dom, 'td')).toEqual(expect.arrayContaining([`${twin.name} (${OVERBOOKING})`, `${twin.name} (risk-twin)`]));
   });
 });
 

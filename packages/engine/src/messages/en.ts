@@ -46,6 +46,16 @@ const ELEMENT_TYPES: Record<string, string> = {
   ComplexGateway: 'Complex gateway',
   Participant: 'Pool',
   Lane: 'Lane',
+  Process: 'Process',
+  Collaboration: 'Collaboration',
+  SequenceFlow: 'Sequence flow',
+  MessageFlow: 'Message flow',
+  Association: 'Association',
+  DataObject: 'Data object',
+  DataObjectReference: 'Data object',
+  DataStoreReference: 'Data store',
+  TextAnnotation: 'Text annotation',
+  Group: 'Group',
 };
 
 /** Typed by `RefKind`: a new kind does not compile until it has its word. */
@@ -737,7 +747,10 @@ export const en: Catalog = {
     manualElementType: (local) => (Object.hasOwn(ELEMENT_TYPES, local) ? ELEMENT_TYPES[local]! : 'Element'),
     manualRefKind: (kind) => (Object.hasOwn(REF_KINDS_WORDS, kind) ? REF_KINDS_WORDS[kind] : kind),
     manualUnlisted: (count) => (count === 1 ? '1 element without a name or details is not listed.' : `${count} elements without a name or details are not listed.`),
-    manualOtherElement: () => 'Another element of the diagram',
+    manualUnnamed: (type) => `an unnamed element (${type})`,
+    manualUnnamedAttribute: () => 'Attribute without a name',
+    manualUnnamedProcess: () => 'Process without a name',
+    manualTitle: () => 'Repository manual',
     manualUnknownProcess: (slug) => `The repository has no process "${slug}".`,
     manualNoProcess: () => 'No process was chosen.',
 

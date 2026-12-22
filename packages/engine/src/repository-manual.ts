@@ -7,7 +7,7 @@
  * PNG a Word file needs comes from the host (`rasterize`), and the date from the caller.
  */
 
-import { readAnnotations, readTextNotes } from './bpmn/annotate.js';
+import { readAnnotations, readElementLabels, readTextNotes } from './bpmn/annotate.js';
 import { NO_PROCESS, parseBpmn, type ParseResult } from './bpmn/parse.js';
 import { renderSvg } from './bpmn/render-svg.js';
 import { messages, type Locale } from './messages/index.js';
@@ -65,7 +65,8 @@ async function draw(xml: string): Promise<{ svg: string; size: readonly [number,
     const svg = await renderSvg(xml);
     const root = /^<svg [^>]*? width="([\d.]+)" height="([\d.]+)"/.exec(svg);
     if (root === null || !svg.includes('data-element-id=')) return { why: 'none' };
-    return { svg, size: [Number(root[1]), Number(root[2])] };
+    // The drawing marks every shape with its element's id; nothing in a manual reads it.
+    return { svg: svg.replace(/ data-element-id="[^"]*"/g, ''), size: [Number(root[1]), Number(root[2])] };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     return message.startsWith('The BPMN file has no diagram') ? { why: 'none' } : { why: 'failed', message };
@@ -104,7 +105,7 @@ async function describe(
       withoutPersons: persons !== true,
     },
     undefined,
-    { chapter: true },
+    { chapter: await readElementLabels(xml) },
   );
   return { blocks, left };
 }
@@ -133,14 +134,15 @@ function callsTable(
   for (const caller of new Set(tree.usedIn[slug]!.callers.map((c) => c.slug))) {
     add(C.manualCalledBy(), labels.get(caller)!, anchors.get(caller));
   }
-  return rows.length === 0 ? undefined : { kind: 'table', headers: [C.manualRelation(), C.manualProcess()], rows, links };
+  return rows.length === 0 ? undefined : { kind: 'table', headers: [C.manualRelation(), C.manualProcess()], widths: [1, 4], rows, links };
 }
 
-/** A label per slug: the name, with the slug when another of `processes` has the same name. */
-function labelsOf(processes: readonly RepositoryProcess[]): Map<string, string> {
+/** A label per slug: the name, with the slug when another of `processes` has the same name or none has one. */
+function labelsOf(processes: readonly RepositoryProcess[], unnamed: string): Map<string, string> {
+  const called = processes.map(({ slug, name }) => [slug, name.trim() === '' ? unnamed : name] as const);
   const names = new Map<string, number>();
-  for (const { name } of processes) names.set(name, (names.get(name) ?? 0) + 1);
-  return new Map(processes.map(({ slug, name }) => [slug, names.get(name)! > 1 ? `${name} (${slug})` : name]));
+  for (const [, name] of called) names.set(name, (names.get(name) ?? 0) + 1);
+  return new Map(called.map(([slug, name]) => [slug, names.get(name)! > 1 ? `${name} (${slug})` : name]));
 }
 
 /** The twips «Calls» and its table take, a row wrapped by the longer of its two cells. */
@@ -200,15 +202,16 @@ export async function buildRepositoryManual(document: ProjectDocument, options: 
   if (chosen.length === 0) throw new Error(C.manualNoProcess());
 
   // Chosen processes are told apart among themselves; the others, among all.
-  const labels = new Map([...labelsOf(all), ...labelsOf(chosen)]);
+  const labels = new Map([...labelsOf(all, C.manualUnnamedProcess()), ...labelsOf(chosen, C.manualUnnamedProcess())]);
   const anchors = new Map(chosen.map((p, at) => [p.slug, `chapter:${at}`]));
   const tree = processTree(document);
+  const title = document.name.trim() === '' ? C.manualTitle() : document.name;
   const notes: string[] = [];
   const charts: DocumentChartImage[] = [];
   let pictureBytes = 0;
 
   const blocks: DocBlock[] = [
-    { kind: 'title', text: document.name },
+    { kind: 'title', text: title },
     { kind: 'paragraph', text: C.docDate(options.date) },
     { kind: 'paragraph', text: C.docGeneratedBy(ENGINE_VERSION) },
     { kind: 'paragraph', text: C.manualProcessCount(chosen.length, all.length) },
@@ -288,7 +291,7 @@ export async function buildRepositoryManual(document: ProjectDocument, options: 
   await pause?.();
 
   return {
-    doc: { locale, title: document.name, paged: true, blocks, ...(charts.length === 0 ? {} : { charts }) },
+    doc: { locale, title, paged: true, blocks, ...(charts.length === 0 ? {} : { charts }) },
     notes,
   };
 }

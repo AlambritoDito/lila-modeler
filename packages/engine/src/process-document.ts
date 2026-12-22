@@ -46,7 +46,7 @@
 import { own } from './core/own.js';
 import { strFromU8, strToU8, zipSync } from 'fflate';
 
-import type { Annotations, CatalogReference, RefKind, Refs } from './bpmn/annotate.js';
+import type { Annotations, CatalogReference, ElementLabel, RefKind, Refs } from './bpmn/annotate.js';
 import { categoryOf, effectiveAttributes, type ElementCategory } from './bpmn/attributes.js';
 import type { SubprocessInfo } from './bpmn/parse.js';
 import type { ProcessIR } from './core/ir.js';
@@ -232,6 +232,7 @@ export function indexCatalog(catalog: readonly CatalogObject[]): ReadonlyMap<str
  * `kind` is a BPMN reference kind or, for a catalog field (`unitRef`, `roleRefs`…), the type itself.
  * With `withoutPersons` (#984) an id no object of that type has, but a `person` object has or that
  * starts with `person-`, is not printed. The report builders write every catalog reference here.
+ * With `explicit` (#985) no id is ever bare: what is not in the catalog always says so.
  */
 export function catalogName(
   catalog: ReadonlyMap<string, TypeIndex>,
@@ -239,6 +240,7 @@ export function catalogName(
   id: string,
   locale: Locale,
   withoutPersons = false,
+  explicit = false,
 ): string {
   // `expectedTypeOf` has nothing for a type name, which is then the type.
   const type = expectedTypeOf(kind as CatalogReference['kind']) ?? kind;
@@ -247,7 +249,7 @@ export function catalogName(
   if (found === undefined && withoutPersons && (id.startsWith('person-') || catalog.get('person')?.objects.has(id) === true)) {
     return messages(locale).cli.docPersonOmitted();
   }
-  if (ofType === undefined && isSilentWhenAbsent(type)) return id;
+  if (ofType === undefined && !explicit && isSilentWhenAbsent(type)) return id;
   if (found === undefined) return messages(locale).cli.docNotInCatalog(id);
   return ofType!.names.get(found.name)! > 1 ? `${found.name} (${id})` : found.name;
 }
@@ -526,32 +528,51 @@ export type SectionVisitor = (row: Omit<RaciRow, 'cells'>, details: SectionDetai
 /**
  * The document model, with `visit` called for every element section (#99, #821). With `chapter`
  * (#984), the process as a chapter of a longer document: no title, date or generated-by lines,
- * and every heading one level down.
+ * and every heading one level down. A chapter reads for a person (#985): `chapter` is
+ * `readElementLabels` of the model, and every element is written through `called`, every
+ * catalog reference through `named` and every attribute through `attributeLines`, which never
+ * give an id, except one that is not in the catalog (which says so) or that tells two catalog
+ * objects of the same name apart.
  */
 export function build(
   input: ProcessDocumentInput,
   visit?: SectionVisitor,
-  { chapter = false }: { readonly chapter?: boolean } = {},
+  { chapter }: { readonly chapter?: ReadonlyMap<string, ElementLabel> | undefined } = {},
 ): ProcessDocument {
   const { ir, annotations, locale = 'en' } = input;
   const M = messages(locale);
   const C = M.cli;
   const original = (id: string): string => own(ir.source.originalIds, id) ?? id;
-  /** The words for a BPMN type (`bpmn:CallActivity`), in a chapter of the manual (#985). */
-  const typeWords = (type: string | undefined): string => C.manualElementType(type?.slice(type.indexOf(':') + 1) ?? '');
+  /**
+   * What an element is called in a chapter (#985): its name, or its type in words; a flow, by its
+   * two ends as well. `inText`, where it is mentioned and not headed: «an unnamed element (Task)».
+   */
+  const called = (id: string, inText = false): string => {
+    const element = chapter?.get(id);
+    const one = (at: ElementLabel | undefined, mention: boolean): string => {
+      if (at !== undefined && at.name.trim() !== '') return at.name;
+      const words = C.manualElementType(at?.type.slice(at.type.indexOf(':') + 1) ?? '');
+      return mention ? C.manualUnnamed(words) : words;
+    };
+    if (element?.from === undefined || element.to === undefined) return one(element, inText);
+    const ends = `${one(chapter!.get(element.from), true)} → ${one(chapter!.get(element.to), true)}`;
+    return element.name.trim() === '' ? ends : `${element.name} (${ends})`;
+  };
   const notesOf = (id: string): Annotations => own(annotations, original(id)) ?? {};
   const png = pngSize(input.png) === null ? undefined : input.png;
-  const catalog = input.catalog === undefined ? undefined : indexCatalog(input.catalog);
+  // In a chapter every reference is held against a catalog, an empty one if the project has none.
+  const objects = input.catalog ?? (chapter === undefined ? undefined : []);
+  const catalog = objects === undefined ? undefined : indexCatalog(objects);
   const withoutPersons = input.withoutPersons === true;
   const named = (kind: CatalogReference['kind'], id: string): string => {
-    if (catalog !== undefined) return catalogName(catalog, kind, id, locale, withoutPersons);
+    if (catalog !== undefined) return catalogName(catalog, kind, id, locale, withoutPersons, chapter !== undefined);
     return withoutPersons && id.startsWith('person-') ? C.docPersonOmitted() : id;
   };
 
-  const blocks: DocBlock[] = chapter ? [] : [{ kind: 'title', text: input.title }];
+  const blocks: DocBlock[] = chapter !== undefined ? [] : [{ kind: 'title', text: input.title }];
   const process = notesOf(ir.id);
   if (process.versionTag) blocks.push({ kind: 'paragraph', text: C.docVersion(process.versionTag) });
-  if (!chapter) {
+  if (chapter === undefined) {
     blocks.push({ kind: 'paragraph', text: C.docDate(input.date) });
     blocks.push({ kind: 'paragraph', text: C.docGeneratedBy(ENGINE_VERSION) });
   }
@@ -564,22 +585,27 @@ export function build(
   const sectioned = new Set([...Object.keys(ir.nodes), ...Object.keys(input.subprocesses ?? {})].map(original));
   for (const [id, texts] of Object.entries(textNotes)) {
     if (sectioned.has(id)) continue;
-    for (const text of texts) blocks.push({ kind: 'paragraph', label: C.docNote(), text: id === '' || chapter ? text : `${text} (${id})` });
+    // In a chapter, one on the process itself needs no place: it is in its description.
+    const place = chapter === undefined ? id : id === original(ir.id) ? '' : id && called(id, true);
+    for (const text of texts) blocks.push({ kind: 'paragraph', label: C.docNote(), text: place === '' ? text : `${text} (${place})` });
   }
 
   // Extended attributes (#509): one labelled line per filled-in attribute, under the element.
   const definitions = Object.values(annotations).flatMap((a) => a.attributeDefinitions ?? []);
   const attributesOf = (id: string, category: ElementCategory | undefined) =>
     effectiveAttributes(definitions, category, own(annotations, id)?.attributes ?? []);
+  // An attribute without a name, or whose definition is gone, comes under its id.
+  const attributeNames = new Set(definitions.map((d) => d.name).filter((name) => name.trim() !== ''));
   const attributeLines = (id: string, category: ElementCategory | undefined): void => {
     for (const { name, value } of attributesOf(id, category)) {
-      blocks.push({ kind: 'paragraph', label: name === '' ? C.docAttributeNoRef() : name, text: value });
+      const label = chapter !== undefined && !attributeNames.has(name) ? C.manualUnnamedAttribute() : name;
+      blocks.push({ kind: 'paragraph', label: label === '' ? C.docAttributeNoRef() : label, text: value });
     }
   };
   attributeLines(original(ir.id), 'process');
   // The pool's lines under its own heading (#516), or they read as the process's.
   if (input.pool !== undefined && attributesOf(input.pool, 'lane').length > 0) {
-    blocks.push({ kind: 'heading', level: 2, text: input.poolName || (chapter ? typeWords('Participant') : input.pool) });
+    blocks.push({ kind: 'heading', level: 2, text: chapter === undefined ? input.poolName || input.pool : called(input.pool) });
     attributeLines(input.pool, 'lane');
   }
 
@@ -611,22 +637,24 @@ export function build(
     return chain;
   };
   // A nested lane reads `Parent / Child`; a heading two lanes still share gets the lane's id.
-  const path = (key: string): string => ancestry(key).map((k) => {
-    const name = names.get(k) ?? k;
-    // A lane without a name is labelled with its id: a chapter says «Lane» instead.
-    return chapter && nodeLanes !== undefined && (name === '' || name === k) ? typeWords('Lane') : name;
-  }).join(' / ');
+  const path = (key: string): string => ancestry(key).map((k) => (chapter === undefined ? names.get(k) ?? k : called(k))).join(' / ');
   const laneKeys = new Set(Object.keys(ir.nodes).flatMap((id) => {
     const key = laneKeyOf(id);
     return key === undefined ? [] : ancestry(key);
   }));
   const pathCount = new Map<string, number>();
-  for (const key of laneKeys) pathCount.set(path(key), (pathCount.get(path(key)) ?? 0) + 1);
+  /** The place of a lane among those that share its path. */
+  const laneNumber = new Map<string, number>();
+  for (const key of laneKeys) {
+    const at = path(key);
+    pathCount.set(at, (pathCount.get(at) ?? 0) + 1);
+    laneNumber.set(key, pathCount.get(at)!);
+  }
   const laneTitle = (key: string): string => {
     if (nodeLanes === undefined) return key;
     if (pathCount.get(path(key))! === 1) return path(key);
     // A chapter numbers lanes that share a name; the process document gives their ids.
-    return `${path(key)} (${chapter ? [...laneKeys].filter((k) => path(k) === path(key)).indexOf(key) + 1 : key})`;
+    return `${path(key)} (${chapter === undefined ? key : laneNumber.get(key)!})`;
   };
   const laneTitleOf = (key: string | undefined): string | undefined => (key === undefined ? undefined : laneTitle(key));
 
@@ -650,38 +678,40 @@ export function build(
     scoped.add(original(id));
     const node = own(ir.nodes, id);
     const host = node?.attachedTo;
-    const words = chapter ? typeWords(own(input.types, id) ?? (node === undefined ? 'SubProcess' : undefined)) : '';
-    const title = chapter ? heading.trim() || words : heading || original(id);
+    const title = chapter === undefined ? heading || original(id) : called(id);
+    const unnamed = chapter !== undefined && (chapter.get(id)?.name ?? '').trim() === '';
     if (notes.refs !== undefined) riskScopes.push({ id: original(id), heading: title, refs: notes.refs });
     const start = blocks.length;
     blocks.push({ kind: 'heading', level: 2, text: title });
-    if (!chapter) {
+    if (chapter === undefined) {
       line(C.docType(), type);
       line(C.docId(), original(id));
       line(C.docLane(), laneTitleOf(lane));
       line(C.docSubprocess(), sub === undefined ? undefined : subName(sub));
     } else {
       // No id, and no lane: the sections are already under their lane's heading.
-      if (title !== words) line(C.docType(), words);
-      line(C.docSubprocess(), sub === undefined ? undefined : own(subs, sub)?.name);
+      const bpmn = chapter.get(id)?.type ?? '';
+      if (!unnamed) line(C.docType(), C.manualElementType(bpmn.slice(bpmn.indexOf(':') + 1)));
+      line(C.docSubprocess(), sub === undefined ? undefined : called(sub, true));
     }
     const said = blocks.length;
     // ADR-033 § 6: the host can be a flattened sub-process, which is no node.
     const hostName = host === undefined
       ? undefined
-      : (own(ir.nodes, host) === undefined ? own(subs, host)?.name : own(ir.nodes, host)!.name)
-        || (chapter ? typeWords(own(input.types, host)) : original(host));
+      : chapter !== undefined
+        ? called(host, true)
+        : (own(ir.nodes, host) === undefined ? own(subs, host)?.name : own(ir.nodes, host)!.name) || original(host);
     line(C.docAttachedTo(), hostName);
     line(C.docDocumentation(), notes.documentation);
     for (const text of own(textNotes, original(id)) ?? []) line(C.docNote(), text);
     line(C.docResponsibilities(), notes.responsibilities?.map((r) => `${r.type}: ${named('responsibility', r.roleRef)}`).join(', '));
     for (const [kind, refs] of Object.entries(notes.refs ?? {})) {
-      line(chapter ? C.manualRefKind(kind as RefKind) : `lila:${kind}`, refs.map((ref) => named(kind as RefKind, ref)).join(', '));
+      line(chapter !== undefined ? C.manualRefKind(kind as RefKind) : `lila:${kind}`, refs.map((ref) => named(kind as RefKind, ref)).join(', '));
     }
     const bpmnType = own(input.types, id);
     const fallback = node === undefined ? 'subProcess' : NODE_CATEGORY[node.type];
     attributeLines(original(id), bpmnType === undefined ? fallback : categoryOf(bpmnType));
-    if (chapter && heading.trim() === '' && blocks.length === said) {
+    if (unnamed && blocks.length === said) {
       blocks.length = start;
       unlisted += 1;
     }
@@ -737,7 +767,7 @@ export function build(
   const firstElement = blocks.length;
   if (!withLanes) emit(null, order);
   else for (const [lane, ids] of lanes) if (lane === null || own(parents, lane) === undefined || !lanes.has(own(parents, lane)!)) emit(lane, ids);
-  if (chapter) {
+  if (chapter !== undefined) {
     // A chapter has no heading with nothing under it (#985), and says how many elements it left out.
     const isGroup = (block: DocBlock | undefined): boolean => block === undefined || (block.kind === 'heading' && block.level === 1);
     const kept = blocks.splice(firstElement).filter((block, at, all) => !(block.kind === 'heading' && block.level === 1 && isGroup(all[at + 1])));
@@ -753,11 +783,12 @@ export function build(
     // sub-process, another pool…), which has no section: by its name where the input has it.
     for (const [id, { refs }] of Object.entries(annotations)) {
       if (refs === undefined || scoped.has(id)) continue;
-      const lane = own(input.lanes, id);
-      const sub = own(subs, id)?.name;
-      riskScopes.push({ id, heading: lane || sub || (chapter ? C.manualOtherElement() : id), refs });
+      const heading = chapter === undefined
+        ? own(input.lanes, id) || own(subs, id)?.name || id
+        : laneKeys.has(id) ? laneTitle(id) : called(id);
+      riskScopes.push({ id, heading, refs });
     }
-    for (const block of riskSection(input.catalog!, catalog, riskScopes, locale, withoutPersons, chapter)) blocks.push(block);
+    for (const block of riskSection(objects!, catalog, riskScopes, locale, withoutPersons, chapter !== undefined)) blocks.push(block);
   }
 
   const { scenario, result } = input;
@@ -784,7 +815,7 @@ export function build(
   return {
     locale,
     title: input.title,
-    blocks: chapter
+    blocks: chapter !== undefined
       ? blocks.map((block) => (block.kind === 'heading' ? { ...block, level: Math.min(3, block.level + 1) as 2 | 3 } : block))
       : blocks,
     ...(png === undefined ? {} : { png }),

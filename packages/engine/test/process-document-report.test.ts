@@ -5,7 +5,7 @@ import { strFromU8, unzipSync } from 'fflate';
 import { JSDOM } from 'jsdom';
 import { describe, expect, test } from 'vitest';
 
-import { annotateElement, parseBpmn, readAnnotations, type Refs } from '../src/bpmn/index.js';
+import { annotateElement, parseBpmn, readAnnotations, readElementLabels, type Refs } from '../src/bpmn/index.js';
 import { messages, type Locale } from '../src/messages/index.js';
 import {
   build,
@@ -270,9 +270,10 @@ describe('persons left out (#984)', () => {
   });
 
   test('chapter mode: no title, date or generated-by, headings one level down', async () => {
-    const input = await inputOf(await manualHotelRepository(), 'check-in');
+    const repository = await manualHotelRepository();
+    const input = await inputOf(repository, 'check-in');
     const today = build(input).blocks;
-    const chapter = build(input, undefined, { chapter: true }).blocks;
+    const chapter = build(input, undefined, { chapter: await readElementLabels(processesOf(repository).find((p) => p.slug === 'check-in')!.model.xml) }).blocks;
     const headings = (blocks: ProcessDocument['blocks']) => blocks.flatMap((b) => (b.kind === 'heading' ? [[b.level, b.text] as const] : []));
     // The unnamed start and end events have nothing to say: no section, one line that counts them.
     const listed = headings(today).filter(([, text]) => text !== 'Start_1' && text !== 'End_1');
