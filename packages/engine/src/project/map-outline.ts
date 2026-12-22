@@ -12,6 +12,8 @@ export type MapOutlineNode =
   | { readonly kind: 'group'; readonly id: string; readonly name: string; readonly category?: MapCategory; readonly children: readonly MapOutlineNode[] }
   /** Without `target`, a placeholder. */
   | { readonly kind: 'process'; readonly id: string; readonly name: string; readonly target?: { readonly kind: 'process' | 'map'; readonly id: string; readonly resolved: boolean } }
+  /** A node that stands for a catalog object (RM-07 § 13). Without `target`, a placeholder. */
+  | { readonly kind: 'object'; readonly id: string; readonly name: string; readonly target?: { readonly type: string; readonly id: string; readonly resolved: boolean } }
   | { readonly kind: 'label'; readonly id: string; readonly text: string };
 
 /** A link, shown as "from → to (name)"; each end with the name that node shows. */
@@ -56,9 +58,13 @@ export function mapOutline(document: ProjectDocument, mapId: string): MapOutline
       continue;
     }
     const shown = shownName(document, node);
+    const target = shown.target;
+    if (node.kind === 'object') {
+      items.set(node.id, { kind: 'object', id: node.id, name: shown.name, ...(target?.kind === 'object' ? { target: { type: target.type, id: target.id, resolved: target.resolved } } : {}) });
+      continue;
+    }
     if (node.kind === 'process') {
-      const target = shown.target;
-      items.set(node.id, { kind: 'process', id: node.id, name: shown.name, ...(target ? { target: { kind: target.kind, id: target.id, resolved: target.resolved } } : {}) });
+      items.set(node.id, { kind: 'process', id: node.id, name: shown.name, ...(target && target.kind !== 'object' ? { target: { kind: target.kind, id: target.id, resolved: target.resolved } } : {}) });
       continue;
     }
     const inside = (children.get(node.id) ?? []).sort(byReading).map((child) => items.get(child.id)!);

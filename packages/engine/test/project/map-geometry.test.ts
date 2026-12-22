@@ -14,12 +14,18 @@ import {
   mapOf,
   MapError,
   processesOf,
+  renderMapSvg,
   resolveMapTarget,
+  shownName,
+  updateCatalogObject,
+  MAP_KINDS,
+  MAP_OBJECT_TYPES,
   type MapDocument,
   type MapLink,
   type MapNode,
 } from '../../src/project/index.js';
 import { HOTEL_MAP_ID, hotelWithMaps } from './fixtures/maps-hotel.js';
+import { APPLICATIONS_MAP_ID, mapKindsHotel, PROPERTY_SYSTEM } from './fixtures/map-kinds-hotel.js';
 
 const box = (x: number, y: number, width: number, height: number): MapNode => ({ id: `node-${x}-${y}`, kind: 'process', x, y, width, height });
 
@@ -171,5 +177,68 @@ describe('resolveMapTarget (§ 2.3)', () => {
       expect((error as MapError).code).toBe('LILA-NO-MAP');
       expect((error as MapError).details).toEqual({ map: id });
     }
+  });
+});
+
+describe('object nodes (RM-07 §§ 3, 4.2, 7.1; #1154)', () => {
+  const object = (target?: { type: string; object: string }, name?: string): MapNode => ({
+    id: 'node-o', kind: 'object', x: 0, y: 0, width: 180, height: 72, ...(name !== undefined ? { name } : {}), ...(target ? { target } : {}),
+  });
+
+  it('the registry: the rows of § 7.1, looked up as own keys (#762)', () => {
+    expect(Object.entries(MAP_KINDS).map(([token, row]) => [token, row.names.en, row.names.es, row.objectTypes])).toEqual([
+      ['documents', 'Document map', 'Mapa de documentos', ['document']],
+      ['applications', 'Application map', 'Mapa de aplicaciones', ['system']],
+    ]);
+    expect(Object.entries(MAP_OBJECT_TYPES).map(([type, row]) => [type, row.names.en, row.names.es])).toEqual([['document', 'Document', 'Documento'], ['system', 'System', 'Sistema']]);
+    for (const table of [MAP_KINDS, MAP_OBJECT_TYPES]) for (const token of ['constructor', '__proto__', 'toString']) expect(table[token]).toBeUndefined();
+  });
+
+  it('the five nodes of § 8 are drawn, with the names of their targets', () => {
+    const document = mapKindsHotel();
+    const { paintOrder } = mapGeometry(mapOf(document, APPLICATIONS_MAP_ID));
+    expect(paintOrder.map((node) => shownName(document, node)).map(({ name, broken }) => [name, broken])).toEqual([
+      ['Front office', false], ['Check-in', false], ['Property system', false], ['Payment gateway', false], ['Loyalty app (not chosen yet)', false],
+    ]);
+    expect(renderMapSvg(document, APPLICATIONS_MAP_ID).match(/data-map-node=/g)).toHaveLength(5);
+  });
+
+  it('its own name wins; a rename of the object shows, and the map is the same object', () => {
+    const document = mapKindsHotel();
+    const target = { type: 'system', object: PROPERTY_SYSTEM };
+    expect(shownName(document, object(target, 'PMS')).name).toBe('PMS');
+    const { document: after } = updateCatalogObject(document, { id: PROPERTY_SYSTEM, name: 'Front desk system', baseRevision: 1 });
+    expect(shownName(after, object(target)).name).toBe('Front desk system');
+    expect(shownName(after, object(target, ' ')).name).toBe('Front desk system');
+    expect(mapOf(after, APPLICATIONS_MAP_ID)).toBe(mapOf(document, APPLICATIONS_MAP_ID));
+  });
+
+  it('an object of no catalog, of another type or outside the id grammar is broken and shows its id', () => {
+    const document = mapKindsHotel();
+    for (const target of [{ type: 'system', object: 'system-h0gh0st0000x' }, { type: 'document', object: PROPERTY_SYSTEM }, { type: 'system', object: 'NOT AN ID' }, { type: 'system', object: '__proto__' }]) {
+      expect(shownName(document, object(target)), JSON.stringify(target)).toMatchObject({ name: target.object, broken: true, target: { kind: 'object', resolved: false } });
+    }
+    expect(shownName(document, object())).toEqual({ name: '', broken: false });
+  });
+
+  it('a type without a row is a plain box: the name of its object is never read', () => {
+    const hotel = mapKindsHotel();
+    const document = { ...hotel, catalog: [{ type: 'person', id: 'person-ana', name: 'Ana', revision: 1 }, ...hotel.catalog!] };
+    for (const type of ['person', 'role', 'constructor', '__proto__']) {
+      expect(shownName(document, object({ type, object: 'person-ana' }))).toEqual({ name: 'person-ana', broken: false, target: { kind: 'object', type, id: 'person-ana', resolved: false } });
+    }
+  });
+
+  it('an object with the id `constructor` resolves (#762)', () => {
+    const hotel = mapKindsHotel();
+    const document = { ...hotel, catalog: [{ type: 'system', id: 'constructor', name: 'Builder', revision: 1 }, ...hotel.catalog!] };
+    expect(shownName(document, object({ type: 'system', object: 'constructor' }))).toMatchObject({ name: 'Builder', broken: false });
+  });
+
+  it('is never a link end, from or to; a process and a group still are', () => {
+    const far = (id: string, kind: 'process' | 'group'): MapNode => ({ id, kind, x: 500, y: 500 * (kind === 'group' ? 2 : 1), width: 100, height: 60 });
+    const links: MapLink[] = [['a', 'node-o', 'node-p'], ['b', 'node-g', 'node-o'], ['c', 'node-p', 'node-g']].map(([id, from, to]) => ({ id: `link-${id}`, kind: 'flow', from: from!, to: to! }));
+    const { links: drawn } = mapGeometry(mapWith([object(), far('node-p', 'process'), far('node-g', 'group')], links));
+    expect(drawn.map(({ path }) => ('points' in path ? 'drawn' : path.notDrawn))).toEqual(['end', 'end', 'drawn']);
   });
 });

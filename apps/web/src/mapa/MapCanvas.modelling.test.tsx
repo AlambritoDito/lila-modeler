@@ -24,10 +24,12 @@ import { hayBorradorPendiente } from '../edicionEnCurso';
 import { setLocale } from '../i18n';
 import { HOTEL_MAP, HOTEL_MAP_ID, hotelWithMapsDocument } from '../maps.fixture';
 import { CONSTRUCTOR_MAP } from '../../../../packages/engine/test/project/fixtures/maps-hotel.js';
+import { APPLICATIONS_MAP_ID, mapKindsHotel } from '../../../../packages/engine/test/project/fixtures/map-kinds-hotel.js';
 import { MapCanvas, type MapCanvasHandle } from './MapCanvas';
 import type { MapContextPad } from './MapContextPad';
 import type { MapPalette } from './MapPalette';
 import { destinoDeSoltar } from './MapRules';
+import { nodoNuevo } from './MapPalette';
 
 vi.mock('../moduloMinimapa', () => ({ moduloMinimapa: {} }));
 
@@ -998,4 +1000,25 @@ describe('a 500-node map (#808)', () => {
     // jsdom is far slower than the page; the bound catches a blow-up.
     for (const t of tiempos) expect(t).toBeLessThan(1_000);
   }, 60_000);
+});
+
+describe('object nodes (RM-07 §§ 3, 4.2; #1154)', () => {
+  it('are drawn, never an end of a link, and unchanged when a process box moves', async () => {
+    const doc = mapKindsHotel();
+    const m = await montar(doc, APPLICATIONS_MAP_ID);
+    concuerda(m, doc);
+    expect(await enlazar(m, 'node-ch3ck1n00001', 'node-pay000000001')).toBe(false);
+    expect(await enlazar(m, 'node-pay000000001', 'node-ch3ck1n00001')).toBe(false);
+    expect(m.reglas.allowed('connection.start', { source: m.el('node-pay000000001') })).toBe(false);
+    expect(Object.keys(m.menu.getContextPadEntries(m.el('node-pay000000001')))).toEqual(['mapa-borrar', 'mapa-al-frente', 'mapa-al-fondo']);
+    expect(m.cambios).toEqual([]);
+    expect(await soltar(m, ['node-ch3ck1n00001'], { x: 0, y: 20 })).toBe(true);
+    const leido = mapaDe(doc, APPLICATIONS_MAP_ID);
+    expect(m.actual().nodes.map((n, i) => n === leido.nodes[i])).toEqual([true, false, true, true, true]);
+    expect(m.actual().kind).toBe('applications');
+  });
+
+  it('a new one is 180 × 72', () => {
+    expect(nodoNuevo('object')).toMatchObject({ kind: 'object', width: 180, height: 72 });
+  });
 });
