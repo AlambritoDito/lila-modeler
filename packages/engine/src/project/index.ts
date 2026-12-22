@@ -54,16 +54,22 @@ export type { MapColorToken, MapDocument, MapFaultyItem, MapFields, MapLink, Map
 export {
   compareMeasurementFiles,
   compareMeasurements,
+  deleteMeasurements,
   isMeasurementFile,
   measurementFileBytes,
   measurementFileText,
   measurementPath,
+  measurementProblemText,
+  MeasurementError,
   MEASUREMENTS_DIR,
+  measurementWarningText,
   readMeasurementBytes,
+  recordMeasurements,
+  relabelMeasurements,
   sameMeasurementBytes,
   withMeasurements,
 } from './measurements.js';
-export type { Measurement, MeasurementFile } from './measurements.js';
+export type { Measurement, MeasurementFile, MeasurementInput, MeasurementKey, MeasurementProblem, MeasurementResult, MeasurementWriteWarning } from './measurements.js';
 export { kpiReadings, kpiSeries, kpiStatus } from './kpi-readings.js';
 export type { KpiPlace, KpiReading, KpiSeries, KpiSeriesRequest, KpiStatus, KpiValue } from './kpi-readings.js';
 export { MapError } from './map-error.js';

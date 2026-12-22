@@ -243,6 +243,22 @@ export interface AgentToolMessages {
   /** A KPI with measurements, and one whose measurement file cannot be read (RM-05 § 10.4). */
   catalogHasMeasurements: (key: string, count: number) => string;
   catalogUnreadableMeasurements: (key: string, file: string) => string;
+  // KPI measurement writes (RM-05 § 9.3, #960)
+  measurementRefused: (text: string) => string;
+  measurementRow: (row: number) => string;
+  measurementNoKpi: (key: string) => string;
+  measurementSimulated: (key: string) => string;
+  measurementNoSource: (key: string) => string;
+  measurementUnreadable: (key: string, file: string) => string;
+  measurementInvalid: (field: string | null) => string;
+  measurementRepeated: (row: number) => string;
+  measurementNoProcess: (process: string) => string;
+  measurementUnitMismatch: (unit: string | null, expected: string | null) => string;
+  measurementExists: (stored: string, given: string) => string;
+  measurementNotFound: (key: string) => string;
+  measurementLimitKpi: (key: string, limit: number) => string;
+  measurementLimitRepository: (limit: number) => string;
+  measurementElementUnchecked: (element: string, process: string) => string;
   catalogUpgradeNote: () => string;
   // `lila catalog` (#673)
   catalogListHeader: (file: string, count: number, version: number) => string;
@@ -770,6 +786,22 @@ const en: AgentToolMessages = {
   catalogScaleRange: (field, level, key, levels) => `"${field}" is ${level}, above the ${levels} levels of ${key}.`,
   catalogReplaceScale: (key, replacement) => `${replacement} does not have as many likelihood and impact levels as ${key}.`,
   catalogHasMeasurements: (key, count) => `${key} has measurements (${count}) and deleting it would lose them; nothing was deleted.`,
+  measurementRefused: (text) => `E-MEDICION: ${text}`,
+  measurementRow: (row) => `row ${row}`,
+  measurementNoKpi: (key) => `there is no ${key} in the catalog.`,
+  measurementSimulated: (key) => `${key} is simulated: its values are read from a run, none is recorded.`,
+  measurementNoSource: (key) => `no source: give manual or observed, or set it on ${key}.`,
+  measurementUnreadable: (key, file) => `the measurements of ${key} (${file}) could not be read and are kept as they are; fix or remove that file by hand first.`,
+  measurementInvalid: (field) => (field === null || field === 'row' ? 'not a valid measurement.' : `"${field}" is not valid.`),
+  measurementRepeated: (row) => `another content for the same measurement as row ${row}.`,
+  measurementNoProcess: (process) => `the repository has no process ${process}.`,
+  measurementUnitMismatch: (unit, expected) =>
+    `the unit ${unit === null ? '(none)' : `"${unit}"`} is not the unit of the KPI, ${expected === null ? '(none)' : `"${expected}"`}; nothing is converted.`,
+  measurementExists: (stored, given) => `there is already a different value: stored ${stored}, given ${given}. Replace it to change it.`,
+  measurementNotFound: (key) => `there is no measurement ${key}.`,
+  measurementLimitKpi: (key, limit) => `${key} holds at most ${limit} measurements.`,
+  measurementLimitRepository: (limit) => `a repository holds at most ${limit} measurements.`,
+  measurementElementUnchecked: (element, process) => `the element ${element} of process ${process} was not checked against its diagram.`,
   catalogUnreadableMeasurements: (key, file) =>
     `the measurements of ${key} (${file}) could not be read and are kept as they are; fix or remove that file by hand before deleting the KPI. Nothing was deleted.`,
   catalogUpgradeNote: () =>
@@ -1196,6 +1228,22 @@ const es: AgentToolMessages = {
   catalogScaleRange: (field, level, key, levels) => `"${field}" vale ${level}, más que los ${levels} niveles de ${key}.`,
   catalogReplaceScale: (key, replacement) => `${replacement} no tiene tantos niveles de probabilidad e impacto como ${key}.`,
   catalogHasMeasurements: (key, count) => `${key} tiene mediciones (${count}) y borrarlo las perdería; no se borró nada.`,
+  measurementRefused: (text) => `E-MEDICION: ${text}`,
+  measurementRow: (row) => `fila ${row}`,
+  measurementNoKpi: (key) => `no hay ningún ${key} en el catálogo.`,
+  measurementSimulated: (key) => `${key} es simulado: sus valores se leen de una corrida, no se registra ninguno.`,
+  measurementNoSource: (key) => `falta el origen del dato (source): indica manual u observed, o ponlo en ${key}.`,
+  measurementUnreadable: (key, file) => `las mediciones de ${key} (${file}) no se pudieron leer y se conservan tal cual; corrige o quita antes ese archivo a mano.`,
+  measurementInvalid: (field) => (field === null || field === 'row' ? 'no es una medición válida.' : `"${field}" no es válido.`),
+  measurementRepeated: (row) => `otro contenido para la misma medición que la fila ${row}.`,
+  measurementNoProcess: (process) => `el repositorio no tiene el proceso ${process}.`,
+  measurementUnitMismatch: (unit, expected) =>
+    `la unidad ${unit === null ? '(ninguna)' : `"${unit}"`} no es la del KPI, ${expected === null ? '(ninguna)' : `"${expected}"`}; no se convierte nada.`,
+  measurementExists: (stored, given) => `ya hay un valor distinto: guardado ${stored}, recibido ${given}. Reemplázalo para cambiarlo.`,
+  measurementNotFound: (key) => `no existe la medición ${key}.`,
+  measurementLimitKpi: (key, limit) => `${key} admite como máximo ${limit} mediciones.`,
+  measurementLimitRepository: (limit) => `un repositorio admite como máximo ${limit} mediciones.`,
+  measurementElementUnchecked: (element, process) => `el elemento ${element} del proceso ${process} no se comprobó contra su diagrama.`,
   catalogUnreadableMeasurements: (key, file) =>
     `las mediciones de ${key} (${file}) no se pudieron leer y se conservan tal cual; corrige o quita ese archivo a mano antes de borrar el KPI. No se borró nada.`,
   catalogUpgradeNote: () =>
