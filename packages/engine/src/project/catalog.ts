@@ -11,6 +11,7 @@
  * otherwise (a browser reload) it is written canonically, with the same fields.
  */
 import { CONTROL_TOKENS, isDate, KPI_METRICS, KPI_TOKENS } from './catalog-values.js';
+import { parseProjectJson } from './json-bounds.js';
 import { RESERVED } from './repository.js';
 
 export { CONTROL_TOKENS, isDate, KPI_METRICS, KPI_TOKENS };
@@ -350,7 +351,7 @@ export function catalogObjectText(object: CatalogObject): string {
  */
 export function readCatalogObject(type: string, file: string, text: string): { readonly object: CatalogObject } | { readonly problem: string } {
   try {
-    const parsed: unknown = JSON.parse(text);
+    const parsed = parseProjectJson(text);
     const problem = isCatalogId(file)
       ? catalogObjectProblem(parsed, { type, id: file })
       : 'the file name is not an object id (^[a-z0-9][a-z0-9-]{0,63}$).';
@@ -366,7 +367,7 @@ export function readCatalogObject(type: string, file: string, text: string): { r
  */
 export function sameCatalogObject(text: string, object: CatalogObject): boolean {
   try {
-    return catalogObjectText(JSON.parse(text) as CatalogObject) === catalogObjectText(object);
+    return catalogObjectText(parseProjectJson(text) as CatalogObject) === catalogObjectText(object);
   } catch {
     return false;
   }

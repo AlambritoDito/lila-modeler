@@ -430,6 +430,10 @@ export interface AgentToolMessages {
   insightNoCard: (type: string, accepted: string) => string;
   insightNotFound: () => string;
   insightPersonHidden: () => string;
+  // The bounds of a JSON file of a project (#1080)
+  jsonTooDeep: (levels: number) => string;
+  jsonTooManyValues: () => string;
+  jsonNotLoaded: () => string;
   // KPI status and measurements (#965)
   kpiStatusHeader: (file: string, today: string) => string;
   kpiNone: () => string;
@@ -783,6 +787,9 @@ const en: AgentToolMessages = {
   insightNoCard: (type, accepted) => `a ${type} has no object card; the types with one are ${accepted}.`,
   insightNotFound: () => 'not found',
   insightPersonHidden: () => 'a person (name left out)',
+  jsonTooDeep: (levels) => `the JSON is nested more than ${levels} levels deep, more than a project file needs; it was not parsed.`,
+  jsonTooManyValues: () => 'the JSON holds too many values for its length, unlike any project file; it was not parsed.',
+  jsonNotLoaded: () => 'Not loaded; kept as is.',
   kpiStatusHeader: (file, today) => `KPIs of ${file} on ${today}:`,
   kpiNone: () => 'no KPI to show',
   kpiWhole: () => 'whole indicator',
@@ -1334,6 +1341,9 @@ const es: AgentToolMessages = {
   insightNoCard: (type, accepted) => `un ${type} no tiene ficha de objeto; los tipos que la tienen son ${accepted}.`,
   insightNotFound: () => 'no encontrado',
   insightPersonHidden: () => 'una persona (nombre omitido)',
+  jsonTooDeep: (levels) => `el JSON está anidado a más de ${levels} niveles, más de lo que necesita un archivo de proyecto; no se analizó.`,
+  jsonTooManyValues: () => 'el JSON contiene demasiados valores para su longitud, a diferencia de cualquier archivo de proyecto; no se analizó.',
+  jsonNotLoaded: () => 'No se cargó; se conserva tal cual.',
   kpiStatusHeader: (file, today) => `KPI de ${file} al ${today}:`,
   kpiNone: () => 'no hay ningún KPI que mostrar',
   kpiWhole: () => 'indicador completo',

@@ -410,6 +410,14 @@ lector rechaza lo demás antes de descomprimir nada, con el mismo código (`reas
 motor) y un mensaje que dice que el archivo está intacto y que se puede descomprimir y abrir la
 carpeta como proyecto; el escritor se niega a escribir uno.
 
+Un archivo JSON de un proyecto (manifiesto, objeto del catálogo, escenario, corrida, archivo de
+mediciones) de más de 1 000 000 de caracteres no se analiza si anida listas y objetos a más de 100
+niveles, o si contiene a la vez más de 2 000 000 de valores y más de uno por cada 8 caracteres (#1080): un archivo comprimido pequeño puede inflarse
+hasta un texto así, que costaría gigabytes. Un manifiesto se rechaza con `LILA-MANIFEST`
+(`E-MANIFEST`, también en una carpeta); cualquier otro archivo queda fuera, se explica en `problems`
+y se conserva byte a byte. Un mapa está acotado por sus 2 MiB ([mapas](MAPS_FORMAT.md) § 8.1). Las
+cotas son por archivo, no sobre el proyecto entero.
+
 Una carpeta no vacía de un nombre reservado sigue haciendo del repositorio una versión 3, como
 arriba. No se publica ninguna versión que lea la versión 3 antes de que las apps sigan esta regla
 (valor recomendado por defecto, decisión del dueño pendiente: RM-04 § 19, decisión 5).

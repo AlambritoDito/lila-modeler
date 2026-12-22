@@ -66,6 +66,7 @@ import { moduloCarriles, type LilaCarriles } from './carriles';
 import { moduloCarrilRol, type LilaCarrilRol } from './carrilRol';
 import { moduloControlesCarriles } from './controlesCarriles';
 import { moduloAncho, type LilaAncho } from './ancho';
+import { moduloDatosProceso, type DatosDelProceso } from './datosProceso';
 import { ajustar, centrar, mostrarPlano, type CanvasAjustable, type CanvasCentrable, type CanvasConPlanos, type Margen } from './centrar';
 import { idDeSeleccion } from './ids';
 import type { ReferenceChanges } from './catalogDelete';
@@ -286,6 +287,9 @@ export interface Modelador {
   alineable?(): { alinear: boolean; distribuir: boolean };
   /** Aligns or distributes the current selection with bpmn-js's own editor actions: one undo step. */
   alinear?(tipo: Alineacion): void;
+  /** #1030: what a delete of the only pool took with it (`datosProceso.ts`), and the notice's «Close». */
+  datosPerdidos?(): boolean;
+  descartarDatosPerdidos?(): void;
 }
 
 interface Props {
@@ -354,7 +358,7 @@ export function Lienzo({ xmlInicial, onListo, onEstado, onSeleccion }: Props): R
       // tokens del tema en vez de en blanco y negro (#264).
       // `moduloTraduccion` replaces bpmn-js's `translate` (#456); the minimap's patch below stays,
       // because the minimap writes its title once per toggle and a language change is not one.
-      additionalModules: [moduloMinimapa, tokenSimulationModule, moduloColoresDelTema, moduloSinTeclaT, moduloTraduccion, moduloColores, moduloLote, moduloCarriles, moduloCarrilRol, moduloControlesCarriles, moduloAncho],
+      additionalModules: [moduloMinimapa, tokenSimulationModule, moduloColoresDelTema, moduloSinTeclaT, moduloTraduccion, moduloColores, moduloLote, moduloCarriles, moduloCarrilRol, moduloControlesCarriles, moduloAncho, moduloDatosProceso],
       // Abierto de entrada, como en el artboard; el plugin guarda el estado en su clase `open`
       // y su cabecera es el propio botón de plegar, restilizado en `app.css`.
       minimap: { open: true },
@@ -729,6 +733,8 @@ export function Lienzo({ xmlInicial, onListo, onEstado, onSeleccion }: Props): R
         activo?.get<{ trigger(accion: string, opciones: { type: Alineacion }): void }>('editorActions')
           .trigger(tipo === 'horizontal' || tipo === 'vertical' ? 'distributeElements' : 'alignElements', { type: tipo });
       },
+      datosPerdidos: () => activo?.get<DatosDelProceso>('lilaDatosProceso').perdidos() ?? false,
+      descartarDatosPerdidos: () => activo?.get<DatosDelProceso>('lilaDatosProceso').descartar(),
     };
     // `onListo` se publica después del import inicial: su primera exportación ya contiene el
     // modelo recibido y nunca el lienzo vacío de una instancia recién creada.
