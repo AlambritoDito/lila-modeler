@@ -264,6 +264,8 @@ export interface AgentToolMessages {
   catalogAlreadyResolved: (key: string) => string;
   catalogEmptyRef: () => string;
   catalogParentCycle: (key: string, parentKey: string) => string;
+  /** RM-08 § 7, both texts fixed there. */
+  catalogComponentCycle: (componentKey: string, key: string) => string;
   catalogNoReference: (field: string, id: string, type: string, found?: string) => string;
   catalogDuplicateReference: (field: string, id: string) => string;
   catalogScaleInUse: (key: string, risks: string) => string;
@@ -914,6 +916,7 @@ const en: AgentToolMessages = {
   catalogAlreadyResolved: (key) => `${key} is already in the catalog: the reference resolves.`,
   catalogEmptyRef: () => 'the reference to adopt is empty.',
   catalogParentCycle: (key, parentKey) => `${parentKey} is ${key} or a unit under it: as its parent it would close a parentRef cycle.`,
+  catalogComponentCycle: (componentKey, key) => `${componentKey} is ${key} or contains it: as its component it would close a loop of components.`,
   catalogNoReference: (field, id, type, found) =>
     type === 'process'
       ? `the ${field} reference "${id}" matches no process of the repository.`
@@ -1449,6 +1452,7 @@ const es: AgentToolMessages = {
   catalogAlreadyResolved: (key) => `${key} ya está en el catálogo: la referencia se resuelve.`,
   catalogEmptyRef: () => 'la referencia que se quiere adoptar está vacía.',
   catalogParentCycle: (key, parentKey) => `${parentKey} es ${key} o una unidad bajo ella: como unidad padre cerraría un ciclo de parentRef.`,
+  catalogComponentCycle: (componentKey, key) => `${componentKey} es ${key} o lo contiene: como componente suyo cerraría un ciclo de componentes.`,
   catalogNoReference: (field, id, type, found) =>
     type === 'process'
       ? `la referencia ${field} "${id}" no coincide con ningún proceso del repositorio.`

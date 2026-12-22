@@ -86,6 +86,7 @@ export const CATALOG_TABLE_COLUMNS: Readonly<Record<TableCatalogType, readonly T
     ...['direction', 'frequency', 'source', 'metric'].map((key) => column(key, 'enum')),
     column('scenario', 'text'),
   ],
+  product: [...reference('ownerRef'), ...reference('componentRefs', 'idList')],
 };
 
 /** A full column list: the envelope, the type columns, then `attributes`. */

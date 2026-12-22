@@ -164,6 +164,7 @@ const EN_USAGE = `Usage: lila validate <file.bpmn|project.lila> [--process slug]
                            --name name [--description text] [--attribute name=value ...]
                            [--unit-ref id] [--parent-ref id] [--external|--no-external] [--owner-ref id] [--url url]
                            [--role-ref id ...] [--head|--no-head] [--position-ref id ...]
+                           [--component-ref id ...]
                            [--control-ref id ...] [--evidence-ref id ...] [--kind kind] [--method method]
                            [--unit text] [--target number] [--tolerance number] [--direction token]
                            [--source token] [--metric token] [--scenario file]
@@ -175,6 +176,7 @@ const EN_USAGE = `Usage: lila validate <file.bpmn|project.lila> [--process slug]
                            [--clear-attributes] [--unit-ref id] [--parent-ref id] [--external|--no-external]
                            [--owner-ref id] [--url url] [--role-ref id ...|--clear-role-refs]
                            [--head|--no-head] [--position-ref id ...|--clear-position-refs]
+                           [--component-ref id ...|--clear-component-refs]
                            [--control-ref id ...|--clear-control-refs] [--evidence-ref id ...|--clear-evidence-refs]
                            [--kind kind] [--method method] [--frequency frequency] [--key|--no-key]
                            [--unit text] [--target number] [--tolerance number] [--direction token]
@@ -471,6 +473,7 @@ export const en: Catalog = {
       `${object}: the ${pair} assessment has ${field} without ${partner}; it is kept as it is and not placed.`,
     'W-RIESGO-EVALUACION-INCOMPLETA/sin-escala': (object) => `${object}: the assessment has values and no scaleRef; it is kept as it is and not placed.`,
     'W-UNIDAD-EXTERNA': (object) => `${object}: "external" is not true or false; it counts as not marked and is kept as it is.`,
+    'W-PRODUCTO-CICLO': (object) => `${object}: it contains itself, directly or through its components; componentRefs is kept as it is.`,
     'W-ENLACE-POOL/proceso': (object, pool, process) =>
       `${object}: the resource pool link "${pool}" names process ${process}, which is not in the repository; it is kept as it is.`,
     'W-ENLACE-POOL/recurso': (object, process, pool) =>

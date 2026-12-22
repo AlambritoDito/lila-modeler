@@ -1,7 +1,7 @@
 /**
  * Operations on the catalog of a repository (#672, RM-01 § 2.3, § 3.4, § 5.4): list, read, create,
  * update, delete and adopt catalog objects. One mechanism for the known catalog types (role, unit,
- * system, document, position, person, risk scale, risk, control, KPI).
+ * system, document, position, person, risk scale, risk, control, KPI, product).
  *
  * Every operation is pure: it takes a document and returns a new one plus a change summary, and
  * never mutates its input, so a caller can keep the previous document as an undo snapshot (#93)
@@ -29,6 +29,7 @@ import {
   type CatalogAttribute,
   type CatalogObject,
 } from './catalog.js';
+import { components } from './map-index.js';
 import { measurementPath, withMeasurements } from './measurements.js';
 import { isPoolLink, poolLinkKey } from './pool-links.js';
 import { unitsUnder } from './raci-view.js';
@@ -56,6 +57,8 @@ export type CatalogProblem =
   | { readonly reason: 'already-resolved'; readonly type: string; readonly id: string }
   | { readonly reason: 'empty-ref' }
   | { readonly reason: 'parent-cycle'; readonly id: string; readonly parentRef: string }
+  /** RM-08 § 2: `component` is the product `id` or contains it. */
+  | { readonly reason: 'component-cycle'; readonly id: string; readonly component: string }
   | { readonly reason: 'no-reference'; readonly field: string; readonly type: string; readonly id: string; readonly found?: string }
   | { readonly reason: 'duplicate-reference'; readonly field: string; readonly id: string }
   | { readonly reason: 'scale-in-use'; readonly id: string; readonly risks: readonly string[] }
@@ -81,6 +84,7 @@ const CODE_OF: Readonly<Record<CatalogProblem['reason'], CatalogErrorCode>> = {
   'already-resolved': 'LILA-CATALOG',
   'empty-ref': 'LILA-CATALOG',
   'parent-cycle': 'LILA-CATALOG',
+  'component-cycle': 'LILA-CATALOG',
   'no-reference': 'LILA-CATALOG',
   'duplicate-reference': 'LILA-CATALOG',
   'scale-in-use': 'LILA-CATALOG',
@@ -127,6 +131,8 @@ function englishOf(problem: CatalogProblem): string {
       return 'the reference to adopt is empty.';
     case 'parent-cycle':
       return `unit/${problem.parentRef} is unit/${problem.id} or under it: as its parent it would close a parentRef cycle.`;
+    case 'component-cycle':
+      return `product/${problem.component} is product/${problem.id} or contains it: as its component it would close a loop of components.`;
     case 'no-reference':
       return problem.type === 'process'
         ? `the ${problem.field} reference "${problem.id}" matches no process of the repository.`
@@ -180,7 +186,7 @@ export interface CatalogOperationResult {
  * The editable fields of an object, by name. On create a field left out is not set; on update a
  * field left out stays, and `null` removes an optional one. The type fields are those of
  * RM-01 § 2.2 and RM-03 § 4 (`unitRef`, `parentRef`, `ownerRef`, `url`, `roleRefs`, `head`,
- * `positionRefs`, `external`); a list is replaced whole.
+ * `positionRefs`, `external`) and RM-08 § 2 (`componentRefs`); a list is replaced whole.
  */
 export interface CatalogFields {
   readonly name?: string | undefined;
@@ -202,6 +208,7 @@ export const SETTABLE: Readonly<Record<string, readonly string[]>> = {
   risk: TYPE_FIELDS.risk,
   control: ['ownerRef', 'kind', 'method', 'frequency', 'key', 'evidenceRefs'],
   kpi: TYPE_FIELDS.kpi,
+  product: TYPE_FIELDS.product,
 };
 /** Every field a request may name: a type that does not take one refuses it (`unknown-field`). */
 const TYPE_FIELD_NAMES = [...new Set([...Object.values(SETTABLE).flat(), ...TYPE_FIELDS.risk])];
@@ -451,6 +458,55 @@ export function parentCycleProblem(catalog: readonly CatalogObject[], id: string
   return null;
 }
 
+/** The ids `object` lists as its components, as stored: none for a value that is not a list. @internal */
+export function componentsOf(object: CatalogObject): string[] {
+  const list = Object.hasOwn(object, 'componentRefs') ? object['componentRefs'] : undefined;
+  return Array.isArray(list) ? list.filter((id): id is string => typeof id === 'string') : [];
+}
+
+/** By product id, the ids it lists as components. @internal */
+export function componentGraph(catalog: Iterable<CatalogObject>): Map<string, string[]> {
+  const graph = new Map<string, string[]>();
+  for (const o of catalog) if (o.type === 'product') graph.set(o.id, componentsOf(o));
+  return graph;
+}
+
+/** The ids of the products of `catalog` that contain themselves, directly or through others (RM-08 § 2). Each is visited once, without recursion. */
+export function componentCycles(catalog: readonly CatalogObject[]): ReadonlySet<string> {
+  const graph = componentGraph(catalog);
+  const loop = components([...graph.keys()], graph);
+  const size = new Map<number, number>();
+  for (const at of loop.values()) size.set(at, (size.get(at) ?? 0) + 1);
+  return new Set([...graph].flatMap(([id, list]) => (size.get(loop.get(id)!)! > 1 || list.includes(id) ? [id] : [])));
+}
+
+/** `seen` with the product `id` and all it contains added to it. */
+function addContents(graph: ReadonlyMap<string, readonly string[]>, id: string, seen: Set<string>): Set<string> {
+  const pending = [id];
+  for (let at = pending.pop(); at !== undefined; at = pending.pop()) {
+    if (seen.has(at)) continue;
+    seen.add(at);
+    for (const next of graph.get(at) ?? []) pending.push(next);
+  }
+  return seen;
+}
+
+/**
+ * Why the product `after` cannot be written (RM-08 § 2, `component-cycle`): one of the components it
+ * **adds** is that product or contains it in `catalog`, the catalog as the operation leaves it.
+ * `null` when it can, and for any other type; a loop already in the file stops nothing.
+ */
+function componentCycleProblem(catalog: readonly CatalogObject[], after: CatalogObject, before?: CatalogObject): CatalogProblem | null {
+  if (after.type !== 'product') return null;
+  const added = addedReferences(after, before).filter((r) => r.field === 'componentRefs');
+  if (added.length === 0) return null;
+  const graph = componentGraph(catalog);
+  const seen = new Set<string>();
+  // `seen` is shared, so all the added ids cost one pass: the first that brings the product in is the one.
+  const closing = added.find(({ id }) => addContents(graph, id, seen).has(after.id));
+  return closing === undefined ? null : { reason: 'component-cycle', id: after.id, component: closing.id };
+}
+
 const levelCount = (scale: CatalogObject, field: 'likelihoodLevels' | 'impactLevels'): number | undefined => {
   const value = scale[field];
   return Array.isArray(value) ? value.length : undefined;
@@ -666,8 +722,8 @@ export function createCatalogObject(
   const catalog = [...(document.catalog ?? []), object];
   assertReferences(catalog, object);
   assertPoolLinkProcesses(document, object);
-  const assessed = assessmentProblem(catalog, undefined, object);
-  if (assessed !== null) fail(assessed);
+  const refused = componentCycleProblem(catalog, object) ?? assessmentProblem(catalog, undefined, object);
+  if (refused !== null) fail(refused);
   const after = withCatalog(document, catalog);
   return { document: after, object, changed: true, change: changeOf(document, after, { created: [catalogKey(object)] }) };
 }
@@ -691,8 +747,8 @@ export function updateCatalogObject(
   const catalog = (document.catalog ?? []).map((o) => (o === current ? object : o));
   assertReferences(catalog, object, current);
   assertPoolLinkProcesses(document, object, current);
-  const assessed = assessmentProblem(catalog, current, object);
-  if (assessed !== null) fail(assessed);
+  const refused = componentCycleProblem(catalog, object, current) ?? assessmentProblem(catalog, current, object);
+  if (refused !== null) fail(refused);
   // A new parent may not be the unit itself or one under it (#746); a cycle already in the file stays editable.
   if (current.type === 'unit' && typeof object.parentRef === 'string' && object.parentRef !== current.parentRef) {
     const cycle = parentCycleProblem(document.catalog ?? [], current.id, object.parentRef);
@@ -840,6 +896,16 @@ export async function deleteCatalogObject(
     const units = (document.catalog ?? []).filter((o) => o.type === 'unit' && o !== current);
     const closing = current.type === 'unit' ? units.find((o) => o.parentRef === current.id && o.id !== replacement.id && unitsUnder(units, o.id).includes(replacement.id)) : undefined;
     if (closing !== undefined) fail({ reason: 'parent-cycle', id: closing.id, parentRef: to });
+    // The products that hold `current` get `to` as a component: refused when `to` contains one of them (RM-08 § 6).
+    if (current.type === 'product') {
+      const products = (document.catalog ?? []).filter((o) => o.type === 'product' && o !== current);
+      const contents = addContents(componentGraph(products), to, new Set());
+      const holder = products.find((o) => {
+        const list = componentsOf(o);
+        return o.id !== to && list.includes(current.id) && !list.includes(replacement.id) && contents.has(o.id);
+      });
+      if (holder !== undefined) fail({ reason: 'component-cycle', id: holder.id, component: to });
+    }
   }
   // A unit that is its own parent does not keep itself in use.
   const uses = ((await usageIndex(document)).uses[catalogKey(current)] ?? []).filter((use) => !('object' in use && use.object === catalogKey(current)));
