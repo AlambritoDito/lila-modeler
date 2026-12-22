@@ -71,6 +71,8 @@ export {
 } from './measurements.js';
 export type { Measurement, MeasurementFile, MeasurementInput, MeasurementKey, MeasurementProblem, MeasurementResult, MeasurementWriteWarning } from './measurements.js';
 export { kpiReadings, kpiSeries, kpiStatus } from './kpi-readings.js';
+export { applyMeasurementImport, measurementTable, measurementTableCsv, measurementTableWorkbook, planMeasurementImport } from './measurement-sheets.js';
+export type { MeasurementImportResult, MeasurementPlan, MeasurementTable, PlannedMeasurement, RefusedMeasurement } from './measurement-sheets.js';
 export type { KpiPlace, KpiReading, KpiSeries, KpiSeriesRequest, KpiStatus, KpiValue } from './kpi-readings.js';
 export { MapError } from './map-error.js';
 export type { MapErrorCode, MapErrorDetails } from './map-error.js';

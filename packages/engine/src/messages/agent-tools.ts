@@ -263,6 +263,10 @@ export interface AgentToolMessages {
   measurementLimitKpi: (key: string, limit: number) => string;
   measurementLimitRepository: (limit: number) => string;
   measurementElementUnchecked: (element: string, process: string) => string;
+  // KPI measurement sheets (RM-05 § 8, #964)
+  measurementSheet: (why: 'none' | 'missing' | 'repeated', column: string) => string;
+  measurementCellType: (column: string, cause: 'formula' | 'shown' | 'number' | 'date') => string;
+  measurementDuplicateRow: (row: number) => string;
   catalogUpgradeNote: () => string;
   // `lila catalog` (#673)
   catalogListHeader: (file: string, count: number, version: number) => string;
@@ -869,6 +873,20 @@ const en: AgentToolMessages = {
   measurementLimitKpi: (key, limit) => `${key} holds at most ${limit} measurements.`,
   measurementLimitRepository: (limit) => `a repository holds at most ${limit} measurements.`,
   measurementElementUnchecked: (element, process) => `the element ${element} of process ${process} was not checked against its diagram.`,
+  measurementSheet: (why, column) =>
+    why === 'none'
+      ? 'the workbook has no visible sheet named "kpi-observation", nor a single visible sheet to read instead.'
+      : `the sheet has ${why === 'missing' ? 'no' : 'more than one'} "${column}" column.`,
+  measurementCellType: (column, cause) =>
+    `"${column}" ${
+      {
+        formula: 'holds a formula without a saved value: open the file in a spreadsheet program and save it again.',
+        shown: 'is shown as a percentage, a date or a time, so its stored number is not the one on screen; write it as a plain number or as text.',
+        number: 'must be a number, with a decimal point.',
+        date: 'must be a date cell, of March 1900 or later, or the text YYYY-MM-DD.',
+      }[cause]
+    }`,
+  measurementDuplicateRow: (row) => `it is for the same KPI, place and date as row ${row}; neither is written.`,
   catalogUnreadableMeasurements: (key, file) =>
     `the measurements of ${key} (${file}) could not be read and are kept as they are; fix or remove that file by hand before deleting the KPI. Nothing was deleted.`,
   catalogUpgradeNote: () =>
@@ -1356,6 +1374,20 @@ const es: AgentToolMessages = {
   measurementLimitKpi: (key, limit) => `${key} admite como máximo ${limit} mediciones.`,
   measurementLimitRepository: (limit) => `un repositorio admite como máximo ${limit} mediciones.`,
   measurementElementUnchecked: (element, process) => `el elemento ${element} del proceso ${process} no se comprobó contra su diagrama.`,
+  measurementSheet: (why, column) =>
+    why === 'none'
+      ? 'el libro no tiene una hoja visible llamada "kpi-observation", ni una sola hoja visible que leer en su lugar.'
+      : `la hoja ${why === 'missing' ? 'no tiene la' : 'tiene más de una'} columna "${column}".`,
+  measurementCellType: (column, cause) =>
+    `"${column}" ${
+      {
+        formula: 'tiene una fórmula sin valor guardado: abre el archivo en un programa de hojas de cálculo y guárdalo otra vez.',
+        shown: 'se muestra como porcentaje, fecha u hora, así que el número guardado no es el que se ve; escríbelo como número simple o como texto.',
+        number: 'debe ser un número, con punto decimal.',
+        date: 'debe ser una celda de fecha, de marzo de 1900 o posterior, o el texto AAAA-MM-DD.',
+      }[cause]
+    }`,
+  measurementDuplicateRow: (row) => `es del mismo KPI, lugar y fecha que la fila ${row}; no se escribe ninguna.`,
   catalogUnreadableMeasurements: (key, file) =>
     `las mediciones de ${key} (${file}) no se pudieron leer y se conservan tal cual; corrige o quita ese archivo a mano antes de borrar el KPI. No se borró nada.`,
   catalogUpgradeNote: () =>
