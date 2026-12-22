@@ -12,7 +12,7 @@
  * was read) and `writeLilaFile` for a new one. Nothing is written before everything is validated,
  * and a dry run never writes.
  */
-import { existsSync, lstatSync, mkdirSync, readFileSync, rmdirSync, statSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, rmdirSync, statSync } from 'node:fs';
 import { basename, dirname, resolve } from 'node:path';
 
 import {
@@ -142,6 +142,7 @@ import {
 import { writeLilaFile } from './lilaFile.js';
 import { isLilaPath } from './paths.js';
 import { ProjectIOError } from './projectIO.js';
+import { readFileSync } from './read-file.js';
 
 /** `/`-separated absolute path, the rule of the rest of `project-fs`. */
 function absolute(file: string): string {
