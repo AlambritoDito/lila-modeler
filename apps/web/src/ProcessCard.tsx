@@ -23,9 +23,23 @@ export type DestinoFicha =
   /** An element of a process, or with `delProceso` the process with nothing selected. */
   | { readonly tipo: 'elemento'; readonly slug: string; readonly element: string; readonly nombre: string; readonly delProceso: boolean }
   | { readonly tipo: 'proceso'; readonly slug: string }
-  | { readonly tipo: 'objeto'; readonly objeto: { readonly type: string; readonly id: string } }
   /** `vigente`: the run is of the model and scenario as they are now, so Results shows it. */
   | { readonly tipo: 'escenario'; readonly slug: string; readonly escenario: string; readonly vigente: boolean };
+
+/** Puts the focus back where it was; a File menu entry is hidden by then, so its menu button takes it. */
+export function devolverFoco(previo: HTMLElement | null): void {
+  const menu = previo?.closest('details:not([open])');
+  (menu?.querySelector<HTMLElement>(':scope > summary') ?? previo)?.focus?.();
+}
+
+/** A button under the rows drawn so far, when there are more; it draws `paso` more. */
+export function BotonMas({ vistos, total, paso, texto, onMas }: {
+  vistos: number; total: number; paso: number; texto: (vistos: number, total: number) => string; onMas: (limite: number) => void;
+}): React.JSX.Element | null {
+  if (total <= vistos) return null;
+  return <button type="button" className="boton ficha-mas" onClick={(e) => dibujarMas(
+    () => onMas(vistos + paso), e.currentTarget.parentElement!, ':scope > ul > li', vistos)}>{texto(vistos, total)}</button>;
+}
 
 interface Props {
   /** The repository as it is now, and the slug of the process on the canvas. */
@@ -33,8 +47,10 @@ interface Props {
   /** Settings → Advanced: objects and elements show their id too. */
   mostrarIds: boolean;
   /** Saves the XLSX of the card shown, named after the process. */
-  onExportar: (datos: Uint8Array, proceso: string) => void;
+  onExportar: (datos: Uint8Array, proceso: string) => Promise<string | null> | void;
   onIr: (destino: DestinoFicha) => void;
+  /** The object card, over this one; the card stays and comes back when that closes. */
+  onFicha: (objeto: { readonly type: string; readonly id: string }) => void;
   onCerrar: () => void;
 }
 
@@ -43,7 +59,7 @@ const LISTAS = [
   ['outputs', 'document'], ['risks', 'risk'], ['controls', 'control'],
 ] as const;
 
-export function ProcessCard({ leer, mostrarIds, onExportar, onIr, onCerrar }: Props): React.JSX.Element {
+export function ProcessCard({ leer, mostrarIds, onExportar, onIr, onFicha, onCerrar }: Props): React.JSX.Element {
   const S = useStrings();
   const F = S.fichaProceso;
   const locale = useLocale();
@@ -78,11 +94,9 @@ export function ProcessCard({ leer, mostrarIds, onExportar, onIr, onCerrar }: Pr
     return () => { vigente = false; };
   }, [leido, slug]);
 
-  /** Closes and puts the focus back where it was; a File menu entry is hidden by now, so its menu button takes it. */
   function cerrar(): void {
     dialogo.current?.close();
-    const menu = previo.current?.closest('details:not([open])');
-    (menu?.querySelector<HTMLElement>(':scope > summary') ?? previo.current)?.focus?.();
+    devolverFoco(previo.current);
     onCerrar();
   }
 
@@ -91,13 +105,15 @@ export function ProcessCard({ leer, mostrarIds, onExportar, onIr, onCerrar }: Pr
     onIr(destino);
   }
 
-  function exportar(f: Ficha): void {
+  async function exportar(f: Ficha): Promise<void> {
     setAviso(null);
     try {
       const { bytes, report } = processCardWorkbook(f, locale);
-      onExportar(bytes, f.name);
+      const fallo = await onExportar(bytes, f.name);
       const perdidas = report.lossy.length + report.tooLong.length;
-      if (perdidas > 0) setAviso(F.incompleto(perdidas));
+      // Said in the dialog: the app's own notice is behind it.
+      if (typeof fallo === 'string') setAviso(F.errorExportar(fallo));
+      else if (perdidas > 0) setAviso(F.incompleto(perdidas));
     } catch (e) {
       setAviso(F.errorExportar(unaLinea(e)));
     }
@@ -119,11 +135,8 @@ export function ProcessCard({ leer, mostrarIds, onExportar, onIr, onCerrar }: Pr
     };
   }
 
-  /** A button under the rows drawn so far, when there are more. */
-  function mas(clave: string, vistos: number, total: number, paso: number, texto: (vistos: number, total: number) => string): React.JSX.Element | null {
-    if (total <= vistos) return null;
-    return <button type="button" className="boton ficha-mas" onClick={(e) => dibujarMas(
-      () => setLimites(new Map(limites).set(clave, vistos + paso)), e.currentTarget.parentElement!, ':scope > ul > li', vistos)}>{texto(vistos, total)}</button>;
+  function mas(clave: string, vistos: number, total: number, paso: number, texto: (vistos: number, total: number) => string): React.JSX.Element {
+    return <BotonMas vistos={vistos} total={total} paso={paso} texto={texto} onMas={(n) => setLimites(new Map(limites).set(clave, n))} />;
   }
 
   /** A section: its heading, how many rows it has and the rows, or «None». */
@@ -145,7 +158,9 @@ export function ProcessCard({ leer, mostrarIds, onExportar, onIr, onCerrar }: Pr
     const nombre = entry.name ?? entry.id;
     const unico: CardElementUse | undefined = entry.uses.length === 1 ? entry.uses[0] : undefined;
     let objeto: React.JSX.Element;
-    if (entry.resolved) objeto = enlace(conId(nombre, entry.id), F.abrirObjeto(nombre), { tipo: 'objeto', objeto: { type, id: entry.id } });
+    if (entry.resolved) objeto = (
+      <button type="button" className="catalogo-uso" title={S.fichaObjeto.abrirFicha(nombre)} onClick={() => onFicha({ type, id: entry.id })}>{conId(nombre, entry.id)}</button>
+    );
     // Nothing in the catalog to open: the row leads to who uses it, one target per use.
     else if (unico !== undefined) objeto = enlace(entry.id, destinoDe(f, unico).titulo, destinoDe(f, unico).destino);
     else objeto = <span>{entry.id}</span>;
@@ -243,7 +258,7 @@ export function ProcessCard({ leer, mostrarIds, onExportar, onIr, onCerrar }: Pr
           </select>
         </label>
         <div className="ficha-acciones">
-          <button type="button" className="boton" disabled={ficha === null} onClick={() => ficha !== null && exportar(ficha)}>{F.exportarXlsx}</button>
+          <button type="button" className="boton" disabled={ficha === null} onClick={() => { if (ficha !== null) void exportar(ficha); }}>{F.exportarXlsx}</button>
           <button type="button" className="boton" onClick={cerrar}>{F.cerrar}</button>
         </div>
       </header>
