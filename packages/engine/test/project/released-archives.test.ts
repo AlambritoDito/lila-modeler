@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
-import { copyFileSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
@@ -10,7 +10,8 @@ import { describe, expect, test } from 'vitest';
 import { validateBpmnModel } from '../../src/bpmn/index.js';
 import { simulate } from '../../src/index.js';
 import { decodeLila, encodeLila, processesOf } from '../../src/project/index.js';
-import { lilaScenarioView } from '../../src/project-fs/index.js';
+import { lilaScenarioView, readProjectFolder, writeLilaFile, writeProjectFolder } from '../../src/project-fs/index.js';
+import { version } from '../../src/version.js';
 import type { ProcessDocument, ProjectDocument } from '../../src/project/index.js';
 import { parseScenario, resolveExtends, validateScenario } from '../../src/scenario.js';
 
@@ -109,10 +110,50 @@ describe('frozen archives written by released versions (#699)', () => {
     expect(Object.keys(saved)).toEqual(Object.keys(frozen));
     for (const entry of Object.keys(frozen)) {
       if (entry === 'lila-project.json') {
-        expect({ ...json(saved[entry]), engine: null }, entry).toEqual({ ...json(frozen[entry]), engine: null });
+        expect(json(saved[entry]), entry).toEqual({ ...json(frozen[entry]), engine: version });
       } else {
         expect(saved[entry], entry).toEqual(frozen[entry]);
       }
+    }
+  });
+
+  // #1041: the same promise for the folder form, which the desktop app opens and saves in place.
+  test.each(Object.keys(FROZEN))('%s unzipped to a folder: open and save changes no file, but for the engine stamp', async (name) => {
+    const dir = mkdtempSync(join(tmpdir(), 'lila-1041-'));
+    const files = () =>
+      new Map(
+        readdirSync(dir, { recursive: true, withFileTypes: true })
+          .filter((entry) => entry.isFile())
+          .map((entry) => join(entry.parentPath, entry.name))
+          .map((path) => [relative(dir, path).replaceAll('\\', '/'), readFileSync(path, 'utf8')] as const),
+      );
+    try {
+      for (const [entry, bytes] of Object.entries(unzipSync(fixture(name as keyof typeof FROZEN)))) {
+        mkdirSync(dirname(join(dir, entry)), { recursive: true });
+        writeFileSync(join(dir, entry), bytes);
+      }
+      const before = files();
+      await writeProjectFolder(dir, (await readProjectFolder(dir)).document);
+      // The one intended difference: a folder manifest carries no `engine`, which only a `.lila` has.
+      const manifest = before.get('lila-project.json')!;
+      const stamped = manifest.replace(/,\n {2}"engine": "[^"]+"/, '');
+      expect(stamped).not.toBe(manifest);
+      expect(files()).toEqual(before.set('lila-project.json', stamped));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  // #1056: an open bug. «Save As» over a `.lila` of a newer version replaces it, even from another
+  // project. `test.fails` turns red when it is fixed: make it a plain `test` then.
+  test.fails('«Save As» does not replace a .lila of a newer format version (#1056)', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'lila-1041-'));
+    try {
+      const file = join(dir, 'newer.lila');
+      writeFileSync(file, rezip(fixture('v1.lila'), (entries) => withJson(entries, 'lila-project.json', (m) => ({ ...m, version: 4 }))));
+      await expect(writeLilaFile(file, decodeLila(fixture('v2-two-processes.lila')), { saveAs: true })).rejects.toThrow();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 
