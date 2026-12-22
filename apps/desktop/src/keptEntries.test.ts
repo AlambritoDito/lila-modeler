@@ -484,6 +484,14 @@ describe('a restored recovery copy finds its source again (#817, RM-04 § 11)', 
     expect(await restoreSource(sources, bytes, { project: projectHash('other-project'), source: src })).toEqual({ kind: 'none' });
   });
 
+  it('the restore reports the source’s unreadable measurement files, and no other (#967)', async () => {
+    const file = 'records/kpi-observation/kpi-a.json';
+    await writeFile(src, zipSync({ ...sixEntries(), [file]: strToU8('{') }));
+    const bytes = await crashAfterEditing(src);
+    const found = await restoreSource(sources, bytes, await readRecoverySource(recovery));
+    expect(found.kind === 'registered' && found.problems.map((p) => p.file)).toEqual([file]);
+  });
+
   it('a project id `constructor` (#762) hashes like any other and restores', async () => {
     const odd = join(dir, 'odd.lila');
     await writeFile(odd, zipSync(sixEntries('constructor')));
