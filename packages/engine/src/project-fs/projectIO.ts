@@ -32,7 +32,7 @@
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createWriteStream, type BigIntStats, type Dirent } from 'node:fs';
-import { access, constants, lstat, mkdir, open, rmdir, readFile, readdir, rename, stat, unlink, writeFile } from 'node:fs/promises';
+import { access, constants, copyFile, lstat, mkdir, open, rmdir, readFile, readdir, rename, stat, unlink, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, relative, sep } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import type { FileHandle } from 'node:fs/promises';
@@ -2504,4 +2504,58 @@ async function foreignFiles(processDir: string, process: Pick<ProcessDocument, '
     }
   }
   return stale;
+}
+
+/**
+ * Replaces a few files of an existing project folder (#997), checked as `writeProjectFolder` checks
+ * its own: every destination (`assertValidDestination`), refused when one changed on disk since this
+ * process last read it (`E-CAMBIO-EXTERNO`), temporaries first. Unlike its commit, no file is ever
+ * absent meanwhile: each old one is copied (not moved) to `.prev-*` and the new one renamed over it,
+ * so a reader never takes a project folder for a loose one. A failure puts the old ones back.
+ * Nothing else of the folder is touched. The caller reads each file (`rememberSnapshot`) before
+ * building `writes`.
+ */
+export async function commitProjectFiles(
+  dir: string,
+  writes: readonly { readonly dest: string; readonly content: string }[],
+  fsImpl: WriteProjectFsImpl = {},
+): Promise<void> {
+  const doRename = fsImpl.rename ?? rename;
+  for (const { dest } of writes) await assertValidDestination(dest, new Set<string>());
+  await assertNoExternalChanges(writes, false);
+  const tmpPaths: string[] = [];
+  /** The destinations already replaced, with the copy of what each one held. */
+  const done: { dest: string; prev: string | null }[] = [];
+  const copies: string[] = [];
+  try {
+    for (const { dest, content } of writes) {
+      const tmp = `${dest}.tmp-${randomSuffix()}`;
+      tmpPaths.push(tmp);
+      await writeTemp(tmp, content);
+    }
+    for (const [i, { dest }] of writes.entries()) {
+      let prev: string | null = null;
+      if (await pathExists(dest)) {
+        prev = `${dest}.prev-${randomSuffix()}`;
+        copies.push(prev);
+        await copyFile(dest, prev);
+      }
+      await doRename(tmpPaths[i]!, dest);
+      done.push({ dest, prev });
+    }
+  } catch (error) {
+    const pending: string[] = [];
+    for (const { dest, prev } of done.reverse()) {
+      await (prev === null ? unlink(dest) : doRename(prev, dest)).catch(() => pending.push(prev ?? dest));
+    }
+    await Promise.all([...tmpPaths, ...copies.filter((copy) => !pending.includes(copy))].map((p) => unlink(p).catch(() => {})));
+    if (pending.length === 0) throw error;
+    await writeRecoveryFile(dir, pending).catch(() => {});
+    throw new ProjectIOError(
+      'E-RECUPERACION-PENDIENTE',
+      `El guardado falló y el deshacer no pudo restaurar por completo: ${pending.join(', ')}. Revisa "${RECOVERY_FILE}" en la carpeta del proyecto.`,
+    );
+  }
+  await Promise.all(copies.map((copy) => unlink(copy).catch(() => {})));
+  for (const { dest } of writes) await rememberSnapshot(dest);
 }

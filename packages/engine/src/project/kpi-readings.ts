@@ -2,11 +2,13 @@
  * What a KPI is worth today and whether it meets its target (RM-05 §§ 4, 6, 7, 12): computed here
  * once, so the app, the CLI and the MCP server agree. Missing is never zero: a reading without a
  * value or a status says why. Nothing reads a clock (`today` is an argument) and nothing is added,
- * averaged or borrowed from another place. A KPI field that fails its validation counts as absent.
- * The values of a `simulated` KPI are #962: until then it says it has none.
+ * averaged or borrowed from another place. A KPI field that fails its validation counts as absent
+ * (a broken `scenario` of a simulated KPI is `no-scenario`).
+ * The values of a `simulated` KPI come from stored runs (`kpi-simulated.ts`).
  */
 import { readableField, type CatalogObject } from './catalog.js';
-import { isDate } from './catalog-values.js';
+import { isDate, type KPI_METRICS } from './catalog-values.js';
+import { simulatedReader } from './kpi-simulated.js';
 import { compareMeasurements, measurementLine, measurementPath, type Measurement } from './measurements.js';
 import { processesOf, processIds } from './repository.js';
 import type { ProjectDocument } from './types.js';
@@ -116,7 +118,7 @@ const collator = new Intl.Collator('en', { sensitivity: 'base' });
 /**
  * The readings of every KPI (one per series, or one without a value), or with `process` those of
  * that process and its elements, one per place; by KPI name, then id, then place. `index` is
- * `usageIndex(document)`. `today` is `YYYY-MM-DD`; anything else throws a `RangeError`.
+ * `usageIndex(document)` or the index of `usageOfReadable(document)`. `today` is `YYYY-MM-DD`; anything else throws a `RangeError`.
  */
 export async function kpiReadings(
   document: ProjectDocument,
@@ -133,6 +135,8 @@ export async function kpiReadings(
   const roots = new Map(processesOf(document).map((p) => [p.id, new Set(processIds(p.model.xml))]));
 
   const unloaded = excluded(document);
+
+  const simulated = simulatedReader(document);
 
   const readings: KpiReading[] = [];
   for (const kpi of kpis) {
@@ -161,7 +165,14 @@ export async function kpiReadings(
     };
 
     if (readableField(kpi, 'source') === 'simulated') {
-      unread(readableField(kpi, 'metric') === undefined ? 'no-metric' : linked.size === 0 ? 'not-linked' : 'no-run');
+      const metric = readableField(kpi, 'metric') as keyof typeof KPI_METRICS | undefined;
+      if (metric === undefined) unread('no-metric');
+      else if (linked.size === 0) unread(index.unreadable === undefined ? 'not-linked' : 'process-unreadable');
+      else {
+        for (const place of [...linked.values()].sort(comparePlaces)) {
+          readings.push({ kpi: kpi.id, place, ...(process === undefined ? {} : { at: place }), ...(await simulated(kpi, metric, place)) });
+        }
+      }
       continue;
     }
     const measurements = files.get(kpi.id);
@@ -209,11 +220,16 @@ export async function kpiReadings(
     }
     const asked = new Map(linked);
     for (const [at, entries] of series) if (entries[0]!.process === process) asked.set(at, placeOf(entries[0]!)!);
-    const whole = series.get(placeKey());
+    /** A series with a value up to today, or in conflict: one with only later values says nothing yet. */
+    const dated = (entries: Measurement[] | undefined): Measurement[] | undefined =>
+      entries !== undefined && entries[0]!.date <= today ? entries : undefined;
+    const whole = dated(series.get(placeKey()));
     for (const [asKey, at] of [...asked].sort(([, a], [, b]) => comparePlaces(a, b))) {
       // Its own series, else the one of the whole indicator; never another place's (§ 4.5).
-      const entries = series.get(asKey) ?? whole;
-      readings.push(entries === undefined ? none(at, 'no-measurement') : { ...read(entries), at });
+      const entries = dated(series.get(asKey)) ?? whole;
+      const reading = entries === undefined ? none(at, 'no-measurement') : read(entries);
+      // Without a value, the place is the one asked about.
+      readings.push({ ...reading, ...(reading.value === null ? { place: at } : {}), at });
     }
   }
   return readings;

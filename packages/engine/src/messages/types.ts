@@ -106,6 +106,10 @@ export interface OuterCodeMessages {
   'W-MEDICION-CONFLICTO': (file: string, count: number, date: string) => string;
   'W-MEDICION-AMBITO': (file: string, count: number, process: string, element: string | undefined) => string;
 
+  /* --- project/catalog-lint.ts (#962, RM-05 § 9.2) ------------------- */
+  'W-KPI-METRICA/unidad': (kpi: string, unit: string, metric: string) => string;
+  'W-KPI-METRICA/nivel': (kpi: string, metric: string, process: string, element: string | undefined) => string;
+
   /* --- project/map-lint.ts (#776, RM-02 § 8.2) ----------------------- */
   /** `item` is the node's or link's id, or `#<position>` (from 1) when it has no string id. */
   'W-MAPA-ELEMENTO/nodo': (map: string, item: string) => string;
@@ -300,6 +304,32 @@ export interface CliMessages {
   docNotInCatalog: (id: string) => string;
   docContents: () => string;
   docPersonOmitted: () => string;
+
+  /* --- #987, the risk and control report (`risk-report.ts`) --- */
+  riskReportTitle: () => string;
+  riskReportNeedsCatalog: () => string;
+  riskReportRepository: () => string;
+  /** On the cover when persons are left out. */
+  riskReportFreeText: () => string;
+  riskReportSection: (section: 'summary' | 'register' | 'matrix' | 'controls' | 'gaps' | 'unassessed' | 'holders') => string;
+  riskReportGap: (gap: 'risks' | 'elements' | 'controls' | 'references') => string;
+  riskReportColumn: (column: 'measure' | 'value' | 'counted' | 'number' | 'name' | 'id' | 'method' | 'risks' | 'missing' | 'writtenIn' | 'element' | 'reason' | 'role' | 'persons') => string;
+  riskReportMeasure: (measure: 'risks' | 'controls' | 'uncontrolled' | 'elements' | 'unassessed') => string;
+  riskReportCounted: (measure: 'risks' | 'controls' | 'uncontrolled' | 'elements' | 'unassessed') => string;
+  riskReportOf: (count: number, examined: number) => string;
+  riskReportIncomplete: (processes: string) => string;
+  riskReportNone: () => string;
+  riskReportNotSet: () => string;
+  /** A `method` token of RM-03 § 4.6; an unknown one reads as written. */
+  riskReportMethod: (token: string) => string;
+  riskReportReason: (reason: 'outside' | 'incomplete' | 'no-scale' | 'no-grid') => string;
+  riskReportMatrixKey: () => string;
+  riskReportMatrixTooLarge: (risks: number, controls: number) => string;
+  riskReportCatalog: (name: string) => string;
+  /** With persons on: a person written where a role, risk or control belongs. */
+  riskReportIsPerson: (name: string) => string;
+  /** A note for the caller of a report that was written. */
+  riskReportUnreadable: (name: string, slug: string, message: string) => string;
   /** #733, the report per role. */
   docUnit: () => string;
   docElement: () => string;
