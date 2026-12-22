@@ -40,6 +40,7 @@ import {
   ARCHIVE_BYTES,
   ARCHIVE_ENTRIES,
   asVersion3,
+  attachmentIndex,
   catalogObjectPath,
   catalogFieldProblems,
   catalogObjectProblem,
@@ -76,9 +77,9 @@ import {
   version3ManifestOf,
   withProcesses,
 } from '../project/index.js';
-import type { CatalogObject, LilaPreserved, MapDocument, MeasurementFile, ProcessDocument, ProcessManifest } from '../project/index.js';
+import type { CatalogObject, UnloadedCatalogFile, LilaPreserved, MapDocument, MeasurementFile, ProcessDocument, ProcessManifest } from '../project/index.js';
 import type { ProjectDocument, ProjectProblem, ScenarioDocument, StoredRun } from '../project/index.js';
-import { assertSafeEntryName, excludedMeasurementEntry } from '../project/lila.js';
+import { assertNotSkipped, assertSafeEntryName, excludedMeasurementEntry } from '../project/lila.js';
 import { isLilaPath, isMiscasedModelFile, isSymlink } from './paths.js';
 
 const MODEL_FILE = 'model.bpmn';
@@ -525,6 +526,7 @@ export async function readProjectFolder(dir: string, modelFile: string = MODEL_F
     catalog === null
       ? { entries: [], uncarried: [], objects: new Map<string, Uint8Array>(), slugs: [], models: {} }
       : await keptOf(dir, problems, [...unread.map((p) => p.file), ...catalog.excluded], [], {}, catalog.bytes);
+  await checkAttachments(dir, document, kept, problems);
   return { document, problems, loose, kept };
 }
 
@@ -649,6 +651,38 @@ async function keptOf(
   }
   entries.sort((a, b) => byBytes(a.file, b.file));
   return { entries, uncarried: uncarried.sort(byBytes), objects, slugs: [...slugs], models };
+}
+
+/**
+ * Reports what is wrong with the attachments (RM-04 § 2.6, V1, V3, V5, V6), last among `problems`, as
+ * the archive reader does: from the names and sizes of the listing, without reading an entry. The
+ * catalog files that were not loaded are read only when an entry looks unreferenced: they may name it.
+ */
+async function checkAttachments(dir: string, document: ProjectDocument, kept: FolderKept, problems: ProjectProblem[]): Promise<void> {
+  let index = attachmentIndex(document, kept.entries);
+  if (index.unreferenced.length > 0) index = attachmentIndex(document, kept.entries, await unloadedCatalog(dir, kept.objects));
+  for (const problem of index.problems) problems.push(problem);
+}
+
+/**
+ * Every regular `catalog/**\/*.json` of `dir` that is not in `loaded`, as text (RM-04 § 4.3): at any
+ * depth and under any folder name, unlike `readCatalog`. A symlink is never followed. One that
+ * cannot be read is left out: its reader already reported it.
+ */
+async function unloadedCatalog(dir: string, loaded: ReadonlyMap<string, Uint8Array>): Promise<UnloadedCatalogFile[]> {
+  const files: UnloadedCatalogFile[] = [];
+  const folders = (await isSymlink(join(dir, CATALOG_DIR))) ? [] : [CATALOG_DIR];
+  for (let rel = folders.pop(); rel !== undefined; rel = folders.pop()) {
+    for (const entry of await listDir(join(dir, ...rel.split('/'))).catch(() => [])) {
+      const file = `${rel}/${entry.name}`;
+      if (entry.isDirectory()) folders.push(file);
+      else if (entry.isFile() && file.endsWith(JSON_SUFFIX) && !loaded.has(file) && !isLitter(file)) {
+        const text = await readFile(join(dir, ...file.split('/')), 'utf8').catch(() => null);
+        if (text !== null) files.push({ file, text });
+      }
+    }
+  }
+  return files;
 }
 
 /**
@@ -957,6 +991,7 @@ async function readRepositoryFolder(dir: string, parsed: Record<string, unknown>
   const slugs = manifests.map((m) => m.slug);
   const models = Object.fromEntries(manifests.map((m) => [m.slug, m.model.id]));
   const kept = await keptOf(dir, problems, [...unread, ...catalog.excluded], slugs, models, catalog.bytes);
+  await checkAttachments(dir, document, kept, problems);
   return { document, problems, loose: false, kept };
 }
 
@@ -1136,6 +1171,7 @@ export interface KeptEntries {
 
 /** The kept entries of an archive (`readLilaFile`'s `preserved`), bytes in memory. */
 export function keptFromPreserved(preserved: LilaPreserved): KeptEntries {
+  assertNotSkipped(preserved);
   const { entries } = preserved;
   return {
     names: Object.keys(entries),
