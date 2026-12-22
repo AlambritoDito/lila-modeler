@@ -684,6 +684,45 @@ roles row 3 column unitRef: no-reference: the unitRef reference "unit-h0n0n3x1st
 Applied 1 row to /…/hotel.lila, 1 refused.
 ```
 
+## `risk` (#777)
+
+Read-only views of the risks and controls of a `.lila` ([`docs/CATALOG_TYPES.md`](CATALOG_TYPES.md)
+§ 6.5 and § 11), the same answers as the app and as the MCP tools `get_risk_heatmap`,
+`get_risk_control_matrix` and `get_process_risks`. No command writes the `.lila`. Every one takes
+`--locale en|es`; `--json` prints what its tool returns, with `names` (id → catalog name). A project
+folder is refused, as by `lila export doc`.
+
+- `lila risk heatmap <project.lila> [--scale id] [--basis inherent|residual] [--json|--csv]`: the
+  grid of one scale (likelihood rows highest first, risk names in the cells, `·` when empty), then
+  the risks not assessed, not placeable and on a scale that is not in the catalog. `--basis` is
+  `inherent` by default. `--scale` is implicit when the catalog has one scale; with several it is
+  required (the refusal names them); with none there is no grid (`"scale": null`) and the lists
+  still hold the risks.
+- `lila risk matrix <project.lila> [--json|--csv]`: per risk its controls, the risks without
+  controls, the controls without risks, the control ids that match no control, and the elements
+  with a risk and no control on that same element (`coverage` in `--json`). Past 1,000,000 cells the
+  matrix is not evaluated: the text and `note` say so, `truncated` is `true`, the lists are whole,
+  and `--csv` is refused.
+- `lila risk register <project.lila> [--process slug] [--json]`: without `--process`, every risk
+  (owner, controls, both assessments, date and processes; `columns` and `rows` in `--json`). With
+  it, the risks and controls of the process and of each of its elements. An element without an id
+  is not listed.
+- `lila risk register <project.lila> --xlsx book.xlsx [--force]` writes the register workbook of the
+  whole project (the sheets `risk`, `control`, `risk-scale` and a summary), atomically. An existing
+  file is not replaced without `--force`, and the `.lila` never is. It takes neither `--process` nor
+  `--json`.
+
+A summary value over 32,767 characters is replaced by a note, as in the workbook, and an output that
+would repeat names past 50,000,000 characters is refused.
+
+A project without a catalog (version 1 or 2) answers with empty results, says so, and exits `0`. A
+refusal (unknown or ambiguous scale, unknown process, a basis that is not one) exits `1`.
+
+```bash
+npx lila risk matrix examples/pedido.lila
+```
+Exit code: `0`.
+
 ## `mcp`
 
 Starts the MCP server (`@lila-modeler/mcp`) over stdio, for an MCP client to launch — not something you

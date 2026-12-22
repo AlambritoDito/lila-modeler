@@ -804,6 +804,37 @@ termina antes y el caso termina donde termina su camino principal. Para poner el
     "duration": "48h", "interrupting": false, "label": "No decision in 48 h", "to": "escalate" } } ] } }
 ```
 
+## Vistas de riesgos
+
+Tres tools de solo lectura (`readOnlyHint: true`) sobre las vistas de
+[`docs/CATALOG_TYPES.md`](../CATALOG_TYPES.md) § 6.5 y § 11, que responden lo que imprime
+`lila risk heatmap|matrix|register --json`. `project` es un archivo `.lila`. Cada respuesta trae
+`names` (id → nombre del catálogo); un proyecto sin catálogo da resultados vacíos y una `note`.
+
+- **`get_risk_heatmap({ project, scale?, basis?, locale? })`** — devuelve
+  `{ scale, basis, cells, notAssessed, notPlaceable, unresolvedScale, names }`. `basis` es
+  `inherent` (si no se indica) o `residual`; `scale` es implícita cuando el catálogo tiene una,
+  obligatoria con varias (el error las nombra) y `null` en la respuesta cuando no hay ninguna.
+- **`get_risk_control_matrix({ project, locale? })`** — devuelve
+  `{ risks, controls, cells, unresolved, risksWithoutControls, controlsWithoutRisks, coverage, names }`.
+  Con `truncated: true` (más de 1.000.000 de celdas) `cells` está vacío porque no se evaluó, no
+  porque no haya vínculos; las listas están completas y `note` lo dice.
+- **`get_process_risks({ project, process?, locale? })`** — con `process` (un slug) devuelve
+  `{ process, slug, processLevel, elements, names }`; sin él, todos los riesgos como
+  `{ columns, rows, names }`.
+
+```json
+{ "name": "get_risk_heatmap", "arguments": { "project": "hotel.lila", "basis": "residual" } }
+```
+
+```json
+{ "name": "get_risk_control_matrix", "arguments": { "project": "hotel.lila" } }
+```
+
+```json
+{ "name": "get_process_risks", "arguments": { "project": "hotel.lila", "process": "check-in" } }
+```
+
 ## Herramientas de modelado para agentes
 
 `annotate_element`, `define_attribute`, `get_raci_matrix`, `import_scenario_sheet`,
@@ -1042,6 +1073,9 @@ completo en un archivo, como `saveTo` (las tools responden con un resumen salvo 
 | `create_catalog_object` | `lila catalog create` | `unitRef`, `parentRef`, `ownerRef` son `--unit-ref`, `--parent-ref`, `--owner-ref`; `attributes` son `--attribute nombre=valor`; `roleRefs`, `positionRefs`, `poolLinks` son `--role-ref`, `--position-ref`, `--pool-link proceso=pool` repetidos; `head` es `--head`/`--no-head`; `controlRefs`, `evidenceRefs` son `--control-ref`, `--evidence-ref` repetidos; `key` es `--key`/`--no-key`; `likelihoodLevels`, `impactLevels`, `bands` son `--likelihood-level`, `--impact-level`, `--band desde=nombre` repetidos. |
 | `update_catalog_object` | `lila catalog update` | `baseRevision` es `--base-revision`; `null` es `""`, y `--clear-attributes`, `--clear-role-refs`, `--clear-position-refs`, `--clear-pool-links`, `--clear-control-refs`, `--clear-evidence-refs`, `--clear-bands` para las listas. |
 | `assess_risk` | `lila catalog assess` | `scaleRef` es `--scale`; `inherent` y `residual` son `--inherent P,I` y `--residual P,I`, sus `null` `--clear-inherent` y `--clear-residual`; `assessedOn` es `--assessed-on`. |
+| `get_risk_heatmap` | `lila risk heatmap` | `scale` es `--scale`, `basis` es `--basis`; `--csv` es solo de la CLI. |
+| `get_risk_control_matrix` | `lila risk matrix` | `--csv` es solo de la CLI. |
+| `get_process_risks` | `lila risk register` | `process` es `--process`; `--xlsx` (el libro del registro) es solo de la CLI. |
 | `delete_catalog_object` | `lila catalog delete` | `replaceWith` es `--replace-with`, `removeReferences` es `--remove-references`. |
 | `find_usages` | `lila catalog usages` | |
 | `adopt_reference` | `lila catalog adopt` | `ref` es un argumento posicional. |
@@ -1287,7 +1321,7 @@ mcp_servers:
   `mcp_lila_<tool>` (`mcp_lila_create_process`); los argumentos son los de esta página.
 - `tools: { include: [...] }` limita lo que ve el agente; por ejemplo, a las de solo lectura
   `get_project`, `get_scenario`, `validate_bpmn`, `describe_process`, `get_process_outline`,
-  `get_raci_matrix` y `run_simulation` (que solo escribe con `saveTo`, `saveRun` o `logTo`).
+  `get_raci_matrix`, las tres [vistas de riesgos](#vistas-de-riesgos) y `run_simulation` (que solo escribe con `saveTo`, `saveRun` o `logTo`).
 
 El mismo bloque, con `command` y `args`, es la configuración stdio genérica para cualquier otro
 cliente MCP.

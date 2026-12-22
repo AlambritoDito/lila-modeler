@@ -25,7 +25,7 @@ import {
   type RiskViewRef,
 } from './risk-views.js';
 import type { ProjectDocument } from './types.js';
-import { catalogKey, referencesOf, usageIndex } from './usage.js';
+import { catalogKey, referencesOf, usageIndex, type UsageIndex } from './usage.js';
 
 /** The last column of a worksheet (`XFD`). */
 const MAX_COLUMNS = 16_384;
@@ -296,6 +296,20 @@ async function unreadableProcess(document: ProjectDocument, error: unknown, T: A
     }
   }
   throw error;
+}
+
+/** `usageIndex`, with a model it cannot read named by its process, in the caller's language. @internal */
+export function readableUsageIndex(document: ProjectDocument, locale: Locale = 'en'): Promise<UsageIndex> {
+  return usageIndex(document).catch((error: unknown) => unreadableProcess(document, error, agentToolMessages(locale)));
+}
+
+/** The `Summary` sheet of the register as data (#777), its cells and its size bounded as in the workbook. */
+export async function riskSummary(document: ProjectDocument, locale: Locale = 'en'): Promise<{ columns: readonly string[]; rows: SheetSpec['rows'] }> {
+  const T = agentToolMessages(locale);
+  const summary = await summarySheet(document, T);
+  checkSize([summary], T);
+  const { headers, rows } = guarded(summary, false, { lossy: [], tooLong: [] }, T);
+  return { columns: headers, rows };
 }
 
 /** Per risk: who owns it, its controls, both assessments and the processes that reference it. */

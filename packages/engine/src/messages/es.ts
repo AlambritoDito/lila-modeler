@@ -115,6 +115,11 @@ const ES_USAGE = `Uso: lila validate <archivo.bpmn|proyecto.lila> [--process slu
      lila catalog import <proyecto.lila> <hoja.xlsx|hoja.csv> [--type tipo] [--create-with-ids]
                          [--dry-run] [--json]
                         (todo subcomando de lila catalog acepta también --locale en|es)
+     lila risk heatmap <proyecto.lila> [--scale id] [--basis inherent|residual] [--json|--csv]
+     lila risk matrix <proyecto.lila> [--json|--csv]
+     lila risk register <proyecto.lila> [--process slug] [--json]
+     lila risk register <proyecto.lila> --xlsx libro.xlsx [--force]
+                        (todo subcomando de lila risk acepta además --locale en|es)
      lila mcp
 
 Comandos:
@@ -148,6 +153,10 @@ Comandos:
              un riesgo en una escala (assess_risk). export: el
              catálogo como .xlsx (o un tipo como .csv). import: aplica esa hoja (simulacro con
              --dry-run). Ver docs/CLI.md.
+  risk       Solo lectura: heatmap (de una escala; base inherente si no se indica), matrix
+             (riesgos por controles y lo que queda sin cubrir) y register (todos los riesgos,
+             o los riesgos y controles de un proceso; --xlsx escribe el registro completo).
+             Ver docs/es/CLI.md.
   mcp        Arranca el servidor MCP por stdio (para Claude Code / Desktop). Ver docs/MCP.md.
 
 Un modelo puede ser un .bpmn o un proyecto .lila. Con un .lila, un escenario es una ruta .json o,
