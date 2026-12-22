@@ -116,7 +116,7 @@ const ES_USAGE = `Uso: lila validate <archivo.bpmn|proyecto.lila> [--process slu
               [--save]
      lila compare <modelo.bpmn|proyecto.lila> <a> <b> [...] [--process slug] [--seed n]
                   [--replications n] [--json resultado.json] [--xlsx libro.xlsx] [--all]
-     lila export diagram <modelo.bpmn|proyecto.lila> [--process slug] [--out archivo.svg] [--force]
+     lila export diagram <modelo.bpmn|proyecto.lila|carpeta> [--process slug] [--out archivo.svg] [--force]
                          [--overlay bottlenecks|heatmap] [--run id|latest] [--scenario nombre]
      lila export doc <proyecto.lila|carpeta> --out archivo.docx|archivo.html [--format docx|html]
                      [--process slug] [--run id|latest] [--scenario nombre] [--force]
@@ -928,7 +928,7 @@ export const es: Catalog = {
     lilaChangedOnDisk: (file) =>
       `${file} cambió en disco mientras esta llamada trabajaba con él; no se escribió nada. Vuelve a intentarlo.`,
 
-    exportNeedsLila: (file) => `${file} no es un proyecto .lila ni una carpeta de proyecto (con lila-project.json): el documento y los resultados se exportan de uno de ellos.`,
+    exportNeedsLila: (file) => `${file} no es un proyecto .lila ni una carpeta de proyecto (con lila-project.json): una exportación se lee de uno de ellos.`,
     reportNeedsLila: (file) => `${file} no es un proyecto .lila: el manual y el informe de riesgos se exportan de uno.`,
     exportRunUnknown: (id, slug, file, runs) =>
       `el proceso "${slug}" de ${file} no tiene la corrida "${id}"; ` +

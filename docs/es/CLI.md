@@ -120,7 +120,7 @@ Comparación (la tool MCP `compare_scenarios` escribe los mismos bytes con `form
 Produce los entregables sin la app —sin ventana ni navegador— con el mismo código del motor que
 usa la app:
 
-- `lila export diagram <modelo.bpmn|proyecto.lila>` dibuja el diagrama con el renderizador SVG
+- `lila export diagram <modelo.bpmn|proyecto.lila|carpeta>` dibuja el diagrama con el renderizador SVG
   propio del motor (la geometría del DI de BPMN, colores de Lila Light sobre blanco). Sin `--out`
   imprime el SVG por stdout. Con `--overlay bottlenecks|heatmap` (#669) colorea el diagrama con una
   corrida guardada del `.lila`, con la escala de la app y los colores `sim.bottleneck` de Lila
@@ -145,14 +145,12 @@ usa la app:
   cuando esa nueva corrida no reproduce los KPI guardados (otra versión del motor u otra
   plataforma), quedan fuera y una nota por stderr dice por qué (`docs/es/RESULTS_FORMAT.md` § 12).
 
-**Una carpeta de proyecto** (#745, `docs/es/PROJECT_FORMAT.md`) sirve a `doc` y `results` en lugar
+**Una carpeta de proyecto** (#745, `docs/es/PROJECT_FORMAT.md`) sirve a `diagram`, `doc` y `results` en lugar
 del `.lila`, nombrada por sí misma o por su `lila-project.json`, y da los mismos archivos que el
-`.lila` con ese contenido, salvo que un archivo de la carpeta empiece con una marca de orden de
-bytes (BOM): un `.lila` lee ese archivo y una carpeta no. Se rechaza una carpeta sin ese manifiesto, con el manifiesto dañado o a la
+`.lila` con ese contenido, incluidas las marcas de orden de bytes (`docs/es/PROJECT_FORMAT.md`). Se rechaza una carpeta sin ese manifiesto, con el manifiesto dañado o a la
 que le falta un modelo. Un escenario o una corrida que no se puede leer queda fuera, como en un
 `.lila`. Ningún archivo de la estructura de proyecto de la carpeta es nunca un destino, con `--force`
-o sin él; un archivo nuevo dentro de la carpeta se escribe como en cualquier otro sitio. `diagram`
-no admite carpetas.
+o sin él; un archivo nuevo dentro de la carpeta se escribe como en cualquier otro sitio.
 
 `--format` sale por defecto de la extensión de `--out` (`.docx`, `.html`, `.xlsx`). `--process`
 elige el proceso de un repositorio, como en el resto. Las **corridas** son las que la app guardó en

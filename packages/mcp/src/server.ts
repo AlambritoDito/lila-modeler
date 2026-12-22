@@ -1022,7 +1022,7 @@ export function createServer(options: ServerOptions = {}): McpServer {
         'Without `saveTo` the SVG comes back in `svg`; with it, it is written atomically and `file` ' +
         'is the absolute path. Like `lila export diagram`.',
       inputSchema: z.object({
-        project: z.string().optional().describe('Path to a .lila, relative to the cwd of the server process.'),
+        project: z.string().optional().describe('Path to a .lila or project folder, relative to the cwd of the server process.'),
         path: z.string().optional().describe('Path to a .bpmn (or .lila), instead of `project`.'),
         process: processSchema,
         overlay: z

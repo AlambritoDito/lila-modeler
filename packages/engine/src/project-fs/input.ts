@@ -14,7 +14,7 @@
  * the project folder and in the web app, and the CLI's model-mismatch check needs no special case.
  * Those paths never exist on disk; `lilaScenarioReader` serves them from memory.
  */
-import { lstat, readFile, stat } from 'node:fs/promises';
+import { lstat, stat } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 
 import { messages, type Locale } from '../messages/index.js';
@@ -34,6 +34,7 @@ import {
 import { readLilaBytes, writeLilaFile } from './lilaFile.js';
 import { isLilaPath } from './paths.js';
 import { ProjectIOError, readProjectFolder } from './projectIO.js';
+import { readFile } from './read-file.js';
 
 const SCENARIO_SUFFIX = '.scenario.json';
 const MODEL_FILE = 'model.bpmn';

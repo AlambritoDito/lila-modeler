@@ -578,8 +578,9 @@ dry run answers (abridged):
   every replication, from simulating the run's stored inputs again. When that re-run does not give
   back the stored results exactly (another engine version, or arm64 against x64), they are
   left out and `percentiles` is `{ included: false, note }`. See `docs/RESULTS_FORMAT.md` § 12.
-- **A project folder** (#745): `project` of `export_document` and `export_results` also takes a
-  project folder or its `lila-project.json`, as `lila export doc|results` does (`docs/CLI.md`). No
+- **A project folder** (#745): `project` of `export_diagram`, `export_document` and
+  `export_results` also takes a project folder or its `lila-project.json`, as
+  `lila export diagram|doc|results` does (`docs/CLI.md`). No
   file of the folder's project layout is a destination, with `overwrite` or not.
 - **Nothing is overwritten.** An existing file at `saveTo` (or, for CSV, any of its files in
   the directory) is `isError` and nothing is written, unless `overwrite: true`. The project (or
