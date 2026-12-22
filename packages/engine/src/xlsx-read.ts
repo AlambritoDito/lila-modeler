@@ -201,12 +201,22 @@ function numberStyles(xml: string | undefined): { dates: Set<number>; percents: 
   const open = /<cellXfs\b[^<>]*>/.exec(xml);
   const close = open === null || open[0].endsWith('/>') ? -1 : xml.indexOf('</cellXfs>', open.index);
   const cellXfs = open === null || close < 0 ? '' : xml.slice(open.index + open[0].length, close);
+  // Each format id is classified once: a file can hold millions of `xf` over one long code.
+  const kinds = new Map<number, { date: boolean; percent: boolean }>();
   // An `xf` holds no `xf`, so its opening tags are the list.
   for (const [index, match] of [...cellXfs.matchAll(/<xf\b([^<>]*?)\/?>/g)].entries()) {
     const id = Number(attributes(match[1]!)['numFmtId'] ?? 0);
-    const code = custom.get(id);
-    if (code !== undefined ? isDateFormatCode(code) : DATE_FORMAT_IDS.has(id)) dates.add(index);
-    if (code !== undefined ? isPercentFormatCode(code) : PERCENT_FORMAT_IDS.has(id)) percents.add(index);
+    let kind = kinds.get(id);
+    if (kind === undefined) {
+      const code = custom.get(id);
+      kind =
+        code !== undefined
+          ? { date: isDateFormatCode(code), percent: isPercentFormatCode(code) }
+          : { date: DATE_FORMAT_IDS.has(id), percent: PERCENT_FORMAT_IDS.has(id) };
+      kinds.set(id, kind);
+    }
+    if (kind.date) dates.add(index);
+    if (kind.percent) percents.add(index);
   }
   return { dates, percents };
 }
@@ -370,9 +380,10 @@ export function readWorkbook(bytes: Uint8Array): ReadSheet[] {
   const shared = sharedStrings(text('xl/sharedStrings.xml'));
   const styles = numberStyles(text('xl/styles.xml'));
   // `[^<>]`: a tag attempt stops at the next tag, as in `numberStyles`.
-  const properties = /<workbookPr\b([^<>]*?)\/?>/.exec(book);
-  const epoch = attributes(properties?.[1] ?? '')['date1904'];
-  const date1904 = epoch === '1' || epoch === 'true' ? { date1904: true } : {};
+  // Only that attribute is looked at: decoding the others would throw on a broken reference in one
+  // of them, in a file that reads otherwise.
+  const properties = /<workbookPr\b([^<>]*)>/.exec(book)?.[1] ?? '';
+  const date1904 = /(?<![\w:.-])date1904\s*=\s*(["'])(?:1|true)\1/.test(properties) ? { date1904: true } : {};
   const sheets: ReadSheet[] = [];
   /** One budget for the whole workbook, not per sheet. */
   const budget = { cells: 0 };

@@ -3,7 +3,7 @@
  * listed in `ReadSheet.dates`; everything else reads as before, a workbook without `styles.xml` too.
  */
 import { strToU8, zipSync } from 'fflate';
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 
 import { dateStyles, readWorkbook } from '../src/xlsx-read.js';
 import { workbook } from '../src/xlsx.js';
@@ -99,6 +99,25 @@ describe('percentage cells and the date system (#963)', () => {
     }));
     const flag = from1904 ? { date1904: true } : {};
     expect(sheets).toStrictEqual([{ name: 'constructor', rows: [[45000]], ...flag }, { name: 'H', rows: [], hidden: true, ...flag }]);
+  });
+
+  test('a format code is classified once, however many cell formats use it (QA of #983)', () => {
+    const code = '\\'.repeat(255);
+    const styles = `<styleSheet><numFmts><numFmt numFmtId="1" formatCode="${code}"/></numFmts><cellXfs>${'<xf numFmtId="1"/>'.repeat(1000)}</cellXfs></styleSheet>`;
+    const bytes = book('<c s="1"><v>1</v></c>', styles);
+    const replace = vi.spyOn(String.prototype, 'replace');
+    readWorkbook(bytes);
+    const overTheCode = replace.mock.contexts.filter((text) => text === code).length;
+    replace.mockRestore();
+    // Decoding the attribute and the two classifications, not one of each per `xf`.
+    expect(overTheCode).toBeLessThan(10);
+  });
+
+  test('a broken reference in another workbookPr attribute reads as before (QA of #983)', () => {
+    const read = (properties: string) =>
+      readWorkbook(zipSync({ 'xl/workbook.xml': strToU8(`<workbook>${properties}<sheets><sheet name="a"/></sheets></workbook>`) }));
+    expect(read('<workbookPr codeName="&#1114112;"/>')).toStrictEqual([{ name: 'a', rows: [] }]);
+    expect(read('<workbookPr codeName="&#1114112;" date1904="1"/>')).toStrictEqual([{ name: 'a', rows: [], date1904: true }]);
   });
 
   test('100,000 formats and unclosed workbookPr tags stay linear', () => {
