@@ -1176,6 +1176,11 @@ export const es: Catalog = {
     patchedMissingRun: () => 'el escenario resultante no declara run.',
     patchedName: (name) => `${name} (parcheado)`,
     inlineScenario: () => 'escenario inline',
+    answerTooLarge: (narrower, written) =>
+      `la respuesta es demasiado grande para MCP (más de 9 MB) y no se devuelve. ${
+        written === null ? '' : written ? 'La escritura SÍ se hizo: no la repitas. ' : 'No se escribió nada. '
+      }${narrower === null ? 'Usa' : `Pide menos con ${narrower}, o usa`} la CLI de lila, que no tiene ese límite.`,
+    errorTooLarge: (beginning) => `${beginning}… (se omite el resto de este error: es demasiado grande para MCP)`,
     projectNotLila: (file) => `\`project\` tiene que ser un archivo .lila; se recibió ${file}.`,
     patchNoChange: () =>
       'el patch no cambia nada, así que no se escribió nada: el escenario conserva su revisión y sus corridas siguen vigentes.',

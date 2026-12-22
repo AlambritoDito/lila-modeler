@@ -30,8 +30,8 @@ import { hotelDocument } from './fixtures/catalog-hotel.js';
 import { AUDITOR, BILLING_CLERK, FINANCE, FRONT_OFFICE, OPERATIONS, RECEPTION_DESK, RECEPTIONIST } from './fixtures/hotel.js';
 import { hotelTables, INVOICE_TPL, KEY_ENCODER, PMS, REG_CARD } from './fixtures/hotel-tables.js';
 
-const HOTEL_SHA = '97fb9402177ad48e478dbc4cf3c00dec52111f73f3299042a29206c4d6be9f60'; // changes with the engine version (the manifest names it): recompute on every bump
-const VARIANTS_SHA = '71b8d1c665b603791050e9346391af3c64eacc1316faa6b58277848ab47ef554';
+const HOTEL_SHA = '8cb86bba18cf1f3b69d11c88a05efd5edd6a78dac89a8e204dfdff60f0a27b29'; // changes with the engine version (the manifest names it): recompute on every bump
+const VARIANTS_SHA = '750b16b0f316166c393f0574354e055e5f8e519fef0a07d43fe1249082e6d86f';
 
 const sha = (bytes: Uint8Array | string): string => createHash('sha256').update(bytes).digest('hex');
 

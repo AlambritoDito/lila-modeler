@@ -1167,6 +1167,11 @@ export const en: Catalog = {
     patchedMissingRun: () => 'the resulting scenario does not declare run.',
     patchedName: (name) => `${name} (patched)`,
     inlineScenario: () => 'inline scenario',
+    answerTooLarge: (narrower, written) =>
+      `the answer is too large for MCP (over 9 MB) and is not returned. ${
+        written === null ? '' : written ? 'The write HAPPENED: do not repeat it. ' : 'Nothing was written. '
+      }${narrower === null ? 'Use' : `Ask for less with ${narrower}, or use`} the lila CLI, which has no such limit.`,
+    errorTooLarge: (beginning) => `${beginning}… (the rest of this error is left out: it is too large for MCP)`,
     projectNotLila: (file) => `\`project\` must be a .lila file; got ${file}.`,
     patchNoChange: () =>
       'the patch changes nothing, so nothing was written: the scenario keeps its revision and its runs stay current.',
