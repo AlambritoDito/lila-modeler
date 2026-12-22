@@ -415,10 +415,17 @@ Node, #466): el lector/escritor de carpetas `projectIO.ts`, el archivo `.lila` `
 `input.ts`, que abre un proceso de un `.lila` para la CLI y el servidor MCP y escribe un escenario de
 vuelta. El escritorio, la CLI y el servidor MCP la usan.
 
-Los códigos del motor son `LILA-ZIP`, `LILA-NO-MANIFEST`, `LILA-MANIFEST`, `LILA-NO-MODEL`,
+Un lector no se cree ningún registro que pueda comprobar (#845): el directorio central debe estar
+donde dice el registro final, medir lo que dice y tener ese número de entradas; una entrada
+comprimida debe descomprimirse a su tamaño declarado; una entrada almacenada debe declarar los dos
+tamaños iguales y terminar donde empieza el registro siguiente, o en su descriptor de datos. Si no,
+el archivo se rechaza entero con `LILA-ARCHIVE-DAMAGED` (`E-ARCHIVO-DANADO`) y queda como estaba.
+El CRC-32 no se comprueba.
+
+Los códigos del motor son `LILA-ZIP`, `LILA-ARCHIVE-DAMAGED`, `LILA-NO-MANIFEST`, `LILA-MANIFEST`, `LILA-NO-MODEL`,
 `LILA-ENTRY-PATH` (el contenedor) y `LILA-DOCUMENT`, `LILA-PROBLEMS`, `LILA-RUN`, `LILA-RUN-INPUTS`
 (el documento). Cada interfaz los redacta a su manera: el escritorio los traduce a sus propios
-`E-ZIP`, `E-NO-MANIFEST`, `E-MANIFEST`, `E-NO-MODEL`, `E-ENTRY-PATH`, `E-DOCUMENTO`, `E-DIAGNOSTICO`,
+`E-ZIP`, `E-ARCHIVO-DANADO`, `E-NO-MANIFEST`, `E-MANIFEST`, `E-NO-MODEL`, `E-ENTRY-PATH`, `E-DOCUMENTO`, `E-DIAGNOSTICO`,
 `E-CORRIDA`, `E-ENTRADAS-CORRIDA` en la frontera IPC (un mapa explícito en `lilaFile.ts`, listado en
 la cabecera de `bridge.ts`); la app web los traduce en `apps/web/src/project.ts`. Guardar un `.lila`
 pasa por las mismas guardias `E-CARPETA-OCUPADA`/`E-CAMBIO-EXTERNO` que guardar una carpeta, con un

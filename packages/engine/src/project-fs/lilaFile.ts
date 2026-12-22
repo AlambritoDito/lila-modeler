@@ -41,6 +41,10 @@ const CODES: Record<ProjectErrorCode, { readonly code: string; readonly message:
     message: 'El archivo .lila tiene una entrada con una ruta que no es válida dentro de un proyecto.',
   },
   'LILA-ZIP': { code: 'E-ZIP', message: 'El archivo no es un .lila legible (no se pudo descomprimir).' },
+  'LILA-ARCHIVE-DAMAGED': {
+    code: 'E-ARCHIVO-DANADO',
+    message: 'El archivo .lila está dañado: sus índices no coinciden con su contenido. No se modificó.',
+  },
   'LILA-NO-MANIFEST': {
     code: 'E-NO-MANIFEST',
     message: 'Al archivo le falta "lila-project.json": no es un proyecto .lila.',

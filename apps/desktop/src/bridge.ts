@@ -21,6 +21,7 @@
  * - Solo `.lila` (ADR-027, contenido del archivo): `E-ZIP` (no se pudo descomprimir),
  *   `E-NO-MANIFEST` (sin `lila-project.json`), `E-MANIFEST` (manifiesto inválido o de otra
  *   versión), `E-NO-MODEL` (sin `model.bpmn`), `E-ENTRY-PATH` (entrada con ruta insegura),
+ *   `E-ARCHIVO-DANADO` (sus índices no coinciden con su contenido, #845),
  *   `E-DOCUMENTO`, `E-DIAGNOSTICO`, `E-CORRIDA`, `E-ENTRADAS-CORRIDA` (el documento a escribir no
  *   valida). El mapa `LILA-…` del motor → `E-…` de aquí es explícito en `lilaFile.ts`.
  * - Del propio puente (validación de argumentos IPC): `E-ARGUMENTO`, `E-NO-AUTORIZADO`,

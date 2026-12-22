@@ -398,10 +398,16 @@ the folder reader/writer `projectIO.ts`, the `.lila` file `lilaFile.ts`, and `in
 one process of a `.lila` for the CLI and the MCP server and writes a scenario back. The desktop, the
 CLI and the MCP server all use it.
 
-The engine's codes are `LILA-ZIP`, `LILA-NO-MANIFEST`, `LILA-MANIFEST`, `LILA-NO-MODEL`,
+A reader believes no record it can check (#845): the central directory must be where, and as long
+as, the end record says, and hold that many entries; a deflated entry must inflate to its declared
+size; a stored entry must declare the same two sizes and end where the next record starts, or at its
+data descriptor. Otherwise the archive is refused whole with `LILA-ARCHIVE-DAMAGED`
+(`E-ARCHIVO-DANADO`) and the file is left as it was. CRC-32 is not checked.
+
+The engine's codes are `LILA-ZIP`, `LILA-ARCHIVE-DAMAGED`, `LILA-NO-MANIFEST`, `LILA-MANIFEST`, `LILA-NO-MODEL`,
 `LILA-ENTRY-PATH` (the container) and `LILA-DOCUMENT`, `LILA-PROBLEMS`, `LILA-RUN`,
 `LILA-RUN-INPUTS` (the document). Each front end words them itself: the desktop maps them to its
-own `E-ZIP`, `E-NO-MANIFEST`, `E-MANIFEST`, `E-NO-MODEL`, `E-ENTRY-PATH`, `E-DOCUMENTO`,
+own `E-ZIP`, `E-ARCHIVO-DANADO`, `E-NO-MANIFEST`, `E-MANIFEST`, `E-NO-MODEL`, `E-ENTRY-PATH`, `E-DOCUMENTO`,
 `E-DIAGNOSTICO`, `E-CORRIDA`, `E-ENTRADAS-CORRIDA` at the IPC boundary (an explicit map in
 `lilaFile.ts`, listed in the `bridge.ts` header); the web app localises them in
 `apps/web/src/project.ts`. A `.lila` save runs the same `E-CARPETA-OCUPADA`/`E-CAMBIO-EXTERNO`
