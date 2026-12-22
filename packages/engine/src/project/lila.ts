@@ -50,7 +50,7 @@ import {
   isCatalogId,
   isCatalogType,
   newProcessId,
-  readCatalogObject,
+  catalogFieldProblems, readCatalogObject,
   repeatedCatalogIds,
   sameCatalogObject,
   type CatalogObject,
@@ -234,6 +234,8 @@ function readOtherEntry(name: string, raw: Uint8Array, extras: Extras): void {
     if ('object' in read) {
       extras.catalog.push(read.object);
       extras.objects[name] = raw;
+      const [field] = catalogFieldProblems(read.object);
+      if (field !== undefined) extras.problems.push({ file: name, message: `${field} Loaded read-only; kept as is.` });
     } else {
       // Excluded and explained, never dropped: other objects may point at it (RM-01 § 2.4).
       extras.problems.push({ file: name, message: `${read.problem} Not loaded; kept as is.` });

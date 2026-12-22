@@ -11,7 +11,7 @@ import { toCsv } from '../../src/csv.js';
 import { TYPE_FIELDS } from '../../src/project/catalog.js';
 import {
   CATALOG_TABLE_COLUMNS,
-  CATALOG_TYPES,
+  CATALOG_TABLE_TYPES,
   CatalogError,
   catalogCsv,
   catalogTable,
@@ -49,7 +49,7 @@ describe('the Hotel tables fixture', () => {
 
 describe('the column list', () => {
   test('every known type has columns covering its type fields, each reference with its companion', () => {
-    for (const type of CATALOG_TYPES) {
+    for (const type of CATALOG_TABLE_TYPES) {
       const columns = CATALOG_TABLE_COLUMNS[type];
       expect(columns, type).toBeDefined();
       for (const field of TYPE_FIELDS[type]) {
@@ -114,7 +114,7 @@ describe('catalogTable', () => {
       catalogTable(doc(), 'risk');
     } catch (error) {
       expect((error as CatalogError).code).toBe('LILA-CATALOG');
-      expect((error as CatalogError).message).toBe('"risk" is not a catalog type of this build (role, unit, system, document).');
+      expect((error as CatalogError).message).toBe('"risk" is not a catalog type of this build (role, unit, system, document, position, person).');
     }
   });
 
@@ -170,8 +170,8 @@ describe('workbook', () => {
 
   test('the document-level writers are byte-identical to the table writers', () => {
     const document = doc();
-    for (const type of CATALOG_TYPES) expect(catalogCsv(document, type).text).toBe(catalogTableCsv(catalogTable(document, type)).text);
-    const tables = CATALOG_TYPES.map((type) => catalogTable(document, type));
+    for (const type of CATALOG_TABLE_TYPES) expect(catalogCsv(document, type).text).toBe(catalogTableCsv(catalogTable(document, type)).text);
+    const tables = CATALOG_TABLE_TYPES.map((type) => catalogTable(document, type));
     expect(sha(catalogWorkbook(document).bytes)).toBe(sha(catalogTableWorkbook(tables).bytes));
   });
 

@@ -10,9 +10,9 @@
  */
 import { parseCatalogCell } from './catalog-cells.js';
 import { applyCatalogBatch, type CatalogBatchRow, type CatalogImportReason } from './catalog-import.js';
-import { compareCatalogObjects, isKnownCatalogType, type CatalogObject, type KnownCatalogType } from './catalog.js';
+import { compareCatalogObjects, isEditableCatalogObject, type CatalogObject, type KnownCatalogType } from './catalog.js';
 import { CatalogError, type CatalogChange, type CatalogFields } from './catalog-ops.js';
-import { CATALOG_TABLE_COLUMNS, type TableColumn } from './catalog-table.js';
+import { CATALOG_TABLE_COLUMNS, isTableCatalogType, type TableColumn } from './catalog-table.js';
 import type { ProjectDocument } from './types.js';
 import { catalogKey } from './usage.js';
 
@@ -71,7 +71,7 @@ function tableColumns(type: string): readonly TableColumn[] {
     { key: 'name', field: 'name', kind: 'text' },
     { key: 'description', field: 'description', kind: 'text' },
     { key: 'revision', field: 'revision', kind: 'revision' },
-    ...(isKnownCatalogType(type) ? CATALOG_TABLE_COLUMNS[type] : []),
+    ...(isTableCatalogType(type) ? CATALOG_TABLE_COLUMNS[type] : []),
     { key: 'attributes', field: 'attributes', kind: 'json' },
   ];
 }
@@ -88,11 +88,11 @@ function columnOf(column: TableColumn, readOnly: boolean): CatalogColumn {
 /**
  * The columns of `object`'s row (RM-03 § 10), in #820's order, with whether each can be typed into.
  * `id` and `revision` are `identity`; companions are edited through their reference (`companion`);
- * `attachment.*` is `attachment` (RM-04); `attributes` is `edit-in-panel`. An object of a type this
- * build does not know is read-only: every column `read-only`.
+ * `attachment.*` is `attachment` (RM-04); `attributes` is `edit-in-panel`. An object this build
+ * cannot change (`isEditableCatalogObject`) is read-only: every column `read-only`.
  */
 export function catalogColumns(object: CatalogObject): CatalogColumn[] {
-  const readOnly = !isKnownCatalogType(object.type);
+  const readOnly = !isEditableCatalogObject(object);
   return tableColumns(object.type).map((column) => columnOf(column, readOnly));
 }
 
@@ -139,7 +139,7 @@ const NAME_EMPTY = new CatalogError({ reason: 'invalid', detail: '"name" must be
 export function parseCatalogEdit(object: CatalogObject, key: string, text: string): ParsedCatalogEdit {
   const column = tableColumns(object.type).find((c) => c.key === key);
   if (column === undefined) return { reason: 'invalid', message: `a ${object.type} has no column "${key}".` };
-  const shape = columnOf(column, !isKnownCatalogType(object.type));
+  const shape = columnOf(column, !isEditableCatalogObject(object));
   if (!shape.editable) {
     return { reason: 'read-only-column', token: shape.reason!, message: `"${key}" of ${object.type}/${object.id} cannot be typed into (${shape.reason!}).` };
   }
@@ -185,7 +185,7 @@ export function applyCatalogEdits(document: ProjectDocument, edits: readonly Cat
     const key = `${edit.type}/${edit.id}`;
     const object = objects.get(key);
     if (object === undefined) return refuse(index, 'unknown-id', new CatalogError({ reason: 'no-object', id: edit.id, type: edit.type }).message);
-    if (!isKnownCatalogType(object.type)) return refuse(index, 'read-only', new CatalogError({ reason: 'read-only', type: object.type, id: object.id }).message);
+    if (!isEditableCatalogObject(object)) return refuse(index, 'read-only', new CatalogError({ reason: 'read-only', type: object.type, id: object.id }).message);
     const parsed = parseCatalogEdit(object, edit.key, edit.text);
     if ('reason' in parsed) return refuse(index, parsed.reason, parsed.message, 'token' in parsed ? parsed.token : undefined);
     let row = rows.get(key);

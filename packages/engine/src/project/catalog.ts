@@ -5,14 +5,15 @@
  * container: `lila.ts` reads and writes the files, `repository.ts` folds processes.
  *
  * Objects of a type this build does not know (`risk`, `control`, `kpi`…, RM-01 § 2.4) are loaded
- * with the envelope checked and every field kept, and are read-only. When the bytes they were read
+ * with the envelope checked and every field kept, and are read-only; so is a position or a person
+ * with a type field it cannot read (RM-03 § 2.6, `catalogFieldProblems`). When the bytes they were read
  * with travel too (`LilaPreserved.objects`), an unchanged object is written back with them;
  * otherwise (a browser reload) it is written canonically, with the same fields.
  */
 import { RESERVED } from './repository.js';
 
-/** The catalog types of lot A1 (owner, 2026-10-16). Anything else is a type this build does not know. */
-export const CATALOG_TYPES = ['role', 'unit', 'system', 'document'] as const;
+/** The catalog types of lot A1 (owner, 2026-10-16) and of RM-03. Anything else is a type this build does not know. */
+export const CATALOG_TYPES = ['role', 'unit', 'system', 'document', 'position', 'person'] as const;
 export type KnownCatalogType = (typeof CATALOG_TYPES)[number];
 
 /** A type token: the `<type>` folder of `catalog/<type>/<id>.json` (RM-01 § 2.4). */
@@ -29,7 +30,7 @@ export interface CatalogAttribute {
 
 /**
  * One catalog object (RM-01 § 2.1, § 5.2). The envelope fields are typed; the type fields of § 2.2
- * (`unitRef`, `parentRef`, `ownerRef`, `url`, `attachment`) and any field this build does not know
+ * (`unitRef`, `parentRef`, `ownerRef`, `url`, `attachment`, `roleRefs`, `head`, `positionRefs`) and any field this build does not know
  * live in the index signature and are kept, in their order, by every write.
  */
 export interface CatalogObject {
@@ -49,7 +50,44 @@ export const TYPE_FIELDS: Readonly<Record<KnownCatalogType, readonly string[]>> 
   unit: ['parentRef'],
   system: ['ownerRef', 'url'],
   document: ['ownerRef', 'url', 'attachment'],
+  position: ['unitRef', 'roleRefs', 'head'],
+  person: ['positionRefs'],
 };
+
+/** A rule of RM-03 § 4 on one stored value, and what to say when it does not hold. */
+interface FieldRule {
+  readonly holds: (value: unknown) => boolean;
+  readonly detail: string;
+}
+
+const isText = (value: unknown): boolean => typeof value === 'string';
+const ID_LIST = { holds: (value: unknown): boolean => Array.isArray(value) && value.every(isText), detail: 'must be a list of object ids.' };
+
+/**
+ * The type-field rules of the types whose bad field makes an object read-only rather than excluded
+ * (RM-03 § 2.6), by type and then field, in `TYPE_FIELDS` order. A later type adds its entry here.
+ */
+const FIELD_RULES: Readonly<Record<string, Readonly<Record<string, FieldRule>>>> = {
+  position: {
+    unitRef: { holds: isText, detail: 'must be text: the id of an object.' },
+    roleRefs: ID_LIST,
+    head: { holds: (value) => typeof value === 'boolean', detail: 'must be true or false.' },
+  },
+  person: { positionRefs: ID_LIST },
+};
+
+/** The type fields of `object` that are invalid on their own (RM-03 § 4.2, § 4.3), `[]` when none. */
+export function catalogFieldProblems(object: CatalogObject): string[] {
+  if (!Object.hasOwn(FIELD_RULES, object.type)) return [];
+  return Object.entries(FIELD_RULES[object.type]!).flatMap(([field, { holds, detail }]) =>
+    !Object.hasOwn(object, field) || object[field] === undefined || holds(object[field]) ? [] : [`"${field}" ${detail}`],
+  );
+}
+
+/** `true` for an object this build can change: of a known type, with every type field readable. */
+export function isEditableCatalogObject(object: CatalogObject): boolean {
+  return isKnownCatalogType(object.type) && catalogFieldProblems(object).length === 0;
+}
 
 export function isKnownCatalogType(value: unknown): value is KnownCatalogType {
   return typeof value === 'string' && (CATALOG_TYPES as readonly string[]).includes(value);
@@ -121,7 +159,8 @@ function isHttpUrl(value: unknown): boolean {
 /**
  * Why `value` is not a catalog object, or `null` when it is one (RM-01 § 2.1, § 2.2). `path`, when
  * given, is the entry it was read from: its `<type>` folder and file name must agree with `type`
- * and `id`. Type fields are checked for the known types only; an unknown type is the envelope.
+ * and `id`. Type fields are checked for the four types of lot A1 only; an unknown type is the
+ * envelope, and so is a position or a person, whose bad fields never exclude it (RM-03 § 2.6).
  */
 export function catalogObjectProblem(value: unknown, path?: { readonly type: string; readonly id: string }): string | null {
   if (!isPlainObject(value)) return 'the content is not a JSON object.';
@@ -142,7 +181,7 @@ export function catalogObjectProblem(value: unknown, path?: { readonly type: str
   ) {
     return '"attributes" must be a list of { "name", "value" } text pairs.';
   }
-  if (!isKnownCatalogType(value.type)) return null;
+  if (!isKnownCatalogType(value.type) || Object.hasOwn(FIELD_RULES, value.type)) return null;
   for (const field of ['unitRef', 'parentRef', 'ownerRef'] as const) {
     if (TYPE_FIELDS[value.type].includes(field) && value[field] !== undefined && typeof value[field] !== 'string') {
       return `"${field}" must be text: the id of an object.`;

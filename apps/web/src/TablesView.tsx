@@ -31,7 +31,7 @@
  */
 import { categoryOf, formatIdListCell, parseIdListCell, REF_KINDS, validateAttributeValue, type AttributeDefinition, type AttributeValue, type ElementCategory } from '@lila-modeler/engine/bpmn';
 import {
-  applyCatalogEdits, CATALOG_TABLE_COLUMNS, CATALOG_TYPES, catalogColumns, catalogTable, formatCatalogCell, processesOf, catalogTableCsv, catalogTableWorkbook, elementTableCells, formatVersionOf, isKnownCatalogType,
+  applyCatalogEdits, CATALOG_TABLE_COLUMNS, CATALOG_TABLE_TYPES, catalogColumns, catalogTable, formatCatalogCell, processesOf, catalogTableCsv, catalogTableWorkbook, elementTableCells, formatVersionOf, isKnownCatalogType, isTableCatalogType,
   expectedTypeOf, REFERENCE_FIELDS, repositoryElementTable,
   type CatalogColumn, type CatalogEdit, type ElementRefs, type CatalogEditRefusal, type CatalogEditsResult, type CatalogObject, type CatalogTable, type ElementRow, type KnownCatalogType,
   type PlannedRow, type ProjectDocument, type RepositoryElementTable, type TableExportReport,
@@ -262,7 +262,7 @@ export function TablesView({
   // Captured on the first render, before `showModal` moves the focus into the dialog.
   const previo = useRef(document.activeElement as HTMLElement | null);
   const base = useId();
-  const [pestana, setPestana] = useState<Pestana>(CATALOG_TYPES[0]!);
+  const [pestana, setPestana] = useState<Pestana>(CATALOG_TABLE_TYPES[0]!);
   const [alcance, setAlcance] = useState<AlcanceRaci>('proceso');
   const [leido, setLeido] = useState<{ readonly documento: ProjectDocument; readonly enLienzo: string } | null>(null);
   const [elementos, setElementos] = useState<RepositoryElementTable | null>(null);
@@ -375,11 +375,11 @@ export function TablesView({
   const conCatalogo = documento !== null && formatVersionOf(documento) === 3;
   const tablas = useMemo(() => {
     const porTipo = new Map<string, CatalogTable>();
-    if (documento !== null) for (const type of CATALOG_TYPES) porTipo.set(type, catalogTable(documento, type));
+    if (documento !== null) for (const type of CATALOG_TABLE_TYPES) porTipo.set(type, catalogTable(documento, type));
     return porTipo;
   }, [documento]);
 
-  const pestanas: Pestana[] = [...CATALOG_TYPES, ELEMENTOS];
+  const pestanas: Pestana[] = [...CATALOG_TABLE_TYPES, ELEMENTOS];
   const nombrePestana = (p: Pestana): string => {
     const tipos = S.catalogo.panel.tipos;
     return p === ELEMENTOS ? T.elementos : Object.hasOwn(tipos, p) ? tipos[p as keyof typeof tipos] : p;
@@ -721,7 +721,7 @@ export function TablesView({
     if (!resultado.changed) return { ok: true, rowName: objeto.name, unchanged: true };
     // A repeated name is a warning, never a refusal (RM-01 § 2.2), shown under the cell as the panel shows it.
     const repetido = campo === 'name' && resultado.changed && repeatsName(resultado.document.catalog ?? [], tipo, objeto.name, id);
-    return { ok: true, rowName: objeto.name, ...(repetido ? { warning: S.catalogo.panel.nombreRepetido(isKnownCatalogType(tipo) ? S.catalogo.panel.tipo[tipo] : tipo) } : {}) };
+    return { ok: true, rowName: objeto.name, ...(repetido ? { warning: S.catalogo.panel.nombreRepetido(isTableCatalogType(tipo) ? S.catalogo.panel.tipo[tipo] : tipo) } : {}) };
   }
 
   /** #811: the catalog's names by `<type>/<id>`, as the tables name a reference (`[id]` when unresolved). */

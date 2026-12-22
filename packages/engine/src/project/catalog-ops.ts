@@ -1,7 +1,7 @@
 /**
  * Operations on the catalog of a repository (#672, RM-01 § 2.3, § 3.4, § 5.4): list, read, create,
- * update, delete and adopt catalog objects. One mechanism for the four types of lot A1 (role, unit,
- * system, document).
+ * update, delete and adopt catalog objects. One mechanism for the known catalog types (role, unit,
+ * system, document, position, person).
  *
  * Every operation is pure: it takes a document and returns a new one plus a change summary, and
  * never mutates its input, so a caller can keep the previous document as an undo snapshot (#93)
@@ -15,10 +15,13 @@
 import { rewriteCatalogReferences, type CatalogReference } from '../bpmn/annotate.js';
 import {
   canonicalCatalogObject,
+  CATALOG_TYPES,
+  catalogFieldProblems,
   catalogObjectProblem,
   compareCatalogObjects,
   isAdoptableId,
   isCatalogId,
+  isEditableCatalogObject,
   isKnownCatalogType,
   newCatalogId,
   type CatalogAttribute,
@@ -82,9 +85,12 @@ function englishOf(problem: CatalogProblem): string {
     case 'in-use':
       return `${problem.type}/${problem.id} is in use (${problem.uses.length}); delete it with replaceWith or removeReferences.`;
     case 'unknown-type':
-      return `"${problem.type}" is not a catalog type of this build (role, unit, system, document).`;
+      return `"${problem.type}" is not a catalog type of this build (${CATALOG_TYPES.join(', ')}).`;
     case 'read-only':
-      return `${problem.type}/${problem.id} is of a type this build does not know; it is read-only.`;
+      // An object of a known type is read-only only for a field it holds (RM-03 § 12).
+      return isKnownCatalogType(problem.type)
+        ? `${problem.type}/${problem.id} has a field this build cannot read (see the project's problems); it is read-only until the file is fixed.`
+        : `${problem.type}/${problem.id} is of a type this build does not know; it is read-only.`;
     case 'unknown-field':
       return `a ${problem.type} has no field "${problem.field}".`;
     case 'invalid':
@@ -139,17 +145,16 @@ export interface CatalogOperationResult {
 }
 
 /**
- * The editable fields of an object. On create a field left out is not set; on update a field left
- * out stays, and `null` removes an optional one. The type fields are those of RM-01 § 2.2.
+ * The editable fields of an object, by name. On create a field left out is not set; on update a
+ * field left out stays, and `null` removes an optional one. The type fields are those of
+ * RM-01 § 2.2 and RM-03 § 4 (`unitRef`, `parentRef`, `ownerRef`, `url`, `roleRefs`, `head`,
+ * `positionRefs`); a list is replaced whole.
  */
 export interface CatalogFields {
   readonly name?: string | undefined;
   readonly description?: string | null | undefined;
   readonly attributes?: readonly CatalogAttribute[] | null | undefined;
-  readonly unitRef?: string | null | undefined;
-  readonly parentRef?: string | null | undefined;
-  readonly ownerRef?: string | null | undefined;
-  readonly url?: string | null | undefined;
+  readonly [field: string]: unknown;
 }
 
 /** The type fields an agent may set, by type (`attachment` is for #93's attachments, not here). */
@@ -158,8 +163,10 @@ const SETTABLE: Readonly<Record<string, readonly string[]>> = {
   unit: ['parentRef'],
   system: ['ownerRef', 'url'],
   document: ['ownerRef', 'url'],
+  position: ['unitRef', 'roleRefs', 'head'],
+  person: ['positionRefs'],
 };
-const TYPE_FIELD_NAMES = ['unitRef', 'parentRef', 'ownerRef', 'url'] as const;
+const TYPE_FIELD_NAMES = [...new Set(Object.values(SETTABLE).flat())];
 
 function fail(problem: CatalogProblem): never {
   throw new CatalogError(problem);
@@ -189,7 +196,14 @@ export function catalogNames(document: ProjectDocument, type: string, ids: reado
 }
 
 function assertEditable(object: CatalogObject): void {
-  if (!isKnownCatalogType(object.type)) fail({ reason: 'read-only', type: object.type, id: object.id });
+  if (!isEditableCatalogObject(object)) fail({ reason: 'read-only', type: object.type, id: object.id });
+}
+
+/** Refuses a rewrite of references that would change an object loaded read-only (RM-03 § 8.4). */
+function assertRewritable(catalog: readonly CatalogObject[], rewritten: readonly string[]): void {
+  const keys = new Set(rewritten);
+  const locked = catalog.find((o) => keys.has(catalogKey(o)) && !isEditableCatalogObject(o));
+  if (locked !== undefined) fail({ reason: 'read-only', type: locked.type, id: locked.id });
 }
 
 /** `base` with `fields` applied (see `CatalogFields`), checked and in canonical order. */
@@ -208,15 +222,18 @@ function applyFields(base: CatalogObject, fields: CatalogFields): CatalogObject 
     const value = fields[field];
     if (value === undefined) continue;
     if (!settable.includes(field)) fail({ reason: 'unknown-field', type: base.type, field });
-    if (field !== 'url' && value !== null && !isCatalogId(value)) {
+    const reference = REFERENCE_FIELDS[base.type]?.[field];
+    if (reference !== undefined && reference.many !== true && value !== null && !isCatalogId(value)) {
       fail({ reason: 'invalid', detail: `"${field}" must be the id of an object (^[a-z0-9][a-z0-9-]{0,63}$).` });
     }
-    set(field, value);
+    // An absent boolean is `false` and an absent list is empty: neither is stored (RM-03 § 4.1).
+    const empty = field === 'head' ? value === false : reference?.many === true && Array.isArray(value) && value.length === 0;
+    set(field, empty ? null : Array.isArray(value) ? [...(value as unknown[])] : value);
   }
   const listProblem = listWriteProblem(base, out as CatalogObject);
   if (listProblem !== null) fail(listProblem);
   const object = canonicalCatalogObject(out as CatalogObject);
-  const problem = catalogObjectProblem(object);
+  const problem = catalogObjectProblem(object) ?? catalogFieldProblems(object)[0] ?? null;
   if (problem !== null) fail({ reason: 'invalid', detail: problem });
   return object;
 }
@@ -225,7 +242,7 @@ function applyFields(base: CatalogObject, fields: CatalogFields): CatalogObject 
  * Why a list reference field cannot be written as `after` has it (RM-03 § 4.1, § 8.2): a repeated id
  * (`duplicate-reference`), or an added entry outside the id grammar (`invalid`). `null` when it can,
  * and for a list left as `before` stores it: stored ids are never re-checked.
- * @internal exported for its test: no type of this build has a list field yet.
+ * @internal exported for its test.
  */
 export function listWriteProblem(before: CatalogObject, after: CatalogObject, table: ReferenceTable = REFERENCE_FIELDS): CatalogProblem | null {
   if (!Object.hasOwn(table, after.type)) return null;
@@ -420,7 +437,7 @@ export function freshIdAmong(taken: ReadonlySet<string>, type: string): string {
 }
 
 /**
- * Creates an object of `type` (one of the four of lot A1) with a generated id (RM-01 § 2.3) and
+ * Creates an object of `type` (one of `CATALOG_TYPES`) with a generated id (RM-01 § 2.3) and
  * revision 1. The first object of a version 1 or 2 document makes it version 3 (`wouldUpgrade`).
  */
 export function createCatalogObject(
@@ -440,7 +457,7 @@ export function createCatalogObject(
  * Updates the object `id`: `fields` as in `CatalogFields`. `baseRevision` must be the revision the
  * caller read (RM-01 § 5.4), or the update is refused (`LILA-REVISION`). An update that leaves the
  * object as it was changes nothing and keeps the revision; any other one adds one to it.
- * Objects of types this build does not know are read-only.
+ * Objects of types this build does not know, or with a field it cannot read, are read-only.
  */
 export function updateCatalogObject(
   document: ProjectDocument,
@@ -517,6 +534,7 @@ export async function deleteCatalogObject(
     current.id,
     to,
   );
+  assertRewritable(document.catalog ?? [], updated);
   const after = withCatalog(rewritten, catalog);
   return {
     document: after,
@@ -554,6 +572,7 @@ export async function adoptReference(
       expectedTypeOf(reference.kind) === type && reference.ref === ref ? id : undefined,
     ));
     fields = rewriteObjectFields(catalog, type, ref, id);
+    assertRewritable(catalog, fields.updated);
   }
   const after = withCatalog(rewritten, [...fields.catalog, object]);
   return {

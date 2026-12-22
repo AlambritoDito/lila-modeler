@@ -39,6 +39,12 @@ const DOCUMENT = withCatalog(withProcesses(BASE, PROCESSES), CATALOG);
 const sources = (list: readonly ProcessDocument[] = PROCESSES) => list.map((p) => ({ slug: p.slug, id: p.id, xml: p.model.xml }));
 
 describe('groupCatalog', () => {
+  it('keeps position and person with the types the panel does not edit (#781)', () => {
+    const groups = groupCatalog([{ type: 'position', id: 'position-a', name: 'A', revision: 1 }, RISK]);
+    expect(groups.slice(4).map((g) => [g.type, g.readOnly])).toEqual([['position', true], ['risk', true]]);
+    expect(groupCatalog([]).map((g) => g.type)).toEqual(['role', 'unit', 'system', 'document']);
+  });
+
   it('lists the four known types in order, then unknown types by token, read-only; objects by name', () => {
     const groups = groupCatalog(CATALOG);
     expect(groups.map((g) => [g.type, g.readOnly, g.objects.map((o) => o.name)])).toEqual([

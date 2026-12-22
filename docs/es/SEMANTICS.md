@@ -1530,11 +1530,11 @@ de probabilidades y los avisos de tiempo ausente siguen aplicándose; no cambia 
 añaden para un repositorio con catálogo (versión 3, `docs/REPOSITORY_CONTRACT.md` § 3.4). Un `.bpmn`,
 el XML inline y un proyecto versión 1 o 2 no reciben `catalogWarnings`, y ninguno de los dos códigos
 cambia el código de salida ni `errors`/`warnings`. Cada entrada es
-`{ code, process, slug, element, message }` (un aviso sobre un objeto del catálogo es en cambio
-`{ code, object, field, type, ref, found?, message }`, con `object` como `<type>/<id>`; son de todo
-el repositorio, así que salen sea cual sea el proceso validado, después de los avisos de proceso, en
-orden de catálogo, luego de campo y luego de lista), con `process` el id de proceso del repositorio
-(`docs/REPOSITORY_CONTRACT.md` § 3.2, no el `process@id` BPMN) y `slug` su carpeta. Solo se revisa el
+`{ code, process, slug, element, message }`, con `process` el id de proceso del repositorio
+(`docs/REPOSITORY_CONTRACT.md` § 3.2, no el `process@id` BPMN) y `slug` su carpeta. Un aviso sobre un
+objeto del catálogo es en cambio `{ code, object, field, type, ref, found?, message }`, con `object`
+como `<type>/<id>`; son de todo el repositorio, así que salen sea cual sea el proceso validado,
+después de los avisos de proceso, en orden de catálogo, luego de campo y luego de lista. Solo se revisa el
 proceso del repositorio que se valida, con todos los `bpmn:process` de su modelo (también los pools
 que no se simulan). Si ese modelo no se puede leer sin perder contenido (el caso que
 `annotateElement` rechaza) o no se puede parsear, `catalogWarnings` se omite, igual que para un

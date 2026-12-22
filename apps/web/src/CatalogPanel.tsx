@@ -18,10 +18,10 @@
  * cannot be an id gets a generated id and those references are rewritten in every process. Each of
  * these is the last catalog change, so «Undo last catalog change» takes it back whole.
  */
-import { CATALOG_TYPES, catalogKey, isKnownCatalogType, type CatalogAttribute, type CatalogFields, type CatalogObject, type CatalogUse, type KnownCatalogType, type ProcessUse } from '@lila-modeler/engine/project';
+import { catalogKey, isEditableCatalogObject, type CatalogAttribute, type CatalogFields, type CatalogObject, type CatalogUse, type KnownCatalogType, type ProcessUse } from '@lila-modeler/engine/project';
 import { useEffect, useId, useRef, useState } from 'react';
 import { adoptionPlaces, adoptionRewrites, type DeleteChoice } from './catalogDelete';
-import { groupCatalog, isProcessUse, repeatsName, unitDescendants, unitRows, usesOf, type CatalogIndexState } from './catalogo';
+import { groupCatalog, isProcessUse, repeatsName, unitDescendants, unitRows, usesOf, type CatalogIndexState, isPanelType, PANEL_TYPES, type PanelType } from './catalogo';
 import { useStrings } from './i18n';
 import { SelectorCatalogo, type CatalogoPanel } from './SelectorCatalogo';
 
@@ -119,7 +119,7 @@ export function CatalogPanel({ catalogo, indice, procesos, actualizar, eliminar,
   const base = useId();
   const [consulta, setConsulta] = useState('');
   const [seleccion, setSeleccion] = useState<string | null>(objeto ?? null);
-  const [nuevoTipo, setNuevoTipo] = useState<KnownCatalogType>('role');
+  const [nuevoTipo, setNuevoTipo] = useState<PanelType>('role');
   const [nuevoNombre, setNuevoNombre] = useState('');
   const [atributoNombre, setAtributoNombre] = useState('');
   const [atributoValor, setAtributoValor] = useState('');
@@ -160,7 +160,7 @@ export function CatalogPanel({ catalogo, indice, procesos, actualizar, eliminar,
   const objetos = catalogo.objetos;
   const grupos = groupCatalog(objetos, consulta);
   const elegido = objetos.find((o) => catalogKey(o) === seleccion);
-  const nombreTipo = (tipo: string): string => (isKnownCatalogType(tipo) ? P.tipo[tipo] : tipo);
+  const nombreTipo = (tipo: string): string => (isPanelType(tipo) ? P.tipo[tipo] : tipo);
   const nombreProceso = (slug: string): string => procesos.find((p) => p.slug === slug)?.name ?? slug;
   const nombreObjeto = (clave: string): string => objetos.find((o) => catalogKey(o) === clave)?.name ?? clave;
   const relacion = (r: string): string => (Object.hasOwn(P.relaciones, r) ? P.relaciones[r as keyof typeof P.relaciones] : r);
@@ -215,7 +215,7 @@ export function CatalogPanel({ catalogo, indice, procesos, actualizar, eliminar,
   /** #675: the adoption under review: what it will do, the references it resolves, confirm or cancel. */
   function revisionDeAdopcion(pedida: { readonly type: KnownCatalogType; readonly id: string }): React.JSX.Element {
     const lugares = adoptionPlaces(indice, pedida.type, pedida.id);
-    const titulo = P.adoptarTitulo(pedida.id, P.tipo[pedida.type]);
+    const titulo = P.adoptarTitulo(pedida.id, nombreTipo(pedida.type));
     const confirmar = (): void => {
       void catalogo.adoptar(pedida.type, pedida.id).then((objeto) => { if (objeto !== null) elegir(catalogKey(objeto)); });
     };
@@ -245,7 +245,7 @@ export function CatalogPanel({ catalogo, indice, procesos, actualizar, eliminar,
   }
 
   function detalle(objeto: CatalogObject): React.JSX.Element {
-    const editable = isKnownCatalogType(objeto.type);
+    const editable = isPanelType(objeto.type) && isEditableCatalogObject(objeto);
     const cambiar = (campos: CatalogFields): void => { if (!cerrando.current) void actualizar(objeto, campos); };
     const fijarAtributos = (lista: readonly CatalogAttribute[]): void => cambiar({ attributes: lista.length > 0 ? lista : null });
     const sinNombre = (t: string): string | null => (t.trim() === '' ? P.nombreVacio : null);
@@ -361,7 +361,7 @@ export function CatalogPanel({ catalogo, indice, procesos, actualizar, eliminar,
         {editable && <div className="acciones">
           <button type="button" className="boton" aria-label={P.borrarDe(objeto.name)} onClick={() => borrar(objeto)}>{P.borrar}</button>
         </div>}
-        {editable && isKnownCatalogType(objeto.type) && enUso?.clave === catalogKey(objeto) && (
+        {editable && isPanelType(objeto.type) && enUso?.clave === catalogKey(objeto) && (
           // The refusal (RM-01 § 3.4): why, where it is used, and the two ways out. No forced delete.
           <div ref={rechazo} className="campo catalogo-en-uso" role="group" aria-label={P.enUsoGrupo(objeto.name)} tabIndex={-1}>
             <p className="catalogo-aviso" role="alert">{P.enUso(objeto.name, enUso.usos.length)}</p>
@@ -435,8 +435,8 @@ export function CatalogPanel({ catalogo, indice, procesos, actualizar, eliminar,
       <div className="catalogo-cuerpo">
         <nav className="catalogo-lista" aria-label={P.objetos}>
           <form className="catalogo-nuevo" aria-label={P.nuevo} onSubmit={crear}>
-            <select aria-label={P.nuevoTipo} value={nuevoTipo} onChange={(e) => setNuevoTipo(e.target.value as KnownCatalogType)}>
-              {CATALOG_TYPES.map((tipo) => <option key={tipo} value={tipo}>{P.tipo[tipo]}</option>)}
+            <select aria-label={P.nuevoTipo} value={nuevoTipo} onChange={(e) => setNuevoTipo(e.target.value as PanelType)}>
+              {PANEL_TYPES.map((tipo) => <option key={tipo} value={tipo}>{P.tipo[tipo]}</option>)}
             </select>
             <input
               type="text"
@@ -452,7 +452,7 @@ export function CatalogPanel({ catalogo, indice, procesos, actualizar, eliminar,
           {grupos.length === 0 && <p className="catalogo-vacio">{P.sinResultados}</p>}
           {grupos.map((grupo) => (
             <section key={grupo.type} aria-labelledby={`${base}-g-${grupo.type}`}>
-              <h3 id={`${base}-g-${grupo.type}`}>{isKnownCatalogType(grupo.type) ? P.tipos[grupo.type] : grupo.type}</h3>
+              <h3 id={`${base}-g-${grupo.type}`}>{isPanelType(grupo.type) ? P.tipos[grupo.type] : grupo.type}</h3>
               {grupo.objects.length === 0
                 ? <p className="catalogo-vacio">{P.vacio}</p>
                 : grupo.type === 'unit' && consulta.trim() === ''
@@ -488,7 +488,7 @@ export function CatalogPanel({ catalogo, indice, procesos, actualizar, eliminar,
                   const primera = sinResolver.findIndex((otra) => otra.type === tipo && otra.id === r.id) === i;
                   return <li key={i}>
                     <button type="button" className="catalogo-uso" title={P.irAUso(textoUso(r))} onClick={() => irA(r)}>{texto}</button>
-                    {primera && isKnownCatalogType(tipo) && r.id.trim() !== '' && <button
+                    {primera && isPanelType(tipo) && r.id.trim() !== '' && <button
                       type="button"
                       className="boton adoptar"
                       aria-label={P.adoptarFila(r.id, P.tipo[tipo])}

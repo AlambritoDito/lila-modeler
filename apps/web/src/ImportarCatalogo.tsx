@@ -14,7 +14,7 @@
  *   listed in a `DataTable`, which draws only those in view.
  */
 import {
-  CATALOG_TYPES, planCatalogImport, readCatalogSheets, REFERENCE_FIELDS,
+  CATALOG_TABLE_TYPES, planCatalogImport, readCatalogSheets, REFERENCE_FIELDS,
   type CatalogBatchResult, type CatalogImportPlan, type PlannedRow, type ProjectDocument, type RefusedRow,
 } from '@lila-modeler/engine/project';
 import { WorkbookReadError, type ReadSheet } from '@lila-modeler/engine/scenario-sheets';
@@ -308,7 +308,7 @@ export function ImportarCatalogo({ documento, tipoInicial, mostrarIds, aplicar, 
             <label>
               {T.tipoCsv}{' '}
               <select required value={informe.tipo} disabled={hecho !== null} onChange={(e) => replanear({ tipo: e.target.value })}>
-                {CATALOG_TYPES.map((type) => <option key={type} value={type}>{P.tipos[type]}</option>)}
+                {CATALOG_TABLE_TYPES.map((type) => <option key={type} value={type}>{P.tipos[type]}</option>)}
               </select>
             </label>
           )}

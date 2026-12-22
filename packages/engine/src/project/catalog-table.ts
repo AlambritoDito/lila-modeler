@@ -10,7 +10,7 @@
  */
 import { toCsv } from '../csv.js';
 import { workbook, type CellValue } from '../xlsx.js';
-import { catalogObjectPath, CATALOG_TYPES, isKnownCatalogType, type CatalogObject, type KnownCatalogType } from './catalog.js';
+import { catalogObjectPath, type CatalogObject } from './catalog.js';
 import { CatalogError, listCatalog } from './catalog-ops.js';
 import type { ProjectDocument } from './types.js';
 import { REFERENCE_FIELDS } from './usage.js';
@@ -37,8 +37,16 @@ export interface TableColumn {
   readonly kind: TableColumnKind;
 }
 
-/** The type columns of each known type (RM-03 § 10), between `revision` and `attributes`. */
-export const CATALOG_TABLE_COLUMNS: Readonly<Record<KnownCatalogType, readonly TableColumn[]>> = {
+/** The types that have a table: a tab, a sheet, an export and an import. Positions and persons have none yet. */
+export const CATALOG_TABLE_TYPES = ['role', 'unit', 'system', 'document'] as const;
+export type TableCatalogType = (typeof CATALOG_TABLE_TYPES)[number];
+
+export function isTableCatalogType(value: unknown): value is TableCatalogType {
+  return typeof value === 'string' && (CATALOG_TABLE_TYPES as readonly string[]).includes(value);
+}
+
+/** The type columns of each table type (RM-03 § 10), between `revision` and `attributes`. */
+export const CATALOG_TABLE_COLUMNS: Readonly<Record<TableCatalogType, readonly TableColumn[]>> = {
   role: [
     { key: 'unitRef', field: 'unitRef', kind: 'reference' },
     { key: 'unitRef.name', field: 'unitRef', kind: 'companion' },
@@ -62,7 +70,7 @@ export const CATALOG_TABLE_COLUMNS: Readonly<Record<KnownCatalogType, readonly T
 };
 
 /** The full column list of `type`: the envelope, the type columns, then `attributes`. */
-function columnsOf(type: KnownCatalogType): readonly TableColumn[] {
+function columnsOf(type: TableCatalogType): readonly TableColumn[] {
   return [
     { key: 'id', field: 'id', kind: 'text' },
     { key: 'name', field: 'name', kind: 'text' },
@@ -83,7 +91,7 @@ export interface TableExportReport {
 
 /** `TableExportReport` plus the objects a catalog export leaves out (RM-03 § 10). */
 export interface CatalogTableReport extends TableExportReport {
-  /** Objects of types this build does not know: not exported. */
+  /** Objects of types without a table (`CATALOG_TABLE_TYPES`): not exported. */
   readonly unknownTypes: number;
   /** Files under `catalog/` excluded at read (`document.problems`): not exported. */
   readonly excluded: number;
@@ -97,7 +105,7 @@ export interface CatalogTableInput {
 }
 
 export interface CatalogTable extends CatalogTableInput {
-  readonly type: KnownCatalogType;
+  readonly type: TableCatalogType;
   readonly columns: string[];
   readonly rows: CellValue[][];
   readonly report: CatalogTableReport;
@@ -144,13 +152,13 @@ function inspect(input: CatalogTableInput, xlsx: boolean): { rows: (readonly Cel
   return { rows, report: { lossy, tooLong } };
 }
 
-/** The objects a catalog export of `document` leaves out: unknown types and files excluded at read. */
+/** The objects a catalog export of `document` leaves out: types without a table and files excluded at read. */
 function leftOut(document: ProjectDocument): { unknownTypes: number; excluded: number } {
   const catalog = document.catalog ?? [];
   // A repeated id (RM-01 § 2.3) is reported under its own path but stays loaded: not excluded.
   const loaded = new Set(catalog.map(catalogObjectPath));
   return {
-    unknownTypes: catalog.filter((o) => !isKnownCatalogType(o.type)).length,
+    unknownTypes: catalog.filter((o) => !isTableCatalogType(o.type)).length,
     excluded: (document.problems ?? []).filter((p) => p.file.startsWith('catalog/') && !loaded.has(p.file)).length,
   };
 }
@@ -158,10 +166,10 @@ function leftOut(document: ProjectDocument): { unknownTypes: number; excluded: n
 /**
  * The table of `type` (RM-03 § 10): the column keys and one row per object, in catalog order.
  * Every object is a row, a too-long one included (`report` says what an export would leave out).
- * Throws `CatalogError` `unknown-type` for a type this build does not know.
+ * Throws `CatalogError` `unknown-type` for a type without a table.
  */
 export function catalogTable(document: ProjectDocument, type: string): CatalogTable {
-  if (!isKnownCatalogType(type)) throw new CatalogError({ reason: 'unknown-type', type });
+  if (!isTableCatalogType(type)) throw new CatalogError({ reason: 'unknown-type', type });
   const columns = columnsOf(type);
   // By `<type>/<id>` in a Map: an id such as `constructor` is an id like any other (#762).
   const names = new Map((document.catalog ?? []).map((o) => [`${o.type}/${o.id}`, o.name]));
@@ -210,10 +218,10 @@ export function catalogTableWorkbook(tables: readonly CatalogTableInput[]): { by
   return { bytes: workbook(sheets), report: { lossy, tooLong } };
 }
 
-/** The catalog of `document` as a workbook: one sheet per type of `types` (all known ones by default). */
+/** The catalog of `document` as a workbook: one sheet per type of `types` (all table types by default). */
 export function catalogWorkbook(
   document: ProjectDocument,
-  types: readonly string[] = CATALOG_TYPES,
+  types: readonly string[] = CATALOG_TABLE_TYPES,
 ): { bytes: Uint8Array; report: CatalogTableReport } {
   const { bytes, report } = catalogTableWorkbook(types.map((type) => catalogTable(document, type)));
   return { bytes, report: { ...leftOut(document), ...report } };

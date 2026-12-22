@@ -16,6 +16,7 @@
 import type { CatalogObject, KnownCatalogType } from '@lila-modeler/engine/project';
 import { useId, useState } from 'react';
 import { createName, pickerOptions, resolveReference } from './catalogPicker';
+import type { PanelType } from './catalogo';
 import { useStrings } from './i18n';
 
 /**
@@ -111,7 +112,7 @@ export function SelectorCatalogo({ campo, tipo, valor, catalogo, onElegir }: Pro
           aria-activedescendant={abierto && indice >= 0 ? filaId(indice) : undefined}
           aria-describedby={nota ? notaId : undefined}
           className={resolucion.state === 'unresolved' && catalogo.conCatalogo ? 'no-resuelto' : undefined}
-          placeholder={S.catalogo.pista[tipo]}
+          placeholder={S.catalogo.pista[tipo as PanelType]}
           value={consulta ?? mostrado}
           onChange={(e) => {
             setConsulta(e.target.value);

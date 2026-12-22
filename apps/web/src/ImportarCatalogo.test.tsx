@@ -10,7 +10,7 @@
  */
 import { createHash } from 'node:crypto';
 import {
-  applyCatalogBatch, CATALOG_TYPES, catalogCsv, catalogTable, catalogTableWorkbook, catalogWorkbook, decodeLilaArchive, encodeLila, formatVersionOf,
+  applyCatalogBatch, CATALOG_TABLE_TYPES, catalogCsv, catalogTable, catalogTableWorkbook, catalogWorkbook, decodeLilaArchive, encodeLila, formatVersionOf,
   type CatalogObject, type LilaPreserved, type PlannedRow, type ProjectDocument,
 } from '@lila-modeler/engine/project';
 import { act } from 'react';
@@ -124,7 +124,7 @@ async function pulsar(texto: string): Promise<void> {
 type Celda = string | number | boolean | null;
 /** The workbook an export would write, with `editar` applied to its tables first. */
 function libro(doc: ProjectDocument, editar: (poner: (type: string, id: string | null, valores: Record<string, Celda>) => void) => void): Uint8Array {
-  const hojas = CATALOG_TYPES.map((type) => {
+  const hojas = CATALOG_TABLE_TYPES.map((type) => {
     const t = catalogTable(doc, type);
     return { type, columns: [...t.columns], rows: t.rows.map((r) => [...r] as Celda[]) };
   });
@@ -347,7 +347,7 @@ describe('the catalog import (#825)', () => {
 
   it('an export made with Advanced off (no id column): one notice naming the sheet, no header row as an object, Apply disabled; sheets with ids are planned beside it', async () => {
     const { document: doc } = hotel();
-    const sinIds = (type: (typeof CATALOG_TYPES)[number]) => {
+    const sinIds = (type: (typeof CATALOG_TABLE_TYPES)[number]) => {
       const t = catalogTable(doc, type);
       const quedan = t.columns.map((c, i) => [c, i] as const).filter(([c]) => c !== 'id' && !/Ref$/.test(c));
       return { type, columns: quedan.map(([c]) => c), rows: t.rows.map((r) => quedan.map(([, i]) => r[i] ?? null)) };

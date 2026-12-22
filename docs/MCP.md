@@ -447,7 +447,7 @@ person as a spreadsheet and take it back ([`docs/CATALOG_SHEETS.md`](CATALOG_SHE
 - **`import_catalog_sheet`** reads the sheet (a `.csv` needs `type`; with an `.xlsx`, `type` reads
   only that sheet) and plans it: `rows`, each `create`, `update` (with the `fields` it changes) or
   `nothing`; `refused`, each `{ sheet, row, column, reason, message }` (`reason`: `cell-type`,
-  `unknown-id`, `no-reference`, `invalid`, `read-only`, `revision`, `parent-cycle`; the message is
+  `unknown-id`, `no-reference`, `duplicate-reference`, `invalid`, `read-only`, `revision`, `parent-cycle`; the message is
   in English); `ignoredColumns`, `ignoredSheets`, `companionEdits` (name and attachment cells,
   never imported) and `wouldUpgrade`. Call it with `dryRun: true` first and show that plan. Without
   `dryRun` the accepted rows are applied as one change and the `.lila` is saved once, with the
