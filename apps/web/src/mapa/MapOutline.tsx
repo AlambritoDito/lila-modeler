@@ -1,7 +1,7 @@
 /**
  * #796: the map as a list beside its canvas (RM-02 § 11: the map's text alternative) — the engine's
  * `mapOutline` as a real nested list: groups with their category in text and their content below,
- * process boxes with the name they show (marked when a placeholder, a sub-map or unresolved), labels,
+ * process and object boxes with the name they show (marked when a placeholder, a sub-map or unresolved), labels,
  * then the links as "A → B (name)". Every item is a button, in Tab order after the canvas: focusing
  * one selects its node or link on the canvas; activating a process box with a target does what
  * activating the box does (`onActivar`), anything else only selects it. Collapsible, open at first.
@@ -10,7 +10,7 @@
  * selection change.
  */
 import { useState } from 'react';
-import { mapOutline, type MapOutlineItem, type MapOutlineLink, type MapOutlineNode, type ProjectDocument } from '@lila-modeler/engine/project';
+import { MAP_OBJECT_TYPES, mapOutline, type MapOutlineItem, type MapOutlineLink, type MapOutlineNode, type ProjectDocument } from '@lila-modeler/engine/project';
 import { useStrings } from '../i18n';
 
 /** What a process box opens, as `mapOutline` gives it. */
@@ -68,6 +68,12 @@ export function MapOutline(props: {
           {item.children.length > 0 && <ul>{item.children.map(nodo)}</ul>}
         </li>
       );
+    }
+    if (item.kind === 'object') {
+      // A broken box is marked as it is drawn, `! ` (RM-02 § 8.2); a type without a row is a plain box (RM-07 § 3).
+      const { target } = item;
+      const roto = target !== undefined && !target.resolved && Object.hasOwn(MAP_OBJECT_TYPES, target.type);
+      return <li key={item.id}>{boton(item.id, target === undefined ? `${item.name} — ${I.marcador}` : roto ? `! ${item.name}` : item.name)}</li>;
     }
     const t = item.target;
     const marca = t === undefined ? I.marcador

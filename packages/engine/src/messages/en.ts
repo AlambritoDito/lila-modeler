@@ -499,6 +499,12 @@ export const en: Catalog = {
       `node ${node} (map ${map}): the parent "${parent}" is not a group of this map that can contain it (missing, not valid, not a group, the node itself, or a parent cycle); the node is drawn at the top level and its parent is kept.`,
     'W-MAPA-ENLACE': (map, link) =>
       `link ${link} (map ${map}): the link leaves nothing to draw (an end that names no drawn process or group, both ends on the same node, or boxes that contain or overlap each other); it is kept in the file.`,
+    'W-MAPA-TIPO': (map, value) =>
+      `map ${map}: the kind ${value} is not one this version knows; the map is shown as a process map and the kind is kept.`,
+    'W-MAPA-OBJETO-TIPO': (map, node, type) =>
+      `node ${node} (map ${map}): objects of type "${type}" cannot be shown on a map by this version; the node is drawn as a plain box and its target is kept.`,
+    'W-MAPA-OBJETO-AUSENTE': (map, node, type, object) =>
+      `node ${node} (map ${map}): the target ${type} "${object}" matches no object of the catalog; the node is drawn broken and kept as it is.`,
   },
   chrome: coreEn.chrome,
   constructions: {
@@ -670,6 +676,7 @@ export const en: Catalog = {
     docNotInCatalog: (id) => `${id} (not in catalog)`,
     docContents: () => 'Contents',
     docPersonOmitted: () => 'a person (name left out)',
+    docUnknownValue: () => 'a value Lila does not know',
 
     riskReportTitle: () => 'Risk and control report',
     riskReportNeedsCatalog: () =>

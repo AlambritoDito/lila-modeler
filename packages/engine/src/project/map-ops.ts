@@ -20,9 +20,11 @@ import {
   newMapId,
   serializeMap,
   withMaps,
+  withOneKind,
   type MapDocument,
   type MapNode,
 } from './maps.js';
+import { MAP_KINDS } from './map-registry.js';
 import { processesOf } from './repository.js';
 import type { ProjectDocument } from './types.js';
 import { upgradesToVersion3 } from './upgrade.js';
@@ -89,17 +91,24 @@ function takenMapIds(document: ProjectDocument): Set<string> {
   return taken;
 }
 
-/** Creates an empty map, `revision` 1, with a new `map-…` id; a version 1 or 2 document becomes version 3. */
-export function createMap(document: ProjectDocument, request: { readonly name: string; readonly description?: string | undefined }): MapWriteResult {
+/**
+ * Creates an empty map, `revision` 1, with a new `map-…` id; a version 1 or 2 document becomes version 3.
+ * `kind` is a token of `MAP_KINDS` (`LILA-MAP-INVALID` otherwise); without it, a process map.
+ */
+export function createMap(document: ProjectDocument, request: { readonly name: string; readonly description?: string | undefined; readonly kind?: string | undefined }): MapWriteResult {
   const taken = takenMapIds(document);
   let id = newMapId();
   while (taken.has(id)) id = newMapId();
   const name = typeof request.name === 'string' ? request.name.trim() : '';
+  if (request.kind !== undefined && !Object.hasOwn(MAP_KINDS, request.kind)) {
+    throw new MapError('LILA-MAP-INVALID', `Map "${id}" cannot be written: its kind is not one of ${Object.keys(MAP_KINDS).join(', ')}.`, { map: id });
+  }
   const map = checked({
     formatVersion: 1,
     id,
     name,
     ...(request.description !== undefined ? { description: request.description } : {}),
+    ...(request.kind !== undefined ? { kind: request.kind } : {}),
     revision: 1,
     nodes: [],
     links: [],
@@ -112,7 +121,8 @@ export function createMap(document: ProjectDocument, request: { readonly name: s
  * Replaces the stored map `map.id` with `map` at the stored `revision + 1`. `baseRevision` must be
  * the revision the caller read (`LILA-REVISION` otherwise). Passing the stored object itself changes
  * nothing. Refused (`LILA-NO-MAP`) for an id that is not a loaded map, an excluded one included, and
- * (`LILA-MAP-INVALID`) for a map beyond RM-02 § 2.1.
+ * (`LILA-MAP-INVALID`) for a map beyond RM-02 § 2.1. A `kind` set on `map` is its only one; `undefined`,
+ * a process map (`withMapKind`).
  */
 export function updateMap(document: ProjectDocument, map: MapDocument, baseRevision: number): MapWriteResult {
   const stored = mapOf(document, map.id);
@@ -124,7 +134,7 @@ export function updateMap(document: ProjectDocument, map: MapDocument, baseRevis
     });
   }
   if (map === stored) return { ...result(document, document), map: stored };
-  const next = checked({ ...map, revision: stored.revision + 1 });
+  const next = checked({ ...withOneKind(map), revision: stored.revision + 1 });
   const after = withMaps(document, (document.maps ?? []).map((m) => (m === stored ? next : m)));
   return { ...result(document, after), map: next };
 }

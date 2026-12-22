@@ -261,7 +261,7 @@ English is the base language; Spanish versions live under `docs/es/`.
   "for agents" section.
 - [`MCP.md`](docs/MCP.md) — the MCP server and its fifty tools.
 - [`THEMES.md`](docs/THEMES.md) — the theme format.
-- [`DECISIONS.md`](docs/DECISIONS.md) — architecture decision records (ADR-001 … ADR-040).
+- [`DECISIONS.md`](docs/DECISIONS.md) — architecture decision records (ADR-001 … ADR-042).
 - [`ROADMAP.md`](docs/ROADMAP.md) — the organizational roadmap: planned repository, catalog,
   tables, RACI, Insights, maps, risks and governance; current gaps and phased acceptance
   (research notes in [`docs/research/`](docs/research/README.md)).
@@ -278,6 +278,10 @@ English is the base language; Spanish versions live under `docs/es/`.
 - [`SIPOC_AND_IMPACT.md`](docs/SIPOC_AND_IMPACT.md) — suppliers and customers of a process, external
   units, the SIPOC table and the impact report (RM-06, ADR-039), planned.
 - [`MAP_KINDS.md`](docs/MAP_KINDS.md) — document and application maps (RM-07, ADR-040), planned.
+- [`PRODUCTS_AND_DATA.md`](docs/PRODUCTS_AND_DATA.md) — products, data entities and their maps (RM-08,
+  ADR-041), planned.
+- [`VERSIONS.md`](docs/VERSIONS.md) — saved versions of a process, their states, recovery and
+  comparison (RM-09, ADR-042), planned.
 - [`BIZAGI_PARITY.md`](docs/BIZAGI_PARITY.md) — reference behaviour checklist and documented
   differences.
 - [`COMING-FROM-BIZAGI.md`](docs/COMING-FROM-BIZAGI.md) — screen-by-screen guide for Bizagi users.
