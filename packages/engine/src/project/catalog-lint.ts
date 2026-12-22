@@ -37,9 +37,9 @@ export type CatalogWarningCode =
   | 'W-REF-SIN-CATALOGO'
   | 'W-ACTIVIDAD-SIN-RESPONSABLE'
   | 'W-REF-DUPLICADA'
-  | 'W-ENLACE-POOL'
   | 'W-RIESGO-FUERA-DE-ESCALA'
-  | 'W-RIESGO-EVALUACION-INCOMPLETA';
+  | 'W-RIESGO-EVALUACION-INCOMPLETA'
+  | 'W-ENLACE-POOL';
 
 /** A warning about an element of a process. */
 export interface ProcessCatalogWarning {
@@ -73,6 +73,16 @@ export interface ObjectCatalogWarning {
   readonly message: string;
 }
 
+/** A warning about the assessment of a risk (RM-03 § 8.2): kept as it is, not placeable. */
+export interface AssessmentCatalogWarning {
+  readonly code: 'W-RIESGO-FUERA-DE-ESCALA' | 'W-RIESGO-EVALUACION-INCOMPLETA';
+  /** The risk, as `risk/<id>`. */
+  readonly object: string;
+  /** The first field of the cause: the value outside the scale or without its partner, or `scaleRef`. */
+  readonly field: string;
+  readonly message: string;
+}
+
 /** A warning about the `poolLinks` of a role (RM-03 § 8.2). */
 export interface PoolLinkCatalogWarning {
   readonly code: 'W-ENLACE-POOL';
@@ -85,17 +95,7 @@ export interface PoolLinkCatalogWarning {
   readonly message: string;
 }
 
-/** A warning about the assessment of a risk (RM-03 § 8.2): kept as it is, not placeable. */
-export interface AssessmentCatalogWarning {
-  readonly code: 'W-RIESGO-FUERA-DE-ESCALA' | 'W-RIESGO-EVALUACION-INCOMPLETA';
-  /** The risk, as `risk/<id>`. */
-  readonly object: string;
-  /** The first field of the cause: the value outside the scale or without its partner, or `scaleRef`. */
-  readonly field: string;
-  readonly message: string;
-}
-
-export type CatalogWarning = ProcessCatalogWarning | ObjectCatalogWarning | PoolLinkCatalogWarning | AssessmentCatalogWarning;
+export type CatalogWarning = ProcessCatalogWarning | ObjectCatalogWarning | AssessmentCatalogWarning | PoolLinkCatalogWarning;
 
 /** The BPMN types `W-ACTIVIDAD-SIN-RESPONSABLE` looks at: tasks, sub-processes and call activities. */
 const ACTIVITY_TYPES: ReadonlySet<string> = new Set([

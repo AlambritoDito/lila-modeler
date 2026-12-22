@@ -108,7 +108,7 @@ function localized(error: unknown, file: string, locale: Locale): unknown {
       message = T.catalogParentCycle(`unit/${p.id}`, `unit/${p.parentRef}`);
       break;
     case 'no-reference':
-      message = // The risk type fields also say what the id is instead (#772); the older fields keep their words.
+      // The risk type fields also say what the id is instead (#772); the older fields keep their words.
       message = T.catalogNoReference(p.field, p.id, p.type, p.field === 'controlRefs' || p.field === 'evidenceRefs' ? p.found : undefined);
       break;
     case 'duplicate-reference':

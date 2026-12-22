@@ -14,6 +14,7 @@ import {
   deleteCatalogObject,
   encodeLila,
   lintCatalog,
+  processesOf,
   updateCatalogObject,
   type AssessRiskRequest,
   type CatalogObject,
@@ -139,7 +140,7 @@ describe('assessRisk', () => {
   });
 });
 
-const update = (row: number, type: 'risk' | 'risk-scale' | 'unit', id: string, changes: Record<string, unknown>): PlannedRow =>
+const update = (row: number, type: 'risk' | 'risk-scale' | 'unit' | 'role', id: string, changes: Record<string, unknown>): PlannedRow =>
   ({ sheet: 's', row, type, action: 'update', id, baseRevision: 1, fields: Object.keys(changes), changes });
 
 describe('the assessment fields in a checked write', () => {
@@ -200,6 +201,10 @@ describe('the assessment fields in a checked write', () => {
     const assessmentWarningsOf = async (d: ProjectDocument) =>
       (await lintCatalog(d)).flatMap((w) => (w.code.startsWith('W-RIESGO') && 'object' in w ? [{ object: w.object, message: w.message }] : []));
     const old = new Set((await assessmentWarningsOf(document)).map((w) => w.message));
+    const roles = document.catalog!.filter((o) => o.type === 'role').map((o) => o.id);
+    const processes = processesOf(document).map((p) => p.id!);
+    let linked = 0;
+    let unlinked = 0;
     let seed = 771;
     const random = <T>(list: readonly T[]): T => list[(seed = (seed * 48271) % 2147483647) % list.length]!;
     const LEVEL = [null, 1, 2, 3, 4, 5, 6, 99];
@@ -208,7 +213,7 @@ describe('the assessment fields in a checked write', () => {
     for (let round = 0; round < 250; round++) {
       const rows = new Map<string, ReturnType<typeof update>>();
       for (let n = random([1, 2, 3, 4, 5, 6]); n > 0; n--) {
-        const kind = random(['risk', 'risk', 'risk', 'create', 'scale', 'new-scale', 'dangling', 'stale', 'cycle']);
+        const kind = random(['risk', 'risk', 'risk', 'create', 'scale', 'new-scale', 'dangling', 'stale', 'cycle', 'pool', 'pool']);
         const risk = random(risks).id;
         const pair = random(['inherent', 'residual']);
         const values = random([
@@ -225,6 +230,10 @@ describe('the assessment fields in a checked write', () => {
         if (kind === 'new-scale') rows.set('scale-new', { ...update(0, 'risk-scale', 'scale-new', { name: 'S', likelihoodLevels: levels, impactLevels: levels }), action: 'create' });
         if (kind === 'dangling') rows.set(risk, update(0, 'risk', risk, { ...values, ownerRef: 'nope' }));
         if (kind === 'stale') rows.set(risk, { ...update(0, 'risk', risk, values), baseRevision: 9 });
+        if (kind === 'pool') {
+          const role = random(roles);
+          rows.set(role, update(0, 'role', role, { poolLinks: [{ process: random([...processes, 'process-missing']), pool: random(['a', 'b']) }] }));
+        }
         if (kind === 'cycle') {
           rows.set('unit-a', update(0, 'unit', 'unit-a', { parentRef: 'unit-b' }));
           rows.set('unit-b', update(0, 'unit', 'unit-b', { parentRef: 'unit-a' }));
@@ -239,8 +248,16 @@ describe('the assessment fields in a checked write', () => {
       );
       const bad = (await assessmentWarningsOf(result.document)).filter((w) => changed.has(w.object) || !old.has(w.message));
       expect(bad, JSON.stringify(batch)).toEqual([]);
+      // Nor does an applied role link a process the repository does not have (#96).
+      for (const role of result.document.catalog!.filter((o) => o.type === 'role')) {
+        for (const link of (role.poolLinks ?? []) as { process: string }[]) expect(processes, JSON.stringify(batch)).toContain(link.process);
+      }
+      linked += result.change.updated.filter((key) => key.startsWith('role/')).length;
+      unlinked += result.refused.filter((r) => r.column === 'poolLinks').length;
     }
     expect(applied).toBeGreaterThan(100);
+    expect(linked).toBeGreaterThan(10);
+    expect(unlinked).toBeGreaterThan(10);
     expect(refused).toBeGreaterThan(100);
   }, 30_000);
 

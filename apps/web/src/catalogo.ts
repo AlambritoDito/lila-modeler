@@ -26,8 +26,8 @@ function fold(text: string): string {
   return text.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase().trim();
 }
 
-/** The types the panel creates and edits; positions and persons are only listed until #789. */
-export const PANEL_TYPES = ['role', 'unit', 'system', 'document'] as const;
+/** The types the panel creates and edits, in the order it lists them. */
+export const PANEL_TYPES = ['role', 'unit', 'system', 'document', 'position', 'person'] as const;
 export type PanelType = (typeof PANEL_TYPES)[number];
 
 export function isPanelType(type: string): type is PanelType {

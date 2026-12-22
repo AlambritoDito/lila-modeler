@@ -24,8 +24,8 @@ import { parseCatalogCell, type ParsedCatalogCell } from './catalog-cells.js';
 import { isAdoptableId, type CatalogObject, type KnownCatalogType } from './catalog.js';
 import {
   addedReferences,
-  assertPoolLinkProcesses,
   assessmentProblem,
+  assertPoolLinkProcesses,
   CatalogError,
   changeOf,
   editedCatalogObject,
