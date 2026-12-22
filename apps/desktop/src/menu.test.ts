@@ -100,6 +100,7 @@ describe.each(IDIOMAS)('menuTemplate (%s)', (locale) => {
       S.texto,
       S.arbolProcesos,
       S.registroRiesgos,
+      S.matrizRiesgos,
       S.deshacerCatalogo,
       // #797: the in-window «Open the map» of #796.
       S.abrirElMapa,
@@ -137,19 +138,19 @@ describe.each(IDIOMAS)('menuTemplate (%s)', (locale) => {
     const send = vi.fn();
     const entradas = (estado?: Omit<MenuState, 'map' | 'maps'>) => {
       const archivo = flat(menuTemplate([], 'darwin', send, desktopStrings(locale), estado === undefined ? {} : { estado: { ...estado, map: false, maps: false } }));
-      return [S.catalogo, S.raci, S.tablas, S.texto, S.arbolProcesos, S.registroRiesgos, S.deshacerCatalogo].map((label) => archivo.find((i) => i.label === label)!);
+      return [S.catalogo, S.raci, S.tablas, S.texto, S.arbolProcesos, S.registroRiesgos, S.matrizRiesgos, S.deshacerCatalogo].map((label) => archivo.find((i) => i.label === label)!);
     };
     const enviado = (item: MenuItemConstructorOptions): unknown => { (item.click as () => void)(); return send.mock.calls.at(-1)?.[0]; };
     expect(entradas({ catalog: true, loose: false, undoCatalog: true }).map(enviado))
-      .toEqual(['catalogo', 'raci', 'tablas', 'texto', 'arbolProcesos', 'registroRiesgos', 'deshacerCatalogo']);
+      .toEqual(['catalogo', 'raci', 'tablas', 'texto', 'arbolProcesos', 'registroRiesgos', 'matrizRiesgosControles', 'deshacerCatalogo']);
     // Off until the renderer reports, like the in-window entries with no canvas yet.
-    expect(entradas().map((i) => [i.enabled, i.toolTip])).toEqual([[false, undefined], [false, undefined], [false, undefined], [false, undefined], [false, undefined], [false, undefined], [false, undefined]]);
-    // A project: the six are on, the undo only while there is a change to undo; no accelerator.
+    expect(entradas().map((i) => [i.enabled, i.toolTip])).toEqual([[false, undefined], [false, undefined], [false, undefined], [false, undefined], [false, undefined], [false, undefined], [false, undefined], [false, undefined]]);
+    // A project: the seven are on, the undo only while there is a change to undo; no accelerator.
     expect(entradas({ catalog: true, loose: false, undoCatalog: false }).map((i) => [i.enabled, i.toolTip, i.accelerator]))
-      .toEqual([[true, undefined, undefined], [true, undefined, undefined], [true, undefined, undefined], [true, undefined, undefined], [true, undefined, undefined], [true, undefined, undefined], [false, undefined, undefined]]);
+      .toEqual([[true, undefined, undefined], [true, undefined, undefined], [true, undefined, undefined], [true, undefined, undefined], [true, undefined, undefined], [true, undefined, undefined], [true, undefined, undefined], [false, undefined, undefined]]);
     // A loose diagram: off, and the tooltip says a project is needed; the undo carries no hint.
     expect(entradas({ catalog: false, loose: true, undoCatalog: false }).map((i) => [i.enabled, i.toolTip]))
-      .toEqual([[false, S.necesitaProyecto], [false, S.necesitaProyecto], [false, S.necesitaProyecto], [false, S.necesitaProyecto], [false, S.necesitaProyecto], [false, S.necesitaProyecto], [false, undefined]]);
+      .toEqual([[false, S.necesitaProyecto], [false, S.necesitaProyecto], [false, S.necesitaProyecto], [false, S.necesitaProyecto], [false, S.necesitaProyecto], [false, S.necesitaProyecto], [false, S.necesitaProyecto], [false, undefined]]);
   });
 });
 
@@ -398,7 +399,7 @@ describe.each(IDIOMAS)('menuTemplate · a map on the canvas (#797, %s)', (locale
   it('with a map shown: Word, HTML, Read as text, Simulate, Results and Run off; the exports and Print on', () => {
     const conMapa = estado({ map: true });
     for (const label of [S.exportarDocx, S.exportarHtml, S.texto, S.modoSimular, S.modoResultados, S.ejecutar]) expect(enabled(conMapa, label), label).toBe(false);
-    for (const label of [S.exportarSvg, S.exportarPng, S.exportarPdf, S.imprimir, S.modoModelar, S.catalogo, S.raci, S.tablas, S.arbolProcesos, S.registroRiesgos, S.abrirElMapa]) {
+    for (const label of [S.exportarSvg, S.exportarPng, S.exportarPdf, S.imprimir, S.modoModelar, S.catalogo, S.raci, S.tablas, S.arbolProcesos, S.registroRiesgos, S.matrizRiesgos, S.abrirElMapa]) {
       expect(enabled(conMapa, label) ?? true, label).toBe(true);
     }
     // Only `enabled` changes: the actions and accelerators stay.
