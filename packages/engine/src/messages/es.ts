@@ -96,9 +96,9 @@ const ES_USAGE = `Uso: lila validate <archivo.bpmn|proyecto.lila> [--process slu
                   [--replications n] [--json resultado.json] [--xlsx libro.xlsx] [--all]
      lila export diagram <modelo.bpmn|proyecto.lila> [--process slug] [--out archivo.svg] [--force]
                          [--overlay bottlenecks|heatmap] [--run id|latest] [--scenario nombre]
-     lila export doc <proyecto.lila> --out archivo.docx|archivo.html [--format docx|html]
+     lila export doc <proyecto.lila|carpeta> --out archivo.docx|archivo.html [--format docx|html]
                      [--process slug] [--run id|latest] [--scenario nombre] [--force]
-     lila export results <proyecto.lila> --out libro.xlsx|directorio [--format xlsx|csv]
+     lila export results <proyecto.lila|carpeta> --out libro.xlsx|directorio [--format xlsx|csv]
                          [--process slug] [--run id|latest] [--scenario nombre] [--force]
      lila process create --outline <esquema.json> -p <proyecto.lila> [--name nombre]
                          [--process slug] [--dry-run] [--json]
@@ -850,7 +850,7 @@ export const es: Catalog = {
     lilaChangedOnDisk: (file) =>
       `${file} cambió en disco mientras esta llamada trabajaba con él; no se escribió nada. Vuelve a intentarlo.`,
 
-    exportNeedsLila: (file) => `${file} no es un proyecto .lila: el documento y los resultados se exportan de uno.`,
+    exportNeedsLila: (file) => `${file} no es un proyecto .lila ni una carpeta de proyecto (con lila-project.json): el documento y los resultados se exportan de uno de ellos.`,
     exportRunUnknown: (id, slug, file, runs) =>
       `el proceso "${slug}" de ${file} no tiene la corrida "${id}"; ` +
       (runs === '' ? 'no tiene corridas guardadas.' : `sus corridas son: ${runs}.`),
@@ -891,11 +891,20 @@ export const es: Catalog = {
     exportOutRequired: (kind) => `lila export ${kind} necesita --out <ruta>.`,
     exportTargetIsSource: (target) =>
       `${target} es el archivo que se exporta; no se escribió nada. Elige otro destino.`,
+    exportTargetInProject: (target) =>
+      `${target} es un archivo del proyecto que se exporta; no se escribió nada. Elige otro destino.`,
+    exportFolderUnreadable: (folder, code, reason) =>
+      `${folder} no se puede leer como carpeta de proyecto (${code}): ` +
+      (reason === 'model'
+        ? 'falta un model.bpmn.'
+        : reason === 'link'
+          ? 'un modelo o una carpeta de proceso es un enlace simbólico, que no se sigue.'
+          : 'lila-project.json está dañado, es un enlace simbólico o es de una versión que esta versión no lee.'),
     exportFileNeeded: (path) => `"${path}" termina en barra; nombra el archivo que se escribe.`,
     exportRunAndScenario: () =>
       'el id de una corrida ya dice qué escenario: pasa --run <id> o --scenario (`run` o `scenario` en MCP), no los dos.',
     exportOverlayNeedsLila: (file) =>
-      `${file} no es un proyecto .lila: una capa colorea el diagrama con una corrida guardada, y las corridas se guardan en un .lila.`,
+      `${file} no es un proyecto .lila: una capa colorea el diagrama con una corrida guardada, y solo se dibuja desde un .lila.`,
     exportOverlayNoRun: (overlay, detail) => `la capa "${overlay}" necesita una corrida guardada: ${detail}`,
     exportRunNeedsOverlay: () =>
       'una corrida (--run o --scenario, `run` o `scenario` en MCP) solo aplica al diagrama con una capa: pasa --overlay bottlenecks|heatmap.',
