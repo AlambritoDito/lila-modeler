@@ -801,6 +801,7 @@ export const es: Catalog = {
     manualNoCatalog: () => 'Este proyecto no tiene objetos de catálogo, así que el manual no tiene anexos.',
     manualIncomplete: (processes) => `Estas listas pueden estar incompletas: no se pudieron leer las referencias al catálogo de estos procesos: ${processes}.`,
     manualOtherUses: (count) => (count === 1 ? '1 proceso más' : `${count} procesos más`),
+    manualUncounted: (processes) => `Las cuentas de otros procesos pueden quedarse cortas: no se pudieron leer estos procesos: ${processes}.`,
     manualAttached: (mediaType, size) => `Archivo adjunto: ${mediaType}, ${size}`,
     manualBytes: (size) => `${size} bytes`,
     manualKpiDirection: (token) => {

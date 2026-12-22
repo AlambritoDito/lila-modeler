@@ -414,6 +414,8 @@ export interface CliMessages {
   manualNoCatalog: () => string;
   manualIncomplete: (processes: string) => string;
   manualOtherUses: (count: number) => string;
+  /** Processes that are not in the manual and could not be read: the counts above leave them out. */
+  manualUncounted: (processes: string) => string;
   manualAttached: (mediaType: string, size: string) => string;
   manualKpiDirection: (token: string) => string;
   manualKpiSource: (token: string) => string;
