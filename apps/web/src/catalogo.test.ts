@@ -208,18 +208,7 @@ describe('orgRows (#790)', () => {
 
   it('flattens a unit chain thousands deep without recursion', () => {
     const chain = Array.from({ length: 5000 }, (_, i) => unit(i));
-    // `orgChart` is not under test here: its shape for the chain, built bottom-up.
-    let node: ReturnType<typeof orgChart>['units'][number] = {
-      unit: chain[4999]!, children: [],
-      positions: [{ position: leaf, head: false, roles: [], unresolvedRoles: [], persons: [person], reportsTo: ['h'] }],
-    };
-    for (let i = 4998; i >= 0; i -= 1) {
-      node = {
-        unit: chain[i]!, children: [node],
-        positions: i === 0 ? [{ position: head, head: true, roles: [], unresolvedRoles: [], persons: [], reportsTo: [] }] : [],
-      };
-    }
-    const { tree } = orgRows({ units: [node], unplacedPositions: [], unplacedPersons: [] });
+    const { tree } = orgRows(orgChart([...chain, head, leaf, person]));
     expect(tree).toHaveLength(5003);
     expect(tree.slice(-3).map((r) => [r.kind, r.level, r.object.name])).toEqual([['unit', 5000, 'U04999'], ['position', 5001, 'Clerk'], ['person', 5002, 'Ana']]);
     expect(tree.at(-2)).toMatchObject({ reportsTo: 'Chief' });
