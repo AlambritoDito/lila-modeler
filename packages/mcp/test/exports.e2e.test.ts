@@ -13,7 +13,7 @@ import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import { strFromU8, unzipSync } from 'fflate';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 
-import { pedidoWithRuns } from '../../engine/test/project-fs/export-fixture.js';
+import { asFolder, pedidoWithRuns } from '../../engine/test/project-fs/export-fixture.js';
 import { readWorkbook } from '../../engine/src/xlsx-read.js';
 
 const repo = fileURLToPath(new URL('../../../', import.meta.url));
@@ -194,4 +194,18 @@ test('an export never writes over the project, even with overwrite', async () =>
   }
   expect(readFileSync(project).equals(before)).toBe(true);
   expect((await call('export_diagram', { project: 'pedido.lila' })).isError).toBe(false);
+}, 120_000);
+
+test('export_document and export_results take a project folder (#745)', async () => {
+  asFolder(project, join(temp, 'folder'));
+  const html = async (from: string, saveTo: string): Promise<string> => {
+    const answer = await call('export_document', { project: from, format: 'html', saveTo });
+    expect(answer.isError, answer.text).toBe(false);
+    return readFileSync(join(temp, saveTo), 'utf8');
+  };
+  expect(await html('folder', 'out/folder.html')).toBe(await html('pedido.lila', 'out/lila.html'));
+  const results = await call('export_results', { project: 'folder/lila-project.json', format: 'xlsx', saveTo: 'out/folder.xlsx' });
+  expect(results.isError, results.text).toBe(false);
+  const over = await call('export_document', { project: 'folder', format: 'html', saveTo: 'folder/model.bpmn', overwrite: true });
+  expect(over.text).toMatch(/^export_document: .*is a file of the project being exported/);
 }, 120_000);

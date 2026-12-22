@@ -146,7 +146,8 @@ function fieldOf(object: CatalogObject, field: string): unknown {
 
 /** The lossy and too-long cells of `rows`, and the rows to write: those without a too-long cell. */
 export function inspect(input: CatalogTableInput, xlsx: boolean): { rows: (readonly CellValue[])[]; report: TableExportReport } {
-  const idAt = input.columns.indexOf('id');
+  // The sheet of KPI measurements (#964) has no `id` column: a row is told by its `kpi`.
+  const idAt = input.columns.indexOf(input.type === 'kpi-observation' ? 'kpi' : 'id');
   const rows: (readonly CellValue[])[] = [];
   const lossy: { id: string; column: string }[] = [];
   const tooLong: { id: string; column: string; length: number }[] = [];

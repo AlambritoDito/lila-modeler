@@ -121,8 +121,8 @@ export function readCatalogSheets(fileName: string, bytes: Uint8Array): ReadShee
   return readScenarioFile(fileName, bytes);
 }
 
-/** The cell a reader gets back from `value` as `format` writes it: XLSX after `xmlSafe`, CSV after the `'` prefix. */
-function exportedCell(format: 'xlsx' | 'csv', value: CellValue): ReadCell {
+/** @internal The cell a reader gets back from `value` as `format` writes it: XLSX after `xmlSafe`, CSV after the `'` prefix. */
+export function exportedCell(format: 'xlsx' | 'csv', value: CellValue): ReadCell {
   if (value === null || value === undefined || value === '') return null;
   if (typeof value === 'boolean') return format === 'xlsx' ? value : value ? 'TRUE' : 'FALSE';
   if (typeof value === 'number') return format === 'xlsx' && Number.isFinite(value) ? value : String(value);

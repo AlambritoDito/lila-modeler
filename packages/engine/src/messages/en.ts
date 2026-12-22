@@ -92,9 +92,9 @@ const EN_USAGE = `Usage: lila validate <file.bpmn|project.lila> [--process slug]
                     [--replications n] [--json result.json] [--xlsx book.xlsx] [--all]
        lila export diagram <model.bpmn|project.lila> [--process slug] [--out file.svg] [--force]
                            [--overlay bottlenecks|heatmap] [--run id|latest] [--scenario name]
-       lila export doc <project.lila> --out file.docx|file.html [--format docx|html]
+       lila export doc <project.lila|folder> --out file.docx|file.html [--format docx|html]
                        [--process slug] [--run id|latest] [--scenario name] [--force]
-       lila export results <project.lila> --out book.xlsx|directory [--format xlsx|csv]
+       lila export results <project.lila|folder> --out book.xlsx|directory [--format xlsx|csv]
                            [--process slug] [--run id|latest] [--scenario name] [--force]
        lila process create --outline <outline.json> -p <project.lila> [--name name]
                            [--process slug] [--dry-run] [--json]
@@ -842,7 +842,7 @@ export const en: Catalog = {
     lilaChangedOnDisk: (file) =>
       `${file} changed on disk while this call was working on it; nothing was written. Try again.`,
 
-    exportNeedsLila: (file) => `${file} is not a .lila project: the document and the results are exported from one.`,
+    exportNeedsLila: (file) => `${file} is not a .lila project or a project folder (one with lila-project.json): the document and the results are exported from one of them.`,
     exportRunUnknown: (id, slug, file, runs) =>
       `process "${slug}" of ${file} has no run "${id}"; ` + (runs === '' ? 'it has no stored runs.' : `its runs are: ${runs}.`),
     exportNoRun: (file, slug, scenario) =>
@@ -882,11 +882,20 @@ export const en: Catalog = {
     exportOutRequired: (kind) => `lila export ${kind} needs --out <path>.`,
     exportTargetIsSource: (target) =>
       `${target} is the file being exported; nothing was written. Choose another destination.`,
+    exportTargetInProject: (target) =>
+      `${target} is a file of the project being exported; nothing was written. Choose another destination.`,
+    exportFolderUnreadable: (folder, code, reason) =>
+      `${folder} cannot be read as a project folder (${code}): ` +
+      (reason === 'model'
+        ? 'a model.bpmn is missing.'
+        : reason === 'link'
+          ? 'a model or a process folder is a symbolic link, which is not followed.'
+          : 'lila-project.json is broken, a symbolic link or of a version this build does not read.'),
     exportFileNeeded: (path) => `"${path}" ends with a slash; name the file to write.`,
     exportRunAndScenario: () =>
       'a run id already says which scenario: pass --run <id> or --scenario (`run` or `scenario` in MCP), not both.',
     exportOverlayNeedsLila: (file) =>
-      `${file} is not a .lila project: an overlay colours the diagram with a stored run, and runs are stored in a .lila.`,
+      `${file} is not a .lila project: an overlay colours the diagram with a stored run, and is drawn only from a .lila.`,
     exportOverlayNoRun: (overlay, detail) => `overlay "${overlay}" needs a stored run: ${detail}`,
     exportRunNeedsOverlay: () =>
       'a run (--run or --scenario, `run` or `scenario` in MCP) only applies to the diagram with an overlay: pass --overlay bottlenecks|heatmap.',
