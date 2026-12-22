@@ -245,7 +245,7 @@ function applyFields(base: CatalogObject, fields: CatalogFields): CatalogObject 
 
 /**
  * Checks a `poolLinks` value being written (RM-03 § 7) and leaves it in `out` as `{ process, pool }`
- * pairs: `invalid` for anything but a list of them, `duplicate-reference` for a repeated pair. A
+ * pairs, a stored pair keeping the members this build does not know (§ 4.1): `invalid` for anything but a list of them, `duplicate-reference` for a repeated pair. A
  * value left as `base` stores it is not looked at, however it is (§ 2.6).
  */
 function writePoolLinks(base: CatalogObject, out: Record<string, unknown>): void {
@@ -259,7 +259,8 @@ function writePoolLinks(base: CatalogObject, out: Record<string, unknown>): void
     if (seen.has(poolLinkKey(link))) fail({ reason: 'duplicate-reference', field: 'poolLinks', id: link.pool });
     seen.add(poolLinkKey(link));
   }
-  out['poolLinks'] = value.map(({ process, pool }) => ({ process, pool }));
+  const stored = new Map((Array.isArray(base.poolLinks) ? base.poolLinks.filter(isPoolLink) : []).map((l) => [poolLinkKey(l), l]));
+  out['poolLinks'] = value.map((link) => stored.get(poolLinkKey(link)) ?? { process: link.process, pool: link.pool });
 }
 
 /**
