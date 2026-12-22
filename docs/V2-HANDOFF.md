@@ -15,7 +15,11 @@ issues do not say: where things stand, in what order to go, and what has gone wr
 - A repository with a catalog is a version 3 `.lila`; 1.0.x refuses it.
 - Never tested: real Excel and Word, a screen reader, Safari, Firefox, Windows, Linux, the packaged
   desktop app.
-- Open findings that blocked no merge: #874, #897, #907, #908.
+- Open defects that lose data or break a run, to fix early and not at the closing: #845 (an archive
+  with more than 65,535 entries is read truncated and a save drops the rest), #802 (a resource pool
+  named `constructor` is dropped and can crash `lila run`) and #762 (ids of that kind make a process
+  unreadable).
+- Other open follow-ups: #827, #839, #843, #844, #851, #862, #874, #897, #907, #908.
 
 ## 2. Order
 
@@ -25,8 +29,8 @@ issues do not say: where things stand, in what order to go, and what has gone wr
 | Insights | #910 | alpha.9 | Attachments (engine), interface proposal |
 | KPIs | #911 | alpha.10 | Same |
 | SIPOC and impact | #912 | alpha.11 | Same |
-| Attachments | #913 | alpha.12 | — |
-| Repository manual and risk report | #914 | alpha.13 | — |
+| Attachments | #913 | alpha.12 | Interface proposal |
+| Repository manual and risk report | #914 | alpha.13 | Interface proposal |
 | New interface: foundation, then surfaces | #915 | alpha.14, alpha.15 | Engine and contracts of #916 and #918 |
 | Document and application maps | #916 | alpha.16 | Engine of #918 |
 | Product and data maps | #917 | alpha.17 | Engine of #918 |
@@ -75,17 +79,21 @@ products and data, versions, quality records.
 
 Each step in the table with a version closes with a bump (every `package.json`, the lockfile,
 `version.ts`, the MCP server, the changelog and the hashes pinned in tests), one issue with the
-findings that did not block, and an entry in #290.
+findings that did not block, and an entry in #290, the orchestrator's log.
 
 ## 5. Decisions already taken
 
 The epics list the defaults of each session, open to change by the owner with a comment. Besides:
 
 - The current interface stays unchanged and default; the new one is a setting.
-- Names of persons leave the app only when a box, off by default, is ticked.
+- The reports and analysis exports that #910–#914 add leave out names of persons unless a box, off by
+  default, is ticked. This does not change what already exists: the `.lila`, the folder, the catalog
+  tables, CLI, MCP and the organization chart keep carrying persons, with their notice, as
+  [CATALOG_TYPES.md](CATALOG_TYPES.md) § 4.3 says.
 - Missing is not zero, and every indicator says where its value comes from.
 - A local "released" state is a label, not an approval.
-- Records never change the model and are off until turned on.
+- Quality records (#919) never change the model and are off until turned on. KPI measurements (#911)
+  also live under `records/`, but are not behind that switch.
 - Several users, server, portal, DMN and process mining are out.
 
 ## 6. What has gone wrong before
