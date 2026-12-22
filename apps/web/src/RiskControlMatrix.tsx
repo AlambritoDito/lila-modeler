@@ -15,6 +15,7 @@ import {
   type ProjectDocument, type RiskControlMatrix as Matriz, type RiskCoverageProcess,
 } from '@lila-modeler/engine/project';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { useLocale, useStrings } from './i18n';
 
 export const FILAS_MATRIZ = 100;
@@ -241,6 +242,13 @@ export function RiskControlMatrix({ leer, mostrarIds, onExportar, onIr, onAbrirO
     );
   }
 
+  /** The last press removes the button: the focus goes to the first entry just drawn, not to `<body>`. */
+  function mostrarMas(cual: number, seccion: HTMLElement): void {
+    const primera = limites[cual]!;
+    flushSync(() => setLimites(limites.map((l, i) => (i === cual ? l + ENTRADAS_POR_TANDA : l))));
+    seccion.querySelectorAll('li')[primera]?.querySelector('button')?.focus();
+  }
+
   function lista(cual: number, titulo: string, entradas: readonly { readonly key: string; readonly contenido: React.JSX.Element }[]): React.JSX.Element {
     const limite = limites[cual]!;
     return (
@@ -248,7 +256,7 @@ export function RiskControlMatrix({ leer, mostrarIds, onExportar, onIr, onAbrirO
         <h3 id={`${base}-lista-${cual}`}>{titulo}</h3>
         {entradas.length === 0 ? <p className="catalogo-vacio">{R.ninguno}</p> : <ul>{entradas.slice(0, limite).map((e) => <li key={e.key}>{e.contenido}</li>)}</ul>}
         {entradas.length > limite && (
-          <button type="button" className="boton" onClick={() => setLimites(limites.map((l, i) => (i === cual ? l + ENTRADAS_POR_TANDA : l)))}>{R.mas(limite, entradas.length)}</button>
+          <button type="button" className="boton" onClick={(e) => mostrarMas(cual, e.currentTarget.parentElement!)}>{R.mas(limite, entradas.length)}</button>
         )}
       </section>
     );

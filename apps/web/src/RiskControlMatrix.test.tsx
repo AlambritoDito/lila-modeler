@@ -137,6 +137,11 @@ describe('Matrix', () => {
     expect(listas()[0]![0]).toBe(R.sinControles(449));
     await pulsar(boton(R.mas(200, 449)));
     expect(listas()[0]![1]).toHaveLength(400);
+    expect(document.activeElement!.textContent).toBe('R 200');
+    // The last step removes the button: the focus is on the first entry it drew.
+    await pulsar(boton(R.mas(400, 449)));
+    expect(listas()[0]![1]).toHaveLength(449);
+    expect(document.activeElement!.textContent).toBe('R 400');
   });
 });
 
