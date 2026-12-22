@@ -3,6 +3,7 @@
  * processes, never stored. Every call resolves to a process or is listed as unresolved, and a cycle
  * is shown broken. A pattern over the XML and not a parse, as `processIds`, so it stays synchronous.
  */
+import { unescapeXml } from '../bpmn/ids.js';
 import { processesOf, processIds } from './repository.js';
 import type { ProjectDocument } from './types.js';
 
@@ -67,17 +68,6 @@ export interface ProcessTree {
   /** By slug, for every process. */
   readonly usedIn: Readonly<Record<string, ProcessUsedIn>>;
   readonly unresolved: readonly UnresolvedCall[];
-}
-
-const NAMED_ENTITIES: Readonly<Record<string, string>> = { lt: '<', gt: '>', quot: '"', apos: "'", amp: '&' };
-
-/** An attribute value with its entity and character references decoded (`&amp;`, `&#38;`, `&#x26;`). */
-function unescapeXml(text: string): string {
-  return text.replace(/&(?:#(\d+)|#x([0-9a-fA-F]+)|(lt|gt|quot|apos|amp));/g, (whole, dec?: string, hex?: string, named?: string) => {
-    if (named !== undefined) return NAMED_ENTITIES[named]!;
-    const code = dec !== undefined ? Number(dec) : Number.parseInt(hex!, 16);
-    return code <= 0x10ffff ? String.fromCodePoint(code) : whole;
-  });
 }
 
 /** The attributes of a start tag, by qualified name; a quoted value may hold `>` or another `name="…"`. */

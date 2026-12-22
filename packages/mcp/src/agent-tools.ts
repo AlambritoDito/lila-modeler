@@ -9,7 +9,8 @@
  * sheets (#823): `export_catalog_sheet` and `import_catalog_sheet`, and the read-only risk views (#777):
  * `get_risk_heatmap`, `get_risk_control_matrix` and `get_process_risks`, and the read-only insights
  * (#927): `get_process_card`, `get_object_card` and `get_repository_summary`, and the KPIs (#965):
- * `get_kpi_status`, `list_kpi_measurements`, `record_kpi_measurements` and `delete_kpi_measurements`.
+ * `get_kpi_status`, `list_kpi_measurements`, `record_kpi_measurements` and `delete_kpi_measurements`,
+ * and their sheet (#966): `export_kpi_sheet` and `import_kpi_sheet`.
  * Thin layers over
  * `@lila-modeler/engine/project-fs`, like `lila process annotate|raci` and
  * `lila scenario import|template`; registered by `createServer` (`server.ts`).
@@ -41,6 +42,8 @@ import {
   writeExportFile,
   adoptLilaReference,
   deleteLilaKpiMeasurements,
+  exportLilaKpiSheet,
+  importLilaKpiSheet,
   lilaKpiMeasurements,
   lilaKpiStatus,
   recordLilaKpiMeasurements,
@@ -64,6 +67,8 @@ import { CATALOG_TYPES } from '@lila-modeler/engine/project';
 import type { CallToolResult, McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 
+import { fits } from './answer-size.js';
+
 function textResult(payload: unknown): CallToolResult {
   return { content: [{ type: 'text', text: JSON.stringify(payload, null, 2) }], isError: false };
 }
@@ -75,8 +80,6 @@ function failure(tool: string, error: unknown): CallToolResult {
 /** What an insights view could not read (scenarios, runs) goes in a second text, after the JSON. */
 type InsightProblems = readonly { readonly file: string; readonly message: string }[];
 
-/** An answer over 10 MB closes the SDK client connection (#908): the message stays under this. */
-const MAX_INSIGHT_BYTES = 9_000_000;
 /** Rows per section of one `get_repository_summary` answer. */
 const SUMMARY_PAGE = 500;
 const SUMMARY_SECTIONS = [
@@ -91,12 +94,11 @@ const SUMMARY_SECTIONS = [
   'risksWithoutAssessment',
 ] as const;
 
-/** The answer as sent, or `undefined` when it does not fit: its text is escaped again on the wire. */
-function insightResult(payload: unknown, problems: InsightProblems): CallToolResult | undefined {
+function insightResult(payload: unknown, problems: InsightProblems): CallToolResult {
   const content = [JSON.stringify(payload, null, 2), ...(problems.length === 0 ? [] : [JSON.stringify({ problems })])].map(
     (text) => ({ type: 'text' as const, text }),
   );
-  return Buffer.byteLength(JSON.stringify(content)) > MAX_INSIGHT_BYTES ? undefined : { content, isError: false };
+  return { content, isError: false };
 }
 
 /**
@@ -109,16 +111,16 @@ function summaryPage(
   problems: InsightProblems,
   section: (typeof SUMMARY_SECTIONS)[number] | undefined,
   offset: number,
-): CallToolResult | undefined {
-  for (let limit = SUMMARY_PAGE; limit > 0; limit >>= 1) {
+): CallToolResult {
+  for (let limit = SUMMARY_PAGE; ; limit >>= 1) {
     const sections = (section === undefined ? SUMMARY_SECTIONS : [section]).map((name) => {
       const of = summary[name];
       return [name, of.checked ? { ...of, total: of.rows.length, rows: of.rows.slice(offset, offset + limit) } : of];
     });
     const result = insightResult({ unreadable: summary.unreadable, ...Object.fromEntries(sections) }, problems);
-    if (result !== undefined) return result;
+    // Not even one row fits: the bound on every answer refuses it (`answer-size.ts`).
+    if (limit <= 1 || fits(result)) return result;
   }
-  return undefined;
 }
 
 /** Registers the tools on `server`; `localeOf` turns a call's `locale` into the one to answer in. */
@@ -342,7 +344,6 @@ export function registerAgentTools(
     .describe(
       'Default false: no person\'s name or id. true adds them: they are personal data that your model provider receives (CATALOG_TYPES § 4.3).',
     );
-  const tooLarge = (locale: Locale | undefined): Error => new Error(agentToolMessages(localeOf(locale)).insightAnswerTooLarge());
 
   const kpiSchema = z.string().describe('The id of the KPI.');
   // Loose values: the engine refuses them in the caller's language, naming the row and the field.
@@ -372,9 +373,7 @@ export function registerAgentTools(
     async ({ project, process, today, persons, locale }): Promise<CallToolResult> => {
       try {
         const status = await lilaKpiStatus({ file: project, process, today, persons, locale: localeOf(locale) });
-        const result = insightResult(status, []);
-        if (result === undefined) throw tooLarge(locale);
-        return result;
+        return insightResult(status, []);
       } catch (error) {
         return failure('get_kpi_status', error);
       }
@@ -400,9 +399,7 @@ export function registerAgentTools(
     async ({ project, kpi, limit, persons, locale }): Promise<CallToolResult> => {
       try {
         const list = await lilaKpiMeasurements({ file: project, kpi, limit: limit ?? 200, persons, locale: localeOf(locale) });
-        const result = insightResult(list, []);
-        if (result === undefined) throw tooLarge(locale);
-        return result;
+        return insightResult(list, []);
       } catch (error) {
         return failure('list_kpi_measurements', error);
       }
@@ -466,6 +463,70 @@ export function registerAgentTools(
   );
 
   server.registerTool(
+    'export_kpi_sheet',
+    {
+      title: 'Export KPI sheet',
+      description:
+        'Writes every KPI measurement of a .lila as one sheet, `kpi-observation` (.xlsx, or the same table ' +
+        'as .csv), with blank rows to fill in where there is no measurement yet. Hand it to a person, then ' +
+        '`import_kpi_sheet`. Never overwrites an existing file unless `overwrite`, and never the .lila ' +
+        'itself. Returns `{ file, project, format, rows, report, unreadable, leftOut }`: `report` has ' +
+        '`lossy` cells and `tooLong` cells (their rows are left out), `leftOut` the KPIs that have no row ' +
+        'because their measurement file could not be read, with why. The sheet holds names, ids and `origin` as ' +
+        'stored. Like `lila kpi export`.',
+      inputSchema: z.strictObject({
+        project: projectSchema,
+        format: z.enum(['xlsx', 'csv']).describe('xlsx: a workbook; csv: the same table as CSV.'),
+        saveTo: z.string().describe('Path of the .xlsx or .csv to write.'),
+        overwrite: z.boolean().optional().describe('Replace an existing file. Default false.'),
+        persons: personsSchema,
+        locale: localeSchema,
+      }),
+    },
+    async ({ project, format, saveTo, overwrite, persons, locale }): Promise<CallToolResult> => {
+      const language = localeOf(locale);
+      try {
+        const { data, file: source, ...sheet } = await exportLilaKpiSheet({ file: project, format, persons, locale: language });
+        const file = writeExportFile(saveTo, data, { overwrite, source, locale: language });
+        return textResult({ file, project: source, ...sheet });
+      } catch (error) {
+        return failure('export_kpi_sheet', error);
+      }
+    },
+  );
+
+  server.registerTool(
+    'import_kpi_sheet',
+    {
+      title: 'Import KPI sheet',
+      description:
+        'Applies a KPI measurement sheet (.xlsx or .csv, as `export_kpi_sheet` writes it) to a .lila. Call ' +
+        'it with `dryRun: true` first and show the result: `counts`, `added`, `replaced` (each with every ' +
+        'stored value it discards), `refused` (each with `row`, `column`, `reason`, `message`), ' +
+        '`ignoredColumns` and `warnings`. Without `replace` a row with another value than the stored one is ' +
+        'refused (`exists`). Without `dryRun` the accepted rows are written as one change, atomically; ' +
+        'refused rows do not stop the others (read `refused`). Nothing is written when nothing changes. ' +
+        '`origin` reaches your model provider. Like `lila kpi import`.',
+      inputSchema: z.strictObject({
+        project: projectSchema,
+        sheet: z.string().describe('Path to the .xlsx or .csv, relative to the cwd of the server process.'),
+        replace: z.boolean().optional().describe('Replace stored values that differ, for the whole import. Default false.'),
+        dryRun: dryRunSchema,
+        persons: personsSchema,
+        locale: localeSchema,
+      }),
+      annotations: { destructiveHint: true },
+    },
+    async ({ project, sheet, replace, dryRun, persons, locale }): Promise<CallToolResult> => {
+      try {
+        return textResult(await importLilaKpiSheet({ file: project, sheet, replace, dryRun, persons, locale: localeOf(locale) }));
+      } catch (error) {
+        return failure('import_kpi_sheet', error);
+      }
+    },
+  );
+
+  server.registerTool(
     'get_process_card',
     {
       title: 'Get process card',
@@ -481,9 +542,7 @@ export function registerAgentTools(
     async ({ project, process, persons, locale }): Promise<CallToolResult> => {
       try {
         const { card, problems } = await lilaProcessCard({ file: project, process, persons, locale: localeOf(locale) });
-        const result = insightResult(card, problems);
-        if (result === undefined) throw tooLarge(locale);
-        return result;
+        return insightResult(card, problems);
       } catch (error) {
         return failure('get_process_card', error);
       }
@@ -513,9 +572,7 @@ export function registerAgentTools(
     async ({ project, id, type, persons, locale }): Promise<CallToolResult> => {
       try {
         const { card, problems } = await lilaObjectCard({ file: project, id, type, persons, locale: localeOf(locale) });
-        const result = insightResult(card, problems);
-        if (result === undefined) throw tooLarge(locale);
-        return result;
+        return insightResult(card, problems);
       } catch (error) {
         return failure('get_object_card', error);
       }
@@ -547,9 +604,7 @@ export function registerAgentTools(
       try {
         if (offset !== undefined && section === undefined) throw new Error(agentToolMessages(localeOf(locale)).insightOffsetNeedsSection());
         const { summary, problems } = await lilaRepositorySummary({ file: project, persons, locale: localeOf(locale) });
-        const result = summaryPage(summary, problems, section, offset ?? 0);
-        if (result === undefined) throw tooLarge(locale);
-        return result;
+        return summaryPage(summary, problems, section, offset ?? 0);
       } catch (error) {
         return failure('get_repository_summary', error);
       }

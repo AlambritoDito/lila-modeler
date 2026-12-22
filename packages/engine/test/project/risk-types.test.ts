@@ -131,6 +131,21 @@ describe('the Risk Hotel', () => {
     }
   });
 
+  test('a band whose name and from both change keeps the members at its position (#1055)', async () => {
+    const stored = (find((await open()).document, SCALE_5X5)['bands'] as object[]).map((band) => ({ ...band, color: 'kept' }));
+    const { document } = await open(patched(SCALE_5X5, { bands: stored }));
+    const written = stored.map((band, at) => (at === 1 ? { name: 'Z', from: 6 } : band));
+    const { object } = updateCatalogObject(document, scaleWrite({ bands: written }));
+    expect(object['bands']).toEqual(stored.map((band, at) => (at === 1 ? { ...band, name: 'Z', from: 6 } : band)));
+  });
+
+  test('a changed band with nothing to keep is written in the order its writer sends (#1055)', async () => {
+    const { document } = await open();
+    const written = [{ from: 1, name: 'Low' }, { from: 6, name: 'Z' }, { from: 12, name: 'High' }, { from: 20, name: 'Critical' }];
+    const { object } = updateCatalogObject(document, scaleWrite({ bands: written }));
+    expect(JSON.stringify((object['bands'] as object[])[1])).toBe('{"from":6,"name":"Z"}');
+  });
+
   test('changing the number of levels', async () => {
     const { document } = await open();
     const fewer = { likelihoodLevels: ['Rare', 'Possible', 'Likely'], bands: TWO_BANDS };

@@ -15,6 +15,12 @@ JSON Schema as resources, and the guide's flow as the prompt `interview-to-proce
 
 ## Tools
 
+A `.bpmn` read from a path (by any tool, and by the CLI) is read as UTF-8 when its bytes are valid
+UTF-8. Otherwise a UTF-16 file and a declared encoding are honoured, and a file that declares none is
+read as Windows-1252. When the encoding had to be guessed, or the declaration does not match the
+bytes, the answer says so (`encodingWarning`, `notes` or a second text block; the CLI writes it to
+stderr). A `.lila` is UTF-8: a model inside it that is not is listed in the project's problems.
+
 - **`validate_bpmn({ path | xml, process?, locale? })`** parses and validates BPMN and returns the same JSON
   as `lila validate --json`: IR, `ignoredProcessIds`, `errors` and `warnings`. Supply exactly
   one of `path` and inline `xml`; supplying both is an error. For a `.lila` with a catalog
@@ -127,10 +133,10 @@ JSON Schema as resources, and the guide's flow as the prompt `interview-to-proce
   nothing. Returns `{ file, formatVersion, objects }`.
 - **`get_catalog_object({ project, id, type?, locale? })`** reads one catalog object, writing
   nothing. Returns `{ file, object }`.
-- **`create_catalog_object({ project, type, name, description?, attributes?, unitRef?, parentRef?, ownerRef?, url?, roleRefs?, head?, positionRefs?, poolLinks?, controlRefs?, kind?, method?, frequency?, key?, evidenceRefs?, unit?, target?, tolerance?, direction?, source?, metric?, scenario?, likelihoodLevels?, impactLevels?, bands?, dryRun?, locale? })`**
+- **`create_catalog_object({ project, type, name, description?, attributes?, unitRef?, parentRef?, external?, ownerRef?, url?, roleRefs?, head?, positionRefs?, poolLinks?, controlRefs?, kind?, method?, frequency?, key?, evidenceRefs?, unit?, target?, tolerance?, direction?, source?, metric?, scenario?, likelihoodLevels?, impactLevels?, bands?, dryRun?, locale? })`**
   creates a role, unit, system, document, position, person, risk scale, risk, control or KPI. Returns `{ file, dryRun, changed, written, object,
   created, updated, deleted, processes, wouldUpgrade, note? }`.
-- **`update_catalog_object({ project, id, type?, baseRevision, name?, description?, attributes?, unitRef?, parentRef?, ownerRef?, url?, roleRefs?, head?, positionRefs?, poolLinks?, controlRefs?, kind?, method?, frequency?, key?, evidenceRefs?, unit?, target?, tolerance?, direction?, source?, metric?, scenario?, likelihoodLevels?, impactLevels?, bands?, dryRun?, locale? })`**
+- **`update_catalog_object({ project, id, type?, baseRevision, name?, description?, attributes?, unitRef?, parentRef?, external?, ownerRef?, url?, roleRefs?, head?, positionRefs?, poolLinks?, controlRefs?, kind?, method?, frequency?, key?, evidenceRefs?, unit?, target?, tolerance?, direction?, source?, metric?, scenario?, likelihoodLevels?, impactLevels?, bands?, dryRun?, locale? })`**
   renames an object or changes its fields. Returns what `create_catalog_object` returns.
 - **`assess_risk({ project, id, baseRevision, scaleRef?, inherent?, residual?, assessedOn?, dryRun?, locale? })`**
   sets or clears the assessment of a risk. Returns what `create_catalog_object` returns.
@@ -236,7 +242,8 @@ processes, scenarios and runs through the errors of other tools.
 
 - **`get_project`** returns `{ file, name, formatVersion, processes, problems }`. `problems` lists
   the entries the file holds but could not use (`{ file, message }`: an unreadable scenario or run,
-  a file outside the layout); every write keeps them byte for byte (#725). `formatVersion` is 3 for a
+  a file outside the layout); every write keeps them byte for byte (#725). A `message` carries no
+  person id, nor the text of the file that the parser quotes. `formatVersion` is 3 for a
   repository with a catalog ([project format](PROJECT_FORMAT.md#version-3-the-catalog)), 2 for a
   repository of several processes and 1 otherwise. Each process has `slug` (what `process` takes),
   `name`, `processId` (its `bpmn:process`), `modelRevision`, `elements` (flow nodes: tasks, events,
@@ -401,7 +408,7 @@ exactly as given, without checking them against the catalog. These eight tools m
 
 - **`list_catalog`** and **`get_catalog_object`** read objects whole: `type`, `id`, `name`,
   `revision`, and the fields they have (`description`, `attributes`, and `unitRef` and `poolLinks`
-  for a role, `parentRef` for a unit, `ownerRef` and `url` for a system or a document, `unitRef`,
+  for a role, `parentRef` and `external` for a unit, `ownerRef` and `url` for a system or a document, `unitRef`,
   `roleRefs` and `head` for a position, `positionRefs` for a person, `likelihoodLevels`,
   `impactLevels` and `bands` for a risk scale, `ownerRef`, `controlRefs` and the assessment for a
   risk, `ownerRef`, `kind`, `method`, `frequency`, `key` and `evidenceRefs` for a control, `ownerRef`, `unit`, `target`, `tolerance`, `direction`, `frequency`, `source`, `metric` and `scenario` for a KPI). A
@@ -563,6 +570,9 @@ dry run answers (abridged):
   every replication, from simulating the run's stored inputs again. When that re-run does not give
   back the stored results exactly (another engine version, or arm64 against x64), they are
   left out and `percentiles` is `{ included: false, note }`. See `docs/RESULTS_FORMAT.md` § 12.
+- **A project folder** (#745): `project` of `export_document` and `export_results` also takes a
+  project folder or its `lila-project.json`, as `lila export doc|results` does (`docs/CLI.md`). No
+  file of the folder's project layout is a destination, with `overwrite` or not.
 - **Nothing is overwritten.** An existing file at `saveTo` (or, for CSV, any of its files in
   the directory) is `isError` and nothing is written, unless `overwrite: true`. The project (or
   `.bpmn`) being exported is never a destination, with `overwrite` or not. Writes are atomic
@@ -845,7 +855,8 @@ A person's id written where something else is expected (a risk owned by a person
 provider of the agent's model ([`docs/CATALOG_TYPES.md`](CATALOG_TYPES.md) § 4.3).
 
 An answer that would pass 9 MB is refused (`lila insights … --json` writes it whole). Scenarios or
-runs the project could not read come in a second text item, `{ "problems": [...] }`.
+runs the project could not read come in a second text item, `{ "problems": [...] }`; without
+`persons` their messages carry no person id and not the text the parser quotes.
 
 ```json
 { "name": "get_process_card", "arguments": { "project": "hotel.lila", "process": "check-in" } }
@@ -878,12 +889,30 @@ these return, `origin` included, reaches your model provider. Ids of persons are
   `replace`.
 - **`delete_kpi_measurements({ project, kpi, measurements, dryRun?, persons?, locale? })`** — each
   row names `{ date, process?, element? }`; a missing one is refused (`not-found`).
+- **`export_kpi_sheet({ project, format, saveTo, overwrite?, persons?, locale? })`** writes every
+  measurement as one sheet, `kpi-observation` ([KPI_MEASUREMENTS.md](KPI_MEASUREMENTS.md) § 8), as
+  `.xlsx` or `.csv`, with blank rows to fill in. Never overwrites a file unless `overwrite`, and never
+  the `.lila`. Returns `{ file, project, format, rows, report, unreadable, leftOut }`: `report` has
+  the `lossy` and `tooLong` cells, `leftOut` the KPIs with no row because their measurement file could
+  not be read, with why. The sheet
+  holds names, ids and `origin` as stored.
+- **`import_kpi_sheet({ project, sheet, replace?, dryRun?, persons?, locale? })`** writes the
+  accepted rows of such a sheet as one change. Call it with `dryRun: true` first. Returns `{ file,
+  sheet, format, replace, dryRun, changed, written, counts, added, replaced, refused, ignoredColumns,
+  warnings }`: `counts` has `added`, `replaced`, `unchanged`, `refused` and `discarded`; each of
+  `replaced` has the new value and, in `discarded`, every stored one it replaces; each of `refused`
+  has `row`, `column` (absent for a `limit`), `reason` and `message` (an `exists` text quotes five
+  stored values at most and counts the rest). A different value is refused (`exists`) unless
+  `replace`; refused rows do not stop the others. Nothing is written when nothing changes. An answer
+  over the MCP limit is refused whole; `lila kpi import` prints it.
 
 ```json
 { "name": "get_kpi_status", "arguments": { "project": "hotel.lila", "today": "2026-12-22" } }
 { "name": "list_kpi_measurements", "arguments": { "project": "hotel.lila", "kpi": "kpi-h1ch3ck1nm1n" } }
 { "name": "delete_kpi_measurements", "arguments": { "project": "hotel.lila", "kpi": "kpi-h1ch3ck1nm1n", "measurements": [{ "date": "2026-12-31" }], "dryRun": true } }
 { "name": "record_kpi_measurements", "arguments": { "project": "hotel.lila", "kpi": "kpi-h1ch3ck1nm1n", "measurements": [{ "date": "2026-12-31", "value": 4.2 }], "dryRun": true } }
+{ "name": "export_kpi_sheet", "arguments": { "project": "hotel.lila", "format": "xlsx", "saveTo": "kpi.xlsx" } }
+{ "name": "import_kpi_sheet", "arguments": { "project": "hotel.lila", "sheet": "kpi.xlsx", "dryRun": true } }
 ```
 
 ## Modelling tools for agents
@@ -1125,7 +1154,7 @@ answer with a summary unless `detail: "full"`).
 | `delete_scenario` | `lila scenario delete` | `dryRun` is `--dry-run`. |
 | `list_catalog` | `lila catalog list` | |
 | `get_catalog_object` | `lila catalog show` | |
-| `create_catalog_object` | `lila catalog create` | `unitRef`, `parentRef`, `ownerRef` are `--unit-ref`, `--parent-ref`, `--owner-ref`; `attributes` are `--attribute name=value`; `roleRefs`, `positionRefs`, `poolLinks` are a repeated `--role-ref`, `--position-ref`, `--pool-link process=pool`; `head` is `--head`/`--no-head`; `controlRefs`, `evidenceRefs` are a repeated `--control-ref`, `--evidence-ref`; `key` is `--key`/`--no-key`; `unit`, `target`, `tolerance`, `direction`, `source`, `metric`, `scenario` are `--unit`, `--target`, `--tolerance`, `--direction`, `--source`, `--metric`, `--scenario` (write a negative number as `--target=-1`); `likelihoodLevels`, `impactLevels`, `bands` are a repeated `--likelihood-level`, `--impact-level`, `--band from=name`. |
+| `create_catalog_object` | `lila catalog create` | `unitRef`, `parentRef`, `ownerRef` are `--unit-ref`, `--parent-ref`, `--owner-ref`; `attributes` are `--attribute name=value`; `roleRefs`, `positionRefs`, `poolLinks` are a repeated `--role-ref`, `--position-ref`, `--pool-link process=pool`; `head` is `--head`/`--no-head`; `controlRefs`, `evidenceRefs` are a repeated `--control-ref`, `--evidence-ref`; `key` is `--key`/`--no-key`; `external` is `--external`/`--no-external`; `unit`, `target`, `tolerance`, `direction`, `source`, `metric`, `scenario` are `--unit`, `--target`, `--tolerance`, `--direction`, `--source`, `--metric`, `--scenario` (write a negative number as `--target=-1`); `likelihoodLevels`, `impactLevels`, `bands` are a repeated `--likelihood-level`, `--impact-level`, `--band from=name`. |
 | `update_catalog_object` | `lila catalog update` | `baseRevision` is `--base-revision`; `null` is `""`, and `--clear-attributes`, `--clear-role-refs`, `--clear-position-refs`, `--clear-pool-links`, `--clear-control-refs`, `--clear-evidence-refs`, `--clear-bands` for the lists. |
 | `assess_risk` | `lila catalog assess` | `scaleRef` is `--scale`; `inherent` and `residual` are `--inherent L,I` and `--residual L,I`, their `null` `--clear-inherent` and `--clear-residual`; `assessedOn` is `--assessed-on`. |
 | `get_risk_heatmap` | `lila risk heatmap` | `scale` is `--scale`, `basis` is `--basis`; `--csv` is CLI only. |
@@ -1139,6 +1168,8 @@ answer with a summary unless `detail: "full"`).
 | `list_kpi_measurements` | `lila kpi measurements` | The CLI lists all; `limit` is MCP only. |
 | `record_kpi_measurements` | `lila kpi measure` | One row per call; `process`, `replace`, `dryRun` are `--process`, `--replace`, `--dry-run`. |
 | `delete_kpi_measurements` | `lila kpi unmeasure` | A repeated `--date`, one place per call. |
+| `export_kpi_sheet` | `lila kpi export` | `saveTo` is `--out`, `overwrite` is `--force`; the CLI takes the format from the extension. |
+| `import_kpi_sheet` | `lila kpi import` | `sheet` is a positional; `dryRun` is `--dry-run`; the CLI exits `1` when a row is refused. |
 | `find_usages` | `lila catalog usages` | |
 | `adopt_reference` | `lila catalog adopt` | `ref` is a positional. |
 | `export_catalog_sheet` | `lila catalog export` | `saveTo` is `--out`, `overwrite` is `--force`; the CLI takes the format from the extension. |
@@ -1430,6 +1461,9 @@ Read a process back as an outline:
 For an invalid model, call `validate_bpmn` to inspect the full report before attempting simulation.
 
 ## What `isError` means
+
+An answer over about 9 MB is not sent: it is an error that names the argument that asks for less, when one is
+still left to use (or else the CLI), and, for a tool that writes, whether it wrote (over 10 MB the client would close the connection).
 
 `validate_bpmn` and `describe_process` return `isError: false` for a successfully generated
 validation report, even when `errors[]` is nonempty. Missing arguments, unreadable files or

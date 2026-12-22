@@ -328,6 +328,17 @@ function keepUnreadable(name: string, raw: Uint8Array, error: unknown, extras: E
   extras.problems.push({ file: name, message: `${why}${why.endsWith('.') ? '' : '.'} Not loaded; kept as is.` });
 }
 
+/** #726: a `.lila` is UTF-8; a model that is not is read as before, with a problem saying so. */
+function modelText(file: string, raw: Uint8Array, problems: ProjectProblem[]): string {
+  try {
+    new TextDecoder('utf-8', { fatal: true }).decode(raw);
+  } catch {
+    const message = 'is not UTF-8, as a .lila requires; unreadable characters were replaced. Check names before saving.';
+    problems.push({ file, message, encoding: { kind: 'replaced', readAs: 'UTF-8' } });
+  }
+  return strFromU8(raw);
+}
+
 function preservedOf(extras: Extras): LilaPreserved {
   return { entries: extras.entries, objects: extras.objects, slugs: extras.slugs, ...(extras.models === undefined ? {} : { models: extras.models }), ...(extras.skipped === undefined ? {} : { skipped: extras.skipped }) };
 }
@@ -1030,7 +1041,7 @@ function decodeEntries(entries: Record<string, Uint8Array>, excluded: Set<string
   checkAttachments(extras, catalog);
 
   const process = projectModelOf(
-    { model: { id: manifest.model.id, name: manifest.model.name, xml: strFromU8(modelRaw), revision: manifest.model.revision }, scenarios },
+    { model: { id: manifest.model.id, name: manifest.model.name, xml: modelText(MODEL_FILE, modelRaw, problems), revision: manifest.model.revision }, scenarios },
     (name) => Object.hasOwn(entries, name),
   );
   const document: ProjectDocument = {
@@ -1240,7 +1251,7 @@ function decodeRepository(
     ...(manifest.id !== undefined ? { id: manifest.id } : {}),
     slug: manifest.slug,
     name: manifest.name,
-    model: { ...manifest.model, xml: strFromU8(entries[`${prefix}${MODEL_FILE}`] as Uint8Array) },
+    model: { ...manifest.model, xml: modelText(`${prefix}${MODEL_FILE}`, entries[`${prefix}${MODEL_FILE}`] as Uint8Array, problems) },
     scenarios,
     scenarioRevisions: manifest.scenarioRevisions,
     runs,

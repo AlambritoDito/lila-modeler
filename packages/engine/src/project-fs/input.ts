@@ -14,8 +14,8 @@
  * the project folder and in the web app, and the CLI's model-mismatch check needs no special case.
  * Those paths never exist on disk; `lilaScenarioReader` serves them from memory.
  */
-import { stat } from 'node:fs/promises';
-import { resolve } from 'node:path';
+import { lstat, readFile, stat } from 'node:fs/promises';
+import { basename, dirname, join, resolve } from 'node:path';
 
 import { messages, type Locale } from '../messages/index.js';
 import {
@@ -25,16 +25,19 @@ import {
   processesOf,
   processSlug,
   ProjectFormatError,
+  runProblem,
   withProcesses,
   type ProcessDocument,
   type ProjectDocument,
   type ScenarioDocument,
 } from '../project/index.js';
 import { readLilaBytes, writeLilaFile } from './lilaFile.js';
-import { ProjectIOError } from './projectIO.js';
+import { isLilaPath } from './paths.js';
+import { ProjectIOError, readProjectFolder } from './projectIO.js';
 
 const SCENARIO_SUFFIX = '.scenario.json';
 const MODEL_FILE = 'model.bpmn';
+const MANIFEST_FILE = 'lila-project.json';
 
 /** One process of a `.lila`, opened for reading (and, through `writeLilaScenario`, writing). */
 export interface LilaProcess {
@@ -156,9 +159,16 @@ export async function openLilaProcess(
   file: string,
   options: { process?: string | undefined; locale?: Locale | undefined } = {},
 ): Promise<LilaProcess> {
+  return selectProcess(await readLila(file, options.locale ?? 'en'), options);
+}
+
+/** The process of `read` that `options.process` names, or its only one (see `openLilaProcess`). */
+function selectProcess(
+  read: { path: string; document: ProjectDocument; snapshot: LilaSnapshot },
+  options: { process?: string | undefined; locale?: Locale | undefined },
+  all: readonly ProcessDocument[] = processesOf(read.document),
+): LilaProcess {
   const C = messages(options.locale ?? 'en').cli;
-  const read = await readLila(file, options.locale ?? 'en');
-  const all = processesOf(read.document);
   const slugs = all.map((p) => p.slug);
   let selected: ProcessDocument | undefined;
   if (options.process !== undefined) {
@@ -170,6 +180,57 @@ export async function openLilaProcess(
     throw new Error(C.lilaProcessRequired(read.path, slugs.join(', ')));
   }
   return lilaProcessOf(read, selected as ProcessDocument, slugs);
+}
+
+/** `process` as an archive holds it: scenarios by name, only the runs it would load, by id. */
+function asArchived(process: ProcessDocument): ProcessDocument {
+  return {
+    ...process,
+    scenarios: Object.fromEntries(Object.keys(process.scenarios).sort().map((name) => [name, process.scenarios[name]!])),
+    runs: process.runs.filter((run) => runProblem(run) === null).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)),
+  };
+}
+
+/**
+ * The input of the document and results exports (#745): `openLilaProcess`, or the same over a
+ * project folder, given by itself or by its `lila-project.json` and read by `readProjectFolder`, so
+ * it gives what its `.lila` would. A folder without a manifest, or with a broken one, is refused
+ * rather than named after itself. For reading only: `file` is the folder and `snapshot` is empty.
+ */
+export async function openExportSource(
+  file: string,
+  options: { process?: string | undefined; locale?: Locale | undefined } = {},
+): Promise<LilaProcess> {
+  const C = messages(options.locale ?? 'en').cli;
+  const given = absolute(file);
+  const path = basename(given) === MANIFEST_FILE ? absolute(dirname(given)) : given;
+  if ((await stat(path).catch(() => null))?.isDirectory() !== true) {
+    if (isLilaPath(file)) return openLilaProcess(file, options);
+    throw new Error(C.exportNeedsLila(given));
+  }
+  const info = await lstat(join(path, MANIFEST_FILE)).catch(() => null);
+  if (info === null) throw new Error(C.exportNeedsLila(path));
+  let manifest: { id?: unknown } | null = null;
+  try {
+    if (info.isFile()) manifest = JSON.parse(await readFile(join(path, MANIFEST_FILE), 'utf8')) as { id?: unknown } | null;
+  } catch {
+    // not JSON
+  }
+  let document: ProjectDocument;
+  try {
+    if (typeof manifest?.id !== 'string') throw new ProjectIOError('E-MANIFEST', MANIFEST_FILE);
+    const read = await readProjectFolder(path);
+    // #726: how a model was decoded, for `lilaEncodingWarning`; an archive carries it the same way.
+    const decoded = read.problems.filter((p) => p.encoding !== undefined);
+    document = decoded.length === 0 ? read.document : { ...read.document, problems: decoded };
+    // `readProjectFolder` rebuilds a manifest it cannot use, with an id of its own.
+    if (document.id !== manifest.id) throw new ProjectIOError('E-MANIFEST', MANIFEST_FILE);
+  } catch (error) {
+    if (!(error instanceof ProjectIOError)) throw error;
+    const reason = error.code === 'E-SIN-MODELO' ? 'model' : error.code === 'E-SYMLINK' ? 'link' : 'manifest';
+    throw new Error(C.exportFolderUnreadable(path, error.code, reason));
+  }
+  return selectProcess({ path, document, snapshot: { mtimeMs: 0, size: 0, ino: 0 } }, options, processesOf(document).map(asArchived));
 }
 
 /**

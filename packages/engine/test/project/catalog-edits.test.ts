@@ -27,8 +27,8 @@ import { AUDITOR, BILLING_CLERK, FINANCE, OPERATIONS, RECEPTION_DESK, RECEPTIONI
 import { GHOST_ROLE, hotelTables, INVOICE_TPL, KEY_ENCODER, PMS, REG_CARD } from './fixtures/hotel-tables.js';
 
 // The same baselines as catalog-import.test.ts: they change with the engine version (the manifest names it).
-const HOTEL_SHA = '97fb9402177ad48e478dbc4cf3c00dec52111f73f3299042a29206c4d6be9f60';
-const VARIANTS_SHA = 'b01d15c1696c9d11b2d463f6899ffead0174bc3cadfb0ab0391cd4fc6c9eead7';
+const HOTEL_SHA = '8cb86bba18cf1f3b69d11c88a05efd5edd6a78dac89a8e204dfdff60f0a27b29';
+const VARIANTS_SHA = '5bc3a41d1bf42a27078ec7a7ffa934d53c2e14bcdb6f31662d3f14bdc10e14dc';
 
 const sha = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex');
 

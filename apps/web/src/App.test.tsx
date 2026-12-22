@@ -39,6 +39,9 @@ import { publicarCarriles } from './carrilClic';
 import { createHash } from 'node:crypto';
 import { storageKey } from './channel';
 import { strFromU8, unzipSync } from 'fflate';
+import { setLocale } from './i18n';
+import { menuTemplate } from '../../desktop/src/menu';
+import { desktopStrings } from '../../desktop/src/strings';
 import { BACK_OFFICE_MAP, BACK_OFFICE_MAP_ENTRY, HOTEL_MAP, HOTEL_MAP_ENTRY, HOTEL_MAP_ID, hotelWithMaps, hotelWithMapsDocument } from './maps.fixture';
 
 const mocks = vi.hoisted(() => ({ gate: vi.fn(), worker: vi.fn(), exportXml: vi.fn(), zoom: vi.fn(), ajustar: vi.fn(), changed: () => {}, scenarioChange: (_raw?: object) => {},
@@ -459,6 +462,14 @@ it('Import BPMN… opens the chosen file as the current diagram, with no folder 
   expect(session.saveProject).not.toHaveBeenCalled();
   // Like a gallery example: nothing on disk behind it, so the first Save asks where.
   expect(session.forget).toHaveBeenCalledOnce();
+});
+it('Import BPMN… says how a file that was not UTF-8 was read (#726)', async () => {
+  const xml = seedModelXml().replace('<bpmn:process ', '<!-- café --><bpmn:process ');
+  const encoding = { kind: 'assumed', readAs: 'Windows-1252' };
+  Object.assign(session, { importBpmn: vi.fn().mockResolvedValue({ xml, name: 'Bizagi.bpmn', encoding }), forget: vi.fn() });
+  await importar();
+  expect(container.textContent).toContain(T.app.avisoCodificacion('Bizagi.bpmn', 'assumed', 'Windows-1252'));
+  expect(mocks.abrir).toHaveBeenCalledWith(xml);
 });
 it('Import BPMN… of a file that is not BPMN shows the open error and leaves the canvas as it was (#591)', async () => {
   Object.assign(session, { importBpmn: vi.fn().mockResolvedValue({ xml: '<html>no</html>', name: 'pagina.xml' }) });
@@ -2129,6 +2140,103 @@ it('once saved back to one process (version 1), growing again takes a new folder
   // `processes/pedido/` still holds the copy from before the version 1 save; it is not reused.
   expect(guardado.process).toEqual({ slug: 'pedido-2', name: 'Pedido' });
   expect(guardado.processes?.map((p) => p.slug)).toEqual(['envio']);
+});
+
+describe('the unsaved mark sees which process is left, and its name (#1033)', () => {
+  const marca = () => (container.textContent!.includes(T.app.sinGuardar) ? 'unsaved' : container.textContent!.includes(T.app.guardado) ? 'saved' : 'none');
+  async function renombrar(nombre: string, nuevo: string): Promise<void> {
+    await act(async () => pestanasProceso().find((b) => b.textContent === nombre)!.click());
+    await act(async () => porEtiqueta(T.procesos.renombrarProceso(nombre)).click());
+    teclear(container.querySelector<HTMLInputElement>('dialog.dialogo-proceso input')!, nuevo);
+    await act(async () => container.querySelector<HTMLButtonElement>('dialog.dialogo-proceso button[type="submit"]')!.click());
+  }
+  const v2 = () => repositorio([{ slug: 'archivo', name: 'Archivo' }]);
+  const { process: _process, ...v1 } = v2();
+  // Name of the only process once opened: a version 1 file has the project's.
+  const VERSIONES: [string, ProjectDocument, string][] = [
+    ['1', v1, 'Organización'],
+    ['2', v2(), 'Archivo'],
+    ['3', { ...v2(), formatVersion: 3, process: { id: 'process-aaaaaaaaaaaa', slug: 'archivo', name: 'Archivo' } }, 'Archivo'],
+  ];
+  /** Opens `doc` with every folder in `ocupados` already on disk. */
+  async function abrirCon(doc: ProjectDocument, ocupados: readonly string[] = []): Promise<void> {
+    lienzoQueRecuerda();
+    (session as { occupiedSlugs?: () => readonly string[] }).occupiedSlugs = () => ocupados;
+    vi.mocked(session.openProject).mockResolvedValueOnce(doc);
+    await click(T.app.abrir);
+  }
+
+  it.each(VERSIONES)('version %s: opens Saved; a second process added and deleted says Saved again; a save leaves it Saved', async (_v, doc, nombre) => {
+    // `organizacion` on disk makes the version 1 process take another slug when it grows.
+    await abrirCon(doc, ['organizacion']);
+    expect(marca()).toBe('saved');
+    await nuevoProcesoConNombre('Segundo');
+    expect(marca()).toBe('unsaved');
+    await borrarConfirmando('Segundo');
+    expect(marca()).toBe('saved');
+    await act(async () => mocks.changed());
+    expect(marca()).toBe('unsaved');
+    await click(T.app.guardar);
+    expect(marca()).toBe('saved');
+    expect(vi.mocked(session.setDirty!)).toHaveBeenLastCalledWith(false);
+    // The same once saved by this session.
+    await nuevoProcesoConNombre('Tercero');
+    expect(pestanasProceso()[0]!.textContent).toBe(nombre);
+    await borrarConfirmando('Tercero');
+    expect(marca()).toBe('saved');
+  });
+
+  it.each(VERSIONES)('version %s, A: the process left was renamed: Unsaved until it is saved', async (_v, doc, nombre) => {
+    await abrirCon(doc);
+    await nuevoProcesoConNombre('Segundo');
+    await renombrar(nombre, 'Renombrado');
+    await borrarConfirmando('Segundo');
+    expect(marca()).toBe('unsaved');
+    expect(vi.mocked(session.setDirty!)).toHaveBeenLastCalledWith(true);
+    await click(T.app.guardar);
+    expect(marca()).toBe('saved');
+    expect(vi.mocked(session.setDirty!)).toHaveBeenLastCalledWith(false);
+  });
+
+  it.each(VERSIONES)('version %s, A: renamed back to the name in the file, Saved again', async (_v, doc, nombre) => {
+    await abrirCon(doc);
+    await nuevoProcesoConNombre('Segundo');
+    await renombrar(nombre, 'Renombrado');
+    await renombrar('Renombrado', nombre);
+    await borrarConfirmando('Segundo');
+    expect(marca()).toBe('saved');
+  });
+
+  it.each(VERSIONES)('version %s, B: another process, at the same revision, is the one left: Unsaved until it is saved', async (_v, doc, nombre) => {
+    await abrirCon(doc);
+    // The same name too: only the slug tells them apart.
+    await nuevoProcesoConNombre(nombre);
+    await act(async () => pestanasProceso()[0]!.click());
+    await act(async () => porEtiqueta(T.procesos.borrarProceso(nombre)).click());
+    await act(async () => container.querySelector<HTMLButtonElement>('dialog.dialogo-proceso button[type="submit"]')!.click());
+    expect(pestanasProceso()).toEqual([]);
+    expect(marca()).toBe('unsaved');
+    await click(T.app.guardar);
+    expect(marca()).toBe('saved');
+  });
+
+  it('a loose .bpmn whose only process was renamed: ⌘S writes the diagram and says Saved, with an edited scenario still Unsaved', async () => {
+    (session as unknown as { openRecent: unknown }).openRecent = vi.fn().mockResolvedValue({ ...proyecto('p1033', 'Ventas'), loose: true });
+    const puente = puenteConRutas({ dir: '/p/descargas', file: 'ventas.bpmn' });
+    await remontar();
+    lienzoQueRecuerda();
+    expect(marca()).toBe('saved');
+    await nuevoProcesoConNombre('Segundo');
+    await renombrar('Ventas', 'Renombrado');
+    await borrarConfirmando('Segundo');
+    expect(marca()).toBe('unsaved');
+    await act(async () => { puente.menu('guardar'); });
+    expect(marca()).toBe('saved');
+    await click(T.app.pestanas.simulacion);
+    await act(async () => mocks.scenarioChange());
+    await act(async () => { puente.menu('guardar'); });
+    expect(marca()).toBe('unsaved');
+  });
 });
 
 it('doble clic en una actividad de llamada abre el proceso llamado y «Volver a» regresa (#461)', async () => {
@@ -8756,6 +8864,53 @@ it('a map row of the summary opens that map at its node; a loose diagram has the
   await abrirConTeclado();
   await escribir(T.resumenRepositorio.abrir);
   expect(opciones()).toEqual([]);
+});
+
+// ---------- the native menu's views (#994) ----------
+
+describe.each(['en', 'es'] as const)('native menu views (%s, #994)', (idioma) => {
+  it('lists every view of the window File menu, under the same condition, and opens each of the three', async () => {
+    const W = idioma === 'en' ? T : ES;
+    lienzoQueRecuerda();
+    const setMenuState = vi.fn();
+    let menu!: (a: string) => void;
+    vi.stubGlobal('lila', { onMenu: (cb: typeof menu) => { menu = cb; return () => {}; }, setMenuState,
+      pendingOpenPath: async () => null, onOpenPath: () => () => {}, readSettings: async () => ({}), writeSettings: async () => {} });
+    await act(async () => root.unmount());
+    root = createRoot(container);
+    await act(async () => root.render(<App store={session} />));
+    await abrirDocumento(await insightsHotelRepository());
+    await asentarReparse();
+    await act(async () => setLocale(idioma));
+
+    const botones = () => [...container.querySelectorAll<HTMLButtonElement>('.menu-archivo button')];
+    const nativas = (loose: boolean) => (menuTemplate([], 'darwin', () => {}, desktopStrings(idioma), {
+      estado: { catalog: !loose, loose, undoCatalog: false, map: false, maps: false },
+    }).find((m) => m.label === desktopStrings(idioma).menu.archivo)!.submenu as { label?: string; enabled?: boolean; toolTip?: string }[]);
+
+    for (const [accion, rotulo, vista] of [
+      ['organigrama', W.organigrama.abrir, 'dialog[open]'],
+      ['fichaProceso', W.fichaProceso.abrir, 'dialog.ficha[open]'],
+      ['resumenRepositorio', W.resumenRepositorio.abrir, 'dialog.resumen-repositorio[open]'],
+    ] as const) {
+      expect(botones().map((b) => b.textContent)).toContain(rotulo);
+      await act(async () => { menu(accion); });
+      await vi.waitFor(() => { expect(container.querySelector(vista)?.textContent).toContain(rotulo.replace('…', '')); });
+      await act(async () => { container.querySelector('dialog[open]')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); });
+      expect(container.querySelector('dialog[open]')).toBeNull();
+    }
+
+    // A loose diagram: the window's views are the entries that say a project is needed.
+    vi.mocked(session.openProject).mockResolvedValueOnce({ ...proyecto('p994', 'Suelto'), loose: true } as ProjectDocument);
+    await click(W.app.abrir);
+    if (container.querySelector<HTMLDialogElement>('dialog.confirmar-reemplazo')?.open === true) await click(W.app.descartar);
+    const enVentana = botones().filter((b) => b.title === W.catalogo.necesitaProyecto);
+    const enNativo = nativas(true).filter((i) => i.toolTip !== undefined);
+    expect(enNativo.map((i) => i.label)).toEqual(enVentana.map((b) => b.textContent));
+    expect([...enVentana.map((b) => b.disabled), ...enNativo.map((i) => i.enabled)].filter((v, i) => (i < enVentana.length ? !v : v))).toEqual([]);
+    expect(setMenuState).toHaveBeenLastCalledWith(expect.objectContaining({ catalog: false, loose: true }));
+    setLocale('en');
+  });
 });
 
 // ---------- a card never shows nor exports what was renamed or deleted under it (QA of #1010) ----------

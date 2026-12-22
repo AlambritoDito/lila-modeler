@@ -11,7 +11,7 @@
  * `isError` y los problemas que devuelve el motor) sale del catálogo: `createServer({ locale })`
  * fija el idioma por defecto del servidor y cada tool acepta `locale` para una llamada suelta.
  */
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { posix } from 'node:path';
 
 import { validateBpmnXml, type TargetingScenario, type ValidateBpmnReport, type ValidationResult } from '@lila-modeler/engine/bpmn';
@@ -21,6 +21,7 @@ import {
   compareWarnings,
   lilaCatalogWarnings,
   loadModelSource,
+  readBpmnFile,
   loadResolvedScenario,
   loadValidatedModel,
   readJsonFile,
@@ -57,6 +58,7 @@ import {
   writeExportDirectory,
   writeExportFile,
   writeProjectFolderScenario,
+  type ScenarioSources,
   type JsonPatchOp,
   type LilaProcess,
 } from '@lila-modeler/engine/project-fs';
@@ -81,11 +83,12 @@ import { z } from 'zod';
 import { registerAgentTools } from './agent-tools.js';
 import { resolveScenarioInput, type ScenarioInput } from './scenario-input.js';
 import { compareDetailSchema, detailSchema, runSummarySchema, summarizeComparison, summarizeRun, type Detail } from './result-summary.js';
+import { boundAnswers } from './answer-size.js';
 import { registerResourcesAndPrompts } from './resources.js';
 import { requestProgress, simulateInWorker, type RequestProgress } from './simulate-in-worker.js';
 
 const NAME = 'lila-mcp';
-const VERSION = '2.0.0-alpha.8';
+const VERSION = '2.0.0-alpha.9';
 
 /** Idioma por llamada: sobrescribe el del servidor solo para esa respuesta. */
 const localeSchema = z
@@ -116,11 +119,11 @@ function errorResult(message: string): CallToolResult {
 }
 
 /** Lee un archivo del que ya se validó la existencia; devuelve el error legible si no se puede. */
-function readModel(tool: string, file: string, locale: Locale): { xml: string } | { error: string } {
+function readModel(tool: string, file: string, locale: Locale): { xml: string; encodingWarning?: string } | { error: string } {
   const M = messages(locale).mcp;
   if (!existsSync(file)) return { error: toolMessage(tool, M.fileMissing(file)) };
   try {
-    return { xml: readFileSync(file, 'utf8') };
+    return readBpmnFile(file, locale);
   } catch (error) {
     return { error: toolMessage(tool, message(error)) };
   }
@@ -137,7 +140,7 @@ async function modelXml(
   xml: string | undefined,
   process: string | undefined,
   locale: Locale,
-): Promise<{ xml: string; lila?: LilaProcess | undefined } | { error: string }> {
+): Promise<{ xml: string; lila?: LilaProcess | undefined; encodingWarning?: string } | { error: string }> {
   const M = messages(locale).mcp;
   if (path !== undefined && xml !== undefined) {
     return { error: toolMessage(tool, M.bothPathAndXml()) };
@@ -150,7 +153,7 @@ async function modelXml(
   if (path !== undefined && isLilaPath(path)) {
     try {
       const source = await loadModelSource(path, { process, locale });
-      return { xml: source.xml, lila: source.lila };
+      return { xml: source.xml, lila: source.lila, ...(source.encodingWarning === undefined ? {} : { encodingWarning: source.encodingWarning }) };
     } catch (error) {
       return { error: toolMessage(tool, message(error)) };
     }
@@ -353,9 +356,10 @@ async function runSimulation(
   let ir: ParsedIr;
   let modelValidation: ValidationResult;
   let elsewhere: ValidatedModel['elsewhere'];
+  let encodingWarning: string | undefined;
   try {
     // #546: the process the scenario targets is the one simulated.
-    ({ ir, validation: modelValidation, elsewhere } =
+    ({ ir, validation: modelValidation, elsewhere, encodingWarning } =
       lila === undefined
         ? await loadValidatedModel(modelPath, locale, { scenarios: [resolved] })
         : await validatedModelOf({ path: lila.modelPath, xml: lila.process.model.xml, lila }, locale, [resolved]));
@@ -415,6 +419,8 @@ async function runSimulation(
     }
     log?.commit();
     if (Object.keys(written).length > 0) content.push({ type: 'text', text: JSON.stringify(written, null, 2) });
+    // #726: a `.bpmn` that was not plain UTF-8 says so.
+    if (encodingWarning !== undefined) content.push({ type: 'text', text: encodingWarning });
     return { content, isError: false, structuredContent: answer };
   } catch (error) {
     return fail(message(error));
@@ -494,9 +500,10 @@ async function compareScenarios(
   let ir: ParsedIr;
   let modelValidation: ValidationResult;
   let elsewhere: ValidatedModel['elsewhere'];
+  let encodingWarning: string | undefined;
   const all = resolved.map(({ scenario }) => scenario);
   try {
-    ({ ir, validation: modelValidation, elsewhere } =
+    ({ ir, validation: modelValidation, elsewhere, encodingWarning } =
       lila === undefined
         ? await loadValidatedModel(referenceModel, locale, { scenarios: all })
         : await validatedModelOf({ path: lila.modelPath, xml: lila.process.model.xml, lila }, locale, all));
@@ -544,6 +551,7 @@ async function compareScenarios(
   }
 
   const notes = compareWarnings(loaded, loaded[0]!.scenario.run.baseTimeUnit, locale);
+  if (encodingWarning !== undefined) notes.unshift(encodingWarning);
 
   if (saveTo !== undefined) {
     try {
@@ -577,8 +585,8 @@ function existingJson(file: string, locale: Locale): unknown {
 }
 
 /** `scenario` over `file`; in a project folder, with the revisions of `lila-project.json` (#997). */
-async function writeScenario(file: string, scenario: unknown, locale: Locale): Promise<{ file: string; notes: string[] }> {
-  const { written, note } = await writeProjectFolderScenario(file, scenario, locale);
+async function writeScenario(file: string, scenario: unknown, locale: Locale, sources: ScenarioSources): Promise<{ file: string; notes: string[] }> {
+  const { written, note } = await writeProjectFolderScenario(file, scenario, locale, {}, sources);
   return { file: written ? file : writeJsonAtomic(file, scenario, locale), notes: note === undefined ? [] : [note] };
 }
 
@@ -619,9 +627,19 @@ async function patchScenario(input: PatchScenarioInput, locale: Locale): Promise
   const dryRun = input.dryRun === true;
   const M = messages(locale).mcp;
   const scenarioPath = absolutePath(scenario);
+  // What the patch is worked out from: another writer may save these files before this one does (#1031).
+  const sources = new Map<string, string | undefined>();
   let base: ResolvedScenario;
   try {
-    base = loadResolvedScenario(scenarioPath, undefined, locale);
+    base = loadResolvedScenario(
+      scenarioPath,
+      (file) => {
+        const value = readJsonFile(file, locale);
+        sources.set(file, JSON.stringify(value));
+        return value;
+      },
+      locale,
+    );
   } catch (error) {
     return fail(message(error));
   }
@@ -648,7 +666,7 @@ async function patchScenario(input: PatchScenarioInput, locale: Locale): Promise
       return textResult({ scenario: outcome.scenario, file: scenarioPath, written: false, dryRun, notes: [agentToolMessages(locale).patchDryRun(scenarioPath), ...outcome.notes] });
     }
     try {
-      const { file, notes } = await writeScenario(scenarioPath, withRelativeModel(outcome.scenario, scenarioPath), locale);
+      const { file, notes } = await writeScenario(scenarioPath, withRelativeModel(outcome.scenario, scenarioPath), locale, sources);
       return textResult({ scenario: outcome.scenario, file, written: true, dryRun, notes: [...notes, ...outcome.notes] });
     } catch (error) {
       return fail(message(error));
@@ -680,7 +698,9 @@ async function patchScenario(input: PatchScenarioInput, locale: Locale): Promise
 
   const outcome = await validatePatchedScenario(resolvedCandidate, locale);
   if (!outcome.ok) return fail(outcome.error);
-  if (sameScenario(existingJson(saveToPath, locale), candidate)) {
+  const existing = existingJson(saveToPath, locale);
+  sources.set(saveToPath, existing === undefined ? undefined : JSON.stringify(existing));
+  if (sameScenario(existing, candidate)) {
     return textResult({ scenario: outcome.scenario, file: saveToPath, written: false, dryRun, notes: [M.patchSameTarget(saveToPath), ...outcome.notes] });
   }
   if (dryRun) {
@@ -688,7 +708,7 @@ async function patchScenario(input: PatchScenarioInput, locale: Locale): Promise
   }
 
   try {
-    const { file, notes } = await writeScenario(saveToPath, candidate, locale);
+    const { file, notes } = await writeScenario(saveToPath, candidate, locale, sources);
     return textResult({ scenario: outcome.scenario, file, written: true, dryRun, notes: [...notes, ...outcome.notes] });
   } catch (error) {
     return fail(message(error));
@@ -706,6 +726,7 @@ export function createServer(options: ServerOptions = {}): McpServer {
   // El idioma del servidor: lo que pidió `lila mcp --lang`/`LILA_LANG`, o inglés.
   const fallbackLocale: Locale = options.locale ?? 'en';
   const localeOf = (locale: Locale | undefined): Locale => locale ?? fallbackLocale;
+  boundAnswers(server, localeOf);
 
   server.registerTool(
     'validate_bpmn',
@@ -746,7 +767,12 @@ export function createServer(options: ServerOptions = {}): McpServer {
         const report = await validateBpmnXml(read.xml, { locale: language, scenarios: targetScenarios(read.lila) });
         // #95: the catalog warnings of a version 3 `.lila`, as `lila validate --json` adds them.
         const catalogWarnings = await lilaCatalogWarnings(read.lila, language);
-        return textResult(catalogWarnings === undefined ? report : { ...report, catalogWarnings });
+        // #726: additive, like the catalog warnings: absent for a plain UTF-8 file.
+        return textResult({
+          ...report,
+          ...(catalogWarnings === undefined ? {} : { catalogWarnings }),
+          ...(read.encodingWarning === undefined ? {} : { encodingWarning: read.encodingWarning }),
+        });
       } catch (error) {
         return errorResult(toolMessage('validate_bpmn', message(error)));
       }
@@ -803,7 +829,9 @@ export function createServer(options: ServerOptions = {}): McpServer {
 
       // `resumen` es el nombre de la clave desde LILA-053 y es contrato documentado
       // (`docs/MCP.md`): no se renombra al traducir, solo cambia el idioma de su contenido.
-      return textResult({ ir: report.ir, resumen: describeIr(report, resources, scenarioError, language) });
+      // #726: `encodingWarning` is absent for a plain UTF-8 file.
+      const warned = read.encodingWarning === undefined ? {} : { encodingWarning: read.encodingWarning };
+      return textResult({ ir: report.ir, resumen: describeIr(report, resources, scenarioError, language), ...warned });
     },
   );
 
@@ -1014,11 +1042,12 @@ export function createServer(options: ServerOptions = {}): McpServer {
       if (file === undefined) return errorResult(toolMessage('export_diagram', M.projectOrPath()));
       try {
         const exported = await exportDiagram({ file, process, overlay, run, scenario, locale: language });
-        const { svg, process: slug, file: source } = exported;
+        const { svg, process: slug, file: source, encodingWarning } = exported;
+        const warned = encodingWarning === undefined ? {} : { encodingWarning };
         // `run` only with an overlay, so the answer without one is as before.
         const used = exported.run === undefined ? {} : { run: exported.run };
-        if (saveTo === undefined) return textResult({ process: slug ?? null, ...used, svg });
-        return textResult({ process: slug ?? null, ...used, file: writeExportFile(saveTo, svg, { overwrite, source, locale: language }) });
+        if (saveTo === undefined) return textResult({ process: slug ?? null, ...used, ...warned, svg });
+        return textResult({ process: slug ?? null, ...used, ...warned, file: writeExportFile(saveTo, svg, { overwrite, source, locale: language }) });
       } catch (error) {
         return errorResult(toolMessage('export_diagram', message(error)));
       }
@@ -1092,7 +1121,7 @@ export function createServer(options: ServerOptions = {}): McpServer {
     {
       title: 'Export process document',
       description:
-        'Writes the process document of one process of a .lila, like the app\'s Export document: ' +
+        'Writes the process document of one process of a .lila or a project folder, like the app\'s Export document: ' +
         'diagram, element descriptions in flow order, the scenario and the results of a stored run. ' +
         '`run` "latest" (default) takes the run of the current model and scenario, and the document ' +
         'goes without results when there is none; an older run is refused. `format` docx or html; ' +
@@ -1100,7 +1129,7 @@ export function createServer(options: ServerOptions = {}): McpServer {
         'stored run keeps no per-case times); the Word file has neither (no rasteriser). `notes` says ' +
         'what was left out. Like `lila export doc`.',
       inputSchema: z.object({
-        project: z.string().describe('Path to the .lila, relative to the cwd of the server process.'),
+        project: z.string().describe('Path to the .lila, or to a project folder or its lila-project.json, relative to the cwd of the server process.'),
         process: processSchema,
         run: runSchema,
         scenario: scenarioSchema,
@@ -1127,7 +1156,7 @@ export function createServer(options: ServerOptions = {}): McpServer {
     {
       title: 'Export results',
       description:
-        'Writes the results of a run stored in a .lila, like `lila run --xlsx`/`--csv`: `xlsx` is ' +
+        'Writes the results of a run stored in a .lila or a project folder, like `lila run --xlsx`/`--csv`: `xlsx` is ' +
         'one workbook (Summary, Elements, Flows, Resources, Parameters, Percentiles) at `saveTo`; ' +
         '`csv` writes elements, flows, resources, process and percentiles .csv into the directory ' +
         '`saveTo`. Percentiles are the p50/p90/p95 resource wait per element in seconds, over all ' +
@@ -1137,7 +1166,7 @@ export function createServer(options: ServerOptions = {}): McpServer {
         'scenario; an older run is exported by id against the model it ran on. An error says so ' +
         'when the process has no run. Like `lila export results`.',
       inputSchema: z.object({
-        project: z.string().describe('Path to the .lila, relative to the cwd of the server process.'),
+        project: z.string().describe('Path to the .lila, or to a project folder or its lila-project.json, relative to the cwd of the server process.'),
         process: processSchema,
         run: runSchema,
         scenario: scenarioSchema,

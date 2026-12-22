@@ -16,6 +16,7 @@ import { comparablePath, validatedModelOf } from '../cli-shared.js';
 import { messages, type Locale } from '../messages/index.js';
 import { isCurrentRun, type StoredRun } from '../project/index.js';
 import type { ProjectProblem, ScenarioDocument } from '../project/index.js';
+import { scrubbedMessages } from '../project/insights-persons.js';
 import { checkScenario, type LilaTarget } from './agent-tools.js';
 import { attributeDefinitionsOf } from './attributes.js';
 import { findLilaScenario, lilaScenarioPath, lilaScenarioReader, openLilaProcess, openLilaProject, type LilaProcess } from './input.js';
@@ -128,7 +129,8 @@ export async function lilaProjectInventory(target: Omit<LilaTarget, 'process'>):
     name: project.document.name,
     formatVersion: project.formatVersion,
     processes,
-    problems: project.document.problems ?? [],
+    // No `persons` option here: a reason never quotes a person id (#1061).
+    problems: scrubbedMessages(project.document.problems ?? [], project.document, false, target.locale),
   };
 }
 

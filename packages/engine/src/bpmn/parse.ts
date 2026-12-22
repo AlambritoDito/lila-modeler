@@ -12,7 +12,8 @@ import { messages } from '../messages/index.js';
 import type { Locale } from '../messages/types.js';
 import type { ModdleElement, ModdleWarning } from 'bpmn-moddle';
 import { BpmnModdle } from './moddle.js';
-import lila from './lila.moddle.json' with { type: 'json' };
+import { LILA_MODDLE } from './moddle-extensions.js';
+import { assertPrefixesFree, namespacesKept } from './preserve.js';
 import { newId, sanitizeXmlIds } from './ids.js';
 import type { Flow, MultiInstance, Node, NodeType, ProcessIR, SourceWarning, SubprocessIR } from '../core/ir.js';
 import type { ConstructionId } from '../messages/constructions.js';
@@ -853,6 +854,9 @@ export interface ParseResult {
   types?: Record<string, string>;
 }
 
+/** The error of a file without any `bpmn:process`, e.g. one that only draws black-box pools. */
+export const NO_PROCESS = 'El archivo no contiene ningún bpmn:process.';
+
 /** `original id -> label` of every lane of `laneSets`, nested ones included. */
 function laneLabels(laneSets: readonly ModdleElement[], original: (id: string) => string, into: Record<string, string> = {}): Record<string, string> {
   for (const laneSet of laneSets) {
@@ -1195,7 +1199,7 @@ function toSourceWarning(
  */
 export async function parseBpmn(xmlIn: string, options: ParseBpmnOptions = {}): Promise<ParseResult> {
   const { xml, sanitizedToOriginal } = sanitizeXmlIds(xmlIn);
-  const moddle = BpmnModdle({ lila });
+  const moddle = BpmnModdle(LILA_MODDLE);
   const { rootElement: definitions, warnings: moddleWarnings } = await moddle.fromXML(xml);
 
   // #762: without its process or its definitions there is no model: say which id did it.
@@ -1212,7 +1216,7 @@ export async function parseBpmn(xmlIn: string, options: ParseBpmnOptions = {}): 
     processes.find(isNonEmptyProcess) ??
     processes[0];
   if (main === undefined) {
-    throw new Error('El archivo no contiene ningún bpmn:process.');
+    throw new Error(NO_PROCESS);
   }
   const elsewhere: Record<string, ForeignElement> = {};
   for (const [el, ids] of idsOf) {
@@ -1365,9 +1369,10 @@ function poolOf(definitions: ModdleElement, main: ModdleElement, sanitizedToOrig
  * que haya nada que reserializar.
  */
 export async function roundTripXml(xmlIn: string): Promise<string> {
+  assertPrefixesFree(xmlIn);
   const { xml } = sanitizeXmlIds(xmlIn);
-  const moddle = BpmnModdle({ lila });
+  const moddle = BpmnModdle(LILA_MODDLE);
   const { rootElement } = await moddle.fromXML(xml);
   const { xml: out } = await moddle.toXML(rootElement);
-  return out;
+  return namespacesKept(moddle, out, rootElement);
 }

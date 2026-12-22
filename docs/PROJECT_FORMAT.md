@@ -203,8 +203,11 @@ catalog/<type>/<id>.json       one file per catalog object
   point at it, and fixing it by hand must not cost it.
 - **`limits`**, the manifest's optional attachment limits, are written back as found; an invalid
   member (1 GiB, 1,073,741,824, is the largest) is reported in `problems`.
-- **Older builds refuse it cleanly**: 1.0.0-beta.15 up to beta.28 with `LILA-MANIFEST` («declares
-  version 3»), and the builds that only read version 1 with «no model.bpmn».
+- **Older builds refuse to open it cleanly**: 1.0.0-beta.15 up to 1.0.2 with `LILA-MANIFEST`
+  («declares version 3»; a folder with `E-MANIFEST`), and the builds that only read version 1 with
+  «no model.bpmn». Opening changes no file. Saving *over* it is not as safe: «Save As» onto a
+  version 3 `.lila` replaces it, like any file the build cannot read, and 1.0.x also saves over the
+  version 3 folder of the same project when it has one process (#1056).
 - **In a folder** (#671) version 3 is the same files, unzipped; the folder manifest has no `engine`,
   as in versions 1 and 2. The first version 3 save of a version 1 folder moves its files into
   `processes/<slug>/` in the same all-or-nothing commit version 2 uses, together with the catalog
@@ -434,3 +437,27 @@ writes, so writers in different processes (the desktop, the CLI, MCP servers) ta
 that cannot get the lock within 3 seconds refuses with `E-ARCHIVO-OCUPADO` (nothing is written). The
 holder touches the lock every 2 seconds, so a lock untouched for 10 seconds is removed as left by a
 crash; a writer only removes a lock whose token (a random id written into it) it has checked.
+
+### More than one writer of a folder
+
+Every writer of a project folder (the desktop's save, `patch_scenario`) holds
+`lila-project.json.lock` in the folder, under the same rules, from its checks until it has recorded
+what it wrote. The name does not depend on the manifest: a version 1 folder that holds only a
+`model.bpmn` uses the same lock, and so does a save of one `.bpmn` of the folder. A process folder of
+a repository is written under the lock of the repository.
+
+- **No file goes missing.** Each previous file is kept beside the new one as `*.prev-*` (a hard link,
+  or a copy where the disk has none) and the new one is renamed over it. Only a file that the save
+  removes is moved aside. The `*.prev-*` files are deleted when every file is in place.
+- **A lost lock.** A writer suspended for more than 10 seconds (a computer that sleeps) can lose its
+  lock to another one. It reads its token again before each file: if it is not there, it stops,
+  deletes its own temporary files and undoes nothing, because undoing could erase the other's save.
+  When nothing had been replaced the answer is `E-ARCHIVO-OCUPADO`, otherwise `E-GUARDADO-CORTADO`.
+- **A folder left half written**, by a lost lock or by a crash, still has its `*.prev-*` files. The
+  next time it is opened, the project's problems say that a save was cut short and name them. They
+  are never deleted for the user.
+- **Opening during a save.** What opens is one save, never the files of two. Opening waits for the
+  save to end, or for its lock to count as a crash's, and reads the folder again if a save ran while
+  it was being read. A save still running after 11 seconds is reported in the project's problems.
+- `patch_scenario` refuses, as changed on disk, when a file it worked out its result from was saved by
+  another writer before it got the lock.

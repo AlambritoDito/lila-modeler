@@ -414,16 +414,20 @@ describe('the .lila lock', () => {
     expect(readFileSync(file).equals(untouched)).toBe(true);
   }, 30_000);
 
-  test('a writer never removes a lock it does not own', async () => {
+  test('a writer never removes a lock it does not own, nor writes once it lost its own (#1031)', async () => {
     const file = writeArchive('pedido.lila', pedidoDocument());
     const lock = `${file}.lock`;
+    const before = readFileSync(file);
     // While the write runs, somebody replaces the lock (as if they had taken it as stale).
-    await writeLilaFile(file, pedidoDocument(), {
-      beforeWrite: async () => {
-        expect(readFileSync(lock, 'utf8')).toMatch(/^[0-9a-f-]{36}$/);
-        writeFileSync(lock, 'someone-else');
-      },
-    });
+    await expect(
+      writeLilaFile(file, { ...pedidoDocument(), name: 'late' }, {
+        beforeWrite: async () => {
+          expect(readFileSync(lock, 'utf8')).toMatch(/^[0-9a-f-]{36}$/);
+          writeFileSync(lock, 'someone-else');
+        },
+      }),
+    ).rejects.toMatchObject({ code: 'E-ARCHIVO-OCUPADO' });
+    expect(readFileSync(file).equals(before)).toBe(true);
     expect(readFileSync(lock, 'utf8')).toBe('someone-else');
   });
 
