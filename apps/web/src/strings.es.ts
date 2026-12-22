@@ -272,6 +272,10 @@ export const es: Strings = {
       `No se pudo abrir la copia de recuperación de la última sesión y se descartó: ${mensaje}`,
     errorEscenarioDesconocido: (ruta: string): string => `escenario desconocido: ${ruta}`,
     problemaDeArchivo: (archivo: string, mensaje: string): string => `${archivo}: ${mensaje}`,
+    avisoCodificacion: (archivo: string, tipo: 'assumed' | 'mismatch' | 'replaced', leido: string, declarado = 'UTF-8'): string =>
+      tipo === 'assumed' ? `${archivo} no es UTF-8 y no declara codificación; se leyó como ${leido}. Revisa los nombres con acentos.`
+      : tipo === 'mismatch' ? `${archivo} declara la codificación ${declarado}, que no coincide con sus bytes; se leyó como ${leido}. Revisa los nombres con acentos.`
+      : `${archivo} tiene bytes que no son ${leido} válido; se sustituyeron por U+FFFD. Revisa los nombres.`,
     avisoEntradasSinRecuperacion: (archivos: string): string =>
       `Este archivo tiene entradas que Lila no interpreta (${archivos}). Se conservan al guardar en un archivo, pero la recuperación automática de este navegador no las incluirá.`,
     faltantesTitulo: 'A esta copia le faltarán archivos',

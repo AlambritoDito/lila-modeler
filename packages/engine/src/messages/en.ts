@@ -733,6 +733,12 @@ export const en: Catalog = {
       `${file} holds several processes (${slugs}): choose one with --process <slug> (\`process\` in MCP).`,
     lilaUnknownProcess: (file, slug, slugs) => `${file} has no process "${slug}"; its processes are: ${slugs}.`,
     processOnlyForLila: () => 'a process slug only applies when the model is a .lila file.',
+    encodingAssumed: (file: string) =>
+      `warning: "${file}" is not UTF-8 and declares no encoding; it was read as Windows-1252. Check the accented names.`,
+    encodingMismatch: (file: string, declared: string, readAs: string) =>
+      `warning: "${file}" declares the encoding ${declared}, which does not match its bytes; it was read as ${readAs}. Check the accented names.`,
+    encodingReplaced: (file: string, readAs: string) =>
+      `warning: "${file}" has bytes that are not valid ${readAs}; they were replaced by U+FFFD. Check the names.`,
     lilaUnreadable: (file, detail) => `${file} cannot be opened as a .lila project: ${detail}`,
     lilaScenarioNotFound: (name, slug, file, available) =>
       `there is no file "${name}" and no scenario of that name in process "${slug}" of ${file}; ` +

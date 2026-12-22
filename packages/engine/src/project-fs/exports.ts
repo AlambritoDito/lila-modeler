@@ -39,6 +39,7 @@ import { formatVersionOf, isCurrentRun, lastSavedRun, type StoredRun } from '../
 import { parseScenario, resolveExtends, schemaIssueLines, type ResolvedScenario } from '../scenario.js';
 import { percentilesSheet, resourceNamesOf, scenarioSheets } from '../xlsx-report.js';
 import { workbook } from '../xlsx.js';
+import { readBpmnFile } from './bpmn-file.js';
 import { findLilaScenario, lilaScenarioPath, lilaScenarioReader, openLilaProcess, type LilaProcess } from './input.js';
 import { isLilaPath } from './paths.js';
 
@@ -108,7 +109,7 @@ async function diagramSvg(xml: string, options: { readonly tint?: Record<string,
  */
 export async function exportDiagram(
   source: ExportSource & RunSelection & { readonly overlay?: DiagramOverlay | undefined },
-): Promise<{ svg: string; file: string; process?: string; run?: ExportedRun }> {
+): Promise<{ svg: string; file: string; process?: string; run?: ExportedRun; encodingWarning?: string }> {
   const locale = source.locale ?? 'en';
   const C = messages(locale).cli;
   if (source.overlay !== undefined && !DIAGRAM_OVERLAYS.includes(source.overlay)) throw new Error(C.exportInvalidOverlay(String(source.overlay)));
@@ -133,7 +134,8 @@ export async function exportDiagram(
   const file = absolute(source.file);
   if (source.overlay !== undefined) throw new Error(C.exportOverlayNeedsLila(file));
   if (!existsSync(file)) throw new Error(messages(locale).mcp.fileMissing(file));
-  return { svg: await diagramSvg(readFileSync(file, 'utf8'), {}, locale), file };
+  const { xml, encodingWarning } = readBpmnFile(file, locale);
+  return { svg: await diagramSvg(xml, {}, locale), file, ...(encodingWarning === undefined ? {} : { encodingWarning }) };
 }
 
 /** From the coarsest unit to the finest: the first one in which the wait is 1 or more wins. */

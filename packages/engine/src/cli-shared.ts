@@ -29,6 +29,7 @@ import {
 } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 
+import { readBpmnFile } from './project-fs/bpmn-file.js';
 import { parseBpmn, type TargetingScenario } from './bpmn/parse.js';
 import { validateBpmnModel, type ValidatedBpmnModel } from './bpmn/validate-report.js';
 import type { ValidationResult } from './bpmn/validate.js';
@@ -133,6 +134,8 @@ export function withRunOverrides(
 
 export type ParsedIr = Awaited<ReturnType<typeof parseBpmn>>['ir'];
 
+export { readBpmnFile };
+
 /**
  * The model a command or tool was given (#466): a `.bpmn` on disk, or one process of a `.lila`.
  * `path` is what scenarios are compared against and what messages cite: the file itself for a
@@ -143,7 +146,10 @@ export interface ModelSource {
   readonly xml: string;
   /** Present when the model came from a `.lila`. */
   readonly lila?: LilaProcess | undefined;
+  /** #726: the localized warning of a `.bpmn` that was not plain UTF-8; the caller shows it. */
+  readonly encodingWarning?: string | undefined;
 }
+
 
 /**
  * Reads the model `file`: a `.bpmn` as it always was, or a `.lila` (selecting `process`, implicit
@@ -160,7 +166,7 @@ export async function loadModelSource(
   }
   if (options.process !== undefined) throw new Error(messages(locale).cli.processOnlyForLila());
   const path = absolutePath(file);
-  return { path, xml: readFileSync(path, 'utf8') };
+  return { path, ...readBpmnFile(path, locale) };
 }
 
 /** A parsed and validated model; `elsewhere` goes to `validateScenario` (#546). */
@@ -169,6 +175,8 @@ export interface ValidatedModel {
   ir: ParsedIr;
   validation: ValidationResult;
   elsewhere: ValidatedBpmnModel['elsewhere'];
+  /** #726: see `ModelSource`; set by `loadValidatedModel`. */
+  encodingWarning?: string | undefined;
 }
 
 /**
@@ -241,7 +249,11 @@ export async function loadValidatedModel(
   } = {},
 ): Promise<ValidatedModel & { lila?: LilaProcess | undefined }> {
   const source = await loadModelSource(modelFile, { process: options.process, locale });
-  return { ...(await validatedModelOf(source, locale, options.scenarios)), lila: source.lila };
+  return {
+    ...(await validatedModelOf(source, locale, options.scenarios)),
+    lila: source.lila,
+    encodingWarning: source.encodingWarning,
+  };
 }
 
 function isFile(path: string): boolean {

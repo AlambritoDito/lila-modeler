@@ -180,6 +180,7 @@ export async function putLilaProcessBpmn(request: PutLilaProcessBpmnRequest): Pr
   }
   const ir = report.ir;
   const notes: string[] = report.errors.map((problem) => T.unsimulatableNote(problemText(problem)));
+  if (source.encodingWarning !== undefined) notes.unshift(source.encodingWarning);
 
   // #630: a model without a diagram gets one; one left undrawn is kept as given, with a note (#645).
   let xml = source.xml;

@@ -144,7 +144,9 @@ async function validateCommand(
   process?: string | undefined,
 ): Promise<number> {
   const C = messages(locale).cli;
-  const { xml, lila } = await loadModelSource(file, { process, locale });
+  const { xml, lila, encodingWarning } = await loadModelSource(file, { process, locale });
+  // #726: stderr, so `--json` stays the report alone.
+  if (encodingWarning !== undefined) console.error(encodingWarning);
   // ponytail: el reporte lo arma `validateBpmnXml`, compartido con el servidor MCP (LILA-053).
   // #546: in a `.lila`, the process its scenarios target, as `run` simulates it.
   const report = await validateBpmnXml(xml, { locale, scenarios: targetScenarios(lila) });
@@ -518,6 +520,7 @@ async function runCommand(
   const C = messages(locale).cli;
   const source = await loadModelSource(modelFile, { process: options.process, locale });
   const { lila } = source;
+  if (source.encodingWarning !== undefined) console.error(source.encodingWarning);
   if (options.save === true && lila === undefined) throw new Error(C.saveRunNeedsLila());
   // The scenario comes first: the process it targets is the one simulated (#546).
   const { scenario: resolvedScenario } = resolveScenarioArgument(scenarioFile, lila, locale);
@@ -766,6 +769,7 @@ async function compareCommand(
   const C = messages(locale).cli;
   const source = await loadModelSource(modelFile, { process: options.process, locale });
   const { lila } = source;
+  if (source.encodingWarning !== undefined) console.error(source.encodingWarning);
   // The scenarios come first: the process they target is the one simulated (#546).
   const resolvedScenarios = scenarioFiles.map(
     (scenarioFile) => resolveScenarioArgument(scenarioFile, lila, locale).scenario,
@@ -983,7 +987,8 @@ async function dispatchExport(argv: readonly string[], locale: Locale): Promise<
       console.error(C.commandError('export', C.exportInvalidOverlay(overlay)));
       return 1;
     }
-    const { svg, file: from } = await exportDiagram({ ...source, run: values.run, scenario: values.scenario, overlay });
+    const { svg, file: from, encodingWarning } = await exportDiagram({ ...source, run: values.run, scenario: values.scenario, overlay });
+    if (encodingWarning !== undefined) console.error(encodingWarning);
     if (values.out === undefined) process.stdout.write(`${svg}\n`);
     else console.log(`SVG: ${writeExportFile(values.out, svg, { ...write, source: from })}`);
     return 0;

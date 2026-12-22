@@ -27,6 +27,7 @@
  * - Del propio puente (validación de argumentos IPC): `E-ARGUMENTO`, `E-NO-AUTORIZADO`,
  *   `E-RUTA-FUERA`.
  */
+import type { EncodingNote } from '@lila-modeler/engine/bpmn';
 import type { ProjectDocument, ProjectProblem } from './projectTypes.js';
 
 /** Valor fijo de `LilaBridge.platform`: distingue esta modalidad de `BrowserStore`/`RemoteStore`. */
@@ -384,7 +385,7 @@ export interface OpenPathRequest {
 /** What `importBpmn` brings back: a `.bpmn` to open where it is, or the text of a `.xml`. */
 export type ImportedBpmn =
   | { readonly dir: string; readonly file: string }
-  | { readonly xml: string; readonly name: string };
+  | { readonly xml: string; readonly name: string; readonly encoding?: EncodingNote };
 
 declare global {
   interface Window {
