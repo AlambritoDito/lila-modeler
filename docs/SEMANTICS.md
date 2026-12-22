@@ -1571,6 +1571,10 @@ version 1 or 2 project: a warning never makes validation fail.
 - `W-UNIDAD-EXTERNA` (#1005, [RM-06](SIPOC_AND_IMPACT.md) § 3): a unit whose `external` is neither
   `true` nor `false`. The unit counts as not marked, stays editable, and the value is kept. The entry
   is `{ code, object, field: "external", message }`, after the reference warnings of the same unit.
+- `W-PRODUCTO-CICLO` (#1244, [RM-08](PRODUCTS_AND_DATA.md) § 7): a product that contains itself,
+  directly or through its components. One per product of the loop; the product stays editable and the
+  list is kept. The entry is `{ code, object, field: "componentRefs", message }`, after the reference
+  warnings of the same product.
 - `W-ENLACE-POOL`: a `role.poolLinks` link (`docs/CATALOG_TYPES.md` § 7) whose process is not in
   the repository, or whose pool no scenario of that process has once `extends` is resolved, or a
   `poolLinks` value that is not a list of pairs without repeats. It comes after the object warnings,
@@ -1602,6 +1606,7 @@ W-RIESGO-FUERA-DE-ESCALA: risk/<id>: the <inherent|residual> assessment (<l>, <i
 W-RIESGO-EVALUACION-INCOMPLETA: risk/<id>: the <inherent|residual> assessment has <field> without <partner>; it is kept as it is and not placed.
 W-RIESGO-EVALUACION-INCOMPLETA: risk/<id>: the assessment has values and no scaleRef; it is kept as it is and not placed.
 W-UNIDAD-EXTERNA: unit/<id>: "external" is not true or false; it counts as not marked and is kept as it is.
+W-PRODUCTO-CICLO: product/<id>: it contains itself, directly or through its components; componentRefs is kept as it is.
 W-ENLACE-POOL: role/<id>: the resource pool link "<pool>" names process <process>, which is not in the repository; it is kept as it is.
 W-ENLACE-POOL: role/<id>: no scenario of process <process> has a resource "<pool>"; the link is kept as it is.
 W-ENLACE-POOL: role/<id>: poolLinks is not a list of { "process", "pool" } pairs without repeats; it is kept as it is.
