@@ -455,6 +455,14 @@ nombra la entrada. La basura y las carpetas no se comprueban. Una entrada cuyo n
 sus dos cabeceras marca como UTF-8 se lee como dice el directorio, y un registro de carpeta (un
 nombre que termina en `/`) que contiene bytes se ignora; `problems` nombra ambas.
 
+Para rescatar los archivos de un archivo rechazado, descomprime una copia con una herramienta que
+informe de los archivos dañados, como `unzip` de Info-ZIP (algunas se detienen en el primero, otras
+no dicen nada), quita de la carpeta la entrada que nombra el mensaje y cualquier otra que la
+herramienta marque, y abre la carpeta como proyecto en la app de escritorio. Una carpeta no guarda
+sumas de verificación, así que un archivo dañado que se quede en ella se lee como bueno. Una carpeta
+sin el `model.bpmn` de un proyecto no se abre; en un repositorio, cada carpeta dentro de `processes/`
+todavía se puede abrir por separado.
+
 Los códigos del motor son `LILA-ZIP`, `LILA-ARCHIVE-DAMAGED`, `LILA-NO-MANIFEST`, `LILA-MANIFEST`, `LILA-NO-MODEL`,
 `LILA-ENTRY-PATH` (el contenedor) y `LILA-DOCUMENT`, `LILA-PROBLEMS`, `LILA-RUN`, `LILA-RUN-INPUTS`
 (el documento). Cada interfaz los redacta a su manera: el escritorio los traduce a sus propios

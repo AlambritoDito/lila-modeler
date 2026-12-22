@@ -435,6 +435,13 @@ not read) refuses the archive, naming the entry. Litter and folder records are n
 whose name only one of its two headers marks as UTF-8 is read as the directory says, and a folder
 record (a name that ends in `/`) that holds bytes is ignored; `problems` names both.
 
+To rescue the files of a refused archive, unzip a copy with a tool that reports damaged files, such
+as Info-ZIP `unzip` (some stop at the first one, others say nothing), remove from the folder the
+entry the message names and any other the tool reports, and open the folder as a project in the
+desktop app. A folder keeps no checksum, so a damaged file left in it is read as good. A folder
+without a project's `model.bpmn` does not open; in a repository, each folder inside `processes/` can
+still be opened on its own.
+
 The engine's codes are `LILA-ZIP`, `LILA-ARCHIVE-DAMAGED`, `LILA-NO-MANIFEST`, `LILA-MANIFEST`, `LILA-NO-MODEL`,
 `LILA-ENTRY-PATH` (the container) and `LILA-DOCUMENT`, `LILA-PROBLEMS`, `LILA-RUN`,
 `LILA-RUN-INPUTS` (the document). Each front end words them itself: the desktop maps them to its

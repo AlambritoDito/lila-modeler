@@ -23,8 +23,9 @@ const u16 = (d: Uint8Array, at: number): number => d[at]! | (d[at + 1]! << 8);
 const u32 = (d: Uint8Array, at: number): number => (u16(d, at) | (u16(d, at + 2) << 16)) >>> 0;
 const u64 = (d: Uint8Array, at: number): number => u32(d, at) + u32(d, at + 4) * 4_294_967_296;
 
-function damaged(why: string): never {
-  throw new ProjectFormatError('LILA-ARCHIVE-DAMAGED', `the .lila archive is damaged: ${why}. Nothing was changed.`);
+/** `entry` names the entry whose content is the damaged part, so that a front end can say which (#951). */
+function damaged(why: string, entry?: string): never {
+  throw new ProjectFormatError('LILA-ARCHIVE-DAMAGED', `the .lila archive is damaged: ${why}. Nothing was changed.`, undefined, entry);
 }
 
 /** The flag of a header whose name is UTF-8. */
@@ -196,8 +197,13 @@ export function readZip(
     } else {
       // One byte more than declared: a longer content fills it instead of being cut to fit.
       // Never skipped, not even for 0 / 0: an empty deflate stream is 2 bytes, so 0 is a lie too.
-      content = inflateSync(d.subarray(from, to), { out: new Uint8Array(size + 1) });
-      if (content.length !== size) damaged(`${entry} does not inflate to its declared size`);
+      // A changed byte often leaves a stream that does not inflate at all: that names the entry too.
+      try {
+        content = inflateSync(d.subarray(from, to), { out: new Uint8Array(size + 1) });
+      } catch {
+        damaged(`${entry} does not inflate`, name);
+      }
+      if (content.length !== size) damaged(`${entry} does not inflate to its declared size`, name);
     }
     if (crc32(content) !== crc) onDamaged(name);
     files[name] = content;

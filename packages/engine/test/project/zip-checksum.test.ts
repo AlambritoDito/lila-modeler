@@ -82,7 +82,7 @@ describe('the CRC-32 of every entry (#951)', () => {
     const bytes = flipped(archive(level), 'notes.md');
     const file = await onDisk(bytes);
     await expect(readLilaFile(file)).rejects.toThrow(/"notes\.md" no coincide/);
-    await expect(openLilaProcess(file)).rejects.toThrow('"notes.md" does not match its checksum');
+    await expect(openLilaProcess(file)).rejects.toThrow(/"notes\.md" does not match its checksum.*unzip a copy.*"processes"/);
     await expect(openLilaProcess(file, { locale: 'es' })).rejects.toThrow('"notes.md" no coincide con su suma');
     const said: string[] = [];
     const log = console.error;
@@ -113,6 +113,52 @@ describe('the CRC-32 of every entry (#951)', () => {
     const opened = await readLilaFile(file);
     await writeLilaFile(file, opened.document, { preserved: opened.preserved });
     expect(unzipSync(await readFile(file))[ATTACHMENT]).toEqual(damaged);
+  });
+
+  test('a compressed entry that no longer inflates is refused by its name too', () => {
+    // 0xFF as the first byte of a deflate stream: a block type that does not exist.
+    const bytes = archive(6);
+    const at = Buffer.from(bytes).indexOf('notes.md') + 'notes.md'.length;
+    bytes[at] = 0xff;
+    for (const read of [decodeLilaArchive, readLilaPreserved]) {
+      const error = refusal(() => read(bytes));
+      expect([error.code, error.damagedEntry, error.message]).toEqual(['LILA-ARCHIVE-DAMAGED', 'notes.md', expect.stringContaining('"notes.md" does not inflate')]);
+    }
+  });
+
+  test.each([0, 6] as const)('level %i: every byte of a small archive flipped in turn: the same content, a refusal, or a report', (level) => {
+    const bytes = zipSync(
+      {
+        'lila-project.json': strToU8(manifest),
+        'model.bpmn': strToU8('<a/>'),
+        'as-is.scenario.json': strToU8('{"version":1,"name":"x"}'),
+        'runs/r1.result.json': strToU8(JSON.stringify(run)),
+        'notes-ñ.md': strToU8('notes notes notes'),
+        [ATTACHMENT]: PDF.slice(0, 40),
+      },
+      { level },
+    );
+    const read = (from: Uint8Array): { content: string; problems: string } => {
+      const { document, preserved } = decodeLilaArchive(from);
+      const bytesAsText = (_key: string, value: unknown): unknown => (value instanceof Uint8Array ? Buffer.from(value).toString('base64') : value);
+      // A version 1 archive with attachments reads as version 3, whose process id is new on every read.
+      const content = JSON.stringify([{ ...document, problems: undefined }, preserved], bytesAsText).replace(/process-[a-z0-9]{12}/g, 'process');
+      return { content, problems: JSON.stringify(document.problems ?? []) };
+    };
+    const good = read(bytes);
+    const silent: number[] = [];
+    for (let i = 0; i < bytes.length; i++) {
+      const copy = bytes.slice();
+      copy[i]! ^= 0xff;
+      try {
+        const got = read(copy);
+        // Changed content is fine only if a problem that was not there says so.
+        if (got.content !== good.content && got.problems === good.problems) silent.push(i);
+      } catch (error) {
+        expect((error as ProjectFormatError).code, `byte ${i}`).toMatch(/^LILA-/);
+      }
+    }
+    expect(silent).toEqual([]);
   });
 
   test('a name under attachments/ that is not content-addressed refuses like any other', () => {
