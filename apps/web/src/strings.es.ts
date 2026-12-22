@@ -2364,6 +2364,19 @@ export const es: Strings = {
     enMapas: 'En mapas',
     enNingunMapa: 'No está en ningún mapa',
   },
+  organigrama: {
+    abrir: 'Organigrama…',
+    titulo: 'Organigrama',
+    cerrar: 'Cerrar',
+    jefe: 'Jefatura',
+    desempena: (roles: string): string => `Desempeña: ${roles}`,
+    reportaA: (puestos: string): string => `Reporta a: ${puestos}`,
+    yOtros: (n: number): string => `y ${n} más`,
+    puestosSinUnidad: 'Puestos sin unidad',
+    personasSinPuesto: 'Personas sin puesto',
+    sinPuestos: 'Todavía no hay puestos: añádelos en el catálogo.',
+    vacio: 'Todavía no hay nada que mostrar.',
+  },
   /** #807: the tables as keyboard grids: why a cell cannot be edited, and what the live region says. */
   tabla: {
     identidad: 'Identidad: nunca se edita',
