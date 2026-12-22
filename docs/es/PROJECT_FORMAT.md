@@ -207,8 +207,12 @@ catalog/<tipo>/<id>.json       un archivo por objeto de catálogo
   objetos pueden apuntar a él, y arreglarlo a mano no debe costar perderlo.
 - **`limits`**, los límites opcionales de adjuntos del manifiesto, se vuelven a escribir tal como
   estaban; un miembro inválido se avisa en `problems`.
-- **Las versiones anteriores la rechazan limpiamente**: de la 1.0.0-beta.15 a la beta.28 con
-  `LILA-MANIFEST` («declara la versión 3»), y las que solo leen la versión 1 con «falta model.bpmn».
+- **Las versiones anteriores se niegan limpiamente a abrirla**: de la 1.0.0-beta.15 a la 1.0.2 con
+  `LILA-MANIFEST` («declara la versión 3»; una carpeta con `E-MANIFEST`), y las que solo leen la
+  versión 1 con «falta model.bpmn». Abrir no cambia ningún archivo. Guardar *encima* no es igual de
+  seguro: «Guardar como» sobre un `.lila` versión 3 lo sustituye, como cualquier archivo que la
+  versión no puede leer, y la 1.0.x también guarda encima de la carpeta versión 3 del mismo proyecto
+  si tiene un solo proceso (#1056).
 - **En una carpeta** (#671) la versión 3 son los mismos archivos, descomprimidos; el manifiesto de la
   carpeta no lleva `engine`, como en las versiones 1 y 2. El primer guardado versión 3 de una carpeta
   versión 1 mueve sus archivos a `processes/<slug>/` en el mismo commit de todo o nada que usa la
