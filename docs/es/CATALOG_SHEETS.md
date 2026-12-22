@@ -41,7 +41,7 @@ Las columnas de cada tipo, en el orden de la exportación ([CATALOG_TYPES.md](..
 | --- | --- |
 | `role` | `unitRef`, `unitRef.name`, `poolLinks` |
 | `unit` | `parentRef`, `parentRef.name`, `external` |
-| `system` | `ownerRef`, `ownerRef.name`, `url` |
+| `system` | `ownerRef`, `ownerRef.name`, `url`, `dependsOnRefs`, `dependsOnRefs.name` |
 | `document` | `ownerRef`, `ownerRef.name`, `url`, `attachment.name`, `attachment.size` |
 | `position` | `unitRef`, `unitRef.name`, `roleRefs`, `roleRefs.name`, `head` |
 | `person` | `positionRefs`, `positionRefs.name` |
@@ -58,9 +58,13 @@ viaja con cada copia del archivo ([CATALOG_TYPES.md](../CATALOG_TYPES.md) § 4.3
 
 ## Celdas
 
-- **Listas de ids** (`roleRefs`, `positionRefs`, `controlRefs`, `evidenceRefs`): los ids separados
+- **Listas de ids** (`roleRefs`, `positionRefs`, `controlRefs`, `evidenceRefs`, `dependsOnRefs`): los ids separados
   por `; `, o el texto JSON de la lista (una celda que empieza por `[`). Un id repetido se rechaza
   (`duplicate-reference`).
+  Un `dependsOnRefs` que no es una lista de textos ([MAP_KINDS.md](MAP_KINDS.md) § 5) se exporta como
+  su texto JSON (`"x"`, comillas incluidas, o `["a",3]`): ese mismo texto de vuelta no cambia nada y
+  cualquier otro se lee como una lista de ids. Un sistema añadido a su propia lista se rechaza
+  (`self-reference`). Una hoja sin la columna no cambia ningún `dependsOnRefs`.
 - **`head`, `key`, `external`**: `TRUE`, `true` o `1`; vacía, `FALSE`, `false` o `0` significan que no.
   Un `external` que otra herramienta guardó como algo que no es verdadero ni falso se exporta como
   su texto JSON (`"yes"`, comillas incluidas): ese mismo texto de vuelta no cambia nada, un valor de

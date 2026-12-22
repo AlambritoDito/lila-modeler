@@ -331,8 +331,8 @@ Abrir es tolerante donde el formato es flexible y estricto donde no lo es:
   `attachments/` y `processes/<slug>/process.json`— se conservan sin avisar, y pasan el repositorio
   a la versión 3. Bajo `attachments/`, un archivo al que ningún documento se refiere, uno cuyo tamaño
   no es el que declara su documento y un nombre que no es el de un adjunto se conservan y se avisan. `maps/` lo especifica [el formato de mapas](MAPS_FORMAT.md), `attachments/`
-  [adjuntos](ATTACHMENTS.md) y `records/kpi-observation/` [las mediciones de
-  KPI](KPI_MEASUREMENTS.md). Los archivos de mapas y de mediciones que esta versión sabe leer son
+  [adjuntos](ATTACHMENTS.md), `records/kpi-observation/` [las mediciones de
+  KPI](KPI_MEASUREMENTS.md) y los registros de calidad [su contrato](QUALITY_RECORDS.md). Los archivos de mapas y de mediciones que esta versión sabe leer son
   parte del documento; cualquier otro de esas carpetas, también uno que no se pudo leer, se conserva.
 - La basura del sistema operativo (`__MACOSX/`, `.DS_Store`, `Thumbs.db`) y los restos de los propios
   escritores (`*.tmp-*`, `*.prev-*`, `*.lock`) se descartan sin avisar.
