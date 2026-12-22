@@ -1191,7 +1191,7 @@ const REPORT_STYLE =
  * scale `pictureScale` says. `--h` is the height one picture has left on its page.
  */
 const PAGED_STYLE =
-  '@page{margin:25.4mm}@page wide{margin:25.4mm}nav p{font-weight:bold}' +
+  '@page{margin:25.4mm}@page wide{margin:25.4mm}nav p{font-weight:bold}h1,h2,nav a{overflow-wrap:anywhere}' +
   '@media print{nav{break-before:page}h2.pb{margin-top:0}img{margin:8px 0;max-height:var(--h,220mm)}.wide img{max-height:var(--h,133mm)}}';
 
 /** The single-page HTML, with the same text as `toDocx`. Title → `h1`, levels 1–3 → `h2`–`h4`. */

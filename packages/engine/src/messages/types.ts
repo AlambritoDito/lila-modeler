@@ -322,6 +322,29 @@ export interface CliMessages {
   docRiskMore: (count: number) => string;
   docRiskTruncated: (count: number) => string;
 
+  /* --- `buildRepositoryManual` (repository-manual.ts, #985) --- */
+  manualProcessCount: (included: number, total: number) => string;
+  manualPersonsLeftOut: () => string;
+  manualNoRasterizer: () => string;
+  manualDiagramAlt: (process: string) => string;
+  manualScale: (percent: number) => string;
+  manualNoDiagram: () => string;
+  manualNotDrawable: () => string;
+  manualRasterFailed: () => string;
+  manualTooLarge: () => string;
+  manualUnreadable: () => string;
+  manualNoDescriptions: () => string;
+  manualNotSimulated: (count: number) => string;
+  manualOtherProcesses: () => string;
+  manualNote: (process: string, note: string) => string;
+  manualRelation: () => string;
+  manualProcess: () => string;
+  manualCalls: () => string;
+  manualCalledBy: () => string;
+  manualOutside: (activity: string) => string;
+  manualUnknownProcess: (slug: string) => string;
+  manualNoProcess: () => string;
+
   /* --- `chartsSvg()` (charts.ts, #636): the app's Results charts --- */
   chartUtilization: () => string;
   chartInstances: () => string;

@@ -601,6 +601,30 @@ export const es: Catalog = {
     docRiskTruncated: (count) =>
       `Truncado: ${count === 1 ? 'no se lista 1 fila' : `no se listan ${count} filas`} más de riesgos y controles.`,
 
+    manualProcessCount: (included, total) => `Procesos incluidos: ${included} de ${total} del repositorio.`,
+    manualPersonsLeftOut: () =>
+      'Los nombres de las personas del catálogo se omiten. El texto escrito por los usuarios (nombres, descripciones, notas, atributos, etiquetas del diagrama) se imprime tal cual.',
+    manualNoRasterizer: () => 'Este manual en Word no tiene diagramas. El manual en HTML y la aplicación sí los incluyen.',
+    manualDiagramAlt: (process) => `Diagrama de ${process}`,
+    manualScale: (percent) => `El diagrama se imprime al ${percent} % de su tamaño.`,
+    manualNoDiagram: () => 'Este proceso no tiene diagrama.',
+    manualNotDrawable: () => 'No se pudo dibujar el diagrama de este proceso.',
+    manualRasterFailed: () => 'No se pudo convertir en imagen el diagrama de este proceso.',
+    manualTooLarge: () => 'Se omitió el diagrama de este proceso: las imágenes del manual pesarían demasiado.',
+    manualUnreadable: () => 'No se pudo leer este proceso.',
+    manualNoDescriptions: () => 'No se pudieron leer las descripciones ni las referencias de este proceso.',
+    manualNotSimulated: (count) =>
+      `${count === 1 ? 'No se describe 1 elemento de este modelo: Lila no lo simula.' : `No se describen ${count} elementos de este modelo: Lila no los simula.`}`,
+    manualOtherProcesses: () => 'Este modelo tiene más de un proceso: solo se describe el que se simula.',
+    manualNote: (process, note) => `${process}: ${note}`,
+    manualRelation: () => 'Relación',
+    manualProcess: () => 'Proceso',
+    manualCalls: () => 'Llama a',
+    manualCalledBy: () => 'Llamado por',
+    manualOutside: (activity) => `${activity}: ningún proceso de este repositorio`,
+    manualUnknownProcess: (slug) => `El repositorio no tiene ningún proceso «${slug}».`,
+    manualNoProcess: () => 'No se eligió ningún proceso.',
+
     chartUtilization: () => 'Utilización por recurso (%)',
     chartInstances: () => 'Instancias iniciadas por tarea',
     chartPercentiles: (unit) => `Percentiles de tiempo de ciclo y de espera (${unit})`,
