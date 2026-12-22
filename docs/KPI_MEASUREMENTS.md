@@ -606,6 +606,9 @@ these keys, exactly:
   several rows for the identity of a conflict are all refused (`duplicate-row`), equal or not, and
   nothing of that conflict is written; the only exception is a sheet that brings each of its distinct
   entries exactly once and no other row for it, which is `unchanged`.
+- Two stored elements that a sheet writes the same way (they differ only in what a cell drops, as
+  spaces around them) cannot be told apart. A row equal to a stored value of either is `unchanged` and
+  settles no conflict, also with *replace*; any other row for them is refused (`invalid`).
 - "Equal" compares each cell given with the cell the export would write for that entry, as the catalog
   import does, and comes before any other check. So **an unmodified export is a no-op**: also for
   measurements in an old unit or without one, of a KPI that is now simulated, or whose process is gone,

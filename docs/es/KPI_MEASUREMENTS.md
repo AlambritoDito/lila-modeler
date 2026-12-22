@@ -614,6 +614,10 @@ fila 1 lleva estas claves, exactamente:
   rechazan todas (`duplicate-row`), iguales o no, y no se escribe nada de ese conflicto; la única
   excepción es una hoja que trae cada una de sus entradas distintas exactamente una vez y ninguna otra
   fila para él, que es `unchanged`.
+- Dos elementos almacenados que una hoja escribe igual (solo difieren en lo que una celda descarta, como
+  los espacios de alrededor) no se pueden distinguir. Una fila igual a un valor almacenado de cualquiera
+  de ellos es `unchanged` y no resuelve ningún conflicto, tampoco con *reemplazar*; cualquier otra fila
+  para ellos se rechaza (`invalid`).
 - «Igual» compara cada celda dada con la que la exportación escribiría para esa entrada, como hace la
   importación del catálogo, y va antes de cualquier otra comprobación. Así que **una exportación sin
   modificar no cambia nada**: tampoco con mediciones en una unidad anterior o sin ella, de un KPI que

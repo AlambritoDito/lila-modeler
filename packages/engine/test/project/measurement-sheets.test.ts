@@ -356,6 +356,13 @@ describe('conflicts and duplicates (RM-05 § 8.2)', () => {
     }
   });
 
+  it('elements a sheet spells alike, one with a conflict: the unmodified export is a no-op either way (#1085)', async () => {
+    const on = (element: string, value: number): Measurement => at(D, value, { process: CHECK_IN, element, unit: 'min' });
+    for (const [alone, twice] of [[' A', 'A'], ['A', ' A']] as const) {
+      await expectNoOp(await conflicted([on(alone, 1), on(twice, 1), on(twice, 2)]), 3);
+    }
+  });
+
   it('outside a conflict: the row that equals is unchanged, one other row is judged alone, two are both refused', async () => {
     const document = await conflicted([A]);
     const plan = (rows: readonly Measurement[], replace = false): MeasurementPlan => planMeasurementImport(document, sheetOf('csv', [HEAD, ...rows.map(rowOf)]), { replace });
