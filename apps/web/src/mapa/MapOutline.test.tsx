@@ -54,6 +54,7 @@ function esperado(items: readonly MapOutlineItem[]): { nodos: Leido[]; enlaces: 
     return t.kind === 'map' ? ` — ${T.mapas.indice.mapa}` : '';
   };
   const nodo = (n: MapOutlineNode): Leido => (n.kind === 'label' ? n.text
+    : n.kind === 'object' ? n.name
     : n.kind === 'process' ? `${n.name}${marca(n)}`
       : n.children.length === 0 ? `${n.name}${n.category === undefined ? '' : ` (${n.category})`}`
         : [`${n.name}${n.category === undefined ? '' : ` (${n.category})`}`, n.children.map(nodo)]);

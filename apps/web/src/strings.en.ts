@@ -3141,6 +3141,8 @@ export const en = {
     modelado: {
       grupo: 'Group',
       proceso: 'Process box',
+      /** A box that stands for a catalog object (RM-07 § 3); it titles the panel. */
+      objeto: 'Object box',
       etiqueta: 'Label',
       enlace: 'Link',
       enlazar: 'Link to another box',

@@ -3007,6 +3007,7 @@ export const es: Strings = {
     modelado: {
       grupo: 'Grupo',
       proceso: 'Caja de proceso',
+      objeto: 'Caja de objeto',
       etiqueta: 'Etiqueta',
       enlace: 'Enlace',
       enlazar: 'Enlazar con otra caja',
