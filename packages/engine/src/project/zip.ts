@@ -93,10 +93,10 @@ function descriptor(d: Uint8Array, at: number, gap: number, packed: number): boo
 
 /**
  * Every entry of the archive by name (the last of a repeated name wins), as fflate's `unzipSync`.
- * `damaged` is told of each entry whose content does not match its CRC-32 (#951): the content is
+ * `onDamaged` is told of each entry whose content does not match its CRC-32 (#951): the content is
  * returned as it is, and the caller decides whether to refuse or report it.
  */
-export function readZip(d: Uint8Array, damaged: (name: string) => void = () => {}): Record<string, Uint8Array> {
+export function readZip(d: Uint8Array, onDamaged: (name: string) => void = () => {}): Record<string, Uint8Array> {
   const { records, start } = centralDirectory(d);
   // Where the record after each local header starts: the next local header, or the directory.
   const offsets = [...records.map((r) => r.local), start].sort((a, b) => a - b);
@@ -125,7 +125,7 @@ export function readZip(d: Uint8Array, damaged: (name: string) => void = () => {
     } else {
       throw new Error(`unknown compression type ${method}`);
     }
-    if (crc32(content) !== crc) damaged(name);
+    if (crc32(content) !== crc) onDamaged(name);
     files[name] = content;
   }
   return files;

@@ -39,13 +39,16 @@ function patched(bytes: Uint8Array, name: string, fields: Record<number, number>
 
 function refused(bytes: Uint8Array): void {
   for (const read of [decodeLilaArchive, readLilaPreserved]) {
-    let code: string | undefined;
+    let refusal: ProjectFormatError | undefined;
     try {
       read(bytes);
     } catch (error) {
-      code = (error as ProjectFormatError).code;
+      refusal = error as ProjectFormatError;
     }
-    expect(code, read.name).toBe('LILA-ARCHIVE-DAMAGED');
+    expect(refusal?.code, read.name).toBe('LILA-ARCHIVE-DAMAGED');
+    // The records are at fault, not the content: refused by the reader, not reported as a bad checksum.
+    expect(refusal?.message, read.name).toMatch(/^the \.lila archive is damaged: /);
+    expect(refusal?.message, read.name).not.toContain('checksum');
   }
 }
 
