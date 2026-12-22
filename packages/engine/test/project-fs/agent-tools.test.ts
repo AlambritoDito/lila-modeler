@@ -1152,15 +1152,14 @@ describe('lila catalog: positions, persons and pool links (#786)', () => {
     expect(sha(file)).toBe(before);
   });
 
-  test('the sheets name what they do not cover yet', async () => {
+  test('positions and persons have their sheets (#880)', async () => {
     const file = org();
     const before = sha(file);
     const exported = await run('catalog', 'export', file, '--out', join(scratch, 'x.xlsx'), '--type', 'position');
-    expect(exported.text).toBe('lila catalog export: "position" has no catalog sheet yet; the sheets cover: role, unit, system, document.'.replace('lila catalog export', 'lila catalog'));
+    expect(exported.code, exported.text).toBe(0);
     writeFileSync(join(scratch, 'p.csv'), 'id,name\r\n');
-    expect((await run('catalog', 'import', file, join(scratch, 'p.csv'), '--type', 'person')).text).toContain('"person" has no catalog sheet yet');
-    expect(() => catalogTable(hotelOrgRepository(), 'position')).toThrow('"position" has no catalog sheet yet.');
-    expect((await run('catalog', 'export', file, '--out', join(scratch, 'all.xlsx'))).text).toContain('types without a sheet: 10; excluded files: 0');
+    expect((await run('catalog', 'import', file, join(scratch, 'p.csv'), '--type', 'person')).code).toBe(0);
+    expect((await run('catalog', 'export', file, '--out', join(scratch, 'all.xlsx'))).text).toContain('unknown types: 0; excluded files: 0');
     expect(sha(file)).toBe(before);
   });
 });

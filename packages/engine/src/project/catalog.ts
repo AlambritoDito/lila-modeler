@@ -88,12 +88,12 @@ const level: FieldRule = {
   detail: 'must be an integer of at least 1.',
 };
 /** A calendar date as `YYYY-MM-DD`: `2026-02-30` is not one. */
-function isDate(value: unknown): boolean {
+export function isDate(value: unknown): boolean {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const time = Date.parse(`${value}T00:00:00Z`);
   return !Number.isNaN(time) && new Date(time).toISOString().startsWith(value);
 }
-const isLevels = (value: unknown): value is string[] =>
+export const isLevels = (value: unknown): value is string[] =>
   Array.isArray(value) && value.length >= 2 && value.length <= 10 && value.every((label) => typeof label === 'string' && label.trim() !== '');
 const levels: FieldRule = { holds: isLevels, detail: 'must be a list of 2 to 10 labels, none empty.', required: true };
 
