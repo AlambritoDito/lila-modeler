@@ -19,7 +19,7 @@
  * cannot be an id gets a generated id and those references are rewritten in every process. Each of
  * these is the last catalog change, so «Undo last catalog change» takes it back whole.
  */
-import { catalogKey, isEditableCatalogObject, isUnknownParty, measurementsInOtherUnit, OBJECT_CARD_TYPES, processesOf, roleHolders, type CatalogAttribute, type CatalogFields, type CatalogObject, type CatalogUse, type KnownCatalogType, type ProcessUse, type ProjectDocument } from '@lila-modeler/engine/project';
+import { catalogKey, isEditableCatalogObject, isUnknownParty, measurementsInOtherUnit, OBJECT_CARD_TYPES, processesOf, roleHolders, type CatalogAttribute, type CatalogFields, type CatalogObject, type CatalogUse, type KnownCatalogType, type MapUse, type ProcessUse, type ProjectDocument } from '@lila-modeler/engine/project';
 import { Fragment, useEffect, useId, useRef, useState } from 'react';
 import { CampoTexto } from './CampoTexto';
 import { KpiFields } from './KpiFields';
@@ -97,7 +97,7 @@ export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documen
   const [atributoNombre, setAtributoNombre] = useState('');
   const [atributoValor, setAtributoValor] = useState('');
   /** #675: the delete that was refused: the object (`<type>/<id>`) and the uses the engine found. */
-  const [enUso, setEnUso] = useState<{ readonly clave: string; readonly usos: readonly CatalogUse[] } | null>(null);
+  const [enUso, setEnUso] = useState<{ readonly clave: string; readonly usos: readonly (CatalogUse | MapUse)[] } | null>(null);
   /** #967: the KPI (`<type>/<id>`) whose delete needs a yes for its measurements, or cannot be. */
   const [medido, setMedido] = useState<{ readonly clave: string; readonly cuantas: number } | { readonly clave: string; readonly archivo: string } | null>(null);
   const medidoGrupo = useRef<HTMLDivElement>(null);
@@ -497,8 +497,10 @@ export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documen
             {objeto.type === 'risk-scale' && <p className="catalogo-aviso">{P.escala.quitarBorraEvaluaciones}</p>}
             {mediciones > 0 && <p className="catalogo-aviso">{S.kpi.seBorranConElla(mediciones)}</p>}
             <ul className="catalogo-usos" aria-label={P.enUsoLista}>
-              {enUso.usos.map((uso, i) => (
-                <li key={i}><button type="button" className="catalogo-uso" title={P.irAUso(textoUso(uso))} onClick={() => irA(uso)}>{textoUso(uso)}</button></li>
+              {enUso.usos.map((uso, i) => ('map' in uso
+                // Not a button: going to a node of a map, and naming both, is #1164.
+                ? <li key={i}>{P.usoMapa(uso.map, uso.node)}</li>
+                : <li key={i}><button type="button" className="catalogo-uso" title={P.irAUso(textoUso(uso))} onClick={() => irA(uso)}>{textoUso(uso)}</button></li>
               ))}
             </ul>
             <label className="campo">

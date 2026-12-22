@@ -2511,6 +2511,7 @@ export const en = {
       /** One use in a process: the process, the BPMN element and how it refers to the object. */
       usoProceso: (proceso: string, elemento: string, relacion: string): string => `${proceso} · ${elemento} · ${relacion}`,
       usoObjeto: (objeto: string, campo: string): string => `${objeto} · ${campo}`,
+      usoMapa: (mapa: string, nodo: string): string => `map ${mapa}/${nodo}`,
       irAUso: (texto: string): string => `Go to ${texto}`,
       relaciones: {
         'responsibility:R': 'Responsible (R)', 'responsibility:A': 'Accountable (A)', 'responsibility:C': 'Consulted (C)', 'responsibility:I': 'Informed (I)',

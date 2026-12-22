@@ -2424,6 +2424,7 @@ export const es: Strings = {
       elProceso: 'el proceso',
       usoProceso: (proceso: string, elemento: string, relacion: string): string => `${proceso} · ${elemento} · ${relacion}`,
       usoObjeto: (objeto: string, campo: string): string => `${objeto} · ${campo}`,
+      usoMapa: (mapa: string, nodo: string): string => `mapa ${mapa}/${nodo}`,
       irAUso: (texto: string): string => `Ir a ${texto}`,
       relaciones: {
         'responsibility:R': 'Responsable (R)', 'responsibility:A': 'Aprobador (A)', 'responsibility:C': 'Consultado (C)', 'responsibility:I': 'Informado (I)',

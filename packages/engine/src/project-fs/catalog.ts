@@ -20,6 +20,9 @@ import {
   CATALOG_TYPES,
   isKnownCatalogType,
   CatalogError,
+  MapError,
+  mapIndex,
+  type MapUse,
   catalogKey,
   createCatalogObject,
   deleteCatalogObject,
@@ -47,9 +50,11 @@ export interface LilaCatalogTarget {
 }
 
 /** At most 20 uses in a message, then how many more. */
-function useList(uses: readonly CatalogUse[], locale: Locale): string {
+function useList(uses: readonly (CatalogUse | MapUse)[], locale: Locale): string {
   const T = agentToolMessages(locale);
-  const text = uses.map((use) => ('object' in use ? T.catalogUseInObject(use.object, use.field) : T.catalogUseInProcess(use.slug, use.element, use.relation)));
+  const text = uses.map((use) =>
+    'object' in use ? T.catalogUseInObject(use.object, use.field) : 'map' in use ? T.catalogUseInMap(use.map, use.node) : T.catalogUseInProcess(use.slug, use.element, use.relation),
+  );
   return text.length > 20 ? `${text.slice(0, 20).join('; ')} (+${text.length - 20})` : text.join('; ');
 }
 
@@ -62,6 +67,10 @@ export function localized(error: unknown, file: string, locale: Locale): unknown
   const T = agentToolMessages(locale);
   if (error instanceof AnnotationContentLossError) return new Error(T.contentLoss(error.detail));
   if (error instanceof PrefixInUseError) return new PrefixInUseError(error.use, locale);
+  // A delete whose placeholders would take a map past its bounds (RM-07 § 10.3).
+  if (error instanceof MapError && error.code === 'LILA-MAP-INVALID') {
+    return new MapError(error.code, T.catalogRewrittenMapTooLarge(error.details.map!), error.details);
+  }
   if (!(error instanceof CatalogError)) return error;
   const p = error.problem;
   let message: string;
@@ -179,31 +188,45 @@ export interface LilaObjectUsages {
   /** `false`: no object of the catalog has this id (and type); `uses` are unresolved references to it. */
   readonly resolved: boolean;
   readonly uses: readonly CatalogUse[];
+  /** The map nodes that show the object, or with `resolved: false` the broken ones naming the id (RM-07 § 14); only when there are any. */
+  readonly mapUses?: readonly MapUse[];
 }
+
+/** The whole usage index of a `.lila`, plus the map nodes that show each object, by `<type>/<id>`, when any does. */
+export type LilaUsageIndex = UsageIndex & { readonly file: string; readonly mapUses?: Readonly<Record<string, readonly MapUse[]>> };
 
 /**
  * "Where used" (RM-01 § 4) over `file`. Without `id`: the whole usage index. With `id`: the uses
  * of that object, or, when no object has that id, every unresolved reference to it — what an agent
- * checks before `adopt_reference`.
+ * checks before `adopt_reference`. Map nodes that show an object are apart, in `mapUses` (RM-07 § 10.1).
  */
 export async function lilaUsages(
   target: LilaCatalogTarget & { readonly id?: string | undefined; readonly type?: string | undefined },
-): Promise<(UsageIndex & { readonly file: string }) | LilaObjectUsages> {
+): Promise<LilaUsageIndex | LilaObjectUsages> {
   const locale = target.locale ?? 'en';
   const project = await openLilaProject(target.file, { locale });
   return guarded(project.file, locale, async () => {
     const index = await usageIndex(project.document);
-    if (target.id === undefined) return { file: project.file, ...index };
+    const maps = mapIndex(project.document);
+    if (target.id === undefined) {
+      const shown = (project.document.catalog ?? []).flatMap((object): [string, readonly MapUse[]][] => {
+        const nodes = maps.objects.get(catalogKey(object));
+        return nodes === undefined ? [] : [[catalogKey(object), nodes]];
+      });
+      return { file: project.file, ...index, ...(shown.length > 0 ? { mapUses: Object.fromEntries(shown) } : {}) };
+    }
     const { id, type } = target;
     const objects = (project.document.catalog ?? []).filter((o) => o.id === id && (type === undefined || o.type === type));
     if (objects.length > 0) {
       const object = getCatalogObject(project.document, { id, type });
-      return { file: project.file, type: object.type, id, resolved: true, uses: index.uses[catalogKey(object)] ?? [] };
+      const shown = maps.objects.get(catalogKey(object));
+      return { file: project.file, type: object.type, id, resolved: true, uses: index.uses[catalogKey(object)] ?? [], ...(shown === undefined ? {} : { mapUses: shown }) };
     }
     const uses = index.unresolved
       .filter((u) => u.id === id && (type === undefined || u.type === type))
       .map(({ type: _type, id: _id, ...use }: UnresolvedReference): CatalogUse => use);
-    return { file: project.file, ...(type === undefined ? {} : { type }), id, resolved: false, uses };
+    const broken = maps.unresolved.flatMap((u) => ('object' in u && u.object.id === id && (type === undefined || u.object.type === type) ? [{ map: u.map, node: u.node }] : []));
+    return { file: project.file, ...(type === undefined ? {} : { type }), id, resolved: false, uses, ...(broken.length > 0 ? { mapUses: broken } : {}) };
   });
 }
 
@@ -301,12 +324,15 @@ export async function deleteLilaCatalogObject(
     /** A `kpi` with measurements: delete them with it (RM-05 § 10.4). */
     readonly deleteMeasurements?: boolean | undefined;
     readonly dryRun?: boolean | undefined;
+    /** Told, when maps are rewritten, how many nodes of each; the answer only lists the maps. */
+    readonly onMapNodes?: ((nodes: ReadonlyMap<string, number>) => void) | undefined;
   },
 ): Promise<LilaCatalogWrite> {
-  const { file: _file, locale: _locale, dryRun: _dryRun, ...options } = request;
+  const { file: _file, locale: _locale, dryRun: _dryRun, onMapNodes, ...options } = request;
   let measured = 0;
   const result = await writeOperation(request, async (document) => {
     const done = await deleteCatalogObject(document, options);
+    if (done.mapNodes !== undefined) onMapNodes?.(done.mapNodes);
     if (options.deleteMeasurements === true && done.object.type === 'kpi') {
       measured = document.measurements?.find((f) => f.id === done.object.id)?.measurements.length ?? 0;
     }
