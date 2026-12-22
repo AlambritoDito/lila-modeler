@@ -15,10 +15,11 @@ export const scenarioFile = (slug: string, name: string): string => `processes/$
 export const mapFile = (n: number): string => `maps/${n}.json`;
 export const role = (id: string | number): string => `catalog/role/${id}.json`;
 type Kind = 'd' | 's' | 'm' | 'c' | 'manifest';
-const memo = <T>(make: (key: string) => T): ((key: string) => T) => {
+// A declaration, not an arrow: `strings.test.ts` reads every source as TSX, where `<T>(…) =>` is a tag.
+function memo<T>(make: (key: string) => T): (key: string) => T {
   const made = new Map<string, T>();
   return (key) => { let v = made.get(key); if (v === undefined) made.set(key, (v = make(key))); return v; };
-};
+}
 /** By the first letter of the path: it is asked very often. */
 const kind = (f: string): Kind => (f[0] === 'p' ? (f.endsWith('.bpmn') ? 'd' : 's') : f[0] === 'm' ? 'm' : f[0] === 'c' ? 'c' : 'manifest');
 const isCanvas = (f: string): boolean => kind(f) === 'd' || kind(f) === 'm';
