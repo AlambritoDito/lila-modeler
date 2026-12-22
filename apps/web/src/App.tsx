@@ -606,6 +606,9 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
   /** Whether an align entry would move anything: only in Model, the one mode that edits the layout. */
   const puedeAlinear = (id: AtajoAlinear): boolean => modo === 'modelar' && alineable[id.startsWith('distribuir') ? 'distribuir' : 'alinear'];
   useEffect(() => { if (modelador !== null) finishStartup(); }, [modelador]);
+  // #1030. `selection.changed` too: `abrir` fires it on the new diagram, which has nothing to undo.
+  const [datosPerdidos, setDatosPerdidos] = useState(false);
+  useEffect(() => modelador?.suscribir(['commandStack.changed', 'selection.changed'], () => setDatosPerdidos(modelador.datosPerdidos?.() ?? false)), [modelador]);
   // Lote M, C2: a click on a lane's name in the Resources step picks it (carrilClic.ts), and the
   // panel lists the lanes in their visual order with their names.
   useEffect(() => (modelador === null ? undefined : aplicarCarriles(modelador)), [modelador]);
@@ -3563,7 +3566,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
    * the whole session (QA of #429).
    */
   const hayAlerta = ioError !== null || perdidasAlExportar.length > 0 || estado.error !== null || avisoTema !== null
-    || errorSimOculto !== null || cambioExterno;
+    || errorSimOculto !== null || cambioExterno || datosPerdidos;
   const visible: Record<Region, boolean> = {
     izquierda: hayIzquierda && visibles.izquierda,
     derecha: derechaVisible,
@@ -4868,6 +4871,12 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
           <span className="aviso">{S.app.diagramaSuelto}</span>
         )}
         {avisoLlamada !== null && <span role="status" className="aviso">{avisoLlamada}</span>}
+        {datosPerdidos && (
+          <span role="alert" className="aviso">
+            {S.app.datosDelPoolPerdidos}{' '}
+            <button type="button" className="enlace" onClick={() => { modelador?.descartarDatosPerdidos?.(); setDatosPerdidos(false); modelador?.enfocar?.(); }}>{S.app.cerrarAvisoPool}</button>
+          </span>
+        )}
         {cambioExterno && (
           <span role="alert" className="aviso cambio-externo">
             {S.app.cambioExterno}{' '}
