@@ -397,6 +397,7 @@ export interface CliMessages {
   exportRunAmbiguous: (file: string, slug: string, scenarios: string) => string;
   exportRunStale: (id: string, slug: string, file: string) => string;
   exportNoDiagram: () => string;
+  reservedModelId: (element: string) => string;
   exportDiagramNone: () => string;
   exportDiagramUnreadable: (detail: string) => string;
   exportDocxNoDiagram: () => string;
@@ -436,6 +437,7 @@ export interface CliMessages {
   outlineInvalid: (detail: string) => string;
   outlineDuplicateId: (id: string) => string;
   outlineBadId: (id: string) => string;
+  outlineProtoId: (id: string) => string;
   outlineReservedId: (id: string) => string;
   outlineDuplicateLane: (lane: string) => string;
   outlineUnknownLane: (step: string, lane: string) => string;

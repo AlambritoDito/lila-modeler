@@ -756,6 +756,7 @@ function toGraph(input: unknown, C: CliMessages): Graph {
   const claim = (id: string, path: string): void => {
     if (id === '') return;
     if (!isNCName(id)) issues.push({ path, message: C.outlineBadId(id) });
+    if (id === '__proto__') issues.push({ path, message: C.outlineProtoId(id) }); // #762
     if (taken.has(id)) issues.push({ path, message: C.outlineDuplicateId(id) });
     taken.add(id);
   };

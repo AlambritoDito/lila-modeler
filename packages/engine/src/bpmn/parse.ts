@@ -8,6 +8,8 @@
  * Reglas: el `id` BPMN es la única clave (nunca el nombre), el perfil soportado es el de
  * `docs/SEMANTICS.md` sección 2 y el aplanado de subprocesos y call activities es su sección 4.
  */
+import { messages } from '../messages/index.js';
+import type { Locale } from '../messages/types.js';
 import type { ModdleElement, ModdleWarning } from 'bpmn-moddle';
 import { BpmnModdle } from './moddle.js';
 import lila from './lila.moddle.json' with { type: 'json' };
@@ -772,7 +774,7 @@ function subprocessPassages(c: Collector): Record<string, SubprocessIR> | undefi
     dropped = true;
   }
   if (!dropped) return before;
-  const remaining = onSubprocess.some((id) => c.nodes[id] !== undefined);
+  const remaining = onSubprocess.some((id) => Object.hasOwn(c.nodes, id));
   return remaining ? passages() : undefined;
 }
 
@@ -789,6 +791,8 @@ export interface ParseBpmnOptions {
    * A single `.bpmn` run with an explicit scenario passes just that scenario.
    */
   scenarios?: Iterable<TargetingScenario> | undefined;
+  /** The language of the errors this function throws by name (#762). */
+  locale?: Locale | undefined;
 }
 
 /** An element of a process that is not the simulated one: where it is (#546). */
@@ -1194,6 +1198,12 @@ export async function parseBpmn(xmlIn: string, options: ParseBpmnOptions = {}): 
   const moddle = BpmnModdle({ lila });
   const { rootElement: definitions, warnings: moddleWarnings } = await moddle.fromXML(xml);
 
+  // #762: without its process or its definitions there is no model: say which id did it.
+  const reserved = moddleWarnings
+    .map((w) => /unparsable content <((?:[\w.-]+:)?(?:process|definitions))>[\s\S]*reserved ID <__proto__>/.exec(w.message)?.[1])
+    .find((tag) => tag !== undefined);
+  if (reserved !== undefined) throw new Error(messages(options.locale).cli.reservedModelId(reserved));
+
   const processes = (definitions.rootElements ?? []).filter((el) => el.$type === 'bpmn:Process');
   const idsOf = new Map(processes.map((el) => [el, elementIdsOf(el)]));
   const main =
@@ -1278,7 +1288,7 @@ export async function parseBpmn(xmlIn: string, options: ParseBpmnOptions = {}): 
   for (const [id, { host, interrupting }] of c.boundaryHosts) {
     const hostId = c.idOf.get(host);
     // ADR-033 § 6: a flattened sub-process is no node, but it is still a host.
-    if (hostId === undefined || (c.nodes[hostId] === undefined && !c.boxIds.has(hostId))) continue;
+    if (hostId === undefined || (!Object.hasOwn(c.nodes, hostId) && !c.boxIds.has(hostId))) continue;
     c.nodes[id]!.attachedTo = hostId;
     // R-BND-10: solo el borde no interruptor lo lleva; ausente es interruptor, como en BPMN.
     if (!interrupting) c.nodes[id]!.interrupting = false;
@@ -1288,8 +1298,8 @@ export async function parseBpmn(xmlIn: string, options: ParseBpmnOptions = {}): 
   // `incoming`/`outgoing` se derivan al final, con los flujos ya recableados, en orden de
   // aparición en el documento.
   for (const [id, flow] of Object.entries(c.flows)) {
-    c.nodes[flow.from]?.outgoing.push(id);
-    c.nodes[flow.to]?.incoming.push(id);
+    if (Object.hasOwn(c.nodes, flow.from)) c.nodes[flow.from]!.outgoing.push(id);
+    if (Object.hasOwn(c.nodes, flow.to)) c.nodes[flow.to]!.incoming.push(id);
   }
 
   const originalIds: Record<string, string> = {};

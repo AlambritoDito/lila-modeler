@@ -29,13 +29,13 @@ import { assertReadableSize, readLila, readProject } from './project';
 import { finishStartup } from './startup';
 import { storageKey } from './channel';
 import { urlReporteActual } from './reportarProblema';
-import { PREFERENCIAS, setLocale, useStrings, type Preferencia } from './i18n';
+import { PREFERENCIAS, setLocale, getLocale, useStrings, type Preferencia } from './i18n';
 import type { ProjectDocument } from './store/ProjectStore';
 import 'bpmn-js/dist/assets/diagram-js.css';
 import 'bpmn-js/dist/assets/bpmn-js.css';
 import './theme/tokens.css';
 import './app.css';
-import { exigirIdsDibujables } from './modelerXml';
+import { exigirIdsDibujables, idsNoDibujados } from './modelerXml';
 
 /**
  * `?visor` always; otherwise on a phone — the screen's short side under 600 CSS px, whatever the
@@ -155,9 +155,11 @@ export function Visor({ inicial }: { inicial: ProjectDocument | null }): React.J
     if (visor === null) return undefined;
     let vivo = true;
     setIr(null); setElegido(null); setError(null);
-    void Promise.all([Promise.resolve(p.model.xml).then((xml) => { exigirIdsDibujables(xml); return visor.importXML(xml); }), parseBpmn(p.model.xml, { scenarios: Object.values(p.scenarios) })])
+    void Promise.all([exigirIdsDibujables(p.model.xml).then(() => visor.importXML(p.model.xml)), parseBpmn(p.model.xml, { scenarios: Object.values(p.scenarios), locale: getLocale() })])
       .then(([, parsed]) => { if (!vivo) return; // `'auto'` centres it; diagram-js accepts it, its typings only list a point.
-        visor.get<Canvas>('canvas').zoom('fit-viewport', 'auto' as unknown as Point); setIr(parsed.ir); })
+        visor.get<Canvas>('canvas').zoom('fit-viewport', 'auto' as unknown as Point); setIr(parsed.ir);
+        const faltan = idsNoDibujados(visor);
+        if (faltan.length > 0) setError(S.lienzo.noDibujados(faltan.join(', '))); })
       .catch((e: unknown) => { if (vivo) setError(e instanceof Error ? e.message : String(e)); });
     return () => { vivo = false; };
   }, [visor, p]);

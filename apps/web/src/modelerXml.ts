@@ -1,4 +1,4 @@
-import { marcarExportador, sanitizeXmlIds } from '@lila-modeler/engine/bpmn';
+import { marcarExportador, sanitizeXmlIds, undrawableIds, isDrawnKind, type El } from '@lila-modeler/engine/bpmn';
 import { strings } from './i18n';
 
 const XML_ATTR = /(\s[A-Za-z_][A-Za-z0-9_.:-]*\s*=\s*)(?:"([^"]*)"|'([^']*)')/g;
@@ -20,6 +20,8 @@ const REFERENCIAS_POR_ID = new Set(['messageRef', 'dataStoreRef', 'categoryValue
 export interface ImportableBpmn {
   importXML(xml: string): Promise<{ warnings: readonly unknown[] }>;
   destroy(): void;
+  getDefinitions?(): unknown;
+  get?(name: string): unknown;
 }
 
 export interface ImportacionPreparada<T> {
@@ -48,17 +50,32 @@ function warningMessage(warning: unknown): string {
   return String(warning);
 }
 
+/** Refuses by name what bpmn-js cannot draw (#762, `undrawableIds`); the engine and the CLI read it. */
+export async function exigirIdsDibujables(xml: string): Promise<void> {
+  const ids = await undrawableIds(xml);
+  if (ids.length > 0) throw new Error(strings().lienzo.errorIdsReservados(ids.join(', ')));
+}
+
+interface DiagramaDi {
+  plane?: { bpmnElement?: { id?: string }; planeElement?: { bpmnElement?: El & { id?: string } }[] };
+}
+
 /**
- * bpmn-js keys its importer and its element registry by id on plain objects, so an element named
- * like an `Object.prototype` member is dropped or throws a raw `TypeError` (#762). The canvas
- * refuses those by name; the engine and the CLI read them. `lila:` definitions and the DI are not
- * drawn under their own id, so they stay.
+ * The second net (#762): ids the first diagram (and its sub-process planes) places that the canvas
+ * did not draw. Without it, saving could drop them with nobody asked.
  */
-export function exigirIdsDibujables(xml: string): void {
-  const ids = [...xml.matchAll(/<(?!lila:|bpmndi:|di:|dc:)[A-Za-z_][\w.:-]*\s(?:[^<>]*?\s)?id\s*=\s*(["'])([A-Za-z_]+)\1/g)]
-    .map((match) => match[2]!)
-    .filter((id) => Object.getOwnPropertyNames(Object.prototype).includes(id));
-  if (ids.length > 0) throw new Error(strings().lienzo.errorIdsReservados([...new Set(ids)].join(', ')));
+export function idsNoDibujados(candidato: ImportableBpmn): string[] {
+  const definiciones = candidato.getDefinitions?.() as { diagrams?: DiagramaDi[] } | undefined;
+  const registro = candidato.get?.('elementRegistry') as { getAll(): { id: string }[] } | undefined;
+  if (definiciones === undefined || registro === undefined) return [];
+  // `getAll`, not `get(id)`: the registry is a plain object too.
+  const dibujados = new Set(registro.getAll().map((e) => e.id));
+  return (definiciones.diagrams ?? [])
+    .filter((d, i) => i === 0 || dibujados.has(d.plane?.bpmnElement?.id ?? ''))
+    .flatMap((d) => d.plane?.planeElement ?? [])
+    .map((di) => di.bpmnElement)
+    .filter((el) => isDrawnKind(el) && !dibujados.has(el!.id!))
+    .map((el) => el!.id!);
 }
 
 /** Avisos que implican pérdida semántica al volver a serializar el árbol importado. */
@@ -68,7 +85,8 @@ export function advertenciasDePerdida(warnings: readonly unknown[]): string[] {
     const property = 'property' in record ? String(record.property) : undefined;
     const message = warningMessage(warning).replace(/\s+/g, ' ').trim();
     const discarded = /unparsable content .*nested error: (?:illegal|duplicate|reserved) ID </i.test(message);
-    const diagramOnly = /<(?:bpmndi|di|dc|dd):/i.test(message);
+    // A `__proto__` shape or edge is lost for good (#762): the reader cannot keep that id.
+    const diagramOnly = /<(?:bpmndi|di|dc|dd):/i.test(message) && !/reserved ID </.test(message);
     if ((!diagramOnly && discarded) || (property !== undefined && TOPOLOGY_PROPERTIES.has(property))) {
       return [message];
     }
@@ -109,13 +127,16 @@ export async function prepararImportacionTransaccional<T extends ImportableBpmn>
   const preparado = sanitizeXmlIds(xml);
   const candidato = crearCandidato();
   try {
-    exigirIdsDibujables(preparado.xml);
+    await exigirIdsDibujables(preparado.xml);
     const { warnings } = await candidato.importXML(preparado.xml);
     return {
       candidato,
       originalIds: preparado.sanitizedToOriginal,
       avisos: warnings,
-      perdidas: advertenciasDePerdida(warnings),
+      perdidas: [
+        ...advertenciasDePerdida(warnings),
+        ...idsNoDibujados(candidato).map((id) => strings().lienzo.noDibujados(preparado.sanitizedToOriginal.get(id) ?? id)),
+      ],
       refsRotas: referenciasRotas(xml),
     };
   } catch (error: unknown) {

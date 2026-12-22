@@ -672,6 +672,7 @@ export const en: Catalog = {
       `run "${id}" of process "${slug}" of ${file} is of an older model or scenario: the document would ` +
       'mix today\'s model with old results. Export its results instead, or simulate again.',
     exportNoDiagram: () => 'The model has no diagram (BPMN DI): the document goes without one.',
+    reservedModelId: (element) => `The ${element} has the id "__proto__", which is reserved: rename it in the tool that wrote the file.`,
     exportDiagramNone: () =>
       'the model has no diagram (BPMN DI) to draw. Lay it out with edit_process (layout: true, lila process edit), or draw it in a BPMN editor; put_process_bpmn and create_project lay out a model they receive without one.',
     exportDiagramUnreadable: (detail) =>
@@ -715,6 +716,7 @@ export const en: Catalog = {
     outlineInvalid: (detail) => `the outline is invalid:\n${detail}`,
     outlineDuplicateId: (id) => `id "${id}" is used more than once (steps, starts and boundary events share one set of ids).`,
     outlineBadId: (id) => `id "${id}" is not a valid BPMN id (letters, digits, "_", "-" and ".", not starting with a digit).`,
+    outlineProtoId: (id) => `id "${id}" is reserved and cannot be used.`,
     outlineReservedId: (id) => `step id "${id}" clashes with an id Lila generates (start, end, flows, lanes, diagram); rename the step.`,
     outlineDuplicateLane: (lane) => `lane "${lane}" is listed more than once.`,
     outlineUnknownLane: (step, lane) => `step "${step}": lane "${lane}" is not in "lanes".`,

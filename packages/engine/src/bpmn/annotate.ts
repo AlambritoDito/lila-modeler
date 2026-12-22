@@ -207,7 +207,8 @@ export async function readTextNotes(xml: string): Promise<Record<string, string[
   const associations = all.filter((el) => el.$type === 'bpmn:Association');
   const result: Record<string, string[]> = {};
   const add = (key: string, text: string): void => {
-    const texts = (result[key] ??= []);
+    if (!Object.hasOwn(result, key)) result[key] = []; // `??=` would keep an inherited member (#762).
+    const texts = result[key]!;
     if (!texts.includes(text)) texts.push(text);
   };
   for (const note of all) {
