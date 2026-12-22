@@ -185,6 +185,13 @@ export function catalogFieldProblems(object: CatalogObject): string[] {
   });
 }
 
+/** The value of the type field `field` of `object`, or `undefined` when it is absent or breaks its validation. */
+export function readableField(object: CatalogObject, field: string): unknown {
+  const value = Object.hasOwn(object, field) ? object[field] : undefined;
+  const rule = Object.hasOwn(FIELD_RULES, object.type) && Object.hasOwn(FIELD_RULES[object.type]!, field) ? FIELD_RULES[object.type]![field]! : undefined;
+  return value === undefined || rule === undefined || !rule.holds(value, object) ? undefined : value;
+}
+
 /** `true` for an object this build can change: of a known type, with every type field readable. */
 export function isEditableCatalogObject(object: CatalogObject): boolean {
   return isKnownCatalogType(object.type) && catalogFieldProblems(object).length === 0;
