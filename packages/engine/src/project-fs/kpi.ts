@@ -60,6 +60,8 @@ export interface LilaKpiStatus {
 /** One measurement as answered: the fields of RM-05 § 2.3 and no other, `null` when missing. */
 export interface LilaMeasurement {
   readonly process: string | null;
+  /** The slug of `process`, what `--process` takes; `null` without one in the repository. */
+  readonly slug: string | null;
   readonly element: string | null;
   readonly date: string;
   readonly value: number;
@@ -118,9 +120,10 @@ function hider(document: ProjectDocument, persons: boolean | undefined, locale: 
 
 function measurementsOf(document: ProjectDocument, persons: boolean | undefined, locale: Locale) {
   const hide = hider(document, persons, locale);
-  const processes = new Set(processesOf(document).map((p) => p.id));
+  const processes = new Map(processesOf(document).map((p) => [p.id, p.slug]));
   return (m: Measurement): LilaMeasurement => ({
     process: hide(m.process ?? null, 'process'),
+    slug: m.process === undefined ? null : (processes.get(m.process) ?? null),
     element: hide(m.element ?? null),
     date: m.date,
     value: m.value,

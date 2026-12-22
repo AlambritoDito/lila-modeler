@@ -871,6 +871,9 @@ these return, `origin` included, reaches your model provider. Ids of persons are
   row names `{ date, process?, element? }`; a missing one is refused (`not-found`).
 
 ```json
+{ "name": "get_kpi_status", "arguments": { "project": "hotel.lila", "today": "2026-12-22" } }
+{ "name": "list_kpi_measurements", "arguments": { "project": "hotel.lila", "kpi": "kpi-h1ch3ck1nm1n" } }
+{ "name": "delete_kpi_measurements", "arguments": { "project": "hotel.lila", "kpi": "kpi-h1ch3ck1nm1n", "measurements": [{ "date": "2026-12-31" }], "dryRun": true } }
 { "name": "record_kpi_measurements", "arguments": { "project": "hotel.lila", "kpi": "kpi-h1ch3ck1nm1n", "measurements": [{ "date": "2026-12-31", "value": 4.2 }], "dryRun": true } }
 ```
 

@@ -66,7 +66,7 @@ function printStatus(status: LilaKpiStatus, locale: Locale): void {
 }
 
 function measurementText(m: LilaMeasurement, locale: Locale): string {
-  const place = m.process === null ? agentToolMessages(locale).kpiWhole() : m.element === null ? m.process : `${m.process} › ${m.element}`;
+  const place = m.process === null ? agentToolMessages(locale).kpiWhole() : m.element === null ? (m.slug ?? m.process) : `${m.slug ?? m.process} › ${m.element}`;
   return `${m.date}  ${m.value}${m.unit === null ? '' : ` ${m.unit}`}  ${m.source}  [${place}]${m.unresolved === true ? ' (?)' : ''}${m.origin === null ? '' : `  ${m.origin}`}`;
 }
 
