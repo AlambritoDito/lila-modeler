@@ -10,7 +10,7 @@
  */
 import type { Moddle, ModdleElement } from './moddle.js';
 import { BpmnModdle } from './moddle.js';
-import lila from './lila.moddle.json' with { type: 'json' };
+import { LILA_MODDLE } from './moddle-extensions.js';
 import type { AttributeDefinition, AttributeValue } from './attributes.js';
 import { readLossless, type LosslessBpmn } from './preserve.js';
 
@@ -202,7 +202,7 @@ export async function readAnnotations(xml: string): Promise<Record<string, Annot
  * document lists what it can.
  */
 export async function readTextNotes(xml: string): Promise<Record<string, string[]>> {
-  const { rootElement: definitions } = await BpmnModdle({ lila }).fromXML(xml);
+  const { rootElement: definitions } = await BpmnModdle(LILA_MODDLE).fromXML(xml);
   const all = [...walk(definitions)];
   const associations = all.filter((el) => el.$type === 'bpmn:Association');
   const result: Record<string, string[]> = {};

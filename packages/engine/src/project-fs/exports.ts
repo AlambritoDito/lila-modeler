@@ -23,7 +23,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 
 import { BpmnModdle } from '../bpmn/moddle.js';
 
-import lilaSchema from '../bpmn/lila.moddle.json' with { type: 'json' };
+import { LILA_MODDLE } from '../bpmn/moddle-extensions.js';
 import { parseBpmn, readAnnotations, readTextNotes, renderSvg, type SvgTint } from '../bpmn/index.js';
 import { chartsSvg } from '../charts.js';
 import { bottleneckCut, heatMap, WAIT_LEVEL_COLOURS, type WaitLevel } from '../bottleneck-levels.js';
@@ -90,7 +90,7 @@ async function diagramSvg(xml: string, options: { readonly tint?: Record<string,
   } catch (error) {
     let read: { rootElement: { diagrams?: unknown[] }; warnings: { message: string }[] };
     try {
-      read = (await BpmnModdle({ lila: lilaSchema }).fromXML(xml)) as unknown as typeof read;
+      read = (await BpmnModdle(LILA_MODDLE).fromXML(xml)) as unknown as typeof read;
     } catch {
       throw error;
     }

@@ -27,7 +27,7 @@
  */
 import type { Moddle, ModdleElement, ModdleWarning } from './moddle.js';
 import { BpmnModdle } from './moddle.js';
-import lila from './lila.moddle.json' with { type: 'json' };
+import { LILA_MODDLE } from './moddle-extensions.js';
 import { messages, type CliMessages } from '../messages/index.js';
 
 /** Why a file cannot be written back; `line` is 1-based, in the file as it was read. */
@@ -681,7 +681,7 @@ function standIn(danglings: readonly Dangling[], root: ModdleElement, removed: R
  * when the file has content that neither bpmn-moddle nor this module can carry to the output.
  */
 export async function readLossless(xml: string): Promise<LosslessBpmn> {
-  const moddle = BpmnModdle({ lila });
+  const moddle = BpmnModdle(LILA_MODDLE);
   let read = await moddle.fromXML(xml);
   // The common case, and the only one before #724: nothing to carry, bpmn-moddle's output as it is.
   if (read.warnings.length === 0) {

@@ -27,7 +27,7 @@
 import { BpmnModdle } from './moddle.js';
 import { z } from 'zod';
 
-import lila from './lila.moddle.json' with { type: 'json' };
+import { LILA_MODDLE } from './moddle-extensions.js';
 import { isNCName, marcarExportador } from './ids.js';
 import { ContentLossError, describeContentLoss, readLossless } from './preserve.js';
 import {
@@ -1833,7 +1833,7 @@ export async function drawMissingDiagram(
   xml: string,
   options: { processId?: string | undefined; locale?: Locale | undefined } = {},
 ): Promise<{ readonly xml?: string; readonly gap?: DiagramGap }> {
-  const moddle = BpmnModdle({ lila });
+  const moddle = BpmnModdle(LILA_MODDLE);
   const { rootElement, warnings } = await moddle.fromXML(xml);
   const definitions = rootElement as unknown as El;
   const process = mainProcess(definitions, options.processId);
