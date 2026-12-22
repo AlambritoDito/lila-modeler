@@ -4,7 +4,7 @@
 import { coreEn } from '../core/messages/en.js';
 import { CATALOG_TYPES } from '../project/catalog.js';
 import type { RefKind } from '../bpmn/annotate.js';
-import type { Catalog } from './types.js';
+import type { Catalog, ManualColumn, ManualType } from './types.js';
 
 /** zod type names in English, for `invalid_type`. */
 const TYPES: Record<string, string> = {
@@ -56,6 +56,27 @@ const ELEMENT_TYPES: Record<string, string> = {
   DataStoreReference: 'Data store',
   TextAnnotation: 'Text annotation',
   Group: 'Group',
+};
+
+/** #986: an annex heading, one object's type and its counts, by catalog type. */
+const MANUAL_TYPES: Record<ManualType, readonly [annex: string, one: string, many: string]> = {
+  role: ['Roles', 'role', 'roles'],
+  unit: ['Units', 'unit', 'units'],
+  position: ['Positions', 'position', 'positions'],
+  system: ['Systems', 'system', 'systems'],
+  document: ['Documents', 'document', 'documents'],
+  risk: ['Risks', 'risk', 'risks'],
+  control: ['Controls', 'control', 'controls'],
+  kpi: ['KPIs', 'KPI', 'KPIs'],
+  person: ['People', 'person', 'people'],
+};
+const MANUAL_OBJECT_TYPES: Record<ManualType, string> = {
+  role: 'Role', unit: 'Unit', position: 'Position', system: 'System', document: 'Document', risk: 'Risk', control: 'Control', kpi: 'KPI', person: 'Person',
+};
+const MANUAL_COLUMNS: Record<ManualColumn, string> = {
+  name: 'Name', description: 'Description', parent: 'Parent unit', roles: 'Roles', head: 'Heads its unit', heldBy: 'Held by', url: 'URL',
+  file: 'File', assessedOn: 'Assessed on', evidence: 'Evidence', measuredIn: 'Unit', target: 'Target', direction: 'Direction',
+  source: 'Source', attributes: 'Attributes', usedIn: 'Used in', positions: 'Positions',
 };
 
 /** Typed by `RefKind`: a new kind does not compile until it has its word. */
@@ -763,6 +784,27 @@ export const en: Catalog = {
     manualTitle: () => 'Repository manual',
     manualUnknownProcess: (slug) => `The repository has no process "${slug}".`,
     manualNoProcess: () => 'No process was chosen.',
+    manualAnnex: (type) => (Object.hasOwn(MANUAL_TYPES, type) ? MANUAL_TYPES[type][0] : type),
+    manualObjectType: (type) => (Object.hasOwn(MANUAL_OBJECT_TYPES, type) ? MANUAL_OBJECT_TYPES[type] : type),
+    manualCount: (type, count) => `${count} ${Object.hasOwn(MANUAL_TYPES, type) ? MANUAL_TYPES[type][count === 1 ? 1 : 2] : type}`,
+    manualColumn: (column) => (Object.hasOwn(MANUAL_COLUMNS, column) ? MANUAL_COLUMNS[column] : column),
+    manualObjectsHeading: () => 'Catalog objects of this process',
+    manualOmitted: (counts) => `Left out because no included process reaches them: ${counts}.`,
+    manualNothingOmitted: () => 'No catalog object was left out.',
+    manualNoCatalog: () => 'This project has no catalog objects, so the manual has no annexes.',
+    manualIncomplete: (processes) => `These lists may be incomplete: the catalog references of these processes could not be read: ${processes}.`,
+    manualOtherUses: (count) => (count === 1 ? '1 other process' : `${count} other processes`),
+    manualUncounted: (processes) => `The counts of other processes may be too low: these processes could not be read: ${processes}.`,
+    manualAttached: (mediaType, size) => `Attached file: ${mediaType}, ${size}`,
+    manualBytes: (size) => `${size} bytes`,
+    manualKpiDirection: (token) => {
+      const names = new Map([['higher', 'Higher is better'], ['lower', 'Lower is better'], ['target', 'On target']]);
+      return names.get(token) ?? token;
+    },
+    manualKpiSource: (token) => {
+      const names = new Map([['manual', 'Manual'], ['simulated', 'Simulated'], ['observed', 'Observed']]);
+      return names.get(token) ?? token;
+    },
 
     chartUtilization: () => 'Utilization by resource (%)',
     chartInstances: () => 'Instances started by task',
