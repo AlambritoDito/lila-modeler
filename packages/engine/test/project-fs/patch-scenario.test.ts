@@ -62,9 +62,10 @@ describe('patchLilaScenario', () => {
     expect(scenario.model).toBe('model.bpmn');
     expect(scenario.extends).toBeUndefined();
     expect(after.scenarioRevisions[AS_IS]).toBe(before.scenarioRevisions[AS_IS]! + 1);
-    // The other scenario and the model are carried through unchanged.
+    // The other scenario and the model are carried through unchanged; the scenario that extends
+    // the written one is revised with it (#952).
     expect(after.scenarios[TO_BE]).toEqual(before.scenarios[TO_BE]);
-    expect(after.scenarioRevisions[TO_BE]).toBe(before.scenarioRevisions[TO_BE]);
+    expect(after.scenarioRevisions[TO_BE]).toBe(before.scenarioRevisions[TO_BE]! + 1);
     expect(after.model).toEqual(before.model);
   });
 

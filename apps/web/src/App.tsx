@@ -16,9 +16,9 @@ import { resolveExtends, resolveScenarioPath, type ResolvedScenario } from '@lil
 import { compare } from '@lila-modeler/engine';
 import { CompareView } from './CompareView';
 import { runMetaFrom } from './compareWarnings';
-import { catalogToken, changeToken, mapsToken, defaultElement, defaultScenarios, documentToken, encodeProject, escenariosDelProyecto, MODELO_PROYECTO, newModelXml, nextScenarioRevisions, procesoDelProyecto, projectStore, proyectoDeSuelto, readLila, readProject, repositoryToken, tokenPart, tomarAvisoRecuperacion } from './project';
+import { catalogToken, changeToken, mapsToken, defaultElement, defaultScenarios, documentToken, encodeProject, escenariosDelProyecto, MODELO_PROYECTO, newModelXml, procesoDelProyecto, projectStore, proyectoDeSuelto, readLila, readProject, repositoryToken, tokenPart, tomarAvisoRecuperacion } from './project';
 import { conIds } from './procesoIds';
-import { adoptReference, applyCatalogBatch, applyCatalogEdits, CatalogError, catalogKey, createCatalogObject, createMap, deleteMap, detachProcess, formatVersionOf, mapIndex, resolveMapTarget, serializeMap, updateCatalogObject, updateMap, withMaps, withoutPoolLinksTo, isCurrentRun, lastSavedRun, newProcessId, processesOf, processIds, processSlug, storedRun, withProcesses, type CatalogBatchResult, type CatalogEdit, type CatalogEditsResult, type CatalogObject, type CatalogOperationResult, type KnownCatalogType, type MapDocument, type MapNode, type ProcessDocument, type ProcessUse } from '@lila-modeler/engine/project';
+import { adoptReference, applyCatalogBatch, applyCatalogEdits, CatalogError, catalogKey, createCatalogObject, createMap, deleteMap, detachProcess, formatVersionOf, mapIndex, resolveMapTarget, serializeMap, updateCatalogObject, updateMap, withMaps, withoutPoolLinksTo, isCurrentRun, lastSavedRun, newProcessId, nextScenarioRevisions, processesOf, processIds, processSlug, storedRun, withProcesses, type CatalogBatchResult, type CatalogEdit, type CatalogEditsResult, type CatalogObject, type CatalogOperationResult, type KnownCatalogType, type MapDocument, type MapNode, type ProcessDocument, type ProcessUse } from '@lila-modeler/engine/project';
 import { confirmUpgrade, type UpgradeQuestion } from './catalogUpgrade';
 import { editedSince, nextCatalogUndo, undoCatalogChange, type CatalogUndoEntry } from './catalogUndo';
 import { attemptDelete, rewrittenProcesses, type DeleteChoice, type ReferenceChanges } from './catalogDelete';
@@ -2293,7 +2293,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
   function cambiarEscenario(archivo: string, escenario: Record<string, unknown>): void {
     setEscenarios((previos) => ({ ...previos, [archivo]: escenario }));
     // Editing an `extends` parent also invalidates its descendants.
-    setScenarioRevisions((previous) => nextScenarioRevisions(archivo, escenarios, previous));
+    setScenarioRevisions((previous) => nextScenarioRevisions([archivo], escenarios, previous));
     // The scenario changed, so the result on screen belongs to the previous one: same treatment
     // as picking another scenario in the selector (LILA-064).
     cancelarCorrida();
@@ -2317,7 +2317,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
   function anadirEscenario(archivo: string, escenario: Record<string, unknown>): void {
     setEscenarios((previos) => ({ ...previos, [archivo]: escenario }));
     // Cualquier padre extends editado invalida también sus descendientes.
-    setScenarioRevisions((previous) => nextScenarioRevisions(archivo, escenarios, previous));
+    setScenarioRevisions((previous) => nextScenarioRevisions([archivo], escenarios, previous));
     setEscenarioId(archivo);
     soltarSeleccion();
     cancelarCorrida();
