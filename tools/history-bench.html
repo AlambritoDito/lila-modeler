@@ -1,0 +1,177 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>History bench (#1086)</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/node_modules/bpmn-js/dist/assets/diagram-js.css">
+<style>body { font: 13px/1.4 monospace } .canvas { width: 640px; height: 260px; border: 1px solid #999; display: inline-block }</style>
+<div id="a" class="canvas"></div> <div id="b" class="canvas"></div>
+<pre id="log">running…</pre>
+<!-- The real history of Studio over two real bpmn-js modelers, with the export 5 s after a change and
+     without the app. Run it with `node tools/history-bench.mjs`. -->
+<script type="module">
+  import Modeler from 'bpmn-js/lib/Modeler';
+  import { History } from '/apps/web/src/studio/historia/historia.ts';
+
+  const A = 'processes/a/model.bpmn';
+  const B = 'processes/b/model.bpmn';
+  const holders = { [A]: document.getElementById('a'), [B]: document.getElementById('b') };
+  const log = document.getElementById('log');
+  const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
+  const check = (ok, what) => { if (!ok) throw new Error(what); log.textContent += `\nok  ${what}`; };
+  const xmlOf = async (m) => (await m.saveXML({ format: true })).xml;
+  const names = (xml) => [...xml.matchAll(/<bpmn:task [^>]*name="([^"]*)"/g)].map((x) => x[1]);
+  const task = (m) => m.get('elementRegistry').find((e) => e.type === 'bpmn:Task');
+
+  /** A diagram with one task, as text. */
+  async function diagram(name) {
+    const m = new Modeler();
+    await m.createDiagram();
+    const modeling = m.get('modeling');
+    const shape = modeling.createShape(m.get('elementFactory').createShape({ type: 'bpmn:Task' }), { x: 340, y: 120 }, m.get('canvas').getRootElement());
+    modeling.updateLabel(shape, name);
+    const xml = await xmlOf(m);
+    m.destroy();
+    return xml;
+  }
+
+  /** The port, over two files and real modelers: what #1108 will do with the registry and the project. */
+  async function bench() {
+    const files = new Map([[A, await diagram('Receive')], [B, await diagram('Ship')]]);
+    const revisions = new Map([[A, 1], [B, 1]]);
+    const modelers = new Map(); // number → { file, m, at: position of its commandStack }
+    const said = [];
+    const exports = [];
+    let count = 0;
+    let timer;
+    const world = { canRecover: true, files, said, exports, modelers };
+    const history = new History({
+      read: (file) => files.get(file) ?? null,
+      write: (file, text) => { if (text === null) files.delete(file); else files.set(file, text); },
+      revision: (file) => (files.has(file) ? revisions.get(file) : null),
+      setRevision: (file, n) => revisions.set(file, n),
+      heirs: () => [], ids: () => [], giveIds: () => {}, takeRuns: () => [], putRuns: () => {}, emptyCatalogUndo: () => {},
+      settle: () => true,
+      undo: (id) => modelers.get(id).m.get('commandStack').undo(),
+      redo: (id) => modelers.get(id).m.get('commandStack').redo(),
+      apply: () => { throw new Error('the bench makes no change in place'); },
+      export: async (id) => ({ text: await xmlOf(modelers.get(id).m), loses: false }),
+      // The command that threw is taken back: the stack left open is closed, and what it pushed undone.
+      recover: async (id) => {
+        if (!world.canRecover) throw new Error('the export fails too');
+        const { m, at } = modelers.get(id);
+        const stack = m.get('commandStack');
+        stack._currentExecution.actions.length = 0;
+        stack._currentExecution.atomic = false;
+        while (stack._stackIdx > at) stack.undo();
+        return xmlOf(m);
+      },
+      import: async (file, text) => {
+        const id = (count += 1);
+        const m = new Modeler();
+        await m.importXML(text);
+        const entry = { file, m, at: -1 };
+        modelers.set(id, entry);
+        const stack = m.get('commandStack');
+        m.on('commandStack.changed', ({ trigger }) => {
+          entry.at = stack._stackIdx;
+          if (trigger === 'execute') history.record(`change ${file.split('/')[1]}`, null, [{ on: 'canvas', modeler: id }]);
+          // The export 5 s after a change, which keeps the text of the file close behind the modeler.
+          clearTimeout(timer);
+          timer = setTimeout(async () => {
+            for (const n of modelers.values()) if (!n.broken) files.set(n.file, await xmlOf(n.m));
+            exports.push(performance.now());
+          }, 5000);
+        });
+        return id;
+      },
+      show: (file, id) => { holders[file].replaceChildren(); modelers.get(id).m.attachTo(holders[file]); },
+      shown: (id) => modelers.get(id).m._container.parentNode !== null,
+      discard: (id) => { modelers.get(id).m.destroy(); modelers.delete(id); },
+      say: (notice) => said.push(notice),
+    });
+    world.history = history;
+    world.modeler = (file) => modelers.get(history.current(file)).m;
+    world.stop = () => clearTimeout(timer);
+    await history.visit([]);
+    await history.open(A);
+    await history.open(B);
+    return world;
+  }
+
+  const rename = (w, file, name) => w.modeler(file).get('modeling').updateLabel(task(w.modeler(file)), name);
+  const inModeler = async (w, file) => names(await xmlOf(w.modeler(file)))[0];
+  const inFile = (w, file) => names(w.files.get(file))[0];
+
+  /** A command that throws after moving the shape, with the export possible and not. */
+  async function failure(canRecover) {
+    log.textContent += `\n\n# a command that throws, the export ${canRecover ? 'possible' : 'not possible'}`;
+    const w = await bench();
+    rename(w, A, 'Receive the order');
+    const started = performance.now();
+    while (!w.exports.length) await sleep(100);
+    check(w.exports[0] - started >= 4900, `the timed export came ${Math.round(w.exports[0] - started)} ms after the change`);
+    check(inFile(w, A) === 'Receive the order', 'it wrote the text of the file');
+    rename(w, A, 'Receive and register the order');
+    rename(w, B, 'Ship it'); // the newest entry, of the other diagram: it must stay
+    const before = w.modeler(A);
+    const x = task(before).x;
+    before.on('commandStack.elements.move.postExecute', () => { throw new Error('boom'); });
+    try { before.get('modeling').moveElements([task(before)], { x: 60, y: 0 }); check(false, 'the command threw'); } catch (error) { check(error.message === 'boom', 'the command threw'); }
+    w.modelers.get(w.history.current(A)).broken = true;
+    w.canRecover = canRecover;
+    await w.history.failed(w.history.current(A));
+    w.stop();
+    check(w.modeler(A) !== before, 'another modeler took its place');
+    check(task(w.modeler(A)).x === x, 'the command that threw is not in it');
+    const kept = canRecover ? 'Receive and register the order' : 'Receive the order';
+    check((await inModeler(w, A)) === kept, canRecover ? 'no work was lost' : 'the work done before the last timed export is there, the later one is not');
+    check(inFile(w, A) === kept, 'the text of the file holds the same');
+    const reasons = w.said.map((n) => n.reason).join(', ');
+    check(reasons === (canRecover ? 'modeler-failed' : 'work-lost, modeler-failed'), `said: ${JSON.stringify(w.said)}`);
+    check(w.history.back.length === 1, 'the entry of the other diagram stays');
+    await w.history.undo();
+    check((await inModeler(w, B)) === 'Ship', 'and it undoes exactly');
+    await w.history.redo();
+    check((await inModeler(w, B)) === 'Ship it', 'and redoes');
+    // The new modeler goes on working.
+    rename(w, A, 'Again');
+    await w.history.undo();
+    check((await inModeler(w, A)) === kept, 'a change on the new modeler undoes exactly');
+    w.stop();
+  }
+
+  /** A change rewrites a closed process as text; it is opened and edited; both undone, both redone. */
+  async function setAside() {
+    log.textContent += '\n\n# rewritten as text while closed, then opened and edited';
+    const w = await bench();
+    await w.history.close(B);
+    const before = w.files.get(B);
+    const after = before.replace('name="Ship"', 'name="Ship (rewritten)"');
+    w.files.set(B, after);
+    w.history.record('rewrite', null, [{ on: 'text', file: B, before, after }]);
+    await w.history.open(B);
+    const edited = w.modeler(B);
+    rename(w, B, 'Edited');
+    await w.history.undo();
+    await w.history.undo();
+    check((await inModeler(w, B)) === 'Ship', 'both undone: the text of before is shown');
+    check(w.modeler(B) !== edited, 'by another modeler: the edited one is set aside');
+    await w.history.redo();
+    check(w.modeler(B) === edited, 'redoing the rewrite brings it back');
+    await w.history.redo();
+    check((await inModeler(w, B)) === 'Edited', 'and its command is redone');
+    check(w.history.back.length === 2 && w.said.length === 0, 'nothing was lost');
+    w.stop();
+  }
+
+  log.textContent = '';
+  try {
+    await failure(true);
+    await failure(false);
+    await setAside();
+    window.result = { ok: true, log: log.textContent };
+  } catch (error) {
+    window.result = { ok: false, log: `${log.textContent}\nFAILED ${error.stack}` };
+    log.textContent = window.result.log;
+  }
+</script>

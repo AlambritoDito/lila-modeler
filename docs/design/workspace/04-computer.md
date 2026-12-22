@@ -391,7 +391,7 @@ In Studio there is one line of changes, in the order made, for diagrams, maps, c
 2. Another one imports the earlier text and takes its place, zoom and scroll.
 3. Redoing the catalog change brings the first modeler back; redoing the edit calls its `redo()`. A new change discards the redo, and the modeler goes if no other entry names it.
 
-The one set aside counts among the 12. [`check-history.mjs`](tools/check-history.mjs) runs this sequence on bpmn-js: set aside, the redo is exact; imported again, there is nothing to redo. [`history-model.mjs`](tools/history-model.mjs) is all of these rules as a small program, tried with random sequences; it is where `studio/historia/` starts.
+The one set aside counts among the 12. [`check-history.mjs`](tools/check-history.mjs) runs this sequence on bpmn-js: set aside, the redo is exact; imported again, there is nothing to redo. All of these rules are `studio/historia/`, tried with random sequences; it started as the model that [`history-model.mjs`](tools/history-model.mjs) held.
 
 **Limits, and what the person is told**
 

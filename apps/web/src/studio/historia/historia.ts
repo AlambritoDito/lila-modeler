@@ -176,6 +176,8 @@ export class History {
       const entry: HistoryEntry = { id: (this.last += 1), label, at, parts: changes };
       this.past.push(entry);
       if (runs.size) this.waiting.set(entry.id, runs);
+      // Only now that the entry is in: it may name a modeler that its own text set aside.
+      this.sweep();
       this.recorded += 1;
       this.drop(this.past.length - this.limits.entries, 0, 'entries');
       this.trim();
@@ -214,8 +216,10 @@ export class History {
   /** The project was read again, or another file was opened (`say` false): nothing to undo. */
   reread(say = true): Promise<void> {
     return this.inLine(async () => {
+      this.ends.undo = null;
+      this.ends.redo = null;
       if (say) this.drop(this.past.length, this.future.length, 'reread');
-      else { this.past.forEach((e) => this.release(e)); this.future.forEach((e) => this.release(e)); this.past = []; this.future = []; this.ends.undo = null; }
+      else { [...this.past, ...this.future].forEach((e) => this.release(e)); this.past = []; this.future = []; }
       this.ends.redo = null;
       for (const id of [...this.modelers.keys()]) this.destroy(id);
       this.pins.clear();
@@ -325,7 +329,6 @@ export class History {
     this.future.forEach((e) => this.release(e));
     this.future = [];
     this.ends.redo = null;
-    this.sweep();
   }
 
   /** The oldest `undo` entries and the furthest `redo` ones leave, and it is said. */
@@ -589,11 +592,11 @@ export class History {
 
   private async move(way: Way): Promise<Moved> {
     if (!(await this.port.settle())) return { entry: null, why: 'value' };
+    this.learnIds();
     const from = way === 'undo' ? this.past : this.future;
     const entry = from.pop();
     if (!entry) return { entry: null, why: 'end' };
     this.moving = entry;
-    this.learnIds();
     const recorded = this.recorded;
     const done: Change[] = [];
     let failure: Change | null = null;

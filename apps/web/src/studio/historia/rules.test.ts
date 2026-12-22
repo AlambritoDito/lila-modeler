@@ -126,8 +126,9 @@ describe('the rules of the history', () => {
 
   it('nothing is kept until the first visit to Studio', async () => {
     const w = make();
-    await run(w, () => w.edit(A), () => w.catalog([[role(1), 'put']], ['A']));
+    await run(w, () => w.edit(A), () => w.scenario('A', 'edit'), () => w.catalog([[role(1), 'put']], ['A', 'B']));
     expect(w.history.back).toHaveLength(0);
+    expect(w.said).toEqual([]);
     expect(w.history.namedFiles().size).toBe(0);
   });
 
@@ -404,6 +405,16 @@ describe('other criteria', () => {
     await run(w, () => w.redo(), () => w.edit(A), () => w.edit(A));
     expect(w.history.namedFiles().has(role(2))).toBe(false);
     expect(w.history.namedFiles().has(MANIFEST)).toBe(false);
+  });
+
+  it('a change that edits a modeler and then puts a text in its place keeps that modeler for the undo', async () => {
+    const w = await studio();
+    await run(w, () => w.edit(A));
+    const canvas = w.history.current(A)!;
+    const before = w.content(A)!;
+    w.files.get(A)!.c = before;
+    w.history.record('edit and replace', null, [{ on: 'canvas', modeler: canvas }, { on: 'text', file: A, before, after: before }]);
+    expect(w.canvases.has(canvas)).toBe(true);
   });
 
   it('reading the project again forgets everything, says it once and never reuses a version', async () => {
