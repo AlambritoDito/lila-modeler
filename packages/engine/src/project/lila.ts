@@ -41,7 +41,7 @@
  * it was read from travel in `LilaPreserved.objects`, as a catalog object's do, so an unchanged map
  * is written back with them; an excluded one is explained in `problems` and kept as an entry.
  */
-import { deflateSync, strFromU8, strToU8, unzipSync } from 'fflate';
+import { deflateSync, strFromU8, strToU8 } from 'fflate';
 import { version as engineVersion } from '../version.js';
 import {
   canonicalCatalogObject,
@@ -60,6 +60,7 @@ import { compareMaps, mapFileBytes, readMapBytes, type MapDocument } from './map
 import { isProcessSlug, processesOf, withProcesses } from './repository.js';
 import type { ProcessDocument, ProjectDocument, ProjectProblem, ScenarioDocument, StoredRun } from './types.js';
 import { asVersion3, formatVersionOf } from './upgrade.js';
+import { readZip } from './zip.js';
 
 const MANIFEST_FILE = 'lila-project.json';
 const PROCESSES_DIR = 'processes';
@@ -756,8 +757,9 @@ export function lilaEntryNames(bytes: Uint8Array): readonly string[] {
 
 function unzip(bytes: Uint8Array): Record<string, Uint8Array> {
   try {
-    return unzipSync(bytes);
+    return readZip(bytes);
   } catch (error) {
+    if (error instanceof ProjectFormatError) throw error;
     throw new ProjectFormatError('LILA-ZIP', `the file is not a readable .lila archive: ${(error as Error).message}`);
   }
 }
@@ -930,26 +932,15 @@ export function decodeLilaArchive(bytes: Uint8Array): DecodedLila {
 
 /**
  * The project id of a `.lila` and the entries it keeps beside its document (`LilaPreserved`), without
- * decoding the document: only the manifest, the scenarios, the runs and the entries outside the
- * layout are inflated, and the scenarios and runs only to tell the unreadable ones (#725), so a
- * writer can carry them through (`writeLilaFile`) without building the document again. Throws a
+ * decoding the document: every entry is inflated, to refuse a damaged archive as
+ * `decodeLilaArchive` does (#845), and the scenarios and runs are read only to tell the unreadable
+ * ones (#725), so a writer can carry them through (`writeLilaFile`) without building the document again. Throws a
  * `ProjectFormatError` where `decodeLilaArchive` would on the container and the manifest.
  */
 export function readLilaPreserved(bytes: Uint8Array): { readonly id: string; readonly preserved: LilaPreserved } {
-  const unzipOnly = (keep: (name: string) => boolean): Record<string, Uint8Array> => {
-    try {
-      return unzipSync(bytes, {
-        filter: (file) => {
-          assertSafeEntryName(file.name);
-          return keep(file.name);
-        },
-      });
-    } catch (error) {
-      if (error instanceof ProjectFormatError) throw error;
-      throw new ProjectFormatError('LILA-ZIP', `the file is not a readable .lila archive: ${(error as Error).message}`);
-    }
-  };
-  const manifestRaw = unzipOnly((name) => name === MANIFEST_FILE)[MANIFEST_FILE];
+  const entries = unzip(bytes);
+  for (const name of Object.keys(entries)) assertSafeEntryName(name);
+  const manifestRaw = entries[MANIFEST_FILE];
   if (manifestRaw === undefined) {
     throw new ProjectFormatError('LILA-NO-MANIFEST', `the archive has no "${MANIFEST_FILE}": it is not a .lila project.`);
   }
@@ -973,10 +964,9 @@ export function readLilaPreserved(bytes: Uint8Array): { readonly id: string; rea
     return slug === undefined ? null : name.slice(PROCESSES_DIR.length + slug.length + 2);
   };
   const skipped = (name: string): boolean => name === MANIFEST_FILE || name.endsWith('/') || inLayout(name) === MODEL_FILE;
-  const others = unzipOnly((name) => !skipped(name));
   const extras = newExtras(manifests);
-  for (const name of Object.keys(others).sort()) {
-    const raw = others[name] as Uint8Array;
+  for (const name of Object.keys(entries).filter((n) => !skipped(n)).sort()) {
+    const raw = entries[name] as Uint8Array;
     const rest = inLayout(name);
     if (rest !== null && (isScenarioEntry(rest) || isRunEntry(rest))) {
       try {

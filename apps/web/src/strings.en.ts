@@ -1753,6 +1753,7 @@ export const en = {
 
     /** The five failures of the `.lila` CONTAINER (ADR-027), as opposed to the document's. */
     errorZip: 'This file is not a readable .lila (it could not be decompressed).',
+    errorArchivoDanado: 'This .lila file is damaged: its records do not match its content. It was not changed.',
     errorSinManifiesto: 'The file has no "lila-project.json": it is not a .lila project.',
     errorManifiesto: 'The file\u2019s "lila-project.json" is invalid or of an unsupported version.',
     errorSinModelo: 'The file has no "model.bpmn": it is not a .lila project.',

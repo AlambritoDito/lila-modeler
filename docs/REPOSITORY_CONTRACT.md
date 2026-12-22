@@ -9,9 +9,9 @@ in this document is implemented yet unless it says "today". It extends
 settles what [ADR-029](DECISIONS.md) left open: the version 3 layout, object identity, references,
 the storage interface, attachments, failure recovery and performance budgets. Section 10 records
 the owner's decisions on the product questions. The delivery order is in the [roadmap](ROADMAP.md).
-Three later contracts extend it: [RM-02](MAPS_FORMAT.md) (maps), [RM-03](CATALOG_TYPES.md) (catalog
-types) and [RM-04](ATTACHMENTS.md) (attachments, and kept entries on every save path); each holds
-for its own part.
+Four later contracts extend it: [RM-02](MAPS_FORMAT.md) (maps), [RM-03](CATALOG_TYPES.md) (catalog
+types), [RM-04](ATTACHMENTS.md) (attachments, and kept entries on every save path) and
+[RM-05](KPI_MEASUREMENTS.md) (KPI measurements); each holds for its own part.
 
 The words **must**, **must not** and **may** are normative. "The app" means the web app and the
 desktop app alike; "the engine" means `@lila-modeler/engine` (and through it the CLI and the MCP
@@ -34,7 +34,8 @@ attachments/<sha256>[.<ext>]         file bytes of document objects (section 6)
 ```
 
 Reserved names, **not written by A1**: `maps/` (process maps; its schema is
-[RM-02](MAPS_FORMAT.md)), `analysis/`, `dashboards/`, `records/` (ADR-029) and
+[RM-02](MAPS_FORMAT.md)), `analysis/`, `dashboards/`, `records/` (ADR-029; its
+`records/kpi-observation/` is [RM-05](KPI_MEASUREMENTS.md)) and
 `processes/<slug>/process.json` (owner and release status of a process). The schemas of the others
 belong to later contracts. An A1 reader preserves them (§ 1.4).
 
@@ -172,10 +173,11 @@ decision pending, RM-04 § 19, decision 5, and RM-02 § 14, decision 5).
 
 Entries are written manifest, processes (as today), catalog objects sorted by type then id,
 attachments sorted by name, preserved entries sorted by name, with the fixed timestamp of
-`encodeLila`. Maps (`maps/<id>.json`, [RM-02](MAPS_FORMAT.md) § 2.5) are written among the preserved
-entries, by name. Attachments are stored without compression (level 0): they are usually compressed
-already, and stored entries can be copied cheaply on every save. Two saves of the same repository
-still produce identical bytes.
+`encodeLila`. Maps (`maps/<id>.json`, [RM-02](MAPS_FORMAT.md) § 2.5) and KPI measurements
+(`records/kpi-observation/<id>.json`, [RM-05](KPI_MEASUREMENTS.md) § 2.4) are written among the
+preserved entries, by name. Attachments are stored without compression (level 0): they are usually
+compressed already, and stored entries can be copied cheaply on every save. Two saves of the same
+repository still produce identical bytes.
 
 ## 2. Catalog objects
 
@@ -391,7 +393,9 @@ these: it is the BPMN's `lila:riskRef`, `lila:controlRef` or `lila:kpiRef`
   `E-OBJETO-EN-USO` unless the caller says `replaceWith` or `removeReferences`. List fields and
   `scaleRef` follow [CATALOG_TYPES.md](CATALOG_TYPES.md) § 8.4. Deleting a process that a map shows
   follows the same rule with its own code, `E-PROCESO-EN-USO`, and `removeReferences` only, as one
-  operation that is not undoable today ([RM-02](MAPS_FORMAT.md) § 7.3).
+  operation that is not undoable today ([RM-02](MAPS_FORMAT.md) § 7.3). KPI measurements are facts
+  about the past, not references in this sense: deleting the process they measured keeps them
+  ([RM-05](KPI_MEASUREMENTS.md) § 10.4).
 - Uses inside entries this build preserves but does not understand (a map of a newer
   `formatVersion`, [RM-02](MAPS_FORMAT.md) § 1.3) are not visible to it. Deleting such an object
   leaves those references unresolved, and the build that understands them shows them as such. That
@@ -742,7 +746,8 @@ decisions of § 10 stand.
   2,147,483,648 bytes or 65,535 entries, on write or on read; [RM-04](ATTACHMENTS.md) § 10.1),
   `E-NOMBRE-DUPLICADO` (a copy into a folder would write two names that differ only in letter case
   or Unicode form; [RM-04](ATTACHMENTS.md) § 9.1), `E-PROCESO-EN-USO` ([RM-02](MAPS_FORMAT.md)
-  § 7.3) and `E-MAPA-EN-USO` ([RM-02](MAPS_FORMAT.md) § 7.4). The existing codes keep their meaning.
+  § 7.3), `E-MAPA-EN-USO` ([RM-02](MAPS_FORMAT.md) § 7.4) and `E-MEDICION` (a write of KPI
+  measurements refused; [RM-05](KPI_MEASUREMENTS.md) § 9.3). The existing codes keep their meaning.
 - `docs/BPMN_EXTENSION.md` already points references at the per-object catalog and says they are
   not checked yet. The "reported and dropped" rule of `docs/PROJECT_FORMAT.md` is updated by A1
   together with the code, so that it never describes something that is not built.

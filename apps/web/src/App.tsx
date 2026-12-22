@@ -18,7 +18,7 @@ import { CompareView } from './CompareView';
 import { runMetaFrom } from './compareWarnings';
 import { catalogToken, changeToken, mapsToken, defaultElement, defaultScenarios, documentToken, encodeProject, escenariosDelProyecto, MODELO_PROYECTO, newModelXml, nextScenarioRevisions, procesoDelProyecto, projectStore, proyectoDeSuelto, readLila, readProject, repositoryToken, tokenPart, tomarAvisoRecuperacion } from './project';
 import { conIds } from './procesoIds';
-import { adoptReference, applyCatalogBatch, applyCatalogEdits, CatalogError, catalogKey, createCatalogObject, createMap, deleteMap, detachProcess, formatVersionOf, mapIndex, resolveMapTarget, serializeMap, updateCatalogObject, updateMap, withMaps, withoutPoolLinksTo, isCurrentRun, newProcessId, processesOf, processIds, processSlug, storedRun, withProcesses, type CatalogBatchResult, type CatalogEdit, type CatalogEditsResult, type CatalogObject, type CatalogOperationResult, type KnownCatalogType, type MapDocument, type MapNode, type ProcessDocument, type ProcessUse } from '@lila-modeler/engine/project';
+import { adoptReference, applyCatalogBatch, applyCatalogEdits, CatalogError, catalogKey, createCatalogObject, createMap, deleteMap, detachProcess, formatVersionOf, mapIndex, resolveMapTarget, serializeMap, updateCatalogObject, updateMap, withMaps, withoutPoolLinksTo, isCurrentRun, lastSavedRun, newProcessId, processesOf, processIds, processSlug, storedRun, withProcesses, type CatalogBatchResult, type CatalogEdit, type CatalogEditsResult, type CatalogObject, type CatalogOperationResult, type KnownCatalogType, type MapDocument, type MapNode, type ProcessDocument, type ProcessUse } from '@lila-modeler/engine/project';
 import { confirmUpgrade, type UpgradeQuestion } from './catalogUpgrade';
 import { editedSince, nextCatalogUndo, undoCatalogChange, type CatalogUndoEntry } from './catalogUndo';
 import { attemptDelete, rewrittenProcesses, type DeleteChoice, type ReferenceChanges } from './catalogDelete';
@@ -983,8 +983,13 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
   const dirty = currentToken !== savedToken || marcaCatalogo !== catalogoGuardado || marcaMapas !== mapasGuardados || borradorPendiente;
   const tokenRef = useRef(currentToken);
   tokenRef.current = currentToken;
+  /** The current run Results shows for a scenario: the last saved one (#924), as the process card picks it. */
+  const vigenteDe = (name: string): StoredRun | undefined => lastSavedRun({
+    runs: runs.filter((r) => r.scenarioName === name && isCurrentRun(r, revision, scenarioRevisions)),
+    model: { revision }, scenarios: escenarios, scenarioRevisions,
+  })?.run;
   const latest = Object.keys(escenarios).flatMap((name) => {
-    const run = [...runs].reverse().find((r) => r.scenarioName === name && isCurrentRun(r, revision, scenarioRevisions));
+    const run = vigenteDe(name);
     return run ? [run] : [];
   });
   const ordered = [...latest].sort((a, b) => Number(b.scenarioName === baseId) - Number(a.scenarioName === baseId));
@@ -992,8 +997,8 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
 
   /** Última corrida válida del escenario elegido: la que pintan el overlay y la animación (#331). */
   const corridaActual = useMemo(
-    () => [...runs].reverse().find((r) => r.scenarioName === escenarioId && isCurrentRun(r, revision, scenarioRevisions)),
-    [runs, escenarioId, revision, scenarioRevisions],
+    () => vigenteDe(escenarioId),
+    [runs, escenarioId, revision, escenarios, scenarioRevisions],
   );
 
   useEffect(() => {
@@ -3170,7 +3175,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
       // The shape and the revisions of a stored run are the engine's (`storedRun`, #538), so a run an
       // agent saves with `lila run --save` is current here exactly when one of ours would be.
       setRuns((previous) => [...previous, storedRun({
-        id: runId, scenarioName: objetivo, result, xml, modelRevision, scenarioRevision,
+        id: runId, scenarioName: objetivo, result, xml, modelRevision, scenarioRevision, savedAt: new Date().toISOString(),
         scenario: scenario as unknown as Record<string, unknown>,
       })]);
       if (objetivo === escenarioId) setCorrida({ originalIds: ir.source.originalIds, result, scenario });

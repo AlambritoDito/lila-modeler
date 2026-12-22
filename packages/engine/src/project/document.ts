@@ -31,6 +31,8 @@ export type ProjectErrorCode =
   | 'LILA-RUN-INPUTS'
   | 'LILA-ENTRY-PATH'
   | 'LILA-ZIP'
+  /** A ZIP whose records do not match its content: refused instead of read truncated (#845). */
+  | 'LILA-ARCHIVE-DAMAGED'
   | 'LILA-NO-MANIFEST'
   | 'LILA-MANIFEST'
   | 'LILA-NO-MODEL'

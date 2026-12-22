@@ -435,6 +435,7 @@ describe('DesktopStore — métodos históricos de ProjectStore (mínimo viable)
     expect(ultimo.runs).toHaveLength(1);
     expect(ultimo.runs[0]?.scenarioName).toBe('to-be.scenario.json');
     expect(ultimo.runs[0]?.result).toEqual({ kpis: { total: 3 } });
+    expect(Number.isFinite(Date.parse(ultimo.runs[0]!.savedAt!))).toBe(true);
   });
 
   it('getProcess con el mismo id que el modelo activo no vuelve a abrir carpeta', async () => {
