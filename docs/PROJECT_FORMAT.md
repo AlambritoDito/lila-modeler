@@ -330,8 +330,9 @@ IPC boundary (`structuredClone`) and goes into the browser's `localStorage` mirr
   systems (`LILA-NAME-CLASH`, shown as `E-NOMBRE-DUPLICADO`) before writing anything. An engine
   caller that writes a new destination without them writes it without them.
 - **A folder's kept entries** are the files under the layout that the reader did not load
-  (`listKeptEntries`, `readKeptEntry`): every file under `attachments/`, `maps/`, `analysis/`,
-  `dashboards/` and `records/`, `processes/<slug>/process.json`, and the catalog objects,
+  (`listKeptEntries`, `readKeptEntry`): every file under `attachments/`, `analysis/`,
+  `dashboards/` and `records/`, in `maps/` only an excluded map and any foreign file (a valid map is
+  loaded), `processes/<slug>/process.json`, and the catalog objects,
   scenarios and runs it excluded. Litter is never one, and a symlink among them is excluded and
   reported, never followed. **A folder's other foreign files** (a `README.md`, `.git/`, a root
   `notes.md`) are not carried into a `.lila` and not copied to another folder: they stay where they

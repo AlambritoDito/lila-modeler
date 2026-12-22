@@ -620,12 +620,13 @@ decisions of § 10 stand.
   hash is `sha256`; otherwise the document is reported and its attachment has the state **invalid**;
   the field is kept as written ([RM-04](ATTACHMENTS.md) § 2.6, V1). Nothing in `name`, its extension
   included, makes it invalid ([RM-04](ATTACHMENTS.md) § 2.3).
-- **Immutable and shared.** An attachment file is never rewritten: changing the file of a document
-  writes a new entry and points the document at it. Two documents with the same bytes share one
-  entry. An in-place save removes an entry only if a loaded document referred to it when the
-  repository was last read or written, nothing refers to it now, and in a folder a fresh listing
-  finds no file that does; in any doubt it is kept ([RM-04](ATTACHMENTS.md) § 4.3). An unreferenced
-  entry found on open (a merge, a hand edit) is reported and kept.
+- **Immutable and shared.** An attachment file whose bytes match its name is never rewritten
+  ([RM-04](ATTACHMENTS.md) § 2.2): changing the file of a document writes a new entry and points the
+  document at it. Two documents with the same bytes share one entry. An in-place save removes an
+  entry only if a loaded document referred to it when the repository was last read or written,
+  nothing refers to it now, and in a folder a fresh listing finds no file that does; in any doubt it
+  is kept ([RM-04](ATTACHMENTS.md) § 4.3). An unreferenced entry found on open (a merge, a hand
+  edit) is reported and kept.
 - **Integrity:** the hash is computed when the file is added, and verified whenever the bytes are
   read (open, export, copy into another container). A mismatch refuses opening or exporting that
   file (`E-ADJUNTO`, `hash-mismatch`) and marks it damaged for the session; it adds no `problems`

@@ -98,7 +98,9 @@ attachments/<sha256>[.<ext>]
 - **La deduplicación es por nombre de entrada.** Dos documentos cuyos archivos tienen los mismos
   bytes y la misma extensión comparten una entrada. Los mismos bytes con otra extensión son otra
   entrada.
-- **Inmutable.** Una entrada nunca se reescribe. Un archivo distinto es una entrada distinta.
+- **Inmutable.** Una entrada cuyos bytes corresponden a su nombre nunca se reescribe; un archivo
+  distinto es una entrada distinta. Una entrada cuyos bytes no corresponden a su nombre está dañada,
+  y añadir otra vez el archivo correcto los sustituye (§ 6.1).
 - En un `.lila` una entrada de adjunto va **almacenada, sin comprimir** (nivel 0), con la marca de
   tiempo fija de toda entrada. Hoy `encodeLila` ya lo hace con todo nombre bajo `attachments/`
   (ejecutado).
@@ -138,10 +140,11 @@ attachments/<sha256>[.<ext>]
   3. sustituir cada uno de `< > : " / \ | ? *` por `_`;
   4. tomar la raíz: el texto hasta el último `.` cuando lo que le sigue es la extensión de la
      entrada sin distinguir mayúsculas, y si no el texto entero; quitar espacios y puntos al
-     principio y al final;
-  5. si la raíz, comparada sin mayúsculas, es un nombre de dispositivo reservado (`con`, `prn`,
-     `aux`, `nul`, `com1`–`com9`, `lpt1`–`lpt9`), también cuando le sigue `.` y algo más,
-     anteponerle `_`;
+     principio y al final; **cuando la entrada no tiene extensión, sustituir por `_` cada `.` que
+     quede en la raíz**, para que el nombre no pueda aportar una;
+  5. si la raíz hasta su primer `.`, sin los espacios anteriores a ese punto y comparada sin
+     mayúsculas, es un nombre de dispositivo reservado (`con`, `prn`, `aux`, `nul`, `conin$`,
+     `conout$`, `com` o `lpt` seguido de `1`–`9`, `¹`, `²` o `³`), anteponer `_` a la raíz;
   6. cortar la raíz a 150 unidades UTF-16, y luego más hasta que el resultado entero del paso 8 mida
      como mucho 200 bytes en UTF-8, sin partir nunca un par sustituto; volver a quitar espacios y
      puntos finales (150 unidades pueden ser 450 bytes, y la mayoría de los sistemas de archivos
@@ -160,6 +163,7 @@ attachments/<sha256>[.<ext>]
   | U+0000 solo, o el texto vacío | `pdf` | `attachment.pdf` |
   | `notes` | ninguna | `notes` |
   | `report.pdf.exe` | `pdf` | `report.pdf.exe.pdf` |
+  | `invoice.pdf.exe` | ninguna | `invoice_pdf_exe` |
   | 150 × `€`, `.pdf` | `pdf` | 65 × `€`, `.pdf` (199 bytes) |
 
   Esto nunca cambia el `name` guardado. Mostrado como texto en la app, `name` pasa solo por los
@@ -468,7 +472,7 @@ previsualiza.
 | Tras reiniciar, o al restaurar `recovery.lila` | En el contenedor de origen, que se vuelve a encontrar con `recovery-source.json` (§ 11) | Existe hoy (#817) |
 | Adjunto añadido, sin guardar | Copiado a `userData/attachments/<sha256 del id de proyecto>/<nombre de entrada>` al añadirlo, por el proceso principal, desde la ruta que devolvió el diálogo nativo; el **índice de preparación** `index.json` de allí lo registra (abajo) | **Nuevo** (#938): carpeta de preparación y canal |
 | Guardado | Escrito en el contenedor; la copia preparada y sus registros del índice siguen hasta que se cierra el repositorio | **Nuevo** (#948) |
-| Quitado por un guardado | Copiado a la carpeta de preparación antes de salir del contenedor, y registrado en el índice de preparación con cada id de documento que se refería a él en la base (para el deshacer del § 4.3) | **Nuevo** (#948) |
+| Quitado por un guardado | Copiado a la carpeta de preparación antes de salir del contenedor, salvo que ya haya una copia preparada con ese nombre, y registrado en el índice de preparación con cada id de documento que se refería a él en la base (para el deshacer del § 4.3) | **Nuevo** (#948) |
 | Abierto o exportado | Verificado y luego escrito en un archivo temporal (abrir) o en la ruta elegida (exportar) por el proceso principal, y marcado como descargado (§ 16) | Canales **nuevos** (#939) |
 | Repositorio cerrado, o app cerrada sin nada que recuperar | Se borra la carpeta de preparación de ese repositorio | **Nuevo** (#938) |
 | Arranque | Se borran todas las carpetas de preparación salvo la que nombra `recovery-source.json` (§ 11) | **Nuevo** (#938, #948) |
@@ -494,9 +498,9 @@ BPMN. `shell.openPath` no se usa hoy en ningún sitio (solo `shell.openExternal`
 
 | Canal | Qué hace |
 | --- | --- |
-| `lila:stageAttachment` | Muestra el diálogo nativo de abrir filtrado por la lista, comprueba los § 2.3–2.5, calcula el hash mientras copia a la carpeta de preparación, devuelve los metadatos de `attachment` o `null` (cancelado). Los bytes nunca cruzan IPC. |
+| `lila:stageAttachment` | Muestra el diálogo nativo de abrir filtrado por la lista, comprueba los § 2.3 y § 2.4 y el límite de tamaño del § 2.5, calcula el hash mientras copia a la carpeta de preparación, devuelve los metadatos de `attachment` o `null` (cancelado). Los bytes nunca cruzan IPC. |
 | `lila:openAttachment` | Encuentra la entrada y su nombre con la búsqueda de abajo, la verifica (§ 8), la escribe en una carpeta temporal con `safeExportName` y la abre con el sistema operativo (§ 16). |
-| `lila:exportAttachment` | Muestra el diálogo de guardar con `safeExportName`, verifica y escribe los bytes, y marca el archivo como descargado (§ 16). |
+| `lila:exportAttachment` | Muestra el diálogo de guardar con `safeExportName`, verifica y escribe los bytes, nunca sobre el repositorio abierto (§ 9.3), y marca el archivo como descargado (§ 16). |
 | `lila:readAttachment` | Devuelve los bytes verificados de una entrada `png`, `jpg`/`jpeg`, `gif` o `webp` para la vista previa; cualquier otra extensión se rechaza (`not-openable`), y también una entrada de más de 20.971.520 bytes (`too-large`), diga lo que diga `attachmentBytes`. Es la «lectura explícita de un adjunto» que RM-01 § 9.3 exime del techo de 8 MB de IPC. |
 
 **El archivo de origen se abre una vez.** `lila:stageAttachment` lo abre sin quedarse bloqueado en
@@ -504,6 +508,13 @@ un FIFO, toma el tipo y el tamaño de ese descriptor y copia desde él, aplicand
 los bytes que de verdad se copian: un archivo que no es regular, o que ya no está, es `unreadable`;
 uno que crece por encima del límite mientras se copia es `too-large`; ninguno deja una copia
 parcial. Un enlace simbólico que elige el usuario se sigue: lo que se guarda es un archivo regular.
+
+**La petición lleva el id del documento** al que va el archivo; el proceso principal lo comprueba
+contra su gramática y escribe con él el registro del índice. El flujo de «documento nuevo» elige el
+id antes de llamar. El límite de tamaño es el `attachmentBytes` del contenedor abierto tal como se
+leyó o escribió por última vez, o el valor por defecto cuando `dir` es `null`; el total del
+repositorio lo comprueba el renderer con `attachFile`, y un archivo preparado que entonces se rechaza
+queda sin usar hasta que se borra la carpeta.
 
 **El renderer nunca envía un nombre ni una ruta.** Los tres canales de lectura reciben el proyecto
 y un id de documento y un `sha256`. El proceso principal, por sí mismo:
@@ -517,11 +528,11 @@ y un id de documento y un `sha256`. El proceso principal, por sí mismo:
    3. si no, la operación se rechaza con el motivo `missing`.
 
    Toma `name` del sitio que respondió, nunca del renderer. Los bytes son los de ese nombre de
-   entrada en el contenedor, el almacén de bytes de la sesión o la carpeta de preparación, donde
-   estén; cuando el sitio que respondió nombra la entrada pero ninguno de ellos tiene sus bytes, la
-   operación se rechaza con el motivo `missing`. Se verifican de todos modos (§ 8). Un documento
-   cuyo adjunto se sustituyó en la sesión por los mismos bytes con otro nombre conserva el `name`
-   del contenedor para estos canales hasta que se guarda.
+   entrada en la carpeta de preparación o el almacén de bytes de la sesión cuando tienen esa
+   entrada, y si no en el contenedor; cuando el sitio que respondió nombra la entrada pero ninguno
+   de ellos tiene sus bytes, la operación se rechaza con el motivo `missing`. Se verifican de todos
+   modos (§ 8). Un documento cuyo adjunto se sustituyó en la sesión por los mismos bytes con otro
+   nombre conserva el `name` del contenedor para estos canales hasta que se guarda.
 
    Como la búsqueda pide un campo que nombre una entrada del § 2.2 con ese hash, estos canales
    responden `missing`, no `invalid`, a un documento en estado `invalid`: la ficha conoce el estado
@@ -590,7 +601,8 @@ bytes por IPC.
   Sus bytes nunca se escriben en IndexedDB antes de un guardado, donde serían bytes a los que ningún
   documento se refiere.
 - **Todo guardado escribe cada entrada con referencias que tiene el almacén de bytes de la sesión**,
-  preparada o leída, y las entradas escritas pasan a formar parte de lo que refleja IndexedDB.
+  preparada o leída, y las entradas escritas pasan a formar parte de lo que refleja IndexedDB. Los
+  bytes de un archivo añadido otra vez sustituyen a los que el almacén tenía con ese nombre (§ 6.1).
 
 - **El espejo de la sesión sigue en `localStorage`** (`lila.project.v1`) para el documento. La
   sustitución de todo el espejo por una copia de trabajo en IndexedDB, de RM-01 § 5.3, **no** la
@@ -660,8 +672,9 @@ catálogo (#93), y sube en uno la `revision` del documento (`baseRevision` se co
 3. Leer y calcular el hash. Escritorio: `crypto` de Node, en flujo, mientras se copia a la carpeta
    de preparación. Navegador: `crypto.subtle`. Un fallo de lectura es `unreadable`.
 4. Derivar el nombre de la entrada. Si la entrada aún no está en el repositorio ni preparada,
-   comprobar el total del repositorio (`repository-full`); si está, no se añade nada
-   (deduplicación).
+   comprobar el total del repositorio (`repository-full`); si está, cuenta una vez (deduplicación).
+   Los bytes recién leídos se preparan en los dos casos, y sustituyen a una copia preparada con ese
+   nombre.
 5. Preparar los bytes (§ 5: en el escritorio, un archivo en la carpeta de preparación; en el
    navegador, el almacén de bytes de la sesión, en memoria) y **luego** poner el campo, con `name` en
    NFC.
@@ -701,6 +714,7 @@ La mecánica del escritorio está en el § 16.
 | Falla la escritura en IndexedDB en el navegador, en un guardado | El guardado vale; se muestra el aviso de recuperación del § 5.3 |
 | Se recarga la pestaña del navegador después de añadir y antes de Guardar | Vuelve el último documento guardado, sin el archivo añadido (§ 5.3) |
 | La app se cae después de preparar y antes de poner el campo | Un archivo preparado al que nadie se refiere: se quita en el siguiente arranque (§ 5.2); en el navegador solo estaba en memoria |
+| La copia preparada ya no está cuando un guardado la necesita | El guardado se rechaza, `unreadable`, con el nombre del archivo; no se escribe nada y el documento sigue abierto (§ 14.2) |
 | La app se cae después de poner el campo y antes de Guardar | § 11 |
 
 ## 7. Cambios que no deben perder el campo
@@ -726,9 +740,10 @@ tipados:
   necesitan los nombres y tamaños de las entradas, que el directorio del ZIP o un listado de
   carpeta dan sin leer contenido.
 - **El hash se verifica siempre que se usan los bytes:** abrir, previsualizar, exportar uno,
-  extraer, el `lila catalog attachments --verify` explícito (§ 15), y — para las entradas a las
-  que se refiere un documento cargado — toda copia del repositorio a otro contenedor (§ 9.1). Un
-  guardado **en el sitio** no recalcula el hash de las entradas que no añadió.
+  extraer, el `lila catalog attachments --verify` explícito (§ 15), y — para las entradas a las que
+  se refiere un documento cargado — toda copia del repositorio a otro contenedor (§ 9.1). Un
+  guardado **en el sitio** no recalcula el hash de las entradas, salvo las de `staged`, que compara
+  (§ 14.2).
 - **Ante una diferencia** (V4) los dos tipos de uso difieren, y solo en esto: entregar un archivo
   al usuario **se rechaza**; copiar el repositorio **nunca** — la entrada se copia byte a byte y
   se informa (`attachmentsDamaged`). Perderla convertiría un archivo quizá recuperable en uno
@@ -748,7 +763,7 @@ tipados:
   escribió por última vez — se llame como se llame el comando. Todo lo que ya está ahí y que la
   sesión no cambió ni borró se queda como está; los adjuntos preparados se escriben; se quitan las
   entradas que permite el § 4.3, y también el archivo de un mapa cargado y luego borrado en la
-  sesión (RM-02 § 2.5). No se recalcula ningún hash salvo el de lo nuevo.
+  sesión (RM-02 § 2.5). No se recalcula ningún hash salvo el de las entradas preparadas (§ 14.2).
 - **Copia.** Cualquier otro destino. La copia lleva **toda entrada conservada, byte a byte**: los
   adjuntos a los que se refiere un documento, los que no tienen referencias (V5), los nombres
   fuera de la gramática (V6), las entradas bajo `maps/` y los demás nombres reservados que el
@@ -771,17 +786,19 @@ tipados:
   `lila project copy` es de #937.
 - **Las entradas conservadas de una carpeta** son, para esta regla, **los archivos bajo la
   estructura que el lector no cargó**: bajo los directorios reservados `attachments/`, `maps/`,
-  `analysis/`, `dashboards/` y `records/`, todo archivo que el lector no cargó — hoy, todos; con
-  RM-02, en `maps/`, un mapa excluido (un `formatVersion` más nuevo, un archivo roto, un nombre
-  fuera de su gramática) y cualquier archivo ajeno; `processes/<slug>/process.json`; y los
-  archivos de catálogo y de proceso que el lector excluyó por rotos o ilegibles. **No** «todo lo
-  que hay bajo `maps/`»: un mapa que se cargó es parte del documento, como en un archivo, donde un
-  mapa cargado no está en `LilaPreserved.entries`. Borrado en la sesión, lo quita el siguiente
-  guardado en el sitio y no lo lleva una copia; sin cambios, se escribe con sus bytes originales
-  (arriba). **Los demás archivos ajenos de una carpeta — un `README.md`, `.git/`, cualquier otra
-  cosa que no sea del escritor — no se llevan a un `.lila` ni se copian a otra carpeta**; se quedan
-  donde están, intactos. De un `.lila` a una carpeta, toda entrada conservada del archivo se
-  escribe como archivo, incluidas las que esta versión no entiende.
+  `analysis/`, `dashboards/` y `records/`, todo archivo que el lector no cargó: todos, salvo en
+  `maps/`, donde un mapa válido se carga y solo se conservan un mapa excluido (un `formatVersion`
+  más nuevo, un archivo roto, un nombre fuera de su gramática) y cualquier archivo ajeno, y en
+  `records/kpi-observation/` cuando RM-05 esté construido, por la misma regla;
+  `processes/<slug>/process.json`; y los archivos de catálogo y de proceso que el lector excluyó por
+  rotos o ilegibles. **No** «todo lo que hay bajo `maps/`»: un mapa que se cargó es parte del
+  documento, como en un archivo, donde un mapa cargado no está en `LilaPreserved.entries`. Borrado
+  en la sesión, lo quita el siguiente guardado en el sitio y no lo lleva una copia; sin cambios, se
+  escribe con sus bytes originales (arriba). **Los demás archivos ajenos de una carpeta — un
+  `README.md`, `.git/`, cualquier otra cosa que no sea del escritor — no se llevan a un `.lila` ni
+  se copian a otra carpeta**; se quedan donde están, intactos. De un `.lila` a una carpeta, toda
+  entrada conservada del archivo se escribe como archivo, incluidas las que esta versión no
+  entiende.
 - **Lo que una carpeta no sabe que conserva** (un hueco de hoy, ejecutado). Un `.lila` conserva toda
   entrada, pero un lector de carpeta lista como conservado solo lo que nombra el punto de arriba,
   así que estos archivos, escritos por una copia desde un `.lila`, no se llevan cuando esa carpeta
@@ -857,16 +874,16 @@ tipados:
 
 | Camino | Regla | Adjuntos con referencias | V5 | V6 | Otras entradas conservadas | Hash verificado | Ante una diferencia |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Guardar un `.lila` en el sitio — escritorio, CLI, MCP | En el sitio | Se quedan | Se quedan | Se quedan | Se quedan | Solo las entradas nuevas | — |
-| Guardar una carpeta en el sitio | En el sitio | Se quedan | Se quedan | Se quedan | Se quedan (intactas en disco) | Solo las entradas nuevas | — |
-| Guardar en el navegador al manejador de archivo recordado | En el sitio | Se llevan desde la memoria | Se llevan | Se llevan | Se llevan | Solo las entradas nuevas | — |
+| Guardar un `.lila` en el sitio — escritorio, CLI, MCP | En el sitio | Se quedan | Se quedan | Se quedan | Se quedan | Solo las entradas preparadas | — |
+| Guardar una carpeta en el sitio | En el sitio | Se quedan | Se quedan | Se quedan | Se quedan (intactas en disco) | Solo las entradas preparadas | — |
+| Guardar en el navegador al manejador de archivo recordado | En el sitio | Se llevan desde la memoria | Se llevan | Se llevan | Se llevan | Solo las entradas preparadas | — |
 | Guardar en el navegador por descarga, o a un archivo recién elegido | Copia | Se llevan | Se llevan | Se llevan | Se llevan | Sí | Se copia como esté, se informa |
 | Guardar en el navegador tras recargar | Copia | Se llevan desde IndexedDB | Se llevan | Se llevan | Se llevan | Sí | Se copia como esté, se informa |
 | «Guardar como» `.lila` → `.lila` | Copia | Se llevan | Se llevan | Se llevan | Se llevan | Sí | Se copia como esté, se informa |
 | «Guardar como» `.lila` → carpeta | Copia | Se llevan | Se llevan | Se llevan | Se llevan, como archivos | Sí | Se copia como esté, se informa |
 | «Guardar como» carpeta → carpeta | Copia | Se llevan | Se llevan | Se llevan | Se llevan las entradas conservadas de la carpeta; los demás archivos ajenos se quedan | Sí | Se copia como esté, se informa |
 | «Guardar como» carpeta → `.lila` | Copia | Se llevan | Se llevan | Se llevan | Se llevan las entradas conservadas de la carpeta; los demás archivos ajenos se quedan | Sí | Se copia como esté, se informa |
-| Primer Guardar de un `recovery.lila` restaurado, a la ruta de origen | En el sitio | Se quedan; los preparados se escriben | Se quedan | Se quedan | Se quedan | Solo las entradas nuevas | — |
+| Primer Guardar de un `recovery.lila` restaurado, a la ruta de origen | En el sitio | Se quedan; los preparados se escriben | Se quedan | Se quedan | Se quedan | Solo las entradas preparadas | — |
 | Primer Guardar de un `recovery.lila` restaurado, a otro sitio | Copia, desde el origen que nombra `recovery-source.json` | Se llevan | Se llevan | Se llevan | Se llevan | Sí | Se copia como esté, se informa |
 | `lila project copy` | Copia | Se llevan | Se llevan | Se llevan | Se llevan | Sí | Se copia como esté, se informa (`attachmentsDamaged`) |
 | «Guardar una copia sin archivos adjuntos…», `lila project copy --without-attachments` | Copia menos `attachments/` | Se omiten | Se omiten | Se omiten | Se llevan | — | — |
@@ -937,6 +954,15 @@ entrada dada **debe** seguir siendo byte a byte la que es (§ 13):
   En la copia cada documento conserva su campo `attachment` y muestra el archivo como no incluido.
   Abrir esa copia es V2 para cada documento: sin `problems`, sin más aviso que el estado de los
   propios documentos.
+- **Ni un adjunto exportado ni una copia sin archivos adjuntos pueden caer sobre el repositorio
+  abierto.** El proceso principal rechaza (`E-DESTINO-INVALIDO`), sin escribir nada, un destino que
+  sea el `.lila` abierto — el mismo archivo por identidad, no por cómo se escribe: incluidas otras
+  mayúsculas, un enlace duro y un enlace simbólico — o que esté dentro del proyecto de carpeta
+  abierto. Escribe un archivo temporal junto al destino y lo renombra, así que un fallo deja lo que
+  había, y nunca escribe a través de un enlace simbólico.
+- **En el navegador esa copia es una descarga**, nunca un archivo elegido con `showSaveFilePicker`:
+  Chromium vacía un archivo existente en cuanto se elige, antes de que la app reciba su manejador
+  (leído en su código fuente, sin probar), así que un rechazo llegaría tarde.
 - Una copia sin adjuntos que luego se guarda conserva sus campos. Adjuntar de nuevo el mismo
   archivo restaura la misma entrada, porque el nombre se deriva del contenido.
 - Para agentes: `lila project copy <in.lila> --out <out.lila> --without-attachments` (§ 15).
@@ -1003,7 +1029,8 @@ destruía, con adjuntos o sin ellos. 1.0.x lo sigue haciendo. Las reglas de abaj
   `LILA-ARCHIVE-DAMAGED` (`E-ARCHIVO-DANADO`), nunca se lee truncado: esa regla es de #845 (un
   recuento de entradas que dio la vuelta, un tamaño que miente, un directorio que no está donde dice
   el registro final). Un archivo cortado es `LILA-ZIP`. Las dos cosas existen hoy (ejecutado). El
-  CRC-32 no se comprueba.
+  CRC-32 no se comprueba. Cuando #951 añada esa comprobación, una diferencia en una entrada de adjunto
+  sigue V4 (§ 2.6): la entrada se conserva y se informa, y el repositorio se abre.
 - **Lo que un archivo puede ocupar una vez descomprimido** (la cota de inflado, #933). El tamaño del
   archivo no dice nada de lo que reserva abrirlo. Antes de inflar o copiar ninguna entrada, todo
   lector — `decodeLila`, `decodeLilaArchive` con `'skip'` o sin él, `readLilaPreserved` — toma el
@@ -1015,12 +1042,18 @@ destruía, con adjuntos o sin ellos. 1.0.x lo sigue haciendo. Las reglas de abaj
   2. rechaza dos registros cuyas entradas locales se solapan, sea cual sea el total:
      `LILA-ARCHIVE-DAMAGED`. Una entrada local son los bytes desde su cabecera local hasta el final
      de sus datos; dos registros que nombran la misma cabecera local se solapan. Ningún escritor
-     produce eso, y «dañado» es lo que le sirve al usuario para actuar.
+     produce eso, y «dañado» es lo que le sirve al usuario para actuar;
+  3. rechaza dos registros con el mismo nombre, comparado exacto: `LILA-ARCHIVE-DAMAGED`. Ningún
+     escritor de este proyecto los produce, y leer uno descartaría el otro en silencio.
 
   Los tamaños de los campos extra ZIP64 se resuelven antes. Un `0xFFFFFFFF` que se queda sin uno no
   es un tamaño: no se suma, y el registro se rechaza como dañado, igual que hoy. Las comprobaciones
-  de #845 sobre el propio directorio van antes de las dos, y las que hace sobre el contenido,
+  de #845 sobre el propio directorio van antes de las tres, y las que hace sobre el contenido,
   después.
+- **Un registro cuyo nombre termina en `/` es una carpeta y no contiene nada.** Uno que contiene bytes
+  sigue sin leerse como archivo, pero `problems` lo nombra: `is a folder name that holds <n> bytes;
+  ignored and not written.` Hoy se descarta sin una línea (ejecutado por el revisor de este
+  contrato; #933).
 - **Ejemplos** (hechos a mano; los dos primeros abren hoy, ejecutado):
 
   | Archivo | Hoy | Con esta regla |
@@ -1161,8 +1194,8 @@ sobreviviera a todo camino de guardado del § 9.1** (decisión 5 del § 19); las
 cumplieron esa condición.
 
 **La cota de inflado puede rechazar un archivo que hoy abre** (§ 10.1): uno cuyas entradas ocupan 2
-GiB o más descomprimidas, que la versión de hoy sabe escribir y leer (ejecutado por el revisor de
-#933: 2,25 MB en disco, 2,3 GB descomprimido). Queda intacto, y se abre como proyecto de carpeta una
+GiB o más descomprimidas, que la versión de hoy sabe escribir y leer (ejecutado por el revisor
+de #933: 2,25 MB en disco, 2,3 GB descomprimido). Queda intacto, y se abre como proyecto de carpeta una
 vez descomprimido.
 
 ## 13. Salidas idénticas byte a byte
@@ -1200,7 +1233,11 @@ Lo que cambia a propósito, frente a hoy:
   esquema.
 - Un miembro de `limits` por encima de 1.073.741.824 se informa como inválido (y se sigue
   escribiendo como se encontró).
-- Un archivo que descomprimido ocupa 2 GiB o más, o cuyos registros se solapan, se rechaza (§ 10.1).
+- Un archivo que descomprimido ocupa 2 GiB o más, cuyos registros se solapan, o que tiene dos
+  registros con el mismo nombre, se rechaza (§ 10.1). Una herramienta que añade a un ZIP un archivo
+  cambiado sin quitar el anterior (`zipfile` de Python, en modo de añadir) produce un par así.
+- `problems` gana una línea para un registro que contiene bytes con un nombre que termina en `/`
+  (§ 10.1).
 - Una copia a una carpeta con un nombre que ninguna carpeta puede tener se rechaza con
   `LILA-ENTRY-PATH` en vez de con un error del sistema en bruto (§ 9.1).
 
@@ -1423,7 +1460,8 @@ export function verifyAttachment(ref: AttachmentRef, bytes: Uint8Array): Promise
 
 /**
  * For a caller that holds a LilaPreserved (an archive writer, the browser): `preserved` with the
- * entries of `remove` taken out and those of `staged` that `document` refers to put in.
+ * entries of `remove` taken out and those of `staged` that `document` refers to put in, over an
+ * entry of the same name.
  */
 export function withAttachments(
   document: ProjectDocument, preserved: LilaPreserved,
@@ -1478,11 +1516,18 @@ export function writeLilaFile(file: string, document: ProjectDocument, options?:
 
 Cómo se comportan los dos escritores con ellas:
 
-- **`staged`.** Quien llama pasa toda entrada que tiene en la sesión, preparada o leída; el escritor
-  escribe una solo si el documento que guarda se refiere a ella (§ 4.3) y el destino, o lo que lleva
-  la copia, no la tiene ya. Un `CheckedEntry` se copia en flujo desde el archivo que se comprobó,
-  nunca desde lo que su ruta nombre después. Así vuelve también una entrada cuando se deshace una
-  retirada.
+- **`staged`.** Quien llama pasa toda entrada añadida en la sesión, y toda entrada que quitó un
+  guardado de esta sesión, incluidas las de la limpieza. El escritor considera una solo si el
+  documento que guarda se refiere a ella (§ 4.3). La escribe cuando el destino, o lo que lleva la
+  copia, no la tiene, **o la tiene con bytes que no corresponden a su nombre** y los preparados sí;
+  solo las entradas de `staged` se comparan así. Una entrada sustituida así está en
+  `attachmentsWritten`, no en `attachmentsDamaged`. Un `CheckedEntry` se copia en flujo desde el
+  archivo que se comprobó, nunca desde lo que su ruta nombre después. Así vuelve también una entrada
+  cuando se deshace una retirada.
+- **Un archivo preparado que el guardado necesita y no puede leer** — ya no está en la carpeta de
+  preparación — hace que se rechace el guardado: `LILA-ATTACHMENT`, `unreadable`, con el nombre del
+  archivo. No se escribe nada y el documento sigue abierto; añadir otra vez el archivo, o quitar el
+  adjunto, permite guardar.
 - **`baseline`.** Un guardado en el sitio quita lo que permite `settleAttachments`. Sin `baseline`,
   o con `null`, no quita nada: quien llama sin conocer esta opción se comporta como hoy.
 - **`prune`.** Un guardado en el sitio quita además las entradas que nombra `pruneAttachments`, bajo
@@ -1491,17 +1536,17 @@ Cómo se comportan los dos escritores con ellas:
   `writeProjectFolder` una copia es una llamada con `kept`; para `writeLilaFile`, una con
   `preserved`, o sobre cualquier cosa que no sea el archivo del mismo proyecto.
 - **`WriteReport`**, cada lista con nombres de entrada en el orden del § 2.7. `attachmentsWritten`:
-  en el sitio, las entradas que añadió este guardado; en una copia, toda entrada del § 2.2 que
-  escribió. `attachmentsRemoved`: las entradas que quitó el § 4.3; siempre vacía en una copia.
-  `attachmentsNotIncluded`: las entradas que nombra un campo válido y que el resultado no tiene.
-  `attachmentsDamaged`: las entradas a las que este guardado calculó el hash o midió y que no son lo
-  que dice un campo (V3, V4). Guardar un diagrama suelto (`diagramOnly`) informa cuatro listas
-  vacías.
-- **Orden del commit en una carpeta.** Las entradas de adjunto nuevas van primero, antes de la fila
-  1 del § 14.1, para que una caída deje como mucho una entrada sin referencias; las quitadas van al
-  final, después del manifiesto y del listado nuevo del § 4.3, hecho dentro del commit, por el mismo
-  `commitWithRollback`. Si ese listado encuentra un archivo que se refiere a una entrada, la entrada
-  se queda.
+  en el sitio, las entradas que añadió o sustituyó este guardado; en una copia, toda entrada del
+  § 2.2 que escribió. `attachmentsRemoved`: las entradas que quitó el § 4.3; siempre vacía en una
+  copia. `attachmentsNotIncluded`: las entradas que nombra un campo válido y que el resultado no
+  tiene. `attachmentsDamaged`: las entradas a las que este guardado calculó el hash o midió y que no
+  son lo que dice un campo (V3, V4). Guardar un diagrama suelto (`diagramOnly`) informa cuatro
+  listas vacías.
+- **Orden del commit en una carpeta.** Las entradas de adjunto nuevas y las sustituidas van primero,
+  antes de la fila 1 del § 14.1, para que una caída deje como mucho una entrada sin referencias; las
+  quitadas van al final, después del manifiesto y del listado nuevo del § 4.3, hecho dentro del
+  commit, por el mismo `commitWithRollback`. Si ese listado encuentra un archivo que se refiere a
+  una entrada, la entrada se queda.
 
 Canales del escritorio (`apps/desktop/src/bridge.ts`). Ningún argumento es una ruta ni un nombre
 de archivo:
@@ -1511,7 +1556,7 @@ de archivo:
 interface AttachmentTarget { readonly project: string; readonly dir: string | null; readonly id: string; readonly sha256: string }
 
 // lila:stageAttachment — the dialog, the checks and the copy happen in the main process
-stageAttachment(request: { readonly project: string; readonly dir: string | null }): Promise<AttachmentRef | null>;
+stageAttachment(request: { readonly project: string; readonly dir: string | null; readonly id: string }): Promise<AttachmentRef | null>;
 // lila:openAttachment — resolves once the file was handed to the operating system; `not-marked` when it could not be marked
 openAttachment(target: AttachmentTarget): Promise<void>;
 // lila:exportAttachment — null when the dialog was cancelled; `marked`: the downloaded-file mark of § 16 was set
@@ -1635,7 +1680,9 @@ Un adjunto, su nombre y el archivo que lo trae pueden venir de cualquiera. En re
   que el escritorio marca como descargados tanto la **copia temporal que abre** como el **archivo
   que exporta**, igual que un navegador; el sistema y Office los tratan entonces con la cautela que
   tienen para uno (Gatekeeper, Vista protegida):
-  - macOS: el atributo extendido `com.apple.quarantine`. Se pone antes de que el archivo pase a solo
+  - macOS: el atributo extendido `com.apple.quarantine`, con el valor
+    `0081;<hora Unix en hexadecimal>;Lila Modeler;`. El sistema acepta ahí cualquier texto
+    (ejecutado), así que un valor equivocado no da error. Se pone antes de que el archivo pase a solo
     lectura: en un archivo con modo 400 se rechaza (ejecutado);
   - Windows: un flujo de datos alternativo `Zone.Identifier` con `[ZoneTransfer]` y `ZoneId=3`. No se
     probó en una máquina Windows para este contrato;
@@ -1757,8 +1804,13 @@ los valores recomendados hasta que el dueño diga otra cosa. La decisión 7 la a
    no una casilla de «Guardar como» (§ 9.3). **Recomendado: sí**, después de todo lo demás.
 7. **Cuánto puede ocupar un `.lila` una vez descomprimido** (§ 10.1). Cualquier cota rechaza también
    un proyecto real que se comprima muy bien. **Recomendado: 2 GiB**, la cota que ya tiene su
-   archivo (`ARCHIVE_BYTES`): si el dueño prefiere otro valor solo cambia una constante. El archivo
-   rechazado está intacto y se abre como proyecto de carpeta una vez descomprimido.
+   archivo (`ARCHIVE_BYTES`). El archivo rechazado está intacto y se abre como proyecto de carpeta
+   una vez descomprimido. El valor es barato de cambiar solo hasta que se publica. Subirlo después
+   produce archivos que la versión anterior rechaza; bajarlo después rechaza archivos que antes
+   abrían. «Rechazar solo lo que no está ya abierto», que nunca impediría un guardado, se consideró y
+   falla: Lila escribiría un archivo que no puede volver a abrir. La cota no protege a un teléfono ni
+   a una pestaña del navegador de un archivo justo por debajo: 600 MiB de ceros en 0,6 MB abren y se
+   quedan en memoria (ejecutado por el revisor de este contrato).
 
 Las cuatro decisiones de RM-01 § 10 siguen como están.
 
@@ -1768,14 +1820,16 @@ Lo que este contrato exige y necesita un mecanismo que hoy no existe, y el issue
 tamaños son S (horas), M (uno o dos días), L (varios días), para un autor con pruebas.
 
 **Las entradas conservadas sobreviven a todo camino de guardado** (el requisito previo; § 9.1,
-§ 10.1, § 11): construido, por #814 (los límites del archivo, un guardado sobre un archivo ilegible),
-#815 y #816 (copias desde y hacia carpetas, bytes originales, nombres que chocan), #817 (el origen
+§ 10.1, § 11): construido, por #814 (los límites del archivo, un guardado sobre un archivo
+ilegible), #815 y #816 (copias desde y hacia carpetas, bytes originales, nombres que chocan), #817 (el origen
 en el escritorio, la recuperación) y #818 y #819 (el almacén del navegador y su pregunta antes de un
 guardado con pérdida). El lector de #845 rechaza los archivos dañados. Lo que queda:
 
 | Requisito | Mecanismo que falta | Tamaño |
 | --- | --- | --- |
-| Ninguna entrada se pierde por su nombre (§ 3) | `readZip` reúne las entradas en un objeto sin prototipo, para que `__proto__` sobreviva. Ningún issue lo recoge; encaja en #933, que trabaja en el mismo lector | S |
+| Ninguna entrada se pierde por su nombre (§ 3) | `readZip` reúne las entradas en un objeto sin prototipo, para que `__proto__` sobreviva (#933) | S |
+| Ninguna entrada se pierde por su nombre (§ 10.1) | Los lectores rechazan dos registros con el mismo nombre (#933) | S |
+| No se descartan bytes en silencio (§ 10.1) | Una línea en `problems` para un registro que contiene bytes con un nombre que termina en `/` (#933) | S |
 
 **Adjuntos:**
 
@@ -1804,6 +1858,7 @@ guardado con pérdida). El lector de #845 rechaza los archivos dañados. Lo que 
 | --- | --- | --- |
 | Los archivos bajo `catalog/` o `processes/` que una carpeta no sabe que conserva los lleva una copia (§ 9.1) | Un lector de carpeta que los liste; hasta entonces el hueco está documentado en `PROJECT_FORMAT.md` | S |
 | Una copia a una carpeta en Windows conserva todo nombre de V6 o desconocido | Una regla para los nombres que solo Windows rechaza o cambia: dispositivos reservados, un punto o espacio final, `< > : " \| ? *`. En macOS se escriben tal cual (ejecutado); en Windows no se probó. Las entradas de adjunto no pueden tener nombres así. Por decidir antes de publicar una versión 2.0 de escritorio para Windows | S |
+| Una carpeta reservada con otras mayúsculas (`Attachments/<sha256>.pdf`, `Catalog/document/x.json`; solo la tiene un archivo hecho a mano) sigue siendo una entrada conservada tras una copia a una carpeta en macOS | Una regla en el plan de copia. Hoy no produce ningún choque, y la carpeta se vuelve a leer con ella como adjunto, o como objeto cargado (ejecutado por el revisor de este contrato) | S |
 | Un `.lila` de 2 GiB o más | Un lector de archivo que tome el archivo por trozos, y su equivalente en el navegador | L |
 | RM-01 § 9.3: 400 MB de memoria del renderer con el repositorio abierto, en el navegador — en riesgo por lectura del código, no medido (§ 5.3) | Si la medida falla: lectura perezosa del archivo (conservar el `File`, leer entradas por trozos) y un escritor que reutilice las entradas intactas | L |
 | RM-01 § 9.3: Guardar en 3 s / 5 s con 200 MB de adjuntos | Nada, si la medida en el hardware de referencia se cumple; si no, el mismo escritor | Desconocido hasta medir |
@@ -1828,7 +1883,7 @@ guardado** — al que la decisión 5 condiciona una publicación y del que depen
 | 3 | Escritorio: el contenedor de origen de cada proyecto, `recovery-source.json` y su restauración | M | **Hecha:** #817 | Escritorio |
 | 4 | Navegador: el almacén en IndexedDB, Guardar tras una recarga, la pregunta cuando faltan entradas | M–L | **Hecha:** #818, #819 | `apps/web/src/store/`, `project.ts` |
 | 5 | El modelo de adjuntos: gramática, validación V1–V8, `attachmentIndex`, `limitsOf` y el techo de 1 GiB, `safeExportName`, `attachments: 'skip'` | M | #932 | Solo motor |
-| – | Seguridad del contenedor: la cota de inflado, registros que se solapan, nombres que una carpeta no puede tener | M | #933 | Solo motor. Comparte `lila.ts` con #932 |
+| – | Seguridad del contenedor: la cota de inflado, registros que se solapan o se repiten, nombres que una carpeta no puede tener | M | #933 | Solo motor. Comparte `lila.ts` con #932 |
 | 6 | Operaciones: `attachFile`, `detachFile`, `settleAttachments`, `pruneAttachments`, el rechazo de `attachment` (#934); los dos escritores con `staged`, `baseline`, `prune` y el informe (#935) | M + L | #934, #935 | Solo motor. Tras la 5 |
 | 7 | CLI y MCP: `catalog attach|detach|extract|attachments`, los resúmenes, los esquemas de MCP (#936); `project copy`, `project limits` (#937); `docs/CLI.md`, `docs/MCP.md` | M + S | #936, #937 | Motor y `packages/mcp`. Tras la 6 |
 | 8 | Escritorio: la carpeta de preparación, la presencia y el vigilante (#938); el guardado, el informe, deshacer y la recuperación (#948); abrir, exportar, leer y la marca de archivo descargado (#939) | L | #938, #948, #939 | **Necesita escritorio.** Tras la 6, en ese orden. Caliente: `strings.*`; #948 también `App.tsx` |

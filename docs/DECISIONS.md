@@ -1180,11 +1180,11 @@ ADR-036 was written on 2.0.0-alpha.2, before kept entries survived a copy. `docs
 describes what #814–#819 and #845 built, and settles what they left open:
 
 1. **What an archive takes once unpacked is bounded.** A `.lila` of 1.1 MB made by hand allocates
-   525 MB today, and nothing stops it. Before anything is inflated or copied, a reader adds the larger
-   of the two sizes of every record and refuses 2,147,483,648 bytes or more
-   (`E-LIMITE-ARCHIVO`, `reason: 'inflated'`); two records that overlap are a damaged archive
-   (`E-ARCHIVO-DANADO`). The writer keeps to the same total. The file is never touched, and opens as
-   a folder project once unzipped.
+   525 MB today, and nothing stops it. Before anything is inflated or copied, a reader adds the
+   larger of the two sizes of every record and refuses 2,147,483,648 bytes or more
+   (`E-LIMITE-ARCHIVO`, `reason: 'inflated'`); two records that overlap, or that have the same name,
+   are a damaged archive (`E-ARCHIVO-DANADO`). The writer keeps to the same total. The file is never
+   touched, and opens as a folder project once unzipped.
 2. **A copy into a folder refuses a name no folder can hold** (U+0000; a segment over 255 bytes; a
    last segment over 205, which leaves room for the temporary names) before writing anything, with
    `LILA-ENTRY-PATH`.
@@ -1197,14 +1197,18 @@ describes what #814–#819 and #845 built, and settles what they left open:
 5. **In the browser a file added and not saved is in memory only.** The document mirror holds the last
    saved project, so bytes stored before a save would belong to a field a reload does not restore.
 6. **Both writers take the staged entries and the baseline, and report** what they wrote, removed,
-   left out and found damaged. Without a baseline nothing is removed.
+   left out and found damaged. Without a baseline nothing is removed. An entry whose bytes no longer
+   match its name is replaced when the right file is added again; no other entry is rewritten.
+7. **An exported file and a copy without attached files never land on the open repository**, decided
+   by file identity.
 
 Checked on published releases: version 3 is what protects attachments from them, since none can open
 it. A *Save as* onto such a file from 1.0.x replaces it whole, after the system's own question, and no
 rule here can change that.
 
 Consequences: no new public code; one new reason of `E-ADJUNTO`. A real project that unpacks to 2
-GiB or more and opens today is refused. Names only Windows refuses, in kept entries that are not
+GiB or more and opens today is refused; once released, that bound cannot move without files one
+release opens and another refuses. Names only Windows refuses, in kept entries that are not
 attachments, are left to an issue of their own.
 
 ---

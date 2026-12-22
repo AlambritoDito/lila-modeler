@@ -1240,9 +1240,9 @@ dejaron abierto:
 1. **Lo que un archivo ocupa una vez descomprimido tiene una cota.** Hoy un `.lila` de 1,1 MB hecho
    a mano reserva 525 MB, y nada lo detiene. Antes de inflar o copiar nada, un lector suma el mayor
    de los dos tamaños de cada registro y rechaza 2.147.483.648 bytes o más (`E-LIMITE-ARCHIVO`,
-   `reason: 'inflated'`); dos registros que se solapan son un archivo dañado (`E-ARCHIVO-DANADO`).
-   El escritor respeta el mismo total. El archivo nunca se toca, y se abre como proyecto de carpeta
-   una vez descomprimido.
+   `reason: 'inflated'`); dos registros que se solapan, o que tienen el mismo nombre, son un archivo
+   dañado (`E-ARCHIVO-DANADO`). El escritor respeta el mismo total. El archivo nunca se toca, y se
+   abre como proyecto de carpeta una vez descomprimido.
 2. **Una copia a una carpeta rechaza un nombre que ninguna carpeta puede tener** (U+0000; un
    segmento de más de 255 bytes; un último segmento de más de 205, que deja sitio a los nombres
    temporales) antes de escribir nada, con `LILA-ENTRY-PATH`.
@@ -1257,15 +1257,20 @@ dejaron abierto:
    tiene el último proyecto guardado, así que los bytes almacenados antes de un guardado serían de un
    campo que una recarga no restaura.
 6. **Los dos escritores reciben las entradas preparadas y la base, e informan** de lo que escribieron,
-   quitaron, dejaron fuera y encontraron dañado. Sin base no se quita nada.
+   quitaron, dejaron fuera y encontraron dañado. Sin base no se quita nada. Una entrada cuyos bytes ya
+   no corresponden a su nombre se sustituye cuando se añade otra vez el archivo correcto; ninguna
+   otra se reescribe.
+7. **Un archivo exportado y una copia sin archivos adjuntos nunca caen sobre el repositorio
+   abierto**, decidido por identidad de archivo.
 
 Comprobado en las versiones publicadas: lo que protege de ellas a los adjuntos es la versión 3, porque
 ninguna la puede abrir. Un *Guardar como* de 1.0.x sobre un archivo así lo sustituye entero, tras la
 pregunta del propio sistema, y ninguna regla de aquí puede cambiarlo.
 
 Consecuencias: ningún código público nuevo; un motivo nuevo de `E-ADJUNTO`. Un proyecto real que
-descomprimido ocupa 2 GiB o más y que hoy abre se rechaza. Los nombres que solo Windows rechaza, en
-entradas conservadas que no son adjuntos, quedan para un issue propio.
+descomprimido ocupa 2 GiB o más y que hoy abre se rechaza; una vez publicada, esa cota no se puede
+mover sin que haya archivos que una versión abre y otra rechaza. Los nombres que solo Windows
+rechaza, en entradas conservadas que no son adjuntos, quedan para un issue propio.
 
 ---
 

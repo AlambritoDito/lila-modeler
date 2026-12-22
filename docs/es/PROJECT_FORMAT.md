@@ -344,8 +344,9 @@ ninguno de los dos lleva bytes con honestidad. La regla es la de [adjuntos](ATTA
   sistemas (`LILA-NAME-CLASH`, mostrado como `E-NOMBRE-DUPLICADO`) antes de escribir nada. Quien
   llama al motor y escribe un destino nuevo sin pasarlas lo escribe sin ellas.
 - **Las entradas conservadas de una carpeta** son los archivos de la disposición que el lector no
-  cargó (`listKeptEntries`, `readKeptEntry`): todo archivo bajo `attachments/`, `maps/`,
-  `analysis/`, `dashboards/` y `records/`, `processes/<slug>/process.json`, y los objetos del
+  cargó (`listKeptEntries`, `readKeptEntry`): todo archivo bajo `attachments/`,
+  `analysis/`, `dashboards/` y `records/`, en `maps/` solo un mapa excluido y cualquier archivo ajeno
+  (un mapa válido se carga), `processes/<slug>/process.json`, y los objetos del
   catálogo, escenarios y corridas que excluyó. La basura nunca es una de ellas, y un symlink entre
   ellas se excluye y se avisa, nunca se sigue. **Los demás archivos ajenos de una carpeta** (un
   `README.md`, `.git/`, un `notes.md` en la raíz) no se llevan a un `.lila` ni se copian a otra

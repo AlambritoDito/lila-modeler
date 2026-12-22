@@ -644,13 +644,14 @@ decisiones del dueño de § 10 se mantienen.
   nombre de entrada cuyo hash es `sha256`; si no, el documento se informa y su adjunto tiene el
   estado **invalid**; el campo se conserva tal como está escrito ([RM-04](ATTACHMENTS.md) § 2.6,
   V1). Nada de `name`, tampoco su extensión, lo invalida ([RM-04](ATTACHMENTS.md) § 2.3).
-- **Inmutable y compartido.** Un adjunto nunca se reescribe: cambiar el archivo de un documento
-  escribe una entrada nueva y apunta el documento a ella. Dos documentos con los mismos bytes
-  comparten una entrada. Un guardado en el sitio quita una entrada solo si un documento cargado se
-  refería a ella cuando el repositorio se leyó o escribió por última vez, ya nada se refiere a ella
-  y, en una carpeta, un listado nuevo no encuentra ningún archivo que lo haga; ante cualquier duda
-  se conserva ([RM-04](ATTACHMENTS.md) § 4.3). Una entrada sin referencias encontrada al abrir (una
-  mezcla, una edición a mano) se informa y se conserva.
+- **Inmutable y compartido.** Un adjunto cuyos bytes corresponden a su nombre nunca se reescribe
+  ([RM-04](ATTACHMENTS.md) § 2.2): cambiar el archivo de un documento escribe una entrada nueva y
+  apunta el documento a ella. Dos documentos con los mismos bytes comparten una entrada. Un guardado
+  en el sitio quita una entrada solo si un documento cargado se refería a ella cuando el repositorio
+  se leyó o escribió por última vez, ya nada se refiere a ella y, en una carpeta, un listado nuevo
+  no encuentra ningún archivo que lo haga; ante cualquier duda se conserva ([RM-04](ATTACHMENTS.md)
+  § 4.3). Una entrada sin referencias encontrada al abrir (una mezcla, una edición a mano) se
+  informa y se conserva.
 - **Integridad:** el hash se calcula al añadir el archivo y se verifica siempre que se leen los bytes
   (abrir, exportar, copiar a otro contenedor). Una discrepancia impide abrir o exportar ese archivo
   (`E-ADJUNTO`, `hash-mismatch`) y lo marca como dañado durante la sesión; no añade ninguna línea a
