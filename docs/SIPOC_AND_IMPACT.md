@@ -523,10 +523,10 @@ and after those of its references.
   supplied, received from and reported like any other. `toString` and `__proto__` are outside the
   grammar of object ids, so a `ref` with one never resolves; it is kept and shown. Every lookup by an
   id read from a file goes through a `Map` or an own-property check.
-- **An element with such an id** (`constructor`, `toString`, `__proto__`) makes its process unreadable
-  today **(ran)**, because bpmn-moddle takes it for a repeated id. Until #762 changes that, the SIPOC
-  table gives the reason and the impact report lists the process in `unreadable`; neither may show it
-  as a process without tasks.
+- **An element with such an id.** Since #956 (`5b6914be`), `constructor` and `toString` are read like
+  any other element id, and only `__proto__` still makes its process unreadable **(ran at
+  `e8de79ea`)**. Then the SIPOC table gives the reason and the impact report lists the process in
+  `unreadable`; neither may show it as a process without tasks.
 - An id is compared exactly: case matters and nothing is trimmed, as for every reference today.
 
 ## 9. Engine surface (sketch)

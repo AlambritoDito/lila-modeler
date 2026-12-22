@@ -544,10 +544,10 @@ detrás de los de sus referencias.
   gramática de los ids de objeto, así que un `ref` con uno nunca se resuelve; se conserva y se muestra.
   Toda búsqueda por un id leído de un archivo pasa por un `Map` o por una comprobación de propiedad
   propia.
-- **Un elemento con un id así** (`constructor`, `toString`, `__proto__`) hace ilegible su proceso hoy
-  **(ejecutado)**, porque bpmn-moddle lo toma por un id repetido. Mientras #762 no lo cambie, la tabla
-  SIPOC da el motivo y el informe de impacto lista el proceso en `unreadable`; ninguno puede mostrarlo
-  como un proceso sin tareas.
+- **Un elemento con un id así.** Desde #956 (`5b6914be`), `constructor` y `toString` se leen como
+  cualquier otro id de elemento, y solo `__proto__` sigue haciendo ilegible su proceso **(ejecutado en
+  `e8de79ea`)**. Entonces la tabla SIPOC da el motivo y el informe de impacto lista el proceso en
+  `unreadable`; ninguno puede mostrarlo como un proceso sin tareas.
 - Un id se compara tal cual: las mayúsculas importan y no se recorta nada, como en todas las
   referencias hoy.
 
