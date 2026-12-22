@@ -1,0 +1,734 @@
+// The app around the history, for its tests: files, modelers, both interfaces and the port, with
+// random sequences and an oracle. The oracle keeps its own copy of every file, id, revision and
+// entry, and counts memory and losses by itself: it reads what the history offers and what it says,
+// never its counters (it only compares `lost()` with what it counted).
+// From the model of the design (`docs/design/workspace/tools/history-model.mjs`), with the history
+// itself in the place of the model's rules. Not part of the app.
+import assert from 'node:assert/strict';
+import type { HistoryEntry, InPlace } from '../contracts';
+import { History, type Limits } from './historia';
+import type { Notice, Part, Port } from './port';
+
+export const MANIFEST = 'lila-project.json';
+export const diagram = (slug: string): string => `processes/${slug}/model.bpmn`;
+export const scenarioFile = (slug: string, name: string): string => `processes/${slug}/scenarios/${name}.json`;
+export const mapFile = (n: number): string => `maps/${n}.json`;
+export const role = (id: string | number): string => `catalog/role/${id}.json`;
+type Kind = 'd' | 's' | 'm' | 'c' | 'manifest';
+const kind = (f: string): Kind => (f === MANIFEST ? 'manifest' : f.startsWith('maps/') ? 'm' : f.startsWith('catalog/') ? 'c' : f.endsWith('.bpmn') ? 'd' : 's');
+const isCanvas = (f: string): boolean => kind(f) === 'd' || kind(f) === 'm';
+const slugOf = (f: string): string => f.split('/')[1]!;
+const nameOf = (f: string): string => f.split('/')[3]!.slice(0, -5);
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- the contents of the fake files are free JSON
+type Json = any;
+const read = (t: string | null): Json => (t === null ? null : JSON.parse(t));
+const str = JSON.stringify;
+
+export interface Canvas { readonly id: number; readonly file: string; c: string; st: { before: number[]; after: number[] }[]; i: number; lossy?: boolean }
+interface Run { id: number; slug: string; scen: string; mrev: number; srev: number; of: string }
+interface Check { before: Map<string, string | null>; after: Map<string, string | null>; gone: number[] }
+export interface Options extends Limits { readonly v2: boolean; readonly visits?: boolean; readonly dirtyByPosition?: boolean; readonly dirtyWithoutStudio?: boolean; readonly restartsNames?: boolean }
+
+export class World {
+  readonly files = new Map<string, { c: string | null; rev: number }>();
+  readonly canvases = new Map<number, Canvas>();
+  readonly history: History;
+  readonly said: Notice[] = [];
+  runs: Run[] = [];
+  ids = new Map<string, string>();
+  v3: boolean;
+  studio = false;
+  visited = false;
+  visible: string[] = [];
+  screen: { d: string; m: string | null } = { d: diagram('A'), m: null };
+  typing: { path: string; value: number; invalid: boolean } | null = null;
+  slot: null | { catalog: Map<string, string | null>; processes: Map<string, { was: string; token: number; rev: number }>; after: string } = null;
+  /** Injected once: the listener, a command of a modeler, or a write of a file. */
+  fail: { listening?: boolean; command?: boolean; write?: boolean; recover?: boolean } = {};
+  private n = 0;
+  private k = 0;
+  private idn = 0;
+  private today = new Map<string, number>(); // before the first visit: the app's own modelers
+  private savedToken = '';
+  private savedAt = 0;
+  private saved = '';
+  private savedRuns = '';
+  private savedMaps = new Map<string, string>();
+  private disk!: { files: Map<string, { c: string | null; rev: number }>; runs: Run[]; v3: boolean; ids: Map<string, string> };
+
+  // ---- the oracle's own memory -------------------------------------------------------------------
+  private truth = new Map<string, string>();
+  private high = new Map<string, number>();
+  private deleted = new Set<string>();
+  private idSeen = new Map<string, string>();
+  private checks = new Map<number, Check>();
+  private offered = new Set<number>();
+  private grew = false;
+  private counted = 0;
+  private heard = 0;
+  private waiting = new Map<string, number>(); // run text → entry that holds it
+  private known = new Set<number>();
+  /** Injected faults whose notices are expected. */
+  private expectFailed = false;
+
+  constructor(readonly o: Options) {
+    this.v3 = !o.v2;
+    this.history = new History(this.port(), o);
+    for (const slug of ['A', 'B', 'C']) {
+      this.put(diagram(slug), str({ ed: [], rf: [] }));
+      if (this.v3) this.give(slug);
+      this.put(scenarioFile(slug, 'as-is'), str({ x: 0 }));
+    }
+    this.put(mapFile(1), str({ ed: [], name: 'map', gone: [] }));
+    if (this.v3) for (const r of [1, 2]) this.put(role(r), str({ x: 0, link: r === 1 ? this.ids.get('B') : null }));
+    this.put(MANIFEST, str({ title: 'P', order: ['A', 'B', 'C'], names: { A: 'A', B: 'B', C: 'C' }, ids: [...this.ids] }));
+    this.today.set(this.screen.d, this.newCanvas(this.screen.d, this.files.get(this.screen.d)!.c!));
+    this.writeDisk();
+  }
+
+  // ---- files -------------------------------------------------------------------------------------
+  private currentId(path: string): number | undefined { return this.visited ? this.history.current(path) : this.today.get(path); }
+  /** What a reader of the app gets: a diagram or map from its current modeler and, without one, from its file. */
+  content(path: string): string | null {
+    const file = this.files.get(path);
+    if (!file || file.c === null) return null;
+    const id = isCanvas(path) ? this.currentId(path) : undefined;
+    return id === undefined ? file.c : this.canvases.get(id)!.c;
+  }
+  private rev(path: string): number { return this.files.get(path)!.rev; }
+  /** A change of the app: one more revision, also for a new file with a name used before (its rule, not the history's). */
+  private put(path: string, c: string | null): void {
+    const f = this.files.get(path);
+    const again = f && (f.c !== null || !this.o.restartsNames) ? f.rev : 0;
+    this.files.set(path, { c, rev: c === null ? f!.rev : again + 1 });
+  }
+  paths(k: Kind): string[] { return [...this.files].filter(([p, f]) => f.c !== null && kind(p) === k).map(([p]) => p); }
+  slugs(): string[] { return read(this.content(MANIFEST)).order; }
+  scenarios(slug: string): string[] { return this.paths('s').filter((p) => slugOf(p) === slug).sort(); }
+  private give(slug: string): void { if (!this.ids.has(slug)) this.ids.set(slug, `id-${slug}-${(this.idn += 1)}`); }
+  private toV3(): void { this.v3 = true; for (const s of this.slugs()) this.give(s); }
+  private heirsOf(path: string): string[] {
+    if (kind(path) !== 's') return [];
+    return this.paths('s').filter((p) => slugOf(p) === slugOf(path) && read(this.files.get(p)!.c).base === nameOf(path));
+  }
+  /** `nextScenarioRevisions`: what the app does when it writes a scenario. */
+  private raiseHeirs(path: string): void {
+    const todo = this.heirsOf(path);
+    const seen = new Set<string>();
+    for (const p of todo) if (!seen.has(p)) { seen.add(p); this.files.get(p)!.rev += 1; todo.push(...this.heirsOf(p)); }
+  }
+
+  // ---- modelers, and the port --------------------------------------------------------------------
+  private newCanvas(file: string, c: string): number {
+    const id = (this.n += 1);
+    this.canvases.set(id, { id, file, c, st: [], i: 0 });
+    return id;
+  }
+  private seenPath(path: string): boolean { return this.studio ? this.visible.includes(path) : path === this.screen.d || path === this.screen.m; }
+  private mapToFile(canvas: Canvas): void { if (kind(canvas.file) === 'm' && this.currentId(canvas.file) === canvas.id) this.files.get(canvas.file)!.c = canvas.c; }
+  private applyTo(canvas: Canvas, changes: InPlace): void {
+    const c = read(canvas.c);
+    if (changes instanceof Map) c.rf = changes.get('rf')!.map((r: { id: string }) => Number(r.id));
+    else Object.assign(c, changes);
+    canvas.c = str(c);
+    this.mapToFile(canvas);
+  }
+  private stackStep(id: number, way: 'undo' | 'redo'): void {
+    if (this.fail.command) { this.fail.command = false; this.expectFailed = true; throw new Error('the command threw'); }
+    const canvas = this.canvases.get(id)!;
+    const c = read(canvas.c);
+    if (way === 'undo') { assert.ok(canvas.i > 0, 'undo() on a modeler with nothing to undo'); c.ed = canvas.st[(canvas.i -= 1)]!.before; }
+    else { assert.ok(canvas.i < canvas.st.length, 'redo() on a modeler with nothing to redo'); c.ed = canvas.st[canvas.i++]!.after; }
+    canvas.c = str(c);
+    this.mapToFile(canvas);
+  }
+  private lossyText(canvas: Canvas): string { return str({ ...read(canvas.c), ed: read(canvas.c).ed.slice(0, -1) }); }
+  private port(): Port {
+    return {
+      read: (p) => this.files.get(p)?.c ?? null,
+      write: (p, text) => {
+        if (this.fail.write) { this.fail.write = false; this.expectFailed = true; throw new Error('the write threw'); }
+        const f = this.files.get(p);
+        this.files.set(p, { c: text, rev: f?.rev ?? 0 });
+        if (p === MANIFEST) { this.ids = new Map(read(text).ids); if (this.v3) this.toV3(); }
+      },
+      revision: (p) => { this.listen(); const f = this.files.get(p); return f && f.c !== null ? f.rev : null; },
+      setRevision: (p, revision) => { this.files.get(p)!.rev = revision; },
+      heirs: (p) => this.heirsOf(p),
+      ids: () => { this.listen(); return this.ids; },
+      giveIds: (ids) => { if (this.v3) for (const s of this.slugs()) { const id = ids.get(s); if (id !== undefined) this.ids.set(s, id); } },
+      takeRuns: (p) => {
+        if (kind(p) !== 's') return [];
+        const mine = (r: Run): boolean => r.slug === slugOf(p) && r.scen === nameOf(p);
+        const taken = this.runs.filter(mine).map((r) => str(r));
+        this.runs = this.runs.filter((r) => !mine(r));
+        for (const run of taken) this.waiting.set(run, 0);
+        return taken;
+      },
+      putRuns: (_, runs) => { for (const run of runs) { this.waiting.delete(run); this.runs = [...this.runs, read(run)]; } },
+      emptyCatalogUndo: () => { this.slot = null; },
+      settle: () => this.settle(),
+      undo: (id) => this.stackStep(id, 'undo'),
+      redo: (id) => this.stackStep(id, 'redo'),
+      apply: (id, changes) => {
+        if (this.fail.command) { this.fail.command = false; this.expectFailed = true; throw new Error('the change in place threw'); }
+        this.applyTo(this.canvases.get(id)!, changes);
+      },
+      export: async (id) => { const c = this.canvases.get(id)!; return { text: c.lossy ? this.lossyText(c) : c.c, loses: c.lossy === true }; },
+      recover: async (id) => { if (this.fail.recover) { this.fail.recover = false; throw new Error('cannot export'); } return this.canvases.get(id)!.c; },
+      import: async (file, text) => this.newCanvas(file, text),
+      show: () => {},
+      shown: (id) => this.seenPath(this.canvases.get(id)!.file),
+      discard: (id) => { this.canvases.delete(id); },
+      say: (notice) => { this.said.push(notice); },
+    };
+  }
+  private listen(): void {
+    if (!this.fail.listening) return;
+    this.fail.listening = false;
+    this.expectFailed = true;
+    this.truth.clear(); // nothing is kept after it: what a version was before is not held to any more
+    throw new Error('the listener threw');
+  }
+
+  /** The canvas of `path`, as the app gets it in either interface. */
+  async open(path: string): Promise<Canvas> {
+    if (this.visited) return this.canvases.get((await this.history.open(path))!)!;
+    let id = this.today.get(path);
+    if (id === undefined) this.today.set(path, (id = this.newCanvas(path, this.files.get(path)!.c!)));
+    return this.canvases.get(id)!;
+  }
+  /** Before the first visit there is one modeler, and one for the map on screen. */
+  private todayLeaves(path: string): void {
+    const id = this.today.get(path);
+    if (id === undefined) return;
+    const canvas = this.canvases.get(id)!;
+    if (this.files.get(path)!.c !== null) this.files.get(path)!.c = canvas.c;
+    this.today.delete(path);
+    this.canvases.delete(id);
+  }
+
+  // ---- a value being typed -----------------------------------------------------------------------
+  async type(path: string, invalid = false): Promise<void> {
+    if (!(await this.move())) return;
+    await this.open(path);
+    this.typing = { path, value: 1000 + (this.k += 1), invalid };
+  }
+  settle(): boolean {
+    const t = this.typing;
+    if (t === null) return true;
+    if (t.invalid) return false;
+    this.typing = null;
+    this.commands(this.canvases.get(this.currentId(t.path)!)!, 1, t.value);
+    return true;
+  }
+  /** What every move of the app does first. */
+  private async move(): Promise<boolean> { return this.settle(); }
+
+  // ---- changes, in both interfaces ---------------------------------------------------------------
+  private snapshot(): Map<string, string | null> { return new Map([...this.files.keys()].map((p) => [p, this.content(p)])); }
+  private hand(label: string, parts: Part[], before: Map<string, string | null>, gone: number[]): void {
+    const last = this.history.back.at(-1)?.id ?? 0;
+    this.history.record(label, null, parts);
+    const entry = this.history.back.at(-1);
+    if (entry && entry.id > last) {
+      this.checks.set(entry.id, { before, after: this.snapshot(), gone });
+      this.hold(entry.id);
+      this.offered.add(entry.id);
+      this.grew = true;
+    }
+  }
+  /** Runs that just started to wait belong to this entry. */
+  private hold(entry: number): void { for (const [run, id] of this.waiting) if (id === 0) this.waiting.set(run, entry); }
+  private commands(canvas: Canvas, times: number, value?: number): void {
+    const before = this.snapshot();
+    const parts: Part[] = [];
+    for (let k = 0; k < times; k += 1) {
+      const c = read(canvas.c);
+      const command = { before: c.ed, after: [...c.ed, value ?? (this.k += 1)] };
+      canvas.st.length = canvas.i;
+      canvas.st.push(command);
+      canvas.i += 1;
+      canvas.c = str({ ...c, ed: command.after });
+      this.mapToFile(canvas);
+      if (kind(canvas.file) === 'd') this.files.get(canvas.file)!.rev += 1;
+      parts.push({ on: 'canvas', modeler: canvas.id });
+    }
+    this.hand('edit', parts, before, []);
+  }
+  /** One gesture; a paste may be several commands and is still one change. */
+  async edit(path: string, times = 1): Promise<void> {
+    if (!(await this.move())) return;
+    this.commands(await this.open(path), times);
+  }
+  private async change(label: string, make: (tools: {
+    write: (path: string, c: Json) => void; live: (path: string) => Canvas | undefined; inPlace: (path: string, changes: (c: Json) => [InPlace, InPlace]) => void;
+  }) => void): Promise<boolean> {
+    if (!(await this.move())) return false;
+    const before = this.snapshot();
+    const runsBefore = this.runs;
+    const parts: Part[] = [];
+    const reopen: string[] = [];
+    const live = (path: string): Canvas | undefined => {
+      const id = this.currentId(path);
+      return id !== undefined && (this.studio || this.seenPath(path) || path === this.screen.d) ? this.canvases.get(id) : undefined;
+    };
+    const write = (path: string, value: Json): void => {
+      const old = this.files.get(path);
+      const next = value === null ? null : str(value);
+      const part: Part = { on: 'text', file: path, before: this.content(path), after: next, ...(old && old.c !== null ? { was: old.rev } : {}) };
+      const seen = isCanvas(path) && this.currentId(path) !== undefined && this.seenPath(path);
+      if (next === null) this.visible = this.visible.filter((x) => x !== path);
+      if (seen && next !== null) reopen.push(path);
+      if (!this.visited) this.todayLeaves(path); // as today: the text takes the place of the modeler
+      this.put(path, next);
+      if (kind(path) === 's') this.raiseHeirs(path);
+      parts.push(part);
+    };
+    const inPlace = (path: string, changes: (c: Json) => [InPlace, InPlace]): void => {
+      const canvas = live(path)!;
+      const [forward, revert] = changes(read(canvas.c));
+      this.applyTo(canvas, forward);
+      this.files.get(path)!.rev += 1;
+      parts.push({ on: 'in-place', modeler: canvas.id, changes: forward, revert });
+    };
+    make({ write, live, inPlace });
+    const gone = runsBefore.filter((r) => !this.runs.includes(r)).map((r) => r.id);
+    // The app drops the runs of a scenario that goes; with a history they wait with the entry.
+    const doomed = parts.flatMap((p) => (p.on === 'text' && p.after === null && kind(p.file) === 's' ? [p.file] : []));
+    const doomedRuns = this.runs.filter((r) => doomed.includes(scenarioFile(r.slug, r.scen)));
+    gone.push(...doomedRuns.map((r) => r.id));
+    this.hand(label, parts, before, gone);
+    this.runs = this.runs.filter((r) => !doomedRuns.includes(r));
+    if (this.ids.size) this.put(MANIFEST, str({ ...read(this.content(MANIFEST)), ids: [...this.ids] }));
+    for (const path of reopen) await this.open(path);
+    return true;
+  }
+
+  private references(token: number, back: boolean): (c: Json) => [InPlace, InPlace] {
+    const list = (rf: number[]): InPlace => new Map([['rf', rf.map((id) => ({ relation: 'responsibility:R', id: String(id) }))]]);
+    return (c) => [list(back ? c.rf.filter((x: number) => x !== token) : [...c.rf, token]), list(c.rf)];
+  }
+  private catalogText(): string { return str(this.paths('c').sort().map((p) => [p, this.content(p)])); }
+  async catalog(ids: [string, 'put' | 'delete'][], slugs: string[], to?: string): Promise<void> {
+    if (!(await this.move())) return;
+    if (!this.v3) this.toV3();
+    const token = (this.k += 1);
+    const slot = { catalog: new Map(this.paths('c').map((p) => [p, this.content(p)])), processes: new Map<string, { was: string; token: number; rev: number }>(), after: '' };
+    await this.change('catalog', ({ write, live, inPlace }) => {
+      for (const [p, how] of ids) {
+        const has = read(this.content(p));
+        if (how === 'delete' && !has) continue;
+        write(p, how === 'delete' ? null : { x: token, link: has ? has.link : this.ids.get(to ?? this.slugs()[token % this.slugs().length]!) });
+      }
+      for (const s of slugs) {
+        const path = diagram(s);
+        const was = this.content(path)!;
+        if (live(path)) inPlace(path, this.references(token, false)); else write(path, { ...read(was), rf: [...read(was).rf, token] });
+        slot.processes.set(path, { was, token, rev: this.rev(path) });
+      }
+    });
+    slot.after = this.catalogText();
+    this.slot = slot;
+  }
+  /** “Undo last catalog change” of Classic, as today: one level, refused when a closed process was edited since. */
+  async undoLastCatalog(): Promise<void> {
+    if (!this.slot || !(await this.move())) return;
+    const slot = this.slot;
+    const onScreen = this.screen.d;
+    assert.equal(this.catalogText(), slot.after, '“Undo last catalog change” would undo something else');
+    for (const [p, x] of slot.processes) if (p !== onScreen && this.content(p) !== null && this.rev(p) !== x.rev) return;
+    await this.change('undo catalog', ({ write, live, inPlace }) => {
+      for (const p of new Set([...slot.catalog.keys(), ...this.paths('c')])) {
+        const was = slot.catalog.get(p) ?? null;
+        if (was !== this.content(p)) write(p, read(was));
+      }
+      for (const [p, x] of slot.processes) {
+        if (this.content(p) === null) continue;
+        if (p === onScreen && live(p)) inPlace(p, this.references(x.token, true)); else write(p, read(x.was));
+      }
+    });
+    this.slot = null;
+  }
+  async deleteProcess(slug: string): Promise<void> {
+    if (this.slugs().length < 2 || !this.slugs().includes(slug)) return;
+    const was = this.screen.d;
+    const id = this.ids.get(slug) ?? 'none';
+    const done = await this.change('delete process', ({ write }) => {
+      const m = read(this.content(MANIFEST));
+      m.order = m.order.filter((s: string) => s !== slug);
+      delete m.names[slug];
+      m.ids = [...this.ids];
+      write(MANIFEST, m);
+      write(diagram(slug), null);
+      for (const p of this.scenarios(slug)) write(p, null);
+      for (const p of this.paths('m')) write(p, { ...read(this.content(p)), gone: [...read(this.content(p)).gone, slug] });
+      for (const p of this.paths('c')) if (read(this.content(p)).link === id) write(p, { ...read(this.content(p)), link: null });
+      if (this.screen.d === diagram(slug)) this.screen.d = diagram(m.order[0]);
+    });
+    if (!done) return;
+    if (this.slot) {
+      for (const [p, c] of this.slot.catalog) if (c !== null && read(c).link === id) this.slot.catalog.set(p, str({ ...read(c), link: null }));
+      this.slot.after = this.catalogText();
+    }
+    if (!this.studio && this.screen.d !== was) await this.openFresh(this.screen.d);
+  }
+  async createProcess(): Promise<void> {
+    const slug = `P${(this.k += 1)}`;
+    await this.change('create process', ({ write }) => {
+      const m = read(this.content(MANIFEST));
+      m.order.push(slug);
+      m.names[slug] = slug;
+      if (this.v3) this.give(slug);
+      m.ids = [...this.ids];
+      write(MANIFEST, m);
+      write(diagram(slug), { ed: [this.k], rf: [] });
+      write(scenarioFile(slug, 'as-is'), { x: 0 });
+    });
+  }
+  /** Only Studio has it. */
+  async renameProject(): Promise<void> {
+    await this.change('rename project', ({ write }) => write(MANIFEST, { ...read(this.content(MANIFEST)), ids: [...this.ids], title: `N${(this.k += 1)}` }));
+  }
+  async renameProcess(slug: string): Promise<void> {
+    await this.change('rename process', ({ write }) => {
+      const m = read(this.content(MANIFEST));
+      m.names[slug] = `N${(this.k += 1)}`;
+      m.order.reverse();
+      m.ids = [...this.ids];
+      write(MANIFEST, m);
+    });
+  }
+  async renameMap(path: string): Promise<void> {
+    await this.change('rename map', ({ write, live, inPlace }) => {
+      const name = `N${(this.k += 1)}`;
+      if (live(path)) inPlace(path, (c) => [{ name }, { name: c.name }]); else write(path, { ...read(this.content(path)), name });
+    });
+  }
+  async toggleMap(): Promise<void> {
+    const p = mapFile(2);
+    if (this.content(p) === null) await this.change('create map', ({ write }) => write(p, { ed: [], name: 'two', gone: [] }));
+    else if (await this.change('delete map', ({ write }) => write(p, null))) { if (this.screen.m === p) this.screen.m = null; }
+  }
+  /** as-is ← to-be ← best: each inherits from the one before. */
+  async scenario(slug: string, how: 'edit' | 'base' | 'child' | 'to-be' | 'best'): Promise<void> {
+    const [name, base] = ({ edit: ['as-is'], base: ['as-is'], child: ['to-be', 'as-is'], 'to-be': ['to-be', 'as-is'], best: ['best', 'to-be'] } as const)[how];
+    const p = scenarioFile(slug, name);
+    const gone = how !== 'edit' && how !== 'child' && this.content(p) !== null;
+    await this.change(`scenario ${name}`, ({ write }) => write(p, gone ? null : { x: (this.k += 1), ...(base ? { base } : {}) }));
+  }
+  /** What a run used: the scenario with those it inherits from. */
+  private resolved(path: string): (string | null)[] {
+    const all: (string | null)[] = [];
+    for (let p: string | null = path; p; ) { const c: string | null = this.content(p); all.push(c); const base: string | undefined = c ? read(c).base : undefined; p = base ? scenarioFile(slugOf(path), base) : null; }
+    return all;
+  }
+  async run(slug: string, k = 0): Promise<void> {
+    if (!(await this.move())) return;
+    const all = this.scenarios(slug);
+    const s = all[k % all.length];
+    if (!s) return;
+    this.runs = [...this.runs, { id: (this.k += 1), slug, scen: nameOf(s), mrev: this.rev(diagram(slug)), srev: this.rev(s), of: str([this.content(diagram(slug)), this.resolved(s)]) }];
+  }
+
+  // ---- windows, saving, failures -----------------------------------------------------------------
+  private screenCanvases(): [number, string][] {
+    return [this.screen.d, this.screen.m].flatMap((p): [number, string][] => { const id = p === null ? undefined : this.currentId(p); return id === undefined ? [] : [[id, p!]]; });
+  }
+  async toStudio(): Promise<void> {
+    if (this.studio) return;
+    for (const p of [this.screen.d, this.screen.m]) if (p) await this.open(p);
+    const screen = this.screenCanvases();
+    if (this.o.visits !== false && !(await this.history.visit(screen))) return;
+    assert.equal(this.typing, null, 'crossed with a value still being typed');
+    this.visited ||= this.o.visits !== false;
+    this.today.clear();
+    this.studio = true;
+    this.visible = [this.screen.m ?? this.screen.d];
+  }
+  /** Classic shows what Studio had in front; leaving and coming back to the same place is not leaving it. */
+  async toClassic(front?: string): Promise<void> {
+    if (!this.studio) return;
+    const was = { screen: { ...this.screen }, visible: this.visible };
+    this.studio = false;
+    if (this.content(this.screen.d) === null) this.screen.d = diagram(this.slugs()[0]!);
+    if (this.screen.m && this.content(this.screen.m) === null) this.screen.m = null;
+    const place = front !== undefined && this.content(front) !== null ? front : this.visible[0] ?? this.screen.m ?? this.screen.d;
+    if (kind(place) === 'm') this.screen.m = place; else this.screen = { d: place, m: null };
+    this.visible = [];
+    if (await this.history.classic([this.screen.d, ...(this.screen.m ? [this.screen.m] : [])])) assert.equal(this.typing, null, 'crossed with a value still being typed');
+    else Object.assign(this, was, { studio: true });
+  }
+  async show(path: string): Promise<void> {
+    if (!(await this.move()) || this.content(path) === null) return;
+    this.visible = [path, ...this.visible.filter((x) => x !== path)].slice(0, 2);
+    await this.open(path);
+  }
+  async hide(path: string): Promise<void> {
+    if (!(await this.move())) return;
+    this.visible = this.visible.filter((x) => x !== path);
+    await this.history.close(path);
+  }
+  private async openFresh(path: string): Promise<void> {
+    if (this.visited) await this.history.open(path, { fresh: true });
+    else { this.todayLeaves(path); await this.open(path); }
+  }
+  /** Another diagram or map in Classic: a new canvas with an empty ⌘Z, as today. */
+  async classicOpen(path: string): Promise<void> {
+    if (!(await this.move()) || this.content(path) === null) return;
+    const old: string[] = [];
+    if (kind(path) === 'd') {
+      if (this.screen.m) old.push(this.screen.m);
+      this.screen.m = null;
+      if (this.screen.d !== path) { old.push(this.screen.d); this.screen.d = path; }
+      else path = '';
+    } else {
+      if (this.screen.m === path) return;
+      if (this.screen.m) old.push(this.screen.m);
+      this.screen.m = path;
+    }
+    for (const p of old) if (this.visited) await this.history.close(p); else this.todayLeaves(p);
+    if (path) await this.openFresh(path);
+  }
+  async classicUndo(): Promise<void> {
+    if (!(await this.move())) return;
+    const path = this.screen.m ?? this.screen.d;
+    const canvas = await this.open(path);
+    if (canvas.i === 0) return;
+    canvas.c = str({ ...read(canvas.c), ed: canvas.st[(canvas.i -= 1)]!.before });
+    this.mapToFile(canvas);
+    if (kind(path) === 'd') this.files.get(path)!.rev += 1;
+    this.history.classicUndid(canvas.id);
+  }
+  async classicRedo(): Promise<void> {
+    if (!(await this.move())) return;
+    const path = this.screen.m ?? this.screen.d;
+    const canvas = await this.open(path);
+    if (canvas.i >= canvas.st.length) return;
+    const before = this.snapshot();
+    canvas.c = str({ ...read(canvas.c), ed: canvas.st[canvas.i++]!.after });
+    this.mapToFile(canvas);
+    if (kind(path) === 'd') this.files.get(path)!.rev += 1;
+    this.hand('redo', [{ on: 'canvas', modeler: canvas.id }], before, []);
+  }
+  /** The project as saved. The ids version 3 gives are not content. */
+  private allText(): string { return str([...this.snapshot()].filter(([, c]) => c !== null).map(([p, c]) => [p, p === MANIFEST ? str({ ...read(c), ids: 0 }) : c]).sort(([a], [b]) => (a! < b! ? -1 : 1))); }
+  private runIds(): string { return str(this.runs.map((r) => r.id).sort()); }
+  /** `dirty` of App.tsx: revisions of diagrams and scenarios, runs; the text of catalog and maps; and what only
+   *  Studio can change. It is the app's, not the history's. */
+  private token(): string {
+    const m = read(this.content(MANIFEST));
+    const one = m.order.length === 1;
+    return str([m.order.map((s: string) => [...(one ? [] : [s, m.names[s]]), this.rev(diagram(s)), this.scenarios(s).filter((p) => this.rev(p) > 1).map((p) => [p, this.rev(p)]), this.runs.filter((r) => r.slug === s).map((r) => r.id)]),
+      this.o.dirtyWithoutStudio ? null : [m.title, m.order, m.names, m.order.map((s: string) => this.scenarios(s))],
+      [...this.paths('c'), ...this.paths('m')].sort().map((p) => [p, this.rev(p), this.content(p)])]);
+  }
+  private position(): number { return this.history.back.at(-1)?.id ?? 0; }
+  get dirty(): boolean { return this.typing !== null || (this.o.dirtyByPosition ? this.position() !== this.savedAt : this.token() !== this.savedToken); }
+  private writeDisk(): void {
+    for (const p of this.paths('m')) {
+      const c = this.content(p)!;
+      if (this.savedMaps.size && this.savedMaps.get(p) !== c) this.files.get(p)!.rev += 1;
+    }
+    this.savedMaps = new Map(this.paths('m').map((p) => [p, this.content(p)!]));
+    this.saved = this.allText();
+    this.savedRuns = this.runIds();
+    this.savedToken = this.token();
+    this.savedAt = this.position();
+    const files = new Map([...this.files].map(([p, f]) => [p, { c: this.content(p), rev: f.rev }]));
+    this.disk = { files, runs: [...this.runs], v3: this.v3, ids: new Map(this.ids) };
+  }
+  /** Save: every modeler is exported. One that would lose something stays, with its version. */
+  async save(): Promise<void> {
+    if (!(await this.move())) return;
+    for (const canvas of this.canvases.values()) {
+      if (kind(canvas.file) === 'd' && this.currentId(canvas.file) === canvas.id && this.content(canvas.file) !== null && !canvas.lossy) this.files.get(canvas.file)!.c = canvas.c;
+    }
+    const entries = str([...this.history.back, ...this.history.forward].map((e) => e.id));
+    this.writeDisk();
+    assert.equal(str([...this.history.back, ...this.history.forward].map((e) => e.id)), entries, 'Save touched the history');
+  }
+  /** Reload after a change on disk, or a recovered copy: another project, so nothing to undo. */
+  async reload(): Promise<void> {
+    this.typing = null;
+    const copy = { files: new Map([...this.disk.files].map(([p, f]) => [p, { ...f }])), runs: [...this.disk.runs], v3: this.disk.v3, ids: new Map(this.disk.ids) };
+    await this.history.reread();
+    this.files.clear();
+    for (const [p, f] of copy.files) this.files.set(p, f);
+    Object.assign(this, { runs: copy.runs, v3: copy.v3, ids: copy.ids, slot: null, today: new Map() });
+    this.canvases.clear();
+    this.truth.clear(); this.high.clear(); this.deleted.clear(); this.idSeen.clear(); this.waiting.clear(); this.known.clear();
+    this.savedToken = this.token();
+    this.savedAt = 0;
+    this.screen = { d: diagram(this.slugs()[0]!), m: null };
+    this.visible = this.studio ? [this.screen.d] : [];
+    await this.open(this.screen.d);
+  }
+  /** A modeler fails in the middle of a command; with `lost` it cannot export either. */
+  async lose(path: string, lost = false): Promise<void> {
+    if (!this.visited || !(await this.move())) return;
+    const id = this.currentId(path);
+    if (id === undefined) return;
+    this.fail.recover = lost;
+    await this.history.failed(id);
+    assert.ok(!this.canvases.has(id), 'the failed modeler is still there');
+    if (lost) assert.ok(this.said.some((n) => n.reason === 'work-lost' && n.file === path), 'lost work was not said');
+  }
+  /** An export that would lose something is accepted: on leaving it is a change. */
+  async leaveWithLoss(path: string): Promise<void> {
+    if (!this.visited || !(await this.move())) return;
+    const id = this.currentId(path);
+    if (id === undefined) return;
+    this.canvases.get(id)!.lossy = true;
+    const version = this.history.version(path);
+    await this.history.leaveWithLoss(id);
+    assert.ok(this.history.version(path) > version, 'an accepted loss kept the version');
+    assert.ok(!this.canvases.has(id), 'the modeler with the loss is still there');
+  }
+
+  // ---- Studio's Undo and Redo --------------------------------------------------------------------
+  async undo(): Promise<void> { await this.walk('undo'); }
+  async redo(): Promise<void> { await this.walk('redo'); }
+  private async walk(way: 'undo' | 'redo'): Promise<void> {
+    const around = this.snapshot();
+    const revs = new Map([...this.files].map(([p, f]) => [p, f.rev]));
+    const invalid = this.typing?.invalid === true;
+    const written = this.typing !== null; // a typed value is written first: `around` is of before it
+    const entries = str([...this.history.back, ...this.history.forward].map((e) => e.id));
+    const injected = { ...this.fail };
+    const moved = await this.history[way]();
+    if (invalid) {
+      assert.deepEqual(moved, { entry: null, why: 'value' }, 'a value that is not valid did not stop the move');
+      assert.equal(str([...this.history.back, ...this.history.forward].map((e) => e.id)), entries, 'a move that did not happen changed the history');
+      assert.deepEqual(this.snapshot(), around, 'a move that did not happen changed the project');
+      return;
+    }
+    assert.equal(this.typing, null, 'moved with a value still being typed');
+    if (!moved.entry) {
+      if (moved.why === 'failed') assert.ok(injected.command || injected.write, `${way} failed by itself`);
+      // Put back as it was, but for a diagram whose work was lost with its modeler.
+      if (!injected.recover && !written) for (const [p, c] of around) if (moved.why === 'failed' && p !== MANIFEST) assert.equal(this.content(p), c, `a failed ${way} left ${p} changed`);
+      return;
+    }
+    const entry = moved.entry;
+    const check = this.checks.get(entry.id)!;
+    const touched = new Set(entry.parts.map((p) => p.file));
+    const sides = way === 'undo' ? check.before : check.after;
+    for (const [p] of this.files) {
+      const want = touched.has(p) ? sides.get(p) ?? null : around.get(p) ?? null;
+      if (p === MANIFEST && want !== null) assert.equal(str({ ...read(this.content(p)), ids: 0 }), str({ ...read(want), ids: 0 }), `${way} left ${p} wrong`);
+      else assert.equal(this.content(p), want, `${way} left ${p} wrong`);
+    }
+    for (const p of touched) if (['d', 's'].includes(kind(p)) && this.files.get(p)!.c !== null) assert.ok(this.files.get(p)!.rev > (revs.get(p) ?? 0), `the revision of ${p} did not rise`);
+    if (way === 'undo') for (const r of check.gone) if (!this.runs.some((x) => x.id === r)) assert.fail('a run was lost');
+    this.hold(entry.id);
+    if (entry.parts.some((p) => p.file === MANIFEST || kind(p.file) === 'c')) assert.equal(this.slot, null, '“Undo last catalog change” was not emptied');
+  }
+
+  // ---- always true -------------------------------------------------------------------------------
+  /** What the oracle weighs: every text that is kept and every run that waits, equal ones once. */
+  weight(): number {
+    const once = new Set<string>();
+    for (const e of [...this.history.back, ...this.history.forward]) {
+      for (const p of e.parts) {
+        if (p.on === 'text') { if (p.before !== null) once.add(p.before); if (p.after !== null) once.add(p.after); }
+        if (p.on === 'in-place') for (const c of [p.changes, p.revert]) once.add(str(c instanceof Map ? [...c] : c));
+      }
+    }
+    const held = new Set([...this.history.back, ...this.history.forward].map((e) => e.id));
+    for (const [run, id] of this.waiting) if (held.has(id)) once.add(run);
+    let n = 0;
+    for (const t of once) n += 2 * t.length;
+    return n;
+  }
+  /** `before`: what was offered and could be redone before the step. */
+  check(forwardBefore: readonly HistoryEntry[] = []): void {
+    const history = this.history;
+    const entries = [...history.back, ...history.forward];
+    // Runs taken by a scenario that went and then dropped with its entry.
+    if (this.visited) {
+      for (const [path] of this.files) {
+        const c = this.content(path);
+        const key = `${path}@${history.version(path)}`;
+        const value = c === null ? 'null' : path === MANIFEST ? str({ ...read(c), ids: 0 }) : c;
+        const has = this.truth.get(key);
+        if (has === undefined) this.truth.set(key, value); else assert.equal(value, has, `one version, two contents: ${path}`);
+        const id = isCanvas(path) ? history.current(path) : undefined;
+        if (id !== undefined && c !== null) assert.equal(history.modelerVersion(id), history.version(path), `${path}: the current modeler is at another version`);
+      }
+      for (const canvas of this.canvases.values()) {
+        const v = history.modelerVersion(canvas.id);
+        assert.ok(v !== undefined, 'a modeler the history forgot');
+        const has = this.truth.get(`${canvas.file}@${v}`);
+        if (has === undefined) this.truth.set(`${canvas.file}@${v}`, canvas.c); else assert.equal(canvas.c, has, `one version, two contents in a modeler of ${canvas.file}`);
+      }
+    }
+    if (!this.dirty) {
+      assert.equal(this.allText(), this.saved, 'shown as saved, and it is not');
+      assert.equal(this.runIds(), this.savedRuns, 'shown as saved, with runs that are not');
+    }
+    for (const r of this.runs) {
+      const d = this.files.get(diagram(r.slug));
+      const s = this.files.get(scenarioFile(r.slug, r.scen));
+      if (d?.rev === r.mrev && s?.rev === r.srev && d.c !== null && s.c !== null) assert.equal(str([this.content(diagram(r.slug)), this.resolved(scenarioFile(r.slug, r.scen))]), r.of, 'a run shown as up to date for another content');
+    }
+    assert.ok(entries.length <= this.o.entries, 'too many entries');
+    assert.ok(entries.length <= 1 || this.weight() <= this.o.bytes, 'too many bytes');
+    assert.ok(this.canvases.size <= this.o.modelers + 4, `too many modelers: ${this.canvases.size}`);
+    if (!this.visited) {
+      assert.equal(entries.length, 0, 'a history before the first visit');
+      assert.ok(this.canvases.size <= 2, 'more modelers than today');
+    } else {
+      // No revision ever goes back, and a new file with a name used before is above any it had.
+      for (const [p, f] of this.files) {
+        const high = this.high.get(p);
+        if (f.c === null) continue;
+        if (high !== undefined) assert.ok(f.rev >= high + (this.deleted.has(p) ? 1 : 0), `the revision of ${p} went back`);
+        this.high.set(p, f.rev);
+        this.deleted.delete(p);
+      }
+      for (const p of this.high.keys()) if (this.files.get(p)!.c === null) this.deleted.add(p);
+    }
+    // Every process keeps the first id it had, and every link finds its process.
+    if (this.v3) {
+      for (const s of this.slugs()) {
+        const id = this.ids.get(s);
+        assert.ok(id, `${s} has no id`);
+        if (!this.idSeen.has(s)) this.idSeen.set(s, id);
+        assert.equal(id, this.idSeen.get(s), 'a process has another id');
+      }
+    }
+    const processes = new Set(this.slugs().map((s) => this.ids.get(s)));
+    for (const p of this.paths('c')) { const to = read(this.content(p)).link; assert.ok(to === null || processes.has(to), 'a link to a process that is not there'); }
+    // In Studio the one that waited at this version is shown, not another one imported.
+    if (this.studio) {
+      for (const [path] of this.files) {
+        const id = isCanvas(path) ? history.current(path) : undefined;
+        if (id === undefined || this.known.has(id)) continue;
+        assert.ok(![...this.canvases.values()].some((c) => c.file === path && c.id !== id && this.known.has(c.id) && history.modelerVersion(c.id) === history.version(path)), `${path}: imported again with one waiting`);
+      }
+    }
+    this.known = new Set(this.canvases.keys());
+    this.countLosses(entries, forwardBefore);
+  }
+  /** Entries that went, counted from outside. Only what could be redone goes without a word, and only for a new change. */
+  private countLosses(entries: readonly HistoryEntry[], forwardBefore: readonly HistoryEntry[]): void {
+    const now = new Set(entries.map((e) => e.id));
+    const lost = [...this.offered].filter((id) => !now.has(id));
+    // Entry ids are never used again, so what was offered and is not now has left for good.
+    for (const e of entries) this.offered.add(e.id);
+    const said = this.said.slice(this.heard).reduce((n, x) => n + (x.reason === 'work-lost' ? 0 : x.undo + x.redo), 0);
+    const wasRedo = new Set(forwardBefore.map((e) => e.id));
+    const quiet = this.grew ? lost.filter((id) => wasRedo.has(id)).length : 0;
+    assert.ok(said >= lost.length - quiet && said <= lost.length, `${lost.length} entries left (${quiet} of them may be quiet) and ${said} were said`);
+    for (const id of lost) this.offered.delete(id);
+    this.counted += said;
+    assert.equal([...this.history.lost().values()].reduce((a, b) => a + b, 0), this.counted, 'lost() is not what left');
+    for (const notice of this.said.slice(this.heard)) {
+      if (notice.reason === 'history-failed') assert.ok(this.expectFailed, 'the history failed by itself');
+    }
+    this.heard = this.said.length;
+    this.grew = false;
+    this.expectFailed = false;
+  }
+}
