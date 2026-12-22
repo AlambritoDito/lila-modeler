@@ -119,8 +119,8 @@ describe('lila catalog export', () => {
     writeFileSync(join(scratch, 'taken.xlsx'), 'mine');
     symlinkSync(file, join(scratch, 'link.xlsx'));
     const cases: [string[], string][] = [
-      [['--out', join(scratch, 'role.csv')], 'lila catalog export: a CSV catalog sheet is one table: give its type. missing --type role|unit|system|document.'],
-      [['--out', join(scratch, 'x.xlsx'), '--type', 'risk'], '"risk" has no catalog sheet yet'],
+      [['--out', join(scratch, 'role.csv')], 'lila catalog export: a CSV catalog sheet is one table: give its type. missing --type role|unit|system|document|position|person|risk-scale|risk|control.'],
+      [['--out', join(scratch, 'x.xlsx'), '--type', 'kpi'], '"kpi" is not a catalog type'],
       [['--out', join(scratch, 'x.xlsx'), '--type', 'constructor'], '"constructor" is not a catalog type'],
       [['--out', join(scratch, 'x.xlsx'), '--type', '__proto__'], '"__proto__" is not a catalog type'],
       [['--out', join(scratch, 'taken.xlsx')], 'already exists; nothing was written'],
@@ -134,7 +134,7 @@ describe('lila catalog export', () => {
       expect(err).toContain(message);
     }
     const es = await lila('catalog', 'export', file, '--out', join(scratch, 'role.csv'), '--locale', 'es');
-    expect(es.err).toBe('lila catalog export: una hoja de catálogo CSV es una sola tabla: indica su tipo. falta --type role|unit|system|document.');
+    expect(es.err).toBe('lila catalog export: una hoja de catálogo CSV es una sola tabla: indica su tipo. falta --type role|unit|system|document|position|person|risk-scale|risk|control.');
     expect(readFileSync(join(scratch, 'taken.xlsx'), 'utf8')).toBe('mine');
     expect(identity(file)).toEqual(before);
     mkdirSync(join(scratch, 'folder'));
@@ -337,7 +337,7 @@ describe('lila catalog import', () => {
       [[join(scratch, 'notes.txt')], 'give an .xlsx or a .csv file.'],
       [[big, '--type', 'role'], `${big} is too large to import.`],
       [[join(scratch, 'bad.xlsx')], 'cannot be read as a spreadsheet'],
-      [[join(scratch, 'role.csv')], 'lila catalog import: a CSV catalog sheet is one table: give its type. missing --type role|unit|system|document.'],
+      [[join(scratch, 'role.csv')], 'lila catalog import: a CSV catalog sheet is one table: give its type. missing --type role|unit|system|document|position|person|risk-scale|risk|control.'],
       [[join(scratch, 'role.csv'), '--type', 'constructor'], '"constructor" is not a catalog type'],
       [[join(scratch, 'role.csv'), '--type', '__proto__'], '"__proto__" is not a catalog type'],
       [[], 'expected <project.lila> <sheet.xlsx|sheet.csv>.'],

@@ -10,7 +10,8 @@
  */
 import { toCsv } from '../csv.js';
 import { workbook, type CellValue } from '../xlsx.js';
-import { catalogObjectPath, isCatalogId, type CatalogObject } from './catalog.js';
+import { formatIdListCell } from '../bpmn/annotate-batch.js';
+import { CATALOG_TYPES, catalogObjectPath, type CatalogObject, type KnownCatalogType } from './catalog.js';
 import { CatalogError, listCatalog } from './catalog-ops.js';
 import type { ProjectDocument } from './types.js';
 import { REFERENCE_FIELDS } from './usage.js';
@@ -37,35 +38,45 @@ export interface TableColumn {
   readonly kind: TableColumnKind;
 }
 
-/** The types that have a table: a tab, a sheet, an export and an import. Positions and persons have none yet. */
-export const CATALOG_TABLE_TYPES = ['role', 'unit', 'system', 'document'] as const;
-export type TableCatalogType = (typeof CATALOG_TABLE_TYPES)[number];
+/** The types that have a table (a tab, a sheet, an export and an import): every known type, in `CATALOG_TYPES` order. */
+export const CATALOG_TABLE_TYPES = CATALOG_TYPES;
+export type TableCatalogType = KnownCatalogType;
 
 export function isTableCatalogType(value: unknown): value is TableCatalogType {
   return typeof value === 'string' && (CATALOG_TABLE_TYPES as readonly string[]).includes(value);
 }
 
+const column = (key: string, kind: TableColumnKind, field = key): TableColumn => ({ key, field, kind });
+/** A reference or id-list column and its companion `<field>.name`. */
+const reference = (field: string, kind: 'reference' | 'idList' = 'reference'): TableColumn[] => [
+  column(field, kind),
+  column(`${field}.name`, 'companion', field),
+];
+
 /** The type columns of each table type (RM-03 § 10), between `revision` and `attributes`. */
 export const CATALOG_TABLE_COLUMNS: Readonly<Record<TableCatalogType, readonly TableColumn[]>> = {
-  role: [
-    { key: 'unitRef', field: 'unitRef', kind: 'reference' },
-    { key: 'unitRef.name', field: 'unitRef', kind: 'companion' },
-  ],
-  unit: [
-    { key: 'parentRef', field: 'parentRef', kind: 'reference' },
-    { key: 'parentRef.name', field: 'parentRef', kind: 'companion' },
-  ],
-  system: [
-    { key: 'ownerRef', field: 'ownerRef', kind: 'reference' },
-    { key: 'ownerRef.name', field: 'ownerRef', kind: 'companion' },
-    { key: 'url', field: 'url', kind: 'text' },
-  ],
+  role: [...reference('unitRef'), column('poolLinks', 'json')],
+  unit: reference('parentRef'),
+  system: [...reference('ownerRef'), column('url', 'text')],
   document: [
-    { key: 'ownerRef', field: 'ownerRef', kind: 'reference' },
-    { key: 'ownerRef.name', field: 'ownerRef', kind: 'companion' },
-    { key: 'url', field: 'url', kind: 'text' },
-    { key: 'attachment.name', field: 'attachment', kind: 'attachmentName' },
-    { key: 'attachment.size', field: 'attachment', kind: 'attachmentSize' },
+    ...reference('ownerRef'),
+    column('url', 'text'),
+    column('attachment.name', 'attachmentName', 'attachment'),
+    column('attachment.size', 'attachmentSize', 'attachment'),
+  ],
+  position: [...reference('unitRef'), ...reference('roleRefs', 'idList'), column('head', 'boolean')],
+  person: reference('positionRefs', 'idList'),
+  'risk-scale': ['likelihoodLevels', 'impactLevels', 'bands'].map((key) => column(key, 'json')),
+  risk: [
+    ...reference('ownerRef'), ...reference('controlRefs', 'idList'), ...reference('scaleRef'),
+    ...['inherentLikelihood', 'inherentImpact', 'residualLikelihood', 'residualImpact'].map((key) => column(key, 'number')),
+    column('assessedOn', 'date'),
+  ],
+  control: [
+    ...reference('ownerRef'),
+    ...['kind', 'method', 'frequency'].map((key) => column(key, 'enum')),
+    column('key', 'boolean'),
+    ...reference('evidenceRefs', 'idList'),
   ],
 };
 
@@ -91,7 +102,7 @@ export interface TableExportReport {
 
 /** `TableExportReport` plus the objects a catalog export leaves out (RM-03 § 10). */
 export interface CatalogTableReport extends TableExportReport {
-  /** Objects of types without a table (`CATALOG_TABLE_TYPES`): not exported. */
+  /** Objects of types without a table (those this build does not know): not exported. */
   readonly unknownTypes: number;
   /** Files under `catalog/` excluded at read (`document.problems`): not exported. */
   readonly excluded: number;
@@ -176,6 +187,35 @@ function namesOf(ids: readonly unknown[], name: (id: unknown) => string): string
 }
 
 /**
+ * The cell of `value` (the stored field) under `column` of a `type` table, as RM-03 § 10 writes it.
+ * `name` words one referenced object for a companion, and is given the expected type and the id.
+ */
+export function tableCell(type: string, column: TableColumn, value: unknown, name: (target: string, id: string) => string): CellValue {
+  switch (column.kind) {
+    case 'companion': {
+      const reference = REFERENCE_FIELDS[type]?.[column.field];
+      const one = (id: unknown): string => name(reference?.type ?? '', String(id));
+      if (reference?.many === true) return Array.isArray(value) && value.length > 0 ? namesOf(value, one) : null;
+      return typeof value === 'string' ? one(value) : null;
+    }
+    case 'idList':
+      if (!Array.isArray(value)) return plainCell(value);
+      // A list holding something that is not text (a read-only object) is its JSON.
+      if (!value.every((id) => typeof id === 'string')) return JSON.stringify(value);
+      return value.length === 0 ? null : formatIdListCell(value as string[]);
+    case 'boolean':
+      return value === false ? null : plainCell(value);
+    case 'attachmentName':
+    case 'attachmentSize': {
+      if (typeof value !== 'object' || value === null) return null;
+      return plainCell(fieldOf(value as CatalogObject, column.kind === 'attachmentName' ? 'name' : 'size'));
+    }
+    default:
+      return plainCell(value);
+  }
+}
+
+/**
  * The keys and rows of the objects of `type`, in catalog order, for the given type columns
  * (RM-03 § 10 cells). `catalogTable` and the risk register workbook (#800) share it.
  */
@@ -183,31 +223,9 @@ export function tableOf(document: ProjectDocument, type: string, typeColumns: re
   const columns = columnsOf(typeColumns);
   // By `<type>/<id>` in a Map: an id such as `constructor` is an id like any other (#762).
   const names = new Map((document.catalog ?? []).map((o) => [`${o.type}/${o.id}`, o.name]));
+  const name = (target: string, id: string): string => names.get(`${target}/${id}`) ?? `[${id}]`;
   const rows = listCatalog(document, { type }).map((object) =>
-    columns.map((column): CellValue => {
-      const value = fieldOf(object, column.field);
-      switch (column.kind) {
-        case 'companion': {
-          const reference = REFERENCE_FIELDS[type]?.[column.field];
-          const name = (id: unknown): string => names.get(`${reference?.type}/${String(id)}`) ?? `[${String(id)}]`;
-          if (reference?.many === true) return Array.isArray(value) && value.length > 0 ? namesOf(value, name) : null;
-          return typeof value === 'string' ? name(value) : null;
-        }
-        case 'idList':
-          if (!Array.isArray(value)) return plainCell(value);
-          if (value.length === 0) return null;
-          return value.every(isCatalogId) ? value.join('; ') : JSON.stringify(value);
-        case 'boolean':
-          return value === false ? null : plainCell(value);
-        case 'attachmentName':
-        case 'attachmentSize': {
-          if (typeof value !== 'object' || value === null) return null;
-          return plainCell(fieldOf(value as CatalogObject, column.kind === 'attachmentName' ? 'name' : 'size'));
-        }
-        default:
-          return plainCell(value);
-      }
-    }),
+    columns.map((column) => tableCell(type, column, fieldOf(object, column.field), name)),
   );
   return { columns: columns.map((column) => column.key), rows };
 }
@@ -226,7 +244,7 @@ export function catalogTable(document: ProjectDocument, type: string): CatalogTa
 /** The table, or a projection of it, as RFC 4180 CSV (`toCsv`, the #743 formula rule unchanged). */
 export function catalogTableCsv(table: CatalogTableInput): { text: string; report: TableExportReport } {
   const { rows, report } = inspect(table, false);
-  // No catalog column holds a boolean yet; when one does (§ 10: `TRUE`), the CSV spells it as Excel does.
+  // A boolean (§ 10: `TRUE`) is spelled in the CSV as Excel spells it.
   const text = toCsv(table.columns, rows.map((row) => row.map((cell) => (typeof cell === 'boolean' ? (cell ? 'TRUE' : 'FALSE') : cell))));
   return { text, report };
 }

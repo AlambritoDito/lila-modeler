@@ -432,10 +432,10 @@ describe('cells', () => {
   test('unknown columns and sheets are ignored and reported; a missing id column refuses the sheet; a CSV needs its type', () => {
     const { document } = hotel();
     const sheets = edit(xlsx(document), 'role', AUDITOR, { 'owner email': 'a@example.test' });
-    sheets.push({ name: 'Notes', rows: [['anything']] }, { name: 'Summary', rows: [['type', 'rows']] }, { name: 'risk', rows: [['id', 'name']] });
+    sheets.push({ name: 'Notes', rows: [['anything']] }, { name: 'Summary', rows: [['type', 'rows']] }, { name: 'kpi', rows: [['id', 'name']] });
     const plan = planCatalogImport(document, sheets, XLSX);
     expect(plan.ignoredColumns).toEqual([{ sheet: 'role', column: 'owner email' }]);
-    expect(plan.ignoredSheets).toEqual(['Notes', 'Summary', 'risk']);
+    expect(plan.ignoredSheets).toEqual(['Notes', 'Summary', 'kpi']);
     expect(plan.refused).toEqual([]);
     expect(plan.rows).toHaveLength(12);
 
@@ -569,8 +569,7 @@ describe('the public helpers', () => {
     expect(entry.parseCatalogCell('text', 7, { format: 'xlsx' })).toEqual({ value: '7' });
     expect(entry.parseCatalogCell('text', 45000, { format: 'xlsx', date: true, key: 'url' })).toMatchObject({ reason: 'cell-type' });
     expect(entry.parseCatalogCell('json', '[]', { format: 'csv', key: 'attributes' })).toEqual({ value: undefined });
-    // Kinds no column of this build uses are refused, not guessed (RM-03 § 10 export not there yet).
-    expect(entry.parseCatalogCell('boolean', 'TRUE', { format: 'csv', key: 'head' })).toEqual({ reason: 'invalid', message: '"head" is a boolean column, which this build cannot import yet.' });
+    expect(entry.parseCatalogCell('boolean', 'TRUE', { format: 'csv', key: 'head' })).toEqual({ value: true });
   });
 });
 

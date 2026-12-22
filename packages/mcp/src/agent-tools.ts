@@ -918,15 +918,15 @@ export function registerAgentTools(
       title: 'Export catalog sheet',
       description:
         'Writes the catalog of a .lila as a sheet (docs/CATALOG_SHEETS.md): `format: "xlsx"` gives one ' +
-        'sheet per type (role, unit, system, document), or only `type`; `format: "csv"` gives one ' +
+        'sheet per type (role, unit, system, document, position, person, risk-scale, risk, control), or only `type`; `format: "csv"` gives one ' +
         'type, so it needs `type`. Hand it to a person to fill in, then `import_catalog_sheet`. ' +
         'Never overwrites an existing file unless `overwrite`, and never the .lila itself. Returns ' +
         '`{ file, project, format, types, report }`; `report` has `unknownTypes` (objects of types ' +
-        'without a sheet, such as positions, persons, risks, controls, risk scales or types this build does not know; not exported), `excluded` (catalog files that could not be read), ' +
+        'without a sheet, those this build does not know; not exported), `excluded` (catalog files that could not be read), ' +
         '`lossy` cells and `tooLong` cells (their rows are left out). Like `lila catalog export`.',
       inputSchema: z.strictObject({
         project: catalogProjectSchema,
-        type: z.string().optional().describe('role, unit, system or document. Required for csv; for xlsx, only that sheet.'),
+        type: z.string().optional().describe('role, unit, system, document, position, person, risk-scale, risk or control. Required for csv; for xlsx, only that sheet.'),
         format: z.enum(['xlsx', 'csv']).describe('xlsx: a workbook; csv: one type as a CSV table.'),
         saveTo: z.string().describe('Path of the .xlsx or .csv to write.'),
         overwrite: z.boolean().optional().describe('Replace an existing file. Default false.'),
@@ -964,7 +964,7 @@ export function registerAgentTools(
       inputSchema: z.strictObject({
         project: catalogProjectSchema,
         sheet: z.string().describe('Path to the .xlsx or .csv, relative to the cwd of the server process.'),
-        type: z.string().optional().describe('role, unit, system or document. Required for a .csv; for an .xlsx, only that sheet is read.'),
+        type: z.string().optional().describe('role, unit, system, document, position, person, risk-scale, risk or control. Required for a .csv; for an .xlsx, only that sheet is read.'),
         createWithIds: z.boolean().optional().describe('Create a row whose id no object has, with that id. Default false: refused.'),
         dryRun: dryRunSchema,
         locale: localeSchema,

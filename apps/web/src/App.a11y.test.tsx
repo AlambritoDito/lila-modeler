@@ -16,6 +16,7 @@ import { seedModelXml } from './project';
 import type { ProjectSessionStore } from './store/ProjectStore';
 import type { AvisoDock } from './DockSimular';
 import { en as T } from './strings.en';
+import { CATALOG_TABLE_TYPES } from '@lila-modeler/engine/project';
 
 const mocks = vi.hoisted(() => ({
   gate: vi.fn(),
@@ -183,9 +184,20 @@ it('#824: the tables view is a labelled modal with tabs, a labelled filter and c
   expect(document.getElementById(dialogo.getAttribute('aria-labelledby')!)!.textContent).toBe(T.tablas.titulo);
   // The focus starts on the selected tab, the only tab stop of the tab list.
   expect(document.activeElement!.getAttribute('role')).toBe('tab');
-  expect([...dialogo.querySelectorAll('[role="tab"]')].map((t) => t.getAttribute('tabindex'))).toEqual(['0', '-1', '-1', '-1', '-1']);
+  const pestanas = [...dialogo.querySelectorAll<HTMLElement>('[role="tab"]')];
+  // One tab per table type, and the elements.
+  expect(pestanas).toHaveLength(CATALOG_TABLE_TYPES.length + 1);
+  expect(pestanas.map((t) => t.getAttribute('tabindex'))).toEqual(['0', ...pestanas.slice(1).map(() => '-1')]);
   const panel = dialogo.querySelector('[role="tabpanel"]')!;
   expect(document.getElementById(panel.getAttribute('aria-labelledby')!)!.getAttribute('aria-selected')).toBe('true');
+  // Every tab has a name of its own and is reached with the arrow keys; each one labels the panel.
+  expect(new Set(pestanas.map((t) => t.textContent?.trim()).filter(Boolean)).size).toBe(pestanas.length);
+  for (const siguiente of [...pestanas.slice(1), pestanas[0]!]) {
+    await act(async () => { document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })); });
+    expect(document.activeElement).toBe(siguiente);
+    expect(siguiente.getAttribute('aria-selected')).toBe('true');
+    expect(dialogo.querySelector('[role="tabpanel"]')!.getAttribute('aria-labelledby')).toBe(siguiente.id);
+  }
 
   await act(async () => [...dialogo.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((t) => t.textContent === T.tablas.elementos)!.click());
   // The element table is read a frame after its tab opens (N1): each poll lets that pass inside `act`.

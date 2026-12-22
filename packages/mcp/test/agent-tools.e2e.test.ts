@@ -255,7 +255,7 @@ test('the catalog sheet tools (#823): export, a dry run that writes nothing, one
   const exported = await call('export_catalog_sheet', { project: 'hotel-tables.lila', format: 'xlsx', saveTo: 'cat.xlsx' });
   expect(exported.isError, exported.text).toBe(false);
   expect(JSON.parse(exported.text)).toEqual({
-    file: join(temp, 'cat.xlsx'), project: file, format: 'xlsx', types: ['role', 'unit', 'system', 'document'],
+    file: join(temp, 'cat.xlsx'), project: file, format: 'xlsx', types: ['role', 'unit', 'system', 'document', 'position', 'person', 'risk-scale', 'risk', 'control'],
     report: { unknownTypes: 0, excluded: 0, lossy: [], tooLong: [] },
   });
   expect(sha(readFileSync(join(temp, 'cat.xlsx')))).toBe(sha(catalogWorkbook(document).bytes));

@@ -176,7 +176,7 @@ describe('the assessment fields in a checked write', () => {
       update(5, 'risk', CARD_FRAUD, { inherentLikelihood: 1 }),
     ]);
     expect(result.applied).toBe(2);
-    expect(result.refused.map((r) => [r.row, r.column, r.reason])).toEqual([[4, 'inherentLikelihood', 'invalid'], [5, undefined, 'invalid']]);
+    expect(result.refused.map((r) => [r.row, r.column, r.reason])).toEqual([[4, 'inherentLikelihood', 'invalid'], [5, 'inherentImpact', 'invalid']]);
   });
 
   test('batch: a refusal elsewhere in the batch never lets a bad assessment through', async () => {

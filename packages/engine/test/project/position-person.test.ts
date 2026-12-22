@@ -202,15 +202,17 @@ describe('an unreadable field (RM-03 § 2.6)', () => {
   });
 });
 
-describe('tables stay on the four types that have them', () => {
-  test('the workbook is the Hotel one, positions are not a sheet, a typed name still applies', () => {
+describe('positions and persons have their tables (#880)', () => {
+  test('one sheet each, the four A1 sheets unchanged in what they hold', () => {
     const org = hotelOrgRepository();
     const workbook = catalogWorkbook(org);
-    expect(workbook.bytes).toEqual(catalogWorkbook(hotelRepository(HOTEL_CATALOG)).bytes);
-    expect(workbook.report.unknownTypes).toBe(10);
-    expect(() => catalogCsv(org, 'position')).toThrow(CatalogError);
-    const sheets = readCatalogSheets('x.xlsx', workbook.bytes).map((s) => ({ ...s, name: s.name === 'role' ? 'position' : s.name }));
-    expect(planCatalogImport(org, sheets, { format: 'xlsx' }).ignoredSheets).toEqual(['position']);
+    expect(workbook.report.unknownTypes).toBe(0);
+    const sheets = readCatalogSheets('x.xlsx', workbook.bytes);
+    const before = readCatalogSheets('x.xlsx', catalogWorkbook(hotelRepository(HOTEL_CATALOG)).bytes);
+    expect(sheets.filter((s) => s.name !== 'position' && s.name !== 'person')).toEqual(before.filter((s) => s.name !== 'position' && s.name !== 'person'));
+    expect(catalogCsv(org, 'position').text.split('\r\n')[0]).toBe('id,name,description,revision,unitRef,unitRef.name,roleRefs,roleRefs.name,head,attributes');
+    const plan = planCatalogImport(org, sheets, { format: 'xlsx' });
+    expect([plan.refused, plan.rows.filter((r) => r.action !== 'nothing'), plan.companionEdits]).toEqual([[], [], []]);
     const edited = applyCatalogEdits(org, [{ type: 'position', id: CONCIERGE, baseRevision: 1, key: 'name', text: 'Porter' }]);
     expect([edited.refusals, edited.changed]).toEqual([[], true]);
   });

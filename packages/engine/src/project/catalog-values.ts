@@ -1,0 +1,51 @@
+/**
+ * The values of a catalog cell that need nothing else of the engine. The package entry exports the
+ * cell parser (`catalog-cells.ts`), which the simulation worker bundles: this module imports
+ * nothing, so that the parser brings neither the catalog operations nor the message catalogs.
+ */
+
+/** The tokens of a control's three enum fields (RM-03 § 4.6): what a write accepts and MCP declares. */
+export const CONTROL_TOKENS = {
+  kind: ['preventive', 'detective', 'corrective'],
+  method: ['manual', 'semi-automated', 'automated'],
+  frequency: ['continuous', 'per-event', 'daily', 'weekly', 'monthly', 'quarterly', 'yearly', 'ad-hoc'],
+} as const;
+
+/** A calendar date as `YYYY-MM-DD`: `2026-02-30` is not one. */
+export function isDate(value: unknown): boolean {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const time = Date.parse(`${value}T00:00:00Z`);
+  return !Number.isNaN(time) && new Date(time).toISOString().startsWith(value);
+}
+
+export type IdListCell =
+  | { readonly ids: string[] }
+  | { readonly refusal: 'invalid' | 'duplicate-reference'; readonly detail: string };
+
+/**
+ * Reads a list-of-ids cell (RM-03 § 10): one starting with `[` is a JSON array of strings; any other
+ * is split on `;`, each part trimmed and empty parts dropped. A repeated id is refused, never
+ * deduplicated.
+ */
+export function parseIdListCell(text: string): IdListCell {
+  let ids: string[];
+  const trimmed = text.trim();
+  if (trimmed.startsWith('[')) {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(trimmed);
+    } catch {
+      return { refusal: 'invalid', detail: trimmed };
+    }
+    if (!Array.isArray(parsed) || parsed.some((id) => typeof id !== 'string' || id.trim() === '')) return { refusal: 'invalid', detail: trimmed };
+    ids = parsed as string[];
+  } else {
+    ids = trimmed.split(';').map((part) => part.trim()).filter((part) => part !== '');
+  }
+  const seen = new Set<string>();
+  for (const id of ids) {
+    if (seen.has(id)) return { refusal: 'duplicate-reference', detail: id };
+    seen.add(id);
+  }
+  return { ids };
+}
