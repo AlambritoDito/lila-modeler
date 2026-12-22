@@ -7,9 +7,9 @@
  * worksheet. No `DOMParser`: the engine runs in Node as well, and the cells of a worksheet are
  * flat enough that a real XML parser would buy nothing but a dependency.
  *
- * What is **not** read, on purpose: styles beyond telling a date from a number (a date cell is
- * still its `<v>` number here, listed in `dates`; the caller that expects a clock time converts the
- * day fraction), formulas (the cached `<v>` is the value, which is what the person saw), merged
+ * What is **not** read, on purpose: styles beyond telling a date or a percentage from a number (the
+ * cell is still its `<v>` number here, listed in `dates` or `percents`; the caller that expects a
+ * clock time converts the day fraction, by the workbook's `date1904`), formulas (the cached `<v>` is the value, which is what the person saw), merged
  * cells and hidden sheets.
  */
 
@@ -33,6 +33,17 @@ export interface ReadSheet {
    * text (#822). Absent when there is none, and always for a CSV.
    */
   dates?: { row: number; column: number }[];
+  /**
+   * Numeric cells whose number format shows a percentage (`row` 1-based, `column` 0-based): the
+   * value is the stored fraction, `0.95` for what the sheet shows as `95%` (#963). Absent when there
+   * is none, and always for a CSV.
+   */
+  percents?: { row: number; column: number }[];
+  /**
+   * `true` on every tab of a workbook whose date serials count from 1904
+   * (`<workbookPr date1904="1"/>`) instead of 1900 (#963). Absent otherwise.
+   */
+  date1904?: boolean;
   /** Set for a CSV: its delimiter, which also says how its numbers are written. */
   delimiter?: CsvDelimiter;
 }
@@ -159,13 +170,27 @@ function isDateFormatCode(code: string): boolean {
   return /[ydhms]/i.test(bare.replace(/General/gi, ''));
 }
 
+/** Built-in percentage formats: 9 (`0%`) and 10 (`0.00%`). */
+const PERCENT_FORMAT_IDS = new Set([9, 10]);
+
 /**
- * The indexes of the cell formats (`cellXfs`) of `xl/styles.xml` that show a date or a time: the
- * `s` attribute of a cell is an index into that list. Empty without a styles part.
+ * `true` for a custom number format code with a `%` that is a percentage sign: not inside quoted
+ * text or a `[…]` section, and not the argument of `\`, `_` (padding) or `*` (fill).
  */
-export function dateStyles(xml: string | undefined): Set<number> {
+function isPercentFormatCode(code: string): boolean {
+  // One pass, left to right, so `\"` does not open a quoted text. Same cap as `isDateFormatCode`.
+  return code.slice(0, 255).replace(/"[^"]*"?|\[[^\][]*\]|[\\_*]./g, '').includes('%');
+}
+
+/**
+ * The indexes of the cell formats (`cellXfs`) of `xl/styles.xml` that show a date or a time, and of
+ * those that show a percentage: the `s` attribute of a cell is an index into that list. Empty
+ * without a styles part.
+ */
+function numberStyles(xml: string | undefined): { dates: Set<number>; percents: Set<number> } {
   const dates = new Set<number>();
-  if (xml === undefined) return dates;
+  const percents = new Set<number>();
+  if (xml === undefined) return { dates, percents };
   const custom = new Map<number, string>();
   // Untrusted text: every tag attempt stops at the next `<` or `>`, and the list is cut with
   // `indexOf`, so an unclosed tag never makes a scan run to the end once per attempt.
@@ -181,8 +206,20 @@ export function dateStyles(xml: string | undefined): Set<number> {
     const id = Number(attributes(match[1]!)['numFmtId'] ?? 0);
     const code = custom.get(id);
     if (code !== undefined ? isDateFormatCode(code) : DATE_FORMAT_IDS.has(id)) dates.add(index);
+    if (code !== undefined ? isPercentFormatCode(code) : PERCENT_FORMAT_IDS.has(id)) percents.add(index);
   }
-  return dates;
+  return { dates, percents };
+}
+
+/** The `dates` of `numberStyles`. */
+export function dateStyles(xml: string | undefined): Set<number> {
+  return numberStyles(xml).dates;
+}
+
+/** The cells of one kind a worksheet read collects: those of a format in `styles`. */
+interface StyledCells {
+  readonly styles: ReadonlySet<number>;
+  readonly cells: { row: number; column: number }[];
 }
 
 /**
@@ -195,7 +232,8 @@ export function worksheetRows(
   shared: readonly string[] = [],
   uncached: { row: number; column: number }[] = [],
   budget: { cells: number } = { cells: 0 },
-  dates?: { readonly styles: ReadonlySet<number>; readonly cells: { row: number; column: number }[] },
+  dates?: StyledCells,
+  percents?: StyledCells,
 ): ReadCell[][] {
   const rows: ReadCell[][] = [];
   let nextRow = 0;
@@ -222,6 +260,9 @@ export function worksheetRows(
       }
       if (dates !== undefined && (cellAttrs['t'] === 'd' || (typeof value === 'number' && dates.styles.has(Number(cellAttrs['s'] ?? 0))))) {
         dates.cells.push({ row: rowIndex + 1, column });
+      }
+      if (percents !== undefined && typeof value === 'number' && percents.styles.has(Number(cellAttrs['s'] ?? 0))) {
+        percents.cells.push({ row: rowIndex + 1, column });
       }
       budget.cells += Math.max(0, column + 1 - cells.length);
       if (budget.cells > MAX_CELLS) throw new WorkbookReadError('too-large', `more than ${MAX_CELLS} cells`);
@@ -327,7 +368,11 @@ export function readWorkbook(bytes: Uint8Array): ReadSheet[] {
   }
 
   const shared = sharedStrings(text('xl/sharedStrings.xml'));
-  const styles = dateStyles(text('xl/styles.xml'));
+  const styles = numberStyles(text('xl/styles.xml'));
+  // `[^<>]`: a tag attempt stops at the next tag, as in `numberStyles`.
+  const properties = /<workbookPr\b([^<>]*?)\/?>/.exec(book);
+  const epoch = attributes(properties?.[1] ?? '')['date1904'];
+  const date1904 = epoch === '1' || epoch === 'true' ? { date1904: true } : {};
   const sheets: ReadSheet[] = [];
   /** One budget for the whole workbook, not per sheet. */
   const budget = { cells: 0 };
@@ -337,14 +382,25 @@ export function readWorkbook(bytes: Uint8Array): ReadSheet[] {
     const path = (relation !== undefined ? targets.get(relation) : undefined) ?? `xl/worksheets/sheet${index + 1}.xml`;
     const name = attrs['name'] ?? `Sheet${index + 1}`;
     if (attrs['state'] === 'hidden' || attrs['state'] === 'veryHidden') {
-      sheets.push({ name, rows: [], hidden: true });
+      sheets.push({ name, rows: [], hidden: true, ...date1904 });
       continue;
     }
     const xml = text(path);
     const uncached: { row: number; column: number }[] = [];
     const dates: { row: number; column: number }[] = [];
-    const rows = xml === undefined ? [] : worksheetRows(xml, shared, uncached, budget, { styles, cells: dates });
-    sheets.push({ name, rows, ...(uncached.length > 0 ? { uncached } : {}), ...(dates.length > 0 ? { dates } : {}) });
+    const percents: { row: number; column: number }[] = [];
+    const rows =
+      xml === undefined
+        ? []
+        : worksheetRows(xml, shared, uncached, budget, { styles: styles.dates, cells: dates }, { styles: styles.percents, cells: percents });
+    sheets.push({
+      name,
+      rows,
+      ...(uncached.length > 0 ? { uncached } : {}),
+      ...(dates.length > 0 ? { dates } : {}),
+      ...(percents.length > 0 ? { percents } : {}),
+      ...date1904,
+    });
   }
   return sheets;
 }
