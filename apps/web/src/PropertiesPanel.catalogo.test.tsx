@@ -420,7 +420,7 @@ describe('catalog pickers in the properties panel (#93)', () => {
     expect(roles(b, 'Task_Receive')).toEqual(['role-rec']);
   });
 
-  it('systems, documents and risks get pickers of their type; KPIs stay typed ids', async () => {
+  it('systems, documents and risks and KPIs get pickers of their type', async () => {
     const b = await banco();
     const conSistema: ProjectDocument = { ...V3, catalog: [RECEPCIONISTA, { type: 'system', id: 'sys-pms', name: 'Property system', revision: 1 }] };
     const { contenedor } = montar(b.modelador, conSistema, nunca);
@@ -435,7 +435,7 @@ describe('catalog pickers in the properties panel (#93)', () => {
     expect(riesgo.value).toBe(T.catalogo.noEnCatalogo('risk-x'));
     const indicadores = T.propiedades.referencias.find(([t]) => t === 'lila:KpiRef')![1];
     await act(async () => { contenedor.querySelector<HTMLButtonElement>(`button[aria-label="${T.propiedades.anadirA(indicadores)}"]`)!.click(); });
-    expect(campo(contenedor, T.propiedades.referenciaN(indicadores, 1)).getAttribute('role')).toBeNull();
+    expect(campo(contenedor, T.propiedades.referenciaN(indicadores, 1)).getAttribute('role')).toBe('combobox');
 
     // A role is not offered in the systems field.
     teclear(sistema, 'rec');
@@ -531,5 +531,67 @@ describe('the lane → role block (#734)', () => {
     const boton = [...contenedor.querySelectorAll('button')].find((x) => x.textContent === T.carrilRol.boton)!;
     act(() => { boton.click(); });
     expect(roles(b, 'Task_Clean')).toEqual([AUDITOR_ID, creado.id]);
+  });
+});
+
+describe('KPIs of an element and of the process (#967)', () => {
+  const KPI: CatalogObject = { type: 'kpi', id: 'kpi-time', name: 'Check-in time', revision: 1 };
+  const OTRO: CatalogObject = { type: 'kpi', id: 'constructor', name: 'Guest satisfaction', revision: 1 };
+  const RIESGO: CatalogObject = { type: 'risk', id: 'constructor', name: 'Lost archive', revision: 1 };
+  const CON_KPI: ProjectDocument = { ...V1, formatVersion: 3, catalog: [KPI, OTRO, RIESGO] };
+  const refs = (...ids: string[]): string => `<bpmn:extensionElements>${ids.map((id) => `<lila:kpiRef ref="${id}" />`).join('')}</bpmn:extensionElements>`;
+  const xml = (proceso: string, tarea: string, pool?: string): string => `<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:lila="https://lila-modeler.org/schema/bpmn/1" id="D" targetNamespace="urn:test">
+  ${pool === undefined ? '' : `<bpmn:collaboration id="C"><bpmn:participant id="Participant_1" processRef="Process_Front">${pool}</bpmn:participant></bpmn:collaboration>`}
+  <bpmn:process id="Process_Front">${proceso}<bpmn:task id="Task_Verify">${tarea}</bpmn:task></bpmn:process>
+</bpmn:definitions>`;
+  const nombre = T.propiedades.referencias.find(([t]) => t === 'lila:KpiRef')![1];
+  const fila = (n: number): string => T.propiedades.referenciaN(nombre, n);
+  const ids = (b: Banco, id: string): Array<string | undefined> => leerExtensiones(b.figura(id), 'lila:KpiRef').map((r) => r.ref);
+  const anadir = async (contenedor: HTMLElement, etiqueta: string): Promise<void> => {
+    await act(async () => { contenedor.querySelector<HTMLButtonElement>(`button[aria-label="${T.propiedades.anadirA(etiqueta)}"]`)!.click(); });
+  };
+
+  it('the process (nothing selected) and a task show them by name; a pick is undone with one ⌘Z; an unknown id is marked', async () => {
+    const b = await banco(xml(refs(KPI.id), refs(KPI.id, 'kpi-gone')));
+    const { contenedor } = montar(b.modelador, CON_KPI, nunca);
+    b.clic('Task_Verify');
+    b.clicVarios([]); // nothing selected: the process
+    expect(campo(contenedor, T.propiedades.referenciaN(T.propiedades.kpisDelProceso, 1)).value).toBe('Check-in time');
+    b.clic('Task_Verify');
+    expect(campo(contenedor, fila(1)).value).toBe('Check-in time');
+    expect(campo(contenedor, fila(2)).value).toBe(T.catalogo.noEnCatalogo('kpi-gone'));
+    await anadir(contenedor, nombre);
+    teclear(campo(contenedor, fila(3)), 'guest');
+    // The risk with the same id is not offered.
+    expect(filas(contenedor)).toEqual(['Guest satisfaction', T.catalogo.crear('guest')]);
+    await elegirFila(contenedor, 'Guest satisfaction');
+    expect(ids(b, 'Task_Verify')).toEqual([KPI.id, 'kpi-gone', 'constructor']);
+    act(() => { b.commandStack.undo(); });
+    expect(ids(b, 'Task_Verify')).toEqual([KPI.id, 'kpi-gone', '']);
+  });
+
+  it('a project without a catalog keeps the typed id', async () => {
+    const b = await banco(xml('', refs('my-kpi')));
+    const { contenedor } = montar(b.modelador, V1, nunca);
+    b.clic('Task_Verify');
+    expect(campo(contenedor, fila(1)).getAttribute('role')).toBeNull();
+    expect(campo(contenedor, fila(1)).value).toBe('my-kpi');
+  });
+
+  it('on a pool the KPI is written on the process; one already on the participant moves there', async () => {
+    const b = await banco(xml('', '', refs(KPI.id)));
+    const { contenedor } = montar(b.modelador, CON_KPI, nunca);
+    b.clic('Participant_1');
+    expect(campo(contenedor, T.propiedades.referenciaEnPool(nombre, 1)).value).toBe('Check-in time');
+    await anadir(contenedor, T.propiedades.kpisDelProceso);
+    const nuevo = campo(contenedor, T.propiedades.referenciaN(T.propiedades.kpisDelProceso, 1));
+    teclear(nuevo, 'guest');
+    await elegirFila(contenedor, 'Guest satisfaction');
+    expect(ids(b, 'Process_Front')).toEqual(['constructor']);
+    expect(ids(b, 'Participant_1')).toEqual([KPI.id]);
+    await act(async () => { contenedor.querySelector<HTMLButtonElement>(`button[aria-label="${T.propiedades.moverAlProcesoDe(nombre)}"]`)!.click(); });
+    expect(ids(b, 'Participant_1')).toEqual([]);
+    expect(ids(b, 'Process_Front')).toEqual(['constructor', KPI.id]);
   });
 });

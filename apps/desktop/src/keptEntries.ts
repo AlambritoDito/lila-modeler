@@ -194,12 +194,20 @@ export function projectHash(id: string): string {
   return createHash('sha256').update(id, 'utf8').digest('hex');
 }
 
+type ProjectProblems = Awaited<ReturnType<typeof readProjectFolder>>['problems'];
+
+/** A KPI whose file was excluded is not deleted (RM-05 § 10.4): the restored project must know. */
+const ofMeasurements = (problems: ProjectProblems): ProjectProblems => problems.filter((p) => p.file.startsWith('records/kpi-observation/'));
+
 /** What the restore found at the source `recovery-source.json` names. */
 export type RestoredSource =
   /** No source to look for: an older build's copy, an unsaved repository (`source: null`), or a record of another copy. */
   | { readonly kind: 'none' }
-  /** Found and registered for the restored project: a save to `path` is in place. */
-  | { readonly kind: 'registered'; readonly path: string; readonly container: Source['kind'] }
+  /**
+   * Found and registered for the restored project: a save to `path` is in place. `problems`: the
+   * measurement files of the source that cannot be read (#967), which the recovery copy does not say.
+   */
+  | { readonly kind: 'registered'; readonly path: string; readonly container: Source['kind']; readonly problems: ProjectProblems }
   /** `path` is gone, unreadable, or holds another project: the restored copy has the document only. */
   | { readonly kind: 'gone'; readonly path: string };
 
@@ -236,18 +244,18 @@ export async function restoreSource(
   try {
     path = await realpath(record.source);
     if (isLilaPath(path)) {
-      const { document, preserved } = await readQuietly(() => readLilaFile(path));
+      const { document, preserved, problems } = await readQuietly(() => readLilaFile(path));
       if (document.id !== id) return { kind: 'gone', path: record.source };
       adoptDiskState(path, record.files ?? []);
       registry.set(id, { kind: 'lila', path, preserved });
-      return { kind: 'registered', path, container: 'lila' };
+      return { kind: 'registered', path, container: 'lila', problems: ofMeasurements(problems) };
     }
-    const { document, kept, loose } = await readQuietly(() => readProjectFolder(path));
+    const { document, kept, loose, problems } = await readQuietly(() => readProjectFolder(path));
     if (loose) return unread();
     if (document.id !== id) return { kind: 'gone', path: record.source };
     adoptDiskState(path, record.files ?? []);
     registry.set(id, { kind: 'folder', path, kept });
-    return { kind: 'registered', path, container: 'folder' };
+    return { kind: 'registered', path, container: 'folder', problems: ofMeasurements(problems) };
   } catch {
     return unread();
   }

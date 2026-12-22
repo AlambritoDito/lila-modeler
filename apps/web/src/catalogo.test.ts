@@ -41,8 +41,8 @@ const sources = (list: readonly ProcessDocument[] = PROCESSES) => list.map((p) =
 describe('groupCatalog', () => {
   it('lists positions and persons after documents, editable (#789)', () => {
     const groups = groupCatalog([{ type: 'position', id: 'position-a', name: 'A', revision: 1 }, RISK]);
-    expect(groups.slice(4).map((g) => [g.type, g.readOnly])).toEqual([['position', false], ['person', false], ['control', false], ['risk-scale', false], ['risk', false]]);
-    expect(groupCatalog([]).map((g) => g.type)).toEqual(['role', 'unit', 'system', 'document', 'position', 'person', 'control', 'risk-scale', 'risk']);
+    expect(groups.slice(4).map((g) => [g.type, g.readOnly])).toEqual([['position', false], ['person', false], ['control', false], ['risk-scale', false], ['risk', false], ['kpi', false]]);
+    expect(groupCatalog([]).map((g) => g.type)).toEqual(['role', 'unit', 'system', 'document', 'position', 'person', 'control', 'risk-scale', 'risk', 'kpi']);
   });
 
   it('lists the known types in order, then unknown types by token, read-only; objects by name', () => {
@@ -57,11 +57,12 @@ describe('groupCatalog', () => {
       ['control', false, ['Audit']],
       ['risk-scale', false, []],
       ['risk', false, ['Overbooking']],
+      ['kpi', false, []],
     ]);
   });
 
   it('an empty catalog still lists the types of the panel, empty', () => {
-    expect(groupCatalog([]).map((g) => g.type)).toEqual(['role', 'unit', 'system', 'document', 'position', 'person', 'control', 'risk-scale', 'risk']);
+    expect(groupCatalog([]).map((g) => g.type)).toEqual(['role', 'unit', 'system', 'document', 'position', 'person', 'control', 'risk-scale', 'risk', 'kpi']);
   });
 
   it('searches by name (accents and case ignored) and by id, and drops the groups without a match', () => {
@@ -69,7 +70,7 @@ describe('groupCatalog', () => {
     expect(groupCatalog(CATALOG, 'sys-').map((g) => [g.type, g.objects.map((o) => o.id)])).toEqual([['system', ['sys-pms']]]);
     expect(groupCatalog(CATALOG, 'over').map((g) => [g.type, g.readOnly])).toEqual([['risk', false]]);
     // A type this build does not know comes after the known ones, read-only.
-    expect(groupCatalog([{ type: 'kpi', id: 'kpi-a', name: 'Occupancy', revision: 1 }, RISK], 'o').map((g) => [g.type, g.readOnly])).toEqual([['risk', false], ['kpi', true]]);
+    expect(groupCatalog([{ type: 'goal', id: 'goal-a', name: 'Occupancy', revision: 1 }, RISK], 'o').map((g) => [g.type, g.readOnly])).toEqual([['risk', false], ['goal', true]]);
     expect(groupCatalog(CATALOG, 'nothing like this')).toEqual([]);
   });
 });
