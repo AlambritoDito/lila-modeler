@@ -87,7 +87,7 @@ const ENGLISH: Readonly<Record<AttachmentRefusal, string>> = {
   'not-marked': 'the file could not be marked as downloaded; save a copy instead',
 };
 
-/** A refused attachment operation (§ 2.6, shown as `E-ADJUNTO`): front ends word `problem.reason`. */
+/** A refused attachment operation (§ 2.6, code `LILA-ATTACHMENT`): front ends word `problem.reason`. */
 export class AttachmentError extends Error {
   readonly code = 'LILA-ATTACHMENT';
   constructor(readonly problem: AttachmentProblem) {
