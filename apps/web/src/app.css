@@ -5713,6 +5713,34 @@ select.tabla-editor { width: 100%; }
 .ficha-sin-uso { border: 1px solid var(--border-strong); margin: 0; padding: calc(8px * var(--espacio, 1)) 12px; }
 .ficha-grupos { list-style: none; margin: 0; padding: 0; }
 .ficha-grupos h4 { font-size: 1em; margin: 0; overflow-wrap: anywhere; padding-top: calc(10px * var(--espacio, 1)); }
+.resumen-repositorio h2:focus { outline: none; }
+.resumen-repositorio h2 { margin-right: auto; }
+/* Narrow: «Close» stays beside the title; the box and the export take their own row. */
+@media (max-width: 480px) { .resumen-repositorio .ficha-acciones { flex-basis: 100%; order: 1; } }
+.resumen-total { margin: 0; }
+.resumen-ilegibles { border-left: 3px solid var(--status-warning); padding-left: 10px; }
+.resumen-ilegibles p { margin: 0; }
+.resumen-ilegibles ul { display: flex; flex-wrap: wrap; gap: 2px 16px; list-style: none; margin: 4px 0 0; padding: 0; }
+.resumen-lista { border-top: 1px solid var(--border-strong); }
+.resumen-seccion { border-bottom: 1px solid var(--border-strong); }
+.resumen-cabeza { align-items: center; column-gap: 12px; display: grid; grid-template-columns: 1em minmax(0, 1fr) auto; padding: calc(10px * var(--espacio, 1)) 0; }
+/* The first column is the disclosure mark; a section with nothing to open leaves it empty. */
+.resumen-cabeza::before { content: ''; grid-column: 1; }
+summary.resumen-cabeza { cursor: pointer; list-style: none; }
+summary.resumen-cabeza::-webkit-details-marker { display: none; }
+summary.resumen-cabeza::before { content: '▸'; }
+details[open] > summary.resumen-cabeza::before { content: '▾'; }
+summary.resumen-cabeza:hover { background: var(--bg-hover); }
+.resumen-titulo { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; grid-column: 2; min-width: 0; }
+.resumen-titulo h3 { flex-basis: 100%; font-size: 1em; margin: 0; overflow-wrap: anywhere; }
+.resumen-estado { color: var(--fg-muted); }
+.resumen-numero { color: var(--fg-muted); font-size: 1.5em; font-variant-numeric: tabular-nums; grid-column: 3; min-width: 2.5ch; text-align: right; }
+.con-huecos .resumen-numero { color: var(--fg-primary); font-weight: 600; }
+.resumen-filas { padding: 0 0 calc(12px * var(--espacio, 1)) calc(1em + 12px); }
+.resumen-hacer { margin: 0; padding-bottom: calc(6px * var(--espacio, 1)); }
+.resumen-filas .ficha-filas { border-top: 1px solid var(--border); }
+.resumen-filas .ficha-llamada { column-gap: 12px; }
+.resumen-filas .ficha-marca { overflow-wrap: anywhere; }
 .ficha-evaluacion { border-collapse: collapse; table-layout: fixed; width: 100%; }
 .ficha-evaluacion th, .ficha-evaluacion td { border-bottom: 1px solid var(--border); font-weight: 400; overflow-wrap: anywhere; padding: calc(5px * var(--espacio, 1)) 16px calc(5px * var(--espacio, 1)) 0; text-align: left; vertical-align: baseline; }
 .ficha-evaluacion tbody th, .ficha-evaluacion thead th { color: var(--fg-muted); }
