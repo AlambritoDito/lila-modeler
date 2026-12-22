@@ -89,7 +89,9 @@ The loss is silent: `advertenciasDePerdida` (`apps/web/src/modelerXml.ts`) repor
 repeated id and not an unknown type **(read)**. An unknown namespace is kept by all of them on open,
 edit, undo and save. **One exception (ran):** bpmn-js does not copy an extension element it has no
 descriptor for, so in those apps a pool that is copied, or cut, and pasted has a process without its
-suppliers and customers. Under `lila:` they would be lost there too. (The only pool of a diagram, cut
+suppliers and customers. The same happens to one written by hand on a pool or a task (§ 2.3) when the type of that
+element is changed, or it is cut and pasted **(ran)**. Under `lila:` they would be lost there too. Changing a pool
+to an empty one removes its process with all its data in every build, until it is undone **(ran)**. (The only pool of a diagram, cut
 and pasted, loses all the data of its process in every build: § 15.)
 
 So the two elements live in **`https://lila-modeler.org/schema/bpmn/sipoc/1`**, canonical prefix
@@ -259,14 +261,14 @@ call activity is another table, never expanded here.
 | Column | What it lists |
 | --- | --- |
 | Suppliers | `lilasipoc:supplier` of the process (§ 2.3) |
-| Inputs | `lila:input` on the process, on its pool or on any element inside it |
+| Inputs | `lila:input` on the process, on its pool or on any element inside it; and what it uses ([RM-08](PRODUCTS_AND_DATA.md) § 5.4) |
 | Process | Its activities (§ 4.3) |
-| Outputs | `lila:output`, as the inputs |
+| Outputs | `lila:output`, as the inputs; and what it makes ([RM-08](PRODUCTS_AND_DATA.md) § 5.4) |
 | Customers | `lilasipoc:customer` of the process |
 
 - "Any element inside it" is what `annotatableElements` reaches from that `bpmn:process`: flow
   elements at any depth, sequence flows, lanes and artifacts.
-- A document is listed **once per column**, with the elements that name it, each once. A pool counts
+- A document, a product or a data entity is listed **once per column**, with the elements that name it, each once. A pool counts
   as its process here too. One that a task produces and a later one consumes is in both columns: the
   table does not decide which ones cross the border.
 - `lila:documentRef` is neither input nor output and is not listed. Data objects, data stores and
@@ -308,7 +310,7 @@ nothing shows its `calledElement` text.
 
 ### 4.4 Order of the other columns
 
-By name, then id, then `type` (`role`, `unit`, then any other by its text), an unresolved one by its
+By name, then id, then `type` (`role`, `unit`; in inputs and outputs `document`, `product`, `data-entity`; then any other by its text), an unresolved one by its
 id, with the comparison `processCard` uses. The elements of an entry follow file order. Rows of
 different columns are **not related**: the first supplier does not provide the first input. Views and
 the sheet's documentation say so.
@@ -318,7 +320,7 @@ the sheet's documentation say so.
 `dataObjects` (how many are drawn and not listed), `outside` (supplier, customer, input and output
 references of the file on an element that belongs to no process: the collaboration, a message flow, a
 pool without a process; plus suppliers and customers on an element that is neither a process nor its
-pool; each element counts once, repeated ones included, and one with an empty `ref` does not count)
+pool; products and data entities ([RM-08](PRODUCTS_AND_DATA.md) § 5.4) by the rule of inputs and outputs; each element counts once, repeated ones included, and one with an empty `ref` does not count)
 and, for a version 1 or 2 project, that ids were not looked up (`checked: false`). A model that
 cannot be read has no table and gives the reason; it is never an empty table.
 
@@ -354,7 +356,7 @@ an export without persons it reads as § 8 says.
 | `process` | The slug |
 | `bpmnProcess` | The id of the `bpmn:process` |
 | `column` | `supplier`, `input`, `task`, `output` or `customer` |
-| `type` | `role`, `unit`, `document`, or the BPMN type of an activity without its prefix (`UserTask`); for an entry of an unknown type, the text found, or empty |
+| `type` | `role`, `unit`, `document`, `product`, `data-entity`, or the BPMN type of an activity without its prefix (`UserTask`); for an entry of an unknown type, the text found, or empty |
 | `id` | The id |
 | `name` | The name; empty when unresolved or when the element has none |
 | `external` | `TRUE` for a role or unit that is external (§ 3.2), else empty |
@@ -452,11 +454,13 @@ control does not reach the document it uses as evidence.
 | unit | the units under it | `unit.parentRef` | yes |
 | unit | its roles | `role.unitRef` | yes |
 | unit, role | positions | `position.unitRef`, `position.roleRefs` | no |
-| role | what it owns | `ownerRef` of system, document, risk, control, kpi | no |
+| role | what it owns | `ownerRef` of system, document, risk, control, kpi, product, data entity | no |
 | document | the controls it is evidence of | `control.evidenceRefs` | yes |
 | control | the risks it addresses | `risk.controlRefs` | yes |
 | risk scale | the risks assessed on it | `risk.scaleRef` | yes |
 | system | the systems that depend on it | `system.dependsOnRefs` ([RM-07](MAP_KINDS.md) § 11.3) | yes |
+| product | the products that contain it | `product.componentRefs` ([RM-08](PRODUCTS_AND_DATA.md) § 10) | yes |
+| data entity | the entities that relate to it | `data-entity.relatesTo` ([RM-08](PRODUCTS_AND_DATA.md) § 10) | no |
 | object | the map nodes that show it | `target.object`, as `mapIndex` resolves them | no |
 | object | the elements that name it | every BPMN reference, `supplier` and `customer` included | yes |
 | element | its process | — | yes |
@@ -480,6 +484,8 @@ its process costs 0; every other one costs 1. **Direct is distance 1. Indirect i
 | role | Elements and processes where it has a responsibility, supplies or receives; positions; what it owns | Callers of those processes; maps |
 | unit | Units right under it, its roles and positions; processes it supplies or receives from | Elements of its roles and of the units under it; what its roles own; callers; maps |
 | system | Elements that name it and their processes; systems that depend on it; maps that show it | Those systems' elements, dependents and maps; callers; maps |
+| product | Elements that make or use it and their processes; products that contain it; maps that show it | Those products' elements, containers and maps; callers; maps |
+| data entity | Elements that make or use it and their processes; entities that relate to it; maps that show it | Callers; maps |
 | kpi | Elements that name it and their processes | Callers; maps |
 | document | Elements that name it and their processes; controls it is evidence of; maps that show it | Those controls' elements and risks; those risks' elements; callers; maps |
 | control | Elements where it is performed; the risks it addresses | Those risks' elements; callers; maps |
@@ -522,7 +528,7 @@ same loop, a process that calls itself and a unit that is its own parent include
 calling process, the element and the called process; for units, the unit and its parent. Views draw
 such a step cut, with the name of the one it goes back to. The order is project order and file order
 for calls, then catalog order for units. Steps between systems in one loop follow the units
-([RM-07](MAP_KINDS.md) § 11.3).
+([RM-07](MAP_KINDS.md) § 11.3), and those between products follow the systems ([RM-08](PRODUCTS_AND_DATA.md) § 10).
 
 ### 6.6 Limits, said and never silent
 
@@ -582,8 +588,8 @@ The workbook adds three sheets, in this order after `impact`:
   `processesRead`, `partial` (`TRUE` when a process is unreadable, else `FALSE`), `unreadable` (how
   many), `unresolvedCalls`, `ambiguousCalls`. The totals count rows, so `maps` counts nodes; the
   counts are numbers.
-- `cycles` has the columns `kind` (`call`, `unit` or `system`), `from`, `element` and `to`: slugs and the
-  element id for a call, unit or system ids and an empty `element` for a unit or a system, in the order of § 6.5.
+- `cycles` has the columns `kind` (`call`, `unit`, `system` or `product`), `from`, `element` and `to`: slugs and the
+  element id for a call, object ids and an empty `element` for the rest, in the order of § 6.5.
 - `unreadable` has the columns `process` (the slug), `id`, `name` and `reason`; `id` is empty when
   the process has none.
 
@@ -674,7 +680,7 @@ function expectedTypeOf(reference: Pick<CatalogReference, 'kind' | 'type'>): str
 function externalUnits(catalog: readonly CatalogObject[]): ReadonlyMap<string, string>;
 
 interface SipocParty { type: string; id: string; name?: string; resolved: boolean; external?: string }
-interface SipocDocument { id: string; name?: string; resolved: boolean; uses: { element: string; elementName: string; processLevel: boolean }[] }
+interface SipocDocument { type?: string; /* RM-08 § 5.4: only when it is not a document */ id: string; name?: string; resolved: boolean; uses: { element: string; elementName: string; processLevel: boolean }[] }
 interface SipocTask { element: string; name: string; type: string; parent?: string; calls?: { slug: string; name: string } | { calledElement: string } }
 interface SipocTable { bpmnProcess: string; name: string; suppliers: SipocParty[]; inputs: SipocDocument[];
   tasks: SipocTask[]; outputs: SipocDocument[]; customers: SipocParty[]; dataObjects: number }
@@ -691,7 +697,7 @@ interface ImpactElement { slug: string; element: string; elementName: string; pr
 interface ImpactProcess { id?: string; slug: string; name: string; distance: number;
   calls: { element: string; elementName: string; target: string; ambiguous?: true }[] }
 interface ImpactMap { map: string; mapName: string; node: string; nodeName: string; process?: string; object?: { type: string; id: string }; distance: number }
-type ImpactCycle = { kind: 'call'; from: string; element: string; to: string } | { kind: 'unit' | 'system'; from: string; to: string };
+type ImpactCycle = { kind: 'call'; from: string; element: string; to: string } | { kind: 'unit' | 'system' | 'product'; from: string; to: string };
 interface ImpactReport { subject: { type: string; id: string; name: string };
   objects: ImpactObject[]; elements: ImpactElement[]; processes: ImpactProcess[]; maps: ImpactMap[]; // § 6.4
   cycles: ImpactCycle[]; processesRead: number; unreadable: UnreadableProcess[]; unresolvedCalls: number; ambiguousCalls: number }
@@ -738,7 +744,7 @@ bpmn-js without any Lila descriptor does **(ran)**. No other tool was run.
 
 **The repository version stays 3**, and neither the elements nor the field force it: RM-01 § 1.4
 takes a new version only when an older reader would corrupt a file by editing around it, and none
-does: a pasted pool (§ 10.1) is an edit of that very process. The elements may be in a version 1 or 2
+does: a pasted pool (§ 10.1) or a change of type (§ 2.2) is an edit of that very process or element. The elements may be in a version 1 or 2
 project, where ids are not looked up, as for every other reference. `external` lives in the catalog,
 so only in version 3. Nothing is migrated on open.
 
