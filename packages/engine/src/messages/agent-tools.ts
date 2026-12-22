@@ -420,7 +420,6 @@ export interface AgentToolMessages {
   kpiLilaOnly: (file: string) => string;
   kpiMeasurementsGone: (count: number, dryRun: boolean) => string;
   insightNoData: () => string;
-  insightAnswerTooLarge: () => string;
   insightOffsetNeedsSection: () => string;
 }
 
@@ -742,15 +741,14 @@ const en: AgentToolMessages = {
     'no-tolerance': 'the KPI has no tolerance',
   }),
   kpiUnreadRun: () => 'a saved run of this process could not be read, so this may not be the newest',
-  kpiUnreadProcesses: (count, names) => `${count} processes could not be read: ${names}`,
-  kpiMeasurementsHeader: (key, total, shown) => `${key}: ${total} measurements${shown < total ? `, the newest ${shown}` : ''}, newest first`,
+  kpiUnreadProcesses: (count, names) => `${count === 1 ? '1 process' : `${count} processes`} could not be read: ${names}`,
+  kpiMeasurementsHeader: (key, total, shown) => `${key}: ${total === 1 ? '1 measurement' : `${total} measurements`}${shown < total ? `, the newest ${shown}` : ''}, newest first`,
   kpiWrite: (key, c, state) =>
     `${key}: ${c.added} added, ${c.replaced} replaced, ${c.unchanged} unchanged, ${c.deleted} deleted (${{ written: 'written', 'dry-run': 'dry run, nothing written', 'no-change': 'nothing to change' }[state]})`,
   kpiBadDate: (value) => `"${value}" is not a date (YYYY-MM-DD).`,
   kpiLilaOnly: (file) => `${file} is a folder: the KPI commands open a .lila file only.`,
-  kpiMeasurementsGone: (count, dryRun) => `${count} measurements ${dryRun ? 'would be deleted with it' : 'deleted with it'}.`,
+  kpiMeasurementsGone: (count, dryRun) => `${count === 1 ? '1 measurement' : `${count} measurements`} ${dryRun ? 'would be deleted with it' : 'deleted with it'}.`,
   insightNoData: () => 'no data',
-  insightAnswerTooLarge: () => 'the answer is too large for MCP (over 9 MB). Nothing was returned; the lila CLI (`lila insights … --json`) writes it whole.',
   insightOffsetNeedsSection: () => '`offset` pages one section: pass `section` too.',
   riskProcessUnreadable: (name, slug, message) => `Process "${name}" (${slug}) cannot be read, so nothing was exported: ${message}`,
   // `lila risk` (#777)
@@ -1231,15 +1229,15 @@ const es: AgentToolMessages = {
     'no-tolerance': 'el KPI no tiene tolerancia',
   }),
   kpiUnreadRun: () => 'una ejecución guardada de este proceso no se pudo leer, así que esta puede no ser la más reciente',
-  kpiUnreadProcesses: (count, names) => `${count} procesos no se pudieron leer: ${names}`,
-  kpiMeasurementsHeader: (key, total, shown) => `${key}: ${total} mediciones${shown < total ? `, las ${shown} más recientes` : ''}, de la más reciente a la más antigua`,
+  kpiUnreadProcesses: (count, names) => `${count === 1 ? '1 proceso no se pudo leer' : `${count} procesos no se pudieron leer`}: ${names}`,
+  kpiMeasurementsHeader: (key, total, shown) => `${key}: ${total === 1 ? '1 medición' : `${total} mediciones`}${shown < total ? `, las ${shown} más recientes` : ''}, de la más reciente a la más antigua`,
   kpiWrite: (key, c, state) =>
     `${key}: ${c.added} añadidas, ${c.replaced} reemplazadas, ${c.unchanged} sin cambios, ${c.deleted} borradas (${{ written: 'escrito', 'dry-run': 'simulacro, no se escribió nada', 'no-change': 'nada que cambiar' }[state]})`,
   kpiBadDate: (value) => `"${value}" no es una fecha (AAAA-MM-DD).`,
   kpiLilaOnly: (file) => `${file} es una carpeta: los comandos de KPI solo abren un archivo .lila.`,
-  kpiMeasurementsGone: (count, dryRun) => `${dryRun ? 'Se borrarían con él' : 'Se borraron con él'} ${count} mediciones.`,
+  kpiMeasurementsGone: (count, dryRun) =>
+    count === 1 ? `${dryRun ? 'Se borraría' : 'Se borró'} con él 1 medición.` : `${dryRun ? 'Se borrarían' : 'Se borraron'} con él ${count} mediciones.`,
   insightNoData: () => 'sin datos',
-  insightAnswerTooLarge: () => 'la respuesta es demasiado grande para MCP (más de 9 MB). No se devolvió nada; la CLI de lila (`lila insights … --json`) la escribe entera.',
   insightOffsetNeedsSection: () => '`offset` pagina una sección: pasa también `section`.',
   riskProcessUnreadable: (name, slug, message) => `No se puede leer el proceso "${name}" (${slug}), así que no se exportó nada: ${message}`,
   // `lila risk` (#777)
