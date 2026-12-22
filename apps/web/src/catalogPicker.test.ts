@@ -18,7 +18,7 @@ const CATALOGO: readonly CatalogObject[] = [
 ];
 
 describe('pickerKindOf', () => {
-  it('maps each reference of the panel to the type RM-01 § 3.1 expects; risks, controls and KPIs stay text', () => {
+  it('maps each reference of the panel to the type RM-01 § 3.1 expects; risks, controls and KPIs included', () => {
     expect(pickerKindOf('lila:Responsibility')).toBe('role');
     expect(pickerKindOf('lila:SystemRef')).toBe('system');
     expect(pickerKindOf('lila:DocumentRef')).toBe('document');
@@ -26,7 +26,8 @@ describe('pickerKindOf', () => {
     expect(pickerKindOf('lila:Output')).toBe('document');
     expect(pickerKindOf('lila:RiskRef')).toBe('risk');
     expect(pickerKindOf('lila:ControlRef')).toBe('control');
-    for (const tipo of ['lila:KpiRef', 'bpmn:Task', 'toString', '__proto__']) expect(pickerKindOf(tipo)).toBeNull();
+    expect(pickerKindOf('lila:KpiRef')).toBe('kpi');
+    for (const tipo of ['bpmn:Task', 'toString', '__proto__']) expect(pickerKindOf(tipo)).toBeNull();
   });
 });
 

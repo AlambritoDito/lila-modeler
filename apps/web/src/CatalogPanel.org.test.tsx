@@ -68,7 +68,7 @@ async function montar(inicial: ProjectDocument = hotelOrgRepository()): Promise<
       actualizar={async (o, campos) => aplicar(updateCatalogObject(documento, { ...campos, id: o.id, type: o.type, baseRevision: o.revision }))}
       eliminar={async (o, como) => {
         const intento = await attemptDelete(documento, o, como);
-        if (intento.state === 'in-use') return intento.uses;
+        if (intento.state !== 'deleted') return intento;
         aplicar(intento.result);
         return 'deleted';
       }}
@@ -131,7 +131,7 @@ describe('catalog panel: positions and persons (#789)', () => {
     expect([...d.querySelectorAll('.catalogo-lista h3')].map((h) => h.textContent)).toEqual([...Object.values(P.tipos), P.sinResolver]);
     const puestos = [...d.querySelectorAll('.catalogo-lista section')][4]!;
     expect([...puestos.querySelectorAll('.nombre')].map((n) => n.textContent)).toEqual(['Cashier', 'Concierge', 'Front office manager', 'Receptionist (day)', 'Receptionist (night)']);
-    expect(control<HTMLSelectElement>(d, P.nuevoTipo).options).toHaveLength(9);
+    expect(control<HTMLSelectElement>(d, P.nuevoTipo).options).toHaveLength(10);
   });
 
   it('a position: its roles with the repeat noted; removing one writes the list once; undo restores it', async () => {

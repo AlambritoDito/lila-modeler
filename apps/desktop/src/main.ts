@@ -842,7 +842,7 @@ function registerIpcHandlers(win: BrowserWindow): void {
     await queueRecovery(() => writeRecoveryCopy(recoveryPath, bytes, record));
   });
 
-  guardedHandle(win, 'lila:takeRecovery', async (): Promise<Uint8Array | null> => {
+  guardedHandle(win, 'lila:takeRecovery', async (): Promise<{ bytes: Uint8Array; problems: readonly { file: string; message: string }[] } | null> => {
     if (recoveryOffered || recoveryAtLaunch === null) return null;
     recoveryOffered = true;
     const cuando = recoveryAtLaunch.savedAt.toLocaleString(desktopLocale, { dateStyle: 'medium', timeStyle: 'short' });
@@ -864,7 +864,7 @@ function registerIpcHandlers(win: BrowserWindow): void {
       if (found.kind === 'gone' && e2e.recovery === undefined) {
         void dialog.showMessageBox(win, { type: 'warning', message: strings().recuperacionOrigen.perdido(found.path) });
       }
-      return bytes;
+      return { bytes, problems: found.kind === 'registered' ? found.problems : [] };
     }
     await clearRecovery();
     return null;
