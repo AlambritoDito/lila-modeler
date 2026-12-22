@@ -842,9 +842,9 @@ profile (§3, #639).
   `intermediateThrowEvent` (§3). *(test: #698)*
 - **R-THR-2 — A throw event has no field of its own.** `resources` on it is `E-CAMPO-NO-APLICA`
   (R-REC-10) and so are `interTriggerTimer` and `triggerCount` (R5 of `SCENARIO_FORMAT.md`).
-  `processingTime`, `calendar` and `fixedCost` are accepted and change nothing, as on an end event:
-  the throw takes no time, and its `fixedCost` charges nothing because only activity rows carry an
-  `elementCost` (R-COST-3). The Simulate panel offers no field on it. *(test: #698)*
+  `processingTime` and `calendar` are accepted and change nothing, as on an end event: the throw
+  takes no time. Its `fixedCost` is charged once per token that passes (R-COST-1, #709). The
+  Simulate panel offers no field on it. *(test: #698, #709)*
 - **R-THR-3 — Same numbers with message or none events.** A throw draws nothing, so it shifts no
   other element's stream (§16). The same diagram drawn with message or with *none* events, with the
   same ids and message references that resolve (an unresolved `messageRef` adds a `W-PARSE`
@@ -869,8 +869,9 @@ Its scenario field is `elements[<boundary>].errorProbability`, a number in `[0, 
 (`E-PROB-RANGO`); on any other element it is `E-CAMPO-NO-APLICA`. The declared values of one
 host's error boundaries add up to at most 1 (`E-PROB-ERROR-SUMA` above `1 + 1e-9`, from the lint
 and again from `core/` before the first event). `resources` on the boundary is
-`E-CAMPO-NO-APLICA` (R-REC-10); `processingTime`, `calendar` and `fixedCost` are accepted and change
-nothing, as on a throw event (R-THR-2); `W-ELEMENTO-SIN-PARAMETROS` does not apply to it.
+`E-CAMPO-NO-APLICA` (R-REC-10); `processingTime` and `calendar` are accepted and change nothing, as
+on a throw event (R-THR-2), and `fixedCost` is charged per firing (R-COST-1);
+`W-ELEMENTO-SIN-PARAMETROS` does not apply to it.
 
 - **R-ERR-1 — When the error is decided.** On a task host, at each **completion** of one of its
   activity instances; an instance that is interrupted, terminated or still in flight decides
@@ -1252,8 +1253,15 @@ R-CAL-12/13), and `holidays` closes whole days (R-CAL-14).
 ## 13. Costs
 
 - **R-COST-1 — Cost per element.** `element.fixedCostTotal = elements[id].fixedCost × completed`
-  (only those completed within the statistics window). It is charged at `ended`.
-  *(test: LILA-036)*
+  (only those completed within the statistics window), on every node. Tasks (call activities
+  included) and catch events charge it on their log row, at `ended`. Start, end, terminate and
+  throw events, gateways and boundary events have no log row (#709): each one charges it when it
+  counts `completed`, that is once per token that passes, once per firing of an AND or OR join
+  (not once per arriving token) and once per firing of a boundary event, interrupting or not. An
+  event-based gateway charges when it arms its branches. An interrupted or terminated activity
+  instance charges nothing, and neither does a multi-instance entry with `N = 0`; an embedded
+  sub-process takes no `fixedCost` (`E-SUBPROC-PARAMETRO`).
+  *(test: LILA-036, #709)*
 - **R-COST-2 — Cost per resource.**
   `resource.fixedCost = pool.fixedCost × uses`, where *uses* is the sum of `quantity` over the log
   rows that occupy the pool (a task occupying 2 units is 2 uses);
@@ -1268,12 +1276,14 @@ R-CAL-12/13), and `holidays` closes whole days (R-CAL-14).
   pool.costPerHour × quantity × busyTime_row / 3600` if the pool was actually occupied, and 0
   while it was still queued. This way the element's fixed cost is not duplicated in AND, and
   every component is reconstructible. *(decision: ADR-025; test: LILA-037, LILA-036)*
-- **R-COST-4 — Cost per case and total.** `cost(case) = Σ row.cost of its rows`;
-  `process.costPerCase` = mean over the **completed** cases of the window;
-  `process.totalCost = Σ row.cost` of all the rows of the window, including partial rows of
-  in-flight cases. `element.fixedCostTotal = Σ row.elementCost`, not `Σ row.cost`. From this comes
-  the checkable identity `totalCost = Σ fixed × uses + Σ perHour × occupied hours`.
-  *(test: LILA-036)*
+- **R-COST-4 — Cost per case and total.** `cost(case) = Σ row.cost of its rows` plus the fixed
+  costs of the nodes without a row that it passed (R-COST-1); `process.costPerCase` = mean over the
+  **completed** cases of the window; `process.totalCost = Σ row.cost` of all the rows of the window,
+  including partial rows of in-flight cases, plus `elements[id].fixedCost × completed` of every
+  node without a row. `element.fixedCostTotal = Σ row.elementCost` (never `Σ row.cost`) on a node
+  with rows. From this comes the checkable identity
+  `totalCost = Σ fixedCostTotal + Σ fixed × uses + Σ perHour × occupied hours`.
+  *(test: LILA-036, #709)*
 - **R-COST-5 — Absent costs.** Absent `fixedCost` and `costPerHour` are worth 0. Negative costs
   are rejected by the schema. *(test: LILA-013)*
 - **R-COST-6 — No cost for waiting.** In v1, waiting costs nothing: an idle resource or a queue
@@ -1557,6 +1567,10 @@ version 1 or 2 project: a warning never makes validation fail.
   the repository, or whose pool no scenario of that process has once `extends` is resolved, or a
   `poolLinks` value that is not a list of pairs without repeats. It comes after the object warnings,
   in catalog order and then link order. The value is kept as it is.
+- `W-KPI-METRICA` (#962): a `simulated` KPI ([KPI measurements](KPI_MEASUREMENTS.md) § 9.2) whose
+  `unit` does not fit its `metric`, or linked from a place of the other level. The entry is
+  `{ code, object, field, process?, element?, message }`, before the measurement warnings, in
+  catalog order. A money unit depends on the run and is never a warning.
 - `W-MEDICION-SIN-KPI`, `W-MEDICION-DUPLICADA`, `W-MEDICION-CONFLICTO` and `W-MEDICION-AMBITO` (#959):
   a KPI measurement file ([KPI measurements](KPI_MEASUREMENTS.md) § 9.2) of a KPI that is not in the
   catalog, with equal or different entries for one place and date, or measuring a process or an
@@ -1581,6 +1595,8 @@ W-RIESGO-EVALUACION-INCOMPLETA: risk/<id>: the assessment has values and no scal
 W-ENLACE-POOL: role/<id>: the resource pool link "<pool>" names process <process>, which is not in the repository; it is kept as it is.
 W-ENLACE-POOL: role/<id>: no scenario of process <process> has a resource "<pool>"; the link is kept as it is.
 W-ENLACE-POOL: role/<id>: poolLinks is not a list of { "process", "pool" } pairs without repeats; it is kept as it is.
+W-KPI-METRICA: kpi/<id>: the unit "<unit>" does not fit the metric <metric>; it has no value.
+W-KPI-METRICA: kpi/<id>: the metric <metric> does not apply to <place>, where it is linked.
 W-MEDICION-SIN-KPI: <file>: no KPI <id> in the catalog; its <n> measurements are kept as they are.
 W-MEDICION-DUPLICADA: <file>: <n> equal entries for <date>; they count once.
 W-MEDICION-CONFLICTO: <file>: <n> different values for <date>; none is used until one is chosen.

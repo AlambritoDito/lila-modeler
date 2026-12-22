@@ -4814,7 +4814,8 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
           <span role="alert" className="error">
             {ioError}
             {/* #568: the error says «Reload»; after «Keep mine» the notice with that button is gone. */}
-            {adapter?.reload !== undefined && ioError.startsWith('E-CAMBIO-EXTERNO') && (
+            {/* #1002: a restored copy has no file behind it yet, so there is nothing to reload. */}
+            {adapter?.reload !== undefined && savedToken !== '' && ioError.startsWith('E-CAMBIO-EXTERNO') && (
               <>{' '}<button type="button" className="enlace" disabled={ioBusy} onClick={() => void recargar(true)}>{S.app.recargarCambioExterno}</button></>
             )}
           </span>

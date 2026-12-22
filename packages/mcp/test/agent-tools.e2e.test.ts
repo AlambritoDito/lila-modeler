@@ -16,7 +16,7 @@ import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import { strToU8, unzipSync, zipSync } from 'fflate';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 
-import { catalogCsv, catalogWorkbook, decodeLila, encodeLila, formatVersionOf, type ProjectDocument } from '../../engine/src/project/index.js';
+import { catalogCsv, catalogWorkbook, decodeLila, encodeLila, formatVersionOf, lintCatalog, processesOf, type ProjectDocument } from '../../engine/src/project/index.js';
 import { HOTEL_PROCESSES, hotelDocument, hotelLila } from '../../engine/test/project/fixtures/catalog-hotel.js';
 import { AUDITOR, FRONT_OFFICE, RECEPTIONIST } from '../../engine/test/project/fixtures/hotel.js';
 import { DANA, DAY_RECEPTIONIST, hotelOrgRepository, NIGHT_RECEPTIONIST } from '../../engine/test/project/fixtures/hotel-org.js';
@@ -607,3 +607,16 @@ test('insights (#993): no tool answers with a person id written where something 
   }
   expect(withPersons).toContain(person);
 }, 120_000);
+
+test('validate_bpmn (#1001): a link to another process\'s pool is not reported, a missing process is, once', async () => {
+  const document = hotelPoolsRepository();
+  const file = join(temp, 'pool-warnings.lila');
+  writeFileSync(file, await encodeLila(document));
+  const whole = (await lintCatalog(document)).filter((w) => w.code === 'W-ENLACE-POOL');
+  expect(whole.length).toBeGreaterThan(0);
+  for (const { slug } of processesOf(document)) {
+    const { text } = await call('validate_bpmn', { path: file, process: slug });
+    const listed = (JSON.parse(text) as { catalogWarnings: { code: string }[] }).catalogWarnings;
+    expect(listed.filter((w) => w.code === 'W-ENLACE-POOL'), slug).toEqual(whole);
+  }
+});
