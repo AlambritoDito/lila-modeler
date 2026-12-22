@@ -488,6 +488,10 @@ export interface CliMessages {
   lilaProcessRequired: (file: string, slugs: string) => string;
   lilaUnknownProcess: (file: string, slug: string, slugs: string) => string;
   processOnlyForLila: () => string;
+  /** #726: warnings of a `.bpmn` that is not the UTF-8 it should be. */
+  encodingAssumed: (file: string) => string;
+  encodingMismatch: (file: string, declared: string, readAs: string) => string;
+  encodingReplaced: (file: string, readAs: string) => string;
   lilaUnreadable: (file: string, detail: string) => string;
   lilaChecksum: (entry: string) => string;
   /** `available` arrives already joined, or empty when the process has no scenarios. */

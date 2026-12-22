@@ -15,6 +15,8 @@ import type { CatalogObject } from './catalog.js';
 import type { MapDocument } from './maps.js';
 import type { MeasurementFile } from './measurements.js';
 
+import type { EncodingNote } from '../bpmn/decode.js';
+
 /** An editable scenario; its content may still be an invalid draft. */
 export type ScenarioDocument = Record<string, unknown>;
 
@@ -36,6 +38,8 @@ export interface StoredRun {
 export interface ProjectProblem {
   readonly file: string;
   readonly message: string;
+  /** #726: set when the problem is how a model file was decoded, so an app can say it in its language. */
+  readonly encoding?: EncodingNote;
 }
 
 /** The BPMN model of one process: its XML plus what the manifest says about it. */
