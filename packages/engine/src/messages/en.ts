@@ -733,6 +733,7 @@ export const en: Catalog = {
       `${file} holds several processes (${slugs}): choose one with --process <slug> (\`process\` in MCP).`,
     lilaUnknownProcess: (file, slug, slugs) => `${file} has no process "${slug}"; its processes are: ${slugs}.`,
     processOnlyForLila: () => 'a process slug only applies when the model is a .lila file.',
+    lilaChecksum: (entry) => `the .lila archive is damaged: ${entry} does not match its checksum. Nothing was changed. Open a backup or a recovery copy, or ask for the file again.`,
     lilaUnreadable: (file, detail) => `${file} cannot be opened as a .lila project: ${detail}`,
     lilaScenarioNotFound: (name, slug, file, available) =>
       `there is no file "${name}" and no scenario of that name in process "${slug}" of ${file}; ` +

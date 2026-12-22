@@ -103,6 +103,8 @@ export class ProjectIOError extends Error {
   constructor(
     public readonly code: string,
     message: string,
+    /** The archive entry whose content does not match its CRC-32 (`E-ARCHIVO-DANADO`, #951). */
+    public readonly damagedEntry?: string,
   ) {
     super(message);
     this.name = 'ProjectIOError';

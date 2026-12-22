@@ -410,6 +410,12 @@ function strings(): Strings {
   return desktopStrings(desktopLocale);
 }
 
+/** A disk refusal as the renderer gets it; a damaged archive is said in the app's language (#951). */
+function ioError(error: ProjectIOError): Error {
+  const message = error.damagedEntry === undefined ? error.message : strings().archivoDanado(JSON.stringify(error.damagedEntry));
+  return new Error(`${error.code}: ${message}`);
+}
+
 /** Re-resolves `desktopLocale` from the persisted preference and the system language. */
 function resolveLocaleFromSettings(): DesktopLocale {
   return resolveDesktopLocale(sessionState.ajustes.idioma, app.getLocale());
@@ -686,7 +692,7 @@ function registerIpcHandlers(win: BrowserWindow): void {
       watchOpenProject(win, dir);
       return { ...document, problems, loose, ...(isLilaPath(dir) ? {} : { occupiedSlugs: await occupiedSlugs(dir) }) };
     } catch (error) {
-      if (error instanceof ProjectIOError) throw new Error(`${error.code}: ${error.message}`);
+      if (error instanceof ProjectIOError) throw ioError(error);
       throw error;
     }
   });
@@ -732,7 +738,7 @@ function registerIpcHandlers(win: BrowserWindow): void {
         }
         if (error instanceof ProjectIOError) {
           await e2eLog('writeProject', { dir, ok: false, code: error.code });
-          throw new Error(`${error.code}: ${error.message}`);
+          throw ioError(error);
         }
         await e2eLog('writeProject', { dir, ok: false, code: null });
         throw error;
@@ -892,7 +898,7 @@ function registerIpcHandlers(win: BrowserWindow): void {
         watchOpenProject(win, real, dirArg);
         return { ...document, problems, loose };
       } catch (error) {
-        if (error instanceof ProjectIOError) throw new Error(`${error.code}: ${error.message}`);
+        if (error instanceof ProjectIOError) throw ioError(error);
         throw error;
       }
     }
@@ -904,7 +910,7 @@ function registerIpcHandlers(win: BrowserWindow): void {
       watchOpenProject(win, loose && file !== undefined ? path.join(real, file) : real, dirArg);
       return { ...document, problems, loose, occupiedSlugs: await occupiedSlugs(real) };
     } catch (error) {
-      if (error instanceof ProjectIOError) throw new Error(`${error.code}: ${error.message}`);
+      if (error instanceof ProjectIOError) throw ioError(error);
       throw error;
     }
   });
