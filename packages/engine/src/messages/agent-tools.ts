@@ -375,6 +375,7 @@ export interface AgentToolMessages {
   // `lila insights` and its MCP tools (#927).
   insightNoCard: (type: string, accepted: string) => string;
   insightNotFound: () => string;
+  insightPersonHidden: () => string;
   insightNoData: () => string;
   insightAnswerTooLarge: () => string;
   insightOffsetNeedsSection: () => string;
@@ -665,6 +666,7 @@ const en: AgentToolMessages = {
   insightResidualReason: () => 'Residual reason',
   insightNoCard: (type, accepted) => `a ${type} has no object card; the types with one are ${accepted}.`,
   insightNotFound: () => 'not found',
+  insightPersonHidden: () => 'a person (name left out)',
   insightNoData: () => 'no data',
   insightAnswerTooLarge: () => 'the answer is too large for MCP (over 9 MB). Nothing was returned; the lila CLI (`lila insights … --json`) writes it whole.',
   insightOffsetNeedsSection: () => '`offset` pages one section: pass `section` too.',
@@ -1087,6 +1089,7 @@ const es: AgentToolMessages = {
   insightResidualReason: () => 'Motivo residual',
   insightNoCard: (type, accepted) => `un ${type} no tiene ficha de objeto; los tipos que la tienen son ${accepted}.`,
   insightNotFound: () => 'no encontrado',
+  insightPersonHidden: () => 'una persona (nombre omitido)',
   insightNoData: () => 'sin datos',
   insightAnswerTooLarge: () => 'la respuesta es demasiado grande para MCP (más de 9 MB). No se devolvió nada; la CLI de lila (`lila insights … --json`) la escribe entera.',
   insightOffsetNeedsSection: () => '`offset` pagina una sección: pasa también `section`.',

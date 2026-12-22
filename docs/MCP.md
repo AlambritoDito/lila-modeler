@@ -812,7 +812,7 @@ Three read-only tools (`readOnlyHint: true`) that answer what
 involves, where an object is used and what is missing. `project` is a `.lila` file; a project folder
 is refused and nothing is written.
 
-- **`get_process_card({ project, process?, locale? })`** returns `{ id?, slug, name, checked,
+- **`get_process_card({ project, process?, persons?, locale? })`** returns `{ id?, slug, name, checked,
   unreadable?, roles, systems, documents, inputs, outputs, risks, controls, calls, calledBy,
   lastRun }`. `process` is a slug, implicit when the project holds one. With `unreadable` the model
   could not be read and the lists are absent. A figure of `lastRun` with no data is absent, not 0.
@@ -830,7 +830,8 @@ is refused and nothing is written.
 
 **Persons.** By default no answer carries a person's name: the holders of a role are its
 `positions` and a `personCount`, and a summary row about a person has neither name nor id.
-`persons: true` adds them. They are personal data, and whatever a tool returns is sent to the
+A person's id written where something else is expected (a risk owned by a person, say) reads
+`a person (name left out)`. `persons: true` adds them. They are personal data, and whatever a tool returns is sent to the
 provider of the agent's model ([`docs/CATALOG_TYPES.md`](CATALOG_TYPES.md) § 4.3).
 
 An answer that would pass 9 MB is refused (`lila insights … --json` writes it whole). Scenarios or
