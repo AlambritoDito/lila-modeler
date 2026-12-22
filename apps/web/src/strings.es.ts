@@ -2300,6 +2300,7 @@ export const es: Strings = {
       detalle: (nombre: string): string => `Detalle de ${nombre}`,
       nombre: 'Nombre',
       nombreVacio: 'El nombre no puede quedar vacío: se conserva el anterior.',
+      sinGuardar: (campos: string, nombre: string): string => `Tu edición de ${campos} de ${nombre} no está guardada. Cierra otra vez para descartarla.`,
       id: 'Id',
       tipoCampo: 'Tipo',
       descripcion: 'Descripción',

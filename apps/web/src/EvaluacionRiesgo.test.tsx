@@ -175,8 +175,14 @@ describe('risk assessment editor (#813)', () => {
     await deshacer(d);
     await teclear(control(d, E.fecha), '2026-12-01');
     await tecla(control(d, E.fecha), 'Enter');
-    expect(objeto('risk-loose')).toEqual({ ...suelto, revision: 2, scaleRef: SCALE_5X5, assessedOn: '2026-12-01' });
-    expect(error(d)).toBe('');
+    // #1044: a date writes only the date, and the engine takes none over levels without a scale.
+    expect(objeto('risk-loose')).toEqual(suelto);
+    expect(error(d)).toBe(T.catalogo.error(E.rechazo.reparar));
+    // The repair it asks for: choosing the scale, offered even when there is only one.
+    await elige(d, ESCALA, SCALE_5X5);
+    await teclear(control(d, E.fecha), '2026-12-01');
+    await tecla(control(d, E.fecha), 'Enter');
+    expect(objeto('risk-loose')).toEqual({ ...suelto, revision: 3, scaleRef: SCALE_5X5, assessedOn: '2026-12-01' });
   });
 
   it('a date the engine will not take is refused in words', async () => {

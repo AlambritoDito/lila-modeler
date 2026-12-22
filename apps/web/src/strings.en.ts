@@ -2381,6 +2381,8 @@ export const en = {
       detalle: (nombre: string): string => `Details of ${nombre}`,
       nombre: 'Name',
       nombreVacio: 'A name cannot be empty: the previous one is kept.',
+      /** #1044: a close held by a draft the editor would drop. */
+      sinGuardar: (campos: string, nombre: string): string => `Your edit of ${campos} of ${nombre} is not saved. Close again to discard it.`,
       id: 'Id',
       tipoCampo: 'Type',
       descripcion: 'Description',
