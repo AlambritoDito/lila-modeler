@@ -127,7 +127,7 @@ export function asProjectIOError(error: unknown): never {
       // On read: nothing was going to be written, so not the text of a save (RM-04 § 10.1).
       throw new ProjectIOError(
         code,
-        'El archivo .lila está intacto, pero descomprimido ocuparía 2 GiB o más: esta versión no puede abrirlo. No se modificó. Se puede descomprimir con cualquier herramienta ZIP y abrir la carpeta como proyecto, que no tiene ese límite.',
+        'El archivo .lila dice que descomprimido ocuparía 2 GiB o más: esta versión no puede abrirlo. No se modificó. Se puede descomprimir con cualquier herramienta ZIP y abrir la carpeta como proyecto, que no tiene ese límite.',
       );
     }
     if (error.file !== undefined) throw new ProjectIOError(code, excludedMeasurements(error.file));

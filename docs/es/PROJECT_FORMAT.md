@@ -407,8 +407,8 @@ copia cada entrada conservada de archivo a archivo, sea cual sea su tamaño
 Lo que un `.lila` ocupa una vez descomprimido también debe quedar por debajo de 2 GiB (#933): sobre
 todos los registros del directorio, el mayor de su tamaño comprimido y su tamaño sin comprimir. Todo
 lector rechaza lo demás antes de descomprimir nada, con el mismo código (`reason: 'inflated'` en el
-motor) y un mensaje que dice que el archivo está intacto y que se puede descomprimir y abrir la
-carpeta como proyecto; el escritor se niega a escribir uno.
+motor) y un mensaje que dice que el archivo no se modificó, que según él ocuparía tanto y que se
+puede descomprimir y abrir la carpeta como proyecto; el escritor se niega a escribir uno.
 
 Un archivo JSON de un proyecto (manifiesto, objeto del catálogo, escenario, corrida, archivo de
 mediciones) de más de 1 000 000 de caracteres no se analiza si anida listas y objetos a más de 100

@@ -115,7 +115,7 @@ function checkRecords(d: Uint8Array, records: readonly CentralRecord[], start: n
   if (total >= ARCHIVE_BYTES) {
     throw new ProjectFormatError(
       'LILA-ARCHIVE-LIMIT',
-      `the archive would take ${total} bytes once unpacked; a .lila must take fewer than ${ARCHIVE_BYTES}. The file is intact and was not changed: it can be unzipped, and the folder opened as a project, which has no such limit.`,
+      `the archive says it would take ${total} bytes once unpacked; a .lila must take fewer than ${ARCHIVE_BYTES}. The file was not changed: it can be unzipped, and the folder opened as a project, which has no such limit.`,
       undefined,
       undefined,
       'inflated',
@@ -149,6 +149,27 @@ function descriptor(d: Uint8Array, at: number, gap: number, packed: number): boo
   if (signed && u32(d, at) !== 0x08074b50) return false;
   const sizes = at + (signed ? 8 : 4);
   return (gap > 16 ? u64(d, sizes) : u32(d, sizes)) === packed;
+}
+
+/**
+ * Whether the local side of a record (its header, ZIP64 extra field included, or its data
+ * descriptor, which ends at `next`) declares the two sizes the directory does. When it does not, a
+ * size that does not fit may be the directory's and the content intact, so no entry is to blame.
+ */
+function sizesAgree(d: Uint8Array, local: number, to: number, next: number, packed: number, size: number): boolean {
+  let localPacked = u32(d, local + 18);
+  let localSize = u32(d, local + 22);
+  if (localPacked === 0xffffffff || localSize === 0xffffffff) {
+    let x = local + 30 + u16(d, local + 26);
+    while (x + 4 < dataStart(d, local) && u16(d, x) !== 1) x += 4 + u16(d, x + 2);
+    // Both sizes, uncompressed first.
+    localSize = u64(d, x + 4);
+    localPacked = u64(d, x + 12);
+  }
+  if (localPacked === packed && localSize === size) return true;
+  const gap = next - to;
+  // The uncompressed size closes a descriptor: 4 bytes of it, or 8 in a ZIP64 one.
+  return Boolean(u16(d, local + 6) & 8) && descriptor(d, to, gap, packed) && (gap > 16 ? u64(d, next - 8) : u32(d, next - 4)) === size;
 }
 
 /**
@@ -197,13 +218,15 @@ export function readZip(
     } else {
       // One byte more than declared: a longer content fills it instead of being cut to fit.
       // Never skipped, not even for 0 / 0: an empty deflate stream is 2 bytes, so 0 is a lie too.
-      // A changed byte often leaves a stream that does not inflate at all: that names the entry too.
+      // A changed byte often leaves a stream that does not inflate at all: that names the entry too,
+      // unless the sizes of its two sides disagree (then the records are damaged, not the content).
+      const blamed = (): string | undefined => (sizesAgree(d, local, to, following.get(local)!, packed, size) ? name : undefined);
       try {
         content = inflateSync(d.subarray(from, to), { out: new Uint8Array(size + 1) });
       } catch {
-        damaged(`${entry} does not inflate`, name);
+        damaged(`${entry} does not inflate`, blamed());
       }
-      if (content.length !== size) damaged(`${entry} does not inflate to its declared size`, name);
+      if (content.length !== size) damaged(`${entry} does not inflate to its declared size`, blamed());
     }
     if (crc32(content) !== crc) onDamaged(name);
     files[name] = content;

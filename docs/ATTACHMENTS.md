@@ -1005,7 +1005,8 @@ attachments. 1.0.x still does. The rules below are built (#814), except where th
 
 - **A refusal on read never touches the file**, whoever opened it: the app, a command that writes, an
   MCP tool. The text for `inflated` is not the save's ("nothing was written… save it as a folder").
-  It says that the file is intact, and that it can be unzipped and the folder opened as a project,
+  It says that the file was not changed, that it says it would take that much unpacked, and that it
+  can be unzipped and the folder opened as a project,
   which has no such limit; the browser adds that this needs the desktop app (#933, #940).
 - **The writer keeps to the same bound:** `encodeLila` refuses, with the same code and the save's
   text, when the sizes of the entries before compression add up to `ARCHIVE_BYTES` or more. An

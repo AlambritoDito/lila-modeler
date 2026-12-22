@@ -81,9 +81,9 @@ describe('the CRC-32 of every entry (#951)', () => {
     }
     const bytes = flipped(archive(level), 'notes.md');
     const file = await onDisk(bytes);
-    await expect(readLilaFile(file)).rejects.toThrow(/"notes\.md" no coincide/);
+    await expect(readLilaFile(file)).rejects.toThrow(/"notes\.md" no coincide.*descomprime una copia.*"processes"/);
     await expect(openLilaProcess(file)).rejects.toThrow(/"notes\.md" does not match its checksum.*unzip a copy.*"processes"/);
-    await expect(openLilaProcess(file, { locale: 'es' })).rejects.toThrow('"notes.md" no coincide con su suma');
+    await expect(openLilaProcess(file, { locale: 'es' })).rejects.toThrow(/"notes\.md" no coincide con su suma.*descomprime una copia.*"processes"/);
     const said: string[] = [];
     const log = console.error;
     console.error = (line: string) => void said.push(line);
@@ -124,6 +124,81 @@ describe('the CRC-32 of every entry (#951)', () => {
       const error = refusal(() => read(bytes));
       expect([error.code, error.damagedEntry, error.message]).toEqual(['LILA-ARCHIVE-DAMAGED', 'notes.md', expect.stringContaining('"notes.md" does not inflate')]);
     }
+  });
+
+  // The sizes are in two places. Only damaged content names an entry, and so the advice to remove it.
+  const writers = {
+    'sizes in the local header': (level: 0 | 6): Uint8Array => archive(level, { 'notes.md': noise }),
+    'sizes in a data descriptor': (level: 0 | 6): Uint8Array => {
+      const chunks: Uint8Array[] = [];
+      const zip = new Zip((_error, chunk) => void chunks.push(chunk));
+      for (const [name, data] of [['lila-project.json', strToU8(manifest)], ['model.bpmn', strToU8('<a/>')], ['notes.md', noise]] as const) {
+        const entry = level === 0 ? new ZipPassThrough(name) : new ZipDeflate(name);
+        zip.add(entry);
+        entry.push(data, true);
+      }
+      zip.end();
+      return new Uint8Array(Buffer.concat(chunks));
+    },
+    'sizes in a ZIP64 extra field': (level: 0 | 6): Uint8Array => {
+      // The first record of `zipSync`, rewritten as a ZIP64 writer declares it locally.
+      const source = archive(level, { 'notes.md': noise });
+      const view = new DataView(source.buffer, source.byteOffset);
+      const [packed, size, nameLength] = [view.getUint32(18, true), view.getUint32(22, true), view.getUint16(26, true)];
+      const extra = new DataView(new ArrayBuffer(20));
+      extra.setUint16(0, 1, true);
+      extra.setUint16(2, 16, true);
+      extra.setUint32(4, size, true);
+      extra.setUint32(12, packed, true);
+      const head = 30 + nameLength;
+      const bytes = new Uint8Array(Buffer.concat([source.subarray(0, head), new Uint8Array(extra.buffer), source.subarray(head)]));
+      const out = new DataView(bytes.buffer);
+      out.setUint32(18, 0xffffffff, true);
+      out.setUint32(22, 0xffffffff, true);
+      out.setUint16(28, 20, true);
+      const end = bytes.length - 22;
+      out.setUint32(end + 16, out.getUint32(end + 16, true) + 20, true);
+      let record = out.getUint32(end + 16, true);
+      for (let i = 0; i < out.getUint16(end + 10, true); i++) {
+        if (out.getUint32(record + 42, true) > 0) out.setUint32(record + 42, out.getUint32(record + 42, true) + 20, true);
+        record += 46 + out.getUint16(record + 28, true) + out.getUint16(record + 30, true) + out.getUint16(record + 32, true);
+      }
+      return bytes;
+    },
+  };
+
+  describe.each(Object.entries(writers))('%s', (_writer, write) => {
+    test.each([0, 6] as const)('level %i: an entry is named only when its own content is damaged', (level) => {
+      // The first entry of each archive is the manifest.
+      const good = write(level);
+      expect(decodeLilaArchive(good).document.problems?.some((p) => p.message.includes('checksum')) ?? false).toBe(false);
+      const view = new DataView(good.buffer, good.byteOffset);
+      const central = view.getUint32(good.length - 6, true);
+      const data = 30 + view.getUint16(26, true) + view.getUint16(28, true);
+      const flip = (at: number, mask: number): Uint8Array => {
+        const copy = good.slice();
+        copy[at]! ^= mask;
+        return copy;
+      };
+      for (const [field, at] of [['compressed', central + 20], ['uncompressed', central + 24]] as const) {
+        for (const mask of [0x01, 0x04, 0xff]) {
+          const error = refusal(() => decodeLilaArchive(flip(at, mask)));
+          expect([error.code, error.damagedEntry], `central ${field} ^ ${mask}`).toEqual(['LILA-ARCHIVE-DAMAGED', undefined]);
+        }
+      }
+      // The local sizes are not what is read: the content is, and it is intact.
+      for (const at of [18, 22]) expect(() => decodeLilaArchive(flip(at, 0x04))).not.toThrow();
+      expect(refusal(() => decodeLilaArchive(flip(data, 0xff))).damagedEntry).toBe('lila-project.json');
+    });
+  });
+
+  test('a stream shorter than what both sides declare names the entry', () => {
+    const bytes = archive(6, { 'notes.md': noise });
+    const view = new DataView(bytes.buffer, bytes.byteOffset);
+    // Both sides declare one byte more than the stream of the first entry holds.
+    const central = view.getUint32(bytes.length - 6, true);
+    for (const at of [22, central + 24]) view.setUint32(at, view.getUint32(at, true) + 1, true);
+    expect(refusal(() => decodeLilaArchive(bytes)).damagedEntry).toBe('lila-project.json');
   });
 
   test.each([0, 6] as const)('level %i: every byte of a small archive flipped in turn: the same content, a refusal, or a report', (level) => {

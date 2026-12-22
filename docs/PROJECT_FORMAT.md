@@ -388,7 +388,8 @@ folder → folder copy copies each kept entry file to file, whatever its size
 What a `.lila` takes once unpacked must also be under 2 GiB (#933): over every record of the
 directory, the larger of its compressed and its uncompressed size. Every reader refuses the rest
 before inflating anything, with the same code (`reason: 'inflated'` in the engine) and a message
-that says that the file is intact, and that it can be unzipped and the folder opened as a project;
+that says that the file was not changed, that it says it would take that much, and that it can be
+unzipped and the folder opened as a project;
 the writer refuses to write one.
 
 A JSON file of a project (manifest, catalog object, scenario, run, measurement file) longer than

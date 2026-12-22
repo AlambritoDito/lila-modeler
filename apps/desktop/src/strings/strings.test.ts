@@ -200,3 +200,8 @@ describe('#566 · the native dialogs name their file types in the app language',
     expect(nombres).toContain('strings().dialogos.diagramaBpmn');
   });
 });
+
+it('#951 · a damaged archive says how to rescue the other files, in both languages', () => {
+  expect(en.archivoDanado('"notes.md"')).toMatch(/"notes\.md".*unzip a copy.*"processes"/);
+  expect(es.archivoDanado('"notes.md"')).toMatch(/"notes\.md".*descomprime una copia.*"processes"/);
+});
