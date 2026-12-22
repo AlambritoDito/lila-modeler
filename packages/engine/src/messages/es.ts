@@ -6,6 +6,7 @@
  * existed.
  */
 import { coreEs } from '../core/messages/es.js';
+import { CATALOG_TYPES } from '../project/catalog.js';
 import type { Catalog } from './types.js';
 
 /** Nombres de tipo de zod en español, para `invalid_type`. */
@@ -85,13 +86,17 @@ const ES_USAGE = `Uso: lila validate <archivo.bpmn|proyecto.lila> [--process slu
                          [--scenario nombre=archivo.json ...] [--force] [--allow-unsimulatable] [--json]
      lila catalog list <proyecto.lila> [--type tipo] [--json]
      lila catalog show <proyecto.lila> <id> [--type tipo] [--json]
-     lila catalog create <proyecto.lila> --type role|unit|system|document --name nombre
-                         [--description texto] [--attribute nombre=valor ...] [--unit-ref id]
-                         [--parent-ref id] [--owner-ref id] [--url url] [--dry-run] [--json]
+     lila catalog create <proyecto.lila> --type ${CATALOG_TYPES.join('|')}
+                         --name nombre [--description texto] [--attribute nombre=valor ...]
+                         [--unit-ref id] [--parent-ref id] [--owner-ref id] [--url url]
+                         [--role-ref id ...] [--head|--no-head] [--position-ref id ...]
+                         [--pool-link process=pool ...] [--dry-run] [--json]
      lila catalog update <proyecto.lila> <id> --base-revision n [--type tipo] [--name nombre]
                          [--description texto] [--attribute nombre=valor ...]
                          [--clear-attributes] [--unit-ref id] [--parent-ref id]
-                         [--owner-ref id] [--url url] [--dry-run] [--json]
+                         [--owner-ref id] [--url url] [--role-ref id ...|--clear-role-refs]
+                         [--head|--no-head] [--position-ref id ...|--clear-position-refs]
+                         [--pool-link process=pool ...|--clear-pool-links] [--dry-run] [--json]
      lila catalog delete <proyecto.lila> <id> [--type tipo] [--base-revision n]
                          [--replace-with id|--remove-references] [--dry-run] [--json]
      lila catalog usages <proyecto.lila> [<id>] [--type tipo] [--json]
