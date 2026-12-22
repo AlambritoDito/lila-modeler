@@ -45,6 +45,7 @@ import { hotelTables } from '../project/fixtures/hotel-tables.js';
 import { CHECK_IN, hotelPoolsRepository } from '../project/fixtures/hotel-pools.js';
 import { AUDITOR, BILLING_CLERK, FRONT_OFFICE, HOTEL_CATALOG, RECEPTIONIST, SHIFT_SUPERVISOR } from '../project/fixtures/hotel.js';
 import { DANA, DAY_RECEPTIONIST, hotelOrgRepository, NIGHT_RECEPTIONIST } from '../project/fixtures/hotel-org.js';
+import { DATA_LEAK, NO_SHOW as NO_SHOW_RISK, RECONCILIATION, RISK_CATALOG, riskHotelLila, SCALE_5X5, TOKENISATION } from '../project/fixtures/risk-hotel.js';
 
 const repo = fileURLToPath(new URL('../../../../', import.meta.url));
 const exampleLila = join(repo, 'examples/pedido.lila');
@@ -1000,7 +1001,7 @@ describe('lila catalog (#673)', () => {
     writeFileSync(file, hotelLila(2));
     const original = readFileSync(file);
     const cases: [string[], string][] = [
-      [['catalog'], 'unknown subcommand ""; use list, show, create, update, delete, usages, adopt, export, import.'],
+      [['catalog'], 'unknown subcommand ""; use list, show, create, update, delete, usages, adopt, assess, export, import.'],
       [['catalog', 'remove', file], 'unknown subcommand "remove"'],
       [['catalog', 'create', file, '--name', 'X'], 'missing --type role|unit|system|document|position|person|risk-scale|risk|control.'],
       [['catalog', 'create', file, '--type', 'role'], 'missing --name <name>.'],
@@ -1104,9 +1105,9 @@ describe('lila catalog: positions, persons and pool links (#786)', () => {
     return file;
   }
 
-  test('every settable field has a row in the field table, except those #772 still has to add', () => {
-    const pending = ['likelihoodLevels', 'impactLevels', 'bands', 'controlRefs', 'kind', 'method', 'frequency', 'key', 'evidenceRefs', 'scaleRef', 'inherentLikelihood', 'inherentImpact', 'residualLikelihood', 'residualImpact', 'assessedOn'];
-    expect([...CATALOG_FIELDS.map((f) => f.field), ...pending].sort()).toEqual([...new Set(Object.values(SETTABLE).flat())].sort());
+  test('every settable field has a row in the field table, the assessment ones apart (they go through assess)', () => {
+    const assessment = ['scaleRef', 'inherentLikelihood', 'inherentImpact', 'residualLikelihood', 'residualImpact', 'assessedOn'];
+    expect([...CATALOG_FIELDS.map((f) => f.field), ...assessment].sort()).toEqual([...new Set(Object.values(SETTABLE).flat())].sort());
   });
 
   test('create and update set and clear the new fields', async () => {
@@ -1161,5 +1162,140 @@ describe('lila catalog: positions, persons and pool links (#786)', () => {
     expect(() => catalogTable(hotelOrgRepository(), 'position')).toThrow('"position" has no catalog sheet yet.');
     expect((await run('catalog', 'export', file, '--out', join(scratch, 'all.xlsx'))).text).toContain('types without a sheet: 10; excluded files: 0');
     expect(sha(file)).toBe(before);
+  });
+});
+
+describe('lila catalog: risks, controls, risk scales and assess (#772)', () => {
+  const sha = (file: string): string => createHash('sha256').update(readFileSync(file)).digest('hex');
+  const run = async (...argv: string[]): Promise<{ code: number; text: string }> => {
+    out.length = 0;
+    const code = await main(['catalog', ...argv]);
+    return { code, text: out.join('\n') };
+  };
+  const json = async (...argv: string[]): Promise<Record<string, any>> => {
+    const result = await run(...argv, '--json');
+    expect(result.code, result.text).toBe(0);
+    return JSON.parse(result.text) as Record<string, any>;
+  };
+  const risks = async (catalog = RISK_CATALOG): Promise<string> => {
+    const file = join(scratch, 'risks.lila');
+    writeFileSync(file, await riskHotelLila(catalog));
+    return file;
+  };
+  const refused = async (file: string, argv: string[], ...messages: string[]): Promise<void> => {
+    const before = sha(file);
+    const result = await run(...argv);
+    expect(result.code, result.text).toBe(1);
+    for (const message of messages) expect(result.text).toContain(message);
+    expect(sha(file)).toBe(before);
+  };
+
+  test('a control is created with its fields, shown with the evidence by name, and its lists cleared', async () => {
+    const file = await risks();
+    const created = await json('create', file, '--type', 'control', '--name', 'Night key count', '--kind', 'detective', '--method', 'manual',
+      '--frequency', 'daily', '--key', '--evidence-ref', 'document-h6n1ght4ud1t');
+    expect(created.object).toMatchObject({ kind: 'detective', method: 'manual', frequency: 'daily', key: true, evidenceRefs: ['document-h6n1ght4ud1t'] });
+    expect((await run('show', file, created.object.id)).text).toContain('  evidenceRefs:\n    document-h6n1ght4ud1t  Night audit report');
+
+    const cleared = await json('update', file, RECONCILIATION, '--base-revision', '1', '--clear-evidence-refs');
+    expect(cleared.object).not.toHaveProperty('evidenceRefs');
+    expect((await json('update', file, RECONCILIATION, '--base-revision', '2', '--no-key')).object).not.toHaveProperty('key');
+  });
+
+  test('a risk keeps stored ids on reorder; new ones are checked', async () => {
+    const file = await risks();
+    await refused(file, ['create', file, '--type', 'control', '--name', 'x', '--evidence-ref', 'document-h9m1ss1ng0d0'], 'the evidenceRefs reference "document-h9m1ss1ng0d0"');
+    await refused(file, ['create', file, '--type', 'risk', '--name', 'x', '--control-ref', 'role-h5rc9p4t1n6s'], 'matches no control object in the catalog (a role has that id).');
+    await refused(file, ['create', file, '--type', 'risk', '--name', 'x', '--control-ref', TOKENISATION, '--control-ref', TOKENISATION], 'controlRefs lists');
+    const reordered = await json('update', file, DATA_LEAK, '--base-revision', '1', '--control-ref', 'control-h9m1ss1ng0c0', '--control-ref', TOKENISATION);
+    expect(reordered.object).toMatchObject({ revision: 2, controlRefs: ['control-h9m1ss1ng0c0', TOKENISATION] });
+    expect((await run('show', file, DATA_LEAK)).text).toContain('    control-h9m1ss1ng0c0 (not in catalog)\n    control-h2c4rdt0k3n0  Card tokenisation');
+  });
+
+  test('a scale takes its level and band lists, and shows bands as Name ≥ from', async () => {
+    const file = await risks();
+    const lower = ['--likelihood-level', 'Rare', '--likelihood-level', 'Possible', '--likelihood-level', 'Likely'];
+    const bands = ['--band', '1=Low', '--band', '5=Medium', '--band', '12=High'];
+    const update = ['update', file, SCALE_5X5, '--base-revision', '1'];
+    await refused(file, [...update, ...lower, ...bands], 'risk/risk-h3l0stk3yc4d', 'risk/risk-h9ov3rb00k1n');
+    await refused(file, [...update, ...lower], '"bands"');
+    await refused(file, [...update, '--clear-likelihood-levels'], '"likelihoodLevels"');
+    await refused(file, [...update, '--band', 'x=Low'], '"bands"');
+    expect((await run('show', file, SCALE_5X5)).text).toContain('    Low ≥ 1\n    Medium ≥ 5');
+    const created = await json('create', file, '--type', 'risk-scale', '--name', 'S', '--likelihood-level', 'a', '--likelihood-level', 'b',
+      '--impact-level', 'c', '--impact-level', 'd', '--band', '1=Lo', '--band', '3=Hi=x');
+    expect(created.object.bands).toEqual([{ from: 1, name: 'Lo' }, { from: 3, name: 'Hi=x' }]);
+  });
+
+  test('writing bands keeps the members this build does not know, on the band they belong to', async () => {
+    const low = { name: 'Low', from: 1, color: 'green' };
+    const mid = { name: 'Mid', from: 5, color: 'amber' };
+    const high = { name: 'High', from: 12, color: 'red' };
+    /** Writes `bands` (`from=name`) over the scale holding `stored`; the bands it leaves. */
+    const write = async (bands: string[], stored: object[] = [low, mid, high]): Promise<unknown> => {
+      const file = await risks(RISK_CATALOG.map((o) => (o.id === SCALE_5X5 ? { ...o, bands: stored } : o)));
+      return (await json('update', file, SCALE_5X5, '--base-revision', '1', ...bands.flatMap((b) => ['--band', b]))).object.bands;
+    };
+    const plain = (name: string, from: number) => ({ name, from });
+
+    // The same bands: nothing is written.
+    const file = await risks(RISK_CATALOG.map((o) => (o.id === SCALE_5X5 ? { ...o, bands: [low, mid, high] } : o)));
+    const before = sha(file);
+    expect(await json('update', file, SCALE_5X5, '--base-revision', '1', '--band', '1=Low', '--band', '5=Mid', '--band', '12=High')).toMatchObject({ changed: false });
+    expect(sha(file)).toBe(before);
+
+    // Rename only, move `from` only.
+    expect(await write(['1=Very low', '5=Mid', '12=High'])).toEqual([{ ...low, name: 'Very low' }, mid, high]);
+    expect(await write(['1=Low', '6=Mid', '12=High'])).toEqual([low, { ...mid, from: 6 }, high]);
+    // Both on one band: it is new.
+    expect(await write(['1=Low', '6=Medium', '12=High'])).toEqual([low, plain('Medium', 6), high]);
+    // Swapped names: the members follow the name.
+    expect(await write(['1=Mid', '5=Low', '12=High'])).toEqual([{ ...mid, from: 1 }, { ...low, from: 5 }, high]);
+    // One inserted, one removed.
+    expect(await write(['1=Low', '3=Fair', '5=Mid', '12=High'])).toEqual([low, plain('Fair', 3), mid, high]);
+    expect(await write(['1=Low', '12=High'])).toEqual([low, high]);
+    // Repeated names do not identify a band: `from` does, and a stored band is used once.
+    const twins = [{ name: 'X', from: 1, color: 'a' }, { name: 'X', from: 5, color: 'b' }];
+    expect(await write(['1=X', '7=X'], twins)).toEqual([twins[0], { ...twins[1], from: 7 }]);
+    expect(await write(['1=X', '7=X', '9=X'], twins)).toEqual([twins[0], plain('X', 7), plain('X', 9)]);
+    expect(await write(['1=Y', '5=Z'], twins)).toEqual([{ ...twins[0], name: 'Y' }, { ...twins[1], name: 'Z' }]);
+  });
+
+  test('assess sets the pairs through assessRisk and refuses what it cannot place', async () => {
+    const file = await risks();
+    const assess = ['assess', file, NO_SHOW_RISK, '--base-revision'];
+    const done = await json(...assess, '1', '--inherent', '2,3', '--assessed-on', '2026-12-01');
+    expect(done.object).toMatchObject({ revision: 2, inherentLikelihood: 2, inherentImpact: 3, assessedOn: '2026-12-01' });
+    await refused(file, [...assess, '2', '--inherent', '6,1'], 'above the 5 levels');
+    await refused(file, [...assess, '2', '--inherent', '1.5,1'], '--inherent "1.5,1" must be likelihood,impact');
+    await refused(file, [...assess, '2', '--inherent', '1,1', '--clear-inherent'], 'give --inherent or --clear-inherent, not both.');
+    await refused(file, [...assess, '2', '--type', 'control'], 'only risks are assessed, not "control".');
+    await refused(file, [...assess, '2', '--type', 'control', '--locale', 'es'], 'solo se evalúan riesgos, no "control".');
+    const cleared = await json(...assess, '2', '--clear-inherent', '--clear-assessed-on');
+    expect(cleared.object).not.toHaveProperty('inherentLikelihood');
+    expect(cleared.object).not.toHaveProperty('assessedOn');
+    expect((await json('assess', file, 'constructor', '--type', 'risk', '--base-revision', '1', '--residual', '1,1')).object).toMatchObject({ id: 'constructor', residualImpact: 1 });
+  });
+
+  test('assess creates the default scale in the same write, in --locale', async () => {
+    const bare = RISK_CATALOG.filter((o) => o.type !== 'risk-scale').map((o) => {
+      if (o.type !== 'risk') return o;
+      const copy: Record<string, unknown> = { ...o };
+      for (const field of ['scaleRef', 'inherentLikelihood', 'inherentImpact', 'residualLikelihood', 'residualImpact', 'assessedOn']) delete copy[field];
+      return copy as unknown as typeof o;
+    });
+    const file = await risks(bare);
+    const before = sha(file);
+    const argv = ['assess', file, NO_SHOW_RISK, '--base-revision', '1', '--inherent', '3,4', '--locale', 'es'];
+    const above = await run('assess', file, NO_SHOW_RISK, '--base-revision', '1', '--inherent', '6,1');
+    expect(above).toEqual({ code: 1, text: 'lila catalog: "inherentLikelihood" is 6, above the 5 levels of the default scale.' });
+    const dry = await json(...argv, '--dry-run');
+    expect(dry.created).toEqual([expect.stringMatching(/^risk-scale\/risk-scale-[0-9a-z]{12}$/)]);
+    expect(dry.updated).toEqual([`risk/${NO_SHOW_RISK}`]);
+    expect(sha(file)).toBe(before);
+    expect((await run(...argv)).text).toContain('también se creó: risk-scale/');
+    const scales = (await json('list', file, '--type', 'risk-scale')).objects;
+    expect(scales).toHaveLength(1);
+    expect(scales[0].likelihoodLevels[0]).toBe('Rara');
   });
 });

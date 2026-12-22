@@ -13,12 +13,14 @@ import { isLocale, LOCALE_LIST } from './locale.js';
 import { agentToolMessages, messages, type Locale } from './messages/index.js';
 import {
   adoptLilaReference,
+  assessLilaRisk,
   CATALOG_CODES,
   CATALOG_FIELDS,
   createLilaCatalogObject,
   deleteLilaCatalogObject,
   exportLilaCatalogSheet,
   importLilaCatalogSheet,
+  isListKind,
   lilaCatalogList,
   lilaCatalogObject,
   lilaUsages,
@@ -28,10 +30,10 @@ import {
   type CatalogSheetImportResult,
   type LilaCatalogWrite,
 } from './project-fs/index.js';
-import { CATALOG_TYPES, type CatalogObject, type CatalogUse } from './project/index.js';
+import { CATALOG_TYPES, REFERENCE_FIELDS, type CatalogObject, type CatalogUse } from './project/index.js';
 
 /** The subcommands of `lila catalog`, in the order the help lists them. */
-export const CATALOG_SUBCOMMANDS = ['list', 'show', 'create', 'update', 'delete', 'usages', 'adopt', 'export', 'import'] as const;
+export const CATALOG_SUBCOMMANDS = ['list', 'show', 'create', 'update', 'delete', 'usages', 'adopt', 'assess', 'export', 'import'] as const;
 
 type Options = NonNullable<ParseArgsConfig['options']>;
 
@@ -50,13 +52,13 @@ const FIELDS: Options = {
   ...Object.fromEntries(
     CATALOG_FIELDS.flatMap(({ kind, option }): [string, Options[string]][] => {
       if (kind === 'boolean') return [[option, { type: 'boolean' }], [`no-${option}`, { type: 'boolean' }]];
-      return [[option, { type: 'string', multiple: kind === 'ids' || kind === 'pool-links' }]];
+      return [[option, { type: 'string', multiple: isListKind(kind) }]];
     }),
   ),
 };
 /** `update` only: what removes a list. */
 const CLEARS: Options = Object.fromEntries(
-  CATALOG_FIELDS.filter(({ kind }) => kind === 'ids' || kind === 'pool-links').map(({ option }) => [`clear-${option}s`, { type: 'boolean' }]),
+  CATALOG_FIELDS.filter(({ kind }) => isListKind(kind)).map(({ option }) => [`clear-${option}s`, { type: 'boolean' }]),
 );
 
 /** An option's value as `parseArgs` returns it. */
@@ -132,10 +134,14 @@ function conflictOf(values: Parsed['values']): [string, string] | undefined {
 function fieldsOf(values: Parsed['values'], update: boolean, locale: Locale): Record<string, unknown> {
   return Object.fromEntries(
     CATALOG_FIELDS.map(({ field, kind, option }): [string, unknown] => {
-      if (kind === 'ref' || kind === 'url') return [field, update ? optional(values[option]) : text(values[option])];
+      if (kind === 'ref' || kind === 'url' || kind === 'token') return [field, update ? optional(values[option]) : text(values[option])];
       if (kind === 'boolean') return [field, values[option] === true ? true : values[`no-${option}`] === true ? false : undefined];
       if (values[`clear-${option}s`] === true) return [field, null];
-      if (kind === 'ids') return [field, values[option]];
+      if (kind === 'ids' || kind === 'labels') return [field, values[option]];
+      // `--band <from>=<name>`: a `from` that is not an integer stays text, for the engine to refuse.
+      if (kind === 'bands') {
+        return [field, pairsOf(values, option, locale)?.map(([from, name]) => ({ from: /^\d+$/.test(from) ? Number(from) : from, name }))];
+      }
       return [field, pairsOf(values, option, locale)?.map(([process, pool]) => ({ process, pool }))];
     }),
   );
@@ -147,14 +153,40 @@ function useText(use: CatalogUse, locale: Locale): string {
   return 'object' in use ? T.catalogUseInObject(use.object, use.field) : T.catalogUseInProcess(use.slug, use.element, use.relation);
 }
 
-/** An object whole: its line, then each field it has (field names are the stored ones, not translated). */
-function printObject(object: CatalogObject, locale: Locale): void {
+/** The types `show` prints list fields of one entry per line (#772); the older types print as before. */
+const LISTED: ReadonlySet<string> = new Set(['risk-scale', 'risk', 'control']);
+
+/**
+ * A list field of those types, one entry per line: an id with the name of its object, a level label,
+ * or a band as `Name ≥ from`. `names` maps `<type>/<id>` to the object's name.
+ */
+function listLines(object: CatalogObject, field: string, value: readonly unknown[], names: ReadonlyMap<string, string>, locale: Locale): string[] {
+  const expected = Object.hasOwn(REFERENCE_FIELDS, object.type) ? REFERENCE_FIELDS[object.type]![field]?.type : undefined;
+  return value.map((entry) => {
+    if (typeof entry === 'string' && expected !== undefined) {
+      const name = names.get(`${expected}/${entry}`);
+      return name === undefined ? messages(locale).cli.docNotInCatalog(entry) : `${entry}  ${name}`;
+    }
+    const band = entry as { name?: unknown; from?: unknown } | null;
+    if (field === 'bands' && typeof band?.name === 'string') return `${band.name} ≥ ${String(band.from)}`;
+    return typeof entry === 'string' ? entry : JSON.stringify(entry);
+  });
+}
+
+/**
+ * An object whole: its line, then each field it has (field names are the stored ones, not translated).
+ * With `names` (`show`), the lists of a risk, control or scale are printed entry by entry.
+ */
+function printObject(object: CatalogObject, locale: Locale, names?: ReadonlyMap<string, string>): void {
   console.log(agentToolMessages(locale).catalogObjectLine(`${object.type}/${object.id}`, object.name, object.revision));
   for (const [field, value] of Object.entries(object)) {
     if (field === 'type' || field === 'id' || field === 'name' || field === 'revision') continue;
     if (field === 'attributes' && Array.isArray(value)) {
       console.log('  attributes:');
       for (const { name, value: attribute } of value as { name: string; value: string }[]) console.log(`    ${name}: ${attribute}`);
+    } else if (names !== undefined && LISTED.has(object.type) && Array.isArray(value)) {
+      console.log(`  ${field}:`);
+      for (const line of listLines(object, field, value, names, locale)) console.log(`    ${line}`);
     } else {
       console.log(`  ${field}: ${typeof value === 'string' ? value : JSON.stringify(value)}`.trimEnd());
     }
@@ -172,6 +204,7 @@ function printWrite(kind: 'create' | 'update' | 'delete' | 'adopt', result: Lila
   const key = `${result.object.type}/${result.object.id}`;
   console.log(T.catalogWrite(kind, key, result.file, state));
   if (kind !== 'delete') printObject(result.object, locale);
+  for (const other of result.created) if (other !== key) console.log(T.catalogAlsoCreated(other));
   for (const other of result.updated) if (other !== key) console.log(T.catalogAlsoUpdated(other));
   for (const { slug, references } of result.processes) console.log(T.catalogRewritten(slug, references, removed));
   if (result.note !== undefined) console.log(`${messages(locale).cli.warningLabel()} ${result.note}`);
@@ -199,7 +232,10 @@ async function showCommand(argv: readonly string[], locale: Locale): Promise<num
   if (positionals.length !== 2) return usageError('show', messages(lang).cli.expectedPositionals('<project.lila> <id>'), lang);
   const [file, id] = positionals as [string, string];
   const read = await lilaCatalogObject({ file, id, type: text(values.type), locale: lang });
-  return output(values.json === true, read, () => printObject(read.object, lang));
+  const json = values.json === true;
+  const listed = !json && LISTED.has(read.object.type) ? (await lilaCatalogList({ file, locale: lang })).objects : [];
+  const names = new Map(listed.map((object) => [`${object.type}/${object.id}`, object.name]));
+  return output(json, read, () => printObject(read.object, lang, names));
 }
 
 async function createCommand(argv: readonly string[], locale: Locale): Promise<number> {
@@ -250,6 +286,55 @@ async function updateCommand(argv: readonly string[], locale: Locale): Promise<n
     description: optional(values.description),
     attributes: values['clear-attributes'] === true ? null : attributesOf(values, lang),
     ...fieldsOf(values, true, lang),
+    dryRun: values['dry-run'] === true,
+    locale: lang,
+  });
+  return output(values.json === true, result, () => printWrite('update', result, lang));
+}
+
+/** `--inherent L,I`: likelihood first. A level that is not one is the engine's to refuse. */
+function pairOf(values: Parsed['values'], option: 'inherent' | 'residual', locale: Locale): { likelihood: number; impact: number } | null | undefined {
+  if (values[`clear-${option}`] === true) return null;
+  const raw = text(values[option]);
+  if (raw === undefined) return undefined;
+  const found = /^(-?\d+),(-?\d+)$/.exec(raw);
+  if (!found) throw new Error(agentToolMessages(locale).catalogBadPair(`--${option}`, raw));
+  return { likelihood: Number(found[1]), impact: Number(found[2]) };
+}
+
+/** `lila catalog assess` (#772): `assess_risk`, the assessment of one risk, through `assessRisk`. */
+async function assessCommand(argv: readonly string[], locale: Locale): Promise<number> {
+  const options: Options = {
+    ...WRITES,
+    'base-revision': { type: 'string' },
+    scale: { type: 'string' },
+    inherent: { type: 'string' },
+    residual: { type: 'string' },
+    'clear-inherent': { type: 'boolean' },
+    'clear-residual': { type: 'boolean' },
+    'assessed-on': { type: 'string' },
+    'clear-assessed-on': { type: 'boolean' },
+  };
+  const { values, positionals, locale: lang } = parse(argv, options, locale);
+  const C = messages(lang).cli;
+  if (positionals.length !== 2) return usageError('assess', C.expectedPositionals('<project.lila> <id>'), lang);
+  const baseRevision = revisionOf(text(values['base-revision']), lang);
+  if (baseRevision === undefined) return usageError('assess', C.processMissingOption('--base-revision <n>'), lang);
+  for (const option of ['inherent', 'residual', 'assessed-on']) {
+    if (values[option] !== undefined && values[`clear-${option}`] !== undefined) {
+      return usageError('assess', agentToolMessages(lang).catalogEitherOption(`--${option}`, `--clear-${option}`), lang);
+    }
+  }
+  const [file, id] = positionals as [string, string];
+  const result = await assessLilaRisk({
+    file,
+    id,
+    type: text(values.type),
+    baseRevision,
+    scaleRef: text(values.scale),
+    inherent: pairOf(values, 'inherent', lang),
+    residual: pairOf(values, 'residual', lang),
+    assessedOn: values['clear-assessed-on'] === true ? null : text(values['assessed-on']),
     dryRun: values['dry-run'] === true,
     locale: lang,
   });
@@ -385,7 +470,7 @@ async function importCommand(argv: readonly string[], locale: Locale): Promise<n
   return result.refused.length > 0 ? 1 : 0;
 }
 
-/** `lila catalog list|show|create|update|delete|usages|adopt|export|import`. */
+/** `lila catalog list|show|create|update|delete|usages|adopt|assess|export|import`. */
 export async function dispatchCatalogTools(argv: readonly string[], locale: Locale): Promise<number> {
   if (argv.includes('--help') || argv.includes('-h')) {
     // The help in the `--locale` language too, when that is given and valid.
@@ -403,6 +488,7 @@ export async function dispatchCatalogTools(argv: readonly string[], locale: Loca
   if (sub === 'delete') return deleteCommand(rest, locale);
   if (sub === 'usages') return usagesCommand(rest, locale);
   if (sub === 'adopt') return adoptCommand(rest, locale);
+  if (sub === 'assess') return assessCommand(rest, locale);
   if (sub === 'export') return exportCommand(rest, locale);
   if (sub === 'import') return importCommand(rest, locale);
   console.error(messages(locale).cli.commandError('catalog', agentToolMessages(locale).processToolUnknown(sub ?? '', CATALOG_SUBCOMMANDS.join(', '))));

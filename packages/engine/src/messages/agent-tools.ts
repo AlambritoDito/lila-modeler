@@ -218,7 +218,7 @@ export interface AgentToolMessages {
   catalogAlreadyResolved: (key: string) => string;
   catalogEmptyRef: () => string;
   catalogParentCycle: (key: string, parentKey: string) => string;
-  catalogNoReference: (field: string, id: string, type: string) => string;
+  catalogNoReference: (field: string, id: string, type: string, found?: string) => string;
   catalogDuplicateReference: (field: string, id: string) => string;
   catalogScaleInUse: (key: string, risks: string) => string;
   catalogScaleRange: (field: string, level: number, key: string, levels: number) => string;
@@ -230,6 +230,7 @@ export interface AgentToolMessages {
   catalogWrite: (kind: 'create' | 'update' | 'delete' | 'adopt', key: string, file: string, state: 'written' | 'dry-run' | 'no-change') => string;
   catalogRewritten: (slug: string, references: number, removed: boolean) => string;
   catalogAlsoUpdated: (key: string) => string;
+  catalogAlsoCreated: (key: string) => string;
   catalogUses: (key: string, count: number) => string;
   catalogUnresolvedUses: (id: string, count: number) => string;
   catalogIndexUnresolved: (count: number) => string;
@@ -237,6 +238,9 @@ export interface AgentToolMessages {
   catalogInUseHint: () => string;
   catalogEitherOption: (first: string, second: string) => string;
   catalogBadLocale: (value: string, accepted: string) => string;
+  catalogBadPair: (option: string, value: string) => string;
+  catalogAssessOnlyRisk: (type: string) => string;
+  catalogDefaultScaleRange: (field: string, level: number, levels: number) => string;
   // `lila catalog export|import`, `lila process elements`, export_catalog_sheet, import_catalog_sheet (#823)
   tableExtension: (file: string) => string;
   catalogCsvType: () => string;
@@ -513,8 +517,10 @@ const en: AgentToolMessages = {
   catalogAlreadyResolved: (key) => `${key} is already in the catalog: the reference resolves.`,
   catalogEmptyRef: () => 'the reference to adopt is empty.',
   catalogParentCycle: (key, parentKey) => `${parentKey} is ${key} or a unit under it: as its parent it would close a parentRef cycle.`,
-  catalogNoReference: (field, id, type) =>
-    type === 'process' ? `the ${field} reference "${id}" matches no process of the repository.` : `the ${field} reference "${id}" matches no ${type} object in the catalog.`,
+  catalogNoReference: (field, id, type, found) =>
+    type === 'process'
+      ? `the ${field} reference "${id}" matches no process of the repository.`
+      : `the ${field} reference "${id}" matches no ${type} object in the catalog${found === undefined ? '' : ` (a ${found} has that id)`}.`,
   catalogDuplicateReference: (field, id) => `${field} lists "${id}" more than once.`,
   catalogScaleInUse: (key, risks) => `${key} cannot have that number of levels: these risks hold a higher value: ${risks}.`,
   catalogScaleRange: (field, level, key, levels) => `"${field}" is ${level}, above the ${levels} levels of ${key}.`,
@@ -533,6 +539,7 @@ const en: AgentToolMessages = {
   catalogRewritten: (slug, references, removed) =>
     `  model of ${slug}: ${references} ${references === 1 ? 'reference' : 'references'} ${removed ? 'removed' : 'rewritten'}`,
   catalogAlsoUpdated: (key) => `  also updated: ${key} (a reference field)`,
+  catalogAlsoCreated: (key) => `  also created: ${key}`,
   catalogUses: (key, count) => `${key}: ${count} ${count === 1 ? 'use' : 'uses'}${count === 0 ? '.' : ':'}`,
   catalogUnresolvedUses: (id, count) =>
     `"${id}" is not the id of any catalog object: ${count} unresolved ${count === 1 ? 'reference' : 'references'} to it${count === 0 ? '.' : ':'}`,
@@ -541,6 +548,9 @@ const en: AgentToolMessages = {
   catalogInUseHint: () => 'From the CLI: --replace-with <id> (an object of the same type) or --remove-references.',
   catalogEitherOption: (first, second) => `give ${first} or ${second}, not both.`,
   catalogBadLocale: (value, accepted) => `--locale only accepts: ${accepted}; got "${value}".`,
+  catalogBadPair: (option, value) => `${option} "${value}" must be likelihood,impact: two whole numbers, e.g. 3,4.`,
+  catalogAssessOnlyRisk: (type) => `only risks are assessed, not "${type}".`,
+  catalogDefaultScaleRange: (field, level, levels) => `"${field}" is ${level}, above the ${levels} levels of the default scale.`,
   tableExtension: (file) => `${file}: give an .xlsx or a .csv file.`,
   catalogCsvType: () => 'a CSV catalog sheet is one table: give its type.',
   catalogExported: (file) => `Catalog: ${file}`,
@@ -808,8 +818,10 @@ const es: AgentToolMessages = {
   catalogAlreadyResolved: (key) => `${key} ya está en el catálogo: la referencia se resuelve.`,
   catalogEmptyRef: () => 'la referencia que se quiere adoptar está vacía.',
   catalogParentCycle: (key, parentKey) => `${parentKey} es ${key} o una unidad bajo ella: como unidad padre cerraría un ciclo de parentRef.`,
-  catalogNoReference: (field, id, type) =>
-    type === 'process' ? `la referencia ${field} "${id}" no coincide con ningún proceso del repositorio.` : `la referencia ${field} "${id}" no coincide con ningún objeto ${type} del catálogo.`,
+  catalogNoReference: (field, id, type, found) =>
+    type === 'process'
+      ? `la referencia ${field} "${id}" no coincide con ningún proceso del repositorio.`
+      : `la referencia ${field} "${id}" no coincide con ningún objeto ${type} del catálogo${found === undefined ? '' : ` (un ${found} tiene ese id)`}.`,
   catalogDuplicateReference: (field, id) => `${field} lista "${id}" más de una vez.`,
   catalogScaleInUse: (key, risks) => `${key} no puede tener ese número de niveles: estos riesgos tienen un valor mayor: ${risks}.`,
   catalogScaleRange: (field, level, key, levels) => `"${field}" vale ${level}, más que los ${levels} niveles de ${key}.`,
@@ -828,6 +840,7 @@ const es: AgentToolMessages = {
   catalogRewritten: (slug, references, removed) =>
     `  modelo de ${slug}: ${references} ${references === 1 ? 'referencia' : 'referencias'} ${removed ? (references === 1 ? 'quitada' : 'quitadas') : references === 1 ? 'reescrita' : 'reescritas'}`,
   catalogAlsoUpdated: (key) => `  también se actualizó: ${key} (un campo de referencia)`,
+  catalogAlsoCreated: (key) => `  también se creó: ${key}`,
   catalogUses: (key, count) => `${key}: ${count} ${count === 1 ? 'uso' : 'usos'}${count === 0 ? '.' : ':'}`,
   catalogUnresolvedUses: (id, count) =>
     `"${id}" no es el id de ningún objeto del catálogo: ${count} ${count === 1 ? 'referencia sin resolver' : 'referencias sin resolver'} a él${count === 0 ? '.' : ':'}`,
@@ -836,6 +849,9 @@ const es: AgentToolMessages = {
   catalogInUseHint: () => 'Desde la CLI: --replace-with <id> (un objeto del mismo tipo) o --remove-references.',
   catalogEitherOption: (first, second) => `indica ${first} o ${second}, no los dos.`,
   catalogBadLocale: (value, accepted) => `--locale solo acepta: ${accepted}; llegó "${value}".`,
+  catalogBadPair: (option, value) => `${option} "${value}" debe ser probabilidad,impacto: dos números enteros, por ejemplo 3,4.`,
+  catalogAssessOnlyRisk: (type) => `solo se evalúan riesgos, no "${type}".`,
+  catalogDefaultScaleRange: (field, level, levels) => `"${field}" vale ${level}, más que los ${levels} niveles de la escala por defecto.`,
   tableExtension: (file) => `${file}: indica un archivo .xlsx o .csv.`,
   catalogCsvType: () => 'una hoja de catálogo CSV es una sola tabla: indica su tipo.',
   catalogExported: (file) => `Catálogo: ${file}`,

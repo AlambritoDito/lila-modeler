@@ -5,7 +5,7 @@
  * (#632): `get_process_bpmn` and `put_process_bpmn`, and renaming and deleting processes and
  * scenarios (#634): `rename_process`, `delete_process`, `rename_scenario` and `delete_scenario`, and
  * the catalog (#672): `list_catalog`, `get_catalog_object`, `create_catalog_object`,
- * `update_catalog_object`, `delete_catalog_object`, `find_usages` and `adopt_reference`, and catalog
+ * `update_catalog_object`, `delete_catalog_object`, `find_usages` and `adopt_reference`, `assess_risk` (#772), and catalog
  * sheets (#823): `export_catalog_sheet` and `import_catalog_sheet`.
  * Thin layers over
  * `@lila-modeler/engine/project-fs`, like `lila process annotate|raci` and
@@ -34,6 +34,7 @@ import {
   renameLilaScenario,
   writeExportFile,
   adoptLilaReference,
+  assessLilaRisk,
   CATALOG_FIELDS,
   catalogTypesWithField,
   createLilaCatalogObject,
@@ -570,8 +571,10 @@ export function registerAgentTools(
     .array(z.strictObject({ name: z.string(), value: z.string() }))
     .describe('Free extended attributes, { name, value } text pairs, in order.');
   const descriptionSchema = z.string().describe('Plain text.');
-  const valueSchemaOf = (kind: CatalogFieldSpec['kind']) => {
-    if (kind === 'ids') return z.array(z.string());
+  const valueSchemaOf = ({ kind, tokens }: CatalogFieldSpec) => {
+    if (kind === 'token') return z.enum(tokens!);
+    if (kind === 'ids' || kind === 'labels') return z.array(z.string());
+    if (kind === 'bands') return z.array(z.strictObject({ from: z.number().int(), name: z.string() }));
     if (kind === 'boolean') return z.boolean();
     if (kind === 'pool-links') return z.array(z.strictObject({ process: z.string(), pool: z.string() }));
     return z.string();
@@ -579,8 +582,9 @@ export function registerAgentTools(
   /** One member per row of the engine's field table; `removable` (an update) also takes null. */
   const fieldMembers = (removable: boolean) =>
     Object.fromEntries(
-      CATALOG_FIELDS.map(({ field, kind, about }) => {
-        const value = valueSchemaOf(kind).describe(`${catalogTypesWithField(field).join(', ')}: ${about}`);
+      CATALOG_FIELDS.map((spec) => {
+        const { field, about } = spec;
+        const value = valueSchemaOf(spec).describe(`${catalogTypesWithField(field).join(', ')}: ${about}`);
         return [field, removable ? value.nullable().optional() : value.optional()];
       }),
     );
@@ -591,7 +595,7 @@ export function registerAgentTools(
     {
       title: 'List catalog',
       description:
-        'The catalog objects of a .lila (roles, units, systems, documents, positions, persons, and objects ' +
+        'The catalog objects of a .lila (roles, units, systems, documents, positions, persons, risk scales, risks, controls, and objects ' +
         'of types this build only reads), by type then id, each whole: `type`, `id`, `name`, `revision`, and ' +
         'its fields. `formatVersion` says whether the file is already a version 3 repository. Read-only. ' +
         personalData,
@@ -689,6 +693,48 @@ export function registerAgentTools(
         return textResult(await updateLilaCatalogObject({ file: project, dryRun, locale: localeOf(locale), ...fields }));
       } catch (error) {
         return failure('update_catalog_object', error);
+      }
+    },
+  );
+
+  const levelSchema = z.number().int();
+  const pairSchema = (pair: string) =>
+    z
+      .strictObject({ likelihood: levelSchema, impact: levelSchema })
+      .nullable()
+      .optional()
+      .describe(`The ${pair} assessment: level numbers of the scale, 1 being its first label. null removes the pair; left out, it stays.`);
+
+  server.registerTool(
+    'assess_risk',
+    {
+      title: 'Assess risk',
+      description:
+        'Sets or clears the assessment of one risk of a .lila and saves the project atomically: `inherent` ' +
+        '(before controls) and `residual` (after them), each a likelihood and an impact level on one ' +
+        'risk scale, and `assessedOn`. Nothing is derived: the residual pair is what you give. The scale ' +
+        'is `scaleRef`, else the risk\'s own, else the only one; when the file has none, a default 5 × 5 ' +
+        '(labels in `locale`) is created in the same write and listed in `created`. A level above those ' +
+        'of the scale is refused. `baseRevision` is the revision of the risk you read. These fields are ' +
+        'not options of `update_catalog_object`. Returns what `create_catalog_object` returns. Like ' +
+        '`lila catalog assess`.',
+      inputSchema: z.strictObject({
+        project: catalogProjectSchema,
+        id: idSchema,
+        baseRevision: z.number().int().describe('The revision you read.'),
+        scaleRef: z.string().optional().describe('The id of the risk scale the levels are on.'),
+        inherent: pairSchema('inherent'),
+        residual: pairSchema('residual'),
+        assessedOn: z.string().nullable().optional().describe('The day the values were judged, YYYY-MM-DD; null removes it.'),
+        dryRun: dryRunSchema,
+        locale: localeSchema,
+      }),
+    },
+    async ({ project, dryRun, locale, ...assessment }): Promise<CallToolResult> => {
+      try {
+        return textResult(await assessLilaRisk({ file: project, dryRun, locale: localeOf(locale), ...assessment }));
+      } catch (error) {
+        return failure('assess_risk', error);
       }
     },
   );
@@ -800,7 +846,7 @@ export function registerAgentTools(
         'type, so it needs `type`. Hand it to a person to fill in, then `import_catalog_sheet`. ' +
         'Never overwrites an existing file unless `overwrite`, and never the .lila itself. Returns ' +
         '`{ file, project, format, types, report }`; `report` has `unknownTypes` (objects of types ' +
-        'without a sheet, such as positions, persons or types this build does not know; not exported), `excluded` (catalog files that could not be read), ' +
+        'without a sheet, such as positions, persons, risks, controls, risk scales or types this build does not know; not exported), `excluded` (catalog files that could not be read), ' +
         '`lossy` cells and `tooLong` cells (their rows are left out). Like `lila catalog export`.',
       inputSchema: z.strictObject({
         project: catalogProjectSchema,
