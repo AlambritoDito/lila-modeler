@@ -126,10 +126,11 @@ export interface AnnotatableElement {
 /**
  * Every element `annotateElement` can annotate, keyed by id (#99): what a caller checks an id
  * against before writing, and where the element type of an extended attribute comes from.
- * Throws `AnnotationContentLossError` where `annotateElement` would.
+ * Throws `AnnotationContentLossError` where `annotateElement` would, except for an id outside
+ * ASCII, which it reads (#1072): only the writer refuses that file.
  */
 export async function annotatableElements(xml: string): Promise<Record<string, AnnotatableElement>> {
-  const { root: definitions } = await readLossless(xml);
+  const { root: definitions } = await readLossless(xml, { readOnly: true });
   const result: Record<string, AnnotatableElement> = Object.create(null) as Record<string, AnnotatableElement>;
   for (const el of walk(definitions)) {
     if (Object.hasOwn(result, el.id)) continue;
@@ -214,7 +215,7 @@ function readOne(el: ModdleElement): Annotations {
  * algo que contar: un elemento sin documentación ni `lila:` no entra en el resultado.
  */
 export async function readAnnotations(xml: string): Promise<Record<string, Annotations>> {
-  const { root: definitions } = await readLossless(xml);
+  const { root: definitions } = await readLossless(xml, { readOnly: true });
 
   const result: Record<string, Annotations> = {};
   for (const el of walk(definitions)) {
@@ -231,7 +232,7 @@ export async function readAnnotations(xml: string): Promise<Record<string, Annot
  * document lists what it can.
  */
 export async function readTextNotes(xml: string): Promise<Record<string, string[]>> {
-  const { rootElement: definitions } = await BpmnModdle({ lila }).fromXML(xml);
+  const { rootElement: definitions } = await BpmnModdle({ lila }, { unicodeIds: true }).fromXML(xml);
   const all = [...walk(definitions)];
   const associations = all.filter((el) => el.$type === 'bpmn:Association');
   const result: Record<string, string[]> = {};
@@ -365,11 +366,11 @@ export interface CatalogReference {
 
 /**
  * Every catalog reference of the diagram (#672), in document order and, inside an element, in file
- * order: what the usage index scans. Throws `AnnotationContentLossError` where `annotateElement` would.
+ * order: what the usage index scans. Throws `AnnotationContentLossError` where `annotatableElements` would.
  */
 export async function readCatalogReferences(xml: string): Promise<CatalogReference[]> {
   const out: CatalogReference[] = [];
-  await rewriteCatalogReferences(xml, (reference) => {
+  rewriteReferences(await readLossless(xml, { readOnly: true }), (reference) => {
     out.push(reference);
     return undefined;
   });
@@ -389,6 +390,16 @@ export async function rewriteCatalogReferences(
   rewrite: (reference: CatalogReference) => string | null | undefined,
 ): Promise<{ readonly xml: string; readonly changed: number }> {
   const read = await readLossless(xml);
+  const changed = rewriteReferences(read, rewrite);
+  if (changed === 0) return { xml, changed };
+  return { xml: await read.write(), changed };
+}
+
+/** `rewriteCatalogReferences` on a tree already read, without writing: how many references changed. */
+function rewriteReferences(
+  read: LosslessBpmn,
+  rewrite: (reference: CatalogReference) => string | null | undefined,
+): number {
   const { root } = read;
   let changed = 0;
   const seen = new Set<ModdleElement>();
@@ -425,8 +436,7 @@ export async function rewriteCatalogReferences(
     }
     if (removed.size > 0) keepExtensions(el, (value) => !removed.has(value), read.holds);
   }
-  if (changed === 0) return { xml, changed };
-  return { xml: await read.write(), changed };
+  return changed;
 }
 
 /** A `lila:attributeValue` and the id of the element that holds it. */

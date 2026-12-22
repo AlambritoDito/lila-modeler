@@ -150,12 +150,21 @@ export interface Moddle {
   getPackages(): { uri: string; prefix: string }[];
 }
 
-export function BpmnModdle(packages?: Record<string, unknown>): Moddle {
-  return idSafe(createModdle(packages));
+/**
+ * A name of XML 1.0 without a colon that has a character outside ASCII (`Táche_1`). moddle-xml
+ * tests ids with an ASCII pattern and drops the whole element of one that fails (#1072).
+ */
+const NAME_START = 'A-Z_a-z\\u{C0}-\\u{D6}\\u{D8}-\\u{F6}\\u{F8}-\\u{2FF}\\u{370}-\\u{37D}\\u{37F}-\\u{1FFF}\\u{200C}\\u{200D}' +
+  '\\u{2070}-\\u{218F}\\u{2C00}-\\u{2FEF}\\u{3001}-\\u{D7FF}\\u{F900}-\\u{FDCF}\\u{FDF0}-\\u{FFFD}\\u{10000}-\\u{EFFFF}';
+const NON_ASCII_NAME = new RegExp(`^(?=.*[^\\0-\\x7F])[${NAME_START}][${NAME_START}\\-.0-9\\u{B7}\\u{300}-\\u{36F}\\u{203F}\\u{2040}]*$`, 'u');
+
+/** `unicodeIds`: for a reader that never writes the tree back, see `NON_ASCII_NAME`. */
+export function BpmnModdle(packages?: Record<string, unknown>, { unicodeIds = false } = {}): Moddle {
+  return idSafe(createModdle(packages), unicodeIds);
 }
 
 /** Makes `moddle.fromXML` safe for those ids; bpmn-js reads with its own instance of moddle. */
-export function idSafe<T extends object>(moddle: T): T {
+export function idSafe<T extends object>(moddle: T, unicodeIds = false): T {
   const target = moddle as unknown as Moddle;
   target.fromXML = (xml, typeName = 'bpmn:Definitions') => {
     // The same three steps as `BpmnModdle.prototype.fromXML`.
@@ -172,6 +181,13 @@ export function idSafe<T extends object>(moddle: T): T {
           // the types whose `id` identifies them (moddle-xml's own test): a `lila:` definition
           // id is not one.
           if (element?.id === '__proto__' && element.$descriptor?.idProperty !== undefined) throw new Error('reserved ID <__proto__>');
+          const id = element?.id;
+          if (unicodeIds && element?.$descriptor?.idProperty !== undefined && typeof id === 'string' && NON_ASCII_NAME.test(id)) {
+            // What moddle-xml does after its own test.
+            if (this.elementsById[id] !== undefined) throw new Error(`duplicate ID <${id}>`);
+            this.elementsById[id] = element;
+            return;
+          }
           add.call(this, element);
         };
         context = created;

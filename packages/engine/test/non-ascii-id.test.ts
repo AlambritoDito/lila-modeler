@@ -1,0 +1,143 @@
+/**
+ * An element id outside ASCII (`Táche_1`, #1072): bpmn-moddle drops the element that has it, so a
+ * writer refuses the file, and the readers, which never write, read it.
+ */
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+
+import {
+  AnnotationContentLossError,
+  annotatableElements,
+  annotateElement,
+  annotateElements,
+  readAnnotations,
+  readCatalogReferences,
+  readTextNotes,
+  rewriteCatalogReferences,
+  writeAttributeDefinitions,
+} from '../src/bpmn/index.js';
+import { editBpmn } from '../src/bpmn/edit.js';
+import { main } from '../src/cli.js';
+import { catalogKey, decodeLila, encodeLila, processesOf, usageIndex } from '../src/project/index.js';
+import { CHECK_IN_XML, hotelTables, KEY_ENCODER } from './project/fixtures/hotel-tables.js';
+
+/** Check-in with `id` for «Greet guest», a note on it and, in «Take payment»'s place, `id` again. */
+const withId = (id: string, xml = CHECK_IN_XML): string =>
+  xml
+    .replaceAll('Task_Greet', id)
+    .replace('</bpmn:process>', `<bpmn:textAnnotation id="Note_1"><bpmn:text>Smile</bpmn:text></bpmn:textAnnotation><bpmn:association id="Assoc_1" sourceRef="${id}" targetRef="Note_1" />\n  </bpmn:process>`);
+/** The id is also on the task that alone uses the key card encoder. */
+const XML = withId('Táche_1').replaceAll('Task_Payment', 'Pagó');
+const GREETING = 'Welcome the guest and ask for the booking reference.';
+
+const illegal = async (operation: Promise<unknown>): Promise<void> => {
+  await expect(operation).rejects.toThrow('the file has content that cannot be written back: {"kind":"illegalId","id":"Táche_1"');
+};
+
+describe('readers', () => {
+  test('both descriptions of the issue file, and each on its own element', async () => {
+    const xml = withId('Táche_1').replace('name="Verify booking">', 'name="Verify booking"><bpmn:documentation>Check.</bpmn:documentation>');
+    const read = await readAnnotations(xml);
+    expect(read['Táche_1']!.documentation).toBe(GREETING);
+    expect(read['Task_Verify']!.documentation).toBe('Check.');
+    expect((await annotatableElements(xml))['Táche_1']).toEqual({ type: 'bpmn:Task', name: 'Greet guest' });
+    expect((await readCatalogReferences(xml)).filter((r) => r.elementId === 'Táche_1')).toHaveLength(1);
+    expect(await readTextNotes(xml)).toEqual({ 'Táche_1': ['Smile'] });
+  });
+
+  test('ids that differ by accents or normalisation stay apart, next to `constructor`', async () => {
+    const ids = ['Ta\u0301che', 'T\u00e1che', 'Tache', 'constructor', 'タスク', '\u{20000}b'];
+    const xml = CHECK_IN_XML.replace(
+      '</bpmn:process>',
+      `${ids.map((id, i) => `<bpmn:task id="${id}"><bpmn:documentation>${i}</bpmn:documentation></bpmn:task>`).join('')}</bpmn:process>`,
+    );
+    const read = await readAnnotations(xml);
+    expect(ids.map((id) => read[id]?.documentation)).toEqual(ids.map((_, i) => String(i)));
+  });
+
+  test.each([
+    ['a repeated non-ASCII id', XML.replaceAll('Task_Verify', 'Táche_1'), 'duplicateId'],
+    ['__proto__', XML.replaceAll('Task_Verify', '__proto__'), 'reservedId'],
+    ['an ASCII id that is no XML name', XML.replaceAll('Task_Verify', '1_Verify'), 'illegalId'],
+    ['a non-ASCII id that is no XML name', XML.replaceAll('Task_Verify', 'Táche 2'), 'illegalId'],
+  ])('%s still refuses: its element is not in what was read', async (_what, xml, kind) => {
+    for (const read of [readAnnotations, annotatableElements, readCatalogReferences]) {
+      const error = await read(xml).catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(AnnotationContentLossError);
+      expect((error as AnnotationContentLossError).issues.map((issue) => issue.kind)).toContain(kind);
+    }
+  });
+});
+
+describe('writers', () => {
+  test('every one refuses as before, even with nothing to change', async () => {
+    await illegal(annotateElement(XML, 'Task_Verify', { documentation: 'x' }));
+    await illegal(annotateElements(XML, [{ elementId: 'Task_Verify', documentation: 'x' }]));
+    await illegal(rewriteCatalogReferences(XML, () => undefined));
+    await illegal(rewriteCatalogReferences(XML, () => null));
+    await illegal(writeAttributeDefinitions(XML, []));
+    await expect(editBpmn(XML, [{ op: 'rename', id: 'Task_Verify', name: 'x' }])).rejects.toThrow('Táche_1');
+  });
+});
+
+describe('a .lila with such a process', () => {
+  let scratch: string;
+  let printed: string[];
+  beforeEach(() => {
+    scratch = mkdtempSync(join(tmpdir(), 'lila-non-ascii-'));
+    printed = [];
+    vi.spyOn(console, 'log').mockImplementation((...args: unknown[]) => void printed.push(args.join(' ')));
+    vi.spyOn(console, 'error').mockImplementation((...args: unknown[]) => void printed.push(args.join(' ')));
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    rmSync(scratch, { recursive: true, force: true });
+  });
+
+  const document = () => ({ ...hotelTables(), model: { ...hotelTables().model, xml: XML } });
+
+  test('an object used only there is in use', async () => {
+    const index = await usageIndex(document());
+    const key = catalogKey({ type: 'system', id: KEY_ENCODER });
+    expect(index.uses[key]!.map((use) => ('element' in use ? use.element : ''))).toEqual(['Pagó']);
+  });
+
+  test('the CLI shows it, and every command that would write refuses and leaves the file', async () => {
+    const file = join(scratch, 'hotel.lila');
+    writeFileSync(file, encodeLila(document()));
+    const bytes = readFileSync(file);
+    const slug = processesOf(decodeLila(new Uint8Array(bytes))).find((p) => p.model.xml === XML)!.slug;
+    const lila = async (...argv: string[]) => {
+      printed.length = 0;
+      const code = await main(argv);
+      return { code, out: printed.join('\n') };
+    };
+    const raci = await lila('process', 'raci', file, '--process', slug);
+    expect(raci.code, raci.out).toBe(0);
+    expect(raci.out).toContain('Greet guest');
+
+    const ops = join(scratch, 'ops.json');
+    writeFileSync(ops, JSON.stringify([{ op: 'rename', id: 'Task_Verify', name: 'x' }]));
+    const role = 'role-h6sh3f8t2s7v';
+    for (const argv of [
+      ['process', 'annotate', file, 'Task_Verify', '--process', slug, '--documentation', 'x'],
+      ['process', 'annotate', file, 'Táche_1', '--process', slug, '--documentation', 'x'],
+      ['process', 'edit', '-p', file, '--ops', ops, '--process', slug],
+      ['process', 'attribute', 'define', file, '--process', slug, '--name', 'n', '--type', 'text', '--applies-to', 'task'],
+      ['catalog', 'delete', file, KEY_ENCODER, '--base-revision', '1', '--remove-references'],
+      ['catalog', 'delete', file, role, '--base-revision', '1', '--replace-with', 'role-h0000000000x'],
+    ]) {
+      const run = await lila(...argv);
+      expect(run.code, `${argv.join(' ')}: ${run.out}`).not.toBe(0);
+    }
+    const inUse = await lila('catalog', 'delete', file, KEY_ENCODER, '--base-revision', '1');
+    expect(inUse.out).toContain('E-OBJETO-EN-USO');
+    expect(inUse.out).toContain('Pagó');
+    const removal = await lila('catalog', 'delete', file, KEY_ENCODER, '--base-revision', '1', '--remove-references');
+    expect(removal.out).toContain('Táche_1');
+    expect(readFileSync(file).equals(bytes)).toBe(true);
+  });
+});

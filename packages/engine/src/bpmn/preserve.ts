@@ -679,9 +679,12 @@ function standIn(danglings: readonly Dangling[], root: ModdleElement, removed: R
 /**
  * Reads `xml` with bpmn-moddle (and the `lila` extension) for a writer. Throws `ContentLossError`
  * when the file has content that neither bpmn-moddle nor this module can carry to the output.
+ *
+ * `readOnly`, for a caller that never calls `write`: an id outside ASCII is read, not refused
+ * (#1072). Everything else refuses as for a writer, since its element or text is not in the tree.
  */
-export async function readLossless(xml: string): Promise<LosslessBpmn> {
-  const moddle = BpmnModdle({ lila });
+export async function readLossless(xml: string, { readOnly = false } = {}): Promise<LosslessBpmn> {
+  const moddle = BpmnModdle({ lila }, { unicodeIds: readOnly });
   let read = await moddle.fromXML(xml);
   // The common case, and the only one before #724: nothing to carry, bpmn-moddle's output as it is.
   if (read.warnings.length === 0) {
