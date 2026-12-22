@@ -66,7 +66,9 @@ import { isProcessSlug, processesOf, withProcesses } from './repository.js';
 import type { ProcessDocument, ProjectDocument, ProjectProblem, ScenarioDocument, StoredRun } from './types.js';
 import { asVersion3, formatVersionOf } from './upgrade.js';
 import { crc32 } from './crc32.js';
-import { readZip } from './zip.js';
+import { ARCHIVE_BYTES, readZip } from './zip.js';
+
+export { ARCHIVE_BYTES };
 
 const MANIFEST_FILE = 'lila-project.json';
 const PROCESSES_DIR = 'processes';
@@ -245,7 +247,7 @@ function readOtherEntry(name: string, raw: Uint8Array, extras: Extras): void {
   if (object !== null && isCatalogType(object[1])) {
     extras.version3 = true;
     const [, type, id] = object as unknown as [string, string, string];
-    const read = readCatalogObject(type, id, strFromU8(raw));
+    const read = readCatalogObject(type, id, textOf(name, raw));
     if ('object' in read) {
       extras.catalog.push(read.object);
       extras.objects[name] = raw;
@@ -301,6 +303,21 @@ function readOtherEntry(name: string, raw: Uint8Array, extras: Extras): void {
   extras.problems.push({ file: name, message: 'not understood by this version; kept as is.' });
 }
 
+/** The text of entry `name`, which has to be read whole. */
+function textOf(name: string, raw: Uint8Array): string {
+  try {
+    return strFromU8(raw);
+  } catch {
+    // Longer than a string can be (512 MiB in Node), the only way decoding fails (#933).
+    throw new ProjectFormatError('LILA-DOCUMENT', `${JSON.stringify(name)} holds ${raw.length} bytes of text, more than this version can read. Nothing was changed.`);
+  }
+}
+
+/** Reports a folder record that holds bytes (RM-04 § 10.1); `zip -r` writes empty ones. */
+function checkFolderRecord(name: string, raw: Uint8Array, problems: ProjectProblem[]): void {
+  if (raw.length > 0 && !isLitter(name)) problems.push({ file: name, message: `is a folder name that holds ${raw.length} bytes; ignored and not written.` });
+}
+
 /** A scenario entry's content, or an error saying why it cannot be one. A draft only has to be a JSON object. */
 function readScenarioEntry(raw: Uint8Array): ScenarioDocument {
   const parsed: unknown = JSON.parse(strFromU8(raw));
@@ -336,7 +353,7 @@ function modelText(file: string, raw: Uint8Array, problems: ProjectProblem[]): s
     const message = 'is not UTF-8, as a .lila requires; unreadable characters were replaced. Check names before saving.';
     problems.push({ file, message, encoding: { kind: 'replaced', readAs: 'UTF-8' } });
   }
-  return strFromU8(raw);
+  return textOf(file, raw);
 }
 
 function preservedOf(extras: Extras): LilaPreserved {
@@ -470,9 +487,21 @@ function json(value: unknown): Uint8Array {
 export function encodeLila(document: ProjectDocument, preserved: LilaPreserved | null = null): Uint8Array<ArrayBuffer> {
   assertNotSkipped(preserved);
   const valid = readProjectDocument(document);
-  const files: Record<string, [Uint8Array, { mtime: Date; level: 0 | 6 }]> = {};
+  // Without a prototype: a kept entry may be called `__proto__`.
+  const files = Object.create(null) as Record<string, [Uint8Array, { mtime: Date; level: 0 | 6 }]>;
+  // The readers see a name decoded from UTF-8, which drops a leading U+FEFF and turns a lone surrogate
+  // into U+FFFD: what they refuse of that name, a repeated one included, is never written (#933).
+  const readAs = new Map<string, string>();
   const put = (name: string, bytes: Uint8Array, level: 0 | 6 = 6): void => {
     assertSafeEntryName(name);
+    const read = strFromU8(strToU8(name));
+    assertSafeEntryName(read);
+    const other = readAs.get(read);
+    if (other !== undefined && other !== name) {
+      const [a, b] = [other, name].map((n) => JSON.stringify(n).replaceAll('\ufeff', '\\ufeff')); // invisible as it is
+      throw new ProjectFormatError('LILA-ENTRY-PATH', `the entries ${a} and ${b} would have the same name in the archive; rename one of them. Nothing was written.`);
+    }
+    readAs.set(read, name);
     files[name] = [bytes, { mtime: FIXED_MTIME, level }];
   };
   /** One process's version 1 layout under `prefix` (`''` for a version 1 archive). */
@@ -552,11 +581,6 @@ export function encodeLila(document: ProjectDocument, preserved: LilaPreserved |
 }
 
 /**
- * An archive must be smaller than this (RM-04 § 10.1): Node's `readFile`, which every reader of a
- * `.lila` on disk uses, refuses a file of 2 GiB or more.
- */
-export const ARCHIVE_BYTES = 2_147_483_648;
-/**
  * An archive must hold fewer entries than this, the manifest included (RM-04 § 10.1): the ZIP entry
  * count is 16 bits and fflate's `zipSync` writes no ZIP64, so past it the count wraps.
  */
@@ -590,6 +614,16 @@ function zipWithinLimits(files: Record<string, [Uint8Array, { mtime: Date; level
       `the archive would hold ${names.length} entries; a .lila must hold fewer than ${ARCHIVE_ENTRIES}. Nothing was written.`,
     );
   }
+  // What every reader refuses (`checkRecords`) is never written: before compressing, by the sizes of
+  // the entries, and after, because what does not compress takes a few bytes more compressed.
+  const checkUnpacked = (total: number): void => {
+    if (total < ARCHIVE_BYTES) return;
+    throw new ProjectFormatError(
+      'LILA-ARCHIVE-LIMIT',
+      `the entries of the archive add up to ${total} bytes; those of a .lila must add up to fewer than ${ARCHIVE_BYTES}. Nothing was written.`,
+    );
+  };
+  checkUnpacked(names.reduce((sum, name) => sum + files[name]![0].length, 0));
   const entries = names.map((name) => {
     const [raw, { level }] = files[name]!;
     const encodedName = strToU8(name);
@@ -599,6 +633,7 @@ function zipWithinLimits(files: Record<string, [Uint8Array, { mtime: Date; level
     const data = level === 0 ? raw : deflateSync(raw, { level });
     return { name, encodedName, raw, level, data, size: data.length };
   });
+  checkUnpacked(entries.reduce((sum, { raw, size }) => sum + Math.max(raw.length, size), 0));
   const total = archiveSize(entries);
   if (total >= ARCHIVE_BYTES) {
     throw new ProjectFormatError(
@@ -833,9 +868,10 @@ export function lilaEntryNames(bytes: Uint8Array): readonly string[] {
 
 /**
  * `damaged` collects the entries that do not match their CRC-32; the caller decides what that means.
- * With `skipped`, the attachment entries are listed there by name and size instead of read.
+ * With `skipped`, the attachment entries are listed there by name and size instead of read. `unclear`
+ * collects the entries whose two headers disagree on how their name is encoded.
  */
-function unzip(bytes: Uint8Array, damaged: string[] = [], skipped?: Map<string, number>): Record<string, Uint8Array> {
+function unzip(bytes: Uint8Array, damaged: string[] = [], skipped?: Map<string, number>, unclear: string[] = []): Record<string, Uint8Array> {
   try {
     return readZip(
       bytes,
@@ -847,6 +883,9 @@ function unzip(bytes: Uint8Array, damaged: string[] = [], skipped?: Map<string, 
         if (skipped === undefined || !isAttachmentEntry(name)) return false;
         skipped.set(name, size);
         return true;
+      },
+      (name) => {
+        if (!isLitter(name) && !name.endsWith('/')) unclear.push(name);
       },
     );
   } catch (error) {
@@ -946,10 +985,15 @@ export function decodeLila(bytes: Uint8Array): ProjectDocument {
 export function decodeLilaArchive(bytes: Uint8Array, options: { readonly attachments?: 'read' | 'skip' } = {}): DecodedLila {
   const damaged: string[] = [];
   const listed = options.attachments === 'skip' ? new Map<string, number>() : undefined;
-  const entries = unzip(bytes, damaged, listed);
+  const unclear: string[] = [];
+  const entries = unzip(bytes, damaged, listed, unclear);
   const skipped = listed && [...listed].map(([file, size]) => ({ file, size })).sort((a, b) => (a.file < b.file ? -1 : 1));
   const excluded = new Set<string>();
-  if (damaged.length === 0) return decodeEntries(entries, excluded, skipped);
+  const nameProblems = unclear.sort().map((file) => ({
+    file,
+    message: 'only one of the two headers of this entry marks its name as UTF-8, so the name may be wrong; read as the directory of the archive says.',
+  }));
+  if (damaged.length === 0) return withProblemsFirst(nameProblems, decodeEntries(entries, excluded, skipped));
   // A damaged entry is never read as good (#951). An attachment is kept and reported (RM-04 § 10.1,
   // V4); any other one is accepted only if the decoder excluded it anyway, so the rest of the
   // project opens. Otherwise the archive is refused by the name of that entry.
@@ -968,6 +1012,11 @@ export function decodeLilaArchive(bytes: Uint8Array, options: { readonly attachm
       ? 'does not match its checksum: the attachment is damaged; kept as is.'
       : 'does not match its checksum: the file is damaged; not loaded, kept as is.',
   }));
+  return withProblemsFirst([...problems, ...nameProblems], read);
+}
+
+function withProblemsFirst(problems: readonly ProjectProblem[], read: DecodedLila): DecodedLila {
+  if (problems.length === 0) return read;
   return { ...read, document: { ...read.document, problems: [...problems, ...(read.document.problems ?? [])] } };
 }
 
@@ -1016,9 +1065,11 @@ function decodeEntries(entries: Record<string, Uint8Array>, excluded: Set<string
   const runs: StoredRun[] = [];
   for (const name of Object.keys(entries).sort()) {
     if (name === MANIFEST_FILE || name === MODEL_FILE) continue;
-    // Directory entries carry no content and need no complaint: `zip -r` writes them.
-    if (name.endsWith('/')) continue;
     const raw = entries[name] as Uint8Array;
+    if (name.endsWith('/')) {
+      checkFolderRecord(name, raw, problems);
+      continue;
+    }
     if (isScenarioEntry(name)) {
       try {
         scenarios[name] = readScenarioEntry(raw);
@@ -1220,8 +1271,12 @@ function decodeRepository(
   if (version3 && parsed.limits !== undefined) checkLimits(parsed.limits, problems);
 
   for (const name of Object.keys(entries).sort()) {
-    if (name === MANIFEST_FILE || name.endsWith('/')) continue;
+    if (name === MANIFEST_FILE) continue;
     const raw = entries[name] as Uint8Array;
+    if (name.endsWith('/')) {
+      checkFolderRecord(name, raw, problems);
+      continue;
+    }
     const slash = name.indexOf('/', PROCESSES_DIR.length + 1);
     const target = name.startsWith(`${PROCESSES_DIR}/`) && slash > 0 ? byPrefix.get(name.slice(0, slash + 1)) : undefined;
     const rest = target === undefined ? '' : name.slice(slash + 1);

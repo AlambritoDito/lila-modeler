@@ -400,6 +400,12 @@ entradas. La forma de carpeta no tiene ninguno de los dos límites: una copia de
 copia cada entrada conservada de archivo a archivo, sea cual sea su tamaño
 ([adjuntos](ATTACHMENTS.md) § 2.5, § 10.1).
 
+Lo que un `.lila` ocupa una vez descomprimido también debe quedar por debajo de 2 GiB (#933): sobre
+todos los registros del directorio, el mayor de su tamaño comprimido y su tamaño sin comprimir. Todo
+lector rechaza lo demás antes de descomprimir nada, con el mismo código (`reason: 'inflated'` en el
+motor) y un mensaje que dice que el archivo está intacto y que se puede descomprimir y abrir la
+carpeta como proyecto; el escritor se niega a escribir uno.
+
 Una carpeta no vacía de un nombre reservado sigue haciendo del repositorio una versión 3, como
 arriba. No se publica ninguna versión que lea la versión 3 antes de que las apps sigan esta regla
 (valor recomendado por defecto, decisión del dueño pendiente: RM-04 § 19, decisión 5).
@@ -433,7 +439,9 @@ vuelta. El escritorio, la CLI y el servidor MCP la usan.
 Un lector no se cree ningún registro que pueda comprobar (#845): el directorio central debe estar
 donde dice el registro final, medir lo que dice y tener ese número de entradas; una entrada
 comprimida debe descomprimirse a su tamaño declarado; una entrada almacenada debe declarar los dos
-tamaños iguales y terminar donde empieza el registro siguiente, o en su descriptor de datos. Si no,
+tamaños iguales y terminar donde empieza el registro siguiente, o en su descriptor de datos. Dos
+registros no pueden solaparse ni tener el mismo nombre, y el nombre en la cabecera local de una
+entrada debe ser, byte a byte, el del directorio, porque ninguna suma lo cubre (#933). Si no,
 el archivo se rechaza entero con `LILA-ARCHIVE-DAMAGED` (`E-ARCHIVO-DANADO`) y queda como estaba.
 Además, cada entrada se comprueba contra el CRC-32 del
 directorio central (#951), y el contenido dañado nunca se toma por bueno. Una diferencia en un
@@ -443,7 +451,9 @@ suma de verificación, y el resto del proyecto se abre (tras guardar tiene una s
 poder leerse, así que sigue excluido). Una diferencia en una entrada de adjunto
 (`attachments/<sha256>[.<ext>]`) se conserva y se informa igual. Cualquier otra (el manifiesto, un
 modelo, contenido que todavía se lee, una entrada que esta versión no lee) rechaza el archivo y
-nombra la entrada. La basura y las carpetas no se comprueban.
+nombra la entrada. La basura y las carpetas no se comprueban. Una entrada cuyo nombre solo una de
+sus dos cabeceras marca como UTF-8 se lee como dice el directorio, y un registro de carpeta (un
+nombre que termina en `/`) que contiene bytes se ignora; `problems` nombra ambas.
 
 Los códigos del motor son `LILA-ZIP`, `LILA-ARCHIVE-DAMAGED`, `LILA-NO-MANIFEST`, `LILA-MANIFEST`, `LILA-NO-MODEL`,
 `LILA-ENTRY-PATH` (el contenedor) y `LILA-DOCUMENT`, `LILA-PROBLEMS`, `LILA-RUN`, `LILA-RUN-INPUTS`
