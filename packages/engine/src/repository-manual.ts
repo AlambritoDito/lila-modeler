@@ -1,21 +1,28 @@
 /**
  * The repository manual (#985, epic #914): one document for several processes — cover, contents and
- * a chapter per process with its diagram, its calls and what the process document says about it.
+ * a chapter per process with its diagram, its calls and what the process document says about it,
+ * and at the end one annex per catalog type with the objects the chosen processes reach (#986), with
+ * what each KPI is worth on the manual's date (#989).
  * The result is a `ProcessDocument`, so `toDocx` and `toHtml` write it.
  *
  * Browser-safe and pure like `process-document.ts`: the diagrams are drawn here (`renderSvg`), the
  * PNG a Word file needs comes from the host (`rasterize`), and the date from the caller.
  */
 
-import { readAnnotations, readElementLabels, readTextNotes } from './bpmn/annotate.js';
+import { readAnnotations, readElementLabels, readTextNotes, type ElementLabel } from './bpmn/annotate.js';
 import { NO_PROCESS, parseBpmn, type ParseResult } from './bpmn/parse.js';
 import { renderSvg } from './bpmn/render-svg.js';
-import { messages, type Locale } from './messages/index.js';
-import { build, pictureScale, type CellLink, type DocBlock, type DocumentChartImage, type ProcessDocument } from './process-document.js';
+import { agentToolMessages, messages, type Locale } from './messages/index.js';
+import { build, catalogName, indexCatalog, pictureScale, type CellLink, type DocBlock, type DocumentChartImage, type ProcessDocument } from './process-document.js';
+import { readableField, type CatalogObject, type KnownCatalogType } from './project/catalog.js';
+import { personRule } from './project/insights-persons.js';
+import { kpiReadings, type KpiReading } from './project/kpi-readings.js';
 import { processTree, type ProcessTree } from './project/process-tree.js';
 import { processesOf } from './project/repository.js';
+import { byName, riskAssessment, type RiskBasis } from './project/risk-views.js';
 import type { ProcessDocument as RepositoryProcess, ProjectDocument } from './project/types.js';
 import { formatVersionOf } from './project/upgrade.js';
+import { catalogKey, referencesOf, usageOfReadable, type UsageIndex } from './project/usage.js';
 import { version as ENGINE_VERSION } from './version.js';
 
 /** The PNG diagrams of a Word manual, together: the file stays under what the desktop app saves. */
@@ -78,7 +85,8 @@ async function describe(
   document: ProjectDocument,
   process: RepositoryProcess,
   { date, locale, persons }: RepositoryManualOptions,
-): Promise<{ blocks: readonly DocBlock[]; left: readonly string[] }> {
+  measured: ReadonlySet<string> | undefined,
+): Promise<{ blocks: readonly DocBlock[]; left: readonly string[]; elements: ReadonlyMap<string, ElementLabel>; places: ReadonlyMap<string, string> }> {
   const C = messages(locale).cli;
   const xml = process.model.xml;
   // The process the scenarios target, the one the app simulates (#546).
@@ -96,6 +104,8 @@ async function describe(
   if (lost) left.push(C.manualNoDescriptions());
   if (parsed.unsupported.length > 0) left.push(C.manualNotSimulated(parsed.unsupported.length));
   if (Object.keys(parsed.elsewhere ?? {}).length > 0) left.push(C.manualOtherProcesses());
+  const elements = await readElementLabels(xml);
+  const places = new Map<string, string>();
   const { blocks } = build(
     {
       ir, annotations, textNotes, subprocesses, lanes, nodeLanes, laneParents, pool, poolName, types,
@@ -105,9 +115,9 @@ async function describe(
       withoutPersons: persons !== true,
     },
     undefined,
-    { chapter: await readElementLabels(xml) },
+    { chapter: elements, measured, places },
   );
-  return { blocks, left };
+  return { blocks, left, elements, places };
 }
 
 /** «Calls» and «Called by» of `slug`, one process per row, linked to its chapter when it has one. */
@@ -187,6 +197,465 @@ function place(
   return { room: free, scale: pictureScale(size, landscape, free) };
 }
 
+/** The annexes, in their order; `person` only when persons are asked for. A risk scale has none. */
+const ANNEXES = ['role', 'unit', 'position', 'system', 'document', 'risk', 'control', 'kpi', 'person'] as const;
+type AnnexType = (typeof ANNEXES)[number];
+/** Above this many columns an annex is printed on landscape pages. */
+const PORTRAIT_COLUMNS = 5;
+/** The printed lines a cell may hold before its row continues: Word cuts a row taller than its page. */
+const CELL_LINES = 30;
+
+/** One cell: its text, or the texts it links. */
+type Cell = string | readonly CellLink[];
+/** A column: its header, its relative width and the cell of a row's item. */
+type Column<T = CatalogObject> = readonly [header: string, width: number, cell: (item: T) => Cell];
+
+/** `cell` in pieces of at most `CELL_LINES` lines of `width` characters. */
+function pieces(cell: Cell, width: number): Cell[] {
+  if (typeof cell === 'string') {
+    // The rest of a line, or what fits of it up to a space, or a hard cut: between code points (`u`).
+    const lines = cell.match(new RegExp(`[^\\n]{0,${width}}(?:\\n|$)|[^\\n]{0,${width}}[^\\S\\n]|[^\\n]{1,${width}}`, 'gu'))!;
+    if (lines.length <= CELL_LINES) return [cell];
+    const out: string[] = [];
+    for (let at = 0; at < lines.length; at += CELL_LINES) out.push(lines.slice(at, at + CELL_LINES).join('').trimEnd());
+    return out;
+  }
+  const out: CellLink[][] = [[]];
+  let used = 0;
+  for (const link of cell) {
+    used += link.text.length + 2;
+    if (used > CELL_LINES * width && out.at(-1)!.length > 0) {
+      out.push([]);
+      used = link.text.length;
+    }
+    out.at(-1)!.push(link);
+  }
+  return out;
+}
+
+/** The table of one annex: a row per object (more when a cell is very long), without empty columns. */
+function annexTable<T>(
+  objects: readonly T[],
+  columns: readonly Column<T>[],
+  anchors: ReadonlyMap<T, string>,
+): { table: DocBlock; landscape: boolean } {
+  const cells = objects.map((object) => columns.map(([, , cell]) => cell(object)));
+  const kept = columns.flatMap((_, at) => (at === 0 || cells.some((row) => row[at]!.length > 0) ? [at] : []));
+  const landscape = kept.length > PORTRAIT_COLUMNS;
+  const total = kept.reduce((sum, at) => sum + columns[at]![1], 0);
+  // About what a line of 8 pt holds in each column.
+  const chars = kept.map((at) => Math.max(8, Math.floor((columns[at]![1] / total) * (landscape ? 170 : 110))));
+  const rows: string[][] = [];
+  const links: (readonly (readonly CellLink[] | undefined)[])[] = [];
+  const rowAnchors: (string | undefined)[] = [];
+  objects.forEach((object, at) => {
+    const split = kept.map((column, i) => pieces(cells[at]![column]!, chars[i]!));
+    const height = Math.max(...split.map((parts) => parts.length));
+    for (let line = 0; line < height; line++) {
+      const row = split.map((parts) => parts[line] ?? '');
+      rows.push(row.map((cell) => (typeof cell === 'string' ? cell : cell.map((link) => link.text).join(', '))));
+      links.push(row.map((cell) => (typeof cell === 'string' ? undefined : cell)));
+      rowAnchors.push(line === 0 ? anchors.get(object) : undefined);
+    }
+  });
+  const table: DocBlock = {
+    kind: 'table',
+    headers: kept.map((at) => columns[at]![0]),
+    widths: kept.map((at) => columns[at]![1]),
+    rows,
+    links,
+    rowAnchors,
+  };
+  return { table, landscape };
+}
+
+/** One row of a table of KPI values: a reading of `kpiReadings`, told in words. */
+interface KpiRow {
+  readonly kpi: Cell;
+  readonly where: string;
+  readonly value: string;
+  readonly status: string;
+  readonly source: string;
+  readonly date: string;
+}
+
+/** By process slug: what each model's elements are called, and the ones a table must number (#1128). */
+interface Named {
+  readonly elements: Map<string, ReadonlyMap<string, ElementLabel>>;
+  readonly places: Map<string, ReadonlyMap<string, string>>;
+}
+
+/** The tables of KPI values (#989): the one of the KPIs annex, and per chapter the one of its KPIs. */
+interface KpiTables {
+  readonly annex: readonly DocBlock[];
+  /** By process slug. */
+  readonly chapters: ReadonlyMap<string, readonly DocBlock[]>;
+}
+
+/**
+ * What the listed KPIs are worth on the manual's date. Every value, status, reason and date is that
+ * of `kpiReadings`, in the words of `lila kpi status`; nothing is computed here. The annex lists the
+ * KPI as a whole and the places of the chosen processes; a chapter, the places of its process.
+ */
+async function kpiTables(
+  document: ProjectDocument,
+  index: UsageIndex,
+  chosen: readonly RepositoryProcess[],
+  labels: ReadonlyMap<string, string>,
+  { elements, places }: Named,
+  listed: readonly CatalogObject[],
+  referenced: ReadonlyMap<string, readonly CatalogObject[]>,
+  linked: (kpi: CatalogObject) => Cell,
+  { date: today, locale, persons, pause }: RepositoryManualOptions,
+): Promise<KpiTables> {
+  const C = messages(locale).cli;
+  const T = agentToolMessages(locale);
+  const chapters = new Map<string, readonly DocBlock[]>();
+  if (listed.length === 0) return { annex: [], chapters };
+  const kpis = new Map(listed.map((kpi) => [kpi.id, kpi]));
+  const reasons = T.kpiReasons();
+  const hidden = personRule(document);
+  /** `text`, unless it is the id of a person and they were not asked for. */
+  const shown = (text: string): string => (persons !== true && hidden(undefined, text) ? C.docPersonOmitted() : text);
+  // As `lila kpi status`: a run that could not be read may have been the newest.
+  const unread = (document.problems ?? []).filter((p) => /(^|\/)runs\//.test(p.file));
+  const bySlug = new Map(chosen.map((process) => [process.slug, process]));
+  const slugById = new Map(chosen.flatMap((p) => (p.id === undefined ? [] : [[p.id, p.slug] as const])));
+
+  /** A process of the manual, or one of its elements, by name (and number, as its chapter heads it): never by an id. */
+  const placeName = (slug: string, element: string | undefined): string => {
+    if (element === undefined) return labels.get(slug)!;
+    const told = places.get(slug)?.get(element);
+    if (told !== undefined) return told;
+    const found = elements.get(slug)?.get(element);
+    // Without the elements of the model, whether it is there is not known: only that it is an element.
+    if (found === undefined) return elements.has(slug) ? C.manualKpiNoElement() : C.manualElementType('');
+    return found.name.trim() !== '' ? found.name : C.manualElementType(found.type.slice(found.type.indexOf(':') + 1));
+  };
+  /** The scenario's own name and the replications of the stored run a simulated value was read from. */
+  const runText = (slug: string, { id, scenario }: { readonly id: string; readonly scenario: string }): string => {
+    const run = bySlug.get(slug)!.runs.find((r) => r.id === id && r.scenarioName === scenario)!;
+    const name: unknown = (run.inputs.scenario as { readonly name?: unknown }).name;
+    const said = typeof name === 'string' && name.trim() !== '' ? name : scenario.replace(/\.scenario\.json$/, '');
+    return C.manualKpiRun(shown(said), run.result.replications?.count ?? 1);
+  };
+
+  const row = (reading: KpiReading, slug: string | undefined, where: string): KpiRow => {
+    const { value } = reading;
+    const why = (): string => (Object.hasOwn(reasons, reading.reason!) ? reasons[reading.reason!]! : reading.reason!);
+    const status = value === null ? [] : [reading.status === null ? T.kpiNoStatus(why()) : T.kpiStatusWord(reading.status)];
+    if (reading.old !== null) status.push(T.kpiOld(reading.old));
+    const source: string[] = [];
+    if (value !== null) {
+      source.push(C.manualKpiSource(value.source));
+      if (value.origin !== undefined) source.push(shown(value.origin));
+      if (value.run !== undefined) source.push(runText(slug!, value.run));
+    }
+    const simulated = readableField(kpis.get(reading.kpi)!, 'source') === 'simulated';
+    const broken = slug !== undefined && unread.some((p) => p.file.startsWith(`processes/${slug}/runs/`) || p.file.startsWith('runs/'));
+    if (simulated && broken) source.push(T.kpiUnreadRun());
+    return {
+      kpi: linked(kpis.get(reading.kpi)!),
+      where,
+      // 12 significant digits, those the status is judged on.
+      value:
+        value === null
+          ? T.kpiNoValue(why())
+          : `${Number(value.value.toPrecision(12))}${value.unit === undefined ? '' : ` ${shown(value.unit)}`}`,
+      status: status.join('; '),
+      source: source.join(', '),
+      date: value === null ? '' : (value.date ?? C.manualKpiUndated()),
+    };
+  };
+  const columns: readonly Column<KpiRow>[] = [
+    [C.manualObjectType('kpi'), 3, (r) => r.kpi],
+    [C.manualColumn('where'), 2.5, (r) => r.where],
+    [C.manualColumn('value'), 2, (r) => r.value],
+    [C.manualColumn('status'), 2, (r) => r.status],
+    [C.manualColumn('source'), 3, (r) => r.source],
+    [C.manualColumn('date'), 2.5, (r) => r.date],
+  ];
+  const table = (rows: readonly KpiRow[]): DocBlock => annexTable(rows, columns, new Map()).table;
+
+  /** Per KPI, in the order of the readings: a KPI without a row of its own still gets one. */
+  const byKpi = new Map<string, KpiRow[]>();
+  let elsewhere = 0;
+  for (const reading of await kpiReadings({ ...document, catalog: listed }, index, { today })) {
+    const { place } = reading;
+    const slug = place === null ? undefined : slugById.get(place.process);
+    let rows = byKpi.get(reading.kpi);
+    if (rows === undefined) byKpi.set(reading.kpi, (rows = []));
+    if (place !== null && slug === undefined) elsewhere++;
+    else rows.push(row(reading, slug, place === null ? T.kpiWhole() : place.element === undefined ? labels.get(slug!)! : `${labels.get(slug!)!} › ${placeName(slug!, place.element)}`));
+  }
+  const annexRows = [...byKpi].flatMap(([id, rows]) =>
+    rows.length > 0 ? rows : [{ kpi: linked(kpis.get(id)!), where: '', value: C.manualKpiOnlyElsewhere(), status: '', source: '', date: '' }]);
+  const annex: DocBlock[] = [{ kind: 'heading', level: 2, text: C.manualKpiValues(today) }];
+  if (elsewhere > 0) annex.push({ kind: 'paragraph', text: C.manualKpiElsewhere(elsewhere) });
+  if (annexRows.length > 0) annex.push(table(annexRows));
+
+  for (const [slug, objects] of referenced) {
+    const mine = objects.filter((object) => object.type === 'kpi');
+    if (mine.length === 0) continue;
+    await pause?.();
+    const { id, name, model, scenarios, scenarioRevisions, runs } = bySlug.get(slug)!;
+    const ids = new Set(mine.map((object) => object.id));
+    // Only this process and what its chapter can show: `kpiReadings` sorts and reads all it is given.
+    const own: ProjectDocument = {
+      ...document,
+      catalog: mine,
+      measurements: (document.measurements ?? []).flatMap((file) =>
+        ids.has(file.id) ? [{ ...file, measurements: file.measurements.filter((m) => m.process === undefined || m.process === id) }] : []),
+      process: { ...(id === undefined ? {} : { id }), slug, name },
+      model,
+      scenarios,
+      scenarioRevisions,
+      runs,
+      processes: [],
+    };
+    // A process without an id has no place a value could name.
+    const readings = await kpiReadings(own, index, { today, process: id ?? '' });
+    if (readings.length === 0) continue;
+    const rows = readings.map((reading) => {
+      const at = reading.at!;
+      const where = placeName(slug, at.element);
+      return row(reading, slug, reading.place === null ? T.kpiShownFor(where) : where);
+    });
+    chapters.set(slug, [{ kind: 'heading', level: 2, text: C.manualKpiHeading() }, table(rows)]);
+  }
+  return { annex, chapters };
+}
+
+/** What the annexes add: the closing blocks, and per chapter the table of its objects. */
+interface Catalog {
+  readonly annexes: readonly DocBlock[];
+  /** By process slug. */
+  readonly chapters: ReadonlyMap<string, readonly DocBlock[]>;
+  /** The opening sentences when there is no annex to hold them. */
+  readonly cover: readonly DocBlock[];
+}
+
+/**
+ * The catalog objects the chosen processes reach: those their models reference, then, repeatedly,
+ * what the fields of those refer to and the positions that hold a reached role.
+ */
+async function catalogParts(
+  document: ProjectDocument,
+  index: UsageIndex,
+  chosen: readonly RepositoryProcess[],
+  labels: ReadonlyMap<string, string>,
+  chapterAnchors: ReadonlyMap<string, string>,
+  incomplete: readonly DocBlock[],
+  /** Said only over the annexes, where the counts are. */
+  uncounted: readonly DocBlock[],
+  names: Named,
+  options: RepositoryManualOptions,
+): Promise<Catalog> {
+  const { locale, persons } = options;
+  const C = messages(locale).cli;
+  const T = agentToolMessages(locale);
+  const catalog = formatVersionOf(document) === 3 ? (document.catalog ?? []) : [];
+  if (catalog.length === 0) return { annexes: [], chapters: new Map(), cover: [{ kind: 'paragraph', text: C.manualNoCatalog() }] };
+  const types = indexCatalog(catalog);
+  const of = (type: AnnexType): CatalogObject[] => [...(types.get(type)?.objects.values() ?? [])];
+  const shown = persons === true ? ANNEXES : ANNEXES.filter((type) => type !== 'person');
+  const slugsOf = (object: CatalogObject): string[] =>
+    [...new Set((index.uses[catalogKey(object)] ?? []).flatMap((use) => ('slug' in use ? [use.slug] : [])))];
+
+  const reached = new Set<CatalogObject>();
+  const queue: CatalogObject[] = [];
+  const reach = (object: CatalogObject | undefined): void => {
+    if (object === undefined || reached.has(object)) return;
+    reached.add(object);
+    queue.push(object);
+  };
+  const positionsOf = new Map<string, CatalogObject[]>();
+  for (const position of of('position')) {
+    for (const { field, id } of referencesOf(position)) {
+      if (field !== 'roleRefs') continue;
+      let holding = positionsOf.get(id);
+      if (holding === undefined) positionsOf.set(id, (holding = []));
+      holding.push(position);
+    }
+  }
+  /** By slug: the objects the process itself references. */
+  const referenced = new Map<string, CatalogObject[]>(chosen.map((process) => [process.slug, []]));
+  for (const type of shown) {
+    for (const object of of(type).sort(byName)) {
+      for (const slug of slugsOf(object)) {
+        const list = referenced.get(slug);
+        if (list === undefined) continue;
+        list.push(object);
+        reach(object);
+      }
+    }
+  }
+  // Iterative, and each object once: a cycle of units ends.
+  for (let at = 0; at < queue.length; at++) {
+    const object = queue[at]!;
+    for (const { type, id } of referencesOf(object)) if (type !== 'risk-scale') reach(types.get(type)?.objects.get(id));
+    if (object.type === 'role') for (const position of positionsOf.get(object.id) ?? []) reach(position);
+  }
+
+  const withoutPersons = persons !== true;
+  const named = (type: KnownCatalogType, id: string): string => catalogName(types, type, id, locale, withoutPersons, true);
+  /** The objects the field `field` of `object` names, read as the process document reads them. */
+  const refs = (object: CatalogObject, field: string): string =>
+    referencesOf(object).flatMap((r) => (r.field === field && r.id !== '' ? [named(r.type as KnownCatalogType, r.id)] : [])).join(', ');
+  const text = (value: unknown): string => (typeof value === 'string' || typeof value === 'number' ? String(value) : '');
+  const token = (object: CatalogObject, field: string, say: (value: string) => string): string => {
+    const value = readableField(object, field);
+    return typeof value === 'string' ? say(value) : '';
+  };
+  const yes = (value: unknown): string => (value === true ? T.raciViewYes() : value === false ? T.raciViewNo() : '');
+  const assessment = (risk: CatalogObject, basis: RiskBasis): string => {
+    const at = riskAssessment(catalog, risk.id, basis);
+    if (at.state === 'not-assessed') return C.docRiskNotAssessed();
+    if (at.state === 'placed') {
+      const scale = types.get('risk-scale')!.objects.get(risk.scaleRef as string)!;
+      const label = (levels: unknown, level: number): string => String((levels as readonly string[])[level - 1]);
+      const band = at.band === null || at.band === undefined ? '' : ` (${at.band})`;
+      return `${at.likelihood} ${label(scale.likelihoodLevels, at.likelihood!)} × ${at.impact} ${label(scale.impactLevels, at.impact!)} = ${at.score}${band}`;
+    }
+    const state = at.state === 'not-placeable' ? C.docRiskNotPlaceable() : C.docRiskScaleNotInCatalog();
+    return at.likelihood === undefined || at.impact === undefined ? state : `${state} (${at.likelihood}, ${at.impact})`;
+  };
+  // Never the file's name, which can name a person, nor its bytes.
+  const attached = ({ attachment }: CatalogObject): string => {
+    if (typeof attachment !== 'object' || attachment === null) return '';
+    const { mediaType, size } = attachment as { mediaType?: unknown; size?: unknown };
+    // Nothing checks this metadata: a half of the line, or a file name for a size, is not printed.
+    if (typeof mediaType !== 'string' || mediaType === '' || typeof size !== 'number' || !Number.isFinite(size)) return '';
+    return C.manualAttached(mediaType, C.manualBytes(String(size)));
+  };
+
+  const listed = new Map<AnnexType, CatalogObject[]>(
+    shown.map((type) => [type, of(type).filter((object) => reached.has(object)).sort(byName)]),
+  );
+  /** Who holds each listed position, and the persons who hold one. */
+  const holders = new Map<string, string[]>();
+  if (persons === true) {
+    const positions = new Set(listed.get('position')!.map((position) => position.id));
+    const people = of('person').sort(byName).filter((person) => {
+      let holds = false;
+      for (const { id } of referencesOf(person)) {
+        if (!positions.has(id)) continue;
+        holds = true;
+        let held = holders.get(id);
+        if (held === undefined) holders.set(id, (held = []));
+        held.push(person.name);
+      }
+      return holds;
+    });
+    listed.set('person', people);
+  }
+
+  const anchors = new Map<CatalogObject, string>();
+  for (const objects of listed.values()) for (const object of objects) anchors.set(object, `annex:${anchors.size}`);
+  const usedIn = (object: CatalogObject): Cell => {
+    const slugs = slugsOf(object);
+    const links: CellLink[] = slugs.flatMap((slug) =>
+      referenced.has(slug) ? [{ text: labels.get(slug)!, anchor: chapterAnchors.get(slug) }] : []);
+    const others = slugs.length - links.length;
+    if (others > 0) links.push({ text: C.manualOtherUses(others) });
+    return links;
+  };
+
+  const name: Column = [C.manualColumn('name'), 3, (o) => named(o.type as KnownCatalogType, o.id)];
+  const field = (header: string, key: string, width = 2.5): Column => [header, width, (o) => refs(o, key)];
+  const owner = field(C.docRiskOwner(), 'ownerRef');
+  const url: Column = [C.manualColumn('url'), 3, (o) => text(o.url)];
+  const frequency: Column = [C.docRiskFrequencyHeader(), 2, (o) => token(o, 'frequency', C.docRiskFrequency)];
+  const own: Readonly<Record<Exclude<AnnexType, 'person'>, readonly Column[]>> = {
+    role: [field(C.docUnit(), 'unitRef')],
+    unit: [field(C.manualColumn('parent'), 'parentRef')],
+    position: [
+      field(C.docUnit(), 'unitRef'),
+      field(C.manualColumn('roles'), 'roleRefs'),
+      [C.manualColumn('head'), 1.5, (o) => yes(o.head === true)],
+      ...(persons === true ? [[C.manualColumn('heldBy'), 2.5, (o: CatalogObject) => (holders.get(o.id) ?? []).join(', ')] as const] : []),
+    ],
+    system: [owner, url],
+    document: [owner, url, [C.manualColumn('file'), 3, attached]],
+    risk: [
+      owner,
+      [C.docRiskInherent(), 2.5, (o) => assessment(o, 'inherent')],
+      [C.docRiskResidual(), 2.5, (o) => assessment(o, 'residual')],
+      [C.manualColumn('assessedOn'), 2, (o) => text(readableField(o, 'assessedOn'))],
+      field(C.docRiskControls(), 'controlRefs'),
+    ],
+    control: [
+      owner,
+      [C.docRiskKind(), 2, (o) => token(o, 'kind', C.docRiskControlKind)],
+      [C.riskReportColumn('method'), 2, (o) => token(o, 'method', C.riskReportMethod)],
+      frequency,
+      [C.docRiskKey(), 1.2, (o) => yes(readableField(o, 'key'))],
+      field(C.manualColumn('evidence'), 'evidenceRefs'),
+    ],
+    kpi: [
+      owner,
+      [C.manualColumn('measuredIn'), 1.5, (o) => text(readableField(o, 'unit'))],
+      [C.manualColumn('target'), 1.5, (o) => text(readableField(o, 'target'))],
+      [C.manualColumn('direction'), 2, (o) => token(o, 'direction', C.manualKpiDirection)],
+      frequency,
+      [C.manualColumn('source'), 2, (o) => token(o, 'source', C.manualKpiSource)],
+    ],
+  };
+  const columnsOf = (type: AnnexType): readonly Column[] =>
+    type === 'person'
+      ? [name, [C.docId(), 3, (o) => o.id], field(C.manualColumn('positions'), 'positionRefs', 4)]
+      : [
+          name,
+          [C.manualColumn('description'), 5, (o) => o.description ?? ''],
+          ...own[type],
+          [C.manualColumn('attributes'), 3, (o) =>
+            (o.attributes ?? []).map((a) => `${a.name === '' ? C.manualUnnamedAttribute() : a.name}: ${a.value}`).join('\n')],
+          [C.manualColumn('usedIn'), 3, usedIn],
+        ];
+
+  const omitted = shown.flatMap((type) => {
+    const count = of(type).length - listed.get(type)!.length;
+    return count === 0 ? [] : [C.manualCount(type, count)];
+  });
+  const opening: DocBlock[] = [
+    { kind: 'paragraph', text: omitted.length === 0 ? C.manualNothingOmitted() : C.manualOmitted(omitted.join(', ')) },
+    ...incomplete,
+  ];
+  const values = await kpiTables(
+    document, index, chosen, labels, names, listed.get('kpi')!, referenced,
+    (kpi) => [{ text: name[2](kpi) as string, anchor: anchors.get(kpi) }],
+    options,
+  );
+  const annexes: DocBlock[] = [];
+  for (const [type, objects] of listed) {
+    if (objects.length === 0) continue;
+    const { table, landscape } = annexTable(objects, columnsOf(type), anchors);
+    const run = landscape ? { landscape } : {};
+    const first = annexes.length === 0;
+    annexes.push({ kind: 'heading', level: 1, text: C.manualAnnex(type), pageBreakBefore: true, ...run });
+    if (first) for (const block of [...opening, ...uncounted]) annexes.push({ ...block, ...run });
+    annexes.push({ ...table, ...run });
+    if (type === 'kpi') for (const block of values.annex) annexes.push({ ...block, ...run });
+  }
+
+  const chapters = new Map<string, readonly DocBlock[]>();
+  for (const [slug, objects] of referenced) {
+    if (objects.length === 0) continue;
+    chapters.set(slug, [
+      { kind: 'heading', level: 2, text: C.manualObjectsHeading() },
+      {
+        kind: 'table',
+        headers: [C.docType(), C.manualColumn('name')],
+        widths: [1, 4],
+        rows: objects.map((o) => [C.manualObjectType(o.type as AnnexType), name[2](o) as string]),
+        links: objects.map((o) => [undefined, anchors.get(o)]),
+      },
+      ...(values.chapters.get(slug) ?? []),
+    ]);
+  }
+  return { annexes, chapters, cover: annexes.length === 0 ? opening : [] };
+}
+
 /**
  * The manual of `document`. Write it with `toDocx` or `toHtml`, as `options.format` says. Rejects
  * when no process is chosen, when a chosen slug is not of the repository, and when `pause` does.
@@ -221,7 +690,23 @@ export async function buildRepositoryManual(document: ProjectDocument, options: 
     blocks.push({ kind: 'paragraph', text: C.manualNoRasterizer() });
     notes.push(C.manualNoRasterizer());
   }
+  const contentsAt = blocks.length;
   blocks.push({ kind: 'contents', title: C.docContents() });
+  /** Where each chapter's catalog table goes: the index is built after the chapters, then they are filled in. */
+  const tables: (readonly [number, string])[] = [];
+  const named: Named = { elements: new Map(), places: new Map() };
+  /** By process id: the elements with a measured value of a KPI of the catalog. */
+  const measured = new Map<string, Set<string>>();
+  const kpis = new Set((document.catalog ?? []).flatMap((object) => (object.type === 'kpi' ? [object.id] : [])));
+  for (const file of document.measurements ?? []) {
+    if (!kpis.has(file.id)) continue;
+    for (const { process, element } of file.measurements) {
+      if (process === undefined || element === undefined) continue;
+      let ids = measured.get(process);
+      if (ids === undefined) measured.set(process, (ids = new Set()));
+      ids.add(element);
+    }
+  }
 
   for (const [at, process] of chosen.entries()) {
     await pause?.();
@@ -236,8 +721,10 @@ export async function buildRepositoryManual(document: ProjectDocument, options: 
     const drawing = await draw(process.model.xml);
     let content: readonly DocBlock[] = [];
     try {
-      const read = await describe(document, process, options);
+      const read = await describe(document, process, options, process.id === undefined ? undefined : measured.get(process.id));
       content = read.blocks;
+      named.elements.set(process.slug, read.elements);
+      named.places.set(process.slug, read.places);
       for (const line of read.left) missing(line);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -284,11 +771,34 @@ export async function buildRepositoryManual(document: ProjectDocument, options: 
       blocks.push({ kind: 'image', alt: C.manualDiagramAlt(label), chart: charts.length, room: chosenPlace!.room, ...run });
       charts.push(picture);
     }
+    tables.push([blocks.length, process.slug]);
     // Not spread into `push`: a long process has more blocks than a call takes arguments.
     for (const block of content) blocks.push(block);
     onProgress?.(at + 1, chosen.length);
   }
   await pause?.();
+
+  const { index, unreadable } = await usageOfReadable(document, { pause, locale });
+  const lost = unreadable.filter((process) => wanted.has(process.slug));
+  const incomplete: DocBlock[] = [];
+  if (lost.length > 0) {
+    const line = C.manualIncomplete(lost.map((process) => labels.get(process.slug)!).join(', '));
+    incomplete.push({ kind: 'paragraph', text: line });
+    for (const process of lost) notes.push(C.manualNote(labels.get(process.slug)!, `${line} ${process.message}`));
+  }
+  // A process left out of the manual and unreadable is missing from «and N other processes».
+  const others = unreadable.filter((process) => !wanted.has(process.slug));
+  const uncounted: DocBlock[] = [];
+  if (others.length > 0) {
+    const line = C.manualUncounted(others.map((process) => labels.get(process.slug)!).join(', '));
+    uncounted.push({ kind: 'paragraph', text: line });
+    for (const process of others) notes.push(C.manualNote(labels.get(process.slug)!, `${line} ${process.message}`));
+  }
+  const { annexes, chapters, cover } = await catalogParts(document, index, chosen, labels, anchors, incomplete, uncounted, named, options);
+  // From the last, so the earlier places hold.
+  for (const [at, slug] of tables.reverse()) blocks.splice(at, 0, ...(chapters.get(slug) ?? []));
+  blocks.splice(contentsAt, 0, ...cover);
+  for (const block of annexes) blocks.push(block);
 
   return {
     doc: { locale, title, paged: true, blocks, ...(charts.length === 0 ? {} : { charts }) },

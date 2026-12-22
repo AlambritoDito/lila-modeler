@@ -244,7 +244,7 @@ describe('what refers to an entry (§ 4.3)', () => {
     const index = attachmentIndex({ catalog }, entries, [{ file: 'catalog/document/x.json', text: `{ ${HASH}` }]);
     expect([...index.uses]).toEqual([
       [ENTRY.pdf, ['catalog/document/x.json', 'role/r']],
-      [other, ['catalog/document/x.json', 'document/d', 'role/r']],
+      [other, ['catalog/document/x.json', 'role/r', 'document/d']],
       [third, ['planet/p']],
     ].sort());
     expect(index.unreferenced).toEqual([]);
@@ -314,6 +314,49 @@ describe('at the size of the format', () => {
     expect(index.uses.get(`attachments/${hash(31_999)}.pdf`)).toHaveLength(2);
   });
 
+  test('`uses` holds each list once: entries that share a hash and are also named one by one', () => {
+    const shared = 'b'.repeat(64);
+    const build = (n: number): AttachmentIndex => {
+      const entries: AttachmentEntry[] = [];
+      const catalog: CatalogObject[] = [];
+      for (let i = 0; i < n; i++) {
+        entries.push({ file: `attachments/${shared}.x${i}`, size: 1 });
+        catalog.push({ type: 'document', id: `h-${i}`, name: 'd', revision: 1, attachment: { sha256: shared } });
+        catalog.push({ type: 'document', id: `f-${i}`, name: 'd', revision: 1, attachment: { sha256: 'c'.repeat(64), file: `attachments/${shared}.x${i}` } });
+      }
+      return attachmentIndex({ catalog }, entries);
+    };
+    const small = build(3);
+    expect([...small.uses]).toEqual([0, 1, 2].map((i) => [`attachments/${shared}.x${i}`, ['document/h-0', 'document/h-1', 'document/h-2', `document/f-${i}`]]));
+    expect([[...small.uses.keys()], [...small.uses.values()]]).toEqual([[...small.uses].map(([name]) => name), [...small.uses].map(([, uses]) => uses)]);
+    const seen = new Map<string, readonly string[]>();
+    small.uses.forEach((uses, name) => seen.set(name, uses));
+    expect(seen).toEqual(new Map(small.uses));
+    expect([small.uses.size, small.uses.has('x'), small.uses.get('x')]).toEqual([3, false, undefined]);
+    // A list per entry would be 475 million references, about 4 GB.
+    const start = performance.now();
+    const { uses } = build(21_800);
+    expect(performance.now() - start).toBeLessThan(5_000);
+    expect(uses.get(`attachments/${shared}.x9`)).toHaveLength(21_801);
+  });
+
+  test('a hash written as JSON escapes, in a file too large to parse, and a large text of escapes', () => {
+    const escaped = (text: string): string => Array.from(text, (character) => `\\u${character.charCodeAt(0).toString(16).padStart(4, '0')}`).join('');
+    const file = (sha256: string): string => `{"attachment":{"sha256":"${sha256}"},"x":${'['.repeat(1_001)}${']'.repeat(1_001)}}`;
+    const entries = [HASH, 'a'.repeat(64), `${'a'.repeat(63)}b`].map((name) => ({ file: `attachments/${name}`, size: 1 }));
+    const found = [`attachments/${HASH}`];
+    for (const sha256 of [escaped(HASH), escaped(HASH.slice(0, 1)) + HASH.slice(1), HASH.slice(0, 63) + escaped(HASH.slice(63)), HASH.slice(0, 20) + escaped(HASH.slice(20, 30)) + HASH.slice(30), `\\\\${HASH}`, `\\${HASH}`, `f0${escaped('f0'.repeat(50))}${HASH}`]) {
+      expect(attachmentReferences(file(sha256), entries), sha256).toEqual(found);
+    }
+    for (const sha256 of [`${escaped('g')}${HASH.slice(1)}`, `\\${escaped('a'.repeat(64))}`, escaped(HASH).replaceAll('u00', 'u01'), HASH.slice(0, 63) + '\\u00']) {
+      expect(attachmentReferences(file(sha256), entries), sha256).toEqual([]);
+    }
+    const large = `${'\\u0061'.repeat(8_000_000)}\\u0062`;
+    const start = performance.now();
+    expect(attachmentReferences(large, entries)).toEqual([`attachments/${'a'.repeat(64)}`, `attachments/${'a'.repeat(63)}b`]);
+    expect(performance.now() - start).toBeLessThan(5_000);
+  });
+
   test('a text of one hexadecimal run, or nested without end, is read in linear time', () => {
     const near = `b${'a'.repeat(63)}`;
     const entries = ['a'.repeat(64), near, `${'a'.repeat(63)}b`].map((name) => ({ file: `attachments/${name}`, size: 1 }));
@@ -381,7 +424,23 @@ describe('safeExportName (§ 2.3)', () => {
   test('a hostile name of megabytes costs nothing much', () => {
     const start = performance.now();
     safeExportName(`${' '.repeat(4_000_000)}x${'. '.repeat(2_000_000)}y`, entry('pdf'));
+    const marks = `a${'\u0301\u0316'.repeat(200_000)}.pdf`;
+    const safe = safeExportName(marks, entry('pdf'));
+    expect(safe).toBe(safeExportName(`a${'\u0301\u0316'.repeat(500)}.pdf`, entry('pdf')));
+    expect(safe).toMatch(/^[^.]+\.pdf$/);
+    expect(safeExportName(marks.replace('.pdf', '.exe'), entry('pdf'))).toBe(safe);
+    expect(reasonOf(() => attachmentName(marks))).toBe('name');
     expect(performance.now() - start).toBeLessThan(2_000);
+  });
+
+  test('a name longer than what is read keeps its start and the rule of its extension', () => {
+    expect(safeExportName(`${'a. '.repeat(20_000)}.PDF`, entry('pdf'))).toBe(`${'a. '.repeat(50).slice(0, -2)}.pdf`);
+    expect(safeExportName(`x${'\n'.repeat(5_000)}.pdf`, entry('pdf'))).toBe('x.pdf');
+    expect(safeExportName(`${'😀'.repeat(5_000)}.pdf`, entry('pdf'))).toBe(`${'😀'.repeat(49)}.pdf`);
+    // The longest a stored name of 255 bytes can be before NFC: four units each.
+    const long = 'ᾂ'.repeat(85);
+    expect(attachmentName(`${long.slice(4).normalize('NFD')}.pdf`)).toBe(`${long.slice(4)}.pdf`);
+    expect([...long.normalize('NFD')]).toHaveLength(340);
   });
 });
 

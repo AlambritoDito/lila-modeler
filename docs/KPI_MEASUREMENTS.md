@@ -589,9 +589,15 @@ these keys, exactly:
   the old value next to the new one.
 - **Replacing is a choice made once for the import**, off by default. While it is off, a row with
   another value is refused with `exists`. The rest of the accepted rows are still written.
-- The export writes equal entries once and every entry of a conflict. On import, a row equal to **any**
-  stored entry of its identity is `unchanged`; among the remaining rows, two with the same identity are
-  both refused (`duplicate-row`).
+- The export writes equal entries once and every entry of a conflict. On import, without *replace*, a
+  row equal to **any** stored entry of its identity is `unchanged`; among the remaining rows, two with
+  the same identity are both refused (`duplicate-row`).
+- With *replace*, an identity with at most one stored value takes one row, or rows that all equal that
+  value, which are `unchanged`. Any other set of several rows is refused whole, also the rows of it
+  that equal the stored value (`duplicate-row`, or what is wrong with the row itself), and nothing is
+  written for it. So two rows do not differ because one leaves out a `source`, `origin` or `unit` that
+  the other gives, when both equal the stored value; for a new identity any two rows are refused.
+  *Replace* thus never writes a value that the next import of the same sheet would undo.
 - A conflict is settled by a write with *replace* that brings **one** row for its identity: that value
   stays as the only one, also when it equals one of the stored entries. `source` or `origin` not given
   is then taken from the entry it equals, if exactly one, and otherwise as for a new identity. The
@@ -599,8 +605,10 @@ these keys, exactly:
   discarded, and a sheet that brings back every entry of the conflict is `unchanged`. With *replace*,
   several rows for the identity of a conflict are all refused (`duplicate-row`), equal or not, and
   nothing of that conflict is written; the only exception is a sheet that brings each of its distinct
-  entries exactly once and no other row for it, which is `unchanged`. This comes before the rule for
-  equal rows above.
+  entries exactly once and no other row for it, which is `unchanged`.
+- Two stored elements that a sheet writes the same way (they differ only in what a cell drops, as
+  spaces around them) cannot be told apart. A row equal to a stored value of either is `unchanged` and
+  settles no conflict, also with *replace*; any other row for them is refused (`invalid`).
 - "Equal" compares each cell given with the cell the export would write for that entry, as the catalog
   import does, and comes before any other check. So **an unmodified export is a no-op**: also for
   measurements in an old unit or without one, of a KPI that is now simulated, or whose process is gone,

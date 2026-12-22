@@ -48,6 +48,7 @@ import {
   ProjectIOError,
   type WriteProjectOptions,
 } from '@lila-modeler/engine/project-fs';
+import { decodeBpmnBytes } from '@lila-modeler/engine/bpmn';
 import type { ProjectDocument } from './projectTypes.js';
 import { watchProject, type ProjectWatcher } from './projectWatcher.js';
 import { isProcessSlug, processesOf, readLilaPreserved } from '@lila-modeler/engine/project';
@@ -673,7 +674,7 @@ function registerIpcHandlers(win: BrowserWindow): void {
     if ((await stat(chosen)).size > MAX_EXPORTACION) {
       throw new Error(`E-ARGUMENTO: "${path.basename(chosen)}" pasa de ${String(MAX_EXPORTACION / 1024 / 1024)} MB.`);
     }
-    if (!isBpmnPath(chosen)) return { xml: await readFile(chosen, 'utf8'), name: path.basename(chosen) };
+    if (!isBpmnPath(chosen)) return { ...decodeBpmnBytes(await readFile(chosen)), name: path.basename(chosen) };
     const dir = await realpath(path.dirname(chosen));
     authorizedFolders.add(dir);
     return { dir, file: path.basename(chosen) };

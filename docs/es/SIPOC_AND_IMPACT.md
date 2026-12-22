@@ -473,6 +473,8 @@ no llega al documento que usa como evidencia.
 | documento | los controles de los que es evidencia | `control.evidenceRefs` | sí |
 | control | los riesgos que trata | `risk.controlRefs` | sí |
 | escala de riesgo | los riesgos evaluados con ella | `risk.scaleRef` | sí |
+| sistema | los sistemas que dependen de él | `system.dependsOnRefs` ([RM-07](MAP_KINDS.md) § 11.3) | sí |
+| objeto | los nodos de mapa que lo muestran | `target.object`, como los resuelve `mapIndex` | no |
 | objeto | los elementos que lo nombran | toda referencia BPMN, incluidas `supplier` y `customer` | sí |
 | elemento | su proceso | — | sí |
 | proceso | los procesos que lo llaman | actividades de llamada, como las resuelve `processTree` | sí |
@@ -495,8 +497,9 @@ su proceso cuesta 0; todos los demás cuestan 1. **Directo es distancia 1. Indir
 | --- | --- | --- |
 | rol | Elementos y procesos donde tiene una responsabilidad, provee o recibe; puestos; aquello de lo que es dueño | Quienes llaman a esos procesos; mapas |
 | unidad | Unidades justo bajo ella, sus roles y puestos; procesos a los que provee o de los que recibe | Elementos de sus roles y de las unidades bajo ella; aquello de lo que sus roles son dueños; quienes llaman; mapas |
-| sistema, kpi | Elementos que lo nombran y sus procesos | Quienes llaman; mapas |
-| documento | Elementos que lo nombran y sus procesos; controles de los que es evidencia | Los elementos y riesgos de esos controles; los elementos de esos riesgos; quienes llaman; mapas |
+| sistema | Elementos que lo nombran y sus procesos; sistemas que dependen de él; mapas que lo muestran | Los elementos, dependientes y mapas de esos sistemas; quienes llaman; mapas |
+| kpi | Elementos que lo nombran y sus procesos | Quienes llaman; mapas |
+| documento | Elementos que lo nombran y sus procesos; controles de los que es evidencia; mapas que lo muestran | Los elementos y riesgos de esos controles; los elementos de esos riesgos; quienes llaman; mapas |
 | control | Elementos donde se ejecuta; los riesgos que trata | Los elementos de esos riesgos; quienes llaman; mapas |
 | riesgo | Elementos que lo nombran y sus procesos | Quienes llaman; mapas |
 | escala de riesgo | Los riesgos evaluados con ella | Los elementos de esos riesgos; quienes llaman; mapas |
@@ -515,7 +518,7 @@ un control listado solo porque el rol es su dueño no lleva a ninguna parte, y n
 | `objects` | `type`, `id`, `name`, `distance`, `through`: los objetos que llevan a él, cada uno con el campo de este que lo nombra | distancia, luego nombre, luego id, luego tipo |
 | `elements` | proceso, id y nombre del elemento, si es el proceso entero, `distance`, `through`: los objetos que llevan a él, cada uno con sus relaciones | proceso en orden de proyecto, luego orden de archivo |
 | `processes` | id, slug, nombre, `distance`, `calls`: sus actividades de llamada que llaman al sujeto o a un proceso listado, cada una con su destino | distancia, luego orden de proyecto |
-| `maps` | id y nombre del mapa, id y nombre del nodo, el proceso que muestra, `distance` | nombre del mapa, id del mapa, luego el nodo en orden de archivo |
+| `maps` | id y nombre del mapa, id y nombre del nodo, el proceso o el objeto que muestra, `distance` | nombre del mapa, id del mapa, luego el nodo en orden de archivo |
 
 - El sujeto nunca es una fila de su propio informe. Una fila de elemento de todo el proceso no
   sustituye a la fila de su proceso.
@@ -538,7 +541,8 @@ cuyos dos extremos están en el mismo bucle, incluidos un proceso que se llama a
 que es su propia superior: en las llamadas, el proceso que llama, el elemento y el proceso llamado; en
 las unidades, la unidad y su superior. Las vistas dibujan ese paso cortado, con el nombre de aquello a
 lo que vuelve. El orden es el de proyecto y de archivo en las llamadas, y luego el de catálogo en las
-unidades.
+unidades. Los pasos entre sistemas de un mismo bucle van después de las unidades
+([RM-07](MAP_KINDS.md) § 11.3).
 
 ### 6.6 Límites, dichos y nunca silenciosos
 
@@ -585,9 +589,9 @@ Una sola tabla, en CSV y en la hoja `impact` del libro. Las filas son `objects`,
 | `type` | tipo de catálogo | `process` para el proceso entero; si no, `element` | `process` | `map` |
 | `id` | id | id del elemento | id del proceso, o su slug si no tiene | id del mapa |
 | `name` | nombre | nombre del elemento | nombre | nombre del mapa |
-| `process` | vacío | slug | slug | slug del proceso que muestra |
+| `process` | vacío | slug | slug | slug del proceso que muestra; vacío en un objeto |
 | `node` | vacío | vacío | vacío | id del nodo |
-| `through` | `<type>/<id> <field>`, uno por campo, unidos con `; ` | `<type>/<id> <relation>`, uno por relación, unidos con `; ` | `<element> → <slug>` unidos con `; ` | vacío |
+| `through` | `<type>/<id> <field>`, uno por campo, unidos con `; ` | `<type>/<id> <relation>`, uno por relación, unidos con `; ` | `<element> → <slug>` unidos con `; ` | vacío; `<type>/<id>` del objeto que muestra |
 
 Detrás de los mapas, una fila por proceso ilegible: `kind` = `unreadable`, `type` = `process`, `id`,
 `name` y `process` como en una fila de proceso, el motivo en `through`, y `reach`, `distance` y
@@ -601,8 +605,8 @@ El libro añade tres hojas, en este orden detrás de `impact`:
   `processesRead`, `partial` (`TRUE` cuando hay algún proceso ilegible, si no `FALSE`), `unreadable`
   (cuántos), `unresolvedCalls`, `ambiguousCalls`. Los totales cuentan filas, así que `maps` cuenta
   nodos; los recuentos son números.
-- `cycles` tiene las columnas `kind` (`call` o `unit`), `from`, `element` y `to`: slugs y el id del
-  elemento para una llamada, ids de unidad y `element` vacío para una unidad, en el orden de § 6.5.
+- `cycles` tiene las columnas `kind` (`call`, `unit` o `system`), `from`, `element` y `to`: slugs y el id del
+  elemento para una llamada, ids de unidad o de sistema y `element` vacío para una unidad o un sistema, en el orden de § 6.5.
 - `unreadable` tiene las columnas `process` (el slug), `id`, `name` y `reason`; `id` está vacío
   cuando el proceso no tiene.
 
@@ -714,8 +718,8 @@ interface ImpactElement { slug: string; element: string; elementName: string; pr
   through: { type: string; id: string; relations: string[] }[] }
 interface ImpactProcess { id?: string; slug: string; name: string; distance: number;
   calls: { element: string; elementName: string; target: string; ambiguous?: true }[] }
-interface ImpactMap { map: string; mapName: string; node: string; nodeName: string; process: string; distance: number }
-type ImpactCycle = { kind: 'call'; from: string; element: string; to: string } | { kind: 'unit'; from: string; to: string };
+interface ImpactMap { map: string; mapName: string; node: string; nodeName: string; process?: string; object?: { type: string; id: string }; distance: number }
+type ImpactCycle = { kind: 'call'; from: string; element: string; to: string } | { kind: 'unit' | 'system'; from: string; to: string };
 interface ImpactReport { subject: { type: string; id: string; name: string };
   objects: ImpactObject[]; elements: ImpactElement[]; processes: ImpactProcess[]; maps: ImpactMap[]; // § 6.4
   cycles: ImpactCycle[]; processesRead: number; unreadable: UnreadableProcess[]; unresolvedCalls: number; ambiguousCalls: number }
