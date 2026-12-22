@@ -153,6 +153,27 @@ el `.lila`: `--run latest` (por defecto) es la corrida del modelo y escenario ac
 y, sin ella, va sin resultados; `results` sin corrida es un error que lo dice. Los resultados de
 una corrida anterior se exportan contra el modelo con el que corrió.
 
+### `export manual` y `export risk-report` (#988)
+
+Los dos informes de todo el repositorio, solo desde un `.lila`:
+
+```text
+lila export manual <repo.lila> --out f.docx|f.html [--format docx|html] [--process <slug>]… [--persons] [--force] [--locale en|es]
+lila export risk-report <repo.lila> --out f.docx|f.html [--format docx|html] [--persons] [--force] [--locale en|es]
+```
+
+- `manual` escribe un capítulo por proceso (diagrama, descripciones de los elementos, riesgos y
+  controles) y anexos con los objetos del catálogo que usan. `--process`, repetible, elige los
+  capítulos; quedan en el orden del proyecto, y un slug desconocido es un error que lo nombra.
+- `risk-report` escribe el registro de riesgos, la matriz riesgo × control, los controles y lo que
+  no está cubierto. Necesita un repositorio de versión 3.
+- El HTML lleva los diagramas. El Word del manual va **sin ninguno** (no hay rasterizador).
+- Los nombres e ids de personas guardadas en el catálogo se **omiten** salvo con `--persons`; son
+  datos personales. **El texto escrito por usuarios** (nombres, descripciones, notas, atributos,
+  etiquetas del diagrama) se imprime tal cual, diga lo que diga.
+- La ruta escrita va por stdout; lo que quedó fuera o no se pudo leer, por stderr. Valen las reglas
+  de abajo sobre sobrescribir.
+
 **No se sobrescribe nada**: un archivo de salida que ya existe es un error y no se escribe nada,
 salvo con `--force`. El archivo que se exporta (el `.lila` o `.bpmn`) nunca es un destino, con
 `--force` o sin él, por ninguna ruta que llegue a él. Cada archivo se escribe en un temporal a su

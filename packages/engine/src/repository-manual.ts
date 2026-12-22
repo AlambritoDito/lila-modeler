@@ -18,6 +18,7 @@ import { processTree, type ProcessTree } from './project/process-tree.js';
 import { processesOf } from './project/repository.js';
 import { byName, riskAssessment, type RiskBasis } from './project/risk-views.js';
 import type { ProcessDocument as RepositoryProcess, ProjectDocument } from './project/types.js';
+import { personRule } from './project/insights-persons.js';
 import { formatVersionOf } from './project/upgrade.js';
 import { catalogKey, referencesOf, usageOfReadable, type UsageIndex } from './project/usage.js';
 import { version as ENGINE_VERSION } from './version.js';
@@ -331,11 +332,14 @@ function catalogParts(
   }
 
   const withoutPersons = persons !== true;
+  const hidden = personRule(document);
+  /** A field that is no reference but holds a person's id (#988): left out as `lila insights` does. */
+  const free = (value: string): string => (withoutPersons && hidden(undefined, value) ? C.docPersonOmitted() : value);
   const named = (type: KnownCatalogType, id: string): string => catalogName(types, type, id, locale, withoutPersons, true);
   /** The objects the field `field` of `object` names, read as the process document reads them. */
   const refs = (object: CatalogObject, field: string): string =>
     referencesOf(object).flatMap((r) => (r.field === field && r.id !== '' ? [named(r.type as KnownCatalogType, r.id)] : [])).join(', ');
-  const text = (value: unknown): string => (typeof value === 'string' || typeof value === 'number' ? String(value) : '');
+  const text = (value: unknown): string => (typeof value === 'string' || typeof value === 'number' ? free(String(value)) : '');
   const token = (object: CatalogObject, field: string, say: (value: string) => string): string => {
     const value = readableField(object, field);
     return typeof value === 'string' ? say(value) : '';
@@ -437,10 +441,10 @@ function catalogParts(
       ? [name, [C.docId(), 3, (o) => o.id], field(C.manualColumn('positions'), 'positionRefs', 4)]
       : [
           name,
-          [C.manualColumn('description'), 5, (o) => o.description ?? ''],
+          [C.manualColumn('description'), 5, (o) => text(o.description)],
           ...own[type],
           [C.manualColumn('attributes'), 3, (o) =>
-            (o.attributes ?? []).map((a) => `${a.name === '' ? C.manualUnnamedAttribute() : a.name}: ${a.value}`).join('\n')],
+            (o.attributes ?? []).map((a) => `${a.name === '' ? C.manualUnnamedAttribute() : free(a.name)}: ${free(a.value)}`).join('\n')],
           [C.manualColumn('usedIn'), 3, usedIn],
         ];
 

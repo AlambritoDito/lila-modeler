@@ -49,6 +49,28 @@ export function personRule(document: ProjectDocument): Hidden {
   return ruleFor(persons, keys, ids);
 }
 
+/**
+ * @internal For messages that are not part of a file (the reports' `notes`), which quote whatever a
+ * parser found: every person's id and name in them, and any `person-` id nothing else has, replaced.
+ */
+export function personScrubber(document: ProjectDocument, locale: Locale): (text: string) => string {
+  const catalog = document.catalog ?? [];
+  const processes = processesOf(document);
+  const others = new Set([
+    ...catalog.flatMap((o) => (o.type === 'person' ? [] : [o.id])),
+    ...processes.flatMap((p) => [p.slug, p.id ?? p.slug]),
+  ]);
+  const escape = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const known = catalog
+    .flatMap((o) => (o.type === 'person' ? [o.id, o.name] : []))
+    .filter((text) => text.trim() !== '' && !others.has(text))
+    .sort((a, b) => b.length - a.length);
+  // Whole words only, so that a short id does not eat the middle of another word.
+  const pattern = new RegExp(`(?<![\\p{L}\\p{N}_-])(?:${[...known.map(escape), 'person-[\\p{L}\\p{N}_.-]*[\\p{L}\\p{N}_]'].join('|')})(?![\\p{L}\\p{N}_-])`, 'gu');
+  const label = agentToolMessages(locale).insightPersonHidden();
+  return (text) => text.replace(pattern, (found) => (others.has(found) ? found : label));
+}
+
 /** @internal Remembers the rule of `document` for `derived`, which it returns. */
 export function withPersonRule<T extends object>(derived: T, document: ProjectDocument): T {
   RULES.set(derived, personRule(document));

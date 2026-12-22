@@ -67,6 +67,14 @@ JSON Schema as resources, and the guide's flow as the prompt `interview-to-proce
 - **`export_document({ project, process?, run?, scenario?, format, saveTo, overwrite?, locale? })`**
   writes the process document (`format`: `docx` or `html`) with the results of a stored run.
   Returns `{ file, format, project, process, run, notes }`.
+- **`export_manual({ project, processes?, persons?, format, saveTo, overwrite?, locale? })`** writes
+  the manual of the repository in a `.lila` (`format`: `docx` or `html`), of all processes or the
+  slugs in `processes`. Returns `{ file, format, project, notes }`.
+- **`export_risk_report({ project, persons?, format, saveTo, overwrite?, locale? })`** writes the
+  risk and control report of a version 3 repository. Same answer.
+  For both: the Word file has no diagrams here (the HTML has them); names and ids of persons are
+  left out unless `persons: true`; text written by users is printed as written. Like `lila export
+  manual|risk-report` (`docs/CLI.md`).
 - **`export_results({ project, process?, run?, scenario?, format, saveTo, overwrite?, locale? })`**
   writes the results of a stored run (`format`: `xlsx`, or `csv` into the directory `saveTo`).
   Returns `{ files, format, project, process, run, percentiles }`; `percentiles` is
@@ -574,6 +582,14 @@ dry run answers (abridged):
 
 ```json
 { "name": "export_document", "arguments": { "project": "project.lila", "format": "html", "saveTo": "out/pedido.html" } }
+```
+
+```json
+{ "name": "export_manual", "arguments": { "project": "hotel.lila", "format": "html", "saveTo": "out/manual.html" } }
+```
+
+```json
+{ "name": "export_risk_report", "arguments": { "project": "hotel.lila", "format": "docx", "saveTo": "out/risks.docx", "locale": "es" } }
 ```
 
 ```json
@@ -1105,6 +1121,8 @@ answer with a summary unless `detail: "full"`).
 | `patch_scenario` without `project` | none | Patching a loose `.json` scenario is MCP only; from the CLI, edit the file. |
 | `export_diagram` | `lila export diagram` | |
 | `export_document` | `lila export doc` | |
+| `export_manual` | `lila export manual` | |
+| `export_risk_report` | `lila export risk-report` | |
 | `export_results` | `lila export results` | Same `Percentiles` sheet and `percentiles.csv`; the CLI prints the `percentiles.note` on stderr. |
 | `create_process` | `lila process create` | |
 | `get_process_outline` | `lila process show` | |

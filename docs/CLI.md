@@ -148,6 +148,27 @@ picks one by id — an error lists the ids; `--run <id>` and `--scenario` togeth
 goes without results; `results` without a run is an error saying so. An older run's results are
 exported against the model it ran on.
 
+### `export manual` and `export risk-report` (#988)
+
+The two reports of the whole repository, from a `.lila` only:
+
+```text
+lila export manual <repo.lila> --out f.docx|f.html [--format docx|html] [--process <slug>]… [--persons] [--force] [--locale en|es]
+lila export risk-report <repo.lila> --out f.docx|f.html [--format docx|html] [--persons] [--force] [--locale en|es]
+```
+
+- `manual` writes a chapter per process (diagram, element descriptions, risks and controls) and
+  annexes of the catalog objects they use. `--process`, repeatable, chooses the chapters; they stay
+  in the project's order, and an unknown slug is an error naming it.
+- `risk-report` writes the risk register, the risk × control matrix, the controls and what is not
+  covered. It needs a version 3 repository.
+- The HTML has the diagrams. The Word file of the manual has **none** (no rasteriser).
+- Names and ids of persons kept in the catalog are **left out** unless `--persons`; they are
+  personal data. **Text written by users** (names, descriptions, notes, attributes, diagram labels)
+  is printed as written, whatever it says.
+- The path written goes to stdout; what was left out or could not be read goes to stderr. The rules
+  below about overwriting apply.
+
 **Nothing is overwritten**: an existing output file is an error and nothing is written, unless
 `--force`. The file being exported (the `.lila` or `.bpmn`) is never a destination, `--force` or
 not, by any path that reaches it. Every file is written to a temporary file next to it and then

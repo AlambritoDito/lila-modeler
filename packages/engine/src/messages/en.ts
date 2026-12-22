@@ -117,6 +117,10 @@ const EN_USAGE = `Usage: lila validate <file.bpmn|project.lila> [--process slug]
                        [--process slug] [--run id|latest] [--scenario name] [--force]
        lila export results <project.lila> --out book.xlsx|directory [--format xlsx|csv]
                            [--process slug] [--run id|latest] [--scenario name] [--force]
+       lila export manual <project.lila> --out file.docx|file.html [--format docx|html]
+                          [--process slug ...] [--persons] [--force] [--locale en|es]
+       lila export risk-report <project.lila> --out file.docx|file.html [--format docx|html]
+                               [--persons] [--force] [--locale en|es]
        lila process create --outline <outline.json> -p <project.lila> [--name name]
                            [--process slug] [--dry-run] [--json]
        lila process show -p <project.lila> [--process slug] [--json]
@@ -292,6 +296,10 @@ export options:
   --force           Replaces existing files; without it nothing existing is overwritten.
   The Word document has no diagram and no charts of the run: the engine has no rasteriser. The
   HTML document has both, except the cycle time histogram (a stored run keeps no per-case times).
+  manual, risk-report: the reports of the whole repository, from a .lila (risk-report needs format
+  version 3). --process (manual, repeatable) chooses chapters. The Word file has no diagrams here;
+  the HTML has them. Names and ids of persons kept in the catalog are left out unless --persons.
+  Text written by users (names, descriptions, notes, attributes) is printed as written.
 process options:
   --outline file    create: the outline JSON (lanes plus steps; docs/MCP.md).
   -p, --project f   The .lila; create makes it when it does not exist.
@@ -916,8 +924,8 @@ export const en: Catalog = {
       `The per-element wait percentiles are left out: simulating the run's stored inputs again failed: ${reason}`,
     exportTargetExists: (target) => `${target} already exists; nothing was written. Pass --force (\`overwrite\` in MCP) to replace it.`,
     exportNotDirectory: (path) => `cannot write into ${path}: it is a file, not a directory.`,
-    exportUnknownKind: (kind) => `unknown export "${kind}": expected diagram, doc or results.`,
-    exportPaths: () => 'diagram|doc|results and a <model.bpmn|project.lila>',
+    exportUnknownKind: (kind) => `unknown export "${kind}": expected diagram, doc, results, manual or risk-report.`,
+    exportPaths: () => 'diagram|doc|results|manual|risk-report and a <model.bpmn|project.lila>',
     exportInvalidFormat: (value, accepted) =>
       value === '' ? `choose a format with --format: ${accepted}.` : `--format only accepts: ${accepted}; got "${value}".`,
     exportOutRequired: (kind) => `lila export ${kind} needs --out <path>.`,

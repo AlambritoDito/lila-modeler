@@ -73,6 +73,7 @@ import { dispatchProcessTools, dispatchProjectTools, dispatchScenarioTools, isPr
 import { dispatchCatalogTools } from './cli-catalog.js';
 import { dispatchInsightsTools } from './cli-insights.js';
 import { dispatchKpiTools } from './cli-kpi.js';
+import { dispatchReportExport } from './cli-report.js';
 import { dispatchRiskTools } from './cli-risk.js';
 
 export { resolveLocale } from './locale.js';
@@ -948,10 +949,24 @@ function exportFormat<K extends 'doc' | 'results'>(
 }
 
 /**
- * `lila export diagram|doc|results` (#538): the same engine functions as the MCP export tools
+ * `lila export diagram|doc|results` (#538; `manual|risk-report` in `cli-report.ts`): the same engine functions as the MCP export tools
  * (`@lila-modeler/engine/project-fs`), printing the paths written and any note on stderr.
  */
 async function dispatchExport(argv: readonly string[], locale: Locale): Promise<number> {
+  // The two reports have their own flags, so the kind is found before the flags are checked.
+  const text = { type: 'string' } as const;
+  const kindOnly = parseArgs({
+    args: [...argv],
+    options: { process: text, out: text, format: text, run: text, scenario: text, overlay: text, locale: text, help: { type: 'boolean', short: 'h' } },
+    allowPositionals: true,
+    strict: false,
+  });
+  const report = kindOnly.positionals[0];
+  if (report === 'manual' || report === 'risk-report') {
+    if (kindOnly.values['help'] !== true) return dispatchReportExport(report, argv, locale);
+    console.log(messages(locale).cli.usage());
+    return 0;
+  }
   const { values, positionals } = parseArgs({
     args: [...argv],
     options: {

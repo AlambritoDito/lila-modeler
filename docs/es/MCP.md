@@ -111,6 +111,14 @@ mismo pipeline (`loadResolvedScenario`, `validateScenario`, `writeJsonAtomic`).
 - **`export_document({ project, process?, run?, scenario?, format, saveTo, overwrite?, locale? })`** —
   escribe el documento del proceso (`format`: `docx` o `html`) con los resultados de una corrida
   guardada. Devuelve `{ file, format, project, process, run, notes }`.
+- **`export_manual({ project, processes?, persons?, format, saveTo, overwrite?, locale? })`** —
+  escribe el manual del repositorio de un `.lila` (`format`: `docx` o `html`), de todos los procesos
+  o de los slugs de `processes`. Devuelve `{ file, format, project, notes }`.
+- **`export_risk_report({ project, persons?, format, saveTo, overwrite?, locale? })`** — escribe el
+  informe de riesgos y controles de un repositorio de versión 3. Misma respuesta.
+  En ambas: el Word va aquí sin diagramas (el HTML los lleva); los nombres e ids de personas se
+  omiten salvo con `persons: true`; el texto escrito por usuarios se imprime tal cual. Como `lila
+  export manual|risk-report` (`docs/es/CLI.md`).
 - **`export_results({ project, process?, run?, scenario?, format, saveTo, overwrite?, locale? })`** —
   escribe los resultados de una corrida guardada (`format`: `xlsx`, o `csv` en el directorio
   `saveTo`). Devuelve `{ files, format, project, process, run, percentiles }`; `percentiles` es
@@ -595,6 +603,14 @@ proceso, estructurados, con `get_process_outline`, `get_raci_matrix` y `find_usa
 
 ```json
 { "name": "export_document", "arguments": { "project": "proyecto.lila", "format": "html", "saveTo": "out/pedido.html" } }
+```
+
+```json
+{ "name": "export_manual", "arguments": { "project": "hotel.lila", "format": "html", "saveTo": "out/manual.html" } }
+```
+
+```json
+{ "name": "export_risk_report", "arguments": { "project": "hotel.lila", "format": "docx", "saveTo": "out/riesgos.docx", "locale": "es" } }
 ```
 
 ```json
@@ -1123,6 +1139,8 @@ completo en un archivo, como `saveTo` (las tools responden con un resumen salvo 
 | `patch_scenario` sin `project` | ninguno | Parchear un escenario `.json` suelto es solo de MCP; desde la CLI, se edita el archivo. |
 | `export_diagram` | `lila export diagram` | |
 | `export_document` | `lila export doc` | |
+| `export_manual` | `lila export manual` | |
+| `export_risk_report` | `lila export risk-report` | |
 | `export_results` | `lila export results` | La misma hoja `Percentiles` y `percentiles.csv`; la CLI imprime la `percentiles.note` por stderr. |
 | `create_process` | `lila process create` | |
 | `get_process_outline` | `lila process show` | |
