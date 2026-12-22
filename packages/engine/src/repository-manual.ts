@@ -12,7 +12,7 @@ import { readAnnotations, readElementLabels, readTextNotes } from './bpmn/annota
 import { NO_PROCESS, parseBpmn, type ParseResult } from './bpmn/parse.js';
 import { renderSvg } from './bpmn/render-svg.js';
 import { agentToolMessages, messages, type Locale } from './messages/index.js';
-import { build, catalogName, indexCatalog, pictureScale, type CellLink, type DocBlock, type DocumentChartImage, type ProcessDocument } from './process-document.js';
+import { build, catalogName, indexCatalog, pictureScale, WIDE, type CellLink, type DocBlock, type DocumentChartImage, type ProcessDocument } from './process-document.js';
 import { readableField, type CatalogObject, type KnownCatalogType } from './project/catalog.js';
 import { processTree, type ProcessTree } from './project/process-tree.js';
 import { processesOf } from './project/repository.js';
@@ -204,11 +204,63 @@ type Cell = string | readonly CellLink[];
 /** A column: its header, its relative width and the cell of an object. */
 type Column = readonly [header: string, width: number, cell: (object: CatalogObject) => Cell];
 
-/** `cell` in pieces of at most `CELL_LINES` lines of `width` characters. */
-function pieces(cell: Cell, width: number): Cell[] {
+/** A line break, a flag, or a character with what combines with it: a row is not cut inside one. */
+const CLUSTER = /\r?\n|\p{RI}{2}|[^\n](?:\u200D[^\n]|[\p{M}\u{1F3FB}-\u{1F3FF}\u{E0020}-\u{E007F}]){0,30}/gu;
+
+/** The width of `text` in Latin letters: a wide character counts two. */
+const units = (text: string): number =>
+  (text.match(CLUSTER) ?? []).reduce((sum, cluster) => sum + (WIDE.test(cluster) ? 2 : 1), 0);
+
+/** `text` in printed lines of at most `width` units, cut after a space where there is one. */
+function wrap(text: string, width: number): string[] {
+  const lines: string[] = [];
+  let line = '';
+  let used = 0;
+  // The length of `line` up to its last space, and the units up to there.
+  let cut = 0;
+  let cutUsed = 0;
+  for (const cluster of text.match(CLUSTER) ?? []) {
+    const end = cluster.endsWith('\n');
+    const size = end ? 0 : WIDE.test(cluster) ? 2 : 1;
+    const space = !end && /^\s/.test(cluster);
+    if (used + size > width && !space && line !== '') {
+      lines.push(cut > 0 ? line.slice(0, cut) : line);
+      line = cut > 0 ? line.slice(cut) : '';
+      used = cut > 0 ? used - cutUsed : 0;
+      cut = 0;
+      // What was carried over may still leave no room.
+      if (used + size > width && line !== '') {
+        lines.push(line);
+        line = '';
+        used = 0;
+      }
+    }
+    line += cluster;
+    used += size;
+    // A space past the width closes its line, as a line break does.
+    if (end || used > width) {
+      lines.push(line);
+      line = '';
+      used = 0;
+      cut = 0;
+    } else if (space) {
+      cut = line.length;
+      cutUsed = used;
+    }
+  }
+  if (line !== '') lines.push(line);
+  return lines;
+}
+
+/**
+ * `cell` in pieces of at most `CELL_LINES` lines of `width` characters. `room` is what the column
+ * really takes, the limit where there are wide characters.
+ */
+function pieces(cell: Cell, width: number, room: number): Cell[] {
+  const wide = typeof cell === 'string' ? WIDE.test(cell) : cell.some((link) => WIDE.test(link.text));
+  if (wide) width = Math.min(width, room);
   if (typeof cell === 'string') {
-    // The rest of a line, or what fits of it up to a space, or a hard cut: between code points (`u`).
-    const lines = cell.match(new RegExp(`[^\\n]{0,${width}}(?:\\n|$)|[^\\n]{0,${width}}[^\\S\\n]|[^\\n]{1,${width}}`, 'gu'))!;
+    const lines = wrap(cell, width);
     if (lines.length <= CELL_LINES) return [cell];
     const out: string[] = [];
     for (let at = 0; at < lines.length; at += CELL_LINES) out.push(lines.slice(at, at + CELL_LINES).join('').trimEnd());
@@ -217,10 +269,10 @@ function pieces(cell: Cell, width: number): Cell[] {
   const out: CellLink[][] = [[]];
   let used = 0;
   for (const link of cell) {
-    used += link.text.length + 2;
+    used += units(link.text) + 2;
     if (used > CELL_LINES * width && out.at(-1)!.length > 0) {
       out.push([]);
-      used = link.text.length;
+      used = units(link.text);
     }
     out.at(-1)!.push(link);
   }
@@ -239,11 +291,13 @@ function annexTable(
   const total = kept.reduce((sum, at) => sum + columns[at]![1], 0);
   // About what a line of 8 pt holds in each column.
   const chars = kept.map((at) => Math.max(8, Math.floor((columns[at]![1] / total) * (landscape ? 170 : 110))));
+  // A letter of 8 pt is about 80 twips; the cell margins take 216.
+  const room = kept.map((at) => Math.max(2, Math.floor(((columns[at]![1] / total) * (landscape ? 13958 : 9026) - 216) / 80)));
   const rows: string[][] = [];
   const links: (readonly (readonly CellLink[] | undefined)[])[] = [];
   const rowAnchors: (string | undefined)[] = [];
   objects.forEach((object, at) => {
-    const split = kept.map((column, i) => pieces(cells[at]![column]!, chars[i]!));
+    const split = kept.map((column, i) => pieces(cells[at]![column]!, chars[i]!, room[i]!));
     const height = Math.max(...split.map((parts) => parts.length));
     for (let line = 0; line < height; line++) {
       const row = split.map((parts) => parts[line] ?? '');

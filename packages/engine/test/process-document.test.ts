@@ -282,3 +282,36 @@ describe('process document (#454)', () => {
       .toEqual(['Ventas (Lane_A)', 'Ventas (Lane_A)', 'Riesgo', 'Ventas (Lane_B)', 'Ventas (Lane_B)']);
   });
 });
+
+describe('a very long word in a scenario or result table (#1083)', () => {
+  /** The column widths of each table of the Word file, and whether Word is told to keep them. */
+  async function grids(name: string): Promise<{ widths: number[]; fixed: boolean }[]> {
+    const input = await pedido(true);
+    const annotations = await readAnnotations(xml);
+    const ir = { ...input.ir, nodes: { ...input.ir.nodes, Task_TomarPedido: { ...input.ir.nodes['Task_TomarPedido']!, name } } };
+    const { scenario, result } = input;
+    const word = strFromU8(parts(toDocx(buildProcessDocument({ ir, annotations, title: 'Pedido', date: '2026-09-26', scenario, result })))['word/document.xml']!);
+    return [...word.matchAll(/<w:tbl>.*?<\/w:tbl>/g)].map(([table]) => ({
+      widths: [...table.matchAll(/<w:gridCol w:w="(\d+)"\/>/g)].map(([, twips]) => Number(twips)),
+      fixed: table.includes('<w:tblLayout w:type="fixed"/>'),
+    }));
+  }
+
+  test.each([['a Latin', 'x'.repeat(1000)], ['a full-width', '漢'.repeat(60)]])('%s word widens its column; the others keep a share', async (_, name) => {
+    const tables = await grids(name);
+    const widened = tables.filter((table) => table.fixed);
+    expect(widened.length).toBeGreaterThan(1);
+    for (const { widths } of widened) {
+      expect(Math.max(...widths)).toBeGreaterThan(9026 / widths.length * 1.5);
+      expect(Math.min(...widths)).toBeGreaterThanOrEqual(Math.min(500, Math.floor(9026 / widths.length)));
+      expect(widths.reduce((sum, twips) => sum + twips, 0)).toBeLessThanOrEqual(9026);
+    }
+  });
+
+  test('without one, equal columns as before', async () => {
+    for (const { widths, fixed } of await grids('word '.repeat(300))) {
+      expect(fixed).toBe(false);
+      expect(new Set(widths).size).toBe(1);
+    }
+  });
+});
