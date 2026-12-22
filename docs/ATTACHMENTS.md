@@ -445,7 +445,7 @@ The main process holds the bytes; the renderer never does, except a raster image
 | After a restart, or a restored `recovery.lila` | In the source container, found again through `recovery-source.json` (§ 11) | Exists today (#817) |
 | Attachment added, not saved | Copied into `userData/attachments/<sha256 of project id>/<entry name>` when added, by the main process, from the path the native dialog returned; the **staging index** `index.json` there records it (below) | **New** (#938): staging folder and channel |
 | Saved | Written into the container; the staged copy and its index records stay until the repository is closed | **New** (#948) |
-| Removed by a save | Copied to the staging folder before it leaves the container, unless a copy of that name is staged already, and recorded in the staging index under each document id that referred to it at the baseline (for the undo of § 4.3) | **New** (#948) |
+| Removed by a save | Copied to the staging folder before it leaves the container, unless a copy whose bytes match that name is staged already, and recorded in the staging index under each document id that referred to it at the baseline (for the undo of § 4.3) | **New** (#948) |
 | Opened or exported | Verified, then written to a temporary file (open) or to the chosen path (export) by the main process, and marked as downloaded (§ 16) | **New** channels (#939) |
 | Repository closed, or app quit with nothing to recover | The staging folder of that repository is deleted | **New** (#938) |
 | Launch | Every staging folder is deleted except the one `recovery-source.json` names (§ 11) | **New** (#938, #948) |
@@ -498,11 +498,12 @@ a document id and `sha256`. The main process then, itself:
    3. else the operation is refused with reason `missing`.
 
    It takes `name` from the place that answered, never from the renderer. The bytes are those of
-   that entry name in the staging folder or the session byte store when they hold that entry, else in
-   the container; when the place that answered names the entry but none of them holds its bytes, the
-   operation is refused with reason `missing`. They are verified anyway (§ 8). A document whose
-   attachment was replaced in the session by the same bytes under another name keeps the container's
-   `name` for these channels until it is saved.
+   that entry name in the staging folder or the session byte store when they hold it with bytes that
+   match the name, else in the container; when the container does not have it, the staged ones are
+   used as they are, and refused by § 8. When the place that answered names the entry but none of
+   them holds its bytes, the operation is refused with reason `missing`. They are verified anyway
+   (§ 8). A document whose attachment was replaced in the session by the same bytes under another name
+   keeps the container's `name` for these channels until it is saved.
 
    Because the lookup asks for a field that names an entry of § 2.2 with that hash, a document in
    state `invalid` is answered with `missing` by these channels, not with `invalid`: the form knows
@@ -672,7 +673,7 @@ The desktop mechanics are in § 16.
 | IndexedDB write fails in the browser, at a save | The save stands; the recovery warning of § 5.3 is shown |
 | The browser tab is reloaded after adding and before Save | The last saved document comes back, without the added file (§ 5.3) |
 | The app crashes after staging and before the field is set | A staged file nobody references: removed at the next launch (§ 5.2); in the browser it was only in memory |
-| The staged copy is gone when a save needs it | The save is refused, `unreadable`, naming the file; nothing written, the document stays open (§ 14.2) |
+| The staged copy is gone when a save needs it | The save is refused, `unreadable`, giving its `name` and the documents that use it; nothing written, the document stays open (§ 14.2) |
 | The app crashes after the field is set and before Save | § 11 |
 
 ## 7. Changes that must not lose the field
@@ -903,9 +904,11 @@ for a given input **must** stay byte for byte what it is (§ 13):
   link and a symlink included — or that is inside the open folder project. It writes a temporary
   file next to the destination and renames it, so a failure leaves what was there, and it never
   writes through a symlink.
-- **In the browser that copy is a download**, never a file picked with `showSaveFilePicker`: Chromium
-  empties an existing file as soon as it is picked, before the app receives its handle (read in its
-  source, not tried), so a refusal would come too late.
+- **In the browser that copy is a download**, never a file picked with `showSaveFilePicker`: the
+  File System Access specification empties an existing file as soon as it is picked, before the app
+  receives its handle (read, not tried), so a refusal would come too late. A browser set to ask
+  where to save each download can still be pointed at the open file: the app cannot see it, and the
+  browser's own "replace?" question is the only warning.
 - A copy without attachments that is later saved keeps its fields. Attaching the same file again
   restores the same entry, because the name is derived from the content.
 - For agents: `lila project copy <in.lila> --out <out.lila> --without-attachments` (§ 15).
@@ -1377,7 +1380,8 @@ export function verifyAttachment(ref: AttachmentRef, bytes: Uint8Array): Promise
 /**
  * For a caller that holds a LilaPreserved (an archive writer, the browser): `preserved` with the
  * entries of `remove` taken out and those of `staged` that `document` refers to put in, over an
- * entry of the same name.
+ * entry of the same name. It compares nothing: the caller leaves out of `staged` an entry whose bytes
+ * do not match its name when `preserved` has that name (`staged`, below).
  */
 export function withAttachments(
   document: ProjectDocument, preserved: LilaPreserved,
@@ -1406,7 +1410,7 @@ export function lilaAttachmentList(request: LilaCatalogTarget & { verify?: boole
 export function copyLilaProject(request: { file: string; out: string; withoutAttachments?: boolean; overwrite?: boolean }):
   Promise<{ file: string; attachmentsNotIncluded: readonly string[]; attachmentsDamaged: readonly string[] }>;
 
-// projectIO.ts — a copy into a folder (§ 9.1, #933)
+// projectIO.ts — a copy into a folder (§ 9.1, #981)
 export const TEMP_SUFFIX_BYTES = 50;                         // `.prev-<pid of up to 7 digits>-<uuid>`
 export const MAX_SEGMENT_BYTES = 205;                        // 255 − TEMP_SUFFIX_BYTES, of the last segment
 
@@ -1439,9 +1443,10 @@ How both writers behave with them:
   are compared this way. An entry replaced so is in `attachmentsWritten`, not in
   `attachmentsDamaged`. A `CheckedEntry` is streamed from the file that was checked, never from
   whatever its path names later. This is also how an undo after a removal brings an entry back.
-- **A staged file the save needs and cannot read** — it is gone from the staging folder — refuses the
-  save: `LILA-ATTACHMENT`, `unreadable`, naming the file. Nothing is written and the document stays
-  open; adding the file again, or removing the attachment, lets the save go on.
+- **A staged file the save needs and cannot read** — it is gone from the staging folder — refuses
+  the save: `LILA-ATTACHMENT`, `unreadable`. The message gives its `name` and the documents that use
+  it, not the entry name, which is a hash. Nothing is written and the document stays open; adding
+  the file again, or removing the attachment, lets the save go on.
 - **`baseline`.** An in-place save removes what `settleAttachments` allows. Without a `baseline`, or
   with `null`, it removes nothing: a caller that does not know this option behaves as today.
 - **`prune`.** An in-place save also removes the entries `pruneAttachments` names, under the same
@@ -1723,7 +1728,7 @@ archives. What is left:
 | --- | --- | --- |
 | The field is understood: states, `problems`, limits, safe names (§ 2) | `project/attachments.ts` (#932) | M |
 | An archive cannot allocate past 2 GiB, whatever its size (§ 10.1) | The total and the overlap check in the readers, the total in `encodeLila`, `reason: 'inflated'` and its texts (#933, #940) | S–M |
-| A copy into a folder refuses names no folder can hold (§ 9.1) | The check in the copy plan, with `MAX_SEGMENT_BYTES` (#933) | S |
+| A copy into a folder refuses names no folder can hold (§ 9.1) | The check in the copy plan, with `MAX_SEGMENT_BYTES` (#981) | S |
 | Both writers take staged entries, verify on a copy, and say what they did (§ 14.2) | `staged`, `baseline`, `prune`, `WriteReport` (#935) | M |
 | The renderer knows which attachment entries are present (§ 5.2) | `attachments` in the answer of `lila:readProject`/`lila:openRecent` (#938) | S |
 | A save in place removes only what § 4.3 allows | `settleAttachments` (#934), the reading of unloaded catalog files, the fresh listing inside the folder commit (#935); on the desktop, a baseline document per source (#948) | M |
@@ -1768,7 +1773,8 @@ publication on and that RM-02 depends on. They are **done**. Slices 5–14 are o
 | 3 | Desktop: the source container of each project, `recovery-source.json` and its restore | M | **Done:** #817 | Desktop |
 | 4 | Browser: the IndexedDB store, Save after a reload, the question when entries are missing | M–L | **Done:** #818, #819 | `apps/web/src/store/`, `project.ts` |
 | 5 | The attachment model: grammar, validation V1–V8, `attachmentIndex`, `limitsOf` and the 1 GiB ceiling, `safeExportName`, `attachments: 'skip'` | M | #932 | Engine only |
-| – | Security of the container: the inflate bound, overlapping and repeated records, names a folder cannot hold | M | #933 | Engine only. Shares `lila.ts` with #932 |
+| – | Security of the container: the inflate bound, overlapping and repeated records | M | #933 | Engine only. Shares `lila.ts` with #932 |
+| – | Names a folder cannot hold, refused before a copy | S | #981 | Engine only. Before #935, which shares `projectIO.ts` |
 | 6 | Operations: `attachFile`, `detachFile`, `settleAttachments`, `pruneAttachments`, the refusal of `attachment` (#934); both writers with `staged`, `baseline`, `prune` and the report (#935) | M + L | #934, #935 | Engine only. After 5 |
 | 7 | CLI and MCP: `catalog attach|detach|extract|attachments`, the summaries, the MCP schemas (#936); `project copy`, `project limits` (#937); `docs/CLI.md`, `docs/MCP.md` | M + S | #936, #937 | Engine and `packages/mcp`. After 6 |
 | 8 | Desktop: the staging folder, presence and the watcher (#938); saving, the report, undo and recovery (#948); open, export, read and the downloaded-file mark (#939) | L | #938, #948, #939 | **Needs desktop.** After 6, in that order. Hot: `strings.*`; #948 also `App.tsx` |

@@ -472,7 +472,7 @@ previsualiza.
 | Tras reiniciar, o al restaurar `recovery.lila` | En el contenedor de origen, que se vuelve a encontrar con `recovery-source.json` (§ 11) | Existe hoy (#817) |
 | Adjunto añadido, sin guardar | Copiado a `userData/attachments/<sha256 del id de proyecto>/<nombre de entrada>` al añadirlo, por el proceso principal, desde la ruta que devolvió el diálogo nativo; el **índice de preparación** `index.json` de allí lo registra (abajo) | **Nuevo** (#938): carpeta de preparación y canal |
 | Guardado | Escrito en el contenedor; la copia preparada y sus registros del índice siguen hasta que se cierra el repositorio | **Nuevo** (#948) |
-| Quitado por un guardado | Copiado a la carpeta de preparación antes de salir del contenedor, salvo que ya haya una copia preparada con ese nombre, y registrado en el índice de preparación con cada id de documento que se refería a él en la base (para el deshacer del § 4.3) | **Nuevo** (#948) |
+| Quitado por un guardado | Copiado a la carpeta de preparación antes de salir del contenedor, salvo que ya haya preparada una copia cuyos bytes corresponden a ese nombre, y registrado en el índice de preparación con cada id de documento que se refería a él en la base (para el deshacer del § 4.3) | **Nuevo** (#948) |
 | Abierto o exportado | Verificado y luego escrito en un archivo temporal (abrir) o en la ruta elegida (exportar) por el proceso principal, y marcado como descargado (§ 16) | Canales **nuevos** (#939) |
 | Repositorio cerrado, o app cerrada sin nada que recuperar | Se borra la carpeta de preparación de ese repositorio | **Nuevo** (#938) |
 | Arranque | Se borran todas las carpetas de preparación salvo la que nombra `recovery-source.json` (§ 11) | **Nuevo** (#938, #948) |
@@ -528,11 +528,13 @@ y un id de documento y un `sha256`. El proceso principal, por sí mismo:
    3. si no, la operación se rechaza con el motivo `missing`.
 
    Toma `name` del sitio que respondió, nunca del renderer. Los bytes son los de ese nombre de
-   entrada en la carpeta de preparación o el almacén de bytes de la sesión cuando tienen esa
-   entrada, y si no en el contenedor; cuando el sitio que respondió nombra la entrada pero ninguno
-   de ellos tiene sus bytes, la operación se rechaza con el motivo `missing`. Se verifican de todos
-   modos (§ 8). Un documento cuyo adjunto se sustituyó en la sesión por los mismos bytes con otro
-   nombre conserva el `name` del contenedor para estos canales hasta que se guarda.
+   entrada en la carpeta de preparación o el almacén de bytes de la sesión cuando la tienen con
+   bytes que corresponden al nombre, y si no en el contenedor; cuando el contenedor no la tiene, se
+   usan los preparados tal como están, y los rechaza el § 8. Cuando el sitio que respondió nombra la
+   entrada pero ninguno de ellos tiene sus bytes, la operación se rechaza con el motivo `missing`.
+   Se verifican de todos modos (§ 8). Un documento cuyo adjunto se sustituyó en la sesión por los
+   mismos bytes con otro nombre conserva el `name` del contenedor para estos canales hasta que se
+   guarda.
 
    Como la búsqueda pide un campo que nombre una entrada del § 2.2 con ese hash, estos canales
    responden `missing`, no `invalid`, a un documento en estado `invalid`: la ficha conoce el estado
@@ -714,7 +716,7 @@ La mecánica del escritorio está en el § 16.
 | Falla la escritura en IndexedDB en el navegador, en un guardado | El guardado vale; se muestra el aviso de recuperación del § 5.3 |
 | Se recarga la pestaña del navegador después de añadir y antes de Guardar | Vuelve el último documento guardado, sin el archivo añadido (§ 5.3) |
 | La app se cae después de preparar y antes de poner el campo | Un archivo preparado al que nadie se refiere: se quita en el siguiente arranque (§ 5.2); en el navegador solo estaba en memoria |
-| La copia preparada ya no está cuando un guardado la necesita | El guardado se rechaza, `unreadable`, con el nombre del archivo; no se escribe nada y el documento sigue abierto (§ 14.2) |
+| La copia preparada ya no está cuando un guardado la necesita | El guardado se rechaza, `unreadable`, con su `name` y los documentos que lo usan; no se escribe nada y el documento sigue abierto (§ 14.2) |
 | La app se cae después de poner el campo y antes de Guardar | § 11 |
 
 ## 7. Cambios que no deben perder el campo
@@ -961,8 +963,10 @@ entrada dada **debe** seguir siendo byte a byte la que es (§ 13):
   abierto. Escribe un archivo temporal junto al destino y lo renombra, así que un fallo deja lo que
   había, y nunca escribe a través de un enlace simbólico.
 - **En el navegador esa copia es una descarga**, nunca un archivo elegido con `showSaveFilePicker`:
-  Chromium vacía un archivo existente en cuanto se elige, antes de que la app reciba su manejador
-  (leído en su código fuente, sin probar), así que un rechazo llegaría tarde.
+  la especificación File System Access vacía un archivo existente en cuanto se elige, antes de que
+  la app reciba su manejador (leído, sin probar), así que un rechazo llegaría tarde. A un navegador
+  que pregunta dónde guardar cada descarga todavía se le puede señalar el archivo abierto: la app no
+  lo ve, y la pregunta del propio navegador sobre si reemplazarlo es el único aviso.
 - Una copia sin adjuntos que luego se guarda conserva sus campos. Adjuntar de nuevo el mismo
   archivo restaura la misma entrada, porque el nombre se deriva del contenido.
 - Para agentes: `lila project copy <in.lila> --out <out.lila> --without-attachments` (§ 15).
@@ -1461,7 +1465,8 @@ export function verifyAttachment(ref: AttachmentRef, bytes: Uint8Array): Promise
 /**
  * For a caller that holds a LilaPreserved (an archive writer, the browser): `preserved` with the
  * entries of `remove` taken out and those of `staged` that `document` refers to put in, over an
- * entry of the same name.
+ * entry of the same name. It compares nothing: the caller leaves out of `staged` an entry whose bytes
+ * do not match its name when `preserved` has that name (`staged`, below).
  */
 export function withAttachments(
   document: ProjectDocument, preserved: LilaPreserved,
@@ -1490,7 +1495,7 @@ export function lilaAttachmentList(request: LilaCatalogTarget & { verify?: boole
 export function copyLilaProject(request: { file: string; out: string; withoutAttachments?: boolean; overwrite?: boolean }):
   Promise<{ file: string; attachmentsNotIncluded: readonly string[]; attachmentsDamaged: readonly string[] }>;
 
-// projectIO.ts — a copy into a folder (§ 9.1, #933)
+// projectIO.ts — a copy into a folder (§ 9.1, #981)
 export const TEMP_SUFFIX_BYTES = 50;                         // `.prev-<pid of up to 7 digits>-<uuid>`
 export const MAX_SEGMENT_BYTES = 205;                        // 255 − TEMP_SUFFIX_BYTES, of the last segment
 
@@ -1525,9 +1530,10 @@ Cómo se comportan los dos escritores con ellas:
   archivo que se comprobó, nunca desde lo que su ruta nombre después. Así vuelve también una entrada
   cuando se deshace una retirada.
 - **Un archivo preparado que el guardado necesita y no puede leer** — ya no está en la carpeta de
-  preparación — hace que se rechace el guardado: `LILA-ATTACHMENT`, `unreadable`, con el nombre del
-  archivo. No se escribe nada y el documento sigue abierto; añadir otra vez el archivo, o quitar el
-  adjunto, permite guardar.
+  preparación — hace que se rechace el guardado: `LILA-ATTACHMENT`, `unreadable`. El mensaje da su
+  `name` y los documentos que lo usan, no el nombre de la entrada, que es un hash. No se escribe
+  nada y el documento sigue abierto; añadir otra vez el archivo, o quitar el adjunto, permite
+  guardar.
 - **`baseline`.** Un guardado en el sitio quita lo que permite `settleAttachments`. Sin `baseline`,
   o con `null`, no quita nada: quien llama sin conocer esta opción se comporta como hoy.
 - **`prune`.** Un guardado en el sitio quita además las entradas que nombra `pruneAttachments`, bajo
@@ -1837,7 +1843,7 @@ guardado con pérdida). El lector de #845 rechaza los archivos dañados. Lo que 
 | --- | --- | --- |
 | El campo se entiende: estados, `problems`, límites, nombres seguros (§ 2) | `project/attachments.ts` (#932) | M |
 | Un archivo no puede reservar más de 2 GiB, mida lo que mida (§ 10.1) | El total y la comprobación de solapes en los lectores, el total en `encodeLila`, `reason: 'inflated'` y sus textos (#933, #940) | S–M |
-| Una copia a una carpeta rechaza nombres que ninguna carpeta puede tener (§ 9.1) | La comprobación en el plan de copia, con `MAX_SEGMENT_BYTES` (#933) | S |
+| Una copia a una carpeta rechaza nombres que ninguna carpeta puede tener (§ 9.1) | La comprobación en el plan de copia, con `MAX_SEGMENT_BYTES` (#981) | S |
 | Los dos escritores reciben entradas preparadas, verifican en una copia y dicen qué hicieron (§ 14.2) | `staged`, `baseline`, `prune`, `WriteReport` (#935) | M |
 | El renderer sabe qué entradas de adjunto están presentes (§ 5.2) | `attachments` en la respuesta de `lila:readProject`/`lila:openRecent` (#938) | S |
 | Un guardado en el sitio quita solo lo que permite el § 4.3 | `settleAttachments` (#934), la lectura de los archivos de catálogo no cargados, el listado nuevo dentro del commit de carpeta (#935); en el escritorio, un documento base por origen (#948) | M |
@@ -1883,7 +1889,8 @@ guardado** — al que la decisión 5 condiciona una publicación y del que depen
 | 3 | Escritorio: el contenedor de origen de cada proyecto, `recovery-source.json` y su restauración | M | **Hecha:** #817 | Escritorio |
 | 4 | Navegador: el almacén en IndexedDB, Guardar tras una recarga, la pregunta cuando faltan entradas | M–L | **Hecha:** #818, #819 | `apps/web/src/store/`, `project.ts` |
 | 5 | El modelo de adjuntos: gramática, validación V1–V8, `attachmentIndex`, `limitsOf` y el techo de 1 GiB, `safeExportName`, `attachments: 'skip'` | M | #932 | Solo motor |
-| – | Seguridad del contenedor: la cota de inflado, registros que se solapan o se repiten, nombres que una carpeta no puede tener | M | #933 | Solo motor. Comparte `lila.ts` con #932 |
+| – | Seguridad del contenedor: la cota de inflado, registros que se solapan o se repiten | M | #933 | Solo motor. Comparte `lila.ts` con #932 |
+| – | Nombres que una carpeta no puede tener, rechazados antes de copiar | S | #981 | Solo motor. Antes de #935, que comparte `projectIO.ts` |
 | 6 | Operaciones: `attachFile`, `detachFile`, `settleAttachments`, `pruneAttachments`, el rechazo de `attachment` (#934); los dos escritores con `staged`, `baseline`, `prune` y el informe (#935) | M + L | #934, #935 | Solo motor. Tras la 5 |
 | 7 | CLI y MCP: `catalog attach|detach|extract|attachments`, los resúmenes, los esquemas de MCP (#936); `project copy`, `project limits` (#937); `docs/CLI.md`, `docs/MCP.md` | M + S | #936, #937 | Motor y `packages/mcp`. Tras la 6 |
 | 8 | Escritorio: la carpeta de preparación, la presencia y el vigilante (#938); el guardado, el informe, deshacer y la recuperación (#948); abrir, exportar, leer y la marca de archivo descargado (#939) | L | #938, #948, #939 | **Necesita escritorio.** Tras la 6, en ese orden. Caliente: `strings.*`; #948 también `App.tsx` |
