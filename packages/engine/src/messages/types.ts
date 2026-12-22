@@ -553,6 +553,7 @@ export interface CliMessages {
   exportFileNeeded: (path: string) => string;
   exportRunAndScenario: () => string;
   /* --- the run overlay of `lila export diagram` / `export_diagram` (#669) -- */
+  exportProcessNeedsProject: () => string;
   exportOverlayNeedsLila: (file: string) => string;
   exportOverlayNoRun: (overlay: string, detail: string) => string;
   exportRunNeedsOverlay: () => string;
