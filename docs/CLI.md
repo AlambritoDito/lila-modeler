@@ -428,7 +428,9 @@ Tidying up a `.lila` — the MCP tools `rename_process`, `delete_process`, `rena
   `--remove-references`; with `--remove-references` the process is deleted and those nodes become
   placeholders named after it, in the same write (`detached` in `--json`). It never overrides the
   call-activity refusal. When no map targets the process, the output and every `maps/` entry are
-  as before.
+  as before. The `poolLinks` of catalog roles that name the process (`docs/CATALOG_TYPES.md` § 7)
+  are removed in the same write, each such role one revision up; the output says how many roles
+  (`updatedRoles` in `--json`, absent when none). A refused delete removes no link.
 - `lila scenario rename <project.lila> <scenario> --name <name>` renames a scenario; its file stays,
   its revision and those of the scenarios that extend it go up. A name another scenario of the
   process already answers to exits `1`.
@@ -479,14 +481,20 @@ same rules. Every subcommand takes the `.lila` as its first positional:
   with the file's format version. `--json` prints `list_catalog`'s `{ file, formatVersion, objects }`.
 - `lila catalog show <project.lila> <id>` prints one object whole, with its revision (pass it as
   `--base-revision` to `update`). `--json` prints `get_catalog_object`'s `{ file, object }`.
-- `lila catalog create <project.lila> --type role|unit|system|document --name <name>` creates an
+- `lila catalog create <project.lila> --type role|unit|system|document|position|person --name <name>` creates an
   object with a generated id (`<type>-` and 12 characters) and revision 1. `--description text`,
-  `--attribute name=value` (repeatable, in order), `--unit-ref id` (a role), `--parent-ref id` (a
-  unit), `--owner-ref id` and `--url url` (a system or a document) set its fields.
+  `--attribute name=value` (repeatable, in order), `--unit-ref id` (a role or a position),
+  `--parent-ref id` (a unit), `--owner-ref id` and `--url url` (a system or a document),
+  `--role-ref id` (a position; repeatable, in order), `--head`/`--no-head` (a position),
+  `--position-ref id` (a person; repeatable, in order) and `--pool-link process=pool` (a role;
+  repeatable; the pool is everything after the first `=`) set its fields. A `person` is personal
+  data that travels with every copy of the file.
 - `lila catalog update <project.lila> <id> --base-revision n` renames it (`--name`) or changes the
   fields given, with the options of `create`. An option left out keeps its field; `""` removes an
   optional field (MCP's `null`; in `create`, `""` is stored as given, as MCP stores it);
-  `--attribute` replaces the whole list and `--clear-attributes` removes it. A revision other than the object's exits `1` with `E-REVISION`: read it again.
+  `--attribute` replaces the whole list and `--clear-attributes` removes it. So do `--role-ref`,
+  `--position-ref` and `--pool-link` with their lists, removed by `--clear-role-refs`,
+  `--clear-position-refs` and `--clear-pool-links`; `--no-head` removes `head`. A revision other than the object's exits `1` with `E-REVISION`: read it again.
   `create` and `update` refuse (exit `1`) a reference they add to an id that names no object of
   the expected type; ids already stored are not re-checked.
 - `lila catalog delete <project.lila> <id>` deletes an object nothing uses. One in use exits `1`
@@ -506,7 +514,7 @@ same rules. Every subcommand takes the `.lila` as its first positional:
 `.lila` atomically, under its lock (see [A `.lila` as input](#a-lila-as-input-466)); a rewritten
 model gets a new revision, so its saved runs go stale. `--dry-run` checks everything and writes
 nothing; an update that changes nothing writes nothing. A write prints what it did, the object (not
-for a delete), the other objects whose `unitRef`/`parentRef`/`ownerRef` it changed, and one line
+for a delete), the other objects whose reference fields it changed, and one line
 per model it rewrote; `--json` prints the tool's result,
 `{ file, dryRun, changed, written, object, created, updated, deleted, processes, wouldUpgrade, note? }`.
 `--locale en|es` is the tools' `locale`, the same as the global `--lang`.
@@ -576,8 +584,8 @@ and the element table of the processes — the MCP tools `export_catalog_sheet` 
 
 - `lila catalog export <project.lila> --out <file.xlsx|file.csv>` writes the catalog: a workbook
   with one sheet per type (`role`, `unit`, `system`, `document`), or only `--type t`; a `.csv` is
-  one type, so it needs `--type`. It prints the file and the report: `unknown types` (objects of
-  types this build does not know, not exported), `excluded files` (catalog files that could not be
+  one type, so it needs `--type`. It prints the file and the report: `unknown types: 0`, or, when objects are left out,
+  `types without a sheet` (positions, persons and types this build does not know, not exported), `excluded files` (catalog files that could not be
   read: a count of files), each cell that lost characters a workbook cannot hold (`lossy cell:
   <type>/<id> <column>`) and each row left out for a cell over 32,767 characters. It never writes
   the `.lila`. An existing file is not replaced without `--force`, and the `.lila` never is.

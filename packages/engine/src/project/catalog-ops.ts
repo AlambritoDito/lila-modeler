@@ -21,14 +21,15 @@ import {
   compareCatalogObjects,
   isAdoptableId,
   isCatalogId,
+  gridOf,
   isEditableCatalogObject,
   isKnownCatalogType,
-  isLevels,
   newCatalogId,
   TYPE_FIELDS,
   type CatalogAttribute,
   type CatalogObject,
 } from './catalog.js';
+import { isPoolLink, poolLinkKey } from './pool-links.js';
 import { unitsUnder } from './raci-view.js';
 import { processesOf, withProcesses } from './repository.js';
 import type { ProcessDocument, ProjectDocument } from './types.js';
@@ -93,6 +94,8 @@ function englishOf(problem: CatalogProblem): string {
     case 'in-use':
       return `${problem.type}/${problem.id} is in use (${problem.uses.length}); delete it with replaceWith or removeReferences.`;
     case 'unknown-type':
+      // A known type gets here only from the sheets, which do not cover it yet.
+      if (isKnownCatalogType(problem.type)) return `"${problem.type}" has no catalog sheet yet.`;
       return `"${problem.type}" is not a catalog type of this build (${CATALOG_TYPES.join(', ')}).`;
     case 'read-only':
       // An object of a known type is read-only only for a field it holds (RM-03 § 12).
@@ -116,7 +119,9 @@ function englishOf(problem: CatalogProblem): string {
     case 'parent-cycle':
       return `unit/${problem.parentRef} is unit/${problem.id} or under it: as its parent it would close a parentRef cycle.`;
     case 'no-reference':
-      return `the ${problem.field} reference "${problem.id}" matches no ${problem.type} object in the catalog.`;
+      return problem.type === 'process'
+        ? `the ${problem.field} reference "${problem.id}" matches no process of the repository.`
+        : `the ${problem.field} reference "${problem.id}" matches no ${problem.type} object in the catalog.`;
     case 'duplicate-reference':
       return `${problem.field} lists "${problem.id}" more than once.`;
     case 'scale-in-use':
@@ -172,8 +177,8 @@ export interface CatalogFields {
 }
 
 /** The type fields an agent may set, by type (`attachment` is for #93's attachments, not here). */
-const SETTABLE: Readonly<Record<string, readonly string[]>> = {
-  role: ['unitRef'],
+export const SETTABLE: Readonly<Record<string, readonly string[]>> = {
+  role: ['unitRef', 'poolLinks'],
   unit: ['parentRef'],
   system: ['ownerRef', 'url'],
   document: ['ownerRef', 'url'],
@@ -246,18 +251,56 @@ function applyFields(base: CatalogObject, fields: CatalogFields): CatalogObject 
       fail({ reason: 'invalid', detail: `"${field}" must be the id of an object (^[a-z0-9][a-z0-9-]{0,63}$).` });
     }
     // An absent boolean is `false` and an absent list is empty: neither is stored (RM-03 § 4.1).
-    const empty =
-      field === 'head' || field === 'key' ? value === false : (reference?.many === true || field === 'bands') && Array.isArray(value) && value.length === 0;
+    const list = reference?.many === true || field === 'bands' || field === 'poolLinks';
+    const empty = field === 'head' || field === 'key' ? value === false : list && Array.isArray(value) && value.length === 0;
     // A list is copied, and so is each band: the caller's objects never become the document's.
     const copy = (entry: unknown): unknown => (typeof entry === 'object' && entry !== null ? { ...entry } : entry);
     set(field, empty ? null : Array.isArray(value) ? (value as unknown[]).map(copy) : value);
   }
   const listProblem = listWriteProblem(base, out as CatalogObject);
   if (listProblem !== null) fail(listProblem);
+  writePoolLinks(base, out);
   const object = canonicalCatalogObject(out as CatalogObject);
   const problem = catalogObjectProblem(object) ?? catalogFieldProblems(object)[0] ?? null;
   if (problem !== null) fail({ reason: 'invalid', detail: problem });
   return object;
+}
+
+/**
+ * Checks a `poolLinks` value being written (RM-03 § 7) and leaves it in `out` as `{ process, pool }`
+ * pairs, a stored pair keeping the members this build does not know (§ 4.1): `invalid` for anything but a list of them, `duplicate-reference` for a repeated pair. A
+ * value left as `base` stores it is not looked at, however it is (§ 2.6).
+ */
+function writePoolLinks(base: CatalogObject, out: Record<string, unknown>): void {
+  const value = out['poolLinks'];
+  if (base.type !== 'role' || value === undefined || JSON.stringify(value) === JSON.stringify(base.poolLinks)) return;
+  if (!Array.isArray(value) || !value.every(isPoolLink)) {
+    fail({ reason: 'invalid', detail: '"poolLinks" must be a list of { "process", "pool" } pairs, both text and "pool" not empty.' });
+  }
+  const seen = new Set<string>();
+  for (const link of value) {
+    if (seen.has(poolLinkKey(link))) fail({ reason: 'duplicate-reference', field: 'poolLinks', id: link.pool });
+    seen.add(poolLinkKey(link));
+  }
+  const stored = new Map((Array.isArray(base.poolLinks) ? base.poolLinks.filter(isPoolLink) : []).map((l) => [poolLinkKey(l), l]));
+  out['poolLinks'] = value.map((link) => stored.get(poolLinkKey(link)) ?? { process: link.process, pool: link.pool });
+}
+
+/**
+ * Refuses a pair `after` adds to `poolLinks` whose process is not in `document` (RM-03 § 8.2,
+ * `no-reference`). The pool itself is not looked for: scenarios are edited separately.
+ * @internal shared by create, update and `applyCatalogBatch`.
+ */
+export function assertPoolLinkProcesses(document: ProjectDocument, after: CatalogObject, before?: CatalogObject): void {
+  const links = after.type === 'role' ? after.poolLinks : undefined;
+  if (!Array.isArray(links) || links === before?.poolLinks) return;
+  const old = before?.poolLinks;
+  const stored = new Set(Array.isArray(old) ? old.filter(isPoolLink).map(poolLinkKey) : []);
+  const processes = new Set(processesOf(document).map((p) => p.id));
+  for (const link of links) {
+    if (!isPoolLink(link) || stored.has(poolLinkKey(link)) || processes.has(link.process)) continue;
+    fail({ reason: 'no-reference', field: 'poolLinks', type: 'process', id: link.process });
+  }
 }
 
 /**
@@ -379,9 +422,15 @@ const PAIRS = ['inherent', 'residual'] as const;
  * `catalog`, the catalog as the operation leaves it (`scale-range`). `null` when it can, and for a
  * write that changes no assessment field. A stored `scaleRef` that matches no scale, and a scale
  * without a grid, give no range to check; an added `scaleRef` is checked with the other references.
+ * `grids` keeps the level counts of the scales across calls (`gridOf`).
  * @internal shared by create, update, `assessRisk` and `applyCatalogBatch`.
  */
-export function assessmentProblem(catalog: readonly CatalogObject[], before: CatalogObject | undefined, after: CatalogObject): CatalogProblem | null {
+export function assessmentProblem(
+  catalog: readonly CatalogObject[],
+  before: CatalogObject | undefined,
+  after: CatalogObject,
+  grids: Map<CatalogObject, readonly [number, number] | null> = new Map(),
+): CatalogProblem | null {
   if (after.type !== 'risk' || SCALE_FIELDS.every((field) => after[field] === before?.[field])) return null;
   for (const pair of PAIRS) {
     const [likelihood, impact] = [`${pair}Likelihood`, `${pair}Impact`];
@@ -395,12 +444,15 @@ export function assessmentProblem(catalog: readonly CatalogObject[], before: Cat
     return valued ? { reason: 'invalid', detail: '"scaleRef" is required: an assessment is on a scale.' } : null;
   }
   const scale = catalog.find((o) => o.type === 'risk-scale' && o.id === after.scaleRef);
-  if (scale === undefined || !isLevels(scale.likelihoodLevels) || !isLevels(scale.impactLevels)) return null;
+  if (scale === undefined) return null;
+  let grid = grids.get(scale);
+  if (grid === undefined) grids.set(scale, (grid = gridOf(scale)));
+  if (grid === null) return null;
   for (const pair of PAIRS) {
-    for (const [axis, list] of [['Likelihood', scale.likelihoodLevels], ['Impact', scale.impactLevels]] as const) {
+    for (const [axis, levels] of [['Likelihood', grid[0]], ['Impact', grid[1]]] as const) {
       const field = `${pair}${axis}`;
       const level = after[field];
-      if (typeof level === 'number' && level > list.length) return { reason: 'scale-range', field, id: scale.id, level, levels: list.length };
+      if (typeof level === 'number' && level > levels) return { reason: 'scale-range', field, id: scale.id, level, levels };
     }
   }
   return null;
@@ -542,6 +594,7 @@ export function createCatalogObject(
   const object = newCatalogObject(type, freshId(document, type), fields);
   const catalog = [...(document.catalog ?? []), object];
   assertReferences(catalog, object);
+  assertPoolLinkProcesses(document, object);
   const assessed = assessmentProblem(catalog, undefined, object);
   if (assessed !== null) fail(assessed);
   const after = withCatalog(document, catalog);
@@ -566,6 +619,7 @@ export function updateCatalogObject(
   }
   const catalog = (document.catalog ?? []).map((o) => (o === current ? object : o));
   assertReferences(catalog, object, current);
+  assertPoolLinkProcesses(document, object, current);
   const assessed = assessmentProblem(catalog, current, object);
   if (assessed !== null) fail(assessed);
   // A new parent may not be the unit itself or one under it (#746); a cycle already in the file stays editable.

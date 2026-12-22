@@ -185,7 +185,7 @@ describe('catalog panel (#674)', () => {
       risk: [['Overbooking', P.usos(0)]],
     });
     // A known type with no objects is still there, empty; the search field has the focus.
-    expect([...dialogo().querySelectorAll('.catalogo-lista h3')].map((h) => h.textContent)).toEqual([P.tipos.role, P.tipos.unit, P.tipos.system, P.tipos.document, 'risk', P.sinResolver]);
+    expect([...dialogo().querySelectorAll('.catalogo-lista h3')].map((h) => h.textContent)).toEqual([P.tipos.role, P.tipos.unit, P.tipos.system, P.tipos.document, P.tipos.position, P.tipos.person, 'risk', P.sinResolver]);
     expect(document.activeElement).toBe(campo(dialogo(), P.buscar));
   });
 
@@ -468,20 +468,8 @@ describe('catalog panel (#674)', () => {
     expect(d.querySelectorAll('input, textarea, select')).toHaveLength(0);
     expect([...d.querySelectorAll('button')].filter((b) => !b.classList.contains('catalogo-uso'))).toHaveLength(0);
     // And no type to create it under.
-    expect([...campo<HTMLSelectElement>(dialogo(), P.nuevoTipo).options].map((o) => o.value)).toEqual(['role', 'unit', 'system', 'document']);
+    expect([...campo<HTMLSelectElement>(dialogo(), P.nuevoTipo).options].map((o) => o.value)).toEqual(['role', 'unit', 'system', 'document', 'position', 'person']);
     expect(estado().doc.catalog).toContainEqual(RISK);
-  });
-
-  it('positions and persons are listed read-only under their type token, are not offered in «New» and are not adopted (#781)', async () => {
-    const position: CatalogObject = { type: 'position', id: 'position-day', name: 'Day shift', revision: 1, roleRefs: ['role-rec'] };
-    const person: CatalogObject = { type: 'person', id: 'person-ana', name: 'Ana Rivera', revision: 1, positionRefs: ['position-gone'] };
-    const { dialogo } = montar({ ...V3, catalog: [RECEPTIONIST, person, position] }, []);
-    expect([...dialogo().querySelectorAll('h3')].map((h) => h.textContent)).toEqual(expect.arrayContaining(['position', 'person']));
-    expect([...campo<HTMLSelectElement>(dialogo(), P.nuevoTipo).options]).toHaveLength(4);
-    expect(dialogo().querySelector('.adoptar')).toBeNull();
-    await elegir(dialogo(), 'Day shift');
-    expect(detalle(dialogo()).textContent).toContain(P.soloLectura('position'));
-    expect(detalle(dialogo()).querySelector('input, textarea, .acciones')).toBeNull();
   });
 
   it('a document has an owner picker, a URL that opens externally and attributes; no attachment control and no delete', async () => {

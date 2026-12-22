@@ -82,6 +82,8 @@ export interface AgentToolMessages {
   manageProcessOnMaps: (slug: string, count: number, uses: string) => string;
   manageProcessOnMapsHint: () => string;
   manageDetachedNodes: (dryRun: boolean, count: number) => string;
+  /** Roles whose resource pool links to a deleted process are removed (RM-03 § 7). */
+  manageUpdatedRoles: (dryRun: boolean, count: number) => string;
   manageOneProcessLeft: (name: string, slug: string) => string;
   manageLastScenario: (entry: string, slug: string) => string;
   manageScenarioExtended: (entry: string, children: string) => string;
@@ -160,6 +162,7 @@ export interface AgentToolMessages {
   catalogUseInProcess: (slug: string, element: string, relation: string) => string;
   catalogUseInObject: (object: string, field: string) => string;
   catalogUnknownType: (type: string, accepted: string) => string;
+  catalogNoSheet: (type: string, accepted: string) => string;
   catalogReadOnly: (key: string) => string;
   catalogReadOnlyField: (key: string) => string;
   catalogUnknownField: (type: string, field: string, accepted: string) => string;
@@ -305,6 +308,8 @@ const en: AgentToolMessages = {
   manageProcessOnMapsHint: () => 'From the CLI: --remove-references turns those map nodes into placeholders named after the process, in the same write.',
   manageDetachedNodes: (dryRun, count) =>
     `${count} map ${count === 1 ? 'node' : 'nodes'} ${dryRun ? (count === 1 ? 'would become a placeholder' : 'would become placeholders') : count === 1 ? 'became a placeholder' : 'became placeholders'}.`,
+  manageUpdatedRoles: (dryRun, count) =>
+    `${count} ${count === 1 ? 'role' : 'roles'} ${dryRun ? 'would lose' : 'lost'} ${count === 1 ? 'its' : 'their'} resource pool links to the process.`,
   manageOneProcessLeft: (name, slug) =>
     `"${name}" is now the only process: the project is written as a version 1 archive, where its process takes the project's name and the slug ${slug}.`,
   manageLastScenario: (entry, slug) => `${entry} is the only scenario of process ${slug}, and a process keeps at least one. Nothing was written.`,
@@ -408,6 +413,7 @@ const en: AgentToolMessages = {
   catalogUseInProcess: (slug, element, relation) => `${slug} ${element} ${relation}`,
   catalogUseInObject: (object, field) => `${object} ${field}`,
   catalogUnknownType: (type, accepted) => `"${type}" is not a catalog type this build can create; accepted: ${accepted}.`,
+  catalogNoSheet: (type, accepted) => `"${type}" has no catalog sheet yet; the sheets cover: ${accepted}.`,
   catalogReadOnly: (key) => `${key} is of a type this build does not know: it is read-only.`,
   catalogReadOnlyField: (key) => `${key} has a field this build cannot read (see the project's problems); it is read-only until the file is fixed.`,
   catalogUnknownField: (type, field, accepted) => `a ${type} has no field "${field}"; its fields: ${accepted}.`,
@@ -418,7 +424,8 @@ const en: AgentToolMessages = {
   catalogAlreadyResolved: (key) => `${key} is already in the catalog: the reference resolves.`,
   catalogEmptyRef: () => 'the reference to adopt is empty.',
   catalogParentCycle: (key, parentKey) => `${parentKey} is ${key} or a unit under it: as its parent it would close a parentRef cycle.`,
-  catalogNoReference: (field, id, type) => `the ${field} reference "${id}" matches no ${type} object in the catalog.`,
+  catalogNoReference: (field, id, type) =>
+    type === 'process' ? `the ${field} reference "${id}" matches no process of the repository.` : `the ${field} reference "${id}" matches no ${type} object in the catalog.`,
   catalogDuplicateReference: (field, id) => `${field} lists "${id}" more than once.`,
   catalogScaleInUse: (key, risks) => `${key} cannot have that number of levels: these risks hold a higher value: ${risks}.`,
   catalogScaleRange: (field, level, key, levels) => `"${field}" is ${level}, above the ${levels} levels of ${key}.`,
@@ -448,7 +455,7 @@ const en: AgentToolMessages = {
   tableExtension: (file) => `${file}: give an .xlsx or a .csv file.`,
   catalogCsvType: () => 'a CSV catalog sheet is one table: give its type.',
   catalogExported: (file) => `Catalog: ${file}`,
-  catalogReportCounts: (unknownTypes, excluded) => `unknown types: ${unknownTypes}; excluded files: ${excluded}`,
+  catalogReportCounts: (unknownTypes, excluded) => `${unknownTypes === 0 ? 'unknown types' : 'types without a sheet'}: ${unknownTypes}; excluded files: ${excluded}`,
   tableReportLossy: (key, column) => `lossy cell: ${key} ${column} (characters a workbook cannot hold were dropped)`,
   tableReportTooLong: (key, column, length) => `row left out: ${key} ${column} has ${length} characters, over 32,767`,
   catalogImportNewKey: (type, sheet, row) => `${type} (${sheet} row ${row})`,
@@ -552,6 +559,8 @@ const es: AgentToolMessages = {
   manageProcessOnMapsHint: () => 'Desde la CLI: --remove-references convierte esos nodos de mapa en marcadores con el nombre del proceso, en la misma escritura.',
   manageDetachedNodes: (dryRun, count) =>
     `${count} ${count === 1 ? 'nodo' : 'nodos'} de mapa ${dryRun ? (count === 1 ? 'pasaría a ser un marcador' : 'pasarían a ser marcadores') : count === 1 ? 'pasó a ser un marcador' : 'pasaron a ser marcadores'}.`,
+  manageUpdatedRoles: (dryRun, count) =>
+    `${count} ${count === 1 ? 'rol' : 'roles'} ${dryRun ? (count === 1 ? 'perdería' : 'perderían') : count === 1 ? 'perdió' : 'perdieron'} sus vínculos con pools de recursos del proceso.`,
   manageOneProcessLeft: (name, slug) =>
     `"${name}" queda como único proceso: el proyecto se escribe como un archivo de versión 1, donde su proceso toma el nombre del proyecto y el slug ${slug}.`,
   manageLastScenario: (entry, slug) => `${entry} es el único escenario del proceso ${slug}, y un proceso conserva al menos uno. No se escribió nada.`,
@@ -655,6 +664,7 @@ const es: AgentToolMessages = {
   catalogUseInProcess: (slug, element, relation) => `${slug} ${element} ${relation}`,
   catalogUseInObject: (object, field) => `${object} ${field}`,
   catalogUnknownType: (type, accepted) => `"${type}" no es un tipo de catálogo que esta versión pueda crear; se aceptan: ${accepted}.`,
+  catalogNoSheet: (type, accepted) => `"${type}" todavía no tiene hoja de catálogo; las hojas cubren: ${accepted}.`,
   catalogReadOnly: (key) => `${key} es de un tipo que esta versión no conoce: es de solo lectura.`,
   catalogReadOnlyField: (key) => `${key} tiene un campo que esta versión no puede leer (ver los problemas del proyecto); es de solo lectura hasta que se corrija el archivo.`,
   catalogUnknownField: (type, field, accepted) => `un ${type} no tiene el campo "${field}"; sus campos: ${accepted}.`,
@@ -665,7 +675,8 @@ const es: AgentToolMessages = {
   catalogAlreadyResolved: (key) => `${key} ya está en el catálogo: la referencia se resuelve.`,
   catalogEmptyRef: () => 'la referencia que se quiere adoptar está vacía.',
   catalogParentCycle: (key, parentKey) => `${parentKey} es ${key} o una unidad bajo ella: como unidad padre cerraría un ciclo de parentRef.`,
-  catalogNoReference: (field, id, type) => `la referencia ${field} "${id}" no coincide con ningún objeto ${type} del catálogo.`,
+  catalogNoReference: (field, id, type) =>
+    type === 'process' ? `la referencia ${field} "${id}" no coincide con ningún proceso del repositorio.` : `la referencia ${field} "${id}" no coincide con ningún objeto ${type} del catálogo.`,
   catalogDuplicateReference: (field, id) => `${field} lista "${id}" más de una vez.`,
   catalogScaleInUse: (key, risks) => `${key} no puede tener ese número de niveles: estos riesgos tienen un valor mayor: ${risks}.`,
   catalogScaleRange: (field, level, key, levels) => `"${field}" vale ${level}, más que los ${levels} niveles de ${key}.`,
@@ -695,7 +706,7 @@ const es: AgentToolMessages = {
   tableExtension: (file) => `${file}: indica un archivo .xlsx o .csv.`,
   catalogCsvType: () => 'una hoja de catálogo CSV es una sola tabla: indica su tipo.',
   catalogExported: (file) => `Catálogo: ${file}`,
-  catalogReportCounts: (unknownTypes, excluded) => `tipos desconocidos: ${unknownTypes}; archivos excluidos: ${excluded}`,
+  catalogReportCounts: (unknownTypes, excluded) => `${unknownTypes === 0 ? 'tipos desconocidos' : 'tipos sin hoja'}: ${unknownTypes}; archivos excluidos: ${excluded}`,
   tableReportLossy: (key, column) => `celda con pérdida: ${key} ${column} (se quitaron caracteres que un libro de Excel no admite)`,
   tableReportTooLong: (key, column, length) => `fila omitida: ${key} ${column} tiene ${length} caracteres, más de 32.767`,
   catalogImportNewKey: (type, sheet, row) => `${type} (${sheet} fila ${row})`,

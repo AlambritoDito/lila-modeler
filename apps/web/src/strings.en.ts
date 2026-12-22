@@ -2285,7 +2285,7 @@ export const en = {
   /** #93: the catalog pickers of the properties panel, the version 3 confirmation and «Undo last catalog change». */
   catalogo: {
     /** What an empty picker field invites, by the catalog type it expects: short, it shares a row in a narrow panel. */
-    pista: { role: 'Pick a role', unit: 'Pick a unit', system: 'Pick a system', document: 'Pick a document' },
+    pista: { role: 'Pick a role', unit: 'Pick a unit', system: 'Pick a system', document: 'Pick a document', position: 'Pick a position', person: 'Pick a person' },
     /** A value that matches no object of a version 3 repository (RM-01 § 3.4): kept and shown with its id. */
     noEnCatalogo: (id: string): string => `${id} — not in catalog`,
     /** The listbox of a picker, named after its field («Role 1»). */
@@ -2321,8 +2321,8 @@ export const en = {
       pistaBuscar: 'Search by name or id',
       objetos: 'Catalog objects',
       /** The heading of each group; a type this build does not know is listed under its token. */
-      tipos: { role: 'Roles', unit: 'Units', system: 'Systems', document: 'Documents' },
-      tipo: { role: 'Role', unit: 'Unit', system: 'System', document: 'Document' },
+      tipos: { role: 'Roles', unit: 'Units', system: 'Systems', document: 'Documents', position: 'Positions', person: 'Persons' },
+      tipo: { role: 'Role', unit: 'Unit', system: 'System', document: 'Document', position: 'Position', person: 'Person' },
       vacio: 'None yet',
       sinResultados: 'Nothing in the catalog matches',
       /** The usage count of an object; `pendiente` until the index is built — never «0 uses» before. */
@@ -2348,7 +2348,17 @@ export const en = {
       tipoCampo: 'Type',
       descripcion: 'Description',
       soloLectura: (tipo: string): string => `This object is of a type (${tipo}) from a newer version of Lila. It is shown as it is and cannot be edited here.`,
-      campos: { unitRef: 'Unit', parentRef: 'Parent unit', ownerRef: 'Owner (role)', url: 'URL' },
+      campos: { unitRef: 'Unit', parentRef: 'Parent unit', ownerRef: 'Owner (role)', url: 'URL', roleRefs: 'Roles performed', positionRefs: 'Positions held', head: 'Heads its unit' },
+      /** #781, #789: a position or a person loaded read-only for a field this build cannot read. */
+      soloLecturaCampo: 'This object has a field this build cannot read (see the project’s problems). It is shown as it is and cannot be edited until the file is fixed.',
+      /** #789: the list pickers (`ListaCatalogo`). */
+      listaAnadir: 'Add',
+      listaAnadirA: (campo: string): string => `Add to ${campo}`,
+      listaQuitar: (campo: string, n: number): string => `Remove ${campo} ${n}`,
+      listaRepetido: 'listed twice',
+      /** #789: who is behind a role (`roleHolders`): its positions, then their persons. */
+      responsables: 'Held by',
+      sinResponsables: 'No position performs this role',
       urlInvalida: 'The URL must start with http:// or https://',
       abrirEnlace: 'Open link',
       atributos: 'Attributes',
@@ -2443,6 +2453,20 @@ export const en = {
     /** #796: under «Used in», the map nodes that show the process (RM-02 § 6: a separate list). */
     enMapas: 'On maps',
     enNingunMapa: 'Not on any map',
+  },
+  /** The organization chart (#790): a dialog from the File menu and ⌘K, derived from the catalog. */
+  organigrama: {
+    abrir: 'Organization chart…',
+    titulo: 'Organization chart',
+    cerrar: 'Close',
+    jefe: 'Head',
+    desempena: (roles: string): string => `Performs: ${roles}`,
+    reportaA: (puestos: string): string => `Reports to: ${puestos}`,
+    yOtros: (n: number): string => `and ${n} more`,
+    puestosSinUnidad: 'Positions without a unit',
+    personasSinPuesto: 'Persons without a position',
+    sinPuestos: 'No positions yet: add them in the catalog.',
+    vacio: 'Nothing to show yet.',
   },
   /** #807: the tables as keyboard grids: why a cell cannot be edited, and what the live region says. */
   tabla: {

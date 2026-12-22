@@ -14,9 +14,11 @@ import {
   deleteCatalogObject,
   encodeLila,
   lintCatalog,
+  processesOf,
   updateCatalogObject,
   type AssessRiskRequest,
   type CatalogObject,
+  type PlannedRow,
   type ProjectDocument,
 } from '../../src/project/index.js';
 import {
@@ -138,6 +140,9 @@ describe('assessRisk', () => {
   });
 });
 
+const update = (row: number, type: 'risk' | 'risk-scale' | 'unit' | 'role', id: string, changes: Record<string, unknown>): PlannedRow =>
+  ({ sheet: 's', row, type, action: 'update', id, baseRevision: 1, fields: Object.keys(changes), changes });
+
 describe('the assessment fields in a checked write', () => {
   test('update: half a pair, values without a scale, an added scale; a rename does not re-check', async () => {
     const document = await open();
@@ -164,17 +169,97 @@ describe('the assessment fields in a checked write', () => {
     const document = await open(NO_SCALE);
     const scale = { name: 'S', likelihoodLevels: THREE, impactLevels: THREE };
     const values = (likelihood: number) => ({ scaleRef: 'scale-1', inherentLikelihood: likelihood, inherentImpact: 1 });
-    const row = (n: number, type: 'risk' | 'risk-scale', action: 'create' | 'update', id: string, changes: Record<string, unknown>) =>
-      ({ sheet: 's', row: n, type, action, id, baseRevision: 1, fields: Object.keys(changes), changes });
     const result = applyCatalogBatch(document, [
-      row(2, 'risk-scale', 'create', 'scale-1', scale),
-      row(3, 'risk', 'update', NO_SHOW, values(3)),
-      row(4, 'risk', 'update', OVERBOOKING, values(4)),
-      row(5, 'risk', 'update', CARD_FRAUD, { inherentLikelihood: 1 }),
+      { ...update(2, 'risk-scale', 'scale-1', scale), action: 'create' },
+      update(3, 'risk', NO_SHOW, values(3)),
+      update(4, 'risk', OVERBOOKING, values(4)),
+      update(5, 'risk', CARD_FRAUD, { inherentLikelihood: 1 }),
     ]);
     expect(result.applied).toBe(2);
     expect(result.refused.map((r) => [r.row, r.column, r.reason])).toEqual([[4, 'inherentLikelihood', 'invalid'], [5, undefined, 'invalid']]);
   });
+
+  test('batch: a refusal elsewhere in the batch never lets a bad assessment through', async () => {
+    const document = await open();
+    const result = applyCatalogBatch(document, [
+      update(2, 'risk', NO_SHOW, { inherentLikelihood: 99, inherentImpact: 1 }),
+      update(3, 'risk', OVERBOOKING, { residualImpact: null }),
+      update(4, 'risk', ARCHIVE_LOST, { ownerRef: 'nope' }),
+    ]);
+    expect(result.applied).toBe(0);
+    expect(result.refused.map((r) => [r.row, r.reason])).toEqual([[2, 'invalid'], [3, 'invalid'], [4, 'no-reference']]);
+    expect(result.document).toBe(document);
+  });
+
+  test('batch, random mixed rows: no applied row breaks the assessment rules', async () => {
+    const units: CatalogObject[] = [
+      { type: 'unit', id: 'unit-a', name: 'A', revision: 1 },
+      { type: 'unit', id: 'unit-b', name: 'B', revision: 1 },
+    ];
+    const document = await open([...RISK_CATALOG, SCALE_3X3, ...units]);
+    const risks = document.catalog!.filter((o) => o.type === 'risk');
+    const assessmentWarningsOf = async (d: ProjectDocument) =>
+      (await lintCatalog(d)).flatMap((w) => (w.code.startsWith('W-RIESGO') && 'object' in w ? [{ object: w.object, message: w.message }] : []));
+    const old = new Set((await assessmentWarningsOf(document)).map((w) => w.message));
+    const roles = document.catalog!.filter((o) => o.type === 'role').map((o) => o.id);
+    const processes = processesOf(document).map((p) => p.id!);
+    let linked = 0;
+    let unlinked = 0;
+    let seed = 771;
+    const random = <T>(list: readonly T[]): T => list[(seed = (seed * 48271) % 2147483647) % list.length]!;
+    const LEVEL = [null, 1, 2, 3, 4, 5, 6, 99];
+    let applied = 0;
+    let refused = 0;
+    for (let round = 0; round < 250; round++) {
+      const rows = new Map<string, ReturnType<typeof update>>();
+      for (let n = random([1, 2, 3, 4, 5, 6]); n > 0; n--) {
+        const kind = random(['risk', 'risk', 'risk', 'create', 'scale', 'new-scale', 'dangling', 'stale', 'cycle', 'pool', 'pool']);
+        const risk = random(risks).id;
+        const pair = random(['inherent', 'residual']);
+        const values = random([
+          { [`${pair}Likelihood`]: random(LEVEL), [`${pair}Impact`]: random(LEVEL) },
+          { [`${pair}Impact`]: random(LEVEL) },
+          { scaleRef: random([null, SCALE_5X5, 'constructor', 'scale-new', SCALE_MISSING, 'gone']) },
+          { scaleRef: random([SCALE_5X5, 'constructor', 'scale-new']), inherentLikelihood: random(LEVEL), inherentImpact: random(LEVEL) },
+        ]);
+        const levels = ['a', 'b', 'c', 'd', 'e', 'f'].slice(0, random([2, 3, 5, 6]));
+        const scale = random([SCALE_5X5, 'constructor']);
+        if (kind === 'risk') rows.set(risk, update(0, 'risk', risk, values));
+        if (kind === 'create') rows.set(`new-${n}`, { ...update(0, 'risk', `risk-new-${n}`, { name: 'N', ...values }), action: 'create' });
+        if (kind === 'scale') rows.set(scale, update(0, 'risk-scale', scale, { likelihoodLevels: levels, impactLevels: levels, bands: null }));
+        if (kind === 'new-scale') rows.set('scale-new', { ...update(0, 'risk-scale', 'scale-new', { name: 'S', likelihoodLevels: levels, impactLevels: levels }), action: 'create' });
+        if (kind === 'dangling') rows.set(risk, update(0, 'risk', risk, { ...values, ownerRef: 'nope' }));
+        if (kind === 'stale') rows.set(risk, { ...update(0, 'risk', risk, values), baseRevision: 9 });
+        if (kind === 'pool') {
+          const role = random(roles);
+          rows.set(role, update(0, 'role', role, { poolLinks: [{ process: random([...processes, 'process-missing']), pool: random(['a', 'b']) }] }));
+        }
+        if (kind === 'cycle') {
+          rows.set('unit-a', update(0, 'unit', 'unit-a', { parentRef: 'unit-b' }));
+          rows.set('unit-b', update(0, 'unit', 'unit-b', { parentRef: 'unit-a' }));
+        }
+      }
+      const batch = [...rows.values()].map((row, at) => ({ ...row, row: at + 2 }));
+      const result = applyCatalogBatch(document, batch);
+      applied += result.applied;
+      refused += result.refused.length;
+      const changed = new Set(
+        result.document.catalog!.filter((o) => o.type === 'risk' && JSON.stringify(assessmentOf(o)) !== JSON.stringify(assessmentOf(find(document, o.id) ?? {} as CatalogObject))).map((o) => `risk/${o.id}`),
+      );
+      const bad = (await assessmentWarningsOf(result.document)).filter((w) => changed.has(w.object) || !old.has(w.message));
+      expect(bad, JSON.stringify(batch)).toEqual([]);
+      // Nor does an applied role link a process the repository does not have (#96).
+      for (const role of result.document.catalog!.filter((o) => o.type === 'role')) {
+        for (const link of (role.poolLinks ?? []) as { process: string }[]) expect(processes, JSON.stringify(batch)).toContain(link.process);
+      }
+      linked += result.change.updated.filter((key) => key.startsWith('role/')).length;
+      unlinked += result.refused.filter((r) => r.column === 'poolLinks').length;
+    }
+    expect(applied).toBeGreaterThan(100);
+    expect(linked).toBeGreaterThan(10);
+    expect(unlinked).toBeGreaterThan(10);
+    expect(refused).toBeGreaterThan(100);
+  }, 30_000);
 
   test('no operation on a control, a role or a risk touches any assessment, except deleting a scale with removeReferences', async () => {
     const document = await open([...RISK_CATALOG, SCALE_3X3]);

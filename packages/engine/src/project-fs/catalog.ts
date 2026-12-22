@@ -33,6 +33,7 @@ import {
   type UnresolvedReference,
   type UsageIndex,
 } from '../project/index.js';
+import { catalogFieldsOfType } from './catalog-fields.js';
 import { openLilaProject, writeLilaProject } from './input.js';
 import { CATALOG_CODES } from './lilaFile.js';
 
@@ -41,19 +42,6 @@ export interface LilaCatalogTarget {
   readonly file: string;
   readonly locale?: Locale | undefined;
 }
-
-/** The type fields each type accepts, for the message that lists them. */
-const FIELDS_OF: Readonly<Record<string, string>> = {
-  role: 'unitRef',
-  unit: 'parentRef',
-  system: 'ownerRef, url',
-  document: 'ownerRef, url',
-  position: 'unitRef, roleRefs, head',
-  person: 'positionRefs',
-  'risk-scale': 'likelihoodLevels, impactLevels, bands',
-  risk: 'ownerRef, controlRefs, scaleRef, inherentLikelihood, inherentImpact, residualLikelihood, residualImpact, assessedOn',
-  control: 'ownerRef, kind, method, frequency, key, evidenceRefs',
-};
 
 /** At most 20 uses in a message, then how many more. */
 function useList(uses: readonly CatalogUse[], locale: Locale): string {
@@ -93,7 +81,7 @@ function localized(error: unknown, file: string, locale: Locale): unknown {
       message = isKnownCatalogType(p.type) ? T.catalogReadOnlyField(`${p.type}/${p.id}`) : T.catalogReadOnly(`${p.type}/${p.id}`);
       break;
     case 'unknown-field':
-      message = T.catalogUnknownField(p.type, p.field, FIELDS_OF[p.type] ?? T.none());
+      message = T.catalogUnknownField(p.type, p.field, catalogFieldsOfType(p.type) ?? T.none());
       break;
     case 'invalid':
       message = T.catalogInvalid(p.detail);

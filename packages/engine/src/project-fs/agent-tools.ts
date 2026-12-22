@@ -39,6 +39,7 @@ import { raciMatrix, type RaciMatrix } from '../process-document.js';
 import {
   applyCatalogBatch,
   CATALOG_TABLE_TYPES,
+  isKnownCatalogType,
   catalogCsv,
   catalogNames,
   catalogTable,
@@ -483,7 +484,11 @@ function assertLilaFile(file: string, locale: Locale): void {
 
 /** A `type` argument of a catalog sheet: one of the types that have a table. */
 function tableType(type: string, locale: Locale): TableCatalogType {
-  if (!isTableCatalogType(type)) throw new Error(agentToolMessages(locale).catalogUnknownType(type, CATALOG_TABLE_TYPES.join(', ')));
+  if (!isTableCatalogType(type)) {
+    const T = agentToolMessages(locale);
+    const accepted = CATALOG_TABLE_TYPES.join(', ');
+    throw new Error(isKnownCatalogType(type) ? T.catalogNoSheet(type, accepted) : T.catalogUnknownType(type, accepted));
+  }
   return type;
 }
 

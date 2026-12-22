@@ -4,9 +4,9 @@
  *
  * The fixture is synthetic (`docs/EXAMPLES_POLICY.md`): a front office with three processes.
  */
-import { usageIndex, withCatalog, withProcesses, type CatalogObject, type ProcessDocument, type ProjectDocument } from '@lila-modeler/engine/project';
+import { orgChart, usageIndex, withCatalog, withProcesses, type CatalogObject, type ProcessDocument, type ProjectDocument } from '@lila-modeler/engine/project';
 import { describe, expect, it } from 'vitest';
-import { buildIndex, groupCatalog, isProcessUse, repeatsName, scanProcesses, unitDescendants, unitRows, usesOf, type ScanCache } from './catalogo';
+import { buildIndex, groupCatalog, isProcessUse, orgRows, repeatsName, REPORTS_TO_SHOWN, scanProcesses, unitDescendants, unitRows, usesOf, type ScanCache } from './catalogo';
 import { FINANCE, FRONT_OFFICE, HOTEL_CATALOG, HOTEL_CYCLIC_CATALOG, OPERATIONS, RECEPTION_DESK } from './RaciView.fixture';
 
 const RECEPTIONIST: CatalogObject = { type: 'role', id: 'role-rec', name: 'Receptionist', revision: 1, unitRef: 'unit-front' };
@@ -39,26 +39,28 @@ const DOCUMENT = withCatalog(withProcesses(BASE, PROCESSES), CATALOG);
 const sources = (list: readonly ProcessDocument[] = PROCESSES) => list.map((p) => ({ slug: p.slug, id: p.id, xml: p.model.xml }));
 
 describe('groupCatalog', () => {
-  it('keeps position and person with the types the panel does not edit (#781)', () => {
+  it('lists positions and persons after documents, editable (#789)', () => {
     const groups = groupCatalog([{ type: 'position', id: 'position-a', name: 'A', revision: 1 }, RISK]);
-    expect(groups.slice(4).map((g) => [g.type, g.readOnly])).toEqual([['position', true], ['risk', true]]);
-    expect(groupCatalog([]).map((g) => g.type)).toEqual(['role', 'unit', 'system', 'document']);
+    expect(groups.slice(4).map((g) => [g.type, g.readOnly])).toEqual([['position', false], ['person', false], ['risk', true]]);
+    expect(groupCatalog([]).map((g) => g.type)).toEqual(['role', 'unit', 'system', 'document', 'position', 'person']);
   });
 
-  it('lists the four known types in order, then unknown types by token, read-only; objects by name', () => {
+  it('lists the known types in order, then unknown types by token, read-only; objects by name', () => {
     const groups = groupCatalog(CATALOG);
     expect(groups.map((g) => [g.type, g.readOnly, g.objects.map((o) => o.name)])).toEqual([
       ['role', false, ['Cajéro', 'Receptionist']],
       ['unit', false, ['Front office']],
       ['system', false, ['PMS']],
       ['document', false, []],
+      ['position', false, []],
+      ['person', false, []],
       ['control', true, ['Audit']],
       ['risk', true, ['Overbooking']],
     ]);
   });
 
-  it('an empty catalog still lists the four known types, empty', () => {
-    expect(groupCatalog([]).map((g) => g.type)).toEqual(['role', 'unit', 'system', 'document']);
+  it('an empty catalog still lists the six known types, empty', () => {
+    expect(groupCatalog([]).map((g) => g.type)).toEqual(['role', 'unit', 'system', 'document', 'position', 'person']);
   });
 
   it('searches by name (accents and case ignored) and by id, and drops the groups without a match', () => {
@@ -195,5 +197,27 @@ describe('units tree (#736)', () => {
     const solo: CatalogObject = { type: 'unit', id: 'unit-self', name: 'Self', revision: 1, parentRef: 'unit-self' };
     const huerfana: CatalogObject = { type: 'unit', id: 'constructor', name: 'Orphan', revision: 1, parentRef: 'unit-gone' };
     expect(filas([solo, huerfana])).toEqual([['Orphan', 1, 0], ['Self', 1, 0, 'Self']]);
+  });
+});
+
+describe('orgRows (#790)', () => {
+  const unit = (i: number): CatalogObject => ({ type: 'unit', id: `u${i}`, name: `U${String(i).padStart(5, '0')}`, revision: 1, ...(i > 0 ? { parentRef: `u${i - 1}` } : {}) });
+  const head: CatalogObject = { type: 'position', id: 'h', name: 'Chief', unitRef: 'u0', head: true, revision: 1 };
+  const leaf: CatalogObject = { type: 'position', id: 'p', name: 'Clerk', unitRef: 'u4999', revision: 1 };
+  const person: CatalogObject = { type: 'person', id: 'x', name: 'Ana', positionRefs: ['p'], revision: 1 };
+
+  it('flattens a unit chain thousands deep without recursion', () => {
+    const chain = Array.from({ length: 5000 }, (_, i) => unit(i));
+    const { tree } = orgRows(orgChart([...chain, head, leaf, person]));
+    expect(tree).toHaveLength(5003);
+    expect(tree.slice(-3).map((r) => [r.kind, r.level, r.object.name])).toEqual([['unit', 5000, 'U04999'], ['position', 5001, 'Clerk'], ['person', 5002, 'Ana']]);
+    expect(tree.at(-2)).toMatchObject({ reportsTo: 'Chief' });
+  });
+
+  it('names at most REPORTS_TO_SHOWN heads and counts the rest', () => {
+    const heads: CatalogObject[] = Array.from({ length: 50 }, (_, i) => ({ type: 'position', id: `h${i}`, name: `H${String(i).padStart(2, '0')}`, unitRef: 'u0', head: true, revision: 1 }));
+    const { tree } = orgRows(orgChart([unit(0), ...heads, { ...leaf, unitRef: 'u0' }]));
+    const fila = tree.at(-1)!;
+    expect(fila).toMatchObject({ moreReportsTo: 30, reportsTo: heads.slice(0, REPORTS_TO_SHOWN).map((h) => h.name).join(', ') });
   });
 });

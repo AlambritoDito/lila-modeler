@@ -164,7 +164,7 @@ mismo pipeline (`loadResolvedScenario`, `validateScenario`, `writeJsonAtomic`).
   summary, notes }`.
 - **`delete_process({ project, process, removeReferences?, dryRun?, locale? })`** (#634) — borra un
   proceso con sus escenarios y sus corridas guardadas. Devuelve `{ file, dryRun, written, process,
-  name, removedScenarios, removedRuns, slugs, detached, summary, notes }`.
+  name, removedScenarios, removedRuns, slugs, detached, updatedRoles?, summary, notes }`.
 - **`rename_scenario({ project, process?, scenario, name, dryRun?, locale? })`** (#634) — renombra un
   escenario; su archivo no cambia. Devuelve `{ file, dryRun, written, process, entry, before,
   after, revision, summary, notes }`.
@@ -175,17 +175,17 @@ mismo pipeline (`loadResolvedScenario`, `validateScenario`, `writeJsonAtomic`).
   `.lila`, sin escribir nada. Devuelve `{ file, formatVersion, objects }`.
 - **`get_catalog_object({ project, id, type?, locale? })`** (#672) — lee un objeto del catálogo, sin
   escribir nada. Devuelve `{ file, object }`.
-- **`create_catalog_object({ project, type, name, description?, attributes?, unitRef?, parentRef?, ownerRef?, url?, dryRun?, locale? })`**
-  (#672) — crea un rol, una unidad, un sistema o un documento. Devuelve `{ file, dryRun, changed,
+- **`create_catalog_object({ project, type, name, description?, attributes?, unitRef?, parentRef?, ownerRef?, url?, roleRefs?, head?, positionRefs?, poolLinks?, dryRun?, locale? })`**
+  (#672) — crea un rol, una unidad, un sistema, un documento, un puesto o una persona. Devuelve `{ file, dryRun, changed,
   written, object, created, updated, deleted, processes, wouldUpgrade, note? }`.
-- **`update_catalog_object({ project, id, type?, baseRevision, name?, description?, attributes?, unitRef?, parentRef?, ownerRef?, url?, dryRun?, locale? })`**
+- **`update_catalog_object({ project, id, type?, baseRevision, name?, description?, attributes?, unitRef?, parentRef?, ownerRef?, url?, roleRefs?, head?, positionRefs?, poolLinks?, dryRun?, locale? })`**
   (#672) — renombra un objeto o cambia sus campos. Devuelve lo mismo que `create_catalog_object`.
 - **`delete_catalog_object({ project, id, type?, baseRevision?, replaceWith?, removeReferences?, dryRun?, locale? })`**
   (#672) — borra un objeto; uno en uso, solo con `replaceWith` o `removeReferences`. Devuelve lo
   mismo que `create_catalog_object`.
 - **`find_usages({ project, id?, type?, locale? })`** (#672) — dice dónde se usan los objetos, sin
   escribir nada. Devuelve `{ file, type?, id, resolved, uses }` para un id, o `{ file, uses,
-  unresolved, duplicateProcessIds }`.
+  unresolved, poolLinks, duplicateProcessIds }`.
 - **`adopt_reference({ project, type, ref, name?, dryRun?, locale? })`** (#672) — convierte una
   referencia escrita a mano en un objeto del catálogo. Devuelve lo mismo que `create_catalog_object`.
 - **`export_catalog_sheet({ project, type?, format, saveTo, overwrite?, locale? })`** (#823) —
@@ -381,7 +381,10 @@ guardó el archivo; `summary` dice en una línea lo que pasó.
   `<id de mapa>/<id de nodo>`, salvo con `removeReferences: true`: entonces esos nodos pasan a ser
   marcadores con el nombre del proceso en la misma escritura, listados en `detached` (`[]` si no hay
   ninguno). `removeReferences` no anula el rechazo por actividades de llamada. Si ningún mapa apunta
-  al proceso, el resultado (con `detached: []`) y cada entrada de `maps/` quedan como antes.
+  al proceso, el resultado (con `detached: []`) y cada entrada de `maps/` quedan como antes. Los
+  `poolLinks` de los roles del catálogo que nombran el proceso (`docs/es/CATALOG_TYPES.md` § 7) se
+  quitan en la misma escritura, cada uno de esos roles con una revisión más y listado en
+  `updatedRoles` (`role/<id>`; ausente si no hay ninguno). Un borrado rechazado no quita ningún vínculo.
 - **`rename_scenario`** cambia el `"name"` del escenario; su entrada (`<nombre>.scenario.json`) no
   cambia. Su revisión sube, y también las de los escenarios que heredan de él, como en la app, así
   que sus corridas guardadas quedan obsoletas. Un nombre por el que ya se encuentra otro escenario
@@ -418,10 +421,15 @@ sigue escribiendo tal como se le da, sin comprobarlo contra el catálogo. Estas 
 los objetos:
 
 - **`list_catalog`** y **`get_catalog_object`** leen los objetos enteros: `type`, `id`, `name`,
-  `revision` y los campos que tengan (`description`, `attributes`, y `unitRef` en un rol,
-  `parentRef` en una unidad, `ownerRef` y `url` en un sistema o un documento). Los objetos de tipos
+  `revision` y los campos que tengan (`description`, `attributes`, y `unitRef` y `poolLinks` en un
+  rol, `parentRef` en una unidad, `ownerRef` y `url` en un sistema o un documento, `unitRef`,
+  `roleRefs` y `head` en un puesto, `positionRefs` en una persona). Una persona (`person`) es un
+  dato personal que viaja con cada copia del archivo. Los objetos de tipos
   que esta versión no conoce (un `risk` escrito por una versión más nueva) también se listan, y son
   de solo lectura.
+- Las tools de catálogo solo reciben los miembros listados arriba: cualquier otro es un error que
+  lo nombra, y no se escribe nada. Una lista (`roleRefs`, `positionRefs`, `poolLinks`) se reemplaza
+  entera; `null`, o `[]`, la quita.
 - **`create_catalog_object`** da al objeto un id generado, `<tipo>-` y 12 caracteres al azar, y la
   revisión 1. Los nombres no son únicos ni son una clave; refiérete al objeto por su id.
 - **`update_catalog_object`** recibe `baseRevision`, la revisión que leíste. Si el objeto cambió
@@ -429,11 +437,11 @@ los objetos:
   no se pasa se queda, `null` quita uno opcional, y la revisión sube en uno. Un renombre solo escribe
   el archivo del objeto (`catalog/<tipo>/<id>.json`): ningún modelo cambia, porque los modelos
   guardan el id. Una actualización que no cambia nada no escribe nada.
-  Un alta o una actualización que añade una referencia (`unitRef`, `parentRef`, `ownerRef`) a un id
+  Un alta o una actualización que añade una referencia (`unitRef`, `parentRef`, `ownerRef`, `roleRefs`, `positionRefs`) a un id
   que no nombra ningún objeto del tipo esperado se rechaza y no escribe nada (crea la unidad antes de
   lo que la referencia); los ids ya guardados no se vuelven a comprobar.
-- **`delete_catalog_object`** rechaza un objeto en uso, en un modelo o en el `unitRef`/`parentRef`/
-  `ownerRef` de otro objeto, con `E-OBJETO-EN-USO` y la lista de sus usos. Di qué pasa con las
+- **`delete_catalog_object`** rechaza un objeto en uso, en un modelo o en un campo de referencia
+  de otro objeto, con `E-OBJETO-EN-USO` y la lista de sus usos. Di qué pasa con las
   referencias: `replaceWith` otro objeto del mismo tipo (toda referencia se reescribe a él) o
   `removeReferences: true`. No hay un borrado forzado que deje referencias rotas. Las referencias
   que guardan objetos de tipos que esta versión no conoce (los campos de un `risk`) no se ven, como
@@ -443,7 +451,7 @@ los objetos:
   relation }` (`relation` es `responsibility:R`, `systemRef`, `documentRef`, `input`, `output`…;
   `process` es el id del proceso, ausente en un archivo de versión 1 o 2) o `{ object, field }`. Si ningún objeto tiene ese id, responde `resolved: false` con las referencias
   sin resolver a él. Sin `id` devuelve el índice entero: `uses` por `<tipo>/<id>`, cada referencia
-  `unresolved` y `duplicateProcessIds`, los ids de proceso BPMN que declara más de un proceso. El
+  `unresolved`, `poolLinks` (los vínculos de cada rol con pools de recursos, `{ role, process, pool, resolved }`) y `duplicateProcessIds`, los ids de proceso BPMN que declara más de un proceso. El
   índice se deriva de los modelos en cada llamada y nunca se guarda.
 - **`adopt_reference`** convierte en objeto una referencia escrita a mano antes de que existiera el
   catálogo. Un valor que es un id válido (minúsculas, dígitos y guiones, como mucho 64, como
@@ -476,8 +484,8 @@ una persona como hoja de cálculo y lo recogen de vuelta ([`docs/es/CATALOG_SHEE
 - **`export_catalog_sheet`** escribe el catálogo: `format: "xlsx"` un libro con una hoja por tipo, o
   solo `type`; `format: "csv"` un `type`. Los bytes son los de la exportación del motor, escritos con
   las reglas de las demás tools de exportación: un archivo existente solo con `overwrite: true`, el
-  propio `.lila` nunca. `report` da `unknownTypes` (objetos de tipos que esta versión no conoce: no
-  se exportan), `excluded` (archivos del catálogo que no se pudieron leer, cuenta archivos), las
+  propio `.lila` nunca. `report` da `unknownTypes` (objetos de tipos sin hoja: puestos, personas y tipos
+  que esta versión no conoce; no se exportan), `excluded` (archivos del catálogo que no se pudieron leer, cuenta archivos), las
   celdas `lossy` (se quitaron caracteres que un libro de Excel no admite) y las `tooLong` (sus filas
   se omiten), cada una como `<tipo>/<id>`.
 - **`import_catalog_sheet`** lee la hoja (un `.csv` necesita `type`; con un `.xlsx`, `type` lee solo
@@ -1012,8 +1020,8 @@ completo en un archivo, como `saveTo` (las tools responden con un resumen salvo 
 | `delete_scenario` | `lila scenario delete` | `dryRun` es `--dry-run`. |
 | `list_catalog` | `lila catalog list` | |
 | `get_catalog_object` | `lila catalog show` | |
-| `create_catalog_object` | `lila catalog create` | `unitRef`, `parentRef`, `ownerRef` son `--unit-ref`, `--parent-ref`, `--owner-ref`; `attributes` son `--attribute nombre=valor`. |
-| `update_catalog_object` | `lila catalog update` | `baseRevision` es `--base-revision`; `null` es `""`, y `--clear-attributes` para `attributes`. |
+| `create_catalog_object` | `lila catalog create` | `unitRef`, `parentRef`, `ownerRef` son `--unit-ref`, `--parent-ref`, `--owner-ref`; `attributes` son `--attribute nombre=valor`; `roleRefs`, `positionRefs`, `poolLinks` son `--role-ref`, `--position-ref`, `--pool-link proceso=pool` repetidos; `head` es `--head`/`--no-head`. |
+| `update_catalog_object` | `lila catalog update` | `baseRevision` es `--base-revision`; `null` es `""`, y `--clear-attributes`, `--clear-role-refs`, `--clear-position-refs`, `--clear-pool-links` para las listas. |
 | `delete_catalog_object` | `lila catalog delete` | `replaceWith` es `--replace-with`, `removeReferences` es `--remove-references`. |
 | `find_usages` | `lila catalog usages` | |
 | `adopt_reference` | `lila catalog adopt` | `ref` es un argumento posicional. |

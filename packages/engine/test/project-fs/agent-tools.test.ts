@@ -18,13 +18,16 @@ import { renderSvg } from '../../src/bpmn/render-svg.js';
 import { main } from '../../src/cli.js';
 import { AGENT_TOOL_MESSAGES } from '../../src/messages/index.js';
 import { buildProcessDocument } from '../../src/process-document.js';
-import { decodeLila, encodeLila, type ProcessDocument, type ProjectDocument } from '../../src/project/index.js';
+import { catalogTable, decodeLila, encodeLila, type ProcessDocument, type ProjectDocument } from '../../src/project/index.js';
+import { SETTABLE } from '../../src/project/catalog-ops.js';
 import {
   adoptLilaReference,
   annotateLilaElement,
+  CATALOG_FIELDS,
   createLilaCatalogObject,
   createLilaProject,
   deleteLilaCatalogObject,
+  deleteLilaProcess,
   importLilaScenarioSheet,
   lilaCatalogList,
   lilaCatalogObject,
@@ -39,6 +42,9 @@ import { resolveExtends } from '../../src/scenario.js';
 import { readWorkbook } from '../../src/xlsx-read.js';
 import { HOTEL_PROCESSES, hotelLila } from '../project/fixtures/catalog-hotel.js';
 import { hotelTables } from '../project/fixtures/hotel-tables.js';
+import { CHECK_IN, hotelPoolsRepository } from '../project/fixtures/hotel-pools.js';
+import { AUDITOR, BILLING_CLERK, FRONT_OFFICE, HOTEL_CATALOG, RECEPTIONIST, SHIFT_SUPERVISOR } from '../project/fixtures/hotel.js';
+import { DANA, DAY_RECEPTIONIST, hotelOrgRepository, NIGHT_RECEPTIONIST } from '../project/fixtures/hotel-org.js';
 
 const repo = fileURLToPath(new URL('../../../../', import.meta.url));
 const exampleLila = join(repo, 'examples/pedido.lila');
@@ -996,7 +1002,7 @@ describe('lila catalog (#673)', () => {
     const cases: [string[], string][] = [
       [['catalog'], 'unknown subcommand ""; use list, show, create, update, delete, usages, adopt, export, import.'],
       [['catalog', 'remove', file], 'unknown subcommand "remove"'],
-      [['catalog', 'create', file, '--name', 'X'], 'missing --type role|unit|system|document.'],
+      [['catalog', 'create', file, '--name', 'X'], 'missing --type role|unit|system|document|position|person|risk-scale|risk|control.'],
       [['catalog', 'create', file, '--type', 'role'], 'missing --name <name>.'],
       [['catalog', 'create', file, '--type', 'kpi', '--name', 'X'], 'role, unit, system, document'],
       [['catalog', 'create', file, '--type', 'role', '--name', 'X', '--url', 'https://x.example'], 'its fields: unitRef'],
@@ -1020,5 +1026,140 @@ describe('lila catalog (#673)', () => {
     expect(out.join('\n')).toContain('lila catalog adopt <project.lila> <ref> --type type');
     expect(out.join('\n')).toContain('--locale en|es');
     expect((await lila('catalog', '--help', '--locale', 'es')).text).toContain('lila catalog adopt <proyecto.lila> <ref> --type tipo');
+  });
+});
+
+describe('role pool links (#96)', () => {
+  const write = (name: string, document: ProjectDocument): string => {
+    const file = join(scratch, name);
+    writeFileSync(file, encodeLila(document));
+    return file;
+  };
+  const roleEntries = (file: string): Record<string, string> =>
+    Object.fromEntries(Object.entries(unzipSync(readFileSync(file))).filter(([name]) => name.startsWith('catalog/role/')).map(([name, bytes]) => [name, strFromU8(bytes)]));
+
+  test('lila run gives the same bytes with and without links', async () => {
+    const outputs = async (name: string, document: ProjectDocument): Promise<Buffer[]> => {
+      const file = write(`${name}.lila`, document);
+      const files: Buffer[] = [];
+      for (const scenario of ['as-is.scenario.json', 'to-be.scenario.json']) {
+        const base = join(scratch, `${name}-${scenario}`);
+        expect(await main(['run', file, scenario, '--process', 'check-in', '--seed', '7', '--json', `${base}.json`, '--csv', `${base}.csv`, '--xlsx', `${base}.xlsx`]), out.join('\n')).toBe(0);
+        files.push(readFileSync(`${base}.json`), readFileSync(`${base}.xlsx`), ...readdirSync(`${base}.csv`).sort().map((csv) => readFileSync(join(`${base}.csv`, csv))));
+      }
+      return files;
+    };
+    expect(await outputs('links', hotelPoolsRepository())).toEqual(await outputs('plain', hotelPoolsRepository(HOTEL_CATALOG)));
+  });
+
+  test('lila process delete removes the links that name the process; a dry run and a refusal write nothing', async () => {
+    const file = write('pools.lila', hotelPoolsRepository());
+    const before = readFileSync(file);
+    const updatedRoles = [`role/${RECEPTIONIST}`, `role/${SHIFT_SUPERVISOR}`, `role/${BILLING_CLERK}`];
+    const dry = await deleteLilaProcess({ file, process: 'check-in', dryRun: true });
+    expect(dry.updatedRoles).toEqual(updatedRoles);
+    expect(dry.notes).toContain('3 roles would lose their resource pool links to the process.');
+    expect(readFileSync(file).equals(before)).toBe(true);
+
+    // Billing is called by Check-in: refused, and its link stays.
+    const called = write('called.lila', hotelPoolsRepository(HOTEL_CATALOG.map((o) => (o.id === AUDITOR ? { ...o, poolLinks: [{ process: 'process-h2b1ll1ng4c5', pool: 'x' }] } : o))));
+    const bytes = readFileSync(called);
+    await expect(deleteLilaProcess({ file: called, process: 'billing' })).rejects.toThrow(/call/i);
+    expect(readFileSync(called).equals(bytes)).toBe(true);
+
+    const roles = roleEntries(file);
+    expect(await main(['process', 'delete', file, 'check-in', '--json']), out.join('\n')).toBe(0);
+    expect(JSON.parse(out.at(-1)!)).toMatchObject({ written: true, updatedRoles });
+    const after = roleEntries(file);
+    for (const id of [RECEPTIONIST, SHIFT_SUPERVISOR, BILLING_CLERK]) {
+      expect(JSON.parse(after[`catalog/role/${id}.json`]!)).toMatchObject({ revision: 2 });
+      expect(after[`catalog/role/${id}.json`]).not.toContain(CHECK_IN);
+    }
+    expect(after[`catalog/role/${AUDITOR}.json`]).toBe(roles[`catalog/role/${AUDITOR}.json`]);
+  });
+
+  test('a delete with no link to the process reports no updatedRoles', async () => {
+    const file = write('plain.lila', hotelPoolsRepository(HOTEL_CATALOG));
+    const result = await deleteLilaProcess({ file, process: 'check-in', dryRun: true });
+    expect(result).not.toHaveProperty('updatedRoles');
+    expect(result.notes).toEqual([]);
+  });
+});
+
+describe('lila catalog: positions, persons and pool links (#786)', () => {
+  const sha = (file: string): string => createHash('sha256').update(readFileSync(file)).digest('hex');
+  const run = async (...argv: string[]): Promise<{ code: number; text: string }> => {
+    out.length = 0;
+    const code = await main(argv);
+    return { code, text: out.join('\n') };
+  };
+  const json = async (...argv: string[]): Promise<Record<string, any>> => {
+    const result = await run(...argv, '--json');
+    expect(result.code, result.text).toBe(0);
+    return JSON.parse(result.text) as Record<string, any>;
+  };
+  function org(): string {
+    const file = join(scratch, 'org.lila');
+    writeFileSync(file, encodeLila(hotelOrgRepository()));
+    return file;
+  }
+
+  test('every settable field has a row in the field table, except those #772 still has to add', () => {
+    const pending = ['likelihoodLevels', 'impactLevels', 'bands', 'controlRefs', 'kind', 'method', 'frequency', 'key', 'evidenceRefs', 'scaleRef', 'inherentLikelihood', 'inherentImpact', 'residualLikelihood', 'residualImpact', 'assessedOn'];
+    expect([...CATALOG_FIELDS.map((f) => f.field), ...pending].sort()).toEqual([...new Set(Object.values(SETTABLE).flat())].sort());
+  });
+
+  test('create and update set and clear the new fields', async () => {
+    const file = org();
+    const created = await json('catalog', 'create', file, '--type', 'position', '--name', 'Night auditor', '--unit-ref', FRONT_OFFICE, '--role-ref', AUDITOR);
+    expect(created.object).toEqual({
+      type: 'position', id: expect.stringMatching(/^position-[0-9a-z]{12}$/), name: 'Night auditor', revision: 1, unitRef: FRONT_OFFICE, roleRefs: [AUDITOR],
+    });
+    const update = async (id: string, revision: number, ...options: string[]): Promise<Record<string, any>> =>
+      (await json('catalog', 'update', file, id, '--base-revision', String(revision), ...options)).object;
+    expect(await update(NIGHT_RECEPTIONIST, 1, '--role-ref', RECEPTIONIST, '--role-ref', AUDITOR)).toMatchObject({ revision: 2, roleRefs: [RECEPTIONIST, AUDITOR] });
+    expect(await update(NIGHT_RECEPTIONIST, 2, '--clear-role-refs')).not.toHaveProperty('roleRefs');
+    expect(await update(NIGHT_RECEPTIONIST, 3, '--head')).toMatchObject({ head: true });
+    expect(await update(NIGHT_RECEPTIONIST, 4, '--no-head')).not.toHaveProperty('head');
+    expect(await update(DANA, 1, '--position-ref', DAY_RECEPTIONIST, '--position-ref', 'constructor')).toMatchObject({ positionRefs: [DAY_RECEPTIONIST, 'constructor'] });
+    expect(await update(DANA, 2, '--clear-position-refs')).not.toHaveProperty('positionRefs');
+    const links = [{ process: CHECK_IN, pool: 'receptionist' }, { process: CHECK_IN, pool: 'a=b' }];
+    expect(await update(RECEPTIONIST, 1, '--pool-link', `${CHECK_IN}=receptionist`, '--pool-link', `${CHECK_IN}=a=b`)).toMatchObject({ poolLinks: links });
+    expect(await update(RECEPTIONIST, 2, '--clear-pool-links')).not.toHaveProperty('poolLinks');
+  });
+
+  test('refusals exit 1 and leave the file as it was', async () => {
+    const file = org();
+    const before = sha(file);
+    const up = (id: string, ...options: string[]): Promise<{ code: number; text: string }> => run('catalog', 'update', file, id, '--base-revision', '1', ...options);
+    expect(await up(DANA, '--unit-ref', FRONT_OFFICE)).toEqual({ code: 1, text: 'lila catalog: a person has no field "unitRef"; its fields: positionRefs.' });
+    expect(await up(RECEPTIONIST, '--no-head')).toEqual({ code: 1, text: 'lila catalog: a role has no field "head"; its fields: unitRef, poolLinks.' });
+    const cases: [string, string[], string][] = [
+      [NIGHT_RECEPTIONIST, ['--role-ref', 'role-h0gh0st0000r'], 'the roleRefs reference "role-h0gh0st0000r" matches no role object'],
+      [NIGHT_RECEPTIONIST, ['--role-ref', AUDITOR, '--role-ref', AUDITOR], 'roleRefs lists'],
+      [RECEPTIONIST, ['--pool-link', 'process-h9n0n3x1st00=x'], 'matches no process of the repository'],
+      [RECEPTIONIST, ['--pool-link', 'novalue'], '--pool-link takes key=value; got "novalue".'],
+      [RECEPTIONIST, ['--pool-link', 'a=b', '--clear-pool-links'], 'give --pool-link or --clear-pool-links, not both.'],
+      [NIGHT_RECEPTIONIST, ['--role-ref', AUDITOR, '--clear-role-refs'], 'give --role-ref or --clear-role-refs, not both.'],
+      [NIGHT_RECEPTIONIST, ['--head', '--no-head'], 'give --head or --no-head, not both.'],
+    ];
+    for (const [id, options, message] of cases) {
+      const result = await up(id, ...options);
+      expect(result.code, result.text).toBe(1);
+      expect(result.text).toContain(message);
+    }
+    expect(sha(file)).toBe(before);
+  });
+
+  test('the sheets name what they do not cover yet', async () => {
+    const file = org();
+    const before = sha(file);
+    const exported = await run('catalog', 'export', file, '--out', join(scratch, 'x.xlsx'), '--type', 'position');
+    expect(exported.text).toBe('lila catalog export: "position" has no catalog sheet yet; the sheets cover: role, unit, system, document.'.replace('lila catalog export', 'lila catalog'));
+    writeFileSync(join(scratch, 'p.csv'), 'id,name\r\n');
+    expect((await run('catalog', 'import', file, join(scratch, 'p.csv'), '--type', 'person')).text).toContain('"person" has no catalog sheet yet');
+    expect(() => catalogTable(hotelOrgRepository(), 'position')).toThrow('"position" has no catalog sheet yet.');
+    expect((await run('catalog', 'export', file, '--out', join(scratch, 'all.xlsx'))).text).toContain('types without a sheet: 10; excluded files: 0');
+    expect(sha(file)).toBe(before);
   });
 });

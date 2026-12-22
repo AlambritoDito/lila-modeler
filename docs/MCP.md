@@ -117,7 +117,7 @@ JSON Schema as resources, and the guide's flow as the prompt `interview-to-proce
   `.lila`; its slug stays. Returns `{ file, dryRun, written, process, before, after, summary, notes }`.
 - **`delete_process({ project, process, removeReferences?, dryRun?, locale? })`** deletes a process
   with its scenarios and saved runs. Returns `{ file, dryRun, written, process, name,
-  removedScenarios, removedRuns, slugs, detached, summary, notes }`.
+  removedScenarios, removedRuns, slugs, detached, updatedRoles?, summary, notes }`.
 - **`rename_scenario({ project, process?, scenario, name, dryRun?, locale? })`** renames a scenario;
   its file stays. Returns `{ file, dryRun, written, process, entry, before, after, revision,
   summary, notes }`.
@@ -127,17 +127,17 @@ JSON Schema as resources, and the guide's flow as the prompt `interview-to-proce
   nothing. Returns `{ file, formatVersion, objects }`.
 - **`get_catalog_object({ project, id, type?, locale? })`** reads one catalog object, writing
   nothing. Returns `{ file, object }`.
-- **`create_catalog_object({ project, type, name, description?, attributes?, unitRef?, parentRef?, ownerRef?, url?, dryRun?, locale? })`**
-  creates a role, unit, system or document. Returns `{ file, dryRun, changed, written, object,
+- **`create_catalog_object({ project, type, name, description?, attributes?, unitRef?, parentRef?, ownerRef?, url?, roleRefs?, head?, positionRefs?, poolLinks?, dryRun?, locale? })`**
+  creates a role, unit, system, document, position or person. Returns `{ file, dryRun, changed, written, object,
   created, updated, deleted, processes, wouldUpgrade, note? }`.
-- **`update_catalog_object({ project, id, type?, baseRevision, name?, description?, attributes?, unitRef?, parentRef?, ownerRef?, url?, dryRun?, locale? })`**
+- **`update_catalog_object({ project, id, type?, baseRevision, name?, description?, attributes?, unitRef?, parentRef?, ownerRef?, url?, roleRefs?, head?, positionRefs?, poolLinks?, dryRun?, locale? })`**
   renames an object or changes its fields. Returns what `create_catalog_object` returns.
 - **`delete_catalog_object({ project, id, type?, baseRevision?, replaceWith?, removeReferences?, dryRun?, locale? })`**
   deletes an object; one in use only with `replaceWith` or `removeReferences`. Returns what
   `create_catalog_object` returns.
 - **`find_usages({ project, id?, type?, locale? })`** says where objects are used, writing nothing.
   Returns `{ file, type?, id, resolved, uses }` for one id, or `{ file, uses, unresolved,
-  duplicateProcessIds }`.
+  poolLinks, duplicateProcessIds }`.
 - **`adopt_reference({ project, type, ref, name?, dryRun?, locale? })`** turns a reference typed by
   hand into a catalog object. Returns what `create_catalog_object` returns.
 - **`export_catalog_sheet({ project, type?, format, saveTo, overwrite?, locale? })`** writes the
@@ -349,7 +349,9 @@ the file was saved; `summary` says what happened in one line.
   unless `removeReferences: true`: then those nodes become placeholders named after the process in
   the same write, listed in `detached` (`[]` when none). `removeReferences` does not override the
   call-activity refusal. When no map targets the process, the result (with `detached: []`) and every
-  `maps/` entry are as before.
+  `maps/` entry are as before. The `poolLinks` of catalog roles that name the process
+  (`docs/CATALOG_TYPES.md` § 7) are removed in the same write, each such role one revision up and
+  listed in `updatedRoles` (`role/<id>`; absent when none). A refused delete removes no link.
 - **`rename_scenario`** sets the scenario's `"name"`; its entry (`<name>.scenario.json`) stays. Its
   revision goes up, and so do those of the scenarios that extend it, as in the app, so their saved
   runs go stale. A name that another scenario of the process already answers to (its `"name"`, or
@@ -385,9 +387,14 @@ and documents its models refer to. Models never hold a name, only an object's id
 exactly as given, without checking them against the catalog. These seven tools manage the objects:
 
 - **`list_catalog`** and **`get_catalog_object`** read objects whole: `type`, `id`, `name`,
-  `revision`, and the fields they have (`description`, `attributes`, and `unitRef` for a role,
-  `parentRef` for a unit, `ownerRef` and `url` for a system or a document). Objects of types this
+  `revision`, and the fields they have (`description`, `attributes`, and `unitRef` and `poolLinks`
+  for a role, `parentRef` for a unit, `ownerRef` and `url` for a system or a document, `unitRef`,
+  `roleRefs` and `head` for a position, `positionRefs` for a person). A `person` is personal data
+  that travels with every copy of the file. Objects of types this
   build does not know (a `risk` written by a newer build) are listed too, and are read-only.
+- The catalog tools take only the members listed above: any other one is an error that names it,
+  and nothing is written. A list (`roleRefs`, `positionRefs`, `poolLinks`) is replaced whole;
+  `null`, or `[]`, removes it.
 - **`create_catalog_object`** gives the object a generated id, `<type>-` and 12 random characters,
   and revision 1. Names are not unique and never a key; refer to the object by its id.
 - **`update_catalog_object`** takes `baseRevision`, the revision you read. If the object changed
@@ -395,11 +402,11 @@ exactly as given, without checking them against the catalog. These seven tools m
   `null` removes an optional one, and the revision goes up by one. A rename writes only the object's
   file (`catalog/<type>/<id>.json`): no model changes, because models hold the id. An update that
   changes nothing writes nothing.
-  A create or update that adds a reference (`unitRef`, `parentRef`, `ownerRef`) to an id that names
+  A create or update that adds a reference (`unitRef`, `parentRef`, `ownerRef`, `roleRefs`, `positionRefs`) to an id that names
   no object of the expected type is refused and writes nothing (create the unit before what points
   at it); ids already stored are not re-checked.
-- **`delete_catalog_object`** refuses an object in use, in a model or in another object's
-  `unitRef`/`parentRef`/`ownerRef`, with `E-OBJETO-EN-USO` and the list of its uses. Say what
+- **`delete_catalog_object`** refuses an object in use, in a model or in a reference field of
+  another object, with `E-OBJETO-EN-USO` and the list of its uses. Say what
   happens to the references: `replaceWith` another object of the same type (every reference is
   rewritten to it) or `removeReferences: true`. There is no forced delete that leaves broken
   references. References held by objects of types this build does not know (a `risk`'s fields)
@@ -409,7 +416,7 @@ exactly as given, without checking them against the catalog. These seven tools m
   relation }` (`relation` is `responsibility:R`, `systemRef`, `documentRef`, `input`, `output`…;
   `process` is the process id, absent in a version 1 or 2 file) or `{ object, field }`. When no object has that id it answers `resolved: false` with the unresolved
   references to it. Without `id` it returns the whole index: `uses` by `<type>/<id>`, every
-  `unresolved` reference, and `duplicateProcessIds`, the BPMN process ids declared by more than one
+  `unresolved` reference, `poolLinks` (each role's resource pool links, `{ role, process, pool, resolved }`) and `duplicateProcessIds`, the BPMN process ids declared by more than one
   process. The index is derived from the models on every call and never stored.
 - **`adopt_reference`** turns a reference typed by hand before the catalog existed into an object.
   A value that is a valid id (lowercase letters, digits and hyphens, at most 64, like `cajero`),
@@ -440,8 +447,8 @@ person as a spreadsheet and take it back ([`docs/CATALOG_SHEETS.md`](CATALOG_SHE
 - **`export_catalog_sheet`** writes the catalog: `format: "xlsx"` a workbook with one sheet per
   type, or only `type`; `format: "csv"` one `type`. The bytes are the engine's export, written
   through the rules of the other export tools: an existing file only with `overwrite: true`, the
-  `.lila` itself never. `report` gives `unknownTypes` (objects of types this build does not know:
-  not exported), `excluded` (catalog files that could not be read, a count of files), `lossy`
+  `.lila` itself never. `report` gives `unknownTypes` (objects of types without a sheet: positions,
+  persons and types this build does not know; not exported), `excluded` (catalog files that could not be read, a count of files), `lossy`
   cells (characters a workbook cannot hold were dropped) and `tooLong` cells (their rows are left
   out), each named `<type>/<id>`.
 - **`import_catalog_sheet`** reads the sheet (a `.csv` needs `type`; with an `.xlsx`, `type` reads
@@ -989,8 +996,8 @@ answer with a summary unless `detail: "full"`).
 | `delete_scenario` | `lila scenario delete` | `dryRun` is `--dry-run`. |
 | `list_catalog` | `lila catalog list` | |
 | `get_catalog_object` | `lila catalog show` | |
-| `create_catalog_object` | `lila catalog create` | `unitRef`, `parentRef`, `ownerRef` are `--unit-ref`, `--parent-ref`, `--owner-ref`; `attributes` are `--attribute name=value`. |
-| `update_catalog_object` | `lila catalog update` | `baseRevision` is `--base-revision`; `null` is `""`, and `--clear-attributes` for `attributes`. |
+| `create_catalog_object` | `lila catalog create` | `unitRef`, `parentRef`, `ownerRef` are `--unit-ref`, `--parent-ref`, `--owner-ref`; `attributes` are `--attribute name=value`; `roleRefs`, `positionRefs`, `poolLinks` are a repeated `--role-ref`, `--position-ref`, `--pool-link process=pool`; `head` is `--head`/`--no-head`. |
+| `update_catalog_object` | `lila catalog update` | `baseRevision` is `--base-revision`; `null` is `""`, and `--clear-attributes`, `--clear-role-refs`, `--clear-position-refs`, `--clear-pool-links` for the lists. |
 | `delete_catalog_object` | `lila catalog delete` | `replaceWith` is `--replace-with`, `removeReferences` is `--remove-references`. |
 | `find_usages` | `lila catalog usages` | |
 | `adopt_reference` | `lila catalog adopt` | `ref` is a positional. |

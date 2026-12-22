@@ -17,7 +17,8 @@
  */
 import { annotatableElements } from '../bpmn/annotate.js';
 import { messages, type Locale } from '../messages/index.js';
-import { isLevels, type CatalogObject } from './catalog.js';
+import { gridOf, type CatalogObject } from './catalog.js';
+import { hasMalformedPoolLinks, type PoolLinkUse } from './pool-links.js';
 import { processesOf } from './repository.js';
 import type { ProjectDocument } from './types.js';
 import { formatVersionOf } from './upgrade.js';
@@ -37,7 +38,8 @@ export type CatalogWarningCode =
   | 'W-ACTIVIDAD-SIN-RESPONSABLE'
   | 'W-REF-DUPLICADA'
   | 'W-RIESGO-FUERA-DE-ESCALA'
-  | 'W-RIESGO-EVALUACION-INCOMPLETA';
+  | 'W-RIESGO-EVALUACION-INCOMPLETA'
+  | 'W-ENLACE-POOL';
 
 /** A warning about an element of a process. */
 export interface ProcessCatalogWarning {
@@ -81,7 +83,19 @@ export interface AssessmentCatalogWarning {
   readonly message: string;
 }
 
-export type CatalogWarning = ProcessCatalogWarning | ObjectCatalogWarning | AssessmentCatalogWarning;
+/** A warning about the `poolLinks` of a role (RM-03 § 8.2). */
+export interface PoolLinkCatalogWarning {
+  readonly code: 'W-ENLACE-POOL';
+  /** The role, as `<type>/<id>`. */
+  readonly object: string;
+  readonly field: 'poolLinks';
+  /** The pool key of the link; absent, with `process`, for a malformed value. */
+  readonly ref?: string;
+  readonly process?: string;
+  readonly message: string;
+}
+
+export type CatalogWarning = ProcessCatalogWarning | ObjectCatalogWarning | AssessmentCatalogWarning | PoolLinkCatalogWarning;
 
 /** The BPMN types `W-ACTIVIDAD-SIN-RESPONSABLE` looks at: tasks, sub-processes and call activities. */
 const ACTIVITY_TYPES: ReadonlySet<string> = new Set([
@@ -108,27 +122,30 @@ function isProcessUse(use: CatalogUse): use is ProcessUse {
  * `scaleRef` matches no scale: its `W-REF-SIN-CATALOGO` is the one warning. A scale without a grid
  * says nothing about its range.
  */
-function assessmentWarnings(object: CatalogObject, scales: ReadonlyMap<unknown, CatalogObject>, locale: Locale): AssessmentCatalogWarning[] {
-  const scale = scales.get(object.scaleRef);
-  if (object.scaleRef !== undefined && scale === undefined) return [];
+function assessmentWarnings(
+  object: CatalogObject,
+  grids: ReadonlyMap<unknown, readonly [number, number] | null>,
+  locale: Locale,
+): AssessmentCatalogWarning[] {
+  if (object.scaleRef !== undefined && !grids.has(object.scaleRef)) return [];
   const M = messages(locale).codes;
   const at = catalogKey(object);
   const warnings: AssessmentCatalogWarning[] = [];
   const incomplete = 'W-RIESGO-EVALUACION-INCOMPLETA';
   const valued = ['inherentLikelihood', 'inherentImpact', 'residualLikelihood', 'residualImpact'].some((f) => object[f] !== undefined);
-  if (scale === undefined && valued) {
+  if (object.scaleRef === undefined && valued) {
     warnings.push({ code: incomplete, object: at, field: 'scaleRef', message: M['W-RIESGO-EVALUACION-INCOMPLETA/sin-escala'](at) });
   }
-  const grid = scale !== undefined && isLevels(scale.likelihoodLevels) && isLevels(scale.impactLevels) ? [scale.likelihoodLevels.length, scale.impactLevels.length] : undefined;
+  const grid = grids.get(object.scaleRef);
   for (const pair of ['inherent', 'residual']) {
     const [first, second] = [`${pair}Likelihood`, `${pair}Impact`];
     const [likelihood, impact] = [object[first], object[second]];
     if ((likelihood === undefined) !== (impact === undefined)) {
       const [field, partner] = likelihood === undefined ? [second, first] : [first, second];
       warnings.push({ code: incomplete, object: at, field, message: M[incomplete](at, pair, field, partner) });
-    } else if (grid !== undefined && typeof likelihood === 'number' && typeof impact === 'number' && (likelihood > grid[0]! || impact > grid[1]!)) {
+    } else if (grid && typeof likelihood === 'number' && typeof impact === 'number' && (likelihood > grid[0] || impact > grid[1])) {
       const code = 'W-RIESGO-FUERA-DE-ESCALA';
-      warnings.push({ code, object: at, field: likelihood > grid[0]! ? first : second, message: M[code](at, pair, likelihood, impact, scale!.id) });
+      warnings.push({ code, object: at, field: likelihood > grid[0] ? first : second, message: M[code](at, pair, likelihood, impact, String(object.scaleRef)) });
     }
   }
   return warnings;
@@ -148,10 +165,11 @@ export function objectWarnings(
   const M = messages(options.locale ?? 'en').codes;
   const typesOf = new Map<string, string>();
   const keys = new Set<string>();
-  const scales = new Map<unknown, CatalogObject>();
+  /** The grid of each scale, by id: computed once, not once per risk. */
+  const grids = new Map<unknown, readonly [number, number] | null>();
   for (const object of catalog) {
     keys.add(catalogKey(object));
-    if (object.type === 'risk-scale') scales.set(object.id, object);
+    if (object.type === 'risk-scale') grids.set(object.id, gridOf(object));
     if (!typesOf.has(object.id)) typesOf.set(object.id, object.type);
   }
   const warnings: CatalogWarning[] = [];
@@ -179,9 +197,36 @@ export function objectWarnings(
       }
       if (twice.has(ref)) warnings.push({ code: 'W-REF-DUPLICADA', ...base, message: M['W-REF-DUPLICADA'](at, field, ref) });
     }
-    if (object.type === 'risk') warnings.push(...assessmentWarnings(object, scales, options.locale ?? 'en'));
+    if (object.type === 'risk') warnings.push(...assessmentWarnings(object, grids, options.locale ?? 'en'));
   }
   return warnings;
+}
+
+/**
+ * `W-ENLACE-POOL` (RM-03 § 8.2), in catalog order and then link order: a malformed value, or a
+ * link whose process or pool does not exist. `links` is `UsageIndex.poolLinks`.
+ */
+function poolLinkWarnings(document: ProjectDocument, links: readonly PoolLinkUse[], locale: Locale): CatalogWarning[] {
+  const M = messages(locale).codes;
+  const processes = new Set(processesOf(document).map((p) => p.id));
+  const byRole = new Map<string, PoolLinkUse[]>();
+  for (const link of links) {
+    if (link.resolved) continue;
+    const list = byRole.get(link.role);
+    if (list === undefined) byRole.set(link.role, [link]);
+    else list.push(link);
+  }
+  return (document.catalog ?? []).flatMap((object): CatalogWarning[] => {
+    if (object.type !== 'role') return [];
+    const base = { code: 'W-ENLACE-POOL', object: catalogKey(object), field: 'poolLinks' } as const;
+    if (hasMalformedPoolLinks(object)) return [{ ...base, message: M['W-ENLACE-POOL/formato'](base.object) }];
+    return (byRole.get(object.id) ?? []).map(({ process, pool }) => ({
+      ...base,
+      ref: pool,
+      process,
+      message: processes.has(process) ? M['W-ENLACE-POOL/recurso'](base.object, process, pool) : M['W-ENLACE-POOL/proceso'](base.object, pool, process),
+    }));
+  });
 }
 
 /**
@@ -189,7 +234,7 @@ export function objectWarnings(
  * in the order the usage index lists them, then its activities without a Responsible, each in the
  * order the model is walked (flow elements, a sub-process's content right after it, then lanes).
  * Every `bpmn:process` of the model counts, pools that are not simulated included. The object
- * warnings (`objectWarnings`), which are of the whole repository, follow. `[]` for a
+ * warnings (`objectWarnings`), which are of the whole repository, follow, then `W-ENLACE-POOL`. `[]` for a
  * version 1 or 2 document. `index` is `usageIndex(document)` when the caller already has it.
  * Throws `AnnotationContentLossError` where `usageIndex` would.
  */
@@ -240,5 +285,9 @@ export async function lintCatalog(
       });
     }
   }
-  return [...warnings, ...objectWarnings(document.catalog ?? [], { locale: options.locale })];
+  return [
+    ...warnings,
+    ...objectWarnings(document.catalog ?? [], { locale: options.locale }),
+    ...poolLinkWarnings(document, usage.poolLinks, options.locale ?? 'en'),
+  ];
 }
