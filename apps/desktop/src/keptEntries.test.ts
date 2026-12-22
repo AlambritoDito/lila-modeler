@@ -753,4 +753,40 @@ describe('a restored recovery copy and the files added after the crash (#1002)',
     await expect(writeProjectKeeping(sources, folder, document, { saveAs: true })).rejects.toMatchObject({ code: 'E-CAMBIO-EXTERNO' });
     expect(await folderHashes(folder)).toEqual(hashes);
   });
+  it('a folder with only model.bpmn: a new scenario does not overwrite one created outside (#1028)', async () => {
+    const bare = join(dir, 'bare');
+    await mkdir(bare);
+    await writeFile(join(bare, 'model.bpmn'), '<definitions/>');
+    const { document } = await readProjectKeeping(sources, bare);
+    await writeFolder(bare, { 'night.scenario.json': strToU8('{"outside":true}\n') });
+    const hashes = await folderHashes(bare);
+    const edited = { ...document, scenarios: { 'night.scenario.json': { version: 1, name: 'Night' } } };
+    await expect(writeProjectKeeping(sources, bare, edited, {})).rejects.toMatchObject({ code: 'E-CAMBIO-EXTERNO' });
+    expect(await folderHashes(bare)).toEqual(hashes);
+  });
+
+  it.each([
+    ['straße', 'STRASSE'],
+    ['caf\u0065\u0301', 'caf\u00e9'],
+  ])('renaming the scenario %s to %s is not taken for a file created outside', async (from, to) => {
+    const document = (await readProjectKeeping(sources, folder)).document;
+    const named = (name: string): ProjectDocument => ({ ...document, scenarios: { [`${name}.scenario.json`]: { version: 1, name } } });
+    await writeProjectKeeping(sources, folder, named(from), {});
+    await writeProjectKeeping(sources, folder, named(to), {});
+  });
+
+  it('restored while the source could not be reached, a save does not overwrite what changed (#1028)', async () => {
+    await crash(folder);
+    const away = join(dir, 'away');
+    await rename(folder, away);
+    adoptDiskState(folder, []); // the next launch knows nothing of the folder
+    const bytes = (await readRecoveryFile(recovery))!.bytes;
+    expect((await restoreSource(sources, bytes, await readRecoverySource(recovery))).kind).toBe('gone');
+    await rename(away, folder);
+    await writeFile(join(folder, TIME_ENTRY), TIME.replace('5.2', '5.25'));
+    const hashes = await folderHashes(folder);
+    const document = (await readLilaFile(recovery)).document;
+    await expect(writeProjectKeeping(sources, folder, document, { saveAs: true })).rejects.toMatchObject({ code: 'E-CAMBIO-EXTERNO' });
+    expect(await folderHashes(folder)).toEqual(hashes);
+  });
 });

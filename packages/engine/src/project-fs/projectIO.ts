@@ -1731,27 +1731,34 @@ function refuseChanged(changed: readonly string[]): void {
 }
 
 /**
- * #1028: in a folder this process has read or written (it knows its manifest), a file it never saw
+ * Whether `dest` is an unchanged file this process knows under a name the disk treats as the same
+ * one (letter case, `ß`/`SS`, Unicode form): the same inode, whatever the two names look like.
+ */
+async function isKnownUnderAnotherName(dest: string): Promise<boolean> {
+  const { ino, dev } = await stat(dest);
+  for (const [path, known] of lastSeen) {
+    if (dirname(path) !== dirname(dest)) continue;
+    const other = await stat(path).catch(() => null);
+    if (other?.ino === ino && other.dev === dev) return sameSnapshot(await currentSnapshot(dest), known);
+  }
+  return false;
+}
+
+/**
+ * #1028: in a folder this process has read or written (it knows its manifest, or the `model.bpmn` of
+ * a folder that has none), a file it never saw
  * that holds something else than what would be written appeared since, and is not written over. A
  * folder it does not know (first save, «Save As») is not checked.
  */
 async function assertNothingAppeared(dir: string, writes: readonly PendingWrite[], overwrite: boolean): Promise<void> {
-  if (overwrite || !lastSeen.has(join(dir, MANIFEST_FILE))) return;
+  if (overwrite || !(lastSeen.has(join(dir, MANIFEST_FILE)) || lastSeen.has(join(dir, MODEL_FILE)))) return;
   const appeared: string[] = [];
   for (const { dest, content } of writes) {
     // A kept entry to be copied is not a file the writer composes.
     if (content === null || (typeof content !== 'string' && 'copyFrom' in content)) continue;
     if (lastSeen.has(dest) || !(await isRegularFile(dest))) continue;
-    const name = basename(dest);
-    // On a case-insensitive file system `dest` can be a known file listed under another case.
-    const names = await readdir(dirname(dest));
-    const listed = names.includes(name) ? name : (names.find((n) => n.toLowerCase() === name.toLowerCase()) ?? name);
-    const known = lastSeen.get(join(dirname(dest), listed));
-    const same =
-      known !== undefined
-        ? sameSnapshot(await currentSnapshot(dest), known)
-        : await readFile(dest).then((current) => current.equals(typeof content === 'string' ? Buffer.from(content) : content), () => false);
-    if (!same) appeared.push(name);
+    const same = await readFile(dest).then((current) => current.equals(typeof content === 'string' ? Buffer.from(content) : content), () => false);
+    if (!same && !(await isKnownUnderAnotherName(dest))) appeared.push(basename(dest));
   }
   refuseChanged(appeared);
 }
