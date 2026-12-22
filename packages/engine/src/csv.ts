@@ -157,7 +157,7 @@ export function resourcesRows(
   const headers = ['Id', 'Name', ...labels('resources', RESOURCE_COLUMNS)];
   const rows = Object.entries(result.resources).map(([id, metrics]) => [
     id,
-    names[id] ?? '',
+    Object.hasOwn(names, id) ? names[id]! : '',
     metrics.utilization * 100,
     metrics.busyTime,
     metrics.fixedCost,

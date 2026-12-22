@@ -24,7 +24,7 @@ From the terminal: `lila catalog export|import` ([CLI.md](CLI.md#catalog-exporti
 
 ## Layout
 
-- A workbook has one sheet per type, named exactly by the type: `role`, `unit`, `system`, `document`, `position`, `person`, `risk-scale`, `risk`, `control`. Any other sheet (`Notes`, `Summary`, a type this build does not know such as `kpi`)
+- A workbook has one sheet per type, named exactly by the type: `role`, `unit`, `system`, `document`, `position`, `person`, `risk-scale`, `risk`, `control`, `kpi`. Any other sheet (`Notes`, `Summary`, a type this build does not know)
   and hidden sheets are ignored and listed. A sheet whose name is a type renamed by the spreadsheet
   (`role (2)`) or a second sheet of one type is refused: rename it to the type it holds.
 - A CSV is one table: you say which type it holds when you import it.
@@ -46,6 +46,7 @@ The type columns, in the export's order ([CATALOG_TYPES.md](CATALOG_TYPES.md) §
 | `risk-scale` | `likelihoodLevels`, `impactLevels`, `bands` |
 | `risk` | `ownerRef`, `ownerRef.name`, `controlRefs`, `controlRefs.name`, `scaleRef`, `scaleRef.name`, `inherentLikelihood`, `inherentImpact`, `residualLikelihood`, `residualImpact`, `assessedOn` |
 | `control` | `ownerRef`, `ownerRef.name`, `kind`, `method`, `frequency`, `key`, `evidenceRefs`, `evidenceRefs.name` |
+| `kpi` | `ownerRef`, `ownerRef.name`, `unit`, `target`, `tolerance`, `direction`, `frequency`, `source`, `metric`, `scenario` |
 
 The `risk`, `control` and `risk-scale` sheets of the risk register workbook have the same columns
 and import the same way; its summary sheet is ignored.

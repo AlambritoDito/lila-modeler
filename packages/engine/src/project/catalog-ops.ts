@@ -1,7 +1,7 @@
 /**
  * Operations on the catalog of a repository (#672, RM-01 § 2.3, § 3.4, § 5.4): list, read, create,
  * update, delete and adopt catalog objects. One mechanism for the known catalog types (role, unit,
- * system, document, position, person, risk scale, risk, control).
+ * system, document, position, person, risk scale, risk, control, KPI).
  *
  * Every operation is pure: it takes a document and returns a new one plus a change summary, and
  * never mutates its input, so a caller can keep the previous document as an undo snapshot (#93)
@@ -188,6 +188,7 @@ export const SETTABLE: Readonly<Record<string, readonly string[]>> = {
   // The assessment fields of a risk have checks of their own on top of these (`assessmentProblem`).
   risk: TYPE_FIELDS.risk,
   control: ['ownerRef', 'kind', 'method', 'frequency', 'key', 'evidenceRefs'],
+  kpi: TYPE_FIELDS.kpi,
 };
 /** Every field a request may name: a type that does not take one refuses it (`unknown-field`). */
 const TYPE_FIELD_NAMES = [...new Set([...Object.values(SETTABLE).flat(), ...TYPE_FIELDS.risk])];

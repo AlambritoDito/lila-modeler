@@ -481,7 +481,7 @@ same rules. Every subcommand takes the `.lila` as its first positional:
   with the file's format version. `--json` prints `list_catalog`'s `{ file, formatVersion, objects }`.
 - `lila catalog show <project.lila> <id>` prints one object whole, with its revision (pass it as
   `--base-revision` to `update`). `--json` prints `get_catalog_object`'s `{ file, object }`.
-- `lila catalog create <project.lila> --type role|unit|system|document|position|person|risk-scale|risk|control --name <name>` creates an
+- `lila catalog create <project.lila> --type role|unit|system|document|position|person|risk-scale|risk|control|kpi --name <name>` creates an
   object with a generated id (`<type>-` and 12 characters) and revision 1. `--description text`,
   `--attribute name=value` (repeatable, in order), `--unit-ref id` (a role or a position),
   `--parent-ref id` (a unit), `--owner-ref id` and `--url url` (a system or a document),
@@ -492,7 +492,12 @@ same rules. Every subcommand takes the `.lila` as its first positional:
   For a risk: `--owner-ref` and `--control-ref id` (repeatable, in order). For a control:
   `--owner-ref`, `--kind preventive|detective|corrective`, `--method manual|semi-automated|automated`,
   `--frequency continuous|per-event|daily|weekly|monthly|quarterly|yearly|ad-hoc`, `--key`/`--no-key`
-  (a key control) and `--evidence-ref id` (a document; repeatable, in order). For a risk scale:
+  (a key control) and `--evidence-ref id` (a document; repeatable, in order). For a KPI:
+  `--owner-ref` (a role), `--unit text` (at most 32 characters), `--target n`, `--tolerance n` (0 or
+  more), `--direction higher|lower|target`, `--frequency` (as for a control),
+  `--source manual|simulated|observed`, `--metric token`
+  ([KPI_MEASUREMENTS.md](KPI_MEASUREMENTS.md) § 5.1) and `--scenario name.scenario.json`; write a
+  negative number as `--target=-1`. For a risk scale:
   `--likelihood-level label` and `--impact-level label` (repeatable, lowest first, 2 to 10 of
   each, both required) and `--band from=name` (repeatable; `from` is the lowest score, likelihood
   times impact, of the band, the first `1`, ascending; the name is everything after the first `=`).
@@ -615,7 +620,7 @@ and the element table of the processes — the MCP tools `export_catalog_sheet` 
 `import_catalog_sheet` ([`docs/MCP.md`](MCP.md#the-catalog)) over the same engine functions:
 
 - `lila catalog export <project.lila> --out <file.xlsx|file.csv>` writes the catalog: a workbook
-  with one sheet per type (`role`, `unit`, `system`, `document`, `position`, `person`, `risk-scale`, `risk`, `control`), or only `--type t`; a `.csv` is
+  with one sheet per type (`role`, `unit`, `system`, `document`, `position`, `person`, `risk-scale`, `risk`, `control`, `kpi`), or only `--type t`; a `.csv` is
   one type, so it needs `--type`. It prints the file and the report: `unknown types: 0`, or, when objects are left out,
   `types without a sheet` (types this build does not know, not exported), `excluded files` (catalog files that could not be
   read: a count of files), each cell that lost characters a workbook cannot hold (`lossy cell:
@@ -721,6 +726,44 @@ refusal (unknown or ambiguous scale, unknown process, a basis that is not one) e
 
 ```bash
 npx lila risk matrix examples/pedido.lila
+```
+Exit code: `0`.
+
+## `insights` (#927)
+
+Read-only views of a `.lila`: what one process involves, where an object is used and what is
+missing. The same figures as the app, and the same answers as the MCP tools `get_process_card`,
+`get_object_card` and `get_repository_summary`. No command writes the `.lila`, and a project folder
+is refused.
+
+- `lila insights process <project.lila> [--process slug]`: the roles (with RACI letters), systems,
+  documents, inputs, outputs, risks and controls of a process with the elements that use each, what
+  it calls, who calls it and its last saved run. `--process` is implicit when the project holds one.
+- `lila insights object <project.lila> --id id [--type type]`: the card of a role, unit, system,
+  document, risk or control: its fields and references, the processes and objects that use it and,
+  for a role, its holders and pool links; for a risk, both assessments. `--type` is needed when
+  objects of several types have the id.
+- `lila insights summary <project.lila>`: activities without a responsible, unresolved references,
+  calls, pool links and map targets, unused objects, risks without a control or an assessment and
+  elements with an uncontrolled risk. Each section says how much it examined, whether it was not
+  checked and why, and whether it is partial because a process could not be read.
+
+Every one takes `[--json] [--xlsx out.xlsx [--force]] [--persons] [--locale en|es]`. Without flags it
+prints text. `--json` prints the whole answer. `--xlsx` writes the same workbook as the app's engine,
+atomically: an existing file is not replaced without `--force`, and the `.lila` never is; with
+`--json`, stdout holds only the JSON. A figure with no data says `no data` in the text and is
+absent from the JSON. Scenarios or runs that could not be read are warnings on stderr.
+
+**Persons.** By default the output (text, JSON and workbook) carries no person's name: the holders
+of a role are its positions and how many persons hold them, and a summary row about a person has
+neither name nor id. `--persons` adds them. They are personal data: an agent that reads this output
+sends them to its model provider ([`docs/CATALOG_TYPES.md`](CATALOG_TYPES.md) § 4.3).
+
+A refusal (not a `.lila`, unknown process or id, an id of several types, a type without a card)
+exits `1`.
+
+```bash
+npx lila insights summary examples/pedido.lila
 ```
 Exit code: `0`.
 

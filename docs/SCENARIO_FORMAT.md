@@ -268,7 +268,7 @@ Errors vs. warnings: an **error** prevents simulation; a **warning** travels in 
 - **Chains allowed**: A `extends` B `extends` C. It is resolved from the root down (C, then B, then A).
 - **Cycles rejected**: any cycle in the chain is an error, citing the files involved.
 - **Paths relative to the child's file**, not to the working directory. `model` is also resolved relative to the file where it is written.
-- **`__proto__`, `constructor`, and `prototype` are ignored**: in JavaScript these are not ordinary keys (they write onto the object's prototype), so the merge skips them in any object at any depth, without warning. No field in § 2 is named this way; inside an array they are caught by the schema as `E-CLAVE-DESCONOCIDA` (LILA-204).
+- **`__proto__` cannot be a calendar, resource or element id**: in JavaScript it is not an ordinary key (writing it changes the object's prototype), so a file that uses it in `calendars`, `resources` or `elements` is refused by name, with its path. Anywhere else the merge skips it, at any depth (LILA-204). `constructor`, `prototype`, `toString`, `valueOf` and `hasOwnProperty` are ids like any other (#802).
 - Validation (§ 5) applies **to the resolved scenario**, not to each file separately: that is why a delta may omit `model` and `run`.
 
 ---

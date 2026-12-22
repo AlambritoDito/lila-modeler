@@ -5,7 +5,7 @@
  */
 import { csvUnprefix } from '../csv.js';
 import type { ReadCell } from '../xlsx-read.js';
-import { CONTROL_TOKENS, isDate, parseIdListCell } from './catalog-values.js';
+import { CONTROL_TOKENS, isDate, KPI_TOKENS, parseIdListCell } from './catalog-values.js';
 import type { CatalogAttribute } from './catalog.js';
 
 /**
@@ -58,6 +58,9 @@ function tooDeep(text: string): boolean {
   }
   return false;
 }
+
+/** The tokens of every `enum` column, by its key; a key two types share has the same tokens in both. */
+const ENUM_TOKENS: Readonly<Record<string, readonly string[]>> = { ...CONTROL_TOKENS, ...KPI_TOKENS };
 
 const NUMBER = /^\s*[-+]?(\d+(\.\d*)?|\.\d+)(e[-+]?\d+)?\s*$/i;
 const ATTRIBUTES_SHAPE = '"attributes" must be a list of { "name", "value" } text pairs.';
@@ -174,7 +177,7 @@ export function parseCatalogCell(kind: TableColumnKind, cell: ReadCell | undefin
       if (options.date === true) return dateRefused;
       const token = text?.trim() ?? '';
       if (token === '') return { value: undefined };
-      const tokens: readonly string[] = Object.hasOwn(CONTROL_TOKENS, key) ? CONTROL_TOKENS[key as keyof typeof CONTROL_TOKENS] : [];
+      const tokens = Object.hasOwn(ENUM_TOKENS, key) ? ENUM_TOKENS[key]! : [];
       return tokens.includes(token) ? { value: token } : { reason: 'invalid', message: `"${key}" must be one of ${tokens.join(', ')}.` };
     }
   }

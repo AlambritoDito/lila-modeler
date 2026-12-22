@@ -52,14 +52,14 @@ If time runs out, cut #917 first and then #916.
 ## 3. Contracts
 
 Read before writing issues or code. New formats get a contract in `docs/` and an ADR (the next
-free number is 037) before their implementation.
+free number is 039) before their implementation.
 
 | Topic | Document |
 |---|---|
 | Repository, identity, revisions, reserved names | [REPOSITORY_CONTRACT.md](REPOSITORY_CONTRACT.md) (RM-01) |
 | Maps | [MAPS_FORMAT.md](MAPS_FORMAT.md) (RM-02) |
 | Catalog types, KPI definition | [CATALOG_TYPES.md](CATALOG_TYPES.md) (RM-03) |
-| Attachments, not implemented; § 14 is out of date (#827) | [ATTACHMENTS.md](ATTACHMENTS.md) (RM-04) |
+| Attachments (kept entries are built, attachments are not) | [ATTACHMENTS.md](ATTACHMENTS.md) (RM-04) |
 | BPMN extension | [BPMN_EXTENSION.md](BPMN_EXTENSION.md) |
 | Phases and rules of the product | [ROADMAP.md](ROADMAP.md) |
 | Themes and branding | [THEMES.md](THEMES.md), [branding decision](design/branding/DECISION.md) |

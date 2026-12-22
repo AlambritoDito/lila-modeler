@@ -228,7 +228,7 @@ const AMBIGUOUS_NUMBER = /^[-+]?\d{1,3}[.,]\d{3}$/;
  * Keys the file may not name: on a plain object they reach `Object.prototype` instead of an own
  * property. A row whose id is one of them is an error; every other lookup goes through `own`.
  */
-const RESERVED_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+const RESERVED_KEYS = new Set(['__proto__']);
 
 export function isReservedKey(key: string): boolean {
   return RESERVED_KEYS.has(key);

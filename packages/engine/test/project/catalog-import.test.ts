@@ -432,10 +432,10 @@ describe('cells', () => {
   test('unknown columns and sheets are ignored and reported; a missing id column refuses the sheet; a CSV needs its type', () => {
     const { document } = hotel();
     const sheets = edit(xlsx(document), 'role', AUDITOR, { 'owner email': 'a@example.test' });
-    sheets.push({ name: 'Notes', rows: [['anything']] }, { name: 'Summary', rows: [['type', 'rows']] }, { name: 'kpi', rows: [['id', 'name']] });
+    sheets.push({ name: 'Notes', rows: [['anything']] }, { name: 'Summary', rows: [['type', 'rows']] }, { name: 'goal', rows: [['id', 'name']] });
     const plan = planCatalogImport(document, sheets, XLSX);
     expect(plan.ignoredColumns).toEqual([{ sheet: 'role', column: 'owner email' }]);
-    expect(plan.ignoredSheets).toEqual(['Notes', 'Summary', 'kpi']);
+    expect(plan.ignoredSheets).toEqual(['Notes', 'Summary', 'goal']);
     expect(plan.refused).toEqual([]);
     expect(plan.rows).toHaveLength(12);
 

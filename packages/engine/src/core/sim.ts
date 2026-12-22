@@ -137,7 +137,7 @@ export function poolCapacityBound(
   try {
     return compileCapacity(
       slices.map((slice) => {
-        const def = calendars[slice.calendar];
+        const def = Object.hasOwn(calendars, slice.calendar) ? calendars[slice.calendar] : undefined;
         return { calendar: def === undefined ? undefined : compileCalendar(def, 0), capacity: slice.capacity };
       }),
       0,
@@ -279,7 +279,7 @@ export function assertSupportedResourceScenario(scenario: SimScenario, locale: L
     const uses = element.resources ?? [];
     const seen = new Set<string>();
     for (const use of uses) {
-      const pool = pools[use.ref];
+      const pool = Object.hasOwn(pools, use.ref) ? pools[use.ref] : undefined;
       if (pool === undefined) {
         throw new Error(coded('E-REC-DESCONOCIDO', M['E-REC-DESCONOCIDO/en-elemento'](elementId, use.ref)));
       }

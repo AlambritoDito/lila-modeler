@@ -28,7 +28,7 @@ import { GHOST_ROLE, hotelTables, INVOICE_TPL, KEY_ENCODER, PMS, REG_CARD } from
 
 // The same baselines as catalog-import.test.ts: they change with the engine version (the manifest names it).
 const HOTEL_SHA = '97fb9402177ad48e478dbc4cf3c00dec52111f73f3299042a29206c4d6be9f60';
-const VARIANTS_SHA = 'c3cacdebcacbe53d327940cdf99ac68ae40f58328998f04e68daff26096cc22b';
+const VARIANTS_SHA = 'b01d15c1696c9d11b2d463f6899ffead0174bc3cadfb0ab0391cd4fc6c9eead7';
 
 const sha = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex');
 
@@ -36,12 +36,12 @@ function hotel(): { document: ProjectDocument; preserved: LilaPreserved } {
   return decodeLilaArchive(encodeLila(hotelTables()));
 }
 
-/** #822's variants: unknown `kpi`, long text, BEL in a name, an excluded and a hand-formatted file. */
+/** #822's variants: unknown `goal`, long text, BEL in a name, an excluded and a hand-formatted file. */
 function variants(): { document: ProjectDocument; preserved: LilaPreserved } {
   const base = hotelTables();
   const catalog = [
     ...(base.catalog ?? []),
-    { type: 'kpi', id: 'kpi-h1n0sh0w2r3k', name: 'No-show', revision: 1 },
+    { type: 'goal', id: 'goal-h1n0sh0w2r3k', name: 'No-show', revision: 1 },
     { type: 'unit', id: 'unit-h5l0ngd3sc9x', name: 'Housekeeping', revision: 1, description: 'x'.repeat(32_768) },
     { type: 'role', id: 'role-h9b3llb0y4t2', name: 'Bell\u0007boy', revision: 1 },
   ];
@@ -101,7 +101,7 @@ describe('catalogColumns', () => {
 
   test('an unknown type is read-only on every column', () => {
     const { document } = variants();
-    const columns = catalogColumns(object(document, 'kpi', 'kpi-h1n0sh0w2r3k'));
+    const columns = catalogColumns(object(document, 'goal', 'goal-h1n0sh0w2r3k'));
     expect(columns.every((c) => !c.editable && c.reason === 'read-only')).toBe(true);
   });
 });
@@ -239,7 +239,7 @@ describe('applyCatalogEdits', () => {
 
   test('variants: unknown type, excluded id, hand-formatted no-op', () => {
     const { document, preserved } = variants();
-    expect(applyCatalogEdits(document, [cell('kpi', 'kpi-h1n0sh0w2r3k', 1, 'name', 'Late')]).refusals.map((r) => r.reason)).toEqual(['read-only']);
+    expect(applyCatalogEdits(document, [cell('goal', 'goal-h1n0sh0w2r3k', 1, 'name', 'Late')]).refusals.map((r) => r.reason)).toEqual(['read-only']);
     expect(applyCatalogEdits(document, [cell('role', 'role-h0br0k3n0000', 1, 'name', 'Fixed')]).refusals.map((r) => r.reason)).toEqual(['unknown-id']);
     const porter = object(document, 'role', 'role-h0h4nd0f0rm1');
     const edits = catalogColumns(porter).filter((c) => c.editable).map((c) => cell('role', porter.id, 4, c.key, formatCatalogCell(porter, c.key)));

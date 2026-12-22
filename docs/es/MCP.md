@@ -175,11 +175,11 @@ mismo pipeline (`loadResolvedScenario`, `validateScenario`, `writeJsonAtomic`).
   `.lila`, sin escribir nada. Devuelve `{ file, formatVersion, objects }`.
 - **`get_catalog_object({ project, id, type?, locale? })`** (#672) — lee un objeto del catálogo, sin
   escribir nada. Devuelve `{ file, object }`.
-- **`create_catalog_object({ project, type, name, description?, attributes?, unitRef?, parentRef?, ownerRef?, url?, roleRefs?, head?, positionRefs?, poolLinks?, controlRefs?, kind?, method?, frequency?, key?, evidenceRefs?, likelihoodLevels?, impactLevels?, bands?, dryRun?, locale? })`**
+- **`create_catalog_object({ project, type, name, description?, attributes?, unitRef?, parentRef?, ownerRef?, url?, roleRefs?, head?, positionRefs?, poolLinks?, controlRefs?, kind?, method?, frequency?, key?, evidenceRefs?, unit?, target?, tolerance?, direction?, source?, metric?, scenario?, likelihoodLevels?, impactLevels?, bands?, dryRun?, locale? })`**
   (#672) — crea un rol, una unidad, un sistema, un documento, un puesto, una persona, una escala de
-  riesgo, un riesgo o un control. Devuelve `{ file, dryRun, changed,
+  riesgo, un riesgo, un control o un KPI. Devuelve `{ file, dryRun, changed,
   written, object, created, updated, deleted, processes, wouldUpgrade, note? }`.
-- **`update_catalog_object({ project, id, type?, baseRevision, name?, description?, attributes?, unitRef?, parentRef?, ownerRef?, url?, roleRefs?, head?, positionRefs?, poolLinks?, controlRefs?, kind?, method?, frequency?, key?, evidenceRefs?, likelihoodLevels?, impactLevels?, bands?, dryRun?, locale? })`**
+- **`update_catalog_object({ project, id, type?, baseRevision, name?, description?, attributes?, unitRef?, parentRef?, ownerRef?, url?, roleRefs?, head?, positionRefs?, poolLinks?, controlRefs?, kind?, method?, frequency?, key?, evidenceRefs?, unit?, target?, tolerance?, direction?, source?, metric?, scenario?, likelihoodLevels?, impactLevels?, bands?, dryRun?, locale? })`**
   (#672) — renombra un objeto o cambia sus campos. Devuelve lo mismo que `create_catalog_object`.
 - **`assess_risk({ project, id, baseRevision, scaleRef?, inherent?, residual?, assessedOn?, dryRun?, locale? })`**
   (#772) — fija o quita la evaluación de un riesgo. Devuelve lo mismo que `create_catalog_object`.
@@ -419,7 +419,7 @@ guardó el archivo; `summary` dice en una línea lo que pasó.
 
 El catálogo de un repositorio (`docs/es/REPOSITORY_CONTRACT.md`, #672) guarda los roles, unidades,
 sistemas y documentos a los que se refieren sus modelos, y también puestos, personas, escalas de
-riesgo, riesgos y controles. Los modelos nunca guardan un nombre, solo
+riesgo, riesgos, controles y KPI. Los modelos nunca guardan un nombre, solo
 el id del objeto: `annotate_element` lo escribe en `responsibilities[].roleRef` o en `refs`, y lo
 sigue escribiendo tal como se le da, sin comprobarlo contra el catálogo. Estas ocho tools manejan
 los objetos:
@@ -429,7 +429,7 @@ los objetos:
   rol, `parentRef` en una unidad, `ownerRef` y `url` en un sistema o un documento, `unitRef`,
   `roleRefs` y `head` en un puesto, `positionRefs` en una persona, `likelihoodLevels`,
   `impactLevels` y `bands` en una escala de riesgo, `ownerRef`, `controlRefs` y la evaluación en un
-  riesgo, `ownerRef`, `kind`, `method`, `frequency`, `key` y `evidenceRefs` en un control). Una
+  riesgo, `ownerRef`, `kind`, `method`, `frequency`, `key` y `evidenceRefs` en un control, `ownerRef`, `unit`, `target`, `tolerance`, `direction`, `frequency`, `source`, `metric` y `scenario` en un KPI). Una
   persona (`person`) es un dato personal que viaja con cada copia del archivo. Los objetos de tipos
   que esta versión no conoce (escritos por una versión más nueva) también se listan, y son de solo
   lectura.
@@ -835,6 +835,50 @@ Tres tools de solo lectura (`readOnlyHint: true`) sobre las vistas de
 { "name": "get_process_risks", "arguments": { "project": "hotel.lila", "process": "check-in" } }
 ```
 
+## Fichas y resumen
+
+Tres tools de solo lectura (`readOnlyHint: true`) que responden lo que imprime
+`lila insights process|object|summary --json` ([`docs/es/CLI.md`](CLI.md)): qué involucra un
+proceso, dónde se usa un objeto y qué falta. `project` es un archivo `.lila`; una carpeta de proyecto
+se rechaza y no se escribe nada.
+
+- **`get_process_card({ project, process?, locale? })`** — devuelve `{ id?, slug, name, checked,
+  unreadable?, roles, systems, documents, inputs, outputs, risks, controls, calls, calledBy,
+  lastRun }`. `process` es un slug, implícito cuando el proyecto tiene uno. Con `unreadable` el
+  modelo no se pudo leer y las listas no vienen. Una cifra de `lastRun` sin datos no viene; no es 0.
+- **`get_object_card({ project, id, type?, persons?, locale? })`** — devuelve la ficha de un rol,
+  unidad, sistema, documento, riesgo o control: `{ object, references, processUses, objectUses,
+  unreadable }`, más `holders` y `poolLinks` en un rol e `inherent`, `residual` y `controls` en un
+  riesgo. `type` hace falta cuando objetos de varios tipos tienen el id (el error los nombra).
+- **`get_repository_summary({ project, section?, offset?, persons?, locale? })`** — devuelve
+  `unreadable` y nueve secciones: `activitiesWithoutResponsible`, `unresolvedReferences`,
+  `unresolvedCalls`, `unresolvedPoolLinks`, `unresolvedMapTargets`, `unusedObjects`,
+  `risksWithoutControl`, `elementsWithUncontrolledRisk` y `risksWithoutAssessment`. Una revisada es
+  `{ checked, examined, total, rows, partial? }`; una sin revisar, `{ checked: false, reason }`.
+  Cada sección trae como mucho 500 `rows` (menos si la página fuera demasiado grande); el resto se
+  pide con `section` y `offset`. `total` es el único miembro que no tiene el `--json` de la CLI.
+
+**Personas.** Por defecto ninguna respuesta lleva el nombre de una persona: los titulares de un rol
+son sus `positions` y un `personCount`, y una fila del resumen sobre una persona no tiene nombre ni
+id. `persons: true` los añade. Son datos personales, y todo lo que devuelve una tool se envía al
+proveedor del modelo del agente ([`docs/CATALOG_TYPES.md`](../CATALOG_TYPES.md) § 4.3).
+
+Una respuesta que pasaría de 9 MB se rechaza (`lila insights … --json` la escribe entera). Los
+escenarios o corridas que el proyecto no pudo leer vienen en un segundo texto,
+`{ "problems": [...] }`.
+
+```json
+{ "name": "get_process_card", "arguments": { "project": "hotel.lila", "process": "check-in" } }
+```
+
+```json
+{ "name": "get_object_card", "arguments": { "project": "hotel.lila", "id": "role-h5rc9p4t1n6s" } }
+```
+
+```json
+{ "name": "get_repository_summary", "arguments": { "project": "hotel.lila", "section": "unusedObjects", "offset": 500 } }
+```
+
 ## Herramientas de modelado para agentes
 
 `annotate_element`, `define_attribute`, `get_raci_matrix`, `import_scenario_sheet`,
@@ -1070,12 +1114,15 @@ completo en un archivo, como `saveTo` (las tools responden con un resumen salvo 
 | `delete_scenario` | `lila scenario delete` | `dryRun` es `--dry-run`. |
 | `list_catalog` | `lila catalog list` | |
 | `get_catalog_object` | `lila catalog show` | |
-| `create_catalog_object` | `lila catalog create` | `unitRef`, `parentRef`, `ownerRef` son `--unit-ref`, `--parent-ref`, `--owner-ref`; `attributes` son `--attribute nombre=valor`; `roleRefs`, `positionRefs`, `poolLinks` son `--role-ref`, `--position-ref`, `--pool-link proceso=pool` repetidos; `head` es `--head`/`--no-head`; `controlRefs`, `evidenceRefs` son `--control-ref`, `--evidence-ref` repetidos; `key` es `--key`/`--no-key`; `likelihoodLevels`, `impactLevels`, `bands` son `--likelihood-level`, `--impact-level`, `--band desde=nombre` repetidos. |
+| `create_catalog_object` | `lila catalog create` | `unitRef`, `parentRef`, `ownerRef` son `--unit-ref`, `--parent-ref`, `--owner-ref`; `attributes` son `--attribute nombre=valor`; `roleRefs`, `positionRefs`, `poolLinks` son `--role-ref`, `--position-ref`, `--pool-link proceso=pool` repetidos; `head` es `--head`/`--no-head`; `controlRefs`, `evidenceRefs` son `--control-ref`, `--evidence-ref` repetidos; `key` es `--key`/`--no-key`; `unit`, `target`, `tolerance`, `direction`, `source`, `metric`, `scenario` son `--unit`, `--target`, `--tolerance`, `--direction`, `--source`, `--metric`, `--scenario` (un número negativo se escribe `--target=-1`); `likelihoodLevels`, `impactLevels`, `bands` son `--likelihood-level`, `--impact-level`, `--band desde=nombre` repetidos. |
 | `update_catalog_object` | `lila catalog update` | `baseRevision` es `--base-revision`; `null` es `""`, y `--clear-attributes`, `--clear-role-refs`, `--clear-position-refs`, `--clear-pool-links`, `--clear-control-refs`, `--clear-evidence-refs`, `--clear-bands` para las listas. |
 | `assess_risk` | `lila catalog assess` | `scaleRef` es `--scale`; `inherent` y `residual` son `--inherent P,I` y `--residual P,I`, sus `null` `--clear-inherent` y `--clear-residual`; `assessedOn` es `--assessed-on`. |
 | `get_risk_heatmap` | `lila risk heatmap` | `scale` es `--scale`, `basis` es `--basis`; `--csv` es solo de la CLI. |
 | `get_risk_control_matrix` | `lila risk matrix` | `--csv` es solo de la CLI. |
 | `get_process_risks` | `lila risk register` | `process` es `--process`; `--xlsx` (el libro del registro) es solo de la CLI. |
+| `get_process_card` | `lila insights process` | `--xlsx` (el libro) es solo de la CLI. |
+| `get_object_card` | `lila insights object` | `persons` es `--persons`; `--xlsx` es solo de la CLI. |
+| `get_repository_summary` | `lila insights summary` | `persons` es `--persons`; `section` y `offset` paginan, cosa que la CLI no necesita; `--xlsx` es solo de la CLI. |
 | `delete_catalog_object` | `lila catalog delete` | `replaceWith` es `--replace-with`, `removeReferences` es `--remove-references`. |
 | `find_usages` | `lila catalog usages` | |
 | `adopt_reference` | `lila catalog adopt` | `ref` es un argumento posicional. |

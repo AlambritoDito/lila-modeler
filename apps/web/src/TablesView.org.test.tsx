@@ -132,7 +132,8 @@ describe('the nine type tabs (#881)', () => {
   it('one tab per type before Elements, in both languages, and empty tabs without error on a project without the new types', async () => {
     await montar(base);
     expect(tabs().map((t) => t.textContent)).toEqual([...PESTANAS, T.tablas.elementos]);
-    expect(PESTANAS).toHaveLength(CATALOG_TABLE_TYPES.length);
+    // #958: `kpi` has a table, but no tab while the repository holds no KPI.
+    expect(PESTANAS).toHaveLength(CATALOG_TABLE_TYPES.length - 1);
     for (const nombre of PESTANAS.slice(4)) {
       await pestana(nombre);
       expect(dialogo().textContent).toContain(T.tablas.vacio);
@@ -140,6 +141,15 @@ describe('the nine type tabs (#881)', () => {
     }
     act(() => setLocale('es'));
     expect(tabs().map((t) => t.textContent)).toEqual(['Roles', 'Unidades', 'Sistemas', 'Documentos', 'Puestos', 'Personas', 'Escalas de riesgo', 'Riesgos', 'Controles', ES.tablas.elementos]);
+  });
+
+  it('a repository with a KPI has its `kpi` tab, after the others (#958; labels: #967)', async () => {
+    await montar({ ...base, catalog: [...base.catalog!, { type: 'kpi', id: 'constructor', name: 'Guest satisfaction', revision: 1, unit: '%' }] });
+    expect(tabs().map((t) => t.textContent)).toEqual([...PESTANAS, 'kpi', T.tablas.elementos]);
+    await pestana('kpi');
+    expect(filas()).toHaveLength(1);
+    expect(dialogo().textContent).toContain('Guest satisfaction');
+    expect(dialogo().querySelector('.catalogo-error')).toBeNull();
   });
 });
 

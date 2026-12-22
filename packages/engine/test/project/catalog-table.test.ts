@@ -109,12 +109,12 @@ describe('catalogTable', () => {
   });
 
   test('an unknown type throws LILA-CATALOG', () => {
-    expect(() => catalogTable(doc(), 'kpi')).toThrow(CatalogError);
+    expect(() => catalogTable(doc(), 'goal')).toThrow(CatalogError);
     try {
-      catalogTable(doc(), 'kpi');
+      catalogTable(doc(), 'goal');
     } catch (error) {
       expect((error as CatalogError).code).toBe('LILA-CATALOG');
-      expect((error as CatalogError).message).toBe('"kpi" is not a catalog type of this build (role, unit, system, document, position, person, risk-scale, risk, control).');
+      expect((error as CatalogError).message).toBe('"goal" is not a catalog type of this build (role, unit, system, document, position, person, risk-scale, risk, control, kpi).');
     }
   });
 
@@ -187,7 +187,7 @@ describe('the report', () => {
     const base = hotelTables();
     const catalog = [
       ...(base.catalog ?? []),
-      { type: 'kpi', id: 'kpi-h1n0sh0w2r3k', name: 'No-show', revision: 1 },
+      { type: 'goal', id: 'goal-h1n0sh0w2r3k', name: 'No-show', revision: 1 },
     ];
     const files = unzipSync(encodeLila({ ...base, catalog }));
     files['catalog/role/role-h0br0k3n0000.json'] = strToU8('{"type":"role","id":"role-h0br0k3n0000","name":"Broken","revision":1,"unitRef":5}\n');

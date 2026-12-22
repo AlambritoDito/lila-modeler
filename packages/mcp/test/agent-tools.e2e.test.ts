@@ -23,6 +23,8 @@ import { DANA, DAY_RECEPTIONIST, hotelOrgRepository, NIGHT_RECEPTIONIST } from '
 import { hotelPoolsRepository } from '../../engine/test/project/fixtures/hotel-pools.js';
 import { hotelTables } from '../../engine/test/project/fixtures/hotel-tables.js';
 import { DATA_LEAK, NO_SHOW, RECONCILIATION, riskHotelLila, SCALE_5X5, TOKENISATION } from '../../engine/test/project/fixtures/risk-hotel.js';
+import { INSIGHTS_CATALOG, insightsHotelLila } from '../../engine/test/project/fixtures/insights-hotel.js';
+import { kpiHotelLila } from '../../engine/test/project/fixtures/kpi-hotel.js';
 import { encodeLila as encodeLilaV1 } from '../../engine/test/project/fixtures/lila-v1.js';
 
 const repo = fileURLToPath(new URL('../../../', import.meta.url));
@@ -255,7 +257,7 @@ test('the catalog sheet tools (#823): export, a dry run that writes nothing, one
   const exported = await call('export_catalog_sheet', { project: 'hotel-tables.lila', format: 'xlsx', saveTo: 'cat.xlsx' });
   expect(exported.isError, exported.text).toBe(false);
   expect(JSON.parse(exported.text)).toEqual({
-    file: join(temp, 'cat.xlsx'), project: file, format: 'xlsx', types: ['role', 'unit', 'system', 'document', 'position', 'person', 'risk-scale', 'risk', 'control'],
+    file: join(temp, 'cat.xlsx'), project: file, format: 'xlsx', types: ['role', 'unit', 'system', 'document', 'position', 'person', 'risk-scale', 'risk', 'control', 'kpi'],
     report: { unknownTypes: 0, excluded: 0, lossy: [], tooLong: [] },
   });
   expect(sha(readFileSync(join(temp, 'cat.xlsx')))).toBe(sha(catalogWorkbook(document).bytes));
@@ -478,4 +480,106 @@ test('#777: the three risk views answer like `lila risk … --json`, in both lan
   expect((await call('get_process_risks', { project: 'risk-views.lila', process: 'nope' })).text).toContain('check-in, billing, check-out, archive');
   expect(readFileSync(join(temp, 'risk-views.lila'))).toEqual(before);
   expect(statSync(join(temp, 'risk-views.lila')).mtimeMs).toBe(mtime);
+}, 120_000);
+
+test('insights (#927): the MCP answers are the CLI ones, persons only when asked, nothing written', async () => {
+  const file = join(temp, 'insights.lila');
+  writeFileSync(file, await insightsHotelLila());
+  const before = createHash('sha256').update(readFileSync(file)).digest('hex');
+  const cli = (...args: string[]): Record<string, unknown> => {
+    const run = spawnSync(process.execPath, [lilaBin, 'insights', ...args, '--json'], { cwd: temp, encoding: 'utf8' });
+    expect(run.status, run.stderr).toBe(0);
+    return JSON.parse(run.stdout) as Record<string, unknown>;
+  };
+  const mcp = async (name: string, args: Record<string, unknown>): Promise<Record<string, unknown>> => {
+    const answer = await call(name, { project: 'insights.lila', ...args });
+    expect(answer.isError, answer.text).toBe(false);
+    return JSON.parse(answer.text) as Record<string, unknown>;
+  };
+
+  expect(await mcp('get_process_card', { process: 'check-in' })).toEqual(cli('process', 'insights.lila', '--process', 'check-in'));
+  for (const persons of [false, true]) {
+    const flag = persons ? ['--persons'] : [];
+    const role = await mcp('get_object_card', { id: RECEPTIONIST, persons });
+    expect(role).toEqual(cli('object', 'insights.lila', '--id', RECEPTIONIST, ...flag));
+    expect(/Ben Carter.*Dana Kowal/.test(JSON.stringify(role))).toBe(persons);
+
+    const { unreadable, ...sections } = await mcp('get_repository_summary', { persons });
+    expect(JSON.stringify(sections).includes('Dana Kowal')).toBe(persons);
+    const totals: number[] = [];
+    const bare = Object.fromEntries(
+      Object.entries(sections as Record<string, { total: number; rows: unknown[] }>).map(([name, { total, ...section }]) => {
+        expect(total).toBe(section.rows.length);
+        totals.push(total);
+        return [name, section];
+      }),
+    );
+    expect(totals).toEqual([4, 7, 1, 0, 0, 3, 2, 4, 3]);
+    expect({ unreadable, ...bare }).toEqual(cli('summary', 'insights.lila', ...flag));
+  }
+
+  expect(await call('get_object_card', { project: 'insights.lila', id: '__proto__' })).toMatchObject({ isError: true });
+  const offset = await call('get_repository_summary', { project: 'insights.lila', offset: 1, locale: 'es' });
+  expect(offset).toMatchObject({ isError: true });
+  expect(offset.text).toContain('pasa también `section`');
+  expect(createHash('sha256').update(readFileSync(file)).digest('hex')).toBe(before);
+});
+
+test('insights (#927): a section over 500 rows pages to the CLI rows; a huge answer stays under 10 MB', async () => {
+  const unused = (count: number, name: string) =>
+    Array.from({ length: count }, (_, at) => ({ type: 'system', id: `system-bulk${String(at).padStart(5, '0')}`, name: `${name} ${at}`, revision: 1 }));
+  writeFileSync(join(temp, 'many.lila'), await insightsHotelLila([...INSIGHTS_CATALOG, ...unused(1200, 'Bulk')]));
+  const section = async (project: string, offset: number) => {
+    const answer = await call('get_repository_summary', { project, section: 'unusedObjects', offset });
+    expect(answer.isError, answer.text).toBe(false);
+    expect(Buffer.byteLength(answer.text)).toBeLessThan(10_000_000);
+    return (JSON.parse(answer.text) as { unusedObjects: { total: number; examined: number; rows: unknown[] } }).unusedObjects;
+  };
+  const run = spawnSync(process.execPath, [lilaBin, 'insights', 'summary', 'many.lila', '--json'], { cwd: temp, encoding: 'utf8' });
+  const all = (JSON.parse(run.stdout) as { unusedObjects: { rows: unknown[] } }).unusedObjects.rows;
+  const rows: unknown[] = [];
+  for (const offset of [0, 500, 1000]) {
+    const page = await section('many.lila', offset);
+    expect(page.total).toBe(1203);
+    expect(page.rows.length).toBe(Math.min(500, 1203 - offset));
+    rows.push(...page.rows);
+  }
+  expect(rows).toEqual(all);
+
+  // 600 names of 40,000 characters: a page of 500 would be 20 MB, so fewer rows come.
+  writeFileSync(join(temp, 'long.lila'), await insightsHotelLila([...INSIGHTS_CATALOG, ...unused(600, 'x'.repeat(40_000))]));
+  const page = await section('long.lila', 0);
+  expect(page.total).toBe(603);
+  expect(page.rows.length).toBeGreaterThan(0);
+  expect(page.rows.length).toBeLessThan(500);
+});
+
+test('a KPI through the catalog tools (#958): every field set and cleared on `constructor`, the risk untouched', async () => {
+  const project = 'kpi.lila';
+  const file = join(temp, project);
+  writeFileSync(file, await kpiHotelLila());
+  const object = async (tool: string, args: Record<string, unknown>): Promise<Record<string, unknown>> => {
+    const result = await call(tool, { project, ...args });
+    expect(result.isError, result.text).toBe(false);
+    return (JSON.parse(result.text) as { object: Record<string, unknown> }).object;
+  };
+  const risk = await object('get_catalog_object', { id: 'constructor', type: 'risk' });
+  const fields = {
+    ownerRef: RECEPTIONIST, unit: 'h', target: -1.5, tolerance: 0, direction: 'target', frequency: 'daily', source: 'simulated',
+    metric: 'process.completed', scenario: 'as-is.scenario.json',
+  };
+  const at = { id: 'constructor', type: 'kpi' };
+  expect(await object('update_catalog_object', { ...at, baseRevision: 1, ...fields })).toMatchObject({ ...fields, revision: 2 });
+  const settled = readFileSync(file);
+  await object('update_catalog_object', { ...at, baseRevision: 2, ...fields });
+  expect(readFileSync(file)).toEqual(settled);
+  for (const bad of [{ tolerance: -1 }, { tolerance: '1' }, { metric: 'process.sigma' }, { scenario: '' }, { unit: '   ' }]) {
+    expect((await call('update_catalog_object', { project, ...at, baseRevision: 2, ...bad })).isError, JSON.stringify(bad)).toBe(true);
+  }
+  expect(readFileSync(file)).toEqual(settled);
+  const cleared = await object('update_catalog_object', { ...at, baseRevision: 2, ...Object.fromEntries(Object.keys(fields).map((f) => [f, null])) });
+  expect(Object.keys(cleared)).toEqual(['type', 'id', 'name', 'revision']);
+  expect((await call('delete_catalog_object', { project, ...at })).isError).toBe(false);
+  expect(await object('create_catalog_object', { type: 'kpi', name: 'New', target: 95, unit: '%' })).toMatchObject({ type: 'kpi', target: 95, revision: 1 });
+  expect(await object('get_catalog_object', { id: 'constructor', type: 'risk' })).toEqual(risk);
 }, 120_000);

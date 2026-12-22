@@ -78,6 +78,13 @@ export const CATALOG_TABLE_COLUMNS: Readonly<Record<TableCatalogType, readonly T
     column('key', 'boolean'),
     ...reference('evidenceRefs', 'idList'),
   ],
+  kpi: [
+    ...reference('ownerRef'),
+    column('unit', 'text'),
+    ...['target', 'tolerance'].map((key) => column(key, 'number')),
+    ...['direction', 'frequency', 'source', 'metric'].map((key) => column(key, 'enum')),
+    column('scenario', 'text'),
+  ],
 };
 
 /** A full column list: the envelope, the type columns, then `attributes`. */

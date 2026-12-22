@@ -26,6 +26,7 @@ import {
   esquemaEntrada,
   leer,
   nombraCalendario,
+  nombreReservado,
   renombrarCalendario,
   renombrarEnDescendiente,
   type Contexto,
@@ -124,9 +125,10 @@ export function GestorCalendarios({
 
   const limpio = nombreNuevo.trim();
   const repetido = limpio !== '' && claves.includes(limpio);
+  const reservado = nombreReservado(limpio);
 
   function crear(plantilla: Plantilla): void {
-    if (repetido) return;
+    if (repetido || reservado) return;
     const base = limpio !== '' ? limpio : plantilla === 'enBlanco' ? S.gcal.nombreEnBlanco : S.gcal.plantillas[plantilla];
     const nombre = nombreLibre(base, claves);
     // Only the bare entry: `holidays` and the reserved `timezone` are added when someone types them.
@@ -154,7 +156,7 @@ export function GestorCalendarios({
           id={idNuevo}
           type="text"
           placeholder={S.escenario.ejemploCalendario}
-          aria-invalid={repetido ? true : undefined}
+          aria-invalid={repetido || reservado ? true : undefined}
           value={nombreNuevo}
           onChange={(e) => {
             setNombreNuevo(e.target.value);
@@ -167,9 +169,9 @@ export function GestorCalendarios({
             }
           }}
         />
-        {repetido && (
+        {(repetido || reservado) && (
           <p role="alert" className="error">
-            {S.escenario.claveRepetida(limpio)}
+            {reservado ? S.recursos.claveMotivo.reservada : S.escenario.claveRepetida(limpio)}
           </p>
         )}
         <span className="gcal-rotulo">{S.gcal.desdePlantilla}</span>
@@ -179,7 +181,7 @@ export function GestorCalendarios({
               key={plantilla}
               type="button"
               className="boton gcal-plantilla"
-              disabled={repetido}
+              disabled={repetido || reservado}
               onClick={() => {
                 crear(plantilla);
               }}
@@ -190,7 +192,7 @@ export function GestorCalendarios({
           <button
             type="button"
             className="boton gcal-plantilla gcal-blanco"
-            disabled={repetido}
+            disabled={repetido || reservado}
             title={S.gcal.enBlancoAviso}
             onClick={() => {
               crear('enBlanco');
@@ -285,6 +287,8 @@ function EditorCalendario({
   const errorNombre =
     nombre === ''
       ? S.gcal.nombreVacio
+      : nombreReservado(nombre)
+        ? S.recursos.claveMotivo.reservada
       : nombre !== clave && claves.includes(nombre)
         ? S.gcal.nombreRepetido(nombre)
         : nombre !== clave && hijoConNombre !== undefined
@@ -296,7 +300,8 @@ function EditorCalendario({
 
   function renombrar(): void {
     if (errorNombre !== null || nombre === clave) {
-      if (errorNombre !== null) setBorrador(clave);
+      // A reserved name stays in the field with its reason: reverting would hide why.
+      if (errorNombre !== null && !nombreReservado(nombre)) setBorrador(clave);
       return;
     }
     const delta = ctx.delta ?? ctx.resuelto;

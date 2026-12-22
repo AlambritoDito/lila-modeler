@@ -11,6 +11,46 @@ export const CONTROL_TOKENS = {
   frequency: ['continuous', 'per-event', 'daily', 'weekly', 'monthly', 'quarterly', 'yearly', 'ad-hoc'],
 } as const;
 
+/**
+ * The results a `simulated` KPI can read, with the dimension of each, which says the units its value
+ * may be shown in (RM-05 § 5.1). `rate` is cases per hour.
+ */
+export const KPI_METRICS = {
+  'process.cycleTime.mean': 'time',
+  'process.cycleTime.p50': 'time',
+  'process.cycleTime.p90': 'time',
+  'process.cycleTime.p95': 'time',
+  'process.cycleTime.max': 'time',
+  'process.waitTime.mean': 'time',
+  'process.waitTime.p50': 'time',
+  'process.waitTime.p90': 'time',
+  'process.waitTime.p95': 'time',
+  'process.waitTime.max': 'time',
+  'process.completed': 'count',
+  'process.throughputPerHour': 'rate',
+  'process.costPerCase': 'money',
+  'process.totalCost': 'money',
+  'process.withinServiceLevel': 'fraction',
+  'element.completed': 'count',
+  'element.processing.mean': 'time',
+  'element.processing.max': 'time',
+  'element.resourceWait.mean': 'time',
+  'element.resourceWait.max': 'time',
+  'element.offHoursWait.mean': 'time',
+  'element.offHoursWait.max': 'time',
+  'element.queueLength.mean': 'count',
+  'element.queueLength.max': 'count',
+  'element.fixedCostTotal': 'money',
+} as const;
+
+/** The tokens of a KPI's enum fields (RM-03 § 4.7, RM-05 § 3). */
+export const KPI_TOKENS = {
+  direction: ['higher', 'lower', 'target'],
+  frequency: CONTROL_TOKENS.frequency,
+  source: ['manual', 'simulated', 'observed'],
+  metric: Object.keys(KPI_METRICS) as [keyof typeof KPI_METRICS, ...(keyof typeof KPI_METRICS)[]],
+} as const;
+
 /** A calendar date as `YYYY-MM-DD`: `2026-02-30` is not one. */
 export function isDate(value: unknown): boolean {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
