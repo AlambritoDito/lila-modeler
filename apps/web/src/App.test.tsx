@@ -8377,6 +8377,9 @@ it('#924: after reopening, Results shows the last saved run of the scenario, and
       expect(container.querySelector('.estado')!.textContent).toContain(T.app.semilla(seed));
     });
   };
+  // The canvas gives back this same model: the default mock's one would seed its tasks into the scenario on a late
+  // reparse, and a project with changes is not reloaded.
+  mocks.exportXml.mockResolvedValue(pedido.model.xml);
   // As an archive gives them: sorted by id.
   reload.mockResolvedValue({ ...pedido, runs: [corrida('run-a', 7), corrida('run-b', 9)] });
   await semilla('9');
