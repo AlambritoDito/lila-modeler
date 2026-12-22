@@ -349,7 +349,7 @@ Cada entrada es una de estas, y nunca ambas:
   propone la misma; cuando una auditoría nueva nombra un proceso con exactamente una versión liberada, propone
   esa.
 - No se guarda ningún nombre. Un destino que ya no está se muestra con su id y "not in this repository" / "no
-  está en este repositorio".
+  está en este repositorio"; una versión, con las palabras de RM-09 § 12.
 
 ### 5.2 A qué concierne un registro
 

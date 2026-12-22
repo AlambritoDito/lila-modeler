@@ -346,7 +346,7 @@ Each entry is one of these, and never both:
   without it opens the working draft. When the audit of a new finding names a version, the form proposes
   the same one; when a new audit names a process with exactly one released version, it proposes that one.
 - No name is stored. A target that is gone is shown with its id and "not in this repository" / "no está en
-  este repositorio".
+  este repositorio"; a version, with the words of RM-09 § 12.
 
 ### 5.2 What a record concerns
 
