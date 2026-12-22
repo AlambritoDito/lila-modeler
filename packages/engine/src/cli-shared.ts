@@ -175,7 +175,7 @@ export interface ValidatedModel {
   ir: ParsedIr;
   validation: ValidationResult;
   elsewhere: ValidatedBpmnModel['elsewhere'];
-  /** #726: see `ModelSource`; set by `loadValidatedModel`. */
+  /** #726: see `ModelSource`. */
   encodingWarning?: string | undefined;
 }
 
@@ -236,6 +236,7 @@ export async function validatedModelOf(
     ir: model.ir,
     validation: { errors: model.errors, warnings: model.warnings },
     elsewhere: model.elsewhere,
+    ...(source.lila === undefined ? {} : lilaEncodingWarning(source.lila, locale)),
   };
 }
 

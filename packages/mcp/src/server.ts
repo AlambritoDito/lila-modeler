@@ -152,7 +152,7 @@ async function modelXml(
   if (path !== undefined && isLilaPath(path)) {
     try {
       const source = await loadModelSource(path, { process, locale });
-      return { xml: source.xml, lila: source.lila };
+      return { xml: source.xml, lila: source.lila, ...(source.encodingWarning === undefined ? {} : { encodingWarning: source.encodingWarning }) };
     } catch (error) {
       return { error: toolMessage(tool, message(error)) };
     }

@@ -40,7 +40,7 @@ import { formatVersionOf, isCurrentRun, lastSavedRun, type StoredRun } from '../
 import { parseScenario, resolveExtends, schemaIssueLines, type ResolvedScenario } from '../scenario.js';
 import { percentilesSheet, resourceNamesOf, scenarioSheets } from '../xlsx-report.js';
 import { workbook } from '../xlsx.js';
-import { readBpmnFile } from './bpmn-file.js';
+import { lilaEncodingWarning, readBpmnFile } from './bpmn-file.js';
 import { findLilaScenario, lilaScenarioPath, lilaScenarioReader, openExportSource, openLilaProcess, type LilaProcess } from './input.js';
 import { isLilaPath } from './paths.js';
 
@@ -111,7 +111,9 @@ export async function exportDiagram(
   if (source.overlay === undefined && (source.run !== undefined || source.scenario !== undefined)) throw new Error(C.exportRunNeedsOverlay());
   if (isLilaPath(source.file)) {
     const lila = await openLilaProcess(source.file, { process: source.process, locale });
-    if (source.overlay === undefined) return { svg: await diagramSvg(lila.process.model.xml, {}, locale), file: lila.file, process: lila.process.slug };
+    if (source.overlay === undefined) {
+      return { svg: await diagramSvg(lila.process.model.xml, {}, locale), file: lila.file, process: lila.process.slug, ...lilaEncodingWarning(lila, locale) };
+    }
     // No run at all says what the overlay needs; any other selection error speaks for itself.
     if (lila.process.runs.length === 0) {
       throw new Error(C.exportOverlayNoRun(source.overlay, C.exportNoRun(lila.file, lila.process.slug, '')));
@@ -270,7 +272,8 @@ export async function exportDocument(
   // A model bpmn-moddle cannot rewrite still gets its document, without the descriptions (as in the app).
   const annotations = await readAnnotations(xml).catch(() => ({}));
   const textNotes = await readTextNotes(xml).catch(() => ({}));
-  const notes: string[] = [];
+  const { encodingWarning } = lilaEncodingWarning(lila, locale);
+  const notes: string[] = encodingWarning === undefined ? [] : [encodingWarning];
   let svg: string | undefined;
   try {
     svg = await renderSvg(xml);

@@ -6,7 +6,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 
 import { decodeBpmnBytes } from '../src/bpmn/decode.js';
 import { loadModelSource, readBpmnFile } from '../src/cli-shared.js';
-import { createLilaProject, exportDiagram } from '../src/project-fs/index.js';
+import { createLilaProject, exportDiagram, exportDocument } from '../src/project-fs/index.js';
 import { readLilaProcessBpmn } from '../src/project-fs/process-bpmn.js';
 import { readProjectFolder, writeProjectFolder } from '../src/project-fs/projectIO.js';
 import { decodeLila } from '../src/project/lila.js';
@@ -168,6 +168,23 @@ describe('every way in (#726)', () => {
     expect(readFileSync(join(folder, 'model.bpmn'), 'utf8')).toBe(document.model.xml);
     expect(document.model.xml).toContain(NAME);
     expect(document.model.xml).toContain('<!-- \uFFFD -->');
+  });
+
+  it('the document of a project folder keeps the accents and says how the model was read', async () => {
+    const folder = mkdtempSync(join(dir, 'doc-'));
+    writeFileSync(join(folder, 'model.bpmn'), utf8(model()));
+    await writeProjectFolder(folder, (await readProjectFolder(folder)).document); // with its manifest
+    const html = async (locale: 'en' | 'es'): Promise<{ data: string; notes: readonly string[] }> => {
+      const { data, notes } = await exportDocument({ file: folder, format: 'html', date: '2026-01-01', locale });
+      return { data: String(data), notes };
+    };
+    const plain = await html('en');
+    expect(plain.notes.join()).not.toMatch(/UTF-8|Windows-1252/);
+    writeFileSync(join(folder, 'model.bpmn'), cp1252(model()));
+    const read = await html('en');
+    expect(read.data).toBe(plain.data);
+    expect(read.notes[0]).toMatch(/is not UTF-8 and declares no encoding.*Windows-1252/);
+    expect((await html('es')).notes[0]).toContain('no es UTF-8');
   });
 
   it('a .lila whose model is not UTF-8 is read as before, with a problem saying so', async () => {
