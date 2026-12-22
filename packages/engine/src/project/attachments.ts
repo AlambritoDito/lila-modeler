@@ -253,13 +253,24 @@ export interface UnloadedCatalogFile {
 
 const isHex = (code: number): boolean => (code >= 48 && code <= 57) || (code >= 97 && code <= 102);
 
+/** The character of a hash the escape `\u00XX` at `at` stands for, or 0 when it is not one. */
+function escapedHex(text: string, at: number): number {
+  if (!text.startsWith('u00', at + 1)) return 0;
+  const high = text.charCodeAt(at + 4);
+  const low = text.charCodeAt(at + 5) - 48;
+  if (high === 51 && low >= 0 && low <= 9) return 48 + low;
+  return high === 54 && low >= 1 && low <= 6 ? 96 + low : 0;
+}
+
 /**
  * A search for any of `hashes` in a text, in time linear in the text whatever it holds and however
  * many hashes there are: a file somebody else wrote may be megabytes of one hexadecimal run. A
  * rolling hash of the last 64 characters, in a random base so that collisions cannot be aimed at a
  * known one, looked up in an open-addressing table. A collision only costs a comparison.
+ * With `escapes`, JSON escapes are read as the characters they stand for. The text may be hundreds
+ * of megabytes: nothing is kept of it but those 64 characters.
  */
-function hashSearch(hashes: readonly string[]): (text: string) => string[] {
+function hashSearch(hashes: readonly string[]): (text: string, escapes?: boolean) => string[] {
   const base = (crypto.getRandomValues(new Uint32Array(1))[0]! | 1) >>> 0;
   let leaving = 1;
   for (let i = 0; i < 64; i++) leaving = Math.imul(leaving, base);
@@ -277,25 +288,36 @@ function hashSearch(hashes: readonly string[]): (text: string) => string[] {
     table[slot] = position + 1;
   });
   const seen = new Int32Array(hashes.length); // the last text each hash was found in
+  const last = new Uint8Array(64); // character `n` of the run being read is at `n % 64`
+  const isLast = (hash: string, run: number): boolean => {
+    for (let i = 0; i < 64; i++) if (hash.charCodeAt(i) !== last[(run + i) & 63]) return false;
+    return true;
+  };
   let search = 0;
-  return (text) => {
+  return (text, escapes = false) => {
     search++;
     const found: string[] = [];
-    let start = 0; // of the hexadecimal run being read
+    let run = 0; // the length of the hexadecimal run being read
     let key = 0;
     for (let at = 0; at < text.length; at++) {
-      const code = text.charCodeAt(at);
+      let code = text.charCodeAt(at);
+      if (escapes && code === 92) {
+        code = escapedHex(text, at);
+        if (code !== 0) at += 5;
+        else if (text.charCodeAt(at + 1) === 92) at++; // an escaped backslash starts no escape
+      }
       if (!isHex(code)) {
-        start = at + 1;
+        run = 0;
         key = 0;
         continue;
       }
       key = (Math.imul(key, base) + code) | 0;
-      if (at - start >= 64) key = (key - Math.imul(leaving, text.charCodeAt(at - 64))) | 0;
-      if (at - start < 63) continue;
+      if (run >= 64) key = (key - Math.imul(leaving, last[run & 63]!)) | 0;
+      last[run++ & 63] = code;
+      if (run < 64) continue;
       for (let slot = key >>> (32 - bits); table[slot] !== 0; slot = (slot + 1) & mask) {
         const position = table[slot]! - 1;
-        if (keys[position] !== key || seen[position] === search || !text.startsWith(hashes[position]!, at - 63)) continue;
+        if (keys[position] !== key || seen[position] === search || !isLast(hashes[position]!, run)) continue;
         seen[position] = search;
         found.push(hashes[position]!);
       }
@@ -334,9 +356,8 @@ function isCheapJson(text: string): boolean {
  * The hashes and the entry name an unloaded catalog file refers to (§ 4.3), read by `search` when it
  * is not JSON, or not `isCheapJson`: that finds at least as much, and in doubt an entry is kept.
  */
-function namedByText(text: string, search: (text: string) => string[]): { readonly hashes: readonly string[]; readonly file?: string } {
-  // JSON may spell the characters of a hash as escapes.
-  if (!isCheapJson(text)) return { hashes: search(text.replace(/\\u00(3\d|6[1-6])/g, (_, code: string) => String.fromCharCode(parseInt(code, 16)))) };
+function namedByText(text: string, search: ReturnType<typeof hashSearch>): { readonly hashes: readonly string[]; readonly file?: string } {
+  if (!isCheapJson(text)) return { hashes: search(text, true) };
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);

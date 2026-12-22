@@ -340,6 +340,23 @@ describe('at the size of the format', () => {
     expect(uses.get(`attachments/${shared}.x9`)).toHaveLength(21_801);
   });
 
+  test('a hash written as JSON escapes, in a file too large to parse, and a large text of escapes', () => {
+    const escaped = (text: string): string => Array.from(text, (character) => `\\u${character.charCodeAt(0).toString(16).padStart(4, '0')}`).join('');
+    const file = (sha256: string): string => `{"attachment":{"sha256":"${sha256}"},"x":${'['.repeat(1_001)}${']'.repeat(1_001)}}`;
+    const entries = [HASH, 'a'.repeat(64), `${'a'.repeat(63)}b`].map((name) => ({ file: `attachments/${name}`, size: 1 }));
+    const found = [`attachments/${HASH}`];
+    for (const sha256 of [escaped(HASH), escaped(HASH.slice(0, 1)) + HASH.slice(1), HASH.slice(0, 63) + escaped(HASH.slice(63)), HASH.slice(0, 20) + escaped(HASH.slice(20, 30)) + HASH.slice(30), `\\\\${HASH}`, `\\${HASH}`, `f0${escaped('f0'.repeat(50))}${HASH}`]) {
+      expect(attachmentReferences(file(sha256), entries), sha256).toEqual(found);
+    }
+    for (const sha256 of [`${escaped('g')}${HASH.slice(1)}`, `\\${escaped('a'.repeat(64))}`, escaped(HASH).replaceAll('u00', 'u01'), HASH.slice(0, 63) + '\\u00']) {
+      expect(attachmentReferences(file(sha256), entries), sha256).toEqual([]);
+    }
+    const large = `${'\\u0061'.repeat(8_000_000)}\\u0062`;
+    const start = performance.now();
+    expect(attachmentReferences(large, entries)).toEqual([`attachments/${'a'.repeat(64)}`, `attachments/${'a'.repeat(63)}b`]);
+    expect(performance.now() - start).toBeLessThan(5_000);
+  });
+
   test('a text of one hexadecimal run, or nested without end, is read in linear time', () => {
     const near = `b${'a'.repeat(63)}`;
     const entries = ['a'.repeat(64), near, `${'a'.repeat(63)}b`].map((name) => ({ file: `attachments/${name}`, size: 1 }));
@@ -350,8 +367,6 @@ describe('at the size of the format', () => {
     const deep = (opened: number): string => `{"x":["]",${'['.repeat(opened)}${']'.repeat(opened)}],"description":"\\"${near}"}`;
     expect(attachmentReferences(deep(10), entries)).toEqual([]);
     expect(attachmentReferences(deep(1_000), entries)).toEqual([`attachments/${near}`]);
-    const escaped = `{"attachment":{"sha256":"${near.replace('b', '\\u0062')}"},"x":${'['.repeat(1_001)}${']'.repeat(1_001)}}`;
-    expect(attachmentReferences(escaped, entries)).toEqual([`attachments/${near}`]);
     expect(performance.now() - start).toBeLessThan(5_000);
   });
 });
