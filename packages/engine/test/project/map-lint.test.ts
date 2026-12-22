@@ -9,13 +9,17 @@ import {
   decodeLilaArchive,
   lintMaps,
   mapGeometry,
+  MAP_NODES,
   readMap,
+  serializeMap,
+  updateMap,
   withMaps,
   type MapDocument,
   type MapWarning,
   type ProjectDocument,
 } from '../../src/project/index.js';
 import { hotelRepository } from './fixtures/hotel.js';
+import { mapKindsHotel } from './fixtures/map-kinds-hotel.js';
 import { hotelWithMaps, type HotelMapsVariant } from './fixtures/maps-hotel.js';
 
 const documentOf = (variant?: HotelMapsVariant): ProjectDocument => decodeLilaArchive(hotelWithMaps(variant)).document;
@@ -163,4 +167,86 @@ describe('W-MAPA-ENLACE: every case of § 8.2, and exactly the links mapGeometry
 it('a document map list that is empty lints to []', () => {
   const document: ProjectDocument = { ...hotelRepository(), maps: [] as MapDocument[] };
   expect(lintMaps(document)).toEqual([]);
+});
+
+describe('map kinds and object nodes (RM-07 § 9, #1154)', () => {
+  const object = (id: string, target?: unknown, extra: Record<string, unknown> = {}) => ({ id, kind: 'object', x: 0, y: 0, width: 180, height: 72, ...(target !== undefined ? { target } : {}), ...extra });
+  /** `mapKindsHotel()` with one map, `kind` as JSON text. */
+  function lab(nodes: unknown[], kind?: string, links: unknown[] = []): ProjectDocument {
+    const rest = JSON.stringify({ formatVersion: 1, id: M, name: 'Test', revision: 1, nodes, links });
+    const read = readMap(M, kind === undefined ? rest : `${rest.slice(0, -1)},"kind":${kind}}`);
+    if (!('map' in read)) throw new Error(read.problem);
+    return mapKindsHotel([read.map]);
+  }
+
+  it('the example of § 8 and the document map have no warning', () => {
+    expect(lintMaps(mapKindsHotel())).toEqual([]);
+  });
+
+  it('a placeholder has none; a mistyped target is W-MAPA-ELEMENTO, kept when another node is edited', () => {
+    const bad = [object('node-1', { type: 'system' }), object('node-2', { object: 'x' }), box('node-3', 0, 0, { target: { object: 'x' } })];
+    const document = lab([object('node-0'), ...bad]);
+    expect(brief(lintMaps(document))).toEqual(['node-1', 'node-2', 'node-3'].map((node) => ({ code: 'W-MAPA-ELEMENTO', map: M, node })));
+    const [map] = document.maps!;
+    const { map: edited } = updateMap(document, { ...map!, nodes: map!.nodes.map((n, i) => (i === 0 ? { ...(n as object), x: 9 } as typeof n : n)) }, 1);
+    expect((JSON.parse(serializeMap(edited)) as { nodes: unknown[] }).nodes).toEqual([{ ...object('node-0'), x: 9 }, ...bad]);
+    expect(edited.nodes.slice(1)).toEqual(map!.nodes.slice(1));
+  });
+
+  it('an unknown kind comes first of its map, with the texts of § 9; a known one and none say nothing', () => {
+    const nodes = [object('node-a', { type: 'system', object: 'system-h0gh0st0000x' })];
+    const document = lab(nodes, '"planets"');
+    expect(lintMaps(document).map((w) => w.code)).toEqual(['W-MAPA-TIPO', 'W-MAPA-OBJETO-AUSENTE']);
+    expect(lintMaps(document)[0]).toEqual({ code: 'W-MAPA-TIPO', map: M, message: `map ${M}: the kind "planets" is not one this version knows; the map is shown as a process map and the kind is kept.` });
+    expect(lintMaps(document, { locale: 'es' })[0]!.message).toBe(`mapa ${M}: el tipo "planets" no es uno que esta versión conozca; el mapa se muestra como mapa de procesos y el tipo se conserva.`);
+    for (const kind of [undefined, '"documents"', '"applications"']) expect(lintMaps(lab([], kind))).toEqual([]);
+    for (const kind of ['"constructor"', '"__proto__"', '""', '5', 'null']) expect(lintMaps(lab([], kind))[0]!.message).toContain(`the kind ${kind} is not`);
+  });
+
+  it('the kind is its JSON text, cut to 64 characters', () => {
+    const value = (kind: string): string => /the kind (.*) is not one/.exec(lintMaps(lab([], kind))[0]!.message)![1]!;
+    expect(value(`"${'x'.repeat(100)}"`)).toBe(`"${'x'.repeat(63)}`);
+    expect(value(`"${'x'.repeat(62)}"`)).toBe(`"${'x'.repeat(62)}"`);
+    expect(value(`"${'\u{1F436}'.repeat(100)}"`)).toBe(`"${'\u{1F436}'.repeat(63)}`);
+    expect(value('{\n  "a": [1,\t2],\r\n  "b c": "d e"\n}')).toBe('{"a":[1,2],"b c":"d e"}');
+    expect(value(`${'['.repeat(100_000)}${']'.repeat(100_000)}`)).toBe('['.repeat(64));
+  });
+
+  it('a type without a row and an object that is not there, before the parent of the node, with the texts of § 9', () => {
+    const document = lab([
+      object('node-1', { type: 'person', object: 'person-ana' }, { parent: 'node-nothing' }),
+      object('node-2', { type: 'system', object: 'system-h0gh0st0000x' }),
+      object('node-3', { type: 'document', object: 'NOT AN ID' }),
+      object('node-4', { type: 'constructor', object: 'x' }),
+      object('node-5', { type: '__proto__', object: 'x' }),
+    ]);
+    const en = lintMaps(document);
+    expect(brief(en)).toEqual([
+      { code: 'W-MAPA-OBJETO-TIPO', map: M, node: 'node-1', type: 'person' },
+      { code: 'W-MAPA-PADRE', map: M, node: 'node-1', parent: 'node-nothing' },
+      { code: 'W-MAPA-OBJETO-AUSENTE', map: M, node: 'node-2', type: 'system', target: 'system-h0gh0st0000x' },
+      { code: 'W-MAPA-OBJETO-AUSENTE', map: M, node: 'node-3', type: 'document', target: 'NOT AN ID' },
+      { code: 'W-MAPA-OBJETO-TIPO', map: M, node: 'node-4', type: 'constructor' },
+      { code: 'W-MAPA-OBJETO-TIPO', map: M, node: 'node-5', type: '__proto__' },
+    ]);
+    const es = lintMaps(document, { locale: 'es' });
+    expect([en[0]!.message, es[0]!.message, en[2]!.message, es[2]!.message]).toEqual([
+      `node node-1 (map ${M}): objects of type "person" cannot be shown on a map by this version; the node is drawn as a plain box and its target is kept.`,
+      `nodo node-1 (mapa ${M}): esta versión no puede mostrar en un mapa objetos de tipo "person"; el nodo se dibuja como una caja simple y su destino se conserva.`,
+      `node node-2 (map ${M}): the target system "system-h0gh0st0000x" matches no object of the catalog; the node is drawn broken and kept as it is.`,
+      `nodo node-2 (mapa ${M}): el destino system "system-h0gh0st0000x" no coincide con ningún objeto del catálogo; el nodo se dibuja roto y se conserva tal cual.`,
+    ]);
+  });
+
+  it('a link that ends on an object node is W-MAPA-ENLACE and is kept', () => {
+    const link = { id: 'link-x', kind: 'flow', from: 'node-p', to: 'node-o' };
+    const document = lab([object('node-o'), box('node-p', 500, 0)], undefined, [link]);
+    expect(brief(lintMaps(document))).toEqual([{ code: 'W-MAPA-ENLACE', map: M, link: 'link-x' }]);
+    expect((JSON.parse(serializeMap(document.maps![0]!)) as { links: unknown[] }).links).toEqual([link]);
+  });
+
+  it('a full map, half of it object nodes, lints', () => {
+    const nodes = Array.from({ length: MAP_NODES }, (_, i) => (i % 2 === 0 ? object(`node-${i}`, { type: 'system', object: 'system-h0gh0st0000x' }) : box(`node-${i}`, i, 0)));
+    expect(lintMaps(lab(nodes))).toHaveLength(1000);
+  });
 });

@@ -632,3 +632,35 @@ describe('a sheet built to make the cycle check climb one chain thousands of tim
     expect(applyCatalogBatch(huge.document, refusedAll.rows).applied).toBe(0);
   }, 60000);
 });
+
+describe('text that a workbook reads as an escape (#1071)', () => {
+  // A catalog id has no `_`: only texts can hold the pattern.
+  const unit = 'unit-x0041';
+  const role = 'role-x0041';
+  const names = { unit: 'Ops _x0041_', role: 'Clerk_x00e9_x00E9_', description: 'a_x000D_\r\n_x\u00074100_ _x005F_' };
+  const document = (): ProjectDocument => ({
+    ...hotel().document,
+    catalog: [
+      { type: 'unit', id: unit, name: names.unit, revision: 1 },
+      { type: 'role', id: role, name: names.role, revision: 1, unitRef: unit, description: names.description.replace('\u0007', '') },
+    ],
+  });
+
+  test('survives the export and the import', () => {
+    const sheets = xlsx(document());
+    const same = planCatalogImport(document(), sheets, XLSX);
+    expect(same).toMatchObject({ refused: [], companionEdits: [] });
+    expect(same.rows.map((row) => row.action)).toEqual(['nothing', 'nothing']);
+    const empty = { ...document(), catalog: [] };
+    const created = applyCatalogBatch(empty, planCatalogImport(empty, sheets, { format: 'xlsx', createWithIds: true }).rows);
+    expect(created.refused).toEqual([]);
+    expect(created.document.catalog).toEqual(expect.arrayContaining([...document().catalog!]));
+    expect(created.document.catalog).toHaveLength(2);
+  });
+
+  // No released version wrote catalog sheets before the writer spelled these out (#1048).
+  test('an edit to the decoded spelling is a change, not the same text', () => {
+    const plan = planCatalogImport(document(), edit(xlsx(document()), 'unit', unit, { name: 'Ops A' }), XLSX);
+    expect(plan.rows.map((row) => [row.id, row.action, row.fields])).toContainEqual([unit, 'update', ['name']]);
+  });
+});

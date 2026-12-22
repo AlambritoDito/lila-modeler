@@ -955,6 +955,59 @@ describe('the catalog annexes: what QA found (#986)', () => {
   );
 });
 
+describe('rows that fit on a page (#1083)', () => {
+  /** The rows the role `Receptionist` takes in its annex: its pieces under «Description». */
+  async function rowsOf(description: string): Promise<string[]> {
+    const { dom } = await html(withCatalog(await manualHotelRepository(), { Receptionist: { description } }));
+    const from = annex(dom, 'Roles').findIndex((row) => row[0] === 'Receptionist');
+    const rows = annex(dom, 'Roles').slice(from);
+    const next = rows.findIndex((row, at) => at > 0 && row[0] !== '');
+    return rows.slice(0, next === -1 ? undefined : next).map((row) => row[headers(dom, 'Roles').indexOf('Description')]!);
+  }
+
+  // The description column of this annex holds some 40 Latin letters: 30 lines are 600 wide characters at most.
+  test.each([['CJK', '漢'], ['full-width', 'Ａ'], ['emoji', '\u{1F600}']])('%s counts two: fewer characters on a row, none lost', async (_, character) => {
+    const rows = await rowsOf(character.repeat(2000));
+    expect(rows.join('')).toBe(character.repeat(2000));
+    for (const row of rows) expect([...row].length).toBeLessThanOrEqual(600);
+  });
+
+  test('a KPI name too long for a row goes on the next ones in the tables of a chapter and of values, linked each time', async () => {
+    const name = '漢'.repeat(4000);
+    const base = await manualHotelRepository();
+    const kpi = { type: 'kpi', id: 'kpi-long', name } as CatalogObject;
+    const repository = await withXml(withCatalog(base, {}, [kpi]), 'check-in', (xml) => annotateElement(xml, 'Task_Verify', { refs: { kpiRef: [kpi.id] } }));
+    const { dom } = await html(repository);
+    const links = [...dom.querySelectorAll('td a')].filter((a) => a.textContent!.startsWith('漢'));
+    const perTable = new Map<Element, string[]>();
+    for (const a of links) perTable.set(a.closest('table')!, [...(perTable.get(a.closest('table')!) ?? []), a.textContent!]);
+    const continued = [...perTable.values()].filter((parts) => parts.length > 1);
+    // The values of the annex, and of the chapter both the objects and the values.
+    expect(continued).toHaveLength(3);
+    for (const parts of continued) expect(parts.join('')).toBe(name);
+    resolves(dom);
+  });
+
+  // The same column, some 37 letters really: 30 lines of glyphs 2.5, 5 and 3.5 letters wide.
+  test.each([
+    ['emoji', '\u{1F600}', 450], ['symbol', '\u2714', 450], ['flag', '\u{1F1F2}\u{1F1FD}', 230],
+    ['tag flag', '\u{1F3F4}\u{E0067}\u{E0062}\u{E007F}', 330], ['family', '\u{1F468}\u200D\u{1F469}\u200D\u{1F467}', 150],
+  ])('%s: no more on a row than it is wide', async (_, glyph, most) => {
+    const rows = await rowsOf(glyph.repeat(2000));
+    expect(rows.join('')).toBe(glyph.repeat(2000));
+    for (const row of rows) expect(row.length / glyph.length).toBeLessThanOrEqual(most);
+  });
+
+  test('a row is not cut inside a combining sequence or a joined emoji', async () => {
+    for (const cluster of ['x\u0301\u0302', '\u{1F468}\u200D\u{1F469}\u200D\u{1F467}', '\u{1F1F2}\u{1F1FD}']) {
+      const rows = await rowsOf(`z${cluster.repeat(3000)}`);
+      expect(rows.length).toBeGreaterThan(1);
+      expect(rows.join('')).toBe(`z${cluster.repeat(3000)}`);
+      for (const row of rows) expect(row.replaceAll(cluster, '').replace(/^z/, '')).toBe('');
+    }
+  });
+});
+
 describe('the repository manual at size (#985)', () => {
   const sized = async (size: 's' | 'l') => {
     const decoded = await decodeLilaArchive(await syntheticOrgLila(size));

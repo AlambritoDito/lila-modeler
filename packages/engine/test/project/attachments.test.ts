@@ -1,4 +1,4 @@
-/** #932: the attachment model and its diagnostics (RM-04 § 2, § 4.3, § 14.2). */
+/** #932: the attachment model and its diagnostics (RM-04 § 2, § 4.3, § 14.2); #934: the operations. */
 import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -8,6 +8,7 @@ import { afterAll, describe, expect, test } from 'vitest';
 
 import {
   ATTACHMENT_TYPES,
+  attachFile,
   AttachmentError,
   attachmentExtension,
   attachmentIndex,
@@ -16,19 +17,24 @@ import {
   attachmentPath,
   attachmentProblem,
   attachmentReferences,
+  CatalogError,
   checkNewAttachment,
   decodeLila,
   decodeLilaArchive,
+  detachFile,
   encodeLila,
   isAttachmentEntry,
   lilaEntryNames,
   limitsOf,
   PREVIEWABLE,
+  pruneAttachments,
   safeExportName,
+  settleAttachments,
   sha256Hex,
   verifyAttachment,
+  withAttachments,
 } from '../../src/project/index.js';
-import type { AttachmentEntry, AttachmentIndex, CatalogObject } from '../../src/project/index.js';
+import type { AttachmentEntry, AttachmentIndex, CatalogObject, LilaPreserved, ProjectDocument, UnloadedCatalogFile } from '../../src/project/index.js';
 import { keptFromPreserved, readProjectFolder, writeLilaFile } from '../../src/project-fs/index.js';
 import { attachmentsHotel, attachmentsHotelEntries, ENTRY, FIELDS, FOREIGN, sha256 } from './fixtures/attachments-hotel.js';
 import { hotelDocument } from './fixtures/catalog-hotel.js';
@@ -543,5 +549,229 @@ describe("decodeLilaArchive(…, { attachments: 'skip' }) (§ 5.1)", () => {
     refused(record + 42, 1); // no local header there
     refused(record + 8, 0x00630000); // an unknown compression method
     refused(source.length - 10, 7); // the size of the directory
+  });
+});
+
+describe('attach and detach (#934, § 6)', () => {
+  const read = (): { document: ProjectDocument; preserved: LilaPreserved; entries: AttachmentEntry[] } => {
+    const { document, preserved } = decodeLilaArchive(attachmentsHotel());
+    return { document, preserved, entries: sizesOf(preserved.entries) };
+  };
+  const HOUSE = { id: 'constructor', baseRevision: 1, name: 'House rules.txt' };
+  const txt = { size: 22, sha256: ENTRY.txt.slice(12, 76) };
+  const fresh = strToU8('No pets.\n');
+  const refusal = (work: () => unknown): string => {
+    try {
+      work();
+    } catch (error) {
+      if (error instanceof CatalogError) return `${error.code}/${error.problem.reason}`;
+      expect(error).toBeInstanceOf(AttachmentError);
+      return (error as AttachmentError).problem.reason;
+    }
+    return 'accepted';
+  };
+
+  test('attachFile replaces the field, in the order of § 2.1, and says whether the name is new', () => {
+    const { document, entries } = read();
+    const before = JSON.stringify(document);
+    const done = attachFile(document, entries, { ...HOUSE, ...txt });
+    expect(done.entry).toEqual({ file: ENTRY.txt, isNew: false });
+    expect(done.object.revision).toBe(2);
+    expect(Object.keys(done.object['attachment'] as object)).toEqual(['file', 'name', 'mediaType', 'size', 'sha256']);
+    expect(done.object['attachment']).toEqual({ file: ENTRY.txt, name: 'House rules.txt', mediaType: 'text/plain', ...txt });
+    expect([done.changed, done.change.updated, done.change.created]).toEqual([true, ['document/constructor'], []]);
+    expect(done.document.catalog).toContain(done.object);
+    expect(JSON.stringify(document)).toBe(before);
+
+    const sha = sha256(fresh);
+    expect(attachFile(document, entries, { ...HOUSE, size: fresh.length, sha256: sha }).entry).toEqual({ file: `attachments/${sha}.txt`, isNew: true });
+    // The name is stored in NFC.
+    const composed = attachFile(document, entries, { ...HOUSE, ...txt, name: 'Re\u0301gles.TXT' });
+    expect((composed.object['attachment'] as { name: string }).name).toBe('R\u00e9gles.TXT');
+    // The same file again still counts as a change: the save that repairs a damaged entry is not skipped.
+    expect(attachFile(done.document, entries, { ...HOUSE, ...txt, baseRevision: 2 }).object.revision).toBe(3);
+  });
+
+  test('unknown members of an old field are dropped on replace', () => {
+    const { document, entries } = read();
+    const catalog = document.catalog!.map((o) => (o.id === 'constructor' ? { ...o, attachment: { ...(o['attachment'] as object), later: 1 } } : o));
+    const done = attachFile({ ...document, catalog }, entries, { ...HOUSE, ...txt });
+    expect(done.object['attachment']).not.toHaveProperty('later');
+  });
+
+  test('a document without the field gets it after `url`', () => {
+    const object: CatalogObject = { type: 'document', id: 'd', name: 'd', revision: 1, url: 'https://example.org/a', later: true };
+    const done = attachFile({ ...read().document, catalog: [object] }, [], { ...HOUSE, ...txt, id: 'd' });
+    expect(Object.keys(done.object)).toEqual(['type', 'id', 'name', 'revision', 'url', 'attachment', 'later']);
+    expect(done.entry.isNew).toBe(true);
+  });
+
+  test('refusals, in the order of § 4.2 and § 6.1', () => {
+    const { document, entries } = read();
+    const extra: CatalogObject[] = [
+      { type: 'planet', id: 'mars', name: 'Mars', revision: 1 },
+      { type: 'role', id: 'porter', name: 'Porter', revision: 1 },
+      { type: 'role', id: 'constructor', name: 'Porter too', revision: 1 },
+    ];
+    const all = { ...document, catalog: [...document.catalog!, ...extra] };
+    // Everything wrong at once, so each line shows what is checked first.
+    const wrong = { baseRevision: 9, name: '', size: 0, sha256: 'x' };
+    const cases: [string, object, string][] = [
+      ['nobody', wrong, 'LILA-NO-OBJECT/no-object'],
+      ['mars', wrong, 'LILA-CATALOG/read-only'],
+      ['porter', wrong, 'not-a-document'],
+      ['constructor', wrong, 'LILA-REVISION/revision'],
+      ['constructor', { ...wrong, baseRevision: 1 }, 'name'],
+      ['constructor', { ...wrong, baseRevision: 1, name: 'a' }, 'no-extension'],
+      ['constructor', { ...wrong, baseRevision: 1, name: 'a.exe' }, 'type-not-allowed'],
+      ['constructor', { ...wrong, baseRevision: 1, name: 'a.txt' }, 'empty'],
+      ['constructor', { ...wrong, baseRevision: 1, name: 'a.txt', size: 20_971_521 }, 'too-large'],
+      ['constructor', { ...wrong, baseRevision: 1, name: 'a.txt', size: 1 }, 'LILA-CATALOG/invalid'],
+      ['constructor', { ...wrong, baseRevision: 1, name: 'a.txt', size: 1.5, sha256: txt.sha256 }, 'LILA-CATALOG/invalid'],
+    ];
+    for (const [id, request, expected] of cases) {
+      expect(refusal(() => attachFile(all, entries, { id, ...request } as Parameters<typeof attachFile>[2])), `${id} ${expected}`).toBe(expected);
+    }
+    expect(refusal(() => detachFile(all, { id: 'porter', baseRevision: 1 }))).toBe('not-a-document');
+  });
+
+  test('repository-full: only new bytes count against the limit', () => {
+    const { document, entries } = read();
+    const full = { ...document, limits: { repositoryBytes: 230 } };
+    const one = strToU8('x');
+    expect(refusal(() => attachFile(full, entries, { ...HOUSE, size: 1, sha256: sha256(one) }))).toBe('repository-full');
+    expect(attachFile(full, entries, { ...HOUSE, ...txt }).entry.isNew).toBe(false);
+    // An entry listed twice (kept and staged) counts once; a name outside the grammar not at all.
+    const room = { ...document, limits: { repositoryBytes: 231 } };
+    expect(attachFile(room, [...entries, ...entries], { ...HOUSE, size: 1, sha256: sha256(one) }).entry.isNew).toBe(true);
+  });
+
+  test('detachFile removes the field, valid or not; without one it is refused', () => {
+    const { document } = read();
+    for (const id of ['constructor', 'document-bad', 'document-trav']) {
+      const done = detachFile(document, { id, baseRevision: 1 });
+      expect([done.object.revision, Object.hasOwn(done.object, 'attachment'), done.change.updated]).toEqual([2, false, [`document/${id}`]]);
+    }
+    const bare = detachFile(document, { id: 'constructor', baseRevision: 1 }).document;
+    expect(refusal(() => detachFile(bare, { id: 'constructor', baseRevision: 2 }))).toBe('no-attachment');
+    expect(refusal(() => detachFile(bare, { id: 'constructor', baseRevision: 1 }))).toBe('LILA-REVISION/revision');
+  });
+});
+
+describe('what a save removes (#934, § 4.3)', () => {
+  const read = (): { fixture: ProjectDocument; preserved: LilaPreserved; entries: AttachmentEntry[] } => {
+    const { document, preserved } = decodeLilaArchive(attachmentsHotel());
+    return { fixture: document, preserved, entries: sizesOf(preserved.entries) };
+  };
+  const without = (document: ProjectDocument, ...ids: string[]): ProjectDocument => ({ ...document, catalog: document.catalog!.filter((o) => !ids.includes(o.id)) });
+  const PDF_USERS = ['constructor', 'document-x9d2k7m4q1wa', 'document-trav'];
+  const HELD = (): string[] => Object.values(ENTRY).concat(FOREIGN).sort();
+  const MISSING = `attachments/${'0'.repeat(64)}.pdf`;
+
+  test('only what a document of the baseline referred to and nothing refers to now', () => {
+    const { fixture, entries } = read();
+    expect(settleAttachments(fixture, fixture, entries, [])).toEqual({ keep: HELD(), remove: [], notIncluded: [MISSING] });
+    expect(settleAttachments(fixture, without(fixture, 'constructor'), entries, []).remove).toEqual([]);
+    const gone = settleAttachments(fixture, without(fixture, ...PDF_USERS), entries, []);
+    expect(gone.remove).toEqual([ENTRY.pdf]);
+    expect(gone.keep).toEqual(HELD().filter((name) => name !== ENTRY.pdf));
+    expect(settleAttachments(fixture, without(fixture, 'document-short'), entries, []).remove).toEqual([ENTRY.short]);
+    // The orphan and the name outside the grammar stay, whatever is deleted.
+    const none = settleAttachments(fixture, { ...fixture, catalog: [] }, entries, []);
+    expect(none.keep).toEqual([ENTRY.orphan, FOREIGN].sort());
+    expect(none.notIncluded).toEqual([]);
+    expect(settleAttachments(null, { ...fixture, catalog: [] }, entries, [])).toEqual({ keep: HELD(), remove: [], notIncluded: [] });
+    // A baseline reference of another type (V7) is not a loaded document's: kept.
+    const role: CatalogObject = { type: 'role', id: 'r', name: 'r', revision: 1, attachment: { file: ENTRY.orphan } };
+    expect(settleAttachments({ ...fixture, catalog: [role] }, fixture, entries, []).remove).toEqual([]);
+  });
+
+  test('an unloaded file or an object of another type keeps the entry', () => {
+    const { fixture, entries } = read();
+    const document = without(fixture, ...PDF_USERS);
+    const role: CatalogObject = { type: 'role', id: 'r', name: 'r', revision: 1, attachment: { sha256: ENTRY.pdf.slice(12, 76) } };
+    expect(settleAttachments(fixture, { ...document, catalog: [...document.catalog!, role] }, entries, []).remove).toEqual([]);
+    const raw = { file: 'catalog/role/x.json', text: `not JSON: ${ENTRY.pdf.slice(12, 76)}` };
+    expect(settleAttachments(fixture, document, entries, [raw]).remove).toEqual([]);
+    expect(pruneAttachments(document, entries, [raw]).remove).toEqual([ENTRY.orphan]);
+  });
+
+  test('in doubt nothing is removed: no text, or NUL characters between the digits', () => {
+    const { fixture, entries } = read();
+    const document = without(fixture, ...PDF_USERS);
+    const utf16 = new TextDecoder().decode(Buffer.from(JSON.stringify({ attachment: { sha256: ENTRY.pdf.slice(12, 76) } }), 'utf16le'));
+    for (const text of [null, utf16, undefined as unknown as string]) {
+      const unloaded = function* (): Generator<UnloadedCatalogFile> {
+        yield { file: 'catalog/document/a.json', text: '{}' };
+        yield { file: 'catalog/document/b.json', text };
+      };
+      expect(settleAttachments(fixture, document, entries, unloaded())).toEqual({ keep: HELD(), remove: [], notIncluded: [MISSING] });
+      expect(pruneAttachments(document, entries, unloaded())).toEqual({ remove: [] });
+    }
+    // An empty file is a text, and names nothing.
+    expect(settleAttachments(fixture, document, entries, [{ file: 'catalog/x.json', text: '' }]).remove).toEqual([ENTRY.pdf]);
+  });
+
+  test('pruneAttachments names the V5 entries, and no other', () => {
+    const { fixture, entries } = read();
+    expect(pruneAttachments(fixture, entries, [])).toEqual({ remove: [ENTRY.orphan] });
+  });
+
+  test('withAttachments: removals, and staged entries the document refers to, compared with nothing', () => {
+    const { fixture, preserved } = read();
+    const right = preserved.entries[ENTRY.txt]!;
+    const changed = Uint8Array.from(right, (byte, at) => (at === 0 ? byte ^ 1 : byte));
+    const damaged = { ...preserved, entries: Object.assign(Object.create(null) as Record<string, Uint8Array>, preserved.entries, { [ENTRY.txt]: changed }) };
+    const unused = `attachments/${'d'.repeat(64)}.txt`;
+    const staged = new Map([[ENTRY.txt, right], [unused, right], [FOREIGN, right]]);
+    const result = withAttachments(fixture, damaged, { staged, remove: [ENTRY.orphan, FOREIGN, 'lila-project.json'] });
+    expect(result.entries[ENTRY.txt]).toBe(right);
+    expect(result.entries[unused]).toBeUndefined();
+    expect(result.entries[FOREIGN]).toBe(preserved.entries[FOREIGN]);
+    expect(result.entries[ENTRY.orphan]).toBeUndefined();
+    expect(damaged.entries[ENTRY.txt]).toBe(changed);
+    expect(damaged.entries[ENTRY.orphan]).toBeDefined();
+    expect([result.objects, result.slugs, result.models]).toEqual([damaged.objects, damaged.slugs, damaged.models]);
+    expect(Object.getPrototypeOf(result.entries)).toBeNull();
+    // Bytes that do not match the name go in all the same: the caller's to leave out.
+    expect(withAttachments(fixture, preserved, { staged: new Map([[ENTRY.txt, changed]]) }).entries[ENTRY.txt]).toBe(changed);
+    // A removed entry the document refers to again comes back (an undo after a save).
+    const removed = withAttachments(fixture, preserved, { remove: [ENTRY.txt] });
+    expect(removed.entries[ENTRY.txt]).toBeUndefined();
+    expect(withAttachments(fixture, removed, { staged }).entries[ENTRY.txt]).toBe(right);
+  });
+
+  test('withAttachments refuses a read that skipped the attachments', () => {
+    const { document, preserved } = decodeLilaArchive(attachmentsHotel(), { attachments: 'skip' });
+    expect(() => withAttachments(document, preserved, {})).toThrow(TypeError);
+  });
+
+  test('without the field and without entries, every new function leaves the bytes as they are', () => {
+    for (const source of [hotelRepository(), hotelDocument(2)]) {
+      const saved = encodeLila(source);
+      const { document, preserved } = decodeLilaArchive(saved);
+      const entries = sizesOf(preserved.entries);
+      expect(settleAttachments(document, document, entries, [])).toEqual({ keep: [], remove: [], notIncluded: [] });
+      expect(pruneAttachments(document, entries, [])).toEqual({ remove: [] });
+      const after = withAttachments(document, preserved, { staged: new Map([[ENTRY.txt, strToU8('x')]]), remove: [] });
+      expect(sha256(encodeLila(document, after))).toBe(sha256(saved));
+    }
+  });
+
+  test('65,000 entries of one hash, thousands of objects and unloaded files: attach, settle and prune are linear', () => {
+    const shared = 'b'.repeat(64);
+    const entries: AttachmentEntry[] = [];
+    const catalog: CatalogObject[] = [];
+    for (let i = 0; i < 65_000; i++) entries.push({ file: `attachments/${shared}.${i.toString(36)}`, size: 1 });
+    for (let i = 0; i < 20_000; i++) catalog.push({ type: 'document', id: `d-${i}`, name: 'd', revision: 1, attachment: { sha256: shared, file: `attachments/${shared}.${i.toString(36)}` } });
+    const unloaded = Array.from({ length: 5_000 }, (_, i) => ({ file: `catalog/document/x${i}.json`, text: `{ ${shared}` }));
+    const baseline = { ...read().fixture, catalog };
+    const start = performance.now();
+    expect(settleAttachments(baseline, baseline, entries, unloaded).keep).toHaveLength(65_000);
+    expect(settleAttachments(baseline, { ...baseline, catalog: [] }, entries, []).remove).toHaveLength(65_000);
+    expect(pruneAttachments({ catalog: [] } as unknown as ProjectDocument, entries, []).remove).toHaveLength(65_000);
+    attachFile({ ...baseline, limits: { repositoryBytes: 1_073_741_824 } }, entries, { id: 'd-0', baseRevision: 1, name: 'a.txt', size: 1, sha256: shared });
+    expect(withAttachments(baseline, { entries: {}, objects: {}, slugs: [] }, { remove: entries.map((e) => e.file) }).entries).toEqual({});
+    expect(performance.now() - start).toBeLessThan(10_000);
   });
 });

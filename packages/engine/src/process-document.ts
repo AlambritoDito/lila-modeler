@@ -53,6 +53,7 @@ import type { ProcessIR } from './core/ir.js';
 import type { RunResult } from './core/result.js';
 import { messages, type Locale } from './messages/index.js';
 import { isSilentWhenAbsent, type CatalogObject, type KnownCatalogType } from './project/catalog.js';
+import { CONTROL_TOKENS } from './project/catalog-values.js';
 import { byName, riskAssessment, type RiskBasis } from './project/risk-views.js';
 // Type only: `raci-view.ts` imports this module.
 import type { RoleAssignments } from './project/raci-view.js';
@@ -93,6 +94,8 @@ export type DocBlock = (
        * and sized by their content in HTML.
        */
       readonly widths?: readonly number[];
+      /** In Word, without `widths`: a column whose word would make a row as tall as a page is widened (#1083). */
+      readonly fit?: boolean;
       /** An `anchor` per row, by row index; `undefined` for a row nothing links to. */
       readonly rowAnchors?: readonly (string | undefined)[];
       /**
@@ -255,6 +258,20 @@ export function catalogName(
   return ofType!.names.get(found.name)! > 1 ? `${found.name} (${id})` : found.name;
 }
 
+/**
+ * A catalog value Lila has words for, as the manual and the risk report say it (#1082): `say` of one
+ * of `tokens`. Anything else is never printed, as it may name a person: it reads as left out when
+ * `withoutPersonValues` put its label there, else as a value Lila does not know. '' when nothing is
+ * stored.
+ */
+export function storedValueText(value: unknown, tokens: readonly unknown[], say: (token: string) => string, locale: Locale): string {
+  if (value === undefined || value === null || value === '') return '';
+  if (typeof value === 'string' && tokens.includes(value)) return say(value);
+  const C = messages(locale).cli;
+  // The label of `withoutPersonValues` reads the same as `docPersonOmitted`.
+  return value === C.docPersonOmitted() ? value : C.docUnknownValue();
+}
+
 /** The process or one element, with its `lila:*Ref` ids. */
 interface RiskScope {
   /** The element's id; absent for the process. */
@@ -339,11 +356,14 @@ function riskSection(
     const control = controls?.get(id);
     if (control === undefined) return [listed('controlRef', id), '', '', '', ''];
     const { kind, frequency } = control;
+    // `export doc` prints them as stored; the manual words them (#1082).
+    const said = (value: unknown, tokens: readonly string[], say: (token: string) => string): string =>
+      chapter ? storedValueText(value, tokens, say, locale) : typeof value === 'string' ? say(value) : '';
     return [
       listed('controlRef', id),
       owner(control),
-      typeof kind === 'string' ? C.docRiskControlKind(kind) : '',
-      typeof frequency === 'string' ? C.docRiskFrequency(frequency) : '',
+      said(kind, CONTROL_TOKENS.kind, C.docRiskControlKind),
+      said(frequency, CONTROL_TOKENS.frequency, C.docRiskFrequency),
       control.key === true ? C.docRiskKey() : '',
     ];
   };
@@ -436,6 +456,7 @@ function cellText(value: CellValue, format?: CellFormat): string {
 function tableOf(sheet: SheetSpec): DocBlock {
   return {
     kind: 'table',
+    fit: true,
     headers: sheet.headers,
     rows: sheet.rows.map((row, index) => {
       const formats = sheet.rowFormats?.[index] ?? sheet.formats ?? [];
@@ -1083,6 +1104,34 @@ function imageXml(
   );
 }
 
+/** A character printed twice as wide as a Latin letter: East Asian wide and full-width, and emoji. */
+export const WIDE =
+  /[\u1100-\u115F\u2E80-\u303E\u3041-\u4DBF\u4E00-\uA4CF\uA960-\uA97F\uAC00-\uD7A3\uF900-\uFAFF\uFE10-\uFE19\uFE30-\uFE6F\uFF00-\uFF60\uFFE0-\uFFE6\u{16FE0}-\u{18CFF}\u{1AFF0}-\u{1B2FF}\u{20000}-\u{3FFFD}\p{Emoji_Presentation}\uFE0F]/u;
+
+/** A word that takes more lines than this in an equal column runs its row towards the end of the page. */
+const PAGE_LINES = 45;
+/** The side margin of a cell of a fitted table; `TableGrid` has 108 twips. */
+const FITTED_MARGIN = 28;
+
+/**
+ * The column widths in twips of a `fit` table where a word would make a row about as tall as a page.
+ * The other columns keep the text width they have among equal ones, so their values wrap as before:
+ * what the columns of those words gain comes from the margins. `undefined` when there is no such word.
+ */
+function fitted(rows: readonly (readonly string[])[], columns: number, textWidth: number): number[] | undefined {
+  const equal = Math.floor(textWidth / columns);
+  // A Latin letter of 8 pt is about 80 twips.
+  const most = PAGE_LINES * Math.max(1, Math.floor((equal - 216) / 80));
+  const units = (word: string): number => [...word].reduce((sum, c) => sum + (WIDE.test(c) ? 2 : 1), 0);
+  const long = Array.from({ length: columns }, (_, index) =>
+    rows.some((row) => (row[index] ?? '').split(/\s+/).some((word) => word.length * 2 > most && units(word) > most)));
+  const count = long.filter(Boolean).length;
+  if (count === 0 || count === columns) return undefined;
+  const other = equal - 216 + 2 * FITTED_MARGIN;
+  const share = Math.floor((textWidth - other * (columns - count)) / count);
+  return long.map((wide) => (wide ? share : other));
+}
+
 /**
  * A `TableGrid` table with a repeating bold header row. Every cell holds exactly one paragraph,
  * which is what Word requires of a `w:tc`.
@@ -1098,7 +1147,8 @@ function tableXml(
   const { headers, rows } = block;
   const columns = Math.max(1, headers.length, ...rows.map((row) => row.length));
   const total = block.widths?.reduce((sum, weight) => sum + weight, 0);
-  const grid = Array.from({ length: columns }, (_, index) =>
+  const fit = block.fit === true && total === undefined ? fitted(rows, columns, textWidth) : undefined;
+  const grid = fit ?? Array.from({ length: columns }, (_, index) =>
     Math.floor(total === undefined ? textWidth / columns : (textWidth * block.widths![index]!) / total));
   let width = grid[0]!;
   const part = (text: string, bold: boolean, link: number | undefined): string => {
@@ -1122,7 +1172,8 @@ function tableXml(
     return `<w:tr>${properties === '' ? '' : `<w:trPr>${properties}</w:trPr>`}${written.join('')}</w:tr>`;
   };
   return (
-    '<w:tbl><w:tblPr><w:tblStyle w:val="TableGrid"/><w:tblW w:w="5000" w:type="pct"/></w:tblPr>' +
+    // Fixed where the widths were fitted: Word's autofit would size the columns again.
+    `<w:tbl><w:tblPr><w:tblStyle w:val="TableGrid"/><w:tblW w:w="5000" w:type="pct"/>${fit ? `<w:tblLayout w:type="fixed"/><w:tblCellMar><w:left w:w="${FITTED_MARGIN}" w:type="dxa"/><w:right w:w="${FITTED_MARGIN}" w:type="dxa"/></w:tblCellMar>` : ''}</w:tblPr>` +
     `<w:tblGrid>${grid.map((twips) => `<w:gridCol w:w="${twips}"/>`).join('')}</w:tblGrid>` +
     `${headers.length > 0 ? row(headers, true) : ''}${rows.map((cells, at) => row(cells, false, at)).join('')}</w:tbl>` +
     // A table cannot be the last thing before `w:sectPr`, nor sit flush against the next table.

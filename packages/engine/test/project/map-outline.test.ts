@@ -5,6 +5,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { decodeLilaArchive, mapOutline, MapError, withMaps, type MapDocument } from '../../src/project/index.js';
+import { APPLICATIONS_MAP_ID, DOCUMENTS_MAP_ID, mapKindsHotel, PAYMENT_GATEWAY, PROPERTY_SYSTEM, REGISTRATION_CARD } from './fixtures/map-kinds-hotel.js';
 import { HOTEL_MAP_ID, hotelWithMaps } from './fixtures/maps-hotel.js';
 
 const documentOf = (variant?: Parameters<typeof hotelWithMaps>[0]) => decodeLilaArchive(hotelWithMaps(variant)).document;
@@ -85,5 +86,37 @@ describe('mapOutline', () => {
     const document = documentOf('ids');
     for (const id of ['toString', '__proto__', 'map-n0thing00001']) expect(() => mapOutline(document, id)).toThrow(MapError);
     expect(mapOutline(document, 'constructor')).toEqual([{ kind: 'process', id: 'constructor', name: 'constructor', target: { kind: 'process', id: 'constructor', resolved: false } }]);
+  });
+});
+
+describe('object nodes (RM-07 § 13, #1154)', () => {
+  it('are listed among the others: the target with its type, none for a placeholder', () => {
+    const document = mapKindsHotel();
+    expect(mapOutline(document, APPLICATIONS_MAP_ID)).toEqual([
+      {
+        kind: 'group',
+        id: 'node-fr0nt0ff1c31',
+        name: 'Front office',
+        children: [
+          { kind: 'object', id: 'node-pms000000001', name: 'Property system', target: { type: 'system', id: PROPERTY_SYSTEM, resolved: true } },
+          { kind: 'process', id: 'node-ch3ck1n00001', name: 'Check-in', target: { kind: 'process', id: 'process-h1chk1n0a2b3', resolved: true } },
+        ],
+      },
+      { kind: 'object', id: 'node-pay000000001', name: 'Payment gateway', target: { type: 'system', id: PAYMENT_GATEWAY, resolved: true } },
+      { kind: 'object', id: 'node-l0yalty00001', name: 'Loyalty app (not chosen yet)' },
+    ]);
+    expect(mapOutline(document, DOCUMENTS_MAP_ID)).toEqual([
+      { kind: 'object', id: 'node-r3g000000001', name: 'Registration card', target: { type: 'document', id: REGISTRATION_CARD, resolved: true } },
+    ]);
+  });
+
+  it('a target that does not resolve says so', () => {
+    const map: MapDocument = {
+      formatVersion: 1, id: 'map-a', name: 'A', revision: 1, links: [],
+      nodes: [{ id: 'node-a', kind: 'object', x: 0, y: 0, width: 180, height: 72, target: { type: 'system', object: 'system-h0gh0st0000x' } }],
+    };
+    expect(mapOutline(mapKindsHotel([map]), 'map-a')).toEqual([
+      { kind: 'object', id: 'node-a', name: 'system-h0gh0st0000x', target: { type: 'system', id: 'system-h0gh0st0000x', resolved: false } },
+    ]);
   });
 });

@@ -718,7 +718,8 @@ This contract constrains the sessions that build tables, Excel import and typed 
 - **In place.** The destination is the container the repository was last read from or written to
   — whatever the command is called. Everything already there that the session did not change or
   delete stays as it is; staged attachments are written; the entries § 4.3 allows are removed, and
-  so is the file of a map loaded and then deleted in the session (RM-02 § 2.5). Nothing is
+  so is the file of a map loaded and then deleted in the session (RM-02 § 2.5), and those of a
+  version read or written in it and then deleted ([RM-09](VERSIONS.md) § 3.3). Nothing is
   re-hashed except the staged entries (§ 14.2).
 - **Copy.** Any other destination. The copy carries **every kept entry, byte for byte**:
   attachments a document refers to, unreferenced ones (V5), names outside the grammar (V6), the
@@ -743,7 +744,7 @@ This contract constrains the sessions that build tables, Excel import and typed 
   `records/`, every file the reader did not load: all of them, except in `maps/`, where a valid map
   is loaded and only an excluded map (a newer `formatVersion`, a broken file, a name outside its
   grammar) and any foreign file are kept, and in `records/kpi-observation/` once RM-05 is built, by
-  the same rule; `processes/<slug>/process.json`; and the catalog and process files the reader
+  the same rule, as the version cards of `records/process-version/` once RM-09 is; `processes/<slug>/process.json`; and the catalog and process files the reader
   excluded as broken or unreadable. **Not** "everything under `maps/`": a map that was loaded is
   part of the document, as it is in an archive, where a loaded map is not in
   `LilaPreserved.entries`. Deleted in the session, it is removed by the next save in place and not
@@ -1331,8 +1332,13 @@ export function sha256Hex(bytes: Uint8Array): Promise<string>;               // 
 
 /** What is there: names and sizes only, from the ZIP directory or a directory listing. Same shape as KeptEntry. */
 export interface AttachmentEntry { readonly file: string; readonly size: number }
-/** A `catalog/**/*.json` file of any type folder that was not loaded, as text (§ 4.3). */
-export interface UnloadedCatalogFile { readonly file: string; readonly text: string }
+/**
+ * A `catalog/**/*.json` file of any type folder that was not loaded, as text (§ 4.3). `text: null`
+ * when the text is not available or not trustworthy (unreadable, a symlink, too long to be a string,
+ * damaged bytes). Then, or when a text holds a NUL character (UTF-16 read as UTF-8), `settleAttachments`
+ * and `pruneAttachments` remove nothing.
+ */
+export interface UnloadedCatalogFile { readonly file: string; readonly text: string | null }
 
 /** The entry names `text` refers to (§ 4.3): by its `attachment` field if it is JSON, by any 64-hex run if not. */
 export function attachmentReferences(text: string, entries: Iterable<AttachmentEntry>): readonly string[];

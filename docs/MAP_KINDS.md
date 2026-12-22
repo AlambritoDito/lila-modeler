@@ -41,6 +41,8 @@ has today.
 | `documents` | Document map / Mapa de documentos | `document` |
 | `applications` | Application map / Mapa de aplicaciones | `system` |
 
+[RM-08](PRODUCTS_AND_DATA.md) § 8 adds `products` and `data`.
+
 - **The kind decides what the app offers, never what a map may hold or what is drawn**: the name shown
   beside the map, the tools of the palette and the type the picker opens with. Process, group and
   label nodes and `flow` links are offered on every kind. An object node found on a map of any kind is
@@ -166,7 +168,9 @@ These hold for any row of the registry, today's and later ones, in the picture a
 | In the panel of the node | The same number, then the list of processes by name, each with its relations, those already on the map marked. It shows 100 at a time and gives the total |
 | On the map | A `uses` line to each process that is on the map |
 
-- N counts distinct processes of the whole repository, not only those on the map.
+- N counts distinct processes with a relation of the row `uses`, of the whole repository and not only those on the map.
+- A type that is an end of another row from `process` has one number per row; the contract of that row
+  gives its words and the name of its number ([RM-08](PRODUCTS_AND_DATA.md) § 8).
 - Only a node whose target resolves has it, and only for a type that is an end of `uses`. A placeholder, a
   broken node and a plain box say nothing: the processes that name a missing id are in the summary of
   the repository.
@@ -174,8 +178,8 @@ These hold for any row of the registry, today's and later ones, in the picture a
   says `Reading the processes…`. When some process cannot be read, N is a minimum: `Used by at least N
   processes`, also for 0, and the map says how many could not be read. In Spanish: `Lo usan N procesos`,
   `Lo usa 1 proceso`, `No lo usa ningún proceso`, `Leyendo los procesos…`, `Lo usan al menos N procesos`.
-- The panel can put a listed process, or a system of either side of `depends-on`, on the map: an
-  explicit action, one command of the canvas. Nothing else adds nodes.
+- The panel can put a listed process, or an object of either side of a relation between objects, on
+  the map: an explicit action, one command of the canvas. Nothing else adds nodes.
 
 ### 4.5 The limit of relations
 
@@ -185,12 +189,13 @@ So the limit is on what is **produced**, not only on what is drawn:
 - `mapRelations` returns at most **4,000** relations, the bound RM-02 § 2.1 puts on links: the first in the
   order of § 4.3. The picture, the text alternative, the CLI, MCP and the canvas use that list and no
   other, so none can pass it. One with `drawn: false` takes a place, as any other.
-- `notListed` is the exact number of the rest. It **must** be counted without producing them: for each pair
-  of related things, the nodes of one times the nodes of the other; for a thing related to itself, its
-  nodes.
+- `notListed` is the exact number of the rest. It **must** be counted without producing them, per row and
+  per direction: for each pair of related things, the nodes of one times the nodes of the other; for a
+  thing related to itself, its nodes.
 - It is never silent. The app, the text alternative, the CLI and the picture itself, below its last box,
   say `N relations are left out (limit 4,000).` / `N relaciones quedan fuera (límite 4000).`; the JSON
-  answers have `notListed`.
+  answers have `notListed`. N is written without digit grouping, as the counts of the engine's messages are
+  today.
 - The processes that use an object are kept once per object, not per node.
 
 It is reachable without repeated nodes too: a map with 200 processes and 1,800 objects of the largest
@@ -251,15 +256,15 @@ They are looked up as own keys, so `constructor` is an unknown token (#762).
 
 - **Map kinds:** token, the two names, the object types offered. § 2.
 - **Object types:** catalog type, the two names. Today's rows: `document` (Document / Documento) and
-  `system` (System / Sistema).
+  `system` (System / Sistema). [RM-08](PRODUCTS_AND_DATA.md) § 8 adds `product` and
+  `data-entity`.
 - **Relations:** token; the types of each end (`process` or object types); the source, one of the two of
   § 7.2; the two wordings in both languages; one of the two lines of § 4.1; whether a thing may be related
   to itself (§ 4.3, rule 4; no for both rows of today).
 
 ### 7.2 Adding a row, and extending one
 
-[RM-08](https://github.com/AlambritoDito/lila-modeler/issues/917) (products and data) adds and extends
-rows, and changes no rule of this document:
+[RM-08](PRODUCTS_AND_DATA.md) § 8 (products and data) adds and extends rows by these rules:
 
 1. **A map kind:** a token of `^[a-z][a-z0-9-]{0,31}$` that is not in the table, two names, types that
    have a row.
@@ -282,7 +287,8 @@ rows, and changes no rule of this document:
 **A new row can add lines to a map nobody edited**, because relations are derived: a build that knows
 more shows more. The map file does not change.
 
-**Tried on paper** with what #917 asks. The names are only an illustration; RM-08 decides them.
+**Tried on paper** with what #917 asks. The names are only an illustration: the rows are those
+of [RM-08](PRODUCTS_AND_DATA.md) § 8.
 
 | Row | Written as | What § 4.3 answers |
 | --- | --- | --- |
@@ -370,7 +376,7 @@ Both texts are normative:
 | Code | Condition | English | Spanish |
 | --- | --- | --- | --- |
 | `W-SISTEMA-DEPENDENCIA` | Malformed (§ 5) | `system/<id>: dependsOnRefs is not a list of system ids; it is kept as it is.` | `system/<id>: dependsOnRefs no es una lista de ids de sistemas; se conserva tal cual.` |
-| — | Its own id | `system/<id>: dependsOnRefs lists the system itself; it is kept as it is and not shown.` | `system/<id>: dependsOnRefs lista el propio sistema; se conserva tal cual y no se muestra.` |
+| — | Its own id | `system/<id>: dependsOnRefs lists the system itself; it is kept as it is and not drawn.` | `system/<id>: dependsOnRefs lista el propio sistema; se conserva tal cual y no se dibuja.` |
 
 ## 10. Where used, rename and delete
 
@@ -667,7 +673,7 @@ createMap(document, { name, description?, kind? }): MapWriteResult;
 mapIndex(document): MapIndex;      // gains `objects`, and object entries in `unresolved`
 interface MapRelations {
   readonly relations: readonly { relation: string; from: string; to: string; drawn: boolean; labels?: string[]; moreLabels?: number }[];  // at most 4,000
-  readonly processes: ReadonlyMap<string, readonly { slug: string; relations: readonly string[] }[]>;  // by <type>/<id>; usedBy is its length
+  readonly processes: ReadonlyMap<string, readonly { slug: string; relations: readonly string[] }[]>;  // by <type>/<id>; relations: BPMN tokens as in `source`; usedBy counts the processes with a token of the row `uses`, which with the rows of this document is all
   readonly partial: boolean;       // some process could not be read
   readonly notListed: number;      // over the limit of § 4.5
 }
@@ -693,7 +699,7 @@ mapOutline(document, mapId, { relations? }?): MapOutlineItem[];
 
 - Services, interfaces and nodes as types of their own; exchange with architecture tools; DMN, use cases
   and conversation models. Fixed by the epic.
-- Products, components and data entities: RM-08, as rows (§ 7.2).
+- Products, components and data entities: [RM-08](PRODUCTS_AND_DATA.md), as rows (§ 7.2).
 - A relation typed by hand between two objects, attributes on a dependency (protocol, criticality), and
   dependencies between documents.
 - **Generating a map from the catalog**, and automatic layout, RM-02 § 13. Choosing several objects at
