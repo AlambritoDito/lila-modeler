@@ -123,14 +123,19 @@ export function orgChart(catalog: readonly CatalogObject[]): {
     };
   };
 
-  const node = ({ unit, children, cycle }: UnitNode): OrgUnitNode => ({
-    unit,
-    positions: (inUnit.get(unit.id) ?? []).map(entry),
-    children: children.map(node),
-    ...(cycle ? { cycle } : {}),
-  });
+  // A stack, not recursion: see `unitTree`.
+  const pending: { from: readonly UnitNode[]; into: OrgUnitNode[] }[] = [];
+  const roots: OrgUnitNode[] = [];
+  pending.push({ from: unitTree([...units.values()]), into: roots });
+  for (let at = pending.pop(); at !== undefined; at = pending.pop()) {
+    for (const { unit, children, cycle } of at.from) {
+      const below: OrgUnitNode[] = [];
+      at.into.push({ unit, positions: (inUnit.get(unit.id) ?? []).map(entry), children: below, ...(cycle ? { cycle } : {}) });
+      pending.push({ from: children, into: below });
+    }
+  }
   return {
-    units: unitTree([...units.values()]).map(node),
+    units: roots,
     unplacedPositions: positions.filter((p) => unitOf(p) === undefined).map(entry),
     unplacedPersons,
   };
