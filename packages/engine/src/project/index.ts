@@ -6,8 +6,31 @@ export type { ProcessDocument, ProjectDocument, ProjectModel, ProjectProblem, Sc
 export { isProcessSlug, processesOf, processIds, processSlug, withProcesses } from './repository.js';
 export { ProjectFormatError, readProjectDocument, runProblem } from './document.js';
 export type { ProjectErrorCode } from './document.js';
-export { ARCHIVE_BYTES, ARCHIVE_ENTRIES, archiveSize, checkLimits, decodeLila, decodeLilaArchive, encodeLila, folderEntryPath, folderNameClash, folderNameKey, isLitter, lilaEntryNames, placeKeptEntries, readLilaPreserved, readRepositoryManifest, repositoryManifestOf, sameCatalogObjectBytes, survivorOf, version3ManifestOf } from './lila.js';
+export { ARCHIVE_BYTES, ARCHIVE_ENTRIES, archiveSize, checkLimits, decodeLila, decodeLilaArchive, encodeLila, folderEntryPath, folderNameClash, folderNameKey, lilaEntryNames, placeKeptEntries, readLilaPreserved, readRepositoryManifest, repositoryManifestOf, sameCatalogObjectBytes, survivorOf, version3ManifestOf } from './lila.js';
 export type { DecodedLila, LilaPreserved, ProcessManifest, RepositoryManifest } from './lila.js';
+export {
+  ATTACHMENT_TYPES,
+  AttachmentError,
+  attachmentExtension,
+  attachmentIndex,
+  attachmentName,
+  attachmentOf,
+  attachmentPath,
+  attachmentProblem,
+  attachmentReferences,
+  checkNewAttachment,
+  DEFAULT_LIMITS,
+  isAttachmentEntry,
+  isLitter,
+  limitsOf,
+  MAX_LIMIT,
+  PREVIEW_BYTES,
+  PREVIEWABLE,
+  safeExportName,
+  sha256Hex,
+  verifyAttachment,
+} from './attachments.js';
+export type { AttachmentEntry, AttachmentIndex, AttachmentProblem, AttachmentRef, AttachmentRefusal, AttachmentState, UnloadedCatalogFile } from './attachments.js';
 export {
   CATALOG_TYPES,
   CONTROL_TOKENS,
@@ -92,6 +115,8 @@ export { asVersion3, formatVersionOf, upgradesToVersion3, withCatalog } from './
 export { catalogKey, expectedTypeOf, isUnknownParty, objectUses, REFERENCE_FIELDS, referencesOf, relationOf, usageIndex, usageOfReadable } from './usage.js';
 export type { CatalogUse, ObjectUse, Pause, ProcessUse, ReferenceField, ReferenceTable, UnresolvedReference, UsageIndex } from './usage.js';
 export { externalUnits } from './external-units.js';
+export { impactReport } from './impact.js';
+export type { ImpactCycle, ImpactElement, ImpactMap, ImpactObject, ImpactProcess, ImpactReport } from './impact.js';
 export { lintCatalog, measurementWarnings, objectWarnings } from './catalog-lint.js';
 export { hasMalformedPoolLinks, poolLinksOf, processResourcePools, rolePools, withoutPoolLinksTo } from './pool-links.js';
 export type { PoolLink, PoolLinkUse, PoolResource, RolePool, ScenarioPools } from './pool-links.js';

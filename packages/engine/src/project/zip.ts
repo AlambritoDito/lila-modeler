@@ -94,9 +94,15 @@ function descriptor(d: Uint8Array, at: number, gap: number, packed: number): boo
 /**
  * Every entry of the archive by name (the last of a repeated name wins), as fflate's `unzipSync`.
  * `onDamaged` is told of each entry whose content does not match its CRC-32 (#951): the content is
- * returned as it is, and the caller decides whether to refuse or report it.
+ * returned as it is, and the caller decides whether to refuse or report it. An entry `skip` answers
+ * `true` for (told its declared size) is left out without copying or inflating it, once everything
+ * the headers alone can refuse has been checked, as for any other.
  */
-export function readZip(d: Uint8Array, onDamaged: (name: string) => void = () => {}): Record<string, Uint8Array> {
+export function readZip(
+  d: Uint8Array,
+  onDamaged: (name: string) => void = () => {},
+  skip: (name: string, size: number) => boolean = () => false,
+): Record<string, Uint8Array> {
   const { records, start } = centralDirectory(d);
   // Where the record after each local header starts: the next local header, or the directory.
   const offsets = [...records.map((r) => r.local), start].sort((a, b) => a - b);
@@ -110,20 +116,23 @@ export function readZip(d: Uint8Array, onDamaged: (name: string) => void = () =>
     const from = local + 30 + u16(d, local + 26) + u16(d, local + 28);
     const to = from + packed;
     if (to > start) damaged(`${entry} runs into the central directory`);
-    let content: Uint8Array;
     if (method === 0) {
       const gap = (following.get(local) ?? to) - to;
       if (packed !== size || (gap !== 0 && !(flags & 8 && descriptor(d, to, gap, packed)))) {
         damaged(`${entry} is stored with a size that does not match its content`);
       }
+    } else if (method !== 8) {
+      throw new Error(`unknown compression type ${method}`);
+    }
+    if (skip(name, size)) continue;
+    let content: Uint8Array;
+    if (method === 0) {
       content = d.slice(from, to);
-    } else if (method === 8) {
+    } else {
       // One byte more than declared: a longer content fills it instead of being cut to fit.
       // Never skipped, not even for 0 / 0: an empty deflate stream is 2 bytes, so 0 is a lie too.
       content = inflateSync(d.subarray(from, to), { out: new Uint8Array(size + 1) });
       if (content.length !== size) damaged(`${entry} does not inflate to its declared size`);
-    } else {
-      throw new Error(`unknown compression type ${method}`);
     }
     if (crc32(content) !== crc) onDamaged(name);
     files[name] = content;

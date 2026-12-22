@@ -6,11 +6,12 @@ import { processParties, walkAnnotatable } from '../bpmn/annotate.js';
 import type { ModdleElement } from '../bpmn/moddle.js';
 import { readLossless } from '../bpmn/preserve.js';
 import { toCsv } from '../csv.js';
+import { REFUSED_BY_XML } from '../format.js';
 import { agentToolMessages, type Locale } from '../messages/index.js';
 import { workbook, type CellValue } from '../xlsx.js';
 import type { CatalogObject } from './catalog.js';
 import { ACTIVITY_TYPES } from './catalog-lint.js';
-import { DROPPED_BY_XML, MAX_CELL, type TableExportReport } from './catalog-table.js';
+import { MAX_CELL, type TableExportReport } from './catalog-table.js';
 import { externalUnits } from './external-units.js';
 import { byKey } from './insights-cards.js';
 import { processSipocWithoutPersons, withPersonRule } from './insights-persons.js';
@@ -346,7 +347,7 @@ function fitting(
       report.tooLong.push({ id, column: headers[column]!, length: cell.length });
     });
     if (fits && xlsx) cells.forEach((cell, column) => {
-      if (typeof cell === 'string' && DROPPED_BY_XML.test(cell)) report.lossy.push({ id, column: headers[column]! });
+      if (typeof cell === 'string' && REFUSED_BY_XML.test(cell)) report.lossy.push({ id, column: headers[column]! });
     });
     return fits;
   });

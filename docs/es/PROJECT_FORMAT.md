@@ -178,8 +178,9 @@ catalog/<tipo>/<id>.json       un archivo por objeto de catálogo
   y, opcionalmente, `description` y `attributes` (una lista de pares de texto `{ "name", "value" }`).
   Los tipos de esta versión son `role` (`unitRef`), `unit` (`parentRef`), `system` (`ownerRef`, `url`)
   y `document` (`ownerRef`, `url`); una `url` es una dirección `http`/`https` que se muestra como
-  enlace y nunca se descarga. Los adjuntos no forman parte de esta versión (su contrato es
-  [adjuntos](ATTACHMENTS.md), sin construir). Los campos que esta versión no conoce se conservan, en
+  enlace y nunca se descarga. El `attachment` de un `document` se lee y se comprueba
+  ([adjuntos](ATTACHMENTS.md) § 2.6: lo que esté mal se avisa en `problems` y el archivo se conserva
+  siempre); ninguna operación añade, abre ni quita uno todavía. Los campos que esta versión no conoce se conservan, en
   su orden. Los objetos de un tipo que no conoce (`risk`, `control`, `kpi`…) se leen comprobando su
   sobre y conservando todos sus campos, como objetos de solo lectura; [los tipos de
   catálogo](CATALOG_TYPES.md) (RM-03) especifican `position`, `person`, `risk-scale`, `risk`,
@@ -206,7 +207,7 @@ catalog/<tipo>/<id>.json       un archivo por objeto de catálogo
   coincide con su ruta— se excluye y se explica en `problems`, y se conserva byte a byte: otros
   objetos pueden apuntar a él, y arreglarlo a mano no debe costar perderlo.
 - **`limits`**, los límites opcionales de adjuntos del manifiesto, se vuelven a escribir tal como
-  estaban; un miembro inválido se avisa en `problems`.
+  estaban; un miembro inválido (el máximo es 1 GiB, 1.073.741.824) se avisa en `problems`.
 - **Las versiones anteriores se niegan limpiamente a abrirla**: de la 1.0.0-beta.15 a la 1.0.2 con
   `LILA-MANIFEST` («declara la versión 3»; una carpeta con `E-MANIFEST`), y las que solo leen la
   versión 1 con «falta model.bpmn». Abrir no cambia ningún archivo. Guardar *encima* no es igual de
@@ -315,7 +316,8 @@ Abrir es tolerante donde el formato es flexible y estricto donde no lo es:
   una corrida que no se pudo leer (#725).
 - Los nombres reservados para fases posteriores —`maps/`, `analysis/`, `dashboards/`, `records/`,
   `attachments/` y `processes/<slug>/process.json`— se conservan sin avisar, y pasan el repositorio
-  a la versión 3. `maps/` lo especifica [el formato de mapas](MAPS_FORMAT.md), `attachments/`
+  a la versión 3. Bajo `attachments/`, un archivo al que ningún documento se refiere, uno cuyo tamaño
+  no es el que declara su documento y un nombre que no es el de un adjunto se conservan y se avisan. `maps/` lo especifica [el formato de mapas](MAPS_FORMAT.md), `attachments/`
   [adjuntos](ATTACHMENTS.md) y `records/kpi-observation/` [las mediciones de
   KPI](KPI_MEASUREMENTS.md). Los archivos de mapas y de mediciones que esta versión sabe leer son
   parte del documento; cualquier otro de esas carpetas, también uno que no se pudo leer, se conserva.

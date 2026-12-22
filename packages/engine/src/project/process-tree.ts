@@ -130,8 +130,12 @@ function reach(start: string, edges: ReadonlyMap<string, readonly string[]>): Se
   return seen;
 }
 
-/** The process tree of `document`, with the "used in" of every process and the calls that resolve to nothing. */
-export function processTree(document: ProjectDocument): ProcessTree {
+/**
+ * The process tree of `document`, with the "used in" of every process and the calls that resolve to
+ * nothing. `alternatives`, for the impact report (RM-06 § 6.6), gets the slugs of the other processes
+ * each `ambiguous` call of `calls` could have resolved to.
+ */
+export function processTree(document: ProjectDocument, alternatives?: Map<ProcessCall, readonly string[]>): ProcessTree {
   const processes = processesOf(document).map((p) => {
     const main = mainProcessId(p.model.xml);
     // What the app holds for the process on its canvas: the manifest's id and the parsed one.
@@ -162,7 +166,10 @@ export function processTree(document: ProjectDocument): ProcessTree {
         unresolved.push({ process: process.slug, ...call, reason: call.calledElement === '' ? 'empty' : 'missing' });
         continue;
       }
-      calls[process.slug]!.push({ ...call, target, ...(others.length + (self ? 1 : 0) > 1 ? { ambiguous: true as const } : {}) });
+      const ambiguous = others.length + (self ? 1 : 0) > 1;
+      const resolved: ProcessCall = { ...call, target, ...(ambiguous ? { ambiguous: true as const } : {}) };
+      calls[process.slug]!.push(resolved);
+      if (ambiguous) alternatives?.set(resolved, others.map((p) => p.slug).filter((slug) => slug !== target));
       usedIn[target]!.callers.push({ slug: process.slug, element: call.element });
       if (!down.get(process.slug)!.includes(target)) down.get(process.slug)!.push(target);
       if (!up.get(target)!.includes(process.slug)) up.get(target)!.push(process.slug);
