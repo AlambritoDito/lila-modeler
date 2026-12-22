@@ -185,11 +185,12 @@ reglas de uso se decide al redactar los issues de A1. El paisaje dibujado de A3 
 Antes del primer hito, RM-01 define la versión 3 del repositorio (ids de proceso, catálogo,
 adjuntos) sobre la disposición v2 ya publicada y fija identidad de referencias, interfaz de
 almacenamiento/revisiones, reglas de adjuntos y recuperación. Las demás fases especificarán sus
-propios contratos: tres ya están escritos —mapas ([RM-02](MAPS_FORMAT.md), el mapa de macroprocesos
-dibujado), tipos de catálogo y evaluación de riesgos ([RM-03](CATALOG_TYPES.md)) y adjuntos
-([RM-04](ATTACHMENTS.md))— y faltan observaciones KPI, DMN, liberación, colaboración y conectores.
-Son especificaciones diferidas explícitamente, no decisiones ocultas para el PR del primer hito.
-Esta entrega documental no cambia APIs de ejecución, escenarios ni códigos públicos de error.
+propios contratos: cuatro ya están escritos —mapas ([RM-02](MAPS_FORMAT.md), el mapa de
+macroprocesos dibujado), tipos de catálogo y evaluación de riesgos ([RM-03](CATALOG_TYPES.md)),
+adjuntos ([RM-04](ATTACHMENTS.md)) y mediciones de KPI ([RM-05](KPI_MEASUREMENTS.md))— y faltan
+DMN, liberación, colaboración y conectores. Son especificaciones diferidas explícitamente, no
+decisiones ocultas para el PR del primer hito. Esta entrega documental no cambia APIs de ejecución,
+escenarios ni códigos públicos de error.
 
 ## 4. Aceptación y validación
 

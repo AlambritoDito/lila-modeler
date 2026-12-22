@@ -500,7 +500,7 @@ mi-empresa/                          carpeta (git) · zip = mi-empresa.lila
   analysis/<slug>.<tipo>.json        Ishikawa y otros análisis
   catalog/<tipo>/<id>.json           roles, unidades, sistemas, documentos, riesgos, controles, KPIs, requisitos
   dashboards/<slug>.dashboard.json   solo la definición; las cifras se calculan
-  records/<tipo>/<id>.json           registros de calidad opcionales (ver abajo)
+  records/<tipo>/<id>.json           mediciones de KPI (ADR-037); registros de calidad opcionales (ver abajo)
 ```
 
 Reglas:
@@ -535,6 +535,10 @@ consultor que trabaja solo, por ejemplo) puede guardarlos en el repositorio bajo
 elección propia y sin recomendarlo: la interfaz lo advierte, y los archivos no protegen contra dos
 personas editando dos copias. Los registros apuntan a objetos del diseño por id (NC-034 → control,
 proceso), que es lo que permite a un dashboard contar no conformidades por control.
+
+*(Enmendado el 2026-12-22 por ADR-037: `records/` guarda también las mediciones de KPI, que no son
+registros de calidad ni están detrás de esta elección. La advertencia sobre dos personas editando dos
+copias vale también para ellas.)*
 
 **Consecuencia para la app:** el `ProjectDocument` completo deja de cruzar el IPC y el espejo de
 `localStorage` de una vez. `ProjectStore` pasa a listar/leer/escribir por objeto con carga
@@ -1113,7 +1117,8 @@ campos a contratos posteriores. `docs/es/CATALOG_TYPES.md` los fija:
   el riesgo. Un riesgo, control o KPI de un proceso entero es el `lila:*Ref` que ya existe, sobre el
   `bpmn:process`.
 - **KPI:** solo la definición (unidad, meta, dirección, frecuencia, tipo de fuente); las
-  mediciones esperan a su propio contrato, con `records/kpi-observation/` reservado.
+  mediciones esperan a su propio contrato, con `records/kpi-observation/` reservado (lo fija
+  ADR-037).
 - **Rol ↔ pool de simulación (LILA-096):** `role.poolLinks`, del lado del catálogo, para que los
   escenarios, sus revisiones y los resultados queden idénticos byte a byte. Nada crea capacidad
   automáticamente.
@@ -1179,6 +1184,44 @@ adjuntos y las vistas previas que no sean imágenes rasterizadas.
 
 ---
 
+## ADR-037 — RM-05: mediciones de KPI
+
+**Estado:** Propuesta (2026-12-22) como contrato de la épica de KPI (#911); las decisiones del dueño
+aún pendientes están en § 18 del contrato. Sin implementar. Completa ADR-035 y enmienda ADR-029.
+
+ADR-035 definió el objeto `kpi` y dejó sus valores a este contrato. `docs/es/KPI_MEASUREMENTS.md` los
+fija:
+
+1. **Un archivo por KPI**, `records/kpi-observation/<id del kpi>.json`, con una medición por línea. Un
+   archivo por medición ocupa unas 40 veces más y choca con el límite de entradas de un `.lila`. El
+   repositorio se queda en la versión 3.
+2. **No están detrás de la elección de los registros de calidad.** ADR-029 hace opcional `records/`
+   porque auditorías y hallazgos son flujo de trabajo. Una medición es un número con fecha que el
+   usuario escribió o importó. El interruptor abarca solo los registros de calidad (épica #919); la
+   advertencia sobre dos personas editando dos copias se queda. Este contrato posee solo
+   `records/kpi-observation/`.
+3. **La identidad es KPI, lugar y fecha**, sin id generado, así que importar dos veces la misma hoja no
+   cambia nada. Un valor distinto para la misma identidad se rechaza salvo que se elija reemplazar; dos
+   valores distintos encontrados en un archivo son un conflicto y no dan valor.
+4. **`manual` y `observed` se almacenan; `simulated` se deriva** de una corrida guardada cada vez y
+   nunca se almacena. La corrida es la vigente más reciente del escenario del KPI. Las corridas
+   guardadas ganan un `savedAt` opcional, porque hoy no tienen fecha.
+5. **Estado** (`met`, `near`, `missed`) a partir de la meta y una sola tolerancia absoluta, para
+   `higher`, `lower` y `target`. Un valor ausente nunca es 0; la falta de valor y la de estado llevan
+   cada una su motivo. Un valor se marca como antiguo tras un período entero sin uno nuevo, o cuando su
+   corrida ya no es vigente.
+6. **Nada se convierte ni se combina.** Una medición conserva la unidad en que se tomó.
+7. **Sin nombres de personas:** el responsable es un rol (`kpi.ownerRef`), y una medición no tiene
+   autor.
+
+Consecuencias: el tipo `kpi` gana `tolerance`, `metric` y `scenario`; el código público `E-MEDICION`
+(con motivos) y cinco avisos (`W-MEDICION-SIN-KPI`, `W-MEDICION-DUPLICADA`, `W-MEDICION-CONFLICTO`,
+`W-MEDICION-AMBITO`, `W-KPI-METRICA`). Borrar un KPI que tiene mediciones se rechaza salvo que quien
+llama lo pida; borrar un proceso las conserva. Resultados y un KPI deben elegir la corrida con una sola
+regla. Quedan fuera objetivos, iniciativas, cuadros de mando, ingesta, agregación y umbrales libres.
+
+---
+
 ## Ver también
 
 - `LILA_MODELER_ESTRUCTURA.md` — documento de estructura completo (fuente de verdad de todas las ADR de este archivo).
@@ -1190,5 +1233,6 @@ adjuntos y las vistas previas que no sean imágenes rasterizadas.
 - `docs/es/MAPS_FORMAT.md` — contrato operativo de ADR-034 (RM-02: `maps/`, el mapa de macroprocesos dibujado).
 - `docs/es/CATALOG_TYPES.md` — contrato operativo de ADR-035 (RM-03: puestos, personas, riesgos, controles, KPI, escalas de riesgo y `role.poolLinks`).
 - `docs/es/ATTACHMENTS.md` — contrato operativo de ADR-036 (RM-04: adjuntos — el campo, la entrada, los límites, el almacenamiento por front end, la recuperación — y las entradas conservadas en todas las rutas de guardado).
+- `docs/es/KPI_MEASUREMENTS.md` — contrato operativo de ADR-037 (RM-05: mediciones de KPI — archivo, identidad, estado, antigüedad, valores simulados, Excel/CSV).
 - `docs/DECISIONS-corpus-previo.md` — texto original de ADR-001 a ADR-008 (corpus previo, proyecto entonces llamado *Open Process Platform*).
 - `BACKLOG.md` — desglose en épicas y tickets por hito.

@@ -293,9 +293,9 @@ Abrir es tolerante donde el formato es flexible y estricto donde no lo es:
   una corrida que no se pudo leer (#725).
 - Los nombres reservados para fases posteriores —`maps/`, `analysis/`, `dashboards/`, `records/`,
   `attachments/` y `processes/<slug>/process.json`— se conservan sin avisar, y pasan el repositorio
-  a la versión 3. `maps/` lo especifica [el formato de mapas](MAPS_FORMAT.md) y `attachments/`
-  [adjuntos](ATTACHMENTS.md); hasta que esos contratos se construyan, los dos se conservan como los
-  demás.
+  a la versión 3. `maps/` lo especifica [el formato de mapas](MAPS_FORMAT.md), `attachments/`
+  [adjuntos](ATTACHMENTS.md) y `records/kpi-observation/` [las mediciones de
+  KPI](KPI_MEASUREMENTS.md); hasta que esos contratos se construyan, se conservan como los demás.
 - La basura del sistema operativo (`__MACOSX/`, `.DS_Store`, `Thumbs.db`) y los restos de los propios
   escritores (`*.tmp-*`, `*.prev-*`, `*.lock`) se descartan sin avisar.
 - Un escenario o una corrida ilegible pertenece a su proceso y se mueve con él cuando el proyecto
