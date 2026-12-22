@@ -441,10 +441,16 @@ T8 needs it, and today's table answers “Open Archive to edit it”.
 
 ### Types
 
-The file `studio/contracts.ts`, types only, is the first thing merged. Everyone works against it; only its owner changes it.
+The file `studio/contracts.ts`, types and one constant, is the first thing merged; `keyOf` and `refOf` are in `studio/refs.ts`. Everyone works against it; only its owner changes it.
 
 ```ts
-import type { CATALOG_TYPES } from '@lila-modeler/engine/project';
+import type { ElementEdit } from '@lila-modeler/engine/bpmn';
+import type {
+  CATALOG_TYPES, CatalogBatchResult, CatalogEditsResult, CatalogOperationResult, ProjectDocument,
+} from '@lila-modeler/engine/project';
+import type { ReferenceChanges } from '../catalogDelete';
+import type { MapCanvasHandle } from '../mapa/MapCanvas';
+import type { ScenarioPanelProps } from '../ScenarioPanel';
 
 export type ObjectType = (typeof CATALOG_TYPES)[number];
 // 'role' | 'unit' | 'system' | 'document' | 'position' | 'person' | 'risk-scale' | 'risk' | 'control' | 'kpi'
@@ -463,8 +469,7 @@ export type RefKey =
   | `process:${string}` | `element:${string}/${string}`
   | `map:${string}` | `map-node:${string}/${string}`
   | `${ObjectType}:${string}`;
-export declare function keyOf(ref: Ref): RefKey;
-export declare function refOf(key: string): Ref | null;   // null when it is not one
+// In `refs.ts`: keyOf(ref: Ref): RefKey, and refOf(key: string): Ref | null (null when it is not one).
 
 /**
  * `items` has several only when all are elements of one process or nodes of one map.
@@ -505,7 +510,7 @@ export type Change =
   | { readonly on: 'text'; readonly file: ProjectFile; readonly from: Version; readonly to: Version; readonly before: string | null; readonly after: string | null };
 /** The references of a diagram that a catalog change rewrites, or the name of a map: both keep the ⌘Z of their canvas. */
 export type InPlace = ReferenceChanges | { readonly name: string };
-export declare const HISTORY_LIMITS: { readonly entries: 100; readonly bytes: 268_435_456; readonly modelers: 12 }; // bytes: 2 per character, equal texts once
+export const HISTORY_LIMITS = { entries: 100, bytes: 268_435_456, modelers: 12 } as const; // bytes: 2 per character, equal texts once
 /** Selects `ref` in this view and scrolls to it. False when the view does not contain it; it never opens anything. */
 export type Reveal = (ref: Ref) => boolean;
 
@@ -528,6 +533,18 @@ export interface StoredLayouts { readonly v: 1; readonly current: Layout['id']; 
 
 /** The one way to move. A click selects; `open` opens its document; `beside` in the other half. */
 export type Go = (target: Ref | Address, how?: { readonly open?: boolean; readonly beside?: boolean; readonly add?: boolean }) => void;
+
+/** One element, as the `Elements` table and `annotateElements` write it: each key given replaces that part. */
+export type ElementChange = Omit<ElementEdit, 'elementId'>;
+/** One catalog operation: pure, from the document as it is when its turn comes. It throws the engine's `CatalogError`. */
+export type CatalogOperation = (document: ProjectDocument) =>
+  CatalogOperationResult | CatalogBatchResult | CatalogEditsResult | Promise<CatalogOperationResult>;
+/** What the scenario panel and its steps hand up: the whole new content of the scenario file (its delta). */
+export type ScenarioChange = Parameters<ScenarioPanelProps['onCambio']>[1];
+/** The two writes of the map editor: one node, as `cambiarNodo` of its canvas takes it, or the map's name. */
+export type MapChange =
+  | { readonly node: string; readonly change: Parameters<MapCanvasHandle['cambiarNodo']>[1] }
+  | { readonly name: string };
 
 /** The one way to write. False: refused, with the reason to show next to the field. */
 export type Written = { readonly ok: true } | { readonly ok: false; readonly reason: string; readonly retry: boolean };
@@ -553,7 +570,7 @@ export interface ViewProps<S = unknown> extends PanelProps {
 }
 ```
 
-`ProjectDocument` is the engine's; `ReferenceChanges` is the one of `catalogDelete.ts`; `ElementChange`, `CatalogOperation`, `ScenarioChange` and `MapChange` are the operations that the properties panel, the catalog, the steps and the map editor already build, given a name.
+`ProjectDocument` is the engine's; `ReferenceChanges` is the one of `catalogDelete.ts`. `ElementChange`, `CatalogOperation`, `ScenarioChange` and `MapChange` name what today's code already builds. The properties panel also writes what has no value today (an annotation's text, the version tag, the called process, lane order, colour), and the canvas writer of the table (`escribirEdicion`) does not write `suppliers` or `customers` yet: the issue that moves one of those to Studio widens them.
 
 ### Who touches what
 
