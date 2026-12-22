@@ -74,24 +74,44 @@ export type DocBlock = (
     }
   | { readonly kind: 'paragraph'; readonly text: string; readonly label?: string }
   /** The diagram, or with `chart` the chart at that index of `ProcessDocument.charts`. */
-  | { readonly kind: 'image'; readonly alt: string; readonly chart?: number }
+  | {
+      readonly kind: 'image';
+      readonly alt: string;
+      readonly chart?: number;
+      /** Twips of the page's text height the picture leaves free, for what sits above it (`pictureScale`). */
+      readonly room?: number;
+    }
   | {
       readonly kind: 'table';
       readonly headers: readonly string[];
       readonly rows: readonly (readonly string[])[];
       /** An `anchor` per row, by row index; `undefined` for a row nothing links to. */
       readonly rowAnchors?: readonly (string | undefined)[];
-      /** `links[row][column]`: the `anchor` that cell links to. One that no block has is plain text. */
-      readonly links?: readonly (readonly (string | undefined)[] | undefined)[];
+      /**
+       * `links[row][column]`: the `anchor` that cell links to, or several texts, each with its own,
+       * written joined by `, ` in place of the cell's. An anchor no block has is plain text.
+       */
+      readonly links?: readonly (readonly (string | readonly CellLink[] | undefined)[] | undefined)[];
     }
-  /** The level 1 headings of the whole document, each a link to it. */
-  | { readonly kind: 'contents' }
+  /** The level 1 headings of the whole document, each a link to it. With `title`, on a new page under it. */
+  | { readonly kind: 'contents'; readonly title?: string }
 ) & {
   /** Consecutive blocks with this mark are printed on landscape pages of their own. */
   readonly landscape?: boolean;
 };
 
+/** One of the links of a cell that holds several. */
+export interface CellLink {
+  readonly text: string;
+  readonly anchor?: string | undefined;
+}
+
 export interface ProcessDocument {
+  /**
+   * HTML only: printed with the page and picture sizes of the Word file, so that a picture is at
+   * the same scale in both.
+   */
+  readonly paged?: boolean;
   readonly locale: Locale;
   readonly title: string;
   /** The diagram; only present when the bytes are a PNG (its size is read from the header). */
@@ -111,6 +131,8 @@ export interface DocumentChartImage {
   readonly png?: Uint8Array;
   /** A standalone `<svg>` element, e.g. from `chartsSvg` (#636). */
   readonly svg?: string;
+  /** Its size at 100 %, in pixels, when the PNG is not at 1×; without it, the PNG's own. */
+  readonly size?: readonly [number, number];
 }
 
 /**
@@ -781,9 +803,7 @@ const PKG_REL_NS = 'http://schemas.openxmlformats.org/package/2006/relationships
 /** A4 in twips, 1-inch margins: the text is 9026 twips wide and 13958 tall. */
 const PAGE = { width: 11906, height: 16838, margin: 1440 } as const;
 const TEXT_WIDTH_TWIPS = PAGE.width - 2 * PAGE.margin;
-/** 635 EMU per twip: 5 731 510 × 8 863 330 EMU of text area. */
-const TEXT_WIDTH_EMU = TEXT_WIDTH_TWIPS * 635;
-const TEXT_HEIGHT_EMU = (PAGE.height - 2 * PAGE.margin) * 635;
+/** 635 EMU per twip: the text area is 5 731 510 × 8 863 330 EMU. */
 /** 9525 EMU per pixel at 96 dpi. */
 const EMU_PER_PX = 9525;
 
@@ -792,6 +812,23 @@ const BRAND = '7028F0';
 const LANDSCAPE_TEXT_WIDTH_TWIPS = PAGE.height - 2 * PAGE.margin;
 /** In a report, what a picture leaves free on its page so that its heading fits above it. */
 const HEADING_RESERVE_TWIPS = 1440;
+
+/**
+ * The scale Word shows a picture of `[width, height]` pixels at (1 is 100 %): as large as the page
+ * takes, never larger than it is. `room` is the text height left free above it, in twips.
+ */
+export function pictureScale([width, height]: readonly [number, number], landscape: boolean, room = 0): number {
+  const [maxWidth, maxHeight] = pictureBox(landscape, room);
+  return Math.min(1, maxWidth / (width * EMU_PER_PX), maxHeight / (height * EMU_PER_PX));
+}
+
+/** `[width, height]` in EMU of the box a picture has on its page. */
+function pictureBox(landscape: boolean, room: number): readonly [number, number] {
+  return [
+    (landscape ? LANDSCAPE_TEXT_WIDTH_TWIPS : TEXT_WIDTH_TWIPS) * 635,
+    ((landscape ? TEXT_WIDTH_TWIPS : PAGE.height - 2 * PAGE.margin) - room) * 635,
+  ];
+}
 
 /** Whether the document uses anything #984 added. One that does not is written as before it. */
 function isReport(doc: ProcessDocument): boolean {
@@ -863,17 +900,16 @@ const chartRid = (index: number): string => `rId${index + 3}`;
 function imageXml(
   alt: string,
   [width, height]: readonly [number, number],
-  { id, rid, file }: { readonly id: number; readonly rid: string; readonly file: string } = { id: 1, rid: 'rId2', file: 'diagram.png' },
-  [maxWidth, maxHeight]: readonly [number, number] = [TEXT_WIDTH_EMU, TEXT_HEIGHT_EMU],
+  { id, name, rid, file }: { readonly id: number; readonly name: string; readonly rid: string; readonly file: string },
+  scale: number,
   after = '',
 ): string {
-  const scale = Math.min(1, maxWidth / (width * EMU_PER_PX), maxHeight / (height * EMU_PER_PX));
   const cx = Math.round(width * EMU_PER_PX * scale);
   const cy = Math.round(height * EMU_PER_PX * scale);
   return paragraph(
     '<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0">' +
       `<wp:extent cx="${cx}" cy="${cy}"/>` +
-      `<wp:docPr id="${id}" name="${id === 1 ? 'Diagram' : `Chart ${id - 1}`}" descr="${escapeXml(alt)}"/>` +
+      `<wp:docPr id="${id}" name="${name}" descr="${escapeXml(alt)}"/>` +
       '<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic>' +
       `<pic:nvPicPr><pic:cNvPr id="${id}" name="${file}"/><pic:cNvPicPr/></pic:nvPicPr>` +
       `<pic:blipFill><a:blip r:embed="${rid}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>` +
@@ -899,18 +935,22 @@ function tableXml(
   const { headers, rows } = block;
   const columns = Math.max(1, headers.length, ...rows.map((row) => row.length));
   const width = Math.floor(textWidth / columns);
-  const cell = (text: string, bold: boolean, link?: number, mark?: number): string => {
-    let content = text === '' ? '' : run(text, bold);
-    if (link !== undefined && content !== '') {
-      const linked = content.replace('<w:r>', '<w:r><w:rPr><w:color w:val="0563C1"/><w:u w:val="single"/></w:rPr>');
-      content = `<w:hyperlink w:anchor="_Toc${link}" w:history="1">${linked}</w:hyperlink>`;
-    }
+  const part = (text: string, bold: boolean, link: number | undefined): string => {
+    const content = text === '' ? '' : run(text, bold);
+    if (link === undefined || content === '') return content;
+    const linked = content.replace('<w:r>', '<w:r><w:rPr><w:color w:val="0563C1"/><w:u w:val="single"/></w:rPr>');
+    return `<w:hyperlink w:anchor="_Toc${link}" w:history="1">${linked}</w:hyperlink>`;
+  };
+  const cell = (text: string, bold: boolean, link?: string | readonly CellLink[], mark?: number): string => {
+    const content = typeof link === 'object'
+      ? link.map((one) => part(one.text, bold, target(one.anchor))).join(run(', ', bold))
+      : part(text, bold, target(link));
     return `<w:tc><w:tcPr><w:tcW w:w="${width}" w:type="dxa"/></w:tcPr>${paragraph(bookmarked(mark, content))}</w:tc>`;
   };
   const row = (cells: readonly string[], header: boolean, at = -1): string => {
     const properties = `${report ? '<w:cantSplit/>' : ''}${header ? '<w:tblHeader/>' : ''}`;
     const written = Array.from({ length: columns }, (_, index) =>
-      cell(cells[index] ?? '', header, target(block.links?.[at]?.[index]), index === 0 ? marks?.[at] : undefined));
+      cell(cells[index] ?? '', header, block.links?.[at]?.[index], index === 0 ? marks?.[at] : undefined));
     return `<w:tr>${properties === '' ? '' : `<w:trPr>${properties}</w:trPr>`}${written.join('')}</w:tr>`;
   };
   return (
@@ -939,8 +979,14 @@ function documentXml(doc: ProcessDocument): string {
   const size = pngSize(doc.png);
   const report = isReport(doc);
   const marks = bookmarks(doc);
-  const picture = (block: Extract<DocBlock, { kind: 'image' }>) =>
-    block.chart === undefined ? size : pngSize(doc.charts?.[block.chart]?.png);
+  const picture = (block: Extract<DocBlock, { kind: 'image' }>) => {
+    const chart = block.chart === undefined ? undefined : doc.charts?.[block.chart];
+    const own = block.chart === undefined ? size : pngSize(chart?.png);
+    return own === null ? null : (chart?.size ?? own);
+  };
+  // `wp:docPr` ids are unique in the file: a picture used again takes one above all the others.
+  const used = new Set<number>();
+  let free = (doc.charts?.length ?? 0) + 2;
   // What Word writes at all: a section must end on a block that is there.
   const drawn = doc.blocks
     .map((block, index) => ({ block, index }))
@@ -967,7 +1013,7 @@ function documentXml(doc: ProcessDocument): string {
         case 'paragraph':
           return paragraph(`${block.label === undefined ? '' : run(`${block.label}: `, true)}${run(block.text)}`, undefined, sectPr);
         case 'contents':
-          return marks.entries
+          return (block.title === undefined ? '' : paragraph(run(block.title, true), undefined, '<w:pageBreakBefore/>')) + marks.entries
             .map(({ mark, text }, entry) => {
               const begin =
                 entry === 0
@@ -985,15 +1031,17 @@ function documentXml(doc: ProcessDocument): string {
             .join('');
         case 'image': {
           const chart = block.chart;
-          const reserve = report ? HEADING_RESERVE_TWIPS : 0;
+          const own = chart === undefined ? 1 : chart + 2;
+          const id = used.has(own) ? free++ : own;
+          used.add(id);
+          const media = chart === undefined
+            ? { rid: 'rId2', file: 'diagram.png' }
+            : { rid: chartRid(chart), file: `chart-${chart + 1}.png` };
           return imageXml(
             block.alt,
             picture(block)!,
-            chart === undefined ? undefined : { id: chart + 2, rid: chartRid(chart), file: `chart-${chart + 1}.png` },
-            [
-              (landscape ? LANDSCAPE_TEXT_WIDTH_TWIPS : TEXT_WIDTH_TWIPS) * 635,
-              ((landscape ? TEXT_WIDTH_TWIPS : PAGE.height - 2 * PAGE.margin) - reserve) * 635,
-            ],
+            { id, name: id === 1 ? 'Diagram' : `Chart ${id - 1}`, ...media },
+            pictureScale(picture(block)!, landscape, block.room ?? (report ? HEADING_RESERVE_TWIPS : 0)),
             // Single line spacing in a report: Word would scale the picture's line by 1.1.
             `${report ? '<w:spacing w:line="240" w:lineRule="auto"/>' : ''}${sectPr}`,
           );
@@ -1138,6 +1186,14 @@ const REPORT_STYLE =
   '@page{size:A4}@page wide{size:A4 landscape}' +
   '@media print{h4{break-after:avoid}.pb{break-before:page}img{max-height:240mm}.wide{page:wide}.wide img{max-height:150mm}}';
 
+/**
+ * Added for a `paged` document: the margins of the Word file, so that a picture is printed at the
+ * scale `pictureScale` says. `--h` is the height one picture has left on its page.
+ */
+const PAGED_STYLE =
+  '@page{margin:25.4mm}@page wide{margin:25.4mm}nav p{font-weight:bold}' +
+  '@media print{nav{break-before:page}h2.pb{margin-top:0}img{margin:8px 0;max-height:var(--h,220mm)}.wide img{max-height:var(--h,133mm)}}';
+
 /** The single-page HTML, with the same text as `toDocx`. Title → `h1`, levels 1–3 → `h2`–`h4`. */
 export function toHtml(doc: ProcessDocument): string {
   const png = pngSize(doc.png) === null ? undefined : doc.png;
@@ -1156,24 +1212,33 @@ export function toHtml(doc: ProcessDocument): string {
         return `<p>${block.label === undefined ? '' : `<strong>${htmlText(block.label)}:</strong> `}${htmlText(block.text)}</p>`;
       case 'contents': {
         const items = marks.entries.map(({ mark, text }) => `<li><a href="#_Toc${mark}">${htmlText(text)}</a></li>`).join('');
-        return items === '' ? '' : `<nav aria-label="${escapeHtml(messages(doc.locale).cli.docContents())}"><ol>${items}</ol></nav>`;
+        const title = block.title === undefined ? '' : `<p>${htmlText(block.title)}</p>`;
+        return items === '' ? '' : `<nav aria-label="${escapeHtml(messages(doc.locale).cli.docContents())}">${title}<ol>${items}</ol></nav>`;
       }
       case 'image': {
+        // Twips to millimetres: the height `pictureScale` leaves the picture on its page.
+        const room = block.room === undefined
+          ? ''
+          : ` style="--h:${(((pictureBox(block.landscape === true, block.room)[1] / 635) * 25.4) / 1440).toFixed(1)}mm"`;
         const svg = block.chart === undefined ? doc.svg : doc.charts?.[block.chart]?.svg;
         if (svg !== undefined) {
-          return `<img src="data:image/svg+xml;base64,${btoa(strFromU8(strToU8(svg), true))}" alt="${escapeHtml(block.alt)}">`;
+          return `<img src="data:image/svg+xml;base64,${btoa(strFromU8(strToU8(svg), true))}" alt="${escapeHtml(block.alt)}"${room}>`;
         }
         const bytes = block.chart === undefined ? png : doc.charts?.[block.chart]?.png;
         return bytes === undefined
           ? ''
-          : `<img src="data:image/png;base64,${btoa(strFromU8(bytes, true))}" alt="${escapeHtml(block.alt)}">`;
+          : `<img src="data:image/png;base64,${btoa(strFromU8(bytes, true))}" alt="${escapeHtml(block.alt)}"${room}>`;
       }
       case 'table': {
         const header = block.headers.map((text) => `<th${report ? ' scope="col"' : ''}>${htmlText(text)}</th>`).join('');
         const row = (cells: readonly string[], at: number): string => {
+          const part = (text: string, anchor: string | undefined): string => {
+            const link = marks.target(anchor);
+            return link === undefined || text === '' ? htmlText(text) : `<a href="#_Toc${link}">${htmlText(text)}</a>`;
+          };
           const written = cells.map((text, column) => {
-            const link = marks.target(block.links?.[at]?.[column]);
-            return `<td>${link === undefined || text === '' ? htmlText(text) : `<a href="#_Toc${link}">${htmlText(text)}</a>`}</td>`;
+            const link = block.links?.[at]?.[column];
+            return `<td>${typeof link === 'object' ? link.map((one) => part(one.text, one.anchor)).join(', ') : part(text, link)}</td>`;
           });
           return `<tr${id(marks.rows.get(index)?.[at])}>${written.join('')}</tr>`;
         };
@@ -1203,7 +1268,7 @@ export function toHtml(doc: ProcessDocument): string {
     `<!doctype html>\n<html lang="${doc.locale}"><head><meta charset="utf-8">` +
     '<meta name="viewport" content="width=device-width, initial-scale=1">' +
     `<meta name="generator" content="Lila Modeler ${ENGINE_VERSION}">` +
-    `<title>${escapeHtml(doc.title)}</title><style>${HTML_STYLE}${report ? REPORT_STYLE : ''}</style></head>\n` +
+    `<title>${escapeHtml(doc.title)}</title><style>${HTML_STYLE}${report ? REPORT_STYLE : ''}${doc.paged === true ? PAGED_STYLE : ''}</style></head>\n` +
     `<body>\n${report ? `<main>\n${body}\n</main>` : body}\n</body></html>\n`
   );
 }

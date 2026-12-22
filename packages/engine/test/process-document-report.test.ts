@@ -279,3 +279,41 @@ describe('persons left out (#984)', () => {
     expect(chapter).toHaveLength(today.length - 3);
   });
 });
+
+describe('several links, picture scale and repeated pictures (#985)', () => {
+  const rows = (links: NonNullable<Extract<ProcessDocument['blocks'][number], { kind: 'table' }>['links']>): ProcessDocument => ({
+    locale: 'en',
+    title: 't',
+    blocks: [
+      { kind: 'heading', level: 1, text: 'A', anchor: 'a' },
+      { kind: 'heading', level: 1, text: 'B', anchor: 'b' },
+      { kind: 'heading', level: 1, text: 'C', anchor: 'c' },
+      { kind: 'table', headers: ['Used in'], rows: [['A, B, C']], links },
+    ],
+  });
+
+  test('a cell with three links, in both formats; a list of one is written as the single link', () => {
+    const three = rows([[[{ text: 'A', anchor: 'a' }, { text: 'B', anchor: 'b' }, { text: 'C', anchor: 'c' }]]]);
+    expect(all(partsOf(three)['word/document.xml']!, /<w:hyperlink w:anchor="([^"]*)"/g)).toEqual(['_Toc1', '_Toc2', '_Toc3']);
+    expectWellFormed(partsOf(three)['word/document.xml']!);
+    expect(toHtml(three)).toContain('<td><a href="#_Toc1">A</a>, <a href="#_Toc2">B</a>, <a href="#_Toc3">C</a></td>');
+    const single = rows([['a']]);
+    const listed = rows([[[{ text: 'A, B, C', anchor: 'a' }]]]);
+    expect(toDocx(listed)).toEqual(toDocx(single));
+    expect(toHtml(listed)).toBe(toHtml(single));
+  });
+
+  test('a chart and the diagram used twice have no repeated docPr id', () => {
+    const document = partsOf({
+      locale: 'en',
+      title: 't',
+      png: png(10, 10),
+      charts: [{ png: png(10, 10) }, { png: png(10, 10) }],
+      blocks: [undefined, 0, 0, 1, undefined].map((chart) => ({ kind: 'image', alt: 'x', ...(chart === undefined ? {} : { chart }) })),
+    })['word/document.xml']!;
+    const ids = all(document, /<wp:docPr id="(\d+)"/g);
+    expect(ids).toHaveLength(5);
+    expect(new Set(ids).size).toBe(5);
+    expect(all(document, /<pic:cNvPr id="(\d+)"/g)).toEqual(ids);
+  });
+});
