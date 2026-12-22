@@ -18,12 +18,30 @@ import { useId, useMemo, useRef, useState } from 'react';
 
 import { useStrings } from './i18n';
 
+/**
+ * How much of a role's links is drawn: a file may hold thousands of each. What is left out is said
+ * to be left out; a change writes the whole stored list all the same.
+ */
+export const FILAS_VISIBLES = 100;
+export const POOLS_VISIBLES = 200;
+export const ESCENARIOS_VISIBLES = 10;
+
+const etiqueta = (pool: string, name: string | undefined): string => (name === undefined ? pool : `${name} (${pool})`);
+
 interface Props {
   /** The repository with each process's id, name and scenarios as they are now; one object per change. */
   documento: ProjectDocument;
   role: CatalogObject;
   onCambiar: (links: readonly PoolLink[] | null) => Promise<unknown>;
 }
+
+/** The pools a process offers; `incompleta` when not all of them are listed. */
+interface Oferta {
+  readonly pools: ReadonlyMap<string, string | undefined>;
+  readonly visibles: readonly (readonly [string, string | undefined])[];
+  readonly incompleta: boolean;
+}
+const SIN_OFERTA: Oferta = { pools: new Map(), visibles: [], incompleta: false };
 
 export function EnlacesPool({ documento, role, onCambiar }: Props): React.JSX.Element {
   const S = useStrings();
@@ -44,17 +62,19 @@ export function EnlacesPool({ documento, role, onCambiar }: Props): React.JSX.El
   }, [documento]);
   const enlaces = useMemo(() => rolePools(documento, role.id), [documento, role.id]);
   /** What each process offers, asked once per document: the union of the pools of its scenarios. */
-  const ofertas = useMemo(() => new Map<string, ReadonlyMap<string, string | undefined>>(), [documento]);
-  const oferta = (processId: string): ReadonlyMap<string, string | undefined> => {
-    let pools = ofertas.get(processId);
-    if (pools === undefined) {
+  const ofertas = useMemo(() => new Map<string, Oferta>(), [documento]);
+  const oferta = (processId: string): Oferta => {
+    let hecha = ofertas.get(processId);
+    if (hecha === undefined) {
       const union = new Map<string, string | undefined>();
-      for (const { pools: deEscenario } of processResourcePools(documento, processId)) {
-        for (const { pool, name } of deEscenario) if (!union.has(pool)) union.set(pool, name);
+      let incompleta = false;
+      for (const { pools, truncated } of processResourcePools(documento, processId)) {
+        if (truncated === true) incompleta = true;
+        for (const { pool, name } of pools) if (!union.has(pool)) union.set(pool, name);
       }
-      ofertas.set(processId, (pools = union));
+      ofertas.set(processId, (hecha = { pools: union, visibles: [...union].slice(0, POOLS_VISIBLES), incompleta: incompleta || union.size > POOLS_VISIBLES }));
     }
-    return pools;
+    return hecha;
   };
 
   const nombreEscenario = (processId: string, archivo: string): string => {
@@ -67,7 +87,7 @@ export function EnlacesPool({ documento, role, onCambiar }: Props): React.JSX.El
 
   const escribir = (lista: readonly PoolLink[]): Promise<unknown> => onCambiar(lista.length > 0 ? lista : null);
 
-  /** `i === links.length` is the pending row. */
+  /** `i === links.length` is the pending row. A pair not touched is passed back as stored. */
   function elegir(i: number, link: PoolLink): void {
     if (i < links.length) void escribir(links.map((l, j) => (j === i ? link : l)));
     else if (link.pool === '') setBorrador(link);
@@ -84,7 +104,11 @@ export function EnlacesPool({ documento, role, onCambiar }: Props): React.JSX.El
     anadir.current?.focus();
   }
 
-  const filas = pendiente === null ? links : [...links, pendiente];
+  /** The pairs the role has, to disable them in the pickers. */
+  const tiene = new Set(links.map((l) => JSON.stringify([l.process, l.pool])));
+  // With the index each row has in `links`; the pending row is the one after the last.
+  const filas = links.slice(0, FILAS_VISIBLES).map((link, i) => [link, i] as const);
+  if (pendiente !== null) filas.push([pendiente, links.length]);
   return (
     <div className="campo catalogo-pools" role="group" aria-labelledby={`${base}-titulo`}>
       <span id={`${base}-titulo`}>{P.titulo}</span>
@@ -95,12 +119,13 @@ export function EnlacesPool({ documento, role, onCambiar }: Props): React.JSX.El
         </>
       ) : (
         <>
-          {filas.map((link, i) => {
+          {filas.map(([link, i]) => {
             const guardado = i < links.length;
             const conocido = procesos.some((p) => p.id === link.process);
-            const pools = conocido ? oferta(link.process) : new Map<string, string | undefined>();
+            const { pools, visibles, incompleta } = conocido ? oferta(link.process) : SIN_OFERTA;
             const resuelto = guardado ? enlaces[i] : undefined;
-            const marca = resuelto === undefined || resuelto.scenarios.some((s) => s.resource !== undefined)
+            // `truncated`: not evaluated, which says nothing about whether the pool exists.
+            const marca = resuelto === undefined || resuelto.truncated === true || resuelto.scenarios.some((s) => s.resource !== undefined)
               ? null
               : conocido ? P.sinPool(link.process, link.pool) : P.sinProceso(link.pool, link.process);
             const nota = `${base}-nota-${i}`;
@@ -124,11 +149,13 @@ export function EnlacesPool({ documento, role, onCambiar }: Props): React.JSX.El
                     onChange={(e) => elegir(i, { process: link.process, pool: e.target.value })}
                   >
                     {link.pool === '' && <option value="">{P.elegirPool}</option>}
-                    {link.pool !== '' && !pools.has(link.pool) && <option value={link.pool}>{link.pool}</option>}
-                    {[...pools].map(([pool, name]) => (
+                    {link.pool !== '' && !visibles.some(([pool]) => pool === link.pool) && (
+                      <option value={link.pool}>{etiqueta(link.pool, pools.get(link.pool))}</option>
+                    )}
+                    {visibles.map(([pool, name]) => (
                       // A pair the role already has cannot be picked twice.
-                      <option key={pool} value={pool} disabled={pool !== link.pool && links.some((l) => l.process === link.process && l.pool === pool)}>
-                        {name === undefined ? pool : `${name} (${pool})`}
+                      <option key={pool} value={pool} disabled={pool !== link.pool && tiene.has(JSON.stringify([link.process, pool]))}>
+                        {etiqueta(pool, name)}
                       </option>
                     ))}
                   </select>
@@ -137,16 +164,20 @@ export function EnlacesPool({ documento, role, onCambiar }: Props): React.JSX.El
                   </button>
                 </div>
                 {marca !== null && <small className="catalogo-aviso" id={nota}>{marca}</small>}
-                {marca === null && resuelto !== undefined && (
+                {incompleta && <small className="catalogo-nota">{P.poolsIncompletos}</small>}
+                {resuelto?.truncated === true && <small className="catalogo-nota">{P.noEvaluado}</small>}
+                {marca === null && resuelto !== undefined && resuelto.scenarios.length > 0 && (
                   <ul className="catalogo-pool-escenarios">
-                    {resuelto.scenarios.map(({ scenario, resource }) => (
+                    {resuelto.scenarios.slice(0, ESCENARIOS_VISIBLES).map(({ scenario, resource }) => (
                       <li key={scenario}>{nombreEscenario(link.process, scenario)}: {textoRecurso(resource)}</li>
                     ))}
+                    {resuelto.scenarios.length > ESCENARIOS_VISIBLES && <li>{P.masEscenarios(resuelto.scenarios.length - ESCENARIOS_VISIBLES)}</li>}
                   </ul>
                 )}
               </div>
             );
           })}
+          {links.length > FILAS_VISIBLES && <small className="catalogo-nota">{P.masVinculos(links.length - FILAS_VISIBLES)}</small>}
           <button
             ref={anadir}
             type="button"

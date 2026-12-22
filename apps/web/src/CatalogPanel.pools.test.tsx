@@ -178,6 +178,32 @@ describe('catalog panel: simulation resource pools of a role (#792)', () => {
     expect(objeto(BILLING_CLERK).revision).toBe(1);
   });
 
+  it('draws a bounded part of a huge role, never calls a link it did not evaluate unresolved, and keeps every pair', async () => {
+    const base = hotelPoolsRepository();
+    const resources = { p0: { capacity: 1 }, p1: { capacity: 1 } };
+    const scenarios = Object.fromEntries(Array.from({ length: 1_000 }, (_, i) => [`s${i}.scenario.json`, { version: 1, name: `s${i}`, resources }]));
+    // 150 links over 1,000 scenarios: past the engine's 100,000 rows per process from link 101 on.
+    const links = Array.from({ length: 150 }, (_, i) => ({ process: CHECK_IN, pool: i === 0 ? 'p0' : `x${i}`, note: i }));
+    const catalog = base.catalog!.map((o) => (o.id === RECEPTIONIST ? { ...o, poolLinks: links } : o));
+    const d = await montar({ ...base, catalog, scenarios, scenarioRevisions: Object.fromEntries(Object.keys(scenarios).map((k) => [k, 1])) });
+    await elegir(d, 'Receptionist');
+    expect(bloque(d).querySelectorAll('.catalogo-pool')).toHaveLength(100);
+    expect(lineas(d)).toHaveLength(11);
+    expect(bloque(d).textContent).toContain(P2.masVinculos(50));
+    await pulsar(control(bloque(d), P2.quitar(2)));
+    expect(enlaces(RECEPTIONIST)).toEqual(links.filter((_, i) => i !== 1));
+  }, 30_000);
+
+  it('says a link past the engine\'s bound was not evaluated', async () => {
+    const base = hotelPoolsRepository();
+    const scenarios = Object.fromEntries(Array.from({ length: 60_000 }, (_, i) => [`s${i}.scenario.json`, { version: 1, resources: { p0: { capacity: 1 } } }]));
+    const catalog = base.catalog!.map((o) => (o.id === RECEPTIONIST ? { ...o, poolLinks: [{ process: CHECK_IN, pool: 'p0' }, { process: CHECK_IN, pool: 'absent' }] } : o));
+    const d = await montar({ ...base, catalog, scenarios, scenarioRevisions: {} });
+    await elegir(d, 'Receptionist');
+    expect(bloque(d).textContent).toContain(P2.noEvaluado);
+    expect(avisos(d)).toEqual([]);
+  }, 30_000);
+
   it('is in Spanish', async () => {
     setLocale('es');
     const d = await montar();
