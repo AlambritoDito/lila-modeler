@@ -34,8 +34,8 @@ const BY_PREFIX = ruleFor(new Set(), new Set(), new Set());
  */
 const RULES = new WeakMap<object, Hidden>();
 
-/** @internal Remembers the rule of `document` for `derived`, which it returns. */
-export function withPersonRule<T extends object>(derived: T, document: ProjectDocument): T {
+/** @internal The rule of `document`, for an output that is not a card or a summary (KPIs, #965). */
+export function personRule(document: ProjectDocument): Hidden {
   const persons = new Set<string>();
   const keys = new Set<string>();
   /** Ids of objects that are not persons. */
@@ -46,7 +46,12 @@ export function withPersonRule<T extends object>(derived: T, document: ProjectDo
     else ids.add(object.id);
   }
   for (const { id } of processesOf(document)) if (id !== undefined) keys.add(catalogKey({ type: 'process', id }));
-  RULES.set(derived, ruleFor(persons, keys, ids));
+  return ruleFor(persons, keys, ids);
+}
+
+/** @internal Remembers the rule of `document` for `derived`, which it returns. */
+export function withPersonRule<T extends object>(derived: T, document: ProjectDocument): T {
+  RULES.set(derived, personRule(document));
   return derived;
 }
 

@@ -1,0 +1,66 @@
+/** #965: `get_kpi_status`, `list_kpi_measurements`, `record_kpi_measurements`, `delete_kpi_measurements`. */
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { Client } from '@modelcontextprotocol/client';
+import { InMemoryTransport } from '@modelcontextprotocol/server';
+import { afterEach, beforeEach, expect, test } from 'vitest';
+
+import { createServer } from '../src/server.js';
+import { CHECK_IN_TIME, GUEST_SATISFACTION } from '../../engine/test/project/fixtures/kpi-hotel.js';
+import { hotelWith, measuredHotel, TIME, TIME_ENTRY } from '../../engine/test/project/fixtures/measurements-hotel.js';
+
+let client: Client;
+let scratch: string;
+let file: string;
+
+beforeEach(async () => {
+  const server = createServer();
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  client = new Client({ name: 'test-client', version: '0.0.0' });
+  await Promise.all([client.connect(clientTransport), server.connect(serverTransport)]);
+  scratch = mkdtempSync(join(tmpdir(), 'lila-mcp-kpi-'));
+  file = join(scratch, 'hotel.lila');
+  writeFileSync(file, await measuredHotel());
+});
+afterEach(async () => {
+  await client.close();
+  rmSync(scratch, { recursive: true, force: true });
+});
+
+async function call(name: string, args: Record<string, unknown>): Promise<{ text: string; isError: boolean }> {
+  const result = await client.callTool({ name, arguments: { project: file, ...args } });
+  return { text: (result.content as { type: string; text: string }[])[0]?.text ?? '', isError: result.isError === true };
+}
+
+test('status, the list of 201, and writes that refuse or dry-run without touching the file', async () => {
+  const status = JSON.parse((await call('get_kpi_status', { today: '2026-12-22' })).text);
+  expect(status.today).toBe('2026-12-22');
+  expect(status.readings.filter((r: { kpi: string }) => r.kpi === CHECK_IN_TIME).map((r: { status: string }) => r.status)).toEqual(['near', 'met']);
+
+  const before = readFileSync(file);
+  const days = Array.from({ length: 199 }, (_, i) => ({ date: new Date(Date.UTC(2020, 0, 1 + i)).toISOString().slice(0, 10), value: 90, source: 'manual' }));
+  expect((await call('record_kpi_measurements', { kpi: GUEST_SATISFACTION, measurements: days, dryRun: true })).isError).toBe(false);
+  const clash = await call('record_kpi_measurements', { kpi: GUEST_SATISFACTION, measurements: [days[0], { date: '2026-12-31', value: 1 }] });
+  expect(clash.text).toContain('E-MEDICION');
+  expect((await call('delete_kpi_measurements', { kpi: GUEST_SATISFACTION, measurements: [{ date: '2001-01-01' }] })).text).toContain('not-found');
+  expect((await call('record_kpi_measurements', { kpi: GUEST_SATISFACTION, measurements: [{ date: '2026-01-01', value: 1, proces: 'check-in' }] })).isError).toBe(true);
+  expect(readFileSync(file).equals(before)).toBe(true);
+
+  expect((await call('record_kpi_measurements', { kpi: GUEST_SATISFACTION, measurements: days })).isError).toBe(false);
+  const list = JSON.parse((await call('list_kpi_measurements', { kpi: GUEST_SATISFACTION })).text);
+  expect([list.total, list.measurements.length, list.measurements[0].date]).toEqual([201, 200, '2026-12-31']);
+  const deleted = await call('delete_catalog_object', { id: GUEST_SATISFACTION, type: 'kpi', removeReferences: true, deleteMeasurements: true });
+  expect(deleted.isError, deleted.text).toBe(false);
+});
+
+test('the refusal of a different value prints no stored person id unless `persons`', async () => {
+  const person = 'person-h2b3nc4rt3r5';
+  writeFileSync(file, await hotelWith({ [TIME_ENTRY]: TIME.replaceAll('Front desk log', person) }));
+  const row = { kpi: CHECK_IN_TIME, measurements: [{ date: '2026-11-30', value: 4 }] };
+  const hidden = await call('record_kpi_measurements', row);
+  expect(hidden.text).toContain('[exists]');
+  expect(hidden.text).not.toContain(person);
+  expect((await call('record_kpi_measurements', { ...row, persons: true })).text).toContain(person);
+});
