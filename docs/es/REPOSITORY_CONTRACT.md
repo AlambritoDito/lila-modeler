@@ -13,6 +13,7 @@ contratos posteriores: [RM-02](MAPS_FORMAT.md) (mapas), [RM-03](CATALOG_TYPES.md
 catálogo), [RM-04](ATTACHMENTS.md) (adjuntos, y las entradas conservadas en todas las rutas de
 guardado), [RM-05](KPI_MEASUREMENTS.md) (mediciones de KPI) y [RM-06](SIPOC_AND_IMPACT.md)
 (proveedores, clientes y unidades externas); cada uno manda en su parte.
+[RM-07](MAP_KINDS.md) (tipos de mapa, y de qué depende un sistema) también lo amplía.
 
 **Debe**, **no debe** y **puede** son normativos. «La app» es la app web y la de escritorio por
 igual; «el motor» es `@lila-modeler/engine` (y, a través de él, la CLI y el servidor MCP).
@@ -225,7 +226,7 @@ línea final, como los escenarios:
 | --- | --- | --- |
 | `role` | `unitRef?`: id de unidad; `poolLinks?`: [CATALOG_TYPES.md](CATALOG_TYPES.md) § 7 | Un responsable en RACI (`lila:responsibility roleRef`). Nunca crea capacidad de simulación: el vínculo explícito con un pool de recursos de simulación es `poolLinks` ([CATALOG_TYPES.md](CATALOG_TYPES.md) § 7), que tampoco crea capacidad. |
 | `unit` | `parentRef?`: id de unidad; `external?`: [SIPOC_AND_IMPACT.md](SIPOC_AND_IMPACT.md) § 3 | Unidad organizativa. La jerarquía es `parentRef`; un ciclo se informa y se muestra cortado en la unidad repetida. |
-| `system` | `ownerRef?`: id de rol; `url?`: URL `http`/`https` | Aplicación o sistema (`lila:systemRef`). La URL se muestra como enlace y nunca se descarga. |
+| `system` | `ownerRef?`: id de rol; `url?`: URL `http`/`https`; `dependsOnRefs?`: [MAP_KINDS.md](MAP_KINDS.md) § 5 | Aplicación o sistema (`lila:systemRef`). La URL se muestra como enlace y nunca se descarga. |
 | `document` | `ownerRef?`: id de rol; `url?`; `attachment?`: § 6 | Documento o dato (`lila:documentRef`, `lila:input`, `lila:output`). |
 
 El responsable apunta a un rol, no a una persona ni a una unidad: una responsabilidad la tiene un
@@ -371,7 +372,8 @@ informan como ambigüedad, sin resolverlos a ciegas.
 ### 3.3 Referencias a un elemento de otro modelo
 
 Donde un documento del repositorio apunte a un proceso o a un elemento de uno (un nodo de mapa,
-[RM-02](MAPS_FORMAT.md) § 2.3; un registro, de una fase posterior), escribe:
+[RM-02](MAPS_FORMAT.md) § 2.3; un registro, de una fase posterior), escribe (un nodo de mapa que
+representa un objeto del catálogo es [RM-07](MAP_KINDS.md) § 3):
 
 ```json
 { "process": "process-4k9w2m7q1z8c", "element": "Task_7f3k2q1" }
@@ -411,7 +413,8 @@ del BPMN ([CATALOG_TYPES.md](CATALOG_TYPES.md) § 5.2).
   que se pida `replaceWith` o `removeReferences`. Los campos de lista y `scaleRef` siguen
   [CATALOG_TYPES.md](CATALOG_TYPES.md) § 8.4. Borrar un proceso que un mapa muestra sigue la misma
   regla con su propio código, `E-PROCESO-EN-USO`, y solo con `removeReferences`, como una operación
-  que hoy no se puede deshacer ([RM-02](MAPS_FORMAT.md) § 7.3). Las mediciones de KPI son hechos del
+  que hoy no se puede deshacer ([RM-02](MAPS_FORMAT.md) § 7.3). Los nodos de mapa que muestran un
+  objeto cuentan como usos al borrarlo ([RM-07](MAP_KINDS.md) § 10.3). Las mediciones de KPI son hechos del
   pasado, no referencias en este sentido: borrar el proceso que midieron las conserva
   ([RM-05](KPI_MEASUREMENTS.md) § 10.4).
 - Los usos dentro de entradas que esta versión conserva pero no entiende (un mapa de un
@@ -446,13 +449,13 @@ Asocia cada `(tipo, id)` con sus usos, en el orden de los procesos y luego del d
   [RM-06](SIPOC_AND_IMPACT.md) § 5.1 también `"supplier:role"`, `"supplier:unit"`, `"customer:role"` y
   `"customer:unit"`;
 - `{ "object": <tipo>/<id>, "field": "unitRef" | "parentRef" | "ownerRef" | "roleRefs" |
-  "positionRefs" | "controlRefs" | "evidenceRefs" | "scaleRef" }`; un campo de lista da un uso por
+  "positionRefs" | "controlRefs" | "evidenceRefs" | "scaleRef" | "dependsOnRefs" }`; un campo de lista da un uso por
   cada id distinto ([CATALOG_TYPES.md](CATALOG_TYPES.md) § 8.3).
 
 También lista todas las referencias sin resolver (misma forma, más el id que falta) y los ids de
 proceso BPMN que declara más de un proceso y, con RM-03, los `poolLinks` de cada rol. Los usos de un
-*proceso* por nodos de mapa no forman parte de este índice; están en el índice de mapas
-([RM-02](MAPS_FORMAT.md) § 7.1).
+*proceso* por nodos de mapa, y los nodos que muestran un *objeto*, no forman parte de este índice;
+están en el índice de mapas ([RM-02](MAPS_FORMAT.md) § 7.1, [RM-07](MAP_KINDS.md) § 10.1).
 
 Se construye después de abrir, en segundo plano (un worker en la app web), a partir del modelo de
 cada proceso y del catálogo, con una función pura del motor, para que la app, la CLI y el servidor
@@ -708,15 +711,17 @@ decisiones del dueño de § 10 se mantienen.
 
 ## 7. Recuperación ante fallos
 
-- **Carpeta.** `commitWithRollback` (`projectIO.ts`) ya escribe archivos temporales, aparta cada
-  destino a `.prev-*`, mueve los nuevos a su sitio, deshace en orden inverso si algo falla, y deja
+- **Carpeta.** `commitWithRollback` (`projectIO.ts`) ya escribe archivos temporales, conserva cada
+  destino a su lado como `.prev-*`, renombra los nuevos encima, deshace en orden inverso si algo falla, y deja
   `lila-recovery.json` con `E-RECUPERACION-PENDIENTE` cuando falla hasta el deshacer. Un commit de la
   versión 3 lo usa sin cambios, en este orden: primero los adjuntos nuevos (nombres nuevos, nunca
   pisan nada, así que un cierre inesperado deja como mucho un adjunto sin referencias), después los
   archivos de procesos y los objetos, luego el manifiesto, y las retiradas al final: el orden que ya
   usa el guardado de la versión 2 (QA de #511), así que un cierre inesperado deja el manifiesto
   antiguo apuntando a archivos que todavía existen. El orden exacto, también el de una copia, está en
-  [RM-04](ATTACHMENTS.md) § 14.1. Los lectores ignoran `*.tmp-*` y `*.prev-*`.
+  [RM-04](ATTACHMENTS.md) § 14.1. Los lectores ignoran `*.tmp-*` y avisan de los `*.prev-*` como un
+  guardado que se cortó. Todo ocurre con el bloqueo de la carpeta
+  ([PROJECT_FORMAT.md](PROJECT_FORMAT.md#varios-programas-escribiendo-en-una-carpeta)).
 - **Archivo `.lila`.** `writeLilaFile` escribe un archivo temporal junto al destino y lo renombra
   encima del antiguo dentro del `.lila.lock` (`withLilaLock`): el archivo en disco es siempre el
   antiguo o el nuevo. No cambia nada.

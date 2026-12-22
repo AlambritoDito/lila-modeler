@@ -15,6 +15,12 @@ JSON Schema as resources, and the guide's flow as the prompt `interview-to-proce
 
 ## Tools
 
+A `.bpmn` read from a path (by any tool, and by the CLI) is read as UTF-8 when its bytes are valid
+UTF-8. Otherwise a UTF-16 file and a declared encoding are honoured, and a file that declares none is
+read as Windows-1252. When the encoding had to be guessed, or the declaration does not match the
+bytes, the answer says so (`encodingWarning`, `notes` or a second text block; the CLI writes it to
+stderr). A `.lila` is UTF-8: a model inside it that is not is listed in the project's problems.
+
 - **`validate_bpmn({ path | xml, process?, locale? })`** parses and validates BPMN and returns the same JSON
   as `lila validate --json`: IR, `ignoredProcessIds`, `errors` and `warnings`. Supply exactly
   one of `path` and inline `xml`; supplying both is an error. For a `.lila` with a catalog
@@ -881,12 +887,30 @@ these return, `origin` included, reaches your model provider. Ids of persons are
   `replace`.
 - **`delete_kpi_measurements({ project, kpi, measurements, dryRun?, persons?, locale? })`** — each
   row names `{ date, process?, element? }`; a missing one is refused (`not-found`).
+- **`export_kpi_sheet({ project, format, saveTo, overwrite?, persons?, locale? })`** writes every
+  measurement as one sheet, `kpi-observation` ([KPI_MEASUREMENTS.md](KPI_MEASUREMENTS.md) § 8), as
+  `.xlsx` or `.csv`, with blank rows to fill in. Never overwrites a file unless `overwrite`, and never
+  the `.lila`. Returns `{ file, project, format, rows, report, unreadable, leftOut }`: `report` has
+  the `lossy` and `tooLong` cells, `leftOut` the KPIs with no row because their measurement file could
+  not be read, with why. The sheet
+  holds names, ids and `origin` as stored.
+- **`import_kpi_sheet({ project, sheet, replace?, dryRun?, persons?, locale? })`** writes the
+  accepted rows of such a sheet as one change. Call it with `dryRun: true` first. Returns `{ file,
+  sheet, format, replace, dryRun, changed, written, counts, added, replaced, refused, ignoredColumns,
+  warnings }`: `counts` has `added`, `replaced`, `unchanged`, `refused` and `discarded`; each of
+  `replaced` has the new value and, in `discarded`, every stored one it replaces; each of `refused`
+  has `row`, `column` (absent for a `limit`), `reason` and `message` (an `exists` text quotes five
+  stored values at most and counts the rest). A different value is refused (`exists`) unless
+  `replace`; refused rows do not stop the others. Nothing is written when nothing changes. An answer
+  over the MCP limit is refused whole; `lila kpi import` prints it.
 
 ```json
 { "name": "get_kpi_status", "arguments": { "project": "hotel.lila", "today": "2026-12-22" } }
 { "name": "list_kpi_measurements", "arguments": { "project": "hotel.lila", "kpi": "kpi-h1ch3ck1nm1n" } }
 { "name": "delete_kpi_measurements", "arguments": { "project": "hotel.lila", "kpi": "kpi-h1ch3ck1nm1n", "measurements": [{ "date": "2026-12-31" }], "dryRun": true } }
 { "name": "record_kpi_measurements", "arguments": { "project": "hotel.lila", "kpi": "kpi-h1ch3ck1nm1n", "measurements": [{ "date": "2026-12-31", "value": 4.2 }], "dryRun": true } }
+{ "name": "export_kpi_sheet", "arguments": { "project": "hotel.lila", "format": "xlsx", "saveTo": "kpi.xlsx" } }
+{ "name": "import_kpi_sheet", "arguments": { "project": "hotel.lila", "sheet": "kpi.xlsx", "dryRun": true } }
 ```
 
 ## Modelling tools for agents
@@ -1142,6 +1166,8 @@ answer with a summary unless `detail: "full"`).
 | `list_kpi_measurements` | `lila kpi measurements` | The CLI lists all; `limit` is MCP only. |
 | `record_kpi_measurements` | `lila kpi measure` | One row per call; `process`, `replace`, `dryRun` are `--process`, `--replace`, `--dry-run`. |
 | `delete_kpi_measurements` | `lila kpi unmeasure` | A repeated `--date`, one place per call. |
+| `export_kpi_sheet` | `lila kpi export` | `saveTo` is `--out`, `overwrite` is `--force`; the CLI takes the format from the extension. |
+| `import_kpi_sheet` | `lila kpi import` | `sheet` is a positional; `dryRun` is `--dry-run`; the CLI exits `1` when a row is refused. |
 | `find_usages` | `lila catalog usages` | |
 | `adopt_reference` | `lila catalog adopt` | `ref` is a positional. |
 | `export_catalog_sheet` | `lila catalog export` | `saveTo` is `--out`, `overwrite` is `--force`; the CLI takes the format from the extension. |

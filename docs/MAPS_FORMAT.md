@@ -7,6 +7,8 @@ landscape) of lot A3. Nothing in this document is implemented yet unless it says
 builds on [the repository contract](REPOSITORY_CONTRACT.md) (RM-01), which reserved the name
 `maps/` (§ 1.1) and fixed process identity (§ 3.2) and cross-model references (§ 3.3). The sibling
 contracts are RM-03 (`docs/CATALOG_TYPES.md`, ADR-035) and RM-04 (`docs/ATTACHMENTS.md`, ADR-036).
+[RM-07](MAP_KINDS.md) (ADR-040) extends this format with the kind of a map and nodes that stand for
+catalog objects.
 
 The words **must**, **must not** and **may** are normative. "The app" means the web app and the
 desktop app alike; "the engine" means `@lila-modeler/engine` (and through it the CLI and the MCP
@@ -89,6 +91,7 @@ Each map carries `formatVersion` (§ 2.1). This document specifies `1`.
 | `id` | string | yes | The identity (§ 3); must equal the file name without `.json`. |
 | `name` | string | yes | What the UI shows. Not empty after trimming. Not a key, not unique. |
 | `description` | string | no | Plain text. |
+| `kind` | string | no | What the map is of; absent on a process map. [RM-07](MAP_KINDS.md) § 2. |
 | `revision` | integer ≥ 1 | yes | 1 at creation, +1 on each save that changes the map's content, as for catalog objects (RM-01 § 5.4). |
 | `nodes` | array of nodes (§ 2.2) | yes | May be empty. Array order is the paint order **among siblings** (§ 2.2). |
 | `links` | array of links (§ 2.4) | yes | May be empty. Painted above every node, in array order. |
@@ -107,14 +110,14 @@ gesture that would cross a bound.
 | Field | Type | Required | Kinds | Meaning |
 | --- | --- | --- | --- | --- |
 | `id` | string | yes | all | Unique within the map (§ 3). |
-| `kind` | string | yes | all | `group`, `process` or `label`. |
+| `kind` | string | yes | all | `group`, `process`, `label` or `object` ([RM-07](MAP_KINDS.md) § 3). |
 | `name` | string | see below | all | Plain text; line breaks allowed. |
 | `x`, `y` | finite number | yes | all | Top-left corner, in map units, in the map's coordinate system (not relative to the parent). |
 | `width`, `height` | finite number > 0 | yes | all | Size in map units. |
 | `parent` | string | no | all | Id of a `group` node of the same map that contains this node. |
-| `color` | string | no | `group`, `process` | A colour token (§ 2.6). |
+| `color` | string | no | `group`, `process`, `object` | A colour token (§ 2.6). |
 | `category` | string | no | `group` | `management`, `core` or `support`. |
-| `target` | object | no | `process` | What the node stands for (§ 2.3). |
+| `target` | object | no | `process`, `object` | What the node stands for (§ 2.3; for `object`, [RM-07](MAP_KINDS.md) § 3). |
 
 - **`group`** — a container: a band or box that holds processes, labels and other groups. This is
   how "management / core / support" is drawn; `category` says which one a group is, for the text
@@ -181,8 +184,8 @@ gesture that would cross a bound.
   are reserved. A version 1 writer does not create them; a reader keeps them and ignores them.
 - **The same process may be the target of any number of nodes**, in one map or several. So may
   the same map. No diagnostic.
-- A map does not reference catalog objects in version 1. A node has no owner, role or unit field
-  (§ 13); RM-03 decides whether a later version adds one.
+- A `process` node does not reference catalog objects; an `object` node does ([RM-07](MAP_KINDS.md) § 3). No node
+  has an owner, role or unit field (§ 13).
 
 ### 2.4 Links
 
@@ -222,7 +225,7 @@ gesture that would cross a bound.
 
 - A map is written as JSON with two-space indentation and a final newline, like scenarios and
   catalog objects.
-- Known fields come first, in the order of the tables above (for `target`: its one member; for a
+- Known fields come first, in the order of the tables above (for `target`: its one member, or `type` and `object`; for a
   waypoint: `x`, `y`). **Fields a writer does not know are preserved**, after the known ones, in
   their original order — on the map, on each node, on each link and inside `target`.
 - `nodes` and `links` are written in array order; a writer never sorts them (order is meaning for
@@ -429,11 +432,11 @@ A pure engine function, `mapIndex(document)`, **derived and never persisted** li
 - for each process id, the nodes that target it: `{ "map": <map id>, "node": <node id> }`, in map
   order (by id) and then node order;
 - for each map id, the nodes of other maps (or of itself) that target it, in the same shape;
-- the unresolved targets (§ 8.2), the root maps (§ 1.1) and the nodes that close a cycle (§ 8.3).
+- the unresolved targets (§ 8.2), the root maps (§ 1.1) and the nodes that close a cycle (§ 8.3);
+- for each catalog object, the nodes that show it ([RM-07](MAP_KINDS.md) § 10.1).
 
-It is a separate function, not a new member of `UsageIndex`: maps do not reference catalog
-objects, so `usageIndex`, the catalog's "where used" and every output built on them are unchanged
-(§ 10). Process-level "where used" does not exist today — `usage.ts` indexes catalog objects only,
+It is a separate function, not a new member of `UsageIndex`: showing an object on a map is not using
+it, so `usageIndex` is unchanged (§ 10); "where used" and safe delete read both ([RM-07](MAP_KINDS.md) § 10). Process-level "where used" does not exist today — `usage.ts` indexes catalog objects only,
 and callers come from `processTree` — so this is the first index keyed by process id.
 
 ### 7.2 Renaming
@@ -522,12 +525,13 @@ Checked in this order; the first that applies is the one reported.
 
 | Code | Condition | Effect and where it shows |
 | --- | --- | --- |
-| `W-MAPA-ELEMENTO` | A node or link with a missing or mistyped field, an unknown `kind`, a `target` without exactly one member, or an id that repeats an earlier one | Not drawn; kept in the file. Lint and the map's problem list. |
+| `W-MAPA-ELEMENTO` | A node or link with a missing or mistyped field, an unknown `kind`, a `target` without exactly one member (for `object`, without `type` and `object`), or an id that repeats an earlier one | Not drawn; kept in the file. Lint and the map's problem list. |
 | `W-MAPA-PROCESO-AUSENTE` | `target.process` matches no process of the manifest, or is a string outside the id grammar | The node is drawn **broken**: its own `name` or, without one, **the id of the missing target** (`process-h2b1ll1ng4c5`), with a marker. Kept as written. Lint, `mapIndex.unresolved`, the node, the text alternative. |
 | `W-MAPA-SUBMAPA-AUSENTE` | `target.map` matches no map this build loaded (missing, broken, of a newer format), or is a string outside the id grammar | As above, with the id of the missing map. |
 | `W-MAPA-CICLO` | `target.map` leads, through sub-map targets, back to the node's own map (a self-target included) | § 8.3. |
 | `W-MAPA-PADRE` | `parent` names no drawn node (a missing id, an item excluded by `W-MAPA-ELEMENTO`, the losing copy of a repeated id, a link), names a node that is not a `group`, names the node itself, or the node lies **on a parent cycle** | Reported on that node — on **every** node of a cycle. The node is drawn as a root: its `parent` is ignored and kept as written. A node below a cycle, not on it, keeps its parent and gets no warning. |
-| `W-MAPA-ENLACE` | `from` or `to` names no drawn node (as above), names a `label`, both name the same node, or the path rule of § 2.4 leaves nothing to draw | The link is not drawn; kept in the file. |
+| `W-MAPA-ENLACE` | `from` or `to` names no drawn node (as above), names a `label` or an `object`, both name the same node, or the path rule of § 2.4 leaves nothing to draw | The link is not drawn; kept in the file. |
+| `W-MAPA-OBJETO-AUSENTE`, `W-MAPA-OBJETO-TIPO`, `W-MAPA-TIPO` | [RM-07](MAP_KINDS.md) § 9: an object that is not in the catalog, a type that cannot be drawn, an unknown kind of map | As § 9 there says. |
 
 - **Unresolved targets are kept and shown, never invented and never cleared by a reader** (RM-01
   § 3.4). The app offers to pick another process or to detach the node — only when the user asks.
@@ -665,7 +669,8 @@ After this contract is implemented, these must be the same bytes as before it:
   entry byte for byte. The one deliberate change: `delete_process` and `lila process delete` refuse
   a process a map targets with `E-PROCESO-EN-USO` unless `removeReferences` is passed, and then
   rewrite the maps that targeted it (§ 7.3); when no map targets the process, their output and
-  every `maps/` entry are unchanged.
+  every `maps/` entry are unchanged. Deleting a catalog object that a map shows follows
+  [RM-07](MAP_KINDS.md) § 10.3.
 - **`lila validate` and `get_project`** print what they print today for a repository without
   maps.
 
@@ -703,7 +708,7 @@ The map must be readable where the editor is not loaded or cannot be used.
 - **Maps in the Word/HTML document.** The process document is per process and does not change
   (§ 10). A repository-level document (maps, then the processes they lead to) is a separate
   deliverable.
-- **CLI and MCP export of a map** (§ 12).
+- **CLI and MCP export of a map** (§ 12): specified in [RM-07](MAP_KINDS.md) § 14.
 
 ## 12. Engine surface (sketch)
 
@@ -781,20 +786,21 @@ renderMapSvg(document, mapId, { look?: 'paper' | 'theme'; colors? }): string;   
   and optional for the first delivery; when it is absent their output is unchanged (§ 10).
 - **Out of the engine surface for now:** CLI commands and MCP tools that create, edit or delete
   maps (other than the detaching of § 7.3), and `lila export map`. A read-only `list maps`/`export map` is trivial once `mapIndex` and
-  `renderMapSvg` exist and may ride with them; writing tools wait until the editor has settled
-  what an edit is.
+  `renderMapSvg` exist and may ride with them ([RM-07](MAP_KINDS.md) § 14 specifies them); writing tools wait until
+  the editor has settled what an edit is.
 
 ## 13. Out of scope
 
 - Value chain diagrams, as a separate diagram type with its own notation.
-- Organization charts (a separate contract and session), and any drawn diagram of catalog objects.
+- Organization charts (a separate contract and session). Drawn maps of documents and systems are
+  [RM-07](MAP_KINDS.md).
 - Drawn risk maps and heat maps (lot A4).
 - Automatic layout, and generating a map from the process tree or from the catalog.
 - Collaboration: multi-user editing, accounts, permissions, comments, a portal, a server, release
   workflow and versions of a map. Nothing here blocks them; nothing here designs them (decision 4
   of the brief).
-- References from a map to catalog objects (an owner, a role or a unit on a node), and catalog
-  objects that point at a map. RM-03 owns catalog types.
+- An owner, a role or a unit on a node, and catalog objects that point at a map. RM-03 owns catalog
+  types; nodes that stand for an object are [RM-07](MAP_KINDS.md).
 - Files on a map: images, logos, backgrounds, icons. RM-04 owns attachments.
 - Node shapes other than the rectangle; fonts, text sizes, line styles, per-link colours, link
   kinds other than `flow`; free drawing; node numbering.

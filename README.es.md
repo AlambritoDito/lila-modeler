@@ -273,7 +273,7 @@ El inglés es el idioma base; las versiones en español viven en `docs/es/`.
 - [`MCP.md`](docs/es/MCP.md) — el servidor MCP y sus veinticinco tools.
 - [`THEMES.md`](docs/es/THEMES.md) — el formato de tema.
 - [`DECISIONS.md`](docs/es/DECISIONS.md) — registros de decisiones de arquitectura (ADR-001 …
-  ADR-039).
+  ADR-040).
 - [`ROADMAP.md`](docs/es/ROADMAP.md) — el roadmap organizacional: repositorio, catálogo, tablas,
   RACI, Insights, mapas, riesgos y gobierno planeados; brechas actuales y aceptación por fases
   (notas de investigación en [`docs/es/research/`](docs/es/research/README.md)).
@@ -290,6 +290,8 @@ El inglés es el idioma base; las versiones en español viven en `docs/es/`.
   simulados (RM-05, ADR-037), planeadas.
 - [`SIPOC_AND_IMPACT.md`](docs/es/SIPOC_AND_IMPACT.md) — proveedores y clientes de un proceso,
   unidades externas, la tabla SIPOC y el informe de impacto (RM-06, ADR-039), planeados.
+- [`MAP_KINDS.md`](docs/es/MAP_KINDS.md) — mapas de documentos y de aplicaciones (RM-07, ADR-040),
+  planeados.
 - [`BIZAGI_PARITY.md`](docs/es/BIZAGI_PARITY.md) — checklist de comportamiento de referencia y
   diferencias documentadas.
 - [`COMING-FROM-BIZAGI.md`](docs/es/COMING-FROM-BIZAGI.md) — guía pantalla por pantalla para
