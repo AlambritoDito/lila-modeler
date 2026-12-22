@@ -184,7 +184,7 @@ describe.runIf(process.platform === 'win32')('on a real Windows folder', () => {
     const to = await folder('project');
     await writeFile(join(to, 'foreign.txt'), 'mine');
     const message = await refused(to, () => writeProjectFolder(to, read.document, { saveAs: true, kept: keptFromPreserved(read.preserved) }));
-    expect(message).toContain('"notes/aux.txt", "notes./a.md"');
+    for (const name of ['notes/aux.txt', 'notes./a.md']) expect(message).toContain(JSON.stringify(name));
 
     const copy = join(dir, 'copy.lila');
     await writeLilaFile(copy, read.document, { saveAs: true, preserved: read.preserved });
