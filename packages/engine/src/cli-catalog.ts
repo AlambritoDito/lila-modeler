@@ -347,7 +347,7 @@ async function assessCommand(argv: readonly string[], locale: Locale): Promise<n
 }
 
 async function deleteCommand(argv: readonly string[], locale: Locale): Promise<number> {
-  const options: Options = { ...WRITES, 'base-revision': { type: 'string' }, 'replace-with': { type: 'string' }, 'remove-references': { type: 'boolean' } };
+  const options: Options = { ...WRITES, 'base-revision': { type: 'string' }, 'replace-with': { type: 'string' }, 'remove-references': { type: 'boolean' }, 'delete-measurements': { type: 'boolean' } };
   const { values, positionals, locale: lang } = parse(argv, options, locale);
   const T = agentToolMessages(lang);
   if (positionals.length !== 2) return usageError('delete', messages(lang).cli.expectedPositionals('<project.lila> <id>'), lang);
@@ -364,6 +364,7 @@ async function deleteCommand(argv: readonly string[], locale: Locale): Promise<n
       baseRevision: revisionOf(text(values['base-revision']), lang),
       replaceWith,
       removeReferences,
+      deleteMeasurements: values['delete-measurements'] === true,
       dryRun: values['dry-run'] === true,
       locale: lang,
     });

@@ -109,7 +109,8 @@ const ES_USAGE = `Uso: lila validate <archivo.bpmn|proyecto.lila> [--process slu
                          [--band desde=nombre ...|--clear-bands]
                          [--pool-link process=pool ...|--clear-pool-links] [--dry-run] [--json]
      lila catalog delete <proyecto.lila> <id> [--type tipo] [--base-revision n]
-                         [--replace-with id|--remove-references] [--dry-run] [--json]
+                         [--replace-with id|--remove-references] [--delete-measurements]
+                           [--dry-run] [--json]
      lila catalog usages <proyecto.lila> [<id>] [--type tipo] [--json]
      lila catalog adopt <proyecto.lila> <ref> --type tipo [--name nombre] [--dry-run] [--json]
      lila catalog assess <proyecto.lila> <id del riesgo> --base-revision n [--type risk] [--scale id]
@@ -129,6 +130,14 @@ const ES_USAGE = `Uso: lila validate <archivo.bpmn|proyecto.lila> [--process slu
      lila insights summary <proyecto.lila>
                         (todo subcomando de lila insights acepta además [--json]
                         [--xlsx salida.xlsx [--force]] [--persons] [--locale en|es])
+     lila kpi status <proyecto.lila> [--process slug] [--today YYYY-MM-DD]
+     lila kpi measurements <proyecto.lila> <kpi id>
+     lila kpi measure <proyecto.lila> <kpi id> --date YYYY-MM-DD --value n [--process slug
+                        [--element id]] [--unit text] [--source manual|observed] [--origin text]
+                        [--replace] [--dry-run]
+     lila kpi unmeasure <proyecto.lila> <kpi id> --date YYYY-MM-DD ... [--process slug
+                        [--element id]] [--dry-run]
+                        (todo subcomando de lila kpi acepta además [--json] [--persons] [--locale en|es])
      lila mcp
 
 Comandos:

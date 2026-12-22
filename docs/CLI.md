@@ -522,7 +522,8 @@ same rules. Every subcommand takes the `.lila` as its first positional:
 - `lila catalog delete <project.lila> <id>` deletes an object nothing uses. One in use exits `1`
   with `E-OBJETO-EN-USO` and the list of its uses, unless `--replace-with <id>` (another object of
   the same type takes over every reference) or `--remove-references`. `--base-revision n` is
-  checked when given.
+  checked when given. A `kpi` with measurements also needs `--delete-measurements`, which deletes
+  its measurement file with it.
 - `lila catalog usages <project.lila> [<id>]` is "where used" (`find_usages`): the uses of that
   object, each `slug element relation` or `object field`, or, when no object has that id, the
   references to it that do not resolve. Without `<id>`: the uses of every object, every unresolved
@@ -767,6 +768,33 @@ exits `1`.
 npx lila insights summary examples/pedido.lila
 ```
 Exit code: `0`.
+
+## `kpi` (#965)
+
+What every KPI is worth and whether it meets its target, and its measurements
+([KPI_MEASUREMENTS.md](KPI_MEASUREMENTS.md)). Every subcommand takes `--json` (what the MCP tool
+returns), `--locale en|es` and `--persons`; ids of persons are left out without the last one.
+
+- `lila kpi status <project.lila> [--process slug] [--today YYYY-MM-DD]`: one line per series, or
+  per place of a process, with the value, its date and source, the status and whether it is old.
+  Without a value or a status it says why. `--today` defaults to the local date, which is printed.
+  Processes, measurement files and runs that could not be read are listed.
+- `lila kpi measurements <project.lila> <kpi id>`: every measurement, newest first.
+- `lila kpi measure <project.lila> <kpi id> --date YYYY-MM-DD --value n`, with `--process slug`
+  (and `--element id`) for a value of one process or element, `--unit`, `--source manual|observed`
+  and `--origin text` (`""` removes it; no person names). There is one value per place and date: a
+  different one exits `1` with `E-MEDICION` and both values, unless `--replace`.
+- `lila kpi unmeasure <project.lila> <kpi id> --date YYYY-MM-DD` (repeatable), with the same
+  `--process` and `--element`; a date with no measurement is refused (`not-found`). For a process
+  that is gone, `--process` takes the id the list shows.
+
+`measure` and `unmeasure` write nothing when refused or with `--dry-run`, and refuse a file changed
+since it was read (`E-CAMBIO-EXTERNO`).
+
+```bash
+lila kpi status hotel.lila --today 2026-12-22
+lila kpi measure hotel.lila kpi-h1ch3ck1nm1n --date 2026-12-31 --value 4.2 --origin "Front desk log"
+```
 
 ## `mcp`
 

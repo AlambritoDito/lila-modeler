@@ -8,7 +8,8 @@
  * `update_catalog_object`, `delete_catalog_object`, `find_usages` and `adopt_reference`, `assess_risk` (#772), and catalog
  * sheets (#823): `export_catalog_sheet` and `import_catalog_sheet`, and the read-only risk views (#777):
  * `get_risk_heatmap`, `get_risk_control_matrix` and `get_process_risks`, and the read-only insights
- * (#927): `get_process_card`, `get_object_card` and `get_repository_summary`.
+ * (#927): `get_process_card`, `get_object_card` and `get_repository_summary`, and the KPIs (#965):
+ * `get_kpi_status`, `list_kpi_measurements`, `record_kpi_measurements` and `delete_kpi_measurements`.
  * Thin layers over
  * `@lila-modeler/engine/project-fs`, like `lila process annotate|raci` and
  * `lila scenario import|template`; registered by `createServer` (`server.ts`).
@@ -39,6 +40,10 @@ import {
   renameLilaScenario,
   writeExportFile,
   adoptLilaReference,
+  deleteLilaKpiMeasurements,
+  lilaKpiMeasurements,
+  lilaKpiStatus,
+  recordLilaKpiMeasurements,
   assessLilaRisk,
   CATALOG_FIELDS,
   catalogTypesWithField,
@@ -338,6 +343,127 @@ export function registerAgentTools(
       'Default false: no person\'s name or id. true adds them: they are personal data that your model provider receives (CATALOG_TYPES § 4.3).',
     );
   const tooLarge = (locale: Locale | undefined): Error => new Error(agentToolMessages(localeOf(locale)).insightAnswerTooLarge());
+
+  const kpiSchema = z.string().describe('The id of the KPI.');
+  // Loose values: the engine refuses them in the caller's language, naming the row and the field.
+  const loose = z.unknown().optional();
+  const placeShape = { process: z.string().optional().describe('Slug of the process measured; left out: the KPI as a whole.'), element: loose };
+
+  server.registerTool(
+    'get_kpi_status',
+    {
+      title: 'Get KPI status',
+      description:
+        'Read-only. What every KPI of a .lila is worth on a day: `readings` with `value` (`{ value, unit, date, ' +
+        'source, origin, run? }`, or null, never 0), `status` (met, near, missed, or null), `reason` (why there is ' +
+        'no value or status: unreadable, no-measurement, conflict, no-metric, not-linked, process-unreadable, ' +
+        'wrong-level, no-scenario, scenario-not-chosen, no-run, not-in-run, no-cost, not-entered, no-observation, ' +
+        'unit-mismatch, other-unit, no-target, no-direction, no-tolerance) and `old`. Also `today` (the day used), ' +
+        '`unreadable` processes and `problems` of files. `origin` reaches your model provider. Like `lila kpi status --json`.',
+      inputSchema: z.strictObject({
+        project: projectSchema,
+        process: processSchema,
+        today: z.string().optional().describe('YYYY-MM-DD; default the local date of the server.'),
+        persons: personsSchema,
+        locale: localeSchema,
+      }),
+      annotations: { readOnlyHint: true },
+    },
+    async ({ project, process, today, persons, locale }): Promise<CallToolResult> => {
+      try {
+        const { slugs: _slugs, ...status } = await lilaKpiStatus({ file: project, process, today, persons, locale: localeOf(locale) });
+        const result = insightResult(status, []);
+        if (result === undefined) throw tooLarge(locale);
+        return result;
+      } catch (error) {
+        return failure('get_kpi_status', error);
+      }
+    },
+  );
+
+  server.registerTool(
+    'list_kpi_measurements',
+    {
+      title: 'List KPI measurements',
+      description:
+        'Read-only. The measurements of one KPI, newest first: 200 unless `limit` says otherwise, with `total`. ' +
+        '`unresolved` marks a process that is not in the repository. `origin` reaches your model provider.',
+      inputSchema: z.strictObject({
+        project: projectSchema,
+        kpi: kpiSchema,
+        limit: z.number().int().positive().optional(),
+        persons: personsSchema,
+        locale: localeSchema,
+      }),
+      annotations: { readOnlyHint: true },
+    },
+    async ({ project, kpi, limit, persons, locale }): Promise<CallToolResult> => {
+      try {
+        const list = await lilaKpiMeasurements({ file: project, kpi, limit: limit ?? 200, persons, locale: localeOf(locale) });
+        const result = insightResult(list, []);
+        if (result === undefined) throw tooLarge(locale);
+        return result;
+      } catch (error) {
+        return failure('list_kpi_measurements', error);
+      }
+    },
+  );
+
+  server.registerTool(
+    'record_kpi_measurements',
+    {
+      title: 'Record KPI measurements',
+      description:
+        'Writes measurements of one KPI and saves the .lila atomically, all rows or none. One value per place and ' +
+        'date: a different one is refused (E-MEDICION, `exists`) unless `replace`. A row left without `unit` or ' +
+        '`source` takes the KPI\'s. `origin` is free text that travels with the file: no person names.',
+      inputSchema: z.strictObject({
+        project: projectSchema,
+        kpi: kpiSchema,
+        measurements: z.array(z.strictObject({ ...placeShape, date: loose, value: loose, unit: loose, source: loose, origin: loose })),
+        replace: z.boolean().optional(),
+        dryRun: dryRunSchema,
+        persons: personsSchema,
+        locale: localeSchema,
+      }),
+      annotations: { destructiveHint: true },
+    },
+    async ({ project, kpi, measurements, replace, dryRun, persons, locale }): Promise<CallToolResult> => {
+      try {
+        const rows = measurements as unknown as Parameters<typeof recordLilaKpiMeasurements>[0]['rows'];
+        return textResult(await recordLilaKpiMeasurements({ file: project, kpi, rows, replace, dryRun, persons, locale: localeOf(locale) }));
+      } catch (error) {
+        return failure('record_kpi_measurements', error);
+      }
+    },
+  );
+
+  server.registerTool(
+    'delete_kpi_measurements',
+    {
+      title: 'Delete KPI measurements',
+      description:
+        'Deletes the measurements named by date and place, all or none, and saves the .lila atomically. A missing ' +
+        'one is refused (E-MEDICION, `not-found`). `process` may be the id of a process that is gone.',
+      inputSchema: z.strictObject({
+        project: projectSchema,
+        kpi: kpiSchema,
+        measurements: z.array(z.strictObject({ ...placeShape, date: loose })),
+        dryRun: dryRunSchema,
+        persons: personsSchema,
+        locale: localeSchema,
+      }),
+      annotations: { destructiveHint: true },
+    },
+    async ({ project, kpi, measurements, dryRun, persons, locale }): Promise<CallToolResult> => {
+      try {
+        const keys = measurements as unknown as Parameters<typeof deleteLilaKpiMeasurements>[0]['keys'];
+        return textResult(await deleteLilaKpiMeasurements({ file: project, kpi, keys, dryRun, persons, locale: localeOf(locale) }));
+      } catch (error) {
+        return failure('delete_kpi_measurements', error);
+      }
+    },
+  );
 
   server.registerTool(
     'get_process_card',
@@ -988,15 +1114,16 @@ export function registerAgentTools(
         baseRevision: z.number().int().optional().describe('The revision you read; when given, a changed object fails with E-REVISION.'),
         replaceWith: z.string().optional().describe('The id of an object of the same type that takes over every reference.'),
         removeReferences: z.boolean().optional().describe('Remove every reference to the object, then delete it.'),
+        deleteMeasurements: z.boolean().optional().describe('For a `kpi` with measurements: delete them with it; without this it is refused.'),
         dryRun: dryRunSchema,
         locale: localeSchema,
       }),
       annotations: { destructiveHint: true },
     },
-    async ({ project, id, type, baseRevision, replaceWith, removeReferences, dryRun, locale }): Promise<CallToolResult> => {
+    async ({ project, id, type, baseRevision, replaceWith, removeReferences, deleteMeasurements, dryRun, locale }): Promise<CallToolResult> => {
       try {
         return textResult(
-          await deleteLilaCatalogObject({ file: project, id, type, baseRevision, replaceWith, removeReferences, dryRun, locale: localeOf(locale) }),
+          await deleteLilaCatalogObject({ file: project, id, type, baseRevision, replaceWith, removeReferences, deleteMeasurements, dryRun, locale: localeOf(locale) }),
         );
       } catch (error) {
         return failure('delete_catalog_object', error);

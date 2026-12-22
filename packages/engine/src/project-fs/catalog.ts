@@ -292,6 +292,8 @@ export async function deleteLilaCatalogObject(
     readonly baseRevision?: number | undefined;
     readonly replaceWith?: string | undefined;
     readonly removeReferences?: boolean | undefined;
+    /** A `kpi` with measurements: delete them with it (RM-05 § 10.4). */
+    readonly deleteMeasurements?: boolean | undefined;
     readonly dryRun?: boolean | undefined;
   },
 ): Promise<LilaCatalogWrite> {

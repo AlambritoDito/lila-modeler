@@ -395,6 +395,22 @@ export interface AgentToolMessages {
   insightNoCard: (type: string, accepted: string) => string;
   insightNotFound: () => string;
   insightPersonHidden: () => string;
+  // KPI status and measurements (#965)
+  kpiStatusHeader: (file: string, today: string) => string;
+  kpiNone: () => string;
+  kpiWhole: () => string;
+  kpiShownFor: (place: string) => string;
+  kpiNoValue: (why: string) => string;
+  kpiNoStatus: (why: string) => string;
+  kpiStatusWord: (status: 'met' | 'near' | 'missed') => string;
+  kpiOld: (why: 'age' | 'model-changed' | 'scenario-changed') => string;
+  /** By the reason code of RM-05 § 6.4. */
+  kpiReasons: () => Readonly<Record<string, string>>;
+  kpiUnreadRun: () => string;
+  kpiUnreadProcesses: (count: number, names: string) => string;
+  kpiMeasurementsHeader: (key: string, total: number, shown: number) => string;
+  kpiWrite: (key: string, counts: { added: number; replaced: number; unchanged: number; deleted: number }, state: 'written' | 'dry-run' | 'no-change') => string;
+  kpiBadDate: (value: string) => string;
   insightNoData: () => string;
   insightAnswerTooLarge: () => string;
   insightOffsetNeedsSection: () => string;
@@ -686,6 +702,41 @@ const en: AgentToolMessages = {
   insightNoCard: (type, accepted) => `a ${type} has no object card; the types with one are ${accepted}.`,
   insightNotFound: () => 'not found',
   insightPersonHidden: () => 'a person (name left out)',
+  kpiStatusHeader: (file, today) => `KPIs of ${file} on ${today}:`,
+  kpiNone: () => 'no KPI to show',
+  kpiWhole: () => 'whole indicator',
+  kpiShownFor: (place) => `whole indicator, shown for ${place}`,
+  kpiNoValue: (why) => `no value: ${why}`,
+  kpiNoStatus: (why) => `no status: ${why}`,
+  kpiStatusWord: (status) => ({ met: 'met', near: 'near', missed: 'missed' })[status],
+  kpiOld: (why) => ({ age: 'old', 'model-changed': 'old: the model changed since the run', 'scenario-changed': 'old: the scenario changed since the run' })[why],
+  kpiReasons: () => ({
+    unreadable: 'the measurement file cannot be read',
+    'no-measurement': 'no measurement up to that day',
+    conflict: 'the last date holds values that differ',
+    'no-metric': 'the KPI has no metric',
+    'not-linked': 'no process or element has this KPI',
+    'process-unreadable': 'no link was read, and a process could not be read',
+    'wrong-level': 'the metric does not apply to where it is linked',
+    'no-scenario': 'the process has no such scenario',
+    'scenario-not-chosen': 'the process has several scenarios and the KPI names none',
+    'no-run': 'no saved run',
+    'not-in-run': 'the run has no such figure for this element',
+    'no-cost': 'the scenario of the run has no costs',
+    'not-entered': 'the scenario lacks what the metric measures',
+    'no-observation': 'no case observed it',
+    'unit-mismatch': 'the unit does not fit the metric',
+    'other-unit': 'the last value is in another unit',
+    'no-target': 'the KPI has no target',
+    'no-direction': 'the KPI has no direction',
+    'no-tolerance': 'the KPI has no tolerance',
+  }),
+  kpiUnreadRun: () => 'a saved run of this process could not be read, so this may not be the newest',
+  kpiUnreadProcesses: (count, names) => `${count} processes could not be read: ${names}`,
+  kpiMeasurementsHeader: (key, total, shown) => `${key}: ${total} measurements${shown < total ? `, the newest ${shown}` : ''}, newest first`,
+  kpiWrite: (key, c, state) =>
+    `${key}: ${c.added} added, ${c.replaced} replaced, ${c.unchanged} unchanged, ${c.deleted} deleted (${{ written: 'written', 'dry-run': 'dry run, nothing written', 'no-change': 'nothing to change' }[state]})`,
+  kpiBadDate: (value) => `"${value}" is not a date (YYYY-MM-DD).`,
   insightNoData: () => 'no data',
   insightAnswerTooLarge: () => 'the answer is too large for MCP (over 9 MB). Nothing was returned; the lila CLI (`lila insights … --json`) writes it whole.',
   insightOffsetNeedsSection: () => '`offset` pages one section: pass `section` too.',
@@ -785,7 +836,7 @@ const en: AgentToolMessages = {
   catalogScaleInUse: (key, risks) => `${key} cannot have that number of levels: these risks hold a higher value: ${risks}.`,
   catalogScaleRange: (field, level, key, levels) => `"${field}" is ${level}, above the ${levels} levels of ${key}.`,
   catalogReplaceScale: (key, replacement) => `${replacement} does not have as many likelihood and impact levels as ${key}.`,
-  catalogHasMeasurements: (key, count) => `${key} has measurements (${count}) and deleting it would lose them; nothing was deleted.`,
+  catalogHasMeasurements: (key, count) => `${key} has measurements (${count}) and deleting it would lose them; nothing was deleted. To delete them with it, pass deleteMeasurements (CLI: --delete-measurements).`,
   measurementRefused: (text) => `E-MEDICION: ${text}`,
   measurementRow: (row) => `row ${row}`,
   measurementNoKpi: (key) => `there is no ${key} in the catalog.`,
@@ -1128,6 +1179,41 @@ const es: AgentToolMessages = {
   insightNoCard: (type, accepted) => `un ${type} no tiene ficha de objeto; los tipos que la tienen son ${accepted}.`,
   insightNotFound: () => 'no encontrado',
   insightPersonHidden: () => 'una persona (nombre omitido)',
+  kpiStatusHeader: (file, today) => `KPI de ${file} al ${today}:`,
+  kpiNone: () => 'no hay ningún KPI que mostrar',
+  kpiWhole: () => 'indicador completo',
+  kpiShownFor: (place) => `indicador completo, mostrado para ${place}`,
+  kpiNoValue: (why) => `sin valor: ${why}`,
+  kpiNoStatus: (why) => `sin estado: ${why}`,
+  kpiStatusWord: (status) => ({ met: 'cumple', near: 'cerca', missed: 'no cumple' })[status],
+  kpiOld: (why) => ({ age: 'antiguo', 'model-changed': 'antiguo: el modelo cambió desde la ejecución', 'scenario-changed': 'antiguo: el escenario cambió desde la ejecución' })[why],
+  kpiReasons: () => ({
+    unreadable: 'no se puede leer el archivo de mediciones',
+    'no-measurement': 'no hay mediciones hasta ese día',
+    conflict: 'la última fecha tiene valores distintos',
+    'no-metric': 'el KPI no tiene métrica',
+    'not-linked': 'ningún proceso ni elemento tiene este KPI',
+    'process-unreadable': 'no se leyó ningún vínculo y un proceso no se pudo leer',
+    'wrong-level': 'la métrica no aplica al lugar donde está vinculado',
+    'no-scenario': 'el proceso no tiene ese escenario',
+    'scenario-not-chosen': 'el proceso tiene varios escenarios y el KPI no nombra ninguno',
+    'no-run': 'no hay ninguna ejecución guardada',
+    'not-in-run': 'la ejecución no tiene esa cifra para este elemento',
+    'no-cost': 'el escenario de la ejecución no tiene costos',
+    'not-entered': 'al escenario le falta lo que mide la métrica',
+    'no-observation': 'ningún caso la observó',
+    'unit-mismatch': 'la unidad no corresponde a la métrica',
+    'other-unit': 'el último valor está en otra unidad',
+    'no-target': 'el KPI no tiene meta',
+    'no-direction': 'el KPI no tiene sentido',
+    'no-tolerance': 'el KPI no tiene tolerancia',
+  }),
+  kpiUnreadRun: () => 'una ejecución guardada de este proceso no se pudo leer, así que esta puede no ser la más reciente',
+  kpiUnreadProcesses: (count, names) => `${count} procesos no se pudieron leer: ${names}`,
+  kpiMeasurementsHeader: (key, total, shown) => `${key}: ${total} mediciones${shown < total ? `, las ${shown} más recientes` : ''}, de la más reciente a la más antigua`,
+  kpiWrite: (key, c, state) =>
+    `${key}: ${c.added} añadidas, ${c.replaced} reemplazadas, ${c.unchanged} sin cambios, ${c.deleted} borradas (${{ written: 'escrito', 'dry-run': 'simulacro, no se escribió nada', 'no-change': 'nada que cambiar' }[state]})`,
+  kpiBadDate: (value) => `"${value}" no es una fecha (AAAA-MM-DD).`,
   insightNoData: () => 'sin datos',
   insightAnswerTooLarge: () => 'la respuesta es demasiado grande para MCP (más de 9 MB). No se devolvió nada; la CLI de lila (`lila insights … --json`) la escribe entera.',
   insightOffsetNeedsSection: () => '`offset` pagina una sección: pasa también `section`.',
@@ -1227,7 +1313,7 @@ const es: AgentToolMessages = {
   catalogScaleInUse: (key, risks) => `${key} no puede tener ese número de niveles: estos riesgos tienen un valor mayor: ${risks}.`,
   catalogScaleRange: (field, level, key, levels) => `"${field}" vale ${level}, más que los ${levels} niveles de ${key}.`,
   catalogReplaceScale: (key, replacement) => `${replacement} no tiene tantos niveles de probabilidad e impacto como ${key}.`,
-  catalogHasMeasurements: (key, count) => `${key} tiene mediciones (${count}) y borrarlo las perdería; no se borró nada.`,
+  catalogHasMeasurements: (key, count) => `${key} tiene mediciones (${count}) y borrarlo las perdería; no se borró nada. Para borrarlas con él, pasa deleteMeasurements (CLI: --delete-measurements).`,
   measurementRefused: (text) => `E-MEDICION: ${text}`,
   measurementRow: (row) => `fila ${row}`,
   measurementNoKpi: (key) => `no hay ningún ${key} en el catálogo.`,
