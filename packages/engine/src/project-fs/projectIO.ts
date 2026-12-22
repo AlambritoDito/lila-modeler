@@ -1739,7 +1739,9 @@ async function assertNothingAppeared(dir: string, writes: readonly PendingWrite[
   if (overwrite || !lastSeen.has(join(dir, MANIFEST_FILE))) return;
   const appeared: string[] = [];
   for (const { dest, content } of writes) {
-    if (content === null || lastSeen.has(dest) || !(await isRegularFile(dest))) continue;
+    // A kept entry to be copied is not a file the writer composes.
+    if (content === null || (typeof content !== 'string' && 'copyFrom' in content)) continue;
+    if (lastSeen.has(dest) || !(await isRegularFile(dest))) continue;
     const name = basename(dest);
     // On a case-insensitive file system `dest` can be a known file listed under another case.
     const names = await readdir(dirname(dest));
