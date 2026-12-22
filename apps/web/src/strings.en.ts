@@ -2390,18 +2390,16 @@ export const en = {
         sinElegir: 'No scale chosen: these values are not placed.',
         sinUbicar: 'Not placed: its scale is not in the catalog.',
         sinRejilla: 'The levels of this scale cannot be read.',
-        pendiente: 'Not saved yet: choose both likelihood and impact.',
-        juntos: 'Not saved yet: repair the other assessment too; both are saved together.',
+        pendiente: 'Not saved yet: choose a level of the scale for both likelihood and impact, or «Not assessed».',
+        /** Keyed by the other pair, the one that has to be completed. */
+        juntos: { inherent: 'Not saved yet: it is saved with the inherent assessment; complete that one.', residual: 'Not saved yet: it is saved with the residual assessment; complete that one.' },
         fecha: 'Assessed on',
         sinFecha: 'Undated',
         rechazo: {
           revision: (nombre: string): string => `${nombre} changed meanwhile: choose again.`,
           noExiste: 'This risk is no longer in the catalog.',
-          sinEscala: (id: string): string => `No risk scale has the id ${id}.`,
-          fueraDeEscala: (eje: string, valor: number, niveles: number, escala: string): string =>
-            `${eje} ${valor} is above the ${niveles} levels of the scale «${escala}».`,
-          mitad: (par: 'inherent' | 'residual'): string => `The ${par} assessment is incomplete: complete it or set it to «Not assessed» first.`,
-          otro: (detalle: string): string => detalle,
+          fecha: 'The date was not saved: write a year of four digits.',
+          reparar: 'The date was not saved: repair the assessment first (choose a scale if asked, then complete each pair or set it to «Not assessed»).',
         },
       },
       si: 'Yes',

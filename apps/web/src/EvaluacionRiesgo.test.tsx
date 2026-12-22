@@ -9,7 +9,7 @@ import {
 import { setLocale } from './i18n';
 import {
   ARCHIVE_LOST, CARD_FRAUD, DATA_LEAK, LOST_KEYS, NO_SHOW, OVERBOOKING, RISK_CATALOG, riskHotelRepository,
-  SCALE_5X5, SCALE_MISSING,
+  SCALE, SCALE_5X5, SCALE_MISSING,
 } from './RiskHotel.fixture';
 import { en as T } from './strings.en';
 import { es as ES } from './strings.es';
@@ -108,22 +108,21 @@ describe('risk assessment editor (#813)', () => {
     expect(detalle(d).textContent).not.toContain(E.fuera);
   });
 
-  it('a change of the other pair is refused while one is broken, in words, and nothing moves', async () => {
+  it('a change of one pair waits for the broken one and both are written together', async () => {
     const d = await abrir('Lost key cards');
     await elige(d, LR, '3');
-    expect(error(d)).toBe(T.catalogo.error(E.rechazo.fueraDeEscala(LI, 6, 5, '5 × 5')));
-    expect(lee(d, LR)).toBe('2 · Unlikely');
+    expect(salidas(d, 'residual')).toEqual([E.juntos.inherent]);
+    expect(lee(d, LR)).toBe('3 · Possible');
     expect(objeto(LOST_KEYS).revision).toBe(1);
+    await elige(d, LI, '4');
+    expect(valores(LOST_KEYS)).toEqual([4, 2, 3, 2]);
+    expect(objeto(LOST_KEYS).revision).toBe(2);
   });
 
   it('half a pair shows what is stored, and is completed', async () => {
     const d = await abrir('Archived records lost');
     expect([lee(d, LR), lee(d, IR)]).toEqual(['2 · Unlikely', E.sinEvaluar]);
     expect(salidas(d, 'residual')).toEqual([E.incompleta]);
-    // The other pair cannot be written past the half one: refused, worded.
-    await elige(d, II, '5');
-    expect(error(d)).toBe(T.catalogo.error(E.rechazo.mitad('residual')));
-    expect(lee(d, II)).toBe('4 · Major');
     await elige(d, IR, '3');
     expect(valores(ARCHIVE_LOST)).toEqual([2, 4, 2, 3]);
     expect(salidas(d, 'residual')).toEqual(['6 · Medium']);
@@ -133,11 +132,70 @@ describe('risk assessment editor (#813)', () => {
   it('with both pairs broken, the repairs are saved together as one change', async () => {
     const d = await abrir('Lost key cards', RISK_CATALOG.map((o) => (o.id === LOST_KEYS ? (({ residualImpact, ...r }) => r as CatalogObject)(o) : o)));
     await elige(d, LI, '5');
-    expect(salidas(d, 'inherent')).toEqual([E.juntos]);
+    expect(salidas(d, 'inherent')).toEqual([E.juntos.residual]);
     expect(objeto(LOST_KEYS).revision).toBe(1);
     await elige(d, IR, '1');
     expect(valores(LOST_KEYS)).toEqual([5, 2, 2, 1]);
     expect(objeto(LOST_KEYS).revision).toBe(2);
+  });
+
+  it.each([
+    ['a missing scale', { scaleRef: SCALE_MISSING }, []],
+    ['no scaleRef and two scales', {}, [SCALE_3X3]],
+  ])('half a pair with %s: the scale is held, then written with the pair', async (_, referencia, mas) => {
+    const roto = { type: 'risk', id: 'risk-half', name: 'Half', revision: 1, inherentLikelihood: 3, inherentImpact: 3, residualLikelihood: 2, ...referencia };
+    const d = await abrir('Half', [...RISK_CATALOG, ...mas, roto as CatalogObject]);
+    await elige(d, ESCALA, SCALE_5X5);
+    expect(lee(d, ESCALA)).toBe('5 × 5');
+    expect(salidas(d, 'residual')).toEqual([E.pendiente]);
+    expect(lista(d, IR).disabled).toBe(false);
+    expect(objeto('risk-half')).toEqual(roto);
+    await elige(d, IR, '2');
+    expect(objeto('risk-half')).toMatchObject({ scaleRef: SCALE_5X5, residualImpact: 2, inherentLikelihood: 3, revision: 2 });
+    await deshacer(d);
+    expect(objeto('risk-half')).toEqual(roto);
+  });
+
+  it('no scaleRef and values outside the only scale are said so and repaired', async () => {
+    const roto = { type: 'risk', id: 'risk-out', name: 'Out', revision: 1, inherentLikelihood: 6, inherentImpact: 6, residualLikelihood: 2 };
+    const d = await abrir('Out', [...RISK_CATALOG, roto as CatalogObject]);
+    expect(salidas(d, 'inherent')).toEqual([E.fuera]);
+    await elige(d, IR, '2');
+    await elige(d, LI, '5');
+    expect(objeto('risk-out')).toEqual(roto);
+    await elige(d, II, '4');
+    expect(objeto('risk-out')).toMatchObject({ scaleRef: SCALE_5X5, inherentLikelihood: 5, inherentImpact: 4, residualLikelihood: 2, residualImpact: 2 });
+  });
+
+  it('no scaleRef: a pair is cleared, and a date written, with the only scale', async () => {
+    const suelto = { type: 'risk', id: 'risk-loose', name: 'Loose', revision: 1, inherentLikelihood: 2, inherentImpact: 2, residualLikelihood: 1, residualImpact: 1 };
+    const d = await abrir('Loose', [...RISK_CATALOG, suelto as CatalogObject]);
+    await elige(d, LR, '');
+    expect(objeto('risk-loose')).toEqual({ type: 'risk', id: 'risk-loose', name: 'Loose', revision: 2, scaleRef: SCALE_5X5, inherentLikelihood: 2, inherentImpact: 2 });
+    await deshacer(d);
+    await teclear(control(d, E.fecha), '2026-12-01');
+    await tecla(control(d, E.fecha), 'Enter');
+    expect(objeto('risk-loose')).toEqual({ ...suelto, revision: 2, scaleRef: SCALE_5X5, assessedOn: '2026-12-01' });
+    expect(error(d)).toBe('');
+  });
+
+  it('a date the engine will not take is refused in words', async () => {
+    const d = await abrir('Lost key cards');
+    const escribir = async (texto: string): Promise<void> => {
+      await teclear(control(d, E.fecha), texto);
+      await tecla(control(d, E.fecha), 'Enter');
+    };
+    await escribir('2026-12-01');
+    expect(error(d)).toBe(T.catalogo.error(E.rechazo.reparar));
+    expect(control(d, E.fecha).value).toBe('2026-10-15');
+    expect(objeto(LOST_KEYS).revision).toBe(1);
+  });
+
+  it('a date in the field is written by Close', async () => {
+    const d = await abrir('Card fraud at the desk');
+    await teclear(control(d, E.fecha), '2026-12-01');
+    await pulsar(boton(d, P.cerrar));
+    expect(objeto(CARD_FRAUD).assessedOn).toBe('2026-12-01');
   });
 
   it('a scale that does not exist: the id, the numbers as text, and the select to re-point', async () => {
@@ -183,12 +241,16 @@ describe('risk assessment editor (#813)', () => {
     expect(salidas(d, 'inherent')).toEqual(['9 · Bad']);
   });
 
-  it('a scale the values do not fit is refused and the select goes back', async () => {
+  it('a scale the values do not fit is held until they do, as one change', async () => {
     const d = await abrir('Overbooking', [...RISK_CATALOG, SCALE_3X3]);
     await elige(d, ESCALA, SCALE_3X3.id);
-    expect(error(d)).toBe(T.catalogo.error(E.rechazo.fueraDeEscala(LI, 4, 3, '3 × 3')));
-    expect(lee(d, ESCALA)).toBe('5 × 5');
+    expect(lee(d, ESCALA)).toBe('3 × 3');
+    expect(lee(d, LI)).toBe(`4 · ${E.fuera}`);
+    expect(salidas(d, 'inherent')).toEqual([E.pendiente]);
+    expect(salidas(d, 'residual')).toEqual([E.juntos.inherent]);
     expect(objeto(OVERBOOKING).revision).toBe(1);
+    await elige(d, LI, '3');
+    expect(objeto(OVERBOOKING)).toMatchObject({ scaleRef: SCALE_3X3.id, inherentLikelihood: 3, inherentImpact: 3, residualLikelihood: 2, revision: 2 });
   });
 
   it('a scale renamed or deleted: the risk follows it', async () => {
@@ -223,4 +285,53 @@ describe('risk assessment editor (#813)', () => {
     expect(salidas(d, 'inherent')).toEqual(['4, 3', '12 · High']);
     expect(detalle(d).textContent).toContain('soon');
   });
+
+  it('random malformed assessments: nothing changes before a write, every write is whole, and each one can be repaired', async () => {
+    let semilla = 813;
+    const azar = (n: number): number => { semilla = (semilla * 48271) % 2147483647; return semilla % n; };
+    const campos = ['inherentLikelihood', 'inherentImpact', 'residualLikelihood', 'residualImpact'];
+    const base = await riskHotelRepository();
+    for (let caso = 0; caso < 120; caso += 1) {
+      const escalas = [[], [SCALE], [SCALE, SCALE_3X3]][azar(3)]!;
+      const referencia = [undefined, SCALE_MISSING, ...escalas.map((e) => e.id)][azar(2 + escalas.length)];
+      const riesgo: Record<string, unknown> = { type: 'risk', id: 'risk-random', name: 'Random', revision: 1 };
+      // A missing scale is repairable only when there is a scale to point at.
+      if (referencia !== undefined && escalas.length > 0) riesgo['scaleRef'] = referencia;
+      for (const campo of campos) if (azar(3) > 0) riesgo[campo] = 1 + azar(7);
+      const d = await montar({ ...base, catalog: [...escalas, riesgo as CatalogObject] });
+      await elegir(d, 'Random');
+      const rastro = (): string => `case ${caso}: ${JSON.stringify(riesgo)} with ${escalas.length} scales`;
+      const niveles = (): number => (objeto('risk-random').scaleRef === SCALE_3X3.id ? 3 : 5);
+      const entero = (): void => {
+        const r = objeto('risk-random');
+        for (const [l, i] of [['inherentLikelihood', 'inherentImpact'], ['residualLikelihood', 'residualImpact']] as const) {
+          expect(r[l] === undefined, rastro()).toBe(r[i] === undefined);
+          if (r[l] === undefined) continue;
+          expect(doc.catalog!.some((o) => o.type === 'risk-scale' && o.id === r.scaleRef), rastro()).toBe(true);
+          expect(Math.max(r[l] as number, r[i] as number), rastro()).toBeLessThanOrEqual(niveles());
+        }
+      };
+      const poner = async (nombre: string, valor: string): Promise<void> => {
+        const antes = catalogObjectText(objeto('risk-random'));
+        await seleccionar(lista(d, nombre), valor);
+        expect(error(d), rastro()).toBe('');
+        if (catalogObjectText(objeto('risk-random')) !== antes) entero();
+      };
+      const hay = (nombre: string): HTMLSelectElement | null => d.querySelector<HTMLSelectElement>(`select[aria-label="${nombre}"]`);
+      for (let paso = 0; paso < 5; paso += 1) {
+        const libres = [ESCALA, LI, II, LR, IR].filter((n) => hay(n) !== null && !hay(n)!.disabled);
+        if (libres.length === 0) break;
+        const nombre = libres[azar(libres.length)]!;
+        const opciones = [...hay(nombre)!.options].filter((o) => !o.disabled);
+        await poner(nombre, opciones[azar(opciones.length)]!.value);
+      }
+      // The repair: a scale, each pair cleared, each pair chosen.
+      if (hay(ESCALA) !== null) await poner(ESCALA, SCALE_5X5);
+      for (const par of [[LI, II], [LR, IR]]) for (const nombre of par) if (lista(d, nombre).value !== '') await poner(nombre, '');
+      for (const nombre of [LI, II, LR, IR]) await poner(nombre, '2');
+      entero();
+      expect(campos.map((c) => objeto('risk-random')[c]), rastro()).toEqual([2, 2, 2, 2]);
+      for (const desmonta of desmontar.splice(0)) desmonta();
+    }
+  }, 60_000);
 });

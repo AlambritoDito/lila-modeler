@@ -8015,8 +8015,11 @@ it('the risk form assesses through the app: a refusal is worded, a write is save
     });
   };
   await elegirEnCatalogo('Lost key cards');
-  await nivel(E.ejes.residualLikelihood, '3');
-  await vi.waitFor(() => expect(panelCatalogo()!.querySelector('.catalogo-error')?.textContent).toBe(T.catalogo.error(E.rechazo.fueraDeEscala(E.ejes.inherentLikelihood, 6, 5, '5 × 5'))));
+  const fecha = campoCatalogo(E.fecha);
+  await act(async () => { fecha.focus(); });
+  teclear(fecha, '2026-12-01');
+  await act(async () => { fecha.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); });
+  await vi.waitFor(() => expect(panelCatalogo()!.querySelector('.catalogo-error')?.textContent).toBe(T.catalogo.error(E.rechazo.reparar)));
   await elegirEnCatalogo('No-show without deposit');
   await nivel(E.ejes.inherentLikelihood, '2');
   await nivel(E.ejes.inherentImpact, '3');

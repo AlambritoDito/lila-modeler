@@ -515,7 +515,12 @@ export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documen
         {/* One level: the button disables itself, so the focus goes to the search field instead of nowhere. */}
         <button type="button" className="boton" disabled={!puedeDeshacer} onClick={() => { onDeshacer(); buscador.current?.focus(); }}>{S.catalogo.deshacer}</button>
         {/* A press here must not take the focus from a field first: that would write its draft before the panel closes. */}
-        <button type="button" className="boton" onMouseDown={(e) => e.preventDefault()} onClick={cerrar}>{P.cerrar}</button>
+        <button type="button" className="boton" onMouseDown={(e) => e.preventDefault()} onClick={() => {
+          // #813: a date in the field looks written: it is, before the panel closes. Esc still discards it.
+          const enFoco = document.activeElement;
+          if (enFoco instanceof HTMLInputElement && enFoco.type === 'date') enFoco.blur();
+          cerrar();
+        }}>{P.cerrar}</button>
       </header>
       {typeof error === 'string' && error !== '' && <p className="catalogo-error" role="alert">{error}</p>}
       <div className="catalogo-cuerpo">
