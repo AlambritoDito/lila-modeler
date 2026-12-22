@@ -189,7 +189,9 @@ secciones la siguen. Hay tres estados:
   archivo es la tabla de § 2.6. Una escritura se comprueba para los campos que cambia; las reglas
   que abarcan varios campos (§ 6.3) se comprueban sobre el objeto tal como quedaría después de la
   operación, siempre que la operación cambie uno de los seis campos de evaluación — así que un
-  riesgo con una evaluación incompleta todavía puede renombrarse.
+  riesgo con una evaluación incompleta todavía puede renombrarse. Del mismo modo, un cambio de
+  `likelihoodLevels` o `impactLevels` vuelve a comprobar las `bands` de la escala, también cuando la
+  escritura no las nombra. La validez de los campos se comprueba antes que `scale-in-use` (§ 6.2).
 
 ### 4.2 `position`
 
