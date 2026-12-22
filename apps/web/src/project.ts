@@ -1,4 +1,3 @@
-import { resolveScenarioPath } from '@lila-modeler/engine/schema';
 import { marcarExportador } from '@lila-modeler/engine/bpmn';
 import type { ProcessIR } from '@lila-modeler/engine';
 import { ARCHIVE_BYTES, decodeLilaArchive, encodeLila, processesOf, ProjectFormatError, readProjectDocument } from '@lila-modeler/engine/project';
@@ -320,17 +319,4 @@ export function procesoDelProyecto<T extends Pick<ProcessDocument, 'model' | 'sc
 export function proyectoDeSuelto(doc: ProjectDocument): ProjectDocument {
   const top = procesoDelProyecto(doc);
   return doc.processes === undefined ? top : { ...top, processes: doc.processes.map(procesoDelProyecto) };
-}
-
-/** Editar un padre invalida sus descendientes; los escenarios independientes siguen actuales. */
-export function nextScenarioRevisions(file: string, scenarios: Readonly<Record<string, ScenarioDocument>>, revisions: Readonly<Record<string, number>>): Record<string, number> {
-  const affected = new Set([file]);
-  let grew = true;
-  while (grew) {
-    grew = false;
-    for (const [name, raw] of Object.entries(scenarios)) {
-      if (typeof raw.extends === 'string' && affected.has(resolveScenarioPath(name, raw.extends)) && !affected.has(name)) { affected.add(name); grew = true; }
-    }
-  }
-  return { ...revisions, ...Object.fromEntries([...affected].map((name) => [name, (revisions[name] ?? 0) + 1])) };
 }

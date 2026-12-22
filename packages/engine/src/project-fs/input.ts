@@ -21,6 +21,7 @@ import { messages, type Locale } from '../messages/index.js';
 import {
   decodeLila,
   formatVersionOf,
+  nextScenarioRevisions,
   processesOf,
   processSlug,
   ProjectFormatError,
@@ -335,7 +336,8 @@ export async function writeLilaProject(
 /**
  * Writes `scenario` as the entry `entry` of `input`'s process and saves the `.lila` through
  * `writeLilaProject` (atomic, refused if the file changed since it was opened).
- * The scenario's revision goes up by one, so the app sees the runs of the old version as stale.
+ * The revision of the scenario and of every scenario that extends it goes up by one
+ * (`nextScenarioRevisions`), so their runs of the old values are stale.
  * Every other process, scenario and run is carried through unchanged; the archive is re-encoded
  * canonically (`encodeLila`), so an archive the app or the engine wrote keeps every other entry
  * byte for byte. Catalog objects and the entries it could not read are written back as they are in
@@ -351,11 +353,8 @@ export async function writeLilaScenario(
   const name = lilaScenarioEntryName(entry, locale);
   const processes = processesOf(input.document).map((p): ProcessDocument => {
     if (p.slug !== input.process.slug) return p;
-    return {
-      ...p,
-      scenarios: { ...p.scenarios, [name]: scenario },
-      scenarioRevisions: { ...p.scenarioRevisions, [name]: (p.scenarioRevisions[name] ?? 0) + 1 },
-    };
+    const scenarios = { ...p.scenarios, [name]: scenario };
+    return { ...p, scenarios, scenarioRevisions: nextScenarioRevisions([name], scenarios, p.scenarioRevisions) };
   });
   return writeLilaProject(input, withProcesses(input.document, processes), locale);
 }
