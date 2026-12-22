@@ -94,7 +94,7 @@ export type DocBlock = (
        * and sized by their content in HTML.
        */
       readonly widths?: readonly number[];
-      /** In Word, without `widths`: a column with a very long word takes width from the others (#1083). */
+      /** In Word, without `widths`: a column whose word would make a row as tall as a page is widened (#1083). */
       readonly fit?: boolean;
       /** An `anchor` per row, by row index; `undefined` for a row nothing links to. */
       readonly rowAnchors?: readonly (string | undefined)[];
@@ -1108,28 +1108,28 @@ function imageXml(
 export const WIDE =
   /[\u1100-\u115F\u2E80-\u303E\u3041-\u4DBF\u4E00-\uA4CF\uA960-\uA97F\uAC00-\uD7A3\uF900-\uFAFF\uFE10-\uFE19\uFE30-\uFE6F\uFF00-\uFF60\uFFE0-\uFFE6\u{16FE0}-\u{18CFF}\u{1AFF0}-\u{1B2FF}\u{20000}-\u{3FFFD}\p{Emoji_Presentation}\uFE0F]/u;
 
-/** A word of more Latin letters than this squeezes its column. */
-const LONG_WORD = 100;
-/** What a column without one keeps: half its equal share, and no less than this, in twips. */
-const MIN_COLUMN_TWIPS = 500;
+/** A word that takes more lines than this in an equal column runs its row towards the end of the page. */
+const PAGE_LINES = 45;
+/** The side margin of a cell of a fitted table; `TableGrid` has 108 twips. */
+const FITTED_MARGIN = 28;
 
 /**
- * The column widths in twips of a `fit` table where a column holds a very long word. A column of
- * short texts gives up half its equal share, one of long prose keeps it, and the columns with those
- * words share the rest. `undefined` when there is nothing to change.
+ * The column widths in twips of a `fit` table where a word would make a row about as tall as a page.
+ * The other columns keep the text width they have among equal ones, so their values wrap as before:
+ * what the columns of those words gain comes from the margins. `undefined` when there is no such word.
  */
 function fitted(rows: readonly (readonly string[])[], columns: number, textWidth: number): number[] | undefined {
-  const units = (text: string): number => [...text].reduce((sum, c) => sum + (WIDE.test(c) ? 2 : 1), 0);
-  const holds = (index: number, split: RegExp | string): boolean =>
-    rows.some((row) => (row[index] ?? '').split(split).some((text) => text.length * 2 > LONG_WORD && units(text) > LONG_WORD));
-  const long = Array.from({ length: columns }, (_, index) => holds(index, /\s+/));
+  const equal = Math.floor(textWidth / columns);
+  // A Latin letter of 8 pt is about 80 twips.
+  const most = PAGE_LINES * Math.max(1, Math.floor((equal - 216) / 80));
+  const units = (word: string): number => [...word].reduce((sum, c) => sum + (WIDE.test(c) ? 2 : 1), 0);
+  const long = Array.from({ length: columns }, (_, index) =>
+    rows.some((row) => (row[index] ?? '').split(/\s+/).some((word) => word.length * 2 > most && units(word) > most)));
   const count = long.filter(Boolean).length;
   if (count === 0 || count === columns) return undefined;
-  const equal = Math.floor(textWidth / columns);
-  const least = Math.min(equal, Math.max(MIN_COLUMN_TWIPS, Math.floor(equal / 2)));
-  const kept = long.map((wide, index) => (wide ? 0 : holds(index, '\n') ? equal : least));
-  const share = Math.floor((textWidth - kept.reduce((sum, twips) => sum + twips, 0)) / count);
-  return kept.map((twips) => twips || share);
+  const other = equal - 216 + 2 * FITTED_MARGIN;
+  const share = Math.floor((textWidth - other * (columns - count)) / count);
+  return long.map((wide) => (wide ? share : other));
 }
 
 /**
@@ -1173,7 +1173,7 @@ function tableXml(
   };
   return (
     // Fixed where the widths were fitted: Word's autofit would size the columns again.
-    `<w:tbl><w:tblPr><w:tblStyle w:val="TableGrid"/><w:tblW w:w="5000" w:type="pct"/>${fit ? '<w:tblLayout w:type="fixed"/>' : ''}</w:tblPr>` +
+    `<w:tbl><w:tblPr><w:tblStyle w:val="TableGrid"/><w:tblW w:w="5000" w:type="pct"/>${fit ? `<w:tblLayout w:type="fixed"/><w:tblCellMar><w:left w:w="${FITTED_MARGIN}" w:type="dxa"/><w:right w:w="${FITTED_MARGIN}" w:type="dxa"/></w:tblCellMar>` : ''}</w:tblPr>` +
     `<w:tblGrid>${grid.map((twips) => `<w:gridCol w:w="${twips}"/>`).join('')}</w:tblGrid>` +
     `${headers.length > 0 ? row(headers, true) : ''}${rows.map((cells, at) => row(cells, false, at)).join('')}</w:tbl>` +
     // A table cannot be the last thing before `w:sectPr`, nor sit flush against the next table.

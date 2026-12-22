@@ -214,9 +214,25 @@ type Column<T = CatalogObject> = readonly [header: string, width: number, cell: 
 /** A line break, a flag, or a character with what combines with it: a row is not cut inside one. */
 const CLUSTER = /\r?\n|\p{RI}{2}|[^\n](?:\u200D[^\n]|[\p{M}\u{1F3FB}-\u{1F3FF}\u{E0020}-\u{E007F}]){0,30}/gu;
 
-/** The width of `text` in Latin letters: a wide character counts two. */
-const units = (text: string): number =>
-  (text.match(CLUSTER) ?? []).reduce((sum, cluster) => sum + (WIDE.test(cluster) ? 2 : 1), 0);
+/** Drawn with the emoji font, symbols and dingbats too: wider than two Latin letters. */
+const EMOJI = /[\u2600-\u27BF\u{1F000}-\u{1FAFF}\p{Emoji_Presentation}\uFE0F\u20E3]/u;
+
+/**
+ * The width of a cluster in Latin letters of 8 pt, as measured in LibreOffice with room to spare: an
+ * emoji 10 pt (each of those a joiner holds, for a font that lacks the whole), a flag 20 pt.
+ */
+function size(cluster: string): number {
+  if (!EMOJI.test(cluster)) return WIDE.test(cluster) ? 2 : 1;
+  if (/^\p{RI}{2}/u.test(cluster)) return 5;
+  if (cluster.includes('\u{E007F}')) return 3.5;
+  return 2.5 * cluster.split('\u200D').length;
+}
+
+/** The width of `text` in Latin letters. */
+const units = (text: string): number => (text.match(CLUSTER) ?? []).reduce((sum, cluster) => sum + size(cluster), 0);
+
+/** Whether `text` holds characters wider than Latin ones. */
+const isWide = (text: string): boolean => WIDE.test(text) || EMOJI.test(text);
 
 /** `text` in printed lines of at most `width` units, cut after a space where there is one. */
 function wrap(text: string, width: number): string[] {
@@ -228,22 +244,22 @@ function wrap(text: string, width: number): string[] {
   let cutUsed = 0;
   for (const cluster of text.match(CLUSTER) ?? []) {
     const end = cluster.endsWith('\n');
-    const size = end ? 0 : WIDE.test(cluster) ? 2 : 1;
+    const wide = end ? 0 : size(cluster);
     const space = !end && /^\s/.test(cluster);
-    if (used + size > width && !space && line !== '') {
+    if (used + wide > width && !space && line !== '') {
       lines.push(cut > 0 ? line.slice(0, cut) : line);
       line = cut > 0 ? line.slice(cut) : '';
       used = cut > 0 ? used - cutUsed : 0;
       cut = 0;
       // What was carried over may still leave no room.
-      if (used + size > width && line !== '') {
+      if (used + wide > width && line !== '') {
         lines.push(line);
         line = '';
         used = 0;
       }
     }
     line += cluster;
-    used += size;
+    used += wide;
     // A space past the width closes its line, as a line break does.
     if (end || used > width) {
       lines.push(line);
@@ -264,7 +280,7 @@ function wrap(text: string, width: number): string[] {
  * really takes, the limit where there are wide characters.
  */
 function pieces(cell: Cell, width: number, room: number): Cell[] {
-  const wide = typeof cell === 'string' ? WIDE.test(cell) : cell.some((link) => WIDE.test(link.text));
+  const wide = typeof cell === 'string' ? isWide(cell) : cell.some((link) => isWide(link.text));
   if (wide) width = Math.min(width, room);
   if (typeof cell === 'string') {
     const lines = wrap(cell, width);

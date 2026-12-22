@@ -284,8 +284,8 @@ describe('process document (#454)', () => {
 });
 
 describe('a very long word in a scenario or result table (#1083)', () => {
-  /** The column widths of each table of the Word file, and whether Word is told to keep them. */
-  async function grids(name: string): Promise<{ widths: number[]; fixed: boolean }[]> {
+  /** Per table of the Word file: the column widths and the side margin Word is told, 108 if not. */
+  async function grids(name: string): Promise<{ widths: number[]; margin: number; fixed: boolean }[]> {
     const input = await pedido(true);
     const annotations = await readAnnotations(xml);
     const ir = { ...input.ir, nodes: { ...input.ir.nodes, Task_TomarPedido: { ...input.ir.nodes['Task_TomarPedido']!, name } } };
@@ -293,25 +293,28 @@ describe('a very long word in a scenario or result table (#1083)', () => {
     const word = strFromU8(parts(toDocx(buildProcessDocument({ ir, annotations, title: 'Pedido', date: '2026-09-26', scenario, result })))['word/document.xml']!);
     return [...word.matchAll(/<w:tbl>.*?<\/w:tbl>/g)].map(([table]) => ({
       widths: [...table.matchAll(/<w:gridCol w:w="(\d+)"\/>/g)].map(([, twips]) => Number(twips)),
+      margin: Number(/<w:tblCellMar><w:left w:w="(\d+)"/.exec(table)?.[1] ?? 108),
       fixed: table.includes('<w:tblLayout w:type="fixed"/>'),
     }));
   }
 
-  test.each([['a Latin', 'x'.repeat(1000)], ['a full-width', '漢'.repeat(60)]])('%s word widens its column; the others keep a share', async (_, name) => {
+  test.each([['a Latin', 'x'.repeat(1000)], ['a full-width', '漢'.repeat(500)]])('%s word widens its column; no other loses text width', async (_, name) => {
     const tables = await grids(name);
     const widened = tables.filter((table) => table.fixed);
     expect(widened.length).toBeGreaterThan(1);
-    for (const { widths } of widened) {
-      expect(Math.max(...widths)).toBeGreaterThan(9026 / widths.length * 1.5);
-      expect(Math.min(...widths)).toBeGreaterThanOrEqual(Math.min(500, Math.floor(9026 / widths.length)));
+    for (const { widths, margin } of widened) {
+      const equal = Math.floor(9026 / widths.length);
+      expect(Math.max(...widths)).toBeGreaterThan(equal * 1.3);
+      for (const width of widths) expect(width - 2 * margin).toBeGreaterThanOrEqual(equal - 216);
       expect(widths.reduce((sum, twips) => sum + twips, 0)).toBeLessThanOrEqual(9026);
     }
   });
 
-  test('without one, equal columns as before', async () => {
-    for (const { widths, fixed } of await grids('word '.repeat(300))) {
-      expect(fixed).toBe(false);
-      expect(new Set(widths).size).toBe(1);
-    }
-  });
+  test.each([['101 letters', 'x'.repeat(101)], ['51 full-width', '漢'.repeat(51)], ['long prose', 'word '.repeat(300)]])(
+    'where no row nears a page (%s), equal columns as before', async (_, name) => {
+      for (const { widths, fixed } of await grids(name)) {
+        expect(fixed).toBe(false);
+        expect(new Set(widths).size).toBe(1);
+      }
+    });
 });

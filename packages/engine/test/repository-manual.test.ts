@@ -988,6 +988,16 @@ describe('rows that fit on a page (#1083)', () => {
     resolves(dom);
   });
 
+  // The same column, some 37 letters really: 30 lines of glyphs 2.5, 5 and 3.5 letters wide.
+  test.each([
+    ['emoji', '\u{1F600}', 450], ['symbol', '\u2714', 450], ['flag', '\u{1F1F2}\u{1F1FD}', 230],
+    ['tag flag', '\u{1F3F4}\u{E0067}\u{E0062}\u{E007F}', 330], ['family', '\u{1F468}\u200D\u{1F469}\u200D\u{1F467}', 150],
+  ])('%s: no more on a row than it is wide', async (_, glyph, most) => {
+    const rows = await rowsOf(glyph.repeat(2000));
+    expect(rows.join('')).toBe(glyph.repeat(2000));
+    for (const row of rows) expect(row.length / glyph.length).toBeLessThanOrEqual(most);
+  });
+
   test('a row is not cut inside a combining sequence or a joined emoji', async () => {
     for (const cluster of ['x\u0301\u0302', '\u{1F468}\u200D\u{1F469}\u200D\u{1F467}', '\u{1F1F2}\u{1F1FD}']) {
       const rows = await rowsOf(`z${cluster.repeat(3000)}`);
