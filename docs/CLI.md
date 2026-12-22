@@ -761,7 +761,8 @@ Every one takes `[--json] [--xlsx out.xlsx [--force]] [--persons] [--locale en|e
 prints text. `--json` prints the whole answer. `--xlsx` writes the same workbook as the app's engine,
 atomically: an existing file is not replaced without `--force`, and the `.lila` never is; with
 `--json`, stdout holds only the JSON. A figure with no data says `no data` in the text and is
-absent from the JSON. Scenarios or runs that could not be read are warnings on stderr.
+absent from the JSON. Scenarios or runs that could not be read are warnings on stderr; without
+`--persons` their reasons carry no person id and not the text the parser quotes.
 
 **Persons.** By default the output (text, JSON and workbook) carries no person's name: the holders
 of a role are its positions and how many persons hold them, and a summary row about a person has

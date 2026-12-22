@@ -261,7 +261,7 @@ descubrir sus procesos, escenarios y corridas por los errores de otras tools.
 - **`get_project`** devuelve `{ file, name, formatVersion, processes, problems }`. `problems` lista
   las entradas que el archivo tiene pero no pudo usar (`{ file, message }`: un escenario o una
   corrida ilegible, un archivo fuera de la estructura); toda escritura las conserva byte a byte
-  (#725). `formatVersion` es 3 para
+  (#725). Un `message` no lleva el id de ninguna persona ni el texto del archivo que cita el analizador. `formatVersion` es 3 para
   un repositorio con catálogo ([formato de proyecto](PROJECT_FORMAT.md#versión-3-el-catálogo)), 2 para
   un repositorio de varios procesos y 1 si no. Cada proceso trae `slug` (lo que recibe `process`),
   `name`, `processId` (su `bpmn:process`), `modelRevision`, `elements` (nodos de flujo: tareas,
@@ -871,7 +871,7 @@ proveedor del modelo del agente ([`docs/CATALOG_TYPES.md`](../CATALOG_TYPES.md) 
 
 Una respuesta que pasaría de 9 MB se rechaza (`lila insights … --json` la escribe entera). Los
 escenarios o corridas que el proyecto no pudo leer vienen en un segundo texto,
-`{ "problems": [...] }`.
+`{ "problems": [...] }`; sin `persons` sus mensajes no llevan el id de ninguna persona ni el texto que cita el analizador.
 
 ```json
 { "name": "get_process_card", "arguments": { "project": "hotel.lila", "process": "check-in" } }

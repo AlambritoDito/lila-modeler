@@ -236,7 +236,8 @@ processes, scenarios and runs through the errors of other tools.
 
 - **`get_project`** returns `{ file, name, formatVersion, processes, problems }`. `problems` lists
   the entries the file holds but could not use (`{ file, message }`: an unreadable scenario or run,
-  a file outside the layout); every write keeps them byte for byte (#725). `formatVersion` is 3 for a
+  a file outside the layout); every write keeps them byte for byte (#725). A `message` carries no
+  person id, nor the text of the file that the parser quotes. `formatVersion` is 3 for a
   repository with a catalog ([project format](PROJECT_FORMAT.md#version-3-the-catalog)), 2 for a
   repository of several processes and 1 otherwise. Each process has `slug` (what `process` takes),
   `name`, `processId` (its `bpmn:process`), `modelRevision`, `elements` (flow nodes: tasks, events,
@@ -848,7 +849,8 @@ A person's id written where something else is expected (a risk owned by a person
 provider of the agent's model ([`docs/CATALOG_TYPES.md`](CATALOG_TYPES.md) § 4.3).
 
 An answer that would pass 9 MB is refused (`lila insights … --json` writes it whole). Scenarios or
-runs the project could not read come in a second text item, `{ "problems": [...] }`.
+runs the project could not read come in a second text item, `{ "problems": [...] }`; without
+`persons` their messages carry no person id and not the text the parser quotes.
 
 ```json
 { "name": "get_process_card", "arguments": { "project": "hotel.lila", "process": "check-in" } }

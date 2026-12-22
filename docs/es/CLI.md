@@ -775,7 +775,8 @@ Todos aceptan `[--json] [--xlsx salida.xlsx [--force]] [--persons] [--locale en|
 imprimen texto. `--json` imprime la respuesta entera. `--xlsx` escribe el mismo libro que el motor de
 la app, de forma atómica: un archivo existente no se reemplaza sin `--force`, y el `.lila` nunca; con
 `--json`, la salida estándar solo lleva el JSON. Una cifra sin datos dice `sin datos` en el texto y
-no viene en el JSON. Los escenarios o corridas que no se pudieron leer son avisos por stderr.
+no viene en el JSON. Los escenarios o corridas que no se pudieron leer son avisos por stderr; sin
+`--persons` sus motivos no llevan el id de ninguna persona ni el texto que cita el analizador.
 
 **Personas.** Por defecto la salida (texto, JSON y libro) no lleva el nombre de ninguna persona: los
 titulares de un rol son sus posiciones y cuántas personas las ocupan, y una fila del resumen sobre
