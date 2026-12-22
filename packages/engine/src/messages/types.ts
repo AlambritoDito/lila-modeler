@@ -390,7 +390,7 @@ export interface CliMessages {
   manualCallsHeading: () => string;
   /** A BPMN element type in words, by its local name (`CallActivity`); unknown ones read «Element». */
   manualElementType: (local: string) => string;
-  /** The label of the line of `lila:*Ref` ids of one kind. */
+  /** The label of the line of `lila:*Ref` ids of one kind, in the process document and the manual. */
   manualRefKind: (kind: RefKind) => string;
   manualUnlisted: (count: number) => string;
   /** An element without a name where another one mentions it; `type` is its type in words. */
