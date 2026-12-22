@@ -124,14 +124,14 @@ the app uses:
   measured task as the Results heat map does, with its wait, and marks the cut. The run is drawn
   on the model it ran on. An overlay on a `.bpmn`, or with no stored run, is an error; so is
   `--run` or `--scenario` without `--overlay`.
-- `lila export doc <project.lila> --out file.docx|file.html` writes the process document, as the
+- `lila export doc <project.lila|folder> --out file.docx|file.html` writes the process document, as the
   app's «Export document»: diagram, descriptions in flow order (with each element's text
   annotations as `Note` lines; those on a flow, a lane or nothing under the process description),
   the scenario and the results of a stored run. The HTML embeds the SVG diagram and the run's charts as SVG, the same as the app's
   Results charts, except the cycle time histogram (a stored run keeps no per-case times). The
   Word file has **no diagram and no charts**: Word needs a PNG and the engine has no rasteriser.
   A note on stderr says what was left out.
-- `lila export results <project.lila> --out book.xlsx|directory` writes the results of a stored
+- `lila export results <project.lila|folder> --out book.xlsx|directory` writes the results of a stored
   run: one `.xlsx` (Summary, Elements, Flows, Resources, Parameters), or with `--format csv`
   `elements.csv`, `flows.csv`, `resources.csv` and `process.csv` in the directory, the same files
   `lila run` writes (a stored run keeps no event log, so there is no `log.csv`). It adds the
@@ -139,6 +139,14 @@ the app uses:
   simulating the run's stored inputs again; when that re-run does not reproduce the stored KPIs
   (another engine version or platform), they are left out and a note on stderr says why
   (`docs/RESULTS_FORMAT.md` § 12).
+
+**A project folder** (#745, `docs/PROJECT_FORMAT.md`) is taken by `doc` and `results` in place of
+the `.lila`, named by itself or by its `lila-project.json`, and gives the same files as the `.lila`
+of those contents, unless a file of the folder starts with a byte order mark: a `.lila` reads such a
+file and a folder does not. A folder without that manifest is refused, and so is one whose manifest is broken
+or that lacks a model. A scenario or run that cannot be read is left out, as in a `.lila`. No file of
+the folder's project layout is ever a destination, `--force` or not; a new file in the folder is
+written as anywhere else. `diagram` takes no folder.
 
 `--format` defaults to the extension of `--out` (`.docx`, `.html`, `.xlsx`). `--process` picks
 the process of a repository, as elsewhere. **Runs** are the ones the app saved in the `.lila`:
@@ -522,7 +530,8 @@ same rules. Every subcommand takes the `.lila` as its first positional:
 - `lila catalog delete <project.lila> <id>` deletes an object nothing uses. One in use exits `1`
   with `E-OBJETO-EN-USO` and the list of its uses, unless `--replace-with <id>` (another object of
   the same type takes over every reference) or `--remove-references`. `--base-revision n` is
-  checked when given.
+  checked when given. A `kpi` with measurements also needs `--delete-measurements`, which deletes
+  its measurement file with it.
 - `lila catalog usages <project.lila> [<id>]` is "where used" (`find_usages`): the uses of that
   object, each `slug element relation` or `object field`, or, when no object has that id, the
   references to it that do not resolve. Without `<id>`: the uses of every object, every unresolved
@@ -695,7 +704,7 @@ Read-only views of the risks and controls of a `.lila` ([`docs/CATALOG_TYPES.md`
 § 6.5 and § 11), the same answers as the app and as the MCP tools `get_risk_heatmap`,
 `get_risk_control_matrix` and `get_process_risks`. No command writes the `.lila`. Every one takes
 `--locale en|es`; `--json` prints what its tool returns, with `names` (id → catalog name). A project
-folder is refused, as by `lila export doc`.
+folder is refused.
 
 - `lila risk heatmap <project.lila> [--scale id] [--basis inherent|residual] [--json|--csv]`: the
   grid of one scale (likelihood rows highest first, risk names in the cells, `·` when empty), then
@@ -767,6 +776,33 @@ exits `1`.
 npx lila insights summary examples/pedido.lila
 ```
 Exit code: `0`.
+
+## `kpi` (#965)
+
+What every KPI is worth and whether it meets its target, and its measurements
+([KPI_MEASUREMENTS.md](KPI_MEASUREMENTS.md)). Every subcommand takes `--json` (what the MCP tool
+returns), `--locale en|es` and `--persons`; ids of persons are left out without the last one.
+
+- `lila kpi status <project.lila> [--process slug] [--today YYYY-MM-DD]`: one line per series, or
+  per place of a process, with the value, its date and source, the status and whether it is old.
+  Without a value or a status it says why. `--today` defaults to the local date, which is printed.
+  Processes, measurement files and runs that could not be read are listed.
+- `lila kpi measurements <project.lila> <kpi id>`: every measurement, newest first.
+- `lila kpi measure <project.lila> <kpi id> --date YYYY-MM-DD --value n`, with `--process slug`
+  (and `--element id`) for a value of one process or element (a negative value is `--value=-5`), `--unit`, `--source manual|observed`
+  and `--origin text` (`""` removes it; no person names). There is one value per place and date: a
+  different one exits `1` with `E-MEDICION` and both values, unless `--replace`.
+- `lila kpi unmeasure <project.lila> <kpi id> --date YYYY-MM-DD` (repeatable), with the same
+  `--process` and `--element`; a date with no measurement is refused (`not-found`). For a process
+  that is gone, `--process` takes the id the list shows.
+
+`measure` and `unmeasure` write nothing when refused or with `--dry-run`, and refuse a file changed
+since it was read (`E-CAMBIO-EXTERNO`).
+
+```bash
+lila kpi status hotel.lila --today 2026-12-22
+lila kpi measure hotel.lila kpi-h1ch3ck1nm1n --date 2026-12-31 --value 4.2 --origin "Front desk log"
+```
 
 ## `mcp`
 

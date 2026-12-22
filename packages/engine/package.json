@@ -1,6 +1,6 @@
 {
   "name": "@lila-modeler/engine",
-  "version": "2.0.0-alpha.8",
+  "version": "2.0.0-alpha.9",
   "description": "Discrete-event simulation engine for BPMN processes, inspired by the simulation workflow of Bizagi Modeler and validated against public examples",
   "license": "Apache-2.0",
   "type": "module",
@@ -83,6 +83,10 @@
     "./process-document": {
       "types": "./dist/process-document.d.ts",
       "default": "./dist/process-document.js"
+    },
+    "./repository-manual": {
+      "types": "./dist/repository-manual.d.ts",
+      "default": "./dist/repository-manual.js"
     }
   },
   "files": [

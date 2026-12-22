@@ -1,0 +1,6 @@
+kpi,kpi.name,process,process.name,element,element.name,date,value,unit,source,origin
+kpi-h1ch3ck1nm1n,Check-in time,,,,,2026-10-31,5.2,min,observed,Front desk log
+kpi-h1ch3ck1nm1n,Check-in time,,,,,2026-11-30,4.6,min,observed,Front desk log
+kpi-h1ch3ck1nm1n,Check-in time,process-h1chk1n0a2b3,Check-in,,,,,,,
+kpi-h1ch3ck1nm1n,Check-in time,process-h1chk1n0a2b3,Check-in,Task_Verify,Verify booking,2026-11-30,1.5,min,manual,
+constructor,Guest satisfaction,,,,,,,,,

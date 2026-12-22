@@ -183,8 +183,9 @@ mismo pipeline (`loadResolvedScenario`, `validateScenario`, `writeJsonAtomic`).
   (#672) — renombra un objeto o cambia sus campos. Devuelve lo mismo que `create_catalog_object`.
 - **`assess_risk({ project, id, baseRevision, scaleRef?, inherent?, residual?, assessedOn?, dryRun?, locale? })`**
   (#772) — fija o quita la evaluación de un riesgo. Devuelve lo mismo que `create_catalog_object`.
-- **`delete_catalog_object({ project, id, type?, baseRevision?, replaceWith?, removeReferences?, dryRun?, locale? })`**
-  (#672) — borra un objeto; uno en uso, solo con `replaceWith` o `removeReferences`. Devuelve lo
+- **`delete_catalog_object({ project, id, type?, baseRevision?, replaceWith?, removeReferences?, deleteMeasurements?, dryRun?, locale? })`**
+  (#672) — borra un objeto; uno en uso, solo con `replaceWith` o `removeReferences`, y un `kpi` con
+  mediciones, solo con `deleteMeasurements`, y entonces `deletedMeasurements` dice cuántas. Devuelve lo
   mismo que `create_catalog_object`.
 - **`find_usages({ project, id?, type?, locale? })`** (#672) — dice dónde se usan los objetos, sin
   escribir nada. Devuelve `{ file, type?, id, resolved, uses }` para un id, o `{ file, uses,
@@ -583,6 +584,10 @@ proceso, estructurados, con `get_process_outline`, `get_raci_matrix` y `find_usa
   corrida. Cuando esa nueva corrida no devuelve exactamente los resultados guardados (otra
   versión del motor, o arm64 frente a x64), quedan fuera y `percentiles` es
   `{ included: false, note }`. Ver `docs/es/RESULTS_FORMAT.md` § 12.
+- **Una carpeta de proyecto** (#745): `project` de `export_document` y `export_results` admite
+  también una carpeta de proyecto o su `lila-project.json`, como `lila export doc|results`
+  (`docs/es/CLI.md`). Ningún archivo de la estructura de proyecto de la carpeta es un destino, con
+  `overwrite` o sin él.
 - **No se sobrescribe nada.** Si ya existe un archivo en `saveTo` (o, en CSV, cualquiera de los
   suyos en el directorio), la tool devuelve `isError` y no escribe nada, salvo con
   `overwrite: true`. El proyecto (o `.bpmn`) que se exporta nunca es un destino, con `overwrite` o
@@ -880,6 +885,33 @@ escenarios o corridas que el proyecto no pudo leer vienen en un segundo texto,
 { "name": "get_repository_summary", "arguments": { "project": "hotel.lila", "section": "unusedObjects", "offset": 500 } }
 ```
 
+## KPI
+
+Los KPI de un `.lila` y sus mediciones ([KPI_MEASUREMENTS.md](KPI_MEASUREMENTS.md)). Lo que
+devuelven estas herramientas, `origin` incluido, llega a tu proveedor de modelos. Los ids de
+personas se omiten salvo con `persons`. Todas admiten `locale`.
+
+- **`get_kpi_status({ project, process?, today?, persons?, locale? })`** — solo lectura. Devuelve
+  `{ file, today, readings, unreadable, problems }`. Una lectura tiene `kpi`, `name`, `place`,
+  `value` (`{ value, unit, date, source, origin, run? }`, o `null`, nunca 0), `status`, `reason`
+  (por qué no hay valor o estado) y `old`; `unreadableRun` marca un valor simulado cuyo proceso
+  tiene una ejecución que no se pudo leer. Un lugar lleva el id del proceso y su `slug`. `today` es por omisión la fecha local del servidor.
+- **`list_kpi_measurements({ project, kpi, limit?, persons?, locale? })`** — solo lectura. De la
+  más reciente a la más antigua, 200 salvo que `limit` diga otra cosa, con `total`.
+- **`record_kpi_measurements({ project, kpi, measurements, replace?, dryRun?, persons?, locale? })`**
+  — cada fila es `{ date, value, process?, element?, unit?, source?, origin? }`, con `process` como
+  slug. Todas las filas o ninguna; un valor distinto para un lugar y fecha se rechaza
+  (`E-MEDICION`, `exists`) salvo con `replace`.
+- **`delete_kpi_measurements({ project, kpi, measurements, dryRun?, persons?, locale? })`** — cada
+  fila nombra `{ date, process?, element? }`; una que no existe se rechaza (`not-found`).
+
+```json
+{ "name": "get_kpi_status", "arguments": { "project": "hotel.lila", "today": "2026-12-22" } }
+{ "name": "list_kpi_measurements", "arguments": { "project": "hotel.lila", "kpi": "kpi-h1ch3ck1nm1n" } }
+{ "name": "delete_kpi_measurements", "arguments": { "project": "hotel.lila", "kpi": "kpi-h1ch3ck1nm1n", "measurements": [{ "date": "2026-12-31" }], "dryRun": true } }
+{ "name": "record_kpi_measurements", "arguments": { "project": "hotel.lila", "kpi": "kpi-h1ch3ck1nm1n", "measurements": [{ "date": "2026-12-31", "value": 4.2 }], "dryRun": true } }
+```
+
 ## Herramientas de modelado para agentes
 
 `annotate_element`, `define_attribute`, `get_raci_matrix`, `import_scenario_sheet`,
@@ -1124,7 +1156,11 @@ completo en un archivo, como `saveTo` (las tools responden con un resumen salvo 
 | `get_process_card` | `lila insights process` | `--xlsx` (el libro) es solo de la CLI. |
 | `get_object_card` | `lila insights object` | `persons` es `--persons`; `--xlsx` es solo de la CLI. |
 | `get_repository_summary` | `lila insights summary` | `persons` es `--persons`; `section` y `offset` paginan, cosa que la CLI no necesita; `--xlsx` es solo de la CLI. |
-| `delete_catalog_object` | `lila catalog delete` | `replaceWith` es `--replace-with`, `removeReferences` es `--remove-references`. |
+| `delete_catalog_object` | `lila catalog delete` | `replaceWith` es `--replace-with`, `removeReferences` es `--remove-references`. `deleteMeasurements` es `--delete-measurements`. |
+| `get_kpi_status` | `lila kpi status` | |
+| `list_kpi_measurements` | `lila kpi measurements` | La CLI las lista todas; `limit` es solo de MCP. |
+| `record_kpi_measurements` | `lila kpi measure` | Una fila por llamada; `process`, `replace`, `dryRun` son `--process`, `--replace`, `--dry-run`. |
+| `delete_kpi_measurements` | `lila kpi unmeasure` | `--date` repetido, un lugar por llamada. |
 | `find_usages` | `lila catalog usages` | |
 | `adopt_reference` | `lila catalog adopt` | `ref` es un argumento posicional. |
 | `export_catalog_sheet` | `lila catalog export` | `saveTo` es `--out`, `overwrite` es `--force`; la CLI toma el formato de la extensión. |
@@ -1462,6 +1498,9 @@ produciría `resolveExtends`: `{ "scenario": { "version": 1, "name": "...", "mod
 servidor, igual que una ruta.
 
 ## Qué significa `isError`
+
+Una respuesta de más de unos 9 MB no se envía: es un error que nombra el argumento que pide menos, si todavía
+queda uno (si no, la CLI), y, en una herramienta que escribe, si escribió (con más de 10 MB el cliente cerraría la conexión).
 
 `isError: true` marca que **falló la tool**: faltan argumentos o sobran (`path` y `xml` a la vez),
 el archivo no existe o no se puede leer, el XML es impenetrable. Un modelo que la validación

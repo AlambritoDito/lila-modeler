@@ -7,9 +7,7 @@
  * `objectCard` over the document `leer` gives and the export is `objectCardWorkbook` of the card
  * shown. It reads no app state, so another interface can mount it.
  *
- * Opened from inside another modal dialog (the catalog panel, the process card), it closes that one
- * while it is up and shows it again on the way back, so there is never a second modal on top and
- * the host keeps everything it held. While `tapada` (a dialog it asked for is over it) it stays
+ * Opened from inside another modal dialog it takes its place (`useAnfitrion`). While `tapada` (a dialog it asked for is over it) it stays
  * mounted and closed, and reads the repository again when it comes back.
  */
 import {
@@ -18,7 +16,7 @@ import {
 } from '@lila-modeler/engine/project';
 import { useEffect, useId, useRef, useState } from 'react';
 import { useLocale, useStrings } from './i18n';
-import { BotonMas, devolverFoco, type DestinoFicha, useFocoDentro } from './ProcessCard';
+import { BotonMas, devolverFoco, useAnfitrion, useFocoDentro, type DestinoFicha } from './ProcessCard';
 import { ceder, FILAS_POR_TANDA, unaLinea } from './RiskRegister';
 
 /** A catalog object by its type and id. */
@@ -72,7 +70,7 @@ export function ObjectCard({ leer, revision, pedido, mostrarIds, tapada, onExpor
   const encabezado = useRef<HTMLHeadingElement>(null);
   // Both captured on the first render, before anything here moves the focus or opens a dialog.
   const previo = useRef(document.activeElement as HTMLElement | null);
-  const [anfitrion] = useState(() => document.querySelector<HTMLDialogElement>('dialog[open]'));
+  const restaurar = useAnfitrion();
   const base = useId();
   const [pila, setPila] = useState<readonly Paso[]>([{ objeto: pedido }]);
   const actual = pila[pila.length - 1]!;
@@ -94,7 +92,6 @@ export function ObjectCard({ leer, revision, pedido, mostrarIds, tapada, onExpor
   }
 
   useEffect(() => {
-    if (anfitrion?.open === true) anfitrion.close();
     if (!dialogo.current?.open) dialogo.current?.showModal();
     titulo.current?.focus();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -185,7 +182,7 @@ export function ObjectCard({ leer, revision, pedido, mostrarIds, tapada, onExpor
   /** Closes and shows again the dialog the card was opened over, with the focus where it was. */
   function cerrar(): void {
     dialogo.current?.close();
-    if (anfitrion?.isConnected === true && !anfitrion.open) anfitrion.showModal();
+    restaurar();
     devolverFoco(previo.current);
     onCerrar();
   }
