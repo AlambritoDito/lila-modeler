@@ -304,6 +304,32 @@ export interface CliMessages {
   docNotInCatalog: (id: string) => string;
   docContents: () => string;
   docPersonOmitted: () => string;
+
+  /* --- #987, the risk and control report (`risk-report.ts`) --- */
+  riskReportTitle: () => string;
+  riskReportNeedsCatalog: () => string;
+  riskReportRepository: () => string;
+  /** On the cover when persons are left out. */
+  riskReportFreeText: () => string;
+  riskReportSection: (section: 'summary' | 'register' | 'matrix' | 'controls' | 'gaps' | 'unassessed' | 'holders') => string;
+  riskReportGap: (gap: 'risks' | 'elements' | 'controls' | 'references') => string;
+  riskReportColumn: (column: 'measure' | 'value' | 'counted' | 'number' | 'name' | 'id' | 'method' | 'risks' | 'missing' | 'writtenIn' | 'element' | 'reason' | 'role' | 'persons') => string;
+  riskReportMeasure: (measure: 'risks' | 'controls' | 'uncontrolled' | 'elements' | 'unassessed') => string;
+  riskReportCounted: (measure: 'risks' | 'controls' | 'uncontrolled' | 'elements' | 'unassessed') => string;
+  riskReportOf: (count: number, examined: number) => string;
+  riskReportIncomplete: (processes: string) => string;
+  riskReportNone: () => string;
+  riskReportNotSet: () => string;
+  /** A `method` token of RM-03 § 4.6; an unknown one reads as written. */
+  riskReportMethod: (token: string) => string;
+  riskReportReason: (reason: 'outside' | 'incomplete' | 'no-scale' | 'no-grid') => string;
+  riskReportMatrixKey: () => string;
+  riskReportMatrixTooLarge: (risks: number, controls: number) => string;
+  riskReportCatalog: (name: string) => string;
+  /** With persons on: a person written where a role, risk or control belongs. */
+  riskReportIsPerson: (name: string) => string;
+  /** A note for the caller of a report that was written. */
+  riskReportUnreadable: (name: string, slug: string, message: string) => string;
   /** #733, the report per role. */
   docUnit: () => string;
   docElement: () => string;
@@ -389,6 +415,7 @@ export interface CliMessages {
   lilaUnknownProcess: (file: string, slug: string, slugs: string) => string;
   processOnlyForLila: () => string;
   lilaUnreadable: (file: string, detail: string) => string;
+  lilaChecksum: (entry: string) => string;
   /** `available` arrives already joined, or empty when the process has no scenarios. */
   lilaScenarioNotFound: (name: string, slug: string, file: string, available: string) => string;
   /** Same as `lilaScenarioNotFound`, where no file of that name was looked for. */

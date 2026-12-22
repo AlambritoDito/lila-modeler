@@ -437,7 +437,7 @@ export const es: Strings = {
       titulo: 'Paleta de comandos',
       pista: 'Busca elementos, escenarios, modos y acciones',
       sinResultados: (consulta: string): string => `Nada coincide con «${consulta}».`,
-      grupos: { elementos: 'Elementos', escenarios: 'Escenarios', modos: 'Modos', acciones: 'Acciones' },
+      grupos: { elementos: 'Elementos', escenarios: 'Escenarios', modos: 'Modos', acciones: 'Acciones', objetos: 'Catálogo' },
     },
     grupos: {
       eventosInicio: 'Eventos de inicio',
@@ -1717,6 +1717,7 @@ export const es: Strings = {
 
     errorZip: 'Este archivo no es un .lila legible (no se pudo descomprimir).',
     errorArchivoDanado: 'El archivo .lila está dañado: sus índices no coinciden con su contenido. No se modificó.',
+    errorSumaArchivo: (entry: string) => `El archivo .lila está dañado: ${entry} no coincide con su suma de verificación. No se modificó. Abre una copia de seguridad o de recuperación, o pide el archivo de nuevo.`,
     errorSinManifiesto: 'Al archivo le falta "lila-project.json": no es un proyecto .lila.',
     errorManifiesto: 'El "lila-project.json" del archivo es inválido o de una versión no soportada.',
     errorSinModelo: 'Al archivo le falta "model.bpmn": no es un proyecto .lila.',
@@ -1779,8 +1780,8 @@ export const es: Strings = {
       'Vuelve a intentarlo en un momento.',
     /** `E-CAMBIO-EXTERNO` del disco (#539): `nombre` cambió fuera de Lila desde la última lectura. */
     errorCambioExterno: (nombre: string): string =>
-      `E-CAMBIO-EXTERNO: ${nombre} cambió fuera de Lila desde que Lila lo leyó o guardó por última vez, así que no se guardó nada. ` +
-      'Recarga para traer la otra versión, o usa «Guardar como» para conservar la tuya en otro archivo.',
+      `E-CAMBIO-EXTERNO: ${nombre} cambió o se quitó fuera de Lila desde que Lila lo leyó o guardó por última vez, así que no se guardó nada. ` +
+      'Usa «Guardar como» para conservar la tuya en otro archivo. Si la otra versión sigue ahí, vuelve a abrirlo para traerla.',
     /** `E-CARPETA-OCUPADA` del disco (#517): `ruta` tiene archivos de otro proyecto. */
     errorCarpetaOcupada: (ruta: string): string =>
       `E-CARPETA-OCUPADA: ${ruta} tiene archivos de otro proyecto o proceso, y guardar los ` +
@@ -2547,6 +2548,41 @@ export const es: Strings = {
     ilegible: (motivo: string): string => `No se pudo leer este proceso, así que sus listas no se muestran: ${motivo}`,
     error: (detalle: string): string => `No se pudo armar la ficha del proceso: ${detalle}`,
     errorExportar: (detalle: string): string => `No se pudo exportar la ficha del proceso: ${detalle}`,
+    incompleto: (celdas: number): string => `Exportado, pero ${celdas} celda(s) no se pudieron escribir completas.`,
+  },
+  /** The object card (#929): a read view of one catalog object. */
+  fichaObjeto: {
+    abrir: 'Abrir ficha',
+    comando: (nombre: string): string => `Ficha del objeto: ${nombre}`,
+    titulo: 'Ficha del objeto',
+    archivo: 'Ficha del objeto',
+    volver: 'Atrás',
+    editar: 'Editar en el catálogo',
+    incluirPersonas: 'Incluir nombres de personas',
+    pendiente: 'Leyendo el repositorio…',
+    sinDescripcion: 'Sin descripción',
+    secciones: {
+      references: 'Referencias',
+      assessment: 'Evaluación',
+      holders: 'Quién lo desempeña',
+      poolLinks: 'Pools de recursos',
+      processUses: 'Usado en procesos',
+      objectUses: 'Usado por otros objetos',
+      unreadable: 'Puede usarse allí',
+    },
+    sinUso: 'Este objeto no se usa.',
+    sinUsoLegible: 'No se encontraron usos en los procesos que se pudieron leer.',
+    noLegible: 'no se pudo leer el proceso',
+    sinResolver: 'no encontrado',
+    ubicado: 'Ubicado',
+    estado: 'Estado',
+    probabilidad: 'Probabilidad',
+    impacto: 'Impacto',
+    puntaje: 'Puntaje',
+    abrirFicha: (nombre: string): string => `Abrir la ficha de ${nombre}`,
+    noEsta: 'Este objeto ya no está en el catálogo.',
+    error: (detalle: string): string => `No se pudo construir la ficha del objeto: ${detalle}`,
+    errorExportar: (detalle: string): string => `No se pudo exportar la ficha del objeto: ${detalle}`,
     incompleto: (celdas: number): string => `Exportado, pero ${celdas} celda(s) no se pudieron escribir completas.`,
   },
   /** El mapa de calor de riesgos (#785): un diálogo del menú Archivo y ⌘K. */

@@ -80,6 +80,12 @@ export type DocBlock = (
       readonly kind: 'table';
       readonly headers: readonly string[];
       readonly rows: readonly (readonly string[])[];
+      /**
+       * Relative column widths, one per header (#987). With them the columns keep their share of the
+       * page and a long unbroken text wraps inside its cell; without them they are equal in Word
+       * and sized by their content in HTML.
+       */
+      readonly widths?: readonly number[];
       /** An `anchor` per row, by row index; `undefined` for a row nothing links to. */
       readonly rowAnchors?: readonly (string | undefined)[];
       /** `links[row][column]`: the `anchor` that cell links to. One that no block has is plain text. */
@@ -900,7 +906,10 @@ function tableXml(
 ): string {
   const { headers, rows } = block;
   const columns = Math.max(1, headers.length, ...rows.map((row) => row.length));
-  const width = Math.floor(textWidth / columns);
+  const total = block.widths?.reduce((sum, weight) => sum + weight, 0);
+  const grid = Array.from({ length: columns }, (_, index) =>
+    Math.floor(total === undefined ? textWidth / columns : (textWidth * block.widths![index]!) / total));
+  let width = grid[0]!;
   const cell = (text: string, bold: boolean, link?: number, mark?: number): string => {
     let content = text === '' ? '' : run(text, bold);
     if (link !== undefined && content !== '') {
@@ -911,13 +920,15 @@ function tableXml(
   };
   const row = (cells: readonly string[], header: boolean, at = -1): string => {
     const properties = `${report ? '<w:cantSplit/>' : ''}${header ? '<w:tblHeader/>' : ''}`;
-    const written = Array.from({ length: columns }, (_, index) =>
-      cell(cells[index] ?? '', header, target(block.links?.[at]?.[index]), index === 0 ? marks?.[at] : undefined));
+    const written = Array.from({ length: columns }, (_, index) => {
+      width = grid[index]!;
+      return cell(cells[index] ?? '', header, target(block.links?.[at]?.[index]), index === 0 ? marks?.[at] : undefined);
+    });
     return `<w:tr>${properties === '' ? '' : `<w:trPr>${properties}</w:trPr>`}${written.join('')}</w:tr>`;
   };
   return (
     '<w:tbl><w:tblPr><w:tblStyle w:val="TableGrid"/><w:tblW w:w="5000" w:type="pct"/></w:tblPr>' +
-    `<w:tblGrid>${`<w:gridCol w:w="${width}"/>`.repeat(columns)}</w:tblGrid>` +
+    `<w:tblGrid>${grid.map((twips) => `<w:gridCol w:w="${twips}"/>`).join('')}</w:tblGrid>` +
     `${headers.length > 0 ? row(headers, true) : ''}${rows.map((cells, at) => row(cells, false, at)).join('')}</w:tbl>` +
     // A table cannot be the last thing before `w:sectPr`, nor sit flush against the next table.
     (sectPr === '' ? '<w:p/>' : paragraph('', undefined, sectPr))
@@ -1179,8 +1190,12 @@ export function toHtml(doc: ProcessDocument): string {
           });
           return `<tr${id(marks.rows.get(index)?.[at])}>${written.join('')}</tr>`;
         };
+        const total = block.widths?.reduce((sum, weight) => sum + weight, 0);
+        const columns = total === undefined
+          ? ''
+          : `<colgroup>${block.widths!.map((weight) => `<col style="width:${((weight * 100) / total).toFixed(2)}%">`).join('')}</colgroup>`;
         return (
-          `<div class="scroll"><table><thead><tr>${header}</tr></thead>` +
+          `<div class="scroll"><table${total === undefined ? '' : ' style="table-layout:fixed"'}>${columns}<thead><tr>${header}</tr></thead>` +
           `<tbody>${block.rows.map(row).join('')}</tbody></table></div>`
         );
       }
@@ -1201,11 +1216,13 @@ export function toHtml(doc: ProcessDocument): string {
   });
   if (wide) parts.push('</div>');
   const body = parts.join('\n');
+  // Where the columns are fixed, long unbroken text wraps, in the paragraphs around them too.
+  const wraps = doc.blocks.some((block) => block.kind === 'table' && block.widths !== undefined);
   return (
     `<!doctype html>\n<html lang="${doc.locale}"><head><meta charset="utf-8">` +
     '<meta name="viewport" content="width=device-width, initial-scale=1">' +
     `<meta name="generator" content="Lila Modeler ${ENGINE_VERSION}">` +
     `<title>${escapeHtml(doc.title)}</title><style>${HTML_STYLE}${report ? REPORT_STYLE : ''}</style></head>\n` +
-    `<body>\n${report ? `<main>\n${body}\n</main>` : body}\n</body></html>\n`
+    `<body>\n${report ? `<main${wraps ? ' style="overflow-wrap:anywhere"' : ''}>\n${body}\n</main>` : body}\n</body></html>\n`
   );
 }

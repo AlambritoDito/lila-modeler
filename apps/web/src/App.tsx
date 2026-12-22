@@ -18,7 +18,7 @@ import { CompareView } from './CompareView';
 import { runMetaFrom } from './compareWarnings';
 import { catalogToken, changeToken, mapsToken, measurementsToken, defaultElement, defaultScenarios, documentToken, encodeProject, escenariosDelProyecto, MODELO_PROYECTO, newModelXml, procesoDelProyecto, projectStore, proyectoDeSuelto, readLila, readProject, repositoryToken, tokenPart, tomarAvisoRecuperacion } from './project';
 import { conIds } from './procesoIds';
-import { adoptReference, applyCatalogBatch, applyCatalogEdits, CatalogError, catalogKey, createCatalogObject, createMap, deleteMap, detachProcess, formatVersionOf, mapIndex, resolveMapTarget, serializeMap, updateCatalogObject, updateMap, withMaps, withoutPoolLinksTo, isCurrentRun, lastSavedRun, newProcessId, nextScenarioRevisions, processesOf, processIds, processSlug, storedRun, withProcesses, type CatalogBatchResult, type CatalogEdit, type CatalogEditsResult, type CatalogObject, type CatalogOperationResult, type KnownCatalogType, type MapDocument, type MapNode, type ProcessDocument, type ProcessUse } from '@lila-modeler/engine/project';
+import { adoptReference, applyCatalogBatch, applyCatalogEdits, CatalogError, catalogKey, createCatalogObject, createMap, deleteMap, detachProcess, formatVersionOf, mapIndex, resolveMapTarget, serializeMap, updateCatalogObject, updateMap, withMaps, withoutPoolLinksTo, isCurrentRun, lastSavedRun, newProcessId, nextScenarioRevisions, processesOf, processIds, processSlug, storedRun, withProcesses, type CatalogBatchResult, type CatalogEdit, type CatalogEditsResult, type CatalogObject, type CatalogOperationResult, type KnownCatalogType, type MapDocument, type MapNode, type ProcessDocument, type ProcessUse, OBJECT_CARD_TYPES } from '@lila-modeler/engine/project';
 import { confirmUpgrade, type UpgradeQuestion } from './catalogUpgrade';
 import { editedSince, nextCatalogUndo, undoCatalogChange, type CatalogUndoEntry } from './catalogUndo';
 import { attemptDelete, rewrittenProcesses, type DeleteChoice, type ReferenceChanges } from './catalogDelete';
@@ -26,6 +26,7 @@ import type { CatalogoPanel } from './SelectorCatalogo';
 import { CatalogPanel } from './CatalogPanel';
 import { evaluarRiesgo } from './EvaluacionRiesgo';
 import { RaciView } from './RaciView';
+import { ObjectCard, type ObjetoFicha } from './ObjectCard';
 import { ProcessCard, type DestinoFicha } from './ProcessCard';
 import { RiskRegister } from './RiskRegister';
 import { RiskHeatmap } from './RiskHeatmap';
@@ -673,6 +674,9 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
   const [raciAbierto, setRaciAbierto] = useState(false);
   const [registroAbierto, setRegistroAbierto] = useState(false);
   const [fichaAbierta, setFichaAbierta] = useState(false);
+  /** #929: the object card, and whether the catalog panel it asked for is over it. */
+  const [fichaObjeto, setFichaObjeto] = useState<ObjetoFicha | null>(null);
+  const [fichaTapada, setFichaTapada] = useState(false);
   /** #785: the risk heatmap. */
   const [mapaAbierto, setMapaAbierto] = useState(false);
   const [matrizAbierta, setMatrizAbierta] = useState(false);
@@ -1285,6 +1289,33 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
     if (suelto || ioBusy || karaoke || modelador === null || document.querySelector('dialog[open], .bienvenida') !== null) return;
     setFichaAbierta(true);
   }
+  /** #929: the object card from ⌘K, under the same conditions as the catalog panel. */
+  function abrirFichaObjeto({ type, id }: ObjetoFicha): void {
+    if (suelto || ioBusy || karaoke || modelador === null || document.querySelector('dialog[open], .bienvenida') !== null) return;
+    setFichaTapada(false);
+    setFichaObjeto({ type, id });
+  }
+  /** #929: «Open card» in the catalog panel. A panel that was over a card gives way to it. */
+  function fichaDesdeCatalogo({ type, id }: ObjetoFicha): void {
+    if (fichaTapada) { setCatalogoAbierto(false); setFichaTapada(false); }
+    setObjetoPedido(null);
+    setFichaObjeto({ type, id });
+  }
+  /** #929: the card asks for the panel on an object: the one under it, or a new one over it. */
+  function catalogoDesdeFicha(objeto: ObjetoFicha): 'esperar' | 'cerrar' | 'no' {
+    if (catalogoAbierto) { setObjetoPedido(catalogKey(objeto)); return 'cerrar'; }
+    if (!abrirCatalogo()) return 'no';
+    setObjetoPedido(catalogKey(objeto));
+    setFichaTapada(true);
+    return 'esperar';
+  }
+  /** #929: a row of the object card leads to the canvas: every dialog under it goes too. */
+  function irDesdeFichaObjeto(destino: DestinoFicha): void {
+    setFichaObjeto(null);
+    setFichaAbierta(false);
+    setCatalogoAbierto(false);
+    void irDesdeFicha(destino);
+  }
   /** #785: the risk heatmap, under the same conditions as the catalog panel. */
   function abrirMapaRiesgos(): void {
     if (suelto || ioBusy || karaoke || modelador === null || document.querySelector('dialog[open], .bienvenida') !== null) return;
@@ -1567,6 +1598,8 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
     const indice = procesos.findIndex((p) => p.slug === slug);
     if (indice >= 0) void cambiarProceso(indice);
   }
+  /** A new value when something the cards read changed, so none of them shows or exports what it was. */
+  const revisionDelRepositorio = useMemo(() => ({}), [extras, procesos, escenarios, projectName]);
   /** #735: what «Called process» offers; nothing in a loose diagram or a one-process project. */
   const llamables = useMemo(() => (suelto ? undefined : procesosLlamables(procesos, activo)), [suelto, procesos, activo]);
   /** #94: the repository as a save would write it (the canvas process read live), and the canvas process's slug. */
@@ -1575,14 +1608,17 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
     return { documento: doc, enLienzo: processesOf(doc)[enLienzo]!.slug };
   }
   /** #94: an export of the RACI view (#824: or of a table, `tabla` its name): a download on the web, the save dialog on the desktop. */
-  async function exportarRaci(tipo: 'csv' | 'xlsx', datos: string | Uint8Array, tabla = 'RACI'): Promise<void> {
+  async function exportarRaci(tipo: 'csv' | 'xlsx', datos: string | Uint8Array, tabla = 'RACI'): Promise<string | null> {
     const nombre = nombreArchivo(`${projectName} ${tabla}`);
     const lila = DESKTOP ? window.lila : undefined;
     try {
       if (lila !== undefined) await lila.exportar(typeof datos === 'string' ? { nombre, tipo: 'csv', datos } : { nombre, tipo: 'xlsx', datos });
       else descargar(new Blob([typeof datos === 'string' ? datos : datos.slice()], { type: tipo === 'csv' ? 'text/csv' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `${nombre}.${tipo}`);
+      return null;
     } catch (e) {
-      setIoError(e instanceof Error ? e.message : String(e));
+      const motivo = e instanceof Error ? e.message : String(e);
+      setIoError(motivo);
+      return motivo;
     }
   }
   /** #737: a role report from the RACI view, named after the role, saved as the process document is. */
@@ -1681,8 +1717,6 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
   async function irDesdeFicha(destino: DestinoFicha): Promise<void> {
     if (destino.tipo === 'elemento') return irAUsoDeRiesgo(destino, destino.delProceso);
     if (destino.tipo === 'proceso') return abrirProcesoDelArbol(destino.slug);
-    // The panel opens on the object, as from the risk register.
-    if (destino.tipo === 'objeto') { if (abrirCatalogo()) setObjetoPedido(catalogKey(destino.objeto)); return; }
     const indice = procesos.findIndex((p) => p.slug === destino.slug);
     volverAlProceso();
     if (procesos.length > 1 && indice >= 0 && indice !== activo) {
@@ -2987,6 +3021,10 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
       modelador !== null && bpmnEnLienzo && { grupo: 'acciones', nombre: S.c5.validarRutas, elegir: () => { elegirModo('modelar'); setRutasActivas(true); } },
       accion('ajustes'),
       !suelto && modelador !== null && { grupo: 'acciones', nombre: S.fichaProceso.abrir, elegir: abrirFicha },
+      // #929: one card per catalog object that has one; listed only when searched for.
+      ...(suelto || modelador === null ? [] : (extras.catalog ?? []).filter((o) => OBJECT_CARD_TYPES.has(o.type)).map((o): Comando => ({
+        grupo: 'objetos', nombre: S.fichaObjeto.comando(o.name), id: o.id, tipo: S.catalogo.panel.tipo[o.type as keyof typeof S.catalogo.panel.tipo], elegir: () => abrirFichaObjeto(o),
+      }))),
       // The exports have no key of their own (#451): the File menu's entries, reachable from here too.
       // #797: with a map shown they export the map.
       modelador !== null && { grupo: 'acciones', nombre: (DESKTOP ? S.app.menuEscritorio : S.app).exportarSvg, elegir: () => ejecutar('exportarSvg') },
@@ -3911,9 +3949,10 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
         evaluar={(riesgo, peticion) => cambiarCatalogo((doc) => evaluarRiesgo(doc, riesgo, peticion, S, locale), true)}
         puedeDeshacer={deshacerCatalogo !== null}
         onDeshacer={() => void deshacerCambioCatalogo()}
-        onIr={(uso, proceso) => void irAUso(uso, proceso)}
+        onIr={(uso, proceso) => { setFichaObjeto(null); setFichaAbierta(false); void irAUso(uso, proceso); }}
+        onFicha={fichaDesdeCatalogo}
         error={errorCatalogo}
-        onCerrar={() => setCatalogoAbierto(false)}
+        onCerrar={() => { setCatalogoAbierto(false); setFichaTapada(false); }}
       />}
       {raciAbierto && <RaciView
         leer={leerParaRaci}
@@ -3925,10 +3964,23 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
       />}
       {fichaAbierta && <ProcessCard
         leer={leerParaRaci}
+        revision={revisionDelRepositorio}
         mostrarIds={avanzado}
-        onExportar={(datos, proceso) => void exportarRaci('xlsx', datos, `${S.fichaProceso.archivo} ${proceso}`)}
+        onExportar={(datos, proceso) => exportarRaci('xlsx', datos, `${S.fichaProceso.archivo} ${proceso}`)}
         onIr={(destino) => void irDesdeFicha(destino)}
+        onFicha={setFichaObjeto}
         onCerrar={() => setFichaAbierta(false)}
+      />}
+      {fichaObjeto !== null && <ObjectCard
+        leer={leerParaRaci}
+        revision={revisionDelRepositorio}
+        pedido={fichaObjeto}
+        mostrarIds={avanzado}
+        tapada={fichaTapada}
+        onExportar={(datos, nombre) => exportarRaci('xlsx', datos, `${S.fichaObjeto.archivo} ${nombre}`)}
+        onIr={irDesdeFichaObjeto}
+        onCatalogo={catalogoDesdeFicha}
+        onCerrar={() => { setFichaObjeto(null); setFichaTapada(false); }}
       />}
       {registroAbierto && <RiskRegister
         leer={leerParaRaci}

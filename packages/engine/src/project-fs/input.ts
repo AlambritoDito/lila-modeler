@@ -127,7 +127,11 @@ async function readLila(
   try {
     return { path, document: decodeLila(bytes), snapshot };
   } catch (error) {
-    if (error instanceof ProjectFormatError) throw new Error(messages(locale).cli.lilaUnreadable(path, `${error.code}: ${error.message}`));
+    if (error instanceof ProjectFormatError) {
+      const C = messages(locale).cli;
+      const why = error.damagedEntry === undefined ? error.message : C.lilaChecksum(JSON.stringify(error.damagedEntry));
+      throw new Error(C.lilaUnreadable(path, `${error.code}: ${why}`));
+    }
     throw error;
   }
 }
