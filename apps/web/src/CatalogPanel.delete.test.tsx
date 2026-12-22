@@ -36,7 +36,7 @@ const P = T.catalogo.panel;
 const RECEPTIONIST: CatalogObject = { type: 'role', id: 'role-rec', name: 'Receptionist', revision: 1 };
 const AGENT: CatalogObject = { type: 'role', id: 'role-agent', name: 'Front desk agent', revision: 1 };
 const TEMP: CatalogObject = { type: 'role', id: 'role-temp', name: 'Temp', revision: 1 };
-const RISK: CatalogObject = { type: 'kpi', id: 'risk-x', name: 'Overbooking', revision: 1 };
+const RISK: CatalogObject = { type: 'goal', id: 'risk-x', name: 'Overbooking', revision: 1 };
 
 const xml = (task: string, extensions: string): string => `<?xml version="1.0" encoding="UTF-8"?>
 <bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:lila="https://lila-modeler.org/schema/bpmn/1" id="D_${task}" targetNamespace="urn:test">
@@ -121,10 +121,10 @@ function montar(inicial: ProjectDocument, opciones: { preguntar?: (q: { appVersi
         let usos: Awaited<ReturnType<typeof attemptDelete>> | undefined;
         const borrado = await cambiar(async (d) => {
           usos = await attemptDelete(d, objeto, como);
-          if (usos.state === 'in-use') return { document: d, object: objeto, changed: false, change: { created: [], updated: [], deleted: [], processes: [], wouldUpgrade: false } };
+          if (usos.state !== 'deleted') return { document: d, object: objeto, changed: false, change: { created: [], updated: [], deleted: [], processes: [], wouldUpgrade: false } };
           return usos.result;
         });
-        return usos === undefined ? null : usos.state === 'in-use' ? usos.uses : borrado === null ? null : 'deleted';
+        return usos === undefined ? null : usos.state !== 'deleted' ? usos : borrado === null ? null : 'deleted';
       }}
       puedeDeshacer={entrada !== null}
       onDeshacer={() => { if (entrada !== null) { setDoc(undoCatalogChange(doc, entrada)); setEntrada(null); } }}
