@@ -50,6 +50,8 @@ export class ProjectFormatError extends Error {
     message: string,
     /** The file the refusal is about, when a front end must name it (RM-05 § 9.1). */
     public readonly file?: string,
+    /** The archive entry whose content does not match its CRC-32 (`LILA-ARCHIVE-DAMAGED`, #951). */
+    public readonly damagedEntry?: string,
   ) {
     super(message);
     this.name = 'ProjectFormatError';

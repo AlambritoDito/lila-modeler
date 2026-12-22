@@ -4,10 +4,11 @@
  * declared size and takes a stored entry by its declared size, so an archive whose records lie is
  * read truncated without an error, and the next save writes that over the file. This reads the same
  * records the same way (ZIP64 included; fflate still does the inflating) and refuses with
- * `LILA-ARCHIVE-DAMAGED` when they disagree with each other or with the content. CRC-32 is not
- * checked.
+ * `LILA-ARCHIVE-DAMAGED` when they disagree with each other or with the content, the CRC-32 of the
+ * central directory included (#951; a local header may hold zeros, with the value in a descriptor).
  */
 import { inflateSync, strFromU8 } from 'fflate';
+import { crc32 } from './crc32.js';
 import { ProjectFormatError } from './document.js';
 
 const u16 = (d: Uint8Array, at: number): number => d[at]! | (d[at + 1]! << 8);
@@ -22,6 +23,7 @@ interface CentralRecord {
   readonly name: string;
   readonly flags: number;
   readonly method: number;
+  readonly crc: number;
   readonly packed: number;
   readonly size: number;
   readonly local: number;
@@ -70,7 +72,7 @@ function centralDirectory(d: Uint8Array): { readonly records: CentralRecord[]; r
       if (packed === max) packed = read();
       if (local === max) local = read();
     }
-    records.push({ name, flags, method: u16(d, at + 10), packed, size: full, local });
+    records.push({ name, flags, method: u16(d, at + 10), crc: u32(d, at + 16), packed, size: full, local });
     at = next;
   }
   if (at !== end) damaged('the central directory holds more entries than the end record says');
@@ -89,8 +91,12 @@ function descriptor(d: Uint8Array, at: number, gap: number, packed: number): boo
   return (gap > 16 ? u64(d, sizes) : u32(d, sizes)) === packed;
 }
 
-/** Every entry of the archive by name (the last of a repeated name wins), as fflate's `unzipSync`. */
-export function readZip(d: Uint8Array): Record<string, Uint8Array> {
+/**
+ * Every entry of the archive by name (the last of a repeated name wins), as fflate's `unzipSync`.
+ * An entry whose content does not match its CRC-32 refuses the archive, unless `keep` says to read
+ * it as it is (the caller then has to report it).
+ */
+export function readZip(d: Uint8Array, keep: (name: string) => boolean = () => false): Record<string, Uint8Array> {
   const { records, start } = centralDirectory(d);
   // Where the record after each local header starts: the next local header, or the directory.
   const offsets = [...records.map((r) => r.local), start].sort((a, b) => a - b);
@@ -98,27 +104,36 @@ export function readZip(d: Uint8Array): Record<string, Uint8Array> {
   for (let i = 0; i + 1 < offsets.length; i++) if (offsets[i] !== offsets[i + 1]) following.set(offsets[i]!, offsets[i + 1]!);
 
   const files: Record<string, Uint8Array> = {};
-  for (const { name, flags, method, packed, size, local } of records) {
+  for (const { name, flags, method, crc, packed, size, local } of records) {
     const entry = JSON.stringify(name);
     if (u32(d, local) !== 0x04034b50) damaged(`${entry} has no local header where the directory says`);
     const from = local + 30 + u16(d, local + 26) + u16(d, local + 28);
     const to = from + packed;
     if (to > start) damaged(`${entry} runs into the central directory`);
+    let content: Uint8Array;
     if (method === 0) {
       const gap = (following.get(local) ?? to) - to;
       if (packed !== size || (gap !== 0 && !(flags & 8 && descriptor(d, to, gap, packed)))) {
         damaged(`${entry} is stored with a size that does not match its content`);
       }
-      files[name] = d.slice(from, to);
+      content = d.slice(from, to);
     } else if (method === 8) {
       // One byte more than declared: a longer content fills it instead of being cut to fit.
       // Never skipped, not even for 0 / 0: an empty deflate stream is 2 bytes, so 0 is a lie too.
-      const data = inflateSync(d.subarray(from, to), { out: new Uint8Array(size + 1) });
-      if (data.length !== size) damaged(`${entry} does not inflate to its declared size`);
-      files[name] = data;
+      content = inflateSync(d.subarray(from, to), { out: new Uint8Array(size + 1) });
+      if (content.length !== size) damaged(`${entry} does not inflate to its declared size`);
     } else {
       throw new Error(`unknown compression type ${method}`);
     }
+    if (crc32(content) !== crc && !keep(name)) {
+      throw new ProjectFormatError(
+        'LILA-ARCHIVE-DAMAGED',
+        `the .lila archive is damaged: ${entry} does not match its checksum. Nothing was changed.`,
+        undefined,
+        name,
+      );
+    }
+    files[name] = content;
   }
   return files;
 }

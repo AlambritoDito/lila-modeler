@@ -426,7 +426,10 @@ donde dice el registro final, medir lo que dice y tener ese número de entradas;
 comprimida debe descomprimirse a su tamaño declarado; una entrada almacenada debe declarar los dos
 tamaños iguales y terminar donde empieza el registro siguiente, o en su descriptor de datos. Si no,
 el archivo se rechaza entero con `LILA-ARCHIVE-DAMAGED` (`E-ARCHIVO-DANADO`) y queda como estaba.
-El CRC-32 no se comprueba.
+Además, cada entrada se comprueba contra el CRC-32 del
+directorio central (#951): una diferencia rechaza el archivo de la misma forma y nombra la entrada,
+salvo en una entrada de adjunto (`attachments/<sha256>[.<ext>]`), que se conserva byte a byte y se
+informa en `problems` mientras el repositorio se abre. La basura y las carpetas no se comprueban.
 
 Los códigos del motor son `LILA-ZIP`, `LILA-ARCHIVE-DAMAGED`, `LILA-NO-MANIFEST`, `LILA-MANIFEST`, `LILA-NO-MODEL`,
 `LILA-ENTRY-PATH` (el contenedor) y `LILA-DOCUMENT`, `LILA-PROBLEMS`, `LILA-RUN`, `LILA-RUN-INPUTS`

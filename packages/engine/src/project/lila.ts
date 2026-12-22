@@ -64,6 +64,7 @@ import { compareMeasurementFiles, measurementFileBytes, measurementPath, readMea
 import { isProcessSlug, processesOf, withProcesses } from './repository.js';
 import type { ProcessDocument, ProjectDocument, ProjectProblem, ScenarioDocument, StoredRun } from './types.js';
 import { asVersion3, formatVersionOf } from './upgrade.js';
+import { crc32 } from './crc32.js';
 import { readZip } from './zip.js';
 
 const MANIFEST_FILE = 'lila-project.json';
@@ -171,6 +172,8 @@ export interface LilaPreserved {
 const RESERVED_DIRS = ['analysis/', 'attachments/', 'dashboards/', 'maps/', 'records/'];
 
 /** `catalog/<type>/<file>.json`, one level deep (RM-01 § 2.4). */
+/** An attachment entry (RM-04 § 2.2): content-addressed, so its name tells what it should hold. */
+const ATTACHMENT_ENTRY = /^attachments\/[0-9a-f]{64}(\.[a-z0-9]{1,10})?$/;
 const CATALOG_ENTRY = /^catalog\/([^/]+)\/([^/]+)\.json$/;
 
 /** `maps/<file>.json`, one level deep (RM-02 § 1.1). */
@@ -532,23 +535,6 @@ export function archiveSize(entries: readonly { readonly name: string; readonly 
   return total;
 }
 
-/** The CRC-32 table of the ZIP format (polynomial 0xEDB88320), the one fflate uses. */
-const CRC_TABLE = (() => {
-  const table = new Int32Array(256);
-  for (let i = 0; i < 256; i++) {
-    let c = i;
-    for (let k = 0; k < 8; k++) c = (c & 1 ? -306674912 : 0) ^ (c >>> 1);
-    table[i] = c;
-  }
-  return table;
-})();
-
-function crc32(bytes: Uint8Array): number {
-  let c = -1;
-  for (let i = 0; i < bytes.length; i++) c = CRC_TABLE[(c & 255) ^ bytes[i]!]! ^ (c >>> 8);
-  return ~c >>> 0;
-}
-
 /**
  * `zipSync(files)`, byte for byte, refusing with `LILA-ARCHIVE-LIMIT` an archive at or past the
  * limits of RM-04 § 10.1 before the output is allocated. `zipSync` compresses each entry inside
@@ -806,9 +792,17 @@ export function lilaEntryNames(bytes: Uint8Array): readonly string[] {
   return Object.keys(unzip(bytes));
 }
 
-function unzip(bytes: Uint8Array): Record<string, Uint8Array> {
+function unzip(bytes: Uint8Array, damaged: string[] = []): Record<string, Uint8Array> {
   try {
-    return readZip(bytes);
+    return readZip(bytes, (name) => {
+      // Litter and folder records are never read into the project, damaged or not.
+      if (isLitter(name) || name.endsWith('/')) return true;
+      // An attachment is kept and reported, and the repository opens (RM-04 § 10.1, V4). Anything
+      // else refuses the archive: reading it would take damaged content for good.
+      if (!ATTACHMENT_ENTRY.test(name)) return false;
+      damaged.push(name);
+      return true;
+    });
   } catch (error) {
     if (error instanceof ProjectFormatError) throw error;
     throw new ProjectFormatError('LILA-ZIP', `the file is not a readable .lila archive: ${(error as Error).message}`);
@@ -900,7 +894,17 @@ export function decodeLila(bytes: Uint8Array): ProjectDocument {
  * to write back (#725). Versions 1, 2 and 3; anything above is refused with `LILA-MANIFEST`.
  */
 export function decodeLilaArchive(bytes: Uint8Array): DecodedLila {
-  const entries = unzip(bytes);
+  const damaged: string[] = [];
+  const read = decodeEntries(unzip(bytes, damaged));
+  if (damaged.length === 0) return read;
+  const problems = damaged.sort().map((file) => ({
+    file,
+    message: 'does not match its checksum: the attachment is damaged; kept as is.',
+  }));
+  return { ...read, document: { ...read.document, problems: [...problems, ...(read.document.problems ?? [])] } };
+}
+
+function decodeEntries(entries: Record<string, Uint8Array>): DecodedLila {
   for (const name of Object.keys(entries)) assertSafeEntryName(name);
 
   const manifestRaw = entries[MANIFEST_FILE];
