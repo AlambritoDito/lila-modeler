@@ -2095,7 +2095,8 @@ export const en = {
     limpiar: (n: number): string => `Clear the ${n} ${n === 1 ? 'value that no longer fits' : 'values that no longer fit'}`,
     repetidas: (n: number): string =>
       `${n} repeated ${n === 1 ? 'definition is' : 'definitions are'} ignored (the same attribute twice, for example after pasting a pool). Saving the definitions keeps one of each.`,
-    varios: (n: number, valores: string): string => `This element has ${n} values for this attribute (${valores}); the field edits the first.`,
+    varios: (n: number): string => `This element has ${n} values for this attribute, so it is read-only here: an edit would replace them all.`,
+    saltosMezclados: 'This value mixes line break styles, which a text field cannot keep, so it is read-only here.',
     sinReferencia: 'Attribute without a reference',
     atributoN: (n: number): string => `Attribute ${n}`,
     etiquetas: { nombre: 'Name', tipo: 'Type', opciones: 'Options, one per line', porDefecto: 'Default value' },
@@ -2906,7 +2907,7 @@ export const en = {
     /** QA of #807: typed text the table could not keep (its row is gone, or another tab was opened). */
     descartada: (columna: string, fila: string): string => `Not saved: your edit of ${columna} of ${fila} was discarded.`,
     /** QA of #869: the dialog does not close over an open edit with typed text. */
-    pendiente: (columna: string, fila: string): string => `Your edit of ${columna} of ${fila} is not saved: press Enter to save it or Esc to discard it, then close.`,
+    pendiente: (columna: string, fila: string): string => `Your edit of ${columna} of ${fila} is not saved: press Enter to save it or Esc to discard it first.`,
     /** #809: the picker of a reference cell. */
     ninguno: 'None',
     masOpciones: (n: number): string => `${n} more: type to narrow the list`,

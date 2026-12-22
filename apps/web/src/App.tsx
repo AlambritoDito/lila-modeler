@@ -108,7 +108,7 @@ import 'bpmn-js/dist/assets/bpmn-font/css/bpmn.css';
 import './theme/tokens.css';
 import './app.css';
 import './theme/montana.css';
-import { confirmarEdicionEnCurso, useBorradorPendiente } from './edicionEnCurso';
+import { confirmarEdicionEnCurso, guardadoRetenido, useBorradorPendiente } from './edicionEnCurso';
 import { abrirReporte } from './reportarProblema';
 import { storageKey } from './channel';
 
@@ -1858,6 +1858,8 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
     if (adapter === null) return 'cancelled';
     // #522: an export (or another save, open or tab switch) holds the file lock; say so.
     if (ioLock.current) { setIoError(S.app.guardadoOcupado); return 'cancelled'; }
+    // #1043: an open table cell is not committed here: nothing is saved, and the table says why.
+    if (guardadoRetenido()) return 'cancelled';
     // A value still being typed goes into the file too, on ⌘S and on the close guard (#509).
     confirmarEdicion();
     // Guardar reescribe `model.bpmn` en disco: con pérdida pasa por el mismo diálogo que

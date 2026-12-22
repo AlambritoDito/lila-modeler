@@ -2034,7 +2034,8 @@ export const es: Strings = {
     limpiar: (n: number): string => `Vaciar ${n === 1 ? 'el valor que ya no encaja' : `los ${n} valores que ya no encajan`}`,
     repetidas: (n: number): string =>
       `Se ignora${n === 1 ? ' 1 definición repetida' : `n ${n} definiciones repetidas`} (el mismo atributo dos veces, por ejemplo tras pegar un pool). Guardar las definiciones deja una de cada.`,
-    varios: (n: number, valores: string): string => `Este elemento tiene ${n} valores para este atributo (${valores}); el campo edita el primero.`,
+    varios: (n: number): string => `Este elemento tiene ${n} valores para este atributo, así que aquí es de solo lectura: una edición los reemplazaría todos.`,
+    saltosMezclados: 'Este valor mezcla estilos de salto de línea que un campo de texto no puede conservar, así que aquí es de solo lectura.',
     sinReferencia: 'Atributo sin referencia',
     atributoN: (n: number): string => `Atributo ${n}`,
     etiquetas: { nombre: 'Nombre', tipo: 'Tipo', opciones: 'Opciones, una por línea', porDefecto: 'Valor por defecto' },
@@ -2805,7 +2806,7 @@ export const es: Strings = {
     guardado: (columna: string, fila: string): string => `Guardado: ${columna} de ${fila}`,
     editor: (columna: string, fila: string): string => `${columna} de ${fila}`,
     descartada: (columna: string, fila: string): string => `Sin guardar: se descartó tu edición de ${columna} de ${fila}.`,
-    pendiente: (columna: string, fila: string): string => `Tu edición de ${columna} de ${fila} no está guardada: pulsa Enter para guardarla o Esc para descartarla, y luego cierra.`,
+    pendiente: (columna: string, fila: string): string => `Tu edición de ${columna} de ${fila} no está guardada: pulsa Enter para guardarla o Esc para descartarla primero.`,
     ninguno: 'Ninguno',
     masOpciones: (n: number): string => `${n} más: escribe para acotar la lista`,
     deshecho: 'Cambio del catálogo deshecho.',

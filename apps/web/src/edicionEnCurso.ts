@@ -48,3 +48,25 @@ export function useBorradorPendiente(): boolean {
     return () => oyentes.delete(oyente);
   }, hayBorradorPendiente);
 }
+
+/**
+ * #1043: what holds a save: an edit that only its author can commit (a table cell). Each one says so
+ * itself and answers `true`, and the caller saves nothing.
+ */
+const retenciones = new Set<() => boolean>();
+
+export function retenerGuardado(retiene: () => boolean): () => void {
+  retenciones.add(retiene);
+  return () => { retenciones.delete(retiene); };
+}
+
+export const guardadoRetenido = (): boolean => [...retenciones].some((retiene) => retiene());
+
+/* #1043: line breaks. A text field gives back '\n' only, so CRLF is put back on write. */
+export const conSaltos = (texto: string): boolean => /[\r\n]/.test(texto);
+/** A value mixing CRLF, LF or a lone CR cannot be rebuilt from a text field: it is not edited. */
+export const saltosMezclados = (texto: string): boolean => texto.includes('\r') && /\r(?!\n)|(?<!\r)\n/.test(texto);
+export const aLf = (texto: string): string => texto.replaceAll('\r\n', '\n');
+/** `texto`, typed over `antes`, with the line breaks `antes` had. */
+export const comoAntes = (texto: string, antes: string): string =>
+  (antes.includes('\r\n') ? aLf(texto).replaceAll('\n', '\r\n') : texto);

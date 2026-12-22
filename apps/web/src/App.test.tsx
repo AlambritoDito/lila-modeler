@@ -9347,3 +9347,27 @@ it('after a desktop recovery, a KPI whose measurement file cannot be read is not
   expect(rechazoCatalogo()!.textContent).toContain(T.kpi.ilegible(KPI_967.name, file));
   expect(mocks.catalogo?.objetos).toEqual([KPI_967]);
 });
+
+it('#1043: a table cell typed and not committed makes the project unsaved and holds the save (close guard included)', async () => {
+  lienzoQueRecuerda();
+  let pedirGuardado!: () => Promise<SaveOutcome>;
+  (session as unknown as { onSaveRequested: unknown }).onSaveRequested =
+    (cb: () => Promise<SaveOutcome>) => { pedirGuardado = cb; return () => {}; };
+  await remontar();
+  await abrirRepositorio(hotelTables());
+  await esperarReparse();
+  await act(async () => { botonTablas().click(); });
+  await vistaTablasLista();
+  const nombre = encabezadoDeFila('Auditor');
+  await act(async () => { nombre.focus(); });
+  await act(async () => { nombre.dispatchEvent(new KeyboardEvent('keydown', { key: 'F2', bubbles: true, cancelable: true })); });
+  teclear(vistaTablas()!.querySelector<HTMLInputElement>('.tabla-editor')!, 'Auditor x');
+  await act(async () => {});
+  expect(container.textContent).toContain(T.app.sinGuardar);
+  const guardados = vi.mocked(session.saveProject).mock.calls.length;
+  let resultado: SaveOutcome | undefined;
+  await act(async () => { resultado = await pedirGuardado(); });
+  expect(resultado).toBe('cancelled');
+  expect(vi.mocked(session.saveProject).mock.calls.length).toBe(guardados);
+  expect(vistaTablas()!.textContent).toContain(T.tabla.pendiente('Name', 'Auditor'));
+});

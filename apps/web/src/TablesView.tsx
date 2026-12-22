@@ -45,6 +45,7 @@ import { isPanelType, repeatsName, unitDescendants } from './catalogo';
 import { CeldaLista } from './CeldaLista';
 import { CeldaReferencia } from './CeldaReferencia';
 import { leerDefiniciones } from './atributos';
+import { retenerGuardado, saltosMezclados } from './edicionEnCurso';
 import { DataTable, plegar, type CommitResult, type DataCell, type DataColumn, type DataTableView, type EditorProps, type PeticionLote, type RechazoLote, type ResultadoLote } from './DataTable';
 import { ImportarCatalogo, type ResultadoImportacion } from './ImportarCatalogo';
 import { strings, useStrings } from './i18n';
@@ -329,8 +330,18 @@ export function TablesView({
   const alPendiente = (t: string | null): void => {
     const antes = pendiente.current;
     pendiente.current = t;
-    if (t === null && antes !== null) setVivo((v) => (v.replace(/\u00a0$/, '') === antes ? '' : v));
+    if (t === null && antes !== null) {
+      setVivo((v) => (v.replace(/\u00a0$/, '') === antes ? '' : v));
+      setInforme((v) => (v === antes ? null : v));
+    }
   };
+  // #1043: a save with that edit open would leave it out of the file: hold it and say so, in view.
+  useEffect(() => retenerGuardado(() => {
+    if (pendiente.current === null) return false;
+    setInforme(pendiente.current);
+    dialogo.current?.querySelector<HTMLElement>('.tabla-editor')?.focus();
+    return true;
+  }), []);
   /** #825: the import dialog is open over the view. */
   const [importando, setImportando] = useState(false);
   const botonImportar = useRef<HTMLButtonElement>(null);
@@ -651,6 +662,10 @@ export function TablesView({
       const f = atributosDeFila(fila);
       if (f === undefined) return S.tabla.motivo.sinElemento;
       if (f.categoria !== definicion.appliesTo) return f.categoria === undefined ? S.tabla.noAplica : S.tabla.noAplicaA(S.tabla.categorias[f.categoria]);
+      // #1043: one cell writes one value: over several it would drop all but that one.
+      const propios = f.valores.filter((v) => v.ref === definicion.id);
+      if (propios.length > 1) return S.atributos.varios(propios.length);
+      if (saltosMezclados(propios[0]?.value ?? '')) return S.atributos.saltosMezclados;
     }
     return null;
   };
