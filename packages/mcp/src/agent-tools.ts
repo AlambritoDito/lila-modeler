@@ -6,7 +6,8 @@
  * scenarios (#634): `rename_process`, `delete_process`, `rename_scenario` and `delete_scenario`, and
  * the catalog (#672): `list_catalog`, `get_catalog_object`, `create_catalog_object`,
  * `update_catalog_object`, `delete_catalog_object`, `find_usages` and `adopt_reference`, `assess_risk` (#772), and catalog
- * sheets (#823): `export_catalog_sheet` and `import_catalog_sheet`.
+ * sheets (#823): `export_catalog_sheet` and `import_catalog_sheet`, and the read-only risk views (#777):
+ * `get_risk_heatmap`, `get_risk_control_matrix` and `get_process_risks`.
  * Thin layers over
  * `@lila-modeler/engine/project-fs`, like `lila process annotate|raci` and
  * `lila scenario import|template`; registered by `createServer` (`server.ts`).
@@ -26,6 +27,9 @@ import {
   isLilaPath,
   lilaProjectInventory,
   lilaRaciMatrix,
+  lilaProcessRisks,
+  lilaRiskHeatmap,
+  lilaRiskMatrix,
   lilaScenarioTemplate,
   lilaScenarioView,
   putLilaProcessBpmn,
@@ -198,6 +202,78 @@ export function registerAgentTools(
         return textResult(await lilaRaciMatrix({ file: project, process, locale: localeOf(locale) }));
       } catch (error) {
         return failure('get_raci_matrix', error);
+      }
+    },
+  );
+
+  server.registerTool(
+    'get_risk_heatmap',
+    {
+      title: 'Get risk heatmap',
+      description:
+        'Read-only. The risk heatmap of a .lila for one scale and basis (RM-03 § 6.5): `scale`, ' +
+        '`basis`, `cells[likelihood - 1][impact - 1]` with `score`, `band` and `risks`, and the lists ' +
+        '`notAssessed`, `notPlaceable` and `unresolvedScale` (missing is not zero); `names` maps ids ' +
+        'to catalog names. `scale` is implicit when the catalog has one (several are an error that ' +
+        'names them; with none, `scale` is null and there are no cells). `basis` is inherent ' +
+        '(default) or residual. Like `lila risk heatmap --json`.',
+      inputSchema: z.object({
+        project: projectSchema,
+        scale: z.string().optional().describe('Id of a risk-scale of the catalog.'),
+        basis: z.string().optional().describe('inherent (default) or residual.'),
+        locale: localeSchema,
+      }),
+      annotations: { readOnlyHint: true },
+    },
+    async ({ project, scale, basis, locale }): Promise<CallToolResult> => {
+      try {
+        return textResult(await lilaRiskHeatmap({ file: project, scale, basis, locale: localeOf(locale) }));
+      } catch (error) {
+        return failure('get_risk_heatmap', error);
+      }
+    },
+  );
+
+  server.registerTool(
+    'get_risk_control_matrix',
+    {
+      title: 'Get risk-control matrix',
+      description:
+        'Read-only. Which risk lists which control in a .lila: `risks`, `controls`, `cells[r][c]`, ' +
+        '`unresolved`, `risksWithoutControls`, `controlsWithoutRisks`, and `coverage` (per process, ' +
+        'the elements with a risk and no control on that element); `names` maps ids to catalog ' +
+        'names. With `truncated: true` the matrix was too large and `cells` is empty: it does not ' +
+        'mean there are no links (see `note`; the lists are complete). Like `lila risk matrix --json`.',
+      inputSchema: z.object({ project: projectSchema, locale: localeSchema }),
+      annotations: { readOnlyHint: true },
+    },
+    async ({ project, locale }): Promise<CallToolResult> => {
+      try {
+        return textResult(await lilaRiskMatrix({ file: project, locale: localeOf(locale) }));
+      } catch (error) {
+        return failure('get_risk_control_matrix', error);
+      }
+    },
+  );
+
+  server.registerTool(
+    'get_process_risks',
+    {
+      title: 'Get process risks',
+      description:
+        'Read-only. With `process` (a slug), its risks and controls: `processLevel` and `elements` ' +
+        '(each ref has `id`, `name`, `resolved`). Without it, every risk of the catalog as `columns` ' +
+        'and `rows` (the register summary: id, name, owner, controls, inherent, residual, assessed ' +
+        'on, processes; texts in `locale`). `names` maps ids to catalog names. Like ' +
+        '`lila risk register --json`.',
+      inputSchema: z.object({ project: projectSchema, process: z.string().optional().describe('Slug of a process; without it, every risk.'), locale: localeSchema }),
+      annotations: { readOnlyHint: true },
+    },
+    async ({ project, process, locale }): Promise<CallToolResult> => {
+      try {
+        return textResult(await lilaProcessRisks({ file: project, process, locale: localeOf(locale) }));
+      } catch (error) {
+        return failure('get_process_risks', error);
       }
     },
   );

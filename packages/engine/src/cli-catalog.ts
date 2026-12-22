@@ -70,8 +70,8 @@ interface Parsed {
   readonly locale: Locale;
 }
 
-/** `argv` against `options`; `--locale` (normalized like `--lang`: `es_MX` is `es`) replaces `locale`. */
-function parse(argv: readonly string[], options: Options, locale: Locale): Parsed {
+/** @internal `argv` against `options`; `--locale` (normalized like `--lang`: `es_MX` is `es`) replaces `locale`. */
+export function parse(argv: readonly string[], options: Options, locale: Locale): Parsed {
   const { values, positionals } = parseArgs({ args: [...argv], options, allowPositionals: true });
   const raw = values.locale;
   if (typeof raw !== 'string') return { values, positionals, locale };
