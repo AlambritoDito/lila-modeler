@@ -39,6 +39,9 @@ import { publicarCarriles } from './carrilClic';
 import { createHash } from 'node:crypto';
 import { storageKey } from './channel';
 import { strFromU8, unzipSync } from 'fflate';
+import { setLocale } from './i18n';
+import { menuTemplate } from '../../desktop/src/menu';
+import { desktopStrings } from '../../desktop/src/strings';
 import { BACK_OFFICE_MAP, BACK_OFFICE_MAP_ENTRY, HOTEL_MAP, HOTEL_MAP_ENTRY, HOTEL_MAP_ID, hotelWithMaps, hotelWithMapsDocument } from './maps.fixture';
 
 const mocks = vi.hoisted(() => ({ gate: vi.fn(), worker: vi.fn(), exportXml: vi.fn(), zoom: vi.fn(), ajustar: vi.fn(), changed: () => {}, scenarioChange: (_raw?: object) => {},
@@ -8853,6 +8856,53 @@ it('a map row of the summary opens that map at its node; a loose diagram has the
   await abrirConTeclado();
   await escribir(T.resumenRepositorio.abrir);
   expect(opciones()).toEqual([]);
+});
+
+// ---------- the native menu's views (#994) ----------
+
+describe.each(['en', 'es'] as const)('native menu views (%s, #994)', (idioma) => {
+  it('lists every view of the window File menu, under the same condition, and opens each of the three', async () => {
+    const W = idioma === 'en' ? T : ES;
+    lienzoQueRecuerda();
+    const setMenuState = vi.fn();
+    let menu!: (a: string) => void;
+    vi.stubGlobal('lila', { onMenu: (cb: typeof menu) => { menu = cb; return () => {}; }, setMenuState,
+      pendingOpenPath: async () => null, onOpenPath: () => () => {}, readSettings: async () => ({}), writeSettings: async () => {} });
+    await act(async () => root.unmount());
+    root = createRoot(container);
+    await act(async () => root.render(<App store={session} />));
+    await abrirDocumento(await insightsHotelRepository());
+    await asentarReparse();
+    await act(async () => setLocale(idioma));
+
+    const botones = () => [...container.querySelectorAll<HTMLButtonElement>('.menu-archivo button')];
+    const nativas = (loose: boolean) => (menuTemplate([], 'darwin', () => {}, desktopStrings(idioma), {
+      estado: { catalog: !loose, loose, undoCatalog: false, map: false, maps: false },
+    }).find((m) => m.label === desktopStrings(idioma).menu.archivo)!.submenu as { label?: string; enabled?: boolean; toolTip?: string }[]);
+
+    for (const [accion, rotulo, vista] of [
+      ['organigrama', W.organigrama.abrir, 'dialog[open]'],
+      ['fichaProceso', W.fichaProceso.abrir, 'dialog.ficha[open]'],
+      ['resumenRepositorio', W.resumenRepositorio.abrir, 'dialog.resumen-repositorio[open]'],
+    ] as const) {
+      expect(botones().map((b) => b.textContent)).toContain(rotulo);
+      await act(async () => { menu(accion); });
+      await vi.waitFor(() => { expect(container.querySelector(vista)?.textContent).toContain(rotulo.replace('…', '')); });
+      await act(async () => { container.querySelector('dialog[open]')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); });
+      expect(container.querySelector('dialog[open]')).toBeNull();
+    }
+
+    // A loose diagram: the window's views are the entries that say a project is needed.
+    vi.mocked(session.openProject).mockResolvedValueOnce({ ...proyecto('p994', 'Suelto'), loose: true } as ProjectDocument);
+    await click(W.app.abrir);
+    if (container.querySelector<HTMLDialogElement>('dialog.confirmar-reemplazo')?.open === true) await click(W.app.descartar);
+    const enVentana = botones().filter((b) => b.title === W.catalogo.necesitaProyecto);
+    const enNativo = nativas(true).filter((i) => i.toolTip !== undefined);
+    expect(enNativo.map((i) => i.label)).toEqual(enVentana.map((b) => b.textContent));
+    expect([...enVentana.map((b) => b.disabled), ...enNativo.map((i) => i.enabled)].filter((v, i) => (i < enVentana.length ? !v : v))).toEqual([]);
+    expect(setMenuState).toHaveBeenLastCalledWith(expect.objectContaining({ catalog: false, loose: true }));
+    setLocale('en');
+  });
 });
 
 // ---------- a card never shows nor exports what was renamed or deleted under it (QA of #1010) ----------

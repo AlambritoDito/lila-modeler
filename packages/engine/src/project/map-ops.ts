@@ -182,6 +182,16 @@ export function deleteMap(document: ProjectDocument, id: string, options: { read
   return { ...result(document, after), detached };
 }
 
+/** The nodes that target the process `processId`: what `detachProcess` would detach. */
+export function processMapUses(document: ProjectDocument, processId: string): readonly MapUse[] {
+  const index = mapIndex(document);
+  // A target of an id no process has is unresolved; it is still that id's use.
+  return [...(index.processes.get(processId) ?? []), ...index.unresolved.filter((u) => 'process' in u && u.process === processId)];
+}
+
+/** `MapUse`s as `<map id>/<node id>`, as `detached` lists them. */
+export const mapUseKeys = (uses: readonly MapUse[]): string[] => uses.map(useKey);
+
 /**
  * Turns every node that targets the process `processId` into a placeholder (RM-02 § 7.3): its
  * `target` removed, its place, size and colour kept, and the process's name as its `name` when it
@@ -189,9 +199,7 @@ export function deleteMap(document: ProjectDocument, id: string, options: { read
  * such node the document comes back as it was. Maps the build excluded are not seen.
  */
 export function detachProcess(document: ProjectDocument, processId: string): MapDetachResult {
-  const index = mapIndex(document);
-  // A target of an id no process has is unresolved; it is still that id's use.
-  const uses = [...(index.processes.get(processId) ?? []), ...index.unresolved.filter((u) => 'process' in u && u.process === processId)];
+  const uses = processMapUses(document, processId);
   if (uses.length === 0) return { ...result(document, document), detached: [] };
   const name = processesOf(document).find((p) => p.id === processId)?.name;
   const after = withMaps(document, detachIn(document.maps ?? [], uses, name));
