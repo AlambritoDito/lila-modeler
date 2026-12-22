@@ -18,10 +18,11 @@
  * cannot be an id gets a generated id and those references are rewritten in every process. Each of
  * these is the last catalog change, so «Undo last catalog change» takes it back whole.
  */
-import { catalogKey, isEditableCatalogObject, roleHolders, type CatalogAttribute, type CatalogFields, type CatalogObject, type CatalogUse, type KnownCatalogType, type ProcessUse } from '@lila-modeler/engine/project';
+import { catalogKey, isEditableCatalogObject, roleHolders, type CatalogAttribute, type CatalogFields, type CatalogObject, type CatalogUse, type KnownCatalogType, type ProcessUse, type ProjectDocument } from '@lila-modeler/engine/project';
 import { useEffect, useId, useRef, useState } from 'react';
 import { adoptionPlaces, adoptionRewrites, type DeleteChoice } from './catalogDelete';
 import { groupCatalog, isProcessUse, repeatsName, unitDescendants, unitRows, usesOf, type CatalogIndexState, isPanelType, PANEL_TYPES, type PanelType } from './catalogo';
+import { EnlacesPool } from './EnlacesPool';
 import { useStrings } from './i18n';
 import { ListaCatalogo } from './ListaCatalogo';
 import { SelectorCatalogo, type CatalogoPanel } from './SelectorCatalogo';
@@ -33,6 +34,8 @@ interface Props {
   indice: CatalogIndexState;
   /** The processes of the project, to name each use. */
   procesos: readonly { readonly slug: string; readonly name: string }[];
+  /** #792: the processes with their ids and live scenarios, for the pool links of a role. */
+  documento?: ProjectDocument | undefined;
   /** Writes `campos` to `objeto`; resolves to the object, or `null` when nothing changed. */
   actualizar: (objeto: CatalogObject, campos: CatalogFields) => Promise<CatalogObject | null>;
   /**
@@ -107,7 +110,7 @@ function CampoTexto({ etiqueta, valor, multilinea = false, invalido, aviso, desc
   );
 }
 
-export function CatalogPanel({ catalogo, indice, procesos, actualizar, eliminar, adopcion: adopcionPedida, objeto, puedeDeshacer, onDeshacer, onIr, error, onCerrar }: Props): React.JSX.Element {
+export function CatalogPanel({ catalogo, indice, procesos, documento, actualizar, eliminar, adopcion: adopcionPedida, objeto, puedeDeshacer, onDeshacer, onIr, error, onCerrar }: Props): React.JSX.Element {
   const S = useStrings();
   const P = S.catalogo.panel;
   const dialogo = useRef<HTMLDialogElement>(null);
@@ -335,6 +338,9 @@ export function CatalogPanel({ catalogo, indice, procesos, actualizar, eliminar,
           {/* Shown as a link and never fetched (RM-01 § 2.2); the desktop app opens it in the browser. */}
           {ES_URL.test(url) && <a className="catalogo-enlace" href={url} target="_blank" rel="noopener noreferrer">{P.abrirEnlace}</a>}
         </>}
+        {editable && objeto.type === 'role' && catalogo.conCatalogo && documento !== undefined && (
+          <EnlacesPool documento={documento} role={objeto} onCambiar={(poolLinks) => (cerrando.current ? Promise.resolve(null) : actualizar(objeto, { poolLinks }))} />
+        )}
         <div className="campo">
           <span>{P.atributos}</span>
           {atributos.length === 0 && <output className="catalogo-vacio">{P.sinAtributos}</output>}

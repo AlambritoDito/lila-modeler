@@ -20,7 +20,7 @@ import type { ProcessIR } from '@lila-modeler/engine';
 
 import { elegirCarril, useCarrilElegido, usePasoRecursos } from './carrilClic.js';
 import { esObjeto, esquemaDe, esquemaEntrada, leer, valorVacio, type Contexto } from './escenarioModelo.js';
-import { FichaRecurso } from './FichaRecurso.js';
+import { FichaRecurso, type RolesDePool } from './FichaRecurso.js';
 import { useStrings } from './i18n';
 import { LaneAssign } from './LaneAssign.js';
 import { ListaElementos, resumenRecursos, type PropsListaPaso } from './ListaElementos.js';
@@ -30,10 +30,13 @@ export function PasoRecursos({
   ctx,
   ir,
   avanzado,
+  roles,
 }: {
   ctx: Contexto;
   ir: ProcessIR | null;
   avanzado: boolean;
+  /** #792: the catalog roles linked to this process's pools; absent for a loose diagram. */
+  roles?: RolesDePool | undefined;
 }): React.JSX.Element {
   const S = useStrings();
   usePasoRecursos();
@@ -100,6 +103,7 @@ export function PasoRecursos({
           ctx={ctx}
           ir={ir}
           avanzado={avanzado}
+          roles={roles}
           enfocarNombre={abierto === recienCreado}
           onVolver={() => {
             setEnfocarFila(abierto);

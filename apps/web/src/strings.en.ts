@@ -1261,6 +1261,9 @@ export const en = {
    * Lote M, C2: the Resources step, master-detail (`PasoRecursos.tsx`, `FichaRecurso.tsx`)
    * ------------------------------------------------------------------ */
   recursos: {
+    rolDelCatalogo: (name: string) => `Catalog role: ${name}`,
+    sinRol: 'No catalog role linked',
+    abrirCatalogo: 'Open the catalog',
     nuevo: '+ New resource',
     /** Prefix of the key a new resource gets: `resource-1`, `resource-2`… */
     prefijoClave: 'resource',
@@ -1345,6 +1348,7 @@ export const en = {
    * Results view (`ResultsView.tsx`)
    * ------------------------------------------------------------------ */
   resultados: {
+    rol: (names: string) => `Role: ${names}`,
     /**
      * Column names fixed by Bizagi (`docs/BIZAGI_PARITY.md`, RESULTS_FORMAT § 10, rule 4 of
      * `BACKLOG.md`): read from here, but **not** translated — the CLI, the CSVs and this view
@@ -2359,6 +2363,24 @@ export const en = {
       /** #789: who is behind a role (`roleHolders`): its positions, then their persons. */
       responsables: 'Held by',
       sinResponsables: 'No position performs this role',
+      /** #792: the pool links of a role (RM-03 § 7). */
+      pools: {
+        titulo: 'Simulation resource pools',
+        proceso: (n: number) => `Process of link ${n}`,
+        pool: (n: number) => `Pool of link ${n}`,
+        quitar: (n: number) => `Remove link ${n}`,
+        anadir: 'Add link',
+        elegirProceso: 'Choose a process',
+        elegirPool: 'Choose a pool',
+        capacidad: (n: number) => `capacity ${n}`,
+        porTurnos: 'capacity by shifts',
+        recurso: (capacity: string, cost: number) => `${capacity} · ${cost} per busy hour`,
+        sinRecurso: 'no such resource',
+        sinPool: (process: string, pool: string) => `no scenario of process ${process} has a resource "${pool}"; the link is kept as it is.`,
+        sinProceso: (pool: string, process: string) => `the resource pool link "${pool}" names process ${process}, which is not in the repository; it is kept as it is.`,
+        malformado: 'poolLinks is not a list of { "process", "pool" } pairs without repeats; it is kept as it is.',
+        reemplazar: 'Replace',
+      },
       urlInvalida: 'The URL must start with http:// or https://',
       abrirEnlace: 'Open link',
       atributos: 'Attributes',
