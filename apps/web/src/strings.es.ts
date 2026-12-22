@@ -1221,6 +1221,9 @@ export const es: Strings = {
    * Lote M, C2: el paso Recursos, maestro-detalle (`PasoRecursos.tsx`, `FichaRecurso.tsx`)
    * ------------------------------------------------------------------ */
   recursos: {
+    rolDelCatalogo: (name: string) => `Rol del catálogo: ${name}`,
+    sinRol: 'Ningún rol del catálogo vinculado',
+    abrirCatalogo: 'Abrir el catálogo',
     nuevo: '+ Nuevo recurso',
     /** Prefijo de la clave de un recurso nuevo: `recurso-1`, `recurso-2`… */
     prefijoClave: 'recurso',
@@ -1305,6 +1308,7 @@ export const es: Strings = {
    * Vista de resultados (`ResultsView.tsx`)
    * ------------------------------------------------------------------ */
   resultados: {
+    rol: (names: string) => `Rol: ${names}`,
     /**
      * Nombres de columna que fija Bizagi (`docs/BIZAGI_PARITY.md`, RESULTS_FORMAT § 10, regla 4
      * de `BACKLOG.md`): se leen desde aquí, pero **no** se traducen — la CLI, los CSV y esta
@@ -1730,6 +1734,8 @@ export const es: Strings = {
     confirmarBorrar: (nombre: string): string =>
       `¿Borrar «${nombre}» con sus escenarios y corridas? Los demás procesos del proyecto se quedan.`,
     confirmarBorrarEnMapas: 'Estos nodos de mapa lo muestran. Se quedan en sus mapas como marcadores, con el nombre que muestran ahora, sin apuntar a nada:',
+    confirmarBorrarEnRoles: (n: number, roles: string): string =>
+      `${n === 1 ? '1 rol pierde su vínculo' : `${n} roles pierden su vínculo`} con los pools de recursos de este proceso: ${roles}`,
     /** Miga de pan de vuelta desde un proceso llamado (#461). */
     volverA: (nombre: string): string => `Volver a ${nombre}`,
     /** Doble clic en una actividad de llamada cuyo `calledElement` no es un proceso de aquí (#461). */
@@ -2277,6 +2283,28 @@ export const es: Strings = {
       listaRepetido: 'aparece dos veces',
       responsables: 'Lo desempeñan',
       sinResponsables: 'Ningún puesto desempeña este rol',
+      /** #792: the pool links of a role (RM-03 § 7). */
+      pools: {
+        titulo: 'Pools de recursos de simulación',
+        proceso: (n: number) => `Proceso del vínculo ${n}`,
+        pool: (n: number) => `Pool del vínculo ${n}`,
+        quitar: (n: number) => `Quitar el vínculo ${n}`,
+        anadir: 'Añadir vínculo',
+        elegirProceso: 'Elige un proceso',
+        elegirPool: 'Elige un pool',
+        capacidad: (n: number) => `capacidad ${n}`,
+        porTurnos: 'capacidad por turnos',
+        recurso: (capacity: string, cost: number) => `${capacity} · ${cost} por hora ocupada`,
+        sinRecurso: 'no existe ese recurso',
+        sinPool: (process: string, pool: string) => `ningún escenario del proceso ${process} tiene un recurso "${pool}"; el vínculo se conserva tal cual.`,
+        sinProceso: (pool: string, process: string) => `el vínculo con el pool de recursos "${pool}" nombra el proceso ${process}, que no está en el repositorio; se conserva tal cual.`,
+        malformado: 'poolLinks no es una lista de pares { "process", "pool" } sin repetidos; se conserva tal cual.',
+        poolsIncompletos: 'La lista de pools está incompleta: son demasiados para mostrarlos.',
+        noEvaluado: 'No evaluado: hay demasiados escenarios para listarlos.',
+        masEscenarios: (n: number) => `y ${n} escenarios más`,
+        masVinculos: (n: number) => `${n} vínculos más se conservan y no se muestran.`,
+        reemplazar: 'Reemplazar',
+      },
       urlInvalida: 'La URL debe empezar con http:// o https://',
       abrirEnlace: 'Abrir enlace',
       atributos: 'Atributos',

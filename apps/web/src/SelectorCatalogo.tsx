@@ -47,11 +47,13 @@ interface Props {
   onElegir: (id: string) => void;
   /** #789: ids not offered (a list field's other entries); they still resolve, and are not offered to «Create». */
   ocultos?: ReadonlySet<string>;
+  /** The id of a note about this field, added to its description. */
+  descripcion?: string | undefined;
 }
 
 type Fila = { readonly clave: string; readonly texto: string; readonly elegir: () => void };
 
-export function SelectorCatalogo({ campo, tipo, valor, catalogo, onElegir, ocultos }: Props): React.JSX.Element {
+export function SelectorCatalogo({ campo, tipo, valor, catalogo, onElegir, ocultos, descripcion }: Props): React.JSX.Element {
   const S = useStrings();
   const base = useId();
   const listaId = `${base}-lista`;
@@ -112,7 +114,7 @@ export function SelectorCatalogo({ campo, tipo, valor, catalogo, onElegir, ocult
           aria-expanded={abierto}
           aria-controls={listaId}
           aria-activedescendant={abierto && indice >= 0 ? filaId(indice) : undefined}
-          aria-describedby={nota ? notaId : undefined}
+          aria-describedby={[nota ? notaId : '', descripcion ?? ''].join(' ').trim() || undefined}
           className={resolucion.state === 'unresolved' && catalogo.conCatalogo ? 'no-resuelto' : undefined}
           placeholder={S.catalogo.pista[tipo as PanelType]}
           value={consulta ?? mostrado}

@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 /**
  * Sin jsdom ni @testing-library instalados en el repo (ver package.json de la raíz y de
  * apps/web): se renderiza con `react-dom/server` y se afirma sobre el HTML producido, como
@@ -7,6 +8,8 @@
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { act } from 'react';
+import { createRoot } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 
@@ -53,6 +56,8 @@ async function loadIr(): Promise<ProcessIR> {
   const { ir } = await parseBpmn(xml);
   return ir;
 }
+
+(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 describe('ResultsView (LILA-062)', () => {
   it('la tabla de Elementos muestra dos decimales y guarda en `title` el valor de `lila run` (#578)', async () => {
@@ -162,6 +167,25 @@ describe('ResultsView (LILA-062)', () => {
     expect(exported.resources).toBe(resourcesCsv(result, { cajero: 'Cashier' }));
     expect(exported.resources).toContain('Cashier');
     expect(exported.resources).not.toContain('cajero,cajero');
+  });
+
+  it('shows the linked catalog role under a pool name, and no export carries it (#792)', async () => {
+    const ir = await loadIr();
+    const result: RunResult = {
+      ...loadGolden(),
+      resources: { cashier: { busyTime: 3600, fixedCost: 0, totalCost: 100, unitCost: 100, utilization: 0.5 } },
+    };
+    const scenario = { ...scenarioWithUnit('min'), resources: { cashier: { capacity: 1, name: 'Cashier desk' } } } as unknown as ResolvedScenario;
+    setLocale('en');
+    const roles = new Map([['cashier', ['Billing clerk', 'Auditor']]]);
+    const contenedor = document.createElement('div');
+    const raiz = createRoot(contenedor);
+    act(() => { raiz.render(<ResultsView ir={ir} scenario={scenario} result={result} roles={roles} />); });
+    act(() => { [...contenedor.querySelectorAll('button')].find((b) => b.textContent === strings().resultados.secciones.resources)!.click(); });
+    expect(contenedor.querySelector('tbody tr td:nth-child(2)')!.textContent).toBe('Cashier deskRole: Billing clerk, Auditor');
+    expect(buildResultCsvExports(ir, scenario, result).resources).toBe(resourcesCsv(result, { cashier: 'Cashier desk' }));
+    act(() => { raiz.unmount(); });
+    setLocale('es');
   });
 
   it('sortRows ordena ascendente, descendente y respeta "sin orden" (null)', () => {

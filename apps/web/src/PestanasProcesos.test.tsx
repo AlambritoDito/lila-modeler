@@ -8,6 +8,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PestanasProcesos } from './PestanasProcesos';
 import { en as T } from './strings.en';
+import { es as ES } from './strings.es';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -125,5 +126,23 @@ describe('PestanasProcesos: a map on the canvas (#791)', () => {
     expect(llamadas.onCambiar).toHaveBeenCalledWith(0);
     await pintar({ procesos: [PROCESOS[0]!], mapa: null });
     expect([...container.querySelectorAll('button')].some((b) => b.textContent === 'model.bpmn')).toBe(false);
+  });
+});
+
+describe('PestanasProcesos: the roles in the delete confirmation (#803)', () => {
+  it('one or many, in both languages; no line without roles', async () => {
+    expect(T.procesos.confirmarBorrarEnRoles(1, 'Receptionist')).toBe("1 role loses its link to this process's resource pools: Receptionist");
+    expect(T.procesos.confirmarBorrarEnRoles(3, 'A, B, C')).toBe("3 roles lose their link to this process's resource pools: A, B, C");
+    expect(ES.procesos.confirmarBorrarEnRoles(1, 'A')).toBe('1 rol pierde su vínculo con los pools de recursos de este proceso: A');
+    expect(ES.procesos.confirmarBorrarEnRoles(3, 'A, B, C')).toBe('3 roles pierden su vínculo con los pools de recursos de este proceso: A, B, C');
+    const parrafos = () => [...container.querySelectorAll('dialog p')].map((p) => p.textContent);
+    const pedir = async (): Promise<void> => {
+      await act(async () => container.querySelector<HTMLButtonElement>(`[aria-label="${T.procesos.borrarProceso('Check-in')}"]`)!.click());
+    };
+    HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) { this.open = true; };
+    HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) { this.open = false; };
+    await pintar({ rolesDeProceso: () => ['Cashier', 'Receptionist'] });
+    await pedir();
+    expect(parrafos()).toEqual([T.procesos.confirmarBorrar('Check-in'), T.procesos.confirmarBorrarEnRoles(2, 'Cashier, Receptionist')]);
   });
 });

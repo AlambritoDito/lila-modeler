@@ -20,6 +20,7 @@ import {
   type UnitNode,
   type UnresolvedReference,
   orgChart,
+  poolLinksOf,
   type OrgPosition,
   type OrgUnitNode,
 } from '@lila-modeler/engine/project';
@@ -182,6 +183,23 @@ export function orgRows(chart: ReturnType<typeof orgChart>): { tree: OrgRow[]; u
   const unplacedPositions: OrgRow[] = [];
   for (const p of chart.unplacedPositions) place(unplacedPositions, p, 1);
   return { tree, unplacedPositions, unplacedPersons: chart.unplacedPersons.map((object) => ({ kind: 'person', object, level: 1 })) };
+}
+
+/**
+ * #792: by pool key, the names of the roles linked to that resource pool of the process
+ * `processId`, in catalog order. One pass over the catalog: for the Resources step and Results.
+ */
+export function rolesByPool(catalog: readonly CatalogObject[], processId: string | undefined): Map<string, string[]> {
+  const byPool = new Map<string, string[]>();
+  for (const object of catalog) {
+    for (const { process, pool } of poolLinksOf(object)) {
+      if (process !== processId) continue;
+      const names = byPool.get(pool);
+      if (names === undefined) byPool.set(pool, [object.name]);
+      else names.push(object.name);
+    }
+  }
+  return byPool;
 }
 
 /** A process as the index reads it: its slug, its process id when it has one, and its BPMN. */
