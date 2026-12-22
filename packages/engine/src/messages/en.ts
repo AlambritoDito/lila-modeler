@@ -670,6 +670,7 @@ export const en: Catalog = {
     docNotInCatalog: (id) => `${id} (not in catalog)`,
     docContents: () => 'Contents',
     docPersonOmitted: () => 'a person (name left out)',
+    docUnknownValue: () => 'a value Lila does not know',
 
     riskReportTitle: () => 'Risk and control report',
     riskReportNeedsCatalog: () =>

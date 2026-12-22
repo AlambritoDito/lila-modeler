@@ -317,6 +317,7 @@ export interface CliMessages {
   docNotInCatalog: (id: string) => string;
   docContents: () => string;
   docPersonOmitted: () => string;
+  docUnknownValue: () => string;
 
   /* --- #987, the risk and control report (`risk-report.ts`) --- */
   riskReportTitle: () => string;
