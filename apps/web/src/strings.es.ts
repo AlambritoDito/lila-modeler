@@ -2416,6 +2416,7 @@ export const es: Strings = {
       relaciones: {
         'responsibility:R': 'Responsable (R)', 'responsibility:A': 'Aprobador (A)', 'responsibility:C': 'Consultado (C)', 'responsibility:I': 'Informado (I)',
         systemRef: 'Sistema', documentRef: 'Documento', input: 'Entrada', output: 'Salida', riskRef: 'Riesgo', controlRef: 'Control', kpiRef: 'KPI',
+        'supplier:role': 'Proveedor', 'supplier:unit': 'Proveedor', 'customer:role': 'Cliente', 'customer:unit': 'Cliente',
       },
       sinResolver: 'Referencias sin resolver',
       sinResolverNinguna: 'Ninguna: todas las referencias apuntan a un objeto del catálogo.',
@@ -2985,6 +2986,7 @@ export const es: Strings = {
     dibujo: (nombre: string): string => `Mapa ${nombre}, solo lectura`,
     error: (detalle: string): string => `No se pudo dibujar el mapa: ${detalle}`,
     noDisponible: 'No disponible para un mapa. Abre la pestaña de un proceso para usarlo.',
+    sinSimular: 'Hay un mapa en pantalla. Abre la pestaña de un proceso para simular.',
     nuevo: 'Nuevo mapa…',
     tituloNuevo: 'Nuevo mapa',
     nombre: 'Nombre del mapa',

@@ -2503,6 +2503,7 @@ export const en = {
       relaciones: {
         'responsibility:R': 'Responsible (R)', 'responsibility:A': 'Accountable (A)', 'responsibility:C': 'Consulted (C)', 'responsibility:I': 'Informed (I)',
         systemRef: 'System', documentRef: 'Document', input: 'Input', output: 'Output', riskRef: 'Risk', controlRef: 'Control', kpiRef: 'KPI',
+        'supplier:role': 'Supplier', 'supplier:unit': 'Supplier', 'customer:role': 'Customer', 'customer:unit': 'Customer',
       },
       sinResolver: 'Unresolved references',
       sinResolverNinguna: 'None: every reference points at a catalog object.',
@@ -3111,6 +3112,8 @@ export const en = {
     error: (detalle: string): string => `The map could not be drawn: ${detalle}`,
     /** A BPMN-only command (the native menu, a key) while a map is on the canvas. */
     noDisponible: 'Not available for a map. Open a process tab to use it.',
+    /** #1046: the detached scenario window while a map is on the canvas. */
+    sinSimular: 'A map is shown. Open a process tab to simulate.',
     /** #793: the last entry of the Maps list, and its name dialog. */
     nuevo: 'New map…',
     tituloNuevo: 'New map',
