@@ -195,7 +195,7 @@ function sipocTable(line: Line, table: SipocTable, checked: boolean, units: Read
   const party = (p: SipocParty): string => {
     const from = p.external;
     const external = from === undefined ? '' : `, ${p.type === 'unit' && from === p.id ? T.sipocExternal() : T.sipocExternalFrom(units.get(from) ?? from)}`;
-    return `${p.type === '' ? '' : `${p.type} `}${entryText(p)}${external}`;
+    return `${p.type === '' || p.person === true ? '' : `${p.type} `}${entryText(p)}${external}`;
   };
   const document = (d: SipocDocument): string =>
     `${entryText(d)}: ${d.uses.map((u) => (u.processLevel ? T.riskProcessLevel() : elementText(u.element, u.elementName))).join('; ')}`;

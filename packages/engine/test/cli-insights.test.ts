@@ -1,5 +1,5 @@
 /**
- * `lila insights process|object|summary` (#927) through `main()`, on the Insights Hotel of #924
+ * `lila insights process|object|summary` (#927) and `sipoc` (#1011) through `main()`, on the Insights Hotel of #924
  * written to disk: `--json` is the engine's object without person names, `--xlsx` the engine's
  * workbook, and no command changes the archive.
  */
@@ -8,6 +8,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { strFromU8, unzipSync } from 'fflate';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
 import { main } from '../src/cli.js';
@@ -19,6 +20,10 @@ import {
   processCard,
   processCardWorkbook,
   processesOf,
+  processSipoc,
+  processSipocCsv,
+  processSipocWithoutPersons,
+  processSipocWorkbook,
   repositorySummary,
   repositorySummaryWorkbook,
   summaryWithoutPersons,
@@ -26,8 +31,10 @@ import {
   type CatalogObject,
   type ProjectDocument,
 } from '../src/project/index.js';
-import { INSIGHTS_CATALOG, insightsHotelLila, PROPERTY_SYSTEM } from './project/fixtures/insights-hotel.js';
+import { BEN_CARTER, INSIGHTS_CATALOG, insightsHotelLila, PROPERTY_SYSTEM } from './project/fixtures/insights-hotel.js';
 import { RECEPTIONIST } from './project/fixtures/hotel.js';
+import { leakyHotelRepository } from './project/fixtures/insights-leaky.js';
+import { PERSON_SUPPLIER, sipocHotelLila, sipocHotelRepository, SIPOC_CATALOG } from './project/fixtures/sipoc-hotel.js';
 import { ARCHIVE_LOST } from './project/fixtures/risk-hotel.js';
 
 let scratch: string;
@@ -185,4 +192,92 @@ test('a call cycle ends; an unreadable process is shown, never an empty card', a
   expect(summary.out).toContain('Unreadable processes:\n  Billing (billing): ');
   const role = await insights('object', broken, '--id', RECEPTIONIST);
   expect(role.out).toContain('Unreadable processes:');
+});
+
+/* insights sipoc (#1011) */
+
+const sipocHotel = async (): Promise<string> => write(await sipocHotelLila(), 'sipoc-hotel.lila');
+const idOf = (document: ProjectDocument, slug: string): string => processesOf(document).find((p) => p.slug === slug)!.id!;
+const sheets = (bytes: Uint8Array): string => Object.values(unzipSync(bytes)).map((entry) => strFromU8(entry)).join('\n');
+
+test('sipoc: --json is the engine object without persons; --process takes an id too', async () => {
+  const file = await sipocHotel();
+  const before = sha(file);
+  const document = read(file);
+  const id = idOf(document, 'check-in');
+  const engine = plain(processSipocWithoutPersons(await processSipoc(document, id)));
+  expect(await jsonOf('sipoc', file, '--process', 'check-in')).toEqual(engine);
+  expect(await jsonOf('sipoc', file, '--process', id)).toEqual(engine);
+  expect(await jsonOf('sipoc', file, '--process', 'check-in', '--persons')).toEqual(plain(await processSipoc(document, id)));
+  expect(sha(file)).toBe(before);
+  const several = await insights('sipoc', file);
+  expect(several).toMatchObject({ code: 1, out: '' });
+  expect(several.err).toBe((await insights('process', file)).err.replace('insights process', 'insights sipoc'));
+});
+
+test('sipoc: the text is a block per table with the five columns, external in words, in EN and ES', async () => {
+  const file = await sipocHotel();
+  const en = (await insights('sipoc', file, '--process', 'check-in')).out;
+  for (const heading of ['Table: ', 'Suppliers:', 'Inputs:', 'Process:', 'Outputs:', 'Customers:']) expect(en).toContain(heading);
+  expect(en).toContain('external (from Travel agency)');
+  expect(en).toContain('external (from Guests)');
+  expect(en).toContain('  a person (name left out)');
+  expect(en).not.toContain(PERSON_SUPPLIER);
+  expect(en).toMatch(/calls Billing \(billing\)/);
+  expect(en).toContain('References outside any process, not listed: ');
+  const es = (await insights('sipoc', file, '--process', 'check-in', '--locale', 'es')).out;
+  expect(es).toContain('Proveedores:');
+  expect(es).toContain('externo (por Travel agency)');
+  expect((await insights('sipoc', file, '--process', 'check-in', '--persons')).out).toContain(`person [${PERSON_SUPPLIER}] (not found)`);
+});
+
+test('sipoc: --xlsx and --csv are the engine exports, never over a file without --force', async () => {
+  const file = await sipocHotel();
+  const document = read(file);
+  const sipoc = await processSipoc(document, idOf(document, 'check-in'));
+  const [xlsx, csv] = [join(scratch, 's.xlsx'), join(scratch, 's.csv')];
+  const both = await insights('sipoc', file, '--process', 'check-in', '--xlsx', xlsx, '--csv', csv);
+  expect(both.code, both.err).toBe(0);
+  expect(readFileSync(xlsx)).toEqual(Buffer.from(processSipocWorkbook(sipoc).bytes));
+  expect(readFileSync(csv, 'utf8')).toBe(processSipocCsv(sipoc).text);
+  expect(both.out).toContain('References outside any process, not listed: ');
+  expect(both.out).toContain('Data objects and data stores not listed (');
+  rmSync(xlsx);
+  const refused = await insights('sipoc', file, '--process', 'check-in', '--xlsx', xlsx, '--csv', csv);
+  expect(refused.code).toBe(1);
+  expect(refused.err).toContain('already exists');
+  expect(() => readFileSync(xlsx)).toThrow();
+  expect((await insights('sipoc', file, '--process', 'check-in', '--csv', csv, '--force')).code).toBe(0);
+});
+
+test('sipoc: an unreadable process gives the reason, exit 0 like insights process; v2 says ids were not looked up', async () => {
+  const broken = withXml(await sipocHotelRepository(), 'archive', () => '<not-bpmn');
+  const file = write(await encodeLila(broken), 'broken.lila');
+  const card = await insights('process', file, '--process', 'archive');
+  const result = await insights('sipoc', file, '--process', 'archive', '--csv', join(scratch, 'u.csv'));
+  expect(result.code).toBe(card.code);
+  expect(result.out).toContain('Not checked: ');
+  expect(readFileSync(join(scratch, 'u.csv'), 'utf8')).toContain('unreadable');
+  const { catalog: _catalog, maps: _maps, formatVersion: _version, ...v2 } = await sipocHotelRepository();
+  const old = write(await encodeLila(v2), 'v2.lila');
+  expect((await insights('sipoc', old, '--process', 'check-in')).out).toContain('Ids were not looked up: the project has no catalog.');
+});
+
+test.each([BEN_CARTER, 'person-ben-carter'])('sipoc: no person name or id of %s unless --persons', async (person) => {
+  const leaky = await leakyHotelRepository(person);
+  for (const [name, document] of [['leaky.lila', leaky], ['sipoc.lila', await sipocHotelRepository()]] as const) {
+    const file = write(await encodeLila(document), name);
+    for (const { slug } of processesOf(read(file))) {
+      for (const locale of ['en', 'es']) {
+        const args = ['sipoc', file, '--process', slug, '--locale', locale, '--force'];
+        const [xlsx, csv] = [join(scratch, 'p.xlsx'), join(scratch, 'p.csv')];
+        const texts = [(await insights(...args)).out, (await insights(...args, '--json')).out];
+        await insights(...args, '--xlsx', xlsx, '--csv', csv);
+        texts.push(sheets(readFileSync(xlsx)), readFileSync(csv, 'utf8'));
+        for (const text of texts) expect(text, `${name} ${slug}`).not.toMatch(new RegExp(`${person}|person-ben|person-h|Ben Carter|Dana Kowal`));
+      }
+    }
+  }
+  const file = write(await encodeLila(await sipocHotelRepository({ catalog: SIPOC_CATALOG })), 'on.lila');
+  expect((await insights('sipoc', file, '--process', 'check-in', '--persons', '--json')).out).toContain(PERSON_SUPPLIER);
 });

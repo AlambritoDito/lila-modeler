@@ -3,7 +3,7 @@
 > Read this in: [Español](es/MCP.md)
 
 `packages/mcp` (`@lila-modeler/mcp`) provides a stdio [MCP](https://modelcontextprotocol.io) server
-backed by `@lila-modeler/engine`. Its twenty-five tools reuse the CLI validation and simulation pipeline — see
+backed by `@lila-modeler/engine`. Its fifty tools reuse the CLI validation and simulation pipeline — see
 [`docs/CLI.md`](CLI.md) for the same pipeline driven from a terminal instead of an MCP client.
 
 For the whole flow an agent follows — interview, outline, scenario, run, document, and seeing the
@@ -98,7 +98,7 @@ stderr). A `.lila` is UTF-8: a model inside it that is not is listed in the proj
   process of a `.lila`, all or none. Returns `{ file, slug, name, dryRun, summary, changes, removed,
   scenarioRemovals, notes, warnings, outline }`. See [Editing a process](#editing-a-process).
 
-- **`annotate_element({ project, process?, elementId, documentation?, responsibilities?, refs?, attributes?, dryRun?, locale? })`**
+- **`annotate_element({ project, process?, elementId, documentation?, responsibilities?, refs?, attributes?, suppliers?, customers?, dryRun?, locale? })`**
   writes the description, RACI, catalog references and extended attributes of one element of a
   `.lila` process. Returns `{ file, process, elementId, documentationOn?, dryRun, changed, written, before, after }`.
 - **`define_attribute({ project, process?, id?, name?, type?, appliesTo?, options?, default?, remove?, dryRun?, locale? })`**
@@ -843,8 +843,8 @@ Three read-only tools (`readOnlyHint: true`) over the views of
 
 ## Insights
 
-Three read-only tools (`readOnlyHint: true`) that answer what
-`lila insights process|object|summary --json` prints ([`docs/CLI.md`](CLI.md)): what one process
+Four read-only tools (`readOnlyHint: true`) that answer what
+`lila insights process|object|summary|sipoc --json` prints ([`docs/CLI.md`](CLI.md)): what one process
 involves, where an object is used and what is missing. `project` is a `.lila` file; a project folder
 is refused and nothing is written.
 
@@ -864,6 +864,16 @@ is refused and nothing is written.
   Each section brings at most 500 `rows` (fewer when the page would be too large); ask for the
   rest with `section` and `offset`. `total` is the only member the CLI's `--json` does not have.
 
+- **`get_process_sipoc({ project, process?, persons?, locale? })`** returns the SIPOC table of one
+  process ([`docs/SIPOC_AND_IMPACT.md`](SIPOC_AND_IMPACT.md) § 4): `{ id?, slug, name, checked,
+  tables, outside }`, or `unreadable` instead of `tables` and `outside`. Each table is a
+  `bpmn:process` with `suppliers`, `inputs`, `tasks` (in reading order), `outputs`, `customers` and
+  `dataObjects`; the columns are not related by row. `process` is a slug or the process id (when
+  the slug of one process is the id of another, the id wins), implicit when the project holds one.
+  `external` on a supplier or customer is the id of the nearest unit marked external, and
+  `checked: false` means ids were not looked up. No file is written; `lila insights sipoc` has
+  `--xlsx` and `--csv`.
+
 **Persons.** By default no answer carries a person's name: the holders of a role are its
 `positions` and a `personCount`, and a summary row about a person has neither name nor id.
 A person's id written where something else is expected (a risk owned by a person, say) reads
@@ -876,6 +886,10 @@ runs the project could not read come in a second text item, `{ "problems": [...]
 
 ```json
 { "name": "get_process_card", "arguments": { "project": "hotel.lila", "process": "check-in" } }
+```
+
+```json
+{ "name": "get_process_sipoc", "arguments": { "project": "hotel.lila", "process": "check-in" } }
 ```
 
 ```json
@@ -956,7 +970,11 @@ written. `dryRun: true` answers what would change and writes nothing.
   (`changed: false`). It writes where the app reads: a pool's description is the description of
   the process it references (written there, and named in `documentationOn`), and a process
   inside a pool keeps its RACI and references on the pool, so `responsibilities` or `refs` on
-  such a process are refused with a message that names the pool.
+  such a process are refused with a message that names the pool. `suppliers` and `customers` (`[{ "type": "unit"|"role", "ref": "<id>" }]`,
+  [SIPOC_AND_IMPACT.md](SIPOC_AND_IMPACT.md) § 2) replace that list of a process, named by itself
+  or by its pool; `[]` clears it. An id the catalog does not have is written, as in `refs`; another
+  `type` is refused unless the process already has that entry. Entries written by hand on the pool
+  are removed from it and `removedFromPools` says how many.
 - **`define_attribute`** declares an extended attribute (#633), so `annotate_element` can fill it
   in: `get_project` lists what a process defines. Pass the whole definition every time: `name`,
   `type` (`text`, `number`, `list`, `date`), `appliesTo` (`task`, `gateway`, `event`,
@@ -1181,6 +1199,7 @@ answer with a summary unless `detail: "full"`).
 | `get_process_card` | `lila insights process` | `--xlsx` (the workbook) is CLI only. |
 | `get_object_card` | `lila insights object` | `persons` is `--persons`; `--xlsx` is CLI only. |
 | `get_repository_summary` | `lila insights summary` | `persons` is `--persons`; `section` and `offset` page, which the CLI does not need; `--xlsx` is CLI only. |
+| `get_process_sipoc` | `lila insights sipoc` | `persons` is `--persons`; `--xlsx` and `--csv` are CLI only. |
 | `delete_catalog_object` | `lila catalog delete` | `replaceWith` is `--replace-with`, `removeReferences` is `--remove-references`. `deleteMeasurements` is `--delete-measurements`. |
 | `get_kpi_status` | `lila kpi status` | |
 | `list_kpi_measurements` | `lila kpi measurements` | The CLI lists all; `limit` is MCP only. |
