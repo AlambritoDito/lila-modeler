@@ -68,6 +68,14 @@ describe('a .lila whose records lie (#845)', () => {
     refused(patched(archive(6), 'model.bpmn', { 24: MODEL.length - 20 }));
   });
 
+  test('a deflated entry declaring 0 / 0 is refused; a really empty one opens', () => {
+    for (const name of ['notes.md', 'model.bpmn']) refused(patched(archive(6), name, { 20: 0, 24: 0 }));
+    for (const level of [0, 6] as const) {
+      const empty = decodeLilaArchive(archive(level, { 'empty.txt': new Uint8Array(0), 'dir/': new Uint8Array(0) }));
+      expect(empty.preserved.entries['empty.txt']).toHaveLength(0);
+    }
+  });
+
   test('a stored entry whose sizes disagree, or that does not reach the next record', () => {
     refused(patched(archive(0), 'notes.md', { 20: 10 }));
     refused(patched(archive(0), 'notes.md', { 24: 10 }));

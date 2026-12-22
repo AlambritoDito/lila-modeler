@@ -112,7 +112,8 @@ export function readZip(d: Uint8Array): Record<string, Uint8Array> {
       files[name] = d.slice(from, to);
     } else if (method === 8) {
       // One byte more than declared: a longer content fills it instead of being cut to fit.
-      const data = packed === 0 && size === 0 ? new Uint8Array(0) : inflateSync(d.subarray(from, to), { out: new Uint8Array(size + 1) });
+      // Never skipped, not even for 0 / 0: an empty deflate stream is 2 bytes, so 0 is a lie too.
+      const data = inflateSync(d.subarray(from, to), { out: new Uint8Array(size + 1) });
       if (data.length !== size) damaged(`${entry} does not inflate to its declared size`);
       files[name] = data;
     } else {
