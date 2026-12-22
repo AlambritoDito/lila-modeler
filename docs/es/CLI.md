@@ -786,7 +786,7 @@ Código de salida: `0`.
 
 Vistas de solo lectura de un `.lila`: qué involucra un proceso, dónde se usa un objeto y qué falta.
 Las mismas cifras que la app y las mismas respuestas que las tools MCP `get_process_card`,
-`get_object_card` y `get_repository_summary`. Ningún comando escribe el `.lila`, y una carpeta de
+`get_object_card`, `get_repository_summary`, `get_process_sipoc` y `get_impact_report`. Ningún comando escribe el `.lila`, y una carpeta de
 proyecto se rechaza.
 
 - `lila insights process <proyecto.lila> [--process slug]`: los roles (con letras RACI), sistemas,
@@ -812,8 +812,25 @@ proyecto se rechaza.
   `get_process_sipoc`. `--xlsx` y `--csv` (uno, o los dos a la vez) escriben las exportaciones del
   § 4.7; no se escribe ninguno si uno de ellos ya existe y no se da `--force`. El CSV no lleva los
   dos conteos, así que el comando los imprime.
+- `lila insights impact <proyecto.lila> --id id [--type tipo] [--csv salida.csv]`: «si esto cambia,
+  ¿a qué llega?» ([SIPOC_AND_IMPACT.md](SIPOC_AND_IMPACT.md) § 6), de un objeto del catálogo que no
+  sea una persona ni una posición, o de un proceso (`--type process`, por su id o slug; cuando el
+  slug de un proceso es el id de otro, gana el id). `--type` solo hace falta cuando el id es de
+  objetos de dos tipos, procesos incluidos, y el error los nombra. Lista los objetos, elementos,
+  procesos y nodos de mapa alcanzados, directos e indirectos por separado, y luego los ciclos y
+  cuántos procesos se leyeron, cuántas llamadas no resuelven a ningún proceso y cuántas ambiguas
+  podrían alcanzar también el informe. Con un proceso ilegible dice primero que el informe es parcial
+  y lo nombra; si no alcanza nada, `No se encontró nada en N procesos.` `--json` imprime el informe,
+  que es también lo que pagina `get_impact_report`. `--xlsx` y `--csv` escriben las exportaciones del
+  § 6.8, con las mismas reglas que `sipoc`. No hay `--persons`: el informe nunca nombra a una persona,
+  y el id o nombre de una persona escrito donde una relación o una razón lo cita se lee
+  `una persona (nombre omitido)`: un tipo RACI distinto de R, A, C o I que contenga el id o el nombre
+  de una persona, o `person-`, en cualquier parte y con cualquier mayúscula o minúscula, se reemplaza
+  entero; en la razón de un proceso ilegible, se reemplaza el id de una persona, y un nombre escrito
+  como en el catálogo y como palabra entera.
 
-Todos aceptan `[--json] [--xlsx salida.xlsx [--force]] [--persons] [--locale en|es]`. Sin flags
+Todos aceptan `[--json] [--xlsx salida.xlsx [--force]] [--locale en|es]` y, salvo `impact`,
+`[--persons]`. Sin flags
 imprimen texto. `--json` imprime la respuesta entera. `--xlsx` escribe el mismo libro que el motor de
 la app, de forma atómica: un archivo existente no se reemplaza sin `--force`, y el `.lila` nunca; con
 `--json`, la salida estándar solo lleva el JSON. Una cifra sin datos dice `sin datos` en el texto y
@@ -827,7 +844,8 @@ riesgo cuyo dueño es una persona) se lee `una persona (nombre omitido)`. `--per
 esta salida los envía al proveedor de su modelo
 ([`docs/CATALOG_TYPES.md`](../CATALOG_TYPES.md) § 4.3).
 
-Un rechazo (no es un `.lila`, proceso o id desconocido, un id de varios tipos, un tipo sin ficha)
+Un rechazo (no es un `.lila`, proceso o id desconocido, un id de varios tipos, un tipo sin ficha
+o sin informe de impacto)
 sale con `1`.
 
 ```bash
