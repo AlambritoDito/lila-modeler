@@ -120,7 +120,7 @@ describe('lila catalog export', () => {
     symlinkSync(file, join(scratch, 'link.xlsx'));
     const cases: [string[], string][] = [
       [['--out', join(scratch, 'role.csv')], 'lila catalog export: a CSV catalog sheet is one table: give its type. missing --type role|unit|system|document.'],
-      [['--out', join(scratch, 'x.xlsx'), '--type', 'risk'], '"risk" is not a catalog type this build can create'],
+      [['--out', join(scratch, 'x.xlsx'), '--type', 'risk'], '"risk" has no catalog sheet yet'],
       [['--out', join(scratch, 'x.xlsx'), '--type', 'constructor'], '"constructor" is not a catalog type'],
       [['--out', join(scratch, 'x.xlsx'), '--type', '__proto__'], '"__proto__" is not a catalog type'],
       [['--out', join(scratch, 'taken.xlsx')], 'already exists; nothing was written'],
