@@ -583,7 +583,7 @@ describe('one set of descriptors', () => {
   test('every `BpmnModdle(` and `moddleExtensions` of the sources takes both', () => {
     const found = sources.flatMap(([file, text]) => [...text.matchAll(/\b(?:BpmnModdle\(([^)]*)\)|moddleExtensions\s*:\s*([^\n]*?)\s*(?:[,}]|$))/gm)].map((match) => [file, match[1] ?? match[2]!]));
     // Two read or write no element of Lila: they take no descriptor. `moddle.ts` declares the function.
-    const bare = found.filter(([, given]) => given !== 'LILA_MODDLE').map(([file]) => file!);
+    const bare = found.filter(([, given]) => !/^LILA_MODDLE(?:,|$)/.test(given)).map(([file]) => file!);
     expect([...new Set(bare)].sort()).toEqual(['packages/engine/src/bpmn/drawable.ts', 'packages/engine/src/bpmn/edit-layout.ts', 'packages/engine/src/bpmn/moddle.ts']);
     expect(found.length - bare.length).toBeGreaterThanOrEqual(15);
     const importers = sources.filter(([, text]) => /from '[^']*\.moddle\.json'/.test(text)).map(([file]) => file);

@@ -173,8 +173,9 @@ catalog/<type>/<id>.json       one file per catalog object
   and optionally `description` and `attributes` (a list of `{ "name", "value" }` text pairs). The
   types of this version are `role` (`unitRef`), `unit` (`parentRef`), `system` (`ownerRef`, `url`)
   and `document` (`ownerRef`, `url`); a `url` is an `http`/`https` address that is shown as a link
-  and never fetched. Attachments are not part of this version (their contract is
-  [attachments](ATTACHMENTS.md), not built). Fields this version does not know are kept, in their
+  and never fetched. A `document`'s `attachment` is read and checked ([attachments](ATTACHMENTS.md)
+  § 2.6: what is wrong with one is reported in `problems`, and the file is always kept); no
+  operation adds, opens or removes one yet. Fields this version does not know are kept, in their
   order. Objects of a type it does not know (`risk`, `control`, `kpi`…) are read with their envelope
   checked and every field kept, as read-only objects; [the catalog types](CATALOG_TYPES.md) (RM-03)
   specify `position`, `person`, `risk-scale`, `risk`, `control` and `kpi`, which are read this way
@@ -201,7 +202,7 @@ catalog/<type>/<id>.json       one file per catalog object
   its path — is excluded and explained in `problems`, and kept byte for byte: other objects may
   point at it, and fixing it by hand must not cost it.
 - **`limits`**, the manifest's optional attachment limits, are written back as found; an invalid
-  member is reported in `problems`.
+  member (1 GiB, 1,073,741,824, is the largest) is reported in `problems`.
 - **Older builds refuse to open it cleanly**: 1.0.0-beta.15 up to 1.0.2 with `LILA-MANIFEST`
   («declares version 3»; a folder with `E-MANIFEST`), and the builds that only read version 1 with
   «no model.bpmn». Opening changes no file. Saving *over* it is not as safe: «Save As» onto a
@@ -302,7 +303,8 @@ contract](REPOSITORY_CONTRACT.md) § 1.4):
   does a scenario or a run that could not be read (#725).
 - The names reserved for later phases — `maps/`, `analysis/`, `dashboards/`, `records/`,
   `attachments/` and `processes/<slug>/process.json` — are kept without a report, and make the
-  repository version 3. `maps/` is specified by [the map format](MAPS_FORMAT.md), `attachments/`
+  repository version 3. Under `attachments/`, a file no document refers to, one whose size is not
+  the one its document declares, and a name that is not an attachment's are kept and reported. `maps/` is specified by [the map format](MAPS_FORMAT.md), `attachments/`
   by [attachments](ATTACHMENTS.md) and `records/kpi-observation/` by [KPI
   measurements](KPI_MEASUREMENTS.md). The files of maps and measurements this build can read are part
   of the document; every other file of those folders, one it could not read included, is kept.

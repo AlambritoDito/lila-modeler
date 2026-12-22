@@ -85,7 +85,8 @@ async function describe(
   document: ProjectDocument,
   process: RepositoryProcess,
   { date, locale, persons }: RepositoryManualOptions,
-): Promise<{ blocks: readonly DocBlock[]; left: readonly string[]; elements: ReadonlyMap<string, ElementLabel> }> {
+  measured: ReadonlySet<string> | undefined,
+): Promise<{ blocks: readonly DocBlock[]; left: readonly string[]; elements: ReadonlyMap<string, ElementLabel>; places: ReadonlyMap<string, string> }> {
   const C = messages(locale).cli;
   const xml = process.model.xml;
   // The process the scenarios target, the one the app simulates (#546).
@@ -104,6 +105,7 @@ async function describe(
   if (parsed.unsupported.length > 0) left.push(C.manualNotSimulated(parsed.unsupported.length));
   if (Object.keys(parsed.elsewhere ?? {}).length > 0) left.push(C.manualOtherProcesses());
   const elements = await readElementLabels(xml);
+  const places = new Map<string, string>();
   const { blocks } = build(
     {
       ir, annotations, textNotes, subprocesses, lanes, nodeLanes, laneParents, pool, poolName, types,
@@ -113,9 +115,9 @@ async function describe(
       withoutPersons: persons !== true,
     },
     undefined,
-    { chapter: elements },
+    { chapter: elements, measured, places },
   );
-  return { blocks, left, elements };
+  return { blocks, left, elements, places };
 }
 
 /** «Calls» and «Called by» of `slug`, one process per row, linked to its chapter when it has one. */
@@ -277,6 +279,12 @@ interface KpiRow {
   readonly date: string;
 }
 
+/** By process slug: what each model's elements are called, and the ones a table must number (#1128). */
+interface Named {
+  readonly elements: Map<string, ReadonlyMap<string, ElementLabel>>;
+  readonly places: Map<string, ReadonlyMap<string, string>>;
+}
+
 /** The tables of KPI values (#989): the one of the KPIs annex, and per chapter the one of its KPIs. */
 interface KpiTables {
   readonly annex: readonly DocBlock[];
@@ -294,7 +302,7 @@ async function kpiTables(
   index: UsageIndex,
   chosen: readonly RepositoryProcess[],
   labels: ReadonlyMap<string, string>,
-  elements: ReadonlyMap<string, ReadonlyMap<string, ElementLabel>>,
+  { elements, places }: Named,
   listed: readonly CatalogObject[],
   referenced: ReadonlyMap<string, readonly CatalogObject[]>,
   linked: (kpi: CatalogObject) => Cell,
@@ -314,9 +322,11 @@ async function kpiTables(
   const bySlug = new Map(chosen.map((process) => [process.slug, process]));
   const slugById = new Map(chosen.flatMap((p) => (p.id === undefined ? [] : [[p.id, p.slug] as const])));
 
-  /** A process of the manual, or one of its elements, by name: never by an id. */
+  /** A process of the manual, or one of its elements, by name (and number, as its chapter heads it): never by an id. */
   const placeName = (slug: string, element: string | undefined): string => {
     if (element === undefined) return labels.get(slug)!;
+    const told = places.get(slug)?.get(element);
+    if (told !== undefined) return told;
     const found = elements.get(slug)?.get(element);
     // Without the elements of the model, whether it is there is not known: only that it is an element.
     if (found === undefined) return elements.has(slug) ? C.manualKpiNoElement() : C.manualElementType('');
@@ -438,7 +448,7 @@ async function catalogParts(
   incomplete: readonly DocBlock[],
   /** Said only over the annexes, where the counts are. */
   uncounted: readonly DocBlock[],
-  elements: ReadonlyMap<string, ReadonlyMap<string, ElementLabel>>,
+  names: Named,
   options: RepositoryManualOptions,
 ): Promise<Catalog> {
   const { locale, persons } = options;
@@ -613,7 +623,7 @@ async function catalogParts(
     ...incomplete,
   ];
   const values = await kpiTables(
-    document, index, chosen, labels, elements, listed.get('kpi')!, referenced,
+    document, index, chosen, labels, names, listed.get('kpi')!, referenced,
     (kpi) => [{ text: name[2](kpi) as string, anchor: anchors.get(kpi) }],
     options,
   );
@@ -685,8 +695,19 @@ export async function buildRepositoryManual(document: ProjectDocument, options: 
   blocks.push({ kind: 'contents', title: C.docContents() });
   /** Where each chapter's catalog table goes: the index is built after the chapters, then they are filled in. */
   const tables: (readonly [number, string])[] = [];
-  /** By slug: what each model's elements are called. */
-  const elements = new Map<string, ReadonlyMap<string, ElementLabel>>();
+  const named: Named = { elements: new Map(), places: new Map() };
+  /** By process id: the elements with a measured value of a KPI of the catalog. */
+  const measured = new Map<string, Set<string>>();
+  const kpis = new Set((document.catalog ?? []).flatMap((object) => (object.type === 'kpi' ? [object.id] : [])));
+  for (const file of document.measurements ?? []) {
+    if (!kpis.has(file.id)) continue;
+    for (const { process, element } of file.measurements) {
+      if (process === undefined || element === undefined) continue;
+      let ids = measured.get(process);
+      if (ids === undefined) measured.set(process, (ids = new Set()));
+      ids.add(element);
+    }
+  }
 
   for (const [at, process] of chosen.entries()) {
     await pause?.();
@@ -701,9 +722,10 @@ export async function buildRepositoryManual(document: ProjectDocument, options: 
     const drawing = await draw(process.model.xml);
     let content: readonly DocBlock[] = [];
     try {
-      const read = await describe(document, process, options);
+      const read = await describe(document, process, options, process.id === undefined ? undefined : measured.get(process.id));
       content = read.blocks;
-      elements.set(process.slug, read.elements);
+      named.elements.set(process.slug, read.elements);
+      named.places.set(process.slug, read.places);
       for (const line of read.left) missing(line);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -773,7 +795,7 @@ export async function buildRepositoryManual(document: ProjectDocument, options: 
     uncounted.push({ kind: 'paragraph', text: line });
     for (const process of others) notes.push(C.manualNote(labels.get(process.slug)!, `${line} ${process.message}`));
   }
-  const { annexes, chapters, cover } = await catalogParts(document, index, chosen, labels, anchors, incomplete, uncounted, elements, options);
+  const { annexes, chapters, cover } = await catalogParts(document, index, chosen, labels, anchors, incomplete, uncounted, named, options);
   // From the last, so the earlier places hold.
   for (const [at, slug] of tables.reverse()) blocks.splice(at, 0, ...(chapters.get(slug) ?? []));
   blocks.splice(contentsAt, 0, ...cover);
