@@ -1,5 +1,6 @@
 import type { SaveOutcome } from '../../desktop/src/bridge.js';
 // @vitest-environment jsdom
+import { hotelOrgRepository } from './catalogOrg.fixture';
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -4073,12 +4074,12 @@ it('the native menu opens the catalog entries and learns their state; on a loose
   await act(async () => root.unmount());
   root = createRoot(container);
   await act(async () => root.render(<App store={session} />));
-  const botones = () => [T.catalogo.panel.abrir, T.raci.abrir, T.arbolProcesos.abrir]
+  const botones = () => [T.catalogo.panel.abrir, T.raci.abrir, T.arbolProcesos.abrir, T.organigrama.abrir]
     .map((nombre) => [...container.querySelectorAll<HTMLButtonElement>('.menu-archivo button')].find((b) => b.textContent === nombre)!);
 
   await abrirDocumento(hotelRepository());
   expect(setMenuState).toHaveBeenLastCalledWith({ catalog: true, loose: false, undoCatalog: false, map: false, maps: false });
-  expect(botones().map((b) => [b.disabled, b.title])).toEqual([[false, ''], [false, ''], [false, '']]);
+  expect(botones().map((b) => [b.disabled, b.title])).toEqual([[false, ''], [false, ''], [false, ''], [false, '']]);
   await act(async () => { menu!('raci'); });
   await vistaRaciLista();
   await act(async () => { vistaRaci()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); });
@@ -4093,7 +4094,7 @@ it('the native menu opens the catalog entries and learns their state; on a loose
   expect(container.textContent).toContain(T.app.diagramaSuelto);
   expect(setMenuState).toHaveBeenLastCalledWith({ catalog: false, loose: true, undoCatalog: false, map: false, maps: false });
   expect(botones().map((b) => [b.disabled, b.title])).toEqual([
-    [true, T.catalogo.necesitaProyecto], [true, T.catalogo.necesitaProyecto], [true, T.catalogo.necesitaProyecto],
+    [true, T.catalogo.necesitaProyecto], [true, T.catalogo.necesitaProyecto], [true, T.catalogo.necesitaProyecto], [true, T.catalogo.necesitaProyecto],
   ]);
   // The native entry is disabled there too; an action that still arrives opens nothing.
   await act(async () => { menu!('catalogo'); });
@@ -7770,4 +7771,23 @@ describe('export and print a map; the native menu knows when a map is shown (#79
     await act(async () => { puente.menu('abrirMapa'); });
     expect(mapa()).toBeNull();
   });
+});
+
+it('the organization chart opens from the File menu and ⌘K and hands a row to the catalog panel (#790)', async () => {
+  lienzoQueRecuerda();
+  await abrirDocumento(hotelOrgRepository());
+  await click(T.organigrama.abrir);
+  const carta = () => container.querySelector<HTMLDialogElement>('dialog.organigrama');
+  expect(carta()?.open).toBe(true);
+  await act(async () => { [...carta()!.querySelectorAll<HTMLButtonElement>('.catalogo-objeto')].find((b) => b.textContent === 'Dana Kowal')!.click(); });
+  expect(carta()).toBeNull();
+  const panel = container.querySelector<HTMLDialogElement>('dialog.catalogo')!;
+  expect(panel.querySelector('.catalogo-objeto[aria-current="true"] .nombre')!.textContent).toBe('Dana Kowal');
+  await act(async () => { panel.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); });
+
+  await abrirConTeclado();
+  await escribir(T.organigrama.abrir);
+  expect(opciones()).toEqual([T.organigrama.abrir]);
+  await teclaPaleta('Enter');
+  expect(carta()?.open).toBe(true);
 });

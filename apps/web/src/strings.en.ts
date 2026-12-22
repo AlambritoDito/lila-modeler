@@ -2454,6 +2454,20 @@ export const en = {
     enMapas: 'On maps',
     enNingunMapa: 'Not on any map',
   },
+  /** The organization chart (#790): a dialog from the File menu and ⌘K, derived from the catalog. */
+  organigrama: {
+    abrir: 'Organization chart…',
+    titulo: 'Organization chart',
+    cerrar: 'Close',
+    jefe: 'Head',
+    desempena: (roles: string): string => `Performs: ${roles}`,
+    reportaA: (puestos: string): string => `Reports to: ${puestos}`,
+    yOtros: (n: number): string => `and ${n} more`,
+    puestosSinUnidad: 'Positions without a unit',
+    personasSinPuesto: 'Persons without a position',
+    sinPuestos: 'No positions yet: add them in the catalog.',
+    vacio: 'Nothing to show yet.',
+  },
   /** #807: the tables as keyboard grids: why a cell cannot be edited, and what the live region says. */
   tabla: {
     identidad: 'Identity: never edited',

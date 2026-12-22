@@ -238,6 +238,8 @@ export interface AgentToolMessages {
   catalogEitherOption: (first: string, second: string) => string;
   catalogBadLocale: (value: string, accepted: string) => string;
   catalogBadPair: (option: string, value: string) => string;
+  catalogAssessOnlyRisk: (type: string) => string;
+  catalogDefaultScaleRange: (field: string, level: number, levels: number) => string;
   // `lila catalog export|import`, `lila process elements`, export_catalog_sheet, import_catalog_sheet (#823)
   tableExtension: (file: string) => string;
   catalogCsvType: () => string;
@@ -545,6 +547,8 @@ const en: AgentToolMessages = {
   catalogEitherOption: (first, second) => `give ${first} or ${second}, not both.`,
   catalogBadLocale: (value, accepted) => `--locale only accepts: ${accepted}; got "${value}".`,
   catalogBadPair: (option, value) => `${option} "${value}" must be likelihood,impact: two whole numbers, e.g. 3,4.`,
+  catalogAssessOnlyRisk: (type) => `only risks are assessed, not "${type}".`,
+  catalogDefaultScaleRange: (field, level, levels) => `"${field}" is ${level}, above the ${levels} levels of the default scale.`,
   tableExtension: (file) => `${file}: give an .xlsx or a .csv file.`,
   catalogCsvType: () => 'a CSV catalog sheet is one table: give its type.',
   catalogExported: (file) => `Catalog: ${file}`,
@@ -843,6 +847,8 @@ const es: AgentToolMessages = {
   catalogEitherOption: (first, second) => `indica ${first} o ${second}, no los dos.`,
   catalogBadLocale: (value, accepted) => `--locale solo acepta: ${accepted}; llegó "${value}".`,
   catalogBadPair: (option, value) => `${option} "${value}" debe ser probabilidad,impacto: dos números enteros, por ejemplo 3,4.`,
+  catalogAssessOnlyRisk: (type) => `solo se evalúan riesgos, no "${type}".`,
+  catalogDefaultScaleRange: (field, level, levels) => `"${field}" vale ${level}, más que los ${levels} niveles de la escala por defecto.`,
   tableExtension: (file) => `${file}: indica un archivo .xlsx o .csv.`,
   catalogCsvType: () => 'una hoja de catálogo CSV es una sola tabla: indica su tipo.',
   catalogExported: (file) => `Catálogo: ${file}`,

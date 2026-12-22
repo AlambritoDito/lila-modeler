@@ -19,6 +19,9 @@ import {
   type ProcessUse,
   type UnitNode,
   type UnresolvedReference,
+  orgChart,
+  type OrgPosition,
+  type OrgUnitNode,
 } from '@lila-modeler/engine/project';
 
 /** Accents and case ignored, as the pickers and ⌘K search. */
@@ -116,6 +119,69 @@ export function unitRows(catalog: readonly CatalogObject[]): UnitRow[] {
   };
   for (const root of unitTree(catalog)) walk(root, 1);
   return rows;
+}
+
+/** One row of the organization chart (#790). `level` is its `aria-level`, 1 for a root. */
+export type OrgRow =
+  | { readonly kind: 'unit'; readonly object: CatalogObject; readonly level: number; readonly cycle: boolean; readonly cycleWith?: CatalogObject }
+  | {
+    readonly kind: 'position'; readonly object: CatalogObject; readonly level: number; readonly head: boolean;
+    readonly roles: readonly string[]; readonly unresolvedRoles: readonly string[];
+    /** The names of the first positions it reports to, joined (`''` for none), and how many are left out. */
+    readonly reportsTo: string;
+    readonly moreReportsTo: number;
+  }
+  | { readonly kind: 'person'; readonly object: CatalogObject; readonly level: number };
+
+/**
+ * Head positions named in one «Reports to»: every position under a unit lists all its heads, so
+ * without a bound H heads and P positions would draw H × P names.
+ */
+export const REPORTS_TO_SHOWN = 20;
+
+/**
+ * The engine's `orgChart` flattened (#790): each unit, then its positions one level deeper, each
+ * followed by its persons one level deeper, then its child units. No recursion: a `parentRef` chain
+ * may be thousands of units deep.
+ */
+export function orgRows(chart: ReturnType<typeof orgChart>): { tree: OrgRow[]; unplacedPositions: OrgRow[]; unplacedPersons: OrgRow[] } {
+  const units = new Map<string, CatalogObject>();
+  const names = new Map<string, string>();
+  const nodes: { node: OrgUnitNode; level: number }[] = [];
+  const pending = chart.units.map((node) => ({ node, level: 1 })).reverse();
+  for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
+    nodes.push(next);
+    units.set(next.node.unit.id, next.node.unit);
+    for (const p of next.node.positions) names.set(p.position.id, p.position.name);
+    for (let i = next.node.children.length - 1; i >= 0; i -= 1) pending.push({ node: next.node.children[i]!, level: next.level + 1 });
+  }
+
+  // Positions of one unit share their `reportsTo` array (read-only): each is named once.
+  const joined = new Map<readonly string[], string>();
+  const reportsTo = (ids: readonly string[]): string => {
+    let text = joined.get(ids);
+    if (text === undefined) joined.set(ids, text = ids.slice(0, REPORTS_TO_SHOWN).map((id) => names.get(id) ?? id).join(', '));
+    return text;
+  };
+  const place = (rows: OrgRow[], p: OrgPosition, level: number): void => {
+    rows.push({
+      kind: 'position', object: p.position, level, head: p.head,
+      roles: p.roles.map((r) => r.name), unresolvedRoles: p.unresolvedRoles,
+      reportsTo: reportsTo(p.reportsTo), moreReportsTo: Math.max(0, p.reportsTo.length - REPORTS_TO_SHOWN),
+    });
+    for (const person of p.persons) rows.push({ kind: 'person', object: person, level: level + 1 });
+  };
+
+  const tree: OrgRow[] = [];
+  for (const { node, level } of nodes) {
+    const cycle = node.cycle === true;
+    const cycleWith = cycle && typeof node.unit.parentRef === 'string' ? units.get(node.unit.parentRef) : undefined;
+    tree.push({ kind: 'unit', object: node.unit, level, cycle, ...(cycleWith !== undefined ? { cycleWith } : {}) });
+    for (const p of node.positions) place(tree, p, level + 1);
+  }
+  const unplacedPositions: OrgRow[] = [];
+  for (const p of chart.unplacedPositions) place(unplacedPositions, p, 1);
+  return { tree, unplacedPositions, unplacedPersons: chart.unplacedPersons.map((object) => ({ kind: 'person', object, level: 1 })) };
 }
 
 /** A process as the index reads it: its slug, its process id when it has one, and its BPMN. */
