@@ -23,6 +23,7 @@ import {
   processesOf,
   processIds,
   withMaps,
+  withProcesses,
   type ProcessDocument,
   type ProjectDocument,
 } from '../../src/project/index.js';
@@ -368,6 +369,39 @@ describe('deleteLilaProcess and maps', () => {
     expect(error.uses).toEqual(['map-h0t3lm4pr00t/node-ch3ck0ut0001']);
     expect(error.message).toMatch(/^E-PROCESO-EN-USO: process check-out is shown on maps by 1 node: map-h0t3lm4pr00t\/node-ch3ck0ut0001\./);
     await expect(deleteLilaProcess({ file, process: 'check-out', locale: 'es' })).rejects.toThrow(/^E-PROCESO-EN-USO: el proceso check-out aparece en mapas/);
+    expect(sha(readFileSync(file))).toBe(before);
+  });
+
+  test.each(['en', 'es'] as const)('a map that would pass 2 MiB once detached is still refused as in use, or as too large with removeReferences (%s, #1047)', async (locale) => {
+    const { document, preserved } = decodeLilaArchive(hotelWithMaps());
+    const checkOut = processesOf(document).find((p) => p.slug === 'check-out')!;
+    const nodes = Array.from({ length: 1000 }, (_, i) => ({
+      id: `node-${String(i).padStart(12, '0')}`,
+      kind: 'process' as const,
+      x: Math.floor(i / 50) * 200,
+      y: (i % 50) * 100,
+      width: 160,
+      height: 60,
+      target: { process: checkOut.id! },
+    }));
+    const renamed = withProcesses(document, processesOf(document).map((p) => (p === checkOut ? { ...p, name: 'n'.repeat(3000) } : p)));
+    const hotel = mapOf(document, HOTEL_MAP_ID);
+    const big = withMaps(renamed, (document.maps ?? []).map((m) => (m === hotel ? { ...m, nodes, links: [] } : m)));
+    const file = put('hotel.lila', encodeLila(big, preserved));
+    const before = sha(readFileSync(file));
+
+    const refused = await deleteLilaProcess({ file, process: 'check-out', dryRun: true, locale }).catch((e: unknown) => e as Error & { code?: string; uses?: string[] });
+    expect(refused.code).toBe('E-PROCESO-EN-USO');
+    expect(refused.uses).toHaveLength(1000);
+    expect(refused.message).toContain(locale === 'en' ? 'is shown on maps by 1000 nodes' : 'aparece en mapas en 1000 nodos');
+    expect(refused.message).toContain('(+980)');
+    await expect(deleteLilaProcess({ file, process: 'check-out', locale })).rejects.toThrow(/^E-PROCESO-EN-USO: /);
+
+    for (const dryRun of [true, false]) {
+      const large = await deleteLilaProcess({ file, process: 'check-out', removeReferences: true, dryRun, locale }).catch((e: unknown) => e as Error & { code?: string });
+      expect(large.code).toBe('LILA-MAP-INVALID');
+      expect(large.message).toMatch(locale === 'en' ? /^map map-h0t3lm4pr00t would be larger than 2 MiB .*Nothing was written\.$/ : /^el mapa map-h0t3lm4pr00t pasaría de 2 MiB .*No se escribió nada\.$/);
+    }
     expect(sha(readFileSync(file))).toBe(before);
   });
 

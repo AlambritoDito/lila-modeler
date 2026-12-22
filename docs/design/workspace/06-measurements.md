@@ -61,8 +61,8 @@ Nothing below exists. Size is relative: **S** one issue, **M** two to four, **L*
 | Phase | Contents | Size | Main risk | Done when |
 |---|---|---|---|---|
 | 0. Gate | an independent critic; the owner looks at the prototypes | S | building the wrong thing | `Design gate: PASS` |
-| 1. Foundations | shell out of `App.tsx`; `lila.interfaz`; `Selection` and `go`; nine views without their dialog; derived colours | L | regressions in the classic interface, with `App.tsx` at 4,702 lines | B1 and B2 of [4.9](04-computer.md#49-requirements-for-the-build) |
-| 2. Studio frame | dock, documents, history, Model, Simulate and Results | L | unmounting bpmn-js; detached windows | [`check-studio.mjs`](tools/check-studio.mjs) translated to the app passes; T1–T4 as in 6.2; B3, B5, B6, B8 |
+| 1. Foundations | shell out of `App.tsx`; `lila.interfaz`; `Selection` and `go`; nine views and the process card without their dialog; derived colours | L | regressions in the classic interface, with `App.tsx` at 4,745 lines | B1 and B2 of [4.9](04-computer.md#49-requirements-for-the-build) |
+| 2. Studio frame | dock, documents, one undo, Model, Simulate and Results | L | unmounting bpmn-js; detached windows | [`check-studio.mjs`](tools/check-studio.mjs) translated to the app passes; T1–T4 as in 6.2; B3, B5, B6, B8, B10, B11 |
 | 3. Repository in Studio | Repository panel, inspector for objects, pages, search, Problems, Repository, Risks and Read | L | search speed with 14,000 elements | T5–T10 as in 6.2 on the 200-process repository; B4, B7; every row of [part 7](07-coverage.md) |
 | 4. Finish | keyboard everywhere, Help, saved layouts, seven themes, Spanish, 200 % zoom, reader with VoiceOver | M | the details that make it feel finished are left for later | the tables of [part 4](04-computer.md) hold in the app; B9, before Studio is offered beyond preview |
 | 5. Decide | Studio as default? | S | keeping two interfaces costs in every later epic | the owner decides |
