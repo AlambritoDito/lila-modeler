@@ -126,7 +126,7 @@ Today: tabs Properties, Documentation, Simulation. In Studio: one list of sectio
 
 | Today | In Studio | |
 |---|---|---|
-| Scenario menu: choose, duplicate, create, rename, delete, extends, save | Scenario panel, first line and its “…” | ● choose, ◐ rest |
+| Scenario menu: choose, duplicate, rename, what it extends, save. **Create and delete do not exist today**; they are new | Scenario panel, first line and its “…” | ● choose, ◐ rest |
 | Import Excel or CSV, template, undo the import, Advanced JSON | same “…”; undoing the import is Undo | ◐ |
 | Six steps, with their state and problems; ⌥1–⌥6 | Scenario panel, always in sight as an index over the form of the active step | ● |
 | Arrivals, Times (14 distributions, fixed cost, loop), Routes, Resources (capacity, shifts, costs, calendar, type, tasks, role of the catalog), Calendars (templates, week, holidays, repetitions), Run (length, warm-up, replications, seed, units, currency, service level, time zone) | the forms of today, moved whole: `Paso*` components. The prototype draws the first fields of each | ● first fields, ○ rest |

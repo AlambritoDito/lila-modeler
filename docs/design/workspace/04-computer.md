@@ -326,10 +326,10 @@ Today there is one modeler. Opening another process creates a new one and destro
 | What is alive | **One bpmn-js modeler per open process**, plus those that are closed but still have entries in the history. The rest is not mounted |
 | Where it lives | In a registry above both shells. A document that shows a process attaches its modeler (`attachTo`, as `Modeler.tsx` does today when it changes diagram) and detaches it when hidden. Changing tab, half, dock or layout never destroys it |
 | Hidden ones | detached, without overlays or replay; on showing, `canvas.resized()` and its own zoom and scroll |
-| Limit | 12 modelers (about 11 MB of memory with 155 elements each). To make room: first one that is hidden and has no steps in the history; then the oldest entries are forgotten until a hidden one has none. A tab whose modeler went is still a tab: showing it imports the process again |
+| Limit | 12 modelers (about 11 MB of memory with 155 elements each), canvases of maps included. To make room, in this order: a hidden one that no entry names; the **oldest** entries, if forgetting them frees one; the **furthest to redo**, if that frees one; all the redo and then the oldest. What is on screen, what Classic left waiting and the change being undone are never touched, even if that passes the limit by a few. A tab whose modeler went is still a tab: showing it imports the process again |
 | Two halves | two different processes, both editable; or one process and any view of it. **The same diagram never twice**: a modeler has one place. Its Card, Text or Elements can stand beside it |
 | Comparing | two read-only viewers (`NavigatedViewer`, as `MapasComparados` today); the modeler waits, detached |
-| Map | its canvas is a view over the project document; it has no limit |
+| Map | the same as a diagram: one canvas per open map, with its own `commandStack` (`MapCanvas` has it today), in the same registry. Below, “modeler” means either |
 
 ### Undo: one history for the project
 
@@ -337,7 +337,7 @@ In Studio there is one line of changes, in the order made, for diagrams, maps, c
 
 - *Why not one per process:* deleting a role rewrites several processes. With separate stacks, undoing one of them could leave the catalog and the diagrams saying different things; today's app refuses that case with a notice. In a single order it cannot happen.
 - A change that touches several places is **one** entry; its parts are undone in reverse. A new change discards what could be redone.
-- Saving does not empty it. “Unsaved” means: the position in the history is not the one saved. Opening another file empties it.
+- Saving does not empty it. “Unsaved” is **not** read from the history: it is the one computation of today (`dirty` in `App.tsx`), shared by both interfaces, with all it counts: models, scenarios, runs, catalog, maps, measurements and a value being typed. As in Classic, undoing a change to a diagram back to what was saved still says “Unsaved”: it may ask once too often, it never shows work as saved when it is not. Opening another file empties the history; so do Reload after a change on disk and restoring a recovered copy. “Keep mine” does not.
 - Runs are not in it. Undoing marks results as out of date, as editing does. Files attached to a document are not copied into it: the entry holds the object, and the file waits where #913 keeps removed files.
 - The keys ⌘Z and ⇧⌘Z are taken from bpmn-js and given to the window.
 - In Classic, Undo and Redo act only on the diagram or map on screen, and “Undo last catalog change” stays a separate command, whether or not Studio was used. Neither opens another process. Changes made in Studio are never lost by crossing: those Classic cannot undo stay in the history for the return to Studio. If something undone in Classic makes an entry impossible to undo exactly, that entry leaves the history and Studio says so.
@@ -354,41 +354,48 @@ In Studio there is one line of changes, in the order made, for diagrams, maps, c
 
 | Part of an entry | Keeps | Undone by |
 |---|---|---|
-| One command on a canvas | nothing but its two versions; the command is in the `commandStack` of its modeler | `undo()` in that modeler |
+| One command on a canvas | its two versions and **which modeler** has the command. Two modelers of one process can be at the same version; only that one is asked | `undo()` in that modeler. If it is not the one shown, it takes its place first |
+| A change made in place on a live diagram or map, outside its `commandStack`: the references a catalog change rewrites, the name of a map | what changed and how to put it back, and which modeler | the same in-place change of today (`referencias`), in reverse. The commands before and after it stay in the `commandStack` |
 | Any other change | the text of the file before and after, `null` when there was none | putting back the earlier text |
 
 - Only the files that changed are kept, and equal texts are held once: the text after one change is the text before the next.
-- **The rule that makes it exact:** a part is undone only when its file is at the version the part left it at, and redone only when it is at the version it started from. In Studio that is always so, because nothing else writes. Text is not compared: after undoing on the canvas bpmn-js can write the same model in another order (`flowNodeRef`).
+- **The rule that makes it exact:** a part is undone only when its file, and the modeler it names, are at the version the part left them at, and redone only when they are at the version it started from. One version is always one content. In Studio that is always so, because nothing else writes. Text is not compared: after undoing on the canvas bpmn-js can write the same model in another order (`flowNodeRef`).
+- A text part never imports into, or destroys, a modeler that an entry names. It leaves it aside at its version, and when the file returns to that version that modeler is shown again; only when there is none is the text imported. This holds in both directions, and for deleting a process and undoing its creation, where the text is `null` and the tab closes.
+- **Revisions are not content.** The text an entry keeps of the manifest, a map or an object is compared and put back without its revision. An undo or a redo raises the revision, as any change does; none ever goes back, and a file that returns takes a number above any it had. Saving changes revisions, not versions. Of the manifest the history holds only the name of the project, its limits, and which processes there are, their order, ids, slugs and names. The step to version 3 is never undone, as today.
+- **Runs are not undone, but they are not lost either.** Those of a process or a scenario that goes, by deleting it or by undoing its creation, wait with the entry and return with it, marked as out of date. They count in its size.
 
 **When a diagram has both kinds.** A catalog change rewrites Archive, closed, as text. Archive is opened and edited; then both are undone. The second undo needs the text from before the change, which the modeler never had. It is **not** imported into the same modeler, because that empties its `commandStack` and leaves the first redo with nothing to call. Instead:
 
 1. That modeler, already back at the version it was opened at, is **set aside** with its commands to redo.
 2. Another one imports the earlier text and takes its place, zoom and scroll.
-3. Redoing the catalog change brings the first modeler back; redoing the edit calls its `redo()`. A new change discards the redo and destroys it.
+3. Redoing the catalog change brings the first modeler back; redoing the edit calls its `redo()`. A new change discards the redo, and the modeler goes if no other entry names it.
 
-The one set aside counts among the 12. If room is needed and nothing older is left to forget, the furthest entries to redo go first. [`check-history.mjs`](tools/check-history.mjs) runs this sequence on bpmn-js: set aside, the redo is exact; imported again, there is nothing to redo.
+The one set aside counts among the 12. [`check-history.mjs`](tools/check-history.mjs) runs this sequence on bpmn-js: set aside, the redo is exact; imported again, there is nothing to redo. [`history-model.mjs`](tools/history-model.mjs) is all of these rules as a small program, tried with random sequences; it is where `studio/historia/` starts.
 
 **Limits, and what the person is told**
 
 | Limit | Why |
 |---|---|
 | 100 entries | what a person can go back through |
-| **256 MB of text**, counted at 2 bytes per character | the 200 synthetic diagrams are 12.7 MB of characters. A change that rewrites them all costs 25 MB in the count, and the first one twice that. Measured with 100 of them: 9 stay, 123 MB of memory (244 MB with letters outside Latin). A change to one object costs a few KB and to one closed process about 250 KB, so the 100 come first |
+| **256 MB of text**, counted at 2 bytes per character, waiting runs included | the 200 synthetic diagrams are 12.7 MB of characters. A change that rewrites them all costs 25 MB in the count, and the first one twice that. Measured with 100 of them: 9 stay, 123 MB of memory (244 MB with letters outside Latin). A change to one object costs a few KB and to one closed process about 250 KB, so the 100 come first |
 | 12 modelers | above |
 
 | An entry leaves when | What is said |
 |---|---|
 | one of the limits is passed: the **oldest**, never one in the middle | at the end of the history the button is disabled with “Lila keeps the last 100 changes” or “Earlier changes took too much memory to keep”. If one change pushes out others by its size, its message says so at once: “Deleted Auditor in 140 processes. 12 earlier changes can no longer be undone” |
+| room is needed for a modeler, or for runs that start to wait, and forgetting older entries is not enough: the **furthest to redo** | in the message of what caused it: “3 changes can no longer be redone: too many diagrams are open” or “… there is no memory to keep them”. At the end, the disabled Redo gives the same reason |
 | one change alone passes 256 MB | that one stays, by itself: Classic too keeps the whole project before the last catalog change |
 | a new change is made after undoing | nothing, as in every program: Redo is disabled |
 | something undone in Classic leaves it impossible to undo exactly | on returning to Studio, once: “2 changes can no longer be undone, because part of them was undone in Classic: Delete Auditor, Rename Auditor” |
 
-**In Classic.** Its commands call what they call today. The history only listens, so that the return works:
+**In Classic.** Its commands call what they call today, and never wait for the history.
 
-- ⌘Z on the canvas takes back the last command of that diagram. If it is the last entry of the history, the position moves back. If later changes elsewhere follow it, the entry has been undone, so it leaves. If the entry had other parts (a role deleted in the catalog and in this diagram), those remain done and it can no longer be undone exactly: it leaves with a notice, and so does any older one that no longer meets the rule of versions. Redo in Classic enters as a new change.
-- “Undo last catalog change” enters as a new change with its texts, so Studio can undo it too.
-- Opening another process still starts with an empty ⌘Z, as today, on a new modeler. The one Studio used is set aside, and returns when its diagram is again at its version.
-- Until Studio is used for the first time in a session there is one modeler, as today: when Classic leaves a process, its commands leave the history. They are already lost in Classic (#974).
+- **Until Studio is used for the first time in a session there is no history**: nothing listens, nothing is kept, there is one modeler, and “Undo last catalog change” keeps what it keeps today. The history starts empty on the first visit, and its disabled button says “Lila keeps changes from the moment you open Studio”. What was done before is undone in Classic, as always.
+- After that visit the history listens, so that the return works. Listening is synchronous and comes after the command. If it fails, the history is emptied and Studio says so; the command of Classic is already done.
+- ⌘Z on the canvas takes back the last command of that diagram or map, whatever was done after it elsewhere. A catalog change is not one of those commands: ⌘Z passes over it, as today. If the command is the whole of the last entry, the position moves back. In any other case the diagram takes a **new** version, never the earlier one, and every entry, to undo or to redo, that no longer meets the rule of versions leaves, with the notice. Redo in Classic enters as a new change.
+- “Undo last catalog change” enters as a new change with its texts, so Studio can undo it too. Undoing or redoing in Studio a change that touches the catalog or the list of processes leaves that command with nothing to undo, as using it does: what it holds is the whole catalog of before, and it would put back something else.
+- Opening another process, or the next one when the one on screen is deleted, still starts with an empty ⌘Z, as today, on a new modeler. The one an entry names is set aside, and returns when its diagram is again at its version. One that no entry names is destroyed, as today.
+- **A visit to Studio is not leaving the canvas.** The diagram and the map that Classic had on screen wait whole, with their `commandStack`, and nothing takes their place for lack of room. Coming back to them, ⌘Z goes on where it was, for a map too. Coming back to another diagram or map is changing to it, as in Classic. A change made in Studio that redraws the map (a process deleted, whose boxes lose their link) starts its ⌘Z again, as today.
 
 ### Writing to a process that is not on the canvas
 
@@ -397,7 +404,7 @@ T8 needs it, and today's table answers “Open Archive to edit it”.
 1. The registry gives the modeler of that process. If there is none it creates it hidden, outside the window, as `crearCandidato()` does today, and imports it (the row shows it is working after 200 ms).
 2. The change goes through the same canvas commands as if the process were in front. There is **one way to write**, so names, references and lanes follow the same rules.
 3. The process is marked as changed, its run becomes out of date, the entry enters the history, and the live region says “Auditor is now responsible for File documents, in Archive. Undo”.
-4. Changes to the catalog that rewrite many processes keep the path they have (`cambiarCatalogoEnProcesos`): commands on the live ones; for the rest, the text before and after, without opening 200 modelers. If one of these is opened later and the change undone, its modeler is set aside ([above](#undo-one-history-for-the-project)).
+4. Changes to the catalog that rewrite many processes keep the path they have (`cambiarCatalogoEnProcesos`): in place, outside the `commandStack`, on those that have a modeler; for the rest, the text before and after, without opening 200 modelers. If one of these is opened later and the change undone, its modeler is set aside ([above](#undo-one-history-for-the-project)).
 
 **When it cannot be done**, nothing is written, what was typed stays, and the row says why:
 
@@ -464,14 +471,17 @@ export interface HistoryEntry {
   readonly at: Ref | null;           // what undo selects, where it can be seen
   readonly parts: readonly Change[]; // undone from the last to the first
 }
-/** Path of a file inside the .lila: `processes/archive/model.bpmn`, `catalog/role/<id>.json`, `lila-project.json`… Never a run. */
+/** Path of a file inside the .lila: `processes/archive/model.bpmn`, `catalog/role/<id>.json`, `records/kpi-observation/<id>.json`, `lila-project.json`… Never a run. */
 export type ProjectFile = string;
 /** Grows with every change of that file; undo returns to the earlier one. Never reused. */
 export type Version = number;
-/** Undone only when `file` is at `to`; redone only when it is at `from`. */
+/** Undone only when `file`, and `modeler` where there is one, are at `to`; redone only when they are at `from`. */
 export type Change =
-  | { readonly on: 'canvas'; readonly file: ProjectFile; readonly from: Version; readonly to: Version } // one command of the modeler that is at `to`
+  | { readonly on: 'canvas'; readonly file: ProjectFile; readonly from: Version; readonly to: Version; readonly modeler: number } // one command of that modeler, or canvas of a map; the number is never reused
+  | { readonly on: 'in-place'; readonly file: ProjectFile; readonly from: Version; readonly to: Version; readonly modeler: number; readonly changes: InPlace; readonly revert: InPlace } // outside the commandStack
   | { readonly on: 'text'; readonly file: ProjectFile; readonly from: Version; readonly to: Version; readonly before: string | null; readonly after: string | null };
+/** The references of a diagram that a catalog change rewrites, or the name of a map: both keep the ⌘Z of their canvas. */
+export type InPlace = ReferenceChanges | { readonly name: string };
 export declare const HISTORY_LIMITS: { readonly entries: 100; readonly bytes: 268_435_456; readonly modelers: 12 }; // bytes: 2 per character, equal texts once
 /** Selects `ref` in this view and scrolls to it. False when the view does not contain it; it never opens anything. */
 export type Reveal = (ref: Ref) => boolean;
@@ -520,7 +530,7 @@ export interface ViewProps<S = unknown> extends PanelProps {
 }
 ```
 
-`ProjectDocument` is the engine's; `ElementChange`, `CatalogOperation`, `ScenarioChange` and `MapChange` are the operations that the properties panel, the catalog, the steps and the map editor already build, given a name.
+`ProjectDocument` is the engine's; `ReferenceChanges` is the one of `catalogDelete.ts`; `ElementChange`, `CatalogOperation`, `ScenarioChange` and `MapChange` are the operations that the properties panel, the catalog, the steps and the map editor already build, given a name.
 
 ### Who touches what
 
@@ -583,7 +593,7 @@ The rule of the handoff holds: **one chain of web PRs at a time touches `App.tsx
 | Undo in the catalog | create, rename, delete with replacement in four processes, one of them on screen; ⌘Z, then “Undo last catalog change”; the same with one process edited afterwards, which today refuses |
 | Changing process | edit A, open B, edit it, return to A, ⌘Z; by tab, by a call, from the tree and from a map |
 
-From step 8 on, the same script also runs after a visit to Studio that changes nothing, and after one that edits A and gives a role in B: the record of what is done afterwards in Classic is the same.
+From step 8 on, the same script also runs after a visit to Studio that changes nothing, and after one that edits A and gives a role in B: the record of what is done afterwards in Classic is the same. The visit that changes nothing is also made in the middle of the steps, with a map half edited: its ⌘Z goes on.
 
 And: no existing test is edited (`git diff` over `*.test.*` that already existed is empty; a file that moves leaves a re-export at its old path); the desktop smoke test passes; Classic's first load does not download Studio's code.
 
@@ -593,8 +603,8 @@ Binding. They come from the two independent reviews of this proposal. “In the 
 
 | | Requirement | How it is tested | In the prototype |
 |---|---|---|---|
-| **B1** | Phase 1 changes nothing in Classic: neither what is seen nor what it does. | Existing tests pass **without edits**; in every PR the captures and the script of behaviour [above](#proof-that-classic-is-untouched), before and after, are equal. | — |
-| **B2** | Project, selection, unsaved state and history survive both crossings. In Classic each command undoes what it undoes today. | Browser tests. (a) In Studio edit a diagram, the catalog and a scenario; select; undo one; cross to Classic: project, selection and “unsaved” are the same, ⌘Z acts only on the diagram on screen; return: what was not undone in Classic can be undone. (b) The same sequence of edits and ⌘Z in Classic, with and without a visit to Studio before it, gives the same result. (c) A role deleted in Studio that rewrote the diagram on screen; ⌘Z in Classic; return: that entry has gone, the notice names it, and the rest is undone exactly. All with two processes edited, and with a run in progress. | — |
+| **B1** | Phase 1 changes nothing in Classic: neither what is seen nor what it does. | Existing tests pass **without edits**; in every PR the captures and the script of behaviour [above](#proof-that-classic-is-untouched), before and after, are equal. On the repository of 200 processes, ten catalog changes that rewrite them all take the same time and leave the same memory as on the base, within 5 %, in a session that has not opened Studio. With a listener that throws, the script of behaviour gives the same record. | — |
+| **B2** | Project, selection, unsaved state and history survive both crossings. In Classic each command undoes what it undoes today. | Browser tests. (a) In Studio edit a diagram, the catalog and a scenario; select; undo one; cross to Classic: project, selection and “unsaved” are the same, ⌘Z acts only on the diagram on screen; return: what was not undone in Classic can be undone. (b) The same sequence of edits and ⌘Z in Classic, with and without a visit to Studio before it, gives the same result. (c) In Studio, edit the diagram on screen and then delete a role it uses. ⌘Z in Classic takes back the edit and leaves the role deleted, as without Studio. Return: the entries that can no longer be exact have gone, the notice names them, and the rest is undone exactly. (d) A run and nothing else, on a saved project: both interfaces say “Unsaved”. All with two processes edited, and with a run in progress. | — |
 | **B3** | A damaged stored layout always opens the default one. An address that no longer exists never leaves a blank window: its tab is dropped and a notice says why (“Archive is no longer in this project”); if it was the only one, Home opens. | Unit test of the sanitiser with a list of values: not JSON, `null`, `[]`, a string, `{"model":{}}`, unknown panel, panel twice, three groups, negative or huge size, another version, unknown layout; and 200 generated at random. In the browser: each one, reload, the diagram and a panel are visible, no error in the console. Addresses, both stored and typed: a deleted process, map and object, an unknown view, an unknown type, `#/process/constructor`; and undoing the creation of a process that is open. | nine values of the layout. **Not the addresses:** an unknown one still leaves the prototype blank |
 | **B4** | On the repository of 200 processes, opening, searching, changing tab and typing are **no slower than Classic**, and within: search 150 ms after the last key, a tab already open 100 ms, a key typed 50 ms, first paint of a list 200 ms. | Script on `npm run synthetic -- --size l`, production build, median and 95th percentile of 20, Classic and Studio one after the other on the same machine. Fails if the median of Studio passes Classic's by more than 10 % or any limit is passed at the 95th. Where Classic has no equivalent, the limit alone. | — |
 | **B5** | A tree, a list, a table, a tab strip or a tool group is **one** Tab stop; arrows move inside. In the inspector, as in [4.6](#46-keyboard). | Browser test, **with a task selected** and all its sections unfolded: at most 45 stops outside the inspector and 30 inside it, in each of the six layouts, with 8 and with 200 processes; in each tree ↑ ↓ ← → Home End; focus is never lost after an edit, a close, a change of layout or an undo that changes document. | Model with nothing selected: 32. **Not with a task:** 76 to 103, because each header, link, × and Add of its inspector is a stop |
@@ -603,4 +613,4 @@ Binding. They come from the two independent reviews of this proposal. “In the 
 | **B8** | T1 keeps typing on the shape. | [`measure-today.mjs`](tools/measure-today.mjs) translated to Studio: T1 in 3 actions, 0 changes of surface, with the focus in the shape's editor. | 3 / 0 / 0 |
 | **B9** | Before Studio stops being a *Preview*: a pass with a real screen reader, and **two or three people new to Lila** trying T1, T5 and T8. It is not optional and cannot be done by an agent. | VoiceOver with Safari or Chrome over the ten tasks, by keyboard alone, with written notes. The people: without help, noting whether they finish, how long, and where they stop. Anyone who does not finish a task is a defect to fix before going on. Until then Studio is labelled *Preview*, in Settings and in its own bar. | — |
 | **B10** | Undo and Redo stay where the person is. | Browser tests. The RACI matrix open, a role given from Problems to a task of Archive; ⌘Z: the matrix is still there with that cell selected, the message names Archive and offers Redo, the focus is not on the body. The same with the changed object in no open view: its document opens and Back returns. Two edits in each of two processes and ⌘Z held: it stops after the second, and goes on when pressed again. | — (it opens the document of the change, and leaves the focus on the body) |
-| **B11** | The history is exact and bounded in bytes. | In Node: 1,000 random sequences of changes, undo, redo, opening, closing and crossing, with limits lowered so that entries leave; every undo and redo returns the files to those of that version, and what cannot be exact is not offered. In the browser: a catalog change rewrites a closed process, it is opened and edited, both undone, both redone; the model is the one before undoing. 100 catalog changes that rewrite 200 processes: the count never passes 256 MB, the memory of the page grows less than 10 % over that, and the button says why there is nothing earlier. | [`check-history.mjs`](tools/check-history.mjs): the sequence on bpmn-js and the memory, outside the prototype |
+| **B11** | The history is exact and bounded in bytes. | In Node, the random sequences of [`history-model.mjs`](tools/history-model.mjs) on the real module: changes, undo, redo, opening, closing and crossing, creating, renaming and deleting processes, catalog changes on processes with and without a modeler, two modelers of one process at the same version, runs, saving and reloading, with limits lowered so that entries leave. Every undo and redo returns the files to those of that version, no revision ever goes down, no run made before is shown as up to date for another content, none is lost, nothing is shown as saved that is not, and what cannot be exact is not offered and is said. In the browser: a catalog change rewrites a closed process, it is opened and edited, both undone, both redone; the model is the one before undoing. 100 catalog changes that rewrite 200 processes: the count never passes 256 MB, the memory of the page grows less than 10 % over that, and the button says why there is nothing earlier. | Outside the prototype: [`check-history.mjs`](tools/check-history.mjs), the sequence on bpmn-js and the memory; `history-model.mjs`, the rules |
