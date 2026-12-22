@@ -597,6 +597,12 @@ export function writeExportFile(file: string, contents: string | Uint8Array, opt
   return target;
 }
 
+/** Several files the caller names: every conflict is reported before the first one is written. */
+export function writeExportFiles(files: readonly (readonly [string, string | Uint8Array])[], options: WriteExportOptions = {}): string[] {
+  for (const [file] of files) assertWritable(absolute(file), options, options.locale ?? 'en');
+  return files.map(([file, contents]) => writeExportFile(file, contents, options));
+}
+
 /**
  * Writes several files into `directory` (the CSV export): every conflict is reported before the
  * first file is written, then each file is published atomically. Returns their absolute paths.

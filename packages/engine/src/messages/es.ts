@@ -133,7 +133,9 @@ const ES_USAGE = `Uso: lila validate <archivo.bpmn|proyecto.lila> [--process slu
                        [--dry-run] [--no-layout] [--json]
      lila process annotate <proyecto.lila> <idElemento> [--process slug] [--documentation texto]
                            [--responsibility R|A|C|I:rol ...] [--clear-responsibilities]
-                           [--ref tipo=id ...] [--attribute id=valor ...] [--dry-run] [--json]
+                           [--ref tipo=id ...] [--attribute id=valor ...]
+                           [--supplier unit=id|role=id ...|--clear-suppliers]
+                           [--customer unit=id|role=id ...|--clear-customers] [--dry-run] [--json]
      lila process raci <proyecto.lila> [--process slug] [--json|--csv]
      lila process export-bpmn -p <proyecto.lila> [--process slug] [--out archivo.bpmn] [--force]
      lila process import -p <proyecto.lila> --bpmn <archivo.bpmn> [--replace] [--process slug]
@@ -204,6 +206,7 @@ const ES_USAGE = `Uso: lila validate <archivo.bpmn|proyecto.lila> [--process slu
      lila insights process <proyecto.lila> [--process slug]
      lila insights object <proyecto.lila> --id id [--type tipo]
      lila insights summary <proyecto.lila>
+     lila insights sipoc <proyecto.lila> [--process slug] [--csv salida.csv]
                         (todo subcomando de lila insights acepta además [--json]
                         [--xlsx salida.xlsx [--force]] [--persons] [--locale en|es])
      lila kpi status <proyecto.lila> [--process slug] [--today YYYY-MM-DD]
@@ -255,8 +258,9 @@ Comandos:
              o los riesgos y controles de un proceso; --xlsx escribe el registro completo).
              Ver docs/es/CLI.md.
   insights   Solo lectura: process (la ficha de un proceso), object (la ficha de un rol, unidad,
-             sistema, documento, riesgo o control: dónde se usa) y summary (lo que falta en el
-             repositorio). Los nombres y ids de personas se omiten salvo con --persons; son datos
+             sistema, documento, riesgo o control: dónde se usa), summary (lo que falta en el
+             repositorio) y sipoc (proveedores, entradas, tareas, salidas y clientes de un
+             proceso). Los nombres y ids de personas se omiten salvo con --persons; son datos
              personales, que recibe el proveedor del modelo de un agente. Ver docs/es/CLI.md.
   mcp        Arranca el servidor MCP por stdio (para Claude Code / Desktop). Ver docs/MCP.md.
 
@@ -325,6 +329,9 @@ Opciones de process annotate:
   --ref tipo=id     systemRef, documentRef, riskRef, controlRef, kpiRef, input u output;
                     repetible; reemplaza las listas de los tipos dados (tipo= vacía uno).
   --attribute k=v   Un atributo extendido por id o nombre; repetible; "k=" quita su valor.
+  --supplier t=id   unit=<id> o role=<id>, repetible; reemplaza los proveedores del proceso
+                    (nombra el proceso o su pool). --clear-suppliers los quita.
+  --customer t=id   Lo mismo para sus clientes; --clear-customers los quita.
   --dry-run         Muestra el resultado sin escribir.
 
 Opciones de process import:

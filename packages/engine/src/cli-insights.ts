@@ -1,8 +1,8 @@
 /**
- * `lila insights process|object|summary` (#927): the CLI side of the MCP tools `get_process_card`,
- * `get_object_card` and `get_repository_summary`, over the same `@lila-modeler/engine/project-fs`
- * functions; `--json` prints what those tools return. Read only: the one file it writes is `--xlsx`,
- * never the `.lila`. Names and ids of persons are left out unless `--persons`.
+ * `lila insights process|object|summary` (#927) and `sipoc` (#1011): the CLI side of the MCP tools
+ * `get_process_card`, `get_object_card`, `get_repository_summary` and `get_process_sipoc`, over the same `@lila-modeler/engine/project-fs`
+ * functions; `--json` prints what those tools return. Read only: the only files it writes are `--xlsx`
+ * and, for `sipoc`, `--csv`, never the `.lila`. Names and ids of persons are left out unless `--persons`.
  */
 import { parse } from './cli-catalog.js';
 import { agentToolMessages, messages, type Locale } from './messages/index.js';
@@ -11,14 +11,17 @@ import {
   lilaObjectCardWorkbook,
   lilaProcessCard,
   lilaProcessCardWorkbook,
+  lilaProcessSipoc,
+  lilaProcessSipocExports,
   lilaRepositorySummary,
   lilaRepositorySummaryWorkbook,
   writeExportFile,
+  writeExportFiles,
   type LilaObjectCard,
 } from './project-fs/index.js';
-import type { CardEntry, CardReference, ProcessCard, RepositorySummary, SummaryActivity, SummarySection } from './project/index.js';
+import type { CardEntry, CardReference, ProcessCard, ProcessSipoc, RepositorySummary, SipocDocument, SipocParty, SipocTable, SummaryActivity, SummarySection } from './project/index.js';
 
-const SUBCOMMANDS = ['process', 'object', 'summary'] as const;
+const SUBCOMMANDS = ['process', 'object', 'summary', 'sipoc'] as const;
 /** The same limit as the risk views: a name repeats once per use in the text. */
 const MAX_TEXT_CHARS = 50_000_000;
 
@@ -175,6 +178,88 @@ function summaryText(line: Line, summary: RepositorySummary, locale: Locale): vo
   if (summary.unreadable.length > 0) block(line, T.insightUnreadableSheet(), summary.unreadable.map((p) => `${p.name} (${p.slug}): ${p.message}`), locale);
 }
 
+/** What a SIPOC says about itself and its CSV does not hold (RM-06 § 4.5, § 4.7). */
+function sipocNotes(line: Line, sipoc: ProcessSipoc, locale: Locale): void {
+  const T = agentToolMessages(locale);
+  if (!sipoc.checked) line(T.sipocNotLookedUp());
+  if (!('tables' in sipoc)) return line(`${T.insightNotChecked()}: ${sipoc.unreadable}`);
+  for (const table of sipoc.tables) line(T.sipocDataObjects(table.name || table.bpmnProcess, table.dataObjects));
+  line(T.sipocOutside(sipoc.outside));
+}
+
+function sipocTable(line: Line, table: SipocTable, checked: boolean, units: ReadonlyMap<string, string>, locale: Locale): void {
+  const T = agentToolMessages(locale);
+  // Without a catalog nothing was looked up, and a person's text is not an id.
+  const entryText = (e: SipocParty | SipocDocument): string =>
+    e.name !== undefined ? `${e.name} (${e.id})` : !checked || e.person === true ? e.id : named(e, locale);
+  const party = (p: SipocParty): string => {
+    const from = p.external;
+    const external = from === undefined ? '' : `, ${p.type === 'unit' && from === p.id ? T.sipocExternal() : T.sipocExternalFrom(units.get(from) ?? from)}`;
+    return `${p.type === '' ? '' : `${p.type} `}${entryText(p)}${external}`;
+  };
+  const document = (d: SipocDocument): string =>
+    `${entryText(d)}: ${d.uses.map((u) => (u.processLevel ? T.riskProcessLevel() : elementText(u.element, u.elementName))).join('; ')}`;
+  const names = new Map(table.tasks.map((t) => [t.element, t.name]));
+  const tasks = table.tasks.map((t) => {
+    const inside = t.parent === undefined ? '' : `, ${T.sipocInside(elementText(t.parent, names.get(t.parent) ?? ''))}`;
+    const calls = t.calls === undefined ? ''
+      : `, ${T.sipocCalls('slug' in t.calls ? `${t.calls.name} (${t.calls.slug})` : t.calls.person === true ? t.calls.calledElement : `[${t.calls.calledElement}] (${T.insightNotFound()})`)}`;
+    return `${elementText(t.element, t.name)}${inside}${calls}`;
+  });
+  line(`${T.sipocTable()}: ${table.name === '' ? table.bpmnProcess : `${table.name} (${table.bpmnProcess})`}`);
+  block(line, T.sipocSuppliers(), table.suppliers.map(party), locale);
+  block(line, T.sipocInputs(), table.inputs.map(document), locale);
+  block(line, T.sipocProcess(), tasks, locale);
+  block(line, T.sipocOutputs(), table.outputs.map(document), locale);
+  block(line, T.sipocCustomers(), table.customers.map(party), locale);
+}
+
+function sipocText(line: Line, sipoc: ProcessSipoc, units: ReadonlyMap<string, string>, locale: Locale): void {
+  const T = agentToolMessages(locale);
+  line(`SIPOC: ${sipoc.name} (${sipoc.slug}${sipoc.id === undefined ? '' : `, ${sipoc.id}`})`);
+  if ('tables' in sipoc) {
+    for (const table of sipoc.tables) sipocTable(line, table, sipoc.checked, units, locale);
+    line(T.sipocNotRelated());
+  }
+  sipocNotes(line, sipoc, locale);
+}
+
+async function sipocCommand(
+  request: { readonly file: string; readonly locale: Locale; readonly persons: boolean; readonly process: string | undefined },
+  values: { readonly json?: boolean; readonly xlsx?: string; readonly csv?: string; readonly force?: boolean },
+): Promise<number> {
+  const { locale } = request;
+  const C = messages(locale).cli;
+  const T = agentToolMessages(locale);
+  const { xlsx, csv } = values;
+  const exporting = xlsx !== undefined || csv !== undefined;
+  const answer = exporting
+    ? await lilaProcessSipocExports(request, { xlsx: xlsx !== undefined, csv: csv !== undefined })
+    : { ...(await lilaProcessSipoc(request)), workbook: undefined, csv: undefined };
+  let written: string[] = [];
+  if (exporting) {
+    const files: [string, string | Uint8Array][] = [];
+    if (answer.workbook !== undefined) files.push([xlsx!, answer.workbook.bytes]);
+    if (answer.csv !== undefined) files.push([csv!, answer.csv.text]);
+    written = writeExportFiles(files, { overwrite: values.force === true, source: answer.file, locale });
+    for (const report of [answer.workbook?.report, answer.csv?.report]) {
+      for (const { id, column } of report?.lossy ?? []) console.error(`${C.warningLabel()} ${T.tableReportLossy(id, column)}`);
+      for (const { id, column, length } of report?.tooLong ?? []) console.error(`${C.warningLabel()} ${T.tableReportTooLong(id, column, length)}`);
+    }
+  }
+  for (const { file, message } of answer.problems) console.error(`${C.warningLabel()} ${file}: ${message}`);
+  // With `--json`, stdout holds the JSON and nothing else.
+  if (values.json === true) console.log(JSON.stringify(answer.sipoc, null, 2));
+  else if (!exporting) print(locale, (line) => sipocText(line, answer.sipoc, answer.units, locale));
+  else {
+    print(locale, (line) => {
+      for (const file of written) line(file);
+      if (csv !== undefined) sipocNotes(line, answer.sipoc, locale);
+    });
+  }
+  return 0;
+}
+
 function usageError(command: string, body: string, locale: Locale): number {
   console.error(messages(locale).cli.commandError(`insights ${command}`, body));
   return 1;
@@ -183,7 +268,8 @@ function usageError(command: string, body: string, locale: Locale): number {
 async function command(sub: (typeof SUBCOMMANDS)[number], argv: readonly string[], locale: Locale): Promise<number> {
   const options = {
     json: { type: 'boolean' }, xlsx: { type: 'string' }, force: { type: 'boolean' }, persons: { type: 'boolean' }, locale: { type: 'string' },
-    ...(sub === 'process' ? { process: { type: 'string' as const } } : {}),
+    ...(sub === 'process' || sub === 'sipoc' ? { process: { type: 'string' as const } } : {}),
+    ...(sub === 'sipoc' ? { csv: { type: 'string' as const } } : {}),
     ...(sub === 'object' ? { id: { type: 'string' as const }, type: { type: 'string' as const } } : {}),
   } as const;
   const { values, positionals, locale: lang } = parse(argv, options, locale);
@@ -191,6 +277,9 @@ async function command(sub: (typeof SUBCOMMANDS)[number], argv: readonly string[
   if (positionals.length !== 1) return usageError(sub, C.expectedPositionals('<project.lila>'), lang);
   if (sub === 'object' && values.id === undefined) return usageError(sub, C.expectedPositionals('--id <id>'), lang);
   const request = { file: positionals[0]!, locale: lang, persons: values.persons === true };
+  if (sub === 'sipoc') {
+    return sipocCommand({ ...request, process: values.process as string | undefined }, values as Parameters<typeof sipocCommand>[1]);
+  }
   const ofProcess = { ...request, process: values.process as string | undefined };
   const ofObject = { ...request, id: values.id as string, type: values.type as string | undefined };
   const warn = (problems: readonly { readonly file: string; readonly message: string }[]): void => {

@@ -58,6 +58,7 @@ import {
   lilaCatalogObject,
   lilaObjectCard,
   lilaProcessCard,
+  lilaProcessSipoc,
   lilaRepositorySummary,
   lilaUsages,
   updateLilaCatalogObject,
@@ -143,6 +144,15 @@ export function registerAgentTools(
     .optional()
     .describe('Save a model with validation errors as a diagram that does not simulate; the errors come back in `notes`. Default false: refused.');
 
+  const partiesSchema = z
+    .array(
+      z.object({
+        type: z.string().describe('role or unit.'),
+        ref: z.string().describe('Id of the catalog object.'),
+      }),
+    )
+    .optional();
+
   server.registerTool(
     'annotate_element',
     {
@@ -156,7 +166,9 @@ export function registerAgentTools(
         'id or name ("" removes a value) and checked against the project\'s attribute definitions. ' +
         'Writes where the app reads: a pool\'s description goes to the process it references ' +
         '(`documentationOn`), and the RACI and references of a process inside a pool belong to ' +
-        'the pool (annotating them on the process is refused). Returns `before` and `after` as the ' +
+        'the pool (annotating them on the process is refused). `suppliers` and `customers` replace ' +
+        'that list of the process ([] clears it): name the process or its pool, and entries written ' +
+        'by hand on the pool are removed from it (`removedFromPools` says how many). Returns `before` and `after` as the ' +
         'app shows the element; `dryRun` writes nothing. Like `lila process annotate`.',
       inputSchema: z.object({
         project: projectSchema,
@@ -180,15 +192,17 @@ export function registerAgentTools(
           .record(z.string(), z.string())
           .optional()
           .describe('Extended attribute values by attribute id or name; "" removes one.'),
+        suppliers: partiesSchema.describe('The whole list of who provides what the process needs; [] clears it.'),
+        customers: partiesSchema.describe('The whole list of who receives what the process produces; [] clears it.'),
         dryRun: dryRunSchema,
         locale: localeSchema,
       }),
     },
-    async ({ project, process, elementId, documentation, responsibilities, refs, attributes, dryRun, locale }): Promise<CallToolResult> => {
+    async ({ project, process, elementId, documentation, responsibilities, refs, attributes, suppliers, customers, dryRun, locale }): Promise<CallToolResult> => {
       try {
         return textResult(
           await annotateLilaElement({
-            file: project, process, elementId, documentation, responsibilities, refs, attributes, dryRun, locale: localeOf(locale),
+            file: project, process, elementId, documentation, responsibilities, refs, attributes, suppliers, customers, dryRun, locale: localeOf(locale),
           }),
         );
       } catch (error) {
@@ -607,6 +621,35 @@ export function registerAgentTools(
         return summaryPage(summary, problems, section, offset ?? 0);
       } catch (error) {
         return failure('get_repository_summary', error);
+      }
+    },
+  );
+
+  server.registerTool(
+    'get_process_sipoc',
+    {
+      title: 'Get process SIPOC',
+      description:
+        'Read-only. The SIPOC table of one process of a .lila: one of `tables` per bpmn:process, with ' +
+        '`suppliers`, `inputs`, `tasks` (in reading order), `outputs`, `customers` and `dataObjects` ' +
+        '(how many are drawn and not listed). The columns are not related by row. `outside` counts ' +
+        'references on no process, `checked: false` means ids were not looked up, and `unreadable` ' +
+        '(instead of `tables`) says why the model cannot be read. `external` on a supplier or customer ' +
+        'is the id of the unit marked external. Like `lila insights sipoc --json`.',
+      inputSchema: z.object({
+        project: projectSchema,
+        process: z.string().optional().describe('Id or slug of the process (the id wins); implicit when the .lila holds one.'),
+        persons: personsSchema,
+        locale: localeSchema,
+      }),
+      annotations: { readOnlyHint: true },
+    },
+    async ({ project, process, persons, locale }): Promise<CallToolResult> => {
+      try {
+        const { sipoc, problems } = await lilaProcessSipoc({ file: project, process, persons, locale: localeOf(locale) });
+        return insightResult(sipoc, problems);
+      } catch (error) {
+        return failure('get_process_sipoc', error);
       }
     },
   );

@@ -129,7 +129,9 @@ const EN_USAGE = `Usage: lila validate <file.bpmn|project.lila> [--process slug]
                          [--dry-run] [--no-layout] [--json]
        lila process annotate <project.lila> <elementId> [--process slug] [--documentation text]
                              [--responsibility R|A|C|I:role ...] [--clear-responsibilities]
-                             [--ref kind=id ...] [--attribute id=value ...] [--dry-run] [--json]
+                             [--ref kind=id ...] [--attribute id=value ...]
+                             [--supplier unit=id|role=id ...|--clear-suppliers]
+                             [--customer unit=id|role=id ...|--clear-customers] [--dry-run] [--json]
        lila process raci <project.lila> [--process slug] [--json|--csv]
        lila process export-bpmn -p <project.lila> [--process slug] [--out file.bpmn] [--force]
        lila process import -p <project.lila> --bpmn <file.bpmn> [--replace] [--process slug]
@@ -200,6 +202,7 @@ const EN_USAGE = `Usage: lila validate <file.bpmn|project.lila> [--process slug]
        lila insights process <project.lila> [--process slug]
        lila insights object <project.lila> --id id [--type type]
        lila insights summary <project.lila>
+       lila insights sipoc <project.lila> [--process slug] [--csv out.csv]
                           (every lila insights subcommand also takes [--json] [--xlsx out.xlsx
                           [--force]] [--persons] [--locale en|es])
        lila kpi status <project.lila> [--process slug] [--today YYYY-MM-DD]
@@ -250,8 +253,9 @@ Commands:
              controls, and what is not covered) and register (every risk, or the risks and
              controls of one process; --xlsx writes the whole register). See docs/CLI.md.
   insights   Read only: process (the card of one process), object (the card of a role, unit,
-             system, document, risk or control: where it is used) and summary (what is missing
-             in the repository). Names and ids of persons are left out unless --persons; they are
+             system, document, risk or control: where it is used), summary (what is missing
+             in the repository) and sipoc (suppliers, inputs, tasks, outputs and customers of
+             a process). Names and ids of persons are left out unless --persons; they are
              personal data, which an agent's model provider receives. See docs/CLI.md.
   mcp        Starts the MCP server over stdio (for Claude Code / Desktop). See docs/MCP.md.
 
@@ -320,6 +324,9 @@ process annotate options:
   --ref kind=id     systemRef, documentRef, riskRef, controlRef, kpiRef, input or output;
                     repeatable; replaces the lists of the kinds given (kind= empties one).
   --attribute k=v   An extended attribute by id or name; repeatable; "k=" removes its value.
+  --supplier t=id   unit=<id> or role=<id>, repeatable; replaces the suppliers of the process
+                    (name the process or its pool). --clear-suppliers removes them.
+  --customer t=id   The same for its customers; --clear-customers removes them.
   --dry-run         Shows the result without writing.
 
 process import options:
