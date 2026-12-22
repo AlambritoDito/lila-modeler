@@ -4,9 +4,10 @@
  * (§ 8), so there is no option for them. Pure: no `node:*`, no clock; same input, same bytes.
  */
 import { toCsv } from '../csv.js';
+import { REFUSED_BY_XML } from '../format.js';
 import { agentToolMessages, type Locale } from '../messages/index.js';
 import { workbook, type CellValue, type SheetSpec } from '../xlsx.js';
-import { DROPPED_BY_XML, MAX_CELL, type TableExportReport } from './catalog-table.js';
+import { MAX_CELL, type TableExportReport } from './catalog-table.js';
 import type { ImpactReport } from './impact.js';
 import { checkSize } from './risk-exports.js';
 
@@ -65,7 +66,7 @@ function fitting(headers: readonly string[], rows: readonly Row[], xlsx: boolean
     if (!fits) continue;
     out.push(cells);
     if (xlsx) cells.forEach((cell, column) => {
-      if (typeof cell === 'string' && DROPPED_BY_XML.test(cell)) report.lossy.push({ id, column: headers[column]! });
+      if (typeof cell === 'string' && REFUSED_BY_XML.test(cell)) report.lossy.push({ id, column: headers[column]! });
     });
   }
   return out;
