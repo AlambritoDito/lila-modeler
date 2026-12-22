@@ -179,6 +179,13 @@ describe('the catalog tabs', () => {
     expect(hojas[0]!.rows[0]).toEqual(['name', 'revision', 'unitRef.name', 'poolLinks', 'attributes']);
   });
 
+  it('Systems in Spanish: the two dependency columns have their labels (#1156)', async () => {
+    setLocale('es');
+    await montar(hotelTables(), { mostrarIds: true });
+    await pestana('Sistemas');
+    expect(cabeceras()).toEqual(expect.arrayContaining(['Depende de (ids)', 'Depende de']));
+  });
+
   it('Advanced on: the id columns are shown and offered', async () => {
     await montar(hotelTables(), { mostrarIds: true });
     await pestana('Systems');
