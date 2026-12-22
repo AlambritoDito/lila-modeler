@@ -63,12 +63,13 @@ are assigned to RM-07 to RM-10; the next free number is 044) before their implem
 | KPI measurements | [KPI_MEASUREMENTS.md](KPI_MEASUREMENTS.md) (RM-05) |
 | Suppliers, customers, external units, SIPOC and impact | [SIPOC_AND_IMPACT.md](SIPOC_AND_IMPACT.md) (RM-06) |
 | Map kinds, document and application maps | [MAP_KINDS.md](MAP_KINDS.md) (RM-07) |
+| Products, data entities, product and data maps | [PRODUCTS_AND_DATA.md](PRODUCTS_AND_DATA.md) (RM-08) |
 | Versions of a process, states, recovery, comparison | [VERSIONS.md](VERSIONS.md) (RM-09) |
 | BPMN extension | [BPMN_EXTENSION.md](BPMN_EXTENSION.md) |
 | Phases and rules of the product | [ROADMAP.md](ROADMAP.md) |
 | Themes and branding | [THEMES.md](THEMES.md), [branding decision](design/branding/DECISION.md) |
 
-Still to be written: products and data, quality records.
+Still to be written: quality records.
 
 ## 4. How each change is made
 

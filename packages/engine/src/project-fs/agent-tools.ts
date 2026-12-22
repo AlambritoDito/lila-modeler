@@ -12,7 +12,7 @@
  * was read) and `writeLilaFile` for a new one. Nothing is written before everything is validated,
  * and a dry run never writes.
  */
-import { existsSync, lstatSync, mkdirSync, readFileSync, rmdirSync, statSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, rmdirSync, statSync } from 'node:fs';
 import { basename, dirname, resolve } from 'node:path';
 
 import {
@@ -99,8 +99,11 @@ import {
   type RefusedRow,
   type RepositoryElementTable,
   type ScenarioDocument,
+  CatalogError,
+  impactReport,
+  type ImpactReport,
 } from '../project/index.js';
-import { scrubbedMessages, scrubber, withPersonRule } from '../project/insights-persons.js';
+import { impactWithoutPersons, scrubbedMessages, scrubber, withPersonRule } from '../project/insights-persons.js';
 import {
   parseScenario,
   resolveExtends,
@@ -139,6 +142,7 @@ import {
 import { writeLilaFile } from './lilaFile.js';
 import { isLilaPath } from './paths.js';
 import { ProjectIOError } from './projectIO.js';
+import { readFileSync } from './read-file.js';
 
 /** `/`-separated absolute path, the rule of the rest of `project-fs`. */
 function absolute(file: string): string {
@@ -663,6 +667,45 @@ export async function lilaProcessSipocExports(request: LilaProcessCardRequest, f
     workbook: formats.xlsx ? processSipocWorkbook(read, options) : undefined,
     csv: formats.csv ? processSipocCsv(read, options) : undefined,
   };
+}
+
+/* ------------------------------------------------------------------ *
+ * get_impact_report (#1012)
+ * ------------------------------------------------------------------ */
+
+export interface LilaImpactRequest extends InsightsRequest {
+  /** A catalog object, or a process by its id or slug (the id wins). */
+  readonly id: string;
+  /** Needed only when objects of several types, processes included, have the id. */
+  readonly type?: string | undefined;
+}
+
+/** The impact report as `--json` and `get_impact_report` answer it: never with person ids. */
+export async function lilaImpactReport(request: LilaImpactRequest): Promise<{ readonly report: ImpactReport; readonly file: string; readonly problems: Problems }> {
+  const locale = request.locale ?? 'en';
+  const { project, problems } = await openInsights(request.file, locale, false);
+  const { document } = project;
+  const { id } = request;
+  const all = project.processes.map((p) => p.process);
+  const process = all.find((p) => p.id === id) ?? all.find((p) => p.slug === id);
+  const scrub = scrubber(document, false, locale);
+  let type = request.type;
+  try {
+    if (type === undefined) {
+      const types = [...new Set([...(document.catalog ?? []).filter((o) => o.id === id).map((o) => o.type as string), ...(process === undefined ? [] : ['process'])])].sort();
+      if (types.length > 1) throw new CatalogError({ reason: 'ambiguous-id', id: scrub(id), types: types.map(scrub) });
+      type = types[0] ?? '';
+    }
+    const subject = type === 'process' && process !== undefined ? (process.id ?? process.slug) : id;
+    const report = await impactReport(document, { type, id: subject }, { locale });
+    return { report: impactWithoutPersons(report, document, locale), file: project.file, problems };
+  } catch (error) {
+    // The refusal quotes what was asked, which may be a person's id.
+    const refused = error instanceof CatalogError && error.problem.reason === 'no-reference'
+      ? new CatalogError({ ...error.problem, id: scrub(id), type: scrub(type ?? '') })
+      : error;
+    throw localized(refused, project.file, locale);
+  }
 }
 
 /* ------------------------------------------------------------------ *

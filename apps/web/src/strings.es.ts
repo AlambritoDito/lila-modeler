@@ -242,6 +242,8 @@ export const es: Strings = {
     cambioExterno: 'El archivo cambió fuera de Lila',
     recargarCambioExterno: 'Recargar',
     mantenerMios: 'Conservar los míos',
+    datosDelPoolPerdidos: 'Al eliminar el único pool, su proceso perdió sus datos (nombre, documentación, referencias). Si deshaces, los recuperas.',
+    cerrarAvisoPool: 'Cerrar',
     diagramaSuelto: 'Diagrama suelto: los escenarios y las corridas no se guardan hasta «Guardar como»',
     perdidaAlExportar: (n: number, lista: string): string =>
       `${n} ${n === 1 ? 'elemento o referencia' : 'elementos o referencias'} ${
@@ -3040,6 +3042,7 @@ export const es: Strings = {
     modelado: {
       grupo: 'Grupo',
       proceso: 'Caja de proceso',
+      objeto: 'Caja de objeto',
       etiqueta: 'Etiqueta',
       enlace: 'Enlace',
       enlazar: 'Enlazar con otra caja',

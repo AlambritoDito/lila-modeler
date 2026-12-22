@@ -1,10 +1,10 @@
 /**
- * `lila insights process|object|summary` (#927) and `sipoc` (#1011) through `main()`, on the Insights Hotel of #924
+ * `lila insights process|object|summary` (#927), `sipoc` (#1011) and `impact` (#1012) through `main()`, on the Insights Hotel of #924
  * written to disk: `--json` is the engine's object without person names, `--xlsx` the engine's
  * workbook, and no command changes the archive.
  */
 import { createHash } from 'node:crypto';
-import { existsSync, linkSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, linkSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 
@@ -15,6 +15,9 @@ import { main } from '../src/cli.js';
 import {
   decodeLila,
   encodeLila,
+  impactReport,
+  impactReportCsv,
+  impactReportWorkbook,
   objectCard,
   objectCardWorkbook,
   processCard,
@@ -313,4 +316,120 @@ test('sipoc: one file for --xlsx and --csv, or the project as an output, writes 
   expect(own.code).toBe(1);
   expect(existsSync(good)).toBe(false);
   expect(sha(file)).toBe(before);
+});
+
+test('sipoc: a second file that cannot be written is said in our words, and no file is left', async () => {
+  const file = await sipocHotel();
+  writeFileSync(join(scratch, 'plain'), 'x');
+  const xlsx = join(scratch, 'first.xlsx');
+  for (const [csv, message] of [[join(scratch, 'plain', 'x.csv'), 'it is a file, not a directory'], [join(scratch, `${'a'.repeat(300)}.csv`), 'the name is too long']] as const) {
+    const result = await insights('sipoc', file, '--process', 'check-in', '--xlsx', xlsx, '--csv', csv);
+    expect(result).toMatchObject({ code: 1, out: '' });
+    expect(result.err).toContain(message);
+    expect(result.err).not.toMatch(/EEXIST|ENOTDIR|mkdir|\.tmp-/);
+    expect(existsSync(xlsx)).toBe(false);
+  }
+  expect(readdirSync(scratch).filter((name) => name.includes('.tmp-'))).toEqual([]);
+});
+
+/* insights impact (#1012) */
+
+const UNIT_FRONT = 'unit-h2fr0n7t9f3c';
+
+test('impact: --json is the engine object; a process by slug or id; the text keeps direct and indirect apart', async () => {
+  const file = await sipocHotel();
+  const before = sha(file);
+  const report = await impactReport(read(file), { type: 'unit', id: UNIT_FRONT });
+  expect([report.objects.length, report.elements.length, report.processes.length, report.maps.length]).toEqual([8, 4, 2, 2]);
+  expect(await jsonOf('impact', file, '--id', UNIT_FRONT)).toEqual(plain(report));
+  const text = (await insights('impact', file, '--id', UNIT_FRONT)).out;
+  expect(text).toContain('Objects (8):\n  Direct (2):');
+  expect(text).toMatch(/Elements \(4\):\n {2}Indirect \(4\):/);
+  expect(text).toContain('Calls that resolve to no process: 1. Ambiguous calls that could also resolve to a process of this report: 0.');
+  const byId = await jsonOf('impact', file, '--id', 'process-h4arch1v8f9g');
+  expect(await jsonOf('impact', file, '--type', 'process', '--id', 'archive')).toEqual(byId);
+  expect(byId).toMatchObject({ subject: { type: 'process', id: 'process-h4arch1v8f9g' } });
+  expect(sha(file)).toBe(before);
+});
+
+test('impact: a shared id, nothing found, person, position and unknown ids, --persons', async () => {
+  const file = await sipocHotel();
+  const shared = await insights('impact', file, '--id', 'constructor');
+  expect(shared).toMatchObject({ code: 1, out: '' });
+  expect(shared.err).toContain('(risk, unit)');
+  const nothing = ['impact', file, '--id', 'constructor', '--type', 'unit'];
+  expect((await insights(...nothing)).out).toContain('\nNothing found in 4 processes.\n');
+  expect((await insights(...nothing, '--locale', 'es')).out).toContain('\nNo se encontró nada en 4 procesos.\n');
+  expect((await insights('impact', file, '--id', 'position-h0rcpd4y5a2b')).err).toContain('matches no position object in the catalog.');
+  expect((await insights('impact', file, '--id', 'role-none')).err).toContain('the id reference "role-none" matches no object in the catalog.');
+  expect((await insights('impact', file, '--id', 'none', '--type', 'process')).err).toContain('matches no process of the repository.');
+  expect((await insights('impact', file, '--id', UNIT_FRONT, '--persons')).code).toBe(1);
+  expect((await insights('impact', file)).err).toContain('--id <id>');
+});
+
+test('impact: an unreadable process makes it partial, said before the lists and named in the CSV', async () => {
+  const file = write(await encodeLila(withXml(await sipocHotelRepository(), 'archive', () => '<not-bpmn')), 'partial.lila');
+  const [xlsx, csv] = [join(scratch, 'i.xlsx'), join(scratch, 'i.csv')];
+  const text = (await insights('impact', file, '--id', UNIT_FRONT)).out;
+  expect(text.indexOf('Partial report: 1 process cannot be read')).toBeGreaterThan(0);
+  expect(text.indexOf('Partial report')).toBeLessThan(text.indexOf('Objects ('));
+  expect(text).toContain('Archive (archive)');
+  const exported = await insights('impact', file, '--id', UNIT_FRONT, '--xlsx', xlsx, '--csv', csv);
+  expect(exported.out).toContain('Partial report');
+  const report = await impactReport(read(file), { type: 'unit', id: UNIT_FRONT });
+  expect(readFileSync(csv, 'utf8')).toBe(impactReportCsv(report).text);
+  expect(readFileSync(csv, 'utf8')).toContain('unreadable,,,process,');
+  expect(readFileSync(xlsx)).toEqual(Buffer.from(impactReportWorkbook(report).bytes));
+  const refused = await insights('impact', file, '--id', UNIT_FRONT, '--csv', csv);
+  expect(refused.code).toBe(1);
+  expect(refused.err).toContain('already exists');
+  expect((await insights('impact', file, '--id', UNIT_FRONT, '--csv', csv, '--force')).code).toBe(0);
+});
+
+test.each([BEN_CARTER, 'person-ben-carter'])('impact: no person name or id of %s in any output', async (person) => {
+  const leaky = await leakyHotelRepository(person);
+  // A RACI letter is free text of the file: a person typed there must not come out either.
+  const typed = withXml(await sipocHotelRepository(), 'check-in', (xml) => xml.replace('type="R"', `type="${person}"`));
+  const forbidden = new RegExp(`${person}|person-ben|person-h|Ben Carter|Dana Kowal`);
+  for (const [name, document] of [['leaky.lila', leaky], ['typed.lila', typed]] as const) {
+    const file = write(await encodeLila(document), name);
+    const subjects = [
+      ...(document.catalog ?? []).map((o) => ['--type', o.type, '--id', o.id]),
+      ...processesOf(read(file)).map((p) => ['--type', 'process', '--id', p.slug]),
+    ];
+    for (const subject of subjects) {
+      for (const locale of ['en', 'es']) {
+        const args = ['impact', file, ...subject, '--locale', locale, '--force'];
+        const [xlsx, csv] = [join(scratch, 'p.xlsx'), join(scratch, 'p.csv')];
+        const shown = await insights(...args);
+        const texts = [shown.out, shown.err, (await insights(...args, '--json')).out];
+        if (shown.code === 0) {
+          await insights(...args, '--xlsx', xlsx, '--csv', csv);
+          texts.push(sheets(readFileSync(xlsx)), readFileSync(csv, 'utf8'));
+        }
+        for (const text of texts) expect(text, `${name} ${subject.join(' ')}`).not.toMatch(forbidden);
+      }
+    }
+  }
+}, 120_000);
+
+test('impact: a RACI type with a person glued into it is hidden whole, in every output', async () => {
+  const id = 'person-h2b3nc4rt3r5';
+  const types = [`R_${id}`, `R-${id}`, `R${id}`, `a-${id}`, `${id.toUpperCase()}_x`, 'x_person-ben-carter', 'R_Ben Carter', 'R-Ben Carter', 'r_ben carter', 'RBen Carter2'];
+  const lines = types.map((type) => `<lila:responsibility type="${type}" roleRef="${RECEPTIONIST}" />`).join('');
+  const repository = withXml(await sipocHotelRepository(), 'check-in', (xml) => xml.replace(/<lila:responsibility type="R"/, `${lines}$&`));
+  const typed = withXml(repository, 'archive', (xml) => xml.replace('<bpmn:task id="', '<bpmn:task id="Ben Carter" x="'));
+  expect(typed.catalog!.some((o) => o.type === 'person' && o.id === id)).toBe(true);
+  const file = write(await encodeLila(typed), 'glued.lila');
+  const [xlsx, csv] = [join(scratch, 'g.xlsx'), join(scratch, 'g.csv')];
+  for (const locale of ['en', 'es']) {
+    const args = ['impact', file, '--id', RECEPTIONIST, '--locale', locale];
+    const texts = [(await insights(...args)).out, (await insights(...args, '--json')).out];
+    await insights(...args, '--xlsx', xlsx, '--csv', csv, '--force');
+    texts.push(sheets(readFileSync(xlsx)), readFileSync(csv, 'utf8'));
+    for (const text of texts) {
+      expect(text).toContain(`responsibility:${locale === 'en' ? 'a person (name left out)' : 'una persona (nombre omitido)'}`);
+      expect(text).not.toMatch(/person-h|person-ben|ben carter/i);
+    }
+  }
 });

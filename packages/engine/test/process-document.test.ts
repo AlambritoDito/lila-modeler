@@ -282,3 +282,39 @@ describe('process document (#454)', () => {
       .toEqual(['Ventas (Lane_A)', 'Ventas (Lane_A)', 'Riesgo', 'Ventas (Lane_B)', 'Ventas (Lane_B)']);
   });
 });
+
+describe('a very long word in a scenario or result table (#1083)', () => {
+  /** Per table of the Word file: the column widths and the side margin Word is told, 108 if not. */
+  async function grids(name: string): Promise<{ widths: number[]; margin: number; fixed: boolean }[]> {
+    const input = await pedido(true);
+    const annotations = await readAnnotations(xml);
+    const ir = { ...input.ir, nodes: { ...input.ir.nodes, Task_TomarPedido: { ...input.ir.nodes['Task_TomarPedido']!, name } } };
+    const { scenario, result } = input;
+    const word = strFromU8(parts(toDocx(buildProcessDocument({ ir, annotations, title: 'Pedido', date: '2026-09-26', scenario, result })))['word/document.xml']!);
+    return [...word.matchAll(/<w:tbl>.*?<\/w:tbl>/g)].map(([table]) => ({
+      widths: [...table.matchAll(/<w:gridCol w:w="(\d+)"\/>/g)].map(([, twips]) => Number(twips)),
+      margin: Number(/<w:tblCellMar><w:left w:w="(\d+)"/.exec(table)?.[1] ?? 108),
+      fixed: table.includes('<w:tblLayout w:type="fixed"/>'),
+    }));
+  }
+
+  test.each([['a Latin', 'x'.repeat(1000)], ['a full-width', '漢'.repeat(500)]])('%s word widens its column; no other loses text width', async (_, name) => {
+    const tables = await grids(name);
+    const widened = tables.filter((table) => table.fixed);
+    expect(widened.length).toBeGreaterThan(1);
+    for (const { widths, margin } of widened) {
+      const equal = Math.floor(9026 / widths.length);
+      expect(Math.max(...widths)).toBeGreaterThan(equal * 1.3);
+      for (const width of widths) expect(width - 2 * margin).toBeGreaterThanOrEqual(equal - 216);
+      expect(widths.reduce((sum, twips) => sum + twips, 0)).toBeLessThanOrEqual(9026);
+    }
+  });
+
+  test.each([['101 letters', 'x'.repeat(101)], ['51 full-width', '漢'.repeat(51)], ['long prose', 'word '.repeat(300)]])(
+    'where no row nears a page (%s), equal columns as before', async (_, name) => {
+      for (const { widths, fixed } of await grids(name)) {
+        expect(fixed).toBe(false);
+        expect(new Set(widths).size).toBe(1);
+      }
+    });
+});

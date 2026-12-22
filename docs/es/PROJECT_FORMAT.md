@@ -304,6 +304,10 @@ Abrir es tolerante donde el formato es flexible y estricto donde no lo es:
   proceso. Borrar el proceso que la contiene se rechaza hasta que la arregles o la quites a mano, y
   también cualquier guardado que la pondría donde el proyecto ya escribe una entrada.
 - Que falte `lila-project.json` o `model.bpmn` es **fatal**: no hay proyecto.
+- Una **marca de orden de bytes (BOM)** al principio de un archivo (una, y solo ahí) no forma parte
+  de su texto, ni en un `.lila` ni en una carpeta (#1070). Guardar una carpeta deja como está un
+  archivo con marca que ya dice lo que se iba a escribir, con su marca y su formato; el que cambia se
+  escribe sin la marca.
 - Las entradas con segmentos `..`, rutas absolutas, letras de unidad o barras invertidas se
   **rechazan sin más**: un zip que trae una no es un proyecto al que le falta un archivo.
 
@@ -405,6 +409,14 @@ todos los registros del directorio, el mayor de su tamaño comprimido y su tama�
 lector rechaza lo demás antes de descomprimir nada, con el mismo código (`reason: 'inflated'` en el
 motor) y un mensaje que dice que el archivo está intacto y que se puede descomprimir y abrir la
 carpeta como proyecto; el escritor se niega a escribir uno.
+
+Un archivo JSON de un proyecto (manifiesto, objeto del catálogo, escenario, corrida, archivo de
+mediciones) de más de 1 000 000 de caracteres no se analiza si anida listas y objetos a más de 100
+niveles, o si contiene a la vez más de 2 000 000 de valores y más de uno por cada 8 caracteres (#1080): un archivo comprimido pequeño puede inflarse
+hasta un texto así, que costaría gigabytes. Un manifiesto se rechaza con `LILA-MANIFEST`
+(`E-MANIFEST`, también en una carpeta); cualquier otro archivo queda fuera, se explica en `problems`
+y se conserva byte a byte. Un mapa está acotado por sus 2 MiB ([mapas](MAPS_FORMAT.md) § 8.1). Las
+cotas son por archivo, no sobre el proyecto entero.
 
 Una carpeta no vacía de un nombre reservado sigue haciendo del repositorio una versión 3, como
 arriba. No se publica ninguna versión que lea la versión 3 antes de que las apps sigan esta regla
