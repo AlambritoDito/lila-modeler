@@ -131,7 +131,7 @@ function idsOf(ir: ProcessIR): Map<string, string> {
     if (node.subprocessId !== undefined && !ids.has(node.subprocessId)) ids.set(node.subprocessId, 'subProcess');
   }
   for (const id of Object.keys(ir.flows)) ids.set(id, 'flow');
-  for (const [irId, original] of Object.entries(ir.source.originalIds)) if (!ids.has(original)) ids.set(original, ids.get(irId) ?? '');
+  for (const [irId, original] of Object.entries(ir.source.originalIds)) if (!ids.has(original) && ids.has(irId)) ids.set(original, ids.get(irId)!);
   return ids;
 }
 
