@@ -513,6 +513,8 @@ export interface CliMessages {
   lilaChangedOnDisk: (file: string) => string;
   /** Another writer held the file's lock for too long (the busy code of `project-fs/lilaFile.ts`). */
   lilaBusy: (file: string) => string;
+  lilaReadOnly: (file: string) => string;
+  lilaBrokenLink: (file: string) => string;
 
   /* --- app-free exports (#538): `lila export` and the MCP export tools -- */
   exportNeedsLila: (file: string) => string;
@@ -664,6 +666,8 @@ export interface CliMessages {
   lossPrefixedAttribute: (attribute: string, element: string) => string;
   lossDanglingRef: (property: string, ref: string, element: string) => string;
   lossOther: (detail: string) => string;
+  /** `options="a,b"` on a `lila:attributeDefinition` (#1042); `id` is `''` when it has none. */
+  lossListAttribute: (tag: string, id: string, line: number) => string;
   /** One of Lila's prefixes is bound to another namespace and used (RM-06 § 7). */
   prefixInUse: (prefix: string, iri: string) => string;
   editUnknownId: (id: string) => string;
