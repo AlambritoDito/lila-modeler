@@ -34,7 +34,7 @@ import {
   type ProjectDocument,
 } from '../project/index.js';
 import { lilaEncodingWarning } from './bpmn-file.js';
-import { readBpmnArgument, withDiagram } from './agent-tools.js';
+import { assertListsKept, readBpmnArgument, withDiagram } from './agent-tools.js';
 import { pruneScenarios, scenarioErrors, type ScenarioRemoval } from './edit.js';
 import { lilaWritten, openLilaProcess, writeLilaProject, type LilaProcess } from './input.js';
 import { BASE_SCENARIO, existing } from './outline.js';
@@ -167,6 +167,7 @@ export async function putLilaProcessBpmn(request: PutLilaProcessBpmnRequest): Pr
   const dryRun = request.dryRun === true;
 
   const source = readBpmnArgument(request.bpmn, locale);
+  assertListsKept(source.xml, locale);
   // `add` needs the file; `replace` opens the process it replaces.
   const opened: LilaProcess | null = mode === 'add' ? await existing(path, locale) : await openLilaProcess(path, { process: request.process, locale });
   if (opened === null) throw new Error(T.putNoProject(path));

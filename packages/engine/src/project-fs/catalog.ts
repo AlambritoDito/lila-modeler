@@ -10,8 +10,8 @@
  *
  * Folder projects are not served here: they need the folder adapter of version 3 (#671).
  */
-import { AnnotationContentLossError, PrefixInUseError } from '../bpmn/index.js';
-import { agentToolMessages, type Locale } from '../messages/index.js';
+import { AnnotationContentLossError, describeContentLoss, PrefixInUseError } from '../bpmn/index.js';
+import { agentToolMessages, messages, type Locale } from '../messages/index.js';
 import {
   adoptReference,
   assessRisk,
@@ -60,7 +60,7 @@ function useList(uses: readonly CatalogUse[], locale: Locale): string {
  */
 export function localized(error: unknown, file: string, locale: Locale): unknown {
   const T = agentToolMessages(locale);
-  if (error instanceof AnnotationContentLossError) return new Error(T.contentLoss(error.detail));
+  if (error instanceof AnnotationContentLossError) return new Error(T.contentLoss(describeContentLoss(error.issues, messages(locale).cli)));
   if (error instanceof PrefixInUseError) return new PrefixInUseError(error.use, locale);
   if (!(error instanceof CatalogError)) return error;
   const p = error.problem;

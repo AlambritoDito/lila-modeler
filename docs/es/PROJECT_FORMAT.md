@@ -491,6 +491,12 @@ procesos distintos (el escritorio, la CLI, servidores MCP) se turnen; quien no c
 segundos, así que un bloqueo sin tocar durante 10 segundos se borra como restos de un cierre
 inesperado; nadie borra un bloqueo cuyo token (un id aleatorio escrito dentro) no haya comprobado.
 
+Guardar un `.lila` que es un enlace simbólico escribe el archivo al que apunta, así que el enlace
+sigue siéndolo; el temporal y el bloqueo quedan junto a ese archivo, los mismos para los dos nombres.
+Un enlace que no lleva a ningún archivo se rechaza con `E-ENLACE-ROTO`. Un archivo sin permiso de
+escritura (el atributo de solo lectura en Windows) se rechaza con `E-SOLO-LECTURA`, también si se
+pidió sobrescribir. Ninguno escribe nada.
+
 ### Varios programas escribiendo en una carpeta
 
 Quien escribe en una carpeta de proyecto (el guardado del escritorio, `patch_scenario`) tiene

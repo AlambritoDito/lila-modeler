@@ -470,6 +470,12 @@ that cannot get the lock within 3 seconds refuses with `E-ARCHIVO-OCUPADO` (noth
 holder touches the lock every 2 seconds, so a lock untouched for 10 seconds is removed as left by a
 crash; a writer only removes a lock whose token (a random id written into it) it has checked.
 
+A save of a `.lila` that is a symbolic link writes the file the link points to, so the link stays
+one; the temporary file and the lock are beside that file, the same for both names. A link that leads
+to no file is refused with `E-ENLACE-ROTO`. A file with no write permission (the read-only attribute
+on Windows) is refused with `E-SOLO-LECTURA`, also when the caller asked to overwrite. Neither
+writes anything.
+
 ### More than one writer of a folder
 
 Every writer of a project folder (the desktop's save, `patch_scenario`) holds
