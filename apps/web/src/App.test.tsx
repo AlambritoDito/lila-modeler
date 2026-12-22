@@ -9371,3 +9371,48 @@ it('#1043: a table cell typed and not committed makes the project unsaved and ho
   expect(vi.mocked(session.saveProject).mock.calls.length).toBe(guardados);
   expect(vistaTablas()!.textContent).toContain(T.tabla.pendiente('Name', 'Auditor'));
 });
+
+/** Opens the tables view and leaves « x» typed, not committed, in the Auditor role's name. */
+async function celdaPendiente(): Promise<HTMLInputElement> {
+  await act(async () => { botonTablas().click(); });
+  await vistaTablasLista();
+  const nombre = encabezadoDeFila('Auditor');
+  await act(async () => { nombre.focus(); });
+  await act(async () => { nombre.dispatchEvent(new KeyboardEvent('keydown', { key: 'F2', bubbles: true, cancelable: true })); });
+  const campo = vistaTablas()!.querySelector<HTMLInputElement>('.tabla-editor')!;
+  teclear(campo, 'Auditor x');
+  await act(async () => {});
+  return campo;
+}
+const preguntaReemplazo = () => container.querySelector('dialog.confirmar-reemplazo');
+
+it('#1043: «Save and continue» with a cell open closes the question and goes back to the cell, saying why', async () => {
+  lienzoQueRecuerda();
+  await abrirRepositorio(hotelTables());
+  await esperarReparse();
+  const campo = await celdaPendiente();
+  // Nor does the import dialog open over it: it would cover the cell.
+  await act(async () => { [...vistaTablas()!.querySelectorAll('button')].find((b) => b.textContent === T.tablas.importar)!.click(); });
+  expect(vistaTablas()!.querySelector('dialog')).toBeNull();
+  await click(T.app.abrir);
+  expect(preguntaReemplazo()).not.toBeNull();
+  const guardados = vi.mocked(session.saveProject).mock.calls.length;
+  await click(T.app.guardarYContinuar);
+  expect(preguntaReemplazo()).toBeNull();
+  expect(vi.mocked(session.saveProject).mock.calls.length).toBe(guardados);
+  expect(vistaTablas()!.textContent).toContain(T.tabla.pendiente('Name', 'Auditor'));
+  expect(document.activeElement).toBe(campo);
+});
+
+it('#1043: «Discard» drops the open cell: the next project opens without the tables and reads saved', async () => {
+  lienzoQueRecuerda();
+  await abrirRepositorio(hotelTables());
+  await esperarReparse();
+  await celdaPendiente();
+  vi.mocked(session.openProject).mockResolvedValueOnce(hotelTables());
+  await click(T.app.abrir);
+  await click(T.app.descartar);
+  await esperarReparse();
+  expect(vistaTablas()).toBeNull();
+  expect(container.textContent).not.toContain(T.app.sinGuardar);
+});

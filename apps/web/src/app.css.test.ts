@@ -259,6 +259,8 @@ it('text fields of the scenario and properties forms are 30 px like the themed s
   const propiedades = bloque(".campos input:not([type='checkbox'])");
   expect(propiedades).toContain('height: 30px');
   expect(propiedades).toContain('box-sizing: border-box');
+  // #1043: with its padding inside, a textarea is as wide as the inputs around it.
+  expect(bloqueDeLinea('.campos textarea')).toContain('box-sizing: border-box');
 });
 
 it('hidden regions collapse with child selectors, and their dividers stay over the canvas edge (#412)', () => {
