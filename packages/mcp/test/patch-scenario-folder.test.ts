@@ -227,35 +227,39 @@ describe('patch_scenario with another writer in the folder (#997)', () => {
     expect(manifestOf().scenarioRevisions).toMatchObject({ [AS_IS]: 2, 'other.scenario.json': 2, 'child.scenario.json': 2 });
   });
 
-  test('while the folder writer of the app has the manifest moved aside, the patch is refused', async () => {
+  test('the app saves first: the manifest is never absent, the patch waits and both changes are kept (#1031)', async () => {
     await folder();
     const { document } = await readProjectFolder(dir);
-    const manifest = join(dir, 'lila-project.json');
-    let release!: () => void;
-    let paused!: () => void;
-    const open = new Promise<void>((r) => (release = r));
-    const reached = new Promise<void>((r) => (paused = r));
-    const save = writeProjectFolder(dir, { ...document, name: 'renamed' }, { overwrite: true }, {
-      rename: async (a, b) => {
-        await rename(a, b);
-        if (a === manifest) {
-          paused();
-          await open;
-        }
-      },
-    });
-    await reached;
-    expect(existsSync(manifest)).toBe(false);
-    const before = snapshot();
-    for (const [locale, words] of [['en', 'is missing while a save'], ['es', 'mientras un guardado']] as const) {
-      const result = await patch({ scenario: join(dir, AS_IS), locale });
-      expect(result.isError).toBe(true);
-      expect(result.text).toContain(words);
-      expect(result.text).not.toContain('ENOENT');
-    }
-    expect(changed(before)).toEqual([]);
-    release();
+    const g = gate();
+    const save = writeProjectFolder(dir, { ...document, name: 'renamed' }, {}, { rename: g.rename });
+    await g.reached;
+    expect(existsSync(join(dir, 'lila-project.json'))).toBe(true);
+    let answered = false;
+    const second = patch({ scenario: join(dir, AS_IS) }).then((r) => ((answered = true), r));
+    await new Promise((r) => setTimeout(r, 200));
+    expect(answered).toBe(false);
+    g.release();
     await save;
+    expect((await second).isError).toBe(false);
+    expect(manifestOf()).toMatchObject({ name: 'renamed', scenarioRevisions: { [AS_IS]: 2 } });
+  });
+
+  test('the patch goes first: the app save waits, then is refused and the revision stays (#1031)', async () => {
+    await folder();
+    const { document } = await readProjectFolder(dir);
+    const g = gate();
+    const scenario = { ...(JSON.parse(readFileSync(join(dir, AS_IS), 'utf8')) as object), description: 'patched' };
+    const first = writeProjectFolderScenario(join(dir, AS_IS), scenario, 'en', { rename: g.rename });
+    await g.reached;
+    let refused: unknown;
+    const save = writeProjectFolder(dir, { ...document, name: 'renamed' }).catch((error: unknown) => (refused = error));
+    await new Promise((r) => setTimeout(r, 200));
+    expect(refused).toBeUndefined();
+    g.release();
+    await first;
+    await save;
+    expect(refused).toMatchObject({ code: 'E-CAMBIO-EXTERNO' });
+    expect(manifestOf().scenarioRevisions[AS_IS]).toBe(2);
   });
 
   test('left by a crash: a manifest only as .prev-* says what to do; an old lock does not block', async () => {

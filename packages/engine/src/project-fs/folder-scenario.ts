@@ -11,7 +11,7 @@ import { agentToolMessages } from '../messages/agent-tools.js';
 import { messages } from '../messages/index.js';
 import type { Locale } from '../messages/types.js';
 import { nextScenarioRevisions, readRepositoryManifest, type ScenarioDocument } from '../project/index.js';
-import { withLilaLock } from './lilaFile.js';
+import { withLilaLock } from './lock.js';
 import { commitProjectFiles, ProjectIOError, rememberSnapshot, type WriteProjectFsImpl } from './projectIO.js';
 
 const MANIFEST_FILE = 'lila-project.json';
@@ -54,15 +54,16 @@ async function onDisk(file: string): Promise<string | undefined> {
  */
 async function mayBeProject(dir: string): Promise<boolean> {
   if (await exists(join(dir, MANIFEST_FILE))) return true;
-  if (await interrupted(dir)) return true;
+  if ((await interrupted(dir)) !== undefined) return true;
   // Again: a save may have finished between the two looks.
   return (await exists(join(dir, `${MANIFEST_FILE}.lock`))) || exists(join(dir, MANIFEST_FILE));
 }
 
-/** `true` when a `.tmp-*` or `.prev-*` of the manifest is in `dir`. */
-async function interrupted(dir: string): Promise<boolean> {
+/** `prev` when a previous copy of the manifest is in `dir`, `tmp` when only a temporary one is. */
+async function interrupted(dir: string): Promise<'prev' | 'tmp' | undefined> {
   const names = await readdir(dir).catch(() => []);
-  return names.some((name) => name.startsWith(`${MANIFEST_FILE}.prev-`) || name.startsWith(`${MANIFEST_FILE}.tmp-`));
+  if (names.some((name) => name.startsWith(`${MANIFEST_FILE}.prev-`))) return 'prev';
+  return names.some((name) => name.startsWith(`${MANIFEST_FILE}.tmp-`)) ? 'tmp' : undefined;
 }
 
 /**
@@ -81,7 +82,9 @@ async function projectFolderOf(file: string): Promise<string | undefined> {
       if (Array.isArray(list) && list.some((p) => isObject(p) && p['slug'] === basename(dir))) return root;
     }
   }
-  return (await mayBeProject(dir)) ? dir : undefined;
+  // A folder with a `model.bpmn` opens as a project even without a manifest, and the app saves it
+  // holding its lock: the scenario is written under the same one (#1031).
+  return (await mayBeProject(dir)) || (await exists(join(dir, 'model.bpmn'))) ? dir : undefined;
 }
 
 /**
@@ -183,11 +186,16 @@ export async function writeProjectFolderScenario(
   const M = agentToolMessages(locale);
 
   try {
-    const written = await withLilaLock(manifestPath, async (): Promise<boolean> => {
+    const written = await withLilaLock(manifestPath, async (held): Promise<boolean | 'alone'> => {
       const info = await lstat(manifestPath).catch(() => null);
       if (info === null) {
-        if (await interrupted(dir)) throw new Error(M.patchManifestMissing(manifestPath));
-        return false; // only a lock that is gone by now was there
+        const cut = await interrupted(dir);
+        if (cut !== undefined) throw new Error((cut === 'prev' ? M.patchManifestMissing : M.patchManifestNeverWritten)(manifestPath));
+        if (!(await exists(join(dir, 'model.bpmn')))) return false; // only a lock that is gone by now was there
+        // No manifest, so no revision to raise: the file alone, under the folder's lock.
+        await rememberSnapshot(target);
+        await commitProjectFiles(dir, [{ dest: target, content: `${JSON.stringify(scenario, null, 2)}\n` }], fsImpl, held);
+        return 'alone';
       }
       if (info.isSymbolicLink() || target === manifestPath) throw new Error(M.patchManifestUnreadable(manifestPath));
       await rememberSnapshot(manifestPath);
@@ -229,14 +237,17 @@ export async function writeProjectFolderScenario(
           { dest: target, content: `${JSON.stringify(scenario, null, 2)}\n` },
         ],
         fsImpl,
+        held,
       );
       return true;
     });
+    if (written === 'alone') return { written: true, note: await looseNote(target, locale) };
     return written ? { written } : loose();
   } catch (error) {
     // A file taken away under this call (the app's save takes no lock).
     if ((error as { code?: unknown }).code === 'ENOENT') throw new Error(C.lilaChangedOnDisk(dir));
     if (!(error instanceof ProjectIOError)) throw error;
+    if (error.code === 'E-GUARDADO-CORTADO') throw new Error(M.patchSaveCut(dir));
     if (error.code === 'E-ARCHIVO-OCUPADO') throw new Error(M.patchProjectBusy(`${manifestPath}.lock`));
     if (error.code === 'E-CAMBIO-EXTERNO') throw new Error(C.lilaChangedOnDisk(dir));
     throw new Error(`${error.code}: ${error.message}`);

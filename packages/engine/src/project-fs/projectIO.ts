@@ -32,10 +32,11 @@
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createWriteStream, type BigIntStats, type Dirent } from 'node:fs';
-import { access, constants, copyFile, lstat, mkdir, open, rmdir, readFile, readdir, rename, stat, unlink, writeFile } from 'node:fs/promises';
+import { access, constants, copyFile, link, lstat, mkdir, open, rmdir, readFile, readdir, rename, stat, unlink, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, relative, sep } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import type { FileHandle } from 'node:fs/promises';
+import { LOCK_STALE_MS, withLilaLock, type LockHeld } from './lock.js';
 import {
   ARCHIVE_BYTES,
   ARCHIVE_ENTRIES,
@@ -525,6 +526,7 @@ export async function readProjectFolder(dir: string, modelFile: string = MODEL_F
     catalog === null
       ? { entries: [], uncarried: [], objects: new Map<string, Uint8Array>(), slugs: [], models: {} }
       : await keptOf(dir, problems, [...unread.map((p) => p.file), ...catalog.excluded], [], {}, catalog.bytes);
+  if (!loose) await cutShortSave(dir, problems);
   return { document, problems, loose, kept };
 }
 
@@ -856,6 +858,36 @@ export async function occupiedSlugs(dir: string): Promise<string[]> {
   }
 }
 
+/** A copy a commit keeps beside the file it replaces, removed when the commit ends. */
+const PREV_COPY = /^(.+)\.prev-\d+-[0-9a-f-]{36}$/;
+
+/**
+ * Reports, in `problems`, the `.prev-*` copies left in the folder by a save that was cut short (a
+ * crash, or a lost lock, #1031): the files may be from before it and from after. Not while a lock
+ * is there, that is, while a save may still be running.
+ */
+async function cutShortSave(dir: string, problems: ProjectProblem[]): Promise<void> {
+  const lock = await stat(join(dir, `${MANIFEST_FILE}.lock`)).catch(() => null);
+  if (lock !== null && Date.now() - lock.mtimeMs <= LOCK_STALE_MS) return;
+  const below = async (folder: string): Promise<string[]> =>
+    (await listDir(join(dir, folder))).filter((entry) => entry.isDirectory()).map((entry) => `${folder}/${entry.name}`);
+  const folders = ['', ...(await below(PROCESSES_DIR)), ...(await below(CATALOG_DIR)), MAPS_DIR, MEASUREMENTS_DIR];
+  const left: string[] = [];
+  for (const folder of folders) {
+    for (const entry of await listDir(join(dir, folder))) {
+      const of = entry.isFile() ? PREV_COPY.exec(entry.name)?.[1] : undefined;
+      if (of !== undefined && /\.(json|bpmn)$/.test(of)) left.push(folder === '' ? entry.name : `${folder}/${entry.name}`);
+    }
+  }
+  if (left.length === 0) return;
+  problems.push({
+    file: left.sort()[0]!,
+    message:
+      `A save of this project was cut short (${left.length} previous ${left.length === 1 ? 'copy' : 'copies'} left, *.prev-*), ` +
+      'so some files may be from before it and some from after. Compare them with those copies, then delete the copies.',
+  });
+}
+
 /** `true` si `dir` es `processes/<slug>/` de un repositorio que lista ese slug. */
 async function isRepositoryProcessFolder(dir: string): Promise<boolean> {
   if (basename(dirname(dir)) !== PROCESSES_DIR) return false;
@@ -957,6 +989,7 @@ async function readRepositoryFolder(dir: string, parsed: Record<string, unknown>
   const slugs = manifests.map((m) => m.slug);
   const models = Object.fromEntries(manifests.map((m) => [m.slug, m.model.id]));
   const kept = await keptOf(dir, problems, [...unread, ...catalog.excluded], slugs, models, catalog.bytes);
+  await cutShortSave(dir, problems);
   return { document, problems, loose: false, kept };
 }
 
@@ -1779,6 +1812,11 @@ export interface WriteProjectFsImpl {
 /** Estado de un destino durante la fase de commit — lo que hace falta para deshacerlo si algo después falla. */
 interface CommitStep {
   readonly dest: string;
+  /**
+   * The old file is moved aside (a removal, or a write under another spelling of its name), not
+   * copied: a write copies it, so `dest` never goes missing.
+   */
+  readonly moved: boolean;
   /** Ruta `.prev-*` a la que se movió el contenido anterior de `dest`, o `null` si `dest` no existía. */
   readonly prevPath: string | null;
   /** `true` una vez `rename(dest, prevPath)` completó con éxito (solo relevante si `prevPath` no es `null`). */
@@ -1787,14 +1825,42 @@ interface CommitStep {
   tmpMoved: boolean;
 }
 
+/**
+ * Removes the temporaries another writer left for the destinations of `writes`. Only the holder of
+ * the folder's lock makes them, so while the caller holds it (`held`) they belong to a writer that
+ * crashed or was suspended past its lock: without its temporary, a suspended writer that wakes up
+ * between its lock check and its rename fails instead of writing over the newer file.
+ */
+async function dropLeftoverTemps(writes: readonly PendingWrite[], held: LockHeld | undefined): Promise<void> {
+  if (held === undefined) return;
+  const names = new Map<string, string[]>();
+  for (const { dest } of writes) {
+    const folder = dirname(dest);
+    let entries = names.get(folder);
+    if (entries === undefined) names.set(folder, (entries = (await listDir(folder)).map((entry) => entry.name)));
+    const start = `${basename(dest)}.tmp-`;
+    for (const name of entries) if (name.startsWith(start)) await unlink(join(folder, name)).catch(() => {});
+  }
+}
+
+/** `prev` holds what `dest` holds, and `dest` stays: a hard link, or a copy where the disk has none. */
+async function keepCopy(dest: string, prev: string): Promise<void> {
+  try {
+    await link(dest, prev);
+  } catch {
+    await copyFile(dest, prev);
+  }
+}
+
 /** Deshace un único `CommitStep` en el estado en el que haya quedado. `true` si el deshacer funcionó. */
 async function undoCommitStep(step: CommitStep, doRename: NonNullable<WriteProjectFsImpl['rename']>): Promise<boolean> {
   try {
-    if (step.tmpMoved) {
-      await unlink(step.dest); // quita el contenido nuevo que se acaba de mover ahí.
-    }
-    if (step.movedToPrev) {
+    if (step.tmpMoved && step.prevPath === null) {
+      await unlink(step.dest); // it did not exist before
+    } else if (step.movedToPrev && (step.tmpMoved || step.moved)) {
       await doRename(step.prevPath!, step.dest); // restaura el contenido anterior.
+    } else if (step.movedToPrev) {
+      await unlink(step.prevPath!); // only the copy was made: `dest` still holds the old content
     }
     return true;
   } catch {
@@ -1842,29 +1908,64 @@ async function commitWithRollback(
   writes: readonly PendingWrite[],
   tmpPaths: readonly string[],
   fsImpl: WriteProjectFsImpl,
+  held: LockHeld | undefined,
 ): Promise<void> {
   const doRename = fsImpl.rename ?? rename;
   const steps: CommitStep[] = [];
+  /** The names each folder listed when its first file was replaced. */
+  const listed = new Map<string, Set<string>>();
+  const lost = new Error('lock lost');
+  const assertHeld = async (): Promise<void> => {
+    if (held !== undefined && !(await held())) throw lost;
+  };
 
   try {
     for (let i = 0; i < writes.length; i++) {
+      await assertHeld();
       const dest = writes[i]!.dest;
       const tmp = tmpPaths[i]!;
+      const removal = writes[i]!.content === null;
       const existedBefore = await pathExists(dest);
       const prevPath = existedBefore ? `${dest}.prev-${randomSuffix()}` : null;
-      const step: CommitStep = { dest, prevPath, movedToPrev: false, tmpMoved: false };
+      // A name the disk takes for an existing file's but spells otherwise (case, `ß`/`SS`): renaming
+      // over it would keep the old spelling, so that one file is moved aside first, as a removal is.
+      let moved = removal;
+      if (prevPath !== null && !removal) {
+        const folder = dirname(dest);
+        let names = listed.get(folder);
+        if (names === undefined) listed.set(folder, (names = new Set(await readdir(folder))));
+        moved = !names.has(basename(dest));
+      }
+      const step: CommitStep = { dest, moved, prevPath, movedToPrev: false, tmpMoved: false };
       steps.push(step); // ya en el journal ANTES de intentar nada: si algo de abajo lanza, el rollback lo ve.
 
       if (prevPath !== null) {
-        await doRename(dest, prevPath);
+        await (moved ? doRename(dest, prevPath) : keepCopy(dest, prevPath));
         step.movedToPrev = true;
       }
       // Retirada (#498): apartarlo a `.prev-*` ya es quitarlo, y el éxito borra el `.prev-*`.
-      if (writes[i]!.content === null) continue;
+      if (removal) continue;
       await doRename(tmp, dest);
       step.tmpMoved = true;
     }
+    // Lost during the last step: another writer may have written in between.
+    await assertHeld();
   } catch (error) {
+    // A temporary removed by the writer that took the lock over fails the rename: the same case.
+    if (error === lost || (held !== undefined && !(await held()))) {
+      await Promise.all(tmpPaths.filter((tmp) => tmp !== '').map((tmp) => unlink(tmp).catch(() => {})));
+      // No rollback: putting old contents back could undo what the other writer saved. The `.prev-*`
+      // copies stay, and the next open reports them (`cutShortSave`).
+      if (steps.some((step) => step.tmpMoved || (step.moved && step.movedToPrev))) {
+        throw new ProjectIOError(
+          'E-GUARDADO-CORTADO',
+          'Otro programa tomó el bloqueo mientras este guardado estaba detenido y se cortó a la mitad: ' +
+            'hay archivos nuevos y archivos anteriores. Las copias anteriores quedan al lado (*.prev-*).',
+        );
+      }
+      await Promise.all(steps.filter((step) => step.movedToPrev).map((step) => unlink(step.prevPath!).catch(() => {})));
+      throw new ProjectIOError('E-ARCHIVO-OCUPADO', 'Otro programa está guardando este proyecto; no se guardó nada.');
+    }
     const pending = await rollbackCommit(steps, doRename);
     // Limpia cualquier `.tmp-*` que no llegó a moverse (los ya movidos ya no existen en su ruta
     // temporal: `unlink` sobre ellos es un ENOENT silencioso).
@@ -1912,13 +2013,31 @@ export async function writeProjectFolder(
   options: WriteProjectOptions = {},
   fsImpl: WriteProjectFsImpl = {},
 ): Promise<void> {
+  // #1031: every writer of a project folder holds `lila-project.json.lock`, whether or not the folder
+  // has a manifest yet, from its checks to the end of its commit. A process folder of a repository
+  // locks the repository. A folder that is missing or cannot be written takes no lock: the writer
+  // refuses it in its own words.
+  const root = (await isRepositoryProcessFolder(dir)) ? dirname(dirname(dir)) : dir;
+  const lockable =
+    (await stat(root).then((info) => info.isDirectory(), () => false)) && (await access(root, constants.W_OK).then(() => true, () => false));
+  const write = (held?: LockHeld): Promise<void> => writeLockedProjectFolder(dir, document, options, fsImpl, held);
+  await (lockable ? withLilaLock(join(root, MANIFEST_FILE), write) : write());
+}
+
+async function writeLockedProjectFolder(
+  dir: string,
+  document: ProjectDocument,
+  options: WriteProjectOptions,
+  fsImpl: WriteProjectFsImpl,
+  held: LockHeld | undefined,
+): Promise<void> {
   const modelFile = options.modelFile ?? MODEL_FILE;
   // A copy (RM-04 § 9.1): placed, checked for clashing names and read before the disk is touched.
   const copy = options.kept === undefined ? null : await planCopy(dir, document, options.kept);
   await assertNotMiscasedInProject(dir, modelFile);
   // A repository (version 2) or a version 3 document, even with one process (RM-01 § 1.3).
   if (formatVersionOf(document) !== 1) {
-    await writeRepositoryFolder(dir, document, options, fsImpl, copy);
+    await writeRepositoryFolder(dir, document, options, fsImpl, copy, held);
     return;
   }
   if (options.saveAs === true) {
@@ -2036,6 +2155,7 @@ export async function writeProjectFolder(
 
     // Fase 1: todos los temporales. Si alguno falla, se borran los ya creados y no se renombra
     // nada — los destinos anteriores (si existían) quedan exactamente como estaban.
+    await dropLeftoverTemps(writes, held);
     const tmpPaths: string[] = [];
     try {
       for (const { dest, content } of writes) {
@@ -2053,7 +2173,7 @@ export async function writeProjectFolder(
     // Fase 2: commit secuencial con rollback (ver `commitWithRollback`) — ya no es un `Promise.all`
     // de renames independientes: un fallo a mitad de camino deshace lo ya hecho en vez de dejar el
     // guardado a medias.
-    await commitWithRollback(dir, writes, tmpPaths, fsImpl);
+    await commitWithRollback(dir, writes, tmpPaths, fsImpl, held);
   } catch (error) {
     await removeFolders(created);
     throw error;
@@ -2131,6 +2251,7 @@ async function writeRepositoryFolder(
   options: WriteProjectOptions,
   fsImpl: WriteProjectFsImpl,
   copy: CopyPlan | null,
+  held: LockHeld | undefined,
 ): Promise<void> {
   if ((options.modelFile ?? MODEL_FILE) !== MODEL_FILE || options.diagramOnly === true) {
     throw new ProjectIOError(
@@ -2288,6 +2409,7 @@ async function writeRepositoryFolder(
   }
   const created = await makeFolders(creatable);
   try {
+    await dropLeftoverTemps(writes, held);
     const tmpPaths: string[] = [];
     try {
       for (const { dest, content } of writes) {
@@ -2300,7 +2422,7 @@ async function writeRepositoryFolder(
       await Promise.all(tmpPaths.filter((tmp) => tmp !== '').map((tmp) => unlink(tmp).catch(() => {})));
       throw error;
     }
-    await commitWithRollback(dir, writes, tmpPaths, fsImpl);
+    await commitWithRollback(dir, writes, tmpPaths, fsImpl, held);
   } catch (error) {
     await removeFolders(created);
     throw error;
@@ -2517,54 +2639,30 @@ async function foreignFiles(processDir: string, process: Pick<ProcessDocument, '
 
 /**
  * Replaces a few files of an existing project folder (#997), checked as `writeProjectFolder` checks
- * its own: every destination (`assertValidDestination`), refused when one changed on disk since this
- * process last read it (`E-CAMBIO-EXTERNO`), temporaries first. Unlike its commit, no file is ever
- * absent meanwhile: each old one is copied (not moved) to `.prev-*` and the new one renamed over it,
- * so a reader never takes a project folder for a loose one. A failure puts the old ones back.
- * Nothing else of the folder is touched. The caller reads each file (`rememberSnapshot`) before
- * building `writes`.
+ * its own and committed the same way (`commitWithRollback`): every destination, refused when one
+ * changed on disk since this process last read it (`E-CAMBIO-EXTERNO`), temporaries first, no file
+ * ever absent. Nothing else of the folder is touched. The caller holds the folder's lock (`held`)
+ * and reads each file (`rememberSnapshot`) before building `writes`.
  */
 export async function commitProjectFiles(
   dir: string,
   writes: readonly { readonly dest: string; readonly content: string }[],
   fsImpl: WriteProjectFsImpl = {},
+  held?: LockHeld,
 ): Promise<void> {
-  const doRename = fsImpl.rename ?? rename;
   for (const { dest } of writes) await assertValidDestination(dest, new Set<string>());
   await assertNoExternalChanges(writes, false);
+  await dropLeftoverTemps(writes, held);
   const tmpPaths: string[] = [];
-  /** The destinations already replaced, with the copy of what each one held. */
-  const done: { dest: string; prev: string | null }[] = [];
-  const copies: string[] = [];
   try {
     for (const { dest, content } of writes) {
       const tmp = `${dest}.tmp-${randomSuffix()}`;
       tmpPaths.push(tmp);
       await writeTemp(tmp, content);
     }
-    for (const [i, { dest }] of writes.entries()) {
-      let prev: string | null = null;
-      if (await pathExists(dest)) {
-        prev = `${dest}.prev-${randomSuffix()}`;
-        copies.push(prev);
-        await copyFile(dest, prev);
-      }
-      await doRename(tmpPaths[i]!, dest);
-      done.push({ dest, prev });
-    }
   } catch (error) {
-    const pending: string[] = [];
-    for (const { dest, prev } of done.reverse()) {
-      await (prev === null ? unlink(dest) : doRename(prev, dest)).catch(() => pending.push(prev ?? dest));
-    }
-    await Promise.all([...tmpPaths, ...copies.filter((copy) => !pending.includes(copy))].map((p) => unlink(p).catch(() => {})));
-    if (pending.length === 0) throw error;
-    await writeRecoveryFile(dir, pending).catch(() => {});
-    throw new ProjectIOError(
-      'E-RECUPERACION-PENDIENTE',
-      `El guardado falló y el deshacer no pudo restaurar por completo: ${pending.join(', ')}. Revisa "${RECOVERY_FILE}" en la carpeta del proyecto.`,
-    );
+    await Promise.all(tmpPaths.map((tmp) => unlink(tmp).catch(() => {})));
+    throw error;
   }
-  await Promise.all(copies.map((copy) => unlink(copy).catch(() => {})));
-  for (const { dest } of writes) await rememberSnapshot(dest);
+  await commitWithRollback(dir, writes, tmpPaths, fsImpl, held);
 }

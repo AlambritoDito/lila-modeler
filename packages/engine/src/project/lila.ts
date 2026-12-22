@@ -197,7 +197,8 @@ export function isLitter(name: string): boolean {
     base === 'Thumbs.db' ||
     base.includes('.tmp-') ||
     base.includes('.prev-') ||
-    base.endsWith('.lock')
+    base.endsWith('.lock') ||
+    base.includes('.lock.stale-')
   );
 }
 
