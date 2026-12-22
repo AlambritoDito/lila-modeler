@@ -223,7 +223,7 @@ export function ImportarCatalogo({ documento, tipoInicial, mostrarIds, aplicar, 
       const destinos = Object.hasOwn(REFERENCE_FIELDS, type) ? REFERENCE_FIELDS[type]! : {};
       const destino = Object.hasOwn(destinos, campo) ? destinos[campo]!.type : undefined;
       if (destino !== undefined && typeof v === 'string') return nombreDe(destino, v);
-      if (destino !== undefined && Array.isArray(v)) return v.map((id) => nombreDe(destino, String(id))).join('; ');
+      if (destino !== undefined && Array.isArray(v)) return v.map((id) => (typeof id === 'string' ? nombreDe(destino, id) : JSON.stringify(id))).join('; ');
       if (typeof v === 'boolean') return v ? P.si : P.no;
       const opciones = P.opciones as Record<string, Record<string, string>>;
       if (typeof v === 'string' && Object.hasOwn(opciones, campo)) return Object.hasOwn(opciones[campo]!, v) ? opciones[campo]![v]! : v;

@@ -224,11 +224,16 @@ export function objectCardWithoutPersons(card: ObjectCard, locale: Locale = 'en'
   const part = (type: string, value: unknown): unknown => (typeof value === 'string' && hidden(type, value) ? label : value);
   const poolLink = <T extends { process?: unknown; pool?: unknown }>(link: T): T =>
     linked.has(JSON.stringify([link.process, link.pool])) ? link : { ...link, process: part('process', link.process), pool: part('pool', link.pool) };
+  /** A reference field holding something else (RM-07 § 5): every text in it, however deep, names what it references. */
+  const referenced = (type: string, value: unknown): unknown =>
+    Array.isArray(value) ? value.map((item) => referenced(type, item))
+      : typeof value !== 'object' || value === null ? part(type, value)
+        : Object.fromEntries(Object.entries(value).map(([key, item]) => [part(type, key), referenced(type, item)]));
   const field = (name: string, value: unknown): unknown => {
     if (name === 'type' || name === 'id' || name === 'name') return value;
     if (Object.hasOwn(fields, name)) {
       const { type } = fields[name]!;
-      return Array.isArray(value) ? value.map((item) => part(type, item)) : part(type, value);
+      return referenced(type, value);
     }
     if (name === 'poolLinks' && Array.isArray(value)) {
       return value.map((item: unknown) =>

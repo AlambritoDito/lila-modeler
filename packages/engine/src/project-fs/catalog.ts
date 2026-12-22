@@ -96,6 +96,9 @@ export function localized(error: unknown, file: string, locale: Locale): unknown
     case 'replace-self':
       message = T.catalogReplaceSelf(p.id);
       break;
+    case 'self-reference':
+      message = T.catalogSelfDependency(`system/${p.id}`);
+      break;
     case 'replace-type':
       message = T.catalogReplaceType(`${p.type}/${p.id}`, p.replaceWith, p.replaceType);
       break;

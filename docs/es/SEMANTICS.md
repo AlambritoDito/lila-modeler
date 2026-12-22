@@ -1572,6 +1572,10 @@ proyecto versión 1 o 2: un aviso nunca hace fallar la validación.
   `true` ni `false`. La unidad cuenta como no marcada, sigue editable y el valor se conserva. La
   entrada es `{ code, object, field: "external", message }`, después de los avisos de referencias de
   la misma unidad.
+- `W-SISTEMA-DEPENDENCIA` (#1156, [RM-07](MAP_KINDS.md) § 5): un sistema cuyo `dependsOnRefs` no es
+  una lista de textos, o lista el propio sistema; una entrada por cada caso. El sistema sigue siendo
+  editable y el valor se conserva. La entrada es `{ code, object, field: "dependsOnRefs", message }`,
+  después de los avisos de referencia del mismo sistema.
 - `W-ENLACE-POOL`: un vínculo de `role.poolLinks` (`docs/es/CATALOG_TYPES.md` § 7) cuyo proceso no
   está en el repositorio, o cuyo pool no tiene ningún escenario de ese proceso una vez resuelto
   `extends`, o un valor de `poolLinks` que no es una lista de pares sin repetidos. Va después de los
@@ -1614,6 +1618,8 @@ W-RIESGO-FUERA-DE-ESCALA: risk/<id>: la evaluación <inherent|residual> (<l>, <i
 W-RIESGO-EVALUACION-INCOMPLETA: risk/<id>: la evaluación <inherent|residual> tiene <field> sin <partner>; se conserva tal cual y no se ubica.
 W-RIESGO-EVALUACION-INCOMPLETA: risk/<id>: la evaluación tiene valores y no tiene scaleRef; se conserva tal cual y no se ubica.
 W-UNIDAD-EXTERNA: unit/<id>: "external" no es true ni false; cuenta como no marcada y se conserva tal cual.
+W-SISTEMA-DEPENDENCIA: system/<id>: dependsOnRefs no es una lista de ids de sistemas; se conserva tal cual.
+W-SISTEMA-DEPENDENCIA: system/<id>: dependsOnRefs lista el propio sistema; se conserva tal cual y no se muestra.
 W-ENLACE-POOL: role/<id>: el vínculo con el pool de recursos "<pool>" nombra el proceso <process>, que no está en el repositorio; se conserva tal cual.
 W-ENLACE-POOL: role/<id>: ningún escenario del proceso <process> tiene un recurso "<pool>"; el vínculo se conserva tal cual.
 W-ENLACE-POOL: role/<id>: poolLinks no es una lista de pares { "process", "pool" } sin repetidos; se conserva tal cual.
