@@ -517,6 +517,7 @@ export interface CliMessages {
   editContentLoss: (detail: string) => string;
   /* --- content a writer cannot carry to its output (#724); `line` is 1-based ---- */
   lossDuplicateId: (id: string, tag: string, line: number) => string;
+  lossReservedId: (id: string, tag: string, line: number) => string;
   lossIllegalId: (id: string, tag: string, line: number) => string;
   lossStrayText: (text: string, line: number) => string;
   lossMisplaced: (tag: string, line: number, anchor: string) => string;

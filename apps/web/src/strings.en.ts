@@ -1595,6 +1595,7 @@ export const en = {
     plegarMinimapa: 'Collapse minimap',
     desplegarMinimapa: 'Expand minimap',
     errorSinBpmn: 'The modeler has no BPMN open yet.',
+    errorIdsReservados: (ids: string) => `The diagram cannot show elements with these ids: ${ids}. Rename them in the BPMN file.`,
     /** Context pad entries of a lane (#580). */
     moverCarrilArriba: 'Move lane up',
     moverCarrilAbajo: 'Move lane down',

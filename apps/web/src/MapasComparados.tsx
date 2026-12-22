@@ -17,6 +17,8 @@ import type { BaseTimeUnit } from '@lila-modeler/engine/format';
 import lila from '@lila-modeler/engine/bpmn/lila.moddle.json';
 import { aplicarDeltas, applyOverlay, deltasDeEspera, type Corrida } from './BottleneckOverlay';
 import { useStrings } from './i18n';
+import { idSafe } from '@lila-modeler/engine/bpmn';
+import { exigirIdsDibujables } from './modelerXml';
 
 export interface MapasComparadosProps {
   /** The diagram both runs simulated, or `null` while it is being exported. */
@@ -51,7 +53,9 @@ function Mapa({ xml, corrida, tareas, titulo, sub, deltasDe, tema }: {
     let visor: NavigatedViewer | null = null;
     setFallo(false);
     try {
+      exigirIdsDibujables(xml);
       visor = new NavigatedViewer({ container: contenedor, bpmnRenderer: colores(), moddleExtensions: { lila } });
+      idSafe(visor.get<object>('moddle'));
     } catch { setFallo(true); return undefined; }
     void visor.importXML(xml).then(() => {
       if (!vivo || visor === null) return;

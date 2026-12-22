@@ -399,12 +399,12 @@ export function templateSheets(scenario: Record<string, unknown>, ir: ProcessIR)
 
   const elementIds = [
     ...Object.entries(ir.nodes)
-      .filter(([id, node]) => node.type !== 'start' && (['task', 'timer', 'end', 'terminate', 'errorBoundary'].includes(node.type) || id in elements))
+      .filter(([id, node]) => node.type !== 'start' && (['task', 'timer', 'end', 'terminate', 'errorBoundary'].includes(node.type) || Object.hasOwn(elements, id)))
       .map(([id]) => id),
     ...Object.entries(ir.flows)
       .filter(([id, flow]) => {
         const from = own(ir.nodes, flow.from)?.type;
-        return from === 'xor' || from === 'or' || id in elements;
+        return from === 'xor' || from === 'or' || Object.hasOwn(elements, id);
       })
       .map(([id]) => id),
   ];

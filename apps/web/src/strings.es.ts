@@ -1518,6 +1518,7 @@ export const es: Strings = {
     plegarMinimapa: 'Plegar minimapa',
     desplegarMinimapa: 'Desplegar minimapa',
     errorSinBpmn: 'El modelador todavía no tiene un BPMN abierto.',
+    errorIdsReservados: (ids: string) => `El diagrama no puede mostrar elementos con estos ids: ${ids}. Cámbialos en el archivo BPMN.`,
     moverCarrilArriba: 'Mover carril arriba',
     moverCarrilAbajo: 'Mover carril abajo',
 

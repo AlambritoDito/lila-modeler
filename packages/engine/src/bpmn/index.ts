@@ -7,3 +7,4 @@ export * from './attributes.js';
 export * from './render-svg.js';
 export * from './annotation-holders.js';
 export * from './annotate-batch.js';
+export { idSafe } from './moddle.js';

@@ -446,7 +446,7 @@ export function build(input: ProcessDocumentInput, visit?: SectionVisitor): Proc
   const { ir, annotations, locale = 'en' } = input;
   const M = messages(locale);
   const C = M.cli;
-  const original = (id: string): string => ir.source.originalIds[id] ?? id;
+  const original = (id: string): string => (Object.hasOwn(ir.source.originalIds, id) ? ir.source.originalIds[id]! : id);
   const notesOf = (id: string): Annotations => annotations[original(id)] ?? {};
   const png = pngSize(input.png) === null ? undefined : input.png;
   const catalog = input.catalog === undefined ? undefined : indexCatalog(input.catalog);
@@ -501,7 +501,7 @@ export function build(input: ProcessDocumentInput, visit?: SectionVisitor): Proc
   const subLaneKey = (sub: string | undefined): string | undefined =>
     sub === undefined ? undefined : (nodeLanes?.[sub] ?? subLaneKey(subs[sub]?.parent));
   const laneKeyOf = (id: string): string | undefined =>
-    nodeLanes === undefined ? laneOf(id) : (nodeLanes[id] ?? subLaneKey(ir.nodes[id]!.subprocessId));
+    nodeLanes === undefined ? laneOf(id) : ((Object.hasOwn(nodeLanes, id) ? nodeLanes[id] : undefined) ?? subLaneKey(ir.nodes[id]!.subprocessId));
   const names = new Map<string, string>(Object.entries(input.lanes ?? {}));
   for (const id of Object.keys(ir.nodes)) {
     const key = laneKeyOf(id);
@@ -554,7 +554,7 @@ export function build(input: ProcessDocumentInput, visit?: SectionVisitor): Proc
     for (const text of textNotes[original(id)] ?? []) line(C.docNote(), text);
     line(C.docResponsibilities(), notes.responsibilities?.map((r) => `${r.type}: ${named('responsibility', r.roleRef)}`).join(', '));
     for (const [kind, refs] of Object.entries(notes.refs ?? {})) line(`lila:${kind}`, refs.map((ref) => named(kind as RefKind, ref)).join(', '));
-    const bpmnType = input.types?.[id];
+    const bpmnType = input.types !== undefined && Object.hasOwn(input.types, id) ? input.types[id] : undefined;
     const fallback = ir.nodes[id] === undefined ? 'subProcess' : NODE_CATEGORY[ir.nodes[id].type];
     attributeLines(original(id), bpmnType === undefined ? fallback : categoryOf(bpmnType));
     const local = bpmnType?.slice(bpmnType.indexOf(':') + 1);

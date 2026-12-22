@@ -811,6 +811,8 @@ export const es: Catalog = {
     editContentLoss: (detail) => `el modelo tiene contenido que el lector BPMN no sabe reescribir, así que editarlo lo perdería: ${detail}`,
     lossDuplicateId: (id, tag, line) =>
       `línea ${line}: <${tag}> repite el id "${id}" de un elemento anterior, y el id es la única clave de un elemento; dale a uno de los dos un id propio (y apunta a él las referencias que le correspondan)`,
+    lossReservedId: (id, tag, line) =>
+      `línea ${line}: el id "${id}" de <${tag}> está reservado y no se puede usar; cámbialo, y también las referencias a él`,
     lossIllegalId: (id, tag, line) =>
       `línea ${line}: el id "${id}" de <${tag}> no es un nombre XML; renómbralo, y las referencias a él, para que empiece por letra o "_" y use solo letras, dígitos, "_", "-" y "."`,
     lossStrayText: (text, line) =>

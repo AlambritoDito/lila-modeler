@@ -8,7 +8,8 @@
  * Reglas: el `id` BPMN es la única clave (nunca el nombre), el perfil soportado es el de
  * `docs/SEMANTICS.md` sección 2 y el aplanado de subprocesos y call activities es su sección 4.
  */
-import { BpmnModdle, type ModdleElement, type ModdleWarning } from 'bpmn-moddle';
+import type { ModdleElement, ModdleWarning } from 'bpmn-moddle';
+import { BpmnModdle } from './moddle.js';
 import lila from './lila.moddle.json' with { type: 'json' };
 import { newId, sanitizeXmlIds } from './ids.js';
 import type { Flow, MultiInstance, Node, NodeType, ProcessIR, SourceWarning, SubprocessIR } from '../core/ir.js';
@@ -942,7 +943,7 @@ function scenarioElementIds(scenarios: Iterable<TargetingScenario>): string[] {
  * `id` no pasa su gramática de QName ("illegal ID <9Task_bad>") o cuando ya lo había visto
  * ("duplicate ID <Task_1>"). En los dos casos el id solo sobrevive dentro del mensaje.
  */
-const DISCARDED_ID = /(?:illegal|duplicate) ID <([^>]+)>/;
+const DISCARDED_ID = /(?:illegal|duplicate|reserved) ID <([^>]+)>/;
 
 /**
  * Posición del elemento que moddle no pudo leer, dentro de "unparsable content ... detected
@@ -1206,7 +1207,7 @@ export async function parseBpmn(xmlIn: string, options: ParseBpmnOptions = {}): 
   const elsewhere: Record<string, ForeignElement> = {};
   for (const [el, ids] of idsOf) {
     if (el === main) continue;
-    for (const id of ids) elsewhere[id] ??= { processId: el.id, processName: el.name ?? '' };
+    for (const id of ids) if (!Object.hasOwn(elsewhere, id)) elsewhere[id] = { processId: el.id, processName: el.name ?? '' };
   }
   const locateProcess = warningProcessLocator(xml, main.id);
 
@@ -1321,12 +1322,12 @@ export async function parseBpmn(xmlIn: string, options: ParseBpmnOptions = {}): 
     lanes: laneLabels(main.laneSets ?? [], (id) => sanitizedToOriginal.get(id) ?? id),
     nodeLanes: Object.fromEntries(
       [...c.idOf]
-        .filter(([el, id]) => (c.nodes[id] !== undefined || c.subprocesses[id] !== undefined) && c.laneIdOf.has(el.id))
+        .filter(([el, id]) => (Object.hasOwn(c.nodes, id) || Object.hasOwn(c.subprocesses, id)) && c.laneIdOf.has(el.id))
         .map(([el, id]) => [id, c.laneIdOf.get(el.id)!]),
     ),
     laneParents: c.laneParents,
     types: Object.fromEntries(
-      [...c.idOf].filter(([, id]) => c.nodes[id] !== undefined || c.subprocesses[id] !== undefined).map(([el, id]) => [id, el.$type]),
+      [...c.idOf].filter(([, id]) => Object.hasOwn(c.nodes, id) || Object.hasOwn(c.subprocesses, id)).map(([el, id]) => [id, el.$type]),
     ),
     ...poolOf(definitions, main, sanitizedToOriginal),
   };

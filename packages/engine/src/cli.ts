@@ -660,8 +660,8 @@ function compareColumnHeader(name: string, index: number, locale: Locale): strin
 
 function rowLabel(ir: ParsedIr, resourceNames: Readonly<Record<string, string>>, scope: CompareScope, id: string | null): string {
   if (id === null) return '';
-  if (scope === 'elements') return ir.nodes[id]?.name ?? '';
-  if (scope === 'flows') return ir.flows[id]?.name ?? '';
+  if (scope === 'elements') return Object.hasOwn(ir.nodes, id) ? (ir.nodes[id]!.name ?? '') : ''; // #762: `constructor` as a flow id
+  if (scope === 'flows') return Object.hasOwn(ir.flows, id) ? (ir.flows[id]!.name ?? '') : '';
   if (scope === 'resources') return resourceNames[id] ?? '';
   return '';
 }
@@ -681,7 +681,7 @@ function printCompareResult(
   const resourceNames: Record<string, string> = {};
   for (const entry of loaded) {
     for (const [id, resource] of Object.entries(entry.scenario.resources ?? {})) {
-      resourceNames[id] ??= resource.name ?? id;
+      if (!Object.hasOwn(resourceNames, id)) resourceNames[id] = resource.name ?? id;
     }
   }
 

@@ -21,7 +21,7 @@
 import { closeSync, existsSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 
-import { BpmnModdle } from 'bpmn-moddle';
+import { BpmnModdle } from '../bpmn/moddle.js';
 
 import lilaSchema from '../bpmn/lila.moddle.json' with { type: 'json' };
 import { parseBpmn, readAnnotations, readTextNotes, renderSvg, type SvgTint } from '../bpmn/index.js';

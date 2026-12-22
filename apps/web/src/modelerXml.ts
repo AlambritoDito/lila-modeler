@@ -48,13 +48,26 @@ function warningMessage(warning: unknown): string {
   return String(warning);
 }
 
+/**
+ * bpmn-js keys its importer and its element registry by id on plain objects, so an element named
+ * like an `Object.prototype` member is dropped or throws a raw `TypeError` (#762). The canvas
+ * refuses those by name; the engine and the CLI read them. `lila:` definitions and the DI are not
+ * drawn under their own id, so they stay.
+ */
+export function exigirIdsDibujables(xml: string): void {
+  const ids = [...xml.matchAll(/<(?!lila:|bpmndi:|di:|dc:)[A-Za-z_][\w.:-]*\s(?:[^<>]*?\s)?id\s*=\s*(["'])([A-Za-z_]+)\1/g)]
+    .map((match) => match[2]!)
+    .filter((id) => Object.getOwnPropertyNames(Object.prototype).includes(id));
+  if (ids.length > 0) throw new Error(strings().lienzo.errorIdsReservados([...new Set(ids)].join(', ')));
+}
+
 /** Avisos que implican pérdida semántica al volver a serializar el árbol importado. */
 export function advertenciasDePerdida(warnings: readonly unknown[]): string[] {
   return warnings.flatMap((warning) => {
     const record = typeof warning === 'object' && warning !== null ? warning : {};
     const property = 'property' in record ? String(record.property) : undefined;
     const message = warningMessage(warning).replace(/\s+/g, ' ').trim();
-    const discarded = /unparsable content .*nested error: (?:illegal|duplicate) ID </i.test(message);
+    const discarded = /unparsable content .*nested error: (?:illegal|duplicate|reserved) ID </i.test(message);
     const diagramOnly = /<(?:bpmndi|di|dc|dd):/i.test(message);
     if ((!diagramOnly && discarded) || (property !== undefined && TOPOLOGY_PROPERTIES.has(property))) {
       return [message];
@@ -96,6 +109,7 @@ export async function prepararImportacionTransaccional<T extends ImportableBpmn>
   const preparado = sanitizeXmlIds(xml);
   const candidato = crearCandidato();
   try {
+    exigirIdsDibujables(preparado.xml);
     const { warnings } = await candidato.importXML(preparado.xml);
     return {
       candidato,

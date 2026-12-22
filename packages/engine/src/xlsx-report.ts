@@ -109,7 +109,7 @@ export function payrollRows(scenario: ResolvedScenario, names: ResourceNames = {
       if (cost !== null) cost += (slice.capacity * resource.costPerHour * seconds) / 3600;
     }
 
-    return { capacity, cost, hours, id, name: names[id] ?? resource.name ?? id };
+    return { capacity, cost, hours, id, name: (Object.hasOwn(names, id) ? names[id] : resource.name) ?? id };
   });
 }
 
@@ -326,7 +326,7 @@ export function parametersSheet(
   }
 
   for (const [id, element] of Object.entries(scenario.elements ?? {})) {
-    const name = ir.nodes[id]?.name ?? ir.flows[id]?.name ?? '';
+    const name = (Object.hasOwn(ir.nodes, id) ? ir.nodes[id]!.name : Object.hasOwn(ir.flows, id) ? ir.flows[id]!.name : undefined) ?? '';
     const section =
       element.interTriggerTimer !== undefined
         ? C.xlsxSectionArrivals()
@@ -453,7 +453,7 @@ export function compareWorkbook(
   const C = messages(locale).cli;
   const names: Record<string, string> = {};
   for (const entry of entries) {
-    for (const [id, name] of Object.entries(resourceNamesOf(entry.scenario))) names[id] ??= name;
+    for (const [id, name] of Object.entries(resourceNamesOf(entry.scenario))) if (!Object.hasOwn(names, id)) names[id] = name;
   }
 
   const summaries = entries.map((entry) => ({
