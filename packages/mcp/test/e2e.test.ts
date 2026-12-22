@@ -77,6 +77,7 @@ test('`lila mcp` sirve sus tools por stdio', async () => {
     'export_scenario_template',
     'find_usages',
     'get_catalog_object',
+    'get_impact_report',
     'get_kpi_status',
     'get_object_card',
     'get_process_bpmn',

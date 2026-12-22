@@ -3,6 +3,7 @@
  * risk owned by a person) is not printed without `includePersons`, as their name is not. The row
  * stays, so the problem is still reported and counted. Pure.
  */
+import type { ImpactReport } from './impact.js';
 import { agentToolMessages, type Locale } from '../messages/index.js';
 import { readableField } from './catalog.js';
 import type { CardEntry, CardReference, ObjectCard, ProcessCard } from './insights-cards.js';
@@ -287,5 +288,39 @@ export function summaryWithoutPersons(summary: RepositorySummary, locale: Locale
       risks: row.risks.map((r) =>
         r.person === true || (!r.resolved && r.id !== undefined && hidden('risk', r.id)) ? { id: label, resolved: false, person: true as const } : r),
     })),
+  };
+}
+
+/**
+ * The impact report without persons (RM-06 § 8). Every id it prints resolved, but for what a file
+ * can still carry: the type of a `responsibility:<type>` relation, hidden whole when a person's id
+ * or name, or `person-`, is anywhere in it, and the reason of an unreadable process. There is no
+ * option to keep them.
+ */
+export function impactWithoutPersons(report: ImpactReport, document: ProjectDocument, locale: Locale = 'en'): ImpactReport {
+  const label = agentToolMessages(locale).insightPersonHidden();
+  const persons = [
+    'person-',
+    ...(document.catalog ?? []).flatMap((o) => (o.type === 'person' ? [o.id, o.name] : [])).filter((text) => text.trim() !== '').map((text) => text.toLowerCase()),
+  ];
+  /** By type, so that each one is compared with the persons once, however many rows have it. */
+  const types = new Map<string, string>();
+  const relation = (text: string): string => {
+    if (!text.startsWith('responsibility:')) return text;
+    const type = text.slice('responsibility:'.length);
+    let shown = types.get(type);
+    if (shown === undefined) {
+      const lower = type.toLowerCase();
+      types.set(type, (shown = !/^[RACI]$/.test(type) && persons.some((person) => lower.includes(person)) ? label : type));
+    }
+    return `responsibility:${shown}`;
+  };
+  const clean = personScrubber(document, locale);
+  return {
+    ...report,
+    // Two hidden types read the same: each relation once (§ 6.4).
+    elements: report.elements.map((e) => ({ ...e, through: e.through.map((from) => ({ ...from, relations: [...new Set(from.relations.map(relation))] })) })),
+    // A reason is free text: ids go as everywhere, and here names written as whole words too.
+    unreadable: scrubbedMessages(report.unreadable, document, false, locale).map((p) => ({ ...p, message: clean(p.message) })),
   };
 }

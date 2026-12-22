@@ -304,6 +304,10 @@ Abrir es tolerante donde el formato es flexible y estricto donde no lo es:
   proceso. Borrar el proceso que la contiene se rechaza hasta que la arregles o la quites a mano, y
   también cualquier guardado que la pondría donde el proyecto ya escribe una entrada.
 - Que falte `lila-project.json` o `model.bpmn` es **fatal**: no hay proyecto.
+- Una **marca de orden de bytes (BOM)** al principio de un archivo (una, y solo ahí) no forma parte
+  de su texto, ni en un `.lila` ni en una carpeta (#1070). Guardar una carpeta deja como está un
+  archivo con marca que ya dice lo que se iba a escribir, con su marca y su formato; el que cambia se
+  escribe sin la marca.
 - Las entradas con segmentos `..`, rutas absolutas, letras de unidad o barras invertidas se
   **rechazan sin más**: un zip que trae una no es un proyecto al que le falta un archivo.
 

@@ -20,7 +20,7 @@
  * no charts; the HTML carries both as SVG (`chartsSvg`, #636), except the cycle time histogram, as
  * a stored run keeps no per-case times. Every export says what it left out in its `notes`.
  */
-import { closeSync, existsSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync, type Stats } from 'node:fs';
+import { closeSync, existsSync, linkSync, lstatSync, mkdirSync, openSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync, type Stats } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 
 import { BpmnModdle } from '../bpmn/moddle.js';
@@ -46,8 +46,9 @@ import { buildRiskReport } from '../risk-report.js';
 import { percentilesSheet, resourceNamesOf, scenarioSheets } from '../xlsx-report.js';
 import { workbook } from '../xlsx.js';
 import { lilaEncodingWarning, readBpmnFile } from './bpmn-file.js';
-import { findLilaScenario, lilaScenarioPath, lilaScenarioReader, openExportSource, openLilaProcess, openLilaProject, type LilaProcess } from './input.js';
+import { findLilaScenario, lilaScenarioPath, lilaScenarioReader, openExportSource, openLilaProject, type LilaProcess } from './input.js';
 import { isLilaPath } from './paths.js';
+import { readFileSync } from './read-file.js';
 
 export interface ExportSource {
   /** A `.lila`; a project folder or its `lila-project.json`, not for the diagram; or a `.bpmn`, only for it. */
@@ -102,8 +103,8 @@ async function diagramSvg(xml: string, options: { readonly tint?: Record<string,
 }
 
 /**
- * The diagram of a `.bpmn`, or of one process of a `.lila`, as SVG (`renderSvg`). With `overlay`,
- * coloured with a stored run of the `.lila` (selected as for the document, see the header), as the
+ * The diagram of a `.bpmn`, or of one process of a `.lila` or project folder, as SVG (`renderSvg`). With `overlay`,
+ * coloured with a stored run of the project (selected as for the document, see the header), as the
  * app colours it: `'bottlenecks'` tints the canvas's bottleneck cut, `'heatmap'` every measured task
  * as the Results heat map does, with the cut marked. The run is drawn on the model it ran on.
  */
@@ -114,8 +115,10 @@ export async function exportDiagram(
   const C = messages(locale).cli;
   if (source.overlay !== undefined && !DIAGRAM_OVERLAYS.includes(source.overlay)) throw new Error(C.exportInvalidOverlay(String(source.overlay)));
   if (source.overlay === undefined && (source.run !== undefined || source.scenario !== undefined)) throw new Error(C.exportRunNeedsOverlay());
-  if (isLilaPath(source.file)) {
-    const lila = await openLilaProcess(source.file, { process: source.process, locale });
+  // #1070: a project folder, by itself or by its manifest, as the other exports take it.
+  const folder = basename(source.file) === 'lila-project.json' || statSync(source.file, { throwIfNoEntry: false })?.isDirectory() === true;
+  if (folder || isLilaPath(source.file)) {
+    const lila = await openExportSource(source.file, { process: source.process, locale });
     if (source.overlay === undefined) {
       return { svg: await diagramSvg(lila.process.model.xml, {}, locale), file: lila.file, process: lila.process.slug, ...lilaEncodingWarning(lila, locale) };
     }
@@ -132,7 +135,7 @@ export async function exportDiagram(
       run: { id: run.id, scenario: run.scenarioName, current: isCurrent(lila, run) },
     };
   }
-  if (source.process !== undefined) throw new Error(C.processOnlyForLila());
+  if (source.process !== undefined) throw new Error(C.exportProcessNeedsProject());
   const file = absolute(source.file);
   if (source.overlay !== undefined) throw new Error(C.exportOverlayNeedsLila(file));
   if (!existsSync(file)) throw new Error(messages(locale).mcp.fileMissing(file));
@@ -606,16 +609,61 @@ function sameTarget(a: string, b: string): boolean {
   return one.dev === other.dev && one.ino === other.ino;
 }
 
-/** Several files the caller names: every conflict is reported before the first one is written. */
+/**
+ * Several files the caller names: every conflict is reported, and every file staged, before the
+ * first one is published, so a path that cannot be written leaves no half result.
+ */
 export function writeExportFiles(files: readonly (readonly [string, string | Uint8Array])[], options: WriteExportOptions = {}): string[] {
   const locale = options.locale ?? 'en';
   const targets = files.map(([file]) => absolute(file));
   targets.forEach((target, at) => {
+    const [file] = files[at]!;
+    if (/[\\/]$/.test(file)) throw new Error(messages(locale).cli.exportFileNeeded(file));
     // With `overwrite` too: the later file would replace the earlier one.
     if (targets.slice(0, at).some((earlier) => sameTarget(earlier, target))) throw new Error(messages(locale).cli.exportSameTarget(target));
     assertWritable(target, options, locale);
   });
-  return files.map(([file, contents]) => writeExportFile(file, contents, options));
+  const staged: string[] = [];
+  const written: string[] = [];
+  let target = '';
+  try {
+    for (const [at, [, contents]] of files.entries()) {
+      target = targets[at]!;
+      mkdirSync(dirname(target), { recursive: true });
+      staged.push(stage(target, contents));
+    }
+    for (const [at, temporary] of staged.entries()) {
+      target = targets[at]!;
+      publish(temporary, target, options.overwrite === true, locale);
+      written.push(target);
+    }
+  } catch (error) {
+    for (const temporary of staged) {
+      try {
+        unlinkSync(temporary);
+      } catch {
+        // published, or already gone
+      }
+    }
+    throw writeFailure(error, target, written, locale);
+  }
+  return written;
+}
+
+/** A failure of the system while writing `target`, in the caller's words, with what was written before it. */
+function writeFailure(error: unknown, target: string, written: readonly string[], locale: Locale): unknown {
+  const code = (error as NodeJS.ErrnoException).code;
+  if (code === undefined && written.length === 0) return error;
+  const C = messages(locale).cli;
+  let message = (error as Error).message;
+  if (code === 'ENOTDIR' || code === 'EEXIST') {
+    let parent = dirname(target);
+    while (!existsSync(parent) && dirname(parent) !== parent) parent = dirname(parent);
+    message = C.exportNotDirectory(parent);
+  } else if (code !== undefined) {
+    message = existsSync(target) && lstatSync(target).isDirectory() ? C.cannotWrite(target) : C.exportWriteFailed(target, code);
+  }
+  return new Error(written.length === 0 ? message : `${message} ${C.exportAlreadyWritten(written.join(', '))}`);
 }
 
 /**

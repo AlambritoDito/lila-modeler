@@ -32,9 +32,10 @@
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createWriteStream, type BigIntStats, type Dirent } from 'node:fs';
-import { access, constants, copyFile, link, lstat, mkdir, open, rmdir, readFile, readdir, rename, stat, unlink, writeFile } from 'node:fs/promises';
+import { access, constants, copyFile, link, lstat, mkdir, open, rmdir, readdir, rename, stat, unlink, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, relative, sep } from 'node:path';
 import { pipeline } from 'node:stream/promises';
+import { isDeepStrictEqual } from 'node:util';
 import type { FileHandle } from 'node:fs/promises';
 import { LOCK_STALE_MS, withLilaLock, type LockHeld } from './lock.js';
 import {
@@ -83,6 +84,7 @@ import type { ProjectDocument, ProjectProblem, ScenarioDocument, StoredRun } fro
 import { assertNotSkipped, assertSafeEntryName, excludedMeasurementEntry } from '../project/lila.js';
 import { decodeBpmnBytes, type DecodedBpmn } from '../bpmn/decode.js';
 import { isLilaPath, isMiscasedModelFile, isSymlink } from './paths.js';
+import { readFile, textOf } from './read-file.js';
 
 const MODEL_FILE = 'model.bpmn';
 const MANIFEST_FILE = 'lila-project.json';
@@ -433,6 +435,9 @@ async function assertNotMiscasedInProject(dir: string, modelFile: string): Promi
   );
 }
 
+/** #1070: the model of a folder reads as the one of a `.lila`, which is read without the mark. */
+const withoutMark = (xml: string): string => xml.replace(/^\uFEFF/, '');
+
 /** #726: a `model.bpmn` or loose diagram that was not plain UTF-8 is read, and says how. */
 function encodingProblems(file: string, { encoding }: DecodedBpmn): ProjectProblem[] {
   if (encoding === undefined) return [];
@@ -515,7 +520,7 @@ async function readFolderOnce(dir: string, modelFile: string): Promise<ProjectFo
     throw error;
   }
 
-  const { xml } = decoded;
+  const xml = withoutMark(decoded.xml);
   const problems: ProjectProblem[] = encodingProblems(modelFile, decoded);
   const manifest = await readManifest(dir, problems);
   // Kept apart first, then added in the same order: the files of these problems are the scenarios
@@ -787,7 +792,7 @@ async function readCatalog(
         continue;
       }
       await rememberSnapshot(path);
-      const read = readCatalogObject(type.name, name.slice(0, -JSON_SUFFIX.length), raw.toString('utf8'));
+      const read = readCatalogObject(type.name, name.slice(0, -JSON_SUFFIX.length), textOf(raw));
       if ('object' in read) {
         const [field] = catalogFieldProblems(read.object);
         if (field !== undefined) problems.push({ file, message: `${field} Loaded read-only; kept as is.` });
@@ -1055,7 +1060,7 @@ async function readRepositoryFolder(dir: string, parsed: Record<string, unknown>
       }
       throw error;
     }
-    const { xml } = decoded;
+    const xml = withoutMark(decoded.xml);
     problems.push(...encodingProblems(`${prefix}${MODEL_FILE}`, decoded));
     const own: ProjectProblem[] = [];
     const scenarios = await readScenarios(processDir, own);
@@ -1153,7 +1158,7 @@ interface PendingWrite {
    * archivos del primer proceso se MUEVEN de la raíz a `processes/<slug>/`. Va por el mismo commit
    * con rollback que las escrituras, así que un fallo a mitad de camino los devuelve a su sitio.
    */
-  readonly content: string | Uint8Array | null | { readonly copyFrom: CheckedEntry };
+  content: string | Uint8Array | null | { readonly copyFrom: CheckedEntry };
 }
 
 /**
@@ -2313,13 +2318,13 @@ async function writeFolder(
     }
     if (existing === null) {
       runWrites.push({ dest, content });
-    } else if (existing !== content) {
+    } else if (existing !== content && (await markedOriginal(dest, content)) === null) {
       throw new ProjectIOError(
         'E-RUN-DUPLICADO',
         `La corrida "${run.id}" ya existe en "${dest}" con contenido distinto; no se sobrescribe.`,
       );
     }
-    // `existing === content`: no-op, ni siquiera se reprograma la escritura.
+    // `existing === content` (or a marked file that says the same): no-op, ni siquiera se reprograma la escritura.
   }
 
   const manifest: Manifest = {
@@ -2346,6 +2351,7 @@ async function writeFolder(
   const { early, late } = copy === null ? { early: [], late: [] } : await copyRemovals(dir, copy, []);
   const removals = [...early, ...late];
   await assertNoExternalChanges([...trackedWrites, ...removals], options.overwrite === true);
+  await keepMarked(trackedWrites);
   await assertNothingAppeared(dir, trackedWrites, options.overwrite === true);
 
   // A copy (RM-04 § 14, "Folder commit order"): the kept entries first, then the process files, then
@@ -2400,6 +2406,34 @@ async function writeFolder(
   // que acabamos de escribir" ya cuenta como "lo último que vimos" (solo para los archivos
   // rastreados; ver `assertNoExternalChanges`).
   await rememberWritten([...(copy?.writes ?? []), ...trackedWrites, ...removals].map(({ dest }) => dest), held);
+}
+
+/**
+ * The bytes of `dest` when they start with a byte order mark and hold what `content` would write (the
+ * same text, or the same JSON value however it is formatted), else `null`. A save writes those back,
+ * so an untouched file keeps its mark and its bytes (#1070).
+ */
+async function markedOriginal(dest: string, content: string): Promise<Buffer | null> {
+  try {
+    if (!(await isRegularFile(dest))) return null;
+    const bytes = await readFile(dest);
+    if (bytes[0] !== 0xef || bytes[1] !== 0xbb || bytes[2] !== 0xbf) return null;
+    // Fatal: a file that is not UTF-8 is written again, as before.
+    const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    return text === content || isDeepStrictEqual(JSON.parse(text), JSON.parse(content)) ? bytes : null;
+  } catch {
+    return null; // unreadable, or not JSON: the write goes on as it would
+  }
+}
+
+/**
+ * Gives each composed write of `writes` the bytes of a marked file that already says it
+ * (`markedOriginal`). After `assertNoExternalChanges`: a file replaced from outside is not parsed.
+ */
+async function keepMarked(writes: readonly PendingWrite[]): Promise<void> {
+  for (const write of writes) {
+    if (typeof write.content === 'string') write.content = (await markedOriginal(write.dest, write.content)) ?? write.content;
+  }
 }
 
 /** Records what a commit wrote, still under its lock; if the lock was lost meanwhile, `forgetSnapshots`. */
@@ -2530,7 +2564,7 @@ async function writeRepositoryFolder(
         if (!isNotFound(error)) throw error;
       }
       if (existing === null) runWrites.push({ dest, content });
-      else if (existing !== content) {
+      else if (existing !== content && (await markedOriginal(dest, content)) === null) {
         throw new ProjectIOError(
           'E-RUN-DUPLICADO',
           `La corrida "${run.id}" ya existe en "${dest}" con contenido distinto; no se sobrescribe.`,
@@ -2596,16 +2630,11 @@ async function writeRepositoryFolder(
   }
   // The version 1 → repository move also removes the root scenarios: one that appeared at the root
   // holds something else than what moves to the process folder (#1028).
-  const moved = enDisco === null ? Object.entries(processes[0]!.scenarios) : [];
-  await assertNothingAppeared(
-    dir,
-    [
-      ...trackedWrites,
-      ...catalog.writes,
-      ...moved.map(([name, scenario]) => ({ dest: join(dir, name), content: `${JSON.stringify(scenario, null, 2)}\n` })),
-    ],
-    options.overwrite === true,
+  const moved = (enDisco === null ? Object.entries(processes[0]!.scenarios) : []).map(
+    ([name, scenario]): PendingWrite => ({ dest: join(dir, name), content: `${JSON.stringify(scenario, null, 2)}\n` }),
   );
+  await keepMarked([manifestWrite, ...trackedWrites, ...moved]);
+  await assertNothingAppeared(dir, [...trackedWrites, ...catalog.writes, ...moved], options.overwrite === true);
   // The manifest goes after every process file and before the retirements (QA of #511, nit 4): a
   // crash half-way through the first version 2 save leaves the version 1 manifest pointing at the
   // root files, still there, instead of a version 2 one pointing at folders not written yet.
@@ -2689,7 +2718,7 @@ async function catalogChanges(
     // Not opened when it is not a regular file: the preflight refuses that destination.
     if (await isRegularFile(dest)) {
       const current = await readFile(dest);
-      if (original !== undefined ? current.equals(original) : sameCatalogObject(current.toString('utf8'), object)) continue;
+      if (original !== undefined ? current.equals(original) : sameCatalogObject(textOf(current), object)) continue;
     }
     writes.push({ dest, content: original ?? catalogObjectText(object) });
   }

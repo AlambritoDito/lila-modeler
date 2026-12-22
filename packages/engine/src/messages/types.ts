@@ -536,6 +536,9 @@ export interface CliMessages {
   exportPercentilesFailed: (reason: string) => string;
   exportTargetExists: (target: string) => string;
   exportSameTarget: (target: string) => string;
+  /** `code` is the system's, e.g. `ENAMETOOLONG`. */
+  exportWriteFailed: (target: string, code: string) => string;
+  exportAlreadyWritten: (files: string) => string;
   exportNotDirectory: (path: string) => string;
   exportUnknownKind: (kind: string) => string;
   exportPaths: () => string;
@@ -549,6 +552,7 @@ export interface CliMessages {
   exportFileNeeded: (path: string) => string;
   exportRunAndScenario: () => string;
   /* --- the run overlay of `lila export diagram` / `export_diagram` (#669) -- */
+  exportProcessNeedsProject: () => string;
   exportOverlayNeedsLila: (file: string) => string;
   exportOverlayNoRun: (overlay: string, detail: string) => string;
   exportRunNeedsOverlay: () => string;
