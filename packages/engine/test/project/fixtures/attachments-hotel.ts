@@ -64,7 +64,7 @@ export function attachmentsHotelEntries(extra: Readonly<Record<string, Uint8Arra
   return { ...entries, ...extra };
 }
 
-/** The archive of `attachmentsHotelEntries(extra)`. */
+/** The archive of `attachmentsHotelEntries(extra)`, the same bytes whenever it is built. */
 export function attachmentsHotel(extra: Readonly<Record<string, Uint8Array>> = {}): Uint8Array {
-  return zipSync(attachmentsHotelEntries(extra));
+  return zipSync(attachmentsHotelEntries(extra), { mtime: new Date(1980, 0, 2, 12) });
 }

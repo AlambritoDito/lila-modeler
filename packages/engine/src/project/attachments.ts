@@ -184,13 +184,27 @@ function cut(text: string, units: number, bytes: number): string {
 }
 
 /**
+ * The most of a stored name `safeExportName` looks at, in UTF-16 units: far past what a result can
+ * hold. A received name has no limit, and NFC takes minutes on a long run of combining marks.
+ */
+const NAME_UNITS = 4_096;
+
+/** `name`, or the start of a longer one with its extension, which is at the end. */
+function boundedName(name: string): string {
+  if (name.length <= NAME_UNITS) return name;
+  const end = name.slice(-64);
+  const dot = end.lastIndexOf('.');
+  return `${cut(name, NAME_UNITS, Infinity)}${dot < 0 ? '' : end.slice(dot)}`;
+}
+
+/**
  * The file name of an exported or opened copy of `entryName`, from the stored `name` (§ 2.3). Total:
  * never throws, never returns an empty or unsafe name, and the extension is always the entry's.
  */
 export function safeExportName(name: string, entryName: string): string {
   const extension = attachmentExtension(entryName);
   const suffix = extension === null ? '' : `.${extension}`;
-  const clean = name.normalize('NFC').replace(UNSAFE_ALL, '').replace(/[<>:"/\\|?*]/g, '_');
+  const clean = boundedName(name).normalize('NFC').replace(UNSAFE_ALL, '').replace(/[<>:"/\\|?*]/g, '_');
   const dot = clean.lastIndexOf('.');
   let stem = trimmed(extension !== null && dot >= 0 && clean.slice(dot + 1).toLowerCase() === extension ? clean.slice(0, dot) : clean);
   if (extension === null) stem = stem.replaceAll('.', '_');
@@ -242,8 +256,8 @@ const isHex = (code: number): boolean => (code >= 48 && code <= 57) || (code >= 
 /**
  * A search for any of `hashes` in a text, in time linear in the text whatever it holds and however
  * many hashes there are: a file somebody else wrote may be megabytes of one hexadecimal run. A
- * rolling hash of the last 64 characters, in a random base so that nobody can craft collisions,
- * looked up in an open-addressing table; each hash is compared once per text.
+ * rolling hash of the last 64 characters, in a random base so that collisions cannot be aimed at a
+ * known one, looked up in an open-addressing table. A collision only costs a comparison.
  */
 function hashSearch(hashes: readonly string[]): (text: string) => string[] {
   const base = (crypto.getRandomValues(new Uint32Array(1))[0]! | 1) >>> 0;
@@ -321,7 +335,8 @@ function isCheapJson(text: string): boolean {
  * is not JSON, or not `isCheapJson`: that finds at least as much, and in doubt an entry is kept.
  */
 function namedByText(text: string, search: (text: string) => string[]): { readonly hashes: readonly string[]; readonly file?: string } {
-  if (!isCheapJson(text)) return { hashes: search(text) };
+  // JSON may spell the characters of a hash as escapes.
+  if (!isCheapJson(text)) return { hashes: search(text.replace(/\\u00(3\d|6[1-6])/g, (_, code: string) => String.fromCharCode(parseInt(code, 16)))) };
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);
@@ -340,10 +355,53 @@ export function attachmentReferences(text: string, entries: Iterable<AttachmentE
   return names.filter((name) => name === file || wanted.has(hashOf(name)));
 }
 
+/**
+ * The uses of each entry, a read-only `Map` in all but its class. Many entries may share a hash that
+ * many documents name, and some also have uses of their own: a stored list per entry would be
+ * quadratic, so the two are joined when an entry is asked for.
+ */
+class EntryUses implements ReadonlyMap<string, readonly string[]> {
+  constructor(
+    private readonly names: ReadonlySet<string>,
+    private readonly byHash: ReadonlyMap<string, readonly string[]>,
+    private readonly byFile: ReadonlyMap<string, readonly string[]>,
+  ) {}
+  get size(): number {
+    return this.names.size;
+  }
+  has(name: string): boolean {
+    return this.names.has(name);
+  }
+  get(name: string): readonly string[] | undefined {
+    if (!this.names.has(name)) return undefined;
+    const shared = this.byHash.get(hashOf(name)) ?? [];
+    const own = this.byFile.get(name);
+    return own === undefined ? shared : shared.concat(own);
+  }
+  keys(): MapIterator<string> {
+    return this.names.values();
+  }
+  *values(): MapIterator<readonly string[]> {
+    for (const name of this.names) yield this.get(name)!;
+  }
+  *entries(): MapIterator<[string, readonly string[]]> {
+    for (const name of this.names) yield [name, this.get(name)!];
+  }
+  [Symbol.iterator](): MapIterator<[string, readonly string[]]> {
+    return this.entries();
+  }
+  forEach(call: (uses: readonly string[], name: string, map: ReadonlyMap<string, readonly string[]>) => void, self?: unknown): void {
+    for (const [name, uses] of this) call.call(self, uses, name, this);
+  }
+}
+
 export interface AttachmentIndex {
   /** The documents that have an `attachment` field, by id (a `Map`: `constructor` is a valid id). */
   readonly documents: ReadonlyMap<string, { readonly ref: AttachmentRef | null; readonly state: AttachmentState }>;
-  /** Every entry of § 2.2 → what refers to it, sorted: object keys (`<type>/<id>`) and unloaded file names. */
+  /**
+   * Every entry of § 2.2 → what refers to it, object keys (`<type>/<id>`) and unloaded file names:
+   * first by its hash, then by its name alone, each sorted. Not a `Map` instance: to clone it, copy it into one.
+   */
   readonly uses: ReadonlyMap<string, readonly string[]>;
   /** V5: the entries nothing refers to, sorted. */
   readonly unreferenced: readonly string[];
@@ -432,21 +490,10 @@ export function attachmentIndex(
 
   let bytes = 0;
   for (const size of sizes.values()) bytes += size;
-  let uses: Map<string, readonly string[]> | undefined;
+  for (const uses of [byHash, byFile]) for (const list of uses.values()) list.sort();
   return {
     documents,
-    // Built when first asked for: opening a repository only needs the rest.
-    get uses() {
-      if (uses === undefined) {
-        for (const list of byHash.values()) list.sort();
-        uses = new Map(names.map((name) => {
-          const own = byFile.get(name);
-          const shared = byHash.get(hashOf(name)) ?? [];
-          return [name, own === undefined ? shared : [...shared, ...own].sort()];
-        }));
-      }
-      return uses;
-    },
+    uses: new EntryUses(new Set(names), byHash, byFile),
     unreferenced,
     foreign: [...outside].sort(),
     bytes,
@@ -458,9 +505,10 @@ const utf8 = new TextEncoder();
 
 /** The base name of a file being added as it is stored, in NFC (§ 2.3); refused (`name`) when it breaks the rule. */
 export function attachmentName(name: string): string {
-  const stored = name.normalize('NFC');
-  // The length first: no need to encode a name that is already too long in UTF-16 units.
-  if (stored === '' || stored.length > 255 || utf8.encode(stored).length > 255 || /[/\\]/.test(stored) || UNSAFE.test(stored)) {
+  // NFC makes four units one at most, so a longer name is over 255 bytes in any form; and it takes
+  // minutes on a long run of combining marks.
+  const stored = name.length > 1_024 ? '' : name.normalize('NFC');
+  if (stored === '' || utf8.encode(stored).length > 255 || /[/\\]/.test(stored) || UNSAFE.test(stored)) {
     throw new AttachmentError({ reason: 'name' });
   }
   return stored;
