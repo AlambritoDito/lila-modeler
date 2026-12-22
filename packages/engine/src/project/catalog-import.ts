@@ -22,7 +22,7 @@ import { readScenarioFile } from '../scenario-sheets.js';
 import { type CellValue } from '../xlsx.js';
 import { type ReadCell, type ReadSheet } from '../xlsx-read.js';
 import { parseCatalogCell, type ParsedCatalogCell } from './catalog-cells.js';
-import { hasMalformedExternal, isAdoptableId, type CatalogObject, type KnownCatalogType } from './catalog.js';
+import { hasMalformedDependsOn, hasMalformedExternal, isAdoptableId, type CatalogObject, type KnownCatalogType } from './catalog.js';
 import {
   addedReferences,
   assessmentProblem,
@@ -44,7 +44,7 @@ import { withCatalog } from './upgrade.js';
 import { catalogKey } from './usage.js';
 
 /** Why a row is refused (RM-03 § 10, § 12): all of them `LILA-CATALOG`, except `revision` (`LILA-REVISION`). */
-export type CatalogImportReason = 'cell-type' | 'unknown-id' | 'no-reference' | 'duplicate-reference' | 'invalid' | 'read-only' | 'revision' | 'parent-cycle';
+export type CatalogImportReason = 'cell-type' | 'unknown-id' | 'no-reference' | 'duplicate-reference' | 'invalid' | 'read-only' | 'revision' | 'parent-cycle' | 'self-reference';
 
 /** A refused row: nothing of it is applied. `row` is the spreadsheet row (the header is row 1). */
 export interface RefusedRow {
@@ -186,6 +186,8 @@ function refusalOf(row: PlannedRow, problem: CatalogProblem, message: string): R
       return { sheet: row.sheet, row: row.row, column: problem.field, reason: 'no-reference', message };
     case 'duplicate-reference':
       return { sheet: row.sheet, row: row.row, column: problem.field, reason: 'duplicate-reference', message };
+    case 'self-reference':
+      return { sheet: row.sheet, row: row.row, column: 'dependsOnRefs', reason: 'self-reference', message };
     case 'scale-in-use': {
       const column = row.fields.find((f) => f === 'likelihoodLevels' || f === 'impactLevels');
       return { sheet: row.sheet, row: row.row, ...at(column), reason: 'invalid', message };
@@ -724,7 +726,8 @@ export function planCatalogImport(document: ProjectDocument, sheets: readonly Re
         // text is "no change": any other boolean cell sets or clears the field.
         if (c.field === 'external' && hasMalformedExternal(current)) {
           if (typeof cell === 'number' && String(cell) === written) continue;
-        } else {
+        } else if (!(c.field === 'dependsOnRefs' && hasMalformedDependsOn(current))) {
+          // Of a malformed list only its own cell, left out above, is "no change" (RM-07 § 12).
           const before = parseCatalogCell(c.kind, written, { format, key: c.key });
           if ('value' in before && same(before.value, parsed.value)) continue;
         }

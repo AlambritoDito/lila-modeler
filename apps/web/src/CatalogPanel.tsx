@@ -90,12 +90,25 @@ export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documen
   const atributoNuevo = useRef<HTMLInputElement>(null);
   /** #1044: what the editor of the details would drop, and what is said about it. */
   const borrador = useRef<(() => string | null) | null>(null);
-  const [aviso, setAviso] = useState<{ readonly texto: string; readonly espera: boolean } | null>(null);
-  const salida = (nombre: string): Salida => ({
+  const [aviso, setAviso] = useState<{ readonly texto: string; readonly clave: string; readonly espera: boolean } | null>(null);
+  const soltarEspera = (): void => setAviso((a) => (a?.espera === true ? null : a));
+  const salida = (objeto: CatalogObject): Salida => ({
     leer: borrador,
-    descartado: (campos) => setAviso({ texto: S.tabla.descartada(campos, nombre), espera: false }),
-    limpio: () => setAviso((a) => (a?.espera === true ? null : a)),
+    avisada: aviso?.espera === true,
+    descartado: (campos) => setAviso({ texto: S.tabla.descartada(campos, objeto.name), clave: catalogKey(objeto), espera: false }),
+    limpio: soltarEspera,
   });
+  /** The last write of an editor of the details: leaving waits for it, since a blur starts it just before. */
+  const enCurso = useRef<Promise<unknown> | null>(null);
+  /** A write that went through takes what was said about its object. */
+  const escritura = (objeto: CatalogObject, pedida: Promise<CatalogObject | null>): Promise<CatalogObject | null> => {
+    const escrita = pedida.then((escrito) => {
+      if (escrito !== null) setAviso((a) => (a?.clave === catalogKey(objeto) ? null : a));
+      return escrito;
+    });
+    enCurso.current = escrita;
+    return escrita;
+  };
   /** Set when the panel starts closing: the fields discard their drafts instead of writing them as they lose the focus. */
   const cerrando = useRef(false);
   // Captured on the first render, before `showModal` moves the focus into the dialog.
@@ -151,12 +164,24 @@ export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documen
    * Closes and puts the focus back where it was. Opened from the File menu, that was an entry the
    * menu has hidden by now: the focus goes to the menu's own button instead.
    */
-  function cerrar(): boolean {
-    // A draft holds the first close and is said; asked again, it is discarded.
-    const campos = borrador.current?.() ?? null;
-    if (campos !== null && elegido !== undefined) {
-      const texto = P.sinGuardar(campos, elegido.name);
-      if (aviso?.texto !== texto) { setAviso({ texto, espera: true }); return false; }
+  async function cerrar(confirmar = false): Promise<boolean> {
+    // #1044: one rule. What is pending is asked when leaving, after the commit; a first close is held and
+    // says it, and asked again it is discarded, with no commit.
+    const pendiente = (): string | null => {
+      const campos = borrador.current?.() ?? null;
+      return campos === null || elegido === undefined ? null : P.sinGuardar(campos, elegido.name);
+    };
+    if (!(aviso?.espera === true && aviso.texto === pendiente())) {
+      // #813: «Close» writes the date in the field. Esc does not.
+      const enFoco = document.activeElement;
+      if (confirmar && enFoco instanceof HTMLInputElement && enFoco.type === 'date') enFoco.blur();
+      await enCurso.current;
+      const texto = pendiente();
+      if (texto !== null && elegido !== undefined) {
+        setAviso({ texto, clave: catalogKey(elegido), espera: true });
+        if (confirmar && enFoco instanceof HTMLElement) enFoco.focus();
+        return false;
+      }
     }
     cerrando.current = true;
     dialogo.current?.close();
@@ -185,9 +210,11 @@ export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documen
   /** A use in a process opens it on the canvas (the panel closes); one in an object shows that object. */
   const irA = (uso: CatalogUse): void => {
     if (!isProcessUse(uso)) { elegir(uso.object); return; }
-    if (!cerrar()) return;
-    if (delProceso(uso)) onIr(uso, true);
-    else onIr(uso);
+    void cerrar().then((cerrado) => {
+      if (!cerrado) return;
+      if (delProceso(uso)) onIr(uso, true);
+      else onIr(uso);
+    });
   };
   /** RM-03 § 4.6: the translated token, or the text the file holds. */
   const etiquetaDe = (campo: 'kind' | 'method' | 'frequency', token: string): string => {
@@ -358,7 +385,16 @@ export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documen
     const mediciones = objeto.type === 'kpi' ? documento?.measurements?.find((file) => file.id === objeto.id)?.measurements.length ?? 0 : 0;
     const seBorran = mediciones > 0 ? { deleteMeasurements: true as const } : {};
     return (
-      <section className="catalogo-detalle campos" aria-label={P.detalle(objeto.name)} key={catalogKey(objeto)}>
+      <section
+        className="catalogo-detalle campos"
+        aria-label={P.detalle(objeto.name)}
+        key={catalogKey(objeto)}
+        // #1044: an edit after the warning is warned about again, and a draft cleared by hand (a date
+        // segment emptied fires no change) takes the warning with it.
+        onChange={soltarEspera}
+        onKeyUp={() => { if ((borrador.current?.() ?? null) === null) soltarEspera(); }}
+        onBlur={() => { if ((borrador.current?.() ?? null) === null) soltarEspera(); }}
+      >
         {!editable && <p className="catalogo-nota">{isPanelType(objeto.type) ? P.soloLecturaCampo(objeto.type, objeto.id) : P.soloLectura(objeto.type)}</p>}
         <label className="campo">
           <span>{P.nombre}</span>
@@ -419,8 +455,8 @@ export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documen
             objetos={objetos}
             editable={editable}
             descartar={cerrando}
-            salida={salida(objeto.name)}
-            onEvaluar={(peticion) => (cerrando.current ? Promise.resolve(null) : evaluar(objeto, peticion))}
+            salida={salida(objeto)}
+            onEvaluar={(peticion) => (cerrando.current ? Promise.resolve(null) : escritura(objeto, evaluar(objeto, peticion)))}
           />}
         </>}
         {objeto.type === 'kpi' && <KpiFields
@@ -438,8 +474,8 @@ export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documen
             editable={editable}
             riesgos={objetos.filter((o) => o.type === 'risk' && o.scaleRef === objeto.id)}
             descartar={cerrando}
-            salida={salida(objeto.name)}
-            onCambiar={(campos, enUsoPor) => (cerrando.current ? Promise.resolve(null) : actualizar(objeto, campos, enUsoPor))}
+            salida={salida(objeto)}
+            onCambiar={(campos, enUsoPor) => (cerrando.current ? Promise.resolve(null) : escritura(objeto, actualizar(objeto, campos, enUsoPor)))}
             onElegirRiesgo={(clave) => { elegir(clave); buscador.current?.focus(); }}
           />
         )}
@@ -584,8 +620,13 @@ export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documen
       className="catalogo"
       aria-labelledby={`${base}-titulo`}
       // The browser's own Esc. A picker with its list open keeps Esc for itself (`SelectorCatalogo`).
-      onCancel={(e) => { e.preventDefault(); cerrar(); }}
-      onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); cerrar(); } }}
+      onCancel={(e) => { e.preventDefault(); void cerrar(); }}
+      // A held key is one press, not «close again», and so is a double click.
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') { e.preventDefault(); if (!e.repeat) void cerrar(); }
+        else if (e.key === 'Enter' && e.repeat && e.target instanceof HTMLButtonElement) e.preventDefault();
+      }}
+      onClickCapture={(e) => { if (e.detail > 1 && aviso?.espera === true) e.stopPropagation(); }}
     >
       <header className="catalogo-encabezado">
         <h2 id={`${base}-titulo`}>{P.titulo}</h2>
@@ -600,13 +641,7 @@ export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documen
         {/* One level: the button disables itself, so the focus goes to the search field instead of nowhere. */}
         <button type="button" className="boton" disabled={!puedeDeshacer} onClick={() => { onDeshacer(); buscador.current?.focus(); }}>{S.catalogo.deshacer}</button>
         {/* A press here must not take the focus from a field first: that would write its draft before the panel closes. */}
-        <button type="button" className="boton" onMouseDown={(e) => e.preventDefault()} onClick={() => {
-          // #813: a date in the field looks written: it is, before the panel closes. Esc still discards it.
-          const enFoco = document.activeElement;
-          if (enFoco instanceof HTMLInputElement && enFoco.type === 'date') enFoco.blur();
-          // Held by a draft: the focus stays where it was.
-          if (!cerrar() && enFoco instanceof HTMLElement) enFoco.focus();
-        }}>{P.cerrar}</button>
+        <button type="button" className="boton" onMouseDown={(e) => e.preventDefault()} onClick={() => void cerrar(true)}>{P.cerrar}</button>
       </header>
       {typeof error === 'string' && error !== '' && <p className="catalogo-error" role="alert">{error}</p>}
       {/* Always in the page, so that a message set later is announced. */}

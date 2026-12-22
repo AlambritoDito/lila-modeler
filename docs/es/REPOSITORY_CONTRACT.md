@@ -8,12 +8,13 @@ objeto, selectores, explorador). Nada de este documento está implementado salvo
 y fija lo que [ADR-029](DECISIONS.md) dejó abierto: la disposición de la versión 3, la identidad de
 los objetos, las referencias, la interfaz de almacenamiento, los adjuntos, la recuperación ante
 fallos y los presupuestos de rendimiento. La sección 10 recoge las decisiones del dueño sobre las
-preguntas de producto. El orden de entrega está en el [roadmap](ROADMAP.md). Lo amplían cinco
+preguntas de producto. El orden de entrega está en el [roadmap](ROADMAP.md). Lo amplían nueve
 contratos posteriores: [RM-02](MAPS_FORMAT.md) (mapas), [RM-03](CATALOG_TYPES.md) (tipos de
 catálogo), [RM-04](ATTACHMENTS.md) (adjuntos, y las entradas conservadas en todas las rutas de
-guardado), [RM-05](KPI_MEASUREMENTS.md) (mediciones de KPI) y [RM-06](SIPOC_AND_IMPACT.md)
-(proveedores, clientes y unidades externas); cada uno manda en su parte.
-[RM-07](MAP_KINDS.md) (tipos de mapa, y de qué depende un sistema) también lo amplía.
+guardado), [RM-05](KPI_MEASUREMENTS.md) (mediciones de KPI), [RM-06](SIPOC_AND_IMPACT.md)
+(proveedores, clientes y unidades externas), [RM-07](MAP_KINDS.md) (tipos de mapa, y de qué depende
+un sistema), [RM-08](PRODUCTS_AND_DATA.md) (productos y entidades de datos), [RM-09](VERSIONS.md)
+(versiones de un proceso) y [RM-10](QUALITY_RECORDS.md) (registros de calidad); cada uno manda en su parte.
 
 **Debe**, **no debe** y **puede** son normativos. «La app» es la app web y la de escritorio por
 igual; «el motor» es `@lila-modeler/engine` (y, a través de él, la CLI y el servidor MCP).
@@ -36,8 +37,9 @@ attachments/<sha256>[.<ext>]         bytes de los objetos documento (sección 6)
 
 Nombres reservados, **que A1 no escribe**: `maps/` (mapas de procesos; su esquema es
 [RM-02](MAPS_FORMAT.md)), `analysis/`, `dashboards/`, `records/` (ADR-029; su
-`records/kpi-observation/` es [RM-05](KPI_MEASUREMENTS.md)) y
-`processes/<slug>/process.json` (responsable y estado de liberación de un proceso). Los esquemas de
+`records/kpi-observation/` es [RM-05](KPI_MEASUREMENTS.md), su `records/process-version/` es
+[RM-09](VERSIONS.md) y sus registros de calidad son [RM-10](QUALITY_RECORDS.md) § 2.1) y `processes/<slug>/process.json` (metadatos de un proceso; el estado de
+liberación lo tienen sus versiones, RM-09 § 4.1). Los esquemas de
 los demás son de contratos posteriores. Un lector A1 los conserva (§ 1.4).
 
 `attachments/` no está en el esbozo de ADR-029. El nombre es el que `docs/PROJECT_FORMAT.md` ya
@@ -227,7 +229,7 @@ línea final, como los escenarios:
 | `role` | `unitRef?`: id de unidad; `poolLinks?`: [CATALOG_TYPES.md](CATALOG_TYPES.md) § 7 | Un responsable en RACI (`lila:responsibility roleRef`). Nunca crea capacidad de simulación: el vínculo explícito con un pool de recursos de simulación es `poolLinks` ([CATALOG_TYPES.md](CATALOG_TYPES.md) § 7), que tampoco crea capacidad. |
 | `unit` | `parentRef?`: id de unidad; `external?`: [SIPOC_AND_IMPACT.md](SIPOC_AND_IMPACT.md) § 3 | Unidad organizativa. La jerarquía es `parentRef`; un ciclo se informa y se muestra cortado en la unidad repetida. |
 | `system` | `ownerRef?`: id de rol; `url?`: URL `http`/`https`; `dependsOnRefs?`: [MAP_KINDS.md](MAP_KINDS.md) § 5 | Aplicación o sistema (`lila:systemRef`). La URL se muestra como enlace y nunca se descarga. |
-| `document` | `ownerRef?`: id de rol; `url?`; `attachment?`: § 6 | Documento o dato (`lila:documentRef`, `lila:input`, `lila:output`). |
+| `document` | `ownerRef?`: id de rol; `url?`; `attachment?`: § 6 | Documento (`lila:documentRef`, `lila:input`, `lila:output`). Lo que se registra sobre algo, esté en el documento que esté, es una `data-entity` ([RM-08](PRODUCTS_AND_DATA.md)). |
 
 El responsable apunta a un rol, no a una persona ni a una unidad: una responsabilidad la tiene un
 rol, y la unidad del rol da el departamento. Los puestos y las personas se definen en
@@ -313,9 +315,9 @@ Ejemplos (datos sintéticos, [política de ejemplos](EXAMPLES_POLICY.md)):
 ### 2.5 Tipos reservados
 
 Listados para que A1 no ocupe sus nombres; sus campos son de contratos posteriores:
-`control-objective`, `requirement`, `product`, `partner`, `resource`, `cost-centre`, `goal`,
+`control-objective`, `requirement`, `partner`, `resource`, `cost-centre`, `goal`,
 `initiative`. `position`, `person`, `risk`, `control`, `kpi` y `risk-scale` los define RM-03
-([CATALOG_TYPES.md](CATALOG_TYPES.md)). Campos reservados de `document`, para el control documental
+([CATALOG_TYPES.md](CATALOG_TYPES.md)), y `product` y `data-entity`, RM-08 ([PRODUCTS_AND_DATA.md](PRODUCTS_AND_DATA.md)). Campos reservados de `document`, para el control documental
 de la fase 7: `code`, `version`, `status`; los escritores de A1 no los crean y los conservan como
 cualquier campo desconocido.
 
@@ -333,6 +335,7 @@ La extensión `lila:` no cambia. Los atributos que existen hoy (`packages/engine
 | `lila:documentRef ref`, `lila:input ref`, `lila:output ref` | `document` |
 | `lila:riskRef ref`, `lila:controlRef ref`, `lila:kpiRef ref` | `risk`, `control`, `kpi` ([CATALOG_TYPES.md](CATALOG_TYPES.md)) |
 | `lilasipoc:supplier type ref`, `lilasipoc:customer type ref`, planeados, en el `bpmn:process` | `role` o `unit`, según diga `type` ([SIPOC_AND_IMPACT.md](SIPOC_AND_IMPACT.md) § 2) |
+| `lilaobjects:makes type ref`, `lilaobjects:uses type ref`, planeados | `product` o `data-entity`, según diga `type` ([RM-08](PRODUCTS_AND_DATA.md) § 5) |
 
 El BPMN nunca guarda el nombre de un objeto de catálogo ni ninguna otra copia de sus campos. El
 documento del proceso (Word/HTML) y todas las vistas resuelven los nombres al pintar. Hoy el panel
@@ -385,8 +388,8 @@ El vínculo de un rol con un pool de recursos de simulación ([CATALOG_TYPES.md]
 
 `process` es el id del proceso; `element` es el id del elemento BPMN, que BPMN ya nunca regenera
 (`docs/BPMN_EXTENSION.md` § 3). Una referencia al proceso mismo omite `element`. Ids de elemento
-iguales en dos procesos nunca se mezclan, porque la clave es el par. Queda reservado un miembro
-`version` para la identidad de las liberaciones (fase 7); sin él, la referencia es a la versión de
+iguales en dos procesos nunca se mezclan, porque la clave es el par. Un miembro
+`version`, el id de una versión guardada, lo define [RM-09](VERSIONS.md) § 12; sin él, la referencia es a la versión de
 trabajo. Nunca se escriben nombres ni rutas en una referencia. Un riesgo, control o KPI de un
 elemento o de un proceso no es una de estas: es el `lila:riskRef`, `lila:controlRef` o `lila:kpiRef`
 del BPMN ([CATALOG_TYPES.md](CATALOG_TYPES.md) § 5.2).
@@ -416,7 +419,10 @@ del BPMN ([CATALOG_TYPES.md](CATALOG_TYPES.md) § 5.2).
   que hoy no se puede deshacer ([RM-02](MAPS_FORMAT.md) § 7.3). Los nodos de mapa que muestran un
   objeto cuentan como usos al borrarlo ([RM-07](MAP_KINDS.md) § 10.3). Las mediciones de KPI son hechos del
   pasado, no referencias en este sentido: borrar el proceso que midieron las conserva
-  ([RM-05](KPI_MEASUREMENTS.md) § 10.4).
+  ([RM-05](KPI_MEASUREMENTS.md) § 10.4). Las versiones guardadas también se conservan, salvo que se
+  pida borrarlas, y un uso en una versión no rechaza un borrado ([RM-09](VERSIONS.md) § 3.4). Tampoco
+  un registro de calidad, salvo para el documento que guarda su evidencia
+  ([RM-10](QUALITY_RECORDS.md) § 5.3).
 - Los usos dentro de entradas que esta versión conserva pero no entiende (un mapa de un
   `formatVersion` más nuevo, [RM-02](MAPS_FORMAT.md) § 1.3) no son visibles para ella. Borrar un
   objeto así deja esas referencias sin resolver, y la versión que las entiende las muestra como
@@ -792,8 +798,9 @@ decisiones del dueño de § 10 se mantienen.
   con su contenido; misma sección), `E-NOMBRE-DUPLICADO` (una copia a una carpeta escribiría dos
   nombres que solo difieren en mayúsculas o en la forma Unicode; [RM-04](ATTACHMENTS.md) § 9.1),
   `E-PROCESO-EN-USO` ([RM-02](MAPS_FORMAT.md) § 7.3), `E-MAPA-EN-USO` ([RM-02](MAPS_FORMAT.md)
-  § 7.4) y `E-MEDICION` (una escritura de mediciones de KPI rechazada; [RM-05](KPI_MEASUREMENTS.md)
-  § 9.3). Los códigos que ya existen conservan su significado.
+  § 7.4), `E-MEDICION` (una escritura de mediciones de KPI rechazada; [RM-05](KPI_MEASUREMENTS.md)
+  § 9.3), `E-VERSION` (una operación sobre una versión rechazada; [RM-09](VERSIONS.md) § 9) y
+  `E-REGISTRO` (una operación sobre un registro de calidad rechazada; [RM-10](QUALITY_RECORDS.md) § 9.2). Los códigos que ya existen conservan su significado.
 - `docs/BPMN_EXTENSION.md` ya apunta las referencias al catálogo por objeto y dice que todavía no se
   comprueban. La regla de «se informa y se descarta» de `docs/PROJECT_FORMAT.md` la actualiza A1
   junto con el código, para que nunca describa algo que no está construido.

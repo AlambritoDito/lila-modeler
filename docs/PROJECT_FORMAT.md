@@ -292,6 +292,10 @@ Opening is tolerant where the format is loose and strict where it is not:
   that holds it is refused until you fix or remove it by hand, and so is any save that would put it
   where the project already writes an entry.
 - A missing `lila-project.json` or a missing `model.bpmn` is **fatal**: there is no project.
+- A **byte order mark** at the start of a file (one, and only there) is not part of its text, in a
+  `.lila` and in a folder alike (#1070). A save of a folder leaves a marked file that already says
+  what would be written as it is, mark and formatting included; one that changes is written without
+  the mark.
 - Entries with `..` segments, absolute paths, drive letters or backslashes are **refused
   outright** — a zip that carries one is not a project that lost a file.
 
@@ -305,8 +309,8 @@ contract](REPOSITORY_CONTRACT.md) § 1.4):
   `attachments/` and `processes/<slug>/process.json` — are kept without a report, and make the
   repository version 3. Under `attachments/`, a file no document refers to, one whose size is not
   the one its document declares, and a name that is not an attachment's are kept and reported. `maps/` is specified by [the map format](MAPS_FORMAT.md), `attachments/`
-  by [attachments](ATTACHMENTS.md) and `records/kpi-observation/` by [KPI
-  measurements](KPI_MEASUREMENTS.md). The files of maps and measurements this build can read are part
+  by [attachments](ATTACHMENTS.md), `records/kpi-observation/` by [KPI
+  measurements](KPI_MEASUREMENTS.md) and the quality records by [their contract](QUALITY_RECORDS.md). The files of maps and measurements this build can read are part
   of the document; every other file of those folders, one it could not read included, is kept.
 - Operating-system litter (`__MACOSX/`, `.DS_Store`, `Thumbs.db`) and the writers' own leftovers
   (`*.tmp-*`, `*.prev-*`, `*.lock`) are dropped without a report.
@@ -386,6 +390,13 @@ directory, the larger of its compressed and its uncompressed size. Every reader 
 before inflating anything, with the same code (`reason: 'inflated'` in the engine) and a message
 that says that the file is intact, and that it can be unzipped and the folder opened as a project;
 the writer refuses to write one.
+
+A JSON file of a project (manifest, catalog object, scenario, run, measurement file) longer than
+1,000,000 characters is not parsed when it nests arrays and objects more than 100 levels deep, or
+holds both more than 2,000,000 values and more than one per 8 characters (#1080): a small archive can inflate to such a text, which would
+cost gigabytes. A manifest is refused with `LILA-MANIFEST` (`E-MANIFEST`, also in a folder); any
+other file is left out, reported in `problems` and kept byte for byte. A map is bounded by its own
+2 MiB ([maps](MAPS_FORMAT.md) § 8.1). The bounds are per file, not over the project.
 
 A non-empty folder of a reserved name still makes the repository version 3, as above. No build that
 reads version 3 is published before the apps follow this rule (recommended default, owner decision

@@ -29,6 +29,7 @@ import {
   type ProjectDocument,
 } from '../../src/project/index.js';
 import { hotelRepository } from './fixtures/hotel.js';
+import { APPLICATIONS_MAP, APPLICATIONS_MAP_ID, DOCUMENTS_MAP_ID, mapKindsHotel } from './fixtures/map-kinds-hotel.js';
 import { BACK_OFFICE_MAP_ID, HOTEL_MAP_ID, hotelWithMaps, type HotelMapsVariant } from './fixtures/maps-hotel.js';
 
 const documentOf = (variant?: HotelMapsVariant): ProjectDocument => decodeLilaArchive(hotelWithMaps(variant)).document;
@@ -223,5 +224,42 @@ describe('bounds and time (RM-02 § 2.1)', () => {
     const deleted = deleteMap(withMaps(hotelRepository(), [toSub.map, sub.map]), 'map-sub000000001', { removeReferences: true });
     expect(deleted.detached).toHaveLength(MAP_NODES);
     expect(performance.now() - start).toBeLessThan(5000);
+  });
+});
+
+describe('the kind of a map (RM-07 § 2, #1154)', () => {
+  it('createMap writes it after the description; without one, the bytes are those of a process map', () => {
+    const { map, document } = createMap(hotelRepository(), { name: 'Docs', description: 'All of them.', kind: 'documents' });
+    expect(serializeMap(map)).toBe(`${JSON.stringify({ formatVersion: 1, id: map.id, name: 'Docs', description: 'All of them.', kind: 'documents', revision: 1, nodes: [], links: [] }, null, 2)}\n`);
+    expect(lintMaps(document)).toEqual([]);
+    for (const request of [{ name: 'Docs' }, { name: 'Docs', kind: undefined }]) {
+      const plain = createMap(hotelRepository(), request).map;
+      expect(serializeMap(plain)).toBe(`${JSON.stringify({ formatVersion: 1, id: plain.id, name: 'Docs', revision: 1, nodes: [], links: [] }, null, 2)}\n`);
+    }
+  });
+
+  it('createMap refuses a token that is not in the registry, and creates nothing', () => {
+    for (const kind of ['planets', 'constructor', '__proto__', '']) expect(refusal(() => createMap(hotelRepository(), { name: 'Docs', kind })).code).toBe('LILA-MAP-INVALID');
+  });
+
+  it('renaming the example of § 8: revision 2, `kind` in its place, every node as it was; the other map untouched', () => {
+    const document = mapKindsHotel();
+    const map = mapOf(document, APPLICATIONS_MAP_ID);
+    const { map: renamed, document: after } = updateMap(document, { ...map, name: 'Systems' }, 1);
+    expect(serializeMap(renamed)).toBe(APPLICATIONS_MAP.replace('"name": "Applications"', '"name": "Systems"').replace('"revision": 1', '"revision": 2'));
+    expect(mapOf(after, DOCUMENTS_MAP_ID)).toBe(mapOf(document, DOCUMENTS_MAP_ID));
+  });
+
+  it('an edit keeps an unknown kind; choosing one replaces it, `undefined` removes it, text or not', () => {
+    for (const json of ['"planets"', '5']) {
+      const read = readMap('map-a', `{"formatVersion":1,"id":"map-a","name":"A","revision":1,"nodes":[],"links":[],"kind":${json}}`);
+      if (!('map' in read)) throw new Error(read.problem);
+      const document = withMaps(hotelRepository(), [read.map]);
+      const write = (change: Partial<MapDocument>): string => serializeMap(updateMap(document, { ...read.map, ...change }, 1).map);
+      expect(write({ name: 'B' })).toContain(`"kind": ${json}`);
+      expect(write({ kind: 'documents' }).match(/"kind".*/g)).toEqual(['"kind": "documents",']);
+      expect(write({ kind: undefined } as unknown as Partial<MapDocument>)).not.toContain('kind');
+      expect(lintMaps(updateMap(document, { ...read.map, kind: undefined } as unknown as MapDocument, 1).document)).toEqual([]);
+    }
   });
 });

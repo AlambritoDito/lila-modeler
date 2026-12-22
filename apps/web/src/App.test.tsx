@@ -114,7 +114,9 @@ const mocks = vi.hoisted(() => ({ gate: vi.fn(), worker: vi.fn(), exportXml: vi.
   edicionMapa: { isActive: (): boolean => false, complete: (): void => {} },
   deshacerMapa: vi.fn(), rehacerMapa: vi.fn(), teclado: vi.fn(),
   // #796: `MapCanvasHandle.seleccionar` of the stand-in.
-  seleccionarMapa: vi.fn() }));
+  seleccionarMapa: vi.fn(),
+  // #1030: what the canvas says a delete of the only pool took, and the shell's listener for it.
+  perdidos: false, datos: () => {}, descartarDatos: vi.fn() }));
 /**
  * The canvas elements the command palette lists (#410), with no box, so the shape palette's
  * drop-target search (which wants a width and a height) still ignores them. Three named shapes,
@@ -217,12 +219,15 @@ vi.mock('./Modeler', () => ({ Lienzo: ({ onListo, onEstado, onSeleccion }: { onL
     porcentajes: mocks.porcentajes, etiquetasPaso: mocks.etiquetasPaso, referencias: mocks.referencias,
     suscribir: (events: string[], callback: () => void) => {
       // The lane layer of C2 (`carrilClic.ts`) listens to several events at once: not the shell's.
+      // #1030: the one two-event listener that is the shell's.
+      if (events.join() === 'commandStack.changed,selection.changed') mocks.datos = callback;
       if (events.length > 1) return () => {};
       if (events.includes('selection.changed')) mocks.seleccionCambio = callback;
       else if (events.includes('element.dblclick')) mocks.dobleClic = callback as (evento: unknown) => unknown;
       else mocks.changed = callback;
       return () => {};
     },
+    datosPerdidos: () => mocks.perdidos, descartarDatosPerdidos: mocks.descartarDatos,
     alineable: () => mocks.alineable(), alinear: mocks.alinear, deshacer: mocks.deshacer, redimensionar: mocks.redimensionar, teclado: mocks.teclado,
     // El viewbox es fijo: su centro (500, 250) es donde la paleta tiene que soltar la figura.
     servicios: {
@@ -9453,4 +9458,86 @@ it('#1043: a table cell typed and not committed makes the project unsaved and ho
   expect(resultado).toBe('cancelled');
   expect(vi.mocked(session.saveProject).mock.calls.length).toBe(guardados);
   expect(vistaTablas()!.textContent).toContain(T.tabla.pendiente('Name', 'Auditor'));
+});
+
+/** Opens the tables view and leaves « x» typed, not committed, in the Auditor role's name. */
+async function celdaPendiente(): Promise<HTMLInputElement> {
+  await act(async () => { botonTablas().click(); });
+  await vistaTablasLista();
+  const nombre = encabezadoDeFila('Auditor');
+  await act(async () => { nombre.focus(); });
+  await act(async () => { nombre.dispatchEvent(new KeyboardEvent('keydown', { key: 'F2', bubbles: true, cancelable: true })); });
+  const campo = vistaTablas()!.querySelector<HTMLInputElement>('.tabla-editor')!;
+  teclear(campo, 'Auditor x');
+  await act(async () => {});
+  return campo;
+}
+const preguntaReemplazo = () => container.querySelector('dialog.confirmar-reemplazo');
+
+it('#1043: «Save and continue» with a cell open closes the question and goes back to the cell, saying why', async () => {
+  lienzoQueRecuerda();
+  await abrirRepositorio(hotelTables());
+  await esperarReparse();
+  const campo = await celdaPendiente();
+  // Nor does the import dialog open over it: it would cover the cell.
+  await act(async () => { [...vistaTablas()!.querySelectorAll('button')].find((b) => b.textContent === T.tablas.importar)!.click(); });
+  expect(vistaTablas()!.querySelector('dialog')).toBeNull();
+  await click(T.app.abrir);
+  expect(preguntaReemplazo()).not.toBeNull();
+  const guardados = vi.mocked(session.saveProject).mock.calls.length;
+  await click(T.app.guardarYContinuar);
+  expect(preguntaReemplazo()).toBeNull();
+  expect(vi.mocked(session.saveProject).mock.calls.length).toBe(guardados);
+  expect(vistaTablas()!.textContent).toContain(T.tabla.pendiente('Name', 'Auditor'));
+  expect(document.activeElement).toBe(campo);
+});
+
+it('#1043: «Discard» drops the open cell: the next project opens without the tables and reads saved', async () => {
+  lienzoQueRecuerda();
+  await abrirRepositorio(hotelTables());
+  await esperarReparse();
+  await celdaPendiente();
+  vi.mocked(session.openProject).mockResolvedValueOnce(hotelTables());
+  await click(T.app.abrir);
+  await click(T.app.descartar);
+  await esperarReparse();
+  expect(vistaTablas()).toBeNull();
+  expect(container.textContent).not.toContain(T.app.sinGuardar);
+});
+
+describe('the notice of a deleted only pool (#1030)', () => {
+  const aviso = (texto: string = T.app.datosDelPoolPerdidos) => [...container.querySelectorAll('[role="alert"]')].find((e) => e.textContent!.startsWith(texto));
+  /** The canvas after a command: whether something is lost now, and its events. */
+  const lienzo = async (perdidos: boolean): Promise<void> => { await act(async () => { mocks.perdidos = perdidos; mocks.datos(); }); };
+
+  it('shows it in the language on screen until Undo, and Close hides it and gives the canvas the focus back', async () => {
+    expect(aviso()).toBeUndefined();
+    await lienzo(true);
+    expect(aviso()).toBeDefined();
+    await act(async () => setLocale('es'));
+    expect(aviso(ES.app.datosDelPoolPerdidos)).toBeDefined();
+    await act(async () => setLocale('en'));
+    await lienzo(false);
+    expect(aviso()).toBeUndefined();
+    await lienzo(true);
+    await act(async () => aviso()!.querySelector('button')!.click());
+    expect(aviso()).toBeUndefined();
+    expect(mocks.descartarDatos).toHaveBeenCalled();
+    expect(mocks.enfocar).toHaveBeenCalled();
+  });
+
+  it('is not shown over a map, and is back with the diagram', async () => {
+    vi.mocked(session.openProject).mockResolvedValueOnce(hotelWithMapsDocument());
+    await click(T.app.abrir);
+    if (container.querySelector<HTMLDialogElement>('dialog.confirmar-reemplazo')?.open === true) await click(T.app.descartar);
+    await lienzo(true);
+    expect(aviso()).toBeDefined();
+    const diagramas = (selector: string, texto: string) => [...container.querySelectorAll<HTMLButtonElement>(`.diagramas ${selector}`)].find((b) => b.textContent === texto)!;
+    await act(async () => diagramas('button', T.mapas.boton).click());
+    await act(async () => diagramas('[role="menuitem"]', 'Hotel').click());
+    await vi.waitFor(() => expect(container.querySelector('[data-mock="lienzo-mapa"]')).not.toBeNull());
+    expect(aviso()).toBeUndefined();
+    await act(async () => diagramas('.pestana-proceso', 'Check-in').click());
+    expect(aviso()).toBeDefined();
+  });
 });

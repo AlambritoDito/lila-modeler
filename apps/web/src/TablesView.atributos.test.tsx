@@ -612,3 +612,23 @@ describe('#1043: line breaks and pending cells in the table', () => {
     expect(guardadoRetenido()).toBe(false);
   });
 });
+
+describe('#1043: a held save', () => {
+  it('lifts the tables above another modal that keeps the cell from taking the focus; import waits for the cell', async () => {
+    await montar(await fixture());
+    await elementos();
+    const c = celda('Greet guest', 'Name');
+    await enfocar(c);
+    await tecla(c, 'F2');
+    await escribir(editor()!, 'x');
+    // As under a modal on top: inert, `focus()` does nothing until the tables are shown again.
+    const campo = editor()!;
+    await act(async () => { campo.blur(); });
+    const foco = vi.spyOn(campo, 'focus').mockImplementationOnce(() => {});
+    const mostrar = vi.spyOn(dialogo(), 'showModal');
+    await act(async () => { guardadoRetenido(); });
+    expect(mostrar).toHaveBeenCalledTimes(1);
+    expect(foco).toHaveBeenCalledTimes(2);
+    expect(document.activeElement).toBe(campo);
+  });
+});

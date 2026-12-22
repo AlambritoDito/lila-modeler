@@ -14,7 +14,7 @@ import {
   assessRisk, CatalogError, catalogFieldProblems, DEFAULT_SCALE_LABELS, riskAssessment,
   type AssessRiskRequest, type CatalogObject, type CatalogOperationResult, type ProjectDocument, type RiskBasis,
 } from '@lila-modeler/engine/project';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { useSalida, type Salida } from './borradorPanel';
 import { useLocale, useStrings, type Locale } from './i18n';
 import type { Strings } from './strings.types';
@@ -88,9 +88,14 @@ export function EvaluacionRiesgo({ riesgo, objetos, editable, descartar, salida,
   const base = useId();
   const [borrador, setBorrador] = useState<Retenido>(NADA);
   const [fecha, setFecha] = useState<string | null>(null);
-  /** `fecha` as of now, not as of the last render: «Close» asks right after the blur that writes it. */
+  /**
+   * The part of `fecha` that leaving would drop, as of now and not of the last render (a write has just
+   * ended when «Close» asks): `null` while it is on its way to the file, and back if it is refused.
+   */
   const tecleada = useRef<string | null>(null);
   const campoFecha = useRef<HTMLInputElement>(null);
+  /** The date was left, or warned about, without being saved: said under the field for as long as it differs from the file. */
+  const [fechaRetenida, setFechaRetenida] = useState<'entera' | 'aMedias' | null>(null);
   /** A held choice is on its way to the file: not dropped. */
   const escribiendo = useRef(false);
   /** The scale select stays once shown: re-pointing the only scale must not take it, and the focus, away. */
@@ -162,7 +167,15 @@ export function EvaluacionRiesgo({ riesgo, objetos, editable, descartar, salida,
     if (peticion === null) return;
     // Kept until the write is done: dropped before it, the selects a held scale brought would go, and the focus with them.
     escribiendo.current = true;
-    void onEvaluar(peticion).then(() => { escribiendo.current = false; setBorrador(NADA); });
+    void onEvaluar(peticion).then((escrito) => {
+      escribiendo.current = false;
+      // Refused: still held.
+      if (escrito === null) return;
+      // What was held on another scale goes with this write, and is said.
+      const otras = campos({ por: new Map([...por].filter(([id]) => id !== clave)) });
+      if (otras.length > 0) salida.descartado(otras.join(', '));
+      setBorrador(NADA);
+    });
   }
 
   function elegirNivel(par: RiskBasis, eje: Eje, texto: string): void {
@@ -174,18 +187,22 @@ export function EvaluacionRiesgo({ riesgo, objetos, editable, descartar, salida,
     intentar(elegida, { ...pares, [par]: valor === null && !hayValores(antes) ? undefined : valor });
   }
 
-  /** The names of the fields `held` holds a choice of. */
-  function campos(held: Pick<Retenido, 'escala' | 'por'>): string[] {
-    const elegidos = [...held.por.values()];
+  /** The names of the fields `held` holds a choice of, with the scale when it is not the risk's own. */
+  function campos(held: { readonly escala?: string | undefined; readonly por: Retenido['por'] }): string[] {
     return [
       ...(held.escala !== undefined ? [S.catalogo.panel.campos.scaleRef] : []),
-      ...PARES.filter((par) => elegidos.some((p) => p[par] !== undefined)).map((par) => E.pares[par]),
+      ...[...held.por].flatMap(([id, elegidos]) => {
+        const otra = id !== referencia && escalas.length > 1 ? escalas.find((o) => o.id === id)?.name : undefined;
+        return PARES.filter((par) => elegidos[par] !== undefined).map((par) => (otra === undefined ? E.pares[par] : `${E.pares[par]} (${otra})`));
+      }),
     ];
   }
 
+  const fechaGuardada = typeof riesgo['assessedOn'] === 'string' ? riesgo['assessedOn'] : '';
+  const aMedias = (): boolean => campoFecha.current?.validity.badInput === true;
   useSalida(salida, () => {
-    const escrita = tecleada.current !== null && tecleada.current !== (typeof riesgo['assessedOn'] === 'string' ? riesgo['assessedOn'] : '');
-    const lista = [...(escribiendo.current ? [] : campos(borrador)), ...(escrita || campoFecha.current?.validity.badInput === true ? [E.fecha] : [])];
+    const escrita = tecleada.current !== null && tecleada.current !== fechaGuardada;
+    const lista = [...(escribiendo.current ? [] : campos(borrador)), ...(escrita || aMedias() ? [E.fecha] : [])];
     return lista.length > 0 ? lista.join(', ') : null;
   });
 
@@ -259,14 +276,28 @@ export function EvaluacionRiesgo({ riesgo, objetos, editable, descartar, salida,
     );
   }
 
-  const fechaGuardada = typeof riesgo['assessedOn'] === 'string' ? riesgo['assessedOn'] : '';
-  const confirmarFecha = (input: HTMLInputElement): void => {
-    // Esc and «Close» take the focus away too: not a confirmation. A date half typed is not a cleared one.
-    if (fecha === null || descartar.current || input.validity.badInput) return;
-    // The date alone: no level or scale the person did not choose. The engine may refuse it.
-    if (fecha !== fechaGuardada) void onEvaluar({ assessedOn: fecha === '' ? null : fecha });
+  const revisarFecha = (dejada: boolean): void => {
+    const ahora = aMedias() ? 'aMedias' : fecha !== null && fecha !== fechaGuardada ? 'entera' : null;
+    setFechaRetenida((antes) => (dejada || antes !== null ? ahora : null));
+  };
+  useLayoutEffect(() => revisarFecha(salida.avisada));
+  const confirmarFecha = (): void => {
+    // Esc and «Close» take the focus away too: not a confirmation.
+    if (descartar.current) return;
+    // A date half typed is not a cleared one.
+    if (aMedias()) { revisarFecha(true); return; }
+    const escrita = tecleada.current;
+    if (escrita === null) return;
     tecleada.current = null;
-    setFecha(null);
+    if (escrita === fechaGuardada) { setFecha(null); return; }
+    // The date alone: no level or scale the person did not choose. Refused, it stays in the field, not saved.
+    void onEvaluar({ assessedOn: escrita === '' ? null : escrita }).then((escrito) => {
+      // Typed again meanwhile: that one is still to be confirmed.
+      if (tecleada.current !== null) return;
+      if (escrito !== null) { setFecha(null); return; }
+      tecleada.current = escrita;
+      setFechaRetenida('entera');
+    });
   };
 
   const nombreEscala = propia?.name ?? (sinResolver ? S.catalogo.noEnCatalogo(String(referencia)) : escalas.length === 1 ? escalas[0]!.name : falta ? E.elegirEscala : E.seCrea);
@@ -294,11 +325,16 @@ export function EvaluacionRiesgo({ riesgo, objetos, editable, descartar, salida,
             aria-label={E.fecha}
             value={fecha ?? fechaGuardada}
             onChange={(e) => { tecleada.current = e.target.value; setFecha(e.target.value); }}
-            onBlur={(e) => confirmarFecha(e.currentTarget)}
-            onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); confirmarFecha(e.currentTarget); } }}
+            aria-describedby={fechaRetenida !== null ? `${base}-fecha` : undefined}
+            // Warned that closing discards it, only Enter saves it: leaving the field, on the way to «Close», does not.
+            onBlur={() => { if (!salida.avisada) confirmarFecha(); }}
+            // A segment emptied fires no change.
+            onKeyUp={() => revisarFecha(false)}
+            onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); confirmarFecha(); } }}
           />
           : <output>{riesgo['assessedOn'] === undefined ? E.sinFecha : String(riesgo['assessedOn'])}</output>}
-        {editable && (fecha ?? fechaGuardada) === '' && <output className="catalogo-nota">{E.sinFecha}</output>}
+        {editable && fechaRetenida !== null && <output className="catalogo-aviso" id={`${base}-fecha`}>{E.fechaRetenida[fechaRetenida]}</output>}
+        {editable && fechaRetenida === null && fechaGuardada === '' && (fecha ?? '') === '' && <output className="catalogo-nota">{E.sinFecha}</output>}
       </label>
     </>
   );

@@ -89,8 +89,10 @@ La pérdida es silenciosa: `advertenciasDePerdida` (`apps/web/src/modelerXml.ts`
 ilegal o repetido y no de un tipo desconocido **(leído)**. Un namespace desconocido lo conservan
 todas ellas al abrir, editar, deshacer y guardar. **Una excepción (ejecutado):** bpmn-js no copia un
 elemento de extensión para el que no tiene descriptor, así que en esas apps un pool que se copia, o
-se corta, y se pega tiene un proceso sin sus proveedores ni clientes. Bajo `lila:` también se
-perderían ahí. (El único pool de un diagrama, cortado y pegado, pierde todos los datos de su proceso
+se corta, y se pega tiene un proceso sin sus proveedores ni clientes. Lo mismo le pasa a uno escrito a mano en un
+pool o en una tarea (§ 2.3) cuando se cambia el tipo de ese elemento, o se corta y se pega **(ejecutado)**. Bajo
+`lila:` también se perderían ahí. Cambiar un pool a uno vacío quita su proceso con todos sus datos en cualquier
+compilación, hasta que se deshace **(ejecutado)**. (El único pool de un diagrama, cortado y pegado, pierde todos los datos de su proceso
 en cualquier compilación: § 15.)
 
 Por eso los dos elementos viven en **`https://lila-modeler.org/schema/bpmn/sipoc/1`**, prefijo
@@ -272,14 +274,14 @@ por una actividad de llamada es otra tabla, y aquí nunca se expande.
 | Columna | Qué lista |
 | --- | --- |
 | Proveedores | `lilasipoc:supplier` del proceso (§ 2.3) |
-| Entradas | `lila:input` en el proceso, en su pool o en cualquier elemento dentro de él |
+| Entradas | `lila:input` en el proceso, en su pool o en cualquier elemento dentro de él; y lo que usa ([RM-08](PRODUCTS_AND_DATA.md) § 5.4) |
 | Proceso | Sus actividades (§ 4.3) |
-| Salidas | `lila:output`, como las entradas |
+| Salidas | `lila:output`, como las entradas; y lo que produce ([RM-08](PRODUCTS_AND_DATA.md) § 5.4) |
 | Clientes | `lilasipoc:customer` del proceso |
 
 - «Cualquier elemento dentro de él» es lo que `annotatableElements` alcanza desde ese `bpmn:process`:
   elementos de flujo a cualquier profundidad, flujos de secuencia, carriles y artefactos.
-- Un documento se lista **una vez por columna**, con los elementos que lo nombran, cada uno una vez.
+- Un documento, un producto o una entidad de datos se lista **una vez por columna**, con los elementos que lo nombran, cada uno una vez.
   Un pool cuenta como su proceso también aquí. Uno que una tarea produce y otra posterior consume
   está en las dos columnas: la tabla no decide cuáles cruzan la frontera.
 - `lila:documentRef` no es ni entrada ni salida y no se lista. Los objetos de datos, los almacenes de
@@ -322,7 +324,7 @@ no se resuelve a nada muestra el texto de su `calledElement`.
 
 ### 4.4 Orden de las demás columnas
 
-Por nombre, luego id y luego `type` (`role`, `unit` y después cualquier otro por su texto), y una sin
+Por nombre, luego id y luego `type` (`role`, `unit`; en entradas y salidas `document`, `product`, `data-entity`; y después cualquier otro por su texto), y una sin
 resolver por su id, con la comparación que usa `processCard`. Los elementos de una entrada siguen el
 orden del archivo. Las filas de columnas distintas **no están relacionadas**: el primer proveedor no
 aporta la primera entrada. Las vistas y la documentación de la hoja lo dicen.
@@ -332,7 +334,7 @@ aporta la primera entrada. Las vistas y la documentación de la hoja lo dicen.
 `dataObjects` (cuántos están dibujados y no listados), `outside` (referencias de proveedor, cliente,
 entrada y salida del archivo en un elemento que no pertenece a ningún proceso: la colaboración, un
 flujo de mensaje, un pool sin proceso; más los proveedores y clientes en un elemento que no es ni un
-proceso ni su pool; cada elemento cuenta una vez, repetidos incluidos, y uno con `ref` vacío no
+proceso ni su pool; productos y entidades de datos ([RM-08](PRODUCTS_AND_DATA.md) § 5.4) con la regla de las entradas y salidas; cada elemento cuenta una vez, repetidos incluidos, y uno con `ref` vacío no
 cuenta) y, en un proyecto de versión 1 o 2, que los ids no se buscaron (`checked: false`). Un modelo
 que no se puede leer no tiene tabla y da el motivo; nunca es una tabla vacía.
 
@@ -369,7 +371,7 @@ una exportación sin personas se lee como dice § 8.
 | `process` | El slug |
 | `bpmnProcess` | El id del `bpmn:process` |
 | `column` | `supplier`, `input`, `task`, `output` o `customer` |
-| `type` | `role`, `unit`, `document`, o el tipo BPMN de una actividad sin su prefijo (`UserTask`); en una entrada de un tipo desconocido, el texto encontrado, o vacío |
+| `type` | `role`, `unit`, `document`, `product`, `data-entity`, o el tipo BPMN de una actividad sin su prefijo (`UserTask`); en una entrada de un tipo desconocido, el texto encontrado, o vacío |
 | `id` | El id |
 | `name` | El nombre; vacío sin resolver o cuando el elemento no tiene |
 | `external` | `TRUE` para un rol o unidad que es externo (§ 3.2); si no, vacío |
@@ -469,11 +471,13 @@ no llega al documento que usa como evidencia.
 | unidad | las unidades bajo ella | `unit.parentRef` | sí |
 | unidad | sus roles | `role.unitRef` | sí |
 | unidad, rol | puestos | `position.unitRef`, `position.roleRefs` | no |
-| rol | aquello de lo que es dueño | `ownerRef` de system, document, risk, control, kpi | no |
+| rol | aquello de lo que es dueño | `ownerRef` de system, document, risk, control, kpi, product, data entity | no |
 | documento | los controles de los que es evidencia | `control.evidenceRefs` | sí |
 | control | los riesgos que trata | `risk.controlRefs` | sí |
 | escala de riesgo | los riesgos evaluados con ella | `risk.scaleRef` | sí |
 | sistema | los sistemas que dependen de él | `system.dependsOnRefs` ([RM-07](MAP_KINDS.md) § 11.3) | sí |
+| producto | los productos que lo contienen | `product.componentRefs` ([RM-08](PRODUCTS_AND_DATA.md) § 10) | sí |
+| entidad de datos | las entidades que se relacionan con ella | `data-entity.relatesTo` ([RM-08](PRODUCTS_AND_DATA.md) § 10) | no |
 | objeto | los nodos de mapa que lo muestran | `target.object`, como los resuelve `mapIndex` | no |
 | objeto | los elementos que lo nombran | toda referencia BPMN, incluidas `supplier` y `customer` | sí |
 | elemento | su proceso | — | sí |
@@ -498,6 +502,8 @@ su proceso cuesta 0; todos los demás cuestan 1. **Directo es distancia 1. Indir
 | rol | Elementos y procesos donde tiene una responsabilidad, provee o recibe; puestos; aquello de lo que es dueño | Quienes llaman a esos procesos; mapas |
 | unidad | Unidades justo bajo ella, sus roles y puestos; procesos a los que provee o de los que recibe | Elementos de sus roles y de las unidades bajo ella; aquello de lo que sus roles son dueños; quienes llaman; mapas |
 | sistema | Elementos que lo nombran y sus procesos; sistemas que dependen de él; mapas que lo muestran | Los elementos, dependientes y mapas de esos sistemas; quienes llaman; mapas |
+| producto | Elementos que lo producen o lo usan y sus procesos; productos que lo contienen; mapas que lo muestran | Los elementos, contenedores y mapas de esos productos; quienes llaman; mapas |
+| entidad de datos | Elementos que la producen o la usan y sus procesos; entidades que se relacionan con ella; mapas que la muestran | Quienes llaman; mapas |
 | kpi | Elementos que lo nombran y sus procesos | Quienes llaman; mapas |
 | documento | Elementos que lo nombran y sus procesos; controles de los que es evidencia; mapas que lo muestran | Los elementos y riesgos de esos controles; los elementos de esos riesgos; quienes llaman; mapas |
 | control | Elementos donde se ejecuta; los riesgos que trata | Los elementos de esos riesgos; quienes llaman; mapas |
@@ -542,7 +548,7 @@ que es su propia superior: en las llamadas, el proceso que llama, el elemento y 
 las unidades, la unidad y su superior. Las vistas dibujan ese paso cortado, con el nombre de aquello a
 lo que vuelve. El orden es el de proyecto y de archivo en las llamadas, y luego el de catálogo en las
 unidades. Los pasos entre sistemas de un mismo bucle van después de las unidades
-([RM-07](MAP_KINDS.md) § 11.3).
+([RM-07](MAP_KINDS.md) § 11.3), y los pasos entre productos después de los sistemas ([RM-08](PRODUCTS_AND_DATA.md) § 10).
 
 ### 6.6 Límites, dichos y nunca silenciosos
 
@@ -605,8 +611,8 @@ El libro añade tres hojas, en este orden detrás de `impact`:
   `processesRead`, `partial` (`TRUE` cuando hay algún proceso ilegible, si no `FALSE`), `unreadable`
   (cuántos), `unresolvedCalls`, `ambiguousCalls`. Los totales cuentan filas, así que `maps` cuenta
   nodos; los recuentos son números.
-- `cycles` tiene las columnas `kind` (`call`, `unit` o `system`), `from`, `element` y `to`: slugs y el id del
-  elemento para una llamada, ids de unidad o de sistema y `element` vacío para una unidad o un sistema, en el orden de § 6.5.
+- `cycles` tiene las columnas `kind` (`call`, `unit`, `system` o `product`), `from`, `element` y `to`: slugs y el id del
+  elemento para una llamada, ids de objeto y `element` vacío para el resto, en el orden de § 6.5.
 - `unreadable` tiene las columnas `process` (el slug), `id`, `name` y `reason`; `id` está vacío
   cuando el proceso no tiene.
 
@@ -702,7 +708,7 @@ function expectedTypeOf(reference: Pick<CatalogReference, 'kind' | 'type'>): str
 function externalUnits(catalog: readonly CatalogObject[]): ReadonlyMap<string, string>;
 
 interface SipocParty { type: string; id: string; name?: string; resolved: boolean; external?: string }
-interface SipocDocument { id: string; name?: string; resolved: boolean; uses: { element: string; elementName: string; processLevel: boolean }[] }
+interface SipocDocument { type?: string; /* RM-08 § 5.4: only when it is not a document */ id: string; name?: string; resolved: boolean; uses: { element: string; elementName: string; processLevel: boolean }[] }
 interface SipocTask { element: string; name: string; type: string; parent?: string; calls?: { slug: string; name: string } | { calledElement: string } }
 interface SipocTable { bpmnProcess: string; name: string; suppliers: SipocParty[]; inputs: SipocDocument[];
   tasks: SipocTask[]; outputs: SipocDocument[]; customers: SipocParty[]; dataObjects: number }
@@ -719,7 +725,7 @@ interface ImpactElement { slug: string; element: string; elementName: string; pr
 interface ImpactProcess { id?: string; slug: string; name: string; distance: number;
   calls: { element: string; elementName: string; target: string; ambiguous?: true }[] }
 interface ImpactMap { map: string; mapName: string; node: string; nodeName: string; process?: string; object?: { type: string; id: string }; distance: number }
-type ImpactCycle = { kind: 'call'; from: string; element: string; to: string } | { kind: 'unit' | 'system'; from: string; to: string };
+type ImpactCycle = { kind: 'call'; from: string; element: string; to: string } | { kind: 'unit' | 'system' | 'product'; from: string; to: string };
 interface ImpactReport { subject: { type: string; id: string; name: string };
   objects: ImpactObject[]; elements: ImpactElement[]; processes: ImpactProcess[]; maps: ImpactMap[]; // § 6.4
   cycles: ImpactCycle[]; processesRead: number; unreadable: UnreadableProcess[]; unresolvedCalls: number; ambiguousCalls: number }
@@ -768,7 +774,7 @@ ejecutó ninguna otra herramienta.
 
 **La versión del repositorio sigue siendo 3**, y ni los elementos ni el campo la fuerzan: RM-01 § 1.4
 toma una versión nueva solo cuando un lector anterior corrompería un archivo al editar a su
-alrededor, y ninguno lo hace: un pool pegado (§ 10.1) es una edición de ese mismo proceso. Los
+alrededor, y ninguno lo hace: un pool pegado (§ 10.1) o un cambio de tipo (§ 2.2) es una edición de ese mismo proceso o elemento. Los
 elementos pueden estar en un proyecto de versión 1 o 2, donde los ids no se buscan, como todas las
 demás referencias. `external` vive en el catálogo, así que solo en la versión
 3. Nada se migra al abrir.

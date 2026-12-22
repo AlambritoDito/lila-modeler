@@ -27,6 +27,7 @@ import {
   readMap,
   readMapBytes,
   serializeMap,
+  withMapKind,
   withMaps,
   type MapDocument,
   type MapNode,
@@ -42,6 +43,7 @@ import {
   hotelWithMaps,
 } from './fixtures/maps-hotel.js';
 import { hotelRepository } from './fixtures/hotel.js';
+import { APPLICATIONS_MAP, APPLICATIONS_MAP_ID, mapKindsHotel, mapKindsHotelArchive } from './fixtures/map-kinds-hotel.js';
 
 const sha = (value: string | Uint8Array): string => createHash('sha256').update(value).digest('hex');
 const HOTEL_SHA = '633aef20dd81972ea47bb79af32e39ae05caa8e8148b3f2d685d4f5ee1f9bcd5';
@@ -584,5 +586,93 @@ describe('no writer emits a map its reader refuses (RM-02 § 2.1, QA of #847)', 
     const start = performance.now();
     for (const map of read.document.maps!) expect(mapFileBytes(map, read.preserved.objects[`maps/${map.id}.json`])).toBe(read.preserved.objects[`maps/${map.id}.json`]);
     expect(performance.now() - start).toBeLessThan(50);
+  });
+});
+
+describe('the kind of a map (RM-07 § 2, #1154)', () => {
+  const head = '{"formatVersion":1,"id":"map-a","name":"A",';
+  const tail = '"revision":1,"nodes":[],"links":[]';
+  const keys = (text: string): string[] => Object.keys(JSON.parse(text) as object);
+
+  it('a text is written after description and before revision, wherever it was, known or not', () => {
+    for (const kind of ['documents', 'planets', 'constructor', '__proto__', '']) {
+      const map = mapOf('map-a', `${head}${tail},"x":1,"kind":${JSON.stringify(kind)},"description":"D"}`);
+      expect(map.kind).toBe(kind);
+      expect(keys(serializeMap(map))).toEqual(['formatVersion', 'id', 'name', 'description', 'kind', 'revision', 'nodes', 'links', 'x']);
+      expect(JSON.parse(serializeMap(map))).toMatchObject({ kind });
+    }
+  });
+
+  it('one that is not text is an unknown field: kept after the known ones, and choosing a kind replaces it', () => {
+    for (const json of ['5', 'null', '{"10":1,"2":2}', '["documents"]']) {
+      const map = mapOf('map-a', `${head}"kind":${json},${tail},"x":1}`);
+      expect(map.kind).toBeUndefined();
+      expect(map.unknownFields).toEqual([['kind', json], ['x', '1']]);
+      const written = serializeMap(map);
+      expect(keys(written)).toEqual(['formatVersion', 'id', 'name', 'revision', 'nodes', 'links', 'kind', 'x']);
+      expect(serializeMap(mapOf('map-a', written))).toBe(written);
+      for (const chosen of [withMapKind(map, 'documents'), { ...map, kind: 'documents' }]) {
+        expect(serializeMap(chosen).match(/"kind"/g)).toHaveLength(1);
+        expect(JSON.parse(serializeMap(chosen))).toMatchObject({ kind: 'documents', x: 1 });
+      }
+      expect(keys(serializeMap(withMapKind(map, undefined)))).not.toContain('kind');
+    }
+  });
+
+  it('a map without one has the bytes of the base when a process map is chosen', () => {
+    expect(serializeMap(withMapKind(mapOf('map-h0t3lm4pr00t', HOTEL_MAP), undefined))).toBe(HOTEL_MAP);
+  });
+});
+
+describe('object nodes (RM-07 § 3, #1154)', () => {
+  const node = (fields: Record<string, unknown>) => ({ id: 'node-a', kind: 'object', x: 0, y: 0, width: 180, height: 72, ...fields });
+  const read = (fields: Record<string, unknown>) => mapOf('map-a', file({ nodes: [node(fields)] })).nodes[0]!;
+
+  it('the example of § 8 loads with 5 nodes and no faulty item, as a fixed point', () => {
+    const map = mapOf(APPLICATIONS_MAP_ID, APPLICATIONS_MAP);
+    expect(map.kind).toBe('applications');
+    expect(map.nodes).toHaveLength(5);
+    expect(map.nodes.some(isFaultyMapItem)).toBe(false);
+    expect(serializeMap(map)).toBe(APPLICATIONS_MAP);
+  });
+
+  it('target is absent, or type and object as text, in this order; the other members follow in theirs', () => {
+    expect(isFaultyMapItem(read({}))).toBe(false);
+    expect(read({ target: { zeta: 1, object: 'system-a', process: 'p', type: 'system', alpha: 2 } })).toMatchObject({
+      target: { type: 'system', object: 'system-a', unknownFields: [['zeta', '1'], ['process', '"p"'], ['alpha', '2']] },
+    });
+    const written = JSON.parse(serializeMap(mapOf('map-a', file({ nodes: [node({ target: { zeta: 1, object: 'o', type: 't' } })] })))) as { nodes: { target: object }[] };
+    expect(Object.keys(written.nodes[0]!.target)).toEqual(['type', 'object', 'zeta']);
+  });
+
+  it('a target without both, or not text, is a faulty item; so is a process node with target.object', () => {
+    for (const target of [{}, { type: 'system' }, { object: 'x' }, { type: 'system', object: 3 }, { process: 'process-a' }, 'x', null]) {
+      expect(isFaultyMapItem(read({ target })), JSON.stringify(target)).toBe(true);
+    }
+    expect(isFaultyMapItem(read({ kind: 'process', target: { object: 'system-a' } }))).toBe(true);
+    expect(isFaultyMapItem(read({ kind: 'process', target: { type: 'system', object: 'system-a' } }))).toBe(true);
+  });
+
+  it('color is its own; category is kept, ignored', () => {
+    expect(read({ color: 'blue', category: 'core' })).toEqual({ ...node({ color: 'blue' }), unknownFields: [['category', '"core"']] });
+    expect(isFaultyMapItem(read({ color: 4 }))).toBe(true);
+  });
+
+  it('2,000 nodes, half of them objects, load; one more refuses the whole map', () => {
+    const nodes = Array.from({ length: MAP_NODES }, (_, i) => (i % 2 === 0
+      ? { id: `node-${i}`, kind: 'object', x: i, y: 0, width: 180, height: 72, target: { type: 'system', object: 'system-h0pms00000a1' } }
+      : { id: `node-${i}`, kind: 'process', x: i, y: 0, width: 160, height: 60 }));
+    const map = mapOf('map-a', file({ nodes }));
+    expect(map.nodes.filter(isFaultyMapItem)).toEqual([]);
+    expect(serializeMap(map).length).toBeLessThan(MAP_FILE_BYTES / 4);
+    expect(problemOf(file({ nodes: [...nodes, { ...nodes[0], id: 'node-x' }] }))).toBe('more than 2000 nodes. Not loaded; kept as is.');
+  });
+
+  it('an archive nobody edited keeps the maps and every other entry byte for byte', () => {
+    const bytes = mapKindsHotelArchive();
+    const { document, preserved } = decodeLilaArchive(bytes);
+    expect(document.problems).toBeUndefined();
+    expect(document.maps).toEqual(mapKindsHotel().maps);
+    expect(hashes(encodeLila(document, preserved))).toEqual(hashes(bytes));
   });
 });

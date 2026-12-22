@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 
 import { Client } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
-import { strToU8, unzipSync, zipSync } from 'fflate';
+import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 
 import { catalogCsv, catalogWorkbook, decodeLila, encodeLila, formatVersionOf, lintCatalog, processesOf, type ProjectDocument } from '../../engine/src/project/index.js';
@@ -651,4 +651,21 @@ test('MCP sets and clears `external` on a unit (#1005)', async () => {
   const cleared = await call('update_catalog_object', { project, id: object.id, baseRevision: 1, external: false });
   expect(cleared.isError, cleared.text).toBe(false);
   expect(JSON.parse(cleared.text).object).not.toHaveProperty('external');
+}, 120_000);
+
+test('#1156: dependsOnRefs is written with the bytes of `lila catalog update --depends-on-ref`, and find_usages lists it', async () => {
+  const [pms, pay] = ['system-h0pms00000a1', 'system-h0pay00000b2'];
+  const tables = hotelTables();
+  const system = (id: string, name: string) => ({ type: 'system', id, name, revision: 1 });
+  const bytes = encodeLila({ ...tables, catalog: [...tables.catalog!, system(pms, 'Property system'), system(pay, 'Payment gateway')] });
+  writeFileSync(join(temp, 'dep-mcp.lila'), bytes);
+  writeFileSync(join(temp, 'dep-cli.lila'), bytes);
+  const run = spawnSync(process.execPath, [lilaBin, 'catalog', 'update', 'dep-cli.lila', pms, '--base-revision', '1', '--depends-on-ref', pay], { cwd: temp, encoding: 'utf8' });
+  expect(run.status, run.stderr).toBe(0);
+  const written = await call('update_catalog_object', { project: 'dep-mcp.lila', id: pms, baseRevision: 1, dependsOnRefs: [pay] });
+  expect(written.isError, written.text).toBe(false);
+  const entry = (file: string): string => strFromU8(unzipSync(readFileSync(join(temp, file)))[`catalog/system/${pms}.json`]!);
+  expect(entry('dep-mcp.lila')).toBe(entry('dep-cli.lila'));
+  expect((await call('find_usages', { project: 'dep-mcp.lila', id: pay })).text).toContain('"field": "dependsOnRefs"');
+  expect((await call('update_catalog_object', { project: 'dep-mcp.lila', id: pms, baseRevision: 2, dependsOnRefs: [pms] })).text).toContain('cannot depend on itself');
 }, 120_000);

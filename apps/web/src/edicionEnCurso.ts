@@ -51,16 +51,18 @@ export function useBorradorPendiente(): boolean {
 
 /**
  * #1043: what holds a save: an edit that only its author can commit (a table cell). Each one says so
- * itself and answers `true`, and the caller saves nothing.
+ * itself and answers `true`, and the caller saves nothing. Before saying so it calls `despejar`, which
+ * takes away the caller's own question (a modal in front of the edit).
  */
-const retenciones = new Set<() => boolean>();
+type Retencion = (despejar: () => void) => boolean;
+const retenciones = new Set<Retencion>();
 
-export function retenerGuardado(retiene: () => boolean): () => void {
+export function retenerGuardado(retiene: Retencion): () => void {
   retenciones.add(retiene);
   return () => { retenciones.delete(retiene); };
 }
 
-export const guardadoRetenido = (): boolean => [...retenciones].some((retiene) => retiene());
+export const guardadoRetenido = (despejar: () => void = () => {}): boolean => [...retenciones].some((retiene) => retiene(despejar));
 
 /* #1043: line breaks. A text field gives back '\n' only, so CRLF is put back on write. */
 export const conSaltos = (texto: string): boolean => /[\r\n]/.test(texto);

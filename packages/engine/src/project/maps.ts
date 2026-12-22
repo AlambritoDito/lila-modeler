@@ -46,10 +46,14 @@ export const MAP_COORDINATE = 1_000_000;
  */
 export type MapFields = readonly (readonly [name: string, json: string])[];
 
-/** What a process node stands for (RM-02 § 2.3): exactly one of `process` and `map`. */
+/**
+ * What a node stands for. A `process` node: exactly one of `process` and `map` (RM-02 § 2.3). An
+ * `object` node: the `type` and the id of a catalog object (RM-07 § 3), which is never copied.
+ */
 export type MapTarget =
   | { readonly process: string; readonly unknownFields?: MapFields }
-  | { readonly map: string; readonly unknownFields?: MapFields };
+  | { readonly map: string; readonly unknownFields?: MapFields }
+  | { readonly type: string; readonly object: string; readonly unknownFields?: MapFields };
 
 export interface MapWaypoint {
   readonly x: number;
@@ -57,7 +61,7 @@ export interface MapWaypoint {
   readonly unknownFields?: MapFields;
 }
 
-export type MapNodeKind = 'group' | 'process' | 'label';
+export type MapNodeKind = 'group' | 'process' | 'label' | 'object';
 
 /**
  * One node (RM-02 § 2.2). A field that belongs to another kind (`target` on a group, `color` on a
@@ -72,11 +76,11 @@ export interface MapNode {
   readonly width: number;
   readonly height: number;
   readonly parent?: string;
-  /** `group` and `process`: a palette token (§ 2.6), unknown tokens included. */
+  /** Every kind but `label`: a palette token (§ 2.6), unknown tokens included. */
   readonly color?: string;
   /** `group`: `management`, `core`, `support`, or any other value, kept and treated as absent. */
   readonly category?: string;
-  /** `process` only. */
+  /** `process` and `object`: absent, a placeholder. */
   readonly target?: MapTarget;
   readonly unknownFields?: MapFields;
 }
@@ -109,6 +113,8 @@ export interface MapDocument {
   readonly id: string;
   readonly name: string;
   readonly description?: string;
+  /** What the map is of (RM-07 § 2), unknown texts included; absent: a process map. One that is not text is in `unknownFields`. */
+  readonly kind?: string;
   readonly revision: number;
   readonly nodes: readonly (MapNode | MapFaultyItem)[];
   readonly links: readonly (MapLink | MapFaultyItem)[];
@@ -118,6 +124,28 @@ export interface MapDocument {
 /** `true` for an item a reader kept because of a fault (RM-02 § 4): never drawn, written back as is. */
 export function isFaultyMapItem(item: MapNode | MapLink | MapFaultyItem): item is MapFaultyItem {
   return (item as { faulty?: unknown }).faulty === true;
+}
+
+/**
+ * `map` as a map of `kind`, or as a process map (`undefined`: no such field, RM-07 § 2). A `kind`
+ * that was not text, kept in `unknownFields`, is replaced: a map never has the field twice.
+ */
+export function withMapKind(map: MapDocument, kind: string | undefined): MapDocument {
+  const { kind: _kind, unknownFields, ...rest } = map;
+  const fields = (unknownFields ?? []).filter(([name]) => name !== 'kind');
+  return { ...rest, ...(kind !== undefined ? { kind } : {}), ...(fields.length > 0 ? { unknownFields: fields } : {}) };
+}
+
+/** @internal `map` with the `kind` set on it, if any was (`undefined` included), as its only one. */
+export function withOneKind(map: MapDocument): MapDocument {
+  return Object.hasOwn(map, 'kind') ? withMapKind(map, map.kind) : map;
+}
+
+/** @internal The `kind` of `map` as JSON text, one that is not text included; `undefined` for a process map. */
+export function mapKindJson(map: MapDocument): string | undefined {
+  if (map.kind !== undefined) return JSON.stringify(map.kind);
+  const other = (map.unknownFields ?? []).filter(([name]) => name === 'kind').at(-1);
+  return other && withoutSpace(other[1]);
 }
 
 /** A new map id, `map-<12 of [0-9a-z]>` (RM-02 § 3). */
@@ -161,12 +189,12 @@ export const MAP_PALETTE: Readonly<Record<MapColorToken, MapPaletteEntry>> = Obj
 
 // -- Validation of the in-memory shape (also what the reader checks each item against) ----------
 
-const KINDS: readonly string[] = ['group', 'process', 'label'];
-const MAP_FIELDS = ['formatVersion', 'id', 'name', 'description', 'revision', 'nodes', 'links'] as const;
+const KINDS: readonly string[] = ['group', 'process', 'label', 'object'];
+const MAP_FIELDS = ['formatVersion', 'id', 'name', 'description', 'kind', 'revision', 'nodes', 'links'] as const;
 const NODE_FIELDS = ['id', 'kind', 'name', 'x', 'y', 'width', 'height', 'parent', 'color', 'category', 'target'] as const;
 const LINK_FIELDS = ['id', 'kind', 'from', 'to', 'name', 'waypoints'] as const;
 /** The node fields that belong to some kinds only (RM-02 § 2.2); every other one belongs to all. */
-const KIND_OF_FIELD: Readonly<Record<string, readonly string[]>> = { color: ['group', 'process'], category: ['group'], target: ['process'] };
+const KIND_OF_FIELD: Readonly<Record<string, readonly string[]>> = { color: ['group', 'process', 'object'], category: ['group'], target: ['process', 'object'] };
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -200,8 +228,9 @@ function belongs(field: string, kind: string): boolean {
   return !Object.hasOwn(KIND_OF_FIELD, field) || (KIND_OF_FIELD[field] as readonly string[]).includes(kind);
 }
 
-function isTarget(value: unknown): boolean {
+function isTarget(value: unknown, kind: string): boolean {
   if (!isPlainObject(value) || !isFields(value.unknownFields)) return false;
+  if (kind === 'object') return typeof value.type === 'string' && typeof value.object === 'string';
   const process = Object.hasOwn(value, 'process') && value.process !== undefined;
   const map = Object.hasOwn(value, 'map') && value.map !== undefined;
   return process !== map && typeof (process ? value.process : value.map) === 'string';
@@ -217,7 +246,7 @@ function isNode(value: unknown): boolean {
   if (!isOptionalString(value.parent)) return false;
   if (belongs('color', kind) && !isOptionalString(value.color)) return false;
   if (belongs('category', kind) && !isOptionalString(value.category)) return false;
-  if (belongs('target', kind) && value.target !== undefined && !isTarget(value.target)) return false;
+  if (belongs('target', kind) && value.target !== undefined && !isTarget(value.target, kind)) return false;
   return isFields(value.unknownFields);
 }
 
@@ -262,7 +291,7 @@ function beyondBounds(nodes: readonly unknown[], links: readonly unknown[]): boo
  */
 export function isMapDocument(value: unknown): value is MapDocument {
   if (!isPlainObject(value) || value.formatVersion !== 1 || !isCatalogId(value.id)) return false;
-  if (typeof value.name !== 'string' || value.name.trim() === '' || !isOptionalString(value.description)) return false;
+  if (typeof value.name !== 'string' || value.name.trim() === '' || !isOptionalString(value.description) || !isOptionalString(value.kind)) return false;
   if (!isPositiveInteger(value.revision) || !Array.isArray(value.nodes) || !Array.isArray(value.links)) return false;
   if (value.nodes.length > MAP_NODES || value.links.length > MAP_LINKS || !isFields(value.unknownFields)) return false;
   if (!value.nodes.every((n) => isFaulty(n) || isNode(n)) || !value.links.every((l) => isFaulty(l) || isLink(l))) return false;
@@ -400,7 +429,14 @@ function pick(parts: Parts, fields: readonly string[], convert: (name: string, m
   return out;
 }
 
-function readTarget(text: string, span: Span): MapTarget | null {
+function readTarget(text: string, span: Span, kind: string): MapTarget | null {
+  if (kind === 'object') {
+    const parts = split(text, span, (name) => name === 'type' || name === 'object');
+    if (parts === null) return null;
+    const type = known(text, parts, 'type');
+    const object = known(text, parts, 'object');
+    return typeof type === 'string' && typeof object === 'string' ? withFields(text, { type, object }, parts.unknown) : null;
+  }
   const parts = split(text, span, (name) => name === 'process' || name === 'map');
   if (parts === null || parts.known.size !== 1) return null;
   const process = known(text, parts, 'process');
@@ -438,7 +474,7 @@ function readNode(text: string, span: Span): MapNode | MapFaultyItem {
   let bad = false;
   const node = pick(parts, NODE_FIELDS.filter((name) => belongs(name, kind)), (name, member) => {
     if (name !== 'target') return valueOf(text, member);
-    const target = readTarget(text, member);
+    const target = readTarget(text, member, kind);
     bad ||= target === null;
     return target;
   });
@@ -536,7 +572,10 @@ function readSized(id: string, text: string, size: () => number): { readonly map
   if (beyondBounds(nodes, links)) return excluded(`a coordinate or size is outside the limits (${MAP_COORDINATE}).`);
   if (field('id') !== id) return excluded('"id" must equal the file name.');
 
-  const parts = split(text, { start: skipSpace(text, 0), end: text.length }, (member) => (MAP_FIELDS as readonly string[]).includes(member))!;
+  // A `kind` that is not text is an unknown field (RM-07 § 2): it excludes nothing.
+  const kind = field('kind');
+  const parts = split(text, { start: skipSpace(text, 0), end: text.length }, (member) =>
+    (MAP_FIELDS as readonly string[]).includes(member) && (member !== 'kind' || typeof kind === 'string'))!;
   // Nodes and links share one namespace (§ 3): an id that repeats an earlier one is a fault, the first wins.
   const seen = new Set<string>();
   const once = <T extends MapNode | MapLink | MapFaultyItem>(item: T, span: Span): T | MapFaultyItem => {
@@ -552,6 +591,7 @@ function readSized(id: string, text: string, size: () => number): { readonly map
     id,
     name,
     ...(description !== undefined ? { description } : {}),
+    ...(typeof kind === 'string' ? { kind } : {}),
     revision: field('revision') as number,
     nodes: list('nodes').map((span) => once(readNode(text, span), span)),
     links: list('links').map((span) => once(readLink(text, span), span)),
@@ -682,8 +722,8 @@ function entriesOf(known: readonly string[], own: (name: string) => Printer | un
   return out;
 }
 
-function printTarget(target: MapTarget): Printer {
-  return (indent) => object(entriesOf(['process', 'map'], (name) => {
+function printTarget(target: MapTarget, kind: MapNodeKind): Printer {
+  return (indent) => object(entriesOf(kind === 'object' ? ['type', 'object'] : ['process', 'map'], (name) => {
     const v = (target as Record<string, unknown>)[name];
     return Object.hasOwn(target, name) && typeof v === 'string' ? value(v) : undefined;
   }, target.unknownFields), indent);
@@ -696,7 +736,7 @@ function printNode(node: MapNode): Printer {
     if (v === undefined || !Object.hasOwn(node, name)) return undefined;
     if (name === 'x' || name === 'y') return coordinate(v as number);
     if (name === 'width' || name === 'height') return size(v as number);
-    return name === 'target' ? printTarget(v as MapTarget) : value(v);
+    return name === 'target' ? printTarget(v as MapTarget, node.kind) : value(v);
   }, node.unknownFields), indent);
 }
 
@@ -716,8 +756,11 @@ function printItem<T extends MapNode | MapLink>(print: (item: T) => Printer): (i
   return (item) => (isFaultyMapItem(item) ? (indent) => reindent(item.source, indent) : print(item));
 }
 
-function printMap(map: MapDocument): string {
-  const text = object(entriesOf(MAP_FIELDS, (name) => {
+function printMap(given: MapDocument): string {
+  const map = withOneKind(given);
+  // A `kind` that is not text goes after the known fields, as any unknown one (RM-07 § 2).
+  const fields = map.kind === undefined ? MAP_FIELDS.filter((name) => name !== 'kind') : MAP_FIELDS;
+  const text = object(entriesOf(fields, (name) => {
     if (name === 'nodes') return (indent) => array(map.nodes.map(printItem(printNode)), indent);
     if (name === 'links') return (indent) => array(map.links.map(printItem(printLink)), indent);
     const v = (map as unknown as Record<string, unknown>)[name];

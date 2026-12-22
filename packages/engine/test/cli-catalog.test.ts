@@ -420,3 +420,45 @@ test('lila catalog on a KPI (#958): create, set and clear every field, adopt, de
   expect((await lila('catalog', 'create', file, '--type', 'kpi', '--name', 'New', '--target', '95', '--unit', '%')).code).toBe(0);
   expect(entry('catalog/risk/constructor.json')).toBe(risk);
 });
+
+test('lila catalog --depends-on-ref (#1156): repeatable, replaces, clears, never itself; lila validate says why a list is odd', async () => {
+  const [pms, pay] = ['system-h0pms00000a1', 'system-h0pay00000b2'];
+  const tables = hotelTables();
+  const system = (id: string, name: string) => ({ type: 'system', id, name, revision: 1 });
+  const file = join(scratch, 'depends.lila');
+  writeFileSync(file, encodeLila({ ...tables, catalog: [...tables.catalog!, system(pms, 'Property system'), system(pay, 'Payment gateway')] }));
+  const stored = (): string => strFromU8(unzipSync(readFileSync(file))[`catalog/system/${pms}.json`]!);
+  const update = (revision: number, ...args: string[]) => lila('catalog', 'update', file, pms, '--base-revision', String(revision), ...args);
+
+  expect((await update(1, '--depends-on-ref', pay)).code).toBe(0);
+  expect(stored()).toContain(`"dependsOnRefs": [\n    "${pay}"\n  ]`);
+  const before = identity(file);
+  const self = await update(2, '--depends-on-ref', pms);
+  expect(self.code).toBe(1);
+  expect(self.err).toContain(`system/${pms} cannot depend on itself.`);
+  expect((await update(2, '--depends-on-ref', pms, '--locale', 'es')).err).toContain(`system/${pms} no puede depender de sí mismo.`);
+  expect(identity(file)).toEqual(before);
+  expect((await lila('catalog', 'usages', file, pay, '--json')).out).toContain('"field": "dependsOnRefs"');
+  expect((await lila('catalog', 'delete', file, pay)).err).toContain(`system/${pms} dependsOnRefs`);
+  expect((await update(2, '--clear-depends-on-refs')).code).toBe(0);
+  expect(stored()).not.toContain('dependsOnRefs');
+
+  const folder = join(scratch, 'depends-validate.lila');
+  writeFileSync(folder, encodeLila({ ...tables, catalog: [...tables.catalog!, { ...system(pms, 'Property system'), dependsOnRefs: 'x' }] }));
+  expect((await lila('validate', folder, '--process', 'check-in')).out).toContain(`W-SISTEMA-DEPENDENCIA  system/${pms}: dependsOnRefs is not a list of system ids`);
+});
+
+test('a text such as _x0041_ goes through catalog export and import unchanged (#1071)', async () => {
+  const [id, name, description] = ['role-h0x0041', 'Clerk _x0041_', '_x005F_ _x0041_x0042_ _x00e9_'];
+  const source = join(scratch, 'source.lila');
+  const base = hotelTables();
+  writeFileSync(source, encodeLila({ ...base, catalog: [...(base.catalog ?? []), { type: 'role', id, name, description, revision: 1 }] }));
+  const sheet = join(scratch, 'cat.xlsx');
+  expect((await lila('catalog', 'export', source, '--out', sheet)).code).toBe(0);
+  const target = hotel();
+  expect((await lila('catalog', 'import', target, sheet, '--create-with-ids')).code).toBe(0);
+  expect(decodeLila(new Uint8Array(readFileSync(target))).catalog).toContainEqual({ type: 'role', id, name, description, revision: 1 });
+  const before = identity(target);
+  expect((await lila('catalog', 'import', target, sheet)).out).toContain('Nothing changes. Nothing was written.');
+  expect(identity(target)).toEqual(before);
+});

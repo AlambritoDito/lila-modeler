@@ -10,7 +10,9 @@ las frases que enumera el pull request que añade este archivo. Contratos herman
 RM-02 (`docs/MAPS_FORMAT.md`), los adjuntos son RM-04 (`docs/ATTACHMENTS.md`), las mediciones de KPI
 son RM-05 ([KPI_MEASUREMENTS.md](KPI_MEASUREMENTS.md)), y los proveedores, los clientes y
 `unit.external` son RM-06 ([SIPOC_AND_IMPACT.md](SIPOC_AND_IMPACT.md)); este documento nunca especifica su parte.
-Tampoco la de RM-07 ([MAP_KINDS.md](MAP_KINDS.md)): `system.dependsOnRefs`.
+Tampoco la de RM-07 ([MAP_KINDS.md](MAP_KINDS.md)): `system.dependsOnRefs`; ni la de RM-08
+([PRODUCTS_AND_DATA.md](PRODUCTS_AND_DATA.md)): los tipos `product` y `data-entity`, que siguen las reglas de los seis tipos
+de aquí salvo donde ese dice otra cosa.
 
 **Debe**, **no debe** y **puede** son normativos. «Hoy» y «2.0.0-alpha.2» significan
 `origin/lote/a1-v2` en `59db7d91`; «1.0.x» significa 1.0.2 en `origin/main`. Una afirmación marcada
@@ -216,7 +218,10 @@ secciones la siguen. Hay tres estados:
   "description": "Runs the reception desk on the day shift.",
   "revision": 1,
   "unitRef": "unit-h3rc6p1d5k8e",
-  "roleRefs": ["role-h5rc9p4t1n6s", "role-h6sh3f8t2s7v"],
+  "roleRefs": [
+    "role-h5rc9p4t1n6s",
+    "role-h6sh3f8t2s7v"
+  ],
   "head": true
 }
 ```
@@ -238,7 +243,9 @@ informa.
   "id": "person-h4an4r1v3r4s",
   "name": "Ana Rivera",
   "revision": 1,
-  "positionRefs": ["position-h3fr0ntd3skl"]
+  "positionRefs": [
+    "position-h3fr0ntd3skl"
+  ]
 }
 ```
 
@@ -282,13 +289,37 @@ inválido — se rechaza al escribir, y queda en solo lectura cuando se encuentr
   "id": "risk-scale-h5sc4l35x5a1",
   "name": "5 × 5",
   "revision": 1,
-  "likelihoodLevels": ["Rare", "Unlikely", "Possible", "Likely", "Almost certain"],
-  "impactLevels": ["Insignificant", "Minor", "Moderate", "Major", "Severe"],
+  "likelihoodLevels": [
+    "Rare",
+    "Unlikely",
+    "Possible",
+    "Likely",
+    "Almost certain"
+  ],
+  "impactLevels": [
+    "Insignificant",
+    "Minor",
+    "Moderate",
+    "Major",
+    "Severe"
+  ],
   "bands": [
-    { "name": "Low", "from": 1 },
-    { "name": "Medium", "from": 5 },
-    { "name": "High", "from": 12 },
-    { "name": "Critical", "from": 20 }
+    {
+      "name": "Low",
+      "from": 1
+    },
+    {
+      "name": "Medium",
+      "from": 5
+    },
+    {
+      "name": "High",
+      "from": 12
+    },
+    {
+      "name": "Critical",
+      "from": 20
+    }
   ]
 }
 ```
@@ -317,7 +348,9 @@ repositorio puede tener varias escalas; cada riesgo nombra aquella en la que est
   "description": "More bookings are confirmed than rooms are free.",
   "revision": 4,
   "ownerRef": "role-h6sh3f8t2s7v",
-  "controlRefs": ["control-h0d41lyr3c0n"],
+  "controlRefs": [
+    "control-h0d41lyr3c0n"
+  ],
   "scaleRef": "risk-scale-h5sc4l35x5a1",
   "inherentLikelihood": 4,
   "inherentImpact": 3,
@@ -354,7 +387,9 @@ mientras tanto `attributes` guarda lo que un equipo quiera.
   "method": "manual",
   "frequency": "daily",
   "key": true,
-  "evidenceRefs": ["document-h6n1ght4ud1t"]
+  "evidenceRefs": [
+    "document-h6n1ght4ud1t"
+  ]
 }
 ```
 
@@ -429,6 +464,8 @@ Cada relación se guarda **en un solo lado**; el otro lado se deriva del índice
 | un control evidenciado por un documento | `control` | `evidenceRefs` | `document` |
 | un elemento o un proceso tiene riesgo, control, KPI | el BPMN | `lila:riskRef`, `lila:controlRef`, `lila:kpiRef` | `risk`, `control`, `kpi` |
 | un sistema depende de otro ([RM-07](MAP_KINDS.md) § 5) | `system` | `dependsOnRefs` | `system` |
+| responsable de un producto o una entidad de datos; un producto contiene otro; una entidad se relaciona con otra | `product`, `data-entity` | [RM-08](PRODUCTS_AND_DATA.md) §§ 2 y 3 | `role`; `product`; `data-entity` |
+| un elemento o proceso produce o usa un producto o una entidad de datos | el BPMN | `lilaobjects:makes`, `lilaobjects:uses` ([RM-08](PRODUCTS_AND_DATA.md) § 5) | `product`, `data-entity` |
 | rol ↔ pool de recursos de simulación | `role` | `poolLinks` | un id de proceso y una clave de pool de recursos (§ 7) |
 
 ### 5.2 Desde el BPMN: elementos y procesos enteros
@@ -589,7 +626,12 @@ en el rol:
   "name": "Receptionist",
   "revision": 3,
   "unitRef": "unit-h3rc6p1d5k8e",
-  "poolLinks": [{ "process": "process-h1chk1n0a2b3", "pool": "receptionist" }]
+  "poolLinks": [
+    {
+      "process": "process-h1chk1n0a2b3",
+      "pool": "receptionist"
+    }
+  ]
 }
 ```
 
@@ -650,6 +692,8 @@ construye sobre `unitTree` y hereda esa presentación. La línea de reporte deri
 
 `system.dependsOnRefs`, que añade [RM-07](MAP_KINDS.md) § 5, sí apunta a su propio tipo. No es una
 jerarquía: sus ciclos se aceptan, y solo se rechaza al escribir que un sistema dependa de sí mismo.
+Otros dos campos de [RM-08](PRODUCTS_AND_DATA.md) apuntan a su propio tipo: un ciclo de `product.componentRefs` se
+**rechaza** al escribir, y uno de `data-entity.relatesTo` se acepta (§§ 2 y 3.3 de ese).
 
 ### 8.2 Referencias a objetos que no existen (#761)
 
@@ -740,10 +784,13 @@ solo comando deshacible; cada objeto que cambia sube una revisión, una vez.
 - Borrar un `risk` o un `control` nunca cambia un campo de evaluación de ningún otro objeto (§ 6.4).
 - Borrar una `person` nunca se rechaza por uso: nada referencia a una persona.
 - Los nodos de mapa que muestran un objeto también son usos al borrarlo ([RM-07](MAP_KINDS.md) § 10.3).
+- `product.componentRefs` y `data-entity.relatesTo`: [RM-08](PRODUCTS_AND_DATA.md) § 6.
 - Borrar un `kpi` que tiene mediciones se rechaza salvo que quien llama las borre también
   ([RM-05](KPI_MEASUREMENTS.md) § 10.4). `replaceWith` nunca las mueve.
 - Borrar un `document` que un control lista en `evidenceRefs` se rechaza como cualquier otro uso;
-  qué pasa con sus bytes es de RM-04.
+  qué pasa con sus bytes es de RM-04. Uno que es, o puede ser, evidencia de un registro de calidad se
+  rechaza salvo que quien llama diga `dropEvidence`; un registro de calidad no hace rechazar ningún otro
+  borrado ([RM-10](QUALITY_RECORDS.md) § 5.3).
 - Los usos en objetos cargados en solo lectura (§ 2.6) cuentan para el rechazo. `replaceWith` y
   `removeReferences` se rechazan mientras un objeto así tenga un uso (`LILA-CATALOG`, motivo
   `read-only`, nombrándolo): el comando no puede reescribir un archivo que no debe tocar, y nunca
@@ -787,7 +834,7 @@ efecto; el flujo de importación (vista previa, conflictos, qué pasa con las de
 se rechaza) pertenece a su issue.
 
 **Hojas.** Una hoja por tipo conocido, con el nombre del tipo, que es fijo y de 31 caracteres como
-mucho para los diez (`role`, `unit`, `system`, `document`, `position`, `person`, `risk-scale`,
+mucho para todos, incluidos los dos de [RM-08](PRODUCTS_AND_DATA.md) § 11 (`role`, `unit`, `system`, `document`, `position`, `person`, `risk-scale`,
 `risk`, `control`, `kpi`). Los objetos de tipos que la versión no conoce y los archivos excluidos no
 se exportan; el informe de la exportación dice cuántos. La fila 1 tiene las claves de columna de
 abajo, exactas; un encabezado localizado puede ir en un comentario de celda o en una segunda fila de
@@ -809,6 +856,7 @@ acompañante `<field>.name`.
 | `risk` | `ownerRef`, `ownerRef.name`, `controlRefs`, `controlRefs.name`, `scaleRef`, `scaleRef.name`, `inherentLikelihood`, `inherentImpact`, `residualLikelihood`, `residualImpact`, `assessedOn` |
 | `control` | `ownerRef`, `ownerRef.name`, `kind`, `method`, `frequency`, `key`, `evidenceRefs`, `evidenceRefs.name` |
 | `kpi` | `ownerRef`, `ownerRef.name`, `unit`, `target`, `tolerance`, `direction`, `frequency`, `source`, `metric`, `scenario` |
+| `product`, `data-entity` | [RM-08](PRODUCTS_AND_DATA.md) § 11 |
 
 **Celdas.**
 
@@ -826,6 +874,7 @@ acompañante `<field>.name`.
 | Acompañante de una referencia o lista | `<field>.name` | Los nombres de los objetos referenciados, en el mismo orden, unidos por `; `; una referencia sin resolver se muestra como su texto entre corchetes. | **Solo lectura: nunca se interpreta.** Un acompañante cambiado se ignora y la importación lo dice. |
 | Adjunto (`attachment.name`, `attachment.size`) | tal cual | El nombre original del archivo y el tamaño en bytes, o vacía. Son de RM-04. | **Solo lectura: nunca se interpreta.** Una importación nunca crea, cambia ni quita `attachment`. |
 | Listas que no son de ids (`likelihoodLevels`, `impactLevels`, `bands`, `poolLinks`, `attributes`) | el campo | El texto JSON del valor guardado, compacto (`["Rare","Unlikely"]`). Las etiquetas, las claves de recurso y los valores de atributos pueden contener cualquier carácter, así que ningún separador es seguro. | Se interpreta como JSON; un texto que no es válido para el campo rechaza la fila. Vacía: ausente. |
+| Listas de entradas (`dataFields`, `relatesTo`) | el campo | Una línea por entrada, o JSON: [RM-08](PRODUCTS_AND_DATA.md) § 4. | La misma sección. |
 
 **Reglas.**
 
@@ -1050,8 +1099,8 @@ El contrato está escrito con cada valor recomendado, así que nada bloquea.
   `requirementRefs` reservados aquí), y la cobertura de cumplimiento.
 - Tratamientos del riesgo y planes de acción, categorías y taxonomías de riesgo, causas y
   consecuencias, niveles de detección, valor monetario en riesgo, apetito de riesgo.
-- Pruebas y eficacia de los controles, hallazgos de auditoría, registros de incidentes, no
-  conformidades y CAPA.
+- Pruebas y eficacia de los controles, registros de incidentes; las auditorías, los hallazgos,
+  las no conformidades y las CAPA son [RM-10](QUALITY_RECORDS.md).
 - Mediciones de KPI, valores actuales y estados, y leer un KPI de un resultado de simulación
   ([RM-05](KPI_MEASUREMENTS.md)); umbrales libres y tableros de KPI.
 - Permisos, cuentas de usuario e inicio de sesión: una `person` no es un usuario y no posee nada en

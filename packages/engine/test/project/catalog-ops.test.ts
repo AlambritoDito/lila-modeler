@@ -3,19 +3,26 @@
  * `fixtures/catalog-hotel.ts`: pure functions that return a new document and a change summary and
  * never touch their input.
  */
+import { strToU8 } from 'fflate';
 import { describe, expect, test } from 'vitest';
 
 import {
   adoptReference,
+  applyCatalogBatch,
+  applyCatalogEdits,
+  catalogCsv,
   CatalogError,
   createCatalogObject,
   decodeLila,
+  decodeLilaArchive,
   deleteCatalogObject,
   encodeLila,
   formatVersionOf,
   getCatalogObject,
   listCatalog,
+  planCatalogImport,
   processesOf,
+  readCatalogSheets,
   rewriteObjectFields,
   updateCatalogObject,
   usageIndex,
@@ -25,6 +32,7 @@ import {
 } from '../../src/project/index.js';
 import { rewriteCatalogReferences } from '../../src/bpmn/annotate.js';
 import { addedReferences, listWriteProblem } from '../../src/project/catalog-ops.js';
+import { attachmentsHotel, FIELDS } from './fixtures/attachments-hotel.js';
 import { HOTEL_PROCESSES, hotelDocument, hotelModel } from './fixtures/catalog-hotel.js';
 import { AUDITOR, BILLING_CLERK, FINANCE, HOTEL_CATALOG, RECEPTIONIST as HOTEL_RECEPTIONIST, SHIFT_SUPERVISOR, hotelRepository } from './fixtures/hotel.js';
 import { CTOR_KIT, FRONT_KIT, KIT_TABLE } from './fixtures/kit.js';
@@ -490,5 +498,53 @@ describe('suppliers and customers in safe delete and adopt (#1004, RM-06 § 5.4)
     expect((await refusal(() => deleteCatalogObject(document, { id: NIGHT_CLEANING, type: 'unit' }))).problem.reason).toBe('in-use');
     const replaced = await deleteCatalogObject(document, { id: NIGHT_CLEANING, type: 'unit', replaceWith: RECEPTION_DESK });
     expect(lines(replaced.document)[0]).toBe(supplier('unit', RECEPTION_DESK));
+  });
+});
+
+describe('the `attachment` member (#934, RM-04 § 4.2)', () => {
+  const TEXT = '"attachment" is set with attach and removed with detach; leave it out.';
+  const ID = 'document-x9d2k7m4q1wa';
+  const fixture = (): ProjectDocument => decodeLilaArchive(attachmentsHotel()).document;
+
+  test('create, update and a batch row refuse it, whatever its value', async () => {
+    const document = fixture();
+    const before = JSON.stringify(document);
+    for (const attachment of [{}, null, FIELDS.get(ID)]) {
+      for (const work of [
+        () => createCatalogObject(document, { type: 'document', name: 'New', attachment }),
+        () => createCatalogObject(document, { type: 'role', name: 'New', attachment }),
+        () => updateCatalogObject(document, { id: ID, baseRevision: 1, attachment }),
+        () => updateCatalogObject(document, { id: ID, baseRevision: 1, name: 'Renamed', attachment }),
+      ]) {
+        const error = await refusal(work);
+        expect([error.code, error.problem.reason, error.message]).toEqual(['LILA-CATALOG', 'unknown-field', TEXT]);
+      }
+      const batch = applyCatalogBatch(document, [
+        { sheet: 'document', row: 2, type: 'document', action: 'update', id: ID, baseRevision: 1, fields: ['name', 'attachment'], changes: { name: 'Renamed', attachment } },
+        { sheet: 'document', row: 3, type: 'document', action: 'create', fields: ['name', 'attachment'], changes: { name: 'New', attachment } },
+      ]);
+      expect([batch.document, batch.applied]).toEqual([document, 0]);
+      expect(batch.refused.map((r) => [r.row, r.column, r.message])).toEqual([[2, 'attachment', TEXT], [3, 'attachment', TEXT]]);
+    }
+    // The table has no such column to type into.
+    const cells = applyCatalogEdits(document, [{ type: 'document', id: ID, baseRevision: 1, key: 'attachment', text: '{}' }]);
+    expect([cells.changed, cells.refusals.length]).toEqual([false, 1]);
+    expect(JSON.stringify(document)).toBe(before);
+  });
+
+  test('a rename keeps the field byte for byte; an invalid one stays as it is', () => {
+    const document = fixture();
+    const field = (d: ProjectDocument, id: string): string => JSON.stringify(getCatalogObject(d, { id })['attachment']);
+    expect(field(updateCatalogObject(document, { id: ID, baseRevision: 1, name: 'Renamed' }).document, ID)).toBe(field(document, ID));
+    expect(field(updateCatalogObject(document, { id: 'document-bad', baseRevision: 1, name: 'Renamed' }).document, 'document-bad')).toBe('42');
+  });
+
+  test('an import of the exported table with an edited attachment.name cell changes no field', () => {
+    const document = fixture();
+    const csv = catalogCsv(document, 'document').text.replaceAll('Check-in form.pdf', 'Other.pdf');
+    expect(csv).toContain('Other.pdf');
+    const plan = planCatalogImport(document, readCatalogSheets('document.csv', strToU8(csv)), { type: 'document' });
+    const result = applyCatalogBatch(document, plan.rows);
+    expect(result.document.catalog!.map((o) => o['attachment'])).toEqual(document.catalog!.map((o) => o['attachment']));
   });
 });

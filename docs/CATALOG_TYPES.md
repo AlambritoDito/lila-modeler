@@ -10,7 +10,9 @@ the sentences listed in the pull request that adds this file. Sibling contracts:
 (`docs/MAPS_FORMAT.md`), attachments are RM-04 (`docs/ATTACHMENTS.md`), KPI measurements are RM-05
 ([KPI_MEASUREMENTS.md](KPI_MEASUREMENTS.md)), and suppliers, customers and `unit.external` are RM-06
 ([SIPOC_AND_IMPACT.md](SIPOC_AND_IMPACT.md)); this document never specifies their part. Nor that of
-RM-07 ([MAP_KINDS.md](MAP_KINDS.md)): `system.dependsOnRefs`.
+RM-07 ([MAP_KINDS.md](MAP_KINDS.md)): `system.dependsOnRefs`; nor that of RM-08
+([PRODUCTS_AND_DATA.md](PRODUCTS_AND_DATA.md)): the types `product` and `data-entity`, which follow the rules of the six
+types here except where it says otherwise.
 
 The words **must**, **must not** and **may** are normative. "Today" and "2.0.0-alpha.2" mean
 `origin/lote/a1-v2` at `59db7d91`; "1.0.x" means 1.0.2 on `origin/main`. A claim marked **(ran)**
@@ -205,7 +207,10 @@ it. There are three states:
   "description": "Runs the reception desk on the day shift.",
   "revision": 1,
   "unitRef": "unit-h3rc6p1d5k8e",
-  "roleRefs": ["role-h5rc9p4t1n6s", "role-h6sh3f8t2s7v"],
+  "roleRefs": [
+    "role-h5rc9p4t1n6s",
+    "role-h6sh3f8t2s7v"
+  ],
   "head": true
 }
 ```
@@ -226,7 +231,9 @@ Several positions of one unit may be `head` (co-heads); it is not reported.
   "id": "person-h4an4r1v3r4s",
   "name": "Ana Rivera",
   "revision": 1,
-  "positionRefs": ["position-h3fr0ntd3skl"]
+  "positionRefs": [
+    "position-h3fr0ntd3skl"
+  ]
 }
 ```
 
@@ -267,13 +274,37 @@ is invalid — refused on write, and read-only when found in a file (§ 2.6), ne
   "id": "risk-scale-h5sc4l35x5a1",
   "name": "5 × 5",
   "revision": 1,
-  "likelihoodLevels": ["Rare", "Unlikely", "Possible", "Likely", "Almost certain"],
-  "impactLevels": ["Insignificant", "Minor", "Moderate", "Major", "Severe"],
+  "likelihoodLevels": [
+    "Rare",
+    "Unlikely",
+    "Possible",
+    "Likely",
+    "Almost certain"
+  ],
+  "impactLevels": [
+    "Insignificant",
+    "Minor",
+    "Moderate",
+    "Major",
+    "Severe"
+  ],
   "bands": [
-    { "name": "Low", "from": 1 },
-    { "name": "Medium", "from": 5 },
-    { "name": "High", "from": 12 },
-    { "name": "Critical", "from": 20 }
+    {
+      "name": "Low",
+      "from": 1
+    },
+    {
+      "name": "Medium",
+      "from": 5
+    },
+    {
+      "name": "High",
+      "from": 12
+    },
+    {
+      "name": "Critical",
+      "from": 20
+    }
   ]
 }
 ```
@@ -302,7 +333,9 @@ hold several scales; each risk names the one its numbers are on.
   "description": "More bookings are confirmed than rooms are free.",
   "revision": 4,
   "ownerRef": "role-h6sh3f8t2s7v",
-  "controlRefs": ["control-h0d41lyr3c0n"],
+  "controlRefs": [
+    "control-h0d41lyr3c0n"
+  ],
   "scaleRef": "risk-scale-h5sc4l35x5a1",
   "inherentLikelihood": 4,
   "inherentImpact": 3,
@@ -338,7 +371,9 @@ consequence and treatment are not fields (§ 16); `attributes` holds what a team
   "method": "manual",
   "frequency": "daily",
   "key": true,
-  "evidenceRefs": ["document-h6n1ght4ud1t"]
+  "evidenceRefs": [
+    "document-h6n1ght4ud1t"
+  ]
 }
 ```
 
@@ -411,6 +446,8 @@ Each relation is stored on **one side only**; the other side is derived from the
 | control evidenced by document | `control` | `evidenceRefs` | `document` |
 | element or process has risk, control, KPI | the BPMN | `lila:riskRef`, `lila:controlRef`, `lila:kpiRef` | `risk`, `control`, `kpi` |
 | system depends on system ([RM-07](MAP_KINDS.md) § 5) | `system` | `dependsOnRefs` | `system` |
+| owner of a product or a data entity; product contains product; entity relates to entity | `product`, `data-entity` | [RM-08](PRODUCTS_AND_DATA.md) §§ 2 and 3 | `role`; `product`; `data-entity` |
+| element or process makes or uses a product or a data entity | the BPMN | `lilaobjects:makes`, `lilaobjects:uses` ([RM-08](PRODUCTS_AND_DATA.md) § 5) | `product`, `data-entity` |
 | role ↔ simulation resource pool | `role` | `poolLinks` | a process id and a resource pool key (§ 7) |
 
 ### 5.2 From BPMN: elements and whole processes
@@ -562,7 +599,12 @@ The explicit link is stored **on the catalog side**, in the role:
   "name": "Receptionist",
   "revision": 3,
   "unitRef": "unit-h3rc6p1d5k8e",
-  "poolLinks": [{ "process": "process-h1chk1n0a2b3", "pool": "receptionist" }]
+  "poolLinks": [
+    {
+      "process": "process-h1chk1n0a2b3",
+      "pool": "receptionist"
+    }
+  ]
 }
 ```
 
@@ -621,6 +663,8 @@ stop at a unit it has already visited.
 
 `system.dependsOnRefs`, which [RM-07](MAP_KINDS.md) § 5 adds, does point at its own type. It is not a
 hierarchy: its cycles are accepted, and only a system that depends on itself is refused on write.
+Two fields of [RM-08](PRODUCTS_AND_DATA.md) also point at their own type: a cycle of `product.componentRefs` is
+**refused** on write, and one of `data-entity.relatesTo` is accepted (§§ 2 and 3.3 there).
 
 ### 8.2 References to objects that do not exist (#761)
 
@@ -708,10 +752,13 @@ One undoable command; every object it changes goes one revision up, once.
 - Deleting a `risk` or a `control` never changes an assessment field of any other object (§ 6.4).
 - Deleting a `person` is never refused for use: nothing references a person.
 - Map nodes that show an object are uses for its delete too ([RM-07](MAP_KINDS.md) § 10.3).
+- `product.componentRefs` and `data-entity.relatesTo`: [RM-08](PRODUCTS_AND_DATA.md) § 6.
 - Deleting a `kpi` that has measurements is refused unless the caller also deletes them
   ([RM-05](KPI_MEASUREMENTS.md) § 10.4). `replaceWith` never moves them.
 - Deleting a `document` that a control lists in `evidenceRefs` is refused like any other use; what
-  happens to its bytes is RM-04's.
+  happens to its bytes is RM-04's. One that is, or may be, evidence of a quality record is refused
+  unless the caller says `dropEvidence`; no other delete is refused by a quality record
+  ([RM-10](QUALITY_RECORDS.md) § 5.3).
 - Uses in objects loaded read-only (§ 2.6) count for the refusal. `replaceWith` and
   `removeReferences` are refused while such an object holds a use (`LILA-CATALOG`, reason
   `read-only`, naming it): the command cannot rewrite a file it must not touch, and it never leaves
@@ -751,7 +798,7 @@ This section is normative so that an export imports back as a no-op; the import 
 conflicts, what happens to the other rows when one is refused) belongs to its issue.
 
 **Sheets.** One sheet per known type, named by the type token, which is fixed and at most 31
-characters for all ten (`role`, `unit`, `system`, `document`, `position`, `person`, `risk-scale`,
+characters for all of them, the two of [RM-08](PRODUCTS_AND_DATA.md) § 11 included (`role`, `unit`, `system`, `document`, `position`, `person`, `risk-scale`,
 `risk`, `control`, `kpi`). Objects of types the build does not know, and excluded files, are not
 exported; the export's report says how many. Row 1 holds the column keys below, exactly; a
 localized header may sit in a cell comment or a second header row, never instead of the key.
@@ -772,6 +819,7 @@ below, then `attributes`. Each reference or id-list column is followed by its co
 | `risk` | `ownerRef`, `ownerRef.name`, `controlRefs`, `controlRefs.name`, `scaleRef`, `scaleRef.name`, `inherentLikelihood`, `inherentImpact`, `residualLikelihood`, `residualImpact`, `assessedOn` |
 | `control` | `ownerRef`, `ownerRef.name`, `kind`, `method`, `frequency`, `key`, `evidenceRefs`, `evidenceRefs.name` |
 | `kpi` | `ownerRef`, `ownerRef.name`, `unit`, `target`, `tolerance`, `direction`, `frequency`, `source`, `metric`, `scenario` |
+| `product`, `data-entity` | [RM-08](PRODUCTS_AND_DATA.md) § 11 |
 
 **Cells.**
 
@@ -789,6 +837,7 @@ below, then `attributes`. Each reference or id-list column is followed by its co
 | Companion of a reference or list | `<field>.name` | The names of the referenced objects, in the same order, joined by `; `; an unresolved reference shows as its text in square brackets. | **Read-only: never parsed.** A changed companion is ignored and the import says so. |
 | Attachment (`attachment.name`, `attachment.size`) | as named | The original file name and the size in bytes, or empty. Owned by RM-04. | **Read-only: never parsed.** An import never creates, changes or removes `attachment`. |
 | Lists that are not ids (`likelihoodLevels`, `impactLevels`, `bands`, `poolLinks`, `attributes`) | the field | The JSON text of the stored value, compact (`["Rare","Unlikely"]`). Labels, resource keys and attribute values may contain any character, so a separator cannot be safe. | Parsed as JSON; text that is not valid for the field refuses the row. Empty: absent. |
+| Lists of entries (`dataFields`, `relatesTo`) | the field | One line per entry, or JSON: [RM-08](PRODUCTS_AND_DATA.md) § 4. | The same section. |
 
 **Rules.**
 
@@ -1003,7 +1052,8 @@ The contract is written with each recommended default, so nothing blocks.
   `requirementRefs` reserved here), and compliance coverage.
 - Risk treatments and action plans, risk categories and taxonomies, causes and consequences,
   detection levels, monetary value at risk, risk appetite.
-- Control testing and effectiveness, audit findings, incident records, nonconformities and CAPA.
+- Control testing and effectiveness, incident records; audits, findings,
+  nonconformities and CAPA are [RM-10](QUALITY_RECORDS.md).
 - KPI measurements, current values and states, and reading a KPI from a simulation result
   ([RM-05](KPI_MEASUREMENTS.md)); free thresholds and KPI dashboards.
 - Permissions, user accounts and login: a `person` is not a user and owns nothing in the app.

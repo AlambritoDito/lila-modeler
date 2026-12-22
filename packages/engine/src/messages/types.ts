@@ -109,6 +109,8 @@ export interface OuterCodeMessages {
   'W-RIESGO-EVALUACION-INCOMPLETA/sin-escala': (object: string) => string;
   /** `role.poolLinks` (RM-03 § 8.2): a missing process, a missing resource, a malformed value. */
   'W-UNIDAD-EXTERNA': (object: string) => string;
+  'W-SISTEMA-DEPENDENCIA': (object: string) => string;
+  'W-SISTEMA-DEPENDENCIA/propio': (object: string) => string;
   'W-ENLACE-POOL/proceso': (object: string, pool: string, process: string) => string;
   'W-ENLACE-POOL/recurso': (object: string, process: string, pool: string) => string;
   'W-ENLACE-POOL/formato': (object: string) => string;
@@ -132,6 +134,10 @@ export interface OuterCodeMessages {
   'W-MAPA-CICLO': (map: string, node: string, target: string) => string;
   'W-MAPA-PADRE': (map: string, node: string, parent: string) => string;
   'W-MAPA-ENLACE': (map: string, link: string) => string;
+  /** RM-07 § 9 (#1154). `value` is the JSON text of the kind, already cut. */
+  'W-MAPA-TIPO': (map: string, value: string) => string;
+  'W-MAPA-OBJETO-TIPO': (map: string, node: string, type: string) => string;
+  'W-MAPA-OBJETO-AUSENTE': (map: string, node: string, type: string, object: string) => string;
 }
 
 export type CodeMessages = CoreCodeMessages & OuterCodeMessages;
@@ -317,6 +323,7 @@ export interface CliMessages {
   docNotInCatalog: (id: string) => string;
   docContents: () => string;
   docPersonOmitted: () => string;
+  docUnknownValue: () => string;
 
   /* --- #987, the risk and control report (`risk-report.ts`) --- */
   riskReportTitle: () => string;
@@ -531,6 +538,9 @@ export interface CliMessages {
   exportPercentilesFailed: (reason: string) => string;
   exportTargetExists: (target: string) => string;
   exportSameTarget: (target: string) => string;
+  /** `code` is the system's, e.g. `ENAMETOOLONG`. */
+  exportWriteFailed: (target: string, code: string) => string;
+  exportAlreadyWritten: (files: string) => string;
   exportNotDirectory: (path: string) => string;
   exportUnknownKind: (kind: string) => string;
   exportPaths: () => string;
@@ -544,6 +554,7 @@ export interface CliMessages {
   exportFileNeeded: (path: string) => string;
   exportRunAndScenario: () => string;
   /* --- the run overlay of `lila export diagram` / `export_diagram` (#669) -- */
+  exportProcessNeedsProject: () => string;
   exportOverlayNeedsLila: (file: string) => string;
   exportOverlayNoRun: (overlay: string, detail: string) => string;
   exportRunNeedsOverlay: () => string;

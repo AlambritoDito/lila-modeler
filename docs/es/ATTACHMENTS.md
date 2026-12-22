@@ -207,11 +207,22 @@ El miembro opcional `limits` del manifiesto (RM-01 § 1.2) sigue en pie, con un 
   "id": "6f1c2d4e-0b7a-4c55-9a51-3e2f8d7b9c10",
   "name": "Hotel",
   "processes": [
-    { "id": "process-4k9w2m7q1z8c", "slug": "front-desk", "name": "Front desk",
-      "model": { "id": "Process_FrontDesk", "name": "model.bpmn", "revision": 2 },
-      "scenarioRevisions": {} }
+    {
+      "id": "process-4k9w2m7q1z8c",
+      "slug": "front-desk",
+      "name": "Front desk",
+      "model": {
+        "id": "Process_FrontDesk",
+        "name": "model.bpmn",
+        "revision": 2
+      },
+      "scenarioRevisions": {}
+    }
   ],
-  "limits": { "attachmentBytes": 52428800, "repositoryBytes": 524288000 },
+  "limits": {
+    "attachmentBytes": 52428800,
+    "repositoryBytes": 524288000
+  },
   "engine": "2.0.0"
 }
 ```
@@ -342,7 +353,8 @@ adjuntos).
 - **Los ciclos son imposibles**: una entrada es una hoja cuyos bytes nunca se interpretan.
 - **Los demás objetos y los mapas** llegan a un archivo a través del documento: `lila:documentRef`,
   `lila:input` y `lila:output` de BPMN (RM-01 § 3.1), la evidencia de un control
-  (`control.evidenceRefs`, RM-03; un riesgo no tiene) y los nodos de mapa (RM-02) llevan un id de
+  (`control.evidenceRefs`, RM-03; un riesgo no tiene), la de un registro de calidad
+  ([RM-10](QUALITY_RECORDS.md) § 6) y los nodos de mapa (RM-02) llevan un id de
   documento bajo las reglas de sus propios contratos. Sus diagnósticos de referencia sin resolver
   (`W-REF-SIN-CATALOGO`, #761) son suyos; un documento resuelto cuyo adjunto falta no es una
   referencia sin resolver.
@@ -689,7 +701,8 @@ del objeto es por defecto el nombre del archivo sin su extensión.
 Sustituir es añadir sobre un documento que ya tiene adjunto: el campo se sustituye entero. Quitar
 (detach) borra el campo; en un documento que no tiene se rechaza (`no-attachment`), y en estado
 `invalid` se permite. En los dos casos la entrada antigua no se toca hasta el guardado, donde
-decide la regla del § 4.3.
+decide la regla del § 4.3. Los dos se rechazan antes cuando el documento es, o puede ser, evidencia de un
+registro de calidad ([RM-10](QUALITY_RECORDS.md) § 5.3).
 
 ### 6.3 Abrir, previsualizar y exportar uno
 
@@ -765,7 +778,7 @@ tipados:
   escribió por última vez — se llame como se llame el comando. Todo lo que ya está ahí y que la
   sesión no cambió ni borró se queda como está; los adjuntos preparados se escriben; se quitan las
   entradas que permite el § 4.3, y también el archivo de un mapa cargado y luego borrado en la
-  sesión (RM-02 § 2.5). No se recalcula ningún hash salvo el de las entradas preparadas (§ 14.2).
+  sesión (RM-02 § 2.5) y los de una versión leída o escrita en ella y luego borrada ([RM-09](VERSIONS.md) § 3.3). No se recalcula ningún hash salvo el de las entradas preparadas (§ 14.2).
 - **Copia.** Cualquier otro destino. La copia lleva **toda entrada conservada, byte a byte**: los
   adjuntos a los que se refiere un documento, los que no tienen referencias (V5), los nombres
   fuera de la gramática (V6), las entradas bajo `maps/` y los demás nombres reservados que el
@@ -791,7 +804,9 @@ tipados:
   `analysis/`, `dashboards/` y `records/`, todo archivo que el lector no cargó: todos, salvo en
   `maps/`, donde un mapa válido se carga y solo se conservan un mapa excluido (un `formatVersion`
   más nuevo, un archivo roto, un nombre fuera de su gramática) y cualquier archivo ajeno, y en
-  `records/kpi-observation/` cuando RM-05 esté construido, por la misma regla;
+  `records/kpi-observation/` cuando RM-05 esté construido, por la misma regla, como las fichas de
+  versión de `records/process-version/` cuando lo esté RM-09 y los registros de calidad cuando lo esté
+  RM-10;
   `processes/<slug>/process.json`; y los archivos de catálogo y de proceso que el lector excluyó por
   rotos o ilegibles. **No** «todo lo que hay bajo `maps/`»: un mapa que se cargó es parte del
   documento, como en un archivo, donde un mapa cargado no está en `LilaPreserved.entries`. Borrado
@@ -859,7 +874,8 @@ tipados:
   nombre deja atrás, vacías, las carpetas que había creado (ejecutado). Una entrada de adjunto nunca
   se ve afectada: su nombre tiene como mucho 75 bytes tras `attachments/`.
 - **«Sin archivos adjuntos»** (§ 9.3) es la regla de copia menos exactamente las entradas bajo
-  `attachments/` — con referencias, V5 y V6 por igual — y nada más.
+  `attachments/` — con referencias, V5 y V6 por igual — y nada más. «Sin registros de
+  calidad» es la regla de copia menos lo que lista [RM-10](QUALITY_RECORDS.md) § 8.2.
 - **Las entradas de adjunto que se escriben nuevas** — las preparadas (§ 14) — llegan a un
   contenedor solo si el documento que se guarda se refiere a ellas. En una carpeta, escribir o
   quitar una **nunca sigue un enlace simbólico**: cuando `attachments/` o la entrada misma lo es, el
@@ -1417,8 +1433,13 @@ export function sha256Hex(bytes: Uint8Array): Promise<string>;               // 
 
 /** What is there: names and sizes only, from the ZIP directory or a directory listing. Same shape as KeptEntry. */
 export interface AttachmentEntry { readonly file: string; readonly size: number }
-/** A `catalog/**/*.json` file of any type folder that was not loaded, as text (§ 4.3). */
-export interface UnloadedCatalogFile { readonly file: string; readonly text: string }
+/**
+ * Un archivo `catalog/**/*.json`, de cualquier carpeta de tipo, que no se cargó, como texto (§ 4.3).
+ * `text: null` cuando el texto no está disponible o no es fiable (ilegible, un enlace simbólico,
+ * demasiado largo para una cadena, bytes dañados). Entonces, o cuando un texto contiene un carácter
+ * NUL (UTF-16 leído como UTF-8), `settleAttachments` y `pruneAttachments` no eliminan nada.
+ */
+export interface UnloadedCatalogFile { readonly file: string; readonly text: string | null }
 
 /** The entry names `text` refers to (§ 4.3): by its `attachment` field if it is JSON, by any 64-hex run if not. */
 export function attachmentReferences(text: string, entries: Iterable<AttachmentEntry>): readonly string[];

@@ -17,7 +17,9 @@ import {
 import { COLORES } from '../colores';
 import { confirmarEdicionEnCurso, hayBorradorPendiente } from '../edicionEnCurso';
 import { en } from '../strings.en';
+import { es } from '../strings.es';
 import { BACK_OFFICE_MAP_ID, CHECK_IN, HOTEL_MAP_ID, hotelWithMapsDocument, type HotelMapsVariant } from '../maps.fixture';
+import { APPLICATIONS_MAP_ID, mapKindsHotel } from '../../../../packages/engine/test/project/fixtures/map-kinds-hotel.js';
 import { MapCanvas, type MapCanvasHandle } from './MapCanvas';
 import { MapNodePanel, TOKENS } from './MapNodePanel';
 
@@ -463,4 +465,16 @@ it('a text typed in a field and not written yet counts as pending; Esc and leavi
   await act(async () => confirmarEdicionEnCurso());
   expect(hayBorradorPendiente()).toBe(false);
   expect(m.mapa().name).toBe('Hotel TYPED');
+});
+
+it('an object box is not titled as a label: its own title, the name of its object as placeholder, the colour, no «Opens» (#1154)', async () => {
+  const m = await montar(undefined, APPLICATIONS_MAP_ID, mapKindsHotel());
+  await m.seleccionar('node-pms000000001');
+  expect(panel().querySelector('h2')!.textContent).toBe('Object box');
+  expect(es.mapas.modelado.objeto).toBe('Caja de objeto');
+  expect([nombre().value, nombre().placeholder]).toEqual(['', 'Property system']);
+  expect(abre).toThrow();
+  const { target } = m.nodo('node-pms000000001');
+  await act(async () => boton(en.propiedades.colores.rojo).click());
+  expect(m.nodo('node-pms000000001')).toMatchObject({ color: 'red', target });
 });
