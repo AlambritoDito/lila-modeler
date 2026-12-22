@@ -36,6 +36,13 @@ import {
   type MotivoClave,
 } from './recursosModelo.js';
 
+/** #792: what the sheet says about the catalog roles linked to its pool; read-only. */
+export interface RolesDePool {
+  /** By pool key, the names of the linked roles. */
+  readonly porPool: ReadonlyMap<string, readonly string[]>;
+  readonly abrirCatalogo: () => void;
+}
+
 export const APARTADOS = ['cap', 'cost', 'uso'] as const;
 export type Apartado = (typeof APARTADOS)[number];
 
@@ -61,6 +68,7 @@ export function FichaRecurso({
   enfocarNombre,
   onVolver,
   onRenombrar,
+  roles,
 }: {
   clave: string;
   ctx: Contexto;
@@ -71,6 +79,7 @@ export function FichaRecurso({
   onVolver: () => void;
   /** The key was renamed (with «Advanced»): the step follows it to the new one. */
   onRenombrar?: (nueva: string) => void;
+  roles?: RolesDePool | undefined;
 }): React.JSX.Element {
   const S = useStrings();
   const [apartado, setApartado] = useState<Apartado>('cap');
@@ -305,6 +314,17 @@ export function FichaRecurso({
               visibles={[]}
               siDefinido={['priority', 'preempt']}
             />
+
+            {roles !== undefined && (roles.porPool.get(clave) === undefined ? (
+              <div className="campo-schema rec-roles">
+                <p className="ayuda">{S.recursos.sinRol}</p>
+                <button type="button" className="boton" onClick={roles.abrirCatalogo}>{S.recursos.abrirCatalogo}</button>
+              </div>
+            ) : (
+              <div className="campo-schema rec-roles">
+                {roles.porPool.get(clave)!.map((nombre, i) => <p key={i} className="ayuda">{S.recursos.rolDelCatalogo(nombre)}</p>)}
+              </div>
+            ))}
 
             <div className="rec-tareas">
               <span className="etiqueta">{S.recursos.tareas}</span>

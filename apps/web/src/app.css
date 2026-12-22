@@ -3322,6 +3322,9 @@ p.catalogo-detalle { padding: calc(20px * var(--espacio, 1)) 24px; }
 .catalogo-vacio, .catalogo-nota { color: var(--fg-muted); margin: 0; }
 .catalogo-aviso { color: var(--status-warning); flex-basis: 100%; }
 .catalogo-atributo { align-items: center; display: flex; gap: 6px; }
+.catalogo-atributo > select { flex: 1 1 0; min-width: 0; }
+.catalogo-pool-escenarios { color: var(--fg-muted); list-style: none; margin: 2px 0 6px; padding: 0; }
+.catalogo-pools > .boton { align-self: flex-start; }
 /* #789: the rows of a list field and «heads its unit». */
 .catalogo-fila { align-items: center; align-self: stretch; display: flex; flex-wrap: wrap; gap: 6px; }
 .catalogo-fila > .catalogo-nota { flex-basis: 100%; }

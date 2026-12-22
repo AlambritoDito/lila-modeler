@@ -17,6 +17,7 @@ import { parseBpmn } from '@lila-modeler/engine/bpmn';
 import { ScenarioSchema, resolveExtends, scenarioErrors, validateScenario, type Scenario } from '@lila-modeler/engine/schema';
 
 import { apply, publicarCarriles, elegirCarril, type FormaCarril, type LienzoCarriles } from './carrilClic.js';
+import type { RolesDePool } from './FichaRecurso.js';
 import { ScenarioPanel } from './ScenarioPanel.js';
 import { setLocale } from './i18n';
 import { en } from './strings.en';
@@ -61,7 +62,7 @@ afterEach(() => {
   setLocale('es');
 });
 
-function Anfitrion({ inicial, ir, avanzado = false, seleccion = null }: { inicial: Json; ir: ProcessIR; avanzado?: boolean; seleccion?: string | null }): React.JSX.Element {
+function Anfitrion({ inicial, ir, avanzado = false, seleccion = null, rolesDePool }: { inicial: Json; ir: ProcessIR; avanzado?: boolean; seleccion?: string | null; rolesDePool?: RolesDePool }): React.JSX.Element {
   const [escenarios, setEscenarios] = useState<Readonly<Record<string, Json>>>({ 'e.scenario.json': inicial });
   actual = escenarios['e.scenario.json'] ?? {};
   return (
@@ -77,16 +78,17 @@ function Anfitrion({ inicial, ir, avanzado = false, seleccion = null }: { inicia
       seleccion={seleccion}
       onSeleccionar={() => {}}
       avanzado={avanzado}
+      rolesDePool={rolesDePool}
     />
   );
 }
 
-function montar(inicial: Json, ir: ProcessIR = irPedido, avanzado = false, seleccion: string | null = null): void {
+function montar(inicial: Json, ir: ProcessIR = irPedido, avanzado = false, seleccion: string | null = null, rolesDePool?: RolesDePool): void {
   contenedor = document.createElement('div');
   document.body.appendChild(contenedor);
   raiz = createRoot(contenedor);
   act(() => {
-    raiz!.render(<Anfitrion inicial={inicial} ir={ir} avanzado={avanzado} seleccion={seleccion} />);
+    raiz!.render(<Anfitrion inicial={inicial} ir={ir} avanzado={avanzado} seleccion={seleccion} {...(rolesDePool === undefined ? {} : { rolesDePool })} />);
   });
   clics = 0;
 }
@@ -265,6 +267,28 @@ describe('the list', () => {
     // The error is visible from another tab too: the badge stays on «Capacity».
     clic(document.getElementById('rec-tab-cost'));
     expect(document.getElementById('rec-tab-cap')?.textContent).toContain('! 1');
+  });
+});
+
+describe('the catalog role of a pool (#792)', () => {
+  it('names the linked roles on the sheet, or offers the catalog; the scenario is not touched', () => {
+    setLocale('en');
+    let abierto = 0;
+    const inicial = { version: 1, name: 'AS-IS', model: 'model.bpmn', resources: { clerk: { capacity: 1 }, other: { capacity: 1 } } };
+    montar(inicial, irPedido, false, null, { porPool: new Map([['clerk', ['Receptionist', 'Auditor']]]), abrirCatalogo: () => { abierto += 1; } });
+    clic(document.querySelector('.pasos button[data-paso="resources"]'));
+    const ficha = (clave: string): void => {
+      clic(document.querySelector(`button.rec-fila[data-clave="${clave}"]`));
+      clic(document.getElementById('rec-tab-uso'));
+    };
+    ficha('clerk');
+    expect([...document.querySelectorAll('.rec-roles p')].map((n) => n.textContent)).toEqual(['Catalog role: Receptionist', 'Catalog role: Auditor']);
+    clic(document.querySelector('.rec-volver'));
+    ficha('other');
+    expect(document.querySelector('.rec-roles p')!.textContent).toBe(en.recursos.sinRol);
+    clic(botonTexto(en.recursos.abrirCatalogo));
+    expect(abierto).toBe(1);
+    expect(actual).toEqual(inicial);
   });
 });
 
