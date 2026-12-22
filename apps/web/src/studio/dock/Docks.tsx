@@ -2,7 +2,7 @@
 // drag, menu, rails and drawers. It draws the layout and knows nothing of what a panel holds: the
 // reducer and `arrange` (./modelo) decide.
 import {
-  Component, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore,
+  Component, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore,
   type CSSProperties, type KeyboardEvent as ReactKey, type PointerEvent as ReactPointer, type ReactNode,
 } from 'react';
 import { createPortal } from 'react-dom';
@@ -286,8 +286,9 @@ export function Docks({ state, onChange, panel: content, keep = [], title, child
       const centre = boxOf(mid.current!);
       const drop = dropAt(x, y, s, p, groups, frame, centre, SIDES.filter((side) => a[side].state !== 'docked'));
       if (drop?.kind !== 'dock') return drop;
-      // Drawn as big as the dock will be.
-      const size = arrange(currentLayout(reduce(s, drop.action)), w)[drop.side].size;
+      // Drawn as big as the panel will be seen: the dock, or its drawer where the window has no room.
+      const region = arrange(currentLayout(reduce(s, drop.action)), w)[drop.side];
+      const size = region.state === 'rail' ? region.drawer : region.size;
       const box = drop.side === 'bottom' ? { ...centre, top: centre.top + centre.height - size, height: size }
         : { top: frame.top, height: frame.height, width: size, left: drop.side === 'left' ? frame.left : frame.left + frame.width - size };
       return { ...drop, box };
@@ -322,6 +323,7 @@ export function Docks({ state, onChange, panel: content, keep = [], title, child
     if (e.button !== 0 || !e.isPrimary) return;
     e.preventDefault();
     const handle = e.currentTarget;
+    const before = document.activeElement as HTMLElement | null;
     handle.focus();
     const from = arrange(currentLayout(now.current.state), now.current.win)[side].size;
     const sign = side === 'left' ? 1 : -1;
@@ -349,7 +351,7 @@ export function Docks({ state, onChange, panel: content, keep = [], title, child
       },
       cancel: () => {
         stop();
-        handle.focus();
+        (before?.isConnected && before !== document.body ? before : handle).focus();
       },
     });
   };
@@ -397,6 +399,13 @@ export function Docks({ state, onChange, panel: content, keep = [], title, child
   const seen = useRef(new Set<PanelId>());
   for (const p of shown) seen.current.add(p);
   const mounted = PANELS.filter((p) => shown.has(p) || (keep.includes(p) && seen.current.has(p) && placeOf(layout, p)));
+
+  // Kept while only the frame changes (a drag, a menu), so that no panel draws again for it.
+  const inFront = mounted.join();
+  const portals = useMemo(
+    () => mounted.map((p) => createPortal(<Boundary name={name(p)} t={t}>{content(p)}</Boundary>, hostOf(p).el, p)),
+    [content, title, t, inFront], // eslint-disable-line react-hooks/exhaustive-deps
+  );
 
   // ------------------------------------------------------------ drawing
 
@@ -550,7 +559,8 @@ export function Docks({ state, onChange, panel: content, keep = [], title, child
         key={side} className="dk-dock" data-side={side} data-state={region.state} aria-label={t.docks[side]}
         hidden={region.state === 'none'}
       >
-        {separator(side)}
+        {/* In the Tab order it stands where its line is: after the left dock, before the other two. */}
+        {side !== 'left' && separator(side)}
         {region.state === 'docked' && groupsOf(side, true)}
         {region.state === 'rail' && side !== 'bottom' && rail(side)}
         {region.state === 'rail' && side === 'bottom' && !drawn && groupsOf(side, false)}
@@ -559,6 +569,7 @@ export function Docks({ state, onChange, panel: content, keep = [], title, child
             {groupsOf(side, true)}
           </div>
         )}
+        {side === 'left' && separator(side)}
       </section>
     );
   };
@@ -583,7 +594,12 @@ export function Docks({ state, onChange, panel: content, keep = [], title, child
       ref={root} className="dk" style={columns} data-dragging={drag || live ? '' : undefined}
       onFocus={(e) => {
         const el = e.target as HTMLElement;
-        last.current = { el, panel: el.dataset.tab ?? el.closest<HTMLElement>('.dk-host')?.dataset.panel ?? el.dataset.f?.replace(/^rail-/, '') };
+        // Which panel to go to should this element disappear: its own, or the one in front of its dock.
+        const side = /^(?:separator|menu)-(left|right|bottom)/.exec(el.dataset.f ?? '')?.[1] as Side | undefined;
+        const front = side && layout.docks[side].groups[0];
+        const panel = front ? front.panels[front.active]
+          : el.dataset.tab ?? el.closest<HTMLElement>('.dk-host')?.dataset.panel ?? el.dataset.f?.replace(/^rail-/, '');
+        last.current = { el, panel };
       }}
     >
       {dockOf('left')}
@@ -593,10 +609,7 @@ export function Docks({ state, onChange, panel: content, keep = [], title, child
       </div>
       {dockOf('right')}
       {/* After the docks, so that a panel mounts with its element already in the page. */}
-      {mounted.map((p) => createPortal(
-        <Boundary name={name(p)} t={t}>{content(p)}</Boundary>,
-        hostOf(p).el, p,
-      ))}
+      {portals}
       {menu && menuPanel && (
         <Menu
           key={`${menu.side}/${menu.group}`} id={`${ids}menu`} label={t.options(name(menuPanel))}

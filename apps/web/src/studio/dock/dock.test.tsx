@@ -17,13 +17,13 @@ let container: HTMLDivElement;
 let state: StoredLayouts;
 const mounts: PanelId[] = [];
 
-function Body({ id, broken }: { id: PanelId; broken?: PanelId }): ReactNode {
+function Body({ id, broken }: { id: PanelId; broken?: PanelId | undefined }): ReactNode {
   useState(() => mounts.push(id));
   if (id === broken) throw new Error('broken');
   return <input aria-label={id} />;
 }
 
-function Host({ first, broken }: { first: StoredLayouts; broken?: PanelId }): ReactNode {
+function Host({ first, broken }: { first: StoredLayouts; broken?: PanelId | undefined }): ReactNode {
   const [now, set] = useState(first);
   state = now;
   return (
@@ -272,6 +272,35 @@ describe('a drag', () => {
       target.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0, buttons: 1, pointerId: 1, isPrimary: true }));
     });
   };
+  it('of a separator shows the size, closes under 60 % and leaves all as it was on Esc', async () => {
+    await mount();
+    await act(async () => el('tab-inspector').focus());
+    const now = (): string | null => el('separator-left').getAttribute('aria-valuenow');
+    await pointer(el('separator-left'), 'pointerdown', 236, 300);
+    await pointer(window, 'pointermove', 300, 300);
+    expect(now()).toBe('300');
+    await pointer(window, 'pointermove', 100, 300);
+    expect(container.querySelector('[data-side=left] .dk-rail')).not.toBeNull();
+    await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true })); });
+    expect([now(), focused(), state]).toEqual(['236', 'tab-inspector', defaults()]);
+    // Released under 60 % of the minimum: the dock closes and keeps its size.
+    await pointer(el('separator-left'), 'pointerdown', 236, 300);
+    await pointer(window, 'pointerup', 100, 300);
+    expect(currentLayout(state).docks.left).toMatchObject({ open: false, size: 236 });
+    expect(focused()).toBe('rail-navigator');
+  });
+
+  it('draws no panel again while it moves', async () => {
+    await mount();
+    const draw = vi.fn((id: PanelId) => <p>{id}</p>);
+    await act(async () => root.render(<Docks state={defaults()} onChange={() => {}} panel={draw} />));
+    const drawn = draw.mock.calls.length;
+    await pointer(el('tab-shapes'), 'pointerdown', 10, 10);
+    for (const x of [40, 80, 120]) await pointer(window, 'pointermove', x, 40);
+    expect(draw.mock.calls.length).toBe(drawn);
+    await pointer(window, 'pointerup', 40, 40);
+  });
+
   it.each(['Escape', 'lostpointercapture', 'resize'])('is cancelled by %s, and the focus goes back', async (how) => {
     await mount();
     await act(async () => el('tab-inspector').focus());
