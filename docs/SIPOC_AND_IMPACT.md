@@ -64,10 +64,11 @@ Four rules hold everywhere, in every view, export and tool answer:
 - `type` is needed because one id may belong to objects of two types (RM-01 § 2.3) and every other
   reference element points at exactly one type.
 - **Reading is total.** `type="role"` expects a role and `type="unit"` a unit. Any other value, and
-  no `type`, is an **unknown type**: the entry is kept as found, never resolves, not even to an
-  object of the type it names, and is shown as unresolved. Its relation is `supplier:` or `customer:`
-  plus the text found (nothing, without a `type`). A released reader cannot be corrected later: this
-  leaves room for a third type; reading it as a `unit` would not.
+  no `type`, is an **unknown type** (`Role` and an empty text too: the text is compared exactly): the
+  entry is kept as found, never resolves, not even to an object of the type it names, and is shown as
+  unresolved. Its relation is `supplier:` or `customer:` plus the text found (nothing, without a
+  `type`). A released reader cannot be corrected later: this leaves room for a third type; reading it
+  as a `unit` would not.
 - The same role or unit may be both supplier and customer.
 
 ### 2.2 Why a second namespace
@@ -103,9 +104,31 @@ new types go in a new sibling namespace, whose prefix starts with `lila`.**
 another tool under `xmlns:sipoc` is read and written with them kept **(ran)**. One with elements of
 another tool under `xmlns:lilasipoc` is read, and every write of it throws
 `no namespace uri given for prefix <ns0>` **(ran)**. No prefix is free of that: `lila` does the same
-today **(ran)**. Lila does not rename prefixes: the engine must refuse the write, and the app the
-save, with the message of § 7 in place of that one, and the file stays as it was. A file that only
-declares the prefix is written, and new elements get `lilasipoc_1` **(ran)**.
+today **(ran)**. An attribute of another tool under one of these prefixes is worse: the write does
+not throw and drops it **(ran)**.
+
+Lila does not rename prefixes. A file **uses** a prefix for another namespace when any element or
+attribute of it, at any depth and wherever the prefix is declared, is in that namespace through that
+prefix. For such a file:
+
+- **The engine looks for that use before it serializes the model again** and does not wait for the
+  exception. It refuses the write, before any other refusal, with the message of § 7, which names the
+  first use in file order. The file stays as it was. An operation over several models, as a catalog
+  delete, then writes none of them.
+- **Reading never refuses.** The lint, the usage index, a simulation, the cards and the exports work.
+  An operation that gives the text of the model back as it got it, as a catalog operation with no use
+  in that model or a save of the repository, is not a write of it and is not refused.
+- **The app says it on opening, not on saving.** It does not open such a model for editing, gives the
+  message of § 7, and in a repository opens the other processes, as it does for a model the canvas
+  cannot draw (#762). It says it again when the person chooses that process, and stays where it was.
+  With no other process to open, what was on screen stays. The viewer, which writes nothing, shows
+  the model. Nobody edits what cannot be saved.
+- **The person can always get the file out unchanged.** A save of the repository keeps that model
+  byte for byte, `lila process export-bpmn` writes it as it is **(ran)**, and in the app the message
+  comes with a button that saves the `.bpmn` of that process, the same text that was read. The button
+  is there also when nothing else opens: the only copy may be the one the browser kept.
+
+A file that only declares the prefix is written, and new elements get `lilasipoc_1` **(ran)**.
 
 A file is read by namespace, whatever its prefix **(ran)**. `<lila:supplier>` is not read.
 
@@ -113,8 +136,10 @@ A file is read by namespace, whatever its prefix **(ran)**. `<lila:supplier>` is
 
 - **On the `bpmn:process`**, inside `bpmn:extensionElements`, as process-level risks are (RM-03
   § 5.2). In a collaboration each process carries its own. That is the only place Lila writes them.
-- A write addressed to a **participant with a process** goes to its process. A write to anything else
-  (a task, a lane, the collaboration, a pool without a process) is refused (§ 7).
+- A write addressed to a **participant with a process** goes to its process; what else that write
+  holds goes where it goes today. A write to anything else (a task, a lane, the collaboration, a pool
+  without a process) is refused (§ 7). When one batch names the same list of a process twice, by its
+  id or by its pools, the later one wins, as for one element today.
 - A file made by hand may hold them elsewhere. On a participant with a process they count as its
   process's, as `placeOf` does today. Anywhere else they are kept, they are uses in the usage index
   (§ 5.1), and the SIPOC table does not list them: it says how many references are outside (§ 4.5).
@@ -122,21 +147,32 @@ A file is read by namespace, whatever its prefix **(ran)**. `<lila:supplier>` is
 ### 2.4 Order, duplicates and canonical write
 
 - **Order has no meaning.** Reading keeps file order; views sort by name (§ 4.4).
-- **Duplicates.** The same element name, `type` as found and `ref` twice in one process counts once.
-  A write never adds a second one. Existing duplicates are kept until someone writes that list.
+- **The list of a process** is its own entries and then those of the participants whose `processRef`
+  it is, each in file order. The table, the panel and the rules below use that list. The annotations
+  of one element are only what that element holds.
+- **Duplicates.** The same element name, `type` as found and `ref` twice in that list counts once. A
+  write never adds a second one: a repeated entry of the list given is written once, at its first
+  place. Existing duplicates are kept until someone writes that list.
 - **An empty or missing `ref`** is a row not filled in: no view lists it. It stays an unresolved
-  reference for the lint, as today for every kind.
+  reference for the lint, as today for every kind. It is not in the list of the process, so a write
+  of that list removes it.
 - **Canonical write.** A write replaces the whole list it names (suppliers, customers, or both) and
   leaves the other alone. The new elements go after every kept extension element, in this order: the
   existing kinds as `applyAnnotations` writes them, then suppliers, then customers, each in the order
   given, and then the `lila:versionTag` and the extended attributes that the same write carries. The
-  attributes go in the order `type`, `ref`.
+  attributes of a new element go in the order `type`, `ref`.
+- **An entry that was already there is written as found.** When the list given holds an entry that
+  the list of the process had, with the same `type` (or none) and `ref`, the element written is the
+  first of those found, with any other attribute it has. So a later attribute (§ 2.5) survives a
+  change to the rest of the list.
 - **What a write removes.** The list a write replaces is the one the table shows: the write also
   removes the elements of that list from every participant whose `processRef` is that process. It is
   the only case where this write changes a second element.
 - **An unknown type is not written, only carried.** A list given may hold an entry of an unknown type
-  that the process already has, with the same `type` and `ref`, and it is written as found, as a
-  foreign responsibility is today. Any other one is refused (§ 7).
+  that the process already has in that list, on itself or on a participant whose `processRef` it is,
+  with the same `type` (or none) and `ref`, and it is written on the process as found, as a foreign
+  responsibility is today. Any other one is refused (§ 7). "Already has" is asked of the model as
+  read, before any edit of the same batch.
 - `extensionElements` left empty is removed. `xmlns:lilasipoc` is written only in a file that has one
   of these elements: a file without them serializes to the same text with and without the new
   descriptor registered **(ran)**.
@@ -230,8 +266,9 @@ call activity is another table, never expanded here.
 
 - "Any element inside it" is what `annotatableElements` reaches from that `bpmn:process`: flow
   elements at any depth, sequence flows, lanes and artifacts.
-- A document is listed **once per column**, with the elements that name it. One that a task produces
-  and a later one consumes is in both columns: the table does not decide which ones cross the border.
+- A document is listed **once per column**, with the elements that name it, each once. A pool counts
+  as its process here too. One that a task produces and a later one consumes is in both columns: the
+  table does not decide which ones cross the border.
 - `lila:documentRef` is neither input nor output and is not listed. Data objects, data stores and
   their associations have no catalog id: they are not listed, and the table says how many
   `dataObjectReference` and `dataStoreReference` the process has, at any depth (§ 4.5).
@@ -309,8 +346,8 @@ an export without persons it reads as § 8 says.
 - **XLSX**, three sheets. `sipoc`: `process`, `supplier`, `input`, `task`, `output`, `customer`; for
   each table as many rows as its longest column, at least one, with `process` (the name of the
   `bpmn:process`, or its id when it has none) on every row. `entries`: one row per entry, with the
-  columns below. `summary`: what the table says about itself, below.
-- **CSV**: the `entries` table.
+  columns below. `summary`: what the table says about itself, below. The sheets go in this order.
+- **CSV**: the `entries` table, written with `toCsv` as the other exports.
 
 | Column of `entries` | Value |
 | --- | --- |
@@ -322,21 +359,24 @@ an export without persons it reads as § 8 says.
 | `name` | The name; empty when unresolved or when the element has none |
 | `external` | `TRUE` for a role or unit that is external (§ 3.2), else empty |
 | `resolved` | `TRUE`, `FALSE`, or `not checked` when ids were not looked up; empty for a task |
-| `elements` | The element ids that name it, joined by `; `; empty for a task |
+| `elements` | For an input or an output, the ids of the elements that name it, joined by `; `; empty for the rest |
 | `parent` | For an activity inside a sub-process, the sub-process's id |
-| `calls` | For a call activity, the slug it calls, or its `calledElement` in square brackets |
+| `calls` | For a call activity, the slug it calls, or its `calledElement` in square brackets; empty when it has none |
 
 Rows go by table, then in the order of § 4.2, then in each column's order. In `sipoc`, an unresolved
 entry, or one not looked up, is its id in square brackets and an activity without a name is its id.
-The text that stands for a person's id (§ 8) goes without brackets, because it is not an id. The
-column keys and tokens are not translated.
+Its cells hold nothing else: "external", the sub-process and the called process are in `entries`. The
+text that stands for a person's id (§ 8) goes without brackets, because it is not an id. The sheet
+names, the column keys and the tokens are not translated, and `TRUE` and `FALSE` are text. A cell
+over 32,767 characters follows the rule of § 6.8.
 
 **What the table says about itself is exported too.** The sheet `summary` has the columns `key` and
 `value` and the rows `process`, `checked`, `outside`, one `dataObjects <bpmn:process id>` per table
 and, when the model cannot be read, `unreadable` with the reason in place of `outside` and
-`dataObjects`. In `entries` and the CSV, an unreadable process is one row with `process`, `column` =
-`unreadable` and the reason in `name`; the sheet `sipoc` then has no rows. In a CSV, `outside` and
-`dataObjects` are given by the front end that writes it.
+`dataObjects`, in this order. `process` is the slug, `checked` is `TRUE` or `FALSE`, the counts are
+numbers, and the tables go in file order. In `entries` and the CSV, an unreadable process is one row
+with `process`, `column` = `unreadable` and the reason in `name`; the sheet `sipoc` then has no rows.
+In a CSV, `outside` and `dataObjects` are given by the front end that writes it.
 
 ## 5. References, objects that do not exist, safe rename and safe delete
 
@@ -372,14 +412,16 @@ RM-01 § 3.4 applies unchanged, now seeing these uses:
 
 - An object in use is refused (`LILA-OBJECT-IN-USE`) with its uses.
 - `replaceWith` an object of the **same type** rewrites `ref`. One that would repeat an entry of the
-  same list is dropped. A unit is never replaced by a role: today's refusal (`replace-type`) stands.
+  same list on the same element is dropped, as today. A unit is never replaced by a role: today's
+  refusal (`replace-type`) stands.
 - `removeReferences` removes the elements.
 - `adoptReference` turns an unresolved supplier or customer into a role or a unit, as its `type`
   says.
 - All of them change `ref` only. An entry of an unknown type is no object's use: replace, remove and
-  adopt do not touch it, and no view offers to adopt it. Adopting by the type found leaves it as it
-  was: a type the catalog does not know is refused with today's `unknown-type`, and an object of one
-  it knows is not what the entry points at. It goes away when someone writes that list without it.
+  adopt do not touch it, and no view offers to adopt it. When someone adopts it by the type found, a
+  type the catalog does not know is refused with today's `unknown-type`; for one it knows the object
+  is created, as today, and the entry stays as it was, because it does not point at that object. It
+  goes away when someone writes that list without it.
 
 ### 5.5 Undo
 
@@ -396,8 +438,9 @@ RM-01 § 3.4 applies unchanged, now seeing these uses:
 
 "If this changes, what does it reach?" The subject is an object of any known type except `person` and
 `position` (no process, map or other object depends on them through the relations of § 6.2), or a
-process, by its id or, in a version 1 or 2 project, its slug. Another type is refused
-(`LILA-CATALOG`, reason `no-reference`), as `objectCard` does.
+process, by its id or, in a version 1 or 2 project, its slug. The CLI and the MCP server take the
+slug in version 3 too, and give the engine the id. Another type, and an id that nothing of the type
+has, is refused (`LILA-CATALOG`, reason `no-reference`), as `objectCard` does.
 
 ### 6.2 What is followed, and in which direction
 
@@ -459,7 +502,8 @@ listed only because the role owns it leads nowhere, and no row names it in `thro
   of its process.
 - `through` lists objects in the order of `objects`, the subject first, and relations in file order,
   each once. `calls` follows file order.
-- A pool counted as its process takes the file position of the process.
+- A process and its pools are one row of `elements`, with the relations of all of them, in the file
+  position of the process.
 - `objects` never holds what a listed element happens to use as well. It is empty for a process.
 - Comparison of names and ids is that of `processCard` for `objects` and that of `mapIndex` for maps.
 
@@ -484,9 +528,11 @@ for calls, then catalog order for units.
   count: reading them does not need the whole model.
 - `unresolvedCalls`: how many call activities of the repository resolve to no process. A caller may be
   hidden behind one. `ambiguous` on a call whose target is one of several with that id.
-- `ambiguousCalls`: when the subject or a listed process shares its BPMN id with another one, how
-  many ambiguous calls name that id and resolve to the other. A call resolves to the first process
-  with the id, so without this the report of the second would say that nobody calls it.
+- `ambiguousCalls`: how many calls marked `ambiguous` could also have resolved to the subject or to a
+  listed process other than their target. Each call counts once, also when its target is in the
+  report. The processes a call could resolve to are the ones `processTree` finds today, the local
+  part of `calledElement` included. It takes one of them, so without this the report of another would
+  say that nobody calls it.
 - With nothing reached the report says "Nothing found in N processes", never only an empty list.
 - The engine does not cut. A front end that shows or returns part of a list gives its total. The MCP
   server pages each list as `get_repository_summary` does today: `total`, one page of rows, and
@@ -518,16 +564,30 @@ One table, in CSV and in the sheet `impact` of the workbook. The rows are `objec
 | `name` | name | element name | name | map name |
 | `process` | empty | slug | slug | slug of the process shown |
 | `node` | empty | empty | empty | node id |
-| `through` | `<type>/<id> <field>` joined by `; ` | `<type>/<id> <relation>` joined by `; ` | `<element> → <slug>` joined by `; ` | empty |
+| `through` | `<type>/<id> <field>`, one per field, joined by `; ` | `<type>/<id> <relation>`, one per relation, joined by `; ` | `<element> → <slug>` joined by `; ` | empty |
 
 After the maps, one row per unreadable process: `kind` = `unreadable`, `type` = `process`, `id`,
 `name` and `process` as in a process row, the reason in `through`, and `reach`, `distance` and `node`
 empty. So a CSV of a partial report says that it is partial.
 
-The workbook adds `summary` (subject, totals per list and reach, `processesRead`, how many are
-unreadable, `unresolvedCalls`, `ambiguousCalls`), `cycles` and `unreadable`. The last two sheets are
-there only when they have rows. A cell over 32,767 characters follows the rule of
-`elementTableWorkbook`: its row is left out and reported.
+The workbook adds three sheets, in this order after `impact`:
+
+- `summary` has the columns `key` and `value` and these rows, in this order: `subjectType`,
+  `subjectId`, `subjectName`, `objects direct`, `objects indirect`, `elements direct`,
+  `elements indirect`, `processes direct`, `processes indirect`, `maps direct`, `maps indirect`,
+  `processesRead`, `partial` (`TRUE` when a process is unreadable, else `FALSE`), `unreadable` (how
+  many), `unresolvedCalls`, `ambiguousCalls`. The totals count rows, so `maps` counts nodes; the
+  counts are numbers.
+- `cycles` has the columns `kind` (`call` or `unit`), `from`, `element` and `to`: slugs and the
+  element id for a call, unit ids and an empty `element` for a unit, in the order of § 6.5.
+- `unreadable` has the columns `process` (the slug), `id`, `name` and `reason`; `id` is empty when
+  the process has none.
+
+Unreadable processes go in project order, here and in `impact`. `cycles` and `unreadable` are there
+only when they have rows. The sheet names, the column keys and the tokens are not translated, and
+`TRUE` and `FALSE` are text. The CSV is written with `toCsv`. A cell over 32,767 characters follows
+the rule of `elementTableWorkbook`: its row is left out and reported, in every sheet and in the CSV.
+The reason of an unreadable process is cut to that length instead, so its row is never missing.
 
 ### 6.9 Examples
 
@@ -565,14 +625,22 @@ and after those of its references.
 
 ## 8. Persons, valid ids and privacy
 
-- **Persons.** A supplier or a customer is a role or a unit, never a person, and no picker offers one.
-  An id written by hand may still be a person's. Every output of this contract (files, CLI text and
-  JSON, MCP) follows the rule of #993 and its one function: unless persons are asked for, an id that
-  does not resolve to the type expected, and that a person has or that starts with `person-`, is
-  replaced by "a person (name left out)". The row stays and counts. On screen it shows as written.
-- **An entry of an unknown type never resolves for that rule either.** Today the rule prints an id
-  when an object of the type given has it, so `type="person"` with the id of a person who exists
-  would be printed **(read)**. It must be asked with no type that could match.
+- **Persons.** A supplier or a customer is a role or a unit, never a person, and no picker offers
+  one. An id written by hand may still be a person's. Every output listed below follows the rule of
+  #993 and its one function: unless persons are asked for, an id that does not resolve to the type
+  expected, and that a person has or that starts with `person-`, is replaced by "a person (name left
+  out)". The row stays and counts. On screen it shows as written.
+- **An entry of an unknown type never resolves for that rule either.** The rule prints an id when an
+  object of the type given has it, so `type="person"` with the id of a person who exists would be
+  printed **(read)**. Asking it without a type is not the answer: that is another branch, which hides
+  only ids of persons who exist, and a `person-…` id that nobody has would be printed **(read)**. For
+  an entry of an unknown type the rule is: hidden when a person has the id or it starts with
+  `person-`, whatever else has it.
+- **Where it applies**: the SIPOC exports and their CLI and MCP outputs, the repository summary, and
+  the object and process cards, which list no unresolved supplier or customer and keep today's rule
+  for the rest. The lint (`lila validate` and its MCP tool) is not among them, nor is any other
+  output that exists today: they quote the id as written, as for every reference. The lint is for the
+  person who corrects the file.
 - **The impact report has no such option**: every id it prints is one that resolved, except inside
   the reason of an unreadable process, which quotes ids and stray text of the file as today's cards
   do. It never reaches a person. The name of a position is not a person's.
@@ -609,9 +677,17 @@ interface SipocTable { bpmnProcess: string; name: string; suppliers: SipocParty[
 type ProcessSipoc = { id?: string; slug: string; name: string; checked: boolean } &
   ({ tables: SipocTable[]; outside: number } | { unreadable: string });
 function processSipoc(document, processId: string, options?: { locale? }): Promise<ProcessSipoc>;
+function processSipocWithoutPersons(sipoc, locale?): ProcessSipoc; // § 8: what the CLI and MCP give unless persons are asked for
 function processSipocWorkbook(sipoc, options: { locale?; includePersons? }): { bytes: Uint8Array; report: TableExportReport };
 function processSipocCsv(sipoc, options: { locale?; includePersons? }): { text: string; report: TableExportReport };
 
+interface ImpactObject { type: string; id: string; name: string; distance: number; through: { type: string; id: string; fields: string[] }[] }
+interface ImpactElement { slug: string; element: string; elementName: string; processLevel: boolean; distance: number;
+  through: { type: string; id: string; relations: string[] }[] }
+interface ImpactProcess { id?: string; slug: string; name: string; distance: number;
+  calls: { element: string; elementName: string; target: string; ambiguous?: true }[] }
+interface ImpactMap { map: string; mapName: string; node: string; nodeName: string; process: string; distance: number }
+type ImpactCycle = { kind: 'call'; from: string; element: string; to: string } | { kind: 'unit'; from: string; to: string };
 interface ImpactReport { subject: { type: string; id: string; name: string };
   objects: ImpactObject[]; elements: ImpactElement[]; processes: ImpactProcess[]; maps: ImpactMap[]; // § 6.4
   cycles: ImpactCycle[]; processesRead: number; unreadable: UnreadableProcess[]; unresolvedCalls: number; ambiguousCalls: number }
@@ -734,6 +810,8 @@ No new IPC channel, storage or dependency. What does not exist:
 | The live canvas after a catalog delete or its undo | `RELATION_OF` in `apps/web/src/catalogLive.ts` lists the elements it knows, each with only a `ref`; without the new ones the canvas would keep a deleted reference | S |
 | `external`, malformed and still editable | Units have no boolean, and the boolean fields that exist make their object read-only when malformed | S |
 | Activities in reading order for any process of a file, with their sub-process | `flowOrder` works on the flattened model of one simulated process | S |
+| A model that reads well and is not opened for editing, with a way to save it as it is (§ 2.2) | The app skips a model by the ids the canvas cannot draw (#762), says so and offers no file | S |
+| The other processes an ambiguous call could resolve to (§ 6.6) | `processTree` finds them and gives only the target and `ambiguous` | S |
 | The walk of § 6.2 | Nothing goes past one step; `processTree` has direct callers and up to 100 paths | M |
 
 **The first and the last pool.** Drawing the first pool around a process keeps these elements and
@@ -773,6 +851,7 @@ changed after it.
 | 7 | `external` in the catalog panel, the organization chart and the RACI view | `CatalogPanel.tsx`, `strings.*` |
 | 8 | The SIPOC view | New view, `strings.*`, `app.css` |
 | 9 | The impact view | New view, `strings.*`, `app.css` |
+| 10 | The app and a file that uses one of the prefixes for another namespace (§ 2.2) | `App.tsx`, `modelerXml.ts`, `strings.*` |
 
-Slices 1 to 5 need no web work. 3 depends on 1 and 2; 4 on 1; 5 on all of them; 6 to 9 edit the string
-catalogs and go one after another.
+Slices 1 to 5 need no web work. 3 depends on 1 and 2; 4 on 1; 5 on all of them; 10 on 1; 6 to 10 edit
+the string catalogs and go one after another.

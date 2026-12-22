@@ -64,10 +64,11 @@ Cuatro reglas valen en todas partes, en cada vista, exportación y respuesta de 
 - `type` hace falta porque un id puede ser de objetos de dos tipos (RM-01 § 2.3) y cada uno de los
   demás elementos de referencia apunta a un solo tipo.
 - **La lectura es total.** `type="role"` espera un rol y `type="unit"` una unidad. Cualquier otro
-  valor, y la falta de `type`, es un **tipo desconocido**: la entrada se conserva como está, nunca se
-  resuelve, ni siquiera a un objeto del tipo que nombra, y se muestra sin resolver. Su relación es
-  `supplier:` o `customer:` más el texto encontrado (nada, si no hay `type`). Un lector publicado no
-  se puede corregir después: esto deja sitio a un tercer tipo; leerlo como `unit` no lo dejaría.
+  valor, y la falta de `type`, es un **tipo desconocido** (también `Role` y un texto vacío: el texto
+  se compara tal cual): la entrada se conserva como está, nunca se resuelve, ni siquiera a un objeto
+  del tipo que nombra, y se muestra sin resolver. Su relación es `supplier:` o `customer:` más el
+  texto encontrado (nada, si no hay `type`). Un lector publicado no se puede corregir después: esto
+  deja sitio a un tercer tipo; leerlo como `unit` no lo dejaría.
 - El mismo rol o unidad puede ser a la vez proveedor y cliente.
 
 ### 2.2 Por qué un segundo namespace
@@ -105,9 +106,32 @@ empieza por `lila`.**
 herramienta bajo `xmlns:sipoc` se lee y se escribe conservándolos **(ejecutado)**. Uno con elementos
 de otra herramienta bajo `xmlns:lilasipoc` se lee, y toda escritura de él falla con
 `no namespace uri given for prefix <ns0>` **(ejecutado)**. Ningún prefijo se libra de eso: a `lila`
-le pasa lo mismo hoy **(ejecutado)**. Lila no renombra prefijos: el motor debe rechazar la escritura,
-y la app el guardado, con el mensaje de § 7 en lugar de ese, y el archivo se queda como estaba. Un
-archivo que solo declara el prefijo sí se escribe, y los elementos nuevos llevan `lilasipoc_1`
+le pasa lo mismo hoy **(ejecutado)**. Con un atributo de otra herramienta bajo uno de estos prefijos
+es peor: la escritura no falla y lo pierde **(ejecutado)**.
+
+Lila no renombra prefijos. Un archivo **usa** un prefijo para otro namespace cuando algún elemento o
+atributo suyo, a cualquier profundidad y se declare donde se declare el prefijo, está en ese
+namespace mediante ese prefijo. Con un archivo así:
+
+- **El motor busca ese uso antes de volver a serializar el modelo** y no espera a la excepción.
+  Rechaza la escritura, antes que por cualquier otro motivo, con el mensaje de § 7, que nombra el
+  primer uso en orden de archivo. El archivo se queda como estaba. Una operación sobre varios
+  modelos, como un borrado del catálogo, no escribe entonces ninguno.
+- **Leer nunca se rechaza.** El lint, el índice de uso, una simulación, las fichas y las
+  exportaciones funcionan. Una operación que devuelve el texto del modelo como lo recibió, como una
+  del catálogo sin usos en ese modelo o un guardado del repositorio, no es una escritura de él y no
+  se rechaza.
+- **La app lo dice al abrir, no al guardar.** No abre ese modelo para editarlo, da el mensaje de § 7
+  y, en un repositorio, abre los demás procesos, como hace con un modelo que el lienzo no puede
+  dibujar (#762). Lo repite cuando la persona elige ese proceso, y se queda donde estaba. Si no hay
+  otro proceso que abrir, sigue lo que había en pantalla. El visor, que no escribe nada, muestra el
+  modelo. Nadie edita lo que no se puede guardar.
+- **La persona siempre puede sacar el archivo sin cambios.** Un guardado del repositorio conserva ese
+  modelo byte a byte, `lila process export-bpmn` lo escribe como está **(ejecutado)**, y en la app el
+  mensaje viene con un botón que guarda el `.bpmn` de ese proceso, el mismo texto que se leyó. El
+  botón está también cuando no se abre nada más: la única copia puede ser la que guardó el navegador.
+
+Un archivo que solo declara el prefijo sí se escribe, y los elementos nuevos llevan `lilasipoc_1`
 **(ejecutado)**.
 
 Un archivo se lee por namespace, sea cual sea su prefijo **(ejecutado)**. `<lila:supplier>` no se lee.
@@ -117,8 +141,10 @@ Un archivo se lee por namespace, sea cual sea su prefijo **(ejecutado)**. `<lila
 - **En el `bpmn:process`**, dentro de `bpmn:extensionElements`, como los riesgos de todo el proceso
   (RM-03 § 5.2). En una colaboración cada proceso lleva los suyos. Es el único sitio donde Lila los
   escribe.
-- Una escritura dirigida a un **participante con proceso** va a su proceso. Una escritura a cualquier
-  otra cosa (una tarea, un carril, la colaboración, un pool sin proceso) se rechaza (§ 7).
+- Una escritura dirigida a un **participante con proceso** va a su proceso; lo demás que lleve esa
+  escritura va donde va hoy. Una escritura a cualquier otra cosa (una tarea, un carril, la
+  colaboración, un pool sin proceso) se rechaza (§ 7). Cuando un lote nombra dos veces la misma lista
+  de un proceso, por su id o por sus pools, gana la última, como hoy con un mismo elemento.
 - Un archivo hecho a mano puede tenerlos en otro sitio. En un participante con proceso cuentan como de
   su proceso, como hace hoy `placeOf`. En cualquier otro se conservan, son usos del índice de uso
   (§ 5.1) y la tabla SIPOC no los lista: dice cuántas referencias quedan fuera (§ 4.5).
@@ -127,22 +153,34 @@ Un archivo se lee por namespace, sea cual sea su prefijo **(ejecutado)**. `<lila
 
 - **El orden no significa nada.** La lectura conserva el orden del archivo; las vistas ordenan por
   nombre (§ 4.4).
-- **Duplicados.** El mismo nombre de elemento, `type` como está escrito y `ref` dos veces en un
-  proceso cuenta una vez. Una escritura nunca añade el segundo. Los duplicados que ya existan se
-  conservan hasta que alguien escriba esa lista.
+- **La lista de un proceso** son sus propias entradas y luego las de los participantes cuyo
+  `processRef` es él, cada grupo en orden de archivo. La tabla, el panel y las reglas de abajo usan
+  esa lista. Las anotaciones de un elemento son solo lo que tiene ese elemento.
+- **Duplicados.** El mismo nombre de elemento, `type` como está escrito y `ref` dos veces en esa
+  lista cuenta una vez. Una escritura nunca añade el segundo: una entrada repetida en la lista dada
+  se escribe una vez, en su primer lugar. Los duplicados que ya existan se conservan hasta que
+  alguien escriba esa lista.
 - **Un `ref` vacío o ausente** es una fila sin rellenar: ninguna vista la lista. Sigue siendo una
-  referencia sin resolver para el lint, como hoy en todas las clases.
+  referencia sin resolver para el lint, como hoy en todas las clases. No está en la lista del
+  proceso, así que una escritura de esa lista lo quita.
 - **Escritura canónica.** Una escritura sustituye la lista entera que nombra (proveedores, clientes o
   las dos) y deja la otra en paz. Los elementos nuevos van detrás de todos los elementos de extensión
-  conservados, en este orden: las clases que ya existen como las escribe `applyAnnotations`, luego los
-  proveedores, luego los clientes, cada lista en el orden dado, y luego el `lila:versionTag` y los
-  atributos extendidos que lleve la misma escritura. Los atributos van en el orden `type`, `ref`.
+  conservados, en este orden: las clases que ya existen como las escribe `applyAnnotations`, luego
+  los proveedores, luego los clientes, cada lista en el orden dado, y luego el `lila:versionTag` y
+  los atributos extendidos que lleve la misma escritura. Los atributos de un elemento nuevo van en el
+  orden `type`, `ref`.
+- **Una entrada que ya estaba se escribe como está.** Cuando la lista dada tiene una entrada que la
+  lista del proceso tenía, con el mismo `type` (o sin él) y `ref`, el elemento que se escribe es el
+  primero de los encontrados, con cualquier otro atributo que tenga. Así un atributo posterior
+  (§ 2.5) sobrevive a un cambio en el resto de la lista.
 - **Qué quita una escritura.** La lista que una escritura sustituye es la que muestra la tabla: la
   escritura quita también los elementos de esa lista de todo participante cuyo `processRef` es ese
   proceso. Es el único caso en que esta escritura cambia un segundo elemento.
 - **Un tipo desconocido no se escribe, solo se arrastra.** Una lista dada puede tener una entrada de
-  un tipo desconocido que el proceso ya tiene, con el mismo `type` y `ref`, y se escribe como está,
-  igual que una responsabilidad ajena hoy. Cualquier otra se rechaza (§ 7).
+  un tipo desconocido que el proceso ya tiene en esa lista, en él mismo o en un participante cuyo
+  `processRef` es él, con el mismo `type` (o sin él) y `ref`, y se escribe en el proceso como está,
+  igual que una responsabilidad ajena hoy. Cualquier otra se rechaza (§ 7). «Ya tiene» se mira en el
+  modelo tal como se leyó, antes de cualquier edición del mismo lote.
 - Un `extensionElements` que queda vacío se quita. `xmlns:lilasipoc` se escribe solo en un archivo
   que tenga uno de estos elementos: un archivo sin ellos se serializa al mismo texto con y sin el
   descriptor nuevo registrado **(ejecutado)**.
@@ -241,9 +279,9 @@ por una actividad de llamada es otra tabla, y aquí nunca se expande.
 
 - «Cualquier elemento dentro de él» es lo que `annotatableElements` alcanza desde ese `bpmn:process`:
   elementos de flujo a cualquier profundidad, flujos de secuencia, carriles y artefactos.
-- Un documento se lista **una vez por columna**, con los elementos que lo nombran. Uno que una tarea
-  produce y otra posterior consume está en las dos columnas: la tabla no decide cuáles cruzan la
-  frontera.
+- Un documento se lista **una vez por columna**, con los elementos que lo nombran, cada uno una vez.
+  Un pool cuenta como su proceso también aquí. Uno que una tarea produce y otra posterior consume
+  está en las dos columnas: la tabla no decide cuáles cruzan la frontera.
 - `lila:documentRef` no es ni entrada ni salida y no se lista. Los objetos de datos, los almacenes de
   datos y sus asociaciones no tienen id de catálogo: no se listan, y la tabla dice cuántos
   `dataObjectReference` y `dataStoreReference` tiene el proceso, a cualquier profundidad (§ 4.5).
@@ -322,8 +360,9 @@ una exportación sin personas se lee como dice § 8.
 - **XLSX**, tres hojas. `sipoc`: `process`, `supplier`, `input`, `task`, `output`, `customer`; por
   cada tabla, tantas filas como su columna más larga, al menos una, con `process` (el nombre del
   `bpmn:process`, o su id cuando no tiene) en todas las filas. `entries`: una fila por entrada, con
-  las columnas de abajo. `summary`: qué dice la tabla de sí misma, más abajo.
-- **CSV**: la tabla `entries`.
+  las columnas de abajo. `summary`: qué dice la tabla de sí misma, más abajo. Las hojas van en este
+  orden.
+- **CSV**: la tabla `entries`, escrita con `toCsv` como las demás exportaciones.
 
 | Columna de `entries` | Valor |
 | --- | --- |
@@ -335,21 +374,24 @@ una exportación sin personas se lee como dice § 8.
 | `name` | El nombre; vacío sin resolver o cuando el elemento no tiene |
 | `external` | `TRUE` para un rol o unidad que es externo (§ 3.2); si no, vacío |
 | `resolved` | `TRUE`, `FALSE`, o `not checked` cuando los ids no se buscaron; vacío en una tarea |
-| `elements` | Los ids de los elementos que la nombran, unidos con `; `; vacío en una tarea |
+| `elements` | En una entrada o una salida, los ids de los elementos que la nombran, unidos con `; `; vacío en el resto |
 | `parent` | En una actividad dentro de un subproceso, el id del subproceso |
-| `calls` | En una actividad de llamada, el slug al que llama, o su `calledElement` entre corchetes |
+| `calls` | En una actividad de llamada, el slug al que llama, o su `calledElement` entre corchetes; vacío cuando no tiene |
 
 Las filas van por tabla, luego en el orden de § 4.2 y luego en el orden de cada columna. En `sipoc`,
 una entrada sin resolver, o que no se buscó, es su id entre corchetes y una actividad sin nombre es
-su id. El texto que sustituye al id de una persona (§ 8) va sin corchetes, porque no es un id. Las
-claves de columna y los tokens no se traducen.
+su id. Sus celdas no llevan nada más: «externo», el subproceso y el proceso llamado están en
+`entries`. El texto que sustituye al id de una persona (§ 8) va sin corchetes, porque no es un id.
+Los nombres de hoja, las claves de columna y los tokens no se traducen, y `TRUE` y `FALSE` son texto.
+Una celda de más de 32.767 caracteres sigue la regla de § 6.8.
 
 **Lo que la tabla dice de sí misma también se exporta.** La hoja `summary` tiene las columnas `key` y
 `value` y las filas `process`, `checked`, `outside`, una `dataObjects <bpmn:process id>` por tabla y,
-cuando el modelo no se puede leer, `unreadable` con el motivo en lugar de `outside` y `dataObjects`.
-En `entries` y en el CSV, un proceso ilegible es una fila con `process`, `column` = `unreadable` y el
-motivo en `name`; la hoja `sipoc` no tiene entonces filas. En un CSV, `outside` y `dataObjects` los
-da el front end que lo escribe.
+cuando el modelo no se puede leer, `unreadable` con el motivo en lugar de `outside` y `dataObjects`,
+en este orden. `process` es el slug, `checked` es `TRUE` o `FALSE`, los recuentos son números, y las
+tablas van en el orden del archivo. En `entries` y en el CSV, un proceso ilegible es una fila con
+`process`, `column` = `unreadable` y el motivo en `name`; la hoja `sipoc` no tiene entonces filas. En
+un CSV, `outside` y `dataObjects` los da el front end que lo escribe.
 
 ## 5. Referencias, objetos que no existen, renombrado seguro y borrado seguro
 
@@ -386,16 +428,17 @@ vistas muestran el nombre nuevo.
 RM-01 § 3.4 vale sin cambios, y ahora ve estos usos:
 
 - Un objeto en uso se rechaza (`LILA-OBJECT-IN-USE`) con sus usos.
-- `replaceWith` un objeto del **mismo tipo** reescribe `ref`. Uno que repetiría una entrada de la misma
-  lista se quita. Una unidad nunca se sustituye por un rol: sigue el rechazo de hoy (`replace-type`).
+- `replaceWith` un objeto del **mismo tipo** reescribe `ref`. Uno que repetiría una entrada de la
+  misma lista en el mismo elemento se quita, como hoy. Una unidad nunca se sustituye por un rol:
+  sigue el rechazo de hoy (`replace-type`).
 - `removeReferences` quita los elementos.
 - `adoptReference` convierte un proveedor o cliente sin resolver en un rol o una unidad, según diga
   su `type`.
 - Todas cambian solo `ref`. Una entrada de un tipo desconocido no es uso de ningún objeto: sustituir,
-  quitar y adoptar no la tocan, y ninguna vista ofrece adoptarla. Adoptar con el tipo encontrado la
-  deja como estaba: un tipo que el catálogo no conoce se rechaza con el `unknown-type` de hoy, y un
-  objeto de uno que sí conoce no es aquello a lo que apunta la entrada. Desaparece cuando alguien
-  escribe esa lista sin ella.
+  quitar y adoptar no la tocan, y ninguna vista ofrece adoptarla. Cuando alguien la adopta con el
+  tipo encontrado, un tipo que el catálogo no conoce se rechaza con el `unknown-type` de hoy; con uno
+  que sí conoce el objeto se crea, como hoy, y la entrada se queda como estaba, porque no apunta a
+  ese objeto. Desaparece cuando alguien escribe esa lista sin ella.
 
 ### 5.5 Deshacer
 
@@ -412,8 +455,9 @@ RM-01 § 3.4 vale sin cambios, y ahora ve estos usos:
 
 «Si esto cambia, ¿a qué llega?» El sujeto es un objeto de cualquier tipo conocido salvo `person` y
 `position` (ningún proceso, mapa ni otro objeto depende de ellos por las relaciones de § 6.2), o un
-proceso, por su id o, en un proyecto de versión 1 o 2, su slug. Otro tipo se rechaza (`LILA-CATALOG`,
-motivo `no-reference`), como hace `objectCard`.
+proceso, por su id o, en un proyecto de versión 1 o 2, su slug. La CLI y el servidor MCP aceptan el
+slug también en la versión 3, y le dan al motor el id. Otro tipo, y un id que nada de ese tipo tiene,
+se rechaza (`LILA-CATALOG`, motivo `no-reference`), como hace `objectCard`.
 
 ### 6.2 Qué se sigue, y en qué dirección
 
@@ -477,7 +521,8 @@ un control listado solo porque el rol es su dueño no lleva a ninguna parte, y n
   sustituye a la fila de su proceso.
 - `through` lista los objetos en el orden de `objects`, el sujeto primero, y las relaciones en orden de
   archivo, cada una una vez. `calls` sigue el orden de archivo.
-- Un pool que cuenta como su proceso toma la posición del proceso en el archivo.
+- Un proceso y sus pools son una sola fila de `elements`, con las relaciones de todos ellos, en la
+  posición del proceso en el archivo.
 - `objects` nunca contiene lo que un elemento listado además use. Está vacío para un proceso.
 - La comparación de nombres e ids es la de `processCard` en `objects` y la de `mapIndex` en los mapas.
 
@@ -504,9 +549,11 @@ unidades.
 - `unresolvedCalls`: cuántas actividades de llamada del repositorio no se resuelven a ningún proceso.
   Detrás de una puede esconderse alguien que llama. `ambiguous` en una llamada cuyo destino es uno de
   varios con ese id.
-- `ambiguousCalls`: cuando el sujeto o un proceso listado comparte su id BPMN con otro, cuántas
-  llamadas ambiguas nombran ese id y se resuelven al otro. Una llamada se resuelve al primer proceso
-  con el id, así que sin esto el informe del segundo diría que nadie lo llama.
+- `ambiguousCalls`: cuántas llamadas marcadas `ambiguous` podrían haberse resuelto también al sujeto
+  o a un proceso listado distinto de su destino. Cada llamada cuenta una vez, también cuando su
+  destino está en el informe. Los procesos a los que una llamada podría resolverse son los que
+  `processTree` encuentra hoy, incluida la parte local de `calledElement`. Se queda con uno, así que
+  sin esto el informe de otro diría que nadie lo llama.
 - Cuando no se llega a nada, el informe dice «No se encontró nada en N procesos», nunca solo una lista
   vacía.
 - El motor no corta. Un front end que muestra o devuelve parte de una lista da su total. El servidor
@@ -540,16 +587,31 @@ Una sola tabla, en CSV y en la hoja `impact` del libro. Las filas son `objects`,
 | `name` | nombre | nombre del elemento | nombre | nombre del mapa |
 | `process` | vacío | slug | slug | slug del proceso que muestra |
 | `node` | vacío | vacío | vacío | id del nodo |
-| `through` | `<type>/<id> <field>` unidos con `; ` | `<type>/<id> <relation>` unidos con `; ` | `<element> → <slug>` unidos con `; ` | vacío |
+| `through` | `<type>/<id> <field>`, uno por campo, unidos con `; ` | `<type>/<id> <relation>`, uno por relación, unidos con `; ` | `<element> → <slug>` unidos con `; ` | vacío |
 
 Detrás de los mapas, una fila por proceso ilegible: `kind` = `unreadable`, `type` = `process`, `id`,
 `name` y `process` como en una fila de proceso, el motivo en `through`, y `reach`, `distance` y
 `node` vacíos. Así, un CSV de un informe parcial dice que lo es.
 
-El libro añade `summary` (sujeto, totales por lista y alcance, `processesRead`, cuántos son
-ilegibles, `unresolvedCalls`, `ambiguousCalls`), `cycles` y `unreadable`. Las dos últimas hojas están
-solo cuando tienen filas. Una celda de más de 32.767 caracteres sigue la regla de
-`elementTableWorkbook`: su fila se deja fuera y se informa.
+El libro añade tres hojas, en este orden detrás de `impact`:
+
+- `summary` tiene las columnas `key` y `value` y estas filas, en este orden: `subjectType`,
+  `subjectId`, `subjectName`, `objects direct`, `objects indirect`, `elements direct`,
+  `elements indirect`, `processes direct`, `processes indirect`, `maps direct`, `maps indirect`,
+  `processesRead`, `partial` (`TRUE` cuando hay algún proceso ilegible, si no `FALSE`), `unreadable`
+  (cuántos), `unresolvedCalls`, `ambiguousCalls`. Los totales cuentan filas, así que `maps` cuenta
+  nodos; los recuentos son números.
+- `cycles` tiene las columnas `kind` (`call` o `unit`), `from`, `element` y `to`: slugs y el id del
+  elemento para una llamada, ids de unidad y `element` vacío para una unidad, en el orden de § 6.5.
+- `unreadable` tiene las columnas `process` (el slug), `id`, `name` y `reason`; `id` está vacío
+  cuando el proceso no tiene.
+
+Los procesos ilegibles van en orden de proyecto, aquí y en `impact`. `cycles` y `unreadable` están
+solo cuando tienen filas. Los nombres de hoja, las claves de columna y los tokens no se traducen, y
+`TRUE` y `FALSE` son texto. El CSV se escribe con `toCsv`. Una celda de más de 32.767 caracteres
+sigue la regla de `elementTableWorkbook`: su fila se deja fuera y se informa, en todas las hojas y en
+el CSV. El motivo de un proceso ilegible, en cambio, se corta a esa longitud, así que su fila nunca
+falta.
 
 ### 6.9 Ejemplos
 
@@ -587,16 +649,23 @@ detrás de los de sus referencias.
 
 ## 8. Personas, ids válidos y privacidad
 
-- **Personas.** Un proveedor o un cliente es un rol o una unidad, nunca una persona, y ningún selector
-  ofrece una. Un id escrito a mano puede ser aun así el de una persona. Toda salida de este contrato
-  (archivos, texto y JSON de la CLI, MCP) sigue la regla de #993 y su única función: salvo que se pidan
-  las personas, un id que no se resuelve al tipo esperado, y que tiene una persona o que empieza por
-  `person-`, se sustituye por «una persona (nombre omitido)». La fila se queda y cuenta. En pantalla se
-  muestra como está escrito.
-- **Una entrada de un tipo desconocido tampoco se resuelve nunca para esa regla.** Hoy la regla
-  imprime un id cuando un objeto del tipo dado lo tiene, así que `type="person"` con el id de una
-  persona que existe se imprimiría **(leído)**. Hay que preguntarle sin un tipo que pueda
-  coincidir.
+- **Personas.** Un proveedor o un cliente es un rol o una unidad, nunca una persona, y ningún
+  selector ofrece una. Un id escrito a mano puede ser aun así el de una persona. Toda salida de las
+  que se listan abajo sigue la regla de #993 y su única función: salvo que se pidan las personas, un
+  id que no se resuelve al tipo esperado, y que tiene una persona o que empieza por `person-`, se
+  sustituye por «una persona (nombre omitido)». La fila se queda y cuenta. En pantalla se muestra
+  como está escrito.
+- **Una entrada de un tipo desconocido tampoco se resuelve nunca para esa regla.** La regla imprime
+  un id cuando un objeto del tipo dado lo tiene, así que `type="person"` con el id de una persona que
+  existe se imprimiría **(leído)**. Preguntarle sin tipo no es la solución: esa es otra rama, que
+  solo oculta los ids de personas que existen, y un id `person-…` que nadie tiene se imprimiría
+  **(leído)**. Para una entrada de un tipo desconocido la regla es: se oculta cuando una persona
+  tiene el id o este empieza por `person-`, lo tenga quien lo tenga además.
+- **Dónde se aplica**: las exportaciones SIPOC y sus salidas de CLI y MCP, el resumen del
+  repositorio, y las fichas de objeto y de proceso, que no listan ningún proveedor ni cliente sin
+  resolver y mantienen la regla de hoy para lo demás. El lint (`lila validate` y su herramienta MCP)
+  no está entre ellas, ni ninguna otra salida que ya exista: citan el id como está escrito, como con
+  toda referencia. El lint es para quien corrige el archivo.
 - **El informe de impacto no tiene esa opción**: todos los ids que imprime son de cosas que se
   resolvieron, salvo dentro del motivo de un proceso ilegible, que cita ids y texto suelto del
   archivo como las fichas de hoy. Nunca llega a una persona. El nombre de un puesto no es el de una
@@ -636,9 +705,17 @@ interface SipocTable { bpmnProcess: string; name: string; suppliers: SipocParty[
 type ProcessSipoc = { id?: string; slug: string; name: string; checked: boolean } &
   ({ tables: SipocTable[]; outside: number } | { unreadable: string });
 function processSipoc(document, processId: string, options?: { locale? }): Promise<ProcessSipoc>;
+function processSipocWithoutPersons(sipoc, locale?): ProcessSipoc; // § 8: what the CLI and MCP give unless persons are asked for
 function processSipocWorkbook(sipoc, options: { locale?; includePersons? }): { bytes: Uint8Array; report: TableExportReport };
 function processSipocCsv(sipoc, options: { locale?; includePersons? }): { text: string; report: TableExportReport };
 
+interface ImpactObject { type: string; id: string; name: string; distance: number; through: { type: string; id: string; fields: string[] }[] }
+interface ImpactElement { slug: string; element: string; elementName: string; processLevel: boolean; distance: number;
+  through: { type: string; id: string; relations: string[] }[] }
+interface ImpactProcess { id?: string; slug: string; name: string; distance: number;
+  calls: { element: string; elementName: string; target: string; ambiguous?: true }[] }
+interface ImpactMap { map: string; mapName: string; node: string; nodeName: string; process: string; distance: number }
+type ImpactCycle = { kind: 'call'; from: string; element: string; to: string } | { kind: 'unit'; from: string; to: string };
 interface ImpactReport { subject: { type: string; id: string; name: string };
   objects: ImpactObject[]; elements: ImpactElement[]; processes: ImpactProcess[]; maps: ImpactMap[]; // § 6.4
   cycles: ImpactCycle[]; processesRead: number; unreadable: UnreadableProcess[]; unresolvedCalls: number; ambiguousCalls: number }
@@ -767,6 +844,8 @@ Ningún canal IPC, almacenamiento ni dependencia nuevos. Lo que no existe:
 | El lienzo vivo tras un borrado del catálogo o su deshacer | `RELATION_OF` en `apps/web/src/catalogLive.ts` lista los elementos que conoce, cada uno con solo un `ref`; sin los nuevos, el lienzo conservaría una referencia borrada | S |
 | `external`, mal formado y aun así editable | Las unidades no tienen ningún booleano, y los campos booleanos que existen vuelven su objeto de solo lectura cuando están mal formados | S |
 | Actividades en orden de lectura para cualquier proceso de un archivo, con su subproceso | `flowOrder` trabaja sobre el modelo aplanado de un solo proceso simulado | S |
+| Un modelo que se lee bien y no se abre para editarlo, con una forma de guardarlo como está (§ 2.2) | La app se salta un modelo por los ids que el lienzo no puede dibujar (#762), lo dice y no ofrece ningún archivo | S |
+| Los demás procesos a los que podría resolverse una llamada ambigua (§ 6.6) | `processTree` los encuentra y da solo el destino y `ambiguous` | S |
 | El recorrido de § 6.2 | Nada pasa de un paso; `processTree` tiene quienes llaman directamente y hasta 100 caminos | M |
 
 **El primer pool y el último.** Dibujar el primer pool alrededor de un proceso conserva estos
@@ -807,6 +886,7 @@ no se puede cambiar después.
 | 7 | `external` en el panel de catálogo, el organigrama y la vista RACI | `CatalogPanel.tsx`, `strings.*` |
 | 8 | La vista SIPOC | Vista nueva, `strings.*`, `app.css` |
 | 9 | La vista de impacto | Vista nueva, `strings.*`, `app.css` |
+| 10 | La app y un archivo que usa uno de los prefijos para otro namespace (§ 2.2) | `App.tsx`, `modelerXml.ts`, `strings.*` |
 
-Los cortes 1 a 5 no necesitan trabajo web. 3 depende de 1 y 2; 4 de 1; 5 de todos ellos; 6 a 9 editan
-los catálogos de textos y van uno detrás de otro.
+Los cortes 1 a 5 no necesitan trabajo web. 3 depende de 1 y 2; 4 de 1; 5 de todos ellos; 10 de 1; 6 a
+10 editan los catálogos de textos y van uno detrás de otro.
