@@ -214,7 +214,7 @@ imported twice two measurements.
 | A write brings | The file has | What happens |
 | --- | --- | --- |
 | A new identity | — | Added. |
-| An identity it has, and every field given equals the stored one | The same | Nothing is written: `unchanged`. Importing the same sheet any number of times changes nothing. |
+| An identity it has, and every field given equals the stored one | The same | Nothing is written: `unchanged`. Importing the same sheet any number of times changes nothing (a conflict: § 8.2). |
 | An identity it has, with another value, unit, source or origin | Something else | **Refused**, reason `exists`, showing both, unless the caller asks to **replace**. |
 
 - **`unit` not given means `kpi.unit`**, always: the value is read in the KPI's unit of today, so
@@ -313,14 +313,18 @@ of the link.
 The conditions are read in the scenario the run used, `inputs.scenario`; an empty `resources` list
 counts as none:
 
+- An **activity** here is a task, a call activity, or an intermediate catch event that the engine
+  simulates as a delay (a timer, or a message after an event-based gateway); never a boundary event. In
+  the parsed model: a node of type `task`, or of type `timer` without `attachedTo`. The kinds are read
+  from the model the run used, `inputs.xml`, never from the current one.
 - It **has a cost** when some `resources[].costPerHour`, `resources[].fixedCost` or
   `elements[].fixedCost` is above 0. A resolved scenario fills the costs of resources with 0, so there
   a cost nobody entered cannot be told from one entered as 0.
 - An element **has a calendar** when it, or a pool in its `resources`, has a `calendar`; when such a
   pool has its capacity by calendar; or when it has `resources` and there is a calendar named
   `default`.
-- It **has a duration** when some task, call activity or intermediate timer has a `processingTime`. It
-  **has a wait** when some of them has `resources` or has a calendar.
+- It **has a duration** when some activity has a `processingTime`. It **has a wait** when some activity
+  has `resources` or has a calendar.
 
 **Why.** The engine writes 0 both for what no case observed (the results format, § 2 "The empty set")
 and for what nobody entered: the same model without costs, without resources or without durations gives
@@ -334,9 +338,9 @@ read as met. The KPI has **no value** instead:
 
 When these conditions hold, a 0 is a real 0.
 
-- The `element.` time metrics and `queueLength` apply to tasks, call activities and intermediate
-  timers. On a gateway or another event they are always 0, which is not a measurement (reason
-  `not-in-run`). An embedded sub-process has no entry in a run (`not-in-run` too).
+- The `element.` time metrics and `queueLength` apply to activities. On any other element they are
+  always 0, which is not a measurement (reason `not-in-run`). An embedded sub-process has no entry in a
+  run (`not-in-run` too).
 - With several replications the value is the top-level one, the mean across replications.
 - Metrics of resource pools, flows and outcomes (`byEndEvent`) are not in the list: no `lila:kpiRef`
   points at a pool, and the others can be added as tokens later. The prefixes `resource.` and
@@ -575,8 +579,12 @@ these keys, exactly:
   another value is refused with `exists`. The rest of the accepted rows are still written.
 - The export writes equal entries once and every entry of a conflict. On import, a row equal to **any**
   stored entry of its identity is `unchanged`; among the remaining rows, two with the same identity are
-  both refused (`duplicate-row`). A replace of a conflict leaves the new value as the only one of its
-  date.
+  both refused (`duplicate-row`).
+- A conflict is settled by a write with *replace* that brings **one** row for its identity: that value
+  stays as the only one, also when it equals one of the stored entries. `source` or `origin` not given is
+  then taken from the entry it equals, if exactly one, and otherwise as for a new identity. The preview
+  and the answer list **every** value that is discarded. Without *replace* nothing is discarded, and a
+  sheet that brings back every entry of the conflict is `unchanged`.
 - "Equal" compares each cell given with the cell the export would write for that entry, as the catalog
   import does, and comes before any other check. So **an unmodified export is a no-op**: also for
   measurements in an old unit or without one, of a KPI that is now simulated, or whose process is gone,
@@ -759,18 +767,20 @@ interface KpiReading {
   readonly reason?: string;                                   // § 6.4
   readonly old: 'age' | 'model-changed' | 'scenario-changed' | null;
 }
-function kpiReadings(document, index: UsageIndex, options: { today: string; process?: string; kpi?: string }): KpiReading[];
+// Asynchronous: it parses `inputs.xml` of the runs it shows (§ 5.1).
+function kpiReadings(document, index: UsageIndex, options: { today: string; process?: string; kpi?: string }): Promise<KpiReading[]>;
 function kpiSeries(document, request: { kpi: string; process?: string; element?: string; today: string }):
   { points: Measurement[]; older: number; otherUnit: number; conflicts: string[]; future: Measurement[] };
 
-// Writes: one operation each, all or nothing.
-function recordMeasurements(document, index: UsageIndex, kpi: string, rows: readonly MeasurementInput[], options?: { replace?: boolean }): MeasurementResult;
+// Writes: one operation each, all or nothing. They take no usage index: `processIds(model.xml)`, which
+// exists and is synchronous, is enough to drop a `bpmn:process` from `element` (§ 2.3).
+function recordMeasurements(document, kpi: string, rows: readonly MeasurementInput[], options?: { replace?: boolean }): MeasurementResult;
 function deleteMeasurements(document, kpi: string, keys: readonly MeasurementKey[] | 'all'): MeasurementResult;
 function relabelMeasurements(document, kpi: string, from: string | null, to: string | null): MeasurementResult;
 
 function measurementTable(document, index: UsageIndex): { columns: string[]; rows: CellValue[][] };          // § 8.1
-function planMeasurementImport(document, index: UsageIndex, sheet: ReadSheet, options): MeasurementPlan;   // § 8.2
-function applyMeasurementImport(document, index: UsageIndex, plan: MeasurementPlan): MeasurementResult;
+function planMeasurementImport(document, sheet: ReadSheet, options): MeasurementPlan;   // § 8.2
+function applyMeasurementImport(document, plan: MeasurementPlan): MeasurementResult;
 ```
 
 `kpiReadings` returns, in the order of § 4.5 and by KPI name then id, the readings of a process and
@@ -857,7 +867,7 @@ No new IPC channel, IndexedDB store or dependency. What does not exist:
 | Measurement files as part of the document | Kept entries. Maps show every place to touch: `lila.ts`, `projectIO.ts`, `document.ts`, `upgrade.ts`, `projectWatcher.ts`, the app's dirty mark and undo | M |
 | A file whose measurements are one per line | Every writer uses two-space JSON | S |
 | The date system and percentage cells of a workbook | `readWorkbook` lists the date cells and does not say whether the workbook counts from 1904, nor which cells are shown as percentages | S |
-| Element types for § 5.1 | In the parsed model only: the usage index would carry the type of an element with a `kpiRef`, and the ids of each model's `bpmn:process` (§ 2.3) | S |
+| Element types for § 5.1 | `kpiReadings` parses `inputs.xml` of each chosen run with `parseBpmn`; nothing does it today for a KPI | S |
 
 ## 18. Owner decisions needed
 

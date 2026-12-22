@@ -217,7 +217,7 @@ veces en dos mediciones.
 | Una escritura trae | El archivo tiene | Qué pasa |
 | --- | --- | --- |
 | Una identidad nueva | — | Se añade. |
-| Una identidad que ya tiene, y todo campo dado es igual al almacenado | Lo mismo | No se escribe nada: `unchanged`. Importar la misma hoja las veces que sea no cambia nada. |
+| Una identidad que ya tiene, y todo campo dado es igual al almacenado | Lo mismo | No se escribe nada: `unchanged`. Importar la misma hoja las veces que sea no cambia nada (un conflicto: § 8.2). |
 | Una identidad que ya tiene, con otro valor, unidad, fuente u origen | Otra cosa | **Se rechaza**, motivo `exists`, mostrando ambos, salvo que quien llama pida **reemplazar**. |
 
 - **`unit` sin dar significa `kpi.unit`**, siempre: el valor se lee en la unidad que el KPI tiene hoy,
@@ -318,14 +318,18 @@ vínculo.
 Las condiciones se leen en el escenario que usó la corrida, `inputs.scenario`; una lista `resources`
 vacía cuenta como ninguna:
 
+- Una **actividad** es aquí una tarea, una actividad de llamada o un evento intermedio de captura que el
+  motor simula como una demora (un temporizador, o un mensaje tras una compuerta basada en eventos);
+  nunca un evento de borde. En el modelo analizado: un nodo de tipo `task`, o de tipo `timer` sin
+  `attachedTo`. Las clases se leen del modelo que usó la corrida, `inputs.xml`, nunca del actual.
 - **Tiene un costo** cuando algún `resources[].costPerHour`, `resources[].fixedCost` o
   `elements[].fixedCost` es mayor que 0. Un escenario resuelto rellena con 0 los costos de los recursos,
   así que ahí un costo que nadie escribió no se distingue de uno escrito como 0.
 - Un elemento **tiene un calendario** cuando él, o un pool de sus `resources`, tiene un `calendar`; cuando
   un pool así tiene su capacidad por calendario; o cuando tiene `resources` y existe un calendario llamado
   `default`.
-- **Tiene una duración** cuando alguna tarea, actividad de llamada o temporizador intermedio tiene un
-  `processingTime`. **Tiene una espera** cuando alguno de ellos tiene `resources` o tiene un calendario.
+- **Tiene una duración** cuando alguna actividad tiene un `processingTime`. **Tiene una espera** cuando
+  alguna actividad tiene `resources` o tiene un calendario.
 
 **Por qué.** El motor escribe 0 tanto para lo que ningún caso observó (el formato de resultados, § 2, «El
 conjunto vacío») como para lo que nadie escribió: el mismo modelo sin costos, sin recursos o sin
@@ -339,9 +343,9 @@ caso, `lower`, meta 50» se leería entonces como cumplido. En su lugar, el KPI 
 
 Cuando se cumplen estas condiciones, un 0 es un 0 real.
 
-- Las métricas de tiempo de `element.` y `queueLength` aplican a tareas, actividades de llamada y
-  temporizadores intermedios. En una compuerta u otro evento son siempre 0, y eso no es una medición
-  (motivo `not-in-run`). Un subproceso embebido no tiene entrada en una corrida (también `not-in-run`).
+- Las métricas de tiempo de `element.` y `queueLength` aplican a las actividades. En cualquier otro
+  elemento son siempre 0, y eso no es una medición (motivo `not-in-run`). Un subproceso embebido no tiene
+  entrada en una corrida (también `not-in-run`).
 - Con varias réplicas, el valor es el del nivel superior, la media entre réplicas.
 - Las métricas de pools de recursos, flujos y resultados finales (`byEndEvent`) no están en la lista:
   ningún `lila:kpiRef` apunta a un pool, y las otras pueden añadirse después. Los prefijos `resource.` y
@@ -582,8 +586,13 @@ fila 1 lleva estas claves, exactamente:
   lo está, una fila con otro valor se rechaza con `exists`. Las demás filas aceptadas se escriben igual.
 - La exportación escribe una vez las entradas iguales y todas las entradas de un conflicto. Al importar,
   una fila igual a **cualquier** entrada almacenada de su identidad es `unchanged`; entre las filas
-  restantes, dos con la misma identidad se rechazan las dos (`duplicate-row`). Reemplazar un conflicto
-  deja el valor nuevo como el único de su fecha.
+  restantes, dos con la misma identidad se rechazan las dos (`duplicate-row`).
+- Un conflicto se resuelve con una escritura con *reemplazar* que trae **una** fila para su identidad: ese
+  valor queda como el único, también cuando es igual a una de las entradas almacenadas. `source` u
+  `origin` sin dar se toman entonces de la entrada a la que es igual, si es exactamente una, y si no como
+  en una identidad nueva. La vista previa y la respuesta enumeran **todos** los valores que se descartan.
+  Sin *reemplazar* no se descarta nada, y una hoja que trae de vuelta todas las entradas del conflicto es
+  `unchanged`.
 - «Igual» compara cada celda dada con la que la exportación escribiría para esa entrada, como hace la
   importación del catálogo, y va antes de cualquier otra comprobación. Así que **una exportación sin
   modificar no cambia nada**: tampoco con mediciones en una unidad anterior o sin ella, de un KPI que
@@ -767,18 +776,20 @@ interface KpiReading {
   readonly reason?: string;                                   // § 6.4
   readonly old: 'age' | 'model-changed' | 'scenario-changed' | null;
 }
-function kpiReadings(document, index: UsageIndex, options: { today: string; process?: string; kpi?: string }): KpiReading[];
+// Asíncrona: analiza el `inputs.xml` de las corridas que muestra (§ 5.1).
+function kpiReadings(document, index: UsageIndex, options: { today: string; process?: string; kpi?: string }): Promise<KpiReading[]>;
 function kpiSeries(document, request: { kpi: string; process?: string; element?: string; today: string }):
   { points: Measurement[]; older: number; otherUnit: number; conflicts: string[]; future: Measurement[] };
 
-// Escrituras: una operación cada una, todo o nada.
-function recordMeasurements(document, index: UsageIndex, kpi: string, rows: readonly MeasurementInput[], options?: { replace?: boolean }): MeasurementResult;
+// Escrituras: una operación cada una, todo o nada. No reciben el índice de usos: `processIds(model.xml)`,
+// que existe y es síncrona, basta para quitar un `bpmn:process` de `element` (§ 2.3).
+function recordMeasurements(document, kpi: string, rows: readonly MeasurementInput[], options?: { replace?: boolean }): MeasurementResult;
 function deleteMeasurements(document, kpi: string, keys: readonly MeasurementKey[] | 'all'): MeasurementResult;
 function relabelMeasurements(document, kpi: string, from: string | null, to: string | null): MeasurementResult;
 
 function measurementTable(document, index: UsageIndex): { columns: string[]; rows: CellValue[][] };          // § 8.1
-function planMeasurementImport(document, index: UsageIndex, sheet: ReadSheet, options): MeasurementPlan;   // § 8.2
-function applyMeasurementImport(document, index: UsageIndex, plan: MeasurementPlan): MeasurementResult;
+function planMeasurementImport(document, sheet: ReadSheet, options): MeasurementPlan;   // § 8.2
+function applyMeasurementImport(document, plan: MeasurementPlan): MeasurementResult;
 ```
 
 `kpiReadings` devuelve, en el orden de § 4.5 y por nombre de KPI y luego id, las lecturas de un proceso y
@@ -868,7 +879,7 @@ Ningún canal IPC, almacén IndexedDB ni dependencia nuevos. Lo que no existe:
 | Los archivos de mediciones como parte del documento | Entradas conservadas. Los mapas muestran cada sitio que hay que tocar: `lila.ts`, `projectIO.ts`, `document.ts`, `upgrade.ts`, `projectWatcher.ts`, la marca de cambios sin guardar y el deshacer de la app | M |
 | Un archivo con una medición por línea | Todo escritor usa JSON con dos espacios | S |
 | El sistema de fechas y las celdas de porcentaje de un libro | `readWorkbook` enumera las celdas de fecha y no dice si el libro cuenta desde 1904, ni qué celdas se muestran como porcentaje | S |
-| Tipos de elemento para § 5.1 | Solo en el modelo analizado: el índice de usos llevaría el tipo de un elemento con `kpiRef`, y los ids de los `bpmn:process` de cada modelo (§ 2.3) | S |
+| Tipos de elemento para § 5.1 | `kpiReadings` analiza el `inputs.xml` de cada corrida elegida con `parseBpmn`; hoy nada lo hace para un KPI | S |
 
 ## 18. Decisiones del dueño pendientes
 
