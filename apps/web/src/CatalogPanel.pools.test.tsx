@@ -208,6 +208,24 @@ describe('catalog panel: simulation resource pools of a role (#792)', () => {
     expect(avisos(d)).toEqual([]);
   }, 30_000);
 
+  it('removing a stored link with a new row open drops the row and leaves the focus on «Add link»', async () => {
+    const d = await montar();
+    await elegir(d, 'Billing clerk');
+    await pulsar(boton(bloque(d), P2.anadir));
+    await pulsar(control(bloque(d), P2.quitar(1)));
+    expect(enlaces(BILLING_CLERK)).toEqual([{ process: CHECK_IN, pool: 'constructor' }]);
+    expect(bloque(d).querySelectorAll('.catalogo-pool')).toHaveLength(1);
+    expect(document.activeElement).toBe(boton(bloque(d), P2.anadir));
+  });
+
+  it('leaves the focus on «Add link» after «Replace»', async () => {
+    const d = await montar(hotelPoolsRepository(hotelPoolsRepository().catalog!.map((o) => (o.id === SHIFT_SUPERVISOR ? { ...o, poolLinks: 'x' } : o))));
+    await elegir(d, 'Shift supervisor');
+    boton(bloque(d), P2.reemplazar).focus();
+    await pulsar(boton(bloque(d), P2.reemplazar));
+    expect(document.activeElement).toBe(boton(bloque(d), P2.anadir));
+  });
+
   it('is in Spanish', async () => {
     setLocale('es');
     const d = await montar();
