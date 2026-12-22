@@ -57,8 +57,11 @@ interface Props {
   /** «Undo last catalog change» (#93): whether there is one, and the command. */
   puedeDeshacer: boolean;
   onDeshacer: () => void;
-  /** Opens the process of `uso` and selects its element; the panel has closed by then. */
-  onIr: (uso: ProcessUse) => void;
+  /**
+   * Opens the process of `uso` and selects its element — nothing when `proceso`: the use is of the
+   * process itself (RM-03 § 5.2). The panel has closed by then.
+   */
+  onIr: (uso: ProcessUse, proceso?: boolean) => void;
   /** Why the last change was refused, if it was. */
   error?: string | null | undefined;
   onCerrar: () => void;
@@ -128,13 +131,18 @@ export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documen
   const nombreObjeto = (clave: string): string => objetos.find((o) => catalogKey(o) === clave)?.name ?? clave;
   const relacion = (r: string): string => (Object.hasOwn(P.relaciones, r) ? P.relaciones[r as keyof typeof P.relaciones] : r);
   const campoDe = (c: string): string => (Object.hasOwn(P.campos, c) ? P.campos[c as keyof typeof P.campos] : c);
+  /** RM-03 § 5.2: a use whose element is a BPMN process of its model is a use by the process. */
+  const delProceso = (uso: ProcessUse): boolean => typeof indice !== 'string' && indice.procesos.get(uso.slug)?.has(uso.element) === true;
   /** How a use reads: the process, element and relation, or the object and field that refer. */
   const textoUso = (uso: CatalogUse): string => (isProcessUse(uso)
-    ? P.usoProceso(nombreProceso(uso.slug), uso.element, relacion(uso.relation))
+    ? P.usoProceso(nombreProceso(uso.slug), delProceso(uso) ? P.elProceso : uso.element, relacion(uso.relation))
     : P.usoObjeto(nombreObjeto(uso.object), campoDe(uso.field)));
   /** A use in a process opens it on the canvas (the panel closes); one in an object shows that object. */
   const irA = (uso: CatalogUse): void => {
-    if (isProcessUse(uso)) { cerrar(); onIr(uso); } else elegir(uso.object);
+    if (!isProcessUse(uso)) { elegir(uso.object); return; }
+    cerrar();
+    if (delProceso(uso)) onIr(uso, true);
+    else onIr(uso);
   };
   /** RM-03 § 4.6: the translated token, or the text the file holds. */
   const etiquetaDe = (campo: 'kind' | 'method' | 'frequency', token: string): string => {

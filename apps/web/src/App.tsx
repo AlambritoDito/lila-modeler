@@ -1611,7 +1611,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
    * #674: a use of the «where used» list: opens its process tab and selects the element, centred,
    * as picking an element in ⌘K does. The panel has closed itself by now.
    */
-  async function irAUso(uso: Pick<ProcessUse, 'slug' | 'element'>): Promise<void> {
+  async function irAUso(uso: Pick<ProcessUse, 'slug' | 'element'>, delProceso = false): Promise<void> {
     const indice = procesos.findIndex((p) => p.slug === uso.slug);
     volverAlProceso(); // #791: the element is on the BPMN canvas, also when its process is the one behind the map.
     if (procesos.length > 1 && indice >= 0 && indice !== activo) {
@@ -1620,7 +1620,9 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
       if (procesoEnLienzo.current !== uso.slug) return;
     }
     if (comparando) flushSync(() => setComparacion(null));
-    modelador?.seleccionar?.(uso.element, { centrar: true });
+    // A use by the process itself (RM-03 § 5.2) is read with nothing selected.
+    if (delProceso) modelador?.seleccionar?.([]);
+    else modelador?.seleccionar?.(uso.element, { centrar: true });
     modelador?.enfocar?.();
   }
 
@@ -3819,7 +3821,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
         }}
         puedeDeshacer={deshacerCatalogo !== null}
         onDeshacer={() => void deshacerCambioCatalogo()}
-        onIr={(uso) => void irAUso(uso)}
+        onIr={(uso, proceso) => void irAUso(uso, proceso)}
         error={errorCatalogo}
         onCerrar={() => setCatalogoAbierto(false)}
       />}

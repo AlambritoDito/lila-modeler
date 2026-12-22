@@ -7932,3 +7932,35 @@ it('controls and risk scales are written from the catalog panel and saved; a sca
   expect(objeto(SCALE_5X5).revision).toBe(1);
   expect(guardado.catalog!.find((o) => o.name === 'Second')!.likelihoodLevels).toEqual(T.catalogo.escalaPorDefecto.likelihoodLevels);
 });
+
+it('risks are created and adopted from the pickers; a process-level use reads «the process» and leaves the live canvas with its control (#798)', async () => {
+  lienzoQueRecuerda();
+  await abrirRepositorio(await riskHotelRepository());
+  await asentarReparse();
+  await act(async () => { await mocks.catalogo!.crear('risk', 'Wrong room'); });
+  await act(async () => { await mocks.catalogo!.adoptar('risk', 'risk-legacy'); });
+  await click(T.app.guardar);
+  const guardado = vi.mocked(session.saveProject).mock.calls.at(-1)![0];
+  expect(guardado.catalog!.filter((o) => o.name === 'Wrong room' || o.id === 'risk-legacy').map((o) => o.type)).toEqual(['risk', 'risk']);
+
+  await abrirCatalogo();
+  const P = T.catalogo.panel;
+  await elegirEnCatalogo('Daily booking reconciliation');
+  const usos = [...panelCatalogo()!.querySelectorAll<HTMLButtonElement>('section.catalogo-detalle .catalogo-uso')];
+  const delProceso = P.usoProceso('Check-in', P.elProceso, P.relaciones.controlRef);
+  expect(usos.map((b) => b.textContent)).toEqual([delProceso, P.usoObjeto('Overbooking', P.campos.controlRefs)]);
+  mocks.seleccionar.mockClear();
+  await act(async () => { usos[0]!.click(); });
+  expect(mocks.seleccionar.mock.calls).toEqual([[[]]]);
+
+  await abrirCatalogo();
+  await elegirEnCatalogo('Daily booking reconciliation');
+  const pulsar = async (texto: string): Promise<void> => {
+    await act(async () => { [...panelCatalogo()!.querySelectorAll('button')].find((b) => b.textContent === texto)!.click(); });
+  };
+  mocks.referencias.mockClear();
+  await pulsar(P.borrar);
+  await pulsar(P.quitarYBorrar);
+  await vi.waitFor(() => expect(mocks.referencias).toHaveBeenCalled());
+  expect(mocks.referencias.mock.calls.at(-1)![0].get('Process_CheckIn')).toEqual([]);
+});

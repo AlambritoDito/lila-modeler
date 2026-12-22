@@ -9,6 +9,7 @@ import { describe, expect, it } from 'vitest';
 import lila from '../../../packages/engine/src/bpmn/lila.moddle.json' with { type: 'json' };
 import { attemptDelete, referenceChanges, rewrittenProcesses } from './catalogDelete';
 import { applyReferenceChanges, referenceOf, setReferences, type ModdleNode } from './catalogLive';
+import { RECONCILIATION, riskHotelRepository } from './RiskHotel.fixture';
 
 const XML = `<?xml version="1.0" encoding="UTF-8"?>
 <bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:lila="https://lila-modeler.org/schema/bpmn/1" id="D" targetNamespace="urn:test">
@@ -104,5 +105,22 @@ describe('catalog references on the live canvas (#675)', () => {
     expect(referencias(lienzo.elemento('Plain'))).toEqual(['input doc-1']);
     expect(await lienzo.xml()).toContain('<lila:input ref="doc-1" />');
     expect(setReferences(lienzo.elemento('Plain'), [{ relation: 'input', id: 'doc-1' }], lienzo.crear)).toBe(false);
+  });
+
+  it('a process-level reference is rewritten on the bpmn:process of the live tree, and put back (#798)', async () => {
+    const hotel = await riskHotelRepository();
+    const control = hotel.catalog!.find((o) => o.id === RECONCILIATION)!;
+    const intento = await attemptDelete(hotel, control, { removeReferences: true });
+    if (intento.state !== 'deleted') throw new Error('refused');
+    const reescrito = (await rewrittenProcesses(hotel, intento.result)).find((p) => p.slug === 'check-in')!;
+    const antes = processesOf(hotel).find((p) => p.slug === 'check-in')!.model.xml;
+    const moddle = BpmnModdle({ lila });
+    const { rootElement, elementsById } = await moddle.fromXML(antes, 'bpmn:Definitions') as unknown as { rootElement: ModdleNode; elementsById: Record<string, ModdleNode> };
+    const crear = (tipo: string, atributos: Record<string, unknown>): ModdleNode => moddle.create(tipo, atributos) as unknown as ModdleNode;
+    const cambiados = applyReferenceChanges(rootElement, reescrito.apply, crear);
+    expect(cambiados.map((e) => e.id)).toEqual(['Process_CheckIn']);
+    expect(referencias(elementsById['Process_CheckIn']!)).toEqual([]);
+    applyReferenceChanges(rootElement, reescrito.revert, crear);
+    expect(referencias(elementsById['Process_CheckIn']!)).toEqual([`controlRef ${RECONCILIATION}`]);
   });
 });

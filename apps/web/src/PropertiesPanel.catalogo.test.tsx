@@ -420,7 +420,7 @@ describe('catalog pickers in the properties panel (#93)', () => {
     expect(roles(b, 'Task_Receive')).toEqual(['role-rec']);
   });
 
-  it('systems and documents get pickers of their type; risks, controls and KPIs stay typed ids', async () => {
+  it('systems, documents and risks get pickers of their type; KPIs stay typed ids', async () => {
     const b = await banco();
     const conSistema: ProjectDocument = { ...V3, catalog: [RECEPCIONISTA, { type: 'system', id: 'sys-pms', name: 'Property system', revision: 1 }] };
     const { contenedor } = montar(b.modelador, conSistema, nunca);
@@ -431,8 +431,11 @@ describe('catalog pickers in the properties panel (#93)', () => {
     expect(sistema.getAttribute('role')).toBe('combobox');
     expect(sistema.value).toBe('Property system');
     const riesgo = campo(contenedor, T.propiedades.referenciaN(riesgos, 1));
-    expect(riesgo.getAttribute('role')).toBeNull();
-    expect(riesgo.value).toBe('risk-x');
+    expect(riesgo.getAttribute('role')).toBe('combobox');
+    expect(riesgo.value).toBe(T.catalogo.noEnCatalogo('risk-x'));
+    const indicadores = T.propiedades.referencias.find(([t]) => t === 'lila:KpiRef')![1];
+    await act(async () => { contenedor.querySelector<HTMLButtonElement>(`button[aria-label="${T.propiedades.anadirA(indicadores)}"]`)!.click(); });
+    expect(campo(contenedor, T.propiedades.referenciaN(indicadores, 1)).getAttribute('role')).toBeNull();
 
     // A role is not offered in the systems field.
     teclear(sistema, 'rec');

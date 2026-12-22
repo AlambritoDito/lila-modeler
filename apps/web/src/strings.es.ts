@@ -741,6 +741,13 @@ export const es: Strings = {
     /** Símbolo del botón de quitar; no es texto que se traduzca. */
     cruz: '×',
 
+    riesgosDelProceso: 'Riesgos del proceso',
+    controlesDelProceso: 'Controles del proceso',
+    enElPool: 'En el pool, no en su proceso',
+    enPoolSinProceso: 'En el pool, que no tiene proceso',
+    referenciaEnPool: (etiqueta: string, i: number): string => `${etiqueta} en el pool ${i}`,
+    moverAlProceso: 'Mover al proceso',
+    moverAlProcesoDe: (etiqueta: string): string => `Mover al proceso (${etiqueta})`,
     /** Los `lila:*Ref` sueltos: tipo moddle, rótulo del grupo y texto de ayuda del campo. */
     referencias: [
       ['lila:SystemRef', 'Sistemas', 'id del sistema'],
@@ -2223,7 +2230,7 @@ export const es: Strings = {
     avisoOk: 'Entendido',
   },
   catalogo: {
-    pista: { role: 'Elige un rol', unit: 'Elige una unidad', system: 'Elige un sistema', document: 'Elige un documento', position: 'Elige un puesto', person: 'Elige una persona', control: 'Elige un control', 'risk-scale': 'Elige una escala' },
+    pista: { role: 'Elige un rol', unit: 'Elige una unidad', system: 'Elige un sistema', document: 'Elige un documento', position: 'Elige un puesto', person: 'Elige una persona', control: 'Elige un control', risk: 'Elige un riesgo', 'risk-scale': 'Elige una escala' },
     noEnCatalogo: (id: string): string => `${id} — no está en el catálogo`,
     opciones: (campo: string): string => `${campo}: catálogo`,
     sinResultados: 'Sin coincidencias',
@@ -2360,6 +2367,8 @@ export const es: Strings = {
       atributoAnadir: 'Añadir atributo',
       dondeSeUsa: 'Dónde se usa',
       sinUsos: 'No se usa en ningún sitio',
+      /** RM-03 § 5.2: the element of a use by the process itself. */
+      elProceso: 'el proceso',
       usoProceso: (proceso: string, elemento: string, relacion: string): string => `${proceso} · ${elemento} · ${relacion}`,
       usoObjeto: (objeto: string, campo: string): string => `${objeto} · ${campo}`,
       irAUso: (texto: string): string => `Ir a ${texto}`,

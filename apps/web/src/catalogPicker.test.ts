@@ -24,7 +24,9 @@ describe('pickerKindOf', () => {
     expect(pickerKindOf('lila:DocumentRef')).toBe('document');
     expect(pickerKindOf('lila:Input')).toBe('document');
     expect(pickerKindOf('lila:Output')).toBe('document');
-    for (const tipo of ['lila:RiskRef', 'lila:ControlRef', 'lila:KpiRef', 'bpmn:Task', 'toString', '__proto__']) expect(pickerKindOf(tipo)).toBeNull();
+    expect(pickerKindOf('lila:RiskRef')).toBe('risk');
+    expect(pickerKindOf('lila:ControlRef')).toBe('control');
+    for (const tipo of ['lila:KpiRef', 'bpmn:Task', 'toString', '__proto__']) expect(pickerKindOf(tipo)).toBeNull();
   });
 });
 
