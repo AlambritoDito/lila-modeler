@@ -47,9 +47,10 @@ import type { ProcessIR } from './core/ir.js';
 import type { RunResult } from './core/result.js';
 import { messages, type Locale } from './messages/index.js';
 import { isSilentWhenAbsent, type CatalogObject } from './project/catalog.js';
+import { byName, riskAssessment, type RiskBasis } from './project/risk-views.js';
 // Type only: `raci-view.ts` imports this module.
 import type { RoleAssignments } from './project/raci-view.js';
-import { expectedTypeOf } from './project/usage.js';
+import { expectedTypeOf, referencesOf } from './project/usage.js';
 import type { ResolvedScenario } from './scenario.js';
 import { version as ENGINE_VERSION } from './version.js';
 import { parametersSheet, resourceNamesOf, scenarioSheets } from './xlsx-report.js';
@@ -143,20 +144,159 @@ export interface ProcessDocumentInput {
   readonly catalog?: readonly CatalogObject[] | undefined;
 }
 
+/** The objects of one type: by id, and how many share each name. */
+interface TypeIndex {
+  readonly objects: Map<string, CatalogObject>;
+  readonly names: Map<string, number>;
+}
+
+/** Built once per document, so that a reference never scans the catalog. */
+function indexCatalog(catalog: readonly CatalogObject[]): ReadonlyMap<string, TypeIndex> {
+  const types = new Map<string, TypeIndex>();
+  for (const object of catalog) {
+    let index = types.get(object.type);
+    if (index === undefined) types.set(object.type, (index = { objects: new Map(), names: new Map() }));
+    if (!index.objects.has(object.id)) index.objects.set(object.id, object);
+    index.names.set(object.name, (index.names.get(object.name) ?? 0) + 1);
+  }
+  return types;
+}
+
 /**
- * How a reference of `kind` to `id` reads against `catalog` (#733, RM-01 § 3.1): the name of the
+ * How a reference of `kind` to `id` reads against the catalog (#733, RM-01 § 3.1): the name of the
  * object of the type the reference expects; `Name (id)` when two objects of that type share the
  * name; the id marked as not in the catalog when no object of that type has it. A `riskRef`,
  * `controlRef` or `kpiRef` stays the bare id while the catalog holds no object of its type: those
  * ids were typed before this build knew the type, so their absence says nothing (`isSilentWhenAbsent`).
  */
-function catalogName(catalog: readonly CatalogObject[], kind: CatalogReference['kind'], id: string, locale: Locale): string {
+function catalogName(catalog: ReadonlyMap<string, TypeIndex>, kind: CatalogReference['kind'], id: string, locale: Locale): string {
   const type = expectedTypeOf(kind);
-  const ofType = catalog.filter((o) => o.type === type);
-  if (ofType.length === 0 && isSilentWhenAbsent(type)) return id;
-  const found = ofType.find((o) => o.id === id);
+  const ofType = catalog.get(type);
+  if (ofType === undefined && isSilentWhenAbsent(type)) return id;
+  const found = ofType?.objects.get(id);
   if (found === undefined) return messages(locale).cli.docNotInCatalog(id);
-  return ofType.some((o) => o !== found && o.name === found.name) ? `${found.name} (${id})` : found.name;
+  return ofType!.names.get(found.name)! > 1 ? `${found.name} (${id})` : found.name;
+}
+
+/** The process or one element, with its `lila:*Ref` ids. */
+interface RiskScope {
+  /** The element's id; absent for the process. */
+  readonly id?: string;
+  readonly heading: string;
+  readonly refs: Refs;
+}
+
+/** Characters one Controls cell may hold, and all the cells of the section: a risk with many controls, referenced by many elements, must not multiply without a bound. */
+const RISK_CELL_CHARS = 4_000;
+const RISK_SECTION_CHARS = 2_000_000;
+
+/**
+ * The "Risks and controls" section (#779, RM-03 § 5.2, § 6.3–6.4): per scope, a table of its risks
+ * and one of its controls. The assessment states are `riskAssessment`'s, so the document and the
+ * heatmap cannot disagree. Empty while the catalog holds no risk and no control.
+ */
+function riskSection(
+  catalog: readonly CatalogObject[],
+  index: ReadonlyMap<string, TypeIndex>,
+  scopes: readonly RiskScope[],
+  locale: Locale,
+): DocBlock[] {
+  const risks = index.get('risk')?.objects;
+  const controls = index.get('control')?.objects;
+  if (risks === undefined && controls === undefined) return [];
+  const C = messages(locale).cli;
+  const named = (kind: CatalogReference['kind'], id: string): string => catalogName(index, kind, id, locale);
+  // In the section an id with no object always says so: its empty cells would read as "not judged".
+  const listed = (kind: 'riskRef' | 'controlRef', id: string): string =>
+    (kind === 'riskRef' ? risks : controls)?.has(id) === true ? named(kind, id) : C.docNotInCatalog(id);
+  const owner = (object: CatalogObject): string =>
+    typeof object.ownerRef === 'string' && object.ownerRef !== '' ? named('responsibility', object.ownerRef) : '';
+  const sorted = (ids: readonly string[], objects: ReadonlyMap<string, CatalogObject> | undefined): string[] =>
+    [...new Set(ids)]
+      .filter((id) => id !== '')
+      .map((id) => ({ type: '', id, name: objects?.get(id)?.name ?? id, revision: 0 }))
+      .sort(byName)
+      .map((o) => o.id);
+
+  const assessment = (risk: CatalogObject, basis: RiskBasis): string => {
+    const at = riskAssessment(catalog, risk.id, basis);
+    if (at.state === 'not-assessed') return C.docRiskNotAssessed();
+    if (at.state === 'placed') {
+      const scale = index.get('risk-scale')!.objects.get(risk.scaleRef as string)!;
+      const label = (levels: unknown, level: number): string => String((levels as readonly string[])[level - 1]);
+      const band = at.band === null || at.band === undefined ? '' : ` (${at.band})`;
+      return `${at.likelihood} ${label(scale.likelihoodLevels, at.likelihood!)} × ${at.impact} ${label(scale.impactLevels, at.impact!)} = ${at.score}${band}`;
+    }
+    const state = at.state === 'not-placeable' ? C.docRiskNotPlaceable() : C.docRiskScaleNotInCatalog();
+    return at.likelihood === undefined || at.impact === undefined ? state : `${state} (${at.likelihood}, ${at.impact})`;
+  };
+
+  const controlNames = (risk: CatalogObject): string => {
+    const ids = sorted(referencesOf(risk).filter((r) => r.field === 'controlRefs').map((r) => r.id), controls);
+    let text = '';
+    for (const [at, id] of ids.entries()) {
+      const next = at === 0 ? listed('controlRef', id) : `${text}, ${listed('controlRef', id)}`;
+      if (at > 0 && next.length > RISK_CELL_CHARS) return `${text}, ${C.docRiskMore(ids.length - at)}`;
+      text = next;
+    }
+    return text;
+  };
+
+  const riskRows = new Map<string, readonly string[]>();
+  const riskRow = (id: string): readonly string[] => {
+    let row = riskRows.get(id);
+    if (row === undefined) {
+      const risk = risks?.get(id);
+      row = risk === undefined
+        ? [listed('riskRef', id), '', '', '', '']
+        : [listed('riskRef', id), owner(risk), assessment(risk, 'inherent'), assessment(risk, 'residual'), controlNames(risk)];
+      riskRows.set(id, row);
+    }
+    return row;
+  };
+  const controlRow = (id: string): readonly string[] => {
+    const control = controls?.get(id);
+    if (control === undefined) return [listed('controlRef', id), '', '', '', ''];
+    const { kind, frequency } = control;
+    return [
+      listed('controlRef', id),
+      owner(control),
+      typeof kind === 'string' ? C.docRiskControlKind(kind) : '',
+      typeof frequency === 'string' ? C.docRiskFrequency(frequency) : '',
+      control.key === true ? C.docRiskKey() : '',
+    ];
+  };
+
+  const blocks: DocBlock[] = [];
+  let left = RISK_SECTION_CHARS;
+  let omitted = 0;
+  const headings = new Map<string, number>();
+  for (const { heading } of scopes) headings.set(heading, (headings.get(heading) ?? 0) + 1);
+  for (const { id, heading, refs } of scopes) {
+    const tables: DocBlock[] = [];
+    const table = (headers: readonly string[], ids: readonly string[], rowOf: (id: string) => readonly string[]): void => {
+      const rows: (readonly string[])[] = [];
+      for (const id of ids) {
+        // Once one row does not fit, no later one is written: the count below says how many.
+        const row = omitted > 0 ? undefined : rowOf(id);
+        const cost = row === undefined ? Infinity : row.reduce((sum, cell) => sum + cell.length + 20, 0);
+        if (row === undefined || cost > left) omitted += 1;
+        else {
+          left -= cost;
+          rows.push(row);
+        }
+      }
+      if (rows.length > 0) tables.push({ kind: 'table', headers, rows });
+    };
+    table([C.docRisk(), C.docRiskOwner(), C.docRiskInherent(), C.docRiskResidual(), C.docRiskControls()], sorted(refs.riskRef ?? [], risks), riskRow);
+    table([C.docRiskControl(), C.docRiskOwner(), C.docRiskKind(), C.docRiskFrequencyHeader(), C.docRiskKey()], sorted(refs.controlRef ?? [], controls), controlRow);
+    if (tables.length === 0) continue;
+    // Elements that share a name, or are named like the process's heading, get their id.
+    blocks.push({ kind: 'heading', level: 2, text: id !== undefined && headings.get(heading)! > 1 ? `${heading} (${id})` : heading });
+    for (const block of tables) blocks.push(block);
+  }
+  if (omitted > 0) blocks.push({ kind: 'paragraph', text: C.docRiskTruncated(omitted) });
+  return blocks.length === 0 ? [] : [{ kind: 'heading', level: 1, text: C.docRisks() }, ...blocks];
 }
 
 /**
@@ -309,8 +449,9 @@ export function build(input: ProcessDocumentInput, visit?: SectionVisitor): Proc
   const original = (id: string): string => ir.source.originalIds[id] ?? id;
   const notesOf = (id: string): Annotations => annotations[original(id)] ?? {};
   const png = pngSize(input.png) === null ? undefined : input.png;
+  const catalog = input.catalog === undefined ? undefined : indexCatalog(input.catalog);
   const named = (kind: CatalogReference['kind'], id: string): string =>
-    input.catalog === undefined ? id : catalogName(input.catalog, kind, id, locale);
+    catalog === undefined ? id : catalogName(catalog, kind, id, locale);
 
   const blocks: DocBlock[] = [{ kind: 'title', text: input.title }];
   const process = notesOf(ir.id);
@@ -387,8 +528,20 @@ export function build(input: ProcessDocumentInput, visit?: SectionVisitor): Proc
   const line = (label: string, text: string | undefined): void => {
     if (text !== undefined && text !== '') blocks.push({ kind: 'paragraph', label, text });
   };
+  // #779: what the "Risks and controls" section reads, the process first, then the sections in order.
+  // A pooled process's own references are on its pool (the panel, `annotate_elements`), on the
+  // `bpmn:process`, or both: all of them are process-level.
+  const pool = input.pool === undefined ? undefined : annotations[input.pool]?.refs;
+  const processRefs: Refs = {
+    riskRef: [...(process.refs?.riskRef ?? []), ...(pool?.riskRef ?? [])],
+    controlRef: [...(process.refs?.controlRef ?? []), ...(pool?.controlRef ?? [])],
+  };
+  const riskScopes: RiskScope[] = [{ heading: C.docRiskProcess(), refs: processRefs }];
+  const scoped = new Set([original(ir.id), input.pool]);
   const section = (id: string, heading: string, type: string, lane: string | undefined, sub: string | undefined): void => {
     const notes = notesOf(id);
+    scoped.add(original(id));
+    if (notes.refs !== undefined) riskScopes.push({ id: original(id), heading: heading || original(id), refs: notes.refs });
     blocks.push({ kind: 'heading', level: 2, text: heading || original(id) });
     line(C.docType(), type);
     line(C.docId(), original(id));
@@ -456,6 +609,18 @@ export function build(input: ProcessDocumentInput, visit?: SectionVisitor): Proc
   };
   if (!withLanes) emit(null, order);
   else for (const [lane, ids] of lanes) if (lane === null || parents[lane] === undefined || !lanes.has(parents[lane])) emit(lane, ids);
+  // A visitor (`raciMatrix`, `elementTable`) reads the sections, not the blocks.
+  if (catalog !== undefined && visit === undefined) {
+    // Then every other element of the file with references (a lane, a flow, a data store, an empty
+    // sub-process, another pool…), which has no section: by its name where the input has it.
+    for (const [id, { refs }] of Object.entries(annotations)) {
+      if (refs === undefined || scoped.has(id)) continue;
+      const lane = input.lanes !== undefined && Object.hasOwn(input.lanes, id) ? input.lanes[id] : undefined;
+      const sub = Object.hasOwn(subs, id) ? subs[id]!.name : undefined;
+      riskScopes.push({ id, heading: lane || sub || id, refs });
+    }
+    for (const block of riskSection(input.catalog!, catalog, riskScopes, locale)) blocks.push(block);
+  }
 
   const { scenario, result } = input;
   const charts: DocumentChartImage[] = [];

@@ -550,6 +550,35 @@ export const en: Catalog = {
     docRoleTotals: () => 'Totals',
     docRoleNoResponsibilities: () => 'This role has no responsibilities in any process.',
 
+    docRisks: () => 'Risks and controls',
+    docRiskProcess: () => 'The process',
+    docRisk: () => 'Risk',
+    docRiskControl: () => 'Control',
+    docRiskOwner: () => 'Owner',
+    docRiskInherent: () => 'Inherent',
+    docRiskResidual: () => 'Residual',
+    docRiskControls: () => 'Controls',
+    docRiskKind: () => 'Kind',
+    docRiskFrequencyHeader: () => 'Frequency',
+    docRiskKey: () => 'Key',
+    docRiskNotAssessed: () => 'not assessed',
+    docRiskNotPlaceable: () => 'not placeable',
+    docRiskScaleNotInCatalog: () => 'scale not in catalog',
+    docRiskControlKind: (token) => {
+      const names = new Map([['preventive', 'Preventive'], ['detective', 'Detective'], ['corrective', 'Corrective']]);
+      return names.get(token) ?? token;
+    },
+    docRiskFrequency: (token) => {
+      const names = new Map([
+        ['continuous', 'Continuous'], ['per-event', 'Per event'], ['daily', 'Daily'], ['weekly', 'Weekly'],
+        ['monthly', 'Monthly'], ['quarterly', 'Quarterly'], ['yearly', 'Yearly'], ['ad-hoc', 'Ad hoc'],
+      ]);
+      return names.get(token) ?? token;
+    },
+    docRiskMore: (count) => `and ${count} more`,
+    docRiskTruncated: (count) =>
+      `Truncated: ${count} more risk and control ${count === 1 ? 'row is' : 'rows are'} not listed.`,
+
     chartUtilization: () => 'Utilization by resource (%)',
     chartInstances: () => 'Instances started by task',
     chartPercentiles: (unit) => `Cycle and wait time percentiles (${unit})`,

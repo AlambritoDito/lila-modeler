@@ -298,6 +298,28 @@ export interface CliMessages {
   docRoleTotals: () => string;
   docRoleNoResponsibilities: () => string;
 
+  /* --- #779, the "Risks and controls" section of the process document --- */
+  docRisks: () => string;
+  docRiskProcess: () => string;
+  docRisk: () => string;
+  docRiskControl: () => string;
+  docRiskOwner: () => string;
+  docRiskInherent: () => string;
+  docRiskResidual: () => string;
+  docRiskControls: () => string;
+  docRiskKind: () => string;
+  docRiskFrequencyHeader: () => string;
+  /** The column of the key controls, and its cell for one. */
+  docRiskKey: () => string;
+  docRiskNotAssessed: () => string;
+  docRiskNotPlaceable: () => string;
+  docRiskScaleNotInCatalog: () => string;
+  /** A `kind` or `frequency` token of RM-03 § 4.6; an unknown one reads as written. */
+  docRiskControlKind: (token: string) => string;
+  docRiskFrequency: (token: string) => string;
+  docRiskMore: (count: number) => string;
+  docRiskTruncated: (count: number) => string;
+
   /* --- `chartsSvg()` (charts.ts, #636): the app's Results charts --- */
   chartUtilization: () => string;
   chartInstances: () => string;
