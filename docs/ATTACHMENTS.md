@@ -374,7 +374,9 @@ references*. The attachment adds this:
   Everything else is kept: an entry that nothing referred to on open (V5), a name outside the
   grammar (V6), an entry another document still shares. **In any doubt the entry is kept** — a
   document file that cannot be read during step 3, for instance: an unreferenced entry is reported
-  and harmless, a lost file is not.
+  and harmless, a lost file is not. A macOS AppleDouble file (`._<name>.json`, told by its first
+  bytes) is binary and full of NUL characters, which would stop every removal for as long as it is
+  there: its NULs are ignored and a hash written in it still counts.
 - **Two documents sharing one entry:** deleting one keeps the entry; deleting both removes it at
   the next save. Reference counts are derived at save time and never stored.
 - **Undo before the next save** restores the field; the bytes never left the session (§ 5).

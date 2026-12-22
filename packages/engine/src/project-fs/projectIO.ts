@@ -1162,8 +1162,11 @@ interface PendingWrite {
    * con rollback que las escrituras, así que un fallo a mitad de camino los devuelve a su sitio.
    */
   readonly content: string | Uint8Array | null | { readonly copyFrom: CheckedEntry };
-  /** Refuses (`E-SYMLINK`) a symlink on the way to `dest`: asked again right before touching it. */
-  readonly guard?: () => Promise<void>;
+  /**
+   * Refuses (`E-SYMLINK`) a symlink on the way to `dest`, or `dest` being one: asked again right
+   * before touching it. `folders` leaves `dest` itself out.
+   */
+  readonly guard?: (folders?: boolean) => Promise<void>;
   /** Hashes the content as it is written; with `mustMatch`, other bytes than those refuse the write. */
   readonly measure?: { readonly seen: (found: Measured) => void; readonly mustMatch?: string | undefined };
   /** What a `copyFrom` that cannot be read throws: a staged file is not the source of a copy. */
@@ -1241,7 +1244,13 @@ async function writeTemp(tmp: string, write: PendingWrite): Promise<void> {
  */
 async function writeTemps(writes: readonly PendingWrite[], fsImpl: WriteProjectFsImpl, held: LockHeld | undefined): Promise<string[]> {
   await fsImpl.preflighted?.();
-  for (const write of writes) await write.guard?.();
+  // Once per folder, before anything is listed or deleted in it.
+  const checked = new Set<string>();
+  for (const { dest, guard } of writes) {
+    if (guard === undefined || checked.has(dirname(dest))) continue;
+    checked.add(dirname(dest));
+    await guard(true);
+  }
   await dropLeftoverTemps(writes, held);
   const tmpPaths: string[] = [];
   try {
@@ -1251,7 +1260,7 @@ async function writeTemps(writes: readonly PendingWrite[], fsImpl: WriteProjectF
         tmpPaths.push('');
         continue;
       }
-      await write.guard?.();
+      await write.guard?.(true);
       const tmp = `${write.dest}.tmp-${randomSuffix()}`;
       tmpPaths.push(tmp); // before writing: a temporary file left half-written is removed too
       await writeTemp(tmp, write);
@@ -1487,10 +1496,10 @@ function stagedWrite(
 }
 
 /** A `guard` for `name` under `dir`: `E-SYMLINK` when it, or a folder on its way, is a symlink. */
-function noSymlinks(dir: string, name: string): () => Promise<void> {
-  return async () => {
+function noSymlinks(dir: string, name: string): NonNullable<PendingWrite['guard']> {
+  return async (folders = false) => {
     let path = dir;
-    for (const segment of name.split('/')) {
+    for (const segment of name.split('/').slice(0, folders ? -1 : undefined)) {
       path = join(path, segment);
       await assertNotSymlink(path);
     }
@@ -2202,7 +2211,7 @@ async function copyRemovals(
     const id = await identity(dest);
     if (id === null || written.has(id)) continue;
     const processFile = !name.includes('/') || name.startsWith(`${RUNS_DIR}/`) || name.startsWith(`${PROCESSES_DIR}/`);
-    (processFile ? late : early).push({ dest, content: null });
+    (processFile ? late : early).push({ dest, content: null, ...(name.startsWith('attachments/') ? { guard: noSymlinks(dir, name) } : {}) });
   }
   return { early, late };
 }
@@ -2468,15 +2477,18 @@ interface CommitStep {
  */
 async function dropLeftoverTemps(writes: readonly PendingWrite[], held: LockHeld | undefined): Promise<void> {
   if (held === undefined || !(await held())) return;
-  const names = new Map<string, string[]>();
+  const folders = new Map<string, Set<string>>();
   for (const { dest } of writes) {
-    const folder = dirname(dest);
-    let entries = names.get(folder);
-    if (entries === undefined) names.set(folder, (entries = (await listDir(folder)).map((entry) => entry.name)));
-    const start = `${basename(dest)}.tmp-`;
-    // Only this writer's own names (`randomSuffix`): another program's temporary is left alone.
-    for (const name of entries) {
-      if (name.startsWith(start) && /^\d+-[0-9a-f-]{36}$/.test(name.slice(start.length))) await unlink(join(folder, name)).catch(() => {});
+    let names = folders.get(dirname(dest));
+    if (names === undefined) folders.set(dirname(dest), (names = new Set()));
+    names.add(basename(dest));
+  }
+  // One pass over each folder: thousands of writes into one must not list it thousands of times over.
+  for (const [folder, names] of folders) {
+    for (const { name } of await listDir(folder)) {
+      // Only this writer's own names (`randomSuffix`): another program's temporary is left alone.
+      const at = name.lastIndexOf('.tmp-');
+      if (at >= 0 && names.has(name.slice(0, at)) && /^\d+-[0-9a-f-]{36}$/.test(name.slice(at + 5))) await unlink(join(folder, name)).catch(() => {});
     }
   }
 }
@@ -2580,7 +2592,8 @@ async function commitWithRollback(
       const dest = writes[i]!.dest;
       const tmp = tmpPaths[i]!;
       const removal = writes[i]!.content === null;
-      await guard?.();
+      // A removal behind a swapped folder would find no file and pass for done.
+      if (removal) await guard?.();
       const existedBefore = await pathExists(dest);
       const prevPath = existedBefore ? `${dest}.prev-${randomSuffix()}` : null;
       // A name the disk takes for an existing file's but spells otherwise (case, `ß`/`SS`): renaming
