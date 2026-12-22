@@ -506,7 +506,7 @@ export function compareWorkbook(
       row.kpi,
       row.scope,
       row.id ?? '',
-      row.id === null ? '' : (ir.nodes[row.id]?.name ?? ir.flows[row.id]?.name ?? resourceName(names, row.id) ?? ''),
+      row.id === null ? '' : ((row.scope === 'resources' ? resourceName(names, row.id) : (ir.nodes[row.id]?.name ?? ir.flows[row.id]?.name)) ?? ''),
       columnLabel(row.scope, row.metric),
     ];
     for (let index = 0; index < entries.length; index++) {

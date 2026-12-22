@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { expect, test, vi } from 'vitest';
 
 import { main } from '../src/cli.js';
+import { readWorkbook } from '../src/xlsx-read.js';
 
 const example = new URL('../../../examples/pedido/', import.meta.url);
 
@@ -23,7 +24,10 @@ test.each(['constructor', 'toString', 'valueOf', 'hasOwnProperty'])('lila compar
     expect(await main([...args, '--xlsx', join(dir, 'out.xlsx')])).toBe(0);
     expect(log.mock.calls.flat().join('\n')).toContain('Cashier');
     expect(log.mock.calls.flat().join('\n')).not.toContain('[native code]');
-    expect(readFileSync(join(dir, 'out.xlsx')).length).toBeGreaterThan(1000);
+    const sheets = await readWorkbook(readFileSync(join(dir, 'out.xlsx')));
+    const rows = sheets.flatMap((sheet) => sheet.rows).filter((row) => row[1] === 'resources' && row[2] === name);
+    expect(rows.length).toBeGreaterThan(0);
+    expect(new Set(rows.map((row) => row[3]))).toEqual(new Set(['Cashier']));
   } finally {
     log.mockRestore();
     rmSync(dir, { recursive: true, force: true });
