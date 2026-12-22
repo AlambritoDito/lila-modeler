@@ -86,6 +86,8 @@ findings that did not block, and an entry in #290, the orchestrator's log.
 The epics list the defaults of each session, open to change by the owner with a comment. Besides:
 
 - The current interface stays unchanged and default; the new one is a setting.
+  It is built only after an independent critic passes the proposal (#915), and the current one is
+  kept so that going back is always possible.
 - The reports and analysis exports that #910–#914 add leave out names of persons unless a box, off by
   default, is ticked. This does not change what already exists: the `.lila`, the folder, the catalog
   tables, CLI, MCP and the organization chart keep carrying persons, with their notice, as
