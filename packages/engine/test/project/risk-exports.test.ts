@@ -98,6 +98,23 @@ describe('heatmap', () => {
     expect(book['Inherent']![1]![0]).toBe('Risk id');
     expect(Object.keys(sheets(riskHeatmapWorkbook(catalog, []).bytes))).toEqual(['Heatmap']);
   });
+
+  test('with several scales the report still names the object and the column', () => {
+    const scale = (id: string, name: string): CatalogObject => ({ type: 'risk-scale', id, name, revision: 1, likelihoodLevels: ['a', 'b'], impactLevels: ['x', 'y'] });
+    const catalog: CatalogObject[] = [
+      scale('risk-scale-a', 'n'.repeat(40_000)),
+      scale('risk-scale-b', 'B'),
+      { type: 'risk', id: 'risk-a', name: 'Leak\uFFFE', revision: 1, scaleRef: 'risk-scale-a' },
+      { type: 'risk', id: 'risk-b', name: 'N'.repeat(40_000), revision: 1, scaleRef: 'risk-scale-b' },
+    ];
+    const two = ['risk-scale-a', 'risk-scale-b'].map((id) => riskHeatmap(catalog, { scale: id, basis: 'inherent' }));
+    const { bytes, report } = riskHeatmapWorkbook(catalog, two);
+    expect(report.lossy).toEqual([{ id: 'risk-a', column: 'Risk' }]);
+    expect(report.tooLong.map(({ id, column }) => [id, column])).toEqual([
+      ['risk-scale-a', 'Scale'], ['risk-b', 'Risk'], ['risk-scale-a', 'Scale'],
+    ]);
+    expect(sheets(bytes)['Inherent']![0]![1]).toBe('risk-scale-a');
+  });
 });
 
 describe('matrix', () => {

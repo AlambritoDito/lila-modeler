@@ -41,6 +41,8 @@ const REGISTER_SHEETS = ['risk', 'control', 'risk-scale'] as const;
 /** A report sheet: `idOf` names the object a cell is about, for the report; row -1 is the headers. */
 interface Sheet extends SheetSpec {
   readonly idOf?: (row: number, column: number) => string;
+  /** The column a cell is in, for the report; the written header of its column when absent. */
+  readonly columnOf?: (row: number, column: number) => string;
 }
 
 /** `; `-joined with `+=`: the names stay shared until the size of the export is known. */
@@ -79,7 +81,7 @@ function checkSize(sheets: readonly SheetSpec[], T: AgentToolMessages, leftOutRo
 function guarded(sheet: Sheet, xlsx: boolean, report: { lossy: { id: string; column: string }[]; tooLong: { id: string; column: string; length: number }[] }, T: AgentToolMessages): SheetSpec {
   const guard = (cell: CellValue, row: number, at: number): CellValue => {
     if (typeof cell !== 'string') return cell;
-    const where = (): { id: string; column: string } => ({ id: sheet.idOf?.(row, at) ?? '', column: sheet.headers[at] ?? '' });
+    const where = (): { id: string; column: string } => ({ id: sheet.idOf?.(row, at) ?? '', column: sheet.columnOf?.(row, at) ?? sheet.headers[at] ?? '' });
     if (cell.length > MAX_CELL) {
       report.tooLong.push({ ...where(), length: cell.length });
       return T.riskCellTooLong();
@@ -174,13 +176,17 @@ export function riskHeatmapCsv(catalog: readonly CatalogObject[], view: RiskHeat
   return csvOf(heatmapTable(catalog, view, basisName(T, view.basis), T), T);
 }
 
-/** The sheet under a row that says which scale it is: its headers become row 2. */
-function titled(sheet: Sheet, title: string): Sheet {
+/**
+ * The sheet under a row that says which scale it is, its name and its id: the headers become row 2.
+ * The report still names the columns and objects of the sheet itself.
+ */
+function titled(sheet: Sheet, scale: { id: string; label: string; name: string }): Sheet {
   return {
     name: sheet.name,
-    headers: [title],
+    headers: [`${scale.label}: ${scale.name}`, scale.id],
     rows: [sheet.headers, ...sheet.rows],
-    idOf: (row, at) => sheet.idOf?.(row - 1, at) ?? '',
+    idOf: (row, at) => (row < 0 ? scale.id : (sheet.idOf?.(row - 1, at) ?? '')),
+    columnOf: (row, at) => (row < 0 ? scale.label : (sheet.columnOf?.(row - 1, at) ?? String(sheet.headers[at] ?? ''))),
   };
 }
 
@@ -199,7 +205,7 @@ export function riskHeatmapWorkbook(
   const scales = new Map(catalog.filter((o) => o.type === 'risk-scale').map((o) => [o.id, o.name]));
   const several = new Set(views.map((view) => view.scale)).size > 1;
   const named = (sheet: Sheet, view: RiskHeatmap): Sheet =>
-    several ? titled(sheet, `${T.riskScale()}: ${scales.get(view.scale) ?? `[${view.scale}]`}`) : sheet;
+    several ? titled(sheet, { id: view.scale, label: T.riskScale(), name: scales.get(view.scale) ?? `[${view.scale}]` }) : sheet;
   return bookOf([
     ...views.map((view) => named(heatmapTable(catalog, view, basisName(T, view.basis), T), view)),
     ...views.map((view) => named(gridSheet(catalog, view, T), view)),
