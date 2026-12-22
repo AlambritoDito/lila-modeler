@@ -334,7 +334,7 @@ export function ImportarCatalogo({ documento, tipoInicial, mostrarIds, aplicar, 
             <label>
               {T.tipoCsv}{' '}
               <select required value={informe.tipo} disabled={hecho !== null} onChange={(e) => replanear({ tipo: e.target.value })}>
-                {CATALOG_TABLE_TYPES.filter((type) => type !== 'kpi' || documento.catalog?.some((o) => o.type === 'kpi') === true).map((type) => <option key={type} value={type}>{isPanelType(type) ? P.tipos[type] : type}</option>)}
+                {CATALOG_TABLE_TYPES.map((type) => <option key={type} value={type}>{isPanelType(type) ? P.tipos[type] : type}</option>)}
               </select>
             </label>
           )}
@@ -345,6 +345,8 @@ export function ImportarCatalogo({ documento, tipoInicial, mostrarIds, aplicar, 
         {informe !== null && plan !== undefined && <>
           <p role="status"><strong>{S.escenario.importarTitulo(informe.nombre)}</strong>{cuentas === '' ? '' : ' — '}{nada ? (rechazadas > 0 ? T.nadaQueAplicar(cuentas) : cuentas === '' ? '' : T.sinCambios(cuentas)) : `${cuentas}.`}</p>
           {hojasSinId.length > 0 && <p className="catalogo-aviso" role="alert">{T.sinColumnaId(hojasSinId.map((h) => recortar(h)))}</p>}
+          {/* RM-05 § 10.4: the sheet of objects carries definitions only. */}
+          {plan.rows.some((r) => r.type === 'kpi' && r.action === 'create') && <p className="catalogo-aviso">{S.kpi.sinMediciones}</p>}
           {plan.wouldUpgrade && !nada && hecho === null && <p className="catalogo-aviso">{S.catalogo.mejoraTexto(__LILA_VERSION__)}</p>}
           {!nada && rechazadas > 0 && hecho === null && <p className="catalogo-aviso">{T.parcial}</p>}
           {verCrearConIds && (

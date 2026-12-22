@@ -414,7 +414,7 @@ describe('a restored recovery copy finds its source again (#817, RM-04 § 11)', 
 
   it('same path: restore with a fresh registry, «Save as» to src.lila → all six entries kept', async () => {
     const bytes = await crashAfterEditing(src);
-    expect(await restoreSource(sources, bytes, await readRecoverySource(recovery))).toEqual({ kind: 'registered', path: src, container: 'lila' });
+    expect(await restoreSource(sources, bytes, await readRecoverySource(recovery))).toEqual({ kind: 'registered', path: src, container: 'lila', problems: [] });
     await writeProjectKeeping(sources, src, await restoredDocument(), { saveAs: true });
     const hashes = await archiveHashes(src);
     expect(Object.keys(hashes).sort()).toEqual(Object.keys(FIXTURE_HASHES).sort());
@@ -440,7 +440,7 @@ describe('a restored recovery copy finds its source again (#817, RM-04 § 11)', 
     const fsrc = join(dir, 'fsrc');
     await writeFolder(fsrc, sixEntries());
     const bytes = await crashAfterEditing(fsrc);
-    expect(await restoreSource(sources, bytes, await readRecoverySource(recovery))).toEqual({ kind: 'registered', path: fsrc, container: 'folder' });
+    expect(await restoreSource(sources, bytes, await readRecoverySource(recovery))).toEqual({ kind: 'registered', path: fsrc, container: 'folder', problems: [] });
     const document = await restoredDocument();
     const before = Object.keys(await folderHashes(fsrc)).sort();
     await writeProjectKeeping(sources, fsrc, document, { saveAs: true });
@@ -498,13 +498,21 @@ describe('a restored recovery copy finds its source again (#817, RM-04 § 11)', 
     expect(await restoreSource(sources, bytes, { project: projectHash('other-project'), source: src })).toEqual({ kind: 'none' });
   });
 
+  it('the restore reports the source’s unreadable measurement files, and no other (#967)', async () => {
+    const file = 'records/kpi-observation/kpi-a.json';
+    await writeFile(src, zipSync({ ...sixEntries(), [file]: strToU8('{') }));
+    const bytes = await crashAfterEditing(src);
+    const found = await restoreSource(sources, bytes, await readRecoverySource(recovery));
+    expect(found.kind === 'registered' && found.problems.map((p) => p.file)).toEqual([file]);
+  });
+
   it('a project id `constructor` (#762) hashes like any other and restores', async () => {
     const odd = join(dir, 'odd.lila');
     await writeFile(odd, zipSync(sixEntries('constructor')));
     const bytes = await crashAfterEditing(odd);
     const record = await readRecoverySource(recovery);
     expect(record?.project).toBe(createHash('sha256').update('constructor').digest('hex'));
-    expect(await restoreSource(sources, bytes, record)).toEqual({ kind: 'registered', path: odd, container: 'lila' });
+    expect(await restoreSource(sources, bytes, record)).toEqual({ kind: 'registered', path: odd, container: 'lila', problems: [] });
     expect(sources.get('constructor')).toMatchObject({ kind: 'lila', path: odd });
   });
 
