@@ -274,9 +274,12 @@ describe('persons left out (#984)', () => {
     const today = build(input).blocks;
     const chapter = build(input, undefined, { chapter: true }).blocks;
     const headings = (blocks: ProcessDocument['blocks']) => blocks.flatMap((b) => (b.kind === 'heading' ? [[b.level, b.text] as const] : []));
-    expect(headings(chapter)).toEqual(headings(today).map(([level, text]) => [level + 1, text]));
+    // The unnamed start and end events have nothing to say: no section, one line that counts them.
+    const listed = headings(today).filter(([, text]) => text !== 'Start_1' && text !== 'End_1');
+    expect(headings(chapter)).toEqual(listed.map(([level, text]) => [level + 1, text]));
     expect(chapter.slice(0, 1)).toEqual([{ kind: 'heading', level: 2, text: 'Process description' }]);
-    expect(chapter).toHaveLength(today.length - 3);
+    expect(chapter).toContainEqual({ kind: 'paragraph', text: '2 elements without a name or details are not listed.' });
+    expect(chapter.flatMap((b) => (b.kind === 'paragraph' && b.label !== undefined ? [b.label] : []))).not.toContain('Id');
   });
 });
 

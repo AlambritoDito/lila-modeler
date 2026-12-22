@@ -5,6 +5,7 @@ import { JSDOM } from 'jsdom';
 import { describe, expect, test } from 'vitest';
 
 import { syntheticOrgLila } from '../bench/synthetic-org-lila.js';
+import { REF_KINDS } from '../src/bpmn/annotate.js';
 import { annotateElement } from '../src/bpmn/index.js';
 import { autoLayout } from '../src/bpmn/layout.js';
 import { messages, type Locale } from '../src/messages/index.js';
@@ -107,12 +108,16 @@ describe('the repository manual (#985)', () => {
     const { doc } = await buildRepositoryManual(repository, options());
     const headings = doc.blocks.flatMap((b) => (b.kind === 'heading' ? [`${b.level} ${b.text}`] : []));
     let from = 0;
+    const tree = new Set(doc.blocks.flatMap((b, at) => (b.kind === 'heading' && b.text === 'Calls between processes'
+      ? [processesOf(repository)[doc.blocks.slice(0, at).filter((h) => h.kind === 'heading' && h.level === 1).length - 1]!.slug]
+      : [])));
     for (const [at, process] of processesOf(repository).entries()) {
       const { xml } = process.model;
       const { parseBpmn, readAnnotations } = await import('../src/bpmn/index.js');
       const parsed = await parseBpmn(xml);
       const today = buildProcessDocument({ ...parsed, annotations: await readAnnotations(xml), title: process.name, date: '2026-12-22', catalog: repository.catalog, withoutPersons: true })
-        .blocks.flatMap((b) => (b.kind === 'heading' ? [`${b.level + 1} ${b.text}`] : []));
+        .blocks.flatMap((b) => (b.kind === 'heading' && !/_\d+$/.test(b.text) ? [`${b.level + 1} ${b.text}`] : []));
+      if (tree.has(process.slug)) today.unshift('2 Calls between processes');
       const start = headings.indexOf(`1 ${CHAPTERS[at]}`, from);
       from = start + 1 + today.length;
       expect(headings.slice(start + 1, from)).toEqual(today);
@@ -283,6 +288,60 @@ describe('the repository manual (#985)', () => {
     const { dom, text } = await html(await manualHotelRepository(), { locale: 'es' });
     expect(text).toContain('Procesos incluidos: 4 de 4 del repositorio.');
     expect([...dom.querySelectorAll('img')].map((i) => i.alt)[0]).toBe('Diagrama de Check-in');
+  });
+});
+
+describe('the manual reads for a person, not a parser (#985)', () => {
+  test.each(['en', 'es'] as const)('every reference kind has its word, never its tag, and no id line: %s', async (locale: Locale) => {
+    const refs = Object.fromEntries(REF_KINDS.map((kind) => [kind, [`x-${kind.toLowerCase()}`]]));
+    const repository = await withXml(await manualHotelRepository(), 'check-in', (xml) => annotateElement(xml, 'Task_Verify', { refs }));
+    const { text, dom } = await html(repository, { locale });
+    const C = messages(locale).cli;
+    const labels = texts(dom, 'p.l strong');
+    for (const kind of REF_KINDS) expect(labels).toContain(`${C.manualRefKind(kind)}:`);
+    expect(dom.body.textContent).not.toMatch(/lila:|Start_1|End_1|Task_Verify/);
+    expect(labels).not.toContain(`${C.docId()}:`);
+    expect(labels).not.toContain(`${C.docLane()}:`);
+    expect(dom.body.textContent).toContain(C.manualUnlisted(2));
+    expect(text).toContain('h1,h2,h3,h4,p,th,td,nav a{overflow-wrap:anywhere}');
+  });
+
+  test('an unnamed element with something to say is headed by its type; the others are counted, with no id', async () => {
+    const xml = column(1)
+      .replace('<startEvent id="s"/>', '<startEvent id="s"><documentation>When the guest arrives</documentation></startEvent>')
+      .replace('<task id="t0" name="Step 1"/>', '<callActivity id="t0" calledElement="nowhere"/>');
+    const { dom } = await html(await withXml(await manualHotelRepository(), 'billing', () => xml), { processes: ['billing'] });
+    expect(texts(dom, 'h4')).toEqual(['Start event']);
+    expect(texts(dom, 'td')).toContain('Call activity: no process of this repository');
+    expect(dom.body.textContent).toContain(messages('en').cli.manualUnlisted(2));
+    expect(dom.body.textContent).not.toMatch(/\bt0\b|nowhere/);
+  });
+
+  test('the calls table has a heading and sits above the diagram', async () => {
+    const { dom } = await html(await manualHotelRepository());
+    const first = chapter(dom, 'Check-in').map((e) => (e.tagName === 'P' ? 'P' : e.tagName));
+    expect(first.slice(0, 4)).toEqual(['H2', 'H3', 'TABLE', 'IMG']);
+    expect(texts(dom, 'h3')[0]).toBe('Calls between processes');
+  });
+
+  test('only black-box pools: the diagram, no «Elements» and nothing said to be unreadable', async () => {
+    const xml = column(1)
+      .replace(/<process [\s\S]*<\/process>/, '<collaboration id="c"><participant id="Guest" name="Guest"/></collaboration>')
+      .replace(/<bpmndi:BPMNPlane[\s\S]*<\/bpmndi:BPMNPlane>/,
+        '<bpmndi:BPMNPlane id="P" bpmnElement="c"><bpmndi:BPMNShape id="di_g" bpmnElement="Guest" isHorizontal="true"><dc:Bounds x="0" y="0" width="400" height="60"/></bpmndi:BPMNShape></bpmndi:BPMNPlane>');
+    const { dom, notes } = await html(await withXml(await manualHotelRepository(), 'billing', () => xml), { processes: ['billing'] });
+    expect(dom.querySelectorAll('img')).toHaveLength(1);
+    expect(texts(dom, 'h3')).not.toContain('Elements');
+    expect(dom.body.textContent).not.toContain(messages('en').cli.manualUnreadable());
+    expect(notes).toEqual([]);
+  });
+
+  test.each([1080, 20_000])('a name of %d characters: the picture keeps a box, in Word and in print', async (length) => {
+    const repository = await withXml(await manualHotelRepository(), 'billing', (xml) => xml, 'Check in '.repeat(length / 9));
+    const rasterize = async (_svg: string, w: number, h: number) => png(w, h);
+    const word = await docx(repository, { rasterize });
+    for (const [, value] of word.xml.matchAll(/ c[xy]="(-?\d+)"/g)) expect(Number(value)).toBeGreaterThan(0);
+    for (const [, value] of (await html(repository)).text.matchAll(/--h:(-?[\d.]+)mm/g)) expect(Number(value)).toBeGreaterThanOrEqual(50);
   });
 });
 

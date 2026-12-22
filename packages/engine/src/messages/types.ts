@@ -10,6 +10,7 @@
  * purpose: the web worker bundles `core/` only, and it has no console and no tools to describe.
  */
 import type { CoreChrome, CoreCodeMessages } from '../core/messages/types.js';
+import type { RefKind } from '../bpmn/annotate.js';
 import type { ConstructionId } from './constructions.js';
 
 export type { Locale } from '../core/messages/types.js';
@@ -348,6 +349,13 @@ export interface CliMessages {
   manualCalls: () => string;
   manualCalledBy: () => string;
   manualOutside: (activity: string) => string;
+  manualCallsHeading: () => string;
+  /** A BPMN element type in words, by its local name (`CallActivity`); unknown ones read «Element». */
+  manualElementType: (local: string) => string;
+  /** The label of the line of `lila:*Ref` ids of one kind. */
+  manualRefKind: (kind: RefKind) => string;
+  manualUnlisted: (count: number) => string;
+  manualOtherElement: () => string;
   manualUnknownProcess: (slug: string) => string;
   manualNoProcess: () => string;
 

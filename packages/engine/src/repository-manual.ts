@@ -8,7 +8,7 @@
  */
 
 import { readAnnotations, readTextNotes } from './bpmn/annotate.js';
-import { parseBpmn, type ParseResult } from './bpmn/parse.js';
+import { NO_PROCESS, parseBpmn, type ParseResult } from './bpmn/parse.js';
 import { renderSvg } from './bpmn/render-svg.js';
 import { messages, type Locale } from './messages/index.js';
 import { build, pictureScale, type CellLink, type DocBlock, type DocumentChartImage, type ProcessDocument } from './process-document.js';
@@ -129,7 +129,7 @@ function callsTable(
     add(C.manualCalls(), labels.get(target)!, anchors.get(target));
   }
   // By the activity, never by its `calledElement`: that is an id, and may be a person's.
-  for (const call of calls) if (call.target === undefined) add(C.manualCalls(), C.manualOutside(call.name ?? call.element));
+  for (const call of calls) if (call.target === undefined) add(C.manualCalls(), C.manualOutside(call.name || C.manualElementType('CallActivity')));
   for (const caller of new Set(tree.usedIn[slug]!.callers.map((c) => c.slug))) {
     add(C.manualCalledBy(), labels.get(caller)!, anchors.get(caller));
   }
@@ -143,14 +143,27 @@ function labelsOf(processes: readonly RepositoryProcess[]): Map<string, string> 
   return new Map(processes.map(({ slug, name }) => [slug, names.get(name)! > 1 ? `${name} (${slug})` : name]));
 }
 
+/** The twips «Calls» and its table take, a row wrapped by the longer of its two cells. */
+function tableRoom(table: DocBlock | undefined, landscape: boolean): number {
+  if (table?.kind !== 'table') return 0;
+  const chars = landscape ? 75 : 45;
+  return table.rows.reduce((sum, row) => sum + 260 * Math.ceil(Math.max(...row.map((cell) => cell.length)) / chars), 1200);
+}
+
+/** The text height a picture keeps however long what is above it: under it, it goes on the next page. */
+const MIN_PICTURE_TWIPS = 2880;
+/** A4 less its margins: the text height of a portrait and of a landscape page. */
+const TEXT_HEIGHT_TWIPS = { portrait: 13958, landscape: 9026 } as const;
+
 /**
  * The twips a picture leaves free for its chapter's heading and the lines between them. Estimated
  * on characters per line, rounded up: too little would leave the heading alone on its page.
  */
-function room(heading: string, lines: readonly string[], landscape: boolean): number {
+function room(heading: string, lines: readonly string[], landscape: boolean, calls: DocBlock | undefined): number {
   const extra = Math.floor(heading.length / (landscape ? 65 : 42));
   const rows = lines.reduce((sum, line) => sum + Math.ceil(line.length / (landscape ? 100 : 65)), 0);
-  return 1440 + extra * 480 + rows * 600;
+  const free = 1440 + extra * 480 + rows * 600 + tableRoom(calls, landscape);
+  return Math.min(free, TEXT_HEIGHT_TWIPS[landscape ? 'landscape' : 'portrait'] - MIN_PICTURE_TWIPS);
 }
 
 /**
@@ -163,11 +176,12 @@ function place(
   lines: readonly string[],
   C: ReturnType<typeof messages>['cli'],
   landscape: boolean,
+  calls: DocBlock | undefined,
 ): { room: number; scale: number; line?: string } {
-  const said = room(heading, [...lines, C.manualScale(100)], landscape);
+  const said = room(heading, [...lines, C.manualScale(100)], landscape, calls);
   const scale = pictureScale(size, landscape, said);
   if (scale < SMALL_SCALE) return { room: said, scale, line: C.manualScale(Math.max(1, Math.floor(scale * 100))) };
-  const free = room(heading, lines, landscape);
+  const free = room(heading, lines, landscape, calls);
   return { room: free, scale: pictureScale(size, landscape, free) };
 }
 
@@ -223,8 +237,10 @@ export async function buildRepositoryManual(document: ProjectDocument, options: 
       content = read.blocks;
       for (const line of read.left) missing(line);
     } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      // Only black-box pools: there is no process to describe, and the diagram says it all.
       // The parser's message quotes ids: it goes to the notes, never into the file.
-      missing(C.manualUnreadable(), error instanceof Error ? error.message : String(error));
+      if (!(message === NO_PROCESS && 'svg' in drawing)) missing(C.manualUnreadable(), message);
     }
 
     let picture: DocumentChartImage | undefined;
@@ -248,22 +264,23 @@ export async function buildRepositoryManual(document: ProjectDocument, options: 
       }
     }
 
+    const calls = callsTable(tree, process.slug, labels, anchors, locale);
     // Landscape only when the diagram is wider than the portrait text and is shown larger there:
     // a wide and tall one is limited by the height, which portrait has more of.
-    const placed = picture === undefined ? undefined : place(picture.size!, label, lines, C, false);
-    const wide = placed !== undefined && picture!.size![0] > PORTRAIT_PX ? place(picture!.size!, label, lines, C, true) : undefined;
+    const placed = picture === undefined ? undefined : place(picture.size!, label, lines, C, false, calls);
+    const wide = placed !== undefined && picture!.size![0] > PORTRAIT_PX ? place(picture!.size!, label, lines, C, true, calls) : undefined;
     const landscape = wide !== undefined && wide.scale > placed!.scale;
     const chosenPlace = landscape ? wide : placed;
     if (chosenPlace?.line !== undefined) lines.push(chosenPlace.line);
     const run = landscape ? { landscape } : {};
     blocks.push({ kind: 'heading', level: 1, text: label, anchor: anchors.get(process.slug)!, pageBreakBefore: true, ...run });
     for (const text of lines) blocks.push({ kind: 'paragraph', text, ...run });
+    // Above the diagram, so that the table never starts a page on its own.
+    if (calls !== undefined) blocks.push({ kind: 'heading', level: 2, text: C.manualCallsHeading(), ...run }, { ...calls, ...run });
     if (picture !== undefined) {
       blocks.push({ kind: 'image', alt: C.manualDiagramAlt(label), chart: charts.length, room: chosenPlace!.room, ...run });
       charts.push(picture);
     }
-    const calls = callsTable(tree, process.slug, labels, anchors, locale);
-    if (calls !== undefined) blocks.push(calls);
     // Not spread into `push`: a long process has more blocks than a call takes arguments.
     for (const block of content) blocks.push(block);
     onProgress?.(at + 1, chosen.length);

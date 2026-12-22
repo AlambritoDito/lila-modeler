@@ -3,6 +3,7 @@
  */
 import { coreEn } from '../core/messages/en.js';
 import { CATALOG_TYPES } from '../project/catalog.js';
+import type { RefKind } from '../bpmn/annotate.js';
 import type { Catalog } from './types.js';
 
 /** zod type names in English, for `invalid_type`. */
@@ -17,6 +18,45 @@ const TYPES: Record<string, string> = {
   record: 'an object',
   string: 'a string',
   undefined: 'nothing',
+};
+
+/** The words the app shows for each element type (`apps/web`, `tipos`), for the manual (#985). */
+const ELEMENT_TYPES: Record<string, string> = {
+  Task: 'Task',
+  UserTask: 'User task',
+  ManualTask: 'Manual task',
+  ServiceTask: 'Service task',
+  ScriptTask: 'Script task',
+  SendTask: 'Send task',
+  ReceiveTask: 'Receive task',
+  BusinessRuleTask: 'Business rule task',
+  CallActivity: 'Call activity',
+  SubProcess: 'Sub-process',
+  Transaction: 'Transaction',
+  AdHocSubProcess: 'Ad hoc sub-process',
+  StartEvent: 'Start event',
+  EndEvent: 'End event',
+  IntermediateCatchEvent: 'Intermediate catch event',
+  IntermediateThrowEvent: 'Intermediate throw event',
+  BoundaryEvent: 'Boundary event',
+  ExclusiveGateway: 'Exclusive gateway (XOR)',
+  ParallelGateway: 'Parallel gateway (AND)',
+  InclusiveGateway: 'Inclusive gateway (OR)',
+  EventBasedGateway: 'Event-based gateway',
+  ComplexGateway: 'Complex gateway',
+  Participant: 'Pool',
+  Lane: 'Lane',
+};
+
+/** Typed by `RefKind`: a new kind does not compile until it has its word. */
+const REF_KINDS_WORDS: Record<RefKind, string> = {
+  systemRef: 'Systems',
+  documentRef: 'Documents',
+  riskRef: 'Risks',
+  controlRef: 'Controls',
+  kpiRef: 'KPIs',
+  input: 'Inputs',
+  output: 'Outputs',
 };
 
 /** Node types of the IR in prose, for the summary of `describe_process`. */
@@ -620,6 +660,11 @@ export const en: Catalog = {
     manualCalls: () => 'Calls',
     manualCalledBy: () => 'Called by',
     manualOutside: (activity) => `${activity}: no process of this repository`,
+    manualCallsHeading: () => 'Calls between processes',
+    manualElementType: (local) => (Object.hasOwn(ELEMENT_TYPES, local) ? ELEMENT_TYPES[local]! : 'Element'),
+    manualRefKind: (kind) => REF_KINDS_WORDS[kind],
+    manualUnlisted: (count) => (count === 1 ? '1 element without a name or details is not listed.' : `${count} elements without a name or details are not listed.`),
+    manualOtherElement: () => 'Another element of the diagram',
     manualUnknownProcess: (slug) => `The repository has no process "${slug}".`,
     manualNoProcess: () => 'No process was chosen.',
 

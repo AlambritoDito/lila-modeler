@@ -7,7 +7,47 @@
  */
 import { coreEs } from '../core/messages/es.js';
 import { CATALOG_TYPES } from '../project/catalog.js';
+import type { RefKind } from '../bpmn/annotate.js';
 import type { Catalog } from './types.js';
+
+/** The words the app shows for each element type (`apps/web`, `tipos`), for the manual (#985). */
+const ELEMENT_TYPES: Record<string, string> = {
+  Task: 'Tarea',
+  UserTask: 'Tarea de usuario',
+  ManualTask: 'Tarea manual',
+  ServiceTask: 'Tarea de servicio',
+  ScriptTask: 'Tarea de script',
+  SendTask: 'Tarea de envío',
+  ReceiveTask: 'Tarea de recepción',
+  BusinessRuleTask: 'Tarea de regla de negocio',
+  CallActivity: 'Actividad de llamada',
+  SubProcess: 'Subproceso',
+  Transaction: 'Transacción',
+  AdHocSubProcess: 'Subproceso ad hoc',
+  StartEvent: 'Evento de inicio',
+  EndEvent: 'Evento de fin',
+  IntermediateCatchEvent: 'Evento intermedio de captura',
+  IntermediateThrowEvent: 'Evento intermedio de lanzamiento',
+  BoundaryEvent: 'Evento de borde',
+  ExclusiveGateway: 'Compuerta exclusiva (XOR)',
+  ParallelGateway: 'Compuerta paralela (AND)',
+  InclusiveGateway: 'Compuerta inclusiva (OR)',
+  EventBasedGateway: 'Compuerta basada en eventos',
+  ComplexGateway: 'Compuerta compleja',
+  Participant: 'Pool',
+  Lane: 'Carril',
+};
+
+/** Typed by `RefKind`: a new kind does not compile until it has its word. */
+const REF_KINDS_WORDS: Record<RefKind, string> = {
+  systemRef: 'Sistemas',
+  documentRef: 'Documentos',
+  riskRef: 'Riesgos',
+  controlRef: 'Controles',
+  kpiRef: 'KPI',
+  input: 'Entradas',
+  output: 'Salidas',
+};
 
 /** Nombres de tipo de zod en español, para `invalid_type`. */
 const TIPOS: Record<string, string> = {
@@ -627,6 +667,11 @@ export const es: Catalog = {
     manualCalls: () => 'Llama a',
     manualCalledBy: () => 'Llamado por',
     manualOutside: (activity) => `${activity}: ningún proceso de este repositorio`,
+    manualCallsHeading: () => 'Llamadas entre procesos',
+    manualElementType: (local) => (Object.hasOwn(ELEMENT_TYPES, local) ? ELEMENT_TYPES[local]! : 'Elemento'),
+    manualRefKind: (kind) => REF_KINDS_WORDS[kind],
+    manualUnlisted: (count) => (count === 1 ? '1 elemento sin nombre ni detalles no se lista.' : `${count} elementos sin nombre ni detalles no se listan.`),
+    manualOtherElement: () => 'Otro elemento del diagrama',
     manualUnknownProcess: (slug) => `El repositorio no tiene ningún proceso «${slug}».`,
     manualNoProcess: () => 'No se eligió ningún proceso.',
 

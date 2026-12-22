@@ -269,6 +269,7 @@ function riskSection(
   scopes: readonly RiskScope[],
   locale: Locale,
   withoutPersons: boolean,
+  chapter: boolean,
 ): DocBlock[] {
   const risks = index.get('risk')?.objects;
   const controls = index.get('control')?.objects;
@@ -343,7 +344,9 @@ function riskSection(
   let omitted = 0;
   const headings = new Map<string, number>();
   for (const { heading } of scopes) headings.set(heading, (headings.get(heading) ?? 0) + 1);
+  const seen = new Map<string, number>();
   for (const { id, heading, refs } of scopes) {
+    seen.set(heading, (seen.get(heading) ?? 0) + 1);
     const tables: DocBlock[] = [];
     const table = (headers: readonly string[], ids: readonly string[], rowOf: (id: string) => readonly string[]): void => {
       const rows: (readonly string[])[] = [];
@@ -362,8 +365,10 @@ function riskSection(
     table([C.docRisk(), C.docRiskOwner(), C.docRiskInherent(), C.docRiskResidual(), C.docRiskControls()], sorted(refs.riskRef ?? [], risks), riskRow);
     table([C.docRiskControl(), C.docRiskOwner(), C.docRiskKind(), C.docRiskFrequencyHeader(), C.docRiskKey()], sorted(refs.controlRef ?? [], controls), controlRow);
     if (tables.length === 0) continue;
-    // Elements that share a name, or are named like the process's heading, get their id.
-    blocks.push({ kind: 'heading', level: 2, text: id !== undefined && headings.get(heading)! > 1 ? `${heading} (${id})` : heading });
+    // Elements that share a name, or are named like the process's heading, get their id; in a
+    // chapter of the manual (#985), their number.
+    const mark = chapter ? seen.get(heading)! : id;
+    blocks.push({ kind: 'heading', level: 2, text: id !== undefined && headings.get(heading)! > 1 ? `${heading} (${mark})` : heading });
     for (const block of tables) blocks.push(block);
   }
   if (omitted > 0) blocks.push({ kind: 'paragraph', text: C.docRiskTruncated(omitted) });
@@ -526,6 +531,8 @@ export function build(
   const M = messages(locale);
   const C = M.cli;
   const original = (id: string): string => own(ir.source.originalIds, id) ?? id;
+  /** The words for a BPMN type (`bpmn:CallActivity`), in a chapter of the manual (#985). */
+  const typeWords = (type: string | undefined): string => C.manualElementType(type?.slice(type.indexOf(':') + 1) ?? '');
   const notesOf = (id: string): Annotations => own(annotations, original(id)) ?? {};
   const png = pngSize(input.png) === null ? undefined : input.png;
   const catalog = input.catalog === undefined ? undefined : indexCatalog(input.catalog);
@@ -551,7 +558,7 @@ export function build(
   const sectioned = new Set([...Object.keys(ir.nodes), ...Object.keys(input.subprocesses ?? {})].map(original));
   for (const [id, texts] of Object.entries(textNotes)) {
     if (sectioned.has(id)) continue;
-    for (const text of texts) blocks.push({ kind: 'paragraph', label: C.docNote(), text: id === '' ? text : `${text} (${id})` });
+    for (const text of texts) blocks.push({ kind: 'paragraph', label: C.docNote(), text: id === '' || chapter ? text : `${text} (${id})` });
   }
 
   // Extended attributes (#509): one labelled line per filled-in attribute, under the element.
@@ -566,7 +573,7 @@ export function build(
   attributeLines(original(ir.id), 'process');
   // The pool's lines under its own heading (#516), or they read as the process's.
   if (input.pool !== undefined && attributesOf(input.pool, 'lane').length > 0) {
-    blocks.push({ kind: 'heading', level: 2, text: input.poolName || input.pool });
+    blocks.push({ kind: 'heading', level: 2, text: input.poolName || (chapter ? typeWords('Participant') : input.pool) });
     attributeLines(input.pool, 'lane');
   }
 
@@ -598,15 +605,23 @@ export function build(
     return chain;
   };
   // A nested lane reads `Parent / Child`; a heading two lanes still share gets the lane's id.
-  const path = (key: string): string => ancestry(key).map((k) => names.get(k) ?? k).join(' / ');
+  const path = (key: string): string => ancestry(key).map((k) => {
+    const name = names.get(k) ?? k;
+    // A lane without a name is labelled with its id: a chapter says «Lane» instead.
+    return chapter && nodeLanes !== undefined && (name === '' || name === k) ? typeWords('Lane') : name;
+  }).join(' / ');
   const laneKeys = new Set(Object.keys(ir.nodes).flatMap((id) => {
     const key = laneKeyOf(id);
     return key === undefined ? [] : ancestry(key);
   }));
   const pathCount = new Map<string, number>();
   for (const key of laneKeys) pathCount.set(path(key), (pathCount.get(path(key)) ?? 0) + 1);
-  const laneTitle = (key: string): string =>
-    nodeLanes === undefined ? key : (pathCount.get(path(key))! > 1 ? `${path(key)} (${key})` : path(key));
+  const laneTitle = (key: string): string => {
+    if (nodeLanes === undefined) return key;
+    if (pathCount.get(path(key))! === 1) return path(key);
+    // A chapter numbers lanes that share a name; the process document gives their ids.
+    return `${path(key)} (${chapter ? [...laneKeys].filter((k) => path(k) === path(key)).indexOf(key) + 1 : key})`;
+  };
   const laneTitleOf = (key: string | undefined): string | undefined => (key === undefined ? undefined : laneTitle(key));
 
   const line = (label: string, text: string | undefined): void => {
@@ -621,29 +636,50 @@ export function build(
     controlRef: [...(process.refs?.controlRef ?? []), ...(pool?.controlRef ?? [])],
   };
   const riskScopes: RiskScope[] = [{ heading: C.docRiskProcess(), refs: processRefs }];
+  /** Elements of a chapter with no name and nothing to say: counted, not listed. */
+  let unlisted = 0;
   const scoped = new Set([original(ir.id), input.pool]);
   const section = (id: string, heading: string, type: string, lane: string | undefined, sub: string | undefined): void => {
     const notes = notesOf(id);
     scoped.add(original(id));
-    if (notes.refs !== undefined) riskScopes.push({ id: original(id), heading: heading || original(id), refs: notes.refs });
-    blocks.push({ kind: 'heading', level: 2, text: heading || original(id) });
-    line(C.docType(), type);
-    line(C.docId(), original(id));
-    line(C.docLane(), laneTitleOf(lane));
-    line(C.docSubprocess(), sub === undefined ? undefined : subName(sub));
     const node = own(ir.nodes, id);
     const host = node?.attachedTo;
+    const words = chapter ? typeWords(own(input.types, id) ?? (node === undefined ? 'SubProcess' : undefined)) : '';
+    const title = chapter ? heading.trim() || words : heading || original(id);
+    if (notes.refs !== undefined) riskScopes.push({ id: original(id), heading: title, refs: notes.refs });
+    const start = blocks.length;
+    blocks.push({ kind: 'heading', level: 2, text: title });
+    if (!chapter) {
+      line(C.docType(), type);
+      line(C.docId(), original(id));
+      line(C.docLane(), laneTitleOf(lane));
+      line(C.docSubprocess(), sub === undefined ? undefined : subName(sub));
+    } else {
+      // No id, and no lane: the sections are already under their lane's heading.
+      if (title !== words) line(C.docType(), words);
+      line(C.docSubprocess(), sub === undefined ? undefined : own(subs, sub)?.name);
+    }
+    const said = blocks.length;
     // ADR-033 § 6: the host can be a flattened sub-process, which is no node.
-    if (host !== undefined) line(C.docAttachedTo(), own(ir.nodes, host) === undefined ? subName(host) : own(ir.nodes, host)!.name || original(host));
+    const hostName = host === undefined
+      ? undefined
+      : (own(ir.nodes, host) === undefined ? own(subs, host)?.name : own(ir.nodes, host)!.name)
+        || (chapter ? typeWords(own(input.types, host)) : original(host));
+    line(C.docAttachedTo(), hostName);
     line(C.docDocumentation(), notes.documentation);
     for (const text of own(textNotes, original(id)) ?? []) line(C.docNote(), text);
     line(C.docResponsibilities(), notes.responsibilities?.map((r) => `${r.type}: ${named('responsibility', r.roleRef)}`).join(', '));
-    for (const [kind, refs] of Object.entries(notes.refs ?? {})) line(`lila:${kind}`, refs.map((ref) => named(kind as RefKind, ref)).join(', '));
+    for (const [kind, refs] of Object.entries(notes.refs ?? {})) {
+      line(chapter ? C.manualRefKind(kind as RefKind) : `lila:${kind}`, refs.map((ref) => named(kind as RefKind, ref)).join(', '));
+    }
     const bpmnType = own(input.types, id);
     const fallback = node === undefined ? 'subProcess' : NODE_CATEGORY[node.type];
     attributeLines(original(id), bpmnType === undefined ? fallback : categoryOf(bpmnType));
+    if (chapter && heading.trim() === '' && blocks.length === said) {
+      blocks.length = start;
+      unlisted += 1;
+    }
     const local = bpmnType?.slice(bpmnType.indexOf(':') + 1);
-    const hostName = host === undefined ? undefined : own(ir.nodes, host) === undefined ? subName(host) : own(ir.nodes, host)!.name || original(host);
     visit?.({
       id: original(id),
       name: heading || original(id),
@@ -692,8 +728,19 @@ export function build(
     }
     for (const [child, childIds] of lanes) if (child !== null && lane !== null && own(parents, child) === lane) emit(child, childIds);
   };
+  const firstElement = blocks.length;
   if (!withLanes) emit(null, order);
   else for (const [lane, ids] of lanes) if (lane === null || own(parents, lane) === undefined || !lanes.has(own(parents, lane)!)) emit(lane, ids);
+  if (chapter) {
+    // A chapter has no heading with nothing under it (#985), and says how many elements it left out.
+    const isGroup = (block: DocBlock | undefined): boolean => block === undefined || (block.kind === 'heading' && block.level === 1);
+    const kept = blocks.splice(firstElement).filter((block, at, all) => !(block.kind === 'heading' && block.level === 1 && isGroup(all[at + 1])));
+    for (const block of kept) blocks.push(block);
+    if (unlisted > 0) {
+      if (!kept.some((block) => block.kind === 'heading' && block.level === 1)) blocks.push({ kind: 'heading', level: 1, text: C.docElements() });
+      blocks.push({ kind: 'paragraph', text: C.manualUnlisted(unlisted) });
+    }
+  }
   // A visitor (`raciMatrix`, `elementTable`) reads the sections, not the blocks.
   if (catalog !== undefined && visit === undefined) {
     // Then every other element of the file with references (a lane, a flow, a data store, an empty
@@ -702,9 +749,9 @@ export function build(
       if (refs === undefined || scoped.has(id)) continue;
       const lane = own(input.lanes, id);
       const sub = own(subs, id)?.name;
-      riskScopes.push({ id, heading: lane || sub || id, refs });
+      riskScopes.push({ id, heading: lane || sub || (chapter ? C.manualOtherElement() : id), refs });
     }
-    for (const block of riskSection(input.catalog!, catalog, riskScopes, locale, withoutPersons)) blocks.push(block);
+    for (const block of riskSection(input.catalog!, catalog, riskScopes, locale, withoutPersons, chapter)) blocks.push(block);
   }
 
   const { scenario, result } = input;
@@ -1012,8 +1059,11 @@ function documentXml(doc: ProcessDocument): string {
             `${breaks ? '<w:pageBreakBefore/>' : ''}${sectPr}`,
           );
         }
-        case 'paragraph':
-          return paragraph(`${block.label === undefined ? '' : run(`${block.label}: `, true)}${run(block.text)}`, undefined, sectPr);
+        case 'paragraph': {
+          // In the manual the labelled lines of an element sit together (#985).
+          const close = doc.paged === true && block.label !== undefined ? '<w:spacing w:after="0" w:line="240" w:lineRule="auto"/>' : '';
+          return paragraph(`${block.label === undefined ? '' : run(`${block.label}: `, true)}${run(block.text)}`, undefined, `${close}${sectPr}`);
+        }
         case 'contents':
           return (block.title === undefined ? '' : paragraph(run(block.title, true), undefined, '<w:pageBreakBefore/>')) + marks.entries
             .map(({ mark, text }, entry) => {
@@ -1069,10 +1119,10 @@ function documentXml(doc: ProcessDocument): string {
  */
 function stylesXml(doc: ProcessDocument): string {
   const locale = doc.locale;
-  const heading = (level: 1 | 2 | 3, size: number, before: number): string =>
+  const heading = (level: 1 | 2 | 3, size: number, before: number, after = 120): string =>
     `<w:style w:type="paragraph" w:styleId="Heading${level}"><w:name w:val="heading ${level}"/>` +
     '<w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:uiPriority w:val="9"/><w:qFormat/>' +
-    `<w:pPr><w:keepNext/><w:spacing w:before="${before}" w:after="120"/><w:outlineLvl w:val="${level - 1}"/></w:pPr>` +
+    `<w:pPr><w:keepNext/><w:spacing w:before="${before}" w:after="${after}"/><w:outlineLvl w:val="${level - 1}"/></w:pPr>` +
     `<w:rPr><w:b/><w:color w:val="${BRAND}"/><w:sz w:val="${size}"/><w:szCs w:val="${size}"/></w:rPr></w:style>`;
   const border = (side: string): string => `<w:${side} w:val="single" w:sz="4" w:space="0" w:color="auto"/>`;
   return (
@@ -1086,7 +1136,7 @@ function stylesXml(doc: ProcessDocument): string {
     `<w:rPr><w:b/><w:color w:val="${BRAND}"/><w:sz w:val="48"/><w:szCs w:val="48"/></w:rPr></w:style>` +
     heading(1, 32, 360) +
     heading(2, 26, 240) +
-    (doc.blocks.some((block) => block.kind === 'heading' && block.level === 3) ? heading(3, 22, 200) : '') +
+    (doc.blocks.some((block) => block.kind === 'heading' && block.level === 3) ? heading(3, 22, doc.paged === true ? 160 : 200, doc.paged === true ? 40 : 120) : '') +
     (doc.blocks.some((block) => block.kind === 'contents')
       ? '<w:style w:type="paragraph" w:styleId="TOC1"><w:name w:val="toc 1"/><w:basedOn w:val="Normal"/>' +
         '<w:next w:val="Normal"/><w:uiPriority w:val="39"/><w:pPr><w:spacing w:after="100"/></w:pPr></w:style>'
@@ -1193,7 +1243,9 @@ const REPORT_STYLE =
  * scale `pictureScale` says. `--h` is the height one picture has left on its page.
  */
 const PAGED_STYLE =
-  '@page{margin:25.4mm}@page wide{margin:25.4mm}nav p{font-weight:bold}h1,h2,nav a{overflow-wrap:anywhere}' +
+  '@page{margin:25.4mm}@page wide{margin:25.4mm}nav p{font-weight:bold}h1,h2,h3,h4,p,th,td,nav a{overflow-wrap:anywhere}' +
+  // The labelled lines of an element sit together, closer than the elements do.
+  'body{line-height:1.35}p{margin:4px 0}p.l{margin:0}h3{margin:14px 0 4px}h4{margin:9px 0 1px}' +
   '@media print{nav{break-before:page}h2.pb{margin-top:0}img{margin:8px 0;max-height:var(--h,220mm)}.wide img{max-height:var(--h,133mm)}}';
 
 /** The single-page HTML, with the same text as `toDocx`. Title → `h1`, levels 1–3 → `h2`–`h4`. */
@@ -1211,7 +1263,7 @@ export function toHtml(doc: ProcessDocument): string {
         return `<h${block.level + 1}${id(marks.headings.get(index))}${breaks}>${htmlText(block.text)}</h${block.level + 1}>`;
       }
       case 'paragraph':
-        return `<p>${block.label === undefined ? '' : `<strong>${htmlText(block.label)}:</strong> `}${htmlText(block.text)}</p>`;
+        return `<p${doc.paged === true && block.label !== undefined ? ' class="l"' : ''}>${block.label === undefined ? '' : `<strong>${htmlText(block.label)}:</strong> `}${htmlText(block.text)}</p>`;
       case 'contents': {
         const items = marks.entries.map(({ mark, text }) => `<li><a href="#_Toc${mark}">${htmlText(text)}</a></li>`).join('');
         const title = block.title === undefined ? '' : `<p>${htmlText(block.title)}</p>`;
