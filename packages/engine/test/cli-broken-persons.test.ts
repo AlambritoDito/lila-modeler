@@ -10,6 +10,8 @@ import { strFromU8, unzipSync } from 'fflate';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
 import { main } from '../src/cli.js';
+import { scrubber } from '../src/project/insights-persons.js';
+import type { ProjectDocument } from '../src/project/index.js';
 import { brokenHotel, CUT, LEAK, PERSON, SHORT } from './project/fixtures/broken-persons.js';
 import { RECEPTIONIST } from './project/fixtures/hotel.js';
 import { CHECK_IN_TIME } from './project/fixtures/kpi-hotel.js';
@@ -72,6 +74,16 @@ test('the sheets of insights --xlsx and their warnings print no person id', asyn
     const cells = Object.values(unzipSync(readFileSync(out))).map((entry) => strFromU8(entry)).join('\n');
     expect(printed + cells).not.toMatch(LEAK);
   }
+});
+
+test('a long reason full of quotes is scrubbed in linear time, and only a JSON quote is cut', () => {
+  const scrub = scrubber({ catalog: [] } as unknown as ProjectDocument, false);
+  const listed = `repeated id '${'"'.repeat(200_000)}' of ${PERSON}`;
+  const started = performance.now();
+  expect(scrub(listed)).toBe(`repeated id '${'"'.repeat(200_000)}' of a person (name left out)`);
+  // Milliseconds here; a quadratic scan of this takes minutes.
+  expect(performance.now() - started).toBeLessThan(2000);
+  expect(scrub(`Unexpected token 'x', ..."3r5",x]"... is not valid JSON`)).toBe(`Unexpected token 'x', … is not valid JSON`);
 });
 
 test('insights --persons keeps the quote', async () => {

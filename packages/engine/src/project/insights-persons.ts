@@ -65,10 +65,23 @@ export function scrubber(document: ProjectDocument, persons: boolean | undefined
   const label = agentToolMessages(locale).insightPersonHidden();
   const ids = new Set((document.catalog ?? []).filter((o) => o.type === 'person').map((o) => o.id));
   // `JSON.parse` quotes a window of the file, which may hold only the tail of an id: the quote goes whole.
-  return (text) =>
-    text
-      .replace(/(?:\.\.\.)?"[\s\S]*"(?:\.\.\.)?(?= is not valid JSON)/, '…')
-      .replace(/[a-z0-9][a-z0-9-]*/g, (word) => (ids.has(word) || word.startsWith('person-') ? label : word));
+  return (text) => withoutJsonQuote(text).replace(/[a-z0-9][a-z0-9-]*/g, (word) => (ids.has(word) || word.startsWith('person-') ? label : word));
+}
+
+/**
+ * `text` with what `JSON.parse` quotes, from the first `"` to the one before ` is not valid JSON`,
+ * cut to `…`. Any other reason, however many quotes it has, stays. Linear: a regex that restarts at
+ * every quote takes half a minute on a long reason of a model (#1061).
+ */
+function withoutJsonQuote(text: string): string {
+  const after = text.lastIndexOf(' is not valid JSON');
+  if (after < 0) return text;
+  const quoted = text.slice(0, after);
+  let from = quoted.indexOf('"');
+  const to = quoted.endsWith('...') ? after - 4 : after - 1;
+  if (from < 0 || to <= from || text[to] !== '"') return text;
+  if (quoted.slice(0, from).endsWith('...')) from -= 3;
+  return `${text.slice(0, from)}…${text.slice(after)}`;
 }
 
 /** `list` with each reason under `scrubber`; `file` and the rest, which say what to fix, stay. */
