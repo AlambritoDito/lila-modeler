@@ -159,7 +159,7 @@ const EN_USAGE = `Usage: lila validate <file.bpmn|project.lila> [--process slug]
        lila catalog show <project.lila> <id> [--type type] [--json]
        lila catalog create <project.lila> --type ${CATALOG_TYPES.join('|')}
                            --name name [--description text] [--attribute name=value ...]
-                           [--unit-ref id] [--parent-ref id] [--owner-ref id] [--url url]
+                           [--unit-ref id] [--parent-ref id] [--external|--no-external] [--owner-ref id] [--url url]
                            [--role-ref id ...] [--head|--no-head] [--position-ref id ...]
                            [--control-ref id ...] [--evidence-ref id ...] [--kind kind] [--method method]
                            [--unit text] [--target number] [--tolerance number] [--direction token]
@@ -169,7 +169,7 @@ const EN_USAGE = `Usage: lila validate <file.bpmn|project.lila> [--process slug]
                            [--pool-link process=pool ...] [--dry-run] [--json]
        lila catalog update <project.lila> <id> --base-revision n [--type type] [--name name]
                            [--description text] [--attribute name=value ...]
-                           [--clear-attributes] [--unit-ref id] [--parent-ref id]
+                           [--clear-attributes] [--unit-ref id] [--parent-ref id] [--external|--no-external]
                            [--owner-ref id] [--url url] [--role-ref id ...|--clear-role-refs]
                            [--head|--no-head] [--position-ref id ...|--clear-position-refs]
                            [--control-ref id ...|--clear-control-refs] [--evidence-ref id ...|--clear-evidence-refs]
@@ -458,6 +458,7 @@ export const en: Catalog = {
     'W-RIESGO-EVALUACION-INCOMPLETA': (object, pair, field, partner) =>
       `${object}: the ${pair} assessment has ${field} without ${partner}; it is kept as it is and not placed.`,
     'W-RIESGO-EVALUACION-INCOMPLETA/sin-escala': (object) => `${object}: the assessment has values and no scaleRef; it is kept as it is and not placed.`,
+    'W-UNIDAD-EXTERNA': (object) => `${object}: "external" is not true or false; it counts as not marked and is kept as it is.`,
     'W-ENLACE-POOL/proceso': (object, pool, process) =>
       `${object}: the resource pool link "${pool}" names process ${process}, which is not in the repository; it is kept as it is.`,
     'W-ENLACE-POOL/recurso': (object, process, pool) =>
