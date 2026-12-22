@@ -2,25 +2,30 @@
 
 > Read this in: [Español](es/ATTACHMENTS.md).
 
-**Status:** accepted on 2026-12-08 (ADR-036; proposed on 2026-12-07); the contract for the attachments work of the
-organizational plan. **Nothing in this document is implemented unless it says "today".** It turns
-§ 1.2, § 1.5, § 5 and § 6 of [the repository contract](REPOSITORY_CONTRACT.md) (RM-01) into something
-that can be built on the code as it is in 2.0.0-alpha.2, where lot A1 did not build RM-01's storage
-design (no change-set store, no IndexedDB working copy). § 22 says which sentences of RM-01 stand
-and which change. The sibling contracts are maps (RM-02, ADR-034, `docs/MAPS_FORMAT.md`) and
-catalog types (RM-03, ADR-035, `docs/CATALOG_TYPES.md`); this one owns the mechanics of file bytes
-and nothing of theirs.
+**Status:** accepted on 2026-12-08 (ADR-036; proposed on 2026-12-07), with an amendment proposed on
+2026-12-22 (ADR-038: hostile archives, names a folder cannot hold, the downloaded-file mark, the
+write side); the contract for the attachments work of the organizational plan. **What is built is
+slices 1–4 of § 21 — kept entries survive every save path — and nothing about attachments
+themselves**: a sentence describes the code only when it says "today". It turns § 1.2, § 1.5, § 5
+and § 6 of [the repository contract](REPOSITORY_CONTRACT.md) (RM-01) into something that can be
+built on the code as it is, where lot A1 did not build RM-01's storage design (no change-set store,
+no IndexedDB working copy). § 22 says which sentences of RM-01 stand and which change. The sibling
+contracts are maps (RM-02, ADR-034, `docs/MAPS_FORMAT.md`) and catalog types (RM-03, ADR-035,
+`docs/CATALOG_TYPES.md`); this one owns the mechanics of file bytes and nothing of theirs.
 
 It also owns one mechanism that is wider than attachments: **every kept entry survives every save
 path** (§ 9.1). An attachment is a kept entry, and so are a map of RM-02, an entry this build does
-not understand, a broken object and an unreadable scenario or run. Today several save paths drop
-them all; the rule that closes those paths is written here once, for all of them.
+not understand, a broken object and an unreadable scenario or run. The rule is written here once,
+for all of them, and is built (#814–#819).
 
 The words **must**, **must not** and **may** are normative. "The app" means the web app and the
 desktop app alike; "the engine" means `@lila-modeler/engine` (and through it the CLI and the MCP
-server). "Today" means `origin/lote/a1-v2` at 2.0.0-alpha.2; "1.0.x" means 1.0.2 on `origin/main`.
-Claims marked **(ran)** were checked by running the built engine of that build on hand-made
-archives and folders; claims marked **(read)** come from reading the code named beside them.
+server). "Today" means `origin/lote/a1-v2` at a7b01976: 2.0.0-alpha.8 plus what was merged after it,
+the archive reader of #845 included. "1.0.x" means 1.0.0, 1.0.1 and 1.0.2; the last is tagged but
+its release is a draft. **No 2.0.0 alpha is published**, on GitHub or on npm.
+Claims marked **(ran)** were checked by running the built engine of the build they name — the one of
+"today" when they name none — on hand-made archives and folders; claims marked **(read)** come from
+reading the code named beside them.
 
 ## 1. What an attachment is
 
@@ -47,7 +52,7 @@ archives and folders; claims marked **(read)** come from reading the code named 
 
 | Field | Type | Required | Meaning |
 | --- | --- | --- | --- |
-| `file` | string | yes | The entry path. Must equal the path derived from `sha256` and `name` (§ 2.2). |
+| `file` | string | yes | The entry path: an entry name of § 2.2 whose hash is `sha256`. When a file is added it is derived from `sha256` and `name`; on read its extension need not be that of `name` (§ 2.6, V1). |
 | `name` | string | yes | The original file name, shown and used when the file is opened or exported (§ 2.3). |
 | `mediaType` | string | yes | From the extension of `name` when the file was added (§ 2.4). Never sniffed, never used to decide what the app does with the file. |
 | `size` | integer ≥ 1 | yes | Bytes of the entry. No larger than 4,294,967,295. |
@@ -128,8 +133,9 @@ attachments/<sha256>[.<ext>]
      ignoring case, otherwise the whole text; remove leading and trailing spaces and dots;
   5. if the stem, compared without case, is a reserved device name (`con`, `prn`, `aux`, `nul`,
      `com1`–`com9`, `lpt1`–`lpt9`), also when followed by `.` and more, prefix it with `_`;
-  6. cut the stem to 150 UTF-16 code units without splitting a surrogate pair, and remove trailing
-     spaces and dots again;
+  6. cut the stem to 150 UTF-16 code units, and then further until the whole result of step 8 is at
+     most 200 UTF-8 bytes, never splitting a surrogate pair; remove trailing spaces and dots again
+     (150 units can be 450 bytes, and most file systems stop at 255);
   7. if nothing is left, the stem is `attachment`;
   8. the result is the stem plus `.` and **the extension of the entry name**, or the stem alone
      when the entry has none.
@@ -143,6 +149,8 @@ attachments/<sha256>[.<ext>]
   | `invoice`, U+202E (a right-to-left override), `fdp.exe` | `pdf` | `invoicefdp.exe.pdf` |
   | U+0000 alone, or the empty string | `pdf` | `attachment.pdf` |
   | `notes` | none | `notes` |
+  | `report.pdf.exe` | `pdf` | `report.pdf.exe.pdf` |
+  | 150 × `€`, `.pdf` | `pdf` | 65 × `€`, `.pdf` (199 bytes) |
 
   The stored `name` is never changed by this. Shown as text in the app, `name` goes through steps
   1 and 2 only.
@@ -207,9 +215,9 @@ The manifest's optional `limits` (RM-01 § 1.2) stands, with one change (the cei
   saves in place normally; a folder too large to be an archive is refused only when it is written
   as a `.lila` (§ 10.1).
 - **Ceiling of each member: 1,073,741,824 (1 GiB)**, not RM-01's 4,294,967,295: a `.lila` of 2 GiB
-  or more cannot be read at all (§ 10.1; owner decision 1 of § 19). Today `checkLimits`
+  or more cannot be read at all (§ 10.1; decision 1 of § 19). Today `checkLimits`
   (`packages/engine/src/project/lila.ts`) accepts up to 4,294,967,295 (ran: an invalid member is
-  reported in `problems`, kept and written back).
+  reported in `problems`, kept and written back); #932 changes it.
 - There is no screen to change `limits` today, and none is required by this contract: the member is
   edited by hand or with the CLI (§ 15). A settings screen is a later, optional slice (§ 21).
 
@@ -219,7 +227,7 @@ Reading never refuses a repository because of an attachment. Each rule has one s
 
 | # | Situation | Outcome | Where it shows |
 | --- | --- | --- | --- |
-| V1 | `attachment` is not an object, a member is missing or of the wrong type, `sha256` or `size` out of grammar, or `file` is not the path derived from `sha256` and `name`. The content of `name` is not part of this rule (§ 2.3). | The document **is loaded**; its attachment state is `invalid`; the field is kept as written. `problems`: `catalog/document/<id>.json` — `"attachment" is not valid: <why>. The document is loaded without a usable attachment; the field is kept as is.` | `problems` (the app's open report, `get_project`), the document's form |
+| V1 | `attachment` is not an object, a member is missing or of the wrong type, `sha256` or `size` out of grammar, or `file` is not an entry name of § 2.2 whose hash is `sha256`. Nothing about `name` is part of this rule, not even its extension: over a `.pdf` entry, `report.pdf.exe` is valid and opens as a `.pdf` (§ 2.3). | The document **is loaded**; its attachment state is `invalid`; the field is kept as written. `problems`: `catalog/document/<id>.json` — `"attachment" is not valid: <why>. The document is loaded without a usable attachment; the field is kept as is.` | `problems` (the app's open report, `get_project`), the document's form |
 | V2 | The field is valid and the entry is absent | State `missing`: "not included in this copy". **Not** a `problems` line and not a lint warning: it is a normal state (§ 9.3). | The document's form, `lila catalog show`, the attachment summary of `lila project show` |
 | V3 | The entry is present and its length differs from `size` | State `damaged`. `problems`: `attachments/<name>` — `holds <n> bytes, not the <m> that document <id> declares; kept as is, not opened.` | `problems`, the document's form |
 | V4 | The entry's hash differs from `sha256` when the bytes are read (§ 8) | State `damaged` for the session; the entry is kept as is. No `problems` line: it is found after open. **Open, export one, preview and extract are refused** (`E-ADJUNTO`, reason `hash-mismatch`). **A copy of the repository is never refused and never drops the entry**: it is copied as found and reported in the write report (`attachmentsDamaged`, § 9.1). | The operation, then the document's form; the write report of a copy |
@@ -231,13 +239,14 @@ Reading never refuses a repository because of an attachment. Each rule has one s
 `<why>` in V1 is one of exactly these texts: `it is not an object.`; `"<member>" is missing.`;
 `"<member>" must be text.`; `"size" must be an integer of at least 1.`; `"sha256" must be 64
 lowercase hexadecimal characters.`; `"file" must be "<derived path>".` — the first that applies,
-members in the order of § 2.1.
+members in the order of § 2.1. `<derived path>` is what adding the file would write, from `sha256` and
+`name`.
 
 `problems` lines have no severity: they are the informative list every reader already returns
 (`ProjectProblem` in `packages/engine/src/project/types.ts`). No new lint code is added:
 `lintCatalog` (`catalog-lint.ts`) keeps its two warnings. **Today** none of V1–V6 exists: the field
-is kept whatever its value — even `"attachment": 42` loads without a problem — and every name under
-`attachments/` is kept without a report (ran).
+is kept whatever its value — even `"attachment": 42` or a `file` of `../../etc/passwd` loads without a
+problem — and every name under `attachments/` is kept without a report (ran).
 
 Refusals of an operation use one public code, **`E-ADJUNTO`** (RM-01 § 8), whose engine counterpart
 is a new error class with code `LILA-ATTACHMENT` and a stable `reason`:
@@ -254,16 +263,17 @@ is a new error class with code `LILA-ATTACHMENT` and a stable `reason`:
 | `unreadable` | The source file could not be read (gone, a folder, no permission, a cloud placeholder that did not download). |
 | `no-attachment` | Open, export, preview, extract or detach on a document that has no `attachment` field. |
 | `invalid` | Open, export, preview or extract on state `invalid` (V1). Detach is allowed: it removes the field. |
-| `missing` | Open, export, preview or extract on state `missing` (V2). |
+| `missing` | Open, export, preview or extract on state `missing` (V2). In a folder, also when the entry, or a folder on the way to it, is a symlink (§ 5.2). |
 | `hash-mismatch` | Open, export, preview or extract on state `damaged` (V3), or when the bytes read are not the ones `sha256` names (V4). |
 | `not-openable` | Open or preview of an extension outside the allowlist (V8). |
+| `not-marked` | Open only: the temporary copy could not be marked as downloaded (§ 16). The text tells the user to use "Save a copy" instead. |
 
-An archive that cannot be written or read has its own code (§ 10.1): `LILA-ARCHIVE-LIMIT`, a
-`ProjectFormatError` like the other container codes, shown as `E-LIMITE-ARCHIVO`. A copy to a
-folder whose entry names would collide on a case-insensitive file system has another (§ 9.1):
-`LILA-NAME-CLASH`, shown as `E-NOMBRE-DUPLICADO`. `LILA-NO-OBJECT`,
-`LILA-REVISION`, `LILA-CATALOG` and their public codes keep their meaning for the object half of an
-operation (`catalog-ops.ts`).
+An archive that cannot be written or read has its own codes (§ 10.1): `LILA-ARCHIVE-LIMIT` and
+`LILA-ARCHIVE-DAMAGED`, `ProjectFormatError`s like the other container codes, shown as
+`E-LIMITE-ARCHIVO` and `E-ARCHIVO-DANADO`. A copy to a folder whose entry names would collide on a
+case-insensitive file system has another (§ 9.1): `LILA-NAME-CLASH`, shown as `E-NOMBRE-DUPLICADO`.
+`LILA-NO-OBJECT`, `LILA-REVISION`, `LILA-CATALOG` and their public codes keep their meaning for the
+object half of an operation (`catalog-ops.ts`).
 
 ### 2.7 Canonical order
 
@@ -292,7 +302,11 @@ repository give identical bytes (ran, with attachments present).
     `hasOwnProperty` and `valueOf`). A document `document/constructor` with an attachment is valid.
     Every structure keyed by document id, by entry name or by `sha256` — the attachment index, the
     staging area, the reference counts — **must** be a `Map`, or an object created with
-    `Object.create(null)` as `newExtras` in `lila.ts` already is.
+    `Object.create(null)` as `newExtras` in `lila.ts` already is. **Today one is not**: `readZip`
+    (`packages/engine/src/project/zip.ts`) collects the entries in a plain object, so an entry named
+    exactly `__proto__` is lost on read and by the next save, silently; `constructor`, `toString` and
+    `attachments/__proto__` survive (ran). It can never be an attachment entry, but it is a kept
+    entry (§ 9.1); § 20 lists the fix.
 - **The project id is not an id of this contract and must not be used as a path.** The manifest's
   `id` is free text (`readRepositoryManifest` only checks that it is a string). Anything stored
   outside the repository per project (§ 5) is keyed by the SHA-256 of the project id, in
@@ -319,7 +333,7 @@ repository give identical bytes (ran, with attachments present).
 | --- | --- | --- |
 | A valid field whose entry is absent, on open | Accepted | V2: state `missing`, no `problems` line |
 | Adding a file | Cannot produce a missing entry: the bytes are staged before the field is set (§ 6.1) | — |
-| `create_catalog_object` or `update_catalog_object` with an `attachment` member in the request | **Always refused**, whatever the value: an object, `null`, or the stored field echoed back unchanged. Only `attach` and `detach` change the field (§ 15). An agent that edits what `get_catalog_object` returned leaves `attachment` out. Today the member is ignored silently (ran, also with `null`), and the MCP input schemas — non-strict `z.object` — strip it before the engine sees it (read), so the refusal needs the schema to declare the member, not only `catalog-ops.ts`. | `LILA-CATALOG`, `unknown-field`, with its own text: `"attachment" is set with attach and removed with detach; leave it out.` |
+| `create_catalog_object` or `update_catalog_object` with an `attachment` member in the request | **Always refused**, whatever the value: an object, `null`, or the stored field echoed back unchanged. Only `attach` and `detach` change the field (§ 15). An agent that edits what `get_catalog_object` returned leaves `attachment` out. The same holds for a row of `applyCatalogBatch` or `applyCatalogEdits`: that row is refused and nothing of it is applied. Today the engine functions ignore the member silently (ran, also with `null`), while the MCP server refuses it before the engine sees it, with a message about the schema: `Unrecognized key: "attachment"` (ran; the input schemas are strict). So the MCP schemas must declare the member for the engine's text to be reached. | `LILA-CATALOG`, `unknown-field`, with its own text: `"attachment" is set with attach and removed with detach; leave it out.` |
 | Attaching to an id that is no object | Refused | `LILA-NO-OBJECT` |
 | Attaching to an object of a type this build does not know | Refused; checked first | `LILA-CATALOG`, `read-only` |
 | Attaching to an object of a known type that is not `document` | Refused | `E-ADJUNTO`, `not-a-document` |
@@ -367,6 +381,14 @@ references*. The attachment adds this:
 - **Explicit clean-up.** "Remove unreferenced attachments" (`pruneAttachments`, § 14) removes the
   entries of V5 — which, by the definition above, nothing loaded or broken refers to — under the
   same conditions 2 and 3, and nothing else. It never touches V6 names.
+  - **Where a save can be in place**, that save does it (the writers' `prune` option, § 14). Until
+    then nothing changes, and a copy made before it still carries the entries.
+  - **Where no save can be in place** (a browser without the File System Access API, or a project
+    that has no remembered file), the entries leave the open repository's kept set when the user
+    confirms, so the next download or Save As does not carry them; the confirmation says so. Their
+    bytes stay in the session byte store (§ 5), and an entry the document refers to again — an
+    undone removal, the same file attached again — returns to the kept set before the next save.
+  - A copy by itself never removes anything (§ 9.1), with or without `prune`.
 - **Agents:** `delete_catalog_object` on a document removes the entry in the same write when the
   rule says so, and reports it (`attachmentsRemoved`). Today it leaves the entry behind,
   unreferenced (ran).
@@ -396,10 +418,15 @@ closed. It is what makes a later save able to write them wherever it writes (§ 
   with an attachment leave its bytes identical).
 - The CLI and the MCP server work on a `.lila`, not on a folder (`LilaCatalogTarget.file`,
   `project-fs/catalog.ts`). They have no session: the baseline is the file as opened by the command.
-- A reader that will never write (the phone viewer, § 9.2) may skip the bytes:
-  `decodeLilaArchive(bytes, { attachments: 'skip' })` lists the entries with their sizes from the
-  ZIP directory and does not copy their content. A document decoded that way **must not** be
-  encoded.
+- **A reader that will never write** (the phone viewer, § 9.2) may skip the bytes:
+  `decodeLilaArchive(bytes, { attachments: 'skip' })`. It neither inflates nor copies the entries
+  that match § 2.2; `LilaPreserved.skipped` lists them, `{ file, size }[]`, with the sizes the ZIP
+  directory declares, and `entries` holds none of them. Every other entry is read as usual.
+  - Every refusal of § 10.1 that comes from the directory applies as on a full read. What needs the
+    content — that a compressed entry inflates to its declared size — is not checked for a skipped
+    entry.
+  - A result with `skipped` **must not** be written: `encodeLila`, `writeLilaFile` and
+    `keptFromPreserved` throw when they are given one. `skipped` is absent on a full read.
 
 ### 5.2 Desktop
 
@@ -407,15 +434,20 @@ The main process holds the bytes; the renderer never does, except a raster image
 
 | Moment | Where the bytes are | Mechanism |
 | --- | --- | --- |
-| Repository is a `.lila`, open | In the file, and in the main process's memory (`keptEntries` in `apps/desktop/src/main.ts`, by project id) | Exists today (#690), for the session only |
-| Repository is a folder, open | On disk, in the folder; listed on open, read when a write to another container needs them | The reader lists the kept entries of § 9.1; **new** (§ 20) |
-| After a restart, or a restored `recovery.lila` | In the source container, found again through `recovery-source.json` (§ 11) | **New** |
-| Attachment added, not saved | Copied into `userData/attachments/<sha256 of project id>/<entry name>` when added, by the main process, from the path the native dialog returned; the **staging index** `index.json` there records it (below) | **New**: staging folder and channel |
-| Saved | Written into the container; the staged copy and its index records stay until the repository is closed | **New** |
-| Removed by a save | Copied to the staging folder before it leaves the container, and recorded in the staging index under each document id that referred to it at the baseline (for the undo of § 4.3) | **New** |
-| Opened or exported | Verified, then written to a temporary file (open) or to the chosen path (export) by the main process | **New** channels |
-| Repository closed, or app quit with nothing to recover | The staging folder of that repository is deleted | **New** |
-| Launch | Every staging folder is deleted except the one `recovery-source.json` names (§ 11) | **New** |
+| Repository is a `.lila`, open | In the file, and in the main process's memory (the source registry of `apps/desktop/src/keptEntries.ts`, by project id) | Exists today (#690, #817) |
+| Repository is a folder, open | On disk, in the folder; listed on open, read when a write to another container needs them | Exists today: the reader lists the kept entries of § 9.1 (#816), and the registry keeps the list (#817) |
+| After a restart, or a restored `recovery.lila` | In the source container, found again through `recovery-source.json` (§ 11) | Exists today (#817) |
+| Attachment added, not saved | Copied into `userData/attachments/<sha256 of project id>/<entry name>` when added, by the main process, from the path the native dialog returned; the **staging index** `index.json` there records it (below) | **New** (#938): staging folder and channel |
+| Saved | Written into the container; the staged copy and its index records stay until the repository is closed | **New** (#948) |
+| Removed by a save | Copied to the staging folder before it leaves the container, and recorded in the staging index under each document id that referred to it at the baseline (for the undo of § 4.3) | **New** (#948) |
+| Opened or exported | Verified, then written to a temporary file (open) or to the chosen path (export) by the main process, and marked as downloaded (§ 16) | **New** channels (#939) |
+| Repository closed, or app quit with nothing to recover | The staging folder of that repository is deleted | **New** (#938) |
+| Launch | Every staging folder is deleted except the one `recovery-source.json` names (§ 11) | **New** (#938, #948) |
+
+**The baseline** of § 4.3 is new as well (#948): the registry holds the source's path and kept
+entries today, not its document. Each source keeps the document last read from it, or last written
+to it by a save that succeeded; after a restore (§ 11) it is the document read from the source,
+never the recovery copy.
 
 IPC today (`apps/desktop/src/main.ts`, every channel through `guardedHandle`/`guardedOn`):
 `lila:chooseFolder`, `lila:chooseSaveFile`, `lila:importBpmn`, `lila:readProject`,
@@ -431,10 +463,16 @@ anywhere today (only `shell.openExternal`, for `http`/`https` links).
 
 | Channel | Does |
 | --- | --- |
-| `lila:stageAttachment` | Shows the native open dialog filtered by the allowlist, checks § 2.3–2.5 with `stat` before reading, hashes while copying into the staging folder, returns the `attachment` metadata or `null` (cancelled). The bytes never cross IPC. |
+| `lila:stageAttachment` | Shows the native open dialog filtered by the allowlist, checks § 2.3–2.5, hashes while copying into the staging folder, returns the `attachment` metadata or `null` (cancelled). The bytes never cross IPC. |
 | `lila:openAttachment` | Finds the entry and its name by the lookup below, verifies it (§ 8), writes it to a temporary folder under `safeExportName` and opens it with the operating system (§ 16). |
-| `lila:exportAttachment` | Shows the save dialog with `safeExportName`, verifies and writes the bytes. |
+| `lila:exportAttachment` | Shows the save dialog with `safeExportName`, verifies and writes the bytes, and marks the file as downloaded (§ 16). |
 | `lila:readAttachment` | Returns the verified bytes of a `png`, `jpg`/`jpeg`, `gif` or `webp` entry for the preview; any other extension is refused (`not-openable`), and so is an entry above 20,971,520 bytes (`too-large`), whatever `attachmentBytes` says. This is the "explicit attachment read" RM-01 § 9.3 exempts from the 8 MB IPC ceiling. |
+
+**The source file is opened once.** `lila:stageAttachment` opens it without blocking on a FIFO, takes
+type and size from that handle, and copies from the same handle, enforcing `attachmentBytes` on the
+bytes really copied: a file that is not a regular file, or is gone, is `unreadable`; one that grows
+past the limit while it is copied is `too-large`; neither leaves a partial copy. A symlink the user
+picks is followed: what is stored is a regular file.
 
 **The renderer never sends a name or a path.** The three reading channels take the project and
 a document id and `sha256`. The main process then, itself:
@@ -452,7 +490,15 @@ a document id and `sha256`. The main process then, itself:
    them; when the place that answered names the entry but none of them holds its bytes, the
    operation is refused with reason `missing`. They are verified anyway (§ 8). A document whose
    attachment was replaced in the session by the same bytes under another name keeps the container's
-   `name` for these channels until it is saved;
+   `name` for these channels until it is saved.
+
+   Because the lookup asks for a field that names an entry of § 2.2 with that hash, a document in
+   state `invalid` is answered with `missing` by these channels, not with `invalid`: the form knows
+   the state (§ 2.6) and offers no button. **Symlinks are never followed**:
+   `catalog/document/<id>.json`, the entry and the folders on the way to them are opened with the
+   checks of `readKeptEntry`. A symlinked document file does not answer the lookup, and a symlinked
+   entry — also one swapped in between the check and the read — is not there: `missing`. Nothing
+   outside the project is read;
 3. takes the extension from the **entry name**, and checks it against the allowlist **in the main
    process** before `shell.openPath` and before returning preview bytes;
 4. builds the file name with `safeExportName` (§ 2.3).
@@ -496,28 +542,37 @@ process a path the renderer chose, or push the bytes through IPC.
 | Moment | Where the bytes are | Mechanism |
 | --- | --- | --- |
 | A `.lila` is open | In the tab's memory, in `conservadas` (`apps/web/src/project.ts`, by project id): every kept entry | Exists today |
-| The same, mirrored for a reload | In IndexedDB: every kept entry of the project the mirror holds (the last one saved) | **New** — there is no IndexedDB code in the repository today |
-| Attachment added, not saved | In memory, and written to IndexedDB before the field is set | **New** |
+| The same, mirrored for a reload | In IndexedDB: every kept entry of the project the mirror holds (the last one saved) | Exists today (#818, `apps/web/src/store/keptStore.ts`) |
+| Attachment added, not saved | In memory only, in the session byte store. A reload before Save loses it, with the change that added it (below) | **New** (#940) |
 | Saved with the File System Access API | Written into the `.lila` through `createWritable` (the file is swapped on `close()`) | Exists today (`BrowserStore.escribir`) |
 | Saved without it (Firefox, Safari) | In the downloaded `.lila` | Exists today |
-| After a reload | Read back from IndexedDB; the next Save writes **all** of them | **New** |
-| Opened or exported | A download of a `Blob` (§ 16) | **New**, small |
+| After a reload | Read back from IndexedDB; the next Save writes **all** of them | Exists today (#818) |
+| Opened or exported | A download of a `Blob` (§ 16) | **New**, small (#940) |
+
+- **A reload before Save restores the last saved document**, because the `localStorage` mirror takes
+  the project only when it is saved (`BrowserStore.guardarProyecto`, read): opening a file does not
+  store it. A file added since that save is gone after the reload, field and bytes together, like
+  every other unsaved change; the unsaved-changes warning is the protection. Its bytes are never
+  written to IndexedDB before a save, where they would be bytes no document refers to.
+- **Every save writes each referenced entry the session byte store holds**, staged or read, and the
+  entries written become part of what IndexedDB mirrors.
 
 - **The session mirror stays in `localStorage`** (`lila.project.v1`) for the document. RM-01 § 5.3's
   replacement of the whole mirror by an IndexedDB working copy is **not** required by this contract;
   only the bytes need a place.
-- **The IndexedDB byte store:** database `lila-kept-entries`, version 1, one object store `entries`
-  keyed by `[<sha256 of project id>, <'entry' | 'object'>, <entry name>]`, value
-  `{ bytes: Blob, size: number }`, plus one record keyed `[<sha256 of project id>, 'meta', '']`
-  whose value is `{ token, slugs, models }`. It holds **the whole of `LilaPreserved`** for the mirrored
-  project — `entries`, `objects`, `slugs` and `models` — not only attachments: after a reload, a
-  Save that had the attachments but not `maps/` or an unreadable scenario would still destroy them,
-  and without `slugs` and `models` `placeKept` could neither refuse deleting a process that holds
-  unreadable entries nor fold version 1 (§ 9.1). The kept entries of a project
-  are written there when a save writes it to the mirror (in the background, in one transaction
-  that also deletes every other project's records); a project that is opened and never saved is
-  not stored, since a reload does not restore it. A staged attachment is written there **before**
-  the document's field is set.
+- **The IndexedDB byte store:** database `lila-kept-entries` in the stable app and `lila[<base
+  path>].kept-entries` in the beta (`lila[/lila-modeler/beta/].kept-entries` on Pages;
+  `databaseName` in `apps/web/src/channel.ts`): both are served from one origin and must not share a
+  store. Version 1, one object store `entries` keyed by `[<sha256 of project id>, <'entry' |
+  'object'>, <entry name>]`, value `{ bytes: Blob, size: number }`, plus one record keyed `[<sha256
+  of project id>, 'meta', '']` whose value is `{ token, slugs, models }`. It holds **the whole of
+  `LilaPreserved`** for the mirrored project — `entries`, `objects`, `slugs` and `models` — not only
+  attachments: after a reload, a Save that had the attachments but not `maps/` or an unreadable
+  scenario would still destroy them, and without `slugs` and `models` `placeKept` could neither
+  refuse deleting a process that holds unreadable entries nor fold version 1 (§ 9.1). The kept
+  entries of a project are written there when a save writes it to the mirror (in the background, in
+  one transaction that also deletes every other project's records); a project that is opened and
+  never saved is not stored, since a reload does not restore it.
 - **It follows the mirror.** `lila.project.v1` is one session per browser profile, shared by every
   tab, last writer wins; the byte store is the same. Entries of other projects are deleted when the
   mirror is replaced by another repository, that is, when a save writes another project to it.
@@ -533,16 +588,10 @@ process a path the renderer chose, or push the bytes through IPC.
   they replace each other's document today. That is accepted.
 - **A Save that cannot have the kept entries is not silent.** After a reload, if the mirror holds
   a repository whose kept entries could not be stored or read back (below), Save tells the user
-  what the written file will lack, by name, and asks before writing.
+  what the written file will lack, by name, and asks before writing. Exists today (#819).
 - **When IndexedDB is not available** (private mode in some browsers, quota exceeded, storage
   blocked) nothing is refused: the bytes stay in memory, and the existing warning that automatic
   recovery will not include these files (`avisoEntradasSinRecuperacion`) is shown, as today.
-- **Today, after a reload** (read: `BrowserStore` constructor, `leerSesion`, `conservadas`): the
-  document comes back from `localStorage`, every kept entry is gone, the remembered file handle is
-  gone too, and the next Save writes a `.lila` **without** them — into whichever file the user
-  picks, the original included. The user was warned on open, but the loss is real, and it does not
-  need attachments to happen. Until the byte store exists, a build **must not** offer to add
-  attachments in the browser.
 - **Memory (read, not measured in a tab).** With today's whole-archive codec the tab holds the
   kept bytes once while the repository is open (`unzipSync` copies each stored entry: `slc` in
   fflate 0.8.3), the picked file's buffer once more until it is collected, and a third copy — the
@@ -571,7 +620,8 @@ document's `revision` by one (`baseRevision` is checked, RM-01 § 5.4).
    Browser: `crypto.subtle`. A read failure is `unreadable`.
 4. Derive the entry name. If the entry is not already in the repository or staged, check the
    repository total (`repository-full`); if it is, nothing is added (deduplication).
-5. Stage the bytes durably (§ 5), **then** set the field, with `name` in NFC.
+5. Stage the bytes (§ 5: on the desktop a file in the staging folder, in the browser the session byte
+   store in memory), **then** set the field, with `name` in NFC.
 
 Adding from the "new document" flow creates the object and attaches in one change; the object's
 name defaults to the file name without its extension.
@@ -605,8 +655,9 @@ The desktop mechanics are in § 16.
 | --- | --- |
 | The source file disappears between the dialog and the read | `unreadable`; nothing staged, the document untouched |
 | The staging write fails (disk full) | The operation fails with the system's error; the partial copy is removed; the document untouched |
-| IndexedDB write fails in the browser | The attachment is added in memory; the recovery warning of § 5.3 is shown |
-| The app crashes after staging and before the field is set | A staged file nobody references: removed at the next launch (§ 5.2) or with the next repository (§ 5.3) |
+| IndexedDB write fails in the browser, at a save | The save stands; the recovery warning of § 5.3 is shown |
+| The browser tab is reloaded after adding and before Save | The last saved document comes back, without the added file (§ 5.3) |
+| The app crashes after staging and before the field is set | A staged file nobody references: removed at the next launch (§ 5.2); in the browser it was only in memory |
 | The app crashes after the field is set and before Save | § 11 |
 
 ## 7. Changes that must not lose the field
@@ -670,9 +721,7 @@ This contract constrains the sessions that build tables, Excel import and typed 
   the browser after a reload (the byte store holds `objects`, § 5.3), the first Save of a restored
   `recovery.lila` elsewhere (the restore reads the source's `objects` into the session byte store,
   § 11) and `lila project copy`. It is the half of RM-02 § 9.3 rule 1 that this contract specifies.
-  **Today** it does not hold: a hand-formatted, unchanged `catalog/role/role-7k2m9q4x1pzd.json` is
-  rewritten canonically on folder → `.lila`, `.lila` → folder, folder → folder, and `.lila` →
-  `.lila` Save As without `preserved` (ran by the reviewer of this contract, 2.0.0-alpha.2).
+  Built by #815–#818; `lila project copy` is #937.
 - **Kept entries of a folder** are, for this rule, **the files under the layout that the reader
   did not load**: under the reserved directories `attachments/`, `maps/`, `analysis/`,
   `dashboards/` and `records/`, every file the reader did not load — today all of them; under
@@ -686,6 +735,15 @@ This contract constrains the sessions that build tables, Excel import and typed 
   carried into a `.lila` and are not copied to another folder**; they stay where they are,
   untouched. From a `.lila` to a folder every kept entry of the archive is written as a file,
   including the ones this build does not understand.
+- **What a folder does not know it keeps** (a gap today, ran). A `.lila` keeps every entry, but a
+  folder reader lists as kept only what the point above names, so these files, written by a copy
+  from a `.lila`, are not carried when that folder is copied again: a file under `catalog/` that is
+  not `catalog/<type>/<name>.json` with a valid type name (`catalog/notes.txt`,
+  `catalog/planet/x.txt`, `catalog/Planet/x.json`), anything under a `processes/<slug>/` the
+  manifest does not list, and a file that is not Lila's inside a listed one
+  (`processes/front-desk/note.txt`). They stay on disk in that folder, untouched, and no message
+  says a copy left them behind. No attachment entry is affected: every file under `attachments/` is
+  listed. Closing it is not a slice of this contract (§ 20).
 - **Litter is never a kept entry**, under any directory and in either container: operating-system
   litter and writers' leftovers (RM-01 § 1.4; `isLitter` in `lila.ts`) are not carried by a copy and
   not reported. `maps/.DS_Store` is not carried, as `isLitter` already drops it from an archive
@@ -709,11 +767,33 @@ This contract constrains the sessions that build tables, Excel import and typed 
   source, then save again.` — `<first>` and `<second>` the two entry names as found, the first
   colliding pair in the canonical order of § 2.7. Nothing is renamed automatically. The check runs
   on every platform, Linux included, so the same repository behaves the same everywhere. A copy
-  from `.lila` to `.lila` is not affected: ZIP entry names are compared exactly. Today both names
-  survive a decode, and writing both as files on a case-insensitive file system keeps one and loses
-  the other with no error (ran by the reviewer of this contract, on macOS).
+  from `.lila` to `.lila` is not affected: ZIP entry names are compared exactly. Exists today
+  (`folderNameClash`, #815; ran). The text is loose for two of the clashes: a file against a folder
+  of its name (`attachments/x` and `attachments/x/y`) and a `.` segment (`attachments/./x` and
+  `attachments/x`) get the same "they differ only in letter case or Unicode form". The two names it
+  quotes are the right ones, so the text stands.
+- **Names a folder cannot hold.** Before a copy **into a folder** writes anything it is **refused**,
+  `LILA-ENTRY-PATH` with the entry name JSON-escaped, when a name it would write:
+  - holds U+0000;
+  - has a segment longer than 255 UTF-8 bytes; or
+  - has a last segment longer than `MAX_SEGMENT_BYTES` = 255 − `TEMP_SUFFIX_BYTES` = **205** UTF-8
+    bytes. `TEMP_SUFFIX_BYTES` is 50, the bytes of the longest suffix the writer adds to a file while
+    it commits (`.prev-<pid>-<uuid>`, with a pid of up to 7 digits).
+
+  Example: `attachments/a\u0000b.pdf`, or a kept `notes/` entry whose last segment is 206 bytes. The
+  destination is left exactly as it was, and the `.lila` is not touched: it can still be saved in
+  place. The limits are the same on every platform. Today such a copy fails with a raw system error,
+  `ERR_INVALID_ARG_VALUE` or `ENAMETOOLONG` (ran: 207 bytes are written and 210 fail, with a pid of
+  five digits), and a segment of 256 bytes in the middle of a name leaves the folders it had created
+  behind, empty (ran). An attachment entry is never affected: its name has at
+  most 75 bytes after `attachments/`.
 - **"Without attached files"** (§ 9.3) is the copy rule minus exactly the entries under
   `attachments/` — referenced, V5 and V6 alike — and nothing else.
+- **Attachment entries that are written new** — staged ones (§ 14) — reach a container only if the
+  document being saved refers to them. In a folder, writing or removing one **never follows a
+  symlink**: when `attachments/` or the entry itself is one, the save is refused (`E-SYMLINK`),
+  checked before anything is written and again immediately before each rename. The instant between
+  that last check and the rename stays open; the code says so.
 - **A save in place that cannot get the kept entries refuses.** If reading the open archive being
   overwritten fails for any reason other than the file not existing, the save is refused and
   nothing is written (§ 10.1). An engine caller of `writeLilaFile` that passes no kept entries
@@ -740,28 +820,29 @@ This contract constrains the sessions that build tables, Excel import and typed 
 | Autosave (`recovery.lila`) | Exception | Not carried | Not carried | Not carried | Not carried | — | — |
 
 A staged attachment reaches a container through whichever of these rows the save is; it was
-hashed when it was staged and is verified again as it is written.
+hashed when it was staged and is verified again as it is written. If its bytes no longer match, V4
+applies as to any other entry: it is written as found and reported (`attachmentsDamaged`).
 
-**Today (2.0.0-alpha.2)** only part of this holds:
+**Today** every row that exists holds, for every kept entry (#814–#819):
 
 | Path | Today |
 | --- | --- |
-| Save a `.lila` in place — desktop, CLI, MCP | Kept entries carried: read from the file inside its lock (ran) |
+| Save a `.lila` in place — desktop, CLI, MCP | Carried: read from the file inside its lock (ran) |
 | Save a `.lila` in place — browser, same session | Carried from memory (read) |
-| Save in the browser after a reload | **Every kept entry dropped** (read, § 5.3) |
+| Save in the browser after a reload | Carried from IndexedDB; what could not be stored or read back is named, and Save asks first (read, #818, #819) |
 | Save a folder in place | Untouched: the writer only touches its own files (ran) |
-| Save As `.lila` → `.lila`, desktop, same session | Carried (#690, `writeLilaKeeping`) (ran at the engine: with `preserved` passed) |
-| Save As `.lila` → `.lila` when the kept entries are not passed — after a restart, after restoring `recovery.lila`, or any engine caller | **Dropped, even over the same file** (ran: `writeLilaFile` with `saveAs` over the archive it was read from writes it back without its kept entries) |
-| Save As `.lila` → folder | **Dropped silently**; the copied document still names the file (ran) |
-| Save As folder → another folder | **Dropped silently** (ran) |
-| Save As folder → `.lila` | **Dropped silently**: the folder reader never reads the bytes (ran) |
-| Save over an archive that cannot be read back | **The archive is overwritten without its kept entries** (§ 10.1, ran by the reviewer of this contract) |
-| Autosave copy (`recovery.lila`) | No kept entries for a repository the desktop opened (read: the renderer encodes it and holds none) |
+| Save As `.lila` → `.lila`, with the kept entries given (`preserved`) | Carried (ran) |
+| `writeLilaFile` over the same project's archive, nothing given, `saveAs` or not | Carried, taken from that archive (ran) |
+| Save As `.lila` → folder, folder → folder, folder → `.lila`, with `kept` or `preserved` given | Carried (ran) |
+| An engine caller that writes a **new** destination and gives no kept entries | Written without them (ran). The engine cannot know there were any: the caller passes what `readLilaFile` or `readProjectFolder` returned. Every caller in this repository does (read) |
+| Save in place over an archive that cannot be read back | Refused, nothing written (#814) |
+| Desktop after a restart or a restored `recovery.lila` | Carried from the source container (read, #817) |
+| Autosave copy (`recovery.lila`) | No kept entries, by design (§ 11) |
 | A `.lila.json` from the earlier demo | No bytes; a legacy input only: opens with every attachment `missing` |
 
-Every "dropped" row loses `maps/`, unknown entries and unreadable scenarios exactly as it loses
-attachments (ran with `notes.md`; the reviewer ran `maps/m.json`), and the same code is in 1.0.2
-for the entries it keeps since #725.
+What does not exist yet, and so says nothing about attachments today: the hash column (nothing is
+verified on a copy), staged entries, the removals of § 4.3, the write report, `lila project copy` and
+the copy without attached files. § 12 says what the builds before these fixes do.
 
 ### 9.2 Paths that write something else
 
@@ -786,7 +867,7 @@ for a given input **must** stay byte for byte what it is (§ 13):
   opened in a browser.
 - **The viewer** reads the whole `.lila` into memory today (`readLila` in `Visor.tsx`, read), which
   on a phone means inflating every attachment it will never show. Under this contract it decodes
-  with `attachments: 'skip'` (§ 5.1) and shows nothing about attachments.
+  with `attachments: 'skip'` (§ 5.1; #944) and shows nothing about attachments.
 
 ### 9.3 Sharing, and "leave attachments out"
 
@@ -808,7 +889,7 @@ for a given input **must** stay byte for byte what it is (§ 13):
 
 ### 10.1 What the archive can hold
 
-Two things bound a `.lila`, and today neither is checked:
+Two things bound the file of a `.lila`:
 
 - **The writer** is fflate's `zipSync` (`encodeLila`, `packages/engine/src/project/lila.ts`), which
   writes 32-bit sizes and offsets and a 16-bit entry count and has **no ZIP64**.
@@ -816,7 +897,7 @@ Two things bound a `.lila`, and today neither is checked:
   (`packages/engine/src/project-fs/lilaFile.ts`) use Node's `readFile`, which refuses a file of
   2,147,483,648 bytes or more (`ERR_FS_FILE_TOO_LARGE`). This is the smaller bound.
 
-Run against both built engines (fflate 0.8.3, Node 24.16.0):
+What happened without a check, run against 2.0.0-alpha.2 and 1.0.2 (fflate 0.8.3, Node 24.16.0):
 
 - **70,000 kept entries:** `encodeLila` succeeds; the entry count wraps (70,000 mod 65,536), and
   decoding the archive returns 4,464 kept entries. The rest are silently unreachable.
@@ -831,8 +912,8 @@ Run against both built engines (fflate 0.8.3, Node 24.16.0):
   any read error into "no project there", so the save goes on without the kept entries. (This case
   was run by the reviewer of this contract, on 2.0.0-alpha.2 and on 1.0.2.)
 
-So today a save can write an archive nobody can read, and a save over one destroys it. Both are
-defects of the current code, with or without attachments. This contract requires:
+So a save could write an archive nobody can read, and a save over one destroyed it, with or without
+attachments. 1.0.x still does. The rules below are built (#814), except where they name an issue:
 
 - **Every archive writer refuses** (`LILA-ARCHIVE-LIMIT`, shown as `E-LIMITE-ARCHIVO`) when **the
   byte length of the encoded archive** would be 2,147,483,648 or more, or when **its entry count**
@@ -854,6 +935,42 @@ defects of the current code, with or without attachments. This contract requires
   existing file that cannot be read or is not a ZIP, once the user confirmed replacing it,
   **replaces** it — it is a destination, not this project's archive, and the copy carries the open
   repository's own kept entries (§ 9.1).
+- **An archive whose records do not match each other or their content is refused** with
+  `LILA-ARCHIVE-DAMAGED` (`E-ARCHIVO-DANADO`), never read truncated: #845 owns that rule (a wrapped
+  entry count, a size that lies, a directory that is not where the end record says). A file cut short
+  is `LILA-ZIP`. Both exist today (ran). CRC-32 is not checked.
+- **What an archive may take once unpacked** (the inflate bound, #933). The size of the file says
+  nothing about what opening it allocates. Before any entry is inflated or copied, every reader
+  — `decodeLila`, `decodeLilaArchive` with or without `'skip'`, `readLilaPreserved` — takes the
+  central directory and:
+  1. adds up, over **every record**, the larger of its compressed and its uncompressed size — what
+     is really copied or inflated, stored entries included — and refuses a total of `ARCHIVE_BYTES`
+     (2,147,483,648) or more: `LILA-ARCHIVE-LIMIT`, with `reason: 'inflated'` on the error;
+  2. refuses two records whose local entries overlap, whatever the total: `LILA-ARCHIVE-DAMAGED`. A
+     local entry is the bytes from its local header to the end of its data; two records that name the
+     same local header overlap. No writer produces that, and "damaged" is what a user can act on.
+
+  Sizes in ZIP64 extra fields are resolved first. A `0xFFFFFFFF` left without one is not a size: it is
+  not added, and the record is refused as damaged, as today. The checks of #845 on the directory
+  itself come before both, and its checks on the content after.
+- **Examples** (hand-made; the first two open today, ran):
+
+  | Archive | Today | Under this rule |
+  | --- | --- | --- |
+  | 501 records that name one stored entry of 1 MiB; 1.1 MB on disk | Opens; 525 MB allocated | `LILA-ARCHIVE-DAMAGED` (they overlap; the total, 525 MB, is under the bound) |
+  | Three compressed entries of 100 MiB of zeros; 0.3 MB on disk | Opens; 300 MiB kept in memory | Opens: 300 MiB is under the bound |
+  | 3,000 records that name one stored entry of 1 MiB | Not run | `LILA-ARCHIVE-LIMIT`, `inflated`: the total comes first |
+  | One entry that declares 2,147,483,648 bytes | Not run at that size; one declaring 3 GB: `LILA-ARCHIVE-DAMAGED`, found only while inflating (ran) | `LILA-ARCHIVE-LIMIT`, `inflated`, before anything is inflated |
+  | Two entries of 1,073,741,824 bytes | Not run | `LILA-ARCHIVE-LIMIT`, `inflated` |
+  | A total of 2,147,483,647 bytes | Not run | Not refused by this rule |
+
+- **A refusal on read never touches the file**, whoever opened it: the app, a command that writes, an
+  MCP tool. The text for `inflated` is not the save's ("nothing was written… save it as a folder").
+  It says that the file is intact, and that it can be unzipped and the folder opened as a project,
+  which has no such limit; the browser adds that this needs the desktop app (#933, #940).
+- **The writer keeps to the same bound:** `encodeLila` refuses, with the same code and the save's
+  text, when the sizes of the entries before compression add up to `ARCHIVE_BYTES` or more. An
+  engine never writes an archive it would refuse to open.
 - **The ceiling of each `limits` member is 1 GiB** (§ 2.5): a repository at its own attachment limit
   then still leaves a gibibyte for its models, runs and other kept entries before the archive limit.
 - No single entry can approach the limits while `attachmentBytes` ≤ 1 GiB.
@@ -904,21 +1021,19 @@ What these numbers do and do not say:
   makes that safe is that every byte is somewhere else that survives a crash: a staged attachment
   in the staging folder (§ 5.2), every other kept entry in the container the repository was opened
   from.
-- **The recovery copy must remember its source.** Today it does not (read: `restaurarCopia` in
-  `App.tsx` — "the copy does not remember where the project came from"): a restored repository
-  opens with no file behind it, its first Save is a Save As, and the main process, restarted, has
-  no kept entries for it — so that Save As writes a `.lila` without them, **over the original
-  if the user picks it** (§ 9.1, ran at the engine). Under this contract the main process writes,
-  beside `recovery.lila`, `recovery-source.json`:
-  `{ "version": 1, "project": <sha256 of project id>, "source": <absolute path or null> }`. On
-  restore it re-authorizes that path, reads the kept entries from it, and the bytes its objects were
-  read from (`objects`), into the session byte store (for a `.lila`) or lists them (for a folder),
-  and treats a Save to that same path as in place. The staging folder of that project is not deleted
-  at launch. `recovery-source.json` is written and removed with `recovery.lila`.
-- **If the source is gone or is no longer that project** (moved, deleted, replaced, an unsaved
-  repository), the restore says which kept entries it could not find, by name; attachments only
-  the source held show as not included; staged ones are still there. The restore never fails
-  because of a kept entry.
+- **The recovery copy remembers its source** (exists today, #817). The main process writes, beside
+  `recovery.lila`, `recovery-source.json`: `{ "version": 1, "project": <sha256 of project id>,
+  "source": <absolute path or null> }`. On restore it re-authorizes that path, reads the kept
+  entries from it, and the bytes its objects were read from (`objects`), into the session byte store
+  (for a `.lila`) or lists them (for a folder), and treats a Save to that same path as in place.
+  `recovery-source.json` is written and removed with `recovery.lila`. New with staging (#948): the
+  staging folder of that project is not deleted at launch, and the baseline is read from the source
+  (§ 5.2).
+- **If the source is gone or is no longer that project** (moved, deleted, replaced), the restore
+  **names the source path** it could not use. The record holds no list of kept entries, so it cannot
+  name them one by one, and that is the rule: a list would have to be rewritten on every change of the
+  source. Attachments only the source held show as not included, document by document; staged ones are
+  still there. The restore never fails because of a kept entry.
 - **A `recovery.lila` written by an older build** is a whole project and restores as today.
 - **Browser.** The `localStorage` mirror restores the document; the IndexedDB byte store restores
   every kept entry (§ 5.3). An attachment entry that is not there is `missing`.
@@ -931,31 +1046,46 @@ catalog non-empty, and any entry under `attachments/` is a reserved name; either
 No new version: a version 3 reader that does not interpret attachments keeps both the field and the
 entries (below), which is the rule of RM-01 § 1.4.
 
-| Input | 1.0.x (1.0.2) | 2.0.0-alpha.2 |
+**Published releases.** Built and run for this contract: 1.0.0-beta.26, 1.0.0, 1.0.1 and 1.0.2, and
+the engine alone of 1.0.0-alpha.1 (its folder and file code was still in the desktop app).
+
+| Input | What they do |
+| --- | --- |
+| Version 3 `.lila` with a document and its attachment, opened | Refused: `LILA-MANIFEST`, "declares version 3; this reader understands versions 1 and 2"; 1.0.0-alpha.1 finds no `model.bpmn` and says so. No document, so nothing to save over it (ran) |
+| Version 3 folder with the same | Refused: `E-MANIFEST` (ran) |
+| A save over a `.lila` that became version 3 after it was opened | Refused: `E-CAMBIO-EXTERNO`; the file is untouched (ran) |
+| **"Save as" of another project they can read, onto a version 3 `.lila`** | **The file is replaced, attachments included** (ran), whether or not it is the same project: they cannot read what is there. The system's own "replace?" question is the only warning |
+| The same onto a version 3 folder | Another project: refused, `E-CARPETA-OCUPADA`. The same project: the files under `attachments/` and `catalog/` stay, the manifest becomes version 1 (ran) and a build of today reads it as version 3 again |
+| Version 1 or 2 `.lila` with an `attachments/` entry added by hand | Up to 1.0.0 it is reported ("ignored and not written") and **the next save drops it**. From 1.0.1 it is reported ("not understood by this version; kept as is") and a save in place keeps it; a Save As that is not given it, and any copy from or to a folder, drops it (ran) |
+| Version 1 folder with an `attachments/` folder added by hand | Ignored and left alone by a save in place; a copy leaves it behind (ran) |
+
+So the only thing that protects attachments from a published release is **version 3**: whatever this
+contract writes carries it, and those releases cannot open it. No rule added here can change what a
+release already out does when it replaces a file it cannot read.
+
+**The 2.0.0 alphas**, none published:
+
+| Input | 2.0.0-alpha.1 and alpha.2 | alpha.3, alpha.8 and today |
 | --- | --- | --- |
-| Version 3 `.lila` with a document and its attachment | Refused: `LILA-MANIFEST`, "declares version 3; this reader understands versions 1 and 2" (ran). Nothing is written. | Opens. The field is kept in its canonical place after `url` (it is in `TYPE_FIELDS`), with no validation at all; the entry is kept silently (ran). Save in place writes both back, the entry stored (level 0), after the catalog, identical bytes on a second save (ran). |
-| Version 3 folder with the same | Refused: `E-MANIFEST` (ran) | Opens; `attachments/` is not read, only noticed. Save in place leaves it alone (ran). |
-| Version 1 or 2 `.lila` with an `attachments/` entry added by hand | Opens as version 1 or 2; the entry is reported ("not understood by this version; kept as is") and written back, stored, at the same version (ran) | Opens **as version 3** without a report; the next save writes version 3 — a version 1 file moves its process into `processes/<slug>/` (ran) |
-| Version 1 folder with an `attachments/` folder added by hand | Opens as version 1; the folder is ignored and left alone (ran) | Opens as version 3; a save rewrites the folder as version 3 and leaves `attachments/` alone (ran) |
-| A document whose `attachment` is malformed (`42`) | — (version 3 is refused) | Loaded, no problem reported, the value written back (ran) |
-| `limits` with an invalid member | — | Reported in `problems`, kept and written back (ran) |
-| Then: a save that § 9.1 calls a copy | Kept entries of #725 dropped on the same paths (ran by the reviewer) | **The bytes are dropped silently** (§ 9.1, ran) |
-| Then: delete the document | — | The object goes; the entry stays, unreferenced (ran) |
-| Then: `update_catalog_object` with `attachment` | — | Ignored silently: `changed: false` (ran). `create_catalog_object` with it creates the object without the field (ran) |
+| Version 3 `.lila` with a document and its attachment | Opens; the field is kept in its canonical place after `url` with no validation; the entry is kept silently. Save in place writes both back, the entry stored (level 0), identical bytes on a second save (ran) | The same (ran) |
+| Version 3 folder with the same | Opens; save in place leaves `attachments/` alone (ran) | The same (ran) |
+| Version 1 or 2 input with an `attachments/` entry added by hand | Opens **as version 3** without a report; the next save writes version 3 (ran) | The same (ran) |
+| A document whose `attachment` is malformed (`42`) | Loaded, no problem reported, the value written back (ran) | The same (ran) |
+| `limits` with an invalid member | Reported in `problems`, kept and written back (ran) | The same (ran) |
+| A copy from or to a folder; Save As over the same archive without `preserved` | **Every kept entry dropped, silently** (ran) | Carried (ran) |
+| Delete the document | The object goes; the entry stays, unreferenced (ran) | The same (ran) |
+| `updateCatalogObject` with `attachment` | Ignored silently: `changed: false`; `createCatalogObject` creates the object without the field (ran) | The same (ran). The MCP server refuses it: `Unrecognized key: "attachment"` (ran) |
 
-What this means for the version (orchestrator decision 1): 2.0.0-alpha.2 does not **corrupt** an
-attachment by editing around it — a save in place keeps field and entry byte for byte, and under
-§ 4.3 a build that does not interpret a field still counts it as a reference — so version 3
-stands. What 2.0.0-alpha.2 does is **lose kept entries from a copy**, and in three cases (the
-browser after a reload, a restored recovery copy saved over its original, a save over an archive
-too large to read back) from the original. It is not published, and no published build reads
-version 3. This contract therefore requires that **no build that reads version 3 is published
-until every kept entry survives every save path of § 9.1** (owner decision 5; slices 1–4 of § 21).
-RM-02 depends on the same rule for `maps/`. A new format version would not help, since the same
-build would be its first reader.
+What this means for the version (orchestrator decision 1): no build that reads version 3 **corrupts**
+an attachment by editing around it — a save in place keeps field and entry byte for byte, and under
+§ 4.3 a build that does not interpret a field still counts it as a reference — so version 3 stands.
+The first two alphas **lose kept entries from a copy**; they were never published, and must not be.
+This contract required that **no build that reads version 3 is published until every kept entry
+survives every save path of § 9.1** (decision 5 of § 19); slices 1–4 of § 21 met that condition.
 
-A repository written under this contract opens in 2.0.0-alpha.2 as the first row says, with the
-losses of the last rows.
+**The inflate bound can refuse a file that opens today** (§ 10.1): an archive whose entries unpack to
+2 GiB or more, which the build of today can both write and read (run by the reviewer of #933: 2.25 MB
+on disk, 2.3 GB unpacked). It stays intact, and it opens as a folder project once unzipped.
 
 ## 13. Byte-identical outputs
 
@@ -968,7 +1098,7 @@ What must stay byte for byte what it is once this contract is built:
   contract is written into such a repository: no `limits`, no `attachments/` directory entry in an
   archive, no empty `attachments/` folder on disk. Its `problems` are the ones it has today.
 - **Repositories with attachments, no attachment operation.** A save in place writes the bytes
-  2.0.0-alpha.2 writes today (ran, § 2.7): the same entry order, attachment entries stored, an
+  written today (ran, § 2.7): the same entry order, attachment entries stored, an
   untouched document object with the bytes it was read from (`sameObject` in `lila.ts`), a field
   that is not valid (V1) and a name outside the grammar (V6) written back as found.
 - **Every export of § 9.2**, for every input, with or without attachments.
@@ -981,25 +1111,149 @@ What must stay byte for byte what it is once this contract is built:
   `lila project show` gain the attachment summary only when the repository has such a field or a
   name under `attachments/`. Otherwise their output is identical.
 
-What changes on purpose, against 2.0.0-alpha.2:
+What changes on purpose, against today:
 
 - `problems` gains the lines of V1, V3, V5 and V6 for repositories that have those situations.
 - Deleting a document removes its entry at that save when § 4.3 says so.
-- `create_catalog_object` and `update_catalog_object` refuse an `attachment` member instead of
-  ignoring it.
+- The engine functions that create or update a catalog object refuse an `attachment` member instead
+  of ignoring it, and the MCP refusal carries the engine's text instead of the schema's.
 - A `limits` member above 1,073,741,824 is reported as invalid (and still written back as found).
-- Every copy of § 9.1 carries every kept entry; the ones that dropped them no longer do. Every copy
-  writes an unchanged object or map with the bytes it was read from, instead of canonically.
-- A copy into a folder whose entry names collide case-folded and NFC-normalised is refused
-  (`E-NOMBRE-DUPLICADO`) instead of losing one of them.
-- An archive at or above the limits of § 10.1 is refused instead of written, and a save over an
-  archive that cannot be read is refused instead of overwriting it.
+- An archive that unpacks to 2 GiB or more, or whose records overlap, is refused (§ 10.1).
+- A copy into a folder with a name no folder can hold is refused with `LILA-ENTRY-PATH` instead of a
+  raw system error (§ 9.1).
 
-## 14. Engine surface (sketch)
+Slices 1–4 already changed, against 2.0.0-alpha.2: every copy carries every kept entry and writes an
+unchanged object with the bytes it was read from; names that collide in a folder are refused
+(`E-NOMBRE-DUPLICADO`); an archive at or above the limits is refused instead of written, and a save in
+place over an archive that cannot be read is refused.
+
+## 14. Engine surface
+
+### 14.1 What exists
+
+Exported today with these names and signatures (bodies left out). Browser-safe, from
+`@lila-modeler/engine/project`; all in `packages/engine/src/project/lila.ts` except the error, in
+`document.ts`:
+
+```ts
+/** What an archive holds beside the document. `objects`: entry name → the bytes an object or map was read from. */
+export interface LilaPreserved {
+  readonly entries: Readonly<Record<string, Uint8Array>>;
+  readonly objects: Readonly<Record<string, Uint8Array>>;
+  readonly slugs: readonly string[];
+  readonly models?: Readonly<Record<string, string>>;
+}
+export interface DecodedLila { readonly document: ProjectDocument; readonly preserved: LilaPreserved }
+
+export const ARCHIVE_BYTES = 2_147_483_648;                  // an archive must be smaller
+export const ARCHIVE_ENTRIES = 65_535;                       // an archive must have fewer
+export function archiveSize(entries: readonly { readonly name: string; readonly size: number }[]): number;
+export function checkLimits(limits: unknown, problems: ProjectProblem[]): void;
+export function encodeLila(document: ProjectDocument, preserved?: LilaPreserved | null): Uint8Array<ArrayBuffer>;
+export function decodeLila(bytes: Uint8Array): ProjectDocument;
+export function decodeLilaArchive(bytes: Uint8Array): DecodedLila;
+/** The project id and the kept entries, without building the document. */
+export function readLilaPreserved(bytes: Uint8Array): { readonly id: string; readonly preserved: LilaPreserved };
+export function isLitter(name: string): boolean;
+
+/** Where each kept entry goes, `[target, source]`, in both containers (§ 9.1). */
+export function placeKeptEntries(
+  names: readonly string[],
+  from: Pick<LilaPreserved, 'slugs' | 'models'>,
+  to: { readonly version: 1 | 2 | 3; readonly slugs: readonly string[]; readonly survivor: string | undefined },
+  written: (name: string) => boolean,
+): [string, string][];
+export function survivorOf(document: ProjectDocument, preserved: Pick<LilaPreserved, 'models'>): string | undefined;
+export function sameCatalogObjectBytes(original: Uint8Array, object: CatalogObject): boolean;
+/** § 9.1: the path a name has as a file; the key two names are compared by; the first pair that collides. */
+export function folderEntryPath(name: string): string;
+export function folderNameKey(name: string): string;
+export function folderNameClash(names: Iterable<string>): readonly [string, string] | null;
+
+export class ProjectFormatError extends Error {
+  readonly code: ProjectErrorCode;
+  constructor(code: ProjectErrorCode, message: string);
+}
+```
+
+Node only, from `@lila-modeler/engine/project-fs` (`projectIO.ts`, `lilaFile.ts`):
+
+```ts
+export interface KeptEntry { readonly file: string; readonly size: number }
+/** What a folder holds beside its document. `uncarried`: what no copy can carry, so a copy refuses. */
+export interface FolderKept {
+  readonly entries: readonly KeptEntry[];
+  readonly uncarried: readonly string[];
+  readonly objects: ReadonlyMap<string, Uint8Array>;
+  readonly slugs: readonly string[];
+  readonly models: Readonly<Record<string, string>>;
+}
+/** The kept entries a copy into a folder carries. `copyFrom` streams a checked file instead of reading `source`. */
+export interface KeptEntries {
+  readonly names: readonly string[];
+  readonly source: (name: string) => Promise<Uint8Array | null>;
+  readonly copyFrom?: (name: string) => Promise<CheckedEntry | null>;
+  readonly objects: ReadonlyMap<string, Uint8Array>;
+  readonly slugs: readonly string[];
+  readonly models?: Readonly<Record<string, string>>;
+}
+export function listKeptEntries(dir: string): Promise<KeptEntry[]>;
+/** Checked and opened without following a symlink: `E-SYMLINK`, `E-SIN-MODELO` (absent), `E-ARGUMENTO` (not a kept name). */
+export function readKeptEntry(dir: string, name: string): Promise<Uint8Array>;
+export function keptFromPreserved(preserved: LilaPreserved): KeptEntries;                 // .lila → folder
+export function keptFromFolder(dir: string, kept: FolderKept): KeptEntries;               // folder → folder
+export function preservedFromFolder(dir: string, kept: FolderKept, document: ProjectDocument): Promise<LilaPreserved>; // folder → .lila
+
+export interface WriteProjectOptions {
+  readonly saveAs?: boolean;
+  readonly overwrite?: boolean;
+  readonly modelFile?: string;
+  readonly diagramOnly?: boolean;
+  readonly kept?: KeptEntries;                                // given: the write is a copy
+}
+export interface WriteProjectFsImpl { readonly rename?: (oldPath: string, newPath: string) => Promise<void> }
+export interface WriteLilaOptions extends WriteProjectOptions {
+  readonly beforeWrite?: (() => Promise<void>) | undefined;
+  /** Left out: taken from the same project's archive being written over. `null`: none. */
+  readonly preserved?: LilaPreserved | null | undefined;
+}
+export function readProjectFolder(dir: string, modelFile?: string): Promise<ProjectFolderRead>; // its `kept` is a FolderKept
+export function readLilaFile(file: string):
+  Promise<{ document: ProjectDocument; problems: readonly ProjectProblem[]; loose: boolean; preserved: LilaPreserved }>;
+export function writeProjectFolder(dir: string, document: ProjectDocument, options?: WriteProjectOptions, fsImpl?: WriteProjectFsImpl): Promise<void>;
+export function writeLilaFile(file: string, document: ProjectDocument, options?: WriteLilaOptions): Promise<void>;
+```
+
+`CheckedEntry` (`{ name, path, dev, ino }`: a regular file as checked, and its identity then) is
+exported by `projectIO.ts` but not by the package's index yet; #935 exports it.
+
+- **The desktop** (`apps/desktop/src/keptEntries.ts`): `SourceRegistry`, `readProjectKeeping`,
+  `writeProjectKeeping`, `restoreSource`; `recovery.ts` holds `RecoverySource`.
+- **The browser** (`apps/web/src/store/keptStore.ts`): `KeptStore`, `IndexedDbKeptStore`,
+  `MemoryKeptStore`.
+- **Folder commit order**, as shipped (`writeProjectFolder`, read). In a crash the manifest on disk
+  always names files that exist:
+
+  | | In place | Copy |
+  | --- | --- | --- |
+  | 1 | Process files (models, scenarios), then runs | The carried kept entries |
+  | 2 | Catalog objects and maps | Process files, then runs |
+  | 3 | The manifest | Catalog objects and maps |
+  | 4 | Files of a version 1 project that moved into `processes/` | Files the copy does not write under `catalog/` and the reserved directories |
+  | 5 | Files of deleted catalog objects and maps | The manifest |
+  | 6 | — | Process files the copy does not write; then rows 4 and 5 of "In place" |
+
+  A version 1 project saved in place writes its manifest with the process files, before the runs.
+  `commitWithRollback` runs the whole list and undoes it on a failure.
+- **A copy decides what to remove by file identity**, device and inode, never by name
+  (`copyRemovals`): a file it has just written is not removed because the destination listed it under
+  another spelling.
+
+### 14.2 What is to be built
 
 Names and shapes for the issues to state acceptance against; not code that exists. The format half
-goes in `packages/engine/src/project/attachments.ts`, browser-safe; the disk half in
-`packages/engine/src/project-fs/`.
+goes in `packages/engine/src/project/attachments.ts`, browser-safe (#932, #934); the disk half in
+`packages/engine/src/project-fs/` (#935–#937).
 
 ```ts
 /** extension → mediaType. A Map: never a plain-object lookup (§ 3). */
@@ -1008,8 +1262,6 @@ export const PREVIEWABLE: ReadonlySet<string>;              // png, jpg, jpeg, g
 export const PREVIEW_BYTES = 20_971_520;                     // § 5.2
 export const DEFAULT_LIMITS: { readonly attachmentBytes: 20_971_520; readonly repositoryBytes: 209_715_200 };
 export const MAX_LIMIT = 1_073_741_824;                      // of each `limits` member
-export const ARCHIVE_BYTES = 2_147_483_648;                  // an archive must be smaller
-export const ARCHIVE_ENTRIES = 65_535;                       // an archive must have fewer
 
 export interface AttachmentRef {
   readonly file: string;
@@ -1022,7 +1274,7 @@ export type AttachmentState = 'present' | 'missing' | 'damaged' | 'invalid';
 export type AttachmentRefusal =
   | 'too-large' | 'repository-full' | 'type-not-allowed' | 'no-extension' | 'empty' | 'name'
   | 'not-a-document' | 'unreadable' | 'no-attachment' | 'invalid' | 'missing' | 'hash-mismatch'
-  | 'not-openable';
+  | 'not-openable' | 'not-marked';
 /** A new class, code 'LILA-ATTACHMENT'; `problem.reason` is an AttachmentRefusal. */
 export class AttachmentError extends Error {}
 
@@ -1036,7 +1288,7 @@ export function safeExportName(name: string, entryName: string): string;
 export function limitsOf(document: ProjectDocument): { attachmentBytes: number; repositoryBytes: number };
 export function sha256Hex(bytes: Uint8Array): Promise<string>;               // crypto.subtle, browser and Node
 
-/** What is there: names and sizes only, from the ZIP directory or a directory listing. */
+/** What is there: names and sizes only, from the ZIP directory or a directory listing. Same shape as KeptEntry. */
 export interface AttachmentEntry { readonly file: string; readonly size: number }
 /** A `catalog/**/*.json` file of any type folder that was not loaded, as text (§ 4.3). */
 export interface UnloadedCatalogFile { readonly file: string; readonly text: string }
@@ -1087,13 +1339,24 @@ export function pruneAttachments(
 /** Bytes checked against `ref` (V3, V4). Throws AttachmentError. */
 export function verifyAttachment(ref: AttachmentRef, bytes: Uint8Array): Promise<void>;
 
+/**
+ * For a caller that holds a LilaPreserved (an archive writer, the browser): `preserved` with the
+ * entries of `remove` taken out and those of `staged` that `document` refers to put in.
+ */
+export function withAttachments(
+  document: ProjectDocument, preserved: LilaPreserved,
+  change: { readonly staged?: ReadonlyMap<string, Uint8Array>; readonly remove?: readonly string[] },
+): LilaPreserved;
+
 // Changes to what exists
-export function decodeLilaArchive(bytes: Uint8Array, options?: { readonly attachments?: 'read' | 'skip' }): DecodedLila;
-// encodeLila: throws ProjectFormatError('LILA-ARCHIVE-LIMIT') per § 10.1.
-/** § 9.1: the first pair of names (canonical order) that collide after NFC and case folding, or null. */
-export function folderNameClash(names: Iterable<string>): readonly [string, string] | null;
-// createCatalogObject / updateCatalogObject: an `attachment` member in the request is `unknown-field` (§ 4.2).
-// deleteCatalogObject: unchanged; the caller settles the entries with settleAttachments.
+export function decodeLilaArchive(bytes: Uint8Array, options?: { readonly attachments?: 'read' | 'skip' }): DecodedLila; // #932
+// LilaPreserved gains, present only after 'skip' (§ 5.1): readonly skipped?: readonly AttachmentEntry[];
+// encodeLila, writeLilaFile, keptFromPreserved: throw when given a LilaPreserved with `skipped`.
+// ProjectFormatError gains: readonly reason?: 'inflated';   // with 'LILA-ARCHIVE-LIMIT', on read only (§ 10.1, #933)
+// Every reader: the inflate bound and the overlap check of § 10.1. encodeLila: the same total (#933).
+// createCatalogObject, updateCatalogObject, applyCatalogBatch, applyCatalogEdits: an `attachment`
+//   member is `unknown-field` (§ 4.2, #934).
+// deleteCatalogObject: unchanged; the writer settles the entries (`baseline`, below).
 ```
 
 Disk half (Node only):
@@ -1107,26 +1370,19 @@ export function lilaAttachmentList(request: LilaCatalogTarget & { verify?: boole
 export function copyLilaProject(request: { file: string; out: string; withoutAttachments?: boolean; overwrite?: boolean }):
   Promise<{ file: string; attachmentsNotIncluded: readonly string[]; attachmentsDamaged: readonly string[] }>;
 
-// projectIO.ts — a folder, for the desktop
-/**
- * The kept entries of a folder (§ 9.1): the files under the layout the reader did NOT load, names
- * and sizes; litter dropped under every directory; symlinks excluded and reported.
- */
-export function listKeptEntries(dir: string): Promise<AttachmentEntry[]>;
-export function readKeptEntry(dir: string, name: string): Promise<Uint8Array>;
-/**
- * writeProjectFolder gains: the kept entries a copy carries, where their bytes come from, the
- * original bytes of loaded objects (and maps) to write when unchanged, and the baseline. A copy
- * calls folderNameClash on every name first and throws LILA-NAME-CLASH before writing anything.
- */
+// projectIO.ts — a copy into a folder (§ 9.1, #933)
+export const TEMP_SUFFIX_BYTES = 50;                         // `.prev-<pid of up to 7 digits>-<uuid>`
+export const MAX_SEGMENT_BYTES = 205;                        // 255 − TEMP_SUFFIX_BYTES, of the last segment
+
+// Both writers (#935). WriteLilaOptions extends WriteProjectOptions, so it gains them too.
 export interface WriteProjectOptions {
-  readonly kept?: {
-    readonly names: readonly string[];
-    readonly source: (name: string) => Promise<Uint8Array | null>;
-    /** As LilaPreserved.objects: entry name → the bytes it was read from, from either container. */
-    readonly objects: ReadonlyMap<string, Uint8Array>;
-    readonly baseline: ProjectDocument | null;
-  };
+  // …the members of § 14.1, and:
+  /** Entry name of § 2.2 → its bytes, or a checked file to stream them from. */
+  readonly staged?: ReadonlyMap<string, Uint8Array | CheckedEntry>;
+  /** The document as last read from, or written to, this destination (§ 4.3, condition 1). */
+  readonly baseline?: ProjectDocument | null;
+  /** § 4.3, explicit clean-up: also remove the V5 entries. */
+  readonly prune?: boolean;
 }
 export interface WriteReport {
   readonly attachmentsWritten: readonly string[];
@@ -1134,7 +1390,34 @@ export interface WriteReport {
   readonly attachmentsNotIncluded: readonly string[];
   readonly attachmentsDamaged: readonly string[];
 }
+export function writeProjectFolder(dir: string, document: ProjectDocument, options?: WriteProjectOptions, fsImpl?: WriteProjectFsImpl): Promise<WriteReport>;
+export function writeLilaFile(file: string, document: ProjectDocument, options?: WriteLilaOptions): Promise<WriteReport>;
 ```
+
+How both writers behave with them:
+
+- **`staged`.** The caller passes every entry it holds in the session, staged or read; the writer
+  writes one only if the document it saves refers to it (§ 4.3) and the destination, or what the copy
+  carries, does not have it already. A `CheckedEntry` is streamed from the file that was checked,
+  never from whatever its path names later. This is also how an undo after a removal brings an entry
+  back.
+- **`baseline`.** An in-place save removes what `settleAttachments` allows. Without a `baseline`, or
+  with `null`, it removes nothing: a caller that does not know this option behaves as today.
+- **`prune`.** An in-place save also removes the entries `pruneAttachments` names, under the same
+  fresh listing.
+- **A copy ignores `baseline` and `prune`**: it removes nothing by § 4.3. For `writeProjectFolder` a
+  copy is a call with `kept`; for `writeLilaFile`, one with `preserved`, or onto anything but the same
+  project's archive.
+- **`WriteReport`**, each list of entry names in the order of § 2.7. `attachmentsWritten`: in place,
+  the entries this save added; in a copy, every entry of § 2.2 it wrote. `attachmentsRemoved`: the
+  entries § 4.3 removed; always empty in a copy. `attachmentsNotIncluded`: the entries a valid field
+  names and the result does not hold. `attachmentsDamaged`: the entries that were hashed or measured
+  by this save and are not what a field says (V3, V4). A save of a loose diagram (`diagramOnly`)
+  reports four empty lists.
+- **Commit order in a folder.** New attachment entries go first, before row 1 of § 14.1, so that a
+  crash leaves at most an unreferenced entry; removed ones go last, after the manifest and after the
+  fresh listing of § 4.3 made inside the commit, through the same `commitWithRollback`. If that
+  listing finds a file that refers to an entry, the entry stays.
 
 Desktop channels (`apps/desktop/src/bridge.ts`). No argument is a path or a file name:
 
@@ -1144,10 +1427,10 @@ interface AttachmentTarget { readonly project: string; readonly dir: string | nu
 
 // lila:stageAttachment — the dialog, the checks and the copy happen in the main process
 stageAttachment(request: { readonly project: string; readonly dir: string | null }): Promise<AttachmentRef | null>;
-// lila:openAttachment — resolves once the file was handed to the operating system
+// lila:openAttachment — resolves once the file was handed to the operating system; `not-marked` when it could not be marked
 openAttachment(target: AttachmentTarget): Promise<void>;
-// lila:exportAttachment — the path written, or null when the dialog was cancelled
-exportAttachment(target: AttachmentTarget): Promise<string | null>;
+// lila:exportAttachment — null when the dialog was cancelled; `marked`: the downloaded-file mark of § 16 was set
+exportAttachment(target: AttachmentTarget): Promise<{ path: string; marked: boolean } | null>;
 // lila:readAttachment — raster images up to PREVIEW_BYTES only
 readAttachment(target: AttachmentTarget): Promise<Uint8Array>;
 // lila:readProject / lila:openRecent — the answer gains
@@ -1164,22 +1447,14 @@ readonly attachments?: readonly AttachmentEntry[];
   `{ id: string; sha256: string; file: string; name: string }[]` on disk, held as a `Map` keyed by
   the pair; records for entries a save removed are kept until the repository is closed.
 - `LilaPreserved` keeps carrying the kept bytes of an archive (§ 5.1); no parallel structure is
-  added. The folder reader fills the same shape — `entries` with the kept entries of § 9.1 (listed,
-  read when a copy needs them), `objects` with the bytes each loaded catalog object, and under
-  RM-02 each loaded map, was read from — so every writer, archive or folder, writes an unchanged
-  object with its original bytes (`sameObject`) on every path of § 9.1. `writeLilaFile` changes as
-  § 9.1 and § 10.1 say: the same project's archive is the source of the kept entries when none are
-  passed, and a failed read of it refuses.
-- **Folder commit order** (RM-01 § 7 stands): new files first — attachments and carried kept
-  entries have names that overwrite nothing in an in-place save, so a crash leaves at most an
-  unreferenced entry — then objects and process files, then the manifest, then the removals, after
-  the fresh listing of § 4.3. `commitWithRollback` is used unchanged.
-- A folder's kept entries are regular files: a symlink under a reserved directory is excluded and
-  reported, like one under `catalog/` today (`readCatalog`).
+  added. For a folder `FolderKept` lists the entries and holds the bytes of the loaded objects and
+  maps, and a copy reads the entries when it needs them.
+- A folder's kept entries are regular files: a symlink under a reserved directory, or a reserved
+  directory that is one, is excluded and reported, like one under `catalog/` (ran).
 - **The desktop's watcher** (`relevantProjectFile` in `apps/desktop/src/projectWatcher.ts`) counts
-  only `catalog/<type>/*.json`, models, scenarios and the manifest today (read). Under this contract
-  `attachments/<entry name>` is a project file too, so a `git pull` that brings an attachment offers
-  the reload.
+  `catalog/<type>/*.json`, `maps/*.json`, models, scenarios and the manifest today (read). Under this
+  contract an entry of § 2.2 is a project file too (#938), so a `git pull` that brings an attachment
+  offers the reload; an entry Lila itself writes or removes in a save does not (#948).
 
 ## 15. Agents: CLI and MCP
 
@@ -1210,12 +1485,31 @@ The minimum, decided:
   delete of processes and scenarios, `define_attribute` — leaves fields and entries byte for byte,
   as RM-01 § 8 requires and as they do today through `writeLilaFile`.
 - `--dry-run` on `attach`/`detach` reports what would change and writes nothing.
-- **Codes.** `LILA-ARCHIVE-LIMIT` and `LILA-NAME-CLASH` are `ProjectFormatError`s and join `CODES`
-  in `lilaFile.ts` as `E-LIMITE-ARCHIVO` and `E-NOMBRE-DUPLICADO`. `LILA-ATTACHMENT` is a new
-  error class, mapped to `E-ADJUNTO` beside `CATALOG_CODES` (which is keyed by `CatalogErrorCode`
-  and stays as it is).
+- **`attach`** reads `--file` as § 5.2 reads the file the dialog returned: opened once, a regular
+  file or `unreadable`, the limit enforced on the bytes really read. A symlink is followed, because
+  the user typed it; `name` is the link's own base name.
+- **`extract` and `project copy` never destroy a file by surprise.** An existing `--out` needs
+  `--force` (the CLI's existing flag; `overwrite` in § 14.2), whatever it holds. The project itself is
+  refused as a destination even with `--force`, decided by file identity (device and inode), so
+  another spelling, a hard link or a symlink of it is refused too. A symlink at `--out` is never
+  written through. `extract --out` that names a folder writes `safeExportName` inside it.
+- `extract` is a command's output, not a file opened from the app: it carries no downloaded-file mark
+  (§ 16).
+- **Codes.** `LILA-ARCHIVE-LIMIT`, `LILA-ARCHIVE-DAMAGED` and `LILA-NAME-CLASH` are
+  `ProjectFormatError`s, in `CODES` of `lilaFile.ts` today as `E-LIMITE-ARCHIVO`, `E-ARCHIVO-DANADO`
+  and `E-NOMBRE-DUPLICADO`. `LILA-ATTACHMENT` is a new error class, mapped to `E-ADJUNTO` beside
+  `CATALOG_CODES` (which is keyed by `CatalogErrorCode` and stays as it is).
 
 ## 16. Security
+
+An attachment, its name and the archive that carries it may come from anybody. In short:
+
+| The format guarantees | Every application must | Out of scope |
+| --- | --- | --- |
+| An entry name is a hash and a short extension: never a path, never a reserved name (§ 2.2, § 3) | Never use the stored `name` as a path or to choose a program (§ 2.3) | Whether a file is malicious |
+| The bytes can be checked against the document that names them (§ 8) | Check them before handing them out, and refuse on a mismatch | Who added a file, and signatures: a hash proves the bytes, not their author |
+| A file outside the limits of § 10.1 is not a valid `.lila` | Refuse it before inflating anything, and never touch it | Compressed files inside an attachment (a `.docx` is a ZIP; Lila does not open it) |
+| A release that does not know version 3 cannot open it (§ 12) | Write version 3 whenever there is an attachment | What an old release does when it replaces a file it cannot read |
 
 - **Never executed.** The app does not run, import, render as HTML, or evaluate an attachment.
 - **Allowlist by extension**, checked when a file is added and again when it is opened (§ 2.4) —
@@ -1228,17 +1522,35 @@ The minimum, decided:
   SVG can carry script and external references).
 - **Opening on the desktop** uses `shell.openPath`, which hands the file to whatever program the
   operating system associates with its extension. The risks and the rules that contain them:
-  - only extensions of the allowlist are opened, so nothing the system would *run* is ever passed
-    (the list has no executable, script, shortcut or archive format);
+  - only extensions of the allowlist are opened: no executable, script, shortcut or archive format is
+    on it. **That is not "nothing can run".** A program can run what is inside a file of the list: an
+    `odt`, `ods` or `odp` can carry macros, and an `svg` usually opens in a browser, which runs its
+    script from a `file:` address. The mark below is there for them;
   - the renderer sends a document id and a hash, never a name or a path (§ 5.2); the main process
     builds the path itself: a fresh folder under the system's temporary directory, plus
     `safeExportName`, whose extension is always the entry's — so a `name` of `report.pdf.exe`, or
     one with a right-to-left override, cannot change which program opens the file;
-  - the file is written read-only, after its hash is verified, and the temporary folder is removed
-    when the app quits;
+  - the file is written after its hash is verified, marked as downloaded, and only then made
+    read-only, with no execute permission; the temporary folder is removed when the app quits;
   - a macro-enabled or legacy Office format is not on the list (RM-01 § 6); a `docx` or `xlsx` can
     still carry external links and a `pdf` can carry script, which the program that opens them
     handles — the app shows the file's name, size and origin (the repository) and no more.
+- **The downloaded-file mark** (#939). A file Lila writes is, for the operating system, a local file
+  the user made. One that came inside a repository did not start here, so the desktop marks both the
+  **temporary copy it opens** and the **file it exports** as downloaded, as a browser does; the
+  system and Office then treat them with the caution they have for one (Gatekeeper, Protected View):
+  - macOS: the extended attribute `com.apple.quarantine`. It is set before the file is made read-only:
+    on a file with mode 400 it is refused (ran);
+  - Windows: an alternate data stream `Zone.Identifier` with `[ZoneTransfer]` and `ZoneId=3`. Not
+    tried on a Windows machine for this contract;
+  - Linux has no such mark, and none is set: neither operation reports a failure there;
+  - in the browser, a download is marked by the browser itself.
+
+  It is set through the file system or by running the system's tool directly, never through a shell.
+  **If it cannot be set**, the open is refused with reason `not-marked`, nothing is opened, and the
+  text says to use "Save a copy" instead; an export keeps the file and resolves with `marked:
+  false`, and the app says that the copy is not marked as downloaded. `lila catalog extract` sets no
+  mark: it writes where a person or a script told it to, as `unzip` does.
 - **Opening in the browser is a download**: an `<a download>` on a `Blob` URL, with
   `safeExportName`. The app never navigates to an attachment and never opens it in a tab of its own
   origin, where an HTML or SVG file would run with the app's storage. The `Blob` of a download is
@@ -1247,11 +1559,22 @@ The minimum, decided:
   (§ 2.3); `safeExportName` is total and is applied wherever a name leaves the repository. In the
   app a name is shown as text, with control and bidirectional characters removed.
 - **Entry names** are safe by grammar, and `assertSafeEntryName` (`lila.ts`) still refuses `..`,
-  absolute paths, drive letters and backslashes in any archive.
+  absolute paths, drive letters and backslashes in any archive (ran). A ZIP entry flagged as a
+  symlink is data like any other: a copy into a folder writes a regular file with its content (ran).
+- **Hostile archives** — sizes that lie, many records over one entry, entries that inflate without
+  end, names no folder can hold — are refused by § 10.1 and § 9.1 before anything is inflated or
+  written.
+- **A folder project is somebody else's folder too.** Symlinks inside it are never followed, on read
+  (§ 5.2) or on write (§ 9.1).
 - **The staging folder** is named by a hash, never by the project id (§ 3).
 - **Exports never inline attachment content** (§ 9.2).
 - **No scanning.** Lila does not check attachments for malware; a repository received from somebody
   else carries whatever they put in it.
+- **Personal data.** A file carries what its program wrote in it — author names, comments, tracked
+  changes, the place a photo was taken — and Lila passes it on unchanged: it neither looks for it nor
+  removes it, since the bytes must match their hash. Sharing the `.lila` shares it. The way to leave
+  the files out is "Save a copy without attached files…" (§ 9.3). Of its own, Lila stores only the
+  file's base name (§ 2.1), never the folder it came from, the user or a date.
 
 ## 17. ADONIS evidence
 
@@ -1284,11 +1607,12 @@ it; *inferred* is our reading; "not found" means not found in the pages read.
   elements, maps, scenarios, runs.
 - Several files on one document; one file per language.
 - External storage: links or sync with cloud drives or document systems, beyond the `url` field.
-- Malware scanning, content inspection, type detection by content.
+- Malware scanning, content inspection, type detection by content, and removing metadata from a file.
 - Editing an attachment in place, renaming it, or tracking who added it and when.
 - Drag and drop of files onto the desktop window.
 - Attaching from the MCP server (owner decision 2).
 - Carrying a folder's other foreign files (a `README.md`, `.git/`) into a copy (§ 9.1).
+- Names only Windows refuses in kept entries that are not attachments (§ 20).
 - Everything orchestrator decision 4 excludes from the whole plan: multi-user, accounts,
   permissions, portal, server, comments, release workflow. Nothing here blocks them: entries are
   content-addressed and immutable, which is what a server store wants.
@@ -1299,13 +1623,15 @@ it; *inferred* is our reading; "not found" means not found in the pages read.
 
 ## 19. Owner decisions needed
 
-Each has a recommended default; the contract is written with it.
+Each has a recommended default; the contract is written with it, and epic #913 builds with the
+defaults until the owner says otherwise. Decision 7 was added by ADR-038.
 
 1. **Ceiling of `limits`.** RM-01 allows up to 4,294,967,295 bytes per member. The evidence
    (§ 10.1): an archive of 2,147,483,648 bytes or more cannot be read by the engine, the CLI, the
    MCP server or the desktop — Node refuses the file — and a save over one destroys it today; an
    archive past 4 GiB or 65,535 entries is written unreadable. So the whole `.lila` must stay
-   under 2 GiB, attachments, models, runs and other kept entries together. **Recommended: 1 GiB
+   under 2 GiB, attachments, models, runs and other kept entries together. ("Today" is 1.0.x and
+   2.0.0-alpha.2; § 10.1 refuses both since #814.) **Recommended: 1 GiB
    (1,073,741,824) for each member**, which leaves a gibibyte for everything that is not an
    attachment. The defaults (20 MB, 200 MB) do not change. Larger repositories need a reader that
    does not exist (§ 20, L).
@@ -1321,49 +1647,55 @@ Each has a recommended default; the contract is written with it.
    RM-02 and every other kept entry alike, whether or not attachments can be added in that build.
 6. **Leaving attachments out** is a separate "Save a copy without attached files…" command, not a
    checkbox of Save As (§ 9.3). **Recommended: yes**, after everything else.
+7. **How much a `.lila` may take once unpacked** (§ 10.1). Any bound also refuses a real project
+   that compresses very well. **Recommended: 2 GiB**, the bound its file already has
+   (`ARCHIVE_BYTES`): only one constant changes if the owner prefers another value. The refused file
+   is intact and opens as a folder project once unzipped.
 
 The four decisions of RM-01 § 10 stand as they are.
 
 ## 20. Promises the current code cannot keep
 
-What this contract requires that needs a mechanism that does not exist today. Sizes are S (hours),
-M (a day or two), L (several days), for one author with tests.
+What this contract requires that needs a mechanism that does not exist today, and the issue that
+builds it. Sizes are S (hours), M (a day or two), L (several days), for one author with tests.
 
-**Kept entries survive every save path** (the prerequisite; § 9.1, § 10.1, § 11):
+**Kept entries survive every save path** (the prerequisite; § 9.1, § 10.1, § 11): built, by #814
+(the archive's limits, a save over an unreadable archive), #815 and #816 (copies to and from
+folders, original bytes, colliding names), #817 (the desktop's source, recovery) and #818 and #819
+(the browser's store and its question before a lossy save). The reader of #845 refuses damaged
+archives. What is left:
 
 | Requirement | Missing mechanism | Size |
 | --- | --- | --- |
-| An archive at or past its limits is refused, on write and on read | The guard in `encodeLila` and in the readers; `LILA-ARCHIVE-LIMIT` in `CODES` and in the web app's wording | S |
-| A save over an archive that cannot be read refuses | `existingProject` tells "no file" from every other failure | S |
-| `writeLilaFile` over the same project's archive never drops its kept entries | A change in `writeLilaFileLocked` | S |
-| A folder's kept entries are known and can be read | `listKeptEntries`, `readKeptEntry` | S–M |
-| A copy to a folder writes every kept entry; a copy from a folder carries them | `writeProjectFolder` takes the kept entries and their byte source; the folder → `.lila` path builds `LilaPreserved` from the folder | M |
-| A copy writes every unchanged object and map with its original bytes, on every copy path (§ 9.1) | The folder reader keeps the bytes each loaded object (and, under RM-02, map) was read from, as `LilaPreserved.objects`; the folder writer and the cross-container paths use them; the browser store keeps `objects` | S–M |
-| A folder's kept entries are what the reader did not load, never litter | `listKeptEntries` excludes loaded maps (RM-02) and litter under every directory | S |
-| A copy into a folder never loses a name to case or Unicode form | `folderNameClash` before anything is written; `LILA-NAME-CLASH` in `CODES` and in the web app's wording | S |
-| The desktop still has the kept entries after a restart and after a restored recovery copy | `recovery-source.json`; re-authorizing and re-reading the source; treating a Save to it as in place; the main process remembers the source container per project | M |
-| The browser still has them after a reload | An IndexedDB store of `LilaPreserved`, `slugs` and `models` included — **no IndexedDB code exists** — behind an interface so tests need no new dependency; the confirmation when they are missing | M–L |
+| No entry is lost for its name (§ 3) | `readZip` collects entries in an object without a prototype, so that `__proto__` survives. No issue lists it; it fits #933, which works on the same reader | S |
 
 **Attachments:**
 
 | Requirement | Missing mechanism | Size |
 | --- | --- | --- |
-| The renderer knows which attachment entries are present (§ 5.2) | `attachments` in the answer of `lila:readProject`/`lila:openRecent` | S |
-| A save in place removes only what § 4.3 allows | `settleAttachments`, the reading of unloaded catalog files, the fresh listing inside the folder commit | M |
-| Adding a file on the desktop (§ 5.2) | A staging folder in `userData` with its staging index keyed by (document id, `sha256`), `lila:stageAttachment`, its preload and `DesktopStore` halves, clean-up at close and at launch | M |
-| Open, export one and preview on the desktop | `lila:openAttachment`, `lila:exportAttachment`, `lila:readAttachment`, with the lookup of § 5.2 in the main process (`dir: null` skipping `requireAuthorizedDir`); the first use of `shell.openPath`; a temporary folder removed at quit | M |
-| `lila:writeProject` reports what a copy lacks | Its result changes from nothing to a report; `DesktopStore.saveProject` and its callers | S |
-| `create`/`update_catalog_object` refuse `attachment` through MCP | The MCP input schemas declare the member (they strip it today) | S |
-| The viewer does not inflate attachments (§ 9.2) | The `attachments: 'skip'` option of `decodeLilaArchive` (fflate's `unzipSync` takes a filter) | S |
-| Undo after a save that removed an entry (§ 4.3) | The session byte store keeps removed entries until close: a copy to staging before removal and a staging index record per document id (desktop), the memory map (browser) | S, inside the rows above |
-| External changes to `attachments/` offer a reload | `relevantProjectFile` | S |
-| "Save a copy without attached files…" (§ 9.3) | A write that does not become the open repository: a `copy` option of `lila:writeProject` (the renderer cannot build the copy: on the desktop it does not hold the kept entries), and a command | S–M |
+| The field is understood: states, `problems`, limits, safe names (§ 2) | `project/attachments.ts` (#932) | M |
+| An archive cannot allocate past 2 GiB, whatever its size (§ 10.1) | The total and the overlap check in the readers, the total in `encodeLila`, `reason: 'inflated'` and its texts (#933, #940) | S–M |
+| A copy into a folder refuses names no folder can hold (§ 9.1) | The check in the copy plan, with `MAX_SEGMENT_BYTES` (#933) | S |
+| Both writers take staged entries, verify on a copy, and say what they did (§ 14.2) | `staged`, `baseline`, `prune`, `WriteReport` (#935) | M |
+| The renderer knows which attachment entries are present (§ 5.2) | `attachments` in the answer of `lila:readProject`/`lila:openRecent` (#938) | S |
+| A save in place removes only what § 4.3 allows | `settleAttachments` (#934), the reading of unloaded catalog files, the fresh listing inside the folder commit (#935); on the desktop, a baseline document per source (#948) | M |
+| Adding a file on the desktop (§ 5.2) | A staging folder in `userData` with its staging index keyed by (document id, `sha256`), `lila:stageAttachment`, its preload and `DesktopStore` halves, clean-up at close and at launch (#938) | M |
+| Open, export one and preview on the desktop | `lila:openAttachment`, `lila:exportAttachment`, `lila:readAttachment`, with the lookup of § 5.2 in the main process (`dir: null` skipping `requireAuthorizedDir`); the first use of `shell.openPath`; a temporary folder removed at quit (#939) | M |
+| What the desktop opens or exports is marked as downloaded (§ 16) | Setting `com.apple.quarantine` and `Zone.Identifier`; the reason `not-marked` (#939) | S |
+| `lila:writeProject` reports what a copy lacks | Its result changes from nothing to a report; `DesktopStore.saveProject` and its callers (#948) | S |
+| `create`/`update_catalog_object` refuse `attachment` with the engine's text through MCP | The engine's refusal (#934), and MCP input schemas that declare the member (they are strict and refuse it themselves today; #936) | S |
+| The viewer does not inflate attachments (§ 9.2) | The `attachments: 'skip'` option of `decodeLilaArchive` (#932), and the viewer using it (#944) | S |
+| Undo after a save that removed an entry (§ 4.3) | The session byte store keeps removed entries until close: a copy to staging before removal and a staging index record per document id (desktop), the memory map (browser) | S, inside #948 and #940 |
+| External changes to `attachments/` offer a reload | `relevantProjectFile` (#938) | S |
+| "Save a copy without attached files…" (§ 9.3) | A write that does not become the open repository: a `copy` option of `lila:writeProject` (the renderer cannot build the copy: on the desktop it does not hold the kept entries), and a command (#945) | S–M |
 | A screen to change `limits` | A repository settings surface, which does not exist | M; not required |
 
 **Not in this contract:**
 
 | Requirement | Missing mechanism | Size |
 | --- | --- | --- |
+| Files under `catalog/` or `processes/` that a folder does not know it keeps are carried by a copy (§ 9.1) | A folder reader that lists them; until then the gap is documented in `PROJECT_FORMAT.md` | S |
+| A copy into a folder on Windows keeps every V6 or unknown name | A rule for the names only Windows refuses or changes: reserved devices, a final dot or space, `< > : " \| ? *`. On macOS they are written as they are (ran); on Windows it was not tried. Attachment entries cannot have such names. To decide before a 2.0 desktop build for Windows is published | S |
 | A `.lila` of 2 GiB or more | An archive reader that takes the file in pieces, and its browser counterpart | L |
 | RM-01 § 9.3: 400 MB of renderer memory with the repository open, in the browser — at risk by reading, not measured (§ 5.3) | If the measurement fails: lazy reading of the archive (keep the `File`, read entries by slice) and a writer that reuses untouched entries | L |
 | RM-01 § 9.3: Save in 3 s / 5 s with 200 MB of attachments | Nothing, if the measurement on the reference hardware holds; otherwise the same writer | Unknown until measured |
@@ -1377,31 +1709,35 @@ Hot files, where two slices must not run in parallel: `apps/web/src/App.tsx`,
 `apps/web/src/PropertiesPanel.tsx`, `apps/web/src/strings.en.ts`, `apps/web/src/strings.es.ts`,
 `apps/web/src/app.css`.
 
-Slices 1–4 are the prerequisite — **kept entries survive every save path** — that owner decision 5
-gates a publication on and that RM-02 depends on. They need no attachment code.
+Slices 1–4 were the prerequisite — **kept entries survive every save path** — that decision 5 gates a
+publication on and that RM-02 depends on. They are **done**. Slices 5–14 are open, in epic #913.
 
-| # | Slice | Size | Where | Notes |
+| # | Slice | Size | Issues | Where, and notes |
 | --- | --- | --- | --- | --- |
-| 1 | Archive safety: the limits of § 10.1 on write and read, `existingProject` refusing, `writeLilaFile` over the same project keeping its entries | S–M | Engine only | Parallel to the web series. Hot: `strings.*` for one message |
-| 2 | Folder copies: `listKeptEntries` (what the reader did not load, no litter), `readKeptEntry`, the writer carrying kept entries placed as `placeKept` places them, the original bytes of every unchanged object (and map) on every copy path, `folderNameClash` and `LILA-NAME-CLASH`, every Save As direction at the engine | M | Engine only | After 1. Parallel to the web series. Acceptance includes: a hand-formatted unchanged object keeps its bytes on the four Save As copy paths (the browser after a reload is slice 4's, the restored recovery copy slice 3's, `lila project copy` slice 7's); an archive holding `maps/map-a.json` and `maps/Map-A.json` copied to a folder is refused naming both, nothing written, on Linux as on macOS |
-| 3 | Desktop: the main process remembers the source container, passes the kept entries on every copy, `recovery-source.json` and its restore | M | **Needs desktop**: `main.ts`, `keptEntries.ts`, `recovery.ts`, `DesktopStore.ts` | After 2. Hot: `App.tsx` (`restaurarCopia`), `strings.*` |
-| 4 | Browser: the IndexedDB store of `LilaPreserved`, Save after a reload, the confirmation when entries are missing | M–L | `apps/web/src/store/`, `project.ts` | After 1. Parallel to 2–3. Hot: `strings.*` |
-| 5 | The attachment model: grammar, validation V1–V8, `attachmentIndex`, `limitsOf` and the 1 GiB ceiling, `safeExportName`, `attachments: 'skip'` | M | Engine only | Parallel to the web series. No hot file |
-| 6 | Operations: `attachFile`, `detachFile`, `settleAttachments` with the folder's fresh listing, `pruneAttachments`, `verifyAttachment`; `attachment` refused by create/update | M | Engine only | After 2 and 5 |
-| 7 | CLI and MCP: `catalog attach|detach|extract|attachments`, `project copy`, `project limits`, the summaries, `attachmentsRemoved`, the MCP schemas; `docs/CLI.md`, `docs/MCP.md` | M | Engine and `packages/mcp` | After 6 |
-| 8 | Desktop attachments: staging folder, the four channels, `attachments` in `readProject`, the write report, the watcher rule | L | **Needs desktop**: `bridge.ts`, `main.ts`, `preload.cts`, `DesktopStore.ts`, `projectWatcher.ts` | After 3 and 6. Hot: `strings.*` |
-| 9 | Browser attachments: staging in the byte store, download of one file | S–M | `apps/web/src/store/` | After 4 and 6 |
-| 10 | The document form: add, replace, remove, open, export, states, the image preview | M | `CatalogPanel.tsx`, `catalogo.ts` | After 8 and 9. Hot: `App.tsx`, `strings.*`, `app.css` |
-| 11 | A mark on documents that have a file, in the pickers | S | `SelectorCatalogo.tsx` | Hot: `PropertiesPanel.tsx`, `app.css`. Optional |
-| 12 | The viewer skips attachments | S | `Visor.tsx` | After 5. Independent |
-| 13 | "Save a copy without attached files…", "Remove unreferenced attachments" | S–M | **Needs desktop** for the copy | Hot: `App.tsx`, `strings.*` |
-| 14 | Measure § 10.2, the browser's memory and the size a tab can read, on the reference hardware A and B, in the app | S | — | Closes the performance acceptance; may open the mechanisms of § 20 |
+| 1 | Archive safety: the limits of § 10.1 on write and read, a save in place over an unreadable archive refusing, `writeLilaFile` over the same project keeping its entries | S–M | **Done:** #814 | Engine. The refusal of damaged archives came after, in #845 |
+| 2 | Folder copies: kept entries listed, read, placed and carried; original bytes; `LILA-NAME-CLASH` | M | **Done:** #815, #816 | Engine |
+| 3 | Desktop: the source container of each project, `recovery-source.json` and its restore | M | **Done:** #817 | Desktop |
+| 4 | Browser: the IndexedDB store, Save after a reload, the question when entries are missing | M–L | **Done:** #818, #819 | `apps/web/src/store/`, `project.ts` |
+| 5 | The attachment model: grammar, validation V1–V8, `attachmentIndex`, `limitsOf` and the 1 GiB ceiling, `safeExportName`, `attachments: 'skip'` | M | #932 | Engine only |
+| – | Security of the container: the inflate bound, overlapping records, names a folder cannot hold | M | #933 | Engine only. Shares `lila.ts` with #932 |
+| 6 | Operations: `attachFile`, `detachFile`, `settleAttachments`, `pruneAttachments`, the refusal of `attachment` (#934); both writers with `staged`, `baseline`, `prune` and the report (#935) | M + L | #934, #935 | Engine only. After 5 |
+| 7 | CLI and MCP: `catalog attach|detach|extract|attachments`, the summaries, the MCP schemas (#936); `project copy`, `project limits` (#937); `docs/CLI.md`, `docs/MCP.md` | M + S | #936, #937 | Engine and `packages/mcp`. After 6 |
+| 8 | Desktop: the staging folder, presence and the watcher (#938); saving, the report, undo and recovery (#948); open, export, read and the downloaded-file mark (#939) | L | #938, #948, #939 | **Needs desktop.** After 6, in that order. Hot: `strings.*`; #948 also `App.tsx` |
+| 9 | Browser: the session byte store with staged files, download of one file, the text of an archive too large to unpack | M | #940 | `apps/web/src/store/`. After 8 |
+| 10 | The document form: add, replace, remove, states (#941); open, export, the image preview (#942) | M + S | #941, #942 | After 9. Hot: `App.tsx`, `strings.*`, `app.css` |
+| 11 | A mark on documents that have a file, in the pickers | S | #943 | Hot: `strings.*`, `app.css` |
+| 12 | The viewer skips attachments | S | #944 | `Visor.tsx`, `project.ts` |
+| 13 | "Save a copy without attached files…", "Remove unreferenced attachments" | S–M | #945 | **Needs desktop** for the copy. Hot: `App.tsx`, `strings.*` |
+| 14 | Measure § 10.2, the browser's memory and the size a tab can read | S | #946 | Closes the performance acceptance; may open the mechanisms of § 20 |
 
-Attachments become usable with slice 10.
+The desktop and web slices run one at a time: #938, #948, #939, #940, #941, #942, #943, #944, #945,
+then #946. Attachments become usable with slice 10.
 
 ## 22. Proposed edits to shared documents
 
-Applied by the orchestrator, not by this change. The exact text is in the pull request; in short:
+Proposed by ADR-036 and applied since, except `PROJECT_FORMAT.md`, which says "Attachments are not
+part of this version" until #936 changes it. ADR-038 added the last sentence of RM-01 § 6's and
+§ 8's points. In short:
 
 - **RM-01 § 1.2:** the ceiling of each `limits` member is 1,073,741,824, and "the app changes it
   from the repository's settings" becomes "by hand or with the CLI".
@@ -1413,24 +1749,30 @@ Applied by the orchestrator, not by this change. The exact text is in the pull r
 - **RM-01 § 6:** stands, with pointers here; Metadata (state `invalid`, not "missing"), Integrity
   (no `problems` line for a hash mismatch; a copy is never refused), Before Save (the staged copy
   stays until the repository is closed), "Immutable and shared" (the rule of § 4.3), Types (an empty
-  file is refused).
+  file is refused). A `name` with another extension than `file` is not invalid, and in the browser a
+  file added is in memory only until Save.
 - **RM-01 § 7:** the recovery copy records its source (`recovery-source.json`); Browser and Browser
   recovery describe the mirror plus the byte store.
 - **RM-01 § 8:** `E-LIMITE-ARCHIVO` and `E-NOMBRE-DUPLICADO` join the new codes; `E-ADJUNTO` has
-  reasons.
+  reasons. `E-ARCHIVO-DANADO` joins them, and `E-LIMITE-ARCHIVO` also means "too large once unpacked".
 - **RM-01 § 9.3:** no number changes. The memory budget stands; the browser's risk is recorded for
   the ticket that closes the performance acceptance.
 - **`PROJECT_FORMAT.md`:** "Attachments are not part of this version" and the place of
   `attachments/` among the reserved names, once the code exists — never before; and the sentence on
   what Save As carries, which is incomplete today.
-- **`DECISIONS.md`:** ADR-036.
+- **`DECISIONS.md`:** ADR-036, amended by ADR-038.
 
 ## Where the code will be
 
-Not built yet. `packages/engine/src/project/attachments.ts` (the model, the index, the operations;
-browser-safe), `packages/engine/src/project/lila.ts` (the limits, the `skip` option),
-`packages/engine/src/project-fs/attachments.ts`, `projectIO.ts` and `lilaFile.ts` (the disk half),
-`packages/engine/src/cli-catalog.ts` (the commands), `apps/desktop/src/bridge.ts`, `main.ts`,
-`keptEntries.ts`, `recovery.ts` and `projectWatcher.ts` (the channels, the staging folder, the
-source of a recovery copy, the watcher), `apps/web/src/store/` and `project.ts` (the byte store),
-`apps/web/src/CatalogPanel.tsx` (the form). Engine `core/` stays free of attachment code.
+The kept entries are built: `lila.ts` and `zip.ts` in `packages/engine/src/project/`, `projectIO.ts`
+and `lilaFile.ts` in `packages/engine/src/project-fs/`, `keptEntries.ts` and `recovery.ts` in
+`apps/desktop/src/`, `store/keptStore.ts` and `project.ts` in `apps/web/src/` (§ 14.1).
+
+Attachments are not built yet. `packages/engine/src/project/attachments.ts` (the model, the index,
+the operations; browser-safe), `packages/engine/src/project/lila.ts` and `zip.ts` (the inflate
+bound, the `skip` option), `packages/engine/src/project-fs/attachments.ts`, `projectIO.ts` and
+`lilaFile.ts` (the disk half), `packages/engine/src/cli-catalog.ts` (the commands),
+`apps/desktop/src/attachments.ts`, `bridge.ts`, `main.ts`, `keptEntries.ts`, `recovery.ts` and
+`projectWatcher.ts` (the channels, the staging folder, the baseline, the watcher),
+`apps/web/src/store/` and `project.ts` (the byte store), `apps/web/src/CatalogPanel.tsx` (the form).
+Engine `core/` stays free of attachment code.

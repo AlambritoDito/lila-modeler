@@ -339,10 +339,11 @@ IPC boundary (`structuredClone`) and goes into the browser's `localStorage` mirr
   `\`, is reported on opening, and a copy is refused (`LILA-ENTRY-PATH`) rather than leave it out;
   a file that cannot be read is refused when a copy reaches it (`E-CAMBIO-EXTERNO`), and so is an
   entry that changes while a copy reads it. A save in place leaves them alone. From a `.lila`,
-  every kept entry becomes a file, one this build does not understand included; but files under a
-  `catalog/` folder that is not a type name, or under a `processes/<slug>/` the manifest does not
-  list, are neither kept entries nor foreign files of a folder yet, so they do not come back from a
-  folder into a `.lila`.
+  every kept entry becomes a file, one this build does not understand included; but files under
+  `catalog/` that are not `catalog/<type>/<name>.json` with a valid type name, files under a
+  `processes/<slug>/` the manifest does not list, and files that are not Lila's inside a listed one
+  are not kept entries of a folder yet, so a copy of that folder leaves them behind without a
+  message.
 - **The desktop** remembers, for the open project, the `.lila` or folder it was last read from or
   written to (#817). A save there is in place, whatever the command is called; a save anywhere else
   is a copy that carries them, in every direction (`.lila` or folder to `.lila` or folder). Its

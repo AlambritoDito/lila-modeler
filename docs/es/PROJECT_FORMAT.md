@@ -354,10 +354,11 @@ ninguno de los dos lleva bytes con honestidad. La regla es la de [adjuntos](ATTA
   de dejarlo fuera; un archivo que no se puede leer se rechaza cuando una copia llega a él
   (`E-CAMBIO-EXTERNO`), igual que una entrada que cambia mientras una copia la lee. Un guardado en
   el sitio los deja en paz. Desde un `.lila`, cada entrada conservada pasa a ser un archivo, incluida
-  una que esta versión no entiende; pero los archivos bajo una carpeta de `catalog/` que no es un
-  nombre de tipo, o bajo un `processes/<slug>/` que el manifiesto no lista, todavía no son ni
-  entradas conservadas ni archivos ajenos de una carpeta, así que no vuelven de una carpeta a un
-  `.lila`.
+  una que esta versión no entiende; pero los archivos bajo `catalog/` que no son
+  `catalog/<tipo>/<nombre>.json` con un nombre de tipo válido, los que están bajo un
+  `processes/<slug>/` que el manifiesto no lista y los que no son de Lila dentro de uno listado
+  todavía no son entradas conservadas de una carpeta, así que una copia de esa carpeta los deja
+  atrás sin decirlo.
 - **El escritorio** recuerda, para el proyecto abierto, el `.lila` o la carpeta de donde lo leyó o
   donde lo escribió por última vez (#817). Guardar ahí es un guardado en el sitio, se llame como se
   llame la orden; guardar en cualquier otro sitio es una copia que las lleva, en todas las

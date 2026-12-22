@@ -1092,8 +1092,12 @@ refusing a `unitRef`, `parentRef` or `ownerRef` it adds that names no object (#7
 ## ADR-036 — RM-04: attachments (file bytes inside a repository)
 
 **Status:** Accepted (2026-12-08) as the contract for the ADONIS-parity sessions; the owner
-decisions still pending are listed in § 19 of the contract. Not implemented. Refines § 6 of
-ADR-032's contract.
+decisions still pending are listed in § 19 of the contract. Point 3 and the archive limits of
+point 6 are built (#814–#819). Attachments themselves are not (epic #913). Refines § 6 of ADR-032's
+contract.
+
+Note (2026-12-22): amended by ADR-038 — what an archive may take once unpacked, names a folder cannot
+hold, the downloaded-file mark, and where the browser keeps a file that was added and not saved.
 
 Context: RM-01 (ADR-032) specified attachments in § 1.2, § 1.5, § 5 and § 6, but lot A1 built
 neither them nor the storage design they assumed (a change-set store and an IndexedDB working
@@ -1167,6 +1171,44 @@ ingestion, aggregation and free thresholds are out.
 
 ---
 
+## ADR-038 — RM-04 amended: hostile archives, folder names, downloaded files
+
+**Status:** Proposed (2026-12-22) as the contract for the attachments epic (#913); the owner decisions
+are listed in § 19 of the contract. Not implemented. Amends ADR-036.
+
+ADR-036 was written on 2.0.0-alpha.2, before kept entries survived a copy. `docs/ATTACHMENTS.md` now
+describes what #814–#819 and #845 built, and settles what they left open:
+
+1. **What an archive takes once unpacked is bounded.** A `.lila` of 1.1 MB made by hand allocates
+   525 MB today, and nothing stops it. Before anything is inflated or copied, a reader adds the larger
+   of the two sizes of every record and refuses 2,147,483,648 bytes or more
+   (`E-LIMITE-ARCHIVO`, `reason: 'inflated'`); two records that overlap are a damaged archive
+   (`E-ARCHIVO-DANADO`). The writer keeps to the same total. The file is never touched, and opens as
+   a folder project once unzipped.
+2. **A copy into a folder refuses a name no folder can hold** (U+0000; a segment over 255 bytes; a
+   last segment over 205, which leaves room for the temporary names) before writing anything, with
+   `LILA-ENTRY-PATH`.
+3. **What the desktop opens or exports from a repository is marked as downloaded** (macOS quarantine,
+   Windows `Zone.Identifier`), because the allowlist alone does not stop a macro in an ODF file or a
+   script in an SVG. An open that cannot be marked is refused (`not-marked`); an export says so.
+4. **`file` must name an entry whose hash is `sha256`; its extension need not be that of `name`.**
+   The entry's extension decides what opens the file, so a `name` like `report.pdf.exe` is harmless
+   and the file stays usable.
+5. **In the browser a file added and not saved is in memory only.** The document mirror holds the last
+   saved project, so bytes stored before a save would belong to a field a reload does not restore.
+6. **Both writers take the staged entries and the baseline, and report** what they wrote, removed,
+   left out and found damaged. Without a baseline nothing is removed.
+
+Checked on published releases: version 3 is what protects attachments from them, since none can open
+it. A *Save as* onto such a file from 1.0.x replaces it whole, after the system's own question, and no
+rule here can change that.
+
+Consequences: no new public code; one new reason of `E-ADJUNTO`. A real project that unpacks to 2
+GiB or more and opens today is refused. Names only Windows refuses, in kept entries that are not
+attachments, are left to an issue of their own.
+
+---
+
 ## See also
 
 - `LILA_MODELER_ESTRUCTURA.md` — the full structure document (source of truth for every ADR in this file).
@@ -1177,7 +1219,9 @@ ingestion, aggregation and free thresholds are out.
 - `docs/REPOSITORY_CONTRACT.md` — operational contract of ADR-032 (repository version 3, catalog objects, identity, per-object storage).
 - `docs/MAPS_FORMAT.md` — operational contract of ADR-034 (RM-02: `maps/`, the drawn macroprocess map).
 - `docs/CATALOG_TYPES.md` — operational contract of ADR-035 (RM-03: positions, persons, risks, controls, KPIs, risk scales and `role.poolLinks`).
-- `docs/ATTACHMENTS.md` — operational contract of ADR-036 (RM-04: attachments — the field, the entry, limits, storage per front end, recovery — and kept entries on every save path).
+- `docs/ATTACHMENTS.md` — operational contract of ADR-036 (RM-04: attachments — the field, the
+  entry, limits, storage per front end, recovery — and kept entries on every save path), amended by
+  ADR-038 (hostile archives, folder names, downloaded files).
 - `docs/KPI_MEASUREMENTS.md` — operational contract of ADR-037 (RM-05: KPI measurements — file, identity, status, age, simulated values, Excel/CSV).
 - `docs/DECISIONS-corpus-previo.md` — original text of ADR-001 through ADR-008 (earlier corpus, project then called *Open Process Platform*).
 - `BACKLOG.md` — breakdown into epics and tickets per milestone.
