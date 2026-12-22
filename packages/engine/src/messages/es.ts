@@ -689,6 +689,11 @@ export const es: Catalog = {
     docNotInCatalog: (id) => `${id} (no está en el catálogo)`,
     docContents: () => 'Contenido',
     docPersonOmitted: () => 'una persona (nombre omitido)',
+    mapUsedBy: (count, partial) => {
+      const processes = `${count === 1 ? 'Lo usa' : 'Lo usan'}${partial ? ' al menos' : ''} ${n(count, 'proceso', 'procesos')}`;
+      return count === 0 && !partial ? 'No lo usa ningún proceso' : processes;
+    },
+    mapRelationsLeftOut: (count) => `${n(count, 'relación queda', 'relaciones quedan')} fuera (límite 4000).`,
     docUnknownValue: () => 'un valor que Lila no conoce',
 
     riskReportTitle: () => 'Informe de riesgos y controles',

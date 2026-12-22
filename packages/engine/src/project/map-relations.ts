@@ -134,6 +134,19 @@ export function mapRelations(
   return { relations, processes, partial: (usage.unreadable?.length ?? 0) > 0, notListed: total - relations.length };
 }
 
+/**
+ * The number of processes that use an object of the map (§ 4.4): those with a relation of the row
+ * `uses`. `undefined` when the result says nothing of it: no such object on the map, or a type
+ * that is no end of that row.
+ */
+export function mapUsedBy(result: MapRelations, type: string, id: string): number | undefined {
+  const { source } = MAP_RELATIONS['uses']!;
+  const list = result.processes.get(catalogKey({ type, id }));
+  if (list === undefined || !('usage' in source) || !Object.hasOwn(source.usage, type)) return undefined;
+  const counted = source.usage[type]!;
+  return list.filter((process) => process.relations.some((token) => counted.includes(token))).length;
+}
+
 /** `labels` and `moreLabels` of a relation (§ 4.3, rule 2). The cut never splits a surrogate pair. */
 function labelled(labels: ReadonlySet<string> | undefined): Pick<MapRelation, 'labels' | 'moreLabels'> {
   if (labels === undefined) return {};
