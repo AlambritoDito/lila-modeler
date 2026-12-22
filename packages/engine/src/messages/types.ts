@@ -456,8 +456,8 @@ export interface CliMessages {
   exportOutRequired: (kind: string) => string;
   exportTargetIsSource: (target: string) => string;
   exportTargetInProject: (target: string) => string;
-  /** `code` is the reader's `E-…`. */
-  exportFolderUnreadable: (folder: string, code: string) => string;
+  /** `code` is the reader's own; `reason` says what it found. */
+  exportFolderUnreadable: (folder: string, code: string, reason: 'model' | 'link' | 'manifest') => string;
   exportFileNeeded: (path: string) => string;
   exportRunAndScenario: () => string;
   /* --- the run overlay of `lila export diagram` / `export_diagram` (#669) -- */

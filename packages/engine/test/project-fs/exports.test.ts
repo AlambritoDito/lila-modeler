@@ -580,6 +580,31 @@ describe('a project folder (#745)', () => {
     expect(html.data).toContain('Billing clerk');
   });
 
+  test('--run, --scenario and an extends outside the project select and read as in the .lila', async () => {
+    const lila = join(dir, 'p.lila');
+    await pedidoWithRuns(lila, ['as-is.scenario.json', 'to-be-3-cajeros.scenario.json']);
+    const decoded = decodeLila(readFileSync(lila));
+    const runs = decoded.runs.map((run) => ({
+      ...run,
+      inputs: { ...run.inputs, scenario: { ...run.inputs.scenario, extends: '../outside.scenario.json' } },
+    }));
+    writeFileSync(lila, encodeLila({ ...decoded, runs }));
+    const outside = join(dir, 'outside.scenario.json');
+    writeFileSync(outside, '{}');
+    const folder = asFolder(lila, join(dir, 'p'));
+    const html = async (file: string, selection: { run?: string; scenario?: string }) =>
+      (await exportDocument({ file, ...selection, format: 'html', date })).data;
+    for (const selection of [{ run: 'run-2' }, { scenario: 'as-is' }]) {
+      expect(await html(folder, selection)).toBe(await html(lila, selection));
+    }
+    for (const file of [lila, folder]) {
+      await expect(html(file, {})).rejects.toThrow(/several scenarios|as-is\.scenario\.json, to-be/);
+      await expect(html(file, { run: 'run-9' })).rejects.toThrow(/has no run "run-9"/);
+    }
+    rmSync(outside);
+    for (const file of [lila, folder]) await expect(html(file, { run: 'run-1' })).rejects.toThrow(/outside\.scenario\.json/);
+  });
+
   test('the CLI: the same results, and no file of the folder is a destination', async () => {
     const lila = join(dir, 'p.lila');
     await pedidoWithRuns(lila, ['as-is.scenario.json']);

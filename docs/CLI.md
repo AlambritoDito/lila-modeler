@@ -142,7 +142,8 @@ the app uses:
 
 **A project folder** (#745, `docs/PROJECT_FORMAT.md`) is taken by `doc` and `results` in place of
 the `.lila`, named by itself or by its `lila-project.json`, and gives the same files as the `.lila`
-of those contents. A folder without that manifest is refused, and so is one whose manifest is broken
+of those contents, unless a file of the folder starts with a byte order mark: a `.lila` reads such a
+file and a folder does not. A folder without that manifest is refused, and so is one whose manifest is broken
 or that lacks a model. A scenario or run that cannot be read is left out, as in a `.lila`. No file of
 the folder's project layout is ever a destination, `--force` or not; a new file in the folder is
 written as anywhere else. `diagram` takes no folder.

@@ -802,11 +802,11 @@ export const en: Catalog = {
       `${target} is the file being exported; nothing was written. Choose another destination.`,
     exportTargetInProject: (target) =>
       `${target} is a file of the project being exported; nothing was written. Choose another destination.`,
-    exportFolderUnreadable: (folder, code) =>
+    exportFolderUnreadable: (folder, code, reason) =>
       `${folder} cannot be read as a project folder (${code}): ` +
-      (code === 'E-SIN-MODELO'
+      (reason === 'model'
         ? 'a model.bpmn is missing.'
-        : code === 'E-SYMLINK'
+        : reason === 'link'
           ? 'a model or a process folder is a symbolic link, which is not followed.'
           : 'lila-project.json is broken, a symbolic link or of a version this build does not read.'),
     exportFileNeeded: (path) => `"${path}" ends with a slash; name the file to write.`,

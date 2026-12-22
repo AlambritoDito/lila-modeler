@@ -811,11 +811,11 @@ export const es: Catalog = {
       `${target} es el archivo que se exporta; no se escribió nada. Elige otro destino.`,
     exportTargetInProject: (target) =>
       `${target} es un archivo del proyecto que se exporta; no se escribió nada. Elige otro destino.`,
-    exportFolderUnreadable: (folder, code) =>
+    exportFolderUnreadable: (folder, code, reason) =>
       `${folder} no se puede leer como carpeta de proyecto (${code}): ` +
-      (code === 'E-SIN-MODELO'
+      (reason === 'model'
         ? 'falta un model.bpmn.'
-        : code === 'E-SYMLINK'
+        : reason === 'link'
           ? 'un modelo o una carpeta de proceso es un enlace simbólico, que no se sigue.'
           : 'lila-project.json está dañado, es un enlace simbólico o es de una versión que esta versión no lee.'),
     exportFileNeeded: (path) => `"${path}" termina en barra; nombra el archivo que se escribe.`,

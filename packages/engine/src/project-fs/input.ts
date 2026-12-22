@@ -223,8 +223,9 @@ export async function openExportSource(
     // `readProjectFolder` rebuilds a manifest it cannot use, with an id of its own.
     if (document.id !== manifest.id) throw new ProjectIOError('E-MANIFEST', MANIFEST_FILE);
   } catch (error) {
-    if (error instanceof ProjectIOError) throw new Error(C.exportFolderUnreadable(path, error.code));
-    throw error;
+    if (!(error instanceof ProjectIOError)) throw error;
+    const reason = error.code === 'E-SIN-MODELO' ? 'model' : error.code === 'E-SYMLINK' ? 'link' : 'manifest';
+    throw new Error(C.exportFolderUnreadable(path, error.code, reason));
   }
   return selectProcess({ path, document, snapshot: { mtimeMs: 0, size: 0, ino: 0 } }, options, processesOf(document).map(asArchived));
 }
