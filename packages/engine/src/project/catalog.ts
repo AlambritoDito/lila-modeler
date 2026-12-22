@@ -46,7 +46,7 @@ export interface CatalogObject {
 /** The known fields of each type, in the order a writer puts them (RM-01 § 2.1, § 2.2). */
 const ENVELOPE = ['type', 'id', 'name', 'description', 'revision', 'attributes'] as const;
 export const TYPE_FIELDS: Readonly<Record<KnownCatalogType, readonly string[]>> = {
-  role: ['unitRef'],
+  role: ['unitRef', 'poolLinks'],
   unit: ['parentRef'],
   system: ['ownerRef', 'url'],
   document: ['ownerRef', 'url', 'attachment'],
@@ -93,10 +93,19 @@ function isDate(value: unknown): boolean {
   const time = Date.parse(`${value}T00:00:00Z`);
   return !Number.isNaN(time) && new Date(time).toISOString().startsWith(value);
 }
-/** @internal a level list a grid can be built from (RM-03 § 4.4). */
-export const isLevels = (value: unknown): value is string[] =>
+const isLevels = (value: unknown): value is string[] =>
   Array.isArray(value) && value.length >= 2 && value.length <= 10 && value.every((label) => typeof label === 'string' && label.trim() !== '');
 const levels: FieldRule = { holds: isLevels, detail: 'must be a list of 2 to 10 labels, none empty.', required: true };
+
+/**
+ * The likelihood and impact level counts of a scale, `null` when it has no grid (RM-03 § 2.6). It
+ * reads every label, and labels may be long: once per scale and call, never once per risk.
+ * @internal
+ */
+export function gridOf(scale: CatalogObject): readonly [number, number] | null {
+  const { likelihoodLevels: likelihood, impactLevels: impact } = scale;
+  return isLevels(likelihood) && isLevels(impact) ? [likelihood.length, impact.length] : null;
+}
 
 /** RM-03 § 4.4: named bands, `from` strictly ascending from 1 up to the largest score of the two level lists. */
 function areBands(value: unknown, scale: CatalogObject): boolean {

@@ -7,6 +7,7 @@
  */
 import { readCatalogReferences, type CatalogReference } from '../bpmn/annotate.js';
 import type { CatalogObject } from './catalog.js';
+import { poolLinkUses, type PoolLinkUse } from './pool-links.js';
 import { processesOf, processIds } from './repository.js';
 import type { ProjectDocument } from './types.js';
 
@@ -83,6 +84,8 @@ export interface UsageIndex {
    */
   readonly uses: Readonly<Record<string, readonly CatalogUse[]>>;
   readonly unresolved: readonly UnresolvedReference[];
+  /** The `poolLinks` of the roles (RM-03 § 8.3): a process and a pool are not catalog objects, so not uses. */
+  readonly poolLinks: readonly PoolLinkUse[];
   /** BPMN process ids declared by more than one process (RM-01 § 3.2), with the slugs that declare each. */
   readonly duplicateProcessIds: readonly { readonly id: string; readonly slugs: readonly string[] }[];
 }
@@ -174,5 +177,5 @@ export async function usageIndex(document: ProjectDocument): Promise<UsageIndex>
   for (const [key, list] of Object.entries(objects.uses)) for (const use of list) uses[key]!.push(use);
   for (const reference of objects.unresolved) unresolved.push(reference);
   const duplicateProcessIds = [...declared].filter(([, slugs]) => slugs.length > 1).map(([id, slugs]) => ({ id, slugs }));
-  return { uses, unresolved, duplicateProcessIds };
+  return { uses, unresolved, poolLinks: poolLinkUses(document), duplicateProcessIds };
 }

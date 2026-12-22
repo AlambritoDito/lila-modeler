@@ -1,6 +1,6 @@
 /**
  * The catalog panel (#674, RM-01 § 2.3, § 2.4, § 3.4, § 4): one place to list the roles, units,
- * systems and documents of the repository, see where each is used and go there, create and rename.
+ * systems, documents, positions and persons (#789, RM-03 § 4) of the repository, see where each is used and go there, create and rename.
  * A modal `<dialog>` opened from the File menu and ⌘K (`App.tsx`), mounted only while open, as the
  * command palette: the browser traps the focus and closes on Esc, and closing puts the focus back
  * where it was.
@@ -18,11 +18,12 @@
  * cannot be an id gets a generated id and those references are rewritten in every process. Each of
  * these is the last catalog change, so «Undo last catalog change» takes it back whole.
  */
-import { catalogKey, isEditableCatalogObject, type CatalogAttribute, type CatalogFields, type CatalogObject, type CatalogUse, type KnownCatalogType, type ProcessUse } from '@lila-modeler/engine/project';
+import { catalogKey, isEditableCatalogObject, roleHolders, type CatalogAttribute, type CatalogFields, type CatalogObject, type CatalogUse, type KnownCatalogType, type ProcessUse } from '@lila-modeler/engine/project';
 import { useEffect, useId, useRef, useState } from 'react';
 import { adoptionPlaces, adoptionRewrites, type DeleteChoice } from './catalogDelete';
 import { groupCatalog, isProcessUse, repeatsName, unitDescendants, unitRows, usesOf, type CatalogIndexState, isPanelType, PANEL_TYPES, type PanelType } from './catalogo';
 import { useStrings } from './i18n';
+import { ListaCatalogo } from './ListaCatalogo';
 import { SelectorCatalogo, type CatalogoPanel } from './SelectorCatalogo';
 
 interface Props {
@@ -259,6 +260,15 @@ export function CatalogPanel({ catalogo, indice, procesos, actualizar, eliminar,
       const valor = objeto[campo];
       return typeof valor === 'string' ? valor : undefined;
     };
+    // #675: a value that cannot be an id is reviewed here: the panel is already open.
+    const catalogoDetalle: CatalogoPanel = { ...catalogo, revisarAdopcion: (type, id) => { elegir(null); setAdopcion({ type, id }); } };
+    /** The ids a list field stores; a read-only object may hold anything, and shows no picker. */
+    const ids = (campo: 'roleRefs' | 'positionRefs'): readonly string[] => (objeto[campo] ?? []) as readonly string[];
+    const lista = (campo: 'roleRefs' | 'positionRefs', tipo: KnownCatalogType): React.JSX.Element => (
+      <ListaCatalogo campo={P.campos[campo]} tipo={tipo} ids={ids(campo)} catalogo={catalogoDetalle} onCambiar={(valor) => cambiar({ [campo]: valor })} />
+    );
+    const responsables = objeto.type === 'role' ? roleHolders(objetos, objeto.id) : null;
+    const quienes = responsables === null ? [] : [...responsables.positions, ...responsables.persons];
     const referencia = (campo: 'unitRef' | 'parentRef' | 'ownerRef', tipo: KnownCatalogType): React.JSX.Element => (
       <label className="campo">
         <span>{P.campos[campo]}</span>
@@ -266,7 +276,7 @@ export function CatalogPanel({ catalogo, indice, procesos, actualizar, eliminar,
           campo={P.campos[campo]}
           tipo={tipo}
           valor={texto(campo)}
-          catalogo={{ ...catalogo, // The current value stays, so a cycle already in the file shows its parent by name.
+          catalogo={{ ...catalogoDetalle, // The current value stays, so a cycle already in the file shows its parent by name.
           objetos: objetos.filter((o) => o !== objeto && (o.id === texto(campo) || !(campo === 'parentRef' && o.type === 'unit' && debajo.has(o.id)))) }}
           onElegir={(id) => cambiar({ [campo]: id === '' ? null : id })}
         />
@@ -276,7 +286,7 @@ export function CatalogPanel({ catalogo, indice, procesos, actualizar, eliminar,
     const usos = usesOf(indice, objeto);
     return (
       <section className="catalogo-detalle campos" aria-label={P.detalle(objeto.name)} key={catalogKey(objeto)}>
-        {!editable && <p className="catalogo-nota">{P.soloLectura(objeto.type)}</p>}
+        {!editable && <p className="catalogo-nota">{isPanelType(objeto.type) ? P.soloLecturaCampo : P.soloLectura(objeto.type)}</p>}
         <label className="campo">
           <span>{P.nombre}</span>
           {editable
@@ -290,6 +300,7 @@ export function CatalogPanel({ catalogo, indice, procesos, actualizar, eliminar,
             />
             : <output>{objeto.name}</output>}
         </label>
+        {objeto.type === 'person' && <p className="catalogo-nota">{P.datosPersonales}</p>}
         <div className="campo"><span>{P.id}</span><output className="mono">{objeto.id}</output></div>
         <div className="campo"><span>{P.tipoCampo}</span><output>{nombreTipo(objeto.type)}</output></div>
         <label className="campo">
@@ -300,6 +311,15 @@ export function CatalogPanel({ catalogo, indice, procesos, actualizar, eliminar,
         </label>
         {objeto.type === 'role' && referencia('unitRef', 'unit')}
         {objeto.type === 'unit' && referencia('parentRef', 'unit')}
+        {editable && objeto.type === 'position' && <>
+          {referencia('unitRef', 'unit')}
+          {lista('roleRefs', 'role')}
+          <label className="campo catalogo-casilla">
+            <input type="checkbox" checked={objeto['head'] === true} onChange={(e) => cambiar({ head: e.target.checked ? true : null })} />
+            <span>{P.campos.head}</span>
+          </label>
+        </>}
+        {editable && objeto.type === 'person' && lista('positionRefs', 'position')}
         {(objeto.type === 'system' || objeto.type === 'document') && <>
           {referencia('ownerRef', 'role')}
           <label className="campo">
@@ -358,6 +378,16 @@ export function CatalogPanel({ catalogo, indice, procesos, actualizar, eliminar,
             </ul>}
           </>}
         </div>
+        {responsables !== null && <div className="campo">
+          <span id={`${base}-responsables`}>{P.responsables}</span>
+          {quienes.length === 0
+            ? <output>{P.sinResponsables}</output>
+            : <ul className="catalogo-usos" aria-labelledby={`${base}-responsables`}>
+              {quienes.map((quien) => (
+                <li key={catalogKey(quien)}><button type="button" className="catalogo-uso" onClick={() => { elegir(catalogKey(quien)); setAtributoNombre(''); setAtributoValor(''); buscador.current?.focus(); }}>{quien.name}</button></li>
+              ))}
+            </ul>}
+        </div>}
         {editable && <div className="acciones">
           <button type="button" className="boton" aria-label={P.borrarDe(objeto.name)} onClick={() => borrar(objeto)}>{P.borrar}</button>
         </div>}
@@ -441,13 +471,14 @@ export function CatalogPanel({ catalogo, indice, procesos, actualizar, eliminar,
             <input
               type="text"
               aria-label={P.nuevoNombre}
-              aria-describedby={repeatsName(objetos, nuevoTipo, nuevoNombre) ? `${base}-repetido` : undefined}
+              aria-describedby={[nuevoTipo === 'person' ? `${base}-personales` : '', repeatsName(objetos, nuevoTipo, nuevoNombre) ? `${base}-repetido` : ''].join(' ').trim() || undefined}
               placeholder={P.nuevoNombre}
               value={nuevoNombre}
               onChange={(e) => setNuevoNombre(e.target.value)}
             />
             <button type="submit" className="boton" disabled={nuevoNombre.trim() === ''}>{P.crear}</button>
             {repeatsName(objetos, nuevoTipo, nuevoNombre) && <small className="catalogo-aviso" id={`${base}-repetido`} role="status">{P.nombreRepetido(P.tipo[nuevoTipo])}</small>}
+            {nuevoTipo === 'person' && <small className="catalogo-nota" id={`${base}-personales`}>{P.datosPersonales}</small>}
           </form>
           {grupos.length === 0 && <p className="catalogo-vacio">{P.sinResultados}</p>}
           {grupos.map((grupo) => (

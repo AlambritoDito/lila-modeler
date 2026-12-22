@@ -164,7 +164,7 @@ mismo pipeline (`loadResolvedScenario`, `validateScenario`, `writeJsonAtomic`).
   summary, notes }`.
 - **`delete_process({ project, process, removeReferences?, dryRun?, locale? })`** (#634) — borra un
   proceso con sus escenarios y sus corridas guardadas. Devuelve `{ file, dryRun, written, process,
-  name, removedScenarios, removedRuns, slugs, detached, summary, notes }`.
+  name, removedScenarios, removedRuns, slugs, detached, updatedRoles?, summary, notes }`.
 - **`rename_scenario({ project, process?, scenario, name, dryRun?, locale? })`** (#634) — renombra un
   escenario; su archivo no cambia. Devuelve `{ file, dryRun, written, process, entry, before,
   after, revision, summary, notes }`.
@@ -185,7 +185,7 @@ mismo pipeline (`loadResolvedScenario`, `validateScenario`, `writeJsonAtomic`).
   mismo que `create_catalog_object`.
 - **`find_usages({ project, id?, type?, locale? })`** (#672) — dice dónde se usan los objetos, sin
   escribir nada. Devuelve `{ file, type?, id, resolved, uses }` para un id, o `{ file, uses,
-  unresolved, duplicateProcessIds }`.
+  unresolved, poolLinks, duplicateProcessIds }`.
 - **`adopt_reference({ project, type, ref, name?, dryRun?, locale? })`** (#672) — convierte una
   referencia escrita a mano en un objeto del catálogo. Devuelve lo mismo que `create_catalog_object`.
 - **`export_catalog_sheet({ project, type?, format, saveTo, overwrite?, locale? })`** (#823) —
@@ -381,7 +381,10 @@ guardó el archivo; `summary` dice en una línea lo que pasó.
   `<id de mapa>/<id de nodo>`, salvo con `removeReferences: true`: entonces esos nodos pasan a ser
   marcadores con el nombre del proceso en la misma escritura, listados en `detached` (`[]` si no hay
   ninguno). `removeReferences` no anula el rechazo por actividades de llamada. Si ningún mapa apunta
-  al proceso, el resultado (con `detached: []`) y cada entrada de `maps/` quedan como antes.
+  al proceso, el resultado (con `detached: []`) y cada entrada de `maps/` quedan como antes. Los
+  `poolLinks` de los roles del catálogo que nombran el proceso (`docs/es/CATALOG_TYPES.md` § 7) se
+  quitan en la misma escritura, cada uno de esos roles con una revisión más y listado en
+  `updatedRoles` (`role/<id>`; ausente si no hay ninguno). Un borrado rechazado no quita ningún vínculo.
 - **`rename_scenario`** cambia el `"name"` del escenario; su entrada (`<nombre>.scenario.json`) no
   cambia. Su revisión sube, y también las de los escenarios que heredan de él, como en la app, así
   que sus corridas guardadas quedan obsoletas. Un nombre por el que ya se encuentra otro escenario
@@ -443,7 +446,7 @@ los objetos:
   relation }` (`relation` es `responsibility:R`, `systemRef`, `documentRef`, `input`, `output`…;
   `process` es el id del proceso, ausente en un archivo de versión 1 o 2) o `{ object, field }`. Si ningún objeto tiene ese id, responde `resolved: false` con las referencias
   sin resolver a él. Sin `id` devuelve el índice entero: `uses` por `<tipo>/<id>`, cada referencia
-  `unresolved` y `duplicateProcessIds`, los ids de proceso BPMN que declara más de un proceso. El
+  `unresolved`, `poolLinks` (los vínculos de cada rol con pools de recursos, `{ role, process, pool, resolved }`) y `duplicateProcessIds`, los ids de proceso BPMN que declara más de un proceso. El
   índice se deriva de los modelos en cada llamada y nunca se guarda.
 - **`adopt_reference`** convierte en objeto una referencia escrita a mano antes de que existiera el
   catálogo. Un valor que es un id válido (minúsculas, dígitos y guiones, como mucho 64, como

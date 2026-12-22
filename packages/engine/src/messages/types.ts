@@ -95,6 +95,10 @@ export interface OuterCodeMessages {
   'W-RIESGO-FUERA-DE-ESCALA': (object: string, pair: string, likelihood: number, impact: number, scale: string) => string;
   'W-RIESGO-EVALUACION-INCOMPLETA': (object: string, pair: string, field: string, partner: string) => string;
   'W-RIESGO-EVALUACION-INCOMPLETA/sin-escala': (object: string) => string;
+  /** `role.poolLinks` (RM-03 § 8.2): a missing process, a missing resource, a malformed value. */
+  'W-ENLACE-POOL/proceso': (object: string, pool: string, process: string) => string;
+  'W-ENLACE-POOL/recurso': (object: string, process: string, pool: string) => string;
+  'W-ENLACE-POOL/formato': (object: string) => string;
 
   /* --- project/map-lint.ts (#776, RM-02 § 8.2) ----------------------- */
   /** `item` is the node's or link's id, or `#<position>` (from 1) when it has no string id. */

@@ -25,6 +25,7 @@ import { isAdoptableId, type CatalogObject, type KnownCatalogType } from './cata
 import {
   addedReferences,
   assessmentProblem,
+  assertPoolLinkProcesses,
   CatalogError,
   changeOf,
   editedCatalogObject,
@@ -256,6 +257,7 @@ function runBatch(document: ProjectDocument, rows: readonly PlannedRow[]): { doc
           continue;
         }
         const after = newCatalogObject(row.type, row.id ?? freshIdAmong(taken, row.type), row.changes);
+        assertPoolLinkProcesses(document, after);
         taken.add(after.id);
         staged.push({ index, after, added: addedReferences(after) });
         continue;
@@ -276,6 +278,7 @@ function runBatch(document: ProjectDocument, rows: readonly PlannedRow[]): { doc
       }
       const after = editedCatalogObject(current, row.baseRevision, row.changes);
       if (after === null) continue;
+      assertPoolLinkProcesses(document, after, current);
       const shrunk = scaleInUseProblem(catalog, current, after);
       if (shrunk !== null) throw new CatalogError(shrunk);
       updated.add(key);
@@ -371,10 +374,11 @@ function runBatch(document: ProjectDocument, rows: readonly PlannedRow[]): { doc
     return typeof parent === 'string' && parent !== s.before?.['parentRef'] ? [[s.after.id, s] as const] : [];
   }));
   let candidates: Iterable<Staged> = staged;
-  /** The catalog `assessmentProblem` reads: the scale of the risk as the batch would leave it. */
+  const grids = new Map<CatalogObject, readonly [number, number] | null>();
+  /** `assessmentProblem` with the scale of the risk as the batch would leave it. */
   const assessed = (s: Staged): CatalogProblem | null => {
     const scale = result.get(`risk-scale/${String(s.after['scaleRef'])}`);
-    return assessmentProblem(scale === undefined ? [] : [scale], s.before, s.after);
+    return assessmentProblem(scale === undefined ? [] : [scale], s.before, s.after, grids);
   };
   for (;;) {
     const missing = [...candidates].filter((s) => live.has(s) && lacking(s) !== undefined);
@@ -386,15 +390,6 @@ function runBatch(document: ProjectDocument, rows: readonly PlannedRow[]): { doc
     }
     if (missing.length > 0) {
       candidates = drop(missing);
-      continue;
-    }
-    const unassessable = [...candidates].filter((s) => live.has(s) && assessed(s) !== null);
-    for (const s of unassessable) {
-      const problem = assessed(s)!;
-      outcomes[s.index] = refusalOf(rows[s.index]!, problem, new CatalogError(problem).message);
-    }
-    if (unassessable.length > 0) {
-      candidates = drop(unassessable);
       continue;
     }
     // A new parent may not be the unit itself or one under it (#746), in the catalog as it would
@@ -417,8 +412,21 @@ function runBatch(document: ProjectDocument, rows: readonly PlannedRow[]): { doc
       const problem: CatalogProblem = { reason: 'parent-cycle', id: s.after.id, parentRef: s.after['parentRef'] as string };
       outcomes[s.index] = refusalOf(rows[s.index]!, problem, new CatalogError(problem).message);
     }
-    if (cycles.length === 0) break;
-    candidates = drop(cycles);
+    if (cycles.length > 0) {
+      candidates = drop(cycles);
+      continue;
+    }
+    // Last, when nothing else is left to refuse: every row still standing, against the batch as it
+    // ends up, whatever was refused on the way. No row points at a risk, so this settles at once.
+    const refused: Staged[] = [];
+    for (const s of live) {
+      const problem = assessed(s);
+      if (problem === null) continue;
+      refused.push(s);
+      outcomes[s.index] = refusalOf(rows[s.index]!, problem, new CatalogError(problem).message);
+    }
+    if (refused.length === 0) break;
+    candidates = drop(refused);
   }
   staged = staged.filter((s) => live.has(s));
 

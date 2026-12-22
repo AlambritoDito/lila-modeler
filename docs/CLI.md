@@ -428,7 +428,9 @@ Tidying up a `.lila` — the MCP tools `rename_process`, `delete_process`, `rena
   `--remove-references`; with `--remove-references` the process is deleted and those nodes become
   placeholders named after it, in the same write (`detached` in `--json`). It never overrides the
   call-activity refusal. When no map targets the process, the output and every `maps/` entry are
-  as before.
+  as before. The `poolLinks` of catalog roles that name the process (`docs/CATALOG_TYPES.md` § 7)
+  are removed in the same write, each such role one revision up; the output says how many roles
+  (`updatedRoles` in `--json`, absent when none). A refused delete removes no link.
 - `lila scenario rename <project.lila> <scenario> --name <name>` renames a scenario; its file stays,
   its revision and those of the scenarios that extend it go up. A name another scenario of the
   process already answers to exits `1`.
