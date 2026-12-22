@@ -17,7 +17,7 @@
  *   no se pidió `overwrite`), `E-SIN-MODELO` (no hay proyecto que leer).
  * - Both, on writing: `E-ARCHIVO-OCUPADO` (another program holds `<file>.lila.lock`, or the folder's
  *   `lila-project.json.lock` (#1031), and did not release it in 3 s; nothing was written, #466).
- * - Folder only: `E-GUARDADO-CORTADO` (this save lost its lock halfway: some files are new and some
+ * - Folder only: `E-GUARDADO-CORTADO` (this save lost its lock halfway: some files may be new and some
  *   old, with the previous ones beside them, #1031).
  * - Solo carpeta: `E-RUN-DUPLICADO`, `E-SYMLINK`, `E-DESTINO-INVALIDO`, `E-RECUPERACION-PENDIENTE`.
  * - Solo `.lila` (ADR-027, contenido del archivo): `E-ZIP` (no se pudo descomprimir),

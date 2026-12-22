@@ -3,9 +3,10 @@
  * ever absent, a writer that lost its lock stops without undoing anything, and a folder left half
  * written says so when it is opened.
  */
-import { cp, mkdtemp, readdir, readFile, rename, rm, stat, unlink, utimes, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { cp, mkdir, mkdtemp, readdir, readFile, rename, rm, stat, unlink, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, relative } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { decodeLilaArchive } from '../../src/project/index.js';
 import type { ProcessDocument, ProjectDocument } from '../../src/project/index.js';
@@ -19,12 +20,19 @@ import {
   type WriteProjectFsImpl,
 } from '../../src/project-fs/index.js';
 
+/** Called before each file the engine looks at. */
+let onStat: (path: string) => Promise<void> = async () => {};
 /** Called before each file the engine reads. */
 let onRead: (path: string) => Promise<void> = async () => {};
 vi.mock('node:fs/promises', async (importOriginal) => {
   const fs = await importOriginal<typeof import('node:fs/promises')>();
   const read = fs.readFile as (...args: unknown[]) => Promise<unknown>;
-  return { ...fs, readFile: async (...args: unknown[]) => { await onRead(String(args[0])); return read(...args); } };
+  const look = fs.stat as (...args: unknown[]) => Promise<unknown>;
+  return {
+    ...fs,
+    readFile: async (...args: unknown[]) => { await onRead(String(args[0])); return read(...args); },
+    stat: async (...args: unknown[]) => { await onStat(String(args[0])); return look(...args); },
+  };
 });
 
 let base: string;
@@ -33,7 +41,7 @@ beforeEach(async () => {
   base = await mkdtemp(join(tmpdir(), 'lila-1031-'));
   dir = await mkdtemp(join(base, 'project-'));
 });
-afterEach(async () => { onRead = async () => {}; await rm(base, { recursive: true, force: true }); });
+afterEach(async () => { onRead = onStat = async () => {}; await rm(base, { recursive: true, force: true }); });
 
 const MANIFEST = 'lila-project.json';
 const AS_IS = 'as-is.scenario.json';
@@ -234,6 +242,47 @@ describe('a writer that lost its lock', () => {
     await expect(writeProjectFolder(dir, v1('newer'))).rejects.toMatchObject({ code: 'E-CAMBIO-EXTERNO' });
   });
 
+  it.each([
+    ['a version 1 project', (): Promise<void> => writeProjectFolder(dir, v1('new')), (): Promise<void> => writeProjectFolder(dir, v1('newer')), 'model.bpmn'],
+    ['a .lila', (): Promise<void> => writeLilaFile(join(dir, 'p.lila'), v1('new')), (): Promise<void> => writeLilaFile(join(dir, 'p.lila'), v1('newer')), 'p.lila'],
+  ])('loses it while it records what it wrote: the next save is refused: %s', async (_name, save, again, first) => {
+    await save();
+    // What the other writer leaves: the same project, saved by it (a .lila has to stay readable).
+    const theirs = join(base, 'theirs');
+    await writeLilaFile(theirs, v1('another writer'));
+    let writing = false;
+    let looks = 0;
+    const unfinished = async (): Promise<boolean> => (await readdir(dir)).some((name) => name.includes('.tmp-') || name.includes('.prev-'));
+    // Another writer replaces the file between the commit and the moment it is recorded: the commit
+    // is over once the temporaries and copies it made (seen when the lock is read again) are gone.
+    onRead = async (path) => {
+      if (path.endsWith('.lock')) writing ||= await unfinished();
+    };
+    onStat = async (path) => {
+      if (!writing || looks > 0 || path !== join(dir, first) || (await unfinished())) return;
+      looks++;
+      await cp(theirs, path);
+      await writeFile(first === 'p.lila' ? `${path}.lock` : lockOf(dir), 'somebody else');
+    };
+    await again();
+    expect(looks).toBe(1);
+    onRead = onStat = async () => {};
+    await rm(first === 'p.lila' ? join(dir, 'p.lila.lock') : lockOf(dir));
+    await expect(again()).rejects.toMatchObject({ code: 'E-CAMBIO-EXTERNO' });
+  });
+
+  it('because the folder was deleted: it says that, and not that another program took over', async () => {
+    for (const [before, after] of [[v1('old'), v1('new')], [v1('old'), repository('new')]] as const) {
+      for (let n = 1; n <= 2; n++) {
+        dir = await mkdtemp(join(base, 'project-'));
+        await writeProjectFolder(dir, before);
+        const error = await writeProjectFolder(dir, after, {}, around(n, { after: () => rm(dir, { recursive: true }) })).catch((e: unknown) => e);
+        expect(error).toMatchObject({ code: 'E-DESTINO-INVALIDO', message: expect.stringMatching(/se movió o se borró/) });
+        expect((error as Error).message).not.toMatch(/Otro programa|prev-/);
+      }
+    }
+  });
+
   it('does not replace a .lila either', async () => {
     const file = join(base, 'project.lila');
     await writeLilaFile(file, v1('old'));
@@ -243,6 +292,91 @@ describe('a writer that lost its lock', () => {
     ).rejects.toMatchObject({ code: 'E-ARCHIVO-OCUPADO' });
     expect((await readFile(file)).equals(old)).toBe(true);
     expect((await readdir(base)).filter((name) => name.includes('.tmp-'))).toEqual([]);
+  });
+});
+
+describe('a version 1 folder that was being made a repository', () => {
+  /** Converts, and loses the lock after the `n`-th rename; `true` if the manifest was still the old one. */
+  async function cut(n: number): Promise<boolean> {
+    dir = await mkdtemp(join(base, 'project-'));
+    await writeProjectFolder(dir, v1('old'));
+    const manifest = await readFile(join(dir, MANIFEST), 'utf8');
+    await expect(writeProjectFolder(dir, repository('new'), {}, around(n, { after: steal }))).rejects.toMatchObject({ code: 'E-GUARDADO-CORTADO' });
+    await rm(lockOf(dir));
+    return (await readFile(join(dir, MANIFEST), 'utf8')) === manifest;
+  }
+
+  it('cut before the manifest, it converts again over what the cut save left', async () => {
+    let cuts = 0;
+    for (let n = 1; await cut(n); n++, cuts++) {
+      await writeProjectFolder(dir, repository('new'));
+      const { document, problems } = await readProjectFolder(dir);
+      expect(problems).toEqual([]);
+      expect(document.processes).toHaveLength(1);
+      expect(await leftovers('.tmp-')).toEqual([]);
+    }
+    expect(cuts).toBeGreaterThan(3);
+  });
+
+  it.each([
+    ['other content', 'processes/order/model.bpmn'],
+    ['a file the save does not write', 'processes/billing/mine.scenario.json'],
+  ])('a process folder with %s is still refused, and not touched', async (_name, file) => {
+    await cut(4);
+    await mkdir(dirname(join(dir, file)), { recursive: true });
+    await writeFile(join(dir, file), 'somebody else\'s');
+    const before = await files(dir);
+    await expect(writeProjectFolder(dir, repository('new'))).rejects.toMatchObject({ code: 'E-CARPETA-OCUPADA' });
+    expect(await files(dir)).toEqual(before);
+  });
+});
+
+describe('a process folder of a repository opened alone', () => {
+  const alone = (): string => join(dir, 'processes', 'order');
+
+  it('waits for a save of the repository, wherever it had got to, and returns that save', async () => {
+    let steps = 0;
+    for (let n = 1; ; n++) {
+      dir = await mkdtemp(join(base, 'project-'));
+      await writeProjectFolder(dir, repository('old'));
+      let resume!: () => void;
+      const goOn = new Promise<void>((resolve) => (resume = resolve));
+      let save!: Promise<unknown>;
+      const stopped = await new Promise<boolean>((resolve) => {
+        save = writeProjectFolder(dir, repository('new'), {}, around(n, { before: async () => { resolve(true); await goOn; } })).then(() => resolve(false));
+      });
+      if (!stopped) break;
+      steps = n;
+      const opened = readProjectFolder(alone());
+      const first = await Promise.race([opened.then(() => 'opened'), new Promise((resolve) => { setTimeout(resolve, 120, 'waiting'); })]);
+      resume();
+      await save;
+      expect(first, `step ${n}`).toBe('waiting');
+      const { document, problems } = await opened;
+      expect([document.model.xml, document.scenarios[AS_IS], problems], `step ${n}`).toEqual([XML('P_new'), v1('new').scenarios[AS_IS], []]);
+    }
+    expect(steps).toBeGreaterThan(3);
+  }, 20_000);
+
+  it('reads again when a save of the repository ran whole meanwhile', async () => {
+    await writeProjectFolder(dir, repository('old'));
+    let saves = 0;
+    onRead = async (path) => {
+      if (saves > 0 || !path.endsWith(AS_IS)) return;
+      saves++;
+      await writeProjectFolder(dir, repository('new'));
+    };
+    const { document } = await readProjectFolder(alone());
+    expect([document.model.xml, document.scenarios[AS_IS]]).toEqual([XML('P_new'), v1('new').scenarios[AS_IS]]);
+    expect(saves).toBe(1);
+  });
+
+  it('reports a save of the repository that was cut short', async () => {
+    await writeProjectFolder(dir, repository('old'));
+    await expect(writeProjectFolder(dir, repository('new'), {}, around(1, { after: steal }))).rejects.toMatchObject({ code: 'E-GUARDADO-CORTADO' });
+    await rm(lockOf(dir));
+    const { problems } = await readProjectFolder(alone());
+    expect(problems.map((p) => p.message)).toEqual([expect.stringMatching(/cut short.*processes\/order\/model\.bpmn\.prev-/)]);
   });
 });
 
@@ -341,6 +475,37 @@ describe('the lock of a folder', () => {
       await expect(writeProjectFolder(dir, v1('newer'))).rejects.toMatchObject({ code: 'E-ARCHIVO-OCUPADO' });
     });
     expect(await files(dir)).toEqual(before);
+  });
+
+  it('left by a crash, taken over by several writers at once: none of them loses it', async () => {
+    const file = join(dir, MANIFEST);
+    for (let round = 0; round < 150; round++) {
+      await writeFile(lockOf(dir), `crashed ${round}`);
+      await utimes(lockOf(dir), new Date(0), new Date(0));
+      let inside = 0;
+      await Promise.all(
+        Array.from({ length: 4 }, () =>
+          withLilaLock(file, async (held) => {
+            inside++;
+            for (let i = 0; i < 3; i++) {
+              expect([inside, await held()], `round ${round}`).toEqual([1, true]);
+              await new Promise((resolve) => setImmediate(resolve));
+            }
+            inside--;
+          }),
+        ),
+      );
+    }
+    expect(await readdir(dir)).toEqual([]);
+  }, 30_000);
+
+  it('is taken over even if a crash also left the claim on it', async () => {
+    await writeFile(lockOf(dir), 'crashed');
+    const claim = `${lockOf(dir)}.stale-${createHash('sha1').update('crashed').digest('hex').slice(0, 16)}-0`;
+    await writeFile(claim, '');
+    for (const path of [lockOf(dir), claim]) await utimes(path, new Date(0), new Date(0));
+    await withLilaLock(join(dir, MANIFEST), async (held) => expect(await held()).toBe(true));
+    expect(await readdir(dir)).toEqual([]);
   });
 
   it('is neither reported nor copied into an archive, nor what a writer leaves behind', async () => {

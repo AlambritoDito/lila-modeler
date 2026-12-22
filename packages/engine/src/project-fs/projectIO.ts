@@ -462,21 +462,32 @@ function encodingProblems(file: string, { encoding }: DecodedBpmn): ProjectProbl
  */
 export async function readProjectFolder(dir: string, modelFile: string = MODEL_FILE): Promise<ProjectFolderRead> {
   if (modelFile !== MODEL_FILE) return readFolderOnce(dir, modelFile); // one `.bpmn`, replaced whole
+  // A process folder of a repository is written under the repository's lock and manifest (#1172).
+  const roots = basename(dirname(dir)) === PROCESSES_DIR ? [dir, dirname(dirname(dir))] : [dir];
+  const saving = async (): Promise<boolean> => (await Promise.all(roots.map(beingSaved))).includes(true);
   const manifest = async (): Promise<string> => {
-    const info = await lstat(join(dir, MANIFEST_FILE), { bigint: true }).catch(() => null);
-    return info === null ? '' : `${info.ino} ${info.size} ${info.mtimeNs} ${info.ctimeNs}`;
+    const seen = roots.map(async (root) => {
+      const info = await lstat(join(root, MANIFEST_FILE), { bigint: true }).catch(() => null);
+      return info === null ? '' : `${info.ino} ${info.size} ${info.mtimeNs} ${info.ctimeNs}`;
+    });
+    return (await Promise.all(seen)).join('|');
   };
   const deadline = Date.now() + LOCK_STALE_MS + 1_000;
   for (;;) {
-    while ((await beingSaved(dir)) && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, LOCK_POLL_MS));
+    while ((await saving()) && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, LOCK_POLL_MS));
     const before = await manifest();
     const read = await readFolderOnce(dir, modelFile).then(
       (value) => ({ value }),
       (error: unknown) => ({ error }),
     );
-    const left = 'value' in read && !read.value.loose ? await prevCopies(dir) : [];
+    // Of the loose ones, only a repository's process has copies to report: those of the repository.
+    let left: string[] = [];
+    if ('value' in read) {
+      if (!read.value.loose) left = await prevCopies(dir);
+      else if (await isRepositoryProcessFolder(dir)) left = await prevCopies(roots[1]!);
+    }
     // The lock first: a save that ends between the two looks has replaced the manifest by the second.
-    const whole = !(await beingSaved(dir)) && (await manifest()) === before;
+    const whole = !(await saving()) && (await manifest()) === before;
     if (!whole && Date.now() < deadline) continue;
     if ('error' in read) throw read.error;
     if (whole && left.length === 0) return read.value;
@@ -2130,11 +2141,21 @@ async function commitWithRollback(
       await Promise.all(tmpPaths.filter((tmp) => tmp !== '').map((tmp) => unlink(tmp).catch(() => {})));
       // No rollback: putting old contents back could undo what the other writer saved. The `.prev-*`
       // copies stay, and the next open reports them (`cutSave`).
-      if (steps.some((step) => step.tmpMoved || (step.moved && step.movedToPrev))) {
+      // The lock went with the folder: nobody took it over (#1172).
+      const gone = await stat(dir).then(() => false, isNotFound);
+      const wrote = steps.some((step) => step.tmpMoved || (step.moved && step.movedToPrev));
+      if (gone) {
+        throw new ProjectIOError(
+          'E-DESTINO-INVALIDO',
+          `La carpeta del proyecto se movió o se borró mientras se guardaba y el guardado no terminó: ${dir}. ` +
+            (wrote ? 'Si está en otro sitio, puede tener archivos nuevos y anteriores.' : 'No se guardó nada.'),
+        );
+      }
+      if (wrote) {
         throw new ProjectIOError(
           'E-GUARDADO-CORTADO',
-          'Otro programa tomó el bloqueo mientras este guardado estaba detenido y se cortó a la mitad: ' +
-            'hay archivos nuevos y archivos anteriores. Las copias anteriores quedan al lado (*.prev-*).',
+          'Otro programa tomó el bloqueo mientras este guardado estaba detenido y se cortó a la mitad: puede haber ' +
+            'archivos nuevos y anteriores. Cada archivo reemplazado tiene al lado su copia anterior (*.prev-*).',
         );
       }
       await Promise.all(steps.filter((step) => step.movedToPrev).map((step) => unlink(step.prevPath!).catch(() => {})));
@@ -2554,7 +2575,7 @@ async function writeRepositoryFolder(
   // (`E-CAMBIO-EXTERNO`), not its own folder.
   for (const process of processes) {
     if (listados.has(process.slug)) continue;
-    const ajenos = await foreignFiles(join(processesDir, process.slug), process);
+    const ajenos = await foreignFiles(join(processesDir, process.slug), process, trackedWrites);
     if (ajenos.length > 0) {
       throw new ProjectIOError(
         'E-CARPETA-OCUPADA',
@@ -2797,8 +2818,10 @@ export function excludedMeasurements(entry: string): string {
  * saving `process` there would overwrite or inherit: its `model.bpmn`, every `*.scenario.json`
  * (same-named or not: none of them was written for this process) and the `runs/*.result.json`
  * that `process` does not hold (a run with its id is compared byte for byte, `E-RUN-DUPLICADO`).
+ * A file that already holds exactly what `writes` would put there is none of those: nothing is lost
+ * by writing it, and it is what a save cut short leaves behind (#1172).
  */
-async function foreignFiles(processDir: string, process: Pick<ProcessDocument, 'runs'>): Promise<string[]> {
+async function foreignFiles(processDir: string, process: Pick<ProcessDocument, 'runs'>, writes: readonly PendingWrite[] = []): Promise<string[]> {
   const stale: string[] = [];
   if (await pathExists(join(processDir, MODEL_FILE))) stale.push(MODEL_FILE);
   const listar = async (folder: string, suffix: string): Promise<string[]> => {
@@ -2819,7 +2842,17 @@ async function foreignFiles(processDir: string, process: Pick<ProcessDocument, '
       if (!runIds.has(name)) stale.push(`${RUNS_DIR}/${name}`);
     }
   }
-  return stale;
+  const ours = new Map(writes.map(({ dest, content }) => [dest, content]));
+  const foreign: string[] = [];
+  for (const name of stale) {
+    const content = ours.get(join(processDir, name));
+    const same =
+      typeof content === 'string' &&
+      (await isRegularFile(join(processDir, name))) &&
+      (await readFile(join(processDir, name)).then((current) => current.equals(Buffer.from(content)), () => false));
+    if (!same) foreign.push(name);
+  }
+  return foreign;
 }
 
 /**

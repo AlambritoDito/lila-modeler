@@ -121,7 +121,9 @@ processes/<slug>/runs/<id>.result.json
   too, orphaned, and it never comes back: a new process never takes a slug that is listed on disk,
   that has a folder under `processes/`, or that was deleted in the session — «Cobro» becomes
   `cobro-2` — and the writer refuses (`E-CARPETA-OCUPADA`, deleting nothing) a new process whose
-  folder already holds another one's scenarios or runs. A manifest edited by hand since the app
+  folder already holds another one's scenarios or runs (files that hold byte for byte what the save
+  would write there do not count: a save cut short leaves those, and saving the same document again
+  takes them). A manifest edited by hand since the app
   read it (one that drops an open process, say) is refused as `E-CAMBIO-EXTERNO` first. The
   manifest is written after the process files, so a crash in the middle of that first save leaves
   the version 1 project intact.
@@ -462,12 +464,21 @@ a repository is written under the lock of the repository.
 - **A lost lock.** A writer suspended for more than 10 seconds (a computer that sleeps) can lose its
   lock to another one. It reads its token again before each file: if it is not there, it stops,
   deletes its own temporary files and undoes nothing, because undoing could erase the other's save.
-  When nothing had been replaced the answer is `E-ARCHIVO-OCUPADO`, otherwise `E-GUARDADO-CORTADO`.
+  When nothing had been written the answer is `E-ARCHIVO-OCUPADO`, otherwise `E-GUARDADO-CORTADO`.
+  If the folder itself is gone (moved or deleted during the save), the answer is
+  `E-DESTINO-INVALIDO` instead: nobody took over.
+- **Taking a lock over.** A lock is removed, by its owner or by another writer, only while holding
+  a claim file for that very lock (`*.lock.stale-*`, exclusive create), so of several writers that
+  find a crash's lock none removes the one another has just taken. A crash at that moment can leave
+  an empty claim file behind, which does nothing and may be deleted.
 - **A folder left half written**, by a lost lock or by a crash, still has its `*.prev-*` files. The
   next time it is opened, the project's problems say that a save was cut short and name them. They
   are never deleted for the user.
 - **Opening during a save.** What opens is one save, never the files of two. Opening waits for the
   save to end, or for its lock to count as a crash's, and reads the folder again if a save ran while
   it was being read. A save still running after 11 seconds is reported in the project's problems.
+  The process folder of a repository, opened alone, waits for the saves of the repository in the same
+  way and reports its cut saves. A program that saves again and again with no pause can keep a reader
+  waiting until it reports that the project was still being saved.
 - `patch_scenario` refuses, as changed on disk, when a file it worked out its result from was saved by
   another writer before it got the lock.
