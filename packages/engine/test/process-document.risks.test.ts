@@ -103,7 +103,7 @@ describe('the "Risks and controls" section (#779)', () => {
     const document = await riskHotelRepository();
     const doc = buildProcessDocument(await inputOf(document, 'check-in'));
     const html = toHtml(doc);
-    expect(html).toContain('<p><strong>lila:riskRef:</strong> Overbooking</p>');
+    expect(html).toContain('<p><strong>Risks:</strong> Overbooking</p>');
     expect(html).toContain('<td>4 Likely × 3 Moderate = 12 (High)</td>');
     const xml = strFromU8(unzipSync(toDocx(doc))['word/document.xml']!);
     expect(xml).toContain('>4 Likely × 3 Moderate = 12 (High)</w:t>');

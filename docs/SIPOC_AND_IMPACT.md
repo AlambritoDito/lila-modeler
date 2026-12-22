@@ -456,6 +456,8 @@ control does not reach the document it uses as evidence.
 | document | the controls it is evidence of | `control.evidenceRefs` | yes |
 | control | the risks it addresses | `risk.controlRefs` | yes |
 | risk scale | the risks assessed on it | `risk.scaleRef` | yes |
+| system | the systems that depend on it | `system.dependsOnRefs` ([RM-07](MAP_KINDS.md) § 11.3) | yes |
+| object | the map nodes that show it | `target.object`, as `mapIndex` resolves them | no |
 | object | the elements that name it | every BPMN reference, `supplier` and `customer` included | yes |
 | element | its process | — | yes |
 | process | the processes that call it | call activities, as `processTree` resolves them | yes |
@@ -477,8 +479,9 @@ its process costs 0; every other one costs 1. **Direct is distance 1. Indirect i
 | --- | --- | --- |
 | role | Elements and processes where it has a responsibility, supplies or receives; positions; what it owns | Callers of those processes; maps |
 | unit | Units right under it, its roles and positions; processes it supplies or receives from | Elements of its roles and of the units under it; what its roles own; callers; maps |
-| system, kpi | Elements that name it and their processes | Callers; maps |
-| document | Elements that name it and their processes; controls it is evidence of | Those controls' elements and risks; those risks' elements; callers; maps |
+| system | Elements that name it and their processes; systems that depend on it; maps that show it | Those systems' elements, dependents and maps; callers; maps |
+| kpi | Elements that name it and their processes | Callers; maps |
+| document | Elements that name it and their processes; controls it is evidence of; maps that show it | Those controls' elements and risks; those risks' elements; callers; maps |
 | control | Elements where it is performed; the risks it addresses | Those risks' elements; callers; maps |
 | risk | Elements that name it and their processes | Callers; maps |
 | risk scale | The risks assessed on it | Those risks' elements; callers; maps |
@@ -496,7 +499,7 @@ listed only because the role owns it leads nowhere, and no row names it in `thro
 | `objects` | `type`, `id`, `name`, `distance`, `through`: the objects that lead to it, each with the field of this one that names it | distance, then name, then id, then type |
 | `elements` | process, element id and name, whether it is the whole process, `distance`, `through`: the objects that lead to it, each with its relations | process in project order, then file order |
 | `processes` | id, slug, name, `distance`, `calls`: its call activities that call the subject or a listed process, each with its target | distance, then project order |
-| `maps` | map id and name, node id and name, the process shown, `distance` | map name, map id, then node in file order |
+| `maps` | map id and name, node id and name, the process or the object shown, `distance` | map name, map id, then node in file order |
 
 - The subject is never a row of its own report. A process-level element row does not replace the row
   of its process.
@@ -518,7 +521,8 @@ so it ends. The report has a `cycles` list with every step followed whose two en
 same loop, a process that calls itself and a unit that is its own parent included: for calls, the
 calling process, the element and the called process; for units, the unit and its parent. Views draw
 such a step cut, with the name of the one it goes back to. The order is project order and file order
-for calls, then catalog order for units.
+for calls, then catalog order for units. Steps between systems in one loop follow the units
+([RM-07](MAP_KINDS.md) § 11.3).
 
 ### 6.6 Limits, said and never silent
 
@@ -562,9 +566,9 @@ One table, in CSV and in the sheet `impact` of the workbook. The rows are `objec
 | `type` | catalog type | `process` for the whole process, else `element` | `process` | `map` |
 | `id` | id | element id | process id, or its slug without one | map id |
 | `name` | name | element name | name | map name |
-| `process` | empty | slug | slug | slug of the process shown |
+| `process` | empty | slug | slug | slug of the process shown; empty for an object |
 | `node` | empty | empty | empty | node id |
-| `through` | `<type>/<id> <field>`, one per field, joined by `; ` | `<type>/<id> <relation>`, one per relation, joined by `; ` | `<element> → <slug>` joined by `; ` | empty |
+| `through` | `<type>/<id> <field>`, one per field, joined by `; ` | `<type>/<id> <relation>`, one per relation, joined by `; ` | `<element> → <slug>` joined by `; ` | empty; `<type>/<id>` of the object shown |
 
 After the maps, one row per unreadable process: `kind` = `unreadable`, `type` = `process`, `id`,
 `name` and `process` as in a process row, the reason in `through`, and `reach`, `distance` and `node`
@@ -578,8 +582,8 @@ The workbook adds three sheets, in this order after `impact`:
   `processesRead`, `partial` (`TRUE` when a process is unreadable, else `FALSE`), `unreadable` (how
   many), `unresolvedCalls`, `ambiguousCalls`. The totals count rows, so `maps` counts nodes; the
   counts are numbers.
-- `cycles` has the columns `kind` (`call` or `unit`), `from`, `element` and `to`: slugs and the
-  element id for a call, unit ids and an empty `element` for a unit, in the order of § 6.5.
+- `cycles` has the columns `kind` (`call`, `unit` or `system`), `from`, `element` and `to`: slugs and the
+  element id for a call, unit or system ids and an empty `element` for a unit or a system, in the order of § 6.5.
 - `unreadable` has the columns `process` (the slug), `id`, `name` and `reason`; `id` is empty when
   the process has none.
 
@@ -686,8 +690,8 @@ interface ImpactElement { slug: string; element: string; elementName: string; pr
   through: { type: string; id: string; relations: string[] }[] }
 interface ImpactProcess { id?: string; slug: string; name: string; distance: number;
   calls: { element: string; elementName: string; target: string; ambiguous?: true }[] }
-interface ImpactMap { map: string; mapName: string; node: string; nodeName: string; process: string; distance: number }
-type ImpactCycle = { kind: 'call'; from: string; element: string; to: string } | { kind: 'unit'; from: string; to: string };
+interface ImpactMap { map: string; mapName: string; node: string; nodeName: string; process?: string; object?: { type: string; id: string }; distance: number }
+type ImpactCycle = { kind: 'call'; from: string; element: string; to: string } | { kind: 'unit' | 'system'; from: string; to: string };
 interface ImpactReport { subject: { type: string; id: string; name: string };
   objects: ImpactObject[]; elements: ImpactElement[]; processes: ImpactProcess[]; maps: ImpactMap[]; // § 6.4
   cycles: ImpactCycle[]; processesRead: number; unreadable: UnreadableProcess[]; unresolvedCalls: number; ambiguousCalls: number }

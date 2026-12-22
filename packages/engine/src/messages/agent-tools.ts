@@ -269,6 +269,7 @@ export interface AgentToolMessages {
   measurementSheet: (why: 'none' | 'missing' | 'repeated', column: string) => string;
   measurementCellType: (column: string, cause: 'formula' | 'shown' | 'number' | 'date') => string;
   measurementDuplicateRow: (row: number) => string;
+  measurementAlike: () => string;
   catalogUpgradeNote: () => string;
   // `lila catalog` (#673)
   catalogListHeader: (file: string, count: number, version: number) => string;
@@ -421,6 +422,15 @@ export interface AgentToolMessages {
   kpiMeasurementsHeader: (key: string, total: number, shown: number) => string;
   kpiWrite: (key: string, counts: { added: number; replaced: number; unchanged: number; deleted: number }, state: 'written' | 'dry-run' | 'no-change') => string;
   kpiBadDate: (value: string) => string;
+  kpiSheetExported: (file: string, rows: number) => string;
+  kpiImportDiscarded: (measurement: string) => string;
+  kpiSheetLeftOut: (key: string, file: string, why: string) => string;
+  kpiImportMoreStored: (count: number) => string;
+  kpiImportSummary: (
+    file: string,
+    counts: { added: number; replaced: number; unchanged: number; refused: number; discarded: number },
+    state: 'written' | 'dry-run' | 'no-change',
+  ) => string;
   kpiLilaOnly: (file: string) => string;
   kpiMeasurementsGone: (count: number, dryRun: boolean) => string;
   insightNoData: () => string;
@@ -750,6 +760,12 @@ const en: AgentToolMessages = {
   kpiWrite: (key, c, state) =>
     `${key}: ${c.added} added, ${c.replaced} replaced, ${c.unchanged} unchanged, ${c.deleted} deleted (${{ written: 'written', 'dry-run': 'dry run, nothing written', 'no-change': 'nothing to change' }[state]})`,
   kpiBadDate: (value) => `"${value}" is not a date (YYYY-MM-DD).`,
+  kpiSheetExported: (file, rows) => `KPI sheet written: ${file} (rows: ${rows})`,
+  kpiImportDiscarded: (measurement) => `discards: ${measurement}`,
+  kpiSheetLeftOut: (key, file, why) => `${key} is not in the sheet: ${file}: ${why}`,
+  kpiImportMoreStored: (count) => `(stored values not quoted here: ${count}; \`lila kpi measurements\` lists them all)`,
+  kpiImportSummary: (file, c, state) =>
+    `${file}: ${c.added} added, ${c.replaced} replaced, ${c.unchanged} unchanged, ${c.refused} refused, ${c.discarded} discarded (${{ written: 'written', 'dry-run': 'dry run, nothing written', 'no-change': 'nothing written' }[state]})`,
   kpiLilaOnly: (file) => `${file} is a folder: the KPI commands open a .lila file only.`,
   kpiMeasurementsGone: (count, dryRun) => `${count === 1 ? '1 measurement' : `${count} measurements`} ${dryRun ? 'would be deleted with it' : 'deleted with it'}.`,
   insightNoData: () => 'no data',
@@ -877,7 +893,7 @@ const en: AgentToolMessages = {
   measurementElementUnchecked: (element, process) => `the element ${element} of process ${process} was not checked against its diagram.`,
   measurementSheet: (why, column) =>
     why === 'none'
-      ? 'the workbook has no visible sheet named "kpi-observation", nor a single visible sheet to read instead.'
+      ? 'there is no sheet to read: a sheet named "kpi-observation" must be visible and the only one of that name; without a sheet of that name, the workbook must have exactly one visible sheet.'
       : `the sheet has ${why === 'missing' ? 'no' : 'more than one'} "${column}" column.`,
   measurementCellType: (column, cause) =>
     `"${column}" ${
@@ -889,6 +905,7 @@ const en: AgentToolMessages = {
       }[cause]
     }`,
   measurementDuplicateRow: (row) => `it is for the same KPI, place and date as row ${row}; neither is written.`,
+  measurementAlike: () => '"element" is not valid: a sheet writes two stored elements the same way, and only a row equal to a stored value of one of them says which is meant.',
   catalogUnreadableMeasurements: (key, file) =>
     `the measurements of ${key} (${file}) could not be read and are kept as they are; fix or remove that file by hand before deleting the KPI. Nothing was deleted.`,
   catalogUpgradeNote: () =>
@@ -1252,6 +1269,12 @@ const es: AgentToolMessages = {
   kpiWrite: (key, c, state) =>
     `${key}: ${c.added} añadidas, ${c.replaced} reemplazadas, ${c.unchanged} sin cambios, ${c.deleted} borradas (${{ written: 'escrito', 'dry-run': 'simulacro, no se escribió nada', 'no-change': 'nada que cambiar' }[state]})`,
   kpiBadDate: (value) => `"${value}" no es una fecha (AAAA-MM-DD).`,
+  kpiSheetExported: (file, rows) => `Hoja de KPI escrita: ${file} (filas: ${rows})`,
+  kpiImportDiscarded: (measurement) => `descarta: ${measurement}`,
+  kpiSheetLeftOut: (key, file, why) => `${key} no está en la hoja: ${file}: ${why}`,
+  kpiImportMoreStored: (count) => `(valores guardados que aquí no se citan: ${count}; \`lila kpi measurements\` los lista todos)`,
+  kpiImportSummary: (file, c, state) =>
+    `${file}: ${c.added} añadidas, ${c.replaced} reemplazadas, ${c.unchanged} sin cambios, ${c.refused} rechazadas, ${c.discarded} descartadas (${{ written: 'escrito', 'dry-run': 'simulacro, no se escribió nada', 'no-change': 'no se escribió nada' }[state]})`,
   kpiLilaOnly: (file) => `${file} es una carpeta: los comandos de KPI solo abren un archivo .lila.`,
   kpiMeasurementsGone: (count, dryRun) =>
     count === 1 ? `${dryRun ? 'Se borraría' : 'Se borró'} con él 1 medición.` : `${dryRun ? 'Se borrarían' : 'Se borraron'} con él ${count} mediciones.`,
@@ -1380,7 +1403,7 @@ const es: AgentToolMessages = {
   measurementElementUnchecked: (element, process) => `el elemento ${element} del proceso ${process} no se comprobó contra su diagrama.`,
   measurementSheet: (why, column) =>
     why === 'none'
-      ? 'el libro no tiene una hoja visible llamada "kpi-observation", ni una sola hoja visible que leer en su lugar.'
+      ? 'no hay hoja que leer: una hoja llamada "kpi-observation" debe estar visible y ser la única con ese nombre; sin una hoja con ese nombre, el libro debe tener exactamente una hoja visible.'
       : `la hoja ${why === 'missing' ? 'no tiene la' : 'tiene más de una'} columna "${column}".`,
   measurementCellType: (column, cause) =>
     `"${column}" ${
@@ -1392,6 +1415,7 @@ const es: AgentToolMessages = {
       }[cause]
     }`,
   measurementDuplicateRow: (row) => `es del mismo KPI, lugar y fecha que la fila ${row}; no se escribe ninguna.`,
+  measurementAlike: () => '"element" no es válido: una hoja escribe igual dos elementos guardados, y solo una fila igual a un valor guardado de uno de ellos dice cuál es.',
   catalogUnreadableMeasurements: (key, file) =>
     `las mediciones de ${key} (${file}) no se pudieron leer y se conservan tal cual; corrige o quita ese archivo a mano antes de borrar el KPI. No se borró nada.`,
   catalogUpgradeNote: () =>

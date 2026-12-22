@@ -11,9 +11,18 @@
  */
 import type { CoreChrome, CoreCodeMessages } from '../core/messages/types.js';
 import type { RefKind } from '../bpmn/annotate.js';
+import type { KnownCatalogType } from '../project/catalog.js';
 import type { ConstructionId } from './constructions.js';
 
 export type { Locale } from '../core/messages/types.js';
+
+/** The catalog types the repository manual writes (#986): a risk scale has no annex. */
+export type ManualType = Exclude<KnownCatalogType, 'risk-scale'>;
+/** The annex columns of the manual that no other document has. */
+export type ManualColumn =
+  | 'name' | 'description' | 'parent' | 'roles' | 'head' | 'heldBy' | 'url' | 'file' | 'assessedOn' | 'evidence'
+  | 'measuredIn' | 'target' | 'direction' | 'source' | 'attributes' | 'usedIn' | 'positions'
+  | 'where' | 'value' | 'status' | 'date';
 
 /** Message bodies of the codes emitted outside `core/`. */
 export interface OuterCodeMessages {
@@ -97,6 +106,7 @@ export interface OuterCodeMessages {
   'W-RIESGO-EVALUACION-INCOMPLETA': (object: string, pair: string, field: string, partner: string) => string;
   'W-RIESGO-EVALUACION-INCOMPLETA/sin-escala': (object: string) => string;
   /** `role.poolLinks` (RM-03 § 8.2): a missing process, a missing resource, a malformed value. */
+  'W-UNIDAD-EXTERNA': (object: string) => string;
   'W-ENLACE-POOL/proceso': (object: string, pool: string, process: string) => string;
   'W-ENLACE-POOL/recurso': (object: string, process: string, pool: string) => string;
   'W-ENLACE-POOL/formato': (object: string) => string;
@@ -382,7 +392,7 @@ export interface CliMessages {
   manualCallsHeading: () => string;
   /** A BPMN element type in words, by its local name (`CallActivity`); unknown ones read «Element». */
   manualElementType: (local: string) => string;
-  /** The label of the line of `lila:*Ref` ids of one kind. */
+  /** The label of the line of `lila:*Ref` ids of one kind, in the process document and the manual. */
   manualRefKind: (kind: RefKind) => string;
   manualUnlisted: (count: number) => string;
   /** An element without a name where another one mentions it; `type` is its type in words. */
@@ -393,6 +403,34 @@ export interface CliMessages {
   manualTitle: () => string;
   manualUnknownProcess: (slug: string) => string;
   manualNoProcess: () => string;
+  /* --- the catalog annexes of the manual (#986) --- */
+  manualAnnex: (type: ManualType) => string;
+  /** One object's type, in the table of a chapter. */
+  manualObjectType: (type: ManualType) => string;
+  manualCount: (type: ManualType, count: number) => string;
+  manualColumn: (column: ManualColumn) => string;
+  manualObjectsHeading: () => string;
+  /** `counts` arrives joined, each from `manualCount`. */
+  manualOmitted: (counts: string) => string;
+  manualNothingOmitted: () => string;
+  manualNoCatalog: () => string;
+  manualIncomplete: (processes: string) => string;
+  manualOtherUses: (count: number) => string;
+  /** Processes that are not in the manual and could not be read: the counts above leave them out. */
+  manualUncounted: (processes: string) => string;
+  manualAttached: (mediaType: string, size: string) => string;
+  manualKpiDirection: (token: string) => string;
+  manualKpiSource: (token: string) => string;
+  manualBytes: (size: string) => string;
+  /* --- the KPI values of the manual (#989); their words are those of `lila kpi status` --- */
+  manualKpiHeading: () => string;
+  manualKpiValues: (date: string) => string;
+  /** The run of a simulated value. */
+  manualKpiRun: (scenario: string, replications: number) => string;
+  manualKpiUndated: () => string;
+  manualKpiNoElement: () => string;
+  manualKpiElsewhere: (count: number) => string;
+  manualKpiOnlyElsewhere: () => string;
 
   /* --- `chartsSvg()` (charts.ts, #636): the app's Results charts --- */
   chartUtilization: () => string;
@@ -450,6 +488,10 @@ export interface CliMessages {
   lilaProcessRequired: (file: string, slugs: string) => string;
   lilaUnknownProcess: (file: string, slug: string, slugs: string) => string;
   processOnlyForLila: () => string;
+  /** #726: warnings of a `.bpmn` that is not the UTF-8 it should be. */
+  encodingAssumed: (file: string) => string;
+  encodingMismatch: (file: string, declared: string, readAs: string) => string;
+  encodingReplaced: (file: string, readAs: string) => string;
   lilaUnreadable: (file: string, detail: string) => string;
   lilaChecksum: (entry: string) => string;
   /** `available` arrives already joined, or empty when the process has no scenarios. */
