@@ -7,8 +7,9 @@ import { agentToolMessages, type Locale } from '../messages/index.js';
 import type { CardEntry, CardReference, ObjectCard, ProcessCard } from './insights-cards.js';
 import type { RepositorySummary, SummaryReference, SummarySection } from './insights-summary.js';
 import { processesOf } from './repository.js';
+import type { ProcessSipoc, SipocDocument, SipocParty, SipocTask } from './sipoc.js';
 import type { ProjectDocument } from './types.js';
-import { catalogKey, isUnknownParty, REFERENCE_FIELDS } from './usage.js';
+import { catalogKey, expectedTypeOf, isUnknownParty, REFERENCE_FIELDS } from './usage.js';
 
 /**
  * Whether `id`, written where a `type` is expected, must not be printed. Without a `type` (a value
@@ -69,6 +70,44 @@ export function processCardWithoutPersons(card: ProcessCard, locale: Locale = 'e
     ...card,
     ...lists,
     calls: card.calls.map((c) => (c.target === undefined && hidden('process', c.calledElement) ? { ...c, calledElement: label } : c)),
+  };
+}
+
+/**
+ * The SIPOC table without the person ids of the rule (RM-06 § 8); a row that had one says `person`.
+ * A supplier or customer of an unknown type never resolves: no object has the type ''.
+ */
+export function processSipocWithoutPersons(sipoc: ProcessSipoc, locale: Locale = 'en'): ProcessSipoc {
+  if (!('tables' in sipoc)) return sipoc;
+  const hidden = RULES.get(sipoc) ?? BY_PREFIX;
+  const label = agentToolMessages(locale).insightPersonHidden();
+  const element = (id: string): string => (hidden(undefined, id) ? label : id);
+  const party = (p: SipocParty): SipocParty => {
+    const known = expectedTypeOf({ kind: 'supplier', type: p.type }) !== undefined;
+    const type = !known && hidden('', p.type) ? label : p.type;
+    return !p.resolved && hidden(known ? p.type : '', p.id) ? { ...p, type, id: label, person: true } : { ...p, type };
+  };
+  const document = (d: SipocDocument): SipocDocument => ({
+    ...d,
+    ...(!d.resolved && hidden('document', d.id) ? { id: label, person: true as const } : {}),
+    uses: d.uses.map((use) => ({ ...use, element: element(use.element) })),
+  });
+  const task = ({ parent, calls, ...t }: SipocTask): SipocTask => ({
+    ...t,
+    element: element(t.element),
+    ...(parent === undefined ? {} : { parent: element(parent) }),
+    ...(calls === undefined ? {} : { calls: 'calledElement' in calls && hidden('process', calls.calledElement) ? { calledElement: label, person: true as const } : calls }),
+  });
+  return {
+    ...sipoc,
+    tables: sipoc.tables.map((table) => ({
+      ...table,
+      suppliers: table.suppliers.map(party),
+      inputs: table.inputs.map(document),
+      tasks: table.tasks.map(task),
+      outputs: table.outputs.map(document),
+      customers: table.customers.map(party),
+    })),
   };
 }
 
