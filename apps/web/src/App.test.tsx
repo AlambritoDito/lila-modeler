@@ -8282,7 +8282,7 @@ it('the risk–control matrix opens from the File menu, ⌘K and the native menu
   await abrirDocumento(proyecto('p787', 'Sin catálogo') as ProjectDocument);
   const menu = container.querySelector<HTMLDetailsElement>('.menu-archivo')!;
   const entradas = [...menu.querySelectorAll('button')].map((b) => b.textContent);
-  expect(entradas.indexOf(T.matrizRiesgos.abrir)).toBeGreaterThan(entradas.indexOf(T.registroRiesgos.abrir));
+  expect([T.mapaRiesgos.abrir, T.matrizRiesgos.abrir].map((e) => entradas.indexOf(e) - entradas.indexOf(T.registroRiesgos.abrir))).toEqual([1, 2]);
   menu.open = true;
   botonMatrizRiesgos().focus();
   await act(async () => { botonMatrizRiesgos().click(); });
@@ -8306,6 +8306,7 @@ it('the risk–control matrix opens from the File menu, ⌘K and the native menu
   vi.mocked(session.openProject).mockResolvedValueOnce({ ...proyecto('p787s', 'Suelto'), loose: true } as ProjectDocument);
   await click(T.app.abrir);
   if (container.querySelector<HTMLDialogElement>('dialog.confirmar-reemplazo')?.open === true) await click(T.app.descartar);
+  expect(container.textContent).toContain(T.app.diagramaSuelto);
   expect([botonMatrizRiesgos().disabled, botonMatrizRiesgos().title]).toEqual([true, T.catalogo.necesitaProyecto]);
   await act(async () => { menuNativo!('matrizRiesgosControles'); });
   expect(matrizRiesgos()).toBeNull();

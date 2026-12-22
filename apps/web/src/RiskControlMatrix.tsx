@@ -15,8 +15,8 @@ import {
   type ProjectDocument, type RiskControlMatrix as Matriz, type RiskCoverageProcess,
 } from '@lila-modeler/engine/project';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { flushSync } from 'react-dom';
 import { useLocale, useStrings } from './i18n';
+import { dibujarMas, unaLinea } from './RiskRegister';
 
 export const FILAS_MATRIZ = 100;
 export const COLUMNAS_MATRIZ = 20;
@@ -53,7 +53,7 @@ async function leerCobertura(documento: ProjectDocument, vigente: () => boolean)
     try {
       procesos.push(await leerProceso(documento, p));
     } catch (e) {
-      ilegibles.push({ slug: p.slug, name: p.name, message: e instanceof Error ? e.message : String(e) });
+      ilegibles.push({ slug: p.slug, name: p.name, message: unaLinea(e) });
     }
     // The parser resolves within microtasks; a message, not a timer, which a hidden tab throttles.
     if (performance.now() - pausa > 50) {
@@ -75,8 +75,8 @@ interface Props {
   mostrarIds: boolean;
   /** Saves an export: the CSV text or the XLSX bytes. */
   onExportar: (tipo: 'csv' | 'xlsx', datos: string | Uint8Array) => void;
-  /** Opens the process and selects `element`, or nothing for the process itself; the dialog has closed. */
-  onIr: (destino: { readonly slug: string; readonly element: string }, delProceso: boolean) => void;
+  /** Opens the process and selects `element` (`nombre` says which in a message), or nothing for the process itself; the dialog has closed. */
+  onIr: (destino: { readonly slug: string; readonly element: string; readonly nombre: string }, delProceso: boolean) => void;
   /** Opens the catalog panel on the object; the dialog has closed. */
   onAbrirObjeto: (objeto: { readonly type: 'risk' | 'control'; readonly id: string }) => void;
   onCerrar: () => void;
@@ -115,7 +115,7 @@ export function RiskControlMatrix({ leer, mostrarIds, onExportar, onIr, onAbrirO
         const hecha = await leerCobertura(leido.documento, () => vigente);
         if (vigente) setCobertura(hecha);
       } catch (e) {
-        if (vigente) setError(e instanceof Error ? e.message : String(e));
+        if (vigente) setError(unaLinea(e));
       }
     })();
     return () => { vigente = false; };
@@ -150,15 +150,18 @@ export function RiskControlMatrix({ leer, mostrarIds, onExportar, onIr, onAbrirO
   async function exportar(tipo: 'csv' | 'xlsx'): Promise<void> {
     if (datos === null) return;
     setAviso(null);
+    // A workbook without one process would read as if that process had nothing to list.
+    if (tipo === 'xlsx' && cobertura!.ilegibles.length > 0) {
+      setAviso(R.errorExportar(cobertura!.ilegibles.map((p) => R.ilegible(p.name, p.message)).join(' ')));
+      return;
+    }
     try {
-      // A workbook without one process would read as if that process had nothing to list.
-      if (tipo === 'xlsx' && cobertura!.ilegibles.length > 0) throw new Error(cobertura!.ilegibles.map((p) => R.ilegible(p.name, p.message)).join(' '));
       const hecho = tipo === 'csv' ? riskControlMatrixCsv(datos.matriz, locale) : riskControlMatrixWorkbook(datos.matriz, cobertura!.procesos.map((p) => p.cobertura), locale);
       onExportar(tipo, 'text' in hecho ? hecho.text : hecho.bytes);
       const perdidas = hecho.report.lossy.length + hecho.report.tooLong.length;
       if (perdidas > 0) setAviso(R.incompleto(perdidas));
     } catch (e) {
-      setAviso(R.errorExportar(e instanceof Error ? e.message : String(e)));
+      setAviso(R.errorExportar(unaLinea(e)));
     }
   }
 
@@ -242,13 +245,6 @@ export function RiskControlMatrix({ leer, mostrarIds, onExportar, onIr, onAbrirO
     );
   }
 
-  /** The last press removes the button: the focus goes to the first entry just drawn, not to `<body>`. */
-  function mostrarMas(cual: number, seccion: HTMLElement): void {
-    const primera = limites[cual]!;
-    flushSync(() => setLimites(limites.map((l, i) => (i === cual ? l + ENTRADAS_POR_TANDA : l))));
-    seccion.querySelectorAll('li')[primera]?.querySelector('button')?.focus();
-  }
-
   function lista(cual: number, titulo: string, entradas: readonly { readonly key: string; readonly contenido: React.JSX.Element }[]): React.JSX.Element {
     const limite = limites[cual]!;
     return (
@@ -256,7 +252,7 @@ export function RiskControlMatrix({ leer, mostrarIds, onExportar, onIr, onAbrirO
         <h3 id={`${base}-lista-${cual}`}>{titulo}</h3>
         {entradas.length === 0 ? <p className="catalogo-vacio">{R.ninguno}</p> : <ul>{entradas.slice(0, limite).map((e) => <li key={e.key}>{e.contenido}</li>)}</ul>}
         {entradas.length > limite && (
-          <button type="button" className="boton" onClick={(e) => mostrarMas(cual, e.currentTarget.parentElement!)}>{R.mas(limite, entradas.length)}</button>
+          <button type="button" className="boton" onClick={(e) => dibujarMas(() => setLimites(limites.map((l, i) => (i === cual ? l + ENTRADAS_POR_TANDA : l))), e.currentTarget.parentElement!, 'li', limite)}>{R.mas(limite, entradas.length)}</button>
         )}
       </section>
     );
@@ -277,7 +273,7 @@ export function RiskControlMatrix({ leer, mostrarIds, onExportar, onIr, onAbrirO
           key: `${slug}/${e.element}`,
           contenido: (
             <button type="button" className="catalogo-uso" title={R.irA(nombre, proceso)}
-              onClick={() => { cerrar(); onIr({ slug, element: e.processLevel ? '' : e.element }, e.processLevel); }}>
+              onClick={() => { cerrar(); onIr({ slug, element: e.processLevel ? '' : e.element, nombre: e.name || e.element }, e.processLevel); }}>
               {`${proceso} — ${nombre} — ${risks.map((r) => r.name ?? faltante(r.id)).join(', ')}`}
               {!elProceso && idVisible(nombre, e.element)}
             </button>

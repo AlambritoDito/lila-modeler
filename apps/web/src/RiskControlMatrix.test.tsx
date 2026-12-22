@@ -40,7 +40,7 @@ async function montar(documento: ProjectDocument, mostrarIds = false) {
   boton.focus();
   const raiz = createRoot(contenedor);
   const exportar = vi.fn<(tipo: 'csv' | 'xlsx', datos: string | Uint8Array) => void>();
-  const ir = vi.fn<(destino: { slug: string; element: string }, delProceso: boolean) => void>();
+  const ir = vi.fn<(destino: { slug: string; element: string; nombre: string }, delProceso: boolean) => void>();
   const abrir = vi.fn<(objeto: { type: string; id: string }) => void>();
   const leer = vi.fn(async () => ({ documento }));
   function Arnes(): React.JSX.Element | null {
@@ -176,12 +176,12 @@ describe('Coverage', () => {
     let m = await montar(doc);
     await aCobertura();
     await pulsar(boton('Check-out — Close the stay — Lost key cards'));
-    expect(m.ir).toHaveBeenLastCalledWith({ slug: 'check-out', element: 'Task_Close' }, false);
+    expect(m.ir).toHaveBeenLastCalledWith({ slug: 'check-out', element: 'Task_Close', nombre: 'Close the stay' }, false);
     expect(dialogo()).toBeNull();
     m = await montar(doc);
     await aCobertura();
     await pulsar(boton('Billing — the process — Guest data leak'));
-    expect(m.ir).toHaveBeenLastCalledWith({ slug: 'billing', element: '' }, true);
+    expect(m.ir).toHaveBeenLastCalledWith(expect.objectContaining({ slug: 'billing', element: '' }), true);
   });
 
   it('a risk held on the pool counts for the process, and selects the pool', async () => {
@@ -194,7 +194,7 @@ describe('Coverage', () => {
     const m = await montar(withProcesses(doc, procesos, { repository: true }));
     await aCobertura();
     await pulsar(boton('Check-out — the process — Overbooking'));
-    expect(m.ir).toHaveBeenLastCalledWith({ slug: 'check-out', element: 'Pool_1' }, false);
+    expect(m.ir).toHaveBeenLastCalledWith({ slug: 'check-out', element: 'Pool_1', nombre: 'Front desk' }, false);
   });
 
   it('a process that cannot be read is named, the list says it is incomplete, and XLSX is refused', async () => {
