@@ -3,7 +3,7 @@
  * side so that no scenario, revision or run is touched by it. Reading, the derived views of RM-03
  * § 11 and the cleanup of a deleted process. Pure; nothing here creates or sizes a resource pool.
  */
-import { resolveScenarioPath, ResourceSchema } from '../scenario.js';
+import { reservedScenarioKey, resolveScenarioPath, ResourceSchema } from '../scenario.js';
 import { canonicalCatalogObject, type CatalogObject } from './catalog.js';
 import { processesOf } from './repository.js';
 import type { ProcessDocument, ProjectDocument } from './types.js';
@@ -83,8 +83,6 @@ const VIEW_ENTRIES = 100_000;
 /** For `rolePools`, over all the processes of one call. */
 const ROLE_ENTRIES = 1_000_000;
 
-/** The keys `resolveExtends` drops at every depth (its prototype keys). */
-const DROPPED = new Set(['__proto__', 'constructor', 'prototype']);
 const FIELDS = ResourceSchema.shape;
 const READ = ['name', 'type', 'capacity', 'costPerHour', 'fixedCost', 'calendar'] as const;
 
@@ -111,7 +109,8 @@ function walkResources(
   const roots: string[] = [];
   const children = new Map<string, string[]>();
   for (const [path, raw] of Object.entries(scenarios)) {
-    if (!isObject(raw)) continue;
+    // `resolveExtends` refuses a `__proto__` key (#802), so nothing under it resolves either.
+    if (!isObject(raw) || reservedScenarioKey(raw) !== undefined) continue;
     const parent = raw['extends'];
     if (parent === undefined || parent === null) roots.push(path);
     else if (typeof parent === 'string') {
@@ -152,7 +151,6 @@ function walkResources(
     const map = pools!;
     const set: string[] = [];
     for (const [key, value] of Object.entries(layer)) {
-      if (DROPPED.has(key)) continue;
       let entry = map.get(key);
       if (value === null) {
         if (entry !== undefined) setPool(map, key, undefined);
@@ -165,7 +163,7 @@ function walkResources(
       }
       if (entry === null || entry === undefined) setPool(map, key, (entry = { fields: new Map(), unknown: 0 }));
       for (const [field, next] of Object.entries(value)) {
-        if (DROPPED.has(field)) continue;
+        if (field === '__proto__') continue; // dropped by `resolveExtends`
         const target: Entry = entry;
         const had = target.fields.has(field);
         const old = target.fields.get(field);

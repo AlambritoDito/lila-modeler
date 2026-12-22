@@ -375,6 +375,12 @@ export interface AgentToolMessages {
   insightNodeName: () => string;
   insightResidualState: () => string;
   insightResidualReason: () => string;
+  // `lila insights` and its MCP tools (#927).
+  insightNoCard: (type: string, accepted: string) => string;
+  insightNotFound: () => string;
+  insightNoData: () => string;
+  insightAnswerTooLarge: () => string;
+  insightOffsetNeedsSection: () => string;
 }
 
 /** Extended-attribute element types (`appliesTo`), as the app's attribute dialog names them. */
@@ -660,6 +666,11 @@ const en: AgentToolMessages = {
   insightNodeName: () => 'Node name',
   insightResidualState: () => 'Residual state',
   insightResidualReason: () => 'Residual reason',
+  insightNoCard: (type, accepted) => `a ${type} has no object card; the types with one are ${accepted}.`,
+  insightNotFound: () => 'not found',
+  insightNoData: () => 'no data',
+  insightAnswerTooLarge: () => 'the answer is too large for MCP (over 9 MB). Nothing was returned; the lila CLI (`lila insights … --json`) writes it whole.',
+  insightOffsetNeedsSection: () => '`offset` pages one section: pass `section` too.',
   riskProcessUnreadable: (name, slug, message) => `Process "${name}" (${slug}) cannot be read, so nothing was exported: ${message}`,
   // `lila risk` (#777)
   riskNoCatalog: (file) => `${file} has no catalog.`,
@@ -1054,7 +1065,7 @@ const es: AgentToolMessages = {
   insightNoResponsibleSheet: () => 'Sin responsable',
   insightUnresolvedReferencesSheet: () => 'Referencias sin resolver',
   insightUnresolvedCallsSheet: () => 'Llamadas sin resolver',
-  insightUnresolvedPoolSheet: () => 'Vínculos sin resolver',
+  insightUnresolvedPoolSheet: () => 'Vínculos de pool sin resolver',
   insightUnresolvedMapSheet: () => 'Destinos de mapa sin resolver',
   insightUnusedSheet: () => 'Objetos sin uso',
   insightNoControlSheet: () => 'Riesgos sin control',
@@ -1080,6 +1091,11 @@ const es: AgentToolMessages = {
   insightNodeName: () => 'Nombre del nodo',
   insightResidualState: () => 'Estado residual',
   insightResidualReason: () => 'Motivo residual',
+  insightNoCard: (type, accepted) => `un ${type} no tiene ficha de objeto; los tipos que la tienen son ${accepted}.`,
+  insightNotFound: () => 'no encontrado',
+  insightNoData: () => 'sin datos',
+  insightAnswerTooLarge: () => 'la respuesta es demasiado grande para MCP (más de 9 MB). No se devolvió nada; la CLI de lila (`lila insights … --json`) la escribe entera.',
+  insightOffsetNeedsSection: () => '`offset` pagina una sección: pasa también `section`.',
   riskProcessUnreadable: (name, slug, message) => `No se puede leer el proceso "${name}" (${slug}), así que no se exportó nada: ${message}`,
   // `lila risk` (#777)
   riskNoCatalog: (file) => `${file} no tiene catálogo.`,

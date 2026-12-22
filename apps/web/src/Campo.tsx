@@ -10,6 +10,7 @@ import { CampoBucle, esBucle, formaBucle } from './CampoBucle.js';
 import { CampoCapacidadRecurso, esCapacidadRecurso } from './CampoCapacidadRecurso.js';
 import { CampoFestivos, CampoIntervalos, esFestivosCalendario, esIntervalosCalendario } from './CamposCalendario.js';
 import {
+  nombreReservado,
   borrar,
   esObjeto,
   esRegistro,
@@ -439,9 +440,10 @@ function AnadirClave({
   const S = useStrings();
   const [clave, setClave] = useState('');
   const repetida = clave.trim() !== '' && existe(clave.trim());
+  const reservada = nombreReservado(clave.trim());
   const crear = (): void => {
     const limpia = clave.trim();
-    if (limpia === '' || existe(limpia)) return;
+    if (limpia === '' || nombreReservado(limpia) || existe(limpia)) return;
     onAnadir(limpia);
     setClave('');
   };
@@ -457,7 +459,7 @@ function AnadirClave({
         type="text"
         aria-label={textos === undefined ? S.escenario.claveNueva : undefined}
         placeholder={textos?.placeholder}
-        aria-invalid={repetida ? true : undefined}
+        aria-invalid={repetida || reservada ? true : undefined}
         value={clave}
         onChange={(e) => {
           setClave(e.target.value);
@@ -473,9 +475,9 @@ function AnadirClave({
       <button type="button" className="boton" onClick={crear}>
         {textos?.boton ?? S.escenario.anadir}
       </button>
-      {repetida && (
+      {(repetida || reservada) && (
         <p role="alert" className="error">
-          {S.escenario.claveRepetida(clave.trim())}
+          {reservada ? S.recursos.claveMotivo.reservada : S.escenario.claveRepetida(clave.trim())}
         </p>
       )}
     </div>

@@ -58,7 +58,7 @@ function useList(uses: readonly CatalogUse[], locale: Locale): string {
  * message and are its `code`, as `E-CAMBIO-EXTERNO` is for `writeLilaProject`; the other refusals
  * are plain messages. bpmn-moddle's content loss is worded as `annotate_element` words it.
  */
-function localized(error: unknown, file: string, locale: Locale): unknown {
+export function localized(error: unknown, file: string, locale: Locale): unknown {
   const T = agentToolMessages(locale);
   if (error instanceof AnnotationContentLossError) return new Error(T.contentLoss(error.detail));
   if (!(error instanceof CatalogError)) return error;

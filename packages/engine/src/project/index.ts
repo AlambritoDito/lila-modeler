@@ -144,7 +144,7 @@ export type {
   RiskHeatmapOptions,
   RiskViewRef,
 } from './risk-views.js';
-export { objectCard, objectCardWorkbook, processCard, processCardWorkbook } from './insights-cards.js';
+export { OBJECT_CARD_TYPES, objectCard, objectCardWorkbook, processCard, processCardWorkbook } from './insights-cards.js';
 export type { CardElementUse, CardEntry, CardFigures, CardReference, CardRun, ObjectCard, ProcessCard } from './insights-cards.js';
 export { repositorySummary, repositorySummaryWorkbook, summaryWithoutPersons } from './insights-summary.js';
 export type {

@@ -158,14 +158,14 @@ reader that does not understand them keeps them. A later addition takes a new `v
 older reader editing around it would corrupt it — the rule of `PROJECT_FORMAT.md` § Versioning
 ("anything that would make a reader misread a file takes a new version") is unchanged.
 Anything a later phase writes must force version 3, so no reader that drops it can open the file:
-builds 1.0.0-beta.15 to beta.26 drop unknown entries when they save a `.lila` (`decodeLila`,
-`decodeRepository`).
+builds up to 1.0.0 drop unknown entries when they save a `.lila` (`decodeLila`,
+`decodeRepository`; 1.0.1 keeps them, #725).
 
 **Every save path.** Kept entries survive every save path, in place or to another container, and a
 copy writes every unchanged object and map with the bytes it was read from, by the rule of
-[RM-04](ATTACHMENTS.md) § 9.1. Today (2.0.0-alpha.2) they are dropped on a change of container, on a
-*Save as* that does not pass them, on a browser save after a reload and on a save over an archive
-that cannot be read back (#769). **No build that reads version 3 is published before kept entries
+[RM-04](ATTACHMENTS.md) § 9.1. This is built (#814–#819); 2.0.0-alpha.1 and
+alpha.2 dropped them on a change of container and on a *Save as* that did not pass them (#769).
+**No build that reads version 3 is published before kept entries
 survive every save path** (RM-04 § 12; [RM-02](MAPS_FORMAT.md) § 9.3; recommended default, owner
 decision pending, RM-04 § 19, decision 5, and RM-02 § 14, decision 5).
 
@@ -615,16 +615,18 @@ decisions of § 10 stand.
   folder user can open the file; the hash is the identity.
 - **Metadata** in the document's `attachment` field: `file` (the entry path), `name` (the original
   file name, shown and used when the file is opened or exported), `mediaType` (from the extension
-  when added, never sniffed), `size` (bytes) and `sha256` (lowercase hex). `file` must equal the
-  path derived from `sha256` and `name`; otherwise the document is reported and its attachment has
-  the state **invalid**; the field is kept as written ([RM-04](ATTACHMENTS.md) § 2.6, V1). The
-  content of `name` never makes it invalid ([RM-04](ATTACHMENTS.md) § 2.3).
-- **Immutable and shared.** An attachment file is never rewritten: changing the file of a document
-  writes a new entry and points the document at it. Two documents with the same bytes share one
-  entry. An in-place save removes an entry only if a loaded document referred to it when the
-  repository was last read or written, nothing refers to it now, and in a folder a fresh listing
-  finds no file that does; in any doubt it is kept ([RM-04](ATTACHMENTS.md) § 4.3). An unreferenced
-  entry found on open (a merge, a hand edit) is reported and kept.
+  when added, never sniffed), `size` (bytes) and `sha256` (lowercase hex). `file` is
+  derived from `sha256` and `name` when the file is added, and must always be an entry name whose
+  hash is `sha256`; otherwise the document is reported and its attachment has the state **invalid**;
+  the field is kept as written ([RM-04](ATTACHMENTS.md) § 2.6, V1). Nothing in `name`, its extension
+  included, makes it invalid ([RM-04](ATTACHMENTS.md) § 2.3).
+- **Immutable and shared.** An attachment file whose bytes match its name is never rewritten
+  ([RM-04](ATTACHMENTS.md) § 2.2): changing the file of a document writes a new entry and points the
+  document at it. Two documents with the same bytes share one entry. An in-place save removes an
+  entry only if a loaded document referred to it when the repository was last read or written,
+  nothing refers to it now, and in a folder a fresh listing finds no file that does; in any doubt it
+  is kept ([RM-04](ATTACHMENTS.md) § 4.3). An unreferenced entry found on open (a merge, a hand
+  edit) is reported and kept.
 - **Integrity:** the hash is computed when the file is added, and verified whenever the bytes are
   read (open, export, copy into another container). A mismatch refuses opening or exporting that
   file (`E-ADJUNTO`, `hash-mismatch`) and marks it damaged for the session; it adds no `problems`
@@ -660,9 +662,9 @@ decisions of § 10 stand.
 - An empty file is refused too (`E-ADJUNTO`, reason `empty`; [RM-04](ATTACHMENTS.md) § 19,
   decision 3, recommended default).
 - **Before Save:** a staged attachment lives outside the repository — the desktop copies it into the
-  app's data folder when it is added, the browser keeps it in memory and mirrors it to IndexedDB
-  when it can (without IndexedDB the user is warned that a reload will lose it) — so, wherever the staged
-  copy exists, a crash before Save does not lose it and the original file may be moved meanwhile. The staged copy stays until
+  app's data folder when it is added, so a crash before Save does not lose it and the original file
+  may be moved meanwhile; the browser keeps it in memory, and a reload before Save loses it with the
+  change that added it ([RM-04](ATTACHMENTS.md) § 5.3). The staged copy stays until
   the repository is closed, so an undo after a save can restore the entry ([RM-04](ATTACHMENTS.md)
   § 4.3, § 5.2).
 - **Round trip:** folder ↔ archive is the same path and the same bytes; `unzip` and `zip -r` keep
@@ -677,10 +679,10 @@ decisions of § 10 stand.
   destination aside to `.prev-*`, renames the new ones in, rolls back in reverse order on failure,
   and leaves `lila-recovery.json` with `E-RECUPERACION-PENDIENTE` when even the rollback fails. A
   version 3 commit uses it unchanged, in this order: new attachments first (new names, never
-  overwrite anything, so a crash leaves at most an unreferenced attachment), then objects and
-  process files, then the manifest, and the removals last — the order the version 2 save already uses
-  (QA of #511), so a crash leaves the old manifest pointing at files that still exist. Readers ignore
-  `*.tmp-*` and `*.prev-*`.
+  overwrite anything, so a crash leaves at most an unreferenced attachment), then process files and
+  objects, then the manifest, and the removals last — the order the version 2 save already uses (QA
+  of #511), so a crash leaves the old manifest pointing at files that still exist. The exact order,
+  a copy's included, is in [RM-04](ATTACHMENTS.md) § 14.1. Readers ignore `*.tmp-*` and `*.prev-*`.
 - **Archive.** `writeLilaFile` writes a temporary file next to the destination and renames it over
   the old one inside the `.lila.lock` (`withLilaLock`): the archive on disk is always the old one or
   the new one. Nothing changes.
@@ -697,7 +699,7 @@ decisions of § 10 stand.
   one-file rule stays: the copy existing is the signal, and it is removed when the document stops
   being dirty. A leftover `recovery.lila` from an older build is a complete project and restores as
   today. To find that source after a restart, the copy records it in `recovery-source.json`
-  ([RM-04](ATTACHMENTS.md) § 11); today it does not, and a restored repository has no source.
+  ([RM-04](ATTACHMENTS.md) § 11; built, #817).
 - **Fallback design, only if the § 9 autosave budget fails:** the copy becomes **the pending change
   set**. The renderer sends the same `ChangeSet` it would commit, and the main process writes
   `userData/recovery-changes.zip` with an `autosave.json` marker (`{ "version": 1, "source": <path
@@ -743,11 +745,13 @@ decisions of § 10 stand.
   `E-REVISION` (stale `baseRevision`, § 5.4) and `E-ADJUNTO` (an attachment operation refused; its
   reasons are in [RM-04](ATTACHMENTS.md) § 2.6), with their engine counterparts in the explicit map
   of `lilaFile.ts`. The later contracts add `E-LIMITE-ARCHIVO` (the archive would reach
-  2,147,483,648 bytes or 65,535 entries, on write or on read; [RM-04](ATTACHMENTS.md) § 10.1),
-  `E-NOMBRE-DUPLICADO` (a copy into a folder would write two names that differ only in letter case
-  or Unicode form; [RM-04](ATTACHMENTS.md) § 9.1), `E-PROCESO-EN-USO` ([RM-02](MAPS_FORMAT.md)
-  § 7.3), `E-MAPA-EN-USO` ([RM-02](MAPS_FORMAT.md) § 7.4) and `E-MEDICION` (a write of KPI
-  measurements refused; [RM-05](KPI_MEASUREMENTS.md) § 9.3). The existing codes keep their meaning.
+  2,147,483,648 bytes, packed or unpacked, or 65,535 entries, on write or on read;
+  [RM-04](ATTACHMENTS.md) § 10.1), `E-ARCHIVO-DANADO` (its records do not match each other or their
+  content; same section), `E-NOMBRE-DUPLICADO` (a copy into a folder would write two names that
+  differ only in letter case or Unicode form; [RM-04](ATTACHMENTS.md) § 9.1), `E-PROCESO-EN-USO`
+  ([RM-02](MAPS_FORMAT.md) § 7.3), `E-MAPA-EN-USO` ([RM-02](MAPS_FORMAT.md) § 7.4) and `E-MEDICION`
+  (a write of KPI measurements refused; [RM-05](KPI_MEASUREMENTS.md) § 9.3). The existing codes keep
+  their meaning.
 - `docs/BPMN_EXTENSION.md` already points references at the per-object catalog and says they are
   not checked yet. The "reported and dropped" rule of `docs/PROJECT_FORMAT.md` is updated by A1
   together with the code, so that it never describes something that is not built.

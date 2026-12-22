@@ -48,7 +48,7 @@ export interface ChartPoint {
 
 /** Utilization per pool, in %, in the order of the Resources table (`resourceRows`). */
 export function utilizationByResource(result: RunResult, names: Readonly<Record<string, string>>): ChartPoint[] {
-  return Object.entries(result.resources).map(([id, m]) => ({ id, label: names[id] ?? id, value: m.utilization * 100 }));
+  return Object.entries(result.resources).map(([id, m]) => ({ id, label: (Object.hasOwn(names, id) ? names[id] : undefined) ?? id, value: m.utilization * 100 }));
 }
 
 /**

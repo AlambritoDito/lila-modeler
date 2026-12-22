@@ -1296,6 +1296,7 @@ export const en = {
     claveMotivo: {
       vacia: 'The id cannot be empty.',
       repetida: 'Another resource already has this id.',
+      reservada: '“__proto__” is a reserved name. Use another one.',
       heredada: 'This resource comes from the parent scenario: its id is renamed there.',
       enDerivado: 'A scenario derived from this one already has a resource with this id.',
     } as Record<string, string>,

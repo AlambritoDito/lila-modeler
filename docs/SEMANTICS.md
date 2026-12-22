@@ -1339,9 +1339,10 @@ the engine **rejects** them with a clear error while they are not implemented (A
   `null` (cleared out by `extends`) does **not** trigger the error. *(test: LILA-013, LILA-014)*
 - **R-RES-4 — Unknown fields.** A key not recognized by the schema, and not on the reserved list,
   is schema error `E-CLAVE-DESCONOCIDA` (the schema is closed): it guards against silent typos
-  like `capacty: 3`. The single exception is `__proto__`, `constructor` and `prototype`, which
-  the `extends` merge discards before the schema and therefore silently
-  (`SCENARIO_FORMAT.md` § 6). *(test: LILA-013, LILA-198; exception: LILA-204)*
+  like `capacty: 3`. The single exception is `__proto__`: as a calendar, resource or element id
+  the file is refused by name, and anywhere else the `extends` merge discards it before the schema
+  and therefore silently (`SCENARIO_FORMAT.md` § 6). *(test: LILA-013, LILA-198; exception:
+  LILA-204, #802)*
 
 ---
 

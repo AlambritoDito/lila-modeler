@@ -124,6 +124,11 @@ const ES_USAGE = `Uso: lila validate <archivo.bpmn|proyecto.lila> [--process slu
      lila risk register <proyecto.lila> [--process slug] [--json]
      lila risk register <proyecto.lila> --xlsx libro.xlsx [--force]
                         (todo subcomando de lila risk acepta además --locale en|es)
+     lila insights process <proyecto.lila> [--process slug]
+     lila insights object <proyecto.lila> --id id [--type tipo]
+     lila insights summary <proyecto.lila>
+                        (todo subcomando de lila insights acepta además [--json]
+                        [--xlsx salida.xlsx [--force]] [--persons] [--locale en|es])
      lila mcp
 
 Comandos:
@@ -161,6 +166,10 @@ Comandos:
              (riesgos por controles y lo que queda sin cubrir) y register (todos los riesgos,
              o los riesgos y controles de un proceso; --xlsx escribe el registro completo).
              Ver docs/es/CLI.md.
+  insights   Solo lectura: process (la ficha de un proceso), object (la ficha de un rol, unidad,
+             sistema, documento, riesgo o control: dónde se usa) y summary (lo que falta en el
+             repositorio). Los nombres y ids de personas se omiten salvo con --persons; son datos
+             personales, que recibe el proveedor del modelo de un agente. Ver docs/es/CLI.md.
   mcp        Arranca el servidor MCP por stdio (para Claude Code / Desktop). Ver docs/MCP.md.
 
 Un modelo puede ser un .bpmn o un proyecto .lila. Con un .lila, un escenario es una ruta .json o,
@@ -943,6 +952,7 @@ export const es: Catalog = {
     extendsCycle: (chain) => `extends: ciclo en la cadena de herencia: ${chain}`,
     scenarioNotObject: (file) => `${file}: el escenario debe ser un objeto JSON.`,
     extendsNotPath: (file) => `${file}: extends debe ser una ruta a otro escenario.`,
+    scenarioReservedId: (path) => `${path}: "__proto__" no se puede usar como id de calendario, recurso o elemento; cámbialo.`,
     patchRoot: () => 'json patch: la raíz del documento no se puede parchear.',
     patchBadPointer: (pointer) => `json patch: puntero inválido: ${pointer}`,
     patchForbiddenSegment: (key, pointer) =>

@@ -238,11 +238,12 @@ export function visibleCompareRows(
  * scenario like the CLI: a pool may be born in the TO-BE.
  */
 export function nombresDeRecursos(entries: readonly CompareEntry[]): Record<string, string> {
-  const nombres: Record<string, string> = {};
+  // A `Map`: `nombres[id] ??=` would keep the inherited `constructor` or `toString` (#802).
+  const nombres = new Map<string, string>();
   for (const { scenario } of entries) {
-    for (const [id, recurso] of Object.entries(scenario.resources ?? {})) nombres[id] ??= nombreRecurso(id, recurso);
+    for (const [id, recurso] of Object.entries(scenario.resources ?? {})) if (!nombres.has(id)) nombres.set(id, nombreRecurso(id, recurso));
   }
-  return nombres;
+  return Object.fromEntries(nombres);
 }
 
 function rowName(
@@ -254,7 +255,7 @@ function rowName(
   if (id === null) return '';
   if (scope === 'elements') return ir.nodes[id]?.name ?? '';
   if (scope === 'flows') return ir.flows[id]?.name ?? '';
-  if (scope === 'resources') return resourceNames[id] ?? '';
+  if (scope === 'resources') return Object.hasOwn(resourceNames, id) ? resourceNames[id]! : '';
   return '';
 }
 

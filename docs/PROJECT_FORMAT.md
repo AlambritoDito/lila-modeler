@@ -334,8 +334,9 @@ IPC boundary (`structuredClone`) and goes into the browser's `localStorage` mirr
   systems (`LILA-NAME-CLASH`, shown as `E-NOMBRE-DUPLICADO`) before writing anything. An engine
   caller that writes a new destination without them writes it without them.
 - **A folder's kept entries** are the files under the layout that the reader did not load
-  (`listKeptEntries`, `readKeptEntry`): every file under `attachments/`, `maps/`, `analysis/`,
-  `dashboards/` and `records/`, `processes/<slug>/process.json`, and the catalog objects,
+  (`listKeptEntries`, `readKeptEntry`): every file under `attachments/`, `analysis/`,
+  `dashboards/` and `records/`, in `maps/` only an excluded map and any foreign file (a valid map is
+  loaded), `processes/<slug>/process.json`, and the catalog objects,
   scenarios and runs it excluded. Litter is never one, and a symlink among them is excluded and
   reported, never followed. **A folder's other foreign files** (a `README.md`, `.git/`, a root
   `notes.md`) are not carried into a `.lila` and not copied to another folder: they stay where they
@@ -343,10 +344,11 @@ IPC boundary (`structuredClone`) and goes into the browser's `localStorage` mirr
   `\`, is reported on opening, and a copy is refused (`LILA-ENTRY-PATH`) rather than leave it out;
   a file that cannot be read is refused when a copy reaches it (`E-CAMBIO-EXTERNO`), and so is an
   entry that changes while a copy reads it. A save in place leaves them alone. From a `.lila`,
-  every kept entry becomes a file, one this build does not understand included; but files under a
-  `catalog/` folder that is not a type name, or under a `processes/<slug>/` the manifest does not
-  list, are neither kept entries nor foreign files of a folder yet, so they do not come back from a
-  folder into a `.lila`.
+  every kept entry becomes a file, one this build does not understand included; but files under
+  `catalog/` that are not `catalog/<type>/<name>.json` with a valid type name, files under a
+  `processes/<slug>/` the manifest does not list, and files that are not Lila's inside a listed one
+  are not kept entries of a folder yet, so a copy of that folder leaves them behind without a
+  message.
 - **The desktop** remembers, for the open project, the `.lila` or folder it was last read from or
   written to (#817). A save there is in place, whatever the command is called; a save anywhere else
   is a copy that carries them, in every direction (`.lila` or folder to `.lila` or folder). Its

@@ -1139,8 +1139,13 @@ añade y que no nombra ningún objeto (#761).
 ## ADR-036 — RM-04: adjuntos (bytes de archivos dentro de un repositorio)
 
 **Estado:** Aceptada (2026-12-08) como contrato de las sesiones de paridad con ADONIS; las
-decisiones del dueño aún pendientes están en § 19 del contrato. Sin implementar. Precisa § 6 del
+decisiones del dueño aún pendientes están en § 19 del contrato. El punto 3 y los límites de archivo
+del punto 6 están construidos (#814–#819). Los adjuntos mismos, no (épica #913). Precisa § 6 del
 contrato de ADR-032.
+
+Nota (2026-12-22): enmendada por ADR-038: lo que un archivo puede ocupar una vez descomprimido, los
+nombres que una carpeta no puede tener, la marca de archivo descargado y dónde guarda el navegador un
+archivo añadido y no guardado.
 
 Contexto: RM-01 (ADR-032) especificó los adjuntos en § 1.2, § 1.5, § 5 y § 6, pero el lote A1 no
 construyó ni ellos ni el diseño de almacenamiento que suponían (un almacén de conjuntos de cambios
@@ -1223,6 +1228,52 @@ mando, ingesta, agregación y umbrales libres.
 
 ---
 
+## ADR-038 — RM-04 enmendado: archivos hostiles, nombres de carpeta, archivos descargados
+
+**Estado:** Propuesta (2026-12-22) como contrato de la épica de adjuntos (#913); las decisiones del
+dueño están en § 19 del contrato. Sin implementar. Enmienda ADR-036.
+
+ADR-036 se escribió sobre 2.0.0-alpha.2, antes de que las entradas conservadas sobrevivieran a una
+copia. `docs/es/ATTACHMENTS.md` describe ahora lo que construyeron #814–#819 y #845, y fija lo que
+dejaron abierto:
+
+1. **Lo que un archivo ocupa una vez descomprimido tiene una cota.** Hoy un `.lila` de 1,1 MB hecho
+   a mano reserva 525 MB, y nada lo detiene. Antes de inflar o copiar nada, un lector suma el mayor
+   de los dos tamaños de cada registro y rechaza 2.147.483.648 bytes o más (`E-LIMITE-ARCHIVO`,
+   `reason: 'inflated'`); dos registros que se solapan, o que tienen el mismo nombre, son un archivo
+   dañado (`E-ARCHIVO-DANADO`). El escritor respeta el mismo total. El archivo nunca se toca, y se
+   abre como proyecto de carpeta una vez descomprimido.
+2. **Una copia a una carpeta rechaza un nombre que ninguna carpeta puede tener** (U+0000; un
+   segmento de más de 255 bytes; un último segmento de más de 205, que deja sitio a los nombres
+   temporales) antes de escribir nada, con `LILA-ENTRY-PATH`.
+3. **Lo que el escritorio abre o exporta de un repositorio se marca como descargado** (cuarentena de
+   macOS, `Zone.Identifier` de Windows), porque la lista de extensiones sola no detiene una macro en
+   un archivo ODF ni un script en un SVG. Abrir algo que no se puede marcar se rechaza
+   (`not-marked`); una exportación lo dice.
+4. **`file` debe nombrar una entrada cuyo hash es `sha256`; su extensión no tiene que ser la de
+   `name`.** La extensión de la entrada decide qué abre el archivo, así que un `name` como
+   `report.pdf.exe` es inofensivo y el archivo sigue siendo utilizable.
+5. **En el navegador, un archivo añadido y no guardado está solo en memoria.** El espejo del documento
+   tiene el último proyecto guardado, así que los bytes almacenados antes de un guardado serían de un
+   campo que una recarga no restaura.
+6. **Los dos escritores reciben las entradas preparadas y la base, e informan** de lo que escribieron,
+   quitaron, dejaron fuera y encontraron dañado. Sin base no se quita nada. Una entrada cuyos bytes ya
+   no corresponden a su nombre se sustituye cuando se añade otra vez el archivo correcto; ninguna
+   otra se reescribe.
+7. **Un archivo exportado y una copia sin archivos adjuntos nunca caen sobre el repositorio
+   abierto**, decidido por identidad de archivo.
+
+Comprobado en las versiones publicadas: lo que protege de ellas a los adjuntos es la versión 3, porque
+ninguna la puede abrir. Un *Guardar como* de 1.0.x sobre un archivo así lo sustituye entero, tras la
+pregunta del propio sistema, y ninguna regla de aquí puede cambiarlo.
+
+Consecuencias: ningún código público nuevo; un motivo nuevo de `E-ADJUNTO`. Un proyecto real que
+descomprimido ocupa 2 GiB o más y que hoy abre se rechaza; una vez publicada, esa cota no se puede
+mover sin que haya archivos que una versión abre y otra rechaza. Los nombres que solo Windows
+rechaza, en entradas conservadas que no son adjuntos, quedan para un issue propio.
+
+---
+
 ## Ver también
 
 - `LILA_MODELER_ESTRUCTURA.md` — documento de estructura completo (fuente de verdad de todas las ADR de este archivo).
@@ -1233,7 +1284,10 @@ mando, ingesta, agregación y umbrales libres.
 - `docs/es/REPOSITORY_CONTRACT.md` — contrato operativo de ADR-032 (repositorio versión 3, objetos de catálogo, identidad, almacenamiento por objeto).
 - `docs/es/MAPS_FORMAT.md` — contrato operativo de ADR-034 (RM-02: `maps/`, el mapa de macroprocesos dibujado).
 - `docs/es/CATALOG_TYPES.md` — contrato operativo de ADR-035 (RM-03: puestos, personas, riesgos, controles, KPI, escalas de riesgo y `role.poolLinks`).
-- `docs/es/ATTACHMENTS.md` — contrato operativo de ADR-036 (RM-04: adjuntos — el campo, la entrada, los límites, el almacenamiento por front end, la recuperación — y las entradas conservadas en todas las rutas de guardado).
+- `docs/es/ATTACHMENTS.md` — contrato operativo de ADR-036 (RM-04: adjuntos — el campo, la entrada,
+  los límites, el almacenamiento por front end, la recuperación — y las entradas conservadas en
+  todas las rutas de guardado), enmendado por ADR-038 (archivos hostiles, nombres de carpeta,
+  archivos descargados).
 - `docs/es/KPI_MEASUREMENTS.md` — contrato operativo de ADR-037 (RM-05: mediciones de KPI — archivo, identidad, estado, antigüedad, valores simulados, Excel/CSV).
 - `docs/DECISIONS-corpus-previo.md` — texto original de ADR-001 a ADR-008 (corpus previo, proyecto entonces llamado *Open Process Platform*).
 - `BACKLOG.md` — desglose en épicas y tickets por hito.

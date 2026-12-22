@@ -30,10 +30,10 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
  * RFC 6901 no reserva ningún nombre de clave, pero en JavaScript `obj['__proto__'] = x` no crea
  * una clave: escribe en el prototipo. Un patch con `/__proto__/loQueSea` contaminaba
  * `Object.prototype` del **proceso servidor** entero —un servidor MCP por stdio es de vida larga—
- * y dejaba colgada la llamada y todas las siguientes. `constructor` y `prototype` van a la misma
- * lista: ningún escenario tiene claves así (`docs/SCENARIO_FORMAT.md` § 2).
+ * y dejaba colgada la llamada y todas las siguientes. `constructor` and `prototype` are ids like
+ * any other (#802): `child` only follows own keys, so `/constructor/prototype/x` finds nothing.
  */
-const FORBIDDEN_SEGMENTS = new Set(['__proto__', 'constructor', 'prototype']);
+const FORBIDDEN_SEGMENTS = new Set(['__proto__']);
 
 function parsePointer(pointer: string, C: CliMessages): string[] {
   if (pointer === '') throw new Error(C.patchRoot());
@@ -73,7 +73,7 @@ function assertValueSinClavesDePrototipo(value: unknown, path: string, C: CliMes
 
 function child(container: unknown, key: string): unknown {
   if (Array.isArray(container)) return container[Number(key)];
-  if (isPlainObject(container)) return container[key];
+  if (isPlainObject(container) && Object.hasOwn(container, key)) return container[key];
   return undefined;
 }
 
@@ -138,7 +138,7 @@ export function applyJsonPatch(target: unknown, patch: readonly JsonPatchOp[], l
       else parent.splice(index, 1); // remove
     } else if (op.op === 'add') {
       parent[key] = op.value;
-    } else if (key in parent) {
+    } else if (Object.hasOwn(parent, key)) {
       if (op.op === 'replace') parent[key] = op.value;
       else delete parent[key]; // remove
     } else {

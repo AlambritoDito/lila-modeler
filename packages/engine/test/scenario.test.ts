@@ -13,6 +13,7 @@ import {
   validateScenario,
   type ScenarioReader,
 } from '../src/scenario.js';
+import { simulate, type ProcessIR } from '../src/index.js';
 import type { Locale } from '../src/messages/index.js';
 import { unsupportedKeywords, validateJsonSchema } from './mini-json-schema.js';
 import { AS_IS, TO_BE, clone, pedidoIr } from './pedido.fixtures.js';
@@ -452,26 +453,32 @@ describe('claves de prototipo en la herencia (LILA-204)', () => {
   const PADRE =
     '{"version":1,"name":"padre","model":"model.bpmn","run":{"start":"2026-01-01T08:00:00Z","duration":3600}}';
   const HIJO =
-    '{"extends":"padre.scenario.json","__proto__":{"x":1},"constructor":{"prototype":{"y":1}},"prototype":{"z":1},"run":{"__proto__":{"x":1}}}';
+    '{"extends":"padre.scenario.json","__proto__":{"x":1},"run":{"__proto__":{"x":1}}}';
 
   const read: ScenarioReader = (path) =>
     JSON.parse(path === 'padre.scenario.json' ? PADRE : HIJO) as unknown;
 
-  test('resolveExtends ignora __proto__, constructor y prototype a cualquier profundidad', () => {
+  test('resolveExtends ignores __proto__ at any depth', () => {
     const resolved = resolveExtends('hijo.scenario.json', read);
 
     expect(({} as Record<string, unknown>)['x']).toBeUndefined();
-    expect(({} as Record<string, unknown>)['y']).toBeUndefined();
     expect(Object.getPrototypeOf(resolved)).toBe(Object.prototype);
     expect(resolved['x']).toBeUndefined();
-    for (const key of ['__proto__', 'constructor', 'prototype']) {
-      expect(Object.hasOwn(resolved, key), key).toBe(false);
-    }
+    expect(Object.hasOwn(resolved, '__proto__')).toBe(false);
 
     const run = resolved['run'] as Record<string, unknown>;
     expect(Object.getPrototypeOf(run)).toBe(Object.prototype);
     expect(run['x']).toBeUndefined();
     expect(run['duration']).toBe(3600); // el resto del padre sí se hereda.
+  });
+
+  test('#802: constructor and prototype are unknown keys like any other, not dropped', () => {
+    for (const key of ['constructor', 'prototype', 'toString']) {
+      const raw = JSON.parse(`{"version":1,"name":"a","model":"model.bpmn","${key}":{"y":1}}`) as unknown;
+      const parsed = parseScenario(resolveExtends('a.scenario.json', () => raw));
+      expect(parsed.error?.issues.map((issue) => issue.message).join(), key).toContain(key);
+    }
+    expect(({} as Record<string, unknown>)['y']).toBeUndefined();
   });
 
   // El filtro solo corría en las ramas que la fusión recorre: un objeto que el padre **no** trae
@@ -500,5 +507,59 @@ describe('claves de prototipo en la herencia (LILA-204)', () => {
     expect((scenario as unknown as Record<string, unknown>)['x']).toBeUndefined();
     expect(Object.hasOwn(scenario, 'constructor')).toBe(false);
     expect(scenario.name).toBe('padre');
+  });
+});
+
+describe('#802: pool, calendar and element keys named like Object.prototype members', () => {
+  const names = ['constructor', 'prototype', 'toString', 'valueOf', 'hasOwnProperty'];
+  const ir: ProcessIR = {
+    id: 'P',
+    nodes: {
+      s: { type: 'start', incoming: [], outgoing: ['f1'] },
+      t: { type: 'task', incoming: ['f1'], outgoing: ['f2'] },
+      e: { type: 'end', incoming: ['f2'], outgoing: [] },
+    },
+    flows: { f1: { from: 's', to: 't', isDefault: false }, f2: { from: 't', to: 'e', isDefault: false } },
+  };
+  const text = (pools: string, calendars: string, ref: string): string =>
+    `{"version":1,"name":"a","model":"m.bpmn","run":{"start":"2026-01-05T08:00:00Z","seed":1},${calendars}${pools}` +
+    `"elements":{"s":{"interTriggerTimer":{"type":"constant","value":60},"triggerCount":3},` +
+    `"t":{"processingTime":{"type":"constant","value":30},"resources":[{"ref":"${ref}"}]}}}`;
+  const read = (raw: string): ScenarioReader => () => JSON.parse(raw) as unknown;
+  const week = '{"intervals":[{"days":["MON"],"from":"00:00","to":"24:00"}]}';
+
+  test.each(names)('%s as a pool and calendar id is validated and simulated', (name) => {
+    const raw = text(`"resources":{"${name}":{"capacity":1,"calendar":"${name}","costPerHour":10}},`, `"calendars":{"${name}":${week}},`, name);
+    const scenario = loadResolvedScenario('a.scenario.json', read(raw));
+    expect(Object.keys(scenario.resources ?? {})).toEqual([name]);
+    expect(validateScenario(scenario, ir).filter((p) => p.severity === 'error')).toEqual([]);
+    const result = simulate(ir, scenario);
+    expect(Object.keys(result.resources)).toEqual([name]);
+    expect(result.resources[name]!.busyTime).toBe(90);
+  });
+
+  test.each([...names, '__proto__'])('%s as an undeclared pool or calendar is a named error', (name) => {
+    const parsed = (raw: string) => loadResolvedScenario('a.scenario.json', read(raw));
+    const pool = parsed(text('"resources":{"a":{"capacity":1}},', '', name));
+    expect(validateScenario(pool, ir).map((p) => p.code)).toContain('E-REC-DESCONOCIDO');
+    expect(() => simulate(ir, pool)).toThrow('E-REC-DESCONOCIDO');
+    const calendar = parsed(text(`"resources":{"a":{"capacity":1,"calendar":"${name}"}},`, '', 'a'));
+    expect(validateScenario(calendar, ir).map((p) => p.code)).toContain('E-REF-DESCONOCIDA');
+    expect(() => simulate(ir, calendar)).toThrow('E-CAL-DESCONOCIDO');
+  });
+
+  test.each(['calendars', 'resources', 'elements'])('__proto__ as a key of %s is refused by name, and pollutes nothing', (section) => {
+    const raw = `{"version":1,"name":"a","${section}":{"__proto__":{"capacity":1,"pwn":1}}}`;
+    for (const locale of ['en', 'es'] as const) {
+      expect(() => resolveExtends('a.scenario.json', read(raw), locale)).toThrow(`a.scenario.json: ${section}.__proto__: "__proto__"`);
+      const parsed = parseScenario(JSON.parse(raw), { locale });
+      expect(parsed.error?.issues[0]).toMatchObject({ path: [section, '__proto__'] });
+    }
+    expect(({} as Record<string, unknown>)['pwn']).toBeUndefined();
+  });
+
+  test('an element key that names nothing in the model is unknown, not an inherited member', () => {
+    const scenario = loadResolvedScenario('a.scenario.json', read('{"version":1,"name":"a","model":"m","run":{"start":"2026-01-05T08:00:00Z","duration":60},"elements":{"toString":{}}}'));
+    expect(validateScenario(scenario, ir).map((p) => p.code)).toContain('E-ELEMENTO-DESCONOCIDO');
   });
 });

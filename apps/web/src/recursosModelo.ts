@@ -3,7 +3,7 @@
  * tasks use it, the key a new one gets, and the one write that changes several fields of a
  * resource at once (switching capacity between fixed and per-shift, R16).
  */
-import { descendientesDe, escribir, esObjeto, leer, type Contexto } from './escenarioModelo.js';
+import { descendientesDe, escribir, esObjeto, leer, nombreReservado, type Contexto } from './escenarioModelo.js';
 import { enMinutos, type Intervalo } from './CalendarEditor.js';
 
 /** `resources` of the resolved scenario, or `{}`. */
@@ -114,7 +114,7 @@ export function problemasBajo(ctx: Contexto, prefijo: string): number {
 }
 
 /** Why a resource key cannot be renamed to `nueva`, or `null` when it can. */
-export type MotivoClave = 'vacia' | 'repetida' | 'heredada' | 'enDerivado' | null;
+export type MotivoClave = 'vacia' | 'reservada' | 'repetida' | 'heredada' | 'enDerivado' | null;
 
 /** The scenarios that `extends` the one being edited (directly or not), when the host gives them. */
 export function derivadosDe(ctx: Contexto): string[] {
@@ -124,7 +124,7 @@ export function derivadosDe(ctx: Contexto): string[] {
 /** `true` if a delta declares a resource `clave` of its own (not deleted with `null`). */
 export function declaraRecurso(delta: Record<string, unknown>, clave: string): boolean {
   const propios = delta['resources'];
-  return esObjeto(propios) && propios[clave] !== undefined && propios[clave] !== null;
+  return esObjeto(propios) && Object.hasOwn(propios, clave) && propios[clave] !== undefined && propios[clave] !== null;
 }
 
 /**
@@ -140,7 +140,7 @@ export function renombrarRecursoEnDescendiente(
 ): Record<string, unknown> {
   let salida = delta;
   const propios = delta['resources'];
-  if (esObjeto(propios) && viejo in propios) {
+  if (esObjeto(propios) && Object.hasOwn(propios, viejo)) {
     const movidos: Record<string, unknown> = {};
     for (const [clave, entrada] of Object.entries(propios)) movidos[clave === viejo ? nuevo : clave] = entrada;
     salida = { ...salida, resources: movidos };
@@ -162,6 +162,7 @@ export function nombraRecurso(delta: Record<string, unknown>, clave: string): bo
 export function motivoRenombrar(ctx: Contexto, de: string, nueva: string): MotivoClave {
   if (nueva.trim() === '') return 'vacia';
   if (nueva === de) return null;
+  if (nombreReservado(nueva)) return 'reservada';
   if (Object.keys(recursosDe(ctx.resuelto)).includes(nueva)) return 'repetida';
   // A key the parent declares cannot leave the child: § 6 merges by key, so the parent's entry
   // would come back under the old name.
@@ -179,7 +180,7 @@ export function motivoRenombrar(ctx: Contexto, de: string, nueva: string): Motiv
  * resources is kept, so the list does not reshuffle under the person typing.
  */
 export function renombrarRecurso(ctx: Contexto, de: string, a: string): void {
-  if (de === a) return;
+  if (de === a || nombreReservado(a)) return;
   const propios = ctx.delta === undefined ? ctx.resuelto['resources'] : leer(ctx.delta, ['resources']);
   const tabla: Record<string, unknown> = {};
   for (const [clave, valor] of Object.entries(esObjeto(propios) ? propios : {})) tabla[clave === de ? a : clave] = valor;

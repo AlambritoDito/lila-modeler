@@ -510,7 +510,36 @@ export function parseScenario(
   options: LocaleOptions = {},
 ): z.ZodSafeParseResult<Scenario> {
   const locale = options.locale ?? 'en';
+  // zod's records drop an own `__proto__` key without a word (#802): refuse it by name instead.
+  const path = reservedScenarioKey(raw);
+  if (path !== undefined) {
+    const message = messages(locale).cli.scenarioReservedId(path.join('.'));
+    const error = new z.ZodError([{ code: 'custom', path, message, input: raw }]) as z.ZodError<Scenario>;
+    return { success: false, error };
+  }
   return scenarioSchema(locale).safeParse(raw, { error: zodErrorMap(locale) });
+}
+
+/**
+ * The one scenario key that cannot be an id: `__proto__` as a calendar, pool or element (#802).
+ * The merge and the schema both drop it against prototype pollution, so whoever reads a scenario
+ * says so. Every other `Object.prototype` name is a key like any other.
+ */
+export function reservedScenarioKey(raw: unknown): [string, string] | undefined {
+  if (!isPlainObject(raw)) return undefined;
+  for (const section of ['calendars', 'resources', 'elements']) {
+    const record = raw[section];
+    if (isPlainObject(record) && Object.hasOwn(record, '__proto__')) return [section, '__proto__'];
+  }
+  return undefined;
+}
+
+/**
+ * A copy without a prototype, so that a lookup by an id the record does not have gives `undefined`
+ * and never an `Object.prototype` member (`toString`, `constructor`…, #802).
+ */
+function dictionary<T>(record: Readonly<Record<string, T>> | undefined): Record<string, T> {
+  return Object.assign(Object.create(null) as Record<string, T>, record);
 }
 
 export type ScenarioInput = z.input<typeof ScenarioSchema>;
@@ -766,9 +795,9 @@ export function validateScenario(
   const locale = options.locale ?? 'en';
   const M = messages(locale).codes;
   const problems: ScenarioProblem[] = [];
-  const calendars = scenario.calendars ?? {};
-  const resources = scenario.resources ?? {};
-  const elements = scenario.elements ?? {};
+  const calendars = dictionary(scenario.calendars);
+  const resources = dictionary(scenario.resources);
+  const elements = dictionary(scenario.elements);
 
   if (scenario.run) reserved(problems, 'run', scenario.run, RESERVED.run, M);
   for (const [key, calendar] of Object.entries(calendars)) {
@@ -842,8 +871,8 @@ export function validateScenario(
   for (const [id, element] of Object.entries(elements)) {
     reserved(problems, `elements.${id}`, element, RESERVED.elements, M);
 
-    const node = ir.nodes[id];
-    const flow = ir.flows[id];
+    const node = Object.hasOwn(ir.nodes, id) ? ir.nodes[id] : undefined;
+    const flow = Object.hasOwn(ir.flows, id) ? ir.flows[id] : undefined;
 
     // R3 — la clave debe existir en el IR; el error cita el id.
     if (node === undefined && flow === undefined) {
@@ -871,7 +900,7 @@ export function validateScenario(
         });
       }
       if (subprocessFields.length === 0 && !misplacedError) {
-        const other = options.elsewhere?.[id];
+        const other = options.elsewhere !== undefined && Object.hasOwn(options.elsewhere, id) ? options.elsewhere[id] : undefined;
         problems.push({
           code: 'E-ELEMENTO-DESCONOCIDO',
           path: `elements.${id}`,
@@ -1290,29 +1319,16 @@ export function resolveScenarioPath(base: string, ref: string): string {
 }
 
 /**
- * Claves que en JavaScript no crean una clave propia sino que escriben en el prototipo (LILA-204).
- * `JSON.parse('{"__proto__":{…}}')` **sí** crea la clave propia, así que un escenario hijo o un
- * `patch_scenario` podían colarlas hasta el `out[key] = value` de `deepMerge`.
- */
-const CLAVES_DE_PROTOTIPO = new Set(['__proto__', 'constructor', 'prototype']);
-
-/**
  * Merge profundo del hijo sobre el padre.
  *
  * - Objeto sobre objeto: se fusiona clave a clave.
  * - `null`: **borra** la clave del resultado.
  * - Cualquier otra cosa, arrays incluidos, **reemplaza entera** (§ 6: es la única semántica
  *   predecible para una lista sin claves).
- * - `__proto__`, `constructor` y `prototype` se ignoran en cualquier objeto, a cualquier
- *   profundidad (LILA-204). Dentro de un array no: un array se reemplaza entero sin mirarlo, y una
- *   clave así en un elemento suyo la caza el esquema (`strictObject`) con `E-CLAVE-DESCONOCIDA`.
- *
- * ponytail: se ignoran **en silencio** en vez de emitir `E-CLAVE-DESCONOCIDA` (§ 17, R-RES-4).
- * El filtro corre en la fusión, antes del esquema, y `resolveExtends` hoy solo lanza por ciclos y
- * rutas: devolver defectos desde aquí obligaría a cambiarle la firma a la única función que la web,
- * la CLI y el MCP comparten. El techo es que una errata `"constructor": …` se pierde sin aviso;
- * ningún escenario legítimo tiene esas claves (`docs/SCENARIO_FORMAT.md` § 2). Si algún día hace
- * falta avisar, el sitio es el validador, con el escenario **sin** fusionar.
+ * - `__proto__` is ignored in any object, at any depth (LILA-204): `JSON.parse` does create it as
+ *   an own key, and `out['__proto__'] = value` would write the prototype. As a calendar, pool or
+ *   element key it never gets here: `resolveExtends` refuses it first (#802). `constructor` and
+ *   `prototype` are ordinary own keys.
  */
 function deepMerge(
   parent: Record<string, unknown>,
@@ -1320,8 +1336,8 @@ function deepMerge(
 ): Record<string, unknown> {
   const out: Record<string, unknown> = { ...parent };
   for (const [key, value] of Object.entries(child)) {
-    if (CLAVES_DE_PROTOTIPO.has(key)) continue;
-    const previous = out[key];
+    if (key === '__proto__') continue;
+    const previous = Object.hasOwn(out, key) ? out[key] : undefined;
     if (value === null) delete out[key];
     else if (isPlainObject(previous) && isPlainObject(value)) out[key] = deepMerge(previous, value);
     // Objeto que el padre no trae: también se filtra, o `run: {"__proto__": …}` sobre un padre sin
@@ -1359,6 +1375,8 @@ export function resolveExtends(path: string, read: ScenarioReader, locale: Local
 
     const raw = read(current);
     if (!isPlainObject(raw)) throw new Error(C.scenarioNotObject(current));
+    const reservedKey = reservedScenarioKey(raw);
+    if (reservedKey !== undefined) throw new Error(`${current}: ${C.scenarioReservedId(reservedKey.join('.'))}`);
 
     chain.push({ path: current, scenario: raw });
 

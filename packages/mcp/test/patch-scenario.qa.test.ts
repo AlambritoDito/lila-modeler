@@ -84,13 +84,15 @@ test('un puntero /__proto__/… se rechaza, no contamina Object.prototype y no c
   expect(next.isError).toBe(false);
 });
 
-test('los segmentos constructor y prototype también se rechazan', async () => {
+test('#802: constructor is a pool id like any other; a pointer through an inherited member finds nothing', async () => {
   const path = copyAsIs();
-  for (const pointer of ['/constructor/prototype/x', '/resources/prototype']) {
-    const result = await patch({ scenario: path, patch: [{ op: 'add', path: pointer, value: 1 }] });
-    expect(result.isError, pointer).toBe(true);
-    expect(textOf(result), pointer).toContain("it would write to the object's prototype");
-  }
+  const through = await patch({ scenario: path, patch: [{ op: 'add', path: '/constructor/prototype/x', value: 1 }] });
+  expect(through.isError).toBe(true);
+  expect((Object as unknown as Record<string, unknown>)['x']).toBeUndefined();
+  expect(({} as Record<string, unknown>)['x']).toBeUndefined();
+
+  const pool = await patch({ scenario: path, patch: [{ op: 'add', path: '/resources/constructor', value: { capacity: 1 } }] });
+  expect(pool.isError, textOf(pool)).toBe(false);
 });
 
 test('un value con __proto__ dentro se rechaza y no deja un escenario contaminado en disco (LILA-204)', async () => {
