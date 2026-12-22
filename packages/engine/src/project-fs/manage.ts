@@ -13,7 +13,8 @@
  * - The last process cannot be deleted, and neither can one that a call activity of another process
  *   names in its `calledElement`. Its scenarios and runs go with it. One that map nodes target is
  *   refused with a code unless `removeReferences`, which turns those nodes into placeholders in
- *   the same write (RM-02 § 7.3, #778). Deleting down to one process
+ *   the same write (RM-02 § 7.3, #778). The `role.poolLinks` that name it are removed in that
+ *   write too (RM-03 § 7, #96). Deleting down to one process
  *   writes a version 1 archive (`withProcesses`).
  * - A scenario is renamed by its `"name"`; its entry stays. Its revision goes up, and so do those
  *   of the scenarios that extend it, as in the app (`nextScenarioRevisions`). A name another
@@ -27,7 +28,7 @@
  * other process is carried through unchanged, and nothing is written on a dry run.
  */
 import { agentToolMessages, type Locale } from '../messages/index.js';
-import { callActivitiesOf, detachProcess, processesOf, processIds, withProcesses, type ProcessDocument, type ProjectDocument } from '../project/index.js';
+import { callActivitiesOf, detachProcess, processesOf, processIds, withoutPoolLinksTo, withProcesses, type ProcessDocument, type ProjectDocument } from '../project/index.js';
 import { resolveScenarioPath } from '../scenario.js';
 import { findLilaScenario, lilaWritten, openLilaProcess, writeLilaProject, type LilaProcess } from './input.js';
 import { MAP_CODES } from './lilaFile.js';
@@ -87,6 +88,8 @@ export interface DeleteLilaProcessResult extends ManageResult {
   readonly slugs: readonly string[];
   /** The map nodes that became (or, on a dry run, would become) placeholders, as `<map id>/<node id>`. */
   readonly detached: readonly string[];
+  /** The roles that lost (or would lose) a resource pool link to it, as `role/<id>`; absent when none. */
+  readonly updatedRoles?: readonly string[];
 }
 
 export interface RenameLilaScenarioRequest extends ManageTarget {
@@ -207,11 +210,14 @@ export async function deleteLilaProcess(request: DeleteLilaProcessRequest): Prom
     const uses = detached.length > 20 ? `${detached.slice(0, 20).join(', ')} (+${detached.length - 20})` : detached.join(', ');
     throw Object.assign(new Error(`${code}: ${T.manageProcessOnMaps(deleted.slug, detached.length, uses)}`), { code, uses: detached });
   }
+  // RM-03 § 7: the role links that name it go in the same write, after every refusal above.
+  const { document: cleaned, updated: updatedRoles } =
+    deleted.id === undefined ? { document: detachedDocument, updated: [] } : withoutPoolLinksTo(detachedDocument, deleted.id);
   const rest = all.filter((p) => p.slug !== deleted.slug);
-  const next = withProcesses(detachedDocument, rest);
+  const next = withProcesses(cleaned, rest);
   // Written with the survivor's slug (`repository`; the bytes are the same version 1 archive), so
   // the entries it kept as is move to the root with it (#725, `encodeLila`).
-  if (!dryRun) await writeLilaProject(input, withProcesses(detachedDocument, rest, { repository: true }), locale);
+  if (!dryRun) await writeLilaProject(input, withProcesses(cleaned, rest, { repository: true }), locale);
   // Down to one process the project is version 1, whose process is named after the project.
   const slugs = processesOf(next).map((p) => p.slug);
   const removedScenarios = Object.keys(deleted.scenarios).sort();
@@ -226,9 +232,11 @@ export async function deleteLilaProcess(request: DeleteLilaProcessRequest): Prom
     removedRuns,
     slugs,
     detached,
+    ...(updatedRoles.length > 0 ? { updatedRoles } : {}),
     summary: T.processDeleted(dryRun, deleted.slug, deleted.name, input.file, removedScenarios.length, removedRuns.length),
     notes: [
       ...(detached.length > 0 ? [T.manageDetachedNodes(dryRun, detached.length)] : []),
+      ...(updatedRoles.length > 0 ? [T.manageUpdatedRoles(dryRun, updatedRoles.length)] : []),
       ...(rest.length === 1 ? [T.manageOneProcessLeft(rest[0]!.name, slugs[0]!)] : []),
     ],
   };

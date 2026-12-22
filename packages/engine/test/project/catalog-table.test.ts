@@ -55,6 +55,8 @@ describe('the column list', () => {
       for (const field of TYPE_FIELDS[type]) {
         const kinds = columns.filter((c) => c.field === field).map((c) => c.kind);
         if (field === 'attachment') expect(kinds, `${type}.${field}`).toEqual(['attachmentName', 'attachmentSize']);
+        // A list of objects, not a cell: tables and imports leave `role.poolLinks` alone (#96).
+        else if (field === 'poolLinks') expect(kinds, `${type}.${field}`).toEqual([]);
         else expect(kinds.length, `${type}.${field}`).toBeGreaterThan(0);
       }
       for (const field of Object.keys(REFERENCE_FIELDS[type] ?? {})) {

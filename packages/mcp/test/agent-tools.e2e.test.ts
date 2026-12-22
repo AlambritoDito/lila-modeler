@@ -17,6 +17,7 @@ import { afterAll, beforeAll, expect, test } from 'vitest';
 
 import { catalogCsv, catalogWorkbook, decodeLila, encodeLila, formatVersionOf, type ProjectDocument } from '../../engine/src/project/index.js';
 import { HOTEL_PROCESSES, hotelDocument, hotelLila } from '../../engine/test/project/fixtures/catalog-hotel.js';
+import { hotelPoolsRepository } from '../../engine/test/project/fixtures/hotel-pools.js';
 import { hotelTables } from '../../engine/test/project/fixtures/hotel-tables.js';
 import { encodeLila as encodeLilaV1 } from '../../engine/test/project/fixtures/lila-v1.js';
 
@@ -325,3 +326,18 @@ test('#780: validate_bpmn lists an object reference to nothing with the object s
     message: `role/${object.id}: the unitRef reference "unit-h0n0n3x1st00" matches no unit object in the catalog; it is kept as it is.`,
   });
 }, 120_000);
+
+test('delete_process removes the role pool links that name the process (#96)', async () => {
+  const file = join(temp, 'pools.lila');
+  writeFileSync(file, encodeLila(hotelPoolsRepository()));
+  const before = readFileSync(file);
+  const dry = await call('delete_process', { project: 'pools.lila', process: 'check-in', dryRun: true });
+  expect(dry.isError, dry.text).toBe(false);
+  expect(JSON.parse(dry.text).updatedRoles).toHaveLength(3);
+  expect(readFileSync(file).equals(before)).toBe(true);
+
+  const deleted = await call('delete_process', { project: 'pools.lila', process: 'check-in' });
+  expect(JSON.parse(deleted.text).updatedRoles).toHaveLength(3);
+  const links = (decodeLila(readFileSync(file)).catalog ?? []).flatMap((o) => (Array.isArray(o.poolLinks) ? o.poolLinks : []));
+  expect(links).toEqual([{ process: 'process-h9n0n3x1st00', pool: 'auditor' }]);
+});
