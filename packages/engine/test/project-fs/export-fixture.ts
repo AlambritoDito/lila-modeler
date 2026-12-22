@@ -3,8 +3,11 @@
  * result plus the model and scenario revisions and the resolved scenario it ran. Shared by the engine's
  * and the MCP server's export tests (#538).
  */
-import { readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+import { unzipSync } from 'fflate';
 
 import { parseBpmn } from '../../src/bpmn/index.js';
 import { resolveScenarioArgument, withRunOverrides } from '../../src/cli-shared.js';
@@ -52,4 +55,13 @@ export async function pedidoWithRuns(
   const model = options.stale === true ? { ...fresh.model, revision: fresh.model.revision + 1 } : fresh.model;
   writeFileSync(path, encodeLila({ ...fresh, model, runs }));
   return runs;
+}
+
+/** The project folder of the `.lila` at `lila`, written at `folder`: its entries, unzipped. */
+export function asFolder(lila: string, folder: string): string {
+  for (const [name, bytes] of Object.entries(unzipSync(readFileSync(lila)))) {
+    mkdirSync(dirname(join(folder, name)), { recursive: true });
+    writeFileSync(join(folder, name), bytes);
+  }
+  return folder;
 }

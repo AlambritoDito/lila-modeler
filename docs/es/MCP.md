@@ -584,6 +584,10 @@ proceso, estructurados, con `get_process_outline`, `get_raci_matrix` y `find_usa
   corrida. Cuando esa nueva corrida no devuelve exactamente los resultados guardados (otra
   versión del motor, o arm64 frente a x64), quedan fuera y `percentiles` es
   `{ included: false, note }`. Ver `docs/es/RESULTS_FORMAT.md` § 12.
+- **Una carpeta de proyecto** (#745): `project` de `export_document` y `export_results` admite
+  también una carpeta de proyecto o su `lila-project.json`, como `lila export doc|results`
+  (`docs/es/CLI.md`). Ningún archivo de la estructura de proyecto de la carpeta es un destino, con
+  `overwrite` o sin él.
 - **No se sobrescribe nada.** Si ya existe un archivo en `saveTo` (o, en CSV, cualquiera de los
   suyos en el directorio), la tool devuelve `isError` y no escribe nada, salvo con
   `overwrite: true`. El proyecto (o `.bpmn`) que se exporta nunca es un destino, con `overwrite` o
@@ -1494,6 +1498,9 @@ produciría `resolveExtends`: `{ "scenario": { "version": 1, "name": "...", "mod
 servidor, igual que una ruta.
 
 ## Qué significa `isError`
+
+Una respuesta de más de unos 9 MB no se envía: es un error que nombra el argumento que pide menos, si todavía
+queda uno (si no, la CLI), y, en una herramienta que escribe, si escribió (con más de 10 MB el cliente cerraría la conexión).
 
 `isError: true` marca que **falló la tool**: faltan argumentos o sobran (`path` y `xml` a la vez),
 el archivo no existe o no se puede leer, el XML es impenetrable. Un modelo que la validación

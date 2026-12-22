@@ -71,6 +71,7 @@ import {
   type MapDocument, type MapFaultyItem, type MapGeometry, type MapLink, type MapNode, type MapPoint, type ProjectDocument,
   MAP_COORDINATE,
 } from '@lila-modeler/engine/project';
+import { marcarBorrador } from '../edicionEnCurso';
 import { useLocale, useStrings } from '../i18n';
 import { rotularMinimapa } from '../minimapa';
 import { moduloMinimapa } from '../moduloMinimapa';
@@ -455,12 +456,13 @@ const FUENTE = 'Archivo, Helvetica, Arial, sans-serif';
  * target's name it starts from is never copied into it. A label committed empty is refused (an
  * existing one keeps its text; a new one, `MapPalette.ts`, is not created); a group or process
  * committed empty loses its `name`. A name that would take the map past 2 MiB is refused (§ 2.1).
+ * #1046: a name typed and not committed yet makes the project unsaved (`marcarBorrador`).
  */
 class EdicionDeNombres {
   static $inject = ['directEditing', 'canvas', 'commandStack', 'modeling', 'elementFactory', 'eventBus', 'mapaModelo', 'config.mapa'];
 
   constructor(
-    edicion: { registerProvider(p: object): void; activate(el: unknown): boolean; isActive(): boolean; complete(): void },
+    edicion: { registerProvider(p: object): void; activate(el: unknown): boolean; isActive(): boolean; complete(): void; getValue(): string },
     private readonly canvas: Canvas,
     private readonly pila: CommandStack,
     private readonly modeling: Modeling,
@@ -478,6 +480,12 @@ class EdicionDeNombres {
       else if (!edicion.isActive()) config.activar?.(el.nodo);
     });
     eventBus.on(['canvas.viewbox.changing', 'drag.init', 'element.mousedown'], () => { if (edicion.isActive()) edicion.complete(); });
+    let abierta: { element: FiguraMapa; context: { text: string } } | undefined;
+    eventBus.on('directEditing.activate', (evento: { active: typeof abierta }) => { abierta = evento.active; });
+    canvas.getContainer().addEventListener('input', () => {
+      if (abierta !== undefined) marcarBorrador(this, this.conTexto(abierta.element, edicion.getValue(), abierta.context.text) !== undefined);
+    });
+    eventBus.on(['directEditing.deactivate', 'diagram.clear', 'diagram.destroy'], () => { abierta = undefined; marcarBorrador(this, false); });
   }
 
   activate(el: unknown): object | null {
@@ -495,22 +503,25 @@ class EdicionDeNombres {
     };
   }
 
-  update(el: FiguraMapa, texto: string, anterior: string): void {
+  /** The node that committing `texto` writes, or `undefined` when it writes nothing. */
+  private conTexto(el: FiguraMapa, texto: string, anterior: string): MapNode | undefined {
     const nodo = el.nodo;
-    const vacio = texto.trim() === '';
+    if (texto === anterior && !esEtiquetaNueva(el)) return undefined;
+    if (texto.trim() !== '') return { ...nodo, name: texto };
+    if (nodo.kind === 'label' || !Object.hasOwn(nodo, 'name')) return undefined;
+    const { name: _nombre, ...resto } = nodo;
+    return resto;
+  }
+
+  update(el: FiguraMapa, texto: string, anterior: string): void {
+    const nuevo = this.conTexto(el, texto, anterior);
+    if (nuevo === undefined) return;
     if (esEtiquetaNueva(el)) {
-      if (vacio) return;
-      const conNombre = { ...nodo, name: texto };
       // The create rule saw the label without its name; checked with the longest coordinates, as the rule does.
-      if (!this.config.cabe({ nodes: [...this.modelo.nodes, { ...conNombre, x: -MAP_COORDINATE, y: -MAP_COORDINATE, ...(esFiguraMapa(el.nueva.padre) ? { parent: idDelMapa(el.nueva.padre.id) } : {}) }] })) return;
-      this.modeling.createShape(this.fabrica.createShape({ id: el.id, nodo: conNombre, width: el.width, height: el.height }) as never, el.nueva.posicion, el.nueva.padre as never);
+      if (!this.config.cabe({ nodes: [...this.modelo.nodes, { ...nuevo, x: -MAP_COORDINATE, y: -MAP_COORDINATE, ...(esFiguraMapa(el.nueva.padre) ? { parent: idDelMapa(el.nueva.padre.id) } : {}) }] })) return;
+      this.modeling.createShape(this.fabrica.createShape({ id: el.id, nodo: nuevo, width: el.width, height: el.height }) as never, el.nueva.posicion, el.nueva.padre as never);
       return;
     }
-    if (texto === anterior || (vacio && nodo.kind === 'label')) return;
-    let nuevo: MapNode;
-    if (!vacio) nuevo = { ...nodo, name: texto };
-    else if (Object.hasOwn(nodo, 'name')) { const { name: _nombre, ...resto } = nodo; nuevo = resto; }
-    else return;
     if (!this.config.cabe({ nodes: conItem(this.modelo.nodes, nuevo) })) return;
     this.pila.execute('mapa.nodo', { figura: el, nodo: nuevo });
   }

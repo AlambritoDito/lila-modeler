@@ -16,7 +16,8 @@ import { resolveExtends, resolveScenarioPath, type ResolvedScenario } from '@lil
 import { compare } from '@lila-modeler/engine';
 import { CompareView } from './CompareView';
 import { runMetaFrom } from './compareWarnings';
-import { catalogToken, changeToken, mapsToken, measurementsToken, defaultElement, defaultScenarios, documentToken, encodeProject, escenariosDelProyecto, MODELO_PROYECTO, newModelXml, procesoDelProyecto, projectStore, proyectoDeSuelto, readLila, readProject, repositoryToken, tokenPart, tomarAvisoRecuperacion } from './project';
+import { catalogToken, mapsToken, measurementsToken, defaultElement, defaultScenarios, documentToken, encodeProject, escenariosDelProyecto, MODELO_PROYECTO, newModelXml, procesoDelProyecto, projectStore, proyectoDeSuelto, readLila, readProject, repositoryToken, tokenPart, tomarAvisoRecuperacion } from './project';
+import type { ProcessTokenPart } from './project';
 import { conIds } from './procesoIds';
 import { adoptReference, applyCatalogBatch, applyCatalogEdits, CatalogError, catalogKey, createCatalogObject, createMap, deleteMap, detachProcess, formatVersionOf, mapIndex, resolveMapTarget, serializeMap, updateCatalogObject, updateMap, withMaps, withoutPoolLinksTo, isCurrentRun, lastSavedRun, newProcessId, nextScenarioRevisions, processesOf, processIds, processSlug, storedRun, withProcesses, type CatalogBatchResult, type CatalogEdit, type CatalogEditsResult, type CatalogObject, type CatalogOperationResult, type KnownCatalogType, type MapDocument, type MapNode, type ProcessDocument, type ProcessUse, OBJECT_CARD_TYPES } from '@lila-modeler/engine/project';
 import { confirmUpgrade, type UpgradeQuestion } from './catalogUpgrade';
@@ -619,7 +620,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
   const [procesoId, setProcesoId] = useState(PROCESO_INICIAL);
   const [projectId, setProjectId] = useState('demo-pedido');
   const [projectName, setProjectName] = useState<string>(S.app.proyectoDemo);
-  const [savedToken, setSavedToken] = useState(changeToken('demo-pedido', 0, {}, []));
+  const [savedToken, setSavedToken] = useState(() => repositoryToken('demo-pedido', [{ slug: processSlug(S.app.proyectoDemo), name: S.app.proyectoDemo, revision: 0, scenarioRevisions: {}, runIds: [] }]));
   const [projectProblems, setProjectProblems] = useState<NonNullable<ProjectDocument['problems']>>([]);
   /**
    * The processes of a repository (ADR-029, #498), `[]` for a one-process project. The active
@@ -990,11 +991,14 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
    */
   const logs = useRef(new Map<string, LogDeCorrida>());
 
-  const currentToken = procesos.length > 1
-    ? repositoryToken(projectId, procesos.map((p, i) => (i === activo
-      ? { slug: p.slug, name: p.name, revision, scenarioRevisions, runIds: runs.map((r) => r.id) }
-      : tokenPart(p))))
-    : changeToken(projectId, revision, scenarioRevisions, runs.map((r) => r.id));
+  /** The processes as the change token reads them, the canvas one at `revisionDelLienzo`; without a list, the project's name is the process's, as in `documentToken`. */
+  const partesDelToken = (revisionDelLienzo: number): ProcessTokenPart[] => {
+    const lienzo = { revision: revisionDelLienzo, scenarioRevisions, runIds: runs.map((r) => r.id) };
+    return procesos.length > 0
+      ? procesos.map((p, i) => (i === activo ? { slug: p.slug, name: p.name, ...lienzo } : tokenPart(p)))
+      : [{ slug: processSlug(projectName), name: projectName, ...lienzo }];
+  };
+  const currentToken = repositoryToken(projectId, partesDelToken(revision));
   // A value still being typed in an extended attribute also counts as unsaved (#509).
   const borradorPendiente = useBorradorPendiente();
   // A catalog change (#93) is unsaved too: the version 3 mark and the objects are part of the file.
@@ -1396,8 +1400,8 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
   function abrirMapa(id: string, llegada: (r: Rastro) => Rastro = SIN_RASTRO): boolean {
     // The ref, not the state: a map just created (#793) is shown in the same handler.
     if (suelto || ioBusy || karaoke || modelador === null || !(extrasDelRepositorio.current.maps ?? []).some((m) => m.id === id)) return false;
-    // A label being typed on the canvas goes into the model before the canvas is hidden (#509).
-    confirmarEdicionEnCurso(serviciosDe(modelador)?.directEditing);
+    // A label being typed on the canvas goes into the model before the canvas is hidden (#509) or, a map's, unmounted.
+    confirmarEdicion();
     setModo('modelar');
     setEnLienzo({ kind: 'map', id });
     setRastro(llegada);
@@ -1483,6 +1487,8 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
    * diagram-js then rereads that size (`redimensionar`).
    */
   function volverAlProceso(): void {
+    // #1046: the map canvas goes away without committing the name being typed on it.
+    if (lienzoMapa.current !== null) confirmarEdicion();
     // Read in the updater: an async caller (an open, a tab switch) may hold an older render's state.
     let habiaMapa = false;
     flushSync(() => setEnLienzo((actual) => { habiaMapa ||= actual.kind === 'map'; return EN_PROCESO; }));
@@ -1515,6 +1521,10 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
     const actuales = extrasDelRepositorio.current.maps;
     if (actuales === undefined || !actuales.some((m) => m.id === mapa.id)) return;
     fijarExtras({ ...extrasDelRepositorio.current, maps: actuales.map((m) => (m.id === mapa.id ? mapa : m)) });
+  }
+  /** What is being typed on the canvas shown — a name on the map included (#1046) — or in a field goes into the model. */
+  function confirmarEdicion(): void {
+    confirmarEdicionEnCurso(lienzoMapa.current?.diagrama()?.get('directEditing') ?? serviciosDe(modelador)?.directEditing);
   }
   /** #791: a BPMN-only action (`soloBpmn`) while a map is shown is ignored with a notice; `true` when it was. */
   function bloqueadaPorMapa(accion: MenuAction): boolean {
@@ -1843,7 +1853,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
     // #522: an export (or another save, open or tab switch) holds the file lock; say so.
     if (ioLock.current) { setIoError(S.app.guardadoOcupado); return 'cancelled'; }
     // A value still being typed goes into the file too, on ⌘S and on the close guard (#509).
-    confirmarEdicionEnCurso(serviciosDe(modelador)?.directEditing);
+    confirmarEdicion();
     // Guardar reescribe `model.bpmn` en disco: con pérdida pasa por el mismo diálogo que
     // exportar y no toca el archivo hasta que el usuario lo acepta (LILA-192). Cancelar
     // devuelve `false`, que es lo que el cierre de Electron lee como «no se guardó» y le hace
@@ -1877,11 +1887,12 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
       // #613: saved as a project, a loose diagram becomes its `model.bpmn` (`proyectoDeSuelto`).
       const deSuelto = suelto && (saveAs || repositorio);
       const doc = deSuelto ? proyectoDeSuelto(leido) : leido;
-      const previo: readonly [string, number, Record<string, number>, string[]] | null =
+      const previo: readonly [string, readonly [readonly [string, string, number, Record<string, number>, string[]]]] | null =
         suelto && !saveAs && !repositorio && savedToken !== '' ? JSON.parse(savedToken) : null;
-      const token = previo === null
-        ? documentToken(doc)
-        : changeToken(doc.id, doc.model.revision, previo[2], previo[3]);
+      // From the session, not from `doc` (#1033): a version 1 document holds no process slug or name.
+      const partes = partesDelToken(revisionGuardada);
+      const token = repositoryToken(doc.id, previo === null ? partes
+        : partes.map((p) => ({ ...p, scenarioRevisions: previo[1][0][3], runIds: previo[1][0][4] })));
       const saved = await adapter.saveProject(doc, { saveAs, ...(asFolder ? { asFolder: true } : {}) });
       if (saved === null) return 'cancelled';
       // A one-process save writes version 1: its old `processes/<slug>/` is no longer its own (#517).
@@ -2070,7 +2081,11 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
         model: { id: parsed.ir.id, name: 'model.bpmn', xml, revision: 0 },
         scenarios: defaultScenarios(parsed.ir), scenarioRevisions: {}, runs: [],
       };
-      if (await cargarProceso([...lista, nuevo], lista.length)) setRastro(SIN_RASTRO);
+      if (!await cargarProceso([...lista, nuevo], lista.length)) return;
+      setRastro(SIN_RASTRO);
+      // #1033: growing may give the only process its slug (`procesoActual`); if it was saved, it still is
+      // under that one, so deleting the new process says Saved again.
+      if (lista.length === 1) setSavedToken((guardado) => (guardado === currentToken ? repositoryToken(projectId, lista.map(tokenPart)) : guardado));
     });
   }
 
@@ -3266,11 +3281,11 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
    * bpmn-js conoce cuando el archivo traía ids no-NCName (ver `BottleneckOverlay.ts`).
    */
   async function simular(objetivo: string = escenarioId, paraComparar = false): Promise<void> {
-    if (modelador === null) return;
+    if (modelador === null || !bpmnEnLienzo) return; // #1046: never the process hidden behind a map.
     // A label being typed (bpmn-js opens the editor on every append) is committed first, so Run
     // waits for that edit too instead of losing it and its own results to it (QA S1 of #507).
-    // The same for a form field still being typed in (#509): `confirmarEdicionEnCurso`.
-    confirmarEdicionEnCurso(serviciosDe(modelador)?.directEditing);
+    // The same for a form field still being typed in (#509): `confirmarEdicion`.
+    confirmarEdicion();
     // A comparison side waits for the reparse by itself (its effect re-runs when it settles).
     if (reparseandoRef.current) { if (!paraComparar) setEjecutarPendiente(true); return; }
     cancelarCorrida();
@@ -3366,13 +3381,13 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
   const faltaComparar = comparacion === null ? null
     : [comparacion.ref, comparacion.otro].find((id) => id in escenarios && !latest.some((r) => r.scenarioName === id)) ?? null;
   useEffect(() => {
-    if (faltaComparar === null || faltaComparar === pausaComparar || modelador === null || reparseando || sim.tipo === 'simulando') return;
+    if (faltaComparar === null || faltaComparar === pausaComparar || modelador === null || !bpmnEnLienzo || reparseando || sim.tipo === 'simulando') return;
     const intento = `${faltaComparar}@${revision}:${scenarioRevisions[faltaComparar] ?? 0}`;
     if (intentosComparar.current.has(intento)) return;
     intentosComparar.current.add(intento);
     void simular(faltaComparar, true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [faltaComparar, pausaComparar, modelador, reparseando, sim.tipo, revision, scenarioRevisions]);
+  }, [faltaComparar, pausaComparar, modelador, bpmnEnLienzo, reparseando, sim.tipo, revision, scenarioRevisions]);
 
   /**
    * «Compare with…» from Results (or ⌘K). Not comparing yet: the active scenario against `elegido`,
@@ -3411,12 +3426,16 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
    */
   async function exportarImagen(tipo: 'svg' | 'png' | 'pdf' | 'imprimir'): Promise<void> {
     if (modelador === null) return;
-    const mapa = documentoDeMapas !== undefined ? mapaEnLienzo : undefined;
+    // #1046: the native menu and ⌘P leave the focus on the name being typed. The maps are read from
+    // the ref: this render's do not have it yet.
+    if (mapaEnLienzo !== undefined) confirmarEdicion();
+    const maps = extrasDelRepositorio.current.maps;
+    const mapa = documentoDeMapas !== undefined && maps !== undefined ? maps.find((m) => m.id === mapaEnLienzo?.id) : undefined;
     const nombre = nombreArchivo(mapa?.name ?? projectName);
     const lila = DESKTOP ? window.lila : undefined;
     try {
       const svg = mapa !== undefined
-        ? svgDelMapa(documentoDeMapas!, mapa.id, tipo, temaClaro(tema) ? 'light' : 'dark')
+        ? svgDelMapa({ ...documentoDeMapas!, maps: maps! }, mapa.id, tipo, temaClaro(tema) ? 'light' : 'dark')
         : await modelador.exportarSvg({ papel: tipo !== 'svg' });
       if (tipo === 'imprimir' || (tipo === 'pdf' && lila === undefined)) imprimirSvg(svg, nombre);
       else if (tipo === 'png') {
@@ -3445,7 +3464,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
     const soltar = tomarIoLock()!; // Checked just above, in this same synchronous step.
     setIoError(null);
     try {
-      confirmarEdicionEnCurso(serviciosDe(modelador)?.directEditing);
+      confirmarEdicion();
       // #498: the document is of the process on the canvas, and its cover says which one.
       const titulo = procesos.length > 1 ? procesos[activo]?.name ?? projectName : projectName;
       const nombre = nombreArchivo(titulo);
@@ -3492,7 +3511,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
 
   async function exportar(): Promise<void> {
     if (modelador === null) return;
-    confirmarEdicionEnCurso(serviciosDe(modelador)?.directEditing);
+    confirmarEdicion();
     // Nada se descarga mientras el usuario no vea qué se pierde (LILA-192).
     if (!await aceptaPerdida('exportar')) return;
     try { await store.putProcess(procesoId, await modelador.exportar({ aceptarPerdida: true })); }
@@ -3888,6 +3907,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
       pasoPedido={pasoPedido}
       onPasoAtendido={() => { setPasoPedido(null); }}
       onSimular={() => { void simular(); }}
+      sinSimular={bpmnEnLienzo ? null : S.mapas.sinSimular}
       onConteoProblemas={setConteoPanel}
       irAlProblema={irAlProblema}
       onProblemaAtendido={() => { setIrAlProblema(null); }}
