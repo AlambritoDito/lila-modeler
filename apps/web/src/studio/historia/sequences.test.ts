@@ -226,6 +226,8 @@ if (HISTORY_SEED) {
   it(`${count} sequences of ${STEPS} steps and ${pairs} pairs with and without a visit, none wrong`, async () => {
     const wrong: Failure[] = [];
     for (let seed = 1; seed <= count && wrong.length < 5; seed += 1) {
+      // Everything above is microtasks: now and then let vitest's own messages through.
+      if (seed % 100 === 0) await new Promise((done) => setImmediate(done));
       for (const failure of [await play(seed), seed <= pairs ? await twins(seed) : null]) if (failure) wrong.push({ ...failure, log: failure.log.slice(-14) });
     }
     expect(wrong).toEqual([]);

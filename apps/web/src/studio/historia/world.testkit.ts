@@ -468,7 +468,8 @@ export class World {
     this.studio = false;
     if (this.content(this.screen.d) === null) this.screen.d = diagram(this.slugs()[0]!);
     if (this.screen.m && this.content(this.screen.m) === null) this.screen.m = null;
-    const place = front !== undefined && this.content(front) !== null ? front : this.visible[0] ?? this.screen.m ?? this.screen.d;
+    // A tab of what is not there any more is closed.
+    const place = [front, ...this.visible, this.screen.m, this.screen.d].find((p): p is string => typeof p === 'string' && this.content(p) !== null)!;
     if (kind(place) === 'm') this.screen.m = place; else this.screen = { d: place, m: null };
     this.visible = [];
     if (await this.history.classic([this.screen.d, ...(this.screen.m ? [this.screen.m] : [])])) assert.equal(this.typing, null, 'crossed with a value still being typed');
