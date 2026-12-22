@@ -256,6 +256,7 @@ export interface AgentToolMessages {
   catalogReadOnly: (key: string) => string;
   catalogReadOnlyField: (key: string) => string;
   catalogUnknownField: (type: string, field: string, accepted: string) => string;
+  catalogAttachmentField: () => string;
   catalogInvalid: (detail: string) => string;
   catalogReplaceAndRemove: () => string;
   catalogReplaceSelf: (id: string) => string;
@@ -428,6 +429,10 @@ export interface AgentToolMessages {
   insightNoCard: (type: string, accepted: string) => string;
   insightNotFound: () => string;
   insightPersonHidden: () => string;
+  // The bounds of a JSON file of a project (#1080)
+  jsonTooDeep: (levels: number) => string;
+  jsonTooManyValues: () => string;
+  jsonNotLoaded: () => string;
   // KPI status and measurements (#965)
   kpiStatusHeader: (file: string, today: string) => string;
   kpiNone: () => string;
@@ -457,6 +462,20 @@ export interface AgentToolMessages {
   kpiMeasurementsGone: (count: number, dryRun: boolean) => string;
   insightNoData: () => string;
   insightOffsetNeedsSection: () => string;
+  impactHeading: () => string;
+  impactObjects: () => string;
+  impactElements: () => string;
+  impactProcesses: () => string;
+  impactMaps: () => string;
+  impactCycles: () => string;
+  impactDirect: () => string;
+  impactIndirect: () => string;
+  impactDistance: (distance: number) => string;
+  impactCycle: (kind: 'call' | 'unit' | 'system') => string;
+  impactAmbiguous: () => string;
+  impactNothing: (processes: number) => string;
+  impactPartial: (processes: number, names: string) => string;
+  impactCounts: (processes: number, unresolved: number, ambiguous: number) => string;
 }
 
 /** Extended-attribute element types (`appliesTo`), as the app's attribute dialog names them. */
@@ -767,6 +786,9 @@ const en: AgentToolMessages = {
   insightNoCard: (type, accepted) => `a ${type} has no object card; the types with one are ${accepted}.`,
   insightNotFound: () => 'not found',
   insightPersonHidden: () => 'a person (name left out)',
+  jsonTooDeep: (levels) => `the JSON is nested more than ${levels} levels deep, more than a project file needs; it was not parsed.`,
+  jsonTooManyValues: () => 'the JSON holds too many values for its length, unlike any project file; it was not parsed.',
+  jsonNotLoaded: () => 'Not loaded; kept as is.',
   kpiStatusHeader: (file, today) => `KPIs of ${file} on ${today}:`,
   kpiNone: () => 'no KPI to show',
   kpiWhole: () => 'whole indicator',
@@ -812,6 +834,22 @@ const en: AgentToolMessages = {
   kpiMeasurementsGone: (count, dryRun) => `${count === 1 ? '1 measurement' : `${count} measurements`} ${dryRun ? 'would be deleted with it' : 'deleted with it'}.`,
   insightNoData: () => 'no data',
   insightOffsetNeedsSection: () => '`offset` pages one section: pass `section` too.',
+  impactHeading: () => 'Impact report',
+  impactObjects: () => 'Objects',
+  impactElements: () => 'Elements',
+  impactProcesses: () => 'Processes',
+  impactMaps: () => 'Map nodes',
+  impactCycles: () => 'Cycles',
+  impactDirect: () => 'Direct',
+  impactIndirect: () => 'Indirect',
+  impactDistance: (distance) => `distance ${distance}`,
+  impactCycle: (kind) => kind,
+  impactAmbiguous: () => 'ambiguous',
+  impactNothing: (processes) => `Nothing found in ${processes} ${processes === 1 ? 'process' : 'processes'}.`,
+  impactPartial: (processes, names) =>
+    `Partial report: ${processes === 1 ? '1 process' : `${processes} processes`} cannot be read, so the subject may be used there: ${names}.`,
+  impactCounts: (processes, unresolved, ambiguous) =>
+    `Processes read: ${processes}. Calls that resolve to no process: ${unresolved}. Ambiguous calls that could also resolve to a process of this report: ${ambiguous}.`,
   riskProcessUnreadable: (name, slug, message) => `Process "${name}" (${slug}) cannot be read, so nothing was exported: ${message}`,
   // `lila risk` (#777)
   riskNoCatalog: (file) => `${file} has no catalog.`,
@@ -905,6 +943,7 @@ const en: AgentToolMessages = {
   catalogReadOnly: (key) => `${key} is of a type this build does not know: it is read-only.`,
   catalogReadOnlyField: (key) => `${key} has a field this build cannot read (see the project's problems); it is read-only until the file is fixed.`,
   catalogUnknownField: (type, field, accepted) => `a ${type} has no field "${field}"; its fields: ${accepted}.`,
+  catalogAttachmentField: () => '"attachment" is set with attach and removed with detach; leave it out.',
   catalogInvalid: (detail) => `the object would be invalid: ${detail}`,
   catalogReplaceAndRemove: () => 'give replaceWith or removeReferences, not both.',
   catalogReplaceSelf: (id) => `${id} cannot replace itself.`,
@@ -915,7 +954,7 @@ const en: AgentToolMessages = {
   catalogNoReference: (field, id, type, found) =>
     type === 'process'
       ? `the ${field} reference "${id}" matches no process of the repository.`
-      : `the ${field} reference "${id}" matches no ${type} object in the catalog${found === undefined ? '' : ` (a ${found} has that id)`}.`,
+      : `the ${field} reference "${id}" matches no ${type === '' ? '' : `${type} `}object in the catalog${found === undefined ? '' : ` (a ${found} has that id)`}.`,
   catalogDuplicateReference: (field, id) => `${field} lists "${id}" more than once.`,
   catalogScaleInUse: (key, risks) => `${key} cannot have that number of levels: these risks hold a higher value: ${risks}.`,
   catalogScaleRange: (field, level, key, levels) => `"${field}" is ${level}, above the ${levels} levels of ${key}.`,
@@ -1300,6 +1339,9 @@ const es: AgentToolMessages = {
   insightNoCard: (type, accepted) => `un ${type} no tiene ficha de objeto; los tipos que la tienen son ${accepted}.`,
   insightNotFound: () => 'no encontrado',
   insightPersonHidden: () => 'una persona (nombre omitido)',
+  jsonTooDeep: (levels) => `el JSON está anidado a más de ${levels} niveles, más de lo que necesita un archivo de proyecto; no se analizó.`,
+  jsonTooManyValues: () => 'el JSON contiene demasiados valores para su longitud, a diferencia de cualquier archivo de proyecto; no se analizó.',
+  jsonNotLoaded: () => 'No se cargó; se conserva tal cual.',
   kpiStatusHeader: (file, today) => `KPI de ${file} al ${today}:`,
   kpiNone: () => 'no hay ningún KPI que mostrar',
   kpiWhole: () => 'indicador completo',
@@ -1346,6 +1388,22 @@ const es: AgentToolMessages = {
     count === 1 ? `${dryRun ? 'Se borraría' : 'Se borró'} con él 1 medición.` : `${dryRun ? 'Se borrarían' : 'Se borraron'} con él ${count} mediciones.`,
   insightNoData: () => 'sin datos',
   insightOffsetNeedsSection: () => '`offset` pagina una sección: pasa también `section`.',
+  impactHeading: () => 'Informe de impacto',
+  impactObjects: () => 'Objetos',
+  impactElements: () => 'Elementos',
+  impactProcesses: () => 'Procesos',
+  impactMaps: () => 'Nodos de mapa',
+  impactCycles: () => 'Ciclos',
+  impactDirect: () => 'Directos',
+  impactIndirect: () => 'Indirectos',
+  impactDistance: (distance) => `distancia ${distance}`,
+  impactCycle: (kind) => ({ call: 'llamada', unit: 'unidad', system: 'sistema' })[kind],
+  impactAmbiguous: () => 'ambigua',
+  impactNothing: (processes) => `No se encontró nada en ${processes} ${processes === 1 ? 'proceso' : 'procesos'}.`,
+  impactPartial: (processes, names) =>
+    `Informe parcial: ${processes === 1 ? '1 proceso no se puede leer' : `${processes} procesos no se pueden leer`}, así que el sujeto puede usarse ahí: ${names}.`,
+  impactCounts: (processes, unresolved, ambiguous) =>
+    `Procesos leídos: ${processes}. Llamadas que no resuelven a ningún proceso: ${unresolved}. Llamadas ambiguas que también podrían resolver a un proceso de este informe: ${ambiguous}.`,
   riskProcessUnreadable: (name, slug, message) => `No se puede leer el proceso "${name}" (${slug}), así que no se exportó nada: ${message}`,
   // `lila risk` (#777)
   riskNoCatalog: (file) => `${file} no tiene catálogo.`,
@@ -1439,6 +1497,7 @@ const es: AgentToolMessages = {
   catalogReadOnly: (key) => `${key} es de un tipo que esta versión no conoce: es de solo lectura.`,
   catalogReadOnlyField: (key) => `${key} tiene un campo que esta versión no puede leer (ver los problemas del proyecto); es de solo lectura hasta que se corrija el archivo.`,
   catalogUnknownField: (type, field, accepted) => `un ${type} no tiene el campo "${field}"; sus campos: ${accepted}.`,
+  catalogAttachmentField: () => '"attachment" se pone con attach y se quita con detach; no lo incluyas.',
   catalogInvalid: (detail) => `el objeto quedaría inválido: ${detail}`,
   catalogReplaceAndRemove: () => 'indica replaceWith o removeReferences, no los dos.',
   catalogReplaceSelf: (id) => `${id} no puede reemplazarse a sí mismo.`,
@@ -1449,7 +1508,7 @@ const es: AgentToolMessages = {
   catalogNoReference: (field, id, type, found) =>
     type === 'process'
       ? `la referencia ${field} "${id}" no coincide con ningún proceso del repositorio.`
-      : `la referencia ${field} "${id}" no coincide con ningún objeto ${type} del catálogo${found === undefined ? '' : ` (un ${found} tiene ese id)`}.`,
+      : `la referencia ${field} "${id}" no coincide con ningún objeto${type === '' ? '' : ` ${type}`} del catálogo${found === undefined ? '' : ` (un ${found} tiene ese id)`}.`,
   catalogDuplicateReference: (field, id) => `${field} lista "${id}" más de una vez.`,
   catalogScaleInUse: (key, risks) => `${key} no puede tener ese número de niveles: estos riesgos tienen un valor mayor: ${risks}.`,
   catalogScaleRange: (field, level, key, levels) => `"${field}" vale ${level}, más que los ${levels} niveles de ${key}.`,

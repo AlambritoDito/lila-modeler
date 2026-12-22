@@ -242,6 +242,8 @@ export const es: Strings = {
     cambioExterno: 'El archivo cambió fuera de Lila',
     recargarCambioExterno: 'Recargar',
     mantenerMios: 'Conservar los míos',
+    datosDelPoolPerdidos: 'Al eliminar el único pool, su proceso perdió sus datos (nombre, documentación, referencias). Si deshaces, los recuperas.',
+    cerrarAvisoPool: 'Cerrar',
     diagramaSuelto: 'Diagrama suelto: los escenarios y las corridas no se guardan hasta «Guardar como»',
     perdidaAlExportar: (n: number, lista: string): string =>
       `${n} ${n === 1 ? 'elemento o referencia' : 'elementos o referencias'} ${
@@ -748,6 +750,7 @@ export const es: Strings = {
 
     riesgosDelProceso: 'Riesgos del proceso',
     controlesDelProceso: 'Controles del proceso',
+    kpisDelProceso: 'KPI del proceso',
     enElPool: 'En el pool, no en su proceso',
     enPoolSinProceso: 'En el pool, que no tiene proceso',
     referenciaEnPool: (etiqueta: string, i: number): string => `${etiqueta} en el pool ${i}`,
@@ -2244,7 +2247,7 @@ export const es: Strings = {
     avisoOk: 'Entendido',
   },
   catalogo: {
-    pista: { role: 'Elige un rol', unit: 'Elige una unidad', system: 'Elige un sistema', document: 'Elige un documento', position: 'Elige un puesto', person: 'Elige una persona', control: 'Elige un control', risk: 'Elige un riesgo', 'risk-scale': 'Elige una escala' },
+    pista: { role: 'Elige un rol', unit: 'Elige una unidad', system: 'Elige un sistema', document: 'Elige un documento', position: 'Elige un puesto', person: 'Elige una persona', control: 'Elige un control', risk: 'Elige un riesgo', 'risk-scale': 'Elige una escala', kpi: 'Elige un KPI' },
     noEnCatalogo: (id: string): string => `${id} — no está en el catálogo`,
     opciones: (campo: string): string => `${campo}: catálogo`,
     sinResultados: 'Sin coincidencias',
@@ -2277,8 +2280,8 @@ export const es: Strings = {
       buscar: 'Buscar en el catálogo',
       pistaBuscar: 'Busca por nombre o id',
       objetos: 'Objetos del catálogo',
-      tipos: { role: 'Roles', unit: 'Unidades', system: 'Sistemas', document: 'Documentos', position: 'Puestos', person: 'Personas', control: 'Controles', 'risk-scale': 'Escalas de riesgo', risk: 'Riesgos' },
-      tipo: { role: 'Rol', unit: 'Unidad', system: 'Sistema', document: 'Documento', position: 'Puesto', person: 'Persona', control: 'Control', 'risk-scale': 'Escala de riesgo', risk: 'Riesgo' },
+      tipos: { role: 'Roles', unit: 'Unidades', system: 'Sistemas', document: 'Documentos', position: 'Puestos', person: 'Personas', control: 'Controles', 'risk-scale': 'Escalas de riesgo', risk: 'Riesgos', kpi: 'KPI' },
+      tipo: { role: 'Rol', unit: 'Unidad', system: 'Sistema', document: 'Documento', position: 'Puesto', person: 'Persona', control: 'Control', 'risk-scale': 'Escala de riesgo', risk: 'Riesgo', kpi: 'KPI' },
       vacio: 'Ninguno todavía',
       sinResultados: 'Nada del catálogo coincide',
       usos: (n: number): string => (n === 1 ? '1 uso' : `${n} usos`),
@@ -2301,11 +2304,22 @@ export const es: Strings = {
       tipoCampo: 'Tipo',
       descripcion: 'Descripción',
       soloLectura: (tipo: string): string => `Este objeto es de un tipo (${tipo}) de una versión más nueva de Lila. Se muestra tal cual y aquí no se puede editar.`,
-      campos: { external: 'Externa', unitRef: 'Unidad', parentRef: 'Unidad superior', ownerRef: 'Responsable (rol)', url: 'URL', roleRefs: 'Roles que desempeña', positionRefs: 'Puestos que ocupa', head: 'Dirige su unidad', kind: 'Clase', method: 'Método', frequency: 'Frecuencia', key: 'Control clave', evidenceRefs: 'Evidencia', scaleRef: 'Escala', controlRefs: 'Controles' },
+      campos: { external: 'Externa', unitRef: 'Unidad', parentRef: 'Unidad superior', ownerRef: 'Responsable (rol)', url: 'URL', roleRefs: 'Roles que desempeña', positionRefs: 'Puestos que ocupa', head: 'Dirige su unidad', kind: 'Clase', method: 'Método', frequency: 'Frecuencia', key: 'Control clave', evidenceRefs: 'Evidencia', scaleRef: 'Escala', controlRefs: 'Controles', unit: 'Unidad', target: 'Meta', tolerance: 'Tolerancia', direction: 'Sentido', source: 'Fuente', metric: 'Métrica', scenario: 'Escenario' },
       opciones: {
         kind: { preventive: 'Preventivo', detective: 'Detectivo', corrective: 'Correctivo' },
         method: { manual: 'Manual', 'semi-automated': 'Semiautomático', automated: 'Automático' },
         frequency: { continuous: 'Continua', 'per-event': 'Por evento', daily: 'Diaria', weekly: 'Semanal', monthly: 'Mensual', quarterly: 'Trimestral', yearly: 'Anual', 'ad-hoc': 'Ocasional' },
+        direction: { higher: 'Más alto es mejor', lower: 'Más bajo es mejor', target: 'Lo más cerca de la meta' },
+        source: { manual: 'Manual', simulated: 'Simulado', observed: 'Observado' },
+        metric: {
+          'process.cycleTime.mean': 'Tiempo de ciclo, media', 'process.cycleTime.p50': 'Tiempo de ciclo, mediana', 'process.cycleTime.p90': 'Tiempo de ciclo, percentil 90', 'process.cycleTime.p95': 'Tiempo de ciclo, percentil 95', 'process.cycleTime.max': 'Tiempo de ciclo, máximo',
+          'process.waitTime.mean': 'Tiempo de espera, media', 'process.waitTime.p50': 'Tiempo de espera, mediana', 'process.waitTime.p90': 'Tiempo de espera, percentil 90', 'process.waitTime.p95': 'Tiempo de espera, percentil 95', 'process.waitTime.max': 'Tiempo de espera, máximo',
+          'process.completed': 'Casos completados', 'process.throughputPerHour': 'Casos por hora', 'process.costPerCase': 'Costo por caso', 'process.totalCost': 'Costo total', 'process.withinServiceLevel': 'Casos dentro del nivel de servicio',
+          'element.completed': 'Elemento: veces completado', 'element.processing.mean': 'Elemento: tiempo de proceso, media', 'element.processing.max': 'Elemento: tiempo de proceso, máximo',
+          'element.resourceWait.mean': 'Elemento: espera de recursos, media', 'element.resourceWait.max': 'Elemento: espera de recursos, máximo',
+          'element.offHoursWait.mean': 'Elemento: espera fuera de horario, media', 'element.offHoursWait.max': 'Elemento: espera fuera de horario, máximo',
+          'element.queueLength.mean': 'Elemento: largo de la cola, media', 'element.queueLength.max': 'Elemento: largo de la cola, máximo', 'element.fixedCostTotal': 'Elemento: costo fijo total',
+        },
       },
       /** #774: under the controls of a risk (RM-03 § 6.4). */
       controlesNota: 'Los controles son vínculos; no cambian la evaluación.',
@@ -2815,7 +2829,7 @@ export const es: Strings = {
     rehechoLienzo: 'Cambio del diagrama rehecho.',
     nadaQueDeshacerLienzo: 'No hay nada que deshacer en el diagrama.',
     nadaQueRehacerLienzo: 'No hay nada que rehacer en el diagrama.',
-    tipos: { role: 'rol', unit: 'unidad', system: 'sistema', document: 'documento', position: 'puesto', person: 'persona', 'risk-scale': 'escala de riesgo', risk: 'riesgo', control: 'control' } as Record<string, string>,
+    tipos: { role: 'rol', unit: 'unidad', system: 'sistema', document: 'documento', position: 'puesto', person: 'persona', 'risk-scale': 'escala de riesgo', risk: 'riesgo', control: 'control', kpi: 'KPI' } as Record<string, string>,
     motivo: {
       revision: (nombre: string, esperada: number, actual: number): string =>
         `${nombre} cambió desde que empezaste a editar (revisión ${esperada} → ${actual}). Tu texto se conserva: Enter lo aplica a la versión actual, Esc lo descarta.`,
@@ -2954,6 +2968,27 @@ export const es: Strings = {
       controlRefs: 'Controles (id)', 'controlRefs.name': 'Controles', scaleRef: 'Escala (id)', 'scaleRef.name': 'Escala',
       inherentLikelihood: 'Probabilidad inherente', inherentImpact: 'Impacto inherente', residualLikelihood: 'Probabilidad residual', residualImpact: 'Impacto residual',
       assessedOn: 'Evaluado el', kind: 'Tipo de control', method: 'Método', frequency: 'Frecuencia', key: 'Control clave', evidenceRefs: 'Evidencia (id)', 'evidenceRefs.name': 'Evidencia',
+      unit: 'Unidad', target: 'Meta', tolerance: 'Tolerancia', direction: 'Sentido', source: 'Fuente', metric: 'Métrica', scenario: 'Escenario',
+    },
+  },
+  /** #967: the KPI form of the catalog panel, its delete and the import notice. */
+  kpi: {
+    otraUnidad: (n: number, unidad: string | null): string =>
+      `${n === 1 ? '1 medición está' : `${n} mediciones están`} en otra unidad y no se ${n === 1 ? 'convierte' : 'convierten'}. La meta y la tolerancia se leen ahora ${unidad === null ? 'sin unidad' : `en «${unidad}»`}.`,
+    seBorranConElla: (n: number): string =>
+      `${n === 1 ? 'Su medición se borra' : `Sus ${n} mediciones se borran`} con él: las mediciones nunca pasan a otro KPI.`,
+    confirmarBorrado: (nombre: string, n: number): string =>
+      `${nombre} tiene ${n === 1 ? '1 medición, que se borra' : `${n} mediciones, que se borran`} con él. «Deshacer el último cambio del catálogo» recupera ambos.`,
+    borrarConMediciones: 'Borrar con sus mediciones',
+    ilegible: (nombre: string, archivo: string): string =>
+      `${nombre} no se borró: su archivo de mediciones, ${archivo}, no se puede leer. Primero repáralo o quítalo.`,
+    sinMediciones: 'Las mediciones de estos KPI no están incluidas: se trasladan con la hoja de mediciones.',
+    /** A field that was not written: why, by its column key. */
+    invalido: {
+      unit: 'No se guardó: una unidad tiene como máximo 32 caracteres.',
+      target: 'No se guardó: escribe un número, con punto para los decimales.',
+      tolerance: 'No se guardó: escribe un número de 0 o más, con punto para los decimales.',
+      scenario: 'No se guardó: un escenario es un nombre de archivo que termina en .scenario.json, sin "/".',
     },
   },
   texto: {
@@ -3007,6 +3042,7 @@ export const es: Strings = {
     modelado: {
       grupo: 'Grupo',
       proceso: 'Caja de proceso',
+      objeto: 'Caja de objeto',
       etiqueta: 'Etiqueta',
       enlace: 'Enlace',
       enlazar: 'Enlazar con otra caja',

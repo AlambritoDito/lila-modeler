@@ -264,6 +264,8 @@ export const en = {
     cambioExterno: 'The file changed outside Lila',
     recargarCambioExterno: 'Reload',
     mantenerMios: 'Keep mine',
+    datosDelPoolPerdidos: 'Deleting the only pool removed the data of its process (name, documentation, references). Undo brings it back.',
+    cerrarAvisoPool: 'Close',
     diagramaSuelto: 'Loose diagram: scenarios and runs are not saved until «Save as»',
     perdidaAlExportar: (n: number, lista: string): string =>
       `${n} ${n === 1 ? 'element or reference' : 'elements or references'} will be lost on export: ${lista}`,
@@ -785,6 +787,7 @@ export const en = {
 
     riesgosDelProceso: 'Risks of the process',
     controlesDelProceso: 'Controls of the process',
+    kpisDelProceso: 'KPIs of the process',
     enElPool: 'On the pool, not on its process',
     enPoolSinProceso: 'On the pool, which has no process',
     referenciaEnPool: (etiqueta: string, i: number): string => `${etiqueta} on the pool ${i}`,
@@ -2313,7 +2316,7 @@ export const en = {
   /** #93: the catalog pickers of the properties panel, the version 3 confirmation and «Undo last catalog change». */
   catalogo: {
     /** What an empty picker field invites, by the catalog type it expects: short, it shares a row in a narrow panel. */
-    pista: { role: 'Pick a role', unit: 'Pick a unit', system: 'Pick a system', document: 'Pick a document', position: 'Pick a position', person: 'Pick a person', control: 'Pick a control', risk: 'Pick a risk', 'risk-scale': 'Pick a scale' },
+    pista: { role: 'Pick a role', unit: 'Pick a unit', system: 'Pick a system', document: 'Pick a document', position: 'Pick a position', person: 'Pick a person', control: 'Pick a control', risk: 'Pick a risk', 'risk-scale': 'Pick a scale', kpi: 'Pick a KPI' },
     /** A value that matches no object of a version 3 repository (RM-01 § 3.4): kept and shown with its id. */
     noEnCatalogo: (id: string): string => `${id} — not in catalog`,
     /** The listbox of a picker, named after its field («Role 1»). */
@@ -2355,8 +2358,8 @@ export const en = {
       pistaBuscar: 'Search by name or id',
       objetos: 'Catalog objects',
       /** The heading of each group; a type this build does not know is listed under its token. */
-      tipos: { role: 'Roles', unit: 'Units', system: 'Systems', document: 'Documents', position: 'Positions', person: 'Persons', control: 'Controls', 'risk-scale': 'Risk scales', risk: 'Risks' },
-      tipo: { role: 'Role', unit: 'Unit', system: 'System', document: 'Document', position: 'Position', person: 'Person', control: 'Control', 'risk-scale': 'Risk scale', risk: 'Risk' },
+      tipos: { role: 'Roles', unit: 'Units', system: 'Systems', document: 'Documents', position: 'Positions', person: 'Persons', control: 'Controls', 'risk-scale': 'Risk scales', risk: 'Risks', kpi: 'KPIs' },
+      tipo: { role: 'Role', unit: 'Unit', system: 'System', document: 'Document', position: 'Position', person: 'Person', control: 'Control', 'risk-scale': 'Risk scale', risk: 'Risk', kpi: 'KPI' },
       vacio: 'None yet',
       sinResultados: 'Nothing in the catalog matches',
       /** The usage count of an object; `pendiente` until the index is built — never «0 uses» before. */
@@ -2382,12 +2385,23 @@ export const en = {
       tipoCampo: 'Type',
       descripcion: 'Description',
       soloLectura: (tipo: string): string => `This object is of a type (${tipo}) from a newer version of Lila. It is shown as it is and cannot be edited here.`,
-      campos: { external: 'External', unitRef: 'Unit', parentRef: 'Parent unit', ownerRef: 'Owner (role)', url: 'URL', roleRefs: 'Roles performed', positionRefs: 'Positions held', head: 'Heads its unit', kind: 'Kind', method: 'Method', frequency: 'Frequency', key: 'Key control', evidenceRefs: 'Evidence', scaleRef: 'Scale', controlRefs: 'Controls' },
+      campos: { external: 'External', unitRef: 'Unit', parentRef: 'Parent unit', ownerRef: 'Owner (role)', url: 'URL', roleRefs: 'Roles performed', positionRefs: 'Positions held', head: 'Heads its unit', kind: 'Kind', method: 'Method', frequency: 'Frequency', key: 'Key control', evidenceRefs: 'Evidence', scaleRef: 'Scale', controlRefs: 'Controls', unit: 'Unit', target: 'Target', tolerance: 'Tolerance', direction: 'Direction', source: 'Source', metric: 'Metric', scenario: 'Scenario' },
       /** #773: the fixed tokens of a control (RM-03 § 4.6), shown translated. */
       opciones: {
         kind: { preventive: 'Preventive', detective: 'Detective', corrective: 'Corrective' },
         method: { manual: 'Manual', 'semi-automated': 'Semi-automated', automated: 'Automated' },
         frequency: { continuous: 'Continuous', 'per-event': 'Per event', daily: 'Daily', weekly: 'Weekly', monthly: 'Monthly', quarterly: 'Quarterly', yearly: 'Yearly', 'ad-hoc': 'Ad hoc' },
+        direction: { higher: 'Higher is better', lower: 'Lower is better', target: 'Closest to the target' },
+        source: { manual: 'Manual', simulated: 'Simulated', observed: 'Observed' },
+        metric: {
+          'process.cycleTime.mean': 'Cycle time, mean', 'process.cycleTime.p50': 'Cycle time, median', 'process.cycleTime.p90': 'Cycle time, 90th percentile', 'process.cycleTime.p95': 'Cycle time, 95th percentile', 'process.cycleTime.max': 'Cycle time, maximum',
+          'process.waitTime.mean': 'Waiting time, mean', 'process.waitTime.p50': 'Waiting time, median', 'process.waitTime.p90': 'Waiting time, 90th percentile', 'process.waitTime.p95': 'Waiting time, 95th percentile', 'process.waitTime.max': 'Waiting time, maximum',
+          'process.completed': 'Cases completed', 'process.throughputPerHour': 'Cases per hour', 'process.costPerCase': 'Cost per case', 'process.totalCost': 'Total cost', 'process.withinServiceLevel': 'Cases within the service level',
+          'element.completed': 'Element: times completed', 'element.processing.mean': 'Element: processing time, mean', 'element.processing.max': 'Element: processing time, maximum',
+          'element.resourceWait.mean': 'Element: wait for resources, mean', 'element.resourceWait.max': 'Element: wait for resources, maximum',
+          'element.offHoursWait.mean': 'Element: off-hours wait, mean', 'element.offHoursWait.max': 'Element: off-hours wait, maximum',
+          'element.queueLength.mean': 'Element: queue length, mean', 'element.queueLength.max': 'Element: queue length, maximum', 'element.fixedCostTotal': 'Element: total fixed cost',
+        },
       },
       /** #774: under the controls of a risk (RM-03 § 6.4). */
       controlesNota: 'Controls are links; they do not change the assessment.',
@@ -2921,7 +2935,7 @@ export const en = {
     nadaQueDeshacerLienzo: 'There is nothing to undo on the diagram.',
     nadaQueRehacerLienzo: 'There is nothing to redo on the diagram.',
     /** #809: why a catalog cell was not written, per refusal reason (RM-03 § 10). `tipos` names a type inside a sentence. */
-    tipos: { role: 'role', unit: 'unit', system: 'system', document: 'document', position: 'position', person: 'person', 'risk-scale': 'risk scale', risk: 'risk', control: 'control' } as Record<string, string>,
+    tipos: { role: 'role', unit: 'unit', system: 'system', document: 'document', position: 'position', person: 'person', 'risk-scale': 'risk scale', risk: 'risk', control: 'control', kpi: 'KPI' } as Record<string, string>,
     motivo: {
       revision: (nombre: string, esperada: number, actual: number): string =>
         `${nombre} changed since you started editing (revision ${esperada} → ${actual}). Your text is kept: Enter applies it to the current version, Esc discards it.`,
@@ -3071,6 +3085,27 @@ export const en = {
       controlRefs: 'Controls (id)', 'controlRefs.name': 'Controls', scaleRef: 'Scale (id)', 'scaleRef.name': 'Scale',
       inherentLikelihood: 'Inherent likelihood', inherentImpact: 'Inherent impact', residualLikelihood: 'Residual likelihood', residualImpact: 'Residual impact',
       assessedOn: 'Assessed on', kind: 'Kind', method: 'Method', frequency: 'Frequency', key: 'Key control', evidenceRefs: 'Evidence (id)', 'evidenceRefs.name': 'Evidence',
+      unit: 'Unit', target: 'Target', tolerance: 'Tolerance', direction: 'Direction', source: 'Source', metric: 'Metric', scenario: 'Scenario',
+    },
+  },
+  /** #967: the KPI form of the catalog panel, its delete and the import notice. */
+  kpi: {
+    otraUnidad: (n: number, unidad: string | null): string =>
+      `${n === 1 ? '1 measurement is' : `${n} measurements are`} in another unit and ${n === 1 ? 'is' : 'are'} not converted. Target and tolerance are now read ${unidad === null ? 'without a unit' : `in «${unidad}»`}.`,
+    seBorranConElla: (n: number): string =>
+      `${n === 1 ? 'Its 1 measurement is' : `Its ${n} measurements are`} deleted with it: measurements are never moved to another KPI.`,
+    confirmarBorrado: (nombre: string, n: number): string =>
+      `${nombre} has ${n === 1 ? '1 measurement' : `${n} measurements`}, deleted with it. «Undo last catalog change» brings both back.`,
+    borrarConMediciones: 'Delete with its measurements',
+    ilegible: (nombre: string, archivo: string): string =>
+      `${nombre} was not deleted: its measurement file, ${archivo}, cannot be read. Repair or remove the file first.`,
+    sinMediciones: 'The measurements of these KPIs are not included: they are moved with the measurement sheet.',
+    /** A field that was not written: why, by its column key. */
+    invalido: {
+      unit: 'Not saved: a unit is at most 32 characters.',
+      target: 'Not saved: write a number, with a point for decimals.',
+      tolerance: 'Not saved: write a number of 0 or more, with a point for decimals.',
+      scenario: 'Not saved: a scenario is a file name ending in .scenario.json, without "/".',
     },
   },
   /** The textual view (#826): a process read as text, element by element, read-only. */
@@ -3141,6 +3176,8 @@ export const en = {
     modelado: {
       grupo: 'Group',
       proceso: 'Process box',
+      /** A box that stands for a catalog object (RM-07 § 3); it titles the panel. */
+      objeto: 'Object box',
       etiqueta: 'Label',
       enlace: 'Link',
       enlazar: 'Link to another box',

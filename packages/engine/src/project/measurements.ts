@@ -12,6 +12,7 @@
 import { agentToolMessages, type Locale } from '../messages/index.js';
 import { isCatalogId, isEditableCatalogObject, type CatalogObject } from './catalog.js';
 import { isDate } from './catalog-values.js';
+import { parseProjectJson } from './json-bounds.js';
 import { processesOf, processIds } from './repository.js';
 import type { ProjectDocument } from './types.js';
 import { asVersion3 } from './upgrade.js';
@@ -99,7 +100,7 @@ export function isMeasurementFile(value: unknown): value is MeasurementFile {
 export function readMeasurementBytes(name: string, bytes: Uint8Array): { readonly file: MeasurementFile } | { readonly problem: string } {
   let problem: string | null;
   try {
-    const parsed: unknown = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+    const parsed = parseProjectJson(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
     problem = isCatalogId(name) ? fileProblem(parsed, name) : 'the file name is not an object id (^[a-z0-9][a-z0-9-]{0,63}$).';
     if (problem === null) return { file: parsed as MeasurementFile };
   } catch (error) {
@@ -625,6 +626,12 @@ export function deleteMeasurements(document: ProjectDocument, kpi: string, keys:
   // `all` also removes a file that holds no measurement.
   const changed = discarded.length > 0 || (keys === 'all' && file !== undefined);
   return { document: changed ? writeFile(document, kpi, kept) : document, changed, added: [], replaced: [], unchanged: [], discarded, warnings: [] };
+}
+
+/** How many measurements of `kpi` are in another unit than the KPI's of today (RM-05 § 4.4). */
+export function measurementsInOtherUnit(document: ProjectDocument, kpi: string): number {
+  const unit = unitText(document.catalog?.find((o) => o.type === 'kpi' && o.id === kpi)?.unit);
+  return document.measurements?.find((file) => file.id === kpi)?.measurements.filter((entry) => unitText(entry.unit) !== unit).length ?? 0;
 }
 
 /**

@@ -185,8 +185,8 @@ it('#824: the tables view is a labelled modal with tabs, a labelled filter and c
   // The focus starts on the selected tab, the only tab stop of the tab list.
   expect(document.activeElement!.getAttribute('role')).toBe('tab');
   const pestanas = [...dialogo.querySelectorAll<HTMLElement>('[role="tab"]')];
-  // One tab per table type and the elements; `kpi` has none while the repository holds no KPI (#958).
-  expect(pestanas).toHaveLength(CATALOG_TABLE_TYPES.length);
+  // One tab per table type and the elements.
+  expect(pestanas).toHaveLength(CATALOG_TABLE_TYPES.length + 1);
   expect(pestanas.map((t) => t.getAttribute('tabindex'))).toEqual(['0', ...pestanas.slice(1).map(() => '-1')]);
   const panel = dialogo.querySelector('[role="tabpanel"]')!;
   expect(document.getElementById(panel.getAttribute('aria-labelledby')!)!.getAttribute('aria-selected')).toBe('true');
