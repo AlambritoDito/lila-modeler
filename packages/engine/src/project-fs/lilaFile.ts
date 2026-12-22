@@ -121,6 +121,13 @@ export function asProjectIOError(error: unknown): never {
         error.damagedEntry,
       );
     }
+    if (error.reason === 'inflated') {
+      // On read: nothing was going to be written, so not the text of a save (RM-04 § 10.1).
+      throw new ProjectIOError(
+        code,
+        'El archivo .lila está intacto, pero descomprimido ocuparía 2 GiB o más: esta versión no puede abrirlo. No se modificó. Se puede descomprimir con cualquier herramienta ZIP y abrir la carpeta como proyecto, que no tiene ese límite.',
+      );
+    }
     if (error.file !== undefined) throw new ProjectIOError(code, excludedMeasurements(error.file));
     // An entry-path refusal names the entry and the reason (#725), a name clash the two names
     // (RM-04 § 9.1): the fixed text alone would not.

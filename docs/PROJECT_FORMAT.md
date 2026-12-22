@@ -378,6 +378,12 @@ uncompressed) reaching 2 GiB together, or too many entries. The folder form has 
 folder → folder copy copies each kept entry file to file, whatever its size
 ([attachments](ATTACHMENTS.md) § 2.5, § 10.1).
 
+What a `.lila` takes once unpacked must also be under 2 GiB (#933): over every record of the
+directory, the larger of its compressed and its uncompressed size. Every reader refuses the rest
+before inflating anything, with the same code (`reason: 'inflated'` in the engine) and a message
+that says that the file is intact, and that it can be unzipped and the folder opened as a project;
+the writer refuses to write one.
+
 A non-empty folder of a reserved name still makes the repository version 3, as above. No build that
 reads version 3 is published before the apps follow this rule (recommended default, owner decision
 pending: RM-04 § 19, decision 5).
@@ -412,7 +418,9 @@ CLI and the MCP server all use it.
 A reader believes no record it can check (#845): the central directory must be where, and as long
 as, the end record says, and hold that many entries; a deflated entry must inflate to its declared
 size; a stored entry must declare the same two sizes and end where the next record starts, or at its
-data descriptor. Otherwise the archive is refused whole with `LILA-ARCHIVE-DAMAGED`
+data descriptor. Two records may not overlap or have the same name, and the name in the local header
+of an entry must be, byte for byte, the one in the directory, because no checksum covers it (#933).
+Otherwise the archive is refused whole with `LILA-ARCHIVE-DAMAGED`
 (`E-ARCHIVO-DANADO`) and the file is left as it was. Every entry is also checked against the CRC-32
 of the central directory (#951), and damaged content is never taken as good. A mismatch in a
 scenario, run, measurement, map or catalog file that no longer reads is treated as any unreadable
@@ -420,7 +428,9 @@ one: excluded, kept byte for byte and reported in `problems`, with the checksum,
 project opens (after a save it has a valid checksum and still does not read, so it stays excluded).
 A mismatch in an attachment entry (`attachments/<sha256>[.<ext>]`) is kept and reported in the same
 way. Any other mismatch (the manifest, a model, content that still reads, an entry this version does
-not read) refuses the archive, naming the entry. Litter and folder records are not checked.
+not read) refuses the archive, naming the entry. Litter and folder records are not checked. An entry
+whose name only one of its two headers marks as UTF-8 is read as the directory says, and a folder
+record (a name that ends in `/`) that holds bytes is ignored; `problems` names both.
 
 The engine's codes are `LILA-ZIP`, `LILA-ARCHIVE-DAMAGED`, `LILA-NO-MANIFEST`, `LILA-MANIFEST`, `LILA-NO-MODEL`,
 `LILA-ENTRY-PATH` (the container) and `LILA-DOCUMENT`, `LILA-PROBLEMS`, `LILA-RUN`,

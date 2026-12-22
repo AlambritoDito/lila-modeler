@@ -6,10 +6,18 @@
  * records the same way (ZIP64 included; fflate still does the inflating) and refuses with
  * `LILA-ARCHIVE-DAMAGED` when they disagree with each other or with the content, the CRC-32 of the
  * central directory included (#951; a local header may hold zeros, with the value in a descriptor).
+ * What the archive takes once unpacked, records that share bytes and records that share a name are
+ * refused from the directory, before anything is copied or inflated (#933, RM-04 § 10.1).
  */
 import { inflateSync, strFromU8 } from 'fflate';
 import { crc32 } from './crc32.js';
 import { ProjectFormatError } from './document.js';
+
+/**
+ * An archive must be smaller than this, and take less than this once unpacked (RM-04 § 10.1): Node's
+ * `readFile`, which every reader of a `.lila` on disk uses, refuses a file of 2 GiB or more.
+ */
+export const ARCHIVE_BYTES = 2_147_483_648;
 
 const u16 = (d: Uint8Array, at: number): number => d[at]! | (d[at + 1]! << 8);
 const u32 = (d: Uint8Array, at: number): number => (u16(d, at) | (u16(d, at + 2) << 16)) >>> 0;
@@ -19,8 +27,13 @@ function damaged(why: string): never {
   throw new ProjectFormatError('LILA-ARCHIVE-DAMAGED', `the .lila archive is damaged: ${why}. Nothing was changed.`);
 }
 
+/** The flag of a header whose name is UTF-8. */
+const UTF8 = 2048;
+
 interface CentralRecord {
   readonly name: string;
+  /** The bytes of the name, as the directory holds them. */
+  readonly nameBytes: Uint8Array;
   readonly flags: number;
   readonly method: number;
   readonly crc: number;
@@ -56,27 +69,71 @@ function centralDirectory(d: Uint8Array): { readonly records: CentralRecord[]; r
     const extraEnd = nameEnd + u16(d, at + 30);
     const next = extraEnd + u16(d, at + 32);
     if (next > end) damaged('a central directory record runs past the end of the directory');
-    const name = strFromU8(d.subarray(at + 46, nameEnd), !(flags & 2048));
+    const nameBytes = d.subarray(at + 46, nameEnd);
+    const name = strFromU8(nameBytes, !(flags & UTF8));
     let packed = u32(d, at + 20);
     let full = u32(d, at + 24);
     let local = u32(d, at + 42);
     const max = 0xffffffff;
-    if (zip64 && (packed === max || full === max || local === max)) {
+    // Read whatever the end record is: a writer adds a ZIP64 one only when the directory needs it.
+    if (packed === max || full === max || local === max) {
       let x = nameEnd;
       while (x + 4 < extraEnd && u16(d, x) !== 1) x += 4 + u16(d, x + 2);
-      if (x + 4 >= extraEnd) damaged(`${JSON.stringify(name)} lacks its ZIP64 sizes`);
       // In the extra field, only the values that overflowed, in this order.
       let v = x + 4;
-      const read = (): number => u64(d, (v += 8) - 8);
+      const fieldEnd = Math.min(extraEnd, v + u16(d, x + 2));
+      const read = (): number => {
+        if (v + 8 > fieldEnd) damaged(`${JSON.stringify(name)} lacks its ZIP64 sizes`);
+        return u64(d, (v += 8) - 8);
+      };
       if (full === max) full = read();
       if (packed === max) packed = read();
       if (local === max) local = read();
     }
-    records.push({ name, flags, method: u16(d, at + 10), crc: u32(d, at + 16), packed, size: full, local });
+    records.push({ name, nameBytes, flags, method: u16(d, at + 10), crc: u32(d, at + 16), packed, size: full, local });
     at = next;
   }
   if (at !== end) damaged('the central directory holds more entries than the end record says');
   return { records, start };
+}
+
+/** Where the data of a record starts, after its local header. */
+const dataStart = (d: Uint8Array, local: number): number => local + 30 + u16(d, local + 26) + u16(d, local + 28);
+
+/**
+ * Refuses, from the headers alone, what reading every record would allocate or lose (RM-04 § 10.1):
+ * a total of `ARCHIVE_BYTES` or more once unpacked, then two records whose local entries overlap,
+ * then two with the same name. Returns where the record after each local header starts: the next
+ * local header, or the directory at `start`.
+ */
+function checkRecords(d: Uint8Array, records: readonly CentralRecord[], start: number): Map<number, number> {
+  // A stored entry is copied by its compressed size, a deflated one is inflated to the other.
+  const total = records.reduce((sum, { packed, size }) => sum + Math.max(packed, size), 0);
+  if (total >= ARCHIVE_BYTES) {
+    throw new ProjectFormatError(
+      'LILA-ARCHIVE-LIMIT',
+      `the archive would take ${total} bytes once unpacked; a .lila must take fewer than ${ARCHIVE_BYTES}. The file is intact and was not changed: it can be unzipped, and the folder opened as a project, which has no such limit.`,
+      undefined,
+      undefined,
+      'inflated',
+    );
+  }
+  const following = new Map<number, number>();
+  // Sorted by position, entries that overlap include two that are next to each other.
+  const byPosition = [...records].sort((a, b) => a.local - b.local);
+  byPosition.forEach(({ name, local, packed }, i) => {
+    const next = byPosition[i + 1];
+    if (next !== undefined && dataStart(d, local) + packed > next.local) {
+      damaged(`${JSON.stringify(name)} and ${JSON.stringify(next.name)} overlap`);
+    }
+    following.set(local, next?.local ?? start);
+  });
+  const names = new Set<string>();
+  for (const { name } of records) {
+    if (names.has(name)) damaged(`it holds two entries named ${JSON.stringify(name)}`);
+    names.add(name);
+  }
+  return following;
 }
 
 /**
@@ -92,30 +149,36 @@ function descriptor(d: Uint8Array, at: number, gap: number, packed: number): boo
 }
 
 /**
- * Every entry of the archive by name (the last of a repeated name wins), as fflate's `unzipSync`.
+ * Every entry of the archive by name, as fflate's `unzipSync`, in an object without a prototype: an
+ * entry may be called `__proto__`.
  * `onDamaged` is told of each entry whose content does not match its CRC-32 (#951): the content is
  * returned as it is, and the caller decides whether to refuse or report it. An entry `skip` answers
  * `true` for (told its declared size) is left out without copying or inflating it, once everything
- * the headers alone can refuse has been checked, as for any other.
+ * the headers alone can refuse has been checked, as for any other. `onUnclearName` is told of each
+ * entry whose name only one of its two headers marks as UTF-8: it is read as the directory says.
  */
 export function readZip(
   d: Uint8Array,
   onDamaged: (name: string) => void = () => {},
   skip: (name: string, size: number) => boolean = () => false,
+  onUnclearName: (name: string) => void = () => {},
 ): Record<string, Uint8Array> {
   const { records, start } = centralDirectory(d);
-  // Where the record after each local header starts: the next local header, or the directory.
-  const offsets = [...records.map((r) => r.local), start].sort((a, b) => a - b);
-  const following = new Map<number, number>();
-  for (let i = 0; i + 1 < offsets.length; i++) if (offsets[i] !== offsets[i + 1]) following.set(offsets[i]!, offsets[i + 1]!);
+  const following = checkRecords(d, records, start);
 
-  const files: Record<string, Uint8Array> = {};
-  for (const { name, flags, method, crc, packed, size, local } of records) {
+  const files = Object.create(null) as Record<string, Uint8Array>;
+  for (const { name, nameBytes, flags, method, crc, packed, size, local } of records) {
     const entry = JSON.stringify(name);
     if (u32(d, local) !== 0x04034b50) damaged(`${entry} has no local header where the directory says`);
-    const from = local + 30 + u16(d, local + 26) + u16(d, local + 28);
+    const from = dataStart(d, local);
     const to = from + packed;
     if (to > start) damaged(`${entry} runs into the central directory`);
+    // The checksum does not cover the name: one that was changed would move or hide the entry.
+    const localName = d.subarray(local + 30, local + 30 + u16(d, local + 26));
+    if (localName.length !== nameBytes.length || localName.some((byte, i) => byte !== nameBytes[i])) {
+      damaged(`${entry} has another name, ${JSON.stringify(strFromU8(localName, !(u16(d, local + 6) & UTF8)))}, in its local header`);
+    }
+    if ((u16(d, local + 6) ^ flags) & UTF8 && nameBytes.some((byte) => byte > 127)) onUnclearName(name);
     if (method === 0) {
       const gap = (following.get(local) ?? to) - to;
       if (packed !== size || (gap !== 0 && !(flags & 8 && descriptor(d, to, gap, packed)))) {

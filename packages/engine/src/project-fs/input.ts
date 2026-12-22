@@ -127,13 +127,17 @@ async function readLila(
   try {
     return { path, document: decodeLila(bytes), snapshot };
   } catch (error) {
-    if (error instanceof ProjectFormatError) {
-      const C = messages(locale).cli;
-      const why = error.damagedEntry === undefined ? error.message : C.lilaChecksum(JSON.stringify(error.damagedEntry));
-      throw new Error(C.lilaUnreadable(path, `${error.code}: ${why}`));
-    }
-    throw error;
+    throw unreadableLila(error, path, locale);
   }
+}
+
+/** A `ProjectFormatError` of the archive at `path` as the CLI and the MCP server say it; anything else as it is. */
+export function unreadableLila(error: unknown, path: string, locale: Locale): unknown {
+  if (!(error instanceof ProjectFormatError)) return error;
+  const C = messages(locale).cli;
+  if (error.reason === 'inflated') return new Error(C.lilaUnreadable(path, `E-LIMITE-ARCHIVO: ${C.lilaInflated()}`));
+  const why = error.damagedEntry === undefined ? error.message : C.lilaChecksum(JSON.stringify(error.damagedEntry));
+  return new Error(C.lilaUnreadable(path, `${error.code}: ${why}`));
 }
 
 function lilaProcessOf(
