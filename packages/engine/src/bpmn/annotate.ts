@@ -14,6 +14,7 @@ import { LILA_MODDLE } from './moddle-extensions.js';
 import type { AttributeDefinition, AttributeValue } from './attributes.js';
 import { agentToolMessages, type Locale } from '../messages/index.js';
 import { prefixesFirst, readLossless, type LosslessBpmn } from './preserve.js';
+import { sanitizeXmlIds } from './ids.js';
 
 /** Una responsabilidad RACI: `lila:responsibility type="R" roleRef="rol-1"`. */
 export interface Responsibility {
@@ -256,6 +257,34 @@ export class PartyRefusedError extends Error {
     this.name = 'PartyRefusedError';
     this.reason = problem.reason;
   }
+}
+
+/** What a reader is told of an element: its name (`''` when it has none), its BPMN `$type` and, for a flow, the ids of its ends. */
+export interface ElementLabel {
+  readonly type: string;
+  readonly name: string;
+  readonly from?: string;
+  readonly to?: string;
+}
+
+/**
+ * Every element of the file, by the id written in it and by the one `parseBpmn` gives it, which
+ * differ where the written one is not an XML name (#985). It reads what `parseBpmn` reads.
+ */
+export async function readElementLabels(xml: string): Promise<ReadonlyMap<string, ElementLabel>> {
+  const { xml: clean, sanitizedToOriginal } = sanitizeXmlIds(xml);
+  const { rootElement: definitions } = await BpmnModdle(LILA_MODDLE).fromXML(clean);
+  const labels = new Map<string, ElementLabel>();
+  for (const el of walk(definitions)) {
+    const flow = el.$type === 'bpmn:SequenceFlow' || el.$type === 'bpmn:MessageFlow';
+    const label: ElementLabel = {
+      type: el.$type,
+      name: typeof el.name === 'string' ? el.name : '',
+      ...(flow ? { from: el.sourceRef?.id ?? '', to: el.targetRef?.id ?? '' } : {}),
+    };
+    for (const id of [el.id, sanitizedToOriginal.get(el.id)]) if (id !== undefined && !labels.has(id)) labels.set(id, label);
+  }
+  return labels;
 }
 
 function readOne(el: ModdleElement): Annotations {

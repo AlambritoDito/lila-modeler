@@ -854,6 +854,9 @@ export interface ParseResult {
   types?: Record<string, string>;
 }
 
+/** The error of a file without any `bpmn:process`, e.g. one that only draws black-box pools. */
+export const NO_PROCESS = 'El archivo no contiene ningún bpmn:process.';
+
 /** `original id -> label` of every lane of `laneSets`, nested ones included. */
 function laneLabels(laneSets: readonly ModdleElement[], original: (id: string) => string, into: Record<string, string> = {}): Record<string, string> {
   for (const laneSet of laneSets) {
@@ -1213,7 +1216,7 @@ export async function parseBpmn(xmlIn: string, options: ParseBpmnOptions = {}): 
     processes.find(isNonEmptyProcess) ??
     processes[0];
   if (main === undefined) {
-    throw new Error('El archivo no contiene ningún bpmn:process.');
+    throw new Error(NO_PROCESS);
   }
   const elsewhere: Record<string, ForeignElement> = {};
   for (const [el, ids] of idsOf) {
