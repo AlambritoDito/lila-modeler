@@ -10,7 +10,7 @@
  * `docs/BIZAGI_PARITY.md`.
  */
 
-import { mkdirSync, readFileSync } from 'node:fs';
+import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
@@ -49,6 +49,7 @@ import { compare, type CompareResult, type CompareScope } from './core/compare.j
 import { compareWorkbook, resourceName, resourceNamesOf, scenarioWorkbook } from './xlsx-report.js';
 import { DIAGRAM_OVERLAYS, exportDiagram, exportDocument, exportResults, writeExportDirectory, writeExportFile, type DiagramOverlay } from './project-fs/exports.js';
 import { saveSimulationRun } from './project-fs/save-run.js';
+import { readFileSync } from './project-fs/read-file.js';
 import { simulate } from './core/run.js';
 import type { EventLogRow, RunResult } from './core/result.js';
 import {

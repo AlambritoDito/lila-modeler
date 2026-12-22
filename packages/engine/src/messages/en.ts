@@ -112,7 +112,7 @@ const EN_USAGE = `Usage: lila validate <file.bpmn|project.lila> [--process slug]
                 [--save]
        lila compare <model.bpmn|project.lila> <a> <b> [...] [--process slug] [--seed n]
                     [--replications n] [--json result.json] [--xlsx book.xlsx] [--all]
-       lila export diagram <model.bpmn|project.lila> [--process slug] [--out file.svg] [--force]
+       lila export diagram <model.bpmn|project.lila|folder> [--process slug] [--out file.svg] [--force]
                            [--overlay bottlenecks|heatmap] [--run id|latest] [--scenario name]
        lila export doc <project.lila|folder> --out file.docx|file.html [--format docx|html]
                        [--process slug] [--run id|latest] [--scenario name] [--force]
@@ -302,7 +302,7 @@ export options:
                     the document only takes a current run and goes without results when there is
                     none.
   --scenario name   With latest, the run of that scenario (needed when several have one).
-  --overlay o       diagram: colours it with a stored run of the .lila, as the app does:
+  --overlay o       diagram: colours it with a stored run of the project, as the app does:
                     bottlenecks (the canvas's bottleneck cut) or heatmap (Results' heat map).
   --force           Replaces existing files; without it nothing existing is overwritten.
   The Word document has no diagram and no charts of the run: the engine has no rasteriser. The
@@ -933,7 +933,7 @@ export const en: Catalog = {
     lilaChangedOnDisk: (file) =>
       `${file} changed on disk while this call was working on it; nothing was written. Try again.`,
 
-    exportNeedsLila: (file) => `${file} is not a .lila project or a project folder (one with lila-project.json): the document and the results are exported from one of them.`,
+    exportNeedsLila: (file) => `${file} is not a .lila project or a project folder (one with lila-project.json): an export is read from one of them.`,
     reportNeedsLila: (file) => `${file} is not a .lila project: the manual and the risk report are exported from one.`,
     exportRunUnknown: (id, slug, file, runs) =>
       `process "${slug}" of ${file} has no run "${id}"; ` + (runs === '' ? 'it has no stored runs.' : `its runs are: ${runs}.`),
@@ -990,8 +990,9 @@ export const en: Catalog = {
     exportFileNeeded: (path) => `"${path}" ends with a slash; name the file to write.`,
     exportRunAndScenario: () =>
       'a run id already says which scenario: pass --run <id> or --scenario (`run` or `scenario` in MCP), not both.',
+    exportProcessNeedsProject: () => 'a process slug only applies to the diagram of a .lila project or a project folder.',
     exportOverlayNeedsLila: (file) =>
-      `${file} is not a .lila project: an overlay colours the diagram with a stored run, and is drawn only from a .lila.`,
+      `${file} is not a .lila project or a project folder: an overlay colours the diagram with a stored run, and is drawn only from one of them.`,
     exportOverlayNoRun: (overlay, detail) => `overlay "${overlay}" needs a stored run: ${detail}`,
     exportRunNeedsOverlay: () =>
       'a run (--run or --scenario, `run` or `scenario` in MCP) only applies to the diagram with an overlay: pass --overlay bottlenecks|heatmap.',

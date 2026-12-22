@@ -104,8 +104,8 @@ LILA-054 sin cambiar su salida: `runCommand`/`compareCommand` y las tools corren
 mismo pipeline (`loadResolvedScenario`, `validateScenario`, `writeJsonAtomic`).
 
 - **`export_diagram({ project | path, process?, overlay?, run?, scenario?, saveTo?, overwrite?, locale? })`** —
-  dibuja el diagrama de un proceso de un `.lila` (`project`) o de un `.bpmn` (`path`) como SVG, con
-  el renderizador propio del motor. Devuelve `{ process, svg }` o, con `saveTo`, `{ process, file }`.
+  dibuja el diagrama de un proceso de un `.lila` o de una carpeta de proyecto (`project`), o de un
+  `.bpmn` (`path`), como SVG, con el renderizador propio del motor. Devuelve `{ process, svg }` o, con `saveTo`, `{ process, file }`.
   Con `overlay` (`"bottlenecks"` | `"heatmap"`, #669) colorea el diagrama con una corrida guardada,
   como `lila export diagram --overlay` (`docs/es/CLI.md`), y la respuesta añade el `run` usado.
 - **`export_document({ project, process?, run?, scenario?, format, saveTo, overwrite?, locale? })`** —
@@ -600,9 +600,9 @@ proceso, estructurados, con `get_process_outline`, `get_raci_matrix` y `find_usa
   corrida. Cuando esa nueva corrida no devuelve exactamente los resultados guardados (otra
   versión del motor, o arm64 frente a x64), quedan fuera y `percentiles` es
   `{ included: false, note }`. Ver `docs/es/RESULTS_FORMAT.md` § 12.
-- **Una carpeta de proyecto** (#745): `project` de `export_document` y `export_results` admite
-  también una carpeta de proyecto o su `lila-project.json`, como `lila export doc|results`
-  (`docs/es/CLI.md`). Ningún archivo de la estructura de proyecto de la carpeta es un destino, con
+- **Una carpeta de proyecto** (#745): `project` de `export_diagram`, `export_document` y
+  `export_results` admite también una carpeta de proyecto o su `lila-project.json`, como
+  `lila export diagram|doc|results` (`docs/es/CLI.md`). Ningún archivo de la estructura de proyecto de la carpeta es un destino, con
   `overwrite` o sin él.
 - **No se sobrescribe nada.** Si ya existe un archivo en `saveTo` (o, en CSV, cualquiera de los
   suyos en el directorio), la tool devuelve `isError` y no escribe nada, salvo con

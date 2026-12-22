@@ -8,7 +8,6 @@
  * Nothing here writes: the file is read once and decoded with the engine's own codec. A run is
  * current or stale by `isCurrentRun`, the rule `export_results` and the app use.
  */
-import { readFileSync } from 'node:fs';
 import { posix } from 'node:path';
 
 import { parseBpmn, type AttributeDefinition } from '../bpmn/index.js';
@@ -20,6 +19,7 @@ import { scrubbedMessages } from '../project/insights-persons.js';
 import { checkScenario, type LilaTarget } from './agent-tools.js';
 import { attributeDefinitionsOf } from './attributes.js';
 import { findLilaScenario, lilaScenarioPath, lilaScenarioReader, openLilaProcess, openLilaProject, type LilaProcess } from './input.js';
+import { readFileSync } from './read-file.js';
 
 export interface LilaScenarioSummary {
   /** The entry name, `as-is.scenario.json`. */
