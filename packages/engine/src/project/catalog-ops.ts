@@ -260,6 +260,7 @@ function applyFields(base: CatalogObject, fields: CatalogFields): CatalogObject 
   const listProblem = listWriteProblem(base, out as CatalogObject);
   if (listProblem !== null) fail(listProblem);
   writePoolLinks(base, out);
+  writeBands(base, out);
   const object = canonicalCatalogObject(out as CatalogObject);
   const problem = catalogObjectProblem(object) ?? catalogFieldProblems(object)[0] ?? null;
   if (problem !== null) fail({ reason: 'invalid', detail: problem });
@@ -284,6 +285,34 @@ function writePoolLinks(base: CatalogObject, out: Record<string, unknown>): void
   }
   const stored = new Map((Array.isArray(base.poolLinks) ? base.poolLinks.filter(isPoolLink) : []).map((l) => [poolLinkKey(l), l]));
   out['poolLinks'] = value.map((link) => stored.get(poolLinkKey(link)) ?? { process: link.process, pool: link.pool });
+}
+
+/**
+ * Keeps, on the bands being written, the members of the stored ones this build does not know
+ * (RM-03 § 2.5). A new band is the stored one with its `name` and `from`, else the stored one with
+ * its `name` when only `from` changed and that name is on one band before and after. A renamed
+ * band is a new one. A value that is not a list of objects is left for the field rules.
+ */
+function writeBands(base: CatalogObject, out: Record<string, unknown>): void {
+  const value = out['bands'];
+  const old = base.bands;
+  if (base.type !== 'risk-scale' || !Array.isArray(value) || !Array.isArray(old)) return;
+  type Band = Record<string, unknown>;
+  const isBand = (band: unknown): band is Band => typeof band === 'object' && band !== null && !Array.isArray(band);
+  const key = (band: Band): string => JSON.stringify([band['name'], band['from']]);
+  const uniqueByName = (bands: readonly unknown[]): Map<unknown, Band | null> => {
+    const names = new Map<unknown, Band | null>();
+    for (const band of bands.filter(isBand)) names.set(band['name'], names.has(band['name']) ? null : band);
+    return names;
+  };
+  const exact = new Map(old.filter(isBand).map((band) => [key(band), band]));
+  const before = uniqueByName(old);
+  const after = uniqueByName(value);
+  out['bands'] = value.map((band: unknown) => {
+    if (!isBand(band)) return band;
+    const stored = exact.get(key(band)) ?? (after.get(band['name']) ? before.get(band['name']) : undefined);
+    return stored ? { ...stored, ...band } : band;
+  });
 }
 
 /**

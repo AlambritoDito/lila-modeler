@@ -265,8 +265,16 @@ export async function assessLilaRisk(
 ): Promise<LilaCatalogWrite> {
   const { file: _file, locale, dryRun: _dryRun, type, ...assessment } = request;
   return writeOperation(request, async (document) => {
-    if (type !== undefined && type !== 'risk') throw new CatalogError({ reason: 'unknown-type', type });
-    return assessRisk(document, { ...assessment, defaultScaleLabels: DEFAULT_SCALE_LABELS[locale ?? 'en'] });
+    const T = agentToolMessages(locale ?? 'en');
+    if (type !== undefined && type !== 'risk') throw new Error(T.catalogAssessOnlyRisk(type));
+    try {
+      return assessRisk(document, { ...assessment, defaultScaleLabels: DEFAULT_SCALE_LABELS[locale ?? 'en'] });
+    } catch (error) {
+      // A scale that is in no file is the default one of this very write: its id names nothing.
+      const p = error instanceof CatalogError ? error.problem : undefined;
+      if (p?.reason !== 'scale-range' || document.catalog?.some((o) => o.id === p.id)) throw error;
+      throw new Error(T.catalogDefaultScaleRange(p.field, p.level, p.levels));
+    }
   });
 }
 

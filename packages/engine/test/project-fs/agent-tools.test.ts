@@ -1227,6 +1227,19 @@ describe('lila catalog: risks, controls, risk scales and assess (#772)', () => {
     expect(created.object.bands).toEqual([{ from: 1, name: 'Lo' }, { from: 3, name: 'Hi=x' }]);
   });
 
+  test('writing bands keeps the members this build does not know', async () => {
+    const coloured = [{ name: 'Low', from: 1, color: 'green' }, { name: 'High', from: 12, color: 'red' }];
+    const file = await risks(RISK_CATALOG.map((o) => (o.id === SCALE_5X5 ? { ...o, bands: coloured } : o)));
+    const before = sha(file);
+    const update = (...bands: string[]) => json('update', file, SCALE_5X5, '--base-revision', '1', ...bands.flatMap((b) => ['--band', b]));
+    expect(await update('1=Low', '12=High')).toMatchObject({ changed: false });
+    expect(sha(file)).toBe(before);
+    // `from` changes: kept by name. A rename is a new band.
+    expect((await update('1=Low', '15=High')).object.bands).toEqual([coloured[0], { name: 'High', from: 15, color: 'red' }]);
+    const renamed = await json('update', file, SCALE_5X5, '--base-revision', '2', '--band', '1=Calm', '--band', '15=High');
+    expect(renamed.object.bands).toEqual([{ name: 'Calm', from: 1 }, { name: 'High', from: 15, color: 'red' }]);
+  });
+
   test('assess sets the pairs through assessRisk and refuses what it cannot place', async () => {
     const file = await risks();
     const assess = ['assess', file, NO_SHOW_RISK, '--base-revision'];
@@ -1235,7 +1248,8 @@ describe('lila catalog: risks, controls, risk scales and assess (#772)', () => {
     await refused(file, [...assess, '2', '--inherent', '6,1'], 'above the 5 levels');
     await refused(file, [...assess, '2', '--inherent', '1.5,1'], '--inherent "1.5,1" must be likelihood,impact');
     await refused(file, [...assess, '2', '--inherent', '1,1', '--clear-inherent'], 'give --inherent or --clear-inherent, not both.');
-    await refused(file, [...assess, '2', '--type', 'control'], 'is not a catalog type');
+    await refused(file, [...assess, '2', '--type', 'control'], 'only risks are assessed, not "control".');
+    await refused(file, [...assess, '2', '--type', 'control', '--locale', 'es'], 'solo se evalúan riesgos, no "control".');
     const cleared = await json(...assess, '2', '--clear-inherent', '--clear-assessed-on');
     expect(cleared.object).not.toHaveProperty('inherentLikelihood');
     expect(cleared.object).not.toHaveProperty('assessedOn');
@@ -1252,6 +1266,8 @@ describe('lila catalog: risks, controls, risk scales and assess (#772)', () => {
     const file = await risks(bare);
     const before = sha(file);
     const argv = ['assess', file, NO_SHOW_RISK, '--base-revision', '1', '--inherent', '3,4', '--locale', 'es'];
+    const above = await run('assess', file, NO_SHOW_RISK, '--base-revision', '1', '--inherent', '6,1');
+    expect(above).toEqual({ code: 1, text: 'lila catalog: "inherentLikelihood" is 6, above the 5 levels of the default scale.' });
     const dry = await json(...argv, '--dry-run');
     expect(dry.created).toEqual([expect.stringMatching(/^risk-scale\/risk-scale-[0-9a-z]{12}$/)]);
     expect(dry.updated).toEqual([`risk/${NO_SHOW_RISK}`]);
