@@ -196,6 +196,9 @@ The descriptor is `packages/engine/src/bpmn/sipoc.moddle.json`, exported as
 `@lila-modeler/engine/bpmn/sipoc.moddle.json`. `LILA_MODDLE` (`@lila-modeler/engine/bpmn`) holds it
 together with `lila.moddle.json`, and is what every registration in the engine and the app takes.
 
+- They are catalog references (#1004): "where used", the unresolved-reference warning and safe delete
+  see them ([RM-06](SIPOC_AND_IMPACT.md) § 5). The process document and the repository manual do not
+  list them.
 - They go on a `bpmn:process`. A write to a pool goes to its process. Entries that another tool left
   on a pool are read as its process's, after the process's own, and move to the process with the
   next write of that list. Any other element is refused.

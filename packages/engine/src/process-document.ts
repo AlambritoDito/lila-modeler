@@ -243,7 +243,7 @@ export function catalogName(
   explicit = false,
 ): string {
   // `expectedTypeOf` has nothing for a type name, which is then the type.
-  const type = expectedTypeOf(kind as CatalogReference['kind']) ?? kind;
+  const type = expectedTypeOf({ kind: kind as CatalogReference['kind'] }) ?? kind;
   const ofType = catalog.get(type);
   const found = ofType?.objects.get(id);
   if (found === undefined && withoutPersons && (id.startsWith('person-') || catalog.get('person')?.objects.has(id) === true)) {

@@ -294,8 +294,9 @@ function catalogParts(
   const types = indexCatalog(catalog);
   const of = (type: AnnexType): CatalogObject[] => [...(types.get(type)?.objects.values() ?? [])];
   const shown = persons === true ? ANNEXES : ANNEXES.filter((type) => type !== 'person');
+  // Suppliers and customers are not in the process document, so they reach no annex (RM-06 § 11).
   const slugsOf = (object: CatalogObject): string[] =>
-    [...new Set((index.uses[catalogKey(object)] ?? []).flatMap((use) => ('slug' in use ? [use.slug] : [])))];
+    [...new Set((index.uses[catalogKey(object)] ?? []).flatMap((use) => ('slug' in use && !/^(supplier|customer):/.test(use.relation) ? [use.slug] : [])))];
 
   const reached = new Set<CatalogObject>();
   const queue: CatalogObject[] = [];

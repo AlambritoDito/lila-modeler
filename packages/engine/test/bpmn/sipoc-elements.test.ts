@@ -44,6 +44,7 @@ import {
   withProcesses,
   type ProjectDocument,
 } from '../../src/project/index.js';
+import { buildRepositoryManual } from '../../src/repository-manual.js';
 import { RECEPTIONIST, SHIFT_SUPERVISOR } from '../project/fixtures/hotel.js';
 import { BOOKING_DESK, SIPOC_PARTIES, sipocHotelRepository } from '../project/fixtures/sipoc-hotel.js';
 
@@ -111,7 +112,9 @@ describe('reading', () => {
 
   it('gives the same internal model and the same usage index with and without the elements', async () => {
     for (const slug of ['check-in', 'billing']) expect(await parseBpmn(modelOf(slug))).toEqual(await parseBpmn(modelOf(slug, plain)));
-    expect(await readCatalogReferences(CHECK_IN)).toEqual(await readCatalogReferences(modelOf('check-in', plain)));
+    // #1004: they are catalog references, and the only ones the elements add.
+    const others = (await readCatalogReferences(CHECK_IN)).filter((r) => r.kind !== 'supplier' && r.kind !== 'customer');
+    expect(others).toEqual(await readCatalogReferences(modelOf('check-in', plain)));
   });
 });
 
@@ -501,14 +504,19 @@ describe('what the elements must not change (§ 11)', () => {
       unit: catalogCsv(document, 'unit'),
       object: await objectCard(document, 'role', RECEPTIONIST),
       lint: await lintCatalog(document),
+      manual: (await buildRepositoryManual(document, { date: '2026-12-22', locale: 'en', format: 'html' })).doc,
       document: toHtml(buildProcessDocument({ ...parsed, annotations: await readAnnotations(modelOf('check-in', document)), title: 'Check-in', date: '2026-12-22' })),
     };
   };
 
   test('the reports, the cards and the sheets of the fixture', async () => {
     const [with_, without] = [await outputs(hotel), await outputs(plain)];
-    // The summary names the unused objects: #1004 makes these elements uses, and changes both.
-    expect(with_).toEqual(without);
+    // The summary and the lint see the elements as references (#1004); nothing else changes.
+    const { summary, lint, ...rest } = with_;
+    const { summary: before, lint: warnings, ...others } = without;
+    expect(rest).toEqual(others);
+    expect(summary).not.toEqual(before);
+    expect((lint as unknown[]).length).toBe((warnings as unknown[]).length + 2);
   });
 
   test('a file without the elements: no declaration of the namespace after any write', async () => {

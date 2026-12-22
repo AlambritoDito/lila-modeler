@@ -8,7 +8,7 @@ import type { CardEntry, CardReference, ObjectCard, ProcessCard } from './insigh
 import type { RepositorySummary, SummaryReference, SummarySection } from './insights-summary.js';
 import { processesOf } from './repository.js';
 import type { ProjectDocument } from './types.js';
-import { catalogKey, REFERENCE_FIELDS } from './usage.js';
+import { catalogKey, isUnknownParty, REFERENCE_FIELDS } from './usage.js';
 
 /**
  * Whether `id`, written where a `type` is expected, must not be printed. Without a `type` (a value
@@ -129,7 +129,9 @@ export function summaryWithoutPersons(summary: RepositorySummary, locale: Locale
     unresolvedReferences: rows(summary.unresolvedReferences, (row: SummaryReference): SummaryReference => {
       // A flagged row of an element is about a person target; of an object, when `found` says so.
       const person = row.person === true && ('element' in row || row.found === 'person');
-      const hide = row.id !== undefined && (person || hidden(row.type, row.id));
+      // A supplier or customer of an unknown type never resolves (RM-06 § 8): no object has the type ''.
+      const type = 'element' in row && isUnknownParty(row.relation) ? '' : row.type;
+      const hide = row.id !== undefined && (person || hidden(type, row.id));
       if (!('source' in row) || row.source.type !== 'person') return hide ? { ...row, id: label } : row;
       // `id` goes after `source`, where `--json` has always had it for these rows.
       const { id, ...rest } = row;

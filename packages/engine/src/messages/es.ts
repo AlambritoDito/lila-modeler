@@ -446,6 +446,8 @@ export const es: Catalog = {
 
     'W-REF-SIN-CATALOGO': (process, element, relation, ref, type) =>
       `${element} (proceso ${process}): la referencia ${relation} "${ref}" no coincide con ningún objeto ${type} del catálogo; se conserva tal cual.`,
+    'W-REF-SIN-CATALOGO/tipo': (process, element, relation, ref) =>
+      `${element} (proceso ${process}): el tipo de la referencia ${relation} "${ref}" no es ni role ni unit, así que no apunta a ningún objeto; se conserva tal cual.`,
     'W-ACTIVIDAD-SIN-RESPONSABLE': (process, element) =>
       `${element} (proceso ${process}): la actividad no tiene ningún rol Responsable (lila:responsibility type="R").`,
     'W-REF-SIN-CATALOGO/objeto': (object, field, ref, expected, found) =>

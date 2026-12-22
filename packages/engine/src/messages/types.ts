@@ -97,6 +97,8 @@ export interface OuterCodeMessages {
   /* --- project/catalog-lint.ts (#95) --------------------------------- */
   /** `process` is the process id (its slug when it has none); `relation` as in the usage index. */
   'W-REF-SIN-CATALOGO': (process: string, element: string, relation: string, ref: string, type: string) => string;
+  /** A supplier or customer whose type is neither role nor unit (RM-06 § 7). */
+  'W-REF-SIN-CATALOGO/tipo': (process: string, element: string, relation: string, ref: string) => string;
   'W-ACTIVIDAD-SIN-RESPONSABLE': (process: string, element: string) => string;
   /** A reference field of a catalog object; `object` is `<type>/<id>`, `found` another type that has the id (RM-03 § 8.2). */
   'W-REF-SIN-CATALOGO/objeto': (object: string, field: string, ref: string, expected: string, found: string | undefined) => string;

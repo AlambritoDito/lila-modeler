@@ -14,6 +14,7 @@ import {
   CatalogError,
   isAdoptableId,
   processesOf,
+  isUnknownParty,
   usageIndex,
   type CatalogObject,
   type CatalogOperationResult,
@@ -65,7 +66,8 @@ export function adoptionRewrites(catalog: readonly CatalogObject[], id: string):
 /** The unresolved references adopting `id` as a `type` resolves, or why they are not known yet. */
 export function adoptionPlaces(index: CatalogIndexState, type: string, id: string): readonly UnresolvedReference[] | 'pending' | 'unavailable' {
   if (typeof index === 'string') return index;
-  return index.unresolved.filter((r) => r.type === type && r.id === id);
+  // A supplier or customer of an unknown type is not adopted: it points at no object (RM-06 § 5.4).
+  return index.unresolved.filter((r) => r.type === type && r.id === id && !('element' in r && isUnknownParty(r.relation)));
 }
 
 /** One catalog reference of an element: its relation (`responsibility:R`, `systemRef`…) and the id it holds. */

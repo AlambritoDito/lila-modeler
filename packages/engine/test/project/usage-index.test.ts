@@ -13,6 +13,8 @@ import {
   ARCHIVE_LOST, CARD_FRAUD, CONTROL_MISSING, DATA_LEAK, DOCUMENT_MISSING, KEY_CARD_AUDIT, LEGACY_RISK, LOST_KEYS, NIGHT_AUDIT,
   NO_SHOW as NO_SHOW_RISK, OVERBOOKING, RECONCILIATION, SCALE_5X5, SCALE_MISSING, TOKENISATION, riskHotelLila,
 } from './fixtures/risk-hotel.js';
+import { BEN_CARTER } from './fixtures/insights-hotel.js';
+import { BOOKING_DESK, GUEST, PERSON_SUPPLIER, SIPOC_CATALOG, sipocHotelRepository, UNIT_MISSING } from './fixtures/sipoc-hotel.js';
 
 const RECEPTIONIST: CatalogObject = { type: 'role', id: 'role-7k2m9q4x1pzd', name: 'Receptionist', revision: 1, unitRef: 'unit-b3r8w1c6k0qe' };
 const FRONT_OFFICE: CatalogObject = { type: 'unit', id: 'unit-b3r8w1c6k0qe', name: 'Front office', revision: 1 };
@@ -146,5 +148,31 @@ describe('usageIndex: risks and controls (#770)', () => {
       { object: `risk/${DATA_LEAK}`, field: 'controlRefs', type: 'control', id: CONTROL_MISSING },
       { object: `risk/${DATA_LEAK}`, field: 'scaleRef', type: 'risk-scale', id: SCALE_MISSING },
     ]);
+  });
+});
+
+describe('suppliers and customers (#1004, RM-06 § 5.1)', () => {
+  test('are uses, with their type in the relation', async () => {
+    const index = await usageIndex(await sipocHotelRepository());
+    const of = (key: string): string[] => index.uses[key]!.flatMap((use) => ('element' in use ? [`${use.element} ${use.relation}`] : []));
+    expect(of(`unit/${BOOKING_DESK}`)).toEqual(['Process_CheckIn supplier:unit']);
+    expect(of(`role/${GUEST}`)).toEqual([
+      'Process_CheckIn supplier:role', 'Process_CheckIn customer:role', 'Process_Billing customer:role', 'Process_Billing customer:role',
+    ]);
+    expect(index.unresolved).toContainEqual(expect.objectContaining({ type: 'unit', id: UNIT_MISSING, relation: 'supplier:unit' }));
+    expect(index.unresolved).toContainEqual(expect.objectContaining({ type: 'person', id: PERSON_SUPPLIER, relation: 'supplier:person' }));
+  });
+
+  test('one of an unknown type is no object\'s use, whatever has that type and id', async () => {
+    const base = await sipocHotelRepository({ catalog: SIPOC_CATALOG });
+    const document = withProcesses(base, processesOf(base).map((p) => (p.slug !== 'check-in' ? p : { ...p, model: {
+      ...p.model,
+      xml: p.model.xml.replace(`type="person" ref="${PERSON_SUPPLIER}"`, `type="person" ref="${BEN_CARTER}"`)
+        .replace(`type="unit" ref="${BOOKING_DESK}"`, `type=" unit" ref="${BOOKING_DESK}"`),
+    } })), { repository: true });
+    const index = await usageIndex(document);
+    expect(index.uses[`person/${BEN_CARTER}`]!.filter((use) => 'element' in use)).toEqual([]);
+    expect(index.uses[`unit/${BOOKING_DESK}`]).toEqual([]);
+    expect(index.unresolved).toContainEqual(expect.objectContaining({ type: ' unit', id: BOOKING_DESK, relation: 'supplier: unit' }));
   });
 });
