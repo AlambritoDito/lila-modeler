@@ -10,6 +10,7 @@
  * cadena de herencia es la misma función que usa `lila compare` en la CLI, solo cambia de dónde
  * lee cada archivo.
  */
+import { resourceNamesOf } from '@lila-modeler/engine/xlsx-report';
 import { StrictMode, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { parseBpmn } from '@lila-modeler/engine/bpmn';
@@ -47,18 +48,6 @@ function loadResolvedScenario(file: string): ResolvedScenario {
     throw new Error(`${file} no es un escenario resuelto.`);
   }
   return parsed as ResolvedScenario;
-}
-
-/** Igual que `resourceNames` de ResultsView.tsx, pero fusionando varios escenarios (cli.ts lo
- * hace igual en `printCompareResult`): un pool puede nacer en el TO-BE y no existir en el base. */
-function mergedResourceNames(scenarios: readonly ResolvedScenario[]): Record<string, string> {
-  const names: Record<string, string> = {};
-  for (const scenario of scenarios) {
-    for (const [id, resource] of Object.entries(scenario.resources ?? {})) {
-      names[id] ??= resource.name ?? id;
-    }
-  }
-  return names;
 }
 
 type Status =
@@ -115,7 +104,7 @@ function CompareDemo() {
           comparison: compare(done.results),
           ir: done.ir,
           kind: 'done',
-          resourceNames: mergedResourceNames([asIs, toBe]),
+          resourceNames: resourceNamesOf(asIs, toBe),
         });
       })
       .catch((error: unknown) => {

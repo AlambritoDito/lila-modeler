@@ -1256,6 +1256,7 @@ export const es: Strings = {
     claveMotivo: {
       vacia: 'El id no puede quedar vacío.',
       repetida: 'Otro recurso ya tiene este id.',
+      reservada: '«__proto__» es un nombre reservado. Usa otro.',
       heredada: 'Este recurso viene del escenario padre: su id se cambia allí.',
       enDerivado: 'Un escenario derivado de este ya tiene un recurso con este id.',
     } as Record<string, string>,

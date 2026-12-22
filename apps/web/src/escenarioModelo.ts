@@ -202,7 +202,8 @@ export function rutaTexto(ruta: Ruta): string {
 export function leer(raiz: unknown, ruta: Ruta): unknown {
   let actual: unknown = raiz;
   for (const seg of ruta) {
-    if (actual === null || typeof actual !== 'object') return undefined;
+    // Own keys only: an absent `toString` or `constructor` is absent, not the inherited member (#802).
+    if (actual === null || typeof actual !== 'object' || !Object.hasOwn(actual, seg)) return undefined;
     actual = (actual as Record<string | number, unknown>)[seg];
   }
   return actual;
@@ -218,7 +219,7 @@ export function escribir<T>(raiz: T, ruta: Ruta, valor: unknown): T {
     return copia as T;
   }
   const copia: Record<string, unknown> = esObjeto(raiz) ? { ...raiz } : {};
-  copia[seg!] = escribir(copia[seg!], resto, valor);
+  copia[seg!] = escribir(Object.hasOwn(copia, seg!) ? copia[seg!] : undefined, resto, valor);
   return copia as T;
 }
 
@@ -238,7 +239,7 @@ export function conBorrados(valor: unknown, heredado: unknown): unknown {
   if (!esObjeto(valor) || !esObjeto(heredado)) return valor;
   const borrados: Record<string, unknown> = {};
   for (const clave of Object.keys(heredado)) {
-    if (!(clave in valor)) borrados[clave] = null;
+    if (!Object.hasOwn(valor, clave)) borrados[clave] = null;
   }
   return { ...borrados, ...valor };
 }
@@ -257,7 +258,7 @@ export function borrar<T>(raiz: T, ruta: Ruta): T {
   if (!esObjeto(raiz)) return raiz;
   const copia: Record<string, unknown> = { ...raiz };
   if (resto.length === 0) delete copia[seg!];
-  else copia[seg!] = borrar(copia[seg!], resto);
+  else if (Object.hasOwn(copia, seg!)) copia[seg!] = borrar(copia[seg!], resto);
   return copia as T;
 }
 
@@ -328,6 +329,14 @@ export function porRuta(problemas: readonly Problema[]): Map<string, Problema[]>
   return mapa;
 }
 
+/**
+ * The one name a calendar or a pool cannot have: assigning `__proto__` on an object changes its
+ * prototype instead of adding the key, and the engine refuses it in a file (#802).
+ */
+export function nombreReservado(clave: string): boolean {
+  return clave === '__proto__';
+}
+
 /* ------------------------------------------------------------------ *
  * Renombrar un calendario (Lote M, C3)
  * ------------------------------------------------------------------ */
@@ -354,7 +363,7 @@ export function renombrarCalendario(
   nuevo: string,
 ): Record<string, unknown> {
   const calendarios = esObjeto(resuelto['calendars']) ? resuelto['calendars'] : {};
-  if (nuevo === '' || nuevo === viejo || nuevo in calendarios || !(viejo in calendarios)) return delta;
+  if (nuevo === '' || nuevo === viejo || nombreReservado(nuevo) || Object.hasOwn(calendarios, nuevo) || !Object.hasOwn(calendarios, viejo)) return delta;
   const valor = calendarios[viejo];
   const propios = esObjeto(delta['calendars']) ? delta['calendars'] : {};
   const movidos: Record<string, unknown> = {};
@@ -362,7 +371,7 @@ export function renombrarCalendario(
     if (clave === viejo) movidos[nuevo] = valor;
     else movidos[clave] = entrada;
   }
-  if (!(viejo in propios)) movidos[nuevo] = valor;
+  if (!Object.hasOwn(propios, viejo)) movidos[nuevo] = valor;
   if (padre !== null && leer(padre, ['calendars', viejo]) !== undefined) movidos[viejo] = null;
   let salida: Record<string, unknown> = { ...delta, calendars: movidos };
 
@@ -423,7 +432,7 @@ export function renombrarEnDescendiente(
 ): Record<string, unknown> {
   let salida = delta;
   const propios = delta['calendars'];
-  if (esObjeto(propios) && viejo in propios) {
+  if (esObjeto(propios) && Object.hasOwn(propios, viejo)) {
     const movidos: Record<string, unknown> = {};
     for (const [clave, entrada] of Object.entries(propios)) movidos[clave === viejo ? nuevo : clave] = entrada;
     salida = { ...salida, calendars: movidos };
@@ -453,7 +462,7 @@ export function nombraCalendario(delta: Record<string, unknown>, clave: string):
 /** `true` if a delta declares a calendar `clave` of its own (not deleted with `null`). */
 export function declaraCalendario(delta: Record<string, unknown>, clave: string): boolean {
   const propios = delta['calendars'];
-  return esObjeto(propios) && propios[clave] !== undefined && propios[clave] !== null;
+  return esObjeto(propios) && Object.hasOwn(propios, clave) && propios[clave] !== undefined && propios[clave] !== null;
 }
 
 /**

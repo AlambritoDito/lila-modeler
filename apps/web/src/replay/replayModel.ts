@@ -169,7 +169,8 @@ export function buildReplay(
         quantity: row.resourceQuantity,
         resourceId: row.resourceId,
       });
-      pools[row.resourceId] ??= capacityOf(scenario, row.resourceId);
+      // Not `??=`: a pool called `constructor` or `toString` would keep the inherited member (#802).
+      if (!Object.hasOwn(pools, row.resourceId)) pools[row.resourceId] = capacityOf(scenario, row.resourceId);
     }
   }
 

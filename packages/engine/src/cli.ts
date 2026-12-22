@@ -46,7 +46,7 @@ import {
   runStartMs,
 } from './csv.js';
 import { compare, type CompareResult, type CompareScope } from './core/compare.js';
-import { compareWorkbook, resourceNamesOf, scenarioWorkbook } from './xlsx-report.js';
+import { compareWorkbook, resourceName, resourceNamesOf, scenarioWorkbook } from './xlsx-report.js';
 import { DIAGRAM_OVERLAYS, exportDiagram, exportDocument, exportResults, writeExportDirectory, writeExportFile, type DiagramOverlay } from './project-fs/exports.js';
 import { saveSimulationRun } from './project-fs/save-run.js';
 import { simulate } from './core/run.js';
@@ -339,8 +339,7 @@ function printRunResult(
   );
 
   if (Object.keys(result.resources).length > 0) {
-    const resourceNames: Record<string, string> = {};
-    for (const [id, resource] of Object.entries(scenario.resources ?? {})) resourceNames[id] = resource.name ?? id;
+    const resourceNames = resourceNamesOf(scenario);
     console.log('');
     console.log('Resources');
     console.log(
@@ -348,7 +347,7 @@ function printRunResult(
         ['Id', 'Name', ...RESOURCE_COLUMNS.map((metric) => columnHeader('resources', metric, unit))],
         Object.entries(result.resources).map(([id, metrics]) => [
           id,
-          resourceNames[id] ?? '',
+          resourceName(resourceNames, id) ?? '',
           formatNumber(metrics.utilization * 100),
           formatDuration(metrics.busyTime, unit),
           formatNumber(metrics.fixedCost),
@@ -662,7 +661,7 @@ function rowLabel(ir: ParsedIr, resourceNames: Readonly<Record<string, string>>,
   if (id === null) return '';
   if (scope === 'elements') return ir.nodes[id]?.name ?? '';
   if (scope === 'flows') return ir.flows[id]?.name ?? '';
-  if (scope === 'resources') return resourceNames[id] ?? '';
+  if (scope === 'resources') return resourceName(resourceNames, id) ?? '';
   return '';
 }
 
@@ -678,12 +677,7 @@ function printCompareResult(
   const unit = base.scenario.run.baseTimeUnit as BaseTimeUnit;
   // El nombre de un pool puede venir de cualquier escenario: el TO-BE puede estrenar un pool que
   // el base no declara, y esa fila existe igual en la tabla (`compare()` la da con base `null`).
-  const resourceNames: Record<string, string> = {};
-  for (const entry of loaded) {
-    for (const [id, resource] of Object.entries(entry.scenario.resources ?? {})) {
-      resourceNames[id] ??= resource.name ?? id;
-    }
-  }
+  const resourceNames = resourceNamesOf(...loaded.map((entry) => entry.scenario));
 
   console.log(C.process(`${ir.id}${ir.name === '' ? '' : ` (${ir.name})`}`));
   console.log(C.timeUnitHeader(unit));
