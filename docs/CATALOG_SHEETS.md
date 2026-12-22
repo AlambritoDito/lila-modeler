@@ -115,11 +115,14 @@ its JSON is left out without notice. A stored one keeps its members.
 ## Editing in the table
 
 The catalog table uses the same cell rules: cells are matched by `id`, an unchanged cell writes
-nothing, an empty cell removes the field, and added references are checked at the end. `id`,
-`revision`, the companion and attachment columns and `attributes` are not typed into
-(lists of ids, booleans, levels, dates, tokens and the other JSON lists are, as in a sheet). Unlike an
-import, an edit in the table is all or nothing: if any cell is refused, nothing is applied and
-every refused cell is named.
+nothing, an empty cell removes the field, and added references are checked at the end. A reference is
+picked by name, a list of ids from a list of names, a `kind`, `method` or `frequency` from its
+translated labels, and `head` or `key` with a checkbox. `id`, `revision`, the companion columns of
+an export, the attachment columns and `attributes` are not typed into. Two groups a sheet does take
+are read-only in the table and set in the catalog panel: the assessment of a risk (`scaleRef`, the
+four levels and `assessedOn`: one typed cell cannot be a complete assessment) and the JSON lists
+(`poolLinks`, `likelihoodLevels`, `impactLevels`, `bands`). Unlike an import, an edit in the table is
+all or nothing: if any cell is refused, nothing is applied and every refused cell is named.
 
 ## CSV and the leading `'`
 

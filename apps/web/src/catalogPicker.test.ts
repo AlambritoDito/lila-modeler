@@ -3,7 +3,7 @@
  * value a reference holds. The component is `PropertiesPanel.catalogo.test.tsx`.
  */
 import type { CatalogObject } from '@lila-modeler/engine/project';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createName, pickerKindOf, pickerOptions, resolveReference } from './catalogPicker';
 
 const objeto = (type: string, id: string, name: string): CatalogObject => ({ type, id, name, revision: 1 });
@@ -89,3 +89,23 @@ describe('resolveReference', () => {
     expect(resolveReference([], 'role', 'cajero')).toEqual({ state: 'unresolved', id: 'cajero', adoptable: true });
   });
 });
+
+describe('the options of a catalog are built once per kind (#798)', () => {
+  it('any number of rows and renders over one catalog array filter it once; a new array is read again', () => {
+    const catalog: CatalogObject[] = [
+      { type: 'risk', id: 'risk-b', name: 'Beta', revision: 1 },
+      { type: 'risk', id: 'risk-a', name: 'Alpha', revision: 1 },
+      { type: 'control', id: 'control-a', name: 'Gate', revision: 1 },
+    ];
+    const reads = vi.spyOn(catalog, 'filter');
+    for (let i = 0; i < 10; i += 1) {
+      expect(resolveReference(catalog, 'risk', 'risk-a')).toMatchObject({ state: 'object', label: 'Alpha' });
+      expect(pickerOptions(catalog, 'risk').map((o) => o.label)).toEqual(['Alpha', 'Beta']);
+    }
+    expect(reads).toHaveBeenCalledTimes(1);
+    expect(pickerOptions(catalog, 'control').map((o) => o.label)).toEqual(['Gate']);
+    expect(reads).toHaveBeenCalledTimes(2);
+    expect(pickerOptions([...catalog, { type: 'risk', id: 'risk-c', name: 'Gamma', revision: 1 }], 'risk')).toHaveLength(3);
+  });
+});
+

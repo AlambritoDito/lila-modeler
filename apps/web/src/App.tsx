@@ -24,6 +24,7 @@ import { editedSince, nextCatalogUndo, undoCatalogChange, type CatalogUndoEntry 
 import { attemptDelete, rewrittenProcesses, type DeleteChoice, type ReferenceChanges } from './catalogDelete';
 import type { CatalogoPanel } from './SelectorCatalogo';
 import { CatalogPanel } from './CatalogPanel';
+import { evaluarRiesgo } from './EvaluacionRiesgo';
 import { RaciView } from './RaciView';
 import { RiskRegister } from './RiskRegister';
 import { TablesView } from './TablesView';
@@ -3842,6 +3843,8 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
           if (riesgos !== undefined && enUso !== undefined) { setErrorCatalogo(null); enUso(riesgos); }
           return escrito;
         }}
+        // #813: the scale a first assessment creates has its labels in the UI language of that moment.
+        evaluar={(riesgo, peticion) => cambiarCatalogo((doc) => evaluarRiesgo(doc, riesgo, peticion, S, locale), true)}
         puedeDeshacer={deshacerCatalogo !== null}
         onDeshacer={() => void deshacerCambioCatalogo()}
         onIr={(uso, proceso) => void irAUso(uso, proceso)}
@@ -3875,7 +3878,8 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
         onLeerComoTexto={abrirTexto}
         // #825: planned against what the view read; refused when the catalog changed since.
         onImportar={async (planeado, filas) => (catalogToken(planeado) !== catalogToken(extrasDelRepositorio.current) ? 'cambiado'
-          : cambiarCatalogo((doc) => applyCatalogBatch(doc, filas)))}
+          // #881: a role's new pool link is checked against the processes, which the catalog document leaves out (as #792's panel).
+          : cambiarCatalogo((doc) => applyCatalogBatch(documentoDePools === undefined ? doc : { ...documentoDePools, ...extrasDe(doc) }, filas)))}
         catalogo={extras.catalog}
         onEditarCatalogo={editarCeldaCatalogo}
         puedeDeshacerCatalogo={deshacerCatalogo !== null}

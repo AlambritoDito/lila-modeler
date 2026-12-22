@@ -2295,6 +2295,31 @@ export const es: Strings = {
       },
       /** #774: under the controls of a risk (RM-03 § 6.4). */
       controlesNota: 'Los controles son vínculos; no cambian la evaluación.',
+      /** #813: the assessment of a risk (RM-03 § 6). */
+      evaluacion: {
+        pares: { inherent: 'Inherente', residual: 'Residual' },
+        ejes: { inherentLikelihood: 'Probabilidad inherente', inherentImpact: 'Impacto inherente', residualLikelihood: 'Probabilidad residual', residualImpact: 'Impacto residual' },
+        parSinEvaluar: { inherent: 'Inherente sin evaluar', residual: 'Residual sin evaluar' },
+        sinEvaluar: 'Sin evaluar',
+        elegirEscala: 'Elige una escala',
+        seCrea: '5 × 5 (se crea al evaluar)',
+        fuera: 'fuera de la escala',
+        incompleta: 'incompleta',
+        sinElegir: 'Sin escala elegida: estos valores no se ubican.',
+        sinUbicar: 'Sin ubicar: su escala no está en el catálogo.',
+        sinRejilla: 'Los niveles de esta escala no se pueden leer.',
+        pendiente: 'Aún sin guardar: elige un nivel de la escala para probabilidad e impacto, o «Sin evaluar».',
+        /** Keyed by the other pair, the one that has to be completed. */
+        juntos: { inherent: 'Aún sin guardar: se guarda con la evaluación inherente; complétala.', residual: 'Aún sin guardar: se guarda con la evaluación residual; complétala.' },
+        fecha: 'Evaluado el',
+        sinFecha: 'Sin fecha',
+        rechazo: {
+          revision: (nombre: string): string => `${nombre} cambió mientras tanto: elige de nuevo.`,
+          noExiste: 'Este riesgo ya no está en el catálogo.',
+          fecha: 'No se guardó la fecha: escribe un año de cuatro cifras.',
+          reparar: 'No se guardó la fecha: corrige primero la evaluación (elige una escala si se pide y completa cada par o ponlo en «Sin evaluar»).',
+        },
+      },
       si: 'Sí',
       no: 'No',
       escala: {
@@ -2522,6 +2547,10 @@ export const es: Strings = {
     nadaQueDeshacer: 'No hay ningún cambio del catálogo que deshacer.',
     sinRehacer: 'Los cambios del catálogo no se pueden rehacer.',
     enPropiedades: 'Se elige en Propiedades',
+    evaluacionEnFormulario: 'Se evalúa en el formulario del riesgo, en el panel del catálogo',
+    escalaEnFormulario: 'Se edita en el formulario de la escala de riesgo, en el panel del catálogo',
+    poolsEnFormulario: 'Se edita en el formulario del rol, en el panel del catálogo',
+    banda: (nombre: string, desde: number): string => `${nombre} desde ${desde}`,
     enColumnasAtributo: 'Se edita en las columnas de atributos',
     idsSinCatalogo: 'Sin catálogo: escribe los ids en la columna de id',
     noAplicaA: (categoria: string): string => `No aplica a ${categoria}`,
@@ -2535,7 +2564,7 @@ export const es: Strings = {
     rehechoLienzo: 'Cambio del diagrama rehecho.',
     nadaQueDeshacerLienzo: 'No hay nada que deshacer en el diagrama.',
     nadaQueRehacerLienzo: 'No hay nada que rehacer en el diagrama.',
-    tipos: { role: 'rol', unit: 'unidad', system: 'sistema', document: 'documento' } as Record<string, string>,
+    tipos: { role: 'rol', unit: 'unidad', system: 'sistema', document: 'documento', position: 'puesto', person: 'persona', 'risk-scale': 'escala de riesgo', risk: 'riesgo', control: 'control' } as Record<string, string>,
     motivo: {
       revision: (nombre: string, esperada: number, actual: number): string =>
         `${nombre} cambió desde que empezaste a editar (revisión ${esperada} → ${actual}). Tu texto se conserva: Enter lo aplica a la versión actual, Esc lo descarta.`,
@@ -2551,6 +2580,8 @@ export const es: Strings = {
       listaInvalida: 'No es una lista de ids: sepáralos con «;» o escribe un arreglo JSON de ids.',
       control: (codigo: string): string => `El texto tiene un carácter que un archivo BPMN no admite (${codigo}): quítalo.`,
       sinElemento: 'Este elemento ya no está en el diagrama: no se escribió nada.',
+      noEsBooleano: 'Escribe TRUE o FALSE, o déjala vacía.',
+      noEsOpcion: (valores: string): string => `Escribe uno de estos: ${valores}.`,
       variosValores: 'Varios valores: una celda de atributo admite uno. No se escribió nada.',
     },
     /** #811: cambios en bloque (pegar, rellenar hacia abajo, vaciar, un texto en todas las celdas elegidas): todo o nada. */
@@ -2601,6 +2632,7 @@ export const es: Strings = {
       `${n === 1 ? '1 celda perdió' : `${n} celdas perdieron`} caracteres que una hoja de cálculo no admite: ${ejemplos}.`,
     informeLargas: (n: number, ejemplos: string): string =>
       `${n === 1 ? '1 celda pasa' : `${n} celdas pasan`} de 32.767 caracteres: ${n === 1 ? 'su fila quedó' : 'sus filas quedaron'} fuera: ${ejemplos}.`,
+    exportadoConPersonas: (aviso: string): string => `Se exportaron personas. ${aviso}`,
     importar: 'Importar Excel/CSV…',
     importacion: {
       titulo: 'Importar Excel/CSV',
@@ -2649,6 +2681,7 @@ export const es: Strings = {
         sinReferencia: (campo: string, valor: string): string => `${campo} «${valor}» no es un objeto del tipo correcto en el catálogo, ni uno que cree esta importación.`,
         invalido: (detalle: string): string => `Esta fila no se importó: ${detalle}`,
         soloLectura: 'Este objeto es de un tipo de una versión más nueva de Lila: no se puede cambiar aquí.',
+        sinProceso: (ids: string): string => `Un enlace a grupo de recursos nombra un proceso que este repositorio no tiene: ${ids}.`,
         revision: (exportada: string, actual: string): string =>
           `Esta fila se exportó en la revisión ${exportada}, pero el objeto ya está en la revisión ${actual}: vuelve a exportar y repite el cambio.`,
         cicloPadre: (unidad: string): string => `La nueva unidad superior, ${unidad}, es esta unidad o una que está debajo de ella: cerraría un ciclo de unidades.`,
@@ -2665,6 +2698,11 @@ export const es: Strings = {
       riskRef: 'Riesgos (id)', 'riskRef.name': 'Riesgos', controlRef: 'Controles (id)', 'controlRef.name': 'Controles',
       kpiRef: 'KPI (id)', 'kpiRef.name': 'KPI', input: 'Entradas (id)', 'input.name': 'Entradas', output: 'Salidas (id)', 'output.name': 'Salidas',
       calls: 'Llama a', next: 'Siguiente',
+      roleRefs: 'Roles que ejerce (id)', 'roleRefs.name': 'Roles que ejerce', head: 'Encabeza su unidad', positionRefs: 'Puestos que ocupa (id)', 'positionRefs.name': 'Puestos que ocupa',
+      poolLinks: 'Grupos de recursos', likelihoodLevels: 'Niveles de probabilidad', impactLevels: 'Niveles de impacto', bands: 'Bandas',
+      controlRefs: 'Controles (id)', 'controlRefs.name': 'Controles', scaleRef: 'Escala (id)', 'scaleRef.name': 'Escala',
+      inherentLikelihood: 'Probabilidad inherente', inherentImpact: 'Impacto inherente', residualLikelihood: 'Probabilidad residual', residualImpact: 'Impacto residual',
+      assessedOn: 'Evaluado el', kind: 'Tipo de control', method: 'Método', frequency: 'Frecuencia', key: 'Control clave', evidenceRefs: 'Evidencia (id)', 'evidenceRefs.name': 'Evidencia',
     },
   },
   texto: {
