@@ -90,3 +90,13 @@ test('export_kpi_sheet and import_kpi_sheet: round trip, a replacement lists wha
   expect(hints.get('import_kpi_sheet')).toEqual({ destructiveHint: true });
   expect(hints.get('export_kpi_sheet')).toEqual(hints.get('export_catalog_sheet'));
 });
+
+test('import_kpi_sheet prints no person id from the unit cell unless `persons` (#966)', async () => {
+  const person = 'person-h4d4n4k0w4l7';
+  const sheet = join(scratch, 'unit.csv');
+  writeFileSync(sheet, `kpi,date,value,unit\r\n${CHECK_IN_TIME},2026-02-02,2,${person}\r\n`);
+  const hidden = await call('import_kpi_sheet', { sheet, dryRun: true });
+  expect(hidden.text).toContain('unit-mismatch');
+  expect(hidden.text).not.toContain(person);
+  expect((await call('import_kpi_sheet', { sheet, dryRun: true, persons: true })).text).toContain(person);
+});

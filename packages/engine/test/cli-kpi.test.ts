@@ -312,3 +312,26 @@ test('export names the KPI it leaves out; a long `exists` text is cut and a `lim
   const replaced = await json('kpi', 'import', file, sheet, '--replace', '--dry-run');
   expect(replaced.replaced[0].discarded).toHaveLength(5000);
 });
+
+test('a person id in any column of a sheet is printed by no refusal, warning or entry; headers are printable (#966)', async () => {
+  const id = 'person-z9z9z9z9z9z9';
+  const document = decodeLila(await measuredHotel());
+  writeFileSync(file, await encodeLila({ ...document, catalog: [...document.catalog!, { type: 'person', id, name: 'Zoe Quill', revision: 1 }] }));
+  const columns = HEAD.split(',');
+  const good = [CHECK_IN_TIME, '', '', '2027-03-01', '1', '', 'manual', ''];
+  const rows = columns.map((_, at) => good.map((cell, i) => (i === at ? id : i === 3 ? `2027-03-0${at + 1}` : cell)));
+  // The same with a process, so that the element is read; and against a stored value (`exists`).
+  rows.push([CHECK_IN_TIME, CHECK_IN, id, '2027-04-01', '1', '', 'manual', id]);
+  rows.push([CHECK_IN_TIME, '', '', '2026-11-30', '1', '', 'manual', id]);
+  const sheet = sheetFile('ids.csv', `${HEAD},kpi.name,a\u001b[31m\u0007b,${'x'.repeat(500)}`, ...rows.map((row) => row.join(',')));
+  for (const args of [[], ['--replace'], ['--json'], ['--lang', 'es']]) {
+    const printed = await lila('kpi', 'import', file, sheet, '--dry-run', ...args);
+    expect(printed.out + printed.err, args.join()).not.toContain(id);
+  }
+  const text = (await lila('kpi', 'import', file, sheet, '--dry-run')).out;
+  expect(text).toContain('a\\u{1b}[31m\\u{7}b');
+  expect(text).not.toContain('x'.repeat(101));
+  const measured = await lila('kpi', 'measure', file, CHECK_IN_TIME, '--date', '2027-03-01', '--value', '1', '--unit', id);
+  expect(measured.err).toContain('unit-mismatch');
+  expect(measured.err).not.toContain(id);
+});

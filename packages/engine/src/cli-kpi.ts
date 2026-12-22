@@ -88,6 +88,12 @@ function printWrite(result: LilaKpiWrite, locale: Locale, deletion: boolean): vo
   for (const { message } of result.warnings) console.log(`${messages(locale).cli.warningLabel()} ${message}`);
 }
 
+/** A header of a sheet, which may be a binary file, as a terminal can take it: controls escaped, cut at 100. */
+function printable(text: string): string {
+  const cut = text.length > 100 ? `${text.slice(0, 100)}…` : text;
+  return cut.replace(/[\p{Cc}\p{Cf}\p{Cs}]/gu, (c) => `\\u{${c.codePointAt(0)!.toString(16)}}`);
+}
+
 /** What `lila kpi import` prints without `--json`: each row written, each refusal, what was ignored, the summary. */
 function printImport(result: LilaKpiSheetImport, locale: Locale): void {
   const T = agentToolMessages(locale);
@@ -103,7 +109,7 @@ function printImport(result: LilaKpiSheetImport, locale: Locale): void {
     // The message names the row; a `limit` has no column.
     console.error(`${r.message} [${r.reason}${r.column === undefined ? '' : `, ${r.column}`}]`);
   }
-  for (const column of result.ignoredColumns) console.log(T.catalogImportIgnoredColumn('kpi-observation', column));
+  for (const column of result.ignoredColumns) console.log(T.catalogImportIgnoredColumn('kpi-observation', printable(column)));
   for (const { message } of result.warnings) console.log(`${warn} ${message}`);
   console.log(T.kpiImportSummary(result.file, result.counts, result.dryRun ? 'dry-run' : result.written ? 'written' : 'no-change'));
 }

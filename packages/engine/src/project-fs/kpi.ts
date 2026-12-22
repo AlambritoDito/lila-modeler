@@ -157,20 +157,46 @@ function hider(document: ProjectDocument, persons: boolean | undefined, locale: 
     persons !== true && typeof value === 'string' && hidden(type, value) ? (label as T) : value;
 }
 
+/** Keys that hold this build's own words or a validated date, never an id. */
+const OWN_WORDS = new Set(['reason', 'code', 'field', 'column', 'cause', 'sheet', 'scope', 'date', 'source']);
+
+/**
+ * `value` (a refusal, a warning, an entry) with every other text under the rule of `hider`, so that
+ * a new field cannot leak: its own, and those of the objects and lists it holds, one level down.
+ */
+function withoutPersons<T extends object>(value: T, hide: ReturnType<typeof hider>): T {
+  const texts = (of: unknown): unknown =>
+    typeof of !== 'object' || of === null
+      ? of
+      : Object.fromEntries(
+          Object.entries(of).map(([key, v]) => [
+            key,
+            typeof v === 'string' && !OWN_WORDS.has(key) ? hide(v, key === 'process' || key === 'kpi' ? key : undefined) : v,
+          ]),
+        );
+  return Object.fromEntries(
+    Object.entries(texts(value) as object).map(([key, v]) => [key, Array.isArray(v) ? v.map(texts) : texts(v)]),
+  ) as T;
+}
+
 function measurementsOf(document: ProjectDocument, persons: boolean | undefined, locale: Locale) {
   const hide = hider(document, persons, locale);
   const processes = new Map(processesOf(document).map((p) => [p.id, p.slug]));
-  return (m: Measurement): LilaMeasurement => ({
-    process: hide(m.process ?? null, 'process'),
-    slug: m.process === undefined ? null : (processes.get(m.process) ?? null),
-    element: hide(m.element ?? null),
-    date: m.date,
-    value: m.value,
-    unit: hide(m.unit ?? null),
-    source: m.source,
-    origin: hide(m.origin ?? null),
-    ...(m.process === undefined || processes.has(m.process) ? {} : { unresolved: true as const }),
-  });
+  return (m: Measurement): LilaMeasurement =>
+    withoutPersons(
+      {
+        process: m.process ?? null,
+        slug: m.process === undefined ? null : (processes.get(m.process) ?? null),
+        element: m.element ?? null,
+        date: m.date,
+        value: m.value,
+        unit: m.unit ?? null,
+        source: m.source,
+        origin: m.origin ?? null,
+        ...(m.process === undefined || processes.has(m.process) ? {} : { unresolved: true as const }),
+      },
+      hide,
+    );
 }
 
 export async function lilaKpiStatus(
@@ -237,20 +263,6 @@ export async function lilaKpiStatus(
     unreadable: unreadable.map((u) => ({ ...u, name: hide(u.name), message: scrub(u.message) })),
     problems: problems.map((p) => ({ file: p.file, message: scrub(p.message) })),
   };
-}
-
-/** What a refusal quotes (stored measurements, the KPI's unit, the row given) under the same rule. */
-function withoutPersons(problem: MeasurementProblem, hide: ReturnType<typeof hider>): MeasurementProblem {
-  if (problem.reason === 'unit-mismatch') return { ...problem, expected: hide(problem.expected) };
-  if (problem.reason !== 'exists') return problem;
-  // What the caller typed too, as an answer shows it.
-  const shown = <T extends MeasurementInput>(m: T): T => {
-    const out = { ...(m as object) } as Record<string, unknown>;
-    for (const field of ['element', 'unit', 'origin'] as const) if (out[field] !== undefined) out[field] = hide(out[field] as string | null);
-    if (m.process !== undefined) out['process'] = hide(m.process, 'process');
-    return out as unknown as T;
-  };
-  return { ...problem, stored: problem.stored.map(shown), given: shown(problem.given), unit: hide(problem.unit) };
 }
 
 /** The refusal in the caller's language, with its stable reason. */
@@ -328,7 +340,7 @@ async function write(
     unchanged: result.unchanged.map(shown),
     discarded: result.discarded.map(shown),
     warnings: result.warnings.map((w) => {
-      const warning = { ...w, process: hide(w.process, 'process'), element: hide(w.element) };
+      const warning = withoutPersons(w, hide);
       return { ...warning, message: measurementWarningText(warning, locale) };
     }),
   };
@@ -484,9 +496,8 @@ export async function importLilaKpiSheet(
   const added = rowsOf('add').map(row);
   const replaced = rowsOf('replace').map((planned) => ({ ...row(planned), discarded: planned.discarded.map(shown) }));
   const refused = plan.refused.map((r) => {
-    const kpi = hide(r.problem.kpi, 'kpi');
-    let problem: MeasurementProblem = { ...withoutPersons(r.problem, hide), kpi };
-    if (problem.reason === 'no-process') problem = { ...problem, process: hide(problem.process, 'process') };
+    let problem = withoutPersons(r.problem, hide);
+    const { kpi } = problem;
     if (problem.reason === 'unreadable') problem = { ...problem, file: measurementPath(kpi) };
     // A conflict may hold thousands of values: the text quotes a few and counts the rest.
     const more = problem.reason === 'exists' ? problem.stored.length - QUOTED_VALUES : 0;
@@ -519,7 +530,7 @@ export async function importLilaKpiSheet(
     refused,
     ignoredColumns: plan.ignoredColumns.map((column) => (names.has(column.toLowerCase()) ? label : scrub(column))),
     warnings: plan.warnings.map((w) => {
-      const warning = { ...w, process: hide(w.process, 'process'), element: hide(w.element) };
+      const warning = withoutPersons(w, hide);
       return { ...warning, message: measurementWarningText(warning, locale) };
     }),
   };
