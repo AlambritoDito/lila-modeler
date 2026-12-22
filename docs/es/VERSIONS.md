@@ -203,10 +203,13 @@ cada autoguardado no es una opción.
 
 **Contenido aún sin guardar.** Una versión creada en la sesión tiene sus archivos en el documento (`versionContents`,
 § 9) hasta el primer guardado que los escribe; entonces salen de ahí. Así, una versión nunca guardada sobrevive a la
-copia de recuperación y a recargar el navegador sin ningún mecanismo nuevo. Al restaurar `recovery.lila`, los archivos
-congelados que contiene vuelven a `versionContents`, y los demás se leen del origen. Un borrado aún sin guardar no
-sobrevive: una ficha que está en el origen y falta en la copia de recuperación se vuelve a cargar, porque nada la
-distingue de una que añadió otro programa. La confirmación lo dice (§ 4.4).
+copia de recuperación del escritorio sin ningún mecanismo nuevo. Un navegador no tiene copia de recuperación: al
+recargar se abre el último documento guardado en él, así que una versión creada después se pierde con los demás
+cambios sin guardar, y el navegador pregunta antes de salir de la página **(ejecutado** con un cambio de la app de
+hoy**)**. Al restaurar `recovery.lila`, los archivos congelados que contiene vuelven a `versionContents`, y los demás
+se leen del origen. Un borrado aún sin guardar no sobrevive: una ficha que está en el origen y falta en la copia de
+recuperación se vuelve a cargar, porque nada la distingue de una que añadió otro programa. La confirmación lo dice
+(§ 4.4).
 
 ## 3. Operaciones
 
@@ -266,10 +269,11 @@ Desde una versión se pueden exportar el documento del proceso, el diagrama y el
   Cualquier estado salvo **`released`**, que se rechaza (`released`): primero se archiva.
 - No se puede deshacer. Hasta el próximo guardado el archivo todavía la tiene, y una copia de recuperación restaurada la
   trae de vuelta (§ 2.5). La confirmación dice las dos cosas (§ 4.4).
-- **Cómo lo sabe quien escribe.** Un archivo congelado se deja fuera de un guardado en el sitio cuando su ficha
-  se leyó **o se escribió** en esta sesión y ya no está en el documento; en una carpeta se borra del disco. Un navegador
-  los quita de su almacén de bytes al borrar. Los archivos cuya ficha esta sesión nunca leyó ni escribió siempre se
-  conservan. Una copia no lleva una versión borrada.
+- **Cómo lo sabe quien escribe.** Un archivo congelado se deja fuera de un guardado en el sitio cuando su ficha se
+  leyó **o se escribió** en esta sesión y ya no está en el documento; en una carpeta se borra del disco. Un navegador
+  los quita de su almacén de bytes con el guardado que escribe el borrado, no antes: recargar sin guardar trae la
+  ficha de vuelta, y sus archivos tienen que seguir ahí. Los archivos cuya ficha esta sesión nunca leyó ni escribió
+  siempre se conservan. Una copia no lleva una versión borrada.
 
 ### 3.4 Qué pasa con las versiones cuando cambia otra cosa
 
@@ -280,7 +284,7 @@ Desde una versión se pueden exportar el documento del proceso, el diagrama y el
 | Importar un proceso o un repositorio en otro | No vienen; la importación lo dice |
 | Duplicar un proceso | Hoy ningún comando lo hace (leído). Uno que llegue después no las copia |
 | Copiar el repositorio | Van con él, enteras |
-| **Borrar un objeto de catálogo** que solo usan versiones | No se rechaza. Los usos en los borradores de trabajo y en mapas ([RM-07](MAP_KINDS.md) § 10.3) lo rechazan como siempre. La confirmación y la respuesta dicen en cuántas versiones aparece; allí se muestra sin resolver |
+| **Borrar un objeto de catálogo** que solo usan versiones | No se rechaza. Los usos en los borradores de trabajo y en mapas ([RM-07](MAP_KINDS.md) § 10.3) lo rechazan como siempre. La confirmación y la respuesta dicen en cuántas versiones aparece, y cuáles no se pudieron leer; allí se muestra sin resolver |
 | `replaceWith`, `removeReferences`, adoptar un id | Nunca tocan contenido congelado |
 
 **Dónde se usa.** El índice de usos de RM-01 § 4 cubre los borradores de trabajo y no cambia. Los usos en
@@ -296,7 +300,7 @@ podría ocultarlo.
 | Guardar como en las cuatro direcciones, `lila project copy`, descarga del navegador o guardado tras recargar | Igual | Se llevan (RM-04 § 9.1); sin comprobar resúmenes, tal como están |
 | «Guardar una copia sin archivos adjuntos» | Igual | Se llevan |
 | `recovery.lila` | Dentro | Solo `versionContents`; el resto, del origen (RM-04 § 11). Si el origen no está: `missing` |
-| Recargar el navegador | Del espejo | Del almacén de bytes; lo que no pudo guardar: `missing` |
+| Recargar el navegador | Del espejo, que tiene el último documento guardado | Del almacén de bytes; lo que no pudo guardar: `missing` |
 
 Lo que existe hoy, para estas entradas como entradas conservadas: guardar en el sitio y las cuatro direcciones de Guardar
 como a través del motor **(ejecutado en alpha.8)**; las rutas del navegador y de recuperación **(leído)**. `lila project
@@ -866,10 +870,11 @@ Todos toman el `.lila`; las exportaciones de abajo, también la carpeta de proye
   `export_diagram` y `get_process_bpmn` ganan `version`. Con ella, `--run`, `--scenario` y `--overlay` se rechazan como
   uso inválido.
 - `lila process delete` y `delete_process` ganan `--delete-versions`/`deleteVersions`, y la respuesta `keptVersions` o
-  `deletedVersions` (ids); `lila catalog usages` y `find_usages` ganan `--versions`/`versions`; el borrado de un objeto
-  responde `versionUses` (una cuenta). `lila project show` y `get_project` ganan `versions` (una cuenta) por proceso.
-  **Cada miembro nuevo aparece solo cuando el proyecto tiene una versión**, así que toda respuesta sin versiones es byte a
-  byte la de hoy.
+  `deletedVersions` (ids); `lila catalog usages` y `find_usages` ganan `--versions`/`versions`; el borrado de un
+  objeto responde `versionUses` (cuántas versiones lo usan, cada una contada una vez) y, solo cuando hay alguna,
+  `unreadableVersions` (los ids de las versiones cuyo contenido no se pudo leer, que no entran en la cuenta).
+  `lila project show` y `get_project` ganan `versions` (una cuenta) por proceso. **Cada miembro nuevo aparece solo cuando el
+  proyecto tiene una versión**, así que toda respuesta sin versiones es byte a byte la de hoy.
 - **Personas.** `compare_process_versions` y su comando siguen la regla única de #993: en `references`, un id que
   tiene una persona, o que empieza por `person-` y no se resuelve al tipo esperado, se cambia en su `"<relation>
   <id>"` por «una persona (nombre omitido)» salvo que se pidan las personas. Nombres, notas y documentación se
@@ -966,7 +971,7 @@ después de la primera entrega que escriba estos archivos.
 | 4 | `versionRuns` y resultados por versión | Motor | 3 | Coinciden una corrida guardada por la app y una de la CLI; otra semilla no; tampoco cada uno de los cuatro órdenes de § 6.3 intercambiado; un escenario borrado y creado de nuevo no |
 | 5 | Líneas de origen; documento, diagrama y `.bpmn` de una versión | Motor | 2 | Cada fila de § 8 en ambos idiomas, Word y HTML, con una fecha inyectada; bytes idénticos sin versiones |
 | 6 | CLI y MCP | Motor, `packages/mcp` | 2, 3, 4, 5 | Cada fila de § 11; barrido de personas de `compare`; respuestas idénticas sin versiones |
-| 7 | La plomería de la app: leer una versión, vigilante, recuperación, recarga | `apps/web/src/store/`, `apps/desktop/src/` | 1 | Una versión aún sin guardar sobrevive a una recarga y a una copia de recuperación restaurada; Guardar como en las cuatro direcciones |
+| 7 | La plomería de la app: leer una versión, vigilante, recuperación, recarga | `apps/web/src/store/`, `apps/desktop/src/` | 1 | Una versión aún sin guardar sobrevive a una copia de recuperación restaurada; una guardada sobrevive a recargar el navegador; Guardar como en las cuatro direcciones |
 | 8 | Lista de versiones, crear, estados, avisos, vista de solo lectura | Vistas nuevas, `strings.*`, `app.css` | 2, 7 | Tamaños antes y después; los textos de § 4.4; vencida con un reloj fijo; nada editable |
 | 9 | Recuperar y borrar; borrar un proceso con versiones | Lo mismo | 8 | Los tres botones; el borrador vuelve desde su versión |
 | 10 | Comparación: lista y marcas sobre el diagrama | Lo mismo | 3, 8 | § 6.7, teclado incluido; no solo por color |
