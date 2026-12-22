@@ -89,6 +89,9 @@ export interface OuterCodeMessages {
   /** `process` is the process id (its slug when it has none); `relation` as in the usage index. */
   'W-REF-SIN-CATALOGO': (process: string, element: string, relation: string, ref: string, type: string) => string;
   'W-ACTIVIDAD-SIN-RESPONSABLE': (process: string, element: string) => string;
+  /** A reference field of a catalog object; `object` is `<type>/<id>`, `found` another type that has the id (RM-03 § 8.2). */
+  'W-REF-SIN-CATALOGO/objeto': (object: string, field: string, ref: string, expected: string, found: string | undefined) => string;
+  'W-REF-DUPLICADA': (object: string, field: string, ref: string) => string;
 
   /* --- project/map-lint.ts (#776, RM-02 § 8.2) ----------------------- */
   /** `item` is the node's or link's id, or `#<position>` (from 1) when it has no string id. */

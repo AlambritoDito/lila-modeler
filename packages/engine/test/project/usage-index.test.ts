@@ -5,8 +5,10 @@
  */
 import { describe, expect, test } from 'vitest';
 
-import { asVersion3, processesOf, usageIndex, withProcesses, type CatalogObject, type ProjectDocument } from '../../src/project/index.js';
+import { asVersion3, objectUses, processesOf, referencesOf, usageIndex, withProcesses, type CatalogObject, type ProjectDocument } from '../../src/project/index.js';
 import { HOTEL_PROCESSES, hotelDocument, hotelModel } from './fixtures/catalog-hotel.js';
+import { AUDITOR, BILLING_CLERK, HOTEL_CATALOG, RECEPTIONIST as HOTEL_RECEPTIONIST, hotelRepository } from './fixtures/hotel.js';
+import { CTOR_KIT, FRONT_KIT, KIT_TABLE } from './fixtures/kit.js';
 
 const RECEPTIONIST: CatalogObject = { type: 'role', id: 'role-7k2m9q4x1pzd', name: 'Receptionist', revision: 1, unitRef: 'unit-b3r8w1c6k0qe' };
 const FRONT_OFFICE: CatalogObject = { type: 'unit', id: 'unit-b3r8w1c6k0qe', name: 'Front office', revision: 1 };
@@ -68,5 +70,40 @@ describe('usageIndex', () => {
     expect(index.unresolved).toHaveLength(6);
     expect(index.unresolved[0]).toEqual({ slug: 'check-in', element: 'Task_1', relation: 'responsibility:R', type: 'role', id: 'cajero' });
     expect(index.unresolved[1]).toEqual({ slug: 'check-in', element: 'Task_1', relation: 'systemRef', type: 'system', id: 'POS' });
+  });
+});
+
+describe('list reference fields and objectUses (#780), on the test-only type `kit`', () => {
+  const catalog = [...HOTEL_CATALOG, FRONT_KIT, CTOR_KIT];
+
+  test('referencesOf: one per distinct text id per field', () => {
+    expect(referencesOf(FRONT_KIT, KIT_TABLE)).toEqual([
+      { field: 'roleRefs', type: 'role', id: HOTEL_RECEPTIONIST },
+      { field: 'roleRefs', type: 'role', id: AUDITOR },
+    ]);
+    expect(referencesOf({ ...FRONT_KIT, roleRefs: 'role-x' }, KIT_TABLE)).toEqual([]);
+    expect(referencesOf({ ...FRONT_KIT, roleRefs: [7, null, 'a'] }, KIT_TABLE)).toEqual([{ field: 'roleRefs', type: 'role', id: 'a' }]);
+    // The default table has no `kit`: it takes no part.
+    expect(referencesOf(FRONT_KIT)).toEqual([]);
+  });
+
+  test('objectUses: one use per object and id, the unresolved one listed', () => {
+    const index = objectUses(catalog, KIT_TABLE);
+    const inKits = (key: string): string[] => index.uses[key]!.map((u) => u.object).filter((o) => o.startsWith('kit/'));
+    expect(inKits(`role/${HOTEL_RECEPTIONIST}`)).toEqual(['kit/kit-h1fr0ntk1t00']);
+    expect(inKits(`role/${AUDITOR}`)).toEqual(['kit/kit-h1fr0ntk1t00']);
+    expect(inKits(`role/${BILLING_CLERK}`)).toEqual(['kit/constructor']);
+    expect(index.unresolved).toEqual([{ object: 'kit/constructor', field: 'roleRefs', type: 'role', id: 'role-h0gh0st0000r' }]);
+  });
+
+  test('usageIndex: an object of an unknown type is skipped with the default table; `found` names the type that has the id', async () => {
+    const index = await usageIndex(hotelRepository([
+      ...HOTEL_CATALOG.map((o) => (o.id === AUDITOR ? { ...o, unitRef: BILLING_CLERK } : o)),
+      FRONT_KIT,
+    ]));
+    expect(index.uses[`role/${HOTEL_RECEPTIONIST}`]!.filter((u) => 'object' in u)).toEqual([]);
+    expect(index.unresolved.filter((u) => 'object' in u)).toEqual([
+      { object: `role/${AUDITOR}`, field: 'unitRef', type: 'unit', id: BILLING_CLERK, found: 'role' },
+    ]);
   });
 });

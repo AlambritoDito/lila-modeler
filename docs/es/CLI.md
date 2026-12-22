@@ -499,6 +499,8 @@ y con las mismas reglas. Todos los subcomandos reciben el `.lila` como primer ar
   `""` quita un campo opcional (el `null` del MCP; en `create`, `""` se guarda tal cual, como lo
   guarda el MCP); `--attribute` reemplaza la lista entera y `--clear-attributes` la quita. Una revisión distinta de la del objeto sale con `1` y
   `E-REVISION`: vuelve a leerlo.
+  `create` y `update` rechazan (salen con `1`) una referencia que añaden a un id que no nombra
+  ningún objeto del tipo esperado; los ids ya guardados no se vuelven a comprobar.
 - `lila catalog delete <proyecto.lila> <id>` borra un objeto que nada usa. Uno en uso sale con `1`,
   `E-OBJETO-EN-USO` y la lista de sus usos, salvo con `--replace-with <id>` (otro objeto del mismo
   tipo se queda con cada referencia) o `--remove-references`. `--base-revision n` se comprueba si se
@@ -872,7 +874,9 @@ lila run proyecto.lila as-is --process pedido --seed 1 --replications 30 --json 
 
 **Avisos del catálogo (#95).** Para un `.lila` de versión 3 (un repositorio con catálogo), `validate`
 también lista las referencias del proceso que no coinciden con ningún objeto del catálogo
-(`W-REF-SIN-CATALOGO`) y sus actividades sin rol Responsable (`W-ACTIVIDAD-SIN-RESPONSABLE`): en una
+(`W-REF-SIN-CATALOGO`) y sus actividades sin rol Responsable (`W-ACTIVIDAD-SIN-RESPONSABLE`), además
+de, para todo el repositorio, los campos de referencia de objetos del catálogo que no coinciden con
+nada (`W-REF-SIN-CATALOGO`) o repiten un id en una lista (`W-REF-DUPLICADA`): en una
 sección `Avisos del catálogo (N):` de la salida de texto, cuando los hay, y en `catalogWarnings` con
 `--json`. Nunca cambian el código de salida; un `.bpmn` y un proyecto de versión 1 o 2 imprimen
 exactamente lo mismo que antes, y también se omiten cuando el modelo del proceso no se puede leer

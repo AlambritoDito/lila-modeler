@@ -60,10 +60,10 @@ export type { MapWarning, MapWarningCode } from './map-lint.js';
 export { createMap, deleteMap, detachProcess, mapWriteProblem, updateMap } from './map-ops.js';
 export type { MapDetachResult, MapOperationResult, MapWriteResult } from './map-ops.js';
 export { asVersion3, formatVersionOf, upgradesToVersion3, withCatalog } from './upgrade.js';
-export { catalogKey, expectedTypeOf, REFERENCE_FIELDS, relationOf, usageIndex } from './usage.js';
-export type { CatalogUse, ObjectUse, ProcessUse, UnresolvedReference, UsageIndex } from './usage.js';
-export { lintCatalog } from './catalog-lint.js';
-export type { CatalogWarning, CatalogWarningCode } from './catalog-lint.js';
+export { catalogKey, expectedTypeOf, objectUses, REFERENCE_FIELDS, referencesOf, relationOf, usageIndex } from './usage.js';
+export type { CatalogUse, ObjectUse, ProcessUse, ReferenceField, ReferenceTable, UnresolvedReference, UsageIndex } from './usage.js';
+export { lintCatalog, objectWarnings } from './catalog-lint.js';
+export type { CatalogWarning, CatalogWarningCode, ObjectCatalogWarning, ProcessCatalogWarning } from './catalog-lint.js';
 export {
   adoptReference,
   CatalogError,
@@ -73,6 +73,7 @@ export {
   getCatalogObject,
   listCatalog,
   referenceProblem,
+  rewriteObjectFields,
   updateCatalogObject,
 } from './catalog-ops.js';
 export type { CatalogChange, CatalogErrorCode, CatalogFields, CatalogOperationResult, CatalogProblem } from './catalog-ops.js';

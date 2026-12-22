@@ -1530,7 +1530,10 @@ repository with a catalog (version 3, `docs/REPOSITORY_CONTRACT.md` § 3.4). A `
 and a version 1 or 2 project get no `catalogWarnings` at all, and neither code changes the exit code
 or `errors`/`warnings`. Each entry is `{ code, process, slug, element, message }`, with `process` the
 repository's process id (`docs/REPOSITORY_CONTRACT.md` § 3.2, not the BPMN `process@id`) and `slug`
-its folder. Only the repository process being validated is linted, every `bpmn:process` of its model
+its folder. A warning about a catalog object is instead `{ code, object, field, type, ref, found?,
+message }`, with `object` as `<type>/<id>`; these are of the whole repository, so they appear
+whichever process is validated, after the process warnings, in catalog order, then field order, then
+list order. Only the repository process being validated is linted, every `bpmn:process` of its model
 included (pools that are not simulated too). When that model cannot be read without losing content
 (the case `annotateElement` refuses) or cannot be parsed, `catalogWarnings` is left out, as for a
 version 1 or 2 project: a warning never makes validation fail.
@@ -1540,7 +1543,10 @@ version 1 or 2 project: a warning never makes validation fail.
   (`docs/REPOSITORY_CONTRACT.md` § 3.1; a `riskRef` resolves against a preserved `risk` object). One
   per process, element, relation and id; the entry adds `relation`, `type` and `ref`. An empty or
   missing `roleRef`/`ref` is an id like any other and matches nothing. The reference is kept as it
-  is.
+  is. A reference field of a catalog object (`unitRef`, `parentRef`, `ownerRef`) whose id matches
+  no object of the type it expects gets the same code, with `found` when another type has the id.
+- `W-REF-DUPLICADA`: a list field of a catalog object names an id more than once (it counts once).
+  No type of this build has a list field yet.
 - `W-ACTIVIDAD-SIN-RESPONSABLE`: a task (of any kind), sub-process (event sub-processes,
   transactions and ad hoc ones included) or call activity with no `lila:responsibility type="R"`
   (an uppercase `R`, as written by the app and `annotate_element`), whether or not its role
@@ -1549,6 +1555,9 @@ version 1 or 2 project: a warning never makes validation fail.
 ```
 W-REF-SIN-CATALOGO: <element> (process <process>): the <relation> reference "<id>" matches no <type> object in the catalog; it is kept as it is.
 W-ACTIVIDAD-SIN-RESPONSABLE: <element> (process <process>): the activity has no Responsible role (lila:responsibility type="R").
+W-REF-SIN-CATALOGO: <type>/<id>: the <field> reference "<ref>" matches no <expected> object in the catalog; it is kept as it is.
+W-REF-SIN-CATALOGO: <type>/<id>: the <field> reference "<ref>" matches no <expected> object in the catalog (a <found> has that id); it is kept as it is.
+W-REF-DUPLICADA: <type>/<id>: <field> lists "<ref>" more than once; it counts once.
 ```
 
 ```

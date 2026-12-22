@@ -329,6 +329,9 @@ export const es: Catalog = {
       `${element} (proceso ${process}): la referencia ${relation} "${ref}" no coincide con ningún objeto ${type} del catálogo; se conserva tal cual.`,
     'W-ACTIVIDAD-SIN-RESPONSABLE': (process, element) =>
       `${element} (proceso ${process}): la actividad no tiene ningún rol Responsable (lila:responsibility type="R").`,
+    'W-REF-SIN-CATALOGO/objeto': (object, field, ref, expected, found) =>
+      `${object}: la referencia ${field} "${ref}" no coincide con ningún objeto ${expected} del catálogo${found === undefined ? '' : ` (un ${found} tiene ese id)`}; se conserva tal cual.`,
+    'W-REF-DUPLICADA': (object, field, ref) => `${object}: ${field} lista "${ref}" más de una vez; cuenta una vez.`,
 
     'W-MAPA-ELEMENTO/nodo': (map, item) =>
       `nodo ${item} (mapa ${map}): el nodo no es válido (un campo ausente o de tipo incorrecto, un tipo desconocido, un destino sin exactamente un miembro o un id que repite uno anterior); no se dibuja y se conserva en el archivo.`,

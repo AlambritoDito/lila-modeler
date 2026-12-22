@@ -113,6 +113,9 @@ function localized(error: unknown, file: string, locale: Locale): unknown {
     case 'no-reference':
       message = T.catalogNoReference(p.field, p.id, p.type);
       break;
+    case 'duplicate-reference':
+      message = T.catalogDuplicateReference(p.field, p.id);
+      break;
   }
   const code = CATALOG_CODES[error.code];
   return code === null ? new Error(message) : Object.assign(new Error(`${code}: ${message}`), { code });

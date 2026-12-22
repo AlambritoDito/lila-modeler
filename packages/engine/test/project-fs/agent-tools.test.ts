@@ -688,6 +688,38 @@ describe('catalog lint in `lila validate` (#95)', () => {
     ]);
   });
 
+  test('#780: an object reference to nothing is warned about whichever process is validated; a write that adds one is refused', async () => {
+    const file = join(scratch, 'hotel.lila');
+    writeFileSync(file, hotelLila(2));
+    const { object } = await createLilaCatalogObject({ file, type: 'role', name: 'Receptionist' });
+    const entries = unzipSync(readFileSync(file));
+    const name = `catalog/role/${object.id}.json`;
+    entries[name] = strToU8(JSON.stringify({ ...object, unitRef: 'unit-h0n0n3x1st00' }));
+    writeFileSync(file, zipSync(entries));
+
+    const message = `role/${object.id}: the unitRef reference "unit-h0n0n3x1st00" matches no unit object in the catalog; it is kept as it is.`;
+    for (const process of ['check-in', 'check-out']) {
+      const { code, report } = await validateJson(file, '--process', process);
+      expect(code).toBe(0);
+      expect((report.catalogWarnings as unknown[]).at(-1)).toEqual({
+        code: 'W-REF-SIN-CATALOGO', object: `role/${object.id}`, field: 'unitRef', type: 'unit', ref: 'unit-h0n0n3x1st00', message,
+      });
+    }
+    out = [];
+    await main(['validate', file, '--process', 'check-in']);
+    expect(out.at(-1)).toBe(`warning  W-REF-SIN-CATALOGO  ${message}`);
+
+    const other = await createLilaCatalogObject({ file, type: 'role', name: 'Auditor' });
+    const before = readFileSync(file);
+    out = [];
+    expect(await main(['catalog', 'update', file, other.object.id, '--base-revision', '1', '--unit-ref', 'unit-h0n0n3x1st00'])).toBe(1);
+    expect(out.join('\n')).toContain('the unitRef reference "unit-h0n0n3x1st00" matches no unit object in the catalog.');
+    out = [];
+    expect(await main(['catalog', 'update', file, other.object.id, '--base-revision', '1', '--unit-ref', 'Night manager'])).toBe(1);
+    expect(out.join('\n')).toContain('lila catalog: the object would be invalid: "unitRef" must be the id of an object');
+    expect(readFileSync(file)).toEqual(before);
+  });
+
   test('an activity without an R gets W-ACTIVIDAD-SIN-RESPONSABLE in the text section', async () => {
     const file = join(scratch, 'hotel.lila');
     writeFileSync(file, hotelLila(2));

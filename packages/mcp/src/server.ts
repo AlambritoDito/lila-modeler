@@ -713,7 +713,9 @@ export function createServer(options: ServerOptions = {}): McpServer {
         'XML, one of the two) and returns the ' +
         'same JSON as `lila validate --json`: the IR, the ignored processes, and structured ' +
         'errors/warnings, plus `catalogWarnings` for a .lila repository with a catalog (version 3): ' +
-        'references that match no catalog object and activities without a Responsible role. ' +
+        'references that match no catalog object (W-REF-SIN-CATALOGO, in the model or in a field ' +
+        'of a catalog object), ids a list field of an object repeats (W-REF-DUPLICADA) and ' +
+        'activities without a Responsible role (W-ACTIVIDAD-SIN-RESPONSABLE). ' +
         'A model with a non-empty `errors` cannot be simulated, but that is a ' +
         'valid result of the tool: isError only marks that the tool failed (bad arguments, ' +
         'unreadable file, impenetrable XML).',

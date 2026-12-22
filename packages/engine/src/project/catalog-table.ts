@@ -171,7 +171,7 @@ export function catalogTable(document: ProjectDocument, type: string): CatalogTa
       switch (column.kind) {
         case 'companion': {
           if (typeof value !== 'string') return null;
-          const target = REFERENCE_FIELDS[type]?.[column.field];
+          const target = REFERENCE_FIELDS[type]?.[column.field]?.type;
           const name = target === undefined ? undefined : names.get(`${target}/${value}`);
           return name ?? `[${value}]`;
         }

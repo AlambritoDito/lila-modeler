@@ -7,7 +7,6 @@
  */
 import { readCatalogReferences, type CatalogReference } from '../bpmn/annotate.js';
 import type { CatalogObject } from './catalog.js';
-import { isKnownCatalogType } from './catalog.js';
 import { processesOf, processIds } from './repository.js';
 import type { ProjectDocument } from './types.js';
 
@@ -23,13 +22,25 @@ const EXPECTED_TYPE: Readonly<Record<CatalogReference['kind'], string>> = {
   kpiRef: 'kpi',
 };
 
-/** The reference fields of the known types and the type each one expects (RM-01 § 2.2, § 3.1). */
-export const REFERENCE_FIELDS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
-  role: { unitRef: 'unit' },
-  unit: { parentRef: 'unit' },
-  system: { ownerRef: 'role' },
-  document: { ownerRef: 'role' },
+/** One reference field: the type its ids name; `many` for a list of ids (RM-03 § 4.1). */
+export interface ReferenceField {
+  readonly type: string;
+  readonly many?: true;
+}
+
+/**
+ * The reference fields of the known types, in the canonical field order of each (RM-01 § 2.2, § 3.1,
+ * RM-03 § 11). This table drives the usage index, the safe-delete rewrites, the check of added ids
+ * and the object lint, so a type takes part in all of them by being a key of it.
+ */
+export const REFERENCE_FIELDS: Readonly<Record<string, Readonly<Record<string, ReferenceField>>>> = {
+  role: { unitRef: { type: 'unit' } },
+  unit: { parentRef: { type: 'unit' } },
+  system: { ownerRef: { type: 'role' } },
+  document: { ownerRef: { type: 'role' } },
 };
+
+export type ReferenceTable = typeof REFERENCE_FIELDS;
 
 /** The type a BPMN reference of `kind` points at. */
 export function expectedTypeOf(kind: CatalogReference['kind']): string {
@@ -54,7 +65,12 @@ export interface ObjectUse {
 export type CatalogUse = ProcessUse | ObjectUse;
 
 /** A reference that matches no object of the type it expects: where it is, plus that type and id. */
-export type UnresolvedReference = CatalogUse & { readonly type: string; readonly id: string };
+export type UnresolvedReference = CatalogUse & {
+  readonly type: string;
+  readonly id: string;
+  /** Object uses only: the first other type, in catalog order, that has the id (RM-03 § 8.3). */
+  readonly found?: string;
+};
 
 export interface UsageIndex {
   /**
@@ -70,6 +86,51 @@ export interface UsageIndex {
 /** The key of an object in `UsageIndex.uses`: `<type>/<id>`. */
 export function catalogKey(object: Pick<CatalogObject, 'type' | 'id'>): string {
   return `${object.type}/${object.id}`;
+}
+
+/**
+ * The references `object` holds: one per text value, one per distinct id per field, in field order
+ * and then first-occurrence order (RM-03 § 8.3). A non-text value or entry, and a list field that is
+ * not an array, contribute nothing. `[]` for an object whose type is not a key of `table`.
+ */
+export function referencesOf(object: CatalogObject, table: ReferenceTable = REFERENCE_FIELDS): { field: string; type: string; id: string }[] {
+  if (!Object.hasOwn(table, object.type)) return [];
+  return Object.entries(table[object.type]!).flatMap(([field, { type, many }]) => {
+    const value = Object.hasOwn(object, field) ? object[field] : undefined;
+    const values = many !== true ? [value] : Array.isArray(value) ? [...new Set<unknown>(value)] : [];
+    return values.filter((id): id is string => typeof id === 'string').map((id) => ({ field, type, id }));
+  });
+}
+
+/**
+ * The object half of the usage index: the uses of each object of `catalog` in the reference fields
+ * of the others, in catalog (array) order, and the references that match nothing. Shared by
+ * `usageIndex` and the web app's index.
+ */
+export function objectUses(
+  catalog: readonly CatalogObject[],
+  table: ReferenceTable = REFERENCE_FIELDS,
+): { uses: Record<string, ObjectUse[]>; unresolved: UnresolvedReference[] } {
+  const uses: Record<string, ObjectUse[]> = Object.create(null) as Record<string, ObjectUse[]>;
+  const typesOf = new Map<string, string>();
+  for (const object of catalog) {
+    uses[catalogKey(object)] = [];
+    if (!typesOf.has(object.id)) typesOf.set(object.id, object.type);
+  }
+  const unresolved: UnresolvedReference[] = [];
+  for (const object of catalog) {
+    for (const { field, type, id } of referencesOf(object, table)) {
+      const key = catalogKey({ type, id });
+      const use = { object: catalogKey(object), field };
+      if (Object.hasOwn(uses, key)) uses[key]!.push(use);
+      else {
+        // No object of `type` has the id, so whatever has it is of another type.
+        const found = typesOf.get(id);
+        unresolved.push({ ...use, type, id, ...(found === undefined ? {} : { found }) });
+      }
+    }
+  }
+  return { uses, unresolved };
 }
 
 /** The relation a BPMN reference is listed with. */
@@ -105,13 +166,9 @@ export async function usageIndex(document: ProjectDocument): Promise<UsageIndex>
     }
     for (const id of new Set(processIds(process.model.xml))) declared.set(id, [...(declared.get(id) ?? []), process.slug]);
   }
-  for (const object of catalog) {
-    if (!isKnownCatalogType(object.type)) continue;
-    for (const [field, type] of Object.entries(REFERENCE_FIELDS[object.type]!)) {
-      const value = object[field];
-      if (typeof value === 'string') add(type, value, { object: catalogKey(object), field });
-    }
-  }
+  const objects = objectUses(catalog);
+  for (const [key, list] of Object.entries(objects.uses)) for (const use of list) uses[key]!.push(use);
+  for (const reference of objects.unresolved) unresolved.push(reference);
   const duplicateProcessIds = [...declared].filter(([, slugs]) => slugs.length > 1).map(([id, slugs]) => ({ id, slugs }));
   return { uses, unresolved, duplicateProcessIds };
 }

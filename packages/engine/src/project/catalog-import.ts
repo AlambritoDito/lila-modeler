@@ -23,6 +23,7 @@ import { decodeXml, type ReadCell, type ReadSheet } from '../xlsx-read.js';
 import { parseCatalogCell, type ParsedCatalogCell } from './catalog-cells.js';
 import { isAdoptableId, isKnownCatalogType, type CatalogObject, type KnownCatalogType } from './catalog.js';
 import {
+  addedReferences,
   CatalogError,
   changeOf,
   editedCatalogObject,
@@ -179,6 +180,8 @@ function refusalOf(row: PlannedRow, problem: CatalogProblem, message: string): R
       return { sheet: row.sheet, row: row.row, ...at(problem.reason === 'parent-cycle' ? 'parentRef' : undefined), reason: problem.reason, message };
     case 'no-reference':
       return { sheet: row.sheet, row: row.row, column: problem.field, reason: 'no-reference', message };
+    case 'duplicate-reference':
+      return { sheet: row.sheet, row: row.row, column: problem.field, reason: 'invalid', message };
     case 'no-object':
       return { sheet: row.sheet, row: row.row, column: 'id', reason: 'unknown-id', message };
     case 'unknown-field':
@@ -231,12 +234,6 @@ function runBatch(document: ProjectDocument, rows: readonly PlannedRow[]): { doc
     readonly added: readonly { readonly field: string; readonly type: string; readonly id: string }[];
   }
   let staged: Staged[] = [];
-  const addedRefs = (after: CatalogObject, before: CatalogObject | undefined): Staged['added'] =>
-    [...new Map(Object.entries(REFERENCE_FIELDS[after.type] ?? {}))].flatMap(([field, type]) => {
-      const value = Object.hasOwn(after, field) ? after[field] : undefined;
-      const old = before !== undefined && Object.hasOwn(before, field) ? before[field] : undefined;
-      return typeof value === 'string' && value !== old ? [{ field, type, id: value }] : [];
-    });
   const refuse = (index: number, reason: CatalogImportReason, message: string, column?: string): void => {
     const row = rows[index]!;
     outcomes[index] = { sheet: row.sheet, row: row.row, ...(column === undefined ? {} : { column }), reason, message };
@@ -257,7 +254,7 @@ function runBatch(document: ProjectDocument, rows: readonly PlannedRow[]): { doc
         }
         const after = newCatalogObject(row.type, row.id ?? freshIdAmong(taken, row.type), row.changes);
         taken.add(after.id);
-        staged.push({ index, after, added: addedRefs(after, undefined) });
+        staged.push({ index, after, added: addedReferences(after) });
         continue;
       }
       const key = `${row.type}/${row.id ?? ''}`;
@@ -277,7 +274,7 @@ function runBatch(document: ProjectDocument, rows: readonly PlannedRow[]): { doc
       const after = editedCatalogObject(current, row.baseRevision, row.changes);
       if (after === null) continue;
       updated.add(key);
-      staged.push({ index, before: current, after, added: addedRefs(after, current) });
+      staged.push({ index, before: current, after, added: addedReferences(after, current) });
     } catch (error) {
       if (!(error instanceof CatalogError)) throw error;
       outcomes[index] = refusalOf(row, error.problem, error.message);
@@ -634,7 +631,7 @@ export function planCatalogImport(document: ProjectDocument, sheets: readonly Re
       let expected: CellValue = null;
       if (column.kind === 'companion') {
         const value = c.fields.includes(column.field) ? (c.changes as Record<string, unknown>)[column.field] : current !== undefined && Object.hasOwn(current, column.field) ? current[column.field] : undefined;
-        const target = REFERENCE_FIELDS[c.type]?.[column.field];
+        const target = REFERENCE_FIELDS[c.type]?.[column.field]?.type;
         if (typeof value === 'string') expected = (target === undefined ? undefined : names.get(`${target}/${value}`)) ?? `[${value}]`;
       } else if (current !== undefined) {
         const attachment = Object.hasOwn(current, column.field) ? current[column.field] : undefined;

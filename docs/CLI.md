@@ -487,6 +487,8 @@ same rules. Every subcommand takes the `.lila` as its first positional:
   fields given, with the options of `create`. An option left out keeps its field; `""` removes an
   optional field (MCP's `null`; in `create`, `""` is stored as given, as MCP stores it);
   `--attribute` replaces the whole list and `--clear-attributes` removes it. A revision other than the object's exits `1` with `E-REVISION`: read it again.
+  `create` and `update` refuse (exit `1`) a reference they add to an id that names no object of
+  the expected type; ids already stored are not re-checked.
 - `lila catalog delete <project.lila> <id>` deletes an object nothing uses. One in use exits `1`
   with `E-OBJETO-EN-USO` and the list of its uses, unless `--replace-with <id>` (another object of
   the same type takes over every reference) or `--remove-references`. `--base-revision n` is
@@ -878,7 +880,9 @@ lila run project.lila as-is --process pedido --seed 1 --replications 30 --json r
 
 **Catalog warnings (#95).** For a version 3 `.lila` (a repository with a catalog), `validate` also
 lists the process's references that match no catalog object (`W-REF-SIN-CATALOGO`) and its
-activities without a Responsible role (`W-ACTIVIDAD-SIN-RESPONSABLE`): in a `Catalog warnings (N):`
+activities without a Responsible role (`W-ACTIVIDAD-SIN-RESPONSABLE`), plus, for the whole
+repository, the reference fields of catalog objects that match nothing (`W-REF-SIN-CATALOGO`) or
+repeat an id in a list (`W-REF-DUPLICADA`): in a `Catalog warnings (N):`
 section of the text output, when there are any, and in `catalogWarnings` with `--json`. They never
 change the exit code; a `.bpmn` and a version 1 or 2 project print exactly what they printed before,
 and they are also left out when the process's model cannot be read without losing content
