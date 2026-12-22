@@ -49,6 +49,7 @@ const PARES: readonly (readonly [string, string, string, number])[] = [
   ['selected edge', '--edge', 'bg.surface', 3],
   ['selection on the diagram', '--dia-sel', 'diagram.fill', 3],
   ['flow on the diagram', '--dia-flow', 'diagram.fill', 3],
+  ['flow on the canvas', '--dia-flow', 'canvas.bg', 3],
   ['diagram label', 'diagram.label', 'diagram.fill', 4.5],
   ['error text', '--err', 'bg.surface', 4.5],
   ['error on a selected row', '--err', 'bg.hover', 4.5],
@@ -76,7 +77,7 @@ describe('derived colours of Studio', () => {
       ['--err', 'status.error', ['bg.surface', 'bg.hover'], 4.6],
       ['--edge', 'accent.primary', ['bg.surface', 'bg.base'], 3.1],
       ['--dia-sel', 'diagram.selected', ['diagram.fill', 'canvas.bg'], 3.1],
-      ['--dia-flow', 'diagram.connection', ['diagram.fill'], 3.1],
+      ['--dia-flow', 'diagram.connection', ['diagram.fill', 'canvas.bg'], 3.1],
     ];
     for (const [variable, token, fondos, necesita] of casos) {
       const pasa = fondos.every((f) => ratio(t[token]!, t[f]!) >= necesita);
@@ -130,15 +131,30 @@ describe('derived colours of Studio', () => {
 describe('base.css', () => {
   const css = leer('base.css').replace(/\/\*[\s\S]*?\*\//g, '');
 
+  /** Every selector on its own: commas inside :where() or :is() do not separate them. */
+  const selectores = [...css.matchAll(/([^{};]+)\{/g)]
+    .map((m) => m[1]!.trim())
+    .filter((s) => !s.startsWith('@'))
+    .flatMap((lista) => {
+      let fondo = 0;
+      return [...lista].reduce((partes, c) => {
+        fondo += c === '(' ? 1 : c === ')' ? -1 : 0;
+        if (c === ',' && fondo === 0) partes.push('');
+        else partes[partes.length - 1] += c;
+        return partes;
+      }, ['']);
+    })
+    .map((s) => s.trim());
+
   it('has no selector without .studio', () => {
-    const selectores = [...css.matchAll(/([^{};]+)\{/g)]
-      .map((m) => m[1]!.trim())
-      .filter((s) => !s.startsWith('@'))
-      // Commas inside :where() and :not() do not separate selectors.
-      .flatMap((s) => s.split(/,(?![^(]*\))/))
-      .map((s) => s.trim());
     expect(selectores.length).toBeGreaterThan(50);
     expect(selectores.filter((s) => !/^\.studio(?![\w-])/.test(s))).toEqual([]);
+  });
+
+  it('lets no disabled control answer the pointer', () => {
+    const conPuntero = selectores.filter((s) => /:(hover|active)/.test(s));
+    expect(conPuntero.length).toBeGreaterThan(8);
+    expect(conPuntero.filter((s) => !s.includes(":where(:disabled, [aria-disabled='true']"))).toEqual([]);
   });
 
   it('draws no text under 11 px in any density', () => {

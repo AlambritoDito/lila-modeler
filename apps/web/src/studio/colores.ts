@@ -84,7 +84,8 @@ export function derivar(tokens: Theme['tokens']): Record<Derivado, string> {
     // Lines and marks.
     '--edge': token('accent.primary', 3.1, [panel, base]),
     '--dia-sel': token('diagram.selected', 3.1, [figura, lienzo]),
-    '--dia-flow': token('diagram.connection', 3.1, [figura]),
+    // A diagram without a pool draws its flows straight on the canvas.
+    '--dia-flow': token('diagram.connection', 3.1, [figura, lienzo]),
     '--field-line': hasta(mezclar(panel, color('fg.muted', panel), 0.72), 3.1, [panel, base]),
   };
 }

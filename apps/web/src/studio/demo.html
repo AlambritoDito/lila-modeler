@@ -199,14 +199,16 @@
         <footer class="status"><span class="err">${t.errorsN}</span><span class="warn">${t.warnN}</span><span class="ok">${t.done}</span><span>${t.scenario}</span></footer>`;
 
       // The states at rest: a copy of each :hover, :focus-visible and :active rule of base.css, for an attribute.
-      for (const sheet of document.styleSheets) {
-        for (let i = sheet.cssRules.length - 1; i >= 0; i -= 1) {
-          const rule = sheet.cssRules[i];
+      const atRest = (parent) => {
+        for (let i = parent.cssRules.length - 1; i >= 0; i -= 1) {
+          const rule = parent.cssRules[i];
+          if (rule.media) atRest(rule);
           if (!rule.selectorText?.startsWith('.studio') || !/:(hover|active|focus-visible)/.test(rule.selectorText)) continue;
           const copy = rule.cssText.replace(/:(hover|active|focus-visible)/g, (_, s) => `[data-${s === 'focus-visible' ? 'focus' : s}]`);
-          sheet.insertRule(copy, i + 1);
+          parent.insertRule(copy, i + 1);
         }
-      }
+      };
+      [...document.styleSheets].forEach(atRest);
 
       const studio = document.getElementById('studio');
       studio.dataset.densidad = density;
