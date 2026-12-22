@@ -1,12 +1,13 @@
 import { EventEmitter } from 'node:events';
+import { watch as realWatch } from 'node:fs';
 import type { watch as fsWatch } from 'node:fs';
-import { mkdir, mkdtemp, realpath, utimes, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, mkdtemp, readdir, realpath, rename, rm, symlink, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { encodeLila, withCatalog } from '@lila-modeler/engine/project';
 import type { ProjectDocument } from '@lila-modeler/engine/project';
-import { isOwnSnapshot, readLilaFile, writeLilaFile, writeProjectFolder } from '@lila-modeler/engine/project-fs';
+import { isOwnSnapshot, readLilaFile, readProjectFolder, rememberSnapshot, writeLilaFile, writeProjectFolder } from '@lila-modeler/engine/project-fs';
 import { RELOAD_DEBOUNCE_MS, relevantProjectFile, watchProject } from './projectWatcher.js';
 
 const XML = '<?xml version="1.0"?><bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"/>';
@@ -184,7 +185,7 @@ describe('watchProject on a project folder (#539)', () => {
     const fake = fakeWatch();
     const onChange = vi.fn();
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    watchProject({ target: dir, singleFile: false, isOwn: contado(isOwnSnapshot), onChange, watch: fake.watch });
+    watchProject({ target: dir, singleFile: false, isOwn: contado(isOwnSnapshot), onChange, watch: fake.watch, platform: 'darwin' });
     expect(fake.calls[0]).toEqual([dir, { recursive: true, persistent: false }]);
 
     await writeProjectFolder(dir, documento('v2'));
@@ -257,7 +258,7 @@ describe('watchProject on a project folder (#539)', () => {
     const fake = fakeWatch();
     const onChange = vi.fn();
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    watchProject({ target: dir, singleFile: false, isOwn: contado(isOwnSnapshot), onChange, watch: fake.watch });
+    watchProject({ target: dir, singleFile: false, isOwn: contado(isOwnSnapshot), onChange, watch: fake.watch, platform: 'darwin' });
 
     fake.fire(file);
     await settle();
@@ -283,7 +284,7 @@ describe('watchProject with nested copies and loose diagrams (QA of #551)', () =
     const fake = fakeWatch();
     const onChange = vi.fn();
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    watchProject({ target: dir, singleFile: false, isOwn: contado(isOwnSnapshot), onChange, watch: fake.watch });
+    watchProject({ target: dir, singleFile: false, isOwn: contado(isOwnSnapshot), onChange, watch: fake.watch, platform: 'darwin' });
     await mkdir(join(dir, 'copia-vieja'));
     await writeFile(join(dir, 'copia-vieja', 'model.bpmn'), XML);
     fake.fire(join('copia-vieja', 'model.bpmn'));
@@ -340,7 +341,6 @@ describe('watchProject with the real fs.watch', () => {
         onChange: () => { oido = true; resolve(); },
       });
     });
-    const { rename } = await import('node:fs/promises');
     try {
       for (let intento = 0; intento < 40 && !oido; intento++) {
         // Like an agent through the CLI: temporary file, then rename over the open project.
@@ -353,4 +353,127 @@ describe('watchProject with the real fs.watch', () => {
       watcher.close();
     }
   }, 20_000);
+});
+
+// #1064: Linux only, where the folder is watched one level at a time. No fake timers and no seam:
+// what is under test is what inotify reports.
+describe.runIf(process.platform === 'linux')('watchProject on a project folder on Linux (#1064, #1173)', () => {
+  const DEBOUNCE = 50;
+  const pausa = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+  const abiertos: { close(): void }[] = [];
+  afterEach(() => {
+    for (const watcher of abiertos.splice(0)) watcher.close();
+  });
+
+  async function proyecto(): Promise<{ dir: string; avisos: () => number; espera: (change: () => Promise<unknown>) => Promise<void>; calla: (change: () => Promise<unknown>) => Promise<void>; watched: Map<object, string> }> {
+    const dir = await realpath(await mkdtemp(join(tmpdir(), 'lila-watch-')));
+    await writeProjectFolder(dir, documento());
+    // The real `fs.watch`, keeping count of what is watched and not yet closed.
+    const watched = new Map<object, string>();
+    const watch = ((folder: string, options: object, listener: () => void) => {
+      const watcher = realWatch(folder, options, listener);
+      const close = watcher.close.bind(watcher);
+      watcher.close = () => { watched.delete(watcher); close(); };
+      watched.set(watcher, folder);
+      return watcher;
+    }) as unknown as typeof fsWatch;
+    let n = 0;
+    abiertos.push(watchProject({ target: dir, singleFile: false, isOwn: isOwnSnapshot, debounceMs: DEBOUNCE, watch, onChange: () => { n += 1; } }));
+    const espera = async (change: () => Promise<unknown>): Promise<void> => {
+      await pausa(DEBOUNCE * 3); // Whatever the previous step caused is over.
+      const antes = n;
+      await change();
+      await vi.waitFor(() => expect(n).toBeGreaterThan(antes), { timeout: 5000 });
+      await pausa(DEBOUNCE * 3);
+      // The app reloads: what is on disk now is what it has read, so only a later change is news.
+      for (const entry of await readdir(dir, { recursive: true })) {
+        if (relevantProjectFile(entry)) await rememberSnapshot(join(dir, entry));
+      }
+    };
+    const calla = async (change: () => Promise<unknown>): Promise<void> => {
+      await pausa(DEBOUNCE * 3);
+      const antes = n;
+      await change();
+      await pausa(DEBOUNCE * 6);
+      expect(n).toBe(antes);
+    };
+    return { dir, avisos: () => n, espera, calla, watched };
+  }
+
+  const atomico = async (file: string, text: string): Promise<void> => {
+    await writeFile(`${file}.tmp-agent`, text);
+    await rename(`${file}.tmp-agent`, file);
+  };
+
+  it('notices every change from outside after an own save and after an atomic write', async () => {
+    const { dir, espera, calla } = await proyecto();
+    const model = join(dir, 'model.bpmn');
+    await calla(() => writeProjectFolder(dir, documento('v2')));
+    await espera(() => appendFile(model, '\n'));
+    await espera(() => atomico(model, XML));
+    await espera(() => appendFile(model, '\n'));
+    await espera(() => appendFile(model, '\n'));
+    // Own again after reading it, and its temporary, lock and previous files are no news.
+    await readProjectFolder(dir);
+    await calla(() => writeProjectFolder(dir, documento('v3')));
+    await calla(async () => {
+      for (const name of ['lila-project.json.lock', 'model.bpmn.tmp-1', 'model.bpmn.prev-1']) await writeFile(join(dir, name), 'x');
+    });
+  }, 30_000);
+
+  it('notices new folders, files written before their watch existed, and folders replaced', async () => {
+    const { dir, espera } = await proyecto();
+    const alta = join(dir, 'processes', 'alta');
+    const model = join(alta, 'model.bpmn');
+    // All at once: the model may well be there before `processes/alta` is watched.
+    await espera(async () => { await mkdir(alta, { recursive: true }); await writeFile(model, XML); });
+    await espera(() => appendFile(model, '\n'));
+    await espera(() => rm(join(dir, 'processes'), { recursive: true }));
+    await espera(async () => { await mkdir(alta, { recursive: true }); await writeFile(model, XML); });
+    await espera(() => atomico(model, XML));
+    await espera(() => appendFile(model, '\n'));
+    await espera(() => rename(alta, join(dir, 'processes', 'baja')));
+    await espera(() => appendFile(join(dir, 'processes', 'baja', 'model.bpmn'), '\n'));
+    for (const [folder, name] of [['maps', 'm.json'], ['catalog/role', 'r.json'], ['records/kpi-observation', 'k.json']] as const) {
+      await espera(async () => { await mkdir(join(dir, folder), { recursive: true }); await writeFile(join(dir, folder, name), '{}'); });
+      await espera(() => appendFile(join(dir, folder, name), '\n'));
+    }
+  }, 30_000);
+
+  it('a folder moved out of the project takes its files with it', async () => {
+    const dir2 = await realpath(await mkdtemp(join(tmpdir(), 'lila-fuera-')));
+    const { dir, espera, calla } = await proyecto();
+    const alta = join(dir, 'processes', 'alta');
+    await espera(async () => { await mkdir(alta, { recursive: true }); await writeFile(join(alta, 'model.bpmn'), XML); });
+    await espera(() => rename(alta, join(dir2, 'alta')));
+    await calla(() => appendFile(join(dir2, 'alta', 'model.bpmn'), '\n'));
+  }, 30_000);
+
+  it('watches only the folders of a project, and close() leaves none', async () => {
+    const fuera = await mkdtemp(join(tmpdir(), 'lila-fuera-'));
+    const { dir, espera, calla, watched } = await proyecto();
+    await calla(async () => {
+      for (const folder of ['.git/refs', 'node_modules/x', 'copia-vieja', 'processes/alta/runs', 'catalog/Bad Type']) await mkdir(join(dir, folder), { recursive: true });
+      await symlink(fuera, join(dir, 'maps'));
+      await writeFile(join(fuera, 'ajeno.json'), '{}');
+    });
+    expect([...watched.values()].sort()).toEqual(['', 'catalog', 'processes', 'processes/alta'].map((folder) => join(dir, folder)).sort());
+    await espera(() => appendFile(join(dir, 'model.bpmn'), '\n'));
+    for (const watcher of abiertos.splice(0)) watcher.close();
+    expect(watched.size).toBe(0);
+  }, 30_000);
+
+  it('a folder over the inotify limit is left out, and the rest is still watched', async () => {
+    const dir = await realpath(await mkdtemp(join(tmpdir(), 'lila-watch-')));
+    await writeProjectFolder(dir, documento());
+    await mkdir(join(dir, 'maps'));
+    const watch = ((folder: string, options: object, listener: () => void) => {
+      if (folder !== dir) throw Object.assign(new Error('ENOSPC'), { code: 'ENOSPC' });
+      return realWatch(folder, options, listener);
+    }) as unknown as typeof fsWatch;
+    const onChange = vi.fn();
+    abiertos.push(watchProject({ target: dir, singleFile: false, isOwn: isOwnSnapshot, debounceMs: DEBOUNCE, watch, onChange }));
+    await appendFile(join(dir, 'model.bpmn'), '\n');
+    await vi.waitFor(() => expect(onChange).toHaveBeenCalled(), { timeout: 5000 });
+  });
 });
