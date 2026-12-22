@@ -336,8 +336,9 @@ RM-01 § 3.4 applies unchanged, now seeing these uses:
 - `replaceWith` an object of the **same type** rewrites `ref`. One that would repeat an entry of the
   same list is dropped. A unit is never replaced by a role: today's refusal (`replace-type`) stands.
 - `removeReferences` removes the elements.
-- `adoptReference` turns an unresolved supplier or customer into an object of the type as read. When
-  the element said something else (`type="person"`), its `type` becomes the adopted one.
+- `adoptReference` turns an unresolved supplier or customer into an object of the type as read.
+- All of them change `ref` only. A `type` that is neither `role` nor `unit` stays: it already reads as
+  `unit`.
 
 ### 5.5 Undo
 
@@ -669,7 +670,6 @@ No new IPC channel, storage or dependency. What does not exist:
 | A reference whose expected type is not fixed by its kind | `expectedTypeOf(kind)`, used by the index, the lint, delete, adopt, the cards, the tables and the document | S |
 | Suppliers and customers kept out of the outputs driven by `REF_KINDS` | The element table and its CSV and XLSX make two columns per entry of that list; the new kinds must not join it | S |
 | The live canvas after a catalog delete or its undo | `RELATION_OF` in `apps/web/src/catalogLive.ts` lists the elements it knows, each with only a `ref`; without the new ones the canvas would keep a deleted reference | S |
-| `adoptReference` that also changes a `type` | `rewriteCatalogReferences` changes ids only | S |
 | `external`, malformed and still editable | Units have no boolean, and the boolean fields that exist make their object read-only when malformed | S |
 | Activities in reading order for any process of a file, with their sub-process | `flowOrder` works on the flattened model of one simulated process | S |
 | The walk of § 6.2 | Nothing goes past one step; `processTree` has direct callers and up to 100 paths | M |

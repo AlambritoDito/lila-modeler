@@ -351,7 +351,7 @@ RM-01 § 3.4 vale sin cambios, y ahora ve estos usos:
   lista se quita. Una unidad nunca se sustituye por un rol: sigue el rechazo de hoy (`replace-type`).
 - `removeReferences` quita los elementos.
 - `adoptReference` convierte un proveedor o cliente sin resolver en un objeto del tipo según se lee.
-  Cuando el elemento decía otra cosa (`type="person"`), su `type` pasa a ser el adoptado.
+- Todas cambian solo `ref`. Un `type` que no es ni `role` ni `unit` se queda: ya se lee como `unit`.
 
 ### 5.5 Deshacer
 
@@ -697,7 +697,6 @@ Ningún canal IPC, almacenamiento ni dependencia nuevos. Lo que no existe:
 | Una referencia cuyo tipo esperado no lo fija su clase | `expectedTypeOf(kind)`, que usan el índice, el lint, borrar, adoptar, las fichas, las tablas y el documento | S |
 | Proveedores y clientes fuera de las salidas que salen de `REF_KINDS` | La tabla de elementos y sus CSV y XLSX hacen dos columnas por entrada de esa lista; las clases nuevas no deben entrar en ella | S |
 | El lienzo vivo tras un borrado del catálogo o su deshacer | `RELATION_OF` en `apps/web/src/catalogLive.ts` lista los elementos que conoce, cada uno con solo un `ref`; sin los nuevos, el lienzo conservaría una referencia borrada | S |
-| `adoptReference` que además cambia un `type` | `rewriteCatalogReferences` solo cambia ids | S |
 | `external`, mal formado y aun así editable | Las unidades no tienen ningún booleano, y los campos booleanos que existen vuelven su objeto de solo lectura cuando están mal formados | S |
 | Actividades en orden de lectura para cualquier proceso de un archivo, con su subproceso | `flowOrder` trabaja sobre el modelo aplanado de un solo proceso simulado | S |
 | El recorrido de § 6.2 | Nada pasa de un paso; `processTree` tiene quienes llaman directamente y hasta 100 caminos | M |
