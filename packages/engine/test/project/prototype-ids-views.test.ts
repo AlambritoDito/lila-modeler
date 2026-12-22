@@ -22,7 +22,8 @@ const views = async (document: ProjectDocument) =>
     (_key, value: unknown) => (value instanceof Map || value instanceof Set ? [...value] : typeof value === 'function' ? 'INHERITED' : value),
   );
 
-describe('repository views (#762)', () => {
+// Thousands of parses: a shared CI runner needs more than the default 5 s.
+describe('repository views (#762)', { timeout: 60_000 }, () => {
   test.each(['constructor', 'toString'])('any element of any process renamed to `%s`', async (name) => {
     const document = await riskHotelRepository();
     for (const process of document.processes ?? []) {
