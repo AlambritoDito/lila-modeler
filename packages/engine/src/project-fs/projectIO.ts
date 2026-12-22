@@ -1808,8 +1808,11 @@ interface CopyPlan {
   readonly names: readonly string[];
   /** The kept entries, as writes. */
   readonly writes: readonly PendingWrite[];
-  /** The folders the kept entries need, from the shallowest. */
-  readonly folders: readonly string[];
+  /**
+   * The folders the kept entries need, from the shallowest. Asked for only after `copyRemovals` has
+   * looked up every name on disk, so one too long for the destination is refused before (#1079).
+   */
+  readonly folders: () => readonly string[];
   readonly objects: ReadonlyMap<string, Uint8Array>;
   /** What the save reports about its attachments, once committed. */
   readonly report: () => WriteReport;
@@ -1856,10 +1859,7 @@ async function planCopy(dir: string, document: ProjectDocument, kept: KeptEntrie
   // Attachment entries go first (§ 14.2, "Commit order"): a crash leaves at most unreferenced ones.
   const attachments: PendingWrite[] = [];
   const others: PendingWrite[] = [];
-  const folders = new Set<string>();
-  const folderOf = (segments: readonly string[]): void => {
-    for (let i = 1; i < segments.length; i++) folders.add(join(dir, ...segments.slice(0, i)));
-  };
+  const paths: { readonly path: string; readonly dest: string }[] = [];
   const referred = referredEntries(document.catalog ?? []);
   const measured = new Map<string, Measured>();
   const wrote: string[] = [];
@@ -1882,14 +1882,14 @@ async function planCopy(dir: string, document: ProjectDocument, kept: KeptEntrie
     }
     // Written where the folder path lands (`maps//x.json` at `maps/x.json`); the clash check above
     // compared those paths.
-    const segments = folderEntryPath(target).split('/');
-    folderOf(segments);
-    const write: PendingWrite = { dest: join(dir, ...segments), content };
-    if (segments[0] !== 'attachments') {
+    const entry = folderEntryPath(target);
+    const dest = join(dir, ...entry.split('/'));
+    paths.push({ path: entry, dest });
+    const write: PendingWrite = { dest, content };
+    if (!entry.startsWith('attachments/')) {
       others.push(write);
       continue;
     }
-    const entry = segments.join('/');
     if (!isAttachmentEntry(entry)) {
       attachments.push({ ...write, guard: noSymlinks(dir, entry) });
       continue;
@@ -1907,7 +1907,7 @@ async function planCopy(dir: string, document: ProjectDocument, kept: KeptEntrie
     const from = carriedFrom.get(name);
     const content = from === undefined ? null : await carried(from);
     const dest = join(dir, ...name.split('/'));
-    folderOf(name.split('/'));
+    paths.push({ path: name, dest });
     const carry = (): void => {
       wrote.push(name);
       const seen = (found: Measured): void => void measured.set(name, found);
@@ -1947,7 +1947,7 @@ async function planCopy(dir: string, document: ProjectDocument, kept: KeptEntrie
   return {
     names,
     writes: [...attachments, ...others],
-    folders: [...folders].sort((a, b) => a.length - b.length),
+    folders: () => foldersOf(paths),
     objects: kept.objects,
     report,
   };
@@ -2099,6 +2099,33 @@ async function planAttachments(dir: string, document: ProjectDocument, options: 
     return writeReport(document, written, removed, (entry) => has.has(entry) && !gone.has(entry), measured);
   };
   return { writes, removals, report };
+}
+
+/** A folder and, by name, those inside it. */
+type FolderTree = Map<string, FolderTree>;
+
+/**
+ * The folders of each `dest` below the copy's, `path` being the part inside it: once each, from the
+ * shallowest. Each is a slice of its `dest`, not a path built from its segments (#1079).
+ */
+function foldersOf(paths: readonly { readonly path: string; readonly dest: string }[]): string[] {
+  const root: FolderTree = new Map();
+  const folders: string[] = [];
+  for (const { path, dest } of paths) {
+    let node = root;
+    let end = dest.length - path.length;
+    for (const segment of path.split('/').slice(0, -1)) {
+      end += segment.length;
+      let next = node.get(segment);
+      if (next === undefined) {
+        node.set(segment, (next = new Map()));
+        folders.push(dest.slice(0, end));
+      }
+      node = next;
+      end += 1; // the separator
+    }
+  }
+  return folders.sort((a, b) => a.length - b.length);
 }
 
 /**
@@ -2823,7 +2850,7 @@ async function writeFolder(
     copy === null
       ? [...(attachments?.writes ?? []), ...trackedWrites, ...runWrites, ...(attachments?.removals ?? [])]
       : [...copy.writes, ...trackedWrites.filter((w) => w !== manifestWrite), ...runWrites, ...early, manifestWrite, ...late];
-  const folders = [...(copy?.folders ?? []), ...((attachments?.writes.length ?? 0) > 0 ? [join(dir, 'attachments')] : [])];
+  const folders = [...(copy?.folders() ?? []), ...((attachments?.writes.length ?? 0) > 0 ? [join(dir, 'attachments')] : [])];
   const creatable = new Set([runsDir, ...folders]);
   for (const folder of folders) await assertDirUsable(folder);
 
@@ -3022,7 +3049,7 @@ async function writeRepositoryFolder(
   };
   const { early, late } = copy === null ? { early: [], late: [] } : await copyRemovals(dir, copy, [...removals, ...catalog.removals]);
   const replaced = [...early, ...late];
-  for (const folder of copy?.folders ?? []) {
+  for (const folder of copy?.folders() ?? []) {
     await assertDirUsable(folder);
     creatable.add(folder);
   }

@@ -24,6 +24,7 @@ const NARROWER: ReadonlyMap<string, (args: Args) => string | null> = new Map([
   // A smaller one than the caller's, too.
   ['list_kpi_measurements', (args: Args) => (args['limit'] === 1 ? null : '`limit`')],
   ['get_repository_summary', unless('section')],
+  ['get_impact_report', unless('section')],
   // `detail` defaults to the summary, and `saveTo` only adds a file.
   ['run_simulation', (args: Args) => (args['detail'] === 'full' ? SUMMARY : null)],
   // `all` is "full" by another name, and is refused with the summary.

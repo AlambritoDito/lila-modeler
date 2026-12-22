@@ -838,22 +838,28 @@ export function folderNameKey(name: string): string {
  * them; the pair is `[earlier, later]` in that order, as found. `null` when no two names collide.
  */
 export function folderNameClash(names: Iterable<string>): readonly [string, string] | null {
-  const files = new Map<string, string>();
-  const folders = new Map<string, string>();
-  for (const name of names) {
-    const key = folderNameKey(name);
-    const clash = files.get(key) ?? folders.get(key);
-    if (clash !== undefined) return [clash, name];
-    const segments = key.split('/');
-    for (let i = 1; i < segments.length; i++) {
-      const folder = segments.slice(0, i).join('/');
-      const file = files.get(folder);
-      if (file !== undefined) return [file, name];
-      if (!folders.has(folder)) folders.set(folder, name);
-    }
-    files.set(key, name);
+  const list = [...names];
+  // Each key ends in `/`, so whatever a path holds, or is, starts with its key; sorted, those follow
+  // it in one run. No folder of a path is ever built: the cost stays that of the names (#1079).
+  const keys = list.map((name) => `${folderNameKey(name)}/`);
+  const order = keys.map((_, i) => i).sort((a, b) => (keys[a]! < keys[b]! ? -1 : keys[a]! > keys[b]! ? 1 : a - b));
+  /** The keys the current one starts with, each with the earliest name of it and of those before. */
+  const above: { readonly key: string; readonly first: number }[] = [];
+  /** The first name that clashes with an earlier one. */
+  let later = Infinity;
+  for (const i of order) {
+    const key = keys[i]!;
+    while (above.length > 0 && !key.startsWith(above.at(-1)!.key)) above.pop();
+    const top = above.at(-1);
+    if (top !== undefined) later = Math.min(later, Math.max(top.first, i));
+    above.push({ key, first: Math.min(i, top?.first ?? i) });
   }
-  return null;
+  if (later === Infinity) return null;
+  // The names before it do not clash, so those it clashes with are one file of its own path, the
+  // names inside it, or one file on its way, never two kinds: the earliest is the one to name.
+  const key = keys[later]!;
+  const earlier = keys.findIndex((other) => other.startsWith(key) || key.startsWith(other));
+  return [list[earlier]!, list[later]!];
 }
 
 /** Entry names of a `.lila`, in the order the archive stores them. */
