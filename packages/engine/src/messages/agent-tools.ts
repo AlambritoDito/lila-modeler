@@ -21,6 +21,25 @@ export interface AgentToolMessages {
   emptyRoleRef: () => string;
   unknownRefKind: (kind: string, accepted: string) => string;
   emptyRef: (kind: string) => string;
+  // Suppliers and customers (RM-06 § 7)
+  notAProcess: (id: string) => string;
+  partyType: (type: string) => string;
+  partyAndClear: (option: string, clear: string) => string;
+  partiesRemovedFromPools: (count: number, dryRun: boolean) => string;
+  sipocTable: () => string;
+  sipocSuppliers: () => string;
+  sipocInputs: () => string;
+  sipocProcess: () => string;
+  sipocOutputs: () => string;
+  sipocCustomers: () => string;
+  sipocExternal: () => string;
+  sipocExternalFrom: (unit: string) => string;
+  sipocInside: (element: string) => string;
+  sipocCalls: (process: string) => string;
+  sipocNotRelated: () => string;
+  sipocNotLookedUp: () => string;
+  sipocDataObjects: (process: string, count: number) => string;
+  sipocOutside: (count: number) => string;
   unknownAttribute: (key: string, available: string) => string;
   ambiguousAttribute: (name: string, ids: string) => string;
   attributeNotApplicable: (name: string, appliesTo: string, id: string, category: string) => string;
@@ -64,6 +83,7 @@ export interface AgentToolMessages {
   bpmnEmpty: () => string;
   // #645: a model whose simulated process is left undrawn by `create_project` / `put_process_bpmn`
   diagramUnreadable: (detail: string) => string;
+  diagramRefused: (detail: string) => string;
   diagramPartial: (missing: readonly string[]) => string;
   diagramLayoutFailed: (detail: string) => string;
   putScenarioBroken: (detail: string) => string;
@@ -214,6 +234,8 @@ export interface AgentToolMessages {
   patchDryRun: (entry: string) => string;
   patchManifestUnreadable: (manifest: string) => string;
   patchManifestMissing: (manifest: string) => string;
+  patchManifestNeverWritten: (manifest: string) => string;
+  patchSaveCut: (project: string) => string;
   patchProjectBusy: (lock: string) => string;
   patchNotRaised: (project: string) => string;
   patchRequired: () => string;
@@ -269,6 +291,7 @@ export interface AgentToolMessages {
   measurementSheet: (why: 'none' | 'missing' | 'repeated', column: string) => string;
   measurementCellType: (column: string, cause: 'formula' | 'shown' | 'number' | 'date') => string;
   measurementDuplicateRow: (row: number) => string;
+  measurementAlike: () => string;
   catalogUpgradeNote: () => string;
   // `lila catalog` (#673)
   catalogListHeader: (file: string, count: number, version: number) => string;
@@ -421,6 +444,15 @@ export interface AgentToolMessages {
   kpiMeasurementsHeader: (key: string, total: number, shown: number) => string;
   kpiWrite: (key: string, counts: { added: number; replaced: number; unchanged: number; deleted: number }, state: 'written' | 'dry-run' | 'no-change') => string;
   kpiBadDate: (value: string) => string;
+  kpiSheetExported: (file: string, rows: number) => string;
+  kpiImportDiscarded: (measurement: string) => string;
+  kpiSheetLeftOut: (key: string, file: string, why: string) => string;
+  kpiImportMoreStored: (count: number) => string;
+  kpiImportSummary: (
+    file: string,
+    counts: { added: number; replaced: number; unchanged: number; refused: number; discarded: number },
+    state: 'written' | 'dry-run' | 'no-change',
+  ) => string;
   kpiLilaOnly: (file: string) => string;
   kpiMeasurementsGone: (count: number, dryRun: boolean) => string;
   insightNoData: () => string;
@@ -439,11 +471,30 @@ const en: AgentToolMessages = {
   unknownElement: (id, slug, file) => `no element of process ${slug} in ${file} has the id "${id}"; nothing was written.`,
   contentLoss: (detail) =>
     `the model has content that cannot be written back without losing it, so it cannot be annotated: ${detail}`,
-  nothingToAnnotate: () => 'pass at least one of documentation, responsibilities, refs or attributes.',
+  nothingToAnnotate: () => 'pass at least one of documentation, responsibilities, refs, attributes, suppliers or customers.',
   raciType: (type) => `"${type}" is not a RACI type; use R, A, C or I.`,
   emptyRoleRef: () => 'every responsibility needs a roleRef.',
   unknownRefKind: (kind, accepted) => `"${kind}" is not a kind of reference; use one of ${accepted}.`,
   emptyRef: (kind) => `a ${kind} reference cannot be empty.`,
+  notAProcess: (id) => `${id}: suppliers and customers go on a process, or on a pool that has one.`,
+  partyType: (type) => `a supplier or customer is a role or a unit, not "${type}".`,
+  partyAndClear: (option, clear) => `${option} and ${clear} cannot be used together.`,
+  partiesRemovedFromPools: (count, dryRun) =>
+    `${count} supplier or customer ${count === 1 ? 'entry' : 'entries'} written on a pool of the process ${dryRun ? 'would be' : count === 1 ? 'was' : 'were'} removed from it; the list is written on the process.`,
+  sipocTable: () => 'Table',
+  sipocSuppliers: () => 'Suppliers',
+  sipocInputs: () => 'Inputs',
+  sipocProcess: () => 'Process',
+  sipocOutputs: () => 'Outputs',
+  sipocCustomers: () => 'Customers',
+  sipocExternal: () => 'external',
+  sipocExternalFrom: (unit) => `external (from ${unit})`,
+  sipocInside: (element) => `inside ${element}`,
+  sipocCalls: (process) => `calls ${process}`,
+  sipocNotRelated: () => 'The columns are not related by row: the first supplier does not provide the first input.',
+  sipocNotLookedUp: () => 'Ids were not looked up: the project has no catalog.',
+  sipocDataObjects: (process, count) => `Data objects and data stores not listed (${process}): ${count}`,
+  sipocOutside: (count) => `References outside any process, not listed: ${count}`,
   unknownAttribute: (key, available) => `no extended attribute has the id or name "${key}"; defined: ${available}.`,
   ambiguousAttribute: (name, ids) => `the name "${name}" is shared by the attributes ${ids}; use the id.`,
   attributeNotApplicable: (name, appliesTo, id, category) =>
@@ -491,6 +542,7 @@ const en: AgentToolMessages = {
   putReplaceName: () => 'with mode "replace" the process keeps its name; `name` only names a process that is added. Nothing was written.',
   putEmptyName: () => '`name` cannot be blank: leave it out to name the process after its pool, process or file. Nothing was written.',
   bpmnEmpty: () => '`bpmn` is empty: give inline BPMN XML (starting with `<`) or the path to a .bpmn file. Nothing was written.',
+  diagramRefused: (detail) => `the process it simulates has no diagram (BPMN DI) and was saved as given: ${detail}`,
   diagramUnreadable: (detail) =>
     `the process it simulates has no diagram (BPMN DI) and was saved as given: bpmn-moddle cannot read the model whole (${detail}), so laying it out would lose that content. export_diagram cannot draw it; add the diagram in a BPMN editor.`,
   diagramPartial: (missing) =>
@@ -750,6 +802,12 @@ const en: AgentToolMessages = {
   kpiWrite: (key, c, state) =>
     `${key}: ${c.added} added, ${c.replaced} replaced, ${c.unchanged} unchanged, ${c.deleted} deleted (${{ written: 'written', 'dry-run': 'dry run, nothing written', 'no-change': 'nothing to change' }[state]})`,
   kpiBadDate: (value) => `"${value}" is not a date (YYYY-MM-DD).`,
+  kpiSheetExported: (file, rows) => `KPI sheet written: ${file} (rows: ${rows})`,
+  kpiImportDiscarded: (measurement) => `discards: ${measurement}`,
+  kpiSheetLeftOut: (key, file, why) => `${key} is not in the sheet: ${file}: ${why}`,
+  kpiImportMoreStored: (count) => `(stored values not quoted here: ${count}; \`lila kpi measurements\` lists them all)`,
+  kpiImportSummary: (file, c, state) =>
+    `${file}: ${c.added} added, ${c.replaced} replaced, ${c.unchanged} unchanged, ${c.refused} refused, ${c.discarded} discarded (${{ written: 'written', 'dry-run': 'dry run, nothing written', 'no-change': 'nothing written' }[state]})`,
   kpiLilaOnly: (file) => `${file} is a folder: the KPI commands open a .lila file only.`,
   kpiMeasurementsGone: (count, dryRun) => `${count === 1 ? '1 measurement' : `${count} measurements`} ${dryRun ? 'would be deleted with it' : 'deleted with it'}.`,
   insightNoData: () => 'no data',
@@ -815,6 +873,10 @@ const en: AgentToolMessages = {
   scenarioShowNotes: (count) => `${count} ${count === 1 ? 'note' : 'notes'} from the validator:`,
   scenarioShowRunnable: (runnable) => (runnable ? 'It can run.' : 'It cannot run as it is: see the errors above.'),
   patchDryRun: (entry) => `Dry run: the result validates and would be written to ${entry}; nothing was written.`,
+  patchManifestNeverWritten: (manifest) =>
+    `${manifest} is missing and only a temporary copy of it is there: a save that was creating this project was cut short, or is running. Nothing was written. Wait for it and try again; if none is running, delete the "lila-project.json.tmp-*" leftovers.`,
+  patchSaveCut: (project) =>
+    `another program took over while this write was paused, so it stopped halfway: the files of ${project} may be from two saves. The previous copies are beside them (*.prev-*). Check them, then try again.`,
   patchManifestMissing: (manifest) =>
     `${manifest} is missing while a save has its folder open, or one was cut short. Nothing was written. Wait for the save to end and try again; if none is running, rename the newest "lila-project.json.prev-*" back to "lila-project.json" (or, if the folder is no longer a project, delete the "lila-project.json.*" leftovers).`,
   patchProjectBusy: (lock) =>
@@ -877,7 +939,7 @@ const en: AgentToolMessages = {
   measurementElementUnchecked: (element, process) => `the element ${element} of process ${process} was not checked against its diagram.`,
   measurementSheet: (why, column) =>
     why === 'none'
-      ? 'the workbook has no visible sheet named "kpi-observation", nor a single visible sheet to read instead.'
+      ? 'there is no sheet to read: a sheet named "kpi-observation" must be visible and the only one of that name; without a sheet of that name, the workbook must have exactly one visible sheet.'
       : `the sheet has ${why === 'missing' ? 'no' : 'more than one'} "${column}" column.`,
   measurementCellType: (column, cause) =>
     `"${column}" ${
@@ -889,6 +951,7 @@ const en: AgentToolMessages = {
       }[cause]
     }`,
   measurementDuplicateRow: (row) => `it is for the same KPI, place and date as row ${row}; neither is written.`,
+  measurementAlike: () => '"element" is not valid: a sheet writes two stored elements the same way, and only a row equal to a stored value of one of them says which is meant.',
   catalogUnreadableMeasurements: (key, file) =>
     `the measurements of ${key} (${file}) could not be read and are kept as they are; fix or remove that file by hand before deleting the KPI. Nothing was deleted.`,
   catalogUpgradeNote: () =>
@@ -941,11 +1004,30 @@ const es: AgentToolMessages = {
   unknownElement: (id, slug, file) => `ningún elemento del proceso ${slug} de ${file} tiene el id "${id}"; no se escribió nada.`,
   contentLoss: (detail) =>
     `el modelo tiene contenido que no se puede volver a escribir sin perderlo, así que no se puede anotar: ${detail}`,
-  nothingToAnnotate: () => 'pasa al menos uno de documentation, responsibilities, refs o attributes.',
+  nothingToAnnotate: () => 'pasa al menos uno de documentation, responsibilities, refs, attributes, suppliers o customers.',
   raciType: (type) => `"${type}" no es un tipo RACI; usa R, A, C o I.`,
   emptyRoleRef: () => 'cada responsabilidad necesita un roleRef.',
   unknownRefKind: (kind, accepted) => `"${kind}" no es un tipo de referencia; usa uno de ${accepted}.`,
   emptyRef: (kind) => `una referencia ${kind} no puede estar vacía.`,
+  notAProcess: (id) => `${id}: los proveedores y clientes van en un proceso, o en un pool que tenga uno.`,
+  partyType: (type) => `un proveedor o cliente es un rol o una unidad, no "${type}".`,
+  partyAndClear: (option, clear) => `${option} y ${clear} no se pueden usar juntos.`,
+  partiesRemovedFromPools: (count, dryRun) =>
+    `${count} ${count === 1 ? 'entrada' : 'entradas'} de proveedores o clientes ${count === 1 ? 'escrita' : 'escritas'} en un pool del proceso ${dryRun ? (count === 1 ? 'se quitaría' : 'se quitarían') : count === 1 ? 'se quitó' : 'se quitaron'} de él; la lista se escribe en el proceso.`,
+  sipocTable: () => 'Tabla',
+  sipocSuppliers: () => 'Proveedores',
+  sipocInputs: () => 'Entradas',
+  sipocProcess: () => 'Proceso',
+  sipocOutputs: () => 'Salidas',
+  sipocCustomers: () => 'Clientes',
+  sipocExternal: () => 'externo',
+  sipocExternalFrom: (unit) => `externo (por ${unit})`,
+  sipocInside: (element) => `dentro de ${element}`,
+  sipocCalls: (process) => `llama a ${process}`,
+  sipocNotRelated: () => 'Las columnas no se relacionan por fila: el primer proveedor no entrega la primera entrada.',
+  sipocNotLookedUp: () => 'Los ids no se buscaron: el proyecto no tiene catálogo.',
+  sipocDataObjects: (process, count) => `Objetos y almacenes de datos sin listar (${process}): ${count}`,
+  sipocOutside: (count) => `Referencias fuera de todo proceso, sin listar: ${count}`,
   unknownAttribute: (key, available) => `ningún atributo extendido tiene el id o el nombre "${key}"; definidos: ${available}.`,
   ambiguousAttribute: (name, ids) => `el nombre "${name}" lo comparten los atributos ${ids}; usa el id.`,
   attributeNotApplicable: (name, appliesTo, id, category) =>
@@ -993,6 +1075,7 @@ const es: AgentToolMessages = {
   putReplaceName: () => 'con mode "replace" el proceso conserva su nombre; `name` solo nombra un proceso que se añade. No se escribió nada.',
   putEmptyName: () => '`name` no puede estar en blanco: omítelo para que el proceso tome el nombre de su pool, de su proceso o del archivo. No se escribió nada.',
   bpmnEmpty: () => '`bpmn` está vacío: da el XML BPMN en línea (empieza por `<`) o la ruta de un .bpmn. No se escribió nada.',
+  diagramRefused: (detail) => `el proceso que simula no tiene diagrama (BPMN DI) y se guardó como llegó: ${detail}`,
   diagramUnreadable: (detail) =>
     `el proceso que simula no tiene diagrama (BPMN DI) y se guardó como llegó: bpmn-moddle no puede leer el modelo entero (${detail}), así que maquetarlo perdería ese contenido. export_diagram no puede dibujarlo; añade el diagrama en un editor BPMN.`,
   diagramPartial: (missing) =>
@@ -1252,6 +1335,12 @@ const es: AgentToolMessages = {
   kpiWrite: (key, c, state) =>
     `${key}: ${c.added} añadidas, ${c.replaced} reemplazadas, ${c.unchanged} sin cambios, ${c.deleted} borradas (${{ written: 'escrito', 'dry-run': 'simulacro, no se escribió nada', 'no-change': 'nada que cambiar' }[state]})`,
   kpiBadDate: (value) => `"${value}" no es una fecha (AAAA-MM-DD).`,
+  kpiSheetExported: (file, rows) => `Hoja de KPI escrita: ${file} (filas: ${rows})`,
+  kpiImportDiscarded: (measurement) => `descarta: ${measurement}`,
+  kpiSheetLeftOut: (key, file, why) => `${key} no está en la hoja: ${file}: ${why}`,
+  kpiImportMoreStored: (count) => `(valores guardados que aquí no se citan: ${count}; \`lila kpi measurements\` los lista todos)`,
+  kpiImportSummary: (file, c, state) =>
+    `${file}: ${c.added} añadidas, ${c.replaced} reemplazadas, ${c.unchanged} sin cambios, ${c.refused} rechazadas, ${c.discarded} descartadas (${{ written: 'escrito', 'dry-run': 'simulacro, no se escribió nada', 'no-change': 'no se escribió nada' }[state]})`,
   kpiLilaOnly: (file) => `${file} es una carpeta: los comandos de KPI solo abren un archivo .lila.`,
   kpiMeasurementsGone: (count, dryRun) =>
     count === 1 ? `${dryRun ? 'Se borraría' : 'Se borró'} con él 1 medición.` : `${dryRun ? 'Se borrarían' : 'Se borraron'} con él ${count} mediciones.`,
@@ -1318,6 +1407,10 @@ const es: AgentToolMessages = {
   scenarioShowNotes: (count) => `${count} ${count === 1 ? 'nota' : 'notas'} del validador:`,
   scenarioShowRunnable: (runnable) => (runnable ? 'Se puede correr.' : 'No se puede correr así: mira los errores de arriba.'),
   patchDryRun: (entry) => `Simulacro: el resultado valida y se escribiría en ${entry}; no se escribió nada.`,
+  patchManifestNeverWritten: (manifest) =>
+    `falta ${manifest} y solo hay una copia temporal suya: un guardado que creaba este proyecto quedó cortado, o está en curso. No se escribió nada. Espera y vuelve a intentarlo; si no hay ninguno en curso, borra los restos "lila-project.json.tmp-*".`,
+  patchSaveCut: (project) =>
+    `otro programa tomó el relevo mientras esta escritura estaba detenida y se cortó a la mitad: los archivos de ${project} pueden ser de dos guardados. Las copias anteriores quedan al lado (*.prev-*). Revísalas y vuelve a intentarlo.`,
   patchManifestMissing: (manifest) =>
     `falta ${manifest} mientras un guardado tiene abierta su carpeta, o uno quedó cortado. No se escribió nada. Espera a que termine y vuelve a intentarlo; si no hay ninguno en curso, devuelve el nombre "lila-project.json" al "lila-project.json.prev-*" más reciente (o, si la carpeta ya no es un proyecto, borra los restos "lila-project.json.*").`,
   patchProjectBusy: (lock) =>
@@ -1380,7 +1473,7 @@ const es: AgentToolMessages = {
   measurementElementUnchecked: (element, process) => `el elemento ${element} del proceso ${process} no se comprobó contra su diagrama.`,
   measurementSheet: (why, column) =>
     why === 'none'
-      ? 'el libro no tiene una hoja visible llamada "kpi-observation", ni una sola hoja visible que leer en su lugar.'
+      ? 'no hay hoja que leer: una hoja llamada "kpi-observation" debe estar visible y ser la única con ese nombre; sin una hoja con ese nombre, el libro debe tener exactamente una hoja visible.'
       : `la hoja ${why === 'missing' ? 'no tiene la' : 'tiene más de una'} columna "${column}".`,
   measurementCellType: (column, cause) =>
     `"${column}" ${
@@ -1392,6 +1485,7 @@ const es: AgentToolMessages = {
       }[cause]
     }`,
   measurementDuplicateRow: (row) => `es del mismo KPI, lugar y fecha que la fila ${row}; no se escribe ninguna.`,
+  measurementAlike: () => '"element" no es válido: una hoja escribe igual dos elementos guardados, y solo una fila igual a un valor guardado de uno de ellos dice cuál es.',
   catalogUnreadableMeasurements: (key, file) =>
     `las mediciones de ${key} (${file}) no se pudieron leer y se conservan tal cual; corrige o quita ese archivo a mano antes de borrar el KPI. No se borró nada.`,
   catalogUpgradeNote: () =>

@@ -14,11 +14,12 @@ const EXPANDED_ISO = /^[+-]\d{6}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/;
  * The text of one field before quoting: a text value that starts with `=`, `+`, `-`, `@`, TAB or CR
  * gets a leading `'`, so a spreadsheet does not run it as a formula (OWASP CSV injection, #743);
  * numbers are never touched, and neither is an expanded-year ISO timestamp
- * (`-000001-12-31T23:00:00.000Z`). `''` for an empty value.
+ * (`-000001-12-31T23:00:00.000Z`). One that already has apostrophes before that sign gets one more,
+ * so `csvUnprefix` gives it back. `''` for an empty value.
  */
 export function csvText(value: CsvValue): string {
   if (value === null || value === undefined) return '';
-  const formula = typeof value === 'string' && /^[=+\-@\t\r]/.test(value) && !EXPANDED_ISO.test(value);
+  const formula = typeof value === 'string' && /^'*[=+\-@\t\r]/.test(value) && !EXPANDED_ISO.test(value);
   return formula ? `'${value}` : String(value);
 }
 
@@ -29,13 +30,12 @@ export function csvCell(value: CsvValue): string {
 }
 
 /**
- * The inverse of the formula rule of `csvText` (#822): a text that starts with `'` followed by `=`,
- * `+`, `-`, `@`, TAB or CR loses exactly that one `'`; any other text comes back as it is (`'quoted`
- * and `''=x` included). A value that itself starts with `'=` therefore cannot be written through a
- * CSV: it reads back as `=`.
+ * The inverse of the formula rule of `csvText` (#822): a text that starts with one or more `'`
+ * followed by `=`, `+`, `-`, `@`, TAB or CR loses exactly one `'`; any other text comes back as it is
+ * (`'quoted` included).
  */
 export function csvUnprefix(text: string): string {
-  return /^'[=+\-@\t\r]/.test(text) ? text.slice(1) : text;
+  return /^'+[=+\-@\t\r]/.test(text) ? text.slice(1) : text;
 }
 
 function csvRow(values: readonly CsvValue[]): string {

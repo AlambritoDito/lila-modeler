@@ -77,6 +77,7 @@ const MANUAL_COLUMNS: Record<ManualColumn, string> = {
   name: 'Name', description: 'Description', parent: 'Parent unit', roles: 'Roles', head: 'Heads its unit', heldBy: 'Held by', url: 'URL',
   file: 'File', assessedOn: 'Assessed on', evidence: 'Evidence', measuredIn: 'Unit', target: 'Target', direction: 'Direction',
   source: 'Source', attributes: 'Attributes', usedIn: 'Used in', positions: 'Positions',
+  where: 'Where', value: 'Value', status: 'Status', date: 'Date',
 };
 
 /** Typed by `RefKind`: a new kind does not compile until it has its word. */
@@ -117,6 +118,10 @@ const EN_USAGE = `Usage: lila validate <file.bpmn|project.lila> [--process slug]
                        [--process slug] [--run id|latest] [--scenario name] [--force]
        lila export results <project.lila|folder> --out book.xlsx|directory [--format xlsx|csv]
                            [--process slug] [--run id|latest] [--scenario name] [--force]
+       lila export manual <project.lila> --out file.docx|file.html [--format docx|html]
+                          [--process slug ...] [--persons] [--force] [--locale en|es]
+       lila export risk-report <project.lila> --out file.docx|file.html [--format docx|html]
+                               [--persons] [--force] [--locale en|es]
        lila process create --outline <outline.json> -p <project.lila> [--name name]
                            [--process slug] [--dry-run] [--json]
        lila process show -p <project.lila> [--process slug] [--json]
@@ -124,7 +129,9 @@ const EN_USAGE = `Usage: lila validate <file.bpmn|project.lila> [--process slug]
                          [--dry-run] [--no-layout] [--json]
        lila process annotate <project.lila> <elementId> [--process slug] [--documentation text]
                              [--responsibility R|A|C|I:role ...] [--clear-responsibilities]
-                             [--ref kind=id ...] [--attribute id=value ...] [--dry-run] [--json]
+                             [--ref kind=id ...] [--attribute id=value ...]
+                             [--supplier unit=id|role=id ...|--clear-suppliers]
+                             [--customer unit=id|role=id ...|--clear-customers] [--dry-run] [--json]
        lila process raci <project.lila> [--process slug] [--json|--csv]
        lila process export-bpmn -p <project.lila> [--process slug] [--out file.bpmn] [--force]
        lila process import -p <project.lila> --bpmn <file.bpmn> [--replace] [--process slug]
@@ -195,9 +202,12 @@ const EN_USAGE = `Usage: lila validate <file.bpmn|project.lila> [--process slug]
        lila insights process <project.lila> [--process slug]
        lila insights object <project.lila> --id id [--type type]
        lila insights summary <project.lila>
+       lila insights sipoc <project.lila> [--process slug] [--csv out.csv]
                           (every lila insights subcommand also takes [--json] [--xlsx out.xlsx
                           [--force]] [--persons] [--locale en|es])
        lila kpi status <project.lila> [--process slug] [--today YYYY-MM-DD]
+       lila kpi export <project.lila> --out file.xlsx|file.csv [--force]
+       lila kpi import <project.lila> <sheet.xlsx|sheet.csv> [--replace] [--dry-run]
        lila kpi measurements <project.lila> <kpi id>
        lila kpi measure <project.lila> <kpi id> --date YYYY-MM-DD --value n [--process slug
                           [--element id]] [--unit text] [--source manual|observed] [--origin text]
@@ -243,8 +253,9 @@ Commands:
              controls, and what is not covered) and register (every risk, or the risks and
              controls of one process; --xlsx writes the whole register). See docs/CLI.md.
   insights   Read only: process (the card of one process), object (the card of a role, unit,
-             system, document, risk or control: where it is used) and summary (what is missing
-             in the repository). Names and ids of persons are left out unless --persons; they are
+             system, document, risk or control: where it is used), summary (what is missing
+             in the repository) and sipoc (suppliers, inputs, tasks, outputs and customers of
+             a process). Names and ids of persons are left out unless --persons; they are
              personal data, which an agent's model provider receives. See docs/CLI.md.
   mcp        Starts the MCP server over stdio (for Claude Code / Desktop). See docs/MCP.md.
 
@@ -292,6 +303,10 @@ export options:
   --force           Replaces existing files; without it nothing existing is overwritten.
   The Word document has no diagram and no charts of the run: the engine has no rasteriser. The
   HTML document has both, except the cycle time histogram (a stored run keeps no per-case times).
+  manual, risk-report: the reports of the whole repository, from a .lila (risk-report needs format
+  version 3). --process (manual, repeatable) chooses chapters. The Word file has no diagrams here;
+  the HTML has them. Names and ids of persons kept in the catalog are left out unless --persons.
+  Text written by users (names, descriptions, notes, attributes) is printed as written.
 process options:
   --outline file    create: the outline JSON (lanes plus steps; docs/MCP.md).
   -p, --project f   The .lila; create makes it when it does not exist.
@@ -309,6 +324,9 @@ process annotate options:
   --ref kind=id     systemRef, documentRef, riskRef, controlRef, kpiRef, input or output;
                     repeatable; replaces the lists of the kinds given (kind= empties one).
   --attribute k=v   An extended attribute by id or name; repeatable; "k=" removes its value.
+  --supplier t=id   unit=<id> or role=<id>, repeatable; replaces the suppliers of the process
+                    (name the process or its pool). --clear-suppliers removes them.
+  --customer t=id   The same for its customers; --clear-customers removes them.
   --dry-run         Shows the result without writing.
 
 process import options:
@@ -440,6 +458,8 @@ export const en: Catalog = {
 
     'W-REF-SIN-CATALOGO': (process, element, relation, ref, type) =>
       `${element} (process ${process}): the ${relation} reference "${ref}" matches no ${type} object in the catalog; it is kept as it is.`,
+    'W-REF-SIN-CATALOGO/tipo': (process, element, relation, ref) =>
+      `${element} (process ${process}): the type of the ${relation} reference "${ref}" is neither role nor unit, so it points at no object; it is kept as it is.`,
     'W-ACTIVIDAD-SIN-RESPONSABLE': (process, element) =>
       `${element} (process ${process}): the activity has no Responsible role (lila:responsibility type="R").`,
     'W-REF-SIN-CATALOGO/objeto': (object, field, ref, expected, found) =>
@@ -798,6 +818,14 @@ export const en: Catalog = {
     manualUncounted: (processes) => `The counts of other processes may be too low: these processes could not be read: ${processes}.`,
     manualAttached: (mediaType, size) => `Attached file: ${mediaType}, ${size}`,
     manualBytes: (size) => `${size} bytes`,
+    manualKpiHeading: () => 'KPIs of this process',
+    manualKpiValues: (date) => `KPI values on ${date}`,
+    manualKpiRun: (scenario, replications) => `scenario ${scenario}, ${replications === 1 ? '1 replication' : `${replications} replications`}`,
+    manualKpiUndated: () => 'date not recorded',
+    manualKpiNoElement: () => 'an element that is not in the model',
+    manualKpiOnlyElsewhere: () => 'its only entries are at places outside the processes of this manual',
+    manualKpiElsewhere: (count) =>
+      `${count === 1 ? '1 row is' : `${count} rows are`} not listed: of places in processes this manual does not include.`,
     manualKpiDirection: (token) => {
       const names = new Map([['higher', 'Higher is better'], ['lower', 'Lower is better'], ['target', 'On target']]);
       return names.get(token) ?? token;
@@ -868,7 +896,14 @@ export const en: Catalog = {
       `${file} holds several processes (${slugs}): choose one with --process <slug> (\`process\` in MCP).`,
     lilaUnknownProcess: (file, slug, slugs) => `${file} has no process "${slug}"; its processes are: ${slugs}.`,
     processOnlyForLila: () => 'a process slug only applies when the model is a .lila file.',
+    encodingAssumed: (file: string) =>
+      `warning: "${file}" is not UTF-8 and declares no encoding; it was read as Windows-1252. Check the accented names.`,
+    encodingMismatch: (file: string, declared: string, readAs: string) =>
+      `warning: "${file}" declares the encoding ${declared}, which does not match its bytes; it was read as ${readAs}. Check the accented names.`,
+    encodingReplaced: (file: string, readAs: string) =>
+      `warning: "${file}" has bytes that are not valid ${readAs}; they were replaced by U+FFFD. Check the names.`,
     lilaChecksum: (entry) => `the .lila archive is damaged: ${entry} does not match its checksum. Nothing was changed. Open a backup or a recovery copy, or ask for the file again.`,
+    lilaInflated: () => 'the file is intact, but it would take 2 GiB or more once unpacked, which is the limit of a .lila. It was not changed. It can be unzipped with any ZIP tool and the folder opened as a project, which has no such limit.',
     lilaUnreadable: (file, detail) => `${file} cannot be opened as a .lila project: ${detail}`,
     lilaScenarioNotFound: (name, slug, file, available) =>
       `there is no file "${name}" and no scenario of that name in process "${slug}" of ${file}; ` +
@@ -886,6 +921,7 @@ export const en: Catalog = {
       `${file} changed on disk while this call was working on it; nothing was written. Try again.`,
 
     exportNeedsLila: (file) => `${file} is not a .lila project or a project folder (one with lila-project.json): the document and the results are exported from one of them.`,
+    reportNeedsLila: (file) => `${file} is not a .lila project: the manual and the risk report are exported from one.`,
     exportRunUnknown: (id, slug, file, runs) =>
       `process "${slug}" of ${file} has no run "${id}"; ` + (runs === '' ? 'it has no stored runs.' : `its runs are: ${runs}.`),
     exportNoRun: (file, slug, scenario) =>
@@ -916,10 +952,11 @@ export const en: Catalog = {
       'The per-element wait percentiles are left out: the run\'s stored inputs do not reproduce its stored results (a cancelled run, or another engine version or platform, which can change the last digit).',
     exportPercentilesFailed: (reason) =>
       `The per-element wait percentiles are left out: simulating the run's stored inputs again failed: ${reason}`,
+    exportSameTarget: (target) => `two of the outputs name the same file, ${target}; nothing was written.`,
     exportTargetExists: (target) => `${target} already exists; nothing was written. Pass --force (\`overwrite\` in MCP) to replace it.`,
     exportNotDirectory: (path) => `cannot write into ${path}: it is a file, not a directory.`,
-    exportUnknownKind: (kind) => `unknown export "${kind}": expected diagram, doc or results.`,
-    exportPaths: () => 'diagram|doc|results and a <model.bpmn|project.lila>',
+    exportUnknownKind: (kind) => `unknown export "${kind}": expected diagram, doc, results, manual or risk-report.`,
+    exportPaths: () => 'diagram|doc|results|manual|risk-report and a <model.bpmn|project.lila>',
     exportInvalidFormat: (value, accepted) =>
       value === '' ? `choose a format with --format: ${accepted}.` : `--format only accepts: ${accepted}; got "${value}".`,
     exportOutRequired: (kind) => `lila export ${kind} needs --out <path>.`,
@@ -1059,6 +1096,7 @@ export const en: Catalog = {
     lossDanglingRef: (property, ref, element) =>
       `"${element}" refers to "${ref}" (${property}), an id no element has, and what this change makes of "${element}" has no place for that reference; remove the reference from the model first, or leave "${element}" out of the change`,
     lossOther: (detail) => `${detail} (the BPMN reader would drop this content; remove or correct it in the file)`,
+    prefixInUse: (prefix, iri) => `this file uses the prefix "${prefix}" for ${iri}, so it cannot be written.`,
     editUnknownId: (id) => `"${id}" is not the id of an element of the model.`,
     editNotAStep: (id, type) => `"${id}" is a ${type}, not a step (task, gateway, event or sub-process).`,
     editOtherProcess: (id, process) => `"${id}" is not in the process being edited (${process}).`,

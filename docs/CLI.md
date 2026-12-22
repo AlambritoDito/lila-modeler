@@ -156,6 +156,27 @@ picks one by id — an error lists the ids; `--run <id>` and `--scenario` togeth
 goes without results; `results` without a run is an error saying so. An older run's results are
 exported against the model it ran on.
 
+### `export manual` and `export risk-report` (#988)
+
+The two reports of the whole repository, from a `.lila` only:
+
+```text
+lila export manual <repo.lila> --out f.docx|f.html [--format docx|html] [--process <slug>]… [--persons] [--force] [--locale en|es]
+lila export risk-report <repo.lila> --out f.docx|f.html [--format docx|html] [--persons] [--force] [--locale en|es]
+```
+
+- `manual` writes a chapter per process (diagram, element descriptions, risks and controls) and
+  annexes of the catalog objects they use. `--process`, repeatable, chooses the chapters; they stay
+  in the project's order, and an unknown slug is an error naming it.
+- `risk-report` writes the risk register, the risk × control matrix, the controls and what is not
+  covered. It needs a version 3 repository.
+- The HTML has the diagrams. The Word file of the manual has **none** (no rasteriser).
+- Names and ids of persons kept in the catalog are **left out** unless `--persons`; they are
+  personal data. **Text written by users** (names, descriptions, notes, attributes, diagram labels)
+  is printed as written, whatever it says.
+- The path written goes to stdout; what was left out or could not be read goes to stderr. The rules
+  below about overwriting apply.
+
 **Nothing is overwritten**: an existing output file is an error and nothing is written, unless
 `--force`. The file being exported (the `.lila` or `.bpmn`) is never a destination, `--force` or
 not, by any path that reaches it. Every file is written to a temporary file next to it and then
@@ -205,6 +226,15 @@ RACI matrix:
   extended attribute, checked against the project's attribute definitions (`id=` removes the
   value; the attributes not given stay). It prints the element as it ends up; `--json` prints
   `{ file, process, elementId, dryRun, changed, written, before, after }`.
+- `--supplier unit=<id>|role=<id>` and `--customer unit=<id>|role=<id>` (repeatable) replace the
+  suppliers or the customers of a process ([SIPOC_AND_IMPACT.md](SIPOC_AND_IMPACT.md) § 2);
+  `--clear-suppliers` and `--clear-customers` empty them. Together with the option of the same list
+  they are a usage error. The element is the process or a pool that has one. The text is split at
+  the first `=`, and an id the catalog does not have is written as `--ref` writes one (`lila
+  validate` reports it). A `type` other than `role` or `unit` is refused unless the process already
+  has that same entry. Entries written by hand on the pool of the process are removed from it, and
+  the answer says how many (`removedFromPools` in `--json`, where `before` and `after` list the
+  suppliers and customers of the process).
 - `lila process raci <project.lila>` prints the RACI matrix: a row per element with
   responsibilities, in the order of the process document (`lila export doc`), a column per role.
   `--json` prints `{ file, process, roles, rows }`; `--csv` prints `id,name,lane,<roles>` as CSV.
@@ -743,8 +773,8 @@ Exit code: `0`.
 
 Read-only views of a `.lila`: what one process involves, where an object is used and what is
 missing. The same figures as the app, and the same answers as the MCP tools `get_process_card`,
-`get_object_card` and `get_repository_summary`. No command writes the `.lila`, and a project folder
-is refused.
+`get_object_card`, `get_repository_summary` and `get_process_sipoc`. No command writes the `.lila`,
+and a project folder is refused.
 
 - `lila insights process <project.lila> [--process slug]`: the roles (with RACI letters), systems,
   documents, inputs, outputs, risks and controls of a process with the elements that use each, what
@@ -758,11 +788,24 @@ is refused.
   elements with an uncontrolled risk. Each section says how much it examined, whether it was not
   checked and why, and whether it is partial because a process could not be read.
 
+- `lila insights sipoc <project.lila> [--process slug] [--csv out.csv]`: the SIPOC table of one
+  process ([SIPOC_AND_IMPACT.md](SIPOC_AND_IMPACT.md) § 4): a block per `bpmn:process` of its model
+  with suppliers, inputs, tasks (in reading order), outputs and customers. The columns are not
+  related by row. `--process` also takes the process id, and when the slug of one process is the id
+  of another, the id wins. It says how many data objects are drawn and not listed, how many
+  references are on no process and, for a project without a catalog (version 1 or 2), that ids were
+  not looked up. An unreadable model prints the reason instead of a table and exits `0`, as
+  `insights process` does. `--json` prints what `get_process_sipoc` returns. `--xlsx` and `--csv`
+  (each, or both at once) write the exports of § 4.7; neither file is written when one of them
+  exists and `--force` is not given. The CSV does not hold the two counts, so the command prints
+  them.
+
 Every one takes `[--json] [--xlsx out.xlsx [--force]] [--persons] [--locale en|es]`. Without flags it
 prints text. `--json` prints the whole answer. `--xlsx` writes the same workbook as the app's engine,
 atomically: an existing file is not replaced without `--force`, and the `.lila` never is; with
 `--json`, stdout holds only the JSON. A figure with no data says `no data` in the text and is
-absent from the JSON. Scenarios or runs that could not be read are warnings on stderr.
+absent from the JSON. Scenarios or runs that could not be read are warnings on stderr; without
+`--persons` their reasons carry no person id and not the text the parser quotes.
 
 **Persons.** By default the output (text, JSON and workbook) carries no person's name: the holders
 of a role are its positions and how many persons hold them, and a summary row about a person has
@@ -778,7 +821,7 @@ npx lila insights summary examples/pedido.lila
 ```
 Exit code: `0`.
 
-## `kpi` (#965)
+## `kpi` (#965, #966)
 
 What every KPI is worth and whether it meets its target, and its measurements
 ([KPI_MEASUREMENTS.md](KPI_MEASUREMENTS.md)). Every subcommand takes `--json` (what the MCP tool
@@ -797,12 +840,28 @@ returns), `--locale en|es` and `--persons`; ids of persons are left out without 
   `--process` and `--element`; a date with no measurement is refused (`not-found`). For a process
   that is gone, `--process` takes the id the list shows.
 
-`measure` and `unmeasure` write nothing when refused or with `--dry-run`, and refuse a file changed
+- `lila kpi export <project.lila> --out <file.xlsx|file.csv>` writes every measurement as one sheet,
+  `kpi-observation` (KPI_MEASUREMENTS.md § 8.1), with blank rows to fill in where there is no
+  measurement yet. An existing file needs `--force`; the `.lila` itself is never written over. Cells a
+  workbook cannot hold and processes that could not be read are warnings, and so is each KPI left
+  out because its measurement file could not be read. The
+  sheet holds names, ids and `origin` as stored; `--persons` is only about what is printed.
+- `lila kpi import <project.lila> <sheet.xlsx|sheet.csv>` reads such a sheet (§ 8.2) and writes the
+  accepted rows as one change. It prints each measurement added or replaced, with every value
+  discarded, each refusal with its row, column and reason, the ignored columns, the warnings and the
+  counts (`unchanged` rows are only counted). A row with another value than the stored one is refused
+  (`exists`) unless `--replace`, which counts for the whole import. `--dry-run` writes nothing, nor
+  does a sheet that changes nothing. It exits `1` when any row is refused, the other rows written all
+  the same.
+
+`measure`, `unmeasure` and `import` write nothing with `--dry-run`, and refuse a file changed
 since it was read (`E-CAMBIO-EXTERNO`).
 
 ```bash
 lila kpi status hotel.lila --today 2026-12-22
 lila kpi measure hotel.lila kpi-h1ch3ck1nm1n --date 2026-12-31 --value 4.2 --origin "Front desk log"
+lila kpi export hotel.lila --out kpi.xlsx
+lila kpi import hotel.lila kpi.xlsx --dry-run
 ```
 
 ## `mcp`

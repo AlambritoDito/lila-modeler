@@ -21,7 +21,8 @@ export type ManualType = Exclude<KnownCatalogType, 'risk-scale'>;
 /** The annex columns of the manual that no other document has. */
 export type ManualColumn =
   | 'name' | 'description' | 'parent' | 'roles' | 'head' | 'heldBy' | 'url' | 'file' | 'assessedOn' | 'evidence'
-  | 'measuredIn' | 'target' | 'direction' | 'source' | 'attributes' | 'usedIn' | 'positions';
+  | 'measuredIn' | 'target' | 'direction' | 'source' | 'attributes' | 'usedIn' | 'positions'
+  | 'where' | 'value' | 'status' | 'date';
 
 /** Message bodies of the codes emitted outside `core/`. */
 export interface OuterCodeMessages {
@@ -97,6 +98,8 @@ export interface OuterCodeMessages {
   /* --- project/catalog-lint.ts (#95) --------------------------------- */
   /** `process` is the process id (its slug when it has none); `relation` as in the usage index. */
   'W-REF-SIN-CATALOGO': (process: string, element: string, relation: string, ref: string, type: string) => string;
+  /** A supplier or customer whose type is neither role nor unit (RM-06 § 7). */
+  'W-REF-SIN-CATALOGO/tipo': (process: string, element: string, relation: string, ref: string) => string;
   'W-ACTIVIDAD-SIN-RESPONSABLE': (process: string, element: string) => string;
   /** A reference field of a catalog object; `object` is `<type>/<id>`, `found` another type that has the id (RM-03 § 8.2). */
   'W-REF-SIN-CATALOGO/objeto': (object: string, field: string, ref: string, expected: string, found: string | undefined) => string;
@@ -421,6 +424,15 @@ export interface CliMessages {
   manualKpiDirection: (token: string) => string;
   manualKpiSource: (token: string) => string;
   manualBytes: (size: string) => string;
+  /* --- the KPI values of the manual (#989); their words are those of `lila kpi status` --- */
+  manualKpiHeading: () => string;
+  manualKpiValues: (date: string) => string;
+  /** The run of a simulated value. */
+  manualKpiRun: (scenario: string, replications: number) => string;
+  manualKpiUndated: () => string;
+  manualKpiNoElement: () => string;
+  manualKpiElsewhere: (count: number) => string;
+  manualKpiOnlyElsewhere: () => string;
 
   /* --- `chartsSvg()` (charts.ts, #636): the app's Results charts --- */
   chartUtilization: () => string;
@@ -478,8 +490,13 @@ export interface CliMessages {
   lilaProcessRequired: (file: string, slugs: string) => string;
   lilaUnknownProcess: (file: string, slug: string, slugs: string) => string;
   processOnlyForLila: () => string;
+  /** #726: warnings of a `.bpmn` that is not the UTF-8 it should be. */
+  encodingAssumed: (file: string) => string;
+  encodingMismatch: (file: string, declared: string, readAs: string) => string;
+  encodingReplaced: (file: string, readAs: string) => string;
   lilaUnreadable: (file: string, detail: string) => string;
   lilaChecksum: (entry: string) => string;
+  lilaInflated: () => string;
   /** `available` arrives already joined, or empty when the process has no scenarios. */
   lilaScenarioNotFound: (name: string, slug: string, file: string, available: string) => string;
   /** Same as `lilaScenarioNotFound`, where no file of that name was looked for. */
@@ -492,6 +509,7 @@ export interface CliMessages {
 
   /* --- app-free exports (#538): `lila export` and the MCP export tools -- */
   exportNeedsLila: (file: string) => string;
+  reportNeedsLila: (file: string) => string;
   /** `runs` arrives already joined (`id (scenario), …`), empty when the process has none. */
   exportRunUnknown: (id: string, slug: string, file: string, runs: string) => string;
   /** `scenario` is empty when no scenario was named. */
@@ -512,6 +530,7 @@ export interface CliMessages {
   /** #666: the re-simulation of a stored run failed; `reason` is the engine's message. */
   exportPercentilesFailed: (reason: string) => string;
   exportTargetExists: (target: string) => string;
+  exportSameTarget: (target: string) => string;
   exportNotDirectory: (path: string) => string;
   exportUnknownKind: (kind: string) => string;
   exportPaths: () => string;
@@ -634,6 +653,8 @@ export interface CliMessages {
   lossPrefixedAttribute: (attribute: string, element: string) => string;
   lossDanglingRef: (property: string, ref: string, element: string) => string;
   lossOther: (detail: string) => string;
+  /** One of Lila's prefixes is bound to another namespace and used (RM-06 § 7). */
+  prefixInUse: (prefix: string, iri: string) => string;
   editUnknownId: (id: string) => string;
   editNotAStep: (id: string, type: string) => string;
   editOtherProcess: (id: string, process: string) => string;

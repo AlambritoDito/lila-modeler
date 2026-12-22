@@ -17,9 +17,10 @@
  * untrusted input: ids, keys and names are looked up in `Map`s only, never on plain objects.
  */
 import { csvText } from '../csv.js';
+import { xmlSafe } from '../format.js';
 import { readScenarioFile } from '../scenario-sheets.js';
-import { escapeXml, type CellValue } from '../xlsx.js';
-import { decodeXml, type ReadCell, type ReadSheet } from '../xlsx-read.js';
+import { type CellValue } from '../xlsx.js';
+import { type ReadCell, type ReadSheet } from '../xlsx-read.js';
 import { parseCatalogCell, type ParsedCatalogCell } from './catalog-cells.js';
 import { hasMalformedExternal, isAdoptableId, type CatalogObject, type KnownCatalogType } from './catalog.js';
 import {
@@ -120,12 +121,12 @@ export function readCatalogSheets(fileName: string, bytes: Uint8Array): ReadShee
   return readScenarioFile(fileName, bytes);
 }
 
-/** @internal The cell a reader gets back from `value` as `format` writes it: XLSX after `escapeXml`'s drops, CSV after the `'` prefix. */
+/** @internal The cell a reader gets back from `value` as `format` writes it: XLSX after `xmlSafe`, CSV after the `'` prefix. */
 export function exportedCell(format: 'xlsx' | 'csv', value: CellValue): ReadCell {
   if (value === null || value === undefined || value === '') return null;
   if (typeof value === 'boolean') return format === 'xlsx' ? value : value ? 'TRUE' : 'FALSE';
   if (typeof value === 'number') return format === 'xlsx' && Number.isFinite(value) ? value : String(value);
-  return format === 'xlsx' ? decodeXml(escapeXml(value).replaceAll('\r', '&#13;')) : csvText(value);
+  return format === 'xlsx' ? xmlSafe(value) : csvText(value);
 }
 
 /**

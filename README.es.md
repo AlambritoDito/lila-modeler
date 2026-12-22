@@ -58,7 +58,7 @@ proyecto que se mantiene estable.
 - **Temas** — `eva-01` (oscuro, por defecto), `papel` (claro), `tieso` (claro, azules del ITESO), `akira` (oscuro, Neo-Tokio) y `montana` (morado, rosa chicle y dorado, inspirado en Hannah Montana Linux), archivos JSON.
 - **Inglés y español** en la app, la CLI y el servidor MCP.
 - **Pantalla de bienvenida de escritorio** con proyectos recientes (solo Electron).
-- **Servidor MCP** con veinticinco tools, para que un agente lea un proyecto, cree un proceso desde una lista de pasos, lo edite y lo anote, valide, describa, corra, compare, parchee y exporte.
+- **Servidor MCP** con cincuenta tools, para que un agente lea un proyecto, cree un proceso desde una lista de pasos, lo edite y lo anote, valide, describa, corra, compare, parchee y exporte.
 
 ## Inicio rápido
 
@@ -190,12 +190,12 @@ y una sección «para agentes»: [`docs/es/CLI.md`](docs/es/CLI.md).
 
 ### MCP
 
-`@lila-modeler/mcp` es un servidor MCP por stdio con veinticinco tools sobre el mismo motor:
+`@lila-modeler/mcp` es un servidor MCP por stdio con cincuenta tools sobre el mismo motor, entre ellas:
 `validate_bpmn`, `describe_process`, `run_simulation`, `compare_scenarios`, `patch_scenario`, `create_process`,
 `get_process_outline`, `edit_process`, `export_diagram`, `export_document`, `export_results`,
 `annotate_element`, `define_attribute`, `get_raci_matrix`, `import_scenario_sheet`, `export_scenario_template`,
 `create_project`, `get_project`, `get_scenario`, `get_process_bpmn`, `put_process_bpmn`, `rename_process`,
-`delete_process`, `rename_scenario`, `delete_scenario`.
+`delete_process`, `rename_scenario`, `delete_scenario` y `get_process_sipoc`.
 
 ```bash
 claude mcp add lila -- npx -y @lila-modeler/mcp
@@ -270,10 +270,10 @@ El inglés es el idioma base; las versiones en español viven en `docs/es/`.
 - [`GUIA-AGENTES.md`](docs/es/GUIA-AGENTES.md) — el flujo de un agente, de una entrevista a un documento.
 - [`CLI.md`](docs/es/CLI.md) — la línea de comandos `lila`: cada subcomando, códigos de salida y
   una sección «para agentes».
-- [`MCP.md`](docs/es/MCP.md) — el servidor MCP y sus veinticinco tools.
+- [`MCP.md`](docs/es/MCP.md) — el servidor MCP y sus cincuenta tools.
 - [`THEMES.md`](docs/es/THEMES.md) — el formato de tema.
 - [`DECISIONS.md`](docs/es/DECISIONS.md) — registros de decisiones de arquitectura (ADR-001 …
-  ADR-039).
+  ADR-040).
 - [`ROADMAP.md`](docs/es/ROADMAP.md) — el roadmap organizacional: repositorio, catálogo, tablas,
   RACI, Insights, mapas, riesgos y gobierno planeados; brechas actuales y aceptación por fases
   (notas de investigación en [`docs/es/research/`](docs/es/research/README.md)).
@@ -290,6 +290,8 @@ El inglés es el idioma base; las versiones en español viven en `docs/es/`.
   simulados (RM-05, ADR-037), planeadas.
 - [`SIPOC_AND_IMPACT.md`](docs/es/SIPOC_AND_IMPACT.md) — proveedores y clientes de un proceso,
   unidades externas, la tabla SIPOC y el informe de impacto (RM-06, ADR-039), planeados.
+- [`MAP_KINDS.md`](docs/es/MAP_KINDS.md) — mapas de documentos y de aplicaciones (RM-07, ADR-040),
+  planeados.
 - [`BIZAGI_PARITY.md`](docs/es/BIZAGI_PARITY.md) — checklist de comportamiento de referencia y
   diferencias documentadas.
 - [`COMING-FROM-BIZAGI.md`](docs/es/COMING-FROM-BIZAGI.md) — guía pantalla por pantalla para

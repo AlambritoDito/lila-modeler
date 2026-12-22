@@ -11,7 +11,7 @@
  * `isError` y los problemas que devuelve el motor) sale del catálogo: `createServer({ locale })`
  * fija el idioma por defecto del servidor y cada tool acepta `locale` para una llamada suelta.
  */
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { posix } from 'node:path';
 
 import { validateBpmnXml, type TargetingScenario, type ValidateBpmnReport, type ValidationResult } from '@lila-modeler/engine/bpmn';
@@ -21,6 +21,7 @@ import {
   compareWarnings,
   lilaCatalogWarnings,
   loadModelSource,
+  readBpmnFile,
   loadResolvedScenario,
   loadValidatedModel,
   readJsonFile,
@@ -52,11 +53,14 @@ import {
   withRelativeModel,
   exportDiagram,
   exportDocument,
+  exportReport,
   exportResults,
   saveSimulationRun,
   writeExportDirectory,
   writeExportFile,
+  type ReportRequest,
   writeProjectFolderScenario,
+  type ScenarioSources,
   type JsonPatchOp,
   type LilaProcess,
 } from '@lila-modeler/engine/project-fs';
@@ -117,11 +121,11 @@ function errorResult(message: string): CallToolResult {
 }
 
 /** Lee un archivo del que ya se validó la existencia; devuelve el error legible si no se puede. */
-function readModel(tool: string, file: string, locale: Locale): { xml: string } | { error: string } {
+function readModel(tool: string, file: string, locale: Locale): { xml: string; encodingWarning?: string } | { error: string } {
   const M = messages(locale).mcp;
   if (!existsSync(file)) return { error: toolMessage(tool, M.fileMissing(file)) };
   try {
-    return { xml: readFileSync(file, 'utf8') };
+    return readBpmnFile(file, locale);
   } catch (error) {
     return { error: toolMessage(tool, message(error)) };
   }
@@ -138,7 +142,7 @@ async function modelXml(
   xml: string | undefined,
   process: string | undefined,
   locale: Locale,
-): Promise<{ xml: string; lila?: LilaProcess | undefined } | { error: string }> {
+): Promise<{ xml: string; lila?: LilaProcess | undefined; encodingWarning?: string } | { error: string }> {
   const M = messages(locale).mcp;
   if (path !== undefined && xml !== undefined) {
     return { error: toolMessage(tool, M.bothPathAndXml()) };
@@ -151,7 +155,7 @@ async function modelXml(
   if (path !== undefined && isLilaPath(path)) {
     try {
       const source = await loadModelSource(path, { process, locale });
-      return { xml: source.xml, lila: source.lila };
+      return { xml: source.xml, lila: source.lila, ...(source.encodingWarning === undefined ? {} : { encodingWarning: source.encodingWarning }) };
     } catch (error) {
       return { error: toolMessage(tool, message(error)) };
     }
@@ -354,9 +358,10 @@ async function runSimulation(
   let ir: ParsedIr;
   let modelValidation: ValidationResult;
   let elsewhere: ValidatedModel['elsewhere'];
+  let encodingWarning: string | undefined;
   try {
     // #546: the process the scenario targets is the one simulated.
-    ({ ir, validation: modelValidation, elsewhere } =
+    ({ ir, validation: modelValidation, elsewhere, encodingWarning } =
       lila === undefined
         ? await loadValidatedModel(modelPath, locale, { scenarios: [resolved] })
         : await validatedModelOf({ path: lila.modelPath, xml: lila.process.model.xml, lila }, locale, [resolved]));
@@ -416,6 +421,8 @@ async function runSimulation(
     }
     log?.commit();
     if (Object.keys(written).length > 0) content.push({ type: 'text', text: JSON.stringify(written, null, 2) });
+    // #726: a `.bpmn` that was not plain UTF-8 says so.
+    if (encodingWarning !== undefined) content.push({ type: 'text', text: encodingWarning });
     return { content, isError: false, structuredContent: answer };
   } catch (error) {
     return fail(message(error));
@@ -495,9 +502,10 @@ async function compareScenarios(
   let ir: ParsedIr;
   let modelValidation: ValidationResult;
   let elsewhere: ValidatedModel['elsewhere'];
+  let encodingWarning: string | undefined;
   const all = resolved.map(({ scenario }) => scenario);
   try {
-    ({ ir, validation: modelValidation, elsewhere } =
+    ({ ir, validation: modelValidation, elsewhere, encodingWarning } =
       lila === undefined
         ? await loadValidatedModel(referenceModel, locale, { scenarios: all })
         : await validatedModelOf({ path: lila.modelPath, xml: lila.process.model.xml, lila }, locale, all));
@@ -545,6 +553,7 @@ async function compareScenarios(
   }
 
   const notes = compareWarnings(loaded, loaded[0]!.scenario.run.baseTimeUnit, locale);
+  if (encodingWarning !== undefined) notes.unshift(encodingWarning);
 
   if (saveTo !== undefined) {
     try {
@@ -578,8 +587,8 @@ function existingJson(file: string, locale: Locale): unknown {
 }
 
 /** `scenario` over `file`; in a project folder, with the revisions of `lila-project.json` (#997). */
-async function writeScenario(file: string, scenario: unknown, locale: Locale): Promise<{ file: string; notes: string[] }> {
-  const { written, note } = await writeProjectFolderScenario(file, scenario, locale);
+async function writeScenario(file: string, scenario: unknown, locale: Locale, sources: ScenarioSources): Promise<{ file: string; notes: string[] }> {
+  const { written, note } = await writeProjectFolderScenario(file, scenario, locale, {}, sources);
   return { file: written ? file : writeJsonAtomic(file, scenario, locale), notes: note === undefined ? [] : [note] };
 }
 
@@ -620,9 +629,19 @@ async function patchScenario(input: PatchScenarioInput, locale: Locale): Promise
   const dryRun = input.dryRun === true;
   const M = messages(locale).mcp;
   const scenarioPath = absolutePath(scenario);
+  // What the patch is worked out from: another writer may save these files before this one does (#1031).
+  const sources = new Map<string, string | undefined>();
   let base: ResolvedScenario;
   try {
-    base = loadResolvedScenario(scenarioPath, undefined, locale);
+    base = loadResolvedScenario(
+      scenarioPath,
+      (file) => {
+        const value = readJsonFile(file, locale);
+        sources.set(file, JSON.stringify(value));
+        return value;
+      },
+      locale,
+    );
   } catch (error) {
     return fail(message(error));
   }
@@ -649,7 +668,7 @@ async function patchScenario(input: PatchScenarioInput, locale: Locale): Promise
       return textResult({ scenario: outcome.scenario, file: scenarioPath, written: false, dryRun, notes: [agentToolMessages(locale).patchDryRun(scenarioPath), ...outcome.notes] });
     }
     try {
-      const { file, notes } = await writeScenario(scenarioPath, withRelativeModel(outcome.scenario, scenarioPath), locale);
+      const { file, notes } = await writeScenario(scenarioPath, withRelativeModel(outcome.scenario, scenarioPath), locale, sources);
       return textResult({ scenario: outcome.scenario, file, written: true, dryRun, notes: [...notes, ...outcome.notes] });
     } catch (error) {
       return fail(message(error));
@@ -681,7 +700,9 @@ async function patchScenario(input: PatchScenarioInput, locale: Locale): Promise
 
   const outcome = await validatePatchedScenario(resolvedCandidate, locale);
   if (!outcome.ok) return fail(outcome.error);
-  if (sameScenario(existingJson(saveToPath, locale), candidate)) {
+  const existing = existingJson(saveToPath, locale);
+  sources.set(saveToPath, existing === undefined ? undefined : JSON.stringify(existing));
+  if (sameScenario(existing, candidate)) {
     return textResult({ scenario: outcome.scenario, file: saveToPath, written: false, dryRun, notes: [M.patchSameTarget(saveToPath), ...outcome.notes] });
   }
   if (dryRun) {
@@ -689,7 +710,7 @@ async function patchScenario(input: PatchScenarioInput, locale: Locale): Promise
   }
 
   try {
-    const { file, notes } = await writeScenario(saveToPath, candidate, locale);
+    const { file, notes } = await writeScenario(saveToPath, candidate, locale, sources);
     return textResult({ scenario: outcome.scenario, file, written: true, dryRun, notes: [...notes, ...outcome.notes] });
   } catch (error) {
     return fail(message(error));
@@ -748,7 +769,12 @@ export function createServer(options: ServerOptions = {}): McpServer {
         const report = await validateBpmnXml(read.xml, { locale: language, scenarios: targetScenarios(read.lila) });
         // #95: the catalog warnings of a version 3 `.lila`, as `lila validate --json` adds them.
         const catalogWarnings = await lilaCatalogWarnings(read.lila, language);
-        return textResult(catalogWarnings === undefined ? report : { ...report, catalogWarnings });
+        // #726: additive, like the catalog warnings: absent for a plain UTF-8 file.
+        return textResult({
+          ...report,
+          ...(catalogWarnings === undefined ? {} : { catalogWarnings }),
+          ...(read.encodingWarning === undefined ? {} : { encodingWarning: read.encodingWarning }),
+        });
       } catch (error) {
         return errorResult(toolMessage('validate_bpmn', message(error)));
       }
@@ -805,7 +831,9 @@ export function createServer(options: ServerOptions = {}): McpServer {
 
       // `resumen` es el nombre de la clave desde LILA-053 y es contrato documentado
       // (`docs/MCP.md`): no se renombra al traducir, solo cambia el idioma de su contenido.
-      return textResult({ ir: report.ir, resumen: describeIr(report, resources, scenarioError, language) });
+      // #726: `encodingWarning` is absent for a plain UTF-8 file.
+      const warned = read.encodingWarning === undefined ? {} : { encodingWarning: read.encodingWarning };
+      return textResult({ ir: report.ir, resumen: describeIr(report, resources, scenarioError, language), ...warned });
     },
   );
 
@@ -1016,11 +1044,12 @@ export function createServer(options: ServerOptions = {}): McpServer {
       if (file === undefined) return errorResult(toolMessage('export_diagram', M.projectOrPath()));
       try {
         const exported = await exportDiagram({ file, process, overlay, run, scenario, locale: language });
-        const { svg, process: slug, file: source } = exported;
+        const { svg, process: slug, file: source, encodingWarning } = exported;
+        const warned = encodingWarning === undefined ? {} : { encodingWarning };
         // `run` only with an overlay, so the answer without one is as before.
         const used = exported.run === undefined ? {} : { run: exported.run };
-        if (saveTo === undefined) return textResult({ process: slug ?? null, ...used, svg });
-        return textResult({ process: slug ?? null, ...used, file: writeExportFile(saveTo, svg, { overwrite, source, locale: language }) });
+        if (saveTo === undefined) return textResult({ process: slug ?? null, ...used, ...warned, svg });
+        return textResult({ process: slug ?? null, ...used, ...warned, file: writeExportFile(saveTo, svg, { overwrite, source, locale: language }) });
       } catch (error) {
         return errorResult(toolMessage('export_diagram', message(error)));
       }
@@ -1122,6 +1151,71 @@ export function createServer(options: ServerOptions = {}): McpServer {
         return errorResult(toolMessage('export_document', message(error)));
       }
     },
+  );
+
+  const reportSchema = {
+    project: z.string().describe('Path to the .lila, relative to the cwd of the server process.'),
+    persons: z.boolean().optional().describe('Print the names of persons kept in the catalog. Default false: they are personal data.'),
+    format: z.enum(['docx', 'html']),
+    saveTo: z.string().describe('Path of the .docx or .html to write.'),
+    overwrite: overwriteSchema,
+    locale: localeSchema,
+  };
+  const reportRules =
+    ' `format` docx or html; the Word file has no diagrams here (no rasteriser), the HTML has them. ' +
+    'Names and ids of persons kept in the catalog are left out unless `persons: true`. Text written ' +
+    'by users (names, descriptions, notes, attributes, diagram labels) is printed as written, ' +
+    'whatever it says. `notes` says what was left out or could not be read.';
+  const report = async (
+    tool: 'export_manual' | 'export_risk_report',
+    { saveTo, overwrite, project, locale, ...request }: Omit<ReportRequest, 'file' | 'kind'> & { project: string; saveTo: string; overwrite?: boolean | undefined },
+    signal: AbortSignal | undefined,
+  ): Promise<CallToolResult> => {
+    const language = localeOf(locale);
+    // A turn of the event loop, so that the cancellation message is read.
+    const pause = async (): Promise<void> => {
+      await new Promise((resolve) => setImmediate(resolve));
+      signal?.throwIfAborted();
+    };
+    try {
+      const done = await exportReport({ ...request, file: project, kind: tool === 'export_manual' ? 'manual' : 'risk-report', locale: language, pause });
+      await pause();
+      const file = writeExportFile(saveTo, done.data, { overwrite, source: done.file, locale: language });
+      return textResult({ file, format: request.format, project: done.file, notes: done.notes });
+    } catch (error) {
+      return errorResult(toolMessage(tool, message(error)));
+    }
+  };
+
+  server.registerTool(
+    'export_manual',
+    {
+      title: 'Export repository manual',
+      description:
+        'Writes the manual of the repository in a .lila: a chapter per process with its diagram, ' +
+        'element descriptions and risks, then annexes of the catalog objects they use.' +
+        reportRules +
+        ' Like `lila export manual`.',
+      inputSchema: z.object({
+        ...reportSchema,
+        processes: z.array(z.string()).optional().describe('Slugs of the processes to include; all of them without it.'),
+      }),
+    },
+    async (args, ctx: ServerContext): Promise<CallToolResult> => report('export_manual', args, requestProgress(ctx).signal),
+  );
+
+  server.registerTool(
+    'export_risk_report',
+    {
+      title: 'Export risk report',
+      description:
+        'Writes the risk and control report of the repository in a .lila (format version 3): the ' +
+        'register, the risk × control matrix, the controls and what is not covered.' +
+        reportRules +
+        ' Like `lila export risk-report`.',
+      inputSchema: z.object(reportSchema),
+    },
+    async (args, ctx: ServerContext): Promise<CallToolResult> => report('export_risk_report', args, requestProgress(ctx).signal),
   );
 
   server.registerTool(

@@ -6,29 +6,37 @@
  * Pure and browser-safe: the XML is a string, nothing reads disk or network.
  */
 import type { ModdleElement } from 'bpmn-moddle';
-import { agentToolMessages, type Locale } from '../messages/index.js';
+import { agentToolMessages, messages, type Locale } from '../messages/index.js';
 import { isCatalogId } from '../project/catalog.js';
 import { parseIdListCell, type IdListCell } from '../project/catalog-values.js';
 import {
   REF_KINDS,
+  PARTY_LISTS,
   applyAnnotations,
+  partyProblems,
+  partyProblemText,
+  processParties,
   readElementAnnotations,
   walkAnnotatable,
   type Annotations,
+  type Party,
+  type PartyList,
+  type ProcessParties,
   type RefKind,
   type Refs,
   type Responsibility,
 } from './annotate.js';
 import { documentationHolder, poolOfProcess } from './annotation-holders.js';
 import { categoryOf, uniqueDefinitions, validateAttributeValue, type AttributeDefinition, type AttributeValue } from './attributes.js';
-import { readLossless } from './preserve.js';
+import { foreignPrefixUse, readLossless } from './preserve.js';
 
 const RACI_TYPES: readonly string[] = ['R', 'A', 'C', 'I'];
 
 /**
  * One edit of one element. Each key given replaces that part, as in `AnnotateRequest`:
  * `documentation: ''` removes it, `refs` replaces only the kinds given, `attributes` merges by
- * definition id or name (`''` removes a value), and `name: ''` clears the name.
+ * definition id or name (`''` removes a value), and `name: ''` clears the name. `suppliers` and
+ * `customers` replace that list of the process the element is, or is the pool of (RM-06 § 2.4).
  */
 export interface ElementEdit {
   readonly elementId: string;
@@ -36,10 +44,16 @@ export interface ElementEdit {
   readonly documentation?: string | undefined;
   readonly responsibilities?: readonly Responsibility[] | undefined;
   readonly refs?: Readonly<Record<string, readonly string[]>> | undefined;
+  readonly suppliers?: readonly Party[] | undefined;
+  readonly customers?: readonly Party[] | undefined;
   readonly attributes?: Readonly<Record<string, string>> | undefined;
 }
 
 export type ElementEditRefusalReason =
+  /** Of the file, not of an edit: `foreignPrefixUse`. It is the only refusal then, at index 0. */
+  | 'prefix-in-use'
+  | 'not-a-process'
+  | 'party-type'
   | 'no-element'
   | 'raci-type'
   | 'empty-role'
@@ -58,8 +72,8 @@ export interface ElementEditRefusal {
   /** Position of the edit in the list. */
   readonly index: number;
   readonly elementId: string;
-  /** The key of the edit refused; absent for `no-element`. */
-  readonly field?: 'name' | 'responsibilities' | 'refs' | 'attributes';
+  /** The key of the edit refused; absent for `no-element` and `prefix-in-use`. */
+  readonly field?: 'name' | 'responsibilities' | 'refs' | 'attributes' | PartyList;
   readonly reason: ElementEditRefusalReason;
   /** The refusal explained, in the locale of the call. */
   readonly detail?: string;
@@ -81,6 +95,7 @@ export function definitionList(definitions: readonly AttributeDefinition[], loca
 
 /**
  * The checks of `edit` that need no model: RACI types, roles, reference kinds, empty references.
+ * Those of `suppliers` and `customers` need one (`partyProblems`): `annotateElements` does them.
  * A RACI entry of another type passes only when the same `{type, roleRef}` is in `current` (a
  * foreign entry carried through); without `current` every one is refused.
  */
@@ -177,6 +192,8 @@ function canonical(value: unknown): string {
       : v);
 }
 
+const namesParties = (edit: ElementEdit): boolean => PARTY_LISTS.some((list) => edit[list] !== undefined);
+
 function nameOf(el: ModdleElement): string {
   return typeof el.name === 'string' ? el.name : '';
 }
@@ -194,13 +211,33 @@ function hasName(el: ModdleElement): boolean {
  * any refusal nothing is written and the result lists them all, in edit order. When nothing
  * changes, `xml` comes back as given (RM-01 § 5.4). A pool's documentation is written on the
  * process it references (`documentationHolder`). BPMN references are trimmed, never resolved
- * (RM-03 § 8.2). Throws `AnnotationContentLossError` where `annotateElement` would.
+ * (RM-03 § 8.2). Throws `AnnotationContentLossError` where `annotateElement` would. A file that
+ * uses one of Lila's prefixes for another namespace has that one refusal (`prefix-in-use`), unless
+ * nothing changes.
  */
 export async function annotateElements(
   xml: string,
   edits: readonly ElementEdit[],
   options: { readonly locale?: Locale } = {},
 ): Promise<AnnotateElementsResult> {
+  let result: AnnotateElementsResult | undefined;
+  let failure: unknown;
+  try {
+    result = await applyEdits(xml, edits, options);
+    if (result.refusals.length === 0) return result;
+  } catch (error) {
+    failure = error;
+  }
+  const use = foreignPrefixUse(xml);
+  if (use !== undefined) {
+    const detail = messages(options.locale).cli.prefixInUse(use.prefix, use.namespace);
+    return { xml, changed: [], refusals: [{ index: 0, elementId: edits[0]?.elementId ?? '', reason: 'prefix-in-use', detail }] };
+  }
+  if (result === undefined) throw failure;
+  return result;
+}
+
+async function applyEdits(xml: string, edits: readonly ElementEdit[], options: { readonly locale?: Locale }): Promise<AnnotateElementsResult> {
   const locale = options.locale ?? 'en';
   const T = agentToolMessages(locale);
   const read = await readLossless(xml);
@@ -212,14 +249,22 @@ export async function annotateElements(
   const snapshot = (el: ModdleElement): string => canonical({ name: nameOf(el), annotations: readElementAnnotations(el) });
   const holderOf = (el: ModdleElement): ModdleElement =>
     byId.get(documentationHolder({ id: el.id, type: el.$type, processRef: el.processRef?.id as string | undefined })) ?? el;
-  /** Each edited element with the holder of its description, and how both read before any edit. */
-  const watched = new Map<string, readonly ModdleElement[]>();
+  /** The process of each element, with its lists as read: what a batch may carry, whatever it edits first. */
+  const parties = edits.some(namesParties) ? processParties(read.root) : new Map<ModdleElement, ProcessParties>();
+  /**
+   * Each edited element with the holder of its description and, when its suppliers or customers are
+   * written, its process and every pool of it; and how each read before any edit.
+   */
+  const watched = new Map<string, Set<ModdleElement>>();
   const before = new Map<ModdleElement, string>();
-  for (const { elementId } of edits) {
-    const el = byId.get(elementId);
-    if (el === undefined || watched.has(elementId)) continue;
-    watched.set(elementId, [el, holderOf(el)]);
-    for (const one of [el, holderOf(el)]) if (!before.has(one)) before.set(one, snapshot(one));
+  for (const edit of edits) {
+    const el = byId.get(edit.elementId);
+    if (el === undefined) continue;
+    const els = watched.get(edit.elementId) ?? new Set([el, holderOf(el)]);
+    watched.set(edit.elementId, els);
+    const mine = namesParties(edit) ? parties.get(el) : undefined;
+    if (mine !== undefined) for (const one of [mine.process, ...mine.pools]) els.add(one);
+    for (const one of els) if (!before.has(one)) before.set(one, snapshot(one));
   }
   const refusals: ElementEditRefusal[] = [];
 
@@ -245,6 +290,9 @@ export async function annotateElements(
         }
       }
     }
+    for (const problem of partyProblems(edit, parties.get(el))) {
+      found.push({ ...base, field: problem.list, reason: problem.reason, detail: partyProblemText(problem, id, locale) });
+    }
     let attributes: AttributeValue[] | undefined;
     if (edit.attributes !== undefined) {
       const merged = mergedAttributes(edit.attributes, host, own.attributes ?? [], definitions, base, locale);
@@ -265,15 +313,16 @@ export async function annotateElements(
       for (const [kind, list] of Object.entries(edit.refs)) refs[kind as RefKind] = list.map((ref) => ref.trim());
       change.refs = refs;
     }
+    for (const list of PARTY_LISTS) if (edit[list] !== undefined) change[list] = [...edit[list]];
     if (attributes !== undefined) change.attributes = attributes;
-    if (Object.keys(change).length > 0) applyAnnotations(read, el, change);
+    if (Object.keys(change).length > 0) applyAnnotations(read, el, change, parties.get(el));
     if (edit.documentation !== undefined && holder !== el) applyAnnotations(read, holder, { documentation: edit.documentation });
     if (edit.name === '') delete el.name;
     else if (edit.name !== undefined) el.name = edit.name;
   });
 
   if (refusals.length > 0) return { xml, changed: [], refusals };
-  const changed = [...watched].filter(([, els]) => els.some((el) => snapshot(el) !== before.get(el))).map(([id]) => id);
+  const changed = [...watched].filter(([, els]) => [...els].some((el) => snapshot(el) !== before.get(el))).map(([id]) => id);
   if (changed.length === 0) return { xml, changed: [], refusals: [] };
   return { xml: await read.write(), changed, refusals: [] };
 }

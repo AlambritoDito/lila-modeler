@@ -73,6 +73,7 @@ import { dispatchProcessTools, dispatchProjectTools, dispatchScenarioTools, isPr
 import { dispatchCatalogTools } from './cli-catalog.js';
 import { dispatchInsightsTools } from './cli-insights.js';
 import { dispatchKpiTools } from './cli-kpi.js';
+import { dispatchReportExport } from './cli-report.js';
 import { dispatchRiskTools } from './cli-risk.js';
 
 export { resolveLocale } from './locale.js';
@@ -145,7 +146,9 @@ async function validateCommand(
   process?: string | undefined,
 ): Promise<number> {
   const C = messages(locale).cli;
-  const { xml, lila } = await loadModelSource(file, { process, locale });
+  const { xml, lila, encodingWarning } = await loadModelSource(file, { process, locale });
+  // #726: stderr, so `--json` stays the report alone.
+  if (encodingWarning !== undefined) console.error(encodingWarning);
   // ponytail: el reporte lo arma `validateBpmnXml`, compartido con el servidor MCP (LILA-053).
   // #546: in a `.lila`, the process its scenarios target, as `run` simulates it.
   const report = await validateBpmnXml(xml, { locale, scenarios: targetScenarios(lila) });
@@ -519,6 +522,7 @@ async function runCommand(
   const C = messages(locale).cli;
   const source = await loadModelSource(modelFile, { process: options.process, locale });
   const { lila } = source;
+  if (source.encodingWarning !== undefined) console.error(source.encodingWarning);
   if (options.save === true && lila === undefined) throw new Error(C.saveRunNeedsLila());
   // The scenario comes first: the process it targets is the one simulated (#546).
   const { scenario: resolvedScenario } = resolveScenarioArgument(scenarioFile, lila, locale);
@@ -767,6 +771,7 @@ async function compareCommand(
   const C = messages(locale).cli;
   const source = await loadModelSource(modelFile, { process: options.process, locale });
   const { lila } = source;
+  if (source.encodingWarning !== undefined) console.error(source.encodingWarning);
   // The scenarios come first: the process they target is the one simulated (#546).
   const resolvedScenarios = scenarioFiles.map(
     (scenarioFile) => resolveScenarioArgument(scenarioFile, lila, locale).scenario,
@@ -948,10 +953,24 @@ function exportFormat<K extends 'doc' | 'results'>(
 }
 
 /**
- * `lila export diagram|doc|results` (#538): the same engine functions as the MCP export tools
+ * `lila export diagram|doc|results` (#538; `manual|risk-report` in `cli-report.ts`): the same engine functions as the MCP export tools
  * (`@lila-modeler/engine/project-fs`), printing the paths written and any note on stderr.
  */
 async function dispatchExport(argv: readonly string[], locale: Locale): Promise<number> {
+  // The two reports have their own flags, so the kind is found before the flags are checked.
+  const text = { type: 'string' } as const;
+  const kindOnly = parseArgs({
+    args: [...argv],
+    options: { process: text, out: text, format: text, run: text, scenario: text, overlay: text, locale: text, help: { type: 'boolean', short: 'h' } },
+    allowPositionals: true,
+    strict: false,
+  });
+  const report = kindOnly.positionals[0];
+  if (report === 'manual' || report === 'risk-report') {
+    if (kindOnly.values['help'] !== true) return dispatchReportExport(report, argv, locale);
+    console.log(messages(locale).cli.usage());
+    return 0;
+  }
   const { values, positionals } = parseArgs({
     args: [...argv],
     options: {
@@ -984,7 +1003,8 @@ async function dispatchExport(argv: readonly string[], locale: Locale): Promise<
       console.error(C.commandError('export', C.exportInvalidOverlay(overlay)));
       return 1;
     }
-    const { svg, file: from } = await exportDiagram({ ...source, run: values.run, scenario: values.scenario, overlay });
+    const { svg, file: from, encodingWarning } = await exportDiagram({ ...source, run: values.run, scenario: values.scenario, overlay });
+    if (encodingWarning !== undefined) console.error(encodingWarning);
     if (values.out === undefined) process.stdout.write(`${svg}\n`);
     else console.log(`SVG: ${writeExportFile(values.out, svg, { ...write, source: from })}`);
     return 0;

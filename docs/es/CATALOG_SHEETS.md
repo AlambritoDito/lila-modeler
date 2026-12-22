@@ -138,13 +138,12 @@ si se rechaza alguna celda, no se aplica nada y se nombra cada celda rechazada.
 ## CSV y el `'` inicial
 
 La exportación CSV pone un `'` antes de un texto que empieza por `=`, `+`, `-`, `@`, un tabulador o
-un retorno de carro, para que la hoja de cálculo no lo ejecute como fórmula. Al importar, una celda
-CSV que empieza por `'` seguido de uno de esos caracteres pierde ese `'`: `'=SUM(A1)` se importa como
-`=SUM(A1)`. No se quita nada más: `'quoted` y `''=x` se importan tal cual. Un libro de Excel nunca se
-modifica así.
-
-El límite: un valor que empieza a su vez por `'=` (o `'+`, `'-`, `'@`) no se puede **escribir** con
-un CSV; usa un libro. Si el objeto ya tiene ese valor, una celda sin cambios lo deja como está.
+un retorno de carro, para que la hoja de cálculo no lo ejecute como fórmula. Un texto que ya tiene
+apóstrofos propios antes de uno de esos caracteres recibe uno más: `'=1` se escribe `''=1`. Al
+importar, una celda CSV que empieza por uno o más `'` seguidos de uno de esos caracteres pierde un
+`'`: `'=SUM(A1)` se importa como `=SUM(A1)` y `''=1` como `'=1`. No se quita nada más: `'quoted` se
+importa tal cual. Un libro de Excel nunca se modifica así. Si escribes un CSV a mano, un valor que
+empieza a su vez por `'=` necesita ese `'` de más.
 
 ## Límites
 
