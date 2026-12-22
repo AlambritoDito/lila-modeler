@@ -1314,6 +1314,37 @@ referencia sin resolver y no pierde nada. La hoja `unit` gana una columna. Un av
 
 ---
 
+## ADR-040 — Tipos de mapa: objetos del catálogo en los mapas, y relaciones que nunca se dibujan a mano
+
+**Estado:** Propuesto (2026-12-22) como contrato de la épica de mapas de documentos y de aplicaciones
+(#916); las decisiones del propietario están en § 24 del contrato. Sin implementar. Se apoya en ADR-034,
+ADR-035 y ADR-039.
+
+Los documentos y sistemas de la organización ya están en el catálogo; falta dibujarlos.
+`docs/es/MAP_KINDS.md` (RM-07) fija:
+
+1. **Ni un segundo editor ni un formato nuevo.** Un mapa puede llevar un `kind` (`documents`,
+   `applications`), y un cuarto tipo de nodo, `object`, representa un objeto del catálogo por tipo e id.
+   El tipo de mapa solo decide qué ofrece la app. Ejecutado en 2.0.0-alpha.8: no dibuja ninguno, lo dice y
+   los vuelve a escribir, así que el `formatVersion` del mapa sigue en 1 y el del repositorio en 3.
+2. **De qué depende un sistema es un campo del sistema**, `dependsOnRefs`, así que lo tienen dónde se usa,
+   el borrado seguro, el impacto, las tablas, Excel, la CLI y MCP. Guardado en el dibujo no estaría en
+   ninguno. Los ciclos se aceptan; que un sistema dependa de sí mismo, no.
+3. **Las relaciones se derivan y nunca se guardan en un mapa**: qué proceso usa un objeto sale del BPMN, las
+   dependencias del campo. No se puede dibujar a mano una flecha hacia un objeto, así que toda línea en uno
+   es un hecho registrado.
+4. **El grupo de un documento es el grupo en que se dibuja**, una opinión de cada mapa.
+5. **Un registro de tres tablas en el motor** —tipos de mapa, tipos de objeto, relaciones—. Productos y
+   datos (#917) añaden filas y no cambian ninguna regla; una app sin una fila conserva lo que no conoce.
+6. **Mostrar un objeto en un mapa cuenta como uso al borrarlo**, y no como razón para que exista.
+
+Consecuencias: la hoja `system` gana dos columnas; todo lo demás son los mismos bytes en un repositorio que
+no usa nada de esto. Avisos nuevos `W-MAPA-TIPO`, `W-MAPA-OBJETO-TIPO`, `W-MAPA-OBJETO-AUSENTE` y
+`W-SISTEMA-DEPENDENCIA`. Una alpha anterior borra sin preguntar un objeto que un mapa muestra, lo que deja
+una referencia sin resolver y no pierde nada.
+
+---
+
 ## Ver también
 
 - `LILA_MODELER_ESTRUCTURA.md` — documento de estructura completo (fuente de verdad de todas las ADR de este archivo).
@@ -1331,5 +1362,6 @@ referencia sin resolver y no pierde nada. La hoja `unit` gana una columna. Un av
 - `docs/es/KPI_MEASUREMENTS.md` — contrato operativo de ADR-037 (RM-05: mediciones de KPI — archivo, identidad, estado, antigüedad, valores simulados, Excel/CSV).
 - `docs/es/SIPOC_AND_IMPACT.md` — contrato operativo de ADR-039 (RM-06: proveedores y clientes de un
   proceso, unidades externas, la tabla SIPOC, el informe de impacto).
+- `docs/es/MAP_KINDS.md` — contrato operativo de ADR-040 (RM-07: mapas de documentos y de aplicaciones, `system.dependsOnRefs`).
 - `docs/DECISIONS-corpus-previo.md` — texto original de ADR-001 a ADR-008 (corpus previo, proyecto entonces llamado *Open Process Platform*).
 - `BACKLOG.md` — desglose en épicas y tickets por hito.

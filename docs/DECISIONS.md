@@ -1248,6 +1248,37 @@ loses nothing. The `unit` sheet gains a column. One new lint warning, `W-UNIDAD-
 
 ---
 
+## ADR-040 — Map kinds: catalog objects on maps, and relations that are never drawn by hand
+
+**Status:** Proposed (2026-12-22) as the contract for the epic of document and application maps (#916);
+the owner decisions are listed in § 24 of the contract. Not implemented. Builds on ADR-034, ADR-035 and
+ADR-039.
+
+The organization's documents and systems are already in the catalog; what is missing is to draw them.
+`docs/MAP_KINDS.md` (RM-07) settles:
+
+1. **No second editor and no new format.** A map may carry a `kind` (`documents`, `applications`), and a
+   fourth node kind, `object`, stands for a catalog object by type and id. The kind only decides what the
+   app offers. Run on 2.0.0-alpha.8: it draws neither, says so, and writes both back, so the map's
+   `formatVersion` stays 1 and the repository's stays 3.
+2. **What a system depends on is a field of the system**, `dependsOnRefs`, so where used, safe delete,
+   impact, tables, Excel, CLI and MCP have it. Kept in the drawing it would be in none of them. Cycles
+   are accepted; a system that depends on itself is not.
+3. **Relations are derived and never stored in a map**: which process uses an object comes from the BPMN,
+   dependencies from the field. No arrow can be drawn by hand to an object, so every line at one is a
+   recorded fact.
+4. **The group of a document is the group it is drawn in**, an opinion of each map.
+5. **A registry of three tables in the engine** — kinds, object types, relations. Products and data
+   (#917) add rows and change no rule; an app without a row keeps what it does not know.
+6. **Showing an object on a map counts as a use for its delete**, and not as a reason for it to exist.
+
+Consequences: the `system` sheet gains two columns; everything else is the same bytes for a repository
+that uses none of this. New warnings `W-MAPA-TIPO`, `W-MAPA-OBJETO-TIPO`, `W-MAPA-OBJETO-AUSENTE` and
+`W-SISTEMA-DEPENDENCIA`. An older alpha deletes an object a map shows without asking, which leaves an
+unresolved reference and loses nothing.
+
+---
+
 ## See also
 
 - `LILA_MODELER_ESTRUCTURA.md` — the full structure document (source of truth for every ADR in this file).
@@ -1264,5 +1295,6 @@ loses nothing. The `unit` sheet gains a column. One new lint warning, `W-UNIDAD-
 - `docs/KPI_MEASUREMENTS.md` — operational contract of ADR-037 (RM-05: KPI measurements — file, identity, status, age, simulated values, Excel/CSV).
 - `docs/SIPOC_AND_IMPACT.md` — operational contract of ADR-039 (RM-06: suppliers and customers of a
   process, external units, the SIPOC table, the impact report).
+- `docs/MAP_KINDS.md` — operational contract of ADR-040 (RM-07: document and application maps, `system.dependsOnRefs`).
 - `docs/DECISIONS-corpus-previo.md` — original text of ADR-001 through ADR-008 (earlier corpus, project then called *Open Process Platform*).
 - `BACKLOG.md` — breakdown into epics and tickets per milestone.

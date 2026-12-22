@@ -9,7 +9,8 @@ extends [the repository contract](REPOSITORY_CONTRACT.md) (RM-01), which stays a
 the sentences listed in the pull request that adds this file. Sibling contracts: maps are RM-02
 (`docs/MAPS_FORMAT.md`), attachments are RM-04 (`docs/ATTACHMENTS.md`), KPI measurements are RM-05
 ([KPI_MEASUREMENTS.md](KPI_MEASUREMENTS.md)), and suppliers, customers and `unit.external` are RM-06
-([SIPOC_AND_IMPACT.md](SIPOC_AND_IMPACT.md)); this document never specifies their part.
+([SIPOC_AND_IMPACT.md](SIPOC_AND_IMPACT.md)); this document never specifies their part. Nor that of
+RM-07 ([MAP_KINDS.md](MAP_KINDS.md)): `system.dependsOnRefs`.
 
 The words **must**, **must not** and **may** are normative. "Today" and "2.0.0-alpha.2" mean
 `origin/lote/a1-v2` at `59db7d91`; "1.0.x" means 1.0.2 on `origin/main`. A claim marked **(ran)**
@@ -117,11 +118,12 @@ it. There are three states:
 | An existing A1 type field of the wrong JSON type (`unitRef`, `parentRef` or `ownerRef` that is not text), or a `url` that is not an `http`/`https` URL | Excluded, exactly as today (`catalogObjectProblem`) | — | The same |
 | `role.poolLinks` malformed: not an array; an entry that is not an object with a text `process` and a non-empty text `pool`; a repeated pair | **Editable.** The value is kept as found until someone edits the links; an edit replaces the whole field with a valid one | — | Lint `W-ENLACE-POOL` |
 | `unit.external` that is neither `true` nor `false` | **Editable.** Counts as not marked; the value is kept as found until someone sets the field ([RM-06](SIPOC_AND_IMPACT.md) § 3.1) | — | Lint `W-UNIDAD-EXTERNA` |
+| `system.dependsOnRefs` that is not a list of texts, or that lists the system itself | **Editable.** Kept as found until someone edits it ([RM-07](MAP_KINDS.md) § 5) | — | Lint `W-SISTEMA-DEPENDENCIA` |
 | A type field that is invalid on its own, whatever else the repository holds: the wrong JSON type (a reference or a list entry that is not text, a list that is not an array, a level that is not an integer or is below 1, `head` or `key` that is not a boolean, `target` that is not a number); an enum value that is not one of the tokens; a date that is not `YYYY-MM-DD`; a `unit` that is empty or longer than 32 characters; a `risk-scale` without `likelihoodLevels` or `impactLevels`, or breaking a rule of § 4.4 | — | **Read-only.** Never excluded for a type-field reason | One `problems` entry per object: `<detail> Loaded read-only; kept as is.`, the detail naming the first invalid field in the order of § 4 |
 | A reference whose text is outside the id grammar (`"ownerRef": "Night manager"`) | Editable; unresolved (as today) | Editable; unresolved | Lint `W-REF-SIN-CATALOGO` |
 | A reference to no object of the type it expects, an excluded object included | Editable; unresolved | Editable; unresolved | Lint `W-REF-SIN-CATALOGO` |
-| An id repeated in a list | — | Editable; counts once | Lint `W-REF-DUPLICADA` |
-| An empty list, or a boolean `false` | — | Editable; means the same as absent | None |
+| An id repeated in a list | Editable; counts once (`dependsOnRefs`) | Editable; counts once | Lint `W-REF-DUPLICADA` |
+| An empty list, or a boolean `false` | Editable; an empty `dependsOnRefs` means the same as absent | Editable; means the same as absent | None |
 | A level above the number of levels of the risk's scale | — | Editable; not placeable (§ 6.5) | Lint `W-RIESGO-FUERA-DE-ESCALA` |
 | One value of a pair without its partner, or any of the four values without `scaleRef` | — | Editable; not placeable | Lint `W-RIESGO-EVALUACION-INCOMPLETA` |
 | A `scaleRef` that matches no `risk-scale`, with or without values | — | Editable; listed in `unresolvedScale` (§ 6.5) | Lint `W-REF-SIN-CATALOGO`, and only that one |
@@ -134,8 +136,9 @@ it. There are three states:
   `lila:riskRef` that resolves today into an unresolved one.
 - The line between read-only and editable: a value that is wrong **by itself** makes the object
   read-only; a value that is only wrong **against something else** (another object, the scale, its
-  partner field) leaves it editable, because the repair is an ordinary edit in the app. The two
-  fields added to types already shipped, `role.poolLinks` and `unit.external`, are the exceptions:
+  partner field) leaves it editable, because the repair is an ordinary edit in the app. The three
+  fields added to types already shipped, `role.poolLinks`, `unit.external` and
+  `system.dependsOnRefs`, are the exceptions:
   wrong by themselves they still leave the object editable, as the table says.
 - An unknown enum token is on the read-only side: it is most likely a token of a newer build, and
   an older build must not offer a form that would overwrite it.
@@ -168,7 +171,7 @@ it. There are three states:
   a final newline.
 - **Every type field is optional.** An object with only the envelope is valid.
 - **Reference fields** hold a bare id of the type the field expects (RM-01 § 3.1). **List fields**
-  (`roleRefs`, `positionRefs`, `controlRefs`, `evidenceRefs`) are JSON arrays of ids: order is kept
+  (`roleRefs`, `positionRefs`, `controlRefs`, `evidenceRefs`, `dependsOnRefs`) are JSON arrays of ids: order is kept
   and has no meaning, an id appears at most once, and an **empty list is not written** (the field
   is removed). A reader accepts an empty list and a repeated id (§ 8.2).
 - **Enum fields** hold one of the listed lowercase tokens. The UI translates them; the file never
@@ -407,6 +410,7 @@ Each relation is stored on **one side only**; the other side is derived from the
 | risk assessed on a scale | `risk` | `scaleRef` | `risk-scale` |
 | control evidenced by document | `control` | `evidenceRefs` | `document` |
 | element or process has risk, control, KPI | the BPMN | `lila:riskRef`, `lila:controlRef`, `lila:kpiRef` | `risk`, `control`, `kpi` |
+| system depends on system ([RM-07](MAP_KINDS.md) § 5) | `system` | `dependsOnRefs` | `system` |
 | role ↔ simulation resource pool | `role` | `poolLinks` | a process id and a resource pool key (§ 7) |
 
 ### 5.2 From BPMN: elements and whole processes
@@ -615,6 +619,9 @@ shown broken at the repeated unit, which `unitTree` lists as a root flagged `cyc
 and inherits that display. The derived reporting line of § 5.3 walks up `parentRef` and **must**
 stop at a unit it has already visited.
 
+`system.dependsOnRefs`, which [RM-07](MAP_KINDS.md) § 5 adds, does point at its own type. It is not a
+hierarchy: its cycles are accepted, and only a system that depends on itself is refused on write.
+
 ### 8.2 References to objects that do not exist (#761)
 
 For every reference field of § 5.1 and for `poolLinks`:
@@ -694,12 +701,13 @@ One undoable command; every object it changes goes one revision up, once.
 | Field | `removeReferences` | `replaceWith` |
 | --- | --- | --- |
 | Scalar (`unitRef`, `ownerRef`) | The field is removed. | The field takes the new id. |
-| List (`roleRefs`, `positionRefs`, `controlRefs`, `evidenceRefs`) | The id is removed from the list; a list left empty is removed. | The id is replaced **in place**. If the replacement is already in the list, the replaced entry is dropped and the existing one stays where it is: no duplicate is ever written. |
+| List (`roleRefs`, `positionRefs`, `controlRefs`, `evidenceRefs`, `dependsOnRefs`; the last also [RM-07](MAP_KINDS.md) § 10.3) | The id is removed from the list; a list left empty is removed. | The id is replaced **in place**. If the replacement is already in the list, the replaced entry is dropped and the existing one stays where it is: no duplicate is ever written. |
 | `scaleRef` | The field is removed **together with** the four assessment values and `assessedOn` of each risk: numbers without a scale mean nothing. The refusal that precedes it lists those risks. | Allowed only when the replacement has the same number of likelihood levels and of impact levels; otherwise refused (`LILA-CATALOG`, reason `replace-scale`). Values are not touched. |
 | BPMN `lila:riskRef`, `controlRef`, `kpiRef` | As today (`rewriteCatalogReferences`): removed. | As today: rewritten; a reference that would repeat one the element already has is dropped. |
 
 - Deleting a `risk` or a `control` never changes an assessment field of any other object (§ 6.4).
 - Deleting a `person` is never refused for use: nothing references a person.
+- Map nodes that show an object are uses for its delete too ([RM-07](MAP_KINDS.md) § 10.3).
 - Deleting a `kpi` that has measurements is refused unless the caller also deletes them
   ([RM-05](KPI_MEASUREMENTS.md) § 10.4). `replaceWith` never moves them.
 - Deleting a `document` that a control lists in `evidenceRefs` is refused like any other use; what
@@ -756,7 +764,7 @@ below, then `attributes`. Each reference or id-list column is followed by its co
 | --- | --- |
 | `role` | `unitRef`, `unitRef.name`, `poolLinks` |
 | `unit` | `parentRef`, `parentRef.name`, `external` ([RM-06](SIPOC_AND_IMPACT.md) § 3.4) |
-| `system` | `ownerRef`, `ownerRef.name`, `url` |
+| `system` | `ownerRef`, `ownerRef.name`, `url`, `dependsOnRefs`, `dependsOnRefs.name` ([RM-07](MAP_KINDS.md) § 12) |
 | `document` | `ownerRef`, `ownerRef.name`, `url`, `attachment.name`, `attachment.size` |
 | `position` | `unitRef`, `unitRef.name`, `roleRefs`, `roleRefs.name`, `head` |
 | `person` | `positionRefs`, `positionRefs.name` |
@@ -777,7 +785,7 @@ below, then `attributes`. Each reference or id-list column is followed by its co
 | Integer, number (`inherentLikelihood`…, `target`, `tolerance`) | the field | Numeric cell. | Empty: absent. Text that is not a number refuses the row. Never rounded. |
 | Date (`assessedOn`) | the field | **Text** `YYYY-MM-DD`, never a spreadsheet date. | Text that is not `YYYY-MM-DD`, and a date-typed cell, refuse the row (`cell-type`): a spreadsheet date is a serial number whose day depends on the workbook's date system. |
 | Reference (`unitRef`, `parentRef`, `ownerRef`, `scaleRef`) | the field | The stored text: the id. | Empty: absent. |
-| List of ids (`roleRefs`, `positionRefs`, `controlRefs`, `evidenceRefs`) | the field | When every entry is of the id grammar: the ids joined by `; ` (semicolon, space); ids cannot contain `;` or spaces, so there is **no escaping**. When any entry is not (§ 2.6): the JSON text of the array. | A cell that starts with `[` is parsed as JSON; any other is split on `;`, each part trimmed, empty parts dropped. Empty cell: absent. |
+| List of ids (`roleRefs`, `positionRefs`, `controlRefs`, `evidenceRefs`, `dependsOnRefs`) | the field | When every entry is of the id grammar: the ids joined by `; ` (semicolon, space); ids cannot contain `;` or spaces, so there is **no escaping**. When any entry is not (§ 2.6): the JSON text of the array. | A cell that starts with `[` is parsed as JSON; any other is split on `;`, each part trimmed, empty parts dropped. Empty cell: absent. |
 | Companion of a reference or list | `<field>.name` | The names of the referenced objects, in the same order, joined by `; `; an unresolved reference shows as its text in square brackets. | **Read-only: never parsed.** A changed companion is ignored and the import says so. |
 | Attachment (`attachment.name`, `attachment.size`) | as named | The original file name and the size in bytes, or empty. Owned by RM-04. | **Read-only: never parsed.** An import never creates, changes or removes `attachment`. |
 | Lists that are not ids (`likelihoodLevels`, `impactLevels`, `bands`, `poolLinks`, `attributes`) | the field | The JSON text of the stored value, compact (`["Rare","Unlikely"]`). Labels, resource keys and attribute values may contain any character, so a separator cannot be safe. | Parsed as JSON; text that is not valid for the field refuses the row. Empty: absent. |
