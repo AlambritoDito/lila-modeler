@@ -28,6 +28,7 @@ export const es: Strings = {
     catalogo: 'Catálogo…',
     registroRiesgos: 'Registro de riesgos…',
     mapaRiesgos: 'Mapa de calor de riesgos…',
+    matrizRiesgos: 'Matriz riesgo–control…',
     raci: 'Matriz RACI…',
     tablas: 'Tablas…',
     texto: 'Leer como texto…',

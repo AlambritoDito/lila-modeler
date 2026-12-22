@@ -5642,3 +5642,36 @@ select.tabla-editor { width: 100%; }
 .mapa-banda-3 { background: var(--risk-band-3); }
 .mapa-banda-4 { background: var(--risk-band-4); }
 .mapa-banda-5 { background: var(--risk-band-5); }
+
+/* #787: the risk–control matrix. It scrolls inside its box, so neither long names nor many columns widen the dialog. */
+.matriz-riesgos.catalogo { max-width: min(1200px, 96vw); width: 96vw; }
+.matriz-pestanas { display: flex; flex: 1 1 auto; gap: 2px; }
+.matriz-pestanas [role='tab'] { background: none; border: none; border-bottom: 2px solid transparent; color: var(--fg-muted); cursor: pointer; font: inherit; padding: calc(4px * var(--espacio, 1)) 10px; }
+.matriz-pestanas [role='tab'][aria-selected='true'] { border-bottom-color: var(--accent-tertiary); color: var(--fg-primary); font-weight: 600; }
+.matriz-riesgos > p { margin: 0; padding: 8px 16px 0; }
+.matriz-riesgos .matriz-nota { border: none; color: var(--fg-muted); }
+.matriz-panel { display: flex; flex: 1 1 auto; flex-direction: column; gap: 6px; min-height: 0; min-width: 0; padding: calc(8px * var(--espacio, 1)) 16px 12px; }
+.matriz-paginas { align-items: center; display: flex; flex-wrap: wrap; gap: 8px; }
+.matriz-paginas span { min-width: 14rem; }
+.matriz-paginas [aria-disabled='true'] { color: var(--fg-muted); cursor: default; opacity: 0.6; }
+.matriz-caja { flex: 1 1 auto; min-height: 8rem; overflow: auto; }
+.matriz-tabla { border-collapse: separate; border-spacing: 0; }
+.matriz-tabla caption { color: var(--fg-muted); font-weight: 600; padding-bottom: 6px; text-align: left; }
+.matriz-tabla th, .matriz-tabla td { border: solid var(--border); border-width: 0 1px 1px 0; overflow-wrap: anywhere; padding: calc(4px * var(--espacio, 1)) 8px; text-align: left; vertical-align: top; }
+.matriz-tabla tr > :first-child { border-left-width: 1px; }
+.matriz-tabla thead th { background: var(--bg-base); border-top-width: 1px; font-weight: 600; max-width: 10rem; min-width: 7rem; position: sticky; top: 0; z-index: 1; }
+.matriz-tabla tbody th, .matriz-tabla tfoot th { background: var(--bg-base); font-weight: 400; left: 0; max-width: 14rem; min-width: 9rem; position: sticky; }
+.matriz-tabla thead th:first-child { left: 0; min-width: 9rem; z-index: 2; }
+.matriz-tabla .catalogo-uso { padding: 0; text-align: left; }
+/* Positioned, or the hidden «addresses» escapes the scroll box and widens the dialog. */
+.matriz-tabla .matriz-celda { position: relative; text-align: center; }
+.matriz-cuenta { color: var(--fg-muted); white-space: nowrap; }
+.matriz-fuera { color: var(--status-warning); min-width: 10rem; }
+.matriz-id { color: var(--fg-muted); display: block; font-size: 11px; font-weight: 400; }
+.matriz-oculto { clip-path: inset(50%); height: 1px; overflow: hidden; position: absolute; white-space: nowrap; width: 1px; }
+.matriz-lista { list-style: none; margin: 0; padding: 0; }
+.matriz-huecos h3 { font-size: 14px; margin: 8px 0 4px; }
+.matriz-huecos ul { margin: 0; overflow-wrap: anywhere; padding-left: 18px; }
+.matriz-huecos li .catalogo-uso { text-align: left; }
+.matriz-huecos .catalogo-vacio, .matriz-huecos .catalogo-error { border: none; margin: 0; padding: 4px 0; }
+.matriz-huecos .matriz-id { display: inline; margin-left: 6px; }

@@ -8256,3 +8256,99 @@ it('the risk heatmap follows an assessment made in the catalog panel, and its un
   await escapeEnCatalogo();
   expect(await donde()).toBe('sin-evaluar');
 });
+
+// ---------- risk–control matrix: File menu, ⌘K, native menu, live canvas, navigation (#787) ----------
+
+const matrizRiesgos = () => container.querySelector<HTMLDialogElement>('dialog.matriz-riesgos');
+const botonMatrizRiesgos = () => [...container.querySelectorAll<HTMLButtonElement>('.menu-archivo button')].find((b) => b.textContent === T.matrizRiesgos.abrir)!;
+async function matrizRiesgosLista(): Promise<void> {
+  expect(matrizRiesgos()?.open).toBe(true);
+  await vi.waitFor(() => { expect(matrizRiesgos()!.querySelectorAll<HTMLButtonElement>('header .boton')[1]!.disabled).toBe(false); });
+}
+const escapeEnMatriz = () => act(async () => { matrizRiesgos()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); });
+const enMatriz = async (texto: string): Promise<void> => {
+  await act(async () => { [...matrizRiesgos()!.querySelectorAll('button')].find((b) => b.textContent === texto)!.click(); });
+};
+
+it('the risk–control matrix opens from the File menu, ⌘K and the native menu; Esc returns the focus; a loose diagram has it disabled (#787)', async () => {
+  lienzoQueRecuerda();
+  let menuNativo: ((a: unknown) => void) | null = null;
+  vi.stubGlobal('lila', { onMenu: (cb: (a: unknown) => void) => { menuNativo = cb; return () => {}; }, setMenuState: vi.fn(),
+    pendingOpenPath: async () => null, onOpenPath: () => () => {},
+    readSettings: async () => ({}), writeSettings: async () => {} });
+  await act(async () => root.unmount());
+  root = createRoot(container);
+  await act(async () => root.render(<App store={session} />));
+  await abrirDocumento(proyecto('p787', 'Sin catálogo') as ProjectDocument);
+  const menu = container.querySelector<HTMLDetailsElement>('.menu-archivo')!;
+  const entradas = [...menu.querySelectorAll('button')].map((b) => b.textContent);
+  expect([T.mapaRiesgos.abrir, T.matrizRiesgos.abrir].map((e) => entradas.indexOf(e) - entradas.indexOf(T.registroRiesgos.abrir))).toEqual([1, 2]);
+  menu.open = true;
+  botonMatrizRiesgos().focus();
+  await act(async () => { botonMatrizRiesgos().click(); });
+  await matrizRiesgosLista();
+  expect(menu.open).toBe(false);
+  expect(matrizRiesgos()!.textContent).toContain(T.matrizRiesgos.vacio);
+  await escapeEnMatriz();
+  expect(matrizRiesgos()).toBeNull();
+  expect(document.activeElement).toBe(menu.querySelector('summary'));
+
+  await abrirConTeclado();
+  await escribir(T.matrizRiesgos.abrir);
+  expect(opciones()).toEqual([T.matrizRiesgos.abrir]);
+  await teclaPaleta('Enter');
+  await matrizRiesgosLista();
+  await escapeEnMatriz();
+  await act(async () => { menuNativo!('matrizRiesgosControles'); });
+  await matrizRiesgosLista();
+  await escapeEnMatriz();
+
+  vi.mocked(session.openProject).mockResolvedValueOnce({ ...proyecto('p787s', 'Suelto'), loose: true } as ProjectDocument);
+  await click(T.app.abrir);
+  if (container.querySelector<HTMLDialogElement>('dialog.confirmar-reemplazo')?.open === true) await click(T.app.descartar);
+  expect(container.textContent).toContain(T.app.diagramaSuelto);
+  expect([botonMatrizRiesgos().disabled, botonMatrizRiesgos().title]).toEqual([true, T.catalogo.necesitaProyecto]);
+  await act(async () => { menuNativo!('matrizRiesgosControles'); });
+  expect(matrizRiesgos()).toBeNull();
+  await abrirConTeclado();
+  await escribir(T.matrizRiesgos.abrir);
+  expect(opciones()).toEqual([]);
+});
+
+it('the matrix reads the canvas unsaved, goes to an element and to a process, and opens a control in the catalog (#787)', async () => {
+  const lienzo = lienzoQueRecuerda();
+  const doc = await riskHotelRepository();
+  await abrirRepositorio(doc);
+  await asentarReparse();
+  const abrir = async (): Promise<void> => {
+    await act(async () => { botonMatrizRiesgos().click(); });
+    await matrizRiesgosLista();
+    await enMatriz(T.matrizRiesgos.pestanaCobertura);
+  };
+  // A control added on `Close the stay`, not saved.
+  await abrir();
+  await enMatriz('Check-out — Close the stay — Lost key cards');
+  expect(matrizRiesgos()).toBeNull();
+  expect(pestanasProceso()[2]!.getAttribute('aria-current')).toBe('true');
+  expect(mocks.seleccionar).toHaveBeenLastCalledWith('Task_Close', { centrar: true });
+
+  const sinGuardar = await annotateElement(lienzo.xml(), 'Task_Close', { refs: { controlRef: [KEY_CARD_AUDIT] } });
+  mocks.exportXml.mockImplementation(async () => sinGuardar);
+  await abrir();
+  expect(matrizRiesgos()!.textContent).not.toContain('Close the stay');
+  // Where a control is performed is not which risks it addresses (RM-03 § 5.2).
+  expect(matrizRiesgos()!.textContent).toContain(T.matrizRiesgos.sinRiesgos(1));
+  mocks.exportXml.mockImplementation(async () => lienzo.xml());
+
+  await escapeEnMatriz();
+  await abrir();
+  await enMatriz('Billing — the process — Guest data leak');
+  expect(pestanasProceso()[1]!.getAttribute('aria-current')).toBe('true');
+  expect(mocks.seleccionar).toHaveBeenLastCalledWith([]);
+
+  await abrir();
+  await enMatriz('Key card audit');
+  expect(matrizRiesgos()).toBeNull();
+  expect(panelCatalogo()?.open).toBe(true);
+  expect(panelCatalogo()!.querySelector('section.catalogo-detalle')!.getAttribute('aria-label')).toBe(T.catalogo.panel.detalle('Key card audit'));
+});
