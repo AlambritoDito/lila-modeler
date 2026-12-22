@@ -24,6 +24,7 @@ import { editedSince, nextCatalogUndo, undoCatalogChange, type CatalogUndoEntry 
 import { attemptDelete, rewrittenProcesses, type DeleteChoice, type ReferenceChanges } from './catalogDelete';
 import type { CatalogoPanel } from './SelectorCatalogo';
 import { CatalogPanel } from './CatalogPanel';
+import { evaluarRiesgo } from './EvaluacionRiesgo';
 import { RaciView } from './RaciView';
 import { RiskRegister } from './RiskRegister';
 import { RiskHeatmap } from './RiskHeatmap';
@@ -704,6 +705,8 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
   /** Diagrama suelto: un `.bpmn` abierto en una carpeta que no es un proyecto (LILA-072). */
   const [suelto, setSuelto] = useState(false);
   const [ioError, setIoError] = useState<string | null>(null);
+  /** #782: the last «is not drawn» notice, so that a later navigation that works takes it away. */
+  const avisoSinDibujo = useRef<string | null>(null);
   const [ioBusy, setIoBusy] = useState(false);
   /** The file lock (#522): the operation that holds it, taken and released only through `tomarIoLock`. */
   const ioLock = useRef<object | null>(null);
@@ -1638,15 +1641,19 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
     // A use by the process itself (RM-03 § 5.2) is read with nothing selected.
     if (delProceso) modelador?.seleccionar?.([]);
     else modelador?.seleccionar?.(uso.element, { centrar: true });
+    setIoError((e) => (e === avisoSinDibujo.current ? null : e));
     modelador?.enfocar?.();
   }
 
   /** #782: a use picked in the risk register. An element the canvas does not draw cannot be selected, and that is said. */
-  async function irAUsoDeRiesgo(uso: Pick<ProcessUse, 'slug' | 'element'>, delProceso: boolean): Promise<void> {
+  async function irAUsoDeRiesgo(uso: Pick<ProcessUse, 'slug' | 'element'> & { readonly nombre: string }, delProceso: boolean): Promise<void> {
     await irAUso(uso, delProceso);
     // A switch of process that was refused has said why itself.
     if (delProceso || (procesos.length > 1 && procesoEnLienzo.current !== uso.slug)) return;
-    if (modelador?.elemento !== undefined && modelador.elemento(uso.element) === undefined) setIoError(S.registroRiesgos.sinDibujo(uso.element));
+    if (modelador?.elemento !== undefined && modelador.elemento(uso.element) === undefined) {
+      avisoSinDibujo.current = S.registroRiesgos.sinDibujo(uso.nombre);
+      setIoError(avisoSinDibujo.current);
+    }
   }
 
   /** The process on the canvas as it is now: the exported XML plus its scenarios and runs. */
@@ -3846,6 +3853,8 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
           if (riesgos !== undefined && enUso !== undefined) { setErrorCatalogo(null); enUso(riesgos); }
           return escrito;
         }}
+        // #813: the scale a first assessment creates has its labels in the UI language of that moment.
+        evaluar={(riesgo, peticion) => cambiarCatalogo((doc) => evaluarRiesgo(doc, riesgo, peticion, S, locale), true)}
         puedeDeshacer={deshacerCatalogo !== null}
         onDeshacer={() => void deshacerCambioCatalogo()}
         onIr={(uso, proceso) => void irAUso(uso, proceso)}
@@ -3888,7 +3897,8 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
         onLeerComoTexto={abrirTexto}
         // #825: planned against what the view read; refused when the catalog changed since.
         onImportar={async (planeado, filas) => (catalogToken(planeado) !== catalogToken(extrasDelRepositorio.current) ? 'cambiado'
-          : cambiarCatalogo((doc) => applyCatalogBatch(doc, filas)))}
+          // #881: a role's new pool link is checked against the processes, which the catalog document leaves out (as #792's panel).
+          : cambiarCatalogo((doc) => applyCatalogBatch(documentoDePools === undefined ? doc : { ...documentoDePools, ...extrasDe(doc) }, filas)))}
         catalogo={extras.catalog}
         onEditarCatalogo={editarCeldaCatalogo}
         puedeDeshacerCatalogo={deshacerCatalogo !== null}

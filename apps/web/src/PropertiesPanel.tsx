@@ -1288,6 +1288,8 @@ function EnElPool({ tipo, etiqueta, pool, proceso, escritor, refrescar, catalogo
         Object.assign((hijo as { $attrs?: object }).$attrs ?? {}, (referencia as { $attrs?: object }).$attrs);
       }
       reemplazarExtensiones(escritor, pool, tipo, []);
+      // Nothing left on the participant: no empty container stays behind.
+      if (pool.businessObject.extensionElements?.values?.length === 0) escritor.modeling.updateModdleProperties(pool, pool.businessObject, { extensionElements: undefined });
     };
     if (escritor.lote === undefined) hacer();
     else escritor.lote(hacer);

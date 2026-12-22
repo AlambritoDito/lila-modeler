@@ -36,14 +36,32 @@ export interface PickerOption {
   readonly label: string;
 }
 
-/** `catalog`'s objects of `kind`, by name and then id, each with its label. */
-function optionsOf(catalog: readonly CatalogObject[], kind: KnownCatalogType): PickerOption[] {
+interface Options {
+  readonly list: readonly PickerOption[];
+  readonly byId: ReadonlyMap<string, PickerOption>;
+}
+
+/** Per catalog array, which is replaced and never changed in place: every picker asks on every render. */
+const CACHE = new WeakMap<readonly CatalogObject[], Map<KnownCatalogType, Options>>();
+
+/** `catalog`'s objects of `kind`, by name and then id, each with its label, and by id. */
+function optionsOf(catalog: readonly CatalogObject[], kind: KnownCatalogType): Options {
+  let kinds = CACHE.get(catalog);
+  if (kinds === undefined) CACHE.set(catalog, (kinds = new Map()));
+  const known = kinds.get(kind);
+  if (known !== undefined) return known;
   const objects = catalog.filter((o) => o.type === kind);
   const count = new Map<string, number>();
   for (const o of objects) count.set(fold(o.name), (count.get(fold(o.name)) ?? 0) + 1);
-  return objects
+  const list = objects
     .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
     .map((object) => ({ object, label: (count.get(fold(object.name)) ?? 0) > 1 ? `${object.name} (${object.id})` : object.name }));
+  // A repeated id (a hand-made file) resolves to the first in the list.
+  const byId = new Map<string, PickerOption>();
+  for (const option of list) if (!byId.has(option.object.id)) byId.set(option.object.id, option);
+  const built = { list, byId };
+  kinds.set(kind, built);
+  return built;
 }
 
 /**
@@ -52,7 +70,7 @@ function optionsOf(catalog: readonly CatalogObject[], kind: KnownCatalogType): P
  */
 export function pickerOptions(catalog: readonly CatalogObject[], kind: KnownCatalogType, query = ''): PickerOption[] {
   const needle = fold(query);
-  return optionsOf(catalog, kind).filter((o) => needle === '' || fold(o.object.name).includes(needle) || o.object.id.includes(needle));
+  return optionsOf(catalog, kind).list.filter((o) => needle === '' || fold(o.object.name).includes(needle) || o.object.id.includes(needle));
 }
 
 /**
@@ -84,7 +102,7 @@ export type Resolution =
 export function resolveReference(catalog: readonly CatalogObject[], kind: KnownCatalogType, value: string | undefined): Resolution {
   const id = value ?? '';
   if (id.trim() === '') return { state: 'empty' };
-  const option = optionsOf(catalog, kind).find((o) => o.object.id === id);
+  const option = optionsOf(catalog, kind).byId.get(id);
   if (option !== undefined) return { state: 'object', object: option.object, label: option.label };
   return { state: 'unresolved', id, adoptable: isAdoptableId(id) && !catalog.some((o) => o.id === id) };
 }
