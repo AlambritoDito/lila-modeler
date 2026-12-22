@@ -285,6 +285,25 @@ describe('cut, delete and paste of the only pool (#1030)', () => {
   });
 });
 
+/** A diagram without pools whose process has an id and nothing else, as a file may come. */
+const SOLO_ID = SIN_POOL.replace('<bpmn:process id="P" name="Check-in">', '<bpmn:process id="Process_Request" isExecutable="false">')
+  .replace(DATOS, '').replace('bpmnElement="P"', 'bpmnElement="Process_Request"');
+
+describe('the process the file came with (#1030, QA)', () => {
+  it('is never replaced by a pasted one, though it has nothing but its id', async () => {
+    const pasos = (m: Awaited<ReturnType<typeof montar>>): void => {
+      m.dibujar(); m.dibujar(700); m.copyPaste.copy([m.pools()[1]!]); m.deshacer(); m.deshacer(); m.pegar();
+    };
+    const sin = await montar(SOLO_ID, [moduloLote]);
+    const con = await montar(SOLO_ID);
+    pasos(sin);
+    pasos(con);
+    const xml = await con.xml();
+    expect(xml).toContain('<bpmn:process id="Process_Request" isExecutable="false"');
+    expect(sinAzar(xml)).toBe(sinAzar(await sin.xml()));
+  });
+});
+
 describe('the notice of a deleted only pool (#1030)', () => {
   it('follows the delete through undo and redo, with the files byte-identical', async () => {
     const m = await montar(UN_POOL);
@@ -344,4 +363,55 @@ describe('the notice of a deleted only pool (#1030)', () => {
     m.cortar(...m.pools());
     expect(m.aviso()).toBe(false);
   });
+});
+
+describe('the notice is read from what is in the diagram now (#1030, QA)', () => {
+  it.each([
+    ['cut, paste, delete', (m: Awaited<ReturnType<typeof montar>>) => { m.cortar(...m.pools()); m.pegar(); m.modeling.removeElements(m.pools()); }],
+    ['copy, delete, paste, delete', (m: Awaited<ReturnType<typeof montar>>) => { m.copyPaste.copy(m.pools()); m.modeling.removeElements(m.pools()); m.pegar(); m.modeling.removeElements(m.pools()); }],
+  ])('%s, then undo three times', async (_, hacer) => {
+    const m = await montar(UN_POOL);
+    const antes = await m.xml();
+    hacer(m);
+    expect(m.aviso()).toBe(true);
+    for (let i = 0; i < 3; i++) {
+      m.deshacer();
+      // Wherever the data is in the file, or only in the clipboard after a cut, nothing is claimed.
+      if ((await m.xml()).includes('risk-1') || i === 2) expect(m.aviso()).toBe(false);
+    }
+    expect(await m.xml()).toBe(antes);
+  });
+
+  it('after any sequence the data is there, on the clipboard by a cut, or the notice says it left', async () => {
+    let semilla = 1030;
+    const azar = (n: number): number => { semilla = (semilla * 48271) % 2147483647; return semilla % n; };
+    for (let caso = 0; caso < 150; caso++) {
+      const m = await montar(UN_POOL);
+      const pasos: string[] = [];
+      // A cut, or deleting one of several pools: the data may leave without a notice.
+      let cortado = false;
+      let dosVeces = false;
+      for (let i = 0; i < 10; i++) {
+        const pools = m.pools();
+        const op = ['cut', 'copy', 'paste', 'paste', 'delete', 'delete', 'undo', 'undo', 'undo', 'redo', 'draw'][azar(11)]!;
+        pasos.push(op);
+        if (op === 'cut' && pools.length > 0) { m.cortar(pools[azar(pools.length)]!); cortado = true; }
+        else if (op === 'copy' && pools.length > 0) m.copyPaste.copy([pools[azar(pools.length)]!]);
+        else if (op === 'paste') m.pegar(300 + 400 * i);
+        else if (op === 'delete' && pools.length > 0) { m.modeling.removeElements([pools[azar(pools.length)]!]); cortado ||= pools.length > 1; }
+        else if (op === 'draw') m.dibujar(300 + 400 * i);
+        else if (op === 'undo') m.deshacer();
+        else if (op === 'redo') m.rehacer();
+        const xml = await m.xml();
+        const copias = veces(xml, 'ref="risk-1"');
+        dosVeces ||= copias > 1;
+        const donde = `case ${caso}: ${pasos.join(', ')}`;
+        // Once two processes held the data, the deleted one may be gone while its twin is here.
+        if (copias > 0 && !dosVeces) expect(m.aviso(), donde).toBe(false);
+        else if (copias === 0 && !cortado) expect(m.aviso(), donde).toBe(true);
+        // Beside another pool a repeated paste gets a new id, as bpmn-js does on its own.
+        if (copias > 0 && !dosVeces && !pasos.includes('draw')) expect(xml, donde).toContain('<bpmn:process id="P" name="Check-in"');
+      }
+    }
+  }, 60_000);
 });

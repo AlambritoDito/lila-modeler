@@ -7,6 +7,8 @@ import { useEffect, useLayoutEffect, useRef } from 'react';
 export interface Salida {
   /** Where the mounted editor leaves what it would drop, by field name, or `null`. */
   readonly leer: { current: (() => string | null) | null };
+  /** The panel is saying that closing again discards what is pending. */
+  readonly avisada: boolean;
   /** These fields were dropped: the editor went, or what they were held over did. */
   readonly descartado: (campos: string) => void;
   /** Nothing to drop: a warning still shown about it goes. */

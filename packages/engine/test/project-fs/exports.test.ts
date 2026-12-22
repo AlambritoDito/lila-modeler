@@ -135,8 +135,8 @@ describe('lila export diagram --overlay (#669)', () => {
 
     const bpmn = join(dir, 'm.bpmn');
     writeFileSync(bpmn, XML);
-    await expect(exportDiagram({ file: bpmn, overlay: 'heatmap' })).rejects.toThrow(/m\.bpmn is not a \.lila project: an overlay colours the diagram with a stored run/);
-    await expect(exportDiagram({ file: bpmn, overlay: 'heatmap', locale: 'es' })).rejects.toThrow(/no es un proyecto \.lila: una capa colorea/);
+    await expect(exportDiagram({ file: bpmn, overlay: 'heatmap' })).rejects.toThrow(/m\.bpmn is not a \.lila project or a project folder: an overlay colours the diagram with a stored run, and is drawn only from one of them/);
+    await expect(exportDiagram({ file: bpmn, overlay: 'heatmap', locale: 'es' })).rejects.toThrow(/no es un proyecto \.lila ni una carpeta de proyecto: una capa colorea/);
 
     await pedidoWithRuns(file, ['as-is.scenario.json']);
     await expect(exportDiagram({ file, run: 'run-1' })).rejects.toThrow(/only applies to the diagram with an overlay/);

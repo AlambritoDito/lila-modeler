@@ -9,7 +9,8 @@
  *   are its children on the canvas, `importMap.ts`).
  * - **Resize** keeps every child inside a group (the smallest box is the children's, diagram-js's
  *   own minimum), and a size never goes below 1.
- * - **Links** join two `process` or `group` nodes: never a label, never a node to itself, never a
+ * - **Links** join two `process` or `group` nodes: never a label or an object node
+ *   (RM-07 § 4.2: a line that touches one is a fact of the repository), never a node to itself, never a
  *   group and a node nested in it, and never two boxes the § 2.4 path would not draw (rule 1, the
  *   overlap of rule 4): the link would be reported (`W-MAPA-ENLACE`) the moment it was written.
  *   Ends are not reconnected: a link is deleted and drawn again.
@@ -93,10 +94,13 @@ function contieneA(a: Elemento, b: Elemento): boolean {
   return false;
 }
 
+/** Whether a link may start or end at `nodo` (§ 2.4). */
+export const admiteEnlaces = (nodo: MapNode): boolean => nodo.kind === 'process' || nodo.kind === 'group';
+
 /** Whether a link may join `desde` to `hasta` (see the module comment). */
 export function puedeEnlazar(desde: unknown, hasta: unknown): boolean {
   if (!esFiguraMapa(desde) || !esFiguraMapa(hasta) || desde === hasta) return false;
-  if (desde.nodo.kind === 'label' || hasta.nodo.kind === 'label') return false;
+  if (!admiteEnlaces(desde.nodo) || !admiteEnlaces(hasta.nodo)) return false;
   if (contieneA(desde as Figura, hasta as Figura) || contieneA(hasta as Figura, desde as Figura)) return false;
   return 'points' in linkPath(desde, hasta, []);
 }
@@ -166,7 +170,7 @@ export class MapRules extends RuleProvider {
       // diagram-js's resize handler refuses less than 10 × 10.
       return newBounds === undefined || (rectanguloDentro(newBounds) && newBounds.width >= 10 && newBounds.height >= 10 && cubreHijos(shape as Figura, newBounds));
     });
-    this.addRule('connection.start', ({ source }: { source: unknown }) => esFiguraMapa(source) && source.nodo.kind !== 'label');
+    this.addRule('connection.start', ({ source }: { source: unknown }) => esFiguraMapa(source) && admiteEnlaces(source.nodo));
     this.addRule('connection.create', ({ source, target }: { source: unknown; target: unknown }) =>
       this.modelo.links.length < MAP_LINKS && puedeEnlazar(source, target)
       && this.recordar(`${(source as Figura).id}>${(target as Figura).id}`, () => this.cabida.cabe({

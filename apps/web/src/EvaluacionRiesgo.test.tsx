@@ -193,7 +193,8 @@ describe('risk assessment editor (#813)', () => {
     };
     await escribir('2026-12-01');
     expect(error(d)).toBe(T.catalogo.error(E.rechazo.reparar));
-    expect(control(d, E.fecha).value).toBe('2026-10-15');
+    // #1044: kept in the field, not saved.
+    expect(control(d, E.fecha).value).toBe('2026-12-01');
     expect(objeto(LOST_KEYS).revision).toBe(1);
   });
 

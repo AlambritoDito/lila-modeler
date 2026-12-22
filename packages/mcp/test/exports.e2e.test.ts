@@ -90,7 +90,7 @@ test('export_diagram with an overlay (#669): the run it used, the token colours;
   writeFileSync(join(temp, 'm.bpmn'), 'x');
   const bpmn = await call('export_diagram', { path: 'm.bpmn', overlay: 'heatmap', locale: 'es' });
   expect(bpmn.isError).toBe(true);
-  expect(bpmn.text).toMatch(/^export_diagram: .*m\.bpmn no es un proyecto \.lila: una capa colorea/);
+  expect(bpmn.text).toMatch(/^export_diagram: .*m\.bpmn no es un proyecto \.lila ni una carpeta de proyecto: una capa colorea/);
   const runOnly = await call('export_diagram', { project: 'pedido.lila', run: 'run-1' });
   expect(runOnly.text).toMatch(/^export_diagram: a run .* only applies to the diagram with an overlay/);
   expect((await call('export_diagram', { project: 'pedido.lila', overlay: 'utilization' })).isError).toBe(true);

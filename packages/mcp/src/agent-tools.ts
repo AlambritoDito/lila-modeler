@@ -59,6 +59,7 @@ import {
   lilaObjectCard,
   lilaProcessCard,
   lilaProcessSipoc,
+  lilaImpactReport,
   lilaRepositorySummary,
   lilaUsages,
   updateLilaCatalogObject,
@@ -122,6 +123,70 @@ function summaryPage(
     // Not even one row fits: the bound on every answer refuses it (`answer-size.ts`).
     if (limit <= 1 || fits(result)) return result;
   }
+}
+
+/** Rows per list of one `get_impact_report` answer. */
+const IMPACT_PAGE = 500;
+const IMPACT_SECTIONS = ['objects', 'elements', 'processes', 'maps', 'cycles', 'unreadable'] as const;
+/** The members of a row that can make it too large by itself; the rest says which row it is. */
+const IMPACT_BULK: ReadonlySet<string> = new Set(['through', 'calls', 'message']);
+
+interface ImpactList {
+  total: number;
+  rows: readonly object[];
+  /** The `offset` of the next page; absent after the last row. */
+  nextOffset?: number;
+  /** The row at `offset` alone is over the size limit: what says which it is, without its bulk. */
+  tooLarge?: { offset: number; bytes: number; row?: object };
+}
+
+/**
+ * The report with each list's `total` and at most `IMPACT_PAGE` rows of it, from `offset` in the one
+ * `section` asked for. A page too big for the wire is halved; when one row per list is still too big,
+ * the largest lists come empty, and a row too big by itself is said to be and stepped over.
+ */
+function impactPage(
+  report: Awaited<ReturnType<typeof lilaImpactReport>>['report'],
+  problems: InsightProblems,
+  section: (typeof IMPACT_SECTIONS)[number] | undefined,
+  offset: number,
+): CallToolResult {
+  const names = section === undefined ? IMPACT_SECTIONS : [section];
+  const { subject, processesRead, unreadable, unresolvedCalls, ambiguousCalls } = report;
+  const header = { subject, partial: unreadable.length > 0, processesRead, unresolvedCalls, ambiguousCalls };
+  const pageOf = (name: (typeof IMPACT_SECTIONS)[number], limit: number): ImpactList => {
+    const all: readonly object[] = report[name];
+    const rows = all.slice(offset, offset + limit);
+    const next = offset + rows.length;
+    return { total: all.length, rows, ...(next < all.length ? { nextOffset: next } : {}) };
+  };
+  const answer = (lists: ReadonlyMap<string, ImpactList>): CallToolResult => insightResult({ ...header, ...Object.fromEntries(lists) }, problems);
+
+  for (let limit = IMPACT_PAGE; limit >= 1; limit >>= 1) {
+    const result = answer(new Map(names.map((name) => [name, pageOf(name, limit)])));
+    if (fits(result)) return result;
+  }
+  const lists = new Map(names.map((name) => [name, pageOf(name, 1)]));
+  const size = (name: (typeof IMPACT_SECTIONS)[number]): number => Buffer.byteLength(JSON.stringify(lists.get(name)!.rows));
+  for (const name of [...names].sort((a, b) => size(b) - size(a))) {
+    const { total, rows } = lists.get(name)!;
+    // Asked for alone, this row can never come; among the others, `section` may still bring it.
+    const alone = section !== undefined;
+    const bytes = size(name);
+    const next = offset + (alone ? rows.length : 0);
+    const list: ImpactList = { total, rows: [], ...(next < total ? { nextOffset: next } : {}) };
+    if (alone && rows.length > 0) {
+      const brief = Object.fromEntries(Object.entries(rows[0]!).filter(([key]) => !IMPACT_BULK.has(key)));
+      list.tooLarge = { offset, bytes, row: brief };
+      lists.set(name, list);
+      // Its own name may be what is too large.
+      if (!fits(answer(lists))) list.tooLarge = { offset, bytes };
+    } else lists.set(name, list);
+    const result = answer(lists);
+    if (fits(result)) return result;
+  }
+  // Not even the header fits: the bound on every answer refuses it (`answer-size.ts`).
+  return answer(lists);
 }
 
 /** Registers the tools on `server`; `localeOf` turns a call's `locale` into the one to answer in. */
@@ -650,6 +715,44 @@ export function registerAgentTools(
         return insightResult(sipoc, problems);
       } catch (error) {
         return failure('get_process_sipoc', error);
+      }
+    },
+  );
+
+  server.registerTool(
+    'get_impact_report',
+    {
+      title: 'Get impact report',
+      description:
+        'Read-only. "If this changes, what does it reach?" for one catalog object (not a person or a ' +
+        'position) or one process (`type: "process"`, by id or slug; the id wins) of a .lila. Unlike ' +
+        '`find_usages` (one step, ids only) and `get_object_card` (what the object is and where it ' +
+        'is used, one step), it follows every step: units to their units and roles, documents to ' +
+        'controls, controls to risks, objects to elements, processes to their callers and map nodes. ' +
+        'Answers `subject`, `partial`, `processesRead`, `unresolvedCalls`, `ambiguousCalls` and the lists ' +
+        IMPACT_SECTIONS.join(', ') +
+        `, each \`{ total, rows }\` with at most ${IMPACT_PAGE} rows (\`distance\` 1 is direct) and ` +
+        '`nextOffset` while rows remain: ask for them with `section` + `offset`. Fewer rows come when ' +
+        'the page would be too large; `tooLarge` names a row that cannot be sent. `partial: true` means ' +
+        'the processes in `unreadable` may use the subject too. `type` is needed when the id belongs to ' +
+        'objects of several types. No person is ever named. Like `lila insights impact --json`.',
+      inputSchema: z.object({
+        project: projectSchema,
+        id: z.string().describe('Id of the catalog object, or id or slug of the process.'),
+        type: z.string().optional().describe('A catalog type, or process.'),
+        section: z.enum(IMPACT_SECTIONS).optional().describe('Return only this list.'),
+        offset: z.number().int().min(0).optional().describe('First row of `section` to return (default 0).'),
+        locale: localeSchema,
+      }),
+      annotations: { readOnlyHint: true },
+    },
+    async ({ project, id, type, section, offset, locale }): Promise<CallToolResult> => {
+      try {
+        if (offset !== undefined && section === undefined) throw new Error(agentToolMessages(localeOf(locale)).insightOffsetNeedsSection());
+        const { report, problems } = await lilaImpactReport({ file: project, id, type, locale: localeOf(locale) });
+        return impactPage(report, problems, section, offset ?? 0);
+      } catch (error) {
+        return failure('get_impact_report', error);
       }
     },
   );

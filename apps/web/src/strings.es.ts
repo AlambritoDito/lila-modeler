@@ -2306,7 +2306,7 @@ export const es: Strings = {
       tipoCampo: 'Tipo',
       descripcion: 'Descripción',
       soloLectura: (tipo: string): string => `Este objeto es de un tipo (${tipo}) de una versión más nueva de Lila. Se muestra tal cual y aquí no se puede editar.`,
-      campos: { external: 'Externa', unitRef: 'Unidad', parentRef: 'Unidad superior', ownerRef: 'Responsable (rol)', url: 'URL', roleRefs: 'Roles que desempeña', positionRefs: 'Puestos que ocupa', head: 'Dirige su unidad', kind: 'Clase', method: 'Método', frequency: 'Frecuencia', key: 'Control clave', evidenceRefs: 'Evidencia', scaleRef: 'Escala', controlRefs: 'Controles', unit: 'Unidad', target: 'Meta', tolerance: 'Tolerancia', direction: 'Sentido', source: 'Fuente', metric: 'Métrica', scenario: 'Escenario' },
+      campos: { external: 'Externa', unitRef: 'Unidad', parentRef: 'Unidad superior', ownerRef: 'Responsable (rol)', url: 'URL', roleRefs: 'Roles que desempeña', positionRefs: 'Puestos que ocupa', dependsOnRefs: 'Depende de', head: 'Dirige su unidad', kind: 'Clase', method: 'Método', frequency: 'Frecuencia', key: 'Control clave', evidenceRefs: 'Evidencia', scaleRef: 'Escala', controlRefs: 'Controles', unit: 'Unidad', target: 'Meta', tolerance: 'Tolerancia', direction: 'Sentido', source: 'Fuente', metric: 'Métrica', scenario: 'Escenario' },
       opciones: {
         kind: { preventive: 'Preventivo', detective: 'Detectivo', corrective: 'Correctivo' },
         method: { manual: 'Manual', 'semi-automated': 'Semiautomático', automated: 'Automático' },
@@ -2343,6 +2343,10 @@ export const es: Strings = {
         juntos: { inherent: 'Aún sin guardar: se guarda con la evaluación inherente; complétala.', residual: 'Aún sin guardar: se guarda con la evaluación residual; complétala.' },
         fecha: 'Evaluado el',
         sinFecha: 'Sin fecha',
+        fechaRetenida: {
+          entera: 'Aún sin guardar: pulsa Enter en este campo para guardarla o para ver qué necesita antes.',
+          aMedias: 'Aún sin guardar: completa la fecha o bórrala y pulsa Enter en este campo.',
+        },
         rechazo: {
           revision: (nombre: string): string => `${nombre} cambió mientras tanto: elige de nuevo.`,
           noExiste: 'Este riesgo ya no está en el catálogo.',
@@ -2957,7 +2961,7 @@ export const es: Strings = {
     encabezados: {
       id: 'Id', name: 'Nombre', description: 'Descripción', revision: 'Revisión', attributes: 'Atributos',
       unitRef: 'Unidad (id)', 'unitRef.name': 'Unidad', parentRef: 'Unidad superior (id)', 'parentRef.name': 'Unidad superior', external: 'Externa',
-      ownerRef: 'Propietario (id)', 'ownerRef.name': 'Propietario', url: 'URL', 'attachment.name': 'Adjunto', 'attachment.size': 'Tamaño del adjunto (bytes)',
+      ownerRef: 'Propietario (id)', 'ownerRef.name': 'Propietario', url: 'URL', dependsOnRefs: 'Depende de (ids)', 'dependsOnRefs.name': 'Depende de', 'attachment.name': 'Adjunto', 'attachment.size': 'Tamaño del adjunto (bytes)',
       process: 'Proceso', type: 'Tipo', lane: 'Carril', subprocess: 'Subproceso', documentation: 'Documentación',
       R: 'Responsable (id)', 'R.name': 'Responsable (R)', A: 'Aprobador (id)', 'A.name': 'Aprobador (A)',
       C: 'Consultado (id)', 'C.name': 'Consultado (C)', I: 'Informado (id)', 'I.name': 'Informado (I)',
@@ -3044,6 +3048,7 @@ export const es: Strings = {
     modelado: {
       grupo: 'Grupo',
       proceso: 'Caja de proceso',
+      objeto: 'Caja de objeto',
       etiqueta: 'Etiqueta',
       enlace: 'Enlace',
       enlazar: 'Enlazar con otra caja',

@@ -31,15 +31,18 @@ para [RM-06](SIPOC_AND_IMPACT.md) § 2.2): una app lee el archivo con su propio 
 bpmn-moddle descarta un elemento cuyo namespace conoce y cuyo tipo no. El crecimiento aditivo de
 arriba terminó por eso con 1.0.0 (ADR-039). Los tipos de elemento nuevos van en un **namespace
 hermano** con su propio descriptor y un prefijo que empieza por `lila`; todas las apps anteriores
-conservan sus elementos al abrir, editar y guardar. El primero (#1003, sección 2):
+conservan sus elementos al abrir, editar y guardar, salvo en un elemento que allí se copia, se corta y se pega o
+cambia de tipo ([RM-08](PRODUCTS_AND_DATA.md) § 5.2). El primero está hecho (#1003, sección 2); del
+segundo, solo el descriptor (#1243):
 
 | Namespace | Prefijo | Elementos | Contrato |
 |---|---|---|---|
 | `https://lila-modeler.org/schema/bpmn/sipoc/1` | `lilasipoc` | `lilasipoc:supplier`, `lilasipoc:customer` | [RM-06](SIPOC_AND_IMPACT.md) § 2 |
+| `https://lila-modeler.org/schema/bpmn/objects/1` | `lilaobjects` | `lilaobjects:makes`, `lilaobjects:uses` | [RM-08](PRODUCTS_AND_DATA.md) § 5 |
 
 «No existe una segunda copia» vale para cada uno: un descriptor por namespace, compartido por el
-editor, la CLI y el servidor (`packages/engine/src/bpmn/sipoc.moddle.json` para este). Un namespace
-hermano se declara solo en un archivo que lo usa.
+editor, la CLI y el servidor (`packages/engine/src/bpmn/sipoc.moddle.json` para `lilasipoc`,
+`lilaobjects.moddle.json` a su lado para `lilaobjects`). Un namespace hermano se declara solo en un archivo que lo usa.
 
 ### Round-trip
 
@@ -196,7 +199,7 @@ contrato es [RM-06](SIPOC_AND_IMPACT.md) § 2; el namespace es el hermano de la 
 
 El descriptor es `packages/engine/src/bpmn/sipoc.moddle.json`, exportado como
 `@lila-modeler/engine/bpmn/sipoc.moddle.json`. `LILA_MODDLE` (`@lila-modeler/engine/bpmn`) lo reúne
-con `lila.moddle.json`, y es lo que toma cada registro en el motor y en la app.
+con `lila.moddle.json` y `lilaobjects.moddle.json`, y es lo que toma cada registro en el motor y en la app.
 
 - Son referencias al catálogo (#1004): «dónde se usa», el aviso de referencia sin resolver y el
   borrado seguro las ven ([RM-06](SIPOC_AND_IMPACT.md) § 5). El documento del proceso y el manual
@@ -213,15 +216,28 @@ con `lila.moddle.json`, y es lo que toma cada registro en el motor y en la app.
   (sección 8).
 - Sin estos elementos, un archivo no declara el namespace y sus bytes son los de antes.
 
-**Un archivo que usa `lila` o `lilasipoc` para otro namespace** se puede leer, simular y exportar,
+**Un archivo que usa `lila`, `lilasipoc` o `lilaobjects` para otro namespace** se puede leer, simular y exportar,
 pero no escribir: bpmn-moddle perdería los elementos y atributos de ese prefijo. Toda escritura del
 motor se rechaza, antes que cualquier otra comprobación, con «este archivo usa el prefijo
-"lilasipoc" para http://acme.example/sipoc, así que no se puede escribir.» El otro namespace de
+"lilasipoc" para http://acme.example/sipoc, así que no se puede escribir.» Cualquier otro namespace de
 Lila también es otro: `lila` para el de `lilasipoc` se rechaza igual. Una declaración que nada usa no
 cuenta, y los namespaces de Lila pueden llevar cualquier otro prefijo. Cuando un archivo vuelve a
 ligar ese otro prefijo, más adentro, a un segundo namespace, y un elemento de Lila o de BPMN
 cambiaría de namespace al escribir, la escritura también se rechaza, como contenido que no se puede escribir de
 vuelta.
+
+### Lo que una tarea hace y usa: el descriptor (#1243)
+
+`lilaobjects:uses` y `lilaobjects:makes`, con los atributos `type` y `ref`, nombran los productos y las
+entidades de datos que un elemento usa y hace ([RM-08](PRODUCTS_AND_DATA.md) § 5). Hoy solo tienen su
+descriptor, `packages/engine/src/bpmn/lilaobjects.moddle.json`, exportado como
+`@lila-modeler/engine/bpmn/lilaobjects.moddle.json`: todavía nada los lee, escribe ni muestra.
+
+- Con él, el lienzo conserva los elementos de un archivo en una tarea que se copia, se corta y se pega
+  o cambia de tipo, y en un pool que se corta y se pega. Una app sin el descriptor los pierde ahí.
+- Una escritura de cualquier otra cosa los conserva. Uno escrito a mano con los atributos en otro orden
+  vuelve con `type` y `ref` primero.
+- Sin estos elementos, un archivo no declara el namespace y sus bytes son los de antes.
 
 ### Qué NO es v1
 

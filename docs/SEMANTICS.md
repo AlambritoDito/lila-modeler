@@ -479,9 +479,9 @@ sub-process the marker stays `E-NOSOP` (§3).
 
 ## 6. Exclusive gateway (XOR), diverging
 
-Let an `xor` have outgoing flows `f1…fn` in **document order** (the order of `bpmn:outgoing` in
-the XML, preserved in `ir.nodes[g].outgoing`), and let `p(fi)` be the `probability` declared in
-`scenario.elements[fi]`.
+Let an `xor` have outgoing flows `f1…fn` in **document order** (the order of their
+`bpmn:sequenceFlow` elements in the XML, preserved in `ir.nodes[g].outgoing`), and let `p(fi)` be
+the `probability` declared in `scenario.elements[fi]`.
 
 - **R-XOR-1 — With no probabilities, an even split.** If no `fi` declares `probability`, each one
   receives `1/n` (`isDefault` included). *(test: LILA-026)*
@@ -1571,6 +1571,10 @@ version 1 or 2 project: a warning never makes validation fail.
 - `W-UNIDAD-EXTERNA` (#1005, [RM-06](SIPOC_AND_IMPACT.md) § 3): a unit whose `external` is neither
   `true` nor `false`. The unit counts as not marked, stays editable, and the value is kept. The entry
   is `{ code, object, field: "external", message }`, after the reference warnings of the same unit.
+- `W-SISTEMA-DEPENDENCIA` (#1156, [RM-07](MAP_KINDS.md) § 5): a system whose `dependsOnRefs` is not a
+  list of text, or lists the system itself; one entry for each. The system stays editable and the value
+  is kept. The entry is `{ code, object, field: "dependsOnRefs", message }`, after the reference
+  warnings of the same system.
 - `W-ENLACE-POOL`: a `role.poolLinks` link (`docs/CATALOG_TYPES.md` § 7) whose process is not in
   the repository, or whose pool no scenario of that process has once `extends` is resolved, or a
   `poolLinks` value that is not a list of pairs without repeats. It comes after the object warnings,
@@ -1602,6 +1606,8 @@ W-RIESGO-FUERA-DE-ESCALA: risk/<id>: the <inherent|residual> assessment (<l>, <i
 W-RIESGO-EVALUACION-INCOMPLETA: risk/<id>: the <inherent|residual> assessment has <field> without <partner>; it is kept as it is and not placed.
 W-RIESGO-EVALUACION-INCOMPLETA: risk/<id>: the assessment has values and no scaleRef; it is kept as it is and not placed.
 W-UNIDAD-EXTERNA: unit/<id>: "external" is not true or false; it counts as not marked and is kept as it is.
+W-SISTEMA-DEPENDENCIA: system/<id>: dependsOnRefs is not a list of system ids; it is kept as it is.
+W-SISTEMA-DEPENDENCIA: system/<id>: dependsOnRefs lists the system itself; it is kept as it is and not drawn.
 W-ENLACE-POOL: role/<id>: the resource pool link "<pool>" names process <process>, which is not in the repository; it is kept as it is.
 W-ENLACE-POOL: role/<id>: no scenario of process <process> has a resource "<pool>"; the link is kept as it is.
 W-ENLACE-POOL: role/<id>: poolLinks is not a list of { "process", "pool" } pairs without repeats; it is kept as it is.
@@ -1622,14 +1628,15 @@ W-ACTIVIDAD-SIN-RESPONSABLE: <element> (proceso <process>): la actividad no tien
 As everywhere in this section, the code travels in its own field and the `message` is the text
 after `CODE: `; the CLI's text section prints both.
 
-**Map warnings (#776).** Six warnings come from the map lint (`lintMaps`,
+**Map warnings (#776).** Nine warnings come from the map lint (`lintMaps`,
 `packages/engine/src/project/map-lint.ts`) of a repository with maps (`docs/MAPS_FORMAT.md`
-§ 8.2–8.3). None stops a repository from opening, a process from simulating or a save, and the
-item stays in the file as written. Each entry is `{ code, map, node | link, target?, parent?,
-message }`; `lila validate` and `validate_bpmn` do not print them yet.
+§ 8.2–8.3; the last three, `docs/MAP_KINDS.md` § 9). None stops a repository from opening, a process from simulating or a save, and the
+item stays in the file as written. Each entry is `{ code, map, node | link, target?, type?,
+parent?, message }`; `lila validate` and `validate_bpmn` do not print them yet.
 
 - `W-MAPA-ELEMENTO`: a node or link with a missing or mistyped field, an unknown `kind`, a `target`
-  without exactly one member, or an id that repeats an earlier one. An item without a string id is
+  without exactly one member (on an `object` node, without `type` and `object` as text), or an id that
+  repeats an earlier one. An item without a string id is
   named by its position (`#3`).
 - `W-MAPA-PROCESO-AUSENTE`: `target.process` matches no process of the manifest, or is a string
   outside the id grammar.
@@ -1641,6 +1648,11 @@ message }`; `lila validate` and `validate_bpmn` do not print them yet.
   node lies on a parent cycle (every node of the cycle gets it).
 - `W-MAPA-ENLACE`: `from` or `to` names no drawn process or group, both name the same node, or the
   path rule (`docs/MAPS_FORMAT.md` § 2.4) leaves nothing to draw.
+- `W-MAPA-TIPO`: the map has a `kind` that is not a text this version knows. `<value>` is the JSON
+  text of the value, cut to 64 characters. It has no `node` or `link` and comes first of its map.
+- `W-MAPA-OBJETO-TIPO`: the `target.type` of an `object` node is a type this version does not draw.
+- `W-MAPA-OBJETO-AUSENTE`: no loaded object of the type `target.type` has the id `target.object`, or
+  it is a string outside the id grammar.
 
 ```
 W-MAPA-ELEMENTO: node <node> (map <map>): the node is not valid (a missing or mistyped field, an unknown kind, a target without exactly one member, or an id that repeats an earlier one); it is not drawn and is kept in the file.
@@ -1650,6 +1662,9 @@ W-MAPA-SUBMAPA-AUSENTE: node <node> (map <map>): the target map "<id>" matches n
 W-MAPA-CICLO: node <node> (map <map>): the target map "<id>" leads back to this map through sub-maps (a cycle); it is accepted.
 W-MAPA-PADRE: node <node> (map <map>): the parent "<id>" is not a group of this map that can contain it (missing, not valid, not a group, the node itself, or a parent cycle); the node is drawn at the top level and its parent is kept.
 W-MAPA-ENLACE: link <link> (map <map>): the link leaves nothing to draw (an end that names no drawn process or group, both ends on the same node, or boxes that contain or overlap each other); it is kept in the file.
+W-MAPA-TIPO: map <map>: the kind <value> is not one this version knows; the map is shown as a process map and the kind is kept.
+W-MAPA-OBJETO-TIPO: node <node> (map <map>): objects of type "<type>" cannot be shown on a map by this version; the node is drawn as a plain box and its target is kept.
+W-MAPA-OBJETO-AUSENTE: node <node> (map <map>): the target <type> "<object>" matches no object of the catalog; the node is drawn broken and kept as it is.
 ```
 
 ```
@@ -1660,6 +1675,9 @@ W-MAPA-SUBMAPA-AUSENTE: nodo <node> (mapa <map>): el mapa destino "<id>" no coin
 W-MAPA-CICLO: nodo <node> (mapa <map>): el mapa destino "<id>" vuelve a este mapa a través de submapas (un ciclo); se acepta.
 W-MAPA-PADRE: nodo <node> (mapa <map>): el padre "<id>" no es un grupo de este mapa que pueda contenerlo (ausente, no válido, no es un grupo, es el propio nodo o forma un ciclo de padres); el nodo se dibuja en el nivel superior y su padre se conserva.
 W-MAPA-ENLACE: enlace <link> (mapa <map>): el enlace no deja nada que dibujar (un extremo que no nombra ningún proceso o grupo dibujado, los dos extremos en el mismo nodo, o cajas que se contienen o se solapan); se conserva en el archivo.
+W-MAPA-TIPO: mapa <map>: el tipo <value> no es uno que esta versión conozca; el mapa se muestra como mapa de procesos y el tipo se conserva.
+W-MAPA-OBJETO-TIPO: nodo <node> (mapa <map>): esta versión no puede mostrar en un mapa objetos de tipo "<type>"; el nodo se dibuja como una caja simple y su destino se conserva.
+W-MAPA-OBJETO-AUSENTE: nodo <node> (mapa <map>): el destino <type> "<object>" no coincide con ningún objeto del catálogo; el nodo se dibuja roto y se conserva tal cual.
 ```
 
 `W-RECURSO-SATURADO` warns that a pool never reaches a steady state: more work arrives than it

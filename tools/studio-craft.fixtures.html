@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Planted defects for tools/studio-craft.mjs</title>
+<!-- `node tools/studio-craft.mjs --self-test`: each `data-expect` must be reported on its element, and nothing else. -->
+<style>
+  body { font: 13px/1.4 sans-serif; background: #fff; color: #000; margin: 8px; }
+  button, input { min-height: 28px; min-width: 28px; }
+  .gradient { background: linear-gradient(#000, #111); color: #fff; }
+  @media (max-width: 820px) { .gone { display: none; } }
+</style>
+
+<button id="small" data-expect="target" style="min-width:0;min-height:0;width:20px;height:20px;padding:0">x</button>
+<p>
+  Text beside <a id="inline" href="#a">an inline link, excepted</a>.
+  <a id="flex" data-expect="target" href="#a" aria-label="Open" style="display:inline-flex;width:10px;height:10px;background:#000"></a>
+  <a id="block" data-expect="target" href="#a" style="display:inline-block;width:12px;height:12px;overflow:hidden">x</a>
+</p>
+<p><a id="alone" data-expect="target" href="#a">a link alone in its line</a></p>
+
+<button id="icon" data-expect="name"><svg aria-hidden="true" width="14" height="14"></svg></button>
+<button id="hidden-text" data-expect="name"><svg aria-hidden="true" width="14" height="14"></svg><span class="gone">Search</span></button>
+<button id="invisible-text" data-expect="name"><span style="visibility:hidden">Search</span></button>
+<button id="aria-hidden-text" data-expect="name"><span aria-hidden="true">+</span></button>
+<button id="empty-alt" data-expect="name"><img alt="" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" width="14" height="14"></button>
+<input id="unlabelled" data-expect="name">
+<input id="placeholder-only" data-expect="name" placeholder="Filter">
+<button id="labelled-by-missing" data-expect="name" aria-labelledby="nowhere"></button>
+<button id="labelled-by-hidden" aria-labelledby="hidden-label"></button><span id="hidden-label" hidden>Close</span>
+<button id="by-alt"><img alt="Close" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" width="14" height="14"></button>
+<button id="by-title" title="Close"></button>
+
+<details><summary style="min-height:28px">Closed menu</summary><button style="min-height:0;height:10px">not shown</button></details>
+
+<p id="tiny" data-expect="text-size" style="font-size:10px">ten pixels of text</p>
+<p id="faint-text" data-expect="contrast" style="color:#aaa">low contrast</p>
+<input id="faint-field" data-expect="boundary" aria-label="Faint" style="border:1px solid #eee">
+<div class="gradient"><p id="over-gradient" data-expect="not-measured">on a gradient</p></div>
+<div class="gradient"><div style="background:#fff;color:#000"><p id="opaque-over-gradient">on its own ground</p></div></div>
+<button id="disabled" disabled style="color:#ccc">off</button>
+<div id="wide" data-expect="sideways-scroll" class="studio" style="overflow:hidden;width:100px"><div style="width:400px;height:4px"></div></div>
+</html>

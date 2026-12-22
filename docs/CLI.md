@@ -116,10 +116,10 @@ every element, resource, flow and outcome. `--json <file>` writes the `CompareRe
 Produces the deliverables without the app — no window, no browser — from the same engine code
 the app uses:
 
-- `lila export diagram <model.bpmn|project.lila>` draws the diagram with the engine's own SVG
+- `lila export diagram <model.bpmn|project.lila|folder>` draws the diagram with the engine's own SVG
   renderer (the BPMN DI geometry, Lila Light colours on white). Without `--out` it prints the SVG
   on stdout. With `--overlay bottlenecks|heatmap` (#669) it colours the diagram with a stored run
-  of the `.lila` on the app's scale and Lila Light's `sim.bottleneck` colours: `bottlenecks` tints
+  of the `.lila` or project folder on the app's scale and Lila Light's `sim.bottleneck` colours: `bottlenecks` tints
   the canvas's bottleneck cut, each with its mean wait and utilization; `heatmap` tints every
   measured task as the Results heat map does, with its wait, and marks the cut. The run is drawn
   on the model it ran on. An overlay on a `.bpmn`, or with no stored run, is an error; so is
@@ -140,13 +140,12 @@ the app uses:
   (another engine version or platform), they are left out and a note on stderr says why
   (`docs/RESULTS_FORMAT.md` § 12).
 
-**A project folder** (#745, `docs/PROJECT_FORMAT.md`) is taken by `doc` and `results` in place of
+**A project folder** (#745, `docs/PROJECT_FORMAT.md`) is taken by `diagram`, `doc` and `results` in place of
 the `.lila`, named by itself or by its `lila-project.json`, and gives the same files as the `.lila`
-of those contents, unless a file of the folder starts with a byte order mark: a `.lila` reads such a
-file and a folder does not. A folder without that manifest is refused, and so is one whose manifest is broken
+of those contents, byte order marks included (`docs/PROJECT_FORMAT.md`). A folder without that manifest is refused, and so is one whose manifest is broken
 or that lacks a model. A scenario or run that cannot be read is left out, as in a `.lila`. No file of
 the folder's project layout is ever a destination, `--force` or not; a new file in the folder is
-written as anywhere else. `diagram` takes no folder.
+written as anywhere else.
 
 `--format` defaults to the extension of `--out` (`.docx`, `.html`, `.xlsx`). `--process` picks
 the process of a repository, as elsewhere. **Runs** are the ones the app saved in the `.lila`:
@@ -524,6 +523,7 @@ same rules. Every subcommand takes the `.lila` as its first positional:
   `--attribute name=value` (repeatable, in order), `--unit-ref id` (a role or a position),
   `--parent-ref id` (a unit), `--external`/`--no-external` (a unit that is outside the organization, and
   with it every unit under it), `--owner-ref id` and `--url url` (a system or a document),
+  `--depends-on-ref id` (a system it needs to work; repeatable, never itself),
   `--role-ref id` (a position; repeatable, in order), `--head`/`--no-head` (a position),
   `--position-ref id` (a person; repeatable, in order) and `--pool-link process=pool` (a role;
   repeatable; the pool is everything after the first `=`) set its fields. A `person` is personal
@@ -546,7 +546,7 @@ same rules. Every subcommand takes the `.lila` as its first positional:
   optional field (MCP's `null`; in `create`, `""` is stored as given, as MCP stores it);
   `--attribute` replaces the whole list and `--clear-attributes` removes it. So do `--role-ref`,
   `--position-ref` and `--pool-link` with their lists, removed by `--clear-role-refs`,
-  `--clear-position-refs` and `--clear-pool-links`; `--no-head` removes `head` and `--no-external` removes `external`. Likewise
+  `--clear-position-refs` and `--clear-pool-links`; `--depends-on-ref` replaces its list too, removed by `--clear-depends-on-refs`; `--no-head` removes `head` and `--no-external` removes `external`. Likewise
   `--control-ref`/`--clear-control-refs`, `--evidence-ref`/`--clear-evidence-refs`, `--band`/`--clear-bands`
   and `--no-key`; the two level lists of a scale are required, so clearing them is refused. A revision other than the object's exits `1` with `E-REVISION`: read it again.
   `create` and `update` refuse (exit `1`) a reference they add to an id that names no object of
@@ -773,7 +773,7 @@ Exit code: `0`.
 
 Read-only views of a `.lila`: what one process involves, where an object is used and what is
 missing. The same figures as the app, and the same answers as the MCP tools `get_process_card`,
-`get_object_card`, `get_repository_summary` and `get_process_sipoc`. No command writes the `.lila`,
+`get_object_card`, `get_repository_summary`, `get_process_sipoc` and `get_impact_report`. No command writes the `.lila`,
 and a project folder is refused.
 
 - `lila insights process <project.lila> [--process slug]`: the roles (with RACI letters), systems,
@@ -799,9 +799,24 @@ and a project folder is refused.
   (each, or both at once) write the exports of § 4.7; neither file is written when one of them
   exists and `--force` is not given. The CSV does not hold the two counts, so the command prints
   them.
+- `lila insights impact <project.lila> --id id [--type type] [--csv out.csv]`: "if this changes, what
+  does it reach?" ([SIPOC_AND_IMPACT.md](SIPOC_AND_IMPACT.md) § 6), for a catalog object other than
+  a person or a position, or a process (`--type process`, by its id or slug; when the slug of one
+  process is the id of another, the id wins). `--type` is needed only when the id belongs to objects
+  of two types, processes included, and the error names them. It lists the objects, elements,
+  processes and map nodes reached, direct and indirect apart, then the loops and how many processes
+  were read, how many calls resolve to no process and how many ambiguous ones could also reach the
+  report. With an unreadable process it says first that the report is partial and names it; with
+  nothing reached, `Nothing found in N processes.` `--json` prints the report, which is also what
+  `get_impact_report` pages. `--xlsx` and `--csv` write the exports of § 6.8, with the same rules as
+  `sipoc`. There is no `--persons`: the report never names a person, and a person's id or name
+  typed where a relation or a reason quotes it reads `a person (name left out)`: a RACI type other
+  than R, A, C or I that holds a person's id or name, or `person-`, anywhere and in any letter case
+  is replaced whole; in the reason of an unreadable process, a person's id is replaced, and a name
+  written as in the catalog and as a whole word.
 
-Every one takes `[--json] [--xlsx out.xlsx [--force]] [--persons] [--locale en|es]`. Without flags it
-prints text. `--json` prints the whole answer. `--xlsx` writes the same workbook as the app's engine,
+Every one takes `[--json] [--xlsx out.xlsx [--force]] [--locale en|es]` and, except `impact`,
+`[--persons]`. Without flags it prints text. `--json` prints the whole answer. `--xlsx` writes the same workbook as the app's engine,
 atomically: an existing file is not replaced without `--force`, and the `.lila` never is; with
 `--json`, stdout holds only the JSON. A figure with no data says `no data` in the text and is
 absent from the JSON. Scenarios or runs that could not be read are warnings on stderr; without
@@ -813,8 +828,8 @@ neither name nor id. A person's id written where something else is expected (a r
 person, say) reads `a person (name left out)`. `--persons` adds them. They are personal data: an agent that reads this output
 sends them to its model provider ([`docs/CATALOG_TYPES.md`](CATALOG_TYPES.md) § 4.3).
 
-A refusal (not a `.lila`, unknown process or id, an id of several types, a type without a card)
-exits `1`.
+A refusal (not a `.lila`, unknown process or id, an id of several types, a type without a card or
+without an impact report) exits `1`.
 
 ```bash
 npx lila insights summary examples/pedido.lila

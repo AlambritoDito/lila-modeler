@@ -46,7 +46,7 @@
  */
 import { deflateSync, strFromU8, strToU8 } from 'fflate';
 import { version as engineVersion } from '../version.js';
-import { attachmentIndex, isAttachmentEntry, isLimit, isLitter, MAX_LIMIT, type AttachmentEntry, type UnloadedCatalogFile } from './attachments.js';
+import { assertNotSkipped, attachmentIndex, isAttachmentEntry, isLimit, isLitter, MAX_LIMIT, type AttachmentEntry, type UnloadedCatalogFile } from './attachments.js';
 import {
   canonicalCatalogObject,
   catalogObjectPath,
@@ -60,6 +60,7 @@ import {
   type CatalogObject,
 } from './catalog.js';
 import { ProjectFormatError, isPlainObject, isRevision, readProjectDocument, runProblem } from './document.js';
+import { JsonBoundsError, parseProjectJson } from './json-bounds.js';
 import { compareMaps, mapFileBytes, readMapBytes, type MapDocument } from './maps.js';
 import { compareMeasurementFiles, measurementFileBytes, measurementPath, readMeasurementBytes, type MeasurementFile } from './measurements.js';
 import { isProcessSlug, processesOf, withProcesses } from './repository.js';
@@ -176,12 +177,7 @@ export interface LilaPreserved {
   readonly skipped?: readonly AttachmentEntry[];
 }
 
-/** Throws when `preserved` was read without its attachments: writing it would lose them (RM-04 § 5.1). */
-export function assertNotSkipped(preserved: LilaPreserved | null): void {
-  if (preserved?.skipped !== undefined) {
-    throw new TypeError("this repository was read without its attachments (attachments: 'skip'), so it cannot be written.");
-  }
-}
+export { assertNotSkipped };
 
 /** Top-level folders RM-01 § 1.1 reserves for later phases (and `attachments/`, not read in A1): kept silently. */
 const RESERVED_DIRS = ['analysis/', 'attachments/', 'dashboards/', 'maps/', 'records/'];
@@ -320,14 +316,14 @@ function checkFolderRecord(name: string, raw: Uint8Array, problems: ProjectProbl
 
 /** A scenario entry's content, or an error saying why it cannot be one. A draft only has to be a JSON object. */
 function readScenarioEntry(raw: Uint8Array): ScenarioDocument {
-  const parsed: unknown = JSON.parse(strFromU8(raw));
+  const parsed = parseProjectJson(strFromU8(raw));
   if (!isPlainObject(parsed)) throw new Error('the content is not a JSON object.');
   return parsed;
 }
 
 /** A run entry's content, or an error saying why it cannot be one. */
 function readRunEntry(raw: Uint8Array): StoredRun {
-  const parsed: unknown = JSON.parse(strFromU8(raw));
+  const parsed = parseProjectJson(strFromU8(raw));
   const problem = runProblem(parsed);
   if (problem !== null) throw problem;
   return parsed as unknown as StoredRun;
@@ -364,11 +360,11 @@ function preservedOf(extras: Extras): LilaPreserved {
 function* unloadedCatalog(entries: Extras['entries']): Generator<UnloadedCatalogFile> {
   for (const file of Object.keys(entries)) {
     if (!file.startsWith('catalog/') || !file.endsWith('.json')) continue;
-    let text = '';
+    let text: string | null = null;
     try {
       text = strFromU8(entries[file]!);
     } catch {
-      // Longer than a string can be: it opens as before, and refers to nothing.
+      // Longer than a string can be: it opens as before, and no removal is decided past it.
     }
     yield { file, text };
   }
@@ -843,22 +839,28 @@ export function folderNameKey(name: string): string {
  * them; the pair is `[earlier, later]` in that order, as found. `null` when no two names collide.
  */
 export function folderNameClash(names: Iterable<string>): readonly [string, string] | null {
-  const files = new Map<string, string>();
-  const folders = new Map<string, string>();
-  for (const name of names) {
-    const key = folderNameKey(name);
-    const clash = files.get(key) ?? folders.get(key);
-    if (clash !== undefined) return [clash, name];
-    const segments = key.split('/');
-    for (let i = 1; i < segments.length; i++) {
-      const folder = segments.slice(0, i).join('/');
-      const file = files.get(folder);
-      if (file !== undefined) return [file, name];
-      if (!folders.has(folder)) folders.set(folder, name);
-    }
-    files.set(key, name);
+  const list = [...names];
+  // Each key ends in `/`, so whatever a path holds, or is, starts with its key; sorted, those follow
+  // it in one run. No folder of a path is ever built: the cost stays that of the names (#1079).
+  const keys = list.map((name) => `${folderNameKey(name)}/`);
+  const order = keys.map((_, i) => i).sort((a, b) => (keys[a]! < keys[b]! ? -1 : keys[a]! > keys[b]! ? 1 : a - b));
+  /** The keys the current one starts with, each with the earliest name of it and of those before. */
+  const above: { readonly key: string; readonly first: number }[] = [];
+  /** The first name that clashes with an earlier one. */
+  let later = Infinity;
+  for (const i of order) {
+    const key = keys[i]!;
+    while (above.length > 0 && !key.startsWith(above.at(-1)!.key)) above.pop();
+    const top = above.at(-1);
+    if (top !== undefined) later = Math.min(later, Math.max(top.first, i));
+    above.push({ key, first: Math.min(i, top?.first ?? i) });
   }
-  return null;
+  if (later === Infinity) return null;
+  // The names before it do not clash, so those it clashes with are one file of its own path, the
+  // names inside it, or one file on its way, never two kinds: the earliest is the one to name.
+  const key = keys[later]!;
+  const earlier = keys.findIndex((other) => other.startsWith(key) || key.startsWith(other));
+  return [list[earlier]!, list[later]!];
 }
 
 /** Entry names of a `.lila`, in the order the archive stores them. */
@@ -897,7 +899,7 @@ function unzip(bytes: Uint8Array, damaged: string[] = [], skipped?: Map<string, 
 function readManifest(raw: Uint8Array, problems: ProjectProblem[]): Manifest | null {
   let parsed: unknown;
   try {
-    parsed = JSON.parse(strFromU8(raw));
+    parsed = parseProjectJson(strFromU8(raw));
   } catch (error) {
     problems.push({ file: MANIFEST_FILE, message: (error as Error).message });
     return null;
@@ -1170,8 +1172,10 @@ export function readLilaPreserved(bytes: Uint8Array): { readonly id: string; rea
 
 function peekManifest(raw: Uint8Array): unknown {
   try {
-    return JSON.parse(strFromU8(raw));
-  } catch {
+    return parseProjectJson(strFromU8(raw));
+  } catch (error) {
+    // Refused here, or a repository would be blamed for a missing root `model.bpmn` (#1080).
+    if (error instanceof JsonBoundsError) throw new ProjectFormatError('LILA-MANIFEST', `"${MANIFEST_FILE}": ${error.message}`);
     return undefined;
   }
 }

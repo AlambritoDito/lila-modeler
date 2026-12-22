@@ -198,11 +198,22 @@ The manifest's optional `limits` (RM-01 § 1.2) stands, with one change (the cei
   "id": "6f1c2d4e-0b7a-4c55-9a51-3e2f8d7b9c10",
   "name": "Hotel",
   "processes": [
-    { "id": "process-4k9w2m7q1z8c", "slug": "front-desk", "name": "Front desk",
-      "model": { "id": "Process_FrontDesk", "name": "model.bpmn", "revision": 2 },
-      "scenarioRevisions": {} }
+    {
+      "id": "process-4k9w2m7q1z8c",
+      "slug": "front-desk",
+      "name": "Front desk",
+      "model": {
+        "id": "Process_FrontDesk",
+        "name": "model.bpmn",
+        "revision": 2
+      },
+      "scenarioRevisions": {}
+    }
   ],
-  "limits": { "attachmentBytes": 52428800, "repositoryBytes": 524288000 },
+  "limits": {
+    "attachmentBytes": 52428800,
+    "repositoryBytes": 524288000
+  },
   "engine": "2.0.0"
 }
 ```
@@ -327,7 +338,7 @@ repository give identical bytes (ran, with attachments present).
 - **Cycles are impossible**: an entry is a leaf whose bytes are never parsed.
 - **Other objects and maps** reach a file through the document: BPMN's `lila:documentRef`,
   `lila:input` and `lila:output` (RM-01 § 3.1), the evidence of a control (`control.evidenceRefs`,
-  RM-03; a risk has none) and map nodes (RM-02) hold a document id under their own contracts'
+  RM-03; a risk has none), that of a quality record ([RM-10](QUALITY_RECORDS.md) § 6) and map nodes (RM-02) hold a document id under their own contracts'
   rules. Their unresolved-reference diagnostics (`W-REF-SIN-CATALOGO`, #761) are theirs; a resolved
   document whose attachment is missing is not an unresolved reference.
 - The usage index (RM-01 § 4) does not list attachments: an entry has exactly the uses that
@@ -646,7 +657,8 @@ name defaults to the file name without its extension.
 Replace is add on a document that already has an attachment: the field is replaced whole. Remove
 (detach) deletes the field; on a document that has none it is refused (`no-attachment`), and on
 state `invalid` it is allowed. In both, the old entry is not touched until the save, where the rule
-of § 4.3 decides.
+of § 4.3 decides. Both are refused first when the document is, or may be, evidence of a quality record
+([RM-10](QUALITY_RECORDS.md) § 5.3).
 
 ### 6.3 Open, preview and export one
 
@@ -718,7 +730,8 @@ This contract constrains the sessions that build tables, Excel import and typed 
 - **In place.** The destination is the container the repository was last read from or written to
   — whatever the command is called. Everything already there that the session did not change or
   delete stays as it is; staged attachments are written; the entries § 4.3 allows are removed, and
-  so is the file of a map loaded and then deleted in the session (RM-02 § 2.5). Nothing is
+  so is the file of a map loaded and then deleted in the session (RM-02 § 2.5), and those of a
+  version read or written in it and then deleted ([RM-09](VERSIONS.md) § 3.3). Nothing is
   re-hashed except the staged entries (§ 14.2).
 - **Copy.** Any other destination. The copy carries **every kept entry, byte for byte**:
   attachments a document refers to, unreferenced ones (V5), names outside the grammar (V6), the
@@ -743,7 +756,8 @@ This contract constrains the sessions that build tables, Excel import and typed 
   `records/`, every file the reader did not load: all of them, except in `maps/`, where a valid map
   is loaded and only an excluded map (a newer `formatVersion`, a broken file, a name outside its
   grammar) and any foreign file are kept, and in `records/kpi-observation/` once RM-05 is built, by
-  the same rule; `processes/<slug>/process.json`; and the catalog and process files the reader
+  the same rule, as the version cards of `records/process-version/` once RM-09 is and the quality
+  records once RM-10 is; `processes/<slug>/process.json`; and the catalog and process files the reader
   excluded as broken or unreadable. **Not** "everything under `maps/`": a map that was loaded is
   part of the document, as it is in an archive, where a loaded map is not in
   `LilaPreserved.entries`. Deleted in the session, it is removed by the next save in place and not
@@ -805,7 +819,8 @@ This contract constrains the sessions that build tables, Excel import and typed 
   behind, empty (ran). An attachment entry is never affected: its name has at
   most 75 bytes after `attachments/`.
 - **"Without attached files"** (§ 9.3) is the copy rule minus exactly the entries under
-  `attachments/` — referenced, V5 and V6 alike — and nothing else.
+  `attachments/` — referenced, V5 and V6 alike — and nothing else. "Without quality records" is the
+  copy rule minus what [RM-10](QUALITY_RECORDS.md) § 8.2 lists.
 - **Attachment entries that are written new** — staged ones (§ 14) — reach a container only if the
   document being saved refers to them. In a folder, writing or removing one **never follows a
   symlink**: when `attachments/` or the entry itself is one, the save is refused (`E-SYMLINK`),
@@ -1331,8 +1346,13 @@ export function sha256Hex(bytes: Uint8Array): Promise<string>;               // 
 
 /** What is there: names and sizes only, from the ZIP directory or a directory listing. Same shape as KeptEntry. */
 export interface AttachmentEntry { readonly file: string; readonly size: number }
-/** A `catalog/**/*.json` file of any type folder that was not loaded, as text (§ 4.3). */
-export interface UnloadedCatalogFile { readonly file: string; readonly text: string }
+/**
+ * A `catalog/**/*.json` file of any type folder that was not loaded, as text (§ 4.3). `text: null`
+ * when the text is not available or not trustworthy (unreadable, a symlink, too long to be a string,
+ * damaged bytes). Then, or when a text holds a NUL character (UTF-16 read as UTF-8), `settleAttachments`
+ * and `pruneAttachments` remove nothing.
+ */
+export interface UnloadedCatalogFile { readonly file: string; readonly text: string | null }
 
 /** The entry names `text` refers to (§ 4.3): by its `attachment` field if it is JSON, by any 64-hex run if not. */
 export function attachmentReferences(text: string, entries: Iterable<AttachmentEntry>): readonly string[];

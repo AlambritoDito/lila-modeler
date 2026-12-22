@@ -31,14 +31,16 @@ All three read the same descriptor: `packages/engine/src/bpmn/lila.moddle.json` 
 drops an element whose namespace it knows and whose type it does not. The additive growth above
 therefore ended with 1.0.0 (ADR-039). New element types go in a **sibling namespace** with its own
 descriptor and a prefix that starts with `lila`; every older app keeps its elements on open, edit and
-save. The first one (#1003, section 2):
+save, except on an element that is copied, cut and pasted or changes its type there ([RM-08](PRODUCTS_AND_DATA.md) § 5.2). The first one is built (#1003, section 2); of the second, only the descriptor (#1243):
 
 | Namespace | Prefix | Elements | Contract |
 |---|---|---|---|
 | `https://lila-modeler.org/schema/bpmn/sipoc/1` | `lilasipoc` | `lilasipoc:supplier`, `lilasipoc:customer` | [RM-06](SIPOC_AND_IMPACT.md) § 2 |
+| `https://lila-modeler.org/schema/bpmn/objects/1` | `lilaobjects` | `lilaobjects:makes`, `lilaobjects:uses` | [RM-08](PRODUCTS_AND_DATA.md) § 5 |
 
 "No second copy" holds for each: one descriptor per namespace, shared by the editor, the CLI and the
-server (`packages/engine/src/bpmn/sipoc.moddle.json` for this one). A sibling namespace is declared
+server (`packages/engine/src/bpmn/sipoc.moddle.json` for `lilasipoc`, `lilaobjects.moddle.json` next to it
+for `lilaobjects`). A sibling namespace is declared
 only in a file that uses it.
 
 ### Round-trip
@@ -194,7 +196,7 @@ contract is [RM-06](SIPOC_AND_IMPACT.md) § 2; the namespace is the sibling one 
 
 The descriptor is `packages/engine/src/bpmn/sipoc.moddle.json`, exported as
 `@lila-modeler/engine/bpmn/sipoc.moddle.json`. `LILA_MODDLE` (`@lila-modeler/engine/bpmn`) holds it
-together with `lila.moddle.json`, and is what every registration in the engine and the app takes.
+together with `lila.moddle.json` and `lilaobjects.moddle.json`, and is what every registration in the engine and the app takes.
 
 - They are catalog references (#1004): "where used", the unresolved-reference warning and safe delete
   see them ([RM-06](SIPOC_AND_IMPACT.md) § 5). The process document and the repository manual do not
@@ -210,14 +212,27 @@ together with `lila.moddle.json`, and is what every registration in the engine a
   2.0.0-alpha.11 included, keeps them: bpmn-moddle writes an unknown namespace back (section 8).
 - Without these elements a file does not declare the namespace, and its bytes are as before.
 
-**A file that uses `lila` or `lilasipoc` for another namespace** can be read, simulated and exported,
+**A file that uses `lila`, `lilasipoc` or `lilaobjects` for another namespace** can be read, simulated and exported,
 but not written: bpmn-moddle would lose the elements and attributes under that prefix. Every write
 of the engine is refused, before any other check, with "this file uses the prefix "lilasipoc" for
-http://acme.example/sipoc, so it cannot be written." The other namespace of Lila counts as
+http://acme.example/sipoc, so it cannot be written." Another namespace of Lila counts as
 another: `lila` for the `lilasipoc` one is refused too. A declaration nothing uses does not count,
 and Lila's namespaces may have any other prefix. When a file binds that other prefix again, inside,
 to a second namespace, and an element of Lila or BPMN would change namespace with the write, the
 write is refused too, as content that cannot be written back.
+
+### What a task makes and uses: the descriptor (#1243)
+
+`lilaobjects:uses` and `lilaobjects:makes`, with the attributes `type` and `ref`, name the products and
+data entities an element uses and makes ([RM-08](PRODUCTS_AND_DATA.md) § 5). Today they only have their
+descriptor, `packages/engine/src/bpmn/lilaobjects.moddle.json`, exported as
+`@lila-modeler/engine/bpmn/lilaobjects.moddle.json`: nothing reads, writes or shows them yet.
+
+- With it the canvas keeps the elements of a file on a task that is copied, cut and pasted or changes
+  type, and on a pool that is cut and pasted. An app without the descriptor drops them there.
+- A write of anything else keeps them. One written by hand with its attributes in another order comes
+  back with `type` and `ref` first.
+- Without these elements a file does not declare the namespace, and its bytes are as before.
 
 ### What is NOT v1
 

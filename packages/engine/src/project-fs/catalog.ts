@@ -85,7 +85,7 @@ export function localized(error: unknown, file: string, locale: Locale): unknown
       message = isKnownCatalogType(p.type) ? T.catalogReadOnlyField(`${p.type}/${p.id}`) : T.catalogReadOnly(`${p.type}/${p.id}`);
       break;
     case 'unknown-field':
-      message = T.catalogUnknownField(p.type, p.field, catalogFieldsOfType(p.type) ?? T.none());
+      message = p.field === 'attachment' ? T.catalogAttachmentField() : T.catalogUnknownField(p.type, p.field, catalogFieldsOfType(p.type) ?? T.none());
       break;
     case 'invalid':
       message = T.catalogInvalid(p.detail);
@@ -95,6 +95,9 @@ export function localized(error: unknown, file: string, locale: Locale): unknown
       break;
     case 'replace-self':
       message = T.catalogReplaceSelf(p.id);
+      break;
+    case 'self-reference':
+      message = T.catalogSelfDependency(`system/${p.id}`);
       break;
     case 'replace-type':
       message = T.catalogReplaceType(`${p.type}/${p.id}`, p.replaceWith, p.replaceType);
