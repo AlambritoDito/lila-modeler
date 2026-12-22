@@ -153,7 +153,7 @@ describe('All risks', () => {
     expect(filas()).toHaveLength(muchos.length + 6);
   });
 
-  it('draws at most twenty uses of one risk until asked for all, naming each element of a repeated process', async () => {
+  it('draws at most twenty uses of one risk until asked for more, naming each element of a repeated process', async () => {
     const doc = await riskHotelRepository();
     const [primero, ...resto] = processesOf(doc);
     const tareas = Array.from({ length: USOS_VISIBLES + 1 }, (_, i) => `<bpmn:task id="Extra_${i}" name="Step ${i}" />`).join('');
@@ -163,7 +163,7 @@ describe('All risks', () => {
     const usos = () => trDe('Card fraud at the desk').querySelectorAll('li button');
     expect(usos()).toHaveLength(USOS_VISIBLES);
     expect(usos()[0]!.textContent).toBe('Check-in — Take payment');
-    await pulsar(boton(R.todosLosUsos(USOS_VISIBLES + 2)));
+    await pulsar(boton(R.masUsos(USOS_VISIBLES, USOS_VISIBLES + 2)));
     expect(usos()).toHaveLength(USOS_VISIBLES + 2);
   });
 
@@ -218,6 +218,15 @@ describe('This process', () => {
     await pulsar(dialogo().querySelectorAll<HTMLInputElement>('.registro-alcance input')[0]!);
     await pulsar(boton(R.usoProceso('Check-in'), trDe('Lost key cards')));
     expect(m.ir).toHaveBeenLastCalledWith({ slug: 'check-in', element: 'Pool_1' }, false);
+  });
+
+  it('an empty reference row, added in the panel and not filled in, is not a row of the register', async () => {
+    const doc = hotelRepository(RISK_CATALOG);
+    const [primero, ...resto] = processesOf(doc);
+    const xml = await annotateElement(primero!.model.xml, 'Task_Greet', { refs: { riskRef: ['x'] } });
+    await montar(withProcesses(doc, [{ ...primero!, model: { ...primero!.model, xml: xml.replace('ref="x"', 'ref=""') } }, ...resto], { repository: true }));
+    await esteProceso();
+    expect(dialogo().textContent).toContain(R.vacioProceso);
   });
 
   it('a process without risks or controls says so', async () => {

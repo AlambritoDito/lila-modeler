@@ -5585,7 +5585,8 @@ textarea.tabla-editor { height: 6em; position: absolute; left: 0; resize: none; 
 .registro-riesgos.catalogo { max-width: min(1200px, 96vw); width: 96vw; }
 .registro-alcance { border: none; display: flex; gap: 12px; margin: 0; padding: 0; }
 .registro-alcance legend { color: var(--fg-muted); float: left; margin-right: 4px; }
-.registro-alcance label { align-items: center; display: flex; gap: 4px; }
+.registro-alcance label { align-items: center; display: flex; gap: 4px; white-space: nowrap; }
+.registro-alcance input { padding: 0; }
 .registro-cuerpo { flex: 1 1 auto; min-height: 0; overflow: auto; padding: calc(12px * var(--espacio, 1)) 16px; }
 .registro-cuerpo > p { border: none; margin: 0 0 8px; padding: 0; }
 .registro-tabla { border-collapse: collapse; width: 100%; }
@@ -5598,5 +5599,6 @@ textarea.tabla-editor { height: 6em; position: absolute; left: 0; resize: none; 
 .registro-puesto { font-variant-numeric: tabular-nums; }
 .registro-niveles, .registro-id { color: var(--fg-muted); display: block; font-size: 11px; }
 .registro-sin { color: var(--fg-muted); }
+.registro-fecha { white-space: nowrap; }
 .registro-tabla .registro-aviso, .registro-tabla .no-resuelto { color: var(--status-warning); }
 .registro-mas { margin-top: 8px; }

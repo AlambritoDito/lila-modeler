@@ -2548,7 +2548,7 @@ export const en = {
     sinFecha: 'Undated',
     abrirRiesgo: (riesgo: string): string => `Open ${riesgo} in the catalog`,
     irA: (elemento: string, proceso: string): string => `Go to ${elemento} in ${proceso}`,
-    todosLosUsos: (total: number): string => `Show all ${total} uses`,
+    masUsos: (vistos: number, total: number): string => `Show more uses (${vistos} of ${total} shown)`,
     mas: (vistas: number, total: number): string => `Show more (${vistas} of ${total} rows shown)`,
     ilegible: (proceso: string, motivo: string): string => `${proceso} could not be read, so its uses are not listed: ${motivo}`,
     error: (detalle: string): string => `The risk register could not be built: ${detalle}`,

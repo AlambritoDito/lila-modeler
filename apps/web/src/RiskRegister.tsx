@@ -16,9 +16,10 @@ import {
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useLocale, useStrings } from './i18n';
 
-/** Rows drawn at a time, and uses per cell before «show all»: a repository holds thousands of both. */
+/** Rows and uses drawn at a time (a cell starts with fewer uses): a repository holds thousands of both. */
 export const FILAS_POR_TANDA = 200;
 export const USOS_VISIBLES = 20;
+export const USOS_POR_TANDA = 200;
 
 type Ref = ProcessRegister['processLevel']['risks'][number];
 interface Proceso {
@@ -51,10 +52,13 @@ async function leerProceso(documento: ProjectDocument, p: ReturnType<typeof proc
   // The panel and the agent tools hold a pooled process's own references on its pool (#798).
   const piscinas = new Set(registro.elements.length === 0 ? [] : Object.entries(await annotatableElements(p.model.xml))
     .flatMap(([id, e]) => (e.type === 'bpmn:Participant' && e.processRef !== undefined ? [id] : [])));
-  const risks = new Map(registro.processLevel.risks.map((r) => [r.id, r]));
-  const controls = new Map(registro.processLevel.controls.map((r) => [r.id, r]));
+  // A row added in the panel and not filled in yet holds an empty id: nothing to show.
+  const conId = (refs: readonly Ref[]): Ref[] => refs.filter((r) => r.id !== '');
+  const elementos = registro.elements.map((e) => ({ ...e, risks: conId(e.risks), controls: conId(e.controls) })).filter((e) => e.risks.length + e.controls.length > 0);
+  const risks = new Map(conId(registro.processLevel.risks).map((r) => [r.id, r]));
+  const controls = new Map(conId(registro.processLevel.controls).map((r) => [r.id, r]));
   const piscina = new Map<string, string>();
-  for (const e of registro.elements) {
+  for (const e of elementos) {
     if (!piscinas.has(e.element)) continue;
     for (const r of e.risks) if (!risks.has(r.id)) { risks.set(r.id, r); piscina.set(r.id, e.element); }
     for (const r of e.controls) controls.set(r.id, r);
@@ -63,7 +67,7 @@ async function leerProceso(documento: ProjectDocument, p: ReturnType<typeof proc
     slug: p.slug,
     name: p.name,
     delProceso: { risks: [...risks.values()].sort(porNombre), controls: [...controls.values()].sort(porNombre), piscina },
-    elementos: registro.elements.filter((e) => !piscinas.has(e.element)),
+    elementos: elementos.filter((e) => !piscinas.has(e.element)),
   };
 }
 
@@ -80,7 +84,12 @@ async function leerRegistro(documento: ProjectDocument, vigente: () => boolean):
     }
     // The parser resolves within microtasks: without a real pause the page would freeze until the last process.
     if (performance.now() - pausa > 50) {
-      await new Promise((r) => setTimeout(r));
+      // A message, not a timer: timers are throttled to one a second or less in a hidden tab.
+      await new Promise<void>((r) => {
+        const canal = new MessageChannel();
+        canal.port1.onmessage = () => { canal.port1.close(); r(); };
+        canal.port2.postMessage(null);
+      });
       pausa = performance.now();
     }
   }
@@ -133,8 +142,8 @@ export function RiskRegister({ leer, mostrarIds, onExportar, onIr, onAbrirRiesgo
   const [error, setError] = useState<string | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
   const [limite, setLimite] = useState(FILAS_POR_TANDA);
-  /** Risks whose uses are all drawn. */
-  const [abiertos, setAbiertos] = useState<ReadonlySet<string>>(new Set());
+  /** By risk id, the uses drawn in its cell once more were asked for. */
+  const [abiertos, setAbiertos] = useState<ReadonlyMap<string, number>>(new Map());
 
   useEffect(() => {
     if (!dialogo.current?.open) dialogo.current?.showModal();
@@ -229,11 +238,11 @@ export function RiskRegister({ leer, mostrarIds, onExportar, onIr, onAbrirRiesgo
     // A process with several uses of the risk names the element on each, to tell them apart.
     const veces = new Map<string, number>();
     for (const u of usos) veces.set(u.slug, (veces.get(u.slug) ?? 0) + 1);
-    const todos = abiertos.has(id);
+    const visibles = abiertos.get(id) ?? USOS_VISIBLES;
     return (
       <td>
         <ul className="registro-lista">
-          {(todos ? usos : usos.slice(0, USOS_VISIBLES)).map((u) => {
+          {usos.slice(0, visibles).map((u) => {
             const elProceso = u.nombre === '';
             const texto = elProceso ? R.usoProceso(u.proceso) : veces.get(u.slug)! > 1 ? `${u.proceso} — ${u.nombre}` : u.proceso;
             return (
@@ -244,7 +253,7 @@ export function RiskRegister({ leer, mostrarIds, onExportar, onIr, onAbrirRiesgo
             );
           })}
         </ul>
-        {!todos && usos.length > USOS_VISIBLES && <button type="button" className="boton" onClick={() => setAbiertos(new Set([...abiertos, id]))}>{R.todosLosUsos(usos.length)}</button>}
+        {usos.length > visibles && <button type="button" className="boton" onClick={() => setAbiertos(new Map(abiertos).set(id, visibles + USOS_POR_TANDA))}>{R.masUsos(visibles, usos.length)}</button>}
       </td>
     );
   }
@@ -264,7 +273,7 @@ export function RiskRegister({ leer, mostrarIds, onExportar, onIr, onAbrirRiesgo
         </td>
         {evaluacion(risk, 'inherent')}
         {evaluacion(risk, 'residual')}
-        <td>{typeof risk['assessedOn'] === 'string' ? risk['assessedOn'] : R.sinFecha}</td>
+        <td className="registro-fecha">{typeof risk['assessedOn'] === 'string' ? risk['assessedOn'] : R.sinFecha}</td>
         {usadoEn(risk.id)}
       </tr>
     );

@@ -2456,7 +2456,7 @@ export const es: Strings = {
     sinFecha: 'Sin fecha',
     abrirRiesgo: (riesgo: string): string => `Abrir ${riesgo} en el catálogo`,
     irA: (elemento: string, proceso: string): string => `Ir a ${elemento} en ${proceso}`,
-    todosLosUsos: (total: number): string => `Mostrar los ${total} usos`,
+    masUsos: (vistos: number, total: number): string => `Mostrar más usos (${vistos} de ${total} a la vista)`,
     mas: (vistas: number, total: number): string => `Mostrar más (${vistas} de ${total} filas a la vista)`,
     ilegible: (proceso: string, motivo: string): string => `No se pudo leer ${proceso}, así que sus usos no aparecen: ${motivo}`,
     error: (detalle: string): string => `No se pudo construir el registro de riesgos: ${detalle}`,
