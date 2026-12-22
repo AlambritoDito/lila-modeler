@@ -17,7 +17,7 @@ import { encodeProject, newModelXml, readLila, seedModelXml } from './project';
 import type { ProjectDocument, ProjectSessionStore } from './store/ProjectStore';
 import { App, temaClaro } from './App';
 import { AUDITOR, BILLING_CLERK, HOTEL_CATALOG, hotelRepository, LEGACY_ROLE, RECEPTIONIST as RECEPTIONIST_HOTEL, SHIFT_SUPERVISOR } from './RaciView.fixture';
-import { LOST_KEYS, RECONCILIATION, riskHotelRepository, SCALE_5X5 } from './RiskHotel.fixture';
+import { ARCHIVE_LOST, DATA_LEAK, KEY_CARD_AUDIT, LOST_KEYS, OVERBOOKING, RECONCILIATION, RISK_CATALOG, riskHotelRepository, SCALE_5X5, TOKENISATION } from './RiskHotel.fixture';
 import { HOTEL_POOLS_CATALOG } from './catalogPools.fixture';
 import { hotelTables } from '../../../packages/engine/test/project/fixtures/hotel-tables.js';
 import { applyTheme } from './theme/applyTheme';
@@ -7963,4 +7963,40 @@ it('risks are created and adopted from the pickers; a process-level use reads «
   await pulsar(P.quitarYBorrar);
   await vi.waitFor(() => expect(mocks.referencias).toHaveBeenCalled());
   expect(mocks.referencias.mock.calls.at(-1)![0].get('Process_CheckIn')).toEqual([]);
+});
+
+it('the risk form writes owner and controls through the app, the assessment untouched, and undoes it (#774)', async () => {
+  lienzoQueRecuerda();
+  await abrirRepositorio(await riskHotelRepository());
+  await asentarReparse();
+  await abrirCatalogo();
+  const P = T.catalogo.panel;
+  const elegirOpcion = async (etiqueta: string, texto: string): Promise<void> => {
+    const campo = campoCatalogo(etiqueta);
+    await act(async () => { campo.focus(); });
+    teclear(campo, texto);
+    await act(async () => { campo.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); });
+  };
+  await elegirEnCatalogo('Overbooking');
+  await act(async () => { campoCatalogo(P.listaAnadirA(P.campos.controlRefs)).click(); });
+  await elegirOpcion(`${P.campos.controlRefs} 2`, 'Key card');
+  await elegirEnCatalogo('Guest data leak');
+  await act(async () => { campoCatalogo(P.listaQuitar(P.campos.controlRefs, 2)).click(); });
+  await elegirEnCatalogo('Archived records lost');
+  await elegirOpcion(P.campos.ownerRef, 'Recept');
+  expect(panelCatalogo()!.querySelector('.catalogo-error')).toBeNull();
+  await escapeEnCatalogo();
+  await click(T.app.guardar);
+  const guardado = () => vi.mocked(session.saveProject).mock.calls.at(-1)![0].catalog!;
+  const objeto = (id: string) => guardado().find((o) => o.id === id)!;
+  const antes = (id: string) => RISK_CATALOG.find((o) => o.id === id)!;
+  expect(objeto(OVERBOOKING)).toEqual({ ...antes(OVERBOOKING), controlRefs: [RECONCILIATION, KEY_CARD_AUDIT], revision: 2 });
+  expect(objeto(DATA_LEAK)).toEqual({ ...antes(DATA_LEAK), controlRefs: [TOKENISATION], revision: 2 });
+  expect(objeto(ARCHIVE_LOST)).toEqual({ ...antes(ARCHIVE_LOST), ownerRef: RECEPTIONIST_HOTEL, revision: 2 });
+
+  await abrirCatalogo();
+  await act(async () => { [...panelCatalogo()!.querySelectorAll('button')].find((b) => b.textContent === T.catalogo.deshacer)!.click(); });
+  await escapeEnCatalogo();
+  await click(T.app.guardar);
+  expect(objeto(ARCHIVE_LOST)).toEqual(antes(ARCHIVE_LOST));
 });
