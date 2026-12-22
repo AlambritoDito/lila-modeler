@@ -480,7 +480,7 @@ export const es: Catalog = {
     'W-RIESGO-EVALUACION-INCOMPLETA/sin-escala': (object) => `${object}: la evaluación tiene valores y no tiene scaleRef; se conserva tal cual y no se ubica.`,
     'W-UNIDAD-EXTERNA': (object) => `${object}: "external" no es true ni false; cuenta como no marcada y se conserva tal cual.`,
     'W-SISTEMA-DEPENDENCIA': (object) => `${object}: dependsOnRefs no es una lista de ids de sistemas; se conserva tal cual.`,
-    'W-SISTEMA-DEPENDENCIA/propio': (object) => `${object}: dependsOnRefs lista el propio sistema; se conserva tal cual y no se muestra.`,
+    'W-SISTEMA-DEPENDENCIA/propio': (object) => `${object}: dependsOnRefs lista el propio sistema; se conserva tal cual y no se dibuja.`,
     'W-ENLACE-POOL/proceso': (object, pool, process) =>
       `${object}: el vínculo con el pool de recursos "${pool}" nombra el proceso ${process}, que no está en el repositorio; se conserva tal cual.`,
     'W-ENLACE-POOL/recurso': (object, process, pool) =>

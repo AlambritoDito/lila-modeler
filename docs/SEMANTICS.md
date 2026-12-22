@@ -1607,7 +1607,7 @@ W-RIESGO-EVALUACION-INCOMPLETA: risk/<id>: the <inherent|residual> assessment ha
 W-RIESGO-EVALUACION-INCOMPLETA: risk/<id>: the assessment has values and no scaleRef; it is kept as it is and not placed.
 W-UNIDAD-EXTERNA: unit/<id>: "external" is not true or false; it counts as not marked and is kept as it is.
 W-SISTEMA-DEPENDENCIA: system/<id>: dependsOnRefs is not a list of system ids; it is kept as it is.
-W-SISTEMA-DEPENDENCIA: system/<id>: dependsOnRefs lists the system itself; it is kept as it is and not shown.
+W-SISTEMA-DEPENDENCIA: system/<id>: dependsOnRefs lists the system itself; it is kept as it is and not drawn.
 W-ENLACE-POOL: role/<id>: the resource pool link "<pool>" names process <process>, which is not in the repository; it is kept as it is.
 W-ENLACE-POOL: role/<id>: no scenario of process <process> has a resource "<pool>"; the link is kept as it is.
 W-ENLACE-POOL: role/<id>: poolLinks is not a list of { "process", "pool" } pairs without repeats; it is kept as it is.

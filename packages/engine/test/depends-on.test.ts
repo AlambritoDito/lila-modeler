@@ -96,7 +96,7 @@ describe('the field', () => {
 });
 
 const MALFORMED = 'W-SISTEMA-DEPENDENCIA: system/system-h0pms00000a1: dependsOnRefs is not a list of system ids; it is kept as it is.';
-const SELF = 'W-SISTEMA-DEPENDENCIA: system/system-h0pms00000a1: dependsOnRefs lists the system itself; it is kept as it is and not shown.';
+const SELF = 'W-SISTEMA-DEPENDENCIA: system/system-h0pms00000a1: dependsOnRefs lists the system itself; it is kept as it is and not drawn.';
 const UNKNOWN = 'W-REF-SIN-CATALOGO: system/system-h0pms00000a1: the dependsOnRefs reference "system-gone" matches no system object in the catalog; it is kept as it is.';
 const TWICE = `W-REF-DUPLICADA: system/system-h0pms00000a1: dependsOnRefs lists "${PAY}" more than once; it counts once.`;
 
@@ -137,7 +137,7 @@ describe('what a file holds', () => {
   test('both locales', async () => {
     expect(await warnings(stored([PMS, 3]), 'es')).toEqual([
       `W-SISTEMA-DEPENDENCIA: system/${PMS}: dependsOnRefs no es una lista de ids de sistemas; se conserva tal cual.`,
-      `W-SISTEMA-DEPENDENCIA: system/${PMS}: dependsOnRefs lista el propio sistema; se conserva tal cual y no se muestra.`,
+      `W-SISTEMA-DEPENDENCIA: system/${PMS}: dependsOnRefs lista el propio sistema; se conserva tal cual y no se dibuja.`,
     ]);
   });
 

@@ -1619,7 +1619,7 @@ W-RIESGO-EVALUACION-INCOMPLETA: risk/<id>: la evaluación <inherent|residual> ti
 W-RIESGO-EVALUACION-INCOMPLETA: risk/<id>: la evaluación tiene valores y no tiene scaleRef; se conserva tal cual y no se ubica.
 W-UNIDAD-EXTERNA: unit/<id>: "external" no es true ni false; cuenta como no marcada y se conserva tal cual.
 W-SISTEMA-DEPENDENCIA: system/<id>: dependsOnRefs no es una lista de ids de sistemas; se conserva tal cual.
-W-SISTEMA-DEPENDENCIA: system/<id>: dependsOnRefs lista el propio sistema; se conserva tal cual y no se muestra.
+W-SISTEMA-DEPENDENCIA: system/<id>: dependsOnRefs lista el propio sistema; se conserva tal cual y no se dibuja.
 W-ENLACE-POOL: role/<id>: el vínculo con el pool de recursos "<pool>" nombra el proceso <process>, que no está en el repositorio; se conserva tal cual.
 W-ENLACE-POOL: role/<id>: ningún escenario del proceso <process> tiene un recurso "<pool>"; el vínculo se conserva tal cual.
 W-ENLACE-POOL: role/<id>: poolLinks no es una lista de pares { "process", "pool" } sin repetidos; se conserva tal cual.
