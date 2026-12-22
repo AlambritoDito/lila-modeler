@@ -17,6 +17,7 @@ import { isFaultyMapItem, mapGeometry, type MapDocument, type MapFaultyItem, typ
 import type { ItemsDelMapa } from './exportMap';
 import { idDelMapa } from './importMap';
 import { botonDeEntrada, type ConfigDelModelado } from './MapPalette';
+import { admiteEnlaces } from './MapRules';
 import { esConexionMapa, esFiguraMapa } from './MapRenderer';
 
 /**
@@ -72,7 +73,7 @@ export class MapContextPad {
     if (!esFiguraMapa(el)) return {};
     const id = idDelMapa(el.id);
     const entradas: Record<string, unknown> = {};
-    if (el.nodo.kind !== 'label') {
+    if (admiteEnlaces(el.nodo)) {
       const empezar = (evento: Event): void => { this.conectar.start(evento as never, el as never); };
       entradas['mapa-enlazar'] = {
         group: 'conectar', title: T.enlazar, html: botonDeEntrada('', 'bpmn-icon-connection-multi lila-mapa-enlazar', T.enlazar),

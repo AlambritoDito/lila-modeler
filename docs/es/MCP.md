@@ -3,7 +3,7 @@
 > Leer en: [English](../MCP.md)
 
 `packages/mcp` (`@lila-modeler/mcp`) es un servidor [MCP](https://modelcontextprotocol.io) por stdio sobre
-`@lila-modeler/engine`, sin lógica propia: cincuenta tools, sobre el mismo pipeline de validación y
+`@lila-modeler/engine`, sin lógica propia: cincuenta y una tools, sobre el mismo pipeline de validación y
 simulación que la CLI — ver [`docs/es/CLI.md`](CLI.md) para ese mismo pipeline manejado desde una
 terminal en vez de un cliente MCP.
 
@@ -104,8 +104,8 @@ LILA-054 sin cambiar su salida: `runCommand`/`compareCommand` y las tools corren
 mismo pipeline (`loadResolvedScenario`, `validateScenario`, `writeJsonAtomic`).
 
 - **`export_diagram({ project | path, process?, overlay?, run?, scenario?, saveTo?, overwrite?, locale? })`** —
-  dibuja el diagrama de un proceso de un `.lila` (`project`) o de un `.bpmn` (`path`) como SVG, con
-  el renderizador propio del motor. Devuelve `{ process, svg }` o, con `saveTo`, `{ process, file }`.
+  dibuja el diagrama de un proceso de un `.lila` o de una carpeta de proyecto (`project`), o de un
+  `.bpmn` (`path`), como SVG, con el renderizador propio del motor. Devuelve `{ process, svg }` o, con `saveTo`, `{ process, file }`.
   Con `overlay` (`"bottlenecks"` | `"heatmap"`, #669) colorea el diagrama con una corrida guardada,
   como `lila export diagram --overlay` (`docs/es/CLI.md`), y la respuesta añade el `run` usado.
 - **`export_document({ project, process?, run?, scenario?, format, saveTo, overwrite?, locale? })`** —
@@ -139,7 +139,7 @@ mismo pipeline (`loadResolvedScenario`, `validateScenario`, `writeJsonAtomic`).
 - **`annotate_element({ project, process?, elementId, documentation?, responsibilities?, refs?, attributes?, suppliers?, customers?, dryRun?, locale? })`** —
   escribe la descripción, el RACI, las referencias al catálogo y los atributos extendidos de un
   elemento de un proceso de un `.lila`. Devuelve
-  `{ file, process, elementId, documentationOn?, dryRun, changed, written, before, after }`.
+  `{ file, process, elementId, documentationOn?, dryRun, changed, written, before, after, removedFromPools? }`.
 - **`define_attribute({ project, process?, id?, name?, type?, appliesTo?, options?, default?, remove?, dryRun?, locale? })`**
   (#633) — define, cambia o quita un atributo extendido de un proceso de un `.lila`, el que luego
   rellena `annotate_element`. Devuelve
@@ -592,9 +592,9 @@ proceso, estructurados, con `get_process_outline`, `get_raci_matrix` y `find_usa
   corrida. Cuando esa nueva corrida no devuelve exactamente los resultados guardados (otra
   versión del motor, o arm64 frente a x64), quedan fuera y `percentiles` es
   `{ included: false, note }`. Ver `docs/es/RESULTS_FORMAT.md` § 12.
-- **Una carpeta de proyecto** (#745): `project` de `export_document` y `export_results` admite
-  también una carpeta de proyecto o su `lila-project.json`, como `lila export doc|results`
-  (`docs/es/CLI.md`). Ningún archivo de la estructura de proyecto de la carpeta es un destino, con
+- **Una carpeta de proyecto** (#745): `project` de `export_diagram`, `export_document` y
+  `export_results` admite también una carpeta de proyecto o su `lila-project.json`, como
+  `lila export diagram|doc|results` (`docs/es/CLI.md`). Ningún archivo de la estructura de proyecto de la carpeta es un destino, con
   `overwrite` o sin él.
 - **No se sobrescribe nada.** Si ya existe un archivo en `saveTo` (o, en CSV, cualquiera de los
   suyos en el directorio), la tool devuelve `isError` y no escribe nada, salvo con
@@ -888,6 +888,21 @@ se rechaza y no se escribe nada.
   y `checked: false` significa que los ids no se buscaron. No escribe archivos;
   `lila insights sipoc` tiene `--xlsx` y `--csv`.
 
+- **`get_impact_report({ project, id, type?, section?, offset?, locale? })`** — responde «si esto
+  cambia, ¿a qué llega?» ([`docs/es/SIPOC_AND_IMPACT.md`](SIPOC_AND_IMPACT.md) § 6) para un objeto
+  del catálogo que no sea una persona ni una posición, o un proceso (`type: "process"`, por su id o
+  slug; gana el id). A diferencia de `find_usages` (un paso, solo ids) y `get_object_card` (qué es el
+  objeto y dónde se usa, un paso), sigue todos los pasos. `type` solo hace falta cuando el id es de
+  objetos de dos tipos. Devuelve `{ subject, partial, processesRead, unresolvedCalls, ambiguousCalls }`
+  y seis listas, `objects`, `elements`, `processes`, `maps`, `cycles` y `unreadable`, cada una
+  `{ total, rows, nextOffset? }`; las filas son las de `lila insights impact --json`, y `distance` 1
+  es directo. Una lista trae como máximo 500 filas (menos cuando la página sería demasiado grande);
+  `nextOffset` está mientras queden filas: pídelas con `section` y `offset`. Una fila demasiado
+  grande para enviarse incluso sola llega como `tooLarge: { offset, bytes, row? }` (`row` sin
+  `through`, `calls` ni `message`), y `nextOffset` la salta; `lila insights impact --json` la imprime.
+  `partial: true` significa que el sujeto puede usarse en los procesos de `unreadable`. Ninguna
+  respuesta nombra a una persona, y no se escribe ningún archivo.
+
 **Personas.** Por defecto ninguna respuesta lleva el nombre de una persona: los titulares de un rol
 son sus `positions` y un `personCount`, y una fila del resumen sobre una persona no tiene nombre ni
 id. El id de una persona escrito donde se espera otra cosa (un riesgo cuyo dueño es una persona) se lee
@@ -904,6 +919,10 @@ escenarios o corridas que el proyecto no pudo leer vienen en un segundo texto,
 
 ```json
 { "name": "get_process_sipoc", "arguments": { "project": "hotel.lila", "process": "check-in" } }
+```
+
+```json
+{ "name": "get_impact_report", "arguments": { "project": "hotel.lila", "id": "role-h5rc9p4t1n6s", "section": "elements", "offset": 500 } }
 ```
 
 ```json
@@ -1210,6 +1229,7 @@ completo en un archivo, como `saveTo` (las tools responden con un resumen salvo 
 | `get_object_card` | `lila insights object` | `persons` es `--persons`; `--xlsx` es solo de la CLI. |
 | `get_repository_summary` | `lila insights summary` | `persons` es `--persons`; `section` y `offset` paginan, cosa que la CLI no necesita; `--xlsx` es solo de la CLI. |
 | `get_process_sipoc` | `lila insights sipoc` | `persons` es `--persons`; `--xlsx` y `--csv` son solo de la CLI. |
+| `get_impact_report` | `lila insights impact` | `section` y `offset` paginan, que la CLI no necesita; `--xlsx` y `--csv` son solo de la CLI. |
 | `delete_catalog_object` | `lila catalog delete` | `replaceWith` es `--replace-with`, `removeReferences` es `--remove-references`. `deleteMeasurements` es `--delete-measurements`. |
 | `get_kpi_status` | `lila kpi status` | |
 | `list_kpi_measurements` | `lila kpi measurements` | La CLI las lista todas; `limit` es solo de MCP. |

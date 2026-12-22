@@ -294,6 +294,10 @@ Opening is tolerant where the format is loose and strict where it is not:
   that holds it is refused until you fix or remove it by hand, and so is any save that would put it
   where the project already writes an entry.
 - A missing `lila-project.json` or a missing `model.bpmn` is **fatal**: there is no project.
+- A **byte order mark** at the start of a file (one, and only there) is not part of its text, in a
+  `.lila` and in a folder alike (#1070). A save of a folder leaves a marked file that already says
+  what would be written as it is, mark and formatting included; one that changes is written without
+  the mark.
 - Entries with `..` segments, absolute paths, drive letters or backslashes are **refused
   outright** — a zip that carries one is not a project that lost a file.
 

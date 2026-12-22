@@ -5,7 +5,8 @@
  * - **One node selected:** its name; for a process box **Opens** (nothing, a process, a map: always
  *   an id, § 2.3) and, for a target that resolves to nothing, what is missing with *Pick another*
  *   and *Detach* (§ 8.2: only when asked); the colour (`MAP_PALETTE`, § 2.6) of a group or process;
- *   the category of a group. An unknown colour token or category is shown and kept until changed.
+ *   the category of a group. An object box (RM-07 § 3) has its name and colour only (#1165).
+ *   An unknown colour token or category is shown and kept until changed.
  * - **Nothing selected:** the map's name and description (`onMapa`) and its problems (`lintMaps`),
  *   each selecting its item on the canvas.
  * - **Several selected:** how many, and no fields. **A link:** a line saying so.
@@ -76,7 +77,8 @@ function avisosDe(doc: ProjectDocument, locale: 'en' | 'es'): readonly MapWarnin
 
 type Campo = 'name' | 'color' | 'category' | 'target';
 const mismoDestino = (a: MapTarget | undefined, b: MapTarget | undefined): boolean => a === b || (a !== undefined && b !== undefined
-  && ('process' in a ? 'process' in b && a.process === b.process : 'map' in b && a.map === b.map));
+  && ('process' in a ? 'process' in b && a.process === b.process
+    : 'map' in a ? 'map' in b && a.map === b.map : 'object' in b && a.type === b.type && a.object === b.object));
 
 /** `nodo` with `campo` set to `valor`, or without it (`undefined`); the same object when nothing changes. */
 export function conCampo<K extends Campo>(nodo: MapNode, campo: K, valor: MapNode[K] | undefined): MapNode {
@@ -254,11 +256,11 @@ function PanelNodo({ documento, mapa, nodo, aplicar, avisar }: {
 }): React.JSX.Element {
   const S = useStrings();
   const P = S.mapas.panel;
-  const destino = nodo.kind === 'process' && nodo.target !== undefined ? resolveMapTarget(documento, nodo.target) : undefined;
+  const destino = (nodo.kind === 'process' || nodo.kind === 'object') && nodo.target !== undefined ? resolveMapTarget(documento, nodo.target) : undefined;
   const placeholder = destino === undefined ? undefined : destino.resolved ? destino.name : destino.id;
   return (
     <div className="campos">
-      <h2 className="propiedades-vacio-titulo">{S.mapas.modelado[nodo.kind === 'group' ? 'grupo' : nodo.kind === 'process' ? 'proceso' : 'etiqueta']}</h2>
+      <h2 className="propiedades-vacio-titulo">{S.mapas.modelado[nodo.kind === 'group' ? 'grupo' : nodo.kind === 'process' ? 'proceso' : nodo.kind === 'object' ? 'objeto' : 'etiqueta']}</h2>
       <CampoTexto etiqueta={P.nombre} valor={nodo.name ?? ''} placeholder={placeholder} multilinea="nombre" confirmar={(texto) => {
         const vacio = texto.trim() === '';
         if (vacio && nodo.kind === 'label') { avisar(P.nombreObligatorio); return false; }
