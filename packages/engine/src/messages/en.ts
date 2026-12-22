@@ -795,6 +795,7 @@ export const en: Catalog = {
     manualNoCatalog: () => 'This project has no catalog objects, so the manual has no annexes.',
     manualIncomplete: (processes) => `These lists may be incomplete: the catalog references of these processes could not be read: ${processes}.`,
     manualOtherUses: (count) => (count === 1 ? '1 other process' : `${count} other processes`),
+    manualUncounted: (processes) => `The counts of other processes may be too low: these processes could not be read: ${processes}.`,
     manualAttached: (mediaType, size) => `Attached file: ${mediaType}, ${size}`,
     manualBytes: (size) => `${size} bytes`,
     manualKpiHeading: () => 'KPIs of this process',
