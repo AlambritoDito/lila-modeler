@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Address, Selection } from '../contracts';
 import { hashOf, HOME } from './address';
-import { createDocs, historyKey, type DocsWindow } from './docs';
-import { fake } from './fake.fixture';
-import { KEY, load, STATE_LIMIT, type KeyValue } from './stored';
+import { createDocs, historyKey } from './docs';
+import { browser, fake, memory } from './fake.fixture';
+import { KEY, load, STATE_LIMIT, STORE_LIMIT, type KeyValue } from './stored';
 import { shown } from './tabs';
 import { noticeText, textos } from './textos';
 
@@ -13,45 +13,6 @@ const step = (process: string, id: string): Selection => {
   const ref = { kind: 'element' as const, process, id };
   return { primary: ref, items: [ref] };
 };
-
-function memory(): KeyValue & { readonly values: Map<string, string> } {
-  const values = new Map<string, string>();
-  return { values, getItem: (k) => values.get(k) ?? null, setItem: (k, v) => { values.set(k, v); } };
-}
-
-/** A browser history of one page: `popstate` comes at once. */
-function browser(hash = '') {
-  const entries: { state: unknown; hash: string }[] = [{ state: null, hash }];
-  let at = 0;
-  const listeners = new Set<() => void>();
-  const pop = (): void => { for (const l of [...listeners]) l(); };
-  const go = (by: number): void => {
-    if (entries[at + by] === undefined) return;
-    at += by;
-    pop();
-  };
-  const win: DocsWindow = {
-    history: {
-      get state() { return structuredClone(entries[at]!.state); },
-      pushState(state, _, url) { entries.splice(++at, Infinity, { state: structuredClone(state), hash: String(url) }); },
-      replaceState(state, _, url) { entries[at] = { state: structuredClone(state), hash: String(url) }; },
-      back: () => go(-1),
-      forward: () => go(1),
-      go: (by = 0) => go(by),
-    },
-    location: { get hash() { return entries[at]!.hash; } },
-    sessionStorage: memory(),
-    addEventListener: (_, l) => { listeners.add(l); },
-    removeEventListener: (_, l) => { listeners.delete(l); },
-  };
-  /** The person types an address. */
-  const type = (typed: string): void => {
-    if (typed !== entries[at]!.hash) entries.splice(++at, Infinity, { state: null, hash: typed });
-    else entries[at] = { state: null, hash: typed };
-    pop();
-  };
-  return { win, type, entries, at: () => at };
-}
 
 function setup(hash = '', project = fake(slugs), storage = memory()) {
   const b = browser(hash);
@@ -161,6 +122,42 @@ describe('documents, Back and Forward (#1103)', () => {
     expect(now()).toBe('#/process/a');
   });
 
+  it('after an address that names nothing there is no Forward', () => {
+    const { docs, now, type } = setup();
+    for (const s of ['a', 'b', 'c']) docs.open(diagram(s));
+    docs.back();
+    docs.back();
+    type('#/planet/x');
+    expect(now()).toBe('#/process/a');
+    expect(docs.get().canForward).toBe(false);
+  });
+
+  it('a jump of two lands where it says, also on what looks like the place left', () => {
+    const { docs, now, win } = setup();
+    for (const s of ['c', 'a', 'b', 'a']) docs.open(diagram(s));
+    win.history.go(-2);
+    expect(now()).toBe('#/process/a');
+  });
+
+  it('offers no Back that would show the same, after undoing a creation', () => {
+    const { docs } = setup('', fake(['a']));
+    docs.setProject(fake(['a', 'b']));
+    docs.open(diagram('b'), { selection: step('b', 'x') });
+    docs.setProject(fake(['a']));
+    expect(docs.get().canBack).toBe(false);
+    expect(docs.get().selection).toEqual({ primary: null, items: [] });
+  });
+
+  it('keeps what is stored under its limit', () => {
+    const storage = memory();
+    for (let p = 0; p < 4; p++) {
+      const docs = createDocs({ project: fake(slugs, `p${p}`), win: browser().win, storage });
+      for (let v = 0; v < 100; v++) docs.setViewState({ doc: 'object', type: 'role', id: `r${v}` }, 'x'.repeat(4000));
+    }
+    expect(storage.values.get(KEY)!.length).toBeLessThanOrEqual(STORE_LIMIT);
+    expect(load(storage, 'p3').views.size).toBe(100);
+  }, 30_000);
+
   it('opens the address of the page, or says why not', () => {
     expect(setup('#/process/b?sel=Task_Pay').now()).toBe('#/process/b?sel=Task_Pay');
     const gone = setup('#/process/constructor');
@@ -220,7 +217,8 @@ describe('documents, Back and Forward (#1103)', () => {
     const project = (p: object) => JSON.stringify({ v: 1, projects: [{ id: 'fake', ...p }] });
     for (const value of ['', 'x', 'null', '[]', '"s"', '{}', '{"v":2,"projects":[]}', '{"v":1,"projects":{}}',
       '{"v":1,"projects":[null]}', project({ halves: 'x', views: [null, [1], ['k', '{']], selection: {} }),
-      project({ halves: [{ tabs: [null, 7, '#/planet/x'], current: 'constructor' }], active: 9 })]) {
+      project({ halves: [{ tabs: [null, 7, '#/planet/x'], current: 'constructor' }], active: 9 }),
+      project({ halves: [{ current: { toString: 1, valueOf: 1 } }] })]) {
       expect(tabs(value).halves[0].tabs, value).toEqual([HOME]);
     }
     // A diagram in both halves is not read back so.
@@ -233,4 +231,25 @@ describe('documents, Back and Forward (#1103)', () => {
     expect(() => docs.open(diagram('a'))).not.toThrow();
     expect(KEY).toBe('lila.espacio.docs');
   });
+
+  it('reads whatever shape a damaged value takes', () => {
+    let seed = 1;
+    const pick = <T>(list: readonly T[]): T => list[(seed = (seed * 48271) % 2147483647) % list.length]!;
+    // Objects that cannot be turned into a primitive, at any place of a well-formed value.
+    const hostile: readonly unknown[] = [{ toString: 1, valueOf: 1 }, { toString: null }, { toJSON: 1, length: -1 }, { ['__proto__']: null }];
+    const leaf: readonly unknown[] = [null, true, -1, 1.5, 1e99, '', 'x', 'constructor', '__proto__', '#/', '#/process/a', 'process:a', 'element:a/x', ...hostile];
+    const keys = ['v', 'projects', 'id', 'halves', 'tabs', 'current', 'active', 'selection', 'views', 'toString', 'valueOf'];
+    const any = (depth: number): unknown => {
+      const kind = depth > 3 ? 0 : pick([0, 0, 1, 2]);
+      if (kind === 0) return pick(leaf);
+      if (kind === 1) return [any(depth + 1), any(depth + 1)];
+      return Object.fromEntries([1, 2, 3].map(() => [pick(keys), any(depth + 1)]));
+    };
+    for (let n = 0; n < 5000; n++) {
+      const half = () => pick([any(2), { tabs: pick([any(3), ['#/process/a']]), current: any(3) }]);
+      const entry = { id: pick(['fake', 'fake', any(2)]), halves: pick([any(2), [half(), half()]]), active: any(2), selection: any(2), views: pick([any(2), [any(3)]]) };
+      const value = JSON.stringify(pick([any(0), { v: 1, projects: [entry] }, { v: 1, projects: [any(1), entry] }]));
+      expect(() => createDocs({ project: fake(slugs), win: browser().win, storage: { getItem: () => value, setItem: () => {} } }), value).not.toThrow();
+    }
+  }, 30_000);
 });

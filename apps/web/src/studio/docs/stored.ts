@@ -12,6 +12,8 @@ export const STATE_LIMIT = 4096;
 const PROJECTS = 10;
 const VIEWS = 100;
 const TABS = 50;
+/** Characters of the whole value: `localStorage` is shared with the preferences of the app. */
+export const STORE_LIMIT = 1_000_000;
 
 export type KeyValue = Pick<Storage, 'getItem' | 'setItem'>;
 /** `views`: JSON text of the state of each view, by its address. */
@@ -60,7 +62,9 @@ export function load(storage: KeyValue | undefined, project: string): Remembered
   const [first, second] = [0, 1].map((h) => {
     const half = object(list(found['halves'])[h]);
     const addresses = list(half['tabs']).slice(0, TABS).map((t) => (typeof t === 'string' ? addressOf(t) : null));
-    return { addresses, current: addresses[Number(half['current'])] ?? null };
+    // No coercion of what was read: an object can carry a `toString` that is not a function.
+    const at = half['current'];
+    return { addresses, current: typeof at === 'number' ? addresses[at] ?? null : null };
   });
   // Rebuilt through the reducer, so what it forbids cannot be read back.
   if (first!.addresses.some((a) => a !== null)) tabs = { halves: [{ tabs: [], current: 0 }, tabs.halves[1]], active: 0 };
@@ -98,6 +102,13 @@ export function save(storage: KeyValue | undefined, project: string, { tabs, sel
   };
   try {
     const others = projects(storage).filter((p) => p['id'] !== project).slice(0, PROJECTS - 1);
-    storage.setItem(KEY, JSON.stringify({ v: 1, projects: [entry, ...others] }));
-  } catch { /* full or blocked: the next start opens Home */ }
+    const kept: unknown[] = [entry, ...others];
+    let json: string;
+    // Past the limit the oldest projects go, then the oldest views of this one.
+    while ((json = JSON.stringify({ v: 1, projects: kept })).length > STORE_LIMIT && (kept.length > 1 || entry.views.length > 0)) {
+      if (kept.length > 1) kept.pop();
+      else entry.views = entry.views.slice(Math.ceil(entry.views.length / 2));
+    }
+    storage.setItem(KEY, json);
+  } catch { /* full or blocked: what was saved before stays */ }
 }

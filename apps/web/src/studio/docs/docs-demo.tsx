@@ -43,8 +43,9 @@ function Demo() {
   return (
     <main style={{ font: '14px sans-serif', padding: 12 }}>
       <p>
-        <button type="button" id="back" disabled={!canBack} onClick={() => docs.back()}>←</button>{' '}
-        <button type="button" id="forward" disabled={!canForward} onClick={() => docs.forward()}>→</button>{' '}
+        {/* aria-disabled, not disabled: the focus stays on the arrow that has nowhere left to go. */}
+        <button type="button" id="back" aria-disabled={!canBack} onClick={() => docs.back()}>←</button>{' '}
+        <button type="button" id="forward" aria-disabled={!canForward} onClick={() => docs.forward()}>→</button>{' '}
         <code id="hash">{hashOf(current, selection)}</code>
       </p>
       <p role="status" id="notice">{notice && noticeText(notice, textos.en)}</p>
@@ -56,7 +57,7 @@ function Demo() {
       ))}</p>
       <div style={{ display: 'flex', gap: 12 }}>
         {([0, 1] as const).filter((h: HalfIndex) => tabs.halves[h].tabs.length > 0).map((h) => (
-          <section key={h} id={`half-${h}`} style={{ flex: 1, border: '1px solid', padding: 8, borderWidth: h === tabs.active ? 3 : 1 }} onPointerDown={() => docs.focus(h)}>
+          <section key={h} id={`half-${h}`} style={{ flex: 1, border: '1px solid', padding: 8, borderWidth: h === tabs.active ? 3 : 1 }} onPointerDown={() => docs.focus(h)} onFocus={() => docs.focus(h)}>
             {tabs.halves[h].tabs.map((tab, index) => (
               <span key={docKey(tab)}>
                 <button type="button" aria-pressed={index === tabs.halves[h].current} onClick={() => docs.show(h, index)}>{hashOf(tab)}</button>

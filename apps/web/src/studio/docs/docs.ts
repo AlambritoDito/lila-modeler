@@ -3,7 +3,7 @@
 // the entry, so Back returns it as it was left. The entries are the browser's own: nothing here
 // keeps a second list, and the page's path and `?editor` are never touched.
 import type { ProjectDocument } from '@lila-modeler/engine/project';
-import type { Address, Selection, Visit } from '../contracts';
+import type { Address, Ref, Selection, Visit } from '../contracts';
 import { addressOf, EMPTY, exists, hashOf, nameOf, selectionOf } from './address';
 import { decodeSelection, encodeSelection, encodeState, load, save, type KeyValue, type Remembered } from './stored';
 import { docKey, reduce, shown, type HalfIndex, type Tabs, type TabsAction } from './tabs';
@@ -68,6 +68,8 @@ export function createDocs({ project: first, win, storage }: {
   /** Half and document of the entry the browser is on: another one is another place. */
   let place = '';
   let written = '';
+  /** The entries of this run seen so far, to offer only a step that leads somewhere. */
+  const known = new Map<number, Entry>();
   let notice: Notice | null = null;
   /** The next `popstate` is one asked for here to get past a bad entry: the notice stays. */
   let skipping = false;
@@ -77,15 +79,41 @@ export function createDocs({ project: first, win, storage }: {
   const floor = (): number => Math.max(0, top - VISITS + 1);
   const here = (): Address => shown(tabs)!;
   const placeOf = (): string => `${tabs.active} ${docKey(here())}`;
-  const onScreen = (): string => `${tabs.active} ${hashOf(here())} ${encodeSelection(selection).join(' ')}`;
+  const screen = (half: HalfIndex, hash: string, then: Selection): string => `${half} ${hash} ${encodeSelection(then).join(' ')}`;
+  const onScreen = (): string => screen(tabs.active, hashOf(here()), selection);
+
+  const alive = (ref: Ref): boolean => exists(ref.kind === 'object' ? { doc: 'object', type: ref.type, id: ref.id }
+    : ref.kind === 'map' || ref.kind === 'map-node' ? { doc: 'map', map: ref.map, facet: 'canvas' }
+      : { doc: 'results', process: ref.process }, project);
+
+  /** `then` without what the project no longer has (an element is its diagram's to check). */
+  function kept(then: Selection): Selection {
+    if (then.items.every(alive)) return then;
+    const items = then.items.filter(alive);
+    const primary = then.primary && alive(then.primary) ? then.primary : items.at(-1);
+    return primary ? { primary, items } : EMPTY;
+  }
+
+  /** True when an entry between `from` and `to` shows something else than the screen, or is not known. */
+  function leads(from: number, to: number): boolean {
+    for (let j = from; j <= to; j++) {
+      const e = known.get(j);
+      if (!e || (addressOf(e.hash, project) !== null &&
+        screen(tabs.halves[1].tabs.length > 0 ? e.half : 0, e.hash, kept(decodeSelection(e.selection))) !== onScreen())) return true;
+    }
+    return false;
+  }
 
   /** Writes the place shown to the history and to storage, and tells who listens. */
   function commit(how: 'push' | 'replace'): void {
     const push = how === 'push' && placeOf() !== place;
     if (push) top = ++i;
+    // A new entry drops the ones that were ahead.
+    if (push) for (const j of known.keys()) if (j > i) known.delete(j);
     place = placeOf();
     const hash = hashOf(here(), selection);
     const entry: Entry = { run, project: project.id, i, hash: hashOf(here()), half: tabs.active, selection: encodeSelection(selection) };
+    known.set(i, entry);
     try {
       // A URL of only a hash keeps the path and the search.
       win.history[push ? 'pushState' : 'replaceState']({ lila: entry }, '', hash);
@@ -97,14 +125,16 @@ export function createDocs({ project: first, win, storage }: {
   }
 
   function publish(): void {
-    snapshot = { tabs, selection, notice, canBack: i > floor(), canForward: i < top };
+    snapshot = { tabs, selection, notice, canBack: leads(floor(), i - 1), canForward: leads(i + 1, top) };
     for (const listener of listeners) listener();
   }
 
-  /** Drops the tabs of what `project` does not have; `before` still knows their names. */
+  /** Drops the tabs and the selection of what `project` does not have; `before` still knows the names. */
   function prune(before: ProjectDocument): boolean {
+    const then = selection;
+    selection = kept(selection);
     const gone = [...tabs.halves[0].tabs, ...tabs.halves[1].tabs].filter((a) => !exists(a, project));
-    if (gone.length === 0) return false;
+    if (gone.length === 0) return selection !== then;
     notice = { why: 'gone', name: nameOf(gone.find((a) => a === here()) ?? gone[0]!, before) };
     tabs = reduce(tabs, { type: 'drop', gone: (a) => !exists(a, project) });
     return true;
@@ -117,7 +147,7 @@ export function createDocs({ project: first, win, storage }: {
   /** A place from the history or a hash, where it was if that half is still there. */
   function visit({ address, half, selection: then }: Visit): void {
     apply({ type: 'open', address, half: tabs.halves[1].tabs.length > 0 ? half : 0 });
-    selection = then;
+    selection = kept(then);
   }
 
   const bad = (hash: string): Notice => {
@@ -129,6 +159,7 @@ export function createDocs({ project: first, win, storage }: {
   function start(): void {
     ({ tabs, selection, views } = load(storage, project.id));
     notice = null;
+    known.clear();
     prune(project);
     const entry = readEntry(win.history.state);
     let session: { run?: unknown; project?: unknown; top?: unknown } = {};
@@ -163,9 +194,10 @@ export function createDocs({ project: first, win, storage }: {
       const address = addressOf(entry.hash, project);
       if (address !== null) visit({ address, half: entry.half, selection: decodeSelection(entry.selection) });
       else notice = bad(entry.hash);
-      // An entry of something gone, or one that shows what was already shown (a tab that left
-      // replaced its entry), is passed over while there is somewhere to go the same way.
-      if (onScreen() === before && (i < from ? i > floor() : i > from && i < top)) {
+      // An entry of something gone, or one step onto what was already shown (a tab that left
+      // replaced its entry), is passed over while there is somewhere to go the same way. A longer
+      // jump lands where it was asked to, also when that looks like the place left.
+      if ((address === null || Math.abs(i - from) === 1) && onScreen() === before && (i < from ? i > floor() : i > from && i < top)) {
         skipping = true;
         win.history.go(i < from ? -1 : 1);
         return publish();
@@ -182,6 +214,8 @@ export function createDocs({ project: first, win, storage }: {
     const address = addressOf(hash, project);
     if (address === null) {
       notice = bad(hash);
+      // The browser dropped what was ahead when it made this entry.
+      top = i;
       skipping = true;
       win.history.back();
       return publish();
@@ -242,9 +276,10 @@ export function createDocs({ project: first, win, storage }: {
         win.history.replaceState(null, '', '#');
         start();
       } else if (prune(before)) commit('replace');
+      else publish(); // what Back and Forward lead to may have changed
     },
-    back() { if (i > floor()) win.history.back(); },
-    forward() { if (i < top) win.history.forward(); },
+    back() { if (snapshot.canBack) win.history.back(); },
+    forward() { if (snapshot.canForward) win.history.forward(); },
     dispose() {
       win.removeEventListener('popstate', popped);
       listeners.clear();
