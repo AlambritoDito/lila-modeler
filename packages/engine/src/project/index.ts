@@ -85,6 +85,7 @@ export {
   compareMeasurementFiles,
   compareMeasurements,
   deleteMeasurements,
+  measurementsInOtherUnit,
   isMeasurementFile,
   measurementFileBytes,
   measurementFileText,
