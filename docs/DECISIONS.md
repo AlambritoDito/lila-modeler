@@ -534,7 +534,8 @@ nonconformities per control.
 
 *(Amended 2026-12-22 by ADR-037: `records/` also holds KPI measurements, which are not quality
 records and are not behind this opt-in. The warning about two people editing two copies applies to
-them too.)*
+them too. By ADR-042 it holds saved versions of a process, on the same terms, and the release status
+lives in them, not in `process.json`.)*
 
 **Consequence for the app:** the whole `ProjectDocument` no longer crosses IPC and the
 `localStorage` mirror at once. `ProjectStore` becomes list/read/write per object with lazy loading;
@@ -1307,6 +1308,35 @@ that task without a word. The versions stay: it is an edit of that very element.
 
 ---
 
+## ADR-042 — Versions of a process: frozen copies under `records/`, a state that is only a label
+
+**Status:** Proposed (2026-12-22) as the contract for the versions epic (#918); the owner decisions
+are listed in § 16 of the contract. Not implemented. Amends ADR-029.
+
+One person needs to know what changed, go back, and say which version is the one to follow.
+`docs/VERSIONS.md` (RM-09) settles:
+
+1. **A version is a frozen copy** of one process's diagram and scenarios, made only by an explicit
+   command. Its id never depends on its name or on the slug. Runs, catalog names and attachments are
+   not in it: references resolve to today's catalog, and the document says so.
+2. **It lives in `records/process-version/`**: a card with what may change, and a folder with the frozen
+   files and their SHA-256 in the card. Run on alpha.3 and alpha.8: under `versions/` or
+   `processes/<slug>/versions/`, copying a folder loses the files without a word; under `records/` every
+   path keeps them. The digest detects a change; it is not proof against tampering.
+3. **States are labels**: draft, in review, released, archived, with an optional "valid until" that only
+   warns. One released version per process. They do not prove an approval, no name is collected, and
+   only a version has a state. ADR-029 put it in `process.json`; that file stays reserved, without it.
+4. **Recovery never loses the working draft in silence**: it is saved as a version first, or the caller
+   says that it can be discarded.
+5. **The comparison is by element id** over the BPMN model, not over its text: what changed in meaning
+   apart from what only moved. Results are compared apart, with the existing `compare()`, for the runs
+   that simulated exactly what the version holds.
+
+Consequences: the repository version stays 3, and nothing changes in a project without versions. A
+shared file carries its old versions, deleted text included, and the app says so when creating one.
+
+---
+
 ## See also
 
 - `LILA_MODELER_ESTRUCTURA.md` — the full structure document (source of truth for every ADR in this file).
@@ -1325,5 +1355,6 @@ that task without a word. The versions stay: it is an edit of that very element.
   process, external units, the SIPOC table, the impact report).
 - `docs/MAP_KINDS.md` — operational contract of ADR-040 (RM-07: document and application maps, `system.dependsOnRefs`).
 - `docs/PRODUCTS_AND_DATA.md` — operational contract of ADR-041 (RM-08: products, data entities, their maps).
+- `docs/VERSIONS.md` — operational contract of ADR-042 (RM-09: saved versions, states, recovery, comparison).
 - `docs/DECISIONS-corpus-previo.md` — original text of ADR-001 through ADR-008 (earlier corpus, project then called *Open Process Platform*).
 - `BACKLOG.md` — breakdown into epics and tickets per milestone.
