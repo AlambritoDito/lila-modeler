@@ -12,7 +12,7 @@
 import { REF_KINDS, type RefKind } from './bpmn/annotate.js';
 import { toCsv } from './csv.js';
 import { build, type ProcessDocumentInput } from './process-document.js';
-import { isKnownCatalogType } from './project/catalog.js';
+import { isSilentWhenAbsent } from './project/catalog.js';
 import type { TableExportReport } from './project/catalog-table.js';
 import { attributesOf, markupOf } from './project/process-tree.js';
 import { expectedTypeOf } from './project/usage.js';
@@ -155,8 +155,8 @@ export function elementTable(input: ProcessDocumentInput, context: ElementTableC
     if (context.catalog === undefined) return { ids, names: ids };
     const type = expectedTypeOf(kind);
     const ofType = byType.get(type);
-    // As the document's `catalogName`: a type this build cannot create says nothing by its absence.
-    if (ofType === undefined && !isKnownCatalogType(type)) return { ids, names: ids };
+    // As the document's `catalogName`: the absence of a whole type may say nothing (`isSilentWhenAbsent`).
+    if (ofType === undefined && isSilentWhenAbsent(type)) return { ids, names: ids };
     return { ids, names: ids.map((id) => ofType?.get(id) ?? `[${id}]`) };
   };
   const flows = sequenceFlowsOf(context.xml);

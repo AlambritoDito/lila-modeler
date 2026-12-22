@@ -4,16 +4,16 @@
  * object half — the envelope, the type fields, the ids and their grammar — and stays free of any
  * container: `lila.ts` reads and writes the files, `repository.ts` folds processes.
  *
- * Objects of a type this build does not know (`risk`, `control`, `kpi`…, RM-01 § 2.4) are loaded
- * with the envelope checked and every field kept, and are read-only; so is a position or a person
- * with a type field it cannot read (RM-03 § 2.6, `catalogFieldProblems`). When the bytes they were read
+ * Objects of a type this build does not know (`kpi`…, RM-01 § 2.4) are loaded with the envelope
+ * checked and every field kept, and are read-only; so is an object of an RM-03 type (position,
+ * person, risk scale, risk, control) with a type field it cannot read (§ 2.6, `catalogFieldProblems`). When the bytes they were read
  * with travel too (`LilaPreserved.objects`), an unchanged object is written back with them;
  * otherwise (a browser reload) it is written canonically, with the same fields.
  */
 import { RESERVED } from './repository.js';
 
 /** The catalog types of lot A1 (owner, 2026-10-16) and of RM-03. Anything else is a type this build does not know. */
-export const CATALOG_TYPES = ['role', 'unit', 'system', 'document', 'position', 'person'] as const;
+export const CATALOG_TYPES = ['role', 'unit', 'system', 'document', 'position', 'person', 'risk-scale', 'risk', 'control'] as const;
 export type KnownCatalogType = (typeof CATALOG_TYPES)[number];
 
 /** A type token: the `<type>` folder of `catalog/<type>/<id>.json` (RM-01 § 2.4). */
@@ -52,16 +52,66 @@ export const TYPE_FIELDS: Readonly<Record<KnownCatalogType, readonly string[]>> 
   document: ['ownerRef', 'url', 'attachment'],
   position: ['unitRef', 'roleRefs', 'head'],
   person: ['positionRefs'],
+  'risk-scale': ['likelihoodLevels', 'impactLevels', 'bands'],
+  risk: ['ownerRef', 'controlRefs', 'scaleRef', 'inherentLikelihood', 'inherentImpact', 'residualLikelihood', 'residualImpact', 'assessedOn'],
+  control: ['ownerRef', 'kind', 'method', 'frequency', 'key', 'evidenceRefs'],
 };
+
+/**
+ * `true` for a type whose absence from a catalog says nothing about a BPMN reference to it (RM-03 § 9):
+ * one this build does not know, and `risk` and `control`, whose ids were typed before they were known.
+ * With no object of such a type, documents and tables read the id bare, never "not in catalog".
+ */
+export function isSilentWhenAbsent(type: string): boolean {
+  return type === 'risk' || type === 'control' || !isKnownCatalogType(type);
+}
 
 /** A rule of RM-03 § 4 on one stored value, and what to say when it does not hold. */
 interface FieldRule {
-  readonly holds: (value: unknown) => boolean;
+  readonly holds: (value: unknown, object: CatalogObject) => boolean;
   readonly detail: string;
+  /** `true` for a field whose absence is a problem too (RM-03 § 4.4). */
+  readonly required?: true;
 }
 
 const isText = (value: unknown): boolean => typeof value === 'string';
 const ID_LIST = { holds: (value: unknown): boolean => Array.isArray(value) && value.every(isText), detail: 'must be a list of object ids.' };
+
+const ref: FieldRule = { holds: isText, detail: 'must be text: the id of an object.' };
+const flag: FieldRule = { holds: (value) => typeof value === 'boolean', detail: 'must be true or false.' };
+const oneOf = (...tokens: readonly string[]): FieldRule => ({
+  holds: (value) => typeof value === 'string' && tokens.includes(value),
+  detail: `must be one of ${tokens.join(', ')}.`,
+});
+const level: FieldRule = {
+  holds: (value) => Number.isSafeInteger(value) && (value as number) >= 1,
+  detail: 'must be an integer of at least 1.',
+};
+/** A calendar date as `YYYY-MM-DD`: `2026-02-30` is not one. */
+function isDate(value: unknown): boolean {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const time = Date.parse(`${value}T00:00:00Z`);
+  return !Number.isNaN(time) && new Date(time).toISOString().startsWith(value);
+}
+const isLevels = (value: unknown): value is string[] =>
+  Array.isArray(value) && value.length >= 2 && value.length <= 10 && value.every((label) => typeof label === 'string' && label.trim() !== '');
+const levels: FieldRule = { holds: isLevels, detail: 'must be a list of 2 to 10 labels, none empty.', required: true };
+
+/** RM-03 § 4.4: named bands, `from` strictly ascending from 1 up to the largest score of the two level lists. */
+function areBands(value: unknown, scale: CatalogObject): boolean {
+  if (!Array.isArray(value)) return false;
+  const { likelihoodLevels: likelihood, impactLevels: impact } = scale;
+  // With an unreadable level list there is no largest score; that list is the problem reported.
+  const largest = isLevels(likelihood) && isLevels(impact) ? likelihood.length * impact.length : Number.POSITIVE_INFINITY;
+  let last = 0;
+  return value.every((band, at) => {
+    if (!isPlainObject(band) || typeof band.name !== 'string' || band.name.trim() === '') return false;
+    const from = band.from;
+    if (typeof from !== 'number' || !Number.isSafeInteger(from) || (at === 0 ? from !== 1 : from <= last) || from > largest) return false;
+    last = from;
+    return true;
+  });
+}
 
 /**
  * The type-field rules of the types whose bad field makes an object read-only rather than excluded
@@ -74,14 +124,38 @@ const FIELD_RULES: Readonly<Record<string, Readonly<Record<string, FieldRule>>>>
     head: { holds: (value) => typeof value === 'boolean', detail: 'must be true or false.' },
   },
   person: { positionRefs: ID_LIST },
+  'risk-scale': {
+    likelihoodLevels: levels,
+    impactLevels: levels,
+    bands: { holds: areBands, detail: 'must be a list of { "name", "from" } with a name, "from" starting at 1, ascending and at most the largest score.' },
+  },
+  risk: {
+    ownerRef: ref,
+    controlRefs: ID_LIST,
+    scaleRef: ref,
+    inherentLikelihood: level,
+    inherentImpact: level,
+    residualLikelihood: level,
+    residualImpact: level,
+    assessedOn: { holds: isDate, detail: 'must be a date (YYYY-MM-DD).' },
+  },
+  control: {
+    ownerRef: ref,
+    kind: oneOf('preventive', 'detective', 'corrective'),
+    method: oneOf('manual', 'semi-automated', 'automated'),
+    frequency: oneOf('continuous', 'per-event', 'daily', 'weekly', 'monthly', 'quarterly', 'yearly', 'ad-hoc'),
+    key: flag,
+    evidenceRefs: ID_LIST,
+  },
 };
 
-/** The type fields of `object` that are invalid on their own (RM-03 § 4.2, § 4.3), `[]` when none. */
+/** The type fields of `object` that are invalid on their own (RM-03 § 4.2–§ 4.6), `[]` when none. */
 export function catalogFieldProblems(object: CatalogObject): string[] {
   if (!Object.hasOwn(FIELD_RULES, object.type)) return [];
-  return Object.entries(FIELD_RULES[object.type]!).flatMap(([field, { holds, detail }]) =>
-    !Object.hasOwn(object, field) || object[field] === undefined || holds(object[field]) ? [] : [`"${field}" ${detail}`],
-  );
+  return Object.entries(FIELD_RULES[object.type]!).flatMap(([field, { holds, detail, required }]) => {
+    const value = Object.hasOwn(object, field) ? object[field] : undefined;
+    return (value === undefined ? required !== true : holds(value, object)) ? [] : [`"${field}" ${detail}`];
+  });
 }
 
 /** `true` for an object this build can change: of a known type, with every type field readable. */
@@ -160,7 +234,7 @@ function isHttpUrl(value: unknown): boolean {
  * Why `value` is not a catalog object, or `null` when it is one (RM-01 § 2.1, § 2.2). `path`, when
  * given, is the entry it was read from: its `<type>` folder and file name must agree with `type`
  * and `id`. Type fields are checked for the four types of lot A1 only; an unknown type is the
- * envelope, and so is a position or a person, whose bad fields never exclude it (RM-03 § 2.6).
+ * envelope, and so is an RM-03 type, whose bad fields never exclude it (RM-03 § 2.6).
  */
 export function catalogObjectProblem(value: unknown, path?: { readonly type: string; readonly id: string }): string | null {
   if (!isPlainObject(value)) return 'the content is not a JSON object.';

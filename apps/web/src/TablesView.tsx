@@ -31,7 +31,7 @@
  */
 import { categoryOf, formatIdListCell, parseIdListCell, REF_KINDS, validateAttributeValue, type AttributeDefinition, type AttributeValue, type ElementCategory } from '@lila-modeler/engine/bpmn';
 import {
-  applyCatalogEdits, CATALOG_TABLE_COLUMNS, CATALOG_TABLE_TYPES, catalogColumns, catalogTable, formatCatalogCell, processesOf, catalogTableCsv, catalogTableWorkbook, elementTableCells, formatVersionOf, isKnownCatalogType, isTableCatalogType,
+  applyCatalogEdits, CATALOG_TABLE_COLUMNS, CATALOG_TABLE_TYPES, catalogColumns, catalogTable, formatCatalogCell, processesOf, catalogTableCsv, catalogTableWorkbook, elementTableCells, formatVersionOf, isKnownCatalogType, isSilentWhenAbsent, isTableCatalogType,
   expectedTypeOf, REFERENCE_FIELDS, repositoryElementTable,
   type CatalogColumn, type CatalogEdit, type ElementRefs, type CatalogEditRefusal, type CatalogEditsResult, type CatalogObject, type CatalogTable, type ElementRow, type KnownCatalogType,
   type PlannedRow, type ProjectDocument, type RepositoryElementTable, type TableExportReport,
@@ -239,7 +239,7 @@ function conNombres(tabla: RepositoryElementTable, catalogo: readonly CatalogObj
       const refs = row[key] as ElementRefs;
       const type = expectedTypeOf(kind);
       const deTipo = porTipo.get(type);
-      if (refs.ids.length === 0 || (deTipo === undefined && !isKnownCatalogType(type))) continue;
+      if (refs.ids.length === 0 || (deTipo === undefined && isSilentWhenAbsent(type))) continue;
       const names = refs.ids.map((id) => deTipo?.get(id) ?? `[${id}]`);
       if (names.every((n, i) => n === refs.names[i])) continue;
       (nueva ??= {})[key] = { ids: refs.ids, names };
