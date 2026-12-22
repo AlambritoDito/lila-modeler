@@ -1,6 +1,6 @@
 # 7. Coverage: where everything of today goes in Studio
 
-Read from the code at `7ee7ff80` and again at `c385baf3`, with the app running: `App.tsx`, `apps/desktop/src/menu.ts`, `atajos.ts`, the command palette, `Paleta`, `Modeler`, `PropertiesPanel`, `ScenarioPanel` and its steps, `ResultsView`, `CatalogPanel`, the nine views, the process card, Settings and the dialogs. English and Spanish have the same entries: both catalogs are checked by one test, so one table serves both.
+Read from the code at `7ee7ff80` and again at `c385baf3`, with the app running (what changed up to `f869cdbc` was read in its diff): `App.tsx`, `apps/desktop/src/menu.ts`, `atajos.ts`, the command palette, `Paleta`, `Modeler`, `PropertiesPanel`, `ScenarioPanel` and its steps, `ResultsView`, `CatalogPanel`, the nine views, the process card, Settings and the dialogs. English and Spanish have the same entries: both catalogs are checked by one test, so one table serves both.
 
 **Rule: nothing is lost.** What is dropped or merged says so in bold. Shortcuts stay as they are unless [4.6](04-computer.md#46-keyboard) says otherwise, and every command below is also in ⌘K.
 
@@ -39,7 +39,7 @@ Read from the code at `7ee7ff80` and again at `c385baf3`, with the app running: 
 | Toggles for left column, right panel, tabs, status bar, results table; “View” menu of a narrow window | layout menu “…”: one check per panel; same keys ⇧⌘L, ⇧⌘P, ⌘J. Diagram tabs (⇧⌘D) are document tabs and **cannot be hidden**; the status bar (⇧⌘B) hides from the same menu | ● / ○ status bar |
 | Loose diagram (a `.bpmn` without project) | the same window; Repository panel shows that one process and “Turn it into a repository”; repository layouts stay disabled with that reason | ○ |
 
-**Status bar.** Errors and warnings ● (one click opens Problems); scenario ●; seed ○ and I/O notices ○ in the same bar. Zoom moves to the canvas ●, where today it also is. Density: **dropped** from the bar, it lives in Settings. Notices that need an answer (the file changed on disk: Reload / Keep mine; a failed run; values of deleted elements; losses of an export; import warnings; a theme that cannot be read) show their button in the bar and stay in Problems until resolved ○.
+**Status bar.** Errors and warnings ● (one click opens Problems); scenario ●; seed ○ and I/O notices ○ in the same bar. Zoom moves to the canvas ●, where today it also is. Density: **dropped** from the bar, it lives in Settings. Notices that need an answer (the file changed on disk: Reload / Keep mine; a failed run; values of deleted elements; losses of an export; import warnings; elements not drawn on the canvas; a theme that cannot be read) show their button in the bar and stay in Problems until resolved ○.
 
 **Native menu of the desktop app** ○. The same entries as today, with the names of the table above:
 
@@ -70,6 +70,7 @@ Read from the code at `7ee7ff80` and again at `c385baf3`, with the app running: 
 | Hint of the active simulation step: the times, resources and calendar of each shape; “Pick a task or the name of a lane” | badges on the shapes for that step; the hint is the first line of the step | ● times, ○ rest |
 | **Percentages of the routes on the canvas:** in Routes, a field on the label of each flow out of an exclusive or inclusive gateway (type, ↑ ↓ by 5, Enter, Esc; red when they do not add up); in the other steps, the figure alone | unchanged, on the canvas of the Simulate layout. It is the same value as the split in the Scenario panel and in the inspector: writing in one changes the other two | ○ on the canvas, ● in the inspector |
 | **Assign a lane:** in Resources, a click on the name of a lane chooses it | unchanged: the click selects the lane and the step offers “Lane … · n tasks → resource, Assign” ([7.4](#74-simulate-and-results)) | ○ |
+| A process the canvas refuses because of its ids (`constructor`, `toString`…): the message names them and the project opens on the first process that can be drawn | its tab shows that message instead of the diagram; Text and Card still open when they can be read, and it is a row in Problems | ○ |
 | Notice of a call that calls nothing here | problem with its fix: choose the process | ○ |
 | Process tabs: new, rename, delete, switch | open processes are document tabs; new, rename and delete in the menu of the process in the Repository panel, F2 to rename. The confirmation of delete names map nodes and roles that lose links, as today | ● switch, ○ rest |
 | Map canvas: palette (group, process box, label), pad (link, delete, front, back), outline, read-only drawing | the map as a document; its palette is the Shapes panel; the pad is the same; the outline is the facet List | ● reading, ○ editing |
