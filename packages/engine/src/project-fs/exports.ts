@@ -419,6 +419,8 @@ export interface ReportRequest {
   readonly persons?: boolean | undefined;
   readonly date?: string | undefined;
   readonly locale?: Locale | undefined;
+  /** Awaited between processes; if it rejects, so does the export (cancel). */
+  readonly pause?: (() => void | Promise<void>) | undefined;
 }
 
 export interface ReportExport {
@@ -437,7 +439,7 @@ export async function exportReport(request: ReportRequest): Promise<ReportExport
   const locale = request.locale ?? 'en';
   if (!isLilaPath(request.file)) throw new Error(messages(locale).cli.reportNeedsLila(absolute(request.file)));
   const project = await openLilaProject(request.file, { locale });
-  const options = { date: request.date ?? today(), locale, persons };
+  const options = { date: request.date ?? today(), locale, persons, pause: request.pause };
   const report = kind === 'manual'
     ? await buildRepositoryManual(project.document, { ...options, format, processes })
     : await buildRiskReport(project.document, options);

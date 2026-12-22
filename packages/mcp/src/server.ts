@@ -1169,10 +1169,17 @@ export function createServer(options: ServerOptions = {}): McpServer {
   const report = async (
     tool: 'export_manual' | 'export_risk_report',
     { saveTo, overwrite, project, locale, ...request }: Omit<ReportRequest, 'file' | 'kind'> & { project: string; saveTo: string; overwrite?: boolean | undefined },
+    signal: AbortSignal | undefined,
   ): Promise<CallToolResult> => {
     const language = localeOf(locale);
+    // A turn of the event loop, so that the cancellation message is read.
+    const pause = async (): Promise<void> => {
+      await new Promise((resolve) => setImmediate(resolve));
+      signal?.throwIfAborted();
+    };
     try {
-      const done = await exportReport({ ...request, file: project, kind: tool === 'export_manual' ? 'manual' : 'risk-report', locale: language });
+      const done = await exportReport({ ...request, file: project, kind: tool === 'export_manual' ? 'manual' : 'risk-report', locale: language, pause });
+      await pause();
       const file = writeExportFile(saveTo, done.data, { overwrite, source: done.file, locale: language });
       return textResult({ file, format: request.format, project: done.file, notes: done.notes });
     } catch (error) {
@@ -1194,7 +1201,7 @@ export function createServer(options: ServerOptions = {}): McpServer {
         processes: z.array(z.string()).optional().describe('Slugs of the processes to include; all of them without it.'),
       }),
     },
-    async (args): Promise<CallToolResult> => report('export_manual', args),
+    async (args, ctx: ServerContext): Promise<CallToolResult> => report('export_manual', args, requestProgress(ctx).signal),
   );
 
   server.registerTool(
@@ -1208,7 +1215,7 @@ export function createServer(options: ServerOptions = {}): McpServer {
         ' Like `lila export risk-report`.',
       inputSchema: z.object(reportSchema),
     },
-    async (args): Promise<CallToolResult> => report('export_risk_report', args),
+    async (args, ctx: ServerContext): Promise<CallToolResult> => report('export_risk_report', args, requestProgress(ctx).signal),
   );
 
   server.registerTool(

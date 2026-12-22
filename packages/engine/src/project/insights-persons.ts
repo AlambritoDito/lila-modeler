@@ -71,6 +71,22 @@ export function personScrubber(document: ProjectDocument, locale: Locale): (text
   return (text) => text.replace(pattern, (found) => (others.has(found) ? found : label));
 }
 
+/**
+ * @internal The document the manual and the risk report are written from without persons (#988):
+ * a catalog value that is exactly a person's id reads as left out, wherever it would be printed.
+ * Ids, types and references are kept, as the builders already read those; free text that only
+ * contains an id stays as written.
+ */
+export function withoutPersonValues(document: ProjectDocument, locale: Locale): ProjectDocument {
+  if (document.catalog === undefined) return document;
+  const hidden = personRule(document);
+  const label = agentToolMessages(locale).insightPersonHidden();
+  const catalog = document.catalog.map((object) =>
+    object.type === 'person' ? object : (Object.fromEntries(Object.entries(object).map(([key, value]) =>
+      [key, /^(type|id|poolLinks)$|Refs?$/.test(key) ? value : scrubbed(value, hidden, label)])) as unknown as typeof object));
+  return { ...document, catalog };
+}
+
 /** @internal Remembers the rule of `document` for `derived`, which it returns. */
 export function withPersonRule<T extends object>(derived: T, document: ProjectDocument): T {
   RULES.set(derived, personRule(document));

@@ -15,7 +15,7 @@ import { renderSvg } from './bpmn/render-svg.js';
 import { agentToolMessages, messages, type Locale } from './messages/index.js';
 import { build, catalogName, indexCatalog, pictureScale, type CellLink, type DocBlock, type DocumentChartImage, type ProcessDocument } from './process-document.js';
 import { readableField, type CatalogObject, type KnownCatalogType } from './project/catalog.js';
-import { personRule } from './project/insights-persons.js';
+import { personRule, withoutPersonValues } from './project/insights-persons.js';
 import { kpiReadings, type KpiReading } from './project/kpi-readings.js';
 import { processTree, type ProcessTree } from './project/process-tree.js';
 import { processesOf } from './project/repository.js';
@@ -488,14 +488,11 @@ async function catalogParts(
   }
 
   const withoutPersons = persons !== true;
-  const hidden = personRule(document);
-  /** A field that is no reference but holds a person's id (#988): left out as `lila insights` does. */
-  const free = (value: string): string => (withoutPersons && hidden(undefined, value) ? C.docPersonOmitted() : value);
   const named = (type: KnownCatalogType, id: string): string => catalogName(types, type, id, locale, withoutPersons, true);
   /** The objects the field `field` of `object` names, read as the process document reads them. */
   const refs = (object: CatalogObject, field: string): string =>
     referencesOf(object).flatMap((r) => (r.field === field && r.id !== '' ? [named(r.type as KnownCatalogType, r.id)] : [])).join(', ');
-  const text = (value: unknown): string => (typeof value === 'string' || typeof value === 'number' ? free(String(value)) : '');
+  const text = (value: unknown): string => (typeof value === 'string' || typeof value === 'number' ? String(value) : '');
   const token = (object: CatalogObject, field: string, say: (value: string) => string): string => {
     const value = readableField(object, field);
     return typeof value === 'string' ? say(value) : '';
@@ -599,10 +596,10 @@ async function catalogParts(
       ? [name, [C.docId(), 3, (o) => o.id], field(C.manualColumn('positions'), 'positionRefs', 4)]
       : [
           name,
-          [C.manualColumn('description'), 5, (o) => text(o.description)],
+          [C.manualColumn('description'), 5, (o) => o.description ?? ''],
           ...own[type],
           [C.manualColumn('attributes'), 3, (o) =>
-            (o.attributes ?? []).map((a) => `${a.name === '' ? C.manualUnnamedAttribute() : free(a.name)}: ${free(a.value)}`).join('\n')],
+            (o.attributes ?? []).map((a) => `${a.name === '' ? C.manualUnnamedAttribute() : a.name}: ${a.value}`).join('\n')],
           [C.manualColumn('usedIn'), 3, usedIn],
         ];
 
@@ -653,8 +650,9 @@ async function catalogParts(
  * The manual of `document`. Write it with `toDocx` or `toHtml`, as `options.format` says. Rejects
  * when no process is chosen, when a chosen slug is not of the repository, and when `pause` does.
  */
-export async function buildRepositoryManual(document: ProjectDocument, options: RepositoryManualOptions): Promise<RepositoryManual> {
+export async function buildRepositoryManual(given: ProjectDocument, options: RepositoryManualOptions): Promise<RepositoryManual> {
   const { locale, format, rasterize, pause, onProgress } = options;
+  const document = options.persons === true ? given : withoutPersonValues(given, locale);
   const C = messages(locale).cli;
   const all = processesOf(document);
   const slugs = new Set(all.map((p) => p.slug));

@@ -4,7 +4,7 @@
  * stored run, written with no app running. Requires `dist/` (built before the tests).
  */
 import { execFile } from 'node:child_process';
-import { mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -18,9 +18,11 @@ import { afterAll, beforeAll, expect, test } from 'vitest';
 import { asFolder, pedidoWithRuns } from '../../engine/test/project-fs/export-fixture.js';
 import { leakyHotelRepository as cardsHotel } from '../../engine/test/project/fixtures/insights-leaky.js';
 import { leakyHotelRepository as manualHotel } from '../../engine/test/project/fixtures/manual-hotel.js';
+import { annotateElement } from '../../engine/src/bpmn/index.js';
+import { BEN_CARTER, REGISTRATION_CARD } from '../../engine/test/project/fixtures/insights-hotel.js';
 import { RECEPTIONIST } from '../../engine/test/project/fixtures/hotel.js';
 import { OVERBOOKING } from '../../engine/test/project/fixtures/risk-hotel.js';
-import { encodeLila, processesOf } from '../../engine/src/project/index.js';
+import { encodeLila, processesOf, withProcesses, type CatalogObject, type ProjectDocument } from '../../engine/src/project/index.js';
 import { readWorkbook } from '../../engine/src/xlsx-read.js';
 
 const repo = fileURLToPath(new URL('../../../', import.meta.url));
@@ -247,6 +249,44 @@ test('export_manual and export_risk_report (#988): Word says it has no diagrams;
   expect(readFileSync(join(temp, 'hotel.lila')).equals(source)).toBe(true);
 }, 120_000);
 
+/** A person's id as the whole value of every field a report prints as stored. */
+async function typedFields(): Promise<ProjectDocument> {
+  const person = 'person-ben-carter';
+  const base = await manualHotel();
+  const catalog = base.catalog!.map((o): CatalogObject => {
+    if (o.id === BEN_CARTER) return { ...o, id: person };
+    if (o.type === 'control') return { ...o, kind: person, method: person, frequency: person };
+    if (o.id === REGISTRATION_CARD) return { ...o, attachment: { ...(o['attachment'] as object), mediaType: person } };
+    if (o.type === 'risk') return { ...o, assessedOn: person };
+    if (o.type === 'risk-scale') {
+      const levels = (value: unknown): string[] => (value as string[]).map(() => person);
+      return { ...o, likelihoodLevels: levels(o['likelihoodLevels']), impactLevels: levels(o['impactLevels']), bands: (o['bands'] as object[]).map((b) => ({ ...b, name: person })) };
+    }
+    return o;
+  });
+  catalog.push({ type: 'kpi', id: 'kpi-sweep', name: 'Waiting', revision: 1, unit: person });
+  const processes = await Promise.all(processesOf(base).map(async (p) => (p.slug !== 'check-in' ? p : {
+    ...p,
+    model: { ...p.model, xml: await annotateElement(p.model.xml, 'Task_Verify', {
+      refs: { kpiRef: ['kpi-sweep'], riskRef: [OVERBOOKING] },
+      attributeDefinitions: [{ id: 'attr-contact', name: 'Contact', type: 'text', appliesTo: 'task' }],
+      attributes: [{ ref: 'attr-contact', value: person }],
+    }) },
+  })));
+  return withProcesses({ ...base, catalog }, processes, { repository: true });
+}
+
+test('a cancelled export_manual writes nothing (#988)', async () => {
+  writeFileSync(join(temp, 'cancel.lila'), await encodeLila(await manualHotel()));
+  const controller = new AbortController();
+  const done = client.callTool({ name: 'export_manual', arguments: { project: 'cancel.lila', format: 'html', saveTo: 'cancelled.html' } }, { signal: controller.signal });
+  controller.abort();
+  await expect(done).rejects.toThrow();
+  // A later export has finished, so the cancelled one has had its time.
+  expect((await call('export_manual', { project: 'cancel.lila', format: 'html', saveTo: 'after-cancel.html' })).isError).toBe(false);
+  expect(existsSync(join(temp, 'cancelled.html'))).toBe(false);
+}, 120_000);
+
 test('the person sweep (#914 scope 3): reports and cards, CLI and MCP, name no person', async () => {
   const run = promisify(execFile);
   const lila = async (...argv: string[]): Promise<string> => {
@@ -259,7 +299,7 @@ test('the person sweep (#914 scope 3): reports and cards, CLI and MCP, name no p
     return done.text;
   };
   // Ben Carter under his own id and under a readable one, and the hotel whose models have diagrams.
-  const fixtures = [await cardsHotel(), await cardsHotel('person-ben-carter'), await manualHotel()];
+  const fixtures = [await cardsHotel(), await cardsHotel('person-ben-carter'), await manualHotel(), await typedFields()];
   const leak = /person-h|person-ben-carter|Ben Carter|Dana Kowal|ana-rivera/;
 
   for (const [at, document] of fixtures.entries()) {
@@ -274,6 +314,8 @@ test('the person sweep (#914 scope 3): reports and cards, CLI and MCP, name no p
         for (const path of [byCli, byMcp]) expect(readable(path), path).not.toMatch(leak);
       }
     }
+    // The cards of the last one still print some of these values (#1082); only the reports are swept.
+    if (at === 3) continue;
     const cards = [
       ['process', 'get_process_card', processesOf(document).map((p) => ({ process: p.slug }))],
       ['object', 'get_object_card', [{ id: OVERBOOKING }, { id: RECEPTIONIST }]],

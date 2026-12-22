@@ -592,8 +592,12 @@ export function build(
 
   // Extended attributes (#509): one labelled line per filled-in attribute, under the element.
   const definitions = Object.values(annotations).flatMap((a) => a.attributeDefinitions ?? []);
-  const attributesOf = (id: string, category: ElementCategory | undefined) =>
-    effectiveAttributes(definitions, category, own(annotations, id)?.attributes ?? []);
+  const attributesOf = (id: string, category: ElementCategory | undefined) => {
+    const attributes = effectiveAttributes(definitions, category, own(annotations, id)?.attributes ?? []);
+    // In the manual without persons (#988), a value that is exactly a person's id. `export doc` prints it as stored.
+    if (chapter === undefined || !withoutPersons) return attributes;
+    return attributes.map((a) => (catalog?.get('person')?.objects.has(a.value) === true ? { ...a, value: C.docPersonOmitted() } : a));
+  };
   // An attribute without a name, or whose definition is gone, comes under its id.
   const attributeNames = new Set(definitions.map((d) => d.name).filter((name) => name.trim() !== ''));
   const attributeLines = (id: string, category: ElementCategory | undefined): void => {
