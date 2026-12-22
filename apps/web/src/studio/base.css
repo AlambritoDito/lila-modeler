@@ -1,0 +1,136 @@
+/*
+ * The base of Studio (#1101, design 4.5): type, space, rows by density and the states of a button,
+ * a field, a row, a tab and a link. Every selector starts at `.studio` (a test reads this file), so
+ * nothing here reaches Classic. Density is `data-densidad` on that same element; the derived colours
+ * are written on it by `aplicarColores`.
+ */
+.studio {
+  --fs-xs: 11px; --fs-s: 12px; --fs: 13px; --fs-l: 15px; --fs-xl: 20px;
+  --space-1: 2px; --space-2: 4px; --space-3: 8px; --space-4: 16px; --space-5: 28px;
+  --row: 26px; --control: 26px; --tab: 28px; --radius: 3px;
+  --lift: 0 8px 24px var(--shadow); /* menus, dialogs and what is being dragged; nothing else casts a shadow */
+  /* The tokens as they are, until `aplicarColores` writes the corrected ones over these. */
+  --ok: var(--status-success); --warn: var(--status-warning); --err: var(--status-error);
+  --edge: var(--accent-primary); --dia-sel: var(--diagram-selected); --dia-flow: var(--diagram-connection);
+  --field-line: color-mix(in srgb, var(--fg-muted) 72%, var(--bg-surface));
+  font: 400 var(--fs)/1.38 var(--font-ui);
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+  color: var(--fg-primary);
+  background: var(--bg-base);
+  scrollbar-color: var(--field-line) transparent;
+}
+.studio[data-densidad='compacta'] { --fs: 12px; --row: 24px; }
+.studio[data-densidad='comoda'] { --fs-xs: 12px; --fs-s: 13px; --fs: 14px; --row: 32px; }
+
+.studio, .studio *, .studio *::before, .studio *::after { box-sizing: border-box; }
+.studio [hidden] { display: none !important; }
+.studio :where(h1, h2, h3, h4, p, ul, ol, dl, dd) { margin: 0; padding: 0; }
+.studio :where(ul, ol) { list-style: none; }
+.studio :where(button, input, select, textarea) { font: inherit; color: inherit; letter-spacing: inherit; margin: 0; }
+.studio h1 { font-size: var(--fs-xl); font-weight: 600; line-height: 1.2; }
+.studio h2 { font-size: var(--fs-l); font-weight: 600; }
+.studio h3 { font-size: var(--fs-s); font-weight: 600; }
+.studio .small { font-size: var(--fs-s); }
+.studio .tiny { font-size: var(--fs-xs); }
+.studio .muted { color: var(--fg-muted); }
+.studio .mono { font-family: var(--font-mono); font-size: var(--fs-xs); }
+/* Never the colour alone: whoever uses these writes the word too. */
+.studio .ok { color: var(--ok); }
+.studio .warn { color: var(--warn); }
+.studio .err { color: var(--err); }
+.studio .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.studio :focus-visible { outline: 2px solid var(--fg-primary); outline-offset: 1px; }
+.studio .ellipsis { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Button. `.primary` is the one main action of a window; `.quiet` has no line until it is used. */
+.studio .btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2);
+  min-height: var(--control); min-width: 24px; padding: 0 10px;
+  border: 1px solid var(--field-line); border-radius: var(--radius);
+  background: var(--bg-surface); white-space: nowrap; cursor: pointer;
+}
+.studio .btn.quiet { border-color: transparent; background: transparent; }
+.studio .btn.icon { width: var(--control); padding: 0; flex: none; }
+.studio .btn:hover { background: var(--bg-hover); }
+.studio .btn:active { background: var(--bg-elevated); }
+.studio .btn[aria-pressed='true'] { background: var(--fg-primary); border-color: var(--fg-primary); color: var(--bg-surface); }
+/* `--edge` is the accent wherever the accent shows against a panel, and the button's outline where it does not. */
+.studio .btn.primary { background: var(--accent-primary); border-color: var(--edge); color: var(--fg-onAccent); font-weight: 600; }
+.studio .btn.primary:hover { box-shadow: inset 0 0 0 1px var(--fg-onAccent); }
+.studio .btn.primary:active { box-shadow: inset 0 0 0 2px var(--fg-onAccent); }
+.studio .btn:disabled, .studio .btn[aria-disabled='true'] {
+  background: transparent; border-color: var(--border); color: var(--fg-disabled); box-shadow: none; cursor: default;
+}
+.studio .btn.quiet:disabled, .studio .btn.quiet[aria-disabled='true'] { border-color: transparent; }
+
+/* Field: input, select and textarea. */
+.studio .field {
+  width: 100%; min-width: 0; min-height: var(--control); padding: 3px 7px;
+  border: 1px solid var(--field-line); border-radius: var(--radius); background: var(--bg-base);
+}
+.studio textarea.field { display: block; resize: vertical; }
+.studio select.field { padding-inline-end: var(--space-1); }
+.studio .field::placeholder { color: var(--fg-muted); opacity: 1; }
+.studio .field:hover { border-color: var(--fg-muted); }
+.studio .field[aria-invalid='true'] { border-color: var(--err); box-shadow: inset 3px 0 var(--err); }
+/* Disabled reads as plain text. */
+.studio .field:disabled {
+  border-color: transparent; background: transparent; color: var(--fg-primary);
+  -webkit-text-fill-color: currentColor; opacity: 1; appearance: none; resize: none;
+}
+
+/* Row of a list, a tree or a menu. Selection is a fill, an edge and a bar: never the colour alone. */
+.studio .row {
+  display: flex; align-items: center; gap: var(--space-3); width: 100%; min-width: 0;
+  min-height: var(--row); padding: 0 var(--space-3);
+  border: 0; border-bottom: 1px solid var(--border); background: transparent;
+  text-align: start; font-size: var(--fs-s); cursor: default;
+}
+.studio .row .btn { min-height: 24px; }
+.studio .row .btn.icon { width: 24px; }
+.studio .row:hover { background: color-mix(in srgb, var(--bg-hover) 55%, transparent); }
+.studio .row:active { background: var(--bg-hover); }
+.studio .row:focus-visible { outline-offset: -2px; }
+.studio .row[aria-selected='true'], .studio .row[aria-current]:not([aria-current='false']) {
+  background: var(--bg-hover); box-shadow: inset 0 1px var(--edge), inset 0 -1px var(--edge), inset 3px 0 var(--edge);
+}
+.studio .row[aria-disabled='true'], .studio .row:disabled { background: transparent; color: var(--fg-disabled); }
+
+/* Tab strip. The open tab joins its panel and is bold. */
+.studio .tabs { display: flex; min-width: 0; min-height: var(--tab); background: var(--bg-base); border-bottom: 1px solid var(--border); }
+.studio .tab {
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2);
+  min-width: 24px; min-height: calc(var(--tab) - 1px); padding: 0 10px;
+  border: 0; border-inline-end: 1px solid var(--border); background: transparent;
+  color: var(--fg-muted); font-size: var(--fs-s); white-space: nowrap; cursor: pointer;
+}
+.studio .tab:hover { color: var(--fg-primary); }
+.studio .tab:active { background: var(--bg-hover); color: var(--fg-primary); }
+.studio .tab:focus-visible { outline-offset: -2px; }
+.studio .tab[aria-selected='true'] { background: var(--bg-surface); color: var(--fg-primary); font-weight: 600; }
+.studio .tab:disabled, .studio .tab[aria-disabled='true'] { background: transparent; color: var(--fg-disabled); cursor: default; }
+
+/* Link: an anchor, or a button that goes somewhere. */
+.studio .link {
+  padding: 0; border: 0; background: none; color: inherit; cursor: pointer;
+  text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 2px;
+  text-decoration-color: var(--field-line);
+}
+.studio .link:hover { text-decoration-thickness: 2px; text-decoration-color: currentColor; }
+.studio .link:active { background: var(--bg-hover); }
+.studio .link:disabled, .studio .link[aria-disabled='true'] { color: var(--fg-disabled); text-decoration: none; cursor: default; }
+/* Alone in its line it is a target of its own; inside a sentence it is as tall as the text. */
+.studio .link.alone { display: inline-flex; align-items: center; min-height: 24px; min-width: 24px; }
+
+/* A surface over the work: menu or dialog. */
+.studio .menu { background: var(--bg-surface); border: 1px solid var(--field-line); border-radius: var(--radius); box-shadow: var(--lift); padding: var(--space-2) 0; }
+.studio .menu .row { border-bottom: 0; white-space: nowrap; }
+
+/* The arrow of what folds: the one thing that moves. */
+.studio .twisty { display: inline-block; flex: none; transition: transform 0.12s; }
+.studio [aria-expanded='false'] .twisty { transform: rotate(-90deg); }
+
+@media (prefers-reduced-motion: reduce) {
+  .studio, .studio *, .studio *::before, .studio *::after { transition: none !important; animation: none !important; }
+}
