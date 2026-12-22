@@ -1097,7 +1097,7 @@ export const es: Catalog = {
     answerTooLarge: (narrower, written) =>
       `la respuesta es demasiado grande para MCP (más de 9 MB) y no se devuelve. ${
         written === null ? '' : written ? 'La escritura SÍ se hizo: no la repitas. ' : 'No se escribió nada. '
-      }${narrower === null ? 'Pregunta por un solo proceso u objeto' : `Pide menos con ${narrower}`}, o usa la CLI de lila, que no tiene ese límite.`,
+      }${narrower === null ? 'Usa' : `Pide menos con ${narrower}, o usa`} la CLI de lila, que no tiene ese límite.`,
     errorTooLarge: (beginning) => `${beginning}… (se omite el resto de este error: es demasiado grande para MCP)`,
     projectNotLila: (file) => `\`project\` tiene que ser un archivo .lila; se recibió ${file}.`,
     patchNoChange: () =>

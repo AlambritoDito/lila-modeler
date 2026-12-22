@@ -40,7 +40,9 @@ test('a list too large is refused, says how to ask for less, and the next call a
   const big = await call('list_catalog', { type: 'role' });
   expect(big.isError).toBe(true);
   expect(big.text).toContain('list_catalog: the answer is too large');
-  expect(big.text).toContain('`type`');
+  expect(big.text).not.toContain('`type`');
+  expect(big.text).toContain('Use the lila CLI');
+  expect((await call('list_catalog', {})).text).toContain('Ask for less with `type`');
   expect(big.text).not.toContain('written');
   const small = await call('list_catalog', { type: 'risk' });
   expect(small.isError).toBe(false);
@@ -67,4 +69,18 @@ test('get_process_risks over 65,000 risks does the same', async () => {
   expect(big.isError).toBe(true);
   expect(big.text).toContain('`process`');
   expect((await call('list_catalog', { type: 'unit' })).isError).toBe(false);
+}, 120_000);
+
+test('run_simulation names the summary only to a caller that asked for the full result', async () => {
+  const scenario = join(scratch, 'big.scenario.json');
+  const model = fileURLToPath(new URL('../../../examples/pedido/model.bpmn', import.meta.url));
+  const base = JSON.parse(readFileSync(model.replace('model.bpmn', 'as-is.scenario.json'), 'utf8')) as { run: object; resources: object };
+  const resources = Object.fromEntries(Array.from({ length: 40_000 }, (_, i) => [`idle-${i}-${'r'.repeat(200)}`, { capacity: 1 }]));
+  writeFileSync(scenario, JSON.stringify({ ...base, model, run: { ...base.run, replications: 1 }, resources: { ...base.resources, ...resources } }));
+  const run = async (detail: string): Promise<string> =>
+    ((await client.callTool({ name: 'run_simulation', arguments: { model, scenario, detail } })).content as { text: string }[])[0]!.text;
+  expect(await run('full')).toContain('Ask for less with `detail: "summary"`, or use');
+  const summary = await run('summary');
+  expect(summary).toContain('too large');
+  expect(summary).not.toContain('Ask for less');
 }, 120_000);
