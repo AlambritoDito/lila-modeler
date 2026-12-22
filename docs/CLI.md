@@ -700,7 +700,8 @@ folder is refused, as by `lila export doc`.
   still hold the risks.
 - `lila risk matrix <project.lila> [--json|--csv]`: per risk its controls, the risks without
   controls, the controls without risks, the control ids that match no control, and the elements
-  with a risk and no control on that same element (`coverage` in `--json`). Past 1,000,000 cells the
+  with a risk and no control on that same element (`coverage` in `--json`; a pool and the process it
+  refers to are one element here, listed as the process). Past 1,000,000 cells the
   matrix is not evaluated: the text and `note` say so, `truncated` is `true`, the lists are whole,
   and `--csv` is refused.
 - `lila risk register <project.lila> [--process slug] [--json]`: without `--process`, every risk

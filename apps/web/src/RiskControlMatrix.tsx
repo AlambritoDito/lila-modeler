@@ -26,8 +26,8 @@ type Proceso = ReturnType<typeof processesOf>[number];
 interface Cubierto {
   readonly name: string;
   readonly cobertura: RiskCoverageProcess;
-  /** Ids of the pools among the listed elements: a pool holds the references of its whole process. */
-  readonly piscinas: ReadonlySet<string>;
+  /** Pool id by process id: a pool holds the references of its whole process (#908). */
+  readonly piscinas: ReadonlyMap<string, string>;
 }
 interface Ilegible { readonly slug: string; readonly name: string; readonly message: string }
 interface Cobertura { readonly procesos: readonly Cubierto[]; readonly ilegibles: readonly Ilegible[] }
@@ -38,8 +38,8 @@ async function leerProceso(documento: ProjectDocument, p: Proceso): Promise<Cubi
     process: { slug: p.slug, name: p.name, ...(p.id !== undefined ? { id: p.id } : {}) },
   };
   const [cobertura] = await riskCoverage({ ...solo, catalog: documento.catalog ?? [] }, await usageIndex(solo));
-  const piscinas = new Set(!cobertura!.elementsWithoutControl.some((e) => !e.processLevel) ? [] : Object.entries(await annotatableElements(p.model.xml))
-    .flatMap(([id, e]) => (e.type === 'bpmn:Participant' && e.processRef !== undefined ? [id] : [])));
+  const piscinas = new Map(!cobertura!.elementsWithoutControl.some((e) => e.processLevel) ? [] : Object.entries(await annotatableElements(p.model.xml))
+    .flatMap(([id, e]): [string, string][] => (e.type === 'bpmn:Participant' && e.processRef !== undefined ? [[e.processRef, id]] : [])));
   return { name: p.name, cobertura: cobertura!, piscinas };
 }
 
@@ -267,15 +267,17 @@ export function RiskControlMatrix({ leer, mostrarIds, onExportar, onIr, onAbrirO
         // A reference row added in Properties and not filled in yet holds an empty id: nothing to show.
         const risks = e.risks.filter((r) => r.id !== '');
         if (risks.length === 0) return [];
-        const elProceso = e.processLevel || piscinas.has(e.element);
-        const nombre = elProceso ? R.elProceso : e.name || e.element;
+        // The process is selected by its pool where it has one; otherwise it is read with nothing selected.
+        const piscina = e.processLevel ? piscinas.get(e.element) : undefined;
+        const element = piscina ?? (e.processLevel ? '' : e.element);
+        const nombre = e.processLevel ? R.elProceso : e.name || e.element;
         return [{
           key: `${slug}/${e.element}`,
           contenido: (
             <button type="button" className="catalogo-uso" title={R.irA(nombre, proceso)}
-              onClick={() => { cerrar(); onIr({ slug, element: e.processLevel ? '' : e.element, nombre: e.name || e.element }, e.processLevel); }}>
+              onClick={() => { cerrar(); onIr({ slug, element, nombre: e.name || e.element }, element === ''); }}>
               {`${proceso} — ${nombre} — ${risks.map((r) => r.name ?? faltante(r.id)).join(', ')}`}
-              {!elProceso && idVisible(nombre, e.element)}
+              {!e.processLevel && idVisible(nombre, e.element)}
             </button>
           ),
         }];
