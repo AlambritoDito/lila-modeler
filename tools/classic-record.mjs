@@ -16,6 +16,7 @@
  * step did not do what it says (`unmet`), so that an empty effect is never taken for behaviour.
  */
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -534,6 +535,7 @@ async function shortcutGroup(s, mode, where) {
     // Out of line, so that aligning and distributing have something to do.
     await s.select('Task_Verify'); for (let i = 0; i < 10; i += 1) await s.key('Shift+ArrowDown');
     await s.select('Task_Payment'); for (let i = 0; i < 22; i += 1) await s.key('Shift+ArrowDown');
+    for (let i = 0; i < 3; i += 1) await s.key('Shift+ArrowRight');
     await s.deselect();
     await s.key('Control+Enter');
     await page.waitForSelector('.modos .modo.activo:text-is("Results")');
@@ -641,7 +643,9 @@ export const PARTS = {
 
 /** Serves this checkout's web app, as `npm run dev` does. */
 export async function serve(port) {
-  const { createServer } = await import('vite');
+  // The web workspace's own vite, not the one hoisted to the root.
+  const { resolve: find } = createRequire(join(ROOT, 'apps/web/package.json'));
+  const { createServer } = await import(pathToFileURL(find('vite')).href);
   const server = await createServer({ root: join(ROOT, 'apps/web'), server: { port, strictPort: true, host: '127.0.0.1' }, logLevel: 'error' });
   await server.listen();
   return { url: `http://127.0.0.1:${port}/`, close: () => server.close() };
