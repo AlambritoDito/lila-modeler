@@ -309,8 +309,8 @@ contract](REPOSITORY_CONTRACT.md) § 1.4):
   `attachments/` and `processes/<slug>/process.json` — are kept without a report, and make the
   repository version 3. Under `attachments/`, a file no document refers to, one whose size is not
   the one its document declares, and a name that is not an attachment's are kept and reported. `maps/` is specified by [the map format](MAPS_FORMAT.md), `attachments/`
-  by [attachments](ATTACHMENTS.md) and `records/kpi-observation/` by [KPI
-  measurements](KPI_MEASUREMENTS.md). The files of maps and measurements this build can read are part
+  by [attachments](ATTACHMENTS.md), `records/kpi-observation/` by [KPI
+  measurements](KPI_MEASUREMENTS.md) and the quality records by [their contract](QUALITY_RECORDS.md). The files of maps and measurements this build can read are part
   of the document; every other file of those folders, one it could not read included, is kept.
 - Operating-system litter (`__MACOSX/`, `.DS_Store`, `Thumbs.db`) and the writers' own leftovers
   (`*.tmp-*`, `*.prev-*`, `*.lock`) are dropped without a report.
