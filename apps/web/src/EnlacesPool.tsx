@@ -49,6 +49,8 @@ export function EnlacesPool({ documento, role, onCambiar }: Props): React.JSX.El
   const P = S.catalogo.panel.pools;
   const base = useId();
   const anadir = useRef<HTMLButtonElement>(null);
+  /** «Replace» was pressed: its button goes, and «Add link», which appears, takes the focus. */
+  const reemplazado = useRef(false);
   const links = poolLinksOf(role);
   /** The row «Add link» appended; it is written on its first complete choice. */
   const [borrador, setBorrador] = useState<PoolLink | null>(null);
@@ -101,8 +103,9 @@ export function EnlacesPool({ documento, role, onCambiar }: Props): React.JSX.El
 
   function quitar(i: number): void {
     if (i < links.length) void escribir(links.filter((_, j) => j !== i));
-    // At once: «Add link» is disabled while the row is there, and could not take the focus.
-    else flushSync(() => setBorrador(null));
+    // At once, and with any removal: «Add link» is disabled while a new row is there, so it could not
+    // take the focus, which would stay on the «×» of another link.
+    flushSync(() => setBorrador(null));
     anadir.current?.focus();
   }
 
@@ -117,7 +120,7 @@ export function EnlacesPool({ documento, role, onCambiar }: Props): React.JSX.El
       {hasMalformedPoolLinks(role) ? (
         <>
           <small className="catalogo-aviso">{P.malformado}</small>
-          <button type="button" className="boton" onClick={() => void onCambiar(null)}>{P.reemplazar}</button>
+          <button type="button" className="boton" onClick={() => { reemplazado.current = true; void onCambiar(null); }}>{P.reemplazar}</button>
         </>
       ) : (
         <>
@@ -184,6 +187,7 @@ export function EnlacesPool({ documento, role, onCambiar }: Props): React.JSX.El
           {links.length > FILAS_VISIBLES && <small className="catalogo-nota">{P.masVinculos(links.length - FILAS_VISIBLES)}</small>}
           <button
             ref={anadir}
+            autoFocus={reemplazado.current}
             type="button"
             className="boton"
             disabled={pendiente !== null || procesos.length === 0}
