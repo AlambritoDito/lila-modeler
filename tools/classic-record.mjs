@@ -465,13 +465,23 @@ async function saveOpen(s) {
   await downloads('save it: accept');
 
   await choose('open the Hotel again', () => s.menu('Open'), 'hotel.lila');
-  await s.step('type a name and leave it unfinished', async () => {
+  // A field that writes on leaving it, and a name on the canvas: neither is in the model when ⌘S is pressed.
+  const unfinished = async (step, type, file, text) => {
+    await s.step(`type ${step} and leave it unfinished`, type);
+    await s.step(`save with ${step} half typed`, () => s.save(), { expect: saved });
+    const files = await downloads(`save with ${step} half typed`);
+    s.record.check(s.part, `save with ${step} half typed`, files?.[file]?.includes(text), 'the value is not in the file');
+  };
+  await unfinished('the name of a box in a panel field', async () => {
+    await s.map('Hotel');
+    await s.select('n:node-pl4nn1ng0001');
+    await s.page.locator('aside.panel textarea:visible').first().fill('Half described');
+  }, 'maps/map-h0t3lm4pr00t.json', 'Half described');
+  await s.step('back to Check-in', () => s.tab('Check-in'), { expect: has('Greet guest') });
+  await unfinished('a name on the canvas', async () => {
     await s.select('Task_Greet');
-    await s.page.locator('aside.panel input:visible').first().fill('Half typed');
-  });
-  await s.step('save with the value half typed', () => s.save(), { expect: saved });
-  const half = await downloads('save with the value half typed');
-  s.record.check(s.part, 'save with the value half typed', half?.['processes/check-in/model.bpmn']?.includes('Half typed'), 'the value is not in the file');
+    await s.key('F2'); await s.key('Control+a'); await s.type('Half typed');
+  }, 'processes/check-in/model.bpmn', 'Half typed');
 
   const reload = async () => {
     await s.page.reload();
