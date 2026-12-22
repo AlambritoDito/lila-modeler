@@ -7,8 +7,8 @@ and 6 (tables, Excel), 7 (organization chart) and 8–9 (risks and controls), an
 half of session 11 (KPIs). Nothing in this document is implemented unless it says "today". It
 extends [the repository contract](REPOSITORY_CONTRACT.md) (RM-01), which stays as it is except for
 the sentences listed in the pull request that adds this file. Sibling contracts: maps are RM-02
-(`docs/MAPS_FORMAT.md`), attachments are RM-04 (`docs/ATTACHMENTS.md`); this document never
-specifies their part.
+(`docs/MAPS_FORMAT.md`), attachments are RM-04 (`docs/ATTACHMENTS.md`), KPI measurements are RM-05
+([KPI_MEASUREMENTS.md](KPI_MEASUREMENTS.md)); this document never specifies their part.
 
 The words **must**, **must not** and **may** are normative. "Today" and "2.0.0-alpha.2" mean
 `origin/lote/a1-v2` at `59db7d91`; "1.0.x" means 1.0.2 on `origin/main`. A claim marked **(ran)**
@@ -26,7 +26,7 @@ Five types whose names RM-01 § 2.5 reserved, one new type, and one field on an 
 | `risk-scale` | An explicit likelihood × impact scale (new type token) | `likelihoodLevels`, `impactLevels`, `bands` |
 | `risk` | Something that can go wrong | `ownerRef`, `controlRefs`, `scaleRef`, `inherentLikelihood`, `inherentImpact`, `residualLikelihood`, `residualImpact`, `assessedOn` |
 | `control` | An action that prevents, detects or corrects a risk | `ownerRef`, `kind`, `method`, `frequency`, `key`, `evidenceRefs` |
-| `kpi` | The definition of an indicator | `ownerRef`, `unit`, `target`, `direction`, `frequency`, `source` |
+| `kpi` | The definition of an indicator | `ownerRef`, `unit`, `target`, `tolerance`, `direction`, `frequency`, `source`, `metric`, `scenario` |
 | `role` (existing) | — | adds `poolLinks` (§ 7) |
 
 Everything is a catalog object of RM-01 § 2: one file `catalog/<type>/<id>.json`, the envelope of
@@ -344,16 +344,20 @@ is the evidence of its controls, derived.
 
 ### 4.7 `kpi`
 
-The **definition** of an indicator. Measurements are not part of it.
+The **definition** of an indicator. Measurements are not part of it: they are
+[RM-05](KPI_MEASUREMENTS.md), which also defines the fields `tolerance`, `metric` and `scenario`.
 
 | Field | Type | Required | Meaning | Validation |
 | --- | --- | --- | --- | --- |
 | `ownerRef` | role id | no | The role that answers for the indicator. | Text; a writer only writes an id of the grammar (§ 2.6). |
 | `unit` | string | no | The unit of the value, as text: `min`, `%`, `bookings`. | Not empty after trimming; at most 32 characters. |
 | `target` | number | no | The value aimed for, in `unit`. | A finite JSON number. |
+| `tolerance` | number | no | How far from the target is still near it, in `unit` (RM-05 § 6.1). | A finite JSON number, 0 or more. |
 | `direction` | enum | no | `higher` (higher is better), `lower`, or `target` (closest to `target` is better). | One of the tokens. |
 | `frequency` | enum | no | How often it is measured: the tokens of § 4.6. | One of the tokens. |
-| `source` | enum | no | The kind of every value of this indicator: `manual` (assessed by a person), `simulated` (from a simulation run) or `observed` (measured in operation). | One of the tokens. |
+| `source` | enum | no | How the indicator gets its values: `manual` (assessed by a person), `simulated` (read from a simulation run) or `observed` (measured in operation). Each measurement keeps its own (RM-05 § 3). | One of the tokens. |
+| `metric` | enum | no | The result a `simulated` indicator reads. | One of the tokens of RM-05 § 5.1. |
+| `scenario` | string | no | The scenario whose run it reads: the entry name (RM-05 § 5.2). | Not empty, ends in `.scenario.json`, no `/`. |
 
 ```json
 {
@@ -373,10 +377,9 @@ The **definition** of an indicator. Measurements are not part of it.
 
 - **No current value, no state.** A `kpi` object never holds a measurement, so nothing can be read
   as "0" or "on target" when nobody measured it. Missing is not zero ([roadmap](ROADMAP.md) § 3).
-- **Measurements are deferred to the KPI contract (session 11).** Reserved for it: the entries
-  `records/kpi-observation/…` (under `records/`, a name RM-01 § 1.1 already reserves, so every
-  version 3 build keeps them silently) and the `kpi` fields `metric` (which simulation metric a
-  `simulated` indicator reads), `thresholds` and `current`. No build under this contract writes them.
+- **Measurements are RM-05**, in `records/kpi-observation/<id>.json` (under `records/`, a name RM-01
+  § 1.1 already reserves, so every version 3 build keeps them silently). The field names
+  `thresholds` and `current` stay reserved and no build writes them.
 
 ### 4.8 `role`: `poolLinks`
 
@@ -693,6 +696,8 @@ One undoable command; every object it changes goes one revision up, once.
 
 - Deleting a `risk` or a `control` never changes an assessment field of any other object (§ 6.4).
 - Deleting a `person` is never refused for use: nothing references a person.
+- Deleting a `kpi` that has measurements is refused unless the caller also deletes them
+  ([RM-05](KPI_MEASUREMENTS.md) § 10.4). `replaceWith` never moves them.
 - Deleting a `document` that a control lists in `evidenceRefs` is refused like any other use; what
   happens to its bytes is RM-04's.
 - Uses in objects loaded read-only (§ 2.6) count for the refusal. `replaceWith` and
@@ -754,7 +759,7 @@ below, then `attributes`. Each reference or id-list column is followed by its co
 | `risk-scale` | `likelihoodLevels`, `impactLevels`, `bands` |
 | `risk` | `ownerRef`, `ownerRef.name`, `controlRefs`, `controlRefs.name`, `scaleRef`, `scaleRef.name`, `inherentLikelihood`, `inherentImpact`, `residualLikelihood`, `residualImpact`, `assessedOn` |
 | `control` | `ownerRef`, `ownerRef.name`, `kind`, `method`, `frequency`, `key`, `evidenceRefs`, `evidenceRefs.name` |
-| `kpi` | `ownerRef`, `ownerRef.name`, `unit`, `target`, `direction`, `frequency`, `source` |
+| `kpi` | `ownerRef`, `ownerRef.name`, `unit`, `target`, `tolerance`, `direction`, `frequency`, `source`, `metric`, `scenario` |
 
 **Cells.**
 
@@ -762,10 +767,10 @@ below, then `attributes`. Each reference or id-list column is followed by its co
 | --- | --- | --- | --- |
 | `id` | `id` | Text. | The key of the row. Empty: a new object, id generated. Never matched by name. An id the repository does not have: see below. |
 | `revision` | `revision` | Number. | Read as `baseRevision` (RM-01 § 5.4) for a row that changes something; a stale one refuses the row (`E-REVISION`), never merged. Never written from the sheet. |
-| Text (`name`, `description`, `unit`, `url`) | the field | Text. | Empty cell: the field is absent (`name` may not be). A numeric or boolean cell is taken as its canonical text (`7`, `0.5`, `TRUE`). A date-typed cell refuses the row (`cell-type`). |
-| Enum (`kind`, `method`, `frequency`, `direction`, `source`) | the field | The token (`detective`), not a translated label. | An unknown token refuses the row. |
+| Text (`name`, `description`, `unit`, `url`, `scenario`) | the field | Text. | Empty cell: the field is absent (`name` may not be). A numeric or boolean cell is taken as its canonical text (`7`, `0.5`, `TRUE`). A date-typed cell refuses the row (`cell-type`). |
+| Enum (`kind`, `method`, `frequency`, `direction`, `source`, `metric`) | the field | The token (`detective`), not a translated label. | An unknown token refuses the row. |
 | Boolean (`head`, `key`) | the field | `TRUE`, or empty. | `TRUE`/`true`/`1` is true; empty, `FALSE`/`false`/`0` is false. |
-| Integer, number (`inherentLikelihood`…, `target`) | the field | Numeric cell. | Empty: absent. Text that is not a number refuses the row. Never rounded. |
+| Integer, number (`inherentLikelihood`…, `target`, `tolerance`) | the field | Numeric cell. | Empty: absent. Text that is not a number refuses the row. Never rounded. |
 | Date (`assessedOn`) | the field | **Text** `YYYY-MM-DD`, never a spreadsheet date. | Text that is not `YYYY-MM-DD`, and a date-typed cell, refuse the row (`cell-type`): a spreadsheet date is a serial number whose day depends on the workbook's date system. |
 | Reference (`unitRef`, `parentRef`, `ownerRef`, `scaleRef`) | the field | The stored text: the id. | Empty: absent. |
 | List of ids (`roleRefs`, `positionRefs`, `controlRefs`, `evidenceRefs`) | the field | When every entry is of the id grammar: the ids joined by `; ` (semicolon, space); ids cannot contain `;` or spaces, so there is **no escaping**. When any entry is not (§ 2.6): the JSON text of the array. | A cell that starts with `[` is parsed as JSON; any other is split on `;`, each part trimmed, empty parts dropped. Empty cell: absent. |
@@ -836,7 +841,7 @@ names. It must accept, per type:
 | `risk-scale` | `likelihoodLevels`, `impactLevels`, `bands` |
 | `risk` | `ownerRef`, `controlRefs`, `scaleRef`, `inherentLikelihood`, `inherentImpact`, `residualLikelihood`, `residualImpact`, `assessedOn` |
 | `control` | `ownerRef`, `kind`, `method`, `frequency`, `key`, `evidenceRefs` |
-| `kpi` | `ownerRef`, `unit`, `target`, `direction`, `frequency`, `source` |
+| `kpi` | `ownerRef`, `unit`, `target`, `tolerance`, `direction`, `frequency`, `source`, `metric`, `scenario` |
 
 `CatalogFields` becomes a map of field name to value (`null` removes), checked against the table;
 a list field is replaced whole, as scenario arrays are. New `CatalogProblem` reasons, all
@@ -984,8 +989,8 @@ The contract is written with each recommended default, so nothing blocks.
 - Risk treatments and action plans, risk categories and taxonomies, causes and consequences,
   detection levels, monetary value at risk, risk appetite.
 - Control testing and effectiveness, audit findings, incident records, nonconformities and CAPA.
-- KPI measurements, current values, thresholds and states, KPI dashboards, and reading a KPI from a
-  simulation result (session 11's contract).
+- KPI measurements, current values and states, and reading a KPI from a simulation result
+  ([RM-05](KPI_MEASUREMENTS.md)); free thresholds and KPI dashboards.
 - Permissions, user accounts and login: a `person` is not a user and owns nothing in the app.
   Multi-user editing, a server, a portal, comments, approval and release workflow (out for the
   whole ADONIS plan; nothing here blocks them).

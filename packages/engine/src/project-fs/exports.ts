@@ -35,7 +35,7 @@ import { RESOURCE_WAIT, elementSampler } from '../element-percentiles.js';
 import { formatDuration, SECONDS_PER_UNIT, type BaseTimeUnit } from '../format.js';
 import { messages, type Locale } from '../messages/index.js';
 import { buildProcessDocument, toDocx, toHtml } from '../process-document.js';
-import { formatVersionOf, isCurrentRun, type StoredRun } from '../project/index.js';
+import { formatVersionOf, isCurrentRun, lastSavedRun, type StoredRun } from '../project/index.js';
 import { parseScenario, resolveExtends, schemaIssueLines, type ResolvedScenario } from '../scenario.js';
 import { percentilesSheet, resourceNamesOf, scenarioSheets } from '../xlsx-report.js';
 import { workbook } from '../xlsx.js';
@@ -217,8 +217,8 @@ function selectRun(lila: LilaProcess, selection: RunSelection, optional: boolean
   }
   const scenarios = [...new Set(candidates.map((run) => run.scenarioName))].sort();
   if (scenarios.length > 1) throw new Error(C.exportRunAmbiguous(where.file, where.slug, scenarios.join(', ')));
-  // Several current runs of one scenario ran the same inputs; any of them is that scenario's run.
-  return candidates[candidates.length - 1];
+  // Several current runs of one scenario: the last saved one, as the app shows (#924).
+  return lastSavedRun({ ...lila.process, runs: candidates })!.run;
 }
 
 /**

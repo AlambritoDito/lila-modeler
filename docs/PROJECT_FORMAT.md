@@ -36,6 +36,20 @@ neither is built; the [organizational roadmap](ROADMAP.md) says in what order it
 Entries are written in a canonical order — manifest, model, scenarios sorted by name, runs sorted
 by id — with a fixed timestamp, so saving the same project twice produces identical bytes.
 
+### When a run was saved
+
+A run may carry `savedAt`, the moment it was saved, as JavaScript's `toISOString()` writes it: UTC,
+ending in `Z` (`2026-12-02T09:30:00.000Z`; the fraction of a second is optional). It is optional and
+informational: nothing else in the file depends on it. A run is **undated** when the value is
+missing or has any other form (not a string, no `Z`, an offset, a bare date); it stays valid and the
+value is kept as stored. Runs saved before 2.0 are undated.
+
+The last saved run of a process is the dated run with the latest instant. With no dated run, a run
+of the current model and scenario revisions beats an older one. Remaining ties go to the largest id.
+Two limits: a model edited and then undone counts as changed since the run (the revision only goes
+up), and a `model.bpmn` edited by hand in a folder project without raising the revision is not
+detected.
+
 ## The manifest
 
 ```json
@@ -282,8 +296,9 @@ contract](REPOSITORY_CONTRACT.md) § 1.4):
   does a scenario or a run that could not be read (#725).
 - The names reserved for later phases — `maps/`, `analysis/`, `dashboards/`, `records/`,
   `attachments/` and `processes/<slug>/process.json` — are kept without a report, and make the
-  repository version 3. `maps/` is specified by [the map format](MAPS_FORMAT.md) and `attachments/`
-  by [attachments](ATTACHMENTS.md); until those contracts are built, both are kept like the others.
+  repository version 3. `maps/` is specified by [the map format](MAPS_FORMAT.md), `attachments/`
+  by [attachments](ATTACHMENTS.md) and `records/kpi-observation/` by [KPI
+  measurements](KPI_MEASUREMENTS.md); until those contracts are built, they are kept like the others.
 - Operating-system litter (`__MACOSX/`, `.DS_Store`, `Thumbs.db`) and the writers' own leftovers
   (`*.tmp-*`, `*.prev-*`, `*.lock`) are dropped without a report.
 - An unreadable scenario or run belongs to its process and moves with it when the project goes
@@ -384,10 +399,16 @@ the folder reader/writer `projectIO.ts`, the `.lila` file `lilaFile.ts`, and `in
 one process of a `.lila` for the CLI and the MCP server and writes a scenario back. The desktop, the
 CLI and the MCP server all use it.
 
-The engine's codes are `LILA-ZIP`, `LILA-NO-MANIFEST`, `LILA-MANIFEST`, `LILA-NO-MODEL`,
+A reader believes no record it can check (#845): the central directory must be where, and as long
+as, the end record says, and hold that many entries; a deflated entry must inflate to its declared
+size; a stored entry must declare the same two sizes and end where the next record starts, or at its
+data descriptor. Otherwise the archive is refused whole with `LILA-ARCHIVE-DAMAGED`
+(`E-ARCHIVO-DANADO`) and the file is left as it was. CRC-32 is not checked.
+
+The engine's codes are `LILA-ZIP`, `LILA-ARCHIVE-DAMAGED`, `LILA-NO-MANIFEST`, `LILA-MANIFEST`, `LILA-NO-MODEL`,
 `LILA-ENTRY-PATH` (the container) and `LILA-DOCUMENT`, `LILA-PROBLEMS`, `LILA-RUN`,
 `LILA-RUN-INPUTS` (the document). Each front end words them itself: the desktop maps them to its
-own `E-ZIP`, `E-NO-MANIFEST`, `E-MANIFEST`, `E-NO-MODEL`, `E-ENTRY-PATH`, `E-DOCUMENTO`,
+own `E-ZIP`, `E-ARCHIVO-DANADO`, `E-NO-MANIFEST`, `E-MANIFEST`, `E-NO-MODEL`, `E-ENTRY-PATH`, `E-DOCUMENTO`,
 `E-DIAGNOSTICO`, `E-CORRIDA`, `E-ENTRADAS-CORRIDA` at the IPC boundary (an explicit map in
 `lilaFile.ts`, listed in the `bridge.ts` header); the web app localises them in
 `apps/web/src/project.ts`. A `.lila` save runs the same `E-CARPETA-OCUPADA`/`E-CAMBIO-EXTERNO`

@@ -1,0 +1,288 @@
+/**
+ * The process card and the object card with their workbooks (#925), over the Insights Hotel.
+ */
+import { beforeAll, describe, expect, test } from 'vitest';
+
+import { annotateElement } from '../../src/bpmn/index.js';
+import { parseBpmn } from '../../src/bpmn/parse.js';
+import type { RunResult } from '../../src/core/result.js';
+import { simulate } from '../../src/index.js';
+import {
+  CatalogError,
+  defaultScenario,
+  objectCard,
+  objectCardWorkbook,
+  processCard,
+  processCardWorkbook,
+  processesOf,
+  storedRun,
+  usageIndex,
+  usageOfReadable,
+  withProcesses,
+  type ProcessDocument,
+  type ProjectDocument,
+} from '../../src/project/index.js';
+import { parseScenario, type ResolvedScenario } from '../../src/scenario.js';
+import { readWorkbook } from '../../src/xlsx-read.js';
+import { AUDITOR, BILLING_CLERK, FRONT_OFFICE, HOTEL_CATALOG, OPERATIONS, RECEPTIONIST, SHIFT_SUPERVISOR, hotelRepository } from './fixtures/hotel.js';
+import {
+  BEN_CARTER,
+  DANA_KOWAL,
+  INSIGHTS_CATALOG,
+  PROPERTY_SYSTEM,
+  RECEPTIONIST_DAY,
+  REGISTRATION_CARD,
+  SYSTEM_MISSING,
+  insightsHotelRepository,
+} from './fixtures/insights-hotel.js';
+import { ARCHIVE_LOST, CARD_FRAUD, CONTROL_MISSING, DATA_LEAK, DEPOSIT_CHECK, NO_SHOW, OVERBOOKING, RECONCILIATION, TOKENISATION } from './fixtures/risk-hotel.js';
+
+let hotel: ProjectDocument;
+beforeAll(async () => {
+  hotel = await insightsHotelRepository();
+});
+
+const idOf = (document: ProjectDocument, slug: string): string => processesOf(document).find((p) => p.slug === slug)!.id ?? slug;
+const cardOf = (slug: string, document = hotel) => processCard(document, idOf(document, slug));
+const edit = (document: ProjectDocument, slug: string, over: (p: ProcessDocument) => Partial<ProcessDocument>): ProjectDocument =>
+  withProcesses(document, processesOf(document).map((p) => (p.slug === slug ? { ...p, ...over(p) } : p)), { repository: true });
+const editXml = (document: ProjectDocument, slug: string, change: (xml: string) => string): ProjectDocument =>
+  edit(document, slug, (p) => ({ model: { ...p.model, xml: change(p.model.xml) } }));
+/** Archive's end event takes the id of its start event. */
+const broken = (): ProjectDocument => editXml(hotel, 'archive', (xml) => xml.replace('id="End_1"', 'id="Start_1"'));
+
+/** `entry → element names (letters)`, readable at a glance. */
+const brief = (entries: readonly { id: string; name?: string; resolved: boolean; uses: readonly { elementName: string; processLevel: boolean; raci?: readonly string[] }[] }[] = []) =>
+  entries.map((e) => [e.name ?? `[${e.id}]`, e.uses.map((u) => `${u.processLevel ? '(process)' : u.elementName}${u.raci ? ` ${u.raci.join('')}` : ''}`)]);
+
+describe('processCard', () => {
+  test('Check-in', async () => {
+    const card = await cardOf('check-in');
+    expect(card).toMatchObject({ slug: 'check-in', name: 'Check-in', id: 'process-h1chk1n0a2b3', checked: true, calledBy: [], lastRun: null });
+    expect(card).not.toHaveProperty('unreadable');
+    expect(brief(card.roles)).toEqual([
+      ['Auditor', ['Take payment I']],
+      ['Billing clerk', ['Take payment R']],
+      ['Receptionist', ['Greet guest R', 'Verify booking R']],
+      ['Shift supervisor', ['Verify booking A']],
+    ]);
+    expect(brief(card.systems)).toEqual([['Property system', ['Verify booking', 'Take payment']], [`[${SYSTEM_MISSING}]`, ['Take payment']]]);
+    expect(card.systems![1]).toMatchObject({ id: SYSTEM_MISSING, resolved: false });
+    expect(card.documents).toEqual([]);
+    expect(brief(card.inputs)).toEqual([['Registration card', ['Verify booking']]]);
+    expect(brief(card.outputs)).toEqual([['Registration card', ['Take payment']]]);
+    expect(card.risks!.map((r) => r.name)).toEqual(['Card fraud at the desk', 'Overbooking']);
+    expect(brief(card.controls)).toEqual([
+      ['Card tokenisation', ['Take payment']],
+      ['Daily booking reconciliation', ['(process)']],
+      ['Deposit check at booking', ['Verify booking']],
+    ]);
+    expect(card.calls).toEqual([{ element: 'Call_Bill', elementName: 'Bill the stay', calledElement: 'Process_Billing', target: { slug: 'billing', name: 'Billing' } }]);
+  });
+
+  test('Billing', async () => {
+    const card = await cardOf('billing');
+    expect(brief(card.roles).map(([name, uses]) => [name, (uses as string[]).map((u) => u.split(' ').at(-1))])).toEqual([['Billing clerk', ['R']], ['[rol-legacy]', ['C']]]);
+    expect(card.documents!.map((d) => d.name)).toEqual(['Invoice template']);
+    expect(card.risks!.map((r) => [r.name ?? `[${r.id}]`, r.uses[0]!.processLevel])).toEqual([['Guest data leak', true], ['[risk-legacy]', false]]);
+    expect(card.calls.map((c) => c.target?.name)).toEqual(['Archive']);
+    expect(card.calledBy.map((c) => [c.processName, c.elementName])).toEqual([['Check-in', 'Bill the stay'], ['Check-out', 'Bill the stay']]);
+  });
+
+  test('a pool and its process are one place, listed once (#908)', async () => {
+    const pooled = editXml(hotel, 'check-in', (xml) =>
+      xml.replace('<bpmn:process ', '<bpmn:collaboration id="Collab"><bpmn:participant id="Pool" processRef="Process_CheckIn" /></bpmn:collaboration><bpmn:process '));
+    const model = processesOf(pooled).find((p) => p.slug === 'check-in')!.model.xml;
+    const both = editXml(pooled, 'check-in', () => model);
+    const xml = await annotateElement(model, 'Pool', { refs: { controlRef: [RECONCILIATION] } });
+    const card = await cardOf('check-in', editXml(both, 'check-in', () => xml));
+    expect(card.controls!.find((c) => c.id === RECONCILIATION)!.uses).toEqual([
+      { element: 'Process_CheckIn', elementName: 'Check-in', processLevel: true },
+    ]);
+  });
+
+  test('without a catalog the ids are as typed and nothing is looked up', async () => {
+    const { catalog: _catalog, formatVersion: _version, maps: _maps, ...rest } = hotel;
+    const card = await processCard(rest, idOf(rest, 'check-in'));
+    expect(card.checked).toBe(false);
+    expect(card.roles!.find((r) => r.id === RECEPTIONIST)).toEqual(expect.objectContaining({ resolved: false }));
+    expect(card.roles!.some((r) => 'name' in r)).toBe(false);
+    const book = processCardWorkbook(card);
+    expect(JSON.stringify(readWorkbook(book.bytes))).not.toContain('W-');
+  });
+
+  test('an unreadable model has no reference lists, and keeps calls and callers', async () => {
+    const card = await cardOf('archive', broken());
+    expect(card.unreadable).toBeTruthy();
+    for (const list of ['roles', 'systems', 'documents', 'inputs', 'outputs', 'risks', 'controls']) expect(card).not.toHaveProperty(list);
+    expect(card.calledBy.map((c) => c.processName)).toEqual(['Billing']);
+    // Another broken model does not matter.
+    expect((await cardOf('check-in', broken())).roles).toHaveLength(4);
+    const sheets = readWorkbook(processCardWorkbook(card).bytes);
+    expect(sheets.find((s) => s.name === 'Roles')!.rows[1]![0]).toBe(`Not checked: ${card.unreadable}`);
+  });
+
+  test('an unknown process is a RangeError', async () => {
+    for (const id of ['constructor', '__proto__', 'nope']) await expect(processCard(hotel, id)).rejects.toThrow(RangeError);
+  });
+});
+
+describe('objectCard', () => {
+  test('Receptionist', async () => {
+    const card = await objectCard(hotel, 'role', RECEPTIONIST);
+    expect(card.processUses.flatMap((p) => p.uses.map((u) => `${p.name}: ${u.elementName} ${u.relation}`))).toEqual([
+      'Check-in: Greet guest responsibility:R',
+      'Check-in: Verify booking responsibility:R',
+      'Check-out: Close the stay responsibility:R',
+    ]);
+    expect(card.objectUses.map((u) => `${u.id}.${u.field}`).sort()).toEqual(
+      [`${DEPOSIT_CHECK}.ownerRef`, `${RECEPTIONIST_DAY}.roleRefs`, `${NO_SHOW}.ownerRef`].sort());
+    expect(card.holders!.positions.map((p) => p.name)).toEqual(['Receptionist (day)']);
+    expect(card.holders!.persons.map((p) => p.name)).toEqual(['Ben Carter', 'Dana Kowal']);
+    expect(card.poolLinks).toEqual([]);
+    expect(card.unreadable).toEqual([]);
+  });
+
+  test('the process uses are the usage index\'s (where used)', async () => {
+    const index = await usageIndex(hotel);
+    for (const object of INSIGHTS_CATALOG.filter((o) => ['role', 'unit', 'system', 'document', 'risk', 'control'].includes(o.type))) {
+      const card = await objectCard(hotel, object.type, object.id);
+      const flat = card.processUses.flatMap((p) => p.uses.map((u) => `${p.slug}/${u.element}/${u.relation}`));
+      expect(flat).toEqual(index.uses[`${object.type}/${object.id}`]!.flatMap((u) => ('slug' in u ? [`${u.slug}/${u.element}/${u.relation}`] : [])));
+      expect(card.objectUses).toHaveLength(index.uses[`${object.type}/${object.id}`]!.length - flat.length);
+    }
+  });
+
+  test('the risk called constructor', async () => {
+    const card = await objectCard(hotel, 'risk', ARCHIVE_LOST);
+    expect(card.processUses.map((p) => [p.name, p.uses.map((u) => u.elementName)])).toEqual([['Archive', ['File documents']]]);
+    expect(card.inherent).toMatchObject({ state: 'placed', likelihood: 2, impact: 4, score: 8, band: 'Medium' });
+    expect(card.residual).toMatchObject({ state: 'not-placeable', reason: 'incomplete' });
+  });
+
+  test('another type, or no such object, is no-reference', async () => {
+    for (const [type, id] of [['risk', 'toString'], ['risk', '__proto__'], ['role', 'nope'], ['person', BEN_CARTER], ['position', RECEPTIONIST_DAY], ['constructor', 'x'], ['unit', RECEPTIONIST]] as const) {
+      const error = await objectCard(hotel, type, id).then(() => null, (e: unknown) => e);
+      expect(error).toBeInstanceOf(CatalogError);
+      expect((error as CatalogError).problem.reason).toBe('no-reference');
+    }
+  });
+
+  test('a dangling reference stays, unresolved', async () => {
+    const card = await objectCard(hotel, 'risk', DATA_LEAK);
+    expect(card.controls).toEqual([
+      expect.objectContaining({ id: TOKENISATION, name: 'Card tokenisation', resolved: true }),
+      { field: 'controlRefs', type: 'control', id: CONTROL_MISSING, resolved: false },
+    ]);
+  });
+
+  test('a parentRef loop and two processes calling each other are finite (#761)', async () => {
+    const loop = { ...hotel, catalog: hotel.catalog!.map((o) => (o.id === OPERATIONS ? { ...o, parentRef: FRONT_OFFICE } : o)) };
+    const calls = editXml(loop, 'archive', (xml) => xml.replace('<bpmn:task id="Task_File"', '<bpmn:callActivity calledElement="Process_Billing" id="Task_File"').replace(/(id="Task_File"[\s\S]*?)<\/bpmn:task>/, '$1</bpmn:callActivity>'));
+    expect((await objectCard(calls, 'unit', OPERATIONS)).references).toEqual([expect.objectContaining({ id: FRONT_OFFICE, resolved: true })]);
+    expect((await cardOf('billing', calls)).calledBy.map((c) => c.processName)).toContain('Archive');
+    expect((await cardOf('archive', calls)).calls.map((c) => c.target?.name)).toEqual(['Billing']);
+  });
+
+  test('an unreadable process is listed, and pause is awaited between processes', async () => {
+    let pauses = 0;
+    const { index, unreadable } = await usageOfReadable(broken(), { pause: async () => void pauses++ });
+    expect(pauses).toBe(4);
+    expect(unreadable).toEqual([{ slug: 'archive', id: 'process-h4arch1v8f9g', name: 'Archive', message: (await cardOf('archive', broken())).unreadable }]);
+    expect(index.uses[`risk/${ARCHIVE_LOST}`]).toEqual([]);
+    expect(index.uses[`risk/${OVERBOOKING}`]).toHaveLength(1);
+    await expect(usageIndex(broken())).rejects.toThrow();
+    pauses = 0;
+    const card = await objectCard(broken(), 'role', RECEPTIONIST, { pause: () => void pauses++ });
+    expect(card.unreadable.map((p) => p.name)).toEqual(['Archive']);
+    // Once per process read, then once per process with uses.
+    expect(pauses).toBe(4 + 2);
+  });
+
+  test('usageOfReadable is usageIndex when every model reads', async () => {
+    expect(await usageOfReadable(hotel)).toEqual({ index: await usageIndex(hotel), unreadable: [] });
+  });
+});
+
+test.each(['constructor', '__proto__', 'toString'])('a BPMN element called %s is read, or its process is listed', async (id) => {
+  const odd = editXml(hotel, 'check-in', (xml) => xml.replaceAll('Task_Payment', id));
+  const card = await cardOf('check-in', odd);
+  const seen = card.unreadable !== undefined || card.systems!.some((s) => s.uses.some((u) => u.element === id && u.elementName === 'Take payment'));
+  expect(seen).toBe(true);
+  const object = await objectCard(odd, 'system', PROPERTY_SYSTEM);
+  expect(object.unreadable.length > 0 || object.processUses[0]!.uses.some((u) => u.element === id && u.elementName === 'Take payment')).toBe(true);
+});
+
+describe('last run and workbooks', () => {
+  let result: RunResult;
+  let scenario: Record<string, unknown>;
+  beforeAll(async () => {
+    const { ir } = await parseBpmn(processesOf(hotelRepository(HOTEL_CATALOG)).find((p) => p.slug === 'check-in')!.model.xml);
+    scenario = defaultScenario(ir);
+    result = simulate(ir, parseScenario(scenario).data as ResolvedScenario, { log: false });
+  });
+
+  const withRun = (over: RunResult, savedAt?: string): ProjectDocument =>
+    edit(hotel, 'check-in', (p) => ({
+      scenarios: { 'as-is.scenario.json': scenario },
+      runs: [storedRun({ id: 'run-a', scenarioName: 'as-is.scenario.json', result: over, xml: p.model.xml, scenario, modelRevision: p.model.revision, scenarioRevision: 0, savedAt })],
+    }));
+
+  test('figures are those of the stored run', async () => {
+    const { lastRun } = await cardOf('check-in', withRun(result, '2026-12-02T09:30:00.000Z'));
+    expect(result.process.completed).toBeGreaterThan(0);
+    const { cycleTime, waitTime, byEndEvent: _by, withinServiceLevel: _level, ...rest } = result.process;
+    expect(lastRun).toEqual({
+      runId: 'run-a', savedAt: '2026-12-02T09:30:00.000Z', modelChanged: false, scenarioChanged: false, undated: 0,
+      scenarioName: 'as-is.scenario.json', baseTimeUnit: 'min', cancelled: false,
+      figures: { ...rest, cycleTime: { mean: cycleTime.mean, p50: cycleTime.p50, p90: cycleTime.p90 }, waitTime: { mean: waitTime.mean }, replications: 3 },
+    });
+  });
+
+  test('with no completed case the times and the cost per case are absent, not 0', async () => {
+    const zero = { min: 0, max: 0, mean: 0, sd: 0, p50: 0, p90: 0, p95: 0 };
+    const none = { ...result, process: { ...result.process, completed: 0, cycleTime: zero, waitTime: zero, costPerCase: 0, throughputPerHour: 0 } };
+    const card = await cardOf('check-in', withRun(none));
+    const { figures } = card.lastRun!;
+    for (const key of ['cycleTime', 'waitTime', 'costPerCase']) expect(figures).not.toHaveProperty(key);
+    expect(figures).toMatchObject({ completed: 0, started: result.process.started, totalCost: result.process.totalCost });
+    const [headers, row] = readWorkbook(processCardWorkbook(card).bytes).find((s) => s.name === 'Last run')!.rows;
+    const cell = (header: string) => row![headers!.indexOf(header)] ?? null;
+    for (const header of ['Cycle time mean (s)', 'Cycle time p50 (s)', 'Cycle time p90 (s)', 'Wait time mean (s)', 'Cost per case (run currency)']) expect(cell(header)).toBeNull();
+    expect(cell('Cases completed')).toBe(0);
+    expect(cell('Total cost (run currency)')).toBe(result.process.totalCost);
+    expect(cell('Saved at (UTC)')).toBe('date unknown');
+  });
+
+  const rowsOf = (bytes: Uint8Array) => new Map(readWorkbook(bytes).map((s) => [s.name, s.rows.length - 1]));
+
+  test('the process workbook has exactly the rows of the card', async () => {
+    const card = await cardOf('check-in');
+    const uses = (list: typeof card.roles) => list!.reduce((n, e) => n + e.uses.length, 0);
+    const { bytes } = processCardWorkbook(card);
+    expect(Object.fromEntries(rowsOf(bytes))).toEqual({
+      Process: 1, Roles: uses(card.roles), Systems: uses(card.systems), Documents: 0, Inputs: 1, Outputs: 1, Risks: uses(card.risks),
+      Controls: uses(card.controls), Calls: 1, 'Called by': 0, 'Last run': 1,
+    });
+    expect(processCardWorkbook(card).bytes).toEqual(bytes);
+    expect(readWorkbook(processCardWorkbook(card, 'es').bytes).map((s) => s.name)).toContain('Llamado por');
+  });
+
+  test('the object workbook names persons only when asked', async () => {
+    const card = await objectCard(hotel, 'role', RECEPTIONIST);
+    const text = (bytes: Uint8Array) => JSON.stringify(readWorkbook(bytes));
+    const { bytes } = objectCardWorkbook(card);
+    for (const secret of ['Ben Carter', 'Dana Kowal', BEN_CARTER, DANA_KOWAL]) expect(text(bytes)).not.toContain(secret);
+    expect(text(bytes)).toContain('2 persons, names not included');
+    const named = text(objectCardWorkbook(card, { includePersons: true }).bytes);
+    for (const name of ['Ben Carter', 'Dana Kowal']) expect(named).toContain(name);
+    expect(Object.fromEntries(rowsOf(bytes))).toMatchObject({ References: 1, 'Used in processes': 3, 'Used by objects': 3, 'Unreadable processes': 0, Holders: 2, 'Pool links': 0 });
+    expect(objectCardWorkbook(card).bytes).toEqual(bytes);
+  });
+
+  test('every object card writes a workbook', async () => {
+    for (const [type, id] of [['risk', ARCHIVE_LOST], ['risk', CARD_FRAUD], ['unit', OPERATIONS], ['system', PROPERTY_SYSTEM], ['document', REGISTRATION_CARD], ['control', RECONCILIATION], ['role', AUDITOR], ['role', BILLING_CLERK], ['role', SHIFT_SUPERVISOR]] as const) {
+      expect(readWorkbook(objectCardWorkbook(await objectCard(hotel, type, id), { locale: 'es' }).bytes).length).toBeGreaterThan(4);
+    }
+  });
+});

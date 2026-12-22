@@ -228,6 +228,17 @@ describe('lila export doc', () => {
     expect(Object.keys(parts).filter((name) => name.startsWith('word/media/'))).toEqual([]);
   });
 
+  test('latest is the last saved run of the scenario; without dates, the last by id (#924)', async () => {
+    const file = join(dir, 'p.lila');
+    await pedidoWithRuns(file, ['as-is.scenario.json', 'as-is.scenario.json']);
+    const latest = async (): Promise<string> => (await exportDiagram({ file, overlay: 'heatmap' })).run!.id;
+    expect(await latest()).toBe('run-2');
+    const document = decodeLila(readFileSync(file));
+    const dates: Record<string, string> = { 'run-1': '2026-12-02T09:30:00.000Z', 'run-2': '2026-12-01T10:00:00.000Z' };
+    writeFileSync(file, encodeLila({ ...document, runs: document.runs.map((run) => ({ ...run, savedAt: dates[run.id]! })) }));
+    expect(await latest()).toBe('run-1');
+  });
+
   test('without a current run the document goes without results; an older run by id is refused', async () => {
     const file = join(dir, 'p.lila');
     await pedidoWithRuns(file, ['as-is.scenario.json'], { stale: true });

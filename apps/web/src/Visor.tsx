@@ -16,7 +16,7 @@ import type ElementRegistry from 'diagram-js/lib/core/ElementRegistry';
 import type Selection from 'diagram-js/lib/features/selection/Selection';
 import { idSafe, parseBpmn } from '@lila-modeler/engine/bpmn';
 import { resolveExtends, type ResolvedScenario } from '@lila-modeler/engine/schema';
-import { isCurrentRun, processesOf } from '@lila-modeler/engine/project';
+import { isCurrentRun, lastSavedRun, processesOf } from '@lila-modeler/engine/project';
 import type { ProcessIR } from '@lila-modeler/engine';
 import lila from '@lila-modeler/engine/bpmn/lila.moddle.json';
 import { sincronizarOverlay } from './BottleneckOverlay';
@@ -118,8 +118,8 @@ export function Visor({ inicial }: { inicial: ProjectDocument | null }): React.J
 
   const procesos = useMemo(() => processesOf(doc), [doc]);
   const p = procesos[Math.min(indice, procesos.length - 1)]!;
-  // The editor's rule (`corridaActual`): only a run of this revision; the newest of any scenario.
-  const run = useMemo(() => [...p.runs].reverse().find((r) => isCurrentRun(r, p.model.revision, p.scenarioRevisions)), [p]);
+  // The editor's rule (`corridaActual`): only a run of this revision; the last saved of any scenario (#924).
+  const run = useMemo(() => lastSavedRun({ ...p, runs: p.runs.filter((r) => isCurrentRun(r, p.model.revision, p.scenarioRevisions)) })?.run, [p]);
   const escenario = useMemo((): Record<string, unknown> | null => {
     if (run !== undefined) return run.inputs.scenario as Record<string, unknown>;
     const primero = Object.keys(p.scenarios)[0];

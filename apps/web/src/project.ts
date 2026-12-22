@@ -24,6 +24,7 @@ const MENSAJES: Record<ProjectErrorCode, (S: ReturnType<typeof strings>) => stri
   'LILA-RUN': (S) => S.proyecto.errorCorrida,
   'LILA-RUN-INPUTS': (S) => S.proyecto.errorEntradasCorrida,
   'LILA-ZIP': (S) => S.proyecto.errorZip,
+  'LILA-ARCHIVE-DAMAGED': (S) => S.proyecto.errorArchivoDanado,
   'LILA-NO-MANIFEST': (S) => S.proyecto.errorSinManifiesto,
   'LILA-MANIFEST': (S) => S.proyecto.errorManifiesto,
   'LILA-NO-MODEL': (S) => S.proyecto.errorSinModelo,

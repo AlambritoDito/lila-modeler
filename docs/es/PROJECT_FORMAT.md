@@ -38,6 +38,21 @@ construido; el [roadmap organizacional](ROADMAP.md) dice en qué orden está pla
 Las entradas se escriben en un orden canónico —manifiesto, modelo, escenarios por nombre, corridas
 por id— y con una fecha fija, así que guardar dos veces el mismo proyecto produce los mismos bytes.
 
+### Cuándo se guardó una corrida
+
+Una corrida puede llevar `savedAt`, el momento en que se guardó, tal como lo escribe
+`toISOString()` de JavaScript: en UTC y terminado en `Z` (`2026-12-02T09:30:00.000Z`; la fracción de
+segundo es opcional). Es opcional e informativo: nada más en el archivo depende de él. Una corrida
+está **sin fecha** cuando el valor falta o tiene cualquier otra forma (no es texto, no termina en
+`Z`, lleva un desfase, es solo una fecha); sigue siendo válida y el valor se conserva tal como está
+guardado. Las corridas guardadas antes de la 2.0 están sin fecha.
+
+La última corrida guardada de un proceso es la corrida con fecha del instante más reciente. Si
+ninguna tiene fecha, una corrida de las revisiones actuales del modelo y del escenario gana a una
+anterior. Los empates restantes los gana el id mayor. Dos límites: un modelo editado y luego
+deshecho cuenta como cambiado desde la corrida (la revisión solo sube), y un `model.bpmn` editado a
+mano en un proyecto de carpeta sin subir la revisión no se detecta.
+
 ## El manifiesto
 
 ```json
@@ -293,9 +308,9 @@ Abrir es tolerante donde el formato es flexible y estricto donde no lo es:
   una corrida que no se pudo leer (#725).
 - Los nombres reservados para fases posteriores —`maps/`, `analysis/`, `dashboards/`, `records/`,
   `attachments/` y `processes/<slug>/process.json`— se conservan sin avisar, y pasan el repositorio
-  a la versión 3. `maps/` lo especifica [el formato de mapas](MAPS_FORMAT.md) y `attachments/`
-  [adjuntos](ATTACHMENTS.md); hasta que esos contratos se construyan, los dos se conservan como los
-  demás.
+  a la versión 3. `maps/` lo especifica [el formato de mapas](MAPS_FORMAT.md), `attachments/`
+  [adjuntos](ATTACHMENTS.md) y `records/kpi-observation/` [las mediciones de
+  KPI](KPI_MEASUREMENTS.md); hasta que esos contratos se construyan, se conservan como los demás.
 - La basura del sistema operativo (`__MACOSX/`, `.DS_Store`, `Thumbs.db`) y los restos de los propios
   escritores (`*.tmp-*`, `*.prev-*`, `*.lock`) se descartan sin avisar.
 - Un escenario o una corrida ilegible pertenece a su proceso y se mueve con él cuando el proyecto
@@ -400,10 +415,17 @@ Node, #466): el lector/escritor de carpetas `projectIO.ts`, el archivo `.lila` `
 `input.ts`, que abre un proceso de un `.lila` para la CLI y el servidor MCP y escribe un escenario de
 vuelta. El escritorio, la CLI y el servidor MCP la usan.
 
-Los códigos del motor son `LILA-ZIP`, `LILA-NO-MANIFEST`, `LILA-MANIFEST`, `LILA-NO-MODEL`,
+Un lector no se cree ningún registro que pueda comprobar (#845): el directorio central debe estar
+donde dice el registro final, medir lo que dice y tener ese número de entradas; una entrada
+comprimida debe descomprimirse a su tamaño declarado; una entrada almacenada debe declarar los dos
+tamaños iguales y terminar donde empieza el registro siguiente, o en su descriptor de datos. Si no,
+el archivo se rechaza entero con `LILA-ARCHIVE-DAMAGED` (`E-ARCHIVO-DANADO`) y queda como estaba.
+El CRC-32 no se comprueba.
+
+Los códigos del motor son `LILA-ZIP`, `LILA-ARCHIVE-DAMAGED`, `LILA-NO-MANIFEST`, `LILA-MANIFEST`, `LILA-NO-MODEL`,
 `LILA-ENTRY-PATH` (el contenedor) y `LILA-DOCUMENT`, `LILA-PROBLEMS`, `LILA-RUN`, `LILA-RUN-INPUTS`
 (el documento). Cada interfaz los redacta a su manera: el escritorio los traduce a sus propios
-`E-ZIP`, `E-NO-MANIFEST`, `E-MANIFEST`, `E-NO-MODEL`, `E-ENTRY-PATH`, `E-DOCUMENTO`, `E-DIAGNOSTICO`,
+`E-ZIP`, `E-ARCHIVO-DANADO`, `E-NO-MANIFEST`, `E-MANIFEST`, `E-NO-MODEL`, `E-ENTRY-PATH`, `E-DOCUMENTO`, `E-DIAGNOSTICO`,
 `E-CORRIDA`, `E-ENTRADAS-CORRIDA` en la frontera IPC (un mapa explícito en `lilaFile.ts`, listado en
 la cabecera de `bridge.ts`); la app web los traduce en `apps/web/src/project.ts`. Guardar un `.lila`
 pasa por las mismas guardias `E-CARPETA-OCUPADA`/`E-CAMBIO-EXTERNO` que guardar una carpeta, con un

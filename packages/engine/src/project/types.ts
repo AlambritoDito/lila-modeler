@@ -20,6 +20,8 @@ export type ScenarioDocument = Record<string, unknown>;
 export interface StoredRun {
   readonly id: string;
   readonly scenarioName: string;
+  /** When the run was saved, as `toISOString()` writes it (#924). Informational; see `lastSavedRun`. */
+  readonly savedAt?: string;
   readonly result: RunResult;
   readonly inputs: {
     readonly modelRevision: number;

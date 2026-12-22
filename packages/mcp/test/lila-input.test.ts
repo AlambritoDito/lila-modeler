@@ -188,6 +188,7 @@ describe('writes on a one-process version 2 .lila report the process as written 
     expect(blocks.find((b) => b.savedRun !== undefined)?.savedRun?.process).toBe('pedido');
     const [saved] = processesOf(decodeLila(new Uint8Array(readFileSync(file))));
     expect(saved!.slug).toBe('pedido');
+    expect(Number.isFinite(Date.parse(saved!.runs.at(-1)!.savedAt!))).toBe(true);
     // #629: the answer is the summary, the stored run the full RunResult.
     expect(JSON.parse(textOf(result))).toMatchObject({ detail: 'summary' });
     expect(Object.keys(saved!.runs.at(-1)!.result.elements)).toContain('Task_TomarPedido');

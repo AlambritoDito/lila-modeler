@@ -64,8 +64,8 @@ export type { MapWarning, MapWarningCode } from './map-lint.js';
 export { createMap, deleteMap, detachProcess, mapWriteProblem, updateMap } from './map-ops.js';
 export type { MapDetachResult, MapOperationResult, MapWriteResult } from './map-ops.js';
 export { asVersion3, formatVersionOf, upgradesToVersion3, withCatalog } from './upgrade.js';
-export { catalogKey, expectedTypeOf, objectUses, REFERENCE_FIELDS, referencesOf, relationOf, usageIndex } from './usage.js';
-export type { CatalogUse, ObjectUse, ProcessUse, ReferenceField, ReferenceTable, UnresolvedReference, UsageIndex } from './usage.js';
+export { catalogKey, expectedTypeOf, objectUses, REFERENCE_FIELDS, referencesOf, relationOf, usageIndex, usageOfReadable } from './usage.js';
+export type { CatalogUse, ObjectUse, Pause, ProcessUse, ReferenceField, ReferenceTable, UnresolvedReference, UsageIndex } from './usage.js';
 export { lintCatalog, objectWarnings } from './catalog-lint.js';
 export { hasMalformedPoolLinks, poolLinksOf, processResourcePools, rolePools, withoutPoolLinksTo } from './pool-links.js';
 export type { PoolLink, PoolLinkUse, PoolResource, RolePool, ScenarioPools } from './pool-links.js';
@@ -108,9 +108,9 @@ export { ELEMENT_TABLE_COLUMNS, elementTable, elementTableCells, elementTableCsv
 export type { ElementCall, ElementNext, ElementRefs, ElementRow, ElementTable, ElementTableContext, UnreadableProcess } from '../element-table.js';
 export { repositoryElementTable } from './element-table.js';
 export type { RepositoryElementTable } from './element-table.js';
-export { isCurrentRun, storedRun, withStoredRun } from './runs.js';
+export { isCurrentRun, lastSavedRun, storedRun, withStoredRun } from './runs.js';
 export { DEFAULT_ARRIVALS, DEFAULT_PROCESSING_TIME, DEFAULT_RUN, defaultScenario } from './default-scenario.js';
-export type { StoredRunInput } from './runs.js';
+export type { LastSavedRun, RunsOfProcess, StoredRunInput } from './runs.js';
 export { callActivitiesOf, processTree } from './process-tree.js';
 export type { CallActivity, ProcessCall, ProcessTree, ProcessTreeNode, ProcessUsedIn, UnresolvedCall } from './process-tree.js';
 export { applyCatalogEdits, catalogColumns, formatCatalogCell, parseCatalogEdit } from './catalog-edits.js';
@@ -129,3 +129,19 @@ export type {
   RiskHeatmapOptions,
   RiskViewRef,
 } from './risk-views.js';
+export { objectCard, objectCardWorkbook, processCard, processCardWorkbook } from './insights-cards.js';
+export type { CardElementUse, CardEntry, CardFigures, CardReference, CardRun, ObjectCard, ProcessCard } from './insights-cards.js';
+export { repositorySummary, repositorySummaryWorkbook, summaryWithoutPersons } from './insights-summary.js';
+export type {
+  RepositorySummary,
+  SummaryActivity,
+  SummaryCall,
+  SummaryMapTarget,
+  SummaryObject,
+  SummaryPoolLink,
+  SummaryReference,
+  SummaryRisk,
+  SummarySection,
+  SummaryUnassessedRisk,
+  SummaryUncontrolled,
+} from './insights-summary.js';

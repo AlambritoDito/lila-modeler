@@ -39,14 +39,15 @@ const MAX_CHARS = 50_000_000;
 const REGISTER_SHEETS = ['risk', 'control', 'risk-scale'] as const;
 
 /** A report sheet: `idOf` names the object a cell is about, for the report; row -1 is the headers. */
-interface Sheet extends SheetSpec {
+export interface Sheet extends SheetSpec {
   readonly idOf?: (row: number, column: number) => string;
   /** The column a cell is in, for the report; the written header of its column when absent. */
   readonly columnOf?: (row: number, column: number) => string;
 }
 
 /** `; `-joined with `+=`: the names stay shared until the size of the export is known. */
-function list(texts: readonly string[]): string {
+/** @internal Joined by concatenation, so a huge list costs its lengths until it is written. */
+export function list(texts: readonly string[]): string {
   let out = '';
   for (let at = 0; at < texts.length; at++) out += `${at === 0 ? '' : '; '}${texts[at]!}`;
   return out;
@@ -55,8 +56,9 @@ function list(texts: readonly string[]): string {
 /**
  * Refuses an export of more than `MAX_CHARS`, counting what would be written and reading only
  * lengths: a cell over the limit is its note or, in a § 10 sheet (`leftOutRows`), no row at all.
+ * @internal shared with the workbooks of `insights-cards.ts`.
  */
-function checkSize(sheets: readonly SheetSpec[], T: AgentToolMessages, leftOutRows: readonly SheetSpec[] = []): void {
+export function checkSize(sheets: readonly SheetSpec[], T: AgentToolMessages, leftOutRows: readonly SheetSpec[] = []): void {
   const note = T.riskCellTooLong().length;
   let total = 0;
   for (const sheet of [...sheets, ...leftOutRows]) {
@@ -77,8 +79,11 @@ function checkSize(sheets: readonly SheetSpec[], T: AgentToolMessages, leftOutRo
   }
 }
 
-/** The sheet with its too-long cells replaced, and what was replaced or will lose characters. */
-function guarded(sheet: Sheet, xlsx: boolean, report: { lossy: { id: string; column: string }[]; tooLong: { id: string; column: string; length: number }[] }, T: AgentToolMessages): SheetSpec {
+/**
+ * The sheet with its too-long cells replaced, and what was replaced or will lose characters.
+ * @internal shared with the workbooks of `insights-cards.ts`.
+ */
+export function guarded(sheet: Sheet, xlsx: boolean, report: { lossy: { id: string; column: string }[]; tooLong: { id: string; column: string; length: number }[] }, T: AgentToolMessages): SheetSpec {
   const guard = (cell: CellValue, row: number, at: number): CellValue => {
     if (typeof cell !== 'string') return cell;
     const where = (): { id: string; column: string } => ({ id: sheet.idOf?.(row, at) ?? '', column: sheet.columnOf?.(row, at) ?? sheet.headers[at] ?? '' });
