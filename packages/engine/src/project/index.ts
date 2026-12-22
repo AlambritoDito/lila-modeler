@@ -92,6 +92,8 @@ export { asVersion3, formatVersionOf, upgradesToVersion3, withCatalog } from './
 export { catalogKey, expectedTypeOf, isUnknownParty, objectUses, REFERENCE_FIELDS, referencesOf, relationOf, usageIndex, usageOfReadable } from './usage.js';
 export type { CatalogUse, ObjectUse, Pause, ProcessUse, ReferenceField, ReferenceTable, UnresolvedReference, UsageIndex } from './usage.js';
 export { externalUnits } from './external-units.js';
+export { impactReport } from './impact.js';
+export type { ImpactCycle, ImpactElement, ImpactMap, ImpactObject, ImpactProcess, ImpactReport } from './impact.js';
 export { lintCatalog, measurementWarnings, objectWarnings } from './catalog-lint.js';
 export { hasMalformedPoolLinks, poolLinksOf, processResourcePools, rolePools, withoutPoolLinksTo } from './pool-links.js';
 export type { PoolLink, PoolLinkUse, PoolResource, RolePool, ScenarioPools } from './pool-links.js';
