@@ -563,6 +563,9 @@ dry run answers (abridged):
   every replication, from simulating the run's stored inputs again. When that re-run does not give
   back the stored results exactly (another engine version, or arm64 against x64), they are
   left out and `percentiles` is `{ included: false, note }`. See `docs/RESULTS_FORMAT.md` § 12.
+- **A project folder** (#745): `project` of `export_document` and `export_results` also takes a
+  project folder or its `lila-project.json`, as `lila export doc|results` does (`docs/CLI.md`). No
+  file of the folder's project layout is a destination, with `overwrite` or not.
 - **Nothing is overwritten.** An existing file at `saveTo` (or, for CSV, any of its files in
   the directory) is `isError` and nothing is written, unless `overwrite: true`. The project (or
   `.bpmn`) being exported is never a destination, with `overwrite` or not. Writes are atomic
@@ -1430,6 +1433,9 @@ Read a process back as an outline:
 For an invalid model, call `validate_bpmn` to inspect the full report before attempting simulation.
 
 ## What `isError` means
+
+An answer over about 9 MB is not sent: it is an error that names the argument that asks for less, when one is
+still left to use (or else the CLI), and, for a tool that writes, whether it wrote (over 10 MB the client would close the connection).
 
 `validate_bpmn` and `describe_process` return `isError: false` for a successfully generated
 validation report, even when `errors[]` is nonempty. Missing arguments, unreadable files or

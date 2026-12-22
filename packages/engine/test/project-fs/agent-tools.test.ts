@@ -1246,13 +1246,17 @@ describe('lila catalog: risks, controls, risk scales and assess (#772)', () => {
     // Rename only, move `from` only.
     expect(await write(['1=Very low', '5=Mid', '12=High'])).toEqual([{ ...low, name: 'Very low' }, mid, high]);
     expect(await write(['1=Low', '6=Mid', '12=High'])).toEqual([low, { ...mid, from: 6 }, high]);
-    // Both on one band: it is new.
-    expect(await write(['1=Low', '6=Medium', '12=High'])).toEqual([low, plain('Medium', 6), high]);
+    // Both on one band: it is the one at its position (#1055).
+    expect(await write(['1=Low', '6=Medium', '12=High'])).toEqual([low, { ...mid, name: 'Medium', from: 6 }, high]);
+    // Both on one band of a write that also removes one: positions have moved, it is new.
+    expect(await write(['1=Low', '6=Medium'])).toEqual([low, plain('Medium', 6)]);
     // Swapped names: the members follow the name.
     expect(await write(['1=Mid', '5=Low', '12=High'])).toEqual([{ ...mid, from: 1 }, { ...low, from: 5 }, high]);
     // One inserted, one removed.
     expect(await write(['1=Low', '3=Fair', '5=Mid', '12=High'])).toEqual([low, plain('Fair', 3), mid, high]);
     expect(await write(['1=Low', '12=High'])).toEqual([low, high]);
+    // One removed and another inserted elsewhere: no position matches, the new one gets nothing.
+    expect(await write(['1=Low', '3=Fair', '5=Mid'])).toEqual([low, plain('Fair', 3), mid]);
     // Repeated names do not identify a band: `from` does, and a stored band is used once.
     const twins = [{ name: 'X', from: 1, color: 'a' }, { name: 'X', from: 5, color: 'b' }];
     expect(await write(['1=X', '7=X'], twins)).toEqual([twins[0], { ...twins[1], from: 7 }]);
