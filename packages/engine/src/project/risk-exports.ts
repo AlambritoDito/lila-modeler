@@ -12,8 +12,8 @@ import { readCatalogReferences } from '../bpmn/annotate.js';
 import { toCsv } from '../csv.js';
 import { agentToolMessages, type AgentToolMessages, type Locale } from '../messages/index.js';
 import { workbook, type CellValue, type SheetSpec } from '../xlsx.js';
-import { isKnownCatalogType, isLevels, type CatalogObject } from './catalog.js';
-import { DROPPED_BY_XML, inspect, leftOut, MAX_CELL, tableOf, type CatalogTableReport, type TableColumn, type TableExportReport } from './catalog-table.js';
+import { isLevels, type CatalogObject } from './catalog.js';
+import { CATALOG_TABLE_COLUMNS, DROPPED_BY_XML, inspect, leftOut, MAX_CELL, tableOf, type CatalogTableReport, type TableExportReport } from './catalog-table.js';
 import { processesOf, processIds } from './repository.js';
 import {
   byName,
@@ -25,7 +25,7 @@ import {
   type RiskViewRef,
 } from './risk-views.js';
 import type { ProjectDocument } from './types.js';
-import { catalogKey, referencesOf, usageIndex } from './usage.js';
+import { catalogKey, referencesOf, usageIndex, type UsageIndex } from './usage.js';
 
 /** The last column of a worksheet (`XFD`). */
 const MAX_COLUMNS = 16_384;
@@ -35,26 +35,8 @@ const MAX_COLUMNS = 16_384;
  */
 const MAX_CHARS = 50_000_000;
 
-/** The § 10 type columns of the register's sheets, which have no table in the app yet (#880). */
-const column = (key: string, kind: TableColumn['kind'], field = key): TableColumn => ({ key, field, kind });
-const reference = (field: string, kind: 'reference' | 'idList' = 'reference'): TableColumn[] => [
-  column(field, kind),
-  column(`${field}.name`, 'companion', field),
-];
-const REGISTER_SHEETS: readonly (readonly [string, readonly TableColumn[]])[] = [
-  ['risk', [
-    ...reference('ownerRef'), ...reference('controlRefs', 'idList'), ...reference('scaleRef'),
-    ...['inherentLikelihood', 'inherentImpact', 'residualLikelihood', 'residualImpact'].map((key) => column(key, 'number')),
-    column('assessedOn', 'date'),
-  ]],
-  ['control', [
-    ...reference('ownerRef'),
-    ...['kind', 'method', 'frequency'].map((key) => column(key, 'enum')),
-    column('key', 'boolean'),
-    ...reference('evidenceRefs', 'idList'),
-  ]],
-  ['risk-scale', ['likelihoodLevels', 'impactLevels', 'bands'].map((key) => column(key, 'json'))],
-];
+/** The § 10 sheets of the register, in its order. */
+const REGISTER_SHEETS = ['risk', 'control', 'risk-scale'] as const;
 
 /** A report sheet: `idOf` names the object a cell is about, for the report; row -1 is the headers. */
 interface Sheet extends SheetSpec {
@@ -298,6 +280,20 @@ async function unreadableProcess(document: ProjectDocument, error: unknown, T: A
   throw error;
 }
 
+/** `usageIndex`, with a model it cannot read named by its process, in the caller's language. @internal */
+export function readableUsageIndex(document: ProjectDocument, locale: Locale = 'en'): Promise<UsageIndex> {
+  return usageIndex(document).catch((error: unknown) => unreadableProcess(document, error, agentToolMessages(locale)));
+}
+
+/** The `Summary` sheet of the register as data (#777), its cells and its size bounded as in the workbook. */
+export async function riskSummary(document: ProjectDocument, locale: Locale = 'en'): Promise<{ columns: readonly string[]; rows: SheetSpec['rows'] }> {
+  const T = agentToolMessages(locale);
+  const summary = await summarySheet(document, T);
+  checkSize([summary], T);
+  const { headers, rows } = guarded(summary, false, { lossy: [], tooLong: [] }, T);
+  return { columns: headers, rows };
+}
+
 /** Per risk: who owns it, its controls, both assessments and the processes that reference it. */
 async function summarySheet(document: ProjectDocument, T: AgentToolMessages): Promise<Sheet> {
   const catalog = document.catalog ?? [];
@@ -334,12 +330,12 @@ async function summarySheet(document: ProjectDocument, T: AgentToolMessages): Pr
 
 /**
  * The risk register: the § 10 sheets `risk`, `control` and `risk-scale` (column keys in row 1,
- * never translated), then a localized summary that is not for import. A report: the import of
- * those sheets is #880's.
+ * never translated), then a localized summary that is not for import. The catalog import reads
+ * the first three and ignores the summary.
  */
 export async function riskRegisterWorkbook(document: ProjectDocument, locale: Locale = 'en'): Promise<{ bytes: Uint8Array; report: CatalogTableReport }> {
   const T = agentToolMessages(locale);
-  const tables = REGISTER_SHEETS.map(([type, columns]) => ({ type, ...tableOf(document, type, columns) }));
+  const tables = REGISTER_SHEETS.map((type) => ({ type, ...tableOf(document, type, CATALOG_TABLE_COLUMNS[type]) }));
   const summary = await summarySheet(document, T);
   checkSize([summary], T, tables.map((t) => ({ name: t.type, headers: t.columns, rows: t.rows })));
   const report = { lossy: [] as TableExportReport['lossy'][number][], tooLong: [] as TableExportReport['tooLong'][number][] };
@@ -351,9 +347,5 @@ export async function riskRegisterWorkbook(document: ProjectDocument, locale: Lo
     return { name: table.type, headers: table.columns, rows };
   });
   sheets.push(guarded(summary, true, report, T));
-  return {
-    bytes: workbook(sheets),
-    // `leftOut` counts every type without a table as not exported; here those of RM-03 § 10 are known.
-    report: { ...report, ...leftOut(document), unknownTypes: (document.catalog ?? []).filter((o) => !isKnownCatalogType(o.type)).length },
-  };
+  return { bytes: workbook(sheets), report: { ...report, ...leftOut(document) } };
 }

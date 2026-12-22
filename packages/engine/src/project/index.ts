@@ -116,6 +116,7 @@ export type { CallActivity, ProcessCall, ProcessTree, ProcessTreeNode, ProcessUs
 export { applyCatalogEdits, catalogColumns, formatCatalogCell, parseCatalogEdit } from './catalog-edits.js';
 export type { CatalogColumn, CatalogColumnToken, CatalogEdit, CatalogEditRefusal, CatalogEditsResult, ParsedCatalogEdit } from './catalog-edits.js';
 export { riskControlMatrixCsv, riskControlMatrixWorkbook, riskHeatmapCsv, riskHeatmapWorkbook, riskRegisterWorkbook } from './risk-exports.js';
+export { readableUsageIndex, riskSummary } from './risk-exports.js';
 export { MATRIX_CELLS, processRegister, riskAssessment, riskControlMatrix, riskCoverage, riskHeatmap } from './risk-views.js';
 export type {
   HeatmapCell,

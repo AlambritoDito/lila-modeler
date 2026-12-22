@@ -160,6 +160,24 @@ export interface AgentToolMessages {
   riskHeatmapSheet: () => string;
   riskNoViews: () => string;
   riskProcessUnreadable: (name: string, slug: string, message: string) => string;
+  // `lila risk` and the risk view tools (#777)
+  riskNoCatalog: (file: string) => string;
+  riskBadBasis: (basis: string) => string;
+  riskUnknownScale: (id: string, available: string) => string;
+  riskScaleRequired: (available: string) => string;
+  riskViewTooLarge: () => string;
+  riskMatrixNotEvaluated: (risks: number, controls: number) => string;
+  riskNoScale: () => string;
+  riskHeatmapTitle: (scale: string, basis: string) => string;
+  riskList: (kind: 'notAssessed' | 'notPlaceable' | 'unresolvedScale' | 'risksWithoutControls' | 'controlsWithoutRisks' | 'uncovered' | 'unresolved', count: number) => string;
+  riskNone: () => string;
+  riskProcessHeading: (slug: string) => string;
+  riskProcessLevelHeading: () => string;
+  riskRisksAndControls: (risks: string, controls: string) => readonly string[];
+  riskEmptyRegister: () => string;
+  riskEmptyProcess: () => string;
+  riskXlsxProcess: () => string;
+  riskWorkbookWritten: (file: string) => string;
   importChanges: (count: number) => string;
   importNotApplied: (count: number) => string;
   importNotes: (count: number) => string;
@@ -207,7 +225,6 @@ export interface AgentToolMessages {
   catalogUseInProcess: (slug: string, element: string, relation: string) => string;
   catalogUseInObject: (object: string, field: string) => string;
   catalogUnknownType: (type: string, accepted: string) => string;
-  catalogNoSheet: (type: string, accepted: string) => string;
   catalogReadOnly: (key: string) => string;
   catalogReadOnlyField: (key: string) => string;
   catalogUnknownField: (type: string, field: string, accepted: string) => string;
@@ -452,6 +469,29 @@ const en: AgentToolMessages = {
   riskHeatmapSheet: () => 'Heatmap',
   riskNoViews: () => 'There is nothing to show: no risk scale was given.',
   riskProcessUnreadable: (name, slug, message) => `Process "${name}" (${slug}) cannot be read, so nothing was exported: ${message}`,
+  // `lila risk` (#777)
+  riskNoCatalog: (file) => `${file} has no catalog.`,
+  riskBadBasis: (basis) => `"${basis}" is not a basis; use inherent or residual.`,
+  riskUnknownScale: (id, available) => `no risk-scale has the id "${id}"; ${available === '' ? 'the catalog has none.' : `available: ${available}.`}`,
+  riskScaleRequired: (available) => `the catalog has several risk scales; name one (scale): ${available}.`,
+  riskViewTooLarge: () => 'the view is too large to write (over 50,000,000 characters).',
+  riskMatrixNotEvaluated: (risks, controls) => `The matrix was not evaluated: ${risks} risks by ${controls} controls is too large. Its cells are left out; the lists are complete.`,
+  riskNoScale: () => 'The catalog has no risk scale, so there is no grid.',
+  riskHeatmapTitle: (scale, basis) => `Risk heatmap · ${scale} · ${basis}`,
+  riskList: (kind, count) =>
+    `${{
+      notAssessed: 'Not assessed', notPlaceable: 'Not placeable', unresolvedScale: 'Scale not in catalog',
+      risksWithoutControls: 'Risks without controls', controlsWithoutRisks: 'Controls without risks',
+      uncovered: 'Elements with risks and no control', unresolved: 'Unresolved controls',
+    }[kind]} (${count})`,
+  riskNone: () => '·',
+  riskProcessHeading: (slug) => `Process ${slug}`,
+  riskProcessLevelHeading: () => 'The process',
+  riskRisksAndControls: (risks, controls) => [`Risks: ${risks}`, `Controls: ${controls}`],
+  riskEmptyRegister: () => 'No risks.',
+  riskEmptyProcess: () => 'No element of this process has a risk or a control.',
+  riskXlsxProcess: () => '--xlsx writes the register of the whole project; it takes neither --process nor --json.',
+  riskWorkbookWritten: (file) => `Risk register: ${file}`,
   importChanges: (count) => `${count} ${count === 1 ? 'change' : 'changes'}:`,
   importNotApplied: (count) => `${count} ${count === 1 ? 'row' : 'rows'} not applied:`,
   importNotes: (count) => `${count} ${count === 1 ? 'note' : 'notes'}:`,
@@ -506,7 +546,6 @@ const en: AgentToolMessages = {
   catalogUseInProcess: (slug, element, relation) => `${slug} ${element} ${relation}`,
   catalogUseInObject: (object, field) => `${object} ${field}`,
   catalogUnknownType: (type, accepted) => `"${type}" is not a catalog type this build can create; accepted: ${accepted}.`,
-  catalogNoSheet: (type, accepted) => `"${type}" has no catalog sheet yet; the sheets cover: ${accepted}.`,
   catalogReadOnly: (key) => `${key} is of a type this build does not know: it is read-only.`,
   catalogReadOnlyField: (key) => `${key} has a field this build cannot read (see the project's problems); it is read-only until the file is fixed.`,
   catalogUnknownField: (type, field, accepted) => `a ${type} has no field "${field}"; its fields: ${accepted}.`,
@@ -753,6 +792,29 @@ const es: AgentToolMessages = {
   riskHeatmapSheet: () => 'Mapa de calor',
   riskNoViews: () => 'No hay nada que mostrar: no se indicó ninguna escala de riesgo.',
   riskProcessUnreadable: (name, slug, message) => `No se puede leer el proceso "${name}" (${slug}), así que no se exportó nada: ${message}`,
+  // `lila risk` (#777)
+  riskNoCatalog: (file) => `${file} no tiene catálogo.`,
+  riskBadBasis: (basis) => `"${basis}" no es una base; usa inherent o residual.`,
+  riskUnknownScale: (id, available) => `ningún risk-scale tiene el id "${id}"; ${available === '' ? 'el catálogo no tiene ninguno.' : `disponibles: ${available}.`}`,
+  riskScaleRequired: (available) => `el catálogo tiene varias escalas de riesgo; indica una (scale): ${available}.`,
+  riskViewTooLarge: () => 'la vista es demasiado grande para escribirse (más de 50.000.000 de caracteres).',
+  riskMatrixNotEvaluated: (risks, controls) => `La matriz no se evaluó: ${risks} riesgos por ${controls} controles es demasiado. Sus celdas se omiten; las listas están completas.`,
+  riskNoScale: () => 'El catálogo no tiene escala de riesgo, así que no hay cuadrícula.',
+  riskHeatmapTitle: (scale, basis) => `Mapa de calor de riesgos · ${scale} · ${basis}`,
+  riskList: (kind, count) =>
+    `${{
+      notAssessed: 'Sin evaluar', notPlaceable: 'No ubicables', unresolvedScale: 'Escala ausente del catálogo',
+      risksWithoutControls: 'Riesgos sin controles', controlsWithoutRisks: 'Controles sin riesgos',
+      uncovered: 'Elementos con riesgos y sin control', unresolved: 'Controles sin resolver',
+    }[kind]} (${count})`,
+  riskNone: () => '·',
+  riskProcessHeading: (slug) => `Proceso ${slug}`,
+  riskProcessLevelHeading: () => 'El proceso',
+  riskRisksAndControls: (risks, controls) => [`Riesgos: ${risks}`, `Controles: ${controls}`],
+  riskEmptyRegister: () => 'Sin riesgos.',
+  riskEmptyProcess: () => 'Ningún elemento de este proceso tiene un riesgo o un control.',
+  riskXlsxProcess: () => '--xlsx escribe el registro de todo el proyecto; no admite --process ni --json.',
+  riskWorkbookWritten: (file) => `Registro de riesgos: ${file}`,
   importChanges: (count) => `${count} ${count === 1 ? 'cambio' : 'cambios'}:`,
   importNotApplied: (count) => `${count} ${count === 1 ? 'fila no aplicada' : 'filas no aplicadas'}:`,
   importNotes: (count) => `${count} ${count === 1 ? 'nota' : 'notas'}:`,
@@ -807,7 +869,6 @@ const es: AgentToolMessages = {
   catalogUseInProcess: (slug, element, relation) => `${slug} ${element} ${relation}`,
   catalogUseInObject: (object, field) => `${object} ${field}`,
   catalogUnknownType: (type, accepted) => `"${type}" no es un tipo de catálogo que esta versión pueda crear; se aceptan: ${accepted}.`,
-  catalogNoSheet: (type, accepted) => `"${type}" todavía no tiene hoja de catálogo; las hojas cubren: ${accepted}.`,
   catalogReadOnly: (key) => `${key} es de un tipo que esta versión no conoce: es de solo lectura.`,
   catalogReadOnlyField: (key) => `${key} tiene un campo que esta versión no puede leer (ver los problemas del proyecto); es de solo lectura hasta que se corrija el archivo.`,
   catalogUnknownField: (type, field, accepted) => `un ${type} no tiene el campo "${field}"; sus campos: ${accepted}.`,

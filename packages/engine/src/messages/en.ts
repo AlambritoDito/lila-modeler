@@ -111,6 +111,11 @@ const EN_USAGE = `Usage: lila validate <file.bpmn|project.lila> [--process slug]
        lila catalog import <project.lila> <sheet.xlsx|sheet.csv> [--type type] [--create-with-ids]
                            [--dry-run] [--json]
                           (every lila catalog subcommand also takes --locale en|es)
+       lila risk heatmap <project.lila> [--scale id] [--basis inherent|residual] [--json|--csv]
+       lila risk matrix <project.lila> [--json|--csv]
+       lila risk register <project.lila> [--process slug] [--json]
+       lila risk register <project.lila> --xlsx book.xlsx [--force]
+                          (every lila risk subcommand also takes --locale en|es)
        lila mcp
 
 Commands:
@@ -144,6 +149,9 @@ Commands:
              on a scale (assess_risk). export: the catalog as
              .xlsx (or one type as .csv). import: applies such a sheet (dry run with --dry-run).
              See docs/CLI.md.
+  risk       Read only: heatmap (of one scale; inherent basis by default), matrix (risks by
+             controls, and what is not covered) and register (every risk, or the risks and
+             controls of one process; --xlsx writes the whole register). See docs/CLI.md.
   mcp        Starts the MCP server over stdio (for Claude Code / Desktop). See docs/MCP.md.
 
 A model can be a .bpmn or a .lila project. With a .lila, a scenario is a .json path or, when no
@@ -541,6 +549,35 @@ export const en: Catalog = {
     docElement: () => 'Element',
     docRoleTotals: () => 'Totals',
     docRoleNoResponsibilities: () => 'This role has no responsibilities in any process.',
+
+    docRisks: () => 'Risks and controls',
+    docRiskProcess: () => 'The process',
+    docRisk: () => 'Risk',
+    docRiskControl: () => 'Control',
+    docRiskOwner: () => 'Owner',
+    docRiskInherent: () => 'Inherent',
+    docRiskResidual: () => 'Residual',
+    docRiskControls: () => 'Controls',
+    docRiskKind: () => 'Kind',
+    docRiskFrequencyHeader: () => 'Frequency',
+    docRiskKey: () => 'Key',
+    docRiskNotAssessed: () => 'not assessed',
+    docRiskNotPlaceable: () => 'not placeable',
+    docRiskScaleNotInCatalog: () => 'scale not in catalog',
+    docRiskControlKind: (token) => {
+      const names = new Map([['preventive', 'Preventive'], ['detective', 'Detective'], ['corrective', 'Corrective']]);
+      return names.get(token) ?? token;
+    },
+    docRiskFrequency: (token) => {
+      const names = new Map([
+        ['continuous', 'Continuous'], ['per-event', 'Per event'], ['daily', 'Daily'], ['weekly', 'Weekly'],
+        ['monthly', 'Monthly'], ['quarterly', 'Quarterly'], ['yearly', 'Yearly'], ['ad-hoc', 'Ad hoc'],
+      ]);
+      return names.get(token) ?? token;
+    },
+    docRiskMore: (count) => `and ${count} more`,
+    docRiskTruncated: (count) =>
+      `Truncated: ${count} more risk and control ${count === 1 ? 'row is' : 'rows are'} not listed.`,
 
     chartUtilization: () => 'Utilization by resource (%)',
     chartInstances: () => 'Instances started by task',

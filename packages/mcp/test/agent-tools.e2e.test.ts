@@ -255,7 +255,7 @@ test('the catalog sheet tools (#823): export, a dry run that writes nothing, one
   const exported = await call('export_catalog_sheet', { project: 'hotel-tables.lila', format: 'xlsx', saveTo: 'cat.xlsx' });
   expect(exported.isError, exported.text).toBe(false);
   expect(JSON.parse(exported.text)).toEqual({
-    file: join(temp, 'cat.xlsx'), project: file, format: 'xlsx', types: ['role', 'unit', 'system', 'document'],
+    file: join(temp, 'cat.xlsx'), project: file, format: 'xlsx', types: ['role', 'unit', 'system', 'document', 'position', 'person', 'risk-scale', 'risk', 'control'],
     report: { unknownTypes: 0, excluded: 0, lossy: [], tooLong: [] },
   });
   expect(sha(readFileSync(join(temp, 'cat.xlsx')))).toBe(sha(catalogWorkbook(document).bytes));
@@ -443,4 +443,39 @@ test('#772: risks, controls, scales and assess_risk answer like the CLI', async 
   await refused('update_catalog_object', { id: SCALE_5X5, baseRevision: 1, likelihoodLevels: ['a', 'b', 'c'], bands: [{ from: 1, name: 'Low' }] }, 'risk/risk-h9ov3rb00k1n');
   await refused('delete_catalog_object', { id: 'document-h6n1ght4ud1t' }, 'control/control-');
   expect(readFileSync(join(temp, 'risk-mcp.lila'))).toEqual(settled);
+}, 120_000);
+
+test('#777: the three risk views answer like `lila risk … --json`, in both languages, writing nothing', async () => {
+  writeFileSync(join(temp, 'risk-views.lila'), await riskHotelLila());
+  const before = readFileSync(join(temp, 'risk-views.lila'));
+  const mtime = statSync(join(temp, 'risk-views.lila')).mtimeMs;
+  const cli = (...argv: string[]): unknown => {
+    const run = spawnSync(process.execPath, [lilaBin, 'risk', ...argv, '--json'], { cwd: temp, encoding: 'utf8' });
+    expect(run.status, run.stderr).toBe(0);
+    return JSON.parse(run.stdout);
+  };
+  const mcp = async (name: string, args: Record<string, unknown> = {}): Promise<{ names: Record<string, string> }> => {
+    const result = await call(name, { project: 'risk-views.lila', ...args });
+    expect(result.isError, result.text).toBe(false);
+    return JSON.parse(result.text) as { names: Record<string, string> };
+  };
+
+  const heatmap = await mcp('get_risk_heatmap');
+  expect(heatmap).toEqual(cli('heatmap', 'risk-views.lila'));
+  expect(heatmap.names['constructor']).toBe('Archived records lost');
+  expect(await mcp('get_risk_heatmap', { scale: SCALE_5X5, basis: 'residual' })).toEqual(cli('heatmap', 'risk-views.lila', '--scale', SCALE_5X5, '--basis', 'residual'));
+  const matrix = await mcp('get_risk_control_matrix');
+  expect(matrix).toEqual(cli('matrix', 'risk-views.lila'));
+  expect(matrix.names['constructor']).toBe('Archived records lost');
+  expect(await mcp('get_process_risks', { process: 'check-in' })).toEqual(cli('register', 'risk-views.lila', '--process', 'check-in'));
+  const all = await mcp('get_process_risks', { locale: 'es' });
+  expect(all).toEqual(cli('register', 'risk-views.lila', '--locale', 'es'));
+  expect(all.names['constructor']).toBe('Archived records lost');
+
+  const refused = await call('get_risk_heatmap', { project: 'risk-views.lila', scale: 'nope', locale: 'es' });
+  expect(refused.isError).toBe(true);
+  expect(refused.text).toContain(`disponibles: ${SCALE_5X5} (5 × 5).`);
+  expect((await call('get_process_risks', { project: 'risk-views.lila', process: 'nope' })).text).toContain('check-in, billing, check-out, archive');
+  expect(readFileSync(join(temp, 'risk-views.lila'))).toEqual(before);
+  expect(statSync(join(temp, 'risk-views.lila')).mtimeMs).toBe(mtime);
 }, 120_000);
