@@ -560,6 +560,73 @@ export const en: Catalog = {
     docNotInCatalog: (id) => `${id} (not in catalog)`,
     docContents: () => 'Contents',
     docPersonOmitted: () => 'a person (name left out)',
+
+    riskReportTitle: () => 'Risk and control report',
+    riskReportNeedsCatalog: () =>
+      'The risk and control report needs a repository catalog (a version 3 repository). Nothing was written.',
+    riskReportRepository: () => 'Repository',
+    riskReportFreeText: () =>
+      'Names of persons kept in the catalog are left out. Text written by users (names, descriptions, notes, attributes, diagram labels) is printed as written.',
+    riskReportSection: (section) =>
+      ({
+        summary: 'Summary',
+        register: 'Risk register',
+        matrix: 'Risk–control matrix',
+        controls: 'Controls',
+        gaps: 'Coverage gaps',
+        unassessed: 'Risks without assessment',
+        holders: 'Who holds the owner roles',
+      })[section] ?? section,
+    riskReportGap: (gap) =>
+      ({
+        risks: 'Risks without a control',
+        elements: 'Elements with a risk and no control',
+        controls: 'Controls on no risk',
+        references: 'References to a risk or control that does not exist',
+      })[gap] ?? gap,
+    riskReportColumn: (column) =>
+      ({
+        measure: 'Measure', value: 'Value', counted: 'What is counted, and from where', number: 'No.', name: 'Name', id: 'Id',
+        method: 'Method', risks: 'Risks that list it', missing: 'Missing id', writtenIn: 'Written in', element: 'Element',
+        reason: 'Reason', role: 'Role', persons: 'Persons',
+      })[column] ?? column,
+    riskReportMeasure: (measure) =>
+      ({
+        risks: 'Risks',
+        controls: 'Controls',
+        uncontrolled: 'Risks without a control',
+        elements: 'Elements with a risk and no control on that element',
+        unassessed: 'Risks without assessment',
+      })[measure] ?? measure,
+    riskReportCounted: (measure) =>
+      ({
+        risks: 'Risks of the catalog.',
+        controls: 'Controls of the catalog.',
+        uncontrolled: 'Risks of the catalog that list no control of the catalog.',
+        elements: 'Of the elements and processes with a risk reference in the process models, those with no control on the same element.',
+        unassessed: 'Of the risks of the catalog, those whose inherent assessment is not placed on a scale.',
+      })[measure] ?? measure,
+    riskReportOf: (count, examined) => `${count} of ${examined}`,
+    riskReportIncomplete: (processes) =>
+      `The figures taken from the process models may be incomplete: these processes could not be read: ${processes}.`,
+    riskReportNone: () => 'None',
+    riskReportNotSet: () => 'Not set',
+    riskReportMethod: (token) => {
+      const names = new Map([['manual', 'Manual'], ['semi-automated', 'Semi-automated'], ['automated', 'Automated']]);
+      return names.get(token) ?? token;
+    },
+    riskReportReason: (reason) =>
+      ({
+        outside: 'a value is outside the scale',
+        incomplete: 'likelihood or impact is missing',
+        'no-scale': 'no scale is set',
+        'no-grid': 'the scale has no readable levels',
+      })[reason] ?? reason,
+    riskReportMatrixKey: () =>
+      'An x means that the risk lists the control. The control numbers are those of the Controls section.',
+    riskReportMatrixTooLarge: (risks, controls) =>
+      `The matrix is not drawn: ${risks} risks by ${controls} controls is more than 20,000 cells. The risk register lists the controls of each risk.`,
+    riskReportCatalog: (name) => `Catalog: ${name}`,
     docUnit: () => 'Unit',
     docElement: () => 'Element',
     docRoleTotals: () => 'Totals',
