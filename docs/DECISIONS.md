@@ -498,7 +498,7 @@ mi-empresa/                          folder (git) · zip = mi-empresa.lila
   analysis/<slug>.<kind>.json        Ishikawa and other analyses
   catalog/<type>/<id>.json           roles, units, systems, documents, risks, controls, KPIs, requirements
   dashboards/<slug>.dashboard.json   the definition only; figures are computed
-  records/<type>/<id>.json           optional quality records (see below)
+  records/<type>/<id>.json           KPI measurements (ADR-037); optional quality records (see below)
 ```
 
 Rules:
@@ -530,6 +530,10 @@ working alone, say) may keep them in the repository under `records/`, opt-in and
 the UI says so, and the files carry no guarantee against two people editing two copies. Records
 point at design objects by id (NC-034 → control, process), which is what lets a dashboard count
 nonconformities per control.
+
+*(Amended 2026-12-22 by ADR-037: `records/` also holds KPI measurements, which are not quality
+records and are not behind this opt-in. The warning about two people editing two copies applies to
+them too.)*
 
 **Consequence for the app:** the whole `ProjectDocument` no longer crosses IPC and the
 `localStorage` mirror at once. `ProjectStore` becomes list/read/write per object with lazy loading;
@@ -1069,7 +1073,7 @@ fields to later contracts. `docs/CATALOG_TYPES.md` settles them:
   no operation derives or lowers a residual value. Risk → controls is stored on the risk. A risk,
   control or KPI of a whole process is the existing `lila:*Ref` on the `bpmn:process`.
 - **KPI:** the definition only (unit, target, direction, frequency, kind of source); measurements
-  wait for their own contract, with `records/kpi-observation/` reserved.
+  wait for their own contract, with `records/kpi-observation/` reserved (ADR-037 settles it).
 - **Role ↔ simulation pool (LILA-096):** `role.poolLinks`, on the catalog side, so scenarios, their
   revisions and results stay byte-identical. Nothing creates capacity automatically.
 - **References:** list-valued reference fields in the usage index and in safe delete; engine writes
@@ -1128,6 +1132,41 @@ search inside attachments and previews other than raster images are out.
 
 ---
 
+## ADR-037 — RM-05: KPI measurements
+
+**Status:** Proposed (2026-12-22) as the contract for the KPI epic (#911); the owner decisions still
+pending are listed in § 18 of the contract. Not implemented. Completes ADR-035 and amends ADR-029.
+
+ADR-035 defined the `kpi` object and left its values to this contract. `docs/KPI_MEASUREMENTS.md`
+settles them:
+
+1. **One file per KPI**, `records/kpi-observation/<kpi id>.json`, one measurement per line. One file
+   per measurement costs about 40 times the space and runs into the entry limit of a `.lila`. The
+   repository stays version 3.
+2. **Not behind the opt-in of quality records.** ADR-029 makes `records/` opt-in because audits and
+   findings are workflow. A measurement is a dated number the user typed or imported. The switch
+   covers quality records only (epic #919); the warning about two people editing two copies stays.
+   This contract owns only `records/kpi-observation/`.
+3. **Identity is KPI, place and date**, with no generated id, so importing the same sheet twice
+   changes nothing. A different value for the same identity is refused unless replacing is chosen;
+   two different values found in a file are a conflict and give no value.
+4. **`manual` and `observed` are stored; `simulated` is derived** from a saved run each time and
+   never stored. The run is chosen by `lastSavedRun` and dated by the optional `savedAt`, both of #924,
+   exactly as in Results. A cost, a duration or a resource nobody entered gives no value, not 0.
+5. **Status** (`met`, `near`, `missed`) from the target and one absolute tolerance, for `higher`,
+   `lower` and `target`. A missing value is never 0; no value and no status each carry a reason. A
+   value is marked old after a whole period without a new one, or when its run is no longer current.
+6. **Nothing is converted or combined.** A measurement keeps the unit it was taken in.
+7. **No person names:** the owner is a role (`kpi.ownerRef`), and a measurement has no author.
+
+Consequences: the `kpi` type gains `tolerance`, `metric` and `scenario`; the public code
+`E-MEDICION` (with reasons) and five warnings (`W-MEDICION-SIN-KPI`, `W-MEDICION-DUPLICADA`,
+`W-MEDICION-CONFLICTO`, `W-MEDICION-AMBITO`, `W-KPI-METRICA`). Deleting a KPI that has measurements
+is refused unless the caller says so; deleting a process keeps them. Goals, initiatives, scorecards,
+ingestion, aggregation and free thresholds are out.
+
+---
+
 ## See also
 
 - `LILA_MODELER_ESTRUCTURA.md` — the full structure document (source of truth for every ADR in this file).
@@ -1139,5 +1178,6 @@ search inside attachments and previews other than raster images are out.
 - `docs/MAPS_FORMAT.md` — operational contract of ADR-034 (RM-02: `maps/`, the drawn macroprocess map).
 - `docs/CATALOG_TYPES.md` — operational contract of ADR-035 (RM-03: positions, persons, risks, controls, KPIs, risk scales and `role.poolLinks`).
 - `docs/ATTACHMENTS.md` — operational contract of ADR-036 (RM-04: attachments — the field, the entry, limits, storage per front end, recovery — and kept entries on every save path).
+- `docs/KPI_MEASUREMENTS.md` — operational contract of ADR-037 (RM-05: KPI measurements — file, identity, status, age, simulated values, Excel/CSV).
 - `docs/DECISIONS-corpus-previo.md` — original text of ADR-001 through ADR-008 (earlier corpus, project then called *Open Process Platform*).
 - `BACKLOG.md` — breakdown into epics and tickets per milestone.

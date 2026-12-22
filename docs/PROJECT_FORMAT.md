@@ -296,8 +296,9 @@ contract](REPOSITORY_CONTRACT.md) § 1.4):
   does a scenario or a run that could not be read (#725).
 - The names reserved for later phases — `maps/`, `analysis/`, `dashboards/`, `records/`,
   `attachments/` and `processes/<slug>/process.json` — are kept without a report, and make the
-  repository version 3. `maps/` is specified by [the map format](MAPS_FORMAT.md) and `attachments/`
-  by [attachments](ATTACHMENTS.md); until those contracts are built, both are kept like the others.
+  repository version 3. `maps/` is specified by [the map format](MAPS_FORMAT.md), `attachments/`
+  by [attachments](ATTACHMENTS.md) and `records/kpi-observation/` by [KPI
+  measurements](KPI_MEASUREMENTS.md); until those contracts are built, they are kept like the others.
 - Operating-system litter (`__MACOSX/`, `.DS_Store`, `Thumbs.db`) and the writers' own leftovers
   (`*.tmp-*`, `*.prev-*`, `*.lock`) are dropped without a report.
 - An unreadable scenario or run belongs to its process and moves with it when the project goes

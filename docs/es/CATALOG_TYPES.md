@@ -7,8 +7,8 @@ sesiones 4 y 6 (tablas, Excel), 7 (organigrama) y 8–9 (riesgos y controles), y
 definición de la sesión 11 (KPI). Nada de este documento está implementado salvo lo que dice «hoy».
 Amplía [el contrato del repositorio](REPOSITORY_CONTRACT.md) (RM-01), que se queda como está salvo
 las frases que enumera el pull request que añade este archivo. Contratos hermanos: los mapas son
-RM-02 (`docs/MAPS_FORMAT.md`), los adjuntos son RM-04 (`docs/ATTACHMENTS.md`); este documento nunca
-especifica su parte.
+RM-02 (`docs/MAPS_FORMAT.md`), los adjuntos son RM-04 (`docs/ATTACHMENTS.md`), las mediciones de KPI
+son RM-05 ([KPI_MEASUREMENTS.md](KPI_MEASUREMENTS.md)); este documento nunca especifica su parte.
 
 **Debe**, **no debe** y **puede** son normativos. «Hoy» y «2.0.0-alpha.2» significan
 `origin/lote/a1-v2` en `59db7d91`; «1.0.x» significa 1.0.2 en `origin/main`. Una afirmación marcada
@@ -26,7 +26,7 @@ Cinco tipos cuyos nombres reservó RM-01 § 2.5, un tipo nuevo y un campo en un 
 | `risk-scale` | Una escala explícita de probabilidad × impacto (tipo nuevo) | `likelihoodLevels`, `impactLevels`, `bands` |
 | `risk` | Algo que puede salir mal | `ownerRef`, `controlRefs`, `scaleRef`, `inherentLikelihood`, `inherentImpact`, `residualLikelihood`, `residualImpact`, `assessedOn` |
 | `control` | Una acción que previene, detecta o corrige un riesgo | `ownerRef`, `kind`, `method`, `frequency`, `key`, `evidenceRefs` |
-| `kpi` | La definición de un indicador | `ownerRef`, `unit`, `target`, `direction`, `frequency`, `source` |
+| `kpi` | La definición de un indicador | `ownerRef`, `unit`, `target`, `tolerance`, `direction`, `frequency`, `source`, `metric`, `scenario` |
 | `role` (existente) | — | añade `poolLinks` (§ 7) |
 
 Todo es un objeto de catálogo de RM-01 § 2: un archivo `catalog/<type>/<id>.json`, el sobre de
@@ -361,16 +361,20 @@ evidencia de un riesgo es la de sus controles, derivada.
 
 ### 4.7 `kpi`
 
-La **definición** de un indicador. Las mediciones no forman parte de ella.
+La **definición** de un indicador. Las mediciones no forman parte de ella: son
+[RM-05](KPI_MEASUREMENTS.md), que además define los campos `tolerance`, `metric` y `scenario`.
 
 | Campo | Tipo | Obligatorio | Significado | Validación |
 | --- | --- | --- | --- | --- |
 | `ownerRef` | id de rol | no | El rol que responde por el indicador. | Texto; un escritor solo escribe un id de la gramática (§ 2.6). |
 | `unit` | cadena | no | La unidad del valor, como texto: `min`, `%`, `bookings`. | No vacía tras recortar; 32 caracteres como máximo. |
 | `target` | número | no | El valor al que se aspira, en `unit`. | Un número JSON finito. |
+| `tolerance` | número | no | A qué distancia de la meta se sigue estando cerca, en `unit` (RM-05 § 6.1). | Un número JSON finito, 0 o más. |
 | `direction` | enumeración | no | `higher` (más alto es mejor), `lower`, o `target` (lo más cercano a `target` es mejor). | Uno de los nombres. |
 | `frequency` | enumeración | no | Cada cuánto se mide: los nombres de § 4.6. | Uno de los nombres. |
-| `source` | enumeración | no | La clase de todo valor de este indicador: `manual` (evaluado por una persona), `simulated` (de una corrida de simulación) u `observed` (medido en la operación). | Uno de los nombres. |
+| `source` | enumeración | no | De dónde obtiene el indicador sus valores: `manual` (evaluado por una persona), `simulated` (leído de una corrida de simulación) u `observed` (medido en la operación). Cada medición guarda el suyo (RM-05 § 3). | Uno de los nombres. |
+| `metric` | enumeración | no | El resultado que lee un indicador `simulated`. | Uno de los nombres de RM-05 § 5.1. |
+| `scenario` | cadena | no | El escenario cuya corrida lee: el nombre de la entrada (RM-05 § 5.2). | No vacío, termina en `.scenario.json`, sin `/`. |
 
 ```json
 {
@@ -391,11 +395,9 @@ La **definición** de un indicador. Las mediciones no forman parte de ella.
 - **Sin valor actual, sin estado.** Un objeto `kpi` nunca guarda una medición, así que nada puede
   leerse como «0» o «en objetivo» cuando nadie lo midió. Faltante no es cero
   ([roadmap](ROADMAP.md) § 3).
-- **Las mediciones se difieren al contrato de KPI (sesión 11).** Se le reservan: las entradas
-  `records/kpi-observation/…` (bajo `records/`, un nombre que RM-01 § 1.1 ya reserva, así que toda
-  versión que lee la versión 3 las conserva en silencio) y los campos de `kpi` `metric` (qué métrica
-  de simulación lee un indicador `simulated`), `thresholds` y `current`. Ninguna versión bajo este
-  contrato los escribe.
+- **Las mediciones son RM-05**, en `records/kpi-observation/<id>.json` (bajo `records/`, un nombre que
+  RM-01 § 1.1 ya reserva, así que toda versión que lee la versión 3 las conserva en silencio). Los
+  nombres de campo `thresholds` y `current` siguen reservados y ninguna versión los escribe.
 
 ### 4.8 `role`: `poolLinks`
 
@@ -726,6 +728,8 @@ solo comando deshacible; cada objeto que cambia sube una revisión, una vez.
 
 - Borrar un `risk` o un `control` nunca cambia un campo de evaluación de ningún otro objeto (§ 6.4).
 - Borrar una `person` nunca se rechaza por uso: nada referencia a una persona.
+- Borrar un `kpi` que tiene mediciones se rechaza salvo que quien llama las borre también
+  ([RM-05](KPI_MEASUREMENTS.md) § 10.4). `replaceWith` nunca las mueve.
 - Borrar un `document` que un control lista en `evidenceRefs` se rechaza como cualquier otro uso;
   qué pasa con sus bytes es de RM-04.
 - Los usos en objetos cargados en solo lectura (§ 2.6) cuentan para el rechazo. `replaceWith` y
@@ -792,7 +796,7 @@ acompañante `<field>.name`.
 | `risk-scale` | `likelihoodLevels`, `impactLevels`, `bands` |
 | `risk` | `ownerRef`, `ownerRef.name`, `controlRefs`, `controlRefs.name`, `scaleRef`, `scaleRef.name`, `inherentLikelihood`, `inherentImpact`, `residualLikelihood`, `residualImpact`, `assessedOn` |
 | `control` | `ownerRef`, `ownerRef.name`, `kind`, `method`, `frequency`, `key`, `evidenceRefs`, `evidenceRefs.name` |
-| `kpi` | `ownerRef`, `ownerRef.name`, `unit`, `target`, `direction`, `frequency`, `source` |
+| `kpi` | `ownerRef`, `ownerRef.name`, `unit`, `target`, `tolerance`, `direction`, `frequency`, `source`, `metric`, `scenario` |
 
 **Celdas.**
 
@@ -800,10 +804,10 @@ acompañante `<field>.name`.
 | --- | --- | --- | --- |
 | `id` | `id` | Texto. | La clave de la fila. Vacía: un objeto nuevo, con id generado. Nunca se empareja por nombre. Un id que el repositorio no tiene: ver abajo. |
 | `revision` | `revision` | Número. | Se lee como `baseRevision` (RM-01 § 5.4) para una fila que cambia algo; una desfasada rechaza la fila (`E-REVISION`), nunca se fusiona. Nunca se escribe desde la hoja. |
-| Texto (`name`, `description`, `unit`, `url`) | el campo | Texto. | Celda vacía: el campo está ausente (`name` no puede estarlo). Una celda numérica o booleana se toma como su texto canónico (`7`, `0.5`, `TRUE`). Una celda con tipo de fecha rechaza la fila (`cell-type`). |
-| Enumeración (`kind`, `method`, `frequency`, `direction`, `source`) | el campo | El nombre (`detective`), no una etiqueta traducida. | Un nombre desconocido rechaza la fila. |
+| Texto (`name`, `description`, `unit`, `url`, `scenario`) | el campo | Texto. | Celda vacía: el campo está ausente (`name` no puede estarlo). Una celda numérica o booleana se toma como su texto canónico (`7`, `0.5`, `TRUE`). Una celda con tipo de fecha rechaza la fila (`cell-type`). |
+| Enumeración (`kind`, `method`, `frequency`, `direction`, `source`, `metric`) | el campo | El nombre (`detective`), no una etiqueta traducida. | Un nombre desconocido rechaza la fila. |
 | Booleano (`head`, `key`) | el campo | `TRUE`, o vacía. | `TRUE`/`true`/`1` es verdadero; vacía, `FALSE`/`false`/`0` es falso. |
-| Entero, número (`inherentLikelihood`…, `target`) | el campo | Celda numérica. | Vacía: ausente. Un texto que no es un número rechaza la fila. Nunca se redondea. |
+| Entero, número (`inherentLikelihood`…, `target`, `tolerance`) | el campo | Celda numérica. | Vacía: ausente. Un texto que no es un número rechaza la fila. Nunca se redondea. |
 | Fecha (`assessedOn`) | el campo | **Texto** `YYYY-MM-DD`, nunca una fecha de hoja de cálculo. | Un texto que no es `YYYY-MM-DD`, y una celda con tipo de fecha, rechazan la fila (`cell-type`): una fecha de hoja de cálculo es un número de serie cuyo día depende del sistema de fechas del libro. |
 | Referencia (`unitRef`, `parentRef`, `ownerRef`, `scaleRef`) | el campo | El texto guardado: el id. | Vacía: ausente. |
 | Lista de ids (`roleRefs`, `positionRefs`, `controlRefs`, `evidenceRefs`) | el campo | Cuando toda entrada es de la gramática de ids: los ids unidos por `; ` (punto y coma, espacio); los ids no pueden contener `;` ni espacios, así que **no hay escape**. Cuando alguna entrada no lo es (§ 2.6): el texto JSON del arreglo. | Una celda que empieza por `[` se interpreta como JSON; cualquier otra se parte por `;`, cada parte se recorta, las partes vacías se descartan. Celda vacía: ausente. |
@@ -879,7 +883,7 @@ nombres. Debe aceptar, por tipo:
 | `risk-scale` | `likelihoodLevels`, `impactLevels`, `bands` |
 | `risk` | `ownerRef`, `controlRefs`, `scaleRef`, `inherentLikelihood`, `inherentImpact`, `residualLikelihood`, `residualImpact`, `assessedOn` |
 | `control` | `ownerRef`, `kind`, `method`, `frequency`, `key`, `evidenceRefs` |
-| `kpi` | `ownerRef`, `unit`, `target`, `direction`, `frequency`, `source` |
+| `kpi` | `ownerRef`, `unit`, `target`, `tolerance`, `direction`, `frequency`, `source`, `metric`, `scenario` |
 
 `CatalogFields` pasa a ser un mapa de nombre de campo a valor (`null` quita), comprobado contra la
 tabla; un campo de lista se sustituye entero, como los arreglos del escenario. Motivos nuevos de
@@ -1033,8 +1037,8 @@ El contrato está escrito con cada valor recomendado, así que nada bloquea.
   consecuencias, niveles de detección, valor monetario en riesgo, apetito de riesgo.
 - Pruebas y eficacia de los controles, hallazgos de auditoría, registros de incidentes, no
   conformidades y CAPA.
-- Mediciones de KPI, valores actuales, umbrales y estados, tableros de KPI, y leer un KPI de un
-  resultado de simulación (contrato de la sesión 11).
+- Mediciones de KPI, valores actuales y estados, y leer un KPI de un resultado de simulación
+  ([RM-05](KPI_MEASUREMENTS.md)); umbrales libres y tableros de KPI.
 - Permisos, cuentas de usuario e inicio de sesión: una `person` no es un usuario y no posee nada en
   la app. Edición multiusuario, servidor, portal, comentarios, flujo de aprobación y de publicación
   (fuera de todo el plan ADONIS; nada de aquí los bloquea).
