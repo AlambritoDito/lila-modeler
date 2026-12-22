@@ -335,3 +335,18 @@ test('a person id in any column of a sheet is printed by no refusal, warning or 
   expect(measured.err).toContain('unit-mismatch');
   expect(measured.err).not.toContain(id);
 });
+
+test('an origin such as _x0041_ goes through kpi export and import unchanged (#1071)', async () => {
+  const origin = '_x0041_ _x005F_ _x0041_x0042_';
+  const key = ['--date', '2026-12-01'];
+  const sheet = join(scratch, 'kpi.xlsx');
+  expect((await lila('kpi', 'measure', file, CHECK_IN_TIME, ...key, '--value', '4', '--origin', origin)).code).toBe(0);
+  expect((await lila('kpi', 'export', file, '--out', sheet)).code).toBe(0);
+  expect((await lila('kpi', 'unmeasure', file, CHECK_IN_TIME, ...key)).code).toBe(0);
+  expect((await lila('kpi', 'import', file, sheet)).code).toBe(0);
+  const listed = await json('kpi', 'measurements', file, CHECK_IN_TIME);
+  expect(JSON.stringify(listed)).toContain(JSON.stringify(origin));
+  const before = sha();
+  expect((await lila('kpi', 'import', file, sheet)).code).toBe(0);
+  expect(sha()).toBe(before);
+});
