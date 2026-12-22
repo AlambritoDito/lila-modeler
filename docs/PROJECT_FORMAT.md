@@ -391,6 +391,13 @@ before inflating anything, with the same code (`reason: 'inflated'` in the engin
 that says that the file is intact, and that it can be unzipped and the folder opened as a project;
 the writer refuses to write one.
 
+A JSON file of a project (manifest, catalog object, scenario, run, measurement file) longer than
+1,000,000 characters is not parsed when it nests arrays and objects more than 100 levels deep, or
+holds both more than 2,000,000 values and more than one per 8 characters (#1080): a small archive can inflate to such a text, which would
+cost gigabytes. A manifest is refused with `LILA-MANIFEST` (`E-MANIFEST`, also in a folder); any
+other file is left out, reported in `problems` and kept byte for byte. A map is bounded by its own
+2 MiB ([maps](MAPS_FORMAT.md) § 8.1). The bounds are per file, not over the project.
+
 A non-empty folder of a reserved name still makes the repository version 3, as above. No build that
 reads version 3 is published before the apps follow this rule (recommended default, owner decision
 pending: RM-04 § 19, decision 5).
