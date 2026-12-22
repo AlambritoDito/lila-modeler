@@ -852,7 +852,7 @@ export async function deleteCatalogObject(
   }
 
   const { document: rewritten, touched } = await rewriteProcesses(document, (reference) =>
-    expectedTypeOf(reference.kind) === current.type && reference.ref === current.id ? to : undefined,
+    expectedTypeOf(reference) === current.type && reference.ref === current.id ? to : undefined,
   );
   const { catalog, updated } = rewriteObjectFields(
     (document.catalog ?? []).filter((o) => o !== current),
@@ -896,7 +896,7 @@ export async function adoptReference(
   let fields: { catalog: CatalogObject[]; updated: string[] } = { catalog: [...catalog], updated: [] };
   if (!adopted) {
     ({ document: rewritten, touched } = await rewriteProcesses(document, (reference) =>
-      expectedTypeOf(reference.kind) === type && reference.ref === ref ? id : undefined,
+      expectedTypeOf(reference) === type && reference.ref === ref ? id : undefined,
     ));
     fields = rewriteObjectFields(catalog, type, ref, id);
     assertRewritable(catalog, fields.updated);

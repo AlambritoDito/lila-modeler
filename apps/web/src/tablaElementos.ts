@@ -58,7 +58,7 @@ export function celdaElemento(key: string, definiciones?: ReadonlyMap<string, At
 
 /** The catalog type a list cell's ids must name (RM-03 § 8.2). */
 export function tipoEsperado(celda: CeldaElemento): string {
-  return celda.campo === 'raci' ? expectedTypeOf('responsibility') : celda.campo === 'ref' ? expectedTypeOf(celda.tipo) : '';
+  return celda.campo === 'raci' ? expectedTypeOf({ kind: 'responsibility' })! : celda.campo === 'ref' ? expectedTypeOf({ kind: celda.tipo })! : '';
 }
 
 /** `lila:systemRef` → `lila:SystemRef`, as the engine names the moddle types. */

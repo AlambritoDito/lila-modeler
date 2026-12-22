@@ -19,7 +19,7 @@
  * cannot be an id gets a generated id and those references are rewritten in every process. Each of
  * these is the last catalog change, so «Undo last catalog change» takes it back whole.
  */
-import { catalogKey, isEditableCatalogObject, OBJECT_CARD_TYPES, roleHolders, type CatalogAttribute, type CatalogFields, type CatalogObject, type CatalogUse, type KnownCatalogType, type ProcessUse, type ProjectDocument } from '@lila-modeler/engine/project';
+import { catalogKey, isEditableCatalogObject, isUnknownParty, OBJECT_CARD_TYPES, roleHolders, type CatalogAttribute, type CatalogFields, type CatalogObject, type CatalogUse, type KnownCatalogType, type ProcessUse, type ProjectDocument } from '@lila-modeler/engine/project';
 import { Fragment, useEffect, useId, useRef, useState } from 'react';
 import { CampoTexto } from './CampoTexto';
 import { adoptionPlaces, adoptionRewrites, type DeleteChoice } from './catalogDelete';
@@ -591,8 +591,10 @@ export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documen
                 {sinResolver.map((r, i) => {
                   const texto = P.sinResolverFila(r.id, nombreTipo(r.type), textoUso(r));
                   const tipo = r.type;
-                  // #675: one «Adopt» per value, on its first reference; the review lists them all.
-                  const primera = sinResolver.findIndex((otra) => otra.type === tipo && otra.id === r.id) === i;
+                  // #675: one «Adopt» per value, on its first reference; the review lists them all. None
+                  // for a supplier or customer of an unknown type (RM-06 § 5.4).
+                  const adoptable = (otra: typeof r): boolean => !('element' in otra && isUnknownParty(otra.relation));
+                  const primera = adoptable(r) && sinResolver.findIndex((otra) => adoptable(otra) && otra.type === tipo && otra.id === r.id) === i;
                   return <li key={i}>
                     <button type="button" className="catalogo-uso" title={P.irAUso(textoUso(r))} onClick={() => irA(r)}>{texto}</button>
                     {/* An adopted object has a name only, which a scale cannot be (RM-03 § 4.4). */}

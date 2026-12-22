@@ -243,7 +243,7 @@ export function catalogName(
   explicit = false,
 ): string {
   // `expectedTypeOf` has nothing for a type name, which is then the type.
-  const type = expectedTypeOf(kind as CatalogReference['kind']) ?? kind;
+  const type = expectedTypeOf({ kind: kind as CatalogReference['kind'] }) ?? kind;
   const ofType = catalog.get(type);
   const found = ofType?.objects.get(id);
   if (found === undefined && withoutPersons && (id.startsWith('person-') || catalog.get('person')?.objects.has(id) === true)) {
@@ -525,6 +525,18 @@ export interface SectionDetails {
  */
 export type SectionVisitor = (row: Omit<RaciRow, 'cells'>, details: SectionDetails) => void;
 
+/** How `build` writes a process as a chapter of the manual (#985). */
+export interface ChapterOptions {
+  /** `readElementLabels` of the model. */
+  readonly chapter?: ReadonlyMap<string, ElementLabel> | undefined;
+  /** Elements that a KPI value names, linked to it or not. */
+  readonly measured?: ReadonlySet<string> | undefined;
+  /** Filled by `build`: by id, what a table calls an element whose name or type alone would not tell it apart (#1128). */
+  readonly places?: Map<string, string> | undefined;
+  /** `build`'s own: the numbers of equal headings, for its second pass. */
+  readonly numbers?: ReadonlyMap<string, number> | undefined;
+}
+
 /**
  * The document model, with `visit` called for every element section (#99, #821). With `chapter`
  * (#984), the process as a chapter of a longer document: no title, date or generated-by lines,
@@ -537,27 +549,38 @@ export type SectionVisitor = (row: Omit<RaciRow, 'cells'>, details: SectionDetai
 export function build(
   input: ProcessDocumentInput,
   visit?: SectionVisitor,
-  { chapter }: { readonly chapter?: ReadonlyMap<string, ElementLabel> | undefined } = {},
+  options: ChapterOptions = {},
 ): ProcessDocument {
   const { ir, annotations, locale = 'en' } = input;
+  const { chapter } = options;
   const M = messages(locale);
   const C = M.cli;
   const original = (id: string): string => own(ir.source.originalIds, id) ?? id;
+  /** By the written id: the number of a heading that reads like another one of the chapter. */
+  const numbers = new Map(options.numbers);
+  const numbered = (id: string, text: string): string => {
+    const at = numbers.get(original(id));
+    return at === undefined ? text : `${text} (${at})`;
+  };
+  const one = (at: ElementLabel | undefined, mention: boolean): string => {
+    if (at !== undefined && at.name.trim() !== '') return at.name;
+    const words = C.manualElementType(at?.type.slice(at.type.indexOf(':') + 1) ?? '');
+    return mention ? C.manualUnnamed(words) : words;
+  };
+  /** A flow's end; with its number, it reads as its heading does. */
+  const end = (id: string): string => numbered(id, one(chapter!.get(id), !numbers.has(original(id))));
+  const unnumbered = (id: string, inText: boolean): string => {
+    const element = chapter?.get(id);
+    if (element?.from === undefined || element.to === undefined) return one(element, inText);
+    const ends = `${end(element.from)} → ${end(element.to)}`;
+    return element.name.trim() === '' ? ends : `${element.name} (${ends})`;
+  };
   /**
    * What an element is called in a chapter (#985): its name, or its type in words; a flow, by its
    * two ends as well. `inText`, where it is mentioned and not headed: «an unnamed element (Task)».
+   * One that shares its heading gets its number, the same everywhere (#1128).
    */
-  const called = (id: string, inText = false): string => {
-    const element = chapter?.get(id);
-    const one = (at: ElementLabel | undefined, mention: boolean): string => {
-      if (at !== undefined && at.name.trim() !== '') return at.name;
-      const words = C.manualElementType(at?.type.slice(at.type.indexOf(':') + 1) ?? '');
-      return mention ? C.manualUnnamed(words) : words;
-    };
-    if (element?.from === undefined || element.to === undefined) return one(element, inText);
-    const ends = `${one(chapter!.get(element.from), true)} → ${one(chapter!.get(element.to), true)}`;
-    return element.name.trim() === '' ? ends : `${element.name} (${ends})`;
-  };
+  const called = (id: string, inText = false): string => numbered(id, unnumbered(id, inText && !numbers.has(original(id))));
   const notesOf = (id: string): Annotations => own(annotations, original(id)) ?? {};
   const png = pngSize(input.png) === null ? undefined : input.png;
   // In a chapter every reference is held against a catalog, an empty one if the project has none.
@@ -637,24 +660,18 @@ export function build(
     return chain;
   };
   // A nested lane reads `Parent / Child`; a heading two lanes still share gets the lane's id.
-  const path = (key: string): string => ancestry(key).map((k) => (chapter === undefined ? names.get(k) ?? k : called(k))).join(' / ');
+  const path = (key: string): string => ancestry(key).map((k) => (chapter === undefined ? names.get(k) ?? k : unnumbered(k, false))).join(' / ');
   const laneKeys = new Set(Object.keys(ir.nodes).flatMap((id) => {
     const key = laneKeyOf(id);
     return key === undefined ? [] : ancestry(key);
   }));
   const pathCount = new Map<string, number>();
-  /** The place of a lane among those that share its path. */
-  const laneNumber = new Map<string, number>();
-  for (const key of laneKeys) {
-    const at = path(key);
-    pathCount.set(at, (pathCount.get(at) ?? 0) + 1);
-    laneNumber.set(key, pathCount.get(at)!);
-  }
+  for (const key of laneKeys) pathCount.set(path(key), (pathCount.get(path(key)) ?? 0) + 1);
   const laneTitle = (key: string): string => {
     if (nodeLanes === undefined) return key;
-    if (pathCount.get(path(key))! === 1) return path(key);
     // A chapter numbers lanes that share a name; the process document gives their ids.
-    return `${path(key)} (${chapter === undefined ? key : laneNumber.get(key)!})`;
+    if (chapter !== undefined) return numbered(key, path(key));
+    return pathCount.get(path(key))! === 1 ? path(key) : `${path(key)} (${key})`;
   };
   const laneTitleOf = (key: string | undefined): string | undefined => (key === undefined ? undefined : laneTitle(key));
 
@@ -673,6 +690,8 @@ export function build(
   /** Elements of a chapter with no name and nothing to say: counted, not listed. */
   let unlisted = 0;
   const scoped = new Set([original(ir.id), input.pool]);
+  /** What a chapter heads, in the document's order: its lanes and its sections. */
+  const headed: string[] = [];
   const section = (id: string, heading: string, type: string, lane: string | undefined, sub: string | undefined): void => {
     const notes = notesOf(id);
     scoped.add(original(id));
@@ -714,7 +733,7 @@ export function build(
     if (unnamed && blocks.length === said) {
       blocks.length = start;
       unlisted += 1;
-    }
+    } else headed.push(original(id));
     const local = bpmnType?.slice(bpmnType.indexOf(':') + 1);
     visit?.({
       id: original(id),
@@ -752,6 +771,7 @@ export function build(
   const emit = (lane: string | null, ids: readonly string[]): void => {
     blocks.push({ kind: 'heading', level: 1, text: !withLanes ? C.docElements() : lane === null ? C.docNoLane() : laneTitle(lane) });
     if (lane !== null) {
+      headed.push(original(lane));
       // By id (#516); a hand-built input without ids still finds its lanes by their label.
       for (const [laneId, label] of Object.entries(input.lanes ?? {})) {
         if (nodeLanes === undefined ? label === lane : laneId === lane) attributeLines(laneId, 'lane');
@@ -767,6 +787,56 @@ export function build(
   const firstElement = blocks.length;
   if (!withLanes) emit(null, order);
   else for (const [lane, ids] of lanes) if (lane === null || own(parents, lane) === undefined || !lanes.has(own(parents, lane)!)) emit(lane, ids);
+  // #1128: what reads alike is numbered, and then the chapter is written again with the numbers.
+  if (chapter !== undefined && options.numbers === undefined) {
+    // What a table can name: an element with risks, controls or KPIs, or with a measured value.
+    const tabled = new Set(options.measured);
+    for (const [id, { refs }] of Object.entries(annotations)) {
+      if (refs?.riskRef !== undefined || refs?.controlRef !== undefined || refs?.kpiRef !== undefined) tabled.add(id);
+    }
+    const lanesById = new Map([...laneKeys].map((key) => [original(key), key]));
+    /** The name a table would write: the element's own, or its type in words. */
+    const plain = (id: string): string => one(chapter.get(id), false);
+    const laneNames = new Map<string, number>();
+    for (const id of lanesById.keys()) laneNames.set(plain(id), (laneNames.get(plain(id)) ?? 0) + 1);
+    // Every section; a lane or an element without one, only where a table may set it beside another.
+    const members = new Set<string>();
+    for (const id of headed) if (!lanesById.has(id) || tabled.has(id) || laneNames.get(plain(id))! > 1) members.add(id);
+    for (const key of chapter.keys()) {
+      const id = original(key);
+      const type = chapter.get(key)!.type;
+      if (type !== 'bpmn:Process' && (tabled.has(id) || (lanesById.has(id) && laneNames.get(plain(id))! > 1))) members.add(id);
+    }
+    const heading = (id: string): string => (lanesById.has(id) ? path(lanesById.get(id)!) : unnumbered(id, false));
+    // A name may already look numbered, «Check (2)»: that number is not given again.
+    // A table may write the name alone: a flow or a nested lane, whose heading says more than that.
+    const taken = new Set([...members].flatMap((id) => [heading(id), plain(id)]));
+    // Flows last: their ends read with their numbers.
+    for (const flows of [false, true]) {
+      const alike = new Map<string, string[]>();
+      for (const id of members) {
+        if ((chapter.get(id)?.from !== undefined) !== flows) continue;
+        const group = alike.get(heading(id));
+        if (group === undefined) alike.set(heading(id), [id]);
+        else group.push(id);
+      }
+      for (const [text, group] of alike) {
+        if (group.length === 1) continue;
+        let at = 0;
+        for (const id of group) {
+          do at += 1;
+          while (taken.has(`${text} (${at})`));
+          numbers.set(id, at);
+        }
+      }
+    }
+    const written = new Map<string, number>();
+    for (const id of members) written.set(plain(id), (written.get(plain(id)) ?? 0) + 1);
+    for (const id of members) {
+      if (numbers.has(id) || written.get(plain(id))! > 1) options.places?.set(id, numbered(id, heading(id)));
+    }
+    if (numbers.size > 0) return build(input, visit, { ...options, numbers });
+  }
   if (chapter !== undefined) {
     // A chapter has no heading with nothing under it (#985), and says how many elements it left out.
     const isGroup = (block: DocBlock | undefined): boolean => block === undefined || (block.kind === 'heading' && block.level === 1);
@@ -788,7 +858,9 @@ export function build(
         : laneKeys.has(id) ? laneTitle(id) : called(id);
       riskScopes.push({ id, heading, refs });
     }
-    for (const block of riskSection(objects!, catalog, riskScopes, locale, withoutPersons, chapter !== undefined)) blocks.push(block);
+    // A chapter has numbered what it shows: what has no table here must not take a number (#1128).
+    const scopes = chapter === undefined ? riskScopes : riskScopes.filter(({ id, refs }) => id === undefined || refs.riskRef !== undefined || refs.controlRef !== undefined);
+    for (const block of riskSection(objects!, catalog, scopes, locale, withoutPersons, chapter !== undefined)) blocks.push(block);
   }
 
   const { scenario, result } = input;
