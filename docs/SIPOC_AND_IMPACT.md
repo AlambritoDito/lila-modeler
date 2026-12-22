@@ -259,14 +259,14 @@ call activity is another table, never expanded here.
 | Column | What it lists |
 | --- | --- |
 | Suppliers | `lilasipoc:supplier` of the process (§ 2.3) |
-| Inputs | `lila:input` on the process, on its pool or on any element inside it |
+| Inputs | `lila:input` on the process, on its pool or on any element inside it; and what it uses ([RM-08](PRODUCTS_AND_DATA.md) § 5.4) |
 | Process | Its activities (§ 4.3) |
-| Outputs | `lila:output`, as the inputs |
+| Outputs | `lila:output`, as the inputs; and what it makes ([RM-08](PRODUCTS_AND_DATA.md) § 5.4) |
 | Customers | `lilasipoc:customer` of the process |
 
 - "Any element inside it" is what `annotatableElements` reaches from that `bpmn:process`: flow
   elements at any depth, sequence flows, lanes and artifacts.
-- A document is listed **once per column**, with the elements that name it, each once. A pool counts
+- A document, a product or a data entity is listed **once per column**, with the elements that name it, each once. A pool counts
   as its process here too. One that a task produces and a later one consumes is in both columns: the
   table does not decide which ones cross the border.
 - `lila:documentRef` is neither input nor output and is not listed. Data objects, data stores and
@@ -354,7 +354,7 @@ an export without persons it reads as § 8 says.
 | `process` | The slug |
 | `bpmnProcess` | The id of the `bpmn:process` |
 | `column` | `supplier`, `input`, `task`, `output` or `customer` |
-| `type` | `role`, `unit`, `document`, or the BPMN type of an activity without its prefix (`UserTask`); for an entry of an unknown type, the text found, or empty |
+| `type` | `role`, `unit`, `document`, `product`, `data-entity`, or the BPMN type of an activity without its prefix (`UserTask`); for an entry of an unknown type, the text found, or empty |
 | `id` | The id |
 | `name` | The name; empty when unresolved or when the element has none |
 | `external` | `TRUE` for a role or unit that is external (§ 3.2), else empty |
@@ -452,11 +452,13 @@ control does not reach the document it uses as evidence.
 | unit | the units under it | `unit.parentRef` | yes |
 | unit | its roles | `role.unitRef` | yes |
 | unit, role | positions | `position.unitRef`, `position.roleRefs` | no |
-| role | what it owns | `ownerRef` of system, document, risk, control, kpi | no |
+| role | what it owns | `ownerRef` of system, document, risk, control, kpi, product, data entity | no |
 | document | the controls it is evidence of | `control.evidenceRefs` | yes |
 | control | the risks it addresses | `risk.controlRefs` | yes |
 | risk scale | the risks assessed on it | `risk.scaleRef` | yes |
 | system | the systems that depend on it | `system.dependsOnRefs` ([RM-07](MAP_KINDS.md) § 11.3) | yes |
+| product | the products that contain it | `product.componentRefs` ([RM-08](PRODUCTS_AND_DATA.md) § 10) | yes |
+| data entity | the entities that relate to it | `data-entity.relatesTo` ([RM-08](PRODUCTS_AND_DATA.md) § 10) | no |
 | object | the map nodes that show it | `target.object`, as `mapIndex` resolves them | no |
 | object | the elements that name it | every BPMN reference, `supplier` and `customer` included | yes |
 | element | its process | — | yes |
@@ -480,6 +482,8 @@ its process costs 0; every other one costs 1. **Direct is distance 1. Indirect i
 | role | Elements and processes where it has a responsibility, supplies or receives; positions; what it owns | Callers of those processes; maps |
 | unit | Units right under it, its roles and positions; processes it supplies or receives from | Elements of its roles and of the units under it; what its roles own; callers; maps |
 | system | Elements that name it and their processes; systems that depend on it; maps that show it | Those systems' elements, dependents and maps; callers; maps |
+| product | Elements that make or use it and their processes; products that contain it; maps that show it | Those products' elements, containers and maps; callers; maps |
+| data entity | Elements that make or use it and their processes; entities that relate to it; maps that show it | Callers; maps |
 | kpi | Elements that name it and their processes | Callers; maps |
 | document | Elements that name it and their processes; controls it is evidence of; maps that show it | Those controls' elements and risks; those risks' elements; callers; maps |
 | control | Elements where it is performed; the risks it addresses | Those risks' elements; callers; maps |
@@ -522,7 +526,7 @@ same loop, a process that calls itself and a unit that is its own parent include
 calling process, the element and the called process; for units, the unit and its parent. Views draw
 such a step cut, with the name of the one it goes back to. The order is project order and file order
 for calls, then catalog order for units. Steps between systems in one loop follow the units
-([RM-07](MAP_KINDS.md) § 11.3).
+([RM-07](MAP_KINDS.md) § 11.3), and those between products follow the systems ([RM-08](PRODUCTS_AND_DATA.md) § 10).
 
 ### 6.6 Limits, said and never silent
 
@@ -582,8 +586,8 @@ The workbook adds three sheets, in this order after `impact`:
   `processesRead`, `partial` (`TRUE` when a process is unreadable, else `FALSE`), `unreadable` (how
   many), `unresolvedCalls`, `ambiguousCalls`. The totals count rows, so `maps` counts nodes; the
   counts are numbers.
-- `cycles` has the columns `kind` (`call`, `unit` or `system`), `from`, `element` and `to`: slugs and the
-  element id for a call, unit or system ids and an empty `element` for a unit or a system, in the order of § 6.5.
+- `cycles` has the columns `kind` (`call`, `unit`, `system` or `product`), `from`, `element` and `to`: slugs and the
+  element id for a call, object ids and an empty `element` for the rest, in the order of § 6.5.
 - `unreadable` has the columns `process` (the slug), `id`, `name` and `reason`; `id` is empty when
   the process has none.
 
@@ -691,7 +695,7 @@ interface ImpactElement { slug: string; element: string; elementName: string; pr
 interface ImpactProcess { id?: string; slug: string; name: string; distance: number;
   calls: { element: string; elementName: string; target: string; ambiguous?: true }[] }
 interface ImpactMap { map: string; mapName: string; node: string; nodeName: string; process?: string; object?: { type: string; id: string }; distance: number }
-type ImpactCycle = { kind: 'call'; from: string; element: string; to: string } | { kind: 'unit' | 'system'; from: string; to: string };
+type ImpactCycle = { kind: 'call'; from: string; element: string; to: string } | { kind: 'unit' | 'system' | 'product'; from: string; to: string };
 interface ImpactReport { subject: { type: string; id: string; name: string };
   objects: ImpactObject[]; elements: ImpactElement[]; processes: ImpactProcess[]; maps: ImpactMap[]; // § 6.4
   cycles: ImpactCycle[]; processesRead: number; unreadable: UnreadableProcess[]; unresolvedCalls: number; ambiguousCalls: number }

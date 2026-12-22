@@ -1345,6 +1345,35 @@ una referencia sin resolver y no pierde nada.
 
 ---
 
+## ADR-041 — Productos y entidades de datos: dos tipos de catálogo, y quién los produce o los usa
+
+**Estado:** Propuesto (2026-12-22) como contrato de la épica de mapas de productos y de datos (#917); las
+decisiones del propietario están en § 21 del contrato. Sin implementar. Se apoya en ADR-035, ADR-039 y
+ADR-040.
+
+`docs/es/PRODUCTS_AND_DATA.md` (RM-08) fija:
+
+1. **Un solo tipo, `product`, para productos y componentes.** Un componente es un producto que es parte de
+   otro. `componentRefs`, en el producto que contiene, forma un grafo con partes compartidas y sin ciclos, y
+   sin cantidades.
+2. **Un tipo `data-entity`** con una lista legible, `dataFields` (un nombre y una descripción), y `relatesTo`
+   (otra entidad y unas palabras). Sin tipos de dato, claves, longitudes ni cardinalidad formal: no es una
+   herramienta de diseño de bases de datos.
+3. **Las dos listas son líneas de texto en una celda** de la hoja cuando eso se lee de vuelta exacto, y JSON
+   cuando no.
+4. **Un proceso o una tarea los produce o los usa**, con `lilaobjects:makes` y `lilaobjects:uses` en un segundo
+   espacio de nombres hermano. Ejecutado de nuevo: en `lila:` las apps publicadas los pierden al guardar. Los
+   objetos de datos de BPMN no intervienen. La tabla SIPOC lista lo producido y lo usado entre las salidas y
+   las entradas.
+5. **El mapa de productos y el de datos son filas** del registro de ADR-040. Cambió una frase de RM-07: un tipo
+   que es extremo de dos filas que salen de un proceso tiene dos números.
+
+Consecuencias: el libro de todo el catálogo gana dos hojas; todo lo demás son los mismos bytes en un
+repositorio que no usa nada de esto. Un aviso nuevo, `W-PRODUCTO-CICLO`. Una alpha anterior muestra los dos
+tipos en solo lectura y los conserva; no ve a qué se refieren, así que puede dejar una referencia sin resolver.
+
+---
+
 ## Ver también
 
 - `LILA_MODELER_ESTRUCTURA.md` — documento de estructura completo (fuente de verdad de todas las ADR de este archivo).
@@ -1363,5 +1392,6 @@ una referencia sin resolver y no pierde nada.
 - `docs/es/SIPOC_AND_IMPACT.md` — contrato operativo de ADR-039 (RM-06: proveedores y clientes de un
   proceso, unidades externas, la tabla SIPOC, el informe de impacto).
 - `docs/es/MAP_KINDS.md` — contrato operativo de ADR-040 (RM-07: mapas de documentos y de aplicaciones, `system.dependsOnRefs`).
+- `docs/es/PRODUCTS_AND_DATA.md` — contrato operativo de ADR-041 (RM-08: productos, entidades de datos, sus mapas).
 - `docs/DECISIONS-corpus-previo.md` — texto original de ADR-001 a ADR-008 (corpus previo, proyecto entonces llamado *Open Process Platform*).
 - `BACKLOG.md` — desglose en épicas y tickets por hito.

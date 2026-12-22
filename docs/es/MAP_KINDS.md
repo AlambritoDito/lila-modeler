@@ -42,6 +42,8 @@ se escribe con los bytes que tiene hoy.
 | `documents` | Document map / Mapa de documentos | `document` |
 | `applications` | Application map / Mapa de aplicaciones | `system` |
 
+[RM-08](PRODUCTS_AND_DATA.md) § 8 añade `products` y `data`.
+
 - **El tipo decide qué ofrece la app, nunca qué puede contener un mapa ni qué se dibuja**: el nombre que
   aparece junto al mapa, las herramientas de la paleta y el tipo con que se abre el selector. Los nodos
   de proceso, grupo y etiqueta y los enlaces `flow` se ofrecen en todos. Un nodo de objeto se dibuja
@@ -167,7 +169,9 @@ Valen para cualquier fila del registro, las de hoy y las posteriores, en el dibu
 | En el panel del nodo | El mismo número y luego la lista de procesos por nombre, cada uno con sus relaciones, marcados los que ya están en el mapa. Muestra 100 a la vez y da el total |
 | En el mapa | Una línea `uses` a cada proceso que está en el mapa |
 
-- N cuenta procesos distintos de todo el repositorio, no solo los del mapa.
+- N cuenta procesos distintos con una relación `uses`, de todo el repositorio y no solo los del mapa.
+- Un tipo que es extremo de otra fila que sale de `process` tiene un número por fila; el contrato de esa fila
+  da sus palabras y el nombre de su número ([RM-08](PRODUCTS_AND_DATA.md) § 8).
 - Solo lo tiene un nodo cuyo destino se resuelve, y solo para un tipo que es extremo de `uses`. Un marcador,
   un nodo roto y una caja simple no dicen nada: los procesos que nombran un id ausente están en el resumen
   del repositorio.
@@ -176,8 +180,8 @@ Valen para cualquier fila del registro, las de hoy y las posteriores, en el dibu
   al menos N procesos`, también con 0, y el mapa dice cuántos no se pudieron leer. En inglés: `Used by N
   processes`, `Used by 1 process`, `Used by no process`, `Reading the processes…`, `Used by at least N
   processes`.
-- El panel puede poner en el mapa un proceso de la lista, o un sistema de cualquier lado de
-  `depends-on`: una acción explícita, un comando del lienzo. Nada más añade nodos.
+- El panel puede poner en el mapa un proceso de la lista, o un objeto de cualquier lado de una
+  relación entre objetos: una acción explícita, un comando del lienzo. Nada más añade nodos.
 
 ### 4.5 El límite de relaciones
 
@@ -187,12 +191,13 @@ Por eso el límite es sobre lo que se **produce**, no solo sobre lo que se dibuj
 - `mapRelations` devuelve como mucho **4.000** relaciones, la cota que RM-02 § 2.1 pone a los enlaces: las
   primeras en el orden de § 4.3. El dibujo, la alternativa en texto, la CLI, MCP y el lienzo usan esa lista
   y ninguna otra, así que ninguno puede pasarla. Una con `drawn: false` ocupa un lugar, como cualquiera.
-- `notListed` es el número exacto del resto. **Debe** contarse sin producirlas: por cada par de cosas
-  relacionadas, los nodos de una por los nodos de la otra; en una cosa relacionada consigo misma, sus
-  nodos.
+- `notListed` es el número exacto del resto. **Debe** contarse sin producirlas, por fila y por
+  dirección: por cada par de cosas relacionadas, los nodos de una por los nodos de la otra; en una cosa
+  relacionada consigo misma, sus nodos.
 - Nunca es silencioso. La app, la alternativa en texto, la CLI y el propio dibujo, debajo de su última caja,
   dicen `N relations are left out (limit 4,000).` / `N relaciones quedan fuera (límite 4000).`; las respuestas
-  JSON tienen `notListed`.
+  JSON tienen `notListed`. N se escribe sin separador de miles, como hoy las cuentas de los mensajes del
+  motor.
 - Los procesos que usan un objeto se guardan una vez por objeto, no por nodo.
 
 Se alcanza también sin repetir nodos: un mapa con 200 procesos y 1.800 objetos del repositorio sintético más
@@ -261,8 +266,7 @@ consultan por claves propias, así que `constructor` es un token desconocido (#7
 
 ### 7.2 Añadir una fila, y ampliar una
 
-[RM-08](https://github.com/AlambritoDito/lila-modeler/issues/917) (productos y datos) añade y amplía filas,
-y no cambia ninguna regla de este documento:
+[RM-08](PRODUCTS_AND_DATA.md) § 8 (productos y datos) añade y amplía filas con estas reglas:
 
 1. **Un tipo de mapa:** un token de `^[a-z][a-z0-9-]{0,31}$` que no esté en la tabla, dos nombres, tipos
    que tengan fila.
@@ -288,7 +292,8 @@ y no cambia ninguna regla de este documento:
 **Una fila nueva puede añadir líneas a un mapa que nadie editó**, porque las relaciones se derivan: una
 versión que sabe más muestra más. El archivo del mapa no cambia.
 
-**Probado en papel** con lo que pide #917. Los nombres son solo una ilustración; los decide RM-08.
+**Probado en papel** con lo que pide #917. Los nombres son solo una ilustración: las filas son las de
+[RM-08](PRODUCTS_AND_DATA.md) § 8.
 
 | Fila | Escrita como | Qué responde § 4.3 |
 | --- | --- | --- |
@@ -377,7 +382,7 @@ textos son normativos:
 | Código | Condición | Inglés | Español |
 | --- | --- | --- | --- |
 | `W-SISTEMA-DEPENDENCIA` | Mal formado (§ 5) | `system/<id>: dependsOnRefs is not a list of system ids; it is kept as it is.` | `system/<id>: dependsOnRefs no es una lista de ids de sistemas; se conserva tal cual.` |
-| — | Su propio id | `system/<id>: dependsOnRefs lists the system itself; it is kept as it is and not shown.` | `system/<id>: dependsOnRefs lista el propio sistema; se conserva tal cual y no se muestra.` |
+| — | Su propio id | `system/<id>: dependsOnRefs lists the system itself; it is kept as it is and not drawn.` | `system/<id>: dependsOnRefs lista el propio sistema; se conserva tal cual y no se dibuja.` |
 
 ## 10. Dónde se usa, cambio de nombre y borrado
 
@@ -692,7 +697,7 @@ createMap(document, { name, description?, kind? }): MapWriteResult;
 mapIndex(document): MapIndex;      // gains `objects`, and object entries in `unresolved`
 interface MapRelations {
   readonly relations: readonly { relation: string; from: string; to: string; drawn: boolean; labels?: string[]; moreLabels?: number }[];  // at most 4,000
-  readonly processes: ReadonlyMap<string, readonly { slug: string; relations: readonly string[] }[]>;  // by <type>/<id>; usedBy is its length
+  readonly processes: ReadonlyMap<string, readonly { slug: string; relations: readonly string[] }[]>;  // by <type>/<id>; usedBy counts those with `uses`
   readonly partial: boolean;       // some process could not be read
   readonly notListed: number;      // over the limit of § 4.5
 }
@@ -718,7 +723,7 @@ mapOutline(document, mapId, { relations? }?): MapOutlineItem[];
 
 - Servicios, interfaces y nodos como tipos propios; intercambio con herramientas de arquitectura; DMN, casos
   de uso y modelos de conversación. Lo fija la épica.
-- Productos, componentes y entidades de datos: RM-08, como filas (§ 7.2).
+- Productos, componentes y entidades de datos: [RM-08](PRODUCTS_AND_DATA.md), como filas (§ 7.2).
 - Una relación escrita a mano entre dos objetos, atributos de una dependencia (protocolo, criticidad) y
   dependencias entre documentos.
 - **Generar un mapa desde el catálogo**, y la disposición automática, RM-02 § 13. Elegir varios objetos a la
