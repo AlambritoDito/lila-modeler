@@ -1092,7 +1092,7 @@ export function createServer(options: ServerOptions = {}): McpServer {
     {
       title: 'Export process document',
       description:
-        'Writes the process document of one process of a .lila, like the app\'s Export document: ' +
+        'Writes the process document of one process of a .lila or a project folder, like the app\'s Export document: ' +
         'diagram, element descriptions in flow order, the scenario and the results of a stored run. ' +
         '`run` "latest" (default) takes the run of the current model and scenario, and the document ' +
         'goes without results when there is none; an older run is refused. `format` docx or html; ' +
@@ -1100,7 +1100,7 @@ export function createServer(options: ServerOptions = {}): McpServer {
         'stored run keeps no per-case times); the Word file has neither (no rasteriser). `notes` says ' +
         'what was left out. Like `lila export doc`.',
       inputSchema: z.object({
-        project: z.string().describe('Path to the .lila, relative to the cwd of the server process.'),
+        project: z.string().describe('Path to the .lila, or to a project folder or its lila-project.json, relative to the cwd of the server process.'),
         process: processSchema,
         run: runSchema,
         scenario: scenarioSchema,
@@ -1127,7 +1127,7 @@ export function createServer(options: ServerOptions = {}): McpServer {
     {
       title: 'Export results',
       description:
-        'Writes the results of a run stored in a .lila, like `lila run --xlsx`/`--csv`: `xlsx` is ' +
+        'Writes the results of a run stored in a .lila or a project folder, like `lila run --xlsx`/`--csv`: `xlsx` is ' +
         'one workbook (Summary, Elements, Flows, Resources, Parameters, Percentiles) at `saveTo`; ' +
         '`csv` writes elements, flows, resources, process and percentiles .csv into the directory ' +
         '`saveTo`. Percentiles are the p50/p90/p95 resource wait per element in seconds, over all ' +
@@ -1137,7 +1137,7 @@ export function createServer(options: ServerOptions = {}): McpServer {
         'scenario; an older run is exported by id against the model it ran on. An error says so ' +
         'when the process has no run. Like `lila export results`.',
       inputSchema: z.object({
-        project: z.string().describe('Path to the .lila, relative to the cwd of the server process.'),
+        project: z.string().describe('Path to the .lila, or to a project folder or its lila-project.json, relative to the cwd of the server process.'),
         process: processSchema,
         run: runSchema,
         scenario: scenarioSchema,

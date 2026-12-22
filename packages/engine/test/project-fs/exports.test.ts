@@ -22,7 +22,7 @@ import { chartsSvg } from '../../src/charts.js';
 import { parseScenario, type ResolvedScenario } from '../../src/scenario.js';
 import { readWorkbook } from '../../src/xlsx-read.js';
 import { resourceNamesOf, scenarioWorkbook } from '../../src/xlsx-report.js';
-import { EXAMPLE_LILA, pedidoWithRuns } from './export-fixture.js';
+import { EXAMPLE_LILA, asFolder, pedidoWithRuns } from './export-fixture.js';
 import { BILLING_CLERK, LEGACY_ROLE, RECEPTIONIST, SHIFT_SUPERVISOR, hotelRepository } from '../project/fixtures/hotel.js';
 
 let dir: string;
@@ -545,5 +545,80 @@ describe('per-element wait percentiles (#666)', () => {
     const stored = project.runs[0]!;
     writeFileSync(file, encodeLila({ ...project, runs: [{ ...stored, result: { ...stored.result, cancelled: true, completedReplications: 0 } }] }));
     expect((await exportResults({ file, format: 'csv' })).percentiles.included).toBe(false);
+  });
+});
+
+describe('a project folder (#745)', () => {
+  const date = '2026-01-15';
+
+  async function sameDocuments(lila: string, folder: string, process?: string): Promise<void> {
+    for (const format of ['docx', 'html'] as const) {
+      const from = await exportDocument({ file: lila, process, format, date });
+      for (const given of [folder, `${folder}/`, join(folder, 'lila-project.json')]) {
+        const doc = await exportDocument({ file: given, process, format, date });
+        expect(Buffer.from(doc.data).equals(Buffer.from(from.data)), `${format} of ${given}`).toBe(true);
+        expect({ ...doc, data: null, file: null }).toEqual({ ...from, data: null, file: null });
+      }
+    }
+  }
+
+  test('a version 1, 2 or 3 folder exports the document of its .lila', async () => {
+    const v1 = join(dir, 'v1.lila');
+    await pedidoWithRuns(v1, ['as-is.scenario.json']);
+    await sameDocuments(v1, asFolder(v1, join(dir, 'v1')));
+
+    const { formatVersion: _version, catalog: _catalog, ...rest } = hotelRepository();
+    const v2 = join(dir, 'v2.lila');
+    writeFileSync(v2, encodeLila(withProcesses(rest, processesOf(rest).map(({ id: _id, ...process }) => process))));
+    await sameDocuments(v2, asFolder(v2, join(dir, 'v2')), 'check-in');
+
+    const v3 = join(dir, 'v3.lila');
+    writeFileSync(v3, encodeLila(hotelRepository()));
+    // A folder named like an archive is still a folder.
+    await sameDocuments(v3, asFolder(v3, join(dir, 'folder.lila')), 'billing');
+    const html = await exportDocument({ file: join(dir, 'folder.lila'), process: 'billing', format: 'html' });
+    expect(html.data).toContain('Billing clerk');
+  });
+
+  test('the CLI: the same results, and no file of the folder is a destination', async () => {
+    const lila = join(dir, 'p.lila');
+    await pedidoWithRuns(lila, ['as-is.scenario.json']);
+    const folder = asFolder(lila, join(dir, 'p'));
+    writeFileSync(join(folder, 'runs', 'broken.result.json'), '{');
+    expect(await main(['export', 'results', folder, '--format', 'csv', '--out', join(dir, 'csv')])).toBe(0);
+    expect(await main(['export', 'results', lila, '--format', 'csv', '--out', join(dir, 'csv2')])).toBe(0);
+    expect(readFileSync(join(dir, 'csv', 'elements.csv'), 'utf8')).toBe(readFileSync(join(dir, 'csv2', 'elements.csv'), 'utf8'));
+
+    for (const name of ['lila-project.json', 'model.bpmn', 'as-is.scenario.json', 'runs/run-1.result.json']) {
+      const before = readFileSync(join(folder, name), 'utf8');
+      expect(await main(['export', 'doc', folder, '--format', 'html', '--out', join(folder, name), '--force']), name).toBe(1);
+      expect(err.at(-1)).toMatch(/is a file of the project being exported/);
+      expect(readFileSync(join(folder, name), 'utf8')).toBe(before);
+    }
+    // A new file in the folder is written, and replaced with --force.
+    expect(await main(['export', 'doc', folder, '--out', join(folder, 'doc.html')])).toBe(0);
+    expect(await main(['export', 'doc', folder, '--out', join(folder, 'doc.html'), '--force'])).toBe(0);
+  });
+
+  test('a folder that is not a project, or that cannot be read, is refused', async () => {
+    const lila = join(dir, 'p.lila');
+    writeFileSync(lila, readFileSync(EXAMPLE_LILA));
+    const folder = asFolder(lila, join(dir, 'p'));
+    const out_ = join(dir, 'd.html');
+    const refused = async (file: string, message: RegExp): Promise<void> => {
+      expect(await main(['export', 'doc', file, '--out', out_])).toBe(1);
+      expect(err.at(-1)).toMatch(message);
+      expect(existsSync(out_)).toBe(false);
+    };
+    await refused(dir, /not a \.lila project or a project folder/);
+    await refused(join(folder, 'model.bpmn'), /not a \.lila project or a project folder/);
+    const manifest = readFileSync(join(folder, 'lila-project.json'), 'utf8');
+    for (const broken of ['{', 'null', '{"id":"x","name":"y"}', '{"version":9,"id":"x"}', '{"version":2,"id":"x"}']) {
+      writeFileSync(join(folder, 'lila-project.json'), broken);
+      await refused(folder, /cannot be read as a project folder \(E-MANIFEST\): lila-project\.json/);
+    }
+    writeFileSync(join(folder, 'lila-project.json'), manifest);
+    rmSync(join(folder, 'model.bpmn'));
+    await refused(folder, /\(E-SIN-MODELO\): a model\.bpmn is missing/);
   });
 });

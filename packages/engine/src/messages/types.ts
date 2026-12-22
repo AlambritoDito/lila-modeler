@@ -455,6 +455,9 @@ export interface CliMessages {
   exportInvalidFormat: (value: string, accepted: string) => string;
   exportOutRequired: (kind: string) => string;
   exportTargetIsSource: (target: string) => string;
+  exportTargetInProject: (target: string) => string;
+  /** `code` is the reader's `E-…`. */
+  exportFolderUnreadable: (folder: string, code: string) => string;
   exportFileNeeded: (path: string) => string;
   exportRunAndScenario: () => string;
   /* --- the run overlay of `lila export diagram` / `export_diagram` (#669) -- */
