@@ -458,6 +458,20 @@ export interface AgentToolMessages {
   kpiMeasurementsGone: (count: number, dryRun: boolean) => string;
   insightNoData: () => string;
   insightOffsetNeedsSection: () => string;
+  impactHeading: () => string;
+  impactObjects: () => string;
+  impactElements: () => string;
+  impactProcesses: () => string;
+  impactMaps: () => string;
+  impactCycles: () => string;
+  impactDirect: () => string;
+  impactIndirect: () => string;
+  impactDistance: (distance: number) => string;
+  impactCycle: (kind: 'call' | 'unit' | 'system') => string;
+  impactAmbiguous: () => string;
+  impactNothing: (processes: number) => string;
+  impactPartial: (processes: number, names: string) => string;
+  impactCounts: (processes: number, unresolved: number, ambiguous: number) => string;
 }
 
 /** Extended-attribute element types (`appliesTo`), as the app's attribute dialog names them. */
@@ -813,6 +827,22 @@ const en: AgentToolMessages = {
   kpiMeasurementsGone: (count, dryRun) => `${count === 1 ? '1 measurement' : `${count} measurements`} ${dryRun ? 'would be deleted with it' : 'deleted with it'}.`,
   insightNoData: () => 'no data',
   insightOffsetNeedsSection: () => '`offset` pages one section: pass `section` too.',
+  impactHeading: () => 'Impact report',
+  impactObjects: () => 'Objects',
+  impactElements: () => 'Elements',
+  impactProcesses: () => 'Processes',
+  impactMaps: () => 'Map nodes',
+  impactCycles: () => 'Cycles',
+  impactDirect: () => 'Direct',
+  impactIndirect: () => 'Indirect',
+  impactDistance: (distance) => `distance ${distance}`,
+  impactCycle: (kind) => kind,
+  impactAmbiguous: () => 'ambiguous',
+  impactNothing: (processes) => `Nothing found in ${processes} ${processes === 1 ? 'process' : 'processes'}.`,
+  impactPartial: (processes, names) =>
+    `Partial report: ${processes === 1 ? '1 process' : `${processes} processes`} cannot be read, so the subject may be used there: ${names}.`,
+  impactCounts: (processes, unresolved, ambiguous) =>
+    `Processes read: ${processes}. Calls that resolve to no process: ${unresolved}. Ambiguous calls that could also resolve to a process of this report: ${ambiguous}.`,
   riskProcessUnreadable: (name, slug, message) => `Process "${name}" (${slug}) cannot be read, so nothing was exported: ${message}`,
   // `lila risk` (#777)
   riskNoCatalog: (file) => `${file} has no catalog.`,
@@ -917,7 +947,7 @@ const en: AgentToolMessages = {
   catalogNoReference: (field, id, type, found) =>
     type === 'process'
       ? `the ${field} reference "${id}" matches no process of the repository.`
-      : `the ${field} reference "${id}" matches no ${type} object in the catalog${found === undefined ? '' : ` (a ${found} has that id)`}.`,
+      : `the ${field} reference "${id}" matches no ${type === '' ? '' : `${type} `}object in the catalog${found === undefined ? '' : ` (a ${found} has that id)`}.`,
   catalogDuplicateReference: (field, id) => `${field} lists "${id}" more than once.`,
   catalogScaleInUse: (key, risks) => `${key} cannot have that number of levels: these risks hold a higher value: ${risks}.`,
   catalogScaleRange: (field, level, key, levels) => `"${field}" is ${level}, above the ${levels} levels of ${key}.`,
@@ -1348,6 +1378,22 @@ const es: AgentToolMessages = {
     count === 1 ? `${dryRun ? 'Se borraría' : 'Se borró'} con él 1 medición.` : `${dryRun ? 'Se borrarían' : 'Se borraron'} con él ${count} mediciones.`,
   insightNoData: () => 'sin datos',
   insightOffsetNeedsSection: () => '`offset` pagina una sección: pasa también `section`.',
+  impactHeading: () => 'Informe de impacto',
+  impactObjects: () => 'Objetos',
+  impactElements: () => 'Elementos',
+  impactProcesses: () => 'Procesos',
+  impactMaps: () => 'Nodos de mapa',
+  impactCycles: () => 'Ciclos',
+  impactDirect: () => 'Directos',
+  impactIndirect: () => 'Indirectos',
+  impactDistance: (distance) => `distancia ${distance}`,
+  impactCycle: (kind) => ({ call: 'llamada', unit: 'unidad', system: 'sistema' })[kind],
+  impactAmbiguous: () => 'ambigua',
+  impactNothing: (processes) => `No se encontró nada en ${processes} ${processes === 1 ? 'proceso' : 'procesos'}.`,
+  impactPartial: (processes, names) =>
+    `Informe parcial: ${processes === 1 ? '1 proceso no se puede leer' : `${processes} procesos no se pueden leer`}, así que el sujeto puede usarse ahí: ${names}.`,
+  impactCounts: (processes, unresolved, ambiguous) =>
+    `Procesos leídos: ${processes}. Llamadas que no resuelven a ningún proceso: ${unresolved}. Llamadas ambiguas que también podrían resolver a un proceso de este informe: ${ambiguous}.`,
   riskProcessUnreadable: (name, slug, message) => `No se puede leer el proceso "${name}" (${slug}), así que no se exportó nada: ${message}`,
   // `lila risk` (#777)
   riskNoCatalog: (file) => `${file} no tiene catálogo.`,
@@ -1452,7 +1498,7 @@ const es: AgentToolMessages = {
   catalogNoReference: (field, id, type, found) =>
     type === 'process'
       ? `la referencia ${field} "${id}" no coincide con ningún proceso del repositorio.`
-      : `la referencia ${field} "${id}" no coincide con ningún objeto ${type} del catálogo${found === undefined ? '' : ` (un ${found} tiene ese id)`}.`,
+      : `la referencia ${field} "${id}" no coincide con ningún objeto${type === '' ? '' : ` ${type}`} del catálogo${found === undefined ? '' : ` (un ${found} tiene ese id)`}.`,
   catalogDuplicateReference: (field, id) => `${field} lista "${id}" más de una vez.`,
   catalogScaleInUse: (key, risks) => `${key} no puede tener ese número de niveles: estos riesgos tienen un valor mayor: ${risks}.`,
   catalogScaleRange: (field, level, key, levels) => `"${field}" vale ${level}, más que los ${levels} niveles de ${key}.`,

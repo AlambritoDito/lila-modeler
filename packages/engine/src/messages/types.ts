@@ -536,6 +536,9 @@ export interface CliMessages {
   exportPercentilesFailed: (reason: string) => string;
   exportTargetExists: (target: string) => string;
   exportSameTarget: (target: string) => string;
+  /** `code` is the system's, e.g. `ENAMETOOLONG`. */
+  exportWriteFailed: (target: string, code: string) => string;
+  exportAlreadyWritten: (files: string) => string;
   exportNotDirectory: (path: string) => string;
   exportUnknownKind: (kind: string) => string;
   exportPaths: () => string;
