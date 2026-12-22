@@ -321,6 +321,8 @@ export type MenuAction =
   | 'raci'
   // #782: the risk register, enabled as «RACI matrix…».
   | 'registroRiesgos'
+  // #785: the risk heatmap, enabled as «RACI matrix…».
+  | 'mapaRiesgos'
   // #824: the tables view, enabled as «RACI matrix…».
   | 'tablas'
   // #826: the textual view, enabled as «Tables…».

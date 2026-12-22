@@ -103,6 +103,8 @@ describe('LILA-213 · the two desktop catalogs are the same catalog in two langu
       arbolProcesos: 'Árbol de procesos…',
       // #782: the risk register is new.
       registroRiesgos: 'Registro de riesgos…',
+      // #785: new.
+      mapaRiesgos: 'Mapa de calor de riesgos…',
       deshacerCatalogo: 'Deshacer el último cambio del catálogo',
       // #797: new.
       abrirElMapa: 'Abrir el mapa',

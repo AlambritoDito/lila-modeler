@@ -8106,3 +8106,47 @@ it('the risk register reads the canvas unsaved, goes to elements and processes, 
   expect(panelCatalogo()?.open).toBe(true);
   expect(panelCatalogo()!.querySelector('section.catalogo-detalle')!.getAttribute('aria-label')).toBe(T.catalogo.panel.detalle('Overbooking'));
 });
+
+// ---------- risk heatmap: File menu, ⌘K, native menu, catalog panel (#785) ----------
+
+const mapa = () => container.querySelector<HTMLDialogElement>('dialog.mapa-riesgos');
+const escapeEnMapa = () => act(async () => { mapa()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); });
+
+it('the risk heatmap opens from the File menu, ⌘K and the native menu, opens a risk in the catalog; a loose diagram has it disabled (#785)', async () => {
+  lienzoQueRecuerda();
+  let menuNativo: ((a: unknown) => void) | null = null;
+  vi.stubGlobal('lila', { onMenu: (cb: (a: unknown) => void) => { menuNativo = cb; return () => {}; }, setMenuState: vi.fn(),
+    pendingOpenPath: async () => null, onOpenPath: () => () => {},
+    readSettings: async () => ({}), writeSettings: async () => {} });
+  await act(async () => root.unmount());
+  root = createRoot(container);
+  await act(async () => root.render(<App store={session} />));
+  await abrirRepositorio(await riskHotelRepository());
+  await asentarReparse();
+  const menu = container.querySelector<HTMLDetailsElement>('.menu-archivo')!;
+  const entradas = [...menu.querySelectorAll('button')].map((b) => b.textContent);
+  expect(entradas.indexOf(T.mapaRiesgos.abrir)).toBe(entradas.indexOf(T.registroRiesgos.abrir) + 1);
+  menu.open = true;
+  const entrada = [...menu.querySelectorAll('button')].find((b) => b.textContent === T.mapaRiesgos.abrir)!;
+  entrada.focus();
+  await act(async () => { entrada.click(); });
+  expect(mapa()?.open).toBe(true);
+  expect(menu.open).toBe(false);
+  await escapeEnMapa();
+  expect(mapa()).toBeNull();
+  expect(document.activeElement).toBe(menu.querySelector('summary'));
+
+  await abrirConTeclado();
+  await escribir(T.mapaRiesgos.abrir);
+  expect(opciones()).toEqual([T.mapaRiesgos.abrir]);
+  await teclaPaleta('Enter');
+  expect(mapa()?.open).toBe(true);
+  await escapeEnMapa();
+  await act(async () => { menuNativo!('mapaRiesgos'); });
+  await act(async () => { [...mapa()!.querySelectorAll('button')].find((b) => b.textContent === 'Overbooking')!.click(); });
+  expect(mapa()).toBeNull();
+  const panel = container.querySelector<HTMLDialogElement>('dialog.catalogo')!;
+  expect(panel.open).toBe(true);
+  expect(panel.querySelector('.catalogo-objeto[aria-current="true"]')!.textContent).toContain('Overbooking');
+  await act(async () => { panel.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); });
+});

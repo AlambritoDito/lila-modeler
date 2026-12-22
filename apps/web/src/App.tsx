@@ -26,6 +26,7 @@ import type { CatalogoPanel } from './SelectorCatalogo';
 import { CatalogPanel } from './CatalogPanel';
 import { RaciView } from './RaciView';
 import { RiskRegister } from './RiskRegister';
+import { RiskHeatmap } from './RiskHeatmap';
 import { TablesView } from './TablesView';
 import { TextualView } from './TextualView';
 import { ProcessTree } from './ProcessTree';
@@ -666,6 +667,8 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
   /** #94: the RACI view, a dialog mounted while open. */
   const [raciAbierto, setRaciAbierto] = useState(false);
   const [registroAbierto, setRegistroAbierto] = useState(false);
+  /** #785: the risk heatmap. */
+  const [mapaAbierto, setMapaAbierto] = useState(false);
   /** #735: the process tree dialog. */
   const [arbolAbierto, setArbolAbierto] = useState(false);
   const [organigramaAbierto, setOrganigramaAbierto] = useState(false);
@@ -1262,6 +1265,11 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
   function abrirRegistroRiesgos(): void {
     if (suelto || ioBusy || karaoke || modelador === null || document.querySelector('dialog[open], .bienvenida') !== null) return;
     setRegistroAbierto(true);
+  }
+  /** #785: the risk heatmap, under the same conditions as the catalog panel. */
+  function abrirMapaRiesgos(): void {
+    if (suelto || ioBusy || karaoke || modelador === null || document.querySelector('dialog[open], .bienvenida') !== null) return;
+    setMapaAbierto(true);
   }
   /** #824: the tables view, under the same conditions as the catalog panel. */
   function abrirTablas(): void {
@@ -2751,6 +2759,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
     else if (accion === 'catalogo') abrirCatalogo();
     else if (accion === 'raci') abrirRaci();
     else if (accion === 'registroRiesgos') abrirRegistroRiesgos();
+    else if (accion === 'mapaRiesgos') abrirMapaRiesgos();
     else if (accion === 'tablas') abrirTablas();
     else if (accion === 'texto') abrirTexto();
     else if (accion === 'arbolProcesos') abrirArbol();
@@ -2907,6 +2916,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
       !suelto && modelador !== null && { grupo: 'acciones', nombre: S.arbolProcesos.abrir, elegir: abrirArbol },
       !suelto && modelador !== null && { grupo: 'acciones', nombre: S.organigrama.abrir, elegir: abrirOrganigrama },
       !suelto && modelador !== null && { grupo: 'acciones', nombre: S.registroRiesgos.abrir, elegir: abrirRegistroRiesgos },
+      !suelto && modelador !== null && { grupo: 'acciones', nombre: S.mapaRiesgos.abrir, elegir: abrirMapaRiesgos },
       accion('imprimir', modelador !== null),
       accion('ejecutar', libre && !corriendo), accion('cancelar', corriendo),
       accion('zoomMas', conLienzo), accion('zoomMenos', conLienzo), accion('ajustarVista', conLienzo), accion('renombrar', conLienzo),
@@ -3859,6 +3869,15 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
         onAbrirRiesgo={(id) => { if (abrirCatalogo()) setObjetoPedido(catalogKey({ type: 'risk', id })); }}
         onCerrar={() => setRegistroAbierto(false)}
       />}
+      {mapaAbierto && <RiskHeatmap
+        catalogo={extras.catalog ?? []}
+        mostrarIds={avanzado}
+        onExportar={(tipo, datos) => void exportarRaci(tipo, datos, S.mapaRiesgos.archivo)}
+        // As the register: the dialog has closed by then.
+        onAbrirRiesgo={(id) => { if (abrirCatalogo()) setObjetoPedido(catalogKey({ type: 'risk', id })); }}
+        onAbrirCatalogo={abrirCatalogo}
+        onCerrar={() => setMapaAbierto(false)}
+      />}
       {tablasAbierto && <TablesView
         leer={leerParaRaci}
         mostrarIds={avanzado}
@@ -3994,6 +4013,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
               <button type="button" title={suelto ? S.catalogo.necesitaProyecto : undefined} disabled={suelto || ioBusy || modelador === null} onClick={abrirArbol}>{S.arbolProcesos.abrir}</button>
               <button type="button" title={suelto ? S.catalogo.necesitaProyecto : undefined} disabled={suelto || ioBusy || modelador === null} onClick={abrirOrganigrama}>{S.organigrama.abrir}</button>
               <button type="button" title={suelto ? S.catalogo.necesitaProyecto : undefined} disabled={suelto || ioBusy || modelador === null} onClick={abrirRegistroRiesgos}>{S.registroRiesgos.abrir}</button>
+              <button type="button" title={suelto ? S.catalogo.necesitaProyecto : undefined} disabled={suelto || ioBusy || modelador === null} onClick={abrirMapaRiesgos}>{S.mapaRiesgos.abrir}</button>
               <button type="button" disabled={deshacerCatalogo === null} onClick={() => void deshacerCambioCatalogo()}>{S.catalogo.deshacer}</button>
               {mapas !== undefined && <button type="button" disabled={ioBusy || modelador === null} onClick={abrirListaMapas}>{S.mapas.abrirMenu}</button>}
               {(mapas?.length ?? 0) > 0 && <button type="button" disabled={ioBusy || modelador === null} onClick={abrirElMapa}>{S.mapas.abrirElMapa}</button>}
@@ -4019,6 +4039,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
               <button type="button" title={suelto ? S.catalogo.necesitaProyecto : undefined} disabled={suelto || ioBusy || modelador === null} onClick={abrirArbol}>{S.arbolProcesos.abrir}</button>
               <button type="button" title={suelto ? S.catalogo.necesitaProyecto : undefined} disabled={suelto || ioBusy || modelador === null} onClick={abrirOrganigrama}>{S.organigrama.abrir}</button>
               <button type="button" title={suelto ? S.catalogo.necesitaProyecto : undefined} disabled={suelto || ioBusy || modelador === null} onClick={abrirRegistroRiesgos}>{S.registroRiesgos.abrir}</button>
+              <button type="button" title={suelto ? S.catalogo.necesitaProyecto : undefined} disabled={suelto || ioBusy || modelador === null} onClick={abrirMapaRiesgos}>{S.mapaRiesgos.abrir}</button>
               <button type="button" disabled={deshacerCatalogo === null} onClick={() => void deshacerCambioCatalogo()}>{S.catalogo.deshacer}</button>
               {mapas !== undefined && <button type="button" disabled={ioBusy || modelador === null} onClick={abrirListaMapas}>{S.mapas.abrirMenu}</button>}
               {(mapas?.length ?? 0) > 0 && <button type="button" disabled={ioBusy || modelador === null} onClick={abrirElMapa}>{S.mapas.abrirElMapa}</button>}
