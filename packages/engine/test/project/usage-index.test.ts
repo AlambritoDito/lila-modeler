@@ -5,10 +5,14 @@
  */
 import { describe, expect, test } from 'vitest';
 
-import { asVersion3, objectUses, processesOf, referencesOf, usageIndex, withProcesses, type CatalogObject, type ProjectDocument } from '../../src/project/index.js';
+import { asVersion3, decodeLilaArchive, objectUses, processesOf, referencesOf, usageIndex, withProcesses, type CatalogObject, type ProjectDocument } from '../../src/project/index.js';
 import { HOTEL_PROCESSES, hotelDocument, hotelModel } from './fixtures/catalog-hotel.js';
 import { AUDITOR, BILLING_CLERK, HOTEL_CATALOG, RECEPTIONIST as HOTEL_RECEPTIONIST, hotelRepository } from './fixtures/hotel.js';
 import { CTOR_KIT, FRONT_KIT, KIT_TABLE } from './fixtures/kit.js';
+import {
+  ARCHIVE_LOST, CARD_FRAUD, CONTROL_MISSING, DATA_LEAK, DOCUMENT_MISSING, KEY_CARD_AUDIT, LEGACY_RISK, LOST_KEYS, NIGHT_AUDIT,
+  NO_SHOW as NO_SHOW_RISK, OVERBOOKING, RECONCILIATION, SCALE_5X5, SCALE_MISSING, TOKENISATION, riskHotelLila,
+} from './fixtures/risk-hotel.js';
 
 const RECEPTIONIST: CatalogObject = { type: 'role', id: 'role-7k2m9q4x1pzd', name: 'Receptionist', revision: 1, unitRef: 'unit-b3r8w1c6k0qe' };
 const FRONT_OFFICE: CatalogObject = { type: 'unit', id: 'unit-b3r8w1c6k0qe', name: 'Front office', revision: 1 };
@@ -104,6 +108,43 @@ describe('list reference fields and objectUses (#780), on the test-only type `ki
     expect(index.uses[`role/${HOTEL_RECEPTIONIST}`]!.filter((u) => 'object' in u)).toEqual([]);
     expect(index.unresolved.filter((u) => 'object' in u)).toEqual([
       { object: `role/${AUDITOR}`, field: 'unitRef', type: 'unit', id: BILLING_CLERK, found: 'role' },
+    ]);
+  });
+});
+
+describe('usageIndex: risks and controls (#770)', () => {
+  test('evidence, scale, control and owner uses of the Risk Hotel, and its dangling references', async () => {
+    const index = await usageIndex(decodeLilaArchive(await riskHotelLila()).document);
+    const owner = (object: string) => ({ object, field: 'ownerRef' });
+    expect(index.uses[`document/${NIGHT_AUDIT}`]).toEqual([{ object: `control/${RECONCILIATION}`, field: 'evidenceRefs' }]);
+    expect(index.uses[`risk-scale/${SCALE_5X5}`]).toEqual(
+      [ARCHIVE_LOST, CARD_FRAUD, NO_SHOW_RISK, LOST_KEYS, OVERBOOKING].map((id) => ({ object: `risk/${id}`, field: 'scaleRef' })),
+    );
+    expect(index.uses[`control/${TOKENISATION}`]).toEqual([
+      expect.objectContaining({ slug: 'check-in', element: 'Task_Payment', relation: 'controlRef' }),
+      { object: `risk/${CARD_FRAUD}`, field: 'controlRefs' },
+      { object: `risk/${DATA_LEAK}`, field: 'controlRefs' },
+    ]);
+    expect(index.uses[`control/${KEY_CARD_AUDIT}`]).toEqual([]);
+    expect(index.uses[`role/${AUDITOR}`]).toEqual([
+      expect.objectContaining({ slug: 'check-in', element: 'Task_Payment', relation: 'responsibility:I' }),
+      expect.objectContaining({ slug: 'archive', element: 'Task_File', relation: 'responsibility:R' }),
+      owner(`control/${RECONCILIATION}`),
+      owner(`document/${NIGHT_AUDIT}`),
+      owner(`risk/${ARCHIVE_LOST}`),
+      owner(`risk/${DATA_LEAK}`),
+    ]);
+    expect(index.unresolved.map((u) => [u.type, u.id])).toEqual([
+      ['role', 'rol-legacy'],
+      ['risk', LEGACY_RISK],
+      ['document', DOCUMENT_MISSING],
+      ['control', CONTROL_MISSING],
+      ['risk-scale', SCALE_MISSING],
+    ]);
+    expect(index.unresolved.slice(-3)).toEqual([
+      { object: `control/${TOKENISATION}`, field: 'evidenceRefs', type: 'document', id: DOCUMENT_MISSING },
+      { object: `risk/${DATA_LEAK}`, field: 'controlRefs', type: 'control', id: CONTROL_MISSING },
+      { object: `risk/${DATA_LEAK}`, field: 'scaleRef', type: 'risk-scale', id: SCALE_MISSING },
     ]);
   });
 });
