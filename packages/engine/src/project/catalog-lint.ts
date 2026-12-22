@@ -289,9 +289,10 @@ export function brokenPoolLinks(document: ProjectDocument, links: readonly PoolL
 
 /**
  * `W-ENLACE-POOL` (RM-03 § 8.2), in catalog order and then link order: a malformed value, or a
- * link whose process or pool does not exist. `links` is `UsageIndex.poolLinks`.
+ * link whose process or pool does not exist. `links` is `UsageIndex.poolLinks`. A link may name any
+ * process, so `document` is the whole repository (it reads no model).
  */
-function poolLinkWarnings(document: ProjectDocument, links: readonly PoolLinkUse[], locale: Locale): CatalogWarning[] {
+export function poolLinkWarnings(document: ProjectDocument, links: readonly PoolLinkUse[], locale: Locale): CatalogWarning[] {
   const M = messages(locale).codes;
   return brokenPoolLinks(document, links).map(({ role, link, reason }): CatalogWarning => {
     const base = { code: 'W-ENLACE-POOL', object: catalogKey(role), field: 'poolLinks' } as const;
