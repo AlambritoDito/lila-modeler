@@ -310,64 +310,102 @@ function runBatch(document: ProjectDocument, rows: readonly PlannedRow[]): { doc
   for (const o of result.values()) listed(typesOf, o.id, o.type);
   /**
    * The checks of an assessment (RM-03 § 6.3) and of a scale that changes its number of levels
-   * (§ 6.2), each row against the others as the batch leaves them. A refused row changes what the
-   * others are checked against: only what it can affect is looked at again, so the cost stays
-   * proportional to the rows and the catalog however the refusals follow one another.
+   * (§ 6.2), against the catalog the batch leaves. The rule, in order:
+   *
+   * 1. What is wrong whatever the scale is (half a pair, values without `scaleRef`) is refused.
+   * 2. A scale keeps its levels only for a value **already stored** above the new number that no
+   *    row of the batch can bring within it or move away. A new value above the new number is its
+   *    own row's fault and never holds the scale.
+   * 3. Every row is then judged against the scales as they end up.
+   *
+   * A scale is decided after the scales its holders move to; a refused one is never taken back, so
+   * only scales of one batch that pass risks among themselves in a circle can be refused where
+   * another order would not.
+   * Each risk, row and scale is looked at a bounded number of times.
    */
   function checkAssessments(): void {
     const refuseRow = (s: Staged, problem: CatalogProblem): void => {
       outcomes[s.index] = refusalOf(rows[s.index]!, problem, new CatalogError(problem).message);
       drop([s]);
     };
-    const risks = [...live].filter((s) => s.after.type === 'risk');
-    // What is wrong whatever the scale is (half a pair, values without `scaleRef`) goes first.
-    for (const s of risks) {
+    const rowOfRisk = new Map<string, Staged>();
+    const rowsOnto = new Map<unknown, Staged[]>();
+    for (const s of [...live]) {
+      if (s.after.type !== 'risk') continue;
       const problem = assessmentProblem([], s.before, s.after);
       if (problem !== null) refuseRow(s, problem);
+      else {
+        rowOfRisk.set(s.after.id, s);
+        listed(rowsOnto, s.after['scaleRef'], s);
+      }
     }
-    const onScale = new Map<unknown, Map<string, CatalogObject>>();
-    const place = (risk: CatalogObject): void => {
-      const list = onScale.get(risk['scaleRef']);
-      if (list === undefined) onScale.set(risk['scaleRef'], new Map([[risk.id, risk]]));
-      else list.set(risk.id, risk);
-    };
-    for (const o of result.values()) if (o.type === 'risk') place(o);
-    const rowsOn = new Map<unknown, Staged[]>();
-    const queue: Staged[] = [];
-    for (const s of risks) {
-      if (!live.has(s)) continue;
-      queue.push(s);
-      listed(rowsOn, s.after['scaleRef'], s);
-    }
-    const resized = new Map<unknown, Staged>();
-    for (const s of live) if (s.before !== undefined && s.after.type === 'risk-scale') resized.set(s.after.id, s);
-    /** Refuses the scale row when one of `holders` is above its new number of levels. */
-    const checkScale = (s: Staged, holders: readonly CatalogObject[]): void => {
-      if (!live.has(s) || scaleInUseProblem(holders, s.before!, s.after) === null) return;
-      refuseRow(s, scaleInUseProblem([...(onScale.get(s.after.id)?.values() ?? [])], s.before!, s.after)!);
-      // The scale is as it was: the rows on it are checked again against that one.
-      for (const row of rowsOn.get(s.after.id) ?? []) queue.push(row);
-    };
-    for (const [id, s] of resized) checkScale(s, [...(onScale.get(id)?.values() ?? [])]);
-
     const grids = new Map<CatalogObject, readonly [number, number] | null>();
-    for (let next = 0; next < queue.length; next++) {
-      const s = queue[next]!;
-      if (!live.has(s)) continue;
+    /** Why the row cannot be written with the scales as they are now; `null` when it can. */
+    const rowProblem = (s: Staged): CatalogProblem | null => {
       const scale = result.get(`risk-scale/${String(s.after['scaleRef'])}`);
-      let problem = assessmentProblem(scale === undefined ? [] : [scale], s.before, s.after, grids);
+      const problem = assessmentProblem(scale === undefined ? [] : [scale], s.before, s.after, grids);
+      if (problem !== null || scale !== undefined) return problem;
       // As `assessRisk`: no level is given on a scale the repository does not have.
       const level = LEVEL_FIELDS.some((field) => s.after[field] !== undefined && s.after[field] !== s.before?.[field]);
-      if (problem === null && scale === undefined && level) {
-        problem = { reason: 'no-reference', field: 'scaleRef', type: 'risk-scale', id: String(s.after['scaleRef']) };
+      return level ? { reason: 'no-reference', field: 'scaleRef', type: 'risk-scale', id: String(s.after['scaleRef']) } : null;
+    };
+
+    const resized = new Map<unknown, Staged>();
+    for (const s of live) if (s.before !== undefined && s.after.type === 'risk-scale') resized.set(s.after.id, s);
+    /** By resized scale: its stored risks above a new number of levels, which may hold it. */
+    const above = new Map<unknown, CatalogObject[]>();
+    for (const o of catalog) {
+      const scale = o.type === 'risk' ? resized.get(o['scaleRef']) : undefined;
+      if (scale !== undefined && scaleInUseProblem([o], scale.before!, scale.after) !== null) listed(above, scale.after.id, o);
+    }
+    /** `true` when the stored risk `o` still has a value above `scale`'s new number of levels after the batch. */
+    const holds = (scale: Staged, o: CatalogObject): boolean => {
+      const row = rowOfRisk.get(o.id);
+      return scaleInUseProblem([row === undefined || rowProblem(row) !== null ? o : row.after], scale.before!, scale.after) !== null;
+    };
+
+    // A scale comes after those its holders move to (a walk of its own, not recursion).
+    const order: Staged[] = [];
+    const seen = new Set<Staged>();
+    const next = (scale: Staged): Staged[] =>
+      (above.get(scale.after.id) ?? []).flatMap((o) => resized.get(rowOfRisk.get(o.id)?.after['scaleRef']) ?? []);
+    for (const root of resized.values()) {
+      if (seen.has(root)) continue;
+      seen.add(root);
+      const stack = [{ scale: root, to: next(root), at: 0 }];
+      while (stack.length > 0) {
+        const top = stack[stack.length - 1]!;
+        const child = top.to[top.at++];
+        if (child === undefined) order.push(stack.pop()!.scale);
+        else if (!seen.has(child)) {
+          seen.add(child);
+          stack.push({ scale: child, to: next(child), at: 0 });
+        }
       }
-      if (problem === null) continue;
-      refuseRow(s, problem);
-      if (s.before === undefined) continue;
-      onScale.get(s.after['scaleRef'])?.delete(s.after.id);
-      place(s.before);
-      const again = resized.get(s.before['scaleRef']);
-      if (again !== undefined) checkScale(again, [s.before]);
+    }
+
+    const refused: Staged[] = [];
+    const refuseScale = (scale: Staged, holders: readonly CatalogObject[]): void => {
+      refuseRow(scale, scaleInUseProblem(holders, scale.before!, scale.after)!);
+      refused.push(scale);
+    };
+    for (const scale of order) {
+      if (!live.has(scale)) continue;
+      const holders = (above.get(scale.after.id) ?? []).filter((o) => holds(scale, o));
+      if (holders.length > 0) refuseScale(scale, holders);
+      // A scale that stays as it was may not take a row that used its new levels; the risk of that
+      // row stays where it is stored, and may hold that scale in turn.
+      for (let back = refused.pop(); back !== undefined; back = refused.pop()) {
+        for (const row of rowsOnto.get(back.after.id) ?? []) {
+          const from = row.before === undefined ? undefined : resized.get(row.before['scaleRef']);
+          if (from === undefined || !live.has(from) || rowProblem(row) === null) continue;
+          if (scaleInUseProblem([row.before!], from.before!, from.after) !== null) refuseScale(from, [row.before!]);
+        }
+      }
+    }
+    for (const s of rowOfRisk.values()) {
+      const problem = rowProblem(s);
+      if (problem !== null) refuseRow(s, problem);
     }
   }
 

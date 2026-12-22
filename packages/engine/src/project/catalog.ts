@@ -10,7 +10,10 @@
  * with travel too (`LilaPreserved.objects`), an unchanged object is written back with them;
  * otherwise (a browser reload) it is written canonically, with the same fields.
  */
+import { CONTROL_TOKENS, isDate } from './catalog-values.js';
 import { RESERVED } from './repository.js';
+
+export { CONTROL_TOKENS, isDate };
 
 /** The catalog types of lot A1 (owner, 2026-10-16) and of RM-03. Anything else is a type this build does not know. */
 export const CATALOG_TYPES = ['role', 'unit', 'system', 'document', 'position', 'person', 'risk-scale', 'risk', 'control'] as const;
@@ -87,12 +90,6 @@ const level: FieldRule = {
   holds: (value) => Number.isSafeInteger(value) && (value as number) >= 1,
   detail: 'must be an integer of at least 1.',
 };
-/** A calendar date as `YYYY-MM-DD`: `2026-02-30` is not one. */
-export function isDate(value: unknown): boolean {
-  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
-  const time = Date.parse(`${value}T00:00:00Z`);
-  return !Number.isNaN(time) && new Date(time).toISOString().startsWith(value);
-}
 /** @internal a level list a grid can be built from (RM-03 § 4.4). */
 export const isLevels = (value: unknown): value is string[] =>
   Array.isArray(value) && value.length >= 2 && value.length <= 10 && value.every((label) => typeof label === 'string' && label.trim() !== '');
@@ -123,13 +120,6 @@ function areBands(value: unknown, scale: CatalogObject): boolean {
     return true;
   });
 }
-
-/** The tokens of a control's three enum fields (RM-03 § 4.6): what a write accepts and MCP declares. */
-export const CONTROL_TOKENS = {
-  kind: ['preventive', 'detective', 'corrective'],
-  method: ['manual', 'semi-automated', 'automated'],
-  frequency: ['continuous', 'per-event', 'daily', 'weekly', 'monthly', 'quarterly', 'yearly', 'ad-hoc'],
-} as const;
 
 /**
  * The type-field rules of the types whose bad field makes an object read-only rather than excluded

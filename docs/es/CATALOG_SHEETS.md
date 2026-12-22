@@ -73,8 +73,14 @@ viaja con cada copia del archivo ([CATALOG_TYPES.md](../CATALOG_TYPES.md) § 4.3
 Las celdas de evaluación de una fila `risk` se comprueban juntas, contra el catálogo tal como lo
 deja toda la importación: cada par está completo, los valores necesitan un `scaleRef` que nombre una
 escala y caben en sus niveles. Una escala no cambia su número de niveles mientras un riesgo que la
-usa conserve un valor mayor; una importación que baja esos valores en el mismo archivo sí puede
-reducirla. Una importación nunca crea la escala por defecto.
+usa conserve un valor **guardado** mayor; una importación que baja o mueve esos valores en el mismo
+archivo sí puede reducirla. Un valor nuevo por encima del nuevo número de niveles se rechaza en su
+propia fila y no retiene la escala. Las escalas de un mismo archivo que se pasan
+riesgos en círculo pueden rechazarse donde dos importaciones no lo harían. Una importación nunca crea la escala por
+defecto.
+
+Una banda o un vínculo de recursos nuevo se escribe como `{ name, from }` o `{ process, pool }`:
+cualquier otro miembro de su JSON se omite sin aviso. Uno ya guardado conserva sus miembros.
 
 ## Reglas
 

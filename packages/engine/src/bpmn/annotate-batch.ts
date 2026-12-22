@@ -8,6 +8,7 @@
 import type { ModdleElement } from 'bpmn-moddle';
 import { agentToolMessages, type Locale } from '../messages/index.js';
 import { isCatalogId } from '../project/catalog.js';
+import { parseIdListCell, type IdListCell } from '../project/catalog-values.js';
 import {
   REF_KINDS,
   applyAnnotations,
@@ -307,35 +308,5 @@ export function formatIdListCell(ids: readonly string[]): string {
   return ids.every((id) => isCatalogId(id)) ? ids.join('; ') : JSON.stringify(ids);
 }
 
-export type IdListCell =
-  | { readonly ids: string[] }
-  | { readonly refusal: 'invalid' | 'duplicate-reference'; readonly detail: string };
-
-/**
- * Reads a list-of-ids cell (RM-03 § 10): one starting with `[` is a JSON array of strings; any other
- * is split on `;`, each part trimmed and empty parts dropped. A repeated id is refused, never
- * deduplicated.
- */
-export function parseIdListCell(text: string): IdListCell {
-  let ids: string[];
-  const trimmed = text.trim();
-  if (trimmed.startsWith('[')) {
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(trimmed);
-    } catch {
-      return { refusal: 'invalid', detail: trimmed };
-    }
-    if (!Array.isArray(parsed) || parsed.some((id) => typeof id !== 'string' || id.trim() === '')) return { refusal: 'invalid', detail: trimmed };
-    ids = parsed as string[];
-  } else {
-    ids = trimmed.split(';').map((part) => part.trim()).filter((part) => part !== '');
-  }
-  const seen = new Set<string>();
-  for (const id of ids) {
-    if (seen.has(id)) return { refusal: 'duplicate-reference', detail: id };
-    seen.add(id);
-  }
-  return { ids };
-}
+export { parseIdListCell, type IdListCell };
 

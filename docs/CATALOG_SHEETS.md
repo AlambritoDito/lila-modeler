@@ -70,8 +70,13 @@ with every copy of the file ([CATALOG_TYPES.md](CATALOG_TYPES.md) § 4.3).
 The assessment cells of a `risk` row are checked together, against the catalog as the whole import
 leaves it: each pair is complete, the values need a `scaleRef` that names a scale, and they are
 inside its levels. A scale does not change its number of levels while a risk on it keeps a higher
-value; an import that lowers those values in the same file may shrink it. An import never creates
-the default scale.
+**stored** value; an import that lowers or moves those values in the same file may shrink it. A new
+value above the new number of levels is refused on its own row and does not hold the scale. Scales of
+one file that pass risks among themselves in a circle may be refused where two imports would not. An
+import never creates the default scale.
+
+A new band or pool link is written as `{ name, from }` or `{ process, pool }`: any other member of
+its JSON is left out without notice. A stored one keeps its members.
 
 ## Rules
 

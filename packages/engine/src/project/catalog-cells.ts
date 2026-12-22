@@ -3,10 +3,10 @@
  * table editors of #805 and #811. Its own module, light on imports, because the package entry
  * (`@lila-modeler/engine`, the simulation worker's import) exports it.
  */
-import { parseIdListCell } from '../bpmn/annotate-batch.js';
 import { csvUnprefix } from '../csv.js';
 import type { ReadCell } from '../xlsx-read.js';
-import { CONTROL_TOKENS, isDate, type CatalogAttribute } from './catalog.js';
+import { CONTROL_TOKENS, isDate, parseIdListCell } from './catalog-values.js';
+import type { CatalogAttribute } from './catalog.js';
 
 /**
  * `TableColumnKind` of `catalog-table.ts`, repeated here (the same union, so the two are one type to

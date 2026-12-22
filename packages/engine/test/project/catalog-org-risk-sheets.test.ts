@@ -260,6 +260,7 @@ describe('assessments and scales against the state after the whole import', () =
   const row = (at: number, type: PlannedRow['type'], id: string, changes: Record<string, unknown>): PlannedRow => ({
     sheet: type, row: at, type, action: 'update', id, baseRevision: 1, fields: Object.keys(changes), changes,
   });
+  const template = syntheticOrg('s');
   const three = { likelihoodLevels: ['a', 'b', 'c'], bands: null };
   const summary = (rows: PlannedRow[]) => {
     const result = applyCatalogBatch(document, rows);
@@ -285,10 +286,95 @@ describe('assessments and scales against the state after the whole import', () =
     expect(summary([row(2, 'risk-scale', 'scale-a', three), row(3, 'risk', 'r1', { inherentLikelihood: 3 })])).toEqual([2, []]);
   });
 
-  test('a scale does not shrink under a value, stored or written', () => {
+  test('a stored value holds the scale unless a row of the batch brings it within', () => {
     expect(summary([row(2, 'risk-scale', 'scale-a', three)])).toEqual([0, [[2, 'likelihoodLevels', 'invalid']]]);
+    expect(summary([row(2, 'risk-scale', 'scale-a', three), row(3, 'risk', 'r1', { inherentLikelihood: 1 })])).toEqual([2, []]);
+    // A name alone corrects nothing.
+    expect(summary([row(2, 'risk-scale', 'scale-a', three), row(3, 'risk', 'r1', { name: 'renamed' })])).toEqual([1, [[2, 'likelihoodLevels', 'invalid']]]);
+  });
+
+  test('a new value above the new number of levels is refused alone, whatever the resize', () => {
     expect(summary([row(2, 'risk-scale', 'scale-a', three), row(3, 'risk', 'r1', { inherentLikelihood: 1 }), row(4, 'risk', 'r2', { inherentLikelihood: 5 })]))
-      .toEqual([2, [[2, 'likelihoodLevels', 'invalid']]]);
+      .toEqual([2, [[4, 'inherentLikelihood', 'invalid']]]);
+    // Growing: the typo of one row takes nothing with it.
+    const three3 = open([{ ...SCALE, likelihoodLevels: ['a', 'b', 'c'], bands: [] }, risk('a', assessed(1)), risk('b', assessed(1))]);
+    const grow = [row(2, 'risk-scale', 'scale-a', { likelihoodLevels: ['a', 'b', 'c', 'd', 'e'] }), row(3, 'risk', 'a', { inherentLikelihood: 5 }), row(4, 'risk', 'b', { inherentLikelihood: 6 })];
+    const result = applyCatalogBatch(three3, grow);
+    expect([result.applied, result.refused.map((r) => [r.row, r.column])]).toEqual([2, [[4, 'inherentLikelihood']]]);
+  });
+
+  test('random small batches agree with a brute-force oracle of the rule', () => {
+    let seed = 892;
+    const random = <T>(list: readonly T[]): T => list[(seed = (seed * 48271) % 2147483647) % list.length]!;
+    const ids = ['s1', 's2', 's3'];
+    const L = 'inherentLikelihood';
+    const I = 'inherentImpact';
+    const grid = (s: CatalogObject) => [(s.likelihoodLevels as string[]).length, (s.impactLevels as string[]).length] as const;
+    let compared = 0;
+    let skipped = 0;
+    for (let round = 0; round < 2000; round++) {
+      const scales = ids.map((id) => ({ ...SCALE, id, bands: [], likelihoodLevels: Array(random([3, 5])).fill('l'), impactLevels: Array(random([3, 5])).fill('l') }));
+      const risks = Array.from({ length: 4 }, (_, i) => risk(`r${i}`, { scaleRef: random(ids), [L]: random([1, 2, 3, 4, 5]), [I]: random([1, 2, 3, 4, 5]) }));
+      const rows: PlannedRow[] = [];
+      for (const s of scales) if (random([true, false])) rows.push(row(rows.length + 2, 'risk-scale', s.id, { likelihoodLevels: Array(random([2, 3, 5, 7])).fill('n'), impactLevels: Array(random([2, 3, 5, 7])).fill('n'), bands: null }));
+      for (const r of risks) {
+        if (random([true, false, false])) continue;
+        const changes: Record<string, unknown> = {};
+        for (const field of [L, I]) if (random([true, false])) changes[field] = random([1, 3, 5, 7]);
+        if (random([true, false, false])) changes.scaleRef = random(ids);
+        if (Object.keys(changes).length > 0) rows.push(row(rows.length + 2, 'risk', r.id, changes));
+      }
+      const base: ProjectDocument = { ...template, catalog: [...scales, ...risks] };
+      const result = applyCatalogBatch(base, rows);
+      const applied = new Set(rows.map((r) => r.row).filter((n) => !result.refused.some((x) => x.row === n)));
+
+      // The oracle: for each set of resizes, every row that is valid with it.
+      const resizes = rows.filter((r) => r.type === 'risk-scale' && JSON.stringify(grid(find(base, r.id!))) !== JSON.stringify(grid({ ...find(base, r.id!), ...r.changes } as CatalogObject)));
+      const judge = (chosen: ReadonlySet<string>) => {
+        const count = (id: unknown) => {
+          const stored = scales.find((s) => s.id === id)!;
+          return grid((chosen.has(stored.id) ? { ...stored, ...resizes.find((r) => r.id === id)!.changes } : stored) as CatalogObject);
+        };
+        const accepted = rows.filter((r) => {
+          if (r.type !== 'risk') return false;
+          const before = find(base, r.id!);
+          const after = { ...before, ...r.changes };
+          if (['scaleRef', L, I].every((f) => after[f] === before[f])) return true;
+          const [nl, ni] = count(after.scaleRef);
+          return (after[L] as number) <= nl && (after[I] as number) <= ni;
+        });
+        const held = (id: string) => {
+          const [old, now] = [grid(find(base, id)), grid({ ...find(base, id), ...resizes.find((r) => r.id === id)!.changes } as CatalogObject)];
+          return risks.some((o) => {
+            const change = accepted.find((r) => r.id === o.id);
+            const final = { ...o, ...change?.changes };
+            return final.scaleRef === id && ((old[0] !== now[0] && (final[L] as number) > now[0]) || (old[1] !== now[1] && (final[I] as number) > now[1]));
+          });
+        };
+        return { accepted, held };
+      };
+      const consistent = Array.from({ length: 1 << resizes.length }, (_, mask) => new Set(resizes.filter((_r, i) => mask & (1 << i)).map((r) => r.id!)))
+        .filter((chosen) => resizes.every((r) => (chosen.has(r.id!) ? !judge(chosen).held(r.id!) : judge(new Set([...chosen, r.id!])).held(r.id!))));
+      // Scales that pass risks in a circle are decided in no particular order; two or more moves may close one.
+      const trades = rows.filter((r) => r.type === 'risk' && r.changes.scaleRef !== undefined && r.changes.scaleRef !== find(base, r.id!).scaleRef
+        && [r.changes.scaleRef, find(base, r.id!).scaleRef].every((id) => resizes.some((x) => x.id === id)));
+      const final = result.document.catalog!;
+      for (const s of resizes.filter((r) => applied.has(r.row))) {
+        expect(judge(new Set(resizes.filter((r) => applied.has(r.row)).map((r) => r.id!))).held(s.id!), `${round} ${s.id} held`).toBe(false);
+      }
+      const oracle = judge(new Set(resizes.filter((r) => applied.has(r.row)).map((r) => r.id!)));
+      expect(rows.filter((r) => r.type === 'risk' && applied.has(r.row)), `${round} rows`).toEqual(oracle.accepted);
+      expect(final).toHaveLength(base.catalog!.length);
+      if (trades.length > 1) {
+        skipped++;
+        continue;
+      }
+      expect(consistent, `${round}`).toHaveLength(1);
+      expect([...consistent[0]!].sort(), `${round}`).toEqual(resizes.filter((r) => applied.has(r.row)).map((r) => r.id!).sort());
+      compared++;
+    }
+    expect(compared).toBeGreaterThan(1500);
+    expect(skipped).toBeGreaterThan(0);
   });
 
   test('a refused row that puts a high value back refuses the shrink, and the rows are checked again', () => {
@@ -393,21 +479,22 @@ describe('time bounds', () => {
 
   test('a chain of 15,000 scales and risks, each refusal causing the next', () => {
     const many = 15_000;
-    const scales: CatalogObject[] = Array.from({ length: many }, (_, i) => ({ ...SCALE, id: `s${i}`, bands: [] }));
-    // `z` keeps the first scale at five impact levels; risk `r<k>` is stored above three on the next one.
-    const risks = [risk('z', { scaleRef: 's0', inherentLikelihood: 1, inherentImpact: 4 }),
-      ...Array.from({ length: many - 1 }, (_, i) => risk(`r${i}`, { scaleRef: `s${i + 1}`, inherentLikelihood: 1, inherentImpact: 4 }))];
+    const scales: CatalogObject[] = Array.from({ length: many + 1 }, (_, i) => ({ ...SCALE, id: `s${i}`, bands: [] }));
+    // Risk `r<k>` is stored above three impact levels on scale k and moves to the next one, using its
+    // new likelihood levels; only `z` holds the last scale.
+    const stored = (id: string, scale: number) => risk(id, { scaleRef: `s${scale}`, inherentLikelihood: 1, inherentImpact: 4 });
+    const risks = [stored('z', many), ...Array.from({ length: many }, (_, i) => stored(`r${i}`, i))];
     const update = (at: number, type: PlannedRow['type'], id: string, changes: Record<string, unknown>): PlannedRow => ({
       sheet: type, row: at, type, action: 'update', id, baseRevision: 1, fields: Object.keys(changes), changes,
     });
-    // Each scale gains likelihood levels and loses impact levels; each risk moves down one scale, using the new ones.
+    // Each scale gains likelihood levels and loses impact levels.
     const rows = [
       ...scales.map((s, i) => update(i + 2, 'risk-scale', s.id, { likelihoodLevels: Array(7).fill('l'), impactLevels: ['a', 'b', 'c'], bands: null })),
-      ...risks.slice(1).map((r, i) => update(i + 2, 'risk', r.id, { scaleRef: `s${i}`, inherentLikelihood: 6, inherentImpact: 1 })),
+      ...risks.slice(1).map((r, i) => update(i + 2, 'risk', r.id, { scaleRef: `s${i + 1}`, inherentLikelihood: 6, inherentImpact: 1 })),
     ];
     const document: ProjectDocument = { ...syntheticOrg('s'), catalog: [...scales, ...risks] };
     const result = within(() => applyCatalogBatch(document, rows));
-    expect([result.applied, result.refused.length]).toEqual([0, many * 2 - 1]);
+    expect([result.applied, result.refused.length]).toEqual([0, many * 2 + 1]);
   }, 20_000);
 
   test('65,535 persons, planned and applied', () => {
