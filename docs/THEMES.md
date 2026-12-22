@@ -11,7 +11,7 @@ A Lila Modeler theme is a single JSON file with a flat object:
 `name` is the label the user sees in the theme list. `tokens` is a map
 from token name to value. The valid keys are **only** those in
 `apps/web/src/theme/tokens.ts` (`TOKEN_NAMES`), which are the ones from the
-brief `prompts/claude-design-ui.md`; the two built-in themes carry all 40. Color
+brief `prompts/claude-design-ui.md`; every built-in theme carries all 45. Color
 values are hex (`#rgb`, `#rrggbb`, or `#rrggbbaa`, the last one for `shadow`);
 `font.ui`, `font.mono`, and `font.diagram` are lists of CSS font
 families; `font.size.base` is a CSS length, and `density` is `compacta`,
@@ -51,6 +51,15 @@ import from LILA-114) has to catch that error and show it to the user; the
 smoke page in `main.tsx` does so in `--status-error`. Built-in
 themes are served as static files and requested via `fetch`, so
 changing a value in the JSON and reloading changes the UI without recompiling.
+
+## Risk band ramp (#785)
+
+`risk.band.1` … `risk.band.5` are the cell backgrounds of the risk heatmap. A risk scale stores no
+colors: with *k* bands, band *j* takes step `round(1 + (j − 1) × 4 / (k − 1))` (one band takes step
+1; more than five bands share steps). The text on them is `fg.primary`, so each step must give it at
+least 4.5:1, and neighbouring steps must differ in lightness, not in hue alone, over `bg.surface`
+(`theme.test.ts` checks both). The defaults in `tokens.css` are translucent (`#rrggbbaa`): a theme
+without these tokens keeps them, tinted over its own `bg.surface`, so a light theme stays light.
 
 ## Choosing a theme (LILA-113, minimal version)
 

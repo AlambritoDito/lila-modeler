@@ -138,6 +138,7 @@ export function menuTemplate(
         soloBpmn(deCatalogo(S.texto, 'texto')),
         deCatalogo(S.arbolProcesos, 'arbolProcesos'),
         deCatalogo(S.registroRiesgos, 'registroRiesgos'),
+        deCatalogo(S.mapaRiesgos, 'mapaRiesgos'),
         { label: S.deshacerCatalogo, enabled: estado.undoCatalog, click: () => send('deshacerCatalogo') },
         // #797: the in-window «Open the map» of #796 (RM-02 § 1.1); a loose diagram has no maps.
         { label: S.abrirElMapa, enabled: estado.maps && !estado.loose, click: () => send('abrirMapa') },

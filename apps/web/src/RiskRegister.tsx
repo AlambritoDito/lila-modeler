@@ -44,10 +44,16 @@ const porNombre = (a: { name?: string; id: string }, b: { name?: string; id: str
   collator.compare(a.name ?? a.id, b.name ?? b.id) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
 /** The first line of an error, cut short: a parser says where it failed on three more. */
-const unaLinea = (e: unknown): string => {
+export const unaLinea = (e: unknown): string => {
   const linea = (e instanceof Error ? e.message : String(e)).split('\n', 1)[0]!;
   return linea.length > 120 ? `${linea.slice(0, 119)}…` : linea;
 };
+
+/** Draws more rows or uses, and moves the focus to the first new one: the button that had it may be gone. */
+export function dibujarMas(dibujar: () => void, contenedor: Element, nuevos: string, antes: number): void {
+  flushSync(dibujar);
+  contenedor.querySelectorAll(nuevos)[antes]?.querySelector('button')?.focus();
+}
 
 async function leerProceso(documento: ProjectDocument, p: ReturnType<typeof processesOf>[number]): Promise<Proceso> {
   const solo: ProjectDocument = {
@@ -208,12 +214,6 @@ export function RiskRegister({ leer, mostrarIds, onExportar, onIr, onAbrirRiesgo
   const faltante = (id: string): string => (conCatalogo ? S.catalogo.noEnCatalogo(id) : id);
   const marca = (falta: boolean): string | undefined => (falta && conCatalogo ? 'no-resuelto' : undefined);
   const conId = (nombre: string, id: string): React.JSX.Element => <>{nombre}{mostrarIds && nombre !== id && <span className="registro-id">{id}</span>}</>;
-
-  /** Draws more rows or uses, and moves the focus to the first new one: the button that had it may be gone. */
-  function dibujarMas(dibujar: () => void, contenedor: Element, nuevos: string, antes: number): void {
-    flushSync(dibujar);
-    contenedor.querySelectorAll(nuevos)[antes]?.querySelector('button')?.focus();
-  }
 
   function ir(destino: { slug: string; element: string; nombre: string }, delProceso: boolean): void {
     cerrar();

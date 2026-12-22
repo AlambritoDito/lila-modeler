@@ -45,6 +45,7 @@ export const en = {
     catalogo: 'Catalog…',
     raci: 'RACI matrix…',
     registroRiesgos: 'Risk register…',
+    mapaRiesgos: 'Risk heatmap…',
     tablas: 'Tables…',
     texto: 'Read as text…',
     arbolProcesos: 'Process tree…',

@@ -5606,3 +5606,39 @@ select.tabla-editor { width: 100%; }
 .registro-fecha { white-space: nowrap; }
 .registro-tabla .registro-aviso, .registro-tabla .no-resuelto { color: var(--status-warning); }
 .registro-mas { margin-top: 8px; }
+/* #785: the risk heatmap. Its own scroll box keeps both headers in sight; square corners (#238). */
+.mapa-riesgos.catalogo { max-width: min(1200px, 96vw); width: 96vw; }
+.mapa-escala { align-items: center; display: flex; gap: 4px; }
+.mapa-escala select { max-width: 18rem; }
+.mapa-base { border: none; display: flex; gap: 12px; margin: 0; padding: 0; }
+.mapa-base legend { color: var(--fg-muted); float: left; margin-right: 4px; }
+.mapa-base label { align-items: center; display: flex; gap: 4px; white-space: nowrap; }
+.mapa-base input { padding: 0; }
+.mapa-cuerpo { flex: 1 1 auto; min-height: 0; overflow: auto; padding: calc(12px * var(--espacio, 1)) 16px; }
+.mapa-cuerpo > p { border: none; margin: 0 0 8px; padding: 0; }
+.mapa-rejilla { max-height: 85%; overflow: auto; }
+.mapa-rejilla table { background: var(--bg-surface); border-collapse: separate; border-spacing: 0; min-width: 100%; }
+.mapa-rejilla caption { color: var(--fg-muted); font-weight: 600; padding-bottom: 6px; text-align: left; }
+.mapa-rejilla th, .mapa-rejilla td { border: solid var(--border); border-radius: 0; border-width: 0 1px 1px 0; padding: calc(4px * var(--espacio, 1)) 8px; text-align: left; vertical-align: top; }
+.mapa-rejilla thead th { background: var(--bg-base); border-top-width: 1px; font-weight: 600; position: sticky; top: 0; z-index: 1; }
+.mapa-rejilla tr > :first-child { border-left-width: 1px; }
+.mapa-rejilla tbody th { background: var(--bg-base); font-weight: 600; left: 0; position: sticky; }
+.mapa-rejilla thead .mapa-esquina { left: 0; z-index: 2; }
+/* Long labels wrap; the sticky column headers stay low enough to leave the grid in sight (full text in `title`). */
+.mapa-rejilla th span { display: block; max-width: 10rem; overflow: auto; overflow-wrap: anywhere; }
+.mapa-rejilla thead th span { max-height: 6em; }
+.mapa-rejilla tbody th span { max-height: 12em; min-width: 7rem; }
+.mapa-casilla { max-width: 14rem; min-width: 7rem; overflow-wrap: anywhere; }
+.mapa-puntos { font-variant-numeric: tabular-nums; font-weight: 600; margin-right: 8px; }
+.mapa-riesgos .catalogo-uso { border-radius: 0; padding: 0; }
+.mapa-riesgos td .catalogo-uso:focus-visible { outline-color: currentColor; }
+.mapa-id { display: block; font-size: 11px; }
+.mapa-lista h3 { color: var(--status-warning); font-size: 1em; margin: calc(14px * var(--espacio, 1)) 0 4px; }
+.mapa-lista li { overflow-wrap: anywhere; }
+.mapa-lista .catalogo-uso { width: auto; }
+.mapa-detalle { color: var(--fg-muted); }
+.mapa-banda-1 { background: var(--risk-band-1); }
+.mapa-banda-2 { background: var(--risk-band-2); }
+.mapa-banda-3 { background: var(--risk-band-3); }
+.mapa-banda-4 { background: var(--risk-band-4); }
+.mapa-banda-5 { background: var(--risk-band-5); }
