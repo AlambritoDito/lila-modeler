@@ -1,19 +1,22 @@
 /**
  * The repository manual (#985, epic #914): one document for several processes — cover, contents and
  * a chapter per process with its diagram, its calls and what the process document says about it,
- * and at the end one annex per catalog type with the objects the chosen processes reach (#986).
+ * and at the end one annex per catalog type with the objects the chosen processes reach (#986), with
+ * what each KPI is worth on the manual's date (#989).
  * The result is a `ProcessDocument`, so `toDocx` and `toHtml` write it.
  *
  * Browser-safe and pure like `process-document.ts`: the diagrams are drawn here (`renderSvg`), the
  * PNG a Word file needs comes from the host (`rasterize`), and the date from the caller.
  */
 
-import { readAnnotations, readElementLabels, readTextNotes } from './bpmn/annotate.js';
+import { readAnnotations, readElementLabels, readTextNotes, type ElementLabel } from './bpmn/annotate.js';
 import { NO_PROCESS, parseBpmn, type ParseResult } from './bpmn/parse.js';
 import { renderSvg } from './bpmn/render-svg.js';
 import { agentToolMessages, messages, type Locale } from './messages/index.js';
 import { build, catalogName, indexCatalog, pictureScale, type CellLink, type DocBlock, type DocumentChartImage, type ProcessDocument } from './process-document.js';
 import { readableField, type CatalogObject, type KnownCatalogType } from './project/catalog.js';
+import { personRule } from './project/insights-persons.js';
+import { kpiReadings, type KpiReading } from './project/kpi-readings.js';
 import { processTree, type ProcessTree } from './project/process-tree.js';
 import { processesOf } from './project/repository.js';
 import { byName, riskAssessment, type RiskBasis } from './project/risk-views.js';
@@ -82,7 +85,7 @@ async function describe(
   document: ProjectDocument,
   process: RepositoryProcess,
   { date, locale, persons }: RepositoryManualOptions,
-): Promise<{ blocks: readonly DocBlock[]; left: readonly string[] }> {
+): Promise<{ blocks: readonly DocBlock[]; left: readonly string[]; elements: ReadonlyMap<string, ElementLabel> }> {
   const C = messages(locale).cli;
   const xml = process.model.xml;
   // The process the scenarios target, the one the app simulates (#546).
@@ -100,6 +103,7 @@ async function describe(
   if (lost) left.push(C.manualNoDescriptions());
   if (parsed.unsupported.length > 0) left.push(C.manualNotSimulated(parsed.unsupported.length));
   if (Object.keys(parsed.elsewhere ?? {}).length > 0) left.push(C.manualOtherProcesses());
+  const elements = await readElementLabels(xml);
   const { blocks } = build(
     {
       ir, annotations, textNotes, subprocesses, lanes, nodeLanes, laneParents, pool, poolName, types,
@@ -109,9 +113,9 @@ async function describe(
       withoutPersons: persons !== true,
     },
     undefined,
-    { chapter: await readElementLabels(xml) },
+    { chapter: elements },
   );
-  return { blocks, left };
+  return { blocks, left, elements };
 }
 
 /** «Calls» and «Called by» of `slug`, one process per row, linked to its chapter when it has one. */
@@ -201,8 +205,8 @@ const CELL_LINES = 30;
 
 /** One cell: its text, or the texts it links. */
 type Cell = string | readonly CellLink[];
-/** A column: its header, its relative width and the cell of an object. */
-type Column = readonly [header: string, width: number, cell: (object: CatalogObject) => Cell];
+/** A column: its header, its relative width and the cell of a row's item. */
+type Column<T = CatalogObject> = readonly [header: string, width: number, cell: (item: T) => Cell];
 
 /** `cell` in pieces of at most `CELL_LINES` lines of `width` characters. */
 function pieces(cell: Cell, width: number): Cell[] {
@@ -228,10 +232,10 @@ function pieces(cell: Cell, width: number): Cell[] {
 }
 
 /** The table of one annex: a row per object (more when a cell is very long), without empty columns. */
-function annexTable(
-  objects: readonly CatalogObject[],
-  columns: readonly Column[],
-  anchors: ReadonlyMap<CatalogObject, string>,
+function annexTable<T>(
+  objects: readonly T[],
+  columns: readonly Column<T>[],
+  anchors: ReadonlyMap<T, string>,
 ): { table: DocBlock; landscape: boolean } {
   const cells = objects.map((object) => columns.map(([, , cell]) => cell(object)));
   const kept = columns.flatMap((_, at) => (at === 0 || cells.some((row) => row[at]!.length > 0) ? [at] : []));
@@ -263,6 +267,155 @@ function annexTable(
   return { table, landscape };
 }
 
+/** One row of a table of KPI values: a reading of `kpiReadings`, told in words. */
+interface KpiRow {
+  readonly kpi: Cell;
+  readonly where: string;
+  readonly value: string;
+  readonly status: string;
+  readonly source: string;
+  readonly date: string;
+}
+
+/** The tables of KPI values (#989): the one of the KPIs annex, and per chapter the one of its KPIs. */
+interface KpiTables {
+  readonly annex: readonly DocBlock[];
+  /** By process slug. */
+  readonly chapters: ReadonlyMap<string, readonly DocBlock[]>;
+}
+
+/**
+ * What the listed KPIs are worth on the manual's date. Every value, status, reason and date is that
+ * of `kpiReadings`, in the words of `lila kpi status`; nothing is computed here. The annex lists the
+ * KPI as a whole and the places of the chosen processes; a chapter, the places of its process.
+ */
+async function kpiTables(
+  document: ProjectDocument,
+  index: UsageIndex,
+  chosen: readonly RepositoryProcess[],
+  labels: ReadonlyMap<string, string>,
+  elements: ReadonlyMap<string, ReadonlyMap<string, ElementLabel>>,
+  listed: readonly CatalogObject[],
+  referenced: ReadonlyMap<string, readonly CatalogObject[]>,
+  linked: (kpi: CatalogObject) => Cell,
+  { date: today, locale, persons, pause }: RepositoryManualOptions,
+): Promise<KpiTables> {
+  const C = messages(locale).cli;
+  const T = agentToolMessages(locale);
+  const chapters = new Map<string, readonly DocBlock[]>();
+  if (listed.length === 0) return { annex: [], chapters };
+  const kpis = new Map(listed.map((kpi) => [kpi.id, kpi]));
+  const reasons = T.kpiReasons();
+  const hidden = personRule(document);
+  /** `text`, unless it is the id of a person and they were not asked for. */
+  const shown = (text: string): string => (persons !== true && hidden(undefined, text) ? C.docPersonOmitted() : text);
+  // As `lila kpi status`: a run that could not be read may have been the newest.
+  const unread = (document.problems ?? []).filter((p) => /(^|\/)runs\//.test(p.file));
+  const bySlug = new Map(chosen.map((process) => [process.slug, process]));
+  const slugById = new Map(chosen.flatMap((p) => (p.id === undefined ? [] : [[p.id, p.slug] as const])));
+
+  /** A process of the manual, or one of its elements, by name: never by an id. */
+  const placeName = (slug: string, element: string | undefined): string => {
+    if (element === undefined) return labels.get(slug)!;
+    const found = elements.get(slug)?.get(element);
+    // Without the elements of the model, whether it is there is not known: only that it is an element.
+    if (found === undefined) return elements.has(slug) ? C.manualKpiNoElement() : C.manualElementType('');
+    return found.name.trim() !== '' ? found.name : C.manualElementType(found.type.slice(found.type.indexOf(':') + 1));
+  };
+  /** The scenario's own name and the replications of the stored run a simulated value was read from. */
+  const runText = (slug: string, { id, scenario }: { readonly id: string; readonly scenario: string }): string => {
+    const run = bySlug.get(slug)!.runs.find((r) => r.id === id && r.scenarioName === scenario)!;
+    const name: unknown = (run.inputs.scenario as { readonly name?: unknown }).name;
+    const said = typeof name === 'string' && name.trim() !== '' ? name : scenario.replace(/\.scenario\.json$/, '');
+    return C.manualKpiRun(shown(said), run.result.replications?.count ?? 1);
+  };
+
+  const row = (reading: KpiReading, slug: string | undefined, where: string): KpiRow => {
+    const { value } = reading;
+    const why = (): string => (Object.hasOwn(reasons, reading.reason!) ? reasons[reading.reason!]! : reading.reason!);
+    const status = value === null ? [] : [reading.status === null ? T.kpiNoStatus(why()) : T.kpiStatusWord(reading.status)];
+    if (reading.old !== null) status.push(T.kpiOld(reading.old));
+    const source: string[] = [];
+    if (value !== null) {
+      source.push(C.manualKpiSource(value.source));
+      if (value.origin !== undefined) source.push(shown(value.origin));
+      if (value.run !== undefined) source.push(runText(slug!, value.run));
+    }
+    const simulated = readableField(kpis.get(reading.kpi)!, 'source') === 'simulated';
+    const broken = slug !== undefined && unread.some((p) => p.file.startsWith(`processes/${slug}/runs/`) || p.file.startsWith('runs/'));
+    if (simulated && broken) source.push(T.kpiUnreadRun());
+    return {
+      kpi: linked(kpis.get(reading.kpi)!),
+      where,
+      // 12 significant digits, those the status is judged on.
+      value:
+        value === null
+          ? T.kpiNoValue(why())
+          : `${Number(value.value.toPrecision(12))}${value.unit === undefined ? '' : ` ${shown(value.unit)}`}`,
+      status: status.join('; '),
+      source: source.join(', '),
+      date: value === null ? '' : (value.date ?? C.manualKpiUndated()),
+    };
+  };
+  const columns: readonly Column<KpiRow>[] = [
+    [C.manualObjectType('kpi'), 3, (r) => r.kpi],
+    [C.manualColumn('where'), 2.5, (r) => r.where],
+    [C.manualColumn('value'), 2, (r) => r.value],
+    [C.manualColumn('status'), 2, (r) => r.status],
+    [C.manualColumn('source'), 3, (r) => r.source],
+    [C.manualColumn('date'), 2.5, (r) => r.date],
+  ];
+  const table = (rows: readonly KpiRow[]): DocBlock => annexTable(rows, columns, new Map()).table;
+
+  /** Per KPI, in the order of the readings: a KPI without a row of its own still gets one. */
+  const byKpi = new Map<string, KpiRow[]>();
+  let elsewhere = 0;
+  for (const reading of await kpiReadings({ ...document, catalog: listed }, index, { today })) {
+    const { place } = reading;
+    const slug = place === null ? undefined : slugById.get(place.process);
+    let rows = byKpi.get(reading.kpi);
+    if (rows === undefined) byKpi.set(reading.kpi, (rows = []));
+    if (place !== null && slug === undefined) elsewhere++;
+    else rows.push(row(reading, slug, place === null ? T.kpiWhole() : place.element === undefined ? labels.get(slug!)! : `${labels.get(slug!)!} › ${placeName(slug!, place.element)}`));
+  }
+  const annexRows = [...byKpi].flatMap(([id, rows]) =>
+    rows.length > 0 ? rows : [{ kpi: linked(kpis.get(id)!), where: '', value: C.manualKpiOnlyElsewhere(), status: '', source: '', date: '' }]);
+  const annex: DocBlock[] = [{ kind: 'heading', level: 2, text: C.manualKpiValues(today) }];
+  if (elsewhere > 0) annex.push({ kind: 'paragraph', text: C.manualKpiElsewhere(elsewhere) });
+  if (annexRows.length > 0) annex.push(table(annexRows));
+
+  for (const [slug, objects] of referenced) {
+    const mine = objects.filter((object) => object.type === 'kpi');
+    if (mine.length === 0) continue;
+    await pause?.();
+    const { id, name, model, scenarios, scenarioRevisions, runs } = bySlug.get(slug)!;
+    const ids = new Set(mine.map((object) => object.id));
+    // Only this process and what its chapter can show: `kpiReadings` sorts and reads all it is given.
+    const own: ProjectDocument = {
+      ...document,
+      catalog: mine,
+      measurements: (document.measurements ?? []).flatMap((file) =>
+        ids.has(file.id) ? [{ ...file, measurements: file.measurements.filter((m) => m.process === undefined || m.process === id) }] : []),
+      process: { ...(id === undefined ? {} : { id }), slug, name },
+      model,
+      scenarios,
+      scenarioRevisions,
+      runs,
+      processes: [],
+    };
+    // A process without an id has no place a value could name.
+    const readings = await kpiReadings(own, index, { today, process: id ?? '' });
+    if (readings.length === 0) continue;
+    const rows = readings.map((reading) => {
+      const at = reading.at!;
+      const where = placeName(slug, at.element);
+      return row(reading, slug, reading.place === null ? T.kpiShownFor(where) : where);
+    });
+    chapters.set(slug, [{ kind: 'heading', level: 2, text: C.manualKpiHeading() }, table(rows)]);
+  }
+  return { annex, chapters };
+}
+
 /** What the annexes add: the closing blocks, and per chapter the table of its objects. */
 interface Catalog {
   readonly annexes: readonly DocBlock[];
@@ -276,7 +429,7 @@ interface Catalog {
  * The catalog objects the chosen processes reach: those their models reference, then, repeatedly,
  * what the fields of those refer to and the positions that hold a reached role.
  */
-function catalogParts(
+async function catalogParts(
   document: ProjectDocument,
   index: UsageIndex,
   chosen: readonly RepositoryProcess[],
@@ -285,8 +438,10 @@ function catalogParts(
   incomplete: readonly DocBlock[],
   /** Said only over the annexes, where the counts are. */
   uncounted: readonly DocBlock[],
-  { locale, persons }: RepositoryManualOptions,
-): Catalog {
+  elements: ReadonlyMap<string, ReadonlyMap<string, ElementLabel>>,
+  options: RepositoryManualOptions,
+): Promise<Catalog> {
+  const { locale, persons } = options;
   const C = messages(locale).cli;
   const T = agentToolMessages(locale);
   const catalog = formatVersionOf(document) === 3 ? (document.catalog ?? []) : [];
@@ -456,6 +611,11 @@ function catalogParts(
     { kind: 'paragraph', text: omitted.length === 0 ? C.manualNothingOmitted() : C.manualOmitted(omitted.join(', ')) },
     ...incomplete,
   ];
+  const values = await kpiTables(
+    document, index, chosen, labels, elements, listed.get('kpi')!, referenced,
+    (kpi) => [{ text: name[2](kpi) as string, anchor: anchors.get(kpi) }],
+    options,
+  );
   const annexes: DocBlock[] = [];
   for (const [type, objects] of listed) {
     if (objects.length === 0) continue;
@@ -465,6 +625,7 @@ function catalogParts(
     annexes.push({ kind: 'heading', level: 1, text: C.manualAnnex(type), pageBreakBefore: true, ...run });
     if (first) for (const block of [...opening, ...uncounted]) annexes.push({ ...block, ...run });
     annexes.push({ ...table, ...run });
+    if (type === 'kpi') for (const block of values.annex) annexes.push({ ...block, ...run });
   }
 
   const chapters = new Map<string, readonly DocBlock[]>();
@@ -479,6 +640,7 @@ function catalogParts(
         rows: objects.map((o) => [C.manualObjectType(o.type as AnnexType), name[2](o) as string]),
         links: objects.map((o) => [undefined, anchors.get(o)]),
       },
+      ...(values.chapters.get(slug) ?? []),
     ]);
   }
   return { annexes, chapters, cover: annexes.length === 0 ? opening : [] };
@@ -522,6 +684,8 @@ export async function buildRepositoryManual(document: ProjectDocument, options: 
   blocks.push({ kind: 'contents', title: C.docContents() });
   /** Where each chapter's catalog table goes: the index is built after the chapters, then they are filled in. */
   const tables: (readonly [number, string])[] = [];
+  /** By slug: what each model's elements are called. */
+  const elements = new Map<string, ReadonlyMap<string, ElementLabel>>();
 
   for (const [at, process] of chosen.entries()) {
     await pause?.();
@@ -538,6 +702,7 @@ export async function buildRepositoryManual(document: ProjectDocument, options: 
     try {
       const read = await describe(document, process, options);
       content = read.blocks;
+      elements.set(process.slug, read.elements);
       for (const line of read.left) missing(line);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -607,7 +772,7 @@ export async function buildRepositoryManual(document: ProjectDocument, options: 
     uncounted.push({ kind: 'paragraph', text: line });
     for (const process of others) notes.push(C.manualNote(labels.get(process.slug)!, `${line} ${process.message}`));
   }
-  const { annexes, chapters, cover } = catalogParts(document, index, chosen, labels, anchors, incomplete, uncounted, options);
+  const { annexes, chapters, cover } = await catalogParts(document, index, chosen, labels, anchors, incomplete, uncounted, elements, options);
   // From the last, so the earlier places hold.
   for (const [at, slug] of tables.reverse()) blocks.splice(at, 0, ...(chapters.get(slug) ?? []));
   blocks.splice(contentsAt, 0, ...cover);

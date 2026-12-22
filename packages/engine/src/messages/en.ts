@@ -77,6 +77,7 @@ const MANUAL_COLUMNS: Record<ManualColumn, string> = {
   name: 'Name', description: 'Description', parent: 'Parent unit', roles: 'Roles', head: 'Heads its unit', heldBy: 'Held by', url: 'URL',
   file: 'File', assessedOn: 'Assessed on', evidence: 'Evidence', measuredIn: 'Unit', target: 'Target', direction: 'Direction',
   source: 'Source', attributes: 'Attributes', usedIn: 'Used in', positions: 'Positions',
+  where: 'Where', value: 'Value', status: 'Status', date: 'Date',
 };
 
 /** Typed by `RefKind`: a new kind does not compile until it has its word. */
@@ -798,6 +799,14 @@ export const en: Catalog = {
     manualUncounted: (processes) => `The counts of other processes may be too low: these processes could not be read: ${processes}.`,
     manualAttached: (mediaType, size) => `Attached file: ${mediaType}, ${size}`,
     manualBytes: (size) => `${size} bytes`,
+    manualKpiHeading: () => 'KPIs of this process',
+    manualKpiValues: (date) => `KPI values on ${date}`,
+    manualKpiRun: (scenario, replications) => `scenario ${scenario}, ${replications === 1 ? '1 replication' : `${replications} replications`}`,
+    manualKpiUndated: () => 'date not recorded',
+    manualKpiNoElement: () => 'an element that is not in the model',
+    manualKpiOnlyElsewhere: () => 'its only entries are at places outside the processes of this manual',
+    manualKpiElsewhere: (count) =>
+      `${count === 1 ? '1 row is' : `${count} rows are`} not listed: of places in processes this manual does not include.`,
     manualKpiDirection: (token) => {
       const names = new Map([['higher', 'Higher is better'], ['lower', 'Lower is better'], ['target', 'On target']]);
       return names.get(token) ?? token;
