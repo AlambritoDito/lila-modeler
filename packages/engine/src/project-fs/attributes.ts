@@ -28,6 +28,7 @@ import {
   type Annotations,
   type AttributeDefinition,
 } from '../bpmn/index.js';
+import { prefixesFirst } from '../bpmn/preserve.js';
 import { agentToolMessages, messages, type Locale } from '../messages/index.js';
 import { definitionList, readElements, withModelXml, type LilaTarget } from './agent-tools.js';
 import { lilaWritten, openLilaProcess, writeLilaProject } from './input.js';
@@ -153,77 +154,80 @@ export async function defineLilaAttribute(request: DefineAttributeRequest): Prom
   if (!remove && (name === undefined || type === undefined || appliesTo === undefined)) throw new Error(T.attributeIncomplete());
   const lila = await openLilaProcess(request.file, { process: request.process, locale });
   const xml = lila.process.model.xml;
-  const { elements, annotations } = await readElements(xml, locale);
-  const { definitions: current, stray } = definitionsIn(elements, annotations);
+  // A prefix the file uses for another namespace is said before any other refusal (RM-06 § 2.2).
+  return prefixesFirst(xml, async () => {
+    const { elements, annotations } = await readElements(xml, locale);
+    const { definitions: current, stray } = definitionsIn(elements, annotations);
 
-  const key = name?.trim().toLowerCase();
-  const before =
-    (id !== undefined
-      ? current.find((d) => d.id === id)
-      : current.find((d) => d.appliesTo === appliesTo && d.name.trim().toLowerCase() === key)) ?? null;
-  if (id !== undefined && before === null && !remove) throw new Error(T.attributeUnknownId(id, definitionList(current, locale)));
-  const others = current.filter((d) => d !== before);
+    const key = name?.trim().toLowerCase();
+    const before =
+      (id !== undefined
+        ? current.find((d) => d.id === id)
+        : current.find((d) => d.appliesTo === appliesTo && d.name.trim().toLowerCase() === key)) ?? null;
+    if (id !== undefined && before === null && !remove) throw new Error(T.attributeUnknownId(id, definitionList(current, locale)));
+    const others = current.filter((d) => d !== before);
 
-  let after: AttributeDefinition | null = null;
-  if (!remove) {
-    after = normalizeAttributeDefinition({
-      id: before?.id ?? attributeIdFor(name!, idsOf(xml)),
-      name: name!,
-      type: type!,
-      appliesTo: appliesTo!,
-      // A default is trimmed like the name and the options (#645); a blank one is no default.
-      ...(request.default === undefined ? {} : { default: request.default.trim() }),
-      ...(request.options === undefined ? {} : { options: [...request.options] }),
-    });
-    checkDefinition(after, others, locale);
-  }
-
-  // Values that no longer fit: all of a removed definition's; after a retype, a move to another
-  // element type or options taken away, the ones that do not fit any more (the dialog's «clear»).
-  const reshaped =
-    before !== null &&
-    (after === null ||
-      after.type !== before.type ||
-      after.appliesTo !== before.appliesTo ||
-      (before.options ?? []).some((option) => !(after!.options ?? []).includes(option)));
-  const drops = (elementId: string, ref: string, value: string): boolean =>
-    reshaped &&
-    ref === before!.id &&
-    (after === null ||
-      categoryOf(elements[elementId]?.type ?? '') !== after.appliesTo ||
-      validateAttributeValue(after, value) !== null);
-  const removedValues: RemovedAttributeValue[] = [];
-  for (const [elementId, own] of Object.entries(annotations)) {
-    for (const { ref, value } of own.attributes ?? []) if (drops(elementId, ref, value)) removedValues.push({ elementId, value });
-  }
-
-  const definitions = after === null ? others : before === null ? [...current, after] : current.map((d) => (d === before ? after! : d));
-  // Copies outside the canonical place (or repeated) are consolidated by any save, as in the app.
-  const changed = !same(before, after) || removedValues.length > 0 || stray;
-  const dryRun = request.dryRun === true;
-  let written: ReturnType<typeof lilaWritten> | null = null;
-  if (changed) {
-    let next: string;
-    try {
-      next = await writeAttributeDefinitions(xml, definitions, (value) => drops(value.elementId, value.ref, value.value));
-    } catch (error) {
-      if (error instanceof AnnotationContentLossError) throw new Error(T.contentLoss(describeContentLoss(error.issues, messages(locale).cli)));
-      throw error;
+    let after: AttributeDefinition | null = null;
+    if (!remove) {
+      after = normalizeAttributeDefinition({
+        id: before?.id ?? attributeIdFor(name!, idsOf(xml)),
+        name: name!,
+        type: type!,
+        appliesTo: appliesTo!,
+        // A default is trimmed like the name and the options (#645); a blank one is no default.
+        ...(request.default === undefined ? {} : { default: request.default.trim() }),
+        ...(request.options === undefined ? {} : { options: [...request.options] }),
+      });
+      checkDefinition(after, others, locale);
     }
-    if (!dryRun) written = lilaWritten(lila, await writeLilaProject(lila, withModelXml(lila.document, lila.process.slug, next), locale));
-  }
-  return {
-    file: lila.file,
-    // The slug in the file as written (#613): a one-process version 2 archive is version 1 after it.
-    process: written === null ? lila.process.slug : written.slug,
-    dryRun,
-    changed,
-    written: written !== null,
-    before,
-    after,
-    removedValues,
-    definitions,
-  };
+
+    // Values that no longer fit: all of a removed definition's; after a retype, a move to another
+    // element type or options taken away, the ones that do not fit any more (the dialog's «clear»).
+    const reshaped =
+      before !== null &&
+      (after === null ||
+        after.type !== before.type ||
+        after.appliesTo !== before.appliesTo ||
+        (before.options ?? []).some((option) => !(after!.options ?? []).includes(option)));
+    const drops = (elementId: string, ref: string, value: string): boolean =>
+      reshaped &&
+      ref === before!.id &&
+      (after === null ||
+        categoryOf(elements[elementId]?.type ?? '') !== after.appliesTo ||
+        validateAttributeValue(after, value) !== null);
+    const removedValues: RemovedAttributeValue[] = [];
+    for (const [elementId, own] of Object.entries(annotations)) {
+      for (const { ref, value } of own.attributes ?? []) if (drops(elementId, ref, value)) removedValues.push({ elementId, value });
+    }
+
+    const definitions = after === null ? others : before === null ? [...current, after] : current.map((d) => (d === before ? after! : d));
+    // Copies outside the canonical place (or repeated) are consolidated by any save, as in the app.
+    const changed = !same(before, after) || removedValues.length > 0 || stray;
+    const dryRun = request.dryRun === true;
+    let written: ReturnType<typeof lilaWritten> | null = null;
+    if (changed) {
+      let next: string;
+      try {
+        next = await writeAttributeDefinitions(xml, definitions, (value) => drops(value.elementId, value.ref, value.value));
+      } catch (error) {
+        if (error instanceof AnnotationContentLossError) throw new Error(T.contentLoss(describeContentLoss(error.issues, messages(locale).cli)));
+        throw error;
+      }
+      if (!dryRun) written = lilaWritten(lila, await writeLilaProject(lila, withModelXml(lila.document, lila.process.slug, next), locale));
+    }
+    return {
+      file: lila.file,
+      // The slug in the file as written (#613): a one-process version 2 archive is version 1 after it.
+      process: written === null ? lila.process.slug : written.slug,
+      dryRun,
+      changed,
+      written: written !== null,
+      before,
+      after,
+      removedValues,
+      definitions,
+    };
+  }, locale);
 }
 
 export interface LilaAttributeList {

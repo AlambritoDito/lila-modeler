@@ -21,6 +21,9 @@ export interface AgentToolMessages {
   emptyRoleRef: () => string;
   unknownRefKind: (kind: string, accepted: string) => string;
   emptyRef: (kind: string) => string;
+  // Suppliers and customers (RM-06 § 7)
+  notAProcess: (id: string) => string;
+  partyType: (type: string) => string;
   unknownAttribute: (key: string, available: string) => string;
   ambiguousAttribute: (name: string, ids: string) => string;
   attributeNotApplicable: (name: string, appliesTo: string, id: string, category: string) => string;
@@ -64,6 +67,7 @@ export interface AgentToolMessages {
   bpmnEmpty: () => string;
   // #645: a model whose simulated process is left undrawn by `create_project` / `put_process_bpmn`
   diagramUnreadable: (detail: string) => string;
+  diagramRefused: (detail: string) => string;
   diagramPartial: (missing: readonly string[]) => string;
   diagramLayoutFailed: (detail: string) => string;
   putScenarioBroken: (detail: string) => string;
@@ -214,6 +218,8 @@ export interface AgentToolMessages {
   patchDryRun: (entry: string) => string;
   patchManifestUnreadable: (manifest: string) => string;
   patchManifestMissing: (manifest: string) => string;
+  patchManifestNeverWritten: (manifest: string) => string;
+  patchSaveCut: (project: string) => string;
   patchProjectBusy: (lock: string) => string;
   patchNotRaised: (project: string) => string;
   patchRequired: () => string;
@@ -454,6 +460,8 @@ const en: AgentToolMessages = {
   emptyRoleRef: () => 'every responsibility needs a roleRef.',
   unknownRefKind: (kind, accepted) => `"${kind}" is not a kind of reference; use one of ${accepted}.`,
   emptyRef: (kind) => `a ${kind} reference cannot be empty.`,
+  notAProcess: (id) => `${id}: suppliers and customers go on a process, or on a pool that has one.`,
+  partyType: (type) => `a supplier or customer is a role or a unit, not "${type}".`,
   unknownAttribute: (key, available) => `no extended attribute has the id or name "${key}"; defined: ${available}.`,
   ambiguousAttribute: (name, ids) => `the name "${name}" is shared by the attributes ${ids}; use the id.`,
   attributeNotApplicable: (name, appliesTo, id, category) =>
@@ -501,6 +509,7 @@ const en: AgentToolMessages = {
   putReplaceName: () => 'with mode "replace" the process keeps its name; `name` only names a process that is added. Nothing was written.',
   putEmptyName: () => '`name` cannot be blank: leave it out to name the process after its pool, process or file. Nothing was written.',
   bpmnEmpty: () => '`bpmn` is empty: give inline BPMN XML (starting with `<`) or the path to a .bpmn file. Nothing was written.',
+  diagramRefused: (detail) => `the process it simulates has no diagram (BPMN DI) and was saved as given: ${detail}`,
   diagramUnreadable: (detail) =>
     `the process it simulates has no diagram (BPMN DI) and was saved as given: bpmn-moddle cannot read the model whole (${detail}), so laying it out would lose that content. export_diagram cannot draw it; add the diagram in a BPMN editor.`,
   diagramPartial: (missing) =>
@@ -831,6 +840,10 @@ const en: AgentToolMessages = {
   scenarioShowNotes: (count) => `${count} ${count === 1 ? 'note' : 'notes'} from the validator:`,
   scenarioShowRunnable: (runnable) => (runnable ? 'It can run.' : 'It cannot run as it is: see the errors above.'),
   patchDryRun: (entry) => `Dry run: the result validates and would be written to ${entry}; nothing was written.`,
+  patchManifestNeverWritten: (manifest) =>
+    `${manifest} is missing and only a temporary copy of it is there: a save that was creating this project was cut short, or is running. Nothing was written. Wait for it and try again; if none is running, delete the "lila-project.json.tmp-*" leftovers.`,
+  patchSaveCut: (project) =>
+    `another program took over while this write was paused, so it stopped halfway: the files of ${project} may be from two saves. The previous copies are beside them (*.prev-*). Check them, then try again.`,
   patchManifestMissing: (manifest) =>
     `${manifest} is missing while a save has its folder open, or one was cut short. Nothing was written. Wait for the save to end and try again; if none is running, rename the newest "lila-project.json.prev-*" back to "lila-project.json" (or, if the folder is no longer a project, delete the "lila-project.json.*" leftovers).`,
   patchProjectBusy: (lock) =>
@@ -963,6 +976,8 @@ const es: AgentToolMessages = {
   emptyRoleRef: () => 'cada responsabilidad necesita un roleRef.',
   unknownRefKind: (kind, accepted) => `"${kind}" no es un tipo de referencia; usa uno de ${accepted}.`,
   emptyRef: (kind) => `una referencia ${kind} no puede estar vacía.`,
+  notAProcess: (id) => `${id}: los proveedores y clientes van en un proceso, o en un pool que tenga uno.`,
+  partyType: (type) => `un proveedor o cliente es un rol o una unidad, no "${type}".`,
   unknownAttribute: (key, available) => `ningún atributo extendido tiene el id o el nombre "${key}"; definidos: ${available}.`,
   ambiguousAttribute: (name, ids) => `el nombre "${name}" lo comparten los atributos ${ids}; usa el id.`,
   attributeNotApplicable: (name, appliesTo, id, category) =>
@@ -1010,6 +1025,7 @@ const es: AgentToolMessages = {
   putReplaceName: () => 'con mode "replace" el proceso conserva su nombre; `name` solo nombra un proceso que se añade. No se escribió nada.',
   putEmptyName: () => '`name` no puede estar en blanco: omítelo para que el proceso tome el nombre de su pool, de su proceso o del archivo. No se escribió nada.',
   bpmnEmpty: () => '`bpmn` está vacío: da el XML BPMN en línea (empieza por `<`) o la ruta de un .bpmn. No se escribió nada.',
+  diagramRefused: (detail) => `el proceso que simula no tiene diagrama (BPMN DI) y se guardó como llegó: ${detail}`,
   diagramUnreadable: (detail) =>
     `el proceso que simula no tiene diagrama (BPMN DI) y se guardó como llegó: bpmn-moddle no puede leer el modelo entero (${detail}), así que maquetarlo perdería ese contenido. export_diagram no puede dibujarlo; añade el diagrama en un editor BPMN.`,
   diagramPartial: (missing) =>
@@ -1341,6 +1357,10 @@ const es: AgentToolMessages = {
   scenarioShowNotes: (count) => `${count} ${count === 1 ? 'nota' : 'notas'} del validador:`,
   scenarioShowRunnable: (runnable) => (runnable ? 'Se puede correr.' : 'No se puede correr así: mira los errores de arriba.'),
   patchDryRun: (entry) => `Simulacro: el resultado valida y se escribiría en ${entry}; no se escribió nada.`,
+  patchManifestNeverWritten: (manifest) =>
+    `falta ${manifest} y solo hay una copia temporal suya: un guardado que creaba este proyecto quedó cortado, o está en curso. No se escribió nada. Espera y vuelve a intentarlo; si no hay ninguno en curso, borra los restos "lila-project.json.tmp-*".`,
+  patchSaveCut: (project) =>
+    `otro programa tomó el relevo mientras esta escritura estaba detenida y se cortó a la mitad: los archivos de ${project} pueden ser de dos guardados. Las copias anteriores quedan al lado (*.prev-*). Revísalas y vuelve a intentarlo.`,
   patchManifestMissing: (manifest) =>
     `falta ${manifest} mientras un guardado tiene abierta su carpeta, o uno quedó cortado. No se escribió nada. Espera a que termine y vuelve a intentarlo; si no hay ninguno en curso, devuelve el nombre "lila-project.json" al "lila-project.json.prev-*" más reciente (o, si la carpeta ya no es un proyecto, borra los restos "lila-project.json.*").`,
   patchProjectBusy: (lock) =>

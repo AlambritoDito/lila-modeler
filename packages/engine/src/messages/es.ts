@@ -1085,6 +1085,7 @@ export const es: Catalog = {
     lossDanglingRef: (property, ref, element) =>
       `"${element}" hace referencia a "${ref}" (${property}), un id que ningún elemento tiene, y lo que este cambio hace de "${element}" no tiene sitio para esa referencia; quita antes la referencia del modelo, o deja "${element}" fuera del cambio`,
     lossOther: (detail) => `${detail} (el lector BPMN descartaría este contenido; quítalo o corrígelo en el archivo)`,
+    prefixInUse: (prefix, iri) => `este archivo usa el prefijo "${prefix}" para ${iri}, así que no se puede escribir.`,
     editUnknownId: (id) => `"${id}" no es el id de un elemento del modelo.`,
     editNotAStep: (id, type) => `"${id}" es un ${type}, no un paso (tarea, gateway, evento o subproceso).`,
     editOtherProcess: (id, process) => `"${id}" no está en el proceso que se edita (${process}).`,

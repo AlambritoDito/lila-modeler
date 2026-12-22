@@ -169,3 +169,14 @@ export function marcarExportador(xml: string): string {
     escribirAtributo(escribirAtributo(tag, 'exporter', EXPORTER), 'exporterVersion', version),
   );
 }
+
+const NAMED_ENTITIES: Readonly<Record<string, string>> = { lt: '<', gt: '>', quot: '"', apos: "'", amp: '&' };
+
+/** An attribute value with its entity and character references decoded (`&amp;`, `&#38;`, `&#x26;`). */
+export function unescapeXml(text: string): string {
+  return text.replace(/&(?:#(\d+)|#x([0-9a-fA-F]+)|(lt|gt|quot|apos|amp));/g, (whole, dec?: string, hex?: string, named?: string) => {
+    if (named !== undefined) return NAMED_ENTITIES[named]!;
+    const code = dec !== undefined ? Number(dec) : Number.parseInt(hex!, 16);
+    return code <= 0x10ffff ? String.fromCodePoint(code) : whole;
+  });
+}
