@@ -3,10 +3,12 @@
  * the diagram, the document (Word and HTML) and the results (xlsx and csv) of a `.lila` with a
  * stored run, written with no app running. Requires `dist/` (built before the tests).
  */
-import { mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { execFile } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 
 import { Client } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
@@ -14,6 +16,13 @@ import { strFromU8, unzipSync } from 'fflate';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 
 import { asFolder, pedidoWithRuns } from '../../engine/test/project-fs/export-fixture.js';
+import { leakyHotelRepository as cardsHotel } from '../../engine/test/project/fixtures/insights-leaky.js';
+import { leakyHotelRepository as manualHotel } from '../../engine/test/project/fixtures/manual-hotel.js';
+import { annotateElement } from '../../engine/src/bpmn/index.js';
+import { BEN_CARTER, REGISTRATION_CARD } from '../../engine/test/project/fixtures/insights-hotel.js';
+import { RECEPTIONIST } from '../../engine/test/project/fixtures/hotel.js';
+import { OVERBOOKING } from '../../engine/test/project/fixtures/risk-hotel.js';
+import { encodeLila, processesOf, withProcesses, type CatalogObject, type ProjectDocument } from '../../engine/src/project/index.js';
 import { readWorkbook } from '../../engine/src/xlsx-read.js';
 
 const repo = fileURLToPath(new URL('../../../', import.meta.url));
@@ -209,3 +218,120 @@ test('export_document and export_results take a project folder (#745)', async ()
   const over = await call('export_document', { project: 'folder', format: 'html', saveTo: 'folder/model.bpmn', overwrite: true });
   expect(over.text).toMatch(/^export_document: .*is a file of the project being exported/);
 }, 120_000);
+
+/** Every byte a person could be read in: the parts of a zip, and the drawings inside an HTML. */
+function readable(path: string): string {
+  const bytes = readFileSync(join(temp, path));
+  if (!path.endsWith('.html')) return Object.values(unzipSync(bytes)).map((entry) => strFromU8(entry)).join('\n');
+  const page = bytes.toString('utf8');
+  const drawings = [...page.matchAll(/data:image\/svg\+xml;base64,([^"]+)/g)].map((m) => Buffer.from(m[1]!, 'base64').toString('utf8'));
+  return [page, ...drawings].join('\n');
+}
+
+test('export_manual and export_risk_report (#988): Word says it has no diagrams; never over the .lila', async () => {
+  writeFileSync(join(temp, 'hotel.lila'), await encodeLila(await manualHotel()));
+  const source = readFileSync(join(temp, 'hotel.lila'));
+  const word = await call('export_manual', { project: 'hotel.lila', format: 'docx', saveTo: 'm.docx', processes: ['billing', 'check-in'] });
+  expect(word.isError, word.text).toBe(false);
+  expect(JSON.parse(word.text).notes[0]).toBe('This Word manual has no diagrams. The HTML manual and the app include them.');
+  const risk = await call('export_risk_report', { project: 'hotel.lila', format: 'html', saveTo: 'r.html', persons: true });
+  expect(JSON.parse(risk.text)).toEqual({ file: `${temp}/r.html`.replaceAll('\\', '/'), format: 'html', project: `${temp}/hotel.lila`.replaceAll('\\', '/'), notes: [] });
+  expect(readable('r.html')).toContain('Ben Carter');
+  expect((await call('export_manual', { project: 'hotel.lila', format: 'html', saveTo: 'p.html', persons: true })).isError).toBe(false);
+  expect(readable('p.html')).toContain('Dana Kowal');
+
+  expect((await call('export_manual', { project: 'hotel.lila', format: 'docx', saveTo: 'm.docx' })).text).toMatch(/^export_manual: .*already exists/);
+  expect((await call('export_manual', { project: 'hotel.lila', format: 'html', saveTo: 'n.html', processes: ['nope'] })).text).toContain('"nope"');
+  for (const tool of ['export_manual', 'export_risk_report']) {
+    const over = await call(tool, { project: 'hotel.lila', format: 'html', saveTo: 'hotel.lila', overwrite: true });
+    expect(over.text).toContain('is the file being exported');
+  }
+  expect(readFileSync(join(temp, 'hotel.lila')).equals(source)).toBe(true);
+}, 120_000);
+
+/** A person's id as the whole value of every field a report prints as stored. */
+async function typedFields(): Promise<ProjectDocument> {
+  const person = 'person-ben-carter';
+  const base = await manualHotel();
+  const catalog = base.catalog!.map((o): CatalogObject => {
+    if (o.id === BEN_CARTER) return { ...o, id: person };
+    if (o.type === 'control') return { ...o, kind: person, method: person, frequency: person };
+    if (o.id === REGISTRATION_CARD) return { ...o, attachment: { ...(o['attachment'] as object), mediaType: person } };
+    if (o.type === 'risk') return { ...o, assessedOn: person };
+    if (o.type === 'risk-scale') {
+      const levels = (value: unknown): string[] => (value as string[]).map(() => person);
+      return { ...o, likelihoodLevels: levels(o['likelihoodLevels']), impactLevels: levels(o['impactLevels']), bands: (o['bands'] as object[]).map((b) => ({ ...b, name: person })) };
+    }
+    return o;
+  });
+  catalog.push({ type: 'kpi', id: 'kpi-sweep', name: 'Waiting', revision: 1, unit: person });
+  const processes = await Promise.all(processesOf(base).map(async (p) => (p.slug !== 'check-in' ? p : {
+    ...p,
+    model: { ...p.model, xml: await annotateElement(p.model.xml, 'Task_Verify', {
+      refs: { kpiRef: ['kpi-sweep'], riskRef: [OVERBOOKING] },
+      attributeDefinitions: [{ id: 'attr-contact', name: 'Contact', type: 'text', appliesTo: 'task' }],
+      attributes: [{ ref: 'attr-contact', value: person }],
+    }) },
+  })));
+  return withProcesses({ ...base, catalog }, processes, { repository: true });
+}
+
+test('a cancelled export_manual writes nothing (#988)', async () => {
+  writeFileSync(join(temp, 'cancel.lila'), await encodeLila(await manualHotel()));
+  const controller = new AbortController();
+  const done = client.callTool({ name: 'export_manual', arguments: { project: 'cancel.lila', format: 'html', saveTo: 'cancelled.html' } }, { signal: controller.signal });
+  controller.abort();
+  await expect(done).rejects.toThrow();
+  // A later export has finished, so the cancelled one has had its time.
+  expect((await call('export_manual', { project: 'cancel.lila', format: 'html', saveTo: 'after-cancel.html' })).isError).toBe(false);
+  expect(existsSync(join(temp, 'cancelled.html'))).toBe(false);
+}, 120_000);
+
+test('the person sweep (#914 scope 3): reports and cards, CLI and MCP, name no person', async () => {
+  const run = promisify(execFile);
+  const lila = async (...argv: string[]): Promise<string> => {
+    const done = await run(process.execPath, [lilaBin, ...argv], { cwd: temp, maxBuffer: 1 << 26 });
+    return done.stdout + done.stderr;
+  };
+  const answer = async (tool: string, args: Record<string, unknown>): Promise<string> => {
+    const done = await call(tool, args);
+    expect(done.isError, done.text).toBe(false);
+    return done.text;
+  };
+  // Ben Carter under his own id and under a readable one, and the hotel whose models have diagrams.
+  const fixtures = [await cardsHotel(), await cardsHotel('person-ben-carter'), await manualHotel(), await typedFields()];
+  const leak = /person-h|person-ben-carter|Ben Carter|Dana Kowal|ana-rivera/;
+
+  for (const [at, document] of fixtures.entries()) {
+    const file = `sweep-${at}.lila`;
+    writeFileSync(join(temp, file), await encodeLila(document));
+    for (const [kind, tool] of [['manual', 'export_manual'], ['risk-report', 'export_risk_report']] as const) {
+      for (const format of ['docx', 'html']) {
+        const byCli = `cli-${at}-${kind}.${format}`;
+        const byMcp = `mcp-${at}-${kind}.${format}`;
+        expect(await lila('export', kind, file, '--out', byCli), byCli).not.toMatch(leak);
+        expect(await answer(tool, { project: file, format, saveTo: byMcp }), byMcp).not.toMatch(leak);
+        for (const path of [byCli, byMcp]) expect(readable(path), path).not.toMatch(leak);
+      }
+    }
+    // The cards of the last one still print some of these values (#1082); only the reports are swept.
+    if (at === 3) continue;
+    const cards = [
+      ['process', 'get_process_card', processesOf(document).map((p) => ({ process: p.slug }))],
+      ['object', 'get_object_card', [{ id: OVERBOOKING }, { id: RECEPTIONIST }]],
+      ['summary', 'get_repository_summary', [{}]],
+    ] as const;
+    for (const [sub, tool, requests] of cards) {
+      for (const request of requests) {
+        const flags = Object.entries(request).flatMap(([name, value]) => [`--${name}`, value]);
+        const book = `card-${at}.xlsx`;
+        const command = ['insights', sub, file, ...flags];
+        expect(await lila(...command), command.join(' ')).not.toMatch(leak);
+        expect(await lila(...command, '--json'), command.join(' ')).not.toMatch(leak);
+        expect(await lila(...command, '--xlsx', book, '--force'), command.join(' ')).not.toMatch(leak);
+        expect(readable(book), command.join(' ')).not.toMatch(leak);
+        expect(await answer(tool, { project: file, ...request }), tool).not.toMatch(leak);
+      }
+    }
+  }
+}, 300_000);

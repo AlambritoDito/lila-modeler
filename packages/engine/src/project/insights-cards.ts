@@ -144,8 +144,8 @@ function placeOf(elements: Readonly<Record<string, AnnotatableElement>>, element
   return { id: element, name: at?.name ?? '', processLevel: at?.type === 'bpmn:Process' };
 }
 
-/** `catalogKey` → object; the first one when a key repeats. */
-function byKey(catalog: readonly CatalogObject[]): Map<string, CatalogObject> {
+/** @internal `catalogKey` → object; the first one when a key repeats. */
+export function byKey(catalog: readonly CatalogObject[]): Map<string, CatalogObject> {
   const objects = new Map<string, CatalogObject>();
   for (const object of catalog) if (!objects.has(catalogKey(object))) objects.set(catalogKey(object), object);
   return objects;

@@ -792,6 +792,14 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
   const [revision, setRevision] = useState(0);
   const revisionRef = useRef(0);
   /**
+   * #973: which load is on the canvas, one more each time a document or process is put on it. Two
+   * versions of a project share process id and model revision, so those cannot tell them apart: a
+   * read of the canvas that lands under another load is discarded. The ref changes with the canvas,
+   * the state with the render that follows, as `revisionRef` and `revision` do.
+   */
+  const [carga, setCarga] = useState(0);
+  const cargaRef = useRef(0);
+  /**
    * #431: an edit is not settled until its deferred reparse and the #420 seeding it triggers have
    * landed; a Run pressed before that waits (`ejecutarPendiente`) instead of running without the
    * seeds and being cancelled by them a moment later. The ref is what Run reads: it is set in the
@@ -1263,6 +1271,13 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
     setReparseando(true);
     cancelarCorrida();
     setCorrida(null);
+  }
+  /** #973: `modelador.abrir` has just put another document or process on the canvas; what was in flight belongs to the previous one. */
+  function anunciarCarga(modelo: ProcessDocument['model']): void {
+    cargaRef.current += 1; setCarga(cargaRef.current);
+    revisionRef.current = modelo.revision; setRevision(modelo.revision);
+    setEjecutarPendiente(false);
+    cancelarCorrida();
   }
   /** #93: the catalog the properties panel picks from. A loose diagram is no repository: it has none. */
   const catalogoPanel: CatalogoPanel | undefined = suelto ? undefined : {
@@ -1760,8 +1775,8 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
     setReproduciendo(false);
   }
 
-  /** The process on the canvas as it is now: the exported XML plus its scenarios and runs. */
-  async function procesoActual(): Promise<ProcessDocument> {
+  /** The process on the canvas as it is now: the exported XML plus its scenarios and runs, and the IR of that XML. */
+  async function procesoActual(): Promise<{ proceso: ProcessDocument; ir: ProcessIR }> {
     if (modelador === null) throw new Error(S.app.errorModeladorNoListo);
     const atRevision = revisionRef.current;
     // `guardar()` ya obtuvo el sí del usuario si había pérdida; aquí no se decide nada.
@@ -1769,6 +1784,8 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
     if (atRevision !== revisionRef.current) throw new Error(S.app.errorModeloCambio);
     // #546: every reader of a process picks it by its scenarios (`ParseBpmnOptions.scenarios`).
     const parsed = await parseBpmn(xml, { scenarios: Object.values(escenarios), locale: getLocale() });
+    // #973: the rest is this render's; with another document on the canvas it would mix the two.
+    if (carga !== cargaRef.current) throw new Error(S.app.errorModeloCambio);
     const yo = procesos[activo];
     // A one-process project keeps the slug it already has (#517, item 4: deleting down to one and
     // adding another must not move it to a new folder) while that slug is still its own on disk —
@@ -1778,9 +1795,9 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
     // (QA of #511).
     const propio = yo !== undefined && (procesos.length > 1 || slugsEnDisco.current.has(yo.slug) || !slugsOcupados().includes(yo.slug));
     const id = yo !== undefined ? yo.id : idSinLista.current;
-    return { ...(id !== undefined ? { id } : {}), slug: propio ? yo.slug : processSlug(yo?.name ?? projectName, slugsOcupados()), name: yo?.name ?? projectName,
+    return { ir: parsed.ir, proceso: { ...(id !== undefined ? { id } : {}), slug: propio ? yo.slug : processSlug(yo?.name ?? projectName, slugsOcupados()), name: yo?.name ?? projectName,
       model: { id: parsed.ir.id, name: archivo, xml, revision: atRevision },
-      scenarios: escenarios, scenarioRevisions, runs };
+      scenarios: escenarios, scenarioRevisions, runs } };
   }
   /**
    * #794 (RM-02 § 2.1): what a save writes for the maps the canvas edited — those stored at the
@@ -1808,7 +1825,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
    * compares that one with `revisionRef`, not `doc.model.revision`, which is the first process's.
    */
   async function snapshotConRevision(): Promise<{ doc: ProjectDocument; revision: number; enLienzo: number }> {
-    const actual = await procesoActual();
+    const { proceso: actual } = await procesoActual();
     const doc: ProjectDocument = { version: 1, id: projectId, name: projectName,
       model: actual.model, scenarios: actual.scenarios, scenarioRevisions: actual.scenarioRevisions, runs: actual.runs,
       ...extrasDelRepositorio.current,
@@ -1933,7 +1950,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
     cancelarCorrida();
     volverAlProceso(); // #791: another project opens on its first process.
     if (!await modelador.abrir(propio.model.xml)) return false;
-    revisionRef.current = propio.model.revision; setRevision(propio.model.revision);
+    anunciarCarga(propio.model);
     slugsEnDisco.current = new Set(lista.map((p) => p.slug));
     procesoEnLienzo.current = lista[indice]?.slug;
     setProcesos(lista); setActivo(indice); setRastro(SIN_RASTRO); setAvisoLlamada(null);
@@ -1983,8 +2000,8 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
     const parsed = await parseBpmn(destino.model.xml, { scenarios: Object.values(destino.scenarios), locale: getLocale() });
     cancelarCorrida();
     if (!await modelador.abrir(destino.model.xml)) return false;
+    anunciarCarga(destino.model);
     procesoEnLienzo.current = destino.slug;
-    revisionRef.current = destino.model.revision; setRevision(destino.model.revision);
     setProcesoId(destino.model.id); setArchivo(destino.model.name);
     const scenarios = Object.keys(destino.scenarios).length === 0 ? defaultScenarios(parsed.ir) : ordenarEscenarios(destino.scenarios);
     setComparacion(null); setFallaComparar(null);
@@ -2014,7 +2031,14 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
     if (soltar === null) return;
     setIoError(null);
     try {
-      const actual = await procesoActual();
+      const { proceso, ir: leido } = await procesoActual();
+      // #973: the reparse of the last edit may still be pending, and leaving the process discards
+      // it: what it would seed is seeded here, also on screen in case the switch does not go
+      // through. Read back live, as that reparse may have seeded during the await instead.
+      sembrar(leido);
+      const vivos = escenariosVivos.current;
+      const sembradosAhora = Object.keys(vivos).filter((nombre) => vivos[nombre] !== proceso.scenarios[nombre]);
+      const actual = { ...proceso, scenarios: vivos, scenarioRevisions: nextScenarioRevisions(sembradosAhora, vivos, proceso.scenarioRevisions) };
       await accion(procesos.length > 1 ? procesos.map((p, i) => (i === activo ? actual : p)) : [actual]);
     } catch (e) { setIoError(e instanceof Error ? e.message : String(e)); }
     finally { soltar(); }
@@ -2158,7 +2182,8 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
       void snapshotRef.current().then((doc) => window.lila?.writeRecovery?.(encodeProject(mapasAlGuardarRef.current(doc)))).catch(() => {});
     };
     autoguardado.current = setTimeout(copiar, AUTOGUARDADO_MS);
-  }, [currentToken, marcaCatalogo, marcaMapas, dirty, modelador]);
+    // `carga`: a copy that a process switch discarded (#973) is made again.
+  }, [currentToken, marcaCatalogo, marcaMapas, dirty, modelador, carga]);
   useEffect(() => () => { if (autoguardado.current !== null) clearTimeout(autoguardado.current); }, []);
   const sessionRestored = useRef(false);
   useEffect(() => {
@@ -2371,6 +2396,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
 
   /** Every write to an existing scenario: the panel (docked or detached) and the #420 seeding. */
   function cambiarEscenario(archivo: string, escenario: Record<string, unknown>): void {
+    escenariosVivos.current = { ...escenariosVivos.current, [archivo]: escenario };
     setEscenarios((previos) => ({ ...previos, [archivo]: escenario }));
     // Editing an `extends` parent also invalidates its descendants.
     setScenarioRevisions((previous) => nextScenarioRevisions([archivo], escenarios, previous));
@@ -2593,14 +2619,16 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
   // Reparsear la revisión reciente, sin aceptar un parseo anterior que termine tarde.
   useEffect(() => {
     if (modelador === null) return;
-    let vivo = true;
+    let montado = true;
+    // The refs too (#973): the canvas changes before the render that cleans this effect up.
+    const vigente = (): boolean => montado && carga === cargaRef.current && revision === revisionRef.current;
     const timer = setTimeout(() => {
       // `validateBpmnModel` is `parseBpmn` plus the engine's `validate()`, and never throws for an
       // invalid model: its `ir` is the same one `parseBpmn` returns (#455).
       // #546: the process the scenarios target is the one shown and run, wherever its pool is.
       const scenarios = Object.values(escenariosVivos.current);
       void modelador.exportar().then((xml) => validateBpmnModel(xml, { locale, scenarios })).then((informe) => {
-        if (!vivo) return;
+        if (!vigente()) return;
         setIr(informe.ir); setOtrosProcesos(informe.elsewhere);
         // Unsupported elements never enter the IR, so the panel cannot read their name from it:
         // it comes from the canvas (seams QA of #476, E2 × E5).
@@ -2609,11 +2637,11 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
         const ids = new Set(errores.filter((p) => p.code === 'E-NOSOP').map((p) => p.id));
         const nombres = new Map(modelador.servicios.elementRegistry.filter((el) => el.id !== undefined && ids.has(el.id)).map((el) => [el.id, el.businessObject?.name]));
         setErroresModelo(errores.map((p) => { const name = nombres.get(p.id); return name === undefined ? p : { ...p, name }; }));
-      }).catch(() => { if (vivo) { setIr(null); setErroresModelo([]); setReparseando(false); } });
+      }).catch(() => { if (vigente()) { setIr(null); setErroresModelo([]); setReparseando(false); } });
     }, 150);
-    return () => { vivo = false; clearTimeout(timer); };
+    return () => { montado = false; clearTimeout(timer); };
     // The locale reparses because the model's messages are the engine's, in the active language.
-  }, [modelador, procesoId, revision, locale]);
+  }, [modelador, carga, revision, locale]);
 
   /**
    * #420: a start or task drawn on the canvas gets `defaultElement` in each BASE scenario (the
@@ -2631,10 +2659,8 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
   const sembrados = useRef(new Map<string, Record<string, unknown>>());
   /** Every node id seen since the project was opened, the baseline included. */
   const conocidos = useRef(new Set<string>());
-  useEffect(() => {
-    // #431: batched with the seeding below, so a waiting Run sees the seeded scenarios.
-    setReparseando(false);
-    if (ir === null) return;
+  /** Seeds the scenarios for the nodes `ir` adds or drops; `ir` is the one seen from now on. */
+  function sembrar(ir: ProcessIR): void {
     const vistos = nodosVistos.current;
     nodosVistos.current = new Set(Object.keys(ir.nodes));
     const vuelven = new Set([...nodosVistos.current].filter((id) => conocidos.current.has(id)));
@@ -2646,7 +2672,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
     const idos = [...sembrados.current.keys()].filter((id) => vistos.has(id) && !(id in ir.nodes));
     if (nuevos.length === 0 && idos.length === 0) return;
     const igual = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
-    for (const [archivo, escenario] of Object.entries(escenarios)) {
+    for (const [archivo, escenario] of Object.entries(escenariosVivos.current)) {
       if (escenario['extends'] !== undefined) continue;
       const elements = { ...(escenario['elements'] as Record<string, Record<string, unknown>> | undefined) };
       let cambio = false;
@@ -2664,7 +2690,12 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
       }
       if (cambio) cambiarEscenario(archivo, { ...escenario, elements });
     }
-    // Only a new IR is a new diagram; `escenarios` is read as it is when the diagram changed.
+  }
+  useEffect(() => {
+    // #431: batched with the seeding below, so a waiting Run sees the seeded scenarios.
+    setReparseando(false);
+    if (ir !== null) sembrar(ir);
+    // Only a new IR is a new diagram; the scenarios are read as they are when the diagram changed.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ir]);
 

@@ -173,8 +173,9 @@ catalog/<type>/<id>.json       one file per catalog object
   and optionally `description` and `attributes` (a list of `{ "name", "value" }` text pairs). The
   types of this version are `role` (`unitRef`), `unit` (`parentRef`), `system` (`ownerRef`, `url`)
   and `document` (`ownerRef`, `url`); a `url` is an `http`/`https` address that is shown as a link
-  and never fetched. Attachments are not part of this version (their contract is
-  [attachments](ATTACHMENTS.md), not built). Fields this version does not know are kept, in their
+  and never fetched. A `document`'s `attachment` is read and checked ([attachments](ATTACHMENTS.md)
+  § 2.6: what is wrong with one is reported in `problems`, and the file is always kept); no
+  operation adds, opens or removes one yet. Fields this version does not know are kept, in their
   order. Objects of a type it does not know (`risk`, `control`, `kpi`…) are read with their envelope
   checked and every field kept, as read-only objects; [the catalog types](CATALOG_TYPES.md) (RM-03)
   specify `position`, `person`, `risk-scale`, `risk`, `control` and `kpi`, which are read this way
@@ -201,7 +202,7 @@ catalog/<type>/<id>.json       one file per catalog object
   its path — is excluded and explained in `problems`, and kept byte for byte: other objects may
   point at it, and fixing it by hand must not cost it.
 - **`limits`**, the manifest's optional attachment limits, are written back as found; an invalid
-  member is reported in `problems`.
+  member (1 GiB, 1,073,741,824, is the largest) is reported in `problems`.
 - **Older builds refuse to open it cleanly**: 1.0.0-beta.15 up to 1.0.2 with `LILA-MANIFEST`
   («declares version 3»; a folder with `E-MANIFEST`), and the builds that only read version 1 with
   «no model.bpmn». Opening changes no file. Saving *over* it is not as safe: «Save As» onto a
@@ -302,7 +303,8 @@ contract](REPOSITORY_CONTRACT.md) § 1.4):
   does a scenario or a run that could not be read (#725).
 - The names reserved for later phases — `maps/`, `analysis/`, `dashboards/`, `records/`,
   `attachments/` and `processes/<slug>/process.json` — are kept without a report, and make the
-  repository version 3. `maps/` is specified by [the map format](MAPS_FORMAT.md), `attachments/`
+  repository version 3. Under `attachments/`, a file no document refers to, one whose size is not
+  the one its document declares, and a name that is not an attachment's are kept and reported. `maps/` is specified by [the map format](MAPS_FORMAT.md), `attachments/`
   by [attachments](ATTACHMENTS.md) and `records/kpi-observation/` by [KPI
   measurements](KPI_MEASUREMENTS.md). The files of maps and measurements this build can read are part
   of the document; every other file of those folders, one it could not read included, is kept.
@@ -379,6 +381,12 @@ uncompressed) reaching 2 GiB together, or too many entries. The folder form has 
 folder → folder copy copies each kept entry file to file, whatever its size
 ([attachments](ATTACHMENTS.md) § 2.5, § 10.1).
 
+What a `.lila` takes once unpacked must also be under 2 GiB (#933): over every record of the
+directory, the larger of its compressed and its uncompressed size. Every reader refuses the rest
+before inflating anything, with the same code (`reason: 'inflated'` in the engine) and a message
+that says that the file is intact, and that it can be unzipped and the folder opened as a project;
+the writer refuses to write one.
+
 A non-empty folder of a reserved name still makes the repository version 3, as above. No build that
 reads version 3 is published before the apps follow this rule (recommended default, owner decision
 pending: RM-04 § 19, decision 5).
@@ -413,7 +421,9 @@ CLI and the MCP server all use it.
 A reader believes no record it can check (#845): the central directory must be where, and as long
 as, the end record says, and hold that many entries; a deflated entry must inflate to its declared
 size; a stored entry must declare the same two sizes and end where the next record starts, or at its
-data descriptor. Otherwise the archive is refused whole with `LILA-ARCHIVE-DAMAGED`
+data descriptor. Two records may not overlap or have the same name, and the name in the local header
+of an entry must be, byte for byte, the one in the directory, because no checksum covers it (#933).
+Otherwise the archive is refused whole with `LILA-ARCHIVE-DAMAGED`
 (`E-ARCHIVO-DANADO`) and the file is left as it was. Every entry is also checked against the CRC-32
 of the central directory (#951), and damaged content is never taken as good. A mismatch in a
 scenario, run, measurement, map or catalog file that no longer reads is treated as any unreadable
@@ -421,7 +431,9 @@ one: excluded, kept byte for byte and reported in `problems`, with the checksum,
 project opens (after a save it has a valid checksum and still does not read, so it stays excluded).
 A mismatch in an attachment entry (`attachments/<sha256>[.<ext>]`) is kept and reported in the same
 way. Any other mismatch (the manifest, a model, content that still reads, an entry this version does
-not read) refuses the archive, naming the entry. Litter and folder records are not checked.
+not read) refuses the archive, naming the entry. Litter and folder records are not checked. An entry
+whose name only one of its two headers marks as UTF-8 is read as the directory says, and a folder
+record (a name that ends in `/`) that holds bytes is ignored; `problems` names both.
 
 The engine's codes are `LILA-ZIP`, `LILA-ARCHIVE-DAMAGED`, `LILA-NO-MANIFEST`, `LILA-MANIFEST`, `LILA-NO-MODEL`,
 `LILA-ENTRY-PATH` (the container) and `LILA-DOCUMENT`, `LILA-PROBLEMS`, `LILA-RUN`,

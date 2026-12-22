@@ -24,6 +24,7 @@
  */
 
 import { strToU8, zipSync } from 'fflate';
+import { escapeMarkup, xmlSafe } from './format.js';
 
 /** A cell value. `null` and `undefined` are written as an empty cell. */
 export type CellValue = string | number | boolean | null | undefined;
@@ -74,57 +75,61 @@ export interface SheetSpec {
 export const FIXED_MTIME = new Date(1980, 0, 1);
 
 /** The five characters Excel forbids in a tab name, plus the leading/trailing apostrophe. */
-const FORBIDDEN_IN_NAME = /[[\]:*?/\\]/g;
+const FORBIDDEN_IN_NAME = /[[\]:*?/\\\t\r\n]/g;
 
 /** Excel's hard limit for a tab name. */
 const MAX_SHEET_NAME = 31;
 
 /**
- * A usable tab name: forbidden characters replaced by a space, apostrophes trimmed off the ends,
- * collapsed to at most 31 characters, never empty.
+ * A usable tab name: what XML refuses removed, forbidden characters replaced by a space, spaces and
+ * apostrophes trimmed off the ends, clipped to at most 31 characters, never empty.
  */
 export function sheetName(raw: string): string {
-  const cleaned = raw.replace(FORBIDDEN_IN_NAME, ' ').replace(/^'+|'+$/g, '').trim();
-  const clipped = cleaned.slice(0, MAX_SHEET_NAME).trim();
+  const cleaned = xmlSafe(raw).replace(FORBIDDEN_IN_NAME, ' ').replace(/^[\s']+/, '');
+  // `xmlSafe` again: the cut may leave half of a surrogate pair. The end is trimmed after the cut,
+  // which also keeps that regular expression to 31 characters.
+  const clipped = xmlSafe(cleaned.slice(0, MAX_SHEET_NAME)).replace(/[\s']+$/, '');
   return clipped === '' ? 'Sheet' : clipped;
 }
 
 /**
  * Makes the names unique the way Excel does when it imports a duplicate: a ` (2)`, ` (3)`… suffix,
- * with the base clipped so the whole name still fits in 31 characters.
+ * with the base clipped so the whole name still fits in 31 characters. Excel ignores case here.
  */
 export function uniqueSheetNames(names: readonly string[]): string[] {
   const used = new Set<string>();
+  const claim = (name: string): boolean => {
+    const key = name.toLowerCase();
+    if (used.has(key)) return false;
+    used.add(key);
+    return true;
+  };
   return names.map((raw) => {
     const base = sheetName(raw);
-    if (!used.has(base)) {
-      used.add(base);
-      return base;
-    }
+    if (claim(base)) return base;
     for (let index = 2; ; index++) {
       const suffix = ` (${index})`;
-      const candidate = `${base.slice(0, MAX_SHEET_NAME - suffix.length).trim()}${suffix}`;
-      if (used.has(candidate)) continue;
-      used.add(candidate);
-      return candidate;
+      const candidate = `${xmlSafe(base.slice(0, MAX_SHEET_NAME - suffix.length)).trim()}${suffix}`;
+      if (claim(candidate)) return candidate;
     }
   });
 }
 
 /**
- * XML text escaping. Beyond the five entities it drops the characters XML 1.0 cannot represent
- * (a stray U+0001 in a pasted id would make the whole workbook unreadable): the C0 controls,
- * U+FFFE, U+FFFF and lone surrogates (#744). It keeps `\t`, `\n` and `\r`, which are legal and
- * meaningful inside a cell.
+ * XML text escaping: `escapeMarkup` plus the apostrophe. It keeps `\t`, `\n` and `\r`, which are
+ * legal and meaningful inside a cell.
  */
 export function escapeXml(text: string): string {
-  return text
-    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF\p{Cs}]/gu, '')
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;')
-    .replaceAll("'", '&apos;');
+  return escapeMarkup(text).replaceAll("'", '&apos;');
+}
+
+/**
+ * A string as SpreadsheetML stores it (`ST_Xstring`): there `_xHHHH_` stands for the character
+ * U+HHHH, so the `_` of a text that reads like that is written `_x005F_`, as Excel does.
+ */
+function xstring(text: string): string {
+  // Removed first: what is removed may be all that keeps an `_x…_` from forming.
+  return escapeXml(xmlSafe(text).replace(/_(?=x[0-9A-Fa-f]{4}_)/g, '_x005F_'));
 }
 
 /** `0 -> A`, `25 -> Z`, `26 -> AA`: the column part of an A1 reference. */
@@ -148,7 +153,7 @@ function cellXml(value: CellValue, reference: string, format?: CellFormat): stri
   }
   const text = typeof value === 'number' ? String(value) : value;
   // A literal CR is read back as LF by every XML parser (line-end normalisation): `&#13;` keeps it (#822).
-  return `<c r="${reference}" t="inlineStr"><is><t xml:space="preserve">${escapeXml(text).replaceAll('\r', '&#13;')}</t></is></c>`;
+  return `<c r="${reference}" t="inlineStr"><is><t xml:space="preserve">${xstring(text).replaceAll('\r', '&#13;')}</t></is></c>`;
 }
 
 function rowXml(
@@ -196,7 +201,7 @@ function contentTypesXml(count: number): string {
 
 function workbookXml(names: readonly string[]): string {
   const sheets = names
-    .map((name, index) => `<sheet name="${escapeXml(name)}" sheetId="${index + 1}" r:id="rId${index + 1}"/>`)
+    .map((name, index) => `<sheet name="${xstring(name)}" sheetId="${index + 1}" r:id="rId${index + 1}"/>`)
     .join('');
   return (
     `${XML_HEADER}<workbook xmlns="${MAIN_NS}" xmlns:r="${REL_NS}">` +
