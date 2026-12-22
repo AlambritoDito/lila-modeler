@@ -34,7 +34,7 @@
 1. [Audit of the app as it is](01-audit.md)
 2. [Information architecture](02-architecture.md)
 3. [Three directions](03-directions.md): [A · Studio](prototypes/a-studio.html), [B · Library](prototypes/b-library.html), [C · Two rooms](prototypes/c-two-rooms.html)
-4. [Computer, in detail](04-computer.md): panels, sizes, docking, memory, dialog by dialog, states, scales, contrast, keyboard, how to build it, nine binding requirements
+4. [Computer, in detail](04-computer.md): panels, sizes, docking, memory, dialog by dialog, states, scales, contrast, keyboard, how to build it, eleven binding requirements
 5. [Phone, in detail](05-phone.md)
 6. [Measurements and phased outline](06-measurements.md), not started
 7. [Coverage](07-coverage.md): where every command, view, field and dialog of today goes
@@ -43,4 +43,4 @@
 
 Download the file and open it in a browser; each is self-contained and works offline. GitHub shows its source, not the page. **Prototype** (bottom right; on the phone, at the end of the first screen) switches between the hotel, 200 processes and an empty repository, English and Spanish, seven themes, three densities, long names, loading and error.
 
-They are generated: edit `prototypes/src/`, then run `node docs/design/workspace/tools/assemble.mjs`. The other scripts in `tools/` need `PLAYWRIGHT_CORE` and `CHROME`: `measure-*.mjs` (tasks), `check-studio.mjs` (behaviour), `check-craft.mjs` (contrast, targets, text), `shots.mjs` (images).
+They are generated: edit `prototypes/src/`, then run `node docs/design/workspace/tools/assemble.mjs`. The other scripts in `tools/` need `PLAYWRIGHT_CORE` and `CHROME`: `measure-*.mjs` (tasks), `check-studio.mjs` (behaviour), `check-craft.mjs` (contrast, targets, text), `check-history.mjs` (the undo of part 4, on bpmn-js and 200 processes), `history-model.mjs` (its rules, with random sequences; it needs neither), `shots.mjs` (images).
