@@ -213,8 +213,12 @@ con `lila.moddle.json`, y es lo que toma cada registro en el motor y en la app.
 **Un archivo que usa `lila` o `lilasipoc` para otro namespace** se puede leer, simular y exportar,
 pero no escribir: bpmn-moddle perdería los elementos y atributos de ese prefijo. Toda escritura del
 motor se rechaza, antes que cualquier otra comprobación, con «este archivo usa el prefijo
-"lilasipoc" para http://acme.example/sipoc, así que no se puede escribir.» Una declaración que nada
-usa no cuenta, y tampoco un prefijo ligado a uno de los namespaces de Lila, sea cual sea el prefijo.
+"lilasipoc" para http://acme.example/sipoc, así que no se puede escribir.» El otro namespace de
+Lila también es otro: `lila` para el de `lilasipoc` se rechaza igual. Una declaración que nada usa no
+cuenta, y los namespaces de Lila pueden llevar cualquier otro prefijo. Cuando un archivo vuelve a
+ligar ese otro prefijo, más adentro, a un segundo namespace, y un elemento cambiaría de
+namespace al escribir, la escritura también se rechaza, como contenido que no se puede escribir de
+vuelta.
 
 ### Qué NO es v1
 

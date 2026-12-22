@@ -48,6 +48,8 @@ export type ContentLossIssue =
   | { readonly kind: 'misplaced'; readonly tag: string; readonly line: number; readonly anchor: string }
   /** A reference to an id no element has (`ref`) has no place in what the change made of `element`. */
   | { readonly kind: 'danglingRef'; readonly property: string; readonly ref: string; readonly element: string }
+  /** A prefix of one of Lila's namespaces is bound to another one too, and an element would change its namespace. */
+  | { readonly kind: 'reboundPrefix'; readonly prefix: string; readonly namespace: string }
   /** What this module has no words for: bpmn-moddle's own text. */
   | { readonly kind: 'other'; readonly detail: string };
 
@@ -87,6 +89,8 @@ export function describeContentLoss(issues: readonly ContentLossIssue[], C: CliM
           return C.lossMisplaced(issue.tag, issue.line, issue.anchor);
         case 'danglingRef':
           return C.lossDanglingRef(issue.property, issue.ref, issue.element);
+        case 'reboundPrefix':
+          return C.prefixInUse(issue.prefix, issue.namespace);
         default:
           return C.lossOther(issue.detail);
       }
@@ -201,15 +205,17 @@ export interface ForeignPrefixUse {
   readonly namespace: string;
 }
 
-const LILA_BINDING = new RegExp(`xmlns:(?:${Object.keys(LILA_MODDLE).join('|')})\\s*=\\s*(?:"([^"]*)"|'([^']*)')`, 'g');
+/** The namespace of each of Lila's prefixes. */
+const LILA_NAMESPACES: ReadonlyMap<string, string> = new Map(Object.values(LILA_MODDLE).map(({ prefix, uri }) => [prefix, uri]));
+const LILA_BINDING = new RegExp(`xmlns:(${[...LILA_NAMESPACES.keys()].join('|')})\\s*=\\s*(?:"([^"]*)"|'([^']*)')`, 'g');
 
 /**
- * The first use, in file order, of the prefix `lila` or `lilasipoc` for a foreign namespace
- * (RM-06 § 2.2): an element or an attribute, at any depth, wherever the prefix is declared. Read
- * with it, bpmn-moddle renames that namespace to one it cannot write: writing the model throws (an
- * element) or drops the content (an attribute). `undefined` when there is none, as in a file that
- * only declares the prefix, or that binds it to a namespace bpmn-moddle knows (the other Lila one,
- * say), which is written back as it was. One pass, with no recursion.
+ * The first use, in file order, of the prefix `lila` or `lilasipoc` for a namespace that is not its
+ * own (RM-06 § 2.2), the other one of Lila included: an element or an attribute, at any depth,
+ * wherever the prefix is declared. Read with it, bpmn-moddle renames an unknown namespace to one it
+ * cannot write: writing the model throws (an element) or drops the content (an attribute); and with
+ * a known one it may write an element under a prefix that is bound to the other there. `undefined`
+ * when there is none, as in a file that only declares the prefix.
  *
  * The rename holds for the namespace and not for the prefix. So once one of the two prefixes is the
  * first to be bound to a namespace, a use of that namespace through another prefix (the default
@@ -217,8 +223,7 @@ const LILA_BINDING = new RegExp(`xmlns:(?:${Object.keys(LILA_MODDLE).join('|')})
  */
 export function foreignPrefixUse(xml: string): ForeignPrefixUse | undefined {
   // Nearly every file: neither prefix is bound to anything but its own namespace.
-  const own = new Set(Object.values(LILA_MODDLE).map((pkg) => pkg.uri));
-  if ([...xml.matchAll(LILA_BINDING)].every(([, double, single]) => own.has(double ?? single!))) return undefined;
+  if ([...xml.matchAll(LILA_BINDING)].every(([, prefix, double, single]) => LILA_NAMESPACES.get(prefix!) === (double ?? single))) return undefined;
 
   const known = new Set(BpmnModdle(LILA_MODDLE).getPackages().map((pkg) => pkg.uri));
   /** The namespaces a prefix is bound to around this point, innermost last. */
@@ -246,10 +251,12 @@ export function foreignPrefixUse(xml: string): ForeignPrefixUse | undefined {
     for (const name of [tag.name, ...tag.attrs.map(([attribute]) => attribute).filter((attribute) => attribute.includes(':'))]) {
       const prefix = prefixOf(name);
       const namespace = scope.get(prefix)?.at(-1) ?? '';
-      if (namespace === '' || known.has(namespace)) continue;
-      if (Object.hasOwn(LILA_MODDLE, prefix)) return { prefix, namespace };
+      if (namespace === '') continue;
+      const own = LILA_NAMESPACES.get(prefix);
+      if (own !== undefined && own !== namespace) return { prefix, namespace };
+      if (renamed !== undefined || prefix === '' || known.has(namespace)) continue;
       const first = boundBy.get(namespace)!;
-      if (renamed === undefined && prefix !== '' && Object.hasOwn(LILA_MODDLE, first)) renamed = { prefix: first, namespace };
+      if (LILA_NAMESPACES.has(first)) renamed = { prefix: first, namespace };
     }
     if (tag.kind === 'open') open.push([...bindings.keys()]);
     else leave([...bindings.keys()]);
@@ -283,6 +290,32 @@ export async function prefixesFirst<T>(xml: string, write: () => Promise<T>, loc
     assertPrefixesFree(xml, locale);
     throw error;
   }
+}
+
+/**
+ * `xml`, what bpmn-moddle wrote of `root`, when it reads back with every element of `root`;
+ * `ContentLossError` otherwise. The serialiser names an element with the nearest prefix declared for
+ * its namespace, also where that prefix is bound again to another one bpmn-moddle knows: there the
+ * element would change namespace without a word. Only prefixes of Lila's namespaces are looked at.
+ */
+export async function namespacesKept(moddle: Moddle, xml: string, root: ModdleElement): Promise<string> {
+  const lila = new Set(LILA_NAMESPACES.values());
+  /** The namespace of each prefix; the one of Lila's once it had one. */
+  const bound = new Map<string, string>();
+  let rebound: ForeignPrefixUse | undefined;
+  for (const [, prefix = '', uri] of xml.matchAll(/\sxmlns(?::([^\s=]+))?="([^"]*)"/g)) {
+    const [namespace, before] = [uri!, bound.get(prefix) ?? uri!];
+    if (before !== namespace && (lila.has(before) || lila.has(namespace))) rebound ??= { prefix, namespace: lila.has(before) ? namespace : before };
+    bound.set(prefix, lila.has(before) ? before : namespace);
+  }
+  // Nearly every file: no prefix is bound to a namespace of Lila's and to another one.
+  if (rebound === undefined) return xml;
+
+  const left = new Map<string, number>();
+  for (const { $type } of contained(root)) left.set($type, (left.get($type) ?? 0) + 1);
+  for (const { $type } of contained((await moddle.fromXML(xml)).rootElement)) left.set($type, (left.get($type) ?? 0) - 1);
+  if ([...left.values()].some((count) => count > 0)) throw new ContentLossError([{ kind: 'reboundPrefix', ...rebound }]);
+  return xml;
 }
 
 /** An element set aside: its source text and where it stood. */
@@ -785,7 +818,7 @@ export async function readLossless(xml: string): Promise<LosslessBpmn> {
     const root = read.rootElement;
     const write = async (): Promise<string> => {
       assertPrefixesFree(xml);
-      return (await moddle.toXML(root, { format: true })).xml;
+      return namespacesKept(moddle, (await moddle.toXML(root, { format: true })).xml, root);
     };
     return { moddle, root, reserved: new Set(), holds: () => false, write };
   }
@@ -832,7 +865,7 @@ export async function readLossless(xml: string): Promise<LosslessBpmn> {
       const restore = standIn(danglings, root, removed);
       let out: string;
       try {
-        out = (await moddle.toXML(root, { format: true })).xml;
+        out = await namespacesKept(moddle, (await moddle.toXML(root, { format: true })).xml, root);
       } finally {
         restore();
       }

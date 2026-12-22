@@ -210,8 +210,11 @@ together with `lila.moddle.json`, and is what every registration in the engine a
 **A file that uses `lila` or `lilasipoc` for another namespace** can be read, simulated and exported,
 but not written: bpmn-moddle would lose the elements and attributes under that prefix. Every write
 of the engine is refused, before any other check, with "this file uses the prefix "lilasipoc" for
-http://acme.example/sipoc, so it cannot be written." A declaration nothing uses does not count, and
-neither does a prefix bound to one of Lila's own namespaces, whatever the prefix.
+http://acme.example/sipoc, so it cannot be written." The other namespace of Lila counts as
+another: `lila` for the `lilasipoc` one is refused too. A declaration nothing uses does not count,
+and Lila's namespaces may have any other prefix. When a file binds that other prefix again, inside,
+to a second namespace, and an element would change namespace with the write, the write is
+refused too, as content that cannot be written back.
 
 ### What is NOT v1
 
