@@ -290,6 +290,8 @@ El inglés es el idioma base; las versiones en español viven en `docs/es/`.
   simulados (RM-05, ADR-037), planeadas.
 - [`SIPOC_AND_IMPACT.md`](docs/es/SIPOC_AND_IMPACT.md) — proveedores y clientes de un proceso,
   unidades externas, la tabla SIPOC y el informe de impacto (RM-06, ADR-039), planeados.
+- [`MAP_KINDS.md`](docs/es/MAP_KINDS.md) — mapas de documentos y de aplicaciones (RM-07, ADR-040),
+  planeados.
 - [`VERSIONS.md`](docs/es/VERSIONS.md) — versiones guardadas de un proceso, sus estados,
   recuperación y comparación (RM-09, ADR-042), planeadas.
 - [`BIZAGI_PARITY.md`](docs/es/BIZAGI_PARITY.md) — checklist de comportamiento de referencia y

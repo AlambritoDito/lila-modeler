@@ -277,6 +277,7 @@ English is the base language; Spanish versions live under `docs/es/`.
   (RM-05, ADR-037), planned.
 - [`SIPOC_AND_IMPACT.md`](docs/SIPOC_AND_IMPACT.md) — suppliers and customers of a process, external
   units, the SIPOC table and the impact report (RM-06, ADR-039), planned.
+- [`MAP_KINDS.md`](docs/MAP_KINDS.md) — document and application maps (RM-07, ADR-040), planned.
 - [`VERSIONS.md`](docs/VERSIONS.md) — saved versions of a process, their states, recovery and
   comparison (RM-09, ADR-042), planned.
 - [`BIZAGI_PARITY.md`](docs/BIZAGI_PARITY.md) — reference behaviour checklist and documented

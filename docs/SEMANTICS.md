@@ -1563,6 +1563,9 @@ version 1 or 2 project: a warning never makes validation fail.
 - `W-RIESGO-EVALUACION-INCOMPLETA` (#771): a pair with one value only, or values without
   `scaleRef`. Both entries are `{ code, object, field, message }`, after the reference warnings of
   the same object. A risk whose `scaleRef` matches no scale gets only `W-REF-SIN-CATALOGO`.
+- `W-UNIDAD-EXTERNA` (#1005, [RM-06](SIPOC_AND_IMPACT.md) § 3): a unit whose `external` is neither
+  `true` nor `false`. The unit counts as not marked, stays editable, and the value is kept. The entry
+  is `{ code, object, field: "external", message }`, after the reference warnings of the same unit.
 - `W-ENLACE-POOL`: a `role.poolLinks` link (`docs/CATALOG_TYPES.md` § 7) whose process is not in
   the repository, or whose pool no scenario of that process has once `extends` is resolved, or a
   `poolLinks` value that is not a list of pairs without repeats. It comes after the object warnings,
@@ -1592,6 +1595,7 @@ W-REF-DUPLICADA: <type>/<id>: <field> lists "<ref>" more than once; it counts on
 W-RIESGO-FUERA-DE-ESCALA: risk/<id>: the <inherent|residual> assessment (<l>, <i>) is outside the scale <scale>; it is kept as it is and not placed.
 W-RIESGO-EVALUACION-INCOMPLETA: risk/<id>: the <inherent|residual> assessment has <field> without <partner>; it is kept as it is and not placed.
 W-RIESGO-EVALUACION-INCOMPLETA: risk/<id>: the assessment has values and no scaleRef; it is kept as it is and not placed.
+W-UNIDAD-EXTERNA: unit/<id>: "external" is not true or false; it counts as not marked and is kept as it is.
 W-ENLACE-POOL: role/<id>: the resource pool link "<pool>" names process <process>, which is not in the repository; it is kept as it is.
 W-ENLACE-POOL: role/<id>: no scenario of process <process> has a resource "<pool>"; the link is kept as it is.
 W-ENLACE-POOL: role/<id>: poolLinks is not a list of { "process", "pool" } pairs without repeats; it is kept as it is.

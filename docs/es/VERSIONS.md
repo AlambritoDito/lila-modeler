@@ -262,7 +262,7 @@ Desde una versión se pueden exportar el documento del proceso, el diagrama y el
 | Un id de catálogo (rol, sistema, documento, riesgo…) | El objeto de **hoy**: su nombre y campos de hoy. Uno borrado se muestra sin resolver, con su id |
 | El adjunto de un objeto documento | El archivo de hoy. Uno anterior ya no está si se reemplazó y se guardó: una versión no es un uso para RM-04 § 4.3 |
 | `calledElement` de una actividad de llamada | Un proceso de trabajo de hoy, por la regla de RM-01 § 3.2, nunca una versión |
-| Valores de KPI, corridas, mapas | No son parte de una versión. Los mapas muestran el borrador de trabajo |
+| Valores de KPI, corridas, mapas | No son parte de una versión. Los mapas, y las relaciones que dibujan (RM-07), muestran el borrador de trabajo |
 
 ### 3.3 Borrar
 
@@ -279,11 +279,11 @@ Desde una versión se pueden exportar el documento del proceso, el diagrama y el
 | Operación | Versiones |
 | --- | --- |
 | Renombrar el proceso, o editarlo | Nada. La lista muestra el nombre actual del proceso |
-| **Borrar el proceso** | **Se quedan.** La confirmación dice cuántas son y ofrece borrarlas también, incluidas las liberadas. Si se dejan, aparecen en «Versiones de procesos borrados» con `processName`, y se pueden recuperar como proceso nuevo (§ 5) |
+| **Borrar el proceso** | **Se quedan.** La confirmación dice cuántas son y ofrece borrarlas también, incluidas las liberadas. Cuando un mapa muestra el proceso, el rechazo de RM-02 § 7.3 va primero y no borra ninguna versión. Si se dejan, aparecen en «Versiones de procesos borrados» con `processName`, y se pueden recuperar como proceso nuevo (§ 5) |
 | Importar un proceso o un repositorio en otro | No vienen; la importación lo dice |
 | Duplicar un proceso | Hoy ningún comando lo hace (leído). Uno que llegue después no las copia |
 | Copiar el repositorio | Van con él, enteras |
-| **Borrar un objeto de catálogo** que solo usan versiones | No se rechaza. La confirmación y la respuesta dicen en cuántas versiones aparece; allí se muestra sin resolver |
+| **Borrar un objeto de catálogo** que solo usan versiones | No se rechaza. Los usos en los borradores de trabajo y en mapas ([RM-07](MAP_KINDS.md) § 10.3) lo rechazan como siempre. La confirmación y la respuesta dicen en cuántas versiones aparece; allí se muestra sin resolver |
 | `replaceWith`, `removeReferences`, adoptar un id | Nunca tocan contenido congelado |
 
 **Dónde se usa.** El índice de usos de RM-01 § 4 cubre los borradores de trabajo y no cambia. Los usos en
@@ -415,6 +415,8 @@ revisiones en 1, sin corridas. Los ids BPMN no se tocan
 - Ambas son una sola operación, todo o nada. El lienzo abre el modelo recuperado como si se abriera del archivo, así
   que su historial de deshacer empieza vacío; el camino de vuelta es la versión del paso 2.
 - Una versión `changed` se puede recuperar, con su aviso; una `missing` no (`content-missing`).
+- Los nodos de mapa que mostraban un proceso borrado siguen como marcadores: el proceso nuevo tiene otro id, y nada los
+  enlaza de nuevo por sí solo. Recuperar como borrador de trabajo no cambia ningún mapa.
 - Las referencias a objetos borrados desde entonces se quedan y se muestran sin resolver. No se crea nada.
 
 ## 6. Comparación
@@ -668,7 +670,7 @@ Las **líneas de origen** son párrafos puestos justo después de «Generado por
 - «Versión 1.3.0», que el documento de hoy imprime por `lila:versionTag`, sigue donde está y como está.
 - El documento de una versión no tiene resultados y lo dice con la nota de hoy. Los informes se hacen siempre con los
   borradores de trabajo; hacerlos con versiones liberadas queda fuera.
-- **Sin cambios, byte a byte, con o sin versiones**: diagramas (SVG, PNG, PDF), libros y CSV de resultados, RACI, hojas
+- **Sin cambios, byte a byte, con o sin versiones**: diagramas y mapas (SVG, PNG, PDF), libros y CSV de resultados, RACI, hojas
   de SIPOC, impacto y catálogo, libro de riesgos. Son datos, y no tienen una línea donde llevarlo.
 - La regla de personas de #914 no cambia: el documento de una versión imprime lo que imprimiría el mismo documento del
   borrador de trabajo.

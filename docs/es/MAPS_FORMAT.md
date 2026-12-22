@@ -7,7 +7,8 @@
 «hoy». Se apoya en [el contrato del repositorio](REPOSITORY_CONTRACT.md) (RM-01), que reservó el
 nombre `maps/` (§ 1.1) y fijó la identidad de los procesos (§ 3.2) y las referencias entre modelos
 (§ 3.3). Los contratos hermanos son RM-03 (`docs/CATALOG_TYPES.md`, ADR-035) y RM-04
-(`docs/ATTACHMENTS.md`, ADR-036).
+(`docs/ATTACHMENTS.md`, ADR-036). [RM-07](MAP_KINDS.md) (ADR-040) amplía este formato con el tipo de un
+mapa y los nodos que representan objetos del catálogo.
 
 **Debe**, **no debe** y **puede** son normativos. «La app» es la app web y la de escritorio por
 igual; «el motor» es `@lila-modeler/engine` (y, a través de él, la CLI y el servidor MCP).
@@ -96,6 +97,7 @@ Cada mapa lleva `formatVersion` (§ 2.1). Este documento especifica `1`.
 | `id` | cadena | sí | La identidad (§ 3); debe ser igual al nombre del archivo sin `.json`. |
 | `name` | cadena | sí | Lo que muestra la interfaz. No vacío tras recortar. No es clave ni único. |
 | `description` | cadena | no | Texto plano. |
+| `kind` | cadena | no | De qué es el mapa; ausente en un mapa de procesos. [RM-07](MAP_KINDS.md) § 2. |
 | `revision` | entero ≥ 1 | sí | 1 al crearse, +1 en cada guardado que cambia el contenido del mapa, como en los objetos de catálogo (RM-01 § 5.4). |
 | `nodes` | arreglo de nodos (§ 2.2) | sí | Puede estar vacío. El orden del arreglo es el orden de pintado **entre hermanos** (§ 2.2). |
 | `links` | arreglo de enlaces (§ 2.4) | sí | Puede estar vacío. Se pintan sobre todos los nodos, en el orden del arreglo. |
@@ -114,14 +116,14 @@ byte. Los escritores nunca producen uno: el editor rechaza el gesto que cruzarí
 | Campo | Tipo | Obligatorio | Clases | Significado |
 | --- | --- | --- | --- | --- |
 | `id` | cadena | sí | todas | Único dentro del mapa (§ 3). |
-| `kind` | cadena | sí | todas | `group`, `process` o `label`. |
+| `kind` | cadena | sí | todas | `group`, `process`, `label` u `object` ([RM-07](MAP_KINDS.md) § 3). |
 | `name` | cadena | ver abajo | todas | Texto plano; admite saltos de línea. |
 | `x`, `y` | número finito | sí | todas | Esquina superior izquierda, en unidades de mapa, en el sistema de coordenadas del mapa (no relativa al padre). |
 | `width`, `height` | número finito > 0 | sí | todas | Tamaño en unidades de mapa. |
 | `parent` | cadena | no | todas | Id de un nodo `group` del mismo mapa que contiene a este nodo. |
-| `color` | cadena | no | `group`, `process` | Un token de color (§ 2.6). |
+| `color` | cadena | no | `group`, `process`, `object` | Un token de color (§ 2.6). |
 | `category` | cadena | no | `group` | `management`, `core` o `support`. |
-| `target` | objeto | no | `process` | Lo que el nodo representa (§ 2.3). |
+| `target` | objeto | no | `process`, `object` | Lo que el nodo representa (§ 2.3; en `object`, [RM-07](MAP_KINDS.md) § 3). |
 
 - **`group`** — un contenedor: una franja o caja que contiene procesos, etiquetas y otros grupos.
   Así se dibuja «estratégicos / misionales / de apoyo»; `category` dice cuál de ellos es un grupo
@@ -196,8 +198,8 @@ byte. Los escritores nunca producen uno: el editor rechaza el gesto que cruzarí
   ignora.
 - **El mismo proceso puede ser destino de cualquier número de nodos**, en un mapa o en varios. El
   mismo mapa también. Sin diagnóstico.
-- Un mapa no referencia objetos de catálogo en la versión 1. Un nodo no tiene campo de dueño, rol o
-  unidad (§ 13); RM-03 decide si una versión posterior añade alguno.
+- Un nodo `process` no referencia objetos de catálogo; un nodo `object` sí ([RM-07](MAP_KINDS.md) § 3). Ningún nodo
+  tiene campo de dueño, rol o unidad (§ 13).
 
 ### 2.4 Enlaces
 
@@ -240,7 +242,7 @@ byte. Los escritores nunca producen uno: el editor rechaza el gesto que cruzarí
 - Un mapa se escribe como JSON con sangría de dos espacios y salto de línea final, como los
   escenarios y los objetos de catálogo.
 - Los campos conocidos van primero, en el orden de las tablas de arriba (en `target`: su único
-  miembro; en un punto de quiebre: `x`, `y`). **Los campos que un escritor no conoce se
+  miembro, o `type` y `object`; en un punto de quiebre: `x`, `y`). **Los campos que un escritor no conoce se
   conservan**, después de los conocidos, en su orden original — en el mapa, en cada nodo, en cada
   enlace y dentro de `target`.
 - `nodes` y `links` se escriben en el orden del arreglo; un escritor nunca los ordena (el orden es
@@ -460,11 +462,12 @@ de uso (RM-01 § 4):
 - para cada id de mapa, los nodos de otros mapas (o del mismo) que apuntan a él, con la misma
   forma;
 - los destinos sin resolver (§ 8.2), los mapas raíz (§ 1.1) y los nodos que cierran un ciclo
-  (§ 8.3).
+  (§ 8.3);
+- por cada objeto del catálogo, los nodos que lo muestran ([RM-07](MAP_KINDS.md) § 10.1).
 
-Es una función aparte, no un miembro nuevo de `UsageIndex`: los mapas no referencian objetos de
-catálogo, así que `usageIndex`, el «dónde se usa» del catálogo y toda salida construida sobre ellos
-no cambian (§ 10). El «dónde se usa» a nivel de proceso no existe hoy — `usage.ts` solo indexa
+Es una función aparte, no un miembro nuevo de `UsageIndex`: mostrar un objeto en un mapa no es usarlo,
+así que `usageIndex` no cambia (§ 10); «dónde se usa» y el borrado seguro leen los dos
+([RM-07](MAP_KINDS.md) § 10). El «dónde se usa» a nivel de proceso no existe hoy — `usage.ts` solo indexa
 objetos de catálogo, y los llamadores salen de `processTree` — así que este es el primer índice
 con clave por id de proceso.
 
@@ -556,12 +559,13 @@ Se comprueban en este orden; se reporta la primera que aplica.
 
 | Código | Condición | Efecto y dónde se muestra |
 | --- | --- | --- |
-| `W-MAPA-ELEMENTO` | Un nodo o enlace con un campo ausente o de tipo equivocado, un `kind` desconocido, un `target` que no tiene exactamente un miembro, o un id que repite uno anterior | No se dibuja; se conserva en el archivo. Lint y la lista de problemas del mapa. |
+| `W-MAPA-ELEMENTO` | Un nodo o enlace con un campo ausente o de tipo equivocado, un `kind` desconocido, un `target` que no tiene exactamente un miembro (en `object`, que no tiene `type` y `object`), o un id que repite uno anterior | No se dibuja; se conserva en el archivo. Lint y la lista de problemas del mapa. |
 | `W-MAPA-PROCESO-AUSENTE` | `target.process` no coincide con ningún proceso del manifiesto, o es una cadena fuera de la gramática de ids | El nodo se dibuja **roto**: su propio `name` o, sin él, **el id del destino ausente** (`process-h2b1ll1ng4c5`), con un marcador. Se conserva como está escrito. Lint, `mapIndex.unresolved`, el nodo, la alternativa en texto. |
 | `W-MAPA-SUBMAPA-AUSENTE` | `target.map` no coincide con ningún mapa que esta build cargó (ausente, roto, de un formato más nuevo), o es una cadena fuera de la gramática de ids | Como arriba, con el id del mapa ausente. |
 | `W-MAPA-CICLO` | `target.map` lleva, por destinos de submapa, de vuelta al mapa del propio nodo (incluido apuntarse a sí mismo) | § 8.3. |
 | `W-MAPA-PADRE` | `parent` no nombra ningún nodo dibujado (un id ausente, un elemento excluido por `W-MAPA-ELEMENTO`, la copia perdedora de un id repetido, un enlace), nombra un nodo que no es un `group`, nombra al propio nodo, o el nodo está **en un ciclo de padres** | Se reporta en ese nodo — en **todos** los nodos de un ciclo. El nodo se dibuja como raíz: su `parent` se ignora y se conserva como está escrito. Un nodo por debajo de un ciclo, que no está en él, conserva su padre y no recibe aviso. |
-| `W-MAPA-ENLACE` | `from` o `to` no nombra ningún nodo dibujado (como arriba), nombra un `label`, ambos nombran el mismo nodo, o la regla de trazo de la § 2.4 no deja nada que dibujar | El enlace no se dibuja; se conserva en el archivo. |
+| `W-MAPA-ENLACE` | `from` o `to` no nombra ningún nodo dibujado (como arriba), nombra un `label` o un `object`, ambos nombran el mismo nodo, o la regla de trazo de la § 2.4 no deja nada que dibujar | El enlace no se dibuja; se conserva en el archivo. |
+| `W-MAPA-OBJETO-AUSENTE`, `W-MAPA-OBJETO-TIPO`, `W-MAPA-TIPO` | [RM-07](MAP_KINDS.md) § 9: un objeto que no está en el catálogo, un tipo que no se puede dibujar, un tipo de mapa desconocido | Como dice su § 9. |
 
 - **Los destinos sin resolver se conservan y se muestran, nunca se inventan y un lector nunca los
   limpia** (RM-01 § 3.4). La app ofrece elegir otro proceso o desvincular el nodo — solo cuando el
@@ -707,7 +711,8 @@ Una vez implementado este contrato, estas deben ser los mismos bytes que antes:
   dejar cada entrada de `maps/` byte a byte. El único cambio deliberado: `delete_process` y `lila
   process delete` rechazan un proceso al que apunta un mapa con `E-PROCESO-EN-USO` salvo que se
   pase `removeReferences`, y entonces reescriben los mapas que apuntaban a él (§ 7.3); cuando
-  ningún mapa apunta al proceso, su salida y cada entrada de `maps/` no cambian.
+  ningún mapa apunta al proceso, su salida y cada entrada de `maps/` no cambian. Borrar un objeto de
+  catálogo que un mapa muestra sigue [RM-07](MAP_KINDS.md) § 10.3.
 - **`lila validate` y `get_project`** imprimen lo que imprimen hoy para un repositorio sin mapas.
 
 La aceptación de la entrega del motor incluye el viaje de ida y vuelta de un fixture de versión 3
@@ -828,21 +833,21 @@ renderMapSvg(document, mapId, { look?: 'paper' | 'theme'; colors? }): string;   
   opcional para la primera entrega; cuando no está, su salida no cambia (§ 10).
 - **Fuera de la superficie del motor por ahora:** comandos de la CLI y herramientas MCP que crean,
   editan o borran mapas (aparte de la desvinculación de la § 7.3), y `lila export map`. Un `list maps`/`export map` de solo lectura es
-  trivial una vez que existen `mapIndex` y `renderMapSvg` y puede ir con ellos; las herramientas de
-  escritura esperan a que el editor haya asentado qué es una edición.
+  trivial una vez que existen `mapIndex` y `renderMapSvg` y puede ir con ellos ([RM-07](MAP_KINDS.md) § 14 los
+  especifica); las herramientas de escritura esperan a que el editor haya asentado qué es una edición.
 
 ## 13. Fuera de alcance
 
 - Diagramas de cadena de valor, como tipo de diagrama aparte con su propia notación.
-- Organigramas (un contrato y una sesión aparte), y cualquier diagrama dibujado de objetos de
-  catálogo.
+- Organigramas (un contrato y una sesión aparte). Los mapas dibujados de documentos y sistemas son
+  [RM-07](MAP_KINDS.md).
 - Mapas de riesgos dibujados y mapas de calor (lote A4).
 - Disposición automática, y generar un mapa a partir del árbol de procesos o del catálogo.
 - Colaboración: edición multiusuario, cuentas, permisos, comentarios, un portal, un servidor,
   flujo de liberación y versiones de un mapa. Nada de aquí los bloquea; nada de aquí los diseña
   (decisión 4 del brief).
-- Referencias de un mapa a objetos de catálogo (un dueño, un rol o una unidad en un nodo), y
-  objetos de catálogo que apunten a un mapa. RM-03 es dueño de los tipos de catálogo.
+- Un dueño, un rol o una unidad en un nodo, y objetos de catálogo que apunten a un mapa. RM-03 es dueño
+  de los tipos de catálogo; los nodos que representan un objeto son [RM-07](MAP_KINDS.md).
 - Archivos en un mapa: imágenes, logos, fondos, iconos. RM-04 es dueño de los adjuntos.
 - Formas de nodo distintas del rectángulo; fuentes, tamaños de texto, estilos de línea, colores por
   enlace, clases de enlace distintas de `flow`; dibujo libre; numeración de nodos.
