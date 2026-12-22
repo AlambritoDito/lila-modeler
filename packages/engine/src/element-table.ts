@@ -153,7 +153,7 @@ export function elementTable(input: ProcessDocumentInput, context: ElementTableC
   }
   const refs = (kind: RefKind | 'responsibility', ids: readonly string[]): ElementRefs => {
     if (context.catalog === undefined) return { ids, names: ids };
-    const type = expectedTypeOf(kind);
+    const type = expectedTypeOf({ kind })!;
     const ofType = byType.get(type);
     // As the document's `catalogName`: the absence of a whole type may say nothing (`isSilentWhenAbsent`).
     if (ofType === undefined && isSilentWhenAbsent(type)) return { ids, names: ids };

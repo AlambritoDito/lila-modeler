@@ -158,8 +158,9 @@ async function processLists(process: ProcessDocument, catalog: readonly CatalogO
   const lists = new Map<ListName, Map<string, Map<string, { element: string; elementName: string; processLevel: boolean; raci?: Set<string> }>>>();
   const LIST_OF = { responsibility: 'roles', systemRef: 'systems', documentRef: 'documents', input: 'inputs', output: 'outputs', riskRef: 'risks', controlRef: 'controls' } as const;
   for (const reference of await readCatalogReferences(process.model.xml)) {
-    // A row added in the panel and not filled in yet holds an empty id: nothing to show. KPIs have no list.
-    if (reference.ref === '' || reference.kind === 'kpiRef') continue;
+    // A row added in the panel and not filled in yet holds an empty id: nothing to show.
+    // KPIs, suppliers and customers have no list.
+    if (reference.ref === '' || reference.kind === 'kpiRef' || reference.kind === 'supplier' || reference.kind === 'customer') continue;
     const name = LIST_OF[reference.kind];
     let ids = lists.get(name);
     if (ids === undefined) lists.set(name, (ids = new Map()));
@@ -174,10 +175,10 @@ async function processLists(process: ProcessDocument, catalog: readonly CatalogO
     const at = (RACI_KEYS as readonly string[]).indexOf(letter);
     return at < 0 ? RACI_KEYS.length : at;
   };
-  const listOf = (name: ListName, kind: Parameters<typeof expectedTypeOf>[0]): CardEntry[] =>
+  const listOf = (name: ListName, kind: keyof typeof LIST_OF): CardEntry[] =>
     [...(lists.get(name) ?? [])]
       .map(([id, uses]): CardEntry => {
-        const object = objects.get(catalogKey({ type: expectedTypeOf(kind), id }));
+        const object = objects.get(catalogKey({ type: expectedTypeOf({ kind })!, id }));
         return {
           id,
           ...(object === undefined ? {} : { name: object.name }),

@@ -537,12 +537,15 @@ function keepBindings(value: ModdleElement, target: ModdleElement): void {
 /**
  * One catalog reference of an element (RM-01 § 3.1): a `lila:responsibility` (`kind:
  * 'responsibility'`, its RACI `type` and `roleRef` as `ref`) or a `lila:*Ref`/`lila:input`/
- * `lila:output` (`kind` is the `RefKind`).
+ * `lila:output` (`kind` is the `RefKind`), or a `lilasipoc:supplier`/`customer` (RM-06 § 5.1).
  */
 export interface CatalogReference {
   readonly elementId: string;
-  readonly kind: 'responsibility' | RefKind;
-  /** The RACI type of a responsibility (`R`, `A`, `C`, `I`); absent for the other kinds. */
+  readonly kind: 'responsibility' | RefKind | 'supplier' | 'customer';
+  /**
+   * The RACI type of a responsibility (`R`, `A`, `C`, `I`) or the `type` of a supplier or customer,
+   * as found (`''` without one); absent for the other kinds.
+   */
   readonly type?: string;
   readonly ref: string;
 }
@@ -596,10 +599,12 @@ async function rewriteReferences(
       JSON.stringify([value.$type, value.type ?? '', (value.$type === RESPONSIBILITY_TYPE ? value.roleRef : value.ref) ?? '']);
     for (const value of values) {
       const responsibility = value.$type === RESPONSIBILITY_TYPE;
-      const kind = responsibility ? 'responsibility' : REF_TYPE_TO_KIND.get(value.$type);
+      const list = partyListOf(value);
+      const party = list === undefined ? undefined : list === 'suppliers' ? 'supplier' : 'customer';
+      const kind = responsibility ? 'responsibility' : (party ?? REF_TYPE_TO_KIND.get(value.$type));
       if (kind === undefined) continue;
       const ref: string = (responsibility ? value.roleRef : value.ref) ?? '';
-      const next = rewrite({ elementId: el.id, kind, ...(responsibility ? { type: value.type ?? '' } : {}), ref });
+      const next = rewrite({ elementId: el.id, kind, ...(responsibility || party !== undefined ? { type: value.type ?? '' } : {}), ref });
       if (next === undefined || next === ref) continue;
       changed++;
       if (next === null) removed.add(value);

@@ -19,13 +19,18 @@ import {
   rewriteObjectFields,
   updateCatalogObject,
   usageIndex,
+  withProcesses,
   type CatalogObject,
   type ProjectDocument,
 } from '../../src/project/index.js';
+import { rewriteCatalogReferences } from '../../src/bpmn/annotate.js';
 import { addedReferences, listWriteProblem } from '../../src/project/catalog-ops.js';
 import { HOTEL_PROCESSES, hotelDocument, hotelModel } from './fixtures/catalog-hotel.js';
 import { AUDITOR, BILLING_CLERK, FINANCE, HOTEL_CATALOG, RECEPTIONIST as HOTEL_RECEPTIONIST, SHIFT_SUPERVISOR, hotelRepository } from './fixtures/hotel.js';
 import { CTOR_KIT, FRONT_KIT, KIT_TABLE } from './fixtures/kit.js';
+import { BOOKING_DESK, GUEST, NIGHT_CLEANING, PERSON_SUPPLIER, sipocHotelRepository, TRAVEL_AGENCY, UNIT_MISSING } from './fixtures/sipoc-hotel.js';
+import { BEN_CARTER } from './fixtures/insights-hotel.js';
+import { RECEPTION_DESK } from './fixtures/hotel.js';
 
 /** The error `work` throws, which must be a `CatalogError`. */
 async function refusal(work: () => unknown): Promise<CatalogError> {
@@ -412,5 +417,78 @@ describe('safe delete over lists (#780)', () => {
     expect(Object.keys(emptied.catalog[0]!)).not.toContain('roleRefs');
     // The default table skips the unknown type.
     expect(rewriteObjectFields(catalog, 'role', HOTEL_RECEPTIONIST, null)).toEqual({ catalog, updated: [] });
+  });
+});
+
+describe('suppliers and customers in safe delete and adopt (#1004, RM-06 § 5.4)', () => {
+  const checkIn = (document: ProjectDocument): string => processesOf(document).find((p) => p.slug === 'check-in')!.model.xml;
+  const lines = (document: ProjectDocument): string[] => checkIn(document).match(/<lilasipoc:[^>]*>/g) ?? [];
+  const supplier = (type: string, ref: string): string => `<lilasipoc:supplier type="${type}" ref="${ref}" />`;
+
+  test('delete is refused with the use; replace, remove and `replace-type`', async () => {
+    const document = await sipocHotelRepository();
+    const refused = await refusal(() => deleteCatalogObject(document, { id: BOOKING_DESK }));
+    expect(refused.problem).toMatchObject({ reason: 'in-use', uses: [{ slug: 'check-in', element: 'Process_CheckIn', relation: 'supplier:unit' }] });
+    const replaced = await deleteCatalogObject(document, { id: BOOKING_DESK, replaceWith: RECEPTION_DESK });
+    expect(lines(replaced.document)[0]).toBe(supplier('unit', RECEPTION_DESK));
+    expect(lines(replaced.document)).toHaveLength(6);
+    expect((await refusal(() => deleteCatalogObject(document, { id: BOOKING_DESK, replaceWith: GUEST }))).problem.reason).toBe('replace-type');
+    const removed = await deleteCatalogObject(document, { id: BOOKING_DESK, removeReferences: true });
+    expect(lines(removed.document)).toEqual(lines(document).slice(1));
+    // The rest of the file is the engine's own write of it: only that element is gone.
+    const written = await rewriteCatalogReferences(checkIn(document), (r) => (r.ref === BOOKING_DESK ? null : undefined));
+    expect(checkIn(removed.document)).toBe(written.xml);
+  });
+
+  test('a replacement already in the same list leaves one entry; the other list keeps its own', async () => {
+    const document = await sipocHotelRepository();
+    const twice = await deleteCatalogObject(document, { id: BOOKING_DESK, replaceWith: RECEPTION_DESK });
+    const merged = await deleteCatalogObject(twice.document, { id: RECEPTION_DESK, replaceWith: TRAVEL_AGENCY });
+    expect(lines(merged.document).filter((l) => l.includes(TRAVEL_AGENCY))).toEqual([
+      supplier('unit', TRAVEL_AGENCY), `<lilasipoc:customer type="unit" ref="${TRAVEL_AGENCY}" />`,
+    ]);
+    const desk = await deleteCatalogObject(
+      { ...document, ...(await adoptReference(document, { type: 'unit', ref: UNIT_MISSING })).document },
+      { id: UNIT_MISSING, replaceWith: BOOKING_DESK },
+    );
+    expect(lines(desk.document).filter((l) => l.includes(BOOKING_DESK))).toEqual([supplier('unit', BOOKING_DESK)]);
+    expect(lines(desk.document)).toHaveLength(5);
+  });
+
+  test('adopting and deleting leave an entry of an unknown type as it is', async () => {
+    const document = await sipocHotelRepository();
+    const hand = supplier('person', PERSON_SUPPLIER);
+    for (const type of ['person', 'unit']) {
+      const adopted = await adoptReference(document, { type, ref: PERSON_SUPPLIER });
+      expect(adopted.change.processes).toEqual([]);
+      expect(lines(adopted.document)).toContain(hand);
+      expect((await usageIndex(adopted.document)).unresolved).toContainEqual(expect.objectContaining({ relation: 'supplier:person' }));
+      // The object is in no use, so its delete needs no choice and leaves the entry.
+      for (const choice of [{ removeReferences: true }, {}]) {
+        expect(lines((await deleteCatalogObject(adopted.document, { id: PERSON_SUPPLIER, ...choice })).document)).toContain(hand);
+      }
+    }
+    const adopted = await adoptReference(document, { type: 'unit', ref: UNIT_MISSING });
+    expect((await usageIndex(adopted.document)).unresolved.filter((u) => u.id === UNIT_MISSING)).toEqual([]);
+    const partner = withProcesses(document, processesOf(document).map((p) => ({ ...p, model: { ...p.model, xml: p.model.xml.replace('type="person"', 'type="partner"') } })), { repository: true });
+    expect((await refusal(() => adoptReference(partner, { type: 'partner', ref: PERSON_SUPPLIER }))).problem.reason).toBe('unknown-type');
+    // An entry with the id of a person who exists is not that person's use.
+    const ben = withProcesses(document, processesOf(document).map((p) => ({ ...p, model: { ...p.model, xml: p.model.xml.replace(PERSON_SUPPLIER, BEN_CARTER) } })), { repository: true });
+    for (const choice of [{ removeReferences: true }, { replaceWith: 'person-anna-ruiz' }]) {
+      const gone = await deleteCatalogObject(ben, { id: BEN_CARTER, ...choice }).catch((error: unknown) => error as CatalogError);
+      if (!(gone instanceof CatalogError)) expect(lines(gone.document)).toContain(supplier('person', BEN_CARTER));
+    }
+  });
+
+  test('a unit `constructor` as a supplier, and units that are each other\'s parent (#762, #761)', async () => {
+    const base = await sipocHotelRepository();
+    const document = withProcesses(
+      { ...base, catalog: base.catalog!.map((o) => (o.id === TRAVEL_AGENCY ? { ...o, parentRef: BOOKING_DESK } : o)) },
+      processesOf(base).map((p) => ({ ...p, model: { ...p.model, xml: p.model.xml.replaceAll(BOOKING_DESK + '"', NIGHT_CLEANING + '"') } })),
+      { repository: true },
+    );
+    expect((await refusal(() => deleteCatalogObject(document, { id: NIGHT_CLEANING, type: 'unit' }))).problem.reason).toBe('in-use');
+    const replaced = await deleteCatalogObject(document, { id: NIGHT_CLEANING, type: 'unit', replaceWith: RECEPTION_DESK });
+    expect(lines(replaced.document)[0]).toBe(supplier('unit', RECEPTION_DESK));
   });
 });
