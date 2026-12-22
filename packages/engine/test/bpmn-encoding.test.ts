@@ -5,9 +5,10 @@ import { unzipSync, zipSync } from 'fflate';
 import { afterAll, describe, expect, it } from 'vitest';
 
 import { decodeBpmnBytes } from '../src/bpmn/decode.js';
-import { readBpmnFile } from '../src/cli-shared.js';
+import { loadModelSource, readBpmnFile } from '../src/cli-shared.js';
 import { createLilaProject, exportDiagram } from '../src/project-fs/index.js';
-import { readProjectFolder } from '../src/project-fs/projectIO.js';
+import { readLilaProcessBpmn } from '../src/project-fs/process-bpmn.js';
+import { readProjectFolder, writeProjectFolder } from '../src/project-fs/projectIO.js';
 import { decodeLila } from '../src/project/lila.js';
 
 const NAME = 'Revisión del café — “año” €';
@@ -64,7 +65,7 @@ describe('decodeBpmnBytes (#726)', () => {
   });
 
   it('warns when the declaration does not match the bytes, without a U+FFFD', () => {
-    for (const declared of ['UTF-8', 'no-such-encoding']) {
+    for (const declared of ['no-such-encoding', 'us-ascii']) {
       expect(decodeBpmnBytes(cp1252(model(declared)))).toEqual({
         xml: model('UTF-8'),
         encoding: { kind: 'mismatch', declared, readAs: 'Windows-1252' },
@@ -77,6 +78,48 @@ describe('decodeBpmnBytes (#726)', () => {
         encoding: { kind: 'mismatch', declared, readAs: 'UTF-8' },
       });
     }
+  });
+
+  // QA of #1036.
+  const bad = (before: string, after = ''): Uint8Array => new Uint8Array([...utf8(before), 0xff, ...utf8(after)]);
+
+  it('keeps UTF-8 when the file says it is, and replaces only the bad byte', () => {
+    for (const head of ['<?xml version="1.0" encoding="UTF-8"?>', '<?xml version="1.0" encoding="utf8"?>', '\uFEFF']) {
+      expect(decodeBpmnBytes(bad(`${head}<a name="café"/><!-- `, ' -->'))).toEqual({
+        xml: `${head.replace('utf8', 'UTF-8')}<a name="café"/><!-- \uFFFD -->`,
+        encoding: { kind: 'replaced', readAs: 'UTF-8' },
+      });
+    }
+    // Even with nothing else that is not ASCII, and with a BOM over another declaration.
+    expect(decodeBpmnBytes(bad('<?xml version="1.0" encoding="UTF-8"?><a/>')).encoding?.kind).toBe('replaced');
+    expect(decodeBpmnBytes(bad('\uFEFF<?xml version="1.0" encoding="windows-1252"?><a/>')).encoding?.kind).toBe('replaced');
+  });
+
+  it('judges an undeclared file by what most of its non-ASCII characters are', () => {
+    expect(decodeBpmnBytes(bad('<a n="é é"/>'))).toEqual({
+      xml: '<a n="é é"/>\uFFFD',
+      encoding: { kind: 'replaced', readAs: 'UTF-8' },
+    });
+    // A tie, then more bad than good: Windows-1252.
+    for (const bytes of [bad('<a n="é"/>'), bad('<a/>')]) {
+      expect(decodeBpmnBytes(bytes).encoding).toEqual({ kind: 'assumed', readAs: 'Windows-1252' });
+    }
+    expect(decodeBpmnBytes(bad('<a n="é"/>')).xml).toBe('<a n="Ã©"/>ÿ');
+  });
+
+  it('opens an 8-bit file that declares UTF-16, with a warning', () => {
+    for (const bytes of [cp1252(model('UTF-16')), cp1252(model('unicode'))]) {
+      const read = decodeBpmnBytes(bytes);
+      expect(read.xml).toBe(model('UTF-8'));
+      expect(read.encoding).toMatchObject({ kind: 'mismatch', readAs: 'Windows-1252' });
+    }
+  });
+
+  it('sees a declaration longer than 200 bytes', () => {
+    const head = `<?xml version="1.0"${' '.repeat(300)}encoding="windows-1251"?>`;
+    expect(decodeBpmnBytes(new Uint8Array([...utf8(`${head}<a n="`), 0xe9, ...utf8('"/>')]))).toEqual({
+      xml: `${head.replace('windows-1251', 'UTF-8')}<a n="й"/>`,
+    });
   });
 
   it('says so when a UTF-16 file has bytes it cannot read', () => {
@@ -113,12 +156,30 @@ describe('every way in (#726)', () => {
     expect(read.problems).toContainEqual(expect.objectContaining({ file: 'cp1252.bpmn', encoding: { kind: 'assumed', readAs: 'Windows-1252' } }));
   });
 
-  it('a .lila whose model is not UTF-8 is read as before, with a problem saying so', () => {
+  it('saving a folder writes what was read, one replaced byte and no more', async () => {
+    const folder = mkdtempSync(join(dir, 'folder-'));
+    const declared = model('UTF-8').replace('</bpmn:definitions>', '<!-- x --></bpmn:definitions>');
+    const bytes = utf8(declared);
+    const at = Buffer.from(bytes).indexOf('<!-- x -->') + 5;
+    bytes[at] = 0xff;
+    writeFileSync(join(folder, 'model.bpmn'), bytes);
+    const { document } = await readProjectFolder(folder);
+    await writeProjectFolder(folder, document);
+    expect(readFileSync(join(folder, 'model.bpmn'), 'utf8')).toBe(document.model.xml);
+    expect(document.model.xml).toContain(NAME);
+    expect(document.model.xml).toContain('<!-- \uFFFD -->');
+  });
+
+  it('a .lila whose model is not UTF-8 is read as before, with a problem saying so', async () => {
     const entries = unzipSync(new Uint8Array(readFileSync(join(dir, 'p.lila'))));
     expect(decodeLila(zipSync(entries)).problems).toBeUndefined();
     entries['model.bpmn'] = cp1252(model());
     const read = decodeLila(zipSync(entries));
     expect(read.model.xml).toContain('\uFFFD');
     expect(read.problems).toEqual([expect.objectContaining({ file: 'model.bpmn', encoding: { kind: 'replaced', readAs: 'UTF-8' } })]);
+    const hand = file('hand.lila', zipSync(entries));
+    expect((await loadModelSource(hand)).encodingWarning).toContain('not valid UTF-8');
+    expect((await readLilaProcessBpmn(hand, { locale: 'es' })).encodingWarning).toContain('UTF-8');
+    expect((await loadModelSource(join(dir, 'p.lila'))).encodingWarning).toBeUndefined();
   });
 });

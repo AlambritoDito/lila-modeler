@@ -29,7 +29,7 @@ import {
 } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 
-import { readBpmnFile } from './project-fs/bpmn-file.js';
+import { lilaEncodingWarning, readBpmnFile } from './project-fs/bpmn-file.js';
 import { parseBpmn, type TargetingScenario } from './bpmn/parse.js';
 import { validateBpmnModel, type ValidatedBpmnModel } from './bpmn/validate-report.js';
 import type { ValidationResult } from './bpmn/validate.js';
@@ -162,7 +162,7 @@ export async function loadModelSource(
   const locale = options.locale ?? 'en';
   if (isLilaPath(file)) {
     const lila = await openLilaProcess(file, { process: options.process, locale });
-    return { path: lila.modelPath, xml: lila.process.model.xml, lila };
+    return { path: lila.modelPath, xml: lila.process.model.xml, lila, ...lilaEncodingWarning(lila, locale) };
   }
   if (options.process !== undefined) throw new Error(messages(locale).cli.processOnlyForLila());
   const path = absolutePath(file);

@@ -33,6 +33,7 @@ import {
   type ProcessDocument,
   type ProjectDocument,
 } from '../project/index.js';
+import { lilaEncodingWarning } from './bpmn-file.js';
 import { readBpmnArgument, withDiagram } from './agent-tools.js';
 import { pruneScenarios, scenarioErrors, type ScenarioRemoval } from './edit.js';
 import { lilaWritten, openLilaProcess, writeLilaProject, type LilaProcess } from './input.js';
@@ -61,6 +62,8 @@ export interface LilaProcessBpmn {
   readonly revision: number;
   /** The model as stored, byte for byte. */
   readonly xml: string;
+  /** #726: set when the model inside the `.lila` is not UTF-8. */
+  readonly encodingWarning?: string;
 }
 
 /** The model XML of one process of `file`, as stored. Writes nothing. */
@@ -70,7 +73,8 @@ export async function readLilaProcessBpmn(
 ): Promise<LilaProcessBpmn> {
   const input = await openLilaProcess(file, options);
   const { model } = input.process;
-  return { file: input.file, process: input.process.slug, processId: model.id, revision: model.revision, xml: model.xml };
+  const warned = lilaEncodingWarning(input, options.locale ?? 'en');
+  return { file: input.file, process: input.process.slug, processId: model.id, revision: model.revision, xml: model.xml, ...warned };
 }
 
 export interface PutLilaProcessBpmnRequest {

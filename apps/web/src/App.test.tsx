@@ -460,6 +460,14 @@ it('Import BPMN… opens the chosen file as the current diagram, with no folder 
   // Like a gallery example: nothing on disk behind it, so the first Save asks where.
   expect(session.forget).toHaveBeenCalledOnce();
 });
+it('Import BPMN… says how a file that was not UTF-8 was read (#726)', async () => {
+  const xml = seedModelXml().replace('<bpmn:process ', '<!-- café --><bpmn:process ');
+  const encoding = { kind: 'assumed', readAs: 'Windows-1252' };
+  Object.assign(session, { importBpmn: vi.fn().mockResolvedValue({ xml, name: 'Bizagi.bpmn', encoding }), forget: vi.fn() });
+  await importar();
+  expect(container.textContent).toContain(T.app.avisoCodificacion('Bizagi.bpmn', 'assumed', 'Windows-1252'));
+  expect(mocks.abrir).toHaveBeenCalledWith(xml);
+});
 it('Import BPMN… of a file that is not BPMN shows the open error and leaves the canvas as it was (#591)', async () => {
   Object.assign(session, { importBpmn: vi.fn().mockResolvedValue({ xml: '<html>no</html>', name: 'pagina.xml' }) });
   await importar();
