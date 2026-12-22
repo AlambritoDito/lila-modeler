@@ -88,7 +88,7 @@ const ES_USAGE = `Uso: lila validate <archivo.bpmn|proyecto.lila> [--process slu
      lila catalog show <proyecto.lila> <id> [--type tipo] [--json]
      lila catalog create <proyecto.lila> --type ${CATALOG_TYPES.join('|')}
                          --name nombre [--description texto] [--attribute nombre=valor ...]
-                         [--unit-ref id] [--parent-ref id] [--owner-ref id] [--url url]
+                         [--unit-ref id] [--parent-ref id] [--external|--no-external] [--owner-ref id] [--url url]
                          [--role-ref id ...] [--head|--no-head] [--position-ref id ...]
                          [--control-ref id ...] [--evidence-ref id ...] [--kind clase] [--method método]
                          [--unit texto] [--target número] [--tolerance número] [--direction valor]
@@ -98,7 +98,7 @@ const ES_USAGE = `Uso: lila validate <archivo.bpmn|proyecto.lila> [--process slu
                          [--pool-link process=pool ...] [--dry-run] [--json]
      lila catalog update <proyecto.lila> <id> --base-revision n [--type tipo] [--name nombre]
                          [--description texto] [--attribute nombre=valor ...]
-                         [--clear-attributes] [--unit-ref id] [--parent-ref id]
+                         [--clear-attributes] [--unit-ref id] [--parent-ref id] [--external|--no-external]
                          [--owner-ref id] [--url url] [--role-ref id ...|--clear-role-refs]
                          [--head|--no-head] [--position-ref id ...|--clear-position-refs]
                          [--control-ref id ...|--clear-control-refs] [--evidence-ref id ...|--clear-evidence-refs]
@@ -385,6 +385,7 @@ export const es: Catalog = {
     'W-RIESGO-EVALUACION-INCOMPLETA': (object, pair, field, partner) =>
       `${object}: la evaluación ${pair === 'inherent' ? 'inherente' : pair} tiene ${field} sin ${partner}; se conserva tal cual y no se ubica.`,
     'W-RIESGO-EVALUACION-INCOMPLETA/sin-escala': (object) => `${object}: la evaluación tiene valores y no tiene scaleRef; se conserva tal cual y no se ubica.`,
+    'W-UNIDAD-EXTERNA': (object) => `${object}: "external" no es true ni false; cuenta como no marcada y se conserva tal cual.`,
     'W-ENLACE-POOL/proceso': (object, pool, process) =>
       `${object}: el vínculo con el pool de recursos "${pool}" nombra el proceso ${process}, que no está en el repositorio; se conserva tal cual.`,
     'W-ENLACE-POOL/recurso': (object, process, pool) =>

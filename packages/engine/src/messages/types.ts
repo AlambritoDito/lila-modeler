@@ -96,6 +96,7 @@ export interface OuterCodeMessages {
   'W-RIESGO-EVALUACION-INCOMPLETA': (object: string, pair: string, field: string, partner: string) => string;
   'W-RIESGO-EVALUACION-INCOMPLETA/sin-escala': (object: string) => string;
   /** `role.poolLinks` (RM-03 § 8.2): a missing process, a missing resource, a malformed value. */
+  'W-UNIDAD-EXTERNA': (object: string) => string;
   'W-ENLACE-POOL/proceso': (object: string, pool: string, process: string) => string;
   'W-ENLACE-POOL/recurso': (object: string, process: string, pool: string) => string;
   'W-ENLACE-POOL/formato': (object: string) => string;

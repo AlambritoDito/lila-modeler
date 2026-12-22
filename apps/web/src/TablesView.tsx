@@ -792,7 +792,7 @@ export function TablesView({
         return M.sinReferencia(tipo(destino), leida.ids.filter((id) => !nombresCatalogo.has(`${destino}/${id}`) && !antes.includes(id)).join(', '));
       }
     }
-    if (r.reason === 'cell-type' && (r.key === 'head' || r.key === 'key')) return M.noEsBooleano;
+    if (r.reason === 'cell-type' && (r.key === 'head' || r.key === 'key' || r.key === 'external')) return M.noEsBooleano;
     if (r.reason === 'invalid' && Object.hasOwn(CONTROL_TOKENS, r.key)) return M.noEsOpcion(CONTROL_TOKENS[r.key as keyof typeof CONTROL_TOKENS].join(', '));
     switch (r.reason) {
       case 'revision': return objeto === undefined ? M.noExiste : M.revision(objeto.name, base, objeto.revision);

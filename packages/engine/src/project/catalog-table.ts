@@ -56,7 +56,7 @@ const reference = (field: string, kind: 'reference' | 'idList' = 'reference'): T
 /** The type columns of each table type (RM-03 § 10), between `revision` and `attributes`. */
 export const CATALOG_TABLE_COLUMNS: Readonly<Record<TableCatalogType, readonly TableColumn[]>> = {
   role: [...reference('unitRef'), column('poolLinks', 'json')],
-  unit: reference('parentRef'),
+  unit: [...reference('parentRef'), column('external', 'boolean')],
   system: [...reference('ownerRef'), column('url', 'text')],
   document: [
     ...reference('ownerRef'),
@@ -198,6 +198,8 @@ function namesOf(ids: readonly unknown[], name: (id: unknown) => string): string
  * `name` words one referenced object for a companion, and is given the expected type and the id.
  */
 export function tableCell(type: string, column: TableColumn, value: unknown, name: (target: string, id: string) => string): CellValue {
+  // #1005 (RM-06 § 3.4): `TRUE` or empty; a value that is neither is its JSON, so it imports back unchanged.
+  if (column.field === 'external') return value === true ? true : value === undefined || value === false ? null : JSON.stringify(value);
   switch (column.kind) {
     case 'companion': {
       const reference = REFERENCE_FIELDS[type]?.[column.field];

@@ -50,7 +50,7 @@ export interface CatalogObject {
 const ENVELOPE = ['type', 'id', 'name', 'description', 'revision', 'attributes'] as const;
 export const TYPE_FIELDS: Readonly<Record<KnownCatalogType, readonly string[]>> = {
   role: ['unitRef', 'poolLinks'],
-  unit: ['parentRef'],
+  unit: ['parentRef', 'external'],
   system: ['ownerRef', 'url'],
   document: ['ownerRef', 'url', 'attachment'],
   position: ['unitRef', 'roleRefs', 'head'],
