@@ -130,4 +130,14 @@ describe('ListaCatalogo (#789)', () => {
     expect(document.getElementById(id)!.textContent).toBe(P.listaRepetido);
     expect(campos(raiz)[0]!.hasAttribute('aria-describedby')).toBe(false);
   });
+
+  it('leaves the focus on «Add» when a choice drops a stored repeat and with it the row', () => {
+    const { raiz, escrito } = montar(['receptionist', 'receptionist']);
+    pulsar(boton(raiz, P.listaAnadirA('Roles')));
+    const nueva = campos(raiz)[2]!;
+    teclear(nueva, 'cash');
+    tecla(nueva, 'Enter');
+    expect(escrito).toHaveBeenCalledExactlyOnceWith(['receptionist', 'cashier']);
+    expect(document.activeElement).toBe(boton(raiz, P.listaAnadirA('Roles')));
+  });
 });
