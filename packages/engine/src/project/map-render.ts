@@ -128,16 +128,13 @@ export function renderMapSvg(document: ProjectDocument, mapId: string, options: 
     } else {
       // The broken marker (§ 8.2): a dashed border and a "!" before the name.
       const lines = wrap(shown.broken ? `! ${shown.name}` : shown.name, node.width - 2 * INSET);
-      let top = node.y + (node.height - lines.length * LINE_HEIGHT) / 2;
       let type = '';
       // Only a type of the registry has a word; a placeholder says no type.
       const row = node.kind === 'object' && shown.target?.kind === 'object' ? MAP_OBJECT_TYPES[shown.target.type] : undefined;
       if (row !== undefined && node.height >= SMALL_FROM) {
         type = textLines([row.names[locale]], node.x + INSET, node.y + INSET, label, false, SMALL_SIZE);
-        // A name of several lines starts under the type line instead of over it.
-        top = Math.max(top, node.y + INSET + SMALL_SIZE * 1.2);
       }
-      text = type + textLines(lines, node.x + node.width / 2, top, label, true);
+      text = type + textLines(lines, node.x + node.width / 2, node.y + (node.height - lines.length * LINE_HEIGHT) / 2, label, true);
     }
     const dash = shown.broken ? ' stroke-dasharray="6 4"' : '';
     body.push(`<g data-map-node="${id}"><rect ${box} fill="${escapeXml(fill)}" stroke="${escapeXml(stroke)}" stroke-width="2"${dash}/>${text}</g>`);

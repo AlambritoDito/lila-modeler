@@ -58,13 +58,15 @@ export function personRule(document: ProjectDocument): Hidden {
 
 /**
  * @internal RM-07 § 19, the one rule for the id of a map target, wherever it is printed (a box, a
- * list, a warning): an unresolved one (a type without a row never resolves) that is a person's or
- * starts with `person-` reads as left out. The rule of the document is built only when one is met.
+ * list, a warning): an unresolved one (a type without a row never resolves) that is a person's, starts
+ * with `person-` or is the target of type `person` reads as left out. The rule of the document is
+ * built only when one is met.
  */
-export function mapTargetIdPrinter(document: ProjectDocument, locale: Locale = 'en'): (target: { readonly id: string; readonly resolved: boolean }) => string {
+export function mapTargetIdPrinter(document: ProjectDocument, locale: Locale = 'en'): (target: { readonly type?: string; readonly id: string; readonly resolved: boolean }) => string {
   let hidden: Hidden | undefined;
-  // No object has the type '': only the id itself decides.
-  return ({ id, resolved }) => (!resolved && (hidden ??= personRule(document))('', id) ? agentToolMessages(locale).insightPersonHidden() : id);
+  // A `person` target is a person's id whatever can be read. Else no object has the type '': the id decides.
+  return ({ type, id, resolved }) =>
+    !resolved && (type === 'person' || (hidden ??= personRule(document))('', id)) ? agentToolMessages(locale).insightPersonHidden() : id;
 }
 
 /**

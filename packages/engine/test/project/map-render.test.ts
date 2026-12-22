@@ -235,14 +235,16 @@ describe('renderMapSvg on object nodes (RM-07 § 3, #1155)', () => {
     expect(linesOf(parse(renderMapSvg(document, DOCUMENTS_MAP_ID, { locale: 'es' })), 'node-r3g000000001')[0]![3]).toBe('Documento');
   });
 
-  it('has the type line from 56 high, above a name of several lines', () => {
+  it('has the type line from 56 high; the name stays where a process node has it', () => {
     const target = system('system-h0pms00000a1');
-    const map = objectMap({ target, height: 55 }, { target, height: 56 }, { target, height: 56, name: 'one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen' });
+    const name = 'one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen';
+    const map = objectMap({ target, height: 55 }, { target, height: 56 }, { target, height: 56, name }, { kind: 'process', height: 56, name });
     const of = parse(renderMapSvg(mapKindsHotel([map]), 'map-a'));
     expect(linesOf(of, 'node-0').map((l) => l[3])).toEqual(['Property system']);
     expect(linesOf(of, 'node-1').map((l) => l[3])).toEqual(['System', 'Property system']);
-    // The type line ends at y + 8 + 12; the first name line starts there (baseline 0.9 of its size below).
-    expect(nodeOf(of, 'node-2').querySelectorAll('text')[1]!.querySelector('tspan')!.getAttribute('y')).toBe('30.8');
+    const nameAt = (id: string): (string | null)[] => [...[...nodeOf(of, id).querySelectorAll('text')].at(-1)!.querySelectorAll('tspan')].map((t) => t.getAttribute('y'));
+    expect(nameAt('node-2').length).toBeGreaterThan(2);
+    expect(nameAt('node-2')).toEqual(nameAt('node-3'));
   });
 
   it('draws an unresolved target broken, and another type as a plain box that never reads the object', () => {
@@ -271,6 +273,8 @@ describe('renderMapSvg on object nodes (RM-07 § 3, #1155)', () => {
       { target: system('person-ben-carter') },
       { target: system('person-ben-carter'), name: 'My box' },
       { kind: 'process', target: { process: 'person-ana' } },
+      // A `person` target whose id has no prefix and names no loaded object.
+      { target: { type: 'person', object: 'ana-lopez' } },
     );
     const leaky = withMaps(await leakyHotelRepository(), [map]);
     const persons = leaky.catalog!.filter((o) => o.type === 'person');
@@ -279,7 +283,7 @@ describe('renderMapSvg on object nodes (RM-07 § 3, #1155)', () => {
       const picture = renderMapSvg(leaky, 'map-a', { locale });
       const outline = mapOutline(leaky, 'map-a', { locale });
       for (const text of [picture, JSON.stringify(outline)]) {
-        for (const secret of [BEN_CARTER, 'person-ben-carter', ...persons.map((p) => p.name)]) expect(text).not.toContain(secret);
+        for (const secret of [BEN_CARTER, 'person-ben-carter', 'ana-lopez', ...persons.map((p) => p.name)]) expect(text).not.toContain(secret);
       }
       const of = parse(picture);
       expect(textOf(of, 'node-0').replaceAll(/\s+/g, ' ')).toBe(label);
@@ -293,6 +297,7 @@ describe('renderMapSvg on object nodes (RM-07 § 3, #1155)', () => {
       // A process node is drawn and listed as before.
       expect(textOf(of, 'node-3')).toBe('! person-ana');
       expect(outline[3]).toMatchObject({ name: 'person-ana', target: { id: 'person-ana' } });
+      expect(outline[4]).toEqual({ kind: 'object', id: 'node-4', name: label, target: { type: 'person', id: label, resolved: false } });
     }
   });
 });
