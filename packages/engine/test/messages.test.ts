@@ -169,6 +169,9 @@ describe('catálogo de mensajes (LILA-211)', () => {
     }
     // Los ids de regla (`R-CAL-11`) no empiezan por `E-`/`W-`, así que el barrido solo trae
     // códigos del catálogo, estén en código o en un comentario.
+    // `E-MEDICION` (RM-05 § 9.3) is how a refused write of a measurement is shown (`LILA-MEASUREMENT`),
+    // as `E-OBJETO-EN-USO` is for a catalog one: an operation, not a problem of a model or scenario.
+    found.delete('E-MEDICION');
     expect([...found].sort()).toEqual(CODES);
   });
 
