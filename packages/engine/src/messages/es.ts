@@ -67,6 +67,7 @@ const MANUAL_COLUMNS: Record<ManualColumn, string> = {
   name: 'Nombre', description: 'Descripción', parent: 'Unidad superior', roles: 'Roles', head: 'Jefatura', heldBy: 'Ocupado por', url: 'URL',
   file: 'Archivo', assessedOn: 'Evaluado el', evidence: 'Evidencia', measuredIn: 'Unidad', target: 'Meta', direction: 'Sentido',
   source: 'Fuente', attributes: 'Atributos', usedIn: 'Se usa en', positions: 'Puestos',
+  where: 'Lugar', value: 'Valor', status: 'Estado', date: 'Fecha',
 };
 
 /** Typed by `RefKind`: a new kind does not compile until it has its word. */
@@ -202,6 +203,8 @@ const ES_USAGE = `Uso: lila validate <archivo.bpmn|proyecto.lila> [--process slu
                         (todo subcomando de lila insights acepta además [--json]
                         [--xlsx salida.xlsx [--force]] [--persons] [--locale en|es])
      lila kpi status <proyecto.lila> [--process slug] [--today YYYY-MM-DD]
+     lila kpi export <proyecto.lila> --out archivo.xlsx|archivo.csv [--force]
+     lila kpi import <proyecto.lila> <hoja.xlsx|hoja.csv> [--replace] [--dry-run]
      lila kpi measurements <proyecto.lila> <kpi id>
      lila kpi measure <proyecto.lila> <kpi id> --date YYYY-MM-DD --value n [--process slug
                         [--element id]] [--unit text] [--source manual|observed] [--origin text]
@@ -807,6 +810,14 @@ export const es: Catalog = {
     manualUncounted: (processes) => `Las cuentas de otros procesos pueden quedarse cortas: no se pudieron leer estos procesos: ${processes}.`,
     manualAttached: (mediaType, size) => `Archivo adjunto: ${mediaType}, ${size}`,
     manualBytes: (size) => `${size} bytes`,
+    manualKpiHeading: () => 'KPI de este proceso',
+    manualKpiValues: (date) => `Valores de los KPI al ${date}`,
+    manualKpiRun: (scenario, replications) => `escenario ${scenario}, ${replications === 1 ? '1 réplica' : `${replications} réplicas`}`,
+    manualKpiUndated: () => 'fecha no registrada',
+    manualKpiNoElement: () => 'un elemento que no está en el modelo',
+    manualKpiOnlyElsewhere: () => 'sus únicos registros están en lugares fuera de los procesos de este manual',
+    manualKpiElsewhere: (count) =>
+      `${count === 1 ? '1 fila no se lista' : `${count} filas no se listan`}: de lugares de procesos que este manual no incluye.`,
     manualKpiDirection: (token) => {
       const names = new Map([['higher', 'Mayor es mejor'], ['lower', 'Menor es mejor'], ['target', 'Ajustado a la meta']]);
       return names.get(token) ?? token;
@@ -878,6 +889,12 @@ export const es: Catalog = {
       `${file} contiene varios procesos (${slugs}): elige uno con --process <slug> (\`process\` en MCP).`,
     lilaUnknownProcess: (file, slug, slugs) => `${file} no tiene el proceso "${slug}"; sus procesos son: ${slugs}.`,
     processOnlyForLila: () => 'el slug de proceso solo aplica cuando el modelo es un archivo .lila.',
+    encodingAssumed: (file: string) =>
+      `aviso: "${file}" no es UTF-8 y no declara codificación; se leyó como Windows-1252. Revisa los nombres con acentos.`,
+    encodingMismatch: (file: string, declared: string, readAs: string) =>
+      `aviso: "${file}" declara la codificación ${declared}, que no coincide con sus bytes; se leyó como ${readAs}. Revisa los nombres con acentos.`,
+    encodingReplaced: (file: string, readAs: string) =>
+      `aviso: "${file}" tiene bytes que no son ${readAs} válido; se sustituyeron por U+FFFD. Revisa los nombres.`,
     lilaChecksum: (entry) => `el archivo .lila está dañado: ${entry} no coincide con su suma de verificación. No se modificó nada. Abre una copia de seguridad o de recuperación, o pide el archivo de nuevo.`,
     lilaUnreadable: (file, detail) => `${file} no se puede abrir como proyecto .lila: ${detail}`,
     lilaScenarioNotFound: (name, slug, file, available) =>

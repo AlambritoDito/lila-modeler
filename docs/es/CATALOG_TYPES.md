@@ -10,6 +10,7 @@ las frases que enumera el pull request que añade este archivo. Contratos herman
 RM-02 (`docs/MAPS_FORMAT.md`), los adjuntos son RM-04 (`docs/ATTACHMENTS.md`), las mediciones de KPI
 son RM-05 ([KPI_MEASUREMENTS.md](KPI_MEASUREMENTS.md)), y los proveedores, los clientes y
 `unit.external` son RM-06 ([SIPOC_AND_IMPACT.md](SIPOC_AND_IMPACT.md)); este documento nunca especifica su parte.
+Tampoco la de RM-07 ([MAP_KINDS.md](MAP_KINDS.md)): `system.dependsOnRefs`.
 
 **Debe**, **no debe** y **puede** son normativos. «Hoy» y «2.0.0-alpha.2» significan
 `origin/lote/a1-v2` en `59db7d91`; «1.0.x» significa 1.0.2 en `origin/main`. Una afirmación marcada
@@ -123,11 +124,12 @@ secciones la siguen. Hay tres estados:
 | Un campo existente de un tipo de A1 con el tipo JSON equivocado (`unitRef`, `parentRef` u `ownerRef` que no es texto), o un `url` que no es una URL `http`/`https` | Excluido, exactamente como hoy (`catalogObjectProblem`) | — | El mismo |
 | `role.poolLinks` mal formado: no es un arreglo; una entrada que no es un objeto con un `process` de texto y un `pool` de texto no vacío; un par repetido | **Editable.** El valor se conserva como está hasta que alguien edite los vínculos; una edición sustituye el campo entero por uno válido | — | Lint `W-ENLACE-POOL` |
 | `unit.external` que no es ni `true` ni `false` | **Editable.** Cuenta como no marcada; el valor se conserva como está hasta que alguien ponga el campo ([RM-06](SIPOC_AND_IMPACT.md) § 3.1) | — | Lint `W-UNIDAD-EXTERNA` |
+| `system.dependsOnRefs` que no es una lista de textos, o que lista el propio sistema | **Editable.** Se conserva como está hasta que alguien lo edite ([RM-07](MAP_KINDS.md) § 5) | — | Lint `W-SISTEMA-DEPENDENCIA` |
 | Un campo del tipo que es inválido por sí solo, tenga lo que tenga el resto del repositorio: el tipo JSON equivocado (una referencia o una entrada de lista que no es texto, una lista que no es un arreglo, un nivel que no es un entero o es menor que 1, `head` o `key` que no es un booleano, `target` que no es un número); un valor de enumeración que no es uno de los nombres; una fecha que no es `YYYY-MM-DD`; un `unit` vacío o de más de 32 caracteres; un `risk-scale` sin `likelihoodLevels` o `impactLevels`, o que incumple una regla de § 4.4 | — | **De solo lectura.** Nunca excluido por un motivo de campo del tipo | Una entrada de `problems` por objeto: `<detail> Loaded read-only; kept as is.`, con el detalle que nombra el primer campo inválido en el orden de § 4 |
 | Una referencia cuyo texto está fuera de la gramática de ids (`"ownerRef": "Night manager"`) | Editable; sin resolver (como hoy) | Editable; sin resolver | Lint `W-REF-SIN-CATALOGO` |
 | Una referencia a ningún objeto del tipo que espera, incluido un objeto excluido | Editable; sin resolver | Editable; sin resolver | Lint `W-REF-SIN-CATALOGO` |
-| Un id repetido en una lista | — | Editable; cuenta una vez | Lint `W-REF-DUPLICADA` |
-| Una lista vacía, o un booleano `false` | — | Editable; significa lo mismo que ausente | Ninguno |
+| Un id repetido en una lista | Editable; cuenta una vez (`dependsOnRefs`) | Editable; cuenta una vez | Lint `W-REF-DUPLICADA` |
+| Una lista vacía, o un booleano `false` | Editable; un `dependsOnRefs` vacío significa lo mismo que ausente | Editable; significa lo mismo que ausente | Ninguno |
 | Un nivel por encima del número de niveles de la escala del riesgo | — | Editable; no ubicable (§ 6.5) | Lint `W-RIESGO-FUERA-DE-ESCALA` |
 | Un valor de un par sin su pareja, o cualquiera de los cuatro valores sin `scaleRef` | — | Editable; no ubicable | Lint `W-RIESGO-EVALUACION-INCOMPLETA` |
 | Un `scaleRef` que no coincide con ningún `risk-scale`, con o sin valores | — | Editable; listado en `unresolvedScale` (§ 6.5) | Lint `W-REF-SIN-CATALOGO`, y solo ese |
@@ -140,8 +142,9 @@ secciones la siguen. Hay tres estados:
   convertiría cada `lila:riskRef` que hoy se resuelve en una referencia sin resolver.
 - La línea entre solo lectura y editable: un valor que está mal **por sí solo** deja el objeto en
   solo lectura; un valor que solo está mal **frente a otra cosa** (otro objeto, la escala, su campo
-  pareja) lo deja editable, porque el arreglo es una edición corriente en la app. Los dos campos
-  añadidos a tipos ya publicados, `role.poolLinks` y `unit.external`, son las excepciones: mal por sí
+  pareja) lo deja editable, porque el arreglo es una edición corriente en la app. Los tres campos
+  añadidos a tipos ya publicados, `role.poolLinks`, `unit.external` y `system.dependsOnRefs`, son las
+  excepciones: mal por sí
   solos, dejan aun así el objeto editable, como dice la tabla.
 - Un nombre de enumeración desconocido queda del lado de solo lectura: lo más probable es que sea
   un nombre de una versión más nueva, y una versión anterior no debe ofrecer un formulario que lo
@@ -177,7 +180,7 @@ secciones la siguen. Hay tres estados:
   dos espacios y salto de línea final.
 - **Todo campo del tipo es opcional.** Un objeto con solo el sobre es válido.
 - **Los campos de referencia** guardan un id sin más del tipo que el campo espera (RM-01 § 3.1).
-  **Los campos de lista** (`roleRefs`, `positionRefs`, `controlRefs`, `evidenceRefs`) son arreglos
+  **Los campos de lista** (`roleRefs`, `positionRefs`, `controlRefs`, `evidenceRefs`, `dependsOnRefs`) son arreglos
   JSON de ids: el orden se conserva y no significa nada, un id aparece como mucho una vez, y **una
   lista vacía no se escribe** (el campo se quita). Un lector acepta una lista vacía y un id
   repetido (§ 8.2).
@@ -425,6 +428,7 @@ Cada relación se guarda **en un solo lado**; el otro lado se deriva del índice
 | un riesgo evaluado en una escala | `risk` | `scaleRef` | `risk-scale` |
 | un control evidenciado por un documento | `control` | `evidenceRefs` | `document` |
 | un elemento o un proceso tiene riesgo, control, KPI | el BPMN | `lila:riskRef`, `lila:controlRef`, `lila:kpiRef` | `risk`, `control`, `kpi` |
+| un sistema depende de otro ([RM-07](MAP_KINDS.md) § 5) | `system` | `dependsOnRefs` | `system` |
 | rol ↔ pool de recursos de simulación | `role` | `poolLinks` | un id de proceso y una clave de pool de recursos (§ 7) |
 
 ### 5.2 Desde el BPMN: elementos y procesos enteros
@@ -644,6 +648,9 @@ marcada `cycle: true` (`packages/engine/src/project/raci-view.ts`). El organigra
 construye sobre `unitTree` y hereda esa presentación. La línea de reporte derivada de § 5.3 sube por
 `parentRef` y **debe** detenerse en una unidad que ya visitó.
 
+`system.dependsOnRefs`, que añade [RM-07](MAP_KINDS.md) § 5, sí apunta a su propio tipo. No es una
+jerarquía: sus ciclos se aceptan, y solo se rechaza al escribir que un sistema dependa de sí mismo.
+
 ### 8.2 Referencias a objetos que no existen (#761)
 
 Para cada campo de referencia de § 5.1 y para `poolLinks`:
@@ -726,12 +733,13 @@ solo comando deshacible; cada objeto que cambia sube una revisión, una vez.
 | Campo | `removeReferences` | `replaceWith` |
 | --- | --- | --- |
 | Escalar (`unitRef`, `ownerRef`) | El campo se quita. | El campo toma el id nuevo. |
-| Lista (`roleRefs`, `positionRefs`, `controlRefs`, `evidenceRefs`) | El id se quita de la lista; una lista que queda vacía se quita. | El id se sustituye **en su sitio**. Si el sustituto ya está en la lista, la entrada sustituida se descarta y la existente se queda donde está: nunca se escribe un duplicado. |
+| Lista (`roleRefs`, `positionRefs`, `controlRefs`, `evidenceRefs`, `dependsOnRefs`; la última también [RM-07](MAP_KINDS.md) § 10.3) | El id se quita de la lista; una lista que queda vacía se quita. | El id se sustituye **en su sitio**. Si el sustituto ya está en la lista, la entrada sustituida se descarta y la existente se queda donde está: nunca se escribe un duplicado. |
 | `scaleRef` | El campo se quita **junto con** los cuatro valores de evaluación y `assessedOn` de cada riesgo: unos números sin escala no significan nada. El rechazo que lo precede lista esos riesgos. | Solo se permite cuando el sustituto tiene el mismo número de niveles de probabilidad y de impacto; si no, se rechaza (`LILA-CATALOG`, motivo `replace-scale`). Los valores no se tocan. |
 | `lila:riskRef`, `controlRef`, `kpiRef` del BPMN | Como hoy (`rewriteCatalogReferences`): se quitan. | Como hoy: se reescriben; una referencia que repetiría una que el elemento ya tiene se descarta. |
 
 - Borrar un `risk` o un `control` nunca cambia un campo de evaluación de ningún otro objeto (§ 6.4).
 - Borrar una `person` nunca se rechaza por uso: nada referencia a una persona.
+- Los nodos de mapa que muestran un objeto también son usos al borrarlo ([RM-07](MAP_KINDS.md) § 10.3).
 - Borrar un `kpi` que tiene mediciones se rechaza salvo que quien llama las borre también
   ([RM-05](KPI_MEASUREMENTS.md) § 10.4). `replaceWith` nunca las mueve.
 - Borrar un `document` que un control lista en `evidenceRefs` se rechaza como cualquier otro uso;
@@ -793,7 +801,7 @@ acompañante `<field>.name`.
 | --- | --- |
 | `role` | `unitRef`, `unitRef.name`, `poolLinks` |
 | `unit` | `parentRef`, `parentRef.name`, `external` ([RM-06](SIPOC_AND_IMPACT.md) § 3.4) |
-| `system` | `ownerRef`, `ownerRef.name`, `url` |
+| `system` | `ownerRef`, `ownerRef.name`, `url`, `dependsOnRefs`, `dependsOnRefs.name` ([RM-07](MAP_KINDS.md) § 12) |
 | `document` | `ownerRef`, `ownerRef.name`, `url`, `attachment.name`, `attachment.size` |
 | `position` | `unitRef`, `unitRef.name`, `roleRefs`, `roleRefs.name`, `head` |
 | `person` | `positionRefs`, `positionRefs.name` |
@@ -814,7 +822,7 @@ acompañante `<field>.name`.
 | Entero, número (`inherentLikelihood`…, `target`, `tolerance`) | el campo | Celda numérica. | Vacía: ausente. Un texto que no es un número rechaza la fila. Nunca se redondea. |
 | Fecha (`assessedOn`) | el campo | **Texto** `YYYY-MM-DD`, nunca una fecha de hoja de cálculo. | Un texto que no es `YYYY-MM-DD`, y una celda con tipo de fecha, rechazan la fila (`cell-type`): una fecha de hoja de cálculo es un número de serie cuyo día depende del sistema de fechas del libro. |
 | Referencia (`unitRef`, `parentRef`, `ownerRef`, `scaleRef`) | el campo | El texto guardado: el id. | Vacía: ausente. |
-| Lista de ids (`roleRefs`, `positionRefs`, `controlRefs`, `evidenceRefs`) | el campo | Cuando toda entrada es de la gramática de ids: los ids unidos por `; ` (punto y coma, espacio); los ids no pueden contener `;` ni espacios, así que **no hay escape**. Cuando alguna entrada no lo es (§ 2.6): el texto JSON del arreglo. | Una celda que empieza por `[` se interpreta como JSON; cualquier otra se parte por `;`, cada parte se recorta, las partes vacías se descartan. Celda vacía: ausente. |
+| Lista de ids (`roleRefs`, `positionRefs`, `controlRefs`, `evidenceRefs`, `dependsOnRefs`) | el campo | Cuando toda entrada es de la gramática de ids: los ids unidos por `; ` (punto y coma, espacio); los ids no pueden contener `;` ni espacios, así que **no hay escape**. Cuando alguna entrada no lo es (§ 2.6): el texto JSON del arreglo. | Una celda que empieza por `[` se interpreta como JSON; cualquier otra se parte por `;`, cada parte se recorta, las partes vacías se descartan. Celda vacía: ausente. |
 | Acompañante de una referencia o lista | `<field>.name` | Los nombres de los objetos referenciados, en el mismo orden, unidos por `; `; una referencia sin resolver se muestra como su texto entre corchetes. | **Solo lectura: nunca se interpreta.** Un acompañante cambiado se ignora y la importación lo dice. |
 | Adjunto (`attachment.name`, `attachment.size`) | tal cual | El nombre original del archivo y el tamaño en bytes, o vacía. Son de RM-04. | **Solo lectura: nunca se interpreta.** Una importación nunca crea, cambia ni quita `attachment`. |
 | Listas que no son de ids (`likelihoodLevels`, `impactLevels`, `bands`, `poolLinks`, `attributes`) | el campo | El texto JSON del valor guardado, compacto (`["Rare","Unlikely"]`). Las etiquetas, las claves de recurso y los valores de atributos pueden contener cualquier carácter, así que ningún separador es seguro. | Se interpreta como JSON; un texto que no es válido para el campo rechaza la fila. Vacía: ausente. |

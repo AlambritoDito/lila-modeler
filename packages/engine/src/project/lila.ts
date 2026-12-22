@@ -197,7 +197,8 @@ export function isLitter(name: string): boolean {
     base === 'Thumbs.db' ||
     base.includes('.tmp-') ||
     base.includes('.prev-') ||
-    base.endsWith('.lock')
+    base.endsWith('.lock') ||
+    base.includes('.lock.stale-')
   );
 }
 
@@ -327,6 +328,17 @@ function keepUnreadable(name: string, raw: Uint8Array, error: unknown, extras: E
   extras.excluded.add(name);
   const why = (error as Error).message;
   extras.problems.push({ file: name, message: `${why}${why.endsWith('.') ? '' : '.'} Not loaded; kept as is.` });
+}
+
+/** #726: a `.lila` is UTF-8; a model that is not is read as before, with a problem saying so. */
+function modelText(file: string, raw: Uint8Array, problems: ProjectProblem[]): string {
+  try {
+    new TextDecoder('utf-8', { fatal: true }).decode(raw);
+  } catch {
+    const message = 'is not UTF-8, as a .lila requires; unreadable characters were replaced. Check names before saving.';
+    problems.push({ file, message, encoding: { kind: 'replaced', readAs: 'UTF-8' } });
+  }
+  return strFromU8(raw);
 }
 
 function preservedOf(extras: Extras): LilaPreserved {
@@ -991,7 +1003,7 @@ function decodeEntries(entries: Record<string, Uint8Array>, excluded: Set<string
   const catalog = finishCatalog(extras);
 
   const process = projectModelOf(
-    { model: { id: manifest.model.id, name: manifest.model.name, xml: strFromU8(modelRaw), revision: manifest.model.revision }, scenarios },
+    { model: { id: manifest.model.id, name: manifest.model.name, xml: modelText(MODEL_FILE, modelRaw, problems), revision: manifest.model.revision }, scenarios },
     (name) => Object.hasOwn(entries, name),
   );
   const document: ProjectDocument = {
@@ -1198,7 +1210,7 @@ function decodeRepository(parsed: Record<string, unknown>, entries: Record<strin
     ...(manifest.id !== undefined ? { id: manifest.id } : {}),
     slug: manifest.slug,
     name: manifest.name,
-    model: { ...manifest.model, xml: strFromU8(entries[`${prefix}${MODEL_FILE}`] as Uint8Array) },
+    model: { ...manifest.model, xml: modelText(`${prefix}${MODEL_FILE}`, entries[`${prefix}${MODEL_FILE}`] as Uint8Array, problems) },
     scenarios,
     scenarioRevisions: manifest.scenarioRevisions,
     runs,

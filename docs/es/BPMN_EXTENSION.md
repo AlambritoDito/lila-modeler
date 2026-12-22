@@ -219,8 +219,8 @@ motor se rechaza, antes que cualquier otra comprobación, con «este archivo usa
 "lilasipoc" para http://acme.example/sipoc, así que no se puede escribir.» El otro namespace de
 Lila también es otro: `lila` para el de `lilasipoc` se rechaza igual. Una declaración que nada usa no
 cuenta, y los namespaces de Lila pueden llevar cualquier otro prefijo. Cuando un archivo vuelve a
-ligar ese otro prefijo, más adentro, a un segundo namespace, y un elemento cambiaría de
-namespace al escribir, la escritura también se rechaza, como contenido que no se puede escribir de
+ligar ese otro prefijo, más adentro, a un segundo namespace, y un elemento de Lila o de BPMN
+cambiaría de namespace al escribir, la escritura también se rechaza, como contenido que no se puede escribir de
 vuelta.
 
 ### Qué NO es v1

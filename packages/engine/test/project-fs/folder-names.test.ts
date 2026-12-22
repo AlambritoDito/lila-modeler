@@ -6,7 +6,7 @@
 import { createHash } from 'node:crypto';
 import { lstat, mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { strToU8, unzipSync, zipSync, type Zippable } from 'fflate';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { asProjectIOError, keptFromFolder, keptFromPreserved, readLilaFile, readProjectFolder, writeProjectFolder, type WriteProjectFsImpl } from '../../src/project-fs/index.js';
@@ -135,7 +135,10 @@ describe('names no folder can hold (#981)', () => {
         const suffixes = new Set<number>();
         await copy(to, await archive(of(text)), undefined, {
           rename: async (from, target) => {
-            if (target.includes('.prev-')) suffixes.add(target.length - from.length);
+            // The previous file is kept beside the destination (a hard link, #1031) before it is replaced.
+            for (const name of await readdir(dirname(target))) {
+              if (name.startsWith(`${basename(target)}.prev-`)) suffixes.add(Buffer.byteLength(name) - Buffer.byteLength(basename(target)));
+            }
             await rename(from, target);
           },
         });

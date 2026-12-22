@@ -214,7 +214,14 @@ async function buildIndex(
   const declared = new Map<string, string[]>();
   for (const process of processesOf(document)) {
     try {
+      /** A supplier or customer an element repeats counts once (RM-06 § 2.4). */
+      const parties = new Set<string>();
       for (const reference of await readCatalogReferences(process.model.xml)) {
+        if (reference.kind === 'supplier' || reference.kind === 'customer') {
+          const key = JSON.stringify([reference.elementId, relationOf(reference), reference.ref]);
+          if (parties.has(key)) continue;
+          parties.add(key);
+        }
         const type = expectedTypeOf(reference);
         const use = {
           ...(process.id !== undefined ? { process: process.id } : {}),
