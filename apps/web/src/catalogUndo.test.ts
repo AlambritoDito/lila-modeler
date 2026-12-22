@@ -10,6 +10,7 @@ import {
   formatVersionOf,
   processesOf,
   updateCatalogObject,
+  withMeasurements,
   withProcesses,
   type ProjectDocument,
 } from '@lila-modeler/engine/project';
@@ -110,6 +111,22 @@ describe('catalog undo', () => {
     expect(formatVersionOf(deshecho)).toBe(3);
     expect(processesOf(deshecho).map((p) => p.model.xml)).toEqual(processesOf(pos).map((p) => p.model.xml));
     expect(processesOf(deshecho).map((p) => p.model.revision)).toEqual([4, 4, 2]);
+  });
+
+  it('a KPI deleted with its measurements comes back with them; the list of another KPI edited since stays (#959)', async () => {
+    const list = (id: string, value: number) => ({ formatVersion: 1 as const, type: 'kpi-observation' as const, id, measurements: [{ date: '2026-10-31', value, source: 'manual' as const }] });
+    const uno = createCatalogObject(V2, { type: 'kpi', name: 'Time' });
+    const dos = createCatalogObject(uno.document, { type: 'kpi', name: 'Cost' });
+    const medido = withMeasurements(dos.document, [list(uno.object.id, 1), list(dos.object.id, 2)]);
+    const borrado = await deleteCatalogObject(medido, { id: uno.object.id, type: 'kpi', deleteMeasurements: true });
+    expect(borrado.document.measurements).toEqual([list(dos.object.id, 2)]);
+    const editado = withMeasurements(borrado.document, [list(dos.object.id, 3)]);
+    const deshecho = undoCatalogChange(editado, recordCatalogChange(medido, borrado)!);
+    expect(deshecho.catalog).toEqual(medido.catalog);
+    expect(deshecho.measurements).toHaveLength(2);
+    // The very object of before: the change state of the app says nothing changed.
+    expect(deshecho.measurements!.find((f) => f.id === uno.object.id)).toBe(medido.measurements!.find((f) => f.id === uno.object.id));
+    expect(deshecho.measurements!.find((f) => f.id === dos.object.id)).toEqual(list(dos.object.id, 3));
   });
 
   it('keeps, by slug, how to put the references back on a live canvas and the revision the change left each process at (#675)', async () => {

@@ -770,7 +770,8 @@ no viene en el JSON. Los escenarios o corridas que no se pudieron leer son aviso
 
 **Personas.** Por defecto la salida (texto, JSON y libro) no lleva el nombre de ninguna persona: los
 titulares de un rol son sus posiciones y cuántas personas las ocupan, y una fila del resumen sobre
-una persona no tiene nombre ni id. `--persons` los añade. Son datos personales: un agente que lee
+una persona no tiene nombre ni id. El id de una persona escrito donde se espera otra cosa (un
+riesgo cuyo dueño es una persona) se lee `una persona (nombre omitido)`. `--persons` los añade. Son datos personales: un agente que lee
 esta salida los envía al proveedor de su modelo
 ([`docs/CATALOG_TYPES.md`](../CATALOG_TYPES.md) § 4.3).
 

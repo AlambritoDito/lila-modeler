@@ -32,8 +32,8 @@
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createWriteStream, type BigIntStats, type Dirent } from 'node:fs';
-import { copyFile, access, constants, lstat, mkdir, open, rmdir, readFile, readdir, rename, stat, unlink, writeFile } from 'node:fs/promises';
-import { basename, dirname, join } from 'node:path';
+import { access, constants, copyFile, lstat, mkdir, open, rmdir, readFile, readdir, rename, stat, unlink, writeFile } from 'node:fs/promises';
+import { basename, dirname, join, relative, sep } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import type { FileHandle } from 'node:fs/promises';
 import {
@@ -46,12 +46,17 @@ import {
   catalogObjectText,
   checkLimits,
   compareCatalogObjects,
+  compareMeasurementFiles,
   folderEntryPath,
   folderNameClash,
   formatVersionOf,
   isCatalogType,
   isLitter,
   isMapDocument,
+  isMeasurementFile,
+  measurementFileBytes,
+  measurementPath,
+  MEASUREMENTS_DIR,
   newProcessId,
   placeKeptEntries,
   processesOf,
@@ -59,19 +64,21 @@ import {
   readCatalogObject,
   mapFileBytes,
   readMapBytes,
+  readMeasurementBytes,
   readRepositoryManifest,
   repeatedCatalogIds,
   repositoryManifestOf,
   sameCatalogObject,
   sameCatalogObjectBytes,
   sameMapBytes,
+  sameMeasurementBytes,
   survivorOf,
   version3ManifestOf,
   withProcesses,
 } from '../project/index.js';
-import type { CatalogObject, LilaPreserved, MapDocument, ProcessDocument, ProcessManifest } from '../project/index.js';
+import type { CatalogObject, LilaPreserved, MapDocument, MeasurementFile, ProcessDocument, ProcessManifest } from '../project/index.js';
 import type { ProjectDocument, ProjectProblem, ScenarioDocument, StoredRun } from '../project/index.js';
-import { assertSafeEntryName } from '../project/lila.js';
+import { assertSafeEntryName, excludedMeasurementEntry } from '../project/lila.js';
 import { isLilaPath, isMiscasedModelFile, isSymlink } from './paths.js';
 
 const MODEL_FILE = 'model.bpmn';
@@ -197,6 +204,38 @@ export async function rememberSnapshot(path: string): Promise<void> {
  */
 export async function isOwnSnapshot(path: string): Promise<boolean> {
   return sameSnapshot(await currentSnapshot(path), lastSeen.get(path) ?? null);
+}
+
+/** `read` without recording anything: no snapshot, no ownership of object files. For a read that only lists. */
+export function readQuietly<T>(read: () => Promise<T>): Promise<T> {
+  return quiet.run(true, read);
+}
+
+/** What this process knows about one file under a project: `[path relative to it, mtimeMs, size, owned object file]`. */
+export type DiskState = readonly (readonly [string, number, number, boolean])[];
+
+const under = (root: string, path: string): boolean => path === root || path.startsWith(root + sep);
+
+/** The snapshots and object ownership of the project at `root` (a folder or a `.lila`), for a recovery copy (#1002). */
+export function diskState(root: string): DiskState {
+  return [...lastSeen]
+    .filter(([path]) => under(root, path))
+    .map(([path, { mtimeMs, size }]) => [relative(root, path), mtimeMs, size, catalogObjectFiles.has(path)] as const);
+}
+
+/**
+ * Replaces what this process knows about `root` with `state`, after a `readQuietly` of it (#1002): a
+ * file added since `state` was taken is never one a save removes, and a file changed or removed
+ * since is `E-CAMBIO-EXTERNO`, as if the session that took it had never ended.
+ */
+export function adoptDiskState(root: string, state: DiskState): void {
+  for (const path of lastSeen.keys()) if (under(root, path)) lastSeen.delete(path);
+  for (const path of catalogObjectFiles) if (under(root, path)) catalogObjectFiles.delete(path);
+  for (const [name, mtimeMs, size, owned] of state) {
+    const path = join(root, name);
+    lastSeen.set(path, { mtimeMs, size });
+    if (owned) catalogObjectFiles.add(path);
+  }
 }
 
 /**
@@ -454,6 +493,7 @@ export async function readProjectFolder(dir: string, modelFile: string = MODEL_F
   // says, and makes the document version 3 (RM-01 § 1.3): its next save writes it as one.
   const catalog = loose ? null : await readCatalog(dir, problems);
   const maps = loose ? null : await readMaps(dir, problems, catalog!.bytes);
+  const measurements = loose ? null : await readMeasurements(dir, problems, catalog!.bytes);
 
   const read: ProjectDocument = {
     version: 1,
@@ -477,7 +517,7 @@ export async function readProjectFolder(dir: string, modelFile: string = MODEL_F
     scenarioRevisions: manifest.scenarioRevisions,
     runs,
   };
-  const document = catalog?.found === true ? asVersion3({ ...read, catalog: catalog.objects, ...maps }) : read;
+  const document = catalog?.found === true ? asVersion3({ ...read, catalog: catalog.objects, ...maps, ...measurements }) : read;
   // A loose diagram is saved alone (`diagramOnly`): it has no kept entries.
   const kept =
     catalog === null
@@ -726,6 +766,42 @@ async function readMaps(dir: string, problems: ProjectProblem[], bytes: Map<stri
   return maps.length > 0 ? { maps: maps.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)) } : {};
 }
 
+/**
+ * The KPI measurement files of the folder (RM-05 § 2.1): `records/kpi-observation/<name>.json`, one
+ * level deep, read as `readMaps` reads the maps. One that cannot be loaded whole is explained in
+ * `problems` (§ 9.1) and stays on disk untouched, a kept entry (`keptOf`, which also reports a
+ * symlink, here or as one of the two folders).
+ */
+async function readMeasurements(dir: string, problems: ProjectProblem[], bytes: Map<string, Uint8Array>): Promise<{ measurements?: MeasurementFile[] }> {
+  const folder = join(dir, ...MEASUREMENTS_DIR.split('/'));
+  if ((await isSymlink(dirname(folder))) || (await isSymlink(folder))) return {};
+  const measurements: MeasurementFile[] = [];
+  const names = (await listDir(folder)).filter((entry) => entry.isFile() && entry.name.endsWith(JSON_SUFFIX)).map((entry) => entry.name).sort();
+  for (const name of names) {
+    const file = `${MEASUREMENTS_DIR}/${name}`;
+    if (isLitter(file)) continue;
+    const path = join(folder, name);
+    let raw: Buffer;
+    try {
+      raw = await readFile(path);
+    } catch (error) {
+      // Unreadable (permissions): excluded like a broken file, without stopping the opening.
+      noteCatalogObjectFile(path, false);
+      if (!isNotFound(error)) problems.push({ file, message: `${(error as Error).message} Not loaded; kept as is.` });
+      continue;
+    }
+    await rememberSnapshot(path);
+    const held = asBytes(raw);
+    const read = readMeasurementBytes(name.slice(0, -JSON_SUFFIX.length), held);
+    noteCatalogObjectFile(path, 'file' in read);
+    if ('file' in read) {
+      measurements.push(read.file);
+      bytes.set(file, held);
+    } else problems.push({ file, message: read.problem });
+  }
+  return measurements.length > 0 ? { measurements: measurements.sort(compareMeasurementFiles) } : {};
+}
+
 /** The entries of `path`, or none when it does not exist or is not a folder. */
 async function listDir(path: string): Promise<Dirent[]> {
   try {
@@ -858,6 +934,7 @@ async function readRepositoryFolder(dir: string, parsed: Record<string, unknown>
   if (version3 && parsed.limits !== undefined) checkLimits(parsed.limits, problems);
   const catalog = await readCatalog(dir, problems);
   const maps = await readMaps(dir, problems, catalog.bytes);
+  const measurements = await readMeasurements(dir, problems, catalog.bytes);
   for (const manifest of manifests) {
     if (await pathExists(join(processesDir, manifest.slug, 'process.json'))) catalog.found = true;
   }
@@ -870,11 +947,11 @@ async function readRepositoryFolder(dir: string, parsed: Record<string, unknown>
     scenarios: first.scenarios,
     scenarioRevisions: first.scenarioRevisions,
     runs: first.runs,
-    ...(version3 ? { formatVersion: 3 as const, catalog: catalog.objects, ...maps } : {}),
+    ...(version3 ? { formatVersion: 3 as const, catalog: catalog.objects, ...maps, ...measurements } : {}),
     ...(version3 && parsed.limits !== undefined ? { limits: parsed.limits } : {}),
   };
   const read = withProcesses(base, processes, { repository: true });
-  const document = !version3 && catalog.found ? asVersion3({ ...read, catalog: catalog.objects, ...maps }) : read;
+  const document = !version3 && catalog.found ? asVersion3({ ...read, catalog: catalog.objects, ...maps, ...measurements }) : read;
   const slugs = manifests.map((m) => m.slug);
   const models = Object.fromEntries(manifests.map((m) => [m.slug, m.model.id]));
   const kept = await keptOf(dir, problems, [...unread, ...catalog.excluded], slugs, models, catalog.bytes);
@@ -1085,7 +1162,7 @@ export interface CheckedEntry {
  * an external change from the next save); a caller that already read the folder uses `kept.entries`.
  */
 export async function listKeptEntries(dir: string): Promise<KeptEntry[]> {
-  return quiet.run(true, async () => [...(await readProjectFolder(dir)).kept.entries]);
+  return readQuietly(async () => [...(await readProjectFolder(dir)).kept.entries]);
 }
 
 /** A plain `Uint8Array` view of `buffer`, as an archive's bytes are, without copying. */
@@ -1281,7 +1358,7 @@ export async function preservedFromFolder(dir: string, kept: FolderKept, documen
   if (huge !== undefined) throw tooLarge(`"${huge.file}" pesa ${huge.size} bytes`);
   const stored = kept.entries.filter((entry) => entry.file.startsWith('attachments/')).reduce((sum, entry) => sum + entry.size, 0);
   if (stored >= ARCHIVE_BYTES) throw tooLarge(`Los archivos de attachments/ suman ${stored} bytes`);
-  const count = new Set([...documentNames(document), ...kept.entries.map((entry) => entry.file)]).size;
+  const count = new Set([...documentNames(document, kept.objects), ...kept.entries.map((entry) => entry.file)]).size;
   if (count >= ARCHIVE_ENTRIES) throw tooLarge(`Tendría ${count} entradas`);
   // Without a prototype: an entry may be called `__proto__` or `constructor` (#762).
   const entries = Object.create(null) as Record<string, Uint8Array>;
@@ -1315,7 +1392,9 @@ interface CopyPlan {
  */
 async function planCopy(dir: string, document: ProjectDocument, kept: KeptEntries): Promise<CopyPlan> {
   const version = formatVersionOf(document);
-  const names = documentNames(document);
+  const excluded = excludedMeasurementEntry(document, (name) => kept.names.includes(name));
+  if (excluded !== undefined) throw new ProjectIOError('E-DOCUMENTO', excludedMeasurements(excluded));
+  const names = documentNames(document, kept.objects);
   const slugs = version === 1 ? [] : processesOf(document).map((p) => p.slug);
   const written = new Set(names);
   const placed = placeKeptEntries(kept.names, kept, { version, slugs, survivor: survivorOf(document, kept) }, (name) => written.has(name));
@@ -1348,8 +1427,12 @@ async function planCopy(dir: string, document: ProjectDocument, kept: KeptEntrie
   return { names, writes, folders: [...folders].sort((a, b) => a.length - b.length), objects: kept.objects };
 }
 
-/** The names `document` writes itself, in canonical order (RM-04 § 2.7, as `encodeLila` lists them). */
-function documentNames(document: ProjectDocument): string[] {
+/**
+ * The names `document` writes itself, in canonical order (RM-04 § 2.7, as `encodeLila` lists them).
+ * `originals` are the bytes its files were read from: they decide whether an empty measurement file
+ * is written (`measurementFileBytes`).
+ */
+function documentNames(document: ProjectDocument, originals: ReadonlyMap<string, Uint8Array>): string[] {
   const version = formatVersionOf(document);
   const names: string[] = [MANIFEST_FILE];
   const layout = (prefix: string, process: Pick<ProcessDocument, 'scenarios' | 'runs'>): void => {
@@ -1363,6 +1446,10 @@ function documentNames(document: ProjectDocument): string[] {
   if (version === 3) {
     for (const object of [...(document.catalog ?? [])].sort(compareCatalogObjects)) names.push(catalogObjectPath(object));
     for (const map of document.maps ?? []) names.push(`${MAPS_DIR}/${map.id}${JSON_SUFFIX}`);
+    for (const file of [...(document.measurements ?? [])].sort(compareMeasurementFiles)) {
+      const name = measurementPath(file.id);
+      if (file.measurements.length > 0 || measurementFileBytes(file, originals.get(name)) !== null) names.push(name);
+    }
   }
   return names;
 }
@@ -1935,7 +2022,7 @@ export async function writeProjectFolder(
   // Snapshot posterior a la escritura: para el próximo `writeProjectFolder` de este proceso, "lo
   // que acabamos de escribir" ya cuenta como "lo último que vimos" (solo para los archivos
   // rastreados; ver `assertNoExternalChanges`).
-  for (const { dest } of [...trackedWrites, ...removals]) {
+  for (const { dest } of [...(copy?.writes ?? []), ...trackedWrites, ...removals]) {
     await rememberSnapshot(dest);
   }
 }
@@ -2087,11 +2174,14 @@ async function writeRepositoryFolder(
     ? await catalogChanges(dir, document.catalog ?? [], creatable, copy?.objects)
     : { writes: [], removals: [], kept: new Set<string>() };
   const maps = version3 ? await mapChanges(dir, document.maps ?? [], creatable, copy?.objects) : { writes: [], removals: [], kept: new Set<string>() };
-  // Maps are written and removed with the catalog objects (RM-02 § 2.5 "Folder").
+  const measurements = version3
+    ? await measurementChanges(dir, document.measurements ?? [], creatable, options.overwrite === true, copy?.objects)
+    : { writes: [], removals: [], kept: new Set<string>() };
+  // Maps are written and removed with the catalog objects (RM-02 § 2.5 "Folder"), and so are the measurement files.
   const catalog = {
-    writes: [...objects.writes, ...maps.writes],
-    removals: [...objects.removals, ...maps.removals],
-    kept: new Set([...objects.kept, ...maps.kept]),
+    writes: [...objects.writes, ...maps.writes, ...measurements.writes],
+    removals: [...objects.removals, ...maps.removals, ...measurements.removals],
+    kept: new Set([...objects.kept, ...maps.kept, ...measurements.kept]),
   };
   const { early, late } = copy === null ? { early: [], late: [] } : await copyRemovals(dir, copy, [...removals, ...catalog.removals]);
   const replaced = [...early, ...late];
@@ -2163,7 +2253,7 @@ async function writeRepositoryFolder(
     await removeFolders(created);
     throw error;
   }
-  for (const { dest } of [...trackedWrites, ...catalog.writes, manifestWrite, ...removals, ...catalog.removals, ...replaced]) {
+  for (const { dest } of [...(copy?.writes ?? []), ...trackedWrites, ...catalog.writes, manifestWrite, ...removals, ...catalog.removals, ...replaced]) {
     await rememberSnapshot(dest);
   }
   // The object files now hold exactly the document's objects, written or kept: those are the ones a
@@ -2271,6 +2361,76 @@ async function mapChanges(
     if (!kept.has(path) && catalogObjectFiles.has(path)) removals.push({ dest: path, content: null });
   }
   return { writes, removals, kept };
+}
+
+/**
+ * What saving `files` changes under `records/kpi-observation/` (RM-05 § 2): a write for each file
+ * whose disk copy does not already hold it, and a removal for each one this process read or wrote as
+ * a measurement file that the document no longer has, or has without measurements. Every other file
+ * is left alone.
+ *
+ * In place (no `originals`), a file on disk that this process did not load as one is never written
+ * over: `E-DOCUMENTO` when it cannot be read as the measurements of that KPI, `overwrite` or not
+ * (§ 9.1: somebody has to fix it), and `E-CAMBIO-EXTERNO` when it can, for it appeared since the
+ * project was read. A copy replaces its destination whole (RM-04 § 9.1); its source is checked by
+ * `planCopy`.
+ */
+async function measurementChanges(
+  dir: string,
+  files: readonly MeasurementFile[],
+  creatable: Set<string>,
+  overwrite: boolean,
+  originals?: ReadonlyMap<string, Uint8Array>,
+): Promise<{ writes: PendingWrite[]; removals: PendingWrite[]; kept: ReadonlySet<string> }> {
+  const folder = join(dir, ...MEASUREMENTS_DIR.split('/'));
+  const writes: PendingWrite[] = [];
+  const removals: PendingWrite[] = [];
+  const kept = new Set<string>();
+  const seen = new Set<string>();
+  if (files.length > 0) for (const path of [dirname(folder), folder]) await assertDirUsable(path);
+  else if ((await isSymlink(dirname(folder))) || (await isSymlink(folder))) return { writes, removals, kept };
+  const names = (await listDir(folder)).filter((entry) => entry.isFile() && entry.name.endsWith(JSON_SUFFIX)).map((entry) => entry.name);
+  for (const file of files) {
+    const entry = measurementPath(String((file as { id?: unknown }).id));
+    if (!isMeasurementFile(file)) throw new ProjectIOError('E-DOCUMENTO', `${entry}: not a valid measurement file (RM-05 § 2).`);
+    if (seen.has(entry)) throw new ProjectIOError('E-DOCUMENTO', `${entry} is twice in the measurements.`);
+    seen.add(entry);
+    const dest = join(folder, basename(entry));
+    // Not opened when it is not a regular file: the preflight refuses that destination.
+    const exists = await isRegularFile(dest);
+    if (exists && originals === undefined) {
+      // `names` tells apart a file whose name only differs in letter case, which a reader excludes.
+      const current = names.includes(basename(dest)) ? await readFile(dest).then(asBytes, () => null) : null;
+      if (current !== null && sameMeasurementBytes(current, file)) {
+        kept.add(dest);
+        continue;
+      }
+      if (!catalogObjectFiles.has(dest)) {
+        if (current === null || !('file' in readMeasurementBytes(file.id, current))) {
+          throw new ProjectIOError('E-DOCUMENTO', excludedMeasurements(entry));
+        }
+        if (!overwrite) {
+          throw new ProjectIOError('E-CAMBIO-EXTERNO', `Cambiaron en disco desde la última lectura/escritura, sin guardar: ${basename(dest)}.`);
+        }
+      }
+    }
+    const content = measurementFileBytes(file, originals?.get(entry));
+    if (content !== null) {
+      kept.add(dest);
+      for (const path of [dirname(folder), folder]) creatable.add(path);
+      writes.push({ dest, content });
+    } else if (exists) removals.push({ dest, content: null });
+  }
+  for (const name of names) {
+    const path = join(folder, name);
+    if (!seen.has(`${MEASUREMENTS_DIR}/${name}`) && catalogObjectFiles.has(path)) removals.push({ dest: path, content: null });
+  }
+  return { writes, removals, kept };
+}
+
+/** The text of `E-DOCUMENTO` for measurements that would replace the excluded file `entry` (RM-05 § 9.1). */
+export function excludedMeasurements(entry: string): string {
+  return `"${entry}" no se pudo leer y se conserva tal cual, así que las mediciones de ese KPI no se pueden escribir encima. No se escribió nada: corrige o quita ese archivo a mano y vuelve a guardar.`;
 }
 
 /**

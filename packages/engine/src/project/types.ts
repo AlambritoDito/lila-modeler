@@ -13,6 +13,7 @@
 import type { RunResult } from '../core/result.js';
 import type { CatalogObject } from './catalog.js';
 import type { MapDocument } from './maps.js';
+import type { MeasurementFile } from './measurements.js';
 
 /** An editable scenario; its content may still be an invalid draft. */
 export type ScenarioDocument = Record<string, unknown>;
@@ -108,6 +109,12 @@ export interface ProjectDocument {
    * document version 3.
    */
   readonly maps?: readonly MapDocument[];
+  /**
+   * The KPI measurement files (RM-05 § 2), one per `records/kpi-observation/<KPI id>.json`, sorted by
+   * id; absent when there are none. An excluded one is not here: it stays a kept entry beside the
+   * document, named in `problems`. A non-empty list makes the document version 3.
+   */
+  readonly measurements?: readonly MeasurementFile[];
   /** The version 3 manifest's `limits` (RM-01 § 1.2), as found; written back unchanged. */
   readonly limits?: unknown;
   /** Invalid files preserved by the adapter; visible when opening. */

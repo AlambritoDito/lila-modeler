@@ -1555,6 +1555,13 @@ proyecto versión 1 o 2: un aviso nunca hace fallar la validación.
   está en el repositorio, o cuyo pool no tiene ningún escenario de ese proceso una vez resuelto
   `extends`, o un valor de `poolLinks` que no es una lista de pares sin repetidos. Va después de los
   avisos de objeto, en orden de catálogo y luego de vínculo. El valor se conserva tal cual.
+- `W-MEDICION-SIN-KPI`, `W-MEDICION-DUPLICADA`, `W-MEDICION-CONFLICTO` y `W-MEDICION-AMBITO` (#959):
+  un archivo de mediciones ([las mediciones de KPI](KPI_MEASUREMENTS.md) § 9.2) de un KPI que no está
+  en el catálogo, con entradas iguales o distintas para un mismo lugar y fecha, o que mide un proceso
+  o un elemento que no está en el repositorio (uno por archivo y lugar, `<element> (proceso <id>)`
+  para un elemento). La entrada es `{ code, file, process?, element?, date?, count, message }`, al
+  final de todas, por archivo. Miran todo el repositorio, sea cual sea el proceso validado; un modelo
+  que no se puede leer no dice nada de sus elementos. Toda medición se conserva.
 - `W-RIESGO-FUERA-DE-ESCALA` (#771): un par de la evaluación de un riesgo tiene un nivel por encima
   de los de su escala. `<scale>` es el id de la escala. Los valores se conservan, nunca se recortan.
 - `W-RIESGO-EVALUACION-INCOMPLETA` (#771): un par con un solo valor, o valores sin `scaleRef`. Las
@@ -1582,6 +1589,10 @@ W-RIESGO-EVALUACION-INCOMPLETA: risk/<id>: la evaluación tiene valores y no tie
 W-ENLACE-POOL: role/<id>: el vínculo con el pool de recursos "<pool>" nombra el proceso <process>, que no está en el repositorio; se conserva tal cual.
 W-ENLACE-POOL: role/<id>: ningún escenario del proceso <process> tiene un recurso "<pool>"; el vínculo se conserva tal cual.
 W-ENLACE-POOL: role/<id>: poolLinks no es una lista de pares { "process", "pool" } sin repetidos; se conserva tal cual.
+W-MEDICION-SIN-KPI: <file>: no hay ningún KPI <id> en el catálogo; sus <n> mediciones se conservan tal cual.
+W-MEDICION-DUPLICADA: <file>: <n> entradas iguales para <date>; cuentan una vez.
+W-MEDICION-CONFLICTO: <file>: <n> valores distintos para <date>; no se usa ninguno hasta que se elija uno.
+W-MEDICION-AMBITO: <file>: <n> mediciones son de <place>, que no está en el repositorio; se conservan tal cual.
 ```
 
 Como en todo este apartado, el código viaja en su propio campo y el `message` es el texto que

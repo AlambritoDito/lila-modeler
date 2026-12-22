@@ -6,6 +6,7 @@
  * propiedades (LILA-060), el overlay de cuellos de botella (LILA-064) y el Worker (LILA-059)
  * pueden crecer sin repartir bpmn-js por toda la aplicación.
  */
+import { idSafe } from '@lila-modeler/engine/bpmn';
 import Modeler from 'bpmn-js/lib/Modeler';
 // Se importa como VALOR, no solo como tipo: `repintar()` vuelve a ejecutar este constructor sobre
 // el renderer vivo para cambiar de tema sin remontar el lienzo (LILA-113; el porqué, allí abajo).
@@ -467,7 +468,9 @@ export function Lienzo({ xmlInicial, onListo, onEstado, onSeleccion }: Props): R
       staging.style.cssText =
         'position:fixed;left:-10000px;top:0;width:1024px;height:768px;visibility:hidden';
       document.body.appendChild(staging);
-      return { modeler: new Modeler({ ...opciones, container: staging }), staging };
+      const modeler = new Modeler({ ...opciones, container: staging });
+      idSafe(modeler.get<object>('moddle')); // #762: DI ids named like `Object.prototype` members.
+      return { modeler, staging };
     };
 
     const abrir = async (xml: string): Promise<boolean> => {

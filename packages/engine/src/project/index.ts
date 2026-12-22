@@ -51,6 +51,27 @@ export {
   withMaps,
 } from './maps.js';
 export type { MapColorToken, MapDocument, MapFaultyItem, MapFields, MapLink, MapNode, MapNodeKind, MapPaletteEntry, MapTarget, MapWaypoint } from './maps.js';
+export {
+  compareMeasurementFiles,
+  compareMeasurements,
+  deleteMeasurements,
+  isMeasurementFile,
+  measurementFileBytes,
+  measurementFileText,
+  measurementPath,
+  measurementProblemText,
+  MeasurementError,
+  MEASUREMENTS_DIR,
+  measurementWarningText,
+  readMeasurementBytes,
+  recordMeasurements,
+  relabelMeasurements,
+  sameMeasurementBytes,
+  withMeasurements,
+} from './measurements.js';
+export type { Measurement, MeasurementFile, MeasurementInput, MeasurementKey, MeasurementProblem, MeasurementResult, MeasurementWriteWarning } from './measurements.js';
+export { kpiReadings, kpiSeries, kpiStatus } from './kpi-readings.js';
+export type { KpiPlace, KpiReading, KpiSeries, KpiSeriesRequest, KpiStatus, KpiValue } from './kpi-readings.js';
 export { MapError } from './map-error.js';
 export type { MapErrorCode, MapErrorDetails } from './map-error.js';
 export { linkPath, mapGeometry, mapOf, resolveMapTarget, shownName } from './map-geometry.js';
@@ -68,10 +89,10 @@ export type { MapDetachResult, MapOperationResult, MapWriteResult } from './map-
 export { asVersion3, formatVersionOf, upgradesToVersion3, withCatalog } from './upgrade.js';
 export { catalogKey, expectedTypeOf, objectUses, REFERENCE_FIELDS, referencesOf, relationOf, usageIndex, usageOfReadable } from './usage.js';
 export type { CatalogUse, ObjectUse, Pause, ProcessUse, ReferenceField, ReferenceTable, UnresolvedReference, UsageIndex } from './usage.js';
-export { lintCatalog, objectWarnings } from './catalog-lint.js';
+export { lintCatalog, measurementWarnings, objectWarnings } from './catalog-lint.js';
 export { hasMalformedPoolLinks, poolLinksOf, processResourcePools, rolePools, withoutPoolLinksTo } from './pool-links.js';
 export type { PoolLink, PoolLinkUse, PoolResource, RolePool, ScenarioPools } from './pool-links.js';
-export type { AssessmentCatalogWarning, CatalogWarning, CatalogWarningCode, ObjectCatalogWarning, PoolLinkCatalogWarning, ProcessCatalogWarning } from './catalog-lint.js';
+export type { AssessmentCatalogWarning, CatalogWarning, CatalogWarningCode, MeasurementCatalogWarning, ObjectCatalogWarning, PoolLinkCatalogWarning, ProcessCatalogWarning } from './catalog-lint.js';
 export {
   assessRisk,
   DEFAULT_SCALE_LABELS,
@@ -133,7 +154,8 @@ export type {
 } from './risk-views.js';
 export { OBJECT_CARD_TYPES, objectCard, objectCardWorkbook, processCard, processCardWorkbook } from './insights-cards.js';
 export type { CardElementUse, CardEntry, CardFigures, CardReference, CardRun, ObjectCard, ProcessCard } from './insights-cards.js';
-export { repositorySummary, repositorySummaryWorkbook, summaryWithoutPersons } from './insights-summary.js';
+export { objectCardWithoutPersons, processCardWithoutPersons, summaryWithoutPersons } from './insights-persons.js';
+export { repositorySummary, repositorySummaryWorkbook } from './insights-summary.js';
 export type {
   RepositorySummary,
   SummaryActivity,

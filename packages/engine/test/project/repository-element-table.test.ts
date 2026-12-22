@@ -66,7 +66,8 @@ describe('repositoryElementTable (#821)', () => {
     expect(table.unreadable).toHaveLength(1);
     expect(table.unreadable[0]).toEqual(view.unreadable[0]);
     expect(table.unreadable[0]!.slug).toBe('archive');
-    expect(table.unreadable[0]!.message).toContain('repeats the id "__proto__"');
+    expect(table.unreadable[0]!.message).toContain('the id "__proto__" of <bpmn:task> is reserved');
+    expect(table.unreadable[0]!.message).not.toContain('toString');
     expect([...new Set(table.rows.map((r) => r.process))]).toEqual(['check-in', 'billing', 'check-out']);
 
     const sheets = readWorkbook(elementTableWorkbook(table).bytes);

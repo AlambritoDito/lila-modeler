@@ -489,7 +489,10 @@ Every row was computed with the formula above **(ran)**. "—" is a missing fiel
 
 ### 6.4 Why there is no value or no status
 
-`kpiReadings` (§ 12) gives one stable reason; each front end words it. The first that applies wins:
+`kpiReadings` (§ 12) gives one stable reason; each front end words it. The first that applies wins.
+A `kpi` object is read-only when a field breaks its validation (§ 3); for the status and the
+readings such a field counts as absent (an unknown `metric` answers `no-metric`, `target: "4"`
+`no-target`), so no status is ever computed from what is not a number.
 
 | Reason | Applies to | Meaning |
 | --- | --- | --- |
@@ -762,6 +765,10 @@ function kpiStatus(kpi: CatalogObject, value: number): { status: KpiStatus } | {
 interface KpiReading {
   readonly kpi: string;
   readonly place: { readonly process: string; readonly element?: string } | null; // null: whole indicator
+  // Only with `process`: the linked or measured place of that process the reading answers for, so
+  // that a fallback to the whole indicator (`place: null`) still says for which element it is shown.
+  // Without a value, `place` is that place too.
+  readonly at?: { readonly process: string; readonly element?: string };
   // date — measured: the calendar date. Simulated: `savedAt` as stored (an instant), or null when
   // undated; only a screen turns it into a local date.
   readonly value: { readonly value: number; readonly unit?: string; readonly date: string | null;
@@ -774,7 +781,8 @@ interface KpiReading {
 // Asynchronous: it parses `inputs.xml` of the runs it shows (§ 5.1).
 function kpiReadings(document, index: UsageIndex, options: { today: string; process?: string; kpi?: string }): Promise<KpiReading[]>;
 function kpiSeries(document, request: { kpi: string; process?: string; element?: string; today: string }):
-  { points: Measurement[]; older: number; otherUnit: number; conflicts: string[]; future: Measurement[] };
+  { points: Measurement[]; older: number; otherUnit: number; conflicts: string[]; future: Measurement[];
+    reason?: 'unreadable' }; // the file is excluded: empty lists do not mean there are no values
 
 // Writes: one operation each, all or nothing. They take no usage index: `processIds(model.xml)`, which
 // exists and is synchronous, is enough to drop a `bpmn:process` from `element` (§ 2.3).

@@ -105,6 +105,11 @@ const COVERAGE: Record<ProblemCode, true> = {
   'W-PROB-IGNORADA': true,
   'W-RECURSO-SATURADO': true,
   'W-REF-DUPLICADA': true,
+  // RM-05 § 9.2 (#959).
+  'W-MEDICION-SIN-KPI': true,
+  'W-MEDICION-DUPLICADA': true,
+  'W-MEDICION-CONFLICTO': true,
+  'W-MEDICION-AMBITO': true,
   // RM-03 § 8.2 (#96).
   'W-ENLACE-POOL': true,
   'W-REF-SIN-CATALOGO': true,
@@ -145,13 +150,13 @@ function callWithDummies(fn: (...args: unknown[]) => string): string {
 }
 
 describe('catálogo de mensajes (LILA-211)', () => {
-  test('el catálogo cubre exactamente los 80 códigos del motor', () => {
-    expect(CODES).toHaveLength(80);
+  test('el catálogo cubre exactamente los 84 códigos del motor', () => {
+    expect(CODES).toHaveLength(84);
     const fromCatalog = new Set(Object.keys(en.codes).map(codeOf));
     expect([...fromCatalog].sort()).toEqual(CODES);
   });
 
-  test('los 80 códigos son los que aparecen en `packages/engine/src`', () => {
+  test('los 84 códigos son los que aparecen en `packages/engine/src`', () => {
     const found = new Set<string>();
     // `src/project-fs/` is the project disk IO that moved from the desktop (#466): its `E-*` codes
     // (`E-CAMBIO-EXTERNO`, `E-CARPETA-OCUPADA`, …) are the desktop bridge's own vocabulary
@@ -164,6 +169,9 @@ describe('catálogo de mensajes (LILA-211)', () => {
     }
     // Los ids de regla (`R-CAL-11`) no empiezan por `E-`/`W-`, así que el barrido solo trae
     // códigos del catálogo, estén en código o en un comentario.
+    // `E-MEDICION` (RM-05 § 9.3) is how a refused write of a measurement is shown (`LILA-MEASUREMENT`),
+    // as `E-OBJETO-EN-USO` is for a catalog one: an operation, not a problem of a model or scenario.
+    found.delete('E-MEDICION');
     expect([...found].sort()).toEqual(CODES);
   });
 
@@ -216,7 +224,7 @@ describe('catálogo de mensajes (LILA-211)', () => {
     );
     const público = CODES.filter((code) => !INTERNAL_CODES.has(code));
 
-    expect(público).toHaveLength(69);
+    expect(público).toHaveLength(73);
     expect(INTERNAL_CODES.size).toBe(11);
     expect(público.filter((code) => !documented.has(code))).toEqual([]);
     expect([...documented].filter((code) => !CODES.includes(code as ProblemCode))).toEqual([]);

@@ -213,12 +213,15 @@ catalog/<type>/<id>.json       one file per catalog object
   formatted, is not rewritten. The file of an object removed in the session is deleted, but only one
   this build read as an object; a file someone else added meanwhile, or a broken one, stays. An
   object file changed on disk since it was read is `E-CAMBIO-EXTERNO`, like a model or a scenario,
-  and the desktop reloads when another program changes a `catalog/` file. As in the archive, a
+  and the desktop reloads when another program changes a `catalog/` file. A KPI measurement file
+  (`records/kpi-observation/<KPI id>.json`) follows the same rules, and one more: measurements are
+  never written over a file at that path this build could not read, whatever the save (`E-DOCUMENTO`
+  in a folder, `LILA-DOCUMENT` in a `.lila`, both naming the file). As in the archive, a
   catalog or a non-empty folder of a reserved name (`maps/`…) found in a version 1 or 2 folder is
   read as version 3, and the next save writes it.
 
 Entries are written manifest, processes (as in version 2), catalog objects sorted by type and then
-id, and last the entries kept as they were (below) sorted by name, with the same fixed timestamp:
+id, map and measurement files, and last the entries kept as they were (below) sorted by name, with the same fixed timestamp:
 two saves of the same repository are still the same bytes.
 
 ## Versioning
@@ -298,7 +301,8 @@ contract](REPOSITORY_CONTRACT.md) § 1.4):
   `attachments/` and `processes/<slug>/process.json` — are kept without a report, and make the
   repository version 3. `maps/` is specified by [the map format](MAPS_FORMAT.md), `attachments/`
   by [attachments](ATTACHMENTS.md) and `records/kpi-observation/` by [KPI
-  measurements](KPI_MEASUREMENTS.md); until those contracts are built, they are kept like the others.
+  measurements](KPI_MEASUREMENTS.md). The files of maps and measurements this build can read are part
+  of the document; every other file of those folders, one it could not read included, is kept.
 - Operating-system litter (`__MACOSX/`, `.DS_Store`, `Thumbs.db`) and the writers' own leftovers
   (`*.tmp-*`, `*.prev-*`, `*.lock`) are dropped without a report.
 - An unreadable scenario or run belongs to its process and moves with it when the project goes
@@ -352,6 +356,8 @@ IPC boundary (`structuredClone`) and goes into the browser's `localStorage` mirr
   `recovery-source.json` beside the copy names, so a restored project carries them again and a save
   to that same path is in place. If that source is gone or is now another project, the restore says
   so and the restored project holds the document only.
+  The record also lists what the session knew about the files of that source, so a restore removes
+  no file added since, and reports a file changed or removed since as an external change (#1002).
 - **The web app** keeps them in memory for the file it opened and writes them on every save to a
   file. The `localStorage` copy that brings the session back after a reload cannot hold them, so
   opening such a file shows a warning that automatic recovery will not include them. After a reload

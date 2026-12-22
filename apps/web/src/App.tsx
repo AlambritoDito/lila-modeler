@@ -10,13 +10,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { failStartup, finishStartup, setStartupLocale } from './startup';
-import { parseBpmn, readAnnotations, readTextNotes, validateBpmnModel, type ValidatedBpmnModel } from '@lila-modeler/engine/bpmn';
+import { parseBpmn, undrawableIds, readAnnotations, readTextNotes, validateBpmnModel, type ValidatedBpmnModel } from '@lila-modeler/engine/bpmn';
 import { buildProcessDocument, DOCX_MIME_TYPE, toDocx, toHtml } from '@lila-modeler/engine/process-document';
 import { resolveExtends, resolveScenarioPath, type ResolvedScenario } from '@lila-modeler/engine/schema';
 import { compare } from '@lila-modeler/engine';
 import { CompareView } from './CompareView';
 import { runMetaFrom } from './compareWarnings';
-import { catalogToken, changeToken, mapsToken, defaultElement, defaultScenarios, documentToken, encodeProject, escenariosDelProyecto, MODELO_PROYECTO, newModelXml, procesoDelProyecto, projectStore, proyectoDeSuelto, readLila, readProject, repositoryToken, tokenPart, tomarAvisoRecuperacion } from './project';
+import { catalogToken, changeToken, mapsToken, measurementsToken, defaultElement, defaultScenarios, documentToken, encodeProject, escenariosDelProyecto, MODELO_PROYECTO, newModelXml, procesoDelProyecto, projectStore, proyectoDeSuelto, readLila, readProject, repositoryToken, tokenPart, tomarAvisoRecuperacion } from './project';
 import { conIds } from './procesoIds';
 import { adoptReference, applyCatalogBatch, applyCatalogEdits, CatalogError, catalogKey, createCatalogObject, createMap, deleteMap, detachProcess, formatVersionOf, mapIndex, resolveMapTarget, serializeMap, updateCatalogObject, updateMap, withMaps, withoutPoolLinksTo, isCurrentRun, lastSavedRun, newProcessId, nextScenarioRevisions, processesOf, processIds, processSlug, storedRun, withProcesses, type CatalogBatchResult, type CatalogEdit, type CatalogEditsResult, type CatalogObject, type CatalogOperationResult, type KnownCatalogType, type MapDocument, type MapNode, type ProcessDocument, type ProcessUse } from '@lila-modeler/engine/project';
 import { confirmUpgrade, type UpgradeQuestion } from './catalogUpgrade';
@@ -468,15 +468,16 @@ let ultimaSerieDeMapa = 0;
 /**
  * #794: `mapsToken` plus each map's object: a command of the map canvas stores a new object at the
  * same revision (RM-02 § 2.1: the save gives it `revision + 1`), and undoing back to the map as read
- * stores that very object again, so the document is clean again.
+ * stores that very object again, so the document is clean again. #959: the KPI measurement files too
+ * (`measurementsToken`).
  */
-function marcaDeMapas(doc: Pick<ProjectDocument, 'maps'>): string {
+function marcaDeMapas(doc: Pick<ProjectDocument, 'maps' | 'measurements'>): string {
   const serie = (m: MapDocument): number => { let n = serieDeMapas.get(m); if (n === undefined) { n = ++ultimaSerieDeMapa; serieDeMapas.set(m, n); } return n; };
-  return `${mapsToken(doc)}${(doc.maps ?? []).map(serie).join(',')}`;
+  return `${mapsToken(doc)}${(doc.maps ?? []).map(serie).join(',')}${measurementsToken(doc)}`;
 }
 
 /** #92: what a document holds beyond its processes, which the app carries as it is (`extrasDelRepositorio`). */
-type ExtrasRepositorio = Pick<ProjectDocument, 'formatVersion' | 'catalog' | 'limits' | 'maps'>;
+type ExtrasRepositorio = Pick<ProjectDocument, 'formatVersion' | 'catalog' | 'limits' | 'maps' | 'measurements'>;
 
 /** The version 3 mark, the catalog and the `limits` of `doc`, the ones it has. */
 function extrasDe(doc: ExtrasRepositorio): ExtrasRepositorio {
@@ -485,6 +486,7 @@ function extrasDe(doc: ExtrasRepositorio): ExtrasRepositorio {
     ...(doc.catalog !== undefined ? { catalog: doc.catalog } : {}),
     ...(doc.limits !== undefined ? { limits: doc.limits } : {}),
     ...(doc.maps !== undefined ? { maps: doc.maps } : {}),
+    ...(doc.measurements !== undefined ? { measurements: doc.measurements } : {}),
   };
 }
 
@@ -1704,7 +1706,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
     const xml = await modelador.exportar({ aceptarPerdida: true });
     if (atRevision !== revisionRef.current) throw new Error(S.app.errorModeloCambio);
     // #546: every reader of a process picks it by its scenarios (`ParseBpmnOptions.scenarios`).
-    const parsed = await parseBpmn(xml, { scenarios: Object.values(escenarios) });
+    const parsed = await parseBpmn(xml, { scenarios: Object.values(escenarios), locale: getLocale() });
     const yo = procesos[activo];
     // A one-process project keeps the slug it already has (#517, item 4: deleting down to one and
     // adding another must not move it to a new folder) while that slug is still its own on disk —
@@ -1851,18 +1853,27 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
   async function activate(raw: ProjectDocument, saved: boolean, expectedToken: string): Promise<boolean> {
     if (modelador === null) return false;
     const doc = readProject(raw);
-    const parsed = await parseBpmn(doc.model.xml, { scenarios: Object.values(doc.scenarios) });
-    if (expectedToken !== tokenRef.current) throw new Error(S.app.errorProyectoCambio);
-    cancelarCorrida();
-    volverAlProceso(); // #791: another project opens on its first process.
-    if (!await modelador.abrir(doc.model.xml)) return false;
-    revisionRef.current = doc.model.revision; setRevision(doc.model.revision);
     // #498: a repository opens on its first process; a version 1 project has no list at all. A
     // repository that lists a single process is still one (#517, item 5): it keeps its name and slug.
     const lista = doc.process !== undefined || (doc.processes?.length ?? 0) > 0 ? processesOf(doc) : [];
+    // #762: a process the canvas refuses does not keep the others shut: open on the first it can draw.
+    let indice = 0;
+    const saltados: string[] = [];
+    for (; indice < lista.length - 1; indice++) {
+      const ids = await undrawableIds(lista[indice]!.model.xml);
+      if (ids.length === 0) break;
+      saltados.push(`${lista[indice]!.name}: ${S.lienzo.errorIdsReservados(ids.join(', '))}`);
+    }
+    const propio = indice === 0 ? doc : lista[indice]!;
+    const parsed = await parseBpmn(propio.model.xml, { scenarios: Object.values(propio.scenarios), locale: getLocale() });
+    if (expectedToken !== tokenRef.current) throw new Error(S.app.errorProyectoCambio);
+    cancelarCorrida();
+    volverAlProceso(); // #791: another project opens on its first process.
+    if (!await modelador.abrir(propio.model.xml)) return false;
+    revisionRef.current = propio.model.revision; setRevision(propio.model.revision);
     slugsEnDisco.current = new Set(lista.map((p) => p.slug));
-    procesoEnLienzo.current = lista[0]?.slug;
-    setProcesos(lista); setActivo(0); setRastro(SIN_RASTRO); setAvisoLlamada(null);
+    procesoEnLienzo.current = lista[indice]?.slug;
+    setProcesos(lista); setActivo(indice); setRastro(SIN_RASTRO); setAvisoLlamada(null);
     slugsBorrados.current.clear();
     setProjectProblems(doc.problems ?? []);
     const leidos = extrasDe(doc);
@@ -1880,16 +1891,16 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
     // #92: a `.lila` read with entries this version does not interpret says, once, that the
     // browser's automatic recovery will not carry them (owner decision 4 of #127). Not on the
     // desktop (`window.lila`), whose recovery copy is a `.lila` of its own.
-    const avisos = [...(doc.problems ?? []).map((p) => S.app.problemaDeArchivo(p.file, p.message)), ...[window.lila === undefined ? tomarAvisoRecuperacion(doc.id) : null].filter((a) => a !== null)];
+    const avisos = [...saltados, ...(doc.problems ?? []).map((p) => S.app.problemaDeArchivo(p.file, p.message)), ...[window.lila === undefined ? tomarAvisoRecuperacion(doc.id) : null].filter((a) => a !== null)];
     if (avisos.length) setIoError(avisos.join(' · '));
-    setProjectId(doc.id); setProjectName(doc.name); setProcesoId(doc.model.id); setArchivo(doc.model.name);
+    setProjectId(doc.id); setProjectName(doc.name); setProcesoId(propio.model.id); setArchivo(propio.model.name);
     // Una carpeta sin `*.scenario.json` —un `.bpmn` suelto abierto por doble clic (LILA-072), o
     // una carpeta con el modelo puesto a mano— arranca con el AS-IS por defecto, el mismo de
     // «Nuevo», en vez de dejar el pie con un «escenario desconocido» que el usuario no provocó.
     // #581: bases first, each followed by what extends it — the engine stores them by file name.
-    const scenarios = Object.keys(doc.scenarios).length === 0 ? defaultScenarios(parsed.ir) : ordenarEscenarios(doc.scenarios);
+    const scenarios = Object.keys(propio.scenarios).length === 0 ? defaultScenarios(parsed.ir) : ordenarEscenarios(propio.scenarios);
     setComparacion(null); setFallaComparar(null); origenDuplicado.current.clear();
-    setEscenarios(scenarios); setScenarioRevisions({ ...doc.scenarioRevisions }); setRuns([...doc.runs]);
+    setEscenarios(scenarios); setScenarioRevisions({ ...propio.scenarioRevisions }); setRuns([...propio.runs]);
     const first = Object.keys(scenarios)[0] ?? 'as-is.scenario.json';
     // #420: the first IR of an opened project is a baseline, not a list of new nodes to seed.
     nodosVistos.current = null; conocidos.current.clear(); sembrados.current.clear();
@@ -1906,7 +1917,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
   async function cargarProceso(lista: readonly ProcessDocument[], indice: number, conExtras?: ExtrasRepositorio): Promise<boolean> {
     const destino = lista[indice];
     if (modelador === null || destino === undefined) return false;
-    const parsed = await parseBpmn(destino.model.xml, { scenarios: Object.values(destino.scenarios) });
+    const parsed = await parseBpmn(destino.model.xml, { scenarios: Object.values(destino.scenarios), locale: getLocale() });
     cancelarCorrida();
     if (!await modelador.abrir(destino.model.xml)) return false;
     procesoEnLienzo.current = destino.slug;
@@ -1976,7 +1987,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
     return conProcesos(async (lista) => {
       const xml = newModelXml(nombre);
       await modelador?.comprobar?.(xml);
-      const parsed = await parseBpmn(xml);
+      const parsed = await parseBpmn(xml, { locale: getLocale() });
       const nuevo: ProcessDocument = {
         ...(extrasDelRepositorio.current.formatVersion === 3 ? { id: newProcessId() } : {}),
         slug: processSlug(nombre, [...lista.map((p) => p.slug), ...slugsOcupados()]), name: nombre,
@@ -2162,7 +2173,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
         }
         data = elegido;
       }
-      const parsed = await parseBpmn(data.xml);
+      const parsed = await parseBpmn(data.xml, { locale: getLocale() });
       await modelador.comprobar?.(data.xml);
       const doc: ProjectDocument = { version: 1, id: crypto.randomUUID(), name: kind === 'new' ? S.app.proyectoNuevo : data.name.replace(/\.(bpmn|xml)$/i, ''),
         model: { id: parsed.ir.id, name: 'model.bpmn', xml: data.xml, revision: 0 },
@@ -4713,7 +4724,8 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
           <span role="alert" className="error">
             {ioError}
             {/* #568: the error says «Reload»; after «Keep mine» the notice with that button is gone. */}
-            {adapter?.reload !== undefined && ioError.startsWith('E-CAMBIO-EXTERNO') && (
+            {/* #1002: a restored copy has no file behind it yet, so there is nothing to reload. */}
+            {adapter?.reload !== undefined && savedToken !== '' && ioError.startsWith('E-CAMBIO-EXTERNO') && (
               <>{' '}<button type="button" className="enlace" disabled={ioBusy} onClick={() => void recargar(true)}>{S.app.recargarCambioExterno}</button></>
             )}
           </span>
