@@ -530,6 +530,7 @@ export interface CliMessages {
   /** #666: the re-simulation of a stored run failed; `reason` is the engine's message. */
   exportPercentilesFailed: (reason: string) => string;
   exportTargetExists: (target: string) => string;
+  exportSameTarget: (target: string) => string;
   exportNotDirectory: (path: string) => string;
   exportUnknownKind: (kind: string) => string;
   exportPaths: () => string;

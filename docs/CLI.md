@@ -226,6 +226,15 @@ RACI matrix:
   extended attribute, checked against the project's attribute definitions (`id=` removes the
   value; the attributes not given stay). It prints the element as it ends up; `--json` prints
   `{ file, process, elementId, dryRun, changed, written, before, after }`.
+- `--supplier unit=<id>|role=<id>` and `--customer unit=<id>|role=<id>` (repeatable) replace the
+  suppliers or the customers of a process ([SIPOC_AND_IMPACT.md](SIPOC_AND_IMPACT.md) § 2);
+  `--clear-suppliers` and `--clear-customers` empty them. Together with the option of the same list
+  they are a usage error. The element is the process or a pool that has one. The text is split at
+  the first `=`, and an id the catalog does not have is written as `--ref` writes one (`lila
+  validate` reports it). A `type` other than `role` or `unit` is refused unless the process already
+  has that same entry. Entries written by hand on the pool of the process are removed from it, and
+  the answer says how many (`removedFromPools` in `--json`, where `before` and `after` list the
+  suppliers and customers of the process).
 - `lila process raci <project.lila>` prints the RACI matrix: a row per element with
   responsibilities, in the order of the process document (`lila export doc`), a column per role.
   `--json` prints `{ file, process, roles, rows }`; `--csv` prints `id,name,lane,<roles>` as CSV.
@@ -764,8 +773,8 @@ Exit code: `0`.
 
 Read-only views of a `.lila`: what one process involves, where an object is used and what is
 missing. The same figures as the app, and the same answers as the MCP tools `get_process_card`,
-`get_object_card` and `get_repository_summary`. No command writes the `.lila`, and a project folder
-is refused.
+`get_object_card`, `get_repository_summary` and `get_process_sipoc`. No command writes the `.lila`,
+and a project folder is refused.
 
 - `lila insights process <project.lila> [--process slug]`: the roles (with RACI letters), systems,
   documents, inputs, outputs, risks and controls of a process with the elements that use each, what
@@ -778,6 +787,18 @@ is refused.
   calls, pool links and map targets, unused objects, risks without a control or an assessment and
   elements with an uncontrolled risk. Each section says how much it examined, whether it was not
   checked and why, and whether it is partial because a process could not be read.
+
+- `lila insights sipoc <project.lila> [--process slug] [--csv out.csv]`: the SIPOC table of one
+  process ([SIPOC_AND_IMPACT.md](SIPOC_AND_IMPACT.md) § 4): a block per `bpmn:process` of its model
+  with suppliers, inputs, tasks (in reading order), outputs and customers. The columns are not
+  related by row. `--process` also takes the process id, and when the slug of one process is the id
+  of another, the id wins. It says how many data objects are drawn and not listed, how many
+  references are on no process and, for a project without a catalog (version 1 or 2), that ids were
+  not looked up. An unreadable model prints the reason instead of a table and exits `0`, as
+  `insights process` does. `--json` prints what `get_process_sipoc` returns. `--xlsx` and `--csv`
+  (each, or both at once) write the exports of § 4.7; neither file is written when one of them
+  exists and `--force` is not given. The CSV does not hold the two counts, so the command prints
+  them.
 
 Every one takes `[--json] [--xlsx out.xlsx [--force]] [--persons] [--locale en|es]`. Without flags it
 prints text. `--json` prints the whole answer. `--xlsx` writes the same workbook as the app's engine,

@@ -35,6 +35,7 @@ import type { RunResult } from '../core/result.js';
 import { elementsCsv, flowsCsv, percentilesCsv, processCsv, resourcesCsv } from '../csv.js';
 import { RESOURCE_WAIT, elementSampler } from '../element-percentiles.js';
 import { formatDuration, SECONDS_PER_UNIT, type BaseTimeUnit } from '../format.js';
+import { comparablePath } from '../cli-shared.js';
 import { messages, type Locale } from '../messages/index.js';
 import { buildProcessDocument, toDocx, toHtml } from '../process-document.js';
 import { personScrubber } from '../project/insights-persons.js';
@@ -595,6 +596,26 @@ export function writeExportFile(file: string, contents: string | Uint8Array, opt
     throw error;
   }
   return target;
+}
+
+/** Whether two paths name one file: the same real path, or the same device and inode (a hard link, a case variant). */
+function sameTarget(a: string, b: string): boolean {
+  if (comparablePath(a) === comparablePath(b)) return true;
+  if (!existsSync(a) || !existsSync(b)) return false;
+  const [one, other] = [statSync(a), statSync(b)];
+  return one.dev === other.dev && one.ino === other.ino;
+}
+
+/** Several files the caller names: every conflict is reported before the first one is written. */
+export function writeExportFiles(files: readonly (readonly [string, string | Uint8Array])[], options: WriteExportOptions = {}): string[] {
+  const locale = options.locale ?? 'en';
+  const targets = files.map(([file]) => absolute(file));
+  targets.forEach((target, at) => {
+    // With `overwrite` too: the later file would replace the earlier one.
+    if (targets.slice(0, at).some((earlier) => sameTarget(earlier, target))) throw new Error(messages(locale).cli.exportSameTarget(target));
+    assertWritable(target, options, locale);
+  });
+  return files.map(([file, contents]) => writeExportFile(file, contents, options));
 }
 
 /**
