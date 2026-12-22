@@ -70,6 +70,8 @@ export {
   withMeasurements,
 } from './measurements.js';
 export type { Measurement, MeasurementFile, MeasurementInput, MeasurementKey, MeasurementProblem, MeasurementResult, MeasurementWriteWarning } from './measurements.js';
+export { kpiReadings, kpiSeries, kpiStatus } from './kpi-readings.js';
+export type { KpiPlace, KpiReading, KpiSeries, KpiSeriesRequest, KpiStatus, KpiValue } from './kpi-readings.js';
 export { MapError } from './map-error.js';
 export type { MapErrorCode, MapErrorDetails } from './map-error.js';
 export { linkPath, mapGeometry, mapOf, resolveMapTarget, shownName } from './map-geometry.js';
