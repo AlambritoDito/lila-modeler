@@ -143,6 +143,37 @@ describe('orgChart (#784)', () => {
   });
 });
 
+// Sizes at and near the archive bound (65,535 entries). The limit only catches a return to the
+// quadratic or recursive walk, so it is far above the real time and does not flake under load.
+describe('orgChart on large catalogs (#784)', () => {
+  const id = (i: number): string => `unit-${String(i).padStart(6, '0')}`;
+  const units = (count: number, chain: boolean): CatalogObject[] =>
+    Array.from({ length: count }, (_, i) => object('unit', id(i), chain && i > 0 ? { parentRef: id(i - 1) } : {}));
+  /** Units reached down first children, without recursion. */
+  const depth = (nodes: readonly OrgUnitNode[]): number => {
+    let count = 0;
+    for (let at = nodes[0]; at !== undefined; at = at.children[0]) count += 1;
+    return count;
+  };
+
+  it.each([3000, 65_000])('walks a chain of %i units', (count) => {
+    const chart = orgChart([
+      ...units(count, true),
+      object('position', 'boss', { unitRef: id(0), head: true }),
+      object('position', 'clerk', { unitRef: id(count - 1) }),
+    ]);
+    expect(chart.units).toHaveLength(1);
+    expect(depth(chart.units)).toBe(count);
+    let at = chart.units[0]!;
+    while (at.children.length > 0) at = at.children[0]!;
+    expect(at.positions.map((p) => p.reportsTo)).toEqual([['boss']]);
+  }, 60_000);
+
+  it('lists 65,000 flat units', () => {
+    expect(orgChart(units(65_000, false)).units).toHaveLength(65_000);
+  }, 60_000);
+});
+
 describe('roleHolders (#784)', () => {
   const holders = (id: string) => {
     const { positions, persons } = roleHolders(HOTEL_ORG_CATALOG, id);
