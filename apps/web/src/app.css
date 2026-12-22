@@ -5675,3 +5675,28 @@ select.tabla-editor { width: 100%; }
 .matriz-huecos li .catalogo-uso { text-align: left; }
 .matriz-huecos .catalogo-vacio, .matriz-huecos .catalogo-error { border: none; margin: 0; padding: 4px 0; }
 .matriz-huecos .matriz-id { display: inline; margin-left: 6px; }
+
+/* #928: the process card. Each row is what it is about and where, in two columns that wrap. */
+.ficha-proceso { align-items: center; display: flex; flex: 1 1 12rem; gap: 6px; margin-right: auto; min-width: 0; }
+.ficha-proceso select { flex: 0 1 22rem; min-width: 0; }
+.ficha-acciones { display: flex; gap: 8px; margin-left: auto; }
+.ficha-cuerpo { display: flex; flex: 1 1 auto; flex-direction: column; gap: calc(18px * var(--espacio, 1)); min-height: 0; overflow: auto; padding: calc(14px * var(--espacio, 1)) 16px; }
+.ficha-cuerpo > * { flex: none; }
+.ficha-cuerpo > .catalogo-error { border: none; padding: 0; }
+.ficha-seccion h3 { align-items: baseline; border-bottom: 1px solid var(--border-strong); display: flex; font-size: 11px; font-weight: 600; gap: 8px; letter-spacing: 0.04em; margin: 0; padding-bottom: 4px; text-transform: uppercase; }
+.ficha-seccion > p { margin: 0; padding: calc(6px * var(--espacio, 1)) 0 0; }
+.ficha-conteo, .ficha-marca, .ficha-raci, .ficha-fecha, .ficha-escenario > span:first-child { color: var(--fg-muted); font-weight: 400; }
+.ficha-filas, .ficha-usos ul { list-style: none; margin: 0; padding: 0; }
+.ficha-filas > li { align-items: baseline; border-bottom: 1px solid var(--border); column-gap: 16px; display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); overflow-wrap: anywhere; padding: calc(5px * var(--espacio, 1)) 0; }
+.ficha-usos ul { display: flex; flex-wrap: wrap; gap: 2px 16px; }
+.ficha-usos li, .ficha-llamada, .ficha-objeto { align-items: baseline; display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.ficha .catalogo-uso { overflow-wrap: anywhere; padding: 0; width: auto; }
+.ficha-marca { color: var(--status-warning); font-size: 11px; }
+.ficha-raci { font-size: 11px; font-variant-numeric: tabular-nums; }
+.ficha-mas { margin-top: 6px; }
+.ficha-sello { border: 1px solid var(--border-strong); letter-spacing: normal; padding: 0 6px; text-transform: none; }
+.ficha-escenario { align-items: baseline; display: flex; flex-wrap: wrap; gap: 4px 8px; overflow-wrap: anywhere; }
+.ficha-seccion > .ficha-aviso { color: var(--status-warning); }
+.ficha-cifras { display: grid; gap: calc(10px * var(--espacio, 1)) 16px; grid-template-columns: repeat(auto-fill, minmax(min(11rem, 100%), 1fr)); margin: 0; padding-top: calc(10px * var(--espacio, 1)); }
+.ficha-cifras dt { color: var(--fg-muted); font-size: 11px; }
+.ficha-cifras dd { font-variant-numeric: tabular-nums; margin: 2px 0 0; overflow-wrap: anywhere; }

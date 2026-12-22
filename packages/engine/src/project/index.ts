@@ -123,7 +123,7 @@ export { ELEMENT_TABLE_COLUMNS, elementTable, elementTableCells, elementTableCsv
 export type { ElementCall, ElementNext, ElementRefs, ElementRow, ElementTable, ElementTableContext, UnreadableProcess } from '../element-table.js';
 export { repositoryElementTable } from './element-table.js';
 export type { RepositoryElementTable } from './element-table.js';
-export { isCurrentRun, lastSavedRun, storedRun, withStoredRun } from './runs.js';
+export { isCurrentRun, lastSavedRun, nextScenarioRevisions, storedRun, withStoredRun } from './runs.js';
 export { DEFAULT_ARRIVALS, DEFAULT_PROCESSING_TIME, DEFAULT_RUN, defaultScenario } from './default-scenario.js';
 export type { LastSavedRun, RunsOfProcess, StoredRunInput } from './runs.js';
 export { callActivitiesOf, processTree } from './process-tree.js';

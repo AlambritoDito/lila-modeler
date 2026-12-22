@@ -1,9 +1,10 @@
 import { expect, it } from 'vitest';
+import { nextScenarioRevisions } from '@lila-modeler/engine/project';
 import { compare, simulate } from '@lila-modeler/engine';
 import { parseBpmn } from '@lila-modeler/engine/bpmn';
 import { createMap, deleteMap, detachProcess, encodeLila, ProjectFormatError, updateMap } from '@lila-modeler/engine/project';
 import { unzipSync, zipSync } from 'fflate';
-import { cargarConservadas, conservadasDe, conservadasListas, defaultScenarios, encodeProject, localizado, mapsToken, measurementsToken, newModelXml, nextScenarioRevisions, readLila, readProject, seedModelXml } from './project';
+import { cargarConservadas, conservadasDe, conservadasListas, defaultScenarios, encodeProject, localizado, mapsToken, measurementsToken, newModelXml, readLila, readProject, seedModelXml } from './project';
 import { en } from './strings.en';
 import { es } from './strings.es';
 import { prepareSimulation } from './simulationGate';
@@ -44,8 +45,8 @@ it('la plantilla sembrada (fixture de pruebas) usa ids únicos y tres nodos cone
 });
 it('solo invalida el escenario editado y sus descendientes', () => {
   const scenarios = { base: {}, child: { extends: 'base' }, grandchild: { extends: 'child' }, other: {} };
-  expect(nextScenarioRevisions('child', scenarios, {})).toEqual({ child: 1, grandchild: 1 });
-  expect(nextScenarioRevisions('base', scenarios, {})).toEqual({ base: 1, child: 1, grandchild: 1 });
+  expect(nextScenarioRevisions(['child'], scenarios, {})).toEqual({ child: 1, grandchild: 1 });
+  expect(nextScenarioRevisions(['base'], scenarios, {})).toEqual({ base: 1, child: 1, grandchild: 1 });
 });
 it('rechaza documentos de versión desconocida y corridas corruptas', () => {
   expect(() => readProject({ version: 99 })).toThrow();
