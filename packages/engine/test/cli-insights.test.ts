@@ -412,3 +412,24 @@ test.each([BEN_CARTER, 'person-ben-carter'])('impact: no person name or id of %s
     }
   }
 }, 120_000);
+
+test('impact: a RACI type with a person glued into it is hidden whole, in every output', async () => {
+  const id = 'person-h2b3nc4rt3r5';
+  const types = [`R_${id}`, `R-${id}`, `R${id}`, `a-${id}`, `${id.toUpperCase()}_x`, 'x_person-ben-carter', 'R_Ben Carter', 'R-Ben Carter', 'r_ben carter', 'RBen Carter2'];
+  const lines = types.map((type) => `<lila:responsibility type="${type}" roleRef="${RECEPTIONIST}" />`).join('');
+  const repository = withXml(await sipocHotelRepository(), 'check-in', (xml) => xml.replace(/<lila:responsibility type="R"/, `${lines}$&`));
+  const typed = withXml(repository, 'archive', (xml) => xml.replace('<bpmn:task id="', '<bpmn:task id="Ben Carter" x="'));
+  expect(typed.catalog!.some((o) => o.type === 'person' && o.id === id)).toBe(true);
+  const file = write(await encodeLila(typed), 'glued.lila');
+  const [xlsx, csv] = [join(scratch, 'g.xlsx'), join(scratch, 'g.csv')];
+  for (const locale of ['en', 'es']) {
+    const args = ['impact', file, '--id', RECEPTIONIST, '--locale', locale];
+    const texts = [(await insights(...args)).out, (await insights(...args, '--json')).out];
+    await insights(...args, '--xlsx', xlsx, '--csv', csv, '--force');
+    texts.push(sheets(readFileSync(xlsx)), readFileSync(csv, 'utf8'));
+    for (const text of texts) {
+      expect(text).toContain(`responsibility:${locale === 'en' ? 'a person (name left out)' : 'una persona (nombre omitido)'}`);
+      expect(text).not.toMatch(/person-h|person-ben|ben carter/i);
+    }
+  }
+});

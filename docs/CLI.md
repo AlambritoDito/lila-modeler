@@ -810,11 +810,13 @@ and a project folder is refused.
   nothing reached, `Nothing found in N processes.` `--json` prints the report, which is also what
   `get_impact_report` pages. `--xlsx` and `--csv` write the exports of § 6.8, with the same rules as
   `sipoc`. There is no `--persons`: the report never names a person, and a person's id or name
-  typed where a relation or a reason quotes it reads `a person (name left out)`.
+  typed where a relation or a reason quotes it reads `a person (name left out)`: a RACI type other
+  than R, A, C or I that holds a person's id or name, or `person-`, anywhere and in any letter case
+  is replaced whole; in the reason of an unreadable process, a person's id is replaced, and a name
+  written as in the catalog and as a whole word.
 
 Every one takes `[--json] [--xlsx out.xlsx [--force]] [--locale en|es]` and, except `impact`,
-`[--persons]`. Without flags it
-prints text. `--json` prints the whole answer. `--xlsx` writes the same workbook as the app's engine,
+`[--persons]`. Without flags it prints text. `--json` prints the whole answer. `--xlsx` writes the same workbook as the app's engine,
 atomically: an existing file is not replaced without `--force`, and the `.lila` never is; with
 `--json`, stdout holds only the JSON. A figure with no data says `no data` in the text and is
 absent from the JSON. Scenarios or runs that could not be read are warnings on stderr; without

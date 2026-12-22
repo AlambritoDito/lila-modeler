@@ -91,6 +91,40 @@ test('20,000 uses of one role: the pages add up to the total, and no answer is o
   expect(rows).toEqual(plain(report.elements));
 }, 600_000);
 
+test('a page too large is halved: fewer rows, never none, and nothing lost', async () => {
+  const document = await sipocHotelRepository();
+  // Twelve megabytes of systems of one role: more than one answer holds, and each row fits.
+  const owned = Array.from({ length: 12 }, (_, at) => ({ type: 'system' as const, id: `system-big${at}`, name: `${at}${'n'.repeat(1_000_000)}`, revision: 1, ownerRef: 'role-h6sh3f8t2s7v' }));
+  const big = { ...document, catalog: [...document.catalog!, ...owned] };
+  writeFileSync(file, await encodeLila(big));
+  const id = 'role-h6sh3f8t2s7v';
+  const report = await impactReport(big, { type: 'role', id });
+
+  const rows: unknown[] = [];
+  for (let offset: number | undefined = 0; offset !== undefined;) {
+    const page = await call({ id, section: 'objects', offset });
+    expect(page.bytes).toBeLessThanOrEqual(9_000_000);
+    const list: List = (JSON.parse(page.text) as Answer).objects;
+    if (offset === 0) expect(list.rows.length).toBeGreaterThan(1);
+    rows.push(...list.rows);
+    offset = list.nextOffset;
+  }
+  expect(rows).toEqual(plain(report.objects));
+}, 60_000);
+
+test('a RACI type with a person glued into it does not come out', async () => {
+  const document = await sipocHotelRepository();
+  const processes = processesOf(document).map((p) => (p.slug === 'check-in'
+    ? { ...p, model: { ...p.model, xml: p.model.xml.replace('type="R"', 'type="R_person-h2b3nc4rt3r5"').replace('type="A"', 'type="A-Ben Carter"') } }
+    : p));
+  writeFileSync(file, await encodeLila(withProcesses(document, processes, { repository: true })));
+  for (const role of ['role-h5rc9p4t1n6s', 'role-h6sh3f8t2s7v']) {
+    const { text } = await call({ id: role });
+    expect(text).toContain('responsibility:a person (name left out)');
+    expect(text).not.toMatch(/person-h|ben carter/i);
+  }
+}, 60_000);
+
 test('a row too large to send is said to be and stepped over; the other lists still come', async () => {
   const document = await sipocHotelRepository();
   const huge = 'n'.repeat(9_100_000);

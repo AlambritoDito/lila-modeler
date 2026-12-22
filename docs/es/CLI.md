@@ -824,7 +824,10 @@ proyecto se rechaza.
   que es también lo que pagina `get_impact_report`. `--xlsx` y `--csv` escriben las exportaciones del
   § 6.8, con las mismas reglas que `sipoc`. No hay `--persons`: el informe nunca nombra a una persona,
   y el id o nombre de una persona escrito donde una relación o una razón lo cita se lee
-  `una persona (nombre omitido)`.
+  `una persona (nombre omitido)`: un tipo RACI distinto de R, A, C o I que contenga el id o el nombre
+  de una persona, o `person-`, en cualquier parte y con cualquier mayúscula o minúscula, se reemplaza
+  entero; en la razón de un proceso ilegible, se reemplaza el id de una persona, y un nombre escrito
+  como en el catálogo y como palabra entera.
 
 Todos aceptan `[--json] [--xlsx salida.xlsx [--force]] [--locale en|es]` y, salvo `impact`,
 `[--persons]`. Sin flags
