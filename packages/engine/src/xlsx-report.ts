@@ -36,11 +36,22 @@ export { XLSX_MIME_TYPE } from './xlsx.js';
 /** id of a resource pool -> visible name, the same map `lila run --csv` feeds to `resourcesCsv`. */
 export type ResourceNames = Readonly<Record<string, string | undefined>>;
 
-/** `{ cajero: 'Cashier' }` out of a resolved scenario; the CLI and the web both need it. */
-export function resourceNamesOf(scenario: ResolvedScenario): Record<string, string> {
-  return Object.fromEntries(
-    Object.entries(scenario.resources ?? {}).map(([id, resource]) => [id, resource.name ?? id]),
-  );
+/**
+ * `{ cajero: 'Cashier' }` out of one or more resolved scenarios, the first one that declares a pool
+ * naming it (a pool may be born in the TO-BE). Built through a `Map`: a pool id is any string, and
+ * `names[id] ??=` on a plain object would keep the inherited `constructor` or `toString` (#802).
+ */
+export function resourceNamesOf(...scenarios: readonly ResolvedScenario[]): Record<string, string> {
+  const names = new Map<string, string>();
+  for (const scenario of scenarios) {
+    for (const [id, resource] of Object.entries(scenario.resources ?? {})) if (!names.has(id)) names.set(id, resource.name ?? id);
+  }
+  return Object.fromEntries(names);
+}
+
+/** The name of a pool, only if `names` has it itself. */
+export function resourceName(names: ResourceNames, id: string): string | undefined {
+  return Object.hasOwn(names, id) ? names[id] : undefined;
 }
 
 /* ------------------------------------------------------------------ *
@@ -109,7 +120,7 @@ export function payrollRows(scenario: ResolvedScenario, names: ResourceNames = {
       if (cost !== null) cost += (slice.capacity * resource.costPerHour * seconds) / 3600;
     }
 
-    return { capacity, cost, hours, id, name: names[id] ?? resource.name ?? id };
+    return { capacity, cost, hours, id, name: resourceName(names, id) ?? resource.name ?? id };
   });
 }
 
@@ -451,10 +462,7 @@ export function compareWorkbook(
   locale: Locale = 'en',
 ): Uint8Array {
   const C = messages(locale).cli;
-  const names: Record<string, string> = {};
-  for (const entry of entries) {
-    for (const [id, name] of Object.entries(resourceNamesOf(entry.scenario))) names[id] ??= name;
-  }
+  const names = resourceNamesOf(...entries.map((entry) => entry.scenario));
 
   const summaries = entries.map((entry) => ({
     ...summarySheet(ir, entry.scenario, entry.result, names, locale),
@@ -498,7 +506,7 @@ export function compareWorkbook(
       row.kpi,
       row.scope,
       row.id ?? '',
-      row.id === null ? '' : (ir.nodes[row.id]?.name ?? ir.flows[row.id]?.name ?? names[row.id] ?? ''),
+      row.id === null ? '' : ((row.scope === 'resources' ? resourceName(names, row.id) : (ir.nodes[row.id]?.name ?? ir.flows[row.id]?.name)) ?? ''),
       columnLabel(row.scope, row.metric),
     ];
     for (let index = 0; index < entries.length; index++) {

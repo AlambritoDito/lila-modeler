@@ -228,7 +228,7 @@ const AMBIGUOUS_NUMBER = /^[-+]?\d{1,3}[.,]\d{3}$/;
  * Keys the file may not name: on a plain object they reach `Object.prototype` instead of an own
  * property. A row whose id is one of them is an error; every other lookup goes through `own`.
  */
-const RESERVED_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+const RESERVED_KEYS = new Set(['__proto__']);
 
 export function isReservedKey(key: string): boolean {
   return RESERVED_KEYS.has(key);
@@ -399,12 +399,12 @@ export function templateSheets(scenario: Record<string, unknown>, ir: ProcessIR)
 
   const elementIds = [
     ...Object.entries(ir.nodes)
-      .filter(([id, node]) => node.type !== 'start' && (['task', 'timer', 'end', 'terminate', 'errorBoundary'].includes(node.type) || id in elements))
+      .filter(([id, node]) => node.type !== 'start' && (['task', 'timer', 'end', 'terminate', 'errorBoundary'].includes(node.type) || Object.hasOwn(elements, id)))
       .map(([id]) => id),
     ...Object.entries(ir.flows)
       .filter(([id, flow]) => {
         const from = own(ir.nodes, flow.from)?.type;
-        return from === 'xor' || from === 'or' || id in elements;
+        return from === 'xor' || from === 'or' || Object.hasOwn(elements, id);
       })
       .map(([id]) => id),
   ];

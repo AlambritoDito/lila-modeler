@@ -174,11 +174,13 @@ describe('reading the links', () => {
     const pick = <T>(values: readonly T[]): T => values[random(values.length)]!;
     const keys = ['a', 'b', 'c', 'constructor', '__proto__', 'toString'];
     const fields = ['name', 'type', 'capacity', 'capacity', 'costPerHour', 'calendar', 'priority', 'extra', 'constructor'];
+    // A `__proto__` key refuses its whole file (#802), so it is drawn rarely or too little resolves.
+    const poolKeys = [...Array.from({ length: 5 }, () => keys.filter((k) => k !== '__proto__')).flat(), '__proto__'];
     const values = [null, 1, 2, 'role', 'x', -1, [{ calendar: 'c', capacity: 1 }], [], { y: null }];
     const record = (names: readonly string[], value: () => unknown): Record<string, unknown> =>
       Object.fromEntries(Array.from({ length: random(4) }, () => [pick(names), value()]));
     const resources = (): unknown =>
-      random(10) === 0 ? pick([null, 3, []]) : record(keys, () => (random(6) === 0 ? pick([null, 4, []]) : { ...(random(2) ? { capacity: 1 } : {}), ...record(fields, () => pick(values)) }));
+      random(10) === 0 ? pick([null, 3, []]) : record(poolKeys, () => (random(6) === 0 ? pick([null, 4, []]) : { ...(random(2) ? { capacity: 1 } : {}), ...record(fields, () => pick(values)) }));
     let listed = 0;
     for (let round = 0; round < 1500; round++) {
       const count = 1 + random(7);

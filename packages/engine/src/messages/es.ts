@@ -947,6 +947,7 @@ export const es: Catalog = {
     extendsCycle: (chain) => `extends: ciclo en la cadena de herencia: ${chain}`,
     scenarioNotObject: (file) => `${file}: el escenario debe ser un objeto JSON.`,
     extendsNotPath: (file) => `${file}: extends debe ser una ruta a otro escenario.`,
+    scenarioReservedId: (path) => `${path}: "__proto__" no se puede usar como id de calendario, recurso o elemento; cámbialo.`,
     patchRoot: () => 'json patch: la raíz del documento no se puede parchear.',
     patchBadPointer: (pointer) => `json patch: puntero inválido: ${pointer}`,
     patchForbiddenSegment: (key, pointer) =>
