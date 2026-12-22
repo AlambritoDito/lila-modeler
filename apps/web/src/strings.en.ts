@@ -290,6 +290,10 @@ export const en = {
       `The recovery copy of the last session could not be opened and was discarded: ${mensaje}`,
     errorEscenarioDesconocido: (ruta: string): string => `unknown scenario: ${ruta}`,
     problemaDeArchivo: (archivo: string, mensaje: string): string => `${archivo}: ${mensaje}`,
+    avisoCodificacion: (archivo: string, tipo: 'assumed' | 'mismatch' | 'replaced', leido: string, declarado = 'UTF-8'): string =>
+      tipo === 'assumed' ? `${archivo} is not UTF-8 and declares no encoding; it was read as ${leido}. Check the accented names.`
+      : tipo === 'mismatch' ? `${archivo} declares the encoding ${declarado}, which does not match its bytes; it was read as ${leido}. Check the accented names.`
+      : `${archivo} has bytes that are not valid ${leido}; they were replaced by U+FFFD. Check the names.`,
     /**
      * #92 (owner decision 4 of #127): a `.lila` opened in the browser kept entries this version does
      * not interpret. Saving to a file writes them back; the `localStorage` recovery copy cannot.
