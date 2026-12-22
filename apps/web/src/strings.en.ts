@@ -2292,7 +2292,7 @@ export const en = {
   /** #93: the catalog pickers of the properties panel, the version 3 confirmation and «Undo last catalog change». */
   catalogo: {
     /** What an empty picker field invites, by the catalog type it expects: short, it shares a row in a narrow panel. */
-    pista: { role: 'Pick a role', unit: 'Pick a unit', system: 'Pick a system', document: 'Pick a document', position: 'Pick a position', person: 'Pick a person' },
+    pista: { role: 'Pick a role', unit: 'Pick a unit', system: 'Pick a system', document: 'Pick a document', position: 'Pick a position', person: 'Pick a person', control: 'Pick a control', 'risk-scale': 'Pick a scale' },
     /** A value that matches no object of a version 3 repository (RM-01 § 3.4): kept and shown with its id. */
     noEnCatalogo: (id: string): string => `${id} — not in catalog`,
     /** The listbox of a picker, named after its field («Role 1»). */
@@ -2300,6 +2300,12 @@ export const en = {
     sinResultados: 'No matches',
     crear: (nombre: string): string => `Create «${nombre}»`,
     adoptar: 'Adopt',
+    /** #773: the 5 × 5 of RM-03 § 4.4, the levels of a new risk scale; afterwards they are data. */
+    escalaPorDefecto: {
+      likelihoodLevels: ['Rare', 'Unlikely', 'Possible', 'Likely', 'Almost certain'],
+      impactLevels: ['Insignificant', 'Minor', 'Moderate', 'Major', 'Severe'],
+      bands: [{ name: 'Low', from: 1 }, { name: 'Medium', from: 5 }, { name: 'High', from: 12 }, { name: 'Critical', from: 20 }],
+    },
     adoptarDe: (campo: string, id: string): string => `Adopt ${id} into the catalog (${campo})`,
     noAdoptable: (id: string): string => `${id} cannot be adopted as this field's catalog id: pick or create an object instead`,
     /** #675: a value that cannot be an id is adopted from the catalog panel, which lists what it rewrites first. */
@@ -2328,8 +2334,8 @@ export const en = {
       pistaBuscar: 'Search by name or id',
       objetos: 'Catalog objects',
       /** The heading of each group; a type this build does not know is listed under its token. */
-      tipos: { role: 'Roles', unit: 'Units', system: 'Systems', document: 'Documents', position: 'Positions', person: 'Persons' },
-      tipo: { role: 'Role', unit: 'Unit', system: 'System', document: 'Document', position: 'Position', person: 'Person' },
+      tipos: { role: 'Roles', unit: 'Units', system: 'Systems', document: 'Documents', position: 'Positions', person: 'Persons', control: 'Controls', 'risk-scale': 'Risk scales' },
+      tipo: { role: 'Role', unit: 'Unit', system: 'System', document: 'Document', position: 'Position', person: 'Person', control: 'Control', 'risk-scale': 'Risk scale' },
       vacio: 'None yet',
       sinResultados: 'Nothing in the catalog matches',
       /** The usage count of an object; `pendiente` until the index is built — never «0 uses» before. */
@@ -2355,9 +2361,49 @@ export const en = {
       tipoCampo: 'Type',
       descripcion: 'Description',
       soloLectura: (tipo: string): string => `This object is of a type (${tipo}) from a newer version of Lila. It is shown as it is and cannot be edited here.`,
-      campos: { unitRef: 'Unit', parentRef: 'Parent unit', ownerRef: 'Owner (role)', url: 'URL', roleRefs: 'Roles performed', positionRefs: 'Positions held', head: 'Heads its unit' },
+      campos: { unitRef: 'Unit', parentRef: 'Parent unit', ownerRef: 'Owner (role)', url: 'URL', roleRefs: 'Roles performed', positionRefs: 'Positions held', head: 'Heads its unit', kind: 'Kind', method: 'Method', frequency: 'Frequency', key: 'Key control', evidenceRefs: 'Evidence', scaleRef: 'Scale', controlRefs: 'Controls' },
+      /** #773: the fixed tokens of a control (RM-03 § 4.6), shown translated. */
+      opciones: {
+        kind: { preventive: 'Preventive', detective: 'Detective', corrective: 'Corrective' },
+        method: { manual: 'Manual', 'semi-automated': 'Semi-automated', automated: 'Automated' },
+        frequency: { continuous: 'Continuous', 'per-event': 'Per event', daily: 'Daily', weekly: 'Weekly', monthly: 'Monthly', quarterly: 'Quarterly', yearly: 'Yearly', 'ad-hoc': 'Ad hoc' },
+      },
+      si: 'Yes',
+      no: 'No',
+      /** #773: the levels and bands of a risk scale (RM-03 § 4.4, § 6.2). */
+      escala: {
+        probabilidad: 'Likelihood levels',
+        impacto: 'Impact levels',
+        nivelProbabilidad: (n: number): string => `Likelihood level ${n}`,
+        nivelImpacto: (n: number): string => `Impact level ${n}`,
+        nivelVacio: 'A level needs a label: the previous one is kept.',
+        nuevoProbabilidad: 'New likelihood level',
+        nuevoImpacto: 'New impact level',
+        anadirProbabilidad: 'Add likelihood level',
+        anadirImpacto: 'Add impact level',
+        quitarProbabilidad: (nombre: string): string => `Remove the last likelihood level («${nombre}»)`,
+        quitarImpacto: (nombre: string): string => `Remove the last impact level («${nombre}»)`,
+        limites: 'A scale has 2 to 10 levels on each side.',
+        confirmarGrupo: 'Confirm removing a level',
+        confirmar: (n: number): string =>
+          `${n === 1 ? '1 risk uses' : `${n} risks use`} this scale. Stored numbers keep their meaning by position: nothing is renumbered.`,
+        confirmarQuitar: 'Remove the level',
+        enUso: 'The level was not removed: these risks hold a higher value on it.',
+        riesgos: 'Risks that hold a higher value',
+        bandas: 'Bands',
+        sinBandas: 'No bands',
+        bandaNombre: (n: number): string => `Band ${n} name`,
+        bandaDesde: (n: number): string => `Band ${n} from score`,
+        bandaVacia: 'A band needs a name: the previous one is kept.',
+        desdeInvalido: 'Write a whole number of 1 or more: the previous one is kept.',
+        bandaQuitar: (n: number): string => `Remove band ${n}`,
+        bandaNuevaNombre: 'New band name',
+        bandaNuevaDesde: 'New band from score',
+        bandaAnadir: 'Add band',
+        quitarBorraEvaluaciones: 'Removing the references also removes the assessment (scale, likelihood, impact and date) of the risks listed here.',
+      },
       /** #781, #789: a position or a person loaded read-only for a field this build cannot read. */
-      soloLecturaCampo: 'This object has a field this build cannot read (see the project’s problems). It is shown as it is and cannot be edited until the file is fixed.',
+      soloLecturaCampo: (tipo: string, id: string): string => `${tipo}/${id} has a field this build cannot read (see the project’s problems); it is read-only until the file is fixed.`,
       /** #789: the list pickers (`ListaCatalogo`). */
       listaAnadir: 'Add',
       listaAnadirA: (campo: string): string => `Add to ${campo}`,

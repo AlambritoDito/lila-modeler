@@ -13,7 +13,7 @@
  * without warnings. «Adopt» makes an object with that id when that rewrites no BPMN; a value that
  * cannot be an id is handed to the catalog panel («Adopt…», #675), which rewrites it across processes.
  */
-import type { CatalogObject, KnownCatalogType } from '@lila-modeler/engine/project';
+import type { CatalogFields, CatalogObject, KnownCatalogType } from '@lila-modeler/engine/project';
 import { useId, useState } from 'react';
 import { createName, pickerOptions, resolveReference } from './catalogPicker';
 import type { PanelType } from './catalogo';
@@ -27,7 +27,8 @@ export interface CatalogoPanel {
   readonly objetos: readonly CatalogObject[];
   /** `true` in a version 3 repository: only there is an unresolved value flagged (RM-01 § 3.4). */
   readonly conCatalogo: boolean;
-  crear(tipo: KnownCatalogType, nombre: string): Promise<CatalogObject | null>;
+  /** `campos`: what a type needs besides its name (#773: the levels of a new risk scale). */
+  crear(tipo: KnownCatalogType, nombre: string, campos?: CatalogFields): Promise<CatalogObject | null>;
   adoptar(tipo: KnownCatalogType, id: string): Promise<CatalogObject | null>;
   /**
    * #675: opens the catalog panel on the adoption of a value that cannot be an id: the object gets

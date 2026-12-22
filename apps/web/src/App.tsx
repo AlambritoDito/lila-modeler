@@ -18,7 +18,7 @@ import { CompareView } from './CompareView';
 import { runMetaFrom } from './compareWarnings';
 import { catalogToken, changeToken, mapsToken, defaultElement, defaultScenarios, documentToken, encodeProject, escenariosDelProyecto, MODELO_PROYECTO, newModelXml, nextScenarioRevisions, procesoDelProyecto, projectStore, proyectoDeSuelto, readLila, readProject, repositoryToken, tokenPart, tomarAvisoRecuperacion } from './project';
 import { conIds } from './procesoIds';
-import { adoptReference, applyCatalogBatch, applyCatalogEdits, catalogKey, createCatalogObject, createMap, deleteMap, detachProcess, formatVersionOf, mapIndex, resolveMapTarget, serializeMap, updateCatalogObject, updateMap, withMaps, withoutPoolLinksTo, isCurrentRun, newProcessId, processesOf, processIds, processSlug, storedRun, withProcesses, type CatalogBatchResult, type CatalogEdit, type CatalogEditsResult, type CatalogObject, type CatalogOperationResult, type KnownCatalogType, type MapDocument, type MapNode, type ProcessDocument, type ProcessUse } from '@lila-modeler/engine/project';
+import { adoptReference, applyCatalogBatch, applyCatalogEdits, CatalogError, catalogKey, createCatalogObject, createMap, deleteMap, detachProcess, formatVersionOf, mapIndex, resolveMapTarget, serializeMap, updateCatalogObject, updateMap, withMaps, withoutPoolLinksTo, isCurrentRun, newProcessId, processesOf, processIds, processSlug, storedRun, withProcesses, type CatalogBatchResult, type CatalogEdit, type CatalogEditsResult, type CatalogObject, type CatalogOperationResult, type KnownCatalogType, type MapDocument, type MapNode, type ProcessDocument, type ProcessUse } from '@lila-modeler/engine/project';
 import { confirmUpgrade, type UpgradeQuestion } from './catalogUpgrade';
 import { editedSince, nextCatalogUndo, undoCatalogChange, type CatalogUndoEntry } from './catalogUndo';
 import { attemptDelete, rewrittenProcesses, type DeleteChoice, type ReferenceChanges } from './catalogDelete';
@@ -3786,7 +3786,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
       {catalogoAbierto && catalogoPanel !== undefined && <CatalogPanel
         catalogo={{
           ...catalogoPanel,
-          crear: (tipo, nombre) => cambiarCatalogo((doc) => createCatalogObject(doc, { type: tipo, name: nombre }), true),
+          crear: (tipo, nombre, campos) => cambiarCatalogo((doc) => createCatalogObject(doc, { ...campos, type: tipo, name: nombre }), true),
           // #675: from the panel an adopt may rewrite references in every process.
           adoptar: async (tipo, id) => (await cambiarCatalogoEnProcesos(async (doc) => ({ result: await adoptReference(doc, { type: tipo, ref: id }) })))?.result.object ?? null,
         }}
@@ -3803,7 +3803,20 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
         procesos={procesosDelCatalogo}
         documento={documentoDePools}
         // #792: a new pool link is checked against the processes, which the catalog document leaves out.
-        actualizar={(objeto, campos) => cambiarCatalogo((doc) => updateCatalogObject(campos['poolLinks'] === undefined ? doc : { ...documentoDePools!, ...extrasDe(doc) }, { ...campos, id: objeto.id, type: objeto.type, baseRevision: objeto.revision }), true)}
+        actualizar={async (objeto, campos, enUso) => {
+          // #773: a scale in use (RM-03 § 6.2) is worded by the panel, which names the risks.
+          let riesgos: readonly string[] | undefined;
+          const escrito = await cambiarCatalogo((doc) => {
+            try {
+              return updateCatalogObject(campos['poolLinks'] === undefined ? doc : { ...documentoDePools!, ...extrasDe(doc) }, { ...campos, id: objeto.id, type: objeto.type, baseRevision: objeto.revision });
+            } catch (e) {
+              if (e instanceof CatalogError && e.problem.reason === 'scale-in-use') riesgos = e.problem.risks;
+              throw e;
+            }
+          }, true);
+          if (riesgos !== undefined && enUso !== undefined) { setErrorCatalogo(null); enUso(riesgos); }
+          return escrito;
+        }}
         puedeDeshacer={deshacerCatalogo !== null}
         onDeshacer={() => void deshacerCambioCatalogo()}
         onIr={(uso) => void irAUso(uso)}

@@ -3334,6 +3334,14 @@ p.catalogo-detalle { padding: calc(20px * var(--espacio, 1)) 24px; }
 .catalogo-atributo > input, .catalogo-atributo > span { flex: 1 1 0; }
 /* The colour of the app's `.enlace`: `--accent-primary` is a fill, not a text colour, in some themes (QA of #674). */
 .catalogo-enlace { color: var(--accent-tertiary); }
+/* #773: the level lists and bands of a risk scale. */
+.catalogo-escala { display: flex; flex-direction: column; gap: 14px; }
+.catalogo-niveles { list-style: none; margin: 0; padding: 0; }
+.catalogo-niveles li { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 4px; }
+.catalogo-niveles input { flex: 1 1 6rem; }
+.catalogo-niveles .catalogo-banda-desde { flex: 0 1 5rem; }
+.catalogo-rango { align-self: center; color: var(--fg-muted); min-width: 4rem; }
+.catalogo-objeto .resumen { color: var(--fg-muted); flex: none; font-size: 11px; font-weight: 400; margin-left: auto; }
 /* #675: the refusal of a delete and the review of an adoption, inside the details column. */
 .catalogo-en-uso { border-top: 1px solid var(--border); padding-top: calc(10px * var(--espacio, 1)); }
 .catalogo-en-uso .catalogo-aviso { margin: 0; }

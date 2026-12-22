@@ -1,6 +1,7 @@
 /**
  * The catalog panel (#674, RM-01 § 2.3, § 2.4, § 3.4, § 4): one place to list the roles, units,
- * systems, documents, positions and persons (#789, RM-03 § 4) of the repository, see where each is used and go there, create and rename.
+ * systems, documents, positions and persons (#789, RM-03 § 4), controls and risk scales (#773) of
+ * the repository, see where each is used and go there, create and rename.
  * A modal `<dialog>` opened from the File menu and ⌘K (`App.tsx`), mounted only while open, as the
  * command palette: the browser traps the focus and closes on Esc, and closing puts the focus back
  * where it was.
@@ -19,9 +20,11 @@
  * these is the last catalog change, so «Undo last catalog change» takes it back whole.
  */
 import { catalogKey, isEditableCatalogObject, roleHolders, type CatalogAttribute, type CatalogFields, type CatalogObject, type CatalogUse, type KnownCatalogType, type ProcessUse, type ProjectDocument } from '@lila-modeler/engine/project';
-import { useEffect, useId, useRef, useState } from 'react';
+import { Fragment, useEffect, useId, useRef, useState } from 'react';
+import { CampoTexto } from './CampoTexto';
 import { adoptionPlaces, adoptionRewrites, type DeleteChoice } from './catalogDelete';
 import { groupCatalog, isProcessUse, repeatsName, unitDescendants, unitRows, usesOf, type CatalogIndexState, isPanelType, PANEL_TYPES, type PanelType } from './catalogo';
+import { EditorEscala } from './EditorEscala';
 import { EnlacesPool } from './EnlacesPool';
 import { useStrings } from './i18n';
 import { ListaCatalogo } from './ListaCatalogo';
@@ -36,8 +39,12 @@ interface Props {
   procesos: readonly { readonly slug: string; readonly name: string }[];
   /** #792: the processes with their ids and live scenarios, for the pool links of a role. */
   documento?: ProjectDocument | undefined;
-  /** Writes `campos` to `objeto`; resolves to the object, or `null` when nothing changed. */
-  actualizar: (objeto: CatalogObject, campos: CatalogFields) => Promise<CatalogObject | null>;
+  /**
+   * Writes `campos` to `objeto`; resolves to the object, or `null` when nothing changed. A scale
+   * that risks hold higher levels of is refused (RM-03 § 6.2): `enUso` gets their `risk/<id>` keys
+   * instead of `error`.
+   */
+  actualizar: (objeto: CatalogObject, campos: CatalogFields, enUso?: (riesgos: readonly string[]) => void) => Promise<CatalogObject | null>;
   /**
    * #675: deletes `objeto`. Without `como` an object in use is refused: resolves to its uses, and
    * nothing changes. `'deleted'` when it went; `null` when it failed (the reason is `error`).
@@ -60,59 +67,11 @@ interface Props {
 /** As the engine checks a `url` (RM-01 § 2.2): absolute `http`/`https`. The engine has the last word. */
 const ES_URL = /^https?:\/\/\S+$/i;
 
-interface PropsCampo {
-  etiqueta: string;
-  valor: string;
-  multilinea?: boolean;
-  /**
-   * Why the text may not be written, or `null`. Such a text is never written: while it is in the
-   * field the field is `aria-invalid`, and leaving it puts back the value it had, with the reason.
-   */
-  invalido?: (texto: string) => string | null;
-  /** A note under the field for the text it holds, or `null`: a warning, the text is still written. */
-  aviso?: (texto: string) => string | null;
-  /** `true` once the panel is closing: what was typed and not confirmed is then discarded, not written. */
-  descartar: { readonly current: boolean };
-  onConfirmar: (texto: string) => void;
-}
-
-/** A text field that writes when it is left or on Enter (a single line), not while typing. */
-function CampoTexto({ etiqueta, valor, multilinea = false, invalido, aviso, descartar, onConfirmar }: PropsCampo): React.JSX.Element {
-  const [borrador, setBorrador] = useState<string | null>(null);
-  /** Why the last text was not written; shown until the field is typed in again. */
-  const [rechazo, setRechazo] = useState<string | null>(null);
-  const avisoId = useId();
-  const texto = borrador ?? valor;
-  const error = borrador !== null ? invalido?.(borrador) ?? null : null;
-  const nota = error ?? rechazo ?? aviso?.(texto) ?? null;
-  const confirmar = (): void => {
-    // Esc and «Close» take the focus away too (the dialog closes): that is not a confirmation.
-    if (borrador === null || descartar.current) return;
-    if (error !== null) setRechazo(error);
-    else if (borrador !== valor) onConfirmar(borrador);
-    setBorrador(null);
-  };
-  const escribir = (valorNuevo: string): void => { setBorrador(valorNuevo); setRechazo(null); };
-  const comunes = {
-    'aria-label': etiqueta,
-    'aria-describedby': nota !== null ? avisoId : undefined,
-    'aria-invalid': error !== null ? true : undefined,
-    value: texto,
-    onBlur: confirmar,
-  };
-  return (
-    <>
-      {multilinea
-        ? <textarea {...comunes} rows={3} onChange={(e) => escribir(e.target.value)} />
-        : <input {...comunes} type="text" onChange={(e) => escribir(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); confirmar(); } }} />}
-      {nota !== null && <small className="catalogo-aviso" id={avisoId} role="status">{nota}</small>}
-    </>
-  );
-}
-
-export function CatalogPanel({ catalogo, indice, procesos, documento, actualizar, eliminar, adopcion: adopcionPedida, objeto, puedeDeshacer, onDeshacer, onIr, error, onCerrar }: Props): React.JSX.Element {
+export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documento, actualizar, eliminar, adopcion: adopcionPedida, objeto, puedeDeshacer, onDeshacer, onIr, error, onCerrar }: Props): React.JSX.Element {
   const S = useStrings();
   const P = S.catalogo.panel;
+  // A risk scale is invalid without its levels (RM-03 § 4.4): a new one is the default 5 × 5.
+  const catalogo: CatalogoPanel = { ...catalogoBase, crear: (tipo, nombre) => catalogoBase.crear(tipo, nombre, tipo === 'risk-scale' ? S.catalogo.escalaPorDefecto : undefined) };
   const dialogo = useRef<HTMLDialogElement>(null);
   const buscador = useRef<HTMLInputElement>(null);
   const atributoNuevo = useRef<HTMLInputElement>(null);
@@ -176,6 +135,19 @@ export function CatalogPanel({ catalogo, indice, procesos, documento, actualizar
   /** A use in a process opens it on the canvas (the panel closes); one in an object shows that object. */
   const irA = (uso: CatalogUse): void => {
     if (isProcessUse(uso)) { cerrar(); onIr(uso); } else elegir(uso.object);
+  };
+  /** RM-03 § 4.6: the translated token, or the text the file holds. */
+  const etiquetaDe = (campo: 'kind' | 'method' | 'frequency', token: string): string => {
+    const etiquetas: Readonly<Record<string, string>> = P.opciones[campo];
+    return Object.hasOwn(etiquetas, token) ? etiquetas[token]! : token;
+  };
+  /** What a row says of a control (kind, frequency) or a scale (its size); `''` for the rest. */
+  const resumen = (objeto: CatalogObject): string => {
+    if (objeto.type === 'control') {
+      return (['kind', 'frequency'] as const).flatMap((campo) => { const v = objeto[campo]; return typeof v === 'string' ? [etiquetaDe(campo, v)] : []; }).join(' · ');
+    }
+    const { likelihoodLevels: probabilidad, impactLevels: impacto } = objeto;
+    return objeto.type === 'risk-scale' && Array.isArray(probabilidad) && Array.isArray(impacto) ? `${probabilidad.length} × ${impacto.length}` : '';
   };
   const conteo = (objeto: CatalogObject): string => {
     const usos = usesOf(indice, objeto);
@@ -266,8 +238,8 @@ export function CatalogPanel({ catalogo, indice, procesos, documento, actualizar
     // #675: a value that cannot be an id is reviewed here: the panel is already open.
     const catalogoDetalle: CatalogoPanel = { ...catalogo, revisarAdopcion: (type, id) => { elegir(null); setAdopcion({ type, id }); } };
     /** The ids a list field stores; a read-only object may hold anything, and shows no picker. */
-    const ids = (campo: 'roleRefs' | 'positionRefs'): readonly string[] => (objeto[campo] ?? []) as readonly string[];
-    const lista = (campo: 'roleRefs' | 'positionRefs', tipo: KnownCatalogType): React.JSX.Element => (
+    const ids = (campo: 'roleRefs' | 'positionRefs' | 'evidenceRefs'): readonly string[] => (objeto[campo] ?? []) as readonly string[];
+    const lista = (campo: 'roleRefs' | 'positionRefs' | 'evidenceRefs', tipo: KnownCatalogType): React.JSX.Element => (
       <ListaCatalogo campo={P.campos[campo]} tipo={tipo} ids={ids(campo)} catalogo={catalogoDetalle} onCambiar={(valor) => cambiar({ [campo]: valor })} />
     );
     const responsables = objeto.type === 'role' ? roleHolders(objetos, objeto.id) : null;
@@ -285,11 +257,35 @@ export function CatalogPanel({ catalogo, indice, procesos, documento, actualizar
         />
       </label>
     );
+    /** RM-03 § 4.6: a fixed token shown translated; «—» removes the field. */
+    const opciones = (campo: 'kind' | 'method' | 'frequency'): React.JSX.Element => (
+      <label className="campo">
+        <span>{P.campos[campo]}</span>
+        <select value={texto(campo) ?? ''} onChange={(e) => cambiar({ [campo]: e.target.value === '' ? null : e.target.value })}>
+          <option value="">—</option>
+          {Object.entries(P.opciones[campo]).map(([token, etiqueta]) => <option key={token} value={token}>{etiqueta}</option>)}
+        </select>
+      </label>
+    );
+    /** A read-only control (RM-03 § 2.6): what the file holds, as text. */
+    const soloTexto = (campo: 'ownerRef' | 'kind' | 'method' | 'frequency' | 'key' | 'evidenceRefs'): React.JSX.Element | null => {
+      const valor = objeto[campo];
+      if (valor === undefined) return null;
+      // One map for the whole list, not a scan per id.
+      const nombres = new Map(objetos.map((o) => [catalogKey(o), o.name]));
+      const nombre = (tipo: string, id: unknown): string => (typeof id === 'string' ? nombres.get(catalogKey({ type: tipo, id })) ?? S.catalogo.noEnCatalogo(id) : JSON.stringify(id));
+      const escrito = campo === 'ownerRef' ? nombre('role', valor)
+        : campo === 'evidenceRefs' && Array.isArray(valor) ? valor.map((id) => nombre('document', id)).join(', ')
+          : campo === 'key' && typeof valor === 'boolean' ? (valor ? P.si : P.no)
+            : campo !== 'key' && campo !== 'evidenceRefs' && typeof valor === 'string' ? etiquetaDe(campo, valor)
+              : JSON.stringify(valor);
+      return <div className="campo"><span>{P.campos[campo]}</span><output>{escrito}</output></div>;
+    };
     const url = texto('url') ?? '';
     const usos = usesOf(indice, objeto);
     return (
       <section className="catalogo-detalle campos" aria-label={P.detalle(objeto.name)} key={catalogKey(objeto)}>
-        {!editable && <p className="catalogo-nota">{isPanelType(objeto.type) ? P.soloLecturaCampo : P.soloLectura(objeto.type)}</p>}
+        {!editable && <p className="catalogo-nota">{isPanelType(objeto.type) ? P.soloLecturaCampo(objeto.type, objeto.id) : P.soloLectura(objeto.type)}</p>}
         <label className="campo">
           <span>{P.nombre}</span>
           {editable
@@ -323,6 +319,29 @@ export function CatalogPanel({ catalogo, indice, procesos, documento, actualizar
           </label>
         </>}
         {editable && objeto.type === 'person' && lista('positionRefs', 'position')}
+        {objeto.type === 'control' && (editable ? <>
+          {referencia('ownerRef', 'role')}
+          {opciones('kind')}
+          {opciones('method')}
+          {opciones('frequency')}
+          <label className="campo catalogo-casilla">
+            <input type="checkbox" checked={objeto['key'] === true} onChange={(e) => cambiar({ key: e.target.checked ? true : null })} />
+            <span>{P.campos.key}</span>
+          </label>
+          {lista('evidenceRefs', 'document')}
+        </> : <>
+          {(['ownerRef', 'kind', 'method', 'frequency', 'key', 'evidenceRefs'] as const).map((campo) => <Fragment key={campo}>{soloTexto(campo)}</Fragment>)}
+        </>)}
+        {objeto.type === 'risk-scale' && (
+          <EditorEscala
+            escala={objeto}
+            editable={editable}
+            riesgos={objetos.filter((o) => o.type === 'risk' && o.scaleRef === objeto.id)}
+            descartar={cerrando}
+            onCambiar={(campos, enUsoPor) => (cerrando.current ? Promise.resolve(null) : actualizar(objeto, campos, enUsoPor))}
+            onElegirRiesgo={(clave) => { elegir(clave); buscador.current?.focus(); }}
+          />
+        )}
         {(objeto.type === 'system' || objeto.type === 'document') && <>
           {referencia('ownerRef', 'role')}
           <label className="campo">
@@ -401,6 +420,7 @@ export function CatalogPanel({ catalogo, indice, procesos, documento, actualizar
           // The refusal (RM-01 § 3.4): why, where it is used, and the two ways out. No forced delete.
           <div ref={rechazo} className="campo catalogo-en-uso" role="group" aria-label={P.enUsoGrupo(objeto.name)} tabIndex={-1}>
             <p className="catalogo-aviso" role="alert">{P.enUso(objeto.name, enUso.usos.length)}</p>
+            {objeto.type === 'risk-scale' && <p className="catalogo-aviso">{P.escala.quitarBorraEvaluaciones}</p>}
             <ul className="catalogo-usos" aria-label={P.enUsoLista}>
               {enUso.usos.map((uso, i) => (
                 <li key={i}><button type="button" className="catalogo-uso" title={P.irAUso(textoUso(uso))} onClick={() => irA(uso)}>{textoUso(uso)}</button></li>
@@ -438,6 +458,7 @@ export function CatalogPanel({ catalogo, indice, procesos, documento, actualizar
     >
       <span className="nombre">{objeto.name}</span>
       {extra}
+      {resumen(objeto) !== '' && <span className="resumen">{resumen(objeto)}</span>}
       <span className="conteo">{conteo(objeto)}</span>
     </button>
   );
@@ -525,7 +546,8 @@ export function CatalogPanel({ catalogo, indice, procesos, documento, actualizar
                   const primera = sinResolver.findIndex((otra) => otra.type === tipo && otra.id === r.id) === i;
                   return <li key={i}>
                     <button type="button" className="catalogo-uso" title={P.irAUso(textoUso(r))} onClick={() => irA(r)}>{texto}</button>
-                    {primera && isPanelType(tipo) && r.id.trim() !== '' && <button
+                    {/* An adopted object has a name only, which a scale cannot be (RM-03 § 4.4). */}
+                    {primera && isPanelType(tipo) && tipo !== 'risk-scale' && r.id.trim() !== '' && <button
                       type="button"
                       className="boton adoptar"
                       aria-label={P.adoptarFila(r.id, P.tipo[tipo])}

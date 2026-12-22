@@ -17,6 +17,7 @@ import { encodeProject, newModelXml, readLila, seedModelXml } from './project';
 import type { ProjectDocument, ProjectSessionStore } from './store/ProjectStore';
 import { App, temaClaro } from './App';
 import { AUDITOR, BILLING_CLERK, HOTEL_CATALOG, hotelRepository, LEGACY_ROLE, RECEPTIONIST as RECEPTIONIST_HOTEL, SHIFT_SUPERVISOR } from './RaciView.fixture';
+import { LOST_KEYS, RECONCILIATION, riskHotelRepository, SCALE_5X5 } from './RiskHotel.fixture';
 import { HOTEL_POOLS_CATALOG } from './catalogPools.fixture';
 import { hotelTables } from '../../../packages/engine/test/project/fixtures/hotel-tables.js';
 import { applyTheme } from './theme/applyTheme';
@@ -7896,4 +7897,38 @@ it('a pool link added in the catalog panel is checked against the processes and 
   await click(T.app.guardar);
   const guardado = vi.mocked(session.saveProject).mock.calls.at(-1)![0];
   expect(guardado.catalog!.find((o) => o.name === 'Auditor')!.poolLinks).toEqual([{ process: processesOf(doc)[0]!.id, pool: 'cashier' }]);
+});
+
+it('controls and risk scales are written from the catalog panel and saved; a scale in use is refused with its risks (#773)', async () => {
+  lienzoQueRecuerda();
+  await abrirRepositorio(await riskHotelRepository());
+  await asentarReparse();
+  await abrirCatalogo();
+  const P = T.catalogo.panel;
+  const panel = panelCatalogo()!;
+  const pulsarTexto = async (texto: string): Promise<void> => {
+    await act(async () => { [...panel.querySelectorAll('button')].find((b) => b.textContent === texto)!.click(); });
+  };
+  await elegirEnCatalogo('Daily booking reconciliation');
+  const casilla = panel.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+  await act(async () => { casilla.click(); });
+  // «New object» → a risk scale gets its levels, or the engine would refuse it.
+  const tipo = panel.querySelector<HTMLSelectElement>(`[aria-label="${P.nuevoTipo}"]`)!;
+  await act(async () => { Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(tipo, 'risk-scale'); tipo.dispatchEvent(new Event('change', { bubbles: true })); });
+  teclear(campoCatalogo(P.nuevoNombre), 'Second');
+  await pulsarTexto(P.crear);
+  await elegirEnCatalogo('5 × 5');
+  await pulsarTexto(P.escala.quitarProbabilidad('Almost certain'));
+  await pulsarTexto(P.escala.confirmarQuitar);
+  expect([...panel.querySelectorAll('.catalogo-en-uso button')].map((b) => b.textContent)).toEqual(['Lost key cards']);
+  expect(panel.querySelector('.catalogo-error')).toBeNull();
+  await pulsarTexto('Lost key cards');
+  expect(panel.querySelector('section.catalogo-detalle')!.textContent).toContain(LOST_KEYS);
+  await escapeEnCatalogo();
+  await click(T.app.guardar);
+  const guardado = vi.mocked(session.saveProject).mock.calls.at(-1)![0];
+  const objeto = (id: string) => guardado.catalog!.find((o) => o.id === id)!;
+  expect(objeto(RECONCILIATION)).not.toHaveProperty('key');
+  expect(objeto(SCALE_5X5).revision).toBe(1);
+  expect(guardado.catalog!.find((o) => o.name === 'Second')!.likelihoodLevels).toEqual(T.catalogo.escalaPorDefecto.likelihoodLevels);
 });
