@@ -16,6 +16,9 @@
  * process (`attribute:<definition id>`), read live from the canvas on each change of its `revision`;
  * written through the same paths (`edicionDeCelda` → `escribirEdicion` → `escribirValor`). They are
  * the view's own columns: the exports carry the engine's columns only, as before.
+ * #881: one tab per catalog type. A list of ids is picked by name (`CeldaLista`), a token from a
+ * native select, a boolean is a checkbox. A risk's assessment and the JSON lists are read-only here
+ * (the panel's forms set them); JSON lists read as words.
  *
  * A modal `<dialog>` opened from the File menu and ⌘K (`App.tsx`), as `RaciView`: the browser
  * traps the focus and closes on Esc, and closing puts the focus back where it was. The data is the
@@ -31,7 +34,7 @@
  */
 import { categoryOf, formatIdListCell, parseIdListCell, REF_KINDS, validateAttributeValue, type AttributeDefinition, type AttributeValue, type ElementCategory } from '@lila-modeler/engine/bpmn';
 import {
-  applyCatalogEdits, CATALOG_TABLE_COLUMNS, CATALOG_TABLE_TYPES, catalogColumns, catalogTable, formatCatalogCell, processesOf, catalogTableCsv, catalogTableWorkbook, elementTableCells, formatVersionOf, isKnownCatalogType, isSilentWhenAbsent,
+  applyCatalogEdits, CATALOG_TABLE_COLUMNS, CATALOG_TABLE_TYPES, catalogColumns, catalogTable, CONTROL_TOKENS, formatCatalogCell, isEditableCatalogObject, processesOf, catalogTableCsv, catalogTableWorkbook, elementTableCells, formatVersionOf, isKnownCatalogType, isSilentWhenAbsent,
   expectedTypeOf, REFERENCE_FIELDS, repositoryElementTable,
   type CatalogColumn, type CatalogEdit, type ElementRefs, type CatalogEditRefusal, type CatalogEditsResult, type CatalogObject, type CatalogTable, type ElementRow, type KnownCatalogType,
   type PlannedRow, type ProjectDocument, type RepositoryElementTable, type TableExportReport,
@@ -42,7 +45,7 @@ import { isPanelType, repeatsName, unitDescendants } from './catalogo';
 import { CeldaLista } from './CeldaLista';
 import { CeldaReferencia } from './CeldaReferencia';
 import { leerDefiniciones } from './atributos';
-import { DataTable, type CommitResult, type DataCell, type DataColumn, type DataTableView, type EditorProps, type PeticionLote, type RechazoLote, type ResultadoLote } from './DataTable';
+import { DataTable, plegar, type CommitResult, type DataCell, type DataColumn, type DataTableView, type EditorProps, type PeticionLote, type RechazoLote, type ResultadoLote } from './DataTable';
 import { ImportarCatalogo, type ResultadoImportacion } from './ImportarCatalogo';
 import { strings, useStrings } from './i18n';
 import type { ElementoLienzo, Escritor } from './PropertiesPanel';
@@ -54,6 +57,12 @@ import {
 
 type Pestana = string;
 const ELEMENTOS = 'elements';
+
+/**
+ * #881: the columns of a risk's assessment (RM-03 § 6.1). The engine's table takes them one cell at
+ * a time, but one typed cell cannot be a complete assessment: read-only here, set in the risk form.
+ */
+const EVALUACION: ReadonlySet<string> = new Set(['scaleRef', 'scaleRef.name', 'inherentLikelihood', 'inherentImpact', 'residualLikelihood', 'residualImpact', 'assessedOn']);
 
 /**
  * The notice shown above a type's table (RM-03 § 4.3): personal data travels with every copy of the
@@ -139,6 +148,43 @@ function editorFecha(p: EditorProps, elegir: string, pista: string): React.JSX.E
       <input type="date" tabIndex={-1} aria-label={elegir} value={valida ? p.value : ''} disabled={p.busy}
         onChange={(e) => { if (e.target.value !== '') p.onChange(e.target.value); }} />
     </span>
+  );
+}
+
+/**
+ * #881: a boolean cell's editor. The edit's text is the cell's (`TRUE` or empty); Space typed on the
+ * cell toggles it at once, any other character leaves it as it is.
+ */
+function CeldaBooleana({ editor, actual }: { readonly editor: EditorProps; readonly actual: string }): React.JSX.Element {
+  useEffect(() => {
+    if (editor.value !== actual) editor.onChange(editor.value !== ' ' ? actual : actual === 'TRUE' ? '' : 'TRUE');
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  return <input type="checkbox" className="tabla-editor" checked={editor.value === 'TRUE'} aria-label={editor.label}
+    aria-invalid={editor.invalid ? true : undefined} aria-describedby={editor.describedBy} ref={editor.focusRef}
+    onChange={(e) => { if (!editor.busy) editor.onChange(e.target.checked ? 'TRUE' : ''); }} />;
+}
+
+/**
+ * #881: a token cell's editor (RM-03 § 4.6): a native select of the translated labels that writes
+ * the token. A typed letter picks the first label that starts with it, else leaves the cell as it is.
+ */
+function CeldaOpcion({ editor, actual, opciones, ninguno }: {
+  readonly editor: EditorProps; readonly actual: string;
+  readonly opciones: readonly (readonly [token: string, label: string])[]; readonly ninguno: string;
+}): React.JSX.Element {
+  const conocida = (v: string): boolean => v === '' || opciones.some(([token]) => token === v);
+  useEffect(() => {
+    if (editor.value === actual || conocida(editor.value)) return;
+    const aguja = plegar(editor.value.trim());
+    editor.onChange((aguja === '' ? undefined : opciones.find(([, label]) => plegar(label).startsWith(aguja))?.[0]) ?? actual);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <select className="tabla-editor" value={conocida(editor.value) ? editor.value : actual} aria-label={editor.label}
+      aria-invalid={editor.invalid ? true : undefined} aria-describedby={editor.describedBy} ref={editor.focusRef}
+      onChange={(e) => { if (!editor.busy) editor.onChange(e.target.value); }}>
+      <option value="">{ninguno}</option>
+      {opciones.map(([token, label]) => <option key={token} value={token}>{label}</option>)}
+    </select>
   );
 }
 
@@ -423,7 +469,9 @@ export function TablesView({
       onExportar('xlsx', hecho.bytes, nombre);
       report = hecho.report;
     }
-    if (report.lossy.length === 0 && report.tooLong.length === 0) { setInforme(null); return; }
+    // #881 (RM-03 § 4.3): an export with persons says that personal data went into the file.
+    const personas = type === 'person' ? T.exportadoConPersonas(S.catalogo.panel.datosPersonales) : null;
+    if (report.lossy.length === 0 && report.tooLong.length === 0) { setInforme(personas); return; }
     // The writers name a row by its `id` cell, which the visible columns may not have. Only when
     // something was lost: the same rows again behind a first `id` column holding each row's index,
     // through the same writer, so each entry maps back to its row whatever is shown.
@@ -437,7 +485,7 @@ export function TablesView({
     const porFila = { lossy: [...deFilas.lossy, ...deIlegibles.lossy], tooLong: [...deFilas.tooLong, ...deIlegibles.tooLong] };
     const etiquetas = new Map(exportadas.map((c) => [c.key, c.label] as const));
     const nombreDe = (i: number): string => (i < view.rows.length ? nombrar(view.rows[i]!) : recortar(ilegibles[i - view.rows.length]?.slug ?? ''));
-    setInforme(textoInforme(S, porFila, nombreDe, (key) => etiquetas.get(key) ?? key));
+    setInforme([personas, textoInforme(S, porFila, nombreDe, (key) => etiquetas.get(key) ?? key)].filter((t) => t !== null).join(' ') || null);
   }
   /** How a report names a row: its name (its id when it has none; both with Advanced on), cut. */
   const nombreDeFila = (name: DataCell, id: DataCell): string => {
@@ -446,6 +494,7 @@ export function TablesView({
     return recortar(n === '' ? i : mostrarIds && i !== '' && i !== n ? `${n} [${i}]` : n);
   };
   const nombresProceso = useMemo(() => new Map(leido === null ? [] : processesOf(leido.documento).map((p) => [p.slug, p.name] as const)), [leido]);
+  const nombresPorId = useMemo(() => new Map(leido === null ? [] : processesOf(leido.documento).map((p) => [p.id, p.name] as const)), [leido]);
   const botonesExportar = (hacer: (tipo: 'csv' | 'xlsx') => void): ReactNode => (
     <>
       <button type="button" className="boton" onClick={() => hacer('xlsx')}>{T.exportarXlsx}</button>
@@ -483,7 +532,9 @@ export function TablesView({
   }, [catalogo, mostrarIds, S]);
   const valorCatalogo = useCallback((row: FilaCatalogo, key: string): DataCell => {
     const i = columnasCatalogo.indice.get(key);
-    return i === undefined ? null : row.cells[i] ?? null;
+    const v = i === undefined ? null : row.cells[i] ?? null;
+    // As the engine writes a boolean cell, so what is copied reads back (the export keeps the boolean).
+    return typeof v === 'boolean' ? (v ? 'TRUE' : '') : v;
   }, [columnasCatalogo]);
   const filasCatalogo = useMemo(() => (catalogo?.rows ?? []).map((cells): FilaCatalogo => ({ cells })), [catalogo]);
 
@@ -560,10 +611,19 @@ export function TablesView({
 
   /** #809: the catalog cells are written through the app's catalog operation. */
   const editaCatalogo = onEditarCatalogo !== undefined && conCatalogo;
+  /** A known type is read-only for a field it holds; only an unknown one is «from a newer version» (RM-03 § 12). */
+  const soloLectura = (t: string, id: string): string => (isKnownCatalogType(t) ? S.catalogo.panel.soloLecturaCampo(t, id) : S.catalogo.panel.soloLectura(t));
+  /** #881: the objects this build cannot change (RM-03 § 2.6), by `<type>/<id>`. */
+  const noEditables = useMemo(() => new Set((documento?.catalog ?? []).filter((o) => !isEditableCatalogObject(o)).map((o) => `${o.type}/${o.id}`)), [documento]);
   /** #807: why a catalog cell is not edited in the table (RM-03 § 2.6, RM-04). */
-  const razonCatalogo = (column: DataColumn): string | null => {
+  const razonCatalogo = (row: FilaCatalogo, column: DataColumn): string | null => {
     const key = column.key;
     if (key === 'id' || key === 'revision') return S.tabla.identidad;
+    const id = String(valorCatalogo(row, 'id'));
+    if (catalogo !== undefined && noEditables.has(`${catalogo.type}/${id}`)) return soloLectura(catalogo.type, id);
+    if (catalogo?.type === 'risk' && EVALUACION.has(key)) return S.tabla.evaluacionEnFormulario;
+    if (key === 'poolLinks') return S.tabla.poolsEnFormulario;
+    if (catalogo?.type === 'risk-scale' && column.kind === 'json' && key !== 'attributes') return S.tabla.escalaEnFormulario;
     if (column.kind === 'companion') return editaCatalogo ? null : S.tabla.mostradoDe(key.slice(0, -'.name'.length));
     if (column.kind === 'attachmentName' || column.kind === 'attachmentSize') return S.tabla.adjuntoEnPanel;
     if (key === 'attributes') return S.tabla.atributosEnPanel;
@@ -645,19 +705,22 @@ export function TablesView({
     return (refs?.ids ?? []).map((id, i) => ({ id, nombre: refs!.names[i] ?? id }));
   };
 
-  /** #809: the columns of each type's rows, by key (`catalogColumns`): which can be typed into. */
+  /** #809: the columns of each type's rows, by key (`catalogColumns` of an object it can change): which can be typed into. */
   const columnasDeTipo = useMemo(() => {
     const porTipo = new Map<string, ReadonlyMap<string, CatalogColumn>>();
     for (const o of documento?.catalog ?? []) {
-      if (!porTipo.has(o.type)) porTipo.set(o.type, new Map(catalogColumns(o).map((c) => [c.key, c] as const)));
+      if (!porTipo.has(o.type) && isEditableCatalogObject(o)) porTipo.set(o.type, new Map(catalogColumns(o).map((c) => [c.key, c] as const)));
     }
     return porTipo;
   }, [documento]);
-  /** A cell typed into (name, description, URL, a reference's id) or picked (a reference's companion, #809). */
+  /** A cell typed into, or picked (a reference's or a list's name cell, #809, #881). Read-only ones have a reason (`razonCatalogo`). */
   const celdaEditable = (_row: FilaCatalogo, column: DataColumn): boolean => {
     const c = catalogo === undefined ? undefined : columnasDeTipo.get(catalogo.type)?.get(column.key);
-    return c !== undefined && (c.editable || (c.reason === 'companion' && c.field !== undefined));
+    return c !== undefined && (c.editable || (c.reason === 'companion' && (c.field ?? c.listField) !== undefined));
   };
+  /** #881: whether `campo` of the tab's type is a list of ids. */
+  const esLista = (tipo: string, campo: string): boolean =>
+    Object.hasOwn(REFERENCE_FIELDS, tipo) && Object.hasOwn(REFERENCE_FIELDS[tipo]!, campo) && REFERENCE_FIELDS[tipo]![campo]!.many === true;
   /** The type a reference field of `tipo` names (RM-01 § 3.1). */
   const destinoDe = (tipo: string, campo: string): string | undefined =>
     (Object.hasOwn(REFERENCE_FIELDS, tipo) && Object.hasOwn(REFERENCE_FIELDS[tipo]!, campo) ? REFERENCE_FIELDS[tipo]![campo]!.type : undefined);
@@ -676,6 +739,40 @@ export function TablesView({
       .map((o) => ({ id: o.object.id, label: o.label }));
   };
   const actualDe = (row: FilaCatalogo, key: string): { id: string; nombre: string } => ({ id: textoDe(row, key.slice(0, -'.name'.length)), nombre: textoDe(row, key) });
+  /** #881: the catalog by `<type>/<id>`: a row's object without a scan per cell. */
+  const objetosPorClave = useMemo(() => new Map((documento?.catalog ?? []).map((o) => [`${o.type}/${o.id}`, o] as const)), [documento]);
+  /** #881: the ids a list holds, each named as its name cell names it, from the object (never from the joined names). */
+  const actualesDe = (tipo: string, row: FilaCatalogo, campo: string): { id: string; nombre: string }[] => {
+    const objeto = objetosPorClave.get(`${tipo}/${textoDe(row, 'id')}`);
+    const ids = objeto !== undefined && Object.hasOwn(objeto, campo) ? objeto[campo] : undefined;
+    return Array.isArray(ids) ? ids.map((x: unknown) => ({ id: String(x), nombre: nombreDeRef(destinoDe(tipo, campo), String(x)) })) : [];
+  };
+
+  /** #881: a JSON list cell as text to read (its cell's value stays the JSON, which pastes and filters). */
+  function legible(clave: string, valor: string): string | null {
+    let lista: unknown;
+    try { lista = JSON.parse(valor); } catch { return null; }
+    if (!Array.isArray(lista)) return null;
+    const textos = lista.map((e: unknown): string | null => {
+      if (clave === 'likelihoodLevels' || clave === 'impactLevels') return typeof e === 'string' ? e : null;
+      if (typeof e !== 'object' || e === null) return null;
+      const o = e as Record<string, unknown>;
+      if (clave === 'bands') return typeof o['name'] === 'string' && typeof o['from'] === 'number' ? S.tabla.banda(o['name'], o['from']) : null;
+      if (clave !== 'poolLinks' || typeof o['process'] !== 'string' || typeof o['pool'] !== 'string') return null;
+      return `${nombresPorId.get(o['process']) ?? o['process']}: ${o['pool']}`;
+    });
+    return textos.every((t) => t !== null) ? textos.join('; ') : null;
+  }
+  /** #881: what a catalog cell shows when it is not its value: a boolean, a token or a JSON list, in words. */
+  const enPalabras = (row: FilaCatalogo, column: DataColumn): string | null => {
+    const valor = textoDe(row, column.key);
+    if (column.kind === 'boolean') return valor === 'TRUE' ? S.catalogo.panel.si : valor === '' ? S.catalogo.panel.no : null;
+    if (column.kind === 'enum') {
+      const etiquetas = Object.hasOwn(S.catalogo.panel.opciones, column.key) ? (S.catalogo.panel.opciones as Record<string, Record<string, string>>)[column.key]! : {};
+      return Object.hasOwn(etiquetas, valor) ? etiquetas[valor]! : null;
+    }
+    return column.kind === 'json' && column.key !== 'attributes' && valor !== '' ? legible(column.key, valor) : null;
+  };
 
   /** #809: a refusal in the UI language, per reason (the engine's English is only the last resort). */
   function motivo(doc: ProjectDocument, r: CatalogEditRefusal, base: number, texto: string): string {
@@ -684,8 +781,18 @@ export function TablesView({
     const objeto = doc.catalog?.find((o) => o.type === r.type && o.id === r.id);
     const destino = Object.hasOwn(REFERENCE_FIELDS, r.type) && Object.hasOwn(REFERENCE_FIELDS[r.type]!, r.key) ? REFERENCE_FIELDS[r.type]![r.key]!.type : undefined;
     const tipo = (t: string): string => (Object.hasOwn(S.tabla.tipos, t) ? S.tabla.tipos[t]! : t);
-    // A known type is read-only for a field it holds; only an unknown one is «from a newer version» (RM-03 § 12).
-    const soloLectura = (t: string, id: string): string => (isKnownCatalogType(t) ? P.soloLecturaCampo(t, id) : P.soloLectura(t));
+    if (destino !== undefined && esLista(r.type, r.key)) {
+      const leida = parseIdListCell(texto);
+      if (r.reason === 'duplicate-reference' && 'refusal' in leida) return M.repetida(tipo(destino), leida.detail);
+      if (r.reason === 'invalid') return M.listaInvalida;
+      if (r.reason === 'no-reference' && 'ids' in leida) {
+        // The ids the list adds that name nothing: those it already holds are never re-checked (RM-03 § 8.2).
+        const antes = objeto !== undefined && Object.hasOwn(objeto, r.key) && Array.isArray(objeto[r.key]) ? objeto[r.key] as unknown[] : [];
+        return M.sinReferencia(tipo(destino), leida.ids.filter((id) => !nombresCatalogo.has(`${destino}/${id}`) && !antes.includes(id)).join(', '));
+      }
+    }
+    if (r.reason === 'cell-type' && (r.key === 'head' || r.key === 'key')) return M.noEsBooleano;
+    if (r.reason === 'invalid' && Object.hasOwn(CONTROL_TOKENS, r.key)) return M.noEsOpcion(CONTROL_TOKENS[r.key as keyof typeof CONTROL_TOKENS].join(', '));
     switch (r.reason) {
       case 'revision': return objeto === undefined ? M.noExiste : M.revision(objeto.name, base, objeto.revision);
       case 'invalid':
@@ -713,7 +820,7 @@ export function TablesView({
     const id = textoDe(row, 'id');
     const base = Number(valorCatalogo(row, 'revision'));
     const campo = key.endsWith('.name') ? key.slice(0, -'.name'.length) : key;
-    if (campo !== key && texto !== '' && !opcionesDe(row, campo).some((o) => o.id === texto)) return { refused: S.tabla.motivo.sinOpcion(texto) };
+    if (campo !== key && !esLista(tipo, campo) && texto !== '' && !opcionesDe(row, campo).some((o) => o.id === texto)) return { refused: S.tabla.motivo.sinOpcion(texto) };
     const resultado = await onEditarCatalogo!([{ type: tipo, id, baseRevision: base, key: campo, text: campo === 'url' ? texto.trim() : texto }]);
     if (resultado === null) return { refused: S.tabla.motivo.noAplicado };
     const rechazo = resultado.refusals[0];
@@ -746,7 +853,7 @@ export function TablesView({
     let ignoradas = 0;
     // A paste: the id each reference cell gives its row, for the name cell of the same row.
     const pegados = new Map<string, string>();
-    if (modo === 'paste') for (const c of celdas) if (c.column.kind === 'reference') pegados.set(`${c.rowKey}\u0000${c.column.key}`, c.text.trim());
+    if (modo === 'paste') for (const c of celdas) if (c.column.kind === 'reference' || c.column.kind === 'idList') pegados.set(`${c.rowKey}\u0000${c.column.key}`, c.text.trim());
     for (const c of celdas) {
       const id = textoDe(c.row, 'id');
       const base = Number(valorCatalogo(c.row, 'revision'));
@@ -756,12 +863,15 @@ export function TablesView({
       if (companera) {
         if (modo === 'paste') {
           const ref = pegados.get(`${c.rowKey}\u0000${campo}`) ?? textoDe(c.row, campo);
-          if (c.text !== (ref === '' ? '' : nombreDeRef(destinoDe(tipo, campo), ref))) ignoradas += 1;
+          const leida = esLista(tipo, campo) ? parseIdListCell(ref) : null;
+          const nombrada = leida === null ? (ref === '' ? '' : nombreDeRef(destinoDe(tipo, campo), ref))
+            : 'ids' in leida ? leida.ids.map((x) => nombreDeRef(destinoDe(tipo, campo), x)).join('; ') : '';
+          if (c.text !== nombrada) ignoradas += 1;
           continue;
         }
         if (modo === 'fill' || (modo === 'all' && c.origen !== undefined && c.text === textoDe(c.origen, c.column.key))) {
           texto = c.origen === undefined ? '' : textoDe(c.origen, campo);
-        } else if (modo === 'all' && texto !== '' && !opcionesDe(c.row, campo).some((o) => o.id === texto)) {
+        } else if (modo === 'all' && !esLista(tipo, campo) && texto !== '' && !opcionesDe(c.row, campo).some((o) => o.id === texto)) {
           rechazos.push({ row: c.rowKey, column: c.column.key, motivo: S.tabla.motivo.sinOpcion(texto) });
           continue;
         }
@@ -929,13 +1039,25 @@ export function TablesView({
           rowKey={(row) => `${catalogo.type}/${String(valorCatalogo(row, 'id'))}`}
           cellValue={valorCatalogo}
           rowHeader="name"
-          readOnlyReason={(_row, column) => razonCatalogo(column)}
-          editable={(row, column) => (editaCatalogo ? celdaEditable(row, column) : editable?.(catalogo.type, column.key) === true) && razonCatalogo(column) === null}
+          readOnlyReason={razonCatalogo}
+          editable={(row, column) => (editaCatalogo ? celdaEditable(row, column) : editable?.(catalogo.type, column.key) === true) && razonCatalogo(row, column) === null}
+          filterText={(row, key) => { const c = columnasCatalogo.columnas.find((x) => x.key === key); return c === undefined ? null : enPalabras(row, c); }}
           onCommit={editaCatalogo ? (_rowKey, columnKey, text, row) => confirmarCatalogo(catalogo.type, columnKey, text, row)
             : onCommit === undefined ? undefined : (rowKey, columnKey, text) => onCommit(catalogo.type, rowKey, columnKey, text)}
-          renderEditor={(row, column, props) => (editaCatalogo && column.kind === 'companion'
-            ? <CeldaReferencia editor={props} opciones={opcionesDe(row, column.key.slice(0, -'.name'.length))} actual={actualDe(row, column.key)} />
-            : null)}
+          renderEditor={(row, column, props) => {
+            if (!editaCatalogo) return null;
+            if (column.kind === 'boolean') return <CeldaBooleana editor={props} actual={textoDe(row, column.key)} />;
+            if (column.kind === 'enum' && Object.hasOwn(CONTROL_TOKENS, column.key)) {
+              const etiquetas = (S.catalogo.panel.opciones as Record<string, Record<string, string>>)[column.key]!;
+              return <CeldaOpcion editor={props} actual={textoDe(row, column.key)} ninguno={S.tabla.ninguno}
+                opciones={CONTROL_TOKENS[column.key as keyof typeof CONTROL_TOKENS].map((t) => [t, etiquetas[t] ?? t] as const)} />;
+            }
+            if (column.kind !== 'companion') return null;
+            const campo = column.key.slice(0, -'.name'.length);
+            return esLista(catalogo.type, campo)
+              ? <CeldaLista editor={props} opciones={opcionesDe(row, campo)} actuales={actualesDe(catalogo.type, row, campo)} />
+              : <CeldaReferencia editor={props} opciones={opcionesDe(row, campo)} actual={actualDe(row, column.key)} />;
+          }}
           onUndo={onDeshacerCatalogo === undefined ? undefined : async (redo) => {
             if (redo) return S.tabla.sinRehacer;
             if (!puedeDeshacerCatalogo) return S.tabla.nadaQueDeshacer;
@@ -946,8 +1068,13 @@ export function TablesView({
           onLote={editaCatalogo ? (peticion, soloComprobar) => loteCatalogo(catalogo.type, peticion, soloComprobar) : undefined}
           renderCell={(row, column) => {
             const valor = valorCatalogo(row, column.key);
-            if (column.kind !== 'companion' || typeof valor !== 'string') return valor === null ? '' : String(valor);
-            const ref = valorCatalogo(row, column.key.slice(0, -'.name'.length));
+            if (column.kind !== 'companion' || typeof valor !== 'string') return enPalabras(row, column) ?? (valor === null ? '' : String(valor));
+            const campo = column.key.slice(0, -'.name'.length);
+            if (esLista(catalogo.type, campo)) {
+              const refs = actualesDe(catalogo.type, row, campo);
+              return refs.length === 0 ? valor : nombres(refs.map((r) => r.id), refs.map((r) => r.nombre));
+            }
+            const ref = valorCatalogo(row, campo);
             return nombres([typeof ref === 'string' ? ref : ''], [valor]);
           }}
           onActivate={(row) => { const id = valorCatalogo(row, 'id'); if (typeof id === 'string') { cerrar(); onAbrirObjeto({ type: catalogo.type, id }); } }}

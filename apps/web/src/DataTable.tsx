@@ -65,7 +65,7 @@ export interface EditorProps {
   /** The editor's accessible name: the column and the row. */
   readonly label: string;
   /** Give it to the element that takes the focus: it is focused, the caret at the end, on entering edit mode. */
-  readonly focusRef: (el: HTMLInputElement | HTMLTextAreaElement | null) => void;
+  readonly focusRef: (el: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | null) => void;
 }
 
 /** #811: what a bulk change does: a paste, a fill down, a clear, or one text into every selected cell. */
@@ -120,6 +120,8 @@ interface Props<Row> {
   rowKey: (row: Row) => string;
   /** The value of a cell: what is filtered, sorted, exported, and shown when there is no `renderCell`. */
   cellValue: (row: Row, key: string) => DataCell;
+  /** #881: what a cell shows when it is not the text of its value: the filter matches it too. */
+  filterText?: ((row: Row, key: string) => string | null) | undefined;
   /** The cell's content; text of `cellValue` by default. The slot an editor replaces with an input. */
   renderCell?: ((row: Row, column: DataColumn) => ReactNode) | undefined;
   /** Enter on a cell, or a double-click on it. */
@@ -253,7 +255,7 @@ const SIN_ALTO = 60;
 
 export function DataTable<Row>({
   id, label, columns, rows, rowKey, cellValue, renderCell, onActivate, inapplicable, rowHeader, toolbar, empty,
-  editable, readOnlyReason, onCommit, renderEditor, onUndo, onDiscard, onPending, onLote,
+  editable, readOnlyReason, onCommit, renderEditor, onUndo, onDiscard, onPending, onLote, filterText,
 }: Props<Row>): React.JSX.Element {
   const S = useStrings();
   const T = S.tablas;
@@ -311,7 +313,10 @@ export function DataTable<Row>({
 
   // The visible cells of each row, folded once per row set and column choice: a keystroke in the filter only searches.
   const plegadas = useMemo(
-    () => rows.map((row) => visibles.map((c) => plegar(texto(cellValue(row, c.key)))).join('\u0001')),
+    () => rows.map((row) => visibles.map((c) => {
+      const mostrado = filterText?.(row, c.key) ?? null;
+      return plegar(mostrado === null ? texto(cellValue(row, c.key)) : `${texto(cellValue(row, c.key))}\u0001${mostrado}`);
+    }).join('\u0001')),
     [rows, visibles, cellValue],
   );
   const consulta = plegar(filtro.trim());
@@ -790,7 +795,7 @@ export function DataTable<Row>({
         return;
       }
       // Inside an open editor the paste is that cell's text. A picker's field only filters: the browser's.
-      if (edicion === null || !(activo instanceof HTMLInputElement || activo instanceof HTMLTextAreaElement) || !activo.classList.contains('tabla-editor') || activo.getAttribute('role') === 'combobox') return;
+      if (edicion === null || !(activo instanceof HTMLInputElement || activo instanceof HTMLTextAreaElement) || !activo.classList.contains('tabla-editor') || activo.getAttribute('role') === 'combobox' || activo.type === 'checkbox') return;
       const multilinea = activo instanceof HTMLTextAreaElement;
       const bloque = parseTsv(datos);
       const una = bloque.length === 1 && bloque[0]!.length === 1 ? bloque[0]![0]! : null;
@@ -855,12 +860,13 @@ export function DataTable<Row>({
    * edit (#809): the ref is called again on every render, and the focus may have left on purpose
    * (the filter, while the edited row stays shown).
    */
-  const enfocarEditor = (el: HTMLInputElement | HTMLTextAreaElement | null): void => {
+  const enfocarEditor = (el: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | null): void => {
     const clave = edicion === null ? null : `${edicion.row}\u0000${edicion.column}`;
     if (el === null || clave === null || enfocada.current === clave) return;
     enfocada.current = clave;
     el.focus();
-    el.setSelectionRange(el.value.length, el.value.length);
+    // A checkbox or a select has no caret.
+    if (!(el instanceof HTMLSelectElement) && el.type !== 'checkbox') el.setSelectionRange(el.value.length, el.value.length);
   };
   // The window's rows, and the active cell's row wherever it is (QA of #811): it keeps the focus while a
   // selection is extended or a write moves it out of view. Each gap before a row is one spacer row.
