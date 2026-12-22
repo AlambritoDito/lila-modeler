@@ -38,7 +38,7 @@ The type columns, in the export's order ([CATALOG_TYPES.md](CATALOG_TYPES.md) §
 | Sheet | Columns between `revision` and `attributes` |
 | --- | --- |
 | `role` | `unitRef`, `unitRef.name`, `poolLinks` |
-| `unit` | `parentRef`, `parentRef.name` |
+| `unit` | `parentRef`, `parentRef.name`, `external` |
 | `system` | `ownerRef`, `ownerRef.name`, `url` |
 | `document` | `ownerRef`, `ownerRef.name`, `url`, `attachment.name`, `attachment.size` |
 | `position` | `unitRef`, `unitRef.name`, `roleRefs`, `roleRefs.name`, `head` |
@@ -59,7 +59,11 @@ with every copy of the file ([CATALOG_TYPES.md](CATALOG_TYPES.md) § 4.3).
 - **Lists of ids** (`roleRefs`, `positionRefs`, `controlRefs`, `evidenceRefs`): the ids separated by
   `; `, or the JSON text of the list (a cell that starts with `[`). An id listed twice is refused
   (`duplicate-reference`).
-- **`head`, `key`**: `TRUE`, `true` or `1`; empty, `FALSE`, `false` or `0` mean no.
+- **`head`, `key`, `external`**: `TRUE`, `true` or `1`; empty, `FALSE`, `false` or `0` mean no.
+  An `external` stored by another tool as something that is not true or false is exported as its
+  JSON text (`"yes"`, quotes included): that same text back changes nothing, a value of the list
+  above replaces it, and any other text is refused (`cell-type`). A sheet without the column changes
+  no `external`.
 - **`kind`, `method`, `frequency`**: the token (`detective`), not a translated label.
 - **Levels** (`inherentLikelihood`…): a number. **`assessedOn`**: the text `YYYY-MM-DD`, never a
   spreadsheet date.
@@ -118,7 +122,7 @@ its JSON is left out without notice. A stored one keeps its members.
 The catalog table uses the same cell rules: cells are matched by `id`, an unchanged cell writes
 nothing, an empty cell removes the field, and added references are checked at the end. A reference is
 picked by name, a list of ids from a list of names, a `kind`, `method` or `frequency` from its
-translated labels, and `head` or `key` with a checkbox. `id`, `revision`, the companion columns of
+translated labels, and `head`, `key` or `external` with a checkbox. `id`, `revision`, the companion columns of
 an export, the attachment columns and `attributes` are not typed into. Two groups a sheet does take
 are read-only in the table and set in the catalog panel: the assessment of a risk (`scaleRef`, the
 four levels and `assessedOn`: one typed cell cannot be a complete assessment) and the JSON lists

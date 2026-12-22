@@ -882,6 +882,7 @@ nombres. Debe aceptar, por tipo:
 | Tipo | Campos que se pueden fijar |
 | --- | --- |
 | `role` | `unitRef`, `poolLinks` |
+| `unit` | `parentRef`, `external` ([RM-06](SIPOC_AND_IMPACT.md) § 3) |
 | `position` | `unitRef`, `roleRefs`, `head` |
 | `person` | `positionRefs` |
 | `risk-scale` | `likelihoodLevels`, `impactLevels`, `bands` |
@@ -930,6 +931,8 @@ function riskHeatmap(catalog, options: { scale: string; basis: 'inherent' | 'res
   { cells: HeatmapCell[][]; notAssessed: string[]; notPlaceable: string[]; unresolvedScale: string[] };
 // The risks, controls and KPIs of a process, from the usage index: process-level and per element.
 function processRegister(document, index, processId: string): ProcessRegister;
+// RM-06 § 3.2. Id de unidad -> la unidad marcada `external` más cercana, ella incluida.
+function externalUnits(catalog): ReadonlyMap<string, string>;
 // § 7. For each link, the resource pool as each scenario of the process resolves it (capacity, costs), read-only.
 function rolePools(document, roleId: string): RolePool[];
 // § 10. Header keys and cells of one type's sheet; the import is its inverse.

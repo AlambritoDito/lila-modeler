@@ -10,7 +10,7 @@
  */
 import { parseCatalogCell } from './catalog-cells.js';
 import { applyCatalogBatch, type CatalogBatchRow, type CatalogImportReason } from './catalog-import.js';
-import { compareCatalogObjects, isEditableCatalogObject, type CatalogObject, type KnownCatalogType } from './catalog.js';
+import { compareCatalogObjects, hasMalformedExternal, isEditableCatalogObject, type CatalogObject, type KnownCatalogType } from './catalog.js';
 import { CatalogError, type CatalogChange, type CatalogFields } from './catalog-ops.js';
 import { CATALOG_TABLE_COLUMNS, isTableCatalogType, tableCell, type TableColumn } from './catalog-table.js';
 import type { ProjectDocument } from './types.js';
@@ -142,6 +142,8 @@ export function parseCatalogEdit(object: CatalogObject, key: string, text: strin
 
 /** #822's no-op rule: the cell's parse equals the parse of the cell written for the stored value. */
 function unchanged(object: CatalogObject, key: string, value: unknown): boolean {
+  // #1005: a malformed `external` shown as `1` is not the boolean: only its own text changes nothing.
+  if (key === 'external' && hasMalformedExternal(object)) return false;
   const stored = parseCatalogEdit(object, key, formatCatalogCell(object, key));
   // A stored form the parser refuses (a repeated id) equals only its own text, taken care of before.
   return 'value' in stored && JSON.stringify(stored.value) === JSON.stringify(value);
