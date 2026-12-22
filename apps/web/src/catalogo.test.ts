@@ -39,26 +39,28 @@ const DOCUMENT = withCatalog(withProcesses(BASE, PROCESSES), CATALOG);
 const sources = (list: readonly ProcessDocument[] = PROCESSES) => list.map((p) => ({ slug: p.slug, id: p.id, xml: p.model.xml }));
 
 describe('groupCatalog', () => {
-  it('keeps position and person with the types the panel does not edit (#781)', () => {
+  it('lists positions and persons after documents, editable (#789)', () => {
     const groups = groupCatalog([{ type: 'position', id: 'position-a', name: 'A', revision: 1 }, RISK]);
-    expect(groups.slice(4).map((g) => [g.type, g.readOnly])).toEqual([['position', true], ['risk', true]]);
-    expect(groupCatalog([]).map((g) => g.type)).toEqual(['role', 'unit', 'system', 'document']);
+    expect(groups.slice(4).map((g) => [g.type, g.readOnly])).toEqual([['position', false], ['person', false], ['risk', true]]);
+    expect(groupCatalog([]).map((g) => g.type)).toEqual(['role', 'unit', 'system', 'document', 'position', 'person']);
   });
 
-  it('lists the four known types in order, then unknown types by token, read-only; objects by name', () => {
+  it('lists the known types in order, then unknown types by token, read-only; objects by name', () => {
     const groups = groupCatalog(CATALOG);
     expect(groups.map((g) => [g.type, g.readOnly, g.objects.map((o) => o.name)])).toEqual([
       ['role', false, ['Cajéro', 'Receptionist']],
       ['unit', false, ['Front office']],
       ['system', false, ['PMS']],
       ['document', false, []],
+      ['position', false, []],
+      ['person', false, []],
       ['control', true, ['Audit']],
       ['risk', true, ['Overbooking']],
     ]);
   });
 
-  it('an empty catalog still lists the four known types, empty', () => {
-    expect(groupCatalog([]).map((g) => g.type)).toEqual(['role', 'unit', 'system', 'document']);
+  it('an empty catalog still lists the six known types, empty', () => {
+    expect(groupCatalog([]).map((g) => g.type)).toEqual(['role', 'unit', 'system', 'document', 'position', 'person']);
   });
 
   it('searches by name (accents and case ignored) and by id, and drops the groups without a match', () => {

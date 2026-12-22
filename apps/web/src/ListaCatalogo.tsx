@@ -1,0 +1,92 @@
+/**
+ * A list reference field of a catalog object (#789, RM-03 § 4.1): one `SelectorCatalogo` per stored
+ * id with a remove button, and «Add», which appends an empty row whose first choice writes. Every
+ * change hands the **whole** list to `onCambiar`, a repeated id dropped; an emptied list is `null`
+ * (the field is removed). A stored id no object has stays, marked by its picker, until removed; a
+ * stored repeat is shown with a note until the next write. Nothing is parsed from text, so any
+ * stored id comes back as it was.
+ */
+import type { KnownCatalogType } from '@lila-modeler/engine/project';
+import { useId, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
+import { useStrings } from './i18n';
+import { SelectorCatalogo, type CatalogoPanel } from './SelectorCatalogo';
+
+interface Props {
+  /** The field's label; row `n` is named «<label> <n>». */
+  campo: string;
+  /** The type the ids name. */
+  tipo: KnownCatalogType;
+  /** The stored ids, in their order. */
+  ids: readonly string[];
+  catalogo: CatalogoPanel;
+  onCambiar: (ids: readonly string[] | null) => void;
+}
+
+export function ListaCatalogo({ campo, tipo, ids, catalogo, onCambiar }: Props): React.JSX.Element {
+  const S = useStrings();
+  const P = S.catalogo.panel;
+  const base = useId();
+  const grupo = useRef<HTMLDivElement>(null);
+  const anadir = useRef<HTMLButtonElement>(null);
+  /** The list an empty row was added to: the row goes away once another list is stored. */
+  const [filaNueva, setFilaNueva] = useState<string | null>(null);
+  /** Bumped on a removal: the rows start afresh, so a typed query never moves to another id. */
+  const [tanda, setTanda] = useState(0);
+  const guardada = JSON.stringify(ids);
+  const nueva = filaNueva === guardada;
+
+  const escribir = (lista: readonly string[]): void => onCambiar(lista.length > 0 ? [...new Set(lista)] : null);
+  const quitar = (i: number): void => {
+    flushSync(() => {
+      setTanda((t) => t + 1);
+      if (i === ids.length) setFilaNueva(null);
+      else escribir(ids.filter((_, j) => j !== i));
+    });
+    anadir.current?.focus();
+  };
+
+  const filas: readonly (string | undefined)[] = nueva ? [...ids, undefined] : ids;
+  return (
+    <div ref={grupo} className="campo" role="group" aria-labelledby={`${base}-campo`}>
+      <span id={`${base}-campo`}>{campo}</span>
+      {filas.map((id, i) => {
+        // Ids already in the list are not offered; the row's own stays, so it reads by its name.
+        const ocultos = new Set(ids.filter((otro) => otro !== id));
+        return (
+          <div className="catalogo-fila" key={`${tanda}-${i}`}>
+            <SelectorCatalogo
+              campo={`${campo} ${i + 1}`}
+              tipo={tipo}
+              valor={id}
+              ocultos={ocultos}
+              catalogo={catalogo}
+              onElegir={(elegido) => {
+                if (i === ids.length) { if (elegido !== '') escribir([...ids, elegido]); }
+                else escribir(elegido === '' ? ids.filter((_, j) => j !== i) : ids.map((otro, j) => (j === i ? elegido : otro)));
+              }}
+            />
+            {/* A press must not blur a field first: that would write it and move the rows under the pointer. */}
+            <button type="button" className="boton" aria-label={P.listaQuitar(campo, i + 1)} title={P.listaQuitar(campo, i + 1)} onMouseDown={(e) => e.preventDefault()} onClick={() => quitar(i)}>
+              <span aria-hidden="true">×</span>
+            </button>
+            {id !== undefined && ids.indexOf(id) < i && <small className="catalogo-nota">{P.listaRepetido}</small>}
+          </div>
+        );
+      })}
+      <button
+        ref={anadir}
+        type="button"
+        className="boton catalogo-anadir"
+        aria-label={P.listaAnadirA(campo)}
+        onClick={() => {
+          flushSync(() => setFilaNueva(guardada));
+          const campos = grupo.current?.querySelectorAll<HTMLInputElement>('[role="combobox"]');
+          campos?.[campos.length - 1]?.focus();
+        }}
+      >
+        {P.listaAnadir}
+      </button>
+    </div>
+  );
+}
