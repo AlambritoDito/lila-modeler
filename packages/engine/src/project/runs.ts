@@ -8,6 +8,7 @@
  * logs are capped, at ten), so these helpers append and never drop one.
  */
 import type { RunResult } from '../core/result.js';
+import { resolveScenarioPath } from '../scenario.js';
 import { processesOf, withProcesses } from './repository.js';
 import type { ProcessDocument, ProjectDocument, StoredRun } from './types.js';
 
@@ -53,6 +54,32 @@ export function isCurrentRun(
   scenarioRevisions: Readonly<Record<string, number>>,
 ): boolean {
   return run.inputs.modelRevision === modelRevision && run.inputs.scenarioRevision === revisionOf(scenarioRevisions, run.scenarioName);
+}
+
+/**
+ * `revisions` after a write of the scenarios `written` (entry names): they and every scenario that
+ * extends one of them, directly or not, go up by one each (#952), so the stored runs of the
+ * inherited values stop being current. The one rule of the app and the engine writers. A cycle in
+ * `extends` or a missing parent ends the walk; it is iterative and linear in `scenarios`.
+ */
+export function nextScenarioRevisions(
+  written: Iterable<string>,
+  scenarios: ProcessDocument['scenarios'],
+  revisions: Readonly<Record<string, number>>,
+): Record<string, number> {
+  const children = new Map<string, string[]>();
+  for (const [name, scenario] of Object.entries(scenarios)) {
+    const parent: unknown = scenario['extends'];
+    if (typeof parent !== 'string') continue;
+    const path = resolveScenarioPath(name, parent);
+    const siblings = children.get(path);
+    if (siblings === undefined) children.set(path, [name]);
+    else siblings.push(name);
+  }
+  // A `Set` visits what is added while it is walked, and nothing twice.
+  const affected = new Set(written);
+  for (const name of affected) for (const child of children.get(name) ?? []) affected.add(child);
+  return { ...revisions, ...Object.fromEntries([...affected].map((name) => [name, revisionOf(revisions, name) + 1])) };
 }
 
 /** Own properties only: a scenario may be called `constructor` (#762). */

@@ -252,6 +252,8 @@ describe('last run and workbooks', () => {
     expect(cell('Cases completed')).toBe(0);
     expect(cell('Total cost (run currency)')).toBe(result.process.totalCost);
     expect(cell('Saved at (UTC)')).toBe('date unknown');
+    const [spanish] = readWorkbook(processCardWorkbook(card, 'es').bytes).find((s) => s.name === 'Última corrida')!.rows;
+    expect(spanish).toEqual(expect.arrayContaining(['Costo por caso (moneda de la corrida)', 'Costo total (moneda de la corrida)']));
   });
 
   const rowsOf = (bytes: Uint8Array) => new Map(readWorkbook(bytes).map((s) => [s.name, s.rows.length - 1]));

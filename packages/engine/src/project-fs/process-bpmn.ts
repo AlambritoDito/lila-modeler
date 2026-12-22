@@ -26,6 +26,7 @@ import { agentToolMessages, messages, type Locale } from '../messages/index.js';
 import {
   defaultScenario,
   isProcessSlug,
+  nextScenarioRevisions,
   processesOf,
   processSlug,
   withProcesses,
@@ -226,8 +227,7 @@ export async function putLilaProcessBpmn(request: PutLilaProcessBpmnRequest): Pr
     const retyped = [...oldIds].filter(([id, type]) => newIds.has(id) && newIds.get(id) !== type).map(([id]) => id);
     const pruned = pruneScenarios(current.scenarios, ir, removed, retyped);
     scenarioRemovals = pruned.scenarioRemovals;
-    const scenarioRevisions = { ...current.scenarioRevisions };
-    for (const name of pruned.changed) scenarioRevisions[name] = (current.scenarioRevisions[name] ?? 0) + 1;
+    const scenarioRevisions = nextScenarioRevisions(pruned.changed, pruned.scenarios, current.scenarioRevisions);
     target = {
       ...current,
       model: { ...current.model, id: ir.id, xml, revision: current.model.revision + 1 },

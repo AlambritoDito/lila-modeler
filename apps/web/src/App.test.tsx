@@ -10,8 +10,9 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Modelador } from './Modeler';
 import { annotateElement, parseBpmn } from '@lila-modeler/engine/bpmn';
+import { parseScenario, type ResolvedScenario } from '@lila-modeler/engine/schema';
 import { simulate } from '@lila-modeler/engine';
-import { catalogTable, catalogTableWorkbook, decodeLila, lintCatalog, processesOf, decodeLilaArchive, encodeLila, lilaEntryNames, renderMapSvg, withCatalog } from '@lila-modeler/engine/project';
+import { catalogTable, catalogTableWorkbook, decodeLila, lintCatalog, defaultScenario, processesOf, storedRun, withProcesses, decodeLilaArchive, encodeLila, lilaEntryNames, renderMapSvg, withCatalog } from '@lila-modeler/engine/project';
 import { DesktopStore } from './store/DesktopStore';
 import { encodeProject, newModelXml, readLila, seedModelXml } from './project';
 import type { ProjectDocument, ProjectSessionStore } from './store/ProjectStore';
@@ -20,6 +21,7 @@ import { AUDITOR, BILLING_CLERK, HOTEL_CATALOG, hotelRepository, LEGACY_ROLE, RE
 import { ARCHIVE_LOST, DATA_LEAK, KEY_CARD_AUDIT, LOST_KEYS, NO_SHOW, OVERBOOKING, RECONCILIATION, RISK_CATALOG, riskHotelRepository, SCALE_5X5, TOKENISATION } from './RiskHotel.fixture';
 import { HOTEL_POOLS_CATALOG } from './catalogPools.fixture';
 import { hotelTables } from '../../../packages/engine/test/project/fixtures/hotel-tables.js';
+import { insightsHotelRepository, SYSTEM_MISSING } from '../../../packages/engine/test/project/fixtures/insights-hotel.js';
 import { applyTheme } from './theme/applyTheme';
 // The app boots in English (jsdom's `navigator.language` is `en-US`), so the texts this suite
 // clicks and reads come from the base catalog instead of being written by hand: a literal here
@@ -8385,4 +8387,127 @@ it('#924: after reopening, Results shows the last saved run of the scenario, and
   await semilla('9');
   reload.mockResolvedValue({ ...pedido, name: 'dated', runs: [corrida('run-a', 7, '2026-12-02T09:30:00.000Z'), corrida('run-b', 9, '2026-12-01T10:00:00.000Z')] });
   await semilla('7');
+});
+
+// ---------- process card: File menu, ⌘K, live canvas, navigation (#928) ----------
+
+const ficha = () => container.querySelector<HTMLDialogElement>('dialog.ficha');
+const botonFicha = () => [...container.querySelectorAll<HTMLButtonElement>('.menu-archivo button')].find((b) => b.textContent === T.fichaProceso.abrir)!;
+async function fichaLista(): Promise<void> {
+  expect(ficha()?.open).toBe(true);
+  await vi.waitFor(() => { expect(ficha()!.querySelector('[data-seccion="lastRun"]')).not.toBeNull(); });
+}
+async function abrirFichaDe(slug?: string): Promise<void> {
+  await act(async () => { botonFicha().click(); });
+  await fichaLista();
+  if (slug === undefined) return;
+  const select = ficha()!.querySelector('select')!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(select, slug);
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await fichaLista();
+}
+const enFicha = async (seccion: string, texto: string): Promise<void> => {
+  const boton = [...ficha()!.querySelectorAll<HTMLButtonElement>(`[data-seccion="${seccion}"] button`)].find((b) => b.textContent === texto);
+  expect(boton, `${seccion}: ${texto}`).toBeDefined();
+  await act(async () => { boton!.click(); });
+};
+const pestanaActual = (): number => pestanasProceso().findIndex((b) => b.getAttribute('aria-current') === 'true');
+
+it('the process card opens from the File menu and ⌘K; Esc returns the focus; a loose diagram has it disabled (#928)', async () => {
+  lienzoQueRecuerda();
+  await abrirRepositorio(await insightsHotelRepository());
+  await asentarReparse();
+  const menu = container.querySelector<HTMLDetailsElement>('.menu-archivo')!;
+  menu.open = true;
+  botonFicha().focus();
+  await abrirFichaDe();
+  expect(menu.open).toBe(false);
+  await act(async () => { ficha()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); });
+  expect(ficha()).toBeNull();
+  expect(document.activeElement).toBe(menu.querySelector('summary'));
+
+  await abrirConTeclado();
+  await escribir(T.fichaProceso.abrir);
+  expect(opciones()).toEqual([T.fichaProceso.abrir]);
+  await teclaPaleta('Enter');
+  await fichaLista();
+  await act(async () => { ficha()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); });
+
+  vi.mocked(session.openProject).mockResolvedValueOnce({ ...proyecto('p928s', 'Suelto'), loose: true } as ProjectDocument);
+  await click(T.app.abrir);
+  if (container.querySelector<HTMLDialogElement>('dialog.confirmar-reemplazo')?.open === true) await click(T.app.descartar);
+  expect([botonFicha().disabled, botonFicha().title]).toEqual([true, T.catalogo.necesitaProyecto]);
+  await abrirConTeclado();
+  await escribir(T.fichaProceso.abrir);
+  expect(opciones()).toEqual([]);
+});
+
+it('the process card reads the canvas unsaved and every kind of row lands on its source (#928)', async () => {
+  const lienzo = lienzoQueRecuerda();
+  const doc = await insightsHotelRepository();
+  await abrirRepositorio(doc);
+  await asentarReparse();
+  // A RACI letter added on the canvas, not saved.
+  const receptionist = doc.catalog!.find((o) => o.name === 'Receptionist')!.id;
+  const sinGuardar = doc.model.xml.replace(/(<bpmn:\w+ id="Task_Payment"[\s\S]*?)(<lila:responsibility)/, `$1<lila:responsibility type="C" roleRef="${receptionist}" />$2`);
+  expect(sinGuardar).not.toBe(doc.model.xml);
+  mocks.exportXml.mockImplementation(async () => sinGuardar);
+  await abrirFichaDe();
+  const roles = [...ficha()!.querySelectorAll('[data-seccion="roles"] .ficha-filas > li')];
+  expect(roles.find((li) => li.querySelector('.ficha-objeto')!.textContent === 'Receptionist')!.textContent).toContain('Take paymentC');
+  mocks.exportXml.mockImplementation(async () => lienzo.xml());
+  await act(async () => { ficha()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); });
+
+  const filas: Array<[string | undefined, string, string, number, string]> = [
+    [undefined, 'roles', 'Take payment', 0, 'Task_Payment'],
+    [undefined, 'systems', SYSTEM_MISSING, 0, 'Task_Payment'],
+    ['billing', 'roles', 'rol-legacy', 1, 'Task_Invoice'],
+    ['billing', 'risks', 'risk-legacy', 1, 'Task_Invoice'],
+    ['billing', 'calledBy', 'Bill the stay', 0, 'Call_Bill'],
+    ['check-out', 'calls', 'Process_Missing', 2, 'Call_Partner'],
+  ];
+  for (const [slug, seccion, texto, pestana, elemento] of filas) {
+    await abrirFichaDe(slug);
+    mocks.seleccionar.mockClear();
+    // The first caller of Billing is Check-in's call activity.
+    await enFicha(seccion, texto);
+    await vi.waitFor(() => { expect(mocks.seleccionar).toHaveBeenLastCalledWith(elemento, { centrar: true }); });
+    expect(ficha()).toBeNull();
+    expect(pestanaActual(), texto).toBe(pestana);
+  }
+
+  await abrirFichaDe('check-in');
+  await enFicha('calls', 'Billing');
+  await vi.waitFor(() => { expect(pestanaActual()).toBe(1); });
+
+  await abrirFichaDe('archive');
+  await enFicha('risks', 'Archived records lost');
+  expect(panelCatalogo()?.open).toBe(true);
+  expect(panelCatalogo()!.querySelector('section.catalogo-detalle')!.getAttribute('aria-label')).toBe(T.catalogo.panel.detalle('Archived records lost'));
+});
+
+it('a scenario row of the process card selects it: Results for a current run, Simulate for a stale one (#928)', async () => {
+  lienzoQueRecuerda();
+  const doc = await insightsHotelRepository();
+  const { ir: modelo } = await parseBpmn(doc.model.xml);
+  const escenario = { ...defaultScenario(modelo), name: 'Peak' };
+  const result = simulate(modelo, parseScenario(escenario).data as ResolvedScenario, { log: false });
+  const procesos = processesOf(doc).map((p) => (p.slug !== 'billing' && p.slug !== 'archive' ? p : { ...p,
+    scenarios: { 'as-is.scenario.json': { ...escenario, name: 'AS-IS' }, 'peak.scenario.json': escenario },
+    runs: [storedRun({ id: `run-${p.slug}`, scenarioName: 'peak.scenario.json', result, xml: p.model.xml, scenario: escenario,
+      modelRevision: p.model.revision + (p.slug === 'archive' ? 1 : 0), scenarioRevision: 0, savedAt: '2026-12-02T09:30:00.000Z' })] }));
+  await abrirRepositorio(withProcesses(doc, procesos, { repository: true }));
+  await asentarReparse();
+  await abrirFichaDe('billing');
+  await enFicha('lastRun', 'Peak');
+  await vi.waitFor(() => { expect(modoActivo()).toBe(T.app.modos.resultados); });
+  expect(pestanaActual()).toBe(1);
+  expect(dock()?.textContent).toContain('Dock con corrida');
+
+  await abrirFichaDe('archive');
+  await enFicha('lastRun', 'Peak');
+  await vi.waitFor(() => { expect(modoActivo()).toBe(T.app.modos.simular); });
+  expect(pestanaActual()).toBe(3);
 });
