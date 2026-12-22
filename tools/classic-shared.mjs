@@ -62,8 +62,18 @@ export function pageSetup(epoch) {
   });
   delete window.showOpenFilePicker;
   delete window.showSaveFilePicker;
-  window.__prints = 0;
-  window.print = () => { window.__prints += 1; };
+  // Printing goes through an `about:blank` frame written in place, where this script does not run.
+  window.__prints = [];
+  window.print = () => { window.__prints.push('the window'); };
+  const frame = Object.getOwnPropertyDescriptor(HTMLIFrameElement.prototype, 'contentWindow');
+  Object.defineProperty(HTMLIFrameElement.prototype, 'contentWindow', {
+    configurable: true,
+    get() {
+      const inner = frame.get.call(this);
+      if (inner !== null) inner.print = () => { window.__prints.push(inner.document.title); };
+      return inner;
+    },
+  });
   const post = Worker.prototype.postMessage;
   Worker.prototype.postMessage = function postMessage(...args) {
     if (!window.__holdWorker) post.apply(this, args);
@@ -151,7 +161,7 @@ export function readState() {
     dragging: stage?.querySelectorAll('.djs-dragger, .djs-drag-active, .djs-lasso-overlay, .djs-crosshair').length ?? 0,
     view: zoom.replace(/-?\d+\.\d+/g, (n) => String(Math.round(Number(n) * 100) / 100)),
     canvas,
-    prints: window.__prints,
+    prints: [...window.__prints],
     playing: text(document.querySelector('.c5-play')),
     steps: [...document.querySelectorAll('.paso[aria-selected=true], .paso.activo')].map(text),
     running: document.querySelector('.boton.cancelar') !== null,

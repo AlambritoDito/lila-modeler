@@ -532,8 +532,8 @@ async function shortcutGroup(s, mode, where) {
     await page.waitForSelector('.djs-container [data-element-id="Task_Greet"]');
     await settle(page, { quiet: 250 });
     // Out of line, so that aligning and distributing have something to do.
-    await s.select('Task_Verify'); for (let i = 0; i < 4; i += 1) await s.key('Shift+ArrowDown');
-    await s.select('Task_Payment'); for (let i = 0; i < 3; i += 1) await s.key('Shift+ArrowRight');
+    await s.select('Task_Verify'); for (let i = 0; i < 10; i += 1) await s.key('Shift+ArrowDown');
+    await s.select('Task_Payment'); for (let i = 0; i < 22; i += 1) await s.key('Shift+ArrowDown');
     await s.deselect();
     await s.key('Control+Enter');
     await page.waitForSelector('.modos .modo.activo:text-is("Results")');
@@ -603,8 +603,12 @@ async function shortcutGroup(s, mode, where) {
   }
 }
 
+/** Entries with nothing to see on the web: the modes are the desktop's, and copying shows when pasting. */
+const UNSEEN = ['modo:modelar', 'modo:simular', 'modo:resultados', 'copiar'];
+
 async function shortcuts(first, another) {
   let s = first;
+  const seen = new Set(UNSEEN);
   for (const mode of ['Model', 'Simulate', 'Results']) {
     for (const where of ['canvas', 'field']) {
       s ??= await another();
@@ -613,6 +617,12 @@ async function shortcuts(first, another) {
       // What had an effect is part of the record, to read it at a glance.
       s.record.write(s.part, `${mode}, ${where}: entries with an effect`, { effects: s.effects });
       await s.files(`${mode}, ${where}: files as saved`);
+      for (const id of s.effects) seen.add(id);
+      if (mode === 'Results' && where === 'field') {
+        for (const id of Object.keys(KEYS).filter((k) => !seen.has(k))) {
+          s.record.check(s.part, id, false, 'it had no effect in any mode: the script does not see it');
+        }
+      }
       s = undefined;
     }
   }
