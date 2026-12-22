@@ -35,6 +35,8 @@ export function ListaCatalogo({ campo, tipo, ids, catalogo, onCambiar }: Props):
   const [tanda, setTanda] = useState(0);
   const guardada = JSON.stringify(ids);
   const nueva = filaNueva === guardada;
+  // Once another list is stored the empty row is forgotten, so an undo does not bring it back.
+  if (filaNueva !== null && !nueva) setFilaNueva(null);
 
   const escribir = (lista: readonly string[]): void => onCambiar(lista.length > 0 ? [...new Set(lista)] : null);
   const quitar = (i: number): void => {
@@ -53,6 +55,7 @@ export function ListaCatalogo({ campo, tipo, ids, catalogo, onCambiar }: Props):
       {filas.map((id, i) => {
         // Ids already in the list are not offered; the row's own stays, so it reads by its name.
         const ocultos = new Set(ids.filter((otro) => otro !== id));
+        const repetido = id !== undefined && ids.indexOf(id) < i ? `${base}-repetido-${i}` : undefined;
         return (
           <div className="catalogo-fila" key={`${tanda}-${i}`}>
             <SelectorCatalogo
@@ -60,17 +63,21 @@ export function ListaCatalogo({ campo, tipo, ids, catalogo, onCambiar }: Props):
               tipo={tipo}
               valor={id}
               ocultos={ocultos}
+              descripcion={repetido}
               catalogo={catalogo}
               onElegir={(elegido) => {
                 if (i === ids.length) { if (elegido !== '') escribir([...ids, elegido]); }
-                else escribir(elegido === '' ? ids.filter((_, j) => j !== i) : ids.map((otro, j) => (j === i ? elegido : otro)));
+                // An emptied row is a removed one: the rows start afresh and the focus goes to «Add», never
+                // to a «×» that by then removes another entry.
+                else if (elegido === '') quitar(i);
+                else escribir(ids.map((otro, j) => (j === i ? elegido : otro)));
               }}
             />
             {/* A press must not blur a field first: that would write it and move the rows under the pointer. */}
             <button type="button" className="boton" aria-label={P.listaQuitar(campo, i + 1)} title={P.listaQuitar(campo, i + 1)} onMouseDown={(e) => e.preventDefault()} onClick={() => quitar(i)}>
               <span aria-hidden="true">×</span>
             </button>
-            {id !== undefined && ids.indexOf(id) < i && <small className="catalogo-nota">{P.listaRepetido}</small>}
+            {repetido !== undefined && <small className="catalogo-nota" id={repetido}>{P.listaRepetido}</small>}
           </div>
         );
       })}
