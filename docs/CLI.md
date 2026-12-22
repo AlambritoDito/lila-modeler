@@ -774,7 +774,7 @@ Exit code: `0`.
 
 Read-only views of a `.lila`: what one process involves, where an object is used and what is
 missing. The same figures as the app, and the same answers as the MCP tools `get_process_card`,
-`get_object_card`, `get_repository_summary` and `get_process_sipoc`. No command writes the `.lila`,
+`get_object_card`, `get_repository_summary`, `get_process_sipoc` and `get_impact_report`. No command writes the `.lila`,
 and a project folder is refused.
 
 - `lila insights process <project.lila> [--process slug]`: the roles (with RACI letters), systems,
@@ -800,9 +800,24 @@ and a project folder is refused.
   (each, or both at once) write the exports of § 4.7; neither file is written when one of them
   exists and `--force` is not given. The CSV does not hold the two counts, so the command prints
   them.
+- `lila insights impact <project.lila> --id id [--type type] [--csv out.csv]`: "if this changes, what
+  does it reach?" ([SIPOC_AND_IMPACT.md](SIPOC_AND_IMPACT.md) § 6), for a catalog object other than
+  a person or a position, or a process (`--type process`, by its id or slug; when the slug of one
+  process is the id of another, the id wins). `--type` is needed only when the id belongs to objects
+  of two types, processes included, and the error names them. It lists the objects, elements,
+  processes and map nodes reached, direct and indirect apart, then the loops and how many processes
+  were read, how many calls resolve to no process and how many ambiguous ones could also reach the
+  report. With an unreadable process it says first that the report is partial and names it; with
+  nothing reached, `Nothing found in N processes.` `--json` prints the report, which is also what
+  `get_impact_report` pages. `--xlsx` and `--csv` write the exports of § 6.8, with the same rules as
+  `sipoc`. There is no `--persons`: the report never names a person, and a person's id or name
+  typed where a relation or a reason quotes it reads `a person (name left out)`: a RACI type other
+  than R, A, C or I that holds a person's id or name, or `person-`, anywhere and in any letter case
+  is replaced whole; in the reason of an unreadable process, a person's id is replaced, and a name
+  written as in the catalog and as a whole word.
 
-Every one takes `[--json] [--xlsx out.xlsx [--force]] [--persons] [--locale en|es]`. Without flags it
-prints text. `--json` prints the whole answer. `--xlsx` writes the same workbook as the app's engine,
+Every one takes `[--json] [--xlsx out.xlsx [--force]] [--locale en|es]` and, except `impact`,
+`[--persons]`. Without flags it prints text. `--json` prints the whole answer. `--xlsx` writes the same workbook as the app's engine,
 atomically: an existing file is not replaced without `--force`, and the `.lila` never is; with
 `--json`, stdout holds only the JSON. A figure with no data says `no data` in the text and is
 absent from the JSON. Scenarios or runs that could not be read are warnings on stderr; without
@@ -814,8 +829,8 @@ neither name nor id. A person's id written where something else is expected (a r
 person, say) reads `a person (name left out)`. `--persons` adds them. They are personal data: an agent that reads this output
 sends them to its model provider ([`docs/CATALOG_TYPES.md`](CATALOG_TYPES.md) § 4.3).
 
-A refusal (not a `.lila`, unknown process or id, an id of several types, a type without a card)
-exits `1`.
+A refusal (not a `.lila`, unknown process or id, an id of several types, a type without a card or
+without an impact report) exits `1`.
 
 ```bash
 npx lila insights summary examples/pedido.lila

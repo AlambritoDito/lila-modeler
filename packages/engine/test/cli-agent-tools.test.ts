@@ -137,7 +137,9 @@ test('customers are written once, a dry run writes nothing and --clear-customers
   const written = hash(file);
   expect((await annotate(file, 'Process_Billing', 'billing', ...customers)).code).toBe(0);
   expect(hash(file)).toBe(written);
-  expect((await annotate(file, 'Process_Billing', 'billing', '--clear-customers')).code).toBe(0);
+  const cleared = await annotate(file, 'Process_Billing', 'billing', '--clear-customers');
+  expect(cleared.code).toBe(0);
+  expect(cleared.out).toContain('Customers: ·');
   expect(modelOf(file, 'billing')).toBe(original);
 });
 
