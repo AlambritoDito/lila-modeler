@@ -466,6 +466,8 @@ export function registerAgentTools(
         '`mapId/nodeId`, unless `removeReferences: true`: then they become placeholders named after the ' +
         'process in the same write, listed in `detached`. `removeReferences` does not override the ' +
         'call-activity refusal. ' +
+        'The `poolLinks` of catalog roles that name the process are removed in the same write, those ' +
+        'roles listed in `updatedRoles`. ' +
         'Atomic and locked like every write; `dryRun` writes nothing. Like `lila process delete`.',
       inputSchema: z.object({
         project: projectSchema,
@@ -728,7 +730,8 @@ export function registerAgentTools(
         '`process` is the process id, absent in a version 1 or 2 file) ' +
         'or `{ object, field }`; when no object has that id, `resolved: false` and the unresolved ' +
         'references to it (what `adopt_reference` would adopt). Without `id`: `uses` of every object ' +
-        '(by `<type>/<id>`), every `unresolved` reference, and `duplicateProcessIds` (BPMN process ' +
+        '(by `<type>/<id>`), every `unresolved` reference, `poolLinks` (each role\'s links to scenario ' +
+        'resource pools, with `resolved`), and `duplicateProcessIds` (BPMN process ' +
         'ids declared by more than one process). Derived from the models; read-only.',
       inputSchema: z.object({
         project: catalogProjectSchema,

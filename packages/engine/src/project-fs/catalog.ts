@@ -44,7 +44,7 @@ export interface LilaCatalogTarget {
 
 /** The type fields each type accepts, for the message that lists them. */
 const FIELDS_OF: Readonly<Record<string, string>> = {
-  role: 'unitRef',
+  role: 'unitRef, poolLinks',
   unit: 'parentRef',
   system: 'ownerRef, url',
   document: 'ownerRef, url',

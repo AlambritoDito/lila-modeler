@@ -1547,6 +1547,10 @@ version 1 or 2 project: a warning never makes validation fail.
   no object of the type it expects gets the same code, with `found` when another type has the id.
 - `W-REF-DUPLICADA`: a list field of a catalog object names an id more than once (it counts once).
   No type of this build has a list field yet.
+- `W-ENLACE-POOL`: a `role.poolLinks` link (`docs/CATALOG_TYPES.md` § 7) whose process is not in
+  the repository, or whose pool no scenario of that process has once `extends` is resolved, or a
+  `poolLinks` value that is not a list of pairs without repeats. It comes after the object warnings,
+  in catalog order and then link order. The value is kept as it is.
 - `W-ACTIVIDAD-SIN-RESPONSABLE`: a task (of any kind), sub-process (event sub-processes,
   transactions and ad hoc ones included) or call activity with no `lila:responsibility type="R"`
   (an uppercase `R`, as written by the app and `annotate_element`), whether or not its role
@@ -1558,6 +1562,9 @@ W-ACTIVIDAD-SIN-RESPONSABLE: <element> (process <process>): the activity has no 
 W-REF-SIN-CATALOGO: <type>/<id>: the <field> reference "<ref>" matches no <expected> object in the catalog; it is kept as it is.
 W-REF-SIN-CATALOGO: <type>/<id>: the <field> reference "<ref>" matches no <expected> object in the catalog (a <found> has that id); it is kept as it is.
 W-REF-DUPLICADA: <type>/<id>: <field> lists "<ref>" more than once; it counts once.
+W-ENLACE-POOL: role/<id>: the resource pool link "<pool>" names process <process>, which is not in the repository; it is kept as it is.
+W-ENLACE-POOL: role/<id>: no scenario of process <process> has a resource "<pool>"; the link is kept as it is.
+W-ENLACE-POOL: role/<id>: poolLinks is not a list of { "process", "pool" } pairs without repeats; it is kept as it is.
 ```
 
 ```

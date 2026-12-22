@@ -17,6 +17,7 @@
 import { annotatableElements } from '../bpmn/annotate.js';
 import { messages, type Locale } from '../messages/index.js';
 import type { CatalogObject } from './catalog.js';
+import { hasMalformedPoolLinks, type PoolLinkUse } from './pool-links.js';
 import { processesOf } from './repository.js';
 import type { ProjectDocument } from './types.js';
 import { formatVersionOf } from './upgrade.js';
@@ -31,7 +32,7 @@ import {
   type UsageIndex,
 } from './usage.js';
 
-export type CatalogWarningCode = 'W-REF-SIN-CATALOGO' | 'W-ACTIVIDAD-SIN-RESPONSABLE' | 'W-REF-DUPLICADA';
+export type CatalogWarningCode = 'W-REF-SIN-CATALOGO' | 'W-ACTIVIDAD-SIN-RESPONSABLE' | 'W-REF-DUPLICADA' | 'W-ENLACE-POOL';
 
 /** A warning about an element of a process. */
 export interface ProcessCatalogWarning {
@@ -65,7 +66,19 @@ export interface ObjectCatalogWarning {
   readonly message: string;
 }
 
-export type CatalogWarning = ProcessCatalogWarning | ObjectCatalogWarning;
+/** A warning about the `poolLinks` of a role (RM-03 § 8.2). */
+export interface PoolLinkCatalogWarning {
+  readonly code: 'W-ENLACE-POOL';
+  /** The role, as `<type>/<id>`. */
+  readonly object: string;
+  readonly field: 'poolLinks';
+  /** The pool key of the link; absent, with `process`, for a malformed value. */
+  readonly ref?: string;
+  readonly process?: string;
+  readonly message: string;
+}
+
+export type CatalogWarning = ProcessCatalogWarning | ObjectCatalogWarning | PoolLinkCatalogWarning;
 
 /** The BPMN types `W-ACTIVIDAD-SIN-RESPONSABLE` looks at: tasks, sub-processes and call activities. */
 const ACTIVITY_TYPES: ReadonlySet<string> = new Set([
@@ -134,11 +147,38 @@ export function objectWarnings(
 }
 
 /**
+ * `W-ENLACE-POOL` (RM-03 § 8.2), in catalog order and then link order: a malformed value, or a
+ * link whose process or pool does not exist. `links` is `UsageIndex.poolLinks`.
+ */
+function poolLinkWarnings(document: ProjectDocument, links: readonly PoolLinkUse[], locale: Locale): CatalogWarning[] {
+  const M = messages(locale).codes;
+  const processes = new Set(processesOf(document).map((p) => p.id));
+  const byRole = new Map<string, PoolLinkUse[]>();
+  for (const link of links) {
+    if (link.resolved) continue;
+    const list = byRole.get(link.role);
+    if (list === undefined) byRole.set(link.role, [link]);
+    else list.push(link);
+  }
+  return (document.catalog ?? []).flatMap((object): CatalogWarning[] => {
+    if (object.type !== 'role') return [];
+    const base = { code: 'W-ENLACE-POOL', object: catalogKey(object), field: 'poolLinks' } as const;
+    if (hasMalformedPoolLinks(object)) return [{ ...base, message: M['W-ENLACE-POOL/formato'](base.object) }];
+    return (byRole.get(object.id) ?? []).map(({ process, pool }) => ({
+      ...base,
+      ref: pool,
+      process,
+      message: processes.has(process) ? M['W-ENLACE-POOL/recurso'](base.object, process, pool) : M['W-ENLACE-POOL/proceso'](base.object, pool, process),
+    }));
+  });
+}
+
+/**
  * The catalog warnings of `document`, in process order; inside a process, its unresolved references
  * in the order the usage index lists them, then its activities without a Responsible, each in the
  * order the model is walked (flow elements, a sub-process's content right after it, then lanes).
  * Every `bpmn:process` of the model counts, pools that are not simulated included. The object
- * warnings (`objectWarnings`), which are of the whole repository, follow. `[]` for a
+ * warnings (`objectWarnings`), which are of the whole repository, follow, then `W-ENLACE-POOL`. `[]` for a
  * version 1 or 2 document. `index` is `usageIndex(document)` when the caller already has it.
  * Throws `AnnotationContentLossError` where `usageIndex` would.
  */
@@ -189,5 +229,9 @@ export async function lintCatalog(
       });
     }
   }
-  return [...warnings, ...objectWarnings(document.catalog ?? [], { locale: options.locale })];
+  return [
+    ...warnings,
+    ...objectWarnings(document.catalog ?? [], { locale: options.locale }),
+    ...poolLinkWarnings(document, usage.poolLinks, options.locale ?? 'en'),
+  ];
 }

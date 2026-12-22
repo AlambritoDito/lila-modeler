@@ -327,6 +327,11 @@ export const en: Catalog = {
     'W-REF-SIN-CATALOGO/objeto': (object, field, ref, expected, found) =>
       `${object}: the ${field} reference "${ref}" matches no ${expected} object in the catalog${found === undefined ? '' : ` (a ${found} has that id)`}; it is kept as it is.`,
     'W-REF-DUPLICADA': (object, field, ref) => `${object}: ${field} lists "${ref}" more than once; it counts once.`,
+    'W-ENLACE-POOL/proceso': (object, pool, process) =>
+      `${object}: the resource pool link "${pool}" names process ${process}, which is not in the repository; it is kept as it is.`,
+    'W-ENLACE-POOL/recurso': (object, process, pool) =>
+      `${object}: no scenario of process ${process} has a resource "${pool}"; the link is kept as it is.`,
+    'W-ENLACE-POOL/formato': (object) => `${object}: poolLinks is not a list of { "process", "pool" } pairs without repeats; it is kept as it is.`,
 
     'W-MAPA-ELEMENTO/nodo': (map, item) =>
       `node ${item} (map ${map}): the node is not valid (a missing or mistyped field, an unknown kind, a target without exactly one member, or an id that repeats an earlier one); it is not drawn and is kept in the file.`,

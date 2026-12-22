@@ -332,6 +332,11 @@ export const es: Catalog = {
     'W-REF-SIN-CATALOGO/objeto': (object, field, ref, expected, found) =>
       `${object}: la referencia ${field} "${ref}" no coincide con ningún objeto ${expected} del catálogo${found === undefined ? '' : ` (un ${found} tiene ese id)`}; se conserva tal cual.`,
     'W-REF-DUPLICADA': (object, field, ref) => `${object}: ${field} lista "${ref}" más de una vez; cuenta una vez.`,
+    'W-ENLACE-POOL/proceso': (object, pool, process) =>
+      `${object}: el vínculo con el pool de recursos "${pool}" nombra el proceso ${process}, que no está en el repositorio; se conserva tal cual.`,
+    'W-ENLACE-POOL/recurso': (object, process, pool) =>
+      `${object}: ningún escenario del proceso ${process} tiene un recurso "${pool}"; el vínculo se conserva tal cual.`,
+    'W-ENLACE-POOL/formato': (object) => `${object}: poolLinks no es una lista de pares { "process", "pool" } sin repetidos; se conserva tal cual.`,
 
     'W-MAPA-ELEMENTO/nodo': (map, item) =>
       `nodo ${item} (mapa ${map}): el nodo no es válido (un campo ausente o de tipo incorrecto, un tipo desconocido, un destino sin exactamente un miembro o un id que repite uno anterior); no se dibuja y se conserva en el archivo.`,
