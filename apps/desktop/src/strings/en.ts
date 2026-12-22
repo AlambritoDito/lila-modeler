@@ -148,6 +148,9 @@ export const en = {
   /** #951: an archive entry that does not match its CRC-32 (`E-ARCHIVO-DANADO`). */
   archivoDanado: (entrada: string) =>
     `The .lila file is damaged: ${entrada} does not match its checksum. Nothing was changed. Open a backup or a recovery copy, or ask for the file again.`,
+  /** #1056: a save refused because of the version of the `.lila` it would replace. */
+  archivoMasNuevo: (archivo: string, version: number) =>
+    `Nothing was written: "${archivo}" declares format version ${version}, which this version of Lila Modeler cannot read (a newer one may have written it). Save under another name.`,
   /** #817: a copy refused because of the folder the project was opened from (`keptEntries.ts`, `CopySourceError`). */
   copiaOrigen: {
     noCopiable: (entrada: string, origen: string) =>

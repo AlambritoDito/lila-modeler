@@ -4,11 +4,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
-import { strToU8, unzipSync } from 'fflate';
+import { strToU8, unzipSync, zipSync } from 'fflate';
 
 import { ARCHIVE_BYTES, decodeLila, decodeLilaArchive, encodeLila, ProjectFormatError, withCatalog } from '../../src/project/index.js';
 import type { ProjectDocument } from '../../src/project/index.js';
 import {
+  createLilaProject,
   isLilaPath,
   isOwnSnapshot,
   openLilaProcess,
@@ -443,5 +444,86 @@ describe('folder → .lila (#816, RM-04 § 9.1)', () => {
     const at = Buffer.from(bytes).indexOf(Buffer.from(att)) - 30;
     expect(new DataView(bytes.buffer).getUint32(at, true)).toBe(0x04034b50);
     expect(new DataView(bytes.buffer).getUint16(at + 8, true)).toBe(0);
+  });
+});
+
+describe('a .lila of a version this build cannot read is never replaced (#1056)', () => {
+  const manifest = (version: unknown): Uint8Array =>
+    strToU8(JSON.stringify({ version, id: 'p1', name: 'pedido', model: { id: 'Process_1', name: 'model.bpmn', revision: 1 } }));
+  /** Stored, so a byte of an entry can be changed in place. */
+  const zip = (entries: Record<string, Uint8Array>): Uint8Array => zipSync(entries, { level: 0 });
+  const newer = (version: unknown = 4, extra: Record<string, Uint8Array> = {}): Uint8Array =>
+    zip({ 'lila-project.json': manifest(version), 'model.bpmn': strToU8(XML), ...extra });
+  /** `bytes` with the first `from` in it turned into `to`, of the same length. */
+  const patch = (bytes: Uint8Array, from: string, to: string): Uint8Array => {
+    const out = Buffer.from(bytes);
+    out.write(to, out.indexOf(from));
+    return new Uint8Array(out);
+  };
+  /** `bytes` with the compression method of the central record of `notes.txt` set to 93. */
+  const otherMethod = (bytes: Uint8Array): Uint8Array => {
+    const out = Buffer.from(bytes);
+    out.writeUInt16LE(93, out.lastIndexOf('notes.txt') - 46 + 10);
+    return new Uint8Array(out);
+  };
+  const notes = { 'notes.txt': strToU8('keep me') };
+
+  const newerArchives: readonly (readonly [string, Uint8Array])[] = [
+    ['version 4', newer()],
+    ['version 0', newer(0)],
+    ['version 2.5', newer(2.5)],
+    ['no model.bpmn', zip({ 'lila-project.json': manifest(4) })],
+    ['an entry path this build refuses', newer(4, { '../out': strToU8('x') })],
+    ['another entry with a wrong CRC-32', patch(newer(4, notes), 'keep me', 'KEEP me')],
+    ['a compression method this build does not know', otherMethod(newer(4, notes))],
+    ['another name in a local header', patch(newer(4, notes), 'notes.txt', 'NOTES.txt')],
+  ];
+  const writes = [
+    ['Save As', { saveAs: true }],
+    ['Save As, overwrite', { saveAs: true, overwrite: true }],
+    ['a save in place', {}],
+    ['a write that keeps nothing', { overwrite: true, preserved: null }],
+  ] as const;
+
+  it.each(newerArchives)('%s: every write is refused and the file is left as it was', async (_name, bytes) => {
+    const dir = await carpeta();
+    const file = join(dir, 'newer.lila');
+    await writeFile(file, bytes);
+    for (const [, options] of writes) {
+      for (const id of ['p1', 'other']) {
+        await expect(writeLilaFile(file, documento({ id }), options)).rejects.toMatchObject({ code: 'E-MANIFEST', file: 'newer.lila' });
+      }
+    }
+    expect(new Uint8Array(await readFile(file))).toEqual(bytes);
+    expect(await readdir(dir)).toEqual(['newer.lila']);
+  });
+
+  const unreadable: readonly (readonly [string, Uint8Array])[] = [
+    ['not a ZIP', strToU8('not a zip')],
+    ['empty', new Uint8Array()],
+    ['truncated', newer().slice(0, -30)],
+    ['a manifest that does not match its CRC-32', patch(newer(), '"version":4', '"version":5')],
+    ['a manifest that is not JSON', zip({ 'lila-project.json': strToU8('{'), 'model.bpmn': strToU8(XML) })],
+    ['a version that is not a number', newer('4')],
+  ];
+  it.each(unreadable)('%s: «Save as» replaces it, as before', async (_name, bytes) => {
+    const file = join(await carpeta(), 'old.lila');
+    await writeFile(file, bytes);
+    await writeLilaFile(file, documento(), { saveAs: true });
+    expect((await readLilaFile(file)).document.id).toBe('p1');
+  });
+
+  it('create_project with overwrite says it in the caller\'s language and writes nothing', async () => {
+    const file = join(await carpeta(), 'newer.lila');
+    await writeFile(file, newer());
+    const request = {
+      path: file,
+      name: 'P',
+      bpmn: await readFile(new URL('../../../../examples/pedido/model.bpmn', import.meta.url), 'utf8'),
+      overwrite: true,
+    };
+    await expect(createLilaProject(request)).rejects.toThrow(/^E-MANIFEST: nothing was written: .*newer\.lila declares format version 4.*Choose another name/);
+    await expect(createLilaProject({ ...request, locale: 'es' })).rejects.toThrow(/^E-MANIFEST: no se escribió nada: .*declara la versión de formato 4.*Elige otro nombre/);
+    expect(new Uint8Array(await readFile(file))).toEqual(newer());
   });
 });

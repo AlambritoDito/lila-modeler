@@ -114,6 +114,8 @@ export const es: Strings = {
   /** #951: an archive entry that does not match its CRC-32 (`E-ARCHIVO-DANADO`). */
   archivoDanado: (entrada: string) =>
     `El archivo .lila está dañado: ${entrada} no coincide con su suma de verificación. No se modificó. Abre una copia de seguridad o de recuperación, o pide el archivo de nuevo.`,
+  archivoMasNuevo: (archivo: string, version: number) =>
+    `No se escribió nada: "${archivo}" declara la versión de formato ${version}, que esta versión de Lila Modeler no entiende (puede ser de una más nueva). Guárdalo con otro nombre.`,
   copiaOrigen: {
     noCopiable: (entrada, origen) =>
       `La copia no se guardó: "${entrada}", en ${origen}, no se pudo leer o su nombre no se puede copiar (mira los problemas que se mostraron al abrir el proyecto). No se escribió nada. Corrígelo o cámbiale el nombre allí y vuelve a guardar.`,

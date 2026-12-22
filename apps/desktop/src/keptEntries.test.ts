@@ -180,6 +180,20 @@ describe('«Save as» of a .lila on the desktop (#690)', () => {
     expect(await keptIn(target)).toEqual(KEPT);
   });
 
+  it('a .lila of a newer format version is not replaced, and is not taken as the source (#1056)', async () => {
+    const target = join(dir, 'nuevo.lila');
+    const before = zipSync({ 'lila-project.json': strToU8('{"version":4}') });
+    await writeFile(target, before);
+    await expect(writeProjectKeeping(sources, target, documento(), { saveAs: true, overwrite: true })).rejects.toMatchObject({
+      code: 'E-MANIFEST',
+      file: 'nuevo.lila',
+      version: 4,
+    });
+    expect(new Uint8Array(await readFile(target))).toEqual(before);
+    expect(sources.size).toBe(0);
+    for (const locale of ['en', 'es'] as const) expect(desktopStrings(locale).archivoMasNuevo('nuevo.lila', 4)).toContain('nuevo.lila');
+  });
+
   it('a project that was never read from a .lila is saved as before, with nothing kept', async () => {
     const copy = join(dir, 'nuevo.lila');
     await writeProjectKeeping(sources, copy, documento(), { saveAs: true });

@@ -41,6 +41,7 @@ import { parseMenuState } from './menuState.js';
 import { findBpmnArg, isBpmnPath, isLilaPath, openPathRequest, withLilaExtension } from './openPath.js';
 import {
   asProjectIOError,
+  NewerLilaError,
   diskState,
   isOwnSnapshot,
   isRecordableProject,
@@ -413,7 +414,12 @@ function strings(): Strings {
 
 /** A disk refusal as the renderer gets it; a damaged archive is said in the app's language (#951). */
 function ioError(error: ProjectIOError): Error {
-  const message = error.damagedEntry === undefined ? error.message : strings().archivoDanado(JSON.stringify(error.damagedEntry));
+  const message =
+    error instanceof NewerLilaError
+      ? strings().archivoMasNuevo(error.file, error.version)
+      : error.damagedEntry === undefined
+        ? error.message
+        : strings().archivoDanado(JSON.stringify(error.damagedEntry));
   return new Error(`${error.code}: ${message}`);
 }
 

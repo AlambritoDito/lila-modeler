@@ -1028,7 +1028,9 @@ destruía, con adjuntos o sin ellos. 1.0.x lo sigue haciendo. Las reglas de abaj
   abierto se rechaza así: un «Guardar como» sobre un archivo existente que no se puede leer o no es
   un ZIP, una vez que el usuario confirmó sustituirlo, **lo sustituye** — es un destino, no el
   archivo de este proyecto, y la copia lleva las entradas conservadas propias del repositorio
-  abierto (§ 9.1).
+  abierto (§ 9.1). La única excepción (#1056): un `.lila` cuyo manifiesto declara una versión de
+  formato que esta versión no sabe leer no se reemplaza nunca, con ninguna escritura
+  (`E-MANIFEST`; [formato del proyecto](PROJECT_FORMAT.md)).
 - **Un archivo cuyos registros no concuerdan entre sí o con su contenido se rechaza** con
   `LILA-ARCHIVE-DAMAGED` (`E-ARCHIVO-DANADO`), nunca se lee truncado: esa regla es de #845 (un
   recuento de entradas que dio la vuelta, un tamaño que miente, un directorio que no está donde dice
