@@ -91,8 +91,9 @@ export function EvaluacionRiesgo({ riesgo, objetos, editable, descartar, salida,
   /** `fecha` as of now, not as of the last render: «Close» asks right after the blur that writes it. */
   const tecleada = useRef<string | null>(null);
   const campoFecha = useRef<HTMLInputElement>(null);
-  /** A held choice is on its way to the file: not dropped. */
+  /** A held choice, or the date, is on its way to the file: not dropped. */
   const escribiendo = useRef(false);
+  const fechando = useRef(false);
   /** The scale select stays once shown: re-pointing the only scale must not take it, and the focus, away. */
   const conSelector = useRef(false);
 
@@ -162,7 +163,15 @@ export function EvaluacionRiesgo({ riesgo, objetos, editable, descartar, salida,
     if (peticion === null) return;
     // Kept until the write is done: dropped before it, the selects a held scale brought would go, and the focus with them.
     escribiendo.current = true;
-    void onEvaluar(peticion).then(() => { escribiendo.current = false; setBorrador(NADA); });
+    void onEvaluar(peticion).then((escrito) => {
+      escribiendo.current = false;
+      // Refused: still held.
+      if (escrito === null) return;
+      // What was held on another scale goes with this write, and is said.
+      const otras = campos({ por: new Map([...por].filter(([id]) => id !== clave)) });
+      if (otras.length > 0) salida.descartado(otras.join(', '));
+      setBorrador(NADA);
+    });
   }
 
   function elegirNivel(par: RiskBasis, eje: Eje, texto: string): void {
@@ -174,17 +183,19 @@ export function EvaluacionRiesgo({ riesgo, objetos, editable, descartar, salida,
     intentar(elegida, { ...pares, [par]: valor === null && !hayValores(antes) ? undefined : valor });
   }
 
-  /** The names of the fields `held` holds a choice of. */
-  function campos(held: Pick<Retenido, 'escala' | 'por'>): string[] {
-    const elegidos = [...held.por.values()];
+  /** The names of the fields `held` holds a choice of, with the scale when it is not the risk's own. */
+  function campos(held: { readonly escala?: string | undefined; readonly por: Retenido['por'] }): string[] {
     return [
       ...(held.escala !== undefined ? [S.catalogo.panel.campos.scaleRef] : []),
-      ...PARES.filter((par) => elegidos.some((p) => p[par] !== undefined)).map((par) => E.pares[par]),
+      ...[...held.por].flatMap(([id, elegidos]) => {
+        const otra = id !== referencia && escalas.length > 1 ? escalas.find((o) => o.id === id)?.name : undefined;
+        return PARES.filter((par) => elegidos[par] !== undefined).map((par) => (otra === undefined ? E.pares[par] : `${E.pares[par]} (${otra})`));
+      }),
     ];
   }
 
   useSalida(salida, () => {
-    const escrita = tecleada.current !== null && tecleada.current !== (typeof riesgo['assessedOn'] === 'string' ? riesgo['assessedOn'] : '');
+    const escrita = !fechando.current && tecleada.current !== null && tecleada.current !== (typeof riesgo['assessedOn'] === 'string' ? riesgo['assessedOn'] : '');
     const lista = [...(escribiendo.current ? [] : campos(borrador)), ...(escrita || campoFecha.current?.validity.badInput === true ? [E.fecha] : [])];
     return lista.length > 0 ? lista.join(', ') : null;
   });
@@ -263,10 +274,14 @@ export function EvaluacionRiesgo({ riesgo, objetos, editable, descartar, salida,
   const confirmarFecha = (input: HTMLInputElement): void => {
     // Esc and «Close» take the focus away too: not a confirmation. A date half typed is not a cleared one.
     if (fecha === null || descartar.current || input.validity.badInput) return;
-    // The date alone: no level or scale the person did not choose. The engine may refuse it.
-    if (fecha !== fechaGuardada) void onEvaluar({ assessedOn: fecha === '' ? null : fecha });
-    tecleada.current = null;
-    setFecha(null);
+    const dejar = (): void => { tecleada.current = null; setFecha(null); };
+    if (fecha === fechaGuardada) { dejar(); return; }
+    // The date alone: no level or scale the person did not choose. Refused, it stays in the field, not saved.
+    fechando.current = true;
+    void onEvaluar({ assessedOn: fecha === '' ? null : fecha }).then((escrito) => {
+      fechando.current = false;
+      if (escrito !== null && tecleada.current === fecha) dejar();
+    });
   };
 
   const nombreEscala = propia?.name ?? (sinResolver ? S.catalogo.noEnCatalogo(String(referencia)) : escalas.length === 1 ? escalas[0]!.name : falta ? E.elegirEscala : E.seCrea);

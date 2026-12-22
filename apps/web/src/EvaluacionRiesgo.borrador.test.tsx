@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 /** #1044: the risk editor saves only what was chosen, and says what it drops. */
 import { catalogObjectText, type CatalogObject } from '@lila-modeler/engine/project';
+import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   boton, control, crear, deshacer, desmontar, detalle, doc, elegir, montar, objeto, pulsar, seleccionar, teclear, tecla,
@@ -41,6 +42,12 @@ const fecha = (d: HTMLElement, etiqueta: string = E.fecha): HTMLInputElement => 
 /** Chrome holds a date with no year as an empty value with `badInput`; jsdom does not. */
 const aMedias = (input: HTMLInputElement): void => { Object.defineProperty(input, 'validity', { configurable: true, value: { badInput: true } }); };
 const escape = (d: HTMLElement): Promise<void> => tecla(d.querySelector('dialog')!, 'Escape');
+/** A real click on «Close»: pointer down (its default, moving the focus, is prevented), then click. */
+const cierra = async (d: HTMLElement): Promise<void> => {
+  const b = boton(d, P.cerrar);
+  await act(async () => { if (b.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }))) b.focus(); });
+  await pulsar(b);
+};
 
 describe('held choices belong to their scale (#1044)', () => {
   it.each([['Overbooking', OVERBOOKING], ['constructor', 'constructor']])('%s: back to 5 x 5 writes nothing of 3 x 3', async (_, id) => {
@@ -183,5 +190,89 @@ describe('a dropped draft is announced (#1044)', () => {
     await pulsar(boton(d, P.cerrar));
     expect(abierto(d)).toBe(false);
     expect(texto(OVERBOOKING)).toBe(antes);
+  });
+});
+
+describe('leaving commits first, and a refused commit is pending (#1044)', () => {
+  it.each([
+    ['Card fraud at the desk', '2026-12-01', E.rechazo.reparar],
+    ['Constructor', '12026-12-01', E.rechazo.fecha],
+  ])('Close with the focus on a refused date of «%s» holds, with the refusal shown', async (riesgo, dia, motivo) => {
+    const d = await abrir(riesgo);
+    const antes = JSON.stringify(doc.catalog);
+    await teclear(fecha(d), dia);
+    await cierra(d);
+    expect(abierto(d)).toBe(true);
+    expect(d.querySelector('.catalogo-error')!.textContent).toBe(T.catalogo.error(motivo));
+    expect(aviso(d)).toBe(P.sinGuardar(E.fecha, riesgo));
+    expect(document.activeElement).toBe(fecha(d));
+    await cierra(d);
+    expect(abierto(d)).toBe(false);
+    expect(JSON.stringify(doc.catalog)).toBe(antes);
+  });
+
+  it.each([['Close', cierra], ['Esc', escape]])('Esc on a full date, then %s: discarded, nothing written', async (_, segundo) => {
+    const d = await abrir('Constructor');
+    await teclear(fecha(d), '2026-12-01');
+    await escape(d);
+    expect(abierto(d)).toBe(true);
+    await segundo(d);
+    expect(abierto(d)).toBe(false);
+    expect(objeto('constructor')).toEqual(UNASSESSED);
+  });
+
+  it('a date edited after the warning is committed by Close, not discarded', async () => {
+    const d = await abrir('Constructor');
+    await teclear(fecha(d), '2026-12-01');
+    await escape(d);
+    await teclear(fecha(d), '2026-12-02');
+    expect(aviso(d)).toBe('');
+    await cierra(d);
+    expect(abierto(d)).toBe(false);
+    expect(objeto('constructor').assessedOn).toBe('2026-12-02');
+  });
+
+  it('a held key does not close again', async () => {
+    const d = await abrir('Constructor');
+    await teclear(fecha(d), '2026-12-01');
+    await escape(d);
+    await act(async () => { d.querySelector('dialog')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', repeat: true, bubbles: true, cancelable: true })); });
+    expect(abierto(d)).toBe(true);
+  });
+
+  it('a level held on another scale is named, and said when a write drops it', async () => {
+    const d = await abrir('Overbooking');
+    await elige(d, ESCALA, SCALE_3X3.id);
+    await elige(d, II, '2');
+    await elige(d, ESCALA, SCALE_5X5);
+    const campo = `${E.pares.inherent} (3 x 3)`;
+    await escape(d);
+    expect(aviso(d)).toBe(P.sinGuardar(campo, 'Overbooking'));
+    await elige(d, E.ejes.residualImpact, '1');
+    expect(objeto(OVERBOOKING)).toMatchObject({ scaleRef: SCALE_5X5, inherentImpact: 3, residualImpact: 1 });
+    expect(aviso(d)).toBe(T.tabla.descartada(campo, 'Overbooking'));
+  });
+
+  it.each(['keyup', 'focusout'])('the warning goes when the half date is emptied by hand (%s)', async (evento) => {
+    const d = await abrir('Constructor');
+    aMedias(fecha(d));
+    await escape(d);
+    expect(aviso(d)).not.toBe('');
+    Object.defineProperty(fecha(d), 'validity', { configurable: true, value: { badInput: false } });
+    await act(async () => { fecha(d).dispatchEvent(new FocusEvent(evento, { bubbles: true })); });
+    expect(aviso(d)).toBe('');
+  });
+
+  it('«discarded» goes once the choice is made again and written', async () => {
+    const d = await abrir('Lost key cards');
+    await crear(d, 'risk-scale', 'New one');
+    const nueva = doc.catalog!.find((o) => o.name === 'New one')!;
+    await elegir(d, 'Lost key cards');
+    await elige(d, ESCALA, nueva.id);
+    await deshacer(d);
+    expect(aviso(d)).not.toBe('');
+    await elige(d, LI, '5');
+    expect(objeto(LOST_KEYS).revision).toBe(2);
+    expect(aviso(d)).toBe('');
   });
 });
