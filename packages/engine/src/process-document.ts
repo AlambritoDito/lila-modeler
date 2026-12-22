@@ -53,6 +53,7 @@ import type { ProcessIR } from './core/ir.js';
 import type { RunResult } from './core/result.js';
 import { messages, type Locale } from './messages/index.js';
 import { isSilentWhenAbsent, type CatalogObject, type KnownCatalogType } from './project/catalog.js';
+import { CONTROL_TOKENS } from './project/catalog-values.js';
 import { byName, riskAssessment, type RiskBasis } from './project/risk-views.js';
 // Type only: `raci-view.ts` imports this module.
 import type { RoleAssignments } from './project/raci-view.js';
@@ -257,6 +258,20 @@ export function catalogName(
   return ofType!.names.get(found.name)! > 1 ? `${found.name} (${id})` : found.name;
 }
 
+/**
+ * A catalog value Lila has words for, as the manual and the risk report say it (#1082): `say` of one
+ * of `tokens`. Anything else is never printed, as it may name a person: it reads as left out when
+ * `withoutPersonValues` put its label there, else as a value Lila does not know. '' when nothing is
+ * stored.
+ */
+export function storedValueText(value: unknown, tokens: readonly unknown[], say: (token: string) => string, locale: Locale): string {
+  if (value === undefined || value === null || value === '') return '';
+  if (typeof value === 'string' && tokens.includes(value)) return say(value);
+  const C = messages(locale).cli;
+  // The label of `withoutPersonValues` reads the same as `docPersonOmitted`.
+  return value === C.docPersonOmitted() ? value : C.docUnknownValue();
+}
+
 /** The process or one element, with its `lila:*Ref` ids. */
 interface RiskScope {
   /** The element's id; absent for the process. */
@@ -341,11 +356,14 @@ function riskSection(
     const control = controls?.get(id);
     if (control === undefined) return [listed('controlRef', id), '', '', '', ''];
     const { kind, frequency } = control;
+    // `export doc` prints them as stored; the manual words them (#1082).
+    const said = (value: unknown, tokens: readonly string[], say: (token: string) => string): string =>
+      chapter ? storedValueText(value, tokens, say, locale) : typeof value === 'string' ? say(value) : '';
     return [
       listed('controlRef', id),
       owner(control),
-      typeof kind === 'string' ? C.docRiskControlKind(kind) : '',
-      typeof frequency === 'string' ? C.docRiskFrequency(frequency) : '',
+      said(kind, CONTROL_TOKENS.kind, C.docRiskControlKind),
+      said(frequency, CONTROL_TOKENS.frequency, C.docRiskFrequency),
       control.key === true ? C.docRiskKey() : '',
     ];
   };

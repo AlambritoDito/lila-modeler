@@ -13,9 +13,9 @@ import { readAnnotations, readElementLabels, readTextNotes, type ElementLabel } 
 import { NO_PROCESS, parseBpmn, type ParseResult } from './bpmn/parse.js';
 import { renderSvg } from './bpmn/render-svg.js';
 import { agentToolMessages, messages, type Locale } from './messages/index.js';
-import { build, catalogName, indexCatalog, pictureScale, WIDE, type CellLink, type DocBlock, type DocumentChartImage, type ProcessDocument } from './process-document.js';
+import { build, catalogName, indexCatalog, pictureScale, storedValueText, WIDE, type CellLink, type DocBlock, type DocumentChartImage, type ProcessDocument } from './process-document.js';
 import { readableField, type CatalogObject, type KnownCatalogType } from './project/catalog.js';
-import { TIME_UNITS } from './project/catalog-values.js';
+import { CONTROL_TOKENS, KPI_TOKENS, TIME_UNITS } from './project/catalog-values.js';
 import { personRule, withoutPersonValues } from './project/insights-persons.js';
 import { kpiReadings, type KpiReading } from './project/kpi-readings.js';
 import { processTree, type ProcessTree } from './project/process-tree.js';
@@ -571,10 +571,8 @@ async function catalogParts(
     referencesOf(object).flatMap((r) => (r.field === field && r.id !== '' ? [named(r.type as KnownCatalogType, r.id)] : [])).join(', ');
   const text = (value: unknown): string => (typeof value === 'string' || typeof value === 'number' ? String(value) : '');
   const shownText = personHider(document, persons, C);
-  const token = (object: CatalogObject, field: string, say: (value: string) => string): string => {
-    const value = readableField(object, field);
-    return typeof value === 'string' ? say(value) : '';
-  };
+  const token = (object: CatalogObject, field: string, tokens: readonly string[], say: (value: string) => string): string =>
+    storedValueText(object[field], tokens, say, locale);
   const yes = (value: unknown): string => (value === true ? T.raciViewYes() : value === false ? T.raciViewNo() : '');
   const assessment = (risk: CatalogObject, basis: RiskBasis): string => {
     const at = riskAssessment(catalog, risk.id, basis);
@@ -633,7 +631,7 @@ async function catalogParts(
   const field = (header: string, key: string, width = 2.5): Column => [header, width, (o) => refs(o, key)];
   const owner = field(C.docRiskOwner(), 'ownerRef');
   const url: Column = [C.manualColumn('url'), 3, (o) => text(o.url)];
-  const frequency: Column = [C.docRiskFrequencyHeader(), 2, (o) => token(o, 'frequency', C.docRiskFrequency)];
+  const frequency: Column = [C.docRiskFrequencyHeader(), 2, (o) => token(o, 'frequency', CONTROL_TOKENS.frequency, C.docRiskFrequency)];
   const own: Readonly<Record<Exclude<AnnexType, 'person'>, readonly Column[]>> = {
     role: [field(C.docUnit(), 'unitRef')],
     unit: [field(C.manualColumn('parent'), 'parentRef')],
@@ -654,19 +652,21 @@ async function catalogParts(
     ],
     control: [
       owner,
-      [C.docRiskKind(), 2, (o) => token(o, 'kind', C.docRiskControlKind)],
-      [C.riskReportColumn('method'), 2, (o) => token(o, 'method', C.riskReportMethod)],
+      [C.docRiskKind(), 2, (o) => token(o, 'kind', CONTROL_TOKENS.kind, C.docRiskControlKind)],
+      [C.riskReportColumn('method'), 2, (o) => token(o, 'method', CONTROL_TOKENS.method, C.riskReportMethod)],
       frequency,
       [C.docRiskKey(), 1.2, (o) => yes(readableField(o, 'key'))],
       field(C.manualColumn('evidence'), 'evidenceRefs'),
     ],
     kpi: [
       owner,
-      [C.manualColumn('measuredIn'), 1.5, (o) => unitText(text(readableField(o, 'unit')), shownText)],
+      [C.manualColumn('measuredIn'), 1.5, (o) =>
+        // A unit is free text: every readable one is known.
+        storedValueText(o['unit'], [readableField(o, 'unit')], (unit) => unitText(unit, shownText), locale)],
       [C.manualColumn('target'), 1.5, (o) => text(readableField(o, 'target'))],
-      [C.manualColumn('direction'), 2, (o) => token(o, 'direction', C.manualKpiDirection)],
+      [C.manualColumn('direction'), 2, (o) => token(o, 'direction', KPI_TOKENS.direction, C.manualKpiDirection)],
       frequency,
-      [C.manualColumn('source'), 2, (o) => token(o, 'source', C.manualKpiSource)],
+      [C.manualColumn('source'), 2, (o) => token(o, 'source', KPI_TOKENS.source, C.manualKpiSource)],
     ],
   };
   const columnsOf = (type: AnnexType): readonly Column[] =>
