@@ -651,13 +651,9 @@ function assertLilaFile(file: string, locale: Locale): void {
   if (!isLilaPath(path) || (existsSync(path) && statSync(path).isDirectory())) throw new Error(messages(locale).cli.processNotLila(path));
 }
 
-/** A `type` argument of a catalog sheet: one of the types that have a table. */
+/** A `type` argument of a catalog sheet: one of the known types (every one has a table). */
 function tableType(type: string, locale: Locale): TableCatalogType {
-  if (!isTableCatalogType(type)) {
-    const T = agentToolMessages(locale);
-    const accepted = CATALOG_TABLE_TYPES.join(', ');
-    throw new Error(isKnownCatalogType(type) ? T.catalogNoSheet(type, accepted) : T.catalogUnknownType(type, accepted));
-  }
+  if (!isTableCatalogType(type)) throw new Error(agentToolMessages(locale).catalogUnknownType(type, CATALOG_TABLE_TYPES.join(', ')));
   return type;
 }
 

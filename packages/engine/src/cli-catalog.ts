@@ -418,7 +418,7 @@ async function exportCommand(argv: readonly string[], locale: Locale): Promise<n
   if (out === undefined) return usageError('export', C.processMissingOption('--out <file.xlsx|file.csv>'), lang);
   const format = tableFormatOf(out, lang);
   const type = text(values.type);
-  if (format === 'csv' && type === undefined) return usageError('export', `${T.catalogCsvType()} ${C.processMissingOption('--type role|unit|system|document')}`, lang);
+  if (format === 'csv' && type === undefined) return usageError('export', `${T.catalogCsvType()} ${C.processMissingOption(TYPE_OPTION)}`, lang);
   const sheet = await exportLilaCatalogSheet({ file: positionals[0]!, format, type, locale: lang });
   const file = writeExportFile(out, sheet.data, { overwrite: values.force === true, source: sheet.file, locale: lang });
   console.log(T.catalogExported(file));
@@ -456,7 +456,7 @@ async function importCommand(argv: readonly string[], locale: Locale): Promise<n
   const [file, sheet] = positionals as [string, string];
   const type = text(values.type);
   if (tableFormatOf(sheet, lang) === 'csv' && type === undefined) {
-    return usageError('import', `${agentToolMessages(lang).catalogCsvType()} ${C.processMissingOption('--type role|unit|system|document')}`, lang);
+    return usageError('import', `${agentToolMessages(lang).catalogCsvType()} ${C.processMissingOption(TYPE_OPTION)}`, lang);
   }
   const result = await importLilaCatalogSheet({
     file,

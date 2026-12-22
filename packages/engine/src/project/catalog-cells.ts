@@ -5,6 +5,7 @@
  */
 import { csvUnprefix } from '../csv.js';
 import type { ReadCell } from '../xlsx-read.js';
+import { CONTROL_TOKENS, isDate, parseIdListCell } from './catalog-values.js';
 import type { CatalogAttribute } from './catalog.js';
 
 /**
@@ -28,7 +29,7 @@ type TableColumnKind =
 /** A cell parsed for its column: the value (`undefined` = absent), or why the cell is refused. */
 export type ParsedCatalogCell =
   | { readonly value: unknown }
-  | { readonly reason: 'cell-type' | 'invalid'; readonly message: string };
+  | { readonly reason: 'cell-type' | 'invalid' | 'duplicate-reference'; readonly message: string };
 
 export interface ParseCatalogCellOptions {
   readonly format: 'xlsx' | 'csv';
@@ -38,6 +39,27 @@ export interface ParseCatalogCellOptions {
   readonly key?: string | undefined;
 }
 
+/** The nesting a JSON cell may have: no field of the catalog needs more, and writing recurses over it. */
+const MAX_DEPTH = 64;
+
+/** `true` when `text` opens more than `MAX_DEPTH` arrays or objects inside one another. */
+function tooDeep(text: string): boolean {
+  let depth = 0;
+  let quoted = false;
+  for (let at = 0; at < text.length; at++) {
+    const c = text[at];
+    if (quoted) {
+      if (c === '\\') at++;
+      else if (c === '"') quoted = false;
+    } else if (c === '"') quoted = true;
+    else if (c === '[' || c === '{') {
+      if (++depth > MAX_DEPTH) return true;
+    } else if (c === ']' || c === '}') depth--;
+  }
+  return false;
+}
+
+const NUMBER = /^\s*[-+]?(\d+(\.\d*)?|\.\d+)(e[-+]?\d+)?\s*$/i;
 const ATTRIBUTES_SHAPE = '"attributes" must be a list of { "name", "value" } text pairs.';
 
 /** The text of a cell: a CSV's `'` prefix undone (`csvUnprefix`), numbers and booleans as their canonical text. */
@@ -67,7 +89,9 @@ function attributesOf(value: unknown): readonly CatalogAttribute[] | null {
  * kind (an empty list too, RM-03 § 2.6); a date-typed cell is refused (`cell-type`) wherever text or
  * an id is expected; a numeric or boolean cell in a text column is its canonical text (`7`, `0.5`,
  * `TRUE`). Companion and attachment cells are read as text, never as a value to write. A CSV cell
- * first loses the `'` its export added (`csvUnprefix`).
+ * first loses the `'` its export added (`csvUnprefix`). A boolean is `TRUE`/`true`/`1` or, meaning
+ * absent, `FALSE`/`false`/`0`; a date is the text `YYYY-MM-DD`; an enum is its token; a list of ids
+ * is `parseIdListCell`; every `json` column holds a list.
  */
 export function parseCatalogCell(kind: TableColumnKind, cell: ReadCell | undefined, options: ParseCatalogCellOptions): ParsedCatalogCell {
   const key = options.key ?? kind;
@@ -90,6 +114,7 @@ export function parseCatalogCell(kind: TableColumnKind, cell: ReadCell | undefin
       }
       if (text === undefined) return { value: undefined };
       let value: unknown;
+      if (tooDeep(text)) return { reason: 'invalid', message: `"${key}" is nested too deeply.` };
       try {
         value = JSON.parse(text);
       } catch {
@@ -99,6 +124,8 @@ export function parseCatalogCell(kind: TableColumnKind, cell: ReadCell | undefin
         const attributes = attributesOf(value);
         if (attributes === null) return { reason: 'invalid', message: ATTRIBUTES_SHAPE };
         value = attributes;
+      } else if (!Array.isArray(value)) {
+        return { reason: 'invalid', message: `"${key}" must be a JSON list.` };
       }
       return { value: Array.isArray(value) && value.length === 0 ? undefined : value };
     }
@@ -106,18 +133,49 @@ export function parseCatalogCell(kind: TableColumnKind, cell: ReadCell | undefin
     case 'attachmentSize': {
       if (options.date === true) return dateRefused;
       if (text === undefined) return { value: undefined };
-      const number = typeof cell === 'number' ? cell : /^\s*[-+]?(\d+(\.\d*)?|\.\d+)(e[-+]?\d+)?\s*$/i.test(text) ? Number(text) : Number.NaN;
+      const number = typeof cell === 'number' ? cell : NUMBER.test(text) ? Number(text) : Number.NaN;
       if (!Number.isFinite(number)) return { reason: 'cell-type', message: `"${key}" must be a number.` };
       if (kind === 'revision' && !Number.isSafeInteger(number)) return { reason: 'cell-type', message: `"${key}" must be a whole number.` };
       return { value: number };
     }
-    case 'idList':
-    case 'boolean':
-    case 'number':
-    case 'date':
-    case 'enum':
-      // No type of this build has such a column, and the table does not write them per RM-03 § 10 yet:
-      // refused rather than decoded in a way the export may not match (#822 follow-up).
-      return { reason: 'invalid', message: `"${key}" is a ${kind} column, which this build cannot import yet.` };
+    case 'idList': {
+      if (options.date === true) return dateRefused;
+      if (text === undefined) return { value: undefined };
+      const list = parseIdListCell(text);
+      if ('refusal' in list) {
+        const why = list.refusal === 'invalid' ? 'must be ids separated by "; ", or a JSON list of ids' : `lists "${list.detail}" more than once`;
+        return { reason: list.refusal, message: `"${key}" ${why}.` };
+      }
+      return { value: list.ids.length === 0 ? undefined : list.ids };
+    }
+    case 'boolean': {
+      if (options.date === true) return dateRefused;
+      const token = text?.trim() ?? '';
+      if (token === 'TRUE' || token === 'true' || token === '1') return { value: true };
+      if (token === '' || token === 'FALSE' || token === 'false' || token === '0') return { value: undefined };
+      return { reason: 'cell-type', message: `"${key}" must be TRUE, FALSE or empty.` };
+    }
+    case 'number': {
+      if (options.date === true) return dateRefused;
+      const token = text?.trim() ?? '';
+      if (token === '') return { value: undefined };
+      const number = typeof cell === 'number' ? cell : typeof cell !== 'boolean' && NUMBER.test(token) ? Number(token) : Number.NaN;
+      if (!Number.isFinite(number)) return { reason: 'cell-type', message: `"${key}" must be a number.` };
+      return { value: number };
+    }
+    case 'date': {
+      if (options.date === true) return dateRefused;
+      const day = text?.trim() ?? '';
+      if (day === '') return { value: undefined };
+      if (typeof cell !== 'string' || !isDate(day)) return { reason: 'cell-type', message: `"${key}" must be the text of a date, YYYY-MM-DD.` };
+      return { value: day };
+    }
+    case 'enum': {
+      if (options.date === true) return dateRefused;
+      const token = text?.trim() ?? '';
+      if (token === '') return { value: undefined };
+      const tokens: readonly string[] = Object.hasOwn(CONTROL_TOKENS, key) ? CONTROL_TOKENS[key as keyof typeof CONTROL_TOKENS] : [];
+      return tokens.includes(token) ? { value: token } : { reason: 'invalid', message: `"${key}" must be one of ${tokens.join(', ')}.` };
+    }
   }
 }

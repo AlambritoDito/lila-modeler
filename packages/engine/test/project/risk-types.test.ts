@@ -89,7 +89,9 @@ describe('the Risk Hotel', () => {
       });
     }
     expect(problemOf(() => updateCatalogObject(document, { id: OVERBOOKING, baseRevision: 1, controlRefs: [CONTROL_MISSING] })).reason).toBe('no-reference');
-    expect(catalogColumns(find(document, OVERBOOKING)).filter((c) => c.editable).map((c) => c.key)).toEqual(['name', 'description']);
+    expect(catalogColumns(find(document, OVERBOOKING)).filter((c) => c.editable).map((c) => c.key)).toEqual([
+      'name', 'description', 'ownerRef', 'controlRefs', 'scaleRef', 'inherentLikelihood', 'inherentImpact', 'residualLikelihood', 'residualImpact', 'assessedOn',
+    ]);
   });
 
   test.each([

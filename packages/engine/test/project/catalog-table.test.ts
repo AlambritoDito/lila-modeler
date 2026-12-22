@@ -8,7 +8,7 @@ import { strToU8, unzipSync, zipSync } from 'fflate';
 import { describe, expect, test } from 'vitest';
 
 import { toCsv } from '../../src/csv.js';
-import { TYPE_FIELDS } from '../../src/project/catalog.js';
+import { CATALOG_TYPES, TYPE_FIELDS } from '../../src/project/catalog.js';
 import {
   CATALOG_TABLE_COLUMNS,
   CATALOG_TABLE_TYPES,
@@ -55,13 +55,11 @@ describe('the column list', () => {
       for (const field of TYPE_FIELDS[type]) {
         const kinds = columns.filter((c) => c.field === field).map((c) => c.kind);
         if (field === 'attachment') expect(kinds, `${type}.${field}`).toEqual(['attachmentName', 'attachmentSize']);
-        // A list of objects, not a cell: tables and imports leave `role.poolLinks` alone (#96).
-        else if (field === 'poolLinks') expect(kinds, `${type}.${field}`).toEqual([]);
         else expect(kinds.length, `${type}.${field}`).toBeGreaterThan(0);
       }
       for (const field of Object.keys(REFERENCE_FIELDS[type] ?? {})) {
         expect(columns.filter((c) => c.field === field).map((c) => [c.key, c.kind]), `${type}.${field}`).toEqual([
-          [field, 'reference'],
+          [field, REFERENCE_FIELDS[type]![field]!.many === true ? 'idList' : 'reference'],
           [`${field}.name`, 'companion'],
         ]);
       }
@@ -103,7 +101,7 @@ describe('catalogTable', () => {
 
   test('role and unit', () => {
     const roles = catalogTable(doc(), 'role');
-    expect(roles.columns).toEqual(['id', 'name', 'description', 'revision', 'unitRef', 'unitRef.name', 'attributes']);
+    expect(roles.columns).toEqual(['id', 'name', 'description', 'revision', 'unitRef', 'unitRef.name', 'poolLinks', 'attributes']);
     expect(roles.rows.find((r) => r[0] === 'role-h5rc9p4t1n6s')!.slice(4, 6)).toEqual([RECEPTION_DESK, 'Reception desk']);
     expect(roles.rows.find((r) => r[0] === 'role-h8ad7t0r3x5q')!.slice(4, 6)).toEqual([null, null]);
     const units = catalogTable(doc(), 'unit');
@@ -120,15 +118,15 @@ describe('catalogTable', () => {
     }
   });
 
-  test('a version 1 document: the header and no rows; the workbook has four header-only sheets', () => {
+  test('a version 1 document: the header and no rows; the workbook has one header-only sheet per type', () => {
     const v1 = decodeLilaV1(encodeLilaV1(hotelDocument(1)));
     expect(v1.catalog).toBeUndefined();
     expect(catalogTable(v1, 'role')).toMatchObject({
-      columns: ['id', 'name', 'description', 'revision', 'unitRef', 'unitRef.name', 'attributes'],
+      columns: ['id', 'name', 'description', 'revision', 'unitRef', 'unitRef.name', 'poolLinks', 'attributes'],
       rows: [],
     });
     const sheets = readWorkbook(catalogWorkbook(v1).bytes);
-    expect(sheets.map((s) => [s.name, s.rows.length])).toEqual([['role', 1], ['unit', 1], ['system', 1], ['document', 1]]);
+    expect(sheets.map((s) => [s.name, s.rows.length])).toEqual(CATALOG_TYPES.map((type) => [type, 1]));
   });
 });
 
@@ -158,10 +156,10 @@ describe('CSV', () => {
 });
 
 describe('workbook', () => {
-  test('four sheets by type; row 1 the keys, every other cell the table’s', () => {
+  test('one sheet per type; row 1 the keys, every other cell the table’s', () => {
     const document = doc();
     const sheets = readWorkbook(catalogWorkbook(document).bytes);
-    expect(sheets.map((s) => s.name)).toEqual(['role', 'unit', 'system', 'document']);
+    expect(sheets.map((s) => s.name)).toEqual([...CATALOG_TYPES]);
     for (const sheet of sheets) {
       const table = catalogTable(document, sheet.name);
       expect(sheet.rows[0]).toEqual(table.columns);
@@ -189,7 +187,7 @@ describe('the report', () => {
     const base = hotelTables();
     const catalog = [
       ...(base.catalog ?? []),
-      { type: 'risk', id: 'risk-h1n0sh0w2r3k', name: 'No-show', revision: 1 },
+      { type: 'kpi', id: 'kpi-h1n0sh0w2r3k', name: 'No-show', revision: 1 },
     ];
     const files = unzipSync(encodeLila({ ...base, catalog }));
     files['catalog/role/role-h0br0k3n0000.json'] = strToU8('{"type":"role","id":"role-h0br0k3n0000","name":"Broken","revision":1,"unitRef":5}\n');
