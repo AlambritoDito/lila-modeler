@@ -540,7 +540,8 @@ proceso), que es lo que permite a un dashboard contar no conformidades por contr
 
 *(Enmendado el 2026-12-22 por ADR-037: `records/` guarda también las mediciones de KPI, que no son
 registros de calidad ni están detrás de esta elección. La advertencia sobre dos personas editando dos
-copias vale también para ellas.)*
+copias vale también para ellas. Por ADR-042 guarda además las versiones de un proceso, en los mismos
+términos, y el estado de liberación vive en ellas, no en `process.json`.)*
 
 **Consecuencia para la app:** el `ProjectDocument` completo deja de cruzar el IPC y el espejo de
 `localStorage` de una vez. `ProjectStore` pasa a listar/leer/escribir por objeto con carga
@@ -1345,6 +1346,68 @@ una referencia sin resolver y no pierde nada.
 
 ---
 
+## ADR-041 — Productos y entidades de datos: dos tipos de catálogo, y quién los produce o los usa
+
+**Estado:** Propuesto (2026-12-22) como contrato de la épica de mapas de productos y de datos (#917); las
+decisiones del propietario están en § 21 del contrato. Sin implementar. Se apoya en ADR-035, ADR-039 y
+ADR-040.
+
+`docs/es/PRODUCTS_AND_DATA.md` (RM-08) fija:
+
+1. **Un solo tipo, `product`, para productos y componentes.** Un componente es un producto que es parte de
+   otro. `componentRefs`, en el producto que contiene, forma un grafo con partes compartidas y sin ciclos, y
+   sin cantidades.
+2. **Un tipo `data-entity`** con una lista legible, `dataFields` (un nombre y una descripción), y `relatesTo`
+   (otra entidad y unas palabras). Sin tipos de dato, claves, longitudes ni cardinalidad formal: no es una
+   herramienta de diseño de bases de datos.
+3. **Las dos listas son líneas de texto en una celda** de la hoja cuando eso se lee de vuelta exacto, y JSON
+   cuando no.
+4. **Un proceso o una tarea los produce o los usa**, con `lilaobjects:makes` y `lilaobjects:uses` en un segundo
+   espacio de nombres hermano. Ejecutado de nuevo: en `lila:` las apps publicadas los pierden al guardar. Los
+   objetos de datos de BPMN no intervienen. La tabla SIPOC lista lo producido y lo usado entre las salidas y
+   las entradas.
+5. **El mapa de productos y el de datos son filas** del registro de ADR-040. Cambió una frase de RM-07: un tipo
+   que es extremo de dos filas que salen de un proceso tiene dos números.
+
+Consecuencias: el libro de todo el catálogo gana dos hojas; todo lo demás son los mismos bytes en un
+repositorio que no usa nada de esto. Un aviso nuevo, `W-PRODUCTO-CICLO`. Una alpha anterior muestra los dos
+tipos en solo lectura y los conserva; no ve a qué se refieren, así que puede dejar una referencia sin resolver.
+En toda app publicada antes de esto, cambiar el tipo de una tarea, o cortarla y pegarla, quita sin decir nada las
+referencias de esa tarea. Las versiones se quedan: es una edición de ese mismo elemento.
+
+---
+
+## ADR-042 — Versiones de un proceso: copias congeladas bajo `records/`, y un estado que es solo una etiqueta
+
+**Status:** Proposed (2026-12-22) como contrato de la épica de versiones (#918); las decisiones del
+dueño están en § 16 del contrato. Sin implementar. Enmienda ADR-029.
+
+Una sola persona necesita saber qué cambió, volver atrás y decir qué versión es la que hay que seguir.
+`docs/es/VERSIONS.md` (RM-09) fija:
+
+1. **Una versión es una copia congelada** del diagrama y los escenarios de un proceso, hecha solo por un
+   comando explícito. Su id nunca depende de su nombre ni del slug. Las corridas, los nombres del
+   catálogo y los adjuntos no están en ella: las referencias se resuelven al catálogo de hoy, y el
+   documento lo dice.
+2. **Vive en `records/process-version/`**: una ficha con lo que puede cambiar, y una carpeta con los
+   archivos congelados, cuyo SHA-256 está en la ficha. Ejecutado en alpha.3 y alpha.8: bajo `versions/`
+   o `processes/<slug>/versions/`, copiar una carpeta pierde los archivos sin decir nada; bajo `records/`
+   todas las rutas los conservan. El resumen detecta un cambio; no es prueba contra una manipulación.
+3. **Los estados son etiquetas**: borrador, en revisión, liberada, archivada, con un «válida hasta»
+   opcional que solo avisa. Una versión liberada por proceso. No prueban una aprobación, no se recoge
+   ningún nombre, y solo una versión tiene estado. ADR-029 lo ponía en `process.json`; ese archivo sigue
+   reservado, sin él.
+4. **Recuperar nunca pierde el borrador de trabajo en silencio**: primero se guarda como versión, o quien
+   llama dice que se puede descartar.
+5. **La comparación es por id de elemento** sobre el modelo BPMN, no sobre su texto: lo que cambió de
+   significado, aparte de lo que solo se movió. Los resultados se comparan aparte, con el `compare()` que
+   ya existe, para las corridas que simularon exactamente lo que contiene la versión.
+
+Consecuencias: la versión del repositorio sigue siendo 3, y nada cambia en un proyecto sin versiones. Un
+archivo compartido lleva sus versiones antiguas, incluido el texto borrado, y la app lo dice al crear una.
+
+---
+
 ## Ver también
 
 - `LILA_MODELER_ESTRUCTURA.md` — documento de estructura completo (fuente de verdad de todas las ADR de este archivo).
@@ -1363,5 +1426,7 @@ una referencia sin resolver y no pierde nada.
 - `docs/es/SIPOC_AND_IMPACT.md` — contrato operativo de ADR-039 (RM-06: proveedores y clientes de un
   proceso, unidades externas, la tabla SIPOC, el informe de impacto).
 - `docs/es/MAP_KINDS.md` — contrato operativo de ADR-040 (RM-07: mapas de documentos y de aplicaciones, `system.dependsOnRefs`).
+- `docs/es/PRODUCTS_AND_DATA.md` — contrato operativo de ADR-041 (RM-08: productos, entidades de datos, sus mapas).
+- `docs/es/VERSIONS.md` — contrato operativo de ADR-042 (RM-09: versiones guardadas, estados, recuperación, comparación).
 - `docs/DECISIONS-corpus-previo.md` — texto original de ADR-001 a ADR-008 (corpus previo, proyecto entonces llamado *Open Process Platform*).
 - `BACKLOG.md` — desglose en épicas y tickets por hito.

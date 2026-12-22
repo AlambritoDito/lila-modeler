@@ -1,15 +1,20 @@
 /**
  * The attachment model (RM-04, `docs/ATTACHMENTS.md` § 14.2, ADR-036): the entry grammar, what is
  * wrong with a `document`'s `attachment` field, the index of a container's `attachments/` entries,
- * the limits and the safe name of an exported copy. Browser-safe and pure: names and sizes in, no
- * bytes, except `sha256Hex` and `verifyAttachment`.
+ * the limits, the safe name of an exported copy and the operations: attach, detach, settle, prune.
+ * Browser-safe and pure: names and sizes in, no bytes, except `sha256Hex`, `verifyAttachment` and
+ * what `withAttachments` is handed.
  *
  * Everything here is somebody else's data: ids, names and extensions are only ever keys of a `Map`
  * (§ 3, #762), and nothing costs more than the size of the container (65,534 entries, 2 GiB).
  */
-import { catalogObjectPath, compareCatalogObjects, type CatalogObject } from './catalog.js';
+import { canonicalCatalogObject, catalogObjectPath, compareCatalogObjects, isEditableCatalogObject, isKnownCatalogType, type CatalogObject } from './catalog.js';
+import { CatalogError, changeOf, getCatalogObject, type CatalogOperationResult } from './catalog-ops.js';
 import { isPlainObject } from './document.js';
+import type { LilaPreserved } from './lila.js';
 import type { ProjectDocument, ProjectProblem } from './types.js';
+import { withCatalog } from './upgrade.js';
+import { catalogKey } from './usage.js';
 
 /** The allowlist (§ 2.4): extension → mediaType. A `Map`: `notes.constructor` must find nothing. */
 export const ATTACHMENT_TYPES: ReadonlyMap<string, string> = new Map([
@@ -246,10 +251,14 @@ export interface AttachmentEntry {
   readonly size: number;
 }
 
-/** A `catalog/**\/*.json` file, of any type folder, that was not loaded, as text (§ 4.3). */
+/**
+ * A `catalog/**\/*.json` file, of any type folder, that was not loaded, as text (§ 4.3). `null`: its
+ * text is not available or not to be trusted (it could not be read, it is a symlink, it is too long
+ * to be a string, its bytes are damaged); then `settleAttachments` and `pruneAttachments` remove nothing.
+ */
 export interface UnloadedCatalogFile {
   readonly file: string;
-  readonly text: string;
+  readonly text: string | null;
 }
 
 const isHex = (code: number): boolean => (code >= 48 && code <= 57) || (code >= 97 && code <= 102);
@@ -496,7 +505,7 @@ export function attachmentIndex(
   if (names.length > 0) {
     const search = hashSearch([...new Set(names.map(hashOf))]);
     for (const { file: user, text } of unloaded) {
-      const { hashes, file } = namedByText(text, search);
+      const { hashes, file } = namedByText(text ?? '', search);
       refer(user, hashes, file);
     }
   }
@@ -552,4 +561,169 @@ export function checkNewAttachment(
   if (!(file.size >= 1)) throw new AttachmentError({ reason: 'empty' });
   const { attachmentBytes } = limitsOf(document);
   if (file.size > attachmentBytes) throw new AttachmentError({ reason: 'too-large', limit: attachmentBytes });
+}
+
+/**
+ * The document `id` an operation changes, read at `baseRevision`; refused in the order of § 4.2: no
+ * object, a type this build does not know, not a document, read-only, stale revision.
+ */
+function targetDocument(document: ProjectDocument, id: string, baseRevision: number): CatalogObject {
+  // The document, should an object of another type share its id (RM-01 § 2.3).
+  const current = document.catalog?.find((o) => o.type === 'document' && o.id === id) ?? getCatalogObject(document, { id });
+  const { type, revision } = current;
+  if (isKnownCatalogType(type) && type !== 'document') throw new AttachmentError({ reason: 'not-a-document' });
+  if (!isEditableCatalogObject(current)) throw new CatalogError({ reason: 'read-only', type, id });
+  if (revision !== baseRevision) throw new CatalogError({ reason: 'revision', id, expected: baseRevision, actual: revision });
+  return current;
+}
+
+/** `current` with the field replaced by `attachment` (removed without one), one revision up. */
+function withField(document: ProjectDocument, current: CatalogObject, attachment?: AttachmentRef): CatalogOperationResult {
+  const next: Record<string, unknown> = { ...current, revision: current.revision + 1 };
+  if (attachment === undefined) delete next['attachment'];
+  else next['attachment'] = attachment;
+  const object = canonicalCatalogObject(next as CatalogObject);
+  const after = withCatalog(document, (document.catalog ?? []).map((o) => (o === current ? object : o)));
+  return { document: after, object, changed: true, change: changeOf(document, after, { updated: [catalogKey(object)] }) };
+}
+
+/**
+ * Attaches the file `name` of `size` bytes and hash `sha256` to the document `id` (§ 6.1), replacing
+ * the whole field of one that has a file. Pure: the caller stages the bytes it read, and `entries`
+ * are those in the container or staged. `entry.isNew` says that none has that name; when `false`
+ * there may still be something to write, over a damaged entry (§ 6.1, step 4). The revision goes up
+ * even when the same file is attached again, so that the save which repairs it is not skipped.
+ */
+export function attachFile(
+  document: ProjectDocument,
+  entries: Iterable<AttachmentEntry>,
+  request: { readonly id: string; readonly baseRevision: number; readonly name: string; readonly size: number; readonly sha256: string },
+): CatalogOperationResult & { readonly entry: { readonly file: string; readonly isNew: boolean } } {
+  const current = targetDocument(document, request.id, request.baseRevision);
+  const name = attachmentName(request.name);
+  const { size, sha256 } = request;
+  checkNewAttachment(document, entries, { name, size });
+  const file = attachmentPath(sha256, name);
+  const ref: AttachmentRef = { file, name, mediaType: ATTACHMENT_TYPES.get(attachmentExtension(name)!)!, size, sha256 };
+  const invalid = attachmentProblem(ref);
+  if (invalid !== null) throw new CatalogError({ reason: 'invalid', detail: `"attachment" is not valid: ${invalid}` });
+
+  const sizes = new Map<string, number>();
+  for (const entry of entries) if (isAttachmentEntry(entry.file)) sizes.set(entry.file, entry.size);
+  const isNew = !sizes.has(file);
+  if (isNew) {
+    let total = size;
+    for (const each of sizes.values()) total += each;
+    const { repositoryBytes } = limitsOf(document);
+    if (total > repositoryBytes) throw new AttachmentError({ reason: 'repository-full', limit: repositoryBytes });
+  }
+  return { ...withField(document, current, ref), entry: { file, isNew } };
+}
+
+/** Removes the field of the document `id`, whatever it holds (§ 6.2). The entry stays until a save. */
+export function detachFile(document: ProjectDocument, request: { readonly id: string; readonly baseRevision: number }): CatalogOperationResult {
+  const current = targetDocument(document, request.id, request.baseRevision);
+  if (!Object.hasOwn(current, 'attachment') || current['attachment'] === undefined) throw new AttachmentError({ reason: 'no-attachment' });
+  return withField(document, current);
+}
+
+/** Whether an `attachment` field of one of `objects`, valid or not, names an entry (§ 4.3). */
+function namedIn(objects: Iterable<CatalogObject>): (entry: string) => boolean {
+  const hashes = new Set<string>();
+  const files = new Set<string>();
+  for (const object of objects) {
+    if (!Object.hasOwn(object, 'attachment')) continue;
+    const { sha256, file } = namedBy(object['attachment']);
+    if (sha256 !== undefined) hashes.add(sha256);
+    if (file !== undefined) files.add(file);
+  }
+  return (entry) => files.has(entry) || hashes.has(hashOf(entry));
+}
+
+/**
+ * The V5 entries, or none when one unloaded file leaves a doubt (§ 4.3): no text, or text with NUL
+ * characters, as UTF-16 read as UTF-8 has between the digits of a hash, where no search finds it.
+ */
+function removable(document: ProjectDocument, entries: Iterable<AttachmentEntry>, unloaded: Iterable<UnloadedCatalogFile>): readonly string[] {
+  let doubt = false;
+  function* watched(): Generator<UnloadedCatalogFile> {
+    for (const source of unloaded) {
+      const { file, text } = source; // read once: a caller may load it on demand
+      if (typeof text !== 'string' || text.includes('\0')) doubt = true;
+      yield { file, text };
+    }
+  }
+  const { unreferenced } = attachmentIndex(document, entries, watched());
+  return doubt ? [] : unreferenced;
+}
+
+/**
+ * What a save in place does with the entries (§ 4.3, conditions 1 and 2). `remove`: those a document
+ * object of `baseline` referred to and nothing refers to in `document` or `unloaded`; none without a
+ * baseline. `keep`: every other name under `attachments/` of `entries`. `notIncluded`: the entries a
+ * valid field names that `entries` does not hold. Each sorted.
+ *
+ * `unloaded` is every `catalog/**\/*.json` that was not loaded; for a folder, as listed inside the
+ * commit (condition 3, the caller's), with `text: null` for one whose text it cannot vouch for.
+ * Leaving a file out of the list says that it refers to nothing.
+ */
+export function settleAttachments(
+  baseline: ProjectDocument | null,
+  document: ProjectDocument,
+  entries: Iterable<AttachmentEntry>,
+  unloaded: Iterable<UnloadedCatalogFile>,
+): { readonly keep: readonly string[]; readonly remove: readonly string[]; readonly notIncluded: readonly string[] } {
+  const listed = Array.from(entries);
+  const before = namedIn((baseline?.catalog ?? []).filter((o) => o.type === 'document'));
+  const remove = baseline === null ? [] : removable(document, listed, unloaded).filter(before);
+
+  const removed = new Set(remove);
+  const present = new Set<string>();
+  const keep = new Set<string>();
+  for (const { file } of listed) {
+    present.add(file);
+    if (file.startsWith('attachments/') && (isAttachmentEntry(file) || !isLitter(file)) && !removed.has(file)) keep.add(file);
+  }
+  const notIncluded = new Set<string>();
+  for (const object of document.catalog ?? []) {
+    const ref = attachmentOf(object);
+    if (ref !== null && !present.has(ref.file)) notIncluded.add(ref.file);
+  }
+  return { keep: Array.from(keep).sort(), remove, notIncluded: Array.from(notIncluded).sort() };
+}
+
+/** The explicit clean-up of § 4.3: the V5 entries, none in doubt (`settleAttachments` on `unloaded`). */
+export function pruneAttachments(
+  document: ProjectDocument,
+  entries: Iterable<AttachmentEntry>,
+  unloaded: Iterable<UnloadedCatalogFile>,
+): { readonly remove: readonly string[] } {
+  return { remove: removable(document, entries, unloaded) };
+}
+
+/** Throws when `preserved` was read without its attachments: writing it would lose them (RM-04 § 5.1). */
+export function assertNotSkipped(preserved: LilaPreserved | null): void {
+  if (preserved?.skipped !== undefined) {
+    throw new TypeError("this repository was read without its attachments (attachments: 'skip'), so it cannot be written.");
+  }
+}
+
+/**
+ * For a caller that holds a `LilaPreserved`: `preserved` with the entries of `remove` taken out and
+ * those of `staged` that `document` refers to put in, over an entry of the same name. Names outside
+ * the grammar are ignored in both. It compares nothing: the caller leaves out of `staged` an entry
+ * whose bytes do not match its name when `preserved` has that name (§ 14.2).
+ */
+export function withAttachments(
+  document: ProjectDocument,
+  preserved: LilaPreserved,
+  change: { readonly staged?: ReadonlyMap<string, Uint8Array>; readonly remove?: readonly string[] },
+): LilaPreserved {
+  assertNotSkipped(preserved);
+  // Without a prototype, as the decoder's: a kept entry may be called `__proto__`.
+  const entries = Object.assign(Object.create(null), preserved.entries) as Record<string, Uint8Array>;
+  for (const name of change.remove ?? []) if (isAttachmentEntry(name)) delete entries[name];
+  const referred = namedIn(document.catalog ?? []);
+  for (const [name, bytes] of change.staged ?? []) if (isAttachmentEntry(name) && referred(name)) entries[name] = bytes;
+  return { ...preserved, entries };
 }

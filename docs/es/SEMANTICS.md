@@ -483,7 +483,7 @@ se ignoran. En un subproceso el marcador sigue siendo `E-NOSOP` (§3).
 
 ## 6. Gateway exclusivo (XOR) divergente
 
-Sea un `xor` con salidas `f1…fn` en **orden de documento** (el orden de `bpmn:outgoing` en el XML,
+Sea un `xor` con salidas `f1…fn` en **orden de documento** (el orden de sus elementos `bpmn:sequenceFlow` en el XML,
 conservado en `ir.nodes[g].outgoing`), y `p(fi)` el `probability` declarado en
 `scenario.elements[fi]`.
 
@@ -1628,14 +1628,15 @@ W-MEDICION-AMBITO: <file>: <n> mediciones son de <place>, que no está en el rep
 Como en todo este apartado, el código viaja en su propio campo y el `message` es el texto que
 sigue a `CÓDIGO: `; la sección de texto de la CLI imprime los dos.
 
-**Avisos de mapas (#776).** Seis avisos salen del lint de mapas (`lintMaps`,
+**Avisos de mapas (#776).** Nueve avisos salen del lint de mapas (`lintMaps`,
 `packages/engine/src/project/map-lint.ts`) de un repositorio con mapas (`docs/MAPS_FORMAT.md`
-§ 8.2–8.3). Ninguno impide abrir un repositorio, simular un proceso ni guardar, y el elemento se
+§ 8.2–8.3; los tres últimos, `docs/MAP_KINDS.md` § 9). Ninguno impide abrir un repositorio, simular un proceso ni guardar, y el elemento se
 conserva en el archivo tal como está escrito. Cada entrada es `{ code, map, node | link, target?,
-parent?, message }`; `lila validate` y `validate_bpmn` todavía no los imprimen.
+type?, parent?, message }`; `lila validate` y `validate_bpmn` todavía no los imprimen.
 
 - `W-MAPA-ELEMENTO`: un nodo o enlace con un campo ausente o de tipo incorrecto, un `kind`
-  desconocido, un `target` sin exactamente un miembro, o un id que repite uno anterior. Un elemento
+  desconocido, un `target` sin exactamente un miembro (en un nodo `object`, sin `type` y `object`
+  de texto), o un id que repite uno anterior. Un elemento
   sin id de texto se nombra por su posición (`#3`).
 - `W-MAPA-PROCESO-AUSENTE`: `target.process` no coincide con ningún proceso del manifiesto, o es un
   texto fuera de la gramática de ids.
@@ -1647,6 +1648,11 @@ parent?, message }`; `lila validate` y `validate_bpmn` todavía no los imprimen.
   al propio nodo, o el nodo está en un ciclo de padres (lo recibe cada nodo del ciclo).
 - `W-MAPA-ENLACE`: `from` o `to` no nombra ningún proceso o grupo dibujado, los dos nombran el mismo
   nodo, o la regla del trazado (`docs/MAPS_FORMAT.md` § 2.4) no deja nada que dibujar.
+- `W-MAPA-TIPO`: el mapa tiene `kind` y no es un texto que esta versión conozca. `<value>` es el texto
+  JSON del valor, cortado a 64 caracteres. No tiene `node` ni `link` y va primero de su mapa.
+- `W-MAPA-OBJETO-TIPO`: el `target.type` de un nodo `object` es un tipo que esta versión no dibuja.
+- `W-MAPA-OBJETO-AUSENTE`: ningún objeto cargado del tipo `target.type` tiene el id `target.object`, o
+  es un texto fuera de la gramática de ids.
 
 ```
 W-MAPA-ELEMENTO: node <node> (map <map>): the node is not valid (a missing or mistyped field, an unknown kind, a target without exactly one member, or an id that repeats an earlier one); it is not drawn and is kept in the file.
@@ -1656,6 +1662,9 @@ W-MAPA-SUBMAPA-AUSENTE: node <node> (map <map>): the target map "<id>" matches n
 W-MAPA-CICLO: node <node> (map <map>): the target map "<id>" leads back to this map through sub-maps (a cycle); it is accepted.
 W-MAPA-PADRE: node <node> (map <map>): the parent "<id>" is not a group of this map that can contain it (missing, not valid, not a group, the node itself, or a parent cycle); the node is drawn at the top level and its parent is kept.
 W-MAPA-ENLACE: link <link> (map <map>): the link leaves nothing to draw (an end that names no drawn process or group, both ends on the same node, or boxes that contain or overlap each other); it is kept in the file.
+W-MAPA-TIPO: map <map>: the kind <value> is not one this version knows; the map is shown as a process map and the kind is kept.
+W-MAPA-OBJETO-TIPO: node <node> (map <map>): objects of type "<type>" cannot be shown on a map by this version; the node is drawn as a plain box and its target is kept.
+W-MAPA-OBJETO-AUSENTE: node <node> (map <map>): the target <type> "<object>" matches no object of the catalog; the node is drawn broken and kept as it is.
 ```
 
 ```
@@ -1666,6 +1675,9 @@ W-MAPA-SUBMAPA-AUSENTE: nodo <node> (mapa <map>): el mapa destino "<id>" no coin
 W-MAPA-CICLO: nodo <node> (mapa <map>): el mapa destino "<id>" vuelve a este mapa a través de submapas (un ciclo); se acepta.
 W-MAPA-PADRE: nodo <node> (mapa <map>): el padre "<id>" no es un grupo de este mapa que pueda contenerlo (ausente, no válido, no es un grupo, es el propio nodo o forma un ciclo de padres); el nodo se dibuja en el nivel superior y su padre se conserva.
 W-MAPA-ENLACE: enlace <link> (mapa <map>): el enlace no deja nada que dibujar (un extremo que no nombra ningún proceso o grupo dibujado, los dos extremos en el mismo nodo, o cajas que se contienen o se solapan); se conserva en el archivo.
+W-MAPA-TIPO: mapa <map>: el tipo <value> no es uno que esta versión conozca; el mapa se muestra como mapa de procesos y el tipo se conserva.
+W-MAPA-OBJETO-TIPO: nodo <node> (mapa <map>): esta versión no puede mostrar en un mapa objetos de tipo "<type>"; el nodo se dibuja como una caja simple y su destino se conserva.
+W-MAPA-OBJETO-AUSENTE: nodo <node> (mapa <map>): el destino <type> "<object>" no coincide con ningún objeto del catálogo; el nodo se dibuja roto y se conserva tal cual.
 ```
 
 `W-RECURSO-SATURADO` avisa de que un pool nunca alcanza estado estacionario: llega más trabajo

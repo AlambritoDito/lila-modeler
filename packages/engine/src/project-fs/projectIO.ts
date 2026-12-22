@@ -1562,8 +1562,11 @@ interface CopyPlan {
   readonly names: readonly string[];
   /** The kept entries, as writes. */
   readonly writes: readonly PendingWrite[];
-  /** The folders the kept entries need, from the shallowest. */
-  readonly folders: readonly string[];
+  /**
+   * The folders the kept entries need, from the shallowest. Asked for only after `copyRemovals` has
+   * looked up every name on disk, so one too long for the destination is refused before (#1079).
+   */
+  readonly folders: () => readonly string[];
   readonly objects: ReadonlyMap<string, Uint8Array>;
 }
 
@@ -1603,7 +1606,7 @@ async function planCopy(dir: string, document: ProjectDocument, kept: KeptEntrie
     );
   }
   const writes: PendingWrite[] = [];
-  const folders = new Set<string>();
+  const paths: { readonly path: string; readonly dest: string }[] = [];
   for (const [target, source] of placed) {
     const from = kept.copyFrom === undefined ? undefined : await kept.copyFrom(source);
     const content = from === undefined ? await kept.source(source) : from === null ? null : { copyFrom: from };
@@ -1612,11 +1615,39 @@ async function planCopy(dir: string, document: ProjectDocument, kept: KeptEntrie
     }
     // Written where the folder path lands (`maps//x.json` at `maps/x.json`); the clash check above
     // compared those paths.
-    const segments = folderEntryPath(target).split('/');
-    for (let i = 1; i < segments.length; i++) folders.add(join(dir, ...segments.slice(0, i)));
-    writes.push({ dest: join(dir, ...segments), content });
+    const path = folderEntryPath(target);
+    const dest = join(dir, ...path.split('/'));
+    paths.push({ path, dest });
+    writes.push({ dest, content });
   }
-  return { names, writes, folders: [...folders].sort((a, b) => a.length - b.length), objects: kept.objects };
+  return { names, writes, folders: () => foldersOf(paths), objects: kept.objects };
+}
+
+/** A folder and, by name, those inside it. */
+type FolderTree = Map<string, FolderTree>;
+
+/**
+ * The folders of each `dest` below the copy's, `path` being the part inside it: once each, from the
+ * shallowest. Each is a slice of its `dest`, not a path built from its segments (#1079).
+ */
+function foldersOf(paths: readonly { readonly path: string; readonly dest: string }[]): string[] {
+  const root: FolderTree = new Map();
+  const folders: string[] = [];
+  for (const { path, dest } of paths) {
+    let node = root;
+    let end = dest.length - path.length;
+    for (const segment of path.split('/').slice(0, -1)) {
+      end += segment.length;
+      let next = node.get(segment);
+      if (next === undefined) {
+        node.set(segment, (next = new Map()));
+        folders.push(dest.slice(0, end));
+      }
+      node = next;
+      end += 1; // the separator
+    }
+  }
+  return folders.sort((a, b) => a.length - b.length);
 }
 
 /**
@@ -2324,8 +2355,9 @@ async function writeFolder(
     copy === null
       ? [...trackedWrites, ...runWrites]
       : [...copy.writes, ...trackedWrites.filter((w) => w !== manifestWrite), ...runWrites, ...early, manifestWrite, ...late];
-  const creatable = new Set([runsDir, ...(copy?.folders ?? [])]);
-  for (const folder of copy?.folders ?? []) await assertDirUsable(folder);
+  const folders = copy?.folders() ?? [];
+  const creatable = new Set([runsDir, ...folders]);
+  for (const folder of folders) await assertDirUsable(folder);
 
   // Preflight final: vuelve a validar TODOS los destinos (modelo, manifiesto, escenarios y
   // corridas incluidos) justo antes de tocar disco, para que ningún camino nuevo que se añada aquí
@@ -2335,7 +2367,7 @@ async function writeFolder(
   }
 
   // A refused write removes the folders it created (still empty), so a copy leaves nothing behind.
-  const created = await makeFolders([...(runWrites.length > 0 ? [runsDir] : []), ...(copy?.folders ?? [])]);
+  const created = await makeFolders([...(runWrites.length > 0 ? [runsDir] : []), ...folders]);
   try {
 
     // Fase 1: todos los temporales. Si alguno falla, se borran los ya creados y no se renombra
@@ -2535,7 +2567,7 @@ async function writeRepositoryFolder(
   };
   const { early, late } = copy === null ? { early: [], late: [] } : await copyRemovals(dir, copy, [...removals, ...catalog.removals]);
   const replaced = [...early, ...late];
-  for (const folder of copy?.folders ?? []) {
+  for (const folder of copy?.folders() ?? []) {
     await assertDirUsable(folder);
     creatable.add(folder);
   }

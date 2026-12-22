@@ -765,7 +765,7 @@ tipados:
   escribió por última vez — se llame como se llame el comando. Todo lo que ya está ahí y que la
   sesión no cambió ni borró se queda como está; los adjuntos preparados se escriben; se quitan las
   entradas que permite el § 4.3, y también el archivo de un mapa cargado y luego borrado en la
-  sesión (RM-02 § 2.5). No se recalcula ningún hash salvo el de las entradas preparadas (§ 14.2).
+  sesión (RM-02 § 2.5) y los de una versión leída o escrita en ella y luego borrada ([RM-09](VERSIONS.md) § 3.3). No se recalcula ningún hash salvo el de las entradas preparadas (§ 14.2).
 - **Copia.** Cualquier otro destino. La copia lleva **toda entrada conservada, byte a byte**: los
   adjuntos a los que se refiere un documento, los que no tienen referencias (V5), los nombres
   fuera de la gramática (V6), las entradas bajo `maps/` y los demás nombres reservados que el
@@ -791,7 +791,8 @@ tipados:
   `analysis/`, `dashboards/` y `records/`, todo archivo que el lector no cargó: todos, salvo en
   `maps/`, donde un mapa válido se carga y solo se conservan un mapa excluido (un `formatVersion`
   más nuevo, un archivo roto, un nombre fuera de su gramática) y cualquier archivo ajeno, y en
-  `records/kpi-observation/` cuando RM-05 esté construido, por la misma regla;
+  `records/kpi-observation/` cuando RM-05 esté construido, por la misma regla, como las fichas de
+  versión de `records/process-version/` cuando lo esté RM-09;
   `processes/<slug>/process.json`; y los archivos de catálogo y de proceso que el lector excluyó por
   rotos o ilegibles. **No** «todo lo que hay bajo `maps/`»: un mapa que se cargó es parte del
   documento, como en un archivo, donde un mapa cargado no está en `LilaPreserved.entries`. Borrado
@@ -1419,8 +1420,13 @@ export function sha256Hex(bytes: Uint8Array): Promise<string>;               // 
 
 /** What is there: names and sizes only, from the ZIP directory or a directory listing. Same shape as KeptEntry. */
 export interface AttachmentEntry { readonly file: string; readonly size: number }
-/** A `catalog/**/*.json` file of any type folder that was not loaded, as text (§ 4.3). */
-export interface UnloadedCatalogFile { readonly file: string; readonly text: string }
+/**
+ * Un archivo `catalog/**/*.json`, de cualquier carpeta de tipo, que no se cargó, como texto (§ 4.3).
+ * `text: null` cuando el texto no está disponible o no es fiable (ilegible, un enlace simbólico,
+ * demasiado largo para una cadena, bytes dañados). Entonces, o cuando un texto contiene un carácter
+ * NUL (UTF-16 leído como UTF-8), `settleAttachments` y `pruneAttachments` no eliminan nada.
+ */
+export interface UnloadedCatalogFile { readonly file: string; readonly text: string | null }
 
 /** The entry names `text` refers to (§ 4.3): by its `attachment` field if it is JSON, by any 64-hex run if not. */
 export function attachmentReferences(text: string, entries: Iterable<AttachmentEntry>): readonly string[];

@@ -13,9 +13,9 @@ import { readAnnotations, readElementLabels, readTextNotes, type ElementLabel } 
 import { NO_PROCESS, parseBpmn, type ParseResult } from './bpmn/parse.js';
 import { renderSvg } from './bpmn/render-svg.js';
 import { agentToolMessages, messages, type Locale } from './messages/index.js';
-import { build, catalogName, indexCatalog, pictureScale, type CellLink, type DocBlock, type DocumentChartImage, type ProcessDocument } from './process-document.js';
+import { build, catalogName, indexCatalog, pictureScale, storedValueText, WIDE, type CellLink, type DocBlock, type DocumentChartImage, type ProcessDocument } from './process-document.js';
 import { readableField, type CatalogObject, type KnownCatalogType } from './project/catalog.js';
-import { TIME_UNITS } from './project/catalog-values.js';
+import { CONTROL_TOKENS, KPI_TOKENS, TIME_UNITS } from './project/catalog-values.js';
 import { personRule, withoutPersonValues } from './project/insights-persons.js';
 import { kpiReadings, type KpiReading } from './project/kpi-readings.js';
 import { processTree, type ProcessTree } from './project/process-tree.js';
@@ -211,11 +211,79 @@ type Cell = string | readonly CellLink[];
 /** A column: its header, its relative width and the cell of a row's item. */
 type Column<T = CatalogObject> = readonly [header: string, width: number, cell: (item: T) => Cell];
 
-/** `cell` in pieces of at most `CELL_LINES` lines of `width` characters. */
-function pieces(cell: Cell, width: number): Cell[] {
+/** A line break, a flag, or a character with what combines with it: a row is not cut inside one. */
+const CLUSTER = /\r?\n|\p{RI}{2}|[^\n](?:\u200D[^\n]|[\p{M}\u{1F3FB}-\u{1F3FF}\u{E0020}-\u{E007F}]){0,30}/gu;
+
+/** Drawn with the emoji font, symbols and dingbats too: wider than two Latin letters. */
+const EMOJI = /[\u2600-\u27BF\u{1F000}-\u{1FAFF}\p{Emoji_Presentation}\uFE0F\u20E3]/u;
+
+/**
+ * The width of a cluster in Latin letters of 8 pt, as measured in LibreOffice with room to spare: an
+ * emoji 10 pt (each of those a joiner holds, for a font that lacks the whole), a flag 20 pt.
+ */
+function size(cluster: string): number {
+  if (!EMOJI.test(cluster)) return WIDE.test(cluster) ? 2 : 1;
+  if (/^\p{RI}{2}/u.test(cluster)) return 5;
+  if (cluster.includes('\u{E007F}')) return 3.5;
+  return 2.5 * cluster.split('\u200D').length;
+}
+
+/** The width of `text` in Latin letters. */
+const units = (text: string): number => (text.match(CLUSTER) ?? []).reduce((sum, cluster) => sum + size(cluster), 0);
+
+/** Whether `text` holds characters wider than Latin ones. */
+const isWide = (text: string): boolean => WIDE.test(text) || EMOJI.test(text);
+
+/** `text` in printed lines of at most `width` units, cut after a space where there is one. */
+function wrap(text: string, width: number): string[] {
+  const lines: string[] = [];
+  let line = '';
+  let used = 0;
+  // The length of `line` up to its last space, and the units up to there.
+  let cut = 0;
+  let cutUsed = 0;
+  for (const cluster of text.match(CLUSTER) ?? []) {
+    const end = cluster.endsWith('\n');
+    const wide = end ? 0 : size(cluster);
+    const space = !end && /^\s/.test(cluster);
+    if (used + wide > width && !space && line !== '') {
+      lines.push(cut > 0 ? line.slice(0, cut) : line);
+      line = cut > 0 ? line.slice(cut) : '';
+      used = cut > 0 ? used - cutUsed : 0;
+      cut = 0;
+      // What was carried over may still leave no room.
+      if (used + wide > width && line !== '') {
+        lines.push(line);
+        line = '';
+        used = 0;
+      }
+    }
+    line += cluster;
+    used += wide;
+    // A space past the width closes its line, as a line break does.
+    if (end || used > width) {
+      lines.push(line);
+      line = '';
+      used = 0;
+      cut = 0;
+    } else if (space) {
+      cut = line.length;
+      cutUsed = used;
+    }
+  }
+  if (line !== '') lines.push(line);
+  return lines;
+}
+
+/**
+ * `cell` in pieces of at most `CELL_LINES` lines of `width` characters. `room` is what the column
+ * really takes, the limit where there are wide characters.
+ */
+function pieces(cell: Cell, width: number, room: number): Cell[] {
+  const wide = typeof cell === 'string' ? isWide(cell) : cell.some((link) => isWide(link.text));
+  if (wide) width = Math.min(width, room);
   if (typeof cell === 'string') {
-    // The rest of a line, or what fits of it up to a space, or a hard cut: between code points (`u`).
-    const lines = cell.match(new RegExp(`[^\\n]{0,${width}}(?:\\n|$)|[^\\n]{0,${width}}[^\\S\\n]|[^\\n]{1,${width}}`, 'gu'))!;
+    const lines = wrap(cell, width);
     if (lines.length <= CELL_LINES) return [cell];
     const out: string[] = [];
     for (let at = 0; at < lines.length; at += CELL_LINES) out.push(lines.slice(at, at + CELL_LINES).join('').trimEnd());
@@ -224,12 +292,16 @@ function pieces(cell: Cell, width: number): Cell[] {
   const out: CellLink[][] = [[]];
   let used = 0;
   for (const link of cell) {
-    used += link.text.length + 2;
-    if (used > CELL_LINES * width && out.at(-1)!.length > 0) {
-      out.push([]);
-      used = link.text.length;
+    // A text too long for one row goes on the next ones, each part a link of its own.
+    for (const [at, text] of (pieces(link.text, width, room) as string[]).entries()) {
+      used += units(text) + 2;
+      // Never two parts of one text in a row: they would be joined by a comma.
+      if ((at > 0 || used > CELL_LINES * width) && out.at(-1)!.length > 0) {
+        out.push([]);
+        used = units(text);
+      }
+      out.at(-1)!.push({ ...link, text });
     }
-    out.at(-1)!.push(link);
   }
   return out;
 }
@@ -246,11 +318,13 @@ function annexTable<T>(
   const total = kept.reduce((sum, at) => sum + columns[at]![1], 0);
   // About what a line of 8 pt holds in each column.
   const chars = kept.map((at) => Math.max(8, Math.floor((columns[at]![1] / total) * (landscape ? 170 : 110))));
+  // A letter of 8 pt is about 80 twips; the cell margins take 216.
+  const room = kept.map((at) => Math.max(2, Math.floor(((columns[at]![1] / total) * (landscape ? 13958 : 9026) - 216) / 80)));
   const rows: string[][] = [];
   const links: (readonly (readonly CellLink[] | undefined)[])[] = [];
   const rowAnchors: (string | undefined)[] = [];
   objects.forEach((object, at) => {
-    const split = kept.map((column, i) => pieces(cells[at]![column]!, chars[i]!));
+    const split = kept.map((column, i) => pieces(cells[at]![column]!, chars[i]!, room[i]!));
     const height = Math.max(...split.map((parts) => parts.length));
     for (let line = 0; line < height; line++) {
       const row = split.map((parts) => parts[line] ?? '');
@@ -513,10 +587,8 @@ async function catalogParts(
     referencesOf(object).flatMap((r) => (r.field === field && r.id !== '' ? [named(r.type as KnownCatalogType, r.id)] : [])).join(', ');
   const text = (value: unknown): string => (typeof value === 'string' || typeof value === 'number' ? String(value) : '');
   const shownText = personHider(document, persons, C);
-  const token = (object: CatalogObject, field: string, say: (value: string) => string): string => {
-    const value = readableField(object, field);
-    return typeof value === 'string' ? say(value) : '';
-  };
+  const token = (object: CatalogObject, field: string, tokens: readonly string[], say: (value: string) => string): string =>
+    storedValueText(object[field], tokens, say, locale);
   const yes = (value: unknown): string => (value === true ? T.raciViewYes() : value === false ? T.raciViewNo() : '');
   const assessment = (risk: CatalogObject, basis: RiskBasis): string => {
     const at = riskAssessment(catalog, risk.id, basis);
@@ -575,7 +647,7 @@ async function catalogParts(
   const field = (header: string, key: string, width = 2.5): Column => [header, width, (o) => refs(o, key)];
   const owner = field(C.docRiskOwner(), 'ownerRef');
   const url: Column = [C.manualColumn('url'), 3, (o) => text(o.url)];
-  const frequency: Column = [C.docRiskFrequencyHeader(), 2, (o) => token(o, 'frequency', C.docRiskFrequency)];
+  const frequency: Column = [C.docRiskFrequencyHeader(), 2, (o) => token(o, 'frequency', CONTROL_TOKENS.frequency, C.docRiskFrequency)];
   const own: Readonly<Record<Exclude<AnnexType, 'person'>, readonly Column[]>> = {
     role: [field(C.docUnit(), 'unitRef')],
     unit: [field(C.manualColumn('parent'), 'parentRef')],
@@ -596,19 +668,21 @@ async function catalogParts(
     ],
     control: [
       owner,
-      [C.docRiskKind(), 2, (o) => token(o, 'kind', C.docRiskControlKind)],
-      [C.riskReportColumn('method'), 2, (o) => token(o, 'method', C.riskReportMethod)],
+      [C.docRiskKind(), 2, (o) => token(o, 'kind', CONTROL_TOKENS.kind, C.docRiskControlKind)],
+      [C.riskReportColumn('method'), 2, (o) => token(o, 'method', CONTROL_TOKENS.method, C.riskReportMethod)],
       frequency,
       [C.docRiskKey(), 1.2, (o) => yes(readableField(o, 'key'))],
       field(C.manualColumn('evidence'), 'evidenceRefs'),
     ],
     kpi: [
       owner,
-      [C.manualColumn('measuredIn'), 1.5, (o) => unitText(text(readableField(o, 'unit')), shownText)],
+      [C.manualColumn('measuredIn'), 1.5, (o) =>
+        // A unit is free text: every readable one is known.
+        storedValueText(o['unit'], [readableField(o, 'unit')], (unit) => unitText(unit, shownText), locale)],
       [C.manualColumn('target'), 1.5, (o) => text(readableField(o, 'target'))],
-      [C.manualColumn('direction'), 2, (o) => token(o, 'direction', C.manualKpiDirection)],
+      [C.manualColumn('direction'), 2, (o) => token(o, 'direction', KPI_TOKENS.direction, C.manualKpiDirection)],
       frequency,
-      [C.manualColumn('source'), 2, (o) => token(o, 'source', C.manualKpiSource)],
+      [C.manualColumn('source'), 2, (o) => token(o, 'source', KPI_TOKENS.source, C.manualKpiSource)],
     ],
   };
   const columnsOf = (type: AnnexType): readonly Column[] =>
@@ -653,13 +727,11 @@ async function catalogParts(
     if (objects.length === 0) continue;
     chapters.set(slug, [
       { kind: 'heading', level: 2, text: C.manualObjectsHeading() },
-      {
-        kind: 'table',
-        headers: [C.docType(), C.manualColumn('name')],
-        widths: [1, 4],
-        rows: objects.map((o) => [C.manualObjectType(o.type as AnnexType), name[2](o) as string]),
-        links: objects.map((o) => [undefined, anchors.get(o)]),
-      },
+      // As an annex, so that a name too long for a row goes on the next ones (#1083).
+      annexTable(objects, [
+        [C.docType(), 1, (o) => C.manualObjectType(o.type as AnnexType)],
+        [C.manualColumn('name'), 4, (o) => [{ text: name[2](o) as string, anchor: anchors.get(o) }]],
+      ], new Map()).table,
       ...(values.chapters.get(slug) ?? []),
     ]);
   }

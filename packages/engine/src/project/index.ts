@@ -11,6 +11,7 @@ export type { DecodedLila, LilaPreserved, ProcessManifest, RepositoryManifest } 
 export {
   ATTACHMENT_TYPES,
   AttachmentError,
+  attachFile,
   attachmentExtension,
   attachmentIndex,
   attachmentName,
@@ -20,15 +21,19 @@ export {
   attachmentReferences,
   checkNewAttachment,
   DEFAULT_LIMITS,
+  detachFile,
   isAttachmentEntry,
   isLitter,
   limitsOf,
   MAX_LIMIT,
   PREVIEW_BYTES,
   PREVIEWABLE,
+  pruneAttachments,
   safeExportName,
+  settleAttachments,
   sha256Hex,
   verifyAttachment,
+  withAttachments,
 } from './attachments.js';
 export type { AttachmentEntry, AttachmentIndex, AttachmentProblem, AttachmentRef, AttachmentRefusal, AttachmentState, UnloadedCatalogFile } from './attachments.js';
 export {
@@ -71,6 +76,7 @@ export {
   readMapBytes,
   sameMapBytes,
   serializeMap,
+  withMapKind,
   withMaps,
 } from './maps.js';
 export type { MapColorToken, MapDocument, MapFaultyItem, MapFields, MapLink, MapNode, MapNodeKind, MapPaletteEntry, MapTarget, MapWaypoint } from './maps.js';
@@ -98,6 +104,8 @@ export { kpiReadings, kpiSeries, kpiStatus } from './kpi-readings.js';
 export { applyMeasurementImport, measurementTable, measurementTableCsv, measurementTableWorkbook, planMeasurementImport } from './measurement-sheets.js';
 export type { MeasurementImportResult, MeasurementPlan, MeasurementTable, PlannedMeasurement, RefusedMeasurement } from './measurement-sheets.js';
 export type { KpiPlace, KpiReading, KpiSeries, KpiSeriesRequest, KpiStatus, KpiValue } from './kpi-readings.js';
+export { MAP_KINDS, MAP_OBJECT_TYPES } from './map-registry.js';
+export type { MapKindRow, MapObjectTypeRow, MapRegistryNames } from './map-registry.js';
 export { MapError } from './map-error.js';
 export type { MapErrorCode, MapErrorDetails } from './map-error.js';
 export { linkPath, mapGeometry, mapOf, resolveMapTarget, shownName } from './map-geometry.js';
