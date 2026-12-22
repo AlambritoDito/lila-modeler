@@ -496,7 +496,10 @@ Cada fila se calculó con la fórmula de arriba **(ejecutado)**. «—» es un c
 
 ### 6.4 Por qué no hay valor o no hay estado
 
-`kpiReadings` (§ 12) da un motivo estable; cada front end lo redacta. Gana el primero que aplica:
+`kpiReadings` (§ 12) da un motivo estable; cada front end lo redacta. Gana el primero que aplica.
+Un objeto `kpi` es de solo lectura cuando un campo incumple su validación (§ 3); para el estado y las
+lecturas ese campo cuenta como ausente (un `metric` desconocido responde `no-metric`, `target: "4"`
+`no-target`), así que nunca se calcula un estado a partir de algo que no es un número.
 
 | Motivo | Aplica a | Significado |
 | --- | --- | --- |
@@ -770,6 +773,10 @@ function kpiStatus(kpi: CatalogObject, value: number): { status: KpiStatus } | {
 interface KpiReading {
   readonly kpi: string;
   readonly place: { readonly process: string; readonly element?: string } | null; // null: indicador completo
+  // Solo con `process`: el lugar vinculado o medido de ese proceso por el que responde la lectura, para
+  // que una recaída en el indicador completo (`place: null`) siga diciendo para qué elemento se muestra.
+  // Sin valor, `place` también es ese lugar.
+  readonly at?: { readonly process: string; readonly element?: string };
   // date — medido: la fecha de calendario. Simulado: `savedAt` como está guardado (un instante), o null
   // sin fecha; solo una pantalla lo convierte en fecha local.
   readonly value: { readonly value: number; readonly unit?: string; readonly date: string | null;
@@ -782,7 +789,8 @@ interface KpiReading {
 // Asíncrona: analiza el `inputs.xml` de las corridas que muestra (§ 5.1).
 function kpiReadings(document, index: UsageIndex, options: { today: string; process?: string; kpi?: string }): Promise<KpiReading[]>;
 function kpiSeries(document, request: { kpi: string; process?: string; element?: string; today: string }):
-  { points: Measurement[]; older: number; otherUnit: number; conflicts: string[]; future: Measurement[] };
+  { points: Measurement[]; older: number; otherUnit: number; conflicts: string[]; future: Measurement[];
+    reason?: 'unreadable' }; // el archivo está excluido: listas vacías no significan que no haya valores
 
 // Escrituras: una operación cada una, todo o nada. No reciben el índice de usos: `processIds(model.xml)`,
 // que existe y es síncrona, basta para quitar un `bpmn:process` de `element` (§ 2.3).
