@@ -33,6 +33,14 @@ const str = JSON.stringify;
 const peek = memo((t): Json => JSON.parse(t));
 const withoutIds = memo((t) => str({ ...JSON.parse(t), ids: 0 }));
 
+/** The calls of the port, each of which can be made to throw once. */
+export const CALLS = ['read', 'write', 'revision', 'setRevision', 'heirs', 'ids', 'giveIds', 'takeRuns', 'putRuns', 'emptyCatalogUndo', 'settle',
+  'undo', 'redo', 'apply', 'export', 'recover', 'import', 'show', 'shown', 'discard', 'say'] as const;
+export type Call = (typeof CALLS)[number];
+/** The calls the history waits on. */
+export type Pending = 'settle' | 'undo' | 'redo' | 'apply' | 'export' | 'recover' | 'import';
+export class Injected extends Error {}
+
 export interface Canvas { readonly id: number; readonly file: string; c: string; st: { before: number[]; after: number[] }[]; i: number; lossy?: boolean }
 interface Run { id: number; slug: string; scen: string; mrev: number; srev: number; of: string }
 interface Check { before: Map<string, string | null>; after: Map<string, string | null>; gone: number[] }
@@ -52,8 +60,22 @@ export class World {
   screen: { d: string; m: string | null } = { d: diagram('A'), m: null };
   typing: { path: string; value: number; invalid: boolean } | null = null;
   slot: null | { catalog: Map<string, string | null>; processes: Map<string, { was: string; token: number; rev: number }>; after: string } = null;
-  /** Injected once: the listener, a command of a modeler, or a write of a file. */
-  fail: { listening?: boolean; command?: boolean; write?: boolean; recover?: boolean } = {};
+  /** Injected once: the listener, a command of a modeler, a write of a file, or any call by name. */
+  fail: { listening?: boolean; command?: boolean; write?: boolean; recover?: boolean; call?: Call | undefined } = {};
+  /** Run while the history waits on a call: the test does there what Classic does without waiting. */
+  during: ((call: Pending) => void | Promise<void>) | null = null;
+  /** Something was done while the history was waiting, in the step being checked. */
+  interrupted = false;
+  /** What was done meanwhile and has to be there afterwards. */
+  private kept: { path: string; token: number | null }[] = [];
+  /** The step being checked undid or redid: Classic cannot act then, and the history may give up if it does. */
+  private walked = false;
+  /** The ids could not be given back: which one a process has is no longer the history's to say. */
+  private idsLost = false;
+  /** Revisions could not be raised: which run is up to date is no longer told by them. */
+  private revisionsLost = false;
+  /** Redo entries a change may have discarded without a word. */
+  private mayBeQuiet = new Set<number>();
   private n = 0;
   private k = 0;
   private idn = 0;
@@ -157,22 +179,34 @@ export class World {
     this.mapToFile(canvas);
   }
   private lossyText(canvas: Canvas): string { return str({ ...read(canvas.c), ed: read(canvas.c).ed.slice(0, -1) }); }
+  private boom(call: Call): void {
+    if (this.fail.call !== call) return;
+    this.fail.call = undefined;
+    this.expectFailed = true;
+    // What the call did not do is no longer held against the history, which has to say what it could not do.
+    if (call === 'giveIds') this.idsLost = true;
+    if (call === 'setRevision' || call === 'revision' || call === 'heirs') { this.high.clear(); this.revisionsLost = true; }
+    throw new Injected(call);
+  }
+  private async pause(call: Pending): Promise<void> { await this.during?.(call); }
   private port(): Port {
     return {
-      read: (p) => this.files.get(p)?.c ?? null,
+      read: (p) => { this.boom('read'); return this.files.get(p)?.c ?? null; },
       write: (p, text) => {
         if (this.fail.write) { this.fail.write = false; this.expectFailed = true; throw new Error('the write threw'); }
+        this.boom('write');
         const f = this.files.get(p);
         // A file that was removed and returns is new to the app: without the history it starts at 1.
         this.files.set(p, { c: text, rev: f && f.c !== null ? f.rev : text === null ? f!.rev : 1 });
         if (p === MANIFEST) { this.ids = new Map(read(text).ids); if (this.v3) this.toV3(); }
       },
-      revision: (p) => { this.listen(); const f = this.files.get(p); return f && f.c !== null ? f.rev : null; },
-      setRevision: (p, revision) => { this.files.get(p)!.rev = revision; },
-      heirs: (p) => this.heirsOf(p),
-      ids: () => { this.listen(); return this.ids; },
-      giveIds: (ids) => { if (this.v3) for (const s of this.slugs()) { const id = ids.get(s); if (id !== undefined) this.ids.set(s, id); } },
+      revision: (p) => { this.listen(); this.boom('revision'); const f = this.files.get(p); return f && f.c !== null ? f.rev : null; },
+      setRevision: (p, revision) => { this.boom('setRevision'); this.files.get(p)!.rev = revision; },
+      heirs: (p) => { this.boom('heirs'); return this.heirsOf(p); },
+      ids: () => { this.listen(); this.boom('ids'); return this.ids; },
+      giveIds: (ids) => { this.boom('giveIds'); if (this.v3) for (const s of this.slugs()) { const id = ids.get(s); if (id !== undefined) this.ids.set(s, id); } },
       takeRuns: (p) => {
+        this.boom('takeRuns');
         if (kind(p) !== 's') return [];
         const mine = (r: Run): boolean => r.slug === slugOf(p) && r.scen === nameOf(p);
         const taken = this.runs.filter(mine).map((r) => str(r));
@@ -180,24 +214,85 @@ export class World {
         for (const run of taken) this.waiting.set(run, 0);
         return taken;
       },
-      putRuns: (_, runs) => { for (const run of runs) { this.waiting.delete(run); this.runs = [...this.runs, read(run)]; } },
-      emptyCatalogUndo: () => { this.slot = null; },
-      settle: () => this.settle(),
-      undo: (id) => this.stackStep(id, 'undo'),
-      redo: (id) => this.stackStep(id, 'redo'),
-      apply: (id, changes) => {
+      putRuns: (_, runs) => { this.boom('putRuns'); for (const run of runs) { this.waiting.delete(run); this.runs = [...this.runs, read(run)]; } },
+      emptyCatalogUndo: () => { this.slot = null; this.boom('emptyCatalogUndo'); },
+      settle: async () => { this.boom('settle'); await this.pause('settle'); return this.settle(); },
+      undo: async (id) => { this.boom('undo'); this.stackStep(id, 'undo'); await this.pause('undo'); },
+      redo: async (id) => { this.boom('redo'); this.stackStep(id, 'redo'); await this.pause('redo'); },
+      apply: async (id, changes) => {
         if (this.fail.command) { this.fail.command = false; this.expectFailed = true; throw new Error('the change in place threw'); }
+        this.boom('apply');
         this.applyTo(this.canvases.get(id)!, changes);
+        await this.pause('apply');
       },
-      export: async (id) => { const c = this.canvases.get(id)!; return { text: c.lossy ? this.lossyText(c) : c.c, loses: c.lossy === true }; },
-      recover: async (id) => { if (this.fail.recover) { this.fail.recover = false; throw new Error('cannot export'); } return this.canvases.get(id)!.c; },
-      import: async (file, text) => this.newCanvas(file, text),
-      show: () => {},
-      shown: (id) => this.seenPath(this.canvases.get(id)!.file),
-      discard: (id) => { this.canvases.delete(id); },
-      say: (notice) => { this.said.push(notice); },
+      // What is exported is what was there when it was asked for, however long it takes.
+      export: async (id) => {
+        this.boom('export');
+        const c = this.canvases.get(id)!;
+        const out = { text: c.lossy ? this.lossyText(c) : c.c, loses: c.lossy === true };
+        await this.pause('export');
+        return out;
+      },
+      recover: async (id) => {
+        this.boom('recover');
+        const text = this.canvases.get(id)!.c;
+        await this.pause('recover');
+        if (this.fail.recover) { this.fail.recover = false; throw new Error('cannot export'); }
+        return text;
+      },
+      import: async (file, text) => { this.boom('import'); await this.pause('import'); return this.newCanvas(file, text); },
+      show: () => { this.boom('show'); },
+      shown: (id) => { this.boom('shown'); return this.seenPath(this.canvases.get(id)!.file); },
+      discard: (id) => { this.canvases.delete(id); this.boom('discard'); },
+      say: (notice) => {
+        this.said.push(notice);
+        // What a version stood for before the history gave up is not held to any more.
+        if (notice.reason === 'history-failed') { this.truth.clear(); this.lastSeen.clear(); }
+        this.boom('say');
+      },
     };
   }
+
+  // ---- what Classic does while the history waits ---------------------------------------------------
+  /** A gesture on a modeler that is the current one of its file. */
+  gesture(canvas: Canvas): void {
+    this.interrupted = true;
+    const token = 100_000 + (this.k += 1);
+    this.commands(canvas, 1, token);
+    this.kept.push({ path: canvas.file, token });
+  }
+  /** ⌘Z of Classic on that modeler. */
+  classicUndoNow(canvas: Canvas): void {
+    if (canvas.i === 0) return;
+    this.interrupted = true;
+    this.kept = this.kept.filter((x) => x.path !== canvas.file);
+    canvas.c = str({ ...read(canvas.c), ed: canvas.st[(canvas.i -= 1)]!.before });
+    this.mapToFile(canvas);
+    if (kind(canvas.file) === 'd') this.files.get(canvas.file)!.rev += 1;
+    this.history.classicUndid(canvas.id);
+  }
+  /** A text written over a file, or the file removed, by the app. */
+  writeNow(path: string, value: Json): void {
+    if (value === null && this.content(path) === null) return;
+    this.interrupted = true;
+    const before = this.snapshot();
+    const old = this.files.get(path);
+    const token = 100_000 + (this.k += 1);
+    const next = value === null ? null : str(path === MANIFEST ? value : { ...value, t: token });
+    const part: Part = { on: 'text', file: path, before: this.content(path), after: next, ...(old && old.c !== null ? { was: old.rev } : {}) };
+    this.put(path, next);
+    if (kind(path) === 's') this.raiseHeirs(path);
+    if (next === null) { this.visible = this.visible.filter((x) => x !== path); if (this.screen.m === path) this.screen.m = null; }
+    const doomed = next === null && kind(path) === 's' ? this.runs.filter((r) => scenarioFile(r.slug, r.scen) === path) : [];
+    this.hand('write', [part], before, doomed.map((r) => r.id));
+    this.runs = this.runs.filter((r) => !doomed.includes(r));
+    this.kept = this.kept.filter((x) => x.path !== path);
+    this.kept.push({ path, token: next === null ? null : token });
+    this.slot = null;
+  }
+  /** The modelers a gesture can land on. */
+  live(): Canvas[] { return [...this.canvases.values()].filter((c) => this.currentId(c.file) === c.id && this.files.get(c.file)!.c !== null); }
+
   private listen(): void {
     if (!this.fail.listening) return;
     this.fail.listening = false;
@@ -209,7 +304,10 @@ export class World {
 
   /** The canvas of `path`, as the app gets it in either interface. */
   async open(path: string): Promise<Canvas> {
-    if (this.visited) return this.canvases.get((await this.history.open(path))!)!;
+    // None when the file was removed while it was being opened.
+    if (this.visited) return this.canvases.get((await this.history.open(path)) ?? -1)!;
+    // In today's interface only what is on screen has a modeler.
+    if (path !== this.screen.d && path !== this.screen.m) return undefined!;
     let id = this.today.get(path);
     if (id === undefined) this.today.set(path, (id = this.newCanvas(path, this.files.get(path)!.c!)));
     return this.canvases.get(id)!;
@@ -227,7 +325,7 @@ export class World {
   // ---- a value being typed -----------------------------------------------------------------------
   async type(path: string, invalid = false): Promise<void> {
     if (!(await this.move())) return;
-    await this.open(path);
+    if (!(await this.open(path))) return;
     this.typing = { path, value: 1000 + (this.k += 1), invalid };
   }
   settle(): boolean {
@@ -235,7 +333,8 @@ export class World {
     if (t === null) return true;
     if (t.invalid) return false;
     this.typing = null;
-    this.commands(this.canvases.get(this.currentId(t.path)!)!, 1, t.value);
+    const canvas = this.canvases.get(this.currentId(t.path) ?? -1);
+    if (canvas) this.commands(canvas, 1, t.value); // else its field went with the diagram
     return true;
   }
   /** What every move of the app does first. */
@@ -245,12 +344,14 @@ export class World {
   private snapshot(): Map<string, string | null> { return new Map([...this.files.keys()].map((p) => [p, this.content(p)])); }
   private hand(label: string, parts: Part[], before: Map<string, string | null>, gone: number[]): void {
     const last = this.history.back.at(-1)?.id ?? 0;
+    for (const e of this.history.forward) this.mayBeQuiet.add(e.id);
     this.history.record(label, null, parts);
     const entry = this.history.back.at(-1);
     if (entry && entry.id > last) {
       this.checks.set(entry.id, { before, after: this.snapshot(), gone });
       this.hold(entry.id);
       this.offered.add(entry.id);
+      if (this.walked) this.mayBeQuiet.add(entry.id); // recorded during the move, and taken back by it
       this.grew = true;
     }
   }
@@ -275,7 +376,8 @@ export class World {
   /** One gesture; a paste may be several commands and is still one change. */
   async edit(path: string, times = 1): Promise<void> {
     if (!(await this.move())) return;
-    this.commands(await this.open(path), times);
+    const canvas = await this.open(path);
+    if (canvas) this.commands(canvas, times);
   }
   private async change(label: string, make: (tools: {
     write: (path: string, c: Json) => void; live: (path: string) => Canvas | undefined; inPlace: (path: string, changes: (c: Json) => [InPlace, InPlace]) => void;
@@ -473,7 +575,10 @@ export class World {
     const place = [front, ...this.visible, this.screen.m, this.screen.d].find((p): p is string => typeof p === 'string' && this.content(p) !== null)!;
     if (kind(place) === 'm') this.screen.m = place; else this.screen = { d: place, m: null };
     this.visible = [];
-    if (await this.history.classic([this.screen.d, ...(this.screen.m ? [this.screen.m] : [])])) assert.equal(this.typing, null, 'crossed with a value still being typed');
+    let crossed: boolean;
+    try { crossed = await this.history.classic([this.screen.d, ...(this.screen.m ? [this.screen.m] : [])]); }
+    catch (error) { Object.assign(this, was, { studio: true }); throw error; }
+    if (crossed) assert.equal(this.typing, null, 'crossed with a value still being typed');
     else Object.assign(this, was, { studio: true });
   }
   async show(path: string): Promise<void> {
@@ -492,6 +597,7 @@ export class World {
   }
   /** Another diagram or map in Classic: a new canvas with an empty ⌘Z, as today. */
   async classicOpen(path: string): Promise<void> {
+    if (this.studio) return; // the crossing did not happen
     if (!(await this.move()) || this.content(path) === null) return;
     const old: string[] = [];
     if (kind(path) === 'd') {
@@ -511,7 +617,7 @@ export class World {
     if (!(await this.move())) return;
     const path = this.screen.m ?? this.screen.d;
     const canvas = await this.open(path);
-    if (canvas.i === 0) return;
+    if (!canvas || canvas.i === 0) return;
     canvas.c = str({ ...read(canvas.c), ed: canvas.st[(canvas.i -= 1)]!.before });
     this.mapToFile(canvas);
     if (kind(path) === 'd') this.files.get(path)!.rev += 1;
@@ -521,7 +627,7 @@ export class World {
     if (!(await this.move())) return;
     const path = this.screen.m ?? this.screen.d;
     const canvas = await this.open(path);
-    if (canvas.i >= canvas.st.length) return;
+    if (!canvas || canvas.i >= canvas.st.length) return;
     const before = this.snapshot();
     canvas.c = str({ ...read(canvas.c), ed: canvas.st[canvas.i++]!.after });
     this.mapToFile(canvas);
@@ -591,8 +697,9 @@ export class World {
     if (id === undefined) return;
     this.fail.recover = lost;
     await this.history.failed(id);
+    this.fail.recover = false;
     assert.ok(!this.canvases.has(id), 'the failed modeler is still there');
-    if (lost) assert.ok(this.said.some((n) => n.reason === 'work-lost' && n.file === path), 'lost work was not said');
+    if (lost && !this.interrupted) assert.ok(this.said.some((n) => n.reason === 'work-lost' && n.file === path), 'lost work was not said');
   }
   /** An export that would lose something is accepted: on leaving it is a change. */
   async leaveWithLoss(path: string): Promise<void> {
@@ -601,7 +708,12 @@ export class World {
     if (id === undefined) return;
     this.canvases.get(id)!.lossy = true;
     const version = this.history.version(path);
-    await this.history.leaveWithLoss(id);
+    if (!(await this.history.leaveWithLoss(id))) {
+      assert.ok(this.interrupted, 'an accepted loss was not taken, with nothing done meanwhile');
+      const canvas = this.canvases.get(id);
+      if (canvas) canvas.lossy = false;
+      return;
+    }
     assert.ok(this.history.version(path) > version, 'an accepted loss kept the version');
     assert.ok(!this.canvases.has(id), 'the modeler with the loss is still there');
   }
@@ -610,26 +722,31 @@ export class World {
   async undo(): Promise<void> { await this.walk('undo'); }
   async redo(): Promise<void> { await this.walk('redo'); }
   private async walk(way: 'undo' | 'redo'): Promise<void> {
+    this.walked = true;
     const around = this.snapshot();
     const revs = new Map([...this.files].map(([p, f]) => [p, f.rev]));
     const invalid = this.typing?.invalid === true;
     const written = this.typing !== null; // a typed value is written first: `around` is of before it
     const entries = str([...this.history.back, ...this.history.forward].map((e) => e.id));
     const injected = { ...this.fail };
+    const top = (way === 'undo' ? this.history.back : this.history.forward).at(-1)?.id;
     const moved = await this.history[way]();
+    if (this.interrupted && top !== undefined) this.mayBeQuiet.add(top);
     if (invalid) {
       assert.deepEqual(moved, { entry: null, why: 'value' }, 'a value that is not valid did not stop the move');
+      if (this.interrupted) return;
       assert.equal(str([...this.history.back, ...this.history.forward].map((e) => e.id)), entries, 'a move that did not happen changed the history');
       assert.deepEqual(this.snapshot(), around, 'a move that did not happen changed the project');
       return;
     }
     assert.equal(this.typing, null, 'moved with a value still being typed');
     if (!moved.entry) {
-      if (moved.why === 'failed') assert.ok(injected.command || injected.write, `${way} failed by itself`);
+      if (moved.why === 'failed') assert.ok(injected.command || injected.write || injected.call || this.interrupted, `${way} failed by itself`);
       // Put back as it was, but for a diagram whose work was lost with its modeler.
-      if (!injected.recover && !written) for (const [p, c] of around) if (moved.why === 'failed' && p !== MANIFEST) assert.equal(this.content(p), c, `a failed ${way} left ${p} changed`);
+      if (!injected.recover && !injected.call && !written && !this.interrupted) for (const [p, c] of around) if (moved.why === 'failed' && p !== MANIFEST) assert.equal(this.content(p), c, `a failed ${way} left ${p} changed`);
       return;
     }
+    if (this.interrupted) { this.hold(moved.entry.id); return; } // what was done meanwhile moved files too
     const entry = moved.entry;
     const check = this.checks.get(entry.id)!;
     const touched = new Set(entry.parts.map((p) => p.file));
@@ -662,7 +779,16 @@ export class World {
     return n;
   }
   /** `before`: what was offered and could be redone before the step. */
-  check(forwardBefore: readonly HistoryEntry[] = []): void {
+  check(forwardBefore: readonly HistoryEntry[] = [], moves = false): void {
+    // Nothing done while the history waited is lost, unless the step itself takes changes back.
+    if (!moves) {
+      for (const { path, token } of this.kept) {
+        const c = this.content(path);
+        if (token === null) assert.equal(c, null, `${path} was removed while the history waited, and is back`);
+        else assert.ok(c !== null && c.includes(String(token)), `what was done to ${path} while the history waited is gone`);
+      }
+    }
+    this.kept = [];
     const history = this.history;
     const entries = [...history.back, ...history.forward];
     // Runs taken by a scenario that went and then dropped with its entry.
@@ -687,11 +813,11 @@ export class World {
         if (has === undefined) this.truth.set(`${canvas.file}@${v}`, canvas.c); else assert.equal(canvas.c, has, `one version, two contents in a modeler of ${canvas.file}`);
       }
     }
-    if (!this.dirty) {
+    if (!this.dirty && !this.revisionsLost) {
       assert.equal(this.allText(), this.saved, 'shown as saved, and it is not');
       assert.equal(this.runIds(), this.savedRuns, 'shown as saved, with runs that are not');
     }
-    for (const r of this.runs) {
+    for (const r of this.revisionsLost ? [] : this.runs) {
       const d = this.files.get(diagram(r.slug));
       const s = this.files.get(scenarioFile(r.slug, r.scen));
       if (d?.rev === r.mrev && s?.rev === r.srev && d.c !== null && s.c !== null) assert.equal(str([this.content(diagram(r.slug)), this.resolved(scenarioFile(r.slug, r.scen))]), r.of, 'a run shown as up to date for another content');
@@ -719,12 +845,12 @@ export class World {
         const id = this.ids.get(s);
         assert.ok(id, `${s} has no id`);
         if (!this.idSeen.has(s)) this.idSeen.set(s, id);
-        assert.equal(id, this.idSeen.get(s), 'a process has another id');
+        if (!this.idsLost) assert.equal(id, this.idSeen.get(s), 'a process has another id');
       }
     }
     const processes = new Set(this.slugs().map((s) => this.ids.get(s)));
     
-    for (const p of this.paths('c')) { const to = peek(this.content(p)!).link; assert.ok(to === null || processes.has(to), 'a link to a process that is not there'); }
+    if (!this.idsLost) for (const p of this.paths('c')) { const to = peek(this.content(p)!).link; assert.ok(to === null || processes.has(to), 'a link to a process that is not there'); }
     // In Studio the one that waited at this version is shown, not another one imported.
     if (this.studio) {
       for (const [path] of this.files) {
@@ -743,17 +869,20 @@ export class World {
     // Entry ids are never used again, so what was offered and is not now has left for good.
     for (const e of entries) this.offered.add(e.id);
     const said = this.said.slice(this.heard).reduce((n, x) => n + (x.reason === 'work-lost' ? 0 : x.undo + x.redo), 0);
-    const wasRedo = new Set(forwardBefore.map((e) => e.id));
+    const wasRedo = new Set([...forwardBefore.map((e) => e.id), ...this.mayBeQuiet]);
+    this.mayBeQuiet.clear();
     const quiet = this.grew ? lost.filter((id) => wasRedo.has(id)).length : 0;
     assert.ok(said >= lost.length - quiet && said <= lost.length, `${lost.length} entries left (${quiet} of them may be quiet) and ${said} were said`);
     for (const id of lost) this.offered.delete(id);
     this.counted += said;
     assert.equal([...this.history.lost().values()].reduce((a, b) => a + b, 0), this.counted, 'lost() is not what left');
     for (const notice of this.said.slice(this.heard)) {
-      if (notice.reason === 'history-failed') assert.ok(this.expectFailed, 'the history failed by itself');
+      if (notice.reason === 'history-failed') assert.ok(this.expectFailed || (this.walked && this.interrupted), 'the history failed by itself');
     }
     this.heard = this.said.length;
     this.grew = false;
     this.expectFailed = false;
+    this.interrupted = false;
+    this.walked = false;
   }
 }

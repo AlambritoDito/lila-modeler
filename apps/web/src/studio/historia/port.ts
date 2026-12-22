@@ -32,7 +32,13 @@ export type Part =
    */
   | { readonly on: 'text'; readonly file: ProjectFile; readonly before: string | null; readonly after: string | null; readonly was?: number };
 
-/** A modeler number names a bpmn-js modeler or the canvas of a map; it is never used twice. */
+/**
+ * The history waits on `settle`, `undo`, `redo`, `apply`, `export`, `recover` and `import`, and a
+ * change may be recorded during any of those waits. A call that throws is allowed for; see
+ * `historia.ts`.
+ *
+ * A modeler number names a bpmn-js modeler or the canvas of a map; it is never used twice.
+ */
 export interface Port {
   /** The text of the file, without its revision; `null` when there is none. */
   read(file: ProjectFile): string | null;
@@ -43,7 +49,11 @@ export interface Port {
   setRevision(file: ProjectFile, revision: number): void;
   /** The scenarios that extend this one directly; empty for any other file. */
   heirs(file: ProjectFile): readonly ProjectFile[];
-  /** The id of each process, by slug. */
+  /**
+   * The id of each process, by slug. The history keeps the first one it sees for a slug, so a slug
+   * of a deleted process, or of an undone creation, is not to be used again while the project is
+   * open (the app keeps them in `slugsBorrados`).
+   */
   ids(): Iterable<readonly [string, string]>;
   /** After the manifest was put back: each process that is there takes the id it has in `ids`. */
   giveIds(ids: ReadonlyMap<string, string>): void;
@@ -61,7 +71,8 @@ export interface Port {
   apply(modeler: number, changes: InPlace): void | Promise<void>;
   /** The text of what the modeler holds; `loses` when it would not keep all of it. */
   export(modeler: number): Promise<{ readonly text: string; readonly loses: boolean }>;
-  /** After a failure: takes the command back and exports. Rejects when it cannot. */
+  /** After a failure: takes the command back and exports. Rejects when it cannot. Asked again when a
+   *  change landed while it ran. */
   recover(modeler: number): Promise<string>;
   /** A new modeler with that text. */
   import(file: ProjectFile, text: string): Promise<number>;

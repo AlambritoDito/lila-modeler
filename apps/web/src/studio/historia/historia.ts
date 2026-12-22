@@ -9,12 +9,26 @@
 //
 // `record` is synchronous: a gesture on a canvas cannot wait. Everything that may import or export
 // waits in one line, in the order it was asked for.
+//
+// Classic never waits for that line, so `record` and `classicUndid` can arrive during any wait on
+// the port. One rule for every `await` here: what was read before it holds only if nothing was
+// taken in for that file meanwhile (`watch`); otherwise it is read again, or nothing is done.
+//
+// A port that throws: a command of a modeler means that the modeler failed; a call that only draws
+// or tells is passed over; any other, before anything was written, leaves the history as it was.
+// After a write, the rest of the entry is still put back, so that the project is not left halfway,
+// and then the history is emptied and says so.
 import { HISTORY_LIMITS, type Change, type HistoryEntry, type InPlace, type ProjectFile, type Ref, type Version } from '../contracts';
-import type { Moved, Part, Port, Reason } from './port';
+import type { Moved, Notice, Part, Port, Reason } from './port';
 
 export type Limits = { readonly [K in keyof typeof HISTORY_LIMITS]: number };
 type Way = 'undo' | 'redo';
 interface Modeler { readonly file: ProjectFile; version: Version; lossy?: Version }
+
+/** A command of a modeler threw. */
+class ModelerFailed extends Error { constructor(readonly modeler: number) { super(); } }
+/** Something was half put back, or changed under a command: nothing offered can be trusted. */
+class Broken extends Error {}
 
 const MANIFEST = 'lila-project.json';
 /** What “Undo last catalog change” of Classic holds: moving any of it in Studio empties that command. */
@@ -57,9 +71,15 @@ export class History {
   private readonly ids = new Map<string, string>();
   private readonly gone = new Map<Reason, number>();
   private readonly ends: Record<Way, Reason | null> = { undo: null, redo: null };
+  private readonly taken = new Map<ProjectFile, number>(); // changes taken in, by file
   private line: Promise<unknown> = Promise.resolve();
   private last = 0;
   private recorded = 0;
+  private undone = 0; // by Classic
+  private broken = false; // the move under way cannot be offered back
+  // What a modeler does not hold any more: files a text was recorded for, and everything on a reread.
+  private readonly rewritten = new Set<ProjectFile>();
+  private rereads = 0;
   private visited = false;
 
   constructor(private readonly port: Port, private readonly limits: Limits = HISTORY_LIMITS) {}
@@ -90,21 +110,34 @@ export class History {
    */
   visit(screen: Iterable<readonly [number, ProjectFile]>): Promise<boolean> {
     return this.inLine(async () => {
+      this.rewritten.clear();
+      const rereads = this.rereads;
       if (!(await this.port.settle())) return false;
       this.visited = true;
       this.pins = new Set();
+      const stale: ProjectFile[] = [];
       for (const [modeler, file] of screen) {
+        if (this.rewritten.has(file) || this.rereads !== rereads) {
+          // The screen was listed before the wait: that modeler is not taken in, the text is opened.
+          stale.push(file);
+          continue;
+        }
         if (!this.modelers.has(modeler)) {
           this.modelers.set(modeler, { file, version: this.version(file) });
           this.currents.set(file, modeler);
         }
         this.pins.add(modeler);
       }
+      for (const file of stale) { const id = await this.openNow(file); if (id !== null) this.pins.add(id); }
       return true;
     });
   }
 
-  /** Back in Classic, which shows `files`: what nobody needs goes. */
+  /**
+   * Back in Classic, which shows `files`: what nobody needs goes. A diagram keeps the modeler
+   * Studio had, its ⌘Z included; for one that Classic did not have on screen before, which to
+   * Classic is changing diagram, the caller asks for `open(file, { fresh: true })` afterwards.
+   */
   classic(files: Iterable<ProjectFile>): Promise<boolean> {
     return this.inLine(async () => {
       if (!(await this.port.settle())) return false;
@@ -138,21 +171,25 @@ export class History {
 
   /**
    * The person accepted the loss of an export on leaving: the text takes the place of the modeler,
-   * so it is a change. On Save, an export or the recovery copy this is not called.
+   * so it is a change. On Save, an export or the recovery copy this is not called. False: nothing
+   * was done, because the modeler is not the current one or something changed while it was being
+   * exported; the question is asked again.
    */
-  leaveWithLoss(modeler: number): Promise<void> {
+  leaveWithLoss(modeler: number): Promise<boolean> {
     return this.inLine(async () => {
       const m = this.modelers.get(modeler);
-      if (!m || this.currents.get(m.file) !== modeler) return;
-      const shown = this.port.shown(modeler);
+      if (!m || this.currents.get(m.file) !== modeler) return false;
+      const still = this.watch(m.file);
       const { text } = await this.port.export(modeler);
-      if (this.modelers.get(modeler) !== m) return;
+      if (!still() || this.currents.get(m.file) !== modeler) return false;
+      const shown = this.shown(modeler);
       this.port.write(m.file, text);
       this.destroy(modeler);
       this.newVersion(m.file);
-      this.raise(m.file);
+      try { this.raise(m.file); } catch { this.empty(); }
       this.prune('export-loss');
       if (shown) await this.openNow(m.file);
+      return true;
     });
   }
 
@@ -167,6 +204,7 @@ export class History {
    * It comes after the change and never throws: if it fails, the history is emptied and says so.
    */
   record(label: string, at: Ref | null, parts: readonly Part[]): void {
+    for (const part of parts) if (part.on === 'text') this.rewritten.add(part.file);
     if (!this.visited || parts.length === 0) return;
     try {
       this.learnIds();
@@ -183,7 +221,11 @@ export class History {
       this.trim();
     } catch {
       // The texts did take the place of their modelers, recorded or not.
-      for (const part of parts) if (part.on === 'text') this.currents.delete(part.file);
+      for (const part of parts) {
+        if (part.on !== 'text') continue;
+        this.currents.delete(part.file);
+        this.newVersion(part.file);
+      }
       this.empty();
     }
   }
@@ -196,6 +238,7 @@ export class History {
   classicUndid(modeler: number): void {
     const m = this.modelers.get(modeler);
     if (!this.visited || !m) return;
+    this.undone += 1;
     try {
       this.note(m.file);
       const entry = this.past[this.past.length - 1];
@@ -215,6 +258,7 @@ export class History {
 
   /** The project was read again, or another file was opened (`say` false): nothing to undo. */
   reread(say = true): Promise<void> {
+    this.rereads += 1;
     return this.inLine(async () => {
       this.ends.undo = null;
       this.ends.redo = null;
@@ -224,7 +268,7 @@ export class History {
       for (const id of [...this.modelers.keys()]) this.destroy(id);
       this.pins.clear();
       // A version is never used again: what is read is new.
-      for (const file of this.versions.keys()) this.versions.set(file, (this.last += 1));
+      for (const file of this.versions.keys()) this.newVersion(file);
       this.revisions.clear();
       this.ids.clear();
     });
@@ -244,7 +288,14 @@ export class History {
     return [...this.past, ...this.future, ...(this.moving ? [this.moving] : [])];
   }
 
+  /** Answers, after a wait, whether nothing was taken in for `file` during it. */
+  private watch(file: ProjectFile): () => boolean {
+    const was = this.taken.get(file);
+    return () => this.taken.get(file) === was;
+  }
+
   private setVersion(file: ProjectFile, version: Version, modeler?: number): void {
+    this.taken.set(file, (this.taken.get(file) ?? 0) + 1);
     this.versions.set(file, version);
     const m = modeler === undefined ? undefined : this.modelers.get(modeler);
     if (m) m.version = version;
@@ -346,7 +397,7 @@ export class History {
     if (past.length) this.ends.undo = reason;
     if (future.length) this.ends.redo = reason;
     const label = (past[past.length - 1] ?? future[future.length - 1])!.label;
-    this.port.say({ reason, undo: past.length, redo: future.length, label });
+    this.say({ reason, undo: past.length, redo: future.length, label });
     this.sweep();
   }
 
@@ -399,7 +450,7 @@ export class History {
     this.drop(this.past.length, this.future.length, 'history-failed');
     this.texts.clear(); // and what a change that did not finish entering was holding
     // Something changed that may not have been taken in: no version of before stands for it.
-    for (const file of new Set([...this.versions.keys(), ...[...this.modelers.values()].map((m) => m.file)])) this.versions.set(file, (this.last += 1));
+    for (const file of new Set([...this.versions.keys(), ...[...this.modelers.values()].map((m) => m.file)])) this.newVersion(file);
     for (const [id, m] of this.modelers) if (this.currents.get(m.file) === id) m.version = this.version(m.file);
     this.sweep();
   }
@@ -410,8 +461,13 @@ export class History {
 
   private onScreen(id: number): boolean {
     const m = this.modelers.get(id);
-    return m !== undefined && this.currents.get(m.file) === id && this.port.shown(id);
+    return m !== undefined && this.currents.get(m.file) === id && this.shown(id);
   }
+
+  // Calls that only draw or tell: the books are right whether or not they work.
+  private shown(id: number): boolean { try { return this.port.shown(id); } catch { return true; } } // kept, to be safe
+  private show(file: ProjectFile, id: number): void { try { this.port.show(file, id); } catch { /* the app says it */ } }
+  private say(notice: Notice): void { try { this.port.say(notice); } catch { /* nobody left to tell */ } }
 
   /** Nobody needs it: not on screen, not waiting for Classic, not named by an entry. */
   private idle(id: number): boolean {
@@ -424,8 +480,10 @@ export class History {
     if (this.currents.get(m.file) === id) this.currents.delete(m.file);
     this.modelers.delete(id);
     this.pins.delete(id);
-    this.port.discard(id);
+    this.discard(id);
   }
+
+  private discard(id: number): void { try { this.port.discard(id); } catch { /* it is out of the books */ } }
 
   /** Those set aside that nobody needs: the file already holds its text, so there is nothing to export. */
   private sweep(): void {
@@ -441,33 +499,36 @@ export class History {
     if (!m) return false;
     // Set aside, or a text took its place: the file is right and the modeler is not read.
     if (this.currents.get(m.file) !== id || m.version !== this.version(m.file)) return true;
-    const version = m.version;
-    let out;
-    try { out = await this.port.export(id); } catch { return false; }
-    if (this.modelers.get(id) !== m || m.version !== version) return false;
-    if (out.loses) { m.lossy = version; return false; }
-    if (this.port.read(m.file) !== out.text) this.port.write(m.file, out.text);
-    return true;
+    const still = this.watch(m.file);
+    try {
+      const out = await this.port.export(id);
+      if (!still() || this.currents.get(m.file) !== id) return false;
+      if (out.loses) { m.lossy = m.version; return false; }
+      if (this.port.read(m.file) !== out.text) this.port.write(m.file, out.text);
+      return true;
+    } catch { return false; }
   }
 
   private async closeNow(id: number): Promise<void> {
-    if (await this.toText(id)) this.destroy(id);
+    if ((await this.toText(id)) && this.idle(id)) this.destroy(id);
   }
 
   /**
    * Room for one more. In this order: an idle one; the oldest entries, if that frees one; the
    * furthest to redo, if that frees one; all the redo and then the oldest. What is on screen, what
    * Classic left waiting and the change being done are never touched, even over the limit.
+   * `leaving` is about to go and does not count.
    */
-  private async room(): Promise<void> {
-    const full = (): boolean => this.modelers.size >= this.limits.modelers;
+  private async room(leaving?: number): Promise<void> {
+    const full = (): boolean => this.modelers.size - (leaving !== undefined && this.modelers.has(leaving) ? 1 : 0) >= this.limits.modelers;
     const clear = async (): Promise<void> => {
-      for (const id of [...this.modelers.keys()]) if (full() && this.idle(id)) await this.closeNow(id);
+      for (const id of [...this.modelers.keys()]) if (id !== leaving && full() && this.idle(id)) await this.closeNow(id);
     };
     await clear();
+    // Read after the wait: whatever changed during it is in these lists and versions.
     if (!full()) return;
     const frees = (lost: ReadonlySet<HistoryEntry>): boolean => [...this.modelers].some(([id, m]) =>
-      !this.onScreen(id) && !this.pins.has(id) && m.lossy !== m.version && !this.named(id, lost));
+      id !== leaving && !this.onScreen(id) && !this.pins.has(id) && m.lossy !== m.version && !this.named(id, lost));
     const need = (list: readonly HistoryEntry[], first: readonly HistoryEntry[] = []): number => {
       const lost = new Set(first);
       for (let k = 0; k <= list.length; k += 1) {
@@ -485,34 +546,42 @@ export class History {
     await clear();
   }
 
+  /**
+   * The modeler there was stays the current one until another is ready: what is done on it while
+   * waiting is then found by starting over, from its export.
+   */
   private async openNow(file: ProjectFile, fresh = false): Promise<number | null> {
-    const has = this.currents.get(file);
-    if (has !== undefined && !fresh) return has;
-    if (has !== undefined && (await this.toText(has))) {
-      this.currents.delete(file);
-      if (this.idle(has)) this.destroy(has);
-    } else if (has !== undefined) return has;
-    if (!fresh) {
-      const version = this.version(file);
-      for (const [id, m] of this.modelers) {
-        if (m.file === file && m.version === version) {
-          this.currents.set(file, id);
-          this.port.show(file, id);
-          return id;
+    for (;;) {
+      const has = this.currents.get(file);
+      if (has !== undefined && !fresh) return has;
+      const still = this.watch(file);
+      if (has !== undefined && !(await this.toText(has))) {
+        if (still()) return has; // it would lose something: it stays
+        continue;
+      }
+      if (!still()) continue;
+      if (!fresh) {
+        const version = this.version(file);
+        for (const [id, m] of this.modelers) {
+          if (m.file === file && m.version === version) {
+            this.currents.set(file, id);
+            this.show(file, id);
+            return id;
+          }
         }
       }
-    }
-    // Again if the file changed while it was being imported.
-    for (;;) {
-      await this.room();
-      const version = this.version(file);
+      await this.room(has !== undefined && this.idle(has) ? has : undefined);
+      if (!still()) continue;
       const text = this.port.read(file);
       if (text === null) return null;
       const id = await this.port.import(file, text);
-      if (this.version(file) !== version) { this.port.discard(id); continue; }
-      this.modelers.set(id, { file, version });
+      if (!still()) { this.discard(id); continue; }
+      const before = this.currents.get(file);
+      this.currents.delete(file);
+      if (before !== undefined && this.idle(before)) this.destroy(before);
+      this.modelers.set(id, { file, version: this.version(file) });
       this.currents.set(file, id);
-      this.port.show(file, id);
+      this.show(file, id);
       return id;
     }
   }
@@ -520,74 +589,98 @@ export class History {
   private async failedNow(id: number): Promise<void> {
     const m = this.modelers.get(id);
     if (!m) return;
+    let still: () => boolean;
+    let text: string | null = null;
+    try {
+      // Changed while it recovered: what it gave is old, and it holds the change. Ask it again.
+      do {
+        still = this.watch(m.file);
+        text = await this.port.recover(id);
+      } while (!still() && this.currents.get(m.file) === id);
+    } catch { text = null; /* the last text exported is what there is */ }
+    // Read now: a text recorded meanwhile has taken its place, and that one wins.
     const current = this.currents.get(m.file) === id;
     const shown = this.onScreen(id);
-    let text: string | null = null;
-    try { text = await this.port.recover(id); } catch { /* the last text exported is what there is */ }
     this.destroy(id);
-    if (current && text !== null) this.port.write(m.file, text);
+    if (current && text !== null) {
+      try { this.port.write(m.file, text); } catch { text = null; }
+    }
     if (current && text === null) {
       // What the file holds is not what its version was: a new one.
       this.newVersion(m.file);
-      this.raise(m.file);
-      this.port.say({ reason: 'work-lost', file: m.file });
+      try { this.raise(m.file); } catch { this.empty(); }
+      this.say({ reason: 'work-lost', file: m.file });
     }
     this.prune('modeler-failed');
     // Opening it again is what the message is about; if the import fails too, the app says it.
     if (shown) await this.openNow(m.file).catch(() => null);
   }
 
-  /** One part, one way. The versions are checked here again: what is offered must be exact. */
+  private exact(p: Change, version: Version): boolean {
+    return this.version(p.file) === version && (p.on === 'text' || this.modelers.get(p.modeler)?.version === version);
+  }
+
+  /** One part, one way. What is offered must be exact, and is checked again here and after a wait. */
   private async step(entry: HistoryEntry, p: Change, way: Way): Promise<void> {
     const need = way === 'undo' ? p.to : p.from;
     const goal = way === 'undo' ? p.from : p.to;
-    if (this.version(p.file) !== need || (p.on !== 'text' && this.modelers.get(p.modeler)?.version !== need)) throw new Error('not exact');
-    if (p.on === 'text') {
-      const text = way === 'undo' ? p.before : p.after;
-      const has = this.currents.get(p.file);
-      const shown = has !== undefined && this.port.shown(has);
-      const taken = text === null ? this.port.takeRuns(p.file) : [];
-      if (taken.length) {
-        const runs = this.waiting.get(entry.id) ?? new Map<ProjectFile, readonly string[]>();
-        this.waiting.set(entry.id, runs.set(p.file, taken.map((r) => this.texts.hold(r))));
-      }
-      const heirs = this.heirs(p.file);
-      // What it has now, saved or raised since the history last saw it: none ever goes back.
-      for (const file of [p.file, ...heirs]) this.note(file);
-      try { this.port.write(p.file, text); }
-      catch (error) { if (taken.length) this.port.putRuns(p.file, taken); throw error; }
-      this.setVersion(p.file, goal);
-      // A modeler an entry names is never imported into: it stays aside at its version.
-      this.currents.delete(p.file);
-      this.sweep();
-      if (p.file === MANIFEST) this.port.giveIds(this.ids);
-      this.raise(p.file);
-      if (text === null) for (const heir of heirs) this.raise(heir);
-      else {
-        const runs = this.waiting.get(entry.id)?.get(p.file);
-        if (runs) {
-          this.port.putRuns(p.file, runs);
-          runs.forEach((r) => this.texts.release(r));
-          this.waiting.get(entry.id)!.delete(p.file);
-        }
-        // The file is right whether or not it can be drawn; the app says it if it cannot.
-        if (shown) await this.openNow(p.file).catch(() => null);
-      }
-      return;
-    }
+    if (!this.exact(p, need)) throw new Error('not exact');
+    if (p.on === 'text') return this.putText(entry, p.file, way === 'undo' ? p.before : p.after, goal);
     if (this.currents.get(p.file) !== p.modeler) {
       // Two modelers can be at one version: only the one that has the command is asked.
       const has = this.currents.get(p.file);
       if (has !== undefined) await this.toText(has);
+      if (!this.exact(p, need)) throw new Error('not exact');
       this.currents.set(p.file, p.modeler);
-      this.port.show(p.file, p.modeler);
+      this.show(p.file, p.modeler);
       this.sweep();
     }
-    if (p.on === 'in-place') await this.port.apply(p.modeler, way === 'undo' ? p.revert : p.changes);
-    else if (way === 'undo') await this.port.undo(p.modeler);
-    else await this.port.redo(p.modeler);
+    const still = this.watch(p.file);
+    try {
+      if (p.on === 'in-place') await this.port.apply(p.modeler, way === 'undo' ? p.revert : p.changes);
+      else if (way === 'undo') await this.port.undo(p.modeler);
+      else await this.port.redo(p.modeler);
+    } catch { throw new ModelerFailed(p.modeler); }
+    // Something was done on top of the command being run: no version stands for what there is.
+    if (!still()) throw new Broken();
     this.setVersion(p.file, goal, p.modeler);
-    this.raise(p.file);
+    this.attempt(() => this.raise(p.file));
+  }
+
+  /** What follows a write: it is tried, and if it throws the move goes on. */
+  private attempt(call: () => void): void { try { call(); } catch { this.broken = true; } }
+
+  private async putText(entry: HistoryEntry, file: ProjectFile, text: string | null, goal: Version): Promise<void> {
+    const has = this.currents.get(file);
+    const shown = has !== undefined && this.shown(has);
+    const heirs = this.heirs(file);
+    // What it has now, saved or raised since the history last saw it: none ever goes back.
+    for (const f of [file, ...heirs]) this.note(f);
+    const taken = text === null ? this.port.takeRuns(file) : [];
+    // A run is in the project or with the entry, never in both: held only once the write is done.
+    try { this.port.write(file, text); }
+    catch (error) {
+      try { if (taken.length) this.port.putRuns(file, taken); } catch { throw new Broken(); }
+      throw error;
+    }
+    if (taken.length) {
+      const runs = this.waiting.get(entry.id) ?? new Map<ProjectFile, readonly string[]>();
+      this.waiting.set(entry.id, runs.set(file, taken.map((r) => this.texts.hold(r))));
+    }
+    this.setVersion(file, goal);
+    // A modeler an entry names is never imported into: it stays aside at its version.
+    this.currents.delete(file);
+    this.sweep();
+    if (file === MANIFEST) this.attempt(() => this.port.giveIds(this.ids));
+    for (const f of [file, ...(text === null ? heirs : [])]) this.attempt(() => this.raise(f));
+    const runs = text === null ? undefined : this.waiting.get(entry.id)?.get(file);
+    if (runs) {
+      this.attempt(() => this.port.putRuns(file, runs));
+      runs.forEach((r) => this.texts.release(r));
+      this.waiting.get(entry.id)!.delete(file);
+    }
+    // The file is right whether or not it can be drawn; the app says it if it cannot.
+    if (text !== null && shown) await this.openNow(file).catch(() => null);
   }
 
   private async move(way: Way): Promise<Moved> {
@@ -597,37 +690,46 @@ export class History {
     const entry = from.pop();
     if (!entry) return { entry: null, why: 'end' };
     this.moving = entry;
+    this.broken = false;
     const recorded = this.recorded;
+    const undone = this.undone;
     const done: Change[] = [];
-    let failure: Change | null = null;
+    let failure: unknown = null;
     for (const part of way === 'undo' ? [...entry.parts].reverse() : entry.parts) {
-      try { await this.step(entry, part, way); done.push(part); } catch { failure = part; break; }
+      try { await this.step(entry, part, way); done.push(part); } catch (error) { failure = error; break; }
     }
-    if (failure) {
+    if (failure !== null && !(failure instanceof Broken)) {
       // Put back what was done, so that the change is whole again.
       const other: Way = way === 'undo' ? 'redo' : 'undo';
       try { for (const part of done.reverse()) await this.step(entry, part, other); }
-      catch {
-        this.moving = null;
-        from.push(entry);
-        this.empty();
-        return { entry: null, why: 'failed' };
-      }
+      catch { failure = new Broken(); }
     }
     this.moving = null;
+    // The catalog moved, whatever comes of the rest: Classic's one-level undo no longer matches it.
+    if (done.length && entry.parts.some((p) => inCatalog(p.file))) {
+      try { this.port.emptyCatalogUndo(); } catch { /* Classic's own command; nothing of the history's */ }
+    }
+    // A ⌘Z of Classic during the move reorders what is offered: that is not taken apart again.
+    if (failure instanceof Broken || this.broken || this.undone !== undone) {
+      from.push(entry);
+      this.empty();
+      return { entry: null, why: 'failed' };
+    }
     // Canvases take no gestures meanwhile; a change recorded all the same discards the redo, and
     // what is done keeps its place before it.
     const added = this.recorded - recorded;
     const isDone = (way === 'undo') === (failure !== null);
-    if (isDone) this.past.splice(this.past.length - added, 0, entry);
+    if (isDone) this.past.splice(Math.max(0, this.past.length - added), 0, entry);
     else if (added) this.release(entry);
     else this.future.push(entry);
-    if (failure && failure.on !== 'text') await this.failedNow(failure.modeler);
-    if (added) this.prune('history-failed');
-    if (!failure && entry.parts.some((p) => inCatalog(p.file))) this.port.emptyCatalogUndo();
+    if (failure instanceof ModelerFailed) await this.failedNow(failure.modeler);
+    if (added) {
+      this.prune('history-failed');
+      this.drop(this.past.length - this.limits.entries, 0, 'entries');
+    }
     // Undoing can need memory: runs start to wait.
     this.trim();
     this.sweep();
-    return failure ? { entry: null, why: 'failed' } : { entry };
+    return failure === null ? { entry } : { entry: null, why: 'failed' };
   }
 }

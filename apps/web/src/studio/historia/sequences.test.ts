@@ -2,16 +2,16 @@
 // Random sequences on the history itself, with the oracle of `world.testkit.ts` after every step
 // (#1086, B11). 2,000 of 40 steps here; on demand:
 //   HISTORY_SEQUENCES=20000 npx vitest run apps/web/src/studio/historia/sequences
-// (400 pairs of sessions with and without a visit here; as many as sequences on demand).
+// (100 pairs of sessions with and without a visit here; as many as sequences on demand).
 // A failure prints its seed; `HISTORY_SEED=<n>` runs that one alone, with its steps.
 import assert from 'node:assert/strict';
 import { expect, it } from 'vitest';
-import { World, diagram, mapFile, role, scenarioFile, type Options } from './world.testkit';
+import { CALLS, Injected, World, diagram, mapFile, role, scenarioFile, type Options } from './world.testkit';
 
 const { HISTORY_SEQUENCES, HISTORY_SEED } = process.env;
 const count = Number(HISTORY_SEQUENCES ?? 2000);
 // Pairs with and without a visit: as many as sequences on demand; fewer here, to stay under 10 s.
-const pairs = HISTORY_SEQUENCES ? count : 400;
+const pairs = HISTORY_SEQUENCES ? count : 100;
 const STEPS = 40;
 
 const dice = (seed: number) => { let x = seed * 7919 + 1; return (k: number): number => (x = (x * 48271) % 2147483647) % k; };
@@ -19,6 +19,20 @@ type Dice = ReturnType<typeof dice>;
 const pick = <T>(d: Dice, list: readonly T[]): T => list[d(list.length)]!;
 const slugOf = (path: string): string => path.split('/')[1]!;
 const canvasFiles = (w: World): string[] => [...w.paths('d'), ...w.paths('m')];
+
+/** One thing Classic does, which waits for nothing, while the history waits on the port. */
+function meanwhile(w: World, d: Dice): void {
+  if (!w.visited) return;
+  const live = w.live();
+  switch (d(7)) {
+    case 0: case 1: if (live.length) w.gesture(pick(d, live)); return;
+    case 2: if (live.length) w.classicUndoNow(pick(d, live)); return;
+    case 3: { const path = pick(d, canvasFiles(w)); w.writeNow(path, JSON.parse(w.content(path)!)); return; }
+    case 4: w.writeNow(role(1 + d(3)), d(2) ? { x: 0, link: null } : null); return;
+    case 5: { const list = w.paths('s').filter((p) => !p.endsWith('as-is.json')); if (list.length) w.writeNow(pick(d, list), null); return; }
+    default: if (w.content(mapFile(2)) !== null) w.writeNow(mapFile(2), null); return;
+  }
+}
 
 /** A change both interfaces can make. */
 function project(w: World, d: Dice, k: number): Promise<void> {
@@ -48,12 +62,29 @@ async function play(seed: number): Promise<Failure | null> {
   const d = dice(seed);
   const w = new World({ entries: pick(d, [3, 8, 100]), bytes: pick(d, [900, 4000, 1e9]), modelers: pick(d, [2, 3, 4, 12]), v2: d(3) === 0 });
   const log: string[] = [];
+  const chance = dice(seed + 1_000_003); // apart, so that the steps do not move with it
+  let calm = false;
   const act = async (name: string, run: () => unknown): Promise<void> => {
-    log.push(name);
     note(name);
     const redo = [...w.history.forward];
-    await run();
-    w.check(redo);
+    let call: string | undefined;
+    if (calm) { /* to the end, undisturbed */ }
+    else if (chance(12) === 0) w.fail.call = pick(chance, CALLS);
+    call = w.fail.call;
+    if (!calm && chance(5) === 0) {
+      let after = chance(3); // at this wait, or a later one of the same step
+      w.during = (pending) => { if (after-- === 0) { meanwhile(w, chance); note(`meanwhile: ${pending}`); log.push(`(during ${pending})`); } };
+    }
+    log.push(call ? `${name} [${call} throws]` : name);
+    try { await run(); }
+    catch (error) {
+      if (!(error instanceof Injected)) throw error;
+      await w.history.settled();
+    }
+    if (call && !w.fail.call) note(`threw: ${call}`);
+    w.fail.call = undefined;
+    w.during = null;
+    w.check(redo, /undo|redo|⌘Z|reload|fails|loss/.test(name));
   };
   try {
     for (let i = 0; i < STEPS; i += 1) {
@@ -161,7 +192,8 @@ async function play(seed: number): Promise<Failure | null> {
         else await act('listener fails', async () => { w.fail = { listening: true }; await w.catalog([[role(1), 'put']], []); w.fail = {}; });
       }
     }
-    // To the end and back: everything still offered is exact.
+    // To the end and back, undisturbed: everything still offered is exact.
+    calm = true;
     if (!w.studio) await act('to Studio', () => w.toStudio());
     for (let n = 0; w.history.back.length && n < 200; n += 1) await act('undo', () => w.undo());
     for (let n = 0; w.history.forward.length && n < 200; n += 1) await act('redo', () => w.redo());
@@ -231,6 +263,9 @@ if (HISTORY_SEED) {
       for (const failure of [await play(seed), seed <= pairs ? await twins(seed) : null]) if (failure) wrong.push({ ...failure, log: failure.log.slice(-14) });
     }
     expect(wrong).toEqual([]);
+    // A change landed in each wait, and each call of the port threw.
+    for (const pending of ['settle', 'undo', 'redo', 'apply', 'export', 'recover', 'import']) expect(seen.get(`meanwhile: ${pending}`) ?? 0, pending).toBeGreaterThan(0);
+    for (const call of CALLS) expect(seen.get(`threw: ${call}`) ?? 0, call).toBeGreaterThan(0);
     // Each way an entry can leave, and each failure, did happen.
     for (const reason of ['entries', 'memory', 'modelers', 'reread', 'modeler-failed', 'classic-undo', 'export-loss', 'history-failed', 'work-lost']) expect(seen.get(`left: ${reason}`) ?? 0, reason).toBeGreaterThan(0);
   }, 30 * 60_000);

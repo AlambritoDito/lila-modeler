@@ -6,8 +6,8 @@
 import { describe, expect, it } from 'vitest';
 import { HISTORY_LIMITS } from '../contracts';
 import { History } from './historia';
-import type { Port } from './port';
-import { MANIFEST, World, diagram, role, scenarioFile, type Options } from './world.testkit';
+import type { Part, Port } from './port';
+import { MANIFEST, World, diagram, role, scenarioFile, type Options, type Pending } from './world.testkit';
 
 const A = diagram('A');
 const B = diagram('B');
@@ -425,5 +425,217 @@ describe('other criteria', () => {
     expect(w.history.back).toHaveLength(0);
     expect(w.said).toEqual([{ reason: 'reread', undo: 1, redo: 1, label: 'edit' }]);
     expect(w.history.version(A)).toBeGreaterThan(version);
+  });
+});
+
+/** What Classic does, which waits for nothing, during the first wait on that call. */
+function meanwhile(w: World, call: Pending, action: () => void): void {
+  w.during = (pending) => { if (pending === call) { w.during = null; action(); } };
+}
+const canvasOf = (w: World, file: string) => w.canvases.get(w.history.current(file)!)!;
+/** B, open and not on screen, so that no entry and no pin keeps its modeler. */
+async function idleB(): Promise<World> {
+  const w = await studio();
+  await w.open(B);
+  return w;
+}
+const rewrite = (w: World, file: string): string => { w.writeNow(file, JSON.parse(w.content(file)!) as object); return w.content(file)!; };
+
+describe('a change that lands while the history waits', () => {
+  it('a process deleted while its modeler is being closed stays deleted', async () => {
+    const w = await idleB();
+    meanwhile(w, 'export', () => w.writeNow(B, null));
+    await w.history.close(B);
+    expect(w.content(B)).toBeNull();
+  });
+
+  it('a file rewritten while its modeler is being closed is not written over', async () => {
+    const w = await idleB();
+    let text = '';
+    meanwhile(w, 'export', () => { text = rewrite(w, B); });
+    await w.history.close(B);
+    expect(w.content(B)).toBe(text);
+  });
+
+  it('a file rewritten while it is being opened again is what is opened', async () => {
+    const w = await idleB();
+    let text = '';
+    meanwhile(w, 'export', () => { text = rewrite(w, B); });
+    await w.history.open(B, { fresh: true });
+    expect([w.content(B), w.files.get(B)!.c]).toEqual([text, text]);
+  });
+
+  it.each(['canvas', 'text'] as const)('a loss is not taken over a %s change made while exporting', async (kind) => {
+    const w = await idleB();
+    canvasOf(w, B).lossy = true;
+    let text = '';
+    meanwhile(w, 'export', () => { if (kind === 'canvas') w.gesture(canvasOf(w, B)); else rewrite(w, B); text = w.content(B)!; });
+    expect(await w.history.leaveWithLoss(w.history.current(B)!)).toBe(false);
+    expect(w.content(B)).toBe(text);
+  });
+
+  it('a file rewritten while its failed modeler is being recovered is not written over', async () => {
+    const w = await idleB();
+    let text = '';
+    meanwhile(w, 'recover', () => { text = rewrite(w, B); });
+    await w.history.failed(w.history.current(B)!);
+    expect(w.content(B)).toBe(text);
+  });
+
+  it('a gesture on a modeler that is being recovered is recovered too', async () => {
+    const w = await idleB();
+    let text = '';
+    meanwhile(w, 'recover', () => { w.gesture(canvasOf(w, B)); text = w.content(B)!; });
+    await w.history.failed(w.history.current(B)!);
+    expect(w.content(B)).toBe(text);
+  });
+
+  it('a gesture made while the new modeler is being imported is in it', async () => {
+    const w = await idleB();
+    let text = '';
+    meanwhile(w, 'import', () => { w.gesture(canvasOf(w, B)); text = w.content(B)!; });
+    await w.history.open(B, { fresh: true });
+    expect(w.content(B)).toBe(text);
+    expect(w.history.modelerVersion(w.history.current(B)!)).toBe(w.history.version(B));
+  });
+
+  it('a ⌘Z of Classic made while the new modeler is being imported is in it', async () => {
+    const w = await idleB();
+    const before = w.content(B);
+    await run(w, () => w.edit(B));
+    await run(w, () => w.toClassic(B));
+    meanwhile(w, 'import', () => w.classicUndoNow(canvasOf(w, B)));
+    await w.history.open(B, { fresh: true });
+    expect(JSON.parse(w.content(B)!).ed).toEqual(JSON.parse(before!).ed);
+  });
+
+  it('a change on the file being undone leaves nothing to undo, and is said', async () => {
+    const w = await studio();
+    await run(w, () => w.edit(A), () => w.edit(A));
+    meanwhile(w, 'undo', () => w.gesture(canvasOf(w, A)));
+    expect((await w.history.undo()).entry).toBeNull();
+    expect([w.history.back, w.history.forward]).toEqual([[], []]);
+    expect(reasons(w)).toEqual(['history-failed']);
+  });
+
+  it('a runs write that throws keeps them in the project and nowhere else', async () => {
+    const w = await studio();
+    const file = scenarioFile('A', 'to-be');
+    await run(w, () => w.scenario('A', 'to-be'), () => w.run('A', 1));
+    const inside = w.history as unknown as { texts: { bytes: number }; waiting: Map<number, Map<string, string[]>> };
+    const bytes = inside.texts.bytes;
+    w.fail = { write: true };
+    await run(w, () => w.undo());
+    expect([w.fail.write, w.content(file) === null]).toEqual([false, false]); // it threw
+    expect(inside.texts.bytes).toBe(bytes);
+    expect([...inside.waiting.values()].flatMap((m) => [...m.keys()])).toEqual([]);
+  });
+});
+
+/** A port over a few texts, for what needs exact sizes and counts. */
+function small(limits: { entries?: number; bytes?: number; modelers?: number } = {}) {
+  const log = { discarded: [] as number[], imported: [] as string[], emptied: 0, undone: 0 };
+  const hooks: { settle?: () => void; undo?: (() => Promise<void>) | undefined } = {};
+  const lossy = new Set<string>();
+  const files = new Map<number, string>();
+  let next = 100;
+  const port: Port = {
+    read: (f) => `text of ${f}`, write: () => {}, revision: () => 1, setRevision: () => {}, heirs: () => [], ids: () => new Map(), giveIds: () => {},
+    takeRuns: (f) => (f.startsWith('s/') ? ['r'.repeat(200)] : []), putRuns: () => {}, emptyCatalogUndo: () => { log.emptied += 1; },
+    settle: async () => { hooks.settle?.(); return true; },
+    undo: async () => { log.undone += 1; await hooks.undo?.(); }, redo: async () => {}, apply: async () => {},
+    export: async (id) => ({ text: `text of ${files.get(id)!}`, loses: lossy.has(files.get(id)!) }),
+    recover: async () => '',
+    import: async (f) => { log.imported.push(f); files.set((next += 1), f); return next; },
+    show: () => {}, shown: () => false, discard: (id) => { log.discarded.push(id); }, say: () => {},
+  };
+  const history = new History(port, { entries: 100, bytes: 1e9, modelers: 12, ...limits });
+  const edit = (file: string): void => history.record(file, null, [{ on: 'canvas', modeler: history.current(file)! }]);
+  const text = (label: string, file: string, before: string | null, after: string | null): void => {
+    const part: Part = { on: 'text', file, before, after };
+    history.record(label, null, [part]);
+  };
+  const labels = () => [history.back.map((e) => e.label), history.forward.map((e) => e.label)];
+  return { history, log, hooks, lossy, files, edit, text, labels };
+}
+
+describe('the rules a review could break unnoticed', () => {
+  it('moves wait in one line', async () => {
+    const s = small();
+    await s.history.visit([]);
+    await s.history.open('a');
+    s.edit('a');
+    s.edit('a');
+    let release = (): void => {};
+    s.hooks.undo = () => new Promise<void>((done) => { release = done; });
+    const both = [s.history.undo(), s.history.undo()];
+    for (let k = 0; k < 20; k += 1) await Promise.resolve();
+    expect(s.log.undone).toBe(1);
+    s.hooks.undo = undefined;
+    release();
+    expect((await Promise.all(both)).map((m) => m.entry?.label)).toEqual(['a', 'a']);
+  });
+
+  it('memory: the oldest entries go before the furthest to redo', async () => {
+    const s = small({ bytes: 100 });
+    await s.history.visit([]);
+    s.text('old', 'a', 'x', 'y');
+    s.text('new', 's/1', null, 'z');
+    await s.history.undo(); // its runs start to wait
+    expect(s.labels()).toEqual([[], ['new']]);
+  });
+
+  it('room: the oldest entries are forgotten before anything to redo', async () => {
+    const s = small({ modelers: 2 });
+    await s.history.visit([]);
+    for (const f of ['a', 'b']) { await s.history.open(f); s.edit(f); }
+    await s.history.undo();
+    await s.history.open('c');
+    expect(s.labels()).toEqual([[], ['b']]);
+  });
+
+  it('room: an idle modeler that turns out to lose something is known before choosing what to forget', async () => {
+    const s = small({ modelers: 2 });
+    await s.history.visit([]);
+    await s.history.open('idle');
+    s.lossy.add('idle');
+    await s.history.open('b');
+    s.edit('b');
+    await s.history.open('c');
+    expect(s.labels()).toEqual([[], []]);
+  });
+
+  it('back in Classic, what Studio opened from no longer pins', async () => {
+    const s = small();
+    s.files.set(1, 'a');
+    await s.history.visit([[1, 'a']]);
+    await s.history.classic(['b']);
+    expect(s.log.discarded).toContain(1);
+  });
+
+  it('a ⌘Z of Classic on the whole last entry moves the position back', async () => {
+    const s = small();
+    await s.history.visit([]);
+    await s.history.open('a');
+    s.edit('a');
+    s.history.classicUndid(s.history.current('a')!);
+    expect(s.labels()).toEqual([[], ['a']]);
+  });
+
+  it('undoing a change of records empties “Undo last catalog change” too', async () => {
+    const s = small();
+    await s.history.visit([]);
+    s.text('record', 'records/r.json', 'x', 'y');
+    await s.history.undo();
+    expect(s.log.emptied).toBe(1);
+  });
+
+  it('a modeler listed before a text took its place is not taken in', async () => {
+    const s = small();
+    s.files.set(1, 'a');
+    s.hooks.settle = () => s.text('typed', 'a', 'x', 'y');
+    await s.history.visit([[1, 'a']]);
+    expect(s.history.current('a')).not.toBe(1);
+    expect(s.log.imported).toEqual(['a']);
   });
 });
