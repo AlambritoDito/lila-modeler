@@ -318,7 +318,7 @@ The `lila:` extension does not change. The attributes that exist today
 | `lila:systemRef ref` | `system` |
 | `lila:documentRef ref`, `lila:input ref`, `lila:output ref` | `document` |
 | `lila:riskRef ref`, `lila:controlRef ref`, `lila:kpiRef ref` | `risk`, `control`, `kpi` ([CATALOG_TYPES.md](CATALOG_TYPES.md)) |
-| `sipoc:supplier type ref`, `sipoc:customer type ref`, planned, on the `bpmn:process` | `role` or `unit`, as `type` says ([SIPOC_AND_IMPACT.md](SIPOC_AND_IMPACT.md) § 2) |
+| `lilasipoc:supplier type ref`, `lilasipoc:customer type ref`, planned, on the `bpmn:process` | `role` or `unit`, as `type` says ([SIPOC_AND_IMPACT.md](SIPOC_AND_IMPACT.md) § 2) |
 
 The BPMN never stores a catalog object's name or any other copy of its fields. The process
 document (Word/HTML) and every view resolve names when they render. Today the properties panel
@@ -405,7 +405,7 @@ these: it is the BPMN's `lila:riskRef`, `lila:controlRef` or `lila:kpiRef`
 
 ### 3.5 Importing
 
-- **A BPMN file** imported as a process keeps its `lila:` references verbatim; they resolve against
+- **A BPMN file** imported as a process keeps its catalog references verbatim; they resolve against
   this repository's catalog or show as unresolved. Nothing is created automatically.
 - **A process or repository from another repository**: each imported process gets a new process id
   (always, so a copy of a copy never collides) and a free slug (`processSlug`). Its BPMN element ids

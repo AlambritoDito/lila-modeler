@@ -30,11 +30,12 @@ All three read the same descriptor: `packages/engine/src/bpmn/lila.moddle.json` 
 [RM-06](SIPOC_AND_IMPACT.md) § 2.2): an app reads the file with its own descriptor, and bpmn-moddle
 drops an element whose namespace it knows and whose type it does not. The additive growth above
 therefore ended with 1.0.0 (ADR-039). New element types go in a **sibling namespace** with its own
-descriptor, which every older app keeps whole. The first one, planned:
+descriptor and a prefix that starts with `lila`; every older app keeps its elements on open, edit and
+save. The first one, planned:
 
 | Namespace | Prefix | Elements | Contract |
 |---|---|---|---|
-| `https://lila-modeler.org/schema/bpmn/sipoc/1` | `sipoc` | `sipoc:supplier`, `sipoc:customer` | [RM-06](SIPOC_AND_IMPACT.md) § 2 |
+| `https://lila-modeler.org/schema/bpmn/sipoc/1` | `lilasipoc` | `lilasipoc:supplier`, `lilasipoc:customer` | [RM-06](SIPOC_AND_IMPACT.md) § 2 |
 
 "No second copy" holds for each: one descriptor per namespace, shared by the editor, the CLI and the
 server. A sibling namespace is declared only in a file that uses it.

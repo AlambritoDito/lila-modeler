@@ -40,14 +40,14 @@ Four rules hold everywhere, in every view, export and tool answer:
 ```xml
 <bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"
                   xmlns:lila="https://lila-modeler.org/schema/bpmn/1"
-                  xmlns:sipoc="https://lila-modeler.org/schema/bpmn/sipoc/1" id="Defs_1"
+                  xmlns:lilasipoc="https://lila-modeler.org/schema/bpmn/sipoc/1" id="Defs_1"
                   targetNamespace="https://lila-modeler.org/bpmn">
   <bpmn:process id="Process_CheckIn" name="Check-in" isExecutable="false">
     <bpmn:extensionElements>
       <lila:controlRef ref="control-h0d41lyr3c0n" />
-      <sipoc:supplier type="unit" ref="unit-h6b00k1ngd3k" />
-      <sipoc:supplier type="role" ref="role-h9gu3st0000a" />
-      <sipoc:customer type="role" ref="role-h9gu3st0000a" />
+      <lilasipoc:supplier type="unit" ref="unit-h6b00k1ngd3k" />
+      <lilasipoc:supplier type="role" ref="role-h9gu3st0000a" />
+      <lilasipoc:customer type="role" ref="role-h9gu3st0000a" />
     </bpmn:extensionElements>
     …
   </bpmn:process>
@@ -56,16 +56,18 @@ Four rules hold everywhere, in every view, export and tool answer:
 
 | Element | Attribute | Type | Required on write | Meaning |
 | --- | --- | --- | --- | --- |
-| `sipoc:supplier` | `type` | `role` or `unit` | yes | The catalog type of `ref`. |
+| `lilasipoc:supplier` | `type` | `role` or `unit` | yes | The catalog type of `ref`. |
 | | `ref` | catalog id | yes | Who provides something the process needs. |
-| `sipoc:customer` | `type` | `role` or `unit` | yes | The catalog type of `ref`. |
+| `lilasipoc:customer` | `type` | `role` or `unit` | yes | The catalog type of `ref`. |
 | | `ref` | catalog id | yes | Who receives something the process produces. |
 
 - `type` is needed because one id may belong to objects of two types (RM-01 § 2.3) and every other
   reference element points at exactly one type.
-- **Reading is total.** `type="role"` expects a role. Any other value, and no `type`, expects a
-  `unit`. The attribute is kept as found. So `type="person"` is a reference to a unit that does not
-  exist, and `type="system"` never resolves to a system.
+- **Reading is total.** `type="role"` expects a role and `type="unit"` a unit. Any other value, and
+  no `type`, is an **unknown type**: the entry is kept as found, never resolves, not even to an
+  object of the type it names, and is shown as unresolved. Its relation is `supplier:` or `customer:`
+  plus the text found (nothing, without a `type`). A released reader cannot be corrected later: this
+  leaves room for a third type; reading it as a `unit` would not.
 - The same role or unit may be both supplier and customer.
 
 ### 2.2 Why a second namespace
@@ -74,7 +76,7 @@ Four rules hold everywhere, in every view, export and tool answer:
 an app already published: each build reads the file with **its own** descriptor of that namespace, and
 bpmn-moddle drops an element whose namespace it knows and whose type it does not.
 
-| The app of | `<lila:supplier …/>`, then edit and save | `<sipoc:supplier …/>`, then edit and save |
+| The app of | `<lila:supplier …/>`, then edit and save | `<lilasipoc:supplier …/>`, then edit and save |
 | --- | --- | --- |
 | 1.0.0 | **Lost** **(ran)** | Kept **(ran)** |
 | 1.0.2 | **Lost** (its descriptor with bpmn-moddle) **(ran)** | Kept **(ran)** |
@@ -83,12 +85,27 @@ bpmn-moddle drops an element whose namespace it knows and whose type it does not
 | bpmn-js with no Lila descriptor, as other tools have | Kept **(ran)** | Kept **(ran)** |
 
 The loss is silent: `advertenciasDePerdida` (`apps/web/src/modelerXml.ts`) reports an illegal or
-repeated id and not an unknown type **(read)**. An unknown namespace is kept whole by all of them.
+repeated id and not an unknown type **(read)**. An unknown namespace is kept by all of them on open,
+edit, undo and save. **One exception (ran):** bpmn-js does not copy an extension element it has no
+descriptor for, so in those apps a pool that is copied, or cut, and pasted has a process without its
+suppliers and customers. Under `lila:` they would be lost there too. (The only pool of a diagram, cut
+and pasted, loses all the data of its process in every build: § 15.)
 
 So the two elements live in **`https://lila-modeler.org/schema/bpmn/sipoc/1`**, canonical prefix
-`sipoc`, with their own descriptor, `sipoc.moddle.json`, next to `lila.moddle.json`. The IRI does not resolve and does not
-change. The rule for later contracts, which amends ADR-014: **once a release carries a descriptor, its
-namespace gets no new element type; new types go in a new sibling namespace.**
+**`lilasipoc`**, with their own descriptor, `sipoc.moddle.json`, next to `lila.moddle.json`. The
+prefix is not `sipoc`: moddle-xml cannot write a file that binds a registered prefix to another IRI
+and uses it, and another tool may well use `sipoc`. A file that already binds this IRI to another
+prefix keeps its own. The IRI does not resolve and does not change. The rule for later contracts,
+which amends ADR-014: **once a release carries a descriptor, its namespace gets no new element type;
+new types go in a new sibling namespace, whose prefix starts with `lila`.**
+
+**A foreign use of the prefix.** With the second descriptor registered, a file with elements of
+another tool under `xmlns:sipoc` is read and written with them kept **(ran)**. One with elements of
+another tool under `xmlns:lilasipoc` is read, and every write of it throws
+`no namespace uri given for prefix <ns0>` **(ran)**. No prefix is free of that: `lila` does the same
+today **(ran)**. Lila does not rename prefixes: the engine must refuse the write, and the app the
+save, with the message of § 7 in place of that one, and the file stays as it was. A file that only
+declares the prefix is written, and new elements get `lilasipoc_1` **(ran)**.
 
 A file is read by namespace, whatever its prefix **(ran)**. `<lila:supplier>` is not read.
 
@@ -105,7 +122,7 @@ A file is read by namespace, whatever its prefix **(ran)**. `<lila:supplier>` is
 ### 2.4 Order, duplicates and canonical write
 
 - **Order has no meaning.** Reading keeps file order; views sort by name (§ 4.4).
-- **Duplicates.** The same element name, `type` as read and `ref` twice in one process counts once.
+- **Duplicates.** The same element name, `type` as found and `ref` twice in one process counts once.
   A write never adds a second one. Existing duplicates are kept until someone writes that list.
 - **An empty or missing `ref`** is a row not filled in: no view lists it. It stays an unresolved
   reference for the lint, as today for every kind.
@@ -114,9 +131,15 @@ A file is read by namespace, whatever its prefix **(ran)**. `<lila:supplier>` is
   existing kinds as `applyAnnotations` writes them, then suppliers, then customers, each in the order
   given, and then the `lila:versionTag` and the extended attributes that the same write carries. The
   attributes go in the order `type`, `ref`.
-- `extensionElements` left empty is removed. `xmlns:sipoc` is written only in a file that has one of
-  these elements: a file without them serializes to the same text with and without the new descriptor
-  registered **(ran)**.
+- **What a write removes.** The list a write replaces is the one the table shows: the write also
+  removes the elements of that list from every participant whose `processRef` is that process. It is
+  the only case where this write changes a second element.
+- **An unknown type is not written, only carried.** A list given may hold an entry of an unknown type
+  that the process already has, with the same `type` and `ref`, and it is written as found, as a
+  foreign responsibility is today. Any other one is refused (§ 7).
+- `extensionElements` left empty is removed. `xmlns:lilasipoc` is written only in a file that has one
+  of these elements: a file without them serializes to the same text with and without the new
+  descriptor registered **(ran)**.
 
 ### 2.5 Inputs and outputs are not tied to a supplier or a customer
 
@@ -167,8 +190,10 @@ One engine function answers it for the whole catalog (§ 9); no view walks the t
 
 | Place | Effect |
 | --- | --- |
-| Organization chart, RACI view, role report | A mark in words next to the unit, or to the role by its unit. Nothing is hidden, moved or counted apart. |
-| Their CSV and XLSX | None: same bytes. |
+| Organization chart, RACI view | A mark in words next to the unit, or to the role by its unit. Nothing is hidden, moved or counted apart. |
+| Role report (Word, HTML) | The same mark, in the document: its unit line changes when the unit is external, and only then. |
+| Positions and persons | No mark of their own, there or anywhere: a position under an external unit may perform an internal role. |
+| CSV and XLSX of the chart and of RACI | None: same bytes. |
 | `W-ACTIVIDAD-SIN-RESPONSABLE` and every other lint | None. An external role that is Responsible is a Responsible. |
 | Simulation, resource pools, `poolLinks` | None. |
 | Catalog sheet of `unit`, tables editor | One more column (§ 3.4). |
@@ -197,11 +222,11 @@ call activity is another table, never expanded here.
 
 | Column | What it lists |
 | --- | --- |
-| Suppliers | `sipoc:supplier` of the process (§ 2.3) |
+| Suppliers | `lilasipoc:supplier` of the process (§ 2.3) |
 | Inputs | `lila:input` on the process, on its pool or on any element inside it |
 | Process | Its activities (§ 4.3) |
 | Outputs | `lila:output`, as the inputs |
-| Customers | `sipoc:customer` of the process |
+| Customers | `lilasipoc:customer` of the process |
 
 - "Any element inside it" is what `annotatableElements` reaches from that `bpmn:process`: flow
   elements at any depth, sequence flows, lanes and artifacts.
@@ -246,16 +271,18 @@ nothing shows its `calledElement` text.
 
 ### 4.4 Order of the other columns
 
-By name and then id, an unresolved one by its id, with the comparison `processCard` uses. The elements
-of an entry follow file order. Rows of different columns are **not related**: the first supplier does
-not provide the first input. Views and the sheet's documentation say so.
+By name, then id, then `type` (`role`, `unit`, then any other by its text), an unresolved one by its
+id, with the comparison `processCard` uses. The elements of an entry follow file order. Rows of
+different columns are **not related**: the first supplier does not provide the first input. Views and
+the sheet's documentation say so.
 
 ### 4.5 What the table says about itself
 
 `dataObjects` (how many are drawn and not listed), `outside` (supplier, customer, input and output
 references of the file on an element that belongs to no process: the collaboration, a message flow, a
 pool without a process; plus suppliers and customers on an element that is neither a process nor its
-pool) and, for a version 1 or 2 project, that ids were not looked up (`checked: false`). A model that
+pool; each element counts once, repeated ones included, and one with an empty `ref` does not count)
+and, for a version 1 or 2 project, that ids were not looked up (`checked: false`). A model that
 cannot be read has no table and gives the reason; it is never an empty table.
 
 ### 4.6 An example
@@ -274,14 +301,15 @@ and the customers Guest and Reception desk. By the rules above (a prototype over
 | [person-ben-carter] | | Take payment | | |
 | [unit-h0gh0st0000x] | | Bill the stay → Billing | | |
 
-In an export without persons, the third supplier reads as § 8 says.
+The third supplier is of an unknown type: it stays unresolved whether or not a person has that id. In
+an export without persons it reads as § 8 says.
 
 ### 4.7 Export
 
-- **XLSX**, two sheets. `sipoc`: `process`, `supplier`, `input`, `task`, `output`, `customer`; for
+- **XLSX**, three sheets. `sipoc`: `process`, `supplier`, `input`, `task`, `output`, `customer`; for
   each table as many rows as its longest column, at least one, with `process` (the name of the
   `bpmn:process`, or its id when it has none) on every row. `entries`: one row per entry, with the
-  columns below.
+  columns below. `summary`: what the table says about itself, below.
 - **CSV**: the `entries` table.
 
 | Column of `entries` | Value |
@@ -289,28 +317,37 @@ In an export without persons, the third supplier reads as § 8 says.
 | `process` | The slug |
 | `bpmnProcess` | The id of the `bpmn:process` |
 | `column` | `supplier`, `input`, `task`, `output` or `customer` |
-| `type` | `role`, `unit`, `document`, or the BPMN type of an activity without its prefix (`UserTask`) |
+| `type` | `role`, `unit`, `document`, or the BPMN type of an activity without its prefix (`UserTask`); for an entry of an unknown type, the text found, or empty |
 | `id` | The id |
 | `name` | The name; empty when unresolved or when the element has none |
 | `external` | `TRUE` for a role or unit that is external (§ 3.2), else empty |
-| `resolved` | `TRUE` or `FALSE`; empty for a task |
+| `resolved` | `TRUE`, `FALSE`, or `not checked` when ids were not looked up; empty for a task |
 | `elements` | The element ids that name it, joined by `; `; empty for a task |
 | `parent` | For an activity inside a sub-process, the sub-process's id |
 | `calls` | For a call activity, the slug it calls, or its `calledElement` in square brackets |
 
 Rows go by table, then in the order of § 4.2, then in each column's order. In `sipoc`, an unresolved
-entry is its id in square brackets and an activity without a name is its id. The column keys and tokens
-are not translated.
+entry, or one not looked up, is its id in square brackets and an activity without a name is its id.
+The text that stands for a person's id (§ 8) goes without brackets, because it is not an id. The
+column keys and tokens are not translated.
+
+**What the table says about itself is exported too.** The sheet `summary` has the columns `key` and
+`value` and the rows `process`, `checked`, `outside`, one `dataObjects <bpmn:process id>` per table
+and, when the model cannot be read, `unreadable` with the reason in place of `outside` and
+`dataObjects`. In `entries` and the CSV, an unreadable process is one row with `process`, `column` =
+`unreadable` and the reason in `name`; the sheet `sipoc` then has no rows. In a CSV, `outside` and
+`dataObjects` are given by the front end that writes it.
 
 ## 5. References, objects that do not exist, safe rename and safe delete
 
 ### 5.1 In the usage index
 
-`sipoc:supplier` and `sipoc:customer` are uses like any other BPMN reference (RM-01 § 4), in file order
-among them. The relation carries the type, as a responsibility carries its letter:
-**`supplier:role`, `supplier:unit`, `customer:role`, `customer:unit`**, with the type as read (§ 2.1).
-`readCatalogReferences` gives `kind: 'supplier' | 'customer'` with that `type`; the expected type of a
-reference comes from the reference, no longer from its kind alone.
+`lilasipoc:supplier` and `lilasipoc:customer` are uses like any other BPMN reference (RM-01 § 4), in
+file order among them. The relation carries the type, as a responsibility carries its letter:
+**`supplier:role`, `supplier:unit`, `customer:role`, `customer:unit`**, with the type as found
+(§ 2.1). `readCatalogReferences` gives `kind: 'supplier' | 'customer'` with that `type`; the expected
+type of a reference comes from the reference, no longer from its kind alone. An entry of an unknown
+type is an unresolved reference and a use of no object, whatever object has that type and id.
 
 "Where used", the object card and the repository summary take them from the index with no rule of their
 own. A unit that only supplies a process stops being an unused object.
@@ -318,10 +355,11 @@ own. A unit that only supplies a process stops being an unused object.
 ### 5.2 References that do not resolve (#761)
 
 They are kept as written and reported with the existing `W-REF-SIN-CATALOGO`, whose `<relation>` and
-`<type>` come from § 5.1. For example: `Process_CheckIn (process process-h1chk1n0a2b3): the
-supplier:unit reference "unit-h0gh0st0000x" matches no unit object in the catalog; it is kept as it
-is.` Nothing refuses to open, simulate or save. Whether a write may add an unresolved id follows what
-each writer does today for the other references.
+`<type>` come from § 5.1. For example:
+`Process_CheckIn (process process-h1chk1n0a2b3): the supplier:unit reference "unit-h0gh0st0000x" matches no unit object in the catalog; it is kept as it is.`
+An entry of an unknown type has the same code and its own text (§ 7): "matches no person object"
+would be false when that person exists. Nothing refuses to open, simulate or save. Whether a write
+may add an unresolved id follows what each writer does today for the other references.
 
 ### 5.3 Rename
 
@@ -336,9 +374,12 @@ RM-01 § 3.4 applies unchanged, now seeing these uses:
 - `replaceWith` an object of the **same type** rewrites `ref`. One that would repeat an entry of the
   same list is dropped. A unit is never replaced by a role: today's refusal (`replace-type`) stands.
 - `removeReferences` removes the elements.
-- `adoptReference` turns an unresolved supplier or customer into an object of the type as read.
-- All of them change `ref` only. A `type` that is neither `role` nor `unit` stays: it already reads as
-  `unit`.
+- `adoptReference` turns an unresolved supplier or customer into a role or a unit, as its `type`
+  says.
+- All of them change `ref` only. An entry of an unknown type is no object's use: replace, remove and
+  adopt do not touch it, and no view offers to adopt it. Adopting by the type found leaves it as it
+  was: a type the catalog does not know is refused with today's `unknown-type`, and an object of one
+  it knows is not what the entry points at. It goes away when someone writes that list without it.
 
 ### 5.5 Undo
 
@@ -409,7 +450,7 @@ listed only because the role owns it leads nowhere, and no row names it in `thro
 
 | List | Each row | Order |
 | --- | --- | --- |
-| `objects` | `type`, `id`, `name`, `distance`, `through`: the objects that lead to it, each with the field of this one that names it | distance, then name, then id |
+| `objects` | `type`, `id`, `name`, `distance`, `through`: the objects that lead to it, each with the field of this one that names it | distance, then name, then id, then type |
 | `elements` | process, element id and name, whether it is the whole process, `distance`, `through`: the objects that lead to it, each with its relations | process in project order, then file order |
 | `processes` | id, slug, name, `distance`, `calls`: its call activities that call the subject or a listed process, each with its target | distance, then project order |
 | `maps` | map id and name, node id and name, the process shown, `distance` | map name, map id, then node in file order |
@@ -418,6 +459,7 @@ listed only because the role owns it leads nowhere, and no row names it in `thro
   of its process.
 - `through` lists objects in the order of `objects`, the subject first, and relations in file order,
   each once. `calls` follows file order.
+- A pool counted as its process takes the file position of the process.
 - `objects` never holds what a listed element happens to use as well. It is empty for a process.
 - Comparison of names and ids is that of `processCard` for `objects` and that of `mapIndex` for maps.
 
@@ -436,11 +478,15 @@ for calls, then catalog order for units.
 
 ### 6.6 Limits, said and never silent
 
-- `processesRead` and `unreadable`: processes whose model cannot be read, with the reason. The
-  subject may be used there, so a report with any is **partial**, and says it before its lists. Their
-  calls still count: reading them does not need the whole model.
+- `processesRead`: how many processes have a model that was read, so those in `unreadable` are not in
+  it. `unreadable`: the processes whose model cannot be read, with the reason. The subject may be
+  used there, so a report with any is **partial**, and says it before its lists. Their calls still
+  count: reading them does not need the whole model.
 - `unresolvedCalls`: how many call activities of the repository resolve to no process. A caller may be
   hidden behind one. `ambiguous` on a call whose target is one of several with that id.
+- `ambiguousCalls`: when the subject or a listed process shares its BPMN id with another one, how
+  many ambiguous calls name that id and resolve to the other. A call resolves to the first process
+  with the id, so without this the report of the second would say that nobody calls it.
 - With nothing reached the report says "Nothing found in N processes", never only an empty list.
 - The engine does not cut. A front end that shows or returns part of a list gives its total. The MCP
   server pages each list as `get_repository_summary` does today: `total`, one page of rows, and
@@ -474,9 +520,14 @@ One table, in CSV and in the sheet `impact` of the workbook. The rows are `objec
 | `node` | empty | empty | empty | node id |
 | `through` | `<type>/<id> <field>` joined by `; ` | `<type>/<id> <relation>` joined by `; ` | `<element> → <slug>` joined by `; ` | empty |
 
-The workbook adds `summary` (subject, totals per list and reach, `processesRead`, `unresolvedCalls`),
-`cycles` and `unreadable`. The last two sheets are there only when they have rows. A cell over 32,767
-characters follows the rule of `elementTableWorkbook`: its row is left out and reported.
+After the maps, one row per unreadable process: `kind` = `unreadable`, `type` = `process`, `id`,
+`name` and `process` as in a process row, the reason in `through`, and `reach`, `distance` and `node`
+empty. So a CSV of a partial report says that it is partial.
+
+The workbook adds `summary` (subject, totals per list and reach, `processesRead`, how many are
+unreadable, `unresolvedCalls`, `ambiguousCalls`), `cycles` and `unreadable`. The last two sheets are
+there only when they have rows. A cell over 32,767 characters follows the rule of
+`elementTableWorkbook`: its row is left out and reported.
 
 ### 6.9 Examples
 
@@ -500,10 +551,12 @@ No existing code changes its meaning.
 | Case | Code | Text (EN) | Text (ES) |
 | --- | --- | --- | --- |
 | Supplier or customer that matches no object | `W-REF-SIN-CATALOGO` | Today's (§ 5.2) | Today's |
+| Supplier or customer of an unknown type (§ 2.1) | `W-REF-SIN-CATALOGO` | `<element> (process <id>): the type of the <relation> reference "<ref>" is neither role nor unit, so it points at no object; it is kept as it is.` | `<element> (proceso <id>): el tipo de la referencia <relation> "<ref>" no es ni role ni unit, así que no apunta a ningún objeto; se conserva tal cual.` |
 | `external` neither `true` nor `false` | `W-UNIDAD-EXTERNA` (new; lint only) | `unit/<id>: "external" is not true or false; it counts as not marked and is kept as it is.` | `unit/<id>: "external" no es true ni false; cuenta como no marcada y se conserva tal cual.` |
 | Write of a supplier or customer to an element that is not a process or a pool with one | the refusal of the annotate operation, reason `not-a-process` | `<element>: suppliers and customers go on a process, or on a pool that has one.` | `<element>: los proveedores y clientes van en un proceso, o en un pool que tenga uno.` |
-| Write with a `type` other than `role` or `unit` | the same, reason `party-type` | `a supplier or customer is a role or a unit, not "<type>".` | `un proveedor o cliente es un rol o una unidad, no "<type>".` |
+| Write with a `type` other than `role` or `unit`, not carried (§ 2.4) | the same, reason `party-type` | `a supplier or customer is a role or a unit, not "<type>".` | `un proveedor o cliente es un rol o una unidad, no "<type>".` |
 | Write with an empty `ref` | the same, reason `empty-ref` | Today's | Today's |
+| Write to a file that uses the prefix `lila` or `lilasipoc` for another namespace (§ 2.2) | the refusal of the write, reason `prefix-in-use` | `this file uses the prefix "<prefix>" for <iri>, so it cannot be written.` | `este archivo usa el prefijo "<prefix>" para <iri>, así que no se puede escribir.` |
 | `external` set to something other than `true`, `false` or `null` | `LILA-CATALOG`, reason `invalid` | Today's shape for a boolean field | Today's |
 | Impact report of a person, a position or an unknown object | `LILA-CATALOG`, reason `no-reference` | Today's | Today's |
 
@@ -517,8 +570,12 @@ and after those of its references.
   JSON, MCP) follows the rule of #993 and its one function: unless persons are asked for, an id that
   does not resolve to the type expected, and that a person has or that starts with `person-`, is
   replaced by "a person (name left out)". The row stays and counts. On screen it shows as written.
-- **The impact report has no such option**: every id it prints is one that resolved, and it never
-  reaches a person. The name of a position is not a person's.
+- **An entry of an unknown type never resolves for that rule either.** Today the rule prints an id
+  when an object of the type given has it, so `type="person"` with the id of a person who exists
+  would be printed **(read)**. It must be asked with no type that could match.
+- **The impact report has no such option**: every id it prints is one that resolved, except inside
+  the reason of an unreadable process, which quotes ids and stray text of the file as today's cards
+  do. It never reaches a person. The name of a position is not a person's.
 - **Ids named like object members** (#762). `constructor` is a valid object id: a unit with it is
   supplied, received from and reported like any other. `toString` and `__proto__` are outside the
   grammar of object ids, so a `ref` with one never resolves; it is kept and shown. Every lookup by an
@@ -535,15 +592,16 @@ A sketch: names and shapes for issues to state acceptance against, not code that
 functions in `packages/engine/src/project/` and `src/bpmn/`, without `node:*` and without a clock.
 
 ```ts
-interface Party { readonly type: 'role' | 'unit'; readonly ref: string }
+/** Written: `role` or `unit`. Read: the text found, '' without one (§ 2.1). */
+interface Party { readonly type: string; readonly ref: string }
 interface Annotations { /* as today, plus */ suppliers?: readonly Party[]; customers?: readonly Party[] }
-type CatalogReference = /* as today, or */ { elementId: string; kind: 'supplier' | 'customer'; type: 'role' | 'unit'; ref: string };
-function expectedTypeOf(reference: Pick<CatalogReference, 'kind' | 'type'>): string;
+type CatalogReference = /* as today, or */ { elementId: string; kind: 'supplier' | 'customer'; type: string; ref: string };
+function expectedTypeOf(reference: Pick<CatalogReference, 'kind' | 'type'>): string | undefined; // undefined: an unknown type
 
 /** unit id → the nearest marked unit, itself included. A unit that is not external has no entry. */
 function externalUnits(catalog: readonly CatalogObject[]): ReadonlyMap<string, string>;
 
-interface SipocParty { type: 'role' | 'unit'; id: string; name?: string; resolved: boolean; external?: string }
+interface SipocParty { type: string; id: string; name?: string; resolved: boolean; external?: string }
 interface SipocDocument { id: string; name?: string; resolved: boolean; uses: { element: string; elementName: string; processLevel: boolean }[] }
 interface SipocTask { element: string; name: string; type: string; parent?: string; calls?: { slug: string; name: string } | { calledElement: string } }
 interface SipocTable { bpmnProcess: string; name: string; suppliers: SipocParty[]; inputs: SipocDocument[];
@@ -556,7 +614,7 @@ function processSipocCsv(sipoc, options: { locale?; includePersons? }): { text: 
 
 interface ImpactReport { subject: { type: string; id: string; name: string };
   objects: ImpactObject[]; elements: ImpactElement[]; processes: ImpactProcess[]; maps: ImpactMap[]; // § 6.4
-  cycles: ImpactCycle[]; processesRead: number; unreadable: UnreadableProcess[]; unresolvedCalls: number }
+  cycles: ImpactCycle[]; processesRead: number; unreadable: UnreadableProcess[]; unresolvedCalls: number; ambiguousCalls: number }
 function impactReport(document, subject: { type: string; id: string }, options?: { pause?; locale? }): Promise<ImpactReport>;
 function impactReportWorkbook(report, options: { locale? }): { bytes: Uint8Array; report: TableExportReport };
 function impactReportCsv(report, options: { locale? }): { text: string; report: TableExportReport };
@@ -581,8 +639,10 @@ The file is the hotel of § 4.6. "Saves" is the engine's own save; what the app'
 | 2.0.0-alpha.3 to alpha.7 | Opens. Keeps `external` on save and when the unit is renamed, and the suppliers when a task is annotated; of the file's entries only `lila-project.json` changes on save **(ran, alpha.3 and alpha.7)**. | Not run. |
 | 2.0.0-alpha.8 | The same, and saves byte for byte **(ran)**. | Opens and saves byte for byte **(ran)**. |
 
-What an older alpha gets wrong, without losing anything:
+What an older alpha, or 1.0.x on a file it opens, gets wrong:
 
+- It pastes a pool without its suppliers and customers (§ 2.2). After a cut they are lost unless the
+  cut is undone **(ran)**.
 - It **deletes a unit that only supplies a process without asking**, because it does not see the use.
   The reference stays and shows as unresolved in the first build that reads it **(ran)**.
 - It keeps a malformed `external` when the unit is renamed **(ran)**.
@@ -596,18 +656,19 @@ bpmn-js without any Lila descriptor does **(ran)**. No other tool was run.
 
 ### 10.3 Version
 
-**The repository version stays 3**, and neither the elements nor the field force it: RM-01 § 1.4 takes
-a new version only when an older reader would corrupt a file by editing around it, and none does. The
-elements may be in a version 1 or 2 project, where ids are not looked up, as for every other
-reference. `external` lives in the catalog, so only in version 3. Nothing is migrated on open.
+**The repository version stays 3**, and neither the elements nor the field force it: RM-01 § 1.4
+takes a new version only when an older reader would corrupt a file by editing around it, and none
+does: a pasted pool (§ 10.1) is an edit of that very process. The elements may be in a version 1 or 2
+project, where ids are not looked up, as for every other reference. `external` lives in the catalog,
+so only in version 3. Nothing is migrated on open.
 
 ## 11. Byte-identical outputs
 
 These **must** stay identical, byte for byte:
 
 - Version 1, 2 and 3 archives and folders after opening and saving, with or without the new data.
-- A `.bpmn` without the new elements after any write (annotate, edit, layout, catalog delete): the same
-  text as before this contract, with no `xmlns:sipoc`.
+- A `.bpmn` without the new elements after any write (annotate, edit, layout, catalog delete): the
+  same text as before this contract, with no `xmlns:lilasipoc`.
 - Every other catalog object, and a unit nobody changed.
 - `lila run`, `run_simulation`, stored runs and every export of results. A model gives the same internal
   model with and without the elements **(ran)**.
@@ -617,7 +678,8 @@ These **must** stay identical, byte for byte:
 - The object card, "where used" and the repository summary of a repository without suppliers or
   customers.
 
-One output changes on purpose: the `unit` sheet and CSV, by the column of § 3.4, always.
+Two outputs change on purpose: the `unit` sheet and CSV, by the column of § 3.4, always; and the role
+report document (Word, HTML), by the mark of § 3.3, only for a role whose unit is external.
 
 The exports of § 4.7 and § 6.8 are the same bytes on every run, machine and time zone: no clock, no
 path, no locale-dependent number, and nothing from the environment. `locale` changes messages only.
@@ -674,9 +736,13 @@ No new IPC channel, storage or dependency. What does not exist:
 | Activities in reading order for any process of a file, with their sub-process | `flowOrder` works on the flattened model of one simulated process | S |
 | The walk of § 6.2 | Nothing goes past one step; `processTree` has direct callers and up to 100 paths | M |
 
-Not checked: what bpmn-js does with these elements when the first pool is drawn around a process or
-the last one is deleted. The issue of the web panel must test it; `lila:riskRef` on a process has the
-same question.
+**The first and the last pool.** Drawing the first pool around a process keeps these elements and
+`lila:riskRef` on the same process. Deleting the last pool removes its process with everything on it,
+documentation and `lila:riskRef` included, and bpmn-js puts a new empty one in its place; undo
+restores all of it. Cutting and pasting the only pool loses the same data, with or without the second
+descriptor **(ran on 1.0.0, alpha.8 and `486cf071`)**. The app does not tell the person: #1030, a
+defect of today that this contract does not fix. The issue of the web panel holds the regression
+test.
 
 ## 16. Owner decisions needed
 

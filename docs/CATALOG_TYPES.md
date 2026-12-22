@@ -116,6 +116,7 @@ it. There are three states:
 | The envelope is invalid: not JSON; `type`, `id`, `name` or `revision` missing or invalid; `description` or `attributes` of the wrong shape; `type` or `id` disagreeing with the path | Excluded | Excluded | `problems`: `<detail> Not loaded; kept as is.` (today's text) |
 | An existing A1 type field of the wrong JSON type (`unitRef`, `parentRef` or `ownerRef` that is not text), or a `url` that is not an `http`/`https` URL | Excluded, exactly as today (`catalogObjectProblem`) | — | The same |
 | `role.poolLinks` malformed: not an array; an entry that is not an object with a text `process` and a non-empty text `pool`; a repeated pair | **Editable.** The value is kept as found until someone edits the links; an edit replaces the whole field with a valid one | — | Lint `W-ENLACE-POOL` |
+| `unit.external` that is neither `true` nor `false` | **Editable.** Counts as not marked; the value is kept as found until someone sets the field ([RM-06](SIPOC_AND_IMPACT.md) § 3.1) | — | Lint `W-UNIDAD-EXTERNA` |
 | A type field that is invalid on its own, whatever else the repository holds: the wrong JSON type (a reference or a list entry that is not text, a list that is not an array, a level that is not an integer or is below 1, `head` or `key` that is not a boolean, `target` that is not a number); an enum value that is not one of the tokens; a date that is not `YYYY-MM-DD`; a `unit` that is empty or longer than 32 characters; a `risk-scale` without `likelihoodLevels` or `impactLevels`, or breaking a rule of § 4.4 | — | **Read-only.** Never excluded for a type-field reason | One `problems` entry per object: `<detail> Loaded read-only; kept as is.`, the detail naming the first invalid field in the order of § 4 |
 | A reference whose text is outside the id grammar (`"ownerRef": "Night manager"`) | Editable; unresolved (as today) | Editable; unresolved | Lint `W-REF-SIN-CATALOGO` |
 | A reference to no object of the type it expects, an excluded object included | Editable; unresolved | Editable; unresolved | Lint `W-REF-SIN-CATALOGO` |
@@ -133,7 +134,9 @@ it. There are three states:
   `lila:riskRef` that resolves today into an unresolved one.
 - The line between read-only and editable: a value that is wrong **by itself** makes the object
   read-only; a value that is only wrong **against something else** (another object, the scale, its
-  partner field) leaves it editable, because the repair is an ordinary edit in the app.
+  partner field) leaves it editable, because the repair is an ordinary edit in the app. The two
+  fields added to types already shipped, `role.poolLinks` and `unit.external`, are the exceptions:
+  wrong by themselves they still leave the object editable, as the table says.
 - An unknown enum token is on the read-only side: it is most likely a token of a newer build, and
   an older build must not offer a form that would overwrite it.
 
@@ -770,7 +773,7 @@ below, then `attributes`. Each reference or id-list column is followed by its co
 | `revision` | `revision` | Number. | Read as `baseRevision` (RM-01 § 5.4) for a row that changes something; a stale one refuses the row (`E-REVISION`), never merged. Never written from the sheet. |
 | Text (`name`, `description`, `unit`, `url`, `scenario`) | the field | Text. | Empty cell: the field is absent (`name` may not be). A numeric or boolean cell is taken as its canonical text (`7`, `0.5`, `TRUE`). A date-typed cell refuses the row (`cell-type`). |
 | Enum (`kind`, `method`, `frequency`, `direction`, `source`, `metric`) | the field | The token (`detective`), not a translated label. | An unknown token refuses the row. |
-| Boolean (`head`, `key`) | the field | `TRUE`, or empty. | `TRUE`/`true`/`1` is true; empty, `FALSE`/`false`/`0` is false. |
+| Boolean (`head`, `key`, `external`) | the field | `TRUE`, or empty. A malformed `external`: its compact JSON text ([RM-06](SIPOC_AND_IMPACT.md) § 3.4). | `TRUE`/`true`/`1` is true; empty, `FALSE`/`false`/`0` is false. |
 | Integer, number (`inherentLikelihood`…, `target`, `tolerance`) | the field | Numeric cell. | Empty: absent. Text that is not a number refuses the row. Never rounded. |
 | Date (`assessedOn`) | the field | **Text** `YYYY-MM-DD`, never a spreadsheet date. | Text that is not `YYYY-MM-DD`, and a date-typed cell, refuse the row (`cell-type`): a spreadsheet date is a serial number whose day depends on the workbook's date system. |
 | Reference (`unitRef`, `parentRef`, `ownerRef`, `scaleRef`) | the field | The stored text: the id. | Empty: absent. |

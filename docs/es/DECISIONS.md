@@ -1285,13 +1285,18 @@ Un SIPOC necesita dos relaciones que Lila no tiene, y «quién está fuera» en 
 `docs/es/SIPOC_AND_IMPACT.md` (RM-06) fija:
 
 1. **Los proveedores y clientes son referencias en el `bpmn:process`** a un rol o una unidad:
-   `sipoc:supplier` y `sipoc:customer`, con `type` y `ref`. BPMN → catálogo, como toda referencia.
-2. **Viven en un namespace nuevo,** `https://lila-modeler.org/schema/bpmn/sipoc/1`. Ejecutado en 1.0.0,
-   1.0.2 y dos alphas: un elemento nuevo bajo `lila:` se descarta sin decir nada cuando cualquiera de
-   ellas guarda el archivo, y uno en un namespace que no conocen se conserva. Por eso **no se añade
-   ningún tipo de elemento a un namespace que una versión publicada ya conoce**; el crecimiento aditivo
-   de ADR-014 terminó con 1.0.0. La alternativa, que las apps anteriores rechacen el archivo, pediría
-   una versión de repositorio nueva y no protegería un `.bpmn` suelto.
+   `lilasipoc:supplier` y `lilasipoc:customer`, con `type` y `ref`. BPMN → catálogo, como toda
+   referencia.
+2. **Viven en un namespace nuevo,** `https://lila-modeler.org/schema/bpmn/sipoc/1`, prefijo
+   `lilasipoc`. Ejecutado en 1.0.0, 1.0.2 y dos alphas: un elemento nuevo bajo `lila:` se descarta
+   sin decir nada cuando el lienzo de cualquiera de ellas guarda el archivo (el motor de 1.0.0 lo
+   rechaza, el de 1.0.2 lo conserva), y uno en un namespace que no conocen se conserva al abrir,
+   editar y guardar. Por eso **no se añade ningún tipo de elemento a un namespace que una versión
+   publicada ya conoce**; el crecimiento aditivo de ADR-014 terminó con 1.0.0. La alternativa, que
+   las apps anteriores rechacen el archivo, pediría una versión de repositorio nueva y no protegería
+   un `.bpmn` suelto. No se eligió un solo elemento genérico (`relation`, `type`, `ref`) para toda
+   relación posterior: solo ayuda si todas tienen esa forma, cosa que nadie sabe aún, y un namespace
+   hermano cuesta un descriptor.
 3. **`external: true` en una unidad** significa fuera de la organización. Las unidades bajo ella
    también son externas, y un rol lo es cuando lo es su unidad. Derivado, nunca escrito; sin tipo
    «socio».

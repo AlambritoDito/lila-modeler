@@ -122,6 +122,7 @@ secciones la siguen. Hay tres estados:
 | El sobre es inválido: no es JSON; faltan o son inválidos `type`, `id`, `name` o `revision`; `description` o `attributes` con la forma equivocada; `type` o `id` no coinciden con la ruta | Excluido | Excluido | `problems`: `<detail> Not loaded; kept as is.` (el texto de hoy) |
 | Un campo existente de un tipo de A1 con el tipo JSON equivocado (`unitRef`, `parentRef` u `ownerRef` que no es texto), o un `url` que no es una URL `http`/`https` | Excluido, exactamente como hoy (`catalogObjectProblem`) | — | El mismo |
 | `role.poolLinks` mal formado: no es un arreglo; una entrada que no es un objeto con un `process` de texto y un `pool` de texto no vacío; un par repetido | **Editable.** El valor se conserva como está hasta que alguien edite los vínculos; una edición sustituye el campo entero por uno válido | — | Lint `W-ENLACE-POOL` |
+| `unit.external` que no es ni `true` ni `false` | **Editable.** Cuenta como no marcada; el valor se conserva como está hasta que alguien ponga el campo ([RM-06](SIPOC_AND_IMPACT.md) § 3.1) | — | Lint `W-UNIDAD-EXTERNA` |
 | Un campo del tipo que es inválido por sí solo, tenga lo que tenga el resto del repositorio: el tipo JSON equivocado (una referencia o una entrada de lista que no es texto, una lista que no es un arreglo, un nivel que no es un entero o es menor que 1, `head` o `key` que no es un booleano, `target` que no es un número); un valor de enumeración que no es uno de los nombres; una fecha que no es `YYYY-MM-DD`; un `unit` vacío o de más de 32 caracteres; un `risk-scale` sin `likelihoodLevels` o `impactLevels`, o que incumple una regla de § 4.4 | — | **De solo lectura.** Nunca excluido por un motivo de campo del tipo | Una entrada de `problems` por objeto: `<detail> Loaded read-only; kept as is.`, con el detalle que nombra el primer campo inválido en el orden de § 4 |
 | Una referencia cuyo texto está fuera de la gramática de ids (`"ownerRef": "Night manager"`) | Editable; sin resolver (como hoy) | Editable; sin resolver | Lint `W-REF-SIN-CATALOGO` |
 | Una referencia a ningún objeto del tipo que espera, incluido un objeto excluido | Editable; sin resolver | Editable; sin resolver | Lint `W-REF-SIN-CATALOGO` |
@@ -139,7 +140,9 @@ secciones la siguen. Hay tres estados:
   convertiría cada `lila:riskRef` que hoy se resuelve en una referencia sin resolver.
 - La línea entre solo lectura y editable: un valor que está mal **por sí solo** deja el objeto en
   solo lectura; un valor que solo está mal **frente a otra cosa** (otro objeto, la escala, su campo
-  pareja) lo deja editable, porque el arreglo es una edición corriente en la app.
+  pareja) lo deja editable, porque el arreglo es una edición corriente en la app. Los dos campos
+  añadidos a tipos ya publicados, `role.poolLinks` y `unit.external`, son las excepciones: mal por sí
+  solos, dejan aun así el objeto editable, como dice la tabla.
 - Un nombre de enumeración desconocido queda del lado de solo lectura: lo más probable es que sea
   un nombre de una versión más nueva, y una versión anterior no debe ofrecer un formulario que lo
   sobrescribiría.
@@ -807,7 +810,7 @@ acompañante `<field>.name`.
 | `revision` | `revision` | Número. | Se lee como `baseRevision` (RM-01 § 5.4) para una fila que cambia algo; una desfasada rechaza la fila (`E-REVISION`), nunca se fusiona. Nunca se escribe desde la hoja. |
 | Texto (`name`, `description`, `unit`, `url`, `scenario`) | el campo | Texto. | Celda vacía: el campo está ausente (`name` no puede estarlo). Una celda numérica o booleana se toma como su texto canónico (`7`, `0.5`, `TRUE`). Una celda con tipo de fecha rechaza la fila (`cell-type`). |
 | Enumeración (`kind`, `method`, `frequency`, `direction`, `source`, `metric`) | el campo | El nombre (`detective`), no una etiqueta traducida. | Un nombre desconocido rechaza la fila. |
-| Booleano (`head`, `key`) | el campo | `TRUE`, o vacía. | `TRUE`/`true`/`1` es verdadero; vacía, `FALSE`/`false`/`0` es falso. |
+| Booleano (`head`, `key`, `external`) | el campo | `TRUE`, o vacía. Un `external` mal formado: su texto JSON compacto ([RM-06](SIPOC_AND_IMPACT.md) § 3.4). | `TRUE`/`true`/`1` es verdadero; vacía, `FALSE`/`false`/`0` es falso. |
 | Entero, número (`inherentLikelihood`…, `target`, `tolerance`) | el campo | Celda numérica. | Vacía: ausente. Un texto que no es un número rechaza la fila. Nunca se redondea. |
 | Fecha (`assessedOn`) | el campo | **Texto** `YYYY-MM-DD`, nunca una fecha de hoja de cálculo. | Un texto que no es `YYYY-MM-DD`, y una celda con tipo de fecha, rechazan la fila (`cell-type`): una fecha de hoja de cálculo es un número de serie cuyo día depende del sistema de fechas del libro. |
 | Referencia (`unitRef`, `parentRef`, `ownerRef`, `scaleRef`) | el campo | El texto guardado: el id. | Vacía: ausente. |

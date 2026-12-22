@@ -331,7 +331,7 @@ La extensión `lila:` no cambia. Los atributos que existen hoy (`packages/engine
 | `lila:systemRef ref` | `system` |
 | `lila:documentRef ref`, `lila:input ref`, `lila:output ref` | `document` |
 | `lila:riskRef ref`, `lila:controlRef ref`, `lila:kpiRef ref` | `risk`, `control`, `kpi` ([CATALOG_TYPES.md](CATALOG_TYPES.md)) |
-| `sipoc:supplier type ref`, `sipoc:customer type ref`, planeados, en el `bpmn:process` | `role` o `unit`, según diga `type` ([SIPOC_AND_IMPACT.md](SIPOC_AND_IMPACT.md) § 2) |
+| `lilasipoc:supplier type ref`, `lilasipoc:customer type ref`, planeados, en el `bpmn:process` | `role` o `unit`, según diga `type` ([SIPOC_AND_IMPACT.md](SIPOC_AND_IMPACT.md) § 2) |
 
 El BPMN nunca guarda el nombre de un objeto de catálogo ni ninguna otra copia de sus campos. El
 documento del proceso (Word/HTML) y todas las vistas resuelven los nombres al pintar. Hoy el panel
@@ -421,8 +421,9 @@ del BPMN ([CATALOG_TYPES.md](CATALOG_TYPES.md) § 5.2).
 
 ### 3.5 Importar
 
-- **Un archivo BPMN** importado como proceso conserva sus referencias `lila:` tal cual; se resuelven
-  contra el catálogo de este repositorio o aparecen sin resolver. No se crea nada automáticamente.
+- **Un archivo BPMN** importado como proceso conserva sus referencias al catálogo tal cual; se
+  resuelven contra el catálogo de este repositorio o aparecen sin resolver. No se crea nada
+  automáticamente.
 - **Un proceso o un repositorio de otro repositorio**: cada proceso importado recibe un id de proceso
   nuevo (siempre, para que la copia de una copia nunca colisione) y un slug libre (`processSlug`).
   Los ids de sus elementos BPMN no se tocan. Los objetos de catálogo a los que apunta vienen con él:

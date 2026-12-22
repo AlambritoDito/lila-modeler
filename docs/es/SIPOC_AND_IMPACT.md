@@ -40,14 +40,14 @@ Cuatro reglas valen en todas partes, en cada vista, exportación y respuesta de 
 ```xml
 <bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"
                   xmlns:lila="https://lila-modeler.org/schema/bpmn/1"
-                  xmlns:sipoc="https://lila-modeler.org/schema/bpmn/sipoc/1" id="Defs_1"
+                  xmlns:lilasipoc="https://lila-modeler.org/schema/bpmn/sipoc/1" id="Defs_1"
                   targetNamespace="https://lila-modeler.org/bpmn">
   <bpmn:process id="Process_CheckIn" name="Check-in" isExecutable="false">
     <bpmn:extensionElements>
       <lila:controlRef ref="control-h0d41lyr3c0n" />
-      <sipoc:supplier type="unit" ref="unit-h6b00k1ngd3k" />
-      <sipoc:supplier type="role" ref="role-h9gu3st0000a" />
-      <sipoc:customer type="role" ref="role-h9gu3st0000a" />
+      <lilasipoc:supplier type="unit" ref="unit-h6b00k1ngd3k" />
+      <lilasipoc:supplier type="role" ref="role-h9gu3st0000a" />
+      <lilasipoc:customer type="role" ref="role-h9gu3st0000a" />
     </bpmn:extensionElements>
     …
   </bpmn:process>
@@ -56,16 +56,18 @@ Cuatro reglas valen en todas partes, en cada vista, exportación y respuesta de 
 
 | Elemento | Atributo | Tipo | Obligatorio al escribir | Significado |
 | --- | --- | --- | --- | --- |
-| `sipoc:supplier` | `type` | `role` o `unit` | sí | El tipo de catálogo de `ref`. |
+| `lilasipoc:supplier` | `type` | `role` o `unit` | sí | El tipo de catálogo de `ref`. |
 | | `ref` | id de catálogo | sí | Quién aporta algo que el proceso necesita. |
-| `sipoc:customer` | `type` | `role` o `unit` | sí | El tipo de catálogo de `ref`. |
+| `lilasipoc:customer` | `type` | `role` o `unit` | sí | El tipo de catálogo de `ref`. |
 | | `ref` | id de catálogo | sí | Quién recibe algo que el proceso produce. |
 
 - `type` hace falta porque un id puede ser de objetos de dos tipos (RM-01 § 2.3) y cada uno de los
   demás elementos de referencia apunta a un solo tipo.
-- **La lectura es total.** `type="role"` espera un rol. Cualquier otro valor, y la falta de `type`,
-  espera una `unit`. El atributo se conserva como está. Así, `type="person"` es una referencia a una
-  unidad que no existe, y `type="system"` nunca se resuelve a un sistema.
+- **La lectura es total.** `type="role"` espera un rol y `type="unit"` una unidad. Cualquier otro
+  valor, y la falta de `type`, es un **tipo desconocido**: la entrada se conserva como está, nunca se
+  resuelve, ni siquiera a un objeto del tipo que nombra, y se muestra sin resolver. Su relación es
+  `supplier:` o `customer:` más el texto encontrado (nada, si no hay `type`). Un lector publicado no
+  se puede corregir después: esto deja sitio a un tercer tipo; leerlo como `unit` no lo dejaría.
 - El mismo rol o unidad puede ser a la vez proveedor y cliente.
 
 ### 2.2 Por qué un segundo namespace
@@ -74,7 +76,7 @@ Cuatro reglas valen en todas partes, en cada vista, exportación y respuesta de 
 app ya publicada: cada compilación lee el archivo con **su propio** descriptor de ese namespace, y
 bpmn-moddle descarta un elemento cuyo namespace conoce y cuyo tipo no.
 
-| La app de | `<lila:supplier …/>`, luego editar y guardar | `<sipoc:supplier …/>`, luego editar y guardar |
+| La app de | `<lila:supplier …/>`, luego editar y guardar | `<lilasipoc:supplier …/>`, luego editar y guardar |
 | --- | --- | --- |
 | 1.0.0 | **Se pierde** **(ejecutado)** | Se conserva **(ejecutado)** |
 | 1.0.2 | **Se pierde** (su descriptor con bpmn-moddle) **(ejecutado)** | Se conserva **(ejecutado)** |
@@ -84,13 +86,29 @@ bpmn-moddle descarta un elemento cuyo namespace conoce y cuyo tipo no.
 
 La pérdida es silenciosa: `advertenciasDePerdida` (`apps/web/src/modelerXml.ts`) avisa de un id
 ilegal o repetido y no de un tipo desconocido **(leído)**. Un namespace desconocido lo conservan
-entero todas ellas.
+todas ellas al abrir, editar, deshacer y guardar. **Una excepción (ejecutado):** bpmn-js no copia un
+elemento de extensión para el que no tiene descriptor, así que en esas apps un pool que se copia, o
+se corta, y se pega tiene un proceso sin sus proveedores ni clientes. Bajo `lila:` también se
+perderían ahí. (El único pool de un diagrama, cortado y pegado, pierde todos los datos de su proceso
+en cualquier compilación: § 15.)
 
 Por eso los dos elementos viven en **`https://lila-modeler.org/schema/bpmn/sipoc/1`**, prefijo
-canónico `sipoc`, con su propio descriptor, `sipoc.moddle.json`, junto a `lila.moddle.json`. El IRI no resuelve y no
-cambia. La regla para los contratos siguientes, que enmienda ADR-014: **en cuanto una versión
-publicada lleva un descriptor, su namespace no recibe más tipos de elemento; los tipos nuevos van en
-un namespace hermano nuevo.**
+canónico **`lilasipoc`**, con su propio descriptor, `sipoc.moddle.json`, junto a `lila.moddle.json`.
+El prefijo no es `sipoc`: moddle-xml no puede escribir un archivo que liga un prefijo registrado a
+otro IRI y lo usa, y es fácil que otra herramienta use `sipoc`. Un archivo que ya liga este IRI a
+otro prefijo conserva el suyo. El IRI no resuelve y no cambia. La regla para los contratos
+siguientes, que enmienda ADR-014: **en cuanto una versión publicada lleva un descriptor, su namespace
+no recibe más tipos de elemento; los tipos nuevos van en un namespace hermano nuevo, cuyo prefijo
+empieza por `lila`.**
+
+**Un uso ajeno del prefijo.** Con el segundo descriptor registrado, un archivo con elementos de otra
+herramienta bajo `xmlns:sipoc` se lee y se escribe conservándolos **(ejecutado)**. Uno con elementos
+de otra herramienta bajo `xmlns:lilasipoc` se lee, y toda escritura de él falla con
+`no namespace uri given for prefix <ns0>` **(ejecutado)**. Ningún prefijo se libra de eso: a `lila`
+le pasa lo mismo hoy **(ejecutado)**. Lila no renombra prefijos: el motor debe rechazar la escritura,
+y la app el guardado, con el mensaje de § 7 en lugar de ese, y el archivo se queda como estaba. Un
+archivo que solo declara el prefijo sí se escribe, y los elementos nuevos llevan `lilasipoc_1`
+**(ejecutado)**.
 
 Un archivo se lee por namespace, sea cual sea su prefijo **(ejecutado)**. `<lila:supplier>` no se lee.
 
@@ -109,9 +127,9 @@ Un archivo se lee por namespace, sea cual sea su prefijo **(ejecutado)**. `<lila
 
 - **El orden no significa nada.** La lectura conserva el orden del archivo; las vistas ordenan por
   nombre (§ 4.4).
-- **Duplicados.** El mismo nombre de elemento, `type` según se lee y `ref` dos veces en un proceso
-  cuenta una vez. Una escritura nunca añade el segundo. Los duplicados que ya existan se conservan
-  hasta que alguien escriba esa lista.
+- **Duplicados.** El mismo nombre de elemento, `type` como está escrito y `ref` dos veces en un
+  proceso cuenta una vez. Una escritura nunca añade el segundo. Los duplicados que ya existan se
+  conservan hasta que alguien escriba esa lista.
 - **Un `ref` vacío o ausente** es una fila sin rellenar: ninguna vista la lista. Sigue siendo una
   referencia sin resolver para el lint, como hoy en todas las clases.
 - **Escritura canónica.** Una escritura sustituye la lista entera que nombra (proveedores, clientes o
@@ -119,8 +137,14 @@ Un archivo se lee por namespace, sea cual sea su prefijo **(ejecutado)**. `<lila
   conservados, en este orden: las clases que ya existen como las escribe `applyAnnotations`, luego los
   proveedores, luego los clientes, cada lista en el orden dado, y luego el `lila:versionTag` y los
   atributos extendidos que lleve la misma escritura. Los atributos van en el orden `type`, `ref`.
-- Un `extensionElements` que queda vacío se quita. `xmlns:sipoc` se escribe solo en un archivo que
-  tenga uno de estos elementos: un archivo sin ellos se serializa al mismo texto con y sin el
+- **Qué quita una escritura.** La lista que una escritura sustituye es la que muestra la tabla: la
+  escritura quita también los elementos de esa lista de todo participante cuyo `processRef` es ese
+  proceso. Es el único caso en que esta escritura cambia un segundo elemento.
+- **Un tipo desconocido no se escribe, solo se arrastra.** Una lista dada puede tener una entrada de
+  un tipo desconocido que el proceso ya tiene, con el mismo `type` y `ref`, y se escribe como está,
+  igual que una responsabilidad ajena hoy. Cualquier otra se rechaza (§ 7).
+- Un `extensionElements` que queda vacío se quita. `xmlns:lilasipoc` se escribe solo en un archivo
+  que tenga uno de estos elementos: un archivo sin ellos se serializa al mismo texto con y sin el
   descriptor nuevo registrado **(ejecutado)**.
 
 ### 2.5 Las entradas y salidas no se atan a un proveedor o un cliente
@@ -177,8 +201,10 @@ su cuenta.
 
 | Sitio | Efecto |
 | --- | --- |
-| Organigrama, vista RACI, informe de roles | Una marca con palabras junto a la unidad, o junto al rol según su unidad. Nada se oculta, se mueve ni se cuenta aparte. |
-| Sus CSV y XLSX | Ninguno: los mismos bytes. |
+| Organigrama, vista RACI | Una marca con palabras junto a la unidad, o junto al rol según su unidad. Nada se oculta, se mueve ni se cuenta aparte. |
+| Informe de roles (Word, HTML) | La misma marca, en el documento: su línea de unidad cambia cuando la unidad es externa, y solo entonces. |
+| Puestos y personas | Ninguna marca propia, ni ahí ni en ningún otro sitio: un puesto bajo una unidad externa puede desempeñar un rol interno. |
+| CSV y XLSX del organigrama y de RACI | Ninguno: los mismos bytes. |
 | `W-ACTIVIDAD-SIN-RESPONSABLE` y cualquier otro lint | Ninguno. Un rol externo que es Responsable es un Responsable. |
 | Simulación, pools de recursos, `poolLinks` | Ninguno. |
 | Hoja de catálogo de `unit`, editor de tablas | Una columna más (§ 3.4). |
@@ -207,11 +233,11 @@ por una actividad de llamada es otra tabla, y aquí nunca se expande.
 
 | Columna | Qué lista |
 | --- | --- |
-| Proveedores | `sipoc:supplier` del proceso (§ 2.3) |
+| Proveedores | `lilasipoc:supplier` del proceso (§ 2.3) |
 | Entradas | `lila:input` en el proceso, en su pool o en cualquier elemento dentro de él |
 | Proceso | Sus actividades (§ 4.3) |
 | Salidas | `lila:output`, como las entradas |
-| Clientes | `sipoc:customer` del proceso |
+| Clientes | `lilasipoc:customer` del proceso |
 
 - «Cualquier elemento dentro de él» es lo que `annotatableElements` alcanza desde ese `bpmn:process`:
   elementos de flujo a cualquier profundidad, flujos de secuencia, carriles y artefactos.
@@ -258,19 +284,19 @@ no se resuelve a nada muestra el texto de su `calledElement`.
 
 ### 4.4 Orden de las demás columnas
 
-Por nombre y luego id, y una sin resolver por su id, con la comparación que usa `processCard`. Los
-elementos de una entrada siguen el orden del archivo. Las filas de columnas distintas **no están
-relacionadas**: el primer proveedor no aporta la primera entrada. Las vistas y la documentación de la
-hoja lo dicen.
+Por nombre, luego id y luego `type` (`role`, `unit` y después cualquier otro por su texto), y una sin
+resolver por su id, con la comparación que usa `processCard`. Los elementos de una entrada siguen el
+orden del archivo. Las filas de columnas distintas **no están relacionadas**: el primer proveedor no
+aporta la primera entrada. Las vistas y la documentación de la hoja lo dicen.
 
 ### 4.5 Qué dice la tabla de sí misma
 
 `dataObjects` (cuántos están dibujados y no listados), `outside` (referencias de proveedor, cliente,
 entrada y salida del archivo en un elemento que no pertenece a ningún proceso: la colaboración, un
 flujo de mensaje, un pool sin proceso; más los proveedores y clientes en un elemento que no es ni un
-proceso ni su pool) y, en un proyecto de versión 1 o 2, que los ids no se buscaron
-(`checked: false`). Un modelo que no se puede leer no tiene tabla y da el motivo; nunca es una tabla
-vacía.
+proceso ni su pool; cada elemento cuenta una vez, repetidos incluidos, y uno con `ref` vacío no
+cuenta) y, en un proyecto de versión 1 o 2, que los ids no se buscaron (`checked: false`). Un modelo
+que no se puede leer no tiene tabla y da el motivo; nunca es una tabla vacía.
 
 ### 4.6 Un ejemplo
 
@@ -288,14 +314,15 @@ arriba (un prototipo sobre el motor compilado, **(ejecutado)**):
 | [person-ben-carter] | | Take payment | | |
 | [unit-h0gh0st0000x] | | Bill the stay → Billing | | |
 
-En una exportación sin personas, el tercer proveedor se lee como dice § 8.
+El tercer proveedor es de un tipo desconocido: sigue sin resolver, tenga o no una persona ese id. En
+una exportación sin personas se lee como dice § 8.
 
 ### 4.7 Exportación
 
-- **XLSX**, dos hojas. `sipoc`: `process`, `supplier`, `input`, `task`, `output`, `customer`; por cada
-  tabla, tantas filas como su columna más larga, al menos una, con `process` (el nombre del
-  `bpmn:process`, o su id cuando no tiene) en todas las filas. `entries`: una fila por entrada, con las
-  columnas de abajo.
+- **XLSX**, tres hojas. `sipoc`: `process`, `supplier`, `input`, `task`, `output`, `customer`; por
+  cada tabla, tantas filas como su columna más larga, al menos una, con `process` (el nombre del
+  `bpmn:process`, o su id cuando no tiene) en todas las filas. `entries`: una fila por entrada, con
+  las columnas de abajo. `summary`: qué dice la tabla de sí misma, más abajo.
 - **CSV**: la tabla `entries`.
 
 | Columna de `entries` | Valor |
@@ -303,28 +330,38 @@ En una exportación sin personas, el tercer proveedor se lee como dice § 8.
 | `process` | El slug |
 | `bpmnProcess` | El id del `bpmn:process` |
 | `column` | `supplier`, `input`, `task`, `output` o `customer` |
-| `type` | `role`, `unit`, `document`, o el tipo BPMN de una actividad sin su prefijo (`UserTask`) |
+| `type` | `role`, `unit`, `document`, o el tipo BPMN de una actividad sin su prefijo (`UserTask`); en una entrada de un tipo desconocido, el texto encontrado, o vacío |
 | `id` | El id |
 | `name` | El nombre; vacío sin resolver o cuando el elemento no tiene |
 | `external` | `TRUE` para un rol o unidad que es externo (§ 3.2); si no, vacío |
-| `resolved` | `TRUE` o `FALSE`; vacío en una tarea |
+| `resolved` | `TRUE`, `FALSE`, o `not checked` cuando los ids no se buscaron; vacío en una tarea |
 | `elements` | Los ids de los elementos que la nombran, unidos con `; `; vacío en una tarea |
 | `parent` | En una actividad dentro de un subproceso, el id del subproceso |
 | `calls` | En una actividad de llamada, el slug al que llama, o su `calledElement` entre corchetes |
 
 Las filas van por tabla, luego en el orden de § 4.2 y luego en el orden de cada columna. En `sipoc`,
-una entrada sin resolver es su id entre corchetes y una actividad sin nombre es su id. Las claves de
-columna y los tokens no se traducen.
+una entrada sin resolver, o que no se buscó, es su id entre corchetes y una actividad sin nombre es
+su id. El texto que sustituye al id de una persona (§ 8) va sin corchetes, porque no es un id. Las
+claves de columna y los tokens no se traducen.
+
+**Lo que la tabla dice de sí misma también se exporta.** La hoja `summary` tiene las columnas `key` y
+`value` y las filas `process`, `checked`, `outside`, una `dataObjects <bpmn:process id>` por tabla y,
+cuando el modelo no se puede leer, `unreadable` con el motivo en lugar de `outside` y `dataObjects`.
+En `entries` y en el CSV, un proceso ilegible es una fila con `process`, `column` = `unreadable` y el
+motivo en `name`; la hoja `sipoc` no tiene entonces filas. En un CSV, `outside` y `dataObjects` los
+da el front end que lo escribe.
 
 ## 5. Referencias, objetos que no existen, renombrado seguro y borrado seguro
 
 ### 5.1 En el índice de uso
 
-`sipoc:supplier` y `sipoc:customer` son usos como cualquier otra referencia BPMN (RM-01 § 4), en orden
-de archivo entre ellas. La relación lleva el tipo, como una responsabilidad lleva su letra:
-**`supplier:role`, `supplier:unit`, `customer:role`, `customer:unit`**, con el tipo según se lee
-(§ 2.1). `readCatalogReferences` da `kind: 'supplier' | 'customer'` con ese `type`; el tipo esperado de
-una referencia sale de la referencia, ya no solo de su clase.
+`lilasipoc:supplier` y `lilasipoc:customer` son usos como cualquier otra referencia BPMN (RM-01 § 4),
+en orden de archivo entre ellas. La relación lleva el tipo, como una responsabilidad lleva su letra:
+**`supplier:role`, `supplier:unit`, `customer:role`, `customer:unit`**, con el tipo como está escrito
+(§ 2.1). `readCatalogReferences` da `kind: 'supplier' | 'customer'` con ese `type`; el tipo esperado
+de una referencia sale de la referencia, ya no solo de su clase. Una entrada de un tipo desconocido
+es una referencia sin resolver y no es uso de ningún objeto, sea cual sea el objeto que tenga ese
+tipo y ese id.
 
 «Dónde se usa», la ficha de objeto y el resumen del repositorio los toman del índice sin ninguna regla
 propia. Una unidad que solo provee a un proceso deja de ser un objeto sin uso.
@@ -332,10 +369,12 @@ propia. Una unidad que solo provee a un proceso deja de ser un objeto sin uso.
 ### 5.2 Referencias que no se resuelven (#761)
 
 Se conservan como están escritas y se avisan con el `W-REF-SIN-CATALOGO` que ya existe, cuyos
-`<relation>` y `<type>` salen de § 5.1. Por ejemplo: `Process_CheckIn (proceso process-h1chk1n0a2b3):
-la referencia supplier:unit "unit-h0gh0st0000x" no coincide con ningún objeto unit del catálogo; se
-conserva tal cual.` Nada se niega a abrir, simular o guardar. Si una escritura puede añadir un id sin
-resolver sigue lo que cada escritor hace hoy con las demás referencias.
+`<relation>` y `<type>` salen de § 5.1. Por ejemplo:
+`Process_CheckIn (proceso process-h1chk1n0a2b3): la referencia supplier:unit "unit-h0gh0st0000x" no coincide con ningún objeto unit del catálogo; se conserva tal cual.`
+Una entrada de un tipo desconocido tiene el mismo código y su propio texto (§ 7): «no coincide con
+ningún objeto person» sería falso cuando esa persona existe. Nada se niega a abrir, simular o
+guardar. Si una escritura puede añadir un id sin resolver sigue lo que cada escritor hace hoy con las
+demás referencias.
 
 ### 5.3 Renombrar
 
@@ -350,8 +389,13 @@ RM-01 § 3.4 vale sin cambios, y ahora ve estos usos:
 - `replaceWith` un objeto del **mismo tipo** reescribe `ref`. Uno que repetiría una entrada de la misma
   lista se quita. Una unidad nunca se sustituye por un rol: sigue el rechazo de hoy (`replace-type`).
 - `removeReferences` quita los elementos.
-- `adoptReference` convierte un proveedor o cliente sin resolver en un objeto del tipo según se lee.
-- Todas cambian solo `ref`. Un `type` que no es ni `role` ni `unit` se queda: ya se lee como `unit`.
+- `adoptReference` convierte un proveedor o cliente sin resolver en un rol o una unidad, según diga
+  su `type`.
+- Todas cambian solo `ref`. Una entrada de un tipo desconocido no es uso de ningún objeto: sustituir,
+  quitar y adoptar no la tocan, y ninguna vista ofrece adoptarla. Adoptar con el tipo encontrado la
+  deja como estaba: un tipo que el catálogo no conoce se rechaza con el `unknown-type` de hoy, y un
+  objeto de uno que sí conoce no es aquello a lo que apunta la entrada. Desaparece cuando alguien
+  escribe esa lista sin ella.
 
 ### 5.5 Deshacer
 
@@ -424,7 +468,7 @@ un control listado solo porque el rol es su dueño no lleva a ninguna parte, y n
 
 | Lista | Cada fila | Orden |
 | --- | --- | --- |
-| `objects` | `type`, `id`, `name`, `distance`, `through`: los objetos que llevan a él, cada uno con el campo de este que lo nombra | distancia, luego nombre, luego id |
+| `objects` | `type`, `id`, `name`, `distance`, `through`: los objetos que llevan a él, cada uno con el campo de este que lo nombra | distancia, luego nombre, luego id, luego tipo |
 | `elements` | proceso, id y nombre del elemento, si es el proceso entero, `distance`, `through`: los objetos que llevan a él, cada uno con sus relaciones | proceso en orden de proyecto, luego orden de archivo |
 | `processes` | id, slug, nombre, `distance`, `calls`: sus actividades de llamada que llaman al sujeto o a un proceso listado, cada una con su destino | distancia, luego orden de proyecto |
 | `maps` | id y nombre del mapa, id y nombre del nodo, el proceso que muestra, `distance` | nombre del mapa, id del mapa, luego el nodo en orden de archivo |
@@ -433,6 +477,7 @@ un control listado solo porque el rol es su dueño no lleva a ninguna parte, y n
   sustituye a la fila de su proceso.
 - `through` lista los objetos en el orden de `objects`, el sujeto primero, y las relaciones en orden de
   archivo, cada una una vez. `calls` sigue el orden de archivo.
+- Un pool que cuenta como su proceso toma la posición del proceso en el archivo.
 - `objects` nunca contiene lo que un elemento listado además use. Está vacío para un proceso.
 - La comparación de nombres e ids es la de `processCard` en `objects` y la de `mapIndex` en los mapas.
 
@@ -452,12 +497,16 @@ unidades.
 
 ### 6.6 Límites, dichos y nunca silenciosos
 
-- `processesRead` y `unreadable`: los procesos cuyo modelo no se puede leer, con el motivo. El sujeto
-  puede usarse ahí, así que un informe que tenga alguno es **parcial**, y lo dice antes de sus listas.
-  Sus llamadas sí cuentan: leerlas no necesita el modelo entero.
+- `processesRead`: cuántos procesos tienen un modelo que se leyó, así que los de `unreadable` no
+  están en la cuenta. `unreadable`: los procesos cuyo modelo no se puede leer, con el motivo. El
+  sujeto puede usarse ahí, así que un informe que tenga alguno es **parcial**, y lo dice antes de sus
+  listas. Sus llamadas sí cuentan: leerlas no necesita el modelo entero.
 - `unresolvedCalls`: cuántas actividades de llamada del repositorio no se resuelven a ningún proceso.
   Detrás de una puede esconderse alguien que llama. `ambiguous` en una llamada cuyo destino es uno de
   varios con ese id.
+- `ambiguousCalls`: cuando el sujeto o un proceso listado comparte su id BPMN con otro, cuántas
+  llamadas ambiguas nombran ese id y se resuelven al otro. Una llamada se resuelve al primer proceso
+  con el id, así que sin esto el informe del segundo diría que nadie lo llama.
 - Cuando no se llega a nada, el informe dice «No se encontró nada en N procesos», nunca solo una lista
   vacía.
 - El motor no corta. Un front end que muestra o devuelve parte de una lista da su total. El servidor
@@ -493,9 +542,14 @@ Una sola tabla, en CSV y en la hoja `impact` del libro. Las filas son `objects`,
 | `node` | vacío | vacío | vacío | id del nodo |
 | `through` | `<type>/<id> <field>` unidos con `; ` | `<type>/<id> <relation>` unidos con `; ` | `<element> → <slug>` unidos con `; ` | vacío |
 
-El libro añade `summary` (sujeto, totales por lista y alcance, `processesRead`, `unresolvedCalls`),
-`cycles` y `unreadable`. Las dos últimas hojas están solo cuando tienen filas. Una celda de más de
-32.767 caracteres sigue la regla de `elementTableWorkbook`: su fila se deja fuera y se informa.
+Detrás de los mapas, una fila por proceso ilegible: `kind` = `unreadable`, `type` = `process`, `id`,
+`name` y `process` como en una fila de proceso, el motivo en `through`, y `reach`, `distance` y
+`node` vacíos. Así, un CSV de un informe parcial dice que lo es.
+
+El libro añade `summary` (sujeto, totales por lista y alcance, `processesRead`, cuántos son
+ilegibles, `unresolvedCalls`, `ambiguousCalls`), `cycles` y `unreadable`. Las dos últimas hojas están
+solo cuando tienen filas. Una celda de más de 32.767 caracteres sigue la regla de
+`elementTableWorkbook`: su fila se deja fuera y se informa.
 
 ### 6.9 Ejemplos
 
@@ -519,10 +573,12 @@ Ningún código existente cambia de significado.
 | Caso | Código | Texto (EN) | Texto (ES) |
 | --- | --- | --- | --- |
 | Proveedor o cliente que no coincide con ningún objeto | `W-REF-SIN-CATALOGO` | El de hoy (§ 5.2) | El de hoy |
+| Proveedor o cliente de un tipo desconocido (§ 2.1) | `W-REF-SIN-CATALOGO` | `<element> (process <id>): the type of the <relation> reference "<ref>" is neither role nor unit, so it points at no object; it is kept as it is.` | `<element> (proceso <id>): el tipo de la referencia <relation> "<ref>" no es ni role ni unit, así que no apunta a ningún objeto; se conserva tal cual.` |
 | `external` ni `true` ni `false` | `W-UNIDAD-EXTERNA` (nuevo; solo lint) | `unit/<id>: "external" is not true or false; it counts as not marked and is kept as it is.` | `unit/<id>: "external" no es true ni false; cuenta como no marcada y se conserva tal cual.` |
 | Escribir un proveedor o cliente en un elemento que no es un proceso ni un pool con uno | el rechazo de la operación de anotar, motivo `not-a-process` | `<element>: suppliers and customers go on a process, or on a pool that has one.` | `<element>: los proveedores y clientes van en un proceso, o en un pool que tenga uno.` |
-| Escribir con un `type` que no es `role` ni `unit` | el mismo, motivo `party-type` | `a supplier or customer is a role or a unit, not "<type>".` | `un proveedor o cliente es un rol o una unidad, no "<type>".` |
+| Escribir con un `type` que no es `role` ni `unit`, sin arrastrarlo (§ 2.4) | el mismo, motivo `party-type` | `a supplier or customer is a role or a unit, not "<type>".` | `un proveedor o cliente es un rol o una unidad, no "<type>".` |
 | Escribir con un `ref` vacío | el mismo, motivo `empty-ref` | El de hoy | El de hoy |
+| Escribir en un archivo que usa el prefijo `lila` o `lilasipoc` para otro namespace (§ 2.2) | el rechazo de la escritura, motivo `prefix-in-use` | `this file uses the prefix "<prefix>" for <iri>, so it cannot be written.` | `este archivo usa el prefijo "<prefix>" para <iri>, así que no se puede escribir.` |
 | Poner en `external` algo que no es `true`, `false` ni `null` | `LILA-CATALOG`, motivo `invalid` | La forma de hoy para un campo booleano | La de hoy |
 | Informe de impacto de una persona, un puesto o un objeto desconocido | `LILA-CATALOG`, motivo `no-reference` | El de hoy | El de hoy |
 
@@ -537,8 +593,14 @@ detrás de los de sus referencias.
   las personas, un id que no se resuelve al tipo esperado, y que tiene una persona o que empieza por
   `person-`, se sustituye por «una persona (nombre omitido)». La fila se queda y cuenta. En pantalla se
   muestra como está escrito.
+- **Una entrada de un tipo desconocido tampoco se resuelve nunca para esa regla.** Hoy la regla
+  imprime un id cuando un objeto del tipo dado lo tiene, así que `type="person"` con el id de una
+  persona que existe se imprimiría **(leído)**. Hay que preguntarle sin un tipo que pueda
+  coincidir.
 - **El informe de impacto no tiene esa opción**: todos los ids que imprime son de cosas que se
-  resolvieron, y nunca llega a una persona. El nombre de un puesto no es el de una persona.
+  resolvieron, salvo dentro del motivo de un proceso ilegible, que cita ids y texto suelto del
+  archivo como las fichas de hoy. Nunca llega a una persona. El nombre de un puesto no es el de una
+  persona.
 - **Ids con nombre de miembro de objeto** (#762). `constructor` es un id de objeto válido: una unidad
   con él provee, recibe y se informa como cualquier otra. `toString` y `__proto__` están fuera de la
   gramática de los ids de objeto, así que un `ref` con uno nunca se resuelve; se conserva y se muestra.
@@ -557,15 +619,16 @@ Un boceto: nombres y formas contra los que los issues enuncian su aceptación, n
 Funciones puras en `packages/engine/src/project/` y `src/bpmn/`, sin `node:*` y sin reloj.
 
 ```ts
-interface Party { readonly type: 'role' | 'unit'; readonly ref: string }
+/** Written: `role` or `unit`. Read: the text found, '' without one (§ 2.1). */
+interface Party { readonly type: string; readonly ref: string }
 interface Annotations { /* as today, plus */ suppliers?: readonly Party[]; customers?: readonly Party[] }
-type CatalogReference = /* as today, or */ { elementId: string; kind: 'supplier' | 'customer'; type: 'role' | 'unit'; ref: string };
-function expectedTypeOf(reference: Pick<CatalogReference, 'kind' | 'type'>): string;
+type CatalogReference = /* as today, or */ { elementId: string; kind: 'supplier' | 'customer'; type: string; ref: string };
+function expectedTypeOf(reference: Pick<CatalogReference, 'kind' | 'type'>): string | undefined; // undefined: an unknown type
 
 /** unit id → the nearest marked unit, itself included. A unit that is not external has no entry. */
 function externalUnits(catalog: readonly CatalogObject[]): ReadonlyMap<string, string>;
 
-interface SipocParty { type: 'role' | 'unit'; id: string; name?: string; resolved: boolean; external?: string }
+interface SipocParty { type: string; id: string; name?: string; resolved: boolean; external?: string }
 interface SipocDocument { id: string; name?: string; resolved: boolean; uses: { element: string; elementName: string; processLevel: boolean }[] }
 interface SipocTask { element: string; name: string; type: string; parent?: string; calls?: { slug: string; name: string } | { calledElement: string } }
 interface SipocTable { bpmnProcess: string; name: string; suppliers: SipocParty[]; inputs: SipocDocument[];
@@ -578,7 +641,7 @@ function processSipocCsv(sipoc, options: { locale?; includePersons? }): { text: 
 
 interface ImpactReport { subject: { type: string; id: string; name: string };
   objects: ImpactObject[]; elements: ImpactElement[]; processes: ImpactProcess[]; maps: ImpactMap[]; // § 6.4
-  cycles: ImpactCycle[]; processesRead: number; unreadable: UnreadableProcess[]; unresolvedCalls: number }
+  cycles: ImpactCycle[]; processesRead: number; unreadable: UnreadableProcess[]; unresolvedCalls: number; ambiguousCalls: number }
 function impactReport(document, subject: { type: string; id: string }, options?: { pause?; locale? }): Promise<ImpactReport>;
 function impactReportWorkbook(report, options: { locale? }): { bytes: Uint8Array; report: TableExportReport };
 function impactReportCsv(report, options: { locale? }): { text: string; report: TableExportReport };
@@ -604,8 +667,10 @@ app está en § 2.2.
 | 2.0.0-alpha.3 a alpha.7 | Abre. Conserva `external` al guardar y al renombrar la unidad, y los proveedores al anotar una tarea; de las entradas del archivo solo cambia `lila-project.json` al guardar **(ejecutado, alpha.3 y alpha.7)**. | No ejecutado. |
 | 2.0.0-alpha.8 | Lo mismo, y guarda byte a byte **(ejecutado)**. | Abre y guarda byte a byte **(ejecutado)**. |
 
-Lo que una alpha anterior hace mal, sin perder nada:
+Lo que una alpha anterior, o 1.0.x en un archivo que abre, hace mal:
 
+- Pega un pool sin sus proveedores ni clientes (§ 2.2). Tras un corte se pierden, salvo que se
+  deshaga el corte **(ejecutado)**.
 - **Borra sin preguntar una unidad que solo provee a un proceso**, porque no ve ese uso. La referencia
   se queda y aparece sin resolver en la primera compilación que la lee **(ejecutado)**.
 - Conserva un `external` mal formado cuando se renombra la unidad **(ejecutado)**.
@@ -621,9 +686,10 @@ ejecutó ninguna otra herramienta.
 ### 10.3 Versión
 
 **La versión del repositorio sigue siendo 3**, y ni los elementos ni el campo la fuerzan: RM-01 § 1.4
-toma una versión nueva solo cuando un lector anterior corrompería un archivo al editar a su alrededor,
-y ninguno lo hace. Los elementos pueden estar en un proyecto de versión 1 o 2, donde los ids no se
-buscan, como todas las demás referencias. `external` vive en el catálogo, así que solo en la versión
+toma una versión nueva solo cuando un lector anterior corrompería un archivo al editar a su
+alrededor, y ninguno lo hace: un pool pegado (§ 10.1) es una edición de ese mismo proceso. Los
+elementos pueden estar en un proyecto de versión 1 o 2, donde los ids no se buscan, como todas las
+demás referencias. `external` vive en el catálogo, así que solo en la versión
 3. Nada se migra al abrir.
 
 ## 11. Salidas idénticas byte a byte
@@ -632,7 +698,7 @@ Estas **deben** seguir idénticas, byte a byte:
 
 - Archivos y carpetas de versión 1, 2 y 3 tras abrir y guardar, con o sin los datos nuevos.
 - Un `.bpmn` sin los elementos nuevos tras cualquier escritura (anotar, editar, disponer, borrar del
-  catálogo): el mismo texto que antes de este contrato, sin `xmlns:sipoc`.
+  catálogo): el mismo texto que antes de este contrato, sin `xmlns:lilasipoc`.
 - Todos los demás objetos de catálogo, y una unidad que nadie cambió.
 - `lila run`, `run_simulation`, las corridas guardadas y toda exportación de resultados. Un modelo da
   el mismo modelo interno con y sin los elementos **(ejecutado)**.
@@ -641,7 +707,9 @@ Estas **deben** seguir idénticas, byte a byte:
   ni clientes, los tenga o no el archivo.
 - La ficha de objeto, «dónde se usa» y el resumen de un repositorio sin proveedores ni clientes.
 
-Una salida cambia a propósito: la hoja y el CSV de `unit`, por la columna de § 3.4, siempre.
+Dos salidas cambian a propósito: la hoja y el CSV de `unit`, por la columna de § 3.4, siempre; y el
+documento del informe de roles (Word, HTML), por la marca de § 3.3, solo en un rol cuya unidad es
+externa.
 
 Las exportaciones de § 4.7 y § 6.8 son los mismos bytes en cada ejecución, máquina y zona horaria: sin
 reloj, sin rutas, sin números que dependan del idioma y sin nada del entorno. `locale` cambia solo los
@@ -701,9 +769,12 @@ Ningún canal IPC, almacenamiento ni dependencia nuevos. Lo que no existe:
 | Actividades en orden de lectura para cualquier proceso de un archivo, con su subproceso | `flowOrder` trabaja sobre el modelo aplanado de un solo proceso simulado | S |
 | El recorrido de § 6.2 | Nada pasa de un paso; `processTree` tiene quienes llaman directamente y hasta 100 caminos | M |
 
-Sin comprobar: qué hace bpmn-js con estos elementos cuando se dibuja el primer pool alrededor de un
-proceso o se borra el último. El issue del panel web debe probarlo; `lila:riskRef` en un proceso tiene
-la misma pregunta.
+**El primer pool y el último.** Dibujar el primer pool alrededor de un proceso conserva estos
+elementos y `lila:riskRef` en el mismo proceso. Borrar el último pool quita su proceso con todo lo
+que lleva, incluidos la documentación y `lila:riskRef`, y bpmn-js pone uno nuevo y vacío en su lugar;
+deshacer lo restaura todo. Cortar y pegar el único pool pierde los mismos datos, con o sin el segundo
+descriptor **(ejecutado en 1.0.0, alpha.8 y `486cf071`)**. La app no se lo dice a la persona: #1030,
+un defecto de hoy que este contrato no arregla. El issue del panel web lleva la prueba de regresión.
 
 ## 16. Decisiones del dueño pendientes
 

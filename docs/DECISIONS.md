@@ -1223,13 +1223,17 @@ A SIPOC needs two relations Lila does not have, and "who is outside" on a unit.
 `docs/SIPOC_AND_IMPACT.md` (RM-06) settles:
 
 1. **Suppliers and customers are references on the `bpmn:process`** to a role or a unit:
-   `sipoc:supplier` and `sipoc:customer`, with `type` and `ref`. BPMN → catalog, as every reference.
-2. **They live in a new namespace,** `https://lila-modeler.org/schema/bpmn/sipoc/1`. Run on 1.0.0,
-   1.0.2 and two alphas: a new element under `lila:` is dropped without a word when any of them saves
-   the file, and one in a namespace they do not know is kept. So **no element type is added to a
-   namespace a release already knows**; ADR-014's additive growth ended with 1.0.0. The alternative,
-   refusing the file in older apps, would need a new repository version and would not protect a loose
-   `.bpmn`.
+   `lilasipoc:supplier` and `lilasipoc:customer`, with `type` and `ref`. BPMN → catalog, as every
+   reference.
+2. **They live in a new namespace,** `https://lila-modeler.org/schema/bpmn/sipoc/1`, prefix
+   `lilasipoc`. Run on 1.0.0, 1.0.2 and two alphas: a new element under `lila:` is dropped without a
+   word when the canvas of any of them saves the file (the 1.0.0 engine refuses it, the 1.0.2 engine
+   keeps it), and one in a namespace they do not know is kept on open, edit and save. So **no element
+   type is added to a namespace a release already knows**; ADR-014's additive growth ended with
+   1.0.0. The alternative, refusing the file in older apps, would need a new repository version and
+   would not protect a loose `.bpmn`. One generic element (`relation`, `type`, `ref`) for every later
+   relation was not chosen: it only helps if they all have that shape, which nobody knows yet, and a
+   sibling namespace costs one descriptor.
 3. **`external: true` on a unit** means outside the organization. Units under it are external too, and
    a role is when its unit is. Derived, never written; no partner type.
 4. **The SIPOC table is derived**, one per `bpmn:process`, with one normative order of tasks. Inputs
