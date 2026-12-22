@@ -505,6 +505,12 @@ export const es: Catalog = {
       `nodo ${node} (mapa ${map}): el padre "${parent}" no es un grupo de este mapa que pueda contenerlo (ausente, no válido, no es un grupo, es el propio nodo o forma un ciclo de padres); el nodo se dibuja en el nivel superior y su padre se conserva.`,
     'W-MAPA-ENLACE': (map, link) =>
       `enlace ${link} (mapa ${map}): el enlace no deja nada que dibujar (un extremo que no nombra ningún proceso o grupo dibujado, los dos extremos en el mismo nodo, o cajas que se contienen o se solapan); se conserva en el archivo.`,
+    'W-MAPA-TIPO': (map, value) =>
+      `mapa ${map}: el tipo ${value} no es uno que esta versión conozca; el mapa se muestra como mapa de procesos y el tipo se conserva.`,
+    'W-MAPA-OBJETO-TIPO': (map, node, type) =>
+      `nodo ${node} (mapa ${map}): esta versión no puede mostrar en un mapa objetos de tipo "${type}"; el nodo se dibuja como una caja simple y su destino se conserva.`,
+    'W-MAPA-OBJETO-AUSENTE': (map, node, type, object) =>
+      `nodo ${node} (mapa ${map}): el destino ${type} "${object}" no coincide con ningún objeto del catálogo; el nodo se dibuja roto y se conserva tal cual.`,
   },
   chrome: coreEs.chrome,
   constructions: {

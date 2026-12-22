@@ -1467,7 +1467,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
   function activarNodo(desde: string, nodo: MapNode): void {
     if (nodo.kind !== 'process' || nodo.target === undefined || documentoDelPanel === undefined) return;
     const r = resolveMapTarget(documentoDelPanel, nodo.target);
-    activarDestino(desde, { kind: r.kind, id: r.id, resolved: r.resolved });
+    if (r.kind !== 'object') activarDestino(desde, { kind: r.kind, id: r.id, resolved: r.resolved });
   }
   /** #796: whether a trail entry still names a map or process of the repository. */
   const existePaso = (paso: Paso): boolean => ('map' in paso ? (extras.maps ?? []).some((m) => m.id === paso.map) : procesos.some((p) => p.slug === paso.process));

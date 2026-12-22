@@ -12,6 +12,7 @@ import { setLocale } from '../i18n';
 import { HOTEL_MAP_ID, hotelWithMapsDocument } from '../maps.fixture';
 import { en as T } from '../strings.en';
 import { es as ES } from '../strings.es';
+import { APPLICATIONS_MAP_ID, mapKindsHotel } from '../../../../packages/engine/test/project/fixtures/map-kinds-hotel.js';
 import { MapOutline, outlineDe, type DestinoDelIndice } from './MapOutline';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -54,6 +55,7 @@ function esperado(items: readonly MapOutlineItem[]): { nodos: Leido[]; enlaces: 
     return t.kind === 'map' ? ` — ${T.mapas.indice.mapa}` : '';
   };
   const nodo = (n: MapOutlineNode): Leido => (n.kind === 'label' ? n.text
+    : n.kind === 'object' ? n.name
     : n.kind === 'process' ? `${n.name}${marca(n)}`
       : n.children.length === 0 ? `${n.name}${n.category === undefined ? '' : ` (${n.category})`}`
         : [`${n.name}${n.category === undefined ? '' : ` (${n.category})`}`, n.children.map(nodo)]);
@@ -135,4 +137,15 @@ describe('the map outline (#796, RM-02 § 11)', () => {
     expect(outlineDe({ ...doc }, HOTEL_MAP_ID)).not.toBe(outlineDe(doc, HOTEL_MAP_ID));
     expect(outlineDe(doc, 'no-such-map')).toEqual([]);
   });
+});
+
+it('object boxes: the name of the object, a placeholder said, a broken one marked `! `, a type that is not drawn plain; a click only selects (#1154)', async () => {
+  const doc = mapKindsHotel();
+  const mapa = doc.maps!.find((m) => m.id === APPLICATIONS_MAP_ID)!;
+  const caja = (id: string, type: string) => ({ id, kind: 'object' as const, name: id, x: 0, y: 900, width: 180, height: 72, target: { type, object: 'x-1' } });
+  const m = await montar({ ...doc, maps: [{ ...mapa, nodes: [...mapa.nodes, caja('roto', 'system'), caja('rol', 'role')] }] }, APPLICATIONS_MAP_ID);
+  expect(leer(listas()[0]!)).toEqual([['Front office', ['Property system', 'Check-in']], 'Payment gateway', 'Loyalty app (not chosen yet) — placeholder', '! roto', 'rol']);
+  await act(async () => boton('Payment gateway').click());
+  expect(m.seleccionados).toContain('node-pay000000001');
+  expect(m.activados).toEqual([]);
 });

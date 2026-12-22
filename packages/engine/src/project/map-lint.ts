@@ -1,5 +1,6 @@
 /**
- * The map lint (RM-02 § 8.2–8.3): the six warnings of a loaded map. None stops a repository from
+ * The map lint (RM-02 § 8.2–8.3): the six warnings of a loaded map, and the three
+ * of RM-07 § 9 on its kind and its object nodes. None stops a repository from
  * opening, a process from simulating or a save; every item stays in the file as written.
  *
  * What is drawn, each node's effective parent and each link's path come from `mapGeometry`, and
@@ -9,14 +10,18 @@
 import { messages, type Locale } from '../messages/index.js';
 import { mapIndex } from './map-index.js';
 import { mapGeometry, resolveMapTarget } from './map-geometry.js';
-import { compareMaps, isFaultyMapItem } from './maps.js';
+import { MAP_KINDS, MAP_OBJECT_TYPES } from './map-registry.js';
+import { compareMaps, isFaultyMapItem, mapKindJson } from './maps.js';
 import type { ProjectDocument } from './types.js';
 
 export type MapWarningCode =
+  | 'W-MAPA-TIPO'
   | 'W-MAPA-ELEMENTO'
   | 'W-MAPA-PROCESO-AUSENTE'
   | 'W-MAPA-SUBMAPA-AUSENTE'
   | 'W-MAPA-CICLO'
+  | 'W-MAPA-OBJETO-TIPO'
+  | 'W-MAPA-OBJETO-AUSENTE'
   | 'W-MAPA-PADRE'
   | 'W-MAPA-ENLACE';
 
@@ -28,16 +33,18 @@ export interface MapWarning {
   readonly node?: string;
   /** The link, for a warning on a link (absent for a faulty link without a string `id`). */
   readonly link?: string;
-  /** `W-MAPA-PROCESO-AUSENTE`, `W-MAPA-SUBMAPA-AUSENTE`, `W-MAPA-CICLO`: the id the target names. */
+  /** `W-MAPA-PROCESO-AUSENTE`, `W-MAPA-SUBMAPA-AUSENTE`, `W-MAPA-CICLO`, `W-MAPA-OBJETO-AUSENTE`: the id the target names. */
   readonly target?: string;
+  /** `W-MAPA-OBJETO-TIPO`, `W-MAPA-OBJETO-AUSENTE`: the catalog type the target names. */
+  readonly type?: string;
   /** `W-MAPA-PADRE`: the `parent` as written. */
   readonly parent?: string;
   readonly message: string;
 }
 
 /**
- * The map warnings of `document`, `[]` when it has no maps. Maps by id; inside a map, its nodes in
- * array order, then its links in array order; an item with several warnings gets them in the order
+ * The map warnings of `document`, `[]` when it has no maps. Maps by id; inside a map, its kind,
+ * its nodes in array order, then its links in array order; an item with several warnings gets them in the order
  * of the § 8.2 table. Linear in maps, nodes and links.
  */
 export function lintMaps(document: ProjectDocument, options: { readonly locale?: Locale | undefined } = {}): MapWarning[] {
@@ -48,6 +55,11 @@ export function lintMaps(document: ProjectDocument, options: { readonly locale?:
 
   for (const map of [...document.maps].sort(compareMaps)) {
     const geometry = mapGeometry(map);
+    const kind = mapKindJson(map);
+    if (kind !== undefined && !(map.kind !== undefined && Object.hasOwn(MAP_KINDS, map.kind))) {
+      // 64 characters, never half of a surrogate pair.
+      warnings.push({ code: 'W-MAPA-TIPO', map: map.id, message: M['W-MAPA-TIPO'](map.id, [...kind.slice(0, 128)].slice(0, 64).join('')) });
+    }
     map.nodes.forEach((item, index) => {
       if (isFaultyMapItem(item) || geometry.nodes.get(item.id) !== item) {
         const id = item.id;
@@ -68,6 +80,14 @@ export function lintMaps(document: ProjectDocument, options: { readonly locale?:
           warnings.push({ code: 'W-MAPA-SUBMAPA-AUSENTE', ...at, target: target.id, message: M['W-MAPA-SUBMAPA-AUSENTE'](map.id, item.id, target.id) });
         } else if (target.kind === 'map' && cycles.has(`${map.id}\n${item.id}`)) {
           warnings.push({ code: 'W-MAPA-CICLO', ...at, target: target.id, message: M['W-MAPA-CICLO'](map.id, item.id, target.id) });
+        }
+      }
+      if (item.kind === 'object' && item.target !== undefined) {
+        const target = resolveMapTarget(document, item.target);
+        if (target.kind === 'object' && !Object.hasOwn(MAP_OBJECT_TYPES, target.type)) {
+          warnings.push({ code: 'W-MAPA-OBJETO-TIPO', ...at, type: target.type, message: M['W-MAPA-OBJETO-TIPO'](map.id, item.id, target.type) });
+        } else if (target.kind === 'object' && !target.resolved) {
+          warnings.push({ code: 'W-MAPA-OBJETO-AUSENTE', ...at, type: target.type, target: target.id, message: M['W-MAPA-OBJETO-AUSENTE'](map.id, item.id, target.type, target.id) });
         }
       }
       if (item.parent !== undefined && !geometry.parents.has(item.id)) {
