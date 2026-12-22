@@ -25,7 +25,7 @@ function recordarCursor(el: Element | null): () => void {
   return () => el.setSelectionRange(desde, hasta ?? desde, sentido ?? undefined);
 }
 
-export const GRUPOS_COMANDO = ['elementos', 'escenarios', 'modos', 'acciones'] as const;
+export const GRUPOS_COMANDO = ['elementos', 'escenarios', 'modos', 'acciones', 'objetos'] as const;
 export type GrupoComando = (typeof GRUPOS_COMANDO)[number];
 
 /** One row of the palette. */
@@ -45,15 +45,18 @@ export interface Comando {
 const MAX_ELEMENTOS = 8;
 const MAX_FILAS = 30;
 
+/** Groups that only show up when searched for, at most `MAX_ELEMENTOS` rows of each. */
+const SOLO_BUSCADOS: ReadonlySet<GrupoComando> = new Set(['elementos', 'objetos']);
+
 /**
  * The rows for `consulta`, in group order. Within a group: name starts with the query, then name
  * contains it, then id or type contains it (accents and case ignored). An empty query lists
- * everything but the elements, which only show up when searched for.
+ * everything but the elements and catalog objects, which only show up when searched for.
  */
 export function filtrarComandos(consulta: string, fuentes: readonly Comando[]): Comando[] {
   const aguja = normalizar(consulta.trim());
   const rango = (c: Comando): number => {
-    if (aguja === '') return c.grupo === 'elementos' ? -1 : 0;
+    if (aguja === '') return SOLO_BUSCADOS.has(c.grupo) ? -1 : 0;
     const nombre = normalizar(c.nombre);
     if (nombre.startsWith(aguja)) return 0;
     if (nombre.includes(aguja)) return 1;
@@ -66,7 +69,7 @@ export function filtrarComandos(consulta: string, fuentes: readonly Comando[]): 
       .filter(({ r }) => r >= 0)
       .sort((a, b) => a.r - b.r)
       .map(({ c }) => c);
-    return grupo === 'elementos' ? filas.slice(0, MAX_ELEMENTOS) : filas;
+    return SOLO_BUSCADOS.has(grupo) ? filas.slice(0, MAX_ELEMENTOS) : filas;
   }).slice(0, MAX_FILAS);
 }
 

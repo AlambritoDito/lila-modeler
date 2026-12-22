@@ -19,7 +19,7 @@
  * cannot be an id gets a generated id and those references are rewritten in every process. Each of
  * these is the last catalog change, so «Undo last catalog change» takes it back whole.
  */
-import { catalogKey, isEditableCatalogObject, roleHolders, type CatalogAttribute, type CatalogFields, type CatalogObject, type CatalogUse, type KnownCatalogType, type ProcessUse, type ProjectDocument } from '@lila-modeler/engine/project';
+import { catalogKey, isEditableCatalogObject, OBJECT_CARD_TYPES, roleHolders, type CatalogAttribute, type CatalogFields, type CatalogObject, type CatalogUse, type KnownCatalogType, type ProcessUse, type ProjectDocument } from '@lila-modeler/engine/project';
 import { Fragment, useEffect, useId, useRef, useState } from 'react';
 import { CampoTexto } from './CampoTexto';
 import { adoptionPlaces, adoptionRewrites, type DeleteChoice } from './catalogDelete';
@@ -57,6 +57,8 @@ interface Props {
   adopcion?: { readonly type: KnownCatalogType; readonly id: string } | null | undefined;
   /** #824: the object (`<type>/<id>`, as `catalogKey`) the panel opens on, asked for by a table row. */
   objeto?: string | null | undefined;
+  /** #929: «Open card», for the types that have one. The panel stays mounted under the card. */
+  onFicha?: ((objeto: CatalogObject) => void) | undefined;
   /** «Undo last catalog change» (#93): whether there is one, and the command. */
   puedeDeshacer: boolean;
   onDeshacer: () => void;
@@ -73,7 +75,7 @@ interface Props {
 /** As the engine checks a `url` (RM-01 § 2.2): absolute `http`/`https`. The engine has the last word. */
 const ES_URL = /^https?:\/\/\S+$/i;
 
-export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documento, actualizar, evaluar, eliminar, adopcion: adopcionPedida, objeto, puedeDeshacer, onDeshacer, onIr, error, onCerrar }: Props): React.JSX.Element {
+export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documento, actualizar, evaluar, eliminar, adopcion: adopcionPedida, objeto, onFicha, puedeDeshacer, onDeshacer, onIr, error, onCerrar }: Props): React.JSX.Element {
   const S = useStrings();
   const P = S.catalogo.panel;
   // A risk scale is invalid without its levels (RM-03 § 4.4): a new one is the default 5 × 5.
@@ -113,6 +115,16 @@ export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documen
     // Opened on an adoption to review (#675), the focus goes to its buttons instead.
     (revision.current?.querySelector<HTMLElement>('.acciones button:not(:disabled)') ?? buscador.current)?.focus();
   }, []);
+
+  // #929: asked for another object while open (the object card over the panel closes onto it).
+  const objetoVisto = useRef(objeto);
+  useEffect(() => {
+    if (objetoVisto.current === objeto) return;
+    objetoVisto.current = objeto;
+    if (objeto === null || objeto === undefined) return;
+    elegir(objeto);
+    buscador.current?.focus();
+  }, [objeto]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /**
    * Closes and puts the focus back where it was. Opened from the File menu, that was an entry the
@@ -315,6 +327,9 @@ export function CatalogPanel({ catalogo: catalogoBase, indice, procesos, documen
             />
             : <output>{objeto.name}</output>}
         </label>
+        {onFicha !== undefined && OBJECT_CARD_TYPES.has(objeto.type) && (
+          <div className="acciones"><button type="button" className="boton" onClick={() => onFicha(objeto)}>{S.fichaObjeto.abrir}</button></div>
+        )}
         {objeto.type === 'person' && <p className="catalogo-nota">{P.datosPersonales}</p>}
         <div className="campo"><span>{P.id}</span><output className="mono">{objeto.id}</output></div>
         <div className="campo"><span>{P.tipoCampo}</span><output>{nombreTipo(objeto.type)}</output></div>
