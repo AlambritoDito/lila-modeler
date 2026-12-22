@@ -453,7 +453,7 @@ describe('the palette (RM-02 § 2.6)', () => {
   });
 });
 
-const BASE_ARCHIVE_SHA = 'f80d9773d2ee18261b92e61b906fef48647c28c91c87ab58b527b09b371ad8d4';
+const BASE_ARCHIVE_SHA = '1efe11486e5bc107dfd0d78d14d15cdbdb69bddc1aa18a39278883f126eb8bf3';
 
 describe('bounds (RM-02 § 3): every call finishes well within 5 s, without recursion', () => {
   const head = '{"formatVersion":1,"id":"map-a","name":"A","revision":1,';

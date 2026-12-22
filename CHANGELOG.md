@@ -16,6 +16,54 @@ All notable changes to Lila Modeler are documented here. The format follows
 - The repository contract, the project format, the roadmap, the BPMN extension and the READMEs now
   point at the three contracts. No version bump: documentation only.
 
+## [2.0.0-alpha.9] - 2026-12-22
+
+Session 10 of the ADONIS parity plan: the repository answers questions about itself. The KPI engine
+of session 11, two parts of the documents of session 13 and a round of fixes come with it. Still on
+the `lote/a1-v2` branch and not published: 1.0.x stays the stable line.
+
+### Added
+
+- **Process card (#925, #928)**: one page about a process with its owner, resources, documents, risks,
+  maps and last saved run, and what is missing, with XLSX export.
+- **Object card (#925, #929)**: any catalog object with its data and everything that uses it; each
+  entry goes to the place.
+- **Repository summary (#926, #930)**: how many processes and objects there are, and the gaps:
+  no owner, no documentation, unused, risks without a control or an assessment. XLSX export.
+- The three are also read-only commands of the CLI and tools of the MCP server (#927). Names of
+  persons stay out unless `--persons` is given. The desktop menu opens the summary, the process card
+  and the organization chart (#994).
+- **Saved runs record their date (#924)**, so a card can say which run it reads and when the model
+  changed after it.
+- **KPIs, without screens yet**: the `kpi` catalog type with CLI, MCP and Excel (#958), measurement
+  files in the repository (#959), recording, correcting and deleting measurements (#960), status and
+  series (#961), values read from saved runs (#962) and the CLI and MCP commands (#965).
+- **Risk and control report in Word and HTML (#987)**, in the engine; the app and the CLI do not offer
+  it yet. The document writer gains contents, links and landscape pages (#984).
+- The workbook reader tells percentage cells and the 1904 date system (#963).
+- Contracts: KPI measurements (RM-05, ADR-037), attachments brought up to date (RM-04, ADR-038) and
+  suppliers, customers and external units (RM-06, ADR-039). Interface proposals and the design of the
+  Studio mode are in `docs/design/workspace/` (#915); nothing of the interface changes yet.
+
+### Fixed
+
+- **A fixed cost entered on a start, end or throw event, a gateway or a boundary event is charged
+  (#709)**, once per token that passes; it used to be ignored. If a scenario has one, its total cost
+  and cost per case are now higher: simulate it again.
+- **Damaged files**: a `.lila` whose records do not match their content is refused (#845), and an
+  entry that fails its checksum is named instead of opened silently (#951).
+- **Desktop**: saving no longer overwrites a file created outside Lila with the same name (#1028), and
+  saving after a recovery keeps files added to the folder after the crash (#1002).
+- **Saved runs go stale when they should**: changing a parent scenario marks the runs of the scenarios
+  that extend it (#952), also when a project folder is patched through MCP (#997).
+- Risk coverage counts a pool and its process as one place: no false or doubled gap (#908).
+- Resource pools, calendars, scenario keys, elements and processes named like object members
+  (`constructor`, `toString`) work; `__proto__` is refused with a message (#762, #802).
+- Validating one process no longer gives a false pool-link warning (#1001).
+- Deleting a process shown on a very large map gives the usual "shown on maps" refusal (#1047).
+- A crafted spreadsheet no longer freezes the import (#1051).
+- The packed engine compiles for TypeScript users (#1017).
+
 ## [2.0.0-alpha.8] - 2026-12-21
 
 Session 9 of the ADONIS parity plan: the risk views. Still on the `lote/a1-v2` branch and not
