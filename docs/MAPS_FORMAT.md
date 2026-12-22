@@ -530,7 +530,7 @@ Checked in this order; the first that applies is the one reported.
 | `W-MAPA-SUBMAPA-AUSENTE` | `target.map` matches no map this build loaded (missing, broken, of a newer format), or is a string outside the id grammar | As above, with the id of the missing map. |
 | `W-MAPA-CICLO` | `target.map` leads, through sub-map targets, back to the node's own map (a self-target included) | § 8.3. |
 | `W-MAPA-PADRE` | `parent` names no drawn node (a missing id, an item excluded by `W-MAPA-ELEMENTO`, the losing copy of a repeated id, a link), names a node that is not a `group`, names the node itself, or the node lies **on a parent cycle** | Reported on that node — on **every** node of a cycle. The node is drawn as a root: its `parent` is ignored and kept as written. A node below a cycle, not on it, keeps its parent and gets no warning. |
-| `W-MAPA-ENLACE` | `from` or `to` names no drawn node (as above), names a `label`, both name the same node, or the path rule of § 2.4 leaves nothing to draw | The link is not drawn; kept in the file. |
+| `W-MAPA-ENLACE` | `from` or `to` names no drawn node (as above), names a `label` or an `object`, both name the same node, or the path rule of § 2.4 leaves nothing to draw | The link is not drawn; kept in the file. |
 | `W-MAPA-OBJETO-AUSENTE`, `W-MAPA-OBJETO-TIPO`, `W-MAPA-TIPO` | [RM-07](MAP_KINDS.md) § 9: an object that is not in the catalog, a type that cannot be drawn, an unknown kind of map | As § 9 there says. |
 
 - **Unresolved targets are kept and shown, never invented and never cleared by a reader** (RM-01

@@ -1269,7 +1269,7 @@ The organization's documents and systems are already in the catalog; what is mis
    recorded fact.
 4. **The group of a document is the group it is drawn in**, an opinion of each map.
 5. **A registry of three tables in the engine** — kinds, object types, relations. Products and data
-   (#917) add rows and change no rule; an app without a row keeps what it does not know.
+   (#917) add and extend rows and change no rule; an app without a row keeps what it does not know.
 6. **Showing an object on a map counts as a use for its delete**, and not as a reason for it to exist.
 
 Consequences: the `system` sheet gains two columns; everything else is the same bytes for a repository

@@ -51,8 +51,8 @@ If time runs out, cut #917 first and then #916.
 
 ## 3. Contracts
 
-Read before writing issues or code. New formats get a contract in `docs/` and an ADR (the next
-free number is 040) before their implementation.
+Read before writing issues or code. New formats get a contract in `docs/` and an ADR (040 to 043
+are assigned to RM-07 to RM-10; the next free number is 044) before their implementation.
 
 | Topic | Document |
 |---|---|

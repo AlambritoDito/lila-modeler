@@ -564,7 +564,7 @@ Se comprueban en este orden; se reporta la primera que aplica.
 | `W-MAPA-SUBMAPA-AUSENTE` | `target.map` no coincide con ningún mapa que esta build cargó (ausente, roto, de un formato más nuevo), o es una cadena fuera de la gramática de ids | Como arriba, con el id del mapa ausente. |
 | `W-MAPA-CICLO` | `target.map` lleva, por destinos de submapa, de vuelta al mapa del propio nodo (incluido apuntarse a sí mismo) | § 8.3. |
 | `W-MAPA-PADRE` | `parent` no nombra ningún nodo dibujado (un id ausente, un elemento excluido por `W-MAPA-ELEMENTO`, la copia perdedora de un id repetido, un enlace), nombra un nodo que no es un `group`, nombra al propio nodo, o el nodo está **en un ciclo de padres** | Se reporta en ese nodo — en **todos** los nodos de un ciclo. El nodo se dibuja como raíz: su `parent` se ignora y se conserva como está escrito. Un nodo por debajo de un ciclo, que no está en él, conserva su padre y no recibe aviso. |
-| `W-MAPA-ENLACE` | `from` o `to` no nombra ningún nodo dibujado (como arriba), nombra un `label`, ambos nombran el mismo nodo, o la regla de trazo de la § 2.4 no deja nada que dibujar | El enlace no se dibuja; se conserva en el archivo. |
+| `W-MAPA-ENLACE` | `from` o `to` no nombra ningún nodo dibujado (como arriba), nombra un `label` o un `object`, ambos nombran el mismo nodo, o la regla de trazo de la § 2.4 no deja nada que dibujar | El enlace no se dibuja; se conserva en el archivo. |
 | `W-MAPA-OBJETO-AUSENTE`, `W-MAPA-OBJETO-TIPO`, `W-MAPA-TIPO` | [RM-07](MAP_KINDS.md) § 9: un objeto que no está en el catálogo, un tipo que no se puede dibujar, un tipo de mapa desconocido | Como dice su § 9. |
 
 - **Los destinos sin resolver se conservan y se muestran, nunca se inventan y un lector nunca los

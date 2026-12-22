@@ -1335,7 +1335,7 @@ Los documentos y sistemas de la organización ya están en el catálogo; falta d
    es un hecho registrado.
 4. **El grupo de un documento es el grupo en que se dibuja**, una opinión de cada mapa.
 5. **Un registro de tres tablas en el motor** —tipos de mapa, tipos de objeto, relaciones—. Productos y
-   datos (#917) añaden filas y no cambian ninguna regla; una app sin una fila conserva lo que no conoce.
+   datos (#917) añaden y amplían filas y no cambian ninguna regla; una app sin una fila conserva lo que no conoce.
 6. **Mostrar un objeto en un mapa cuenta como uso al borrarlo**, y no como razón para que exista.
 
 Consecuencias: la hoja `system` gana dos columnas; todo lo demás son los mismos bytes en un repositorio que
