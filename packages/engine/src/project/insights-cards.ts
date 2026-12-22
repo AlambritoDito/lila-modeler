@@ -1,0 +1,479 @@
+/**
+ * The card of a process and the card of a catalog object (#925, epic #910), with their XLSX. Derived
+ * from what the other views already compute (the usage index, the process tree, the risk assessment,
+ * the role holders, the last saved run), so every surface shows the same numbers. Never stored;
+ * pure: no `node:*`, no clock; same input, same bytes.
+ */
+import { annotatableElements, readCatalogReferences, type AnnotatableElement } from '../bpmn/annotate.js';
+import type { Percentiles } from '../core/result.js';
+import { RACI_KEYS, type UnreadableProcess } from '../element-table.js';
+import { agentToolMessages, type AgentToolMessages, type Locale } from '../messages/index.js';
+import { workbook, type CellValue } from '../xlsx.js';
+import type { CatalogObject } from './catalog.js';
+import { CatalogError } from './catalog-ops.js';
+import type { TableExportReport } from './catalog-table.js';
+import { repositoryElementTable } from './element-table.js';
+import { roleHolders } from './org-chart.js';
+import type { PoolLinkUse } from './pool-links.js';
+import { callActivitiesOf, processTree } from './process-tree.js';
+import { processesOf } from './repository.js';
+import { checkSize, guarded, type Sheet } from './risk-exports.js';
+import { byName, riskAssessment, type RiskAssessment } from './risk-views.js';
+import { lastSavedRun } from './runs.js';
+import type { ProcessDocument, ProjectDocument } from './types.js';
+import { formatVersionOf } from './upgrade.js';
+import { catalogKey, expectedTypeOf, referencesOf, usageOfReadable, type Pause } from './usage.js';
+
+/** One element of a process that refers to an object. */
+export interface CardElementUse {
+  readonly element: string;
+  readonly elementName: string;
+  /** The `bpmn:process` itself, which a pool that refers to it counts as (#908). */
+  readonly processLevel: boolean;
+  /** Roles only: the RACI letters of the element. */
+  readonly raci?: readonly string[];
+}
+
+/** An object a process refers to; `name` absent when it is not `resolved`. */
+export interface CardEntry {
+  readonly id: string;
+  readonly name?: string;
+  readonly resolved: boolean;
+  readonly uses: readonly CardElementUse[];
+}
+
+/** Figures of `run.result.process`, as stored. Times in seconds; absent ones are undefined, never 0. */
+export interface CardFigures {
+  readonly started: number;
+  readonly completed: number;
+  readonly inFlight: number;
+  /** Absent, as `waitTime` and `costPerCase`, when no case completed. */
+  readonly cycleTime?: Pick<Percentiles, 'mean' | 'p50' | 'p90'>;
+  readonly waitTime?: Pick<Percentiles, 'mean'>;
+  readonly throughputPerHour: number;
+  readonly costPerCase?: number;
+  readonly totalCost: number;
+  /** The scenario's. */
+  readonly replications: number;
+}
+
+/** The last saved run of a process (`lastSavedRun`), without its model, scenario and result. */
+export interface CardRun {
+  readonly runId: string;
+  readonly savedAt?: string;
+  readonly modelChanged: boolean;
+  readonly scenarioChanged: boolean;
+  readonly undated: number;
+  readonly scenarioName: string;
+  readonly baseTimeUnit: string;
+  readonly currency?: string;
+  readonly cancelled: boolean;
+  readonly figures: CardFigures;
+}
+
+type ListName = 'roles' | 'systems' | 'documents' | 'inputs' | 'outputs' | 'risks' | 'controls';
+
+export interface ProcessCard extends Partial<Readonly<Record<ListName, readonly CardEntry[]>>> {
+  /** The process id (RM-01 § 3.2); absent in a version 1 or 2 document. */
+  readonly id?: string;
+  readonly slug: string;
+  readonly name: string;
+  /** `false` without a catalog (version 1 or 2): the ids are as typed and nothing was looked up. */
+  readonly checked: boolean;
+  /** Why the model cannot be read; the reference lists are then absent. */
+  readonly unreadable?: string;
+  readonly calls: readonly {
+    readonly element: string;
+    readonly elementName: string;
+    readonly calledElement: string;
+    /** Absent when the call resolves to no process. */
+    readonly target?: { readonly slug: string; readonly name: string };
+  }[];
+  readonly calledBy: readonly { readonly slug: string; readonly processName: string; readonly element: string; readonly elementName: string }[];
+  readonly lastRun: CardRun | null;
+}
+
+/** A reference field of an object. */
+export interface CardReference {
+  readonly field: string;
+  readonly type: string;
+  readonly id: string;
+  readonly name?: string;
+  readonly resolved: boolean;
+}
+
+export interface ObjectCard {
+  /** The object as stored. */
+  readonly object: CatalogObject;
+  readonly references: readonly CardReference[];
+  /** By process, in project order; the uses in the usage index order. */
+  readonly processUses: readonly {
+    readonly process?: string;
+    readonly slug: string;
+    readonly name: string;
+    readonly uses: readonly { readonly element: string; readonly elementName: string; readonly processLevel: boolean; readonly relation: string }[];
+  }[];
+  readonly objectUses: readonly { readonly type: string; readonly id: string; readonly name: string; readonly field: string }[];
+  /** Processes that could not be read: the object may be used there. */
+  readonly unreadable: readonly UnreadableProcess[];
+  /** Roles only. */
+  readonly holders?: { readonly positions: readonly CatalogObject[]; readonly persons: readonly CatalogObject[] };
+  /** Roles only. */
+  readonly poolLinks?: readonly PoolLinkUse[];
+  /** Risks only, as the three below. */
+  readonly inherent?: RiskAssessment;
+  readonly residual?: RiskAssessment;
+  readonly controls?: readonly CardReference[];
+}
+
+const OBJECT_CARD_TYPES: ReadonlySet<string> = new Set(['role', 'unit', 'system', 'document', 'risk', 'control']);
+
+/** The order of `risk-views.ts`: name, then id; an unresolved entry by its id among the names. */
+const byEntry = (a: CardEntry, b: CardEntry): number =>
+  byName({ type: '', revision: 0, id: a.id, name: a.name ?? a.id }, { type: '', revision: 0, id: b.id, name: b.name ?? b.id });
+
+/** Where a reference of `element` counts: a pool is its `bpmn:process` (#908). */
+function placeOf(elements: Readonly<Record<string, AnnotatableElement>>, element: string): { id: string; name: string; processLevel: boolean } {
+  const at = Object.hasOwn(elements, element) ? elements[element] : undefined;
+  const ref = at?.type === 'bpmn:Participant' ? at.processRef : undefined;
+  if (ref !== undefined && Object.hasOwn(elements, ref) && elements[ref]!.type === 'bpmn:Process') {
+    return { id: ref, name: elements[ref]!.name, processLevel: true };
+  }
+  return { id: element, name: at?.name ?? '', processLevel: at?.type === 'bpmn:Process' };
+}
+
+/** `catalogKey` → object; the first one when a key repeats. */
+function byKey(catalog: readonly CatalogObject[]): Map<string, CatalogObject> {
+  const objects = new Map<string, CatalogObject>();
+  for (const object of catalog) if (!objects.has(catalogKey(object))) objects.set(catalogKey(object), object);
+  return objects;
+}
+
+async function processLists(process: ProcessDocument, catalog: readonly CatalogObject[]): Promise<Record<ListName, CardEntry[]>> {
+  const objects = byKey(catalog);
+  const elements = await annotatableElements(process.model.xml);
+  /** Per list: id → element → its use. */
+  const lists = new Map<ListName, Map<string, Map<string, { element: string; elementName: string; processLevel: boolean; raci?: Set<string> }>>>();
+  const LIST_OF = { responsibility: 'roles', systemRef: 'systems', documentRef: 'documents', input: 'inputs', output: 'outputs', riskRef: 'risks', controlRef: 'controls' } as const;
+  for (const reference of await readCatalogReferences(process.model.xml)) {
+    // A row added in the panel and not filled in yet holds an empty id: nothing to show. KPIs have no list.
+    if (reference.ref === '' || reference.kind === 'kpiRef') continue;
+    const name = LIST_OF[reference.kind];
+    let ids = lists.get(name);
+    if (ids === undefined) lists.set(name, (ids = new Map()));
+    let uses = ids.get(reference.ref);
+    if (uses === undefined) ids.set(reference.ref, (uses = new Map()));
+    const place = placeOf(elements, reference.elementId);
+    let use = uses.get(place.id);
+    if (use === undefined) uses.set(place.id, (use = { element: place.id, elementName: place.name, processLevel: place.processLevel }));
+    if (reference.kind === 'responsibility') (use.raci ??= new Set()).add(reference.type ?? '');
+  }
+  const rank = (letter: string): number => {
+    const at = (RACI_KEYS as readonly string[]).indexOf(letter);
+    return at < 0 ? RACI_KEYS.length : at;
+  };
+  const listOf = (name: ListName, kind: Parameters<typeof expectedTypeOf>[0]): CardEntry[] =>
+    [...(lists.get(name) ?? [])]
+      .map(([id, uses]): CardEntry => {
+        const object = objects.get(catalogKey({ type: expectedTypeOf(kind), id }));
+        return {
+          id,
+          ...(object === undefined ? {} : { name: object.name }),
+          resolved: object !== undefined,
+          uses: [...uses.values()].map(({ raci, ...use }) =>
+            raci === undefined ? use : { ...use, raci: [...raci].sort((a, b) => rank(a) - rank(b)) }),
+        };
+      })
+      .sort(byEntry);
+  return {
+    roles: listOf('roles', 'responsibility'),
+    systems: listOf('systems', 'systemRef'),
+    documents: listOf('documents', 'documentRef'),
+    inputs: listOf('inputs', 'input'),
+    outputs: listOf('outputs', 'output'),
+    risks: listOf('risks', 'riskRef'),
+    controls: listOf('controls', 'controlRef'),
+  };
+}
+
+function cardRun(process: ProcessDocument): CardRun | null {
+  const last = lastSavedRun(process);
+  if (last === null) return null;
+  const { run, ...dated } = last;
+  const scenario = (run.inputs.scenario['run'] ?? {}) as { baseTimeUnit?: unknown; currency?: unknown; replications?: unknown };
+  const at = run.result.process;
+  // With no completed case the engine writes placeholder zeros (`core/metrics.ts`).
+  const some = at.completed > 0;
+  return {
+    runId: run.id,
+    ...dated,
+    scenarioName: run.scenarioName,
+    baseTimeUnit: typeof scenario.baseTimeUnit === 'string' ? scenario.baseTimeUnit : 's',
+    ...(typeof scenario.currency === 'string' ? { currency: scenario.currency } : {}),
+    cancelled: run.result.cancelled === true,
+    figures: {
+      started: at.started,
+      completed: at.completed,
+      inFlight: at.inFlight,
+      ...(some ? { cycleTime: { mean: at.cycleTime.mean, p50: at.cycleTime.p50, p90: at.cycleTime.p90 }, waitTime: { mean: at.waitTime.mean } } : {}),
+      throughputPerHour: at.throughputPerHour,
+      ...(some ? { costPerCase: at.costPerCase } : {}),
+      totalCost: at.totalCost,
+      replications: typeof scenario.replications === 'number' ? scenario.replications : 1,
+    },
+  };
+}
+
+/**
+ * The card of one process. `processId` is the process id, or the slug of a process that has none
+ * (version 1 or 2); a `RangeError` when no process has it. Only this process's model is read for
+ * references, so another broken model does not matter.
+ */
+export async function processCard(document: ProjectDocument, processId: string): Promise<ProcessCard> {
+  const processes = processesOf(document);
+  const process = processes.find((p) => (p.id ?? p.slug) === processId);
+  if (process === undefined) throw new RangeError(`no process has the id "${processId}".`);
+  const names = new Map(processes.map((p) => [p.slug, p.name]));
+  const tree = processTree(document);
+  const unreadable = (await repositoryElementTable(document, { processes: [process.slug] })).unreadable[0]?.message;
+  /** Per caller, its call activities' names by element id. */
+  const callNames = new Map<string, Map<string, string>>();
+  const callName = (slug: string, element: string): string => {
+    let ofCaller = callNames.get(slug);
+    if (ofCaller === undefined) {
+      const xml = processes.find((p) => p.slug === slug)!.model.xml;
+      callNames.set(slug, (ofCaller = new Map(callActivitiesOf(xml).map((c) => [c.element, c.name ?? '']))));
+    }
+    return ofCaller.get(element) ?? '';
+  };
+  return {
+    ...(process.id !== undefined ? { id: process.id } : {}),
+    slug: process.slug,
+    name: process.name,
+    checked: formatVersionOf(document) === 3,
+    ...(unreadable === undefined ? await processLists(process, document.catalog ?? []) : { unreadable }),
+    calls: (Object.hasOwn(tree.calls, process.slug) ? tree.calls[process.slug]! : []).map((call) => ({
+      element: call.element,
+      elementName: call.name ?? '',
+      calledElement: call.calledElement,
+      ...(call.target === undefined ? {} : { target: { slug: call.target, name: names.get(call.target) ?? call.target } }),
+    })),
+    calledBy: (Object.hasOwn(tree.usedIn, process.slug) ? tree.usedIn[process.slug]!.callers : []).map(({ slug, element }) => ({
+      slug,
+      processName: names.get(slug) ?? slug,
+      element,
+      elementName: callName(slug, element),
+    })),
+    lastRun: cardRun(process),
+  };
+}
+
+/**
+ * The card of one `role`, `unit`, `system`, `document`, `risk` or `control`: a `CatalogError`
+ * (reason `no-reference`) for another type or an id no object of the type has. `pause` is awaited
+ * between processes.
+ */
+export async function objectCard(
+  document: ProjectDocument,
+  type: string,
+  id: string,
+  options: { readonly pause?: Pause | undefined } = {},
+): Promise<ObjectCard> {
+  const catalog = document.catalog ?? [];
+  const objects = byKey(catalog);
+  const object = OBJECT_CARD_TYPES.has(type) ? objects.get(catalogKey({ type, id })) : undefined;
+  if (object === undefined) throw new CatalogError({ reason: 'no-reference', field: 'id', type, id });
+  const { index, unreadable } = await usageOfReadable(document, options);
+  const processes = new Map(processesOf(document).map((p) => [p.slug, p]));
+  const uses = Object.hasOwn(index.uses, catalogKey(object)) ? index.uses[catalogKey(object)]! : [];
+
+  const bySlug = new Map<string, { element: string; relation: string }[]>();
+  const objectUses: ObjectCard['objectUses'][number][] = [];
+  for (const use of uses) {
+    if ('slug' in use) {
+      const list = bySlug.get(use.slug);
+      if (list === undefined) bySlug.set(use.slug, [use]);
+      else list.push(use);
+    } else {
+      const user = objects.get(use.object)!;
+      objectUses.push({ type: user.type, id: user.id, name: user.name, field: use.field });
+    }
+  }
+  const processUses: ObjectCard['processUses'][number][] = [];
+  for (const [slug, list] of bySlug) {
+    const process = processes.get(slug)!;
+    const elements = await annotatableElements(process.model.xml);
+    processUses.push({
+      ...(process.id !== undefined ? { process: process.id } : {}),
+      slug,
+      name: process.name,
+      // Listed by the element that holds the reference, as "where used" does: a pool is not merged here.
+      uses: list.map(({ element, relation }) => ({
+        element,
+        elementName: Object.hasOwn(elements, element) ? elements[element]!.name : '',
+        processLevel: placeOf(elements, element).processLevel,
+        relation,
+      })),
+    });
+    await options.pause?.();
+  }
+
+  const references = referencesOf(object).map(({ field, type: target, id: ref }): CardReference => {
+    const found = objects.get(catalogKey({ type: target, id: ref }));
+    return { field, type: target, id: ref, ...(found === undefined ? {} : { name: found.name }), resolved: found !== undefined };
+  });
+  return {
+    object,
+    references,
+    processUses,
+    objectUses,
+    unreadable,
+    ...(type === 'role' ? { holders: roleHolders(catalog, id), poolLinks: index.poolLinks.filter((link) => link.role === id) } : {}),
+    ...(type === 'risk'
+      ? {
+          inherent: riskAssessment(catalog, id, 'inherent'),
+          residual: riskAssessment(catalog, id, 'residual'),
+          controls: references.filter((r) => r.field === 'controlRefs'),
+        }
+      : {}),
+  };
+}
+
+function bookOf(sheets: readonly Sheet[], T: AgentToolMessages): { bytes: Uint8Array; report: TableExportReport } {
+  checkSize(sheets, T);
+  const report = { lossy: [], tooLong: [] };
+  return { bytes: workbook(sheets.map((sheet) => guarded(sheet, true, report, T))), report };
+}
+
+/** A sheet whose first column names what each row is about, for the export report. */
+const sheetOf = (name: string, headers: string[], rows: CellValue[][]): Sheet => ({ name, headers, rows, idOf: (row) => String(rows[row]?.[0] ?? '') });
+
+const yesNo = (T: AgentToolMessages, value: boolean): string => (value ? T.raciViewYes() : T.raciViewNo());
+
+/** One sheet per list of the card, one row per object and use. */
+export function processCardWorkbook(card: ProcessCard, locale: Locale = 'en'): { bytes: Uint8Array; report: TableExportReport } {
+  const T = agentToolMessages(locale);
+  const list = (name: string, entries: readonly CardEntry[] | undefined, raci = false): Sheet => {
+    const headers = [T.insightId(), T.insightName(), T.insightInCatalog(), T.insightElementId(), T.insightElementName(), ...(raci ? [T.insightRaci()] : [])];
+    // No list is not an empty list: the model was not read.
+    if (entries === undefined) return sheetOf(name, headers, [[`${T.insightNotChecked()}: ${card.unreadable ?? ''}`]]);
+    return sheetOf(name, headers, entries.flatMap((entry) => entry.uses.map((use) => [
+      entry.id,
+      entry.name,
+      card.checked ? yesNo(T, entry.resolved) : T.insightNotChecked(),
+      use.element,
+      use.processLevel ? T.riskProcessLevel() : use.elementName,
+      ...(raci ? [(use.raci ?? []).join(', ')] : []),
+    ])));
+  };
+
+  const run = card.lastRun;
+  const currency = run?.currency ?? null;
+  const f = run?.figures;
+  const runSheet: Sheet = {
+    name: T.insightLastRunSheet(),
+    headers: [
+      T.insightSource(), T.insightScenario(), T.insightSavedAt(), T.insightModelChanged(), T.insightScenarioChanged(), T.insightStopped(),
+      T.insightReplications(), T.insightStarted(), T.insightCompleted(), T.insightInFlight(), T.insightCycleMean(), T.insightCycleP50(),
+      T.insightCycleP90(), T.insightWaitMean(), T.insightThroughput(), T.insightCostPerCase(currency), T.insightTotalCost(currency),
+    ],
+    rows: run === null || f === undefined
+      ? [[T.insightNotSimulated()]]
+      : [[
+          T.insightSimulated(), run.scenarioName, run.savedAt ?? T.insightDateUnknown(), yesNo(T, run.modelChanged), yesNo(T, run.scenarioChanged),
+          yesNo(T, run.cancelled), f.replications, f.started, f.completed, f.inFlight, f.cycleTime?.mean, f.cycleTime?.p50, f.cycleTime?.p90,
+          f.waitTime?.mean, f.throughputPerHour, f.costPerCase, f.totalCost,
+        ]],
+    // The counts are whole numbers; times, throughput and costs keep the two-or-three decimals of a report.
+    formats: [...Array.from({ length: 10 }, () => undefined), ...Array.from({ length: 7 }, () => 'number' as const)],
+    idOf: () => run?.runId ?? '',
+  };
+
+  return bookOf([
+    sheetOf(
+      T.insightProcessSheet(),
+      [T.insightProcessId(), T.insightSlug(), T.insightName(), T.insightUnreadableMessage()],
+      [[card.id, card.slug, card.name, card.unreadable]],
+    ),
+    list(T.insightRolesSheet(), card.roles, true),
+    list(T.insightSystemsSheet(), card.systems),
+    list(T.insightDocumentsSheet(), card.documents),
+    list(T.insightInputsSheet(), card.inputs),
+    list(T.insightOutputsSheet(), card.outputs),
+    list(T.insightRisksSheet(), card.risks),
+    list(T.insightControlsSheet(), card.controls),
+    sheetOf(
+      T.insightCallsSheet(),
+      [T.insightElementId(), T.insightElementName(), T.insightCalledElement(), T.insightSlug(), T.insightProcessName()],
+      card.calls.map((c) => [c.element, c.elementName, c.calledElement, c.target?.slug, c.target?.name]),
+    ),
+    sheetOf(
+      T.insightCalledBySheet(),
+      [T.insightSlug(), T.insightProcessName(), T.insightElementId(), T.insightElementName()],
+      card.calledBy.map((c) => [c.slug, c.processName, c.element, c.elementName]),
+    ),
+    runSheet,
+  ], T);
+}
+
+/**
+ * One sheet per list of the card. A person's name and id are written only with `includePersons`
+ * (#910): without it the holders are the positions and how many persons hold them.
+ */
+export function objectCardWorkbook(
+  card: ObjectCard,
+  options: { readonly locale?: Locale | undefined; readonly includePersons?: boolean | undefined } = {},
+): { bytes: Uint8Array; report: TableExportReport } {
+  const T = agentToolMessages(options.locale ?? 'en');
+  const { object } = card;
+  const sheets: Sheet[] = [
+    sheetOf(
+      T.insightObjectSheet(),
+      [T.insightField(), T.insightValue()],
+      Object.entries(object).map(([field, value]) => [field, typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean' ? value : JSON.stringify(value)]),
+    ),
+    sheetOf(
+      T.insightReferencesSheet(),
+      [T.insightField(), T.insightType(), T.insightId(), T.insightName(), T.insightInCatalog()],
+      card.references.map((r) => [r.field, r.type, r.id, r.name, yesNo(T, r.resolved)]),
+    ),
+    sheetOf(
+      T.insightProcessUsesSheet(),
+      [T.insightSlug(), T.insightProcessId(), T.insightProcessName(), T.insightElementId(), T.insightElementName(), T.insightRelation(), T.insightProcessLevel()],
+      card.processUses.flatMap((p) => p.uses.map((u) => [p.slug, p.process, p.name, u.element, u.elementName, u.relation, yesNo(T, u.processLevel)])),
+    ),
+    sheetOf(
+      T.insightObjectUsesSheet(),
+      [T.insightType(), T.insightId(), T.insightName(), T.insightField()],
+      card.objectUses.map((u) => [u.type, u.id, u.name, u.field]),
+    ),
+    sheetOf(
+      T.insightUnreadableSheet(),
+      [T.insightSlug(), T.insightProcessId(), T.insightProcessName(), T.insightUnreadableMessage()],
+      card.unreadable.map((p) => [p.slug, p.id, p.name, p.message]),
+    ),
+  ];
+  if (card.holders !== undefined) {
+    const { positions, persons } = card.holders;
+    const rows: CellValue[][] = positions.map((p) => [p.type, p.id, p.name]);
+    if (options.includePersons === true) for (const p of persons) rows.push([p.type, p.id, p.name]);
+    else if (persons.length > 0) rows.push(['person', null, T.insightPersonsOmitted(persons.length)]);
+    sheets.push(sheetOf(T.insightHoldersSheet(), [T.insightKind(), T.insightId(), T.insightName()], rows));
+  }
+  if (card.poolLinks !== undefined) {
+    sheets.push(sheetOf(
+      T.insightPoolLinksSheet(),
+      [T.insightProcessId(), T.insightPool(), T.insightResolved()],
+      card.poolLinks.map((l) => [l.process, l.pool, yesNo(T, l.resolved)]),
+    ));
+  }
+  if (card.inherent !== undefined && card.residual !== undefined) {
+    const assessed = [[T.riskInherent(), card.inherent], [T.riskResidual(), card.residual]] as const;
+    sheets.push(sheetOf(
+      T.insightAssessmentSheet(),
+      [T.insightBasis(), T.insightState(), T.insightReason(), T.riskLikelihood(), T.riskImpact(), T.riskScore(), T.riskBand()],
+      assessed.map(([basis, a]) => [basis, a.state, a.reason, a.likelihood, a.impact, a.score, a.band]),
+    ));
+  }
+  return bookOf(sheets, T);
+}

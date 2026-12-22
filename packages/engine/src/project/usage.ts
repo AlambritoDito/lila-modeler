@@ -5,7 +5,9 @@
  * never persisted. A pure function of the document, so the app, the CLI and the MCP server answer
  * "where used" identically.
  */
-import { readCatalogReferences, type CatalogReference } from '../bpmn/annotate.js';
+import { AnnotationContentLossError, describeContentLoss, readCatalogReferences, type CatalogReference } from '../bpmn/annotate.js';
+import type { UnreadableProcess } from '../element-table.js';
+import { agentToolMessages, messages } from '../messages/index.js';
 import type { CatalogObject } from './catalog.js';
 import { poolLinkUses, type PoolLinkUse } from './pool-links.js';
 import { processesOf, processIds } from './repository.js';
@@ -145,12 +147,36 @@ export function relationOf(reference: CatalogReference): string {
   return reference.kind === 'responsibility' ? `responsibility:${reference.type ?? ''}` : reference.kind;
 }
 
+/** Awaited between processes, so a caller with a page to draw can yield to it. */
+export type Pause = () => void | Promise<void>;
+
 /**
  * Builds the usage index of `document` (RM-01 § 4). Reads every process's model; throws
  * `AnnotationContentLossError` when one cannot be read without losing content, as `annotateElement`
  * would, rather than answer "unused" for an object a model it could not read may use.
  */
-export async function usageIndex(document: ProjectDocument): Promise<UsageIndex> {
+export function usageIndex(document: ProjectDocument): Promise<UsageIndex> {
+  return buildIndex(document, {});
+}
+
+/**
+ * The usage index of the processes that can be read, with the others listed in `unreadable` (and the
+ * message `repositoryElementTable` gives): an object may be used there. Never throws for a bad model.
+ */
+export async function usageOfReadable(
+  document: ProjectDocument,
+  options: { readonly pause?: Pause | undefined } = {},
+): Promise<{ readonly index: UsageIndex; readonly unreadable: readonly UnreadableProcess[] }> {
+  const unreadable: UnreadableProcess[] = [];
+  const index = await buildIndex(document, { unreadable, pause: options.pause });
+  return { index, unreadable };
+}
+
+/** The index of `usageIndex`; with `unreadable`, a model that cannot be read is listed there instead of thrown. */
+async function buildIndex(
+  document: ProjectDocument,
+  options: { readonly unreadable?: UnreadableProcess[]; readonly pause?: Pause | undefined },
+): Promise<UsageIndex> {
   const catalog = document.catalog ?? [];
   const uses: Record<string, CatalogUse[]> = Object.create(null) as Record<string, CatalogUse[]>;
   for (const object of catalog) uses[catalogKey(object)] = [];
@@ -163,15 +189,25 @@ export async function usageIndex(document: ProjectDocument): Promise<UsageIndex>
 
   const declared = new Map<string, string[]>();
   for (const process of processesOf(document)) {
-    for (const reference of await readCatalogReferences(process.model.xml)) {
-      add(expectedTypeOf(reference.kind), reference.ref, {
-        ...(process.id !== undefined ? { process: process.id } : {}),
-        slug: process.slug,
-        element: reference.elementId,
-        relation: relationOf(reference),
-      });
+    try {
+      for (const reference of await readCatalogReferences(process.model.xml)) {
+        add(expectedTypeOf(reference.kind), reference.ref, {
+          ...(process.id !== undefined ? { process: process.id } : {}),
+          slug: process.slug,
+          element: reference.elementId,
+          relation: relationOf(reference),
+        });
+      }
+      for (const id of new Set(processIds(process.model.xml))) declared.set(id, [...(declared.get(id) ?? []), process.slug]);
+    } catch (error) {
+      if (options.unreadable === undefined) throw error;
+      const message =
+        error instanceof AnnotationContentLossError
+          ? agentToolMessages('en').contentLoss(describeContentLoss(error.issues, messages('en').cli))
+          : error instanceof Error ? error.message : String(error);
+      options.unreadable.push({ slug: process.slug, ...(process.id !== undefined ? { id: process.id } : {}), name: process.name, message });
     }
-    for (const id of new Set(processIds(process.model.xml))) declared.set(id, [...(declared.get(id) ?? []), process.slug]);
+    await options.pause?.();
   }
   const objects = objectUses(catalog);
   for (const [key, list] of Object.entries(objects.uses)) for (const use of list) uses[key]!.push(use);
