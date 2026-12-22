@@ -152,6 +152,8 @@ export function readState() {
     view: zoom.replace(/-?\d+\.\d+/g, (n) => String(Math.round(Number(n) * 100) / 100)),
     canvas,
     prints: window.__prints,
+    playing: text(document.querySelector('.c5-play')),
+    steps: [...document.querySelectorAll('.paso[aria-selected=true], .paso.activo')].map(text),
     running: document.querySelector('.boton.cancelar') !== null,
   };
 }

@@ -483,7 +483,143 @@ async function saveOpen(s) {
   await s.files();
 }
 
+/**
+ * The key pressed for each entry of `atajos.ts`, written down here and not read from the app: a key
+ * that changes there shows as an effect that is gone. An entry missing from this table fails the run.
+ */
+export const KEYS = {
+  nuevo: 'Control+n', abrir: 'Control+o', guardar: 'Control+s', guardarComo: 'Control+Shift+S', imprimir: 'Control+p', ajustes: 'Control+Comma',
+  paleta: 'Control+k', 'modo:modelar': 'Control+Digit1', 'modo:simular': 'Control+Digit2', 'modo:resultados': 'Control+Digit3',
+  ejecutar: 'Control+Enter', cancelar: 'Escape',
+  'paso:arrivals': 'Alt+Digit1', 'paso:times': 'Alt+Digit2', 'paso:routes': 'Alt+Digit3', 'paso:resources': 'Alt+Digit4', 'paso:calendars': 'Alt+Digit5', 'paso:run': 'Alt+Digit6',
+  reproducir: 'Space', zoomMas: 'Control+Equal', zoomMenos: 'Control+Minus', ajustarVista: 'Control+0', renombrar: 'F2',
+  deshacer: 'Control+z', rehacer: 'Control+y', borrar: 'Delete', seleccionarTodo: 'Control+a', copiar: 'Control+c', pegar: 'Control+v',
+  lazo: 'l', mano: 'h', conectar: 'c', editarEtiqueta: 'e', reemplazar: 'r',
+  alinearIzquierda: 'Alt+Shift+L', alinearCentro: 'Alt+Shift+C', alinearDerecha: 'Alt+Shift+R', alinearArriba: 'Alt+Shift+T',
+  alinearMedio: 'Alt+Shift+M', alinearAbajo: 'Alt+Shift+B', distribuirHorizontal: 'Alt+Shift+H', distribuirVertical: 'Alt+Shift+V',
+  izquierda: 'Control+Shift+L', derecha: 'Control+Shift+P', diagramas: 'Control+Shift+D', estado: 'Control+Shift+B', dock: 'Control+j',
+  irModos: 'F6', irPanel: 'Shift+F6',
+};
+
+/** The entries of the app under test; a production build has no sources, so this checkout's then. */
+async function appShortcuts(page) {
+  try {
+    return await page.evaluate(async () => (await import('/src/atajos.ts')).ATAJOS.map((a) => a.id));
+  } catch {
+    const { tsImport } = await import('tsx/esm/api');
+    const { ATAJOS } = await tsImport(pathToFileURL(join(ROOT, 'apps/web/src/atajos.ts')).href, import.meta.url);
+    return ATAJOS.map((a) => a.id);
+  }
+}
+
+/** Every entry, in one mode, with the focus on the canvas or in a text field. */
+async function shortcutGroup(s, mode, where) {
+  const { page } = s;
+  const name = `${mode}, ${where}`;
+  let baseline;
+  // In the page: a Playwright click waits some 100 ms for the button to be still, hundreds of times.
+  const press = (selector) => page.locator(selector).first().evaluate((el) => el.click());
+  const diagram = async () => (await s.state()).canvas.join('\n');
+  const setUp = async () => {
+    if (await page.locator('dialog[open]').count() > 0) await s.key('Escape');
+    const chooser = page.waitForEvent('filechooser');
+    chooser.catch(() => {});
+    await s.mode('Model');
+    await s.menu('Open');
+    const discard = page.locator('dialog[open] button:text-is("Discard")');
+    if (await discard.count() > 0) await discard.click();
+    await (await chooser).setFiles(join(s.fixtures, 'hotel.lila'));
+    await page.waitForSelector('.djs-container [data-element-id="Task_Greet"]');
+    await settle(page, { quiet: 250 });
+    // Out of line, so that aligning and distributing have something to do.
+    await s.select('Task_Verify'); for (let i = 0; i < 4; i += 1) await s.key('Shift+ArrowDown');
+    await s.select('Task_Payment'); for (let i = 0; i < 3; i += 1) await s.key('Shift+ArrowRight');
+    await s.deselect();
+    await s.key('Control+Enter');
+    await page.waitForSelector('.modos .modo.activo:text-is("Results")');
+    await s.mode(mode);
+    await settle(page, { quiet: 250 });
+    baseline = await diagram();
+  };
+  /** What each entry needs so that it has something to act on. */
+  const prepare = async (id) => {
+    await page.evaluate(() => { window.__holdWorker = false; });
+    // A run that was held never ends by itself.
+    if (await page.locator('button.cancelar').count() > 0) await press('button.cancelar');
+    for (let i = 0; i < 3 && await page.locator('dialog[open]').count() > 0; i += 1) await s.key('Escape');
+    let now = await s.state();
+    if (now.popups.length > 0 || now.cursor.length > 0 || now.dragging > 0) await s.key('Escape');
+    if (await page.locator('.c5-play:text-is("Pause")').count() > 0) await press('.c5-play');
+    if (now.project !== 'Hotel' || !now.file.startsWith('Check-in')) await setUp();
+    if ((await s.state()).mode !== mode) await s.mode(mode);
+    await page.evaluate(() => { for (const b of document.querySelectorAll('button[data-region][aria-pressed="false"]')) b.click(); });
+    for (let i = 0; i < 4 && await diagram() !== baseline; i += 1) await press('button[aria-label="Undo"]');
+    if (await diagram() !== baseline) await setUp();
+    await press('button[aria-label="Fit to screen"]');
+    const several = id.startsWith('alinear') || id.startsWith('distribuir');
+    if (several) await s.select('Task_Greet', 'Task_Verify', 'Task_Payment');
+    else if (id !== 'pegar') await s.select('Task_Verify');
+    if (id === 'ajustarVista') await press('button[aria-label="Zoom in"]');
+    if (id === 'deshacer' || id === 'rehacer') await s.key('Shift+ArrowUp');
+    if (id === 'rehacer') await press('button[aria-label="Undo"]');
+    if (id.startsWith('paso:') && mode === 'Simulate') await press(`#sim-paso-${id === 'paso:arrivals' ? 'times' : 'arrivals'}`);
+    if (id === 'cancelar') {
+      await page.evaluate(() => { window.__holdWorker = true; });
+      await press('button.ejecutar');
+      await page.waitForSelector('button.cancelar');
+    }
+    if (mode === 'Results' && await page.locator('.c5-play').count() === 0) {
+      await s.key('Control+Enter');
+      await page.waitForSelector('.c5-play');
+      baseline = await diagram();
+    }
+    // The canvas again: the buttons above took the focus.
+    if (where === 'canvas') await page.evaluate(() => [...document.querySelectorAll('.djs-container > svg')].find((e) => e.getClientRects().length > 0)?.focus());
+    else if (mode === 'Results') await page.locator('.c5-velocidad select').focus();
+    else {
+      // The panel has no field for several elements: the shape filter, or the last Simulate step.
+      let field = page.locator('aside.panel input:visible');
+      if (await field.count() === 0 && mode === 'Model') field = page.locator('input[placeholder="Filter shapes"]');
+      else if (await field.count() === 0) await press('#sim-paso-run');
+      await field.first().focus();
+    }
+  };
+
+  await s.step(`${name}: open`, setUp);
+  const known = await appShortcuts(page);
+  const unknown = known.filter((id) => !Object.hasOwn(KEYS, id));
+  if (unknown.length > 0) throw new Error(`atajos.ts has entries this script does not know: ${unknown.join(', ')}`);
+  for (const [id, key] of Object.entries(KEYS)) {
+    await prepare(id);
+    const before = await settle(page, { busy: id === 'cancelar', quiet: 160 });
+    const focused = where === 'canvas' ? before.focus.startsWith('svg') : /^(input|select|textarea)/.test(before.focus);
+    s.record.check(s.part, `${name}: ${key} (${id})`, focused, `the focus is on ${before.focus}`);
+    const after = await s.step(`${name}: ${key} (${id})`, () => s.key(key), { busy: id === 'cancelar', quiet: 240 });
+    const effect = ({ events, errors, ...state }) => JSON.stringify(state);
+    if (effect(before) !== effect(after) || after.events.length > 0) s.effects.push(id);
+    // A chooser left open keeps the app busy.
+    if (s.app.chooser !== null) { await s.app.chooser.element().dispatchEvent('cancel'); s.app.chooser = null; }
+    s.app.download = null;
+  }
+}
+
+async function shortcuts(first, another) {
+  let s = first;
+  for (const mode of ['Model', 'Simulate', 'Results']) {
+    for (const where of ['canvas', 'field']) {
+      s ??= await another();
+      s.effects = [];
+      await shortcutGroup(s, mode, where);
+      // What had an effect is part of the record, to read it at a glance.
+      s.record.write(s.part, `${mode}, ${where}: entries with an effect`, { effects: s.effects });
+      await s.files(`${mode}, ${where}: files as saved`);
+      s = undefined;
+    }
+  }
+}
+
 export const PARTS = {
+  shortcuts,
   'diagram-undo': diagramUndo,
   'map-undo': mapUndo,
   'catalog-undo': catalogUndo,
