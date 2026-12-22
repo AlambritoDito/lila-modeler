@@ -81,6 +81,7 @@ import { z } from 'zod';
 import { registerAgentTools } from './agent-tools.js';
 import { resolveScenarioInput, type ScenarioInput } from './scenario-input.js';
 import { compareDetailSchema, detailSchema, runSummarySchema, summarizeComparison, summarizeRun, type Detail } from './result-summary.js';
+import { boundAnswers } from './answer-size.js';
 import { registerResourcesAndPrompts } from './resources.js';
 import { requestProgress, simulateInWorker, type RequestProgress } from './simulate-in-worker.js';
 
@@ -706,6 +707,7 @@ export function createServer(options: ServerOptions = {}): McpServer {
   // El idioma del servidor: lo que pidió `lila mcp --lang`/`LILA_LANG`, o inglés.
   const fallbackLocale: Locale = options.locale ?? 'en';
   const localeOf = (locale: Locale | undefined): Locale => locale ?? fallbackLocale;
+  boundAnswers(server, localeOf);
 
   server.registerTool(
     'validate_bpmn',

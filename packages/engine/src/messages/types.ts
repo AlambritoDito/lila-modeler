@@ -678,6 +678,9 @@ export interface CliMessages {
  * As in `CliMessages`, entries are bodies: `<tool>: ` is added by the caller.
  */
 export interface McpMessages {
+  /** #1049: `narrower` are arguments that shrink the answer; `written` is `null` for a tool that only reads. */
+  answerTooLarge: (narrower: string | null, written: boolean | null) => string;
+  errorTooLarge: (beginning: string) => string;
   /* --- `describe_process` summary ----------------------------------- */
   /** Node type of the IR (`task`, `xor`, …) in prose. An unknown type comes back unchanged. */
   nodeType: (type: string) => string;

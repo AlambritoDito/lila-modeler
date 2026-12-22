@@ -418,7 +418,6 @@ export interface AgentToolMessages {
   kpiLilaOnly: (file: string) => string;
   kpiMeasurementsGone: (count: number, dryRun: boolean) => string;
   insightNoData: () => string;
-  insightAnswerTooLarge: () => string;
   insightOffsetNeedsSection: () => string;
 }
 
@@ -746,7 +745,6 @@ const en: AgentToolMessages = {
   kpiLilaOnly: (file) => `${file} is a folder: the KPI commands open a .lila file only.`,
   kpiMeasurementsGone: (count, dryRun) => `${count} measurements ${dryRun ? 'would be deleted with it' : 'deleted with it'}.`,
   insightNoData: () => 'no data',
-  insightAnswerTooLarge: () => 'the answer is too large for MCP (over 9 MB). Nothing was returned; the lila CLI (`lila insights … --json`) writes it whole.',
   insightOffsetNeedsSection: () => '`offset` pages one section: pass `section` too.',
   riskProcessUnreadable: (name, slug, message) => `Process "${name}" (${slug}) cannot be read, so nothing was exported: ${message}`,
   // `lila risk` (#777)
@@ -1233,7 +1231,6 @@ const es: AgentToolMessages = {
   kpiLilaOnly: (file) => `${file} es una carpeta: los comandos de KPI solo abren un archivo .lila.`,
   kpiMeasurementsGone: (count, dryRun) => `${dryRun ? 'Se borrarían con él' : 'Se borraron con él'} ${count} mediciones.`,
   insightNoData: () => 'sin datos',
-  insightAnswerTooLarge: () => 'la respuesta es demasiado grande para MCP (más de 9 MB). No se devolvió nada; la CLI de lila (`lila insights … --json`) la escribe entera.',
   insightOffsetNeedsSection: () => '`offset` pagina una sección: pasa también `section`.',
   riskProcessUnreadable: (name, slug, message) => `No se puede leer el proceso "${name}" (${slug}), así que no se exportó nada: ${message}`,
   // `lila risk` (#777)
