@@ -16,6 +16,46 @@ All notable changes to Lila Modeler are documented here. The format follows
 - The repository contract, the project format, the roadmap, the BPMN extension and the READMEs now
   point at the three contracts. No version bump: documentation only.
 
+## [2.0.0-alpha.6] - 2026-12-21
+
+Session 7 of the ADONIS parity plan: organization. Still on the `lote/a1-v2` branch and not
+published: 1.0.x stays the stable line. This version already carries the engine, CLI and MCP part
+of risks and controls; their screens in the app come in the next one.
+
+### Added
+
+- **Positions and persons (#780, #781)**: two catalog types, with list-valued references
+  (`roleRefs`, `positionRefs`), checked writes, object lint and safe delete. An object with a field
+  Lila cannot read is kept as it is and opens read-only.
+- **Positions and persons in the app (#789)**: forms in the catalog panel, with a picker for lists
+  of roles and positions.
+- **Organization chart (#784, #790)**: a read-only view derived from units, positions and persons,
+  with who reports to whom and who holds each role. Nothing about it is stored.
+- **Roles and resource pools (#96, #792)**: `role.poolLinks` links a role of the catalog to resource
+  pools of the scenarios of a process; Resources and Results show the role. A link never changes a
+  simulation.
+- **Deleting a process (#803)** also removes the pool links that name it; the dialog lists the roles
+  first.
+- **CLI and MCP (#786)**: fields of positions, persons and pool links in `lila catalog` and in the
+  catalog tools.
+- **Risks, controls and risk scales, without screens yet (#770, #771, #772)**: catalog types,
+  assessment of inherent and residual risk on explicit scales, a default 5 × 5 scale, assessment
+  warnings, `lila catalog assess` and the `assess_risk` tool.
+- **Risk views in the engine (#799, #800)**: heatmap, risk-control matrix, coverage and process risk
+  register, with CSV and Excel output. A missing assessment is never shown as zero.
+
+### Changed
+
+- A refused catalog reference names the object that has that id when it is of another type.
+- Replacing the bands of a scale or the pool links of a role keeps the unknown members of the stored
+  entries.
+
+### Fixed
+
+- In the list pickers of the catalog panel, removing or emptying a row no longer leaves the keyboard
+  on the button that removes another one.
+- An Excel or CSV export with more than about 125,000 replaced characters no longer fails.
+
 ## [2.0.0-alpha.5] - 2026-12-21
 
 Session 6 of the ADONIS parity plan: the table editor. Still on the `lote/a1-v2` branch and not

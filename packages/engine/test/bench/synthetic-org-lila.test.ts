@@ -11,7 +11,7 @@ import { EVENTS, GATEWAYS, LANES, REFERENCES_PER_TASK, SYNTHETIC_ORG, syntheticO
 
 const sha = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex');
 // Changes with the engine version (the manifest names it): recompute on every bump, and update bench/README.md.
-const SYNTHETIC_ORG_S_1_SHA = 'fd764cf141ee346f02f957ede5ca0757fa14841353b186bc48f9b171c02173fa';
+const SYNTHETIC_ORG_S_1_SHA = 'e2fbabd77d12c797495cca94d1399e6b654cc896263b59729d1028547b798c78';
 
 /** The counts without what the diagram adds. */
 const semantic = async (document: Parameters<typeof orgCounts>[0]) => {
