@@ -711,7 +711,9 @@ One undoable command; every object it changes goes one revision up, once.
 - Deleting a `kpi` that has measurements is refused unless the caller also deletes them
   ([RM-05](KPI_MEASUREMENTS.md) § 10.4). `replaceWith` never moves them.
 - Deleting a `document` that a control lists in `evidenceRefs` is refused like any other use; what
-  happens to its bytes is RM-04's.
+  happens to its bytes is RM-04's. One that a quality record names as evidence is refused unless the
+  caller says `deleteEvidence`; no other delete is refused by a quality record
+  ([RM-10](QUALITY_RECORDS.md) § 5.3).
 - Uses in objects loaded read-only (§ 2.6) count for the refusal. `replaceWith` and
   `removeReferences` are refused while such an object holds a use (`LILA-CATALOG`, reason
   `read-only`, naming it): the command cannot rewrite a file it must not touch, and it never leaves
@@ -1003,7 +1005,8 @@ The contract is written with each recommended default, so nothing blocks.
   `requirementRefs` reserved here), and compliance coverage.
 - Risk treatments and action plans, risk categories and taxonomies, causes and consequences,
   detection levels, monetary value at risk, risk appetite.
-- Control testing and effectiveness, audit findings, incident records, nonconformities and CAPA.
+- Control testing and effectiveness, incident records; audits, findings,
+  nonconformities and CAPA are [RM-10](QUALITY_RECORDS.md).
 - KPI measurements, current values and states, and reading a KPI from a simulation result
   ([RM-05](KPI_MEASUREMENTS.md)); free thresholds and KPI dashboards.
 - Permissions, user accounts and login: a `person` is not a user and owns nothing in the app.

@@ -541,7 +541,7 @@ proceso), que es lo que permite a un dashboard contar no conformidades por contr
 *(Enmendado el 2026-12-22 por ADR-037: `records/` guarda también las mediciones de KPI, que no son
 registros de calidad ni están detrás de esta elección. La advertencia sobre dos personas editando dos
 copias vale también para ellas. Por ADR-042 guarda además las versiones de un proceso, en los mismos
-términos, y el estado de liberación vive en ellas, no en `process.json`.)*
+términos, y el estado de liberación vive en ellas, no en `process.json`. ADR-043 define los registros de calidad.)*
 
 **Consecuencia para la app:** el `ProjectDocument` completo deja de cruzar el IPC y el espejo de
 `localStorage` de una vez. `ProjectStore` pasa a listar/leer/escribir por objeto con carga
@@ -1377,6 +1377,35 @@ archivo compartido lleva sus versiones antiguas, incluido el texto borrado, y la
 
 ---
 
+## ADR-043 — Registros de calidad: un archivo cada uno, apagados por defecto y nunca parte del modelo
+
+**Status:** Proposed (2026-12-22) como contrato de la épica de registros de calidad (#919); las decisiones
+del dueño están en § 16 del contrato. Sin implementar. Enmienda ADR-029.
+
+ADR-029 dejó sitio para registros de calidad opcionales. `docs/es/QUALITY_RECORDS.md` (RM-10) fija:
+
+1. **Tres tipos**, auditoría, hallazgo y acción, un archivo JSON por registro en `records/quality-audit/`,
+   `records/quality-finding/` y `records/quality-action/`. Cada relación se guarda una vez, en el registro
+   que viene después.
+2. **El interruptor es un archivo, `records/quality.json`, y apagado es que no esté.** Ejecutado en alpha.3 y
+   alpha.8: un miembro nuevo del manifiesto lo pierde cada guardado sin decir nada; un archivo bajo
+   `records/` lo conservan todos. Apagar oculta y nunca borra, y la CLI y el servidor MCP dan entonces
+   números y ningún contenido.
+3. **Los estados son etiquetas**, con unas pocas fechas; vencido se calcula a partir de una fecha que se da.
+   Sin historial, sin firma, sin nombre de una persona y sin afirmar nada sobre una norma. Quien responde es
+   un rol.
+4. **Un registro no cambia nada, y nada cambia un registro.** Borrar lo que nombra no se rechaza y dice
+   cuántos registros pierden su destino. La única excepción es el documento que guarda su evidencia, porque
+   su archivo se perdería con él.
+5. **La evidencia es un `document`** del catálogo, con los adjuntos de RM-04 tal como son.
+6. **Una copia sin registros** deja fuera esos archivos y el interruptor, y lista los documentos de evidencia
+   que se quedan. Ningún documento, hoja o informe existente gana un registro.
+
+Consecuencias: la versión del repositorio sigue siendo 3. Dos personas que editan dos copias siguen teniendo
+que juntarlas ellas mismas, y la app lo dice antes de encenderlo.
+
+---
+
 ## Ver también
 
 - `LILA_MODELER_ESTRUCTURA.md` — documento de estructura completo (fuente de verdad de todas las ADR de este archivo).
@@ -1396,5 +1425,6 @@ archivo compartido lleva sus versiones antiguas, incluido el texto borrado, y la
   proceso, unidades externas, la tabla SIPOC, el informe de impacto).
 - `docs/es/MAP_KINDS.md` — contrato operativo de ADR-040 (RM-07: mapas de documentos y de aplicaciones, `system.dependsOnRefs`).
 - `docs/es/VERSIONS.md` — contrato operativo de ADR-042 (RM-09: versiones guardadas, estados, recuperación, comparación).
+- `docs/es/QUALITY_RECORDS.md` — contrato operativo de ADR-043 (RM-10: auditorías, hallazgos, acciones, su interruptor).
 - `docs/DECISIONS-corpus-previo.md` — texto original de ADR-001 a ADR-008 (corpus previo, proyecto entonces llamado *Open Process Platform*).
 - `BACKLOG.md` — desglose en épicas y tickets por hito.

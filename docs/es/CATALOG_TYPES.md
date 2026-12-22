@@ -743,7 +743,9 @@ solo comando deshacible; cada objeto que cambia sube una revisión, una vez.
 - Borrar un `kpi` que tiene mediciones se rechaza salvo que quien llama las borre también
   ([RM-05](KPI_MEASUREMENTS.md) § 10.4). `replaceWith` nunca las mueve.
 - Borrar un `document` que un control lista en `evidenceRefs` se rechaza como cualquier otro uso;
-  qué pasa con sus bytes es de RM-04.
+  qué pasa con sus bytes es de RM-04. Uno que un registro de calidad nombra como evidencia se rechaza
+  salvo que quien llama diga `deleteEvidence`; un registro de calidad no hace rechazar ningún otro
+  borrado ([RM-10](QUALITY_RECORDS.md) § 5.3).
 - Los usos en objetos cargados en solo lectura (§ 2.6) cuentan para el rechazo. `replaceWith` y
   `removeReferences` se rechazan mientras un objeto así tenga un uso (`LILA-CATALOG`, motivo
   `read-only`, nombrándolo): el comando no puede reescribir un archivo que no debe tocar, y nunca
@@ -1050,8 +1052,8 @@ El contrato está escrito con cada valor recomendado, así que nada bloquea.
   `requirementRefs` reservados aquí), y la cobertura de cumplimiento.
 - Tratamientos del riesgo y planes de acción, categorías y taxonomías de riesgo, causas y
   consecuencias, niveles de detección, valor monetario en riesgo, apetito de riesgo.
-- Pruebas y eficacia de los controles, hallazgos de auditoría, registros de incidentes, no
-  conformidades y CAPA.
+- Pruebas y eficacia de los controles, registros de incidentes; las auditorías, los hallazgos,
+  las no conformidades y las CAPA son [RM-10](QUALITY_RECORDS.md).
 - Mediciones de KPI, valores actuales y estados, y leer un KPI de un resultado de simulación
   ([RM-05](KPI_MEASUREMENTS.md)); umbrales libres y tableros de KPI.
 - Permisos, cuentas de usuario e inicio de sesión: una `person` no es un usuario y no posee nada en

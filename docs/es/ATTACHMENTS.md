@@ -342,7 +342,8 @@ adjuntos).
 - **Los ciclos son imposibles**: una entrada es una hoja cuyos bytes nunca se interpretan.
 - **Los demás objetos y los mapas** llegan a un archivo a través del documento: `lila:documentRef`,
   `lila:input` y `lila:output` de BPMN (RM-01 § 3.1), la evidencia de un control
-  (`control.evidenceRefs`, RM-03; un riesgo no tiene) y los nodos de mapa (RM-02) llevan un id de
+  (`control.evidenceRefs`, RM-03; un riesgo no tiene), la de un registro de calidad
+  ([RM-10](QUALITY_RECORDS.md) § 6) y los nodos de mapa (RM-02) llevan un id de
   documento bajo las reglas de sus propios contratos. Sus diagnósticos de referencia sin resolver
   (`W-REF-SIN-CATALOGO`, #761) son suyos; un documento resuelto cuyo adjunto falta no es una
   referencia sin resolver.
@@ -792,7 +793,8 @@ tipados:
   `maps/`, donde un mapa válido se carga y solo se conservan un mapa excluido (un `formatVersion`
   más nuevo, un archivo roto, un nombre fuera de su gramática) y cualquier archivo ajeno, y en
   `records/kpi-observation/` cuando RM-05 esté construido, por la misma regla, como las fichas de
-  versión de `records/process-version/` cuando lo esté RM-09;
+  versión de `records/process-version/` cuando lo esté RM-09 y los registros de calidad cuando lo esté
+  RM-10;
   `processes/<slug>/process.json`; y los archivos de catálogo y de proceso que el lector excluyó por
   rotos o ilegibles. **No** «todo lo que hay bajo `maps/`»: un mapa que se cargó es parte del
   documento, como en un archivo, donde un mapa cargado no está en `LilaPreserved.entries`. Borrado
@@ -860,7 +862,8 @@ tipados:
   nombre deja atrás, vacías, las carpetas que había creado (ejecutado). Una entrada de adjunto nunca
   se ve afectada: su nombre tiene como mucho 75 bytes tras `attachments/`.
 - **«Sin archivos adjuntos»** (§ 9.3) es la regla de copia menos exactamente las entradas bajo
-  `attachments/` — con referencias, V5 y V6 por igual — y nada más.
+  `attachments/` — con referencias, V5 y V6 por igual — y nada más. «Sin registros de
+  calidad» es la regla de copia menos lo que lista [RM-10](QUALITY_RECORDS.md) § 8.2.
 - **Las entradas de adjunto que se escriben nuevas** — las preparadas (§ 14) — llegan a un
   contenedor solo si el documento que se guarda se refiere a ellas. En una carpeta, escribir o
   quitar una **nunca sigue un enlace simbólico**: cuando `attachments/` o la entrada misma lo es, el

@@ -57,7 +57,7 @@ no son los hitos históricos M0–M6.
 | Historial y comparación semántica | Parcial: etiqueta de versión, B2 | Instantáneas, historial y diferencias semánticas | 7 / identidad de repositorio | Comparar versión publicada y borrador sin confundir escenarios |
 | Aprobación, publicación y portal | Planeado, B7 | Revisión, vigencia, publicación y navegación de lectores | 7 / historial y servidor | Lector consulta contenido publicado; editor modifica un borrador |
 | Colaboración de equipo | Planeado, B5/B7 | Servidor, cuentas, permisos, comentarios, auditoría, avisos, conflictos | 7 / almacenamiento por objeto | Rechazar escrituras no autorizadas y evitar sobrescrituras silenciosas |
-| Registros operativos de calidad | Planeado, B7 | Auditorías, hallazgos, no conformidades y CAPA | 7 / gobierno del servidor | Registrar dueño, vencimiento, historial y enlaces al diseño |
+| Registros operativos de calidad | Planeado, B7 | Auditorías, hallazgos, no conformidades y CAPA | 7 / gobierno del servidor | Registrar rol responsable, vencimiento y enlaces al diseño ([RM-10](QUALITY_RECORDS.md)); un historial de cambios necesita el servidor |
 | API/MCP del repositorio y asistencia IA | Parcial: tools por proceso de modelado, anotación, simulación y exportación con dry-run, B6 | Herramientas de catálogo y repositorio, entrevistas, propuestas revisables | 8 / servicios | Inspeccionar una propuesta antes de aplicarla |
 | Minería, KPIs observados e integraciones | Planeado; compatibilidad de conectores no verificada, B7 | Importar datos observados y adaptadores externos | 8 / procedencia y API | Comparar observado y simulado con unidades y mapeos declarados |
 | Paridad completa e importación propietaria | No verificado | Auditoría por edición y fixtures reales de intercambio | Evaluación separada / acceso a herramientas | Publicar cobertura y pérdidas probadas, sin deducir soporte por capturas |
@@ -185,10 +185,11 @@ reglas de uso se decide al redactar los issues de A1. El paisaje dibujado de A3 
 Antes del primer hito, RM-01 define la versión 3 del repositorio (ids de proceso, catálogo,
 adjuntos) sobre la disposición v2 ya publicada y fija identidad de referencias, interfaz de
 almacenamiento/revisiones, reglas de adjuntos y recuperación. Las demás fases especificarán sus
-propios contratos: seis ya están escritos —mapas ([RM-02](MAPS_FORMAT.md), el mapa de
+propios contratos: siete ya están escritos —mapas ([RM-02](MAPS_FORMAT.md), el mapa de
 macroprocesos dibujado), tipos de catálogo y evaluación de riesgos ([RM-03](CATALOG_TYPES.md)),
 adjuntos ([RM-04](ATTACHMENTS.md)), mediciones de KPI ([RM-05](KPI_MEASUREMENTS.md)), SIPOC e
-impacto ([RM-06](SIPOC_AND_IMPACT.md)) y versiones de un proceso ([RM-09](VERSIONS.md))— y faltan
+impacto ([RM-06](SIPOC_AND_IMPACT.md)), versiones de un proceso ([RM-09](VERSIONS.md)) y registros de
+calidad ([RM-10](QUALITY_RECORDS.md))— y faltan
 DMN, flujo de liberación, colaboración y conectores. Son especificaciones diferidas explícitamente, no
 decisiones ocultas para el PR del primer hito. Esta entrega documental no cambia APIs de ejecución,
 escenarios ni códigos públicos de error.

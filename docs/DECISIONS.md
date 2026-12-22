@@ -535,7 +535,7 @@ nonconformities per control.
 *(Amended 2026-12-22 by ADR-037: `records/` also holds KPI measurements, which are not quality
 records and are not behind this opt-in. The warning about two people editing two copies applies to
 them too. By ADR-042 it holds saved versions of a process, on the same terms, and the release status
-lives in them, not in `process.json`.)*
+lives in them, not in `process.json`. ADR-043 defines the quality records themselves.)*
 
 **Consequence for the app:** the whole `ProjectDocument` no longer crosses IPC and the
 `localStorage` mirror at once. `ProjectStore` becomes list/read/write per object with lazy loading;
@@ -1309,6 +1309,33 @@ shared file carries its old versions, deleted text included, and the app says so
 
 ---
 
+## ADR-043 — Quality records: one file each, off by default, and never part of the model
+
+**Status:** Proposed (2026-12-22) as the contract for the quality records epic (#919); the owner
+decisions are listed in § 16 of the contract. Not implemented. Amends ADR-029.
+
+ADR-029 left room for optional quality records. `docs/QUALITY_RECORDS.md` (RM-10) settles:
+
+1. **Three types**, audit, finding and action, one JSON file per record in `records/quality-audit/`,
+   `records/quality-finding/` and `records/quality-action/`. Each relation is stored once, on the record
+   that comes later.
+2. **The switch is a file, `records/quality.json`, and off is its absence.** Run on alpha.3 and alpha.8: a
+   new member of the manifest is lost by every save without a word; a file under `records/` is kept by
+   all. Off hides and never deletes, and the CLI and the MCP server then give numbers and no content.
+3. **States are labels**, with a few dates; overdue is computed from a date that is given. No history, no
+   signature, no name of a person, and no claim about any standard. Who answers is a role.
+4. **A record changes nothing, and nothing changes a record.** Deleting what it names is not refused and
+   says how many records lose their target. The one exception is the document that holds its evidence,
+   because its file would be lost with it.
+5. **Evidence is a `document`** of the catalog, with the attachments of RM-04 as they are.
+6. **A copy without records** leaves out those files and the switch, and lists the evidence documents that
+   stay. No existing document, sheet or report gains a record.
+
+Consequences: the repository version stays 3. Two people who edit two copies still have to bring them
+together themselves, and the app says so before turning it on.
+
+---
+
 ## See also
 
 - `LILA_MODELER_ESTRUCTURA.md` — the full structure document (source of truth for every ADR in this file).
@@ -1327,5 +1354,6 @@ shared file carries its old versions, deleted text included, and the app says so
   process, external units, the SIPOC table, the impact report).
 - `docs/MAP_KINDS.md` — operational contract of ADR-040 (RM-07: document and application maps, `system.dependsOnRefs`).
 - `docs/VERSIONS.md` — operational contract of ADR-042 (RM-09: saved versions, states, recovery, comparison).
+- `docs/QUALITY_RECORDS.md` — operational contract of ADR-043 (RM-10: audits, findings, actions, their switch).
 - `docs/DECISIONS-corpus-previo.md` — original text of ADR-001 through ADR-008 (earlier corpus, project then called *Open Process Platform*).
 - `BACKLOG.md` — breakdown into epics and tickets per milestone.

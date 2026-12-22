@@ -327,7 +327,7 @@ repository give identical bytes (ran, with attachments present).
 - **Cycles are impossible**: an entry is a leaf whose bytes are never parsed.
 - **Other objects and maps** reach a file through the document: BPMN's `lila:documentRef`,
   `lila:input` and `lila:output` (RM-01 § 3.1), the evidence of a control (`control.evidenceRefs`,
-  RM-03; a risk has none) and map nodes (RM-02) hold a document id under their own contracts'
+  RM-03; a risk has none), that of a quality record ([RM-10](QUALITY_RECORDS.md) § 6) and map nodes (RM-02) hold a document id under their own contracts'
   rules. Their unresolved-reference diagnostics (`W-REF-SIN-CATALOGO`, #761) are theirs; a resolved
   document whose attachment is missing is not an unresolved reference.
 - The usage index (RM-01 § 4) does not list attachments: an entry has exactly the uses that
@@ -744,7 +744,8 @@ This contract constrains the sessions that build tables, Excel import and typed 
   `records/`, every file the reader did not load: all of them, except in `maps/`, where a valid map
   is loaded and only an excluded map (a newer `formatVersion`, a broken file, a name outside its
   grammar) and any foreign file are kept, and in `records/kpi-observation/` once RM-05 is built, by
-  the same rule, as the version cards of `records/process-version/` once RM-09 is; `processes/<slug>/process.json`; and the catalog and process files the reader
+  the same rule, as the version cards of `records/process-version/` once RM-09 is and the quality
+  records once RM-10 is; `processes/<slug>/process.json`; and the catalog and process files the reader
   excluded as broken or unreadable. **Not** "everything under `maps/`": a map that was loaded is
   part of the document, as it is in an archive, where a loaded map is not in
   `LilaPreserved.entries`. Deleted in the session, it is removed by the next save in place and not
@@ -806,7 +807,8 @@ This contract constrains the sessions that build tables, Excel import and typed 
   behind, empty (ran). An attachment entry is never affected: its name has at
   most 75 bytes after `attachments/`.
 - **"Without attached files"** (§ 9.3) is the copy rule minus exactly the entries under
-  `attachments/` — referenced, V5 and V6 alike — and nothing else.
+  `attachments/` — referenced, V5 and V6 alike — and nothing else. "Without quality records" is the
+  copy rule minus what [RM-10](QUALITY_RECORDS.md) § 8.2 lists.
 - **Attachment entries that are written new** — staged ones (§ 14) — reach a container only if the
   document being saved refers to them. In a folder, writing or removing one **never follows a
   symlink**: when `attachments/` or the entry itself is one, the save is refused (`E-SYMLINK`),
