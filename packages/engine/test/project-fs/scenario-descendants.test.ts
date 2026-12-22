@@ -66,7 +66,7 @@ describe('a write of a parent scenario (#952)', () => {
     const after = stored().scenarioRevisions;
     for (const name of [AS_IS, TO_BE, 'child.scenario.json', 'grandchild.scenario.json']) expect(after[name]).toBe(before[name]! + 1);
     expect(after['other.scenario.json']).toBe(1);
-  });
+  }, 30_000); // two real runs: over the default 5 s on a CI runner
 
   test('a write of a leaf, and a patch that changes nothing, raise nobody else', async () => {
     add({ 'child.scenario.json': child(AS_IS) });
