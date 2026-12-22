@@ -1734,6 +1734,8 @@ export const es: Strings = {
     confirmarBorrar: (nombre: string): string =>
       `¿Borrar «${nombre}» con sus escenarios y corridas? Los demás procesos del proyecto se quedan.`,
     confirmarBorrarEnMapas: 'Estos nodos de mapa lo muestran. Se quedan en sus mapas como marcadores, con el nombre que muestran ahora, sin apuntar a nada:',
+    confirmarBorrarEnRoles: (n: number, roles: string): string =>
+      `${n === 1 ? '1 rol pierde su vínculo' : `${n} roles pierden su vínculo`} con los pools de recursos de este proceso: ${roles}`,
     /** Miga de pan de vuelta desde un proceso llamado (#461). */
     volverA: (nombre: string): string => `Volver a ${nombre}`,
     /** Doble clic en una actividad de llamada cuyo `calledElement` no es un proceso de aquí (#461). */
