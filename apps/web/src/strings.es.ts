@@ -272,6 +272,10 @@ export const es: Strings = {
       `No se pudo abrir la copia de recuperación de la última sesión y se descartó: ${mensaje}`,
     errorEscenarioDesconocido: (ruta: string): string => `escenario desconocido: ${ruta}`,
     problemaDeArchivo: (archivo: string, mensaje: string): string => `${archivo}: ${mensaje}`,
+    avisoCodificacion: (archivo: string, tipo: 'assumed' | 'mismatch' | 'replaced', leido: string, declarado = 'UTF-8'): string =>
+      tipo === 'assumed' ? `${archivo} no es UTF-8 y no declara codificación; se leyó como ${leido}. Revisa los nombres con acentos.`
+      : tipo === 'mismatch' ? `${archivo} declara la codificación ${declarado}, que no coincide con sus bytes; se leyó como ${leido}. Revisa los nombres con acentos.`
+      : `${archivo} tiene bytes que no son ${leido} válido; se sustituyeron por U+FFFD. Revisa los nombres.`,
     avisoEntradasSinRecuperacion: (archivos: string): string =>
       `Este archivo tiene entradas que Lila no interpreta (${archivos}). Se conservan al guardar en un archivo, pero la recuperación automática de este navegador no las incluirá.`,
     faltantesTitulo: 'A esta copia le faltarán archivos',
@@ -2294,7 +2298,7 @@ export const es: Strings = {
       tipoCampo: 'Tipo',
       descripcion: 'Descripción',
       soloLectura: (tipo: string): string => `Este objeto es de un tipo (${tipo}) de una versión más nueva de Lila. Se muestra tal cual y aquí no se puede editar.`,
-      campos: { unitRef: 'Unidad', parentRef: 'Unidad superior', ownerRef: 'Responsable (rol)', url: 'URL', roleRefs: 'Roles que desempeña', positionRefs: 'Puestos que ocupa', head: 'Dirige su unidad', kind: 'Clase', method: 'Método', frequency: 'Frecuencia', key: 'Control clave', evidenceRefs: 'Evidencia', scaleRef: 'Escala', controlRefs: 'Controles', unit: 'Unidad', target: 'Meta', tolerance: 'Tolerancia', direction: 'Sentido', source: 'Fuente', metric: 'Métrica', scenario: 'Escenario' },
+      campos: { external: 'Externa', unitRef: 'Unidad', parentRef: 'Unidad superior', ownerRef: 'Responsable (rol)', url: 'URL', roleRefs: 'Roles que desempeña', positionRefs: 'Puestos que ocupa', head: 'Dirige su unidad', kind: 'Clase', method: 'Método', frequency: 'Frecuencia', key: 'Control clave', evidenceRefs: 'Evidencia', scaleRef: 'Escala', controlRefs: 'Controles', unit: 'Unidad', target: 'Meta', tolerance: 'Tolerancia', direction: 'Sentido', source: 'Fuente', metric: 'Métrica', scenario: 'Escenario' },
       opciones: {
         kind: { preventive: 'Preventivo', detective: 'Detectivo', corrective: 'Correctivo' },
         method: { manual: 'Manual', 'semi-automated': 'Semiautomático', automated: 'Automático' },
@@ -2943,7 +2947,7 @@ export const es: Strings = {
     },
     encabezados: {
       id: 'Id', name: 'Nombre', description: 'Descripción', revision: 'Revisión', attributes: 'Atributos',
-      unitRef: 'Unidad (id)', 'unitRef.name': 'Unidad', parentRef: 'Unidad superior (id)', 'parentRef.name': 'Unidad superior',
+      unitRef: 'Unidad (id)', 'unitRef.name': 'Unidad', parentRef: 'Unidad superior (id)', 'parentRef.name': 'Unidad superior', external: 'Externa',
       ownerRef: 'Propietario (id)', 'ownerRef.name': 'Propietario', url: 'URL', 'attachment.name': 'Adjunto', 'attachment.size': 'Tamaño del adjunto (bytes)',
       process: 'Proceso', type: 'Tipo', lane: 'Carril', subprocess: 'Subproceso', documentation: 'Documentación',
       R: 'Responsable (id)', 'R.name': 'Responsable (R)', A: 'Aprobador (id)', 'A.name': 'Aprobador (A)',

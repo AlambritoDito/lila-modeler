@@ -290,6 +290,10 @@ export const en = {
       `The recovery copy of the last session could not be opened and was discarded: ${mensaje}`,
     errorEscenarioDesconocido: (ruta: string): string => `unknown scenario: ${ruta}`,
     problemaDeArchivo: (archivo: string, mensaje: string): string => `${archivo}: ${mensaje}`,
+    avisoCodificacion: (archivo: string, tipo: 'assumed' | 'mismatch' | 'replaced', leido: string, declarado = 'UTF-8'): string =>
+      tipo === 'assumed' ? `${archivo} is not UTF-8 and declares no encoding; it was read as ${leido}. Check the accented names.`
+      : tipo === 'mismatch' ? `${archivo} declares the encoding ${declarado}, which does not match its bytes; it was read as ${leido}. Check the accented names.`
+      : `${archivo} has bytes that are not valid ${leido}; they were replaced by U+FFFD. Check the names.`,
     /**
      * #92 (owner decision 4 of #127): a `.lila` opened in the browser kept entries this version does
      * not interpret. Saving to a file writes them back; the `localStorage` recovery copy cannot.
@@ -2375,7 +2379,7 @@ export const en = {
       tipoCampo: 'Type',
       descripcion: 'Description',
       soloLectura: (tipo: string): string => `This object is of a type (${tipo}) from a newer version of Lila. It is shown as it is and cannot be edited here.`,
-      campos: { unitRef: 'Unit', parentRef: 'Parent unit', ownerRef: 'Owner (role)', url: 'URL', roleRefs: 'Roles performed', positionRefs: 'Positions held', head: 'Heads its unit', kind: 'Kind', method: 'Method', frequency: 'Frequency', key: 'Key control', evidenceRefs: 'Evidence', scaleRef: 'Scale', controlRefs: 'Controls', unit: 'Unit', target: 'Target', tolerance: 'Tolerance', direction: 'Direction', source: 'Source', metric: 'Metric', scenario: 'Scenario' },
+      campos: { external: 'External', unitRef: 'Unit', parentRef: 'Parent unit', ownerRef: 'Owner (role)', url: 'URL', roleRefs: 'Roles performed', positionRefs: 'Positions held', head: 'Heads its unit', kind: 'Kind', method: 'Method', frequency: 'Frequency', key: 'Key control', evidenceRefs: 'Evidence', scaleRef: 'Scale', controlRefs: 'Controls', unit: 'Unit', target: 'Target', tolerance: 'Tolerance', direction: 'Direction', source: 'Source', metric: 'Metric', scenario: 'Scenario' },
       /** #773: the fixed tokens of a control (RM-03 § 4.6), shown translated. */
       opciones: {
         kind: { preventive: 'Preventive', detective: 'Detective', corrective: 'Corrective' },
@@ -3060,7 +3064,7 @@ export const en = {
     /** The headers of the engine's column keys (RM-03 § 10, #821); a key not named here reads as itself. */
     encabezados: {
       id: 'Id', name: 'Name', description: 'Description', revision: 'Revision', attributes: 'Attributes',
-      unitRef: 'Unit (id)', 'unitRef.name': 'Unit', parentRef: 'Parent unit (id)', 'parentRef.name': 'Parent unit',
+      unitRef: 'Unit (id)', 'unitRef.name': 'Unit', parentRef: 'Parent unit (id)', 'parentRef.name': 'Parent unit', external: 'External',
       ownerRef: 'Owner (id)', 'ownerRef.name': 'Owner', url: 'URL', 'attachment.name': 'Attachment', 'attachment.size': 'Attachment size (bytes)',
       process: 'Process', type: 'Type', lane: 'Lane', subprocess: 'Sub-process', documentation: 'Documentation',
       R: 'Responsible (id)', 'R.name': 'Responsible (R)', A: 'Accountable (id)', 'A.name': 'Accountable (A)',

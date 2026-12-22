@@ -18,7 +18,7 @@
  */
 import { annotatableElements, type AnnotatableElement } from '../bpmn/annotate.js';
 import { messages, type Locale } from '../messages/index.js';
-import { gridOf, readableField, type CatalogObject } from './catalog.js';
+import { gridOf, hasMalformedExternal, readableField, type CatalogObject } from './catalog.js';
 import { kpiUnitConversion, KPI_METRICS } from './catalog-values.js';
 import { compareMeasurements, measurementLine, measurementPath, type Measurement } from './measurements.js';
 import { hasMalformedPoolLinks, type PoolLinkUse } from './pool-links.js';
@@ -43,6 +43,7 @@ export type CatalogWarningCode =
   | 'W-RIESGO-FUERA-DE-ESCALA'
   | 'W-RIESGO-EVALUACION-INCOMPLETA'
   | 'W-ENLACE-POOL'
+  | 'W-UNIDAD-EXTERNA'
   | MeasurementCatalogWarning['code']
   | KpiCatalogWarning['code'];
 
@@ -88,6 +89,15 @@ export interface AssessmentCatalogWarning {
   readonly message: string;
 }
 
+/** `unit.external` holds something that is not a boolean (RM-06 § 7): kept, and it counts as not marked. */
+export interface ExternalUnitCatalogWarning {
+  readonly code: 'W-UNIDAD-EXTERNA';
+  /** The unit, as `unit/<id>`. */
+  readonly object: string;
+  readonly field: 'external';
+  readonly message: string;
+}
+
 /** A warning about the `poolLinks` of a role (RM-03 § 8.2). */
 export interface PoolLinkCatalogWarning {
   readonly code: 'W-ENLACE-POOL';
@@ -128,7 +138,7 @@ export interface MeasurementCatalogWarning {
   readonly message: string;
 }
 
-export type CatalogWarning = ProcessCatalogWarning | ObjectCatalogWarning | AssessmentCatalogWarning | PoolLinkCatalogWarning | KpiCatalogWarning | MeasurementCatalogWarning;
+export type CatalogWarning = ProcessCatalogWarning | ObjectCatalogWarning | AssessmentCatalogWarning | ExternalUnitCatalogWarning | PoolLinkCatalogWarning | KpiCatalogWarning | MeasurementCatalogWarning;
 
 /** The BPMN types `W-ACTIVIDAD-SIN-RESPONSABLE` looks at: tasks, sub-processes and call activities. */
 const ACTIVITY_TYPES: ReadonlySet<string> = new Set([
@@ -257,6 +267,9 @@ export function objectWarnings(
         repeated.set(field, twice);
       }
       if (twice.has(ref)) warnings.push({ code: 'W-REF-DUPLICADA', ...base, message: M['W-REF-DUPLICADA'](at, field, ref) });
+    }
+    if (hasMalformedExternal(object)) {
+      warnings.push({ code: 'W-UNIDAD-EXTERNA', object: at, field: 'external', message: M['W-UNIDAD-EXTERNA'](at) });
     }
     if (object.type === 'risk') warnings.push(...assessmentWarnings(object, grids, options.locale ?? 'en'));
   }

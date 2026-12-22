@@ -492,7 +492,8 @@ same rules. Every subcommand takes the `.lila` as its first positional:
 - `lila catalog create <project.lila> --type role|unit|system|document|position|person|risk-scale|risk|control|kpi --name <name>` creates an
   object with a generated id (`<type>-` and 12 characters) and revision 1. `--description text`,
   `--attribute name=value` (repeatable, in order), `--unit-ref id` (a role or a position),
-  `--parent-ref id` (a unit), `--owner-ref id` and `--url url` (a system or a document),
+  `--parent-ref id` (a unit), `--external`/`--no-external` (a unit that is outside the organization, and
+  with it every unit under it), `--owner-ref id` and `--url url` (a system or a document),
   `--role-ref id` (a position; repeatable, in order), `--head`/`--no-head` (a position),
   `--position-ref id` (a person; repeatable, in order) and `--pool-link process=pool` (a role;
   repeatable; the pool is everything after the first `=`) set its fields. A `person` is personal
@@ -515,7 +516,7 @@ same rules. Every subcommand takes the `.lila` as its first positional:
   optional field (MCP's `null`; in `create`, `""` is stored as given, as MCP stores it);
   `--attribute` replaces the whole list and `--clear-attributes` removes it. So do `--role-ref`,
   `--position-ref` and `--pool-link` with their lists, removed by `--clear-role-refs`,
-  `--clear-position-refs` and `--clear-pool-links`; `--no-head` removes `head`. Likewise
+  `--clear-position-refs` and `--clear-pool-links`; `--no-head` removes `head` and `--no-external` removes `external`. Likewise
   `--control-ref`/`--clear-control-refs`, `--evidence-ref`/`--clear-evidence-refs`, `--band`/`--clear-bands`
   and `--no-key`; the two level lists of a scale are required, so clearing them is refused. A revision other than the object's exits `1` with `E-REVISION`: read it again.
   `create` and `update` refuse (exit `1`) a reference they add to an id that names no object of
@@ -777,7 +778,7 @@ npx lila insights summary examples/pedido.lila
 ```
 Exit code: `0`.
 
-## `kpi` (#965)
+## `kpi` (#965, #966)
 
 What every KPI is worth and whether it meets its target, and its measurements
 ([KPI_MEASUREMENTS.md](KPI_MEASUREMENTS.md)). Every subcommand takes `--json` (what the MCP tool
@@ -796,12 +797,28 @@ returns), `--locale en|es` and `--persons`; ids of persons are left out without 
   `--process` and `--element`; a date with no measurement is refused (`not-found`). For a process
   that is gone, `--process` takes the id the list shows.
 
-`measure` and `unmeasure` write nothing when refused or with `--dry-run`, and refuse a file changed
+- `lila kpi export <project.lila> --out <file.xlsx|file.csv>` writes every measurement as one sheet,
+  `kpi-observation` (KPI_MEASUREMENTS.md § 8.1), with blank rows to fill in where there is no
+  measurement yet. An existing file needs `--force`; the `.lila` itself is never written over. Cells a
+  workbook cannot hold and processes that could not be read are warnings, and so is each KPI left
+  out because its measurement file could not be read. The
+  sheet holds names, ids and `origin` as stored; `--persons` is only about what is printed.
+- `lila kpi import <project.lila> <sheet.xlsx|sheet.csv>` reads such a sheet (§ 8.2) and writes the
+  accepted rows as one change. It prints each measurement added or replaced, with every value
+  discarded, each refusal with its row, column and reason, the ignored columns, the warnings and the
+  counts (`unchanged` rows are only counted). A row with another value than the stored one is refused
+  (`exists`) unless `--replace`, which counts for the whole import. `--dry-run` writes nothing, nor
+  does a sheet that changes nothing. It exits `1` when any row is refused, the other rows written all
+  the same.
+
+`measure`, `unmeasure` and `import` write nothing with `--dry-run`, and refuse a file changed
 since it was read (`E-CAMBIO-EXTERNO`).
 
 ```bash
 lila kpi status hotel.lila --today 2026-12-22
 lila kpi measure hotel.lila kpi-h1ch3ck1nm1n --date 2026-12-31 --value 4.2 --origin "Front desk log"
+lila kpi export hotel.lila --out kpi.xlsx
+lila kpi import hotel.lila kpi.xlsx --dry-run
 ```
 
 ## `mcp`

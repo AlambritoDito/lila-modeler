@@ -192,6 +192,7 @@ impacto ([RM-06](SIPOC_AND_IMPACT.md))— y faltan
 DMN, liberación, colaboración y conectores. Son especificaciones diferidas explícitamente, no
 decisiones ocultas para el PR del primer hito. Esta entrega documental no cambia APIs de ejecución,
 escenarios ni códigos públicos de error.
+[RM-07](MAP_KINDS.md) (tipos de mapa, sesión 14) también está escrito.
 
 ## 4. Aceptación y validación
 

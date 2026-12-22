@@ -216,8 +216,9 @@ export type MeasurementProblem = { readonly kpi: string; readonly row?: number }
   /**
    * A field breaks § 2.3; with `sameAs`, this row and that one give one measurement two contents.
    * With `sheet` (an import), there is no sheet to read, or its column `field` is missing or repeated.
+   * With `alike` (an import), a sheet writes two stored elements the same way and the row equals neither.
    */
-  | { readonly reason: 'invalid'; readonly field?: string; readonly sameAs?: number; readonly sheet?: 'none' | 'missing' | 'repeated' }
+  | { readonly reason: 'invalid'; readonly field?: string; readonly sameAs?: number; readonly sheet?: 'none' | 'missing' | 'repeated'; readonly alike?: boolean }
   /** A cell of a kind its column does not take (§ 8.1). `shown`: its number is not the one on screen. */
   | { readonly reason: 'cell-type'; readonly field: string; readonly cause: 'formula' | 'shown' | 'number' | 'date' }
   /** Rows of one import with the same identity (§ 8.2): `sameAs` is another one. */
@@ -280,6 +281,7 @@ export function measurementProblemText(problem: MeasurementProblem, locale: Loca
       break;
     case 'invalid':
       if (problem.sheet !== undefined) text = T.measurementSheet(problem.sheet, problem.field ?? '');
+      else if (problem.alike === true) text = T.measurementAlike();
       else text = problem.sameAs === undefined ? T.measurementInvalid(problem.field ?? null) : T.measurementRepeated(problem.sameAs);
       break;
     case 'cell-type':

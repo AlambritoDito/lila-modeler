@@ -10,7 +10,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { failStartup, finishStartup, setStartupLocale } from './startup';
-import { parseBpmn, undrawableIds, readAnnotations, readTextNotes, validateBpmnModel, type ValidatedBpmnModel } from '@lila-modeler/engine/bpmn';
+import { parseBpmn, undrawableIds, readAnnotations, readTextNotes, validateBpmnModel, type ValidatedBpmnModel, type EncodingNote } from '@lila-modeler/engine/bpmn';
 import { buildProcessDocument, DOCX_MIME_TYPE, toDocx, toHtml } from '@lila-modeler/engine/process-document';
 import { resolveExtends, resolveScenarioPath, type ResolvedScenario } from '@lila-modeler/engine/schema';
 import { compare } from '@lila-modeler/engine';
@@ -1974,7 +1974,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
     // #92: a `.lila` read with entries this version does not interpret says, once, that the
     // browser's automatic recovery will not carry them (owner decision 4 of #127). Not on the
     // desktop (`window.lila`), whose recovery copy is a `.lila` of its own.
-    const avisos = [...saltados, ...(doc.problems ?? []).map((p) => S.app.problemaDeArchivo(p.file, p.message)), ...[window.lila === undefined ? tomarAvisoRecuperacion(doc.id) : null].filter((a) => a !== null)];
+    const avisos = [...saltados, ...(doc.problems ?? []).map((p) => p.encoding ? S.app.avisoCodificacion(p.file, p.encoding.kind, p.encoding.readAs, p.encoding.declared) : S.app.problemaDeArchivo(p.file, p.message)), ...[window.lila === undefined ? tomarAvisoRecuperacion(doc.id) : null].filter((a) => a !== null)];
     if (avisos.length) setIoError(avisos.join(' · '));
     setProjectId(doc.id); setProjectName(doc.name); setProcesoId(propio.model.id); setArchivo(propio.model.name);
     // Una carpeta sin `*.scenario.json` —un `.bpmn` suelto abierto por doble clic (LILA-072), o
@@ -2254,7 +2254,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
         else if (doc === null) setIoError(S.app.errorRecienteAusente);
         return;
       }
-      let data = { xml: newModelXml(), name: 'model.bpmn' };
+      let data: { xml: string; name: string; encoding?: EncodingNote } = { xml: newModelXml(), name: 'model.bpmn' };
       if (kind === 'bpmn') {
         // File → Import BPMN… (#591). A `.bpmn` the desktop dialog authorized opens where it is,
         // through the same door as a double-click (`openRecent` with its `file`, a loose diagram);
@@ -2272,7 +2272,9 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
       await modelador.comprobar?.(data.xml);
       const doc: ProjectDocument = { version: 1, id: crypto.randomUUID(), name: kind === 'new' ? S.app.proyectoNuevo : data.name.replace(/\.(bpmn|xml)$/i, ''),
         model: { id: parsed.ir.id, name: 'model.bpmn', xml: data.xml, revision: 0 },
-        scenarios: defaultScenarios(parsed.ir), scenarioRevisions: {}, runs: [] };
+        scenarios: defaultScenarios(parsed.ir), scenarioRevisions: {}, runs: [],
+        // #726: said like any other problem of a file that was read.
+        ...(data.encoding ? { problems: [{ file: data.name, message: '', encoding: data.encoding }] } : {}) };
       // An imported file is not a project yet: like a gallery example it opens with no file
       // behind it, and the first Save asks where (no folder dialog, no download up front).
       if (kind === 'bpmn') { if (await activate(doc, true, beforeToken)) adapter.forget?.(); return; }
@@ -2589,7 +2591,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
       if (error !== null) problemas.unshift({ ruta: 'extends', mensaje: error, severidad: 'error' });
       // Sin figura: archivos ilegibles del proyecto, el diagrama que no abrió y los avisos de importar.
       // The list itself also goes to the Simulate dock's Warnings tab (#394).
-      return { ...problemasPorElemento(problemas, { avisos: estado.avisos, errores: projectProblems.length + (estado.error === null ? 0 : 1) }), problemas };
+      return { ...problemasPorElemento(problemas, { avisos: estado.avisos + projectProblems.filter((p) => p.encoding).length, errores: projectProblems.filter((p) => !p.encoding).length + (estado.error === null ? 0 : 1) }), problemas };
     },
     // The locale is in the dependencies for two reasons now: `escenarioResuelto` calls
     // `strings()` inside and this `useMemo` caches the text it returned (LILA-210), and since

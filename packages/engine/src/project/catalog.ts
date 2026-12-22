@@ -50,7 +50,7 @@ export interface CatalogObject {
 const ENVELOPE = ['type', 'id', 'name', 'description', 'revision', 'attributes'] as const;
 export const TYPE_FIELDS: Readonly<Record<KnownCatalogType, readonly string[]>> = {
   role: ['unitRef', 'poolLinks'],
-  unit: ['parentRef'],
+  unit: ['parentRef', 'external'],
   system: ['ownerRef', 'url'],
   document: ['ownerRef', 'url', 'attachment'],
   position: ['unitRef', 'roleRefs', 'head'],
@@ -175,6 +175,15 @@ const FIELD_RULES: Readonly<Record<string, Readonly<Record<string, FieldRule>>>>
     },
   },
 };
+
+/**
+ * #1005: a unit whose `external` holds something that is not a boolean (RM-06 § 3.1). It has no field
+ * rule: the unit stays editable.
+ * @internal
+ */
+export function hasMalformedExternal(object: CatalogObject): boolean {
+  return object.type === 'unit' && Object.hasOwn(object, 'external') && typeof object['external'] !== 'boolean';
+}
 
 /** The type fields of `object` that are invalid on their own (RM-03 § 4.2–§ 4.6), `[]` when none. */
 export function catalogFieldProblems(object: CatalogObject): string[] {

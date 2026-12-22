@@ -797,7 +797,7 @@ export function TablesView({
         return M.sinReferencia(tipo(destino), leida.ids.filter((id) => !nombresCatalogo.has(`${destino}/${id}`) && !antes.includes(id)).join(', '));
       }
     }
-    if (r.reason === 'cell-type' && (r.key === 'head' || r.key === 'key')) return M.noEsBooleano;
+    if (r.reason === 'cell-type' && (r.key === 'head' || r.key === 'key' || r.key === 'external')) return M.noEsBooleano;
     const opciones = tokensDe(r.type, r.key);
     if (r.reason === 'invalid' && opciones !== undefined) return M.noEsOpcion(opciones.join(', '));
     if (r.type === 'kpi' && (r.reason === 'invalid' || r.reason === 'cell-type') && Object.hasOwn(S.kpi.invalido, r.key)) return S.kpi.invalido[r.key as keyof typeof S.kpi.invalido];
