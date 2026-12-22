@@ -33,6 +33,8 @@ export const TAMANOS: Readonly<Record<MapNodeKind, { readonly width: number; rea
   group: { width: 320, height: 160 },
   process: { width: 160, height: 60 },
   label: { width: 160, height: 24 },
+  // RM-07 § 3; no palette entry creates one yet (#1165).
+  object: { width: 180, height: 72 },
 };
 
 /** A new node of `kind` at the origin: a fresh id, the default size, nothing else. */

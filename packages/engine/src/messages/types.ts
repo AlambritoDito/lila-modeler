@@ -134,6 +134,10 @@ export interface OuterCodeMessages {
   'W-MAPA-CICLO': (map: string, node: string, target: string) => string;
   'W-MAPA-PADRE': (map: string, node: string, parent: string) => string;
   'W-MAPA-ENLACE': (map: string, link: string) => string;
+  /** RM-07 § 9 (#1154). `value` is the JSON text of the kind, already cut. */
+  'W-MAPA-TIPO': (map: string, value: string) => string;
+  'W-MAPA-OBJETO-TIPO': (map: string, node: string, type: string) => string;
+  'W-MAPA-OBJETO-AUSENTE': (map: string, node: string, type: string, object: string) => string;
 }
 
 export type CodeMessages = CoreCodeMessages & OuterCodeMessages;
