@@ -581,10 +581,14 @@ these keys, exactly:
   stored entry of its identity is `unchanged`; among the remaining rows, two with the same identity are
   both refused (`duplicate-row`).
 - A conflict is settled by a write with *replace* that brings **one** row for its identity: that value
-  stays as the only one, also when it equals one of the stored entries. `source` or `origin` not given is
-  then taken from the entry it equals, if exactly one, and otherwise as for a new identity. The preview
-  and the answer list **every** value that is discarded. Without *replace* nothing is discarded, and a
-  sheet that brings back every entry of the conflict is `unchanged`.
+  stays as the only one, also when it equals one of the stored entries. `source` or `origin` not given
+  is then taken from the entry it equals, if exactly one, and otherwise as for a new identity. The
+  preview and the answer list **every** value that is discarded. Without *replace* nothing is
+  discarded, and a sheet that brings back every entry of the conflict is `unchanged`. With *replace*,
+  several rows for the identity of a conflict are all refused (`duplicate-row`), equal or not, and
+  nothing of that conflict is written; the only exception is a sheet that brings each of its distinct
+  entries exactly once and no other row for it, which is `unchanged`. This comes before the rule for
+  equal rows above.
 - "Equal" compares each cell given with the cell the export would write for that entry, as the catalog
   import does, and comes before any other check. So **an unmodified export is a no-op**: also for
   measurements in an old unit or without one, of a KPI that is now simulated, or whose process is gone,

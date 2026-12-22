@@ -587,12 +587,15 @@ fila 1 lleva estas claves, exactamente:
 - La exportación escribe una vez las entradas iguales y todas las entradas de un conflicto. Al importar,
   una fila igual a **cualquier** entrada almacenada de su identidad es `unchanged`; entre las filas
   restantes, dos con la misma identidad se rechazan las dos (`duplicate-row`).
-- Un conflicto se resuelve con una escritura con *reemplazar* que trae **una** fila para su identidad: ese
-  valor queda como el único, también cuando es igual a una de las entradas almacenadas. `source` u
-  `origin` sin dar se toman entonces de la entrada a la que es igual, si es exactamente una, y si no como
-  en una identidad nueva. La vista previa y la respuesta enumeran **todos** los valores que se descartan.
-  Sin *reemplazar* no se descarta nada, y una hoja que trae de vuelta todas las entradas del conflicto es
-  `unchanged`.
+- Un conflicto se resuelve con una escritura con *reemplazar* que trae **una** fila para su identidad:
+  ese valor queda como el único, también cuando es igual a una de las entradas almacenadas. `source` u
+  `origin` sin dar se toman entonces de la entrada a la que es igual, si es exactamente una, y si no
+  como en una identidad nueva. La vista previa y la respuesta enumeran **todos** los valores que se
+  descartan. Sin *reemplazar* no se descarta nada, y una hoja que trae de vuelta todas las entradas
+  del conflicto es `unchanged`. Con *reemplazar*, varias filas para la identidad de un conflicto se
+  rechazan todas (`duplicate-row`), iguales o no, y no se escribe nada de ese conflicto; la única
+  excepción es una hoja que trae cada una de sus entradas distintas exactamente una vez y ninguna otra
+  fila para él, que es `unchanged`. Esto va antes de la regla anterior para filas iguales.
 - «Igual» compara cada celda dada con la que la exportación escribiría para esa entrada, como hace la
   importación del catálogo, y va antes de cualquier otra comprobación. Así que **una exportación sin
   modificar no cambia nada**: tampoco con mediciones en una unidad anterior o sin ella, de un KPI que
