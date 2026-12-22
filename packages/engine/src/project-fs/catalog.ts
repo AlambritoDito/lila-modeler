@@ -113,6 +113,9 @@ function localized(error: unknown, file: string, locale: Locale): unknown {
     case 'scale-in-use':
       message = T.catalogScaleInUse(`risk-scale/${p.id}`, p.risks.join(', '));
       break;
+    case 'scale-range':
+      message = T.catalogScaleRange(p.field, p.level, `risk-scale/${p.id}`, p.levels);
+      break;
     case 'replace-scale':
       message = T.catalogReplaceScale(`risk-scale/${p.id}`, `risk-scale/${p.replaceWith}`);
       break;

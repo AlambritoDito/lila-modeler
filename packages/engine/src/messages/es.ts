@@ -337,6 +337,11 @@ export const es: Catalog = {
     'W-REF-SIN-CATALOGO/objeto': (object, field, ref, expected, found) =>
       `${object}: la referencia ${field} "${ref}" no coincide con ningún objeto ${expected} del catálogo${found === undefined ? '' : ` (un ${found} tiene ese id)`}; se conserva tal cual.`,
     'W-REF-DUPLICADA': (object, field, ref) => `${object}: ${field} lista "${ref}" más de una vez; cuenta una vez.`,
+    'W-RIESGO-FUERA-DE-ESCALA': (object, pair, likelihood, impact, scale) =>
+      `${object}: la evaluación ${pair === 'inherent' ? 'inherente' : pair} (${likelihood}, ${impact}) está fuera de la escala ${scale}; se conserva tal cual y no se ubica.`,
+    'W-RIESGO-EVALUACION-INCOMPLETA': (object, pair, field, partner) =>
+      `${object}: la evaluación ${pair === 'inherent' ? 'inherente' : pair} tiene ${field} sin ${partner}; se conserva tal cual y no se ubica.`,
+    'W-RIESGO-EVALUACION-INCOMPLETA/sin-escala': (object) => `${object}: la evaluación tiene valores y no tiene scaleRef; se conserva tal cual y no se ubica.`,
     'W-ENLACE-POOL/proceso': (object, pool, process) =>
       `${object}: el vínculo con el pool de recursos "${pool}" nombra el proceso ${process}, que no está en el repositorio; se conserva tal cual.`,
     'W-ENLACE-POOL/recurso': (object, process, pool) =>

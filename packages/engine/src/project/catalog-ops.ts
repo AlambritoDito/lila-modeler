@@ -21,6 +21,7 @@ import {
   compareCatalogObjects,
   isAdoptableId,
   isCatalogId,
+  gridOf,
   isEditableCatalogObject,
   isKnownCatalogType,
   newCatalogId,
@@ -57,6 +58,7 @@ export type CatalogProblem =
   | { readonly reason: 'no-reference'; readonly field: string; readonly type: string; readonly id: string; readonly found?: string }
   | { readonly reason: 'duplicate-reference'; readonly field: string; readonly id: string }
   | { readonly reason: 'scale-in-use'; readonly id: string; readonly risks: readonly string[] }
+  | { readonly reason: 'scale-range'; readonly field: string; readonly id: string; readonly level: number; readonly levels: number }
   | { readonly reason: 'replace-scale'; readonly id: string; readonly replaceWith: string };
 
 const CODE_OF: Readonly<Record<CatalogProblem['reason'], CatalogErrorCode>> = {
@@ -77,6 +79,7 @@ const CODE_OF: Readonly<Record<CatalogProblem['reason'], CatalogErrorCode>> = {
   'no-reference': 'LILA-CATALOG',
   'duplicate-reference': 'LILA-CATALOG',
   'scale-in-use': 'LILA-CATALOG',
+  'scale-range': 'LILA-CATALOG',
   'replace-scale': 'LILA-CATALOG',
 };
 
@@ -123,6 +126,8 @@ function englishOf(problem: CatalogProblem): string {
       return `${problem.field} lists "${problem.id}" more than once.`;
     case 'scale-in-use':
       return `risk-scale/${problem.id} cannot have that number of levels: these risks hold a higher value: ${problem.risks.join(', ')}.`;
+    case 'scale-range':
+      return `"${problem.field}" is ${problem.level}, above the ${problem.levels} levels of risk-scale/${problem.id}.`;
     case 'replace-scale':
       return `risk-scale/${problem.replaceWith} does not have as many likelihood and impact levels as risk-scale/${problem.id}.`;
   }
@@ -180,8 +185,8 @@ export const SETTABLE: Readonly<Record<string, readonly string[]>> = {
   position: ['unitRef', 'roleRefs', 'head'],
   person: ['positionRefs'],
   'risk-scale': ['likelihoodLevels', 'impactLevels', 'bands'],
-  // The assessment fields of a risk are not settable here: they are written with their own checks (#771).
-  risk: ['ownerRef', 'controlRefs'],
+  // The assessment fields of a risk have checks of their own on top of these (`assessmentProblem`).
+  risk: TYPE_FIELDS.risk,
   control: ['ownerRef', 'kind', 'method', 'frequency', 'key', 'evidenceRefs'],
 };
 /** Every field a request may name: a type that does not take one refuses it (`unknown-field`). */
@@ -404,6 +409,55 @@ export function scaleInUseProblem(catalog: readonly CatalogObject[], before: Cat
   return risks.length === 0 ? null : { reason: 'scale-in-use', id: after.id, risks };
 }
 
+/** What a risk holds on its scale (RM-03 § 6.1): removed with `scaleRef`, never on its own (§ 8.4). */
+const ASSESSMENT_FIELDS = ['inherentLikelihood', 'inherentImpact', 'residualLikelihood', 'residualImpact', 'assessedOn'] as const;
+
+/** `scaleRef` and what a risk holds on that scale: a write that changes one of these is checked whole. */
+const SCALE_FIELDS = ['scaleRef', ...ASSESSMENT_FIELDS] as const;
+const PAIRS = ['inherent', 'residual'] as const;
+
+/**
+ * Why the risk `after` cannot be written (RM-03 § 4.1, § 6.3), `before` being absent for a new one:
+ * half a pair or values without `scaleRef` (`invalid`), or a level above those of its scale in
+ * `catalog`, the catalog as the operation leaves it (`scale-range`). `null` when it can, and for a
+ * write that changes no assessment field. A stored `scaleRef` that matches no scale, and a scale
+ * without a grid, give no range to check; an added `scaleRef` is checked with the other references.
+ * `grids` keeps the level counts of the scales across calls (`gridOf`).
+ * @internal shared by create, update, `assessRisk` and `applyCatalogBatch`.
+ */
+export function assessmentProblem(
+  catalog: readonly CatalogObject[],
+  before: CatalogObject | undefined,
+  after: CatalogObject,
+  grids: Map<CatalogObject, readonly [number, number] | null> = new Map(),
+): CatalogProblem | null {
+  if (after.type !== 'risk' || SCALE_FIELDS.every((field) => after[field] === before?.[field])) return null;
+  for (const pair of PAIRS) {
+    const [likelihood, impact] = [`${pair}Likelihood`, `${pair}Impact`];
+    if ((after[likelihood] === undefined) !== (after[impact] === undefined)) {
+      const [field, partner] = after[likelihood] === undefined ? [likelihood, impact] : [impact, likelihood];
+      return { reason: 'invalid', detail: `"${field}" is missing: a ${pair} assessment has both it and "${partner}", or neither.` };
+    }
+  }
+  if (after.scaleRef === undefined) {
+    const valued = ASSESSMENT_FIELDS.some((field) => field !== 'assessedOn' && after[field] !== undefined);
+    return valued ? { reason: 'invalid', detail: '"scaleRef" is required: an assessment is on a scale.' } : null;
+  }
+  const scale = catalog.find((o) => o.type === 'risk-scale' && o.id === after.scaleRef);
+  if (scale === undefined) return null;
+  let grid = grids.get(scale);
+  if (grid === undefined) grids.set(scale, (grid = gridOf(scale)));
+  if (grid === null) return null;
+  for (const pair of PAIRS) {
+    for (const [axis, levels] of [['Likelihood', grid[0]], ['Impact', grid[1]]] as const) {
+      const field = `${pair}${axis}`;
+      const level = after[field];
+      if (typeof level === 'number' && level > levels) return { reason: 'scale-range', field, id: scale.id, level, levels };
+    }
+  }
+  return null;
+}
+
 /**
  * A new object of `type` with the id `id` and revision 1, `fields` applied and checked; throws
  * `CatalogError` as `createCatalogObject` does. The id is the caller's to choose and check.
@@ -476,9 +530,6 @@ async function rewriteProcesses(
   return { document: withProcesses(document, processes, { repository: document.process !== undefined }), touched };
 }
 
-/** What a risk holds on its scale (RM-03 § 6.1): removed with `scaleRef`, never on its own (§ 8.4). */
-const ASSESSMENT_FIELDS = ['inherentLikelihood', 'inherentImpact', 'residualLikelihood', 'residualImpact', 'assessedOn'] as const;
-
 /**
  * The catalog with the reference fields of other objects that point at `type`/`id` rewritten to
  * `to`, each such object one revision up, and the keys it changed (RM-03 § 8.4). A scalar takes `to`,
@@ -544,6 +595,8 @@ export function createCatalogObject(
   const catalog = [...(document.catalog ?? []), object];
   assertReferences(catalog, object);
   assertPoolLinkProcesses(document, object);
+  const assessed = assessmentProblem(catalog, undefined, object);
+  if (assessed !== null) fail(assessed);
   const after = withCatalog(document, catalog);
   return { document: after, object, changed: true, change: changeOf(document, after, { created: [catalogKey(object)] }) };
 }
@@ -567,6 +620,8 @@ export function updateCatalogObject(
   const catalog = (document.catalog ?? []).map((o) => (o === current ? object : o));
   assertReferences(catalog, object, current);
   assertPoolLinkProcesses(document, object, current);
+  const assessed = assessmentProblem(catalog, current, object);
+  if (assessed !== null) fail(assessed);
   // A new parent may not be the unit itself or one under it (#746); a cycle already in the file stays editable.
   if (current.type === 'unit' && typeof object.parentRef === 'string' && object.parentRef !== current.parentRef) {
     const cycle = parentCycleProblem(document.catalog ?? [], current.id, object.parentRef);
@@ -576,6 +631,96 @@ export function updateCatalogObject(
   if (shrunk !== null) fail(shrunk);
   const after = withCatalog(document, catalog);
   return { document: after, object, changed: true, change: changeOf(document, after, { updated: [catalogKey(object)] }) };
+}
+
+/** The labels of a new default scale, lowest first; `bands` are the names of its four bands. */
+export interface DefaultScaleLabels {
+  readonly likelihoodLevels: readonly string[];
+  readonly impactLevels: readonly string[];
+  readonly bands: readonly string[];
+}
+
+/** The default 5 × 5 of RM-03 § 4.4 in the two UI languages: what the app and the CLI create it with. */
+export const DEFAULT_SCALE_LABELS: Readonly<Record<'en' | 'es', DefaultScaleLabels>> = {
+  en: {
+    likelihoodLevels: ['Rare', 'Unlikely', 'Possible', 'Likely', 'Almost certain'],
+    impactLevels: ['Insignificant', 'Minor', 'Moderate', 'Major', 'Severe'],
+    bands: ['Low', 'Medium', 'High', 'Critical'],
+  },
+  es: {
+    likelihoodLevels: ['Rara', 'Improbable', 'Posible', 'Probable', 'Casi segura'],
+    impactLevels: ['Insignificante', 'Menor', 'Moderado', 'Mayor', 'Grave'],
+    bands: ['Bajo', 'Medio', 'Alto', 'Crítico'],
+  },
+};
+/** The lowest score of each band of the default scale. */
+const DEFAULT_BAND_FROM = [1, 5, 12, 20];
+
+export interface AssessRiskRequest {
+  readonly id: string;
+  readonly baseRevision: number;
+  /** The scale the values are on; left out, the risk's own or the only one of the repository. */
+  readonly scaleRef?: string | undefined;
+  /** `null` clears the pair; left out, it stays as it is. The same for `residual`. */
+  readonly inherent?: { readonly likelihood: number; readonly impact: number } | null | undefined;
+  readonly residual?: { readonly likelihood: number; readonly impact: number } | null | undefined;
+  readonly assessedOn?: string | null | undefined;
+  /** The labels of the scale created when the repository has none; English when left out. */
+  readonly defaultScaleLabels?: DefaultScaleLabels | undefined;
+}
+
+/**
+ * Sets or clears the assessment of the risk `id` (RM-03 § 6, § 11), as one operation: when a pair is
+ * given and the repository has no scale, the default 5 × 5 is created in the same result. Only what
+ * the request gives is written: no value is derived from another, and `controlRefs` and the other
+ * risks are never touched.
+ */
+export function assessRisk(document: ProjectDocument, request: AssessRiskRequest): CatalogOperationResult {
+  const current = getCatalogObject(document, { id: request.id, type: 'risk' });
+  assertEditable(current);
+  if (current.revision !== request.baseRevision) fail({ reason: 'revision', id: current.id, expected: request.baseRevision, actual: current.revision });
+  const catalog = document.catalog ?? [];
+  const fields: Record<string, unknown> = { assessedOn: request.assessedOn };
+  for (const pair of PAIRS) {
+    const given = request[pair];
+    if (given === undefined) continue;
+    if (given !== null && (given.likelihood === undefined || given.impact === undefined)) {
+      fail({ reason: 'invalid', detail: `"${pair}" needs both likelihood and impact.` });
+    }
+    fields[`${pair}Likelihood`] = given === null ? null : given.likelihood;
+    fields[`${pair}Impact`] = given === null ? null : given.impact;
+  }
+
+  // The scale: the one asked for, else the risk's own, else (only for new values) the only one, else a new one.
+  let created: CatalogObject | undefined;
+  const named: unknown = request.scaleRef ?? current.scaleRef;
+  if (named !== undefined) {
+    const missing = referenceProblem(catalog, 'risk-scale', 'scaleRef', String(named));
+    if (missing !== null) fail(missing);
+    fields['scaleRef'] = request.scaleRef;
+  } else if (request.inherent || request.residual) {
+    const scales = catalog.filter((o) => o.type === 'risk-scale');
+    if (scales.length > 1) fail({ reason: 'invalid', detail: '"scaleRef" is required: choose a scale, this repository has several.' });
+    if (scales.length === 0) {
+      const { likelihoodLevels, impactLevels, bands } = request.defaultScaleLabels ?? DEFAULT_SCALE_LABELS.en;
+      created = newCatalogObject('risk-scale', freshId(document, 'risk-scale'), {
+        name: '5 × 5',
+        likelihoodLevels,
+        impactLevels,
+        bands: DEFAULT_BAND_FROM.map((from, at) => ({ name: bands[at], from })),
+      });
+    }
+    fields['scaleRef'] = (scales[0] ?? created)!.id;
+  }
+
+  const object = editedCatalogObject(current, request.baseRevision, fields);
+  if (object === null) return { document, object: current, changed: false, change: changeOf(document, document, {}) };
+  const next = [...catalog.map((o) => (o === current ? object : o)), ...(created === undefined ? [] : [created])];
+  const refused = assessmentProblem(next, current, object);
+  if (refused !== null) fail(refused);
+  const after = withCatalog(document, next);
+  const change = changeOf(document, after, { created: created === undefined ? [] : [catalogKey(created)], updated: [catalogKey(object)] });
+  return { document: after, object, changed: true, change };
 }
 
 /**
