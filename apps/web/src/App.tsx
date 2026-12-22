@@ -18,7 +18,7 @@ import { CompareView } from './CompareView';
 import { runMetaFrom } from './compareWarnings';
 import { catalogToken, changeToken, mapsToken, defaultElement, defaultScenarios, documentToken, encodeProject, escenariosDelProyecto, MODELO_PROYECTO, newModelXml, nextScenarioRevisions, procesoDelProyecto, projectStore, proyectoDeSuelto, readLila, readProject, repositoryToken, tokenPart, tomarAvisoRecuperacion } from './project';
 import { conIds } from './procesoIds';
-import { adoptReference, applyCatalogBatch, applyCatalogEdits, catalogKey, createCatalogObject, createMap, deleteMap, detachProcess, formatVersionOf, mapIndex, resolveMapTarget, serializeMap, updateCatalogObject, updateMap, withMaps, isCurrentRun, newProcessId, processesOf, processIds, processSlug, storedRun, withProcesses, type CatalogBatchResult, type CatalogEdit, type CatalogEditsResult, type CatalogObject, type CatalogOperationResult, type KnownCatalogType, type MapDocument, type MapNode, type ProcessDocument, type ProcessUse } from '@lila-modeler/engine/project';
+import { adoptReference, applyCatalogBatch, applyCatalogEdits, catalogKey, createCatalogObject, createMap, deleteMap, detachProcess, formatVersionOf, mapIndex, resolveMapTarget, serializeMap, updateCatalogObject, updateMap, withMaps, withoutPoolLinksTo, isCurrentRun, newProcessId, processesOf, processIds, processSlug, storedRun, withProcesses, type CatalogBatchResult, type CatalogEdit, type CatalogEditsResult, type CatalogObject, type CatalogOperationResult, type KnownCatalogType, type MapDocument, type MapNode, type ProcessDocument, type ProcessUse } from '@lila-modeler/engine/project';
 import { confirmUpgrade, type UpgradeQuestion } from './catalogUpgrade';
 import { editedSince, nextCatalogUndo, undoCatalogChange, type CatalogUndoEntry } from './catalogUndo';
 import { attemptDelete, rewrittenProcesses, type DeleteChoice, type ReferenceChanges } from './catalogDelete';
@@ -29,7 +29,7 @@ import { TablesView } from './TablesView';
 import { TextualView } from './TextualView';
 import { ProcessTree } from './ProcessTree';
 import { OrgChart } from './OrgChart';
-import { buildIndex, scanProcesses, type ProcessScan, type ScanCache } from './catalogo';
+import { rolesByPool, buildIndex, scanProcesses, type ProcessScan, type ScanCache } from './catalogo';
 import { PestanasProcesos } from './PestanasProcesos';
 import { mapasEnOrden, MapView } from './MapView';
 import type { MapCanvasHandle } from './mapa/MapCanvas';
@@ -1477,6 +1477,14 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
     const doc = documentoConProcesos();
     return etiquetasDeUsos(doc, mapIndex(doc).processes.get(id) ?? []);
   }
+  /** #803: the names, in order, of the roles that lose a pool link with the process at `indice`: the ones `borrarProceso` rewrites. */
+  function rolesConEnlaceAlProceso(indice: number): readonly string[] {
+    const id = procesos[indice]?.id;
+    if (id === undefined) return [];
+    const doc = documentoDelCatalogo();
+    const tocados = new Set(withoutPoolLinksTo(doc, id).updated);
+    return (doc.catalog ?? []).filter((o) => tocados.has(`${o.type}/${o.id}`)).map((o) => o.name).sort((a, b) => a.localeCompare(b));
+  }
   /**
    * #793: «New map…»: an empty map, shown. The first map of a version 1 or 2 project asks the
    * version 3 question first (RM-02 § 1.2); Cancel changes nothing. On yes `fijarExtras` gives every
@@ -1549,6 +1557,24 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
       setIoError(e instanceof Error ? e.message : String(e));
     }
   }
+  /**
+   * #792: the repository as the pool links read it — process ids and names, and the canvas
+   * process's scenarios as they are now. One object per change; the engine is asked by the panel.
+   */
+  const documentoDePools = useMemo((): ProjectDocument | undefined => {
+    if (suelto) return undefined;
+    const base = documentoDelCatalogo(extras);
+    const lista: readonly ProcessDocument[] = procesos.length > 0
+      ? procesos.map((p, i) => (i === activo ? { ...p, scenarios: escenarios } : p))
+      : [{ ...(idSinLista.current !== undefined ? { id: idSinLista.current } : {}), slug: processSlug(projectName), name: projectName,
+        model: base.model, scenarios: escenarios, scenarioRevisions: {}, runs: [] }];
+    return withProcesses(base, lista);
+    // `documentoDelCatalogo` reads the project's identity, listed here.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [suelto, extras, procesos, activo, escenarios, projectId, projectName, procesoId, archivo]);
+  /** #792: the roles linked to each pool of the canvas process, for the Resources step and Results. */
+  const idDelProcesoEnLienzo = procesos.length > 0 ? procesos[activo]?.id : idSinLista.current;
+  const rolesDelProceso = useMemo(() => rolesByPool(extras.catalog ?? [], idDelProcesoEnLienzo), [extras.catalog, idDelProcesoEnLienzo]);
   /** #674: the slug each process is indexed by; a one-process project has no list, and its slug is the project's. */
   const procesosDelCatalogo = procesos.length > 0 ? procesos : [{ slug: processSlug(projectName), name: projectName }];
   const activoDelCatalogo = procesos.length > 0 ? activo : 0;
@@ -1805,7 +1831,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
    * of `activate` that is per process. The mode stays; the scenario goes back to the process's
    * first one, and the overlay and the run in flight belong to the process being left.
    */
-  async function cargarProceso(lista: readonly ProcessDocument[], indice: number, conMapas?: ExtrasRepositorio): Promise<boolean> {
+  async function cargarProceso(lista: readonly ProcessDocument[], indice: number, conExtras?: ExtrasRepositorio): Promise<boolean> {
     const destino = lista[indice];
     if (modelador === null || destino === undefined) return false;
     const parsed = await parseBpmn(destino.model.xml, { scenarios: Object.values(destino.scenarios) });
@@ -1823,8 +1849,8 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
     // Back to one process the project is version 1 again (`snapshot` writes no list), but the
     // entry is kept so the process keeps its name if a second one comes back (QA of #511, nit 9).
     setProcesos([...lista]); setActivo(indice);
-    // #793: the maps of a process delete, in the same update as the list without it.
-    if (conMapas !== undefined) fijarExtras(conMapas);
+    // #793, #803: the maps and the catalog of a process delete, in the same update as the list without it.
+    if (conExtras !== undefined) fijarExtras(conExtras);
     setAvisoLlamada(null);
     return true;
   }
@@ -1899,21 +1925,28 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
     if (procesos.length < 2 || ioLock.current || procesos[indice] === undefined) return;
     // #793: the map nodes that show it become placeholders named after it, applied in the same
     // update as the delete (RM-02 § 7.3); a map on the canvas stays there, drawn with them.
+    // #803: the role pool links that name it go in that update too (RM-03 § 7).
     const id = procesos[indice]!.id;
-    let conMapas: ExtrasRepositorio | undefined;
-    if (id !== undefined && extrasDelRepositorio.current.maps !== undefined) {
+    let cambios: ExtrasRepositorio | undefined;
+    if (id !== undefined) {
       try {
         const separado = detachProcess(documentoConProcesos(), id);
-        if (separado.detached.length > 0) conMapas = extrasDe(separado.document);
+        const limpio = withoutPoolLinksTo(separado.document, id);
+        if (separado.detached.length > 0 || limpio.updated.length > 0) cambios = extrasDe(limpio.document);
       } catch (e) { setIoError(S.mapas.errorCambio(e instanceof Error ? e.message : String(e))); return; }
     }
+    // «Undo last catalog change» stays; what it puts back holds no link to the deleted process.
+    const olvidarEnlaces = (): void => {
+      if (id !== undefined) setDeshacerCatalogo((previa) => previa && { ...previa, before: withoutPoolLinksTo(previa.before, id).document });
+    };
     const borrado = procesos[indice]!.slug;
     slugsBorrados.current.add(borrado);
     if (indice !== activo) {
       const lista = procesos.filter((_, i) => i !== indice);
       setProcesos(lista);
       setActivo(activo > indice ? activo - 1 : activo);
-      if (conMapas !== undefined) fijarExtras(conMapas);
+      if (cambios !== undefined) fijarExtras(cambios);
+      olvidarEnlaces();
       return;
     }
     // The canvas process goes: nothing of it has to be read back, so no loss dialog either.
@@ -1922,7 +1955,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
     setIoError(null);
     try {
       const lista = procesos.filter((_, i) => i !== indice);
-      await cargarProceso(lista, Math.max(0, indice - 1), conMapas);
+      if (await cargarProceso(lista, Math.max(0, indice - 1), cambios)) olvidarEnlaces();
     } catch (e) { setIoError(e instanceof Error ? e.message : String(e)); }
     finally { soltar(); }
   }
@@ -3555,6 +3588,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
    */
   const vistaResultados = corrida !== null && ir !== null
     ? <ResultsView ir={ir} scenario={corrida.scenario} result={corrida.result}
+        roles={rolesDelProceso}
         log={corridaActual === undefined ? undefined : logs.current.get(corridaActual.id)} />
     : <p>{S.app.sinResultados} {runs.length > 0 && S.app.sinCorridaActual}</p>;
 
@@ -3654,6 +3688,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
    */
   const panelEscenario = (
     <ScenarioPanel
+      rolesDePool={suelto ? undefined : { porPool: rolesDelProceso, abrirCatalogo: () => { abrirCatalogo(); } }}
       enVentana={ventanaEscenario !== null}
       archivo={escenarioId}
       escenarios={escenarios}
@@ -3766,7 +3801,9 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
         objeto={objetoPedido}
         indice={indiceCatalogo}
         procesos={procesosDelCatalogo}
-        actualizar={(objeto, campos) => cambiarCatalogo((doc) => updateCatalogObject(doc, { ...campos, id: objeto.id, type: objeto.type, baseRevision: objeto.revision }), true)}
+        documento={documentoDePools}
+        // #792: a new pool link is checked against the processes, which the catalog document leaves out.
+        actualizar={(objeto, campos) => cambiarCatalogo((doc) => updateCatalogObject(campos['poolLinks'] === undefined ? doc : { ...documentoDePools!, ...extrasDe(doc) }, { ...campos, id: objeto.id, type: objeto.type, baseRevision: objeto.revision }), true)}
         puedeDeshacer={deshacerCatalogo !== null}
         onDeshacer={() => void deshacerCambioCatalogo()}
         onIr={(uso) => void irAUso(uso)}
@@ -4496,6 +4533,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
         onBorrarMapa={borrarMapa}
         usosDeMapa={usosDeMapa}
         usosDeProceso={usosDeProceso}
+        rolesDeProceso={rolesConEnlaceAlProceso}
       />
 
       {/* Barra de estado del artefacto: validación, escenario y semilla a la izquierda; densidad

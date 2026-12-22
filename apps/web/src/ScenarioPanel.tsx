@@ -73,6 +73,7 @@ import { compuertaDeSeleccion, esCompuertaRepartible } from './repartoRutas.js';
 import { ListaTiempos, ResumenTiempo } from './PasoTiempos.js';
 import { agruparPorPaso, elementoDeProblema, tareasSinDuracion } from './pasoDeProblema.js';
 import { PasoRecursos, ListaRecursos } from './PasoRecursos.js';
+import type { RolesDePool } from './FichaRecurso.js';
 import { esEscenarioBase } from './RailEscenarios.js';
 import { entradasHuerfanas, sinHuerfanas } from './simulationGate.js';
 import { CAMPOS_DE_PASO, fieldsForStep, marcadoresDe, type ClaseElemento } from './scenarioFields.js';
@@ -340,6 +341,8 @@ export function VistaJson({
  * ------------------------------------------------------------------ */
 
 export interface ScenarioPanelProps {
+  /** #792: shown on a resource's sheet. */
+  rolesDePool?: RolesDePool | undefined;
   /** Nombre de archivo del escenario en edición; es la clave que resuelve `extends`. */
   archivo: string;
   /** Escenarios disponibles por nombre de archivo, **sin resolver**. Incluye el que se edita. */
@@ -443,6 +446,7 @@ export function ScenarioPanel({
   onElegirPaso,
   pasoInicial = null,
   cuerpoOculto = false,
+  rolesDePool,
 }: ScenarioPanelProps): React.JSX.Element {
   const S = useStrings();
   /**
@@ -937,7 +941,7 @@ export function ScenarioPanel({
       case 'resources':
         return (
           <>
-            <PasoRecursos ctx={ctx} ir={ir} avanzado={avanzado} />
+            <PasoRecursos ctx={ctx} ir={ir} avanzado={avanzado} roles={rolesDePool} />
             <ListaRecursos ids={idsPorTipo(['task'])} {...lista} />
           </>
         );

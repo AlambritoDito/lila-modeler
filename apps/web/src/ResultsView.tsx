@@ -65,6 +65,8 @@ export interface ResultsViewProps {
    * histogram. Absent (a run reopened from a `.lila`, the demo) the tab says why there is none.
    */
   log?: LogDeCorrida | undefined;
+  /** #792: by pool key, the catalog roles linked to it. A line under the name; never in an export. */
+  roles?: ReadonlyMap<string, readonly string[]> | undefined;
 }
 
 /* ------------------------------------------------------------------ *
@@ -471,9 +473,23 @@ function flowColumns(): ColumnDef<FlowRow>[] {
 }
 
 /** docs/RESULTS_FORMAT.md §10, tabla "Resources": mismas columnas que `resourcesCsv`. */
-function resourceColumns(unit: BaseTimeUnit): ColumnDef<ResourceRow>[] {
+function resourceColumns(unit: BaseTimeUnit, roles?: ReadonlyMap<string, readonly string[]>): ColumnDef<ResourceRow>[] {
+  const S = strings();
+  const [id, name] = idNameColumns<ResourceRow>();
   return [
-    ...idNameColumns<ResourceRow>(),
+    id!,
+    {
+      ...name!,
+      display: (row) => {
+        const linked = roles?.get(row.id);
+        return linked === undefined ? row.name : (
+          <>
+            {row.name}
+            <span style={{ color: 'var(--fg-muted)', display: 'block' }}>{S.resultados.rol(linked.join(', '))}</span>
+          </>
+        );
+      },
+    },
     numberColumn('resources', 'utilization', (row) => row.metrics.utilization * 100),
     durationColumn('resources', 'busyTime', unit, (row) => row.metrics.busyTime),
     numberColumn('resources', 'fixedCost', (row) => row.metrics.fixedCost),
@@ -648,7 +664,7 @@ export function buildResultCsvExports(
   };
 }
 
-export function ResultsView({ ir, scenario, result, onAnimar, sinLog = false, log }: ResultsViewProps): ReactNode {
+export function ResultsView({ ir, scenario, result, onAnimar, sinLog = false, log, roles }: ResultsViewProps): ReactNode {
   const S = useStrings();
   const [tab, setTab] = useState<Tab>('elements');
   const unit = scenario.run.baseTimeUnit as BaseTimeUnit;
@@ -727,7 +743,7 @@ export function ResultsView({ ir, scenario, result, onAnimar, sinLog = false, lo
       {tab === 'resources' && (
         <DataTable
           title={tabLabels().resources}
-          columns={resourceColumns(unit)}
+          columns={resourceColumns(unit, roles)}
           rows={resourceRows(result, names)}
           rowKey={(row) => row.id}
           csvFilename="resources.csv"
