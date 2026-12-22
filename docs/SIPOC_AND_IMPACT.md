@@ -442,7 +442,8 @@ for calls, then catalog order for units.
   hidden behind one. `ambiguous` on a call whose target is one of several with that id.
 - With nothing reached the report says "Nothing found in N processes", never only an empty list.
 - The engine does not cut. A front end that shows or returns part of a list gives its total. The MCP
-  server returns 200 rows per list unless asked for more, 1,000 at most, with `total` and an `offset`.
+  server pages each list as `get_repository_summary` does today: `total`, one page of rows, and
+  `section` with `offset` for the next one.
 
 ### 6.7 What it does not duplicate
 
@@ -563,7 +564,7 @@ function impactReportCsv(report, options: { locale? }): { text: string; report: 
 | CLI | MCP | |
 | --- | --- | --- |
 | `lila process annotate <file> <element> --supplier unit=<id> --customer role=<id>`, `--clear-suppliers`, `--clear-customers` | `annotate_element` with `suppliers`, `customers` | § 2 |
-| `lila catalog create`/`update … --external true\|false` | `create_catalog_object`, `update_catalog_object` with `external` | § 3 |
+| `lila catalog create`/`update … --external`, `--no-external` | `create_catalog_object`, `update_catalog_object` with `external` | § 3 |
 | `lila insights sipoc <file> [--process slug] [--json] [--xlsx out] [--csv out] [--persons]` | `get_process_sipoc` | § 4 |
 | `lila insights impact <file> --id id [--type type] [--json] [--xlsx out] [--csv out]` | `get_impact_report` | § 6 |
 

@@ -461,8 +461,8 @@ unidades.
 - Cuando no se llega a nada, el informe dice «No se encontró nada en N procesos», nunca solo una lista
   vacía.
 - El motor no corta. Un front end que muestra o devuelve parte de una lista da su total. El servidor
-  MCP devuelve 200 filas por lista salvo que se pidan más, 1.000 como máximo, con `total` y un
-  `offset`.
+  MCP pagina cada lista como hace hoy `get_repository_summary`: `total`, una página de filas, y
+  `section` con `offset` para la siguiente.
 
 ### 6.7 Qué no duplica
 
@@ -587,7 +587,7 @@ function impactReportCsv(report, options: { locale? }): { text: string; report: 
 | CLI | MCP | |
 | --- | --- | --- |
 | `lila process annotate <file> <element> --supplier unit=<id> --customer role=<id>`, `--clear-suppliers`, `--clear-customers` | `annotate_element` con `suppliers`, `customers` | § 2 |
-| `lila catalog create`/`update … --external true\|false` | `create_catalog_object`, `update_catalog_object` con `external` | § 3 |
+| `lila catalog create`/`update … --external`, `--no-external` | `create_catalog_object`, `update_catalog_object` con `external` | § 3 |
 | `lila insights sipoc <file> [--process slug] [--json] [--xlsx out] [--csv out] [--persons]` | `get_process_sipoc` | § 4 |
 | `lila insights impact <file> --id id [--type type] [--json] [--xlsx out] [--csv out]` | `get_impact_report` | § 6 |
 
