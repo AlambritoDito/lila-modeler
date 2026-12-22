@@ -340,7 +340,7 @@ que RM-07 § 4.4 cuenta cada una aparte (su frase cambia con este contrato):
 
 | Dónde | Texto |
 | --- | --- |
-| Al pie de la caja | `Made by N · Used by M` / `Lo producen N · Lo usan M`. Cuando no se puede leer algún proceso, a cada número le sigue `+` |
+| Al pie de la caja | `Made by: N · Used by: M` / `Producido por: N · Usado por: M`, las mismas palabras con cualquier número. Cuando no se puede leer algún proceso, a cada número le sigue `+` |
 | Panel y alternativa en texto | `Made by N processes`, `Made by 1 process`, `Made by no process`, `Made by at least N processes` / `Lo producen N procesos`, `Lo produce 1 proceso`, `No lo produce ningún proceso`, `Lo producen al menos N procesos`; después la frase de RM-07 para `uses` |
 | `mapOutline`, `lila map show`, `get_map` | `madeBy`, antes de `usedBy`, solo en nodos de estos dos tipos: los procesos con un token de la fila `makes` |
 
@@ -375,7 +375,7 @@ ref="product-h0stay0000a1" />` en su `bpmn:process`. `maps/map-data0000001a.json
 | Salida | Qué dice |
 | --- | --- |
 | Relaciones del mapa, en orden | Check-in usa Booking; Check-in produce Booking; Booking se relaciona con Guest (made by) |
-| Cajas | Booking `Lo producen 1 · Lo usan 1`; Guest `Lo producen 0 · Lo usan 0` |
+| Cajas | Booking `Producido por: 1 · Usado por: 1`; Guest `Producido por: 0 · Usado por: 0` |
 | SIPOC de Check-in | Entradas: Booking. Salidas: Booking, Hotel stay. Y sus documentos |
 | Impacto de Room night | Hotel stay (1); Check-in entero a través de Hotel stay (2); cada nodo de Check-in en un mapa, incluido el de arriba (3) |
 | Impacto de Guest | Booking (1), listada y no seguida; su propio nodo en el mapa de arriba (1) |
@@ -525,7 +525,7 @@ incluidos los de solo lectura.
 | Duplicar un proceso | — | La copia las tiene: es un proceso más que produce o usa |
 | Borrar un proceso | Ninguno cambia | Se van con él |
 | Copiar, cortar y pegar un elemento, o cambiar su tipo | — | Se conservan, con el descriptor del § 5.2; sin él, § 5.2 |
-| Importar un proceso de otro repositorio (RM-01 § 3.5) | Los que referencia vienen con él. `componentRefs` y `relatesTo` quedan como estaban, salvo el id de un objeto que el usuario importa como nuevo, que se reescribe en ellos; los ids que no vinieron quedan sin resolver | Se conservan, reescritas en el mismo caso |
+| Importar un proceso de otro repositorio (RM-01 § 3.5): **planeado, sin corte aquí**; hoy solo se importa un archivo BPMN, cuyas referencias se conservan tal cual | Los que referencia vienen con él. `componentRefs` y `relatesTo` quedan como estaban, salvo el id de un objeto que el usuario importa como nuevo, que se reescribe en ellos; los ids que no vinieron quedan sin resolver | Se conservan, reescritas en el mismo caso |
 
 ## 16. Salidas idénticas byte a byte
 
