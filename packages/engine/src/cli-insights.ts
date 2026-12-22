@@ -296,7 +296,7 @@ function impactText(line: Line, report: ImpactReport, locale: Locale): void {
     list(T.impactProcesses(), report.processes, (p) =>
       `${p.name} (${p.slug}${p.id === undefined ? '' : `, ${p.id}`})${p.calls.length === 0 ? '' : ` ← ${p.calls.map((c) =>
         `${elementText(c.element, c.elementName)} → ${c.target}${c.ambiguous === true ? ` (${T.impactAmbiguous()})` : ''}`).join('; ')}`}`);
-    list(T.impactMaps(), report.maps, (m) => `${m.mapName} (${m.map}) · ${elementText(m.node, m.nodeName)} → ${m.process}`);
+    list(T.impactMaps(), report.maps, (m) => `${m.mapName} (${m.map}) · ${elementText(m.node, m.nodeName)} → ${m.process ?? `${m.object!.type}/${m.object!.id}`}`);
   }
   if (report.unreadable.length > 0) block(line, T.insightUnreadableSheet(), report.unreadable.map((p) => `${p.name} (${p.slug}): ${p.message}`), locale);
   impactNotes(line, report, locale);
