@@ -93,7 +93,8 @@ function isDate(value: unknown): boolean {
   const time = Date.parse(`${value}T00:00:00Z`);
   return !Number.isNaN(time) && new Date(time).toISOString().startsWith(value);
 }
-const isLevels = (value: unknown): value is string[] =>
+/** @internal a level list a grid can be built from (RM-03 § 4.4). */
+export const isLevels = (value: unknown): value is string[] =>
   Array.isArray(value) && value.length >= 2 && value.length <= 10 && value.every((label) => typeof label === 'string' && label.trim() !== '');
 const levels: FieldRule = { holds: isLevels, detail: 'must be a list of 2 to 10 labels, none empty.', required: true };
 
@@ -123,6 +124,13 @@ function areBands(value: unknown, scale: CatalogObject): boolean {
   });
 }
 
+/** The tokens of a control's three enum fields (RM-03 § 4.6): what a write accepts and MCP declares. */
+export const CONTROL_TOKENS = {
+  kind: ['preventive', 'detective', 'corrective'],
+  method: ['manual', 'semi-automated', 'automated'],
+  frequency: ['continuous', 'per-event', 'daily', 'weekly', 'monthly', 'quarterly', 'yearly', 'ad-hoc'],
+} as const;
+
 /**
  * The type-field rules of the types whose bad field makes an object read-only rather than excluded
  * (RM-03 § 2.6), by type and then field, in `TYPE_FIELDS` order. A later type adds its entry here.
@@ -151,9 +159,9 @@ const FIELD_RULES: Readonly<Record<string, Readonly<Record<string, FieldRule>>>>
   },
   control: {
     ownerRef: ref,
-    kind: oneOf('preventive', 'detective', 'corrective'),
-    method: oneOf('manual', 'semi-automated', 'automated'),
-    frequency: oneOf('continuous', 'per-event', 'daily', 'weekly', 'monthly', 'quarterly', 'yearly', 'ad-hoc'),
+    kind: oneOf(...CONTROL_TOKENS.kind),
+    method: oneOf(...CONTROL_TOKENS.method),
+    frequency: oneOf(...CONTROL_TOKENS.frequency),
     key: flag,
     evidenceRefs: ID_LIST,
   },

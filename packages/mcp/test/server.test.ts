@@ -63,6 +63,7 @@ test('listTools devuelve todas las tools', async () => {
   expect(names).toEqual([
     'adopt_reference',
     'annotate_element',
+    'assess_risk',
     'compare_scenarios',
     'create_catalog_object',
     'create_process',
@@ -567,6 +568,7 @@ test('`title`, `description` y los `describe()` de las tools están en inglés',
   expect(tools.map((tool) => tool.title).sort()).toEqual([
     'Adopt reference',
     'Annotate element',
+    'Assess risk',
     'Compare scenarios',
     'Create catalog object',
     'Create process',

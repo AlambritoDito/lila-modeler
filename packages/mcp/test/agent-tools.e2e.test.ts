@@ -22,6 +22,7 @@ import { AUDITOR, FRONT_OFFICE, RECEPTIONIST } from '../../engine/test/project/f
 import { DANA, DAY_RECEPTIONIST, hotelOrgRepository, NIGHT_RECEPTIONIST } from '../../engine/test/project/fixtures/hotel-org.js';
 import { hotelPoolsRepository } from '../../engine/test/project/fixtures/hotel-pools.js';
 import { hotelTables } from '../../engine/test/project/fixtures/hotel-tables.js';
+import { DATA_LEAK, NO_SHOW, RECONCILIATION, riskHotelLila, SCALE_5X5, TOKENISATION } from '../../engine/test/project/fixtures/risk-hotel.js';
 import { encodeLila as encodeLilaV1 } from '../../engine/test/project/fixtures/lila-v1.js';
 
 const repo = fileURLToPath(new URL('../../../', import.meta.url));
@@ -398,4 +399,48 @@ test('#786: positions, persons and pool links are written like the CLI, and no m
   for (const name of ['list_catalog', 'get_catalog_object']) {
     expect(tools.find((t) => t.name === name)!.description).toContain('`person` objects are personal data that travels with every copy of the file.');
   }
+}, 120_000);
+
+test('#772: risks, controls, scales and assess_risk answer like the CLI', async () => {
+  const bytes = await riskHotelLila();
+  writeFileSync(join(temp, 'risk-mcp.lila'), bytes);
+  writeFileSync(join(temp, 'risk-cli.lila'), bytes);
+  const cli = (...argv: string[]): { object: Record<string, unknown> } => {
+    const run = spawnSync(process.execPath, [lilaBin, 'catalog', ...argv, '--json'], { cwd: temp, encoding: 'utf8' });
+    expect(run.status, run.stderr).toBe(0);
+    return JSON.parse(run.stdout) as { object: Record<string, unknown> };
+  };
+  const mcp = async (name: string, args: Record<string, unknown>): Promise<Record<string, unknown>> => {
+    const result = await call(name, { project: 'risk-mcp.lila', ...args });
+    expect(result.isError, result.text).toBe(false);
+    return (JSON.parse(result.text) as { object: Record<string, unknown> }).object;
+  };
+
+  const fields = { type: 'control', name: 'Night key count', kind: 'detective', method: 'manual', frequency: 'daily', key: true, evidenceRefs: ['document-h6n1ght4ud1t'] };
+  const made = await mcp('create_catalog_object', fields);
+  const cliMade = cli('create', 'risk-cli.lila', '--type', 'control', '--name', 'Night key count', '--kind', 'detective', '--method', 'manual',
+    '--frequency', 'daily', '--key', '--evidence-ref', 'document-h6n1ght4ud1t').object;
+  expect({ ...made, id: '' }).toEqual({ ...cliMade, id: '' });
+  expect(await mcp('update_catalog_object', { id: RECONCILIATION, baseRevision: 1, evidenceRefs: null, key: false }))
+    .toEqual(cli('update', 'risk-cli.lila', RECONCILIATION, '--base-revision', '1', '--clear-evidence-refs', '--no-key').object);
+  expect(await mcp('update_catalog_object', { id: DATA_LEAK, baseRevision: 1, controlRefs: ['control-h9m1ss1ng0c0', TOKENISATION] }))
+    .toEqual(cli('update', 'risk-cli.lila', DATA_LEAK, '--base-revision', '1', '--control-ref', 'control-h9m1ss1ng0c0', '--control-ref', TOKENISATION).object);
+  expect(await mcp('assess_risk', { id: NO_SHOW, baseRevision: 1, inherent: { likelihood: 2, impact: 3 }, assessedOn: '2026-12-01' }))
+    .toEqual(cli('assess', 'risk-cli.lila', NO_SHOW, '--base-revision', '1', '--inherent', '2,3', '--assessed-on', '2026-12-01').object);
+  expect(await mcp('assess_risk', { id: 'constructor', baseRevision: 1, residual: { likelihood: 1, impact: 1 } })).toMatchObject({ id: 'constructor', residualImpact: 1 });
+  expect(await mcp('get_catalog_object', { id: 'constructor', type: 'risk' })).toMatchObject({ id: 'constructor', type: 'risk' });
+
+  const settled = readFileSync(join(temp, 'risk-mcp.lila'));
+  const refused = async (name: string, args: Record<string, unknown>, text: string): Promise<void> => {
+    const result = await call(name, { project: 'risk-mcp.lila', ...args });
+    expect(result.isError, result.text).toBe(true);
+    expect(result.text).toContain(text);
+  };
+  await refused('assess_risk', { id: NO_SHOW, baseRevision: 2, inherent: { likelihood: 6, impact: 1 } }, 'above the 5 levels');
+  await refused('assess_risk', { id: NO_SHOW, baseRevision: 2, inherent: { likelihood: 1, impact: 1, note: 'x' } }, 'note');
+  await refused('create_catalog_object', { type: 'risk', name: 'x', controlRefs: ['role-h5rc9p4t1n6s'] }, '(a role has that id)');
+  await refused('update_catalog_object', { id: NO_SHOW, baseRevision: 2, scaleRef: SCALE_5X5 }, 'scaleRef');
+  await refused('update_catalog_object', { id: SCALE_5X5, baseRevision: 1, likelihoodLevels: ['a', 'b', 'c'], bands: [{ from: 1, name: 'Low' }] }, 'risk/risk-h9ov3rb00k1n');
+  await refused('delete_catalog_object', { id: 'document-h6n1ght4ud1t' }, 'control/control-');
+  expect(readFileSync(join(temp, 'risk-mcp.lila'))).toEqual(settled);
 }, 120_000);
