@@ -36,6 +36,20 @@ neither is built; the [organizational roadmap](ROADMAP.md) says in what order it
 Entries are written in a canonical order — manifest, model, scenarios sorted by name, runs sorted
 by id — with a fixed timestamp, so saving the same project twice produces identical bytes.
 
+### When a run was saved
+
+A run may carry `savedAt`, the moment it was saved, as JavaScript's `toISOString()` writes it: UTC,
+ending in `Z` (`2026-12-02T09:30:00.000Z`; the fraction of a second is optional). It is optional and
+informational: nothing else in the file depends on it. A run is **undated** when the value is
+missing or has any other form (not a string, no `Z`, an offset, a bare date); it stays valid and the
+value is kept as stored. Runs saved before 2.0 are undated.
+
+The last saved run of a process is the dated run with the latest instant. With no dated run, a run
+of the current model and scenario revisions beats an older one. Remaining ties go to the largest id.
+Two limits: a model edited and then undone counts as changed since the run (the revision only goes
+up), and a `model.bpmn` edited by hand in a folder project without raising the revision is not
+detected.
+
 ## The manifest
 
 ```json

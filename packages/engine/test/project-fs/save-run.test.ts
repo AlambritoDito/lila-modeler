@@ -65,6 +65,7 @@ describe('lila run --save', () => {
     expect(document.runs).toHaveLength(1);
     const [run] = document.runs;
     expect(runProblem(run)).toBeNull();
+    expect(run!.savedAt).toBe(new Date(Date.parse(run!.savedAt!)).toISOString());
     expect(run!.scenarioName).toBe('to-be-3-cajeros.scenario.json');
     expect(isCurrentRun(run!, document.model.revision, document.scenarioRevisions)).toBe(true);
     expect(run!.inputs.xml).toBe(document.model.xml);

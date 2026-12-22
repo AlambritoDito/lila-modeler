@@ -414,6 +414,7 @@ export class DesktopStore implements ProjectSessionStore {
     const run: StoredRun = {
       id: crypto.randomUUID(),
       scenarioName: fileName,
+      savedAt: new Date().toISOString(),
       result,
       inputs: {
         modelRevision: base.model.revision,
