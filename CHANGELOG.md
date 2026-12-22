@@ -43,6 +43,13 @@ of risks and controls; their screens in the app come in the next one.
   warnings, `lila catalog assess` and the `assess_risk` tool.
 - **Risk views in the engine (#799, #800)**: heatmap, risk-control matrix, coverage and process risk
   register, with CSV and Excel output. A missing assessment is never shown as zero.
+- **`lila risk` (#777)**: heatmap, risk-control matrix and process register from the CLI, and the same
+  views as read-only MCP tools.
+- **Process documents (#779)**: a Word or HTML process document lists the risks and controls of every
+  element, with their assessment and what is missing. Documents without references are unchanged.
+- **Catalog sheets (#880)**: positions, persons, risks, controls and risk scales in the CSV and Excel
+  export and import of the engine, the CLI and MCP. The Tables dialog of the app
+  already lists the new types, some of them with untranslated names; the next version finishes it.
 
 ### Changed
 
@@ -53,7 +60,7 @@ of risks and controls; their screens in the app come in the next one.
 ### Fixed
 
 - In the list pickers of the catalog panel, removing or emptying a row no longer leaves the keyboard
-  on the button that removes another one.
+  on the button that removes another one; the same for the pool links of a role (#792).
 - An Excel or CSV export with more than about 125,000 replaced characters no longer fails.
 
 ## [2.0.0-alpha.5] - 2026-12-21
