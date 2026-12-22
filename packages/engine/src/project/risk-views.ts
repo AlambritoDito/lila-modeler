@@ -100,7 +100,8 @@ export interface ProcessRegister {
 
 const collator = new Intl.Collator('en', { sensitivity: 'base' });
 const byText = (a: string, aId: string, b: string, bId: string): number => collator.compare(a, b) || (aId < bId ? -1 : aId > bId ? 1 : 0);
-const byName = (a: CatalogObject, b: CatalogObject): number => byText(a.name, a.id, b.name, b.id);
+/** @internal The order of every list of objects here: name (`en` collation), then id. */
+export const byName = (a: CatalogObject, b: CatalogObject): number => byText(a.name, a.id, b.name, b.id);
 
 interface Scale {
   /** Likelihood and impact level counts; absent on a read-only scale without a grid (RM-03 § 2.6). */
