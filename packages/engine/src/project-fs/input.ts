@@ -138,9 +138,11 @@ async function readLila(
 export function unreadableLila(error: unknown, path: string, locale: Locale): unknown {
   if (!(error instanceof ProjectFormatError)) return error;
   const C = messages(locale).cli;
-  if (error.reason === 'inflated') return new Error(C.lilaUnreadable(path, `E-LIMITE-ARCHIVO: ${C.lilaInflated()}`));
-  const why = error.damagedEntry === undefined ? error.message : C.lilaChecksum(JSON.stringify(error.damagedEntry));
-  return new Error(C.lilaUnreadable(path, `${error.code}: ${why}`));
+  const [code, why] =
+    error.reason === 'inflated'
+      ? ['E-LIMITE-ARCHIVO', C.lilaInflated()]
+      : [error.code, error.damagedEntry === undefined ? error.message : C.lilaChecksum(JSON.stringify(error.damagedEntry))];
+  return new Error(C.lilaUnreadable(path, `${code}: ${why}`));
 }
 
 function lilaProcessOf(
