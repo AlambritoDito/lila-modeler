@@ -233,6 +233,15 @@ matriz RACI:
   atributo extendido, comprobado contra las definiciones de atributos del proyecto (`id=` quita el
   valor; los atributos que no se dan se quedan). Imprime el elemento como queda; `--json` imprime
   `{ file, process, elementId, dryRun, changed, written, before, after }`.
+- `--supplier unit=<id>|role=<id>` y `--customer unit=<id>|role=<id>` (repetibles) reemplazan los
+  proveedores o los clientes de un proceso ([SIPOC_AND_IMPACT.md](SIPOC_AND_IMPACT.md) § 2);
+  `--clear-suppliers` y `--clear-customers` los vacían. Junto con la opción de la misma lista son un
+  error de uso. El elemento es el proceso o un pool que tenga uno. El texto se parte en el primer
+  `=`, y un id que el catálogo no tiene se escribe como lo escribe `--ref` (`lila validate` lo
+  avisa). Un `type` distinto de `role` o `unit` se rechaza salvo que el proceso ya tenga esa misma
+  entrada. Las entradas escritas a mano en el pool del proceso se quitan de él, y la respuesta dice
+  cuántas (`removedFromPools` en `--json`, donde `before` y `after` listan los proveedores y
+  clientes del proceso).
 - `lila process raci <proyecto.lila>` imprime la matriz RACI: una fila por elemento con
   responsabilidades, en el orden del documento del proceso (`lila export doc`), una columna por
   rol. `--json` imprime `{ file, process, roles, rows }`; `--csv` imprime `id,name,lane,<roles>`
@@ -792,6 +801,17 @@ proyecto se rechaza.
   vínculos con pools y destinos de mapa sin resolver, objetos sin uso, riesgos sin control o sin
   evaluación y elementos con un riesgo sin control. Cada sección dice cuánto revisó, si no se revisó
   y por qué, y si es parcial porque un proceso no se pudo leer.
+- `lila insights sipoc <proyecto.lila> [--process slug] [--csv salida.csv]`: la tabla SIPOC de un
+  proceso ([SIPOC_AND_IMPACT.md](SIPOC_AND_IMPACT.md) § 4): un bloque por cada `bpmn:process` de su
+  modelo, con proveedores, entradas, tareas (en orden de lectura), salidas y clientes. Las columnas
+  no se relacionan por fila. `--process` acepta también el id del proceso y, cuando el slug de un
+  proceso es el id de otro, gana el id. Dice cuántos objetos de datos están dibujados y no se
+  listan, cuántas referencias no pertenecen a ningún proceso y, en un proyecto sin catálogo
+  (versión 1 o 2), que los ids no se buscaron. Un modelo que no se puede leer imprime la razón en
+  vez de una tabla y sale con `0`, como `insights process`. `--json` imprime lo que devuelve
+  `get_process_sipoc`. `--xlsx` y `--csv` (uno, o los dos a la vez) escriben las exportaciones del
+  § 4.7; no se escribe ninguno si uno de ellos ya existe y no se da `--force`. El CSV no lleva los
+  dos conteos, así que el comando los imprime.
 
 Todos aceptan `[--json] [--xlsx salida.xlsx [--force]] [--persons] [--locale en|es]`. Sin flags
 imprimen texto. `--json` imprime la respuesta entera. `--xlsx` escribe el mismo libro que el motor de

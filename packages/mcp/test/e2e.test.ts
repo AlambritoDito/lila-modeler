@@ -83,6 +83,7 @@ test('`lila mcp` sirve sus tools por stdio', async () => {
     'get_process_card',
     'get_process_outline',
     'get_process_risks',
+    'get_process_sipoc',
     'get_project',
     'get_raci_matrix',
     'get_repository_summary',

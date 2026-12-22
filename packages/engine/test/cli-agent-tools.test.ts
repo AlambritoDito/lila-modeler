@@ -12,8 +12,10 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
 import { main } from '../src/cli.js';
-import { decodeLila, elementTableCsv, elementTableWorkbook, encodeLila, raciView, repositoryElementTable, type ProjectDocument } from '../src/project/index.js';
+import { decodeLila, processesOf, elementTableCsv, elementTableWorkbook, encodeLila, raciView, repositoryElementTable, withProcesses, type ProjectDocument } from '../src/project/index.js';
 import { readCsv } from '../src/scenario-sheets.js';
+import { insightsHotelLila } from './project/fixtures/insights-hotel.js';
+import { GUEST, NIGHT_CLEANING, PERSON_SUPPLIER, sipocHotelLila } from './project/fixtures/sipoc-hotel.js';
 import { hotelTables, hotelTablesIds } from './project/fixtures/hotel-tables.js';
 
 const sha = (bytes: Uint8Array | string): string => createHash('sha256').update(bytes).digest('hex');
@@ -105,4 +107,86 @@ test('refusals: an unknown process, a folder, no project', async () => {
   expect(unknown.err).toContain('has no process "nope"; its processes are: check-in, billing, check-out, archive.');
   expect((await lila('process', 'elements', scratch)).err).toContain('is not a .lila file.');
   expect((await lila('process', 'elements')).err).toContain('expected <project.lila>.');
+});
+
+/* process annotate --supplier/--customer (#1011) */
+
+const FINANCE_UNIT = 'unit-h4fn2c3e7a9z';
+
+function writeBytes(name: string, bytes: Uint8Array): string {
+  const file = join(scratch, name);
+  writeFileSync(file, bytes);
+  return file;
+}
+const modelOf = (file: string, slug: string): string => processesOf(decodeLila(new Uint8Array(readFileSync(file)))).find((p) => p.slug === slug)!.model.xml;
+const hash = (file: string): string => sha(readFileSync(file));
+const annotate = (file: string, element: string, slug: string, ...argv: string[]) =>
+  lila('process', 'annotate', file, element, '--process', slug, ...argv);
+
+test('customers are written once, a dry run writes nothing and --clear-customers gives the model back', async () => {
+  const file = writeBytes('insights.lila', await insightsHotelLila());
+  const [before, original] = [hash(file), modelOf(file, 'billing')];
+  const customers = ['--customer', `unit=${FINANCE_UNIT}`, '--customer', `role=${GUEST}`];
+  expect((await annotate(file, 'Process_Billing', 'billing', ...customers, '--dry-run')).code).toBe(0);
+  expect(hash(file)).toBe(before);
+  const first = await annotate(file, 'Process_Billing', 'billing', ...customers);
+  expect(first.code, first.err).toBe(0);
+  expect(first.out).toContain(`Customers: unit=${FINANCE_UNIT}, role=${GUEST}`);
+  expect(modelOf(file, 'billing')).toContain(`<lilasipoc:customer type="unit" ref="${FINANCE_UNIT}" />`);
+  expect(modelOf(file, 'billing')).toContain(`<lilasipoc:customer type="role" ref="${GUEST}" />`);
+  const written = hash(file);
+  expect((await annotate(file, 'Process_Billing', 'billing', ...customers)).code).toBe(0);
+  expect(hash(file)).toBe(written);
+  expect((await annotate(file, 'Process_Billing', 'billing', '--clear-customers')).code).toBe(0);
+  expect(modelOf(file, 'billing')).toBe(original);
+});
+
+test('an unknown type is carried where it is and refused elsewhere; the file stays', async () => {
+  const file = writeBytes('sipoc.lila', await sipocHotelLila());
+  const kept = `<lilasipoc:supplier type="person" ref="${PERSON_SUPPLIER}" />`;
+  expect(modelOf(file, 'check-in')).toContain(kept);
+  const carried = await annotate(file, 'Process_CheckIn', 'check-in', '--supplier', `person=${PERSON_SUPPLIER}`, '--supplier', `unit=${NIGHT_CLEANING}`, '--supplier', 'unit=a=b', '--json');
+  expect(carried.code, carried.err).toBe(0);
+  expect(modelOf(file, 'check-in')).toContain(kept);
+  expect(modelOf(file, 'check-in')).toContain('type="unit" ref="constructor"');
+  expect(modelOf(file, 'check-in')).toContain('ref="a=b"');
+  const before = hash(file);
+  const refusals: [string, string[], RegExp][] = [
+    ['Process_Billing', ['--supplier', `person=${PERSON_SUPPLIER}`], /a supplier or customer is a role or a unit, not "person"\./],
+    ['Process_Billing', ['--supplier', `person=${PERSON_SUPPLIER}`, '--lang', 'es'], /un proveedor o cliente es un rol o una unidad, no "person"\./],
+    ['Process_Billing', ['--supplier', 'unit='], /supplier/],
+    ['Task_Invoice', ['--supplier', `unit=${FINANCE_UNIT}`], /suppliers and customers go on a process, or on a pool that has one\./],
+    ['Process_Billing', ['--supplier', 'unit'], /--supplier/],
+    ['Process_Billing', ['--supplier', `unit=${FINANCE_UNIT}`, '--clear-suppliers'], /--supplier and --clear-suppliers cannot be used together\./],
+    ['Process_Billing', ['--customer', `unit=${FINANCE_UNIT}`, '--clear-customers'], /--customer and --clear-customers cannot be used together\./],
+  ];
+  for (const [element, argv, message] of refusals) {
+    const result = await annotate(file, element, 'billing', ...argv);
+    expect(result.code, argv.join(' ')).toBe(1);
+    expect(result.err).toMatch(message);
+    expect(hash(file)).toBe(before);
+  }
+});
+
+test('entries written by hand on the pool are removed by a write of the process, and counted', async () => {
+  const document = decodeLila(new Uint8Array(await sipocHotelLila()));
+  const processes = processesOf(document).map((p) => p.slug !== 'billing' ? p : {
+    ...p,
+    model: {
+      ...p.model,
+      xml: p.model.xml.replace('<bpmn:process ', '<bpmn:collaboration id="Collab"><bpmn:participant id="Pool" processRef="Process_Billing"><bpmn:extensionElements><lilasipoc:supplier type="role" ref="role-hand" /></bpmn:extensionElements></bpmn:participant></bpmn:collaboration><bpmn:process '),
+    },
+  });
+  const file = writeBytes('pool.lila', await encodeLila(withProcesses(document, processes, { repository: true })));
+  const argv = ['--supplier', `unit=${FINANCE_UNIT}`, '--supplier', 'role=role-hand'];
+  const dry = JSON.parse((await annotate(file, 'Process_Billing', 'billing', ...argv, '--dry-run', '--json')).out) as { removedFromPools: number; before: { suppliers: unknown[] } };
+  expect(dry.removedFromPools).toBe(1);
+  expect(dry.before.suppliers).toEqual([{ type: 'role', ref: 'role-hand' }]);
+  expect((await annotate(file, 'Process_Billing', 'billing', ...argv, '--dry-run')).out).toContain('1 supplier or customer entry written on a pool of the process would be removed');
+  // The pool as the element: the same list, on the process.
+  const done = await annotate(file, 'Pool', 'billing', ...argv);
+  expect(done.out).toContain('was removed from it');
+  expect(done.out).toContain(`Suppliers: unit=${FINANCE_UNIT}, role=role-hand`);
+  const again = JSON.parse((await annotate(file, 'Pool', 'billing', ...argv, '--json')).out) as { changed: boolean; removedFromPools: number };
+  expect(again).toMatchObject({ changed: false, removedFromPools: 0 });
 });
