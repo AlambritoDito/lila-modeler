@@ -33,6 +33,7 @@ import {
   type ProcessDocument,
   type ProjectDocument,
 } from '../project/index.js';
+import { lilaEncodingWarning } from './bpmn-file.js';
 import { readBpmnArgument, withDiagram } from './agent-tools.js';
 import { pruneScenarios, scenarioErrors, type ScenarioRemoval } from './edit.js';
 import { lilaWritten, openLilaProcess, writeLilaProject, type LilaProcess } from './input.js';
@@ -61,6 +62,8 @@ export interface LilaProcessBpmn {
   readonly revision: number;
   /** The model as stored, byte for byte. */
   readonly xml: string;
+  /** #726: set when the model inside the `.lila` is not UTF-8. */
+  readonly encodingWarning?: string;
 }
 
 /** The model XML of one process of `file`, as stored. Writes nothing. */
@@ -70,7 +73,8 @@ export async function readLilaProcessBpmn(
 ): Promise<LilaProcessBpmn> {
   const input = await openLilaProcess(file, options);
   const { model } = input.process;
-  return { file: input.file, process: input.process.slug, processId: model.id, revision: model.revision, xml: model.xml };
+  const warned = lilaEncodingWarning(input, options.locale ?? 'en');
+  return { file: input.file, process: input.process.slug, processId: model.id, revision: model.revision, xml: model.xml, ...warned };
 }
 
 export interface PutLilaProcessBpmnRequest {
@@ -127,7 +131,7 @@ function idsOf(ir: ProcessIR): Map<string, string> {
     if (node.subprocessId !== undefined && !ids.has(node.subprocessId)) ids.set(node.subprocessId, 'subProcess');
   }
   for (const id of Object.keys(ir.flows)) ids.set(id, 'flow');
-  for (const [irId, original] of Object.entries(ir.source.originalIds)) if (!ids.has(original)) ids.set(original, ids.get(irId) ?? '');
+  for (const [irId, original] of Object.entries(ir.source.originalIds)) if (!ids.has(original) && ids.has(irId)) ids.set(original, ids.get(irId)!);
   return ids;
 }
 
@@ -180,6 +184,7 @@ export async function putLilaProcessBpmn(request: PutLilaProcessBpmnRequest): Pr
   }
   const ir = report.ir;
   const notes: string[] = report.errors.map((problem) => T.unsimulatableNote(problemText(problem)));
+  if (source.encodingWarning !== undefined) notes.unshift(source.encodingWarning);
 
   // #630: a model without a diagram gets one; one left undrawn is kept as given, with a note (#645).
   let xml = source.xml;

@@ -29,6 +29,7 @@ import {
   catalogKey,
   REFERENCE_FIELDS,
   referencesOf,
+  isUnknownParty,
   usageIndex,
   type CatalogUse,
   type ProcessUse,
@@ -140,8 +141,8 @@ export interface MeasurementCatalogWarning {
 
 export type CatalogWarning = ProcessCatalogWarning | ObjectCatalogWarning | AssessmentCatalogWarning | ExternalUnitCatalogWarning | PoolLinkCatalogWarning | KpiCatalogWarning | MeasurementCatalogWarning;
 
-/** The BPMN types `W-ACTIVIDAD-SIN-RESPONSABLE` looks at: tasks, sub-processes and call activities. */
-const ACTIVITY_TYPES: ReadonlySet<string> = new Set([
+/** @internal The BPMN types `W-ACTIVIDAD-SIN-RESPONSABLE` looks at: tasks, sub-processes and call activities. */
+export const ACTIVITY_TYPES: ReadonlySet<string> = new Set([
   'bpmn:Task',
   'bpmn:UserTask',
   'bpmn:ManualTask',
@@ -452,7 +453,7 @@ export async function lintCatalog(
     const seen = new Set<string>();
     for (const use of usage.unresolved) {
       if (!isProcessUse(use) || use.slug !== process.slug) continue;
-      const key = `${use.element}\n${use.relation}\n${use.id}`;
+      const key = JSON.stringify([use.element, use.relation, use.id]);
       if (seen.has(key)) continue;
       seen.add(key);
       warnings.push({
@@ -462,7 +463,9 @@ export async function lintCatalog(
         relation: use.relation,
         type: use.type,
         ref: use.id,
-        message: M['W-REF-SIN-CATALOGO'](label, use.element, use.relation, use.id, use.type),
+        message: isUnknownParty(use.relation)
+          ? M['W-REF-SIN-CATALOGO/tipo'](label, use.element, use.relation, use.id)
+          : M['W-REF-SIN-CATALOGO'](label, use.element, use.relation, use.id, use.type),
       });
     }
     const elements = await annotatableElements(process.model.xml);

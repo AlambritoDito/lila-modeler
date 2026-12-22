@@ -3,6 +3,7 @@
  * extension, the tree bpmn-js holds: what `Modelador.referencias` does to it must leave the diagram
  * with the references the engine's rewrite (#672) leaves in the XML of the other processes.
  */
+import { LILA_MODDLE } from '@lila-modeler/engine/bpmn';
 import { BpmnModdle } from 'bpmn-moddle';
 import { adoptReference, processesOf, withCatalog, type CatalogObject, type ProjectDocument } from '@lila-modeler/engine/project';
 import { describe, expect, it } from 'vitest';
@@ -122,5 +123,53 @@ describe('catalog references on the live canvas (#675)', () => {
     expect(referencias(elementsById['Process_CheckIn']!)).toEqual([]);
     applyReferenceChanges(rootElement, reescrito.revert, crear);
     expect(referencias(elementsById['Process_CheckIn']!)).toEqual([`controlRef ${RECONCILIATION}`]);
+  });
+});
+
+describe('suppliers and customers on the live canvas (#1004)', () => {
+  const SIPOC_XML = `<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:lila="https://lila-modeler.org/schema/bpmn/1" xmlns:lilasipoc="https://lila-modeler.org/schema/bpmn/sipoc/1" id="D" targetNamespace="urn:test">
+  <bpmn:process id="P"><bpmn:extensionElements>
+    <lilasipoc:supplier type="unit" ref="unit-desk" note="kept" />
+    <lilasipoc:supplier type="person" ref="person-x" />
+    <lilasipoc:supplier ref="unit-desk" />
+    <lilasipoc:customer type="unit" ref="unit-desk" />
+    <lila:versionTag value="1.0" />
+  </bpmn:extensionElements></bpmn:process>
+  <bpmn:process id="Q"><bpmn:extensionElements><lilasipoc:customer type="unit" ref="unit-desk" /><lila:versionTag value="1.0" /></bpmn:extensionElements></bpmn:process>
+</bpmn:definitions>`;
+  const desk: CatalogObject = { type: 'unit', id: 'unit-desk', name: 'Booking desk', revision: 1 };
+  const front: CatalogObject = { type: 'unit', id: 'unit-front', name: 'Reception desk', revision: 1 };
+  const doc = withCatalog({ ...DOC, model: { ...DOC.model, xml: SIPOC_XML } }, [desk, front]);
+
+  async function live() {
+    const moddle = BpmnModdle(LILA_MODDLE);
+    const { rootElement } = await moddle.fromXML(SIPOC_XML, 'bpmn:Definitions') as unknown as { rootElement: ModdleNode };
+    const xml = async (): Promise<string> => (await moddle.toXML(rootElement as never, { format: true })).xml;
+    return { rootElement, xml, create: (type: string, attributes: Record<string, unknown>) => moddle.create(type, attributes) as unknown as ModdleNode };
+  }
+
+  for (const choice of [{ removeReferences: true }, { replaceWith: front.id }] as const) {
+    it(`a delete with ${Object.keys(choice)[0]} leaves the engine's elements, and its undo the ones before`, async () => {
+      const attempt = await attemptDelete(doc, desk, choice);
+      if (attempt.state !== 'deleted') throw new Error('refused');
+      const [rewritten] = await rewrittenProcesses(doc, attempt.result);
+      const canvas = await live();
+      const before = await canvas.xml();
+      applyReferenceChanges(canvas.rootElement, rewritten!.apply, canvas.create);
+      const parsed = await BpmnModdle(LILA_MODDLE).fromXML(rewritten!.after.model.xml, 'bpmn:Definitions');
+      expect(await canvas.xml()).toBe((await BpmnModdle(LILA_MODDLE).toXML(parsed.rootElement, { format: true })).xml);
+      applyReferenceChanges(canvas.rootElement, rewritten!.revert, canvas.create);
+      // Type, other attributes and place included.
+      expect(await canvas.xml()).toBe(before);
+    });
+  }
+
+  it('keeps the copies of a repeated one that the change does not touch', async () => {
+    const xml = SIPOC_XML.replace('<lila:versionTag', '<lilasipoc:customer type="unit" ref="unit-front" />'.repeat(2) + '<lila:versionTag');
+    const attempt = await attemptDelete({ ...doc, model: { ...doc.model, xml } }, desk, { removeReferences: true });
+    if (attempt.state !== 'deleted') throw new Error('refused');
+    const [rewritten] = await rewrittenProcesses({ ...doc, model: { ...doc.model, xml } }, attempt.result);
+    expect(rewritten!.apply.get('P')!.filter((r) => r.id === front.id)).toHaveLength(2);
   });
 });

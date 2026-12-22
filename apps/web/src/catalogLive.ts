@@ -1,6 +1,6 @@
 /**
- * Catalog references on the live canvas (#675): sets the `lila:responsibility` / `lila:*Ref` values
- * of an element's business object to a given list, **outside the command stack**. A catalog delete
+ * Catalog references on the live canvas (#675): sets the `lila:responsibility` / `lila:*Ref` /
+ * `lilasipoc:supplier` / `customer` values of an element's business object to a given list, **outside the command stack**. A catalog delete
  * (*replace with*, *remove references*), an adopt that rewrites and their undo change the process
  * on the canvas this way, so its ⌘Z history is neither extended nor emptied (RM-01 § 3.4: the
  * catalog change is one operation of its own, undone by «Undo last catalog change»).
@@ -28,12 +28,21 @@ const RELATION_OF: Readonly<Record<string, string>> = {
   'lila:RiskRef': 'riskRef', 'lila:ControlRef': 'controlRef', 'lila:KpiRef': 'kpiRef',
 };
 const TYPE_OF: Readonly<Record<string, string>> = Object.fromEntries(Object.entries(RELATION_OF).map(([type, relation]) => [relation, type]));
+/** The elements with a `type` and a `ref` (RM-06 § 2.1), listed as `<name>:<type>`. */
+const PARTY_OF: Readonly<Record<string, string>> = { 'lilasipoc:Supplier': 'supplier', 'lilasipoc:Customer': 'customer' };
+
+/**
+ * What a change took out of each element, so that its undo puts back the same objects, with the
+ * attributes a relation and an id do not say, and where they were.
+ */
+const REMOVED = new WeakMap<ModdleNode, { values: ModdleNode[]; at?: number; holder?: ModdleNode }>();
 
 const text = (value: unknown): string => (typeof value === 'string' ? value : '');
 
 /** The reference a moddle value is, as the engine's usage index lists it, or `null` when it is none. */
 export function referenceOf(value: ModdleNode): ElementReference | null {
   if (value.$type === RESPONSIBILITY) return { relation: `responsibility:${text(value['type'])}`, id: text(value['roleRef']) };
+  if (Object.hasOwn(PARTY_OF, value.$type)) return { relation: `${PARTY_OF[value.$type]}:${text(value['type'])}`, id: text(value['ref']) };
   const relation = Object.hasOwn(RELATION_OF, value.$type) ? RELATION_OF[value.$type] : undefined;
   return relation === undefined ? null : { relation, id: text(value['ref']) };
 }
@@ -44,6 +53,11 @@ function moddleOf(reference: ElementReference): { type: string; attributes: Reco
     const raci = reference.relation.slice('responsibility:'.length);
     return { type: RESPONSIBILITY, attributes: { type: raci !== '' ? raci : undefined, roleRef: reference.id } };
   }
+  // The type of a supplier or customer is any text of the file: it is all that follows the first colon.
+  const party = /^(supplier|customer):(.*)$/s.exec(reference.relation);
+  if (party !== null) {
+    return { type: party[1] === 'supplier' ? 'lilasipoc:Supplier' : 'lilasipoc:Customer', attributes: { type: party[2] !== '' ? party[2] : undefined, ref: reference.id } };
+  }
   const type = Object.hasOwn(TYPE_OF, reference.relation) ? TYPE_OF[reference.relation] : undefined;
   return type === undefined ? null : { type, attributes: { ref: reference.id } };
 }
@@ -52,7 +66,8 @@ const same = (a: ElementReference, b: ElementReference): boolean => a.relation =
 
 /**
  * Makes the catalog references of `element` be `target`, in that order. A value that already says
- * what is wanted is kept as the object it is; one of the same kind is rewritten in place (it keeps
+ * what is wanted, on the element or taken out of it by an earlier call, is kept as the object it
+ * is; one of the same kind is rewritten in place (it keeps
  * its other attributes); only then is a new one made with `create`. The other extension elements
  * stay where they are, the references where the first one was. An `extensionElements` left empty is
  * removed, as the engine removes it. Returns whether anything changed.
@@ -69,8 +84,14 @@ export function setReferences(element: ModdleNode, target: readonly ElementRefer
     return at < 0 ? undefined : free.splice(at, 1)[0];
   };
   const next: (ModdleNode | undefined)[] = target.map((reference) => take((value) => same(referenceOf(value)!, reference)));
+  const removed = REMOVED.get(element) ?? { values: [] };
   target.forEach((reference, i) => {
     if (next[i] !== undefined) return;
+    const before = removed.values.findIndex((value) => same(referenceOf(value)!, reference));
+    if (before >= 0) {
+      next[i] = removed.values.splice(before, 1)[0];
+      return;
+    }
     const written = moddleOf(reference);
     if (written === null) return;
     const reused = take((value) => value.$type === written.type);
@@ -80,13 +101,17 @@ export function setReferences(element: ModdleNode, target: readonly ElementRefer
 
   const first = values.findIndex((value) => referenceOf(value) !== null);
   const others = values.filter((value) => referenceOf(value) === null);
-  const at = first < 0 ? others.length : first;
+  const at = first < 0 ? Math.min(removed.at ?? others.length, others.length) : first;
   const merged = [...others.slice(0, at), ...next.filter((value) => value !== undefined), ...others.slice(at)];
+  removed.values.push(...free);
+  if (target.length === 0 && first >= 0) removed.at = first;
+  if (holder !== undefined) removed.holder = holder;
+  REMOVED.set(element, removed);
   if (merged.length === 0) {
     delete element.extensionElements;
     return true;
   }
-  const into = holder ?? create('bpmn:ExtensionElements', {});
+  const into = holder ?? removed.holder ?? create('bpmn:ExtensionElements', {});
   into.values = merged;
   into.$parent = element;
   for (const value of merged) value.$parent = into;

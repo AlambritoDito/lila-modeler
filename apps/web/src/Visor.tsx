@@ -14,11 +14,10 @@ import type Canvas from 'diagram-js/lib/core/Canvas';
 import type { Point } from 'diagram-js/lib/util/Types';
 import type ElementRegistry from 'diagram-js/lib/core/ElementRegistry';
 import type Selection from 'diagram-js/lib/features/selection/Selection';
-import { idSafe, parseBpmn } from '@lila-modeler/engine/bpmn';
+import { idSafe, LILA_MODDLE, parseBpmn } from '@lila-modeler/engine/bpmn';
 import { resolveExtends, type ResolvedScenario } from '@lila-modeler/engine/schema';
 import { isCurrentRun, lastSavedRun, processesOf } from '@lila-modeler/engine/project';
 import type { ProcessIR } from '@lila-modeler/engine';
-import lila from '@lila-modeler/engine/bpmn/lila.moddle.json';
 import { sincronizarOverlay } from './BottleneckOverlay';
 import { colores } from './MapasComparados';
 import { PanelResumen } from './PanelResumen';
@@ -132,7 +131,7 @@ export function Visor({ inicial }: { inicial: ProjectDocument | null }): React.J
       if (PREFERENCIAS.includes(guardado as Preferencia)) setLocale(guardado as Preferencia);
     } catch { /* Browser storage can be disabled. */ }
     const contenedor = caja.current!;
-    const v = new NavigatedViewer({ container: contenedor, bpmnRenderer: colores(), moddleExtensions: { lila } });
+    const v = new NavigatedViewer({ container: contenedor, bpmnRenderer: colores(), moddleExtensions: LILA_MODDLE });
     idSafe(v.get<object>('moddle'));
     const soltar = engancharGestos(contenedor, v.get<Canvas>('canvas'));
     v.on('selection.changed', ({ newSelection }: { newSelection: { id: string; businessObject?: Record<string, unknown> }[] }) => {

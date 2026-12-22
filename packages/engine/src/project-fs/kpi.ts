@@ -1,19 +1,29 @@
 /**
  * KPI status and measurements over a `.lila` (#965, RM-05 § 12): `lila kpi …` and the MCP tools
  * `get_kpi_status`, `list_kpi_measurements`, `record_kpi_measurements` and
- * `delete_kpi_measurements`. Thin layers over `kpiReadings` and the measurement writes of
+ * `delete_kpi_measurements`, and the sheet of § 8 (#966): `export_kpi_sheet` and
+ * `import_kpi_sheet`. Thin layers over `kpiReadings`, the sheet and the measurement writes of
  * `@lila-modeler/engine/project`, saved like a catalog write (`writeLilaProject`). A command line
  * names a process by its slug; the file stores its id. Ids of persons are left out unless
  * `persons`, by the rule of #993: from the answers, the warnings, the refusals and the messages of
  * files that could not be read.
  */
 import { stat } from 'node:fs/promises';
+import { resolve } from 'node:path';
 
 import { agentToolMessages, messages, type Locale } from '../messages/index.js';
 import { readableField } from '../project/catalog.js';
 import { isDate } from '../project/catalog-values.js';
-import { personRule } from '../project/insights-persons.js';
+import { personRule, scrubber } from '../project/insights-persons.js';
 import { kpiReadings, type KpiPlace, type KpiReading, type KpiValue } from '../project/kpi-readings.js';
+import {
+  applyMeasurementImport,
+  measurementTable,
+  measurementTableCsv,
+  measurementTableWorkbook,
+  planMeasurementImport,
+  type RefusedMeasurement,
+} from '../project/measurement-sheets.js';
 import {
   compareMeasurements,
   deleteMeasurements,
@@ -33,6 +43,7 @@ import { processesOf } from '../project/repository.js';
 import type { ProjectDocument } from '../project/types.js';
 import { usageOfReadable } from '../project/usage.js';
 import type { UnreadableProcess } from '../element-table.js';
+import { readCatalogSheetFile, tableFormatOf } from './agent-tools.js';
 import type { LilaCatalogTarget } from './catalog.js';
 import { today as localToday } from './exports.js';
 import { openLilaProject, writeLilaProject } from './input.js';
@@ -123,21 +134,6 @@ async function openProject(file: string, locale: Locale): ReturnType<typeof open
   return openLilaProject(file, { locale });
 }
 
-/**
- * A text of the engine or a parser, which may quote a piece of a file: without `persons`, every
- * person id in it, and anything that reads as one (a parser cuts its quotes), is replaced.
- */
-function scrubber(document: ProjectDocument, persons: boolean | undefined, locale: Locale): (text: string) => string {
-  if (persons === true) return (text) => text;
-  const label = agentToolMessages(locale).insightPersonHidden();
-  const ids = new Set((document.catalog ?? []).filter((o) => o.type === 'person').map((o) => o.id));
-  // `JSON.parse` quotes a window of the file, which may hold only the tail of an id: the quote goes whole.
-  return (text) =>
-    text
-      .replace(/(?:\.\.\.)?"[\s\S]*"(?:\.\.\.)?(?= is not valid JSON)/, '…')
-      .replace(/[a-z0-9][a-z0-9-]*/g, (word) => (ids.has(word) || word.startsWith('person-') ? label : word));
-}
-
 /** `value`, unless it is the id of a person and they were not asked for. */
 function hider(document: ProjectDocument, persons: boolean | undefined, locale: Locale) {
   const hidden = personRule(document);
@@ -146,20 +142,46 @@ function hider(document: ProjectDocument, persons: boolean | undefined, locale: 
     persons !== true && typeof value === 'string' && hidden(type, value) ? (label as T) : value;
 }
 
+/** Keys that hold this build's own words or a validated date, never an id. */
+const OWN_WORDS = new Set(['reason', 'code', 'field', 'column', 'cause', 'sheet', 'scope', 'date', 'source']);
+
+/**
+ * `value` (a refusal, a warning, an entry) with every other text under the rule of `hider`, so that
+ * a new field cannot leak: its own, and those of the objects and lists it holds, one level down.
+ */
+function withoutPersons<T extends object>(value: T, hide: ReturnType<typeof hider>): T {
+  const texts = (of: unknown): unknown =>
+    typeof of !== 'object' || of === null
+      ? of
+      : Object.fromEntries(
+          Object.entries(of).map(([key, v]) => [
+            key,
+            typeof v === 'string' && !OWN_WORDS.has(key) ? hide(v, key === 'process' || key === 'kpi' ? key : undefined) : v,
+          ]),
+        );
+  return Object.fromEntries(
+    Object.entries(texts(value) as object).map(([key, v]) => [key, Array.isArray(v) ? v.map(texts) : texts(v)]),
+  ) as T;
+}
+
 function measurementsOf(document: ProjectDocument, persons: boolean | undefined, locale: Locale) {
   const hide = hider(document, persons, locale);
   const processes = new Map(processesOf(document).map((p) => [p.id, p.slug]));
-  return (m: Measurement): LilaMeasurement => ({
-    process: hide(m.process ?? null, 'process'),
-    slug: m.process === undefined ? null : (processes.get(m.process) ?? null),
-    element: hide(m.element ?? null),
-    date: m.date,
-    value: m.value,
-    unit: hide(m.unit ?? null),
-    source: m.source,
-    origin: hide(m.origin ?? null),
-    ...(m.process === undefined || processes.has(m.process) ? {} : { unresolved: true as const }),
-  });
+  return (m: Measurement): LilaMeasurement =>
+    withoutPersons(
+      {
+        process: m.process ?? null,
+        slug: m.process === undefined ? null : (processes.get(m.process) ?? null),
+        element: m.element ?? null,
+        date: m.date,
+        value: m.value,
+        unit: m.unit ?? null,
+        source: m.source,
+        origin: m.origin ?? null,
+        ...(m.process === undefined || processes.has(m.process) ? {} : { unresolved: true as const }),
+      },
+      hide,
+    );
 }
 
 export async function lilaKpiStatus(
@@ -228,25 +250,10 @@ export async function lilaKpiStatus(
   };
 }
 
-/** What a refusal quotes (stored measurements, the KPI's unit, the row given) under the same rule. */
-function withoutPersons(problem: MeasurementProblem, document: ProjectDocument, persons: boolean | undefined, locale: Locale): MeasurementProblem {
-  const hide = hider(document, persons, locale);
-  if (problem.reason === 'unit-mismatch') return { ...problem, expected: hide(problem.expected) };
-  if (problem.reason !== 'exists') return problem;
-  // What the caller typed too, as an answer shows it.
-  const shown = <T extends MeasurementInput>(m: T): T => {
-    const out = { ...(m as object) } as Record<string, unknown>;
-    for (const field of ['element', 'unit', 'origin'] as const) if (out[field] !== undefined) out[field] = hide(out[field] as string | null);
-    if (m.process !== undefined) out['process'] = hide(m.process, 'process');
-    return out as unknown as T;
-  };
-  return { ...problem, stored: problem.stored.map(shown), given: shown(problem.given), unit: hide(problem.unit) };
-}
-
 /** The refusal in the caller's language, with its stable reason. */
 function refusal(error: unknown, document: ProjectDocument, persons: boolean | undefined, locale: Locale): unknown {
   if (!(error instanceof MeasurementError)) return error;
-  const text = measurementProblemText(withoutPersons(error.problem, document, persons, locale), locale);
+  const text = measurementProblemText(withoutPersons(error.problem, hider(document, persons, locale)), locale);
   return Object.assign(new Error(`${text} [${error.problem.reason}]`), { code: 'E-MEDICION' });
 }
 
@@ -318,7 +325,7 @@ async function write(
     unchanged: result.unchanged.map(shown),
     discarded: result.discarded.map(shown),
     warnings: result.warnings.map((w) => {
-      const warning = { ...w, process: hide(w.process, 'process'), element: hide(w.element) };
+      const warning = withoutPersons(w, hide);
       return { ...warning, message: measurementWarningText(warning, locale) };
     }),
   };
@@ -347,4 +354,169 @@ export async function deleteLilaKpiMeasurements(
       request.keys.map((key) => (key.process === undefined ? key : { ...key, process: processId(key.process, true) })),
     ),
   );
+}
+
+/* ------------------------------------------------------------------ *
+ * The sheet (#966, RM-05 § 8)
+ * ------------------------------------------------------------------ */
+
+export interface LilaKpiSheetExport {
+  /** The `.lila` read. */
+  readonly file: string;
+  readonly format: 'xlsx' | 'csv';
+  /** `measurementTableWorkbook` / `measurementTableCsv`, byte for byte; the caller writes it. */
+  readonly data: Uint8Array | string;
+  /** Data rows, the blank ones to fill in included. */
+  readonly rows: number;
+  readonly report: {
+    /** Cells whose text lost characters a workbook cannot hold. */
+    readonly lossy: readonly { readonly kpi: string; readonly column: string }[];
+    /** Cells over 32,767 characters; their rows are left out. */
+    readonly tooLong: readonly { readonly kpi: string; readonly column: string; readonly length: number }[];
+  };
+  /** Processes that could not be read: their links, and so their blank rows, are unknown. */
+  readonly unreadable: readonly UnreadableProcess[];
+  /** KPIs whose measurement file could not be loaded: they have no row at all. */
+  readonly leftOut: readonly (Problem & { readonly kpi: string })[];
+}
+
+/** Every measurement of a `.lila` as a sheet. Reads the `.lila`, writes nothing. */
+export async function exportLilaKpiSheet(request: Read & { readonly format: 'xlsx' | 'csv' }): Promise<LilaKpiSheetExport> {
+  const locale = request.locale ?? 'en';
+  const project = await openProject(request.file, locale);
+  const { document } = project;
+  const { index, unreadable } = await usageOfReadable(document, { locale });
+  const table = await measurementTable(document, index);
+  const written = request.format === 'csv' ? measurementTableCsv(table) : measurementTableWorkbook(table);
+  const hide = hider(document, request.persons, locale);
+  const scrub = scrubber(document, request.persons, locale);
+  return {
+    file: project.file,
+    format: request.format,
+    data: 'bytes' in written ? written.bytes : written.text,
+    rows: table.rows.length,
+    report: {
+      lossy: written.report.lossy.map(({ id, column }) => ({ kpi: hide(id, 'kpi'), column })),
+      tooLong: written.report.tooLong.map(({ id, column, length }) => ({ kpi: hide(id, 'kpi'), column, length })),
+    },
+    unreadable: unreadable.map((u) => ({ ...u, name: hide(u.name), message: scrub(u.message) })),
+    leftOut: (document.problems ?? []).flatMap((p) => {
+      const id = /^records\/kpi-observation\/(.*)\.json$/.exec(p.file)?.[1];
+      if (id === undefined) return [];
+      const kpi = hide(id, 'kpi');
+      return [{ kpi, file: measurementPath(kpi), message: scrub(p.message) }];
+    }),
+  };
+}
+
+/** Stored values an `exists` text quotes. */
+const QUOTED_VALUES = 5;
+
+/** A measurement an accepted row writes, and the row of the sheet. */
+export type LilaKpiSheetRow = { readonly row: number; readonly kpi: string } & LilaMeasurement;
+
+export interface LilaKpiSheetImport {
+  readonly file: string;
+  readonly sheet: string;
+  readonly format: 'xlsx' | 'csv';
+  readonly replace: boolean;
+  readonly dryRun: boolean;
+  /** `true` when the accepted rows change the file; on a dry run, when they would. */
+  readonly changed: boolean;
+  /** `true` when the `.lila` was saved. */
+  readonly written: boolean;
+  /** Rows of the sheet by outcome, and the stored values that are gone. */
+  readonly counts: {
+    readonly added: number;
+    readonly replaced: number;
+    readonly unchanged: number;
+    readonly refused: number;
+    readonly discarded: number;
+  };
+  readonly added: readonly LilaKpiSheetRow[];
+  /** The new measurement, with every stored value it replaces. */
+  readonly replaced: readonly (LilaKpiSheetRow & { readonly discarded: readonly LilaMeasurement[] })[];
+  /** `column` is absent for a `limit`; `kpi` when the sheet as a whole is not read (row 1). */
+  readonly refused: readonly {
+    readonly row: number;
+    readonly column?: string;
+    readonly kpi?: string;
+    readonly reason: RefusedMeasurement['reason'];
+    readonly message: string;
+  }[];
+  readonly ignoredColumns: readonly string[];
+  readonly warnings: LilaKpiWrite['warnings'];
+}
+
+/**
+ * Imports a sheet into a `.lila` as `planMeasurementImport` says (RM-05 § 8.2): the accepted rows are
+ * written as one change, saved once like any measurement write; refused rows do not stop the others.
+ * Nothing is written on a dry run or when nothing changes.
+ */
+export async function importLilaKpiSheet(
+  request: Read & { readonly sheet: string; readonly replace?: boolean | undefined; readonly dryRun?: boolean | undefined },
+): Promise<LilaKpiSheetImport> {
+  const locale = request.locale ?? 'en';
+  const format = tableFormatOf(request.sheet, locale);
+  const project = await openProject(request.file, locale);
+  const sheets = readCatalogSheetFile(request.sheet, locale);
+  const { document } = project;
+  const plan = planMeasurementImport(document, sheets, { replace: request.replace });
+  const result = applyMeasurementImport(document, plan);
+  const dryRun = request.dryRun === true;
+  const written = result.changed && !dryRun;
+  if (written) await writeLilaProject(project.processes[0]!, result.document, locale);
+
+  // Built once: a sheet may have thousands of rows.
+  const hide = hider(document, request.persons, locale);
+  const scrub = scrubber(document, request.persons, locale);
+  const shown = measurementsOf(document, request.persons, locale);
+  const label = agentToolMessages(locale).insightPersonHidden();
+  // A header is free text: a person's name as a whole, or a person's id inside it.
+  const names = new Set(
+    request.persons === true ? [] : (document.catalog ?? []).filter((o) => o.type === 'person').map((o) => String(o.name).trim().toLowerCase()),
+  );
+  const rowsOf = (action: 'add' | 'replace') => plan.rows.filter((planned) => planned.action === action);
+  const row = ({ row, kpi, entry }: (typeof plan.rows)[number]): LilaKpiSheetRow => ({ row, kpi: hide(kpi, 'kpi'), ...shown(entry) });
+  const added = rowsOf('add').map(row);
+  const replaced = rowsOf('replace').map((planned) => ({ ...row(planned), discarded: planned.discarded.map(shown) }));
+  const refused = plan.refused.map((r) => {
+    let problem = withoutPersons(r.problem, hide);
+    const { kpi } = problem;
+    if (problem.reason === 'unreadable') problem = { ...problem, file: measurementPath(kpi) };
+    // A conflict may hold thousands of values: the text quotes a few and counts the rest.
+    const more = problem.reason === 'exists' ? problem.stored.length - QUOTED_VALUES : 0;
+    if (problem.reason === 'exists' && more > 0) problem = { ...problem, stored: problem.stored.slice(0, QUOTED_VALUES) };
+    return {
+      row: r.row,
+      ...(r.column === undefined ? {} : { column: r.column }),
+      ...(kpi === '' ? {} : { kpi }),
+      reason: r.reason,
+      message: `${measurementProblemText(problem, locale)}${more > 0 ? ` ${agentToolMessages(locale).kpiImportMoreStored(more)}` : ''}`,
+    };
+  });
+  return {
+    file: project.file,
+    sheet: resolve(request.sheet).replaceAll('\\', '/'),
+    format,
+    replace: plan.replace,
+    dryRun,
+    changed: result.changed,
+    written,
+    counts: {
+      added: added.length,
+      replaced: replaced.length,
+      unchanged: result.unchanged.length,
+      refused: refused.length,
+      discarded: result.discarded.length,
+    },
+    added,
+    replaced,
+    refused,
+    ignoredColumns: plan.ignoredColumns.map((column) => (names.has(column.toLowerCase()) ? label : scrub(column))),
+    warnings: plan.warnings.map((w) => {
+      const warning = withoutPersons(w, hide);
+      return { ...warning, message: measurementWarningText(warning, locale) };
+    }),
+  };
 }

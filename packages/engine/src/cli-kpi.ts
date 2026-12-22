@@ -2,22 +2,28 @@
  * `lila kpi status|measurements|measure|unmeasure` (#965): the CLI side of the MCP tools
  * `get_kpi_status`, `list_kpi_measurements`, `record_kpi_measurements` and
  * `delete_kpi_measurements`, over the same `@lila-modeler/engine/project-fs` functions; `--json`
- * prints what those tools return. Ids of persons are left out unless `--persons`.
+ * prints what those tools return. `export|import` (#966) are `export_kpi_sheet` and
+ * `import_kpi_sheet`. Ids of persons are left out unless `--persons`.
  */
 import { parse } from './cli-catalog.js';
 import { agentToolMessages, messages, type Locale } from './messages/index.js';
 import {
   deleteLilaKpiMeasurements,
+  exportLilaKpiSheet,
+  importLilaKpiSheet,
   lilaKpiMeasurements,
   lilaKpiStatus,
   recordLilaKpiMeasurements,
+  tableFormatOf,
+  writeExportFile,
+  type LilaKpiSheetImport,
   type LilaKpiPlace,
   type LilaKpiStatus,
   type LilaKpiWrite,
   type LilaMeasurement,
 } from './project-fs/index.js';
 
-const SUBCOMMANDS = ['status', 'measurements', 'measure', 'unmeasure'] as const;
+const SUBCOMMANDS = ['status', 'measurements', 'measure', 'unmeasure', 'export', 'import'] as const;
 
 const COMMON = { json: { type: 'boolean' }, locale: { type: 'string' }, persons: { type: 'boolean' } } as const;
 const PLACE = { process: { type: 'string' }, element: { type: 'string' } } as const;
@@ -82,7 +88,72 @@ function printWrite(result: LilaKpiWrite, locale: Locale, deletion: boolean): vo
   for (const { message } of result.warnings) console.log(`${messages(locale).cli.warningLabel()} ${message}`);
 }
 
-/** `lila kpi <status|measurements|measure|unmeasure>`. */
+/** A header of a sheet, which may be a binary file, as a terminal can take it: controls escaped, cut at 100. */
+function printable(text: string): string {
+  const cut = text.length > 100 ? `${text.slice(0, 100)}…` : text;
+  return cut.replace(/[\p{Cc}\p{Cf}\p{Cs}]/gu, (c) => `\\u{${c.codePointAt(0)!.toString(16)}}`);
+}
+
+/** What `lila kpi import` prints without `--json`: each row written, each refusal, what was ignored, the summary. */
+function printImport(result: LilaKpiSheetImport, locale: Locale): void {
+  const T = agentToolMessages(locale);
+  const warn = messages(locale).cli.warningLabel();
+  const line = (action: string, r: LilaKpiSheetImport['added'][number]): void =>
+    console.log(`${T.measurementRow(r.row)} ${action} kpi/${r.kpi}: ${measurementText(r, locale)}`);
+  for (const r of result.added) line('add', r);
+  for (const r of result.replaced) {
+    line('replace', r);
+    for (const old of r.discarded) console.log(`  ${T.kpiImportDiscarded(measurementText(old, locale))}`);
+  }
+  for (const r of result.refused) {
+    // The message names the row; a `limit` has no column.
+    console.error(`${r.message} [${r.reason}${r.column === undefined ? '' : `, ${r.column}`}]`);
+  }
+  for (const column of result.ignoredColumns) console.log(T.catalogImportIgnoredColumn('kpi-observation', printable(column)));
+  for (const { message } of result.warnings) console.log(`${warn} ${message}`);
+  console.log(T.kpiImportSummary(result.file, result.counts, result.dryRun ? 'dry-run' : result.written ? 'written' : 'no-change'));
+}
+
+/** `lila kpi export`: every measurement as a workbook or CSV. Writes only `--out`. */
+async function exportCommand(args: readonly string[], locale: Locale): Promise<number> {
+  const { values, positionals, locale: lang } = parse(args, { ...COMMON, out: { type: 'string' }, force: { type: 'boolean' } }, locale);
+  const L = messages(lang).cli;
+  if (positionals.length !== 1) return usageError('export', L.expectedPositionals('<project.lila>'), lang);
+  const out = text(values.out);
+  if (out === undefined) return usageError('export', L.processMissingOption('--out <file.xlsx|file.csv>'), lang);
+  const format = tableFormatOf(out, lang);
+  const { data, file: source, ...sheet } = await exportLilaKpiSheet({ file: positionals[0]!, format, persons: values.persons === true, locale: lang });
+  const file = writeExportFile(out, data, { overwrite: values.force === true, source, locale: lang });
+  return output(values.json === true, { file, project: source, ...sheet }, () => {
+    const T = agentToolMessages(lang);
+    console.log(T.kpiSheetExported(file, sheet.rows));
+    for (const { kpi, column } of sheet.report.lossy) console.log(`${L.warningLabel()} ${T.tableReportLossy(`kpi/${kpi}`, column)}`);
+    for (const { kpi, column, length } of sheet.report.tooLong) console.log(`${L.warningLabel()} ${T.tableReportTooLong(`kpi/${kpi}`, column, length)}`);
+    if (sheet.unreadable.length > 0) {
+      console.log(`${L.warningLabel()} ${T.kpiUnreadProcesses(sheet.unreadable.length, sheet.unreadable.map((p) => `${p.name} (${p.slug})`).join(', '))}`);
+    }
+    for (const { kpi, file, message } of sheet.leftOut) console.log(`${L.warningLabel()} ${T.kpiSheetLeftOut(`kpi/${kpi}`, file, message)}`);
+  });
+}
+
+/** `lila kpi import`: exits `1` when any row was refused, the other rows applied all the same (as `lila catalog import`). */
+async function importCommand(args: readonly string[], locale: Locale): Promise<number> {
+  const { values, positionals, locale: lang } = parse(args, { ...COMMON, replace: { type: 'boolean' }, 'dry-run': { type: 'boolean' } }, locale);
+  if (positionals.length !== 2) return usageError('import', messages(lang).cli.expectedPositionals('<project.lila> <sheet.xlsx|sheet.csv>'), lang);
+  const [file, sheet] = positionals as [string, string];
+  const result = await importLilaKpiSheet({
+    file,
+    sheet,
+    replace: values.replace === true,
+    dryRun: values['dry-run'] === true,
+    persons: values.persons === true,
+    locale: lang,
+  });
+  output(values.json === true, result, () => printImport(result, lang));
+  return result.refused.length > 0 ? 1 : 0;
+}
+
+/** `lila kpi <status|measurements|measure|unmeasure|export|import>`. */
 export async function dispatchKpiTools(args: readonly string[], locale: Locale): Promise<number> {
   const [sub, ...rest] = args;
   const C = messages(locale).cli;
@@ -95,6 +166,9 @@ export async function dispatchKpiTools(args: readonly string[], locale: Locale):
     console.error(C.usage());
     return 1;
   }
+
+  if (sub === 'export') return exportCommand(rest, locale);
+  if (sub === 'import') return importCommand(rest, locale);
 
   if (sub === 'status') {
     const { values, positionals, locale: lang } = parse(rest, { ...COMMON, process: PLACE.process, today: { type: 'string' } }, locale);

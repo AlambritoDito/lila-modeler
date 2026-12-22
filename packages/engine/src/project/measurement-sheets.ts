@@ -118,12 +118,9 @@ export function measurementTableCsv(table: MeasurementTable): { text: string; re
   return catalogTableCsv(table);
 }
 
-/** `_x0041_` is how a workbook spells `A`: a text that holds it is written with its `_` spelled out. */
-const spelled = (text: string): string => text.replace(/_(?=x[0-9A-Fa-f]{4}_)/g, '_x005F_');
-
 /** The table as a workbook of one sheet, `kpi-observation`. */
 export function measurementTableWorkbook(table: MeasurementTable): { bytes: Uint8Array; report: TableExportReport } {
-  return catalogTableWorkbook([{ ...table, rows: table.rows.map((row) => row.map((cell) => (typeof cell === 'string' ? spelled(cell) : cell))) }]);
+  return catalogTableWorkbook([table]);
 }
 
 /* ------------------------------------------------------------------ *
@@ -217,7 +214,7 @@ function reader(sheet: ReadSheet, at: ReadonlyMap<string, number>) {
   /** The text a reader of this format gets for a stored one. */
   const written = (text: string | undefined): string | null => {
     if (text === undefined) return null;
-    const cell = exportedCell(format, format === 'xlsx' ? spelled(text) : text);
+    const cell = exportedCell(format, text);
     return cell === null || cell === '' ? null : comparable(format === 'csv' ? csvUnprefix(String(cell)) : String(cell));
   };
   /** An id or a unit: the spaces around it say nothing. */
@@ -399,15 +396,19 @@ export function planMeasurementImport(
     let element = row.element ?? undefined;
     const names = stored.elements.get(placeKey(process, element));
     if (names !== undefined) {
-      // Two stored places a sheet spells alike: which one a changed row means is not guessed.
-      const alike = names.size === 1 ? undefined : stored.alike.get(identity({ process, element, date: row.date }));
-      const equal = row.problem === undefined && alike !== undefined ? matches(row, alike, stored).first : undefined;
-      if (names.size > 1 && equal === undefined) {
-        const why = row.problem ?? { reason: 'invalid' as const, kpi: row.kpi, row: row.row, field: 'element' };
-        refuse(row.row, why, columnOf(why));
+      if (names.size > 1) {
+        // Two stored places a sheet spells alike: which one a row is about is not guessed. An equal row
+        // is `unchanged` and settles nothing; any other one is refused.
+        const alike = stored.alike.get(identity({ process, element, date: row.date }));
+        const equal = row.problem === undefined && alike !== undefined ? matches(row, alike, stored).first : undefined;
+        if (equal !== undefined) rows.push({ row: row.row, action: 'unchanged', kpi: row.kpi, entry: equal, discarded: [] });
+        else {
+          const why = row.problem ?? { reason: 'invalid' as const, kpi: row.kpi, row: row.row, field: 'element', alike: true };
+          refuse(row.row, why, columnOf(why));
+        }
         continue;
       }
-      element = equal === undefined ? [...names][0] : equal.element;
+      element = [...names][0];
     }
     const place = places.place({ process, element, date: row.date }, stored.groups);
     const key = identity(place);
@@ -465,8 +466,11 @@ export function planMeasurementImport(
       group.forEach((_, index) => unchanged(index));
       continue;
     }
+    // With replace, one row that differs from what is stored makes the equal ones ambiguous too:
+    // writing it would turn each of them into the changed row of the next import.
+    const mixed = replace && found.some((f) => f.count === 0);
     const rest = [...group.keys()].filter((index) => {
-      if (settles || found[index]!.count === 0) return true;
+      if (settles || mixed || found[index]!.count === 0) return true;
       unchanged(index);
       return false;
     });

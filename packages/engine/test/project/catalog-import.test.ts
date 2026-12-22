@@ -396,13 +396,13 @@ describe('cells', () => {
     expect(csvRevision.rows.find((r) => r.id === AUDITOR)).toMatchObject({ action: 'update', baseRevision: 1 });
   });
 
-  test("the CSV ' rule: one ' before =, +, -, @, TAB or CR is the export's; nothing else is stripped; XLSX never", () => {
+  test("the CSV ' rule: one ' before =, +, -, @, TAB or CR is the export's; one more for a text that has its own; nothing else is stripped; XLSX never", () => {
     const { document } = hotel();
     const row = (description: string): string => toCsv(['id', 'name', 'revision', 'description'], [[AUDITOR, 'Auditor', 1, description]]).replace(/^'/, '');
     const cases: [string, string][] = [
       [`'=SUM(A1)`, '=SUM(A1)'],
       [`'=x`, '=x'],
-      [`''=x`, `''=x`],
+      [`''=x`, `'=x`],
       [`'quoted`, `'quoted`],
       [`'-7 years`, '-7 years'],
     ];
@@ -560,7 +560,7 @@ describe('the public helpers', () => {
     expect(entry.csvCell(1)).toBe('1');
     expect(entry.csvCell(null)).toBe('');
     expect(entry.csvUnprefix(`'=x`)).toBe('=x');
-    expect(entry.csvUnprefix(`''=x`)).toBe(`''=x`);
+    expect(entry.csvUnprefix(`''=x`)).toBe(`'=x`);
     expect(entry.parseCatalogCell('reference', '', { format: 'xlsx' })).toEqual({ value: undefined });
     // QA of #836: a long run of digits that is not a number is refused in linear time.
     const started = performance.now();

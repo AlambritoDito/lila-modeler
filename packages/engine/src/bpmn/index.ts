@@ -1,4 +1,5 @@
 export * from './annotate.js';
+export * from './decode.js';
 export * from './ids.js';
 export * from './parse.js';
 export * from './validate.js';
@@ -8,4 +9,6 @@ export * from './render-svg.js';
 export * from './annotation-holders.js';
 export * from './annotate-batch.js';
 export { idSafe } from './moddle.js';
+export { LILA_MODDLE } from './moddle-extensions.js';
+export { foreignPrefixUse, PrefixInUseError, type ForeignPrefixUse } from './preserve.js';
 export * from './drawable.js';

@@ -52,7 +52,7 @@ export const KPI_TOKENS = {
 } as const;
 
 /** What each unit of time holds, in seconds; `d` is 24 hours (RM-05 § 5.1). */
-const TIME_UNITS: ReadonlyMap<string, number> = new Map([['s', 1], ['min', 60], ['h', 3600], ['d', 86_400]]);
+export const TIME_UNITS: ReadonlyMap<string, number> = new Map([['s', 1], ['min', 60], ['h', 3600], ['d', 86_400]]);
 
 /**
  * How a result of `metric` reads in `unit` (RM-05 § 5.1): the conversion from what the engine

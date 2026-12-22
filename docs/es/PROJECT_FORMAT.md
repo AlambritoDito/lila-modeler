@@ -178,8 +178,9 @@ catalog/<tipo>/<id>.json       un archivo por objeto de catálogo
   y, opcionalmente, `description` y `attributes` (una lista de pares de texto `{ "name", "value" }`).
   Los tipos de esta versión son `role` (`unitRef`), `unit` (`parentRef`), `system` (`ownerRef`, `url`)
   y `document` (`ownerRef`, `url`); una `url` es una dirección `http`/`https` que se muestra como
-  enlace y nunca se descarga. Los adjuntos no forman parte de esta versión (su contrato es
-  [adjuntos](ATTACHMENTS.md), sin construir). Los campos que esta versión no conoce se conservan, en
+  enlace y nunca se descarga. El `attachment` de un `document` se lee y se comprueba
+  ([adjuntos](ATTACHMENTS.md) § 2.6: lo que esté mal se avisa en `problems` y el archivo se conserva
+  siempre); ninguna operación añade, abre ni quita uno todavía. Los campos que esta versión no conoce se conservan, en
   su orden. Los objetos de un tipo que no conoce (`risk`, `control`, `kpi`…) se leen comprobando su
   sobre y conservando todos sus campos, como objetos de solo lectura; [los tipos de
   catálogo](CATALOG_TYPES.md) (RM-03) especifican `position`, `person`, `risk-scale`, `risk`,
@@ -206,9 +207,13 @@ catalog/<tipo>/<id>.json       un archivo por objeto de catálogo
   coincide con su ruta— se excluye y se explica en `problems`, y se conserva byte a byte: otros
   objetos pueden apuntar a él, y arreglarlo a mano no debe costar perderlo.
 - **`limits`**, los límites opcionales de adjuntos del manifiesto, se vuelven a escribir tal como
-  estaban; un miembro inválido se avisa en `problems`.
-- **Las versiones anteriores la rechazan limpiamente**: de la 1.0.0-beta.15 a la beta.28 con
-  `LILA-MANIFEST` («declara la versión 3»), y las que solo leen la versión 1 con «falta model.bpmn».
+  estaban; un miembro inválido (el máximo es 1 GiB, 1.073.741.824) se avisa en `problems`.
+- **Las versiones anteriores se niegan limpiamente a abrirla**: de la 1.0.0-beta.15 a la 1.0.2 con
+  `LILA-MANIFEST` («declara la versión 3»; una carpeta con `E-MANIFEST`), y las que solo leen la
+  versión 1 con «falta model.bpmn». Abrir no cambia ningún archivo. Guardar *encima* no es igual de
+  seguro: «Guardar como» sobre un `.lila` versión 3 lo sustituye, como cualquier archivo que la
+  versión no puede leer, y la 1.0.x también guarda encima de la carpeta versión 3 del mismo proyecto
+  si tiene un solo proceso (#1056).
 - **En una carpeta** (#671) la versión 3 son los mismos archivos, descomprimidos; el manifiesto de la
   carpeta no lleva `engine`, como en las versiones 1 y 2. El primer guardado versión 3 de una carpeta
   versión 1 mueve sus archivos a `processes/<slug>/` en el mismo commit de todo o nada que usa la
@@ -311,7 +316,8 @@ Abrir es tolerante donde el formato es flexible y estricto donde no lo es:
   una corrida que no se pudo leer (#725).
 - Los nombres reservados para fases posteriores —`maps/`, `analysis/`, `dashboards/`, `records/`,
   `attachments/` y `processes/<slug>/process.json`— se conservan sin avisar, y pasan el repositorio
-  a la versión 3. `maps/` lo especifica [el formato de mapas](MAPS_FORMAT.md), `attachments/`
+  a la versión 3. Bajo `attachments/`, un archivo al que ningún documento se refiere, uno cuyo tamaño
+  no es el que declara su documento y un nombre que no es el de un adjunto se conservan y se avisan. `maps/` lo especifica [el formato de mapas](MAPS_FORMAT.md), `attachments/`
   [adjuntos](ATTACHMENTS.md) y `records/kpi-observation/` [las mediciones de
   KPI](KPI_MEASUREMENTS.md). Los archivos de mapas y de mediciones que esta versión sabe leer son
   parte del documento; cualquier otro de esas carpetas, también uno que no se pudo leer, se conserva.
@@ -394,6 +400,12 @@ entradas. La forma de carpeta no tiene ninguno de los dos límites: una copia de
 copia cada entrada conservada de archivo a archivo, sea cual sea su tamaño
 ([adjuntos](ATTACHMENTS.md) § 2.5, § 10.1).
 
+Lo que un `.lila` ocupa una vez descomprimido también debe quedar por debajo de 2 GiB (#933): sobre
+todos los registros del directorio, el mayor de su tamaño comprimido y su tamaño sin comprimir. Todo
+lector rechaza lo demás antes de descomprimir nada, con el mismo código (`reason: 'inflated'` en el
+motor) y un mensaje que dice que el archivo está intacto y que se puede descomprimir y abrir la
+carpeta como proyecto; el escritor se niega a escribir uno.
+
 Una carpeta no vacía de un nombre reservado sigue haciendo del repositorio una versión 3, como
 arriba. No se publica ninguna versión que lea la versión 3 antes de que las apps sigan esta regla
 (valor recomendado por defecto, decisión del dueño pendiente: RM-04 § 19, decisión 5).
@@ -427,7 +439,9 @@ vuelta. El escritorio, la CLI y el servidor MCP la usan.
 Un lector no se cree ningún registro que pueda comprobar (#845): el directorio central debe estar
 donde dice el registro final, medir lo que dice y tener ese número de entradas; una entrada
 comprimida debe descomprimirse a su tamaño declarado; una entrada almacenada debe declarar los dos
-tamaños iguales y terminar donde empieza el registro siguiente, o en su descriptor de datos. Si no,
+tamaños iguales y terminar donde empieza el registro siguiente, o en su descriptor de datos. Dos
+registros no pueden solaparse ni tener el mismo nombre, y el nombre en la cabecera local de una
+entrada debe ser, byte a byte, el del directorio, porque ninguna suma lo cubre (#933). Si no,
 el archivo se rechaza entero con `LILA-ARCHIVE-DAMAGED` (`E-ARCHIVO-DANADO`) y queda como estaba.
 Además, cada entrada se comprueba contra el CRC-32 del
 directorio central (#951), y el contenido dañado nunca se toma por bueno. Una diferencia en un
@@ -437,7 +451,9 @@ suma de verificación, y el resto del proyecto se abre (tras guardar tiene una s
 poder leerse, así que sigue excluido). Una diferencia en una entrada de adjunto
 (`attachments/<sha256>[.<ext>]`) se conserva y se informa igual. Cualquier otra (el manifiesto, un
 modelo, contenido que todavía se lee, una entrada que esta versión no lee) rechaza el archivo y
-nombra la entrada. La basura y las carpetas no se comprueban.
+nombra la entrada. La basura y las carpetas no se comprueban. Una entrada cuyo nombre solo una de
+sus dos cabeceras marca como UTF-8 se lee como dice el directorio, y un registro de carpeta (un
+nombre que termina en `/`) que contiene bytes se ignora; `problems` nombra ambas.
 
 Los códigos del motor son `LILA-ZIP`, `LILA-ARCHIVE-DAMAGED`, `LILA-NO-MANIFEST`, `LILA-MANIFEST`, `LILA-NO-MODEL`,
 `LILA-ENTRY-PATH` (el contenedor) y `LILA-DOCUMENT`, `LILA-PROBLEMS`, `LILA-RUN`, `LILA-RUN-INPUTS`
@@ -451,3 +467,28 @@ procesos distintos (el escritorio, la CLI, servidores MCP) se turnen; quien no c
 3 segundos rechaza con `E-ARCHIVO-OCUPADO` (no se escribe nada). Quien lo tiene lo toca cada 2
 segundos, así que un bloqueo sin tocar durante 10 segundos se borra como restos de un cierre
 inesperado; nadie borra un bloqueo cuyo token (un id aleatorio escrito dentro) no haya comprobado.
+
+### Varios programas escribiendo en una carpeta
+
+Quien escribe en una carpeta de proyecto (el guardado del escritorio, `patch_scenario`) tiene
+`lila-project.json.lock` en la carpeta, con las mismas reglas, desde que comprueba hasta que registra
+lo que escribió. El nombre no depende del manifiesto: una carpeta versión 1 que solo tiene un
+`model.bpmn` usa el mismo bloqueo, y también quien guarda un solo `.bpmn` de la carpeta. La carpeta
+de un proceso de un repositorio se escribe con el bloqueo del repositorio.
+
+- **Ningún archivo falta nunca.** Cada archivo anterior se conserva junto al nuevo como `*.prev-*`
+  (un enlace duro, o una copia donde el disco no los admite) y el nuevo se renombra encima. Solo se
+  aparta un archivo que el guardado quita. Los `*.prev-*` se borran cuando todo está en su sitio.
+- **Un bloqueo perdido.** A quien queda detenido más de 10 segundos (un equipo en reposo) otro puede
+  quitarle el bloqueo. Vuelve a leer su token antes de cada archivo: si ya no está, se detiene, borra
+  sus propios temporales y no deshace nada, porque deshacer podría borrar lo que guardó el otro. Si no
+  había reemplazado nada responde `E-ARCHIVO-OCUPADO`; si no, `E-GUARDADO-CORTADO`.
+- **Una carpeta escrita a medias**, por un bloqueo perdido o por un cierre inesperado, conserva sus
+  `*.prev-*`. La próxima vez que se abre, los problemas del proyecto dicen que un guardado se cortó y
+  los nombran. Nunca se borran por el usuario.
+- **Abrir durante un guardado.** Lo que se abre es un solo guardado, nunca los archivos de dos. Al
+  abrir se espera a que termine el guardado, o a que su bloqueo cuente como restos de un cierre, y la
+  carpeta se vuelve a leer si hubo un guardado mientras se leía. Si a los 11 segundos sigue en marcha,
+  los problemas del proyecto lo dicen.
+- `patch_scenario` se niega, como cambio en disco, cuando otro guardó uno de los archivos con los que
+  calculó su resultado antes de que él tuviera el bloqueo.

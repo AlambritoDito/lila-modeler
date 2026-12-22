@@ -37,7 +37,7 @@ export type ProjectErrorCode =
   | 'LILA-NO-MANIFEST'
   | 'LILA-MANIFEST'
   | 'LILA-NO-MODEL'
-  /** An archive at or past the limits of RM-04 § 10.1 (2 GiB, 65,535 entries): refused before writing. */
+  /** An archive at or past the limits of RM-04 § 10.1 (2 GiB, 65,535 entries): refused before writing, or before inflating it (`reason`). */
   | 'LILA-ARCHIVE-LIMIT'
   /** Two entry names a copy into a folder would write as the same file (RM-04 § 9.1). */
   | 'LILA-NAME-CLASH'
@@ -52,6 +52,8 @@ export class ProjectFormatError extends Error {
     public readonly file?: string,
     /** The archive entry whose content does not match its CRC-32 (`LILA-ARCHIVE-DAMAGED`, #951). */
     public readonly damagedEntry?: string,
+    /** With `LILA-ARCHIVE-LIMIT`, on read only: the file is intact but takes too much once unpacked (#933). */
+    public readonly reason?: 'inflated',
   ) {
     super(message);
     this.name = 'ProjectFormatError';

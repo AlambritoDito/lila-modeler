@@ -46,6 +46,7 @@
  */
 import { deflateSync, strFromU8, strToU8 } from 'fflate';
 import { version as engineVersion } from '../version.js';
+import { attachmentIndex, isAttachmentEntry, isLimit, isLitter, MAX_LIMIT, type AttachmentEntry, type UnloadedCatalogFile } from './attachments.js';
 import {
   canonicalCatalogObject,
   catalogObjectPath,
@@ -65,7 +66,9 @@ import { isProcessSlug, processesOf, withProcesses } from './repository.js';
 import type { ProcessDocument, ProjectDocument, ProjectProblem, ScenarioDocument, StoredRun } from './types.js';
 import { asVersion3, formatVersionOf } from './upgrade.js';
 import { crc32 } from './crc32.js';
-import { readZip } from './zip.js';
+import { ARCHIVE_BYTES, readZip } from './zip.js';
+
+export { ARCHIVE_BYTES };
 
 const MANIFEST_FILE = 'lila-project.json';
 const PROCESSES_DIR = 'processes';
@@ -166,13 +169,23 @@ export interface LilaPreserved {
    * longer names its slug (#725).
    */
   readonly models?: Readonly<Record<string, string>>;
+  /**
+   * Only after `decodeLilaArchive(…, { attachments: 'skip' })` (RM-04 § 5.1): the attachment entries
+   * that were not read, by name, with the size the directory declares. Such a result is never written.
+   */
+  readonly skipped?: readonly AttachmentEntry[];
+}
+
+/** Throws when `preserved` was read without its attachments: writing it would lose them (RM-04 § 5.1). */
+export function assertNotSkipped(preserved: LilaPreserved | null): void {
+  if (preserved?.skipped !== undefined) {
+    throw new TypeError("this repository was read without its attachments (attachments: 'skip'), so it cannot be written.");
+  }
 }
 
 /** Top-level folders RM-01 § 1.1 reserves for later phases (and `attachments/`, not read in A1): kept silently. */
 const RESERVED_DIRS = ['analysis/', 'attachments/', 'dashboards/', 'maps/', 'records/'];
 
-/** An attachment entry (RM-04 § 2.2): content-addressed, so its name tells what it should hold. */
-const ATTACHMENT_ENTRY = /^attachments\/[0-9a-f]{64}(\.[a-z0-9]{1,10})?$/;
 /** `catalog/<type>/<file>.json`, one level deep (RM-01 § 2.4). */
 const CATALOG_ENTRY = /^catalog\/([^/]+)\/([^/]+)\.json$/;
 
@@ -185,20 +198,6 @@ const MEASUREMENT_ENTRY = /^records\/kpi-observation\/([^/]*)\.json$/;
 /** The entry of map `id`. */
 function mapPath(id: string): string {
   return `maps/${id}.json`;
-}
-
-/** Operating-system litter and the writers' own leftovers: dropped without a report (RM-01 § 1.4). */
-export function isLitter(name: string): boolean {
-  const segments = name.split('/');
-  const base = segments[segments.length - 1] ?? '';
-  return (
-    segments[0] === '__MACOSX' ||
-    segments.includes('.DS_Store') ||
-    base === 'Thumbs.db' ||
-    base.includes('.tmp-') ||
-    base.includes('.prev-') ||
-    base.endsWith('.lock')
-  );
 }
 
 /** What the readers of every version collect besides the processes. */
@@ -217,6 +216,8 @@ interface Extras {
   version3: boolean;
   /** The entries the decoder tried to read and could not: excluded from the document, kept as is. */
   readonly excluded: Set<string>;
+  /** The attachment entries the decoder was asked not to read (`LilaPreserved.skipped`). */
+  readonly skipped?: readonly AttachmentEntry[] | undefined;
 }
 
 function newExtras(manifests: readonly ProcessManifest[] = []): Extras {
@@ -246,7 +247,7 @@ function readOtherEntry(name: string, raw: Uint8Array, extras: Extras): void {
   if (object !== null && isCatalogType(object[1])) {
     extras.version3 = true;
     const [, type, id] = object as unknown as [string, string, string];
-    const read = readCatalogObject(type, id, strFromU8(raw));
+    const read = readCatalogObject(type, id, textOf(name, raw));
     if ('object' in read) {
       extras.catalog.push(read.object);
       extras.objects[name] = raw;
@@ -302,6 +303,21 @@ function readOtherEntry(name: string, raw: Uint8Array, extras: Extras): void {
   extras.problems.push({ file: name, message: 'not understood by this version; kept as is.' });
 }
 
+/** The text of entry `name`, which has to be read whole. */
+function textOf(name: string, raw: Uint8Array): string {
+  try {
+    return strFromU8(raw);
+  } catch {
+    // Longer than a string can be (512 MiB in Node), the only way decoding fails (#933).
+    throw new ProjectFormatError('LILA-DOCUMENT', `${JSON.stringify(name)} holds ${raw.length} bytes of text, more than this version can read. Nothing was changed.`);
+  }
+}
+
+/** Reports a folder record that holds bytes (RM-04 § 10.1); `zip -r` writes empty ones. */
+function checkFolderRecord(name: string, raw: Uint8Array, problems: ProjectProblem[]): void {
+  if (raw.length > 0 && !isLitter(name)) problems.push({ file: name, message: `is a folder name that holds ${raw.length} bytes; ignored and not written.` });
+}
+
 /** A scenario entry's content, or an error saying why it cannot be one. A draft only has to be a JSON object. */
 function readScenarioEntry(raw: Uint8Array): ScenarioDocument {
   const parsed: unknown = JSON.parse(strFromU8(raw));
@@ -329,8 +345,40 @@ function keepUnreadable(name: string, raw: Uint8Array, error: unknown, extras: E
   extras.problems.push({ file: name, message: `${why}${why.endsWith('.') ? '' : '.'} Not loaded; kept as is.` });
 }
 
+/** #726: a `.lila` is UTF-8; a model that is not is read as before, with a problem saying so. */
+function modelText(file: string, raw: Uint8Array, problems: ProjectProblem[]): string {
+  try {
+    new TextDecoder('utf-8', { fatal: true }).decode(raw);
+  } catch {
+    const message = 'is not UTF-8, as a .lila requires; unreadable characters were replaced. Check names before saving.';
+    problems.push({ file, message, encoding: { kind: 'replaced', readAs: 'UTF-8' } });
+  }
+  return textOf(file, raw);
+}
+
 function preservedOf(extras: Extras): LilaPreserved {
-  return { entries: extras.entries, objects: extras.objects, slugs: extras.slugs, ...(extras.models === undefined ? {} : { models: extras.models }) };
+  return { entries: extras.entries, objects: extras.objects, slugs: extras.slugs, ...(extras.models === undefined ? {} : { models: extras.models }), ...(extras.skipped === undefined ? {} : { skipped: extras.skipped }) };
+}
+
+/** Every kept `catalog/**\/*.json`, as text (RM-04 § 4.3), one at a time: a loaded one is in `objects`. */
+function* unloadedCatalog(entries: Extras['entries']): Generator<UnloadedCatalogFile> {
+  for (const file of Object.keys(entries)) {
+    if (!file.startsWith('catalog/') || !file.endsWith('.json')) continue;
+    let text = '';
+    try {
+      text = strFromU8(entries[file]!);
+    } catch {
+      // Longer than a string can be: it opens as before, and refers to nothing.
+    }
+    yield { file, text };
+  }
+}
+
+/** Reports what is wrong with the attachments (RM-04 § 2.6, V1, V3, V5, V6), last among the problems. */
+function checkAttachments(extras: Extras, catalog: readonly CatalogObject[]): void {
+  const read = Object.keys(extras.entries).map((file) => ({ file, size: extras.entries[file]!.length }));
+  const { problems } = attachmentIndex({ catalog }, [...read, ...(extras.skipped ?? [])], unloadedCatalog(extras.entries));
+  for (const problem of problems) extras.problems.push(problem);
 }
 
 /**
@@ -437,10 +485,23 @@ function json(value: unknown): Uint8Array {
  * lack an id gets fresh ones here; call `asVersion3` first to keep them stable across saves.
  */
 export function encodeLila(document: ProjectDocument, preserved: LilaPreserved | null = null): Uint8Array<ArrayBuffer> {
+  assertNotSkipped(preserved);
   const valid = readProjectDocument(document);
-  const files: Record<string, [Uint8Array, { mtime: Date; level: 0 | 6 }]> = {};
+  // Without a prototype: a kept entry may be called `__proto__`.
+  const files = Object.create(null) as Record<string, [Uint8Array, { mtime: Date; level: 0 | 6 }]>;
+  // The readers see a name decoded from UTF-8, which drops a leading U+FEFF and turns a lone surrogate
+  // into U+FFFD: what they refuse of that name, a repeated one included, is never written (#933).
+  const readAs = new Map<string, string>();
   const put = (name: string, bytes: Uint8Array, level: 0 | 6 = 6): void => {
     assertSafeEntryName(name);
+    const read = strFromU8(strToU8(name));
+    assertSafeEntryName(read);
+    const other = readAs.get(read);
+    if (other !== undefined && other !== name) {
+      const [a, b] = [other, name].map((n) => JSON.stringify(n).replaceAll('\ufeff', '\\ufeff')); // invisible as it is
+      throw new ProjectFormatError('LILA-ENTRY-PATH', `the entries ${a} and ${b} would have the same name in the archive; rename one of them. Nothing was written.`);
+    }
+    readAs.set(read, name);
     files[name] = [bytes, { mtime: FIXED_MTIME, level }];
   };
   /** One process's version 1 layout under `prefix` (`''` for a version 1 archive). */
@@ -520,11 +581,6 @@ export function encodeLila(document: ProjectDocument, preserved: LilaPreserved |
 }
 
 /**
- * An archive must be smaller than this (RM-04 § 10.1): Node's `readFile`, which every reader of a
- * `.lila` on disk uses, refuses a file of 2 GiB or more.
- */
-export const ARCHIVE_BYTES = 2_147_483_648;
-/**
  * An archive must hold fewer entries than this, the manifest included (RM-04 § 10.1): the ZIP entry
  * count is 16 bits and fflate's `zipSync` writes no ZIP64, so past it the count wraps.
  */
@@ -558,6 +614,16 @@ function zipWithinLimits(files: Record<string, [Uint8Array, { mtime: Date; level
       `the archive would hold ${names.length} entries; a .lila must hold fewer than ${ARCHIVE_ENTRIES}. Nothing was written.`,
     );
   }
+  // What every reader refuses (`checkRecords`) is never written: before compressing, by the sizes of
+  // the entries, and after, because what does not compress takes a few bytes more compressed.
+  const checkUnpacked = (total: number): void => {
+    if (total < ARCHIVE_BYTES) return;
+    throw new ProjectFormatError(
+      'LILA-ARCHIVE-LIMIT',
+      `the entries of the archive add up to ${total} bytes; those of a .lila must add up to fewer than ${ARCHIVE_BYTES}. Nothing was written.`,
+    );
+  };
+  checkUnpacked(names.reduce((sum, name) => sum + files[name]![0].length, 0));
   const entries = names.map((name) => {
     const [raw, { level }] = files[name]!;
     const encodedName = strToU8(name);
@@ -567,6 +633,7 @@ function zipWithinLimits(files: Record<string, [Uint8Array, { mtime: Date; level
     const data = level === 0 ? raw : deflateSync(raw, { level });
     return { name, encodedName, raw, level, data, size: data.length };
   });
+  checkUnpacked(entries.reduce((sum, { raw, size }) => sum + Math.max(raw.length, size), 0));
   const total = archiveSize(entries);
   if (total >= ARCHIVE_BYTES) {
     throw new ProjectFormatError(
@@ -799,13 +866,28 @@ export function lilaEntryNames(bytes: Uint8Array): readonly string[] {
   return Object.keys(unzip(bytes));
 }
 
-/** `damaged` collects the entries that do not match their CRC-32; the caller decides what that means. */
-function unzip(bytes: Uint8Array, damaged: string[] = []): Record<string, Uint8Array> {
+/**
+ * `damaged` collects the entries that do not match their CRC-32; the caller decides what that means.
+ * With `skipped`, the attachment entries are listed there by name and size instead of read. `unclear`
+ * collects the entries whose two headers disagree on how their name is encoded.
+ */
+function unzip(bytes: Uint8Array, damaged: string[] = [], skipped?: Map<string, number>, unclear: string[] = []): Record<string, Uint8Array> {
   try {
-    return readZip(bytes, (name) => {
-      // Litter and folder records are never read into the project, damaged or not.
-      if (!isLitter(name) && !name.endsWith('/')) damaged.push(name);
-    });
+    return readZip(
+      bytes,
+      (name) => {
+        // Litter and folder records are never read into the project, damaged or not.
+        if (!isLitter(name) && !name.endsWith('/')) damaged.push(name);
+      },
+      (name, size) => {
+        if (skipped === undefined || !isAttachmentEntry(name)) return false;
+        skipped.set(name, size);
+        return true;
+      },
+      (name) => {
+        if (!isLitter(name) && !name.endsWith('/')) unclear.push(name);
+      },
+    );
   } catch (error) {
     if (error instanceof ProjectFormatError) throw error;
     throw new ProjectFormatError('LILA-ZIP', `the file is not a readable .lila archive: ${(error as Error).message}`);
@@ -895,30 +977,46 @@ export function decodeLila(bytes: Uint8Array): ProjectDocument {
  * `decodeLila`, plus what the archive held besides the document (`LilaPreserved`): the entries
  * outside the layout and the scenarios and runs that could not be read, for the next `encodeLila`
  * to write back (#725). Versions 1, 2 and 3; anything above is refused with `LILA-MANIFEST`.
+ *
+ * `attachments: 'skip'` is for a reader that never writes (RM-04 § 5.1): the attachment entries are
+ * neither copied nor inflated but listed in `preserved.skipped`, after the same refusals of the
+ * directory as a full read. What needs their content (inflated size, CRC-32) is not checked.
  */
-export function decodeLilaArchive(bytes: Uint8Array): DecodedLila {
+export function decodeLilaArchive(bytes: Uint8Array, options: { readonly attachments?: 'read' | 'skip' } = {}): DecodedLila {
   const damaged: string[] = [];
-  const entries = unzip(bytes, damaged);
+  const listed = options.attachments === 'skip' ? new Map<string, number>() : undefined;
+  const unclear: string[] = [];
+  const entries = unzip(bytes, damaged, listed, unclear);
+  const skipped = listed && [...listed].map(([file, size]) => ({ file, size })).sort((a, b) => (a.file < b.file ? -1 : 1));
   const excluded = new Set<string>();
-  if (damaged.length === 0) return decodeEntries(entries, excluded);
+  const nameProblems = unclear.sort().map((file) => ({
+    file,
+    message: 'only one of the two headers of this entry marks its name as UTF-8, so the name may be wrong; read as the directory of the archive says.',
+  }));
+  if (damaged.length === 0) return withProblemsFirst(nameProblems, decodeEntries(entries, excluded, skipped));
   // A damaged entry is never read as good (#951). An attachment is kept and reported (RM-04 § 10.1,
   // V4); any other one is accepted only if the decoder excluded it anyway, so the rest of the
   // project opens. Otherwise the archive is refused by the name of that entry.
-  const [first] = damaged.filter((name) => !ATTACHMENT_ENTRY.test(name)).sort();
+  const [first] = damaged.filter((name) => !isAttachmentEntry(name)).sort();
   let read: DecodedLila;
   try {
-    read = decodeEntries(entries, excluded);
+    read = decodeEntries(entries, excluded, skipped);
   } catch (error) {
     throw first === undefined ? error : checksumRefusal(first);
   }
-  const taken = damaged.filter((name) => !ATTACHMENT_ENTRY.test(name) && !excluded.has(name)).sort();
+  const taken = damaged.filter((name) => !isAttachmentEntry(name) && !excluded.has(name)).sort();
   if (taken[0] !== undefined) throw checksumRefusal(taken[0]);
   const problems = damaged.sort().map((file) => ({
     file,
-    message: ATTACHMENT_ENTRY.test(file)
+    message: isAttachmentEntry(file)
       ? 'does not match its checksum: the attachment is damaged; kept as is.'
       : 'does not match its checksum: the file is damaged; not loaded, kept as is.',
   }));
+  return withProblemsFirst([...problems, ...nameProblems], read);
+}
+
+function withProblemsFirst(problems: readonly ProjectProblem[], read: DecodedLila): DecodedLila {
+  if (problems.length === 0) return read;
   return { ...read, document: { ...read.document, problems: [...problems, ...(read.document.problems ?? [])] } };
 }
 
@@ -931,7 +1029,7 @@ function checksumRefusal(entry: string): ProjectFormatError {
   );
 }
 
-function decodeEntries(entries: Record<string, Uint8Array>, excluded: Set<string>): DecodedLila {
+function decodeEntries(entries: Record<string, Uint8Array>, excluded: Set<string>, skipped?: readonly AttachmentEntry[]): DecodedLila {
   for (const name of Object.keys(entries)) assertSafeEntryName(name);
 
   const manifestRaw = entries[MANIFEST_FILE];
@@ -942,7 +1040,7 @@ function decodeEntries(entries: Record<string, Uint8Array>, excluded: Set<string
   // version 1 checks below run. Anything that is not a version 2 or 3 manifest takes the version
   // 1 path untouched, errors included.
   const peeked = peekManifest(manifestRaw);
-  if (isPlainObject(peeked) && (peeked.version === 2 || peeked.version === 3)) return decodeRepository(peeked, entries, excluded);
+  if (isPlainObject(peeked) && (peeked.version === 2 || peeked.version === 3)) return decodeRepository(peeked, entries, excluded, skipped);
   // A newer version says so, instead of being blamed for a missing root `model.bpmn` its layout
   // never promised.
   if (isPlainObject(peeked) && typeof peeked.version === 'number' && peeked.version > 3) {
@@ -956,7 +1054,7 @@ function decodeEntries(entries: Record<string, Uint8Array>, excluded: Set<string
     throw new ProjectFormatError('LILA-NO-MODEL', `the archive has no "${MODEL_FILE}".`);
   }
 
-  const extras = { ...newExtras(), excluded };
+  const extras = { ...newExtras(), excluded, skipped, version3: skipped !== undefined && skipped.length > 0 };
   const problems = extras.problems;
   const manifest = readManifest(manifestRaw, problems);
   if (manifest === null) {
@@ -967,9 +1065,11 @@ function decodeEntries(entries: Record<string, Uint8Array>, excluded: Set<string
   const runs: StoredRun[] = [];
   for (const name of Object.keys(entries).sort()) {
     if (name === MANIFEST_FILE || name === MODEL_FILE) continue;
-    // Directory entries carry no content and need no complaint: `zip -r` writes them.
-    if (name.endsWith('/')) continue;
     const raw = entries[name] as Uint8Array;
+    if (name.endsWith('/')) {
+      checkFolderRecord(name, raw, problems);
+      continue;
+    }
     if (isScenarioEntry(name)) {
       try {
         scenarios[name] = readScenarioEntry(raw);
@@ -989,9 +1089,10 @@ function decodeEntries(entries: Record<string, Uint8Array>, excluded: Set<string
     readOtherEntry(name, raw, extras);
   }
   const catalog = finishCatalog(extras);
+  checkAttachments(extras, catalog);
 
   const process = projectModelOf(
-    { model: { id: manifest.model.id, name: manifest.model.name, xml: strFromU8(modelRaw), revision: manifest.model.revision }, scenarios },
+    { model: { id: manifest.model.id, name: manifest.model.name, xml: modelText(MODEL_FILE, modelRaw, problems), revision: manifest.model.revision }, scenarios },
     (name) => Object.hasOwn(entries, name),
   );
   const document: ProjectDocument = {
@@ -1023,7 +1124,7 @@ export function readLilaPreserved(bytes: Uint8Array): { readonly id: string; rea
   const damaged: string[] = [];
   const entries = unzip(bytes, damaged);
   // Only then is the document built: to refuse exactly what `decodeLilaArchive` refuses (#951).
-  if (damaged.some((name) => !ATTACHMENT_ENTRY.test(name))) decodeLilaArchive(bytes);
+  if (damaged.some((name) => !isAttachmentEntry(name))) decodeLilaArchive(bytes);
   for (const name of Object.keys(entries)) assertSafeEntryName(name);
   const manifestRaw = entries[MANIFEST_FILE];
   if (manifestRaw === undefined) {
@@ -1119,9 +1220,6 @@ export function readRepositoryManifest(parsed: Record<string, unknown>): Process
   });
 }
 
-/** The largest size a `.lila` can hold (no ZIP64): the ceiling of each `limits` member (RM-01 § 1.2). */
-const MAX_LIMIT = 4_294_967_295;
-
 /**
  * Reports what is wrong with a version 3 manifest's `limits` (RM-01 § 1.2). Nothing is refused or
  * fixed: the defaults apply where a value is invalid, and the value is written back as found.
@@ -1135,7 +1233,7 @@ export function checkLimits(limits: unknown, problems: ProjectProblem[]): void {
   for (const member of ['attachmentBytes', 'repositoryBytes']) {
     const value = limits[member];
     if (value === undefined) continue;
-    if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1 || value > MAX_LIMIT) {
+    if (!isLimit(value)) {
       problems.push({
         file: MANIFEST_FILE,
         message: `"limits.${member}" must be a positive integer no larger than ${MAX_LIMIT}; the default applies.`,
@@ -1150,9 +1248,14 @@ export function checkLimits(limits: unknown, problems: ProjectProblem[]): void {
  * `model.bpmn` is fatal, a broken scenario or run is excluded, explained and kept — plus the catalog
  * objects, and every other entry kept (`readOtherEntry`).
  */
-function decodeRepository(parsed: Record<string, unknown>, entries: Record<string, Uint8Array>, excluded: Set<string>): DecodedLila {
+function decodeRepository(
+  parsed: Record<string, unknown>,
+  entries: Record<string, Uint8Array>,
+  excluded: Set<string>,
+  skipped?: readonly AttachmentEntry[],
+): DecodedLila {
   const manifests = readRepositoryManifest(parsed);
-  const extras = { ...newExtras(manifests), excluded };
+  const extras = { ...newExtras(manifests), excluded, skipped, version3: skipped !== undefined && skipped.length > 0 };
   const problems = extras.problems;
   const byPrefix = new Map(manifests.map((m) => [`${PROCESSES_DIR}/${m.slug}/`, {
     manifest: m,
@@ -1168,8 +1271,12 @@ function decodeRepository(parsed: Record<string, unknown>, entries: Record<strin
   if (version3 && parsed.limits !== undefined) checkLimits(parsed.limits, problems);
 
   for (const name of Object.keys(entries).sort()) {
-    if (name === MANIFEST_FILE || name.endsWith('/')) continue;
+    if (name === MANIFEST_FILE) continue;
     const raw = entries[name] as Uint8Array;
+    if (name.endsWith('/')) {
+      checkFolderRecord(name, raw, problems);
+      continue;
+    }
     const slash = name.indexOf('/', PROCESSES_DIR.length + 1);
     const target = name.startsWith(`${PROCESSES_DIR}/`) && slash > 0 ? byPrefix.get(name.slice(0, slash + 1)) : undefined;
     const rest = target === undefined ? '' : name.slice(slash + 1);
@@ -1193,12 +1300,13 @@ function decodeRepository(parsed: Record<string, unknown>, entries: Record<strin
     readOtherEntry(name, raw, extras);
   }
   const catalog = finishCatalog(extras);
+  checkAttachments(extras, catalog);
 
   const processes: ProcessDocument[] = [...byPrefix].map(([prefix, { manifest, scenarios, runs }]) => projectModelOf({
     ...(manifest.id !== undefined ? { id: manifest.id } : {}),
     slug: manifest.slug,
     name: manifest.name,
-    model: { ...manifest.model, xml: strFromU8(entries[`${prefix}${MODEL_FILE}`] as Uint8Array) },
+    model: { ...manifest.model, xml: modelText(`${prefix}${MODEL_FILE}`, entries[`${prefix}${MODEL_FILE}`] as Uint8Array, problems) },
     scenarios,
     scenarioRevisions: manifest.scenarioRevisions,
     runs,
