@@ -177,6 +177,8 @@ describe('an unmodified export changes nothing', () => {
     const plan = planMeasurementImport(document, changed(sheets, [[2, 'value', '9'], [4, 'value', '9']]), { replace: true });
     expect(plan.rows[0]).toMatchObject({ row: 2, action: 'replace', entry: { value: 9, origin: "'=x" } });
     expect(refusals(plan)).toEqual(['4 element invalid']);
+    expect(measurementProblemText(plan.refused[0]!.problem)).toContain('writes two stored elements the same way');
+    expect(measurementProblemText(plan.refused[0]!.problem, 'es')).toContain('escribe igual dos elementos guardados');
     // A template row of an element whose id reads as an escape keeps it.
     const processes = [...processesOf(await hotel())].map((p) => ({ ...p, model: { ...p.model, xml: p.model.xml.replaceAll('Task_Verify', 'Task_x0041_1') } }));
     const renamed = withMeasurements(withProcesses(await hotel(), processes, { repository: true }), []);
@@ -333,12 +335,35 @@ describe('conflicts and duplicates (RM-05 § 8.2)', () => {
     expect(refusals(plan([['', 'manual'], ['min', 'manual']]))).toHaveLength(2);
   });
 
+  it('with replace, two different rows for one day write nothing, however often; an equal pair stays unchanged (#1085)', async () => {
+    const stored = at(D, 4.6, { unit: 'min', source: 'observed', origin: 'log' });
+    const document = await conflicted([stored]);
+    for (const format of FORMATS) {
+      const sheets = sheetOf(format, [HEAD, rowOf(stored), rowOf({ ...stored, value: 4.4 })]);
+      let current = document;
+      for (let time = 0; time < 3; time++) {
+        const plan = planMeasurementImport(current, sheets, { replace: true });
+        expect([actions(plan), refusals(plan)]).toEqual([[], ['2 date duplicate-row', '3 date duplicate-row']]);
+        current = applyMeasurementImport(current, plan).document;
+      }
+      expect(current).toBe(document);
+      // Both equal the stored value: that one leaves out what the other gives does not make them differ.
+      const equal = planMeasurementImport(document, sheetOf(format, [HEAD, rowOf(stored), [CHECK_IN_TIME, D, 4.6, '', '', 'log']]), { replace: true });
+      expect([actions(equal), refusals(equal)]).toEqual([['2 unchanged', '3 unchanged'], []]);
+      // A row that cannot be read differs too.
+      const broken = planMeasurementImport(document, sheetOf(format, [HEAD, rowOf(stored), [CHECK_IN_TIME, D, '4,6']]), { replace: true });
+      expect(refusals(broken)).toEqual(['2 date duplicate-row', '3 value cell-type']);
+    }
+  });
+
   it('outside a conflict: the row that equals is unchanged, one other row is judged alone, two are both refused', async () => {
     const document = await conflicted([A]);
     const plan = (rows: readonly Measurement[], replace = false): MeasurementPlan => planMeasurementImport(document, sheetOf('csv', [HEAD, ...rows.map(rowOf)]), { replace });
     expect([actions(plan([A, A])), refusals(plan([A, A]))]).toEqual([['2 unchanged', '3 unchanged'], []]);
     expect([actions(plan([A, B])), refusals(plan([A, B]))]).toEqual([['2 unchanged'], ['3 value exists']]);
-    expect(actions(plan([A, B], true))).toEqual(['2 unchanged', '3 replace']);
+    expect([actions(plan([A, B], true)), refusals(plan([A, B], true))]).toEqual([[], ['2 date duplicate-row', '3 date duplicate-row']]);
+    expect(actions(plan([A, A], true))).toEqual(['2 unchanged', '3 unchanged']);
+    expect(actions(plan([B], true))).toEqual(['2 replace']);
     expect(refusals(plan([at('2027-01-31', 1), at('2027-01-31', 1)]))).toEqual(['2 date duplicate-row', '3 date duplicate-row']);
     // A row that cannot be read still says there are two for the measurement.
     const broken = planMeasurementImport(document, sheetOf('csv', [HEAD, [CHECK_IN_TIME, D, '4,6'], rowOf(B)]), { replace: true });
@@ -459,6 +484,9 @@ describe('refusals', () => {
     for (const sheets of [[named('A'), named('B')], [named('kpi-observation', { hidden: true, rows: [] }), named('B')], [named('kpi-observation'), named('kpi-observation')], []]) {
       const plan = read(...sheets);
       expect(refusals(plan)).toEqual(['1 - invalid']);
+      // A hidden sheet of that name stops the reading even beside a single visible one: the text says why (#1085).
+      expect(measurementProblemText(plan.refused[0]!.problem)).toContain('must be visible');
+      expect(measurementProblemText(plan.refused[0]!.problem, 'es')).toContain('debe estar visible');
       expect(measurementProblemText(plan.refused[0]!.problem)).toContain('kpi-observation');
       expect(applyMeasurementImport(document, plan).document).toBe(document);
     }

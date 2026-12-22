@@ -596,8 +596,15 @@ fila 1 lleva estas claves, exactamente:
 - **Reemplazar es una elección que se hace una vez por importación**, desactivada por defecto. Mientras
   lo está, una fila con otro valor se rechaza con `exists`. Las demás filas aceptadas se escriben igual.
 - La exportación escribe una vez las entradas iguales y todas las entradas de un conflicto. Al importar,
-  una fila igual a **cualquier** entrada almacenada de su identidad es `unchanged`; entre las filas
-  restantes, dos con la misma identidad se rechazan las dos (`duplicate-row`).
+  sin *reemplazar*, una fila igual a **cualquier** entrada almacenada de su identidad es `unchanged`;
+  entre las filas restantes, dos con la misma identidad se rechazan las dos (`duplicate-row`).
+- Con *reemplazar*, una identidad con como máximo un valor almacenado admite una fila, o varias filas
+  que son todas iguales a ese valor, que son `unchanged`. Cualquier otro conjunto de varias filas se
+  rechaza entero, también sus filas iguales al valor almacenado (`duplicate-row`, o lo que falle en la
+  propia fila), y no se escribe nada de esa identidad. Así, dos filas no difieren porque una omita un
+  `source`, `origin` o `unit` que la otra da, cuando ambas son iguales al valor almacenado; en una
+  identidad nueva, dos filas cualesquiera se rechazan. De este modo *reemplazar* nunca escribe un valor
+  que la siguiente importación de la misma hoja desharía.
 - Un conflicto se resuelve con una escritura con *reemplazar* que trae **una** fila para su identidad:
   ese valor queda como el único, también cuando es igual a una de las entradas almacenadas. `source` u
   `origin` sin dar se toman entonces de la entrada a la que es igual, si es exactamente una, y si no
@@ -606,7 +613,7 @@ fila 1 lleva estas claves, exactamente:
   del conflicto es `unchanged`. Con *reemplazar*, varias filas para la identidad de un conflicto se
   rechazan todas (`duplicate-row`), iguales o no, y no se escribe nada de ese conflicto; la única
   excepción es una hoja que trae cada una de sus entradas distintas exactamente una vez y ninguna otra
-  fila para él, que es `unchanged`. Esto va antes de la regla anterior para filas iguales.
+  fila para él, que es `unchanged`.
 - «Igual» compara cada celda dada con la que la exportación escribiría para esa entrada, como hace la
   importación del catálogo, y va antes de cualquier otra comprobación. Así que **una exportación sin
   modificar no cambia nada**: tampoco con mediciones en una unidad anterior o sin ella, de un KPI que

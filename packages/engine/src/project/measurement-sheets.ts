@@ -403,7 +403,7 @@ export function planMeasurementImport(
       const alike = names.size === 1 ? undefined : stored.alike.get(identity({ process, element, date: row.date }));
       const equal = row.problem === undefined && alike !== undefined ? matches(row, alike, stored).first : undefined;
       if (names.size > 1 && equal === undefined) {
-        const why = row.problem ?? { reason: 'invalid' as const, kpi: row.kpi, row: row.row, field: 'element' };
+        const why = row.problem ?? { reason: 'invalid' as const, kpi: row.kpi, row: row.row, field: 'element', alike: true };
         refuse(row.row, why, columnOf(why));
         continue;
       }
@@ -465,8 +465,11 @@ export function planMeasurementImport(
       group.forEach((_, index) => unchanged(index));
       continue;
     }
+    // With replace, one row that differs from what is stored makes the equal ones ambiguous too:
+    // writing it would turn each of them into the changed row of the next import.
+    const mixed = replace && found.some((f) => f.count === 0);
     const rest = [...group.keys()].filter((index) => {
-      if (settles || found[index]!.count === 0) return true;
+      if (settles || mixed || found[index]!.count === 0) return true;
       unchanged(index);
       return false;
     });
