@@ -4,6 +4,7 @@
  * stays, so the problem is still reported and counted. Pure.
  */
 import { agentToolMessages, type Locale } from '../messages/index.js';
+import { readableField } from './catalog.js';
 import type { CardEntry, CardReference, ObjectCard, ProcessCard } from './insights-cards.js';
 import type { RepositorySummary, SummaryReference, SummarySection } from './insights-summary.js';
 import { processesOf } from './repository.js';
@@ -71,19 +72,32 @@ export function personScrubber(document: ProjectDocument, locale: Locale): (text
   return (text) => text.replace(pattern, (found) => (others.has(found) ? found : label));
 }
 
+/** The catalog fields the manual and the risk report print as stored; a KPI's unit is read there. */
+const PRINTED = new Set([
+  'name', 'description', 'attributes', 'url', 'attachment', 'likelihoodLevels', 'impactLevels', 'bands', 'assessedOn', 'kind', 'method', 'frequency',
+]);
+/** Those of `PRINTED` with a closed set of values: a valid one says what it means, whoever has it as an id. */
+const TOKENS = new Set(['assessedOn', 'kind', 'method', 'frequency']);
+
 /**
- * @internal The document the manual and the risk report are written from without persons (#988):
- * a catalog value that is exactly a person's id reads as left out, wherever it would be printed.
- * Ids, types and references are kept, as the builders already read those; free text that only
- * contains an id stays as written.
+ * @internal The document the manual and the risk report are written from without persons (#988): a
+ * printed catalog value that is exactly a person's id reads as left out; free text that only
+ * contains an id stays as written. Only the printed fields are read, as deep as the builders do (a
+ * list and the fields of its items): what an unknown field holds may be nested without limit.
  */
 export function withoutPersonValues(document: ProjectDocument, locale: Locale): ProjectDocument {
   if (document.catalog === undefined) return document;
   const hidden = personRule(document);
   const label = agentToolMessages(locale).insightPersonHidden();
+  const text = (value: unknown): unknown => (typeof value === 'string' && hidden(undefined, value) ? label : value);
+  const item = (value: unknown): unknown =>
+    typeof value === 'object' && value !== null && !Array.isArray(value)
+      ? Object.fromEntries(Object.entries(value).map(([key, field]) => [key, text(field)]))
+      : text(value);
   const catalog = document.catalog.map((object) =>
     object.type === 'person' ? object : (Object.fromEntries(Object.entries(object).map(([key, value]) =>
-      [key, /^(type|id|poolLinks)$|Refs?$/.test(key) ? value : scrubbed(value, hidden, label)])) as unknown as typeof object));
+      [key, !PRINTED.has(key) || (TOKENS.has(key) && readableField(object, key) !== undefined) ? value
+        : Array.isArray(value) ? value.map(item) : item(value)])) as unknown as typeof object));
   return { ...document, catalog };
 }
 

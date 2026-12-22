@@ -15,6 +15,7 @@ import { renderSvg } from './bpmn/render-svg.js';
 import { agentToolMessages, messages, type Locale } from './messages/index.js';
 import { build, catalogName, indexCatalog, pictureScale, type CellLink, type DocBlock, type DocumentChartImage, type ProcessDocument } from './process-document.js';
 import { readableField, type CatalogObject, type KnownCatalogType } from './project/catalog.js';
+import { TIME_UNITS } from './project/catalog-values.js';
 import { personRule, withoutPersonValues } from './project/insights-persons.js';
 import { kpiReadings, type KpiReading } from './project/kpi-readings.js';
 import { processTree, type ProcessTree } from './project/process-tree.js';
@@ -292,6 +293,15 @@ interface KpiTables {
   readonly chapters: ReadonlyMap<string, readonly DocBlock[]>;
 }
 
+/** A text as stored, unless it is the id of a person and they were not asked for. */
+function personHider(document: ProjectDocument, persons: boolean | undefined, C: ReturnType<typeof messages>['cli']): (text: string) => string {
+  const hidden = personRule(document);
+  return (text) => (persons !== true && hidden(undefined, text) ? C.docPersonOmitted() : text);
+}
+
+/** A KPI's unit under `shown`; a unit of time is one, whoever has it as an id. */
+const unitText = (unit: string, shown: (text: string) => string): string => (TIME_UNITS.has(unit.trim()) ? unit : shown(unit));
+
 /**
  * What the listed KPIs are worth on the manual's date. Every value, status, reason and date is that
  * of `kpiReadings`, in the words of `lila kpi status`; nothing is computed here. The annex lists the
@@ -314,9 +324,7 @@ async function kpiTables(
   if (listed.length === 0) return { annex: [], chapters };
   const kpis = new Map(listed.map((kpi) => [kpi.id, kpi]));
   const reasons = T.kpiReasons();
-  const hidden = personRule(document);
-  /** `text`, unless it is the id of a person and they were not asked for. */
-  const shown = (text: string): string => (persons !== true && hidden(undefined, text) ? C.docPersonOmitted() : text);
+  const shown = personHider(document, persons, C);
   // As `lila kpi status`: a run that could not be read may have been the newest.
   const unread = (document.problems ?? []).filter((p) => /(^|\/)runs\//.test(p.file));
   const bySlug = new Map(chosen.map((process) => [process.slug, process]));
@@ -361,7 +369,7 @@ async function kpiTables(
       value:
         value === null
           ? T.kpiNoValue(why())
-          : `${Number(value.value.toPrecision(12))}${value.unit === undefined ? '' : ` ${shown(value.unit)}`}`,
+          : `${Number(value.value.toPrecision(12))}${value.unit === undefined ? '' : ` ${unitText(value.unit, shown)}`}`,
       status: status.join('; '),
       source: source.join(', '),
       date: value === null ? '' : (value.date ?? C.manualKpiUndated()),
@@ -503,6 +511,7 @@ async function catalogParts(
   const refs = (object: CatalogObject, field: string): string =>
     referencesOf(object).flatMap((r) => (r.field === field && r.id !== '' ? [named(r.type as KnownCatalogType, r.id)] : [])).join(', ');
   const text = (value: unknown): string => (typeof value === 'string' || typeof value === 'number' ? String(value) : '');
+  const shownText = personHider(document, persons, C);
   const token = (object: CatalogObject, field: string, say: (value: string) => string): string => {
     const value = readableField(object, field);
     return typeof value === 'string' ? say(value) : '';
@@ -594,7 +603,7 @@ async function catalogParts(
     ],
     kpi: [
       owner,
-      [C.manualColumn('measuredIn'), 1.5, (o) => text(readableField(o, 'unit'))],
+      [C.manualColumn('measuredIn'), 1.5, (o) => unitText(text(readableField(o, 'unit')), shownText)],
       [C.manualColumn('target'), 1.5, (o) => text(readableField(o, 'target'))],
       [C.manualColumn('direction'), 2, (o) => token(o, 'direction', C.manualKpiDirection)],
       frequency,

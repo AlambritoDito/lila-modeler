@@ -21,6 +21,7 @@ import {
   type ProjectDocument,
 } from '../src/project/index.js';
 import { buildRepositoryManual, type RepositoryManualOptions } from '../src/repository-manual.js';
+import { buildRiskReport } from '../src/risk-report.js';
 import { BEN_CARTER, DANA_KOWAL } from './project/fixtures/insights-hotel.js';
 import {
   CHECK_IN_TIME,
@@ -782,6 +783,34 @@ describe('KPI values in the manual (#989)', () => {
     expect(word.xml + page.text).not.toContain(person.id);
     expect(word.xml).toContain(messages('en').cli.manualKpiValues('2026-12-22'));
     expect((await html(document, { persons: true })).text).toContain(person.id);
+  });
+
+  test('a person whose id is a token or a unit of time changes nothing in either report (#988)', async () => {
+    const control: CatalogObject = {
+      type: 'control', id: 'ctl-count', name: 'Key count', revision: 1, kind: 'preventive', method: 'automated', frequency: 'daily',
+    };
+    const document = await withXml(await measured(undefined, [...KPI_CATALOG, control]), 'billing', (xml) =>
+      annotateElement(xml, /<bpmn:process id="([^"]+)"/.exec(xml)![1]!, { refs: { controlRef: [control.id] } }));
+    const persons = ['simulated', 'observed', 'lower', 'min', 'monthly', 'preventive', 'automated', 'daily']
+      .map((id): CatalogObject => ({ type: 'person', id, name: 'Ben Carter', revision: 1 }));
+    const crowded = { ...document, catalog: [...document.catalog!, ...persons] };
+    const manual = { date: '2026-12-22', locale: 'en', format: 'html' } as const;
+    expect((await buildRepositoryManual(crowded, manual)).doc).toEqual((await buildRepositoryManual(document, manual)).doc);
+    expect((await buildRiskReport(crowded, manual)).doc).toEqual((await buildRiskReport(document, manual)).doc);
+  });
+
+  test('an unknown field nested 100,000 levels does not stop either report (#988)', async () => {
+    const deep: unknown = JSON.parse('['.repeat(100_000) + ']'.repeat(100_000));
+    const document = await manualHotelRepository();
+    const nested = {
+      ...document,
+      catalog: document.catalog!.map((o): CatalogObject =>
+        ({ ...o, extra: deep, ...(o.attachment === undefined ? {} : { attachment: { ...(o.attachment as object), extra: deep } }) })),
+    };
+    const options = { date: '2026-12-22', locale: 'en', format: 'html' } as const;
+    // Compared as text: a failed `toEqual` would print the nesting.
+    expect(toHtml((await buildRepositoryManual(nested, options)).doc) === toHtml((await buildRepositoryManual(document, options)).doc)).toBe(true);
+    expect(toHtml((await buildRiskReport(nested, options)).doc) === toHtml((await buildRiskReport(document, options)).doc)).toBe(true);
   });
 
   test('without KPIs nothing of this is written', async () => {
