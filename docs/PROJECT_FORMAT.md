@@ -541,8 +541,9 @@ Before it removes such a lock of a `.lila`, the writer removes the temporary fil
 (`<file>.lila.tmp-<random id>`, and no other file). A writer that was suspended for more than 10
 seconds (a computer that sleeps) then cannot replace a newer save when it resumes: its save is refused
 with `E-ARCHIVO-OCUPADO`. If they cannot be removed (or the folder cannot be listed), nothing is
-written, the old lock stays and the next save tries again. A temporary removed this way is of a save
-that never finished, so the `.lila` still holds the last one that did.
+written and the lock stays: saves are refused until it is 10 seconds old again, and then the removal
+is tried again. A temporary removed this way is of a save that never finished, so the `.lila` still
+holds the last one that did.
 
 A save of a `.lila` that is a symbolic link writes the file the link points to, so the link stays
 one; the temporary file and the lock are beside that file, the same for both names. A link that leads
