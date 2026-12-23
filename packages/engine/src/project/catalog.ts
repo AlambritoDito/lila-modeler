@@ -6,7 +6,7 @@
  *
  * Objects of a type this build does not know (RM-01 § 2.4) are loaded with the envelope
  * checked and every field kept, and are read-only; so is an object of an RM-03 type (position,
- * person, risk scale, risk, control, KPI) with a type field it cannot read (§ 2.6, `catalogFieldProblems`). When the bytes they were read
+ * person, risk scale, risk, control, KPI) or of RM-08 (product) with a type field it cannot read (§ 2.6, `catalogFieldProblems`). When the bytes they were read
  * with travel too (`LilaPreserved.objects`), an unchanged object is written back with them;
  * otherwise (a browser reload) it is written canonically, with the same fields.
  */
@@ -16,8 +16,8 @@ import { RESERVED } from './repository.js';
 
 export { CONTROL_TOKENS, isDate, KPI_METRICS, KPI_TOKENS };
 
-/** The catalog types of lot A1 (owner, 2026-10-16) and of RM-03. Anything else is a type this build does not know. */
-export const CATALOG_TYPES = ['role', 'unit', 'system', 'document', 'position', 'person', 'risk-scale', 'risk', 'control', 'kpi'] as const;
+/** The catalog types of lot A1 (owner, 2026-10-16), of RM-03 and of RM-08. Anything else is a type this build does not know. */
+export const CATALOG_TYPES = ['role', 'unit', 'system', 'document', 'position', 'person', 'risk-scale', 'risk', 'control', 'kpi', 'product'] as const;
 export type KnownCatalogType = (typeof CATALOG_TYPES)[number];
 
 /** A type token: the `<type>` folder of `catalog/<type>/<id>.json` (RM-01 § 2.4). */
@@ -34,7 +34,7 @@ export interface CatalogAttribute {
 
 /**
  * One catalog object (RM-01 § 2.1, § 5.2). The envelope fields are typed; the type fields of § 2.2
- * (`unitRef`, `parentRef`, `ownerRef`, `url`, `attachment`, `roleRefs`, `head`, `positionRefs`) and any field this build does not know
+ * (`unitRef`, `parentRef`, `ownerRef`, `url`, `dependsOnRefs`, `attachment`, `roleRefs`, `head`, `positionRefs`) and any field this build does not know
  * live in the index signature and are kept, in their order, by every write.
  */
 export interface CatalogObject {
@@ -52,7 +52,7 @@ const ENVELOPE = ['type', 'id', 'name', 'description', 'revision', 'attributes']
 export const TYPE_FIELDS: Readonly<Record<KnownCatalogType, readonly string[]>> = {
   role: ['unitRef', 'poolLinks'],
   unit: ['parentRef', 'external'],
-  system: ['ownerRef', 'url'],
+  system: ['ownerRef', 'url', 'dependsOnRefs'],
   document: ['ownerRef', 'url', 'attachment'],
   position: ['unitRef', 'roleRefs', 'head'],
   person: ['positionRefs'],
@@ -60,6 +60,7 @@ export const TYPE_FIELDS: Readonly<Record<KnownCatalogType, readonly string[]>> 
   risk: ['ownerRef', 'controlRefs', 'scaleRef', 'inherentLikelihood', 'inherentImpact', 'residualLikelihood', 'residualImpact', 'assessedOn'],
   control: ['ownerRef', 'kind', 'method', 'frequency', 'key', 'evidenceRefs'],
   kpi: ['ownerRef', 'unit', 'target', 'tolerance', 'direction', 'frequency', 'source', 'metric', 'scenario'],
+  product: ['ownerRef', 'componentRefs'],
 };
 
 /**
@@ -175,6 +176,7 @@ const FIELD_RULES: Readonly<Record<string, Readonly<Record<string, FieldRule>>>>
       detail: 'must be the file name of a scenario, ending in .scenario.json, without "/".',
     },
   },
+  product: { ownerRef: ref, componentRefs: ID_LIST },
 };
 
 /**
@@ -184,6 +186,17 @@ const FIELD_RULES: Readonly<Record<string, Readonly<Record<string, FieldRule>>>>
  */
 export function hasMalformedExternal(object: CatalogObject): boolean {
   return object.type === 'unit' && Object.hasOwn(object, 'external') && typeof object['external'] !== 'boolean';
+}
+
+/**
+ * A system whose `dependsOnRefs` is not a list of text (RM-07 § 5). Like `external`, it has no field
+ * rule: the system stays editable.
+ * @internal
+ */
+export function hasMalformedDependsOn(object: CatalogObject): boolean {
+  if (object.type !== 'system' || !Object.hasOwn(object, 'dependsOnRefs')) return false;
+  const value = object['dependsOnRefs'];
+  return !Array.isArray(value) || !value.every(isText);
 }
 
 /** The type fields of `object` that are invalid on their own (RM-03 § 4.2–§ 4.6), `[]` when none. */
@@ -278,7 +291,7 @@ function isHttpUrl(value: unknown): boolean {
  * Why `value` is not a catalog object, or `null` when it is one (RM-01 § 2.1, § 2.2). `path`, when
  * given, is the entry it was read from: its `<type>` folder and file name must agree with `type`
  * and `id`. Type fields are checked for the four types of lot A1 only; an unknown type is the
- * envelope, and so is an RM-03 type, whose bad fields never exclude it (RM-03 § 2.6).
+ * envelope, and so is an RM-03 or RM-08 type, whose bad fields never exclude it (RM-03 § 2.6).
  */
 export function catalogObjectProblem(value: unknown, path?: { readonly type: string; readonly id: string }): string | null {
   if (!isPlainObject(value)) return 'the content is not a JSON object.';

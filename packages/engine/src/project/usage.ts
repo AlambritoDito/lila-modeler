@@ -33,19 +33,20 @@ export interface ReferenceField {
 
 /**
  * The reference fields of the known types, in the canonical field order of each (RM-01 § 2.2, § 3.1,
- * RM-03 § 11). This table drives the usage index, the safe-delete rewrites, the check of added ids
+ * RM-03 § 11, RM-08 § 6). This table drives the usage index, the safe-delete rewrites, the check of added ids
  * and the object lint, so a type takes part in all of them by being a key of it.
  */
 export const REFERENCE_FIELDS: Readonly<Record<string, Readonly<Record<string, ReferenceField>>>> = {
   role: { unitRef: { type: 'unit' } },
   unit: { parentRef: { type: 'unit' } },
-  system: { ownerRef: { type: 'role' } },
+  system: { ownerRef: { type: 'role' }, dependsOnRefs: { type: 'system', many: true } },
   document: { ownerRef: { type: 'role' } },
   position: { unitRef: { type: 'unit' }, roleRefs: { type: 'role', many: true } },
   person: { positionRefs: { type: 'position', many: true } },
   risk: { ownerRef: { type: 'role' }, controlRefs: { type: 'control', many: true }, scaleRef: { type: 'risk-scale' } },
   control: { ownerRef: { type: 'role' }, evidenceRefs: { type: 'document', many: true } },
   kpi: { ownerRef: { type: 'role' } },
+  product: { ownerRef: { type: 'role' }, componentRefs: { type: 'product', many: true } },
 };
 
 export type ReferenceTable = typeof REFERENCE_FIELDS;

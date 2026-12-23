@@ -105,8 +105,20 @@ export { kpiReadings, kpiSeries, kpiStatus } from './kpi-readings.js';
 export { applyMeasurementImport, measurementTable, measurementTableCsv, measurementTableWorkbook, planMeasurementImport } from './measurement-sheets.js';
 export type { MeasurementImportResult, MeasurementPlan, MeasurementTable, PlannedMeasurement, RefusedMeasurement } from './measurement-sheets.js';
 export type { KpiPlace, KpiReading, KpiSeries, KpiSeriesRequest, KpiStatus, KpiValue } from './kpi-readings.js';
-export { MAP_KINDS, MAP_OBJECT_TYPES } from './map-registry.js';
-export type { MapKindRow, MapObjectTypeRow, MapRegistryNames } from './map-registry.js';
+export {
+  compareVersionCards,
+  isVersionCard,
+  newVersionId,
+  readVersionCardBytes,
+  sameVersionCardBytes,
+  versionCardBytes,
+  versionCardText,
+  versionPath,
+  VERSIONS_DIR,
+} from './versions.js';
+export type { VersionCard, VersionFile, VersionState } from './versions.js';
+export { MAP_KINDS, MAP_OBJECT_TYPES, MAP_RELATIONS } from './map-registry.js';
+export type { MapKindRow, MapObjectTypeRow, MapRegistryNames, MapRelationFact, MapRelationRow, MapRelationSource } from './map-registry.js';
 export { MapError } from './map-error.js';
 export type { MapErrorCode, MapErrorDetails } from './map-error.js';
 export { linkPath, mapGeometry, mapOf, resolveMapTarget, shownName } from './map-geometry.js';
@@ -114,9 +126,11 @@ export type { MapGeometry, MapLinkPath, MapPoint, ResolvedMapTarget } from './ma
 export { renderMapSvg } from './map-render.js';
 export type { RenderMapSvgOptions } from './map-render.js';
 export { mapOutline } from './map-outline.js';
-export type { MapCategory, MapOutlineItem, MapOutlineLink, MapOutlineNode } from './map-outline.js';
+export type { MapCategory, MapOutlineItem, MapOutlineLink, MapOutlineNode, MapOutlineRelation } from './map-outline.js';
 export { mapIndex } from './map-index.js';
 export type { MapIndex, MapUnresolved, MapUse } from './map-index.js';
+export { MAP_RELATION_LIMIT, mapRelations, mapUsedBy } from './map-relations.js';
+export type { MapRelation, MapRelationProcess, MapRelations, MapRelationsOptions } from './map-relations.js';
 export { lintMaps } from './map-lint.js';
 export type { MapWarning, MapWarningCode } from './map-lint.js';
 export { createMap, deleteMap, detachProcess, mapWriteProblem, updateMap } from './map-ops.js';
@@ -131,13 +145,14 @@ export { impactReportCsv, impactReportWorkbook } from './impact-exports.js';
 export { lintCatalog, measurementWarnings, objectWarnings } from './catalog-lint.js';
 export { hasMalformedPoolLinks, poolLinksOf, processResourcePools, rolePools, withoutPoolLinksTo } from './pool-links.js';
 export type { PoolLink, PoolLinkUse, PoolResource, RolePool, ScenarioPools } from './pool-links.js';
-export type { AssessmentCatalogWarning, CatalogWarning, CatalogWarningCode, KpiCatalogWarning, MeasurementCatalogWarning, ObjectCatalogWarning, ExternalUnitCatalogWarning, PoolLinkCatalogWarning, ProcessCatalogWarning } from './catalog-lint.js';
+export type { AssessmentCatalogWarning, CatalogWarning, CatalogWarningCode, KpiCatalogWarning, MeasurementCatalogWarning, ObjectCatalogWarning, ExternalUnitCatalogWarning, SystemDependencyCatalogWarning, PoolLinkCatalogWarning, ProcessCatalogWarning, ProductCatalogWarning } from './catalog-lint.js';
 export {
   assessRisk,
   DEFAULT_SCALE_LABELS,
   adoptReference,
   CatalogError,
   catalogNames,
+  componentCycles,
   createCatalogObject,
   deleteCatalogObject,
   getCatalogObject,

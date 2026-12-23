@@ -90,7 +90,7 @@ describe('the sheets', () => {
     expect(own).toEqual({
       role: 'unitRef unitRef.name poolLinks',
       unit: 'parentRef parentRef.name external',
-      system: 'ownerRef ownerRef.name url',
+      system: 'ownerRef ownerRef.name url dependsOnRefs dependsOnRefs.name',
       document: 'ownerRef ownerRef.name url attachment.name attachment.size',
       position: 'unitRef unitRef.name roleRefs roleRefs.name head',
       person: 'positionRefs positionRefs.name',
@@ -98,6 +98,7 @@ describe('the sheets', () => {
       risk: 'ownerRef ownerRef.name controlRefs controlRefs.name scaleRef scaleRef.name inherentLikelihood inherentImpact residualLikelihood residualImpact assessedOn',
       control: 'ownerRef ownerRef.name kind method frequency key evidenceRefs evidenceRefs.name',
       kpi: 'ownerRef ownerRef.name unit target tolerance direction frequency source metric scenario',
+      product: 'ownerRef ownerRef.name componentRefs componentRefs.name',
     });
     for (const sheet of sheets) {
       expect(sheet.rows[0]!.slice(0, 4)).toEqual(['id', 'name', 'description', 'revision']);

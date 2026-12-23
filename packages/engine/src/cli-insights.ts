@@ -6,6 +6,7 @@
  * Names and ids of persons are left out unless `--persons`; `impact` has no such option.
  */
 import { parse } from './cli-catalog.js';
+import { alreadyWarned } from './cli-shared.js';
 import { agentToolMessages, messages, type Locale } from './messages/index.js';
 import {
   lilaObjectCard,
@@ -129,6 +130,10 @@ function objectText(line: Line, card: LilaObjectCard, locale: Locale): void {
   block(line, T.insightProcessUsesSheet(), card.processUses.flatMap((p) => p.uses.map((u) =>
     `${p.name} (${p.slug}) · ${u.processLevel ? `${T.riskProcessLevel()} (${u.element})` : elementText(u.element, u.elementName)}: ${u.relation}`)), locale);
   block(line, T.insightObjectUsesSheet(), card.objectUses.map((u) => `${u.type} ${u.name} (${u.id}): ${u.field}`), locale);
+  if (card.mapUses !== undefined) {
+    block(line, T.insightMapsSheet(), card.mapUses.map((u) =>
+      `${u.mapName} (${u.map}) · ${elementText(u.node, u.nodeName)}${u.group === undefined ? '' : ` · ${T.insightGroup()}: ${u.group}`}`), locale);
+  }
   if (card.unreadable.length > 0) block(line, T.insightUnreadableSheet(), card.unreadable.map((p) => `${p.name} (${p.slug}): ${p.message}`), locale);
   if (card.holders !== undefined) {
     const { positions } = card.holders;
@@ -170,9 +175,13 @@ function summaryText(line: Line, summary: RepositorySummary, locale: Locale): vo
   section(T.insightUnresolvedCallsSheet(), summary.unresolvedCalls, (row) => `${at(row)}: [${row.calledElement}] (${row.reason})`);
   section(T.insightUnresolvedPoolSheet(), summary.unresolvedPoolLinks, (row) =>
     `${row.name} (${row.id}): ${[row.process, row.pool].filter((part) => part !== undefined).join(' ')} (${row.reason})`);
-  section(T.insightUnresolvedMapSheet(), summary.unresolvedMapTargets, (row) =>
-    `${row.mapName} (${row.map}) · ${elementText(row.node, row.nodeName)}: ${row.process === undefined ? `map [${row.missingMap}]` : `process [${row.process}]`}`);
-  section(T.insightUnusedSheet(), summary.unusedObjects, (row) => `${row.type} ${row.name} (${row.id})`);
+  section(T.insightUnresolvedMapSheet(), summary.unresolvedMapTargets, (row) => {
+    const missing = row.missingObject !== undefined ? `${row.missingObject.type} [${row.missingObject.id}]`
+      : row.process === undefined ? `map [${row.missingMap}]` : `process [${row.process}]`;
+    return `${row.mapName} (${row.map}) · ${elementText(row.node, row.nodeName)}: ${missing}`;
+  });
+  section(T.insightUnusedSheet(), summary.unusedObjects, (row) =>
+    `${row.type} ${row.name} (${row.id})${row.onMaps === undefined ? '' : ` · ${T.insightOnMaps()}: ${row.onMaps}`}`);
   section(T.insightNoControlSheet(), summary.risksWithoutControl, (row) => `${row.name} (${row.id})`);
   section(T.insightUncontrolledSheet(), summary.elementsWithUncontrolledRisk, (row) =>
     `${at(row)}: ${row.risks.map((r) => r.name ?? `[${r.id ?? omitted}]`).join('; ')}`);
@@ -296,7 +305,7 @@ function impactText(line: Line, report: ImpactReport, locale: Locale): void {
     list(T.impactProcesses(), report.processes, (p) =>
       `${p.name} (${p.slug}${p.id === undefined ? '' : `, ${p.id}`})${p.calls.length === 0 ? '' : ` ← ${p.calls.map((c) =>
         `${elementText(c.element, c.elementName)} → ${c.target}${c.ambiguous === true ? ` (${T.impactAmbiguous()})` : ''}`).join('; ')}`}`);
-    list(T.impactMaps(), report.maps, (m) => `${m.mapName} (${m.map}) · ${elementText(m.node, m.nodeName)} → ${m.process}`);
+    list(T.impactMaps(), report.maps, (m) => `${m.mapName} (${m.map}) · ${elementText(m.node, m.nodeName)} → ${m.process ?? `${m.object!.type}/${m.object!.id}`}`);
   }
   if (report.unreadable.length > 0) block(line, T.insightUnreadableSheet(), report.unreadable.map((p) => `${p.name} (${p.slug}): ${p.message}`), locale);
   impactNotes(line, report, locale);
@@ -319,7 +328,7 @@ async function impactCommand(
       { xlsx, csv }, file, values.force === true, locale,
     )
     : [];
-  for (const problem of problems) console.error(`${messages(locale).cli.warningLabel()} ${problem.file}: ${problem.message}`);
+  for (const { file, message } of problems) if (!alreadyWarned(`${file}: ${message}`)) console.error(`${messages(locale).cli.warningLabel()} ${file}: ${message}`);
   // With `--json`, stdout holds the JSON and nothing else.
   if (values.json === true) console.log(JSON.stringify(report, null, 2));
   else if (!exporting) print(locale, (line) => impactText(line, report, locale));
@@ -348,7 +357,7 @@ async function sipocCommand(
     ? await lilaProcessSipocExports(request, { xlsx: xlsx !== undefined, csv: csv !== undefined })
     : { ...(await lilaProcessSipoc(request)), workbook: undefined, csv: undefined };
   const written = exporting ? writeExports(answer, { xlsx, csv }, answer.file, values.force === true, locale) : [];
-  for (const { file, message } of answer.problems) console.error(`${C.warningLabel()} ${file}: ${message}`);
+  for (const { file, message } of answer.problems) if (!alreadyWarned(`${file}: ${message}`)) console.error(`${C.warningLabel()} ${file}: ${message}`);
   // With `--json`, stdout holds the JSON and nothing else.
   if (values.json === true) console.log(JSON.stringify(answer.sipoc, null, 2));
   else if (!exporting) print(locale, (line) => sipocText(line, answer.sipoc, answer.units, locale));
@@ -390,7 +399,7 @@ async function command(sub: (typeof SUBCOMMANDS)[number], argv: readonly string[
   const ofProcess = { ...request, process: values.process as string | undefined };
   const ofObject = { ...request, id: values.id as string, type: values.type as string | undefined };
   const warn = (problems: readonly { readonly file: string; readonly message: string }[]): void => {
-    for (const { file, message } of problems) console.error(`${C.warningLabel()} ${file}: ${message}`);
+    for (const { file, message } of problems) if (!alreadyWarned(`${file}: ${message}`)) console.error(`${C.warningLabel()} ${file}: ${message}`);
   };
 
   const out = values.xlsx as string | undefined;

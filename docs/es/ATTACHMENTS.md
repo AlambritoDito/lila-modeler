@@ -207,11 +207,22 @@ El miembro opcional `limits` del manifiesto (RM-01 § 1.2) sigue en pie, con un 
   "id": "6f1c2d4e-0b7a-4c55-9a51-3e2f8d7b9c10",
   "name": "Hotel",
   "processes": [
-    { "id": "process-4k9w2m7q1z8c", "slug": "front-desk", "name": "Front desk",
-      "model": { "id": "Process_FrontDesk", "name": "model.bpmn", "revision": 2 },
-      "scenarioRevisions": {} }
+    {
+      "id": "process-4k9w2m7q1z8c",
+      "slug": "front-desk",
+      "name": "Front desk",
+      "model": {
+        "id": "Process_FrontDesk",
+        "name": "model.bpmn",
+        "revision": 2
+      },
+      "scenarioRevisions": {}
+    }
   ],
-  "limits": { "attachmentBytes": 52428800, "repositoryBytes": 524288000 },
+  "limits": {
+    "attachmentBytes": 52428800,
+    "repositoryBytes": 524288000
+  },
   "engine": "2.0.0"
 }
 ```
@@ -342,7 +353,8 @@ adjuntos).
 - **Los ciclos son imposibles**: una entrada es una hoja cuyos bytes nunca se interpretan.
 - **Los demás objetos y los mapas** llegan a un archivo a través del documento: `lila:documentRef`,
   `lila:input` y `lila:output` de BPMN (RM-01 § 3.1), la evidencia de un control
-  (`control.evidenceRefs`, RM-03; un riesgo no tiene) y los nodos de mapa (RM-02) llevan un id de
+  (`control.evidenceRefs`, RM-03; un riesgo no tiene), la de un registro de calidad
+  ([RM-10](QUALITY_RECORDS.md) § 6) y los nodos de mapa (RM-02) llevan un id de
   documento bajo las reglas de sus propios contratos. Sus diagnósticos de referencia sin resolver
   (`W-REF-SIN-CATALOGO`, #761) son suyos; un documento resuelto cuyo adjunto falta no es una
   referencia sin resolver.
@@ -689,7 +701,8 @@ del objeto es por defecto el nombre del archivo sin su extensión.
 Sustituir es añadir sobre un documento que ya tiene adjunto: el campo se sustituye entero. Quitar
 (detach) borra el campo; en un documento que no tiene se rechaza (`no-attachment`), y en estado
 `invalid` se permite. En los dos casos la entrada antigua no se toca hasta el guardado, donde
-decide la regla del § 4.3.
+decide la regla del § 4.3. Los dos se rechazan antes cuando el documento es, o puede ser, evidencia de un
+registro de calidad ([RM-10](QUALITY_RECORDS.md) § 5.3).
 
 ### 6.3 Abrir, previsualizar y exportar uno
 
@@ -792,7 +805,8 @@ tipados:
   `maps/`, donde un mapa válido se carga y solo se conservan un mapa excluido (un `formatVersion`
   más nuevo, un archivo roto, un nombre fuera de su gramática) y cualquier archivo ajeno, y en
   `records/kpi-observation/` cuando RM-05 esté construido, por la misma regla, como las fichas de
-  versión de `records/process-version/` cuando lo esté RM-09;
+  versión de `records/process-version/` cuando lo esté RM-09 y los registros de calidad cuando lo esté
+  RM-10;
   `processes/<slug>/process.json`; y los archivos de catálogo y de proceso que el lector excluyó por
   rotos o ilegibles. **No** «todo lo que hay bajo `maps/`»: un mapa que se cargó es parte del
   documento, como en un archivo, donde un mapa cargado no está en `LilaPreserved.entries`. Borrado
@@ -859,8 +873,20 @@ tipados:
   escriben y 210 fallan, con un pid de cinco dígitos), y un segmento de 256 bytes en medio de un
   nombre deja atrás, vacías, las carpetas que había creado (ejecutado). Una entrada de adjunto nunca
   se ve afectada: su nombre tiene como mucho 75 bytes tras `attachments/`.
+- **Nombres que Windows no puede tener** (#977). Solo en Windows, toda escritura de un proyecto a
+  una carpeta (una copia, un guardado en el sitio y el escenario que crea `patch_scenario`) se
+  rechaza antes de escribir nada, `LILA-ENTRY-PATH`, cuando una parte de un nombre que crearía es un
+  nombre de dispositivo reservado (`con`, `prn`, `aux`, `nul`, `conin$`, `conout$`, `com` o `lpt`
+  seguidos de `0`–`9`, `¹`, `²` o `³`; también con extensión y con espacios antes de ella; en
+  cualquier combinación de mayúsculas), termina en punto o espacio, o contiene `< > : " | ? *` o un
+  carácter de control (U+0000–U+001F). Cubre las entradas conservadas y los archivos que nombra el
+  documento (escenarios, slugs de proceso, ids del catálogo, de mapas y de KPI, corridas). El mensaje
+  lista hasta diez nombres, cuenta los demás y dice que guardar como `.lila` funciona y los conserva.
+  Un nombre que la carpeta ya lista no se rechaza, así que guardar un proyecto existente no empieza a
+  fallar. En macOS y Linux no cambia nada, y un `.lila` guarda estos nombres en todas partes.
 - **«Sin archivos adjuntos»** (§ 9.3) es la regla de copia menos exactamente las entradas bajo
-  `attachments/` — con referencias, V5 y V6 por igual — y nada más.
+  `attachments/` — con referencias, V5 y V6 por igual — y nada más. «Sin registros de
+  calidad» es la regla de copia menos lo que lista [RM-10](QUALITY_RECORDS.md) § 8.2.
 - **Las entradas de adjunto que se escriben nuevas** — las preparadas (§ 14) — llegan a un
   contenedor solo si el documento que se guarda se refiere a ellas. En una carpeta, escribir o
   quitar una **nunca sigue un enlace simbólico**: cuando `attachments/` o la entrada misma lo es, el
@@ -1076,8 +1102,8 @@ destruía, con adjuntos o sin ellos. 1.0.x lo sigue haciendo. Las reglas de abaj
 
 - **Un rechazo al leer nunca toca el archivo**, lo abra quien lo abra: la app, un comando que
   escribe, una herramienta MCP. El texto de `inflated` no es el del guardado («no se escribió nada…
-  guardarlo como carpeta»). Dice que el archivo está intacto, y que se puede descomprimir y abrir la
-  carpeta como proyecto, que no tiene ese límite; el navegador añade que para eso hace falta la app
+  guardarlo como carpeta»). Dice que el archivo no se modificó, que según él descomprimido ocuparía tanto, y
+  que se puede descomprimir y abrir la carpeta como proyecto, que no tiene ese límite; el navegador añade que para eso hace falta la app
   de escritorio (#933, #940).
 - **El escritor respeta la misma cota:** `encodeLila` rechaza, con el mismo código y el texto del
   guardado, cuando los tamaños de las entradas antes de comprimir suman `ARCHIVE_BYTES` o más. Un
@@ -1780,7 +1806,6 @@ páginas leídas.
 - Arrastrar y soltar archivos sobre la ventana del escritorio.
 - Adjuntar desde el servidor MCP (decisión del dueño 2).
 - Llevar a una copia los demás archivos ajenos de una carpeta (un `README.md`, `.git/`) (§ 9.1).
-- Los nombres que solo Windows rechaza en entradas conservadas que no son adjuntos (§ 20).
 - Todo lo que la decisión 4 del orquestador excluye del plan entero: multiusuario, cuentas,
   permisos, portal, servidor, comentarios, flujo de liberación. Nada de aquí los bloquea: las
   entradas son inmutables y direccionadas por contenido, que es lo que quiere un almacén de
@@ -1873,7 +1898,6 @@ guardado con pérdida). El lector de #845 rechaza los archivos dañados. Lo que 
 | Requisito | Mecanismo que falta | Tamaño |
 | --- | --- | --- |
 | Los archivos bajo `catalog/` o `processes/` que una carpeta no sabe que conserva los lleva una copia (§ 9.1) | Un lector de carpeta que los liste; hasta entonces el hueco está documentado en `PROJECT_FORMAT.md` | S |
-| Una copia a una carpeta en Windows conserva todo nombre de V6 o desconocido | Una regla para los nombres que solo Windows rechaza o cambia: dispositivos reservados, un punto o espacio final, `< > : " \| ? *`. En macOS se escriben tal cual (ejecutado); en Windows no se probó. Las entradas de adjunto no pueden tener nombres así. Por decidir antes de publicar una versión 2.0 de escritorio para Windows | S |
 | Una carpeta reservada con otras mayúsculas (`Attachments/<sha256>.pdf`, `Catalog/document/x.json`; solo la tiene un archivo hecho a mano) sigue siendo una entrada conservada tras una copia a una carpeta en macOS | Una regla en el plan de copia. Hoy no produce ningún choque, y la carpeta se vuelve a leer con ella como adjunto, o como objeto cargado (ejecutado por el revisor de este contrato) | S |
 | Un `.lila` de 2 GiB o más | Un lector de archivo que tome el archivo por trozos, y su equivalente en el navegador | L |
 | RM-01 § 9.3: 400 MB de memoria del renderer con el repositorio abierto, en el navegador — en riesgo por lectura del código, no medido (§ 5.3) | Si la medida falla: lectura perezosa del archivo (conservar el `File`, leer entradas por trozos) y un escritor que reutilice las entradas intactas | L |

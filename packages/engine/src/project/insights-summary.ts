@@ -12,9 +12,9 @@ import type { CatalogObject } from './catalog.js';
 import { activityWalk, brokenPoolLinks, responsibleElements, type BrokenPoolLink } from './catalog-lint.js';
 import type { TableExportReport } from './catalog-table.js';
 import { bookOf, sheetOf } from './insights-cards.js';
-import { summaryWithoutPersons, withPersonRule } from './insights-persons.js';
+import { summaryWithoutPersons, typedNodeName, withPersonRule } from './insights-persons.js';
 import { mapGeometry, mapOf, shownName } from './map-geometry.js';
-import { mapIndex, type MapUnresolved } from './map-index.js';
+import { mapIndex } from './map-index.js';
 import type { MapNode } from './maps.js';
 import { processTree, type UnresolvedCall } from './process-tree.js';
 import { processesOf } from './repository.js';
@@ -71,7 +71,7 @@ export interface SummaryPoolLink {
   readonly pool?: string;
 }
 
-/** A map node whose target is nothing: `process` or `missingMap` is the id it names. */
+/** A map node whose target is nothing: `process`, `missingMap` or `missingObject` is what it names. */
 export interface SummaryMapTarget {
   readonly map: string;
   readonly mapName: string;
@@ -79,12 +79,15 @@ export interface SummaryMapTarget {
   readonly nodeName: string;
   readonly process?: string;
   readonly missingMap?: string;
+  readonly missingObject?: { readonly type: string; readonly id: string };
 }
 
 export interface SummaryObject {
   readonly type: string;
   readonly id: string;
   readonly name: string;
+  /** Unused objects only: the number of maps that show it (RM-07 § 11.1); absent when none does. */
+  readonly onMaps?: number;
 }
 
 export type SummaryRisk = SummaryObject;
@@ -216,14 +219,24 @@ export async function repositorySummary(
 
   const maps = mapIndex(document);
   let targets = maps.unresolved.length;
-  for (const uses of [...maps.processes.values(), ...maps.maps.values()]) targets += uses.length;
+  for (const uses of [...maps.processes.values(), ...maps.maps.values(), ...maps.objects.values()]) targets += uses.length;
   /** The drawn nodes of each map with a lost target. */
   const drawn = new Map<string, ReadonlyMap<string, MapNode>>();
-  const lostTargets = maps.unresolved.map((use: MapUnresolved): SummaryMapTarget => {
+  const lostTargets = maps.unresolved.map((use): SummaryMapTarget => {
     const map = mapOf(document, use.map)!;
     let nodes = drawn.get(use.map);
     if (nodes === undefined) drawn.set(use.map, (nodes = mapGeometry(map).nodes));
-    return { ...use, mapName: map.name, nodeName: shownName(document, nodes.get(use.node)!).name };
+    const node = nodes.get(use.node)!;
+    const row: SummaryMapTarget = {
+      map: use.map,
+      node: use.node,
+      ...('object' in use ? { missingObject: use.object } : 'process' in use ? { process: use.process } : { missingMap: use.missingMap }),
+      mapName: map.name,
+      nodeName: shownName(document, node).name,
+    };
+    // A name the user typed in the box prints as typed, even when it is the id (RM-07 § 19).
+    if ((node.name ?? '').trim() !== '') typedNodeName(row);
+    return row;
   });
   await pause?.();
 
@@ -284,7 +297,10 @@ export async function repositorySummary(
       .filter(([key]) => index.uses[key]!.length === 0 && !linked.has(key))
       .map(([, object]) => object)
       .sort((a, b) => CARD_TYPES.indexOf(a.type) - CARD_TYPES.indexOf(b.type) || byName(a, b))
-      .map(({ type, id, name }) => ({ type, id, name }));
+      .map(({ type, id, name }): SummaryObject => {
+        const onMaps = new Set(maps.objects.get(catalogKey({ type, id }))?.map((use) => use.map)).size;
+        return { type, id, name, ...(onMaps === 0 ? {} : { onMaps }) };
+      });
     unused = section(candidates.length, rows);
   }
   await pause?.();
@@ -374,10 +390,24 @@ export function repositorySummaryWorkbook(
     T.insightUnresolvedMapSheet(),
     s.unresolvedMapTargets,
     [T.insightMapId(), T.insightMapName(), T.insightNodeId(), T.insightNodeName(), T.insightMissingType(), T.insightMissingId()],
-    (row) => [row.map, row.mapName, row.node, row.nodeName, row.process === undefined ? 'map' : 'process', row.process ?? row.missingMap],
+    (row) => [
+      row.map,
+      row.mapName,
+      row.node,
+      row.nodeName,
+      row.missingObject?.type ?? (row.process === undefined ? 'map' : 'process'),
+      row.missingObject?.id ?? row.process ?? row.missingMap,
+    ],
     2,
   );
-  add(T.insightUnusedSheet(), s.unusedObjects, [T.insightType(), T.insightId(), T.insightName()], (row) => [row.type, row.id, row.name], 1);
+  const onMaps = s.unusedObjects.checked && s.unusedObjects.rows.some((row) => row.onMaps !== undefined);
+  add(
+    T.insightUnusedSheet(),
+    s.unusedObjects,
+    [T.insightType(), T.insightId(), T.insightName(), ...(onMaps ? [T.insightOnMaps()] : [])],
+    (row) => [row.type, row.id, row.name, ...(onMaps ? [row.onMaps] : [])],
+    1,
+  );
   add(T.insightNoControlSheet(), s.risksWithoutControl, [T.insightId(), T.insightName()], (row) => [row.id, row.name], 0);
   add(
     T.insightUncontrolledSheet(),

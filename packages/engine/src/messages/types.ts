@@ -16,8 +16,8 @@ import type { ConstructionId } from './constructions.js';
 
 export type { Locale } from '../core/messages/types.js';
 
-/** The catalog types the repository manual writes (#986): a risk scale has no annex. */
-export type ManualType = Exclude<KnownCatalogType, 'risk-scale'>;
+/** The catalog types the repository manual writes (#986): a risk scale has no annex, and products are left out (RM-08 § 20). */
+export type ManualType = Exclude<KnownCatalogType, 'risk-scale' | 'product'>;
 /** The annex columns of the manual that no other document has. */
 export type ManualColumn =
   | 'name' | 'description' | 'parent' | 'roles' | 'head' | 'heldBy' | 'url' | 'file' | 'assessedOn' | 'evidence'
@@ -107,8 +107,12 @@ export interface OuterCodeMessages {
   'W-RIESGO-FUERA-DE-ESCALA': (object: string, pair: string, likelihood: number, impact: number, scale: string) => string;
   'W-RIESGO-EVALUACION-INCOMPLETA': (object: string, pair: string, field: string, partner: string) => string;
   'W-RIESGO-EVALUACION-INCOMPLETA/sin-escala': (object: string) => string;
+  /** A product that contains itself (RM-08 § 7); `object` is `product/<id>`. */
+  'W-PRODUCTO-CICLO': (object: string) => string;
   /** `role.poolLinks` (RM-03 § 8.2): a missing process, a missing resource, a malformed value. */
   'W-UNIDAD-EXTERNA': (object: string) => string;
+  'W-SISTEMA-DEPENDENCIA': (object: string) => string;
+  'W-SISTEMA-DEPENDENCIA/propio': (object: string) => string;
   'W-ENLACE-POOL/proceso': (object: string, pool: string, process: string) => string;
   'W-ENLACE-POOL/recurso': (object: string, process: string, pool: string) => string;
   'W-ENLACE-POOL/formato': (object: string) => string;
@@ -321,6 +325,10 @@ export interface CliMessages {
   docNotInCatalog: (id: string) => string;
   docContents: () => string;
   docPersonOmitted: () => string;
+  /** RM-07 § 4.4: the processes that use an object; `partial`, some could not be read, so `count` is a minimum. */
+  mapUsedBy: (count: number, partial: boolean) => string;
+  /** RM-07 § 4.5: the relations of a map over the limit. */
+  mapRelationsLeftOut: (count: number) => string;
   docUnknownValue: () => string;
 
   /* --- #987, the risk and control report (`risk-report.ts`) --- */
@@ -508,9 +516,13 @@ export interface CliMessages {
   lilaScenarioUnknown: (name: string, slug: string, file: string, available: string) => string;
   lilaScenarioAmbiguous: (name: string, matches: string) => string;
   lilaScenarioEntryName: (name: string) => string;
+  /** #1147: `entry` (a `model.bpmn` of `file`) is not UTF-8 and the write would change it. */
+  lilaModelNotUtf8: (file: string, entry: string) => string;
   lilaChangedOnDisk: (file: string) => string;
   /** Another writer held the file's lock for too long (the busy code of `project-fs/lilaFile.ts`). */
   lilaBusy: (file: string) => string;
+  lilaReadOnly: (file: string) => string;
+  lilaBrokenLink: (file: string) => string;
 
   /* --- app-free exports (#538): `lila export` and the MCP export tools -- */
   exportNeedsLila: (file: string) => string;
@@ -662,8 +674,15 @@ export interface CliMessages {
   lossPrefixedAttribute: (attribute: string, element: string) => string;
   lossDanglingRef: (property: string, ref: string, element: string) => string;
   lossOther: (detail: string) => string;
+  /** `options="a,b"` on a `lila:attributeDefinition` (#1042); `id` is `''` when it has none. */
+  lossListAttribute: (tag: string, id: string, line: number) => string;
   /** One of Lila's prefixes is bound to another namespace and used (RM-06 § 7). */
   prefixInUse: (prefix: string, iri: string) => string;
+  /* Why a side of a comparison of versions cannot be read (RM-09, `docs/VERSIONS.md` § 6.1). */
+  unreadableContentMissing: () => string;
+  unreadableNotXml: () => string;
+  unreadableNoDefinitions: () => string;
+  unreadableTooDeep: () => string;
   editUnknownId: (id: string) => string;
   editNotAStep: (id: string, type: string) => string;
   editOtherProcess: (id: string, process: string) => string;

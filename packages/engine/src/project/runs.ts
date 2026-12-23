@@ -90,12 +90,16 @@ function revisionOf(revisions: Readonly<Record<string, number>>, name: string): 
 /** The one form of `savedAt` that dates a run: UTC, ending in `Z`. */
 const SAVED_AT = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z$/;
 
-/** The instant `run` was saved, or `undefined` for an undated run (the value may be anything). */
-function savedInstant(run: StoredRun): number | undefined {
-  const value: unknown = run.savedAt;
+/** The instant `value` writes in that form, or `undefined` (also the form of a version's `createdAt`, VERSIONS § 2.2). */
+export function instantOf(value: unknown): number | undefined {
   if (typeof value !== 'string' || !SAVED_AT.test(value)) return undefined;
   const instant = Date.parse(value);
   return Number.isFinite(instant) ? instant : undefined;
+}
+
+/** The instant `run` was saved, or `undefined` for an undated run (the value may be anything). */
+function savedInstant(run: StoredRun): number | undefined {
+  return instantOf(run.savedAt);
 }
 
 /** Whether `a` comes after `b` in code point order. */

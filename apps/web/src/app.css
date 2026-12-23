@@ -3313,6 +3313,8 @@ button.gcal-uso-fila:hover {
 .catalogo input, .catalogo textarea { background: var(--bg-base); border: 1px solid var(--border); border-radius: 0; box-sizing: border-box; color: var(--fg-primary); font: inherit; min-width: 0; padding: calc(5px * var(--espacio, 1)) 8px; }
 .catalogo input:focus-visible, .catalogo textarea:focus-visible, .catalogo button:focus-visible, .catalogo a:focus-visible { outline: 2px solid var(--accent-tertiary); outline-offset: -2px; }
 .catalogo-error { border-bottom: 1px solid var(--border); color: var(--status-warning); flex: none; margin: 0; padding: calc(8px * var(--espacio, 1)) 16px; }
+.catalogo-borrador { color: var(--status-warning); flex: none; margin: 0; }
+.catalogo-borrador:not(:empty) { border-bottom: 1px solid var(--border); padding: calc(8px * var(--espacio, 1)) 16px; }
 .catalogo-cuerpo { display: flex; flex: 1 1 auto; min-height: 0; }
 .catalogo-lista { border-right: 1px solid var(--border); box-sizing: border-box; flex: none; overflow: auto; padding: calc(12px * var(--espacio, 1)); width: min(22rem, 45%); }
 .catalogo-lista h3 { color: var(--fg-muted); font-size: 11px; font-weight: 600; letter-spacing: 0.04em; margin: calc(14px * var(--espacio, 1)) 0 calc(4px * var(--espacio, 1)); text-transform: uppercase; }

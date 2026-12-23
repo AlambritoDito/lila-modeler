@@ -61,6 +61,9 @@ import {
   lilaProcessSipoc,
   lilaImpactReport,
   lilaRepositorySummary,
+  lilaMapList,
+  lilaMapShow,
+  lilaMapSvg,
   lilaUsages,
   updateLilaCatalogObject,
   type CatalogFieldSpec,
@@ -187,6 +190,26 @@ function impactPage(
   }
   // Not even the header fits: the bound on every answer refuses it (`answer-size.ts`).
   return answer(lists);
+}
+
+/** Rows per list of one `list_maps` or `get_map` answer. */
+const MAP_PAGE = 500;
+const MAP_SECTIONS = ['nodes', 'links', 'relations', 'warnings'] as const;
+
+/**
+ * `answer` with each list in `names` as `{ total, rows }`, at most `MAP_PAGE` rows from `offset`
+ * (RM-07 § 14). As `summaryPage`, a page too big for the wire is halved.
+ */
+function mapPage(answer: object, names: readonly string[], offset: number): CallToolResult {
+  for (let limit = MAP_PAGE; ; limit >>= 1) {
+    const lists = names.map((name) => {
+      const all = (answer as Record<string, readonly unknown[]>)[name]!;
+      return [name, { total: all.length, rows: all.slice(offset, offset + limit) }];
+    });
+    const result = textResult({ ...answer, ...Object.fromEntries(lists) });
+    // Not even one row fits: the bound on every answer refuses it (`answer-size.ts`).
+    if (limit <= 1 || fits(result)) return result;
+  }
 }
 
 /** Registers the tools on `server`; `localeOf` turns a call's `locale` into the one to answer in. */
@@ -634,7 +657,8 @@ export function registerAgentTools(
       title: 'Get object card',
       description:
         'Read-only. One role, unit, system, document, risk or control of a .lila: the `object`, its ' +
-        '`references`, where it is used (`processUses`, `objectUses`), `unreadable` processes (it ' +
+        '`references`, where it is used (`processUses`, `objectUses` and, when a map shows it, ' +
+        '`mapUses` with the node and its `group`), `unreadable` processes (it ' +
         'may be used there) and, for a role, `holders` (`positions` and `personCount`; `persons` ' +
         'only with `persons: true`) and `poolLinks`; for a risk, `inherent`, `residual` and ' +
         '`controls`. `type` is needed when objects of several types have the id. Like ' +
@@ -668,7 +692,8 @@ export function registerAgentTools(
         '), and the `unreadable` processes. A checked section has `examined`, `total` (its rows) ' +
         `and at most ${SUMMARY_PAGE} \`rows\`; fewer than \`total - offset\` came when the page would be ` +
         'too large. Page with `section` + `offset`. `checked: false` (with `reason`) is not "no ' +
-        'gaps", and `partial: true` means some process could not be read. Like ' +
+        'gaps", and `partial: true` means some process could not be read. A map target that is ' +
+        'a missing object has `missingObject`; an unused object that maps show has `onMaps`. Like ' +
         '`lila insights summary --json`, which has no `total` and every row.',
       inputSchema: z.object({
         project: projectSchema,
@@ -724,11 +749,13 @@ export function registerAgentTools(
     {
       title: 'Get impact report',
       description:
-        'Read-only. "If this changes, what does it reach?" for one catalog object (not a person or a ' +
-        'position) or one process (`type: "process"`, by id or slug; the id wins) of a .lila. Unlike ' +
+        'Read-only. "If this changes, what does it reach?" for one catalog object (not a person, a ' +
+        'position or a product) or one process (`type: "process"`, by id or slug; the id wins) of a .lila. Unlike ' +
         '`find_usages` (one step, ids only) and `get_object_card` (what the object is and where it ' +
         'is used, one step), it follows every step: units to their units and roles, documents to ' +
-        'controls, controls to risks, objects to elements, processes to their callers and map nodes. ' +
+        'controls, controls to risks, systems to the systems that depend on them, objects to elements ' +
+        'and processes to their callers. `maps` lists the nodes that show a reached process (`process`) ' +
+        'or the subject or a followed object (`object`). ' +
         'Answers `subject`, `partial`, `processesRead`, `unresolvedCalls`, `ambiguousCalls` and the lists ' +
         IMPACT_SECTIONS.join(', ') +
         `, each \`{ total, rows }\` with at most ${IMPACT_PAGE} rows (\`distance\` 1 is direct) and ` +
@@ -753,6 +780,101 @@ export function registerAgentTools(
         return impactPage(report, problems, section, offset ?? 0);
       } catch (error) {
         return failure('get_impact_report', error);
+      }
+    },
+  );
+
+  const mapProjectSchema = z.string().describe('Path of a .lila, of a project folder or of its lila-project.json.');
+  const mapSchema = z.string().describe('Id of the map (`list_maps` gives it). A map is never found by its name.');
+
+  server.registerTool(
+    'list_maps',
+    {
+      title: 'List maps',
+      description:
+        'Read-only. The maps of a .lila or project folder: `file`, `maps` and `problems` (the map ' +
+        `files that were not loaded). \`maps\` is \`{ total, rows }\` with at most ${MAP_PAGE} rows, ` +
+        'by name then id (page with `offset`), each with `id`, `name`, `kind` (absent for a process ' +
+        'map), `description`, `revision` and the numbers of `nodes`, `links` and `warnings`. Like ' +
+        '`lila map list --json`, which has no `total` and every row.',
+      inputSchema: z.object({
+        project: mapProjectSchema,
+        offset: z.number().int().min(0).optional().describe('First map to return (default 0).'),
+        locale: localeSchema,
+      }),
+      annotations: { readOnlyHint: true },
+    },
+    async ({ project, offset, locale }): Promise<CallToolResult> => {
+      try {
+        return mapPage(await lilaMapList({ file: project, locale: localeOf(locale) }), ['maps'], offset ?? 0);
+      } catch (error) {
+        return failure('list_maps', error);
+      }
+    },
+  );
+
+  server.registerTool(
+    'get_map',
+    {
+      title: 'Get map',
+      description:
+        'Read-only. One map of a .lila or project folder: `map`, `nodes` (in file order, with `name` ' +
+        'as the box shows it, `parent`, `target` and, for an object, `usedBy`, the number of ' +
+        'processes that use it), `links` (drawn by hand), `relations` (`depends-on` and `uses`, ' +
+        'derived from the catalog and the processes; `from` and `to` are node ids), `warnings`, ' +
+        '`unreadable` (processes that could not be read: `usedBy` and `relations` are then a ' +
+        'minimum) and `notListed` (relations over the limit of 4000). The four lists are ' +
+        `\`{ total, rows }\` with at most ${MAP_PAGE} rows; \`total\` does not count \`notListed\`. Page ` +
+        'with `section` + `offset`; fewer rows come when the page would be too large. No geometry: ' +
+        'that is `export_map`. Which processes use an object is in `find_usages`. Like ' +
+        '`lila map show --json`, which has no `total` and every row.',
+      inputSchema: z.object({
+        project: mapProjectSchema,
+        map: mapSchema,
+        section: z.enum(MAP_SECTIONS).optional().describe('Return only this list.'),
+        offset: z.number().int().min(0).optional().describe('First row of `section` to return (default 0).'),
+        locale: localeSchema,
+      }),
+      annotations: { readOnlyHint: true },
+    },
+    async ({ project, map, section, offset, locale }): Promise<CallToolResult> => {
+      try {
+        if (offset !== undefined && section === undefined) throw new Error(agentToolMessages(localeOf(locale)).insightOffsetNeedsSection());
+        const answer: Record<string, unknown> = { ...(await lilaMapShow({ file: project, map, locale: localeOf(locale) })) };
+        if (section !== undefined) for (const name of MAP_SECTIONS) if (name !== section) delete answer[name];
+        return mapPage(answer, section === undefined ? MAP_SECTIONS : [section], offset ?? 0);
+      } catch (error) {
+        return failure('get_map', error);
+      }
+    },
+  );
+
+  server.registerTool(
+    'export_map',
+    {
+      title: 'Export map',
+      description:
+        'Read-only. One map of a .lila or project folder as SVG, paper look, with its relations and ' +
+        'uses: `{ map, svg }`, or `{ map, file }` with `saveTo`. An existing file is refused unless ' +
+        '`overwrite`, and a file of the project always. An SVG over 9 MB needs `saveTo`. Like ' +
+        '`lila export map`.',
+      inputSchema: z.object({
+        project: mapProjectSchema,
+        map: mapSchema,
+        saveTo: z.string().optional().describe('Path of the .svg to write.'),
+        overwrite: z.boolean().optional().describe('Replace an existing file. Default false.'),
+        locale: localeSchema,
+      }),
+      annotations: { readOnlyHint: true },
+    },
+    async ({ project, map, saveTo, overwrite, locale }): Promise<CallToolResult> => {
+      const language = localeOf(locale);
+      try {
+        const picture = await lilaMapSvg({ file: project, map, locale: language });
+        if (saveTo === undefined) return textResult({ map: picture.map, svg: picture.svg });
+        return textResult({ map: picture.map, file: writeExportFile(saveTo, picture.svg, { overwrite, source: picture.file, locale: language }) });
+      } catch (error) {
+        return failure('export_map', error);
       }
     },
   );
@@ -1151,7 +1273,7 @@ export function registerAgentTools(
     {
       title: 'List catalog',
       description:
-        'The catalog objects of a .lila (roles, units, systems, documents, positions, persons, risk scales, risks, controls, KPIs, and objects ' +
+        'The catalog objects of a .lila (roles, units, systems, documents, positions, persons, risk scales, risks, controls, KPIs, products, and objects ' +
         'of types this build only reads), by type then id, each whole: `type`, `id`, `name`, `revision`, and ' +
         'its fields. `formatVersion` says whether the file is already a version 3 repository. Read-only. ' +
         personalData,
@@ -1301,11 +1423,13 @@ export function registerAgentTools(
       title: 'Delete catalog object',
       description:
         'Deletes a catalog object of a .lila and saves the project atomically. An object in use (in ' +
-        'a model, or in a reference field of another object) is refused with E-OBJETO-EN-USO, ' +
-        'listing its uses, unless you say what happens to the references: `replaceWith` another ' +
+        'a model, or in a reference field of another object, or shown by a node of a map) is refused ' +
+        'with E-OBJETO-EN-USO, listing its uses (a map node as `map <map id>/<node id>`), unless you say what happens to the references: `replaceWith` another ' +
         'object of the same type (every reference is rewritten to it) or `removeReferences: true`. ' +
         'Rewritten models get a new revision, so their saved runs become stale; `processes` lists ' +
-        'them. There is no forced delete that leaves broken references (references held by objects ' +
+        'them. A map node then shows the replacement (keeping a name of its own) or becomes a ' +
+        'placeholder with the object\'s name; `maps` lists the maps rewritten, only when there are ' +
+        'any. There is no forced delete that leaves broken references (references held by objects ' +
         'of types this build does not know are not seen). Returns what ' +
         '`create_catalog_object` returns; `object` is the deleted one.',
       inputSchema: z.strictObject({
@@ -1344,7 +1468,9 @@ export function registerAgentTools(
         'references to it (what `adopt_reference` would adopt). Without `id`: `uses` of every object ' +
         '(by `<type>/<id>`), every `unresolved` reference, `poolLinks` (each role\'s links to scenario ' +
         'resource pools, with `resolved`), and `duplicateProcessIds` (BPMN process ' +
-        'ids declared by more than one process). Derived from the models; read-only.',
+        'ids declared by more than one process). When maps show objects, apart from `uses`: `mapUses`, ' +
+        'with `id` a list of `{ map, node }` (with `resolved: false`, the broken nodes that name the id), ' +
+        'without it by `<type>/<id>`; absent when there are none. Derived from the models and maps; read-only.',
       inputSchema: z.strictObject({
         project: catalogProjectSchema,
         id: z.string().optional().describe('An object id, or a reference value that matches no object.'),
@@ -1399,7 +1525,7 @@ export function registerAgentTools(
       title: 'Export catalog sheet',
       description:
         'Writes the catalog of a .lila as a sheet (docs/CATALOG_SHEETS.md): `format: "xlsx"` gives one ' +
-        'sheet per type (role, unit, system, document, position, person, risk-scale, risk, control), or only `type`; `format: "csv"` gives one ' +
+        `sheet per type (${CATALOG_TYPES.join(', ')}), or only \`type\`; \`format: "csv"\` gives one ` +
         'type, so it needs `type`. Hand it to a person to fill in, then `import_catalog_sheet`. ' +
         'Never overwrites an existing file unless `overwrite`, and never the .lila itself. Returns ' +
         '`{ file, project, format, types, report }`; `report` has `unknownTypes` (objects of types ' +
@@ -1407,7 +1533,7 @@ export function registerAgentTools(
         '`lossy` cells and `tooLong` cells (their rows are left out). Like `lila catalog export`.',
       inputSchema: z.strictObject({
         project: catalogProjectSchema,
-        type: z.string().optional().describe('role, unit, system, document, position, person, risk-scale, risk or control. Required for csv; for xlsx, only that sheet.'),
+        type: z.string().optional().describe(`${typeList}. Required for csv; for xlsx, only that sheet.`),
         format: z.enum(['xlsx', 'csv']).describe('xlsx: a workbook; csv: one type as a CSV table.'),
         saveTo: z.string().describe('Path of the .xlsx or .csv to write.'),
         overwrite: z.boolean().optional().describe('Replace an existing file. Default false.'),
@@ -1445,7 +1571,7 @@ export function registerAgentTools(
       inputSchema: z.strictObject({
         project: catalogProjectSchema,
         sheet: z.string().describe('Path to the .xlsx or .csv, relative to the cwd of the server process.'),
-        type: z.string().optional().describe('role, unit, system, document, position, person, risk-scale, risk or control. Required for a .csv; for an .xlsx, only that sheet is read.'),
+        type: z.string().optional().describe(`${typeList}. Required for a .csv; for an .xlsx, only that sheet is read.`),
         createWithIds: z.boolean().optional().describe('Create a row whose id no object has, with that id. Default false: refused.'),
         dryRun: dryRunSchema,
         locale: localeSchema,

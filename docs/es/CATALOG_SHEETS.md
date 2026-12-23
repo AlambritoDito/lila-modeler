@@ -3,7 +3,7 @@
 > Leer en: [English](../CATALOG_SHEETS.md)
 
 Un catálogo que se lleva en una hoja de cálculo (roles, unidades, sistemas, documentos, puestos,
-personas, escalas de riesgo, riesgos, controles) se puede
+personas, escalas de riesgo, riesgos, controles, KPI, productos) se puede
 importar de una vez en lugar de escribirlo objeto por objeto. El archivo tiene el formato de la
 exportación del catálogo ([CATALOG_TYPES.md](CATALOG_TYPES.md) § 10), así que el recorrido habitual
 es: exportar, editar en Excel, LibreOffice, Numbers o Google Sheets, importar.
@@ -25,7 +25,7 @@ Desde la terminal: `lila catalog export|import` ([CLI.md](CLI.md#catalog-exporti
 
 ## Formato
 
-- Un libro tiene una hoja por tipo, con el nombre exacto del tipo: `role`, `unit`, `system`, `document`, `position`, `person`, `risk-scale`, `risk`, `control`, `kpi`. Cualquier otra hoja (`Notes`, `Summary`, un tipo que esta versión no conoce) y las hojas ocultas se ignoran y se listan. Una hoja cuyo nombre es un tipo renombrado por
+- Un libro tiene una hoja por tipo, con el nombre exacto del tipo: `role`, `unit`, `system`, `document`, `position`, `person`, `risk-scale`, `risk`, `control`, `kpi`, `product`. Cualquier otra hoja (`Notes`, `Summary`, un tipo que esta versión no conoce) y las hojas ocultas se ignoran y se listan. Una hoja cuyo nombre es un tipo renombrado por
   la hoja de cálculo (`role (2)`) o una segunda hoja del mismo tipo se rechaza: renómbrala al tipo
   que contiene.
 - Un CSV es una sola tabla: al importarlo dices qué tipo contiene.
@@ -41,7 +41,7 @@ Las columnas de cada tipo, en el orden de la exportación ([CATALOG_TYPES.md](..
 | --- | --- |
 | `role` | `unitRef`, `unitRef.name`, `poolLinks` |
 | `unit` | `parentRef`, `parentRef.name`, `external` |
-| `system` | `ownerRef`, `ownerRef.name`, `url` |
+| `system` | `ownerRef`, `ownerRef.name`, `url`, `dependsOnRefs`, `dependsOnRefs.name` |
 | `document` | `ownerRef`, `ownerRef.name`, `url`, `attachment.name`, `attachment.size` |
 | `position` | `unitRef`, `unitRef.name`, `roleRefs`, `roleRefs.name`, `head` |
 | `person` | `positionRefs`, `positionRefs.name` |
@@ -49,6 +49,7 @@ Las columnas de cada tipo, en el orden de la exportación ([CATALOG_TYPES.md](..
 | `risk` | `ownerRef`, `ownerRef.name`, `controlRefs`, `controlRefs.name`, `scaleRef`, `scaleRef.name`, `inherentLikelihood`, `inherentImpact`, `residualLikelihood`, `residualImpact`, `assessedOn` |
 | `control` | `ownerRef`, `ownerRef.name`, `kind`, `method`, `frequency`, `key`, `evidenceRefs`, `evidenceRefs.name` |
 | `kpi` | `ownerRef`, `ownerRef.name`, `unit`, `target`, `tolerance`, `direction`, `frequency`, `source`, `metric`, `scenario` |
+| `product` | `ownerRef`, `ownerRef.name`, `componentRefs`, `componentRefs.name` |
 
 Las hojas `risk`, `control` y `risk-scale` del libro del registro de riesgos tienen las mismas
 columnas y se importan igual; su hoja de resumen se ignora.
@@ -58,9 +59,13 @@ viaja con cada copia del archivo ([CATALOG_TYPES.md](../CATALOG_TYPES.md) § 4.3
 
 ## Celdas
 
-- **Listas de ids** (`roleRefs`, `positionRefs`, `controlRefs`, `evidenceRefs`): los ids separados
+- **Listas de ids** (`roleRefs`, `positionRefs`, `controlRefs`, `evidenceRefs`, `dependsOnRefs`, `componentRefs`): los ids separados
   por `; `, o el texto JSON de la lista (una celda que empieza por `[`). Un id repetido se rechaza
   (`duplicate-reference`).
+  Un `dependsOnRefs` que no es una lista de textos ([MAP_KINDS.md](MAP_KINDS.md) § 5) se exporta como
+  su texto JSON (`"x"`, comillas incluidas, o `["a",3]`): ese mismo texto de vuelta no cambia nada y
+  cualquier otro se lee como una lista de ids. Un sistema añadido a su propia lista se rechaza
+  (`self-reference`). Una hoja sin la columna no cambia ningún `dependsOnRefs`.
 - **`head`, `key`, `external`**: `TRUE`, `true` o `1`; vacía, `FALSE`, `false` o `0` significan que no.
   Un `external` que otra herramienta guardó como algo que no es verdadero ni falso se exporta como
   su texto JSON (`"yes"`, comillas incluidas): ese mismo texto de vuelta no cambia nada, un valor de
@@ -107,9 +112,9 @@ cualquier otro miembro de su JSON se omite sin aviso. Uno ya guardado conserva s
 - **Las referencias se comprueban al final.** Una referencia que añades (sola o en una lista) debe nombrar un objeto del tipo correcto una vez aplicada toda la importación, así que
   una fila puede apuntar a un objeto que crea otra fila. Si no, la fila se rechaza (`no-reference`),
   y también las filas que apuntaban a la rechazada. Un `parentRef` nuevo que cerraría un ciclo de
-  unidades se rechaza (`parent-cycle`). Una referencia que no cambiaste nunca se vuelve a comprobar. Una hoja
-  en la que miles de filas deshacen el padre unas de otras no se comprueba hasta el final: las filas
-  que quedan se rechazan (`invalid`) y la importación no aplica nada; importa las unidades en hojas
+  unidades se rechaza (`parent-cycle`), y también un `componentRefs` con un id nuevo que haría que un producto se contuviera a sí mismo, directamente o a través de otros (`component-cycle`). Una referencia que no cambiaste nunca se vuelve a comprobar. Una hoja
+  en la que miles de filas deshacen el padre, o los componentes, unas de otras no se comprueba hasta el final: las filas
+  que quedan se rechazan (`invalid`) y la importación no aplica nada; importa las unidades, o los productos, en hojas
   más pequeñas.
 - **Los objetos de solo lectura** (con un campo que esta versión no puede leer) se exportan como
   los demás; una fila que cambiaría uno se rechaza (`read-only`).

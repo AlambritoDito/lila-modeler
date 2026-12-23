@@ -344,6 +344,9 @@ Agentes, la CLI y la app de escritorio pueden trabajar sobre el mismo `.lila`:
   tiene más de 3 segundos, la llamada falla con `E-ARCHIVO-OCUPADO` («otro programa está guardando
   … ahora mismo; no se escribió nada. Vuelve a intentarlo en un momento.»). Un candado sin tocar por 10 segundos se toma como restos de un fallo y
   se borra.
+- **Enlaces y archivos de solo lectura.** Un `.lila` que es un enlace simbólico se escribe a
+  través de él, y el enlace sigue siéndolo. Un archivo de solo lectura, o un enlace que no lleva a
+  ningún archivo, se rechaza y no se escribe nada.
 - **Cambió en disco.** Si el archivo cambió entre la lectura y la escritura de la tool, no se
   escribe nada y la llamada falla («… cambió en disco mientras esta llamada trabajaba con él; no se
   escribió nada. Vuelve a intentarlo.»). Vuelve a llamarla: lee el archivo nuevo. La corrida guardada es

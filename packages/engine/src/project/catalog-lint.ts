@@ -10,7 +10,8 @@
  *
  * The reference fields of the objects (`unitRef`, `ownerRef`…) get `W-REF-SIN-CATALOGO` too, and
  * `W-REF-DUPLICADA` for an id repeated in a list, and a risk whose assessment cannot be placed on
- * its scale gets one warning per cause (`objectWarnings`). KPI measurement files (RM-05 § 9.2) get
+ * its scale gets one warning per cause (`objectWarnings`), and a product that contains itself gets
+ * `W-PRODUCTO-CICLO` (RM-08 § 7). KPI measurement files (RM-05 § 9.2) get
  * theirs from `measurementWarnings`.
  *
  * Only a version 3 repository is linted: a version 1 or 2 project has no catalog to check against,
@@ -18,8 +19,9 @@
  */
 import { annotatableElements, type AnnotatableElement } from '../bpmn/annotate.js';
 import { messages, type Locale } from '../messages/index.js';
-import { gridOf, hasMalformedExternal, readableField, type CatalogObject } from './catalog.js';
+import { gridOf, hasMalformedDependsOn, hasMalformedExternal, readableField, type CatalogObject } from './catalog.js';
 import { kpiUnitConversion, KPI_METRICS } from './catalog-values.js';
+import { componentCycles } from './catalog-ops.js';
 import { compareMeasurements, measurementLine, measurementPath, type Measurement } from './measurements.js';
 import { hasMalformedPoolLinks, type PoolLinkUse } from './pool-links.js';
 import { processesOf, processIds } from './repository.js';
@@ -45,6 +47,8 @@ export type CatalogWarningCode =
   | 'W-RIESGO-EVALUACION-INCOMPLETA'
   | 'W-ENLACE-POOL'
   | 'W-UNIDAD-EXTERNA'
+  | 'W-SISTEMA-DEPENDENCIA'
+  | 'W-PRODUCTO-CICLO'
   | MeasurementCatalogWarning['code']
   | KpiCatalogWarning['code'];
 
@@ -99,6 +103,24 @@ export interface ExternalUnitCatalogWarning {
   readonly message: string;
 }
 
+/** `system.dependsOnRefs` is not a list of ids, or lists the system itself (RM-07 § 5): kept as it is. */
+export interface SystemDependencyCatalogWarning {
+  readonly code: 'W-SISTEMA-DEPENDENCIA';
+  /** The system, as `system/<id>`. */
+  readonly object: string;
+  readonly field: 'dependsOnRefs';
+  readonly message: string;
+}
+
+/** A product that contains itself, directly or through its components (RM-08 § 7): kept and editable. */
+export interface ProductCatalogWarning {
+  readonly code: 'W-PRODUCTO-CICLO';
+  /** The product, as `product/<id>`. */
+  readonly object: string;
+  readonly field: 'componentRefs';
+  readonly message: string;
+}
+
 /** A warning about the `poolLinks` of a role (RM-03 § 8.2). */
 export interface PoolLinkCatalogWarning {
   readonly code: 'W-ENLACE-POOL';
@@ -139,7 +161,7 @@ export interface MeasurementCatalogWarning {
   readonly message: string;
 }
 
-export type CatalogWarning = ProcessCatalogWarning | ObjectCatalogWarning | AssessmentCatalogWarning | ExternalUnitCatalogWarning | PoolLinkCatalogWarning | KpiCatalogWarning | MeasurementCatalogWarning;
+export type CatalogWarning = ProcessCatalogWarning | ObjectCatalogWarning | AssessmentCatalogWarning | ExternalUnitCatalogWarning | SystemDependencyCatalogWarning | ProductCatalogWarning | PoolLinkCatalogWarning | KpiCatalogWarning | MeasurementCatalogWarning;
 
 /** @internal The BPMN types `W-ACTIVIDAD-SIN-RESPONSABLE` looks at: tasks, sub-processes and call activities. */
 export const ACTIVITY_TYPES: ReadonlySet<string> = new Set([
@@ -227,7 +249,7 @@ function assessmentWarnings(
  * The warnings of the reference fields of the objects of `catalog`, in catalog (array) order, then
  * field order, then list order: `W-REF-SIN-CATALOGO` for an id that matches no object of the type
  * the field expects, `W-REF-DUPLICADA` for an id a list repeats. One of each per field and id. A
- * risk's assessment warnings follow those of its references.
+ * risk's assessment warnings, and a product's loop, follow those of its references.
  */
 export function objectWarnings(
   catalog: readonly CatalogObject[],
@@ -244,6 +266,7 @@ export function objectWarnings(
     if (object.type === 'risk-scale') grids.set(object.id, gridOf(object));
     if (!typesOf.has(object.id)) typesOf.set(object.id, object.type);
   }
+  const loops = componentCycles(catalog);
   const warnings: CatalogWarning[] = [];
   for (const object of catalog) {
     const at = catalogKey(object);
@@ -271,6 +294,17 @@ export function objectWarnings(
     }
     if (hasMalformedExternal(object)) {
       warnings.push({ code: 'W-UNIDAD-EXTERNA', object: at, field: 'external', message: M['W-UNIDAD-EXTERNA'](at) });
+    }
+    if (object.type === 'system') {
+      const warn = (message: string): void => {
+        warnings.push({ code: 'W-SISTEMA-DEPENDENCIA', object: at, field: 'dependsOnRefs', message });
+      };
+      if (hasMalformedDependsOn(object)) warn(M['W-SISTEMA-DEPENDENCIA'](at));
+      const value = object['dependsOnRefs'];
+      if (Array.isArray(value) && value.includes(object.id)) warn(M['W-SISTEMA-DEPENDENCIA/propio'](at));
+    }
+    if (object.type === 'product' && loops.has(object.id)) {
+      warnings.push({ code: 'W-PRODUCTO-CICLO', object: at, field: 'componentRefs', message: M['W-PRODUCTO-CICLO'](at) });
     }
     if (object.type === 'risk') warnings.push(...assessmentWarnings(object, grids, options.locale ?? 'en'));
   }

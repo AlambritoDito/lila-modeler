@@ -1724,7 +1724,7 @@ export const es: Strings = {
 
     errorZip: 'Este archivo no es un .lila legible (no se pudo descomprimir).',
     errorArchivoDanado: 'El archivo .lila está dañado: sus índices no coinciden con su contenido. No se modificó.',
-    errorSumaArchivo: (entry: string) => `El archivo .lila está dañado: ${entry} no coincide con su suma de verificación. No se modificó. Abre una copia de seguridad o de recuperación, o pide el archivo de nuevo.`,
+    errorSumaArchivo: (entry: string) => `El archivo .lila está dañado: ${entry} no coincide con su suma de verificación. No se modificó. Abre una copia de seguridad o de recuperación, o pide el archivo de nuevo. Para rescatar lo demás: descomprime una copia, quita de la carpeta ese archivo y cualquier otro que unzip marque como dañado, y abre la carpeta como proyecto en la app de escritorio (si no se abre, prueba cada carpeta dentro de "processes").`,
     errorSinManifiesto: 'Al archivo le falta "lila-project.json": no es un proyecto .lila.',
     errorManifiesto: 'El "lila-project.json" del archivo es inválido o de una versión no soportada.',
     errorSinModelo: 'Al archivo le falta "model.bpmn": no es un proyecto .lila.',
@@ -1785,6 +1785,12 @@ export const es: Strings = {
     errorArchivoOcupado: (ruta: string): string =>
       `E-ARCHIVO-OCUPADO: otro programa está guardando ${ruta} ahora mismo, así que no se guardó nada. ` +
       'Vuelve a intentarlo en un momento.',
+    /** `E-SOLO-LECTURA` del disco (#1042): el `.lila` no tiene permiso de escritura. */
+    errorSoloLectura: (ruta: string): string =>
+      `E-SOLO-LECTURA: ${ruta} es de solo lectura, así que no se guardó nada. Permite escribir en él, o usa «Guardar como» para dejar lo tuyo en otro archivo.`,
+    /** `E-ENLACE-ROTO` del disco (#1042): el `.lila` es un enlace que no lleva a ningún archivo. */
+    errorEnlaceRoto: (ruta: string): string =>
+      `E-ENLACE-ROTO: ${ruta} es un enlace que no lleva a ningún archivo, así que no se guardó nada. Usa «Guardar como» para dejar lo tuyo en otro archivo.`,
     /** `E-GUARDADO-CORTADO` del disco (#1031): el guardado perdió su bloqueo a la mitad. */
     errorGuardadoCortado: (ruta: string): string =>
       `E-GUARDADO-CORTADO: otro programa tomó el relevo en ${ruta} mientras este guardado estaba detenido, así que se cortó a la mitad y hay archivos nuevos y anteriores. ` +
@@ -2247,7 +2253,7 @@ export const es: Strings = {
     avisoOk: 'Entendido',
   },
   catalogo: {
-    pista: { role: 'Elige un rol', unit: 'Elige una unidad', system: 'Elige un sistema', document: 'Elige un documento', position: 'Elige un puesto', person: 'Elige una persona', control: 'Elige un control', risk: 'Elige un riesgo', 'risk-scale': 'Elige una escala', kpi: 'Elige un KPI' },
+    pista: { role: 'Elige un rol', unit: 'Elige una unidad', system: 'Elige un sistema', document: 'Elige un documento', position: 'Elige un puesto', person: 'Elige una persona', control: 'Elige un control', risk: 'Elige un riesgo', 'risk-scale': 'Elige una escala', kpi: 'Elige un KPI', product: 'Elige un producto' },
     noEnCatalogo: (id: string): string => `${id} — no está en el catálogo`,
     opciones: (campo: string): string => `${campo}: catálogo`,
     sinResultados: 'Sin coincidencias',
@@ -2280,8 +2286,8 @@ export const es: Strings = {
       buscar: 'Buscar en el catálogo',
       pistaBuscar: 'Busca por nombre o id',
       objetos: 'Objetos del catálogo',
-      tipos: { role: 'Roles', unit: 'Unidades', system: 'Sistemas', document: 'Documentos', position: 'Puestos', person: 'Personas', control: 'Controles', 'risk-scale': 'Escalas de riesgo', risk: 'Riesgos', kpi: 'KPI' },
-      tipo: { role: 'Rol', unit: 'Unidad', system: 'Sistema', document: 'Documento', position: 'Puesto', person: 'Persona', control: 'Control', 'risk-scale': 'Escala de riesgo', risk: 'Riesgo', kpi: 'KPI' },
+      tipos: { role: 'Roles', unit: 'Unidades', system: 'Sistemas', document: 'Documentos', position: 'Puestos', person: 'Personas', control: 'Controles', 'risk-scale': 'Escalas de riesgo', risk: 'Riesgos', kpi: 'KPI', product: 'Productos' },
+      tipo: { role: 'Rol', unit: 'Unidad', system: 'Sistema', document: 'Documento', position: 'Puesto', person: 'Persona', control: 'Control', 'risk-scale': 'Escala de riesgo', risk: 'Riesgo', kpi: 'KPI', product: 'Producto' },
       vacio: 'Ninguno todavía',
       sinResultados: 'Nada del catálogo coincide',
       usos: (n: number): string => (n === 1 ? '1 uso' : `${n} usos`),
@@ -2300,11 +2306,13 @@ export const es: Strings = {
       detalle: (nombre: string): string => `Detalle de ${nombre}`,
       nombre: 'Nombre',
       nombreVacio: 'El nombre no puede quedar vacío: se conserva el anterior.',
+      sinGuardar: (campos: string, nombre: string): string => `Tu edición de ${campos} de ${nombre} no está guardada. Cierra otra vez para descartarla.`,
       id: 'Id',
       tipoCampo: 'Tipo',
       descripcion: 'Descripción',
+      sinFormulario: 'Esta versión lista los productos aquí, pero aún no tiene un formulario para ellos. Edítalos en Tablas.',
       soloLectura: (tipo: string): string => `Este objeto es de un tipo (${tipo}) de una versión más nueva de Lila. Se muestra tal cual y aquí no se puede editar.`,
-      campos: { external: 'Externa', unitRef: 'Unidad', parentRef: 'Unidad superior', ownerRef: 'Responsable (rol)', url: 'URL', roleRefs: 'Roles que desempeña', positionRefs: 'Puestos que ocupa', head: 'Dirige su unidad', kind: 'Clase', method: 'Método', frequency: 'Frecuencia', key: 'Control clave', evidenceRefs: 'Evidencia', scaleRef: 'Escala', controlRefs: 'Controles', unit: 'Unidad', target: 'Meta', tolerance: 'Tolerancia', direction: 'Sentido', source: 'Fuente', metric: 'Métrica', scenario: 'Escenario' },
+      campos: { external: 'Externa', unitRef: 'Unidad', parentRef: 'Unidad superior', ownerRef: 'Responsable (rol)', url: 'URL', roleRefs: 'Roles que desempeña', positionRefs: 'Puestos que ocupa', dependsOnRefs: 'Depende de', head: 'Dirige su unidad', kind: 'Clase', method: 'Método', frequency: 'Frecuencia', key: 'Control clave', evidenceRefs: 'Evidencia', scaleRef: 'Escala', controlRefs: 'Controles', componentRefs: 'Componentes', unit: 'Unidad', target: 'Meta', tolerance: 'Tolerancia', direction: 'Sentido', source: 'Fuente', metric: 'Métrica', scenario: 'Escenario' },
       opciones: {
         kind: { preventive: 'Preventivo', detective: 'Detectivo', corrective: 'Correctivo' },
         method: { manual: 'Manual', 'semi-automated': 'Semiautomático', automated: 'Automático' },
@@ -2341,6 +2349,10 @@ export const es: Strings = {
         juntos: { inherent: 'Aún sin guardar: se guarda con la evaluación inherente; complétala.', residual: 'Aún sin guardar: se guarda con la evaluación residual; complétala.' },
         fecha: 'Evaluado el',
         sinFecha: 'Sin fecha',
+        fechaRetenida: {
+          entera: 'Aún sin guardar: pulsa Enter en este campo para guardarla o para ver qué necesita antes.',
+          aMedias: 'Aún sin guardar: completa la fecha o bórrala y pulsa Enter en este campo.',
+        },
         rechazo: {
           revision: (nombre: string): string => `${nombre} cambió mientras tanto: elige de nuevo.`,
           noExiste: 'Este riesgo ya no está en el catálogo.',
@@ -2426,6 +2438,7 @@ export const es: Strings = {
       elProceso: 'el proceso',
       usoProceso: (proceso: string, elemento: string, relacion: string): string => `${proceso} · ${elemento} · ${relacion}`,
       usoObjeto: (objeto: string, campo: string): string => `${objeto} · ${campo}`,
+      usoMapa: (mapa: string, nodo: string): string => `mapa ${mapa}/${nodo}`,
       irAUso: (texto: string): string => `Ir a ${texto}`,
       relaciones: {
         'responsibility:R': 'Responsable (R)', 'responsibility:A': 'Aprobador (A)', 'responsibility:C': 'Consultado (C)', 'responsibility:I': 'Informado (I)',
@@ -2829,12 +2842,13 @@ export const es: Strings = {
     rehechoLienzo: 'Cambio del diagrama rehecho.',
     nadaQueDeshacerLienzo: 'No hay nada que deshacer en el diagrama.',
     nadaQueRehacerLienzo: 'No hay nada que rehacer en el diagrama.',
-    tipos: { role: 'rol', unit: 'unidad', system: 'sistema', document: 'documento', position: 'puesto', person: 'persona', 'risk-scale': 'escala de riesgo', risk: 'riesgo', control: 'control', kpi: 'KPI' } as Record<string, string>,
+    tipos: { role: 'rol', unit: 'unidad', system: 'sistema', document: 'documento', position: 'puesto', person: 'persona', 'risk-scale': 'escala de riesgo', risk: 'riesgo', control: 'control', kpi: 'KPI', product: 'producto' } as Record<string, string>,
     motivo: {
       revision: (nombre: string, esperada: number, actual: number): string =>
         `${nombre} cambió desde que empezaste a editar (revisión ${esperada} → ${actual}). Tu texto se conserva: Enter lo aplica a la versión actual, Esc lo descarta.`,
       noEsId: (tipo: string, columna: string): string => `No es un id: elige el objeto de tipo ${tipo} por su nombre en la columna ${columna}.`,
       sinReferencia: (tipo: string, id: string): string => `Ningún objeto de tipo ${tipo} tiene el id ${id}.`,
+      cicloComponentes: 'Un componente de este producto es el propio producto o lo contiene: cerraría un ciclo de componentes.',
       ciclo: (unidad: string, padre: string): string => `${padre} es ${unidad} o está debajo de ella: como su padre cerraría un ciclo.`,
       sinOpcion: (texto: string): string => `Nada coincide con «${texto}»: elige una opción de la lista.`,
       noExiste: 'Este objeto ya no está en el catálogo.',
@@ -2949,13 +2963,14 @@ export const es: Strings = {
         sinProceso: (ids: string): string => `Un enlace a grupo de recursos nombra un proceso que este repositorio no tiene: ${ids}.`,
         revision: (exportada: string, actual: string): string =>
           `Esta fila se exportó en la revisión ${exportada}, pero el objeto ya está en la revisión ${actual}: vuelve a exportar y repite el cambio.`,
+        cicloComponentes: 'Un componente de este producto es el propio producto o lo contiene: cerraría un ciclo de componentes.',
         cicloPadre: (unidad: string): string => `La nueva unidad superior, ${unidad}, es esta unidad o una que está debajo de ella: cerraría un ciclo de unidades.`,
       },
     },
     encabezados: {
       id: 'Id', name: 'Nombre', description: 'Descripción', revision: 'Revisión', attributes: 'Atributos',
       unitRef: 'Unidad (id)', 'unitRef.name': 'Unidad', parentRef: 'Unidad superior (id)', 'parentRef.name': 'Unidad superior', external: 'Externa',
-      ownerRef: 'Propietario (id)', 'ownerRef.name': 'Propietario', url: 'URL', 'attachment.name': 'Adjunto', 'attachment.size': 'Tamaño del adjunto (bytes)',
+      ownerRef: 'Propietario (id)', 'ownerRef.name': 'Propietario', url: 'URL', dependsOnRefs: 'Depende de (ids)', 'dependsOnRefs.name': 'Depende de', 'attachment.name': 'Adjunto', 'attachment.size': 'Tamaño del adjunto (bytes)',
       process: 'Proceso', type: 'Tipo', lane: 'Carril', subprocess: 'Subproceso', documentation: 'Documentación',
       R: 'Responsable (id)', 'R.name': 'Responsable (R)', A: 'Aprobador (id)', 'A.name': 'Aprobador (A)',
       C: 'Consultado (id)', 'C.name': 'Consultado (C)', I: 'Informado (id)', 'I.name': 'Informado (I)',
@@ -2967,7 +2982,7 @@ export const es: Strings = {
       poolLinks: 'Grupos de recursos', likelihoodLevels: 'Niveles de probabilidad', impactLevels: 'Niveles de impacto', bands: 'Bandas',
       controlRefs: 'Controles (id)', 'controlRefs.name': 'Controles', scaleRef: 'Escala (id)', 'scaleRef.name': 'Escala',
       inherentLikelihood: 'Probabilidad inherente', inherentImpact: 'Impacto inherente', residualLikelihood: 'Probabilidad residual', residualImpact: 'Impacto residual',
-      assessedOn: 'Evaluado el', kind: 'Tipo de control', method: 'Método', frequency: 'Frecuencia', key: 'Control clave', evidenceRefs: 'Evidencia (id)', 'evidenceRefs.name': 'Evidencia',
+      assessedOn: 'Evaluado el', kind: 'Tipo de control', method: 'Método', frequency: 'Frecuencia', key: 'Control clave', evidenceRefs: 'Evidencia (id)', 'evidenceRefs.name': 'Evidencia', componentRefs: 'Componentes (id)', 'componentRefs.name': 'Componentes',
       unit: 'Unidad', target: 'Meta', tolerance: 'Tolerancia', direction: 'Sentido', source: 'Fuente', metric: 'Métrica', scenario: 'Escenario',
     },
   },

@@ -689,6 +689,28 @@ describe('DesktopStore — extensiones de OP-14 incremento 2 (recientes, apertur
     }
   });
 
+  it.each([
+    ['E-SOLO-LECTURA', 'errorSoloLectura'],
+    ['E-ENLACE-ROTO', 'errorEnlaceRoto'],
+  ] as const)('%s is shown in the UI language (#1042)', async (code, key) => {
+    const bridge = new FakeBridge();
+    bridge.readProjectImpl = async () => ({ ...documentoBase(), problems: [] });
+    const store = new DesktopStore(bridge);
+    try {
+      for (const [locale, catalogo] of [['en', S], ['es', es]] as const) {
+        setLocale(locale);
+        bridge.writeProject = async () => {
+          throw new Error(`Error invoking remote method 'lila:writeProject': Error: ${code}: detalle: pedido.lila.`);
+        };
+        bridge.queueChooseFolder('/proyectos/pedido.lila');
+        await store.openProject();
+        await expect(store.saveProject(documentoBase())).rejects.toThrow(catalogo.almacen[key]('/proyectos/pedido.lila'));
+      }
+    } finally {
+      setLocale('en');
+    }
+  });
+
   it('E-GUARDADO-CORTADO (the save lost the folder to another writer halfway) is shown in the UI language (#1031)', async () => {
     const bridge = new FakeBridge();
     bridge.readProjectImpl = async () => ({ ...documentoBase(), problems: [] });

@@ -751,7 +751,8 @@ export function TablesView({
   const actualesDe = (tipo: string, row: FilaCatalogo, campo: string): { id: string; nombre: string }[] => {
     const objeto = objetosPorClave.get(`${tipo}/${textoDe(row, 'id')}`);
     const ids = objeto !== undefined && Object.hasOwn(objeto, campo) ? objeto[campo] : undefined;
-    return Array.isArray(ids) ? ids.map((x: unknown) => ({ id: String(x), nombre: nombreDeRef(destinoDe(tipo, campo), String(x)) })) : [];
+    // Text entries only: a malformed list (RM-07 § 5) may hold anything, and `String` of an object can throw.
+    return Array.isArray(ids) ? ids.filter((x: unknown) => typeof x === 'string').map((x) => ({ id: x, nombre: nombreDeRef(destinoDe(tipo, campo), x) })) : [];
   };
 
   /** #881: a JSON list cell as text to read (its cell's value stays the JSON, which pastes and filters). */
@@ -810,6 +811,7 @@ export function TablesView({
         return M.otro(r.message);
       case 'no-reference': return destino === undefined ? M.otro(r.message) : M.sinReferencia(tipo(destino), texto);
       case 'parent-cycle': return M.ciclo(objeto?.name ?? r.id, doc.catalog?.find((o) => o.type === 'unit' && o.id === texto)?.name ?? texto);
+      case 'component-cycle': return M.cicloComponentes;
       case 'read-only': return soloLectura(r.type, r.id);
       case 'read-only-column':
         return r.token === 'identity' ? S.tabla.identidad : r.token === 'attachment' ? S.tabla.adjuntoEnPanel

@@ -29,6 +29,7 @@ import {
   withProcesses,
   type ProcessDocument,
   type ProjectDocument,
+  type ProjectProblem,
   type ScenarioDocument,
 } from '../project/index.js';
 import { localizedReason, parseProjectJson } from '../project/json-bounds.js';
@@ -151,10 +152,28 @@ function lilaProcessOf(
   read: { path: string; document: ProjectDocument; snapshot: LilaSnapshot },
   process: ProcessDocument,
   slugs: readonly string[],
+  locale: Locale | undefined,
 ): LilaProcess {
   const { path, document, snapshot } = read;
   const root = isVersion2(document) ? `${path}/processes/${process.slug}/` : `${path}/`;
-  return { file: path, document, process, slugs, root, modelPath: `${root}${MODEL_FILE}`, snapshot };
+  const lila = { file: path, document, process, slugs, root, modelPath: `${root}${MODEL_FILE}`, snapshot };
+  opened?.(lila, locale);
+  return lila;
+}
+
+type Opened = (lila: LilaProcess, locale: Locale | undefined) => void;
+
+let opened: Opened | undefined;
+
+/**
+ * #1147: calls `listener` with every process opened from now on, so `lila` warns about its model in
+ * one place, whatever the command. Returns the function that stops it.
+ */
+export function onLilaProcessOpened(listener: Opened): () => void {
+  opened = listener;
+  return () => {
+    opened = undefined;
+  };
 }
 
 /**
@@ -187,7 +206,7 @@ function selectProcess(
   } else {
     throw new Error(C.lilaProcessRequired(read.path, slugs.join(', ')));
   }
-  return lilaProcessOf(read, selected as ProcessDocument, slugs);
+  return lilaProcessOf(read, selected as ProcessDocument, slugs, options.locale);
 }
 
 /** `process` as an archive holds it: scenarios by name, only the runs it would load, by id. */
@@ -199,23 +218,20 @@ function asArchived(process: ProcessDocument): ProcessDocument {
   };
 }
 
-/**
- * The input of the document and results exports (#745): `openLilaProcess`, or the same over a
- * project folder, given by itself or by its `lila-project.json` and read by `readProjectFolder`, so
- * it gives what its `.lila` would. A folder without a manifest, or with a broken one, is refused
- * rather than named after itself. For reading only: `file` is the folder and `snapshot` is empty.
- */
-export async function openExportSource(
-  file: string,
-  options: { process?: string | undefined; locale?: Locale | undefined } = {},
-): Promise<LilaProcess> {
-  const C = messages(options.locale ?? 'en').cli;
+/** The absolute path of the project folder `file` names, itself or its `lila-project.json`; `undefined` when it names no folder. */
+async function folderOf(file: string): Promise<string | undefined> {
   const given = absolute(file);
   const path = basename(given) === MANIFEST_FILE ? absolute(dirname(given)) : given;
-  if ((await stat(path).catch(() => null))?.isDirectory() !== true) {
-    if (isLilaPath(file)) return openLilaProcess(file, options);
-    throw new Error(C.exportNeedsLila(given));
-  }
+  return (await stat(path).catch(() => null))?.isDirectory() === true ? path : undefined;
+}
+
+/**
+ * The project folder at `path`, read by `readProjectFolder`, so it gives what its `.lila` would, with
+ * everything the reader reported. A folder without a manifest, or with a broken one, is refused
+ * rather than named after itself.
+ */
+async function readFolder(path: string, locale: Locale): Promise<{ document: ProjectDocument; problems: readonly ProjectProblem[] }> {
+  const C = messages(locale).cli;
   const info = await lstat(join(path, MANIFEST_FILE)).catch(() => null);
   if (info === null) throw new Error(C.exportNeedsLila(path));
   let manifest: { id?: unknown } | null = null;
@@ -224,21 +240,61 @@ export async function openExportSource(
   } catch {
     // not JSON
   }
-  let document: ProjectDocument;
   try {
     if (typeof manifest?.id !== 'string') throw new ProjectIOError('E-MANIFEST', MANIFEST_FILE);
     const read = await readProjectFolder(path);
     // #726: how a model was decoded, for `lilaEncodingWarning`; an archive carries it the same way.
     const decoded = read.problems.filter((p) => p.encoding !== undefined);
-    document = decoded.length === 0 ? read.document : { ...read.document, problems: decoded };
+    const document = decoded.length === 0 ? read.document : { ...read.document, problems: decoded };
     // `readProjectFolder` rebuilds a manifest it cannot use, with an id of its own.
     if (document.id !== manifest.id) throw new ProjectIOError('E-MANIFEST', MANIFEST_FILE);
+    return { document, problems: read.problems };
   } catch (error) {
     if (!(error instanceof ProjectIOError)) throw error;
     const reason = error.code === 'E-SIN-MODELO' ? 'model' : error.code === 'E-SYMLINK' ? 'link' : 'manifest';
     throw new Error(C.exportFolderUnreadable(path, error.code, reason));
   }
+}
+
+/**
+ * The input of the document and results exports (#745): `openLilaProcess`, or the same over a
+ * project folder, given by itself or by its `lila-project.json` (`readFolder`). For reading only:
+ * `file` is the folder and `snapshot` is empty.
+ */
+export async function openExportSource(
+  file: string,
+  options: { process?: string | undefined; locale?: Locale | undefined } = {},
+): Promise<LilaProcess> {
+  const path = await folderOf(file);
+  if (path === undefined) {
+    if (isLilaPath(file)) return openLilaProcess(file, options);
+    throw new Error(messages(options.locale ?? 'en').cli.exportNeedsLila(absolute(file)));
+  }
+  const { document } = await readFolder(path, options.locale ?? 'en');
   return selectProcess({ path, document, snapshot: { mtimeMs: 0, size: 0, ino: 0 } }, options, processesOf(document).map(asArchived));
+}
+
+/**
+ * A whole `.lila` or project folder, for a view that only reads it (the map commands, #1161):
+ * the document and everything its reader reported.
+ */
+export async function openReadableProject(
+  file: string,
+  options: { locale?: Locale | undefined } = {},
+): Promise<{ readonly file: string; readonly document: ProjectDocument; readonly problems: readonly ProjectProblem[] }> {
+  const locale = options.locale ?? 'en';
+  const path = await folderOf(file);
+  if (path === undefined) {
+    if (!isLilaPath(file)) throw new Error(messages(locale).cli.exportNeedsLila(absolute(file)));
+    const { file: path_, document } = await openLilaProject(file, options);
+    return { file: path_, document, problems: document.problems ?? [] };
+  }
+  const { document, problems } = await readFolder(path, locale);
+  const read = { path, document, snapshot: { mtimeMs: 0, size: 0, ino: 0 } };
+  const all = processesOf(document).map(asArchived);
+  // As for a `.lila`: each process opened is told to the listener, which warns about its model.
+  for (const process of all) lilaProcessOf(read, process, all.map((p) => p.slug), options.locale);
+  return { file: path, document, problems };
 }
 
 /**
@@ -259,7 +315,7 @@ export async function openLilaProject(
     file: read.path,
     document: read.document,
     formatVersion: formatVersionOf(read.document) === 3 ? 3 : isVersion2(read.document) ? 2 : 1,
-    processes: all.map((p) => lilaProcessOf(read, p, slugs)),
+    processes: all.map((p) => lilaProcessOf(read, p, slugs, options.locale)),
   };
 }
 
@@ -370,8 +426,33 @@ async function exclusive<T>(file: string, work: () => Promise<T>): Promise<T> {
  * tell «changed on disk» (`E-CAMBIO-EXTERNO`) and «busy» (`E-ARCHIVO-OCUPADO`) apart without
  * reading the text.
  */
-function codedError(message: string, code: 'E-CAMBIO-EXTERNO' | 'E-ARCHIVO-OCUPADO'): Error & { code: string } {
+function codedError(message: string, code: 'E-CAMBIO-EXTERNO' | 'E-ARCHIVO-OCUPADO' | 'E-MODELO-NO-UTF8' | 'E-SOLO-LECTURA' | 'E-ENLACE-ROTO'): Error & { code: string } {
   return Object.assign(new Error(message), { code });
+}
+
+/**
+ * #1147: the entry of a model that was not UTF-8 and that `after` changes while replacement
+ * characters are still in it, so its original bytes would be lost for them. A replacement that has
+ * none (a model converted and imported again) and a deleted process are not.
+ */
+function editedUnreadableModel(before: ProjectDocument, after: ProjectDocument): string | undefined {
+  const old = processesOf(before);
+  const next = processesOf(after);
+  return before.problems?.find(({ file, encoding }) => {
+    if (encoding === undefined) return false;
+    const was = file === MODEL_FILE ? old[0] : old.find((p) => file === `processes/${p.slug}/${MODEL_FILE}`);
+    // The only process of a project stays itself even when its slug follows its name.
+    const is = old.length === 1 && next.length === 1 ? next[0] : next.find((p) => p.slug === was?.slug);
+    return was !== undefined && is !== undefined && is.model.xml !== was.model.xml && is.model.xml.includes('\uFFFD');
+  })?.file;
+}
+
+/** A `writeLilaFile` refusal as the CLI and the MCP server say it. */
+export function lilaWriteError(error: ProjectIOError, file: string, locale: Locale): Error {
+  const C = messages(locale).cli;
+  if (error.code === 'E-SOLO-LECTURA') return codedError(C.lilaReadOnly(file), error.code);
+  if (error.code === 'E-ENLACE-ROTO') return codedError(C.lilaBrokenLink(file), error.code);
+  return new Error(`${file}: ${error.code}: ${error.message}`);
 }
 
 export async function writeLilaProject(
@@ -380,6 +461,8 @@ export async function writeLilaProject(
   locale: Locale = 'en',
 ): Promise<ProjectDocument> {
   const { problems: _problems, loose: _loose, ...clean } = document;
+  const entry = editedUnreadableModel(input.document, clean);
+  if (entry !== undefined) throw codedError(messages(locale).cli.lilaModelNotUtf8(input.file, entry), 'E-MODELO-NO-UTF8');
   return exclusive(input.file, async () => {
     try {
       // `overwrite`: the check in `beforeWrite`, against this caller's own snapshot and inside the
@@ -399,7 +482,7 @@ export async function writeLilaProject(
       if (error instanceof ProjectIOError && error.code === 'E-CAMBIO-EXTERNO') {
         throw codedError(messages(locale).cli.lilaChangedOnDisk(input.file), 'E-CAMBIO-EXTERNO');
       }
-      if (error instanceof ProjectIOError) throw new Error(`${input.file}: ${error.code}: ${error.message}`);
+      if (error instanceof ProjectIOError) throw lilaWriteError(error, input.file, locale);
       throw error;
     }
     return clean;

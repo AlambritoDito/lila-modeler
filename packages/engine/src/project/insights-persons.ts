@@ -8,7 +8,7 @@ import { agentToolMessages, type Locale } from '../messages/index.js';
 import { readableField } from './catalog.js';
 import { localizedReason } from './json-bounds.js';
 import type { CardEntry, CardReference, ObjectCard, ProcessCard } from './insights-cards.js';
-import type { RepositorySummary, SummaryReference, SummarySection } from './insights-summary.js';
+import type { RepositorySummary, SummaryMapTarget, SummaryReference, SummarySection } from './insights-summary.js';
 import { shownName } from './map-geometry.js';
 import type { MapNode } from './maps.js';
 import { processesOf } from './repository.js';
@@ -64,11 +64,25 @@ export function personRule(document: ProjectDocument): Hidden {
  * with `person-` or is the target of type `person` reads as left out. The rule of the document is
  * built only when one is met.
  */
-export function mapTargetIdPrinter(document: ProjectDocument, locale: Locale = 'en'): (target: { readonly type?: string; readonly id: string; readonly resolved: boolean }) => string {
+export function mapTargetIdPrinter(document: ProjectDocument, locale: Locale = 'en'): TargetPrinter {
   let hidden: Hidden | undefined;
+  return targetPrinter(() => (hidden ??= personRule(document)), locale);
+}
+
+type TargetPrinter = (target: { readonly type?: string; readonly id: string; readonly resolved: boolean }) => string;
+
+function targetPrinter(rule: () => Hidden, locale: Locale): TargetPrinter {
   // A `person` target is a person's id whatever can be read. Else no object has the type '': the id decides.
   return ({ type, id, resolved }) =>
-    !resolved && (type === 'person' || (hidden ??= personRule(document))('', id)) ? agentToolMessages(locale).insightPersonHidden() : id;
+    !resolved && (type === 'person' || rule()('', id)) ? agentToolMessages(locale).insightPersonHidden() : id;
+}
+
+/** The rows of map targets whose `nodeName` the user typed in the box. */
+const TYPED_NAMES = new WeakSet<SummaryMapTarget>();
+
+/** @internal Says that the `nodeName` of `row` is what the user typed, not the id of its target. */
+export function typedNodeName(row: SummaryMapTarget): void {
+  TYPED_NAMES.add(row);
 }
 
 /**
@@ -258,11 +272,16 @@ export function objectCardWithoutPersons(card: ObjectCard, locale: Locale = 'en'
   const part = (type: string, value: unknown): unknown => (typeof value === 'string' && hidden(type, value) ? label : value);
   const poolLink = <T extends { process?: unknown; pool?: unknown }>(link: T): T =>
     linked.has(JSON.stringify([link.process, link.pool])) ? link : { ...link, process: part('process', link.process), pool: part('pool', link.pool) };
+  /** A reference field holding something else (RM-07 § 5): every text in it, however deep, names what it references. */
+  const referenced = (type: string, value: unknown): unknown =>
+    Array.isArray(value) ? value.map((item) => referenced(type, item))
+      : typeof value !== 'object' || value === null ? part(type, value)
+        : Object.fromEntries(Object.entries(value).map(([key, item]) => [part(type, key), referenced(type, item)]));
   const field = (name: string, value: unknown): unknown => {
     if (name === 'type' || name === 'id' || name === 'name') return value;
     if (Object.hasOwn(fields, name)) {
       const { type } = fields[name]!;
-      return Array.isArray(value) ? value.map((item) => part(type, item)) : part(type, value);
+      return referenced(type, value);
     }
     if (name === 'poolLinks' && Array.isArray(value)) {
       return value.map((item: unknown) =>
@@ -289,6 +308,21 @@ export function summaryWithoutPersons(summary: RepositorySummary, locale: Locale
   const hidden = RULES.get(summary) ?? BY_PREFIX;
   const label = agentToolMessages(locale).insightPersonHidden();
   const part = (type: string, value: string): string => (hidden(type, value) ? label : value);
+  const print = targetPrinter(() => hidden, locale);
+  /** A box without a name of its own says the id of its target, which goes as the id does. */
+  const mapTarget = (row: SummaryMapTarget): SummaryMapTarget => {
+    const id = row.missingObject?.id ?? row.process ?? row.missingMap!;
+    const shown = print({ ...(row.missingObject === undefined ? {} : { type: row.missingObject.type }), id, resolved: false });
+    if (shown === id) return row;
+    return {
+      ...row,
+      ...(row.process === undefined ? {} : { process: shown }),
+      ...(row.missingMap === undefined ? {} : { missingMap: shown }),
+      ...(row.missingObject === undefined ? {} : { missingObject: { type: row.missingObject.type, id: shown } }),
+      // A copy of a row does not say who wrote its name: the id goes.
+      nodeName: row.nodeName === id && !TYPED_NAMES.has(row) ? shown : row.nodeName,
+    };
+  };
   const rows = <Row>(section: SummarySection<Row>, row: (row: Row) => Row): SummarySection<Row> =>
     section.checked ? { ...section, rows: section.rows.map(row) } : section;
   return {
@@ -311,11 +345,7 @@ export function summaryWithoutPersons(summary: RepositorySummary, locale: Locale
       ...(row.process === undefined ? {} : { process: part('process', row.process) }),
       ...(row.pool === undefined ? {} : { pool: part('pool', row.pool) }),
     })),
-    unresolvedMapTargets: rows(summary.unresolvedMapTargets, (row) => ({
-      ...row,
-      ...(row.process === undefined ? {} : { process: part('process', row.process) }),
-      ...(row.missingMap === undefined ? {} : { missingMap: part('map', row.missingMap) }),
-    })),
+    unresolvedMapTargets: rows(summary.unresolvedMapTargets, mapTarget),
     elementsWithUncontrolledRisk: rows(summary.elementsWithUncontrolledRisk, (row) => ({
       ...row,
       risks: row.risks.map((r) =>
