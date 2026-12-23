@@ -44,6 +44,7 @@ import { APPLICATIONS_MAP_ID, DOCUMENTS_MAP_ID, mapKindsHotel, PAYMENT_GATEWAY, 
 import { BOOKING_DESK, GUEST, NIGHT_CLEANING, PERSON_SUPPLIER, sipocHotelRepository, TRAVEL_AGENCY, UNIT_MISSING } from './fixtures/sipoc-hotel.js';
 import { BEN_CARTER } from './fixtures/insights-hotel.js';
 import { RECEPTION_DESK } from './fixtures/hotel.js';
+import { BOOKING, entity, GUEST as GUEST_ENTITY, HOTEL_STAY, product, productsHotel, ROOM_NIGHT, withMakesAndUses } from './fixtures/products-hotel.js';
 
 /** The error `work` throws, which must be a `CatalogError`. */
 async function refusal(work: () => unknown): Promise<CatalogError> {
@@ -646,5 +647,50 @@ describe('safe delete over the objects that maps show (#1157, RM-07 § 10.3)', (
     expect(done.document.maps![0]).toBe(document.maps![0]);
     expect(done.change).not.toHaveProperty('maps');
     expect([...mapIndex(done.document).objects.keys()]).toEqual(['system/system-h0gh0st0000x']);
+  });
+});
+
+describe('what an element uses and makes in safe delete and adopt (#1247, RM-08 § 6)', () => {
+  const checkIn = (document: ProjectDocument): string => processesOf(document).find((p) => p.slug === 'check-in')!.model.xml;
+  const lines = (document: ProjectDocument): string[] => checkIn(document).match(/<lilaobjects:[^>]*>/g) ?? [];
+  const line = (list: string, type: string, ref: string): string => `<lilaobjects:${list} type="${type}" ref="${ref}" />`;
+
+  test('delete is refused with the uses; replace and remove, with the empty extensionElements', async () => {
+    const document = withMakesAndUses(productsHotel());
+    const refused = await refusal(() => deleteCatalogObject(document, { id: BOOKING }));
+    expect(refused.problem).toMatchObject({ reason: 'in-use', uses: [
+      { slug: 'check-in', element: 'Task_Verify', relation: 'uses:data-entity' }, { slug: 'check-in', element: 'Task_Verify', relation: 'makes:data-entity' },
+    ] });
+    const replaced = await deleteCatalogObject(document, { id: BOOKING, replaceWith: GUEST_ENTITY });
+    expect(lines(replaced.document)).toEqual([line('makes', 'product', HOTEL_STAY), line('uses', 'data-entity', GUEST_ENTITY), line('makes', 'data-entity', GUEST_ENTITY)]);
+    expect(replaced.change.processes).toMatchObject([{ slug: 'check-in', references: 2 }]);
+    expect(lines((await deleteCatalogObject(document, { id: BOOKING, removeReferences: true })).document)).toEqual([line('makes', 'product', HOTEL_STAY)]);
+    expect((await refusal(() => deleteCatalogObject(document, { id: BOOKING, replaceWith: ROOM_NIGHT }))).problem.reason).toBe('replace-type');
+    // The process had nothing else in its extensionElements: they go, and with everything gone so does the namespace.
+    const { document: gone } = await deleteCatalogObject(document, { id: HOTEL_STAY, removeReferences: true });
+    expect(checkIn(gone)).toMatch(/<bpmn:process [^>]*>\s*<bpmn:startEvent/);
+    expect(checkIn((await deleteCatalogObject(gone, { id: BOOKING, removeReferences: true })).document)).not.toContain('<lilaobjects:');
+  });
+
+  test('a product and an entity with the same id, and an unknown type that names it, are told apart', async () => {
+    const same = [product('constructor', 'Odd product'), entity('constructor', 'Odd entity')];
+    const task = ['product', 'data-entity', 'later'].map((type) => line('uses', type, 'constructor')).join('');
+    const document = withMakesAndUses(productsHotel(...same), task);
+    const kept = (after: ProjectDocument): string[] => lines(after).slice(3);
+    expect((await refusal(() => deleteCatalogObject(document, { id: 'constructor', type: 'product' }))).problem).toMatchObject({ uses: [{ relation: 'uses:product' }] });
+    expect(kept((await deleteCatalogObject(document, { id: 'constructor', type: 'product', removeReferences: true })).document)).toEqual([line('uses', 'data-entity', 'constructor'), line('uses', 'later', 'constructor')]);
+    expect(kept((await deleteCatalogObject(document, { id: 'constructor', type: 'data-entity', replaceWith: GUEST_ENTITY })).document)).toEqual([
+      line('uses', 'product', 'constructor'), line('uses', 'data-entity', GUEST_ENTITY), line('uses', 'later', 'constructor'),
+    ]);
+  });
+
+  test('adopting rewrites by type', async () => {
+    const task = ['product', 'data-entity', 'system'].map((type) => line('uses', type, 'Old id')).join('');
+    const document = withMakesAndUses(productsHotel(), `${task}<lila:input ref="Old id" />`);
+    const adopted = await adoptReference(document, { type: 'product', ref: 'Old id' });
+    expect(lines(adopted.document).slice(3)).toEqual([line('uses', 'product', adopted.object.id), line('uses', 'data-entity', 'Old id'), line('uses', 'system', 'Old id')]);
+    expect(checkIn(adopted.document)).toContain('<lila:input ref="Old id" />');
+    // `system` is no type of these: the object is made and the entry stays (RM-06 § 5.4).
+    expect((await adoptReference(document, { type: 'system', ref: 'Old id' })).change.processes).toEqual([]);
   });
 });
