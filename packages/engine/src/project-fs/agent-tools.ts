@@ -1069,13 +1069,13 @@ export async function importLilaCatalogSheet(request: CatalogSheetImportRequest)
   const sheets = only ? read.filter((s) => s.name === type) : read;
   const skipped = only ? read.filter((s) => s.name !== type).map((s) => s.name) : [];
   const project = await openLilaProject(request.file, { locale });
-  const plan = planCatalogImport(project.document, sheets, { createWithIds: request.createWithIds === true, type, format });
+  const plan = planCatalogImport(project.document, sheets, { createWithIds: request.createWithIds === true, type, format, locale });
   const dryRun = request.dryRun === true;
   const base = { file: project.file, sheet: absolute(request.sheet), format, dryRun, ...plan, ignoredSheets: [...skipped, ...plan.ignoredSheets] };
   const unwritten = { written: false, applied: 0, created: [], updated: [] };
   const upgradeNote = (upgrade: boolean) => (upgrade ? { note: T.catalogUpgradeNote() } : {});
   if (dryRun || plan.rows.every((row) => row.action === 'nothing')) return { ...base, ...unwritten, ...upgradeNote(plan.wouldUpgrade) };
-  const batch = applyCatalogBatch(project.document, plan.rows);
+  const batch = applyCatalogBatch(project.document, plan.rows, { locale });
   const refused = [...plan.refused, ...batch.refused];
   // A batch that applies nothing (the engine refused every row left) writes nothing.
   if (batch.applied === 0) return { ...base, refused, wouldUpgrade: false, ...unwritten };
