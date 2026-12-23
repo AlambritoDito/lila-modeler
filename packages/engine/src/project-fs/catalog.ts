@@ -47,6 +47,7 @@ import { catalogFieldsOfType } from './catalog-fields.js';
 import { hasVersions, versionUses, type VersionUses } from '../project/version-uses.js';
 import type { ReadVersionFile } from '../project/versions.js';
 import { openLilaProject, writeLilaProject } from './input.js';
+import { deleteQualityNumbers, type DeleteQualityNumbers } from './quality.js';
 import { attachmentIndexOf, CATALOG_CODES, planLilaWrite } from './lilaFile.js';
 import type { WriteReport } from './projectIO.js';
 
@@ -288,6 +289,10 @@ export interface LilaCatalogWrite extends CatalogChange {
   readonly versionUses?: number;
   /** The versions that could not be read, which are not in `versionUses`; only when there are some. */
   readonly unreadableVersions?: readonly string[];
+  /** A delete: how many quality records name the object (RM-10 § 5.3); absent when none. */
+  readonly qualityUses?: number;
+  /** A delete: the record files that could not be read, which are not in `qualityUses`; absent when none. */
+  readonly unreadableRecords?: number;
 }
 
 /**
@@ -390,10 +395,12 @@ export async function deleteLilaCatalogObject(
   const { file: _file, locale: _locale, dryRun: _dryRun, onMapNodes, ...options } = request;
   let measured = 0;
   let versions: VersionUses | undefined;
+  let quality: DeleteQualityNumbers = {};
   const { write, report } = await writeOperation(request, async (document, _preserved, read) => {
     const done = await deleteCatalogObject(document, options);
     // Asked before the write, of the document as it is. A use there never refuses the delete.
     if (hasVersions(document)) versions = await versionUses(document, read, { type: done.object.type, id: done.object.id });
+    quality = deleteQualityNumbers(document, { object: { type: done.object.type, id: done.object.id } });
     if (done.mapNodes !== undefined) onMapNodes?.(done.mapNodes);
     if (options.deleteMeasurements === true && done.object.type === 'kpi') {
       measured = document.measurements?.find((f) => f.id === done.object.id)?.measurements.length ?? 0;
@@ -405,6 +412,7 @@ export async function deleteLilaCatalogObject(
     ...(measured === 0 ? {} : { deletedMeasurements: measured }),
     ...(versions === undefined ? {} : { versionUses: new Set(versions.uses.map((use) => use.version)).size }),
     ...(versions === undefined || versions.unreadable.length === 0 ? {} : { unreadableVersions: versions.unreadable }),
+    ...quality,
     ...(write.object.type === 'document' && write.object['attachment'] !== undefined ? { attachmentsRemoved: report.attachmentsRemoved } : {}),
   };
 }

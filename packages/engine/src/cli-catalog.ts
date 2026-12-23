@@ -37,6 +37,7 @@ import {
   type CatalogSheetImportResult,
   type LilaCatalogWrite,
 } from './project-fs/index.js';
+import { deleteQualityLines } from './project-fs/quality.js';
 import { ENTRY_KEYS } from './project/catalog-cells.js';
 import { CATALOG_TYPES, parseEntryLine, REFERENCE_FIELDS, type CatalogObject, type CatalogUse } from './project/index.js';
 
@@ -242,6 +243,7 @@ function printWrite(
   if (result.versionUses !== undefined) console.log(T.catalogUsedByVersions(result.versionUses));
   const unread = result.unreadableVersions;
   if (unread !== undefined) console.log(printableVersionText(T.catalogVersionsUnread(unread.length, unread.join(', '))));
+  for (const line of deleteQualityLines(result, locale)) console.log(line);
   if (result.note !== undefined) console.log(`${messages(locale).cli.warningLabel()} ${result.note}`);
 }
 

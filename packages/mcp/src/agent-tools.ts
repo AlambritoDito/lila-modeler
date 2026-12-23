@@ -1329,6 +1329,9 @@ export function registerAgentTools(
         'deleted in the same write, released ones included, their ids in `deletedVersions`; a refusal ' +
         'deletes none. Both members are there only when the project has a version. `unreadableVersions`, only ' +
         'when there are some, names the versions that could not be read: they stay and may be of this process. ' +
+        'Quality records never refuse it and none changes: `qualityUses` is how many name the process or, with ' +
+        '`deleteVersions`, one of its versions, and `unreadableRecords` how many record files could not be read, ' +
+        'each only when not 0. ' +
         'Atomic and locked like every write; `dryRun` writes nothing. Like `lila process delete`.',
       inputSchema: z.object({
         project: projectSchema,
@@ -1634,7 +1637,8 @@ export function registerAgentTools(
         'version changes: when the project has a version, `versionUses` is the number of versions the ' +
         'object appears in (not of uses; `find_usages` with `versions` lists those), and ' +
         '`unreadableVersions`, only when there are some, the versions that could not be read, which are ' +
-        'not in that number and may use it.',
+        'not in that number and may use it. `qualityUses` is how many quality records name the object, and ' +
+        '`unreadableRecords` how many record files could not be read, each only when not 0; no name or id of a record.',
       inputSchema: z.strictObject({
         project: catalogProjectSchema,
         id: idSchema,

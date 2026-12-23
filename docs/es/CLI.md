@@ -495,6 +495,12 @@ Ordenar un `.lila` — las tools MCP `rename_process`, `delete_process`, `rename
   incluidas. Con una versión guardada en el proyecto, la respuesta trae `keptVersions` o `deletedVersions`
   (ids), y, solo cuando las hay, `unreadableVersions`: fichas que no se pudieron leer, que se quedan y pueden
   ser del proceso. Un rechazo no borra ninguna.
+- El borrado de un proceso, de una versión guardada o de un objeto del catálogo, también con `--dry-run`,
+  dice cuántos registros de calidad nombran lo que se va ([registros de calidad](QUALITY_RECORDS.md) § 5.3):
+  `qualityUses` en `--json`, cada registro una vez, y `unreadableRecords`, los archivos de registros que no se
+  pudieron leer y no entran en ese número. Cada uno solo cuando no es 0, también con los registros apagados.
+  No se da el nombre ni el id de ningún registro, y ningún registro cambia. En un proceso, los registros que
+  nombran una de sus versiones guardadas solo cuentan con `--delete-versions`.
 - `lila process delete <proyecto.lila> <slug>` borra un proceso con sus escenarios y sus corridas
   guardadas. El último proceso, o uno que una actividad de llamada de otro proceso nombra en su
   `calledElement`, sale con `1` (el rechazo lista esas actividades). Si queda un solo proceso, el
@@ -573,7 +579,8 @@ lila process version compare <proyecto.lila> <antes|draft> <después|draft> [--v
 - `set` cambia nombre, nota (`--note ""` la quita), estado y fechas. El estado es una etiqueta que
   cualquiera con el archivo puede cambiar; no prueba una aprobación (la respuesta lo dice en `notice`). Una
   sola versión liberada por proceso: `--archive-previous` archiva la otra en la misma escritura.
-- `delete` no se puede deshacer. Una versión liberada se rechaza: archívala antes.
+- `delete` no se puede deshacer. Una versión liberada se rechaza: archívala antes. Responde `qualityUses` y
+  `unreadableRecords` como los otros borrados ([arriba](#process-renamedelete-y-scenario-renamedelete-634)).
 - `recover --as draft` sobrescribe el borrador de trabajo del proceso: si ninguna versión lo tiene, indica
   `--save-draft-as nombre` o `--discard-draft`. `--as process` crea un proceso nuevo. `leftOut` nombra los
   escenarios que no se pudieron leer; `draftLeftOut`, los que le faltan al borrador guardado.
@@ -681,6 +688,9 @@ y con las mismas reglas. Todos los subcomandos reciben el `.lila` como primer ar
   versiones que no se pudieron leer) cuando el proyecto tiene una versión. Necesita un id. Un uso ahí nunca
   impide borrar: con una versión guardada, `delete` responde `versionUses`, en cuántas versiones se usa el
   objeto (no cuántos usos), y `unreadableVersions`, solo cuando las hay, que no entran en esa cuenta.
+- `delete` responde además `qualityUses` y `unreadableRecords`, solo cuando no son 0: cuántos registros de
+  calidad nombran el objeto y cuántos archivos de registros no se pudieron leer
+  ([registros de calidad](QUALITY_RECORDS.md) § 5.3).
 - `lila catalog adopt <proyecto.lila> <ref> --type t` convierte una referencia escrita a mano
   (`roleRef="cajero"`, `systemRef="POS"`) en un objeto (`adopt_reference`): un valor que es un id
   válido pasa a ser el id del objeto; cualquier otro recibe uno generado, y cada referencia a él se

@@ -392,6 +392,8 @@ export interface AgentToolMessages {
   catalogUsesInVersions: (count: number) => string;
   catalogUsedByVersions: (count: number) => string;
   catalogVersionsUnread: (count: number, ids: string) => string;
+  qualityNamedBy: (count: number) => string;
+  qualityUnreadRecords: (count: number) => string;
   projectShowVersions: (count: number) => string;
   projectShowDeletedVersions: (count: number) => string;
   catalogUpgradeNote: () => string;
@@ -1253,6 +1255,8 @@ const en: AgentToolMessages = {
   catalogUsesInVersions: (count) => `in saved versions (${count}):`,
   catalogUsedByVersions: (count) => `Used in ${count} saved ${count === 1 ? 'version' : 'versions'}.`,
   catalogVersionsUnread: (count, ids) => `${count} ${count === 1 ? 'version' : 'versions'} could not be read and may use it: ${ids}.`,
+  qualityNamedBy: (count) => `Named by ${count} quality ${count === 1 ? 'record' : 'records'}.`,
+  qualityUnreadRecords: (count) => `${count} ${count === 1 ? 'file' : 'files'} of quality records could not be read and may name it.`,
   projectShowVersions: (count) => `  versions: ${count}`,
   projectShowDeletedVersions: (count) => `${count} ${count === 1 ? 'version of a deleted process' : 'versions of deleted processes'}.`,
   catalogUpgradeNote: () =>
@@ -1958,6 +1962,11 @@ const es: AgentToolMessages = {
   catalogUsedByVersions: (count) => `Se usa en ${count} ${count === 1 ? 'versión guardada' : 'versiones guardadas'}.`,
   catalogVersionsUnread: (count, ids) =>
     `${count} ${count === 1 ? 'versión no se pudo leer y puede usarlo' : 'versiones no se pudieron leer y pueden usarlo'}: ${ids}.`,
+  qualityNamedBy: (count) => (count === 1 ? 'Lo nombra 1 registro de calidad.' : `Lo nombran ${count} registros de calidad.`),
+  qualityUnreadRecords: (count) =>
+    count === 1
+      ? '1 archivo de registros de calidad no se pudo leer y podría nombrarlo.'
+      : `${count} archivos de registros de calidad no se pudieron leer y podrían nombrarlo.`,
   projectShowVersions: (count) => `  versiones: ${count}`,
   projectShowDeletedVersions: (count) => `${count} ${count === 1 ? 'versión de un proceso eliminado' : 'versiones de procesos eliminados'}.`,
   catalogUpgradeNote: () =>

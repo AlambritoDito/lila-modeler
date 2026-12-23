@@ -121,6 +121,7 @@ export {
   qualityFileText,
   qualityRecordEntry,
   qualityRecordPath,
+  qualityUses,
   QUALITY_DIRS,
   QUALITY_FILE_BYTES,
   QUALITY_FILE_TOO_LARGE,
@@ -131,7 +132,7 @@ export {
   refusedQualityFile,
   withQualityRecords,
 } from './quality.js';
-export type { QualityFileRead, QualityRecord, QualitySettings, QualityWriteRefusal, RecordTarget, RecordType } from './quality.js';
+export type { DeletedTargets, QualityFileRead, QualityRecord, QualitySettings, QualityWriteRefusal, RecordTarget, RecordType } from './quality.js';
 export {
   createQualityRecord,
   deleteQualityRecord,

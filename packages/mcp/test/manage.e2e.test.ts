@@ -15,11 +15,13 @@ import { afterAll, beforeAll, expect, test } from 'vitest';
 
 import { createHash } from 'node:crypto';
 
-import { unzipSync } from 'fflate';
+import { strToU8, unzipSync, zipSync } from 'fflate';
 
 import { decodeLila, encodeLila, type ProcessDocument, type ProjectDocument } from '../../engine/src/project/index.js';
 import { HOTEL_MAP_ENTRY, hotelWithMaps } from '../../engine/test/project/fixtures/maps-hotel.js';
-import { PHOTO, qualityHotel } from '../../engine/test/project/fixtures/quality-hotel.js';
+import { PHOTO, qualityHotel, SAVED_VERSION } from '../../engine/test/project/fixtures/quality-hotel.js';
+import { versionsQualityLila } from '../../engine/test/project/fixtures/quality-versions.js';
+import { RECONCILIATION } from '../../engine/test/project/fixtures/risk-hotel.js';
 
 const repo = fileURLToPath(new URL('../../../', import.meta.url));
 const lilaBin = join(repo, 'packages/engine/bin/lila.js');
@@ -177,3 +179,32 @@ test('delete_catalog_object keeps a document that is evidence of a quality recor
   expect(done.isError, done.text).toBe(false);
   expect(decodeLila(readFileSync(file)).qualityRecords).toEqual(qualityHotel().qualityRecords);
 });
+
+test('the deletes say how many quality records name the target; edit_process says nothing (RM-10 § 5.3)', async () => {
+  const file = join(temp, 'numbers.lila');
+  // No call activity names a process, so check-in can be deleted.
+  const entries = unzipSync(await versionsQualityLila({ 'records/quality-action/bad.json': '{' }));
+  for (const [name, bytes] of Object.entries(entries)) {
+    if (name.startsWith('processes/') && name.endsWith('.bpmn')) entries[name] = strToU8(new TextDecoder().decode(bytes).replace(/ calledElement="[^"]*"/g, ''));
+  }
+  writeFileSync(file, zipSync(entries));
+  const project = 'numbers.lila';
+  const archived = await call('update_process_version', { project, id: SAVED_VERSION, state: 'archived' });
+  expect(archived.isError, archived.text).toBe(false);
+  const bytes = readFileSync(file);
+  for (const [name, args, uses] of [
+    ['delete_catalog_object', { id: RECONCILIATION, removeReferences: true }, 2],
+    ['delete_catalog_object', { id: PHOTO, dropEvidence: true }, 1],
+    ['delete_process', { process: 'check-in' }, 1],
+    ['delete_process', { process: 'check-in', deleteVersions: true }, 3],
+    ['delete_process_version', { id: SAVED_VERSION }, 2],
+  ] as const) {
+    const answer = await call(name, { project, ...args, dryRun: true });
+    expect(answer.isError, answer.text).toBe(false);
+    expect(JSON.parse(answer.text)).toMatchObject({ qualityUses: uses, unreadableRecords: 1 });
+  }
+  expect(readFileSync(file)).toEqual(bytes);
+  const edited = await call('edit_process', { project, process: 'check-in', operations: [{ op: 'remove', id: 'Task_Verify' }] });
+  expect(edited.isError, edited.text).toBe(false);
+  expect(edited.text).not.toMatch(/qualityUses|unreadableRecords/);
+}, 120_000);

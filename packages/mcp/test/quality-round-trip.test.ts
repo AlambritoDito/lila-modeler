@@ -159,6 +159,18 @@ test('every tool that reads or exports answers the same with the records, the sw
   expect(report.catalogWarnings).toHaveLength(others.length + 4);
   // The text as the server writes it, so the rest compares raw.
   answers.on![0] = `${prefix}${JSON.stringify({ ...report, catalogWarnings: others }, null, 2)}`;
+  // § 10: so may the answers of a delete, by their numbers and their line (§ 5.3), with the switch off too.
+  // Every kind is written again with `notes` last, so the rest compares as it is.
+  for (const [kind, seen] of Object.entries(answers)) {
+    for (const tool of ['delete_process: ', 'delete_catalog_object: ']) {
+      const at = seen.findIndex((text) => text.startsWith(tool));
+      const { qualityUses, notes, ...rest } = JSON.parse(seen[at]!.slice(tool.length)) as { qualityUses?: number; notes?: string[] };
+      expect(qualityUses, `${kind}, ${tool}`).toBe(kind === 'none' ? undefined : 1);
+      const lines = notes?.filter((note) => note !== 'Named by 1 quality record.');
+      expect((notes?.length ?? 0) - (lines?.length ?? 0), `${kind}, ${tool}`).toBe(kind !== 'none' && notes !== undefined ? 1 : 0);
+      seen[at] = `${tool}${JSON.stringify({ ...rest, notes: lines }, null, 2)}`;
+    }
+  }
   expect(answers.on).toEqual(answers.none);
   expect(answers.off).toEqual(answers.none);
 }, 120_000);
