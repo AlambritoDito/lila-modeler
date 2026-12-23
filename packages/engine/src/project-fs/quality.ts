@@ -1,8 +1,9 @@
 /**
- * The quality records of a `.lila`, read (#1297, RM-10 § 7.4): `lila quality list|show` and the MCP
- * tools `list_quality_records` and `get_quality_record`. Thin layers over `qualityList` and
- * `qualityShow` of `@lila-modeler/engine/project`; nothing here writes. A command names a process by
- * its slug; the records store its id. A project folder is refused (§ 7.4).
+ * The quality records of a `.lila`, read (#1297, RM-10 § 7.4): `lila quality list|show|export` and the
+ * MCP tools `list_quality_records`, `get_quality_record` and `export_quality_records` (#1298). Thin
+ * layers over `qualityList`, `qualityShow` and `qualityWorkbook` of `@lila-modeler/engine/project`;
+ * nothing here writes. A command names a process by its slug; the records store its id. A project
+ * folder is refused (§ 7.4).
  */
 import { existsSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -13,6 +14,7 @@ import {
   qualityList,
   qualityShow,
   recordModels,
+  unreadableFiles,
   type QualityList,
   type QualityListOptions,
   type QualityShow,
@@ -21,8 +23,10 @@ import {
   versionModelReader,
 } from '../project/quality-list.js';
 import { RecordError, recordProblemText } from '../project/quality-ops.js';
+import { qualityWorkbook, type QualityLeftOut, type QualityLossy } from '../project/quality-sheets.js';
 import { processesOf } from '../project/repository.js';
 import type { ProjectDocument } from '../project/types.js';
+import { workbook } from '../xlsx.js';
 import type { ReadVersionFile } from '../project/versions.js';
 import { today as localToday } from './exports.js';
 import { openLilaProject } from './input.js';
@@ -97,4 +101,54 @@ export async function lilaQualityShow(request: LilaQualityShowRequest): Promise<
   const findings = own.type === 'quality-action' ? ((own.findingRefs as readonly string[] | undefined) ?? []) : [];
   const models = await modelsOf(read, [unread.record, ...unread.linked, ...findings.map((id) => ({ type: 'quality-finding', id }))]);
   return { file: read.path, ...show(models) };
+}
+
+/** The entries of `leftOut`, and of `lossy`, an answer holds (§ 7.5). */
+const MAX_LISTED = 100;
+
+export interface LilaQualityExportRequest {
+  readonly file: string;
+  readonly today?: string | undefined;
+  readonly persons?: boolean | undefined;
+  readonly locale?: Locale | undefined;
+}
+
+export interface LilaQualityExport {
+  /** The `.lila` that was read. */
+  readonly file: string;
+  readonly today: string;
+  /** The workbook; the caller writes it. */
+  readonly data: Uint8Array;
+  /** The records that have a row. */
+  readonly rows: number;
+  readonly leftOut: readonly QualityLeftOut[];
+  readonly leftOutNotListed?: number;
+  /** Cells whose text lost characters a workbook cannot hold (RM-03 § 10); absent when none did. */
+  readonly lossy?: readonly QualityLossy[];
+  readonly lossyNotListed?: number;
+  /** How many record files were excluded. */
+  readonly unreadable: number;
+}
+
+/** The workbook of § 7.3 of the quality records of a project. Writes nothing. */
+export async function lilaQualityExport(request: LilaQualityExportRequest): Promise<LilaQualityExport> {
+  const locale = request.locale ?? 'en';
+  const read = await open(request.file, request.today, locale);
+  // The workbook prints every record.
+  const models = await modelsOf(read, read.document.qualityRecords ?? []);
+  const { sheets, leftOut, lossy } = inLocale(locale, () =>
+    qualityWorkbook(read.document, models, { today: read.today, persons: request.persons, locale }),
+  );
+  const rows = sheets.reduce((n, sheet) => (sheet.name.startsWith('quality-') ? n + sheet.rows.length : n), 0);
+  return {
+    file: read.path,
+    today: read.today,
+    data: workbook(sheets),
+    rows,
+    leftOut: leftOut.slice(0, MAX_LISTED),
+    ...(leftOut.length > MAX_LISTED ? { leftOutNotListed: leftOut.length - MAX_LISTED } : {}),
+    unreadable: unreadableFiles(read.document).length,
+    ...(lossy.length > 0 ? { lossy: lossy.slice(0, MAX_LISTED) } : {}),
+    ...(lossy.length > MAX_LISTED ? { lossyNotListed: lossy.length - MAX_LISTED } : {}),
+  };
 }

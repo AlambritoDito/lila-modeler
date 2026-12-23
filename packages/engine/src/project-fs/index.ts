@@ -187,4 +187,12 @@ export {
   printableVersionText,
 } from './versions.js';
 export type { LilaVersion, LilaVersionTarget } from './versions.js';
-export { lilaQualityList, lilaQualityShow, type LilaQualityListRequest, type LilaQualityShowRequest } from './quality.js';
+export {
+  lilaQualityExport,
+  lilaQualityList,
+  lilaQualityShow,
+  type LilaQualityExport,
+  type LilaQualityExportRequest,
+  type LilaQualityListRequest,
+  type LilaQualityShowRequest,
+} from './quality.js';

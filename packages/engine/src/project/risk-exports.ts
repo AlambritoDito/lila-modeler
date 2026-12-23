@@ -59,7 +59,7 @@ export function list(texts: readonly string[]): string {
  * lengths: a cell over the limit is its note or, in a § 10 sheet (`leftOutRows`), no row at all.
  * @internal shared with the workbooks of `insights-cards.ts`.
  */
-export function checkSize(sheets: readonly SheetSpec[], T: AgentToolMessages, leftOutRows: readonly SheetSpec[] = []): void {
+export function checkSize(sheets: readonly SheetSpec[], T: AgentToolMessages, leftOutRows: readonly SheetSpec[] = [], max: number = MAX_CHARS): void {
   const note = T.riskCellTooLong().length;
   let total = 0;
   for (const sheet of [...sheets, ...leftOutRows]) {
@@ -76,7 +76,7 @@ export function checkSize(sheets: readonly SheetSpec[], T: AgentToolMessages, le
       }
       total += written;
     }
-    if (total > MAX_CHARS) throw new RangeError(T.riskExportTooLarge());
+    if (total > max) throw new RangeError(T.riskExportTooLarge());
   }
 }
 

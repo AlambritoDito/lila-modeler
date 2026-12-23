@@ -1,9 +1,9 @@
 /**
- * `list_quality_records` and `get_quality_record` (#1297, `docs/QUALITY_RECORDS.md` §§ 7.4, 7.5, 11)
+ * `list_quality_records`, `get_quality_record` and `export_quality_records` (#1297, #1298, `docs/QUALITY_RECORDS.md` §§ 7.4, 7.5, 11)
  * through the official MCP client, against the CLI's `--json` on the same `.lila`. Requires `dist/`.
  */
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -14,10 +14,11 @@ import { unzipSync } from 'fflate';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 
 import { createServer } from '../src/server.js';
+import { readWorkbook } from '../../engine/src/xlsx-read.js';
 import { ACTION_DONE, ACTION_VERIFIED, AUDIT_DONE, CHECK_IN, entryOf, fileText, FINDING, QUALITY_FILES, QUALITY_RECORDS, SWITCH_ENTRY } from '../../engine/test/project/fixtures/quality-hotel.js';
 import { qualityHotelLila } from '../../engine/test/project/fixtures/quality-hotel-lila.js';
 import { versionsQualityLila } from '../../engine/test/project/fixtures/quality-versions.js';
-import { frozenEntry, RELEASED } from '../../engine/test/project/fixtures/versions-hotel.js';
+import { frozenEntry, RELEASED, versionsHotel } from '../../engine/test/project/fixtures/versions-hotel.js';
 
 const LILA = fileURLToPath(new URL('../../engine/bin/lila.js', import.meta.url));
 const TODAY = '2027-01-05';
@@ -142,20 +143,31 @@ test('a project folder and its lila-project.json are refused (§ 7.4)', async ()
     const refused = `${given.replaceAll('\\', '/')} is not a .lila file.`;
     expect(await call('list_quality_records', { project: given })).toEqual({ isError: true, text: `list_quality_records: ${refused}` });
     expect(await call('get_quality_record', { project: given, id: FINDING })).toEqual({ isError: true, text: `get_quality_record: ${refused}` });
+    const saveTo = join(scratch, 'no.xlsx');
+    expect(await call('export_quality_records', { project: given, saveTo })).toEqual({ isError: true, text: `export_quality_records: ${refused}` });
+    expect(existsSync(saveTo)).toBe(false);
   }
 });
 
 test('the elements of saved versions, one with a missing file included: as the CLI (#1224)', async () => {
-  for (const [extra, name] of [[{}, 'Verify booking'], [{ [frozenEntry(RELEASED, 'model.bpmn')]: null }, null]] as const) {
+  const model = frozenEntry(RELEASED, 'model.bpmn');
+  const changed = (await versionsHotel()).files[model]!.replace('name="Verify booking"', 'name="Verify twice"');
+  const cases: [Record<string, string | null>, string | null][] = [[{}, 'Verify booking'], [{ [model]: changed }, 'Verify twice'], [{ [model]: null }, null]];
+  for (const [extra, name] of cases) {
     writeFileSync(project, await versionsQualityLila(extra));
     const shown = await answer('get_quality_record', { id: FINDING, today: TODAY });
     expect(shown.record.about[0].element.name).toBe(name);
     expect(shown).toEqual(cli('show', project, FINDING, '--today', TODAY));
     expect(await answer('list_quality_records', { today: TODAY })).toEqual(cli('list', project, '--today', TODAY));
+    const out = join(scratch, 'quality.xlsx');
+    await answer('export_quality_records', { saveTo: out, overwrite: true, today: TODAY });
+    const [head, ...rows] = readWorkbook(readFileSync(out)).find((sheet) => sheet.name === 'quality-finding')!.rows;
+    const finding = rows.find((cells) => cells[head!.indexOf('id')] === FINDING)!;
+    expect(finding[head!.indexOf('about.name')]).toBe(`Check-in (1.0) / ${name ?? 'Task_Verify'}; Daily booking reconciliation`);
   }
 });
 
-test('the descriptions of the two tools are these texts', async () => {
+test('the descriptions of the three tools are these texts', async () => {
   const { tools } = await client.listTools();
   const quality = tools.filter((tool) => tool.name.includes('quality')).sort((a, b) => a.name.localeCompare(b.name));
   const texts =
@@ -163,6 +175,19 @@ test('the descriptions of the two tools are these texts', async () => {
     'model provider. A state is what somebody wrote down: it proves nothing. They are notes of your own work. ' +
     'They do not show that a standard is met.';
   expect(quality.map((tool) => [tool.name, tool.annotations?.readOnlyHint, tool.description])).toEqual([
+    [
+      'export_quality_records',
+      // The export writes the file the caller names.
+      undefined,
+      'Writes every quality record of a .lila as a workbook (export only; nothing imports it): sheets `summary`, ' +
+        '`quality-audit`, `quality-finding`, `quality-action` and, with a file that could not be read, `unreadable`. ' +
+        'Never overwrites an existing file unless `overwrite`, and never the .lila itself. Returns `{ file, project, ' +
+        'today, rows, leftOut, unreadable }`: `rows` records written, `leftOut` those with a cell over 32,767 ' +
+        'characters (no row; 100 at most, then `leftOutNotListed`), `unreadable` how many record files were excluded. ' +
+        'Only when a cell lost characters a workbook cannot hold, also `lossy`: `[{ type, id, column }]` (100 at ' +
+        'most, then `lossyNotListed`). A workbook of more than 50,000,000 characters is refused. ' +
+        `Refused while the records are turned off. ${texts} Like \`lila quality export\`.`,
+    ],
     [
       'get_quality_record',
       true,
@@ -181,4 +206,31 @@ test('the descriptions of the two tools are these texts', async () => {
         `${texts} Like \`lila quality list --json\`, which gives every row.`,
     ],
   ]);
+});
+
+test('export: the bytes and the answer of the CLI; the .lila is not written', async () => {
+  const bytes = readFileSync(project);
+  const out = join(scratch, 'quality.xlsx');
+  const fromCli = join(scratch, 'cli.xlsx');
+  const exported = await answer('export_quality_records', { saveTo: out, today: TODAY });
+  const { file: _file, ...expected } = cli('export', project, '--out', fromCli, '--today', TODAY);
+  expect(exported).toEqual({ file: out, ...expected });
+  expect(readFileSync(out).equals(readFileSync(fromCli))).toBe(true);
+
+  expect((await call('export_quality_records', { saveTo: out })).isError).toBe(true);
+  expect((await call('export_quality_records', { saveTo: out, overwrite: true })).isError).toBe(false);
+  const link = join(scratch, 'link.xlsx');
+  linkSync(project, link);
+  for (const saveTo of [project, link]) expect((await call('export_quality_records', { saveTo, overwrite: true })).isError, saveTo).toBe(true);
+  expect(readFileSync(project).equals(bytes)).toBe(true);
+});
+
+test('export: refused while off, and nothing is written', async () => {
+  await write({ ...QUALITY_FILES, [SWITCH_ENTRY]: fileText({ formatVersion: 1, enabled: false }) });
+  const out = join(scratch, 'quality.xlsx');
+  expect(await call('export_quality_records', { saveTo: out })).toEqual({
+    isError: true,
+    text: 'export_quality_records: E-REGISTRO: quality records are turned off for this repository.',
+  });
+  expect(existsSync(out)).toBe(false);
 });
