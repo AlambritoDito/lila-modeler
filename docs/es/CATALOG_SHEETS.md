@@ -130,7 +130,9 @@ cualquier otro miembro de su JSON se omite sin aviso. Uno ya guardado conserva s
   que quedan se rechazan (`invalid`) y la importación no aplica nada; importa las unidades, o los productos, en hojas
   más pequeñas.
 - **Los objetos de solo lectura** (con un campo que esta versión no puede leer) se exportan como
-  los demás; una fila que cambiaría uno se rechaza (`read-only`).
+  los demás; una fila que cambiaría uno se rechaza (`read-only`). En una columna compañera, una
+  entrada de su lista que no se puede escribir como texto (como `{"toString": 1}`) es su JSON entre
+  corchetes.
 - **Las columnas compañeras** (`unitRef.name`, `roleRefs.name`…) y **las de adjunto**
   (`attachment.name`, `attachment.size`) nunca se leen: si las editas, el plan lo dice e ignora la
   edición. Una importación nunca añade, cambia ni quita un adjunto.
