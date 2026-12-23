@@ -53,6 +53,10 @@ const twentyIds = (ids: readonly string[], more: (rest: number) => string): stri
 /** At most five ids, then how many more: a partly drawn Bizagi export can miss dozens. */
 const idList = (ids: readonly string[]): string => (ids.length > 5 ? `${ids.slice(0, 5).join(', ')} (+${ids.length - 5})` : ids.join(', '));
 
+type QualityLabel =
+  | 'about' | 'through' | 'via' | 'audit' | 'findings' | 'actions' | 'owner' | 'evidence' | 'description' | 'cause'
+  | 'foundOn' | 'dueOn' | 'overdue' | 'doneOn' | 'closedOn' | 'verifiedOn' | 'effective' | 'notEffective' | 'notRead';
+
 export interface AgentToolMessages {
   unknownElement: (id: string, slug: string, file: string) => string;
   contentLoss: (detail: string) => string;
@@ -282,6 +286,7 @@ export interface AgentToolMessages {
   patchManifestMissing: (manifest: string) => string;
   patchManifestNeverWritten: (manifest: string) => string;
   patchSaveCut: (project: string) => string;
+  patchFolderGone: (project: string) => string;
   patchProjectBusy: (lock: string) => string;
   patchNotRaised: (project: string) => string;
   patchRequired: () => string;
@@ -608,6 +613,12 @@ export interface AgentToolMessages {
   qualityHidden: (count: number) => string;
   qualityFreeText: () => string;
   qualityEvidenceAdded: () => string;
+  /** The text of `lila quality list|show` (#1297). */
+  qualityHeader: (file: string, today: string) => string;
+  qualityCounts: (audits: number, findings: number, actions: number, overdue: number, unreadable: number) => string;
+  qualityMatches: (total: number) => string;
+  qualityUnreadableFiles: () => string;
+  qualityLabels: () => Readonly<Record<QualityLabel, string>>;
 }
 
 /** Extended-attribute element types (`appliesTo`), as the app's attribute dialog names them. */
@@ -1068,8 +1079,10 @@ const en: AgentToolMessages = {
   patchDryRun: (entry) => `Dry run: the result validates and would be written to ${entry}; nothing was written.`,
   patchManifestNeverWritten: (manifest) =>
     `${manifest} is missing and only a temporary copy of it is there: a save that was creating this project was cut short, or is running. Nothing was written. Wait for it and try again; if none is running, delete the "lila-project.json.tmp-*" leftovers.`,
+  patchFolderGone: (project) =>
+    `${project} was moved or deleted while this write was running, so it did not finish. If the folder is elsewhere now, check its files.`,
   patchSaveCut: (project) =>
-    `another program took over while this write was paused, so it stopped halfway: the files of ${project} may be from two saves. The previous copies are beside them (*.prev-*). Check them, then try again.`,
+    `another program took over while this write was paused, so it stopped halfway: the files of ${project} may be from two saves. Each replaced file has its previous copy beside it (*.prev-*). Check them, then try again.`,
   patchManifestMissing: (manifest) =>
     `${manifest} is missing while a save has its folder open, or one was cut short. Nothing was written. Wait for the save to end and try again; if none is running, rename the newest "lila-project.json.prev-*" back to "lila-project.json" (or, if the folder is no longer a project, delete the "lila-project.json.*" leftovers).`,
   patchProjectBusy: (lock) =>
@@ -1268,6 +1281,16 @@ const en: AgentToolMessages = {
   qualityHidden: (count) => `This project holds ${count} quality records that are hidden. They travel with every copy.`,
   qualityFreeText: () => 'This text travels with every copy of the file. Leave out the names of people.',
   qualityEvidenceAdded: () => 'The file travels with every copy of the project. Check whether it names people.',
+  qualityHeader: (file, today) => `Quality records of ${file} on ${today}:`,
+  qualityCounts: (audits, findings, actions, overdue, unreadable) =>
+    `audits: ${audits} · findings: ${findings} · actions: ${actions} · overdue: ${overdue} · unreadable files: ${unreadable}`,
+  qualityMatches: (total) => `records listed: ${total}`,
+  qualityUnreadableFiles: () => 'Files that could not be read:',
+  qualityLabels: () => ({
+    about: 'about', through: 'through its findings', via: 'via', audit: 'audit', findings: 'findings', actions: 'actions',
+    owner: 'owner', evidence: 'evidence', description: 'description', cause: 'cause', foundOn: 'found', dueOn: 'due',
+    overdue: 'overdue', doneOn: 'done', closedOn: 'closed', verifiedOn: 'verified', effective: 'effective', notEffective: 'not effective', notRead: 'model not read',
+  }),
 };
 
 const es: AgentToolMessages = {
@@ -1721,8 +1744,10 @@ const es: AgentToolMessages = {
   patchDryRun: (entry) => `Simulacro: el resultado valida y se escribiría en ${entry}; no se escribió nada.`,
   patchManifestNeverWritten: (manifest) =>
     `falta ${manifest} y solo hay una copia temporal suya: un guardado que creaba este proyecto quedó cortado, o está en curso. No se escribió nada. Espera y vuelve a intentarlo; si no hay ninguno en curso, borra los restos "lila-project.json.tmp-*".`,
+  patchFolderGone: (project) =>
+    `${project} se movió o se borró mientras se hacía esta escritura, así que no terminó. Si la carpeta está ahora en otro sitio, revisa sus archivos.`,
   patchSaveCut: (project) =>
-    `otro programa tomó el relevo mientras esta escritura estaba detenida y se cortó a la mitad: los archivos de ${project} pueden ser de dos guardados. Las copias anteriores quedan al lado (*.prev-*). Revísalas y vuelve a intentarlo.`,
+    `otro programa tomó el relevo mientras esta escritura estaba detenida y se cortó a la mitad: los archivos de ${project} pueden ser de dos guardados. Cada archivo reemplazado tiene al lado su copia anterior (*.prev-*). Revísalos y vuelve a intentarlo.`,
   patchManifestMissing: (manifest) =>
     `falta ${manifest} mientras un guardado tiene abierta su carpeta, o uno quedó cortado. No se escribió nada. Espera a que termine y vuelve a intentarlo; si no hay ninguno en curso, devuelve el nombre "lila-project.json" al "lila-project.json.prev-*" más reciente (o, si la carpeta ya no es un proyecto, borra los restos "lila-project.json.*").`,
   patchProjectBusy: (lock) =>
@@ -1922,6 +1947,16 @@ const es: AgentToolMessages = {
   qualityHidden: (count) => `Este proyecto contiene ${count} registros de calidad que están ocultos. Viajan con cada copia.`,
   qualityFreeText: () => 'Este texto viaja con cada copia del archivo. No escribas nombres de personas.',
   qualityEvidenceAdded: () => 'El archivo viaja con cada copia del proyecto. Revisa si nombra a personas.',
+  qualityHeader: (file, today) => `Registros de calidad de ${file} al ${today}:`,
+  qualityCounts: (audits, findings, actions, overdue, unreadable) =>
+    `auditorías: ${audits} · hallazgos: ${findings} · acciones: ${actions} · vencidos: ${overdue} · archivos ilegibles: ${unreadable}`,
+  qualityMatches: (total) => `registros listados: ${total}`,
+  qualityUnreadableFiles: () => 'Archivos que no se pudieron leer:',
+  qualityLabels: () => ({
+    about: 'sobre', through: 'por sus hallazgos', via: 'por', audit: 'auditoría', findings: 'hallazgos', actions: 'acciones',
+    owner: 'responsable', evidence: 'evidencia', description: 'descripción', cause: 'causa', foundOn: 'hallado', dueOn: 'vence',
+    overdue: 'vencido', doneOn: 'hecho', closedOn: 'cerrado', verifiedOn: 'verificado', effective: 'eficaz', notEffective: 'no eficaz', notRead: 'modelo sin leer',
+  }),
 };
 
 export const AGENT_TOOL_MESSAGES: Readonly<Record<Locale, AgentToolMessages>> = { en, es };
