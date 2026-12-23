@@ -8,7 +8,7 @@
 import { createHash } from 'node:crypto';
 import { strToU8, unzipSync, zipSync } from 'fflate';
 import { autoLayout } from '../../../src/bpmn/layout.js';
-import { encodeLila, processesOf, withProcesses, type ProjectDocument, type ScenarioDocument, type VersionCard } from '../../../src/project/index.js';
+import { encodeLila, processesOf, withProcesses, type ProjectDocument, type ScenarioDocument, type VersionCard, type VersionContent } from '../../../src/project/index.js';
 import { HOTEL_POOLS_CATALOG, hotelPoolsRepository } from './hotel-pools.js';
 import { agentToolMessages } from '../../../src/messages/agent-tools.js';
 
@@ -148,3 +148,34 @@ export function overBoundsCards(hotel: VersionsHotel): readonly (readonly [strin
     ['too many values', holding(`[${'{},'.repeat(1_100_000)}{}]`), agentToolMessages('en').jsonTooManyValues()],
   ];
 }
+
+/** The frozen files of version `id` as `versionContents` holds them (#1223). */
+export function contentOf(hotel: VersionsHotel, id: string): VersionContent {
+  const card = hotel.cards.find((c) => c.id === id)!;
+  const [model, ...scenarios] = card.files.map((file) => [file.name, hotel.files[frozenEntry(id, file.name)]!] as const);
+  return { model: model![1], scenarios: Object.fromEntries(scenarios) };
+}
+
+/** The entries of the fixture without the card and the files of version `id`. */
+export function filesWithout(hotel: VersionsHotel, id: string): Record<string, string> {
+  return Object.fromEntries(Object.entries(hotel.files).filter(([name]) => name !== cardEntry(id) && !name.startsWith(frozenEntry(id, ''))));
+}
+
+/** A version whose scenarios are called like members of every object (#762). */
+export const ODD = 'version-odd000000000';
+export const ODD_CONTENT: VersionContent = {
+  model: '<odd/>\n',
+  scenarios: { '__proto__.scenario.json': '{}\n', 'constructor.scenario.json': '{ "a": 1 }\n' },
+};
+export function withOddVersion(document: ProjectDocument, hotel: VersionsHotel): ProjectDocument {
+  const texts = [['model.bpmn', ODD_CONTENT.model], ...Object.entries(ODD_CONTENT.scenarios)];
+  const card: VersionCard = {
+    ...hotel.cards.find((c) => c.id === RELEASED)!,
+    id: ODD,
+    files: texts.map(([name, text]) => ({ name: name!, size: strToU8(text!).length, sha256: digest(text!) })),
+  };
+  return { ...document, versions: [...document.versions!, card], versionContents: { [ODD]: ODD_CONTENT } };
+}
+export const ODD_FILES: Readonly<Record<string, string>> = Object.fromEntries(
+  [['model.bpmn', ODD_CONTENT.model], ...Object.entries(ODD_CONTENT.scenarios)].map(([name, text]) => [frozenEntry(ODD, name!), text!]),
+);

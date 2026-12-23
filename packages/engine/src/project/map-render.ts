@@ -5,7 +5,7 @@
  * targets and unresolved targets drawn broken, text wrapped with `renderSvg`'s estimate. A node
  * that stands for a catalog object is the box of a process node with its type at the top (RM-07 § 3).
  * Given the relations of the map, it draws them above the nodes and below the links, says on an
- * object box how many processes use it and, below everything, how many relations are left out
+ * object box how many processes use it (and, for a product or a data entity, make it) and, below everything, how many relations are left out
  * (RM-07 §§ 4.2–4.5).
  */
 import { textWidth, wrapText } from '../bpmn/render-svg.js';
@@ -14,7 +14,7 @@ import { escapeXml } from '../xlsx.js';
 import { printedName } from './insights-persons.js';
 import { linkPath, mapGeometry, mapOf, type MapPoint } from './map-geometry.js';
 import { MAP_OBJECT_TYPES, MAP_RELATIONS, type MapRelationRow } from './map-registry.js';
-import { mapUsedBy, type MapRelation, type MapRelations } from './map-relations.js';
+import { mapMadeBy, mapUsedBy, type MapRelation, type MapRelations } from './map-relations.js';
 import { MAP_PALETTE, type MapColorToken, type MapNode, type MapPaletteEntry } from './maps.js';
 import type { ProjectDocument } from './types.js';
 
@@ -62,7 +62,13 @@ function paletteOf(node: MapNode): MapPaletteEntry | undefined {
 /** `<text>` lines from `top`, each anchored at `x`. */
 function textLines(lines: readonly string[], x: number, top: number, colour: string, middle: boolean, size = FONT_SIZE): string {
   if (lines.length === 0) return '';
-  const tspans = lines.map((line, i) => `<tspan x="${n(x)}" y="${n(top + i * size * 1.2 + size * 0.9)}">${escapeXml(line)}</tspan>`).join('');
+  const left = n(x);
+  const tspan = (line: string, i: number): string => `<tspan x="${left}" y="${n(top + i * size * 1.2 + size * 0.9)}">${escapeXml(line)}</tspan>`;
+  // In blocks: two million small strings alive at once cost more to collect than to write (#1186).
+  let tspans = '';
+  for (let from = 0; from < lines.length; from += 1000) {
+    tspans += lines.slice(from, from + 1000).map((line, i) => tspan(line, from + i)).join('');
+  }
   return `<text font-family="${FONT}" font-size="${size}" fill="${escapeXml(colour)}"${middle ? ' text-anchor="middle"' : ''}>${tspans}</text>`;
 }
 
@@ -231,12 +237,14 @@ export function renderMapSvg(document: ProjectDocument, mapId: string, options: 
         type = textLines([row.names[locale]], node.x + INSET, node.y + INSET, label, false, SMALL_SIZE);
       }
       text = type + textLines(lines, node.x + node.width / 2, node.y + (node.height - lines.length * LINE_HEIGHT) / 2, label, true);
-      // How many processes use the object, at the bottom of a box that has a type line (§ 4.4).
-      const uses = type !== '' && options.relations !== undefined && shown.target?.kind === 'object'
-        ? mapUsedBy(options.relations, shown.target.type, shown.target.id)
-        : undefined;
+      // How many processes use the object (and make it: RM-08 § 8), at the bottom of a box that has a type line (§ 4.4).
+      const counted = type !== '' && options.relations !== undefined && shown.target?.kind === 'object' ? shown.target : undefined;
+      const uses = counted && mapUsedBy(options.relations!, counted.type, counted.id);
       if (uses !== undefined) {
-        const words = messages(locale).cli.mapUsedBy(uses, options.relations!.partial);
+        const made = mapMadeBy(options.relations!, counted!.type, counted!.id);
+        const C = messages(locale).cli;
+        const { partial } = options.relations!;
+        const words = made === undefined ? C.mapUsedBy(uses, partial) : C.mapMadeAndUsedBy(made, uses, partial);
         const under = wrapText(words, Math.max(node.width - 2 * INSET, SMALL_SIZE), SMALL_SIZE);
         text += textLines(under, node.x + INSET, node.y + node.height - INSET - under.length * SMALL_SIZE * 1.2, label, false, SMALL_SIZE);
       }

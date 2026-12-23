@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { JSDOM } from 'jsdom';
 import { describe, expect, it } from 'vitest';
 
-import { wrapText } from '../../src/bpmn/render-svg.js';
+import { textWidth as measured, wrapText } from '../../src/bpmn/render-svg.js';
 import {
   decodeLilaArchive,
   MAP_LINKS,
@@ -511,12 +511,21 @@ describe('renderMapSvg time bounds', () => {
     expect(ms).toBeLessThan(5000);
   });
 
+  it('a name of thousands of lines keeps every line, one under the other (#1186)', () => {
+    const words = Array.from({ length: 2001 }, (_, i) => `w${i}`);
+    const { svg } = render(mapOf([{ id: 'node-l1nes0000001', kind: 'process', name: words.join(' '), x: 0, y: 0, width: 1, height: 60 }]));
+    // Each word is wider than the box, so it is cut: the lines are its characters.
+    const lines = [...svg.matchAll(/<tspan x="[^"]*" y="([^"]*)">([^<]*)<\/tspan>/g)];
+    expect(lines.map((line) => line[2]).join('')).toBe(words.join(''));
+    lines.forEach((line, i) => expect(Number(line[1]) - Number(lines[0]![1]), `line ${i}`).toBeCloseTo(i * 14.4, 1));
+  });
+
   it('one name of 2 million characters, in a narrow box and in the widest one, renders in under 5 s', () => {
     for (const [word, width] of [['i'.repeat(2_000_000), 1_000_000], ['m'.repeat(2_000_000), 1], [`${'ab '.repeat(660_000)}`, 1_000_000]] as const) {
       const { ms } = render(mapOf([{ id: 'node-l0ng00000001', kind: 'process', name: word, x: 0, y: 0, width, height: 60 }]));
       expect(ms, `${word.slice(0, 3)} in ${width}`).toBeLessThan(5000);
     }
-  });
+  }, 20_000); // three drawings of up to 5 s each: vitest's own 5 s are for the whole test (#1186)
 });
 
 /** `wrapText` as it was before #783 made it linear: the reference it must still agree with. */
@@ -558,6 +567,14 @@ function wrapTextBefore(text: string, max: number, size: number): string[] {
 }
 
 describe('wrapText, made linear, wraps exactly as before', () => {
+  it('gives every character the advance it had (#1186)', () => {
+    for (let code = 0; code <= 0x17f; code++) {
+      const ch = String.fromCharCode(code);
+      expect(measured(ch, 1), `U+${code.toString(16)}`).toBe(charWidth(ch));
+    }
+    expect(measured('😀', 1)).toBe(charWidth('😀'));
+  });
+
   it('agrees with the previous implementation on 20,000 random texts', () => {
     // A fixed linear congruential generator: the same texts on every run.
     let seed = 783;

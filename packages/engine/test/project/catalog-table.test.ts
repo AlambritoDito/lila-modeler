@@ -57,9 +57,9 @@ describe('the column list', () => {
         if (field === 'attachment') expect(kinds, `${type}.${field}`).toEqual(['attachmentName', 'attachmentSize']);
         else expect(kinds.length, `${type}.${field}`).toBeGreaterThan(0);
       }
-      for (const field of Object.keys(REFERENCE_FIELDS[type] ?? {})) {
+      for (const [field, { many }] of Object.entries(REFERENCE_FIELDS[type] ?? {})) {
         expect(columns.filter((c) => c.field === field).map((c) => [c.key, c.kind]), `${type}.${field}`).toEqual([
-          [field, REFERENCE_FIELDS[type]![field]!.many === true ? 'idList' : 'reference'],
+          [field, { ids: 'idList', entries: 'entries', one: 'reference' }[many === true ? 'ids' : many ?? 'one']],
           [`${field}.name`, 'companion'],
         ]);
       }
@@ -114,7 +114,7 @@ describe('catalogTable', () => {
       catalogTable(doc(), 'goal');
     } catch (error) {
       expect((error as CatalogError).code).toBe('LILA-CATALOG');
-      expect((error as CatalogError).message).toBe('"goal" is not a catalog type of this build (role, unit, system, document, position, person, risk-scale, risk, control, kpi, product).');
+      expect((error as CatalogError).message).toBe('"goal" is not a catalog type of this build (role, unit, system, document, position, person, risk-scale, risk, control, kpi, product, data-entity).');
     }
   });
 

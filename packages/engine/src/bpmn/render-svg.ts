@@ -123,13 +123,18 @@ function coloursOf(di: ModdleElement): Colours {
  * Text
  * ------------------------------------------------------------------ */
 
-/** Estimated advance of one character, in ems, for a sans-serif like Archivo. */
-function charWidth(ch: string): number {
+/** Estimated advances, in ems, for a sans-serif like Archivo: of each ASCII character, and of any other. */
+const OTHER_WIDTH = 0.53;
+const ASCII_WIDTHS: readonly number[] = Array.from({ length: 128 }, (_, code) => {
+  const ch = String.fromCharCode(code);
   if (/[ilj.,:;'|!()[\]{} ]/.test(ch)) return 0.3;
   if (/[mwMW@]/.test(ch)) return 0.85;
   if (/[A-Z0-9#%&]/.test(ch)) return 0.65;
-  return 0.53;
-}
+  return OTHER_WIDTH;
+});
+
+/** The advance of one character: a table, since a map name can have two million of them (#1186). */
+const charWidth = (ch: string): number => ASCII_WIDTHS[ch.charCodeAt(0)] ?? OTHER_WIDTH;
 
 /** The estimated width of `text` in one line: no font is measured. */
 export function textWidth(text: string, size: number): number {

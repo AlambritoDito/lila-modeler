@@ -14,8 +14,9 @@ import { runResultSchema } from '../result.schema.js';
 import { catalogObjectProblem } from './catalog.js';
 import { isMapDocument } from './maps.js';
 import { isMeasurementFile } from './measurements.js';
+import { isQualityRecord, isQualitySettings, qualityRecordPath, type QualityRecord } from './quality.js';
 import { isProcessSlug, processesOf } from './repository.js';
-import { isVersionCard } from './versions.js';
+import { isVersionCard, versionContentFiles } from './versions.js';
 import type { ProjectDocument } from './types.js';
 
 /**
@@ -53,8 +54,8 @@ export class ProjectFormatError extends Error {
     public readonly file?: string,
     /** The archive entry whose content does not match its CRC-32 (`LILA-ARCHIVE-DAMAGED`, #951). */
     public readonly damagedEntry?: string,
-    /** With `LILA-ARCHIVE-LIMIT`, on read only: the records say the file takes too much once unpacked (#933). */
-    public readonly reason?: 'inflated',
+    /** With `LILA-ARCHIVE-LIMIT`, on read only: the records say the file takes too much once unpacked (#933). With `file`: that file would be larger than a reader loads. */
+    public readonly reason?: 'inflated' | 'too-large',
   ) {
     super(message);
     this.name = 'ProjectFormatError';
@@ -163,6 +164,14 @@ function hasValidMeasurements(value: Record<string, unknown>): boolean {
   return new Set(value.measurements.map((f: { id: string }) => f.id)).size === value.measurements.length;
 }
 
+/** `quality` and `qualityRecords` (RM-10 §§ 2, 3.1): a valid switch, valid records, no type and id twice. */
+function hasValidQuality(value: Record<string, unknown>): boolean {
+  if (value.quality !== undefined && !isQualitySettings(value.quality)) return false;
+  if (value.qualityRecords === undefined) return true;
+  if (!Array.isArray(value.qualityRecords) || !value.qualityRecords.every(isQualityRecord)) return false;
+  return new Set(value.qualityRecords.map((record: QualityRecord) => qualityRecordPath(record))).size === value.qualityRecords.length;
+}
+
 /** `versions` (RM-09 § 2): valid cards, no id twice. */
 function hasValidVersions(value: Record<string, unknown>): boolean {
   if (value.versions === undefined) return true;
@@ -178,11 +187,13 @@ export function readProjectDocument(value: unknown): ProjectDocument {
     typeof value.id !== 'string' ||
     typeof value.name !== 'string' ||
     !isProcessContent(value) ||
+    !hasValidQuality(value) ||
     !hasValidProcesses(value) ||
     !hasValidCatalog(value) ||
     !hasValidMaps(value) ||
     !hasValidMeasurements(value) ||
-    !hasValidVersions(value)
+    !hasValidVersions(value) ||
+    versionContentFiles(value as unknown as ProjectDocument) === null
   ) {
     throw new ProjectFormatError('LILA-DOCUMENT', 'the value is not a Lila project document.');
   }

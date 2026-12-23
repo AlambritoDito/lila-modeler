@@ -3,7 +3,7 @@
  * the reference fields of the objects, so the CLI and the MCP server report them identically.
  *
  * - `W-REF-SIN-CATALOGO`: a BPMN reference (`roleRef`, or the `ref` of a `lila:*Ref`/`lila:input`/
- *   `lila:output`) whose id matches no object of the type it expects (RM-01 § 3.1). The reference
+ *   `lila:output`, or of a supplier, a customer or an object used or made) whose id matches no object of the type it expects (RM-01 § 3.1). The reference
  *   stays in the file as it is; this only says so.
  * - `W-ACTIVIDAD-SIN-RESPONSABLE`: a task, sub-process or call activity without a
  *   `lila:responsibility type="R"`. Lila's own check: ADONIS documents none like it.
@@ -12,7 +12,7 @@
  * `W-REF-DUPLICADA` for an id repeated in a list, and a risk whose assessment cannot be placed on
  * its scale gets one warning per cause (`objectWarnings`), and a product that contains itself gets
  * `W-PRODUCTO-CICLO` (RM-08 § 7). KPI measurement files (RM-05 § 9.2) get
- * theirs from `measurementWarnings`.
+ * theirs from `measurementWarnings`, and quality records (RM-10 § 9.1) from `qualityWarnings`.
  *
  * Only a version 3 repository is linted: a version 1 or 2 project has no catalog to check against,
  * and its typed ids get no warnings. Read-only and never fatal: these are warnings, not errors.
@@ -24,16 +24,23 @@ import { kpiUnitConversion, KPI_METRICS } from './catalog-values.js';
 import { componentCycles } from './catalog-ops.js';
 import { compareMeasurements, measurementLine, measurementPath, type Measurement } from './measurements.js';
 import { hasMalformedPoolLinks, type PoolLinkUse } from './pool-links.js';
+import { QUALITY_STATES, qualityEnabled, qualityFieldNames } from './quality.js';
+import { recordLookups, recordModels, recordsByFile, type RecordModels } from './quality-list.js';
+import { DATE_PAIRS, REQUIRED, STATE_FIELDS } from './quality-ops.js';
 import { processesOf, processIds } from './repository.js';
 import type { ProjectDocument } from './types.js';
 import { formatVersionOf } from './upgrade.js';
+import { compareVersionCards, readVersion, versionPath, versionsOf, type ReadVersionFile } from './versions.js';
 import {
   catalogKey,
+  entryKey,
   REFERENCE_FIELDS,
   referencesOf,
-  isUnknownParty,
+  refOfEntry,
+  isUnknownTyped,
   usageIndex,
   type CatalogUse,
+  type Pause,
   type ProcessUse,
   type ReferenceTable,
   type UsageIndex,
@@ -49,8 +56,11 @@ export type CatalogWarningCode =
   | 'W-UNIDAD-EXTERNA'
   | 'W-SISTEMA-DEPENDENCIA'
   | 'W-PRODUCTO-CICLO'
+  | VersionCatalogWarning['code']
   | MeasurementCatalogWarning['code']
-  | KpiCatalogWarning['code'];
+  | KpiCatalogWarning['code']
+  | RecordCatalogWarning['code']
+  | RecordLimitCatalogWarning['code'];
 
 /** A warning about an element of a process. */
 export interface ProcessCatalogWarning {
@@ -161,7 +171,24 @@ export interface MeasurementCatalogWarning {
   readonly message: string;
 }
 
-export type CatalogWarning = ProcessCatalogWarning | ObjectCatalogWarning | AssessmentCatalogWarning | ExternalUnitCatalogWarning | SystemDependencyCatalogWarning | ProductCatalogWarning | PoolLinkCatalogWarning | KpiCatalogWarning | MeasurementCatalogWarning;
+/** A warning about a quality record (RM-10 § 9.1): loaded, and kept as it is. */
+export interface RecordCatalogWarning {
+  readonly code: 'W-REGISTRO-AUSENTE' | 'W-REGISTRO-ESTADO' | 'W-REGISTRO-FECHAS';
+  /** `records/quality-<audit|finding|action>/<id>.json`. */
+  readonly file: string;
+  readonly field: string;
+  readonly message: string;
+}
+
+/** The warnings about quality records past the limit (RM-10 § 9.1). */
+export interface RecordLimitCatalogWarning {
+  readonly code: 'W-REGISTRO-LIMITE';
+  /** How many are left out. */
+  readonly count: number;
+  readonly message: string;
+}
+
+export type CatalogWarning = ProcessCatalogWarning | ObjectCatalogWarning | AssessmentCatalogWarning | ExternalUnitCatalogWarning | SystemDependencyCatalogWarning | ProductCatalogWarning | PoolLinkCatalogWarning | KpiCatalogWarning | MeasurementCatalogWarning | VersionCatalogWarning | RecordCatalogWarning | RecordLimitCatalogWarning;
 
 /** @internal The BPMN types `W-ACTIVIDAD-SIN-RESPONSABLE` looks at: tasks, sub-processes and call activities. */
 export const ACTIVITY_TYPES: ReadonlySet<string> = new Set([
@@ -248,7 +275,8 @@ function assessmentWarnings(
 /**
  * The warnings of the reference fields of the objects of `catalog`, in catalog (array) order, then
  * field order, then list order: `W-REF-SIN-CATALOGO` for an id that matches no object of the type
- * the field expects, `W-REF-DUPLICADA` for an id a list repeats. One of each per field and id. A
+ * the field expects, `W-REF-DUPLICADA` for an id a list repeats (in `relatesTo`, with the same
+ * label). One of each per field and id. A
  * risk's assessment warnings, and a product's loop, follow those of its references.
  */
 export function objectWarnings(
@@ -287,7 +315,13 @@ export function objectWarnings(
         const value = object[field];
         const seen = new Set<unknown>();
         twice = new Set<unknown>();
-        for (const entry of Array.isArray(value) ? value : []) (seen.has(entry) ? twice : seen).add(entry);
+        const entries = table[object.type]![field]!.many === 'entries';
+        for (const entry of Array.isArray(value) ? (value as unknown[]) : []) {
+          // The same `ref` with another label is another relation (RM-08 § 3.3).
+          const key = entries ? entryKey(entry) : entry;
+          if (seen.has(key)) twice.add(entries ? refOfEntry(entry) : entry);
+          else if (key !== null) seen.add(key);
+        }
         repeated.set(field, twice);
       }
       if (twice.has(ref)) warnings.push({ code: 'W-REF-DUPLICADA', ...base, message: M['W-REF-DUPLICADA'](at, field, ref) });
@@ -358,8 +392,9 @@ export function poolLinkWarnings(document: ProjectDocument, links: readonly Pool
 /**
  * `W-KPI-METRICA` for the simulated KPIs with a metric, in catalog order: the unit, then each linked
  * place of the wrong level, as `usage` lists them. A money unit depends on the run: never a warning.
+ * On its own for the app's KPI board, which reads a repository with unreadable processes (#968).
  */
-function kpiWarnings(document: ProjectDocument, usage: UsageIndex, locale: Locale): KpiCatalogWarning[] {
+export function kpiWarnings(document: ProjectDocument, usage: UsageIndex, locale: Locale): KpiCatalogWarning[] {
   const M = messages(locale).codes;
   const roots = new Map(processesOf(document).map((p) => [p.id, new Set(processIds(p.model.xml))]));
   const warnings: KpiCatalogWarning[] = [];
@@ -415,7 +450,7 @@ function runsOf(list: readonly Measurement[], same: (a: Measurement, b: Measurem
  */
 export async function measurementWarnings(
   document: ProjectDocument,
-  options: { readonly locale?: Locale | undefined } = {},
+  options: { readonly locale?: Locale | undefined; readonly pause?: Pause | undefined } = {},
 ): Promise<MeasurementCatalogWarning[]> {
   const M = messages(options.locale ?? 'en').codes;
   const kpis = new Set((document.catalog ?? []).flatMap((o) => (o.type === 'kpi' ? [o.id] : [])));
@@ -427,7 +462,11 @@ export async function measurementWarnings(
     const xml = models.get(process);
     if (xml === undefined || element === undefined) return xml !== undefined;
     let found = elements.get(process);
-    if (found === undefined) elements.set(process, (found = await annotatableElements(xml).catch(() => null)));
+    if (found === undefined) {
+      // A model per process: a page stays responsive between them.
+      await options.pause?.();
+      elements.set(process, (found = await annotatableElements(xml).catch(() => null)));
+    }
     // A measurement of the process itself has no `element` (RM-05 § 2.3): its id is not an element's.
     return found === null || (Object.hasOwn(found, element) && found[element]!.type !== 'bpmn:Process');
   };
@@ -460,12 +499,90 @@ export async function measurementWarnings(
   return warnings;
 }
 
+/** The most warnings about quality records before `W-REGISTRO-LIMITE` (RM-10 § 9.1). */
+const MAX_RECORD_WARNINGS = 1000;
+
+/**
+ * The warnings of the quality records of `document` (RM-10 § 9.1), none while they are off: by file,
+ * then in the order of the table of § 9.1 and of the fields of § 2.2. `document` must hold every
+ * process. `models` is `recordModels` of the caller that reads versions too; without it only the
+ * working drafts are read, and an element of a version says nothing.
+ */
+export async function qualityWarnings(
+  document: ProjectDocument,
+  options: { readonly locale?: Locale | undefined; readonly models?: RecordModels | undefined } = {},
+): Promise<(RecordCatalogWarning | RecordLimitCatalogWarning)[]> {
+  if (!qualityEnabled(document)) return [];
+  const M = messages(options.locale ?? 'en').codes;
+  const lookups = recordLookups(document, options.models ?? (await recordModels(document)));
+  const records = recordsByFile(document);
+
+  /** The ids of the open actions of each finding, in code unit order. */
+  const open = new Map<string, string[]>();
+  for (const [, record] of records) {
+    if (record.type !== 'quality-action' || record.state !== QUALITY_STATES[record.type][0]) continue;
+    for (const id of new Set((record.findingRefs as readonly string[] | undefined) ?? [])) {
+      const actions = open.get(id);
+      if (actions === undefined) open.set(id, [record.id]);
+      else actions.push(record.id);
+    }
+  }
+
+  const warnings: (RecordCatalogWarning | RecordLimitCatalogWarning)[] = [];
+  let leftOut = 0;
+  const warn = (code: RecordCatalogWarning['code'], file: string, field: string, message: () => string): void => {
+    if (warnings.length < MAX_RECORD_WARNINGS) warnings.push({ code, file, field, message: message() });
+    else leftOut += 1;
+  };
+  for (const [file, record] of records) {
+    const names = qualityFieldNames(record.type);
+    const missing = (field: string, target: string): void => warn('W-REGISTRO-AUSENTE', file, field, () => M['W-REGISTRO-AUSENTE'](file, field, target));
+
+    const targets = new Set<string>();
+    for (const entry of record.about ?? []) {
+      const target = lookups.missingTarget(entry);
+      if (target !== null) targets.add(target);
+    }
+    for (const target of targets) missing('about', target);
+    const refs = (field: string, type: string, has: (id: string) => boolean): void => {
+      const value = names.includes(field) ? record[field] : undefined;
+      for (const id of new Set(value === undefined ? [] : ([value].flat() as string[]))) {
+        if (!has(id)) missing(field, `${type}/${id}`);
+      }
+    };
+    refs('auditRef', 'quality-audit', (id) => lookups.record('quality-audit', id) !== undefined);
+    refs('findingRefs', 'quality-finding', (id) => lookups.record('quality-finding', id) !== undefined);
+    refs('ownerRef', 'role', (id) => lookups.object('role', id) !== undefined);
+    refs('evidenceRefs', 'document', (id) => lookups.object('document', id) !== undefined);
+
+    const required = REQUIRED[record.type][record.state] ?? [];
+    const misfit = STATE_FIELDS.find((field) => names.includes(field) && required.includes(field) === (record[field] === undefined));
+    if (misfit !== undefined) warn('W-REGISTRO-ESTADO', file, misfit, () => M['W-REGISTRO-ESTADO'](file, misfit, record.state));
+
+    for (const [first, second] of DATE_PAIRS) {
+      if (!names.includes(first) || !names.includes(second)) continue;
+      const [low, high] = [record[first] as string | undefined, record[second] as string | undefined];
+      if (low !== undefined && high !== undefined && high < low) {
+        warn('W-REGISTRO-FECHAS', file, second, () => M['W-REGISTRO-FECHAS'](file, second, first));
+      }
+    }
+
+    if (record.type === 'quality-finding' && record.state !== QUALITY_STATES[record.type][0]) {
+      for (const action of open.get(record.id) ?? []) {
+        warn('W-REGISTRO-ESTADO', file, 'state', () => M['W-REGISTRO-ESTADO/accion'](file, record.state, action));
+      }
+    }
+  }
+  if (leftOut > 0) warnings.push({ code: 'W-REGISTRO-LIMITE', count: leftOut, message: M['W-REGISTRO-LIMITE'](leftOut) });
+  return warnings;
+}
+
 /**
  * The catalog warnings of `document`, in process order; inside a process, its unresolved references
  * in the order the usage index lists them, then its activities without a Responsible, each in the
  * order the model is walked (flow elements, a sub-process's content right after it, then lanes).
  * Every `bpmn:process` of the model counts, pools that are not simulated included. The object
- * warnings (`objectWarnings`), which are of the whole repository, follow, then `W-ENLACE-POOL`, `W-KPI-METRICA` and `measurementWarnings`. `[]` for a
+ * warnings (`objectWarnings`), which are of the whole repository, follow, then `W-ENLACE-POOL`, `W-KPI-METRICA`, `measurementWarnings` and `qualityWarnings`. `[]` for a
  * version 1 or 2 document. `index` is `usageIndex(document)` when the caller already has it.
  * Throws `AnnotationContentLossError` where `usageIndex` would.
  */
@@ -497,8 +614,8 @@ export async function lintCatalog(
         relation: use.relation,
         type: use.type,
         ref: use.id,
-        message: isUnknownParty(use.relation)
-          ? M['W-REF-SIN-CATALOGO/tipo'](label, use.element, use.relation, use.id)
+        message: isUnknownTyped(use.relation)
+          ? M[/^(uses|makes):/.test(use.relation) ? 'W-REF-SIN-CATALOGO/tipo-objeto' : 'W-REF-SIN-CATALOGO/tipo'](label, use.element, use.relation, use.id)
           : M['W-REF-SIN-CATALOGO'](label, use.element, use.relation, use.id, use.type),
       });
     }
@@ -518,5 +635,48 @@ export async function lintCatalog(
     ...poolLinkWarnings(document, usage.poolLinks, options.locale ?? 'en'),
     ...kpiWarnings(document, usage, options.locale ?? 'en'),
     ...(await measurementWarnings(document, options)),
+    ...(await qualityWarnings(document, options)),
   ];
+}
+
+/** A warning about saved versions (RM-09 § 2.4): a frozen file of one, or two released of one process. */
+export type VersionCatalogWarning =
+  | { readonly code: 'W-VERSION-CAMBIADA' | 'W-VERSION-INCOMPLETA'; readonly file: string; readonly version: string; readonly message: string }
+  | { readonly code: 'W-VERSION-LIBERADAS'; readonly process: string; readonly versions: readonly string[]; readonly message: string };
+
+/**
+ * The warnings of § 2.4, reading every frozen file of every version: one per damaged file, by version
+ * id and then in the order of `files`; then one per process with more than one released version, by
+ * process id. Expiry is never warned: the output would depend on the day.
+ */
+export async function versionWarnings(
+  document: ProjectDocument,
+  read: ReadVersionFile,
+  options: { readonly locale?: Locale | undefined } = {},
+): Promise<VersionCatalogWarning[]> {
+  const M = messages(options.locale ?? 'en').codes;
+  const warnings: VersionCatalogWarning[] = [];
+  const released = new Map<string, string[]>();
+  for (const { id, process, state } of [...(document.versions ?? [])].sort(compareVersionCards)) {
+    for (const { name, integrity } of (await readVersion(document, read, id)).files) {
+      if (integrity === 'ok') continue;
+      const code = integrity === 'changed' ? 'W-VERSION-CAMBIADA' : 'W-VERSION-INCOMPLETA';
+      const file = versionPath(id);
+      warnings.push({ code, file, version: id, message: M[code](file, name) });
+    }
+    if (state !== 'released') continue;
+    const ids = released.get(process);
+    if (ids === undefined) released.set(process, [id]);
+    else ids.push(id);
+  }
+  const names = new Map(processesOf(document).map((p) => [p.id, p.name]));
+  for (const process of [...released.keys()].sort()) {
+    const versions = released.get(process)!;
+    if (versions.length < 2) continue;
+    // A process that is gone is named as its newest released version froze it.
+    const name = names.get(process) ?? versionsOf(document, process).find((card) => card.state === 'released')!.processName;
+    const message = M['W-VERSION-LIBERADAS'](versions.length, name.trim() === '' ? process : name, versions.join(', '));
+    warnings.push({ code: 'W-VERSION-LIBERADAS', process, versions, message });
+  }
+  return warnings;
 }

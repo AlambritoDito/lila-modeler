@@ -17,6 +17,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import lila from '../../../packages/engine/src/bpmn/lila.moddle.json' with { type: 'json' };
 import { hotelDocument } from '../../../packages/engine/test/project/fixtures/catalog-hotel.js';
 import { GHOST_DOC, GHOST_ROLE, hotelTables, hotelTablesIds, KEY_ENCODER, PMS, REG_CARD } from '../../../packages/engine/test/project/fixtures/hotel-tables.js';
+import { BOOKING, productsHotel, withMakesAndUses } from '../../../packages/engine/test/project/fixtures/products-hotel.js';
 import { buildIndex, scanProcesses } from './catalogo';
 import { setLocale } from './i18n';
 import { moduloLote, type LilaLote } from './lote';
@@ -98,7 +99,7 @@ async function montar(doc: ProjectDocument, { slug = 'check-in', mostrarIds = fa
   const registro = modeler.get<{ get(id: string): ElementoLienzo | undefined }>('elementRegistry');
   const pila = modeler.get<CommandStack>('commandStack');
   const exportar = async (): Promise<string> => finalizarExportacion((await modeler.saveXML({ format: true })).xml ?? '', originalIds);
-  const estado = { revision: 0, lecturas: 0, documento: doc };
+  const estado = { revision: 0, lecturas: 0, documento: doc, exportado: '' };
   modeler.get<{ on(e: string, f: () => void): void }>('eventBus').on('commandStack.changed', () => { estado.revision += 1; });
   const leer = async () => {
     estado.lecturas += 1;
@@ -129,7 +130,7 @@ async function montar(doc: ProjectDocument, { slug = 'check-in', mostrarIds = fa
       rehacer: () => { const a = estado.revision; if (pila.canRedo()) pila.redo(); return estado.revision !== a; },
     };
     return <TablesView leer={leer} mostrarIds={mostrarIds} catalogo={catalogo} lienzo={lienzo}
-      onExportar={() => {}} onAbrirObjeto={() => {}} onIr={() => {}} onCerrar={() => {}} />;
+      onExportar={(_tipo, datos) => { estado.exportado = String(datos); }} onAbrirObjeto={() => {}} onIr={() => {}} onCerrar={() => {}} />;
   }
   const div = document.createElement('div');
   document.body.append(div);
@@ -552,5 +553,50 @@ describe('an Elements cell of the canvas process is one canvas command (#810)', 
     const renombrado = updateCatalogObject(hotelTables(), { type: 'role', id: RECEPTIONIST, baseRevision: 1, name: 'Front desk agent' });
     await m.catalogo(renombrado.document);
     expect(celda('Greet guest', 'Responsible (R)').textContent).toBe('Front desk agent');
+  });
+});
+
+describe('uses and makes columns (#1249, RM-08 § 11)', () => {
+  const boton = async (texto: string): Promise<void> => {
+    const b = [...dialogo().querySelectorAll('button')].find((x) => x.textContent === texto)!;
+    await act(async () => { b.click(); });
+  };
+
+  it('headed in EN, read only, renamed with the catalog, and in the export of the visible columns', async () => {
+    const doc = withMakesAndUses(productsHotel());
+    const m = await montar(doc);
+    await elementos('todos');
+    expect(cabeceras()).toEqual(expect.arrayContaining(['Uses', 'Makes']));
+    expect(cabeceras()).not.toContain('Uses (id)');
+    for (const columna of ['Uses', 'Makes']) {
+      const c = celda('Verify booking', columna);
+      expect([c.textContent, c.getAttribute('aria-readonly'), razon(c)]).toEqual(['Booking', 'true', T.tabla.delDiagrama]);
+      await enfocar(c);
+      await tecla(c, 'F2');
+      expect(editor()).toBeNull();
+    }
+    await boton(T.tablas.exportarCsv);
+    expect(m.estado.exportado).toContain(',uses.name,makes.name,');
+    expect(m.estado.exportado).toContain('Booking,Booking');
+    await m.catalogo(updateCatalogObject(doc, { type: 'data-entity', id: BOOKING, name: 'Reservation', baseRevision: 1 }).document);
+    await esperar(() => { expect(celda('Verify booking', 'Uses').textContent).toBe('Reservation'); });
+    // An edit reads the canvas process again: the columns stay.
+    await editarCelda('Verify booking', 'Name', 'Check the booking');
+    await esperar(() => { expect(celda('Check the booking', 'Makes').textContent).toBe('Reservation'); });
+  });
+
+  it('headed in ES, with the ids under Advanced', async () => {
+    setLocale('es');
+    await montar(withMakesAndUses(productsHotel()), { mostrarIds: true });
+    await elementos();
+    expect(cabeceras()).toEqual(expect.arrayContaining(['Usa (id)', 'Usa', 'Produce (id)', 'Produce']));
+    expect(celda('Verify booking', 'Usa (id)').textContent).toBe(`data-entity/${BOOKING}`);
+    expect(celda('Verify booking', 'Usa (id)').getAttribute('aria-readonly')).toBe('true');
+  });
+
+  it('without such references there are no columns', async () => {
+    await montar(productsHotel());
+    await elementos();
+    expect(cabeceras()).not.toContain('Uses');
   });
 });

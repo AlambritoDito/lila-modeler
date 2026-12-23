@@ -196,12 +196,21 @@ export function columnHeader(scope: ResultScope, metric: string, unit: BaseTimeU
 /** What XML 1.0 cannot hold: the C0 controls but tab, LF and CR, U+FFFE, U+FFFF and lone surrogates. */
 export const REFUSED_BY_XML = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF\p{Cs}]/u;
 
+/** Built once: a drawing escapes up to two million lines (#1186). `replace` leaves no state in it. */
+const ALL_REFUSED_BY_XML = new RegExp(REFUSED_BY_XML, 'gu');
+
 /** `text` without what `REFUSED_BY_XML` names (#744): one such character makes a whole file unreadable. */
 export function xmlSafe(text: string): string {
-  return text.replace(new RegExp(REFUSED_BY_XML, 'gu'), '');
+  return text.replace(ALL_REFUSED_BY_XML, '');
 }
 
 /** The one escape of SVG and HTML text and attributes (double-quoted): `xmlSafe`, then the entities. */
 export function escapeMarkup(text: string): string {
   return xmlSafe(text).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
+}
+
+/** A name that came from a file, as a terminal can take it: controls escaped, cut at 100. */
+export function printable(text: string): string {
+  const cut = text.length > 100 ? `${text.slice(0, 100)}…` : text;
+  return cut.replace(/[\p{Cc}\p{Cf}\p{Cs}]/gu, (c) => `\\u{${c.codePointAt(0)!.toString(16)}}`);
 }

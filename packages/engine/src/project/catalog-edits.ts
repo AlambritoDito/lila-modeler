@@ -25,7 +25,10 @@ export interface CatalogColumn {
   readonly editable: boolean;
   /** For the companion (`<field>.name`) of a single reference: that field, edited through a picker (#809). */
   readonly field?: string;
-  /** For the companion of a list of ids: the list's field. A one-object picker must not write it. */
+  /**
+   * For the companion of a list of ids: the list's field. A one-object picker must not write it. The
+   * companion of a list of entries (`relatesTo.name`) has neither: the list is edited as text in its own cell.
+   */
   readonly listField?: string;
   readonly reason?: CatalogColumnToken;
 }
@@ -82,8 +85,8 @@ function columnOf(type: string, column: TableColumn, readOnly: boolean): Catalog
   if (readOnly) return { key: column.key, editable: false, reason: 'read-only' };
   if (column.key === 'id' || column.kind === 'revision') return { key: column.key, editable: false, reason: 'identity' };
   if (column.kind === 'companion') {
-    const list = REFERENCE_FIELDS[type]?.[column.field]?.many === true;
-    return { key: column.key, editable: false, ...(list ? { listField: column.field } : { field: column.field }), reason: 'companion' };
+    const many = REFERENCE_FIELDS[type]?.[column.field]?.many;
+    return { key: column.key, editable: false, ...(many === 'entries' ? {} : many === true ? { listField: column.field } : { field: column.field }), reason: 'companion' };
   }
   if (column.kind === 'attachmentName' || column.kind === 'attachmentSize') return { key: column.key, editable: false, reason: 'attachment' };
   if (column.key === 'attributes') return { key: column.key, editable: false, reason: 'edit-in-panel' };

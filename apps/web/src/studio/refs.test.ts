@@ -15,7 +15,7 @@ const every = (id: string): Ref[] => [
 describe('keyOf and refOf', () => {
   it.each(['a-1', 'constructor', '__proto__', 'toString', 'ns:Task_1'])('round trips every kind with the id %s (#762)', (id) => {
     const refs = every(id);
-    expect(refs).toHaveLength(15);
+    expect(refs).toHaveLength(16);
     for (const ref of refs) expect(refOf(keyOf(ref))).toStrictEqual(ref);
     expect(new Set(refs.map(keyOf)).size).toBe(refs.length);
   });

@@ -13,7 +13,7 @@ import type { Locale } from '../messages/types.js';
 import { parseProjectJson } from '../project/json-bounds.js';
 import { nextScenarioRevisions, readRepositoryManifest, type ScenarioDocument } from '../project/index.js';
 import { withLilaLock } from './lock.js';
-import { commitProjectFiles, ProjectIOError, rememberSnapshot, type WriteProjectFsImpl } from './projectIO.js';
+import { assertNotFrozen, commitProjectFiles, isGone, ProjectIOError, rememberSnapshot, type WriteProjectFsImpl } from './projectIO.js';
 import { readFile } from './read-file.js';
 
 const MANIFEST_FILE = 'lila-project.json';
@@ -203,6 +203,8 @@ export async function writeProjectFolderScenario(
   fsImpl: WriteProjectFsImpl = {},
   sources: ScenarioSources = new Map(),
 ): Promise<FolderScenarioWrite> {
+  // A scenario of a saved version is frozen (RM-09 § 2.3): neither written over nor added to.
+  await assertNotFrozen(dirname(resolve(file)), locale);
   const target = await onDisk(resolve(file));
   if (target === undefined) return { written: false };
   const loose = async (): Promise<FolderScenarioWrite> => ({ written: false, note: await looseNote(target, locale) });
@@ -272,6 +274,8 @@ export async function writeProjectFolderScenario(
     if (written === 'alone') return { written: true, note: await looseNote(target, locale) };
     return written ? { written } : loose();
   } catch (error) {
+    // The whole folder, not one file of it (#1172): nobody took the write over.
+    if (await isGone(dir)) throw new Error(M.patchFolderGone(dir));
     // A file taken away under this call, by a program that does not take the lock.
     if ((error as { code?: unknown }).code === 'ENOENT') throw new Error(C.lilaChangedOnDisk(dir));
     if (!(error instanceof ProjectIOError)) throw error;

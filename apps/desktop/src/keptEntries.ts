@@ -17,17 +17,29 @@
  */
 import { createHash } from 'node:crypto';
 import { readFile, realpath } from 'node:fs/promises';
-import { ProjectFormatError, readLilaPreserved, type LilaPreserved, type ProjectDocument } from '@lila-modeler/engine/project';
+import { sep } from 'node:path';
+import {
+  isVersionCardPath,
+  keepUnseenVersions,
+  ProjectFormatError,
+  readLilaPreserved,
+  versionCardPaths,
+  type LilaPreserved,
+  type ProjectDocument,
+} from '@lila-modeler/engine/project';
 import {
   isLilaPath,
   keptFromFolder,
   keptFromPreserved,
   preservedFromFolder,
+  FolderGoneError,
+  NewerLilaError,
   ProjectIOError,
   readLilaFile,
   adoptDiskState,
   readProjectFolder,
   readQuietly,
+  rememberLilaCards,
   writeLilaFile,
   writeProjectFolder,
   type FolderKept,
@@ -119,8 +131,10 @@ export async function writeProjectKeeping(
     } catch {
       // Unreadable right after the write: forget, and a later copy carries nothing (as before #690).
     }
-    if (written?.id === document.id) registry.set(document.id, { kind: 'lila', path: dir, preserved: written.preserved });
-    else registry.delete(document.id);
+    // A card the file holds and the document does not is another program's: a later copy carries it.
+    if (written?.id === document.id) {
+      registry.set(document.id, { kind: 'lila', path: dir, preserved: keepUnseenVersions(written.preserved, versionCardPaths(document)) });
+    } else registry.delete(document.id);
     return;
   }
   if (options.diagramOnly === true) return;
@@ -189,6 +203,17 @@ export function copySourceMessage(strings: Strings, error: CopySourceError): str
   return text(error.entry, error.source);
 }
 
+/**
+ * The text the user sees for a disk refusal, after its code: a damaged archive (#951), a newer one
+ * (#1056) and a folder gone during the save (#1172) in the language of `strings`, anything else as
+ * the engine says it.
+ */
+export function diskErrorMessage(strings: Strings, error: ProjectIOError): string {
+  if (error instanceof FolderGoneError) return strings.carpetaDesaparecida(error.folder, error.wrote);
+  if (error instanceof NewerLilaError) return strings.archivoMasNuevo(error.file, error.version);
+  return error.damagedEntry === undefined ? error.message : strings.archivoDanado(JSON.stringify(error.damagedEntry));
+}
+
 /** The `project` of `recovery-source.json`: the sha256 of the project id, never the id (RM-04 § 11, § 16). */
 export function projectHash(id: string): string {
   return createHash('sha256').update(id, 'utf8').digest('hex');
@@ -196,8 +221,11 @@ export function projectHash(id: string): string {
 
 type ProjectProblems = Awaited<ReturnType<typeof readProjectFolder>>['problems'];
 
-/** A KPI whose file was excluded is not deleted (RM-05 § 10.4): the restored project must know. */
-const ofMeasurements = (problems: ProjectProblems): ProjectProblems => problems.filter((p) => p.file.startsWith('records/kpi-observation/'));
+/**
+ * A KPI whose file was excluded is not deleted (RM-05 § 10.4), and a record file that was may name a
+ * document as evidence (RM-10 § 5.3): the restored project must know.
+ */
+const ofRecords = (problems: ProjectProblems): ProjectProblems => problems.filter((p) => /^records($|\/kpi-observation\/|\/quality)/.test(p.file));
 
 /** What the restore found at the source `recovery-source.json` names. */
 export type RestoredSource =
@@ -205,7 +233,7 @@ export type RestoredSource =
   | { readonly kind: 'none' }
   /**
    * Found and registered for the restored project: a save to `path` is in place. `problems`: the
-   * measurement files of the source that cannot be read (#967), which the recovery copy does not say.
+   * measurement (#967) and quality record files of the source that cannot be read, which the recovery copy does not say.
    */
   | { readonly kind: 'registered'; readonly path: string; readonly container: Source['kind']; readonly problems: ProjectProblems }
   /** `path` is gone, unreadable, or holds another project: the restored copy has the document only. */
@@ -226,19 +254,26 @@ export async function restoreSource(
   record: { readonly project: string; readonly source: string | null; readonly files?: DiskState } | null,
 ): Promise<RestoredSource> {
   if (record === null || record.source === null) return { kind: 'none' };
-  let id: string;
+  let recovery: ReturnType<typeof readLilaPreserved>;
   try {
-    id = readLilaPreserved(recoveryBytes).id;
+    recovery = readLilaPreserved(recoveryBytes);
   } catch {
     return { kind: 'none' };
   }
+  const { id } = recovery;
   // A record written beside another copy does not describe this one.
   if (projectHash(id) !== record.project) return { kind: 'none' };
   let path = record.source;
+  // A version card the copy lacks is never taken for a deleted one (RM-09 § 2.5): the source's stays.
+  const held = new Set(Object.keys(recovery.preserved.objects));
+  const files = record.files?.filter(([name]) => {
+    const entry = name.split(sep).join('/');
+    return !isVersionCardPath(entry) || held.has(entry);
+  });
   // A source that cannot be reached or read: what the crashed session saw of it is still adopted, so
   // a later save onto it does not write over what changed or appeared since (#1028).
   const unread = (): RestoredSource => {
-    if (record.files !== undefined) adoptDiskState(path, record.files);
+    if (files !== undefined) adoptDiskState(path, files);
     return { kind: 'gone', path: record.source! };
   };
   try {
@@ -246,16 +281,17 @@ export async function restoreSource(
     if (isLilaPath(path)) {
       const { document, preserved, problems } = await readQuietly(() => readLilaFile(path));
       if (document.id !== id) return { kind: 'gone', path: record.source };
-      adoptDiskState(path, record.files ?? []);
-      registry.set(id, { kind: 'lila', path, preserved });
-      return { kind: 'registered', path, container: 'lila', problems: ofMeasurements(problems) };
+      adoptDiskState(path, files ?? []);
+      rememberLilaCards(path, held);
+      registry.set(id, { kind: 'lila', path, preserved: keepUnseenVersions(preserved, held) });
+      return { kind: 'registered', path, container: 'lila', problems: ofRecords(problems) };
     }
     const { document, kept, loose, problems } = await readQuietly(() => readProjectFolder(path));
     if (loose) return unread();
     if (document.id !== id) return { kind: 'gone', path: record.source };
-    adoptDiskState(path, record.files ?? []);
+    adoptDiskState(path, files ?? []);
     registry.set(id, { kind: 'folder', path, kept });
-    return { kind: 'registered', path, container: 'folder', problems: ofMeasurements(problems) };
+    return { kind: 'registered', path, container: 'folder', problems: ofRecords(problems) };
   } catch {
     return unread();
   }

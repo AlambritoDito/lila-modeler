@@ -660,7 +660,7 @@ lo que significa un campo, sí.
 
 ### 9.2 Avisos
 
-En `catalogWarnings` de `lila validate` y `validate_bpmn` y en la lista de problemas de la app. El
+En `catalogWarnings` de `lila validate` y `validate_bpmn` y en el tablero de KPI de la app. El
 archivo se carga y la entrada se conserva. Ambos textos son normativos:
 
 | Código | Inglés | Español |
@@ -738,8 +738,10 @@ Las mediciones no son usos en el índice de usos de RM-01 § 4.
   `removeReferences` reescriben el BPMN y **nunca pasan mediciones** al sustituto: medían otro indicador.
 - **Borrar un proceso o un elemento conserva sus mediciones**, que se muestran entonces como no
   resueltas. Son hechos del pasado, no vínculos, así que no son lo que RM-01 § 3.4 entiende por
-  referencias que quedan atrás. La confirmación dice cuántas hay, y el usuario puede borrarlas. Las
-  corridas de un proceso borrado se van con él, como hoy, y con ellas sus valores simulados.
+  referencias que quedan atrás. La confirmación de borrar un proceso dice cuántas se conservan y dónde
+  borrarlas. Borrar un elemento en el lienzo no pregunta nada. En ambos casos siguen en la lista, como no
+  resueltas, en el tablero de KPI y en el detalle del KPI, donde el usuario puede borrarlas. Las corridas
+  de un proceso borrado se van con él, como hoy, y con ellas sus valores simulados.
 - Renombrar algo no escribe ningún archivo de mediciones: nada aquí guarda un nombre.
 - **Importar un proceso o un KPI desde otro repositorio** no trae mediciones, ya que pertenecen al lugar
   donde se tomaron; la importación lo dice. La hoja de § 8 las mueve.
@@ -809,7 +811,11 @@ interface KpiReading {
 function kpiReadings(document, index: UsageIndex, options: { today: string; process?: string; kpi?: string }): Promise<KpiReading[]>;
 function kpiSeries(document, request: { kpi: string; process?: string; element?: string; today: string }):
   { points: Measurement[]; older: number; otherUnit: number; conflicts: string[]; future: Measurement[];
-    reason?: 'unreadable' }; // el archivo está excluido: listas vacías no significan que no haya valores
+    reason?: 'unreadable';   // el archivo está excluido: listas vacías no significan que no haya valores
+    // cada entrada distinta, de la más antigua a la más nueva, con por qué no está en la línea
+    entries: { measurement: Measurement; leftOut?: 'conflict' | 'other-unit' | 'future' }[] };
+// La serie que muestra un lugar de un proceso (§ 4.5): la suya, o la del indicador completo (null).
+function kpiSeriesPlace(document, request: { kpi: string; process: string; element?: string; today: string }): KpiPlace | null;
 
 // Escrituras: una operación cada una, todo o nada. No reciben el índice de usos: `processIds(model.xml)`,
 // que existe y es síncrona, basta para quitar un `bpmn:process` de `element` (§ 2.3).
