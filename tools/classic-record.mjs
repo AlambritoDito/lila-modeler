@@ -1032,6 +1032,43 @@ async function webFiles(s) {
   await s.step('an export that is still running', async () => { await s.menu('Export process document (Word)'); await s.page.waitForFunction(() => window.__release !== undefined); }, { expect: events() });
   await s.step('a second export meanwhile', () => s.menu('Export process document (HTML)'), { expect: both(events(), says('still running')) });
   await s.step('the first export ends', () => s.save(() => s.page.evaluate(() => window.__release())), { expect: both(events('download Check-in.docx'), (a) => !a.status.includes('still running') || 'the notice is still there') });
+
+  // A cell of the tables still being typed is in no file, so it holds a save and an export (#1043). The
+  // File menu is behind the tables: its entries are clicked from the page, as the desktop's menu runs them.
+  const behindTables = (label) => s.page.locator('details.menu-archivo').getByRole('button', { name: label, exact: true, includeHidden: true }).evaluate((el) => el.click());
+  const typeCell = async (name, text) => {
+    await s.page.locator(`dialog[open] [role=grid] :text-is("${name}")`).first().dblclick();
+    await s.key('Control+a');
+    await (text === '' ? s.key('Delete') : s.type(text));
+  };
+  const roles = async (name, text) => {
+    await s.menu('Tables…');
+    await s.page.locator('dialog[open] [role=tab]', { hasText: 'Roles' }).first().click();
+    await typeCell(name, text);
+  };
+  const told = 'is not saved: press Enter';
+  const typing = (text) => both(events(), question, unsaved, (a) => (a.focus.includes('.tabla-editor') && a.focus.includes(`value="${text}"`)) || `the focus is on ${a.focus}`);
+  const held = (text) => both(typing(text), (a) => a.dialogs[0].text.includes(told) || 'the table does not say why');
+  const asked = both(events(), (a) => a.dialogs.length === 2 || `${a.dialogs.length} dialogs open`);
+  await s.step('open the Hotel for its tables', launch('mine.lila'), { expect: both(events(), has('Behind a dialog'), saved) });
+  await s.step('type in a cell of the tables', () => roles('Receptionist', 'Night desk'), { expect: typing('Night desk') });
+  await s.step('Control+s with the cell open', save, { expect: typing('Night desk') });
+  await s.step('Save with the cell open', () => behindTables('Save'), { expect: held('Night desk') });
+  for (const label of ['Export .bpmn', 'Export diagram as SVG', 'Export process document (Word)']) {
+    // Typed again, so that the table has to say why again.
+    await s.step(`${label} with the cell open`, async () => { await s.key('Escape'); await typeCell('Receptionist', 'Night desk'); await behindTables(label); }, { expect: held('Night desk') });
+  }
+  await s.step('launch a file with the cell open', async () => { await s.key('Escape'); await typeCell('Receptionist', 'Night desk'); await launch('one.lila')(); }, { expect: asked });
+  await s.step('back to the cell', answer('Cancel'), { expect: both(events(), question, unsaved, (a) => !a.dialogs[0].text.includes(told) || 'the table says why with nothing held') });
+  await s.step('Save and continue with the cell open', async () => { await launch('one.lila')(); await answer('Save and continue')(); }, { expect: held('Night desk') });
+  await s.step('finish the cell', () => s.key('Enter'), { expect: both(events(), question, unsaved, (a) => a.dialogs[0].text.includes('Night desk') || 'the table does not have it') });
+  await s.step('a name the table does not accept', async () => { await typeCell('Night desk', ''); await s.key('Enter'); }, { expect: both(typing(''), (a) => a.dialogs[0].text.includes('cannot be empty') || 'the table does not say why') });
+  await s.step('Save with the name not accepted', () => behindTables('Save'), { expect: held('') });
+  await s.step('leave the cell and the tables', async () => { await s.key('Escape'); await s.key('Escape'); }, { expect: both(events(), answered, unsaved) });
+  await s.step('save the finished cell', save, { expect: both(events('wrote mine.lila'), saved) });
+  await disk('save the finished cell', 'mine.lila');
+  await s.step('launch a file with another cell open', async () => { await roles('Night desk', 'Never saved'); await launch('one.lila')(); }, { expect: asked });
+  await s.step('discard the cell for that file', answer('Discard'), { expect: both(events(), answered, has('Second'), saved) });
 }
 
 /** Moving between processes and maps: the way back, the outline, what a map does not let one do. */
