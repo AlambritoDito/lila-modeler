@@ -313,7 +313,7 @@ async function linkTarget(file: string): Promise<string> {
 }
 
 /** Refuses a `target` nobody may write: the `rename` would replace it with a writable file. */
-async function assertWritable(target: string): Promise<void> {
+export async function assertWritable(target: string): Promise<void> {
   // The mode bits, not `access`: root may write a 0444 file, and it is read-only all the same.
   const info = await stat(target).catch((error: unknown) => {
     if (errorCode(error) === 'ENOENT') return null;

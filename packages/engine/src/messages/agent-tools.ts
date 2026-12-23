@@ -358,6 +358,15 @@ export interface AgentToolMessages {
   attachmentUnreferenced: (entry: string) => string;
   attachmentForeign: (name: string) => string;
   projectShowAttachments: (count: number, bytes: number, missing: number, unreferenced: number) => string;
+  // `lila project copy|limits` (#937)
+  projectCopied: (file: string) => string;
+  projectCopyNotIncluded: (entry: string) => string;
+  projectCopyDamaged: (entry: string) => string;
+  badLimit: (option: string, value: string, max: number) => string;
+  limits: (attachmentBytes: number, repositoryBytes: number) => string;
+  limitsSaved: (file: string) => string;
+  limitsDryRun: (file: string) => string;
+  limitsUpgradeNote: () => string;
   catalogRewritten: (slug: string, references: number, removed: boolean) => string;
   catalogAlsoUpdated: (key: string) => string;
   catalogAlsoCreated: (key: string) => string;
@@ -1114,6 +1123,15 @@ const en: AgentToolMessages = {
   attachmentListHeader: (file, count, bytes) => `${file}: ${count} attachment ${count === 1 ? 'entry' : 'entries'}, ${bytes} bytes.`,
   attachmentUnreferenced: (entry) => `  unreferenced: ${entry}`,
   attachmentForeign: (name) => `  not an attachment entry: ${name}`,
+  projectCopied: (file) => `Copied to ${file}.`,
+  projectCopyNotIncluded: (entry) => `  not included: ${entry}`,
+  projectCopyDamaged: (entry) => `  damaged, copied as found: ${entry}`,
+  badLimit: (option, value, max) => `${option} must be a whole number of bytes from 1 to ${max}; got ${JSON.stringify(value)}.`,
+  limits: (attachmentBytes, repositoryBytes) => `attachmentBytes: ${attachmentBytes} (one file), repositoryBytes: ${repositoryBytes} (all files)`,
+  limitsSaved: (file) => `Saved the limits in ${file}.`,
+  limitsDryRun: (file) => `Would save these limits in ${file}; nothing was written.`,
+  limitsUpgradeNote: () =>
+    'Setting limits saves the file as repository version 3. Lila 1.0.0-beta.15 to 1.0.0-beta.28 and older builds cannot open it; the upgrade cannot be undone.',
   projectShowAttachments: (count, bytes, missing, unreferenced) =>
     `Attachments: ${count} ${count === 1 ? 'entry' : 'entries'}, ${bytes} bytes; missing: ${missing}; unreferenced: ${unreferenced}.`,
   catalogRewritten: (slug, references, removed) =>
@@ -1704,6 +1722,15 @@ const es: AgentToolMessages = {
   attachmentListHeader: (file, count, bytes) => `${file}: ${count} ${count === 1 ? 'entrada de adjunto' : 'entradas de adjuntos'}, ${bytes} bytes.`,
   attachmentUnreferenced: (entry) => `  sin referencias: ${entry}`,
   attachmentForeign: (name) => `  no es una entrada de adjunto: ${name}`,
+  projectCopied: (file) => `Copiado en ${file}.`,
+  projectCopyNotIncluded: (entry) => `  no incluido: ${entry}`,
+  projectCopyDamaged: (entry) => `  dañado, copiado tal cual: ${entry}`,
+  badLimit: (option, value, max) => `${option} debe ser un número entero de bytes entre 1 y ${max}; se recibió ${JSON.stringify(value)}.`,
+  limits: (attachmentBytes, repositoryBytes) => `attachmentBytes: ${attachmentBytes} (un archivo), repositoryBytes: ${repositoryBytes} (todos los archivos)`,
+  limitsSaved: (file) => `Límites guardados en ${file}.`,
+  limitsDryRun: (file) => `Se guardarían estos límites en ${file}; no se escribió nada.`,
+  limitsUpgradeNote: () =>
+    'Fijar límites guarda el archivo como repositorio versión 3. Lila 1.0.0-beta.15 a 1.0.0-beta.28 y las versiones anteriores no pueden abrirlo; la actualización no se puede deshacer.',
   projectShowAttachments: (count, bytes, missing, unreferenced) =>
     `Adjuntos: ${count} ${count === 1 ? 'entrada' : 'entradas'}, ${bytes} bytes; faltan: ${missing}; sin referencias: ${unreferenced}.`,
   catalogRewritten: (slug, references, removed) =>

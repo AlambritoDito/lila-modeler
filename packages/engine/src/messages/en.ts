@@ -161,6 +161,9 @@ const EN_USAGE = `Usage: lila validate <file.bpmn|project.lila> [--process slug]
        lila project show <project.lila> [--json]
        lila project create <path.lila> --name name --bpmn <file.bpmn> [--scenario name=file.json ...]
                            [--force] [--allow-unsimulatable] [--json]
+       lila project copy <project.lila> --out copy.lila [--without-attachments] [--force] [--json]
+       lila project limits <project.lila> [--attachment-bytes n] [--repository-bytes n] [--dry-run]
+                           [--json]
        lila catalog list <project.lila> [--type type] [--json]
        lila catalog show <project.lila> <id> [--type type] [--json]
        lila catalog create <project.lila> --type ${CATALOG_TYPES.join('|')}
@@ -262,6 +265,8 @@ Commands:
              saved runs.
   project    show: lists the processes of a .lila, their scenarios and saved runs. Read only.
              create: makes a new .lila from a .bpmn and optional scenarios.
+             copy: copies a .lila, with or without its attached files. limits: shows or sets
+             the size limits of attached files.
   catalog    list, show, create, update, delete, usages and adopt the roles, units, systems
              and documents of a .lila's catalog (the MCP catalog tools). assess: rates a risk
              on a scale (assess_risk). export: the catalog as
@@ -391,6 +396,17 @@ project create options:
   --force           Replaces an existing file.
   --allow-unsimulatable  Keeps a model with validation errors, as a diagram that does not
                     simulate; the errors are printed as notes.
+
+project copy options:
+  --out file.lila   The copy. It takes every entry as it is, never merging into a file that exists.
+  --without-attachments  Leaves out every attached file; the documents keep their fields.
+  --force           Replaces an existing file (never the project itself).
+
+project limits options:
+  --attachment-bytes n, --repository-bytes n
+                    Writes the limit of one attached file, or of all of them, in bytes (1 to
+                    1073741824). Without them the limits are only printed. A limit removes nothing.
+  --dry-run         Shows the result without writing.
 
 mcp options:
   None. It speaks MCP over stdin/stdout; the paths of the tools resolve against the

@@ -4,28 +4,37 @@
  * writer's; this is the disk half. The MCP server uses none of it but the summary: it takes no path
  * to attach and returns no bytes (§ 15).
  */
-import { constants, existsSync, statSync } from 'node:fs';
-import { open } from 'node:fs/promises';
-import { basename, join } from 'node:path';
+import { createHash } from 'node:crypto';
+import { constants, existsSync, mkdirSync, statSync } from 'node:fs';
+import { open, stat } from 'node:fs/promises';
+import { basename, dirname, join, resolve } from 'node:path';
 
+import { agentToolMessages, messages } from '../messages/index.js';
 import {
+  asVersion3,
   AttachmentError,
   attachFile,
   attachmentOf,
   checkNewAttachment,
+  copyLilaEntries,
   detachFile,
   getCatalogObject,
   isAttachmentEntry,
   limitsOf,
+  referredEntries,
   safeExportName,
   sha256Hex,
+  unsupportedLilaVersion,
+  upgradesToVersion3,
   verifyAttachment,
 } from '../project/index.js';
 import type { AttachmentIndex, LilaPreserved, ProjectDocument } from '../project/index.js';
 import { guarded, writeOperation, type LilaCatalogTarget, type LilaCatalogWrite } from './catalog.js';
-import { writeExportFile } from './exports.js';
+import { assertExportTarget, writeExportFile } from './exports.js';
 import { openLilaProject, writeLilaProject } from './input.js';
-import { attachmentIndexOf, planLilaWrite } from './lilaFile.js';
+import { asProjectIOError, assertWritable, attachmentIndexOf, NewerLilaError, planLilaWrite, readLilaBytes, withLilaLock } from './lilaFile.js';
+import { isLilaPath } from './paths.js';
+import { ProjectIOError, writeReport } from './projectIO.js';
 
 export interface LilaAttachmentSummary {
   /** The entries of § 2.2 the file holds, unreferenced ones included. */
@@ -179,4 +188,105 @@ export async function pruneLilaAttachments(target: LilaCatalogTarget): Promise<r
     });
   }
   return attachmentsRemoved;
+}
+
+/**
+ * `lila project copy` (§ 9.1, § 15): `file` written to `out`, a copy that never merges into what is
+ * there. The input is only read. The destination rules are `writeExportFile`'s (an existing file
+ * needs `overwrite`, the input is never one, a symlink is replaced and not followed), under the
+ * destination's lock, and a `.lila` of a newer format or a read-only one is left as it is.
+ */
+export async function copyLilaProject(request: {
+  readonly file: string;
+  readonly out: string;
+  readonly withoutAttachments?: boolean | undefined;
+  readonly overwrite?: boolean | undefined;
+  readonly locale?: LilaCatalogTarget['locale'];
+}): Promise<{ readonly file: string; readonly attachmentsNotIncluded: readonly string[]; readonly attachmentsDamaged: readonly string[] }> {
+  const { out, withoutAttachments, overwrite } = request;
+  const locale = request.locale ?? 'en';
+  const C = messages(locale).cli;
+  if (!isLilaPath(out)) throw new Error(agentToolMessages(locale).createNotLila(out));
+  const project = await openLilaProject(request.file, { locale });
+  const target = resolve(out).replaceAll('\\', '/');
+  const options = { overwrite, source: project.file, locale };
+  // Before the lock: a destination refused here, the input first of all, is not even locked.
+  assertExportTarget(target, options);
+
+  let copy: ReturnType<typeof copyLilaEntries>;
+  try {
+    copy = copyLilaEntries(project.bytes, { withoutAttachments });
+  } catch (error) {
+    asProjectIOError(error);
+  }
+  // A copy hash-verifies what a document refers to: a mismatch is copied as found and reported.
+  const referred = referredEntries(project.document.catalog ?? []);
+  const measured = new Map<string, { sha256: string; size: number }>();
+  for (const [name, bytes] of Object.entries(copy.entries)) {
+    // `node:crypto`, not `sha256Hex`: tens of thousands of small entries cost seconds through `crypto.subtle`.
+    if (isAttachmentEntry(name) && referred(name)) measured.set(name, { sha256: createHash('sha256').update(bytes).digest('hex'), size: bytes.length });
+  }
+  const report = writeReport(project.document, [], [], (name) => Object.hasOwn(copy.entries, name), measured);
+
+  mkdirSync(dirname(target), { recursive: true });
+  try {
+    await withLilaLock(target, async (held) => {
+      if (overwrite === true && (await stat(target).catch(() => null))?.isFile() === true) {
+        await assertWritable(target);
+        const there = await readLilaBytes(target).catch(() => null);
+        const newer = there === null ? null : unsupportedLilaVersion(there);
+        if (newer !== null) throw new NewerLilaError(basename(target), newer);
+      }
+      // Suspended for longer than the lock lasts: another writer may have saved meanwhile (#1031).
+      if (!(await held())) throw new ProjectIOError('E-ARCHIVO-OCUPADO', '');
+      writeExportFile(target, copy.bytes, options);
+    });
+  } catch (error) {
+    if (error instanceof NewerLilaError) throw new Error(`${error.code}: ${C.lilaNewerVersion(target, error.version)}`);
+    if (error instanceof ProjectIOError && error.code === 'E-ARCHIVO-OCUPADO') throw new Error(C.lilaBusy(target));
+    if (error instanceof ProjectIOError && error.code === 'E-SOLO-LECTURA') throw new Error(C.lilaReadOnly(target));
+    throw error;
+  }
+  return { file: target, attachmentsNotIncluded: report.attachmentsNotIncluded, attachmentsDamaged: report.attachmentsDamaged };
+}
+
+export interface LilaLimits {
+  readonly file: string;
+  /** The limits in effect: the manifest's where valid, the defaults otherwise (§ 2.5). */
+  readonly limits: { readonly attachmentBytes: number; readonly repositoryBytes: number };
+  readonly dryRun: boolean;
+  readonly changed: boolean;
+  readonly written: boolean;
+  /** The write takes a version 1 or 2 file to version 3, the only one whose manifest has `limits`. */
+  readonly wouldUpgrade: boolean;
+}
+
+/**
+ * `lila project limits` (§ 15): the effective limits, after writing the given ones into the
+ * manifest, each an integer the caller checked (1 to `MAX_LIMIT`). Nothing given, nothing written;
+ * a limit never removes an attachment.
+ */
+export async function lilaProjectLimits(
+  request: LilaCatalogTarget & {
+    readonly attachmentBytes?: number | undefined;
+    readonly repositoryBytes?: number | undefined;
+    readonly dryRun?: boolean | undefined;
+  },
+): Promise<LilaLimits> {
+  const { attachmentBytes, repositoryBytes } = request;
+  const locale = request.locale ?? 'en';
+  const project = await openLilaProject(request.file, { locale });
+  const before = project.document;
+  // What the manifest holds, members this build does not know included.
+  const current = (typeof before.limits === 'object' && before.limits !== null && !Array.isArray(before.limits) ? before.limits : {}) as Record<string, unknown>;
+  const given = {
+    ...(attachmentBytes === undefined ? {} : { attachmentBytes }),
+    ...(repositoryBytes === undefined ? {} : { repositoryBytes }),
+  };
+  const changed = Object.entries(given).some(([member, value]) => current[member] !== value);
+  const document = changed ? asVersion3({ ...before, limits: { ...current, ...given } }) : before;
+  const dryRun = request.dryRun === true;
+  const written = changed && !dryRun;
+  if (written) await writeLilaProject(project.processes[0]!, document, locale);
+  return { file: project.file, limits: limitsOf(document), dryRun, changed, written, wouldUpgrade: upgradesToVersion3(before, document) };
 }

@@ -126,7 +126,7 @@ type ReadProject = Pick<LilaProcess, 'document' | 'snapshot' | 'readVersionFile'
 async function readLila(
   file: string,
   locale: Locale,
-): Promise<ReadProject & { readonly preserved: LilaPreserved }> {
+): Promise<ReadProject & { readonly preserved: LilaPreserved; readonly bytes: Uint8Array }> {
   const path = absolute(file);
   // Snapshot first, bytes second: if the file changes in between, the snapshot is the older one
   // and the write is refused, rather than the newer snapshot vouching for older bytes.
@@ -143,7 +143,7 @@ async function readLila(
     const { document, preserved } = decodeLilaArchive(bytes);
     // Its cards are those this session read: a write may take their files out (RM-09 § 3.3).
     rememberLilaCards(path, versionCardPaths(document));
-    return { path, document, preserved, snapshot, readVersionFile: versionFileReader(preserved) };
+    return { path, document, preserved, bytes, snapshot, readVersionFile: versionFileReader(preserved) };
   } catch (error) {
     throw unreadableLila(error, path, locale);
   }
@@ -329,6 +329,8 @@ export async function openLilaProject(
   readonly file: string;
   readonly document: ProjectDocument;
   readonly preserved: LilaPreserved;
+  /** The archive as read, for a copy of it. */
+  readonly bytes: Uint8Array;
   readonly formatVersion: 1 | 2 | 3;
   readonly processes: readonly LilaProcess[];
 }> {
@@ -339,6 +341,7 @@ export async function openLilaProject(
     file: read.path,
     document: read.document,
     preserved: read.preserved,
+    bytes: read.bytes,
     formatVersion: formatVersionOf(read.document) === 3 ? 3 : isVersion2(read.document) ? 2 : 1,
     processes: all.map((p) => lilaProcessOf(read, p, slugs, options.locale)),
   };

@@ -549,21 +549,8 @@ function json(value: unknown): Uint8Array {
   return strToU8(`${JSON.stringify(value, null, 2)}\n`);
 }
 
-/**
- * The canonical entry order: manifest, model, scenarios sorted by name, runs sorted by id; in a
- * version 3 archive the catalog objects next, by type and then id (RM-01 § 1.5); and last the
- * entries `preserved` keeps, attachments first and then the rest, each sorted by name. It is what
- * makes two encodings of the same document byte-identical, and it is the order `lilaEntryNames`
- * reports.
- *
- * `preserved` is what `decodeLilaArchive` returned for the archive this document came from (or
- * `null`): its entries are written back as `placeKeptEntries` places them, never dropped, and an unchanged
- * catalog object is written with the bytes it was read from. A version 3 document whose processes
- * lack an id gets fresh ones here; call `asVersion3` first to keep them stable across saves.
- */
-export function encodeLila(document: ProjectDocument, preserved: LilaPreserved | null = null): Uint8Array<ArrayBuffer> {
-  assertNotSkipped(preserved);
-  const valid = readProjectDocument(document);
+/** The entries of an archive to be written; `put` refuses the names no reader would take back. */
+function archiveFiles() {
   // Without a prototype: a kept entry may be called `__proto__`.
   const files = Object.create(null) as Record<string, [Uint8Array, { mtime: Date; level: 0 | 6 }]>;
   // The readers see a name decoded from UTF-8, which drops a leading U+FEFF and turns a lone surrogate
@@ -579,8 +566,51 @@ export function encodeLila(document: ProjectDocument, preserved: LilaPreserved |
       throw new ProjectFormatError('LILA-ENTRY-PATH', `the entries ${a} and ${b} would have the same name in the archive; rename one of them. Nothing was written.`);
     }
     readAs.set(read, name);
-    files[name] = [bytes, { mtime: FIXED_MTIME, level }];
+    // Attachments are stored, not compressed (RM-01 § 1.5): they usually are already.
+    files[name] = [bytes, { mtime: FIXED_MTIME, level: name.startsWith('attachments/') ? 0 : level }];
   };
+  return { files, put };
+}
+
+/**
+ * The `.lila` `bytes`, which the caller has decoded, written again for a copy (RM-04 § 9.1): every
+ * entry with its content untouched, in its order, so no file is re-serialized. Litter and folder
+ * records stay behind, as in every write. `withoutAttachments` also leaves out all of
+ * `attachments/` (§ 9.3). `entries`: what the copy holds.
+ */
+export function copyLilaEntries(
+  bytes: Uint8Array,
+  options: { readonly withoutAttachments?: boolean | undefined } = {},
+): { readonly bytes: Uint8Array<ArrayBuffer>; readonly entries: Readonly<Record<string, Uint8Array>> } {
+  const source = unzip(bytes);
+  const { files, put } = archiveFiles();
+  const entries = Object.create(null) as Record<string, Uint8Array>;
+  for (const name of Object.keys(source)) {
+    // By the name the copy will be read by.
+    const read = strFromU8(strToU8(name));
+    if (isLitter(read) || read.endsWith('/') || (options.withoutAttachments === true && read.startsWith('attachments/'))) continue;
+    put(name, source[name]!);
+    entries[name] = source[name]!;
+  }
+  return { bytes: zipWithinLimits(files), entries };
+}
+
+/**
+ * The canonical entry order: manifest, model, scenarios sorted by name, runs sorted by id; in a
+ * version 3 archive the catalog objects next, by type and then id (RM-01 § 1.5); and last the
+ * entries `preserved` keeps, attachments first and then the rest, each sorted by name. It is what
+ * makes two encodings of the same document byte-identical, and it is the order `lilaEntryNames`
+ * reports.
+ *
+ * `preserved` is what `decodeLilaArchive` returned for the archive this document came from (or
+ * `null`): its entries are written back as `placeKeptEntries` places them, never dropped, and an unchanged
+ * catalog object is written with the bytes it was read from. A version 3 document whose processes
+ * lack an id gets fresh ones here; call `asVersion3` first to keep them stable across saves.
+ */
+export function encodeLila(document: ProjectDocument, preserved: LilaPreserved | null = null): Uint8Array<ArrayBuffer> {
+  assertNotSkipped(preserved);
+  const valid = readProjectDocument(document);
+  const { files, put } = archiveFiles();
   /** One process's version 1 layout under `prefix` (`''` for a version 1 archive). */
   const putProcess = (prefix: string, process: Pick<ProcessDocument, 'model' | 'scenarios' | 'runs'>, movedFrom?: string): void => {
     // #1147: a model that was not UTF-8 and whose text is unchanged keeps its bytes.
@@ -674,8 +704,7 @@ export function encodeLila(document: ProjectDocument, preserved: LilaPreserved |
     for (const [name, source] of placed) tail.push([name, preserved.entries[source] as Uint8Array]);
   }
   for (const [name, bytes] of tail.sort(([a], [b]) => keptOrder(a, b))) {
-    // Attachments are stored, not compressed (RM-01 § 1.5): they usually are already.
-    put(name, bytes, name.startsWith('attachments/') ? 0 : 6);
+    put(name, bytes);
   }
   return zipWithinLimits(files);
 }

@@ -570,6 +570,11 @@ export interface WriteExportOptions {
   readonly locale?: Locale | undefined;
 }
 
+/** The refusals of `writeExportFile` about what is at `target` now, writing nothing. */
+export function assertExportTarget(target: string, options: WriteExportOptions): void {
+  assertWritable(target, options, options.locale ?? 'en');
+}
+
 function assertWritable(target: string, options: WriteExportOptions, locale: Locale): void {
   assertNotSource(target, options.source, locale);
   if (!existsSync(target)) return;
