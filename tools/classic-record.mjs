@@ -61,6 +61,8 @@ export class Session {
     for (;;) {
       after = await settle(this.page, { busy, quiet });
       after.events = [...this.app.events];
+      // What another script records besides the window (#1088: disk, native dialogs, menu).
+      if (this.more) Object.assign(after, await this.more());
       const said = expect?.(after, before);
       unmet = said === true || said === undefined ? undefined : said || 'the step had no effect';
       if (unmet === undefined || Date.now() > until) break;
