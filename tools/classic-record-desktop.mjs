@@ -608,7 +608,6 @@ async function looseDiagrams(desk) {
   mkdirSync(desk.path('xml-folder'));
   await step(s, 'save it as a folder', saveFolder(s), { answers: [desk.path('xml-folder')], expect: all(wrote('xml-folder/model.bpmn'), saved, noCopy) });
 
-  await step(s, 'Open recent: the loose diagram is not listed', async () => {}, { expect: (a) => true });
   await step(s, 'a second launch with the loose .bpmn', () => desk.again(loose), { expect: all(has('Loose outside'), saved) });
   await step(s, 'a second process on the loose diagram', async () => {
     await s.page.click('button[aria-label="New process"]');
@@ -752,10 +751,12 @@ async function closing(desk) {
   await gone(s, 'close after a map change only: Save', win, ['Save'], all(wrote('hotel.lila'), noCopy));
   s = await launch();
   await halfType(s, 'Half at close');
-  await step(s, 'close with a value half typed: what it asks', win, { answers: ['Cancel'], expect: (a) => true });
+  await step(s, 'close with a value half typed: what it asks', win, { answers: ['Cancel'] });
+  await step(s, 'save what was typed', save(s), { expect: all(holds('hotel.lila', CHECKIN, 'Half at close'), saved) });
 
   // Never saved: the save on closing asks where.
-  await step(s, 'an example', file(s, 'Import BPMN…'), { answers: [(writeFileSync(desk.path('foreign.xml'), readFileSync(desk.path('import.bpmn'))), desk.path('foreign.xml'))], expect: (a) => a.project === 'foreign' || a.project });
+  writeFileSync(desk.path('foreign.xml'), readFileSync(desk.path('import.bpmn')));
+  await step(s, 'a diagram with no file: import an .xml', file(s, 'Import BPMN…'), { answers: [desk.path('foreign.xml')], expect: (a) => a.project === 'foreign' || a.project });
   await rename(s, 'No file yet', 'Task_Close');
   await step(s, 'close: Save, then the save dialog closed', win, { answers: ['Save', null], expect: all(unsaved, hasCopy, nothing) });
   await gone(s, 'close: Save, then a new file', win, ['Save', desk.path('new.lila')], all(wrote('new.lila'), noCopy));
@@ -777,20 +778,20 @@ async function closing(desk) {
 }
 
 /** Every export of the native menu, closed, failed and written; printing and the other items. */
-async function exports_(desk) {
+async function exporting(desk) {
   const s = await desk.launch({ args: [desk.path('hotel.lila')] });
   await ready(s);
   await step(s, 'launched', async () => {}, { expect: saved });
   mkdirSync(desk.path('out'));
   mkdirSync(desk.path('out', 'a-folder'));
-  const all_ = [['Export diagram as SVG…', 'svg'], ['Export diagram as PNG…', 'png'], ['Export diagram as PDF…', 'pdf'], ['Export process document (Word)…', 'docx'], ['Export process document (HTML)…', 'html']];
-  for (const [label, kind] of all_) {
+  const kinds = [['Export diagram as SVG…', 'svg'], ['Export diagram as PNG…', 'png'], ['Export diagram as PDF…', 'pdf'], ['Export process document (Word)…', 'docx'], ['Export process document (HTML)…', 'html']];
+  for (const [label, kind] of kinds) {
     await step(s, `${label} closed`, file(s, label), { answers: [null], expect: all(asked('save'), nothing, saved) });
     await step(s, `${label} fails`, file(s, label), { answers: [desk.path('out', 'a-folder')], expect: all(nothing, saved, (a) => a.live.length > 0 || 'no notice') });
     await step(s, label, file(s, label), { answers: [desk.path('out', `export.${kind}`)], expect: all(wroteOnly(`out/export.${kind}`), saved) });
   }
   await step(s, 'Print…', file(s, 'Print…'), { expect: all((a) => a.prints.length === 1 || 'nothing printed', nothing, notAsked) });
-  for (const [kind, label] of [['csv', 'Export CSV'], ['xlsx', 'Export Excel']]) {
+  for (const [kind, label] of [['csv', 'Export CSV'], ['xlsx', 'Export XLSX']]) {
     await step(s, `RACI: ${label}`, async () => { await file(s, 'RACI matrix…')(); await button(s, label)(); }, { answers: [desk.path('out', `raci.${kind}`)], expect: wroteOnly(`out/raci.${kind}`) });
     await step(s, `RACI: close after ${label}`, () => s.key('Escape'), { expect: answered });
   }
@@ -816,6 +817,7 @@ async function exports_(desk) {
   await step(s, 'menu: Documentation', menu(s, 'Help', 'Documentation'), { expect: (a) => a.opened.length === 1 || 'no page' });
   await step(s, 'menu: Report a problem…', menu(s, 'Help', 'Report a problem…'), {});
   await step(s, 'close the report', () => s.key('Escape'), {});
+  await step(s, 'save before leaving', save(s), { expect: saved });
   await step(s, 'menu: Preferences…', file(s, 'Preferences…'), { expect: question });
   await step(s, 'Spanish', () => s.page.click('dialog.ajustes [role=radio]:has-text("Español")'), { expect: (a) => a.menu?.some((l) => l.startsWith('Archivo')) || 'the menu is still in English' });
   await step(s, 'close the preferences', () => s.key('Escape'), { expect: answered });
@@ -824,7 +826,7 @@ async function exports_(desk) {
   await step(again, 'the next launch keeps the language', async () => {}, { expect: all(welcomed, (a) => a.page.lang === 'es' || a.page.lang) });
 }
 
-export const PARTS = { welcome: welcomeScreen, lila: lilaFile, doors, loose: looseDiagrams, recovery, closing, exports: exports_ };
+export const PARTS = { welcome: welcomeScreen, lila: lilaFile, doors, loose: looseDiagrams, recovery, closing, exports: exporting };
 
 // --- the script ------------------------------------------------------------------------------------
 
