@@ -930,6 +930,10 @@ export const en: Catalog = {
       `"${name}" is not a scenario name inside a .lila: use a flat <name>.scenario.json, without folders.`,
     lilaBusy: (file) =>
       `another program is saving ${file} right now; nothing was written. Try again in a moment.`,
+    lilaReadOnly: (file) =>
+      `${file} is read-only; nothing was written. Make it writable, or save to another file.`,
+    lilaBrokenLink: (file) =>
+      `${file} is a symbolic link that leads to no file; nothing was written. Point it at an existing file, or remove the link.`,
     lilaChangedOnDisk: (file) =>
       `${file} changed on disk while this call was working on it; nothing was written. Try again.`,
 
@@ -1112,6 +1116,8 @@ export const en: Catalog = {
       `the attribute ${attribute} of "${element}" is not BPMN and would be written without its prefix; remove it, write it without the prefix, or give it a namespace of its own`,
     lossDanglingRef: (property, ref, element) =>
       `"${element}" refers to "${ref}" (${property}), an id no element has, and what this change makes of "${element}" has no place for that reference; remove the reference from the model first, or leave "${element}" out of the change`,
+    lossListAttribute: (tag, id, line) =>
+      `line ${line}: <${tag}>${id === '' ? '' : ` "${id}"`} writes its list "options" as an XML attribute, which cannot be kept; put one <lila:option value="…"/> element inside it for each option`,
     lossOther: (detail) => `${detail} (the BPMN reader would drop this content; remove or correct it in the file)`,
     prefixInUse: (prefix, iri) => `this file uses the prefix "${prefix}" for ${iri}, so it cannot be written.`,
     editUnknownId: (id) => `"${id}" is not the id of an element of the model.`,

@@ -27,7 +27,10 @@
  * (atomic, under the cross-process lock, refused when the file changed since it was read); every
  * other process is carried through unchanged, and nothing is written on a dry run.
  */
-import { agentToolMessages, type Locale } from '../messages/index.js';
+import { statSync } from 'node:fs';
+import { resolve } from 'node:path';
+
+import { agentToolMessages, messages, type Locale } from '../messages/index.js';
 import { mapUseKeys, processMapUses } from '../project/map-ops.js';
 import { callActivitiesOf, detachProcess, MapError, nextScenarioRevisions, processesOf, processIds, withoutPoolLinksTo, withProcesses, type ProcessDocument, type ProjectDocument } from '../project/index.js';
 import { resolveScenarioPath } from '../scenario.js';
@@ -189,6 +192,9 @@ export async function deleteLilaProcess(request: DeleteLilaProcessRequest): Prom
   const locale = request.locale ?? 'en';
   const T = agentToolMessages(locale);
   const dryRun = request.dryRun === true;
+  // #1042: a folder is named as such, not as the `EISDIR` of reading it.
+  const path = resolve(request.file).replaceAll('\\', '/');
+  if (statSync(path, { throwIfNoEntry: false })?.isDirectory() === true) throw new Error(messages(locale).cli.processNotLila(path));
   const input = await openLilaProcess(request.file, { process: request.process, locale });
   const deleted = input.process;
   if (input.slugs.length < 2) throw new Error(T.manageLastProcess(deleted.slug, input.file));

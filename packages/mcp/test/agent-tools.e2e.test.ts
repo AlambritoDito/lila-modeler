@@ -25,6 +25,7 @@ import { hotelTables } from '../../engine/test/project/fixtures/hotel-tables.js'
 import { DATA_LEAK, NO_SHOW, RECONCILIATION, riskHotelLila, SCALE_5X5, TOKENISATION } from '../../engine/test/project/fixtures/risk-hotel.js';
 import { INSIGHTS_CATALOG, insightsHotelLila } from '../../engine/test/project/fixtures/insights-hotel.js';
 import { kpiHotelLila } from '../../engine/test/project/fixtures/kpi-hotel.js';
+import { APPLICATIONS_MAP_ID, mapKindsHotelArchive, PAYMENT_GATEWAY, PROPERTY_SYSTEM } from '../../engine/test/project/fixtures/map-kinds-hotel.js';
 import { leakyHotelLila } from '../../engine/test/project/fixtures/insights-leaky.js';
 import { encodeLila as encodeLilaV1 } from '../../engine/test/project/fixtures/lila-v1.js';
 
@@ -668,4 +669,22 @@ test('#1156: dependsOnRefs is written with the bytes of `lila catalog update --d
   expect(entry('dep-mcp.lila')).toBe(entry('dep-cli.lila'));
   expect((await call('find_usages', { project: 'dep-mcp.lila', id: pay })).text).toContain('"field": "dependsOnRefs"');
   expect((await call('update_catalog_object', { project: 'dep-mcp.lila', id: pms, baseRevision: 2, dependsOnRefs: [pms] })).text).toContain('cannot depend on itself');
+}, 120_000);
+
+test('the catalog tools and the objects that maps show (#1157)', async () => {
+  const file = join(temp, 'kinds.lila');
+  writeFileSync(file, mapKindsHotelArchive());
+  const settled = readFileSync(file);
+  const json = async (name: string, args: Record<string, unknown>): Promise<Record<string, any>> => {
+    const result = await call(name, { project: 'kinds.lila', ...args });
+    expect(result.isError, `${name}: ${result.text}`).toBe(false);
+    return JSON.parse(result.text) as Record<string, any>;
+  };
+  expect((await json('find_usages', { id: PROPERTY_SYSTEM })).mapUses).toEqual([{ map: APPLICATIONS_MAP_ID, node: 'node-pms000000001' }]);
+  expect((await json('find_usages', {})).mapUses[`system/${PAYMENT_GATEWAY}`]).toEqual([{ map: APPLICATIONS_MAP_ID, node: 'node-pay000000001' }]);
+  const refused = await call('delete_catalog_object', { project: 'kinds.lila', id: PAYMENT_GATEWAY });
+  expect(refused.text).toContain(`map ${APPLICATIONS_MAP_ID}/node-pay000000001`);
+  expect((await json('delete_catalog_object', { id: PAYMENT_GATEWAY, removeReferences: true, dryRun: true })).maps).toEqual([APPLICATIONS_MAP_ID]);
+  expect(readFileSync(file)).toEqual(settled);
+  expect((await json('delete_catalog_object', { id: PAYMENT_GATEWAY, removeReferences: true })).maps).toEqual([APPLICATIONS_MAP_ID]);
 }, 120_000);
