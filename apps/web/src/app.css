@@ -5824,6 +5824,9 @@ summary.resumen-cabeza:hover { background: var(--bg-hover); }
 .importar-kpi .registro-cuerpo { overflow-wrap: break-word; }
 .importar-kpi-avisos { flex: none; max-height: 40%; overflow: auto; overflow-wrap: break-word; }
 .importar-kpi-avisos p { border-bottom: 1px solid var(--border); color: var(--status-warning); margin: 0; padding: calc(8px * var(--espacio, 1)) 16px; }
+.importar-kpi-avisos:has(> button) p { border-bottom: 0; }
+.importar-kpi-avisos > button { margin: 0 16px calc(8px * var(--espacio, 1)); }
+.importar-kpi-avisos:has(> button) { border-bottom: 1px solid var(--border); }
 .importar-kpi-avisos.importado p { color: var(--fg-primary); }
 .importar-kpi h3 { font-size: 1em; margin: 16px 0 6px; }
 .importar-kpi input[type='file'] { max-width: 100%; }

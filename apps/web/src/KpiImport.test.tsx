@@ -238,6 +238,80 @@ describe('the preview of #971', () => {
     }
   });
 
+  /** `CONFLICT` with other values for what row 3 (4.6) and row 5 (5.2) of the sheet discard. */
+  const stored = (d: ProjectDocument, row3 = 4.6, row5 = 5.2): ProjectDocument =>
+    withMeasurements(d, [{ ...CONFLICT, measurements: CONFLICT.measurements.map((m) => (m.value === 4.6 ? { ...m, value: row3 } : m.value === 5.2 ? { ...m, value: row5 } : m)) }]);
+  const same = K.cuentas(1, 2, 0, 3);
+  const click = async (b: HTMLElement, detail = 1): Promise<void> => { await act(async () => { b.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail })); }); };
+
+  it('compares each new plan with the last one the person had, until they go on', async () => {
+    const b = await mount(await hotel());
+    await pick(AC);
+    await tick();
+    const start = b.document;
+    await b.change(stored(start, 7777));
+    expect(seen(CHANGED).textContent).toBe(K.cambiado(same, same, '3', 0));
+    await b.change(stored(start, 7777, 8888));
+    expect(seen(CHANGED).textContent).toBe(K.cambiado(same, same, '3, 5', 0));
+    // Row 3 is back to what the person had read.
+    await b.change(stored(start, 4.6, 8888));
+    expect(seen(CHANGED).textContent).toBe(K.cambiado(same, same, '5', 0));
+    expect(button(K.aplicar).disabled).toBe(true);
+    // A new name only: the notice stays, and the button keeps the focus.
+    button(K.seguir).focus();
+    await b.change({ ...b.document, catalog: KPI_CATALOG.map((o) => (o.id === CHECK_IN_TIME ? { ...o, name: 'Renamed' } : o)) });
+    expect(document.activeElement).toBe(button(K.seguir));
+    // All of it back: nothing to say, and Apply does what was read first.
+    await b.change(stored(start));
+    expect(text()).not.toContain(CHANGED);
+    expect(button(K.seguir)).toBeUndefined();
+    expect(button(K.aplicar).disabled).toBe(false);
+    // Once accepted, that plan is the one to compare with.
+    await b.change(stored(start, 7777));
+    await press(K.seguir);
+    await b.change(stored(start, 7777, 8888));
+    expect(seen(CHANGED).textContent).toBe(K.cambiado(same, same, '5', 0));
+    expect(b.writes).toBe(0);
+  });
+
+  it('writes a new plan only once it was accepted, whichever way the plan changed', async () => {
+    for (const silent of [false, true]) {
+      const b = await mount(await hotel());
+      await pick(AC);
+      await tick();
+      const start = b.document;
+      const apply = button(K.aplicar);
+      apply.focus();
+      // The press began before the new plan; its click comes after it.
+      apply.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, detail: 1 }));
+      await b.change(stored(start, 7777), silent);
+      if (silent) await click(apply);
+      seen(CHANGED);
+      await click(apply);
+      await click(apply);
+      expect(b.writes).toBe(0);
+      expect(apply.disabled).toBe(true);
+      expect(document.getElementById(apply.getAttribute('aria-describedby')!)).toBe(button(K.seguir));
+      // A press that began on the button of an earlier notice does not accept the next plan.
+      const early = button(K.seguir);
+      await b.change(stored(start, 7777, 8888));
+      seen(CHANGED);
+      expect(early.isConnected).toBe(false);
+      await click(button(K.seguir), 2);
+      expect(apply.disabled).toBe(true);
+      await click(button(K.seguir));
+      expect(document.activeElement).toBe(apply);
+      const held = new KeyboardEvent('keydown', { key: 'Enter', repeat: true, bubbles: true, cancelable: true });
+      apply.dispatchEvent(held);
+      expect(held.defaultPrevented).toBe(true);
+      expect(b.writes).toBe(0);
+      await click(apply);
+      seen(K.hecho(1, 2, T.catalogo.deshacer));
+      expect(values(b.document, '2026-11-30')).toEqual([4.4]);
+      desmontar.pop()!();
+    }
+  });
+
   it('keeps the focus on the «Replace» box, and says every outcome over the list', async () => {
     const b = await mount(await hotel());
     await pick(AC);

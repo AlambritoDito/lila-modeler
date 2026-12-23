@@ -4,7 +4,8 @@
  *
  * Nothing about KPIs is computed here and no row is changed: what is listed is `planMeasurementImport`
  * over the document `documento` gives, and `onAplicar` writes it (`kpiWrite.ts`). When the document
- * changes, or the write finds it changed, the file is planned again and that is said.
+ * changes, or the write finds it changed, the file is planned again, that is said, and Apply waits
+ * until the person goes on with the new plan.
  *
  * Every stored value that would go has its own line. The sheet is untrusted: every name, id and
  * header renders as text, and nothing is looked up on a plain object.
@@ -15,6 +16,7 @@ import {
 } from '@lila-modeler/engine/project';
 import { WorkbookReadError, type ReadSheet } from '@lila-modeler/engine/scenario-sheets';
 import { useEffect, useId, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { AvisoConfirmacion, sinDobleClic, type Aviso } from './confirmacion';
 import { useStrings } from './i18n';
 import { MAX_BYTES, unCuadro } from './ImportarCatalogo';
@@ -88,6 +90,7 @@ export function KpiImport({ documento, leer, revision, apertura, mostrarIds, onA
   const dialogo = useRef<HTMLDialogElement>(null);
   const entrada = useRef<HTMLInputElement>(null);
   const cerrarBoton = useRef<HTMLButtonElement>(null);
+  const aplicarBoton = useRef<HTMLButtonElement>(null);
   const previo = useRef(document.activeElement as HTMLElement | null);
   const restaurar = useAnfitrion();
   const abierto = useRef(apertura).current;
@@ -95,6 +98,11 @@ export function KpiImport({ documento, leer, revision, apertura, mostrarIds, onA
   const [leyendo, setLeyendo] = useState(false);
   /** What just happened. It is shown over the list and takes the focus, off Apply (#1045). */
   const [aviso, setAviso] = useState<Aviso | null>(null);
+  /**
+   * While a new plan waits to be accepted: `antes`, the last one the person had, which every later plan
+   * is compared with, and `vez`, which notice this is. Apply is off meanwhile, also for a click on its way.
+   */
+  const [pendiente, setPendiente] = useState<{ readonly antes: MeasurementPlan; readonly vez: number } | null>(null);
   const [hecho, setHecho] = useState(false);
   const [limites, setLimites] = useState({ sustituidas: FILAS_POR_TANDA, rechazadas: FILAS_POR_TANDA, nuevas: FILAS_POR_TANDA });
   const [nombres, setNombres] = useState<ReadonlyMap<string, ReadonlyMap<string, string>>>(new Map());
@@ -125,11 +133,19 @@ export function KpiImport({ documento, leer, revision, apertura, mostrarIds, onA
     setLimites({ sustituidas: FILAS_POR_TANDA, rechazadas: FILAS_POR_TANDA, nuevas: FILAS_POR_TANDA });
   }
 
-  /** The file planned again under the person: what differs is said, and Apply loses the focus. */
-  function cambiado(antes: Informe, plan: MeasurementPlan): void {
-    mostrar({ archivo: antes.archivo, plan });
-    const filas = filasDistintas(antes.plan, plan);
-    setAviso({ texto: T.cambiado(cuentas(S, antes.plan), cuentas(S, plan), filas.slice(0, CITADOS).join(', '), Math.max(0, filas.length - CITADOS)), fin: false });
+  /** The file planned again under the person: what differs from the plan they had is said and waits for them. */
+  function cambiado(archivo: string, actual: MeasurementPlan, plan: MeasurementPlan): void {
+    const antes = pendiente?.antes ?? actual;
+    mostrar({ archivo, plan });
+    if (samePlan(plan, antes)) { setPendiente(null); setAviso(null); return; }
+    const filas = filasDistintas(antes, plan);
+    setPendiente({ antes, vez: (pendiente?.vez ?? 0) + 1 });
+    setAviso({ texto: T.cambiado(cuentas(S, antes), cuentas(S, plan), filas.slice(0, CITADOS).join(', '), Math.max(0, filas.length - CITADOS)), fin: false });
+  }
+  /** The notice stays: it says what differs until the person acts. */
+  function seguir(): void {
+    flushSync(() => setPendiente(null));
+    aplicarBoton.current?.focus();
   }
   const fallo = (texto: string): void => setAviso({ texto, fin: true });
 
@@ -151,6 +167,7 @@ export function KpiImport({ documento, leer, revision, apertura, mostrarIds, onA
     usado.current = true; // Nothing is applied while another file or option is being planned.
     setLeyendo(true);
     setAviso(null);
+    setPendiente(null);
     setHecho(false);
     return turno.current;
   }
@@ -180,7 +197,7 @@ export function KpiImport({ documento, leer, revision, apertura, mostrarIds, onA
     const plan = planMeasurementImport(documento(), informe.plan.sheets, { replace: informe.plan.replace });
     // Also when nothing differs, so that the names are those of now.
     if (samePlan(plan, informe.plan)) { setInforme({ archivo: informe.archivo, plan }); return; }
-    cambiado(informe, plan);
+    cambiado(informe.archivo, informe.plan, plan);
   }, [revision]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => { if (apertura !== abierto) cerrar(); }, [apertura]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -201,7 +218,7 @@ export function KpiImport({ documento, leer, revision, apertura, mostrarIds, onA
   useFocoDentro(dialogo, cerrarBoton, [informe, hecho]);
 
   function aplicar(): void {
-    if (usado.current || informe === null) return;
+    if (usado.current || informe === null || pendiente !== null) return;
     usado.current = true;
     setAviso(null);
     let intento: ImportAttempt | Busy;
@@ -214,7 +231,7 @@ export function KpiImport({ documento, leer, revision, apertura, mostrarIds, onA
     switch (intento.state) {
       case 'busy': usado.current = false; setAviso({ texto: T.ocupado, fin: false }); return;
       case 'gone': cerrar(); return;
-      case 'asked': cambiado(informe, intento.says.plan); return;
+      case 'asked': cambiado(informe.archivo, informe.plan, intento.says.plan); return;
       case 'unchanged': importado(0, 0); return;
       case 'done': importado(intento.added, intento.replaced);
     }
@@ -309,6 +326,8 @@ export function KpiImport({ documento, leer, revision, apertura, mostrarIds, onA
       <div className={hecho ? 'importar-kpi-avisos importado' : 'importar-kpi-avisos'}>
         {leyendo && <p className="catalogo-vacio" role="status">{T.leyendo}</p>}
         {aviso !== null && <AvisoConfirmacion aviso={aviso} detalle={`${base}-cuentas`} />}
+        {/* A new button for each notice: a press that began on the one before does not accept this plan. */}
+        {pendiente !== null && !nada && <button key={pendiente.vez} id={`${base}-seguir`} type="button" className="boton" onClickCapture={sinDobleClic} onClick={seguir}>{T.seguir}</button>}
       </div>
       <div className="registro-cuerpo" role="region" aria-labelledby={`${base}-titulo`} tabIndex={0}>
         <label className="importar-kpi-archivo">
@@ -356,7 +375,7 @@ export function KpiImport({ documento, leer, revision, apertura, mostrarIds, onA
       <div className="importar-kpi-pie">
         {porQueNada !== null && !hecho && <p id={`${base}-nada`} className="catalogo-nota" role="status">{porQueNada}</p>}
         {informe !== null && !hecho && (
-          <button type="button" className="boton primario" disabled={nada || leyendo} aria-describedby={porQueNada === null ? undefined : `${base}-nada`} onClickCapture={sinDobleClic} onClick={aplicar}>
+          <button ref={aplicarBoton} type="button" className="boton primario" disabled={nada || leyendo || pendiente !== null} aria-describedby={porQueNada !== null ? `${base}-nada` : pendiente !== null ? `${base}-seguir` : undefined} onClickCapture={sinDobleClic} onClick={aplicar}>
             {T.aplicar}
           </button>
         )}

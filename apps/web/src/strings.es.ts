@@ -2544,6 +2544,7 @@ export const es: Strings = {
     ocupado: 'No se escribió nada: se está leyendo o guardando un archivo. Vuelve a intentarlo cuando termine.',
     hecho: (nuevas: number, sustituidas: number, deshacer: string): string =>
       (nuevas + sustituidas === 0 ? 'No cambió nada.' : `Importado: ${nuevas} ${nuevas === 1 ? 'agregado' : 'agregados'}, ${sustituidas} ${sustituidas === 1 ? 'reemplazado' : 'reemplazados'}. «${deshacer}» lo revierte todo.`),
+    seguir: 'Seguir con el plan nuevo',
     aplicar: 'Aplicar',
     cancelar: 'Cancelar',
     cerrar: 'Cerrar',

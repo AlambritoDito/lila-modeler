@@ -2640,6 +2640,7 @@ export const en = {
     ocupado: 'Nothing was written: a file is being read or saved. Try again when it finishes.',
     hecho: (nuevas: number, sustituidas: number, deshacer: string): string =>
       (nuevas + sustituidas === 0 ? 'Nothing changed.' : `Imported: ${nuevas} added, ${sustituidas} replaced. «${deshacer}» takes it all back.`),
+    seguir: 'Go on with the new plan',
     aplicar: 'Apply',
     cancelar: 'Cancel',
     cerrar: 'Close',
