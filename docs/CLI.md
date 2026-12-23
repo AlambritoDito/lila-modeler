@@ -140,6 +140,8 @@ the app uses:
   (another engine version or platform), they are left out and a note on stderr says why
   (`docs/RESULTS_FORMAT.md` § 12).
 
+`lila export map <project.lila|folder> <map id>` draws a map; see [`map`](#map-1161).
+
 **A project folder** (#745, `docs/PROJECT_FORMAT.md`) is taken by `diagram`, `doc` and `results` in place of
 the `.lila`, named by itself or by its `lila-project.json`, and gives the same files as the `.lila`
 of those contents, byte order marks included (`docs/PROJECT_FORMAT.md`). A folder without that manifest is refused, and so is one whose manifest is broken
@@ -790,11 +792,15 @@ and a project folder is refused.
 - `lila insights object <project.lila> --id id [--type type]`: the card of a role, unit, system,
   document, risk or control: its fields and references, the processes and objects that use it and,
   for a role, its holders and pool links; for a risk, both assessments. `--type` is needed when
-  objects of several types have the id.
+  objects of several types have the id. An object that maps show also lists those nodes (map, node,
+  name and the group it is in), and its workbook has a `Maps` sheet.
 - `lila insights summary <project.lila>`: activities without a responsible, unresolved references,
   calls, pool links and map targets, unused objects, risks without a control or an assessment and
   elements with an uncontrolled risk. Each section says how much it examined, whether it was not
-  checked and why, and whether it is partial because a process could not be read.
+  checked and why, and whether it is partial because a process could not be read. A map node whose
+  object is missing is a map target with its type and id, and an unused object that maps show says on
+  how many (`onMaps` in `--json`; the `On maps` column, only when a row has it). Without `--persons`,
+  a person's id a map node names is left out, also as the name of a box that has none of its own.
 
 - `lila insights sipoc <project.lila> [--process slug] [--csv out.csv]`: the SIPOC table of one
   process ([SIPOC_AND_IMPACT.md](SIPOC_AND_IMPACT.md) § 4): a block per `bpmn:process` of its model
@@ -812,7 +818,12 @@ and a project folder is refused.
   a person or a position, or a process (`--type process`, by its id or slug; when the slug of one
   process is the id of another, the id wins). `--type` is needed only when the id belongs to objects
   of two types, processes included, and the error names them. It lists the objects, elements,
-  processes and map nodes reached, direct and indirect apart, then the loops and how many processes
+  processes and map nodes reached, direct and indirect apart. A system reaches the systems that
+  depend on it (`dependsOnRefs`), never the ones it depends on. A map node shows a reached process or
+  an object ([MAP_KINDS.md](MAP_KINDS.md) § 11.3): the subject, or a system or document the report
+  follows, not one that is only listed because a role owns it. In `--json` such a row has `object`
+  (`{ type, id }`) instead of `process`; in the CSV and the workbook its `process` is empty and
+  `through` holds `<type>/<id>`. Then come the loops, of calls, units or systems, and how many processes
   were read, how many calls resolve to no process and how many ambiguous ones could also reach the
   report. With an unreadable process it says first that the report is partial and names it; with
   nothing reached, `Nothing found in N processes.` `--json` prints the report, which is also what
@@ -843,6 +854,73 @@ without an impact report) exits `1`.
 npx lila insights summary examples/pedido.lila
 ```
 Exit code: `0`.
+
+## `map` (#1161)
+
+Read-only views of the maps of a `.lila` or a project folder (named by itself or by its
+`lila-project.json`): the same answers as the MCP tools `list_maps`, `get_map` and `export_map`
+([MAP_KINDS.md](MAP_KINDS.md) § 14). Maps are created and edited in the app. No command writes the
+project.
+
+- `lila map list <project.lila> [--json]`: the maps by name, then id, each with its `id`, `name`,
+  `kind` (absent for a process map), `description`, `revision` and how many `nodes`, `links` and
+  `warnings` it has. The map files that were not loaded are warnings on stderr, or `problems` in
+  `--json`. A project without maps prints `No maps.` and exits `0`.
+- `lila map show <project.lila> <map id> [--json]`: one map. `--json` prints `{ file, map,
+  unreadable, notListed, nodes, links, relations, warnings }`: `nodes` in file order, without
+  geometry, with `name` as the box shows it, `parent`, `target` (`type`, `id`, `slug` for a
+  process, `resolved`) and, for an object, `usedBy`, the number of processes that use it;
+  `relations` (`depends-on`, `uses`) are read from the catalog and the processes, never from the
+  map, and name node ids. At most 4000 are listed; `notListed` counts the rest, and the text says
+  `N relations are left out (limit 4,000).` A process that cannot be read is in `unreadable`, and
+  then `usedBy` and `relations` are a minimum.
+- `lila export map <project.lila> <map id> [--out file.svg] [--force]`: the map as SVG, paper look,
+  with its relations and uses. Without `--out` it prints the SVG on stdout, with nothing added.
+  With it, an existing file is not replaced without `--force`, and no file of the project ever is.
+
+Each takes `--locale en|es`, the language of the warnings and texts. A map is named by its id,
+never by its name: an unknown id exits `1` with `LILA-NO-MAP`. In a box, its target or a warning, a
+person's id written where a process, a map or an object is expected reads
+`a person (name left out)`; no option prints it.
+
+```bash
+npx lila map list examples/pedido.lila
+```
+Exit code: `0`.
+
+The example project has no maps, so these two refuse the id:
+
+```bash
+npx lila map show examples/pedido.lila map-app1icat10n1
+```
+Exit code: `1`.
+
+```bash
+npx lila export map examples/pedido.lila map-app1icat10n1
+```
+Exit code: `1`.
+
+`lila map show hotel.lila map-app1icat10n1 --json`, shortened:
+
+```text
+{
+  "file": "/work/hotel.lila",
+  "map": { "id": "map-app1icat10n1", "name": "Applications", "kind": "applications", "revision": 1 },
+  "unreadable": [],
+  "notListed": 0,
+  "nodes": [
+    { "id": "node-pms000000001", "kind": "object", "name": "Property system",
+      "target": { "type": "system", "id": "system-h0pms00000a1", "resolved": true }, "usedBy": 1 },
+    …
+  ],
+  "links": [],
+  "relations": [
+    { "relation": "depends-on", "from": "node-pms000000001", "to": "node-pay000000001", "drawn": true },
+    …
+  ],
+  "warnings": []
+}
+```
 
 ## `kpi` (#965, #966)
 

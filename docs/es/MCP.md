@@ -3,7 +3,7 @@
 > Leer en: [English](../MCP.md)
 
 `packages/mcp` (`@lila-modeler/mcp`) es un servidor [MCP](https://modelcontextprotocol.io) por stdio sobre
-`@lila-modeler/engine`, sin lógica propia: cincuenta y una tools, sobre el mismo pipeline de validación y
+`@lila-modeler/engine`, sin lógica propia: cincuenta y cuatro tools, sobre el mismo pipeline de validación y
 simulación que la CLI — ver [`docs/es/CLI.md`](CLI.md) para ese mismo pipeline manejado desde una
 terminal en vez de un cliente MCP.
 
@@ -883,6 +883,8 @@ se rechaza y no se escribe nada.
   unidad, sistema, documento, riesgo o control: `{ object, references, processUses, objectUses,
   unreadable }`, más `holders` y `poolLinks` en un rol e `inherent`, `residual` y `controls` en un
   riesgo. `type` hace falta cuando objetos de varios tipos tienen el id (el error los nombra).
+  Un objeto que los mapas muestran tiene además `mapUses`, cada uno
+  `{ map, mapName, node, nodeName, group? }`.
 - **`get_repository_summary({ project, section?, offset?, persons?, locale? })`** — devuelve
   `unreadable` y nueve secciones: `activitiesWithoutResponsible`, `unresolvedReferences`,
   `unresolvedCalls`, `unresolvedPoolLinks`, `unresolvedMapTargets`, `unusedObjects`,
@@ -890,6 +892,9 @@ se rechaza y no se escribe nada.
   `{ checked, examined, total, rows, partial? }`; una sin revisar, `{ checked: false, reason }`.
   Cada sección trae como mucho 500 `rows` (menos si la página fuera demasiado grande); el resto se
   pide con `section` y `offset`. `total` es el único miembro que no tiene el `--json` de la CLI.
+  Una fila de `unresolvedMapTargets` nombra lo que falta en `process`, `missingMap` o
+  `missingObject: { type, id }`; una fila de `unusedObjects` cuyo objeto está en algún mapa tiene
+  `onMaps`, el número de mapas.
 - **`get_process_sipoc({ project, process?, persons?, locale? })`** — devuelve la tabla SIPOC de un
   proceso ([`docs/es/SIPOC_AND_IMPACT.md`](SIPOC_AND_IMPACT.md) § 4): `{ id?, slug, name, checked,
   tables, outside }`, o `unreadable` en vez de `tables` y `outside`. Cada tabla es un
@@ -904,7 +909,9 @@ se rechaza y no se escribe nada.
   cambia, ¿a qué llega?» ([`docs/es/SIPOC_AND_IMPACT.md`](SIPOC_AND_IMPACT.md) § 6) para un objeto
   del catálogo que no sea una persona ni una posición, o un proceso (`type: "process"`, por su id o
   slug; gana el id). A diferencia de `find_usages` (un paso, solo ids) y `get_object_card` (qué es el
-  objeto y dónde se usa, un paso), sigue todos los pasos. `type` solo hace falta cuando el id es de
+  objeto y dónde se usa, un paso), sigue todos los pasos: un sistema alcanza además a los sistemas
+  que dependen de él. Una fila de `maps` tiene `process` (un nodo que muestra un proceso alcanzado) u
+  `object` (`{ type, id }`: un nodo que muestra el sujeto o un sistema o documento seguido). `type` solo hace falta cuando el id es de
   objetos de dos tipos. Devuelve `{ subject, partial, processesRead, unresolvedCalls, ambiguousCalls }`
   y seis listas, `objects`, `elements`, `processes`, `maps`, `cycles` y `unreadable`, cada una
   `{ total, rows, nextOffset? }`; las filas son las de `lila insights impact --json`, y `distance` 1
@@ -943,6 +950,44 @@ escenarios o corridas que el proyecto no pudo leer vienen en un segundo texto,
 
 ```json
 { "name": "get_repository_summary", "arguments": { "project": "hotel.lila", "section": "unusedObjects", "offset": 500 } }
+```
+
+## Mapas
+
+Tres tools de solo lectura (`readOnlyHint: true`) que responden lo mismo que
+`lila map list|show --json` y `lila export map` ([`docs/es/CLI.md`](CLI.md),
+[MAP_KINDS.md](../MAP_KINDS.md) § 14). `project` es un `.lila`, una carpeta de proyecto o su
+`lila-project.json`; ninguna tool lo escribe. `map` es el id del mapa: un mapa nunca se busca por su
+nombre, y un id desconocido es `LILA-NO-MAP`.
+
+- **`list_maps({ project, offset?, locale? })`** — devuelve `{ file, maps, problems }`. `maps` es
+  `{ total, rows }` con como máximo 500 filas, por nombre y después por id, cada una `{ id, name,
+  kind?, description?, revision, nodes, links, warnings }` (las tres últimas son números);
+  `problems` lista los archivos de mapa que no se cargaron.
+- **`get_map({ project, map, section?, offset?, locale? })`** — devuelve `{ file, map, unreadable,
+  notListed, nodes, links, relations, warnings }`. Las cuatro listas son `{ total, rows }` con como
+  máximo 500 filas: pide las siguientes con `section` + `offset` (la respuesta trae entonces solo
+  esa lista). Vienen menos filas cuando una página sería demasiado grande. `notListed` es el número
+  de relaciones por encima del límite de 4000, que `total` no cuenta. Los nodos no traen geometría;
+  qué procesos usan un objeto está en `find_usages`.
+- **`export_map({ project, map, saveTo?, overwrite?, locale? })`** — devuelve `{ map, svg }`, los
+  mismos bytes que imprime `lila export map`, o `{ map, file }` con `saveTo`. Un archivo que ya
+  existe se rechaza sin `overwrite`, y uno del proyecto siempre. Un SVG de más de 9 MB se rechaza:
+  pasa `saveTo`.
+
+El id de una persona escrito donde se espera un proceso, un mapa o un objeto se lee
+`una persona (nombre omitido)`, como en la CLI.
+
+```json
+{ "name": "list_maps", "arguments": { "project": "hotel.lila" } }
+```
+
+```json
+{ "name": "get_map", "arguments": { "project": "hotel.lila", "map": "map-app1icat10n1", "section": "relations", "offset": 500 } }
+```
+
+```json
+{ "name": "export_map", "arguments": { "project": "hotel.lila", "map": "map-app1icat10n1", "saveTo": "applications.svg" } }
 ```
 
 ## KPI
@@ -1242,6 +1287,9 @@ completo en un archivo, como `saveTo` (las tools responden con un resumen salvo 
 | `get_repository_summary` | `lila insights summary` | `persons` es `--persons`; `section` y `offset` paginan, cosa que la CLI no necesita; `--xlsx` es solo de la CLI. |
 | `get_process_sipoc` | `lila insights sipoc` | `persons` es `--persons`; `--xlsx` y `--csv` son solo de la CLI. |
 | `get_impact_report` | `lila insights impact` | `section` y `offset` paginan, que la CLI no necesita; `--xlsx` y `--csv` son solo de la CLI. |
+| `list_maps` | `lila map list` | `offset` pagina, que la CLI no necesita. |
+| `get_map` | `lila map show` | `section` y `offset` paginan, que la CLI no necesita. |
+| `export_map` | `lila export map` | `saveTo` es `--out`, `overwrite` es `--force`. |
 | `delete_catalog_object` | `lila catalog delete` | `replaceWith` es `--replace-with`, `removeReferences` es `--remove-references`. `deleteMeasurements` es `--delete-measurements`. |
 | `get_kpi_status` | `lila kpi status` | |
 | `list_kpi_measurements` | `lila kpi measurements` | La CLI las lista todas; `limit` es solo de MCP. |

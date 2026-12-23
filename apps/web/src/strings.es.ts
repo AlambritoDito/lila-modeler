@@ -1726,7 +1726,7 @@ export const es: Strings = {
 
     errorZip: 'Este archivo no es un .lila legible (no se pudo descomprimir).',
     errorArchivoDanado: 'El archivo .lila está dañado: sus índices no coinciden con su contenido. No se modificó.',
-    errorSumaArchivo: (entry: string) => `El archivo .lila está dañado: ${entry} no coincide con su suma de verificación. No se modificó. Abre una copia de seguridad o de recuperación, o pide el archivo de nuevo.`,
+    errorSumaArchivo: (entry: string) => `El archivo .lila está dañado: ${entry} no coincide con su suma de verificación. No se modificó. Abre una copia de seguridad o de recuperación, o pide el archivo de nuevo. Para rescatar lo demás: descomprime una copia, quita de la carpeta ese archivo y cualquier otro que unzip marque como dañado, y abre la carpeta como proyecto en la app de escritorio (si no se abre, prueba cada carpeta dentro de "processes").`,
     errorSinManifiesto: 'Al archivo le falta "lila-project.json": no es un proyecto .lila.',
     errorManifiesto: 'El "lila-project.json" del archivo es inválido o de una versión no soportada.',
     errorSinModelo: 'Al archivo le falta "model.bpmn": no es un proyecto .lila.',
@@ -2043,8 +2043,7 @@ export const es: Strings = {
     limpiar: (n: number): string => `Vaciar ${n === 1 ? 'el valor que ya no encaja' : `los ${n} valores que ya no encajan`}`,
     repetidas: (n: number): string =>
       `Se ignora${n === 1 ? ' 1 definición repetida' : `n ${n} definiciones repetidas`} (el mismo atributo dos veces, por ejemplo tras pegar un pool). Guardar las definiciones deja una de cada.`,
-    varios: (n: number): string => `Este elemento tiene ${n} valores para este atributo, así que aquí es de solo lectura: una edición los reemplazaría todos.`,
-    saltosMezclados: 'Este valor mezcla estilos de salto de línea que un campo de texto no puede conservar, así que aquí es de solo lectura.',
+    varios: (n: number, valores: string): string => `Este elemento tiene ${n} valores para este atributo (${valores}); el campo edita el primero.`,
     sinReferencia: 'Atributo sin referencia',
     atributoN: (n: number): string => `Atributo ${n}`,
     etiquetas: { nombre: 'Nombre', tipo: 'Tipo', opciones: 'Opciones, una por línea', porDefecto: 'Valor por defecto' },
@@ -2820,7 +2819,7 @@ export const es: Strings = {
     guardado: (columna: string, fila: string): string => `Guardado: ${columna} de ${fila}`,
     editor: (columna: string, fila: string): string => `${columna} de ${fila}`,
     descartada: (columna: string, fila: string): string => `Sin guardar: se descartó tu edición de ${columna} de ${fila}.`,
-    pendiente: (columna: string, fila: string): string => `Tu edición de ${columna} de ${fila} no está guardada: pulsa Enter para guardarla o Esc para descartarla primero.`,
+    pendiente: (columna: string, fila: string): string => `Tu edición de ${columna} de ${fila} no está guardada: pulsa Enter para guardarla o Esc para descartarla, y luego cierra.`,
     ninguno: 'Ninguno',
     masOpciones: (n: number): string => `${n} más: escribe para acotar la lista`,
     deshecho: 'Cambio del catálogo deshecho.',

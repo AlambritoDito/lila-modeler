@@ -29,6 +29,7 @@ import {
   withProcesses,
   type ProcessDocument,
   type ProjectDocument,
+  type ProjectProblem,
   type ScenarioDocument,
 } from '../project/index.js';
 import { localizedReason, parseProjectJson } from '../project/json-bounds.js';
@@ -217,23 +218,20 @@ function asArchived(process: ProcessDocument): ProcessDocument {
   };
 }
 
-/**
- * The input of the document and results exports (#745): `openLilaProcess`, or the same over a
- * project folder, given by itself or by its `lila-project.json` and read by `readProjectFolder`, so
- * it gives what its `.lila` would. A folder without a manifest, or with a broken one, is refused
- * rather than named after itself. For reading only: `file` is the folder and `snapshot` is empty.
- */
-export async function openExportSource(
-  file: string,
-  options: { process?: string | undefined; locale?: Locale | undefined } = {},
-): Promise<LilaProcess> {
-  const C = messages(options.locale ?? 'en').cli;
+/** The absolute path of the project folder `file` names, itself or its `lila-project.json`; `undefined` when it names no folder. */
+async function folderOf(file: string): Promise<string | undefined> {
   const given = absolute(file);
   const path = basename(given) === MANIFEST_FILE ? absolute(dirname(given)) : given;
-  if ((await stat(path).catch(() => null))?.isDirectory() !== true) {
-    if (isLilaPath(file)) return openLilaProcess(file, options);
-    throw new Error(C.exportNeedsLila(given));
-  }
+  return (await stat(path).catch(() => null))?.isDirectory() === true ? path : undefined;
+}
+
+/**
+ * The project folder at `path`, read by `readProjectFolder`, so it gives what its `.lila` would, with
+ * everything the reader reported. A folder without a manifest, or with a broken one, is refused
+ * rather than named after itself.
+ */
+async function readFolder(path: string, locale: Locale): Promise<{ document: ProjectDocument; problems: readonly ProjectProblem[] }> {
+  const C = messages(locale).cli;
   const info = await lstat(join(path, MANIFEST_FILE)).catch(() => null);
   if (info === null) throw new Error(C.exportNeedsLila(path));
   let manifest: { id?: unknown } | null = null;
@@ -242,21 +240,61 @@ export async function openExportSource(
   } catch {
     // not JSON
   }
-  let document: ProjectDocument;
   try {
     if (typeof manifest?.id !== 'string') throw new ProjectIOError('E-MANIFEST', MANIFEST_FILE);
     const read = await readProjectFolder(path);
     // #726: how a model was decoded, for `lilaEncodingWarning`; an archive carries it the same way.
     const decoded = read.problems.filter((p) => p.encoding !== undefined);
-    document = decoded.length === 0 ? read.document : { ...read.document, problems: decoded };
+    const document = decoded.length === 0 ? read.document : { ...read.document, problems: decoded };
     // `readProjectFolder` rebuilds a manifest it cannot use, with an id of its own.
     if (document.id !== manifest.id) throw new ProjectIOError('E-MANIFEST', MANIFEST_FILE);
+    return { document, problems: read.problems };
   } catch (error) {
     if (!(error instanceof ProjectIOError)) throw error;
     const reason = error.code === 'E-SIN-MODELO' ? 'model' : error.code === 'E-SYMLINK' ? 'link' : 'manifest';
     throw new Error(C.exportFolderUnreadable(path, error.code, reason));
   }
+}
+
+/**
+ * The input of the document and results exports (#745): `openLilaProcess`, or the same over a
+ * project folder, given by itself or by its `lila-project.json` (`readFolder`). For reading only:
+ * `file` is the folder and `snapshot` is empty.
+ */
+export async function openExportSource(
+  file: string,
+  options: { process?: string | undefined; locale?: Locale | undefined } = {},
+): Promise<LilaProcess> {
+  const path = await folderOf(file);
+  if (path === undefined) {
+    if (isLilaPath(file)) return openLilaProcess(file, options);
+    throw new Error(messages(options.locale ?? 'en').cli.exportNeedsLila(absolute(file)));
+  }
+  const { document } = await readFolder(path, options.locale ?? 'en');
   return selectProcess({ path, document, snapshot: { mtimeMs: 0, size: 0, ino: 0 } }, options, processesOf(document).map(asArchived));
+}
+
+/**
+ * A whole `.lila` or project folder, for a view that only reads it (the map commands, #1161):
+ * the document and everything its reader reported.
+ */
+export async function openReadableProject(
+  file: string,
+  options: { locale?: Locale | undefined } = {},
+): Promise<{ readonly file: string; readonly document: ProjectDocument; readonly problems: readonly ProjectProblem[] }> {
+  const locale = options.locale ?? 'en';
+  const path = await folderOf(file);
+  if (path === undefined) {
+    if (!isLilaPath(file)) throw new Error(messages(locale).cli.exportNeedsLila(absolute(file)));
+    const { file: path_, document } = await openLilaProject(file, options);
+    return { file: path_, document, problems: document.problems ?? [] };
+  }
+  const { document, problems } = await readFolder(path, locale);
+  const read = { path, document, snapshot: { mtimeMs: 0, size: 0, ino: 0 } };
+  const all = processesOf(document).map(asArchived);
+  // As for a `.lila`: each process opened is told to the listener, which warns about its model.
+  for (const process of all) lilaProcessOf(read, process, all.map((p) => p.slug), options.locale);
+  return { file: path, document, problems };
 }
 
 /**

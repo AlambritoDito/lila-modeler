@@ -36,6 +36,7 @@ import {
 } from '../src/project/index.js';
 import { BEN_CARTER, INSIGHTS_CATALOG, insightsHotelLila, PROPERTY_SYSTEM } from './project/fixtures/insights-hotel.js';
 import { RECEPTIONIST } from './project/fixtures/hotel.js';
+import { mapKindsHotelArchive, PAYMENT_GATEWAY, PROPERTY_SYSTEM as PMS } from './project/fixtures/map-kinds-hotel.js';
 import { leakyHotelRepository } from './project/fixtures/insights-leaky.js';
 import { PERSON_SUPPLIER, sipocHotelLila, sipocHotelRepository, SIPOC_CATALOG } from './project/fixtures/sipoc-hotel.js';
 import { ARCHIVE_LOST } from './project/fixtures/risk-hotel.js';
@@ -365,6 +366,19 @@ test('impact: a shared id, nothing found, person, position and unknown ids, --pe
   expect((await insights('impact', file, '--id', 'none', '--type', 'process')).err).toContain('matches no process of the repository.');
   expect((await insights('impact', file, '--id', UNIT_FRONT, '--persons')).code).toBe(1);
   expect((await insights('impact', file)).err).toContain('--id <id>');
+});
+
+test('impact: a system dependency; an object row says its object in the text and in --json (#1162)', async () => {
+  const file = write(mapKindsHotelArchive(), 'map-kinds.lila');
+  const before = sha(file);
+  const report = await impactReport(read(file), { type: 'system', id: PAYMENT_GATEWAY });
+  expect(report.maps.map((m) => m.node)).toEqual(['node-ch3ck1n00001', 'node-pms000000001', 'node-pay000000001']);
+  expect(await jsonOf('impact', file, '--id', PAYMENT_GATEWAY)).toEqual(plain(report));
+  const text = (await insights('impact', file, '--id', PAYMENT_GATEWAY)).out;
+  expect(text).toContain(`Property system (${PMS}) ← system/${PAYMENT_GATEWAY} dependsOnRefs`);
+  expect(text).toContain(`→ system/${PAYMENT_GATEWAY}\n`);
+  expect(text).toContain('→ check-in');
+  expect(sha(file)).toBe(before);
 });
 
 test('impact: an unreadable process makes it partial, said before the lists and named in the CSV', async () => {

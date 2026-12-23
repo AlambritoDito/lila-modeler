@@ -45,7 +45,6 @@ import { isPanelType, repeatsName, unitDescendants } from './catalogo';
 import { CeldaLista } from './CeldaLista';
 import { CeldaReferencia } from './CeldaReferencia';
 import { leerDefiniciones } from './atributos';
-import { retenerGuardado, saltosMezclados } from './edicionEnCurso';
 import { DataTable, plegar, type CommitResult, type DataCell, type DataColumn, type DataTableView, type EditorProps, type PeticionLote, type RechazoLote, type ResultadoLote } from './DataTable';
 import { ImportarCatalogo, type ResultadoImportacion } from './ImportarCatalogo';
 import { strings, useStrings } from './i18n';
@@ -330,28 +329,8 @@ export function TablesView({
   const alPendiente = (t: string | null): void => {
     const antes = pendiente.current;
     pendiente.current = t;
-    if (t === null && antes !== null) {
-      setVivo((v) => (v.replace(/\u00a0$/, '') === antes ? '' : v));
-      setInforme((v) => (v === antes ? null : v));
-    }
+    if (t === null && antes !== null) setVivo((v) => (v.replace(/\u00a0$/, '') === antes ? '' : v));
   };
-  // #1043: a save with that edit open would leave it out of the file: hold it and say so, in view.
-  useEffect(() => retenerGuardado((despejar) => {
-    const t = pendiente.current;
-    if (t === null) return false;
-    despejar();
-    setInforme(t);
-    const d = dialogo.current;
-    const campo = d?.querySelector<HTMLElement>('.tabla-editor');
-    campo?.focus();
-    // Another modal on top (Settings, About) makes the cell inert: the tables go above it.
-    if (d && campo && document.activeElement !== campo) {
-      d.close();
-      d.showModal();
-      campo.focus();
-    }
-    return true;
-  }), []);
   /** #825: the import dialog is open over the view. */
   const [importando, setImportando] = useState(false);
   const botonImportar = useRef<HTMLButtonElement>(null);
@@ -428,25 +407,17 @@ export function TablesView({
    * Closes and puts the focus back where it was. Opened from the File menu, that was an entry the
    * menu has hidden by now: the focus goes to the menu's own button instead.
    */
-  function cerrar(): boolean {
+  function cerrar(): void {
     // An open edit with typed text holds the close (QA of #869): say so and go back to the editor; Enter saves, Esc discards.
     if (pendiente.current !== null) {
       anunciar(pendiente.current);
       dialogo.current?.querySelector<HTMLElement>('.tabla-editor')?.focus();
-      return false;
+      return;
     }
     dialogo.current?.close();
     const menu = previo.current?.closest('details:not([open])');
     (menu?.querySelector<HTMLElement>(':scope > summary') ?? previo.current)?.focus?.();
     onCerrar();
-    return true;
-  }
-
-  /** #1043: no import over an open edit: its dialog would cover the cell a held save points to. */
-  function importar(): void {
-    if (pendiente.current === null) { setImportando(true); return; }
-    anunciar(pendiente.current);
-    dialogo.current?.querySelector<HTMLElement>('.tabla-editor')?.focus();
   }
 
   /** #809: the repository read, with the catalog as the app holds it now. */
@@ -680,10 +651,6 @@ export function TablesView({
       const f = atributosDeFila(fila);
       if (f === undefined) return S.tabla.motivo.sinElemento;
       if (f.categoria !== definicion.appliesTo) return f.categoria === undefined ? S.tabla.noAplica : S.tabla.noAplicaA(S.tabla.categorias[f.categoria]);
-      // #1043: one cell writes one value: over several it would drop all but that one.
-      const propios = f.valores.filter((v) => v.ref === definicion.id);
-      if (propios.length > 1) return S.atributos.varios(propios.length);
-      if (saltosMezclados(propios[0]?.value ?? '')) return S.atributos.saltosMezclados;
     }
     return null;
   };
@@ -1120,12 +1087,12 @@ export function TablesView({
             const ref = valorCatalogo(row, campo);
             return nombres([typeof ref === 'string' ? ref : ''], [valor]);
           }}
-          onActivate={(row) => { const id = valorCatalogo(row, 'id'); if (typeof id === 'string') { if (cerrar()) onAbrirObjeto({ type: catalogo.type, id }); } }}
+          onActivate={(row) => { const id = valorCatalogo(row, 'id'); if (typeof id === 'string') { cerrar(); onAbrirObjeto({ type: catalogo.type, id }); } }}
           empty={conCatalogo ? T.vacio : T.sinCatalogo}
           toolbar={(view) => <>
             {botonesExportar((tipo) => exportar(tipo, catalogo.type, view, columnasCatalogo.indice,
               (row) => nombreDeFila(valorCatalogo(row, 'name'), valorCatalogo(row, 'id'))))}
-            {onImportar !== undefined && <button type="button" className="boton" ref={botonImportar} onClick={importar}>{T.importar}</button>}
+            {onImportar !== undefined && <button type="button" className="boton" ref={botonImportar} onClick={() => setImportando(true)}>{T.importar}</button>}
           </>}
         />}
         {importando && onImportar !== undefined && documento !== null && <ImportarCatalogo
@@ -1193,7 +1160,7 @@ export function TablesView({
               const valor = valorElemento(fila, column.key);
               return valor === null ? '' : String(valor);
             }}
-            onActivate={(fila) => { if (cerrar()) onIr({ slug: fila.row.process, element: fila.row.id }); }}
+            onActivate={(fila) => { cerrar(); onIr({ slug: fila.row.process, element: fila.row.id }); }}
             empty={T.sinElementos}
             toolbar={(view) => <>
               {botonesExportar(
@@ -1201,7 +1168,7 @@ export function TablesView({
                   (fila) => T.filaElemento(recortar(nombresProceso.get(fila.row.process) ?? fila.row.process), nombreDeFila(fila.row.name, fila.row.id)),
                   elementos.unreadable),
               )}
-              {onLeerComoTexto !== undefined && <button type="button" className="boton" onClick={() => { if (cerrar()) onLeerComoTexto(); }}>{S.texto.abrir}</button>}
+              {onLeerComoTexto !== undefined && <button type="button" className="boton" onClick={() => { cerrar(); onLeerComoTexto(); }}>{S.texto.abrir}</button>}
             </>}
           />}
         </>}
