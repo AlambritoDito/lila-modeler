@@ -40,6 +40,20 @@ organizacional](ROADMAP.md) dice en qué orden está planeado.
 Las entradas se escriben en un orden canónico —manifiesto, modelo, escenarios por nombre, corridas
 por id— y con una fecha fija, así que guardar dos veces el mismo proyecto produce los mismos bytes.
 
+**Un escenario quitado.** Un `.lila` tiene los escenarios del proyecto que se guardó. En una carpeta,
+un guardado en el mismo sitio además borra (#1359) el `*.scenario.json` de un proceso que el proyecto
+ya no tiene, cuando es seguro que el proyecto lo tuvo: la sesión lo escribió, o lo encontró ahí la
+primera vez que leyó la carpeta. Una lectura posterior no dice que el proyecto en pantalla tenga lo
+que ella vio, así que un escenario que añade otro programa se queda hasta que un guardado lo escriba,
+aunque se haya cargado al abrir la carpeta otra vez; si se quita antes de ese guardado, se queda en la
+carpeta. Ante la duda, el archivo se queda: uno que no se pudo leer, un enlace simbólico, uno cuyo
+nombre ahora se escribe de otra forma (mayúsculas, forma Unicode), uno que una lectura posterior
+encontró cambiado o ausente y todos los de una sesión que nunca los leyó. Uno que cambió en disco
+desde la última lectura da `E-CAMBIO-EXTERNO` y no se escribe nada, salvo que el guardado
+sobrescriba. «Guardar como», un proyecto nuevo, guardar un solo `.bpmn` y borrar un proceso no borran
+ninguno (la carpeta de un proceso borrado se queda, [abajo](#versión-2-el-repositorio)). Las corridas
+guardadas de un escenario quitado se quedan en `runs/`.
+
 Un `model.bpmn` es UTF-8. Uno que no lo es (un archivo hecho a mano o por otra herramienta) se abre
 con U+FFFD en lugar de lo que no se puede leer, y cada comando de `lila` que abre su proceso lo dice
 por stderr. Mientras su texto no cambie, una escritura del `.lila` desde la CLI o MCP vuelve a
