@@ -15,6 +15,7 @@ import {
   isAdoptableId,
   processesOf,
   isUnknownParty,
+  measurementPath,
   type CatalogObject,
   type CatalogOperationResult,
   type CatalogUse,
@@ -27,6 +28,7 @@ import {
 } from '@lila-modeler/engine/project';
 import { readCatalogReferences } from '@lila-modeler/engine/bpmn';
 import type { CatalogIndexState } from './catalogo';
+import { mismoContenido } from './confirmacion';
 
 /**
  * What happens to the references of an object in use when it is deleted (RM-01 § 3.4), and whether
@@ -34,34 +36,72 @@ import type { CatalogIndexState } from './catalogo';
  */
 export type DeleteChoice = ({ readonly replaceWith: string } | { readonly removeReferences: true } | {}) & { readonly deleteMeasurements?: true };
 
-/** Why a delete was refused: the object is in use, has measurements, or their file cannot be read. */
-export type DeleteRefusal =
-  | { readonly state: 'in-use'; readonly uses: readonly (CatalogUse | MapUse)[] }
-  | { readonly state: 'has-measurements'; readonly count: number }
-  | { readonly state: 'unreadable'; readonly file: string };
+/**
+ * Everything the panel states about a delete it asks about (#1045), read from one document at once.
+ * What the user answers is this, whole; the replacement is the only part they choose.
+ */
+export interface DeleteStatement {
+  readonly project: string;
+  readonly type: string;
+  readonly id: string;
+  readonly name: string;
+  readonly uses: readonly (CatalogUse | MapUse)[];
+  /** How many measurements of a KPI go with it (RM-05 § 10.4). */
+  readonly measurements: number;
+  /** The measurement file of a KPI that cannot be read: it cannot be deleted. */
+  readonly unreadable: string | null;
+  readonly replacement: { readonly id: string; readonly name: string } | null;
+}
+
+/** `asked`: the delete needs an answer to `says`; `changed`, when it is not what was answered. `gone`: the object is not there. */
+export type DeleteRefusal = { readonly state: 'asked'; readonly says: DeleteStatement; readonly changed: boolean } | { readonly state: 'gone' };
 
 export type DeleteAttempt = { readonly state: 'deleted'; readonly result: CatalogOperationResult } | DeleteRefusal;
 
+type Target = Pick<CatalogObject, 'id' | 'type' | 'revision'>;
+
+/** What `document` holds now of what the panel states about `object`; `null` when the object is gone. */
+async function statementOf(document: ProjectDocument, { id, type, revision }: Target, replaceWith?: string): Promise<DeleteStatement | null> {
+  const find = (wanted: string | undefined): CatalogObject | undefined => document.catalog?.find((o) => o.type === type && o.id === wanted);
+  const object = find(id);
+  if (object === undefined) return null;
+  let uses: DeleteStatement['uses'] = [];
+  try {
+    await deleteCatalogObject(document, { id, type, baseRevision: revision }); // Answers a new document: `document` stays as it is.
+  } catch (e) {
+    if (!(e instanceof CatalogError)) throw e;
+    if (e.problem.reason === 'in-use') uses = e.problem.uses;
+    else if (e.problem.reason !== 'has-measurements' && e.problem.reason !== 'unreadable') throw e;
+  }
+  const file = measurementPath(id);
+  const measured = type === 'kpi' ? document.measurements?.find((m) => m.id === id) : undefined;
+  const replacement = find(replaceWith);
+  return {
+    project: document.id, type, id, name: object.name, uses, measurements: measured?.measurements.length ?? 0,
+    unreadable: type === 'kpi' && measured === undefined && document.problems?.some((p) => p.file === file) === true ? file : null,
+    replacement: replacement === undefined ? null : { id: replacement.id, name: replacement.name },
+  };
+}
+
 /**
  * Deletes `object` from `document` — which must hold every process, or a use would be missed.
- * Without a `choice` an object in use is refused (`in-use`, the engine's `LILA-OBJECT-IN-USE`) and
- * nothing changes; a KPI with measurements and one with an unreadable file are answered too. Any other refusal (the object changed since it was read, the replacement is of
- * another type…) throws the engine's `CatalogError`.
+ * Without a `choice` an object in use, a KPI with measurements and one with an unreadable file are
+ * asked about, and nothing changes. Any other refusal (the object changed since it was read, the
+ * replacement is of another type…) throws the engine's `CatalogError`.
+ *
+ * #1045: `seen` is the statement `choice` answers. When `document`, the one deleted from, no longer
+ * says the same, it is asked again and nothing changes. An object that lost all its uses and is the
+ * same in the rest goes: less happens than was announced.
  */
-export async function attemptDelete(
-  document: ProjectDocument,
-  object: Pick<CatalogObject, 'id' | 'type' | 'revision'>,
-  choice?: DeleteChoice,
-): Promise<DeleteAttempt> {
-  try {
-    const result = await deleteCatalogObject(document, { id: object.id, type: object.type, baseRevision: object.revision, ...choice });
-    return { state: 'deleted', result };
-  } catch (e) {
-    if (e instanceof CatalogError && e.problem.reason === 'in-use') return { state: 'in-use', uses: e.problem.uses };
-    if (e instanceof CatalogError && e.problem.reason === 'has-measurements') return { state: 'has-measurements', count: e.problem.count };
-    if (e instanceof CatalogError && e.problem.reason === 'unreadable') return { state: 'unreadable', file: e.problem.file };
-    throw e;
+export async function attemptDelete(document: ProjectDocument, object: Target, choice?: DeleteChoice, seen?: DeleteStatement): Promise<DeleteAttempt> {
+  const says = await statementOf(document, object, seen?.replacement?.id);
+  if (says === null || (seen !== undefined && says.project !== seen.project)) return { state: 'gone' };
+  if (seen !== undefined) {
+    const same = mismoContenido([{ ...says, uses: [] }], [{ ...seen, uses: [] }]) && (says.uses.length === 0 || mismoContenido(says.uses, seen.uses));
+    if (!same) return { state: 'asked', says, changed: true };
   }
+  if (says.unreadable !== null || (choice === undefined && says.uses.length + says.measurements > 0)) return { state: 'asked', says, changed: false };
+  return { state: 'deleted', result: await deleteCatalogObject(document, { id: object.id, type: object.type, baseRevision: object.revision, ...choice }) };
 }
 
 /**

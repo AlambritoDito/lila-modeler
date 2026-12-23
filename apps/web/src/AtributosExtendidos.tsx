@@ -9,7 +9,7 @@
  * The type rules (`validateAttributeValue`, `categoryOf`) are the engine's, so the panel, the CLI
  * and the process document agree on what a valid value is.
  */
-import { useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 import {
   ATTRIBUTE_TYPES,
   categoryOf,
@@ -22,6 +22,7 @@ import {
 import {
   escribirValor,
   estadoDefiniciones,
+  procesosDe,
   guardarDefiniciones,
   leerDefiniciones,
   leerValores,
@@ -31,6 +32,7 @@ import {
 import { marcarBorrador } from './edicionEnCurso';
 import { useStrings } from './i18n';
 import { leerExtensiones, type ElementoLienzo, type Escritor } from './PropertiesPanel';
+import { AvisoConfirmacion, DialogoPerdido, mismoContenido, sinDobleClic, type Aviso } from './confirmacion';
 
 /** A fresh definition id, NCName with a type prefix like every other id of the file (ADR-012). */
 function nuevoId(usados: ReadonlySet<string>): string {
@@ -282,6 +284,23 @@ interface Impacto {
   opcionesQuitadas: string[];
 }
 
+/**
+ * #1045: the drafts on top of the definitions the diagram has now: what was edited here stays, the
+ * rest is as it is now, and a definition added or changed behind the dialog is shown, never dropped.
+ */
+function ponerAlDia(borradores: readonly Borrador[], originales: readonly AttributeDefinition[], vivas: readonly AttributeDefinition[]): Borrador[] {
+  const deAqui = vivas.flatMap((d) => {
+    const b = borradores.find((x) => x.id === d.id);
+    const original = originales.find((x) => x.id === d.id);
+    const v = aBorrador(d);
+    if (b === undefined) return original !== undefined && mismoContenido([original], [d]) ? [] : [v];
+    const o = aBorrador(original ?? d);
+    const de = (k: keyof Borrador): string => (b[k] === o[k] ? v[k] : b[k]);
+    return [{ id: d.id, name: de('name'), type: de('type'), appliesTo: de('appliesTo'), default: de('default'), opciones: de('opciones') }];
+  });
+  return [...deAqui, ...borradores.filter((b) => ![...originales, ...vivas].some((d) => d.id === b.id))];
+}
+
 function DialogoAtributos({ raiz, escritor, categoria, cerrar }: {
   raiz: ElementoLienzo;
   escritor: Escritor;
@@ -290,14 +309,17 @@ function DialogoAtributos({ raiz, escritor, categoria, cerrar }: {
 }): React.JSX.Element {
   const S = useStrings();
   const dialogo = useRef<HTMLDialogElement>(null);
-  const [originales] = useState(() => leerDefiniciones(raiz));
-  const [estado] = useState(() => estadoDefiniciones(raiz));
+  const [originales, setOriginales] = useState(() => leerDefiniciones(raiz));
+  const [estado, setEstado] = useState(() => estadoDefiniciones(raiz));
   const [borradores, setBorradores] = useState<Borrador[]>(() => originales.map(aBorrador));
   const [tipoElemento, setTipoElemento] = useState<ElementCategory>(categoria);
   const [errores, setErrores] = useState<string[]>([]);
   const [impactos, setImpactos] = useState<Impacto[] | null>(null);
   const [limpiar, setLimpiar] = useState<Set<string>>(new Set());
   const [enfocar, setEnfocar] = useState<string | null>(null);
+  const [procesos] = useState(() => procesosDe(raiz));
+  const [aviso, setAviso] = useState<Aviso | null>(null);
+  const perdido = useContext(DialogoPerdido);
 
   useEffect(() => {
     const d = dialogo.current;
@@ -305,7 +327,9 @@ function DialogoAtributos({ raiz, escritor, categoria, cerrar }: {
       if (typeof d.showModal === 'function') d.showModal();
       else d.setAttribute('open', '');
     }
-  }, []);
+    // Taken off the page while still open: a reload or another project replaced what it was about.
+    return () => { if (d?.open === true && !d.isConnected) perdido(S.atributos.cerradoSolo); };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   // «Add attribute» moves the focus to the new row's name.
   useEffect(() => {
     if (enfocar === null) return;
@@ -354,7 +378,28 @@ function DialogoAtributos({ raiz, escritor, categoria, cerrar }: {
     cerrarDialogo();
   };
 
+  /** #1045: whether the diagram still has the definitions the dialog started from; if not, shows them. */
+  const alDia = (): boolean => {
+    // Another process: unmounted without closing, which says so.
+    if (!procesosDe(raiz).some((id) => procesos.includes(id))) { cerrar(); return false; }
+    const vivas = leerDefiniciones(raiz);
+    const estadoVivo = estadoDefiniciones(raiz);
+    if (mismoContenido([...vivas, estadoVivo], [...originales, estado])) return true;
+    setBorradores(ponerAlDia(borradores, originales, vivas));
+    setOriginales(vivas);
+    setEstado(estadoVivo);
+    volverALista();
+    return false;
+  };
+  const volverALista = (): void => {
+    setErrores([]);
+    setImpactos(null);
+    setAviso({ texto: S.atributos.cambioLista, fin: false });
+  };
+
   const guardar = (): void => {
+    setAviso(null);
+    if (!alDia()) return;
     const encontrados = validar();
     setErrores(encontrados);
     if (encontrados.length > 0) return;
@@ -364,8 +409,17 @@ function DialogoAtributos({ raiz, escritor, categoria, cerrar }: {
       cerrarDialogo();
       return;
     }
-    // Renaming, retyping or changing the options of an attribute that has values, or deleting
-    // one: ask. A changed default or a new attribute touches no stored value.
+    const lista = impactosDeAhora();
+    if (lista.length === 0) aplicar([], new Set());
+    else {
+      setLimpiar(new Set());
+      setImpactos(lista);
+    }
+  };
+
+  // Renaming, retyping or changing the options of an attribute that has values, or deleting
+  // one: ask. A changed default or a new attribute touches no stored value.
+  const impactosDeAhora = (): Impacto[] => {
     const lista: Impacto[] = [];
     for (const antes of originales) {
       const valores = valoresDe(raiz, antes.id);
@@ -380,10 +434,17 @@ function DialogoAtributos({ raiz, escritor, categoria, cerrar }: {
       const invalidos = ahora === null ? valores.length : valores.filter((v) => validateAttributeValue(ahora, v) !== null).length;
       lista.push({ id: antes.id, antes, ahora, valores: valores.length, invalidos, opcionesQuitadas });
     }
-    if (lista.length === 0) aplicar([], new Set());
+    return lista;
+  };
+
+  const confirmar = (dichos: readonly Impacto[]): void => {
+    if (!alDia()) return;
+    const ahora = impactosDeAhora();
+    if (mismoContenido(ahora, dichos)) aplicar(ahora, limpiar);
+    else if (ahora.length === 0) volverALista();
     else {
-      setLimpiar(new Set());
-      setImpactos(lista);
+      setImpactos(ahora);
+      setAviso({ texto: S.app.confirmarCambio, fin: false });
     }
   };
 
@@ -392,6 +453,7 @@ function DialogoAtributos({ raiz, escritor, categoria, cerrar }: {
       ref={dialogo}
       className="atributos-dialogo"
       aria-labelledby="atributos-titulo"
+      onClickCapture={aviso === null ? undefined : sinDobleClic}
       onCancel={(e) => {
         e.preventDefault();
         cerrarDialogo();
@@ -400,6 +462,7 @@ function DialogoAtributos({ raiz, escritor, categoria, cerrar }: {
       {impactos === null ? (
         <>
           <h2 id="atributos-titulo">{S.atributos.dialogo}</h2>
+          {aviso !== null && <AvisoConfirmacion aviso={aviso} detalle="atributos-titulo" />}
           {estado.repetidas > 0 && <p className="pista">{S.atributos.repetidas(estado.repetidas)}</p>}
           <label className="campo">
             <span>{S.atributos.paraTipo}</span>
@@ -477,8 +540,9 @@ function DialogoAtributos({ raiz, escritor, categoria, cerrar }: {
       ) : (
         <>
           <h2 id="atributos-titulo">{S.atributos.confirmarTitulo}</h2>
+          {aviso !== null && <AvisoConfirmacion aviso={aviso} detalle="atributos-detalle" />}
           <p>{S.atributos.confirmarTexto}</p>
-          <ul className="atributos-impactos">
+          <ul id="atributos-detalle" className="atributos-impactos">
             {impactos.map((m) => (
               <li key={m.id}>
                 {m.ahora === null ? (
@@ -516,10 +580,10 @@ function DialogoAtributos({ raiz, escritor, categoria, cerrar }: {
             ))}
           </ul>
           <div className="acciones">
-            <button type="button" className="boton primario" onClick={() => aplicar(impactos, limpiar)}>
+            <button type="button" className="boton primario" onClick={() => confirmar(impactos)}>
               {S.atributos.aplicar}
             </button>
-            <button type="button" className="boton" onClick={() => setImpactos(null)}>{S.atributos.volver}</button>
+            <button type="button" className="boton" onClick={() => { setAviso(null); setImpactos(null); }}>{S.atributos.volver}</button>
           </div>
         </>
       )}

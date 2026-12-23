@@ -23,6 +23,7 @@ export {
   preservedFromFolder,
   ProjectIOError,
   readKeptEntry,
+  folderVersionReader,
   readProjectFolder,
   readQuietly,
   rememberSnapshot,

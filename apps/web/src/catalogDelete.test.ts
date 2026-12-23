@@ -55,12 +55,12 @@ describe('safe delete (#675)', () => {
 
   it('an object in use is refused with every use, in processes and in other objects; nothing changes', async () => {
     const intento = await attemptDelete(DOC, RECEPTIONIST);
-    expect(intento).toEqual({ state: 'in-use', uses: [
+    expect(intento).toEqual({ state: 'asked', changed: false, says: { project: 'hotel', type: 'role', id: 'role-rec', name: 'Receptionist', measurements: 0, unreadable: null, replacement: null, uses: [
       expect.objectContaining({ slug: 'check-in', element: 'Task_Welcome', relation: 'responsibility:R' }),
       expect.objectContaining({ slug: 'billing', element: 'Task_Charge', relation: 'responsibility:A' }),
       expect.objectContaining({ slug: 'check-out', element: 'Task_Farewell', relation: 'responsibility:R' }),
       { object: 'system/sys-crm', field: 'ownerRef' },
-    ] });
+    ] } });
   });
 
   it('«replace with» rewrites the references of every process, and of the objects that pointed at it', async () => {
@@ -103,8 +103,7 @@ describe('safe delete (#675)', () => {
   });
 
   it('there is no forced delete: without a choice an object in use stays, whatever else is passed', async () => {
-    const forzado = await attemptDelete(DOC, RECEPTIONIST, { force: true } as never);
-    expect(forzado.state).toBe('in-use');
+    await expect(attemptDelete(DOC, RECEPTIONIST, { force: true } as never)).rejects.toMatchObject({ code: 'LILA-OBJECT-IN-USE' });
   });
 });
 
