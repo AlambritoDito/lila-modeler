@@ -12,13 +12,18 @@ import { parseIdListCell, type IdListCell } from '../project/catalog-values.js';
 import {
   REF_KINDS,
   PARTY_LISTS,
+  OBJECT_LISTS,
   applyAnnotations,
+  objectProblems,
+  objectProblemText,
   partyProblems,
   partyProblemText,
   processParties,
   readElementAnnotations,
   walkAnnotatable,
   type Annotations,
+  type ObjectList,
+  type ObjectReference,
   type Party,
   type PartyList,
   type ProcessParties,
@@ -37,6 +42,7 @@ const RACI_TYPES: readonly string[] = ['R', 'A', 'C', 'I'];
  * `documentation: ''` removes it, `refs` replaces only the kinds given, `attributes` merges by
  * definition id or name (`''` removes a value), and `name: ''` clears the name. `suppliers` and
  * `customers` replace that list of the process the element is, or is the pool of (RM-06 § 2.4).
+ * `uses` and `makes` replace that list of the element itself (RM-08 § 5).
  */
 export interface ElementEdit {
   readonly elementId: string;
@@ -46,6 +52,8 @@ export interface ElementEdit {
   readonly refs?: Readonly<Record<string, readonly string[]>> | undefined;
   readonly suppliers?: readonly Party[] | undefined;
   readonly customers?: readonly Party[] | undefined;
+  readonly uses?: readonly ObjectReference[] | undefined;
+  readonly makes?: readonly ObjectReference[] | undefined;
   readonly attributes?: Readonly<Record<string, string>> | undefined;
 }
 
@@ -54,6 +62,7 @@ export type ElementEditRefusalReason =
   | 'prefix-in-use'
   | 'not-a-process'
   | 'party-type'
+  | 'object-type'
   | 'no-element'
   | 'raci-type'
   | 'empty-role'
@@ -73,7 +82,7 @@ export interface ElementEditRefusal {
   readonly index: number;
   readonly elementId: string;
   /** The key of the edit refused; absent for `no-element` and `prefix-in-use`. */
-  readonly field?: 'name' | 'responsibilities' | 'refs' | 'attributes' | PartyList;
+  readonly field?: 'name' | 'responsibilities' | 'refs' | 'attributes' | PartyList | ObjectList;
   readonly reason: ElementEditRefusalReason;
   /** The refusal explained, in the locale of the call. */
   readonly detail?: string;
@@ -95,7 +104,8 @@ export function definitionList(definitions: readonly AttributeDefinition[], loca
 
 /**
  * The checks of `edit` that need no model: RACI types, roles, reference kinds, empty references.
- * Those of `suppliers` and `customers` need one (`partyProblems`): `annotateElements` does them.
+ * Those of `suppliers` and `customers` need one (`partyProblems`), as those of `uses` and `makes`
+ * (`objectProblems`): `annotateElements` does them.
  * A RACI entry of another type passes only when the same `{type, roleRef}` is in `current` (a
  * foreign entry carried through); without `current` every one is refused.
  */
@@ -267,6 +277,15 @@ async function applyEdits(xml: string, edits: readonly ElementEdit[], options: {
     for (const one of els) if (!before.has(one)) before.set(one, snapshot(one));
   }
   const refusals: ElementEditRefusal[] = [];
+  /**
+   * The last edit that names each list of objects of an element writes it, so every edit is checked
+   * against what the element already had, as for suppliers and customers.
+   */
+  const listKey = (id: string, list: ObjectList): string => JSON.stringify([id, list]);
+  const lastOf = new Map<string, number>();
+  edits.forEach((edit, index) => {
+    for (const list of OBJECT_LISTS) if (edit[list] !== undefined) lastOf.set(listKey(edit.elementId, list), index);
+  });
 
   edits.forEach((edit, index) => {
     const id = edit.elementId;
@@ -285,13 +304,16 @@ async function applyEdits(xml: string, edits: readonly ElementEdit[], options: {
     if (el.$type === 'bpmn:Process') {
       const pool = poolOfProcess(id, hosts);
       if (pool !== undefined) {
-        for (const field of ['responsibilities', 'refs'] as const) {
+        for (const field of ['responsibilities', 'refs', ...OBJECT_LISTS] as const) {
           if (edit[field] !== undefined) found.push({ ...base, field, reason: 'process-raci-on-pool', detail: T.processRaciOnPool(id, pool) });
         }
       }
     }
     for (const problem of partyProblems(edit, parties.get(el))) {
       found.push({ ...base, field: problem.list, reason: problem.reason, detail: partyProblemText(problem, id, locale) });
+    }
+    for (const problem of objectProblems(edit, el)) {
+      found.push({ ...base, field: problem.list, reason: problem.reason, detail: objectProblemText(problem, locale) });
     }
     let attributes: AttributeValue[] | undefined;
     if (edit.attributes !== undefined) {
@@ -314,6 +336,7 @@ async function applyEdits(xml: string, edits: readonly ElementEdit[], options: {
       change.refs = refs;
     }
     for (const list of PARTY_LISTS) if (edit[list] !== undefined) change[list] = [...edit[list]];
+    for (const list of OBJECT_LISTS) if (edit[list] !== undefined && lastOf.get(listKey(id, list)) === index) change[list] = edit[list];
     if (attributes !== undefined) change.attributes = attributes;
     if (Object.keys(change).length > 0) applyAnnotations(read, el, change, parties.get(el));
     if (edit.documentation !== undefined && holder !== el) applyAnnotations(read, holder, { documentation: edit.documentation });

@@ -264,6 +264,9 @@ export const en = {
     cambioExterno: 'The file changed outside Lila',
     recargarCambioExterno: 'Reload',
     mantenerMios: 'Keep mine',
+    /** #1045: a delete dialog whose target changed, or went, behind it. */
+    confirmarCambio: 'The project changed while this was open. This is what will be deleted or changed now: check it and confirm again.',
+    confirmarPerdido: (nombre: string): string => `«${nombre}» is no longer in the project. Nothing was changed.`,
     datosDelPoolPerdidos: 'Deleting the only pool removed the data of its process (name, documentation, references). Undo brings it back.',
     cerrarAvisoPool: 'Close',
     diagramaSuelto: 'Loose diagram: scenarios and runs are not saved until «Save as»',
@@ -1796,6 +1799,8 @@ export const en = {
       `Delete «${nombre}» with its scenarios and runs? The other processes of the project stay.`,
     /** #793: after `confirmarBorrar` when maps show the process; the nodes follow as a list. */
     confirmarBorrarEnMapas: 'These map nodes show it. They stay on their maps as placeholders, with the name they show now, pointing to nothing:',
+    /** #1045: the others went while a rename or delete dialog was open. */
+    soloUno: 'The project now has only one process, which cannot be renamed or deleted here. Nothing was changed.',
     /** #803: after the map nodes when roles link a resource pool of the process. */
     confirmarBorrarEnRoles: (n: number, roles: string): string =>
       `${n === 1 ? '1 role loses its link' : `${n} roles lose their link`} to this process's resource pools: ${roles}`,
@@ -2090,6 +2095,9 @@ export const en = {
       opciones: (nombre: string): string => `The list ${nombre} needs at least one option.`,
       porDefecto: (nombre: string): string => `The default of ${nombre} does not fit its type.`,
     },
+    /** #1045: the diagram changed, or went, behind the dialog. */
+    cambioLista: 'The project changed while this was open. This is the list now, with your edits: check it and save again.',
+    cerradoSolo: '«Define extended attributes» closed because the project changed behind it. Nothing was changed.',
     confirmarTitulo: 'Existing values',
     confirmarTexto: 'These changes touch attributes that elements already have values for. Choose what to do with them.',
     renombrado: (antes: string, ahora: string): string => `${antes} is renamed to ${ahora}.`,
@@ -2322,7 +2330,7 @@ export const en = {
   /** #93: the catalog pickers of the properties panel, the version 3 confirmation and «Undo last catalog change». */
   catalogo: {
     /** What an empty picker field invites, by the catalog type it expects: short, it shares a row in a narrow panel. */
-    pista: { role: 'Pick a role', unit: 'Pick a unit', system: 'Pick a system', document: 'Pick a document', position: 'Pick a position', person: 'Pick a person', control: 'Pick a control', risk: 'Pick a risk', 'risk-scale': 'Pick a scale', kpi: 'Pick a KPI', product: 'Pick a product' },
+    pista: { role: 'Pick a role', unit: 'Pick a unit', system: 'Pick a system', document: 'Pick a document', position: 'Pick a position', person: 'Pick a person', control: 'Pick a control', risk: 'Pick a risk', 'risk-scale': 'Pick a scale', kpi: 'Pick a KPI', product: 'Pick a product', 'data-entity': 'Pick a data entity' },
     /** A value that matches no object of a version 3 repository (RM-01 § 3.4): kept and shown with its id. */
     noEnCatalogo: (id: string): string => `${id} — not in catalog`,
     /** The listbox of a picker, named after its field («Role 1»). */
@@ -2353,6 +2361,11 @@ export const en = {
     /** #675: the undo of a change that rewrote processes, one of them edited since and not on the canvas. */
     deshacerEditado: (procesos: string): string =>
       `${procesos} was edited after that catalog change. Open it and undo from there, so that edit is kept.`,
+    /** #1050: a change refused by one process, and why its model cannot be read or written back. */
+    procesoRechazado: (proceso: string, motivo: string): string => `${proceso} cannot be rewritten: ${motivo}`,
+    xmlRoto: 'its BPMN is not valid XML',
+    noEsBpmn: 'it is XML, but not a BPMN model',
+    noSeLee: 'its BPMN has content that Lila does not understand',
     /** The catalog panel (#674): a dialog from the File menu and ⌘K. */
     panel: {
       abrir: 'Catalog…',
@@ -2364,8 +2377,8 @@ export const en = {
       pistaBuscar: 'Search by name or id',
       objetos: 'Catalog objects',
       /** The heading of each group; a type this build does not know is listed under its token. */
-      tipos: { role: 'Roles', unit: 'Units', system: 'Systems', document: 'Documents', position: 'Positions', person: 'Persons', control: 'Controls', 'risk-scale': 'Risk scales', risk: 'Risks', kpi: 'KPIs', product: 'Products' },
-      tipo: { role: 'Role', unit: 'Unit', system: 'System', document: 'Document', position: 'Position', person: 'Person', control: 'Control', 'risk-scale': 'Risk scale', risk: 'Risk', kpi: 'KPI', product: 'Product' },
+      tipos: { role: 'Roles', unit: 'Units', system: 'Systems', document: 'Documents', position: 'Positions', person: 'Persons', control: 'Controls', 'risk-scale': 'Risk scales', risk: 'Risks', kpi: 'KPIs', product: 'Products', 'data-entity': 'Data entities' },
+      tipo: { role: 'Role', unit: 'Unit', system: 'System', document: 'Document', position: 'Position', person: 'Person', control: 'Control', 'risk-scale': 'Risk scale', risk: 'Risk', kpi: 'KPI', product: 'Product', 'data-entity': 'Data entity' },
       vacio: 'None yet',
       sinResultados: 'Nothing in the catalog matches',
       /** The usage count of an object; `pendiente` until the index is built — never «0 uses» before. */
@@ -2392,9 +2405,9 @@ export const en = {
       id: 'Id',
       tipoCampo: 'Type',
       descripcion: 'Description',
-      sinFormulario: 'This version lists products here but has no form for them yet. Edit them in Tables.',
+      sinFormulario: 'This version lists these objects here but has no form for them yet. Edit them in Tables.',
       soloLectura: (tipo: string): string => `This object is of a type (${tipo}) from a newer version of Lila. It is shown as it is and cannot be edited here.`,
-      campos: { external: 'External', unitRef: 'Unit', parentRef: 'Parent unit', ownerRef: 'Owner (role)', url: 'URL', roleRefs: 'Roles performed', positionRefs: 'Positions held', dependsOnRefs: 'Depends on', head: 'Heads its unit', kind: 'Kind', method: 'Method', frequency: 'Frequency', key: 'Key control', evidenceRefs: 'Evidence', scaleRef: 'Scale', controlRefs: 'Controls', componentRefs: 'Components', unit: 'Unit', target: 'Target', tolerance: 'Tolerance', direction: 'Direction', source: 'Source', metric: 'Metric', scenario: 'Scenario' },
+      campos: { external: 'External', unitRef: 'Unit', parentRef: 'Parent unit', ownerRef: 'Owner (role)', url: 'URL', roleRefs: 'Roles performed', positionRefs: 'Positions held', dependsOnRefs: 'Depends on', head: 'Heads its unit', kind: 'Kind', method: 'Method', frequency: 'Frequency', key: 'Key control', evidenceRefs: 'Evidence', scaleRef: 'Scale', controlRefs: 'Controls', componentRefs: 'Components', dataFields: 'Data fields', relatesTo: 'Relations', unit: 'Unit', target: 'Target', tolerance: 'Tolerance', direction: 'Direction', source: 'Source', metric: 'Metric', scenario: 'Scenario' },
       /** #773: the fixed tokens of a control (RM-03 § 4.6), shown translated. */
       opciones: {
         kind: { preventive: 'Preventive', detective: 'Detective', corrective: 'Corrective' },
@@ -2533,6 +2546,7 @@ export const en = {
         'responsibility:R': 'Responsible (R)', 'responsibility:A': 'Accountable (A)', 'responsibility:C': 'Consulted (C)', 'responsibility:I': 'Informed (I)',
         systemRef: 'System', documentRef: 'Document', input: 'Input', output: 'Output', riskRef: 'Risk', controlRef: 'Control', kpiRef: 'KPI',
         'supplier:role': 'Supplier', 'supplier:unit': 'Supplier', 'customer:role': 'Customer', 'customer:unit': 'Customer',
+        'uses:product': 'Uses', 'uses:data-entity': 'Uses', 'makes:product': 'Makes', 'makes:data-entity': 'Makes',
       },
       sinResolver: 'Unresolved references',
       sinResolverNinguna: 'None: every reference points at a catalog object.',
@@ -2889,6 +2903,10 @@ export const en = {
     /** #796: under «Used in», the map nodes that show the process (RM-02 § 6: a separate list). */
     enMapas: 'On maps',
     enNingunMapa: 'Not on any map',
+    /** #1050: a process whose model cannot be read is listed with why. */
+    ilegible: (motivo: string): string => `Lila cannot read or rewrite it: ${motivo}`,
+    llamadaIlegible: (proceso: string, motivo: string): string => `Lila cannot read or rewrite ${proceso}: ${motivo}`,
+    ilegibles: (n: number): string => `Lila cannot read or rewrite ${n === 1 ? '1 process' : `${n} processes`}; why is said on each.`,
   },
   /** The organization chart (#790): a dialog from the File menu and ⌘K, derived from the catalog. */
   organigrama: {
@@ -2950,7 +2968,7 @@ export const en = {
     nadaQueDeshacerLienzo: 'There is nothing to undo on the diagram.',
     nadaQueRehacerLienzo: 'There is nothing to redo on the diagram.',
     /** #809: why a catalog cell was not written, per refusal reason (RM-03 § 10). `tipos` names a type inside a sentence. */
-    tipos: { role: 'role', unit: 'unit', system: 'system', document: 'document', position: 'position', person: 'person', 'risk-scale': 'risk scale', risk: 'risk', control: 'control', kpi: 'KPI', product: 'product' } as Record<string, string>,
+    tipos: { role: 'role', unit: 'unit', system: 'system', document: 'document', position: 'position', person: 'person', 'risk-scale': 'risk scale', risk: 'risk', control: 'control', kpi: 'KPI', product: 'product', 'data-entity': 'data entity' } as Record<string, string>,
     motivo: {
       revision: (nombre: string, esperada: number, actual: number): string =>
         `${nombre} changed since you started editing (revision ${esperada} → ${actual}). Your text is kept: Enter applies it to the current version, Esc discards it.`,
@@ -2966,6 +2984,7 @@ export const en = {
       sinReferenciaOtroTipo: (tipo: string, id: string, otro: string): string => `No ${tipo} has the id ${id}: it is a ${otro}'s.`,
       repetida: (tipo: string, id: string): string => `Repeated ${tipo}: ${id} is listed twice.`,
       listaInvalida: 'Not a list of ids: separate them with «;», or write a JSON array of ids.',
+      relacionRepetida: 'The same relation is there twice: the same entity with the same words.',
       control: (codigo: string): string => `The text has a character a BPMN file cannot hold (${codigo}): remove it.`,
       sinElemento: 'This element is no longer on the diagram: nothing was written.',
       noEsBooleano: 'Write TRUE or FALSE, or leave it empty.',
@@ -3059,6 +3078,9 @@ export const en = {
         `Sheet ${hoja}, row ${fila}${columna === null ? '' : `, column ${columna}`}: ${texto}`,
       hojasIgnoradas: (hojas: string): string => `Sheets not read: ${hojas}.`,
       columnasIgnoradas: (columnas: string): string => `Columns ignored: ${columnas}.`,
+      /** #1050: rows without id that would create objects whose name one of the repository already has. */
+      repetidos: (n: number, nombres: string): string =>
+        `${n === 1 ? '1 row without an id creates an object with a name that already exists' : `${n} rows without an id create objects with names that already exist`}: ${nombres}. Apply adds ${n === 1 ? 'a second one' : 'them again'}; to update the existing ${n === 1 ? 'one' : 'ones'}, fill in the id column.`,
       companeras: (celdas: string): string => `Changes to the name columns are ignored; edit the id column instead: ${celdas}.`,
       adjuntos: (celdas: string): string => `Changes to the attachment columns are ignored: an import never changes an attachment: ${celdas}.`,
       sinColumnaId: (hojas: readonly string[]): string =>
@@ -3096,12 +3118,13 @@ export const en = {
       systemRef: 'Systems (id)', 'systemRef.name': 'Systems', documentRef: 'Documents (id)', 'documentRef.name': 'Documents',
       riskRef: 'Risks (id)', 'riskRef.name': 'Risks', controlRef: 'Controls (id)', 'controlRef.name': 'Controls',
       kpiRef: 'KPIs (id)', 'kpiRef.name': 'KPIs', input: 'Inputs (id)', 'input.name': 'Inputs', output: 'Outputs (id)', 'output.name': 'Outputs',
+      uses: 'Uses (id)', 'uses.name': 'Uses', makes: 'Makes (id)', 'makes.name': 'Makes',
       calls: 'Calls', next: 'Next',
       roleRefs: 'Roles performed (id)', 'roleRefs.name': 'Roles performed', head: 'Heads its unit', positionRefs: 'Positions held (id)', 'positionRefs.name': 'Positions held',
       poolLinks: 'Resource pools', likelihoodLevels: 'Likelihood levels', impactLevels: 'Impact levels', bands: 'Bands',
       controlRefs: 'Controls (id)', 'controlRefs.name': 'Controls', scaleRef: 'Scale (id)', 'scaleRef.name': 'Scale',
       inherentLikelihood: 'Inherent likelihood', inherentImpact: 'Inherent impact', residualLikelihood: 'Residual likelihood', residualImpact: 'Residual impact',
-      assessedOn: 'Assessed on', kind: 'Kind', method: 'Method', frequency: 'Frequency', key: 'Key control', evidenceRefs: 'Evidence (id)', 'evidenceRefs.name': 'Evidence', componentRefs: 'Components (id)', 'componentRefs.name': 'Components',
+      assessedOn: 'Assessed on', kind: 'Kind', method: 'Method', frequency: 'Frequency', key: 'Key control', evidenceRefs: 'Evidence (id)', 'evidenceRefs.name': 'Evidence', componentRefs: 'Components (id)', 'componentRefs.name': 'Components', dataFields: 'Data fields', relatesTo: 'Relations', 'relatesTo.name': 'Related entities',
       unit: 'Unit', target: 'Target', tolerance: 'Tolerance', direction: 'Direction', source: 'Source', metric: 'Metric', scenario: 'Scenario',
     },
   },

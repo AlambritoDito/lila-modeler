@@ -1001,9 +1001,9 @@ describe('lila catalog (#673)', () => {
     writeFileSync(file, hotelLila(2));
     const original = readFileSync(file);
     const cases: [string[], string][] = [
-      [['catalog'], 'unknown subcommand ""; use list, show, create, update, delete, usages, adopt, assess, export, import.'],
+      [['catalog'], 'unknown subcommand ""; use list, show, create, update, delete, usages, adopt, assess, export, import, attach, detach, extract, attachments.'],
       [['catalog', 'remove', file], 'unknown subcommand "remove"'],
-      [['catalog', 'create', file, '--name', 'X'], 'missing --type role|unit|system|document|position|person|risk-scale|risk|control|kpi|product.'],
+      [['catalog', 'create', file, '--name', 'X'], 'missing --type role|unit|system|document|position|person|risk-scale|risk|control|kpi|product|data-entity.'],
       [['catalog', 'create', file, '--type', 'role'], 'missing --name <name>.'],
       [['catalog', 'create', file, '--type', 'goal', '--name', 'X'], 'role, unit, system, document'],
       [['catalog', 'create', file, '--type', 'role', '--name', 'X', '--url', 'https://x.example'], 'its fields: unitRef'],

@@ -26,6 +26,7 @@ import {
 import { RecordError } from './quality-ops.js';
 import { processesOf } from './repository.js';
 import type { ProjectDocument } from './types.js';
+import { readVersion, type ReadVersionFile } from './versions.js';
 
 /** Every id of a model, with the `name` of its element (`''` when it has none). */
 type Elements = ReadonlyMap<string, string>;
@@ -237,6 +238,19 @@ export async function recordModels(
     }
   }
   return { drafts, versions };
+}
+
+/**
+ * The `versionModel` of `recordModels` over the frozen files: the model of `readVersion` (RM-09 § 2.3).
+ * One whose content changed is read as it is, which `W-VERSION-CAMBIADA` says; `null` when a file of the
+ * version is missing, the model or another one, or its files cannot be read.
+ */
+export function versionModelReader(document: ProjectDocument, read: ReadVersionFile): (version: string) => Promise<string | null> {
+  return (version) =>
+    readVersion(document, read, version).then(
+      ({ content }) => content?.model ?? null,
+      () => null,
+    );
 }
 
 /** @internal What the references of the records of `document` resolve against (§ 5.1). */

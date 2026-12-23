@@ -26,7 +26,7 @@ import { frozenEntry, versionsHotel } from './fixtures/versions-hotel.js';
 const TODAY = '2027-01-05';
 const hotel = await versionsHotel();
 const HOTEL: ProjectDocument = { ...withQuality(hotel.document), versions: hotel.cards };
-/** What #1224 will read from the repository. */
+/** The frozen models, as `versionModelReader` gives them from an archive. */
 const frozenModel = async (id: string): Promise<string | null> => hotel.files[frozenEntry(id, 'model.bpmn')] ?? null;
 
 type Row = Record<string, ReadCell>;
@@ -102,7 +102,7 @@ describe('the sheets (§ 7.3)', () => {
   });
 
   test('a version that was not read is not written as missing; one without a card is (derived)', async () => {
-    // #1224: the card is there and the content is not read.
+    // The card is there and the content is not read.
     const unread = await book(HOTEL, {}, false);
     expect(row(unread.rows('quality-finding'), FINDING)['about.name']).toBe('Check-in (1.0) / Task_Verify; Daily booking reconciliation');
     const gone = await book({ ...HOTEL, versions: [] });

@@ -21,10 +21,12 @@ conserva esa misma disposición dentro de `processes/<slug>/` (ver [Versión 2](
 Un repositorio con objetos de catálogo —roles, unidades, sistemas y documentos, y los del contrato
 de [los tipos de catálogo](CATALOG_TYPES.md)— es la versión 3 (ver [Versión
 3](#versión-3-el-catálogo)), tal como la define [el contrato del
-repositorio](REPOSITORY_CONTRACT.md). El resto de la ADR-029 —mapas, adjuntos, un almacén por
-objeto— todavía no forma parte del formato: los mapas están especificados en [el formato de
-mapas](MAPS_FORMAT.md) (RM-02) y los adjuntos en [adjuntos](ATTACHMENTS.md) (RM-04), y ninguno está
-construido; el [roadmap organizacional](ROADMAP.md) dice en qué orden está planeado.
+repositorio](REPOSITORY_CONTRACT.md). Los mapas están especificados en [el formato de
+mapas](MAPS_FORMAT.md) (RM-02) y los archivos adjuntos en [adjuntos](ATTACHMENTS.md) (RM-04): un
+objeto `document` puede llevar un archivo, guardado bajo `attachments/`, que manejan `lila catalog
+attach|detach|extract` ([CLI](CLI.md#archivos-adjuntos-936)); la app todavía no tiene una pantalla
+para ello. El resto de la ADR-029, un almacén por objeto, no forma parte del formato; el [roadmap
+organizacional](ROADMAP.md) dice en qué orden está planeado.
 
 ## Disposición
 
@@ -222,9 +224,18 @@ catalog/<tipo>/<id>.json       un archivo por objeto de catálogo
 - **Las versiones anteriores se niegan limpiamente a abrirla**: de la 1.0.0-beta.15 a la 1.0.2 con
   `LILA-MANIFEST` («declara la versión 3»; una carpeta con `E-MANIFEST`), y las que solo leen la
   versión 1 con «falta model.bpmn». Abrir no cambia ningún archivo. Guardar *encima* no es igual de
-  seguro: «Guardar como» sobre un `.lila` versión 3 lo sustituye, como cualquier archivo que la
-  versión no puede leer, y la 1.0.x también guarda encima de la carpeta versión 3 del mismo proyecto
-  si tiene un solo proceso (#1056).
+  seguro: en esas versiones «Guardar como» sobre un `.lila` versión 3 lo sustituye, como cualquier
+  archivo que no pueden leer, y la 1.0.x también guarda encima de la carpeta versión 3 del mismo
+  proyecto si tiene un solo proceso (#1056).
+- **Guardar un proyecto nunca escribe encima de una versión más nueva** (#1056). Ningún guardado,
+  creación ni edición de un proyecto con esta versión reemplaza un `.lila` cuyo manifiesto declara
+  una versión que no sabe leer (un número distinto de 1, 2 y 3): ni «Guardar como», ni
+  «sobrescribir», ni `create_project` / `lila project create --force`. Una ruta que tú indicas para
+  una exportación o un archivo de resultados (`--out`, `--json`, `saveTo`) no se comprueba, y el
+  «Guardar como» de la versión del navegador tampoco comprueba. El rechazo es `E-MANIFEST` y no se escribe nada. Lo decide solo el manifiesto, así que
+  se cumple aunque esta versión rechace antes otra cosa del archivo. Un archivo cuyo manifiesto no
+  se puede leer (no es un ZIP, truncado, dañado, de 2 GiB o más) se trata como cualquier archivo
+  ilegible.
 - **En una carpeta** (#671) la versión 3 son los mismos archivos, descomprimidos; el manifiesto de la
   carpeta no lleva `engine`, como en las versiones 1 y 2. El primer guardado versión 3 de una carpeta
   versión 1 mueve sus archivos a `processes/<slug>/` en el mismo commit de todo o nada que usa la
@@ -249,7 +260,12 @@ catalog/<tipo>/<id>.json       un archivo por objeto de catálogo
   el orden de § 2.2, los desconocidos después, sangría de dos espacios y un salto de línea final. En
   una carpeta un guardado trata el archivo de una ficha como el de mediciones. Los archivos
   congelados, `records/process-version/<id>/`, son entradas conservadas (abajo); una carpeta de ellos
-  cuyo archivo de ficha no existe da una línea en `problems`.
+  cuyo archivo de ficha no existe da una línea en `problems`. Un escritor escribe los archivos de una
+  versión nueva a partir del documento (`versionContents`), tal como los nombra su ficha. Un guardado
+  en el mismo sitio omite (en una carpeta, borra) los archivos que nombra una ficha cuando esa ficha
+  se leyó o se escribió en la sesión y el documento ya no la tiene, y una copia no los lleva. Todo lo
+  demás se queda: un archivo que la ficha no nombra, y todos los de una ficha que la sesión nunca
+  leyó, que también se conserva.
 - Los registros de calidad, `records/quality-audit/`, `records/quality-finding/` y
   `records/quality-action/` con un `<id>.json` por registro, y su interruptor, `records/quality.json`,
   son parte del documento ([su contrato](QUALITY_RECORDS.md) § 2): un repositorio con uno es versión 3.
@@ -377,7 +393,7 @@ ninguno de los dos lleva bytes con honestidad. La regla es la de [adjuntos](ATTA
   el sitio y las toma del archivo. Un guardado en el sitio sobre un archivo que no se puede leer (de
   2 GiB o más, que no es un ZIP, truncado, con un manifiesto que esta versión no sabe interpretar)
   se rechaza con el código de ese fallo y no escribe nada; un «Guardar como» sobre un archivo así lo
-  reemplaza (#814). En una carpeta el escritor solo toca los archivos que son suyos, así que se
+  reemplaza (#814), salvo uno de una versión más nueva (#1056). En una carpeta el escritor solo toca los archivos que son suyos, así que se
   quedan en el disco sin tocar y no se avisan (salvo un symlink, o lo que una copia no podría llevar: ver abajo).
 - **Toda copia las lleva, byte a byte, en las dos direcciones**: `.lila` → `.lila`, `.lila` →
   carpeta, carpeta → carpeta y carpeta → `.lila`. Una copia escribe además cada objeto del catálogo

@@ -1,9 +1,14 @@
 /**
  * Reading quality records (RM-10, `docs/QUALITY_RECORDS.md` §§ 4.3, 5, 7.1, 7.4, 7.5; #1293) on the
- * Hotel of `quality-hotel.ts` over the versions of `versions-hotel.ts`. Version contents are parsed
- * from the fixture's frozen files: reading them from a repository is #1224.
+ * Hotel of `quality-hotel.ts` over the versions of `versions-hotel.ts`. Version contents are the
+ * fixture's frozen files, given as they are; the last block reads them from a `.lila` and a folder.
  */
-import { describe, expect, test } from 'vitest';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+
+import { unzipSync } from 'fflate';
+import { afterAll, describe, expect, test } from 'vitest';
 
 import {
   decodeLila,
@@ -11,8 +16,10 @@ import {
   processesOf,
   qualityList,
   qualityShow,
+  qualityWarnings,
   recordModels,
   RecordError,
+  versionModelReader,
   withProcesses,
   type CatalogObject,
   type ProjectDocument,
@@ -22,18 +29,20 @@ import {
   type QualityRow,
   type QualityShowOptions,
 } from '../../src/project/index.js';
+import { openExportSource } from '../../src/project-fs/input.js';
 import { AUDITOR, SHIFT_SUPERVISOR } from './fixtures/hotel.js';
 import { NIGHT_AUDIT, RECONCILIATION } from './fixtures/risk-hotel.js';
 import {
   ACTION_DONE, ACTION_OVERDUE, ACTION_VERIFIED, AUDIT_DONE, AUDIT_PLANNED, BILLING, CHECK_IN, entryOf, FINDING, FINDING_KEYS,
   hotelArchive, PHOTO, QUALITY_FILES, QUALITY_RECORDS, SAVED_VERSION, SWITCH_ENTRY, withQuality,
 } from './fixtures/quality-hotel.js';
-import { frozenEntry, versionsHotel } from './fixtures/versions-hotel.js';
+import { versionsQualityLila } from './fixtures/quality-versions.js';
+import { frozenEntry, RELEASED, versionsHotel } from './fixtures/versions-hotel.js';
 
 const TODAY = '2027-01-05';
 const hotel = await versionsHotel();
 const HOTEL: ProjectDocument = { ...withQuality(hotel.document), versions: hotel.cards };
-/** What #1224 will read from the repository. */
+/** The frozen models of the fixture, without a repository to read them from. */
 const frozenModel = async (id: string): Promise<string | null> => hotel.files[frozenEntry(id, 'model.bpmn')] ?? null;
 
 const list = async (options: Partial<QualityListOptions> = {}, document = HOTEL) =>
@@ -392,5 +401,69 @@ describe('off, unreadable files and bounds (§ 7.5)', () => {
     expect(finding.linked).toHaveLength(100);
     expect(finding.linkedNotListed).toBe(4850);
     expect(finding.linked[99]!.findingsNotListed).toBe(50);
+  });
+});
+
+describe.each(['.lila', 'folder'])('the versions read from a %s (RM-09 §§ 2.3, 12)', (kind) => {
+  const scratch = mkdtempSync(join(tmpdir(), 'lila-quality-versions-'));
+  afterAll(() => rmSync(scratch, { recursive: true, force: true }));
+  let copies = 0;
+  const model = frozenEntry(RELEASED, 'model.bpmn');
+
+  /** The repository with `extra`, read from disk; `asked` collects the versions whose content was read. */
+  async function open(extra: Readonly<Record<string, string | null>> = {}, records = QUALITY_RECORDS) {
+    const bytes = await versionsQualityLila(extra, records);
+    const path = join(scratch, `${(copies += 1)}${kind === '.lila' ? '.lila' : ''}`);
+    if (kind === '.lila') writeFileSync(path, bytes);
+    else {
+      for (const [name, content] of Object.entries(unzipSync(bytes))) {
+        mkdirSync(dirname(join(path, name)), { recursive: true });
+        writeFileSync(join(path, name), content);
+      }
+    }
+    const lila = await openExportSource(path, { process: 'check-in' });
+    const asked = new Set<string>();
+    const reader = versionModelReader(lila.document, (version, name) => {
+      asked.add(version);
+      return lila.readVersionFile(version, name);
+    });
+    return { document: lila.document, asked, models: await recordModels(lila.document, reader) };
+  }
+  const audit = (document: ProjectDocument, models: Awaited<ReturnType<typeof recordModels>>) =>
+    qualityShow(document, models, AUDIT_DONE, { today: TODAY }).record.about![0];
+  const found = (document: ProjectDocument, models: Awaited<ReturnType<typeof recordModels>>) =>
+    qualityShow(document, models, FINDING, { today: TODAY }).record.about![0];
+  const absent = async (document: ProjectDocument, models: Awaited<ReturnType<typeof recordModels>>) =>
+    (await qualityWarnings(document, { models })).flatMap((w) => ('message' in w && w.code === 'W-REGISTRO-AUSENTE' ? [w.message.replace(/^.*?: about names |, which .*$/g, '')] : []));
+  const PROTO = [`__proto__ (process ${CHECK_IN})`, `toString (process ${CHECK_IN})`];
+
+  test('names the version and its element, and reads only the version named with an element', async () => {
+    const { document, models, asked } = await open();
+    expect([...asked]).toEqual([RELEASED]);
+    expect(audit(document, models)).toMatchObject({ process: { name: 'Check-in' }, version: { id: SAVED_VERSION, name: '1.0', resolved: true } });
+    expect(found(document, models)).toMatchObject({ element: { id: 'Task_Verify', name: 'Verify booking', resolved: true } });
+    expect(await absent(document, models)).toEqual(PROTO);
+  });
+
+  test('a version named without an element is not read', async () => {
+    const { asked } = await open({}, QUALITY_RECORDS.filter((r) => r.id !== FINDING && r.type !== 'quality-action'));
+    expect([...asked]).toEqual([]);
+  });
+
+  test('a changed version is looked in as it is', async () => {
+    const text = hotel.files[model]!;
+    const { document, models } = await open({ [model]: text.replaceAll('Task_Verify', 'Task_Verifi') });
+    expect(found(document, models)).toMatchObject({ version: { resolved: true }, element: { resolved: false } });
+    expect(await absent(document, models)).toEqual([...PROTO, `Task_Verify (process ${CHECK_IN})`].sort((a, b) => Number(a.startsWith('Task')) - Number(b.startsWith('Task'))));
+  });
+
+  test.each([
+    ['the model is missing', { [model]: null }],
+    ['another file is missing', { [frozenEntry(RELEASED, 'to-be.scenario.json')]: null }],
+    ['the model cannot be parsed', { [model]: 'not a model' }],
+  ])('%s: the element is null and says nothing', async (_what, extra) => {
+    const { document, models } = await open(extra);
+    expect(found(document, models)).toMatchObject({ version: { resolved: true }, element: { id: 'Task_Verify', name: null, resolved: null } });
+    expect(await absent(document, models)).toEqual(PROTO);
   });
 });

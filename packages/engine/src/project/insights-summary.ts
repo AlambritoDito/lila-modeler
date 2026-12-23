@@ -120,7 +120,7 @@ export interface RepositorySummary {
 }
 
 /** The types with an object card, in the order unused objects are listed. */
-const CARD_TYPES: readonly string[] = ['role', 'unit', 'system', 'document', 'risk', 'control'];
+const CARD_TYPES: readonly string[] = ['role', 'unit', 'system', 'document', 'risk', 'control', 'product', 'data-entity'];
 
 const NO_CATALOG = { checked: false, reason: 'no-catalog' } as const;
 
