@@ -416,7 +416,7 @@ describe('CLI', () => {
     expect(out[0]).toBe('Dry run: Task_Revisar would be annotated as shown; nothing was written.');
     out = [];
     expect(await main(['process', 'nope'])).toBe(1);
-    expect(out[0]).toBe('lila process: unknown subcommand "nope"; use create, show, edit, annotate, raci, export-bpmn, import or attribute.');
+    expect(out[0]).toBe('lila process: unknown subcommand "nope"; use create, show, edit, annotate, raci, export-bpmn, import, attribute or version.');
   });
 
   test('lila process annotate keeps the bytes of the #804 baselines on Hotel tables', async () => {

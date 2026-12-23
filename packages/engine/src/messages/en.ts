@@ -151,6 +151,15 @@ const EN_USAGE = `Usage: lila validate <file.bpmn|project.lila> [--process slug]
        lila process delete <project.lila> <slug> [--remove-references] [--dry-run] [--json]
        lila process elements <project.lila> [--process slug] [--out file.csv|file.xlsx] [--force]
                              [--json]
+       lila process version list <project.lila> [--process slug] [--today YYYY-MM-DD] [--check] [--json]
+       lila process version show <project.lila> <id> [--today YYYY-MM-DD] [--json]
+       lila process version create <project.lila> --name name [--process slug] [--note text] [--dry-run] [--json]
+       lila process version set <project.lila> <id> [--name name] [--note text] [--state draft|in-review|released|archived]
+                             [--released-on date] [--valid-until date|--clear-valid-until] [--archive-previous]
+                             [--today YYYY-MM-DD] [--dry-run] [--json]
+       lila process version delete <project.lila> <id> [--dry-run] [--json]
+       lila process version recover <project.lila> <id> --as draft|process [--save-draft-as name|--discard-draft]
+                             [--dry-run] [--json]
        lila scenario import <project.lila> <scenario> <sheet.xlsx|sheet.csv> [--process slug]
                             [--dry-run] [--json]
        lila scenario template <project.lila> <scenario> --out sheet.xlsx [--process slug] [--force]
@@ -225,6 +234,12 @@ const EN_USAGE = `Usage: lila validate <file.bpmn|project.lila> [--process slug]
                           [--force]] [--locale en|es] and, but for impact, [--persons])
        lila map list <project.lila|folder> [--json] [--locale en|es]
        lila map show <project.lila|folder> <map id> [--json] [--locale en|es]
+       lila quality list <project.lila> [--type t] [--kind k] [--state s] [--overdue]
+                          [--process slug [--element id] [--version id]] [--object type/id]
+                          [--audit id] [--finding id]
+       lila quality show <project.lila> <record id | type/id>
+                          (every lila quality subcommand also takes [--today YYYY-MM-DD]
+                          [--json] [--persons] [--locale en|es])
        lila kpi status <project.lila> [--process slug] [--today YYYY-MM-DD]
        lila kpi export <project.lila> --out file.xlsx|file.csv [--force]
        lila kpi import <project.lila> <sheet.xlsx|sheet.csv> [--replace] [--dry-run]
@@ -281,6 +296,9 @@ Commands:
              personal data, which an agent's model provider receives. See docs/CLI.md.
   map        Read only: list the maps of a .lila or a project folder, or show one: its nodes,
              links, relations and warnings. export map draws it as SVG. See docs/CLI.md.
+  quality    Read only: list the quality records of a .lila (audits, findings and actions), or
+             show one. They are notes of your own work. They do not show that a standard is met.
+             See docs/CLI.md.
   mcp        Starts the MCP server over stdio (for Claude Code / Desktop). See docs/MCP.md.
 
 A model can be a .bpmn or a .lila project. With a .lila, a scenario is a .json path or, when no
@@ -1189,7 +1207,7 @@ export const en: Catalog = {
       `Created process "${name}" (${slug}) in ${newFile ? 'the new file ' : ''}${file}: ${n(steps, 'step', 'steps')}, ${n(lanes, 'lane', 'lanes')}, base scenario as-is.scenario.json.`,
     processDryRun: (name, slug, file, steps, lanes, newFile) =>
       `Dry run: would create process "${name}" (${slug}) in ${newFile ? 'the new file ' : ''}${file}: ${n(steps, 'step', 'steps')}, ${n(lanes, 'lane', 'lanes')}. Nothing was written.`,
-    processUnknownSubcommand: (sub) => `unknown subcommand "${sub}"; use create, show, edit, annotate, raci, export-bpmn, import or attribute.`,
+    processUnknownSubcommand: (sub) => `unknown subcommand "${sub}"; use create, show, edit, annotate, raci, export-bpmn, import, attribute or version.`,
     processMissingOption: (option) => `missing ${option}.`,
     processShowHeader: (name, slug) => `Process "${name}" (${slug})`,
     processShowLanes: (lanes) => `Lanes: ${lanes}`,

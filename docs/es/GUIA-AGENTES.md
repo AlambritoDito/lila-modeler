@@ -31,6 +31,7 @@ flujo de abajo con una entrevista ([`MCP.md`](MCP.md#recursos-y-prompt)).
 | 7. Entregar | `export_document`, `export_results`, `export_diagram`, `export_manual`, `export_risk_report` | `lila export doc|results|diagram|manual|risk-report` |
 | 8. Mostrarlo | abrir el `.lila` en la app; se recarga con cada escritura posterior | `open -a "Lila Modeler" archivo.lila` (macOS) |
 | En cualquier momento: ordenar | `rename_process`, `delete_process`, `rename_scenario`, `delete_scenario` | `lila process rename\|delete`, `lila scenario rename\|delete` |
+| Antes de editar, y para volver atrás: versiones | `list_process_versions`, `get_process_version`, `create_process_version`, `update_process_version`, `delete_process_version`, `recover_process_version` | `lila process version list\|show\|create\|set\|delete\|recover` |
 
 Dos reglas dan forma al flujo:
 
@@ -74,6 +75,11 @@ un nombre de archivo), y `delete_process` y `delete_scenario` quitan un proceso 
 sus corridas guardadas. Los borrados rechazan, sin escribir nada, lo que rompería el proyecto: el
 último proceso o escenario, un proceso al que llama otro, un escenario del que heredan otros.
 Pruébalos antes con `dryRun: true` (ver [Renombrar y borrar](MCP.md#renombrar-y-borrar)).
+
+Cuando el proyecto lleva registros de calidad (auditorías, hallazgos y acciones),
+`list_quality_records` y `get_quality_record` los leen; ninguna herramienta los escribe. Sus textos
+llegan a tu proveedor del modelo tal como están escritos, un estado es solo lo que alguien anotó y
+nada de eso demuestra que se cumpla una norma (ver [Registros de calidad](MCP.md#registros-de-calidad)).
 
 ### 1. De la entrevista al esquema
 

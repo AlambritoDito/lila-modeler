@@ -77,6 +77,7 @@ import { dispatchCatalogTools } from './cli-catalog.js';
 import { dispatchInsightsTools } from './cli-insights.js';
 import { dispatchKpiTools } from './cli-kpi.js';
 import { dispatchMapExport, dispatchMapTools } from './cli-map.js';
+import { dispatchQualityTools } from './cli-quality.js';
 import { dispatchReportExport } from './cli-report.js';
 import { dispatchRiskTools } from './cli-risk.js';
 
@@ -1299,6 +1300,7 @@ export async function main(argv: readonly string[]): Promise<number> {
     if (command === 'insights') return await dispatchInsightsTools(args, locale);
     if (command === 'kpi') return await dispatchKpiTools(args, locale);
     if (command === 'map') return await dispatchMapTools(args, locale);
+    if (command === 'quality') return await dispatchQualityTools(args, locale);
     if (command === 'mcp') return await dispatchMcp(args, locale);
     if (command === 'process') return await dispatchProcess(args, locale);
     console.error(C.unknownCommand(command));

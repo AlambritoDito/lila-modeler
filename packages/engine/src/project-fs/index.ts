@@ -28,6 +28,7 @@ export {
   readQuietly,
   rememberSnapshot,
   writeProjectFolder,
+  FolderGoneError,
   WindowsNamesError,
 } from './projectIO.js';
 export type { CheckedEntry, DiskState, FolderKept, KeptEntries, KeptEntry, ProjectFolderRead, ProjectFolderReply, WriteProjectFsImpl, WriteProjectOptions, WriteReport } from './projectIO.js';
@@ -175,3 +176,14 @@ export type {
   RenameLilaScenarioRequest,
   RenameLilaScenarioResult,
 } from './manage.js';
+export {
+  lilaVersionCreate,
+  lilaVersionDelete,
+  lilaVersionList,
+  lilaVersionRecover,
+  lilaVersionSet,
+  lilaVersionShow,
+  printableVersionText,
+} from './versions.js';
+export type { LilaVersion, LilaVersionTarget } from './versions.js';
+export { lilaQualityList, lilaQualityShow, type LilaQualityListRequest, type LilaQualityShowRequest } from './quality.js';

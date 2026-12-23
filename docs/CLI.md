@@ -530,6 +530,40 @@ npx lila process delete examples/pedido.lila pedido --dry-run
 ```
 Exit code: `1`.
 
+## `process version` (#1231)
+
+Saved versions of a process ([`docs/VERSIONS.md`](VERSIONS.md)): a frozen copy of its model and
+scenarios, inside the `.lila`. They take a `.lila`, not a folder.
+
+```sh
+lila process version list <project.lila> [--process slug] [--today YYYY-MM-DD] [--check] [--json]
+lila process version show <project.lila> <id> [--today YYYY-MM-DD] [--json]
+lila process version create <project.lila> --name name [--process slug] [--note text] [--dry-run] [--json]
+lila process version set <project.lila> <id> [--name name] [--note text] [--state draft|in-review|released|archived]
+    [--released-on date] [--valid-until date|--clear-valid-until] [--archive-previous] [--today date] [--dry-run] [--json]
+lila process version delete <project.lila> <id> [--dry-run] [--json]
+lila process version recover <project.lila> <id> --as draft|process [--save-draft-as name|--discard-draft] [--dry-run] [--json]
+```
+
+- `list` prints the cards, newest first, with `expired`, `bytes` and the day used (`--today`, default the
+  local date); the integrity is `unchecked` unless `--check`, which reads every frozen file. A version of
+  a deleted process is listed under the name it was saved with. A card that cannot be read is in `problems`.
+- `create` saves the current draft as a `draft` version. It is refused when nothing changed. `--dry-run`
+  gives the size and no id. The first version of a version 1 or 2 project makes it version 3.
+- `set` changes name, note (`--note ""` removes it), state and dates. A state is a label that anyone with
+  the file can change; it does not prove an approval (the answer says so in `notice`). One released version
+  per process: `--archive-previous` archives the other in the same write.
+- `delete` cannot be undone. A released version is refused: archive it first.
+- `recover --as draft` overwrites the working draft of the process: when no version holds it, say
+  `--save-draft-as name` or `--discard-draft`. `--as process` creates a new process. `leftOut` names the
+  scenarios that could not be read; `draftLeftOut` those the saved draft lacks.
+- A model that was not UTF-8 is frozen with replacement characters, not its original bytes; the answer warns.
+- Refusals are `E-VERSION`, exit `1`, and write nothing. A name that starts with `-` is written `--name=-x`.
+
+```sh
+npx lila process version create examples/pedido.lila --name "Before the audit" --dry-run
+```
+
 ## `catalog` (#673)
 
 The roles, units, systems and documents of a repository's catalog, from the terminal — the MCP
@@ -1045,6 +1079,49 @@ lila kpi measure hotel.lila kpi-h1ch3ck1nm1n --date 2026-12-31 --value 4.2 --ori
 lila kpi export hotel.lila --out kpi.xlsx
 lila kpi import hotel.lila kpi.xlsx --dry-run
 ```
+
+## `quality` (#1297)
+
+The [quality records](QUALITY_RECORDS.md) of a `.lila` (audits, findings and actions, § 7.4): the
+same answers as the MCP tools `list_quality_records` and `get_quality_record`. Both subcommands only
+read; records and their switch are not written by any command. A project folder or its
+`lila-project.json` is refused. They are notes of your own work and
+do not show that a standard is met.
+
+- `lila quality list <project.lila>`: every record, pending ones first by due date, then the others by
+  their newest date. Filters, which combine: `--type quality-audit|quality-finding|quality-action`,
+  `--kind k`, `--state s` (`pending` is the pending state of each type), `--overdue`,
+  `--process slug` (or the id of a process that is gone), with it `--element id` and `--version id`,
+  `--object type/id` (what concerns a risk or a control, what a role owns, what a document is evidence
+  of), `--audit id` and `--finding id` (an id no record has is refused). `--json` prints
+  `{ file, enabled, today, counts, total, records, unreadable }`, every row.
+- `lila quality show <project.lila> <id>`, or `<type>/<id>` when records of several types have the id:
+  one record with its `description`, `cause` and, for an action, what it concerns through its
+  findings, then `linked`: the findings of an audit or the actions of a finding.
+
+Both take `--today YYYY-MM-DD` (default the local date, which the answer carries), `--persons`,
+`--locale en|es` and `--json`. Without `--persons`, a person's id written where something else is
+expected reads `a person (name left out)`; `name`, `description` and `cause` are printed as written.
+An element of a saved version is named from its frozen model; while a file of the version is missing
+it is not read (`resolved: null`).
+One answer holds at most 50,000 references; a list that is cut says how many are left
+(`aboutNotListed` and the like). Refusals exit `1` with `E-REGISTRO`.
+
+While the records are turned off, `list` gives only numbers (`counts`, `overdue` being `null`),
+prints that the records are hidden and exits `0`; `show` is refused.
+
+The example project has no records and no switch, so the first command prints that line, with 0, and
+the second refuses:
+
+```bash
+npx lila quality list examples/pedido.lila
+```
+Exit code: `0`.
+
+```bash
+npx lila quality show examples/pedido.lila quality-finding-b7x1n5t9c3ld
+```
+Exit code: `1`.
 
 ## `mcp`
 

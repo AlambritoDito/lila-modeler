@@ -152,6 +152,25 @@ export class ProjectIOError extends Error {
   }
 }
 
+/**
+ * `E-DESTINO-INVALIDO`: the folder of a save was moved or deleted while it ran (#1172). Its own
+ * class so that each front end can say it in its language.
+ */
+export class FolderGoneError extends ProjectIOError {
+  constructor(
+    readonly folder: string,
+    /** Whether the save had already replaced files: a moved folder then holds new and old ones. */
+    readonly wrote: boolean,
+  ) {
+    super(
+      'E-DESTINO-INVALIDO',
+      `La carpeta del proyecto se movió o se borró mientras se guardaba y el guardado no terminó: ${folder}. ` +
+        (wrote ? 'Si está en otro sitio, puede tener archivos nuevos y anteriores.' : 'No se guardó nada.'),
+    );
+    this.name = 'FolderGoneError';
+  }
+}
+
 interface Manifest {
   readonly version: 1;
   readonly id: string;
@@ -549,21 +568,32 @@ async function assertModelNotFrozen(dir: string, modelFile: string): Promise<voi
 export async function readProjectFolder(dir: string, modelFile: string = MODEL_FILE): Promise<ProjectFolderRead> {
   await assertModelNotFrozen(dir, modelFile);
   if (modelFile !== MODEL_FILE) return readFolderOnce(dir, modelFile); // one `.bpmn`, replaced whole
+  // A process folder of a repository is written under the repository's lock and manifest (#1172).
+  const roots = basename(dirname(dir)) === PROCESSES_DIR ? [dir, dirname(dirname(dir))] : [dir];
+  const saving = async (): Promise<boolean> => (await Promise.all(roots.map(beingSaved))).includes(true);
   const manifest = async (): Promise<string> => {
-    const info = await lstat(join(dir, MANIFEST_FILE), { bigint: true }).catch(() => null);
-    return info === null ? '' : `${info.ino} ${info.size} ${info.mtimeNs} ${info.ctimeNs}`;
+    const seen = roots.map(async (root) => {
+      const info = await lstat(join(root, MANIFEST_FILE), { bigint: true }).catch(() => null);
+      return info === null ? '' : `${info.ino} ${info.size} ${info.mtimeNs} ${info.ctimeNs}`;
+    });
+    return (await Promise.all(seen)).join('|');
   };
   const deadline = Date.now() + LOCK_STALE_MS + 1_000;
   for (;;) {
-    while ((await beingSaved(dir)) && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, LOCK_POLL_MS));
+    while ((await saving()) && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, LOCK_POLL_MS));
     const before = await manifest();
     const read = await readFolderOnce(dir, modelFile).then(
       (value) => ({ value }),
       (error: unknown) => ({ error }),
     );
-    const left = 'value' in read && !read.value.loose ? await prevCopies(dir) : [];
+    // Of the loose ones, only a repository's process has copies to report: those of the repository.
+    let left: string[] = [];
+    if ('value' in read) {
+      if (!read.value.loose) left = await prevCopies(dir);
+      else if (await isRepositoryProcessFolder(dir)) left = await prevCopies(roots[1]!);
+    }
     // The lock first: a save that ends between the two looks has replaced the manifest by the second.
-    const whole = !(await beingSaved(dir)) && (await manifest()) === before;
+    const whole = !(await saving()) && (await manifest()) === before;
     if (!whole && Date.now() < deadline) continue;
     if ('error' in read) throw read.error;
     if (whole && left.length === 0) return read.value;
@@ -1490,18 +1520,36 @@ const STREAM_FROM = 8n * 1024n * 1024n;
  * Creates `folders` (parents first) and returns the ones that did not exist, for `removeFolders`.
  * When one cannot be created, those already created are removed.
  */
-async function makeFolders(folders: Iterable<string>): Promise<string[]> {
+async function makeFolders(dir: string, folders: Iterable<string>): Promise<string[]> {
   const created: string[] = [];
+  // Each level is asked for once: a tree of deep folders would otherwise take time in its square.
+  const made = new Set<string>();
   try {
     for (const folder of [...folders].sort((a, b) => a.length - b.length)) {
-      if (!(await pathExists(folder))) created.push(folder);
-      await mkdir(folder, { recursive: true });
+      // One level at a time from `dir`, never `dir` itself: a project folder moved or deleted while
+      // it is saved does not come back empty at its old path (#1172).
+      const missing: string[] = [];
+      for (let path = folder; !made.has(path) && relative(dir, path) !== ''; path = dirname(path)) missing.push(path);
+      for (const path of missing.reverse()) {
+        await mkdir(path).then(
+          () => created.push(path),
+          (error: unknown) => {
+            if ((error as { code?: unknown }).code !== 'EEXIST') throw error;
+          },
+        );
+        made.add(path);
+      }
     }
   } catch (error) {
     await removeFolders(created);
     throw error;
   }
   return created;
+}
+
+/** `true` when there is nothing at `dir` any more. */
+export async function isGone(dir: string): Promise<boolean> {
+  return stat(dir).then(() => false, isNotFound);
 }
 
 /** After a refused write: removes the folders it created, deepest first, when they are still empty. */
@@ -2984,8 +3032,8 @@ async function commitWithRollback(
       if (steps.some((step) => step.tmpMoved || (step.moved && step.movedToPrev))) {
         throw new ProjectIOError(
           'E-GUARDADO-CORTADO',
-          'Otro programa tomó el bloqueo mientras este guardado estaba detenido y se cortó a la mitad: ' +
-            'hay archivos nuevos y archivos anteriores. Las copias anteriores quedan al lado (*.prev-*).',
+          'Otro programa tomó el bloqueo mientras este guardado estaba detenido y se cortó a la mitad: puede haber ' +
+            'archivos nuevos y anteriores. Cada archivo reemplazado tiene al lado su copia anterior (*.prev-*).',
         );
       }
       await Promise.all(steps.filter((step) => step.movedToPrev).map((step) => unlink(step.prevPath!).catch(() => {})));
@@ -3053,9 +3101,15 @@ export async function writeProjectFolder(
   const lockable =
     (await stat(root).then((info) => info.isDirectory(), () => false)) && (await access(root, constants.W_OK).then(() => true, () => false));
   const write = (held?: LockHeld): Promise<WriteReport> => writeFolder(dir, document, options, fsImpl, held);
+  const existed = !(await isGone(dir));
   try {
     return await (lockable ? withLilaLock(join(root, MANIFEST_FILE), write) : write());
   } catch (error) {
+    // #1172: moved or deleted at any moment of the save, whatever that made fail (a missing temporary
+    // file, a lock that went with the folder). Only the commit, `E-GUARDADO-CORTADO`, had written.
+    if (existed && (await isGone(dir))) {
+      throw new FolderGoneError(dir, (error as { code?: unknown }).code === 'E-GUARDADO-CORTADO');
+    }
     // Only a copy: a save in place keeps the system's error.
     throw options.kept === undefined ? error : asPathTooLong(dir, error);
   }
@@ -3200,7 +3254,7 @@ async function writeFolder(
   }
 
   // A refused write removes the folders it created (still empty), so a copy leaves nothing behind.
-  const created = await makeFolders([...(runWrites.length > 0 ? [runsDir] : []), ...folders]);
+  const created = await makeFolders(dir, [...(runWrites.length > 0 ? [runsDir] : []), ...folders]);
   try {
     // Fase 1: todos los temporales. Si alguno falla, se borran los ya creados y no se renombra
     // nada — los destinos anteriores (si existían) quedan exactamente como estaban.
@@ -3441,7 +3495,7 @@ async function writeRepositoryFolder(
   // (`E-CAMBIO-EXTERNO`), not its own folder.
   for (const process of processes) {
     if (listados.has(process.slug)) continue;
-    const ajenos = await foreignFiles(join(processesDir, process.slug), process);
+    const ajenos = await foreignFiles(join(processesDir, process.slug), process, trackedWrites);
     if (ajenos.length > 0) {
       throw new ProjectIOError(
         'E-CARPETA-OCUPADA',
@@ -3485,7 +3539,7 @@ async function writeRepositoryFolder(
   for (const { dest, content } of writes) {
     if (content !== null) await assertValidDestination(dest, creatable);
   }
-  const created = await makeFolders(creatable);
+  const created = await makeFolders(dir, creatable);
   try {
     const tmpPaths = await writeTemps(writes, fsImpl, held);
     await commitWithRollback(dir, writes, tmpPaths, fsImpl, held);
@@ -3838,8 +3892,10 @@ export function excludedMeasurements(entry: string): string {
  * saving `process` there would overwrite or inherit: its `model.bpmn`, every `*.scenario.json`
  * (same-named or not: none of them was written for this process) and the `runs/*.result.json`
  * that `process` does not hold (a run with its id is compared byte for byte, `E-RUN-DUPLICADO`).
+ * A file that already holds exactly what `writes` would put there is none of those: nothing is lost
+ * by writing it, and it is what a save cut short leaves behind (#1172).
  */
-async function foreignFiles(processDir: string, process: Pick<ProcessDocument, 'runs'>): Promise<string[]> {
+async function foreignFiles(processDir: string, process: Pick<ProcessDocument, 'runs'>, writes: readonly PendingWrite[] = []): Promise<string[]> {
   const stale: string[] = [];
   if (await pathExists(join(processDir, MODEL_FILE))) stale.push(MODEL_FILE);
   const listar = async (folder: string, suffix: string): Promise<string[]> => {
@@ -3860,7 +3916,17 @@ async function foreignFiles(processDir: string, process: Pick<ProcessDocument, '
       if (!runIds.has(name)) stale.push(`${RUNS_DIR}/${name}`);
     }
   }
-  return stale;
+  const ours = new Map(writes.map(({ dest, content }) => [dest, content]));
+  const foreign: string[] = [];
+  for (const name of stale) {
+    const content = ours.get(join(processDir, name));
+    const same =
+      typeof content === 'string' &&
+      (await isRegularFile(join(processDir, name))) &&
+      (await readFile(join(processDir, name)).then((current) => current.equals(Buffer.from(content)), () => false));
+    if (!same) foreign.push(name);
+  }
+  return foreign;
 }
 
 /**
