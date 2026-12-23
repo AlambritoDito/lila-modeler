@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { decodeLilaArchive, mapOutline, MapError, withMaps, type MapDocument } from '../../src/project/index.js';
+import { decodeLilaArchive, mapOutline, mapRelations, MapError, usageIndex, withMaps, type MapDocument, type MapNode } from '../../src/project/index.js';
 import { APPLICATIONS_MAP_ID, DOCUMENTS_MAP_ID, mapKindsHotel, PAYMENT_GATEWAY, PROPERTY_SYSTEM, REGISTRATION_CARD } from './fixtures/map-kinds-hotel.js';
 import { HOTEL_MAP_ID, hotelWithMaps } from './fixtures/maps-hotel.js';
 
@@ -118,5 +118,33 @@ describe('object nodes (RM-07 § 13, #1154)', () => {
     expect(mapOutline(mapKindsHotel([map]), 'map-a')).toEqual([
       { kind: 'object', id: 'node-a', name: 'system-h0gh0st0000x', target: { type: 'system', id: 'system-h0gh0st0000x', resolved: false } },
     ]);
+  });
+});
+
+describe('relations (RM-07 §§ 4.4, 13, #1160)', () => {
+  it('follow the links, one item each, and an object says how many processes use it', async () => {
+    const document = mapKindsHotel();
+    const relations = mapRelations(document, APPLICATIONS_MAP_ID, await usageIndex(document));
+    const outline = mapOutline(document, APPLICATIONS_MAP_ID, { relations });
+    const system = { type: 'system', resolved: true };
+    expect(outline.slice(1)).toEqual([
+      { kind: 'object', id: 'node-pay000000001', name: 'Payment gateway', target: { ...system, id: PAYMENT_GATEWAY }, usedBy: 0 },
+      { kind: 'object', id: 'node-l0yalty00001', name: 'Loyalty app (not chosen yet)' },
+      { relation: 'depends-on', from: { id: 'node-pms000000001', name: 'Property system' }, to: { id: 'node-pay000000001', name: 'Payment gateway' }, drawn: true },
+      { relation: 'uses', from: { id: 'node-ch3ck1n00001', name: 'Check-in' }, to: { id: 'node-pms000000001', name: 'Property system' }, drawn: true },
+    ]);
+    expect(outline[0]).toMatchObject({ children: [{ id: 'node-pms000000001', usedBy: 1 }, { id: 'node-ch3ck1n00001' }] });
+    // Without the relations, as before.
+    expect(JSON.stringify(mapOutline(document, APPLICATIONS_MAP_ID))).not.toMatch(/usedBy|"relation"/);
+  });
+
+  it('lists a relation that has no line, with its labels and the number of the others', () => {
+    const nodes = [0, 1].map((i): MapNode => ({ id: `node-${i}`, kind: 'object', x: i, y: 0, width: 100, height: 60, target: { type: 'system', object: i === 0 ? PROPERTY_SYSTEM : PAYMENT_GATEWAY } }));
+    const document = mapKindsHotel([{ formatVersion: 1, id: 'map-a', name: 'A', revision: 1, links: [], nodes }]);
+    const relations = mapRelations(document, 'map-a', { uses: {} });
+    const [first] = relations.relations;
+    expect(mapOutline(document, 'map-a', { relations: { ...relations, relations: [{ ...first!, labels: ['x'], moreLabels: 2 }] } }).at(-1)).toEqual({
+      relation: 'depends-on', from: { id: 'node-0', name: 'Property system' }, to: { id: 'node-1', name: 'Payment gateway' }, drawn: false, labels: ['x'], moreLabels: 2,
+    });
   });
 });

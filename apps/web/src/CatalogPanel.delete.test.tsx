@@ -468,3 +468,17 @@ describe('catalog panel: adopt an unresolved value (#675)', () => {
     expect(xmlDe(doc()).join('')).not.toContain('ref="POS"');
   });
 });
+
+describe('catalog panel: an object a map shows (#1157)', () => {
+  it('is refused with the node worded as «map <map id>/<node id>», which is not a button', async () => {
+    const node = { id: 'node-a', kind: 'object', x: 0, y: 0, width: 180, height: 72, target: { type: 'system', object: 'system-pos' } };
+    const doc = { ...repositorio([{ type: 'system', id: 'system-pos', name: 'Till', revision: 1 }]), maps: [{ formatVersion: 1, id: 'map-apps00000001', name: 'Apps', revision: 1, nodes: [node], links: [] }] } as ProjectDocument;
+    const { dialogo, indexado } = montar(doc);
+    await indexado();
+    await elegir(dialogo(), 'Till');
+    await pulsar(porEtiqueta(dialogo(), P.borrarDe('Till')));
+    expect(rechazo(dialogo())!.querySelector('li')!.textContent).toBe('map map-apps00000001/node-a');
+    expect(usosDelRechazo(dialogo())).toHaveLength(0);
+    expect(rechazo(dialogo())!.textContent).toContain(P.enUso('Till', 1));
+  });
+});

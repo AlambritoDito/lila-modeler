@@ -1,14 +1,17 @@
 /**
- * The map index (RM-02 § 7.1): for each process id and each map id, the nodes that target it; the
+ * The map index (RM-02 § 7.1): for each process id and each map id, the nodes that target it; for
+ * each catalog object of a type of `MAP_OBJECT_TYPES`, the nodes that show it (RM-07 § 10.1); the
  * targets that resolve to nothing (§ 8.2); the root maps and the first map (§ 1.1); and the nodes
  * whose sub-map target leads back to their own map (§ 8.3). Pure, derived and never persisted.
- * Separate from `usageIndex`: maps reference no catalog object, so nothing built on it changes (§ 10).
+ * Separate from `usageIndex`: a node shows an object and does not refer to it, so nothing built on
+ * that index changes (RM-07 § 10.1).
  *
  * The nodes that count are the drawn ones of `mapGeometry` and their targets resolve through
  * `resolveMapTarget` (#783), so the index, the lint and the renderer agree. Every lookup by an id
  * read from a file goes through a `Map` (#762); consumers read it with `.get(id) ?? []`.
  */
 import { mapGeometry, resolveMapTarget } from './map-geometry.js';
+import { MAP_OBJECT_TYPES } from './map-registry.js';
 import { compareMaps, type MapDocument } from './maps.js';
 import type { ProjectDocument } from './types.js';
 
@@ -18,14 +21,17 @@ export interface MapUse {
   readonly node: string;
 }
 
-/** A target that resolves to nothing: `process` or `missingMap` is the id it names (`map` is the map holding the node). */
-export type MapUnresolved = MapUse & ({ readonly process: string } | { readonly missingMap: string });
+/** A target that resolves to nothing: `process`, `missingMap` or `object` is what it names (`map` is the map holding the node). */
+export type MapUnresolved = MapUse &
+  ({ readonly process: string } | { readonly missingMap: string } | { readonly object: { readonly type: string; readonly id: string } });
 
 export interface MapIndex {
   /** Manifest process id → the nodes that target it; only ids with at least one use. */
   readonly processes: ReadonlyMap<string, readonly MapUse[]>;
   /** Loaded map id → the nodes that target it, self-targets included; only ids with a use. */
   readonly maps: ReadonlyMap<string, readonly MapUse[]>;
+  /** `<type>/<id>` → the nodes that show the object; only registry types, only objects with a use. */
+  readonly objects: ReadonlyMap<string, readonly MapUse[]>;
   readonly unresolved: readonly MapUnresolved[];
   /** The maps no node of another map targets, by `name` then `id` (code point order, § 1.1). */
   readonly roots: readonly string[];
@@ -110,6 +116,7 @@ export function mapIndex(document: ProjectDocument): MapIndex {
   const maps = [...(document.maps ?? [])].sort(compareMaps);
   const processes = new Map<string, MapUse[]>();
   const targeted = new Map<string, MapUse[]>();
+  const objects = new Map<string, MapUse[]>();
   const unresolved: MapUnresolved[] = [];
   const edges = new Map<string, string[]>();
   const subMapUses: { readonly use: MapUse; readonly to: string }[] = [];
@@ -117,9 +124,18 @@ export function mapIndex(document: ProjectDocument): MapIndex {
 
   for (const map of maps) {
     for (const node of mapGeometry(map).nodes.values()) {
-      if (node.kind !== 'process' || node.target === undefined) continue;
+      if ((node.kind !== 'process' && node.kind !== 'object') || node.target === undefined) continue;
       const use: MapUse = { map: map.id, node: node.id };
-      const { kind, id, resolved } = resolveMapTarget(document, node.target);
+      const target = resolveMapTarget(document, node.target);
+      const { id, resolved } = target;
+      if (target.kind === 'object') {
+        // A type without a row is a plain box (RM-07 § 3): neither a use nor a broken target.
+        if (!Object.hasOwn(MAP_OBJECT_TYPES, target.type)) continue;
+        if (resolved) push(objects, `${target.type}/${id}`, use);
+        else unresolved.push({ ...use, object: { type: target.type, id } });
+        continue;
+      }
+      const { kind } = target;
       if (!resolved) unresolved.push(kind === 'process' ? { ...use, process: id } : { ...use, missingMap: id });
       else if (kind === 'process') push(processes, id, use);
       else {
@@ -136,5 +152,5 @@ export function mapIndex(document: ProjectDocument): MapIndex {
 
   const ordered = [...maps].sort(byNameThenId);
   const roots = ordered.filter((m) => !targetedByOther.has(m.id)).map((m) => m.id);
-  return { processes, maps: targeted, unresolved, roots, firstMap: roots[0] ?? ordered[0]?.id, cycles };
+  return { processes, maps: targeted, objects, unresolved, roots, firstMap: roots[0] ?? ordered[0]?.id, cycles };
 }
