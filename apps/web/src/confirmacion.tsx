@@ -4,10 +4,13 @@
  * target again by identity and reads again what it listed: the same, it goes on; different, it shows
  * the new list and waits for another confirm; gone, it says so and does nothing.
  */
-import { useEffect, useRef } from 'react';
+import { createContext, useEffect, useRef } from 'react';
 
 /** What a dialog has to say instead of going on. `fin`: its target is gone, only closing is left. */
 export interface Aviso { readonly texto: string; readonly fin: boolean }
+
+/** Where a dialog says that it closed on its own: what it was open on is no longer on the canvas. */
+export const DialogoPerdido = createContext<(texto: string) => void>(() => undefined);
 
 /** Whether two lists say the same, in any order: the reload of a file with the same content is no change. */
 export function mismoContenido(a: readonly unknown[], b: readonly unknown[]): boolean {

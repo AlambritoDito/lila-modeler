@@ -23,6 +23,7 @@ import { useMemo, useState } from 'react';
 import type { ProcessIR } from '@lila-modeler/engine';
 
 import { useCarriles } from './carrilClic.js';
+import { mismoContenido, sinDobleClic } from './confirmacion';
 import type { Contexto } from './escenarioModelo.js';
 import { useStrings } from './i18n';
 import { carrilesDelPanel, laneAssignmentDelta, type CarrilPanel } from './laneToPool.js';
@@ -179,7 +180,9 @@ export function LaneAssign({
         ))}
       </ul>
       <div className="rec-acciones">
-        <button type="button" className="boton primario" onClick={aplicar}>
+        {/* #1045: it overwrites only what is listed; if the list is another one now, it asks again. */}
+        <button type="button" className="boton primario" onClickCapture={sinDobleClic}
+          onClick={() => (mismoContenido(laneAssignmentDelta(ctx.resuelto, tareas, poolActual).alreadyAssigned, pendientes) ? aplicar() : asignar())}>
           {S.escenario.carrilSobrescribir}
         </button>
         <button
