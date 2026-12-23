@@ -115,6 +115,7 @@ test('2,000 nodes come in pages of 500, and an SVG over the limit needs saveTo',
   const svg = await call('export_map', { project: big, map: WIDE });
   expect(svg.isError).toBe(true);
   expect(svg.text).toContain('`saveTo`');
+  expect(svg.text).toContain('Nothing was written');
   const out = join(scratch, 'wide.svg');
   expect((await call('export_map', { project: big, map: WIDE, saveTo: out })).isError).toBe(false);
   expect(existsSync(out)).toBe(true);

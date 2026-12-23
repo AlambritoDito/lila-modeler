@@ -505,7 +505,13 @@ changes for a repository that uses nothing of this contract.
 
 ## 14. CLI and MCP
 
-Read-only. Creating and editing maps from an agent waits, as RM-02 § 12 says.
+Read-only: nothing here changes the project. Creating and editing maps from an agent waits, as RM-02
+§ 12 says.
+
+The MCP hint `readOnlyHint` promises more: the call writes no file at all, so a client may run it
+without asking. `list_maps` and `get_map` declare it. `export_map` does not (#1324): with `saveTo` it
+writes a file, and with `overwrite` it can replace one outside the project. No tool with `saveTo`
+carries the hint, not even in a call that leaves `saveTo` out, since the hint belongs to the tool.
 
 | CLI | MCP | Answers |
 | --- | --- | --- |

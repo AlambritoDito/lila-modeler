@@ -1018,8 +1018,8 @@ export function registerAgentTools(
     {
       title: 'Export map',
       description:
-        'Read-only. One map of a .lila or project folder as SVG, paper look, with its relations and ' +
-        'uses: `{ map, svg }`, or `{ map, file }` with `saveTo`. An existing file is refused unless ' +
+        'One map of a .lila or project folder as SVG, paper look, with its relations and uses: ' +
+        '`{ map, svg }`, or `{ map, file }` with `saveTo`. An existing file is refused unless ' +
         '`overwrite`, and a file of the project always. An SVG over 9 MB needs `saveTo`. Like ' +
         '`lila export map`.',
       inputSchema: z.object({
@@ -1029,7 +1029,6 @@ export function registerAgentTools(
         overwrite: z.boolean().optional().describe('Replace an existing file. Default false.'),
         locale: localeSchema,
       }),
-      annotations: { readOnlyHint: true },
     },
     async ({ project, map, saveTo, overwrite, locale }): Promise<CallToolResult> => {
       const language = localeOf(locale);
