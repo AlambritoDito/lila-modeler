@@ -5,12 +5,13 @@
  * could use a document was read. Not in `quality.ts`, which `lila.ts` imports.
  */
 import { readCatalogReferences } from '../bpmn/annotate.js';
+import { isLitter } from './attachments.js';
 import { folderNameKey } from './lila.js';
 import { serializeMap, type MapDocument } from './maps.js';
 import { excludedRecordFiles } from './quality.js';
+import { processesOf } from './repository.js';
 import type { ProjectDocument } from './types.js';
-import { usageOfReadable } from './usage.js';
-import { mayName, unreadCards } from './version-uses.js';
+import { decodedCharacterReferences } from './version-uses.js';
 import { readVersion, type ReadVersionFile } from './versions.js';
 
 export interface Evidence {
@@ -22,47 +23,74 @@ export interface Evidence {
   readonly unreadable: string[];
 }
 
-/** Where a document may be used from. A file there that was not loaded leaves every document in doubt. */
+/** Where a document may be used from, besides the listed processes. */
 const USERS = ['catalog', 'maps', 'records/process-version'];
 
-/** `true` when `document.problems` names a catalog object, map, version or folder of them that was not loaded. */
-function hasUnreadUser(document: ProjectDocument): boolean {
+/**
+ * `true` when something that may use a document is there and was not loaded: a file that `problems`
+ * names, or one `kept` holds with content, in the places of catalog objects, maps and versions, or in
+ * a process folder the project does not list. Nothing searches such a file for an id.
+ */
+function hasUnreadUser(document: ProjectDocument, kept: Readonly<Record<string, Uint8Array>>): boolean {
   const loaded = new Set([
     ...(document.catalog ?? []).map((object) => `catalog/${object.type}/${object.id}.json`),
     ...(document.maps ?? []).map((map) => `maps/${map.id}.json`),
+    ...(document.versions ?? []).flatMap((card) => [
+      `records/process-version/${card.id}.json`,
+      ...card.files.map((file) => `records/process-version/${card.id}/${file.name}`),
+    ]),
   ]);
-  const cards = new Set((document.versions ?? []).map((card) => card.id));
-  return (document.problems ?? []).some(({ file }) => {
-    if (file === undefined || loaded.has(file)) return false;
-    // What is said of a loaded version's card or frozen files: `readVersion` judges those.
-    const version = /^records\/process-version\/([^/]+?)(\.json$|\/)/.exec(file);
-    if (version !== null && cards.has(version[1]!)) return false;
-    const key = folderNameKey(file);
+  const folders = processesOf(document).map((process) => `processes/${process.slug}/`);
+  const unread = [
+    ...(document.problems ?? []).flatMap(({ file }) => file ?? []),
+    // What an operating system or a writer leaves behind is no file of the project.
+    ...Object.keys(kept).filter((name) => kept[name]!.length > 0 && !isLitter(name) && !/(^|\/)\._[^/]*$/.test(name)),
+  ];
+  return unread.some((name) => {
+    if (loaded.has(name)) return false;
+    const key = folderNameKey(name);
+    if (key.startsWith('processes/')) return !folders.some((folder) => name.startsWith(folder));
     return key === 'records' || USERS.some((dir) => key === dir || key.startsWith(`${dir}/`));
   });
 }
 
-/** Every text in the JSON value `value`, but those of the members `skipped`. */
-function textsOf(value: unknown, skipped: readonly string[], into: Set<string>): void {
+/** Every text in the JSON value `value`, the names of its members included. */
+function textsOf(value: unknown, into: Set<string>): void {
   if (typeof value === 'string') into.add(value);
   if (typeof value !== 'object' || value === null) return;
-  for (const [name, member] of Object.entries(value)) if (!skipped.includes(name)) textsOf(member, skipped, into);
+  for (const [name, member] of Object.entries(value)) {
+    if (!Array.isArray(value)) into.add(name);
+    textsOf(member, into);
+  }
 }
 
 /**
- * Every text a map holds but the ids of the map and of its items: a box that shows a document names
- * it, and so may a faulty item or a member of a newer build.
+ * Every text a map holds but the ids of the map, its nodes and its links: a box that shows a document
+ * names it, and so may a faulty item or a member of a newer build.
  */
 function mapTexts(map: MapDocument, into: Set<string>): void {
-  textsOf(JSON.parse(serializeMap(map)), ['id', 'from', 'to'], into);
+  const { id: _id, nodes, links, ...fields } = JSON.parse(serializeMap(map)) as Record<string, unknown>;
+  textsOf(fields, into);
+  for (const item of [...(nodes as unknown[]), ...(links as unknown[])]) {
+    if (typeof item !== 'object' || item === null) textsOf(item, into);
+    else {
+      const { id: _own, ...rest } = item as Record<string, unknown>;
+      textsOf(rest, into);
+    }
+  }
 }
 
 /**
- * The documents the loaded records of `document` name in `evidenceRefs`. A catalog object or a map
- * uses one when any of its texts is the id, whatever the member is called; a process or a version by a
- * reference of its model.
+ * The documents the loaded records of `document` name in `evidenceRefs`. A catalog object, a map or a
+ * version card uses one when any of its texts or member names is the id; a process or a frozen model
+ * when the id is anywhere in its text. `kept` are the entries the archive holds besides the document
+ * (`LilaPreserved.entries`).
  */
-export async function evidenceOf(document: ProjectDocument, read: ReadVersionFile): Promise<Evidence> {
+export async function evidenceOf(
+  document: ProjectDocument,
+  read: ReadVersionFile,
+  kept: Readonly<Record<string, Uint8Array>>,
+): Promise<Evidence> {
   const unreadable = excludedRecordFiles(document);
   const catalog = document.catalog ?? [];
   const problems = new Set((document.problems ?? []).map(({ file }) => file));
@@ -74,20 +102,17 @@ export async function evidenceOf(document: ProjectDocument, read: ReadVersionFil
   if (ids.length === 0) return { only: [], kept: [], unreadable };
 
   const used = new Set<string>();
-  const { index, unreadable: processes } = await usageOfReadable(document);
-  for (const id of ids) if ((index.uses[`document/${id}`]?.length ?? 0) > 0) used.add(id);
-  for (const { id } of index.unresolved) used.add(id);
-
   const others = new Set<string>();
   for (const object of catalog) {
     const { id, type: _type, ...fields } = object;
     const texts = new Set<string>();
-    textsOf(fields, [], texts);
+    textsOf(fields, texts);
     // What a document says of itself is no use of it.
     if (object.type === 'document') texts.delete(id);
     for (const text of texts) others.add(text);
   }
-  let unknown = processes.length > 0 || hasUnreadUser(document) || unreadCards(document).length > 0;
+  for (const card of document.versions ?? []) textsOf(card, others);
+  let unknown = hasUnreadUser(document, kept);
   for (const map of document.maps ?? []) {
     try {
       mapTexts(map, others);
@@ -97,21 +122,22 @@ export async function evidenceOf(document: ProjectDocument, read: ReadVersionFil
   }
   for (const id of ids) if (others.has(id)) used.add(id);
 
-  // Each version once, whatever the number of documents.
-  for (const card of document.versions ?? []) {
-    if (unknown) break;
-    try {
-      const { integrity, content } = await readVersion(document, read, card.id);
-      if (content === undefined) {
-        unknown = true;
-        continue;
-      }
-      // As `versionUses`: a changed model is parsed whatever it holds.
-      if (integrity === 'ok' && !ids.some((id) => !used.has(id) && mayName(content.model, id))) continue;
-      for (const reference of await readCatalogReferences(content.model)) used.add(reference.ref);
-    } catch {
-      unknown = true;
+  /** Reads a model, which must be readable whatever it names, and marks the documents it names. */
+  const search = async (xml: string): Promise<void> => {
+    for (const reference of await readCatalogReferences(xml)) used.add(reference.ref);
+    const text = decodedCharacterReferences(xml);
+    for (const id of ids) if (!used.has(id) && text.includes(id)) used.add(id);
+  };
+  try {
+    for (const process of processesOf(document)) await search(process.model.xml);
+    // Every version, one with its right digest included: it may have been frozen unreadable.
+    for (const card of document.versions ?? []) {
+      const { content } = await readVersion(document, read, card.id);
+      if (content === undefined) unknown = true;
+      else await search(content.model);
     }
+  } catch {
+    unknown = true;
   }
 
   if (unknown) return { only: [], kept: ids.map((id) => ({ id, reason: 'unknown' as const })), unreadable };

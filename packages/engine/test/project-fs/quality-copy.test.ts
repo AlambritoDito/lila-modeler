@@ -13,7 +13,7 @@ import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 import { main } from '../../src/cli.js';
-import { decodeLilaArchive, qualityEnabled } from '../../src/project/index.js';
+import { decodeLilaArchive, evidenceOf, qualityEnabled } from '../../src/project/index.js';
 import { readZip } from '../../src/project/zip.js';
 import { copyLilaProject, keptFromPreserved, writeProjectFolder } from '../../src/project-fs/index.js';
 import { TIME, TIME_ENTRY } from '../project/fixtures/measurements-hotel.js';
@@ -192,6 +192,17 @@ describe('project copy --without-records', () => {
     ['a version card', { [`records/process-version/${BILLING_2026}.json`]: strToU8('{') }],
     ['frozen files without a card', { 'records/process-version/version-lost/model.bpmn': strToU8('<x/>') }],
     ['a catalog file', { 'catalog/role/role-broken.json': strToU8('{') }],
+    // Files no problem line speaks of, and whose content nothing searches.
+    ...[
+      'maps/other.JSON',
+      'maps/sub/other.json',
+      'maps//other.json',
+      'records/Process-Version/other.json',
+      'records/process-version/other.JSON',
+      `records/process-version/${RELEASED}/unlisted.bpmn`,
+      'processes/not-listed/model.bpmn',
+      'Processes/check-in/model.bpmn',
+    ].map((name) => [`the file ${name}`, { [name]: strToU8('x') }] as const),
   ];
 
   test.each(unreadable)('with %s that cannot be read, no document is left out', async (_what, changes) => {
@@ -203,6 +214,56 @@ describe('project copy --without-records', () => {
     expect(hashes(at('copy.lila'))).toEqual(without(...RECORD_ENTRIES));
   });
 
+  test('an empty file and what a system leaves behind raise no doubt', async () => {
+    const left = { 'maps/sub/': strToU8(''), 'maps/sub/empty.json': strToU8(''), 'maps/sub/._x.json': strToU8('x'), 'maps/sub/.DS_Store': strToU8('x') };
+    writeFileSync(file, await fixture(left));
+    expect((await copy('copy.lila', ...BOTH))['evidenceOnly']).toStrictEqual([PHOTO]);
+  });
+
+  test('a loaded object with a field fault, and a document that names itself, raise no use and no doubt', async () => {
+    const photo = json({ type: 'document', id: PHOTO, name: PHOTO, revision: 1, attachment });
+    const control = json({ type: 'control', id: 'control-other', name: 'Other', revision: 1, frequency: 7 });
+    writeFileSync(file, await fixture({ [PHOTO_ENTRY]: photo, 'catalog/control/control-other.json': control }));
+    expect(opened(file).document.problems?.map((p) => p.file)).toContain('catalog/control/control-other.json');
+    expect((await copy('copy.lila', ...BOTH))['evidenceOnly']).toStrictEqual([PHOTO]);
+  });
+
+  test('an evidence document whose own file is broken is listed as unknown', async () => {
+    writeFileSync(file, await fixture({ [PHOTO_ENTRY]: strToU8('{') }));
+    expect((await copy('copy.lila', ...BOTH))['evidenceKept']).toStrictEqual(UNKNOWN);
+  });
+
+  test('a folder of records that could not be read leaves every document in doubt', async () => {
+    const { document, preserved } = opened(file);
+    const read = async (): Promise<null> => null;
+    const found = await evidenceOf({ ...document, versions: [], problems: [{ file: 'records', message: 'not read' }] }, read, preserved.entries);
+    expect(found.kept).toStrictEqual(UNKNOWN);
+  });
+
+  test('a missing file of a document left out is not reported as not included', async () => {
+    writeFileSync(file, await fixture({ [PDF_ENTRY]: null }));
+    expect((await copy('copy.lila', '--without-records'))['attachmentsNotIncluded']).toStrictEqual([PDF_ENTRY]);
+    expect((await copy('bare.lila', ...BOTH))['attachmentsNotIncluded']).toStrictEqual([]);
+  });
+
+  // A version saved while the model could not be read, its digest right, and the draft repaired since.
+  test.each([
+    ['is not XML', (): string => 'not xml'],
+    ['is cut in half', (xml: string): string => xml.slice(0, xml.length / 2)],
+  ])('a version frozen from a model that %s leaves every document in doubt', async (_what, broken) => {
+    const entry = 'processes/check-in/model.bpmn';
+    const xml = strFromU8(unzipSync(await fixture())[entry]!);
+    writeFileSync(file, await fixture({ [entry]: strToU8(broken(xml)) }));
+    const made = await lila('process', 'version', 'create', file, '--process', 'check-in', '--name', 'Broken');
+    expect(made.code, made.err).toBe(0);
+    const entries = unzipSync(readFileSync(file));
+    entries[entry] = strToU8(xml);
+    writeFileSync(file, zipSync(entries));
+    const answer = await copy('copy.lila', ...BOTH);
+    expect(answer['evidenceKept']).toStrictEqual(UNKNOWN);
+    expect(answer['evidenceLeftOut']).toBeUndefined();
+  });
+
   /** A model of the fixture whose `Task_Verify` also names the photo. */
   const naming = async (entry: string): Promise<Changes> => {
     const xml = strFromU8(unzipSync(await fixture())[entry]!);
@@ -210,6 +271,25 @@ describe('project copy --without-records', () => {
     expect(changed).not.toBe(xml);
     return { [entry]: strToU8(changed) };
   };
+
+  /** The check-in model with `text` added before the end of its first process. */
+  const holding = async (entry: string, text: string): Promise<Changes> => {
+    const xml = strFromU8(unzipSync(await fixture())[entry]!);
+    const changed = xml.replace('</bpmn:process>', `${text}</bpmn:process>`);
+    expect(changed).not.toBe(xml);
+    return { [entry]: strToU8(changed) };
+  };
+  const DRAFT = 'processes/check-in/model.bpmn';
+  const spelled = PHOTO.replace('-', '&#x2d;').replace('h', '&#104;');
+  /** A map of the fixture with `more` in it. */
+  const mapWith = (more: Record<string, unknown>, node: Record<string, unknown> = {}): Changes => ({
+    [`maps/${MAP_ID}.json`]: json({
+      formatVersion: 1, id: MAP_ID, name: 'Hotel', revision: 1, links: [],
+      nodes: [{ id: 'node-1', kind: 'object', name: 'Box', x: 0, y: 0, width: 120, height: 60, ...node }],
+      ...more,
+    }),
+  });
+  const named = { type: 'document', id: PHOTO };
 
   const users: readonly (readonly [string, () => Promise<Changes> | Changes])[] = [
     ['a box of a map', () => ({ [`maps/${MAP_ID}.json`]: map({ type: 'document', object: PHOTO }) })],
@@ -221,6 +301,22 @@ describe('project copy --without-records', () => {
     ['a catalog object', () => ({
       'catalog/control/control-other.json': json({ type: 'control', id: 'control-other', name: 'Other', revision: 1, evidenceRefs: [PHOTO] }),
     })],
+    ['a box whose target has the id as "id"', () => mapWith({}, { target: named })],
+    ['a member of a box of a newer build', () => mapWith({}, { later: named })],
+    ['a member of a map of a newer build', () => mapWith({ documents: [named] })],
+    ['a member of a map called "from"', () => mapWith({ from: PHOTO })],
+    ['a member name of a map', () => mapWith({ later: { [PHOTO]: true } })],
+    ['a member name of a catalog object', () => ({
+      'catalog/role/role-other.json': json({ type: 'role', id: 'role-other', name: 'Other', revision: 1, later: { [PHOTO]: true } }),
+    })],
+    ['an element without an id of a model', () => holding(DRAFT, `<lila:later><lila:documentRef ref="${PHOTO}" /></lila:later>`)],
+    ['a model in character references', () => holding(DRAFT, `<bpmn:textAnnotation><bpmn:text>${spelled}</bpmn:text></bpmn:textAnnotation>`)],
+    ['an unknown attribute in a frozen model', () => holding(frozenEntry(RELEASED, 'model.bpmn'), `<lila:later sheet="${spelled}" />`)],
+    ['a field of a version card', async () => {
+      const entry = `records/process-version/${RELEASED}.json`;
+      const card = JSON.parse(strFromU8(unzipSync(await fixture())[entry]!)) as Record<string, unknown>;
+      return { [entry]: json({ ...card, later: { sheet: PHOTO } }) };
+    }],
     ['a member this build does not read', () => ({
       'catalog/role/role-other.json': json({ type: 'role', id: 'role-other', name: 'Other', revision: 1, later: { sheet: PHOTO } }),
     })],

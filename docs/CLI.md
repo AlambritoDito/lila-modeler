@@ -803,8 +803,9 @@ npx lila catalog attachments hotel.lila --verify
   Measurements, versions, maps, the catalog, runs and attached files stay. A document that a record
   names as evidence stays too, unless `--without-evidence` (only with `--without-records`): it leaves
   out the documents that are only evidence, with the files no other document refers to. A document is
-  only evidence when no process, catalog object, map or saved version names it; when one of those
-  could not be read, none is left out.
+  only evidence when no process, catalog object, map or saved version holds its id, whatever the
+  member or the element; when one of those, or a file in their places, could not be read, none is
+  left out.
 - With `--without-records` the answer also has `recordsLeftOut` (a count of entries) and, each only
   when not empty or 0, `evidenceLeftOut` (a count of documents), `evidenceOnly` (ids, left out or
   not), `evidenceKept` (`[{ id, reason }]`, `used` or `unknown`), `recordsUnreadable` (record files

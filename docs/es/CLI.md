@@ -832,8 +832,8 @@ npx lila catalog attachments hotel.lila --verify
   nombra como evidencia también se queda, salvo con `--without-evidence` (solo junto con
   `--without-records`): deja fuera los documentos que son solo evidencia, con los archivos a los que
   ningún otro documento se refiere. Un documento es solo evidencia cuando ningún proceso, objeto del
-  catálogo, mapa ni versión guardada lo nombra; si alguno de ellos no se pudo leer, no se deja fuera
-  ninguno.
+  catálogo, mapa ni versión guardada contiene su id, sea cual sea el miembro o el elemento; si alguno
+  de ellos, o un archivo en su lugar, no se pudo leer, no se deja fuera ninguno.
 - Con `--without-records` la respuesta tiene además `recordsLeftOut` (cuántas entradas) y, cada uno
   solo si no está vacío ni es 0, `evidenceLeftOut` (cuántos documentos), `evidenceOnly` (ids, se
   dejen fuera o no), `evidenceKept` (`[{ id, reason }]`, `used` o `unknown`), `recordsUnreadable`

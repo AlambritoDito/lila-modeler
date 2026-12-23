@@ -249,7 +249,7 @@ export async function copyLilaProject(request: {
   assertExportTarget(target, options);
 
   // Any process carries the reader of the whole archive's frozen files.
-  const evidence = withoutRecords === true ? await evidenceOf(project.document, project.processes[0]!.readVersionFile) : undefined;
+  const evidence = withoutRecords === true ? await evidenceOf(project.document, project.processes[0]!.readVersionFile, project.preserved.entries) : undefined;
   const leftOut = new Set(withoutEvidence === true ? evidence!.only : []);
   /** The document of the copy. */
   const document: ProjectDocument =
