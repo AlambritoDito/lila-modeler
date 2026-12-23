@@ -179,7 +179,8 @@ export async function lilaVersionCreate(
     const made = await createVersion(upgraded, read, process.id!, fields);
     const dryRun = request.dryRun === true;
     if (!dryRun) await writeLilaProject(input, made.document, locale);
-    // A dry run has no id: its figures are those of `versionSize`, the same from one call to the next.
+    // A dry run has no id: its figures are those of `versionSize`. `packed` may differ by a few bytes
+    // between calls and from the real run, as the card's date compresses differently.
     const { bytes, packed } = dryRun ? versionSize(upgraded, process.id!, fields) : made;
     return {
       file,
@@ -289,6 +290,10 @@ export async function lilaVersionRecover(
       ...(dryRun || result.savedAs === undefined ? {} : { savedAs: result.savedAs }),
       leftOut: result.leftOut,
       ...(draft === undefined ? {} : notUtf8(draft.model.xml, locale)),
+      // A new process overwrites no draft, so neither option of § 5 step 2 does anything.
+      ...(as === 'process' && (saveDraftAs !== undefined || request.discardDraft === true)
+        ? { warnings: [agentToolMessages(locale).versionDraftOptionUnused()] }
+        : {}),
     };
   });
 }

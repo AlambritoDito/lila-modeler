@@ -163,7 +163,8 @@ export async function versionCommand(argv: readonly string[], locale: Locale): P
     });
   }
   const as = text('as');
-  if (as !== 'draft' && as !== 'process') return usage(C.processMissingOption('--as draft|process'));
+  // Any other value is refused by `lilaVersionRecover`, with the text MCP gives.
+  if (as === undefined) return usage(C.processMissingOption('--as draft|process'));
   const saveDraftAs = text('save-draft-as');
   if (saveDraftAs !== undefined && on('discard-draft')) return usage(T.versionBothDraftOptions());
   const result = await lilaVersionRecover({ file, id, as, saveDraftAs, discardDraft: on('discard-draft'), dryRun, locale });

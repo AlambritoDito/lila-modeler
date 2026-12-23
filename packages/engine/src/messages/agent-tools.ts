@@ -361,6 +361,7 @@ export interface AgentToolMessages {
   versionDeleted: (name: string, id: string, dryRun: boolean) => string;
   versionRecovered: (id: string, slug: string, as: string, dryRun: boolean) => string;
   versionDraftSaved: (name: string, id: string | undefined) => string;
+  versionDraftOptionUnused: () => string;
   versionLeftOut: (files: string) => string;
   versionDraftLeftOut: (files: string) => string;
   catalogUpgradeNote: () => string;
@@ -1143,7 +1144,9 @@ const en: AgentToolMessages = {
   versionDeleted: (name, id, dryRun) => `Version "${name}" (${id}) ${dryRun ? 'would be deleted' : 'deleted'}.`,
   versionRecovered: (id, slug, as, dryRun) =>
     `${id} ${dryRun ? 'would be recovered' : 'recovered'} as ${as === 'process' ? 'the new process' : 'the working draft of'} ${slug}.`,
-  versionDraftSaved: (name, id) => `Current draft saved as the version "${name}"${id === undefined ? '' : ` (${id})`}.`,
+  versionDraftSaved: (name, id) =>
+    id === undefined ? `The current draft would be saved as the version "${name}".` : `Current draft saved as the version "${name}" (${id}).`,
+  versionDraftOptionUnused: () => 'A new process overwrites no draft: the option to save or discard the current draft was not used.',
   versionLeftOut: (files) => `Left out, because they could not be read: ${files}.`,
   versionDraftLeftOut: (files) => `Left out of the saved draft, because they could not be read: ${files}.`,
   catalogUpgradeNote: () =>
@@ -1761,7 +1764,9 @@ const es: AgentToolMessages = {
   versionDeleted: (name, id, dryRun) => `${dryRun ? 'Se eliminaría' : 'Se eliminó'} la versión «${name}» (${id}).`,
   versionRecovered: (id, slug, as, dryRun) =>
     `${dryRun ? 'Se recuperaría' : 'Se recuperó'} ${id} como ${as === 'process' ? 'el proceso nuevo' : 'el borrador de trabajo de'} ${slug}.`,
-  versionDraftSaved: (name, id) => `El borrador actual se guardó como la versión «${name}»${id === undefined ? '' : ` (${id})`}.`,
+  versionDraftSaved: (name, id) =>
+    id === undefined ? `El borrador actual se guardaría como la versión «${name}».` : `El borrador actual se guardó como la versión «${name}» (${id}).`,
+  versionDraftOptionUnused: () => 'Un proceso nuevo no sobrescribe ningún borrador: la opción de guardar o descartar el borrador actual no se usó.',
   versionLeftOut: (files) => `Se omitieron porque no se pudieron leer: ${files}.`,
   versionDraftLeftOut: (files) => `El borrador guardado omite, porque no se pudieron leer: ${files}.`,
   catalogUpgradeNote: () =>

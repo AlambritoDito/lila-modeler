@@ -160,15 +160,6 @@ const EN_USAGE = `Usage: lila validate <file.bpmn|project.lila> [--process slug]
        lila process version delete <project.lila> <id> [--dry-run] [--json]
        lila process version recover <project.lila> <id> --as draft|process [--save-draft-as name|--discard-draft]
                              [--dry-run] [--json]
-       lila process version list <project.lila> [--process slug] [--today YYYY-MM-DD] [--check] [--json]
-       lila process version show <project.lila> <id> [--today YYYY-MM-DD] [--json]
-       lila process version create <project.lila> --name name [--process slug] [--note text] [--dry-run] [--json]
-       lila process version set <project.lila> <id> [--name name] [--note text] [--state draft|in-review|released|archived]
-                             [--released-on date] [--valid-until date|--clear-valid-until] [--archive-previous]
-                             [--today YYYY-MM-DD] [--dry-run] [--json]
-       lila process version delete <project.lila> <id> [--dry-run] [--json]
-       lila process version recover <project.lila> <id> --as draft|process [--save-draft-as name|--discard-draft]
-                             [--dry-run] [--json]
        lila scenario import <project.lila> <scenario> <sheet.xlsx|sheet.csv> [--process slug]
                             [--dry-run] [--json]
        lila scenario template <project.lila> <scenario> --out sheet.xlsx [--process slug] [--force]
@@ -1202,7 +1193,7 @@ export const en: Catalog = {
       `Created process "${name}" (${slug}) in ${newFile ? 'the new file ' : ''}${file}: ${n(steps, 'step', 'steps')}, ${n(lanes, 'lane', 'lanes')}, base scenario as-is.scenario.json.`,
     processDryRun: (name, slug, file, steps, lanes, newFile) =>
       `Dry run: would create process "${name}" (${slug}) in ${newFile ? 'the new file ' : ''}${file}: ${n(steps, 'step', 'steps')}, ${n(lanes, 'lane', 'lanes')}. Nothing was written.`,
-    processUnknownSubcommand: (sub) => `unknown subcommand "${sub}"; use create, show, edit, annotate, raci, export-bpmn, import or attribute.`,
+    processUnknownSubcommand: (sub) => `unknown subcommand "${sub}"; use create, show, edit, annotate, raci, export-bpmn, import, attribute or version.`,
     processMissingOption: (option) => `missing ${option}.`,
     processShowHeader: (name, slug) => `Process "${name}" (${slug})`,
     processShowLanes: (lanes) => `Lanes: ${lanes}`,

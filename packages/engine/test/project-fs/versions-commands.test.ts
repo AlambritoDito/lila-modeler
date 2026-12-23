@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { strToU8, unzipSync, zipSync } from 'fflate';
 import { afterAll, describe, expect, it } from 'vitest';
 
+import { messages } from '../../src/messages/index.js';
 import { versionCardText, type VersionCard } from '../../src/project/versions.js';
 import { onLilaProcessOpened } from '../../src/project-fs/input.js';
 import { lilaVersionCreate, lilaVersionRecover } from '../../src/project-fs/index.js';
@@ -41,6 +42,22 @@ async function json(...argv: string[]): Promise<Record<string, any>> {
 }
 
 describe('lila process version', () => {
+  it.each(['en', 'es'] as const)('has each of its usage lines once in %s', (locale) => {
+    const lines = messages(locale).cli.usage().split('\n').filter((line) => line.includes('lila process version '));
+    expect(lines.map((line) => line.trim().split(' ')[3])).toEqual(['list', 'show', 'create', 'set', 'delete', 'recover']);
+  });
+
+  it('says what a dry run would save, what `--as process` does not use, and what `--as` accepts', async () => {
+    const file = await fixture();
+    const dry = (await lila('recover', file, RELEASED, '--as', 'draft', '--save-draft-as', 'x', '--dry-run')).out;
+    expect(dry).toContain('would be saved as the version "x"');
+    expect(dry).not.toContain('draft saved');
+    for (const option of [['--discard-draft'], ['--save-draft-as', 'x']]) {
+      expect((await json('recover', file, GONE, '--as', 'process', ...option, '--dry-run'))['warnings']).toEqual([expect.stringContaining('was not used')]);
+    }
+    expect(await lila('recover', file, GONE, '--as', 'x')).toMatchObject({ code: 1, err: expect.stringContaining('E-VERSION: "as" is not valid.') });
+  }, 60_000);
+
   it('lists the fixture newest first, and shows one card', async () => {
     const file = await fixture();
     const list = await json('list', file, '--today', '2027-01-01');
