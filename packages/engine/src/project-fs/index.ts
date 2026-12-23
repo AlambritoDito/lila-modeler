@@ -143,6 +143,8 @@ export type { CatalogFieldSpec } from './catalog-fields.js';
 export { CATALOG_CODES, MAP_CODES } from './lilaFile.js';
 export { attributeDefinitionsOf, defineLilaAttribute, lilaAttributeList } from './attributes.js';
 export type { DefineAttributeRequest, DefineAttributeResult, LilaAttributeList, RemovedAttributeValue } from './attributes.js';
+export { attachLilaFile, detachLilaFile, extractLilaAttachment, lilaAttachmentList, pruneLilaAttachments } from './attachments.js';
+export type { LilaAttachmentList, LilaAttachmentSummary } from './attachments.js';
 export { lilaMapList, lilaMapShow, lilaMapSvg } from './map.js';
 export type { LilaMapHeader, LilaMapList, LilaMapNode, LilaMapRequest, LilaMapShow } from './map.js';
 export { editLilaProcess } from './edit.js';

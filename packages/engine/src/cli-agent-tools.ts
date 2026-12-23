@@ -255,13 +255,20 @@ async function exportBpmnCommand(argv: readonly string[], locale: Locale): Promi
   const C = messages(locale).cli;
   const { values, positionals } = parseArgs({
     args: [...argv],
-    options: { project: { type: 'string', short: 'p' }, process: { type: 'string' }, out: { type: 'string' }, force: { type: 'boolean' } },
+    options: {
+      project: { type: 'string', short: 'p' },
+      process: { type: 'string' },
+      version: { type: 'string' },
+      out: { type: 'string' },
+      force: { type: 'boolean' },
+    },
     allowPositionals: true,
   });
   const project = positionals.length > 1 ? null : projectOf(values.project, positionals[0]);
   if (project === null) return usageError('process export-bpmn', C.expectedPositionals('<project.lila>'), locale);
   if (project === undefined) return usageError('process export-bpmn', C.processMissingOption('-p/--project <file.lila>'), locale);
-  const read = await readLilaProcessBpmn(project, { process: values.process, locale });
+  const read = await readLilaProcessBpmn(project, { process: values.process, version: values.version, locale });
+  for (const note of 'notes' in read ? (read.notes ?? []) : []) console.error(note);
   if (values.out === undefined) process.stdout.write(read.xml);
   else console.log(T.bpmnWritten(writeExportFile(values.out, read.xml, { overwrite: values.force === true, source: read.file, locale })));
   return 0;
@@ -661,6 +668,10 @@ function printInventory(inventory: LilaProjectInventory, locale: Locale): void {
     for (const run of process.runs) console.log(`    ${run.id}  ${run.scenario}  ${T.projectShowRun(run.replications, run.start, run.current)}`);
     console.log(T.projectShowAttributes(process.attributes === null ? null : process.attributes.length));
     printDefinitions(process.attributes ?? [], '    ', locale);
+  }
+  if (inventory.attachments !== undefined) {
+    const { count, bytes, missing, unreferenced } = inventory.attachments;
+    console.log(T.projectShowAttachments(count, bytes, missing, unreferenced));
   }
   if (inventory.problems.length > 0) {
     console.log(T.projectShowProblems(inventory.problems.length));

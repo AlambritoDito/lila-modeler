@@ -39,6 +39,7 @@ import { RECEPTIONIST } from './project/fixtures/hotel.js';
 import { mapKindsHotelArchive, PAYMENT_GATEWAY, PROPERTY_SYSTEM as PMS } from './project/fixtures/map-kinds-hotel.js';
 import { leakyHotelRepository } from './project/fixtures/insights-leaky.js';
 import { PERSON_SUPPLIER, sipocHotelLila, sipocHotelRepository, SIPOC_CATALOG } from './project/fixtures/sipoc-hotel.js';
+import { BOOKING, GUEST, productsHotel, RELATED_BOOKING, withMakesAndUses } from './project/fixtures/products-hotel.js';
 import { ARCHIVE_LOST } from './project/fixtures/risk-hotel.js';
 
 let scratch: string;
@@ -446,4 +447,14 @@ test('impact: a RACI type with a person glued into it is hidden whole, in every 
       expect(text).not.toMatch(/person-h|person-ben|ben carter/i);
     }
   }
+});
+
+test('products and data as text, in both languages (#1250, RM-08 § 10)', async () => {
+  const file = write(await encodeLila(withMakesAndUses(productsHotel(RELATED_BOOKING))), 'products.lila');
+  const process = (await insights('process', file, '--process', 'check-in')).out;
+  expect(process).toMatch(new RegExp(`\nControls:\n(  .*\n)+Uses:\n  data-entity Booking \\(${BOOKING}\\): Verify booking \\(Task_Verify\\)\nMakes:\n  data-entity Booking .*\n  product Hotel stay .*: the process\nCalls:\n`));
+  expect((await insights('process', file, '--process', 'check-in', '--locale', 'es')).out).toMatch(/\nUsa:\n {2}data-entity Booking [\s\S]*\nProduce:\n[\s\S]*el proceso\nLlamadas:/);
+  expect((await insights('process', file, '--process', 'billing')).out).not.toMatch(/^(Uses|Makes):/m);
+  expect((await insights('object', file, '--id', BOOKING)).out).toContain(`  relatesTo: data-entity Guest (${GUEST}) · made by\n`);
+  expect((await insights('object', file, '--id', GUEST)).out).toContain(`  data-entity Booking (${BOOKING}): relatesTo · made by\n`);
 });

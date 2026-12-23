@@ -5,7 +5,7 @@
 import type { Locale } from '../messages/index.js';
 import { printedName } from './insights-persons.js';
 import { mapGeometry, mapOf } from './map-geometry.js';
-import { mapUsedBy, type MapRelation, type MapRelations } from './map-relations.js';
+import { mapMadeBy, mapUsedBy, type MapRelation, type MapRelations } from './map-relations.js';
 import type { MapNode } from './maps.js';
 import type { ProjectDocument } from './types.js';
 
@@ -24,6 +24,8 @@ export type MapOutlineNode =
       readonly id: string;
       readonly name: string;
       readonly target?: { readonly type: string; readonly id: string; readonly resolved: boolean };
+      /** With the relations given, the number of processes that make a product or a data entity (RM-08 § 8). */
+      readonly madeBy?: number;
       /** With the relations given, the number of processes that use the object (RM-07 § 4.4). */
       readonly usedBy?: number;
     }
@@ -61,7 +63,7 @@ const CATEGORIES: readonly string[] = ['management', 'core', 'support'];
  * may join (§ 2.4); one the path rule leaves undrawn (two overlapping boxes) is still listed.
  * Sub-maps are not expanded. `locale` (default `en`) is the language of the words of an object
  * node. With `relations`, the result of `mapRelations`, an object item says how many processes use
- * it and one item per relation follows the links, in the order of that list (RM-07 § 13). Throws
+ * it (and make it, for a product or a data entity) and one item per relation follows the links, in the order of that list (RM-07 § 13). Throws
  * `MapError` `LILA-NO-MAP` as `renderMapSvg` does.
  */
 export function mapOutline(document: ProjectDocument, mapId: string, options: { readonly locale?: Locale; readonly relations?: MapRelations } = {}): MapOutlineItem[] {
@@ -90,12 +92,15 @@ export function mapOutline(document: ProjectDocument, mapId: string, options: { 
     const shown = shownName(node);
     const target = shown.target;
     if (node.kind === 'object') {
-      const usedBy = options.relations && target?.kind === 'object' && target.resolved ? mapUsedBy(options.relations, target.type, target.id) : undefined;
+      const known = target?.kind === 'object' && target.resolved ? target : undefined;
+      const madeBy = options.relations && known && mapMadeBy(options.relations, known.type, known.id);
+      const usedBy = options.relations && known && mapUsedBy(options.relations, known.type, known.id);
       items.set(node.id, {
         kind: 'object',
         id: node.id,
         name: shown.name,
         ...(target?.kind === 'object' ? { target: { type: target.type, id: target.id, resolved: target.resolved } } : {}),
+        ...(madeBy !== undefined ? { madeBy } : {}),
         ...(usedBy !== undefined ? { usedBy } : {}),
       });
       continue;

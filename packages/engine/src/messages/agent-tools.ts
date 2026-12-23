@@ -8,7 +8,42 @@
  * `en.ts`/`es.ts` keeps the main catalog to the problems of a model or a scenario.
  * `test/project-fs/agent-tools.test.ts` checks that both languages declare the same entries.
  */
+import type { AttachmentRefusal } from '../project/attachments.js';
 import type { Locale } from './types.js';
+
+const REFUSED_EN: Readonly<Record<AttachmentRefusal, string>> = {
+  'too-large': 'the file is too large',
+  'repository-full': 'the attachments of the repository would be too large together',
+  'type-not-allowed': 'files with this extension cannot be attached',
+  'no-extension': 'the file name has no extension',
+  empty: 'the file is empty',
+  name: 'the file name is empty, too long, or holds characters it cannot have',
+  'not-a-document': 'only a document can have an attached file',
+  unreadable: 'the file could not be read',
+  'no-attachment': 'the document has no attached file',
+  invalid: 'the attachment of the document is not valid',
+  missing: 'the attached file is not included in this copy',
+  'hash-mismatch': 'the attached file is not the one the document describes',
+  'not-openable': 'files with this extension are not opened from here',
+  'not-marked': 'the file could not be marked as downloaded; save a copy instead',
+};
+
+const REFUSED_ES: Readonly<Record<AttachmentRefusal, string>> = {
+  'too-large': 'el archivo es demasiado grande',
+  'repository-full': 'los adjuntos del repositorio serían demasiado grandes en total',
+  'type-not-allowed': 'no se pueden adjuntar archivos con esta extensión',
+  'no-extension': 'el nombre del archivo no tiene extensión',
+  empty: 'el archivo está vacío',
+  name: 'el nombre del archivo está vacío, es demasiado largo o tiene caracteres que no puede tener',
+  'not-a-document': 'solo un documento puede tener un archivo adjunto',
+  unreadable: 'no se pudo leer el archivo',
+  'no-attachment': 'el documento no tiene archivo adjunto',
+  invalid: 'el adjunto del documento no es válido',
+  missing: 'el archivo adjunto no viene en esta copia',
+  'hash-mismatch': 'el archivo adjunto no es el que describe el documento',
+  'not-openable': 'los archivos con esta extensión no se abren desde aquí',
+  'not-marked': 'no se pudo marcar el archivo como descargado; guarda una copia',
+};
 
 /** At most five ids, then how many more: a partly drawn Bizagi export can miss dozens. */
 const idList = (ids: readonly string[]): string => (ids.length > 5 ? `${ids.slice(0, 5).join(', ')} (+${ids.length - 5})` : ids.join(', '));
@@ -332,7 +367,15 @@ export interface AgentToolMessages {
   // `lila catalog` (#673)
   catalogListHeader: (file: string, count: number, version: number) => string;
   catalogObjectLine: (key: string, name: string, revision: number) => string;
-  catalogWrite: (kind: 'create' | 'update' | 'delete' | 'adopt', key: string, file: string, state: 'written' | 'dry-run' | 'no-change') => string;
+  catalogWrite: (kind: 'create' | 'update' | 'delete' | 'adopt' | 'attach' | 'detach', key: string, file: string, state: 'written' | 'dry-run' | 'no-change') => string;
+  // Attachments (RM-04 § 15). `attachmentRefused` follows the bridge code and starts with the reason.
+  attachmentRefused: (reason: AttachmentRefusal, limit: number | undefined) => string;
+  attachmentEntry: (entry: string, removed: boolean, dryRun: boolean) => string;
+  attachmentExtracted: (file: string, bytes: number) => string;
+  attachmentListHeader: (file: string, count: number, bytes: number) => string;
+  attachmentUnreferenced: (entry: string) => string;
+  attachmentForeign: (name: string) => string;
+  projectShowAttachments: (count: number, bytes: number, missing: number, unreferenced: number) => string;
   catalogRewritten: (slug: string, references: number, removed: boolean) => string;
   catalogAlsoUpdated: (key: string) => string;
   catalogAlsoCreated: (key: string) => string;
@@ -374,6 +417,9 @@ export interface AgentToolMessages {
   insightOutputsSheet: () => string;
   insightRisksSheet: () => string;
   insightControlsSheet: () => string;
+  insightUsesSheet: () => string;
+  insightMakesSheet: () => string;
+  insightLabels: () => string;
   insightCallsSheet: () => string;
   insightCalledBySheet: () => string;
   insightLastRunSheet: () => string;
@@ -753,6 +799,9 @@ const en: AgentToolMessages = {
   insightOutputsSheet: () => 'Outputs',
   insightRisksSheet: () => 'Risks',
   insightControlsSheet: () => 'Controls',
+  insightUsesSheet: () => 'Uses',
+  insightMakesSheet: () => 'Makes',
+  insightLabels: () => 'Labels',
   insightCallsSheet: () => 'Calls',
   insightCalledBySheet: () => 'Called by',
   insightLastRunSheet: () => 'Last run',
@@ -1104,10 +1153,18 @@ const en: AgentToolMessages = {
   catalogObjectLine: (key, name, revision) => `${key}  "${name}"  revision ${revision}`,
   catalogWrite: (kind, key, file, state) => {
     if (state === 'no-change') return `Nothing changes: ${key} already says this. Nothing was written.`;
-    const verb = { create: 'create', update: 'update', delete: 'delete', adopt: 'adopt' }[kind];
-    const done = { create: 'Created', update: 'Updated', delete: 'Deleted', adopt: 'Adopted' }[kind];
+    const verb = { create: 'create', update: 'update', delete: 'delete', adopt: 'adopt', attach: 'attach a file to', detach: 'detach the file of' }[kind];
+    const done = { create: 'Created', update: 'Updated', delete: 'Deleted', adopt: 'Adopted', attach: 'Attached a file to', detach: 'Detached the file of' }[kind];
     return state === 'dry-run' ? `Dry run: would ${verb} ${key} in ${file}. Nothing was written.` : `${done} ${key} in ${file}.`;
   },
+  attachmentRefused: (reason, limit) => `${reason}: ${REFUSED_EN[reason]}${limit === undefined ? '' : ` (at most ${limit} bytes)`}. Nothing was written.`,
+  attachmentEntry: (entry, removed, dryRun) => `  ${dryRun ? 'would be ' : ''}${removed ? 'removed' : 'written'}: ${entry}`,
+  attachmentExtracted: (file, bytes) => `Extracted ${file} (${bytes} bytes).`,
+  attachmentListHeader: (file, count, bytes) => `${file}: ${count} attachment ${count === 1 ? 'entry' : 'entries'}, ${bytes} bytes.`,
+  attachmentUnreferenced: (entry) => `  unreferenced: ${entry}`,
+  attachmentForeign: (name) => `  not an attachment entry: ${name}`,
+  projectShowAttachments: (count, bytes, missing, unreferenced) =>
+    `Attachments: ${count} ${count === 1 ? 'entry' : 'entries'}, ${bytes} bytes; missing: ${missing}; unreferenced: ${unreferenced}.`,
   catalogRewritten: (slug, references, removed) =>
     `  model of ${slug}: ${references} ${references === 1 ? 'reference' : 'references'} ${removed ? 'removed' : 'rewritten'}`,
   catalogAlsoUpdated: (key) => `  also updated: ${key} (a reference field)`,
@@ -1359,6 +1416,9 @@ const es: AgentToolMessages = {
   insightOutputsSheet: () => 'Salidas',
   insightRisksSheet: () => 'Riesgos',
   insightControlsSheet: () => 'Controles',
+  insightUsesSheet: () => 'Usa',
+  insightMakesSheet: () => 'Produce',
+  insightLabels: () => 'Etiquetas',
   insightCallsSheet: () => 'Llamadas',
   insightCalledBySheet: () => 'Llamado por',
   insightLastRunSheet: () => 'Última corrida',
@@ -1711,10 +1771,18 @@ const es: AgentToolMessages = {
   catalogObjectLine: (key, name, revision) => `${key}  "${name}"  revisión ${revision}`,
   catalogWrite: (kind, key, file, state) => {
     if (state === 'no-change') return `No cambia nada: ${key} ya dice esto. No se escribió nada.`;
-    const verb = { create: 'crearía', update: 'actualizaría', delete: 'borraría', adopt: 'adoptaría' }[kind];
-    const done = { create: 'Se creó', update: 'Se actualizó', delete: 'Se borró', adopt: 'Se adoptó' }[kind];
+    const verb = { create: 'crearía', update: 'actualizaría', delete: 'borraría', adopt: 'adoptaría', attach: 'adjuntaría un archivo a', detach: 'quitaría el archivo de' }[kind];
+    const done = { create: 'Se creó', update: 'Se actualizó', delete: 'Se borró', adopt: 'Se adoptó', attach: 'Se adjuntó un archivo a', detach: 'Se quitó el archivo de' }[kind];
     return state === 'dry-run' ? `Simulacro: se ${verb} ${key} en ${file}. No se escribió nada.` : `${done} ${key} en ${file}.`;
   },
+  attachmentRefused: (reason, limit) => `${reason}: ${REFUSED_ES[reason]}${limit === undefined ? '' : ` (como máximo ${limit} bytes)`}. No se escribió nada.`,
+  attachmentEntry: (entry, removed, dryRun) => `  ${dryRun ? 'se ' : ''}${removed ? (dryRun ? 'quitaría' : 'quitado') : dryRun ? 'escribiría' : 'escrito'}: ${entry}`,
+  attachmentExtracted: (file, bytes) => `Extraído ${file} (${bytes} bytes).`,
+  attachmentListHeader: (file, count, bytes) => `${file}: ${count} ${count === 1 ? 'entrada de adjunto' : 'entradas de adjuntos'}, ${bytes} bytes.`,
+  attachmentUnreferenced: (entry) => `  sin referencias: ${entry}`,
+  attachmentForeign: (name) => `  no es una entrada de adjunto: ${name}`,
+  projectShowAttachments: (count, bytes, missing, unreferenced) =>
+    `Adjuntos: ${count} ${count === 1 ? 'entrada' : 'entradas'}, ${bytes} bytes; faltan: ${missing}; sin referencias: ${unreferenced}.`,
   catalogRewritten: (slug, references, removed) =>
     `  modelo de ${slug}: ${references} ${references === 1 ? 'referencia' : 'referencias'} ${removed ? (references === 1 ? 'quitada' : 'quitadas') : references === 1 ? 'reescrita' : 'reescritas'}`,
   catalogAlsoUpdated: (key) => `  también se actualizó: ${key} (un campo de referencia)`,
