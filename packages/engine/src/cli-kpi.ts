@@ -6,6 +6,7 @@
  * `import_kpi_sheet`. Ids of persons are left out unless `--persons`.
  */
 import { parse } from './cli-catalog.js';
+import { printable } from './format.js';
 import { agentToolMessages, messages, type Locale } from './messages/index.js';
 import {
   deleteLilaKpiMeasurements,
@@ -86,12 +87,6 @@ function printWrite(result: LilaKpiWrite, locale: Locale, deletion: boolean): vo
   const state = !result.changed ? 'no-change' : result.dryRun ? 'dry-run' : 'written';
   console.log(agentToolMessages(locale).kpiWrite(`kpi/${result.kpi}`, counts, state));
   for (const { message } of result.warnings) console.log(`${messages(locale).cli.warningLabel()} ${message}`);
-}
-
-/** A header of a sheet, which may be a binary file, as a terminal can take it: controls escaped, cut at 100. */
-function printable(text: string): string {
-  const cut = text.length > 100 ? `${text.slice(0, 100)}…` : text;
-  return cut.replace(/[\p{Cc}\p{Cf}\p{Cs}]/gu, (c) => `\\u{${c.codePointAt(0)!.toString(16)}}`);
 }
 
 /** What `lila kpi import` prints without `--json`: each row written, each refusal, what was ignored, the summary. */

@@ -123,6 +123,13 @@ describe('a document that loaded records name', () => {
     expect(await refusal(() => attachFile(document, [], { ...target, ...same }))).toBe('done');
   });
 
+  test('is a document: a role with the same id is deleted as ever', async () => {
+    const role = { type: 'role', id: PHOTO, name: 'Photographer', revision: 1 } as const;
+    const base = qualityHotel();
+    const document = { ...base, catalog: [...base.catalog!, role] };
+    expect(await refusal(() => deleteCatalogObject(document, { id: PHOTO, type: 'role' }))).toBe('done');
+  });
+
   test('without a file answers no-attachment to a detach', async () => {
     expect(await refusal(() => detachFile(qualityHotel(), { id: PHOTO, baseRevision: 1 }))).toBe('no-attachment');
   });
@@ -158,6 +165,21 @@ describe('a record file that could not be read', () => {
     expect(await refusal(() => deleteCatalogObject(archived(document, bad), { id: PHOTO }))).toBe(
       `${NOTHING} ${ONE} 25 files of quality records could not be read and may name it: ${names}, and 5 more. ${LEAVES} ${PASS}`,
     );
+  });
+
+  test('names them sorted, whatever the order of the problems, with control characters escaped', async () => {
+    const { document } = await attached();
+    const problems = ['b', 'a\u001b[2J'].map((name) => ({ file: `records/quality-action/${name}.json`, message: 'x' }));
+    const text = await refusal(() => deleteCatalogObject({ ...document, problems }, { id: PHOTO }));
+    expect(text).toContain('may name it: records/quality-action/a\\u{1b}[2J.json, records/quality-action/b.json.');
+  });
+
+  test('is not a loaded record that has another problem', async () => {
+    const loose = { type: 'document', id: 'document-l00se0000001', name: 'Loose sheet', revision: 1 } as const;
+    const base = qualityHotel();
+    const { document } = await attached({ ...base, catalog: [...base.catalog!, loose] }, loose.id);
+    const problems = [{ file: entryOf('quality-action', ACTION_DONE), message: 'the name may be wrong.' }];
+    expect(await refusal(() => deleteCatalogObject({ ...document, problems }, { id: loose.id }))).toBe('done');
   });
 
   test('is seen in a project folder, a link and a linked folder included', async () => {

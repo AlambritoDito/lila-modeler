@@ -8,6 +8,7 @@
  * `en.ts`/`es.ts` keeps the main catalog to the problems of a model or a scenario.
  * `test/project-fs/agent-tools.test.ts` checks that both languages declare the same entries.
  */
+import { printable } from '../format.js';
 import type { AttachmentRefusal } from '../project/attachments.js';
 import type { Locale } from './types.js';
 
@@ -1205,7 +1206,7 @@ const en: AgentToolMessages = {
   evidenceNothingChanged: (key) => `${key}: nothing was changed.`,
   evidenceOfRecords: (count) => `It is evidence of ${count} quality records.`,
   evidenceUnreadableFiles: (files) =>
-    `${files.length} files of quality records could not be read and may name it: ${twentyIds(files, (k) => `and ${k} more`)}.`,
+    `${files.length} files of quality records could not be read and may name it: ${twentyIds(files.map(printable), (k) => `and ${k} more`)}.`,
   evidenceFileLeaves: () => 'Its file will leave the project unless another document uses it.',
   evidenceRecordsOff: () => 'Quality records are hidden; they are turned on in the view "Quality records" of the app.',
   evidenceConfirm: () => 'To go on, pass dropEvidence (CLI: --drop-evidence).',
@@ -1832,7 +1833,7 @@ const es: AgentToolMessages = {
   evidenceNothingChanged: (key) => `${key}: no se cambió nada.`,
   evidenceOfRecords: (count) => `Es evidencia de ${count} registros de calidad.`,
   evidenceUnreadableFiles: (files) =>
-    `${files.length} archivos de registros de calidad no se pudieron leer y podrían nombrarlo: ${twentyIds(files, (k) => `y ${k} más`)}.`,
+    `${files.length} archivos de registros de calidad no se pudieron leer y podrían nombrarlo: ${twentyIds(files.map(printable), (k) => `y ${k} más`)}.`,
   evidenceFileLeaves: () => 'Su archivo saldrá del proyecto salvo que lo use otro documento.',
   evidenceRecordsOff: () => 'Los registros de calidad están ocultos; se encienden en la vista «Registros de calidad» de la app.',
   evidenceConfirm: () => 'Para seguir, pasa dropEvidence (CLI: --drop-evidence).',
