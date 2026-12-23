@@ -127,6 +127,9 @@ export function compareFolders(a, b, out, log = console.log) {
 
 // --- the walk --------------------------------------------------------------------------------------
 
+/** Antialiasing that does not depend on what was painted before: without these, a few pixels differ between runs. */
+const STILL = ['--disable-partial-raster', '--disable-skia-runtime-opts', '--disable-gpu', '--disable-threaded-animation', '--disable-checker-imaging', '--force-color-profile=srgb', '--font-render-hinting=none'];
+
 const lanesBpmn = new URL('../packages/engine/test/fixtures/service-request/model.bpmn', import.meta.url);
 
 /** A window of the walk: `Session` with the labels of the language on screen. */
@@ -212,7 +215,7 @@ export async function capture({ checkout, url, out, only, parallel = 2, log = co
   const failed = [];
   const queue = windows().map((w) => ({ ...w, screens: w.screens.filter((s) => only === undefined || only.test(`${w.name}/${s.id}`)) })).filter((w) => w.screens.length > 0);
   const started = Date.now();
-  const browser = await launchBrowser();
+  const browser = await launchBrowser(STILL);
   const walk = async () => {
     for (let w = queue.shift(); w !== undefined; w = queue.shift()) {
       mkdirSync(join(out, w.name), { recursive: true });
