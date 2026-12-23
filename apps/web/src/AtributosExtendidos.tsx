@@ -26,10 +26,11 @@ import {
   guardarDefiniciones,
   leerDefiniciones,
   leerValores,
+  quitarValor,
   valoresDe,
   type Moddle,
 } from './atributos';
-import { marcarBorrador } from './edicionEnCurso';
+import { aLf, comoAntes, conSaltos, marcarBorrador, saltosMezclados } from './edicionEnCurso';
 import { useStrings } from './i18n';
 import { leerExtensiones, type ElementoLienzo, type Escritor } from './PropertiesPanel';
 import { AvisoConfirmacion, DialogoPerdido, mismoContenido, sinDobleClic, type Aviso } from './confirmacion';
@@ -110,7 +111,7 @@ function Grupo({ elemento, categoria, titulo, raiz, escritor, refrescar }: Props
               aria-label={S.atributos.quitarHuerfano(nombre)}
               title={S.atributos.quitarHuerfano(nombre)}
               onClick={() => {
-                escribirValor(escritor, elemento, v.ref ?? '', '');
+                quitarValor(escritor, elemento, v);
                 refrescar();
               }}
             >
@@ -143,6 +144,9 @@ function Grupo({ elemento, categoria, titulo, raiz, escritor, refrescar }: Props
  * «24» behind on the way. An invalid draft stays on screen with the explanation, and the model
  * keeps the last valid value. Save, export and Run blur the focused field first
  * (`edicionEnCurso.ts`).
+ *
+ * #1043: several values, or one mixing line break styles, are shown read-only with the reason: a
+ * single field cannot write them back. A value with line breaks gets a textarea, which keeps them.
  */
 function CampoAtributo({ def, elemento, escritor, refrescar }: {
   def: AttributeDefinition;
@@ -155,15 +159,21 @@ function CampoAtributo({ def, elemento, escritor, refrescar }: {
   const guardado = valores[0] ?? '';
   const [borrador, setBorrador] = useState<string | null>(null);
   // Undo, redo or another edit of the stored value wins over a pending draft.
-  useEffect(() => setBorrador(null), [guardado]);
+  useEffect(() => setBorrador(null), [guardado, valores.length]);
+  const bloqueo = valores.length > 1 ? S.atributos.varios(valores.length)
+    : saltosMezclados(guardado) ? S.atributos.saltosMezclados : null;
+  // Once a textarea, it stays one: removing the last line break must not swap the field being typed in.
+  const largo = useRef(false);
+  if (conSaltos(guardado)) largo.current = true;
   const mostrado = borrador ?? guardado;
   const problema = validateAttributeValue(def, mostrado);
   const idError = `atributo-error-${elemento.id}-${def.id}`;
   const pista = def.default === undefined || def.default === '' ? undefined : S.atributos.porDefecto(def.default);
   const alConfirmar = def.type === 'number' || def.type === 'date';
 
-  const escribir = (valor: string): void => {
+  const escribir = (texto: string): void => {
     setBorrador(null);
+    const valor = comoAntes(texto, guardado);
     if (valor === guardado) return;
     escribirValor(escritor, elemento, def.id, valor);
     refrescar();
@@ -177,7 +187,7 @@ function CampoAtributo({ def, elemento, escritor, refrescar }: {
   const pendiente = useRef<() => void>(() => undefined);
   pendiente.current = () => {
     if (borrador !== null && borrador !== guardado && validateAttributeValue(def, borrador) === null) {
-      escribirValor(escritor, elemento, def.id, borrador);
+      escribirValor(escritor, elemento, def.id, comoAntes(borrador, guardado));
       refrescar();
     }
   };
@@ -197,8 +207,12 @@ function CampoAtributo({ def, elemento, escritor, refrescar }: {
     ...(problema === null ? {} : { 'aria-describedby': idError }),
   };
 
+  const filas = (texto: string): number => Math.min(6, Math.max(2, texto.split('\n').length));
   let control: React.JSX.Element;
-  if (def.type === 'list') {
+  if (bloqueo !== null) {
+    const texto = valores.map(aLf).join(', ');
+    control = <textarea aria-label={def.name} aria-describedby={`${idError}-bloqueo`} readOnly rows={filas(texto)} value={texto} />;
+  } else if (def.type === 'list') {
     const opciones = def.options ?? [];
     control = (
       <select {...comunes} value={mostrado} onChange={(e) => cambiar(e.target.value)}>
@@ -208,6 +222,19 @@ function CampoAtributo({ def, elemento, escritor, refrescar }: {
         )}
         {opciones.map((o) => <option key={o} value={o}>{o}</option>)}
       </select>
+    );
+  } else if (largo.current) {
+    const texto = aLf(mostrado);
+    control = (
+      <textarea
+        {...comunes}
+        rows={filas(texto)}
+        placeholder={pista}
+        value={texto}
+        onChange={(e) => cambiar(e.target.value)}
+        onBlur={confirmar}
+        onKeyDown={(e) => { if (e.key === 'Escape') setBorrador(null); }}
+      />
     );
   } else {
     control = (
@@ -231,8 +258,8 @@ function CampoAtributo({ def, elemento, escritor, refrescar }: {
     <label className="campo">
       <span>{def.name}</span>
       {control}
-      {problema !== null && <small id={idError} className="error" role="alert">{S.atributos.problemas[problema]}</small>}
-      {valores.length > 1 && <small className="pista">{S.atributos.varios(valores.length, valores.join(', '))}</small>}
+      {bloqueo === null && problema !== null && <small id={idError} className="error" role="alert">{S.atributos.problemas[problema]}</small>}
+      {bloqueo !== null && <small id={`${idError}-bloqueo`} className="pista">{bloqueo}</small>}
     </label>
   );
 }

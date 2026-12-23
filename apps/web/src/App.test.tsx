@@ -6376,6 +6376,73 @@ it('a change on disk with nothing unsaved reloads, keeping the mode, the process
   expect(vi.mocked(session.setDirty!).mock.calls.at(-1)).toEqual([false]);
 });
 
+it('#1043: a reload with the tables open reads their rows again', async () => {
+  const { avisar, reload } = await montarConVigilancia();
+  const lienzo = lienzoQueRecuerda();
+  await abrirRepositorio(hotelTables());
+  await esperarReparse();
+  await act(async () => { botonTablas().click(); });
+  await vistaTablasLista();
+  await act(async () => { [...vistaTablas()!.querySelectorAll<HTMLElement>('[role="tab"]')].at(-1)!.click(); });
+  const filas = () => [...vistaTablas()!.querySelectorAll('tbody tr[data-fila] th')].map((th) => th.textContent);
+  await vi.waitFor(async () => { await act(async () => { await new Promise((r) => setTimeout(r, 10)); }); expect(filas()).toContain('Greet guest'); });
+  const doc = hotelTables();
+  reload.mockResolvedValue({ ...doc, model: { ...doc.model, xml: doc.model.xml.replace('name="Greet guest"', 'name="Greet outside"') } });
+  await avisar();
+  await vi.waitFor(async () => { await act(async () => { await new Promise((r) => setTimeout(r, 10)); }); expect(filas()).toContain('Greet outside'); });
+  expect(lienzo.xml()).toContain('Greet outside');
+  expect(filas()).not.toContain('Greet guest');
+});
+
+it('#1043: a reload keeps the open cell when the process is still there, though it loads the first one before; gone, its rows go', async () => {
+  const { avisar, reload } = await montarConVigilancia();
+  lienzoQueRecuerda();
+  await abrirRepositorio(hotelTables());
+  await esperarReparse();
+  await act(async () => { pestanasProceso().find((b) => b.textContent === 'Billing')!.click(); });
+  const espera = async (comprobar: () => void): Promise<void> => vi.waitFor(async () => { await act(async () => { await new Promise((r) => setTimeout(r, 10)); }); comprobar(); }, { timeout: 5000 });
+  await espera(() => { expect(pestanasProceso().find((b) => b.textContent === 'Billing')!.getAttribute('aria-current')).toBe('true'); });
+  await act(async () => { botonTablas().click(); });
+  await vistaTablasLista();
+  await act(async () => { [...vistaTablas()!.querySelectorAll<HTMLElement>('[role="tab"]')].at(-1)!.click(); });
+  const procesos = () => [...new Set([...vistaTablas()!.querySelectorAll('tbody tr[data-fila]')].map((f) => f.firstElementChild!.textContent))];
+  await espera(() => { expect(procesos()).toEqual(['billing']); });
+  // A slow second load: the first process stays on the canvas long enough to be read.
+  const abrir = mocks.abrir.getMockImplementation()!;
+  mocks.abrir.mockImplementation(async (xml: string) => { if (xml.includes('Process_Billing')) await new Promise((r) => setTimeout(r, 200)); return abrir(xml); });
+  const celda = [...vistaTablas()!.querySelectorAll<HTMLElement>('tbody tr[data-fila] [role="rowheader"]')][0]!;
+  await act(async () => { celda.focus(); });
+  await act(async () => { celda.dispatchEvent(new KeyboardEvent('keydown', { key: 'F2', bubbles: true, cancelable: true })); });
+  const campo = vistaTablas()!.querySelector('.tabla-editor');
+  expect(campo).not.toBeNull();
+  const cargas = mocks.abrir.mock.calls.length;
+  reload.mockResolvedValue(hotelTables());
+  await avisar();
+  await espera(() => { expect(mocks.abrir.mock.calls.length).toBe(cargas + 2); });
+  await act(async () => { await new Promise((r) => setTimeout(r, 500)); });
+  expect(procesos()).toEqual(['billing']);
+  expect(vistaTablas()!.querySelector('.tabla-editor')).toBe(campo);
+  const doc = hotelTables();
+  reload.mockResolvedValue({ ...doc, processes: doc.processes!.filter((p) => p.slug !== 'billing') });
+  const elemento = vi.fn(() => undefined);
+  mocks.elemento = elemento;
+  await act(async () => {
+    await avisar();
+    await new Promise((r) => setTimeout(r, 300));
+    // The other process is on the canvas and React has not painted it: the old row still takes the key.
+    expect(procesos()).toEqual(['billing']);
+    elemento.mockClear();
+    const vieja = [...vistaTablas()!.querySelectorAll<HTMLElement>('tbody tr[data-fila]')][1]!.querySelectorAll<HTMLElement>('[data-celda]')[[...vistaTablas()!.querySelectorAll('thead th')].findIndex((h) => h.textContent!.startsWith('Name'))]!;
+    vieja.focus();
+    vieja.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true, cancelable: true }));
+    await new Promise((r) => setTimeout(r, 20));
+  });
+  expect(elemento).not.toHaveBeenCalled();
+  mocks.elemento = undefined;
+  await espera(() => { expect(procesos()).toEqual(['check-in']); });
+  expect(vistaTablas()!.querySelector('.tabla-editor')).toBeNull();
+});
+
 it('with unsaved changes it asks: «Keep mine» keeps them, «Reload» reads the file again (#539)', async () => {
   const { avisar, reload } = await montarConVigilancia();
   reload.mockResolvedValue(null);
@@ -9519,6 +9586,83 @@ it('after a desktop recovery, a KPI whose measurement file cannot be read is not
   await borrarEnCatalogo(KPI_967.name);
   expect(rechazoCatalogo()!.textContent).toContain(T.kpi.ilegible(KPI_967.name, file));
   expect(mocks.catalogo?.objetos).toEqual([KPI_967]);
+});
+
+it('#1043: a table cell typed and not committed makes the project unsaved and holds the save (close guard included)', async () => {
+  lienzoQueRecuerda();
+  let pedirGuardado!: () => Promise<SaveOutcome>;
+  (session as unknown as { onSaveRequested: unknown }).onSaveRequested =
+    (cb: () => Promise<SaveOutcome>) => { pedirGuardado = cb; return () => {}; };
+  await remontar();
+  await abrirRepositorio(hotelTables());
+  await esperarReparse();
+  await act(async () => { botonTablas().click(); });
+  await vistaTablasLista();
+  const nombre = encabezadoDeFila('Auditor');
+  await act(async () => { nombre.focus(); });
+  await act(async () => { nombre.dispatchEvent(new KeyboardEvent('keydown', { key: 'F2', bubbles: true, cancelable: true })); });
+  teclear(vistaTablas()!.querySelector<HTMLInputElement>('.tabla-editor')!, 'Auditor x');
+  await act(async () => {});
+  expect(container.textContent).toContain(T.app.sinGuardar);
+  const guardados = vi.mocked(session.saveProject).mock.calls.length;
+  let resultado: SaveOutcome | undefined;
+  await act(async () => { resultado = await pedirGuardado(); });
+  expect(resultado).toBe('cancelled');
+  expect(vi.mocked(session.saveProject).mock.calls.length).toBe(guardados);
+  expect(vistaTablas()!.textContent).toContain(T.tabla.pendiente('Name', 'Auditor'));
+  // So are the exports of the desktop menu, which would leave the text out.
+  for (const accion of [T.app.exportarSvg, T.app.exportarDocx, T.app.exportarBpmn]) {
+    await act(async () => vistaTablas()!.querySelector<HTMLElement>('.tabla-orden')!.focus());
+    await act(async () => ejecutarArchivo(accion));
+    expect(document.activeElement, accion).toBe(vistaTablas()!.querySelector('.tabla-editor'));
+  }
+  expect(mocks.exportarSvg).not.toHaveBeenCalled();
+});
+
+/** Opens the tables view and leaves « x» typed, not committed, in the Auditor role's name. */
+async function celdaPendiente(): Promise<HTMLInputElement> {
+  await act(async () => { botonTablas().click(); });
+  await vistaTablasLista();
+  const nombre = encabezadoDeFila('Auditor');
+  await act(async () => { nombre.focus(); });
+  await act(async () => { nombre.dispatchEvent(new KeyboardEvent('keydown', { key: 'F2', bubbles: true, cancelable: true })); });
+  const campo = vistaTablas()!.querySelector<HTMLInputElement>('.tabla-editor')!;
+  teclear(campo, 'Auditor x');
+  await act(async () => {});
+  return campo;
+}
+const preguntaReemplazo = () => container.querySelector('dialog.confirmar-reemplazo');
+
+it('#1043: «Save and continue» with a cell open closes the question and goes back to the cell, saying why', async () => {
+  lienzoQueRecuerda();
+  await abrirRepositorio(hotelTables());
+  await esperarReparse();
+  const campo = await celdaPendiente();
+  // Nor does the import dialog open over it: it would cover the cell.
+  await act(async () => { [...vistaTablas()!.querySelectorAll('button')].find((b) => b.textContent === T.tablas.importar)!.click(); });
+  expect(vistaTablas()!.querySelector('dialog')).toBeNull();
+  expect([...vistaTablas()!.querySelectorAll('.catalogo-aviso')].map((p) => p.textContent)).toEqual([T.tabla.pendiente('Name', 'Auditor')]);
+  await click(T.app.abrir);
+  expect(preguntaReemplazo()).not.toBeNull();
+  const guardados = vi.mocked(session.saveProject).mock.calls.length;
+  await click(T.app.guardarYContinuar);
+  expect(preguntaReemplazo()).toBeNull();
+  expect(vi.mocked(session.saveProject).mock.calls.length).toBe(guardados);
+  expect(vistaTablas()!.textContent).toContain(T.tabla.pendiente('Name', 'Auditor'));
+  expect(document.activeElement).toBe(campo);
+});
+
+it('#1043: «Discard» drops the open cell: the next project opens without the tables and reads saved', async () => {
+  lienzoQueRecuerda();
+  await abrirRepositorio(hotelTables());
+  await esperarReparse();
+  await celdaPendiente();
+  vi.mocked(session.openProject).mockResolvedValueOnce(hotelTables());
+  await click(T.app.abrir);
+  await click(T.app.descartar);
+  await esperarReparse();
+  expect(vistaTablas()).toBeNull();
+  expect(container.textContent).not.toContain(T.app.sinGuardar);
 });
 
 describe('the notice of a deleted only pool (#1030)', () => {
