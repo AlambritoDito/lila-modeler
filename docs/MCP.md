@@ -1043,9 +1043,10 @@ runs the project could not read come in a second text item, `{ "problems": [...]
 
 ## Maps
 
-Three read-only tools (`readOnlyHint: true`) that answer what `lila map list|show --json` and
-`lila export map` give ([`docs/CLI.md`](CLI.md), [MAP_KINDS.md](MAP_KINDS.md) § 14). `project` is a
-`.lila`, a project folder or its `lila-project.json`; no tool writes it. `map` is the map's id: a
+Three tools that answer what `lila map list|show --json` and `lila export map` give
+([`docs/CLI.md`](CLI.md), [MAP_KINDS.md](MAP_KINDS.md) § 14). `list_maps` and `get_map` are
+read-only (`readOnlyHint: true`); `export_map` does not declare it, because `saveTo` writes a file.
+`project` is a `.lila`, a project folder or its `lila-project.json`; no tool writes it. `map` is the map's id: a
 map is never found by name, and an unknown id is `LILA-NO-MAP`.
 
 - **`list_maps({ project, offset?, locale? })`** returns `{ file, maps, problems }`. `maps` is
