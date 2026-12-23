@@ -9,7 +9,7 @@
 - The shortest route is counted, for today and for the prototypes.
 - **Ties:** of the routes with the fewest actions, the one with the fewest changes of surface; then, the one that covers the diagram least. Ties were looked for in today's figures as counted again below, and in A for T5 and T6, where its script has two routes. The other figures of the prototypes, and those at `7ee7ff80`, come from one route each: no tie was looked for.
 - **What a person knows beforehand:** how the interface works, and the names the task gives: the role in T5, T6 and T8, the process in T9, the task that T10 starts from. Any other name may be used once the screen has shown it **as what the task asks for**: an activity as a use of that role or as one with nobody responsible, a risk as a risk of that task or as one with no residual level, a control as a control of that risk. “Greet guest” on the diagram does not say that the Receptionist does it.
-- **Equal points:** in T2 the activity has a constant duration in every version; in T4 the task ends when the second diagram shows the change of each activity; in T10 the first action is to click the task.
+- **Equal points:** in T2 the activity has a constant duration in every version; in T4 the task ends when the second diagram shows the change of each activity; in T10 the first action is to click the task, and its risk is opened before the control, as its words say.
 
 Every task is performed by a script that checks that it ended where it should, T8 also that it opened the task and not its neighbour: [`measure-today.mjs`](tools/measure-today.mjs) on the app, [`measure-prototypes.mjs`](tools/measure-prototypes.mjs) on the prototypes. Counts say how much one has to do, **not** how long it takes, how easy it is to find, or how often one errs. That needs people, and no one new has used these prototypes yet. Today's figures use the app's demo and the web tests' hotel; the prototypes an extended hotel with the same names.
 
@@ -31,7 +31,7 @@ Actions / changes of surface / diagram covered. The figures of the proposal: tod
 | T10 From a task to its risk, its control, and back | 8 / 3 / 1 | **4** / 1 / 0 | 5 / 3 / 0 | 4 / 1 / 0 |
 | **Total** | 54 / 21 / 8 | **29** / 13 / 1 | 34 / 21 / 3 | 32 / 14 / 3 |
 
-**Today, counted again** at `58f4fc60` with `measure-today.mjs`. Classic has gained shorter routes since `7ee7ff80`, so there is less for Studio to save:
+**Today, counted again** at `39d11667` with `measure-today.mjs`. Classic has gained shorter routes since `7ee7ff80`, so there is less for Studio to save:
 
 | Task | Today | What made the difference | A saves (at `7ee7ff80`) |
 |---|---:|---|---:|

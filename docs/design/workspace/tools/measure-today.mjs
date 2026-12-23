@@ -36,7 +36,7 @@ const finished = (p) => shown(p.getByRole('status').filter({ hasText: 'Run finis
 // `before` reads the start, for an end that is a change. `way` is what must have been reached on the way,
 // by whatever route, looked at after every action: an end alone cannot tell where a name was read (6.1),
 // or a task that returns where it began. It follows the order of the task's own words; what they leave
-// open, a list inside it, is taken in any order.
+// open, a list inside it, is taken in any order. It is a function: what has been seen starts anew in each run.
 const drawn = async (p) => ({
   ids: await p.locator('.djs-shape').evaluateAll((all) => all.map((x) => x.getAttribute('data-element-id'))),
   connections: await p.locator('.djs-connection').count(),
@@ -44,18 +44,30 @@ const drawn = async (p) => ({
 const reached = (name) => ({ what: `“${name}” selected`, holds: async (p) => (await noDialog(p)) && selected(p, name) });
 // Its card, or its form in the catalog.
 const opened = (name) => ({ what: `“${name}” open`, holds: async (p) => (await shown(role(p, 'heading', name))) || shown(role(p, 'button', `Delete ${name}`)) });
-// The names as what the task asks for: links or rows of a list, all at once. The shapes of the canvas are neither.
-const listed = (what, ...names) => ({ what, holds: async (p) => {
-  for (const name of names) if (!(await shown(role(p, 'button', name).or(role(p, 'rowheader', name)).filter({ visible: true })))) return false;
-  return true;
-} });
-const USES = ['Greet guest', 'Verify booking', 'Close the stay'];
-// The catalog gives the uses by their id.
-const uses = listed('the uses of “Receptionist” in every process', /Greet guest|Task_Greet/, /Verify booking|Task_Verify/, /Close the stay|Task_Close/);
-const anyUse = async (p) => { for (const name of USES) if (await reached(name).holds(p)) return true; return false; };
-const riskListed = listed('the risk with its task', 'Card fraud at the desk', /Take payment|Task_Payment/);
-const riskOfTask = { what: 'the risk of “Take payment”', holds: async (p) => (await riskListed.holds(p))
+// The names as what the task asks for: links or rows of a list. The shapes of the canvas are neither.
+const link = (p, name) => role(p, 'button', name).or(role(p, 'rowheader', name)).filter({ visible: true });
+const listed = (what, name) => ({ what, holds: (p) => shown(link(p, name)) });
+// One row, entry of a list or paragraph that has both names says that one is of the other.
+const together = (p, a, b) => shown(['listitem', 'article'].reduce((all, type) => all.or(p.getByRole(type)), p.getByRole('row'))
+  .filter({ hasText: a }).filter({ hasText: b }).filter({ visible: true }));
+// A use of the role: beside its name; or in a list that is all of the role: its card, its form in the
+// catalog (which gives the uses by their id) or its column.
+const USES = { 'Greet guest': /Greet guest|Task_Greet/, 'Verify booking': /Verify booking|Task_Verify/, 'Close the stay': /Close the stay|Task_Close/ };
+const shownAsUse = async (p, name) => (await together(p, 'Receptionist', USES[name]))
+  || ((await shown(link(p, USES[name]))) && ((await opened('Receptionist').holds(p)) || shown(role(p, 'columnheader', /^Receptionist/))));
+// One by one, in any order and in as many views as it takes.
+const seen = (name) => ({ what: `“${name}” shown as a use of “Receptionist”`, holds: (p) => shownAsUse(p, name) });
+const visited = (name) => {
+  let known = false;
+  return { what: `“${name}” selected after it was shown as a use of “Receptionist”`,
+    holds: async (p) => { if (known) return reached(name).holds(p); known = await shownAsUse(p, name); return false; } };
+};
+const anyUse = async (p) => { for (const name of Object.keys(USES)) if (await reached(name).holds(p)) return true; return false; };
+const riskOfTask = { what: 'the risk of “Take payment”', holds: async (p) => (await together(p, 'Card fraud at the desk', /Take payment|Task_Payment/))
   || ((await shown(role(p, 'combobox', 'Risks 1'))) && (await role(p, 'combobox', 'Risks 1').inputValue()) === 'Card fraud at the desk') };
+const assessed = async (p) => (await shown(role(p, 'button', 'Delete Card fraud at the desk')))
+  && /^\d/.test(await chosen(p, 'Residual likelihood')) && /^\d/.test(await chosen(p, 'Residual impact'))
+  && !(await shown(p.getByText('Residual not assessed')));
 
 const TASKS = [
   // A new shape of that name, and one connection more: renaming or adding a loose task is not it.
@@ -71,25 +83,31 @@ const TASKS = [
   { id: 'T4', name: 'Compare the run with another scenario, by activity', ran: true,
     end: (p) => shown(p.locator('.c5-mapa').nth(1).locator('.lila-delta')) },
   { id: 'T5', name: 'See all a role does, in every process, and open one activity', file: 'hotel.lila',
-    way: [uses],
+    way: () => [Object.keys(USES).map(seen)],
     end: anyUse },
   { id: 'T6', name: 'Visit three places where a role is used', file: 'hotel.lila',
-    way: [uses, USES.map(reached)],
+    way: () => [Object.keys(USES).map(visited)],
     end: anyUse },
   { id: 'T7', name: 'Find the highest risk with no residual level and assess it', file: 'hotel.lila',
-    way: [listed('“Card fraud at the desk” in a list of risks', 'Card fraud at the desk')],
-    end: async (p) => (await shown(role(p, 'button', 'Delete Card fraud at the desk')))
-      && /^\d/.test(await chosen(p, 'Residual likelihood')) && /^\d/.test(await chosen(p, 'Residual impact'))
-      && !(await shown(p.getByText('Residual not assessed'))) },
+    // The form may be closed after both values are in it.
+    before: async () => ({ seen: false }),
+    way: (start) => [listed('“Card fraud at the desk” in a list of risks', 'Card fraud at the desk'),
+      { what: 'its residual level', holds: async (p) => { start.seen = await assessed(p); return start.seen; } }],
+    end: async (p, start) => (await noDialog(p) ? start.seen : assessed(p)) },
   // The task with nobody responsible, not its neighbour: it is the only one selected, by name.
   { id: 'T8', name: 'Find an activity with nobody responsible and give it one', file: 'hotel.lila',
-    way: [listed('“File documents” in a list of activities', 'File documents')],
-    end: async (p) => (await selected(p, 'File documents')) && (await role(p, 'combobox', 'Role 1').count()) === 1
-      && (await role(p, 'combobox', 'Role 1').inputValue()) === 'Auditor' && (await chosen(p, 'Responsibility type 1')).startsWith('R ') },
+    way: () => [listed('“File documents” in a list', 'File documents')],
+    // Wherever it was given, it is read in “Documentation”: the check opens the tab, which is no action.
+    end: async (p) => {
+      if (!(await selected(p, 'File documents'))) return false;
+      if (!(await shown(role(p, 'combobox', 'Role 1')))) await role(p.getByRole('complementary'), 'button', 'Documentation').evaluate((tab) => tab.click());
+      return (await role(p, 'combobox', 'Role 1').count()) === 1 && (await role(p, 'combobox', 'Role 1').inputValue()) === 'Auditor'
+        && (await chosen(p, 'Responsibility type 1')).startsWith('R ');
+    } },
   { id: 'T9', name: 'Open one process out of 200 by name', file: 'synthetic-org-l-1.lila',
     end: async (p) => (await noDialog(p)) && banner(p, 'Process 137') },
   { id: 'T10', name: 'From a task to its risk, to the control of that risk, and back', file: 'hotel.lila',
-    way: [reached('Take payment'), riskOfTask, opened('Card fraud at the desk'), opened('Card tokenisation')],
+    way: () => [reached('Take payment'), riskOfTask, opened('Card fraud at the desk'), opened('Card tokenisation')],
     end: reached('Take payment').holds },
 ];
 
@@ -114,9 +132,9 @@ const palette = (name, done) => [
   step('⌘K', 'press ⌘K / Ctrl+K', (p) => p.keyboard.press(`${MOD}+k`), (p) => shown(dialog(p, 'Command palette'))),
   step('⌘K', `type “${name}”, Enter`, async (p) => { await p.keyboard.type(name); await p.keyboard.press('Enter'); }, done),
 ];
-const residual = (name, index) => step('Catalog dialog', `choose the ${name.toLowerCase()}`,
+const residual = (name, index, done = () => true) => step('Catalog dialog', `choose the ${name.toLowerCase()}`,
   (p) => role(p, 'combobox', name).selectOption({ index }),
-  async (p) => (await chosen(p, name)).startsWith(`${index} ·`));
+  async (p) => (await chosen(p, name)).startsWith(`${index} ·`) && done(p));
 const documentation = (done) => click('right panel', 'tab “Documentation”', (p) => role(p, 'button', 'Documentation'), done);
 // The card of a role lists its uses in every process; each is a link to the element.
 const card = (name, has) => palette(name, (p) => shown(role(dialog(p, 'Object card'), 'button', has)));
@@ -163,7 +181,7 @@ const classic = {
       (p) => shown(role(p, 'button', 'Delete Card fraud at the desk'))),
     scroll('Catalog dialog', 'to the residual pair', (p) => role(p, 'combobox', 'Residual likelihood')),
     residual('Residual likelihood', 2),
-    residual('Residual impact', 3),
+    residual('Residual impact', 3, assessed),
   ],
   // The repository summary lists the activities without a responsible, each a link to the element.
   T8: [
@@ -236,7 +254,7 @@ for (const task of TASKS) {
     page = await start(task);
     const before = await task.before?.(page);
     const ends = () => task.end(page, before);
-    const missing = (task.way ?? []).map((points) => new Set([points].flat()));
+    const missing = (task.way?.(before) ?? []).map((points) => new Set([points].flat()));
     const look = async () => {
       for (; missing.length > 0; missing.shift()) {
         for (const point of missing[0]) if (await point.holds(page)) missing[0].delete(point);
