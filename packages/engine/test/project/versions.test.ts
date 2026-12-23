@@ -7,9 +7,10 @@ import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 import {
   decodeLilaArchive, encodeLila, formatVersionOf, isVersionCard, newVersionId, processesOf, readProjectDocument, versionCardText,
-  withProcesses, type ProjectDocument, type VersionCard,
+  withProcesses, withAttachments, withoutSavedVersionContents, type ProjectDocument, type VersionCard,
 } from '../../src/project/index.js';
-import { ARCHIVED, BILLING_2026, cardEntry, frozenEntry, GONE, IDS, overBoundsCards, RELEASED, versionsHotel, versionsHotelLila, type VersionsHotel } from './fixtures/versions-hotel.js';
+import { attachmentsHotelEntries } from './fixtures/attachments-hotel.js';
+import { ARCHIVED, BILLING_2026, contentOf, filesWithout, ODD, ODD_FILES, withOddVersion, cardEntry, frozenEntry, GONE, IDS, overBoundsCards, RELEASED, versionsHotel, versionsHotelLila, type VersionsHotel } from './fixtures/versions-hotel.js';
 
 const hotel: VersionsHotel = await versionsHotel();
 const archive = await versionsHotelLila();
@@ -58,7 +59,9 @@ describe('the cards are part of the document (§ 2.5)', () => {
     const { document, preserved } = open(archive);
     const { versions: _versions, ...without } = document;
     const cards = Object.fromEntries(IDS.map((id) => [cardEntry(id), bytesOf(archive, cardEntry(id))]));
-    const kept = encodeLila(without, { ...preserved, entries: { ...preserved.entries, ...cards } });
+    // As the base reads it: a card it never loaded is no card it can take for deleted.
+    const objects = Object.fromEntries(Object.entries(preserved.objects).filter(([name]) => !Object.hasOwn(cards, name)));
+    const kept = encodeLila(without, { ...preserved, objects, entries: { ...preserved.entries, ...cards } });
     expect(sha(encodeLila(document, preserved))).toBe(sha(kept));
   });
 
@@ -276,4 +279,86 @@ it('a new id has the grammar of an object id and is not taken', () => {
   for (let i = 0; i < 100; i++) ids.add(newVersionId(ids));
   expect(ids.size).toBe(100);
   for (const id of ids) expect(id).toMatch(/^version-[0-9a-z]{12}$/);
+});
+
+describe('the frozen files (#1223, §§ 2.5, 3.3)', () => {
+  const entriesOf = (bytes: Uint8Array): Record<string, string> =>
+    Object.fromEntries(Object.entries(unzipSync(bytes)).map(([name, content]) => [name, strFromU8(content)]));
+  const records = (bytes: Uint8Array): Record<string, string> =>
+    Object.fromEntries(Object.entries(entriesOf(bytes)).filter(([name]) => name.startsWith('records/')));
+  const without = (document: ProjectDocument, id: string): ProjectDocument => ({ ...document, versions: document.versions!.filter((v) => v.id !== id) });
+
+  it('writes versionContents as the files the card names, and the same bytes once they are dropped', async () => {
+    const lacking = await versionsHotelLila(Object.fromEntries(Object.entries(hotel.files).filter(([n]) => n.includes(RELEASED)).map(([n]) => [n, null])));
+    const { preserved } = open(lacking);
+    const { document } = open(archive);
+    const pending = { ...document, versionContents: { [RELEASED]: contentOf(hotel, RELEASED) } };
+    const first = encodeLila(pending, preserved);
+    expect(records(first)).toEqual(hotel.files);
+    const read = open(first);
+    expect(read.document.versionContents).toBeUndefined();
+    const after = withoutSavedVersionContents(pending, pending);
+    expect(after).not.toHaveProperty('versionContents');
+    expectSameEntries(first, encodeLila(after, read.preserved));
+    // Kept in the document over the files that were written: the same again, never refused.
+    expectSameEntries(first, encodeLila(pending, read.preserved));
+  });
+
+  it('keeps the contents of a version created while the save was running', () => {
+    const { document } = open(archive);
+    const saved = { ...document, versionContents: { [RELEASED]: contentOf(hotel, RELEASED) } };
+    const now = { ...saved, versionContents: { ...saved.versionContents, [ARCHIVED]: contentOf(hotel, ARCHIVED) } };
+    expect(withoutSavedVersionContents(now, saved).versionContents).toEqual({ [ARCHIVED]: contentOf(hotel, ARCHIVED) });
+  });
+
+  it('a deleted version leaves with its card and its files and nothing else', async () => {
+    const notes = frozenEntry(ARCHIVED, 'notes.txt');
+    const { document, preserved } = open(await versionsHotelLila({ [notes]: 'mine' }));
+    const before = encodeLila(document, preserved);
+    const after = encodeLila(without(document, ARCHIVED), preserved);
+    expect(records(after)).toEqual({ ...filesWithout(hotel, ARCHIVED), [notes]: 'mine' });
+    expect(Object.keys(entriesOf(after)).sort()).toEqual(
+      Object.keys(entriesOf(before)).filter((n) => n !== cardEntry(ARCHIVED) && (n === notes || !n.startsWith(frozenEntry(ARCHIVED, '')))).sort(),
+    );
+  });
+
+  it('a version whose card is excluded keeps its files when another one of its process is deleted', async () => {
+    const { document, preserved } = open(await versionsHotelLila({ [cardEntry(ARCHIVED)]: '{broken' }));
+    const out = records(encodeLila(without(document, RELEASED), preserved));
+    expect(out).toEqual({ ...filesWithout(hotel, RELEASED), [cardEntry(ARCHIVED)]: '{broken' });
+  });
+
+  it('writes, reads and deletes the scenarios constructor and __proto__ like any other (#762)', () => {
+    const { document, preserved } = open(archive);
+    const bytes = encodeLila(withOddVersion(document, hotel), preserved);
+    for (const [name, text] of Object.entries(ODD_FILES)) expect(textOf(bytes, name), name).toBe(text);
+    const read = open(bytes);
+    expect(read.document.versions!.map((v) => v.id)).toContain(ODD);
+    expect(records(encodeLila(without(read.document, ODD), read.preserved))).toEqual(hotel.files);
+  });
+
+  it.each<[string, unknown]>([
+    ['not an object', []],
+    ['a version without a card', { 'version-000000000000': { model: 'x', scenarios: {} } }],
+    ['a name the card does not have', { [ARCHIVED]: { model: 'x', scenarios: { 'other.scenario.json': '{}' } } }],
+    ['a path', { [ARCHIVED]: { model: 'x', scenarios: { '../../model.bpmn': 'x' } } }],
+    ['the model as a scenario', { [ARCHIVED]: { model: 'x', scenarios: { 'model.bpmn': 'x' } } }],
+    ['no text', { [ARCHIVED]: { model: 1, scenarios: {} } }],
+    ['__proto__', JSON.parse('{ "__proto__": { "model": "x", "scenarios": {} } }')],
+  ])('refuses versionContents that is %s', (_what, versionContents) => {
+    const { document } = open(archive);
+    expect(() => encodeLila({ ...document, versionContents } as ProjectDocument)).toThrow('not a Lila project document');
+  });
+
+  it('leaves the attached files and the other kept entries as they are', async () => {
+    const attached = attachmentsHotelEntries();
+    const extra = Object.fromEntries(Object.entries(attached).filter(([n]) => n.startsWith('attachments/') && !n.endsWith('.DS_Store')));
+    const { document, preserved } = open(await versionsHotelLila(extra));
+    const added = encodeLila(withOddVersion(document, hotel), withAttachments(document, preserved, {}));
+    const read = open(added);
+    const deleted = encodeLila(without(read.document, ODD), read.preserved);
+    for (const bytes of [added, deleted]) {
+      for (const [name, content] of Object.entries(extra)) expect(sha(bytesOf(bytes, name)), name).toBe(sha(content));
+    }
+  });
 });
