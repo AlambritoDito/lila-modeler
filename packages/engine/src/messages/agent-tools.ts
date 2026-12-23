@@ -584,6 +584,7 @@ export interface AgentToolMessages {
   jsonTooManyValues: () => string;
   jsonNotLoaded: () => string;
   jsonTooDeepToWrite: (file: string, levels: number) => string;
+  manifestNotWritable: () => string;
   // KPI status and measurements (#965)
   kpiStatusHeader: (file: string, today: string) => string;
   kpiNone: () => string;
@@ -1003,6 +1004,7 @@ const en: AgentToolMessages = {
   jsonTooManyValues: () => 'the JSON holds too many values for its length, unlike any project file; it was not parsed.',
   jsonNotLoaded: () => 'Not loaded; kept as is.',
   jsonTooDeepToWrite: (file, levels) => `"${file}" is nested more than ${levels} levels deep, so the next open would leave it out. Nothing was written.`,
+  manifestNotWritable: () => '"lila-project.json" would be nested too deeply, or hold too many values, for the next open to read it. Nothing was written.',
   kpiStatusHeader: (file, today) => `KPIs of ${file} on ${today}:`,
   kpiNone: () => 'no KPI to show',
   kpiWhole: () => 'whole indicator',
@@ -1717,6 +1719,7 @@ const es: AgentToolMessages = {
   jsonTooManyValues: () => 'el JSON contiene demasiados valores para su longitud, a diferencia de cualquier archivo de proyecto; no se analizó.',
   jsonNotLoaded: () => 'No se cargó; se conserva tal cual.',
   jsonTooDeepToWrite: (file, levels) => `"${file}" está anidado a más de ${levels} niveles, así que la siguiente apertura lo dejaría fuera. No se escribió nada.`,
+  manifestNotWritable: () => '"lila-project.json" quedaría demasiado anidado, o con demasiados valores, para que la siguiente apertura lo lea. No se escribió nada.',
   kpiStatusHeader: (file, today) => `KPI de ${file} al ${today}:`,
   kpiNone: () => 'no hay ningún KPI que mostrar',
   kpiWhole: () => 'indicador completo',

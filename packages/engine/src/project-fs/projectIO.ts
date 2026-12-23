@@ -116,7 +116,7 @@ import {
 } from '../project/index.js';
 import type { CatalogObject, UnloadedCatalogFile, LilaPreserved, MapDocument, MeasurementFile, ProcessDocument, ProcessManifest, VersionCard } from '../project/index.js';
 import type { ProjectDocument, ProjectProblem, ScenarioDocument, StoredRun } from '../project/index.js';
-import { assertNotSkipped, assertSafeEntryName, excludedMeasurementEntry, excludedVersionEntry, MAX_SEGMENT_BYTES, SEGMENT_BYTES, TEMP_SUFFIX_BYTES } from '../project/lila.js';
+import { assertNotSkipped, assertSafeEntryName, excludedMeasurementEntry, excludedVersionEntry, manifestText, MAX_SEGMENT_BYTES, SEGMENT_BYTES, TEMP_SUFFIX_BYTES } from '../project/lila.js';
 import type { QualityRecord, QualitySettings, QualityWriteRefusal } from '../project/index.js';
 import { orphanVersionFolders, VersionError, type ReadVersionFile } from '../project/versions.js';
 import type { Locale } from '../messages/types.js';
@@ -3426,7 +3426,7 @@ async function writeFolder(
     scenarioRevisions: document.scenarioRevisions,
   };
 
-  const manifestWrite: PendingWrite = { dest: join(dir, MANIFEST_FILE), content: `${JSON.stringify(manifest, null, 2)}\n` };
+  const manifestWrite: PendingWrite = { dest: join(dir, MANIFEST_FILE), content: manifestText(manifest, 'es') };
   const trackedWrites: PendingWrite[] = [
     { dest: join(dir, modelFile), content: document.model.xml },
     ...(diagramOnly
@@ -3662,7 +3662,7 @@ async function writeRepositoryFolder(
   }
   const manifestWrite: PendingWrite = {
     dest: join(dir, MANIFEST_FILE),
-    content: `${JSON.stringify(version3 ? version3ManifestOf(document, processes) : repositoryManifestOf(document), null, 2)}\n`,
+    content: manifestText(version3 ? version3ManifestOf(document, processes) : repositoryManifestOf(document), 'es'),
   };
   const trackedWrites: PendingWrite[] = [];
   const runWrites: PendingWrite[] = [];
@@ -3710,6 +3710,28 @@ async function writeRepositoryFolder(
     ];
     for (const path of candidates) {
       if (await isRegularFile(path)) removals.push({ dest: path, content: null });
+    }
+  }
+
+  // #1414: on that move, a root scenario or run that does not read goes with its process, as one a copy
+  // keeps does (#725); left at the root, no later open would name it.
+  if (enDisco === null && copy === null && options.saveAs !== true && (await isRootProcess(dir, processes[0]!.model.id))) {
+    for (const [folder, suffix] of [['', SCENARIO_SUFFIX], [RUNS_DIR, RUN_SUFFIX]] as const) {
+      if (await isSymlink(join(dir, folder))) continue;
+      for (const name of await readdir(join(dir, folder)).catch(() => [])) {
+        const path = join(dir, folder, name);
+        if (!name.endsWith(suffix) || !(await isRegularFile(path))) continue;
+        const content = await readFile(path);
+        try {
+          if (isPlainObject(parseProjectEntry(textOf(content)))) continue;
+        } catch {
+          // does not read
+        }
+        const target = join(processesDir, processes[0]!.slug, folder);
+        creatable.add(target);
+        trackedWrites.push({ dest: join(target, name), content });
+        removals.push({ dest: path, content: null });
+      }
     }
   }
 

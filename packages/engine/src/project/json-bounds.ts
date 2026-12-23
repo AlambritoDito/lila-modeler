@@ -57,6 +57,9 @@ const reasons = (locale: Locale): { readonly depth: string; readonly values: str
   values: agentToolMessages(locale).jsonTooManyValues(),
 });
 
+/** `true` for a text that `parseProjectJson` refuses. */
+export const overBounds = (text: string): boolean => excess(text, JSON_SMALL) !== null;
+
 /** `JSON.parse` for a file of a project: a text over a bound is refused before it is parsed. */
 export function parseProjectJson(text: string): unknown {
   return parseWithin(text, JSON_SMALL);
@@ -65,8 +68,9 @@ export function parseProjectJson(text: string): unknown {
 /**
  * `parseProjectJson` for a scenario, run, catalog object, measurement file or version card: its depth
  * is bounded however short it is. A save indents it, and a short deep one would grow past `JSON_SMALL`
- * and be left out by the next open (#1414). The manifest is not read with it: a save writes its known
- * fields only, so it does not grow, and refusing it would refuse the whole project.
+ * and be left out by the next open (#1414). The manifest is not read with it: refusing one would refuse
+ * the whole project. A save does write members of it back as found (`limits`, `scenarioRevisions`), so
+ * the writers keep it from growing over a bound instead (`manifestText`).
  */
 export function parseProjectEntry(text: string): unknown {
   return parseWithin(text, JSON_DEPTH); // a shorter text cannot open that many

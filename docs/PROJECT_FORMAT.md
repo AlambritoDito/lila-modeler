@@ -491,7 +491,11 @@ manifest included, is not parsed when it is that deep, or holds both more than 2
 more than one per 8 characters (#1080): a small archive can inflate to such a text, which would cost
 gigabytes. A manifest is refused with `LILA-MANIFEST` (`E-MANIFEST`, also in a folder); any other
 file is left out, reported in `problems` and kept byte for byte. A shorter manifest is read at any
-depth: a save writes its known fields only, so it does not grow. A map is bounded by its own
+depth. A save writes some of its members back as found (`limits`; `scenarioRevisions` of a version 1
+folder; in a folder, a scenario patch writes back every member), so where the indented manifest would
+be over these bounds it is written compact, and where even that would be, the write is refused before
+anything is written. Upgrading a version 1 folder to a repository moves a root scenario or run that
+cannot be read to the folder of its process, as a copy does. A map is bounded by its own
 2 MiB ([maps](MAPS_FORMAT.md) § 8.1). The bounds are per file, not over the project.
 
 A non-empty folder of a reserved name still makes the repository version 3, as above. No build that

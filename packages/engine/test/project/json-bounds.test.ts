@@ -6,7 +6,7 @@ import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { afterAll, describe, expect, test, vi } from 'vitest';
 import { asVersion3, decodeLila, decodeLilaArchive, encodeLila, JSON_DEPTH, JSON_SMALL, JSON_VALUES, localizedReason, measurementFileText, processesOf, storedRun } from '../../src/project/index.js';
 import { parseProjectJson } from '../../src/project/json-bounds.js';
-import { createLilaProject, readProjectFolder, writeProjectFolder } from '../../src/project-fs/index.js';
+import { createLilaProject, readProjectFolder, writeProjectFolder, writeProjectFolderScenario } from '../../src/project-fs/index.js';
 
 const example = unzipSync(readFileSync(new URL('../../../../examples/pedido.lila', import.meta.url)));
 const pad = ' '.repeat(JSON_SMALL);
@@ -110,7 +110,12 @@ describe('a project that holds such a file (#1080)', () => {
     expect(problems.map((p) => p.file).sort()).toEqual([...files].sort());
     for (const problem of problems) expect(problem.message).toContain(reason);
     await writeProjectFolder(dir, document);
-    for (const name of files) expect((await readFile(join(dir, name), 'utf8')) === hostile[name]).toBe(true);
+    // The catalog object makes this save the upgrade to a repository, which moves the scenario and the run.
+    const slug = processesOf(document)[0]!.slug;
+    for (const name of files) {
+      const moved = /^(catalog|records)\//.test(name) ? name : `processes/${slug}/${name}`;
+      expect([name, (await readFile(join(dir, moved), 'utf8')) === hostile[name]]).toEqual([name, true]);
+    }
   });
 
   test.each([1, 3])('a version %i manifest is refused with its code', async (version) => {
@@ -240,13 +245,89 @@ describe('a save writes nothing that the next open leaves out (#1414)', () => {
     await expect(readFile(path)).rejects.toMatchObject({ code: 'ENOENT' });
   });
 
-  // A save writes the known fields of a manifest only, so it does not grow: refusing it would refuse the project.
-  test.each([1, 3])('a short deep version %i manifest still opens, and its save opens', (version) => {
-    const made = version === 1 ? example : unzipSync(encodeLila(asVersion3(decodeLila(zipSync(example)))));
-    const manifest = strFromU8(made['lila-project.json']!).replace('{', `{"x":${'['.repeat(1_000)}${']'.repeat(1_000)},`);
-    const read = decodeLilaArchive(zipSync({ ...made, 'lila-project.json': strToU8(manifest) }));
-    const again = decodeLilaArchive(encodeLila(read.document, read.preserved));
-    expect(again.document.problems ?? []).toEqual([]);
-    expect(Object.keys(processesOf(again.document)[0]!.scenarios)).toContain('as-is.scenario.json');
+  // The manifest is read at any depth when short, so no save may indent it past `JSON_SMALL`.
+  const nested = (levels: number): string => `${'['.repeat(levels)}${']'.repeat(levels)}`;
+  const version3 = unzipSync(encodeLila(asVersion3(decodeLila(zipSync(example)))));
+  // Each member a save writes back as found, or dropped.
+  const manifests: [string, Record<string, Uint8Array>, (levels: number) => string][] = (
+    [
+      ['an unknown member', example, '{', (deep: string) => `{"x":${deep},`],
+      ['an unknown member of version 3', version3, '{', (deep: string) => `{"x":${deep},`],
+      ['`limits.x`', version3, '{', (deep: string) => `{"limits":{"x":${deep}},`],
+      ['`limits`, not an object', version3, '{', (deep: string) => `{"limits":${deep},`],
+      ['`scenarioRevisions.x`', example, '"scenarioRevisions": {', (deep: string) => `"scenarioRevisions": {"x":${deep},`],
+    ] as const
+  ).map(([what, made, at, put]) => [
+    what,
+    made,
+    (levels) => {
+      const text = strFromU8(made['lila-project.json']!);
+      expect(text).toContain(at);
+      return text.replace(at, put(nested(levels)));
+    },
+  ]);
+  const folderWith = async (entries: Record<string, Uint8Array>): Promise<string> => {
+    const dir = await temporary();
+    for (const [name, bytes] of Object.entries(entries)) {
+      await mkdir(dirname(join(dir, name)), { recursive: true });
+      await writeFile(join(dir, name), bytes);
+    }
+    return dir;
+  };
+
+  test.each(manifests)('a short deep manifest (%s) still opens, and so does what a save makes of it', async (_, made, manifest) => {
+    const entries = { ...made, 'lila-project.json': strToU8(manifest(1_000)) };
+    const read = decodeLilaArchive(zipSync(entries));
+    const saved = encodeLila(read.document, read.preserved);
+    expect(unzipSync(saved)['lila-project.json']!.length).toBeLessThan(JSON_SMALL);
+    expect(decodeLila(saved).scenarios).toEqual(read.document.scenarios);
+
+    const dir = await folderWith(entries);
+    const first = await readProjectFolder(dir);
+    await writeProjectFolder(dir, first.document);
+    // `patch_scenario` writes the manifest it read, every member of it.
+    const scenarios = join(dir, strFromU8(made['lila-project.json']!).includes('"processes"') ? `processes/${processesOf(first.document)[0]!.slug}` : '.');
+    const scenario = { ...first.document.scenarios['as-is.scenario.json'], name: 'changed' };
+    await writeProjectFolderScenario(join(scenarios, 'as-is.scenario.json'), scenario);
+    expect((await readFile(join(dir, 'lila-project.json'))).length).toBeLessThan(JSON_SMALL);
+    const again = await readProjectFolder(dir);
+    expect(again.document.scenarios['as-is.scenario.json']).toEqual(scenario);
+    await writeProjectFolder(dir, again.document);
+    expect((await readProjectFolder(dir)).document.scenarios).toEqual(again.document.scenarios);
+  });
+
+  test.each(manifests.slice(2))('one too deep to be written at all (%s) is refused, and nothing is written', async (what, made, manifest) => {
+    const entries = { ...made, 'lila-project.json': strToU8(manifest(100_000)) };
+    const refusal = 'lila-project.json" would be nested too deeply';
+    // The `.lila` reader keeps only the revisions that are numbers, so only `limits` reaches its writer.
+    if (!what.includes('scenarioRevisions')) {
+      const read = decodeLilaArchive(zipSync(entries));
+      expect(() => encodeLila(read.document, read.preserved)).toThrow(refusal);
+    }
+
+    const dir = await folderWith(entries);
+    const first = await readProjectFolder(dir);
+    await expect(writeProjectFolder(dir, first.document)).rejects.toThrow('No se escribió nada.');
+    const listed = await readdir(dir, { recursive: true });
+    expect((await readFile(join(dir, 'lila-project.json'), 'utf8')) === manifest(100_000)).toBe(true);
+    expect(listed.sort()).toEqual([...new Set(Object.keys(entries).flatMap((name) => name.split('/').map((_, i, parts) => parts.slice(0, i + 1).join('/'))))].sort());
+  });
+
+  // A short deep file is unreadable as a broken one is, and the folder writer has no `kept` in place.
+  test('the upgrade of a version 1 folder moves what it cannot read with its process', async () => {
+    const unread = {
+      'x.scenario.json': `{"version":1,"extra":${nested(1_000)}}`,
+      'y.scenario.json': '{broken',
+      'runs/x.result.json': `{"id":"x","extra":${nested(1_000)}}`,
+    };
+    const dir = await folderWith({ ...example, ...Object.fromEntries(Object.entries(unread).map(([name, text]) => [name, strToU8(text)])) });
+    await writeProjectFolder(dir, asVersion3((await readProjectFolder(dir)).document));
+    const read = await readProjectFolder(dir);
+    const slug = processesOf(read.document)[0]!.slug;
+    expect(read.problems.map((p) => p.file).sort()).toEqual(Object.keys(unread).map((name) => `processes/${slug}/${name}`).sort());
+    for (const [name, text] of Object.entries(unread)) {
+      expect(await readFile(join(dir, 'processes', slug, name), 'utf8')).toBe(text);
+      await expect(readFile(join(dir, name))).rejects.toMatchObject({ code: 'ENOENT' });
+    }
   });
 });

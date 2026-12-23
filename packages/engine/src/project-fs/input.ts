@@ -17,7 +17,7 @@
 import { lstat, stat } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 
-import { messages, type Locale } from '../messages/index.js';
+import { agentToolMessages, messages, type Locale } from '../messages/index.js';
 import {
   decodeLilaArchive,
   formatVersionOf,
@@ -507,7 +507,7 @@ async function exclusive<T>(file: string, work: () => Promise<T>): Promise<T> {
  * tell «changed on disk» (`E-CAMBIO-EXTERNO`) and «busy» (`E-ARCHIVO-OCUPADO`) apart without
  * reading the text.
  */
-function codedError(message: string, code: 'E-CAMBIO-EXTERNO' | 'E-ARCHIVO-OCUPADO' | 'E-MODELO-NO-UTF8' | 'E-ESCENARIO-NO-UTF8' | 'E-SOLO-LECTURA' | 'E-ENLACE-ROTO'): Error & { code: string } {
+function codedError(message: string, code: 'E-CAMBIO-EXTERNO' | 'E-ARCHIVO-OCUPADO' | 'E-MODELO-NO-UTF8' | 'E-ESCENARIO-NO-UTF8' | 'E-SOLO-LECTURA' | 'E-ENLACE-ROTO' | 'E-MANIFEST-LIMITE'): Error & { code: string } {
   return Object.assign(new Error(message), { code });
 }
 
@@ -533,6 +533,7 @@ export function lilaWriteError(error: ProjectIOError, file: string, locale: Loca
   const C = messages(locale).cli;
   if (error.code === 'E-SOLO-LECTURA') return codedError(C.lilaReadOnly(file), error.code);
   if (error.code === 'E-ENLACE-ROTO') return codedError(C.lilaBrokenLink(file), error.code);
+  if (error.code === 'E-MANIFEST-LIMITE') return codedError(`${file}: ${agentToolMessages(locale).manifestNotWritable()}`, error.code);
   return new Error(`${file}: ${error.code}: ${error.message}`);
 }
 

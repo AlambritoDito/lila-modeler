@@ -32,6 +32,7 @@ import {
   VERSIONS_DIR,
   withAttachments,
 } from '../project/index.js';
+import { agentToolMessages } from '../messages/agent-tools.js';
 import type { AttachmentIndex, CatalogErrorCode, DecodedLila, LilaPreserved, MapErrorCode, ProjectDocument, ProjectErrorCode, ProjectProblem, UnloadedCatalogFile } from '../project/index.js';
 import {
   assertNotAnotherProject,
@@ -165,6 +166,7 @@ export function asProjectIOError(error: unknown): never {
         error.damagedEntry,
       );
     }
+    if (error.code === 'LILA-MANIFEST' && error.reason === 'too-large') throw new ProjectIOError('E-MANIFEST-LIMITE', agentToolMessages('es').manifestNotWritable());
     if (error.reason === 'inflated') {
       // On read: nothing was going to be written, so not the text of a save (RM-04 § 10.1).
       throw new ProjectIOError(

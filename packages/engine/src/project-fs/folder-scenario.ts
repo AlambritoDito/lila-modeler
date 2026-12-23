@@ -12,6 +12,7 @@ import { messages } from '../messages/index.js';
 import type { Locale } from '../messages/types.js';
 import { parseProjectJson } from '../project/json-bounds.js';
 import { isUtf8, nextScenarioRevisions, readRepositoryManifest, type ScenarioDocument } from '../project/index.js';
+import { manifestText } from '../project/lila.js';
 import { sameValue } from '../project/versions.js';
 import { withLilaLock } from './lock.js';
 import { assertNotFrozen, commitProjectFiles, isGone, ProjectIOError, rememberSnapshot, type WriteProjectFsImpl } from './projectIO.js';
@@ -282,7 +283,7 @@ export async function writeProjectFolderScenario(
       await commitProjectFiles(
         dir,
         [
-          ...(raised ? [{ dest: manifestPath, content: `${JSON.stringify(manifest, null, 2)}\n` }] : []),
+          ...(raised ? [{ dest: manifestPath, content: manifestText(manifest, locale) }] : []),
           { dest: target, content: `${JSON.stringify(scenario, null, 2)}\n` },
         ],
         fsImpl,

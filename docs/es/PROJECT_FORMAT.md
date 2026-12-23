@@ -519,7 +519,12 @@ de profundo, o si contiene a la vez más de 2 000 000 de valores y más de uno p
 (#1080): un archivo comprimido pequeño puede inflarse hasta un texto así, que costaría gigabytes. Un
 manifiesto se rechaza con `LILA-MANIFEST` (`E-MANIFEST`, también en una carpeta); cualquier otro
 archivo queda fuera, se explica en `problems` y se conserva byte a byte. Un manifiesto más corto se
-lee a cualquier profundidad: un guardado solo escribe sus campos conocidos, así que no crece. Un mapa
+lee a cualquier profundidad. Un guardado vuelve a escribir algunos de sus miembros tal como estaban
+(`limits`; `scenarioRevisions` de una carpeta de versión 1; en una carpeta, un parche de escenario
+escribe todos), así que cuando el manifiesto sangrado superaría estas cotas se escribe compacto, y si
+aun así las superara, la escritura se rechaza antes de escribir nada. Al convertir una carpeta de
+versión 1 en repositorio, un escenario o corrida de la raíz que no se puede leer pasa a la carpeta de
+su proceso, como en una copia. Un mapa
 está acotado por sus 2 MiB ([mapas](MAPS_FORMAT.md) § 8.1). Las
 cotas son por archivo, no sobre el proyecto entero.
 

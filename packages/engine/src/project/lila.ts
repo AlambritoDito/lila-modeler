@@ -67,7 +67,8 @@ import {
 } from './catalog.js';
 import { ProjectFormatError, isPlainObject, isRevision, readProjectDocument, runProblem } from './document.js';
 import { agentToolMessages } from '../messages/agent-tools.js';
-import { JSON_DEPTH, JsonBoundsError, parseProjectEntry, parseProjectJson, tooDeepScenario } from './json-bounds.js';
+import type { Locale } from '../messages/types.js';
+import { JSON_DEPTH, JsonBoundsError, overBounds, parseProjectEntry, parseProjectJson, tooDeepScenario } from './json-bounds.js';
 import { compareMaps, mapFileBytes, readMapBytes, type MapDocument } from './maps.js';
 import { compareMeasurementFiles, measurementFileBytes, measurementPath, readMeasurementBytes, type MeasurementFile } from './measurements.js';
 import {
@@ -660,6 +661,23 @@ function json(value: unknown): Uint8Array {
   return strToU8(`${JSON.stringify(value, null, 2)}\n`);
 }
 
+/**
+ * What every writer puts in `lila-project.json`: indented, or compact where the next open would refuse
+ * that, so that members written back as found do not make the manifest grow past its bounds (#1414).
+ * Refused, before anything is written, when the compact text would be refused too.
+ */
+export function manifestText(manifest: unknown, locale: Locale = 'en'): string {
+  try {
+    const text = `${JSON.stringify(manifest, null, 2)}\n`;
+    if (!overBounds(text)) return text;
+    const compact = `${JSON.stringify(manifest)}\n`;
+    if (!overBounds(compact)) return compact;
+  } catch (error) {
+    if (!(error instanceof RangeError)) throw error; // nested past what `JSON.stringify` takes
+  }
+  throw new ProjectFormatError('LILA-MANIFEST', agentToolMessages(locale).manifestNotWritable(), undefined, undefined, 'too-large');
+}
+
 /** The entries of an archive to be written; `put` refuses the names no reader would take back. */
 function archiveFiles() {
   // Without a prototype: a kept entry may be called `__proto__`.
@@ -783,18 +801,18 @@ export function encodeLila(document: ProjectDocument, preserved: LilaPreserved |
   const unfolded = (i: number): string | undefined => (i === 0 && preserved?.slugs.length === 0 ? MODEL_FILE : undefined);
   const version = formatVersionOf(valid);
   if (version === 1) {
-    put(MANIFEST_FILE, json(manifestOf(valid)));
+    put(MANIFEST_FILE, strToU8(manifestText(manifestOf(valid))));
     // Folded back from a repository (#725), its process was under `processes/<slug>/`.
     const survivor = preserved === null || preserved.slugs.length === 0 ? undefined : survivorOf(valid, preserved);
     putProcess('', valid, survivor === undefined ? undefined : `${PROCESSES_DIR}/${survivor}/${MODEL_FILE}`);
   } else if (version === 2) {
-    put(MANIFEST_FILE, json({ ...repositoryManifestOf(valid), engine: engineVersion }));
+    put(MANIFEST_FILE, strToU8(manifestText({ ...repositoryManifestOf(valid), engine: engineVersion })));
     slugs = processesOf(valid).map((p) => p.slug);
     for (const [i, process] of processesOf(valid).entries()) putProcess(`${PROCESSES_DIR}/${process.slug}/`, process, unfolded(i));
   } else {
     const processes = processesOf(valid).map((p) => (p.id !== undefined ? p : { ...p, id: newProcessId() }));
     slugs = processes.map((p) => p.slug);
-    put(MANIFEST_FILE, json({ ...version3ManifestOf(valid, processes), engine: engineVersion }));
+    put(MANIFEST_FILE, strToU8(manifestText({ ...version3ManifestOf(valid, processes), engine: engineVersion })));
     for (const [i, process] of processes.entries()) putProcess(`${PROCESSES_DIR}/${process.slug}/`, process, unfolded(i));
     for (const object of [...(valid.catalog ?? [])].sort(compareCatalogObjects)) {
       const path = catalogObjectPath(object);
