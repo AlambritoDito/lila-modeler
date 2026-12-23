@@ -235,3 +235,59 @@ it('after a restore, what the crashed session deleted goes and what it never saw
     expect(await project.text(k.added)).toBe(k.addedText);
   }
 });
+
+// What each guard of the session's record holds (QA of #1391).
+describe('what a session has seen of a .lila', () => {
+  const k = KINDS[0]!;
+  const external = { [k.added]: k.addedText };
+
+  it('counts what was read by the target when the save goes through the link', async () => {
+    const project = await lila();
+    const link = join(dir, 'link.lila');
+    await symlink(project.path, link);
+    const document = await project.read();
+    await writeLilaFile(link, k.remove(document), { overwrite: true });
+    expect(await project.text(k.entry)).toBeUndefined();
+  });
+
+  it('counts what was adopted when the source could not be read at the restore', async () => {
+    const project = await lila();
+    const document = await project.read();
+    const state = diskState(project.path);
+    adoptDiskState(project.path, state);
+    await writeLilaFile(project.path, k.remove(document), { overwrite: true });
+    expect(await project.text(k.entry)).toBeUndefined();
+  });
+
+  it('is replaced by what is adopted', async () => {
+    const project = await lila();
+    const document = await project.read();
+    const state = diskState(project.path);
+    await project.put(external);
+    await project.read();
+    adoptDiskState(project.path, state);
+    await writeLilaFile(project.path, document, { overwrite: true });
+    expect(await project.text(k.added)).toBe(k.addedText);
+  });
+
+  it('does not grow with a quiet read', async () => {
+    const project = await lila();
+    const document = await project.read();
+    await project.put(external);
+    await readQuietly(() => readLilaFile(project.path));
+    await writeLilaFile(project.path, document, { overwrite: true });
+    expect(await project.text(k.added)).toBe(k.addedText);
+  });
+
+  it('forgets what was adopted once the file is read or written', async () => {
+    const project = await lila();
+    const document = await project.read();
+    adoptDiskState(project.path, diskState(project.path));
+    const removed = k.remove(document);
+    await project.save(removed, true);
+    await project.save(removed, false);
+    await project.put({ [k.entry]: k.text });
+    await project.save(removed, true);
+    expect(await project.text(k.entry)).toBe(k.text);
+  });
+});
