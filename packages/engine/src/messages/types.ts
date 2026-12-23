@@ -538,6 +538,11 @@ export interface CliMessages {
   reportNeedsLila: (file: string) => string;
   /** `runs` arrives already joined (`id (scenario), …`), empty when the process has none. */
   exportRunUnknown: (id: string, slug: string, file: string, runs: string) => string;
+  /* --- `--version` of the exports (#1230, RM-09 § 11); `versions` is empty when the process has none --- */
+  exportVersionUnknown: (id: string, slug: string, file: string, versions: string) => string;
+  exportVersionWithRun: () => string;
+  exportVersionNeedsProject: () => string;
+  exportVersionNeedsKind: () => string;
   /** `scenario` is empty when no scenario was named. */
   exportNoRun: (file: string, slug: string, scenario: string) => string;
   exportNoCurrentRun: (file: string, slug: string, runs: string) => string;
@@ -861,6 +866,13 @@ export interface McpMessages {
 export interface VersionMessages {
   /** § 4.1. */
   states: Record<VersionState, string>;
+  /* --- § 8, the origin lines of documents and reports --- */
+  savedVersion: (name: string, state: VersionState, date: string) => string;
+  releasedOn: (date: string) => string;
+  validUntil: (date: string) => string;
+  workingDraft: () => string;
+  releasedVersion: (name: string) => string;
+  fromDrafts: () => string;
   /* --- § 4.4; a command that writes as it goes leaves out `createdSave` and `deleteSave` --- */
   stateNote: () => string;
   textNote: () => string;
