@@ -130,6 +130,10 @@ function objectText(line: Line, card: LilaObjectCard, locale: Locale): void {
   block(line, T.insightProcessUsesSheet(), card.processUses.flatMap((p) => p.uses.map((u) =>
     `${p.name} (${p.slug}) · ${u.processLevel ? `${T.riskProcessLevel()} (${u.element})` : elementText(u.element, u.elementName)}: ${u.relation}`)), locale);
   block(line, T.insightObjectUsesSheet(), card.objectUses.map((u) => `${u.type} ${u.name} (${u.id}): ${u.field}`), locale);
+  if (card.mapUses !== undefined) {
+    block(line, T.insightMapsSheet(), card.mapUses.map((u) =>
+      `${u.mapName} (${u.map}) · ${elementText(u.node, u.nodeName)}${u.group === undefined ? '' : ` · ${T.insightGroup()}: ${u.group}`}`), locale);
+  }
   if (card.unreadable.length > 0) block(line, T.insightUnreadableSheet(), card.unreadable.map((p) => `${p.name} (${p.slug}): ${p.message}`), locale);
   if (card.holders !== undefined) {
     const { positions } = card.holders;
@@ -171,9 +175,13 @@ function summaryText(line: Line, summary: RepositorySummary, locale: Locale): vo
   section(T.insightUnresolvedCallsSheet(), summary.unresolvedCalls, (row) => `${at(row)}: [${row.calledElement}] (${row.reason})`);
   section(T.insightUnresolvedPoolSheet(), summary.unresolvedPoolLinks, (row) =>
     `${row.name} (${row.id}): ${[row.process, row.pool].filter((part) => part !== undefined).join(' ')} (${row.reason})`);
-  section(T.insightUnresolvedMapSheet(), summary.unresolvedMapTargets, (row) =>
-    `${row.mapName} (${row.map}) · ${elementText(row.node, row.nodeName)}: ${row.process === undefined ? `map [${row.missingMap}]` : `process [${row.process}]`}`);
-  section(T.insightUnusedSheet(), summary.unusedObjects, (row) => `${row.type} ${row.name} (${row.id})`);
+  section(T.insightUnresolvedMapSheet(), summary.unresolvedMapTargets, (row) => {
+    const missing = row.missingObject !== undefined ? `${row.missingObject.type} [${row.missingObject.id}]`
+      : row.process === undefined ? `map [${row.missingMap}]` : `process [${row.process}]`;
+    return `${row.mapName} (${row.map}) · ${elementText(row.node, row.nodeName)}: ${missing}`;
+  });
+  section(T.insightUnusedSheet(), summary.unusedObjects, (row) =>
+    `${row.type} ${row.name} (${row.id})${row.onMaps === undefined ? '' : ` · ${T.insightOnMaps()}: ${row.onMaps}`}`);
   section(T.insightNoControlSheet(), summary.risksWithoutControl, (row) => `${row.name} (${row.id})`);
   section(T.insightUncontrolledSheet(), summary.elementsWithUncontrolledRisk, (row) =>
     `${at(row)}: ${row.risks.map((r) => r.name ?? `[${r.id ?? omitted}]`).join('; ')}`);

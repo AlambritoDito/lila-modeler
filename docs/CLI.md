@@ -792,11 +792,15 @@ and a project folder is refused.
 - `lila insights object <project.lila> --id id [--type type]`: the card of a role, unit, system,
   document, risk or control: its fields and references, the processes and objects that use it and,
   for a role, its holders and pool links; for a risk, both assessments. `--type` is needed when
-  objects of several types have the id.
+  objects of several types have the id. An object that maps show also lists those nodes (map, node,
+  name and the group it is in), and its workbook has a `Maps` sheet.
 - `lila insights summary <project.lila>`: activities without a responsible, unresolved references,
   calls, pool links and map targets, unused objects, risks without a control or an assessment and
   elements with an uncontrolled risk. Each section says how much it examined, whether it was not
-  checked and why, and whether it is partial because a process could not be read.
+  checked and why, and whether it is partial because a process could not be read. A map node whose
+  object is missing is a map target with its type and id, and an unused object that maps show says on
+  how many (`onMaps` in `--json`; the `On maps` column, only when a row has it). Without `--persons`,
+  a person's id a map node names is left out, also as the name of a box that has none of its own.
 
 - `lila insights sipoc <project.lila> [--process slug] [--csv out.csv]`: the SIPOC table of one
   process ([SIPOC_AND_IMPACT.md](SIPOC_AND_IMPACT.md) § 4): a block per `bpmn:process` of its model

@@ -16,7 +16,7 @@ import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 
-import { catalogCsv, catalogWorkbook, decodeLila, encodeLila, formatVersionOf, lintCatalog, processesOf, type ProjectDocument } from '../../engine/src/project/index.js';
+import { catalogCsv, catalogWorkbook, decodeLila, encodeLila, formatVersionOf, lintCatalog, processesOf, withMaps, type ProjectDocument } from '../../engine/src/project/index.js';
 import { HOTEL_PROCESSES, hotelDocument, hotelLila } from '../../engine/test/project/fixtures/catalog-hotel.js';
 import { AUDITOR, FRONT_OFFICE, RECEPTIONIST } from '../../engine/test/project/fixtures/hotel.js';
 import { DANA, DAY_RECEPTIONIST, hotelOrgRepository, NIGHT_RECEPTIONIST } from '../../engine/test/project/fixtures/hotel-org.js';
@@ -25,8 +25,8 @@ import { hotelTables } from '../../engine/test/project/fixtures/hotel-tables.js'
 import { DATA_LEAK, NO_SHOW, RECONCILIATION, riskHotelLila, SCALE_5X5, TOKENISATION } from '../../engine/test/project/fixtures/risk-hotel.js';
 import { INSIGHTS_CATALOG, insightsHotelLila } from '../../engine/test/project/fixtures/insights-hotel.js';
 import { kpiHotelLila } from '../../engine/test/project/fixtures/kpi-hotel.js';
-import { APPLICATIONS_MAP_ID, mapKindsHotelArchive, PAYMENT_GATEWAY, PROPERTY_SYSTEM } from '../../engine/test/project/fixtures/map-kinds-hotel.js';
 import { HOTEL_STAY, productsHotelLila, ROOM_NIGHT } from '../../engine/test/project/fixtures/products-hotel.js';
+import { APPLICATIONS_MAP_ID, mapKindsHotel, mapKindsHotelArchive, PAYMENT_GATEWAY, PROPERTY_SYSTEM } from '../../engine/test/project/fixtures/map-kinds-hotel.js';
 import { leakyHotelLila } from '../../engine/test/project/fixtures/insights-leaky.js';
 import { encodeLila as encodeLilaV1 } from '../../engine/test/project/fixtures/lila-v1.js';
 
@@ -714,4 +714,35 @@ test('the catalog tools and the objects that maps show (#1157)', async () => {
   expect((await json('delete_catalog_object', { id: PAYMENT_GATEWAY, removeReferences: true, dryRun: true })).maps).toEqual([APPLICATIONS_MAP_ID]);
   expect(readFileSync(file)).toEqual(settled);
   expect((await json('delete_catalog_object', { id: PAYMENT_GATEWAY, removeReferences: true })).maps).toEqual([APPLICATIONS_MAP_ID]);
+}, 120_000);
+
+test('the object card and the summary include maps (#1158)', async () => {
+  const hotel = mapKindsHotel();
+  const node = (id: string, x: number, target: Record<string, string>): Record<string, unknown> =>
+    ({ id, kind: 'process' in target ? 'process' : 'object', x, y: 0, width: 180, height: 72, target });
+  const ghosts = {
+    formatVersion: 1, id: 'map-gh0st0000001', name: 'Ghosts', kind: 'applications', revision: 1, links: [],
+    nodes: [node('node-000000000001', 0, { type: 'system', object: 'person-ana' }), node('node-000000000002', 200, { process: 'person-ana' })],
+  } as unknown as NonNullable<ProjectDocument['maps']>[number];
+  writeFileSync(join(temp, 'ghosts.lila'), encodeLila(withMaps(hotel, [...hotel.maps!, ghosts])));
+  const json = async (name: string, args: Record<string, unknown>): Promise<Record<string, any>> => {
+    const result = await call(name, { project: 'ghosts.lila', ...args });
+    expect(result.isError, `${name}: ${result.text}`).toBe(false);
+    return JSON.parse(result.text) as Record<string, any>;
+  };
+  expect((await json('get_object_card', { id: PROPERTY_SYSTEM })).mapUses).toEqual([
+    { map: APPLICATIONS_MAP_ID, mapName: 'Applications', node: 'node-pms000000001', nodeName: 'Property system', group: 'Front office' },
+  ]);
+  const hidden = 'una persona (nombre omitido)';
+  const without = await json('get_repository_summary', { section: 'unresolvedMapTargets', locale: 'es' });
+  expect(JSON.stringify(without)).not.toContain('person-ana');
+  expect(without.unresolvedMapTargets.rows).toMatchObject([
+    { nodeName: hidden, missingObject: { type: 'system', id: hidden } },
+    { nodeName: hidden, process: hidden },
+  ]);
+  const kept = await json('get_repository_summary', { section: 'unresolvedMapTargets', persons: true });
+  expect(kept.unresolvedMapTargets.rows).toMatchObject([
+    { nodeName: 'person-ana', missingObject: { type: 'system', id: 'person-ana' } },
+    { nodeName: 'person-ana', process: 'person-ana' },
+  ]);
 }, 120_000);

@@ -883,6 +883,8 @@ se rechaza y no se escribe nada.
   unidad, sistema, documento, riesgo o control: `{ object, references, processUses, objectUses,
   unreadable }`, más `holders` y `poolLinks` en un rol e `inherent`, `residual` y `controls` en un
   riesgo. `type` hace falta cuando objetos de varios tipos tienen el id (el error los nombra).
+  Un objeto que los mapas muestran tiene además `mapUses`, cada uno
+  `{ map, mapName, node, nodeName, group? }`.
 - **`get_repository_summary({ project, section?, offset?, persons?, locale? })`** — devuelve
   `unreadable` y nueve secciones: `activitiesWithoutResponsible`, `unresolvedReferences`,
   `unresolvedCalls`, `unresolvedPoolLinks`, `unresolvedMapTargets`, `unusedObjects`,
@@ -890,6 +892,9 @@ se rechaza y no se escribe nada.
   `{ checked, examined, total, rows, partial? }`; una sin revisar, `{ checked: false, reason }`.
   Cada sección trae como mucho 500 `rows` (menos si la página fuera demasiado grande); el resto se
   pide con `section` y `offset`. `total` es el único miembro que no tiene el `--json` de la CLI.
+  Una fila de `unresolvedMapTargets` nombra lo que falta en `process`, `missingMap` o
+  `missingObject: { type, id }`; una fila de `unusedObjects` cuyo objeto está en algún mapa tiene
+  `onMaps`, el número de mapas.
 - **`get_process_sipoc({ project, process?, persons?, locale? })`** — devuelve la tabla SIPOC de un
   proceso ([`docs/es/SIPOC_AND_IMPACT.md`](SIPOC_AND_IMPACT.md) § 4): `{ id?, slug, name, checked,
   tables, outside }`, o `unreadable` en vez de `tables` y `outside`. Cada tabla es un
