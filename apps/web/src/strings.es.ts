@@ -2979,6 +2979,7 @@ export const es: Strings = {
       systemRef: 'Sistemas (id)', 'systemRef.name': 'Sistemas', documentRef: 'Documentos (id)', 'documentRef.name': 'Documentos',
       riskRef: 'Riesgos (id)', 'riskRef.name': 'Riesgos', controlRef: 'Controles (id)', 'controlRef.name': 'Controles',
       kpiRef: 'KPI (id)', 'kpiRef.name': 'KPI', input: 'Entradas (id)', 'input.name': 'Entradas', output: 'Salidas (id)', 'output.name': 'Salidas',
+      uses: 'Usa (id)', 'uses.name': 'Usa', makes: 'Produce (id)', 'makes.name': 'Produce',
       calls: 'Llama a', next: 'Siguiente',
       roleRefs: 'Roles que ejerce (id)', 'roleRefs.name': 'Roles que ejerce', head: 'Encabeza su unidad', positionRefs: 'Puestos que ocupa (id)', 'positionRefs.name': 'Puestos que ocupa',
       poolLinks: 'Grupos de recursos', likelihoodLevels: 'Niveles de probabilidad', impactLevels: 'Niveles de impacto', bands: 'Bandas',

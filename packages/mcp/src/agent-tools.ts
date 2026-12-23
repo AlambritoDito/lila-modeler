@@ -722,7 +722,9 @@ export function registerAgentTools(
       description:
         'Read-only. The SIPOC table of one process of a .lila: one of `tables` per bpmn:process, with ' +
         '`suppliers`, `inputs`, `tasks` (in reading order), `outputs`, `customers` and `dataObjects` ' +
-        '(how many are drawn and not listed). The columns are not related by row. `outside` counts ' +
+        '(how many are drawn and not listed). The columns are not related by row. `inputs` also has ' +
+        'the products and data entities the process uses, `outputs` those it makes, with a `type` ' +
+        '(a document has none). `outside` counts ' +
         'references on no process, `checked: false` means ids were not looked up, and `unreadable` ' +
         '(instead of `tables`) says why the model cannot be read. `external` on a supplier or customer ' +
         'is the id of the unit marked external. Like `lila insights sipoc --json`.',
