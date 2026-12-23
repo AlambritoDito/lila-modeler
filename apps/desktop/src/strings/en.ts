@@ -47,6 +47,7 @@ export const en = {
     registroRiesgos: 'Risk register…',
     mapaRiesgos: 'Risk heatmap…',
     matrizRiesgos: 'Risk–control matrix…',
+    kpis: 'KPIs',
     tablas: 'Tables…',
     texto: 'Read as text…',
     arbolProcesos: 'Process tree…',

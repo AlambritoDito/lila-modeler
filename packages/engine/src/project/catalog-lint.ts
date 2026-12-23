@@ -40,6 +40,7 @@ import {
   isUnknownTyped,
   usageIndex,
   type CatalogUse,
+  type Pause,
   type ProcessUse,
   type ReferenceTable,
   type UsageIndex,
@@ -391,8 +392,9 @@ export function poolLinkWarnings(document: ProjectDocument, links: readonly Pool
 /**
  * `W-KPI-METRICA` for the simulated KPIs with a metric, in catalog order: the unit, then each linked
  * place of the wrong level, as `usage` lists them. A money unit depends on the run: never a warning.
+ * On its own for the app's KPI board, which reads a repository with unreadable processes (#968).
  */
-function kpiWarnings(document: ProjectDocument, usage: UsageIndex, locale: Locale): KpiCatalogWarning[] {
+export function kpiWarnings(document: ProjectDocument, usage: UsageIndex, locale: Locale): KpiCatalogWarning[] {
   const M = messages(locale).codes;
   const roots = new Map(processesOf(document).map((p) => [p.id, new Set(processIds(p.model.xml))]));
   const warnings: KpiCatalogWarning[] = [];
@@ -448,7 +450,7 @@ function runsOf(list: readonly Measurement[], same: (a: Measurement, b: Measurem
  */
 export async function measurementWarnings(
   document: ProjectDocument,
-  options: { readonly locale?: Locale | undefined } = {},
+  options: { readonly locale?: Locale | undefined; readonly pause?: Pause | undefined } = {},
 ): Promise<MeasurementCatalogWarning[]> {
   const M = messages(options.locale ?? 'en').codes;
   const kpis = new Set((document.catalog ?? []).flatMap((o) => (o.type === 'kpi' ? [o.id] : [])));
@@ -460,7 +462,11 @@ export async function measurementWarnings(
     const xml = models.get(process);
     if (xml === undefined || element === undefined) return xml !== undefined;
     let found = elements.get(process);
-    if (found === undefined) elements.set(process, (found = await annotatableElements(xml).catch(() => null)));
+    if (found === undefined) {
+      // A model per process: a page stays responsive between them.
+      await options.pause?.();
+      elements.set(process, (found = await annotatableElements(xml).catch(() => null)));
+    }
     // A measurement of the process itself has no `element` (RM-05 § 2.3): its id is not an element's.
     return found === null || (Object.hasOwn(found, element) && found[element]!.type !== 'bpmn:Process');
   };

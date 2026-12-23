@@ -660,7 +660,7 @@ lo que significa un campo, sí.
 
 ### 9.2 Avisos
 
-En `catalogWarnings` de `lila validate` y `validate_bpmn` y en la lista de problemas de la app. El
+En `catalogWarnings` de `lila validate` y `validate_bpmn` y en el tablero de KPI de la app. El
 archivo se carga y la entrada se conserva. Ambos textos son normativos:
 
 | Código | Inglés | Español |

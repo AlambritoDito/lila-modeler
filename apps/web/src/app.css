@@ -5751,3 +5751,36 @@ summary.resumen-cabeza:hover { background: var(--bg-hover); }
 .ficha-evaluacion { border-collapse: collapse; table-layout: fixed; width: 100%; }
 .ficha-evaluacion th, .ficha-evaluacion td { border-bottom: 1px solid var(--border); font-weight: 400; overflow-wrap: anywhere; padding: calc(5px * var(--espacio, 1)) 16px calc(5px * var(--espacio, 1)) 0; text-align: left; vertical-align: baseline; }
 .ficha-evaluacion tbody th, .ficha-evaluacion thead th { color: var(--fg-muted); }
+/* #968: the KPI board, a catalog-styled dialog with the register's table. */
+.tablero-kpi.catalogo { max-width: min(1200px, 96vw); width: 96vw; }
+.kpi-filtro { align-items: center; display: flex; gap: 6px; margin-right: auto; min-width: 0; }
+.kpi-filtro select { max-width: 100%; min-width: 0; }
+.kpi-cuentas { display: flex; flex-wrap: wrap; gap: 4px 16px; list-style: none; margin: 0 0 8px; padding: 0; }
+.kpi-marca svg { flex: none; margin-right: 4px; vertical-align: -1px; }
+.kpi-met svg { color: var(--status-success); }
+.kpi-near svg { color: var(--status-warning); }
+.kpi-missed svg { color: var(--status-error); }
+.kpi-nota { color: var(--fg-muted); display: block; font-size: 11px; }
+.kpi-valor { font-variant-numeric: tabular-nums; }
+/* The register cuts anywhere; here a word keeps its column as wide as itself, and only an unbroken run
+   longer than any word (an id, a URL) is cut. What still does not fit scrolls sideways. */
+.registro-tabla.kpi-tabla th, .registro-tabla.kpi-tabla td, .kpi-tabla .catalogo-uso { overflow-wrap: break-word; }
+.kpi-tabla .kpi-corrido { overflow-wrap: anywhere; }
+.kpi-tabla td:has(.kpi-corrido) { min-width: 6rem; }
+.kpi-tabla .catalogo-uso { width: auto; }
+.kpi-fecha { white-space: nowrap; }
+.tablero-kpi h3 { font-size: 1em; margin: 16px 0 6px; }
+.kpi-huerfanas, .kpi-avisos { margin: 0; overflow-wrap: anywhere; padding-left: 18px; }
+.kpi-huerfanas > li > .boton { margin-left: 8px; }
+.kpi-confirmar p { margin: 4px 0; }
+.kpi-confirmar .boton { margin-right: 8px; }
+/* Eight columns do not fit a narrow window or 200 % zoom: each row is read as a card, nothing clipped. */
+@media (max-width: 860px) {
+  .kpi-tabla, .kpi-tabla caption, .kpi-tabla tbody, .kpi-tabla tbody tr, .kpi-tabla tbody th, .kpi-tabla td { display: block; }
+  .kpi-tabla thead { display: none; }
+  .kpi-tabla tbody tr { border: 1px solid var(--border); margin-bottom: 8px; }
+  .registro-tabla.kpi-tabla tbody th, .registro-tabla.kpi-tabla td { border: none; min-width: 0; }
+  .kpi-tabla td::before { color: var(--fg-muted); content: attr(data-columna); }
+  .kpi-tabla .catalogo-uso { max-width: 100%; }
+  .kpi-tabla .registro-fecha { white-space: normal; }
+}
