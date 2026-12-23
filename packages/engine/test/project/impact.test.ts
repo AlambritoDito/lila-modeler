@@ -19,9 +19,12 @@ import {
   type ProcessDocument,
   type ProjectDocument,
 } from '../../src/project/index.js';
+import { APPLICATIONS_MAP_ID, mapKindsHotel, PAYMENT_GATEWAY, PROPERTY_SYSTEM as PMS, REGISTRATION_CARD } from './fixtures/map-kinds-hotel.js';
 import { AUDITOR, FRONT_OFFICE, RECEPTION_DESK, SHIFT_SUPERVISOR } from './fixtures/hotel.js';
 import { BEN_CARTER, DANA_KOWAL, PROPERTY_SYSTEM } from './fixtures/insights-hotel.js';
 import { leakyHotelRepository } from './fixtures/insights-leaky.js';
+import { DATA_MAP, mapOfText, productMapsHotel } from './fixtures/product-maps-hotel.js';
+import { BOOKING, BREAKFAST, GUEST, HOTEL_STAY, product, PRODUCT_MANAGER, productsHotel, ROOM_NIGHT } from './fixtures/products-hotel.js';
 import { NIGHT_AUDIT } from './fixtures/risk-hotel.js';
 import { BOOKING_DESK, SIPOC_CATALOG, sipocHotelRepository, TRAVEL_AGENCY } from './fixtures/sipoc-hotel.js';
 
@@ -53,15 +56,18 @@ function steps(catalog: readonly CatalogObject[]): [string, string, string, bool
   for (const object of catalog) {
     const to = catalogKey(object);
     const by = (field: string, type: string, goesOn: boolean): void => {
-      for (const id of [object[field]].flat()) if (typeof id === 'string' && has.has(`${type}/${id}`)) out.push([`${type}/${id}`, to, field, goesOn]);
+      for (const id of [object[field]].flat().map((v) => (field === 'relatesTo' ? (v as { ref?: unknown } | undefined)?.ref : v))) if (typeof id === 'string' && has.has(`${type}/${id}`)) out.push([`${type}/${id}`, to, field, goesOn]);
     };
     if (object.type === 'unit') by('parentRef', 'unit', true);
     if (object.type === 'role') by('unitRef', 'unit', true);
+    if (object.type === 'system') by('dependsOnRefs', 'system', true);
     if (object.type === 'position') {
       by('unitRef', 'unit', false);
       by('roleRefs', 'role', false);
     }
-    if (['system', 'document', 'risk', 'control', 'kpi'].includes(object.type)) by('ownerRef', 'role', false);
+    if (['system', 'document', 'risk', 'control', 'kpi', 'product', 'data-entity'].includes(object.type)) by('ownerRef', 'role', false);
+    if (object.type === 'product') by('componentRefs', 'product', true);
+    if (object.type === 'data-entity') by('relatesTo', 'data-entity', false);
     if (object.type === 'control') by('evidenceRefs', 'document', true);
     if (object.type === 'risk') {
       by('controlRefs', 'control', true);
@@ -174,7 +180,13 @@ async function naive(document: ProjectDocument, type: string, id: string): Promi
 
   const maps = [...(document.maps ?? [])]
     .sort((a, b) => text(a.name, b.name) || text(a.id, b.id))
-    .flatMap((map) => map.nodes.flatMap((node) => {
+    .flatMap((map) => map.nodes.flatMap((node): ImpactReport['maps'][number][] => {
+      if (node.kind === 'object') {
+        const { type, object: target } = node.target as { type: string; object: string };
+        const key = `${type}/${target}`;
+        if (!SHOWN.includes(type) || !walked.has(key) || !object.has(key)) return [];
+        return [{ map: map.id, mapName: map.name, node: node.id, nodeName: node.name?.trim() ? node.name : object.get(key)!.name, object: { type, id: target }, distance: walked.get(key)! + 1 }];
+      }
       const p = node.kind === 'process' ? processes.find((q) => q.id !== undefined && q.id === (node.target as { process?: string } | undefined)?.process) : undefined;
       if (p === undefined || !reached.has(p.slug)) return [];
       return [{ map: map.id, mapName: map.name, node: node.id, nodeName: node.name?.trim() ? node.name : p.name, process: p.slug, distance: reached.get(p.slug)! + 1 }];
@@ -189,6 +201,27 @@ async function naive(document: ProjectDocument, type: string, id: string): Promi
     for (const parent of unit.type === 'unit' ? parentOf(catalogKey(unit)) : []) {
       if (walked.has(parent) && (parent === catalogKey(unit) || after(parent, parentOf).has(catalogKey(unit)))) {
         cycles.push({ kind: 'unit', from: unit.id, to: object.get(parent)!.id });
+      }
+    }
+  }
+
+  const at = [...object.keys()].reverse();
+  const dependsOn = (key: string): string[] => table.filter(([, to, field]) => to === key && field === 'dependsOnRefs').map(([from]) => from);
+  for (const key of at) {
+    if (!key.startsWith('system/')) continue;
+    for (const on of at.filter((other) => dependsOn(key).includes(other))) {
+      if (walked.has(on) && (on === key || after(on, dependsOn).has(key))) {
+        cycles.push({ kind: 'system', from: object.get(key)!.id, to: object.get(on)!.id });
+      }
+    }
+  }
+
+  const partsOf = (key: string): string[] => table.filter(([, to, field]) => to === key && field === 'componentRefs').map(([from]) => from);
+  for (const key of at) {
+    if (!key.startsWith('product/')) continue;
+    for (const part of at.filter((other) => partsOf(key).includes(other))) {
+      if (walked.has(part) && (part === key || after(part, partsOf).has(key))) {
+        cycles.push({ kind: 'product', from: object.get(key)!.id, to: object.get(part)!.id });
       }
     }
   }
@@ -236,7 +269,9 @@ function random(seed: number): (below: number) => number {
 
 const NAMES = ['Alpha', 'alpha', 'Beta', 'Gamma'];
 const OBJECT_IDS = ['one', 'two', 'three', 'constructor'];
-const TYPES = ['unit', 'role', 'position', 'system', 'document', 'control', 'risk', 'risk-scale', 'kpi', 'person'];
+const TYPES = ['unit', 'role', 'position', 'system', 'document', 'control', 'risk', 'risk-scale', 'kpi', 'person', 'product', 'data-entity'];
+/** The object types the random maps show. */
+const SHOWN = ['system', 'document', 'product', 'data-entity'];
 
 function randomRepository(seed: number): ProjectDocument {
   const next = random(seed);
@@ -246,8 +281,9 @@ function randomRepository(seed: number): ProjectDocument {
   const catalog: CatalogObject[] = TYPES.flatMap((type) => OBJECT_IDS.filter(() => next(3) > 0).map((id): CatalogObject => {
     const fields: Record<string, unknown> = {
       unit: { parentRef: anId() }, role: { unitRef: anId() }, position: { unitRef: anId(), roleRefs: some(anId) }, person: { positionRefs: some(anId) },
-      system: { ownerRef: anId() }, document: { ownerRef: anId() }, kpi: { ownerRef: anId() }, control: { ownerRef: anId(), evidenceRefs: some(anId) },
+      system: { ownerRef: anId(), dependsOnRefs: some(anId, 3) }, document: { ownerRef: anId() }, kpi: { ownerRef: anId() }, control: { ownerRef: anId(), evidenceRefs: some(anId) },
       risk: { ownerRef: anId(), controlRefs: some(anId), scaleRef: anId() }, 'risk-scale': {},
+      product: { ownerRef: anId(), componentRefs: some(anId, 3) }, 'data-entity': { ownerRef: anId(), relatesTo: some(() => ({ ref: anId() })) },
     }[type]!;
     return { type, id, name: pick(NAMES), revision: 1, ...(next(4) === 0 ? {} : fields) };
   }));
@@ -255,13 +291,15 @@ function randomRepository(seed: number): ProjectDocument {
   const bpmnIds = Array.from({ length: count }, (_, i) => (next(5) === 0 ? 'P0' : `P${i}`));
   const processes = bpmnIds.map((bpmnId, i): ProcessDocument => {
     const refs = (): string => some(() => {
-      switch (next(7)) {
+      switch (next(9)) {
         case 0: return `<lila:responsibility type="${pick(['R', 'A', 'C', 'I'])}" roleRef="${anId()}" />`;
         case 1: return `<lila:systemRef ref="${anId()}" />`;
         case 2: return `<lila:${pick(['documentRef', 'input', 'output'])} ref="${anId()}" />`;
         case 3: return `<lila:riskRef ref="${anId()}" />`;
         case 4: return `<lila:controlRef ref="${anId()}" />`;
         case 5: return `<lila:kpiRef ref="${anId()}" />`;
+        case 6:
+        case 7: return `<lilaobjects:${pick(['uses', 'makes'])} type="${pick(['product', 'data-entity', 'system'])}" ref="${anId()}" />`;
         default: return `<lilasipoc:${pick(['supplier', 'customer'])} type="${pick(['role', 'unit', 'unit', 'person'])}" ref="${anId()}" />`;
       }
     }, 3).join('');
@@ -276,7 +314,7 @@ function randomRepository(seed: number): ProjectDocument {
     // A repeated id makes the model unreadable; its calls still count.
     const broken = next(10) === 0 ? '<bpmn:endEvent id="Twice" /><bpmn:endEvent id="Twice" />' : '';
     const xml = `<?xml version="1.0" encoding="UTF-8"?>
-<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:lila="https://lila-modeler.org/schema/bpmn/1" xmlns:lilasipoc="https://lila-modeler.org/schema/bpmn/sipoc/1" id="Defs" targetNamespace="https://lila-modeler.org/bpmn">
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:lila="https://lila-modeler.org/schema/bpmn/1" xmlns:lilasipoc="https://lila-modeler.org/schema/bpmn/sipoc/1" xmlns:lilaobjects="https://lila-modeler.org/schema/bpmn/objects/1" id="Defs" targetNamespace="https://lila-modeler.org/bpmn">
 ${pool}<bpmn:process id="${bpmnId}" name="Model ${i}" isExecutable="false"><bpmn:extensionElements>${refs()}</bpmn:extensionElements>${lanes}${tasks.join('')}${calls.join('')}${broken}</bpmn:process>
 </bpmn:definitions>`;
     const slug = i === 0 && next(3) === 0 ? 'constructor' : `p${i}`;
@@ -288,9 +326,11 @@ ${pool}<bpmn:process id="${bpmnId}" name="Model ${i}" isExecutable="false"><bpmn
     name: pick(NAMES),
     revision: 1,
     nodes: some(() => next(count + 1), 4).map((target, at) => ({
-      id: `node-${at}`, kind: 'process' as const, x: 0, y: 0, width: 160, height: 60,
+      id: `node-${at}`, x: 0, y: 0, width: 160, height: 60,
       ...(next(2) === 0 ? { name: pick(NAMES) } : {}),
-      target: { process: `process-${target}` },
+      ...(next(2) === 0
+        ? { kind: 'process' as const, target: { process: `process-${target}` } }
+        : { kind: 'object' as const, target: { type: pick(SHOWN), object: anId() } }),
     })),
     links: [],
   }));
@@ -559,6 +599,79 @@ describe('bounds', () => {
   });
 });
 
+describe('system dependencies and the maps that show an object (RM-07 § 11.3, #1162)', () => {
+  const report = async (type: string, id: string, document: ProjectDocument = mapKindsHotel()): Promise<ImpactReport> =>
+    impactReport(document, { type, id });
+  const system = (id: string, ...dependsOnRefs: string[]): CatalogObject => ({ type: 'system', id, name: id, revision: 1, dependsOnRefs });
+  /** A repository of one empty process with `catalog`, and one map with a node per id of `shown`. */
+  const systems = (catalog: readonly CatalogObject[], shown: readonly string[] = []): ProjectDocument => ({
+    ...callGraph([['A', []]]),
+    catalog,
+    maps: [{
+      formatVersion: 1, id: 'map-1', name: 'Map', kind: 'applications', revision: 1, links: [],
+      nodes: shown.map((object, at) => ({ id: `node-${at}`, kind: 'object' as const, x: 0, y: 0, width: 160, height: 60, target: { type: 'system', object } })),
+    }],
+  });
+
+  test('a payment gateway: the property system, its task and process, and the three nodes in file order', async () => {
+    const at = await report('system', PAYMENT_GATEWAY);
+    expect(at.objects).toEqual([{ type: 'system', id: PMS, name: 'Property system', distance: 1, through: [{ type: 'system', id: PAYMENT_GATEWAY, fields: ['dependsOnRefs'] }] }]);
+    expect(at.elements).toMatchObject([{ slug: 'check-in', element: 'Task_Verify', distance: 2, through: [{ type: 'system', id: PMS, relations: ['systemRef'] }] }]);
+    expect(at.processes.map((p) => [p.slug, p.distance])).toEqual([['check-in', 2]]);
+    const map = { map: APPLICATIONS_MAP_ID, mapName: 'Applications' };
+    expect(at.maps).toEqual([
+      { ...map, node: 'node-ch3ck1n00001', nodeName: expect.any(String), process: 'check-in', distance: 3 },
+      { ...map, node: 'node-pms000000001', nodeName: expect.any(String), object: { type: 'system', id: PMS }, distance: 2 },
+      { ...map, node: 'node-pay000000001', nodeName: expect.any(String), object: { type: 'system', id: PAYMENT_GATEWAY }, distance: 1 },
+    ]);
+    expect(at.maps.map((m) => Object.hasOwn(m, 'process') !== Object.hasOwn(m, 'object'))).toEqual([true, true, true]);
+    expect(at.cycles).toEqual([]);
+  });
+
+  test('a dependency is not followed back, and a document brings its document map', async () => {
+    const pms = await report('system', PMS);
+    expect(JSON.stringify(pms)).not.toContain(PAYMENT_GATEWAY);
+    const card = await report('document', REGISTRATION_CARD);
+    expect(brief(card).maps).toEqual(['node-ch3ck1n00001 2', 'node-r3g000000001 1']);
+  });
+
+  test('a loop of two: both steps in catalog order, the other system once; a system on itself: one step', async () => {
+    const two = systems([system('a', 'b', 'b'), system('b', 'a')]);
+    for (const [subject, other] of [['a', 'b'], ['b', 'a']] as const) {
+      const at = await report('system', subject, two);
+      expect(at.cycles).toEqual([{ kind: 'system', from: 'a', to: 'b' }, { kind: 'system', from: 'b', to: 'a' }]);
+      expect(at.objects.map((o) => o.id)).toEqual([other]);
+    }
+    const own = await report('system', 'a', systems([system('a', 'a')], ['a']));
+    expect(own.objects).toEqual([]);
+    expect(own.cycles).toEqual([{ kind: 'system', from: 'a', to: 'a' }]);
+    expect(brief(own).maps).toEqual(['node-0 1']);
+    // A bare text is no reference, as in the usage index.
+    const bare = await report('system', 'b', systems([{ ...system('a'), dependsOnRefs: 'b' }, system('b')]));
+    expect([bare.objects, bare.cycles]).toEqual([[], []]);
+  });
+
+  test('an object that is only listed brings no maps', async () => {
+    const owned = systems([{ type: 'role', id: 'r', name: 'R', revision: 1 }, { ...system('a'), ownerRef: 'r' }, system('b', 'a')], ['a', 'b']);
+    const at = await report('role', 'r', owned);
+    expect(brief(at)).toEqual({ objects: ['a 1'], elements: [], processes: [], maps: [] });
+  });
+
+  test('a chain of 700 systems, ids constructor and __proto__, and no deep recursion', async () => {
+    const ids = ['constructor', '__proto__', ...Array.from({ length: 698 }, (_, i) => `s${i}`)];
+    const chain = systems(ids.map((id, i) => system(id, ...(i > 0 ? [ids[i - 1]!] : []))), ids);
+    const at = await report('system', 'constructor', chain);
+    expect(at.objects).toHaveLength(699);
+    expect(at.objects[0]).toMatchObject({ id: '__proto__', distance: 1 });
+    expect(at.objects.at(-1)!.distance).toBe(699);
+    // A target outside the id grammar, as `__proto__`, resolves to nothing: its node shows no object.
+    expect(at.maps).toHaveLength(699);
+    expect(at.maps[0]).toMatchObject({ node: 'node-0', object: { id: 'constructor' }, distance: 1 });
+    expect(at.maps.at(-1)).toMatchObject({ node: 'node-699', distance: 700 });
+    expect(at.cycles).toEqual([]);
+  });
+});
+
 describe('the naive walk gives the same report', () => {
   test('every subject of the SIPOC Hotel', async () => {
     const document = await sipocHotelRepository();
@@ -583,4 +696,47 @@ describe('the naive walk gives the same report', () => {
     // The generator reaches every part of the report.
     for (const [key, count] of Object.entries(seen)) expect(count, key).toBeGreaterThan(100);
   }, 120_000);
+});
+
+describe('impactReport on products and data (RM-08 § 10, #1252)', () => {
+  const at = (type: string, id: string, document = productMapsHotel([mapOfText(DATA_MAP)])): Promise<ImpactReport> => impactReport(document, { type, id });
+
+  test('a component: the product, the process that makes it and its map nodes', async () => {
+    const report = await at('product', ROOM_NIGHT);
+    expect(report.objects).toEqual([{ type: 'product', id: HOTEL_STAY, name: 'Hotel stay', distance: 1, through: [{ type: 'product', id: ROOM_NIGHT, fields: ['componentRefs'] }] }]);
+    expect(report.elements).toMatchObject([{ element: 'Process_CheckIn', processLevel: true, distance: 2, through: [{ id: HOTEL_STAY, relations: ['makes:product'] }] }]);
+    expect(brief(report)).toMatchObject({ processes: ['check-in 2'], maps: ['node-ch3ck1n00001 3'] });
+    expect(report.cycles).toEqual([]);
+  });
+
+  test('an entity: what relates to it is listed and not followed; its own node only', async () => {
+    const report = await at('data-entity', GUEST);
+    expect(brief(report)).toEqual({ objects: ['Booking 1'], elements: [], processes: [], maps: ['node-gu3st0000001 1'] });
+    expect(report.objects[0]!.through).toEqual([{ type: 'data-entity', id: GUEST, fields: ['relatesTo'] }]);
+  });
+
+  test('an entity a task uses and makes; a role lists what it owns and does not follow it', async () => {
+    expect((await at('data-entity', BOOKING)).elements).toMatchObject([{ element: 'Task_Verify', distance: 1, through: [{ relations: ['uses:data-entity', 'makes:data-entity'] }] }]);
+    const role = await at('role', PRODUCT_MANAGER);
+    expect(brief(role)).toEqual({ objects: ['Hotel stay 1'], elements: [], processes: [], maps: [] });
+  });
+
+  test('a loop of products is two steps, and a product that lists itself one', async () => {
+    const looped = await at('product', ROOM_NIGHT, productsHotel(product(ROOM_NIGHT, 'Room night', [HOTEL_STAY])));
+    expect(looped.cycles).toEqual([
+      { kind: 'product', from: ROOM_NIGHT, to: HOTEL_STAY },
+      { kind: 'product', from: HOTEL_STAY, to: ROOM_NIGHT },
+    ]);
+    expect(looped.objects.map((o) => o.id)).toEqual([HOTEL_STAY]);
+    const own = await at('product', BREAKFAST, productsHotel(product(BREAKFAST, 'Breakfast', [BREAKFAST])));
+    expect(own.cycles).toEqual([{ kind: 'product', from: BREAKFAST, to: BREAKFAST }]);
+  });
+
+  test('a chain of 700 products', async () => {
+    const chain = Array.from({ length: 700 }, (_, i) => product(`product-chain${i}`, `Chain ${i}`, i < 699 ? [`product-chain${i + 1}`] : [`product-chain0`]));
+    const report = await at('product', 'product-chain699', productsHotel(...chain));
+    expect(report.objects).toHaveLength(699);
+    expect(report.objects.at(-1)!.distance).toBe(699);
+    expect(report.cycles).toHaveLength(700);
+  });
 });

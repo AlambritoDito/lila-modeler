@@ -242,6 +242,8 @@ export const es: Strings = {
     cambioExterno: 'El archivo cambió fuera de Lila',
     recargarCambioExterno: 'Recargar',
     mantenerMios: 'Conservar los míos',
+    confirmarCambio: 'El proyecto cambió mientras esto estaba abierto. Esto es lo que se borrará o cambiará ahora: revísalo y confirma otra vez.',
+    confirmarPerdido: (nombre: string): string => `«${nombre}» ya no está en el proyecto. No se cambió nada.`,
     datosDelPoolPerdidos: 'Al eliminar el único pool, su proceso perdió sus datos (nombre, documentación, referencias). Si deshaces, los recuperas.',
     cerrarAvisoPool: 'Cerrar',
     diagramaSuelto: 'Diagrama suelto: los escenarios y las corridas no se guardan hasta «Guardar como»',
@@ -263,6 +265,7 @@ export const es: Strings = {
       'El modelo cambió durante el guardado. Vuelve a guardar la revisión actual.',
     exportacionOcupada:
       'Todavía hay una exportación, un guardado o un cambio de proceso en curso. Vuelve a exportar cuando termine.',
+    formularioSinGuardar: 'Se guardó sin lo que sigue escrito en el formulario abierto, que no se pudo registrar: ahí dice por qué. Regístralo o cancélalo ahí.',
     guardadoOcupado:
       'Todavía hay una exportación, un guardado o un cambio de proceso en curso. Vuelve a guardar cuando termine.',
     errorProyectoCambio:
@@ -1724,7 +1727,7 @@ export const es: Strings = {
 
     errorZip: 'Este archivo no es un .lila legible (no se pudo descomprimir).',
     errorArchivoDanado: 'El archivo .lila está dañado: sus índices no coinciden con su contenido. No se modificó.',
-    errorSumaArchivo: (entry: string) => `El archivo .lila está dañado: ${entry} no coincide con su suma de verificación. No se modificó. Abre una copia de seguridad o de recuperación, o pide el archivo de nuevo.`,
+    errorSumaArchivo: (entry: string) => `El archivo .lila está dañado: ${entry} no coincide con su suma de verificación. No se modificó. Abre una copia de seguridad o de recuperación, o pide el archivo de nuevo. Para rescatar lo demás: descomprime una copia, quita de la carpeta ese archivo y cualquier otro que unzip marque como dañado, y abre la carpeta como proyecto en la app de escritorio (si no se abre, prueba cada carpeta dentro de "processes").`,
     errorSinManifiesto: 'Al archivo le falta "lila-project.json": no es un proyecto .lila.',
     errorManifiesto: 'El "lila-project.json" del archivo es inválido o de una versión no soportada.',
     errorSinModelo: 'Al archivo le falta "model.bpmn": no es un proyecto .lila.',
@@ -1754,8 +1757,12 @@ export const es: Strings = {
     confirmarBorrar: (nombre: string): string =>
       `¿Borrar «${nombre}» con sus escenarios y corridas? Los demás procesos del proyecto se quedan.`,
     confirmarBorrarEnMapas: 'Estos nodos de mapa lo muestran. Se quedan en sus mapas como marcadores, con el nombre que muestran ahora, sin apuntar a nada:',
+    soloUno: 'El proyecto ahora tiene un solo proceso, que aquí no se puede renombrar ni borrar. No se cambió nada.',
     confirmarBorrarEnRoles: (n: number, roles: string): string =>
       `${n === 1 ? '1 rol pierde su vínculo' : `${n} roles pierden su vínculo`} con los pools de recursos de este proceso: ${roles}`,
+    /** #970: after the roles when the process has KPI measurements (RM-05 § 10.4). */
+    confirmarBorrarMediciones: (n: number): string =>
+      `${n === 1 ? 'Se conserva 1 medición de KPI de este proceso' : `Se conservan ${n} mediciones de KPI de este proceso`}. Para eliminar${n === 1 ? 'la' : 'las'}, abre el KPI desde «KPIs» en el menú Archivo.`,
     /** Miga de pan de vuelta desde un proceso llamado (#461). */
     volverA: (nombre: string): string => `Volver a ${nombre}`,
     /** Doble clic en una actividad de llamada cuyo `calledElement` no es un proceso de aquí (#461). */
@@ -1785,10 +1792,16 @@ export const es: Strings = {
     errorArchivoOcupado: (ruta: string): string =>
       `E-ARCHIVO-OCUPADO: otro programa está guardando ${ruta} ahora mismo, así que no se guardó nada. ` +
       'Vuelve a intentarlo en un momento.',
+    /** `E-SOLO-LECTURA` del disco (#1042): el `.lila` no tiene permiso de escritura. */
+    errorSoloLectura: (ruta: string): string =>
+      `E-SOLO-LECTURA: ${ruta} es de solo lectura, así que no se guardó nada. Permite escribir en él, o usa «Guardar como» para dejar lo tuyo en otro archivo.`,
+    /** `E-ENLACE-ROTO` del disco (#1042): el `.lila` es un enlace que no lleva a ningún archivo. */
+    errorEnlaceRoto: (ruta: string): string =>
+      `E-ENLACE-ROTO: ${ruta} es un enlace que no lleva a ningún archivo, así que no se guardó nada. Usa «Guardar como» para dejar lo tuyo en otro archivo.`,
     /** `E-GUARDADO-CORTADO` del disco (#1031): el guardado perdió su bloqueo a la mitad. */
     errorGuardadoCortado: (ruta: string): string =>
-      `E-GUARDADO-CORTADO: otro programa tomó el relevo en ${ruta} mientras este guardado estaba detenido, así que se cortó a la mitad y hay archivos nuevos y anteriores. ` +
-      'Las copias anteriores quedan al lado (*.prev-*). Vuelve a abrirlo y revisa, o usa «Guardar como» para escribir la tuya entera en otro sitio.',
+      `E-GUARDADO-CORTADO: otro programa tomó el relevo en ${ruta} mientras este guardado estaba detenido, así que se cortó a la mitad y puede haber archivos nuevos y anteriores. ` +
+      'Cada archivo reemplazado tiene al lado su copia anterior (*.prev-*). Vuelve a abrirlo y revisa, o usa «Guardar como» para escribir la tuya entera en otro sitio.',
     /** `E-CAMBIO-EXTERNO` del disco (#539): `nombre` cambió fuera de Lila desde la última lectura. */
     errorCambioExterno: (nombre: string): string =>
       `E-CAMBIO-EXTERNO: ${nombre} cambió o se quitó fuera de Lila desde que Lila lo leyó o guardó por última vez, así que no se guardó nada. ` +
@@ -2023,6 +2036,9 @@ export const es: Strings = {
       opciones: (nombre: string): string => `La lista ${nombre} necesita al menos una opción.`,
       porDefecto: (nombre: string): string => `El valor por defecto de ${nombre} no encaja con su tipo.`,
     },
+    /** #1045: the diagram changed, or went, behind the dialog. */
+    cambioLista: 'El proyecto cambió mientras esto estaba abierto. Esta es la lista de ahora, con tus cambios: revísala y guarda otra vez.',
+    cerradoSolo: '«Definir atributos extendidos» se cerró porque el proyecto cambió por detrás. No se cambió nada.',
     confirmarTitulo: 'Valores existentes',
     confirmarTexto: 'Estos cambios afectan a atributos que ya tienen valores en algunos elementos. Elige qué hacer con ellos.',
     renombrado: (antes: string, ahora: string): string => `${antes} pasa a llamarse ${ahora}.`,
@@ -2247,7 +2263,7 @@ export const es: Strings = {
     avisoOk: 'Entendido',
   },
   catalogo: {
-    pista: { role: 'Elige un rol', unit: 'Elige una unidad', system: 'Elige un sistema', document: 'Elige un documento', position: 'Elige un puesto', person: 'Elige una persona', control: 'Elige un control', risk: 'Elige un riesgo', 'risk-scale': 'Elige una escala', kpi: 'Elige un KPI' },
+    pista: { role: 'Elige un rol', unit: 'Elige una unidad', system: 'Elige un sistema', document: 'Elige un documento', position: 'Elige un puesto', person: 'Elige una persona', control: 'Elige un control', risk: 'Elige un riesgo', 'risk-scale': 'Elige una escala', kpi: 'Elige un KPI', product: 'Elige un producto', 'data-entity': 'Elige una entidad de datos' },
     noEnCatalogo: (id: string): string => `${id} — no está en el catálogo`,
     opciones: (campo: string): string => `${campo}: catálogo`,
     sinResultados: 'Sin coincidencias',
@@ -2272,6 +2288,11 @@ export const es: Strings = {
     error: (detalle: string): string => `El catálogo no cambió: ${detalle}`,
     deshacerEditado: (procesos: string): string =>
       `${procesos} se editó después de ese cambio del catálogo. Ábrelo y deshaz desde ahí, para conservar esa edición.`,
+    /** #1050: a change refused by one process, and why its model cannot be read or written back. */
+    procesoRechazado: (proceso: string, motivo: string): string => `No se puede reescribir ${proceso}: ${motivo}`,
+    xmlRoto: 'su BPMN no es XML válido',
+    noEsBpmn: 'es XML, pero no es un modelo BPMN',
+    noSeLee: 'su BPMN tiene contenido que Lila no entiende',
     panel: {
       abrir: 'Catálogo…',
       datosPersonales: 'Lo que escribas sobre una persona (nombre, descripción, atributos) viaja con cada copia de este archivo.',
@@ -2280,8 +2301,8 @@ export const es: Strings = {
       buscar: 'Buscar en el catálogo',
       pistaBuscar: 'Busca por nombre o id',
       objetos: 'Objetos del catálogo',
-      tipos: { role: 'Roles', unit: 'Unidades', system: 'Sistemas', document: 'Documentos', position: 'Puestos', person: 'Personas', control: 'Controles', 'risk-scale': 'Escalas de riesgo', risk: 'Riesgos', kpi: 'KPI' },
-      tipo: { role: 'Rol', unit: 'Unidad', system: 'Sistema', document: 'Documento', position: 'Puesto', person: 'Persona', control: 'Control', 'risk-scale': 'Escala de riesgo', risk: 'Riesgo', kpi: 'KPI' },
+      tipos: { role: 'Roles', unit: 'Unidades', system: 'Sistemas', document: 'Documentos', position: 'Puestos', person: 'Personas', control: 'Controles', 'risk-scale': 'Escalas de riesgo', risk: 'Riesgos', kpi: 'KPI', product: 'Productos', 'data-entity': 'Entidades de datos' },
+      tipo: { role: 'Rol', unit: 'Unidad', system: 'Sistema', document: 'Documento', position: 'Puesto', person: 'Persona', control: 'Control', 'risk-scale': 'Escala de riesgo', risk: 'Riesgo', kpi: 'KPI', product: 'Producto', 'data-entity': 'Entidad de datos' },
       vacio: 'Ninguno todavía',
       sinResultados: 'Nada del catálogo coincide',
       usos: (n: number): string => (n === 1 ? '1 uso' : `${n} usos`),
@@ -2300,11 +2321,13 @@ export const es: Strings = {
       detalle: (nombre: string): string => `Detalle de ${nombre}`,
       nombre: 'Nombre',
       nombreVacio: 'El nombre no puede quedar vacío: se conserva el anterior.',
+      sinGuardar: (campos: string, nombre: string): string => `Tu edición de ${campos} de ${nombre} no está guardada. Cierra otra vez para descartarla.`,
       id: 'Id',
       tipoCampo: 'Tipo',
       descripcion: 'Descripción',
+      sinFormulario: 'Esta versión lista estos objetos aquí, pero aún no tiene un formulario para ellos. Edítalos en Tablas.',
       soloLectura: (tipo: string): string => `Este objeto es de un tipo (${tipo}) de una versión más nueva de Lila. Se muestra tal cual y aquí no se puede editar.`,
-      campos: { external: 'Externa', unitRef: 'Unidad', parentRef: 'Unidad superior', ownerRef: 'Responsable (rol)', url: 'URL', roleRefs: 'Roles que desempeña', positionRefs: 'Puestos que ocupa', head: 'Dirige su unidad', kind: 'Clase', method: 'Método', frequency: 'Frecuencia', key: 'Control clave', evidenceRefs: 'Evidencia', scaleRef: 'Escala', controlRefs: 'Controles', unit: 'Unidad', target: 'Meta', tolerance: 'Tolerancia', direction: 'Sentido', source: 'Fuente', metric: 'Métrica', scenario: 'Escenario' },
+      campos: { external: 'Externa', unitRef: 'Unidad', parentRef: 'Unidad superior', ownerRef: 'Responsable (rol)', url: 'URL', roleRefs: 'Roles que desempeña', positionRefs: 'Puestos que ocupa', dependsOnRefs: 'Depende de', head: 'Dirige su unidad', kind: 'Clase', method: 'Método', frequency: 'Frecuencia', key: 'Control clave', evidenceRefs: 'Evidencia', scaleRef: 'Escala', controlRefs: 'Controles', componentRefs: 'Componentes', dataFields: 'Campos de datos', relatesTo: 'Relaciones', unit: 'Unidad', target: 'Meta', tolerance: 'Tolerancia', direction: 'Sentido', source: 'Fuente', metric: 'Métrica', scenario: 'Escenario' },
       opciones: {
         kind: { preventive: 'Preventivo', detective: 'Detectivo', corrective: 'Correctivo' },
         method: { manual: 'Manual', 'semi-automated': 'Semiautomático', automated: 'Automático' },
@@ -2341,6 +2364,10 @@ export const es: Strings = {
         juntos: { inherent: 'Aún sin guardar: se guarda con la evaluación inherente; complétala.', residual: 'Aún sin guardar: se guarda con la evaluación residual; complétala.' },
         fecha: 'Evaluado el',
         sinFecha: 'Sin fecha',
+        fechaRetenida: {
+          entera: 'Aún sin guardar: pulsa Enter en este campo para guardarla o para ver qué necesita antes.',
+          aMedias: 'Aún sin guardar: completa la fecha o bórrala y pulsa Enter en este campo.',
+        },
         rechazo: {
           revision: (nombre: string): string => `${nombre} cambió mientras tanto: elige de nuevo.`,
           noExiste: 'Este riesgo ya no está en el catálogo.',
@@ -2426,11 +2453,13 @@ export const es: Strings = {
       elProceso: 'el proceso',
       usoProceso: (proceso: string, elemento: string, relacion: string): string => `${proceso} · ${elemento} · ${relacion}`,
       usoObjeto: (objeto: string, campo: string): string => `${objeto} · ${campo}`,
+      usoMapa: (mapa: string, nodo: string): string => `mapa ${mapa}/${nodo}`,
       irAUso: (texto: string): string => `Ir a ${texto}`,
       relaciones: {
         'responsibility:R': 'Responsable (R)', 'responsibility:A': 'Aprobador (A)', 'responsibility:C': 'Consultado (C)', 'responsibility:I': 'Informado (I)',
         systemRef: 'Sistema', documentRef: 'Documento', input: 'Entrada', output: 'Salida', riskRef: 'Riesgo', controlRef: 'Control', kpiRef: 'KPI',
         'supplier:role': 'Proveedor', 'supplier:unit': 'Proveedor', 'customer:role': 'Cliente', 'customer:unit': 'Cliente',
+        'uses:product': 'Usa', 'uses:data-entity': 'Usa', 'makes:product': 'Produce', 'makes:data-entity': 'Produce',
       },
       sinResolver: 'Referencias sin resolver',
       sinResolverNinguna: 'Ninguna: todas las referencias apuntan a un objeto del catálogo.',
@@ -2476,6 +2505,176 @@ export const es: Strings = {
     informeDe: (rol: string): string => `Informe del rol ${rol}`,
     informeComo: (formato: string, rol: string): string => `${formato}: informe del rol ${rol}`,
     formatos: { docx: 'Word', html: 'HTML' },
+  },
+  /** #971: la importación de valores de KPI desde una hoja (RM-05 § 8.2). */
+  importarKpi: {
+    titulo: 'Importar valores de KPI',
+    archivo: 'Archivo de Excel o CSV',
+    leyendo: 'Leyendo el archivo…',
+    error: (detalle: string): string => `No se puede importar el archivo: ${detalle}`,
+    cuentas: (nuevas: number, sustituidas: number, iguales: number, rechazadas: number): string =>
+      `${nuevas} por agregar, ${sustituidas} por reemplazar, ${iguales} sin cambios, ${rechazadas} ${rechazadas === 1 ? 'rechazada' : 'rechazadas'}.`,
+    reemplazar: 'Reemplazar los valores guardados que difieran',
+    existentes: (n: number): string =>
+      `${n === 1 ? '1 fila trae' : `${n} filas traen`} un valor distinto del guardado. Marca «Reemplazar los valores guardados que difieran» para escribirlo${n === 1 ? '' : 's'}.`,
+    seDescartan: (n: number, ocultas: number): string =>
+      (n === 1 ? 'Se descartará 1 valor guardado. Está en la lista.'
+        : `Se descartarán ${n} valores guardados. Están en la lista${ocultas === 0 ? '.' : `; ${ocultas === 1 ? '1 aún no se muestra' : `${ocultas} aún no se muestran`}, usa «Mostrar más».`}`),
+    futuras: (n: number): string =>
+      (n === 1 ? '1 valor tiene fecha posterior a hoy. No será el último valor hasta ese día.' : `${n} valores tienen fecha posterior a hoy. No serán el último valor hasta ese día.`),
+    futura: 'fecha futura',
+    columnasIgnoradas: 'Columnas ignoradas',
+    sinComprobar: (n: number): string =>
+      (n === 1 ? '1 elemento se escribe sin comprobarlo en su diagrama.' : `${n} elementos se escriben sin comprobarlos en sus diagramas.`),
+    secciones: { sustituidas: 'Valores que se descartan (anterior → nuevo)', rechazadas: 'Filas rechazadas', nuevas: 'Valores nuevos' },
+    fila: (fila: number): string => `Fila ${fila}`,
+    filaColumna: (fila: number, columna: string | null): string => (columna === null ? `Fila ${fila}` : `Fila ${fila}, columna ${columna}`),
+    guardado: 'Guardado',
+    enElArchivo: 'En el archivo',
+    nada: {
+      hoja: 'No hay nada que escribir: la hoja no se puede leer así.',
+      rechazadas: 'No hay nada que escribir: no se aceptó ninguna fila que cambie algo.',
+      iguales: 'No hay nada que escribir: el archivo dice lo que ya está guardado.',
+      sinFilas: 'No hay nada que escribir: ninguna fila tiene fecha y valor.',
+    },
+    cambiado: (antes: string, ahora: string, filas: string, mas: number): string =>
+      `El proyecto cambió desde esta vista previa y el archivo se volvió a planear. Revísalo antes de aplicar.${
+        filas === '' ? '' : ` Filas que difieren: ${filas}${mas === 0 ? '' : ` y ${mas} más`}.`} ${
+        antes === ahora ? `Los totales son los mismos: ${ahora}` : `Antes: ${antes} Ahora: ${ahora}`}`,
+    ocupado: 'No se escribió nada: se está leyendo o guardando un archivo. Vuelve a intentarlo cuando termine.',
+    hecho: (nuevas: number, sustituidas: number, deshacer: string): string =>
+      (nuevas + sustituidas === 0 ? 'No cambió nada.' : `Importado: ${nuevas} ${nuevas === 1 ? 'agregado' : 'agregados'}, ${sustituidas} ${sustituidas === 1 ? 'reemplazado' : 'reemplazados'}. «${deshacer}» lo revierte todo.`),
+    seguir: 'Seguir con el plan nuevo',
+    aplicar: 'Aplicar',
+    cancelar: 'Cancelar',
+    cerrar: 'Cerrar',
+    /** Por qué no se escribe una fila, según la razón del motor (RM-05 § 9.3). */
+    motivos: {
+      'no-kpi': 'El catálogo no tiene ningún KPI con este id.',
+      'read-only': 'Esta versión no puede leer todos los campos de este KPI.',
+      unreadable: (archivo: string): string => `El archivo de mediciones ${archivo} no se puede leer y se conserva tal cual. Primero repáralo o quítalo.`,
+      simulated: 'Este KPI es simulado: su valor se lee de una corrida guardada.',
+      noSheet: 'No hay hoja que leer: llama a una «kpi-observation» o deja solo una hoja visible.',
+      missingColumn: (columna: string): string => `La hoja no tiene la columna «${columna}». La primera fila lleva los nombres de columna, separados por comas, punto y coma o tabuladores.`,
+      repeatedColumn: (columna: string): string => `La hoja tiene dos columnas «${columna}».`,
+      alike: 'Dos elementos guardados se escriben igual en una hoja, así que no se sabe cuál indica esta fila.',
+      sameAs: (fila: number): string => `Esta fila y la fila ${fila} dan dos contenidos a una misma medición.`,
+      invalid: (campo: string): string => (campo === '' ? 'La fila no es válida.' : `El campo «${campo}» de esta fila no es válido.`),
+      'cell-type': {
+        formula: 'La celda tiene una fórmula sin resultado calculado.',
+        shown: 'La celda se muestra como porcentaje, fecha u hora, así que su número guardado no es el que se ve.',
+        number: 'La celda no es un número. Escribe los decimales con punto: 4.6, no 4,6.',
+        date: 'La celda no es una fecha. Escríbela como AAAA-MM-DD o usa una celda de fecha.',
+      },
+      'no-source': 'Ni la fila ni el KPI dicen si el valor es manual u observado.',
+      'no-process': (id: string): string => `El proceso ${id} no está en el repositorio.`,
+      'unit-mismatch': (de: string | null, ahora: string | null): string =>
+        `La unidad de la fila, ${de === null ? 'ninguna' : `«${de}»`}, no es la unidad del KPI, ${ahora === null ? 'ninguna' : `«${ahora}»`}.`,
+      exists: 'Hay otro valor guardado para este lugar y fecha.',
+      'duplicate-row': (fila: number): string => `La fila ${fila} tiene el mismo KPI, lugar y fecha; no se escribe ninguna.`,
+      'not-found': 'No existe esa medición.',
+      limitKpi: (max: number): string => `Un KPI admite como máximo ${max} valores.`,
+      limitRepository: (max: number): string => `Un repositorio admite como máximo ${max} valores.`,
+    },
+  },
+  /** #968: el tablero de KPI. */
+  tableroKpi: {
+    importar: 'Importar valores…',
+    exportar: (formato: string, filtrado = false): string => `Exportar ${filtrado ? 'todos los valores' : 'valores'} (${formato})`,
+    archivo: 'Valores de KPI',
+    errorExportar: (detalle: string): string => `No se exportaron los valores: ${detalle}`,
+    exportIncompleto: (n: number): string => (n === 1 ? 'La exportación no está completa: 1 celda perdió texto o su fila quedó fuera.' : `La exportación no está completa: ${n} celdas perdieron texto o sus filas quedaron fuera.`),
+    exportSinArchivo: (ids: string): string => `No están en la exportación porque sus archivos de mediciones no se pueden leer: ${ids}.`,
+    abrir: 'KPIs',
+    titulo: 'KPIs',
+    proceso: 'Proceso',
+    todos: 'Todos los procesos',
+    cerrar: 'Cerrar',
+    pendiente: 'Leyendo los KPI…',
+    error: (detalle: string): string => `No se pueden mostrar los KPI: ${detalle}`,
+    vacio: 'El catálogo todavía no tiene KPI.',
+    vacioProceso: 'Ningún KPI aplica a este proceso.',
+    procesoSinLeer: 'Este proceso no se pudo leer, así que no se sabe qué KPI le aplican.',
+    columnas: { kpi: 'KPI', lugar: 'Lugar', valor: 'Valor', meta: 'Meta', estado: 'Estado', origen: 'Origen', fecha: 'Fecha', responsable: 'Responsable' },
+    estado: { met: 'Cumple', near: 'Cerca', missed: 'No cumple' },
+    sinEstado: 'Sin estado',
+    sinValor: 'Sin valor',
+    antiguo: {
+      age: (fecha: string): string => `antiguo (${fecha})`,
+      'model-changed': (): string => 'antiguo: el modelo cambió desde la ejecución',
+      'scenario-changed': (): string => 'antiguo: el escenario cambió desde la ejecución',
+    },
+    cuentas: 'Cuenta por estado',
+    antiguos: 'Antiguos',
+    completo: 'Indicador completo',
+    completoEn: 'Indicador completo, mostrado para',
+    procesoAusente: (id: string): string => `${id} (el proceso no está en el repositorio)`,
+    elementoAusente: (lugar: string): string => `${lugar} (no está en el diagrama)`,
+    irA: (lugar: string): string => `Abrir ${lugar}`,
+    abrirKpi: (nombre: string): string => `Ver los valores de ${nombre}`,
+    fuentes: { manual: 'Manual', observed: 'Observado', simulated: 'Simulado' },
+    sinFecha: 'fecha no registrada',
+    corridaSinLeer: 'Una ejecución guardada de este proceso no se pudo leer, así que esta puede no ser la más reciente.',
+    motivos: {
+      unreadable: 'No se puede leer el archivo de mediciones',
+      'no-measurement': 'Sin mediciones',
+      conflict: 'La última fecha tiene valores distintos',
+      'no-metric': 'El KPI no tiene métrica',
+      'process-unreadable': 'No se leyó ningún vínculo y un proceso no se pudo leer',
+      'not-linked': 'Ningún proceso ni elemento tiene este KPI',
+      'wrong-level': 'La métrica no aplica a donde está vinculado el KPI',
+      'no-scenario': 'El proceso no tiene ese escenario',
+      'scenario-not-chosen': 'El proceso tiene varios escenarios y el KPI no nombra ninguno',
+      'no-run': 'Sin ejecuciones guardadas',
+      'not-in-run': 'La ejecución no tiene esa cifra para este elemento',
+      'no-cost': 'El escenario de la ejecución no tiene costos',
+      'not-entered': 'Al escenario le falta lo que mide la métrica',
+      'no-observation': 'Ningún caso la observó',
+      'unit-mismatch': 'La unidad no corresponde a la métrica',
+      'other-unit': 'El último valor está en otra unidad',
+      'no-target': 'El KPI no tiene meta',
+      'no-direction': 'El KPI no tiene dirección',
+      'no-tolerance': 'El KPI no tiene tolerancia',
+    },
+    mas: (vistos: number, total: number): string => `Mostrar más (${vistos} de ${total})`,
+    ilegibles: (n: number, nombres: string): string => `${n === 1 ? '1 proceso no se pudo leer' : `${n} procesos no se pudieron leer`}: ${nombres}`,
+    sinKpi: 'Mediciones sin KPI',
+    mediciones: (n: number): string => (n === 1 ? '1 medición' : `${n} mediciones`),
+    borrar: 'Eliminar…',
+    borrarDe: (id: string): string => `Eliminar las mediciones de ${id}…`,
+    confirmar: (n: number, id: string, deshacer: string): string =>
+      `¿Eliminar ${n === 1 ? 'la medición' : `las ${n} mediciones`} de ${id}? Puedes recuperar${n === 1 ? 'la' : 'las'} con «${deshacer}».`,
+    borrarSi: 'Eliminar mediciones',
+    cambiado: 'Las mediciones cambiaron. Revísalas y confirma de nuevo.',
+    yaNoEsta: 'No se eliminó nada: el proyecto cambió y ya no existen esas mediciones sin KPI.',
+    avisos: (n: number): string => `Avisos (${n})`,
+  },
+  /** One KPI (#969): a series, its last value, its line and its values. */
+  detalleKpi: {
+    abrir: 'Valores e historial…',
+    enCatalogo: 'Abrir en el catálogo',
+    serie: 'Serie',
+    ultimo: 'Último valor',
+    linea: 'Línea',
+    tituloLinea: (kpi: string, serie: string): string => `${kpi}, ${serie}: valores en el tiempo`,
+    descripcion: (n: number, desde: string, ultimo: string, fecha: string, meta: string | null): string =>
+      `${n === 1 ? `1 valor, del ${fecha}` : `${n} valores, del ${desde} al ${fecha}`}. Último valor de la línea: ${ultimo}, ${fecha}. ${meta === null ? 'Sin meta.' : `Meta: ${meta}.`}`,
+    meta: (meta: string): string => `Meta ${meta}`,
+    sinPuntos: 'No hay ningún valor que dibujar.',
+    simuladoSinLinea: 'Un valor simulado no tiene historial ni línea.',
+    fueraConflictos: (n: number): string => (n === 1 ? '1 fecha con valores distintos no está en la línea.' : `${n} fechas con valores distintos no están en la línea.`),
+    fueraUnidad: (n: number): string => (n === 1 ? '1 valor en otra unidad no está en la línea.' : `${n} valores en otra unidad no están en la línea.`),
+    fueraFuturos: (n: number): string => (n === 1 ? '1 valor con fecha futura no está en la línea.' : `${n} valores con fecha futura no están en la línea.`),
+    anteriores: (n: number): string => (n === 1 ? '1 valor anterior no está en la línea.' : `${n} valores anteriores no están en la línea.`),
+    valores: 'Valores, del más reciente al más antiguo',
+    pasados: 'Valores pasados',
+    sinMediciones: 'Esta serie no tiene mediciones.',
+    columnas: { fecha: 'Fecha', valor: 'Valor', fuente: 'Origen', origen: 'Procedencia', notas: 'Notas' },
+    marcas: { pasado: 'Valor pasado: ahora el KPI es simulado', conflicto: 'Conflicto: los valores de esta fecha son distintos', otraUnidad: 'En otra unidad', futuro: 'Fecha futura' },
+    copias: 'Los valores viven en este archivo: dos copias editadas por separado no se juntan solas.',
+    yaNoEsta: 'Este KPI ya no está en el catálogo.',
+    otroProyecto: 'Se abrió otro proyecto. Cierra esta ventana.',
+    sinResolver: 'No encontrado: este lugar no está en el diagrama o en el repositorio.',
   },
   /** The risk register (#782): a dialog from the File menu and ⌘K, all risks or those of the process on the canvas. */
   registroRiesgos: {
@@ -2529,6 +2728,7 @@ export const es: Strings = {
     exportarXlsx: 'Exportar XLSX',
     pendiente: 'Leyendo el proceso…',
     secciones: {
+      kpis: 'KPI',
       roles: 'Roles',
       systems: 'Sistemas',
       documents: 'Documentos',
@@ -2778,6 +2978,9 @@ export const es: Strings = {
     rutasTruncadas: 'Solo se muestran las rutas más cortas: hay más.',
     enMapas: 'En mapas',
     enNingunMapa: 'No está en ningún mapa',
+    ilegible: (motivo: string): string => `Lila no puede leerlo o reescribirlo: ${motivo}`,
+    llamadaIlegible: (proceso: string, motivo: string): string => `Lila no puede leer o reescribir ${proceso}: ${motivo}`,
+    ilegibles: (n: number): string => `Lila no puede leer o reescribir ${n === 1 ? '1 proceso' : `${n} procesos`}; en cada uno se dice por qué.`,
   },
   organigrama: {
     abrir: 'Organigrama…',
@@ -2829,12 +3032,13 @@ export const es: Strings = {
     rehechoLienzo: 'Cambio del diagrama rehecho.',
     nadaQueDeshacerLienzo: 'No hay nada que deshacer en el diagrama.',
     nadaQueRehacerLienzo: 'No hay nada que rehacer en el diagrama.',
-    tipos: { role: 'rol', unit: 'unidad', system: 'sistema', document: 'documento', position: 'puesto', person: 'persona', 'risk-scale': 'escala de riesgo', risk: 'riesgo', control: 'control', kpi: 'KPI' } as Record<string, string>,
+    tipos: { role: 'rol', unit: 'unidad', system: 'sistema', document: 'documento', position: 'puesto', person: 'persona', 'risk-scale': 'escala de riesgo', risk: 'riesgo', control: 'control', kpi: 'KPI', product: 'producto', 'data-entity': 'entidad de datos' } as Record<string, string>,
     motivo: {
       revision: (nombre: string, esperada: number, actual: number): string =>
         `${nombre} cambió desde que empezaste a editar (revisión ${esperada} → ${actual}). Tu texto se conserva: Enter lo aplica a la versión actual, Esc lo descarta.`,
       noEsId: (tipo: string, columna: string): string => `No es un id: elige el objeto de tipo ${tipo} por su nombre en la columna ${columna}.`,
       sinReferencia: (tipo: string, id: string): string => `Ningún objeto de tipo ${tipo} tiene el id ${id}.`,
+      cicloComponentes: 'Un componente de este producto es el propio producto o lo contiene: cerraría un ciclo de componentes.',
       ciclo: (unidad: string, padre: string): string => `${padre} es ${unidad} o está debajo de ella: como su padre cerraría un ciclo.`,
       sinOpcion: (texto: string): string => `Nada coincide con «${texto}»: elige una opción de la lista.`,
       noExiste: 'Este objeto ya no está en el catálogo.',
@@ -2843,6 +3047,7 @@ export const es: Strings = {
       sinReferenciaOtroTipo: (tipo: string, id: string, otro: string): string => `Ningún objeto de tipo ${tipo} tiene el id ${id}: es de un objeto de tipo ${otro}.`,
       repetida: (tipo: string, id: string): string => `${id} aparece dos veces: cada ${tipo} va una sola vez.`,
       listaInvalida: 'No es una lista de ids: sepáralos con «;» o escribe un arreglo JSON de ids.',
+      relacionRepetida: 'La misma relación aparece dos veces: la misma entidad con las mismas palabras.',
       control: (codigo: string): string => `El texto tiene un carácter que un archivo BPMN no admite (${codigo}): quítalo.`,
       sinElemento: 'Este elemento ya no está en el diagrama: no se escribió nada.',
       noEsBooleano: 'Escribe TRUE o FALSE, o déjala vacía.',
@@ -2928,6 +3133,8 @@ export const es: Strings = {
         `Hoja ${hoja}, fila ${fila}${columna === null ? '' : `, columna ${columna}`}: ${texto}`,
       hojasIgnoradas: (hojas: string): string => `Hojas que no se leen: ${hojas}.`,
       columnasIgnoradas: (columnas: string): string => `Columnas ignoradas: ${columnas}.`,
+      repetidos: (n: number, nombres: string): string =>
+        `${n === 1 ? '1 fila sin id crea un objeto con un nombre que ya existe' : `${n} filas sin id crean objetos con nombres que ya existen`}: ${nombres}. Aplicar ${n === 1 ? 'agrega un segundo' : 'los agrega otra vez'}; para actualizar ${n === 1 ? 'el que ya tienes' : 'los que ya tienes'}, llena la columna del id.`,
       companeras: (celdas: string): string => `Los cambios en las columnas de nombre se ignoran; edita la columna del id: ${celdas}.`,
       adjuntos: (celdas: string): string => `Los cambios en las columnas del adjunto se ignoran: una importación nunca cambia un adjunto: ${celdas}.`,
       sinColumnaId: (hojas: readonly string[]): string =>
@@ -2949,26 +3156,109 @@ export const es: Strings = {
         sinProceso: (ids: string): string => `Un enlace a grupo de recursos nombra un proceso que este repositorio no tiene: ${ids}.`,
         revision: (exportada: string, actual: string): string =>
           `Esta fila se exportó en la revisión ${exportada}, pero el objeto ya está en la revisión ${actual}: vuelve a exportar y repite el cambio.`,
+        cicloComponentes: 'Un componente de este producto es el propio producto o lo contiene: cerraría un ciclo de componentes.',
         cicloPadre: (unidad: string): string => `La nueva unidad superior, ${unidad}, es esta unidad o una que está debajo de ella: cerraría un ciclo de unidades.`,
       },
     },
     encabezados: {
       id: 'Id', name: 'Nombre', description: 'Descripción', revision: 'Revisión', attributes: 'Atributos',
       unitRef: 'Unidad (id)', 'unitRef.name': 'Unidad', parentRef: 'Unidad superior (id)', 'parentRef.name': 'Unidad superior', external: 'Externa',
-      ownerRef: 'Propietario (id)', 'ownerRef.name': 'Propietario', url: 'URL', 'attachment.name': 'Adjunto', 'attachment.size': 'Tamaño del adjunto (bytes)',
+      ownerRef: 'Propietario (id)', 'ownerRef.name': 'Propietario', url: 'URL', dependsOnRefs: 'Depende de (ids)', 'dependsOnRefs.name': 'Depende de', 'attachment.name': 'Adjunto', 'attachment.size': 'Tamaño del adjunto (bytes)',
       process: 'Proceso', type: 'Tipo', lane: 'Carril', subprocess: 'Subproceso', documentation: 'Documentación',
       R: 'Responsable (id)', 'R.name': 'Responsable (R)', A: 'Aprobador (id)', 'A.name': 'Aprobador (A)',
       C: 'Consultado (id)', 'C.name': 'Consultado (C)', I: 'Informado (id)', 'I.name': 'Informado (I)',
       systemRef: 'Sistemas (id)', 'systemRef.name': 'Sistemas', documentRef: 'Documentos (id)', 'documentRef.name': 'Documentos',
       riskRef: 'Riesgos (id)', 'riskRef.name': 'Riesgos', controlRef: 'Controles (id)', 'controlRef.name': 'Controles',
       kpiRef: 'KPI (id)', 'kpiRef.name': 'KPI', input: 'Entradas (id)', 'input.name': 'Entradas', output: 'Salidas (id)', 'output.name': 'Salidas',
+      uses: 'Usa (id)', 'uses.name': 'Usa', makes: 'Produce (id)', 'makes.name': 'Produce',
       calls: 'Llama a', next: 'Siguiente',
       roleRefs: 'Roles que ejerce (id)', 'roleRefs.name': 'Roles que ejerce', head: 'Encabeza su unidad', positionRefs: 'Puestos que ocupa (id)', 'positionRefs.name': 'Puestos que ocupa',
       poolLinks: 'Grupos de recursos', likelihoodLevels: 'Niveles de probabilidad', impactLevels: 'Niveles de impacto', bands: 'Bandas',
       controlRefs: 'Controles (id)', 'controlRefs.name': 'Controles', scaleRef: 'Escala (id)', 'scaleRef.name': 'Escala',
       inherentLikelihood: 'Probabilidad inherente', inherentImpact: 'Impacto inherente', residualLikelihood: 'Probabilidad residual', residualImpact: 'Impacto residual',
-      assessedOn: 'Evaluado el', kind: 'Tipo de control', method: 'Método', frequency: 'Frecuencia', key: 'Control clave', evidenceRefs: 'Evidencia (id)', 'evidenceRefs.name': 'Evidencia',
+      assessedOn: 'Evaluado el', kind: 'Tipo de control', method: 'Método', frequency: 'Frecuencia', key: 'Control clave', evidenceRefs: 'Evidencia (id)', 'evidenceRefs.name': 'Evidencia', componentRefs: 'Componentes (id)', 'componentRefs.name': 'Componentes', dataFields: 'Campos de datos', relatesTo: 'Relaciones', 'relatesTo.name': 'Entidades relacionadas',
       unit: 'Unidad', target: 'Meta', tolerance: 'Tolerancia', direction: 'Sentido', source: 'Fuente', metric: 'Métrica', scenario: 'Escenario',
+    },
+  },
+  /** #970: entering, correcting, deleting and relabelling the values of a KPI (RM-05 § 4). */
+  valoresKpi: {
+    titulo: 'Registrar, eliminar y reetiquetar valores',
+    agregar: 'Agregar un valor…',
+    nuevo: 'Valor nuevo',
+    corregir: 'Corregir un valor',
+    acciones: 'Acciones',
+    corregirFila: 'Corregir…',
+    corregirDe: (valor: string): string => `Corregir el valor de ${valor}…`,
+    eliminarFila: 'Eliminar…',
+    eliminarDe: (valor: string): string => `Eliminar el valor de ${valor}…`,
+    fecha: 'Fecha',
+    valor: 'Valor',
+    lugar: 'Lugar',
+    otroLugar: 'Otro proceso o elemento…',
+    proceso: 'Proceso',
+    elemento: 'Elemento',
+    procesoCompleto: 'El proceso completo',
+    elegir: 'Elige…',
+    sinElementos: 'El diagrama de este proceso no se puede leer, así que sus elementos no aparecen.',
+    fuente: 'Origen',
+    fuentes: { manual: 'Manual: lo valoró una persona', observed: 'Observado: se midió en la operación' },
+    origen: 'Procedencia (opcional)',
+    origenNota: 'De dónde sale el número: un informe, un sistema, una encuesta. Viaja con cada copia del archivo, así que no es el lugar para el nombre de una persona.',
+    futura: 'Esta fecha es posterior a hoy. No será el último valor ni estará en la línea hasta ese día.',
+    guardado: (n: number): string => (n === 1 ? 'Guardado ahora; se reemplaza cuando guardes' : `Guardado ahora para esta fecha: ${n} valores distintos; se reemplazan todos cuando guardes`),
+    /** #970: the value corrected was in another unit than the KPI's. */
+    cambiaUnidad: (de: string | null, a: string | null): string =>
+      `Este valor está guardado ${de === null ? 'sin unidad' : `en «${de}»`}. Al guardar la corrección también ${a === null ? 'se quita su unidad' : `cambia su unidad a «${a}»`}; el número no se convierte.`,
+    registrar: 'Registrar',
+    guardar: 'Guardar la corrección',
+    fechaInvalida: 'No se registró: escribe una fecha completa que exista.',
+    valorInvalido: 'No se registró: escribe un número, con punto para los decimales.',
+    lugarSinElegir: 'No se registró: elige el proceso que mide.',
+    origenLargo: (n: number): string => `No se registró: la procedencia tiene ${n} caracteres y admite como máximo 200.`,
+    reemplazar: (fecha: string, n: number): string =>
+      (n === 1 ? `Ya hay otro valor para ${fecha}. ¿Reemplazarlo?` : `Ya hay otros ${n} valores para ${fecha}. ¿Reemplazarlos todos por uno?`),
+    yaNoEsta: 'El valor que corregías ya no está guardado. ¿Registrar este como nuevo?',
+    seDescarta: 'Se descarta',
+    queda: 'Queda',
+    reemplazarSi: 'Reemplazar',
+    conservar: 'No reemplazar',
+    cambiado: 'Lo guardado cambió. Revísalo y confirma de nuevo.',
+    registrado: (fecha: string, valor: string): string => `Registrado: ${valor}, ${fecha}.`,
+    sinCambio: 'Ese valor ya estaba registrado. No cambió nada.',
+    ocupado: 'No se escribió nada: se está leyendo o guardando un archivo. Inténtalo de nuevo cuando termine.',
+    sinRegistrar: 'Lo que escribiste no está registrado. Regístralo, o repite la acción para descartarlo.',
+    sinRegistrarCerrar: 'Lo que escribiste no está registrado. Regístralo, o cierra de nuevo para descartarlo.',
+    eliminarTodos: (n: number): string => `Eliminar todos los valores del KPI (${n})…`,
+    confirmarEliminar: (n: number, fecha: string, lugar: string): string =>
+      (n === 1 ? `¿Eliminar el valor de ${fecha}? ${lugar}.` : `¿Eliminar los ${n} valores de ${fecha}? ${lugar}.`),
+    confirmarTodos: (n: number): string => (n === 1 ? '¿Eliminar el único valor de este KPI?' : `¿Eliminar los ${n} valores de este KPI, los de todas las series?`),
+    eliminarSi: (n: number): string => (n === 1 ? 'Eliminar el valor' : `Eliminar ${n} valores`),
+    eliminados: (n: number, deshacer: string): string => `${n === 1 ? '1 valor eliminado' : `${n} valores eliminados`}. Puedes recuperar${n === 1 ? 'lo' : 'los'} con «${deshacer}».`,
+    nadaCambio: 'No se cambió nada: esos valores ya no están.',
+    reetiquetar: (n: number, de: string | null, a: string | null): string =>
+      `${n === 1 ? '1 valor' : `${n} valores`} ${de === null ? 'sin unidad' : `en «${de}»`}: ${a === null ? 'quitar la unidad' : `cambiar la unidad a «${a}»`}…`,
+    confirmarReetiquetar: (n: number, de: string | null, a: string | null): string =>
+      `¿${a === null ? 'Quitar la unidad' : 'Cambiar el texto de la unidad'} ${de === null ? '(ninguna)' : `«${de}»`}${a === null ? '' : ` a «${a}»`} en ${n === 1 ? '1 valor' : `${n} valores`}? Los números no se convierten: se quedan como están.`,
+    reetiquetarSi: 'Cambiar solo la unidad',
+    reetiquetados: (n: number, deshacer: string): string => `Se cambió la unidad en ${n === 1 ? '1 valor' : `${n} valores`}; no cambió ningún número. «${deshacer}» recupera la unidad anterior.`,
+    /** Why no value is recorded, by the engine's reason. */
+    rechazo: {
+      /** By what was being done; `any`: before trying. */
+      inicio: { add: 'No se registró', correct: 'No se corrigió', delete: 'No se eliminó nada', relabel: 'No se cambió ninguna unidad', any: 'No se pueden registrar valores' },
+      motivo: {
+        'no-kpi': 'este KPI ya no está en el catálogo.',
+        'read-only': 'esta versión no puede leer todos los campos de este KPI.',
+        simulated: 'este KPI es simulado y su valor se lee de una ejecución guardada.',
+        'no-source': 'elige si el valor es manual u observado.',
+        unreadable: (archivo: string): string => `el archivo de mediciones ${archivo} no se puede leer y se conserva tal cual. Primero repáralo o quítalo.`,
+        invalid: (accion: string): string => (accion === 'relabel' ? 'la unidad no es válida.' : accion === 'delete' ? 'la fecha o el lugar no son válidos.' : 'el valor no es válido.'),
+        'no-process': (id: string, accion: string): string =>
+          `el proceso ${id} ya no está en el repositorio${accion === 'correct' ? ', ni tampoco el valor que corregías. Para conservar el número, cancela y agrégalo en otro lugar.' : '. Elige otro lugar.'}`,
+        'unit-mismatch': (de: string | null, ahora: string | null, accion: string): string =>
+          `la unidad del KPI pasó de ${de === null ? 'ninguna' : `«${de}»`} a ${ahora === null ? 'ninguna' : `«${ahora}»`} mientras escribías. Revisa el número y ${accion === 'correct' ? 'guarda la corrección' : 'regístralo'} de nuevo.`,
+        limitKpi: (max: number): string => `un KPI admite como máximo ${max} valores.`,
+        limitRepository: (max: number): string => `un repositorio admite como máximo ${max} valores.`,
+      },
     },
   },
   /** #967: the KPI form of the catalog panel, its delete and the import notice. */

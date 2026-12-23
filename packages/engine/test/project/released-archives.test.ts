@@ -11,6 +11,7 @@ import { validateBpmnModel } from '../../src/bpmn/index.js';
 import { simulate } from '../../src/index.js';
 import { decodeLila, encodeLila, processesOf } from '../../src/project/index.js';
 import { lilaScenarioView, readProjectFolder, writeLilaFile, writeProjectFolder } from '../../src/project-fs/index.js';
+import { QUALITY_FILES, QUALITY_RECORDS } from './fixtures/quality-hotel.js';
 import { version } from '../../src/version.js';
 import type { ProcessDocument, ProjectDocument } from '../../src/project/index.js';
 import { parseScenario, resolveExtends, validateScenario } from '../../src/scenario.js';
@@ -83,6 +84,22 @@ async function runScenario(process: ProcessDocument, file: string) {
   return simulate(model.ir, { ...scenario, model: scenario.model, run }, { log: false });
 }
 
+test.each(['v1.lila', 'v2-two-processes.lila'] as const)('%s with quality records added by hand opens, and is saved as version 3 with them (#1291)', (name) => {
+  const added = rezip(fixture(name), (entries) => {
+    for (const [entry, text] of Object.entries(QUALITY_FILES)) entries[entry] = strToU8(text);
+  });
+  const plain = decodeLila(fixture(name));
+  const document = decodeLila(added);
+  expect(document.qualityRecords).toEqual(QUALITY_RECORDS);
+  expect(processesOf(document).map((p) => p.model.xml)).toEqual(processesOf(plain).map((p) => p.model.xml));
+  const saved = unzipSync(encodeLila(document));
+  expect(json(saved['lila-project.json']).version).toBe(3);
+  for (const [entry, text] of Object.entries(QUALITY_FILES)) expect(strFromU8(saved[entry]!), entry).toBe(text);
+  // Without them, nothing here is version 3.
+  expect(plain).not.toHaveProperty('qualityRecords');
+  expect(json(unzipSync(encodeLila(plain))['lila-project.json']).version).not.toBe(3);
+});
+
 async function expectEveryScenarioRuns(document: ProjectDocument): Promise<void> {
   for (const process of processesOf(document)) {
     expect(Object.keys(process.scenarios).length).toBeGreaterThan(0);
@@ -152,14 +169,16 @@ describe('frozen archives written by released versions (#699)', () => {
     }
   });
 
-  // #1056: an open bug. «Save As» over a `.lila` of a newer version replaces it, even from another
-  // project. `test.fails` turns red when it is fixed: make it a plain `test` then.
-  test.fails('«Save As» does not replace a .lila of a newer format version (#1056)', async () => {
+  // #1056.
+  test('«Save As» does not replace a .lila of a newer format version (#1056)', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'lila-1041-'));
     try {
       const file = join(dir, 'newer.lila');
       writeFileSync(file, rezip(fixture('v1.lila'), (entries) => withJson(entries, 'lila-project.json', (m) => ({ ...m, version: 4 }))));
-      await expect(writeLilaFile(file, decodeLila(fixture('v2-two-processes.lila')), { saveAs: true })).rejects.toThrow();
+      const before = readFileSync(file);
+      await expect(writeLilaFile(file, decodeLila(fixture('v2-two-processes.lila')), { saveAs: true })).rejects.toMatchObject({ code: 'E-MANIFEST' });
+      expect(readFileSync(file)).toEqual(before);
+      expect(readdirSync(dir)).toEqual(['newer.lila']);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

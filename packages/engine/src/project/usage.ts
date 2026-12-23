@@ -5,7 +5,7 @@
  * never persisted. A pure function of the document, so the app, the CLI and the MCP server answer
  * "where used" identically.
  */
-import { AnnotationContentLossError, describeContentLoss, PARTY_TYPES, readCatalogReferences, type CatalogReference, type RefKind } from '../bpmn/annotate.js';
+import { AnnotationContentLossError, describeContentLoss, OBJECT_TYPES, PARTY_TYPES, readCatalogReferences, type CatalogReference, type RefKind } from '../bpmn/annotate.js';
 import type { UnreadableProcess } from '../element-table.js';
 import { agentToolMessages, messages, type Locale } from '../messages/index.js';
 import type { CatalogObject } from './catalog.js';
@@ -13,7 +13,7 @@ import { poolLinkUses, type PoolLinkUse } from './pool-links.js';
 import { processesOf, processIds } from './repository.js';
 import type { ProjectDocument } from './types.js';
 
-/** The catalog type each BPMN reference expects (RM-01 § 3.1); a supplier or a customer says its own. */
+/** The catalog type each BPMN reference expects (RM-01 § 3.1); those of `TYPES_OF` say their own. */
 const EXPECTED_TYPE: Readonly<Record<'responsibility' | RefKind, string>> = {
   responsibility: 'role',
   systemRef: 'system',
@@ -25,40 +25,54 @@ const EXPECTED_TYPE: Readonly<Record<'responsibility' | RefKind, string>> = {
   kpiRef: 'kpi',
 };
 
-/** One reference field: the type its ids name; `many` for a list of ids (RM-03 § 4.1). */
+/** The types each reference that says its own may have (RM-06 § 2.1, RM-08 § 5.1). */
+const TYPES_OF: Readonly<Record<'supplier' | 'customer' | 'uses' | 'makes', readonly string[]>> = {
+  supplier: PARTY_TYPES,
+  customer: PARTY_TYPES,
+  uses: OBJECT_TYPES,
+  makes: OBJECT_TYPES,
+};
+const saysItsType = (kind: string): kind is keyof typeof TYPES_OF => Object.hasOwn(TYPES_OF, kind);
+
+/**
+ * One reference field: the type its ids name; `many` is `true` for a list of ids (RM-03 § 4.1) and
+ * `'entries'` for a list of objects that each hold their id in `ref` (RM-08 § 3.3).
+ */
 export interface ReferenceField {
   readonly type: string;
-  readonly many?: true;
+  readonly many?: true | 'entries';
 }
 
 /**
  * The reference fields of the known types, in the canonical field order of each (RM-01 § 2.2, § 3.1,
- * RM-03 § 11). This table drives the usage index, the safe-delete rewrites, the check of added ids
+ * RM-03 § 11, RM-08 § 6). This table drives the usage index, the safe-delete rewrites, the check of added ids
  * and the object lint, so a type takes part in all of them by being a key of it.
  */
 export const REFERENCE_FIELDS: Readonly<Record<string, Readonly<Record<string, ReferenceField>>>> = {
   role: { unitRef: { type: 'unit' } },
   unit: { parentRef: { type: 'unit' } },
-  system: { ownerRef: { type: 'role' } },
+  system: { ownerRef: { type: 'role' }, dependsOnRefs: { type: 'system', many: true } },
   document: { ownerRef: { type: 'role' } },
   position: { unitRef: { type: 'unit' }, roleRefs: { type: 'role', many: true } },
   person: { positionRefs: { type: 'position', many: true } },
   risk: { ownerRef: { type: 'role' }, controlRefs: { type: 'control', many: true }, scaleRef: { type: 'risk-scale' } },
   control: { ownerRef: { type: 'role' }, evidenceRefs: { type: 'document', many: true } },
   kpi: { ownerRef: { type: 'role' } },
+  product: { ownerRef: { type: 'role' }, componentRefs: { type: 'product', many: true } },
+  'data-entity': { ownerRef: { type: 'role' }, relatesTo: { type: 'data-entity', many: 'entries' } },
 };
 
 export type ReferenceTable = typeof REFERENCE_FIELDS;
 
-/** The type a BPMN reference points at; `undefined` for a supplier or customer of an unknown type (RM-06 § 2.1). */
+/** The type a BPMN reference points at; `undefined` for one that says a type it cannot have (RM-06 § 2.1, RM-08 § 5.1). */
 export function expectedTypeOf({ kind, type }: Pick<CatalogReference, 'kind' | 'type'>): string | undefined {
-  if (kind !== 'supplier' && kind !== 'customer') return EXPECTED_TYPE[kind];
-  return (PARTY_TYPES as readonly string[]).includes(type ?? '') ? type : undefined;
+  if (!saysItsType(kind)) return EXPECTED_TYPE[kind];
+  return TYPES_OF[kind].includes(type ?? '') ? type : undefined;
 }
 
 /**
- * A use in a process: `relation` is `responsibility:<R|A|C|I>`, `supplier:<type>`, `customer:<type>`
- * or the reference kind (`systemRef`, `input`…).
+ * A use in a process: `relation` is `responsibility:<R|A|C|I>`, `supplier:<type>`, `customer:<type>`,
+ * `uses:<type>`, `makes:<type>` or the reference kind (`systemRef`, `input`…).
  */
 export interface ProcessUse {
   /** The process id (RM-01 § 3.2); absent in a version 1 or 2 document, which has none yet. */
@@ -78,7 +92,7 @@ export type CatalogUse = ProcessUse | ObjectUse;
 
 /**
  * A reference that matches no object of the type it expects: where it is, plus that type and id.
- * For a supplier or customer of an unknown type (`isUnknownParty`), `type` is the text found.
+ * For one of an unknown type (`isUnknownTyped`), `type` is the text found.
  */
 export type UnresolvedReference = CatalogUse & {
   readonly type: string;
@@ -107,6 +121,23 @@ export function catalogKey(object: Pick<CatalogObject, 'type' | 'id'>): string {
   return `${object.type}/${object.id}`;
 }
 
+/** The `ref` of an entry of an `'entries'` field; `undefined` when it has none. */
+export function refOfEntry(entry: unknown): unknown {
+  return typeof entry === 'object' && entry !== null && Object.hasOwn(entry, 'ref') ? (entry as { ref: unknown }).ref : undefined;
+}
+
+/**
+ * What tells one relation from another, its `ref` and `label` together (RM-08 § 3.3); `null` for an
+ * entry where either is not text, which is the same as no other. @internal
+ */
+export function entryKey(entry: unknown): string | null {
+  const ref = refOfEntry(entry);
+  if (typeof ref !== 'string') return null;
+  const label: unknown = Object.hasOwn(entry as object, 'label') ? (entry as { label: unknown }).label : undefined;
+  if (label === undefined) return JSON.stringify([ref]);
+  return typeof label === 'string' ? JSON.stringify([ref, label]) : null;
+}
+
 /**
  * The references `object` holds: one per text value, one per distinct id per field, in field order
  * and then first-occurrence order (RM-03 § 8.3). A non-text value or entry, and a list field that is
@@ -116,7 +147,7 @@ export function referencesOf(object: CatalogObject, table: ReferenceTable = REFE
   if (!Object.hasOwn(table, object.type)) return [];
   return Object.entries(table[object.type]!).flatMap(([field, { type, many }]) => {
     const value = Object.hasOwn(object, field) ? object[field] : undefined;
-    const values = many !== true ? [value] : Array.isArray(value) ? [...new Set<unknown>(value)] : [];
+    const values = many === undefined ? [value] : Array.isArray(value) ? [...new Set<unknown>(many === 'entries' ? value.map(refOfEntry) : value)] : [];
     return values.filter((id): id is string => typeof id === 'string').map((id) => ({ field, type, id }));
   });
 }
@@ -154,15 +185,23 @@ export function objectUses(
 
 /** The relation a BPMN reference is listed with. */
 export function relationOf({ kind, type }: CatalogReference): string {
-  return kind === 'responsibility' || kind === 'supplier' || kind === 'customer' ? `${kind}:${type ?? ''}` : kind;
+  return kind === 'responsibility' || saysItsType(kind) ? `${kind}:${type ?? ''}` : kind;
 }
 
 /**
  * Whether `relation` is that of a supplier or customer whose type is neither `role` nor `unit`
- * (RM-06 § 2.1): it resolves to no object, whatever object has that type and id.
+ * (RM-06 § 2.1), or of something used or made that is neither `product` nor `data-entity` (RM-08
+ * § 5.1): it resolves to no object, whatever object has that type and id.
  */
-export function isUnknownParty(relation: string): boolean {
-  return /^(supplier|customer):/.test(relation) && !/^(supplier|customer):(role|unit)$/.test(relation);
+export function isUnknownTyped(relation: string): boolean {
+  const at = relation.indexOf(':');
+  const kind = relation.slice(0, Math.max(at, 0));
+  return saysItsType(kind) && !TYPES_OF[kind].includes(relation.slice(at + 1));
+}
+
+/** @internal #1050: `error` says which process it is about (`processSlug`), for a caller that words the refusal. */
+export function ofProcess(error: unknown, slug: string): unknown {
+  return error instanceof Error ? Object.assign(error, { processSlug: slug }) : error;
 }
 
 /** @internal Why a model could not be read, in the caller's language. */
@@ -214,13 +253,13 @@ async function buildIndex(
   const declared = new Map<string, string[]>();
   for (const process of processesOf(document)) {
     try {
-      /** A supplier or customer an element repeats counts once (RM-06 § 2.4). */
-      const parties = new Set<string>();
+      /** One that says its type and an element repeats counts once (RM-06 § 2.4, RM-08 § 5.3). */
+      const typed = new Set<string>();
       for (const reference of await readCatalogReferences(process.model.xml)) {
-        if (reference.kind === 'supplier' || reference.kind === 'customer') {
+        if (saysItsType(reference.kind)) {
           const key = JSON.stringify([reference.elementId, relationOf(reference), reference.ref]);
-          if (parties.has(key)) continue;
-          parties.add(key);
+          if (typed.has(key)) continue;
+          typed.add(key);
         }
         const type = expectedTypeOf(reference);
         const use = {
@@ -234,7 +273,7 @@ async function buildIndex(
       }
       for (const id of new Set(processIds(process.model.xml))) declared.set(id, [...(declared.get(id) ?? []), process.slug]);
     } catch (error) {
-      if (options.unreadable === undefined) throw error;
+      if (options.unreadable === undefined) throw ofProcess(error, process.slug);
       const message = unreadableReason(error, options.locale);
       options.unreadable.push({ slug: process.slug, ...(process.id !== undefined ? { id: process.id } : {}), name: process.name, message });
     }

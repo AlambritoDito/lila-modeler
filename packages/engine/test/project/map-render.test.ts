@@ -10,21 +10,28 @@ import { fileURLToPath } from 'node:url';
 import { JSDOM } from 'jsdom';
 import { describe, expect, it } from 'vitest';
 
-import { wrapText } from '../../src/bpmn/render-svg.js';
+import { textWidth as measured, wrapText } from '../../src/bpmn/render-svg.js';
 import {
   decodeLilaArchive,
   MAP_LINKS,
   MAP_NODES,
   MapError,
+  MAP_RELATIONS,
   mapOutline,
+  mapRelations,
   processesOf,
   renderMapSvg,
   serializeMap,
+  usageIndex,
+  usageOfReadable,
   withMaps,
   withProcesses,
   type MapDocument,
   type MapLink,
   type MapNode,
+  type MapRelationFact,
+  type MapRelationRow,
+  type MapRelations,
   type ProjectDocument,
 } from '../../src/project/index.js';
 import { BEN_CARTER, INSIGHTS_CATALOG } from './fixtures/insights-hotel.js';
@@ -34,6 +41,7 @@ import { HOTEL_MAP_ID, hotelWithMaps } from './fixtures/maps-hotel.js';
 
 const GOLDEN = fileURLToPath(new URL('./golden/hotel-map.paper.svg', import.meta.url));
 const APPLICATIONS_GOLDEN = fileURLToPath(new URL('./golden/applications-map.paper.svg', import.meta.url));
+const RELATIONS_GOLDEN = fileURLToPath(new URL('./golden/applications-map.relations.paper.svg', import.meta.url));
 const sha = (value: string): string => createHash('sha256').update(value).digest('hex');
 const documentOf = (variant?: Parameters<typeof hotelWithMaps>[0]): ProjectDocument => decodeLilaArchive(hotelWithMaps(variant)).document;
 const dom = new JSDOM('');
@@ -302,6 +310,157 @@ describe('renderMapSvg on object nodes (RM-07 § 3, #1155)', () => {
   });
 });
 
+describe('renderMapSvg with the relations (RM-07 §§ 4.2–4.5, #1160)', () => {
+  const lines = (of: Document): Element[] => [...of.querySelectorAll('g[data-map-relation]')];
+  const attributes = (g: Element): (string | null)[] => ['data-map-relation', 'data-from', 'data-to', 'data-both'].map((a) => g.getAttribute(a));
+  const path = (g: Element): string | null => g.querySelector('polyline[stroke-dasharray]')!.getAttribute('points');
+  const heads = (g: Element): number => g.querySelectorAll('polygon, polyline:not([stroke-dasharray])').length;
+  const words = (g: Element): [string | null, string | null, string | null][] =>
+    [...g.querySelectorAll('text')].map((t) => [t.textContent, t.querySelector('tspan')!.getAttribute('x'), t.getAttribute('text-anchor')]);
+  const boxLines = (of: Document, id: string): string[] => [...nodeOf(of, id).querySelectorAll('text')].map((t) => t.textContent!);
+  const withRelations = async (document: ProjectDocument, mapId: string, options: Parameters<typeof renderMapSvg>[2] = {}): Promise<string> => {
+    const { index } = await usageOfReadable(document);
+    return renderMapSvg(document, mapId, { relations: mapRelations(document, mapId, index, options.rows ? { rows: options.rows } : {}), ...options });
+  };
+
+  it('matches the golden SVG of the application map (LILA_UPDATE_GOLDEN=1 rewrites it)', async () => {
+    const svg = await withRelations(mapKindsHotel(), APPLICATIONS_MAP_ID);
+    if (process.env.LILA_UPDATE_GOLDEN === '1') writeFileSync(RELATIONS_GOLDEN, svg);
+    expect(svg).toBe(readFileSync(RELATIONS_GOLDEN, 'utf8'));
+  });
+
+  it('draws `depends-on` dashed with a filled head and `uses` dotted with an open one, above the nodes', async () => {
+    const of = parse(await withRelations(mapKindsHotel(), APPLICATIONS_MAP_ID));
+    expect(lines(of).map(attributes)).toEqual([
+      ['depends-on', 'node-pms000000001', 'node-pay000000001', null],
+      ['uses', 'node-ch3ck1n00001', 'node-pms000000001', null],
+    ]);
+    const [depends, uses] = lines(of) as [Element, Element];
+    expect(depends.querySelector('polyline')!.getAttribute('stroke-dasharray')).toBe('8 4');
+    expect(depends.querySelector('polygon')!.getAttribute('points')!.startsWith('560,80 ')).toBe(true);
+    expect(uses.querySelector('polyline')!.getAttribute('stroke-dasharray')).toBe('2 4');
+    expect(uses.querySelector('polygon')).toBeNull();
+    const [, open] = [...uses.querySelectorAll('polyline')];
+    expect([open!.getAttribute('fill'), open!.getAttribute('points')]).toEqual(['none', '260,84 270,80 260,76']);
+    expect([...of.documentElement.children].map((e) => e.getAttribute('data-map-node') ?? e.getAttribute('data-map-relation') ?? e.tagName).slice(-3)).toEqual(['node-l0yalty00001', 'depends-on', 'uses']);
+  });
+
+  it('says on each object box how many processes use it, at the bottom, and nothing on a placeholder', async () => {
+    const document = mapKindsHotel();
+    const of = parse(await withRelations(document, APPLICATIONS_MAP_ID));
+    expect(boxLines(of, 'node-pms000000001')).toEqual(['System', 'Property system', 'Used by 1 process']);
+    expect(boxLines(of, 'node-pay000000001')).toEqual(['System', 'Payment gateway', 'Used by no process']);
+    expect(textOf(of, 'node-l0yalty00001')).not.toMatch(/Used/);
+    const bottom = [...nodeOf(of, 'node-pms000000001').querySelectorAll('text')].at(-1)!;
+    expect([bottom.getAttribute('font-size'), bottom.getAttribute('text-anchor'), bottom.querySelector('tspan')!.getAttribute('x'), bottom.querySelector('tspan')!.getAttribute('y')]).toEqual(['10', null, '278', '105']);
+    const es = parse(await withRelations(document, APPLICATIONS_MAP_ID, { locale: 'es' }));
+    expect(boxLines(es, 'node-pms000000001')[2]).toBe('Lo usa 1 proceso');
+    expect(boxLines(es, 'node-pay000000001')[2]).toBe('No lo usa ningún proceso');
+  });
+
+  it('two processes, and a minimum when a process cannot be read, also for 0', async () => {
+    const document = mapKindsHotel();
+    const relations = mapRelations(document, APPLICATIONS_MAP_ID, await usageIndex(document));
+    const key = `system/system-h0pms00000a1`;
+    const two: MapRelations = { ...relations, processes: new Map(relations.processes).set(key, ['a', 'b'].map((slug) => ({ slug, relations: ['systemRef'] }))) };
+    const said = (result: MapRelations, locale: 'en' | 'es', node = 'node-pms000000001'): string =>
+      boxLines(parse(renderMapSvg(document, APPLICATIONS_MAP_ID, { relations: result, locale })), node).at(-1)!;
+    expect([said(two, 'en'), said(two, 'es')]).toEqual(['Used by 2 processes', 'Lo usan 2 procesos']);
+    const partial = { ...two, partial: true };
+    expect([said(partial, 'en'), said(partial, 'es')]).toEqual(['Used by at least 2 processes', 'Lo usan al menos 2 procesos']);
+    expect([said(partial, 'en', 'node-pay000000001'), said(partial, 'es', 'node-pay000000001')]).toEqual(['Used by at least 0 processes', 'Lo usan al menos 0 procesos']);
+    const one = { ...relations, partial: true };
+    expect([said(one, 'en'), said(one, 'es')]).toEqual(['Used by at least 1 process', 'Lo usa al menos 1 proceso']);
+  });
+
+  /** A row with labels and to itself, its facts in the field `facts` of a system. */
+  const ROWS: Record<string, MapRelationRow> = {
+    ...MAP_RELATIONS,
+    links: { ...MAP_RELATIONS['depends-on']!, source: { field: { system: (object) => (object['facts'] ?? []) as MapRelationFact[] } }, self: true },
+  };
+  const facts = (to: string, ...labels: string[]): MapRelationFact[] => labels.map((label) => ({ type: 'system', id: to, label }));
+  const withSystems = (a: Record<string, unknown>, b: Record<string, unknown>, ...nodes: Partial<MapNode>[]): ProjectDocument => {
+    const hotel = mapKindsHotel([{
+      formatVersion: 1, id: 'map-a', name: 'A', revision: 1, links: [],
+      nodes: nodes.map((node, i) => ({ id: `node-${i}`, kind: 'object', x: i * 400, y: 0, width: 100, height: 60, target: { type: 'system', object: `system-${'ab'[i]}` }, ...node }) as MapNode),
+    }]);
+    return { ...hotel, catalog: [...hotel.catalog!, { type: 'system', id: 'system-a', name: 'A', revision: 1, ...a }, { type: 'system', id: 'system-b', name: 'B', revision: 1, ...b }] };
+  };
+
+  it('both directions are one line with two heads and each its labels; one head when one is left out', async () => {
+    const document = withSystems({ facts: facts('system-b', 'a', 'b', 'c', 'd', 'e', 'f', 'g') }, { facts: facts('system-a', '<back> & "forth"') }, {}, {});
+    const svg = await withRelations(document, 'map-a', { rows: ROWS });
+    expect(svg).not.toContain('<back>');
+    const [line, ...rest] = lines(parse(svg));
+    expect(rest).toEqual([]);
+    expect(attributes(line!)).toEqual(['links', 'node-0', 'node-1', 'true']);
+    expect([path(line!), heads(line!)]).toEqual(['100,30 400,30', 2]);
+    expect(words(line!)).toEqual([['a, b, c, d, e +2', '200', 'middle'], ['<back> & "forth"', '300', 'middle']]);
+    const relations = mapRelations(document, 'map-a', { uses: {} }, { rows: ROWS });
+    const alone = lines(parse(renderMapSvg(document, 'map-a', { relations: { ...relations, relations: relations.relations.slice(0, 1), notListed: 1 }, rows: ROWS })));
+    expect([attributes(alone[0]!), heads(alone[0]!)]).toEqual([['links', 'node-0', 'node-1', null], 1]);
+  });
+
+  it('moves a further row 8 units, to the right as seen from the first node, also with two heads', async () => {
+    const both = { dependsOnRefs: ['system-b'], facts: facts('system-b', 'x') };
+    const back = { dependsOnRefs: ['system-a'], facts: facts('system-a', 'y') };
+    // Eastwards from the first node: right is down.
+    const east = lines(parse(await withRelations(withSystems(both, back, {}, {}), 'map-a', { rows: ROWS })));
+    expect(east.map((g) => [...attributes(g), path(g), heads(g)])).toEqual([
+      ['depends-on', 'node-0', 'node-1', 'true', '100,30 400,30', 2],
+      ['links', 'node-0', 'node-1', 'true', '100,38 400,38', 2],
+    ]);
+    // The same when only the second node has the relations: seen from the first, not from `from`.
+    const west = lines(parse(await withRelations(withSystems({}, back, {}, {}), 'map-a', { rows: ROWS })));
+    expect(west.map((g) => [attributes(g)[0], path(g)])).toEqual([['depends-on', '400,30 100,30'], ['links', '400,38 100,38']]);
+  });
+
+  it('a thing related to itself is a loop at the right edge, 16 out, its label to the right', async () => {
+    const document = withSystems({ facts: facts('system-a', 'manager') }, {}, {});
+    const svg = await withRelations(document, 'map-a', { rows: ROWS });
+    const [loop] = lines(parse(svg));
+    expect(attributes(loop!)).toEqual(['links', 'node-0', 'node-0', null]);
+    expect(path(loop!)).toBe('100,20 116,20 116,40 100,40');
+    expect(loop!.querySelector('polygon')!.getAttribute('points')!.startsWith('100,40 ')).toBe(true);
+    expect(words(loop!)).toEqual([['manager', '120', null]]);
+    const [x, , width] = parse(svg).documentElement.getAttribute('viewBox')!.split(' ').map(Number) as [number, number, number];
+    expect(x + width).toBeGreaterThan(160);
+  });
+
+  it('boxes that overlap have no line', async () => {
+    const document = withSystems({ dependsOnRefs: ['system-b'] }, {}, {}, { x: 10 });
+    expect(await withRelations(document, 'map-a')).not.toContain('data-map-relation');
+  });
+
+  it('over the limit: 4,000 lines and, below the last box and inside the viewBox, the sentence', () => {
+    const nodes = Array.from({ length: 2000 }, (_, i): MapNode => ({
+      id: `node-${i}`, kind: 'object', x: (i % 50) * 200, y: Math.floor(i / 50) * 100, width: 180, height: 72,
+      target: { type: 'system', object: i < 1000 ? 'system-a' : 'system-b' },
+    }));
+    const hotel = mapKindsHotel([{ formatVersion: 1, id: 'map-a', name: 'A', revision: 1, links: [], nodes }]);
+    const document = { ...hotel, catalog: [...hotel.catalog!, { type: 'system', id: 'system-a', name: 'A', revision: 1, dependsOnRefs: ['system-b'] }, { type: 'system', id: 'system-b', name: 'B', revision: 1 }] };
+    const relations = mapRelations(document, 'map-a', { uses: {} });
+    for (const [locale, sentence] of [['en', '996000 relations are left out (limit 4,000).'], ['es', '996000 relaciones quedan fuera (límite 4000).']] as const) {
+      const svg = renderMapSvg(document, 'map-a', { relations, locale });
+      expect(svg.split('<g data-map-relation=').length - 1).toBe(4000);
+      const text = svg.slice(svg.lastIndexOf('<text'));
+      expect(text).toContain(sentence);
+      const [x, y, width, height] = /viewBox="([^"]*)"/.exec(svg)![1]!.split(' ').map(Number) as [number, number, number, number];
+      const at = [Number(/<tspan x="([^"]*)"/.exec(text)![1]), Number(/ y="([^"]*)"/.exec(text)![1])] as const;
+      expect(at[0] >= x && at[0] + 200 <= x + width).toBe(true);
+      // The last box ends at 39 × 100 + 72.
+      expect(at[1] - 12 > 3972 && at[1] < y + height).toBe(true);
+    }
+  });
+
+  it('without the relations, or with nothing to say, the bytes are those of before (§ 18)', async () => {
+    const document = documentOf();
+    const { index } = await usageOfReadable(document);
+    expect(renderMapSvg(document, HOTEL_MAP_ID, { relations: mapRelations(document, HOTEL_MAP_ID, index) })).toBe(readFileSync(GOLDEN, 'utf8'));
+    expect(renderMapSvg(mapKindsHotel(), APPLICATIONS_MAP_ID, {})).toBe(readFileSync(APPLICATIONS_GOLDEN, 'utf8'));
+  });
+});
+
 describe('renderMapSvg time bounds', () => {
   const base = documentOf();
   const render = (map: MapDocument): { svg: string; ms: number } => {
@@ -352,12 +511,21 @@ describe('renderMapSvg time bounds', () => {
     expect(ms).toBeLessThan(5000);
   });
 
+  it('a name of thousands of lines keeps every line, one under the other (#1186)', () => {
+    const words = Array.from({ length: 2001 }, (_, i) => `w${i}`);
+    const { svg } = render(mapOf([{ id: 'node-l1nes0000001', kind: 'process', name: words.join(' '), x: 0, y: 0, width: 1, height: 60 }]));
+    // Each word is wider than the box, so it is cut: the lines are its characters.
+    const lines = [...svg.matchAll(/<tspan x="[^"]*" y="([^"]*)">([^<]*)<\/tspan>/g)];
+    expect(lines.map((line) => line[2]).join('')).toBe(words.join(''));
+    lines.forEach((line, i) => expect(Number(line[1]) - Number(lines[0]![1]), `line ${i}`).toBeCloseTo(i * 14.4, 1));
+  });
+
   it('one name of 2 million characters, in a narrow box and in the widest one, renders in under 5 s', () => {
     for (const [word, width] of [['i'.repeat(2_000_000), 1_000_000], ['m'.repeat(2_000_000), 1], [`${'ab '.repeat(660_000)}`, 1_000_000]] as const) {
       const { ms } = render(mapOf([{ id: 'node-l0ng00000001', kind: 'process', name: word, x: 0, y: 0, width, height: 60 }]));
       expect(ms, `${word.slice(0, 3)} in ${width}`).toBeLessThan(5000);
     }
-  });
+  }, 20_000); // three drawings of up to 5 s each: vitest's own 5 s are for the whole test (#1186)
 });
 
 /** `wrapText` as it was before #783 made it linear: the reference it must still agree with. */
@@ -399,6 +567,14 @@ function wrapTextBefore(text: string, max: number, size: number): string[] {
 }
 
 describe('wrapText, made linear, wraps exactly as before', () => {
+  it('gives every character the advance it had (#1186)', () => {
+    for (let code = 0; code <= 0x17f; code++) {
+      const ch = String.fromCharCode(code);
+      expect(measured(ch, 1), `U+${code.toString(16)}`).toBe(charWidth(ch));
+    }
+    expect(measured('😀', 1)).toBe(charWidth('😀'));
+  });
+
   it('agrees with the previous implementation on 20,000 random texts', () => {
     // A fixed linear congruential generator: the same texts on every run.
     let seed = 783;

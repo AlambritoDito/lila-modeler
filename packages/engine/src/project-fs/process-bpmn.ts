@@ -34,9 +34,9 @@ import {
   type ProjectDocument,
 } from '../project/index.js';
 import { lilaEncodingWarning } from './bpmn-file.js';
-import { readBpmnArgument, withDiagram } from './agent-tools.js';
+import { assertListsKept, readBpmnArgument, withDiagram } from './agent-tools.js';
 import { pruneScenarios, scenarioErrors, type ScenarioRemoval } from './edit.js';
-import { lilaWritten, openLilaProcess, writeLilaProject, type LilaProcess } from './input.js';
+import { lilaWritten, openLilaProcess, openVersion, writeLilaProject, type LilaProcess } from './input.js';
 import { BASE_SCENARIO, existing } from './outline.js';
 import { isLilaPath } from './paths.js';
 
@@ -66,11 +66,33 @@ export interface LilaProcessBpmn {
   readonly encodingWarning?: string;
 }
 
-/** The model XML of one process of `file`, as stored. Writes nothing. */
+/** The model of a saved version, as it was frozen. */
+export interface VersionBpmn {
+  readonly file: string;
+  /** Slug of the process; `null` when the project no longer has it. */
+  readonly process: string | null;
+  readonly version: string;
+  readonly xml: string;
+  /** Set when the content changed after the version was created. */
+  readonly notes?: readonly string[];
+}
+
+/** The model XML of one process of `file`, as stored, or of the saved version `version`. Writes nothing. */
 export async function readLilaProcessBpmn(
   file: string,
-  options: { process?: string | undefined; locale?: Locale | undefined } = {},
-): Promise<LilaProcessBpmn> {
+  options: { process?: string | undefined; version?: string | undefined; locale?: Locale | undefined } = {},
+): Promise<LilaProcessBpmn | VersionBpmn> {
+  const { version } = options;
+  if (version !== undefined) {
+    const saved = await openVersion(file, { ...options, version });
+    return {
+      file: saved.file,
+      process: saved.process?.slug ?? null,
+      version,
+      xml: saved.content.model,
+      ...(saved.integrity === 'ok' ? {} : { notes: [messages(options.locale ?? 'en').versions.changed()] }),
+    };
+  }
   const input = await openLilaProcess(file, options);
   const { model } = input.process;
   const warned = lilaEncodingWarning(input, options.locale ?? 'en');
@@ -167,6 +189,7 @@ export async function putLilaProcessBpmn(request: PutLilaProcessBpmnRequest): Pr
   const dryRun = request.dryRun === true;
 
   const source = readBpmnArgument(request.bpmn, locale);
+  assertListsKept(source.xml, locale);
   // `add` needs the file; `replace` opens the process it replaces.
   const opened: LilaProcess | null = mode === 'add' ? await existing(path, locale) : await openLilaProcess(path, { process: request.process, locale });
   if (opened === null) throw new Error(T.putNoProject(path));

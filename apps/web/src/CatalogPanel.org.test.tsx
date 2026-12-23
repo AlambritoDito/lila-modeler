@@ -17,7 +17,7 @@ import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { CatalogPanel } from './CatalogPanel';
 import { attemptDelete } from './catalogDelete';
-import { buildIndex, scanProcesses, type ProcessScan } from './catalogo';
+import { buildIndex, PANEL_TYPES, scanProcesses, type ProcessScan } from './catalogo';
 import { recordCatalogChange, undoCatalogChange, type CatalogUndoEntry } from './catalogUndo';
 import { AUDITOR, FINANCE } from './RaciView.fixture';
 import {
@@ -66,8 +66,8 @@ async function montar(inicial: ProjectDocument = hotelOrgRepository()): Promise<
       indice={escaneos === 'pending' ? 'pending' : buildIndex(documento.catalog ?? [], escaneos)}
       procesos={processesOf(documento)}
       actualizar={async (o, campos) => aplicar(updateCatalogObject(documento, { ...campos, id: o.id, type: o.type, baseRevision: o.revision }))}
-      eliminar={async (o, como) => {
-        const intento = await attemptDelete(documento, o, como);
+      eliminar={async (o, como, visto) => {
+        const intento = await attemptDelete(documento, o, como, visto);
         if (intento.state !== 'deleted') return intento;
         aplicar(intento.result);
         return 'deleted';
@@ -128,10 +128,18 @@ const filas = (d: HTMLElement, campo: string): string[] => {
 describe('catalog panel: positions and persons (#789)', () => {
   it('lists a group per panel type, positions by name, and offers those types', async () => {
     const d = await montar();
-    expect([...d.querySelectorAll('.catalogo-lista h3')].map((h) => h.textContent)).toEqual([...Object.values(P.tipos), P.sinResolver]);
+    expect([...d.querySelectorAll('.catalogo-lista h3')].map((h) => h.textContent)).toEqual([...PANEL_TYPES.map((t) => P.tipos[t]), P.sinResolver]);
     const puestos = [...d.querySelectorAll('.catalogo-lista section')][4]!;
     expect([...puestos.querySelectorAll('.nombre')].map((n) => n.textContent)).toEqual(['Cashier', 'Concierge', 'Front office manager', 'Receptionist (day)', 'Receptionist (night)']);
     expect(control<HTMLSelectElement>(d, P.nuevoTipo).options).toHaveLength(10);
+  });
+
+  it('a product (#1244) is listed under its label, read-only until it has a form, and says where to edit it', async () => {
+    const d = await montar({ ...hotelOrgRepository(), catalog: [...HOTEL_ORG_CATALOG, { type: 'product', id: 'product-a', name: 'Hotel stay', revision: 1 }] });
+    expect([...d.querySelectorAll('.catalogo-lista h3')].map((h) => h.textContent)).toContain('Products');
+    await elegir(d, 'Hotel stay');
+    expect(detalle(d).textContent).toContain(P.sinFormulario);
+    expect(detalle(d).querySelectorAll('input, textarea, select')).toHaveLength(0);
   });
 
   it('a position: its roles with the repeat noted; removing one writes the list once; undo restores it', async () => {

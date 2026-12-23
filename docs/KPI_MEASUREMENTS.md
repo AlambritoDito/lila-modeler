@@ -649,7 +649,7 @@ means does.
 
 ### 9.2 Lint warnings
 
-In `catalogWarnings` of `lila validate` and `validate_bpmn` and in the app's problems list. The file
+In `catalogWarnings` of `lila validate` and `validate_bpmn` and on the app's KPI board. The file
 is loaded and the entry kept. Both texts are normative:
 
 | Code | English | Spanish |
@@ -729,8 +729,10 @@ Measurements are not uses in the usage index of RM-01 § 4.
   replacement: they measured another indicator.
 - **Deleting a process or an element keeps its measurements**, which then show as unresolved. They are
   facts about the past, not links, so they are not what RM-01 § 3.4 means by references left behind.
-  The confirmation says how many there are, and the user may delete them. The runs of a deleted
-  process go with it, as today, and with them its simulated values.
+  The confirmation of deleting a process says how many are kept and where to delete them. Deleting an
+  element on the canvas asks nothing. Either way they stay listed, as unresolved, in the KPI board and in
+  the detail of the KPI, where the user may delete them. The runs of a deleted process go with it, as
+  today, and with them its simulated values.
 - Renaming anything writes no measurement file: nothing here holds a name.
 - **Importing a process or a KPI from another repository** does not bring measurements, since they
   belong to where they were taken; the import says so. The sheet of § 8 moves them.
@@ -799,7 +801,11 @@ interface KpiReading {
 function kpiReadings(document, index: UsageIndex, options: { today: string; process?: string; kpi?: string }): Promise<KpiReading[]>;
 function kpiSeries(document, request: { kpi: string; process?: string; element?: string; today: string }):
   { points: Measurement[]; older: number; otherUnit: number; conflicts: string[]; future: Measurement[];
-    reason?: 'unreadable' }; // the file is excluded: empty lists do not mean there are no values
+    reason?: 'unreadable';   // the file is excluded: empty lists do not mean there are no values
+    // every distinct entry, oldest first, with why it is not on the line
+    entries: { measurement: Measurement; leftOut?: 'conflict' | 'other-unit' | 'future' }[] };
+// The series a place of a process shows (§ 4.5): its own, else the whole indicator's (null).
+function kpiSeriesPlace(document, request: { kpi: string; process: string; element?: string; today: string }): KpiPlace | null;
 
 // Writes: one operation each, all or nothing. They take no usage index: `processIds(model.xml)`, which
 // exists and is synchronous, is enough to drop a `bpmn:process` from `element` (§ 2.3).

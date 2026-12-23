@@ -19,10 +19,12 @@ below, unchanged; with two or more, it is a version 2 *repository* where each pr
 same layout under `processes/<slug>/` (see [Version 2](#version-2-the-repository)). A repository
 with catalog objects — roles, units, systems and documents, and those of [the catalog
 types](CATALOG_TYPES.md) contract — is version 3 (see [Version 3](#version-3-the-catalog)), as [the
-repository contract](REPOSITORY_CONTRACT.md) defines it. The rest of ADR-029 — maps, attachments, a
-per-object store — is not part of the format yet: maps are specified in [the map
-format](MAPS_FORMAT.md) (RM-02) and attachments in [attachments](ATTACHMENTS.md) (RM-04), and
-neither is built; the [organizational roadmap](ROADMAP.md) says in what order it is planned.
+repository contract](REPOSITORY_CONTRACT.md) defines it. Maps are specified in [the map
+format](MAPS_FORMAT.md) (RM-02) and attached files in [attachments](ATTACHMENTS.md) (RM-04): a
+`document` object may carry one file, stored under `attachments/`, which `lila catalog
+attach|detach|extract` handle ([CLI](CLI.md#attached-files-936)); the app has no screen for it yet.
+The rest of ADR-029, a per-object store, is not part of the format; the [organizational
+roadmap](ROADMAP.md) says in what order it is planned.
 
 ## Layout
 
@@ -35,6 +37,30 @@ neither is built; the [organizational roadmap](ROADMAP.md) says in what order it
 
 Entries are written in a canonical order — manifest, model, scenarios sorted by name, runs sorted
 by id — with a fixed timestamp, so saving the same project twice produces identical bytes.
+
+**A removed scenario.** A `.lila` holds the scenarios of the project that was saved. In a folder, a
+save in place also deletes (#1359) the `*.scenario.json` of a process that the project no longer
+has, when it is certain that the project held it: the session wrote it, or found it there the first
+time it read the folder. A later read does not tell that the project on screen holds what it saw, so
+a scenario that another program adds stays until a save writes it, even if it was loaded by opening
+the folder again; removed before that save, it stays in the folder. A doubt keeps the file: one that
+could not be read, a symbolic link, one whose name is now spelled otherwise (letter case, Unicode
+form), one that a later read found changed or missing, and every file of a session that never read
+it. One changed on disk since the last read is `E-CAMBIO-EXTERNO` and nothing is written, unless the
+save overwrites. «Save as», a new project, a save of a single `.bpmn` and deleting a process delete
+none (a deleted process's folder stays, [below](#version-2-the-repository)). The stored runs of a
+removed scenario stay in `runs/`.
+
+A `model.bpmn` is UTF-8. One that is not (an archive made by hand or by another tool) opens with
+U+FFFD in place of what cannot be read, and every `lila` command that opens its process says so on
+stderr. While its text is unchanged, a CLI or MCP write of the `.lila` writes back the bytes it had. The
+CLI and MCP tools that would edit that model refuse (`E-MODELO-NO-UTF8`): convert it to UTF-8 and
+import it again (`lila process import --replace`).
+
+The app does not keep them for the diagram it has open: it writes that diagram again, so a save, even
+with no edit, replaces the bytes with UTF-8 holding the replacement characters. Only the processes
+that were not opened keep them. «Save as» to a project folder writes the replacement characters too;
+the `.lila` it came from is not touched.
 
 ### When a run was saved
 
@@ -121,7 +147,9 @@ processes/<slug>/runs/<id>.result.json
   too, orphaned, and it never comes back: a new process never takes a slug that is listed on disk,
   that has a folder under `processes/`, or that was deleted in the session — «Cobro» becomes
   `cobro-2` — and the writer refuses (`E-CARPETA-OCUPADA`, deleting nothing) a new process whose
-  folder already holds another one's scenarios or runs. A manifest edited by hand since the app
+  folder already holds another one's scenarios or runs (files that hold byte for byte what the save
+  would write there do not count: a save cut short leaves those, and saving the same document again
+  takes them). A manifest edited by hand since the app
   read it (one that drops an open process, say) is refused as `E-CAMBIO-EXTERNO` first. The
   manifest is written after the process files, so a crash in the middle of that first save leaves
   the version 1 project intact.
@@ -205,9 +233,17 @@ catalog/<type>/<id>.json       one file per catalog object
   member (1 GiB, 1,073,741,824, is the largest) is reported in `problems`.
 - **Older builds refuse to open it cleanly**: 1.0.0-beta.15 up to 1.0.2 with `LILA-MANIFEST`
   («declares version 3»; a folder with `E-MANIFEST`), and the builds that only read version 1 with
-  «no model.bpmn». Opening changes no file. Saving *over* it is not as safe: «Save As» onto a
-  version 3 `.lila` replaces it, like any file the build cannot read, and 1.0.x also saves over the
+  «no model.bpmn». Opening changes no file. Saving *over* it is not as safe: in those builds «Save As» onto a
+  version 3 `.lila` replaces it, like any file they cannot read, and 1.0.x also saves over the
   version 3 folder of the same project when it has one process (#1056).
+- **Saving a project never writes over a newer version** (#1056). No save, creation or edit of a
+  project by this version replaces a `.lila` whose manifest declares a version it cannot read (a
+  number other than 1, 2 and 3): «Save As», «overwrite» and `create_project` /
+  `lila project create --force` included. A path you name for an export or a result file (`--out`,
+  `--json`, `saveTo`) is not checked, and the browser build's «Save as» does not check either. The refusal is
+  `E-MANIFEST`, and nothing is written. It is decided by the manifest alone, so it holds even when
+  this version would refuse something else in the archive first. A file whose manifest cannot be
+  read (not a ZIP, truncated, damaged, 2 GiB or more) is treated as any unreadable file.
 - **In a folder** (#671) version 3 is the same files, unzipped; the folder manifest has no `engine`,
   as in versions 1 and 2. The first version 3 save of a version 1 folder moves its files into
   `processes/<slug>/` in the same all-or-nothing commit version 2 uses, together with the catalog
@@ -223,9 +259,27 @@ catalog/<type>/<id>.json       one file per catalog object
   in a folder, `LILA-DOCUMENT` in a `.lila`, both naming the file). As in the archive, a
   catalog or a non-empty folder of a reserved name (`maps/`…) found in a version 1 or 2 folder is
   read as version 3, and the next save writes it.
+- The cards of saved versions, `records/process-version/<id>.json` ([versions](VERSIONS.md) § 2), are
+  part of the document: a repository with one is version 3. A card with anything invalid is explained
+  in `problems`, kept byte for byte and never written over (`E-DOCUMENTO` in a folder, `LILA-DOCUMENT`
+  in a `.lila`, both naming the file). An unchanged card keeps the bytes it was read with; a changed
+  one is written with its fields in the order of § 2.2, the unknown ones after them, two-space
+  indentation and a final newline. In a folder a save treats a card file as it does a measurement
+  file. The frozen files, `records/process-version/<id>/`, are kept entries (below); a folder of
+  them whose card file does not exist gives one line in `problems`. A writer writes the files of a
+  new version from the document (`versionContents`), as its card names them. A save in place leaves
+  out (in a folder, deletes) the files a card names when that card was read or written in the session
+  and the document no longer has it, and a copy does not carry them. Every other file stays: one the
+  card does not name, and every file of a card the session never read, which is kept too.
+- The quality records, `records/quality-audit/`, `records/quality-finding/` and
+  `records/quality-action/` with one `<id>.json` per record, and their switch, `records/quality.json`,
+  are part of the document ([their contract](QUALITY_RECORDS.md) § 2): a repository with one is
+  version 3. A file with anything invalid is explained in `problems`, kept byte for byte and never
+  written over (`E-DOCUMENTO` in a folder, `LILA-DOCUMENT` in a `.lila`, both naming the file). An unchanged file
+  keeps the bytes it was read with. In a folder a save treats each as it does a measurement file.
 
 Entries are written manifest, processes (as in version 2), catalog objects sorted by type and then
-id, map and measurement files, and last the entries kept as they were (below) sorted by name, with the same fixed timestamp:
+id, and last the files of maps, measurements, version cards and quality records with the entries kept as they were (below), all sorted by name, with the same fixed timestamp:
 two saves of the same repository are still the same bytes.
 
 ## Versioning
@@ -309,9 +363,11 @@ contract](REPOSITORY_CONTRACT.md) § 1.4):
   `attachments/` and `processes/<slug>/process.json` — are kept without a report, and make the
   repository version 3. Under `attachments/`, a file no document refers to, one whose size is not
   the one its document declares, and a name that is not an attachment's are kept and reported. `maps/` is specified by [the map format](MAPS_FORMAT.md), `attachments/`
-  by [attachments](ATTACHMENTS.md) and `records/kpi-observation/` by [KPI
-  measurements](KPI_MEASUREMENTS.md). The files of maps and measurements this build can read are part
-  of the document; every other file of those folders, one it could not read included, is kept.
+  by [attachments](ATTACHMENTS.md), `records/kpi-observation/` by [KPI
+  measurements](KPI_MEASUREMENTS.md), the cards of `records/process-version/` by
+  [versions](VERSIONS.md) and the quality records by [their contract](QUALITY_RECORDS.md). The files of
+  maps and measurements, the version cards, and the quality records and their switch that this build can
+  read are part of the document; every other file of those folders, one it could not read included, is kept.
 - Operating-system litter (`__MACOSX/`, `.DS_Store`, `Thumbs.db`) and the writers' own leftovers
   (`*.tmp-*`, `*.prev-*`, `*.lock`) are dropped without a report.
 - An unreadable scenario or run belongs to its process and moves with it when the project goes
@@ -332,8 +388,16 @@ IPC boundary (`structuredClone`) and goes into the browser's `localStorage` mirr
   `saveAs` says: a write there that is not given them is in place and takes them from the file. A
   save in place over an archive that cannot be read (2 GiB or more, not a ZIP, truncated, a
   manifest this build cannot interpret) is refused with that failure's code and writes nothing; a
-  «Save as» onto such a file replaces it (#814). In a folder the writer only touches the files it
+  «Save as» onto such a file replaces it (#814), except one of a newer version (#1056). In a folder the writer only touches the files it
   owns, so they stay on disk untouched and are not reported (except a symlink, or what a copy could not carry: see below).
+- **So are the records another program added.** A save that overwrites a `.lila` keeps each catalog
+  object, map, measurement file, quality record (and the switch) and version card in it that the
+  session never read or wrote, as a folder keeps its file. One the session read or wrote and the
+  document no longer has is deleted, also when another program changed it meanwhile; one both changed
+  is written as the document has it. Without «overwrite» the changed file is still refused with
+  `E-CAMBIO-EXTERNO`. A record that another program changed into one this build cannot read is
+  not deleted: it is a kept entry. Scenarios, runs and whole processes added by another program are
+  not covered: the overwrite drops them from a `.lila`.
 - **Every copy carries them, byte for byte, in both directions**: `.lila` → `.lila`, `.lila` →
   folder, folder → folder and folder → `.lila`. A copy also writes every catalog object that was not
   changed in the session with the bytes it was read from. The engine is given them: `preserved`
@@ -342,6 +406,12 @@ IPC boundary (`structuredClone`) and goes into the browser's `localStorage` mirr
   folder replaces the destination whole, and refuses names that would be the same file on many
   systems (`LILA-NAME-CLASH`, shown as `E-NOMBRE-DUPLICADO`) before writing anything. An engine
   caller that writes a new destination without them writes it without them.
+- **On Windows, names it cannot hold are refused.** A write to a folder (a copy, a save in place,
+  a scenario `patch_scenario` creates) that would create a reserved device name (`con`, `nul`,
+  `com1`…, also with an extension), a name ending in a dot or a space, or one with `< > : " | ? *`
+  or a control character, writes nothing and lists the names (`LILA-ENTRY-PATH`, [attachments](ATTACHMENTS.md)
+  § 9.1). Saving as `.lila` works. A name the folder already holds is not refused; macOS and Linux
+  are not affected.
 - **A folder's kept entries** are the files under the layout that the reader did not load
   (`listKeptEntries`, `readKeptEntry`): every file under `attachments/`, `analysis/`,
   `dashboards/` and `records/`, in `maps/` only an excluded map and any foreign file (a valid map is
@@ -388,10 +458,11 @@ folder → folder copy copies each kept entry file to file, whatever its size
 What a `.lila` takes once unpacked must also be under 2 GiB (#933): over every record of the
 directory, the larger of its compressed and its uncompressed size. Every reader refuses the rest
 before inflating anything, with the same code (`reason: 'inflated'` in the engine) and a message
-that says that the file is intact, and that it can be unzipped and the folder opened as a project;
+that says that the file was not changed, that it says it would take that much, and that it can be
+unzipped and the folder opened as a project;
 the writer refuses to write one.
 
-A JSON file of a project (manifest, catalog object, scenario, run, measurement file) longer than
+A JSON file of a project (manifest, catalog object, scenario, run, measurement file, version card) longer than
 1,000,000 characters is not parsed when it nests arrays and objects more than 100 levels deep, or
 holds both more than 2,000,000 values and more than one per 8 characters (#1080): a small archive can inflate to such a text, which would
 cost gigabytes. A manifest is refused with `LILA-MANIFEST` (`E-MANIFEST`, also in a folder); any
@@ -446,6 +517,13 @@ not read) refuses the archive, naming the entry. Litter and folder records are n
 whose name only one of its two headers marks as UTF-8 is read as the directory says, and a folder
 record (a name that ends in `/`) that holds bytes is ignored; `problems` names both.
 
+To rescue the files of a refused archive, unzip a copy with a tool that reports damaged files, such
+as Info-ZIP `unzip` (some stop at the first one, others say nothing), remove from the folder the
+entry the message names and any other the tool reports, and open the folder as a project in the
+desktop app. A folder keeps no checksum, so a damaged file left in it is read as good. A folder
+without a project's `model.bpmn` does not open; in a repository, each folder inside `processes/` can
+still be opened on its own.
+
 The engine's codes are `LILA-ZIP`, `LILA-ARCHIVE-DAMAGED`, `LILA-NO-MANIFEST`, `LILA-MANIFEST`, `LILA-NO-MODEL`,
 `LILA-ENTRY-PATH` (the container) and `LILA-DOCUMENT`, `LILA-PROBLEMS`, `LILA-RUN`,
 `LILA-RUN-INPUTS` (the document). Each front end words them itself: the desktop maps them to its
@@ -458,6 +536,12 @@ writes, so writers in different processes (the desktop, the CLI, MCP servers) ta
 that cannot get the lock within 3 seconds refuses with `E-ARCHIVO-OCUPADO` (nothing is written). The
 holder touches the lock every 2 seconds, so a lock untouched for 10 seconds is removed as left by a
 crash; a writer only removes a lock whose token (a random id written into it) it has checked.
+
+A save of a `.lila` that is a symbolic link writes the file the link points to, so the link stays
+one; the temporary file and the lock are beside that file, the same for both names. A link that leads
+to no file is refused with `E-ENLACE-ROTO`. A file with no write permission (the read-only attribute
+on Windows) is refused with `E-SOLO-LECTURA`, also when the caller asked to overwrite. Neither
+writes anything.
 
 ### More than one writer of a folder
 
@@ -473,12 +557,24 @@ a repository is written under the lock of the repository.
 - **A lost lock.** A writer suspended for more than 10 seconds (a computer that sleeps) can lose its
   lock to another one. It reads its token again before each file: if it is not there, it stops,
   deletes its own temporary files and undoes nothing, because undoing could erase the other's save.
-  When nothing had been replaced the answer is `E-ARCHIVO-OCUPADO`, otherwise `E-GUARDADO-CORTADO`.
+  When nothing had been written the answer is `E-ARCHIVO-OCUPADO`, otherwise `E-GUARDADO-CORTADO`.
+  If the folder itself is gone (moved or deleted during the save), the answer is
+  `E-DESTINO-INVALIDO` instead (`patch_scenario` says it in words): nobody took over. The folder is
+  not created again at its old path; if it was moved, what had been written went with it. While a
+  large folder is still being deleted file by file it is not gone yet, and the save can answer with
+  whatever failed first.
+- **Taking a lock over.** A lock is removed, by its owner or by another writer, only while holding
+  a claim file for that very lock (`*.lock.stale-*`, exclusive create), so of several writers that
+  find a crash's lock none removes the one another has just taken. A crash at that moment can leave
+  an empty claim file behind, which does nothing and may be deleted.
 - **A folder left half written**, by a lost lock or by a crash, still has its `*.prev-*` files. The
   next time it is opened, the project's problems say that a save was cut short and name them. They
   are never deleted for the user.
 - **Opening during a save.** What opens is one save, never the files of two. Opening waits for the
   save to end, or for its lock to count as a crash's, and reads the folder again if a save ran while
   it was being read. A save still running after 11 seconds is reported in the project's problems.
+  The process folder of a repository, opened alone, waits for the saves of the repository in the same
+  way and reports its cut saves. A program that saves again and again with no pause can keep a reader
+  waiting until it reports that the project was still being saved.
 - `patch_scenario` refuses, as changed on disk, when a file it worked out its result from was saved by
   another writer before it got the lock.

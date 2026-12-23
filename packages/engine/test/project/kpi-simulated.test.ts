@@ -17,6 +17,8 @@ import {
   type ProjectDocument,
   type StoredRun,
   type UsageIndex,
+  kpiWarnings,
+  measurementWarnings,
 } from '../../src/project/index.js';
 import {
   AS_IS,
@@ -392,5 +394,19 @@ describe('W-KPI-METRICA', () => {
     expect(await warnings(kpi('process.cycleTime.mean'), ['Process_CheckIn'])).toEqual([]);
     expect(await warnings(kpi('process.cycleTime.mean', { unit: 'x', source: 'manual' }), ['Task_Verify'])).toEqual([]);
     expect((await lintCatalog(await kpiHotelSimulated())).filter((w) => w.code === 'W-KPI-METRICA')).toEqual([]);
+  });
+
+  // #968: the app's board lists these without the lint of every model, and yields between models.
+  it('are also given on their own, with a process that cannot be read, and the measurement ones pause per model', async () => {
+    const document = await hotel(kpi('process.cycleTime.mean'), ['Task_Verify']);
+    const broken = withProcesses(document, processesOf(document).map((p) => (p.slug === 'billing' ? { ...p, model: { ...p.model, xml: '<broken' } } : p)), { repository: true });
+    const { index } = await usageOfReadable(broken);
+    expect(kpiWarnings(broken, index, 'en').map((w) => w.field)).toEqual(['metric']);
+    let pauses = 0;
+    const measured = { ...document, measurements: [{ formatVersion: 1 as const, type: 'kpi-observation' as const, id: K, measurements: [
+      { process: CHECK_IN, element: 'Task_Verify', date: '2026-12-01', value: 1, source: 'manual' as const },
+    ] }] };
+    await measurementWarnings(measured, { pause: async () => { pauses++; } });
+    expect(pauses).toBe(1);
   });
 });

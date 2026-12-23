@@ -141,6 +141,7 @@ export function menuTemplate(
         deCatalogo(S.registroRiesgos, 'registroRiesgos'),
         deCatalogo(S.mapaRiesgos, 'mapaRiesgos'),
         deCatalogo(S.matrizRiesgos, 'matrizRiesgosControles'),
+        deCatalogo(S.kpis, 'kpis'),
         deCatalogo(S.fichaProceso, 'fichaProceso'),
         deCatalogo(S.resumenRepositorio, 'resumenRepositorio'),
         { label: S.deshacerCatalogo, enabled: estado.undoCatalog, click: () => send('deshacerCatalogo') },

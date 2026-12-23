@@ -10,7 +10,7 @@
  */
 import { parseCatalogCell } from './catalog-cells.js';
 import { applyCatalogBatch, type CatalogBatchRow, type CatalogImportReason } from './catalog-import.js';
-import { compareCatalogObjects, hasMalformedExternal, isEditableCatalogObject, type CatalogObject, type KnownCatalogType } from './catalog.js';
+import { compareCatalogObjects, hasMalformedDependsOn, hasMalformedExternal, isEditableCatalogObject, type CatalogObject, type KnownCatalogType } from './catalog.js';
 import { CatalogError, type CatalogChange, type CatalogFields } from './catalog-ops.js';
 import { CATALOG_TABLE_COLUMNS, isTableCatalogType, tableCell, type TableColumn } from './catalog-table.js';
 import type { ProjectDocument } from './types.js';
@@ -25,7 +25,10 @@ export interface CatalogColumn {
   readonly editable: boolean;
   /** For the companion (`<field>.name`) of a single reference: that field, edited through a picker (#809). */
   readonly field?: string;
-  /** For the companion of a list of ids: the list's field. A one-object picker must not write it. */
+  /**
+   * For the companion of a list of ids: the list's field. A one-object picker must not write it. The
+   * companion of a list of entries (`relatesTo.name`) has neither: the list is edited as text in its own cell.
+   */
   readonly listField?: string;
   readonly reason?: CatalogColumnToken;
 }
@@ -82,8 +85,8 @@ function columnOf(type: string, column: TableColumn, readOnly: boolean): Catalog
   if (readOnly) return { key: column.key, editable: false, reason: 'read-only' };
   if (column.key === 'id' || column.kind === 'revision') return { key: column.key, editable: false, reason: 'identity' };
   if (column.kind === 'companion') {
-    const list = REFERENCE_FIELDS[type]?.[column.field]?.many === true;
-    return { key: column.key, editable: false, ...(list ? { listField: column.field } : { field: column.field }), reason: 'companion' };
+    const many = REFERENCE_FIELDS[type]?.[column.field]?.many;
+    return { key: column.key, editable: false, ...(many === 'entries' ? {} : many === true ? { listField: column.field } : { field: column.field }), reason: 'companion' };
   }
   if (column.kind === 'attachmentName' || column.kind === 'attachmentSize') return { key: column.key, editable: false, reason: 'attachment' };
   if (column.key === 'attributes') return { key: column.key, editable: false, reason: 'edit-in-panel' };
@@ -144,6 +147,7 @@ export function parseCatalogEdit(object: CatalogObject, key: string, text: strin
 function unchanged(object: CatalogObject, key: string, value: unknown): boolean {
   // #1005: a malformed `external` shown as `1` is not the boolean: only its own text changes nothing.
   if (key === 'external' && hasMalformedExternal(object)) return false;
+  if (key === 'dependsOnRefs' && hasMalformedDependsOn(object)) return false;
   const stored = parseCatalogEdit(object, key, formatCatalogCell(object, key));
   // A stored form the parser refuses (a repeated id) equals only its own text, taken care of before.
   return 'value' in stored && JSON.stringify(stored.value) === JSON.stringify(value);

@@ -114,10 +114,13 @@ const EN_USAGE = `Usage: lila validate <file.bpmn|project.lila> [--process slug]
                     [--replications n] [--json result.json] [--xlsx book.xlsx] [--all]
        lila export diagram <model.bpmn|project.lila|folder> [--process slug] [--out file.svg] [--force]
                            [--overlay bottlenecks|heatmap] [--run id|latest] [--scenario name]
+                           [--version id]
        lila export doc <project.lila|folder> --out file.docx|file.html [--format docx|html]
                        [--process slug] [--run id|latest] [--scenario name] [--force]
+                       [--version id]
        lila export results <project.lila|folder> --out book.xlsx|directory [--format xlsx|csv]
                            [--process slug] [--run id|latest] [--scenario name] [--force]
+       lila export map <project.lila|folder> <map id> [--out file.svg] [--force] [--locale en|es]
        lila export manual <project.lila> --out file.docx|file.html [--format docx|html]
                           [--process slug ...] [--persons] [--force] [--locale en|es]
        lila export risk-report <project.lila> --out file.docx|file.html [--format docx|html]
@@ -131,9 +134,11 @@ const EN_USAGE = `Usage: lila validate <file.bpmn|project.lila> [--process slug]
                              [--responsibility R|A|C|I:role ...] [--clear-responsibilities]
                              [--ref kind=id ...] [--attribute id=value ...]
                              [--supplier unit=id|role=id ...|--clear-suppliers]
-                             [--customer unit=id|role=id ...|--clear-customers] [--dry-run] [--json]
+                             [--customer unit=id|role=id ...|--clear-customers]
+                             [--uses product=id|data-entity=id ...|--clear-uses]
+                             [--makes product=id|data-entity=id ...|--clear-makes] [--dry-run] [--json]
        lila process raci <project.lila> [--process slug] [--json|--csv]
-       lila process export-bpmn -p <project.lila> [--process slug] [--out file.bpmn] [--force]
+       lila process export-bpmn -p <project.lila> [--process slug] [--version id] [--out file.bpmn] [--force]
        lila process import -p <project.lila> --bpmn <file.bpmn> [--replace] [--process slug]
                            [--name name] [--no-layout] [--allow-unsimulatable] [--dry-run] [--json]
        lila process attribute define <project.lila> --name name --type text|number|list|date
@@ -143,9 +148,20 @@ const EN_USAGE = `Usage: lila validate <file.bpmn|project.lila> [--process slug]
        lila process attribute define <project.lila> --remove --id id|--name name --applies-to type
        lila process attribute list <project.lila> [--process slug] [--json]
        lila process rename <project.lila> <slug> --name name [--dry-run] [--json]
-       lila process delete <project.lila> <slug> [--remove-references] [--dry-run] [--json]
+       lila process delete <project.lila> <slug> [--remove-references] [--delete-versions] [--dry-run] [--json]
        lila process elements <project.lila> [--process slug] [--out file.csv|file.xlsx] [--force]
                              [--json]
+       lila process version list <project.lila> [--process slug] [--today YYYY-MM-DD] [--check] [--json]
+       lila process version show <project.lila> <id> [--today YYYY-MM-DD] [--json]
+       lila process version create <project.lila> --name name [--process slug] [--note text] [--dry-run] [--json]
+       lila process version set <project.lila> <id> [--name name] [--note text] [--state draft|in-review|released|archived]
+                             [--released-on date] [--valid-until date|--clear-valid-until] [--archive-previous]
+                             [--today YYYY-MM-DD] [--dry-run] [--json]
+       lila process version delete <project.lila> <id> [--dry-run] [--json]
+       lila process version recover <project.lila> <id> --as draft|process [--save-draft-as name|--discard-draft]
+                             [--dry-run] [--json]
+       lila process version compare <project.lila> <before|draft> <after|draft> [--visual] [--results]
+                             [--persons] [--json]
        lila scenario import <project.lila> <scenario> <sheet.xlsx|sheet.csv> [--process slug]
                             [--dry-run] [--json]
        lila scenario template <project.lila> <scenario> --out sheet.xlsx [--process slug] [--force]
@@ -158,12 +174,20 @@ const EN_USAGE = `Usage: lila validate <file.bpmn|project.lila> [--process slug]
        lila project show <project.lila> [--json]
        lila project create <path.lila> --name name --bpmn <file.bpmn> [--scenario name=file.json ...]
                            [--force] [--allow-unsimulatable] [--json]
+       lila project copy <project.lila> --out copy.lila [--without-attachments]
+                         [--without-records [--without-evidence]] [--force] [--json]
+       lila project limits <project.lila> [--attachment-bytes n] [--repository-bytes n] [--dry-run]
+                           [--json]
        lila catalog list <project.lila> [--type type] [--json]
        lila catalog show <project.lila> <id> [--type type] [--json]
        lila catalog create <project.lila> --type ${CATALOG_TYPES.join('|')}
                            --name name [--description text] [--attribute name=value ...]
                            [--unit-ref id] [--parent-ref id] [--external|--no-external] [--owner-ref id] [--url url]
+                           [--depends-on-ref id ...]
                            [--role-ref id ...] [--head|--no-head] [--position-ref id ...]
+                           [--component-ref id ...]
+                           [--data-field "name: description" ...]
+                           [--relation "id: label" ...]
                            [--control-ref id ...] [--evidence-ref id ...] [--kind kind] [--method method]
                            [--unit text] [--target number] [--tolerance number] [--direction token]
                            [--source token] [--metric token] [--scenario file]
@@ -174,7 +198,11 @@ const EN_USAGE = `Usage: lila validate <file.bpmn|project.lila> [--process slug]
                            [--description text] [--attribute name=value ...]
                            [--clear-attributes] [--unit-ref id] [--parent-ref id] [--external|--no-external]
                            [--owner-ref id] [--url url] [--role-ref id ...|--clear-role-refs]
+                           [--depends-on-ref id ...|--clear-depends-on-refs]
                            [--head|--no-head] [--position-ref id ...|--clear-position-refs]
+                           [--component-ref id ...|--clear-component-refs]
+                           [--data-field "name: description" ...|--clear-data-fields]
+                           [--relation "id: label" ...|--clear-relations]
                            [--control-ref id ...|--clear-control-refs] [--evidence-ref id ...|--clear-evidence-refs]
                            [--kind kind] [--method method] [--frequency frequency] [--key|--no-key]
                            [--unit text] [--target number] [--tolerance number] [--direction token]
@@ -183,9 +211,9 @@ const EN_USAGE = `Usage: lila validate <file.bpmn|project.lila> [--process slug]
                            [--band from=name ...|--clear-bands]
                            [--pool-link process=pool ...|--clear-pool-links] [--dry-run] [--json]
        lila catalog delete <project.lila> <id> [--type type] [--base-revision n]
-                           [--replace-with id|--remove-references] [--delete-measurements]
+                           [--replace-with id|--remove-references] [--delete-measurements] [--drop-evidence]
                            [--dry-run] [--json]
-       lila catalog usages <project.lila> [<id>] [--type type] [--json]
+       lila catalog usages <project.lila> [<id>] [--type type] [--versions] [--json]
        lila catalog adopt <project.lila> <ref> --type type [--name name] [--dry-run] [--json]
        lila catalog assess <project.lila> <risk id> --base-revision n [--type risk] [--scale id]
                            [--inherent L,I|--clear-inherent] [--residual L,I|--clear-residual]
@@ -193,6 +221,10 @@ const EN_USAGE = `Usage: lila validate <file.bpmn|project.lila> [--process slug]
        lila catalog export <project.lila> --out file.xlsx|file.csv [--type type] [--force]
        lila catalog import <project.lila> <sheet.xlsx|sheet.csv> [--type type] [--create-with-ids]
                            [--dry-run] [--json]
+       lila catalog attach <project.lila> <id> --file <path> --base-revision n [--drop-evidence] [--dry-run] [--json]
+       lila catalog detach <project.lila> <id> --base-revision n [--drop-evidence] [--dry-run] [--json]
+       lila catalog extract <project.lila> <id> --out <path> [--force] [--json]
+       lila catalog attachments <project.lila> [--verify] [--prune] [--json]
                           (every lila catalog subcommand also takes --locale en|es)
        lila risk heatmap <project.lila> [--scale id] [--basis inherent|residual] [--json|--csv]
        lila risk matrix <project.lila> [--json|--csv]
@@ -206,6 +238,15 @@ const EN_USAGE = `Usage: lila validate <file.bpmn|project.lila> [--process slug]
        lila insights impact <project.lila> --id id [--type type] [--csv out.csv]
                           (every lila insights subcommand also takes [--json] [--xlsx out.xlsx
                           [--force]] [--locale en|es] and, but for impact, [--persons])
+       lila map list <project.lila|folder> [--json] [--locale en|es]
+       lila map show <project.lila|folder> <map id> [--json] [--locale en|es]
+       lila quality list <project.lila> [--type t] [--kind k] [--state s] [--overdue]
+                          [--process slug [--element id] [--version id]] [--object type/id]
+                          [--audit id] [--finding id]
+       lila quality show <project.lila> <record id | type/id>
+       lila quality export <project.lila> --out file.xlsx [--force]
+                          (every lila quality subcommand also takes [--today YYYY-MM-DD]
+                          [--json] [--persons] [--locale en|es])
        lila kpi status <project.lila> [--process slug] [--today YYYY-MM-DD]
        lila kpi export <project.lila> --out file.xlsx|file.csv [--force]
        lila kpi import <project.lila> <sheet.xlsx|sheet.csv> [--replace] [--dry-run]
@@ -245,20 +286,28 @@ Commands:
              saved runs.
   project    show: lists the processes of a .lila, their scenarios and saved runs. Read only.
              create: makes a new .lila from a .bpmn and optional scenarios.
+             copy: copies a .lila, with or without its attached files. limits: shows or sets
+             the size limits of attached files.
   catalog    list, show, create, update, delete, usages and adopt the roles, units, systems
              and documents of a .lila's catalog (the MCP catalog tools). assess: rates a risk
              on a scale (assess_risk). export: the catalog as
              .xlsx (or one type as .csv). import: applies such a sheet (dry run with --dry-run).
-             See docs/CLI.md.
+             attach, detach, extract and attachments: the file of a document. See docs/CLI.md.
   risk       Read only: heatmap (of one scale; inherent basis by default), matrix (risks by
              controls, and what is not covered) and register (every risk, or the risks and
              controls of one process; --xlsx writes the whole register). See docs/CLI.md.
   insights   Read only: process (the card of one process), object (the card of a role, unit,
-             system, document, risk or control: where it is used), summary (what is missing
-             in the repository), sipoc (suppliers, inputs, tasks, outputs and customers of
-             a process) and impact (what a change to an object or a process reaches, step by
-             step). Names and ids of persons are left out unless --persons; they are
+             system, document, risk, control, product or data entity: where it is used),
+             summary (what is missing in the repository), sipoc (suppliers, inputs, tasks,
+             outputs and customers of a process) and impact (what a change to an object or a
+             process reaches, step by step). Names and ids of persons are left out unless
+             --persons; they are
              personal data, which an agent's model provider receives. See docs/CLI.md.
+  map        Read only: list the maps of a .lila or a project folder, or show one: its nodes,
+             links, relations and warnings. export map draws it as SVG. See docs/CLI.md.
+  quality    The project is only read: list the quality records of a .lila (audits, findings and
+             actions), show one, or export them all as a workbook. They are notes of your own work.
+             They do not show that a standard is met. See docs/CLI.md.
   mcp        Starts the MCP server over stdio (for Claude Code / Desktop). See docs/MCP.md.
 
 A model can be a .bpmn or a .lila project. With a .lila, a scenario is a .json path or, when no
@@ -300,6 +349,9 @@ export options:
                     the document only takes a current run and goes without results when there is
                     none.
   --scenario name   With latest, the run of that scenario (needed when several have one).
+  --version id      diagram, doc: the saved version with that id, as it was frozen, instead of the
+                    working draft; not with --run, --scenario or --overlay. --process is not
+                    needed, and one that is not the version's own is refused.
   --overlay o       diagram: colours it with a stored run of the project, as the app does:
                     bottlenecks (the canvas's bottleneck cut) or heatmap (Results' heat map).
   --force           Replaces existing files; without it nothing existing is overwritten.
@@ -329,6 +381,9 @@ process annotate options:
   --supplier t=id   unit=<id> or role=<id>, repeatable; replaces the suppliers of the process
                     (name the process or its pool). --clear-suppliers removes them.
   --customer t=id   The same for its customers; --clear-customers removes them.
+  --uses t=id       product=<id> or data-entity=<id>, repeatable; replaces what the element uses.
+                    --clear-uses removes them.
+  --makes t=id      The same for what it makes; --clear-makes removes them.
   --dry-run         Shows the result without writing.
 
 process import options:
@@ -370,6 +425,20 @@ project create options:
   --allow-unsimulatable  Keeps a model with validation errors, as a diagram that does not
                     simulate; the errors are printed as notes.
 
+project copy options:
+  --out file.lila   The copy. It takes every entry as it is, never merging into a file that exists.
+  --without-attachments  Leaves out every attached file; the documents keep their fields.
+  --without-records  Leaves out the quality records and their switch.
+  --without-evidence  With --without-records, leaves out the documents that are only evidence, with
+                    the files no other document refers to.
+  --force           Replaces an existing file (never the project itself).
+
+project limits options:
+  --attachment-bytes n, --repository-bytes n
+                    Writes the limit of one attached file, or of all of them, in bytes (1 to
+                    1073741824). Without them the limits are only printed. A limit removes nothing.
+  --dry-run         Shows the result without writing.
+
 mcp options:
   None. It speaks MCP over stdin/stdout; the paths of the tools resolve against the
   directory it was launched from. Not run by hand: the MCP client launches it.
@@ -382,7 +451,50 @@ General options:
 /** `count` with its noun, singular for one: «1 step», «2 steps». */
 const n = (count: number, one: string, many: string): string => `${count} ${count === 1 ? one : many}`;
 
+const VERSION_STATES = { draft: 'Draft', 'in-review': 'In review', released: 'Released', archived: 'Archived' };
+
 export const en: Catalog = {
+  versions: {
+    states: VERSION_STATES,
+    savedVersion: (name, state, date) => `Saved version "${name}". State: ${VERSION_STATES[state]}. Created on ${date} (UTC).`,
+    releasedOn: (date) => `Released on ${date}.`,
+    validUntil: (date) => `Valid until ${date}.`,
+    workingDraft: () => 'Working draft, not a saved version.',
+    releasedVersion: (name) => `Released version: "${name}".`,
+    fromDrafts: () => 'Made from the working drafts, not from saved versions.',
+    stateNote: () => 'The state is a label that anyone with this file can change. It does not prove an approval.',
+    textNote: () => 'This text travels with every copy of the file. Leave out the names of people.',
+    listNote: () => 'Versions live in this file. Two copies edited apart are not brought together on their own.',
+    beforeCreate: (bytes, packed) =>
+      `It will add ${bytes} to the project (${packed} in a .lila). Every copy of the file will carry what the process says now, even if you delete it later.`,
+    created: (name, bytes, packed) => `Version "${name}" created: ${bytes} (${packed} in a .lila).`,
+    createdSave: () => 'Save the project to keep it.',
+    expired: (date) => `Expired: it was valid until ${date}.`,
+    changed: () => 'The content changed after the version was created.',
+    missing: () => 'The content of this version is not in this copy.',
+    deleteConfirm: () => 'This cannot be undone.',
+    deleteSave: () => 'The version leaves the file when you save; until then, restoring a recovery copy brings it back.',
+    namesToday: () => "The names of roles, systems and documents are today's.",
+    errors: {
+      'no-version': (id) => `there is no version ${id}.`,
+      'unreadable-card': (file) => `the version file ${file} could not be read; fix it by hand first.`,
+      'no-process': (id) => `there is no process ${id} in the project.`,
+      invalid: (field) => `"${field}" is not valid.`,
+      'scenario-name': (name, other) =>
+        `the scenario "${name}" cannot be saved in a version: ${other === undefined ? 'its name is too long for a folder' : `it is equal to "${other}" on many systems`}. Rename it first.`,
+      'no-changes': (name, id) => `nothing changed since the version "${name}" (${id}).`,
+      transition: (from, to) => `a version cannot go from ${VERSION_STATES[from]} to ${VERSION_STATES[to]}.`,
+      'content-changed': () => 'the content changed after the version was created, so it cannot be released.',
+      'content-missing': () => 'the content of this version is not in this copy.',
+      'released-exists': (name, id) => `"${name}" (${id}) is released; archive it in the same step or first.`,
+      released: () => 'a released version cannot be deleted; archive it first.',
+      'draft-not-saved': () => 'the current draft is not saved in any version; save it as one or say that it can be discarded.',
+      'unreadable-scenario': (file) => `${file} could not be read and would be overwritten; fix or remove it by hand first.`,
+      'other-process': () => 'the two versions are of different processes.',
+      limit: (count, scope) => `${count} versions at most ${scope === 'process' ? 'in this process' : 'in this repository'}.`,
+      frozen: (repository) => `this file belongs to a saved version of ${repository}; open the repository instead.`,
+    },
+  },
   codes: {
     ...coreEn.codes,
 
@@ -462,6 +574,8 @@ export const en: Catalog = {
       `${element} (process ${process}): the ${relation} reference "${ref}" matches no ${type} object in the catalog; it is kept as it is.`,
     'W-REF-SIN-CATALOGO/tipo': (process, element, relation, ref) =>
       `${element} (process ${process}): the type of the ${relation} reference "${ref}" is neither role nor unit, so it points at no object; it is kept as it is.`,
+    'W-REF-SIN-CATALOGO/tipo-objeto': (process, element, relation, ref) =>
+      `${element} (process ${process}): the type of the ${relation} reference "${ref}" is neither product nor data-entity, so it points at no object; it is kept as it is.`,
     'W-ACTIVIDAD-SIN-RESPONSABLE': (process, element) =>
       `${element} (process ${process}): the activity has no Responsible role (lila:responsibility type="R").`,
     'W-REF-SIN-CATALOGO/objeto': (object, field, ref, expected, found) =>
@@ -473,6 +587,9 @@ export const en: Catalog = {
       `${object}: the ${pair} assessment has ${field} without ${partner}; it is kept as it is and not placed.`,
     'W-RIESGO-EVALUACION-INCOMPLETA/sin-escala': (object) => `${object}: the assessment has values and no scaleRef; it is kept as it is and not placed.`,
     'W-UNIDAD-EXTERNA': (object) => `${object}: "external" is not true or false; it counts as not marked and is kept as it is.`,
+    'W-SISTEMA-DEPENDENCIA': (object) => `${object}: dependsOnRefs is not a list of system ids; it is kept as it is.`,
+    'W-SISTEMA-DEPENDENCIA/propio': (object) => `${object}: dependsOnRefs lists the system itself; it is kept as it is and not drawn.`,
+    'W-PRODUCTO-CICLO': (object) => `${object}: it contains itself, directly or through its components; componentRefs is kept as it is.`,
     'W-ENLACE-POOL/proceso': (object, pool, process) =>
       `${object}: the resource pool link "${pool}" names process ${process}, which is not in the repository; it is kept as it is.`,
     'W-ENLACE-POOL/recurso': (object, process, pool) =>
@@ -483,9 +600,19 @@ export const en: Catalog = {
     'W-MEDICION-CONFLICTO': (file, count, date) => `${file}: ${count} different values for ${date}; none is used until one is chosen.`,
     'W-MEDICION-AMBITO': (file, count, process, element) =>
       `${file}: ${count} measurements are of ${element === undefined ? process : `${element} (process ${process})`}, which is not in the repository; they are kept as they are.`,
+    'W-REGISTRO-AUSENTE': (file, field, target) => `${file}: ${field} names ${target}, which is not in the repository; it is kept as it is.`,
+    'W-REGISTRO-ESTADO': (file, field, state) => `${file}: "${field}" does not fit the state ${state}; it is kept as it is.`,
+    'W-REGISTRO-ESTADO/accion': (file, state, action) => `${file}: the finding is ${state} and the action ${action} is still open.`,
+    'W-REGISTRO-FECHAS': (file, field, other) => `${file}: "${field}" is before "${other}"; it is kept as it is.`,
+    'W-REGISTRO-LIMITE': (count) => `${count} more warnings about quality records are left out (limit 1,000).`,
     'W-KPI-METRICA/unidad': (kpi, unit, metric) => `kpi/${kpi}: the unit "${unit}" does not fit the metric ${metric}; it has no value.`,
     'W-KPI-METRICA/nivel': (kpi, metric, process, element) =>
       `kpi/${kpi}: the metric ${metric} does not apply to ${element === undefined ? process : `${element} (process ${process})`}, where it is linked.`,
+
+    'W-VERSION-CAMBIADA': (file, name) => `${file}: ${name} changed after the version was created.`,
+    'W-VERSION-INCOMPLETA': (file, name) => `${file}: ${name} is missing; the version cannot be opened.`,
+    'W-VERSION-LIBERADAS': (count, process, ids) =>
+      `${count} versions of ${process} are released: ${ids}. None counts as the released one until the others are archived.`,
 
     'W-MAPA-ELEMENTO/nodo': (map, item) =>
       `node ${item} (map ${map}): the node is not valid (a missing or mistyped field, an unknown kind, a target without exactly one member, or an id that repeats an earlier one); it is not drawn and is kept in the file.`,
@@ -678,6 +805,12 @@ export const en: Catalog = {
     docNotInCatalog: (id) => `${id} (not in catalog)`,
     docContents: () => 'Contents',
     docPersonOmitted: () => 'a person (name left out)',
+    mapUsedBy: (count, partial) =>
+      partial ? `Used by at least ${n(count, 'process', 'processes')}` : count === 0 ? 'Used by no process' : `Used by ${n(count, 'process', 'processes')}`,
+    mapMadeBy: (count, partial) =>
+      partial ? `Made by at least ${n(count, 'process', 'processes')}` : count === 0 ? 'Made by no process' : `Made by ${n(count, 'process', 'processes')}`,
+    mapMadeAndUsedBy: (made, used, partial) => `Made by: ${made}${partial ? '+' : ''} · Used by: ${used}${partial ? '+' : ''}`,
+    mapRelationsLeftOut: (count) => `${n(count, 'relation is', 'relations are')} left out (limit 4,000).`,
     docUnknownValue: () => 'a value Lila does not know',
 
     riskReportTitle: () => 'Risk and control report',
@@ -911,8 +1044,10 @@ export const en: Catalog = {
       `warning: "${file}" declares the encoding ${declared}, which does not match its bytes; it was read as ${readAs}. Check the accented names.`,
     encodingReplaced: (file: string, readAs: string) =>
       `warning: "${file}" has bytes that are not valid ${readAs}; they were replaced by U+FFFD. Check the names.`,
-    lilaChecksum: (entry) => `the .lila archive is damaged: ${entry} does not match its checksum. Nothing was changed. Open a backup or a recovery copy, or ask for the file again.`,
-    lilaInflated: () => 'the file is intact, but it would take 2 GiB or more once unpacked, which is the limit of a .lila. It was not changed. It can be unzipped with any ZIP tool and the folder opened as a project, which has no such limit.',
+    lilaChecksum: (entry) => `the .lila archive is damaged: ${entry} does not match its checksum. Nothing was changed. Open a backup or a recovery copy, or ask for the file again. To rescue the other files: unzip a copy, remove from the folder that file and any other that unzip reports as damaged, and open the folder as a project (if it does not open, try each folder inside "processes").`,
+    lilaInflated: () => 'the file says it would take 2 GiB or more once unpacked, which is the limit of a .lila. It was not changed. It can be unzipped with any ZIP tool and the folder opened as a project, which has no such limit.',
+    lilaNewerVersion: (file, version) =>
+      `nothing was written: ${file} declares format version ${version}, which this version of Lila Modeler cannot read (a newer one may have written it). Choose another name.`,
     lilaUnreadable: (file, detail) => `${file} cannot be opened as a .lila project: ${detail}`,
     lilaScenarioNotFound: (name, slug, file, available) =>
       `there is no file "${name}" and no scenario of that name in process "${slug}" of ${file}; ` +
@@ -926,11 +1061,23 @@ export const en: Catalog = {
       `"${name}" is not a scenario name inside a .lila: use a flat <name>.scenario.json, without folders.`,
     lilaBusy: (file) =>
       `another program is saving ${file} right now; nothing was written. Try again in a moment.`,
+    lilaModelNotUtf8: (file, entry) =>
+      `"${entry}" in ${file} is not UTF-8, so this change would replace its original characters with unreadable ones; nothing was written. Convert that model to UTF-8 and import it again with "lila process import --replace", or open the project in the app, correct the names and save.`,
+    lilaReadOnly: (file) =>
+      `${file} is read-only; nothing was written. Make it writable, or save to another file.`,
+    lilaBrokenLink: (file) =>
+      `${file} is a symbolic link that leads to no file; nothing was written. Point it at an existing file, or remove the link.`,
     lilaChangedOnDisk: (file) =>
       `${file} changed on disk while this call was working on it; nothing was written. Try again.`,
 
     exportNeedsLila: (file) => `${file} is not a .lila project or a project folder (one with lila-project.json): an export is read from one of them.`,
     reportNeedsLila: (file) => `${file} is not a .lila project: the manual and the risk report are exported from one.`,
+    exportVersionUnknown: (id, slug, file, versions) =>
+      `process "${slug}" of ${file} has no version "${id}"; ` + (versions === '' ? 'it has no versions.' : `its versions are: ${versions}.`),
+    exportVersionWithRun: () =>
+      'a saved version holds no run: pass --version without --run, --scenario or --overlay (`version` without `run`, `scenario` or `overlay` in MCP).',
+    exportVersionNeedsProject: () => 'a version only applies to a .lila project or a project folder.',
+    exportVersionNeedsKind: () => '--version only applies to export diagram and export doc.',
     exportRunUnknown: (id, slug, file, runs) =>
       `process "${slug}" of ${file} has no run "${id}"; ` + (runs === '' ? 'it has no stored runs.' : `its runs are: ${runs}.`),
     exportNoRun: (file, slug, scenario) =>
@@ -967,8 +1114,8 @@ export const en: Catalog = {
     exportAlreadyWritten: (files) => `Already written: ${files}.`,
     exportTargetExists: (target) => `${target} already exists; nothing was written. Pass --force (\`overwrite\` in MCP) to replace it.`,
     exportNotDirectory: (path) => `cannot write into ${path}: it is a file, not a directory.`,
-    exportUnknownKind: (kind) => `unknown export "${kind}": expected diagram, doc, results, manual or risk-report.`,
-    exportPaths: () => 'diagram|doc|results|manual|risk-report and a <model.bpmn|project.lila>',
+    exportUnknownKind: (kind) => `unknown export "${kind}": expected diagram, doc, results, map, manual or risk-report.`,
+    exportPaths: () => 'diagram|doc|results|map|manual|risk-report and a <model.bpmn|project.lila>',
     exportInvalidFormat: (value, accepted) =>
       value === '' ? `choose a format with --format: ${accepted}.` : `--format only accepts: ${accepted}; got "${value}".`,
     exportOutRequired: (kind) => `lila export ${kind} needs --out <path>.`,
@@ -1083,7 +1230,7 @@ export const en: Catalog = {
       `Created process "${name}" (${slug}) in ${newFile ? 'the new file ' : ''}${file}: ${n(steps, 'step', 'steps')}, ${n(lanes, 'lane', 'lanes')}, base scenario as-is.scenario.json.`,
     processDryRun: (name, slug, file, steps, lanes, newFile) =>
       `Dry run: would create process "${name}" (${slug}) in ${newFile ? 'the new file ' : ''}${file}: ${n(steps, 'step', 'steps')}, ${n(lanes, 'lane', 'lanes')}. Nothing was written.`,
-    processUnknownSubcommand: (sub) => `unknown subcommand "${sub}"; use create, show, edit, annotate, raci, export-bpmn, import or attribute.`,
+    processUnknownSubcommand: (sub) => `unknown subcommand "${sub}"; use create, show, edit, annotate, raci, export-bpmn, import, attribute or version.`,
     processMissingOption: (option) => `missing ${option}.`,
     processShowHeader: (name, slug) => `Process "${name}" (${slug})`,
     processShowLanes: (lanes) => `Lanes: ${lanes}`,
@@ -1108,8 +1255,14 @@ export const en: Catalog = {
       `the attribute ${attribute} of "${element}" is not BPMN and would be written without its prefix; remove it, write it without the prefix, or give it a namespace of its own`,
     lossDanglingRef: (property, ref, element) =>
       `"${element}" refers to "${ref}" (${property}), an id no element has, and what this change makes of "${element}" has no place for that reference; remove the reference from the model first, or leave "${element}" out of the change`,
+    lossListAttribute: (tag, id, line) =>
+      `line ${line}: <${tag}>${id === '' ? '' : ` "${id}"`} writes its list "options" as an XML attribute, which cannot be kept; put one <lila:option value="…"/> element inside it for each option`,
     lossOther: (detail) => `${detail} (the BPMN reader would drop this content; remove or correct it in the file)`,
     prefixInUse: (prefix, iri) => `this file uses the prefix "${prefix}" for ${iri}, so it cannot be written.`,
+    unreadableContentMissing: () => 'the content of this version is not in this copy.',
+    unreadableNotXml: () => 'the diagram is not XML, or is cut short.',
+    unreadableNoDefinitions: () => 'the file is XML but not a BPMN diagram.',
+    unreadableTooDeep: () => 'the diagram has content nested more than 200 levels deep.',
     editUnknownId: (id) => `"${id}" is not the id of an element of the model.`,
     editNotAStep: (id, type) => `"${id}" is a ${type}, not a step (task, gateway, event or sub-process).`,
     editOtherProcess: (id, process) => `"${id}" is not in the process being edited (${process}).`,

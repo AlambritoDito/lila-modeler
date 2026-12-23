@@ -31,6 +31,7 @@ flujo de abajo con una entrevista ([`MCP.md`](MCP.md#recursos-y-prompt)).
 | 7. Entregar | `export_document`, `export_results`, `export_diagram`, `export_manual`, `export_risk_report` | `lila export doc|results|diagram|manual|risk-report` |
 | 8. Mostrarlo | abrir el `.lila` en la app; se recarga con cada escritura posterior | `open -a "Lila Modeler" archivo.lila` (macOS) |
 | En cualquier momento: ordenar | `rename_process`, `delete_process`, `rename_scenario`, `delete_scenario` | `lila process rename\|delete`, `lila scenario rename\|delete` |
+| Antes de editar, y para volver atrás: versiones | `list_process_versions`, `get_process_version`, `create_process_version`, `update_process_version`, `delete_process_version`, `recover_process_version`, `compare_process_versions` | `lila process version list\|show\|create\|set\|delete\|recover\|compare` |
 
 Dos reglas dan forma al flujo:
 
@@ -74,6 +75,12 @@ un nombre de archivo), y `delete_process` y `delete_scenario` quitan un proceso 
 sus corridas guardadas. Los borrados rechazan, sin escribir nada, lo que rompería el proyecto: el
 último proceso o escenario, un proceso al que llama otro, un escenario del que heredan otros.
 Pruébalos antes con `dryRun: true` (ver [Renombrar y borrar](MCP.md#renombrar-y-borrar)).
+
+Cuando el proyecto lleva registros de calidad (auditorías, hallazgos y acciones),
+`list_quality_records` y `get_quality_record` los leen, y `export_quality_records` los escribe
+todos en un libro; ninguna herramienta escribe un registro. Sus textos
+llegan a tu proveedor del modelo tal como están escritos, un estado es solo lo que alguien anotó y
+nada de eso demuestra que se cumpla una norma (ver [Registros de calidad](MCP.md#registros-de-calidad)).
 
 ### 1. De la entrevista al esquema
 
@@ -147,6 +154,9 @@ Luego `annotate_element` lo rellena por nombre, `"attributes": { "Nivel de riesg
 el documento del proceso lo imprime bajo el elemento. Repetir `define_attribute` con la misma
 definición no cambia nada; cambiarle el tipo o quitarle opciones quita los valores que ya no
 encajan, y `removedValues` dice cuáles.
+
+Un `document` que es evidencia de un registro de calidad rechaza su borrado (`delete_catalog_object`)
+hasta que pasas `dropEvidence`. Pregunta antes a la persona: se pierde aquello en que se basó el registro.
 
 ### 5. El escenario
 
@@ -344,6 +354,9 @@ Agentes, la CLI y la app de escritorio pueden trabajar sobre el mismo `.lila`:
   tiene más de 3 segundos, la llamada falla con `E-ARCHIVO-OCUPADO` («otro programa está guardando
   … ahora mismo; no se escribió nada. Vuelve a intentarlo en un momento.»). Un candado sin tocar por 10 segundos se toma como restos de un fallo y
   se borra.
+- **Enlaces y archivos de solo lectura.** Un `.lila` que es un enlace simbólico se escribe a
+  través de él, y el enlace sigue siéndolo. Un archivo de solo lectura, o un enlace que no lleva a
+  ningún archivo, se rechaza y no se escribe nada.
 - **Cambió en disco.** Si el archivo cambió entre la lectura y la escritura de la tool, no se
   escribe nada y la llamada falla («… cambió en disco mientras esta llamada trabajaba con él; no se
   escribió nada. Vuelve a intentarlo.»). Vuelve a llamarla: lee el archivo nuevo. La corrida guardada es

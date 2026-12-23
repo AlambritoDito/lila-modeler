@@ -16,7 +16,7 @@ import {
 } from '@lila-modeler/engine/project';
 import { describe, expect, it } from 'vitest';
 import { rewrittenProcesses } from './catalogDelete';
-import { editedSince, nextCatalogUndo, recordCatalogChange, undoCatalogChange } from './catalogUndo';
+import { editedSince, measurementUndo, nextCatalogUndo, recordCatalogChange, undoCatalogChange } from './catalogUndo';
 
 const xml = (rol: string): string => `<?xml version="1.0" encoding="UTF-8"?>
 <bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:lila="https://lila-modeler.org/schema/bpmn/1" id="D" targetNamespace="urn:t">
@@ -127,6 +127,19 @@ describe('catalog undo', () => {
     // The very object of before: the change state of the app says nothing changed.
     expect(deshecho.measurements!.find((f) => f.id === uno.object.id)).toBe(medido.measurements!.find((f) => f.id === uno.object.id));
     expect(deshecho.measurements!.find((f) => f.id === dos.object.id)).toEqual(list(dos.object.id, 3));
+  });
+
+  it('a write of measurements goes back to the file it found, or to none; another KPI, the catalog and the processes stay (#970)', () => {
+    const list = (id: string, value: number) => ({ formatVersion: 1 as const, type: 'kpi-observation' as const, id, measurements: [{ date: '2026-10-31', value, source: 'manual' as const }] });
+    const uno = createCatalogObject(V2, { type: 'kpi', name: 'Time' }).document;
+    const antes = withMeasurements(uno, [list('constructor', 1), list('kpi-b', 2)]);
+    const drawn = (doc: typeof antes) => withProcesses(doc, processesOf(doc).map((p) => ({ ...p, model: { ...p.model, revision: 9 } })));
+    const deshecho = undoCatalogChange(drawn(withMeasurements(uno, [list('constructor', 5), list('kpi-b', 3)])), measurementUndo(antes, 'constructor'));
+    expect(deshecho.measurements).toEqual([list('constructor', 1), list('kpi-b', 3)]);
+    expect(processesOf(deshecho).map((p) => p.model.revision)).toEqual(processesOf(antes).map(() => 9));
+    expect(undoCatalogChange(withMeasurements(uno, [list('constructor', 5)]), measurementUndo(uno, 'constructor'))).not.toHaveProperty('measurements');
+    // All deleted: the file comes back.
+    expect(undoCatalogChange(uno, measurementUndo(antes, 'constructor')).measurements).toEqual([list('constructor', 1)]);
   });
 
   it('keeps, by slug, how to put the references back on a live canvas and the revision the change left each process at (#675)', async () => {

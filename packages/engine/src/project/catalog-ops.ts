@@ -1,7 +1,8 @@
 /**
  * Operations on the catalog of a repository (#672, RM-01 § 2.3, § 3.4, § 5.4): list, read, create,
  * update, delete and adopt catalog objects. One mechanism for the known catalog types (role, unit,
- * system, document, position, person, risk scale, risk, control, KPI).
+ * system, document, position, person, risk scale, risk, control, KPI, product, data
+ * entity).
  *
  * Every operation is pure: it takes a document and returns a new one plus a change summary, and
  * never mutates its input, so a caller can keep the previous document as an undo snapshot (#93)
@@ -13,6 +14,7 @@
  * `LILA-REVISION` to the public codes of ADR-032.
  */
 import { rewriteCatalogReferences, type CatalogReference } from '../bpmn/annotate.js';
+import { agentToolMessages, type Locale } from '../messages/index.js';
 import {
   canonicalCatalogObject,
   CATALOG_TYPES,
@@ -29,13 +31,20 @@ import {
   type CatalogAttribute,
   type CatalogObject,
 } from './catalog.js';
+import { ENTRY_KEYS } from './catalog-cells.js';
+import { tooDeep } from './entry-lines.js';
+import { components, mapIndex, type MapUse } from './map-index.js';
+import { rewriteObjectNodes } from './map-ops.js';
+import { MAP_OBJECT_TYPES } from './map-registry.js';
+import { withMaps } from './maps.js';
 import { measurementPath, withMeasurements } from './measurements.js';
 import { isPoolLink, poolLinkKey } from './pool-links.js';
+import { excludedRecordFiles, qualityEnabled } from './quality.js';
 import { unitsUnder } from './raci-view.js';
 import { processesOf, withProcesses } from './repository.js';
 import type { ProcessDocument, ProjectDocument } from './types.js';
 import { upgradesToVersion3, withCatalog } from './upgrade.js';
-import { catalogKey, expectedTypeOf, REFERENCE_FIELDS, referencesOf, usageIndex, type CatalogUse, type ReferenceTable } from './usage.js';
+import { catalogKey, entryKey, expectedTypeOf, ofProcess, REFERENCE_FIELDS, referencesOf, refOfEntry, usageIndex, type CatalogUse, type ReferenceTable } from './usage.js';
 
 /** Stable codes of a refused catalog operation (see the header). */
 export type CatalogErrorCode = 'LILA-NO-OBJECT' | 'LILA-REVISION' | 'LILA-OBJECT-IN-USE' | 'LILA-CATALOG';
@@ -45,17 +54,21 @@ export type CatalogProblem =
   | { readonly reason: 'no-object'; readonly id: string; readonly type?: string }
   | { readonly reason: 'ambiguous-id'; readonly id: string; readonly types: readonly string[] }
   | { readonly reason: 'revision'; readonly id: string; readonly expected: number; readonly actual: number }
-  | { readonly reason: 'in-use'; readonly type: string; readonly id: string; readonly uses: readonly CatalogUse[] }
+  /** `uses`: those of the usage index, then the map nodes that show the object (RM-07 § 10.3). */
+  | { readonly reason: 'in-use'; readonly type: string; readonly id: string; readonly uses: readonly (CatalogUse | MapUse)[] }
   | { readonly reason: 'unknown-type'; readonly type: string }
   | { readonly reason: 'read-only'; readonly type: string; readonly id: string }
   | { readonly reason: 'unknown-field'; readonly type: string; readonly field: string }
   | { readonly reason: 'invalid'; readonly detail: string }
   | { readonly reason: 'replace-and-remove' }
   | { readonly reason: 'replace-self'; readonly id: string }
+  | { readonly reason: 'self-reference'; readonly id: string }
   | { readonly reason: 'replace-type'; readonly id: string; readonly type: string; readonly replaceWith: string; readonly replaceType: string }
   | { readonly reason: 'already-resolved'; readonly type: string; readonly id: string }
   | { readonly reason: 'empty-ref' }
   | { readonly reason: 'parent-cycle'; readonly id: string; readonly parentRef: string }
+  /** RM-08 § 2: `component` is the product `id` or contains it. */
+  | { readonly reason: 'component-cycle'; readonly id: string; readonly component: string }
   | { readonly reason: 'no-reference'; readonly field: string; readonly type: string; readonly id: string; readonly found?: string }
   | { readonly reason: 'duplicate-reference'; readonly field: string; readonly id: string }
   | { readonly reason: 'scale-in-use'; readonly id: string; readonly risks: readonly string[] }
@@ -64,7 +77,13 @@ export type CatalogProblem =
   /** A KPI with measurements (RM-05 § 10.4): deleting it needs `deleteMeasurements`. */
   | { readonly reason: 'has-measurements'; readonly id: string; readonly count: number }
   /** A KPI whose measurement file was excluded because it could not be read. */
-  | { readonly reason: 'unreadable'; readonly id: string; readonly file: string };
+  | { readonly reason: 'unreadable'; readonly id: string; readonly file: string }
+  /**
+   * A document that is, or may be, evidence of a quality record (RM-10 § 5.3): `records` loaded ones
+   * name it, `files` are the record files that could not be read, `attachment` says that it has a
+   * file and `off` that the records are turned off.
+   */
+  | { readonly reason: 'is-evidence'; readonly id: string; readonly records: number; readonly files: readonly string[]; readonly attachment: boolean; readonly off: boolean };
 
 const CODE_OF: Readonly<Record<CatalogProblem['reason'], CatalogErrorCode>> = {
   'no-object': 'LILA-NO-OBJECT',
@@ -77,10 +96,12 @@ const CODE_OF: Readonly<Record<CatalogProblem['reason'], CatalogErrorCode>> = {
   invalid: 'LILA-CATALOG',
   'replace-and-remove': 'LILA-CATALOG',
   'replace-self': 'LILA-CATALOG',
+  'self-reference': 'LILA-CATALOG',
   'replace-type': 'LILA-CATALOG',
   'already-resolved': 'LILA-CATALOG',
   'empty-ref': 'LILA-CATALOG',
   'parent-cycle': 'LILA-CATALOG',
+  'component-cycle': 'LILA-CATALOG',
   'no-reference': 'LILA-CATALOG',
   'duplicate-reference': 'LILA-CATALOG',
   'scale-in-use': 'LILA-CATALOG',
@@ -88,6 +109,7 @@ const CODE_OF: Readonly<Record<CatalogProblem['reason'], CatalogErrorCode>> = {
   'replace-scale': 'LILA-CATALOG',
   'has-measurements': 'LILA-CATALOG',
   unreadable: 'LILA-CATALOG',
+  'is-evidence': 'LILA-CATALOG',
 };
 
 function englishOf(problem: CatalogProblem): string {
@@ -119,6 +141,8 @@ function englishOf(problem: CatalogProblem): string {
       return 'give replaceWith or removeReferences, not both.';
     case 'replace-self':
       return `${problem.id} cannot replace itself.`;
+    case 'self-reference':
+      return `system/${problem.id} cannot depend on itself.`;
     case 'replace-type':
       return `${problem.replaceWith} is a ${problem.replaceType}, not a ${problem.type} like ${problem.id}.`;
     case 'already-resolved':
@@ -127,6 +151,8 @@ function englishOf(problem: CatalogProblem): string {
       return 'the reference to adopt is empty.';
     case 'parent-cycle':
       return `unit/${problem.parentRef} is unit/${problem.id} or under it: as its parent it would close a parentRef cycle.`;
+    case 'component-cycle':
+      return `product/${problem.component} is product/${problem.id} or contains it: as its component it would close a loop of components.`;
     case 'no-reference':
       return problem.type === 'process'
         ? `the ${problem.field} reference "${problem.id}" matches no process of the repository.`
@@ -143,7 +169,22 @@ function englishOf(problem: CatalogProblem): string {
       return `kpi/${problem.id} has measurements (${problem.count}); delete it with deleteMeasurements to delete them too.`;
     case 'unreadable':
       return `the measurements of kpi/${problem.id} (${problem.file}) could not be read, so it cannot be deleted; fix or remove that file by hand first.`;
+    case 'is-evidence':
+      return evidenceText(problem, 'en');
   }
+}
+
+/** The text of an `is-evidence` refusal: the sentences of RM-10 § 5.3 that apply, in its order. */
+export function evidenceText({ id, records, files, attachment, off }: Extract<CatalogProblem, { reason: 'is-evidence' }>, locale: Locale): string {
+  const T = agentToolMessages(locale);
+  return [
+    T.evidenceNothingChanged(`document/${id}`),
+    ...(records > 0 ? [T.evidenceOfRecords(records)] : []),
+    ...(files.length > 0 ? [T.evidenceUnreadableFiles(files)] : []),
+    ...(attachment ? [T.evidenceFileLeaves()] : []),
+    ...(off ? [T.evidenceRecordsOff()] : []),
+    T.evidenceConfirm(),
+  ].join(' ');
 }
 
 /** A refused catalog operation. Nothing was changed: operations are pure. */
@@ -163,6 +204,8 @@ export interface CatalogChange {
   readonly deleted: readonly string[];
   /** The processes whose model was rewritten, with how many references changed in each. */
   readonly processes: readonly { readonly slug: string; readonly process?: string; readonly references: number }[];
+  /** The ids of the maps rewritten (RM-07 § 10.3); only when there are any. */
+  readonly maps?: readonly string[];
   /** `true` when the operation takes a version 1 or 2 document to version 3 (RM-01 § 1.3). */
   readonly wouldUpgrade: boolean;
 }
@@ -174,13 +217,15 @@ export interface CatalogOperationResult {
   readonly object: CatalogObject;
   readonly changed: boolean;
   readonly change: CatalogChange;
+  /** With `change.maps`: how many nodes were rewritten in each of those maps, by map id. */
+  readonly mapNodes?: ReadonlyMap<string, number>;
 }
 
 /**
  * The editable fields of an object, by name. On create a field left out is not set; on update a
  * field left out stays, and `null` removes an optional one. The type fields are those of
- * RM-01 § 2.2 and RM-03 § 4 (`unitRef`, `parentRef`, `ownerRef`, `url`, `roleRefs`, `head`,
- * `positionRefs`, `external`); a list is replaced whole.
+ * RM-01 § 2.2, RM-03 § 4 and RM-07 § 5 (`unitRef`, `parentRef`, `ownerRef`, `url`, `dependsOnRefs`, `roleRefs`, `head`,
+ * `positionRefs`, `external`) and RM-08 § 2 and § 3 (`componentRefs`, `dataFields`, `relatesTo`); a list is replaced whole.
  */
 export interface CatalogFields {
   readonly name?: string | undefined;
@@ -193,7 +238,7 @@ export interface CatalogFields {
 export const SETTABLE: Readonly<Record<string, readonly string[]>> = {
   role: ['unitRef', 'poolLinks'],
   unit: ['parentRef', 'external'],
-  system: ['ownerRef', 'url'],
+  system: ['ownerRef', 'url', 'dependsOnRefs'],
   document: ['ownerRef', 'url'],
   position: ['unitRef', 'roleRefs', 'head'],
   person: ['positionRefs'],
@@ -202,6 +247,8 @@ export const SETTABLE: Readonly<Record<string, readonly string[]>> = {
   risk: TYPE_FIELDS.risk,
   control: ['ownerRef', 'kind', 'method', 'frequency', 'key', 'evidenceRefs'],
   kpi: TYPE_FIELDS.kpi,
+  product: TYPE_FIELDS.product,
+  'data-entity': TYPE_FIELDS['data-entity'],
 };
 /** Every field a request may name: a type that does not take one refuses it (`unknown-field`). */
 const TYPE_FIELD_NAMES = [...new Set([...Object.values(SETTABLE).flat(), ...TYPE_FIELDS.risk])];
@@ -263,7 +310,7 @@ function applyFields(base: CatalogObject, fields: CatalogFields): CatalogObject 
     if (value === undefined) continue;
     if (!settable.includes(field)) fail({ reason: 'unknown-field', type: base.type, field });
     const reference = REFERENCE_FIELDS[base.type]?.[field];
-    if (reference !== undefined && reference.many !== true && value !== null && !isCatalogId(value)) {
+    if (reference !== undefined && reference.many === undefined && value !== null && !isCatalogId(value)) {
       fail({ reason: 'invalid', detail: `"${field}" must be the id of an object (^[a-z0-9][a-z0-9-]{0,63}$).` });
     }
     // #1005: `external` has no read rule (a value of another tool keeps the unit editable), so it is checked here.
@@ -272,12 +319,14 @@ function applyFields(base: CatalogObject, fields: CatalogFields): CatalogObject 
       if (value === false && base[field] === false) continue; // a stored `false` is not rewritten
     }
     // An absent boolean is `false` and an absent list is empty: neither is stored (RM-03 § 4.1).
-    const list = reference?.many === true || field === 'bands' || field === 'poolLinks';
+    const list = reference?.many !== undefined || field === 'bands' || field === 'poolLinks' || field === 'dataFields';
     const empty = field === 'head' || field === 'key' || field === 'external' ? value === false : list && Array.isArray(value) && value.length === 0;
     // A list is copied, and so is each band: the caller's objects never become the document's.
     const copy = (entry: unknown): unknown => (typeof entry === 'object' && entry !== null ? { ...entry } : entry);
     set(field, empty ? null : Array.isArray(value) ? (value as unknown[]).map(copy) : value);
   }
+  // First: it refuses what nests too deeply for `listWriteProblem` to compare.
+  writeEntries(base, out);
   const listProblem = listWriteProblem(base, out as CatalogObject);
   if (listProblem !== null) fail(listProblem);
   writePoolLinks(base, out);
@@ -357,6 +406,75 @@ function writeBands(base: CatalogObject, out: Record<string, unknown>): void {
   });
 }
 
+/** Leaves the data fields and the relations being written as RM-08 § 3.4 says. */
+function writeEntries(base: CatalogObject, out: Record<string, unknown>): void {
+  if (base.type === 'data-entity') for (const [field, [head, rest]] of Object.entries(ENTRY_KEYS)) writeEntryList(base, out, field, head, rest);
+}
+
+/**
+ * One list of entries: an entry with only the known members `head` and `rest` is
+ * written as the stored one with the same two, its other members included, each
+ * stored entry answering for one; any other is written as given, the known members first. A value
+ * that is not a list of objects is left for the field rules.
+ */
+function writeEntryList(base: CatalogObject, out: Record<string, unknown>, field: string, head: string, rest: string): void {
+  type Entry = Record<string, unknown>;
+  const isEntry = (entry: unknown): entry is Entry => typeof entry === 'object' && entry !== null && !Array.isArray(entry);
+  const value = out[field];
+  // A longer list is refused by the field rules: no work over it first.
+  if (!Array.isArray(value) || value.length > 100 || !value.every(isEntry)) return;
+  const before: unknown[] = Array.isArray(base[field]) ? base[field] : [];
+  const ordered = (entry: Entry): Entry =>
+    Object.fromEntries([
+      ...[head, rest].flatMap((member) => (entry[member] === undefined ? [] : [[member, entry[member]] as const])),
+      ...Object.entries(entry).filter(([member]) => member !== head && member !== rest),
+    ]);
+  const written = value.map(ordered);
+  // Other members can come from an MCP call, which has no depth check of its own, and writing recurses over them.
+  const refuse = (): never => fail({ reason: 'invalid', detail: `"${field}" is nested too deeply.` });
+  let texts: string[];
+  try {
+    texts = written.map((entry) => JSON.stringify(entry));
+  } catch {
+    return refuse();
+  }
+  // As stored: nothing to check or to match.
+  if (JSON.stringify(value) === JSON.stringify(base[field])) return;
+  // Within the list, as the JSON of a sheet cell has it: what is written here must import back.
+  if (texts.some((text) => tooDeep(`[${text}]`))) refuse();
+  const stored = before.filter(isEntry);
+  const free = new Set(stored);
+  const queues = (key: (entry: Entry) => string): Map<string, Entry[]> => {
+    const found = new Map<string, Entry[]>();
+    for (const entry of stored) {
+      const list = found.get(key(entry));
+      if (list === undefined) found.set(key(entry), [entry]);
+      else list.push(entry);
+    }
+    // Reversed, so that `pop` takes them in their order.
+    for (const list of found.values()) list.reverse();
+    return found;
+  };
+  const known = (entry: Entry): string => JSON.stringify([entry[head], entry[rest]]);
+  const own = (entry: Entry): boolean => Object.keys(entry).some((member) => member !== head && member !== rest);
+  // An entry given with members of its own that is one stored entry answers for it first.
+  const whole = queues((entry) => JSON.stringify(ordered(entry)));
+  written.forEach((entry, at) => {
+    const same = own(entry) ? whole.get(texts[at]!)?.pop() : undefined;
+    if (same !== undefined) free.delete(same);
+  });
+  const matching = queues(known);
+  out[field] = written.map((entry) => {
+    if (own(entry)) return entry;
+    const list = matching.get(known(entry));
+    let old = list?.pop();
+    while (old !== undefined && !free.has(old)) old = list!.pop();
+    if (old === undefined) return entry;
+    free.delete(old);
+    return old;
+  });
+}
+
 /**
  * Refuses a pair `after` adds to `poolLinks` whose process is not in `document` (RM-03 § 8.2,
  * `no-reference`). The pool itself is not looked for: scenarios are edited separately.
@@ -374,10 +492,32 @@ export function assertPoolLinkProcesses(document: ProjectDocument, after: Catalo
   }
 }
 
+/** `listWriteProblem` for the list of entries `value`, `old` as stored. */
+function entriesWriteProblem(after: CatalogObject, field: string, value: unknown, old: unknown): CatalogProblem | null {
+  // The rules of the field first: they bound the list, and what does not hold is `invalid` before it is a repeat.
+  const detail = catalogFieldProblems(after).find((problem) => problem.startsWith(`"${field}" `));
+  if (detail !== undefined) return { reason: 'invalid', detail };
+  if (JSON.stringify(value) === JSON.stringify(old)) return null;
+  const stored = new Set<unknown>(Array.isArray(old) ? old.map(refOfEntry) : []);
+  const entries = value as readonly { readonly ref: string }[];
+  if (!entries.every(({ ref }) => isCatalogId(ref) || stored.has(ref))) {
+    return { reason: 'invalid', detail: `"${field}" must hold in "ref" the id of an object (^[a-z0-9][a-z0-9-]{0,63}$).` };
+  }
+  const seen = new Set<string | null>();
+  for (const entry of entries) {
+    const key = entryKey(entry);
+    if (seen.has(key)) return { reason: 'duplicate-reference', field, id: entry.ref };
+    seen.add(key);
+  }
+  return null;
+}
+
 /**
  * Why a list reference field cannot be written as `after` has it (RM-03 § 4.1, § 8.2): a repeated id
- * (`duplicate-reference`), or an added entry outside the id grammar (`invalid`). `null` when it can,
- * and for a list left as `before` stores it: stored ids are never re-checked.
+ * (`duplicate-reference`), an entry that is not text or an added one outside the id grammar (`invalid`),
+ * or a system that adds itself to `dependsOnRefs` (`self-reference`, RM-07 § 5). `null` when it can,
+ * and for a list left as `before` stores it: stored ids are never re-checked. In a list of entries
+ * (RM-08 § 3.3) the id is the `ref` of each, and what may not repeat is the `ref` with its `label`.
  * @internal exported for its test.
  */
 export function listWriteProblem(before: CatalogObject, after: CatalogObject, table: ReferenceTable = REFERENCE_FIELDS): CatalogProblem | null {
@@ -385,9 +525,15 @@ export function listWriteProblem(before: CatalogObject, after: CatalogObject, ta
   for (const [field, { many }] of Object.entries(table[after.type]!)) {
     const value = Object.hasOwn(after, field) ? after[field] : undefined;
     const old = Object.hasOwn(before, field) ? before[field] : undefined;
-    if (many !== true || value === undefined || JSON.stringify(value) === JSON.stringify(old)) continue;
+    if (many === undefined || value === undefined) continue;
+    if (many === 'entries') {
+      const problem = entriesWriteProblem(after, field, value, old);
+      if (problem !== null) return problem;
+      continue;
+    }
+    if (JSON.stringify(value) === JSON.stringify(old)) continue;
     const stored = new Set<unknown>(Array.isArray(old) ? old : []);
-    if (!Array.isArray(value) || !value.every((id) => stored.has(id) || isCatalogId(id))) {
+    if (!Array.isArray(value) || !value.every((id) => isCatalogId(id) || (typeof id === 'string' && stored.has(id)))) {
       return { reason: 'invalid', detail: `"${field}" must be a list of object ids (^[a-z0-9][a-z0-9-]{0,63}$).` };
     }
     const seen = new Set<string>();
@@ -395,6 +541,7 @@ export function listWriteProblem(before: CatalogObject, after: CatalogObject, ta
       if (seen.has(id)) return { reason: 'duplicate-reference', field, id };
       seen.add(id);
     }
+    if (field === 'dependsOnRefs' && seen.has(after.id) && !stored.has(after.id)) return { reason: 'self-reference', id: after.id };
   }
   return null;
 }
@@ -449,6 +596,55 @@ export function parentCycleProblem(catalog: readonly CatalogObject[], id: string
     seen.add(at);
   }
   return null;
+}
+
+/** The ids `object` lists as its components, as stored: none for a value that is not a list. @internal */
+export function componentsOf(object: CatalogObject): string[] {
+  const list = Object.hasOwn(object, 'componentRefs') ? object['componentRefs'] : undefined;
+  return Array.isArray(list) ? list.filter((id): id is string => typeof id === 'string') : [];
+}
+
+/** By product id, the ids it lists as components. @internal */
+export function componentGraph(catalog: Iterable<CatalogObject>): Map<string, string[]> {
+  const graph = new Map<string, string[]>();
+  for (const o of catalog) if (o.type === 'product') graph.set(o.id, componentsOf(o));
+  return graph;
+}
+
+/** The ids of the products of `catalog` that contain themselves, directly or through others (RM-08 § 2). Each is visited once, without recursion. */
+export function componentCycles(catalog: readonly CatalogObject[]): ReadonlySet<string> {
+  const graph = componentGraph(catalog);
+  const loop = components([...graph.keys()], graph);
+  const size = new Map<number, number>();
+  for (const at of loop.values()) size.set(at, (size.get(at) ?? 0) + 1);
+  return new Set([...graph].flatMap(([id, list]) => (size.get(loop.get(id)!)! > 1 || list.includes(id) ? [id] : [])));
+}
+
+/** `seen` with the product `id` and all it contains added to it. */
+function addContents(graph: ReadonlyMap<string, readonly string[]>, id: string, seen: Set<string>): Set<string> {
+  const pending = [id];
+  for (let at = pending.pop(); at !== undefined; at = pending.pop()) {
+    if (seen.has(at)) continue;
+    seen.add(at);
+    for (const next of graph.get(at) ?? []) pending.push(next);
+  }
+  return seen;
+}
+
+/**
+ * Why the product `after` cannot be written (RM-08 § 2, `component-cycle`): one of the components it
+ * **adds** is that product or contains it in `catalog`, the catalog as the operation leaves it.
+ * `null` when it can, and for any other type; a loop already in the file stops nothing.
+ */
+function componentCycleProblem(catalog: readonly CatalogObject[], after: CatalogObject, before?: CatalogObject): CatalogProblem | null {
+  if (after.type !== 'product') return null;
+  const added = addedReferences(after, before).filter((r) => r.field === 'componentRefs');
+  if (added.length === 0) return null;
+  const graph = componentGraph(catalog);
+  const seen = new Set<string>();
+  // `seen` is shared, so all the added ids cost one pass: the first that brings the product in is the one.
+  const closing = added.find(({ id }) => addContents(graph, id, seen).has(after.id));
+  return closing === undefined ? null : { reason: 'component-cycle', id: after.id, component: closing.id };
 }
 
 const levelCount = (scale: CatalogObject, field: 'likelihoodLevels' | 'impactLevels'): number | undefined => {
@@ -562,7 +758,7 @@ function sameContent(a: CatalogObject, b: CatalogObject): boolean {
 export function changeOf(
   before: ProjectDocument,
   after: ProjectDocument,
-  parts: { created?: string[]; updated?: string[]; deleted?: string[]; processes?: ReadonlyMap<string, number> },
+  parts: { created?: string[]; updated?: string[]; deleted?: string[]; processes?: ReadonlyMap<string, number>; maps?: readonly string[] },
 ): CatalogChange {
   const ids = new Map(processesOf(after).map((p) => [p.slug, p.id]));
   return {
@@ -573,6 +769,7 @@ export function changeOf(
       const process = ids.get(slug);
       return { slug, ...(process === undefined ? {} : { process }), references };
     }),
+    ...(parts.maps !== undefined && parts.maps.length > 0 ? { maps: parts.maps } : {}),
     wouldUpgrade: upgradesToVersion3(before, after),
   };
 }
@@ -589,7 +786,9 @@ async function rewriteProcesses(
   const touched = new Map<string, number>();
   const processes: ProcessDocument[] = [];
   for (const process of processesOf(document)) {
-    const { xml, changed } = await rewriteCatalogReferences(process.model.xml, rewrite);
+    const { xml, changed } = await rewriteCatalogReferences(process.model.xml, rewrite).catch((error: unknown) => {
+      throw ofProcess(error, process.slug);
+    });
     if (changed === 0) {
       processes.push(process);
       continue;
@@ -602,10 +801,30 @@ async function rewriteProcesses(
 }
 
 /**
+ * A list of entries with `id` replaced by `target` in place, the label and the other members kept, or
+ * its entries dropped when `target` is `null`; one that would repeat the `ref` and `label` of another
+ * is dropped too (RM-08 § 6). `null` when none is left.
+ */
+function rewriteEntries(list: readonly unknown[], id: string, target: string | null): unknown[] | null {
+  const seen = new Set(list.flatMap((entry) => (refOfEntry(entry) === id ? [] : [entryKey(entry)])));
+  const rewritten = list.flatMap((entry) => {
+    if (refOfEntry(entry) !== id) return [entry];
+    if (target === null) return [];
+    const moved = { ...(entry as object), ref: target };
+    const key = entryKey(moved);
+    if (seen.has(key)) return [];
+    seen.add(key);
+    return [moved];
+  });
+  return rewritten.length === 0 ? null : rewritten;
+}
+
+/**
  * The catalog with the reference fields of other objects that point at `type`/`id` rewritten to
  * `to`, each such object one revision up, and the keys it changed (RM-03 § 8.4). A scalar takes `to`,
  * or is removed when `to` is `null`. A list replaces `id` in place (or drops it when `to` is `null`
- * or already listed) and is written without repeats; a list left empty is removed. The object `to`
+ * or already listed) and is written without repeats; a list left empty is removed.
+ * A list of entries is `rewriteEntries`. The object `to`
  * itself loses the reference instead: pointing it at itself (a unit its own parent) would make a cycle.
  * A risk that loses its `scaleRef` loses its assessment with it: numbers without a scale mean nothing.
  */
@@ -624,7 +843,9 @@ export function rewriteObjectFields(
     const target = object.type === type && object.id === to ? null : to;
     for (const { field } of fields) {
       let value: unknown = target;
-      if (table[object.type]![field]!.many === true) {
+      const { many } = table[object.type]![field]!;
+      if (many === 'entries') value = rewriteEntries(object[field] as readonly unknown[], id, target);
+      if (many === true) {
         const list = object[field] as readonly unknown[];
         const drop = target === null || list.includes(target);
         const rewritten = [...new Set(list.flatMap((entry) => (entry !== id ? [entry] : drop ? [] : [target])))];
@@ -666,8 +887,8 @@ export function createCatalogObject(
   const catalog = [...(document.catalog ?? []), object];
   assertReferences(catalog, object);
   assertPoolLinkProcesses(document, object);
-  const assessed = assessmentProblem(catalog, undefined, object);
-  if (assessed !== null) fail(assessed);
+  const refused = componentCycleProblem(catalog, object) ?? assessmentProblem(catalog, undefined, object);
+  if (refused !== null) fail(refused);
   const after = withCatalog(document, catalog);
   return { document: after, object, changed: true, change: changeOf(document, after, { created: [catalogKey(object)] }) };
 }
@@ -691,8 +912,8 @@ export function updateCatalogObject(
   const catalog = (document.catalog ?? []).map((o) => (o === current ? object : o));
   assertReferences(catalog, object, current);
   assertPoolLinkProcesses(document, object, current);
-  const assessed = assessmentProblem(catalog, current, object);
-  if (assessed !== null) fail(assessed);
+  const refused = componentCycleProblem(catalog, object, current) ?? assessmentProblem(catalog, current, object);
+  if (refused !== null) fail(refused);
   // A new parent may not be the unit itself or one under it (#746); a cycle already in the file stays editable.
   if (current.type === 'unit' && typeof object.parentRef === 'string' && object.parentRef !== current.parentRef) {
     const cycle = parentCycleProblem(document.catalog ?? [], current.id, object.parentRef);
@@ -795,15 +1016,37 @@ export function assessRisk(document: ProjectDocument, request: AssessRiskRequest
 }
 
 /**
+ * Refuses (`is-evidence`) what would lose evidence (RM-10 § 5.3), unless `dropEvidence`: called to
+ * delete `current`, or to remove or replace its file, after every other check of the operation. Only
+ * a document can be evidence; one without a file only when a loaded record names it.
+ */
+export function assertNotEvidence(document: ProjectDocument, current: CatalogObject, dropEvidence: boolean | undefined): void {
+  if (current.type !== 'document' || dropEvidence === true) return;
+  const records = (document.qualityRecords ?? []).filter((record) => record.evidenceRefs?.includes(current.id) === true).length;
+  const files = excludedRecordFiles(document);
+  const attachment = current['attachment'] !== undefined;
+  if (records === 0 && !(attachment && files.length > 0)) return;
+  fail({ reason: 'is-evidence', id: current.id, records, files, attachment, off: !qualityEnabled(document) });
+}
+
+/**
  * Deletes the object `id` (RM-01 § 3.4). An object in use is refused (`LILA-OBJECT-IN-USE`, with
  * its uses) unless the caller says what happens to the references: `replaceWith` another object of
  * the same type (every reference rewritten to it) or `removeReferences`. Rewritten models get their
  * revision one up; other objects whose reference fields change get theirs. `baseRevision`, when
  * given, is checked as on update.
  *
+ * The map nodes that show the object keep it in use too (RM-07 § 10.3): in the same result,
+ * `replaceWith` makes them show the other object and `removeReferences` turns them into
+ * placeholders. A map that would pass a bound refuses the whole operation (`MapError`,
+ * `LILA-MAP-INVALID`).
+ *
  * A KPI that has measurements is refused too (`has-measurements`, RM-05 § 10.4) unless
  * `deleteMeasurements`, and then its file goes with it; one whose file was excluded (`document.problems`
  * names it) is always refused (`unreadable`). Neither `replaceWith` nor `removeReferences` moves them.
+ *
+ * A document that is evidence of a quality record is refused last (`assertNotEvidence`) unless
+ * `dropEvidence`; no record changes, whatever the request says of the references.
  */
 export async function deleteCatalogObject(
   document: ProjectDocument,
@@ -814,6 +1057,7 @@ export async function deleteCatalogObject(
     readonly replaceWith?: string | undefined;
     readonly removeReferences?: boolean | undefined;
     readonly deleteMeasurements?: boolean | undefined;
+    readonly dropEvidence?: boolean | undefined;
   },
 ): Promise<CatalogOperationResult> {
   const current = getCatalogObject(document, { id: request.id, type: request.type });
@@ -840,11 +1084,22 @@ export async function deleteCatalogObject(
     const units = (document.catalog ?? []).filter((o) => o.type === 'unit' && o !== current);
     const closing = current.type === 'unit' ? units.find((o) => o.parentRef === current.id && o.id !== replacement.id && unitsUnder(units, o.id).includes(replacement.id)) : undefined;
     if (closing !== undefined) fail({ reason: 'parent-cycle', id: closing.id, parentRef: to });
+    // The products that hold `current` get `to` as a component: refused when `to` contains one of them (RM-08 § 6).
+    if (current.type === 'product') {
+      const products = (document.catalog ?? []).filter((o) => o.type === 'product' && o !== current);
+      const contents = addContents(componentGraph(products), to, new Set());
+      const holder = products.find((o) => {
+        const list = componentsOf(o);
+        return o.id !== to && list.includes(current.id) && !list.includes(replacement.id) && contents.has(o.id);
+      });
+      if (holder !== undefined) fail({ reason: 'component-cycle', id: holder.id, component: to });
+    }
   }
   // A unit that is its own parent does not keep itself in use.
   const uses = ((await usageIndex(document)).uses[catalogKey(current)] ?? []).filter((use) => !('object' in use && use.object === catalogKey(current)));
-  if (uses.length > 0 && request.replaceWith === undefined && !remove) {
-    fail({ reason: 'in-use', type: current.type, id: current.id, uses });
+  const shown = Object.hasOwn(MAP_OBJECT_TYPES, current.type) ? (mapIndex(document).objects.get(catalogKey(current)) ?? []) : [];
+  if (uses.length + shown.length > 0 && request.replaceWith === undefined && !remove) {
+    fail({ reason: 'in-use', type: current.type, id: current.id, uses: [...uses, ...shown] });
   }
   const measured = current.type === 'kpi' ? document.measurements?.find((file) => file.id === current.id) : undefined;
   if (measured !== undefined && measured.measurements.length > 0 && request.deleteMeasurements !== true) {
@@ -866,12 +1121,17 @@ export async function deleteCatalogObject(
   );
   assertRewritable(document.catalog ?? [], updated);
   const remaining = withCatalog(rewritten, catalog);
-  const after = measured === undefined ? remaining : withMeasurements(remaining, (remaining.measurements ?? []).filter((f) => f !== measured));
+  let after = measured === undefined ? remaining : withMeasurements(remaining, (remaining.measurements ?? []).filter((f) => f !== measured));
+  const mapNodes = new Map<string, number>();
+  for (const use of shown) mapNodes.set(use.map, (mapNodes.get(use.map) ?? 0) + 1);
+  if (shown.length > 0) after = withMaps(after, rewriteObjectNodes(after.maps ?? [], shown, to, current.name));
+  assertNotEvidence(document, current, request.dropEvidence);
   return {
     document: after,
     object: current,
     changed: true,
-    change: changeOf(document, after, { deleted: [catalogKey(current)], updated, processes: touched }),
+    change: changeOf(document, after, { deleted: [catalogKey(current)], updated, processes: touched, maps: [...mapNodes.keys()] }),
+    ...(shown.length > 0 ? { mapNodes } : {}),
   };
 }
 

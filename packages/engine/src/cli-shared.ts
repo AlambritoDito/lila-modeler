@@ -29,6 +29,7 @@ import {
 import { basename, dirname, join, resolve } from 'node:path';
 
 import { lilaEncodingWarning, readBpmnFile } from './project-fs/bpmn-file.js';
+import { onLilaProcessOpened } from './project-fs/input.js';
 import { parseBpmn, type TargetingScenario } from './bpmn/parse.js';
 import { validateBpmnModel, type ValidatedBpmnModel } from './bpmn/validate-report.js';
 import type { ValidationResult } from './bpmn/validate.js';
@@ -36,8 +37,9 @@ import type { EventLogRow, RunResult } from './core/result.js';
 import { eventLogCsvWriter } from './csv.js';
 import type { BaseTimeUnit } from './format.js';
 import { messages, type Locale } from './messages/index.js';
-import { lintCatalog, measurementWarnings, poolLinkWarnings, type CatalogWarning } from './project/catalog-lint.js';
+import { lintCatalog, measurementWarnings, poolLinkWarnings, qualityWarnings, versionWarnings, type CatalogWarning } from './project/catalog-lint.js';
 import { poolLinkUses } from './project/pool-links.js';
+import { recordModels, versionModelReader } from './project/quality-list.js';
 import { withProcesses } from './project/repository.js';
 import { formatVersionOf } from './project/upgrade.js';
 import { isLilaPath } from './project-fs/paths.js';
@@ -136,6 +138,29 @@ export type ParsedIr = Awaited<ReturnType<typeof parseBpmn>>['ir'];
 
 export { readBpmnFile };
 
+/** #1147: the models `lila` has warned about in this command: entry name → the warning printed. */
+const warnedModels = new Map<string, string>();
+
+/**
+ * Warns on stderr about each model that is not UTF-8 as its process is opened, once, in the language
+ * of the call. Returns the function that stops it.
+ */
+export function warnOnUnreadableModels(fallback: Locale): () => void {
+  warnedModels.clear();
+  return onLilaProcessOpened((lila, locale) => {
+    const { encodingWarning } = lilaEncodingWarning(lila, locale ?? fallback);
+    const entry = lila.modelPath.slice(lila.file.length + 1);
+    if (encodingWarning === undefined || warnedModels.has(entry)) return;
+    warnedModels.set(entry, encodingWarning);
+    console.error(encodingWarning);
+  });
+}
+
+/** `true` for a note that says again what `warnOnUnreadableModels` printed (`<entry>: …`, or the warning). */
+export function alreadyWarned(note: string): boolean {
+  return [...warnedModels].some(([entry, warning]) => note === warning || note.startsWith(`${entry}: `));
+}
+
 /**
  * The model a command or tool was given (#466): a `.bpmn` on disk, or one process of a `.lila`.
  * `path` is what scenarios are compared against and what messages cite: the file itself for a
@@ -195,9 +220,9 @@ export function targetScenarios(
  * #95: the catalog warnings of the process of a `.lila` (`lintCatalog`), for `lila validate` and
  * `validate_bpmn`. Only that process is read: its references resolve against the catalog alone, so
  * the other processes' models cannot change the answer, and a broken one cannot break it.
- * The pool links of roles and the KPI measurements are the exception (RM-03 § 8.2, RM-05 § 9.2):
- * they may name any process, so they are linted against the whole repository, where a broken model
- * says nothing about its elements.
+ * The pool links of roles, the KPI measurements, the versions and the quality records are the exception
+ * (RM-03 § 8.2, RM-05 § 9.2, RM-09 § 2.4, RM-10 § 9.1): they may name any process, so they are linted
+ * against the whole repository, where a broken model says nothing about its elements.
  * `undefined`, so the report keeps its shape byte for byte, for a `.bpmn` or inline XML, a version
  * 1 or 2 project (RM-01 § 3.4), and a model the lint cannot read (content bpmn-moddle would lose,
  * `AnnotationContentLossError`, or XML it cannot parse): a warning never makes validation fail.
@@ -207,16 +232,21 @@ export async function lilaCatalogWarnings(
   locale: Locale = 'en',
 ): Promise<CatalogWarning[] | undefined> {
   if (lila === undefined || formatVersionOf(lila.document) !== 3) return undefined;
+  // Outside the `try`: a model the lint cannot read says nothing about the files of the versions.
+  const versions = await versionWarnings(lila.document, lila.readVersionFile, { locale });
   try {
-    const { measurements: _measurements, ...document } = lila.document;
+    const { measurements: _measurements, qualityRecords: _records, ...document } = lila.document;
     const warnings = await lintCatalog(withProcesses(document, [lila.process]), undefined, { locale });
+    const models = await recordModels(lila.document, versionModelReader(lila.document, lila.readVersionFile));
     return [
       ...warnings.filter((w) => w.code !== 'W-ENLACE-POOL'),
       ...poolLinkWarnings(lila.document, poolLinkUses(lila.document), locale),
       ...(await measurementWarnings(lila.document, { locale })),
+      ...versions,
+      ...(await qualityWarnings(lila.document, { locale, models })),
     ];
   } catch {
-    return undefined;
+    return versions.length > 0 ? versions : undefined;
   }
 }
 

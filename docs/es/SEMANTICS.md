@@ -1563,15 +1563,25 @@ proyecto versión 1 o 2: un aviso nunca hace fallar la validación.
   `supplier:unit`, `customer:role` o `customer:unit`, y su atributo `type` dice el tipo esperado.
   Con cualquier otro `type`, o sin él, la relación es `supplier:` o `customer:` más el texto
   encontrado, el `type` de la entrada es ese texto y no coincide con ningún objeto, aunque alguno
-  tenga ese tipo y ese id; su mensaje lo dice. Un campo de referencia de un objeto del catálogo (`unitRef`,
+  tenga ese tipo y ese id; su mensaje lo dice. El `ref` de un `lilaobjects:uses` o `makes` lo es del
+  mismo modo (#1247, [RM-08](PRODUCTS_AND_DATA.md) § 7): `uses:product`, `uses:data-entity`,
+  `makes:product` o `makes:data-entity`. Un campo de referencia de un objeto del catálogo (`unitRef`,
   `parentRef`, `ownerRef`) cuyo id no coincide con ningún objeto del tipo que espera recibe el mismo
   código, con `found` cuando otro tipo tiene el id.
 - `W-REF-DUPLICADA`: un campo de lista de un objeto del catálogo nombra un id más de una vez (cuenta
-  una). Ningún tipo de esta versión tiene todavía un campo de lista.
+  una). En `relatesTo` de una entidad de datos, solo con la misma etiqueta: con otra es otra relación.
 - `W-UNIDAD-EXTERNA` (#1005, [RM-06](SIPOC_AND_IMPACT.md) § 3): una unidad cuyo `external` no es
   `true` ni `false`. La unidad cuenta como no marcada, sigue editable y el valor se conserva. La
   entrada es `{ code, object, field: "external", message }`, después de los avisos de referencias de
   la misma unidad.
+- `W-SISTEMA-DEPENDENCIA` (#1156, [RM-07](MAP_KINDS.md) § 5): un sistema cuyo `dependsOnRefs` no es
+  una lista de textos, o lista el propio sistema; una entrada por cada caso. El sistema sigue siendo
+  editable y el valor se conserva. La entrada es `{ code, object, field: "dependsOnRefs", message }`,
+  después de los avisos de referencia del mismo sistema.
+- `W-PRODUCTO-CICLO` (#1244, [RM-08](PRODUCTS_AND_DATA.md) § 7): un producto que se contiene a sí
+  mismo, directamente o a través de sus componentes. Uno por producto del ciclo; el producto sigue
+  editable y la lista se conserva. La entrada es `{ code, object, field: "componentRefs", message }`,
+  después de los avisos de referencias del mismo producto.
 - `W-ENLACE-POOL`: un vínculo de `role.poolLinks` (`docs/es/CATALOG_TYPES.md` § 7) cuyo proceso no
   está en el repositorio, o cuyo pool no tiene ningún escenario de ese proceso una vez resuelto
   `extends`, o un valor de `poolLinks` que no es una lista de pares sin repetidos. Va después de los
@@ -1592,6 +1602,19 @@ proyecto versión 1 o 2: un aviso nunca hace fallar la validación.
 - `W-RIESGO-EVALUACION-INCOMPLETA` (#771): un par con un solo valor, o valores sin `scaleRef`. Las
   dos entradas son `{ code, object, field, message }`, después de los avisos de referencia del mismo
   objeto. Un riesgo cuyo `scaleRef` no coincide con ninguna escala recibe solo `W-REF-SIN-CATALOGO`.
+- `W-VERSION-CAMBIADA`, `W-VERSION-INCOMPLETA` y `W-VERSION-LIBERADAS` (#1224, [versiones](VERSIONS.md)
+  § 2.4): un archivo congelado de una versión guardada que cambió o falta (una entrada por archivo,
+  `{ code, file, version, message }`, donde `file` es la ficha; por id de versión y después en el orden de
+  sus `files`), y después un proceso con más de una versión liberada
+  (`{ code, process, versions, message }`, por id de proceso). Van después de los avisos de mediciones y
+  miran el repositorio entero, sea cual sea el proceso validado.
+- `W-REGISTRO-AUSENTE`, `W-REGISTRO-ESTADO`, `W-REGISTRO-FECHAS` y `W-REGISTRO-LIMITE` (#1293): los
+  registros de calidad ([registros de calidad](QUALITY_RECORDS.md) § 9.1), solo mientras están
+  activados: una referencia que no se resuelve (un aviso por cada una distinta), una fecha o `effective`
+  que no corresponde al estado o un hallazgo que no está abierto con una acción abierta, y `closedOn`
+  anterior a `foundOn` o `verifiedOn` anterior a `doneOn`. La entrada es `{ code, file, field, message }`,
+  después de todos los demás avisos de catálogo, por archivo. Pasados 1000 queda una última
+  `{ code, count, message }`. Cada registro se conserva tal cual.
 - `W-ACTIVIDAD-SIN-RESPONSABLE`: una tarea (de cualquier tipo), un subproceso (incluidos los
   subprocesos de evento, los de transacción y los ad hoc) o una call activity sin ningún
   `lila:responsibility type="R"` (una `R` mayúscula, como la escriben la app y `annotate_element`),
@@ -1600,12 +1623,14 @@ proyecto versión 1 o 2: un aviso nunca hace fallar la validación.
 ```
 W-REF-SIN-CATALOGO: <element> (process <process>): the <relation> reference "<id>" matches no <type> object in the catalog; it is kept as it is.
 W-REF-SIN-CATALOGO: <element> (process <process>): the type of the <relation> reference "<ref>" is neither role nor unit, so it points at no object; it is kept as it is.
+W-REF-SIN-CATALOGO: <element> (process <process>): the type of the <relation> reference "<ref>" is neither product nor data-entity, so it points at no object; it is kept as it is.
 W-ACTIVIDAD-SIN-RESPONSABLE: <element> (process <process>): the activity has no Responsible role (lila:responsibility type="R").
 ```
 
 ```
 W-REF-SIN-CATALOGO: <element> (proceso <process>): la referencia <relation> "<id>" no coincide con ningún objeto <type> del catálogo; se conserva tal cual.
 W-REF-SIN-CATALOGO: <element> (proceso <process>): el tipo de la referencia <relation> "<ref>" no es ni role ni unit, así que no apunta a ningún objeto; se conserva tal cual.
+W-REF-SIN-CATALOGO: <element> (proceso <process>): el tipo de la referencia <relation> "<ref>" no es ni product ni data-entity, así que no apunta a ningún objeto; se conserva tal cual.
 W-ACTIVIDAD-SIN-RESPONSABLE: <element> (proceso <process>): la actividad no tiene ningún rol Responsable (lila:responsibility type="R").
 W-REF-SIN-CATALOGO: <type>/<id>: la referencia <field> "<ref>" no coincide con ningún objeto <expected> del catálogo; se conserva tal cual.
 W-REF-SIN-CATALOGO: <type>/<id>: la referencia <field> "<ref>" no coincide con ningún objeto <expected> del catálogo (un <found> tiene ese id); se conserva tal cual.
@@ -1614,6 +1639,9 @@ W-RIESGO-FUERA-DE-ESCALA: risk/<id>: la evaluación <inherent|residual> (<l>, <i
 W-RIESGO-EVALUACION-INCOMPLETA: risk/<id>: la evaluación <inherent|residual> tiene <field> sin <partner>; se conserva tal cual y no se ubica.
 W-RIESGO-EVALUACION-INCOMPLETA: risk/<id>: la evaluación tiene valores y no tiene scaleRef; se conserva tal cual y no se ubica.
 W-UNIDAD-EXTERNA: unit/<id>: "external" no es true ni false; cuenta como no marcada y se conserva tal cual.
+W-SISTEMA-DEPENDENCIA: system/<id>: dependsOnRefs no es una lista de ids de sistemas; se conserva tal cual.
+W-SISTEMA-DEPENDENCIA: system/<id>: dependsOnRefs lista el propio sistema; se conserva tal cual y no se dibuja.
+W-PRODUCTO-CICLO: product/<id>: se contiene a sí mismo, directamente o a través de sus componentes; componentRefs se conserva tal cual.
 W-ENLACE-POOL: role/<id>: el vínculo con el pool de recursos "<pool>" nombra el proceso <process>, que no está en el repositorio; se conserva tal cual.
 W-ENLACE-POOL: role/<id>: ningún escenario del proceso <process> tiene un recurso "<pool>"; el vínculo se conserva tal cual.
 W-ENLACE-POOL: role/<id>: poolLinks no es una lista de pares { "process", "pool" } sin repetidos; se conserva tal cual.
@@ -1623,6 +1651,14 @@ W-MEDICION-SIN-KPI: <file>: no hay ningún KPI <id> en el catálogo; sus <n> med
 W-MEDICION-DUPLICADA: <file>: <n> entradas iguales para <date>; cuentan una vez.
 W-MEDICION-CONFLICTO: <file>: <n> valores distintos para <date>; no se usa ninguno hasta que se elija uno.
 W-MEDICION-AMBITO: <file>: <n> mediciones son de <place>, que no está en el repositorio; se conservan tal cual.
+W-VERSION-CAMBIADA: <file>: <name> cambió después de crear la versión.
+W-VERSION-INCOMPLETA: <file>: falta <name>; la versión no se puede abrir.
+W-VERSION-LIBERADAS: Hay <n> versiones liberadas de <process>: <ids>. Ninguna cuenta como la liberada hasta archivar las demás.
+W-REGISTRO-AUSENTE: <file>: <field> nombra <target>, que no está en el repositorio; se conserva tal cual.
+W-REGISTRO-ESTADO: <file>: «<field>» no corresponde al estado <state>; se conserva tal cual.
+W-REGISTRO-ESTADO: <file>: el hallazgo está en <state> y la acción <id> sigue abierta.
+W-REGISTRO-FECHAS: <file>: «<field>» es anterior a «<other>»; se conserva tal cual.
+W-REGISTRO-LIMITE: <n> avisos más sobre registros de calidad quedan fuera (límite 1000).
 ```
 
 Como en todo este apartado, el código viaja en su propio campo y el `message` es el texto que

@@ -11,8 +11,10 @@ import {
 } from '../../src/project/index.js';
 import { readCsv, readWorkbook } from '../../src/xlsx-read.js';
 import { AUDITOR, FRONT_OFFICE, RECEPTION_DESK, RECEPTIONIST, SHIFT_SUPERVISOR } from './fixtures/hotel.js';
-import { BEN_CARTER, DANA_KOWAL } from './fixtures/insights-hotel.js';
+import { BEN_CARTER, DANA_KOWAL, PROPERTY_SYSTEM as INSIGHTS_SYSTEM } from './fixtures/insights-hotel.js';
 import { leakyHotelRepository } from './fixtures/insights-leaky.js';
+import { mapKindsHotel, PAYMENT_GATEWAY, PROPERTY_SYSTEM as PMS } from './fixtures/map-kinds-hotel.js';
+import { BREAKFAST, product, productsHotel } from './fixtures/products-hotel.js';
 import { PERSON_SUPPLIER, SIPOC_CATALOG, sipocHotelRepository } from './fixtures/sipoc-hotel.js';
 
 const ARCHIVE = 'process-h4arch1v8f9g';
@@ -41,7 +43,27 @@ const EMPTY: ImpactReport = {
   processesRead: 0, unreadable: [], unresolvedCalls: 0, ambiguousCalls: 0,
 };
 
+/** The leaky Insights Hotel with a dependency on a person, and object nodes of a system and of a person. */
+async function leakyWithMaps(): Promise<ProjectDocument> {
+  const document = await leakyHotelRepository();
+  const catalog = [
+    ...document.catalog!.map((o) => (o.id === INSIGHTS_SYSTEM ? { ...o, dependsOnRefs: ['system-gateway', BEN_CARTER] } : o)),
+    { type: 'system', id: 'system-gateway', name: 'Gateway', revision: 1 },
+  ];
+  const nodes = [INSIGHTS_SYSTEM, 'system-gateway', BEN_CARTER].map((object, at) => ({
+    id: `node-${at}`, kind: 'object' as const, x: 0, y: 0, width: 160, height: 60, target: { type: 'system', object },
+  }));
+  return { ...document, catalog, maps: [{ formatVersion: 1, id: 'map-1', name: 'Map', kind: 'applications', revision: 1, nodes, links: [] }] };
+}
+
 describe('impact report exports', () => {
+  test('a loop of products fills the sheet cycles; no new column (#1252)', async () => {
+    const report = await reportOf('product', BREAKFAST, productsHotel(product(BREAKFAST, 'Breakfast', [BREAKFAST])));
+    const sheets = sheetsOf(report);
+    expect(sheets.get('impact')![0]).toEqual(COLUMNS);
+    expect(sheets.get('cycles')!.slice(1)).toEqual([['product', BREAKFAST, expect.toBeOneOf(['', null, undefined]), BREAKFAST]]);
+  });
+
   test('Front office: the table, in the sheet and in the CSV, and the 16 keys of summary', async () => {
     const report = await reportOf('unit', FRONT_OFFICE);
     const sheets = sheetsOf(report);
@@ -68,6 +90,19 @@ describe('impact report exports', () => {
       'elements direct': 0, 'elements indirect': 4, 'processes direct': 0, 'processes indirect': 2, 'maps direct': 0, 'maps indirect': 2,
       processesRead: 4, partial: 'FALSE', unreadable: 0, unresolvedCalls: 1, ambiguousCalls: 0,
     });
+  });
+
+  test('an object row has its object in through and no process; a system cycle has no element', async () => {
+    const report = await impactReport(mapKindsHotel(), { type: 'system', id: PAYMENT_GATEWAY });
+    const rows = records(sheetsOf(report).get('impact')!).filter((r) => r['kind'] === 'map');
+    expect(rows.map((r) => [r['node'], r['process'], r['through'], r['distance']])).toEqual([
+      ['node-ch3ck1n00001', 'check-in', '', 3],
+      ['node-pms000000001', '', `system/${PMS}`, 2],
+      ['node-pay000000001', '', `system/${PAYMENT_GATEWAY}`, 1],
+    ]);
+    expect(impactReportCsv(report).text).toContain(`,,node-pms000000001,system/${PMS}\r\n`);
+    const loop: ImpactReport = { ...EMPTY, cycles: [{ kind: 'system', from: 'a', to: 'b' }] };
+    expect(records(sheetsOf(loop).get('cycles')!)).toEqual([{ kind: 'system', from: 'a', element: '', to: 'b' }]);
   });
 
   test('the calls of a process; Archive has 8 rows; a unit nothing reaches has the header only', async () => {
@@ -159,6 +194,7 @@ describe('impact report exports', () => {
 
   test('no cell holds a person', async () => {
     const documents = [await sipocHotelRepository(), await leakyHotelRepository(), await leakyHotelRepository(PERSON_SUPPLIER), await broken()];
+    documents.push(await leakyWithMaps());
     const persons = new RegExp(`Ben Carter|Dana Kowal|${BEN_CARTER}|${DANA_KOWAL}|${PERSON_SUPPLIER}`);
     for (const document of documents) {
       const subjects = [
@@ -179,6 +215,8 @@ describe('impact report exports', () => {
     expect(impactReportWorkbook(report, { locale: 'es' })).toEqual(impactReportWorkbook(report, { locale: 'en' }));
     expect(impactReportCsv(report, { locale: 'es' })).toEqual(impactReportCsv(report, { locale: 'en' }));
     const original = process.env.TZ;
+    // Written here, before TZ changes: the module at the top pinned its date in this computer's zone.
+    const here = impactReportWorkbook(report).bytes;
     try {
       const written = [];
       for (const zone of ['Asia/Kolkata', 'UTC']) {
@@ -189,7 +227,7 @@ describe('impact report exports', () => {
         written.push([fresh.impactReportWorkbook(report).bytes, fresh.impactReportCsv(report).text]);
       }
       expect(written[0]).toEqual(written[1]);
-      expect(written[0]![0]).toEqual(impactReportWorkbook(report).bytes);
+      expect(written[0]![0]).toEqual(here);
     } finally {
       if (original === undefined) delete process.env.TZ;
       else process.env.TZ = original;

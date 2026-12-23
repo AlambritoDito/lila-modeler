@@ -67,6 +67,8 @@ interface Montado {
   ir: ReturnType<typeof vi.fn<(uso: ProcessUse) => void>>;
   /** Waits for the usage index, read again after every change as the app reads it. */
   indexado: () => Promise<void>;
+  /** #1045: the project as a reload behind the panel leaves it. */
+  recargar: (doc: ProjectDocument) => void;
 }
 
 /** Mounts the panel over a whole repository: every operation gets the document with its processes, as #675 needs. */
@@ -76,9 +78,11 @@ function montar(inicial: ProjectDocument, opciones: { preguntar?: (q: { appVersi
   const raiz = createRoot(contenedor);
   const ir = vi.fn<(uso: ProcessUse) => void>();
   let ultimo = inicial;
+  let poner: (doc: ProjectDocument) => void = () => {};
   let pendiente: Promise<unknown> = Promise.resolve();
   function Arnes(): React.JSX.Element | null {
     const [doc, setDoc] = useState(inicial);
+    poner = setDoc;
     const [leidos, setLeidos] = useState<readonly ProcessScan[] | 'pending'>('pending');
     const [entrada, setEntrada] = useState<CatalogUndoEntry | null>(null);
     const [error, setError] = useState<string | null>(null);
@@ -117,10 +121,10 @@ function montar(inicial: ProjectDocument, opciones: { preguntar?: (q: { appVersi
       error={error}
       adopcion={opciones.adopcion}
       actualizar={(objeto, campos) => cambiar((d) => updateCatalogObject(d, { ...campos, id: objeto.id, type: objeto.type, baseRevision: objeto.revision }))}
-      eliminar={async (objeto, como) => {
+      eliminar={async (objeto, como, visto) => {
         let usos: Awaited<ReturnType<typeof attemptDelete>> | undefined;
         const borrado = await cambiar(async (d) => {
-          usos = await attemptDelete(d, objeto, como);
+          usos = await attemptDelete(d, objeto, como, visto);
           if (usos.state !== 'deleted') return { document: d, object: objeto, changed: false, change: { created: [], updated: [], deleted: [], processes: [], wouldUpgrade: false } };
           return usos.result;
         });
@@ -138,6 +142,7 @@ function montar(inicial: ProjectDocument, opciones: { preguntar?: (q: { appVersi
     dialogo: () => contenedor.querySelector('dialog.catalogo')!,
     doc: () => ultimo,
     ir,
+    recargar: (doc) => { act(() => { poner(doc); }); },
     indexado: async () => { await act(async () => { await pendiente; }); },
   };
 }
@@ -226,6 +231,129 @@ describe('catalog panel: safe delete (#675)', () => {
 
     await pulsar(usosDelRechazo(dialogo())[1]!);
     expect(ir).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ slug: 'billing', element: 'Task_Charge', relation: 'responsibility:R' }));
+  });
+
+  it('#1045: a use added behind the refusal is listed and asked about before «remove references» touches it', async () => {
+    const { dialogo, doc, recargar, indexado } = montar(V3);
+    await indexado();
+    await elegir(dialogo(), 'Receptionist');
+    await pulsar(porEtiqueta(dialogo(), P.borrarDe('Receptionist')));
+    const lista = processesOf(V3);
+    const otro = { ...proceso('archive', 'Archive', 'Task_File', R), id: 'process-aaaaaaaaaaaa' };
+    // The same content read again is no change; the use of the new process is.
+    const cambiado = withProcesses(V3, [...lista.slice(0, 2), otro]);
+    recargar(cambiado);
+    await indexado();
+    await pulsar(boton(rechazo(dialogo())!, P.quitarYBorrar));
+    expect(doc()).toBe(cambiado);
+    expect([...rechazo(dialogo())!.querySelectorAll('[role="alert"]')].map((a) => a.textContent)).toEqual([T.app.confirmarCambio, P.enUso('Receptionist', 3)]);
+    expect(usosDelRechazo(dialogo()).at(-1)!.textContent).toContain('Task_File');
+    // Off the button just pressed: a held Enter confirms nothing.
+    expect(document.activeElement).toBe(rechazo(dialogo()));
+
+    recargar(structuredClone(cambiado));
+    await indexado();
+    await pulsar(boton(rechazo(dialogo())!, P.quitarYBorrar));
+    expect(doc().catalog!.map((o) => o.id)).not.toContain('role-rec');
+    expect(xmlDe(doc()).join()).not.toContain('role-rec');
+  });
+
+  /** The refusal for «Receptionist» on screen, with the replacement picked when there is one. */
+  async function rechazado(reemplazo?: string): Promise<Montado> {
+    const m = montar(V3);
+    await m.indexado();
+    await elegir(m.dialogo(), 'Receptionist');
+    await pulsar(porEtiqueta(m.dialogo(), P.borrarDe('Receptionist')));
+    if (reemplazo !== undefined) {
+      const selector = porEtiqueta<HTMLInputElement>(rechazo(m.dialogo())!, P.reemplazarPor);
+      teclear(selector, reemplazo);
+      await tecla(selector, 'Enter');
+    }
+    return m;
+  }
+  const conCatalogo = (cambiar: (o: CatalogObject) => CatalogObject | null): ProjectDocument => ({ ...V3, catalog: V3.catalog!.flatMap((o) => cambiar(o) ?? []) });
+  const renombrado = (id: string, name: string): ProjectDocument => conCatalogo((o) => (o.id === id ? { ...o, name, revision: o.revision + 1 } : o));
+  const avisado = (d: HTMLElement): string | null | undefined => rechazo(d)!.querySelector('[role="alert"]')?.textContent;
+
+  it('#1045: the object renamed behind the refusal: its name stays as asked, and the new one is asked about before it goes', async () => {
+    const { dialogo, doc, recargar, indexado } = await rechazado();
+    const cambiado = renombrado('role-rec', 'Night manager');
+    recargar(cambiado);
+    await indexado();
+    expect(rechazo(dialogo())!.textContent).toContain(P.enUso('Receptionist', 3));
+    await pulsar(boton(rechazo(dialogo())!, P.quitarYBorrar));
+    expect(doc()).toBe(cambiado);
+    expect(avisado(dialogo())).toBe(T.app.confirmarCambio);
+    expect(rechazo(dialogo())!.textContent).toContain(P.enUso('Night manager', 3));
+    await pulsar(boton(rechazo(dialogo())!, P.quitarYBorrar));
+    expect(nombres(dialogo())).not.toContain('Night manager');
+  });
+
+  it('#1045: no longer used, it goes without asking again; renamed too, it does not', async () => {
+    const sinUsos = (doc: ProjectDocument): ProjectDocument => withProcesses(doc, processesOf(doc).map((p) => ({ ...p, model: { ...p.model, xml: p.model.xml.replaceAll(R, '') } })));
+    const igual = await rechazado();
+    igual.recargar(sinUsos(V3));
+    await igual.indexado();
+    await pulsar(boton(rechazo(igual.dialogo())!, P.quitarYBorrar));
+    expect(nombres(igual.dialogo())).not.toContain('Receptionist');
+
+    const otro = await rechazado();
+    otro.recargar(sinUsos(renombrado('role-rec', 'Night manager')));
+    await otro.indexado();
+    await pulsar(boton(rechazo(otro.dialogo())!, P.quitarYBorrar));
+    expect(avisado(otro.dialogo())).toBe(T.app.confirmarCambio);
+    await pulsar(boton(rechazo(otro.dialogo())!, P.borrarDe('Night manager')));
+    expect(nombres(otro.dialogo())).not.toContain('Night manager');
+  });
+
+  it('#1045: another project with the same ids: the delete says the object is gone and touches nothing', async () => {
+    const { dialogo, doc, recargar, indexado } = await rechazado();
+    const otro = { ...V3, id: 'another-hotel' };
+    recargar(otro);
+    await indexado();
+    await pulsar(boton(rechazo(dialogo())!, P.quitarYBorrar));
+    expect(doc()).toBe(otro);
+    expect(rechazo(dialogo())).toBeNull();
+    expect(dialogo().querySelector('.catalogo-borrador')!.textContent).toBe(T.app.confirmarPerdido('Receptionist'));
+    expect(document.activeElement).toBe(porEtiqueta(dialogo(), P.buscar));
+  });
+
+  it('#1045: the object removed behind the refusal is said, and the focus stays in the panel', async () => {
+    const { dialogo, recargar, indexado } = await rechazado();
+    recargar(conCatalogo((o) => (o.id === 'role-rec' ? null : o)));
+    await indexado();
+    expect(rechazo(dialogo())).toBeNull();
+    expect(dialogo().querySelector('.catalogo-borrador')!.textContent).toBe(T.app.confirmarPerdido('Receptionist'));
+    expect(document.activeElement).toBe(porEtiqueta(dialogo(), P.buscar));
+  });
+
+  it('#1045: the replacement renamed is asked about again, under its new name; removed, another has to be picked', async () => {
+    const m = await rechazado('front');
+    const campo = (): HTMLInputElement => porEtiqueta<HTMLInputElement>(rechazo(m.dialogo())!, P.reemplazarPor);
+    const cambiado = renombrado('role-agent', 'Shredder');
+    m.recargar(cambiado);
+    await m.indexado();
+    await pulsar(boton(rechazo(m.dialogo())!, P.reemplazarYBorrar));
+    expect(m.doc()).toBe(cambiado);
+    expect(avisado(m.dialogo())).toBe(T.app.confirmarCambio);
+    expect(campo().value).toBe('Shredder');
+
+    const sin = conCatalogo((o) => (o.id === 'role-agent' ? null : o));
+    m.recargar(sin);
+    await m.indexado();
+    await pulsar(boton(rechazo(m.dialogo())!, P.reemplazarYBorrar));
+    expect(m.doc()).toBe(sin);
+    expect(avisado(m.dialogo())).toBe(T.app.confirmarCambio);
+    expect(campo().value).toBe('');
+    expect(boton(rechazo(m.dialogo())!, P.reemplazarYBorrar).disabled).toBe(true);
+
+    // Choosing it is the user's own part of the statement: no question follows, also for one made here.
+    teclear(campo(), 'Concierge');
+    await tecla(campo(), 'Enter');
+    await m.indexado();
+    await pulsar(boton(rechazo(m.dialogo())!, P.reemplazarYBorrar));
+    expect(nombres(m.dialogo())).toEqual(expect.arrayContaining(['Concierge']));
+    expect(nombres(m.dialogo())).not.toContain('Receptionist');
   });
 
   it('Cancel leaves the object and closes the refusal; so does selecting another object', async () => {
@@ -436,5 +564,19 @@ describe('catalog panel: adopt an unresolved value (#675)', () => {
     expect(formatVersionOf(doc())).toBe(3);
     expect(doc().catalog!.map((o) => o.name)).toEqual(['POS']);
     expect(xmlDe(doc()).join('')).not.toContain('ref="POS"');
+  });
+});
+
+describe('catalog panel: an object a map shows (#1157)', () => {
+  it('is refused with the node worded as «map <map id>/<node id>», which is not a button', async () => {
+    const node = { id: 'node-a', kind: 'object', x: 0, y: 0, width: 180, height: 72, target: { type: 'system', object: 'system-pos' } };
+    const doc = { ...repositorio([{ type: 'system', id: 'system-pos', name: 'Till', revision: 1 }]), maps: [{ formatVersion: 1, id: 'map-apps00000001', name: 'Apps', revision: 1, nodes: [node], links: [] }] } as ProjectDocument;
+    const { dialogo, indexado } = montar(doc);
+    await indexado();
+    await elegir(dialogo(), 'Till');
+    await pulsar(porEtiqueta(dialogo(), P.borrarDe('Till')));
+    expect(rechazo(dialogo())!.querySelector('li')!.textContent).toBe('map map-apps00000001/node-a');
+    expect(usosDelRechazo(dialogo())).toHaveLength(0);
+    expect(rechazo(dialogo())!.textContent).toContain(P.enUso('Till', 1));
   });
 });

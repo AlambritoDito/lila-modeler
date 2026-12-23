@@ -41,7 +41,7 @@ const withObjects = (base: ProjectDocument, ...objects: CatalogObject[]): Projec
 describe('the Hotel tables fixture', () => {
   test('encodes to the bytes the issue measured, with no problems', () => {
     const bytes = encodeLila(hotelTables());
-    expect(sha(bytes)).toBe('8cb86bba18cf1f3b69d11c88a05efd5edd6a78dac89a8e204dfdff60f0a27b29');
+    expect(sha(bytes)).toBe('efe6bb40ad2c7749544445c3b6e4c054f2d22c54132ed753328072cf62cf4e67');
     expect(bytes.length).toBe(6538);
     expect(decodeLilaArchive(bytes).document.problems ?? []).toEqual([]);
   });
@@ -57,9 +57,9 @@ describe('the column list', () => {
         if (field === 'attachment') expect(kinds, `${type}.${field}`).toEqual(['attachmentName', 'attachmentSize']);
         else expect(kinds.length, `${type}.${field}`).toBeGreaterThan(0);
       }
-      for (const field of Object.keys(REFERENCE_FIELDS[type] ?? {})) {
+      for (const [field, { many }] of Object.entries(REFERENCE_FIELDS[type] ?? {})) {
         expect(columns.filter((c) => c.field === field).map((c) => [c.key, c.kind]), `${type}.${field}`).toEqual([
-          [field, REFERENCE_FIELDS[type]![field]!.many === true ? 'idList' : 'reference'],
+          [field, { ids: 'idList', entries: 'entries', one: 'reference' }[many === true ? 'ids' : many ?? 'one']],
           [`${field}.name`, 'companion'],
         ]);
       }
@@ -70,10 +70,10 @@ describe('the column list', () => {
 describe('catalogTable', () => {
   test('system: the header and the rows, `constructor` an ordinary row with an unresolved owner', () => {
     const table = catalogTable(doc(), 'system');
-    expect(table.columns).toEqual(['id', 'name', 'description', 'revision', 'ownerRef', 'ownerRef.name', 'url', 'attributes']);
+    expect(table.columns).toEqual(['id', 'name', 'description', 'revision', 'ownerRef', 'ownerRef.name', 'url', 'dependsOnRefs', 'dependsOnRefs.name', 'attributes']);
     expect(table.rows).toEqual([
-      ['constructor', 'Key card encoder', null, 1, 'role-h0gh0st0000r', '[role-h0gh0st0000r]', null, null],
-      [PMS, 'Property management system', null, 3, 'role-h5rc9p4t1n6s', 'Receptionist', 'https://pms.example.test/', null],
+      ['constructor', 'Key card encoder', null, 1, 'role-h0gh0st0000r', '[role-h0gh0st0000r]', null, null, null, null],
+      [PMS, 'Property management system', null, 3, 'role-h5rc9p4t1n6s', 'Receptionist', 'https://pms.example.test/', null, null, null],
     ]);
     expect(table.report).toEqual({ unknownTypes: 0, excluded: 0, lossy: [], tooLong: [] });
   });
@@ -114,7 +114,7 @@ describe('catalogTable', () => {
       catalogTable(doc(), 'goal');
     } catch (error) {
       expect((error as CatalogError).code).toBe('LILA-CATALOG');
-      expect((error as CatalogError).message).toBe('"goal" is not a catalog type of this build (role, unit, system, document, position, person, risk-scale, risk, control, kpi).');
+      expect((error as CatalogError).message).toBe('"goal" is not a catalog type of this build (role, unit, system, document, position, person, risk-scale, risk, control, kpi, product, data-entity).');
     }
   });
 

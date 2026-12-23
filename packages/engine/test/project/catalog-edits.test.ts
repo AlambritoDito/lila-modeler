@@ -27,8 +27,8 @@ import { AUDITOR, BILLING_CLERK, FINANCE, OPERATIONS, RECEPTION_DESK, RECEPTIONI
 import { GHOST_ROLE, hotelTables, INVOICE_TPL, KEY_ENCODER, PMS, REG_CARD } from './fixtures/hotel-tables.js';
 
 // The same baselines as catalog-import.test.ts: they change with the engine version (the manifest names it).
-const HOTEL_SHA = '8cb86bba18cf1f3b69d11c88a05efd5edd6a78dac89a8e204dfdff60f0a27b29';
-const VARIANTS_SHA = '5bc3a41d1bf42a27078ec7a7ffa934d53c2e14bcdb6f31662d3f14bdc10e14dc';
+const HOTEL_SHA = 'efe6bb40ad2c7749544445c3b6e4c054f2d22c54132ed753328072cf62cf4e67';
+const VARIANTS_SHA = '31efe79179f55f36a2a722a9158c6d8bb94fc84e54a7241513b99a42c68c96fd';
 
 const sha = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex');
 
@@ -73,6 +73,8 @@ describe('catalogColumns', () => {
       { key: 'ownerRef', editable: true },
       { key: 'ownerRef.name', editable: false, field: 'ownerRef', reason: 'companion' },
       { key: 'url', editable: true },
+      { key: 'dependsOnRefs', editable: true },
+      { key: 'dependsOnRefs.name', editable: false, listField: 'dependsOnRefs', reason: 'companion' },
       { key: 'attributes', editable: false, reason: 'edit-in-panel' },
     ]);
   });

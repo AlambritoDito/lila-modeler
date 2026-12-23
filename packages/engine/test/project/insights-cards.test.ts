@@ -19,6 +19,7 @@ import {
   usageIndex,
   usageOfReadable,
   withProcesses,
+  type MapDocument,
   type ProcessDocument,
   type ProjectDocument,
 } from '../../src/project/index.js';
@@ -35,6 +36,8 @@ import {
   SYSTEM_MISSING,
   insightsHotelRepository,
 } from './fixtures/insights-hotel.js';
+import { mapKindsHotel, PAYMENT_GATEWAY, PROPERTY_SYSTEM as PMS } from './fixtures/map-kinds-hotel.js';
+import { BOOKING, GUEST, HOTEL_STAY, productsHotel, RELATED_BOOKING, withMakesAndUses } from './fixtures/products-hotel.js';
 import { ARCHIVE_LOST, CARD_FRAUD, CONTROL_MISSING, DATA_LEAK, DEPOSIT_CHECK, NO_SHOW, OVERBOOKING, RECONCILIATION, TOKENISATION } from './fixtures/risk-hotel.js';
 
 let hotel: ProjectDocument;
@@ -286,5 +289,124 @@ describe('last run and workbooks', () => {
     for (const [type, id] of [['risk', ARCHIVE_LOST], ['risk', CARD_FRAUD], ['unit', OPERATIONS], ['system', PROPERTY_SYSTEM], ['document', REGISTRATION_CARD], ['control', RECONCILIATION], ['role', AUDITOR], ['role', BILLING_CLERK], ['role', SHIFT_SUPERVISOR]] as const) {
       expect(readWorkbook(objectCardWorkbook(await objectCard(hotel, type, id), { locale: 'es' }).bytes).length).toBeGreaterThan(4);
     }
+  });
+});
+
+describe('objectCard with maps (#1158, RM-07 § 11.2)', () => {
+  const node = (id: string, object: string, over: Record<string, unknown> = {}) =>
+    ({ id, kind: 'object' as const, x: 0, y: 0, width: 180, height: 72, target: { type: 'system', object }, ...over });
+  const map = (id: string, name: string, nodes: MapDocument['nodes']): MapDocument =>
+    ({ formatVersion: 1, id, name, kind: 'applications', revision: 1, nodes, links: [] });
+
+  test('the Hotel: where a system is shown, with its group', async () => {
+    const hotel = mapKindsHotel();
+    expect((await objectCard(hotel, 'system', PMS)).mapUses).toEqual([
+      { map: 'map-app1icat10n1', mapName: 'Applications', node: 'node-pms000000001', nodeName: 'Property system', group: 'Front office' },
+    ]);
+    const gateway = (await objectCard(hotel, 'system', PAYMENT_GATEWAY)).mapUses!;
+    expect(gateway).toEqual([{ map: 'map-app1icat10n1', mapName: 'Applications', node: 'node-pay000000001', nodeName: 'Payment gateway' }]);
+    const sheets = readWorkbook(objectCardWorkbook(await objectCard(hotel, 'system', PMS), { locale: 'es' }).bytes);
+    const names = sheets.map((s) => s.name);
+    expect(names.indexOf('Mapas')).toBe(names.indexOf('Uso en objetos') + 1);
+    expect(sheets.find((s) => s.name === 'Mapas')!.rows.at(1)).toEqual(['map-app1icat10n1', 'Applications', 'node-pms000000001', 'Property system', 'Front office']);
+  });
+
+  test('by map name, map id and node order; on no map, no key and no sheet', async () => {
+    const hotel = mapKindsHotel([
+      map('map-a00000000001', 'Zeta', [node('node-z00000000001', PMS)]),
+      map('map-c00000000001', 'Alpha', [node('node-c00000000002', PMS, { name: 'Second' }), node('node-c00000000001', PMS)]),
+      map('map-b00000000001', 'Alpha', [node('node-b00000000001', PMS)]),
+    ]);
+    expect((await objectCard(hotel, 'system', PMS)).mapUses!.map((u) => [u.map, u.node, u.nodeName])).toEqual([
+      ['map-b00000000001', 'node-b00000000001', 'Property system'],
+      ['map-c00000000001', 'node-c00000000002', 'Second'],
+      ['map-c00000000001', 'node-c00000000001', 'Property system'],
+      ['map-a00000000001', 'node-z00000000001', 'Property system'],
+    ]);
+    const none = await objectCard(hotel, 'system', PAYMENT_GATEWAY);
+    expect(none).not.toHaveProperty('mapUses');
+    expect(readWorkbook(objectCardWorkbook(none).bytes).map((s) => s.name)).not.toContain('Maps');
+  });
+});
+
+describe('products and data in the cards (#1250, RM-08 § 10)', () => {
+  const hotelWithProducts = (task = '') => withMakesAndUses(productsHotel(RELATED_BOOKING), task);
+  const sheets = (bytes: Uint8Array) => new Map(readWorkbook(bytes).map((s) => [s.name, s.rows]));
+  const checkIn = 'Process_CheckIn';
+  const at = { element: 'Task_Verify', elementName: 'Verify booking', processLevel: false };
+
+  test('Check-in: `uses` and then `makes`, after `controls`, and a sheet for each before `Calls`', async () => {
+    const card = await cardOf('check-in', hotelWithProducts());
+    expect(Object.keys(card).slice(Object.keys(card).indexOf('controls'), Object.keys(card).indexOf('calls') + 1))
+      .toEqual(['controls', 'uses', 'makes', 'calls']);
+    expect(card.uses).toEqual([{ type: 'data-entity', id: BOOKING, name: 'Booking', resolved: true, uses: [at] }]);
+    expect(card.makes).toEqual([
+      { type: 'data-entity', id: BOOKING, name: 'Booking', resolved: true, uses: [at] },
+      { type: 'product', id: HOTEL_STAY, name: 'Hotel stay', resolved: true, uses: [{ element: checkIn, elementName: 'Check-in', processLevel: true }] },
+    ]);
+    expect(Object.keys(card.uses![0]!)).toEqual(['type', 'id', 'name', 'resolved', 'uses']);
+    const book = readWorkbook(processCardWorkbook(card).bytes);
+    const names = book.map((s) => s.name);
+    expect(names.slice(names.indexOf('Controls'), names.indexOf('Calls') + 1)).toEqual(['Controls', 'Uses', 'Makes', 'Calls']);
+    expect(book.find((s) => s.name === 'Makes')!.rows).toEqual([
+      ['Type', 'Id', 'Name', 'In catalog', 'Element id', 'Element name'],
+      ['data-entity', BOOKING, 'Booking', 'yes', 'Task_Verify', 'Verify booking'],
+      ['product', HOTEL_STAY, 'Hotel stay', 'yes', checkIn, 'the process'],
+    ]);
+    const spanish = sheets(processCardWorkbook(card, 'es').bytes);
+    expect([...spanish.keys()]).toEqual(expect.arrayContaining(['Usa', 'Produce']));
+  });
+
+  test('one entry per type and id; an unknown type and a lost id stay unresolved, an empty id is not listed', async () => {
+    const card = await cardOf('check-in', hotelWithProducts(
+      `<lilaobjects:uses type="product" ref="${BOOKING}" /><lilaobjects:uses type="data-entity" ref="${BOOKING}" /><lilaobjects:uses type="constructor" ref="__proto__" /><lilaobjects:uses type="product" ref="" />`,
+    ));
+    expect(card.uses!.map((e) => [e.type, e.id, e.resolved, e.uses.length])).toEqual([
+      ['constructor', '__proto__', false, 1],
+      ['data-entity', BOOKING, true, 1],
+      ['product', BOOKING, false, 1],
+    ]);
+  });
+
+  test('neither key nor sheet without them, or with a model that cannot be read', async () => {
+    for (const document of [productsHotel(), edit(hotelWithProducts(), 'check-in', () => ({ model: { xml: '<nope' } as never }))]) {
+      const card = await cardOf('check-in', document);
+      expect(card).not.toHaveProperty('uses');
+      expect(card).not.toHaveProperty('makes');
+      expect([...sheets(processCardWorkbook(card).bytes).keys()]).not.toContain('Uses');
+    }
+  });
+
+  test('Booking and Guest: the words of the relation on both rows, and `Labels` only in the sheet that has them', async () => {
+    const document = hotelWithProducts();
+    const booking = await objectCard(document, 'data-entity', BOOKING);
+    expect(booking.object).toEqual(RELATED_BOOKING);
+    expect(booking.references).toEqual([{ field: 'relatesTo', type: 'data-entity', id: GUEST, name: 'Guest', resolved: true, labels: ['made by'] }]);
+    expect(booking.processUses.flatMap((p) => p.uses.map((u) => `${u.element} ${u.relation}`)))
+      .toEqual(['Task_Verify uses:data-entity', 'Task_Verify makes:data-entity']);
+    const guest = await objectCard(document, 'data-entity', GUEST);
+    expect(guest.objectUses).toEqual([{ type: 'data-entity', id: BOOKING, name: 'Booking', field: 'relatesTo', labels: ['made by'] }]);
+
+    const head = (card: typeof booking, sheet: string) => sheets(objectCardWorkbook(card).bytes).get(sheet)![0]!;
+    expect(head(booking, 'References').at(-1)).toBe('Labels');
+    expect(head(booking, 'Used by objects')).not.toContain('Labels');
+    expect(head(guest, 'Used by objects').at(-1)).toBe('Labels');
+    expect(head(guest, 'References')).not.toContain('Labels');
+    expect(sheets(objectCardWorkbook(guest, { locale: 'es' }).bytes).get('Uso en objetos')![0]!.at(-1)).toBe('Etiquetas');
+    expect(sheets(objectCardWorkbook(booking).bytes).get('Object')!).toContainEqual(['dataFields', JSON.stringify(RELATED_BOOKING['dataFields'])]);
+  });
+
+  test('labels are each once, in file order, and absent without words', async () => {
+    const relatesTo = [{ ref: GUEST }, { ref: GUEST, label: 'b' }, { ref: GUEST, label: 'a' }, { ref: GUEST, label: 'b' }, { ref: BOOKING }, { ref: 'constructor', label: '__proto__' }];
+    const card = await objectCard(productsHotel({ ...RELATED_BOOKING, relatesTo }), 'data-entity', BOOKING);
+    expect(card.references.map((r) => [r.id, r.labels])).toEqual([[GUEST, ['b', 'a']], [BOOKING, undefined], ['constructor', ['__proto__']]]);
+    expect(card.objectUses[0]).not.toHaveProperty('labels');
+    expect(sheets(objectCardWorkbook(card).bytes).get('References')![1]!.at(-1)).toBe('b; a');
+  });
+
+  test('a product: its components, its owner and the process that makes it', async () => {
+    const card = await objectCard(hotelWithProducts(), 'product', HOTEL_STAY);
+    expect(card.references.map((r) => `${r.field} ${r.name}`)).toEqual(['ownerRef Product manager', 'componentRefs Room night', 'componentRefs Breakfast']);
+    expect(card.processUses).toMatchObject([{ slug: 'check-in', uses: [{ element: checkIn, processLevel: true, relation: 'makes:product' }] }]);
   });
 });

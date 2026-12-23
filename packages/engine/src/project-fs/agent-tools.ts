@@ -18,6 +18,7 @@ import { basename, dirname, resolve } from 'node:path';
 import {
   AnnotationContentLossError,
   describeContentLoss,
+  listAttributeIssues,
   annotatableElements,
   annotateElements,
   elementEditShapeRefusals,
@@ -25,9 +26,11 @@ import {
   parseBpmn,
   readAnnotations,
   validateBpmnXml,
+  OBJECT_LISTS,
   PARTY_LISTS,
   type AnnotatableElement,
   type Annotations,
+  type ObjectReference,
   type Party,
   type Responsibility,
   type ValidateBpmnReport,
@@ -135,11 +138,12 @@ import {
   lilaWritten,
   openLilaProcess,
   openLilaProject,
+  lilaWriteError,
   writeLilaProject,
   writeLilaScenario,
   type LilaProcess,
 } from './input.js';
-import { writeLilaFile } from './lilaFile.js';
+import { NewerLilaError, writeLilaFile } from './lilaFile.js';
 import { isLilaPath } from './paths.js';
 import { ProjectIOError } from './projectIO.js';
 import { readFileSync } from './read-file.js';
@@ -206,6 +210,9 @@ export interface AnnotateRequest extends LilaTarget {
    */
   readonly suppliers?: readonly Party[] | undefined;
   readonly customers?: readonly Party[] | undefined;
+  /** Replaces the whole list of products and data entities the element uses (or makes); `[]` clears it. */
+  readonly uses?: readonly ObjectReference[] | undefined;
+  readonly makes?: readonly ObjectReference[] | undefined;
   readonly dryRun?: boolean | undefined;
 }
 
@@ -237,9 +244,10 @@ export interface AnnotateResult {
 export async function annotateLilaElement(request: AnnotateRequest): Promise<AnnotateResult> {
   const locale = request.locale ?? 'en';
   const T = agentToolMessages(locale);
-  const { elementId: id, documentation, responsibilities, refs, attributes, suppliers, customers } = request;
+  const { elementId: id, documentation, responsibilities, refs, attributes, suppliers, customers, uses, makes } = request;
   const lists = PARTY_LISTS.filter((list) => request[list] !== undefined);
-  if (documentation === undefined && responsibilities === undefined && refs === undefined && attributes === undefined && lists.length === 0) {
+  const objects = OBJECT_LISTS.some((list) => request[list] !== undefined);
+  if (documentation === undefined && responsibilities === undefined && refs === undefined && attributes === undefined && lists.length === 0 && !objects) {
     throw new Error(T.nothingToAnnotate());
   }
   // Checked before the file is opened, and with no foreign RACI type carried through: as before #804.
@@ -274,7 +282,7 @@ export async function annotateLilaElement(request: AnnotateRequest): Promise<Ann
 
     let result;
     try {
-      result = await annotateElements(xml, [{ elementId: id, documentation, responsibilities, refs, attributes, suppliers, customers }], { locale });
+      result = await annotateElements(xml, [{ elementId: id, documentation, responsibilities, refs, attributes, suppliers, customers, uses, makes }], { locale });
     } catch (error) {
       if (error instanceof AnnotationContentLossError) throw new Error(T.contentLoss(describeContentLoss(error.issues, messages(locale).cli)));
       throw error;
@@ -1067,13 +1075,13 @@ export async function importLilaCatalogSheet(request: CatalogSheetImportRequest)
   const sheets = only ? read.filter((s) => s.name === type) : read;
   const skipped = only ? read.filter((s) => s.name !== type).map((s) => s.name) : [];
   const project = await openLilaProject(request.file, { locale });
-  const plan = planCatalogImport(project.document, sheets, { createWithIds: request.createWithIds === true, type, format });
+  const plan = planCatalogImport(project.document, sheets, { createWithIds: request.createWithIds === true, type, format, locale });
   const dryRun = request.dryRun === true;
   const base = { file: project.file, sheet: absolute(request.sheet), format, dryRun, ...plan, ignoredSheets: [...skipped, ...plan.ignoredSheets] };
   const unwritten = { written: false, applied: 0, created: [], updated: [] };
   const upgradeNote = (upgrade: boolean) => (upgrade ? { note: T.catalogUpgradeNote() } : {});
   if (dryRun || plan.rows.every((row) => row.action === 'nothing')) return { ...base, ...unwritten, ...upgradeNote(plan.wouldUpgrade) };
-  const batch = applyCatalogBatch(project.document, plan.rows);
+  const batch = applyCatalogBatch(project.document, plan.rows, { locale });
   const refused = [...plan.refused, ...batch.refused];
   // A batch that applies nothing (the engine refused every row left) writes nothing.
   if (batch.applied === 0) return { ...base, refused, wouldUpgrade: false, ...unwritten };
@@ -1188,6 +1196,12 @@ function removeEmptyFolders(folder: string, top: string): void {
 
 function problemText(problem: { code: string; message: string }): string {
   return `${problem.code}: ${problem.message}`;
+}
+
+/** #1042: a `bpmn` argument with a list written as an attribute is refused before anything is written. */
+export function assertListsKept(xml: string, locale: Locale): void {
+  const issues = listAttributeIssues(xml);
+  if (issues.length > 0) throw new Error(agentToolMessages(locale).createModelLossy(describeContentLoss(issues, messages(locale).cli)));
 }
 
 /**
@@ -1312,6 +1326,7 @@ export async function createLilaProject(request: CreateProjectRequest): Promise<
 
   const source = readBpmnArgument(request.bpmn, locale);
   let { xml } = source;
+  assertListsKept(xml, locale);
   let report: ValidateBpmnReport;
   try {
     // #546: validated as the process its scenarios target, the one that will run.
@@ -1364,7 +1379,7 @@ export async function createLilaProject(request: CreateProjectRequest): Promise<
   const overwrite = request.overwrite === true;
   const refuseExisting = (): void => {
     if (!existsSync(target)) return;
-    if (lstatSync(target).isDirectory()) throw new Error(T.createDirectory(target));
+    if (statSync(target).isDirectory()) throw new Error(T.createDirectory(target));
     if (!overwrite) throw new Error(T.createExists(target));
   };
   refuseExisting();
@@ -1378,7 +1393,8 @@ export async function createLilaProject(request: CreateProjectRequest): Promise<
   } catch (error) {
     if (created !== undefined) removeEmptyFolders(dirname(target), created);
     if (error instanceof ProjectIOError && error.code === 'E-ARCHIVO-OCUPADO') throw new Error(messages(locale).cli.lilaBusy(target));
-    if (error instanceof ProjectIOError) throw new Error(`${target}: ${error.code}: ${error.message}`);
+    if (error instanceof NewerLilaError) throw new Error(`${error.code}: ${messages(locale).cli.lilaNewerVersion(target, error.version)}`);
+    if (error instanceof ProjectIOError) throw lilaWriteError(error, target, locale);
     throw error;
   }
 

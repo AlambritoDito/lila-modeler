@@ -19,7 +19,8 @@ import { fileURLToPath } from 'node:url';
 
 import { describe, expect, test } from 'vitest';
 
-import { INTERNAL_CODES, en, es, messages, type Catalog, type ProblemCode } from '../src/messages/index.js';
+import { INTERNAL_CODES, agentToolMessages, en, es, messages, type Catalog, type ProblemCode } from '../src/messages/index.js';
+import { recordProblemText, VersionError, type RecordProblem } from '../src/project/index.js';
 
 const REPOSITORY_ROOT = new URL('../../../', import.meta.url);
 const ENGINE_SRC = fileURLToPath(new URL('packages/engine/src', REPOSITORY_ROOT));
@@ -109,12 +110,20 @@ const COVERAGE: Record<ProblemCode, true> = {
   'W-PROB-IGNORADA': true,
   'W-RECURSO-SATURADO': true,
   'W-REF-DUPLICADA': true,
+  // RM-10 § 9.1 (#1293).
+  'W-REGISTRO-AUSENTE': true,
+  'W-REGISTRO-ESTADO': true,
+  'W-REGISTRO-FECHAS': true,
+  'W-REGISTRO-LIMITE': true,
   // RM-05 § 9.2 (#959).
   'W-KPI-METRICA': true,
   'W-MEDICION-SIN-KPI': true,
   'W-MEDICION-DUPLICADA': true,
   'W-MEDICION-CONFLICTO': true,
   'W-MEDICION-AMBITO': true,
+  'W-VERSION-CAMBIADA': true,
+  'W-VERSION-INCOMPLETA': true,
+  'W-VERSION-LIBERADAS': true,
   // RM-03 § 8.2 (#96).
   'W-ENLACE-POOL': true,
   'W-REF-SIN-CATALOGO': true,
@@ -123,6 +132,9 @@ const COVERAGE: Record<ProblemCode, true> = {
   'W-RIESGO-FUERA-DE-ESCALA': true,
   // RM-06 § 7 (#1005).
   'W-UNIDAD-EXTERNA': true,
+  'W-SISTEMA-DEPENDENCIA': true,
+  // RM-08 § 7 (#1244).
+  'W-PRODUCTO-CICLO': true,
   'W-REPLICACIONES-SIN-OBSERVACIONES': true,
   'W-SIN-SEED': true,
   'W-START-SIN-LLEGADAS': true,
@@ -157,13 +169,13 @@ function callWithDummies(fn: (...args: unknown[]) => string): string {
 }
 
 describe('catálogo de mensajes (LILA-211)', () => {
-  test('el catálogo cubre exactamente los 89 códigos del motor', () => {
-    expect(CODES).toHaveLength(89);
+  test('el catálogo cubre exactamente los 98 códigos del motor', () => {
+    expect(CODES).toHaveLength(98);
     const fromCatalog = new Set(Object.keys(en.codes).map(codeOf));
     expect([...fromCatalog].sort()).toEqual(CODES);
   });
 
-  test('los 89 códigos son los que aparecen en `packages/engine/src`', () => {
+  test('los 98 códigos son los que aparecen en `packages/engine/src`', () => {
     const found = new Set<string>();
     // `src/project-fs/` is the project disk IO that moved from the desktop (#466): its `E-*` codes
     // (`E-CAMBIO-EXTERNO`, `E-CARPETA-OCUPADA`, …) are the desktop bridge's own vocabulary
@@ -179,6 +191,10 @@ describe('catálogo de mensajes (LILA-211)', () => {
     // `E-MEDICION` (RM-05 § 9.3) is how a refused write of a measurement is shown (`LILA-MEASUREMENT`),
     // as `E-OBJETO-EN-USO` is for a catalog one: an operation, not a problem of a model or scenario.
     found.delete('E-MEDICION');
+    // And `E-REGISTRO` (RM-10 § 9.2) a refused write of a quality record (`LILA-RECORD`).
+    found.delete('E-REGISTRO');
+    // `E-VERSION` (RM-09 § 9) is the same for a refused operation on a version (`LILA-VERSION`).
+    found.delete('E-VERSION');
     expect([...found].sort()).toEqual(CODES);
   });
 
@@ -231,7 +247,7 @@ describe('catálogo de mensajes (LILA-211)', () => {
     );
     const público = CODES.filter((code) => !INTERNAL_CODES.has(code));
 
-    expect(público).toHaveLength(78);
+    expect(público).toHaveLength(87);
     expect(INTERNAL_CODES.size).toBe(11);
     expect(público.filter((code) => !documented.has(code))).toEqual([]);
     expect([...documented].filter((code) => !CODES.includes(code as ProblemCode))).toEqual([]);
@@ -352,5 +368,136 @@ describe('#630 — counts take the singular for one', () => {
     expect(en.cli.outlineDroppedArtifacts(1)).toBe('1 annotation, group or association is not part of the outline and was left out.');
     expect(es.codes['W-MSGFLOW']('Process_1', 1)).toBe('Process_1: se ignoró 1 flujo de mensaje (bpmn:messageFlow).');
     expect(en.codes['W-MSGFLOW']('Process_1', 2)).toBe('Process_1: 2 message flows (bpmn:messageFlow) were ignored.');
+  });
+});
+
+describe('quality records (RM-10 §§ 3.3, 4.1, 9.2)', () => {
+  const ids = Array.from({ length: 22 }, (_, i) => `a${i}`);
+  const first = ids.slice(0, 20).join(', ');
+  // Every reason, in the order of the table of § 9.2; the type makes one without its row a type error.
+  const REFUSALS: { [R in RecordProblem['reason']]: readonly [Extract<RecordProblem, { reason: R }>, string, string] } = {
+    'settings-unreadable': [{ reason: 'settings-unreadable' }, 'records/quality.json could not be read; fix or remove it by hand first.', 'records/quality.json no se pudo leer; corrígelo o quítalo antes a mano.'],
+    off: [{ reason: 'off' }, 'quality records are turned off for this repository.', 'los registros de calidad están desactivados en este repositorio.'],
+    unreadable: [{ reason: 'unreadable', file: 'f.json' }, 'f.json could not be read; fix it by hand first.', 'f.json no se pudo leer; corrígelo antes a mano.'],
+    'no-record': [{ reason: 'no-record', id: 'x' }, 'there is no quality record x.', 'no hay ningún registro de calidad x.'],
+    'ambiguous-id': [
+      { reason: 'ambiguous-id', id: 'x', types: ['quality-action', 'quality-audit'] },
+      'x is the id of records of several types (quality-action, quality-audit); give <type>/<id>.',
+      'x es el id de registros de varios tipos (quality-action, quality-audit); indica <type>/<id>.',
+    ],
+    invalid: [{ reason: 'invalid', field: 'name' }, '"name" is not valid.', '«name» no es válido.'],
+    transition: [
+      { reason: 'transition', type: 'quality-audit', from: 'cancelled', to: 'done' },
+      'quality-audit cannot go from cancelled to done.',
+      'quality-audit no puede pasar de cancelled a done.',
+    ],
+    'no-reference': [{ reason: 'no-reference', field: 'ownerRef', target: 'role/x' }, '"ownerRef" names role/x, which is not in the repository.', '«ownerRef» nombra role/x, que no está en el repositorio.'],
+    'open-actions': [
+      { reason: 'open-actions', id: 'f', state: 'closed', actions: ids },
+      `the finding f cannot be closed while these actions are open: ${first}, and 2 more.`,
+      `el hallazgo f no puede estar en closed mientras estas acciones estén abiertas: ${first}, y 2 más.`,
+    ],
+    'in-use': [
+      { reason: 'in-use', id: 'x', uses: ['a', 'b'] },
+      'x is named by 2 records: a, b. Say that the reference may be removed.',
+      'x está nombrado en 2 registros: a, b. Indica que se puede quitar la referencia.',
+    ],
+    limit: [{ reason: 'limit', limit: 5000 }, '5000 quality records at most in a repository.', '5000 registros de calidad como máximo en un repositorio.'],
+  };
+
+  test.each(Object.values(REFUSALS))('%j', (problem, english, spanish) => {
+    expect(recordProblemText(problem)).toBe(`E-REGISTRO: ${english}`);
+    expect(recordProblemText(problem, 'es')).toBe(`E-REGISTRO: ${spanish}`);
+  });
+
+  test('the state labels and the normative texts are those of the contract, in both languages', () => {
+    const contract = ['docs/QUALITY_RECORDS.md', 'docs/es/QUALITY_RECORDS.md'].map((file) => readFileSync(fileURLToPath(new URL(file, REPOSITORY_ROOT)), 'utf8'));
+    const versions = readFileSync(fileURLToPath(new URL('docs/VERSIONS.md', REPOSITORY_ROOT)), 'utf8');
+    const [english, spanish] = [agentToolMessages('en'), agentToolMessages('es')];
+    expect(versions).toContain(`| \`${english.qualityFreeText()}\` | \`${spanish.qualityFreeText()}\` |`);
+    for (const T of [english, spanish]) {
+      for (const text of [T.qualityNotRecommended(), T.qualityOwnNotes(), T.qualityTurningOff(7), T.qualityHidden(7), T.qualityEvidenceAdded()]) {
+        expect(contract[0]!.replaceAll('<n>', '7')).toContain(`\`${text}\``);
+      }
+    }
+    for (const [type, labels] of Object.entries(english.qualityStateLabels())) {
+      for (const [state, label] of Object.entries(labels)) {
+        const translated = spanish.qualityStateLabels()[type as 'quality-audit'][state]!;
+        expect(contract[0]).toContain(`| \`${state}\` | ${label} | ${translated} |`);
+      }
+    }
+  });
+});
+
+/** #1224: the texts of `docs/VERSIONS.md` (§§ 2.4, 4.1, 4.4, 9), compared with the contract as it prints them. */
+describe('the texts of versions are those of the contract', () => {
+  const contract = readFileSync(fileURLToPath(new URL('docs/VERSIONS.md', REPOSITORY_ROOT)), 'utf8');
+  /** The rows of the table of the section `heading` that starts with `| <first> |`: cells without their backticks. */
+  function table(heading: string, first: string): string[][] {
+    const section = contract.slice(contract.search(new RegExp(`\n##+ ${heading.replace('.', '\\.')}[ .]`)));
+    const lines = section.slice(section.indexOf(`\n| ${first} |`) + 1).split('\n');
+    return lines
+      .slice(2, lines.findIndex((line) => !line.startsWith('|')))
+      .map((line) => line.slice(2, -2).split(' | ').map((cell) => cell.replace(/^`(.*)`$/, '$1')));
+  }
+
+  test.each([['en', 1], ['es', 2]] as const)('%s', (locale, column) => {
+    const M = messages(locale);
+    const V = M.versions;
+    const E = V.errors;
+
+    expect(table('4.1', 'Token').map((row) => [row[0], row[column]])).toEqual(Object.entries(V.states));
+
+    const join = (...parts: string[]) => parts.join(' ');
+    expect(table('4.4', 'Where').map((row) => row[column])).toEqual([
+      V.stateNote(), V.textNote(), V.listNote(),
+      V.beforeCreate('<bytes>', '<packed>'),
+      join(V.created('<name>', '<bytes>', '<packed>'), V.createdSave()),
+      V.expired('<date>'), V.changed(), V.missing(),
+      join(V.deleteConfirm(), V.deleteSave()),
+      V.namesToday(),
+    ]);
+
+    const W = M.codes;
+    expect(table('2.4', 'Code').map((row) => [row[0], row[column]])).toEqual([
+      ['W-VERSION-CAMBIADA', W['W-VERSION-CAMBIADA']('<file>', '<name>')],
+      ['W-VERSION-INCOMPLETA', W['W-VERSION-INCOMPLETA']('<file>', '<name>')],
+      ['W-VERSION-LIBERADAS', W['W-VERSION-LIBERADAS']('<n>' as unknown as number, '<process>', '<ids>')],
+    ]);
+
+    // A cell with `<a/b>` is one of two texts.
+    const either = (text: string, which: 0 | 1): string => text.replace(/<([^<>]*(?:<other>[^<>]*)?)\/([^<>]*(?:<other>[^<>]*)?)>/, (_all, a: string, b: string) => [a, b][which]!);
+    const states = ['draft', 'archived'] as const;
+    const expected = table('9', 'Reason').flatMap((row) => {
+      const [reason, text] = [row[0]!, row[column]!];
+      if (reason === 'scenario-name' || reason === 'limit') return [[reason, either(text, 0)], [reason, either(text, 1)]];
+      return [[reason, reason === 'transition' ? states.reduce((out, state) => out.replace('<state>', V.states[state]), text) : text]];
+    });
+    expect(table('9', 'Reason')).toHaveLength(16);
+    expect(Object.keys(E)).toEqual(table('9', 'Reason').map((row) => row[0]));
+    expect([
+      ['no-version', E['no-version']('<id>')],
+      ['unreadable-card', E['unreadable-card']('<file>')],
+      ['no-process', E['no-process']('<id>')],
+      ['invalid', E.invalid('<field>')],
+      ['scenario-name', E['scenario-name']('<name>')],
+      ['scenario-name', E['scenario-name']('<name>', '<other>')],
+      ['no-changes', E['no-changes']('<name>', '<id>')],
+      ['transition', E.transition(...states)],
+      ['content-changed', E['content-changed']()],
+      ['content-missing', E['content-missing']()],
+      ['released-exists', E['released-exists']('<name>', '<id>')],
+      ['released', E.released()],
+      ['draft-not-saved', E['draft-not-saved']()],
+      ['unreadable-scenario', E['unreadable-scenario']('<file>')],
+      ['other-process', E['other-process']()],
+      ['limit', E.limit('<n>' as unknown as number, 'process')],
+      ['limit', E.limit('<n>' as unknown as number, 'repository')],
+      ['frozen', E.frozen('<repository>')],
+    ]).toEqual(expected);
+    expect(M.cli.unreadableContentMissing()).toBe(E['content-missing']());
+
+    const error = new VersionError('transition', 'draft', 'archived');
+    expect([error.code, error.reason, error.textIn(locale)]).toEqual(['LILA-VERSION', 'transition', `E-VERSION: ${E.transition(...states)}`]);
   });
 });

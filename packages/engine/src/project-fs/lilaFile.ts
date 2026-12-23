@@ -8,19 +8,50 @@
  * checked that `file` is an authorized path before getting here. Nothing in this module decides
  * whether a path may be touched. Moved from `apps/desktop/src/` with `projectIO.ts` (#466).
  */
-import { open, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises';
+import { lstat, open, readFile, realpath, rename, stat, unlink, writeFile } from 'node:fs/promises';
 import { basename } from 'node:path';
 import { errorCode, withLilaLock, type LockHeld } from './lock.js';
-import { ARCHIVE_BYTES, decodeLilaArchive, encodeLila, ProjectFormatError, readLilaPreserved } from '../project/index.js';
-import type { CatalogErrorCode, DecodedLila, LilaPreserved, MapErrorCode, ProjectDocument, ProjectErrorCode, ProjectProblem } from '../project/index.js';
+import {
+  ARCHIVE_BYTES,
+  attachmentIndex,
+  AttachmentError,
+  catalogTextOf,
+  decodeLilaArchive,
+  encodeLila,
+  isAttachmentEntry,
+  isQualityEntry,
+  keepUnseenRecords,
+  lilaRecordPaths,
+  ProjectFormatError,
+  pruneAttachments,
+  readLilaPreserved,
+  referredEntries,
+  settleAttachments,
+  sha256Hex,
+  unsupportedLilaVersion,
+  VERSIONS_DIR,
+  withAttachments,
+} from '../project/index.js';
+import type { AttachmentIndex, CatalogErrorCode, DecodedLila, LilaPreserved, MapErrorCode, ProjectDocument, ProjectErrorCode, ProjectProblem, UnloadedCatalogFile } from '../project/index.js';
 import {
   assertNotAnotherProject,
   assertPathsUnchanged,
   excludedMeasurements,
+  refusedQuality,
+  excludedVersion,
   ProjectIOError,
   forgetSnapshots,
+  matchesName,
+  readChecked,
+  rememberLilaCards,
   rememberSnapshot,
+  seenLilaCards,
+  stagedFor,
+  unreadableAttachment,
+  writeReport,
+  type Measured,
   type WriteProjectOptions,
+  type WriteReport,
 } from './projectIO.js';
 
 /**
@@ -112,14 +143,25 @@ export async function readLilaBytes(file: string): Promise<Uint8Array> {
   }
 }
 
-/** A `ProjectFormatError` as the `ProjectIOError` of `CODES`; anything else is thrown as it is. */
+/**
+ * A `ProjectFormatError` as the `ProjectIOError` of `CODES`, and an `AttachmentError` (`LILA-ATTACHMENT`)
+ * as `E-ADJUNTO`, with it as `cause`; anything else is thrown as it is.
+ */
 export function asProjectIOError(error: unknown): never {
+  if (error instanceof AttachmentError) {
+    const { reason, name, documents } = error.problem;
+    const message =
+      reason === 'unreadable' && documents !== undefined
+        ? `No se pudo leer el archivo adjunto ${JSON.stringify(name ?? '')} (lo usa: ${documents.join(', ')}); no se escribió nada. Vuelve a adjuntarlo o quita el adjunto.`
+        : `Operación con un archivo adjunto rechazada: ${error.message}`;
+    throw Object.assign(new ProjectIOError('E-ADJUNTO', message), { cause: error });
+  }
   if (error instanceof ProjectFormatError) {
     const { code, message } = CODES[error.code];
     if (error.damagedEntry !== undefined) {
       throw new ProjectIOError(
         code,
-        `El archivo .lila está dañado: la entrada ${JSON.stringify(error.damagedEntry)} no coincide con su suma de verificación (CRC-32). No se modificó. Abre una copia de seguridad o de recuperación, o pide el archivo de nuevo.`,
+        `El archivo .lila está dañado: la entrada ${JSON.stringify(error.damagedEntry)} no coincide con su suma de verificación (CRC-32). No se modificó. Abre una copia de seguridad o de recuperación, o pide el archivo de nuevo. Para rescatar lo demás: descomprime una copia, quita de la carpeta ese archivo y cualquier otro que unzip marque como dañado, y abre la carpeta como proyecto (si no se abre, prueba cada carpeta dentro de "processes").`,
         error.damagedEntry,
       );
     }
@@ -127,10 +169,13 @@ export function asProjectIOError(error: unknown): never {
       // On read: nothing was going to be written, so not the text of a save (RM-04 § 10.1).
       throw new ProjectIOError(
         code,
-        'El archivo .lila está intacto, pero descomprimido ocuparía 2 GiB o más: esta versión no puede abrirlo. No se modificó. Se puede descomprimir con cualquier herramienta ZIP y abrir la carpeta como proyecto, que no tiene ese límite.',
+        'El archivo .lila dice que descomprimido ocuparía 2 GiB o más: esta versión no puede abrirlo. No se modificó. Se puede descomprimir con cualquier herramienta ZIP y abrir la carpeta como proyecto, que no tiene ese límite.',
       );
     }
-    if (error.file !== undefined) throw new ProjectIOError(code, excludedMeasurements(error.file));
+    if (error.file !== undefined && isQualityEntry(error.file)) {
+      throw new ProjectIOError(code, refusedQuality(error.file, error.reason === 'too-large' ? 'too-large' : 'unreadable'));
+    }
+    if (error.file !== undefined) throw new ProjectIOError(code, (error.file.startsWith(`${VERSIONS_DIR}/`) ? excludedVersion : excludedMeasurements)(error.file));
     // An entry-path refusal names the entry and the reason (#725), a name clash the two names
     // (RM-04 § 9.1): the fixed text alone would not.
     const named = error.code === 'LILA-ENTRY-PATH' || error.code === 'LILA-NAME-CLASH' || error.code === 'LILA-MAP-LIMIT';
@@ -168,24 +213,41 @@ export async function readLilaFile(
   // El `.lila` acaba de verse tal y como está en disco: ese es el punto de partida de
   // `E-CAMBIO-EXTERNO` para el próximo guardado (mismo mapa que la carpeta, ver `projectIO.ts`).
   await rememberSnapshot(file);
+  // A link's target too (#1042): a save through either name sees what changed since this read.
+  const target = await linkTarget(file);
+  if (target !== file) await rememberSnapshot(target);
+  for (const name of [file, target]) rememberLilaCards(name, lilaRecordPaths(document));
   return { document, problems: document.problems ?? [], loose: false, preserved };
 }
 
 /**
- * The project that is ALREADY in `file`: its `id` and the entries it keeps beside the document
- * (`LilaPreserved`, RM-01 § 1.4, #725), or `null` only when there is no file (`ENOENT`). The
- * document itself is not built (`readLilaPreserved`). Any other failure — 2 GiB or more, unreadable,
- * not a ZIP, a manifest this build cannot interpret — is thrown with its `ProjectIOError` code
- * (RM-04 § 10.1): what `writeLilaFile` does with it depends on whether the save is in place.
+ * `E-MANIFEST`: the `.lila` that a write would replace declares a format version this build cannot
+ * read, so a newer Lila Modeler may have written it. Nothing was written (#1056). Its own class so
+ * that each front end can say it in its language.
  */
-async function existingProject(file: string): Promise<{ id: string; preserved: LilaPreserved } | null> {
-  let bytes: Uint8Array;
-  try {
-    bytes = await readLilaBytes(file);
-  } catch (error) {
-    if (errorCode(error) === 'ENOENT') return null;
-    throw error;
+export class NewerLilaError extends ProjectIOError {
+  constructor(
+    /** The base name of the `.lila` left as it was. */
+    readonly file: string,
+    /** The format version its manifest declares. */
+    readonly version: number,
+  ) {
+    super(
+      'E-MANIFEST',
+      `No se escribió nada: "${file}" declara la versión de formato ${version}, que esta versión de Lila Modeler no entiende (puede ser de una más nueva). Elige otro nombre.`,
+    );
+    this.name = 'NewerLilaError';
   }
+}
+
+/**
+ * The project that is ALREADY in `file`, from its `bytes`: its `id` and the entries it keeps beside
+ * the document (`LilaPreserved`, RM-01 § 1.4, #725). The document itself is not built
+ * (`readLilaPreserved`). An archive this build cannot interpret — not a ZIP, a bad manifest — is
+ * thrown with its `ProjectIOError` code (RM-04 § 10.1): what `writeLilaFile` does with it depends on
+ * whether the save is in place.
+ */
+function existingProject(bytes: Uint8Array): ReturnType<typeof readLilaPreserved> {
   try {
     return readLilaPreserved(bytes);
   } catch (error) {
@@ -205,6 +267,11 @@ async function existingProject(file: string): Promise<{ id: string; preserved: L
  * and, unless `overwrite`, the file is refused if it changed on disk since this process last read
  * or wrote it (`E-CAMBIO-EXTERNO`). `modelFile`/`diagramOnly` have no meaning in a container that
  * is the whole project or nothing, and are ignored.
+ *
+ * A symbolic link is followed (#1042): the temporary file, the lock and the `rename` are those of the
+ * file it points to, so the link stays one and both names share a lock. A link that leads to no file
+ * is refused (`E-ENLACE-ROTO`), and so is a file with no write permission (`E-SOLO-LECTURA`, the
+ * read-only attribute on Windows), whatever `overwrite` says.
  */
 /** `writeLilaFile`'s options: the folder writer's, plus a check that runs while the lock is held. */
 export interface WriteLilaOptions extends WriteProjectOptions {
@@ -230,17 +297,158 @@ export async function writeLilaFile(
   file: string,
   document: ProjectDocument,
   options: WriteLilaOptions = {},
-): Promise<void> {
-  await withLilaLock(file, (held) => writeLilaFileLocked(file, document, options, held));
+): Promise<WriteReport> {
+  const target = await linkTarget(file);
+  return withLilaLock(target, (held) => writeLilaFileLocked(file, target, document, options, held));
+}
+
+/** The file a write to `file` replaces: `file` itself, or what the symbolic link there leads to. */
+async function linkTarget(file: string): Promise<string> {
+  const info = await lstat(file).catch((error: unknown) => {
+    if (errorCode(error) === 'ENOENT') return null;
+    throw error;
+  });
+  if (info?.isSymbolicLink() !== true) return file;
+  try {
+    return await realpath(file);
+  } catch (error) {
+    if (!['ENOENT', 'ENOTDIR', 'ELOOP'].includes(errorCode(error) as string)) throw error;
+    throw new ProjectIOError('E-ENLACE-ROTO', `El enlace no lleva a ningún archivo; no se guardó nada: ${basename(file)}.`);
+  }
+}
+
+/** Refuses a `target` nobody may write: the `rename` would replace it with a writable file. */
+export async function assertWritable(target: string): Promise<void> {
+  // The mode bits, not `access`: root may write a 0444 file, and it is read-only all the same.
+  const info = await stat(target).catch((error: unknown) => {
+    if (errorCode(error) === 'ENOENT') return null;
+    throw error;
+  });
+  if (info?.isFile() === true && (info.mode & 0o222) === 0) {
+    throw new ProjectIOError('E-SOLO-LECTURA', `El archivo es de solo lectura; no se guardó nada: ${basename(target)}.`);
+  }
+}
+
+/** The kept `catalog/**\/*.json` of an archive, as `attachmentIndex` and `settleAttachments` take them (§ 4.3). */
+function unloadedCatalogOf({ entries }: LilaPreserved, damaged: readonly string[]): UnloadedCatalogFile[] {
+  const untrusted = new Set(damaged);
+  return Object.keys(entries)
+    .filter((name) => name.startsWith('catalog/') && name.toLowerCase().endsWith('.json'))
+    .map((name) => ({ file: name, text: untrusted.has(name) ? null : catalogTextOf(entries[name]!) }));
+}
+
+/** `attachmentIndex` of a decoded archive: the sizes and unloaded catalog files of what it keeps. */
+export function attachmentIndexOf(document: ProjectDocument, preserved: LilaPreserved): AttachmentIndex {
+  const { entries } = preserved;
+  const listed = Object.keys(entries).map((file) => ({ file, size: entries[file]!.length }));
+  return attachmentIndex(document, listed, unloadedCatalogOf(preserved, []));
+}
+
+/** What `writeLilaFile` with `options` would report, writing nothing: a dry run. */
+export async function planLilaWrite(file: string, document: ProjectDocument, options: WriteLilaOptions): Promise<WriteReport> {
+  const there = existingProject(await readLilaBytes(await linkTarget(file)));
+  return (await settleArchive(document, options, there.preserved, there)).report;
+}
+
+/**
+ * The attachments of a save (RM-04 § 4.3, § 9.1, § 14.2): `preserved` with the staged entries put
+ * in and, in place, the removals taken out, and the report. `there` is what `file` already holds of
+ * this project; the save is in place when its entries are the ones being written back.
+ */
+async function settleArchive(
+  document: ProjectDocument,
+  options: WriteLilaOptions,
+  preserved: LilaPreserved | null,
+  there: ReturnType<typeof readLilaPreserved> | null,
+): Promise<{ preserved: LilaPreserved | null; report: WriteReport }> {
+  const inPlace = options.preserved === undefined && there !== null;
+  const measured = new Map<string, Measured>();
+  const measure = async (bytes: Uint8Array): Promise<Measured> => ({ sha256: await sha256Hex(bytes), size: bytes.length });
+  const of = (held: LilaPreserved | null | undefined, name: string): Uint8Array | undefined =>
+    held != null && Object.hasOwn(held.entries, name) ? held.entries[name] : undefined;
+
+  const put = new Map<string, Uint8Array>();
+  for (const name of stagedFor(document, options.staged)) {
+    const carried = of(preserved, name);
+    const found = carried === undefined ? null : await measure(carried);
+    if (found !== null && matchesName(name, found)) {
+      measured.set(name, found); // right already: the staged one is not even read
+      continue;
+    }
+    const source = options.staged!.get(name)!;
+    const staged = source instanceof Uint8Array ? source : await readChecked(source).catch(() => null);
+    const next = staged === null ? null : await measure(staged);
+    const old = inPlace ? undefined : of(there?.preserved, name);
+    const kept = old === undefined ? null : await measure(old);
+    // The staged bytes if they match, else a right entry the destination has, else what is carried
+    // as found, else the staged bytes as found.
+    if (next !== null && matchesName(name, next)) {
+      put.set(name, staged!);
+      measured.set(name, next);
+    } else if (kept !== null && matchesName(name, kept)) {
+      put.set(name, old!);
+      measured.set(name, kept);
+    } else if (next === null) {
+      throw unreadableAttachment(document, name);
+    } else if (found !== null) {
+      measured.set(name, found);
+    } else {
+      put.set(name, staged!);
+      measured.set(name, next);
+    }
+  }
+
+  let remove: readonly string[] = [];
+  const baseline = options.baseline ?? null;
+  if (inPlace && preserved !== null && (baseline !== null || options.prune === true)) {
+    const { entries } = preserved;
+    const listed = Object.keys(entries).map((name) => ({ file: name, size: entries[name]!.length }));
+    const decide = (unloaded: readonly UnloadedCatalogFile[]): string[] => [
+      ...new Set([
+        ...(baseline === null ? [] : settleAttachments(baseline, document, listed, unloaded).remove),
+        ...(options.prune === true ? pruneAttachments(document, listed, unloaded).remove : []),
+      ]),
+    ];
+    // The kept catalog files are read only when something may be removed.
+    if (decide([]).length > 0) {
+      remove = decide(unloadedCatalogOf(preserved, there.damaged));
+    }
+  }
+
+  const next =
+    put.size === 0 && remove.length === 0
+      ? preserved
+      : withAttachments(document, preserved ?? { entries: {}, objects: {}, slugs: [] }, { staged: put, remove });
+  const names = next === null ? [] : Object.keys(next.entries).filter(isAttachmentEntry);
+  if (!inPlace) {
+    // A copy hash-verifies what a document refers to (§ 9.1): a mismatch is copied as found.
+    const referred = referredEntries(document.catalog ?? []);
+    for (const name of names) if (!measured.has(name) && referred(name)) measured.set(name, await measure(next!.entries[name]!));
+  }
+  const has = new Set(next === null ? [] : Object.keys(next.entries));
+  return { preserved: next, report: writeReport(document, inPlace ? put.keys() : names, remove, (entry) => has.has(entry), measured) };
 }
 
 /** `writeLilaFile` with the lock already held. */
-async function writeLilaFileLocked(file: string, document: ProjectDocument, options: WriteLilaOptions, held: LockHeld): Promise<void> {
+async function writeLilaFileLocked(file: string, target: string, document: ProjectDocument, options: WriteLilaOptions, held: LockHeld): Promise<WriteReport> {
   await options.beforeWrite?.();
-  let existing: Awaited<ReturnType<typeof existingProject>> = null;
+  await assertWritable(target);
+  // Both names of a linked file keep one history, so a change is seen whichever one is used.
+  const names = target === file ? [file] : [file, target];
+  // What is there now; `null` when there is no file or it cannot be read, with `failure` saying why.
+  let failure: unknown = null;
+  const current = await readLilaBytes(target).catch((error: unknown) => {
+    if (errorCode(error) !== 'ENOENT') failure = error;
+    return null;
+  });
+  // Before anything else, and whatever the options: a newer version's file is never replaced (#1056).
+  const newer = current === null ? null : unsupportedLilaVersion(current);
+  if (newer !== null) throw new NewerLilaError(basename(file), newer);
+  let existing: ReturnType<typeof existingProject> | null = null;
   if (options.saveAs === true || options.preserved === undefined) {
     try {
-      existing = await existingProject(file);
+      if (failure !== null) throw failure;
+      existing = current === null ? null : existingProject(current);
     } catch (error) {
       // In place, an archive that cannot be read is refused, never written over (RM-04 § 10.1). A
       // «Save as» destination that cannot be read is not this project's archive: it is replaced.
@@ -250,26 +458,38 @@ async function writeLilaFileLocked(file: string, document: ProjectDocument, opti
   if (options.saveAs === true) {
     assertNotAnotherProject(existing?.id ?? null, document.id, 'El archivo');
   }
-  await assertPathsUnchanged([file], options.overwrite === true);
+  await assertPathsUnchanged(names, options.overwrite === true);
   // Over the same project's archive the save is in place, `saveAs` or not (RM-04 § 9.1): its kept
   // entries are written back. Any other destination is a new copy and starts without them.
-  const preserved = options.preserved !== undefined ? options.preserved : existing?.id === document.id ? existing.preserved : null;
+  let preserved = options.preserved !== undefined ? options.preserved : existing?.id === document.id ? existing.preserved : null;
+  // Read from the disk now, it may hold records of another program: those stay (#1338, RM-09 § 3.3).
+  if (options.preserved === undefined && preserved !== null) {
+    const seen = [...lilaRecordPaths(document), ...names.flatMap((name) => [...seenLilaCards(name)])];
+    preserved = keepUnseenRecords(preserved, new Set(seen));
+  }
   let bytes: Uint8Array;
+  let report: WriteReport;
   try {
-    bytes = encodeLila(document, preserved);
+    const settled = await settleArchive(document, options, preserved, existing?.id === document.id ? existing : null);
+    report = settled.report;
+    bytes = encodeLila(document, settled.preserved);
   } catch (error) {
     asProjectIOError(error);
   }
-  const tmp = `${file}.tmp-${crypto.randomUUID()}`;
+  const tmp = `${target}.tmp-${crypto.randomUUID()}`;
   try {
     await writeFile(tmp, bytes);
     // Suspended for longer than the lock lasts: another writer may have saved meanwhile (#1031).
     if (!(await held())) throw new ProjectIOError('E-ARCHIVO-OCUPADO', `Otro programa está guardando este archivo; no se guardó nada: ${basename(file)}.`);
-    await rename(tmp, file);
+    await rename(tmp, target);
   } catch (error) {
     await unlink(tmp).catch(() => {});
     throw error;
   }
-  await rememberSnapshot(file);
-  if (!(await held())) forgetSnapshots([file]);
+  for (const name of names) {
+    await rememberSnapshot(name);
+    rememberLilaCards(name, lilaRecordPaths(document));
+  }
+  if (!(await held())) forgetSnapshots(names);
+  return report;
 }

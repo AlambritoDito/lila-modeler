@@ -122,11 +122,15 @@ function irAPaso(paso: 'arrivals' | 'times' | 'routes' | 'resources' | 'calendar
 
 const ARCHIVO = 'as-is.scenario.json';
 
+/** A scenario changed outside the panel, as a reload brings it. */
+let recargar: (e: Json) => void = () => undefined;
+
 function Anfitrion({ inicial }: { inicial: Json }): React.JSX.Element {
   const [escenarios, setEscenarios] = useState<Readonly<Record<string, Json>>>({
     [ARCHIVO]: inicial,
   });
   const [seleccion, setSeleccion] = useState<string | null>(null);
+  recargar = (e) => act(() => setEscenarios({ [ARCHIVO]: e }));
   return (
     <ScenarioPanel
       archivo={ARCHIVO}
@@ -211,6 +215,26 @@ describe('overwriting an assigned lane', () => {
         { ref: 'executive', quantity: 1 },
       ]);
     }
+  });
+
+  it('#1045: a task that got a resource behind the list is listed before it is overwritten', () => {
+    const [primera, segunda] = tasksByLane(ir).get('Technical Reviewer')! as [string, string];
+    const con = (...ids: string[]): Json => {
+      const base = sinRecursos(asIs);
+      return { ...base, elements: Object.fromEntries(Object.entries(base['elements'] as Record<string, Json>)
+        .map(([id, e]) => [id, ids.includes(id) ? { ...e, resources: [{ ref: 'analyst', quantity: 1 }] } : e])) };
+    };
+    actual = con(primera);
+    montar(<Anfitrion inicial={actual} />);
+    irAPaso('resources');
+    asignar('Technical Reviewer', 'executive');
+    actual = con(primera, segunda);
+    recargar(actual);
+    pulsar(en.escenario.carrilSobrescribir);
+    expect(recursos(actual)[segunda]).toEqual([{ ref: 'analyst', quantity: 1 }]);
+    expect([...document.querySelectorAll<HTMLElement>('.carril-a-pool li')].map((li) => li.dataset['id'])).toEqual([primera, segunda]);
+    pulsar(en.escenario.carrilSobrescribir);
+    expect(recursos(actual)[segunda]).toEqual([{ ref: 'executive', quantity: 1 }]);
   });
 
   it('«Cancel» leaves the scenario untouched and closes the list', () => {

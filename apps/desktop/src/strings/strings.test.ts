@@ -58,7 +58,8 @@ describe('LILA-213 · the two desktop catalogs are the same catalog in two langu
     // The desktop catalog is small enough that no entry happens to be the same word in both
     // languages, so a text that is identical in the two is a copy-paste and this catches it.
     const iguales = [
-      ...Object.entries(en.menu).filter(([k, v]) => es.menu[k as keyof typeof en.menu] === v),
+      // «KPIs» is the same word in Spanish (#968).
+      ...Object.entries(en.menu).filter(([k, v]) => k !== 'kpis' && es.menu[k as keyof typeof en.menu] === v),
       ...Object.entries(en.cierre).filter(([k, v]) => es.cierre[k as keyof typeof en.cierre] === v),
       ...Object.entries(en.dialogos).filter(([k, v]) => es.dialogos[k as keyof typeof en.dialogos] === v),
     ];
@@ -112,6 +113,7 @@ describe('LILA-213 · the two desktop catalogs are the same catalog in two langu
       mapaRiesgos: 'Mapa de calor de riesgos…',
       // #787: the risk–control matrix is new.
       matrizRiesgos: 'Matriz riesgo–control…',
+      kpis: 'KPIs',
       deshacerCatalogo: 'Deshacer el último cambio del catálogo',
       // #797: new.
       abrirElMapa: 'Abrir el mapa',
@@ -199,4 +201,9 @@ describe('#566 · the native dialogs name their file types in the app language',
     expect(nombres.filter((n) => n === 'strings().dialogos.proyectoLila')).toHaveLength(2);
     expect(nombres).toContain('strings().dialogos.diagramaBpmn');
   });
+});
+
+it('#951 · a damaged archive says how to rescue the other files, in both languages', () => {
+  expect(en.archivoDanado('"notes.md"')).toMatch(/"notes\.md".*unzip a copy.*"processes"/);
+  expect(es.archivoDanado('"notes.md"')).toMatch(/"notes\.md".*descomprime una copia.*"processes"/);
 });

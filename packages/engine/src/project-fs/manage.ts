@@ -27,10 +27,17 @@
  * (atomic, under the cross-process lock, refused when the file changed since it was read); every
  * other process is carried through unchanged, and nothing is written on a dry run.
  */
-import { agentToolMessages, type Locale } from '../messages/index.js';
+import { statSync } from 'node:fs';
+import { resolve } from 'node:path';
+
+import { agentToolMessages, messages, type Locale } from '../messages/index.js';
 import { mapUseKeys, processMapUses } from '../project/map-ops.js';
 import { callActivitiesOf, detachProcess, MapError, nextScenarioRevisions, processesOf, processIds, withoutPoolLinksTo, withProcesses, type ProcessDocument, type ProjectDocument } from '../project/index.js';
 import { resolveScenarioPath } from '../scenario.js';
+import { deleteProcessVersions } from '../project/version-ops.js';
+import { hasVersions, unreadCards } from '../project/version-uses.js';
+import { deleteQualityLines, deleteQualityNumbers } from './quality.js';
+import { printableVersionText } from './versions.js';
 import { findLilaScenario, lilaWritten, openLilaProcess, writeLilaProject, type LilaProcess } from './input.js';
 import { MAP_CODES } from './lilaFile.js';
 import { BASE_SCENARIO } from './outline.js';
@@ -75,6 +82,8 @@ export interface DeleteLilaProcessRequest extends ManageTarget {
    * § 7.3). Never overrides the refusal for call activities.
    */
   readonly removeReferences?: boolean | undefined;
+  /** Delete its versions too, released ones included; without it they stay (RM-09 § 3.4). */
+  readonly deleteVersions?: boolean | undefined;
 }
 
 export interface DeleteLilaProcessResult extends ManageResult {
@@ -91,6 +100,15 @@ export interface DeleteLilaProcessResult extends ManageResult {
   readonly detached: readonly string[];
   /** The roles that lost (or would lose) a resource pool link to it, as `role/<id>`; absent when none. */
   readonly updatedRoles?: readonly string[];
+  /** The versions of the process, by id: kept, or with `deleteVersions` deleted. Only when the project has a version. */
+  readonly keptVersions?: readonly string[];
+  readonly deletedVersions?: readonly string[];
+  /** Cards that could not be read, which stay: nothing says of which process they are. Only when there are some. */
+  readonly unreadableVersions?: readonly string[];
+  /** How many quality records name the process or, with `deleteVersions`, one of its versions (RM-10 § 5.3); absent when none. */
+  readonly qualityUses?: number;
+  /** The record files that could not be read, which are not in `qualityUses`; absent when none. */
+  readonly unreadableRecords?: number;
 }
 
 export interface RenameLilaScenarioRequest extends ManageTarget {
@@ -189,6 +207,9 @@ export async function deleteLilaProcess(request: DeleteLilaProcessRequest): Prom
   const locale = request.locale ?? 'en';
   const T = agentToolMessages(locale);
   const dryRun = request.dryRun === true;
+  // #1042: a folder is named as such, not as the `EISDIR` of reading it.
+  const path = resolve(request.file).replaceAll('\\', '/');
+  if (statSync(path, { throwIfNoEntry: false })?.isDirectory() === true) throw new Error(messages(locale).cli.processNotLila(path));
   const input = await openLilaProcess(request.file, { process: request.process, locale });
   const deleted = input.process;
   if (input.slugs.length < 2) throw new Error(T.manageLastProcess(deleted.slug, input.file));
@@ -227,10 +248,18 @@ export async function deleteLilaProcess(request: DeleteLilaProcessRequest): Prom
   const { document: cleaned, updated: updatedRoles } =
     deleted.id === undefined ? { document: detachedDocument, updated: [] } : withoutPoolLinksTo(detachedDocument, deleted.id);
   const rest = all.filter((p) => p.slug !== deleted.slug);
-  const next = withProcesses(cleaned, rest);
+  // After every refusal: a refusal deletes no version.
+  const versions = deleted.id === undefined || !hasVersions(input.document) ? undefined : deleteProcessVersions(cleaned, deleted.id);
+  const without = request.deleteVersions === true && versions !== undefined ? versions.document : cleaned;
+  const unread = versions === undefined ? [] : unreadCards(input.document);
+  const next = withProcesses(without, rest);
+  const quality = deleteQualityNumbers(input.document, {
+    process: deleted.id,
+    versions: request.deleteVersions === true ? versions?.deleted : undefined,
+  });
   // Written with the survivor's slug (`repository`; the bytes are the same version 1 archive), so
   // the entries it kept as is move to the root with it (#725, `encodeLila`).
-  if (!dryRun) await writeLilaProject(input, withProcesses(cleaned, rest, { repository: true }), locale);
+  if (!dryRun) await writeLilaProject(input, withProcesses(without, rest, { repository: true }), locale);
   // Down to one process the project is version 1, whose process is named after the project.
   const slugs = processesOf(next).map((p) => p.slug);
   const removedScenarios = Object.keys(deleted.scenarios).sort();
@@ -246,10 +275,19 @@ export async function deleteLilaProcess(request: DeleteLilaProcessRequest): Prom
     slugs,
     detached,
     ...(updatedRoles.length > 0 ? { updatedRoles } : {}),
+    ...(versions === undefined ? {} : request.deleteVersions === true ? { deletedVersions: versions.deleted } : { keptVersions: versions.deleted }),
+    ...(unread.length > 0 ? { unreadableVersions: unread } : {}),
+    ...quality,
     summary: T.processDeleted(dryRun, deleted.slug, deleted.name, input.file, removedScenarios.length, removedRuns.length),
     notes: [
       ...(detached.length > 0 ? [T.manageDetachedNodes(dryRun, detached.length)] : []),
       ...(updatedRoles.length > 0 ? [T.manageUpdatedRoles(dryRun, updatedRoles.length)] : []),
+      ...(versions === undefined || versions.deleted.length === 0
+        ? []
+        : [T.manageVersions(dryRun, versions.deleted.length, request.deleteVersions === true)]),
+      // A file name may hold control characters.
+      ...(unread.length > 0 ? [T.manageVersionsUnread(unread.length, printableVersionText(unread.join(', ')))] : []),
+      ...deleteQualityLines(quality, locale),
       ...(rest.length === 1 ? [T.manageOneProcessLeft(rest[0]!.name, slugs[0]!)] : []),
     ],
   };
