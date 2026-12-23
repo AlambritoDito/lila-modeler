@@ -172,9 +172,9 @@ async function processLists(process: ProcessDocument, catalog: readonly CatalogO
   const LIST_OF = { responsibility: 'roles', systemRef: 'systems', documentRef: 'documents', input: 'inputs', output: 'outputs', riskRef: 'risks', controlRef: 'controls' } as const;
   for (const reference of await readCatalogReferences(process.model.xml)) {
     // A row added in the panel and not filled in yet holds an empty id: nothing to show.
-    // KPIs, suppliers and customers have no list.
-    if (reference.ref === '' || reference.kind === 'kpiRef' || reference.kind === 'supplier' || reference.kind === 'customer') continue;
-    const name = LIST_OF[reference.kind];
+    // KPIs, suppliers, customers and what is used or made have no list.
+    if (reference.ref === '' || !(reference.kind in LIST_OF)) continue;
+    const name = LIST_OF[reference.kind as keyof typeof LIST_OF];
     let ids = lists.get(name);
     if (ids === undefined) lists.set(name, (ids = new Map()));
     let uses = ids.get(reference.ref);

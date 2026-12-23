@@ -13,7 +13,7 @@ import {
   catalogKey,
   objectUses,
   unitTree,
-  isUnknownParty,
+  isUnknownTyped,
   usageIndex,
   type CatalogObject,
   type CatalogUse,
@@ -286,7 +286,7 @@ export function buildIndex(catalog: readonly CatalogObject[], scans: readonly Pr
   };
   for (const scan of scans) {
     for (const { type, id, ...use } of scan.references) {
-      if (isUnknownParty(use.relation)) unresolved.push({ ...use, type, id });
+      if (isUnknownTyped(use.relation)) unresolved.push({ ...use, type, id });
       else add(type, id, use);
     }
   }

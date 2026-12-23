@@ -14,7 +14,7 @@ import {
   CatalogError,
   isAdoptableId,
   processesOf,
-  isUnknownParty,
+  isUnknownTyped,
   measurementPath,
   type CatalogObject,
   type CatalogOperationResult,
@@ -118,8 +118,8 @@ export function adoptionRewrites(catalog: readonly CatalogObject[], id: string):
 /** The unresolved references adopting `id` as a `type` resolves, or why they are not known yet. */
 export function adoptionPlaces(index: CatalogIndexState, type: string, id: string): readonly UnresolvedReference[] | 'pending' | 'unavailable' {
   if (typeof index === 'string') return index;
-  // A supplier or customer of an unknown type is not adopted: it points at no object (RM-06 § 5.4).
-  return index.unresolved.filter((r) => r.type === type && r.id === id && !('element' in r && isUnknownParty(r.relation)));
+  // One of an unknown type is not adopted: it points at no object (RM-06 § 5.4, RM-08 § 6).
+  return index.unresolved.filter((r) => r.type === type && r.id === id && !('element' in r && isUnknownTyped(r.relation)));
 }
 
 const BPMN_MODEL = 'http://www.omg.org/spec/BPMN/20100524/MODEL';
@@ -161,7 +161,7 @@ export type ReferenceChanges = ReadonlyMap<string, readonly ElementReference[]>;
 
 /**
  * Every catalog reference of `xml` by element, in document order, each copy of a repeated one: the
- * usage index counts a repeated supplier or customer once, and the canvas must keep them all.
+ * usage index counts a repeated supplier, customer or object once, and the canvas must keep them all.
  */
 async function referencesByElement(xml: string): Promise<Map<string, ElementReference[]>> {
   const out = new Map<string, ElementReference[]>();

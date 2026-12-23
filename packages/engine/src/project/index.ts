@@ -147,7 +147,7 @@ export type { MapWarning, MapWarningCode } from './map-lint.js';
 export { createMap, deleteMap, detachProcess, mapWriteProblem, updateMap } from './map-ops.js';
 export type { MapDetachResult, MapOperationResult, MapWriteResult } from './map-ops.js';
 export { asVersion3, formatVersionOf, upgradesToVersion3, withCatalog } from './upgrade.js';
-export { catalogKey, expectedTypeOf, isUnknownParty, objectUses, REFERENCE_FIELDS, referencesOf, refOfEntry, relationOf, usageIndex, usageOfReadable } from './usage.js';
+export { catalogKey, expectedTypeOf, isUnknownTyped, objectUses, REFERENCE_FIELDS, referencesOf, refOfEntry, relationOf, usageIndex, usageOfReadable } from './usage.js';
 export type { CatalogUse, ObjectUse, Pause, ProcessUse, ReferenceField, ReferenceTable, UnresolvedReference, UsageIndex } from './usage.js';
 export { externalUnits } from './external-units.js';
 export { impactReport } from './impact.js';

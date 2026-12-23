@@ -8,7 +8,7 @@
  */
 import { messages, type Locale } from '../messages/index.js';
 import { relationOf } from '../project/usage.js';
-import { REF_KINDS, type CatalogReference } from './annotate.js';
+import { KIND_OF } from './annotate.js';
 import { sanitizeXmlIds, unescapeXml } from './ids.js';
 import { BpmnModdle, type ModdleElement } from './moddle.js';
 import { LILA_MODDLE } from './moddle-extensions.js';
@@ -106,14 +106,6 @@ const ITEM_TYPES = ['bpmn:FlowElement', 'bpmn:Artifact', 'bpmn:Participant', 'bp
 const CONNECTIONS = ['bpmn:SequenceFlow', 'bpmn:MessageFlow', 'bpmn:Association'];
 /** Not compared on `bpmn:definitions` (§ 6.2). */
 const DEFINITIONS_IGNORED = new Set(['exporter', 'exporterVersion', 'targetNamespace', 'expressionLanguage', 'typeLanguage']);
-
-/** `lila:SystemRef` is the reference of kind `systemRef`, and so on; the relations are those of the usage index. */
-const REFERENCE_KINDS = new Map<string, CatalogReference['kind']>([
-  ['lila:Responsibility', 'responsibility'],
-  ['lilasipoc:Supplier', 'supplier'],
-  ['lilasipoc:Customer', 'customer'],
-  ...REF_KINDS.map((kind) => [`lila:${kind[0]!.toUpperCase()}${kind.slice(1)}`, kind] as const),
-]);
 
 const XSI = 'http://www.w3.org/2001/XMLSchema-instance';
 /** Marks an attribute written with a prefix that the reader would strip, see `keepPrefixes`. */
@@ -592,7 +584,7 @@ function entriesOf(rec: Rec, references: Map<ModdleElement, Map<string, string[]
       continue;
     }
     const element = el as unknown as { type?: string; ref?: string; roleRef?: string; value?: string };
-    const kind = REFERENCE_KINDS.get(el.$type);
+    const kind = KIND_OF.get(el.$type);
     if (kind !== undefined) {
       const type = turn(element.type ?? '');
       const ref = turn((kind === 'responsibility' ? element.roleRef : element.ref) ?? '');
