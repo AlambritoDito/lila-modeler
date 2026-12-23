@@ -136,7 +136,8 @@ export function withRunOverrides(
 
 export type ParsedIr = Awaited<ReturnType<typeof parseBpmn>>['ir'];
 
-export { readBpmnFile };
+// #1311: the MCP server warns through the same hook as `warnOnUnreadableModels`.
+export { lilaEncodingWarnings, onLilaProcessOpened, readBpmnFile };
 
 /** #1147: the models and scenarios `lila` has warned about in this command: entry name → the warning printed. */
 const warnedModels = new Map<string, string>();

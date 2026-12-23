@@ -46,7 +46,7 @@ import type { LilaPreserved } from '../project/index.js';
 import { catalogFieldsOfType } from './catalog-fields.js';
 import { hasVersions, versionUses, type VersionUses } from '../project/version-uses.js';
 import type { ReadVersionFile } from '../project/versions.js';
-import { openLilaProject, writeLilaProject } from './input.js';
+import { assertModelBytesKept, openLilaProject, writeLilaProject } from './input.js';
 import { deleteQualityNumbers, type DeleteQualityNumbers } from './quality.js';
 import { attachmentIndexOf, CATALOG_CODES, planLilaWrite } from './lilaFile.js';
 import type { WriteReport } from './projectIO.js';
@@ -313,6 +313,8 @@ export async function writeOperation(
   const written = result.changed && !dryRun;
   const attachments = { staged, baseline: project.document };
   let report: WriteReport = { attachmentsWritten: [], attachmentsRemoved: [], attachmentsNotIncluded: [], attachmentsDamaged: [] };
+  // #1311: a dry run refuses what the write would refuse.
+  if (dryRun && result.changed) assertModelBytesKept(project.processes[0]!, result.document, locale);
   // `processes[0]` carries the file and the snapshot taken when it was read: the write is refused
   // if the file changed since (`E-CAMBIO-EXTERNO`).
   if (written) await writeLilaProject(project.processes[0]!, result.document, locale, { ...attachments, onReport: (done) => (report = done) });

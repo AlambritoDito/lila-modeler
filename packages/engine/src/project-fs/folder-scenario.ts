@@ -180,9 +180,10 @@ async function sameSources(sources: ScenarioSources): Promise<boolean> {
 
 /**
  * #1361: refuses to write `scenario` over a `file` that is not UTF-8 when that changes what it says
- * and replacement characters are still in it: its original bytes would be lost for them.
+ * and replacement characters are still in it: its original bytes would be lost for them. A dry run
+ * asks it too (#1311).
  */
-async function assertScenarioBytesKept(file: string, scenario: unknown, locale: Locale): Promise<void> {
+export async function assertScenarioBytesKept(file: string, scenario: unknown, locale: Locale): Promise<void> {
   const bytes = await readFile(file).catch(() => null);
   if (bytes === null || isUtf8(bytes) || !JSON.stringify(scenario).includes('\uFFFD')) return;
   let before: unknown;
