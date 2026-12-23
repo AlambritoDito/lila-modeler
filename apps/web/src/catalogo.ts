@@ -78,9 +78,13 @@ export function repeatsName(catalog: readonly CatalogObject[], type: string, nam
 }
 
 /** #1050: `repeatsName` for many names at once: the same folding, one pass over the catalog. */
-export function nameTaken(catalog: readonly CatalogObject[]): (type: string, name: string) => boolean {
+export function nameTaken(catalog: readonly CatalogObject[]): (type: string, name: string) => string | undefined {
   const taken = new Set(catalog.map((o) => `${o.type}/${fold(o.name)}`));
-  return (type, name) => fold(name) !== '' && taken.has(`${type}/${fold(name)}`);
+  // The key, so that a caller can say each name once.
+  return (type, name) => {
+    const key = `${type}/${fold(name)}`;
+    return fold(name) !== '' && taken.has(key) ? key : undefined;
+  };
 }
 
 /**

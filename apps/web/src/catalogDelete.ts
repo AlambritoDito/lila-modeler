@@ -92,14 +92,32 @@ export function adoptionPlaces(index: CatalogIndexState, type: string, id: strin
   return index.unresolved.filter((r) => r.type === type && r.id === id && !('element' in r && isUnknownParty(r.relation)));
 }
 
+const BPMN_MODEL = 'http://www.omg.org/spec/BPMN/20100524/MODEL';
+
+/** The words for a model the reader fails on with no content reason of its own. */
+export interface RazonesDeLectura {
+  readonly xmlRoto: string;
+  readonly noEsBpmn: string;
+  readonly noSeLee: string;
+}
+
 /**
  * #1050: why a model cannot be read or written back, in words: what the engine says of its content,
- * or `broken` for a parser's error, which quotes the file.
+ * or else what a check of the XML finds. Never the parser's text: it arrives both as a plain error
+ * and as a content issue of kind `other`.
  */
-export function motivoDelModelo(error: unknown, locale: Locale, broken: string): string {
+export function motivoDelModelo(error: unknown, xml: string, locale: Locale, razones: RazonesDeLectura): string {
   const C = messages(locale).cli;
-  if (error instanceof AnnotationContentLossError) return describeContentLoss(error.issues, C);
-  return error instanceof PrefixInUseError ? C.prefixInUse(error.use.prefix, error.use.namespace) : broken;
+  if (error instanceof PrefixInUseError) return C.prefixInUse(error.use.prefix, error.use.namespace);
+  const issues = error instanceof AnnotationContentLossError ? error.issues : [];
+  const words = issues.filter((issue) => issue.kind !== 'other');
+  if (words.length > 0 && words.length === issues.length) return describeContentLoss(words, C);
+  const leido = new DOMParser().parseFromString(xml, 'application/xml');
+  // The control characters XML forbids are checked apart: a browser's parser may stop at a NUL.
+  if (/[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(xml) || leido.getElementsByTagName('parsererror').length > 0) return razones.xmlRoto;
+  if (words.length > 0) return describeContentLoss(words, C);
+  const raiz = leido.documentElement;
+  return raiz.localName === 'definitions' && raiz.namespaceURI === BPMN_MODEL ? razones.noSeLee : razones.noEsBpmn;
 }
 
 /** One catalog reference of an element: its relation (`responsibility:R`, `systemRef`…) and the id it holds. */

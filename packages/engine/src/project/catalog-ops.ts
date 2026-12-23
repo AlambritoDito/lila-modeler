@@ -606,7 +606,7 @@ async function rewriteProcesses(
   const processes: ProcessDocument[] = [];
   for (const process of processesOf(document)) {
     const { xml, changed } = await rewriteCatalogReferences(process.model.xml, rewrite).catch((error: unknown) => {
-      throw ofProcess(error, process.name);
+      throw ofProcess(error, process.slug);
     });
     if (changed === 0) {
       processes.push(process);

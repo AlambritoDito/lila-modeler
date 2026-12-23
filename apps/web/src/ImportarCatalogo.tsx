@@ -297,10 +297,20 @@ export function ImportarCatalogo({ documento, tipoInicial, mostrarIds, aplicar, 
 
   // #1050: a sheet without ids imported again would create every object a second time: said, not refused.
   const repetidos = useMemo(() => {
-    if (informe === null) return [];
-    const existe = nameTaken(informe.planeado.catalog ?? []);
-    return informe.plan.rows.flatMap((r) => (r.action === 'create' && r.id === undefined && typeof r.changes.name === 'string' && existe(r.type, r.changes.name)
-      ? [r.changes.name.trim()] : []));
+    /** How many rows, and each name once, as its first row writes it. */
+    const nombres = new Map<string, string>();
+    let filas = 0;
+    if (informe !== null) {
+      const existe = nameTaken(informe.planeado.catalog ?? []);
+      for (const r of informe.plan.rows) {
+        if (r.action !== 'create' || r.id !== undefined || typeof r.changes.name !== 'string') continue;
+        const clave = existe(r.type, r.changes.name);
+        if (clave === undefined) continue;
+        filas += 1;
+        if (!nombres.has(clave)) nombres.set(clave, r.changes.name.trim());
+      }
+    }
+    return { filas, nombres: [...nombres.values()] };
   }, [informe]);
   const crear = plan?.rows.filter((r) => r.action === 'create').length ?? 0;
   const actualizar = plan?.rows.filter((r) => r.action === 'update').length ?? 0;
@@ -356,9 +366,9 @@ export function ImportarCatalogo({ documento, tipoInicial, mostrarIds, aplicar, 
           {plan.rows.some((r) => r.type === 'kpi' && r.action === 'create') && <p className="catalogo-aviso">{S.kpi.sinMediciones}</p>}
           {plan.wouldUpgrade && !nada && hecho === null && <p className="catalogo-aviso">{S.catalogo.mejoraTexto(__LILA_VERSION__)}</p>}
           {!nada && rechazadas > 0 && hecho === null && <p className="catalogo-aviso">{T.parcial}</p>}
-          {repetidos.length > 0 && hecho === null && <p id={`${base}-repetidos`} className="catalogo-aviso importar-repetidos" role="status">
-            {T.repetidos(repetidos.length, repetidos.slice(0, 20).map((n) => recortar(n)).join(', ')
-              + (repetidos.length > 20 ? `; ${S.tablas.yMas(repetidos.length - 20)}` : ''))}
+          {repetidos.filas > 0 && hecho === null && <p id={`${base}-repetidos`} className="catalogo-aviso importar-repetidos" role="status">
+            {T.repetidos(repetidos.filas, repetidos.nombres.slice(0, 20).map((n) => recortar(n)).join(', ')
+              + (repetidos.nombres.length > 20 ? `; ${S.tablas.yMas(repetidos.nombres.length - 20)}` : ''))}
           </p>}
           {verCrearConIds && (
             <label>
@@ -388,7 +398,7 @@ export function ImportarCatalogo({ documento, tipoInicial, mostrarIds, aplicar, 
         </>}
         <div className="acciones">
           {informe !== null && hecho === null && (
-            <button type="button" className="boton primario" disabled={nada || aplicando} aria-describedby={repetidos.length > 0 ? `${base}-repetidos` : undefined} onClick={() => void alAplicar()}>
+            <button type="button" className="boton primario" disabled={nada || aplicando} aria-describedby={repetidos.filas > 0 ? `${base}-repetidos` : undefined} onClick={() => void alAplicar()}>
               {nada ? T.nadaQueCambiar : T.aplicar}
             </button>
           )}

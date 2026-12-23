@@ -15,7 +15,7 @@
  * in a repository that has maps.
  */
 import { readCatalogReferences } from '@lila-modeler/engine/bpmn';
-import { processesOf, processTree, type MapUse, type ProcessCall, type ProcessTree as Arbol, type ProcessTreeNode, type ProjectDocument } from '@lila-modeler/engine/project';
+import { processesOf, processIds, processTree, type MapUse, type ProcessCall, type ProcessTree as Arbol, type ProcessTreeNode, type ProjectDocument } from '@lila-modeler/engine/project';
 import { useEffect, useId, useRef, useState } from 'react';
 import { motivoDelModelo } from './catalogDelete';
 import { useLocale, useStrings } from './i18n';
@@ -58,8 +58,8 @@ export function ProcessTree({ leer, onAbrir, onIr, onMapa, onCerrar }: Props): R
   const [error, setError] = useState<string | null>(null);
   const [elegido, setElegido] = useState<string | null>(null);
   const locale = useLocale();
-  /** #1050: by slug, why the process cannot be read; `id` is the BPMN process id held for it. */
-  const [ilegibles, setIlegibles] = useState<ReadonlyMap<string, { readonly id: string; readonly motivo: string }>>(new Map());
+  /** #1050: by slug, why the process cannot be read; `id` is the one held for a model that declares none. */
+  const [ilegibles, setIlegibles] = useState<ReadonlyMap<string, { readonly id: string | undefined; readonly motivo: string }>>(new Map());
 
   useEffect(() => {
     if (!dialogo.current?.open) dialogo.current?.showModal();
@@ -82,12 +82,12 @@ export function ProcessTree({ leer, onAbrir, onIr, onMapa, onCerrar }: Props): R
       // #1050: the tree reads the calls with a pattern, which is silent on a broken model: each one is
       // parsed after the tree is up, yielding between them.
       void (async () => {
-        const fallan = new Map<string, { id: string; motivo: string }>();
+        const fallan = new Map<string, { id: string | undefined; motivo: string }>();
         for (const p of procesos) {
           await new Promise((listo) => setTimeout(listo, 0));
           if (!vigente) return;
           try { await readCatalogReferences(p.model.xml); } catch (e) {
-            fallan.set(p.slug, { id: p.model.id, motivo: motivoDelModelo(e, locale, S.catalogo.xmlRoto) });
+            fallan.set(p.slug, { id: processIds(p.model.xml).length === 0 ? p.model.id : undefined, motivo: motivoDelModelo(e, p.model.xml, locale, S.catalogo) });
           }
         }
         if (vigente && fallan.size > 0) setIlegibles(fallan);
@@ -122,7 +122,7 @@ export function ProcessTree({ leer, onAbrir, onIr, onMapa, onCerrar }: Props): R
   const ilegibleLlamado = (calledElement: string): string | undefined => {
     const id = calledElement.slice(calledElement.lastIndexOf(':') + 1);
     const slug = [...ilegibles].find(([, p]) => p.id === id || p.id === calledElement)?.[0];
-    return slug === undefined ? undefined : S.raci.ilegible(nombre(slug), ilegibles.get(slug)!.motivo);
+    return slug === undefined ? undefined : A.llamadaIlegible(nombre(slug), ilegibles.get(slug)!.motivo);
   };
 
   /**

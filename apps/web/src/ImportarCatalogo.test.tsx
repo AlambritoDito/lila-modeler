@@ -483,6 +483,14 @@ describe('a repeated import without ids (#1050)', () => {
     expect(aviso()).toBeNull();
   });
 
+  it('a name repeated in the sheet is said once, with the rows counted', async () => {
+    await montar(hotel().document);
+    await pestana(T.catalogo.panel.tipos.role);
+    await abrirImportar();
+    await elegir('roles.csv', 'id,name\n,Auditor\n,AUDITOR\n,Auditor\n');
+    expect(aviso()!.textContent).toBe(I.repetidos(3, 'Auditor'));
+  });
+
   it('no hint for new names, the same name of another type, or a row with its id', async () => {
     const { document: doc } = hotel();
     await montar(doc);

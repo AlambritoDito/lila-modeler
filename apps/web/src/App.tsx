@@ -1194,9 +1194,12 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
     const soltar = tomarIoLock();
     if (soltar === null) { setErrorCatalogo(S.catalogo.error(S.app.guardadoOcupado)); return null; }
     setErrorCatalogo(null);
+    /** #1050: what was read, to name the process a refusal is about. */
+    let documentoLeido: ProjectDocument | undefined;
     try {
       const leidos = extrasDelRepositorio.current;
       const { doc: antes, revision: leida, enLienzo } = await snapshotConRevision();
+      documentoLeido = antes;
       const operado = await operar(antes);
       if (operado.result === undefined) return operado;
       const resultado = await confirmUpgrade(operado.result, __LILA_VERSION__, preguntarMejora);
@@ -1214,9 +1217,10 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
       return operado;
     } catch (e) {
       // #1050: one process that cannot be rewritten refuses the whole change: it is named, with why in words.
-      const proceso = (e as { processName?: string }).processName;
+      const slug = (e as { processSlug?: string }).processSlug;
+      const proceso = documentoLeido === undefined ? undefined : processesOf(documentoLeido).find((p) => p.slug === slug);
       setErrorCatalogo(S.catalogo.error(proceso !== undefined
-        ? S.catalogo.procesoRechazado(proceso, motivoDelModelo(e, locale, S.catalogo.xmlRoto))
+        ? S.catalogo.procesoRechazado(proceso.name, motivoDelModelo(e, proceso.model.xml, locale, S.catalogo))
         : e instanceof Error ? e.message : String(e)));
       return null;
     } finally { soltar(); }

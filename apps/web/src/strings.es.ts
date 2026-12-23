@@ -2280,10 +2280,13 @@ export const es: Strings = {
     deshacer: 'Deshacer el último cambio del catálogo',
     necesitaProyecto: 'Requiere un proyecto: guarda primero este diagrama como proyecto.',
     error: (detalle: string): string => `El catálogo no cambió: ${detalle}`,
-    procesoRechazado: (proceso: string, motivo: string): string => `No se puede reescribir ${proceso}: ${motivo}`,
-    xmlRoto: 'su BPMN no es XML válido',
     deshacerEditado: (procesos: string): string =>
       `${procesos} se editó después de ese cambio del catálogo. Ábrelo y deshaz desde ahí, para conservar esa edición.`,
+    /** #1050: a change refused by one process, and why its model cannot be read or written back. */
+    procesoRechazado: (proceso: string, motivo: string): string => `No se puede reescribir ${proceso}: ${motivo}`,
+    xmlRoto: 'su BPMN no es XML válido',
+    noEsBpmn: 'es XML, pero no es un modelo BPMN',
+    noSeLee: 'su BPMN tiene contenido que Lila no entiende',
     panel: {
       abrir: 'Catálogo…',
       datosPersonales: 'Lo que escribas sobre una persona (nombre, descripción, atributos) viaja con cada copia de este archivo.',
@@ -2796,8 +2799,9 @@ export const es: Strings = {
     rutasTruncadas: 'Solo se muestran las rutas más cortas: hay más.',
     enMapas: 'En mapas',
     enNingunMapa: 'No está en ningún mapa',
-    ilegible: (motivo: string): string => `No se pudo leer: ${motivo}`,
-    ilegibles: (n: number): string => `${n === 1 ? 'No se pudo leer 1 proceso' : `No se pudieron leer ${n} procesos`}; en cada uno se dice por qué.`,
+    ilegible: (motivo: string): string => `Lila no puede leerlo o reescribirlo: ${motivo}`,
+    llamadaIlegible: (proceso: string, motivo: string): string => `Lila no puede leer o reescribir ${proceso}: ${motivo}`,
+    ilegibles: (n: number): string => `Lila no puede leer o reescribir ${n === 1 ? '1 proceso' : `${n} procesos`}; en cada uno se dice por qué.`,
   },
   organigrama: {
     abrir: 'Organigrama…',

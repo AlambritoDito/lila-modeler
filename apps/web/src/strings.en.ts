@@ -2357,10 +2357,13 @@ export const en = {
     necesitaProyecto: 'Needs a project: save this diagram as a project first.',
     error: (detalle: string): string => `The catalog was not changed: ${detalle}`,
     /** #675: the undo of a change that rewrote processes, one of them edited since and not on the canvas. */
-    procesoRechazado: (proceso: string, motivo: string): string => `${proceso} cannot be rewritten: ${motivo}`,
-    xmlRoto: 'its BPMN is not valid XML',
     deshacerEditado: (procesos: string): string =>
       `${procesos} was edited after that catalog change. Open it and undo from there, so that edit is kept.`,
+    /** #1050: a change refused by one process, and why its model cannot be read or written back. */
+    procesoRechazado: (proceso: string, motivo: string): string => `${proceso} cannot be rewritten: ${motivo}`,
+    xmlRoto: 'its BPMN is not valid XML',
+    noEsBpmn: 'it is XML, but not a BPMN model',
+    noSeLee: 'its BPMN has content that Lila does not understand',
     /** The catalog panel (#674): a dialog from the File menu and ⌘K. */
     panel: {
       abrir: 'Catalog…',
@@ -2897,8 +2900,9 @@ export const en = {
     enMapas: 'On maps',
     enNingunMapa: 'Not on any map',
     /** #1050: a process whose model cannot be read is listed with why. */
-    ilegible: (motivo: string): string => `Could not be read: ${motivo}`,
-    ilegibles: (n: number): string => `${n === 1 ? '1 process' : `${n} processes`} could not be read; why is said on each.`,
+    ilegible: (motivo: string): string => `Lila cannot read or rewrite it: ${motivo}`,
+    llamadaIlegible: (proceso: string, motivo: string): string => `Lila cannot read or rewrite ${proceso}: ${motivo}`,
+    ilegibles: (n: number): string => `Lila cannot read or rewrite ${n === 1 ? '1 process' : `${n} processes`}; why is said on each.`,
   },
   /** The organization chart (#790): a dialog from the File menu and ⌘K, derived from the catalog. */
   organigrama: {
