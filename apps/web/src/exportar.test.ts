@@ -29,6 +29,7 @@ import {
   referenciasRotas,
 } from './modelerXml';
 import { setLocale } from './i18n';
+import { idSafe } from '@lila-modeler/engine/bpmn';
 
 // This suite pins the Spanish translation. English is the app's base language since
 // LILA-210, so the locale is set here instead of depending on the machine's.
@@ -320,4 +321,28 @@ describe('el XML que exporta la app web', () => {
       ]),
     ).toEqual([]);
   });
+});
+
+it('#1316: white space around a reference is not a broken reference', () => {
+  const xml = '<definitions id="D"><message id="M" /><receiveTask id="T" messageRef=" M " /><receiveTask id="U" messageRef=" N " /></definitions>';
+  expect(referenciasRotas(xml)).toEqual([' N ']);
+});
+
+it('#1316: the canvas reads a padded reference to a rewritten id, and a note keeps its bytes', async () => {
+  const xml = `<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" id="D"><process id="P">
+<laneSet id="LS"><lane id="L"><flowNodeRef> 9T </flowNodeRef></lane></laneSet><task id="9T" />
+<textAnnotation id="TA"><text>sourceRef=" 9T "</text></textAnnotation></process></definitions>`;
+  const moddle = idSafe(BpmnModdle());
+  let leido = '';
+  await prepararImportacionTransaccional(xml, () => ({
+    get: () => moddle,
+    importXML: async (preparado: string) => {
+      const { rootElement, warnings } = await moddle.fromXML(preparado);
+      leido = (await moddle.toXML(rootElement)).xml;
+      return { warnings };
+    },
+    destroy: () => {},
+  }));
+  expect(leido).toContain('<flowNodeRef>_9T</flowNodeRef>');
+  expect(leido).toContain('sourceRef=" 9T "');
 });

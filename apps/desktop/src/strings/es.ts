@@ -84,6 +84,17 @@ export const es: Strings = {
     tipoXlsx: 'Libro de Excel',
     tipoCsv: 'Archivo CSV',
     tipoJson: 'Archivo JSON',
+    adjuntar: 'Adjuntar un archivo',
+    adjuntables: 'Archivos que se pueden adjuntar',
+  },
+  adjunto: {
+    demasiadoGrande: (bytes: number) => `El archivo es demasiado grande (como máximo ${bytes} bytes).`,
+    tipoNoPermitido: 'No se pueden adjuntar archivos con esta extensión.',
+    sinExtension: 'El nombre del archivo no tiene extensión.',
+    vacio: 'El archivo está vacío.',
+    nombre: 'El nombre del archivo es demasiado largo o tiene caracteres que no puede llevar.',
+    ilegible: 'No se pudo leer el archivo.',
+    noPreparado: 'No se pudo copiar el archivo; no se adjuntó nada.',
   },
   cierre: {
     guardar: 'Guardar',

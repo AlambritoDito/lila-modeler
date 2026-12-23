@@ -310,7 +310,7 @@ describe('every copy direction carries the kept entries (#817, RM-04 § 9.1)', (
 
   it('the reply of a folder read has no `kept` and holds no bytes', async () => {
     const reply = await readProjectKeeping(sources, fsrc);
-    expect(Object.keys(reply).sort()).toEqual(['document', 'loose', 'problems']);
+    expect(Object.keys(reply).sort()).toEqual(['attachments', 'document', 'loose', 'problems']);
     const bytesIn = (value: unknown): boolean =>
       value instanceof Uint8Array || (typeof value === 'object' && value !== null && Object.values(value).some(bytesIn));
     expect(bytesIn(reply)).toBe(false);

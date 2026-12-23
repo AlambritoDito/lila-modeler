@@ -43,6 +43,7 @@
  * headings.
  */
 
+import { CELL_LINES, pieces, WIDE, type Cell } from './cell-lines.js';
 import { own } from './core/own.js';
 import { strFromU8, strToU8, zipSync } from 'fflate';
 
@@ -98,6 +99,8 @@ export type DocBlock = (
       readonly widths?: readonly number[];
       /** In Word, without `widths`: a column whose word would make a row as tall as a page is widened (#1083). */
       readonly fit?: boolean;
+      /** Its long cells already go on more rows: the Word writer continues those of the other tables. */
+      readonly continued?: boolean;
       /** An `anchor` per row, by row index; `undefined` for a row nothing links to. */
       readonly rowAnchors?: readonly (string | undefined)[];
       /**
@@ -1151,11 +1154,11 @@ function imageXml(
   );
 }
 
-/** A character printed twice as wide as a Latin letter: East Asian wide and full-width, and emoji. */
-export const WIDE =
-  /[\u1100-\u115F\u2E80-\u303E\u3041-\u4DBF\u4E00-\uA4CF\uA960-\uA97F\uAC00-\uD7A3\uF900-\uFAFF\uFE10-\uFE19\uFE30-\uFE6F\uFF00-\uFF60\uFFE0-\uFFE6\u{16FE0}-\u{18CFF}\u{1AFF0}-\u{1B2FF}\u{20000}-\u{3FFFD}\p{Emoji_Presentation}\uFE0F]/u;
-
-/** A word that takes more lines than this in an equal column runs its row towards the end of the page. */
+/**
+ * The printed lines that take a row towards the end of a portrait page: a word that takes more in an
+ * equal column widens it, and a cell that takes more goes on more rows (on a landscape page, which
+ * is shorter, above `CELL_LINES`).
+ */
 const PAGE_LINES = 45;
 /** The side margin of a cell of a fitted table; `TableGrid` has 108 twips. */
 const FITTED_MARGIN = 28;
@@ -1204,25 +1207,45 @@ function tableXml(
     const linked = content.replace('<w:r>', '<w:r><w:rPr><w:color w:val="0563C1"/><w:u w:val="single"/></w:rPr>');
     return `<w:hyperlink w:anchor="_Toc${link}" w:history="1">${linked}</w:hyperlink>`;
   };
-  const cell = (text: string, bold: boolean, link?: string | readonly CellLink[], mark?: number): string => {
-    const content = typeof link === 'object'
-      ? link.map((one) => part(one.text, bold, target(one.anchor))).join(run(', ', bold))
-      : part(text, bold, target(link));
+  const cell = (value: Cell, bold: boolean, anchor?: string, mark?: number): string => {
+    const content = typeof value === 'string'
+      ? part(value, bold, target(anchor))
+      : value.map((one) => part(one.text, bold, target(one.anchor))).join(run(', ', bold));
     return `<w:tc><w:tcPr><w:tcW w:w="${width}" w:type="dxa"/></w:tcPr>${paragraph(bookmarked(mark, content))}</w:tc>`;
   };
-  const row = (cells: readonly string[], header: boolean, at = -1): string => {
+  const row = (cells: readonly Cell[], header: boolean, at = -1, mark?: number): string => {
     const properties = `${report ? '<w:cantSplit/>' : ''}${header ? '<w:tblHeader/>' : ''}`;
     const written = Array.from({ length: columns }, (_, index) => {
       width = grid[index]!;
-      return cell(cells[index] ?? '', header, block.links?.[at]?.[index], index === 0 ? marks?.[at] : undefined);
+      const link = block.links?.[at]?.[index];
+      return cell(cells[index] ?? '', header, typeof link === 'string' ? link : undefined, index === 0 ? mark : undefined);
     });
     return `<w:tr>${properties === '' ? '' : `<w:trPr>${properties}</w:trPr>`}${written.join('')}</w:tr>`;
+  };
+  // About the Latin letters of 8 pt, 80 twips each, that a line of each column holds.
+  const rooms = grid.map((twips) => Math.max(2, Math.floor((twips - 2 * (fit ? FITTED_MARGIN : 108)) / 80)));
+  const most = textWidth > TEXT_WIDTH_TWIPS ? CELL_LINES : PAGE_LINES;
+  /** A row of the model: more than one where a cell would be taller than its page (#1214). */
+  const rowsOf = (texts: readonly string[], at: number): string => {
+    const parts = Array.from({ length: columns }, (_, index): Cell[] => {
+      const link = block.links?.[at]?.[index];
+      const value = typeof link === 'object' ? link : (texts[index] ?? '');
+      // No more lines than characters: most cells need no measuring.
+      const short = typeof value === 'string' && value.length <= most;
+      return short || block.continued === true ? [value] : pieces(value, rooms[index]!, rooms[index]!, most);
+    });
+    let written = '';
+    const height = Math.max(...parts.map((of) => of.length));
+    for (let line = 0; line < height; line++) {
+      written += row(parts.map((of) => of[line] ?? ''), false, at, line === 0 ? marks?.[at] : undefined);
+    }
+    return written;
   };
   return (
     // Fixed where the widths were fitted: Word's autofit would size the columns again.
     `<w:tbl><w:tblPr><w:tblStyle w:val="TableGrid"/><w:tblW w:w="5000" w:type="pct"/>${fit ? `<w:tblLayout w:type="fixed"/><w:tblCellMar><w:left w:w="${FITTED_MARGIN}" w:type="dxa"/><w:right w:w="${FITTED_MARGIN}" w:type="dxa"/></w:tblCellMar>` : ''}</w:tblPr>` +
     `<w:tblGrid>${grid.map((twips) => `<w:gridCol w:w="${twips}"/>`).join('')}</w:tblGrid>` +
-    `${headers.length > 0 ? row(headers, true) : ''}${rows.map((cells, at) => row(cells, false, at)).join('')}</w:tbl>` +
+    `${headers.length > 0 ? row(headers, true) : ''}${rows.map(rowsOf).join('')}</w:tbl>` +
     // A table cannot be the last thing before `w:sectPr`, nor sit flush against the next table.
     (sectPr === '' ? '<w:p/>' : paragraph('', undefined, sectPr))
   );
