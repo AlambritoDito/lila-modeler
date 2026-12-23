@@ -3429,7 +3429,7 @@ async function markedOriginal(dest: string, content: string): Promise<Buffer | n
     if (bytes[0] !== 0xef || bytes[1] !== 0xbb || bytes[2] !== 0xbf) return null;
     // Fatal: a file that is not UTF-8 is written again, as before.
     const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
-    return text === content || isDeepStrictEqual(JSON.parse(text), JSON.parse(content)) ? bytes : null;
+    return text === content || isDeepStrictEqual(parseProjectJson(text), JSON.parse(content)) ? bytes : null;
   } catch {
     return null; // unreadable, or not JSON: the write goes on as it would
   }

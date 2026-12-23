@@ -113,7 +113,7 @@ import './theme/tokens.css';
 import './app.css';
 import './theme/montana.css';
 import { DialogoPerdido } from './confirmacion';
-import { confirmarEdicionEnCurso, hayBorradorPendiente, hayFormularioPendiente, useBorradorPendiente } from './edicionEnCurso';
+import { confirmarEdicionEnCurso, guardadoRetenido, hayBorradorPendiente, hayFormularioPendiente, useBorradorPendiente } from './edicionEnCurso';
 import { abrirReporte } from './reportarProblema';
 import { storageKey } from './channel';
 
@@ -1947,6 +1947,9 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
     if (adapter === null) return 'cancelled';
     // #522: an export (or another save, open or tab switch) holds the file lock; say so.
     if (ioLock.current) { setIoError(S.app.guardadoOcupado); return 'cancelled'; }
+    // #1043: an open table cell is not committed here: nothing is saved, and the table says why.
+    // «Save and continue» goes back to the cell: its own dialog would hide the reason.
+    if (guardadoRetenido(() => flushSync(() => setPendingAction(null)))) return 'cancelled';
     // A value still being typed goes into the file too, on ⌘S and on the close guard (#509).
     confirmarEdicion();
     // Guardar reescribe `model.bpmn` en disco: con pérdida pasa por el mismo diálogo que
@@ -2048,6 +2051,9 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
     cancelarCorrida();
     volverAlProceso(); // #791: another project opens on its first process.
     if (!await modelador.abrir(propio.model.xml)) return false;
+    // #1043: the tables belong to the project being left, and so does a cell still open in them
+    // (discarded here): nothing typed there may be written into this one. A reload keeps them.
+    if (!recarga) setTablasAbierto(false);
     anunciarCarga(propio.model);
     slugsEnDisco.current = new Set(lista.map((p) => p.slug));
     procesoEnLienzo.current = lista[indice]?.slug;
@@ -3530,7 +3536,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
    * looks) as the live document holds it — unsaved edits included — under the map's name.
    */
   async function exportarImagen(tipo: 'svg' | 'png' | 'pdf' | 'imprimir'): Promise<void> {
-    if (modelador === null) return;
+    if (modelador === null || guardadoRetenido()) return; // #1043: from the desktop menu, over an open table cell.
     // #1046: the native menu and ⌘P leave the focus on the name being typed. The maps are read from
     // the ref: this render's do not have it yet.
     if (mapaEnLienzo !== undefined) confirmarEdicion();
@@ -3558,7 +3564,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
    * this revision — or, without a run, the scenario alone when it resolves.
    */
   async function exportarDocumento(tipo: 'docx' | 'html'): Promise<void> {
-    if (modelador === null) return;
+    if (modelador === null || guardadoRetenido()) return;
     // #522: one export at a time, and none while a tab switch, save or open has the canvas and the
     // process state out of step (or before the render that brings them back in step): either way
     // the document would mix two processes. It holds the same lock until it is written.
@@ -3616,7 +3622,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
   }
 
   async function exportar(): Promise<void> {
-    if (modelador === null) return;
+    if (modelador === null || guardadoRetenido()) return;
     confirmarEdicion();
     // Nada se descarga mientras el usuario no vea qué se pierde (LILA-192).
     if (!await aceptaPerdida('exportar')) return;
@@ -4273,7 +4279,10 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
         // #810: the Elements cells of the canvas process are one canvas command each; ⌘Z there is the canvas's.
         lienzo={modelador === null ? undefined : {
           revision,
-          elemento: (id) => modelador.elemento?.(id),
+          carga,
+          ocupado: ioBusy,
+          // #1043: never an element of what was loaded after this render.
+          elemento: (id) => (carga === cargaRef.current ? modelador.elemento?.(id) : undefined),
           escritor: () => { try { return modelador.servicios; } catch { return null; } },
           // `alCambiarModelo` runs inside the command (`commandStack.changed`): a step was taken when the revision moved.
           deshacer: () => { const antes = revisionRef.current; modelador.deshacer?.(); return revisionRef.current !== antes; },
