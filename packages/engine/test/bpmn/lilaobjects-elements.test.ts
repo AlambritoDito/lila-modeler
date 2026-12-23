@@ -11,6 +11,12 @@ import {
   annotateElement, annotateElements, foreignPrefixUse, ObjectRefusedError, parseBpmn, readAnnotations, readCatalogReferences, rewriteCatalogReferences,
   roundTripXml, type ObjectReference,
 } from '../../src/bpmn/index.js';
+import { buildProcessDocument, toHtml } from '../../src/process-document.js';
+import { catalogCsv, processesOf, raciView, raciViewCsv, riskControlMatrix, riskRegisterWorkbook, type ProjectDocument } from '../../src/project/index.js';
+import { buildRepositoryManual } from '../../src/repository-manual.js';
+import { buildRiskReport } from '../../src/risk-report.js';
+import { productsHotel, withMakesAndUses } from '../project/fixtures/products-hotel.js';
+import { RISK_OBJECTS } from '../project/fixtures/risk-hotel.js';
 
 const OBJECTS = 'https://lila-modeler.org/schema/bpmn/objects/1';
 const SIPOC = 'https://lila-modeler.org/schema/bpmn/sipoc/1';
@@ -207,3 +213,24 @@ describe('writing what an element uses and makes (#1247, § 5.3)', () => {
 
 /** `xml` as the writer gives it with nothing changed. */
 const roundTripped = (xml: string): Promise<string> => annotateElement(xml, 'Task_Verify', { documentation: 'x' });
+
+describe('what the elements must not change (§ 16)', () => {
+  const outputs = async (document: ProjectDocument): Promise<Record<string, unknown>> => {
+    const process = processesOf(document).find((p) => p.slug === 'check-in')!;
+    return {
+      document: toHtml(buildProcessDocument({ ...await parseBpmn(process.model.xml), annotations: await readAnnotations(process.model.xml), title: 'Check-in', date: '2026-12-22' })),
+      manual: (await buildRepositoryManual(document, { date: '2026-12-22', locale: 'en', format: 'html', persons: true })).doc,
+      riskReport: (await buildRiskReport(document, { date: '2026-12-22', locale: 'en', format: 'html' })).doc,
+      raci: raciViewCsv(await raciView(document)),
+      register: (await riskRegisterWorkbook(document)).bytes,
+      matrix: riskControlMatrix(document.catalog!),
+      roles: catalogCsv(document, 'role'),
+    };
+  };
+
+  it('the documents, the RACI, the manual and the risk outputs, with entries that resolve and that do not', async () => {
+    const plain = productsHotel(...RISK_OBJECTS);
+    const odd = '<lilaobjects:uses type="system" ref="constructor" /><lilaobjects:makes type="__proto__" ref="x" /><lilaobjects:makes type="product" ref="gone" /><lilaobjects:uses />';
+    expect(await outputs(withMakesAndUses(plain, odd))).toEqual(await outputs(plain));
+  });
+});
