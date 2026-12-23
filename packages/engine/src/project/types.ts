@@ -14,6 +14,7 @@ import type { RunResult } from '../core/result.js';
 import type { CatalogObject } from './catalog.js';
 import type { MapDocument } from './maps.js';
 import type { MeasurementFile } from './measurements.js';
+import type { QualityRecord, QualitySettings } from './quality.js';
 
 import type { EncodingNote } from '../bpmn/decode.js';
 
@@ -119,6 +120,17 @@ export interface ProjectDocument {
    * document, named in `problems`. A non-empty list makes the document version 3.
    */
   readonly measurements?: readonly MeasurementFile[];
+  /**
+   * The switch of the quality records (RM-10 § 3.1), `records/quality.json`; absent when there is no
+   * such file or it was excluded (`qualityEnabled`). Its presence makes the document version 3.
+   */
+  readonly quality?: QualitySettings;
+  /**
+   * The quality records (RM-10 § 2), one per `records/quality-<audit|finding|action>/<id>.json`, sorted
+   * by type and then id; absent when there are none. An excluded one is not here: it stays a kept entry
+   * beside the document, named in `problems`. A non-empty list makes the document version 3.
+   */
+  readonly qualityRecords?: readonly QualityRecord[];
   /** The version 3 manifest's `limits` (RM-01 § 1.2), as found; written back unchanged. */
   readonly limits?: unknown;
   /** Invalid files preserved by the adapter; visible when opening. */

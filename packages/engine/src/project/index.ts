@@ -105,6 +105,29 @@ export { kpiReadings, kpiSeries, kpiStatus } from './kpi-readings.js';
 export { applyMeasurementImport, measurementTable, measurementTableCsv, measurementTableWorkbook, planMeasurementImport } from './measurement-sheets.js';
 export type { MeasurementImportResult, MeasurementPlan, MeasurementTable, PlannedMeasurement, RefusedMeasurement } from './measurement-sheets.js';
 export type { KpiPlace, KpiReading, KpiSeries, KpiSeriesRequest, KpiStatus, KpiValue } from './kpi-readings.js';
+export {
+  compareQualityRecords,
+  isQualityEntry,
+  isQualityRecord,
+  isQualitySettings,
+  newQualityId,
+  qualityEnabled,
+  qualityFileBytes,
+  qualityFiles,
+  qualityFileText,
+  qualityRecordEntry,
+  qualityRecordPath,
+  QUALITY_DIRS,
+  QUALITY_FILE_BYTES,
+  QUALITY_FILE_TOO_LARGE,
+  QUALITY_KINDS,
+  QUALITY_SETTINGS_FILE,
+  QUALITY_STATES,
+  readQualityFile,
+  refusedQualityFile,
+  withQualityRecords,
+} from './quality.js';
+export type { QualityFileRead, QualityRecord, QualitySettings, QualityWriteRefusal, RecordTarget, RecordType } from './quality.js';
 export { MAP_KINDS, MAP_OBJECT_TYPES, MAP_RELATIONS } from './map-registry.js';
 export type { MapKindRow, MapObjectTypeRow, MapRegistryNames, MapRelationFact, MapRelationRow, MapRelationSource } from './map-registry.js';
 export { MapError } from './map-error.js';
