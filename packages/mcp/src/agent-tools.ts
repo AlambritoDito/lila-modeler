@@ -264,8 +264,7 @@ export function registerAgentTools(
         '(`documentationOn`), and the RACI and references of a process inside a pool belong to ' +
         'the pool (annotating them on the process is refused). `suppliers` and `customers` replace ' +
         'that list of the process ([] clears it): name the process or its pool, and entries written ' +
-        'by hand on the pool are removed from it (`removedFromPools` says how many). `uses` and `makes` ' +
-        'replace the products and data entities the element uses or makes ([] clears it). Returns `before` and `after` as the ' +
+        'by hand on the pool are removed from it (`removedFromPools` says how many). Returns `before` and `after` as the ' +
         'app shows the element; `dryRun` writes nothing. Like `lila process annotate`.',
       inputSchema: z.object({
         project: projectSchema,
