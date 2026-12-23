@@ -1332,15 +1332,16 @@ function symlinkRefused(path: string): ProjectIOError {
   return new ProjectIOError('E-SYMLINK', `"${path}" es un symlink; no se sigue para no salir de la carpeta autorizada.`);
 }
 
-/** `assertNotSymlink`, for the checks a commit repeats at every step (`assertNoLinks`). */
-function assertNotSymlinkSync(path: string): void {
-  let linked = false;
+/** `assertNotSymlink`, for the checks a commit repeats at every step (`assertNoLinks`); what is at `path`. */
+function lstatNoLink(path: string): BigIntStats | undefined {
+  let info;
   try {
-    linked = lstatSync(path).isSymbolicLink();
+    info = lstatSync(path, { bigint: true });
   } catch (error) {
     if (!isNotFound(error)) throw error;
   }
-  if (linked) throw symlinkRefused(path);
+  if (info?.isSymbolicLink()) throw symlinkRefused(path);
+  return info;
 }
 
 /**
@@ -1567,11 +1568,8 @@ async function writeTemp(tmp: string, write: PendingWrite): Promise<void> {
  */
 async function writeTemps(dir: string, writes: readonly PendingWrite[], fsImpl: WriteProjectFsImpl, held: LockHeld | undefined): Promise<string[]> {
   await fsImpl.preflighted?.();
-  // Every destination, before anything is listed or deleted beside it.
-  let asked = new Set<string>();
-  for (const { dest } of writes) assertNoLinks(dir, dest, asked);
   await dropLeftoverTemps(dir, writes, held);
-  asked = new Set();
+  const asked: Phase = new Map();
   const tmpPaths: string[] = [];
   try {
     for (const write of writes) {
@@ -1601,7 +1599,7 @@ const STREAM_FROM = 8n * 1024n * 1024n;
  */
 async function makeFolders(dir: string, folders: Iterable<string>): Promise<string[]> {
   const created: string[] = [];
-  const asked = new Set<string>();
+  const asked: Phase = new Map();
   // Each level is asked for once: a tree of deep folders would otherwise take time in its square.
   const made = new Set<string>();
   try {
@@ -1635,7 +1633,7 @@ export async function isGone(dir: string): Promise<boolean> {
 
 /** After a refused write: removes the folders it created, deepest first, when they are still empty. */
 async function removeFolders(dir: string, created: readonly string[]): Promise<void> {
-  const asked = new Set<string>();
+  const asked: Phase = new Map();
   for (const folder of [...created].reverse()) {
     // Never through a link: an empty folder of the same name behind it is not this save's.
     try {
@@ -1648,40 +1646,60 @@ async function removeFolders(dir: string, created: readonly string[]): Promise<v
 }
 
 /**
- * How many folders below the project are asked every time: the writer's own layout has no more
- * (`processes/<slug>/runs/`, `records/process-version/<id>/`).
+ * How many names below the project are asked every time: enough for the writer's own layout, but for
+ * the last name under `processes/<slug>/runs/` and `records/process-version/<id>/`, asked as `path`.
  */
 const ASKED_ALWAYS = 3;
 
+/** What one phase of a save has seen: the identity (`dev:ino`) of the deeper folders it asked. */
+type Phase = Map<string, string>;
+
 /**
  * Refuses (`E-SYMLINK`) a symlink on the way from the project folder `dir` to `path`, or `path`
- * being one: asked again right before each operation. `dir` and its parents are not asked, a project
- * reached through a link is legitimate. The first `ASKED_ALWAYS` folders, the parent of `path` and
- * `path` are asked every time; the folders between once per `asked` set (one phase of a save), or a
- * name thousands of folders deep would cost its depth at every call. Synchronous: nothing else of
- * this process runs between the answers, and a save of thousands of files takes no longer.
+ * being one: asked again before each operation. `dir` and its parents are not asked, a project
+ * reached through a link is legitimate. The first `ASKED_ALWAYS` names, the parent of `path` and
+ * `path` are asked every time; the folders between once per phase of a save, or a name thousands of
+ * folders deep would cost its depth at every call. A link put above one of them later shows as
+ * another identity of the folder under it, and only then are they all asked again, so an identity
+ * the file system does not keep (0, or a new one at each call) refuses nothing by itself.
+ * Synchronous: nothing else of this process runs between the answers.
  */
-function assertNoLinks(dir: string, path: string, asked: Set<string>): void {
+function assertNoLinks(dir: string, path: string, asked: Phase): void {
   const names = relative(dir, path).split(sep);
   let top = dir;
-  for (const name of names.slice(0, ASKED_ALWAYS)) assertNotSymlinkSync((top = join(top, name)));
+  for (const name of names.slice(0, ASKED_ALWAYS)) lstatNoLink((top = join(top, name)));
   if (names.length <= ASKED_ALWAYS) return;
-  const parent = dirname(path);
-  const between: string[] = [];
-  for (let folder = dirname(parent), depth = names.length - 2; depth > ASKED_ALWAYS && !asked.has(folder); folder = dirname(folder), depth--) {
-    between.push(folder);
+  if (names.length > ASKED_ALWAYS + 1) {
+    const parent = dirname(path);
+    const between: string[] = [];
+    let changed = false;
+    if (!asked.has(parent)) {
+      let folder = dirname(parent);
+      let depth = names.length - 2;
+      for (; depth > ASKED_ALWAYS && !asked.has(folder); folder = dirname(folder), depth--) between.push(folder);
+      // The lowest folder already asked: another one there now tells of a link put above it since.
+      if (depth > ASKED_ALWAYS) changed = identityOf(folder) !== asked.get(folder);
+      for (const found of between.reverse()) asked.set(found, identityOf(found));
+    }
+    const now = identityOf(parent);
+    if (changed || (asked.has(parent) && asked.get(parent) !== now)) {
+      for (let folder = dirname(parent), depth = names.length - 2; depth > ASKED_ALWAYS; folder = dirname(folder), depth--) {
+        asked.set(folder, identityOf(folder));
+      }
+    }
+    asked.set(parent, now);
   }
-  for (const folder of between.reverse()) {
-    assertNotSymlinkSync(folder);
-    asked.add(folder);
-  }
-  if (names.length > ASKED_ALWAYS + 1) assertNotSymlinkSync(parent);
-  assertNotSymlinkSync(path);
+  lstatNoLink(path);
+}
+
+function identityOf(folder: string): string {
+  const info = lstatNoLink(folder);
+  return info === undefined ? '' : `${info.dev}:${info.ino}`;
 }
 
 /** Removes the temporaries or previous copies `paths` (`''` is none), leaving any behind a symlink. */
 async function dropFiles(dir: string, paths: readonly string[]): Promise<void> {
-  const asked = new Set<string>();
+  const asked: Phase = new Map();
   await Promise.all(
     paths.map(async (path) => {
       if (path === '') return;
@@ -2407,7 +2425,6 @@ async function planCopy(dir: string, document: ProjectDocument, kept: KeptEntrie
         continue;
       }
     }
-    assertNoLinks(dir, dest, new Set());
     const there = await measureDestination(name, dest);
     if (content === null && there === null) {
       if (!(await isReadable(source))) throw unreadableAttachment(document, name);
@@ -3058,10 +3075,11 @@ async function dropLeftoverTemps(dir: string, writes: readonly PendingWrite[], h
 }
 
 /** `prev` holds what `dest` holds, and `dest` stays: a hard link, or a copy where the disk has none. */
-async function keepCopy(dest: string, prev: string, doLink: NonNullable<WriteProjectFsImpl['link']>): Promise<void> {
+async function keepCopy(dest: string, prev: string, doLink: NonNullable<WriteProjectFsImpl['link']>, check: () => void): Promise<void> {
   try {
     await doLink(dest, prev);
   } catch {
+    check();
     try {
       await copyFile(dest, prev);
     } catch (error) {
@@ -3076,7 +3094,7 @@ async function undoCommitStep(
   dir: string,
   step: CommitStep,
   doRename: NonNullable<WriteProjectFsImpl['rename']>,
-  asked: Set<string>,
+  asked: Phase,
 ): Promise<boolean> {
   // A folder on the way became a symlink: nothing is touched through it. A file that was new takes
   // nothing of the previous project with it.
@@ -3113,7 +3131,7 @@ async function rollbackCommit(
   assertHeld: () => Promise<void>,
 ): Promise<readonly string[]> {
   const pending: string[] = [];
-  const asked = new Set<string>();
+  const asked: Phase = new Map();
   for (let i = steps.length - 1; i >= 0; i--) {
     const step = steps[i]!;
     await assertHeld(); // lost while undoing: what is there now may be another writer's (#1031)
@@ -3156,7 +3174,7 @@ async function commitWithRollback(
   const steps: CommitStep[] = [];
   /** The names each folder listed when its first file was replaced. */
   const listed = new Map<string, Set<string>>();
-  const asked = new Set<string>();
+  const asked: Phase = new Map();
   const lost = new Error('lock lost');
   const assertHeld = async (): Promise<void> => {
     if (held !== undefined && !(await held())) throw lost;
@@ -3189,7 +3207,7 @@ async function commitWithRollback(
       if (prevPath !== null) {
         // The instant between this check and the rename stays open: Node has no `renameat` to close it.
         assertNoLinks(dir, dest, asked);
-        await (moved ? doRename(dest, prevPath) : keepCopy(dest, prevPath, fsImpl.link ?? link));
+        await (moved ? doRename(dest, prevPath) : keepCopy(dest, prevPath, fsImpl.link ?? link, () => assertNoLinks(dir, dest, asked)));
         step.movedToPrev = true;
       }
       // Retirada (#498): apartarlo a `.prev-*` ya es quitarlo, y el éxito borra el `.prev-*`.
@@ -4161,7 +4179,7 @@ export async function commitProjectFiles(
   for (const { dest } of writes) await assertValidDestination(dest, new Set<string>());
   await assertNoExternalChanges(writes, false);
   await dropLeftoverTemps(dir, writes, held);
-  const asked = new Set<string>();
+  const asked: Phase = new Map();
   const tmpPaths: string[] = [];
   try {
     for (const { dest, content } of writes) {

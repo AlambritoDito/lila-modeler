@@ -9,11 +9,29 @@ import { afterAll, describe, expect, test, vi } from 'vitest';
 
 import type { CatalogObject, ProjectDocument } from '../../src/project/index.js';
 import { keptFromPreserved, readLilaFile, readProjectFolder, writeProjectFolder } from '../../src/project-fs/index.js';
+import { commitProjectFiles } from '../../src/project-fs/projectIO.js';
 import type { WriteProjectFsImpl } from '../../src/project-fs/index.js';
 import { attachmentsHotel, sha256 } from '../project/fixtures/attachments-hotel.js';
 import { HOTEL_MAP, HOTEL_MAP_ENTRY } from '../project/fixtures/maps-hotel.js';
 import { TIME, TIME_ENTRY } from '../project/fixtures/measurements-hotel.js';
 import { versionsQualityLila } from '../project/fixtures/quality-versions.js';
+
+/** Called after every file operation of the kinds below, with its path: the moment another program acts. */
+const after = vi.hoisted(() => ({ hook: undefined as ((op: string, path: string) => Promise<void>) | undefined }));
+vi.mock('node:fs/promises', async (original) => {
+  const fs = await original<typeof import('node:fs/promises')>();
+  const wrapped = Object.fromEntries(
+    (['writeFile', 'mkdir', 'readdir', 'link'] as const).map((op) => [
+      op,
+      async (...args: unknown[]) => {
+        const result = await (fs[op] as (...a: unknown[]) => Promise<unknown>)(...args);
+        await after.hook?.(op, String(args[op === 'link' ? 1 : 0]));
+        return result;
+      },
+    ]),
+  );
+  return { ...fs, ...wrapped };
+});
 
 // Only the save's own checks call `lstatSync`: counted, not timed.
 vi.mock('node:fs', async (original) => {
@@ -53,13 +71,17 @@ function intruder(path: string) {
   return {
     swap: async (): Promise<void> => {
       if (done !== undefined) return;
+      const hook = after.hook;
+      after.hook = undefined; // this program's own reads
       const [outside, aside] = [join(await temp(), 'decoy'), join(await temp(), 'aside')];
       await cp(path, outside, { recursive: true });
       await rename(path, aside);
       await symlink(outside, path);
       done = { outside, aside, before: await tree(outside) };
+      after.hook = hook;
     },
     check: async (): Promise<void> => {
+      after.hook = undefined;
       expect(done, 'swapped').toBeDefined();
       expect(await tree(done!.outside), 'behind the link').toEqual(done!.before);
       await rm(path);
@@ -225,5 +247,188 @@ describe('the checks of a save are linear (#1331)', () => {
     expect(deep - shallow).toBeLessThan(197 * 8 + 50 * 12);
     // 50 more files in the same folders: nothing per folder of their depth.
     expect(deeper - deep).toBeLessThan(50 * 40);
+  });
+});
+
+/** A save and the folder another program swaps during it, as `arm` says when. */
+interface Case {
+  readonly name: string;
+  readonly swap: string;
+  readonly open: () => Promise<{ dir: string; save: (fs: WriteProjectFsImpl) => Promise<unknown> }>;
+  readonly arm: (swap: () => Promise<void>, dir: string) => WriteProjectFsImpl | Promise<WriteProjectFsImpl>;
+  readonly outcome: string;
+}
+
+/** A copy of an archive holding `next` over a folder saved from one holding `first`. */
+const copyOver = (first: Record<string, number>, next: Record<string, number>) => async () => {
+  const lila = (names: Record<string, number>): Uint8Array =>
+    attachmentsHotel(Object.fromEntries(Object.entries(names).map(([name, byte]) => [`attachments/${name}`, new Uint8Array([byte])])));
+  const { dir } = await projectFolder(lila(first));
+  const source = join(await temp(), 'next.lila');
+  await writeFile(source, lila(next));
+  const { document, preserved } = await readLilaFile(source);
+  return { dir, save: (fs: WriteProjectFsImpl) => writeProjectFolder(dir, document, { saveAs: true, kept: keptFromPreserved(preserved) }, fs) };
+};
+const inPlace = async () => {
+  const { dir, document } = await projectFolder(fixture);
+  return { dir, save: (fs: WriteProjectFsImpl) => writeProjectFolder(dir, changed(document), { baseline: document }, fs) };
+};
+/** `commitProjectFiles` over two files of one folder, as `patch_scenario` on a folder writes. */
+const commit = async () => {
+  const { dir } = await projectFolder(fixture);
+  const writes = ['a.json', 'b.json'].map((name) => ({ dest: join(dir, 'processes', PROCESS, name), content: '{}\n' }));
+  return { dir, save: (fs: WriteProjectFsImpl) => commitProjectFiles(dir, writes, fs) };
+};
+
+const at = (op: string, part: string, swap: () => Promise<void>): WriteProjectFsImpl => {
+  after.hook = async (done, path) => {
+    if (done === op && path.includes(part)) await swap();
+  };
+  return {};
+};
+const renamed = (part: string, swap: () => Promise<void>): WriteProjectFsImpl => ({
+  rename: async (from, to) => {
+    await rename(from, to);
+    if (to.includes(part)) await swap();
+  },
+});
+
+const DEEP = 'a/b/c/d/e/f';
+const written = (byte: number): Record<string, number> => ({ [`${DEEP}/one`]: byte, [`${DEEP}/three`]: byte, [`${DEEP}/two`]: byte });
+const removed = { 'a/b/old/x/y/1': 1, 'a/b/old/x/y/2': 1, 'a/b/old/x/y/3': 1 };
+const siblings = (byte: number): Record<string, number> => ({ 'a/b/c/d/e/f/one': byte, 'a/b/c/d/g/two': byte });
+
+const CASES: Case[] = [
+  {
+    name: 'a deep folder in the middle of the renames into it',
+    swap: 'attachments/a/b/c',
+    open: copyOver(written(1), written(2)),
+    arm: (swap) => renamed('/e/f/', swap),
+    outcome: 'E-RECUPERACION-PENDIENTE',
+  },
+  {
+    name: 'a deep folder in the middle of the removals from it',
+    swap: 'attachments/a/b/old',
+    open: copyOver(removed, { 'a/b/new': 2 }),
+    arm: (swap) => ({
+      rename: async (from, to) => {
+        await rename(from, to);
+        if (from.includes('/old/')) await swap();
+      },
+    }),
+    outcome: 'E-RECUPERACION-PENDIENTE',
+  },
+  {
+    name: 'a deep folder between a write into it and one into a sibling',
+    swap: 'attachments/a/b/c',
+    open: copyOver(siblings(1), siblings(2)),
+    arm: (swap) => renamed('/e/f/one', swap),
+    outcome: 'E-RECUPERACION-PENDIENTE',
+  },
+  { name: 'a deep file after the temporaries', swap: `attachments/${DEEP}/one`, open: copyOver(written(1), written(2)), arm: (swap) => ({ preflighted: swap }), outcome: 'E-SYMLINK' },
+  { name: 'between two temporaries', swap: 'catalog', open: inPlace, arm: (swap) => at('writeFile', '/catalog/', swap), outcome: 'E-SYMLINK' },
+  {
+    name: 'between the previous copy and the final rename',
+    swap: 'processes',
+    open: inPlace,
+    arm: (swap) => at('link', 'model.bpmn', swap),
+    // The previous copy is already there, and is not removed through the link.
+    outcome: 'E-RECUPERACION-PENDIENTE',
+  },
+  {
+    name: 'before the copy that stands in for a hard link',
+    swap: 'processes',
+    open: inPlace,
+    arm: (swap) => ({
+      link: async () => {
+        await swap();
+        throw Object.assign(new Error('no hard links'), { code: 'EPERM' });
+      },
+    }),
+    outcome: 'E-SYMLINK',
+  },
+  {
+    name: 'between two new folders',
+    swap: 'attachments',
+    open: copyOver({ a: 1 }, { 'g/h/i/file': 2 }),
+    arm: (swap) => at('mkdir', 'attachments/g', swap),
+    outcome: 'E-SYMLINK',
+  },
+  {
+    name: 'while the temporaries another writer left are listed',
+    swap: 'processes',
+    open: async () => {
+      const opened = await inPlace();
+      await writeFile(join(opened.dir, `processes/${PROCESS}/model.bpmn.tmp-1-00000000-0000-0000-0000-000000000000`), 'left');
+      return opened;
+    },
+    arm: (swap) => ({ preflighted: async () => void at('readdir', `processes/${PROCESS}`, swap) }),
+    outcome: 'E-SYMLINK',
+  },
+  {
+    name: 'as the lock is lost',
+    swap: 'processes',
+    open: inPlace,
+    arm: (swap, dir) =>
+      at('link', 'model.bpmn', async () => {
+        await writeFile(join(dir, 'lila-project.json.lock'), 'another writer');
+        await swap();
+      }),
+    outcome: 'E-ARCHIVO-OCUPADO',
+  },
+  { name: 'between two temporaries of commitProjectFiles', swap: 'processes', open: commit, arm: (swap) => at('writeFile', '.tmp-', swap), outcome: 'E-SYMLINK' },
+];
+
+describe('a folder swapped right next to an operation (#1331)', () => {
+  test.each(CASES)('$name: nothing behind the link is touched', async ({ swap, open, arm, outcome }) => {
+    const { dir, save } = await open();
+    const other = intruder(join(dir, swap));
+    const fs = await arm(other.swap, dir);
+    const found = await save(fs).then(
+      () => 'saved',
+      (error: { code?: string }) => error.code ?? 'error',
+    );
+    await other.check();
+    expect(found).toBe(outcome);
+  });
+
+});
+
+describe('identities a file system does not keep (#1331)', () => {
+  /** `lstatSync` answering `ino` for every inode, as some Windows and network file systems do. */
+  async function faking<T>(ino: () => bigint, work: () => Promise<T>): Promise<T> {
+    const real = (await vi.importActual<typeof import('node:fs')>('node:fs')).lstatSync;
+    const fake = vi.mocked(lstatSync);
+    fake.mockImplementation(((path: string, options: { bigint: true }) => {
+      const info = real(path, options);
+      if (info !== undefined) info.ino = ino();
+      return info;
+    }) as typeof lstatSync);
+    try {
+      return await work();
+    } finally {
+      fake.mockImplementation(real);
+    }
+  }
+  let next = 0n;
+  test.each([
+    ['0', () => 0n],
+    ['a new one at each call', () => ++next],
+    ['larger than a safe integer', () => 2n ** 64n - 1n],
+  ])('%s: a good save is not refused', async (_, ino) => {
+    const { dir, save } = await copyOver({ ...written(1), ...removed }, written(2))();
+    await faking(ino, () => save({}));
+    expect(await readFile(join(dir, `attachments/${DEEP}/two`))).toEqual(Buffer.from([2]));
+  });
+
+  test('0: the top folders are still asked before every operation', async () => {
+    const { dir, save } = await copyOver(written(1), written(2))();
+    const other = intruder(join(dir, 'attachments/a/b'));
+    const found = await faking(
+      () => 0n,
+      () => save(renamed('/e/f/', other.swap)).then(() => 'saved', (error: { code?: string }) => error.code),
+    );
+    await other.check();
+    expect(found).toBe('E-RECUPERACION-PENDIENTE');
   });
 });
