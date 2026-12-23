@@ -30,7 +30,9 @@ its bytes while it is not edited, and is not edited by any tool (`E-MODELO-NO-UT
   in a field of a catalog object), ids repeated in a list field and activities without a
   Responsible role (`W-REF-SIN-CATALOGO`, `W-REF-DUPLICADA`, `W-ACTIVIDAD-SIN-RESPONSABLE`,
   [SEMANTICS.md § 17](SEMANTICS.md#17-error-and-warning-catalog)); it leaves it out when the
-  process's model cannot be read without losing content.
+  process's model cannot be read without losing content. For [saved versions](VERSIONS.md) it also adds
+  `W-VERSION-CAMBIADA`, `W-VERSION-INCOMPLETA` and `W-VERSION-LIBERADAS`, as `lila validate` does.
+  `patch_scenario` refuses to write in the folder of a saved version (`E-VERSION`).
 - **`describe_process({ path | xml, process?, scenario?, locale? })`** returns the IR and a readable
   `resumen`: node counts, gateway outputs, lanes, flattened subprocesses, ignored processes
   and validation status. An optional scenario path resolves `extends` and adds referenced

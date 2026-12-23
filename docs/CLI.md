@@ -1216,5 +1216,12 @@ change the exit code; a `.bpmn` and a version 1 or 2 project print exactly what 
 and they are also left out when the process's model cannot be read without losing content
 ([SEMANTICS.md § 17](SEMANTICS.md#17-error-and-warning-catalog)).
 
+**Saved versions (#1224).** For a repository with [saved versions](VERSIONS.md), `catalogWarnings` also
+says which frozen files changed or are missing (`W-VERSION-CAMBIADA`, `W-VERSION-INCOMPLETA`) and which
+processes have more than one released version (`W-VERSION-LIBERADAS`), for the whole repository and
+whatever `--process` says; these stay when the process's model cannot be read. The folder of a saved
+version, `records/process-version/<id>/`, is not a project: opening or saving it as one is refused
+(`E-VERSION`). `validate`, `run` and `export diagram` still take its `model.bpmn`.
+
 The MCP tools accept a `.lila` the same way, and `patch_scenario` can write a scenario back into
 one (`docs/MCP.md`).

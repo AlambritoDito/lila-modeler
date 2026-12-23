@@ -1221,5 +1221,13 @@ sección `Avisos del catálogo (N):` de la salida de texto, cuando los hay, y en
 exactamente lo mismo que antes, y también se omiten cuando el modelo del proceso no se puede leer
 sin perder contenido ([SEMANTICS.md § 17](SEMANTICS.md#17-catálogo-de-errores-y-avisos)).
 
+**Versiones guardadas (#1224).** Para un repositorio con [versiones guardadas](VERSIONS.md),
+`catalogWarnings` dice además qué archivos congelados cambiaron o faltan (`W-VERSION-CAMBIADA`,
+`W-VERSION-INCOMPLETA`) y qué procesos tienen más de una versión liberada (`W-VERSION-LIBERADAS`), de
+todo el repositorio y diga lo que diga `--process`; estos se mantienen cuando el modelo del proceso no
+se puede leer. La carpeta de una versión guardada, `records/process-version/<id>/`, no es un proyecto:
+abrirla o guardarla como tal se rechaza (`E-VERSION`). `validate`, `run` y `export diagram` siguen
+aceptando su `model.bpmn`.
+
 Las tools MCP aceptan un `.lila` de la misma forma, y `patch_scenario` puede escribir un escenario
 dentro de uno (`docs/MCP.md`).

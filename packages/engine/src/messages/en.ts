@@ -395,7 +395,44 @@ General options:
 /** `count` with its noun, singular for one: «1 step», «2 steps». */
 const n = (count: number, one: string, many: string): string => `${count} ${count === 1 ? one : many}`;
 
+const VERSION_STATES = { draft: 'Draft', 'in-review': 'In review', released: 'Released', archived: 'Archived' };
+
 export const en: Catalog = {
+  versions: {
+    states: VERSION_STATES,
+    stateNote: () => 'The state is a label that anyone with this file can change. It does not prove an approval.',
+    textNote: () => 'This text travels with every copy of the file. Leave out the names of people.',
+    listNote: () => 'Versions live in this file. Two copies edited apart are not brought together on their own.',
+    beforeCreate: (bytes, packed) =>
+      `It will add ${bytes} to the project (${packed} in a .lila). Every copy of the file will carry what the process says now, even if you delete it later.`,
+    created: (name, bytes, packed) => `Version "${name}" created: ${bytes} (${packed} in a .lila).`,
+    createdSave: () => 'Save the project to keep it.',
+    expired: (date) => `Expired: it was valid until ${date}.`,
+    changed: () => 'The content changed after the version was created.',
+    missing: () => 'The content of this version is not in this copy.',
+    deleteConfirm: () => 'This cannot be undone.',
+    deleteSave: () => 'The version leaves the file when you save; until then, restoring a recovery copy brings it back.',
+    namesToday: () => "The names of roles, systems and documents are today's.",
+    errors: {
+      'no-version': (id) => `there is no version ${id}.`,
+      'unreadable-card': (file) => `the version file ${file} could not be read; fix it by hand first.`,
+      'no-process': (id) => `there is no process ${id} in the project.`,
+      invalid: (field) => `"${field}" is not valid.`,
+      'scenario-name': (name, other) =>
+        `the scenario "${name}" cannot be saved in a version: ${other === undefined ? 'its name is too long for a folder' : `it is equal to "${other}" on many systems`}. Rename it first.`,
+      'no-changes': (name, id) => `nothing changed since the version "${name}" (${id}).`,
+      transition: (from, to) => `a version cannot go from ${VERSION_STATES[from]} to ${VERSION_STATES[to]}.`,
+      'content-changed': () => 'the content changed after the version was created, so it cannot be released.',
+      'content-missing': () => 'the content of this version is not in this copy.',
+      'released-exists': (name, id) => `"${name}" (${id}) is released; archive it in the same step or first.`,
+      released: () => 'a released version cannot be deleted; archive it first.',
+      'draft-not-saved': () => 'the current draft is not saved in any version; save it as one or say that it can be discarded.',
+      'unreadable-scenario': (file) => `${file} could not be read and would be overwritten; fix or remove it by hand first.`,
+      'other-process': () => 'the two versions are of different processes.',
+      limit: (count, scope) => `${count} versions at most ${scope === 'process' ? 'in this process' : 'in this repository'}.`,
+      frozen: (repository) => `this file belongs to a saved version of ${repository}; open the repository instead.`,
+    },
+  },
   codes: {
     ...coreEn.codes,
 
@@ -504,6 +541,11 @@ export const en: Catalog = {
     'W-KPI-METRICA/unidad': (kpi, unit, metric) => `kpi/${kpi}: the unit "${unit}" does not fit the metric ${metric}; it has no value.`,
     'W-KPI-METRICA/nivel': (kpi, metric, process, element) =>
       `kpi/${kpi}: the metric ${metric} does not apply to ${element === undefined ? process : `${element} (process ${process})`}, where it is linked.`,
+
+    'W-VERSION-CAMBIADA': (file, name) => `${file}: ${name} changed after the version was created.`,
+    'W-VERSION-INCOMPLETA': (file, name) => `${file}: ${name} is missing; the version cannot be opened.`,
+    'W-VERSION-LIBERADAS': (count, process, ids) =>
+      `${count} versions of ${process} are released: ${ids}. None counts as the released one until the others are archived.`,
 
     'W-MAPA-ELEMENTO/nodo': (map, item) =>
       `node ${item} (map ${map}): the node is not valid (a missing or mistyped field, an unknown kind, a target without exactly one member, or an id that repeats an earlier one); it is not drawn and is kept in the file.`,
