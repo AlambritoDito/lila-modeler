@@ -1,0 +1,223 @@
+/**
+ * `lila quality list|show` (#1297, `docs/QUALITY_RECORDS.md` §§ 7.4, 7.5, 9.2, 11) through `main()`,
+ * on the Hotel of `quality-hotel.ts` written to disk. What the list and the record hold is tested in
+ * `project/quality-list.test.ts`; here, what the command adds.
+ */
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+
+import { main } from '../src/cli.js';
+import {
+  ACTION_DONE, ACTION_OVERDUE, ACTION_VERIFIED, AUDIT_DONE, AUDIT_PLANNED, BILLING, CHECK_IN, entryOf, fileText, FINDING, FINDING_KEYS,
+  PHOTO, QUALITY_FILES, QUALITY_RECORDS, SAVED_VERSION, SWITCH_ENTRY,
+} from './project/fixtures/quality-hotel.js';
+import { qualityHotelLila } from './project/fixtures/quality-hotel-lila.js';
+import { RECONCILIATION } from './project/fixtures/risk-hotel.js';
+import { SHIFT_SUPERVISOR } from './project/fixtures/hotel.js';
+import { RELEASED } from './project/fixtures/versions-hotel.js';
+
+const TODAY = '2027-01-05';
+const [F, A, P2W8, DONE, OVERDUE] = [FINDING, AUDIT_DONE, ACTION_VERIFIED, ACTION_DONE, ACTION_OVERDUE];
+const ORDER = [FINDING_KEYS, OVERDUE, F, AUDIT_PLANNED, P2W8, DONE, A];
+const NAMES = QUALITY_RECORDS.flatMap((r) => [r.name, r.description, r.cause].filter((text): text is string => typeof text === 'string'));
+
+let scratch: string;
+let file: string;
+let stdout: string[];
+let stderr: string[];
+
+beforeEach(async () => {
+  scratch = mkdtempSync(join(tmpdir(), 'lila-cli-quality-'));
+  file = join(scratch, 'hotel.lila');
+  writeFileSync(file, await qualityHotelLila());
+  stdout = [];
+  stderr = [];
+  vi.spyOn(console, 'log').mockImplementation((...args) => void stdout.push(args.join(' ')));
+  vi.spyOn(console, 'error').mockImplementation((...args) => void stderr.push(args.join(' ')));
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+  rmSync(scratch, { recursive: true, force: true });
+});
+
+async function lila(...args: string[]): Promise<{ code: number; out: string; err: string }> {
+  stdout.length = 0;
+  stderr.length = 0;
+  const code = await main(args);
+  return { code, out: stdout.join('\n'), err: stderr.join('\n') };
+}
+async function json(...args: string[]): Promise<any> {
+  const run = await lila('quality', ...args, '--json');
+  expect(run.code, run.err).toBe(0);
+  return JSON.parse(run.out);
+}
+const list = (...args: string[]) => json('list', file, '--today', TODAY, ...args);
+const ids = (answer: { records: { id: string }[] }): string[] => answer.records.map((r) => r.id);
+const write = async (files: Readonly<Record<string, string>>): Promise<void> => writeFileSync(file, await qualityHotelLila(files));
+const record = (id: string) => QUALITY_RECORDS.find((r) => r.id === id)!;
+const entry = (value: Record<string, unknown>): [string, string] => [entryOf(value['type'] as string, value['id'] as string), fileText(value)];
+
+test('list: the members of § 7.4 in their order, the counts and the rows; the .lila is not written', async () => {
+  const bytes = readFileSync(file);
+  const answer = await list();
+  expect(Object.keys(answer)).toEqual(['file', 'enabled', 'today', 'counts', 'total', 'records', 'unreadable']);
+  expect(answer).toMatchObject({ file: file.replaceAll('\\', '/'), enabled: true, today: TODAY, total: 7, unreadable: [] });
+  expect(Object.entries(answer.counts)).toEqual([['audits', 2], ['findings', 2], ['actions', 3], ['overdue', 2], ['unreadable', 0]]);
+  expect(ids(answer)).toEqual(ORDER);
+  // The version's name comes from its card.
+  expect(answer.records.find((r: { id: string }) => r.id === A).about[0].version).toEqual({ id: SAVED_VERSION, name: expect.any(String), resolved: true });
+  expect(SAVED_VERSION).toBe(RELEASED);
+  expect(readFileSync(file).equals(bytes)).toBe(true);
+});
+
+test('without --today the answer carries the local date', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  try {
+    vi.setSystemTime(new Date(2027, 0, 5, 23, 30));
+    expect((await json('list', file)).today).toBe(TODAY);
+  } finally {
+    vi.useRealTimers();
+  }
+  const bad = await lila('quality', 'list', file, '--today', 'tomorrow');
+  expect([bad.code, bad.err]).toEqual([1, 'lila quality: "tomorrow" is not a date (YYYY-MM-DD).']);
+});
+
+test('each filter of § 7.4', async () => {
+  const cases: [string[], string[]][] = [
+    [['--type', 'quality-action', '--state', 'done'], [DONE]],
+    [['--kind', 'observation', '--overdue'], [FINDING_KEYS]],
+    [['--state', 'pending'], ORDER.slice(0, 4)],
+    [['--process', 'check-in'], [FINDING_KEYS, F, P2W8, DONE, A]],
+    [['--process', CHECK_IN], [FINDING_KEYS, F, P2W8, DONE, A]],
+    [['--process', 'check-in', '--element', 'Task_Verify'], [F, P2W8, DONE]],
+    [['--process', 'check-in', '--version', SAVED_VERSION], [F, P2W8, DONE, A]],
+    [['--object', `control/${RECONCILIATION}`], [OVERDUE, F, P2W8, DONE]],
+    [['--object', `role/${SHIFT_SUPERVISOR}`], [FINDING_KEYS, OVERDUE, F, P2W8]],
+    [['--object', `document/${PHOTO}`], [DONE]],
+    [['--audit', A], [F, P2W8, DONE, A]],
+    [['--finding', F], [F, P2W8, DONE]],
+  ];
+  for (const [filters, rows] of cases) expect(ids(await list(...filters)), filters.join(' ')).toEqual(rows);
+  expect(record(AUDIT_PLANNED).about).toEqual([{ process: BILLING }]);
+  expect(ids(await list('--process', 'billing'))).toEqual([AUDIT_PLANNED]);
+});
+
+test('--process takes the id of a process that is gone; --finding and --audit with an unknown id are refused', async () => {
+  await write({ ...QUALITY_FILES, ...Object.fromEntries([entry({ ...record(AUDIT_PLANNED), about: [{ process: 'process-gone' }] })]) });
+  expect(ids(await list('--process', 'process-gone'))).toEqual([AUDIT_PLANNED]);
+  for (const filter of ['--finding', '--audit']) {
+    const run = await lila('quality', 'list', file, filter, 'x');
+    expect([run.code, run.out, run.err]).toEqual([1, '', 'lila quality: E-REGISTRO: there is no quality record x.']);
+  }
+});
+
+test('show: the row plus description and cause, and linked; refusals of § 9.2', async () => {
+  const answer = await json('show', file, FINDING, '--today', TODAY);
+  expect(Object.keys(answer)).toEqual(['file', 'today', 'record', 'linked']);
+  expect(answer.record).toMatchObject({ id: F, description: record(FINDING).description, cause: record(FINDING).cause });
+  expect(ids({ records: answer.linked })).toEqual([P2W8, DONE]);
+
+  const x = (id: string): [string, string] => entry({ ...record(id), id: 'x' });
+  await write({ ...QUALITY_FILES, ...Object.fromEntries([x(AUDIT_PLANNED), x(FINDING_KEYS)]) });
+  const both = await lila('quality', 'show', file, 'x');
+  expect([both.code, both.err]).toEqual([1, 'lila quality: E-REGISTRO: x is the id of records of several types (quality-audit, quality-finding); give <type>/<id>.']);
+  expect((await json('show', file, 'quality-finding/x')).record.type).toBe('quality-finding');
+  const unknown = await lila('quality', 'show', file, 'y', '--locale', 'es');
+  expect([unknown.code, unknown.err]).toEqual([1, 'lila quality: E-REGISTRO: no hay ningún registro de calidad y.']);
+});
+
+test.each([
+  ['off', { ...QUALITY_FILES, [SWITCH_ENTRY]: fileText({ formatVersion: 1, enabled: false }) }],
+  ['absent', Object.fromEntries(Object.entries(QUALITY_FILES).filter(([name]) => name !== SWITCH_ENTRY))],
+])('the switch %s: numbers and no content', async (_what, files) => {
+  await write(files);
+  const run = await lila('quality', 'list', file, '--json', '--today', TODAY, '--type', 'quality-finding');
+  expect(run.code).toBe(0);
+  const answer = JSON.parse(run.out);
+  expect(answer).toEqual({
+    file: answer.file, enabled: false, today: TODAY, counts: { audits: 2, findings: 2, actions: 3, overdue: null, unreadable: 0 }, total: 0, records: [], unreadable: [],
+  });
+  for (const text of NAMES) expect(run.out).not.toContain(text);
+  const plain = await lila('quality', 'list', file);
+  expect([plain.code, plain.out]).toEqual([0, 'This project holds 7 quality records that are hidden. They travel with every copy.']);
+  const shown = await lila('quality', 'show', file, FINDING);
+  expect([shown.code, shown.out, shown.err]).toEqual([1, '', 'lila quality: E-REGISTRO: quality records are turned off for this repository.']);
+});
+
+test('show with a records/quality.json that cannot be read is settings-unreadable, not off', async () => {
+  await write({ ...QUALITY_FILES, [SWITCH_ENTRY]: '{' });
+  const run = await lila('quality', 'show', file, FINDING);
+  expect([run.code, run.err]).toEqual([1, 'lila quality: E-REGISTRO: records/quality.json could not be read; fix or remove it by hand first.']);
+  expect(await list()).toMatchObject({ enabled: false, counts: { overdue: null } });
+});
+
+test('persons (§ 11): a person id where something else is expected is left out unless --persons', async () => {
+  const PERSON = 'person-ana';
+  const LABEL = 'a person (name left out)';
+  const about = [{ process: 'person-x' }, { object: { type: 'risk', id: 'person-x' } }];
+  const written = `Seen by ${PERSON}.`;
+  await write({
+    ...QUALITY_FILES,
+    [`catalog/person/${PERSON}.json`]: fileText({ type: 'person', id: PERSON, name: 'Ana Example', revision: 1 }),
+    ...Object.fromEntries([entry({ ...record(FINDING), name: written, description: written, cause: written, ownerRef: PERSON, about })]),
+    [entryOf('quality-audit', 'bad')]: `{"ownerRef": ${PERSON}}`,
+  });
+  const answer = await list();
+  const row = answer.records.find((r: { id: string }) => r.id === F);
+  expect(row.owner).toEqual({ id: LABEL, name: null, resolved: false });
+  expect(row.about.map((t: { process?: { id: string }; object?: { id: string } }) => (t.process ?? t.object)!.id)).toEqual([LABEL, LABEL]);
+  expect(row.name).toBe(written);
+  expect(answer.unreadable).toEqual([{ file: entryOf('quality-audit', 'bad'), message: expect.stringContaining('…') }]);
+  expect(answer.unreadable[0].message).not.toContain(PERSON);
+  expect((await json('show', file, F)).record).toMatchObject({ name: written, description: written, cause: written });
+  const text = (await lila('quality', 'show', file, F)).out;
+  expect(text).toContain(`owner: ${LABEL}`);
+  // `problems`, which `lila project show` gives, follows the same rule.
+  const project = await lila('project', 'show', file, '--json');
+  expect(project.out).toContain(entryOf('quality-audit', 'bad'));
+  expect(project.out).not.toContain(`: ${PERSON}`);
+
+  const all = await list('--persons');
+  expect(all.records.find((r: { id: string }) => r.id === F).owner.id).toBe(PERSON);
+  expect(all.unreadable[0].message).toContain('person');
+});
+
+test('without --json: a line per record, and the record with its texts, in the language asked', async () => {
+  const run = await lila('quality', 'list', file, '--today', TODAY);
+  const lines = run.out.split('\n');
+  expect(lines.slice(1, 3)).toEqual(['audits: 2 · findings: 2 · actions: 3 · overdue: 2 · unreadable files: 0', 'records listed: 7']);
+  expect(lines).toHaveLength(10);
+  expect(lines[3]).toBe(
+    `  quality-finding/constructor  Keys handed over before payment · Open · observation · about: Check-in / __proto__ (not found); Check-in / toString (not found) · owner: Shift supervisor · due 2026-12-15 · overdue`,
+  );
+  const shown = await lila('quality', 'show', file, FINDING, '--today', TODAY, '--locale', 'es');
+  expect(shown.out).toContain(`  descripción:\n    ${record(FINDING).description as string}`);
+  expect(shown.out).toContain('acciones:\n  quality-action/');
+});
+
+test('a control character of a file does not reach the terminal', async () => {
+  await write({ ...QUALITY_FILES, ...Object.fromEntries([entry({ ...record(FINDING_KEYS), about: [{ process: CHECK_IN, element: 'a\u001b[2J' }] })]) });
+  const run = await lila('quality', 'list', file);
+  expect(run.out).not.toContain('\u001b');
+  expect(run.out).toContain('a\\u{1b}[2J');
+});
+
+test('§ 7.5: the references of one answer are 50,000 at most, the rest counted', async () => {
+  const about = Array.from({ length: 50 }, (_, i) => ({ process: CHECK_IN, element: `Task_${i}` }));
+  const many = Array.from({ length: 1001 }, (_, i) => entry({ ...record(OVERDUE), id: `a-${String(i).padStart(4, '0')}`, about }));
+  await write({ [SWITCH_ENTRY]: QUALITY_FILES[SWITCH_ENTRY]!, ...Object.fromEntries(many) });
+  const answer = await list();
+  expect(answer.records).toHaveLength(1001);
+  expect(answer.records.reduce((n: number, r: { about?: unknown[] }) => n + (r.about?.length ?? 0), 0)).toBe(50_000);
+  expect(answer.records[1000].aboutNotListed).toBe(50);
+});
+
+test('usage: an unknown subcommand, a missing file and a folder', async () => {
+  expect((await lila('quality', 'remove', file)).err).toContain('quality remove');
+  expect((await lila('quality', 'show', file)).err).toContain('<project.lila> <record id>');
+  const folder = await lila('quality', 'list', scratch);
+  expect([folder.code, folder.err]).toEqual([1, `lila quality: ${scratch} is a folder: the quality commands open a .lila file only.`]);
+});

@@ -10,7 +10,8 @@
  * `get_risk_heatmap`, `get_risk_control_matrix` and `get_process_risks`, and the read-only insights
  * (#927): `get_process_card`, `get_object_card` and `get_repository_summary`, and the KPIs (#965):
  * `get_kpi_status`, `list_kpi_measurements`, `record_kpi_measurements` and `delete_kpi_measurements`,
- * and their sheet (#966): `export_kpi_sheet` and `import_kpi_sheet`.
+ * and their sheet (#966): `export_kpi_sheet` and `import_kpi_sheet`, and the read-only quality
+ * records (#1297): `list_quality_records` and `get_quality_record`.
  * Thin layers over
  * `@lila-modeler/engine/project-fs`, like `lila process annotate|raci` and
  * `lila scenario import|template`; registered by `createServer` (`server.ts`).
@@ -64,11 +65,13 @@ import {
   lilaMapList,
   lilaMapShow,
   lilaMapSvg,
+  lilaQualityList,
+  lilaQualityShow,
   lilaUsages,
   updateLilaCatalogObject,
   type CatalogFieldSpec,
 } from '@lila-modeler/engine/project-fs';
-import { CATALOG_TYPES } from '@lila-modeler/engine/project';
+import { CATALOG_TYPES, type RecordType } from '@lila-modeler/engine/project';
 import type { CallToolResult, McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 
@@ -211,6 +214,18 @@ function mapPage(answer: object, names: readonly string[], offset: number): Call
     if (limit <= 1 || fits(result)) return result;
   }
 }
+
+/** Rows of one `list_quality_records` answer, unless `limit`, and the most (RM-10 § 7.4). */
+const QUALITY_PAGE = 100;
+const QUALITY_PAGE_MAX = 500;
+/** The references of one quality answer, and the `linked` rows of a record (§ 7.5). */
+const QUALITY_REFERENCES = 1000;
+const QUALITY_LINKED = 100;
+/** Said by both quality tools (§ 11). */
+const QUALITY_TEXTS =
+  '`name`, `description` and `cause` are free text, answered as written whatever `persons` says, and reach your ' +
+  'model provider. A state is what somebody wrote down: it proves nothing, and a record does not show that a ' +
+  'standard is met.';
 
 /** Registers the tools on `server`; `localeOf` turns a call's `locale` into the one to answer in. */
 export function registerAgentTools(
@@ -780,6 +795,102 @@ export function registerAgentTools(
         return impactPage(report, problems, section, offset ?? 0);
       } catch (error) {
         return failure('get_impact_report', error);
+      }
+    },
+  );
+
+  const qualityPersons = z
+    .boolean()
+    .optional()
+    .describe(
+      'Default false: the id of a person written where something else is expected reads as "a person (name left ' +
+        'out)". true prints it: personal data that your model provider receives.',
+    );
+  const qualityToday = z.string().optional().describe('YYYY-MM-DD, the day `overdue` is read on; default the local date of the server.');
+  const filter = z.string().optional();
+
+  server.registerTool(
+    'list_quality_records',
+    {
+      title: 'List quality records',
+      description:
+        'Read-only. The quality records of a .lila (audits, findings and actions): `file`, `enabled`, `today`, ' +
+        '`counts` of the whole repository, `total` after the filters, `records` (pending first, by due date) and ' +
+        `\`unreadable\` files. ${QUALITY_PAGE} rows from \`offset\` unless \`limit\`, ${QUALITY_PAGE_MAX} at most, with at most ` +
+        `${QUALITY_REFERENCES} references; \`<member>NotListed\` counts the rest. While the records are turned off: numbers ` +
+        `and no content. ${QUALITY_TEXTS} Like \`lila quality list --json\`, which gives every row.`,
+      inputSchema: z.strictObject({
+        project: projectSchema,
+        type: filter.describe('quality-audit, quality-finding or quality-action.'),
+        kind: filter.describe('The kind of a finding or of an action.'),
+        state: filter.describe('A state; `pending` is the pending state of each type.'),
+        overdue: z.boolean().optional().describe('Only the overdue ones.'),
+        process: filter.describe('What concerns this process: its slug, or the id of one that is gone.'),
+        element: filter.describe('With `process`: what concerns this element.'),
+        version: filter.describe('With `process`: what concerns this version.'),
+        object: filter.describe('`<type>/<id>`: what concerns a risk or control, a role owns, or a document is evidence of.'),
+        audit: filter.describe('Id of an audit: it, its findings and their actions.'),
+        finding: filter.describe('Id of a finding: it and its actions.'),
+        today: qualityToday,
+        persons: qualityPersons,
+        offset: z.number().int().min(0).optional().describe('First row to return (default 0).'),
+        limit: z.number().int().positive().optional().describe(`Rows to return (default ${QUALITY_PAGE}; over ${QUALITY_PAGE_MAX} is ${QUALITY_PAGE_MAX}).`),
+        locale: localeSchema,
+      }),
+      annotations: { readOnlyHint: true },
+    },
+    async ({ project, type, limit, offset, locale, ...rest }): Promise<CallToolResult> => {
+      try {
+        return textResult(
+          await lilaQualityList({
+            ...rest,
+            file: project,
+            type: type as RecordType | undefined,
+            offset,
+            limit: Math.min(limit ?? QUALITY_PAGE, QUALITY_PAGE_MAX),
+            references: QUALITY_REFERENCES,
+            locale: localeOf(locale),
+          }),
+        );
+      } catch (error) {
+        return failure('list_quality_records', error);
+      }
+    },
+  );
+
+  server.registerTool(
+    'get_quality_record',
+    {
+      title: 'Get quality record',
+      description:
+        'Read-only. One audit, finding or action of a .lila: `file`, `today`, `record` (its row plus `description`, ' +
+        '`cause` and, for an action, `through`: what it concerns by its findings) and `linked`: the findings of an ' +
+        `audit or the actions of a finding, ${QUALITY_LINKED} at most with \`linkedNotListed\`. Refused while the records ` +
+        `are turned off. ${QUALITY_TEXTS} Like \`lila quality show --json\`.`,
+      inputSchema: z.strictObject({
+        project: projectSchema,
+        id: z.string().describe('Id of the record, or `<type>/<id>` when records of several types have it.'),
+        today: qualityToday,
+        persons: qualityPersons,
+        locale: localeSchema,
+      }),
+      annotations: { readOnlyHint: true },
+    },
+    async ({ project, id, today, persons, locale }): Promise<CallToolResult> => {
+      try {
+        return textResult(
+          await lilaQualityShow({
+            file: project,
+            record: id,
+            today,
+            persons,
+            references: QUALITY_REFERENCES,
+            linked: QUALITY_LINKED,
+            locale: localeOf(locale),
+          }),
+        );
+      } catch (error) {
+        return failure('get_quality_record', error);
       }
     },
   );

@@ -1,0 +1,123 @@
+/**
+ * `list_quality_records` and `get_quality_record` (#1297, `docs/QUALITY_RECORDS.md` §§ 7.4, 7.5, 11)
+ * through the official MCP client, against the CLI's `--json` on the same `.lila`. Requires `dist/`.
+ */
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { Client } from '@modelcontextprotocol/client';
+import { InMemoryTransport } from '@modelcontextprotocol/server';
+import { afterEach, beforeEach, expect, test } from 'vitest';
+
+import { createServer } from '../src/server.js';
+import { ACTION_DONE, ACTION_VERIFIED, AUDIT_DONE, CHECK_IN, entryOf, fileText, FINDING, QUALITY_FILES, QUALITY_RECORDS, SWITCH_ENTRY } from '../../engine/test/project/fixtures/quality-hotel.js';
+import { qualityHotelLila } from '../../engine/test/project/fixtures/quality-hotel-lila.js';
+
+const LILA = fileURLToPath(new URL('../../engine/bin/lila.js', import.meta.url));
+const TODAY = '2027-01-05';
+
+let client: Client;
+let scratch: string;
+let project: string;
+
+beforeEach(async () => {
+  const server = createServer();
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  client = new Client({ name: 'test-client', version: '0.0.0' });
+  await Promise.all([client.connect(clientTransport), server.connect(serverTransport)]);
+  scratch = realpathSync(mkdtempSync(join(tmpdir(), 'lila-mcp-quality-read-')));
+  project = join(scratch, 'hotel.lila');
+  writeFileSync(project, await qualityHotelLila());
+});
+afterEach(async () => {
+  await client.close();
+  rmSync(scratch, { recursive: true, force: true });
+});
+
+async function call(name: string, args: Record<string, unknown>): Promise<{ text: string; isError: boolean }> {
+  const result = await client.callTool({ name, arguments: { project, ...args } });
+  return { text: (result.content as { text: string }[]).map((c) => c.text).join('\n'), isError: result.isError === true };
+}
+async function answer(name: string, args: Record<string, unknown>) {
+  const { text, isError } = await call(name, args);
+  expect(isError, text).toBe(false);
+  return JSON.parse(text);
+}
+const cli = (...args: string[]) => JSON.parse(execFileSync(process.execPath, [LILA, 'quality', ...args, '--json'], { encoding: 'utf8' }));
+const record = (id: string) => QUALITY_RECORDS.find((r) => r.id === id)!;
+const write = async (files: Readonly<Record<string, string>>): Promise<void> => writeFileSync(project, await qualityHotelLila(files));
+const entry = (value: Record<string, unknown>): [string, string] => [entryOf(value['type'] as string, value['id'] as string), fileText(value)];
+const pad = (i: number): string => `a-${String(i).padStart(4, '0')}`;
+
+test('the same JSON as the CLI, and the .lila is not written', async () => {
+  const bytes = readFileSync(project);
+  expect(await answer('list_quality_records', { today: TODAY })).toEqual(cli('list', project, '--today', TODAY));
+  expect(await answer('list_quality_records', { today: TODAY, process: 'check-in', element: 'Task_Verify' })).toEqual(
+    cli('list', project, '--today', TODAY, '--process', 'check-in', '--element', 'Task_Verify'),
+  );
+  for (const id of [FINDING, AUDIT_DONE, ACTION_DONE]) {
+    expect(await answer('get_quality_record', { id, today: TODAY })).toEqual(cli('show', project, id, '--today', TODAY));
+  }
+  expect(readFileSync(project).equals(bytes)).toBe(true);
+});
+
+test('list: 100 rows from offset unless limit, 500 at most; references 1,000', async () => {
+  const about = Array.from({ length: 3 }, (_, i) => ({ process: CHECK_IN, element: `Task_${i}` }));
+  const many = Array.from({ length: 600 }, (_, i) => entry({ ...record(ACTION_VERIFIED), id: pad(i), findingRefs: undefined, ownerRef: undefined, about }));
+  await write({ [SWITCH_ENTRY]: QUALITY_FILES[SWITCH_ENTRY]!, ...Object.fromEntries(many) });
+  const page = await answer('list_quality_records', {});
+  expect([page.records.length, page.total, page.records[0].id]).toEqual([100, 600, pad(0)]);
+  expect((await answer('list_quality_records', { offset: 590 })).records.map((r: { id: string }) => r.id)).toEqual(Array.from({ length: 10 }, (_, i) => pad(590 + i)));
+  const big = await answer('list_quality_records', { limit: 100_000 });
+  expect([big.records.length, big.total]).toEqual([500, 600]);
+  const references = big.records.reduce((n: number, r: { about?: unknown[] }) => n + (r.about?.length ?? 0), 0);
+  expect([references, big.records[499].about, big.records[499].aboutNotListed]).toEqual([1000, [], 3]);
+  for (const limit of [0, -1, 1.5]) expect((await call('list_quality_records', { limit })).isError, String(limit)).toBe(true);
+});
+
+test('show: linked holds 100, and its rows share the 1,000 references', async () => {
+  const about = Array.from({ length: 20 }, (_, i) => ({ process: CHECK_IN, element: `Task_${i}` }));
+  const many = Array.from({ length: 101 }, (_, i) => entry({ ...record(ACTION_VERIFIED), id: pad(i), findingRefs: [FINDING], about }));
+  await write({ ...QUALITY_FILES, ...Object.fromEntries(many) });
+  const shown = await answer('get_quality_record', { id: FINDING });
+  // 101 here and the two of the fixture.
+  expect([shown.linked.length, shown.linkedNotListed]).toEqual([100, 3]);
+  const references = [shown.record, ...shown.linked].reduce((n, r) => n + (r.about?.length ?? 0) + (r.findings?.length ?? 0) + (r.evidence?.length ?? 0), 0);
+  expect(references).toBe(1000);
+});
+
+test('off: numbers and no content; show and unknown ids are refused', async () => {
+  expect((await call('get_quality_record', { id: 'x' })).text).toBe('get_quality_record: E-REGISTRO: there is no quality record x.');
+  expect((await call('list_quality_records', { finding: 'x', locale: 'es' })).text).toBe('list_quality_records: E-REGISTRO: no hay ningún registro de calidad x.');
+  await write({ ...QUALITY_FILES, [SWITCH_ENTRY]: fileText({ formatVersion: 1, enabled: false }) });
+  const off = await call('list_quality_records', { today: TODAY });
+  expect(JSON.parse(off.text)).toMatchObject({ enabled: false, counts: { audits: 2, findings: 2, actions: 3, overdue: null, unreadable: 0 }, total: 0, records: [] });
+  for (const r of QUALITY_RECORDS) expect(off.text).not.toContain(r.name);
+  expect(await call('get_quality_record', { id: FINDING })).toEqual({ isError: true, text: 'get_quality_record: E-REGISTRO: quality records are turned off for this repository.' });
+});
+
+test('persons (§ 11) and get_project problems: left out unless asked', async () => {
+  await write({
+    ...QUALITY_FILES,
+    'catalog/person/person-ana.json': fileText({ type: 'person', id: 'person-ana', name: 'Ana Example', revision: 1 }),
+    ...Object.fromEntries([entry({ ...record(FINDING), ownerRef: 'person-ana' })]),
+    [entryOf('quality-audit', 'bad')]: '{"ownerRef": person-ana}',
+  });
+  for (const name of ['list_quality_records', 'get_project']) expect((await call(name, {})).text).not.toContain('person-ana');
+  expect((await answer('get_quality_record', { id: FINDING })).record.owner.id).toBe('a person (name left out)');
+  expect((await answer('get_quality_record', { id: FINDING, persons: true })).record.owner.id).toBe('person-ana');
+});
+
+test('the descriptions say where the texts go and what a state is worth', async () => {
+  const { tools } = await client.listTools();
+  const quality = tools.filter((tool) => tool.name.includes('quality'));
+  expect(quality.map((tool) => tool.name).sort()).toEqual(['get_quality_record', 'list_quality_records']);
+  for (const tool of quality) {
+    expect(tool.annotations?.readOnlyHint).toBe(true);
+    expect(tool.description).toContain('reach your model provider');
+    expect(tool.description).toContain('it proves nothing');
+  }
+});
