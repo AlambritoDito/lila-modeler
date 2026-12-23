@@ -2690,6 +2690,7 @@ export const en = {
     copias: 'Values live in this file: two copies edited apart are not brought together on their own.',
     yaNoEsta: 'This KPI is not in the catalog any more.',
     otroProyecto: 'Another project was opened. Close this window.',
+    sinResolver: 'Not found: this place is not in the diagram or the repository.',
   },
   /** The risk register (#782): a dialog from the File menu and ⌘K, all risks or those of the process on the canvas. */
   registroRiesgos: {

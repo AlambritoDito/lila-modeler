@@ -25,12 +25,14 @@ const ARRIBA = 28;
 const DERECHA = 8;
 const CAR = 7;
 
-/** Round ticks around `lo`..`hi`; equal values get room above and below. */
-export function marcasY(lo: number, hi: number): number[] {
-  if (lo === hi) {
-    const holgura = Math.abs(lo) * 0.1 || 1;
-    [lo, hi] = [lo - holgura, hi + holgura];
-  }
+/** The 12 digits a value is shown and judged with. */
+const redondo = (v: number): number => Number(v.toPrecision(12));
+
+/** Round ticks holding `lo`..`hi`, or `null` when to 12 digits there is no room between them. */
+function redondas(lo: number, hi: number): number[] | null {
+  [lo, hi] = [redondo(lo), redondo(hi)];
+  // In halves, as `y` divides: the smallest numbers have none.
+  if (!(lo / 2 < hi / 2)) return null;
   const crudo = hi / 4 - lo / 4;
   const potencia = 10 ** Math.floor(Math.log10(crudo));
   const paso = potencia * [1, 2, 5, 10].find((m) => m * potencia >= crudo)!;
@@ -38,7 +40,20 @@ export function marcasY(lo: number, hi: number): number[] {
   const cuantas = Math.round((Math.ceil(hi / paso) * paso - desde) / paso);
   // Values at the edge of what a number holds have no round step: their own ends then.
   if (!(cuantas >= 1 && cuantas <= 12)) return [lo, hi];
-  return Array.from({ length: cuantas + 1 }, (_, i) => Number((desde + i * paso).toPrecision(12)));
+  const marcas = Array.from({ length: cuantas + 1 }, (_, i) => redondo(desde + i * paso));
+  if (!marcas.every(Number.isFinite)) return [lo, hi];
+  return new Set(marcas).size === marcas.length ? marcas : null;
+}
+
+/** The ticks of the axis; ends that round to the same get room above and below, as equal values. */
+export function marcasY(lo: number, hi: number): number[] {
+  const marcas = redondas(lo, hi);
+  if (marcas !== null) return marcas;
+  const centro = lo / 2 + hi / 2;
+  const holgura = Math.abs(centro) * 0.1 || 1;
+  const dentro = (v: number): number => Math.max(-Number.MAX_VALUE, Math.min(Number.MAX_VALUE, v));
+  const [bajo, alto] = [dentro(centro - holgura), dentro(centro + holgura)];
+  return redondas(bajo, alto) ?? [bajo, alto];
 }
 
 export function KpiLine({ points, target, unit, titulo, ancho }: Props): React.JSX.Element {

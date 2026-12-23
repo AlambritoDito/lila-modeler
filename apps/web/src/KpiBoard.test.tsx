@@ -5,7 +5,7 @@
  */
 import { readFileSync } from 'node:fs';
 import {
-  kpiReadings, processesOf, usageOfReadable, withProcesses, type MeasurementFile, type ProjectDocument,
+  kpiReadings, processesOf, usageOfReadable, withProcesses, type Measurement, type MeasurementFile, type ProjectDocument,
 } from '@lila-modeler/engine/project';
 import { act, useState } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -159,6 +159,44 @@ describe('the rows', () => {
     expect(dialogo().open).toBe(true);
     await act(async () => { [...dialogo().querySelectorAll('tbody tr')].find((r) => r.children[1]!.textContent!.includes('›'))!.querySelector<HTMLButtonElement>('th button')!.click(); });
     expect(otra.abrir).toHaveBeenLastCalledWith(CHECK_IN_TIME, { process: CHECK_IN, element: 'Task_Verify' });
+  });
+
+  it('opens a KPI on the series its row shows, also when the row of a process has no value (#969)', async () => {
+    const hand = (date: string, value: number, element?: string) => ({ ...(element === undefined ? {} : { process: CHECK_IN, element }), date, value, unit: 'min', source: 'manual' as const });
+    const verify = { process: CHECK_IN, element: 'Task_Verify' };
+    const elegirProceso = async (): Promise<void> => {
+      const select = dialogo().querySelector<HTMLSelectElement>('select')!;
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(select, CHECK_IN);
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+      });
+      await listo();
+    };
+    /** By row of Check-in time: what its Place says, and the series its name opens. */
+    const abiertas = async (measurements: readonly Measurement[]) => {
+      for (const d of desmontar.splice(0)) d();
+      const vista = await montar(await measured([{ ...TIME_FILE, measurements }]));
+      await elegirProceso();
+      const salida: unknown[] = [];
+      for (const tr of dialogo().querySelectorAll('tbody tr')) {
+        const nombre = tr.querySelector<HTMLButtonElement>('th button')!;
+        if (nombre.textContent !== 'Check-in time') continue;
+        await act(async () => { nombre.click(); });
+        salida.push([tr.children[2]!.textContent, vista.abrir.mock.lastCall![1]]);
+      }
+      return salida;
+    };
+    const proceso = { process: CHECK_IN };
+    // The process falls back to the whole indicator, in conflict, valued or with no measurement at all.
+    expect(await abiertas([hand('2026-12-05', 1), hand('2026-12-05', 2), hand('2026-11-30', 1.5, 'Task_Verify')]))
+      .toEqual([[K.motivos.conflict, null], ['1.5 min', verify]]);
+    expect(await abiertas([hand('2026-12-05', 1)])).toEqual([['1 min', null], ['1 min', null]]);
+    // Its own series, in conflict; and one with only later values, which says nothing yet.
+    expect(await abiertas([hand('2026-12-05', 1, 'Task_Verify'), hand('2026-12-05', 2, 'Task_Verify'), hand('2027-01-01', 3)]))
+      .toEqual([[K.motivos['no-measurement'], proceso], [K.motivos.conflict, verify]]);
+    // An element that is gone keeps its own series.
+    expect(await abiertas([hand('2026-12-05', 1, 'Task_Gone'), hand('2026-12-05', 2, 'Task_Gone')]))
+      .toContainEqual([K.motivos.conflict, { process: CHECK_IN, element: 'Task_Gone' }]);
   });
 
   it('filters by process with the readings of that process', async () => {

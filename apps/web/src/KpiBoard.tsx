@@ -9,7 +9,7 @@
  */
 import { annotatableElements } from '@lila-modeler/engine/bpmn';
 import {
-  kpiReadings, kpiWarnings, measurementWarnings, processesOf, processIds, usageOfReadable,
+  kpiReadings, kpiSeriesPlace, kpiWarnings, measurementWarnings, processesOf, processIds, usageOfReadable,
   type CatalogObject, type KpiPlace, type KpiReading, type ProjectDocument, type UsageIndex,
 } from '@lila-modeler/engine/project';
 import { useEffect, useId, useRef, useState } from 'react';
@@ -218,6 +218,11 @@ export function KpiBoard({ leer, revision, mostrarIds, onIr, onAbrirKpi, onBorra
     return entero ? <>{K.completoEn} {boton}</> : boton;
   }
 
+  /** The series a row shows: a row of a process without a value names the place asked about, not the series read. */
+  const serieDe = (r: KpiReading, kpi: CatalogObject): KpiPlace | null => (r.at === undefined || r.value !== null || kpi['source'] === 'simulated'
+    ? r.place
+    : kpiSeriesPlace(documento!, { kpi: r.kpi, ...r.at, today: actual!.today }));
+
   function fila(r: KpiReading, i: number): React.JSX.Element {
     const kpi: CatalogObject = kpis.get(r.kpi)!;
     const { value } = r;
@@ -234,7 +239,7 @@ export function KpiBoard({ leer, revision, mostrarIds, onIr, onAbrirKpi, onBorra
     return (
       <tr key={`${r.kpi} ${i}`}>
         <th scope="row">
-          <button type="button" className="catalogo-uso" title={K.abrirKpi(kpi.name)} onClick={() => onAbrirKpi(kpi.id, r.place)}>{conId(kpi.name, kpi.id)}</button>
+          <button type="button" className="catalogo-uso" title={K.abrirKpi(kpi.name)} onClick={() => onAbrirKpi(kpi.id, serieDe(r, kpi))}>{conId(kpi.name, kpi.id)}</button>
         </th>
         {celda(undefined, 'lugar', lugar(r))}
         {celda('kpi-valor', 'valor', <>

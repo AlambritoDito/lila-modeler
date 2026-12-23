@@ -2,7 +2,7 @@
 /** The line of a KPI series (#969, RM-05 § 6.3). */
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { setLocale } from './i18n';
 import { KpiLine, marcasY } from './KpiLine';
 
@@ -58,6 +58,40 @@ describe('the line', () => {
       for (const y of ys) { expect(y).toBeGreaterThanOrEqual(0); expect(y).toBeLessThanOrEqual(alto); }
       expect(svg.innerHTML).not.toMatch(/NaN|Infinity/);
     }
+  });
+
+  it('keeps a target above or below every value on the y axis', () => {
+    const points = [{ date: '2026-01-01', value: 4 }, { date: '2026-01-02', value: 5 }];
+    for (const target of [100, -100]) {
+      const svg = montar(points, target);
+      const marcas = [...svg.querySelectorAll('.kpi-reja + .kpi-eje')].map((t) => Number(t.textContent));
+      expect(Math.min(...marcas)).toBeLessThanOrEqual(Math.min(4, target));
+      expect(Math.max(...marcas)).toBeGreaterThanOrEqual(Math.max(5, target));
+      expect(metaY(svg)).toBeGreaterThanOrEqual(28);
+      expect(metaY(svg)).toBeLessThanOrEqual(208);
+    }
+  });
+
+  it('has an axis for values and targets that are equal, or nearly', () => {
+    const errores = vi.spyOn(console, 'error');
+    for (const [a, b, target] of [
+      [0.30000000000000004, 0.30000000000000004, 0.3], [1, 1.0000000000000002, 1], [1, 1.00000000001, undefined], [7, 7, 7],
+      [0, -0, 0], [-0, -0, undefined], [1e-12, 1e-12, 1e-12], [1e-12, 1.0000000000001e-12, undefined], [1e15, 1e15 + 1, 1e15],
+      [-5, -5.000000000000001, -5], [-1e15, -1e15, undefined], [5e-324, 5e-324, 0], [1.7976931348623157e308, 1.7976931348623157e308, undefined],
+    ] as const) {
+      const svg = montar([{ date: '2026-01-01', value: a }, { date: '2026-01-02', value: b }], target);
+      const marcas = [...svg.querySelectorAll('.kpi-reja + .kpi-eje')].map((t) => t.textContent);
+      const caso = `${a} ${b} ${target}`;
+      expect(marcas.length, caso).toBeGreaterThan(1);
+      expect(new Set(marcas).size, caso).toBe(marcas.length);
+      expect(svg.innerHTML, caso).not.toMatch(/NaN|Infinity/);
+      for (const y of [...puntos(svg).map((p) => p[1]), ...(target === undefined ? [] : [metaY(svg)])]) {
+        expect(y, caso).toBeGreaterThanOrEqual(27);
+        expect(y, caso).toBeLessThanOrEqual(209);
+      }
+    }
+    expect(errores).not.toHaveBeenCalled();
+    errores.mockRestore();
   });
 
   it('has round marks that hold both ends', () => {

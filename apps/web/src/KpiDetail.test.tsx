@@ -36,8 +36,8 @@ const medido = async (files: readonly MeasurementFile[] = [TIME_FILE], catalog =
   ({ ...(await kpiHotelRepository(catalog)), measurements: files });
 
 const dialogo = (): HTMLDialogElement => document.querySelector<HTMLDialogElement>('dialog.detalle-kpi')!;
-async function listo(): Promise<void> {
-  for (let i = 0; i < 200; i++) {
+async function listo(vueltas = 200): Promise<void> {
+  for (let i = 0; i < vueltas; i++) {
     await act(async () => { await new Promise((r) => setTimeout(r, 10)); });
     if (![K.pendiente, ES.tableroKpi.pendiente].some((t) => document.body.textContent!.includes(t))) break;
   }
@@ -57,7 +57,7 @@ async function montar(documento: ProjectDocument, props: Partial<KpiDetailProps>
   await act(async () => { dibujar(revision); });
   desmontar.push(() => { act(() => { raiz.unmount(); }); contenedor.remove(); });
   await listo();
-  return { cerrar, cambiar: async (d: ProjectDocument) => { estado.documento = d; await act(async () => { dibujar(++revision); }); await listo(); } };
+  return { cerrar, cambiar: async (d: ProjectDocument, vueltas?: number) => { estado.documento = d; await act(async () => { dibujar(++revision); }); await listo(vueltas); } };
 }
 
 const celdas = (): string[][] => [...dialogo().querySelectorAll('tbody tr')].map((tr) => [...tr.children].map((c) => c.textContent!));
@@ -110,6 +110,28 @@ describe('a series', () => {
     expect([...dialogo().querySelectorAll('.kpi-fuera li')].map((li) => li.textContent)).toEqual([D.fueraConflictos(1), D.fueraUnidad(1), D.fueraFuturos(1)]);
   });
 
+  it('marks as in another unit exactly what the engine leaves out, also with a blank unit on the KPI', async () => {
+    for (const unit of ['', '   ']) {
+      for (const d of desmontar.splice(0)) d();
+      const catalog = KPI_CATALOG.map((o) => (o.id === CHECK_IN_TIME ? { ...o, unit } : o));
+      await montar(await medido([{ ...TIME_FILE, measurements: [
+        { date: '2026-11-01', value: 1, source: 'manual' }, { date: '2026-11-02', value: 2, unit: 'min', source: 'manual' },
+      ] }], catalog));
+      expect(celdas().map((f) => [f[0], f[4]])).toEqual([['2026-11-02', D.marcas.otraUnidad], ['2026-11-01', '—']]);
+      expect(linea()).toEqual([['2026-11-01', 1]]);
+      expect([...dialogo().querySelectorAll('.kpi-fuera li')].map((li) => li.textContent)).toEqual([D.fueraUnidad(1)]);
+      expect(dialogo().querySelector('.kpi-ultimo')!.textContent).toContain('4');
+      expect(ultimo()[2]).toBe('4');
+      expect(dialogo().querySelector('.kpi-meta text')!.textContent).toBe(D.meta('4'));
+    }
+  });
+
+  it('lists identical entries of a date once, as they count once', async () => {
+    await montar(await medido([con([TIME_FILE.measurements[0]!])]));
+    expect(celdas().map((f) => f[0])).toEqual(['2026-11-30', '2026-10-31']);
+    expect(linea()).toHaveLength(2);
+  });
+
   it('gives no status when the newest date is a conflict', async () => {
     await montar(await medido([con([{ date: '2026-11-30', value: 9, unit: 'min', source: 'manual' }])]));
     expect(ultimo().slice(0, 2)).toEqual([K.motivos.conflict, 'No value']);
@@ -133,7 +155,8 @@ describe('a series', () => {
       : p));
     expect(sin.find((p) => p.slug === 'check-in')!.model.xml).not.toContain('id="Task_Verify"');
     await montar(withProcesses(doc, sin, { repository: true }), { lugar: { process: CHECK_IN, element: 'Task_Verify' } });
-    expect(dialogo().querySelector('.kpi-sin-resolver .no-resuelto')!.textContent).toBe(K.elementoAusente('Check-in › Task_Verify'));
+    expect(opciones()).toContain(K.elementoAusente('Check-in › Task_Verify'));
+    expect(dialogo().querySelector('.kpi-sin-resolver .no-resuelto')!.textContent).toBe(D.sinResolver);
     expect(celdas().map((f) => f[1])).toEqual(['1.5 min']);
   });
 
@@ -172,6 +195,28 @@ describe('while it is open', () => {
     await vista.cambiar({ ...doc, id: 'another-project' });
     expect(dialogo().querySelector('.registro-cuerpo')!.textContent).toBe(D.otroProyecto);
     expect(celdas()).toEqual([]);
+  });
+
+  it('shows nothing of the old revision until the new one is read', async () => {
+    const doc = await medido();
+    let pedido = 0;
+    const leer = (): Promise<{ documento: ProjectDocument }> => (++pedido === 1 ? Promise.resolve({ documento: doc }) : new Promise(() => undefined));
+    const vista = await montar(doc, { leer });
+    expect(celdas()).toHaveLength(2);
+    await vista.cambiar(doc, 3);
+    expect(celdas()).toEqual([]);
+    expect(dialogo().querySelector('.kpi-linea')).toBeNull();
+    expect(dialogo().querySelector('.registro-cuerpo')!.textContent).toBe(K.pendiente);
+  });
+
+  it('closes the dialog it was opened over and shows it again on closing', async () => {
+    const debajo = document.createElement('dialog');
+    document.body.append(debajo);
+    debajo.showModal();
+    await montar(await medido());
+    expect(debajo.open).toBe(false);
+    await act(async () => { [...dialogo().querySelectorAll('button')].find((b) => b.textContent === K.cerrar)!.click(); });
+    expect(debajo.open).toBe(true);
   });
 
   it('says that the measurement file cannot be read, with no table or line', async () => {

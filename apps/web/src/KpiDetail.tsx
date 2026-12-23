@@ -7,8 +7,8 @@
  * `kpiSeries`'s, over the document `leer` gives.
  */
 import {
-  compareMeasurements, kpiReadings, kpiSeries, processesOf, usageOfReadable,
-  type CatalogObject, type KpiPlace, type KpiReading, type Measurement, type ProjectDocument, type UsageIndex,
+  compareMeasurements, kpiReadings, kpiSeries, processesOf, readableField, usageOfReadable,
+  type CatalogObject, type KpiPlace, type KpiReading, type KpiSeries, type ProjectDocument, type UsageIndex,
 } from '@lila-modeler/engine/project';
 import { useEffect, useId, useRef, useState } from 'react';
 import { useLocale, useStrings } from './i18n';
@@ -107,8 +107,9 @@ export function KpiDetail({ leer, revision, kpi, lugar = null, mostrarIds, onCat
     onCerrar();
   }
 
-  const unidad = typeof objeto?.['unit'] === 'string' ? objeto['unit'] : undefined;
-  const meta = typeof objeto?.['target'] === 'number' ? objeto['target'] : undefined;
+  // As the engine reads them: an invalid field counts as absent.
+  const unidad = objeto === undefined ? undefined : readableField(objeto, 'unit') as string | undefined;
+  const meta = objeto === undefined ? undefined : readableField(objeto, 'target') as number | undefined;
   const simulado = objeto?.['source'] === 'simulated';
   const mediciones = objeto === undefined ? [] : documento!.measurements?.find((f) => f.id === kpi)?.measurements ?? [];
 
@@ -145,8 +146,8 @@ export function KpiDetail({ leer, revision, kpi, lugar = null, mostrarIds, onCat
     const fecha = valor === null ? '' : valor.date === null ? K.sinFecha : valor.source === 'simulated' ? fechaLocal(valor.date) : valor.date;
     const porque = lectura?.reason === undefined ? '' : (Object.hasOwn(K.motivos, lectura.reason) ? K.motivos[lectura.reason as keyof typeof K.motivos] : lectura.reason);
     const historia = kpiSeries(documento!, { kpi, ...(sitio === null ? {} : sitio), today });
-    const filas = mediciones.filter((m) => clave(m) === serie).sort(compareMeasurements).reverse();
-    const conflictos = new Set(historia.conflicts);
+    // Which entry is left out of the line and why is the engine's answer, as are the counts.
+    const filas = [...historia.entries].reverse();
     const ilegible = historia.reason !== undefined;
     const sinLeer = simulado && sitio !== null && corridaSinLeer(documento!, processesOf(documento!).find((p) => p.id === sitio.process)?.slug);
     const fuera = [
@@ -156,11 +157,10 @@ export function KpiDetail({ leer, revision, kpi, lugar = null, mostrarIds, onCat
       historia.older > 0 ? D.anteriores(historia.older) : '',
     ].filter((t) => t !== '');
     const dato = (nombre: string, dicho: React.ReactNode): React.JSX.Element => <><dt>{nombre}</dt><dd>{dicho}</dd></>;
-    const marcas = (m: Measurement): string[] => [
+    const motivo = { conflict: D.marcas.conflicto, 'other-unit': D.marcas.otraUnidad, future: D.marcas.futuro };
+    const marcas = ({ leftOut }: KpiSeries['entries'][number]): string[] => [
       ...(simulado ? [D.marcas.pasado] : []),
-      ...(conflictos.has(m.date) ? [D.marcas.conflicto] : []),
-      ...(m.unit?.trim() !== unidad?.trim() ? [D.marcas.otraUnidad] : []),
-      ...(m.date > today ? [D.marcas.futuro] : []),
+      ...(leftOut === undefined ? [] : [motivo[leftOut]]),
     ];
     const celda = (clase: string | undefined, columna: keyof typeof D.columnas, dicho: React.ReactNode): React.JSX.Element =>
       <td className={clase} data-columna={`${D.columnas[columna]}: `}>{dicho}</td>;
@@ -171,7 +171,8 @@ export function KpiDetail({ leer, revision, kpi, lugar = null, mostrarIds, onCat
           {[...lugares].map(([id, p]) => <option key={id} value={id}>{nombreDe(p).nombre}</option>)}
         </select>
       </label>
-      {nombreDe(sitio).falta && <p className="kpi-sin-resolver"><span className="no-resuelto">{texto(nombreDe(sitio).nombre)}</span></p>}
+      {/* The option has the id and cannot be styled: the mark under it says it once more in words, not the name. */}
+      {nombreDe(sitio).falta && <p className="kpi-sin-resolver"><span className="no-resuelto">{D.sinResolver}</span></p>}
       <section aria-labelledby={`${base}-ultimo`}>
         <h3 id={`${base}-ultimo`}>{D.ultimo}</h3>
         <dl className="kpi-ultimo">
@@ -203,16 +204,18 @@ export function KpiDetail({ leer, revision, kpi, lugar = null, mostrarIds, onCat
           <table className="registro-tabla kpi-tabla kpi-valores">
             <caption>{simulado ? D.pasados : D.valores}</caption>
             <thead><tr>{Object.values(D.columnas).map((c) => <th key={c} scope="col">{c}</th>)}</tr></thead>
-            <tbody>{filas.slice(0, limite).map((m, i) => (
-              <tr key={`${serie} ${i}`}>
+            <tbody>{filas.slice(0, limite).map((fila, i) => {
+              const m = fila.measurement;
+              const notas = marcas(fila);
+              return <tr key={`${serie} ${i}`}>
                 <th scope="row" className="registro-fecha">{m.date}</th>
                 {/* One value in one line, unless its unit is an unbroken run longer than any word. */}
                 {celda('kpi-valor', 'valor', <span className={(m.unit?.length ?? 0) > 30 ? undefined : 'kpi-junto'}>{numero(m.value)}{m.unit !== undefined && <> {texto(m.unit)}</>}</span>)}
                 {celda(undefined, 'fuente', K.fuentes[m.source])}
                 {celda(undefined, 'origen', m.origin === undefined ? '—' : texto(m.origin))}
-                {celda(undefined, 'notas', marcas(m).length === 0 ? '—' : marcas(m).map((t) => <span key={t} className="kpi-marca-fila">{t}</span>))}
-              </tr>
-            ))}</tbody>
+                {celda(undefined, 'notas', notas.length === 0 ? '—' : notas.map((t) => <span key={t} className="kpi-marca-fila">{t}</span>))}
+              </tr>;
+            })}</tbody>
           </table>
           <BotonMas vistos={limite} total={filas.length} paso={FILAS_POR_TANDA} texto={K.mas} onMas={setLimite} filas="tbody > tr" />
         </div>}

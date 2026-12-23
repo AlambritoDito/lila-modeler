@@ -2593,6 +2593,7 @@ export const es: Strings = {
     copias: 'Los valores viven en este archivo: dos copias editadas por separado no se juntan solas.',
     yaNoEsta: 'Este KPI ya no está en el catálogo.',
     otroProyecto: 'Se abrió otro proyecto. Cierra esta ventana.',
+    sinResolver: 'No encontrado: este lugar no está en el diagrama o en el repositorio.',
   },
   /** The risk register (#782): a dialog from the File menu and ⌘K, all risks or those of the process on the canvas. */
   registroRiesgos: {
