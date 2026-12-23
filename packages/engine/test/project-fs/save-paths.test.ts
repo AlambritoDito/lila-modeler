@@ -4,7 +4,8 @@
  * row checks the kept entries byte for byte (a folder's foreign `notes.md` is left behind by a copy,
  * as the contract says), the bytes of a hand-formatted unchanged object, and `problems` on reopening.
  * #775 adds maps: the two Hotel maps (one hand-formatted) keep their bytes on every row,
- * and #1154 the application map of RM-07 § 8.
+ * and #1154 the application map of RM-07 § 8. #1291 adds a hand-formatted quality record, the switch,
+ * and one that cannot be read.
  */
 import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
@@ -24,6 +25,7 @@ import {
 import type { ProjectDocument, ProjectProblem } from '../../src/project/index.js';
 import { APPLICATIONS_MAP, APPLICATIONS_MAP_ID } from '../project/fixtures/map-kinds-hotel.js';
 import { BACK_OFFICE_MAP, BACK_OFFICE_MAP_ENTRY, HOTEL_MAP, HOTEL_MAP_ENTRY } from '../project/fixtures/maps-hotel.js';
+import { AUDIT_DONE, entryOf, QUALITY_RECORDS, SWITCH_ENTRY } from '../project/fixtures/quality-hotel.js';
 
 const sha = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex');
 const PDF = strToU8('%PDF-1.4 qa synthetic\n');
@@ -40,6 +42,8 @@ const MANIFEST = {
   processes: [{ id: 'process-4k9w2m7q1z8c', slug: 'front-desk', name: 'Front desk', model: { id: 'Process_FrontDesk', name: 'model.bpmn', revision: 1 }, scenarioRevisions: {} }],
 };
 const APPLICATIONS_MAP_ENTRY = `maps/${APPLICATIONS_MAP_ID}.json`;
+const RECORD_ENTRY = entryOf('quality-audit', AUDIT_DONE);
+const BROKEN_RECORD = 'records/quality-finding/bad.json';
 /** The source of `d12.mjs` (#769) plus a hand-formatted object and an unreadable scenario. */
 const FILES: Record<string, Uint8Array> = {
   'lila-project.json': strToU8(`${JSON.stringify(MANIFEST, null, 2)}\n`),
@@ -52,11 +56,14 @@ const FILES: Record<string, Uint8Array> = {
   [HOTEL_MAP_ENTRY]: strToU8(HOTEL_MAP),
   [BACK_OFFICE_MAP_ENTRY]: strToU8(BACK_OFFICE_MAP),
   [APPLICATIONS_MAP_ENTRY]: strToU8(APPLICATIONS_MAP),
+  [RECORD_ENTRY]: strToU8(JSON.stringify(QUALITY_RECORDS.find((record) => record.id === AUDIT_DONE))),
+  [SWITCH_ENTRY]: strToU8('{"enabled":true,"formatVersion":1}'),
+  [BROKEN_RECORD]: strToU8('{'),
 };
 /** The maps (RM-02): loaded, and written back with the bytes they were read from. */
 const MAPS = [HOTEL_MAP_ENTRY, BACK_OFFICE_MAP_ENTRY, APPLICATIONS_MAP_ENTRY];
 /** The kept entries of both containers; `notes.md` is one only in an archive. */
-const KEPT = [ATT, 'maps/m.json', BROKEN];
+const KEPT = [ATT, 'maps/m.json', BROKEN, BROKEN_RECORD];
 
 let dir: string;
 beforeEach(async () => {
@@ -145,9 +152,12 @@ describe('every kept entry survives every engine save path (RM-04 § 9.1, #816)'
     expect(Buffer.from(out.files[ROLE]!).equals(Buffer.from(HAND))).toBe(true);
     for (const name of MAPS) expect(sha(out.files[name] ?? new Uint8Array()), name).toBe(sha(FILES[name]!));
     expect(out.document.maps?.map((m) => m.id)).toEqual([APPLICATIONS_MAP_ID, 'map-b4ck0ff1c3x9', 'map-h0t3lm4pr00t']);
+    for (const name of [RECORD_ENTRY, SWITCH_ENTRY]) expect(sha(out.files[name] ?? new Uint8Array()), name).toBe(sha(FILES[name]!));
+    expect(out.document.quality?.enabled).toBe(true);
+    expect(out.document.qualityRecords?.map((record) => record.id)).toEqual([AUDIT_DONE]);
     const problems = out.problems.map((p) => p.file).sort();
     // `maps/m.json` holds no map (#775): explained on every open, and kept like the other entries.
     // No document names the attachment: reported too (RM-04 § 2.6, V5).
-    expect(problems).toEqual(into === 'lila' && notesTravel ? [ATT, 'maps/m.json', 'notes.md', BROKEN].sort() : [ATT, 'maps/m.json', BROKEN].sort());
+    expect(problems).toEqual(into === 'lila' && notesTravel ? [ATT, 'maps/m.json', 'notes.md', BROKEN, BROKEN_RECORD].sort() : [ATT, 'maps/m.json', BROKEN, BROKEN_RECORD].sort());
   });
 });

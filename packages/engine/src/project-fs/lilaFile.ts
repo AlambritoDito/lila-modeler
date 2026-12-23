@@ -12,11 +12,13 @@ import { lstat, open, readFile, realpath, rename, stat, unlink, writeFile } from
 import { basename } from 'node:path';
 import { errorCode, withLilaLock, type LockHeld } from './lock.js';
 import { ARCHIVE_BYTES, decodeLilaArchive, encodeLila, ProjectFormatError, readLilaPreserved } from '../project/index.js';
+import { isQualityEntry } from '../project/index.js';
 import type { CatalogErrorCode, DecodedLila, LilaPreserved, MapErrorCode, ProjectDocument, ProjectErrorCode, ProjectProblem } from '../project/index.js';
 import {
   assertNotAnotherProject,
   assertPathsUnchanged,
   excludedMeasurements,
+  refusedQuality,
   ProjectIOError,
   forgetSnapshots,
   rememberSnapshot,
@@ -129,6 +131,9 @@ export function asProjectIOError(error: unknown): never {
         code,
         'El archivo .lila está intacto, pero descomprimido ocuparía 2 GiB o más: esta versión no puede abrirlo. No se modificó. Se puede descomprimir con cualquier herramienta ZIP y abrir la carpeta como proyecto, que no tiene ese límite.',
       );
+    }
+    if (error.file !== undefined && isQualityEntry(error.file)) {
+      throw new ProjectIOError(code, refusedQuality(error.file, error.reason === 'too-large' ? 'too-large' : 'unreadable'));
     }
     if (error.file !== undefined) throw new ProjectIOError(code, excludedMeasurements(error.file));
     // An entry-path refusal names the entry and the reason (#725), a name clash the two names

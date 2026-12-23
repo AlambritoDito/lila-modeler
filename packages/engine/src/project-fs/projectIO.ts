@@ -28,7 +28,8 @@
  *
  * Maps (RM-02) are `maps/<id>.json`, one level deep, read and written like catalog objects: a valid
  * one is loaded and its bytes travel in `FolderKept.objects`; an excluded one is explained and
- * stays a kept entry, untouched.
+ * stays a kept entry, untouched. KPI measurements (RM-05) and the quality records with their switch
+ * (RM-10) are read and written the same way, under `records/`.
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createWriteStream, type BigIntStats, type Dirent } from 'node:fs';
@@ -57,6 +58,7 @@ import {
   isLitter,
   isMapDocument,
   isMeasurementFile,
+  isQualityEntry,
   measurementFileBytes,
   measurementPath,
   MEASUREMENTS_DIR,
@@ -64,10 +66,18 @@ import {
   placeKeptEntries,
   processesOf,
   ProjectFormatError,
+  compareQualityRecords,
+  qualityFileBytes,
+  qualityFiles,
+  QUALITY_DIRS,
+  QUALITY_FILE_BYTES,
+  QUALITY_FILE_TOO_LARGE,
+  QUALITY_SETTINGS_FILE,
   readCatalogObject,
   mapFileBytes,
   readMapBytes,
   readMeasurementBytes,
+  readQualityFile,
   readRepositoryManifest,
   repeatedCatalogIds,
   repositoryManifestOf,
@@ -75,12 +85,14 @@ import {
   sameCatalogObjectBytes,
   sameMapBytes,
   sameMeasurementBytes,
+  refusedQualityFile,
   survivorOf,
   version3ManifestOf,
   withProcesses,
 } from '../project/index.js';
 import type { CatalogObject, UnloadedCatalogFile, LilaPreserved, MapDocument, MeasurementFile, ProcessDocument, ProcessManifest } from '../project/index.js';
 import type { ProjectDocument, ProjectProblem, ScenarioDocument, StoredRun } from '../project/index.js';
+import type { QualityRecord, QualitySettings, QualityWriteRefusal } from '../project/index.js';
 import { assertNotSkipped, assertSafeEntryName, excludedMeasurementEntry } from '../project/lila.js';
 import { decodeBpmnBytes, type DecodedBpmn } from '../bpmn/decode.js';
 import { JsonBoundsError, localizedReason, parseProjectJson } from '../project/json-bounds.js';
@@ -552,6 +564,7 @@ async function readFolderOnce(dir: string, modelFile: string): Promise<ProjectFo
   const catalog = loose ? null : await readCatalog(dir, problems);
   const maps = loose ? null : await readMaps(dir, problems, catalog!.bytes);
   const measurements = loose ? null : await readMeasurements(dir, problems, catalog!.bytes);
+  const quality = loose ? null : await readQuality(dir, problems, catalog!.bytes);
 
   const read: ProjectDocument = {
     version: 1,
@@ -575,7 +588,7 @@ async function readFolderOnce(dir: string, modelFile: string): Promise<ProjectFo
     scenarioRevisions: manifest.scenarioRevisions,
     runs,
   };
-  const document = catalog?.found === true ? asVersion3({ ...read, catalog: catalog.objects, ...maps, ...measurements }) : read;
+  const document = catalog?.found === true ? asVersion3({ ...read, catalog: catalog.objects, ...maps, ...measurements, ...quality }) : read;
   // A loose diagram is saved alone (`diagramOnly`): it has no kept entries.
   const kept =
     catalog === null
@@ -893,6 +906,65 @@ async function readMeasurements(dir: string, problems: ProjectProblem[], bytes: 
   return measurements.length > 0 ? { measurements: measurements.sort(compareMeasurementFiles) } : {};
 }
 
+/**
+ * The files of the quality records in the folder (RM-10 § 2.1), sorted: the switch and every
+ * `<name>.json` directly in one of the three folders. By the exact names, so `records/Quality-Audit/` is
+ * not one of them where the file system ignores letter case. Never through a symlink nor out of a
+ * folder that cannot be listed: `keptOf` reports both.
+ */
+async function qualityEntries(dir: string): Promise<string[]> {
+  const records = join(dir, dirname(QUALITY_SETTINGS_FILE));
+  if (await isSymlink(records)) return [];
+  const top = await listDir(records).catch(() => []);
+  const found = top.some((entry) => entry.isFile() && entry.name === basename(QUALITY_SETTINGS_FILE)) ? [QUALITY_SETTINGS_FILE] : [];
+  for (const folder of QUALITY_DIRS.values()) {
+    if (!top.some((entry) => entry.isDirectory() && entry.name === basename(folder))) continue;
+    for (const entry of await listDir(join(dir, ...folder.split('/'))).catch(() => [])) {
+      const file = `${folder}/${entry.name}`;
+      if (entry.isFile() && isQualityEntry(file) && !isLitter(file)) found.push(file);
+    }
+  }
+  return found.sort();
+}
+
+/**
+ * The quality records of the folder and their switch (RM-10 §§ 2.4, 3.1), read as `readMeasurements`
+ * reads the measurement files: one that cannot be loaded whole is explained in `problems` and stays on
+ * disk untouched, a kept entry. One that is too large is not even read.
+ */
+async function readQuality(
+  dir: string,
+  problems: ProjectProblem[],
+  bytes: Map<string, Uint8Array>,
+): Promise<{ quality?: QualitySettings; qualityRecords?: QualityRecord[] }> {
+  const out: { quality?: QualitySettings; qualityRecords?: QualityRecord[] } = {};
+  const records: QualityRecord[] = [];
+  for (const file of await qualityEntries(dir)) {
+    const path = join(dir, ...file.split('/'));
+    let held: Uint8Array | null;
+    try {
+      held = (await stat(path)).size > QUALITY_FILE_BYTES ? null : asBytes(await readFile(path));
+    } catch (error) {
+      // Unreadable (permissions): excluded like a broken file, without stopping the opening.
+      noteCatalogObjectFile(path, false);
+      if (!isNotFound(error)) problems.push({ file, message: `${(error as Error).message} Not loaded; kept as is.` });
+      continue;
+    }
+    await rememberSnapshot(path);
+    const read = held === null ? { problem: QUALITY_FILE_TOO_LARGE } : readQualityFile(file, held);
+    noteCatalogObjectFile(path, !('problem' in read));
+    if ('problem' in read) {
+      problems.push({ file, message: read.problem });
+      continue;
+    }
+    if ('settings' in read) out.quality = read.settings;
+    else records.push(read.record);
+    bytes.set(file, held!);
+  }
+  if (records.length > 0) out.qualityRecords = records.sort(compareQualityRecords);
+  return out;
+}
+
 /** The entries of `path`, or none when it does not exist or is not a folder. */
 async function listDir(path: string): Promise<Dirent[]> {
   try {
@@ -1085,6 +1157,7 @@ async function readRepositoryFolder(dir: string, parsed: Record<string, unknown>
   const catalog = await readCatalog(dir, problems);
   const maps = await readMaps(dir, problems, catalog.bytes);
   const measurements = await readMeasurements(dir, problems, catalog.bytes);
+  const quality = await readQuality(dir, problems, catalog.bytes);
   for (const manifest of manifests) {
     if (await pathExists(join(processesDir, manifest.slug, 'process.json'))) catalog.found = true;
   }
@@ -1097,11 +1170,11 @@ async function readRepositoryFolder(dir: string, parsed: Record<string, unknown>
     scenarios: first.scenarios,
     scenarioRevisions: first.scenarioRevisions,
     runs: first.runs,
-    ...(version3 ? { formatVersion: 3 as const, catalog: catalog.objects, ...maps, ...measurements } : {}),
+    ...(version3 ? { formatVersion: 3 as const, catalog: catalog.objects, ...maps, ...measurements, ...quality } : {}),
     ...(version3 && parsed.limits !== undefined ? { limits: parsed.limits } : {}),
   };
   const read = withProcesses(base, processes, { repository: true });
-  const document = !version3 && catalog.found ? asVersion3({ ...read, catalog: catalog.objects, ...maps, ...measurements }) : read;
+  const document = !version3 && catalog.found ? asVersion3({ ...read, catalog: catalog.objects, ...maps, ...measurements, ...quality }) : read;
   const slugs = manifests.map((m) => m.slug);
   const models = Object.fromEntries(manifests.map((m) => [m.slug, m.model.id]));
   const kept = await keptOf(dir, problems, [...unread, ...catalog.excluded], slugs, models, catalog.bytes);
@@ -1589,6 +1662,9 @@ async function planCopy(dir: string, document: ProjectDocument, kept: KeptEntrie
   const version = formatVersionOf(document);
   const excluded = excludedMeasurementEntry(document, (name) => kept.names.includes(name));
   if (excluded !== undefined) throw new ProjectIOError('E-DOCUMENTO', excludedMeasurements(excluded));
+  const held = new Set(kept.names);
+  const refused = refusedQualityFile(document, (entry) => held.has(entry), (entry) => kept.objects.get(entry));
+  if (refused !== null) throw new ProjectIOError('E-DOCUMENTO', refusedQuality(refused.entry, refused.why));
   const names = documentNames(document, kept.objects);
   const slugs = version === 1 ? [] : processesOf(document).map((p) => p.slug);
   const written = new Set(names);
@@ -1681,6 +1757,7 @@ function documentNames(document: ProjectDocument, originals: ReadonlyMap<string,
       const name = measurementPath(file.id);
       if (file.measurements.length > 0 || measurementFileBytes(file, originals.get(name)) !== null) names.push(name);
     }
+    names.push(...qualityFiles(document).map(([entry]) => entry).sort());
   }
   return names;
 }
@@ -2600,11 +2677,15 @@ async function writeRepositoryFolder(
   const measurements = version3
     ? await measurementChanges(dir, document.measurements ?? [], creatable, options.overwrite === true, copy?.objects)
     : { writes: [], removals: [], kept: new Set<string>() };
-  // Maps are written and removed with the catalog objects (RM-02 § 2.5 "Folder"), and so are the measurement files.
+  const quality = version3
+    ? await qualityChanges(dir, document, creatable, options.overwrite === true, copy?.objects)
+    : { writes: [], removals: [], kept: new Set<string>() };
+  // Maps are written and removed with the catalog objects (RM-02 § 2.5 "Folder"), and so are the measurement files
+  // and the quality records with their switch.
   const catalog = {
-    writes: [...objects.writes, ...maps.writes, ...measurements.writes],
-    removals: [...objects.removals, ...maps.removals, ...measurements.removals],
-    kept: new Set([...objects.kept, ...maps.kept, ...measurements.kept]),
+    writes: [...objects.writes, ...maps.writes, ...measurements.writes, ...quality.writes],
+    removals: [...objects.removals, ...maps.removals, ...measurements.removals, ...quality.removals],
+    kept: new Set([...objects.kept, ...maps.kept, ...measurements.kept, ...quality.kept]),
   };
   const { early, late } = copy === null ? { early: [], late: [] } : await copyRemovals(dir, copy, [...removals, ...catalog.removals]);
   const replaced = [...early, ...late];
@@ -2853,6 +2934,80 @@ async function measurementChanges(
     if (!seen.has(`${MEASUREMENTS_DIR}/${name}`) && catalogObjectFiles.has(path)) removals.push({ dest: path, content: null });
   }
   return { writes, removals, kept };
+}
+
+/**
+ * What saving the quality records of `document` and their switch changes under `records/` (RM-10
+ * § 2.2): as `measurementChanges` does, with one record per file. Only a file this process read or wrote
+ * as one of them is removed; everything else under `records/` is left alone.
+ */
+async function qualityChanges(
+  dir: string,
+  document: ProjectDocument,
+  creatable: Set<string>,
+  overwrite: boolean,
+  originals?: ReadonlyMap<string, Uint8Array>,
+): Promise<{ writes: PendingWrite[]; removals: PendingWrite[]; kept: ReadonlySet<string> }> {
+  const writes: PendingWrite[] = [];
+  const removals: PendingWrite[] = [];
+  const kept = new Set<string>();
+  const files = qualityFiles(document);
+  const pathOf = (entry: string): string => join(dir, ...entry.split('/'));
+  const onDisk = new Set(await qualityEntries(dir));
+  // What each file holds: the source's bytes in a copy, the ones on disk in place.
+  const held = new Map<string, Uint8Array>(originals);
+  if (originals === undefined) {
+    for (const [entry] of files) {
+      const current = onDisk.has(entry) ? await readFile(pathOf(entry)).then(asBytes, () => null) : null;
+      if (current !== null) held.set(entry, current);
+    }
+  }
+  const refused = refusedQualityFile(document, () => false, (entry) => held.get(entry));
+  if (refused !== null) throw new ProjectIOError('E-DOCUMENTO', refusedQuality(refused.entry, refused.why));
+  const folders = new Set(files.flatMap(([entry]) => [dirname(dirname(pathOf(entry))), dirname(pathOf(entry))]).filter((path) => path !== dir));
+  for (const path of [...folders].sort()) {
+    await assertDirUsable(path);
+    creatable.add(path);
+    if (originals !== undefined || dirname(path) === dir || !(await pathExists(path))) continue;
+    // Where the file system ignores letter case, `records/Quality-Audit/` answers here: no reader looks in it.
+    const beside = await listDir(dirname(path)).catch(() => []);
+    if (beside.length > 0 && !beside.some((entry) => entry.name === basename(path))) {
+      throw new ProjectIOError('E-DESTINO-INVALIDO', `"${path}" existe con otras mayúsculas y minúsculas; cambia su nombre antes de guardar registros de calidad.`);
+    }
+  }
+  for (const [entry, value] of files) {
+    const dest = pathOf(entry);
+    kept.add(dest);
+    const content = qualityFileBytes(entry, value, held.get(entry));
+    // Not opened when it is not a regular file: the preflight refuses that destination.
+    if (originals === undefined && (await isRegularFile(dest))) {
+      // None for a file whose name only differs in letter case, which a reader excludes.
+      const current = held.get(entry);
+      if (current !== undefined && Buffer.from(current).equals(content)) continue;
+      if (!catalogObjectFiles.has(dest)) {
+        if (current === undefined || 'problem' in readQualityFile(entry, current)) throw new ProjectIOError('E-DOCUMENTO', refusedQuality(entry, 'unreadable'));
+        if (!overwrite) {
+          throw new ProjectIOError('E-CAMBIO-EXTERNO', `Cambiaron en disco desde la última lectura/escritura, sin guardar: ${basename(dest)}.`);
+        }
+      }
+    }
+    writes.push({ dest, content });
+  }
+  for (const entry of onDisk) {
+    const path = pathOf(entry);
+    if (!kept.has(path) && catalogObjectFiles.has(path)) removals.push({ dest: path, content: null });
+  }
+  return { writes, removals, kept };
+}
+
+/** The text of `E-DOCUMENTO` for a file of the quality records no save writes (RM-10 § 2.4). */
+export function refusedQuality(entry: string, why: QualityWriteRefusal): string {
+  const texts: Readonly<Record<QualityWriteRefusal, string>> = {
+    invalid: `${entry} no es válido como registro de calidad, o está dos veces en el documento.`,
+    unreadable: `${entry} no se pudo leer; corrígelo antes a mano.`,
+    'too-large': `${entry} pasaría de 1 MiB, lo máximo que admite un registro de calidad.`,
+  };
+  return `${texts[why]} No se escribió nada.`;
 }
 
 /** The text of `E-DOCUMENTO` for measurements that would replace the excluded file `entry` (RM-05 § 9.1). */
