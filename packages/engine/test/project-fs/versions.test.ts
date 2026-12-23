@@ -2,13 +2,14 @@
  * The cards of saved versions on disk (#1222, RM-09 §§ 2.1, 2.4; RM-04 § 9.1): the folder reader and
  * writer and every copy between a folder and a `.lila`. The archive half: `project/versions.test.ts`.
  */
-import { chmod, lstat, mkdir, mkdtemp, readdir, readFile, rename, rm, stat, symlink, unlink, writeFile } from 'node:fs/promises';
+import { chmod, cp, lstat, mkdir, mkdtemp, readdir, readFile, rename, rm, stat, symlink, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { strToU8, unzipSync, zipSync } from 'fflate';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { encodeLila, localizedReason, processesOf, withProcesses, type ProjectDocument } from '../../src/project/index.js';
-import { keptFromFolder, keptFromPreserved, openLilaProcess, writeLilaProject, preservedFromFolder, readLilaFile, readProjectFolder, readQuietly, writeLilaFile, writeProjectFolder } from '../../src/project-fs/index.js';
+import { encodeLila, localizedReason, processesOf, readVersion, withProcesses, type ProjectDocument } from '../../src/project/index.js';
+import { folderVersionReader, writeProjectFolderScenario, keptFromFolder, keptFromPreserved, openLilaProcess, writeLilaProject, preservedFromFolder, readLilaFile, readProjectFolder, readQuietly, writeLilaFile, writeProjectFolder } from '../../src/project-fs/index.js';
+import { openExportSource, openReadableProject } from '../../src/project-fs/input.js';
 import { ARCHIVED, cardEntry, contentOf, filesWithout, ODD, ODD_FILES, withOddVersion, frozenEntry, GONE, IDS, overBoundsCards, RELEASED, versionsHotel, versionsHotelLila, type VersionsHotel } from '../project/fixtures/versions-hotel.js';
 
 const hotel: VersionsHotel = await versionsHotel();
@@ -439,5 +440,78 @@ describe('the frozen files on disk (#1223, §§ 2.5, 3.3, 3.5)', () => {
     const before = await readFile(real);
     await expect(writeLilaFile(link, without(document, RELEASED), { overwrite: true })).rejects.toMatchObject({ code: 'E-SOLO-LECTURA' });
     expect(await readFile(real)).toEqual(before);
+  });
+});
+
+/** #1224: a saved version's folder is not a project (§ 2.3), and its content is read without links. */
+describe('a frozen folder', () => {
+  const FROZEN = `records/process-version/${RELEASED}`;
+  const everything = async (root: string): Promise<Files> => filesUnder(root);
+  const frozenError = (repository: string) => ({
+    code: 'LILA-VERSION',
+    reason: 'frozen',
+    params: [repository],
+    message: `E-VERSION: this file belongs to a saved version of ${repository}; open the repository instead.`,
+  });
+
+  it('is refused by every reader and writer, however its path is spelled, and nothing is written', async () => {
+    const root = await folderOf();
+    const folder = join(root, FROZEN);
+    const link = join(dir, 'link');
+    await symlink(folder, link);
+    const { document } = await readProjectFolder(root);
+    const before = await everything(root);
+    for (const path of [folder, `${folder}/`, link]) {
+      await expect(readProjectFolder(path), path).rejects.toMatchObject(frozenError(root));
+      for (const model of ['model.bpmn', 'Model.bpmn']) await expect(readProjectFolder(path, model)).rejects.toMatchObject({ reason: 'frozen' });
+      await expect(writeProjectFolder(path, document)).rejects.toMatchObject({ reason: 'frozen' });
+      await expect(writeProjectFolder(path, document, { diagramOnly: true })).rejects.toMatchObject({ reason: 'frozen' });
+      await expect(openExportSource(path), path).rejects.toMatchObject({ reason: 'frozen' });
+      await expect(openReadableProject(join(path, 'lila-project.json'), { locale: 'es' })).rejects.toThrow(`E-VERSION: este archivo es de una versión guardada de ${root}; abre el repositorio.`);
+      for (const file of ['as-is.scenario.json', 'new.scenario.json']) {
+        await expect(writeProjectFolderScenario(join(path, file), {})).rejects.toMatchObject({ reason: 'frozen' });
+      }
+    }
+    expect(await everything(root)).toEqual(before);
+  });
+
+  it('is told by the path too when records/ is a link', async () => {
+    const root = await folderOf();
+    await rename(join(root, 'records'), join(dir, 'elsewhere'));
+    await symlink(join(dir, 'elsewhere'), join(root, 'records'));
+    await expect(readProjectFolder(join(root, FROZEN))).rejects.toMatchObject(frozenError(root));
+  });
+
+  it('is an ordinary folder once copied elsewhere, and so is any other file of it', async () => {
+    const root = await folderOf();
+    const copy = join(dir, 'copy', RELEASED);
+    await cp(join(root, FROZEN), copy, { recursive: true });
+    expect((await readProjectFolder(copy)).loose).toBe(false);
+    // Without the manifest three levels above, the same path is any other folder.
+    const lone = join(dir, 'lone', FROZEN);
+    await cp(join(root, FROZEN), lone, { recursive: true });
+    expect((await readProjectFolder(lone)).loose).toBe(false);
+    await put(join(root, FROZEN), 'other.bpmn', hotel.files[frozenEntry(RELEASED, 'model.bpmn')]!);
+    expect((await readProjectFolder(join(root, FROZEN), 'other.bpmn')).loose).toBe(true);
+  });
+
+  it('reads the frozen files of a folder, and never through a link', async () => {
+    const root = await folderOf();
+    const read = async () => {
+      const { document, kept } = await readProjectFolder(root);
+      return readVersion(document, folderVersionReader(root, kept), RELEASED);
+    };
+    expect((await read()).integrity).toBe('ok');
+    const { document, kept } = await readProjectFolder(root);
+    const model = join(root, FROZEN, 'model.bpmn');
+    const target = join(dir, 'target.bpmn');
+    await rename(model, target);
+    await symlink(target, model);
+    // Linked after the folder was read, and before.
+    expect((await readVersion(document, folderVersionReader(root, kept), RELEASED)).files[0]!.integrity).toBe('missing');
+    expect((await read()).files[0]!.integrity).toBe('missing');
+    await rename(join(root, FROZEN), join(dir, 'version'));
+    await symlink(join(dir, 'version'), join(root, FROZEN));
+    expect((await read()).files.map((f) => f.integrity)).toEqual(['missing', 'missing', 'missing']);
   });
 });

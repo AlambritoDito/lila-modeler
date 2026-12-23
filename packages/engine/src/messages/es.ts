@@ -395,7 +395,44 @@ Opciones generales:
 /** `count` con su sustantivo, en singular para uno: «1 paso», «2 pasos». */
 const n = (count: number, one: string, many: string): string => `${count} ${count === 1 ? one : many}`;
 
+const VERSION_STATES = { draft: 'Borrador', 'in-review': 'En revisión', released: 'Liberada', archived: 'Archivada' };
+
 export const es: Catalog = {
+  versions: {
+    states: VERSION_STATES,
+    stateNote: () => 'El estado es una etiqueta que cualquiera que tenga este archivo puede cambiar. No prueba una aprobación.',
+    textNote: () => 'Este texto viaja con cada copia del archivo. No escribas nombres de personas.',
+    listNote: () => 'Las versiones viven en este archivo. Dos copias editadas por separado no se juntan solas.',
+    beforeCreate: (bytes, packed) =>
+      `Agregará ${bytes} al proyecto (${packed} en un .lila). Cada copia del archivo llevará lo que el proceso dice ahora, aunque después lo borres.`,
+    created: (name, bytes, packed) => `Versión «${name}» creada: ${bytes} (${packed} en un .lila).`,
+    createdSave: () => 'Guarda el proyecto para conservarla.',
+    expired: (date) => `Vencida: fue válida hasta el ${date}.`,
+    changed: () => 'El contenido cambió después de crear la versión.',
+    missing: () => 'El contenido de esta versión no está en esta copia.',
+    deleteConfirm: () => 'Esto no se puede deshacer.',
+    deleteSave: () => 'La versión sale del archivo cuando guardas; hasta entonces, restaurar una copia de recuperación la trae de vuelta.',
+    namesToday: () => 'Los nombres de roles, sistemas y documentos son los de hoy.',
+    errors: {
+      'no-version': (id) => `no hay ninguna versión ${id}.`,
+      'unreadable-card': (file) => `el archivo de versión ${file} no se pudo leer; corrígelo antes a mano.`,
+      'no-process': (id) => `no hay ningún proceso ${id} en el proyecto.`,
+      invalid: (field) => `«${field}» no es válido.`,
+      'scenario-name': (name, other) =>
+        `el escenario «${name}» no se puede guardar en una versión: ${other === undefined ? 'su nombre es demasiado largo para una carpeta' : `es igual a «${other}» en muchos sistemas`}. Cámbiale el nombre antes.`,
+      'no-changes': (name, id) => `nada cambió desde la versión «${name}» (${id}).`,
+      transition: (from, to) => `una versión no puede pasar de ${VERSION_STATES[from]} a ${VERSION_STATES[to]}.`,
+      'content-changed': () => 'el contenido cambió después de crear la versión, así que no se puede liberar.',
+      'content-missing': () => 'el contenido de esta versión no está en esta copia.',
+      'released-exists': (name, id) => `«${name}» (${id}) está liberada; archívala en el mismo paso o antes.`,
+      released: () => 'una versión liberada no se puede eliminar; archívala antes.',
+      'draft-not-saved': () => 'el borrador actual no está guardado en ninguna versión; guárdalo como una o indica que se puede descartar.',
+      'unreadable-scenario': (file) => `${file} no se pudo leer y se sobrescribiría; corrígelo o quítalo antes a mano.`,
+      'other-process': () => 'las dos versiones son de procesos distintos.',
+      limit: (count, scope) => `${count} versiones como máximo ${scope === 'process' ? 'en este proceso' : 'en este repositorio'}.`,
+      frozen: (repository) => `este archivo es de una versión guardada de ${repository}; abre el repositorio.`,
+    },
+  },
   codes: {
     ...coreEs.codes,
 
@@ -502,6 +539,11 @@ export const es: Catalog = {
     'W-KPI-METRICA/unidad': (kpi, unit, metric) => `kpi/${kpi}: la unidad "${unit}" no corresponde a la métrica ${metric}; no tiene valor.`,
     'W-KPI-METRICA/nivel': (kpi, metric, process, element) =>
       `kpi/${kpi}: la métrica ${metric} no aplica a ${element === undefined ? process : `${element} (proceso ${process})`}, donde está vinculado.`,
+
+    'W-VERSION-CAMBIADA': (file, name) => `${file}: ${name} cambió después de crear la versión.`,
+    'W-VERSION-INCOMPLETA': (file, name) => `${file}: falta ${name}; la versión no se puede abrir.`,
+    'W-VERSION-LIBERADAS': (count, process, ids) =>
+      `Hay ${count} versiones liberadas de ${process}: ${ids}. Ninguna cuenta como la liberada hasta archivar las demás.`,
 
     'W-MAPA-ELEMENTO/nodo': (map, item) =>
       `nodo ${item} (mapa ${map}): el nodo no es válido (un campo ausente o de tipo incorrecto, un tipo desconocido, un destino sin exactamente un miembro o un id que repite uno anterior); no se dibuja y se conserva en el archivo.`,
