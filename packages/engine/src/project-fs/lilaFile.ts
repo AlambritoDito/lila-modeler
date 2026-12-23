@@ -18,6 +18,7 @@ import {
   keepUnseenVersions,
   ProjectFormatError,
   readLilaPreserved,
+  unsupportedLilaVersion,
   versionCardPaths,
   VERSIONS_DIR,
 } from '../project/index.js';
@@ -188,20 +189,33 @@ export async function readLilaFile(
 }
 
 /**
- * The project that is ALREADY in `file`: its `id` and the entries it keeps beside the document
- * (`LilaPreserved`, RM-01 § 1.4, #725), or `null` only when there is no file (`ENOENT`). The
- * document itself is not built (`readLilaPreserved`). Any other failure — 2 GiB or more, unreadable,
- * not a ZIP, a manifest this build cannot interpret — is thrown with its `ProjectIOError` code
- * (RM-04 § 10.1): what `writeLilaFile` does with it depends on whether the save is in place.
+ * `E-MANIFEST`: the `.lila` that a write would replace declares a format version this build cannot
+ * read, so a newer Lila Modeler may have written it. Nothing was written (#1056). Its own class so
+ * that each front end can say it in its language.
  */
-async function existingProject(file: string): Promise<{ id: string; preserved: LilaPreserved } | null> {
-  let bytes: Uint8Array;
-  try {
-    bytes = await readLilaBytes(file);
-  } catch (error) {
-    if (errorCode(error) === 'ENOENT') return null;
-    throw error;
+export class NewerLilaError extends ProjectIOError {
+  constructor(
+    /** The base name of the `.lila` left as it was. */
+    readonly file: string,
+    /** The format version its manifest declares. */
+    readonly version: number,
+  ) {
+    super(
+      'E-MANIFEST',
+      `No se escribió nada: "${file}" declara la versión de formato ${version}, que esta versión de Lila Modeler no entiende (puede ser de una más nueva). Elige otro nombre.`,
+    );
+    this.name = 'NewerLilaError';
   }
+}
+
+/**
+ * The project that is ALREADY in `file`, from its `bytes`: its `id` and the entries it keeps beside
+ * the document (`LilaPreserved`, RM-01 § 1.4, #725). The document itself is not built
+ * (`readLilaPreserved`). An archive this build cannot interpret — not a ZIP, a bad manifest — is
+ * thrown with its `ProjectIOError` code (RM-04 § 10.1): what `writeLilaFile` does with it depends on
+ * whether the save is in place.
+ */
+function existingProject(bytes: Uint8Array): { id: string; preserved: LilaPreserved } {
   try {
     return readLilaPreserved(bytes);
   } catch (error) {
@@ -289,10 +303,20 @@ async function writeLilaFileLocked(file: string, target: string, document: Proje
   await assertWritable(target);
   // Both names of a linked file keep one history, so a change is seen whichever one is used.
   const names = target === file ? [file] : [file, target];
-  let existing: Awaited<ReturnType<typeof existingProject>> = null;
+  // What is there now; `null` when there is no file or it cannot be read, with `failure` saying why.
+  let failure: unknown = null;
+  const current = await readLilaBytes(target).catch((error: unknown) => {
+    if (errorCode(error) !== 'ENOENT') failure = error;
+    return null;
+  });
+  // Before anything else, and whatever the options: a newer version's file is never replaced (#1056).
+  const newer = current === null ? null : unsupportedLilaVersion(current);
+  if (newer !== null) throw new NewerLilaError(basename(file), newer);
+  let existing: ReturnType<typeof existingProject> | null = null;
   if (options.saveAs === true || options.preserved === undefined) {
     try {
-      existing = await existingProject(target);
+      if (failure !== null) throw failure;
+      existing = current === null ? null : existingProject(current);
     } catch (error) {
       // In place, an archive that cannot be read is refused, never written over (RM-04 § 10.1). A
       // «Save as» destination that cannot be read is not this project's archive: it is replaced.

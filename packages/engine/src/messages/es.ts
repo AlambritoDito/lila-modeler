@@ -170,6 +170,7 @@ const ES_USAGE = `Uso: lila validate <archivo.bpmn|proyecto.lila> [--process slu
                          [--unit-ref id] [--parent-ref id] [--external|--no-external] [--owner-ref id] [--url url]
                          [--depends-on-ref id ...]
                          [--role-ref id ...] [--head|--no-head] [--position-ref id ...]
+                         [--component-ref id ...]
                          [--control-ref id ...] [--evidence-ref id ...] [--kind clase] [--method método]
                          [--unit texto] [--target número] [--tolerance número] [--direction valor]
                          [--source valor] [--metric valor] [--scenario archivo]
@@ -182,6 +183,7 @@ const ES_USAGE = `Uso: lila validate <archivo.bpmn|proyecto.lila> [--process slu
                          [--owner-ref id] [--url url] [--role-ref id ...|--clear-role-refs]
                          [--depends-on-ref id ...|--clear-depends-on-refs]
                          [--head|--no-head] [--position-ref id ...|--clear-position-refs]
+                         [--component-ref id ...|--clear-component-refs]
                          [--control-ref id ...|--clear-control-refs] [--evidence-ref id ...|--clear-evidence-refs]
                          [--kind clase] [--method método] [--frequency frecuencia] [--key|--no-key]
                          [--unit texto] [--target número] [--tolerance número] [--direction valor]
@@ -526,6 +528,7 @@ export const es: Catalog = {
     'W-UNIDAD-EXTERNA': (object) => `${object}: "external" no es true ni false; cuenta como no marcada y se conserva tal cual.`,
     'W-SISTEMA-DEPENDENCIA': (object) => `${object}: dependsOnRefs no es una lista de ids de sistemas; se conserva tal cual.`,
     'W-SISTEMA-DEPENDENCIA/propio': (object) => `${object}: dependsOnRefs lista el propio sistema; se conserva tal cual y no se dibuja.`,
+    'W-PRODUCTO-CICLO': (object) => `${object}: se contiene a sí mismo, directamente o a través de sus componentes; componentRefs se conserva tal cual.`,
     'W-ENLACE-POOL/proceso': (object, pool, process) =>
       `${object}: el vínculo con el pool de recursos "${pool}" nombra el proceso ${process}, que no está en el repositorio; se conserva tal cual.`,
     'W-ENLACE-POOL/recurso': (object, process, pool) =>
@@ -978,6 +981,8 @@ export const es: Catalog = {
       `aviso: "${file}" tiene bytes que no son ${readAs} válido; se sustituyeron por U+FFFD. Revisa los nombres.`,
     lilaChecksum: (entry) => `el archivo .lila está dañado: ${entry} no coincide con su suma de verificación. No se modificó nada. Abre una copia de seguridad o de recuperación, o pide el archivo de nuevo. Para rescatar lo demás: descomprime una copia, quita de la carpeta ese archivo y cualquier otro que unzip marque como dañado, y abre la carpeta como proyecto (si no se abre, prueba cada carpeta dentro de "processes").`,
     lilaInflated: () => 'el archivo dice que descomprimido ocuparía 2 GiB o más, el límite de un .lila. No se modificó. Se puede descomprimir con cualquier herramienta ZIP y abrir la carpeta como proyecto, que no tiene ese límite.',
+    lilaNewerVersion: (file, version) =>
+      `no se escribió nada: ${file} declara la versión de formato ${version}, que esta versión de Lila Modeler no entiende (puede ser de una más nueva). Elige otro nombre.`,
     lilaUnreadable: (file, detail) => `${file} no se puede abrir como proyecto .lila: ${detail}`,
     lilaScenarioNotFound: (name, slug, file, available) =>
       `no existe el archivo "${name}" ni un escenario con ese nombre en el proceso "${slug}" de ${file}; ` +
