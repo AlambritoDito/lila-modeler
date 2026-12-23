@@ -1,7 +1,8 @@
 /** A write never moves an element or an attribute to another namespace (#1174). */
 import { describe, expect, it, vi } from 'vitest';
 
-import { annotateElement } from '../../src/bpmn/annotate.js';
+import { annotateElement, readCatalogReferences, rewriteCatalogReferences, writeAttributeDefinitions } from '../../src/bpmn/annotate.js';
+import { annotateElements } from '../../src/bpmn/annotate-batch.js';
 import { drawMissingDiagram, editBpmn } from '../../src/bpmn/edit.js';
 import { marcarExportador } from '../../src/bpmn/ids.js';
 import { roundTripXml } from '../../src/bpmn/parse.js';
@@ -29,6 +30,8 @@ const moved = (uri: string, element: string): string =>
   model('xmlns:acme="urn:acme"', holding(element, `xmlns:acme="${uri}" xmlns:k="urn:acme"`));
 
 const REFUSED: readonly (readonly [string, string])[] = [
+  // The writer keeps the default namespace and drops the prefix the attribute needs.
+  ['a prefix declared next to the same default namespace', model('', holding('<thing xmlns="urn:d" xmlns:d="urn:d" d:under="3"/>'))],
   ['a foreign element would become a supplier', moved(SIPOC, '<k:supplier type="unit" ref="z"/>')],
   ['a foreign element would become a Lila one', moved(LILA, '<k:riskRef ref="z"/>')],
   // These ended in the library's "no namespace uri given for prefix <ns0>", or lost the attribute with a console warning.
@@ -40,7 +43,6 @@ const REFUSED: readonly (readonly [string, string])[] = [
     'one namespace under two prefixes',
     model('', holding('<p:a/>', 'xmlns:p="urn:x"'), holding('<q:b q:flag="1"/>', 'xmlns:q="urn:x"')),
   ],
-  ['an attribute with the prefix of its element', model('xmlns:o="urn:o"', holding('<o:thing o:flag="1"/>'))],
 ];
 
 describe.each(REFUSED)('%s', (_name, xml) => {
@@ -108,5 +110,50 @@ describe('around a namespace IRI that needs escaping (#1148)', () => {
     const out = marcarExportador(xml);
     expect(out).toContain(`xmlns:o="urn:a exporter='z'>"`);
     expect(out).toContain('exporter="Lila Modeler"');
+  });
+});
+
+/** As jBPM and Kogito write them: attributes with the prefix of their own element (#1417). */
+describe("an attribute with the prefix of another tool's element", () => {
+  const ATTRIBUTES = [
+    'drools:name="elementname"',
+    'drools:name="a &#38; b" name="plain"',
+    'drools:deep="1"',
+    'drools:alias="2"', // `q:alias` in the file: one namespace is written under its first prefix.
+    'd:under="3"',
+    'xsi:type="bpmn:tExpression"',
+    'xml:space="preserve"',
+    'lila:ref="inside"', // A Lila element inside another tool's is that tool's content.
+  ];
+  const inner = `<drools:metaData drools:name="elementname"><drools:metaValue><![CDATA[Approve]]></drools:metaValue></drools:metaData>
+<drools:twin drools:name="a &amp; b" name="plain"><drools:nested drools:deep="1" q:alias="2" xsi:type="bpmn:tExpression" xml:space="preserve"/></drools:twin>
+<thing xmlns="urn:d" d:under="3"/>
+<drools:wrap><lila:riskRef lila:ref="inside"/></drools:wrap>`;
+  const xml = model(
+    `xmlns:drools="urn:drools" xmlns:q="urn:drools" xmlns:d="urn:d" xmlns:lila="${LILA}" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"`,
+    holding(`${inner}<lila:riskRef ref="r"/>`),
+    holding('<drools:metaData drools:name="other"/>'),
+  );
+
+  it.each([
+    ['annotate', () => annotateElement(xml, 'W', { documentation: 'd' })],
+    ['batch', async () => (await annotateElements(xml, [{ elementId: 'W', name: 'R' }])).xml],
+    ['edit', async () => (await editBpmn(xml, [{ op: 'rename', id: 'W', name: 'R' }])).xml],
+    ['edit without layout', async () => (await editBpmn(xml, [{ op: 'rename', id: 'W', name: 'R' }], { layout: false })).xml],
+    ['attribute definitions', () => writeAttributeDefinitions(xml, [{ id: 'a', name: 'A', type: 'text', appliesTo: ['task'] }])],
+    ['catalog rewrite', async () => (await rewriteCatalogReferences(xml, () => 'z')).xml],
+    ['reserialise', () => roundTripXml(xml)],
+    ['draw', async () => (await drawMissingDiagram(xml)).xml!],
+  ])('is kept by %s', async (_name, write) => {
+    const out = await write();
+    for (const attribute of ATTRIBUTES) expect(out).toContain(attribute);
+    expect(out).toContain('drools:name="other"');
+    expect(out).not.toContain('lilaOwn');
+    expect(out).not.toMatch(/\sname="elementname"/);
+  });
+
+  it('changes nothing of what is read', async () => {
+    const out = await annotateElement(xml, 'W', { documentation: 'd' });
+    expect(await readCatalogReferences(out)).toEqual(await readCatalogReferences(xml));
   });
 });

@@ -249,7 +249,7 @@ interface Shielded {
  * `restore` puts back what the file had. The namespaces bpmn-moddle knows are left to it: it writes
  * those from its own descriptors.
  */
-export function shieldIris(xml: string): Shielded {
+function shieldIris(xml: string): Shielded {
   const none: Shielded = { xml, restore: (out) => out };
   if (!ESCAPED_IRI.test(xml)) return none;
   const known = new Set(['http://www.w3.org/XML/1998/namespace', 'http://www.w3.org/2001/XMLSchema-instance']);
@@ -444,8 +444,7 @@ function ownPrefixes(moddle: Moddle): Map<string, string> {
 /**
  * Whether the declarations of `xml` leave bpmn-moddle no way to mistake a namespace: no prefix bound
  * twice, or away from the namespace it writes it for, no two prefixes for one it does not know, no
- * default namespace but one it knows, none of the `ns0` it makes up itself, and no attribute it
- * would write without its prefix.
+ * default namespace but one it knows, and none of the `ns0` it makes up itself.
  */
 function plainNamespaces(moddle: Moddle, xml: string): boolean {
   const own = ownPrefixes(moddle);
@@ -463,9 +462,6 @@ function plainNamespaces(moddle: Moddle, xml: string): boolean {
       if (prefix === '' || (prefixes.get(uri) ?? prefix) !== prefix) return false;
       prefixes.set(uri, prefix);
     }
-    // On another tool's element, an attribute with the element's own prefix is written without it.
-    const prefix = prefixOf(tag.name);
-    if (prefix !== '' && !own.has(prefix) && tag.attrs.some(([name]) => name.startsWith(`${prefix}:`))) return false;
   }
   return true;
 }
@@ -477,22 +473,14 @@ interface Name {
   readonly namespace: string;
 }
 
-/** The elements and prefixed attributes of `xml`, counted by namespace and local name. `xsi:` ones are the writer's. */
-function expandedNames(xml: string): Map<string, Name> {
-  const names = new Map<string, Name>();
+/** The start tags of `xml`, each with the namespace a name of theirs stands in by its prefix. */
+function* resolved(xml: string): Generator<readonly [Tag, (name: string) => string]> {
   const scope = new Map<string, string[]>([['xml', [XML_NS]]]);
   const open: (readonly string[])[] = [];
   const leave = (prefixes: readonly string[] | undefined): void => {
     for (const prefix of prefixes ?? []) scope.get(prefix)!.pop();
   };
-  const count = (kind: string, name: string): void => {
-    const namespace = scope.get(prefixOf(name))?.at(-1) ?? '';
-    if (kind === '@' && namespace === XSI_NS) return;
-    const key = `${kind}${local(name)} ${namespace}`;
-    const held = names.get(key);
-    if (held === undefined) names.set(key, { count: 1, name, namespace });
-    else held.count += 1;
-  };
+  const namespaceOf = (name: string): string => scope.get(prefixOf(name))?.at(-1) ?? '';
   for (const tag of tags(xml)) {
     if (tag.kind === 'close') {
       leave(open.pop());
@@ -504,12 +492,68 @@ function expandedNames(xml: string): Map<string, Name> {
       if (outer === undefined) scope.set(prefix, [attributeValue(raw)]);
       else outer.push(attributeValue(raw));
     }
-    count('', tag.name);
-    for (const [name] of tag.attrs) if (name.includes(':') && !name.startsWith('xmlns:')) count('@', name);
+    yield [tag, namespaceOf];
     if (tag.kind === 'open') open.push([...bindings.keys()]);
     else leave([...bindings.keys()]);
   }
+}
+
+/** The elements and prefixed attributes of `xml`, counted by namespace and local name. `xsi:` ones are the writer's. */
+function expandedNames(xml: string): Map<string, Name> {
+  const names = new Map<string, Name>();
+  for (const [tag, namespaceOf] of resolved(xml)) {
+    const count = (kind: string, name: string): void => {
+      const namespace = namespaceOf(name);
+      if (kind === '@' && namespace === XSI_NS) return;
+      const key = `${kind}${local(name)} ${namespace}`;
+      const held = names.get(key);
+      if (held === undefined) names.set(key, { count: 1, name, namespace });
+      else held.count += 1;
+    };
+    count('', tag.name);
+    for (const [name] of tag.attrs) if (name.includes(':') && !name.startsWith('xmlns:')) count('@', name);
+  }
   return names;
+}
+
+/**
+ * moddle-xml writes an attribute of its element's own namespace without the prefix: `drools:name` on
+ * `<drools:metaData>` came out as `name`, in no namespace and over a `name` that was there (#1174,
+ * #1417). On another tool's element, and on all it holds, such an attribute goes through the read and
+ * the write under an unprefixed stand-in, and `restore` puts its name back.
+ */
+function shieldOwnAttributes(moddle: Moddle, xml: string): Shielded {
+  const known = new Set(ownPrefixes(moddle).values());
+  // Random, as the stand-in of an IRI is.
+  const base = `lilaOwn${Math.random().toString(36).slice(2)}-`;
+  const names: string[] = [];
+  const edits: TextEdit[] = [];
+  // The prefix bpmn-moddle keeps for a namespace with several is the first the file declares.
+  const first = new Map<string, string>();
+  /** Where the outermost element of another tool around here ends: all in it is read as its content. */
+  let foreignEnd = 0;
+  for (const [tag, namespaceOf] of resolved(xml)) {
+    for (const [prefix] of declared(tag)) if (prefix !== '' && !first.has(namespaceOf(`${prefix}:`))) first.set(namespaceOf(`${prefix}:`), prefix);
+    const namespace = namespaceOf(tag.name);
+    if (tag.start >= foreignEnd && !known.has(namespace)) foreignEnd = elementEnd(xml, tag);
+    if (namespace === '' || tag.start >= foreignEnd) continue;
+    const text = xml.slice(tag.start, tag.end);
+    const renamed = text.replace(ATTRIBUTE, (whole, name: string) => {
+      if (!name.includes(':') || name.startsWith('xmlns:') || namespaceOf(name) !== namespace) return whole;
+      return `${base}${names.push(`${first.get(namespace) ?? prefixOf(name)}:${local(name)}`) - 1}${whole.slice(name.length)}`;
+    });
+    if (renamed !== text) edits.push({ from: tag.start, to: tag.end, text: renamed });
+  }
+  if (names.length === 0) return { xml, restore: (out) => out };
+  const standIn = new RegExp(`${base}(\\d+)`, 'g');
+  return { xml: applyEdits(xml, edits), restore: (out) => out.replace(standIn, (_, n) => names[Number(n)]!) };
+}
+
+/** `xml` as a writer has bpmn-moddle read it: `shieldIris`, then `shieldOwnAttributes`. */
+export function shield(moddle: Moddle, xml: string): Shielded {
+  const iris = shieldIris(xml);
+  const own = shieldOwnAttributes(moddle, iris.xml);
+  return { xml: own.xml, restore: (out) => iris.restore(own.restore(out)) };
 }
 
 const moved = ({ name, namespace }: Name): ContentLossError => new ContentLossError([{ kind: 'namespaces', name, namespace }]);
@@ -1109,7 +1153,8 @@ export async function readLossless(source: string, { readOnly = false } = {}): P
     };
   };
   // From here on `xml` is the file with stand-ins for the IRIs that need escaping (#1148).
-  const { xml, restore: restoreIris } = shieldIris(source);
+  // A reader of the model sees the attributes as the file names them.
+  const { xml, restore: restoreIris } = readOnly ? shieldIris(source) : shield(moddle, source);
   let read = await moddle.fromXML(xml);
   // The common case, and the only one before #724: nothing to carry, bpmn-moddle's output as it is.
   if (read.warnings.length === 0) {
