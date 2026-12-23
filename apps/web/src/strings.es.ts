@@ -265,6 +265,7 @@ export const es: Strings = {
       'El modelo cambió durante el guardado. Vuelve a guardar la revisión actual.',
     exportacionOcupada:
       'Todavía hay una exportación, un guardado o un cambio de proceso en curso. Vuelve a exportar cuando termine.',
+    formularioSinGuardar: 'Se guardó sin lo que sigue escrito en el formulario abierto, que no se pudo registrar: ahí dice por qué. Regístralo o cancélalo ahí.',
     guardadoOcupado:
       'Todavía hay una exportación, un guardado o un cambio de proceso en curso. Vuelve a guardar cuando termine.',
     errorProyectoCambio:
@@ -1759,6 +1760,9 @@ export const es: Strings = {
     soloUno: 'El proyecto ahora tiene un solo proceso, que aquí no se puede renombrar ni borrar. No se cambió nada.',
     confirmarBorrarEnRoles: (n: number, roles: string): string =>
       `${n === 1 ? '1 rol pierde su vínculo' : `${n} roles pierden su vínculo`} con los pools de recursos de este proceso: ${roles}`,
+    /** #970: after the roles when the process has KPI measurements (RM-05 § 10.4). */
+    confirmarBorrarMediciones: (n: number): string =>
+      `${n === 1 ? 'Se conserva 1 medición de KPI de este proceso' : `Se conservan ${n} mediciones de KPI de este proceso`}. Para eliminar${n === 1 ? 'la' : 'las'}, abre el KPI desde «KPIs» en el menú Archivo.`,
     /** Miga de pan de vuelta desde un proceso llamado (#461). */
     volverA: (nombre: string): string => `Volver a ${nombre}`,
     /** Doble clic en una actividad de llamada cuyo `calledElement` no es un proceso de aquí (#461). */
@@ -3096,6 +3100,79 @@ export const es: Strings = {
       inherentLikelihood: 'Probabilidad inherente', inherentImpact: 'Impacto inherente', residualLikelihood: 'Probabilidad residual', residualImpact: 'Impacto residual',
       assessedOn: 'Evaluado el', kind: 'Tipo de control', method: 'Método', frequency: 'Frecuencia', key: 'Control clave', evidenceRefs: 'Evidencia (id)', 'evidenceRefs.name': 'Evidencia', componentRefs: 'Componentes (id)', 'componentRefs.name': 'Componentes', dataFields: 'Campos de datos', relatesTo: 'Relaciones', 'relatesTo.name': 'Entidades relacionadas',
       unit: 'Unidad', target: 'Meta', tolerance: 'Tolerancia', direction: 'Sentido', source: 'Fuente', metric: 'Métrica', scenario: 'Escenario',
+    },
+  },
+  /** #970: entering, correcting, deleting and relabelling the values of a KPI (RM-05 § 4). */
+  valoresKpi: {
+    titulo: 'Registrar, eliminar y reetiquetar valores',
+    agregar: 'Agregar un valor…',
+    nuevo: 'Valor nuevo',
+    corregir: 'Corregir un valor',
+    acciones: 'Acciones',
+    corregirFila: 'Corregir…',
+    corregirDe: (valor: string): string => `Corregir el valor de ${valor}…`,
+    eliminarFila: 'Eliminar…',
+    eliminarDe: (valor: string): string => `Eliminar el valor de ${valor}…`,
+    fecha: 'Fecha',
+    valor: 'Valor',
+    lugar: 'Lugar',
+    otroLugar: 'Otro proceso o elemento…',
+    proceso: 'Proceso',
+    elemento: 'Elemento',
+    procesoCompleto: 'El proceso completo',
+    elegir: 'Elige…',
+    sinElementos: 'El diagrama de este proceso no se puede leer, así que sus elementos no aparecen.',
+    fuente: 'Origen',
+    fuentes: { manual: 'Manual: lo valoró una persona', observed: 'Observado: se midió en la operación' },
+    origen: 'Procedencia (opcional)',
+    origenNota: 'De dónde sale el número: un informe, un sistema, una encuesta. Viaja con cada copia del archivo, así que no es el lugar para el nombre de una persona.',
+    futura: 'Esta fecha es posterior a hoy. No será el último valor ni estará en la línea hasta ese día.',
+    guardado: (n: number): string => (n === 1 ? 'Guardado ahora; se reemplaza cuando guardes' : `Guardado ahora para esta fecha: ${n} valores distintos; se reemplazan todos cuando guardes`),
+    registrar: 'Registrar',
+    guardar: 'Guardar la corrección',
+    fechaInvalida: 'No se registró: escribe una fecha completa que exista.',
+    valorInvalido: 'No se registró: escribe un número, con punto para los decimales.',
+    lugarSinElegir: 'No se registró: elige el proceso que mide.',
+    origenLargo: (n: number): string => `No se registró: la procedencia tiene ${n} caracteres y admite como máximo 200.`,
+    reemplazar: (fecha: string, n: number): string =>
+      (n === 1 ? `Ya hay otro valor para ${fecha}. ¿Reemplazarlo?` : `Ya hay otros ${n} valores para ${fecha}. ¿Reemplazarlos todos por uno?`),
+    yaNoEsta: 'El valor que corregías ya no está guardado. ¿Registrar este como nuevo?',
+    seDescarta: 'Se descarta',
+    queda: 'Queda',
+    reemplazarSi: 'Reemplazar',
+    conservar: 'No reemplazar',
+    cambiado: 'Lo guardado cambió. Revísalo y confirma de nuevo.',
+    registrado: (fecha: string, valor: string): string => `Registrado: ${valor}, ${fecha}.`,
+    sinCambio: 'Ese valor ya estaba registrado. No cambió nada.',
+    ocupado: 'No se escribió nada: se está leyendo o guardando un archivo. Inténtalo de nuevo cuando termine.',
+    sinRegistrar: 'Lo que escribiste no está registrado. Regístralo, o repite la acción para descartarlo.',
+    sinRegistrarCerrar: 'Lo que escribiste no está registrado. Regístralo, o cierra de nuevo para descartarlo.',
+    eliminarTodos: (n: number): string => `Eliminar todos los valores del KPI (${n})…`,
+    confirmarEliminar: (n: number, fecha: string, lugar: string): string =>
+      (n === 1 ? `¿Eliminar el valor de ${fecha}? ${lugar}.` : `¿Eliminar los ${n} valores de ${fecha}? ${lugar}.`),
+    confirmarTodos: (n: number): string => (n === 1 ? '¿Eliminar el único valor de este KPI?' : `¿Eliminar los ${n} valores de este KPI, los de todas las series?`),
+    eliminarSi: (n: number): string => (n === 1 ? 'Eliminar el valor' : `Eliminar ${n} valores`),
+    eliminados: (n: number, deshacer: string): string => `${n === 1 ? '1 valor eliminado' : `${n} valores eliminados`}. Puedes recuperar${n === 1 ? 'lo' : 'los'} con «${deshacer}».`,
+    nadaCambio: 'No se cambió nada: esos valores ya no están.',
+    reetiquetar: (n: number, de: string | null, a: string | null): string =>
+      `${n === 1 ? '1 valor' : `${n} valores`} ${de === null ? 'sin unidad' : `en «${de}»`}: ${a === null ? 'quitar la unidad' : `cambiar la unidad a «${a}»`}…`,
+    confirmarReetiquetar: (n: number, de: string | null, a: string | null): string =>
+      `¿${a === null ? 'Quitar la unidad' : 'Cambiar el texto de la unidad'} ${de === null ? '(ninguna)' : `«${de}»`}${a === null ? '' : ` a «${a}»`} en ${n === 1 ? '1 valor' : `${n} valores`}? Los números no se convierten: se quedan como están.`,
+    reetiquetarSi: 'Cambiar solo la unidad',
+    reetiquetados: (n: number, deshacer: string): string => `Se cambió la unidad en ${n === 1 ? '1 valor' : `${n} valores`}; no cambió ningún número. «${deshacer}» recupera la unidad anterior.`,
+    /** Why no value is recorded, by the engine's reason. */
+    rechazo: {
+      'no-kpi': 'No se registró: este KPI ya no está en el catálogo.',
+      'read-only': 'No se pueden registrar valores: esta versión no puede leer todos los campos de este KPI.',
+      simulated: 'No se pueden registrar valores: este KPI es simulado y su valor se lee de una ejecución guardada.',
+      'no-source': 'No se registró: elige si el valor es manual u observado.',
+      unreadable: (archivo: string): string => `No se pueden registrar valores: el archivo de mediciones ${archivo} no se puede leer y se conserva tal cual. Primero repáralo o quítalo.`,
+      invalid: 'No se registró: el valor no es válido.',
+      'no-process': (id: string): string => `No se registró: el proceso ${id} ya no está en el repositorio. Elige otro lugar.`,
+      'unit-mismatch': (de: string | null, ahora: string | null): string =>
+        `No se registró: la unidad del KPI pasó de ${de === null ? 'ninguna' : `«${de}»`} a ${ahora === null ? 'ninguna' : `«${ahora}»`} mientras escribías. Revisa el número y regístralo de nuevo.`,
+      limitKpi: (max: number): string => `No se registró: un KPI admite como máximo ${max} valores.`,
+      limitRepository: (max: number): string => `No se registró: un repositorio admite como máximo ${max} valores.`,
     },
   },
   /** #967: the KPI form of the catalog panel, its delete and the import notice. */

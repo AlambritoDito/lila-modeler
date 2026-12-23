@@ -31,6 +31,13 @@ export interface CatalogUndoEntry {
    *   whether it was edited since (`editedSince`), when that would drop the edit.
    */
   readonly rewritten?: ReadonlyMap<string, { readonly revert: ReferenceChanges; readonly revision: number }>;
+  /** #970: the KPI whose measurement file the change wrote; undoing puts back that file and no other. */
+  readonly measured?: string;
+}
+
+/** #970: the entry of a write of the measurements of `kpi`, which touches neither the catalog nor a process. */
+export function measurementUndo(before: ProjectDocument, kpi: string): CatalogUndoEntry {
+  return { before, change: { created: [], updated: [], deleted: [], processes: [], wouldUpgrade: false }, measured: kpi };
 }
 
 /**
@@ -77,8 +84,8 @@ export function editedSince(current: ProjectDocument, entry: CatalogUndoEntry, c
 /**
  * `current` with the catalog of `entry.before`, and the BPMN of each process the change rewrote (by
  * slug) as it was before, its revision one up as any other model change (its runs become stale).
- * The measurements of a KPI the change deleted come back with it, and only those (RM-05 § 10.4): what
- * was written to another KPI since stays. Everything else of `current` — scenarios, other processes —
+ * The measurements of a KPI the change deleted or wrote (`measured`) come back, and only those (RM-05
+ * § 10.4): what was written to another KPI since stays. Everything else of `current` — scenarios, other processes —
  * stays. A version 3 document stays
  * version 3.
  */
@@ -94,6 +101,10 @@ export function undoCatalogChange(current: ProjectDocument, entry: CatalogUndoEn
     document = withProcesses(current, processes, { repository: current.process !== undefined });
   }
   const restored = withCatalog(document, entry.before.catalog ?? []);
+  if (entry.measured !== undefined) {
+    const kept = (restored.measurements ?? []).filter((file) => file.id !== entry.measured);
+    return withMeasurements(restored, [...kept, ...(entry.before.measurements ?? []).filter((file) => file.id === entry.measured)]);
+  }
   const held = new Set((restored.measurements ?? []).map((file) => file.id));
   const lost = (entry.before.measurements ?? []).filter((file) => entry.change.deleted.includes(`kpi/${file.id}`) && !held.has(file.id));
   return lost.length === 0 ? restored : withMeasurements(restored, [...(restored.measurements ?? []), ...lost]);

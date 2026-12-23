@@ -738,8 +738,10 @@ Las mediciones no son usos en el índice de usos de RM-01 § 4.
   `removeReferences` reescriben el BPMN y **nunca pasan mediciones** al sustituto: medían otro indicador.
 - **Borrar un proceso o un elemento conserva sus mediciones**, que se muestran entonces como no
   resueltas. Son hechos del pasado, no vínculos, así que no son lo que RM-01 § 3.4 entiende por
-  referencias que quedan atrás. La confirmación dice cuántas hay, y el usuario puede borrarlas. Las
-  corridas de un proceso borrado se van con él, como hoy, y con ellas sus valores simulados.
+  referencias que quedan atrás. La confirmación de borrar un proceso dice cuántas se conservan y dónde
+  borrarlas. Borrar un elemento en el lienzo no pregunta nada. En ambos casos siguen en la lista, como no
+  resueltas, en el tablero de KPI y en el detalle del KPI, donde el usuario puede borrarlas. Las corridas
+  de un proceso borrado se van con él, como hoy, y con ellas sus valores simulados.
 - Renombrar algo no escribe ningún archivo de mediciones: nada aquí guarda un nombre.
 - **Importar un proceso o un KPI desde otro repositorio** no trae mediciones, ya que pertenecen al lugar
   donde se tomaron; la importación lo dice. La hoja de § 8 las mueve.

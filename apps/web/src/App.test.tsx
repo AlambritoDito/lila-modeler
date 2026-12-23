@@ -9686,3 +9686,132 @@ it('the KPI detail opens over the catalog panel, which keeps what was typed (#96
   expect(document.activeElement).toBe(abrir);
   expect(nuevo.value).toBe('typed');
 });
+
+// ---------- KPI values (#970) ----------
+
+const V970 = T.valoresKpi;
+async function pulsar970(texto: string): Promise<void> {
+  const b = [...detalle969()!.querySelectorAll('button')].find((x) => x.textContent === texto || x.getAttribute('aria-label') === texto)!;
+  await act(async () => { b.click(); });
+  if (detalle969() !== null) await esperarDetalle969();
+}
+const campo970 = (nombre: string): HTMLInputElement =>
+  [...detalle969()!.querySelectorAll('.kpi-formulario label')].find((l) => l.querySelector('span')!.textContent!.startsWith(nombre))!.querySelector<HTMLInputElement>('input, select')!;
+async function abrirDetalle970(kpi = KPI_967.name): Promise<void> {
+  await abrirTablero968();
+  await act(async () => { enTablero968(kpi).click(); });
+  await esperarDetalle969();
+}
+/** The session of the desktop: the menu, the close guard and the watcher reach the app under a dialog. */
+async function montarEscritorio970() {
+  let pedir!: () => Promise<SaveOutcome>;
+  let avisar!: () => void;
+  const reload = vi.fn();
+  session = { ...session, reload, onSaveRequested: (cb: typeof pedir) => { pedir = cb; return () => {}; }, onExternalChange: (cb: () => void) => { avisar = cb; return () => {}; } } as unknown as ProjectSessionStore;
+  await act(async () => root.unmount());
+  root = createRoot(container);
+  await act(async () => root.render(<App store={session} />));
+  lienzoQueRecuerda();
+  return { reload, avisar: async () => { await act(async () => { avisar(); }); }, cerrar: async () => { let r!: SaveOutcome; await act(async () => { r = await pedir(); }); return r; } };
+}
+const PROCESOS_970 = (): ProjectDocument => {
+  const doc = tresProcesos();
+  return { ...doc, process: { ...doc.process!, id: 'process-check-in' }, processes: doc.processes!.map((p) => ({ ...p, id: `process-${p.slug}` })), catalog: [RECEPCIONISTA, { ...KPI_967, source: 'observed' }], measurements: MEDICIONES_967 };
+};
+
+it('a KPI value is recorded on a process of the repository: unsaved, saved, and one catalog undo that leaves the canvas alone (#970)', async () => {
+  lienzoQueRecuerda();
+  await abrirRepositorio(PROCESOS_970());
+  await abrirDetalle970();
+  await pulsar970(V970.agregar);
+  teclear(campo970(V970.fecha), '2026-12-15');
+  teclear(campo970(V970.valor), '3.9');
+  const elegir = async (nombre: string, valor: string): Promise<void> => act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(campo970(nombre), valor);
+    campo970(nombre).dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await elegir(V970.lugar, 'other');
+  await elegir(V970.proceso, 'process-billing');
+  await pulsar970(V970.registrar);
+  expect(detalle969()!.querySelector('.kpi-escritura [role="status"]')!.textContent).toBe(V970.registrado('2026-12-15', '3.9 min'));
+  expect(container.textContent).toContain(T.app.sinGuardar);
+  await pulsar970(T.tableroKpi.cerrar);
+  await act(async () => { enTablero968(T.tableroKpi.cerrar).click(); });
+  const nuevo = { process: 'process-billing', date: '2026-12-15', value: 3.9, unit: 'min', source: 'observed' };
+  expect((await guardarYLeer()).measurements![0]!.measurements).toEqual([...MEDICIONES_967[0]!.measurements, nuevo]);
+
+  // Drawn since: the catalog undo takes the value away and nothing else.
+  await act(async () => { mocks.changed(); });
+  const xml = (await guardarYLeer()).model;
+  await click(T.catalogo.deshacer);
+  const deshecho = await guardarYLeer();
+  expect(deshecho.measurements).toEqual(MEDICIONES_967);
+  expect(deshecho.model).toEqual(xml);
+});
+
+it('a typed KPI value goes into the file on the close guard; one that cannot be recorded stays, says why and keeps the window open (#970)', async () => {
+  const { cerrar } = await montarEscritorio970();
+  await abrirRepositorio(PROCESOS_970());
+  await abrirDetalle970();
+  await pulsar970(V970.agregar);
+  teclear(campo970(V970.valor), '3,9');
+  expect(container.textContent).toContain(T.app.sinGuardar);
+  expect(await cerrar()).toBe('cancelled');
+  expect(session.setDirty).toHaveBeenLastCalledWith(true);
+  expect(vi.mocked(session.saveProject).mock.calls.at(-1)![0].measurements).toEqual(MEDICIONES_967);
+  expect(campo970(V970.valor).value).toBe('3,9');
+  expect(detalle969()!.textContent).toContain(V970.valorInvalido);
+  expect(container.textContent).toContain(T.app.formularioSinGuardar);
+  // It would replace a stored value: a question is not answered by saving.
+  teclear(campo970(V970.valor), '3.9');
+  teclear(campo970(V970.fecha), MEDICIONES_967[0]!.measurements[0]!.date);
+  expect(await cerrar()).toBe('cancelled');
+  expect(detalle969()!.textContent).toContain(V970.seDescarta);
+  teclear(campo970(V970.fecha), '2026-12-15');
+  expect(await cerrar()).toBe('saved');
+  expect(vi.mocked(session.saveProject).mock.calls.at(-1)![0].measurements![0]!.measurements).toContainEqual({ date: '2026-12-15', value: 3.9, unit: 'min', source: 'observed' });
+});
+
+it('a typed KPI value is asked about before a reload from disk or another project; discarded there, it does not reach the other (#970)', async () => {
+  const { avisar, reload } = await montarEscritorio970();
+  await abrirRepositorio(PROCESOS_970());
+  await abrirDetalle970();
+  await pulsar970(V970.agregar);
+  teclear(campo970(V970.valor), 'x');
+  await avisar();
+  expect(reload).not.toHaveBeenCalled();
+  expect(container.textContent).toContain(T.app.recargarCambioExterno);
+
+  vi.mocked(session.openProject).mockResolvedValueOnce({ ...PROCESOS_970(), id: 'other', name: 'Other' });
+  await click(T.app.abrir);
+  const pregunta = container.querySelector<HTMLDialogElement>('dialog.confirmar-reemplazo')!;
+  await act(async () => { enDialogo(pregunta, T.app.guardarYContinuar).click(); });
+  expect(pregunta.textContent).toContain(T.app.formularioSinGuardar);
+  expect(campo970(V970.valor).value).toBe('x');
+  await act(async () => { enDialogo(pregunta, T.app.descartar).click(); });
+  await esperarDetalle969();
+  expect(detalle969()!.textContent).toContain(T.detalleKpi.otroProyecto);
+  expect(detalle969()!.querySelector('.kpi-formulario')).toBeNull();
+  expect(container.textContent).toContain(T.app.guardado);
+});
+
+it('deleting a process says how many measurements are kept; they stay as unresolved and can be deleted from the detail (#970)', async () => {
+  lienzoQueRecuerda();
+  const doc = PROCESOS_970();
+  const suya = { process: 'process-check-in', date: '2026-11-30', value: 1.5, unit: 'min', source: 'manual' as const };
+  await abrirRepositorio({ ...doc, measurements: [{ ...MEDICIONES_967[0]!, measurements: [...MEDICIONES_967[0]!.measurements, suya] }] });
+  await act(async () => porEtiqueta(T.procesos.borrarProceso('Check-in')).click());
+  const dialogoBorrar = container.querySelector('dialog.dialogo-proceso')!;
+  expect(dialogoBorrar.textContent).toContain(T.procesos.confirmarBorrarMediciones(1));
+  await act(async () => container.querySelector<HTMLButtonElement>('dialog.dialogo-proceso button[type="submit"]')!.click());
+  await abrirTablero968();
+  const fila = [...tablero968()!.querySelectorAll('tbody tr')].find((tr) => tr.textContent!.includes('process-check-in'))!;
+  await act(async () => { fila.querySelector('button')!.click(); });
+  await esperarDetalle969();
+  expect(detalle969()!.textContent).toContain(T.detalleKpi.sinResolver);
+  await pulsar970(V970.eliminarDe('2026-11-30, 1.5 min'));
+  await pulsar970(V970.eliminarSi(1));
+  await pulsar970(T.tableroKpi.cerrar);
+  await act(async () => { enTablero968(T.tableroKpi.cerrar).click(); });
+  expect((await guardarYLeer()).measurements).toEqual(MEDICIONES_967);
+});

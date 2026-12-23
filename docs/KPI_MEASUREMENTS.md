@@ -729,8 +729,10 @@ Measurements are not uses in the usage index of RM-01 § 4.
   replacement: they measured another indicator.
 - **Deleting a process or an element keeps its measurements**, which then show as unresolved. They are
   facts about the past, not links, so they are not what RM-01 § 3.4 means by references left behind.
-  The confirmation says how many there are, and the user may delete them. The runs of a deleted
-  process go with it, as today, and with them its simulated values.
+  The confirmation of deleting a process says how many are kept and where to delete them. Deleting an
+  element on the canvas asks nothing. Either way they stay listed, as unresolved, in the KPI board and in
+  the detail of the KPI, where the user may delete them. The runs of a deleted process go with it, as
+  today, and with them its simulated values.
 - Renaming anything writes no measurement file: nothing here holds a name.
 - **Importing a process or a KPI from another repository** does not bring measurements, since they
   belong to where they were taken; the import says so. The sheet of § 8 moves them.

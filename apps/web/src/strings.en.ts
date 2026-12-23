@@ -284,6 +284,7 @@ export const en = {
     errorModeladorNoListo: 'The modeler is not ready yet.',
     errorModeloCambio: 'The model changed while saving. Save the current revision again.',
     exportacionOcupada: 'Another export, save or process switch is still running. Export again when it finishes.',
+    formularioSinGuardar: 'Saved without what is still typed in the open form, which could not be recorded: it says why. Record it or cancel it there.',
     guardadoOcupado: 'An export, save or process switch is still running. Save again when it finishes.',
     errorProyectoCambio:
       'The project changed while the file was opening. Your changes are kept; open it again.',
@@ -1804,6 +1805,9 @@ export const en = {
     /** #803: after the map nodes when roles link a resource pool of the process. */
     confirmarBorrarEnRoles: (n: number, roles: string): string =>
       `${n === 1 ? '1 role loses its link' : `${n} roles lose their link`} to this process's resource pools: ${roles}`,
+    /** #970: after the roles when the process has KPI measurements (RM-05 § 10.4). */
+    confirmarBorrarMediciones: (n: number): string =>
+      `${n === 1 ? '1 KPI measurement of this process is kept' : `${n} KPI measurements of this process are kept`}. To delete ${n === 1 ? 'it' : 'them'}, open the KPI from «KPIs» in the File menu.`,
     /** Breadcrumb back from a called process (#461). */
     volverA: (nombre: string): string => `Back to ${nombre}`,
     /** Double-click on a call activity whose `calledElement` is not a process here (#461). */
@@ -3220,6 +3224,79 @@ export const en = {
       inherentLikelihood: 'Inherent likelihood', inherentImpact: 'Inherent impact', residualLikelihood: 'Residual likelihood', residualImpact: 'Residual impact',
       assessedOn: 'Assessed on', kind: 'Kind', method: 'Method', frequency: 'Frequency', key: 'Key control', evidenceRefs: 'Evidence (id)', 'evidenceRefs.name': 'Evidence', componentRefs: 'Components (id)', 'componentRefs.name': 'Components', dataFields: 'Data fields', relatesTo: 'Relations', 'relatesTo.name': 'Related entities',
       unit: 'Unit', target: 'Target', tolerance: 'Tolerance', direction: 'Direction', source: 'Source', metric: 'Metric', scenario: 'Scenario',
+    },
+  },
+  /** #970: entering, correcting, deleting and relabelling the values of a KPI (RM-05 § 4). */
+  valoresKpi: {
+    titulo: 'Record, delete and relabel values',
+    agregar: 'Add a value…',
+    nuevo: 'New value',
+    corregir: 'Correct a value',
+    acciones: 'Actions',
+    corregirFila: 'Correct…',
+    corregirDe: (valor: string): string => `Correct the value of ${valor}…`,
+    eliminarFila: 'Delete…',
+    eliminarDe: (valor: string): string => `Delete the value of ${valor}…`,
+    fecha: 'Date',
+    valor: 'Value',
+    lugar: 'Place',
+    otroLugar: 'Another process or element…',
+    proceso: 'Process',
+    elemento: 'Element',
+    procesoCompleto: 'The whole process',
+    elegir: 'Choose…',
+    sinElementos: 'The diagram of this process cannot be read, so its elements are not listed.',
+    fuente: 'Source',
+    fuentes: { manual: 'Manual: assessed by a person', observed: 'Observed: measured in operation' },
+    origen: 'Origin (optional)',
+    origenNota: 'Where the number comes from: a report, a system, a survey. It travels with every copy of the file, so it is not the place for a person’s name.',
+    futura: 'This date is after today. It will not be the last value, nor on the line, until that day.',
+    guardado: (n: number): string => (n === 1 ? 'Stored now, replaced when you save' : `Stored now for this date: ${n} values that differ, all replaced when you save`),
+    registrar: 'Record',
+    guardar: 'Save the correction',
+    fechaInvalida: 'Not recorded: write a full date that exists.',
+    valorInvalido: 'Not recorded: write a number, with a point for decimals.',
+    lugarSinElegir: 'Not recorded: choose the process it measures.',
+    origenLargo: (n: number): string => `Not recorded: the origin has ${n} characters and holds at most 200.`,
+    reemplazar: (fecha: string, n: number): string =>
+      (n === 1 ? `There is already another value for ${fecha}. Replace it?` : `There are already ${n} other values for ${fecha}. Replace them all with one?`),
+    yaNoEsta: 'The value you were correcting is not stored any more. Record this one as new?',
+    seDescarta: 'Discarded',
+    queda: 'Stays',
+    reemplazarSi: 'Replace',
+    conservar: 'Do not replace',
+    cambiado: 'What is stored changed. Check it and confirm again.',
+    registrado: (fecha: string, valor: string): string => `Recorded: ${valor}, ${fecha}.`,
+    sinCambio: 'That value was already recorded. Nothing changed.',
+    ocupado: 'Nothing was written: a file is being read or saved. Try again when it finishes.',
+    sinRegistrar: 'What you typed is not recorded. Record it, or do the same again to discard it.',
+    sinRegistrarCerrar: 'What you typed is not recorded. Record it, or close again to discard it.',
+    eliminarTodos: (n: number): string => `Delete every value of the KPI (${n})…`,
+    confirmarEliminar: (n: number, fecha: string, lugar: string): string =>
+      (n === 1 ? `Delete the value of ${fecha}? ${lugar}.` : `Delete the ${n} values of ${fecha}? ${lugar}.`),
+    confirmarTodos: (n: number): string => (n === 1 ? 'Delete the only value of this KPI?' : `Delete the ${n} values of this KPI, those of every series?`),
+    eliminarSi: (n: number): string => (n === 1 ? 'Delete the value' : `Delete ${n} values`),
+    eliminados: (n: number, deshacer: string): string => `${n === 1 ? '1 value deleted' : `${n} values deleted`}. «${deshacer}» brings ${n === 1 ? 'it' : 'them'} back.`,
+    nadaCambio: 'Nothing was changed: those values are not there any more.',
+    reetiquetar: (n: number, de: string | null, a: string | null): string =>
+      `${n === 1 ? '1 value' : `${n} values`} ${de === null ? 'without a unit' : `in «${de}»`}: ${a === null ? 'remove the unit' : `change the unit to «${a}»`}…`,
+    confirmarReetiquetar: (n: number, de: string | null, a: string | null): string =>
+      `${a === null ? 'Remove the unit' : 'Change the text of the unit'} ${de === null ? '(none)' : `«${de}»`}${a === null ? '' : ` to «${a}»`} in ${n === 1 ? '1 value' : `${n} values`}? The numbers are not converted: they stay as they are.`,
+    reetiquetarSi: 'Change the unit only',
+    reetiquetados: (n: number, deshacer: string): string => `Unit changed in ${n === 1 ? '1 value' : `${n} values`}; no number changed. «${deshacer}» puts the old unit back.`,
+    /** Why no value is recorded, by the engine's reason. */
+    rechazo: {
+      'no-kpi': 'Not recorded: this KPI is not in the catalog any more.',
+      'read-only': 'No value can be recorded: this version cannot read every field of this KPI.',
+      simulated: 'No value can be recorded: this KPI is simulated, and its value is read from a saved run.',
+      'no-source': 'Not recorded: choose whether the value is manual or observed.',
+      unreadable: (archivo: string): string => `No value can be recorded: the measurement file ${archivo} cannot be read and is kept as it is. Repair or remove it first.`,
+      invalid: 'Not recorded: the value is not valid.',
+      'no-process': (id: string): string => `Not recorded: the process ${id} is not in the repository any more. Choose another place.`,
+      'unit-mismatch': (de: string | null, ahora: string | null): string =>
+        `Not recorded: the unit of the KPI changed from ${de === null ? 'none' : `«${de}»`} to ${ahora === null ? 'none' : `«${ahora}»`} while you were typing. Check the number and record it again.`,
+      limitKpi: (max: number): string => `Not recorded: a KPI holds at most ${max} values.`,
+      limitRepository: (max: number): string => `Not recorded: a repository holds at most ${max} values.`,
     },
   },
   /** #967: the KPI form of the catalog panel, its delete and the import notice. */
