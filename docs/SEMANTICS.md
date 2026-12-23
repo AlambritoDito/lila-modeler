@@ -1562,7 +1562,7 @@ version 1 or 2 project: a warning never makes validation fail.
   A reference field of a catalog object (`unitRef`, `parentRef`, `ownerRef`) whose id matches
   no object of the type it expects gets the same code, with `found` when another type has the id.
 - `W-REF-DUPLICADA`: a list field of a catalog object names an id more than once (it counts once).
-  No type of this build has a list field yet.
+  In `relatesTo` of a data entity, only with the same label: with another one it is another relation.
 - `W-RIESGO-FUERA-DE-ESCALA` (#771): a pair of a risk's assessment holds a level above those of
   its scale. `<scale>` is the scale's id. The values are kept, never clamped.
 - `W-RIESGO-EVALUACION-INCOMPLETA` (#771): a pair with one value only, or values without

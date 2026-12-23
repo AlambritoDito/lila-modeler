@@ -166,7 +166,7 @@ describe('the sheet (§ 11)', () => {
 
   test('the columns, and one cell per list', () => {
     const table = catalogTable(productsHotel(), 'data-entity');
-    expect(table.columns).toEqual(['id', 'name', 'description', 'revision', 'ownerRef', 'ownerRef.name', 'dataFields', 'attributes']);
+    expect(table.columns).toEqual(['id', 'name', 'description', 'revision', 'ownerRef', 'ownerRef.name', 'dataFields', 'relatesTo', 'relatesTo.name', 'attributes']);
     expect(table.rows.map((row) => row[6])).toEqual(['Arrival: The first night\nNights', 'Full name\nE-mail: Where the invoice goes']);
   });
 

@@ -1567,7 +1567,7 @@ proyecto versión 1 o 2: un aviso nunca hace fallar la validación.
   `parentRef`, `ownerRef`) cuyo id no coincide con ningún objeto del tipo que espera recibe el mismo
   código, con `found` cuando otro tipo tiene el id.
 - `W-REF-DUPLICADA`: un campo de lista de un objeto del catálogo nombra un id más de una vez (cuenta
-  una). Ningún tipo de esta versión tiene todavía un campo de lista.
+  una). En `relatesTo` de una entidad de datos, solo con la misma etiqueta: con otra es otra relación.
 - `W-UNIDAD-EXTERNA` (#1005, [RM-06](SIPOC_AND_IMPACT.md) § 3): una unidad cuyo `external` no es
   `true` ni `false`. La unidad cuenta como no marcada, sigue editable y el valor se conserva. La
   entrada es `{ code, object, field: "external", message }`, después de los avisos de referencias de

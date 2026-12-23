@@ -99,7 +99,7 @@ describe('the sheets', () => {
       control: 'ownerRef ownerRef.name kind method frequency key evidenceRefs evidenceRefs.name',
       kpi: 'ownerRef ownerRef.name unit target tolerance direction frequency source metric scenario',
       product: 'ownerRef ownerRef.name componentRefs componentRefs.name',
-      'data-entity': 'ownerRef ownerRef.name dataFields',
+      'data-entity': 'ownerRef ownerRef.name dataFields relatesTo relatesTo.name',
     });
     for (const sheet of sheets) {
       expect(sheet.rows[0]!.slice(0, 4)).toEqual(['id', 'name', 'description', 'revision']);
