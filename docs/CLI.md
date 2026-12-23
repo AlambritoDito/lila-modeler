@@ -1248,7 +1248,8 @@ version, `records/process-version/<id>/`, is not a project: opening or saving it
 that does not resolve (`W-REGISTRO-AUSENTE`), a date that does not fit the state or a finding that is
 not open with an open action (`W-REGISTRO-ESTADO`), dates out of order (`W-REGISTRO-FECHAS`) and, past
 1,000, how many are left out (`W-REGISTRO-LIMITE`). Each entry is `{ code, file, field, message }`, the
-last one `{ code, count, message }`. An element of a saved version is not checked yet.
+last one `{ code, count, message }`. An element of a saved version is looked for in its frozen
+model, a changed one included; while a file of the version is missing, it gives no warning.
 
 The MCP tools accept a `.lila` the same way, and `patch_scenario` can write a scenario back into
 one (`docs/MCP.md`).

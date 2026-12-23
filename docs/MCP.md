@@ -35,7 +35,8 @@ its bytes while it is not edited, and is not edited by any tool (`E-MODELO-NO-UT
   `patch_scenario` refuses to write in the folder of a saved version (`E-VERSION`).
   While the quality records are on, `catalogWarnings` ends with theirs (`W-REGISTRO-AUSENTE`,
   `W-REGISTRO-ESTADO`, `W-REGISTRO-FECHAS`, `W-REGISTRO-LIMITE`), of the whole repository.
-  An element of a saved version is not checked yet.
+  An element of a saved version is looked for in its frozen model, a changed one included; while a file
+  of the version is missing, it gives no warning.
 - **`describe_process({ path | xml, process?, scenario?, locale? })`** returns the IR and a readable
   `resumen`: node counts, gateway outputs, lanes, flattened subprocesses, ignored processes
   and validation status. An optional scenario path resolves `extends` and adds referenced

@@ -191,7 +191,7 @@ export { impactReport } from './impact.js';
 export type { ImpactCycle, ImpactElement, ImpactMap, ImpactObject, ImpactProcess, ImpactReport } from './impact.js';
 export { impactReportCsv, impactReportWorkbook } from './impact-exports.js';
 export { lintCatalog, measurementWarnings, objectWarnings, qualityWarnings, versionWarnings } from './catalog-lint.js';
-export { isOverdue, qualityList, qualityShow, recordModels } from './quality-list.js';
+export { isOverdue, qualityList, qualityShow, recordModels, versionModelReader } from './quality-list.js';
 export type {
   QualityAnswerOptions,
   QualityCounts,

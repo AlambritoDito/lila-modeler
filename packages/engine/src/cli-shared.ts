@@ -39,6 +39,7 @@ import type { BaseTimeUnit } from './format.js';
 import { messages, type Locale } from './messages/index.js';
 import { lintCatalog, measurementWarnings, poolLinkWarnings, qualityWarnings, versionWarnings, type CatalogWarning } from './project/catalog-lint.js';
 import { poolLinkUses } from './project/pool-links.js';
+import { recordModels, versionModelReader } from './project/quality-list.js';
 import { withProcesses } from './project/repository.js';
 import { formatVersionOf } from './project/upgrade.js';
 import { isLilaPath } from './project-fs/paths.js';
@@ -236,12 +237,13 @@ export async function lilaCatalogWarnings(
   try {
     const { measurements: _measurements, qualityRecords: _records, ...document } = lila.document;
     const warnings = await lintCatalog(withProcesses(document, [lila.process]), undefined, { locale });
+    const models = await recordModels(lila.document, versionModelReader(lila.document, lila.readVersionFile));
     return [
       ...warnings.filter((w) => w.code !== 'W-ENLACE-POOL'),
       ...poolLinkWarnings(lila.document, poolLinkUses(lila.document), locale),
       ...(await measurementWarnings(lila.document, { locale })),
       ...versions,
-      ...(await qualityWarnings(lila.document, { locale })),
+      ...(await qualityWarnings(lila.document, { locale, models })),
     ];
   } catch {
     return versions.length > 0 ? versions : undefined;

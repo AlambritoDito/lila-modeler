@@ -35,6 +35,8 @@ import { GUEST_SATISFACTION, KPI_MISSING, kpiHotelLila } from './project/fixture
 import { BOOKING, BREAKFAST, GUEST, HOTEL_STAY, product, PRODUCT_MANAGER, productsHotelLila, RELATED_BOOKING, ROOM_NIGHT, WEEKEND_PACKAGE } from './project/fixtures/products-hotel.js';
 import { encodeLila as encodeLilaV1 } from './project/fixtures/lila-v1.js';
 import { hotelArchive, QUALITY_FILES, SWITCH_ENTRY } from './project/fixtures/quality-hotel.js';
+import { versionsQualityLila } from './project/fixtures/quality-versions.js';
+import { frozenEntry, RELEASED, versionsHotel } from './project/fixtures/versions-hotel.js';
 
 const HOTEL_SHA = '8cb86bba18cf1f3b69d11c88a05efd5edd6a78dac89a8e204dfdff60f0a27b29';
 const AUDITOR = 'role-h8ad7t0r3x5q';
@@ -513,6 +515,35 @@ test('lila validate (#1293): the warnings of quality records last, whatever --pr
 
   writeFileSync(file, hotelArchive({ ...QUALITY_FILES, [SWITCH_ENTRY]: '{"formatVersion": 1, "enabled": false}' }));
   expect((await lila('validate', file, '--process', 'check-in', '--json')).out).toBe(plain.out);
+});
+
+test('lila validate (#1293) on a repository with versions: exactly the two absent elements of the draft', async () => {
+  const path = join(scratch, 'versions-quality.lila');
+  writeFileSync(path, await versionsQualityLila());
+  const run = await lila('validate', path, '--process', 'check-in', '--json');
+  expect(run.err).toBe('');
+  const { catalogWarnings } = JSON.parse(run.out) as { catalogWarnings: { code: string; file?: string; field?: string; message: string }[] };
+  const file = 'records/quality-finding/constructor.json';
+  expect(catalogWarnings.filter((w) => w.code.startsWith('W-REGISTRO'))).toEqual(
+    ['__proto__', 'toString'].map((element) => ({
+      code: 'W-REGISTRO-AUSENTE', file, field: 'about',
+      message: `${file}: about names ${element} (process process-h1chk1n0a2b3), which is not in the repository; it is kept as it is.`,
+    })),
+  );
+
+  // The released version without the element its record names: said while its content can be read.
+  const hotel = await versionsHotel();
+  const model = frozenEntry(RELEASED, 'model.bpmn');
+  const changed = { [model]: hotel.files[model]!.replaceAll('Task_Verify', 'Task_Verifi') };
+  const absent = async (extra: Record<string, string | null>): Promise<number> => {
+    writeFileSync(path, await versionsQualityLila(extra));
+    const again = await lila('validate', path, '--process', 'check-in', '--json');
+    expect(again.code).toBe(run.code);
+    return (JSON.parse(again.out) as { catalogWarnings: { code: string }[] }).catalogWarnings.filter((w) => w.code === 'W-REGISTRO-AUSENTE').length;
+  };
+  expect(await absent(changed)).toBe(3);
+  expect(await absent({ ...changed, [frozenEntry(RELEASED, 'as-is.scenario.json')]: null })).toBe(2);
+  expect(await absent({ [model]: 'not a model' })).toBe(2);
 });
 
 test('lila catalog on a data entity (#1245): data fields as options, never JSON, and the refusals', async () => {
