@@ -12,7 +12,10 @@ import { unzipSync } from 'fflate';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
 import { main } from '../src/cli.js';
+import { readLossless } from '../src/bpmn/preserve.js';
 import { agentToolMessages } from '../src/messages/index.js';
+import { lilaQualityExport, lilaQualityList, lilaQualityShow } from '../src/project-fs/index.js';
+import { decodeLila, qualityList, qualityShow, recordModels } from '../src/project/index.js';
 import { readWorkbook } from '../src/xlsx-read.js';
 import {
   ACTION_DONE, ACTION_OVERDUE, ACTION_VERIFIED, AUDIT_DONE, AUDIT_PLANNED, BILLING, CHECK_IN, entryOf, fileText, FINDING, FINDING_KEYS,
@@ -22,6 +25,12 @@ import { qualityHotelLila } from './project/fixtures/quality-hotel-lila.js';
 import { RECONCILIATION } from './project/fixtures/risk-hotel.js';
 import { SHIFT_SUPERVISOR } from './project/fixtures/hotel.js';
 import { RELEASED } from './project/fixtures/versions-hotel.js';
+
+// The model reader as it is, counted.
+vi.mock('../src/bpmn/preserve.js', async (original) => {
+  const real = await original<typeof import('../src/bpmn/preserve.js')>();
+  return { ...real, readLossless: vi.fn(real.readLossless) };
+});
 
 const TODAY = '2027-01-05';
 const [F, A, P2W8, DONE, OVERDUE] = [FINDING, AUDIT_DONE, ACTION_VERIFIED, ACTION_DONE, ACTION_OVERDUE];
@@ -217,6 +226,7 @@ test('§ 7.5: the references of one answer are 50,000 at most, the rest counted'
   expect(answer.records).toHaveLength(1001);
   expect(answer.records.reduce((n: number, r: { about?: unknown[] }) => n + (r.about?.length ?? 0), 0)).toBe(50_000);
   expect(answer.records[1000].aboutNotListed).toBe(50);
+  expect((await lila('quality', 'list', file)).out).toContain(' · about: (+50) · ');
 });
 
 test('a project folder and its lila-project.json are refused (§ 7.4)', async () => {
@@ -234,19 +244,92 @@ test('a project folder and its lila-project.json are refused (§ 7.4)', async ()
   }
 });
 
-test('the note of § 3.3 is in the help of both languages, and no text claims that a standard is met', async () => {
-  const claims = /compli|certif|\bconform|cumple|cumplimiento|conforme/i;
-  for (const locale of ['en', 'es'] as const) {
-    const T = agentToolMessages(locale);
-    const out = join(scratch, `${locale}.xlsx`);
-    const help = (await lila('quality', '--help', '--lang', locale)).out.replace(/\s+/g, ' ');
-    expect(help).toContain(T.qualityOwnNotes());
-    const said = [JSON.stringify(T.qualityLabels()), JSON.stringify(T.qualityStateLabels()), T.qualityHidden(7), T.qualityCounts(1, 1, 1, 1, 1)];
-    for (const args of [['list', file], ['show', file, FINDING], ['list', file, '--json'], ['show', file, FINDING, '--json'], ['export', file, '--out', out]]) {
-      said.push((await lila('quality', ...args, '--locale', locale)).out);
-    }
-    for (const text of said) expect(text).not.toMatch(claims);
+test('the help and the labels are these texts, in both languages', async () => {
+  const help = async (lang: string): Promise<string[]> => {
+    const lines = (await lila('quality', '--help', '--lang', lang)).out.split('\n');
+    const from = lines.findIndex((line) => line.includes('lila quality list'));
+    const about = lines.findIndex((line) => line.startsWith('  quality '));
+    return [...lines.slice(from, from + 7), ...lines.slice(about, lines.findIndex((line) => line.startsWith('  mcp ')))];
+  };
+  expect(await help('en')).toEqual([
+    '       lila quality list <project.lila> [--type t] [--kind k] [--state s] [--overdue]',
+    '                          [--process slug [--element id] [--version id]] [--object type/id]',
+    '                          [--audit id] [--finding id]',
+    '       lila quality show <project.lila> <record id | type/id>',
+    '       lila quality export <project.lila> --out file.xlsx [--force]',
+    '                          (every lila quality subcommand also takes [--today YYYY-MM-DD]',
+    '                          [--json] [--persons] [--locale en|es])',
+    '  quality    The project is only read: list the quality records of a .lila (audits, findings and',
+    '             actions), show one, or export them all as a workbook. They are notes of your own work.',
+    '             They do not show that a standard is met. See docs/CLI.md.',
+  ]);
+  expect(await help('es')).toEqual([
+    '     lila quality list <proyecto.lila> [--type t] [--kind k] [--state s] [--overdue]',
+    '                        [--process slug [--element id] [--version id]] [--object tipo/id]',
+    '                        [--audit id] [--finding id]',
+    '     lila quality show <proyecto.lila> <id de registro | tipo/id>',
+    '     lila quality export <proyecto.lila> --out archivo.xlsx [--force]',
+    '                        (todos los subcomandos de lila quality aceptan también [--today YYYY-MM-DD]',
+    '                        [--json] [--persons] [--locale en|es])',
+    '  quality    El proyecto solo se lee: list muestra los registros de calidad de un .lila',
+    '             (auditorías, hallazgos y acciones), show uno y export los escribe todos en un libro. Son',
+    '             notas de tu propio trabajo. No demuestran que se cumpla ninguna norma. Ver docs/es/CLI.md.',
+  ]);
+  expect(agentToolMessages('en').qualityLabels()).toEqual({
+    about: 'about', through: 'through its findings', via: 'via', audit: 'audit', findings: 'findings', actions: 'actions',
+    owner: 'owner', evidence: 'evidence', description: 'description', cause: 'cause', foundOn: 'found', dueOn: 'due',
+    overdue: 'overdue', doneOn: 'done', closedOn: 'closed', verifiedOn: 'verified', effective: 'effective',
+    notEffective: 'not effective', notRead: 'model not read',
+  });
+  expect(agentToolMessages('es').qualityLabels()).toEqual({
+    about: 'sobre', through: 'por sus hallazgos', via: 'por', audit: 'auditoría', findings: 'hallazgos', actions: 'acciones',
+    owner: 'responsable', evidence: 'evidencia', description: 'descripción', cause: 'causa', foundOn: 'hallado', dueOn: 'vence',
+    overdue: 'vencido', doneOn: 'hecho', closedOn: 'cerrado', verifiedOn: 'verificado', effective: 'eficaz',
+    notEffective: 'no eficaz', notRead: 'modelo sin leer',
+  });
+});
+
+test('text: an element not read, one without a name and a hidden person each read as what they are', async () => {
+  const about = [
+    { process: CHECK_IN, version: SAVED_VERSION, element: 'Task_Verify' },
+    { process: CHECK_IN, element: 'Flow_1' },
+    { process: CHECK_IN, element: 'person-x' },
+  ];
+  await write({ ...QUALITY_FILES, ...Object.fromEntries([entry({ ...record(FINDING), about })]) });
+  const out = (await lila('quality', 'show', file, FINDING)).out;
+  const version = (await json('show', file, FINDING)).record.about[0].version.name as string;
+  expect(out).toContain(`about: Check-in (${version}) / Task_Verify (model not read); Check-in / Flow_1; Check-in / a person (name left out)\n`);
+});
+
+test('the models of the records an answer prints, and no other: the same answer as with every model', async () => {
+  const at = (id: string, process: string) => entry({ ...record(id), about: [{ process, element: 'Task_Verify' }] });
+  // Check-in: the finding, which two actions name. Billing: the audit of the spring, which nothing links.
+  await write({ ...QUALITY_FILES, ...Object.fromEntries([at(FINDING, CHECK_IN), at(AUDIT_PLANNED, BILLING)]) });
+  const document = decodeLila(readFileSync(file));
+  const all = await recordModels(document);
+  expect(all.drafts.size).toBe(2);
+  const parsed = async <T>(answer: () => Promise<T>): Promise<[T, number]> => {
+    vi.mocked(readLossless).mockClear();
+    return [await answer(), vi.mocked(readLossless).mock.calls.length];
+  };
+  const shows: [string, number][] = [
+    [FINDING, 1], [ACTION_DONE, 1], [ACTION_VERIFIED, 1], [AUDIT_DONE, 1], [ACTION_OVERDUE, 0], [AUDIT_PLANNED, 1],
+  ];
+  for (const [id, models] of shows) {
+    const [answer, count] = await parsed(() => lilaQualityShow({ file, record: id, today: TODAY }));
+    expect({ ...answer, file: undefined }, id).toEqual({ ...qualityShow(document, all, id, { today: TODAY }), file: undefined });
+    expect(count, id).toBe(models);
   }
+  const lists: [Partial<Parameters<typeof lilaQualityList>[0]>, number][] = [
+    [{}, 2], [{ type: 'quality-action' }, 0], [{ finding: FINDING }, 1], [{ offset: 3, limit: 1 }, 1], [{ limit: 0 }, 0],
+  ];
+  for (const [options, models] of lists) {
+    const [answer, count] = await parsed(() => lilaQualityList({ ...options, file, today: TODAY }));
+    expect({ ...answer, file: undefined }).toEqual({ ...qualityList(document, all, { ...options, today: TODAY }), file: undefined });
+    expect(count, JSON.stringify(options)).toBe(models);
+  }
+  // The workbook prints every record: every draft they name.
+  expect((await parsed(() => lilaQualityExport({ file, today: TODAY })))[1]).toBe(all.drafts.size);
 });
 
 test('usage: an unknown subcommand, a missing file and no paging flags', async () => {

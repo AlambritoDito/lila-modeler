@@ -19,10 +19,12 @@ import {
   type QualityListOptions,
   type QualityShow,
   type QualityShowOptions,
+  type RecordModels,
 } from '../project/quality-list.js';
 import { RecordError, recordProblemText } from '../project/quality-ops.js';
 import { qualityWorkbook, type QualityLeftOut, type QualityLossy } from '../project/quality-sheets.js';
 import { processesOf } from '../project/repository.js';
+import type { ProjectDocument } from '../project/types.js';
 import { workbook } from '../xlsx.js';
 import { today as localToday } from './exports.js';
 import { openLilaProject } from './input.js';
@@ -47,9 +49,18 @@ async function open(file: string, today: string | undefined, locale: Locale) {
   const day = today ?? localToday();
   if (!isDate(day)) throw new Error(agentToolMessages(locale).kpiBadDate(day));
   const { file: path, document } = await openLilaProject(file, { locale });
+  return { path, document, today: day };
+}
+
+/** For the first reading of an answer, which says what it prints: filters and order use no model (§ 7.1). */
+const UNREAD: RecordModels = { drafts: new Map(), versions: new Map() };
+
+/** The models of the records an answer prints, so no other is parsed. */
+function modelsOf(document: ProjectDocument, printed: readonly { readonly type: string; readonly id: string }[]): Promise<RecordModels> {
+  const keys = new Set(printed.map(({ type, id }) => `${type}/${id}`));
+  const qualityRecords = (document.qualityRecords ?? []).filter(({ type, id }) => keys.has(`${type}/${id}`));
   // #1224: `readVersion` goes here, as the second argument.
-  const models = await recordModels(document);
-  return { path, document, models, today: day };
+  return recordModels({ ...document, qualityRecords });
 }
 
 /** A refusal of § 9.2 in the language of the call; anything else as it is. */
@@ -67,17 +78,24 @@ export async function lilaQualityList(request: LilaQualityListRequest): Promise<
   const { file, today, process, ...options } = request;
   const read = await open(file, today, locale);
   const slugged = process === undefined ? undefined : processesOf(read.document).find((p) => p.slug === process)?.id;
-  return inLocale(locale, () => ({
-    file: read.path,
-    ...qualityList(read.document, read.models, { ...options, process: slugged ?? process, today: read.today }),
-  }));
+  const list = (models: RecordModels): QualityList =>
+    inLocale(locale, () => qualityList(read.document, models, { ...options, process: slugged ?? process, today: read.today }));
+  const models = await modelsOf(read.document, list(UNREAD).records);
+  return { file: read.path, ...list(models) };
 }
 
 export async function lilaQualityShow(request: LilaQualityShowRequest): Promise<{ readonly file: string } & QualityShow> {
   const locale = request.locale ?? 'en';
   const { file, record, today, ...options } = request;
   const read = await open(file, today, locale);
-  return inLocale(locale, () => ({ file: read.path, ...qualityShow(read.document, read.models, record, { ...options, today: read.today }) }));
+  const show = (models: RecordModels): QualityShow =>
+    inLocale(locale, () => qualityShow(read.document, models, record, { ...options, today: read.today }));
+  const unread = show(UNREAD);
+  // `through` comes from the findings of an action.
+  const own = read.document.qualityRecords!.find((r) => r.type === unread.record.type && r.id === unread.record.id)!;
+  const findings = own.type === 'quality-action' ? ((own.findingRefs as readonly string[] | undefined) ?? []) : [];
+  const models = await modelsOf(read.document, [unread.record, ...unread.linked, ...findings.map((id) => ({ type: 'quality-finding', id }))]);
+  return { file: read.path, ...show(models) };
 }
 
 /** The entries of `leftOut`, and of `lossy`, an answer holds (§ 7.5). */
@@ -111,8 +129,10 @@ export interface LilaQualityExport {
 export async function lilaQualityExport(request: LilaQualityExportRequest): Promise<LilaQualityExport> {
   const locale = request.locale ?? 'en';
   const read = await open(request.file, request.today, locale);
+  // The workbook prints every record.
+  const models = await modelsOf(read.document, read.document.qualityRecords ?? []);
   const { sheets, leftOut, lossy } = inLocale(locale, () =>
-    qualityWorkbook(read.document, read.models, { today: read.today, persons: request.persons, locale }),
+    qualityWorkbook(read.document, models, { today: read.today, persons: request.persons, locale }),
   );
   const rows = sheets.reduce((n, sheet) => (sheet.name.startsWith('quality-') ? n + sheet.rows.length : n), 0);
   return {

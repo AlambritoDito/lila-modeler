@@ -185,7 +185,8 @@ export function isOverdue(record: QualityRecord, today: string): boolean {
 
 /**
  * The ids of every element of the model, those that `annotatableElements` does not walk included (data
- * inputs, event definitions…). The diagram (shapes and edges) is not the model.
+ * inputs, event definitions…). The diagram (shapes and edges) is not the model, and neither is what
+ * `extensionElements` holds (the ids of attribute definitions, say).
  */
 async function elementNames(xml: string): Promise<Elements> {
   const { root } = await readLossless(xml, { readOnly: true });
@@ -198,7 +199,7 @@ async function elementNames(xml: string): Promise<Elements> {
     const { properties = [] } = (element.$descriptor ?? {}) as { properties?: readonly { name: string; isReference?: boolean; isVirtual?: boolean }[] };
     for (const property of properties) {
       // A reference points at an element that another property contains.
-      if (property.isReference || property.isVirtual || property.name === 'diagrams') continue;
+      if (property.isReference || property.isVirtual || property.name === 'diagrams' || property.name === 'extensionElements') continue;
       for (const child of [(element as unknown as Record<string, unknown>)[property.name]].flat()) {
         if (typeof child === 'object' && child !== null && '$type' in child) open.push(child as ModdleElement);
       }

@@ -217,13 +217,13 @@ const ES_USAGE = `Uso: lila validate <archivo.bpmn|proyecto.lila> [--process slu
                         [--xlsx salida.xlsx [--force]] [--locale en|es] y, salvo impact, [--persons])
      lila map list <proyecto.lila|carpeta> [--json] [--locale en|es]
      lila map show <proyecto.lila|carpeta> <id de mapa> [--json] [--locale en|es]
-       lila quality list <proyecto.lila> [--type t] [--kind k] [--state s] [--overdue]
-                          [--process slug [--element id] [--version id]] [--object tipo/id]
-                          [--audit id] [--finding id]
-       lila quality show <proyecto.lila> <id de registro | tipo/id>
-       lila quality export <proyecto.lila> --out archivo.xlsx [--force]
-                          (todos los subcomandos de lila quality aceptan también [--today YYYY-MM-DD]
-                          [--json] [--persons] [--locale en|es])
+     lila quality list <proyecto.lila> [--type t] [--kind k] [--state s] [--overdue]
+                        [--process slug [--element id] [--version id]] [--object tipo/id]
+                        [--audit id] [--finding id]
+     lila quality show <proyecto.lila> <id de registro | tipo/id>
+     lila quality export <proyecto.lila> --out archivo.xlsx [--force]
+                        (todos los subcomandos de lila quality aceptan también [--today YYYY-MM-DD]
+                        [--json] [--persons] [--locale en|es])
      lila kpi status <proyecto.lila> [--process slug] [--today YYYY-MM-DD]
      lila kpi export <proyecto.lila> --out archivo.xlsx|archivo.csv [--force]
      lila kpi import <proyecto.lila> <hoja.xlsx|hoja.csv> [--replace] [--dry-run]

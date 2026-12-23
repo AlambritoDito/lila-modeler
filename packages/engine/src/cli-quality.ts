@@ -22,16 +22,21 @@ const printable = (line: string): string => line.replace(/(?!\t)\p{Cc}/gu, (c) =
 function parts(row: QualityDetail, locale: Locale): string[] {
   const T = agentToolMessages(locale);
   const L = T.qualityLabels();
-  const named = ({ id, name, resolved }: QualityReference): string => name ?? (resolved === false ? `${id} (${T.insightNotFound()})` : id);
+  // Without a name: what is missing and an element of a model that was not read say so, a hidden person nothing.
+  const named = ({ id, name, resolved }: QualityReference): string => {
+    if (name !== null) return name;
+    if (resolved === true || id === T.insightPersonHidden()) return id;
+    return `${id} (${resolved === null ? L.notRead : T.insightNotFound()})`;
+  };
   const target = (entry: QualityTarget): string => {
     if ('object' in entry) return `${entry.object.type} ${named(entry.object)}`;
     const version = entry.version === undefined ? '' : ` (${named(entry.version)})`;
     const element = entry.element === undefined ? '' : ` / ${named(entry.element)}`;
     return `${named(entry.process)}${version}${element}`;
   };
-  const rest = (count: number | undefined): string => (count === undefined ? '' : ` (+${count})`);
+  // A list may be cut to nothing: then the count stands alone.
   const list = <Item>(label: string, items: readonly Item[] | undefined, one: (item: Item) => string, left: number | undefined): string[] =>
-    items === undefined ? [] : [`${label}: ${items.map(one).join('; ')}${rest(left)}`];
+    items === undefined ? [] : [`${label}: ${[items.map(one).join('; '), left === undefined ? '' : `(+${left})`].filter(Boolean).join(' ')}`];
   const date = (label: string, value: string | undefined): string[] => (value === undefined ? [] : [`${label} ${value}`]);
   return [
     T.qualityStateLabels()[row.type][row.state] ?? row.state,
