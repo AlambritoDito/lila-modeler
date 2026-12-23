@@ -18,7 +18,7 @@ const zip = (files) => zipSync(Object.fromEntries(Object.entries(files).map(([na
 
 export const KPI = 'kpi-h1w41tt1m300';
 
-/** Writes `hotel.lila`, `lossy.lila`, `problems.lila`, `import.bpmn` and `unreadable.lila` into `folder`. */
+/** Writes `hotel.lila`, `lossy.lila`, `problems.lila`, `broken.lila`, `import.bpmn` and `unreadable.lila` into `folder`. */
 export async function writeFixtures(folder) {
   const { riskHotelRepository } = await load('apps/web/src/RiskHotel.fixture.ts');
   const { AUDITOR } = await load('apps/web/src/RaciView.fixture.ts');
@@ -68,6 +68,8 @@ export async function writeFixtures(folder) {
   writeFileSync(join(folder, 'lossy.lila'), zip({ ...files, [model]: strToU8(lossy), ...without('check-in', 'Task_Greet'), ...without('billing', 'Task_Invoice') }));
 
   writeFileSync(join(folder, 'problems.lila'), zip({ ...files, 'maps/map-br0k3n000001.json': strToU8('{') }));
+  // The same project with a first process that is not BPMN: it is read, and then does not open.
+  writeFileSync(join(folder, 'broken.lila'), zip({ ...files, [model]: strToU8('This is not BPMN.') }));
   writeFileSync(join(folder, 'import.bpmn'), strFromU8(files['processes/check-out/model.bpmn']));
 
   writeFileSync(join(folder, 'unreadable.lila'), 'This is not a project.\n');

@@ -94,6 +94,38 @@ export function pageSetup(epoch) {
   };
 }
 
+/**
+ * Runs in the page when a script asks for it: a stand-in for the file pickers of Chrome and Edge,
+ * over files in memory. `__disk.save` and `__disk.open` are the names the next pickers answer, or
+ * `null` when they are closed without choosing; `__disk.full` makes a write fail. Each question and
+ * each write is told to `__event`, which the script provides.
+ */
+export function filePickers() {
+  const disk = { files: {}, times: {}, save: null, open: null, full: false };
+  const chosen = async (name) => {
+    window.__event(name === null ? 'a file picker, closed' : `a file picker: ${name}`);
+    if (name === null) throw new DOMException('closed', 'AbortError');
+    return disk.handle(name);
+  };
+  disk.put = (name, bytes) => { disk.files[name] = bytes; disk.times[name] = (disk.times[name] ?? 0) + 1; };
+  disk.handle = (name) => ({
+    kind: 'file', name,
+    getFile: async () => new File([disk.files[name] ?? ''], name, { lastModified: disk.times[name] ?? 0 }),
+    queryPermission: async () => 'granted',
+    createWritable: async () => {
+      let bytes;
+      return {
+        write: async (data) => { if (disk.full) throw new Error('The disk is full.'); bytes = data; },
+        close: async () => { disk.put(name, bytes); window.__event(`wrote ${name}`); },
+        abort: async () => {},
+      };
+    },
+  });
+  window.__disk = disk;
+  window.showSaveFilePicker = () => chosen(disk.save);
+  window.showOpenFilePicker = async () => [await chosen(disk.open)];
+}
+
 /** A new profile with the app loaded; `events` collects what the page asked the browser for. */
 export async function newApp(browser, url, options = {}) {
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'en-US', timezoneId: 'UTC', reducedMotion: 'reduce', acceptDownloads: true, ...options });

@@ -25,7 +25,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 
 import { writeFixtures } from './classic-fixture.mjs';
-import { compareFiles, launchBrowser, newApp, Record, readState, seedOf, settle, textOrHash, unzipEntries } from './classic-shared.mjs';
+import { compareFiles, filePickers, launchBrowser, newApp, Record, readState, seedOf, settle, textOrHash, unzipEntries } from './classic-shared.mjs';
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
 
@@ -850,6 +850,139 @@ async function opening(s) {
   await s.files();
 }
 
+/** What a cancelled or failed open, save, import or export leaves, with the file pickers of Chrome; and the keys while something is open. */
+async function webFiles(s) {
+  await s.start();
+  await s.page.exposeFunction('__event', (event) => { s.app.events.push(event); });
+  await s.page.evaluate(filePickers);
+  const { edit, answer, choose } = fileSteps(s);
+  const set = (values) => s.page.evaluate((v) => { Object.assign(window.__disk, v); }, values);
+  const put = (name, file) => s.page.evaluate(([n, text]) => window.__disk.put(n, Uint8Array.from(atob(text), (c) => c.charCodeAt(0))), [name, readFileSync(join(s.fixtures, file)).toString('base64')]);
+  const launch = (name) => () => s.page.evaluate((n) => window.__launch({ files: [window.__disk.handle(n)] }), name);
+  /** Records what `name` holds now. */
+  const disk = async (step, name) => {
+    const text = await s.page.evaluate(async (n) => {
+      const bytes = new Uint8Array(await new Blob([window.__disk.files[n]]).arrayBuffer());
+      let out = '';
+      for (const b of bytes) out += String.fromCharCode(b);
+      return btoa(out);
+    }, name);
+    s.record.write(s.part, `${step}: ${name}`, { files: unzipEntries(Buffer.from(text, 'base64')) });
+  };
+  const events = (...expected) => (a) => JSON.stringify(a.events) === JSON.stringify(expected) || `${JSON.stringify(a.events)} instead of ${JSON.stringify(expected)}`;
+  const says = (text) => (a) => a.status.includes(text) || `the status bar says “${a.status}”`;
+  const save = () => s.key('Control+s');
+  const saveAs = () => s.key('Control+Shift+S');
+
+  // Save: closed, failed, written, and to which file.
+  await edit('First');
+  await s.step('close the save picker', save, { expect: both(events('a file picker, closed'), unsaved, has('First')) });
+  await s.step('close the picker of Save and continue', async () => { await s.menu('New'); await answer('Save and continue')(); }, { expect: both(events('a file picker, closed'), unsaved, has('First'), question) });
+  await s.step('back from Save and continue', answer('Cancel'), { expect: both(answered, unsaved) });
+  await set({ save: 'one.lila', full: true });
+  await s.step('a save that fails', save, { expect: both(events('a file picker: one.lila'), unsaved, says('The disk is full.')) });
+  await s.step('Save and continue that fails', async () => { await s.menu('New'); await answer('Save and continue')(); }, { expect: both(events('a file picker: one.lila'), unsaved, has('First'), question) });
+  await s.step('back from the one that fails', answer('Cancel'), { expect: both(answered, unsaved) });
+  await set({ full: false });
+  await s.step('save to a new file', save, { expect: both(events('a file picker: one.lila', 'wrote one.lila'), saved, (a) => !a.status.includes('The disk is full.') || 'the notice is still there') });
+  await edit('Second');
+  await s.step('save again', save, { expect: both(events('wrote one.lila'), saved) });
+  await edit('Third');
+  await set({ save: null });
+  await s.step('close the picker of Save as', saveAs, { expect: both(events('a file picker, closed'), unsaved) });
+  await set({ save: 'two.lila' });
+  await s.step('save as another file', saveAs, { expect: both(events('a file picker: two.lila', 'wrote two.lila'), saved) });
+  await edit('Fourth');
+  await s.step('save after save as', save, { expect: both(events('wrote two.lila'), saved) });
+  await disk('save after save as', 'one.lila');
+  await disk('save after save as', 'two.lila');
+  await edit('Fifth');
+  await s.page.evaluate(() => { window.__disk.times['two.lila'] += 1; });
+  await s.step('save over a file changed outside', save, { expect: both(events(), unsaved, says('two.lila')) });
+
+  // Open: closed, failed in two ways, with unsaved work and without it. Save goes on to the file it had.
+  await put('mine.lila', 'hotel.lila');
+  await put('broken.lila', 'broken.lila');
+  await put('unreadable.lila', 'unreadable.lila');
+  await s.step('close the open picker', async () => { await s.menu('Open'); await answer('Discard')(); }, { expect: both(events('a file picker, closed'), unsaved, has('Fifth')) });
+  await set({ open: 'mine.lila' });
+  await s.step('open from the picker', async () => { await s.menu('Open'); await answer('Discard')(); }, { expect: both(events('a file picker: mine.lila'), saved, has('Greet guest')) });
+  for (const name of ['broken.lila', 'unreadable.lila']) {
+    await edit(`Before ${name}`);
+    await set({ open: name });
+    const kept = both(unsaved, has(`Before ${name}`), (a, b) => a.status !== b.status || 'no notice');
+    await s.step(`open ${name}`, async () => { await s.menu('Open'); await answer('Discard')(); }, { expect: both(events(`a file picker: ${name}`), kept) });
+    await s.step(`save after ${name}`, save, { expect: both(events('wrote mine.lila'), saved) });
+    await s.step(`launch ${name}`, launch(name), { expect: (a, b) => a.status !== b.status || 'no notice' });
+    await edit(`After ${name}`);
+    await s.step(`save after launching ${name}`, save, { expect: both(events('wrote mine.lila'), saved) });
+  }
+  await disk('save after two that fail', 'mine.lila');
+  await edit('Before a launch');
+  await s.step('launch a file behind a question', async () => { await s.menu('New'); await launch('one.lila')(); }, { expect: both(question, has('Before a launch')) });
+  await s.step('back from the question', answer('Cancel'), { expect: both(answered, unsaved, has('Before a launch')) });
+
+  // Import: closed, failed, and a save that has no file yet.
+  const importing = async () => { await s.menu('Import BPMN…'); await answer('Discard')(); };
+  await s.step('leave the import chooser open', importing, { expect: events('file chooser') });
+  await s.step('keys while it is open', async () => { await s.key('Control+o'); await s.key('Control+s'); }, { expect: events() });
+  await s.step('close the import chooser', () => s.app.chooser.element().dispatchEvent('cancel'), { expect: both(events(), unsaved, has('Before a launch')) });
+  await choose('import a file that is not BPMN', importing, 'unreadable.lila', { expect: both(unsaved, has('Before a launch'), says('Could not open the diagram')) });
+  await s.step('save after a failed import', save, { expect: both(events('wrote mine.lila'), saved, (a) => !a.status.includes('Could not open') || 'the notice is still there') });
+  await choose('import with nothing to lose', () => s.menu('Import BPMN…'), 'import.bpmn', { expect: both(has('Notify partner'), saved) });
+  await set({ save: 'imported.lila' });
+  await s.step('save what was imported', save, { expect: both(events('a file picker: imported.lila', 'wrote imported.lila'), saved) });
+  await set({ save: null });
+  await s.step('New, and close its picker', () => s.menu('New'), { expect: both(events('a file picker, closed'), saved, has('Notify partner')) });
+  await set({ open: 'mine.lila' });
+  await s.step('open the Hotel again', () => s.menu('Open'), { expect: both(events('a file picker: mine.lila'), saved, has('Before a launch')) });
+
+  // An export that fails says so and lets the next one through.
+  const exports = ['Export .bpmn', 'Export diagram as SVG', 'Export diagram as PNG', 'Export process document (Word)', 'Export process document (HTML)'];
+  await s.page.evaluate(() => { window.__url = URL.createObjectURL; URL.createObjectURL = () => { throw new Error(window.__noRoom); }; });
+  for (const what of exports) {
+    await s.step(`${what}, which fails`, async () => { await s.page.evaluate((text) => { window.__noRoom = text; }, `No room for ${what}`); await s.menu(what); }, { expect: both(events(), says(`No room for ${what}`)) });
+  }
+  await s.page.evaluate(() => { URL.createObjectURL = window.__url; });
+  await s.step('export after the failures', () => s.save(() => s.menu('Export process document (HTML)')), { expect: (a) => !a.status.includes('No room') || 'the notice is still there' });
+
+  // Keys while something is open do nothing behind it.
+  const behind = (a, b) => ['mode', 'file', 'dialogs', 'canvas', 'selection', 'layout', 'running', 'prints'].find((k) => JSON.stringify(a[k]) !== JSON.stringify(b[k])) ?? true;
+  const still = both(events(), (a, b) => behind(a, b) === true || `“${behind(a, b)}” changed`);
+  await edit('Behind a dialog');
+  await s.step('the catalog over a selected task', async () => { await s.select('Task_Greet'); await s.menu('Catalog…'); }, { expect: question });
+  for (const key of ['Control+Enter', 'Control+s', 'Control+Shift+S', 'Control+o', 'Control+k', 'Control+p', 'Control+z', 'Control+0', 'Control+Comma', 'Control+Shift+B']) {
+    await s.step(`${key} behind the catalog`, () => s.key(key), { expect: still });
+  }
+  // These are typing in a field: they are pressed on a button.
+  await s.page.focus('dialog[open] button:text-is("Close")');
+  for (const key of ['Alt+2', 'Alt+Shift+l', 'F2', 'Delete']) await s.step(`${key} behind the catalog`, () => s.key(key), { expect: still });
+  await s.step('close the catalog', () => s.key('Escape'), { expect: both(answered, unsaved) });
+  await s.step('the question of New', () => s.menu('New'), { expect: question });
+  for (const key of ['Control+Enter', 'Control+s', 'Control+o', 'Control+z']) await s.step(`${key} behind the question`, () => s.key(key), { expect: still });
+  await s.step('close the question', () => s.key('Escape'), { expect: both(answered, unsaved) });
+  await s.step('the command palette', () => s.key('Control+k'), { expect: question });
+  await s.step('Control+s behind the palette', save, { expect: still });
+  await s.step('close the palette', () => s.key('Escape'), { expect: both(answered, unsaved) });
+  // Escape is the menu's first, then the run's.
+  await s.step('a run, and the File menu', async () => { await s.hold(true); await s.page.click('button.ejecutar'); await s.page.click('details.menu-archivo > summary'); }, { busy: true, expect: (a) => (a.running && a.menus.length === 1) || 'no run behind the menu' });
+  await s.step('Escape closes the menu', () => s.key('Escape'), { busy: true, expect: (a) => (a.running && a.menus.length === 0) || 'the run stopped' });
+  await s.step('Escape stops the run', () => s.key('Escape'), { expect: (a) => !a.running || 'the run goes on' });
+  await s.hold(false);
+  // The detached window passes on only some keys.
+  await s.step('detach the scenario panel', async () => {
+    await s.mode('Simulate');
+    const popup = s.page.waitForEvent('popup');
+    await s.page.click('button.desacoplar:visible');
+    s.app.panel = await popup;
+    await s.app.panel.waitForSelector('button');
+  });
+  await s.step('Control+o in its window', () => s.app.panel.keyboard.press('Control+o'), { expect: still });
+  await s.step('Control+s in its window', () => s.app.panel.keyboard.press('Control+s'), { expect: both(events('wrote mine.lila'), saved) });
+  await s.step('dock it', () => s.page.click('button.desacoplar:visible'));
+  await disk('the end', 'mine.lila');
+}
+
 /** Moving between processes and maps: the way back, the outline, what a map does not let one do. */
 async function navigation(s) {
   await s.start();
@@ -1206,7 +1339,7 @@ export const PARTS = {
   'map-undo': [mapUndo],
   'catalog-undo': [catalogUndo, catalogDoors],
   'process-change': [processChange, navigation],
-  'save-open': [saveOpen, leaving, opening, results, shell],
+  'save-open': [saveOpen, leaving, opening, webFiles, results, shell],
 };
 
 // --- the script ------------------------------------------------------------------------------------
