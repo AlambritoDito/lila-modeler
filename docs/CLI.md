@@ -236,6 +236,15 @@ RACI matrix:
   has that same entry. Entries written by hand on the pool of the process are removed from it, and
   the answer says how many (`removedFromPools` in `--json`, where `before` and `after` list the
   suppliers and customers of the process).
+- `--uses product=<id>|data-entity=<id>` and `--makes …` (repeatable) replace the products and data
+  entities the element uses or makes ([PRODUCTS_AND_DATA.md](PRODUCTS_AND_DATA.md) § 5);
+  `--clear-uses` and `--clear-makes` empty them. Together with the option of the same list they are
+  a usage error. Any element that takes `--ref` takes them, the process and a pool included, and
+  they are written on the element named; on a process inside a pool they are refused, as `--ref`
+  is. The text is split at the first `=`; an empty id is refused, and one the catalog does not have
+  is written (`lila validate` reports it). Another type is refused unless the element already has
+  that entry in that list. The answer lists `Uses` and `Makes` only for the lists the call writes;
+  `before` and `after` of `--json` hold the element's `uses` and `makes`.
 - `lila process raci <project.lila>` prints the RACI matrix: a row per element with
   responsibilities, in the order of the process document (`lila export doc`), a column per role.
   `--json` prints `{ file, process, roles, rows }`; `--csv` prints `id,name,lane,<roles>` as CSV.

@@ -132,7 +132,9 @@ const EN_USAGE = `Usage: lila validate <file.bpmn|project.lila> [--process slug]
                              [--responsibility R|A|C|I:role ...] [--clear-responsibilities]
                              [--ref kind=id ...] [--attribute id=value ...]
                              [--supplier unit=id|role=id ...|--clear-suppliers]
-                             [--customer unit=id|role=id ...|--clear-customers] [--dry-run] [--json]
+                             [--customer unit=id|role=id ...|--clear-customers]
+                             [--uses product=id|data-entity=id ...|--clear-uses]
+                             [--makes product=id|data-entity=id ...|--clear-makes] [--dry-run] [--json]
        lila process raci <project.lila> [--process slug] [--json|--csv]
        lila process export-bpmn -p <project.lila> [--process slug] [--out file.bpmn] [--force]
        lila process import -p <project.lila> --bpmn <file.bpmn> [--replace] [--process slug]
@@ -342,6 +344,9 @@ process annotate options:
   --supplier t=id   unit=<id> or role=<id>, repeatable; replaces the suppliers of the process
                     (name the process or its pool). --clear-suppliers removes them.
   --customer t=id   The same for its customers; --clear-customers removes them.
+  --uses t=id       product=<id> or data-entity=<id>, repeatable; replaces what the element uses.
+                    --clear-uses removes them.
+  --makes t=id      The same for what it makes; --clear-makes removes them.
   --dry-run         Shows the result without writing.
 
 process import options:
