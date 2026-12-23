@@ -14,6 +14,7 @@
  * `LILA-REVISION` to the public codes of ADR-032.
  */
 import { rewriteCatalogReferences, type CatalogReference } from '../bpmn/annotate.js';
+import { agentToolMessages, type Locale } from '../messages/index.js';
 import {
   canonicalCatalogObject,
   CATALOG_TYPES,
@@ -38,6 +39,7 @@ import { MAP_OBJECT_TYPES } from './map-registry.js';
 import { withMaps } from './maps.js';
 import { measurementPath, withMeasurements } from './measurements.js';
 import { isPoolLink, poolLinkKey } from './pool-links.js';
+import { excludedRecordFiles, qualityEnabled } from './quality.js';
 import { unitsUnder } from './raci-view.js';
 import { processesOf, withProcesses } from './repository.js';
 import type { ProcessDocument, ProjectDocument } from './types.js';
@@ -75,7 +77,13 @@ export type CatalogProblem =
   /** A KPI with measurements (RM-05 § 10.4): deleting it needs `deleteMeasurements`. */
   | { readonly reason: 'has-measurements'; readonly id: string; readonly count: number }
   /** A KPI whose measurement file was excluded because it could not be read. */
-  | { readonly reason: 'unreadable'; readonly id: string; readonly file: string };
+  | { readonly reason: 'unreadable'; readonly id: string; readonly file: string }
+  /**
+   * A document that is, or may be, evidence of a quality record (RM-10 § 5.3): `records` loaded ones
+   * name it, `files` are the record files that could not be read, `attachment` says that it has a
+   * file and `off` that the records are turned off.
+   */
+  | { readonly reason: 'is-evidence'; readonly id: string; readonly records: number; readonly files: readonly string[]; readonly attachment: boolean; readonly off: boolean };
 
 const CODE_OF: Readonly<Record<CatalogProblem['reason'], CatalogErrorCode>> = {
   'no-object': 'LILA-NO-OBJECT',
@@ -101,6 +109,7 @@ const CODE_OF: Readonly<Record<CatalogProblem['reason'], CatalogErrorCode>> = {
   'replace-scale': 'LILA-CATALOG',
   'has-measurements': 'LILA-CATALOG',
   unreadable: 'LILA-CATALOG',
+  'is-evidence': 'LILA-CATALOG',
 };
 
 function englishOf(problem: CatalogProblem): string {
@@ -160,7 +169,22 @@ function englishOf(problem: CatalogProblem): string {
       return `kpi/${problem.id} has measurements (${problem.count}); delete it with deleteMeasurements to delete them too.`;
     case 'unreadable':
       return `the measurements of kpi/${problem.id} (${problem.file}) could not be read, so it cannot be deleted; fix or remove that file by hand first.`;
+    case 'is-evidence':
+      return evidenceText(problem, 'en');
   }
+}
+
+/** The text of an `is-evidence` refusal: the sentences of RM-10 § 5.3 that apply, in its order. */
+export function evidenceText({ id, records, files, attachment, off }: Extract<CatalogProblem, { reason: 'is-evidence' }>, locale: Locale): string {
+  const T = agentToolMessages(locale);
+  return [
+    T.evidenceNothingChanged(`document/${id}`),
+    ...(records > 0 ? [T.evidenceOfRecords(records)] : []),
+    ...(files.length > 0 ? [T.evidenceUnreadableFiles(files)] : []),
+    ...(attachment ? [T.evidenceFileLeaves()] : []),
+    ...(off ? [T.evidenceRecordsOff()] : []),
+    T.evidenceConfirm(),
+  ].join(' ');
 }
 
 /** A refused catalog operation. Nothing was changed: operations are pure. */
@@ -992,6 +1016,20 @@ export function assessRisk(document: ProjectDocument, request: AssessRiskRequest
 }
 
 /**
+ * Refuses (`is-evidence`) what would lose evidence (RM-10 § 5.3), unless `dropEvidence`: called to
+ * delete `current`, or to remove or replace its file, after every other check of the operation. Only
+ * a document can be evidence; one without a file only when a loaded record names it.
+ */
+export function assertNotEvidence(document: ProjectDocument, current: CatalogObject, dropEvidence: boolean | undefined): void {
+  if (current.type !== 'document' || dropEvidence === true) return;
+  const records = (document.qualityRecords ?? []).filter((record) => record.evidenceRefs?.includes(current.id) === true).length;
+  const files = excludedRecordFiles(document);
+  const attachment = current['attachment'] !== undefined;
+  if (records === 0 && !(attachment && files.length > 0)) return;
+  fail({ reason: 'is-evidence', id: current.id, records, files, attachment, off: !qualityEnabled(document) });
+}
+
+/**
  * Deletes the object `id` (RM-01 § 3.4). An object in use is refused (`LILA-OBJECT-IN-USE`, with
  * its uses) unless the caller says what happens to the references: `replaceWith` another object of
  * the same type (every reference rewritten to it) or `removeReferences`. Rewritten models get their
@@ -1006,6 +1044,9 @@ export function assessRisk(document: ProjectDocument, request: AssessRiskRequest
  * A KPI that has measurements is refused too (`has-measurements`, RM-05 § 10.4) unless
  * `deleteMeasurements`, and then its file goes with it; one whose file was excluded (`document.problems`
  * names it) is always refused (`unreadable`). Neither `replaceWith` nor `removeReferences` moves them.
+ *
+ * A document that is evidence of a quality record is refused last (`assertNotEvidence`) unless
+ * `dropEvidence`; no record changes, whatever the request says of the references.
  */
 export async function deleteCatalogObject(
   document: ProjectDocument,
@@ -1016,6 +1057,7 @@ export async function deleteCatalogObject(
     readonly replaceWith?: string | undefined;
     readonly removeReferences?: boolean | undefined;
     readonly deleteMeasurements?: boolean | undefined;
+    readonly dropEvidence?: boolean | undefined;
   },
 ): Promise<CatalogOperationResult> {
   const current = getCatalogObject(document, { id: request.id, type: request.type });
@@ -1083,6 +1125,7 @@ export async function deleteCatalogObject(
   const mapNodes = new Map<string, number>();
   for (const use of shown) mapNodes.set(use.map, (mapNodes.get(use.map) ?? 0) + 1);
   if (shown.length > 0) after = withMaps(after, rewriteObjectNodes(after.maps ?? [], shown, to, current.name));
+  assertNotEvidence(document, current, request.dropEvidence);
   return {
     document: after,
     object: current,

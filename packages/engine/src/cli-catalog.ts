@@ -376,7 +376,7 @@ async function assessCommand(argv: readonly string[], locale: Locale): Promise<n
 }
 
 async function deleteCommand(argv: readonly string[], locale: Locale): Promise<number> {
-  const options: Options = { ...WRITES, 'base-revision': { type: 'string' }, 'replace-with': { type: 'string' }, 'remove-references': { type: 'boolean' }, 'delete-measurements': { type: 'boolean' } };
+  const options: Options = { ...WRITES, 'base-revision': { type: 'string' }, 'replace-with': { type: 'string' }, 'remove-references': { type: 'boolean' }, 'delete-measurements': { type: 'boolean' }, 'drop-evidence': { type: 'boolean' } };
   const { values, positionals, locale: lang } = parse(argv, options, locale);
   const T = agentToolMessages(lang);
   if (positionals.length !== 2) return usageError('delete', messages(lang).cli.expectedPositionals('<project.lila> <id>'), lang);
@@ -395,6 +395,7 @@ async function deleteCommand(argv: readonly string[], locale: Locale): Promise<n
       replaceWith,
       removeReferences,
       deleteMeasurements: values['delete-measurements'] === true,
+      dropEvidence: values['drop-evidence'] === true,
       dryRun: values['dry-run'] === true,
       locale: lang,
       onMapNodes: (nodes) => { mapNodes = nodes; },
@@ -522,6 +523,7 @@ async function attachmentCommand(sub: 'attach' | 'detach', argv: readonly string
     locale: COMMON.locale!,
     'dry-run': WRITES['dry-run']!,
     'base-revision': { type: 'string' },
+    'drop-evidence': { type: 'boolean' },
     ...(sub === 'attach' ? { file: { type: 'string' } } : {}),
   };
   const { values, positionals, locale: lang } = parse(argv, options, locale);
@@ -532,7 +534,7 @@ async function attachmentCommand(sub: 'attach' | 'detach', argv: readonly string
   const baseRevision = revisionOf(text(values['base-revision']), lang);
   if (baseRevision === undefined) return usageError(sub, C.processMissingOption('--base-revision <n>'), lang);
   const [file, id] = positionals as [string, string];
-  const request = { file, id, baseRevision, dryRun: values['dry-run'] === true, locale: lang };
+  const request = { file, id, baseRevision, dryRun: values['dry-run'] === true, dropEvidence: values['drop-evidence'] === true, locale: lang };
   const result = sub === 'attach' ? await attachLilaFile({ ...request, path: path! }) : await detachLilaFile(request);
   return output(values.json === true, result, () => printWrite(sub, result, lang));
 }

@@ -154,6 +154,9 @@ el documento del proceso lo imprime bajo el elemento. Repetir `define_attribute`
 definición no cambia nada; cambiarle el tipo o quitarle opciones quita los valores que ya no
 encajan, y `removedValues` dice cuáles.
 
+Un `document` que es evidencia de un registro de calidad rechaza su borrado (`delete_catalog_object`)
+hasta que pasas `dropEvidence`. Pregunta antes a la persona: se pierde aquello en que se basó el registro.
+
 ### 5. El escenario
 
 El escenario base `as-is.scenario.json` empieza con los valores por defecto de la app (20 casos,

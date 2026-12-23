@@ -421,7 +421,8 @@ describe('the lila commands', () => {
       ['catalog', 'adopt', file, 'rol-legacy', '--type', 'role'],
       ['catalog', 'assess', file, OVERBOOKING, '--base-revision', '1', '--inherent', '3,3'],
       ['catalog', 'delete', file, KEY_CARD_AUDIT],
-      ['catalog', 'delete', file, PHOTO],
+      // PHOTO is evidence, and `bad.json` could name anything (RM-10 § 5.3).
+      ['catalog', 'delete', file, PHOTO, '--drop-evidence'],
       ['catalog', 'delete', file, 'role-spare'],
       ['kpi', 'measure', file, 'kpi-a', '--date', '2026-11-30', '--value', '4', '--source', 'manual'],
       ['kpi', 'export', file, '--out', at('kpi.csv')],

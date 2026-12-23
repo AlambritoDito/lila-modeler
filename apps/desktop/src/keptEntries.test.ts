@@ -514,6 +514,21 @@ describe('a restored recovery copy finds its source again (#817, RM-04 § 11)', 
     expect(found.kind === 'registered' && found.problems.map((p) => p.file)).toEqual([file]);
   });
 
+  it('the restore reports the source’s unreadable quality record files: they may name a document (#1294)', async () => {
+    const file = 'records/quality-action/bad.json';
+    await writeFile(src, zipSync({ ...sixEntries(), [file]: strToU8('{') }));
+    const bytes = await crashAfterEditing(src);
+    const found = await restoreSource(sources, bytes, await readRecoverySource(recovery));
+    expect(found.kind === 'registered' && found.problems.map((p) => p.file)).toEqual([file]);
+  });
+
+  it('the restore reports `records` itself when it cannot be read as a folder of records (#1294)', async () => {
+    await writeFile(src, zipSync({ ...sixEntries(), records: strToU8('x') }));
+    const bytes = await crashAfterEditing(src);
+    const found = await restoreSource(sources, bytes, await readRecoverySource(recovery));
+    expect(found.kind === 'registered' && found.problems.map((p) => p.file)).toEqual(['records']);
+  });
+
   it('a project id `constructor` (#762) hashes like any other and restores', async () => {
     const odd = join(dir, 'odd.lila');
     await writeFile(odd, zipSync(sixEntries('constructor')));
