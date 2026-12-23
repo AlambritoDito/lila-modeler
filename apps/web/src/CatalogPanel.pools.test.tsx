@@ -60,8 +60,8 @@ async function montar(inicial: ProjectDocument = hotelPoolsRepository()): Promis
       procesos={processesOf(documento)}
       documento={documento}
       actualizar={async (o, campos) => aplicar(updateCatalogObject(documento, { ...campos, id: o.id, type: o.type, baseRevision: o.revision }))}
-      eliminar={async (o, como) => {
-        const intento = await attemptDelete(documento, o, como);
+      eliminar={async (o, como, visto) => {
+        const intento = await attemptDelete(documento, o, como, visto);
         if (intento.state !== 'deleted') return intento;
         aplicar(intento.result);
         return 'deleted';

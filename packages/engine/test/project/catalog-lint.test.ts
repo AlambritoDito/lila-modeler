@@ -28,6 +28,7 @@ import { CTOR_KIT, FRONT_KIT, KIT_TABLE } from './fixtures/kit.js';
 import { DATA_LEAK, RISK_CATALOG, SCALE_5X5, riskHotelLila, riskHotelRepository } from './fixtures/risk-hotel.js';
 import { PERSON_SUPPLIER, sipocHotelRepository, UNIT_MISSING } from './fixtures/sipoc-hotel.js';
 import { BEN_CARTER } from './fixtures/insights-hotel.js';
+import { BOOKING, productsHotel, withMakesAndUses } from './fixtures/products-hotel.js';
 import {
   ACTION_DONE, ACTION_OVERDUE, ACTION_VERIFIED, CHECK_IN, entryOf, FINDING, FINDING_KEYS, QUALITY_RECORDS, SAVED_VERSION, withQuality,
 } from './fixtures/quality-hotel.js';
@@ -404,5 +405,23 @@ describe('quality records (RM-10 § 9.1, #1293)', () => {
     const warnings = await qualityWarnings({ ...document, qualityRecords: findings });
     expect(warnings).toHaveLength(1001);
     expect(warnings.at(-1)).toEqual({ code: 'W-REGISTRO-LIMITE', count: 500, message: '500 more warnings about quality records are left out (limit 1,000).' });
+  });
+});
+
+describe('what an element uses and makes (#1247, RM-08 § 7)', () => {
+  test('a missing id and an unknown type, whatever object has that id, in both languages', async () => {
+    const task = `<lilaobjects:uses type="product" ref="product-gone" /><lilaobjects:makes type="system" ref="constructor" /><lila:input ref="${BOOKING}" />`;
+    const document = withMakesAndUses(productsHotel({ type: 'system', id: 'constructor', name: 'Front desk', revision: 1 }), task);
+    const of = async (locale: 'en' | 'es') => (await lintCatalog(document, undefined, { locale })).filter((w) => 'element' in w && w.element === 'Task_Verify');
+    const at = { code: 'W-REF-SIN-CATALOGO', process: 'process-h1chk1n0a2b3', slug: 'check-in', element: 'Task_Verify' };
+    expect(await of('en')).toEqual([
+      { ...at, relation: 'uses:product', type: 'product', ref: 'product-gone', message: 'Task_Verify (process process-h1chk1n0a2b3): the uses:product reference "product-gone" matches no product object in the catalog; it is kept as it is.' },
+      { ...at, relation: 'makes:system', type: 'system', ref: 'constructor', message: 'Task_Verify (process process-h1chk1n0a2b3): the type of the makes:system reference "constructor" is neither product nor data-entity, so it points at no object; it is kept as it is.' },
+      { ...at, relation: 'input', type: 'document', ref: BOOKING, message: `Task_Verify (process process-h1chk1n0a2b3): the input reference "${BOOKING}" matches no document object in the catalog; it is kept as it is.` },
+    ]);
+    expect((await of('es')).map((w) => w.message).slice(0, 2)).toEqual([
+      'Task_Verify (proceso process-h1chk1n0a2b3): la referencia uses:product "product-gone" no coincide con ningún objeto product del catálogo; se conserva tal cual.',
+      'Task_Verify (proceso process-h1chk1n0a2b3): el tipo de la referencia makes:system "constructor" no es ni product ni data-entity, así que no apunta a ningún objeto; se conserva tal cual.',
+    ]);
   });
 });

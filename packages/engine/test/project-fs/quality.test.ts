@@ -21,12 +21,14 @@ import {
   hotelArchive,
   nested,
   PHOTO,
+  PHOTO_OBJECT,
   QUALITY_FILES,
   QUALITY_RECORDS,
   SWITCH_ENTRY,
   withField,
 } from '../project/fixtures/quality-hotel.js';
 import { RECEPTIONIST } from '../project/fixtures/hotel.js';
+import { sha256 } from '../project/fixtures/attachments-hotel.js';
 import { cardEntry, IDS, RELEASED, versionsHotel, versionsHotelLila } from '../project/fixtures/versions-hotel.js';
 
 const AUDIT = QUALITY_RECORDS.find((r) => r.id === AUDIT_DONE)!;
@@ -146,27 +148,54 @@ describe.each(PATHS)('%s', (_path, from, to) => {
     for (const name of Object.keys(before).filter((n) => n.startsWith('catalog/') || n.startsWith('processes/'))) expect(after[name], name).toEqual(before[name]);
   });
 
-  it('version cards and quality records together: each keeps its bytes, and changing or taking out one leaves the other (#1222)', async () => {
+  it('quality records, versions with their frozen files and attachments together: every entry byte for byte, and taking out one kind leaves the others (#935, #1222, #1223)', async () => {
     const { files: versions } = await versionsHotel();
-    const all = { ...versions, ...QUALITY_FILES, ...OTHERS };
-    const src = await source(await versionsHotelLila({ ...QUALITY_FILES, ...OTHERS }));
-    await save(src, join(dir, to), edited);
-    expect(await recordsOf(join(dir, to))).toEqual(latin(all));
+    const photo = strToU8('synthetic photo\n');
+    const field = { file: `attachments/${sha256(photo)}.png`, name: 'form.png', mediaType: 'image/png', size: photo.length, sha256: sha256(photo) };
+    const extra = {
+      ...QUALITY_FILES,
+      ...OTHERS,
+      // The document that is evidence of a record.
+      [`catalog/document/${PHOTO}.json`]: JSON.stringify({ ...PHOTO_OBJECT, attachment: field }),
+      [field.file]: photo,
+      'attachments/notes.txt': 'foreign',
+    };
+    const src = await source(await versionsHotelLila(extra));
+    const tracked = async (path: string): Promise<Record<string, string>> =>
+      Object.fromEntries(Object.entries(await filesOf(path)).filter(([name]) => /^(records|attachments|catalog)\//.test(name)).map(([name, bytes]) => [name, strFromU8(bytes, true)]));
+    let held = await tracked(src);
+    expect(held).toMatchObject(latin({ ...versions, ...extra }));
+
+    const copy = join(dir, to);
+    await save(src, copy, edited);
+    expect(await tracked(copy)).toEqual(held);
     const document = await open();
     expect(document).toMatchObject({ formatVersion: 3, quality: { enabled: true } });
     expect(document.versions?.map((card) => card.id)).toEqual(IDS);
     expect(document.qualityRecords).toHaveLength(8);
 
-    // In place from here: a record alone, then a card alone.
-    const copy = join(dir, to);
-    await save(copy, copy, (d) => without(d, AUDIT_DONE));
-    const { [AUDIT_ENTRY]: _gone, ...rest } = all as Record<string, string>;
-    expect(await recordsOf(copy)).toEqual(latin(rest));
-    await save(copy, copy, (d) => ({ ...d, versions: d.versions!.map((card) => (card.id === RELEASED ? { ...card, name: 'Renamed' } : card)) }));
-    const { [cardEntry(RELEASED)]: card, ...others } = await recordsOf(copy);
-    expect(JSON.parse(card!)).toMatchObject({ id: RELEASED, name: 'Renamed' });
-    const { [cardEntry(RELEASED)]: _card, ...expected } = latin(rest);
-    expect(others).toEqual(expected);
+    // In place from here, with the baseline a front end gives: `gone` disappear, and nothing else changes.
+    const change = async (next: (d: ProjectDocument) => ProjectDocument, gone: readonly string[], changed: readonly string[] = []): Promise<void> => {
+      const baseline = await open();
+      await (isFolder(copy) ? writeProjectFolder : writeLilaFile)(copy, next(baseline), { baseline });
+      const now = await tracked(copy);
+      expect(Object.keys(held).filter((name) => !Object.hasOwn(now, name)).sort()).toEqual([...gone].sort());
+      expect(Object.keys(now).filter((name) => now[name] !== held[name]).sort()).toEqual([...changed].sort());
+      held = now;
+    };
+    const cards = (d: ProjectDocument, keep: (id: string) => boolean): ProjectDocument => ({ ...d, versions: d.versions!.filter((card) => keep(card.id)) });
+    await change((d) => without(d, AUDIT_DONE), [AUDIT_ENTRY]);
+    await change((d) => ({ ...d, versions: d.versions!.map((card) => (card.id === RELEASED ? { ...card, name: 'Renamed' } : card)) }), [], [cardEntry(RELEASED)]);
+    await change((d) => cards(d, (id) => id !== RELEASED), Object.keys(versions).filter((name) => name.startsWith(`records/process-version/${RELEASED}`)));
+    // The attachment of the evidence: the record that names the document keeps its bytes.
+    const detached = (d: ProjectDocument): ProjectDocument => ({ ...d, catalog: d.catalog!.map((object) => (object.id === PHOTO ? PHOTO_OBJECT : object)) });
+    await change(detached, [field.file], [`catalog/document/${PHOTO}.json`]);
+    await change(({ quality: _off, ...d }) => cards(withQualityRecords(d, []), () => false), [
+      ...Object.keys(QUALITY_FILES).filter((name) => name !== AUDIT_ENTRY),
+      'records/quality-action/hand.json',
+      ...Object.keys(versions).filter((name) => !name.startsWith(`records/process-version/${RELEASED}`)),
+    ]);
+    expect(Object.keys(held)).toEqual(expect.arrayContaining(['attachments/notes.txt', 'records/quality-audit/bad.json', 'records/quality-audit/notes.txt']));
   });
 
   it('without the four names no file for them appears', async () => {

@@ -37,6 +37,7 @@ import {
 } from './fixtures/insights-hotel.js';
 import { MAP_KINDS_CATALOG, mapKindsHotel, PAYMENT_GATEWAY } from './fixtures/map-kinds-hotel.js';
 import { BACK_OFFICE_MAP, HOTEL_MAP } from './fixtures/maps-hotel.js';
+import { productsHotel, withMakesAndUses } from './fixtures/products-hotel.js';
 import { GUEST, BOOKING_DESK, PERSON_SUPPLIER, sipocHotelRepository, UNIT_MISSING } from './fixtures/sipoc-hotel.js';
 
 const SECTIONS = [
@@ -285,6 +286,19 @@ describe('suppliers and customers in the summary (#1004)', () => {
       expect(listed).toContain(UNIT_MISSING);
       expect(without.unresolvedReferences.checked && without.unresolvedReferences.rows.filter((r) => 'relation' in r && r.relation === `supplier:${type}`)).toHaveLength(1);
     }
+  });
+});
+
+describe('what a task makes and uses in the summary (#1247)', () => {
+  test('a person is never named, as the id or as the unknown type', async () => {
+    const catalog = [{ type: 'person', id: BEN_CARTER, name: 'Ben', revision: 1 }];
+    const task = `<lilaobjects:uses type="person" ref="${BEN_CARTER}" /><lilaobjects:makes type="${BEN_CARTER}" ref="x" /><lilaobjects:makes type="product" ref="gone" />`;
+    const summary = await repositorySummary(withMakesAndUses(productsHotel(...catalog), task));
+    const relations = (of: RepositorySummary) => (of.unresolvedReferences.checked ? of.unresolvedReferences.rows : []).flatMap((r) => ('relation' in r && /^(?:uses|makes):/.test(r.relation) ? [r.relation] : []));
+    expect(relations(summary)).toEqual(['uses:person', `makes:${BEN_CARTER}`, 'makes:product']);
+    const without = summaryWithoutPersons(summary);
+    expect(JSON.stringify(without)).not.toContain(BEN_CARTER);
+    expect(relations(without)).toHaveLength(3);
   });
 });
 

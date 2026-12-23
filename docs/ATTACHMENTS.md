@@ -385,7 +385,9 @@ references*. The attachment adds this:
   Everything else is kept: an entry that nothing referred to on open (V5), a name outside the
   grammar (V6), an entry another document still shares. **In any doubt the entry is kept** — a
   document file that cannot be read during step 3, for instance: an unreferenced entry is reported
-  and harmless, a lost file is not.
+  and harmless, a lost file is not. A macOS AppleDouble file (`._<name>.json`, told by its first
+  bytes) is binary and full of NUL characters, which would stop every removal for as long as it is
+  there: its NULs are ignored and a hash written in it still counts.
 - **Two documents sharing one entry:** deleting one keeps the entry; deleting both removes it at
   the next save. Reference counts are derived at save time and never stored.
 - **Undo before the next save** restores the field; the bytes never left the session (§ 5).
@@ -987,7 +989,10 @@ attachments. 1.0.x still does. The rules below are built (#814), except where th
   nothing. Only a save **in place** of the open archive refuses this way: a Save As onto an
   existing file that cannot be read or is not a ZIP, once the user confirmed replacing it,
   **replaces** it — it is a destination, not this project's archive, and the copy carries the open
-  repository's own kept entries (§ 9.1).
+  repository's own kept entries (§ 9.1). The one exception (#1056): a `.lila` whose manifest
+  declares a format version this build cannot read is never replaced by saving, creating or editing
+  a project (`E-MANIFEST`; [project format](PROJECT_FORMAT.md)). Paths named for exports and results,
+  and the browser's «Save as», are not checked.
 - **An archive whose records do not match each other or their content is refused** with
   `LILA-ARCHIVE-DAMAGED` (`E-ARCHIVO-DANADO`), never read truncated: #845 owns that rule (a wrapped
   entry count, a size that lies, a directory that is not where the end record says). A file cut

@@ -1,6 +1,6 @@
 /**
- * A diagram as the items and fields a comparison sees (RM-09, `docs/VERSIONS.md` §§ 6.1-6.3): one
- * text in, no comparison. Internal: nothing here is exported from the package.
+ * A diagram as the items and fields a comparison sees (RM-09, `docs/VERSIONS.md` §§ 6.1-6.4): one
+ * text in, no comparison. Internal: `compare-models.ts` puts two of them side by side.
  *
  * It reads with the engine's BPMN reader and watches it, because the tree alone no longer has the
  * order of the file, the namespaces in scope nor the ids references were written with. What it
@@ -8,7 +8,7 @@
  */
 import { messages, type Locale } from '../messages/index.js';
 import { relationOf } from '../project/usage.js';
-import { REF_KINDS, type CatalogReference } from './annotate.js';
+import { KIND_OF } from './annotate.js';
 import { sanitizeXmlIds, unescapeXml } from './ids.js';
 import { BpmnModdle, type ModdleElement } from './moddle.js';
 import { LILA_MODDLE } from './moddle-extensions.js';
@@ -65,9 +65,20 @@ export type ModelItems =
       readonly items: readonly ModelItem[];
       readonly file: readonly Entry[];
       readonly orders: Orders;
-      /** The reader's messages about what it left out, as they are. */
+      /** By item id: the shapes and edges that name it, in file order over every diagram. */
+      readonly drawings: ReadonlyMap<string, readonly Drawing[]>;
+      /** The messages about what the reader left out. */
       readonly lost: readonly string[];
     };
+
+/** What a shape or an edge says of each aspect of § 6.4, as JSON text. */
+export interface Drawing {
+  readonly position: string;
+  readonly size: string;
+  readonly route: string;
+  readonly label: string;
+  readonly appearance: string;
+}
 
 /** The defaults of § 6.3 that the reader does not declare. A subtype takes those of its type. */
 const UNDECLARED_DEFAULTS: readonly (readonly [type: string, attribute: string, value: string | boolean])[] = [
@@ -96,14 +107,6 @@ const CONNECTIONS = ['bpmn:SequenceFlow', 'bpmn:MessageFlow', 'bpmn:Association'
 /** Not compared on `bpmn:definitions` (§ 6.2). */
 const DEFINITIONS_IGNORED = new Set(['exporter', 'exporterVersion', 'targetNamespace', 'expressionLanguage', 'typeLanguage']);
 
-/** `lila:SystemRef` is the reference of kind `systemRef`, and so on; the relations are those of the usage index. */
-const REFERENCE_KINDS = new Map<string, CatalogReference['kind']>([
-  ['lila:Responsibility', 'responsibility'],
-  ['lilasipoc:Supplier', 'supplier'],
-  ['lilasipoc:Customer', 'customer'],
-  ...REF_KINDS.map((kind) => [`lila:${kind[0]!.toUpperCase()}${kind.slice(1)}`, kind] as const),
-]);
-
 const XSI = 'http://www.w3.org/2001/XMLSchema-instance';
 /** Marks an attribute written with a prefix that the reader would strip, see `keepPrefixes`. */
 const WRITTEN = 'lila-written:';
@@ -121,7 +124,7 @@ interface Handler {
   element?: ModdleElement;
   handleNode(node: XmlNode): Handler;
   handleChild?(node: XmlNode): Handler;
-  getPropertyForNode?(node: XmlNode): { ns: { localName: string } };
+  getPropertyForNode?(node: XmlNode): { ns: { name: string; localName: string }; isMany?: boolean };
 }
 
 const NO_PREFIXED: ReadonlyMap<string, string> = new Map();
@@ -300,16 +303,25 @@ async function read(xml: string): Promise<{ records: Rec[]; references: Map<Modd
     return rec;
   };
 
+  /** A child that BPMN allows once, written again: the reader keeps one and says nothing. */
+  const repeated: string[] = [];
+
   /** Watches the children of the element that `handler` reads, the one of `rec`. */
   const watch = (handler: Handler, rec: Rec): void => {
     const child = handler.handleChild!;
+    const once = new Set<string>();
     handler.handleChild = function (this: Handler, node) {
       // Throws for an element the reader drops: nothing of it is recorded.
       const next = child.call(this, node);
       const element = next.element;
+      const property = this.getPropertyForNode?.(node);
+      if (property !== undefined && property.isMany !== true) {
+        if (once.has(property.ns.name)) repeated.push(`repeated element <${property.ns.name}> in <${rec.el.$type}>`);
+        once.add(property.ns.name);
+      }
       // A text child answers with its parent, a reference with no element: neither is an element.
       if (element !== undefined && element !== this.element && element.$type !== undefined) {
-        watch(next, record(element, node, rec, this.getPropertyForNode?.(node).ns.localName ?? ''));
+        watch(next, record(element, node, rec, property?.ns.localName ?? ''));
       }
       return next;
     };
@@ -336,7 +348,8 @@ async function read(xml: string): Promise<{ records: Rec[]; references: Map<Modd
     namespaces.preset(prefix, uri);
   }
 
-  const result = await moddle.fromXML(keepPrefixes(xml, new Set(packages.map((pkg) => pkg.uri))));
+  const kept = keepPrefixes(xml, new Set(packages.map((pkg) => pkg.uri)));
+  const result = await moddle.fromXML(kept);
 
   const references = new Map<ModdleElement, Map<string, string[]>>();
   for (const { element, property, id } of result.references) {
@@ -346,8 +359,10 @@ async function read(xml: string): Promise<{ records: Rec[]; references: Map<Modd
   // The other two warnings leave nothing out: a reference keeps its id and an attribute is kept.
   const lost = result.warnings
     .map((warning) => warning.message)
-    .filter((message) => !/^(unresolved reference|unknown attribute|unsupported document encoding) </.test(message));
-  return { records, references, lost };
+    .filter((message) => !/^(unresolved reference|unknown attribute|unsupported document encoding) </.test(message))
+    // The messages name what was read: the prefixes `keepPrefixes` made up are taken off again.
+    .map((message) => (kept === xml ? message : message.replace(/<([^<>\s:]*)\.lila:/g, '<$1:')));
+  return { records, references, lost: [...lost, ...repeated] };
 }
 
 /** The namespace and local name of an attribute; the namespace is `''` without a prefix. */
@@ -412,7 +427,8 @@ function propertiesOf(rec: Rec, children: readonly Rec[], references: Map<Moddle
     if (property.name === 'incoming' || property.name === 'outgoing' || property.isVirtual) continue;
     if (property.isReference) {
       const ids = written?.get(property.name)?.map(turn);
-      if (ids !== undefined) out.set(property.name, property.isMany ? ids : ids[0]!);
+      // A single reference written twice keeps the last, as the reader does.
+      if (ids !== undefined) out.set(property.name, property.isMany ? ids : ids.at(-1)!);
     } else if (!property.isAttr && Object.hasOwn(own, property.name)) {
       // A text written as a child element (`bpmn:script`) or as the body; elements come below.
       const value = own[property.name];
@@ -471,7 +487,7 @@ function assignRoles(records: readonly Rec[]): void {
     const hasId = typeof id === 'string' && id !== '' && !isForeign(rec.el);
     if (parent === undefined) rec.role = 'file';
     else if (parent.role === 'skipped') rec.role = 'skipped';
-    // The diagram interchange is the visual side (§ 6.4), not read here.
+    // The diagram interchange is the visual side (§ 6.4): no item and no field comes from it.
     else if (parent.role === 'file') rec.role = rec.property === 'diagrams' ? 'skipped' : rec.property === 'rootElements' && hasId ? 'item' : 'content';
     else if (parent.role === 'item') rec.role = hasId && ITEM_TYPES.some((type) => is(rec, type)) ? 'item' : 'content';
     // A lane of a lane set that hangs from an item.
@@ -568,7 +584,7 @@ function entriesOf(rec: Rec, references: Map<ModdleElement, Map<string, string[]
       continue;
     }
     const element = el as unknown as { type?: string; ref?: string; roleRef?: string; value?: string };
-    const kind = REFERENCE_KINDS.get(el.$type);
+    const kind = KIND_OF.get(el.$type);
     if (kind !== undefined) {
       const type = turn(element.type ?? '');
       const ref = turn((kind === 'responsibility' ? element.roleRef : element.ref) ?? '');
@@ -597,10 +613,29 @@ function entriesOf(rec: Rec, references: Map<ModdleElement, Map<string, string[]
   return { entries, depth };
 }
 
-const inOrder = (entries: Entry[]): Entry[] =>
-  entries.sort((a, b) => FIELDS.indexOf(a.field) - FIELDS.indexOf(b.field) || byCode(a.path ?? '', b.path ?? ''));
+/** The order of the fields of § 6.3, and of the paths by code unit. */
+export const byField = (a: Pick<Entry, 'field' | 'path'>, b: Pick<Entry, 'field' | 'path'>): number =>
+  FIELDS.indexOf(a.field) - FIELDS.indexOf(b.field) || byCode(a.path ?? '', b.path ?? '');
 
-/** The items of one diagram (§§ 6.2, 6.3), or why it cannot be read (§ 6.1). */
+const inOrder = (entries: Entry[]): Entry[] => entries.sort(byField);
+
+/** The aspects of one shape or edge, from its content value; what no other one takes is `appearance`. */
+function drawingOf(value: Json): Drawing {
+  type Members = Readonly<Record<string, Json>>;
+  const { bounds, waypoint, label, bpmnElement: _element, ...rest } = value as Members;
+  const { x, y, width, height, ...ofBounds } = (bounds ?? {}) as Members;
+  // An empty `BPMNLabel` says the same as none.
+  const { bounds: labelBounds, $type: _type, ...ofLabel } = (label ?? {}) as Members;
+  return {
+    position: JSON.stringify([x, y]),
+    size: JSON.stringify([width, height]),
+    route: JSON.stringify(waypoint ?? []),
+    label: JSON.stringify(labelBounds ?? null),
+    appearance: JSON.stringify([rest, ofBounds, ofLabel]),
+  };
+}
+
+/** The items of one diagram (§§ 6.2-6.4), or why it cannot be read (§ 6.1). */
 export async function modelItems(text: string): Promise<ModelItems> {
   // XML 1.0 § 2.11: a line ends in LF, whatever the file has; the reader does not do it.
   const { xml, sanitizedToOriginal } = sanitizeXmlIds(text.replace(/\r\n?/g, '\n'));
@@ -624,7 +659,16 @@ export async function modelItems(text: string): Promise<ModelItems> {
   // Children come after their parent, so from the end each value finds those of its children.
   for (let index = records.length - 1; index >= 0; index--) {
     const rec = records[index]!;
-    if (rec.role === 'content') valueOf(rec, references, turn);
+    if (rec.role === 'content' || rec.role === 'skipped') valueOf(rec, references, turn);
+  }
+
+  const drawings = new Map<string, Drawing[]>();
+  let depth = 0;
+  for (const rec of records) {
+    if (rec.role !== 'skipped' || (rec.el.$type !== 'bpmndi:BPMNShape' && rec.el.$type !== 'bpmndi:BPMNEdge')) continue;
+    depth = Math.max(depth, rec.depth);
+    const written = references.get(rec.el)?.get('bpmnElement')?.at(-1);
+    if (written !== undefined && rec.value !== undefined) held(drawings, turn(written), () => []).push(drawingOf(rec.value));
   }
 
   const rows = records.filter((rec) => rec.role === 'item');
@@ -635,10 +679,18 @@ export async function modelItems(text: string): Promise<ModelItems> {
     startEvents: new Map<string, string[]>(),
     processes: [] as string[],
   };
+  // The reader names a repeated id as it read it: that one is turned back too.
+  const named = lost.map((message) => message.replace(/duplicate ID <([^<>]*)>/g, (_, id: string) => `duplicate ID <${turn(id)}>`));
   const items: ModelItem[] = [];
-  let depth = 0;
+  const taken = new Set<string>();
   for (const rec of rows) {
     const id = turn(rec.el.id);
+    // Two spellings of one id (`&amp;`, `&#38;`), rewritten apart: the second is left out, as a repeated one.
+    if (taken.has(id)) {
+      named.push(`duplicate ID <${id}>`);
+      continue;
+    }
+    taken.add(id);
     let above = rec.parent!;
     while (above.role === 'content') above = above.parent!;
     const parent = above.role === 'item' ? turn(above.el.id) : undefined;
@@ -666,5 +718,5 @@ export async function modelItems(text: string): Promise<ModelItems> {
 
   const file = entriesOf(root, references, turn);
   if (Math.max(depth, file.depth) > MAX_DEPTH) return { reason: 'too-deep' };
-  return { items, file: inOrder(file.entries), orders, lost };
+  return { items, file: inOrder(file.entries), orders, drawings, lost: named };
 }

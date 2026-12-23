@@ -154,6 +154,16 @@ que le falta un modelo. Un escenario o una corrida que no se puede leer queda fu
 `.lila`. Ningún archivo de la estructura de proyecto de la carpeta es nunca un destino, con `--force`
 o sin él; un archivo nuevo dentro de la carpeta se escribe como en cualquier otro sitio.
 
+**Una versión guardada** (RM-09, [`docs/es/VERSIONS.md`](VERSIONS.md) § 11): `diagram`, `doc` y
+`process export-bpmn` admiten `--version <id>` y exportan lo que esa versión congeló en vez del
+borrador de trabajo. Los nombres de roles, sistemas y documentos son los del catálogo de hoy, el
+documento va sin resultados y el proceso puede que ya no esté en el proyecto. `--process` no hace
+falta; uno que no sea el de la versión sale con `1`, igual que `--run`, `--scenario` y `--overlay`, y
+que una versión cuyo contenido falta (`E-VERSION`). Si el contenido cambió después de crear la
+versión, se dice: en el documento, y por stderr con el diagrama y el `.bpmn`. Cuando un repositorio
+tiene versiones, sus documentos dicen además de qué versión y estado salen (`docs/es/VERSIONS.md`
+§ 8).
+
 `--format` sale por defecto de la extensión de `--out` (`.docx`, `.html`, `.xlsx`). `--process`
 elige el proceso de un repositorio, como en el resto. Las **corridas** son las que la app guardó en
 el `.lila`: `--run latest` (por defecto) es la corrida del modelo y escenario actuales,
@@ -242,6 +252,15 @@ matriz RACI:
   entrada. Las entradas escritas a mano en el pool del proceso se quitan de él, y la respuesta dice
   cuántas (`removedFromPools` en `--json`, donde `before` y `after` listan los proveedores y
   clientes del proceso).
+- `--uses product=<id>|data-entity=<id>` y `--makes …` (repetibles) reemplazan los productos y las
+  entidades de datos que el elemento usa o produce ([PRODUCTS_AND_DATA.md](PRODUCTS_AND_DATA.md)
+  § 5); `--clear-uses` y `--clear-makes` las vacían. Junto con la opción de la misma lista son un
+  error de uso. Cualquier elemento que admita `--ref` las admite, el proceso y un pool incluidos, y
+  se escriben en el elemento nombrado; sobre un proceso dentro de un pool se rechazan, como `--ref`.
+  El texto se parte en el primer `=`; un id vacío se rechaza, y uno que el catálogo no tiene se
+  escribe (`lila validate` lo avisa). Otro tipo se rechaza salvo que el elemento ya tenga esa entrada
+  en esa lista. La respuesta lista `Usa` y `Produce` solo de las listas que la llamada escribe;
+  `before` y `after` de `--json` traen los `uses` y `makes` del elemento.
 - `lila process raci <proyecto.lila>` imprime la matriz RACI: una fila por elemento con
   responsabilidades, en el orden del documento del proceso (`lila export doc`), una columna por
   rol. `--json` imprime `{ file, process, roles, rows }`; `--csv` imprime `id,name,lane,<roles>`
@@ -418,7 +437,8 @@ El BPMN de un proceso de un `.lila`, tal cual, hacia fuera y hacia dentro — la
 
 - `lila process export-bpmn -p <proyecto.lila>` imprime el modelo del proceso como está guardado,
   o lo escribe en `--out archivo.bpmn` (un archivo que ya existe se rechaza salvo con `--force`).
-  No escribe nada en el `.lila`.
+  No escribe nada en el `.lila`. Con `--version <id>`, el modelo de esa
+  [versión guardada](#export-538).
 - `lila process import -p <proyecto.lila> --bpmn <archivo.bpmn>` añade el BPMN (una exportación de
   Bizagi, por ejemplo) como proceso nuevo del `.lila`, que tiene que existir; un proyecto versión 1
   pasa a ser un repositorio. El slug es `--process`, o sale de `--name`, si no del nombre del pool,
@@ -533,7 +553,7 @@ y con las mismas reglas. Todos los subcomandos reciben el `.lila` como primer ar
   `{ file, formatVersion, objects }`.
 - `lila catalog show <proyecto.lila> <id>` imprime un objeto entero, con su revisión (pásala como
   `--base-revision` a `update`). `--json` imprime lo de `get_catalog_object`, `{ file, object }`.
-- `lila catalog create <proyecto.lila> --type role|unit|system|document|position|person|risk-scale|risk|control|kpi|product --name <nombre>` crea un
+- `lila catalog create <proyecto.lila> --type role|unit|system|document|position|person|risk-scale|risk|control|kpi|product|data-entity --name <nombre>` crea un
   objeto con un id generado (`<tipo>-` y 12 caracteres) y revisión 1. `--description texto`,
   `--attribute nombre=valor` (repetible, en orden), `--unit-ref id` (un rol o un puesto),
   `--parent-ref id` (una unidad), `--external`/`--no-external` (una unidad que está fuera de la
@@ -552,7 +572,12 @@ y con las mismas reglas. Todos los subcomandos reciben el `.lila` como primer ar
   `--source manual|simulated|observed`, `--metric valor`
   ([KPI_MEASUREMENTS.md](KPI_MEASUREMENTS.md) § 5.1) y `--scenario nombre.scenario.json`; un número
   negativo se escribe `--target=-1`. Para un producto (`product`): `--owner-ref` (un rol) y
-  `--component-ref id` (un producto del que está hecho; repetible, en orden). Para una escala de
+  `--component-ref id` (un producto del que está hecho; repetible, en orden). Para una entidad de
+  datos (`data-entity`): `--owner-ref` y `--data-field "nombre: descripción"` (lo que se sabe de cada una, nunca un valor;
+  repetible, en orden), y `--relation "id: etiqueta"` (una entidad con la que se relaciona, ella misma incluida, y las
+  palabras de la línea, que se pueden omitir; repetible). Cada opción es una sola entrada, cortada en sus primeros dos puntos seguidos de un espacio o del
+  final, y nunca se lee como JSON; un salto de línea en ella es un error, y un nombre con dos puntos y un espacio necesita
+  MCP o una hoja ([PRODUCTS_AND_DATA.md](PRODUCTS_AND_DATA.md) § 4). Para una escala de
   riesgo (`risk-scale`): `--likelihood-level etiqueta` e `--impact-level etiqueta` (repetibles, de
   menor a mayor, de 2 a 10 de cada una, las dos obligatorias) y `--band desde=nombre` (repetible;
   `desde` es la puntuación mínima de la banda, probabilidad por impacto, la primera `1`, en orden
@@ -564,7 +589,7 @@ y con las mismas reglas. Todos los subcomandos reciben el `.lila` como primer ar
   guarda el MCP); `--attribute` reemplaza la lista entera y `--clear-attributes` la quita. Igual `--role-ref`,
   `--position-ref` y `--pool-link` con sus listas, que quitan `--clear-role-refs`,
   `--clear-position-refs` y `--clear-pool-links`; `--depends-on-ref` también reemplaza su lista, que quita `--clear-depends-on-refs`; `--no-head` quita `head` y `--no-external` quita `external`. Lo mismo con
-  `--control-ref`/`--clear-control-refs`, `--evidence-ref`/`--clear-evidence-refs`, `--component-ref`/`--clear-component-refs`, `--band`/`--clear-bands`
+  `--control-ref`/`--clear-control-refs`, `--evidence-ref`/`--clear-evidence-refs`, `--component-ref`/`--clear-component-refs`, `--data-field`/`--clear-data-fields`, `--relation`/`--clear-relations`, `--band`/`--clear-bands`
   y `--no-key`; las dos listas de niveles de una escala son obligatorias, así que quitarlas se
   rechaza. Una revisión distinta de la del objeto sale con `1` y
   `E-REVISION`: vuelve a leerlo.
@@ -689,7 +714,7 @@ RM-03 § 10), y la tabla de elementos de los procesos — las tools MCP `export_
 `import_catalog_sheet` ([`docs/es/MCP.md`](MCP.md#el-catálogo)) sobre las mismas funciones del motor:
 
 - `lila catalog export <proyecto.lila> --out <archivo.xlsx|archivo.csv>` escribe el catálogo: un
-  libro con una hoja por tipo (`role`, `unit`, `system`, `document`, `position`, `person`, `risk-scale`, `risk`, `control`, `kpi`, `product`), o solo `--type t`; un `.csv`
+  libro con una hoja por tipo (`role`, `unit`, `system`, `document`, `position`, `person`, `risk-scale`, `risk`, `control`, `kpi`, `product`, `data-entity`), o solo `--type t`; un `.csv`
   es un solo tipo, así que necesita `--type`. Imprime el archivo y el informe: `tipos desconocidos: 0`, o, cuando se dejan objetos fuera,
   `tipos sin hoja` (tipos que esta versión no conoce, no se exportan), `archivos excluidos` (archivos del
   catálogo que no se pudieron leer: cuenta archivos), cada celda que perdió caracteres que un libro
@@ -714,6 +739,9 @@ RM-03 § 10), y la tabla de elementos de los procesos — las tools MCP `export_
 - `lila process elements <proyecto.lila>` imprime la tabla de elementos (una fila por elemento, las
   columnas de RM-03 § 10) de todos los procesos, o de `--process slug`, como CSV por la salida
   estándar; `--out archivo.csv|archivo.xlsx` la escribe en un archivo (`--force` para reemplazarlo).
+  Cuando alguna fila usa o produce un producto o una entidad de datos, las columnas `uses`,
+  `uses.name`, `makes` y `makes.name` siguen a `output.name`
+  ([PRODUCTS_AND_DATA.md](PRODUCTS_AND_DATA.md) § 11).
   Un proceso cuyo modelo no se puede leer se nombra por stderr con el motivo y el comando sale con
   `1`; las filas de los demás procesos se imprimen igual. `--json` imprime
   `{ file, columns, rows, unreadable }`.
@@ -819,7 +847,9 @@ proyecto se rechaza.
 - `lila insights sipoc <proyecto.lila> [--process slug] [--csv salida.csv]`: la tabla SIPOC de un
   proceso ([SIPOC_AND_IMPACT.md](SIPOC_AND_IMPACT.md) § 4): un bloque por cada `bpmn:process` de su
   modelo, con proveedores, entradas, tareas (en orden de lectura), salidas y clientes. Las columnas
-  no se relacionan por fila. `--process` acepta también el id del proceso y, cuando el slug de un
+  no se relacionan por fila. Las entradas listan además los productos y las entidades de datos que
+  el proceso usa, y las salidas los que produce, cada uno con su tipo delante
+  ([PRODUCTS_AND_DATA.md](PRODUCTS_AND_DATA.md) § 5.4). `--process` acepta también el id del proceso y, cuando el slug de un
   proceso es el id de otro, gana el id. Dice cuántos objetos de datos están dibujados y no se
   listan, cuántas referencias no pertenecen a ningún proceso y, en un proyecto sin catálogo
   (versión 1 o 2), que los ids no se buscaron. Un modelo que no se puede leer imprime la razón en
@@ -829,7 +859,7 @@ proyecto se rechaza.
   dos conteos, así que el comando los imprime.
 - `lila insights impact <proyecto.lila> --id id [--type tipo] [--csv salida.csv]`: «si esto cambia,
   ¿a qué llega?» ([SIPOC_AND_IMPACT.md](SIPOC_AND_IMPACT.md) § 6), de un objeto del catálogo que no
-  sea una persona, una posición ni un producto, o de un proceso (`--type process`, por su id o slug; cuando el
+  sea una persona, una posición, un producto ni una entidad de datos, o de un proceso (`--type process`, por su id o slug; cuando el
   slug de un proceso es el id de otro, gana el id). `--type` solo hace falta cuando el id es de
   objetos de dos tipos, procesos incluidos, y el error los nombra. Lista los objetos, elementos,
   procesos y nodos de mapa alcanzados, directos e indirectos por separado. Un sistema alcanza a los
@@ -1213,6 +1243,14 @@ sección `Avisos del catálogo (N):` de la salida de texto, cuando los hay, y en
 `--json`. Nunca cambian el código de salida; un `.bpmn` y un proyecto de versión 1 o 2 imprimen
 exactamente lo mismo que antes, y también se omiten cuando el modelo del proceso no se puede leer
 sin perder contenido ([SEMANTICS.md § 17](SEMANTICS.md#17-catálogo-de-errores-y-avisos)).
+
+**Versiones guardadas (#1224).** Para un repositorio con [versiones guardadas](VERSIONS.md),
+`catalogWarnings` dice además qué archivos congelados cambiaron o faltan (`W-VERSION-CAMBIADA`,
+`W-VERSION-INCOMPLETA`) y qué procesos tienen más de una versión liberada (`W-VERSION-LIBERADAS`), de
+todo el repositorio y diga lo que diga `--process`; estos se mantienen cuando el modelo del proceso no
+se puede leer. La carpeta de una versión guardada, `records/process-version/<id>/`, no es un proyecto:
+abrirla o guardarla como tal se rechaza (`E-VERSION`). `validate`, `run` y `export diagram` siguen
+aceptando su `model.bpmn`.
 
 **Registros de calidad (#1293).** Mientras los [registros de calidad](QUALITY_RECORDS.md) del
 repositorio están activados, `validate` también lista sus avisos, después de todos los demás y diga lo

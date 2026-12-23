@@ -7,7 +7,7 @@ import { createHash } from 'node:crypto';
 import { describe, expect, test } from 'vitest';
 
 import { parseBpmn, readAnnotations } from '../src/bpmn/index.js';
-import { elementTable, elementTableCells, elementTableCsv, elementTableWorkbook, sequenceFlowsOf, type ElementTable, type ElementTableContext } from '../src/element-table.js';
+import { ELEMENT_TABLE_COLUMNS, elementTable, elementTableCells, elementTableCsv, elementTableWorkbook, sequenceFlowsOf, type ElementTable, type ElementTableContext } from '../src/element-table.js';
 import { buildProcessDocument, flowOrder, raciMatrix, type ProcessDocumentInput } from '../src/process-document.js';
 import type { CatalogObject } from '../src/project/index.js';
 import { readCsv, readWorkbook } from '../src/xlsx-read.js';
@@ -344,5 +344,53 @@ describe('sequenceFlowsOf on hostile text (QA round 2)', () => {
     const flows = sequenceFlowsOf(`<?xml version="1.0"?>${pi}<bpmn:task id="A" name="a"/><bpmn:task id="B" name="b"/><bpmn:sequenceFlow id="F" sourceRef="A" targetRef="B"/>`);
     expect(flows.get('A')).toEqual([{ flow: null, target: 'B', targetName: 'b', isDefault: false }]);
     expect(performance.now() - started).toBeLessThan(2000);
+  });
+});
+
+describe('uses and makes (#1249, RM-08 § 11)', () => {
+  const catalog: CatalogObject[] = [
+    { type: 'product', id: 'constructor', name: '=Stay', revision: 1 },
+    { type: 'data-entity', id: 'constructor', name: 'Booking', revision: 1 },
+  ];
+  const ref = (list: string, type: string, id: string): string => `<lilaobjects:${list} type="${type}" ref="${id}" />`;
+  const xml = (inner: string): string => model(`<bpmn:startEvent id="Start_1" /><bpmn:task id="Task_1"><bpmn:extensionElements>${inner}</bpmn:extensionElements></bpmn:task>
+<bpmn:sequenceFlow id="F" sourceRef="Start_1" targetRef="Task_1" />`).replace(' xmlns:lila=', ' xmlns:lilaobjects="https://lila-modeler.org/schema/bpmn/objects/1" xmlns:lila=');
+  const of = async (inner: string, known: CatalogObject[] | null = catalog) => {
+    const source = xml(inner);
+    return elementTable(await inputOf(source, known ?? undefined), { ...CHECK_IN, catalog: known ?? undefined, xml: source });
+  };
+
+  test('four columns after output.name, also with only `uses`; file order, each once, a name per id', async () => {
+    const table = await of(ref('uses', 'product', 'constructor') + ref('uses', 'data-entity', 'constructor') + ref('uses', 'product', 'constructor') +
+      ref('uses', 'product', '') + ref('uses', 'data-entity', '__proto__') + ref('uses', 'toString', 'constructor'));
+    const at = table.columns.indexOf('output.name');
+    expect(table.columns.slice(at + 1, at + 6)).toEqual(['uses', 'uses.name', 'makes', 'makes.name', 'calls']);
+    expect(cellsOf(table, 'Task_1')).toMatchObject({
+      uses: 'product/constructor; data-entity/constructor; data-entity/__proto__; toString/constructor',
+      'uses.name': '=Stay; Booking; [data-entity/__proto__]; [toString/constructor]',
+      makes: null, 'makes.name': null,
+    });
+    const row = table.rows.find((r) => r.id === 'Task_1')!;
+    expect(row.uses!.names).toHaveLength(row.uses!.ids.length);
+    expect(row).not.toHaveProperty('makes');
+    expect(table.rows.find((r) => r.id === 'Start_1')).not.toHaveProperty('uses');
+    expect(elementTableCsv(table).text).toContain("'=Stay; Booking");
+  });
+
+  test('without a catalog the name is the id', async () => {
+    const table = await of(ref('makes', 'product', 'constructor'), null);
+    expect(cellsOf(table, 'Task_1')).toMatchObject({ makes: 'product/constructor', 'makes.name': 'product/constructor' });
+  });
+
+  test('none, or only empty refs: the constant columns', async () => {
+    expect((await of(ref('uses', 'product', ''))).columns).toBe(ELEMENT_TABLE_COLUMNS);
+    expect((await of('')).columns).toBe(ELEMENT_TABLE_COLUMNS);
+  });
+
+  test('a row with a cell over 32,767 characters is left out and reported', async () => {
+    const table = await of(Array.from({ length: 2000 }, (_, i) => ref('uses', 'product', `product-${i}`)).join(''));
+    const { text, report } = elementTableCsv(table);
+    expect(text).not.toContain('check-in,Task_1,');
+    expect(report.tooLong.map((e) => e.column)).toEqual(['uses', 'uses.name']);
   });
 });

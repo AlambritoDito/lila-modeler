@@ -14,6 +14,7 @@ import {
   NO_SHOW as NO_SHOW_RISK, OVERBOOKING, RECONCILIATION, SCALE_5X5, SCALE_MISSING, TOKENISATION, riskHotelLila,
 } from './fixtures/risk-hotel.js';
 import { BEN_CARTER } from './fixtures/insights-hotel.js';
+import { BOOKING, entity, HOTEL_STAY, product, productsHotel, withMakesAndUses } from './fixtures/products-hotel.js';
 import { BOOKING_DESK, GUEST, PERSON_SUPPLIER, SIPOC_CATALOG, sipocHotelRepository, UNIT_MISSING } from './fixtures/sipoc-hotel.js';
 
 const RECEPTIONIST: CatalogObject = { type: 'role', id: 'role-7k2m9q4x1pzd', name: 'Receptionist', revision: 1, unitRef: 'unit-b3r8w1c6k0qe' };
@@ -187,5 +188,36 @@ describe('suppliers and customers (#1004, RM-06 § 5.1)', () => {
     expect(index.uses[`person/${BEN_CARTER}`]!.filter((use) => 'element' in use)).toEqual([]);
     expect(index.uses[`unit/${BOOKING_DESK}`]).toEqual([]);
     expect(index.unresolved).toContainEqual(expect.objectContaining({ type: ' unit', id: BOOKING_DESK, relation: 'supplier: unit' }));
+  });
+});
+
+describe('what processes and tasks use and make (#1247, RM-08 § 6)', () => {
+  const at = { process: 'process-h1chk1n0a2b3', slug: 'check-in' };
+
+  test('are uses, with their type in the relation', async () => {
+    const index = await usageIndex(withMakesAndUses(productsHotel()));
+    expect(index.uses[`data-entity/${BOOKING}`]).toEqual([
+      { ...at, element: 'Task_Verify', relation: 'uses:data-entity' }, { ...at, element: 'Task_Verify', relation: 'makes:data-entity' },
+    ]);
+    expect(index.uses[`product/${HOTEL_STAY}`]).toEqual([{ ...at, element: 'Process_CheckIn', relation: 'makes:product' }]);
+    // Nothing else changed.
+    const before = await usageIndex(productsHotel());
+    expect({ ...index, uses: { ...index.uses, [`data-entity/${BOOKING}`]: [], [`product/${HOTEL_STAY}`]: [] } }).toEqual({ ...before, uses: { ...before.uses } });
+  });
+
+  test('an id of two types is told apart, a repeated one counts once, and an unknown type is no use', async () => {
+    const named = (type: string, ref = 'constructor'): string => `<lilaobjects:uses type="${type}" ref="${ref}" />`;
+    const document = withMakesAndUses(
+      productsHotel(product('constructor', 'Odd product'), entity('constructor', 'Odd entity')),
+      `${named('product').repeat(2)}${named('system').repeat(2)}${named('__proto__')}${named('product', '__proto__')}<lilaobjects:uses ref="constructor" /><lila:input ref="${BOOKING}" />`,
+    );
+    const index = await usageIndex(document);
+    expect(index.uses['product/constructor']).toEqual([{ ...at, element: 'Task_Verify', relation: 'uses:product' }]);
+    expect(index.uses['data-entity/constructor']).toEqual([]);
+    expect(index.unresolved.filter((u) => 'element' in u && u.element === 'Task_Verify').map((u) => ['relation' in u && u.relation, u.type, u.id])).toEqual([
+      ['uses:system', 'system', 'constructor'], ['uses:__proto__', '__proto__', 'constructor'], ['uses:product', 'product', '__proto__'], ['uses:', '', 'constructor'],
+      // § 5.4: an input is a document; an entity with its id does not make it one.
+      ['input', 'document', BOOKING],
+    ]);
   });
 });

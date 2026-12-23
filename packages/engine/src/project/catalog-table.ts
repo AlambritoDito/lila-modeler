@@ -12,10 +12,12 @@ import { REFUSED_BY_XML } from '../format.js';
 import { toCsv } from '../csv.js';
 import { workbook, type CellValue } from '../xlsx.js';
 import { formatIdListCell } from '../bpmn/annotate-batch.js';
+import { ENTRY_KEYS } from './catalog-cells.js';
+import { formatEntryLines } from './entry-lines.js';
 import { CATALOG_TYPES, catalogObjectPath, type CatalogObject, type KnownCatalogType } from './catalog.js';
 import { CatalogError, listCatalog } from './catalog-ops.js';
 import type { ProjectDocument } from './types.js';
-import { REFERENCE_FIELDS } from './usage.js';
+import { REFERENCE_FIELDS, refOfEntry } from './usage.js';
 
 /** The cell kinds of RM-03 § 10. The four types of today use `text` … `attachmentSize`. */
 export type TableColumnKind =
@@ -30,7 +32,8 @@ export type TableColumnKind =
   | 'boolean'
   | 'number'
   | 'date'
-  | 'enum';
+  | 'enum'
+  | 'entries';
 
 /** One column: its key in row 1, the stored field it reads, and how the cell is written. */
 export interface TableColumn {
@@ -48,8 +51,8 @@ export function isTableCatalogType(value: unknown): value is TableCatalogType {
 }
 
 const column = (key: string, kind: TableColumnKind, field = key): TableColumn => ({ key, field, kind });
-/** A reference or id-list column and its companion `<field>.name`. */
-const reference = (field: string, kind: 'reference' | 'idList' = 'reference'): TableColumn[] => [
+/** A reference, id-list or relations column and its companion `<field>.name`. */
+const reference = (field: string, kind: 'reference' | 'idList' | 'entries' = 'reference'): TableColumn[] => [
   column(field, kind),
   column(`${field}.name`, 'companion', field),
 ];
@@ -87,6 +90,7 @@ export const CATALOG_TABLE_COLUMNS: Readonly<Record<TableCatalogType, readonly T
     column('scenario', 'text'),
   ],
   product: [...reference('ownerRef'), ...reference('componentRefs', 'idList')],
+  'data-entity': [...reference('ownerRef'), column('dataFields', 'entries'), ...reference('relatesTo', 'entries')],
 };
 
 /** A full column list: the envelope, the type columns, then `attributes`. */
@@ -216,6 +220,10 @@ export function tableCell(type: string, column: TableColumn, value: unknown, nam
     case 'companion': {
       const reference = REFERENCE_FIELDS[type]?.[column.field];
       const one = (id: unknown): string => name(reference?.type ?? '', String(id));
+      if (reference?.many === 'entries') {
+        const refs = Array.isArray(value) ? value.map(refOfEntry).filter((id) => typeof id === 'string') : [];
+        return refs.length > 0 ? namesOf(refs, one) : null;
+      }
       if (reference?.many === true) {
         // RM-07 § 5: only the text entries of a malformed list are references (and `String` of an object can throw).
         const ids = !Array.isArray(value) ? [] : dependencies || column.field === 'componentRefs' ? value.filter((id) => typeof id === 'string') : value;
@@ -228,6 +236,15 @@ export function tableCell(type: string, column: TableColumn, value: unknown, nam
       // A list holding something that is not text (a read-only object) is its JSON.
       if (!value.every((id) => typeof id === 'string')) return jsonCell(value);
       return value.length === 0 ? null : formatIdListCell(value as string[]);
+    case 'entries': {
+      if (value === undefined) return null;
+      const [head, rest] = ENTRY_KEYS[column.key]!;
+      try {
+        return formatEntryLines(value, head, rest) || null;
+      } catch {
+        return jsonCell(value);
+      }
+    }
     case 'boolean':
       return value === false ? null : plainCell(value);
     case 'attachmentName':

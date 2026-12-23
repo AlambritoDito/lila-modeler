@@ -405,7 +405,10 @@ referencias*. El adjunto añade esto:
   Todo lo demás se conserva: una entrada a la que nada se refería al abrir (V5), un nombre fuera
   de la gramática (V6), una entrada que otro documento sigue compartiendo. **Ante cualquier duda
   la entrada se conserva** — por ejemplo, un archivo de documento que no se puede leer en el
-  paso 3: una entrada sin referencias se informa y no hace daño, un archivo perdido sí.
+  paso 3: una entrada sin referencias se informa y no hace daño, un archivo perdido sí. Un archivo
+  AppleDouble de macOS (`._<nombre>.json`, reconocido por sus primeros bytes) es binario y está lleno
+  de caracteres NUL, que impedirían toda retirada mientras siga ahí: sus NUL se ignoran y un hash
+  escrito en él sigue contando.
 - **Dos documentos que comparten una entrada:** borrar uno conserva la entrada; borrar los dos la
   quita en el siguiente guardado. Los recuentos se derivan al guardar y nunca se almacenan.
 - **Deshacer antes del siguiente guardado** restaura el campo; los bytes nunca salieron de la
@@ -1055,7 +1058,10 @@ destruía, con adjuntos o sin ellos. 1.0.x lo sigue haciendo. Las reglas de abaj
   abierto se rechaza así: un «Guardar como» sobre un archivo existente que no se puede leer o no es
   un ZIP, una vez que el usuario confirmó sustituirlo, **lo sustituye** — es un destino, no el
   archivo de este proyecto, y la copia lleva las entradas conservadas propias del repositorio
-  abierto (§ 9.1).
+  abierto (§ 9.1). La única excepción (#1056): un `.lila` cuyo manifiesto declara una versión de
+  formato que esta versión no sabe leer no se reemplaza nunca al guardar, crear o editar un proyecto
+  (`E-MANIFEST`; [formato del proyecto](PROJECT_FORMAT.md)). Las rutas que se indican para
+  exportaciones y resultados, y el «Guardar como» del navegador, no se comprueban.
 - **Un archivo cuyos registros no concuerdan entre sí o con su contenido se rechaza** con
   `LILA-ARCHIVE-DAMAGED` (`E-ARCHIVO-DANADO`), nunca se lee truncado: esa regla es de #845 (un
   recuento de entradas que dio la vuelta, un tamaño que miente, un directorio que no está donde dice
