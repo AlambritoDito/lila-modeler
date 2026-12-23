@@ -38,6 +38,7 @@ const NARROWER: ReadonlyMap<string, (args: Args) => string | null> = new Map([
   ['export_diagram', unless('saveTo')],
   ['get_map', unless('section')],
   ['export_map', unless('saveTo')],
+  ['list_process_versions', (args: Args) => (args['limit'] === 1 ? null : '`limit`')],
   ['list_quality_records', (args: Args) => (args['limit'] === 1 ? null : '`limit`')],
 ]);
 

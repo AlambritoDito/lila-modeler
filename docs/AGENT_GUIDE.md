@@ -30,6 +30,7 @@ interview ([`MCP.md`](MCP.md#resources-and-prompt)).
 | 7. Hand over | `export_document`, `export_results`, `export_diagram`, `export_manual`, `export_risk_report` | `lila export doc|results|diagram|manual|risk-report` |
 | 8. Show it | open the `.lila` in the app; it reloads on every later write | `open -a "Lila Modeler" file.lila` (macOS) |
 | Any time: tidy up | `rename_process`, `delete_process`, `rename_scenario`, `delete_scenario` | `lila process rename\|delete`, `lila scenario rename\|delete` |
+| Before editing, and to go back: versions | `list_process_versions`, `get_process_version`, `create_process_version`, `update_process_version`, `delete_process_version`, `recover_process_version` | `lila process version list\|show\|create\|set\|delete\|recover` |
 
 Two rules shape the flow:
 
