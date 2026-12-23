@@ -26,6 +26,8 @@ import type { ProjectDocument, ScenarioDocument } from '../project/index.js';
 import { notUtf8Scenarios } from '../project/version-ops.js';
 import { parseScenario, schemaIssueLines, scenarioErrors, validateScenario, type ResolvedScenario } from '../scenario.js';
 import {
+  assertModelBytesKept,
+  withLilaScenario,
   findLilaScenario,
   lilaScenarioEntryName,
   lilaScenarioPath,
@@ -206,7 +208,11 @@ export async function patchLilaScenario(request: PatchLilaScenarioRequest): Prom
     // #1361: a patch merges what it extends, and a new scenario takes the name of its parent: U+FFFD from one that is not UTF-8 is said.
     const lossy = notUtf8Scenarios(lila.document, lila.process).length > 0 && JSON.stringify(stored).includes('\uFFFD');
     const notes = lossy ? [messages(locale).cli.scenarioHoldsUnreadable(target), ...linted] : linted;
-    if (dryRun) return unchanged(target, resolvedScenario, [agentToolMessages(locale).patchDryRun(target), ...notes]);
+    if (dryRun) {
+      // #1311: a dry run refuses what the write would refuse.
+      assertModelBytesKept(lila, withLilaScenario(lila, target, stored), locale);
+      return unchanged(target, resolvedScenario, [agentToolMessages(locale).patchDryRun(target), ...notes]);
+    }
     const document = await writeLilaScenario(lila, target, stored, locale);
     return written(target, resolvedScenario, notes, document);
   };
