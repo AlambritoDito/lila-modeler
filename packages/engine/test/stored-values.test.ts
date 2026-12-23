@@ -1,11 +1,15 @@
-/** A catalog value Lila has no word for, in the manual and the risk report (#1082). */
+/** A catalog value Lila has no word for, in the manual and the risk report (#1082) and in `export doc` (#1209). */
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { strFromU8, unzipSync } from 'fflate';
 import { describe, expect, test } from 'vitest';
 
 import { annotateElement } from '../src/bpmn/index.js';
 import { messages, type Locale } from '../src/messages/index.js';
 import { toDocx, toHtml, type DocBlock, type ProcessDocument } from '../src/process-document.js';
-import type { CatalogObject, ProjectDocument } from '../src/project/index.js';
+import { exportDocument } from '../src/project-fs/exports.js';
+import { encodeLila, type CatalogObject, type ProjectDocument } from '../src/project/index.js';
 import { buildRepositoryManual } from '../src/repository-manual.js';
 import { buildRiskReport } from '../src/risk-report.js';
 import { BEN_CARTER } from './project/fixtures/insights-hotel.js';
@@ -103,5 +107,54 @@ describe.each(['en', 'es'] as const)('a catalog value Lila has no word for, %s (
     const { manual } = await both(await repository('daily', 'cases'), locale, false);
     expect(cells(manual, 'Minutes to check in', C.manualColumn('measuredIn'))).toEqual(['cases']);
     expect(cells(manual, CONTROL, C.docRiskFrequencyHeader())).toEqual([C.docRiskFrequency('daily'), C.docRiskFrequency('daily')]);
+  });
+});
+
+/** `export doc` of check-in from a `.lila`: the HTML, and the text of the Word file. */
+async function exported(document: ProjectDocument, locale: Locale): Promise<{ html: string; word: string }> {
+  const dir = mkdtempSync(join(tmpdir(), 'lila-1209-'));
+  try {
+    const file = join(dir, 'h.lila');
+    writeFileSync(file, encodeLila(document));
+    const data = async (format: 'html' | 'docx') => (await exportDocument({ file, process: 'check-in', format, locale, date: DATE })).data;
+    const word = unzipSync((await data('docx')) as Uint8Array);
+    return { html: (await data('html')) as string, word: strFromU8(word['word/document.xml']!) };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+/** The Kind and Frequency cells of the control in `export doc`, read from each file. */
+function written({ html, word }: { html: string; word: string }): string[][] {
+  const htmlRow = [...html.matchAll(/<tr>.*?<\/tr>/g)].map(([row]) => [...row.matchAll(/<td>(.*?)<\/td>/g)].map((m) => m[1]!));
+  const wordRow = [...word.matchAll(/<w:tr>.*?<\/w:tr>/g)].map(([row]) =>
+    [...row.matchAll(/<w:tc>.*?<\/w:tc>/g)].map(([cell]) => [...cell.matchAll(/<w:t[^>]*>([^<]*)<\/w:t>/g)].map((m) => m[1]).join('')));
+  return [htmlRow, wordRow].map((rows) => rows.find((row) => row[0] === CONTROL)!.slice(2, 4));
+}
+
+describe.each(['en', 'es'] as const)('a control value Lila has no word for in `export doc`, %s (#1209)', (locale) => {
+  const C = messages(locale).cli;
+
+  test.each([
+    ['a person id', BEN_CARTER],
+    ['a token', 'zq9-token'],
+    ['a person’s name', 'Ben Carter'],
+    ['constructor', 'constructor'],
+    ['__proto__', '__proto__'],
+    ['white space only', '   '],
+    ['control characters', 'zq9\u0000\u0007\u001b\nzq9\uffff'],
+    ['1 MB of text', 'zq9'.repeat(350_000)],
+    ['a number', 7],
+    ['an object', { a: 'zq9-token' }],
+    ['a list', ['daily']],
+  ])('%s is said in words, never printed', async (_, value) => {
+    const files = await exported(await repository(value, 'min'), locale);
+    const unknown = C.docUnknownValue();
+    expect(written(files)).toEqual([[unknown, unknown], [unknown, unknown]]);
+    for (const leak of ['zq9', BEN_CARTER, 'Ben Carter']) expect(files.html + files.word).not.toContain(leak);
+  });
+
+  test.each([['nothing', undefined], ['null', null], ['an empty string', '']])('%s leaves the cells empty', async (_, value) => {
+    expect(written(await exported(await repository(value, 'min'), locale))).toEqual([['', ''], ['', '']]);
   });
 });
