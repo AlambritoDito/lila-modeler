@@ -65,8 +65,11 @@ the `.lila` it came from is not touched.
 A `*.scenario.json` is UTF-8 too. One that is not, in a `.lila` or in a project folder, is warned about
 in the same way, naming the file. A save that does not change what the scenario says (the JSON value,
 whatever its formatting or the order of its keys) writes back the bytes it had: a CLI, MCP or app save,
-in place or as a copy to a `.lila` or a folder, also when its process moves to another folder or is
-copied. The CLI and MCP tools refuse a change that would leave U+FFFD in it (`E-ESCENARIO-NO-UTF8`):
+in place or as a copy to a `.lila` or a folder, also when the project goes from one process to a
+repository or back. A scenario never takes the bytes of another file that only reads the same. A new
+one (a copied process, a version recovered as a process) takes the bytes of the file it was copied
+from when that is known, or when every file of that name that says the same has the same bytes;
+otherwise it is written as UTF-8, with the U+FFFD, and the files it may come from keep theirs. The CLI and MCP tools refuse a change that would leave U+FFFD in it (`E-ESCENARIO-NO-UTF8`):
 replace every unreadable character in that change, or convert the file to UTF-8 (in a `.lila`, unzip
 it, convert the file and zip it again). A scenario with no U+FFFD written over it, and deleting it, are
 accepted. The app writes a scenario you edit as UTF-8, with the U+FFFD still in it.

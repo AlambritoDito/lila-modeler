@@ -69,7 +69,11 @@ Un `*.scenario.json` también es UTF-8. De uno que no lo es, en un `.lila` o en 
 proyecto, se avisa igual, nombrando el archivo. Un guardado que no cambia lo que dice el escenario (el
 valor JSON, sea cual sea su formato o el orden de sus claves) vuelve a escribir los bytes que tenía:
 desde la CLI, MCP o la aplicación, en el mismo sitio o como copia a un `.lila` o a una carpeta, también
-cuando su proceso cambia de carpeta o se duplica. Las herramientas de la CLI y de MCP rechazan un
+cuando el proyecto pasa de un proceso a un repositorio o al revés. Un escenario nunca toma los bytes de
+otro archivo que solo se lee igual. Uno nuevo (un proceso duplicado, una versión recuperada como
+proceso) toma los bytes del archivo del que se copió cuando se sabe cuál es, o cuando todos los
+archivos con ese nombre que dicen lo mismo tienen los mismos bytes; si no, se escribe en UTF-8, con
+los U+FFFD, y los archivos de los que puede venir conservan los suyos. Las herramientas de la CLI y de MCP rechazan un
 cambio que dejaría U+FFFD en él (`E-ESCENARIO-NO-UTF8`): sustituye en ese cambio todos los caracteres
 ilegibles, o convierte el archivo a UTF-8 (en un `.lila`, descomprímelo, convierte el archivo y
 comprímelo de nuevo). Se aceptan escribir sobre él un escenario sin U+FFFD y borrarlo. La aplicación
