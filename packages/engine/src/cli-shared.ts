@@ -28,7 +28,7 @@ import {
 } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 
-import { lilaEncodingWarning, readBpmnFile } from './project-fs/bpmn-file.js';
+import { lilaEncodingWarning, lilaEncodingWarnings, readBpmnFile } from './project-fs/bpmn-file.js';
 import { onLilaProcessOpened } from './project-fs/input.js';
 import { parseBpmn, type TargetingScenario } from './bpmn/parse.js';
 import { validateBpmnModel, type ValidatedBpmnModel } from './bpmn/validate-report.js';
@@ -138,21 +138,21 @@ export type ParsedIr = Awaited<ReturnType<typeof parseBpmn>>['ir'];
 
 export { readBpmnFile };
 
-/** #1147: the models `lila` has warned about in this command: entry name → the warning printed. */
+/** #1147: the models and scenarios `lila` has warned about in this command: entry name → the warning printed. */
 const warnedModels = new Map<string, string>();
 
 /**
- * Warns on stderr about each model that is not UTF-8 as its process is opened, once, in the language
+ * Warns on stderr about each model or scenario (#1361) that is not UTF-8 as its process is opened, once, in the language
  * of the call. Returns the function that stops it.
  */
 export function warnOnUnreadableModels(fallback: Locale): () => void {
   warnedModels.clear();
   return onLilaProcessOpened((lila, locale) => {
-    const { encodingWarning } = lilaEncodingWarning(lila, locale ?? fallback);
-    const entry = lila.modelPath.slice(lila.file.length + 1);
-    if (encodingWarning === undefined || warnedModels.has(entry)) return;
-    warnedModels.set(entry, encodingWarning);
-    console.error(encodingWarning);
+    for (const { entry, warning } of lilaEncodingWarnings(lila, locale ?? fallback)) {
+      if (warnedModels.has(entry)) continue;
+      warnedModels.set(entry, warning);
+      console.error(warning);
+    }
   });
 }
 

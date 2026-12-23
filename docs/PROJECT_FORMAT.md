@@ -62,6 +62,27 @@ with no edit, replaces the bytes with UTF-8 holding the replacement characters. 
 that were not opened keep them. «Save as» to a project folder writes the replacement characters too;
 the `.lila` it came from is not touched.
 
+A `*.scenario.json` is UTF-8 too. One that is not, in a `.lila` or in a project folder, is warned about
+in the same way, naming the file. A save that does not change what the scenario says (the JSON value,
+whatever its formatting or the order of its keys) writes back the bytes it had: a CLI, MCP or app save,
+in place or as a copy to a `.lila` or a folder, also when the project goes from one process to a
+repository or back.
+
+A scenario takes the bytes of its own file and of no other: the file of that name in the folder of its
+process, found by the `slug` (in a version 1 project, the root, which is the first process when the
+project becomes a repository). When a version 2 repository goes back to one process and the program that
+saves it does not say which one stayed, the model id tells, if only one process has it. Two files that
+read the same may hold different bytes, so what a scenario says never decides. One that did not come
+from a file of its own (a process copied under a new slug, a version recovered as a process, a scenario
+under a new file name) is written as UTF-8, with the U+FFFD, and the file it was copied from keeps its bytes. A
+version recovered with U+FFFD in a scenario, and `patch_scenario` or `lila scenario patch` when what
+they write takes U+FFFD from a scenario that is not UTF-8, say so, naming the file.
+
+The CLI and MCP tools refuse a change that would leave U+FFFD in such a scenario
+(`E-ESCENARIO-NO-UTF8`): replace every unreadable character in that change, or convert the file to UTF-8
+(in a `.lila`, unzip it, convert the file and zip it again). A scenario with no U+FFFD written over it,
+and deleting it, are accepted. The app writes a scenario you edit as UTF-8, with the U+FFFD still in it.
+
 ### When a run was saved
 
 A run may carry `savedAt`, the moment it was saved, as JavaScript's `toISOString()` writes it: UTC,

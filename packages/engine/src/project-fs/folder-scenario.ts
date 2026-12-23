@@ -11,10 +11,11 @@ import { agentToolMessages } from '../messages/agent-tools.js';
 import { messages } from '../messages/index.js';
 import type { Locale } from '../messages/types.js';
 import { parseProjectJson } from '../project/json-bounds.js';
-import { nextScenarioRevisions, readRepositoryManifest, type ScenarioDocument } from '../project/index.js';
+import { isUtf8, nextScenarioRevisions, readRepositoryManifest, type ScenarioDocument } from '../project/index.js';
+import { sameValue } from '../project/versions.js';
 import { withLilaLock } from './lock.js';
 import { assertNotFrozen, commitProjectFiles, isGone, ProjectIOError, rememberSnapshot, type WriteProjectFsImpl } from './projectIO.js';
-import { readFile } from './read-file.js';
+import { readFile, textOf } from './read-file.js';
 
 const MANIFEST_FILE = 'lila-project.json';
 const PROCESSES_DIR = 'processes';
@@ -177,6 +178,22 @@ async function sameSources(sources: ScenarioSources): Promise<boolean> {
   return true;
 }
 
+/**
+ * #1361: refuses to write `scenario` over a `file` that is not UTF-8 when that changes what it says
+ * and replacement characters are still in it: its original bytes would be lost for them.
+ */
+async function assertScenarioBytesKept(file: string, scenario: unknown, locale: Locale): Promise<void> {
+  const bytes = await readFile(file).catch(() => null);
+  if (bytes === null || isUtf8(bytes) || !JSON.stringify(scenario).includes('\uFFFD')) return;
+  let before: unknown;
+  try {
+    before = parseProjectJson(textOf(bytes));
+  } catch {
+    return; // not a scenario: it is written over, as before
+  }
+  if (!sameValue(before, scenario)) throw new Error(messages(locale).cli.scenarioNotUtf8(file));
+}
+
 /** What `writeProjectFolderScenario` did: `written` is false when the file belongs to no project. */
 export interface FolderScenarioWrite {
   readonly written: boolean;
@@ -205,6 +222,7 @@ export async function writeProjectFolderScenario(
 ): Promise<FolderScenarioWrite> {
   // A scenario of a saved version is frozen (RM-09 § 2.3): neither written over nor added to.
   await assertNotFrozen(dirname(resolve(file)), locale);
+  await assertScenarioBytesKept(resolve(file), scenario, locale);
   const target = await onDisk(resolve(file));
   if (target === undefined) return { written: false };
   const loose = async (): Promise<FolderScenarioWrite> => ({ written: false, note: await looseNote(target, locale) });

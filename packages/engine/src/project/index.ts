@@ -7,7 +7,7 @@ export { isProcessSlug, processesOf, processIds, processSlug, withProcesses } fr
 export { ProjectFormatError, readProjectDocument, runProblem } from './document.js';
 export type { ProjectErrorCode } from './document.js';
 export { JSON_CHARS_PER_VALUE, JSON_DEPTH, JSON_SMALL, JSON_VALUES, localizedReason } from './json-bounds.js';
-export { ARCHIVE_BYTES, ARCHIVE_ENTRIES, archiveSize, checkLimits, decodeLila, decodeLilaArchive, encodeLila, folderEntryPath, folderNameClash, folderNameKey, keepUnseenRecords, keepUnseenVersions, lilaRecordPaths, copyLilaEntries, lilaEntryNames, placeKeptEntries, readLilaPreserved, readRepositoryManifest, repositoryManifestOf, sameCatalogObjectBytes, survivorOf, unsupportedLilaVersion, version3ManifestOf } from './lila.js';
+export { ARCHIVE_BYTES, ARCHIVE_ENTRIES, archiveSize, checkLimits, decodeLila, decodeLilaArchive, encodeLila, folderEntryPath, folderNameClash, folderNameKey, isUtf8, scenarioOriginal, scenarioSource, keepUnseenRecords, keepUnseenVersions, lilaRecordPaths, copyLilaEntries, lilaEntryNames, placeKeptEntries, readLilaPreserved, readRepositoryManifest, repositoryManifestOf, sameCatalogObjectBytes, survivorOf, unsupportedLilaVersion, version3ManifestOf } from './lila.js';
 export type { DecodedLila, LilaPreserved, ProcessManifest, RepositoryManifest } from './lila.js';
 export {
   ATTACHMENT_TYPES,
@@ -164,7 +164,7 @@ export {
   versionFileReader,
   versionsOf,
 } from './versions.js';
-export { createVersion, deleteProcessVersions, deleteVersion, recoverVersion, updateVersion, versionSize } from './version-ops.js';
+export { createVersion, deleteProcessVersions, deleteVersion, notUtf8Scenarios, recoverVersion, updateVersion, versionSize } from './version-ops.js';
 export type { RecoverOptions, VersionChange, VersionFields } from './version-ops.js';
 export { versionUses } from './version-uses.js';
 export type { VersionUse, VersionUses } from './version-uses.js';

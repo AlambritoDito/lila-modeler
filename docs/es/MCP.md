@@ -16,7 +16,9 @@ Schema del escenario como recursos, y el flujo de la guía como el prompt `inter
 
 Un `.lila` es UTF-8: un modelo suyo que no lo es se anota en los problemas del proyecto, conserva sus
 bytes mientras no se edite, y ninguna herramienta lo edita (`E-MODELO-NO-UTF8`,
-[PROJECT_FORMAT.md](PROJECT_FORMAT.md#disposición)).
+[PROJECT_FORMAT.md](PROJECT_FORMAT.md#disposición)). Lo mismo vale para un escenario que no es UTF-8,
+también en una carpeta de proyecto o escrito por su ruta (`E-ESCENARIO-NO-UTF8`), salvo que se acepta
+un cambio que no deje U+FFFD en él.
 
 - **`validate_bpmn({ path | xml, process?, locale? })`** — parsea y valida un `.bpmn` y devuelve exactamente el mismo
   JSON que `lila validate --json` (el IR, `ignoredProcessIds`, `errors` y `warnings`). Se pasa

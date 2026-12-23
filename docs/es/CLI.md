@@ -586,8 +586,8 @@ lila process version compare <proyecto.lila> <antes|draft> <después|draft> [--v
 - `recover --as draft` sobrescribe el borrador de trabajo del proceso: si ninguna versión lo tiene, indica
   `--save-draft-as nombre` o `--discard-draft`. `--as process` crea un proceso nuevo. `leftOut` nombra los
   escenarios que no se pudieron leer; `draftLeftOut`, los que le faltan al borrador guardado.
-- Un modelo que no estaba en UTF-8 se congela con caracteres de reemplazo, no con sus bytes originales; la
-  respuesta lo avisa.
+- Un modelo o un escenario que no estaba en UTF-8 se congela con caracteres de reemplazo, no con sus bytes
+  originales; la respuesta lo avisa. `recover` avisa de cada archivo de escenario que escribe con ellos.
 - `compare` dice qué cambió de `before` a `after`, dos versiones de un proceso; `draft` es el borrador de
   trabajo, y una versión cuyo id es `draft` se escribe `version:draft`. Los elementos salen agregados,
   eliminados, cambiados o solo movidos o redibujados (`visual`: se cuentan, y se listan con `--visual`); los

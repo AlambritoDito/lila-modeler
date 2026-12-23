@@ -23,3 +23,21 @@ export function lilaEncodingWarning(lila: LilaProcess, locale: Locale): { encodi
   const path = lila.modelPath === `${lila.file}/model.bpmn` ? lila.file : lila.modelPath;
   return encoding === undefined ? {} : { encodingWarning: warningOf(path, encoding, locale) };
 }
+
+/**
+ * #1361: every encoding warning of the process `lila`: its model's and its scenarios', each with the
+ * entry it is about.
+ */
+export function lilaEncodingWarnings(lila: LilaProcess, locale: Locale): { entry: string; warning: string }[] {
+  const prefix = lila.root.slice(lila.file.length + 1);
+  const model = lilaEncodingWarning(lila, locale).encodingWarning;
+  const scenarios = (lila.document.problems ?? []).flatMap(({ file, encoding }) => {
+    const name = file.startsWith(prefix) ? file.slice(prefix.length) : '';
+    if (encoding === undefined || name.includes('/') || !name.endsWith('.scenario.json')) return [];
+    return [{ entry: file, warning: warningOf(`${lila.file}/${file}`, encoding, locale) }];
+  });
+  return [
+    ...(model === undefined ? [] : [{ entry: lila.modelPath.slice(lila.file.length + 1), warning: model }]),
+    ...scenarios.sort((a, b) => (a.entry < b.entry ? -1 : 1)),
+  ];
+}

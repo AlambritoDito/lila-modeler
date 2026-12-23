@@ -107,3 +107,19 @@ test('get_project reads a .lila that lila project create wrote', async () => {
     processes: [{ processId: 'Process_Restaurante', scenarios: [{ entry: 'as-is.scenario.json', revision: 1 }] }],
   });
 }, 60_000);
+
+test('#1361: a new scenario file that takes U+FFFD from one that is not UTF-8 says so', async () => {
+  const path = copyAsIs();
+  const bytes = Buffer.from(JSON.stringify({ ...(JSON.parse(readFileSync(path, 'utf8')) as object), name: 'Caf\u00e9' }), 'latin1');
+  writeFileSync(path, bytes);
+  const notes = async (args: Record<string, unknown>): Promise<string> => {
+    const answer = await call('patch_scenario', { scenario: path, patch: FOUR_COOKS, ...args });
+    expect(answer.isError, answer.text).toBe(false);
+    return (JSON.parse(answer.text) as { notes: string[] }).notes.join('\n');
+  };
+  const saveTo = join(scratch, 'hijo.scenario.json');
+  expect(await notes({ saveTo })).toContain(`"${saveTo}" holds unreadable characters (U+FFFD)`);
+  expect(await notes({ saveTo, name: 'Coffee' })).not.toContain('U+FFFD');
+  expect(await notes({ saveTo: join(scratch, 'otro.scenario.json'), locale: 'es' })).toContain('tiene caracteres ilegibles (U+FFFD)');
+  expect(readFileSync(path).equals(bytes)).toBe(true);
+});

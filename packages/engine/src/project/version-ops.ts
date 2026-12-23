@@ -224,6 +224,14 @@ function unreadScenarios(document: ProjectDocument, process: ProcessDocument): s
   return [...new Set(names)].filter((name) => name.endsWith('.scenario.json') && !name.includes('/') && !Object.hasOwn(process.scenarios, name)).sort();
 }
 
+/** #1361: the scenarios of `process` that were not UTF-8: a version freezes their text with U+FFFD, not their bytes. */
+export function notUtf8Scenarios(document: ProjectDocument, process: ProcessDocument): string[] {
+  const files = new Set((document.problems ?? []).filter((p) => p.encoding !== undefined).map((p) => p.file));
+  // A version 1 project names the files of its one process without a folder; at the root of a repository no scenario is read.
+  const first = processesOf(document)[0]!.slug === process.slug;
+  return Object.keys(process.scenarios).filter((name) => files.has(`processes/${process.slug}/${name}`) || (first && files.has(name))).sort();
+}
+
 /** The ids of cards, loaded or not, and of folders of frozen files that `document` knows of. */
 function takenIds(document: ProjectDocument): string[] {
   const inProblems = (document.problems ?? []).flatMap(({ file }) => /^records\/process-version\/([^/]+?)(?:\.json|\/)$/.exec(file)?.[1] ?? []);
@@ -379,10 +387,11 @@ export interface RecoverOptions {
 /**
  * `true` when a version of `process` has the digests of its working draft and its frozen files, read
  * now, are `ok` (§ 5, step 1). A card alone never counts. Nor does any version hold a model with U+FFFD:
- * a reader puts it where the bytes were not text (#726), and those bytes are only in the draft.
+ * a reader puts it where the bytes were not text (#726), and those bytes are only in the draft. Nor a
+ * scenario that was not UTF-8 (#1361).
  */
 async function draftIsSaved(document: ProjectDocument, read: ReadVersionFile, process: ProcessDocument): Promise<boolean> {
-  if (process.model.xml.includes('\uFFFD')) return false;
+  if (process.model.xml.includes('\uFFFD') || notUtf8Scenarios(document, process).length > 0) return false;
   const draft = draftTexts(process).map(fileEntry);
   for (const card of versionsOf(document, process.id)) {
     const same =
