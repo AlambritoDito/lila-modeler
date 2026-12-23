@@ -81,10 +81,12 @@ const pasos = (pila: CommandStack): number => new Set(pila._stack.map((a) => a.i
 
 /** The canvas (`slug` of `doc`, laid out and imported as the app imports it) and the view over it. */
 const exportado = vi.fn();
+const alTexto = vi.fn();
 async function montar(doc: ProjectDocument, { slug = 'check-in', mostrarIds = false, transformar = (x: string) => x, leido }: {
   slug?: string; mostrarIds?: boolean; transformar?: (xml: string) => string; leido?: ProjectDocument;
 } = {}) {
   exportado.mockReset();
+  alTexto.mockReset();
   const fuente = processesOf(doc).find((p) => p.slug === slug)!.model.xml;
   const container = document.createElement('div');
   document.body.append(container);
@@ -96,10 +98,11 @@ async function montar(doc: ProjectDocument, { slug = 'check-in', mostrarIds = fa
   const registro = modeler.get<{ get(id: string): ElementoLienzo | undefined }>('elementRegistry');
   const pila = modeler.get<CommandStack>('commandStack');
   const exportar = async (): Promise<string> => finalizarExportacion((await modeler.saveXML({ format: true })).xml ?? '', originalIds);
-  const estado = { revision: 0, lecturas: 0, documento: doc };
+  const estado = { revision: 0, lecturas: 0, documento: doc, falla: false };
   modeler.get<{ on(e: string, f: () => void): void }>('eventBus').on('commandStack.changed', () => { estado.revision += 1; });
   const leer = async () => {
     estado.lecturas += 1;
+    if (estado.falla) throw new Error('crossed');
     estado.documento = leido ?? conXml(doc, slug, await exportar());
     return { documento: estado.documento, enLienzo: slug };
   };
@@ -111,10 +114,13 @@ async function montar(doc: ProjectDocument, { slug = 'check-in', mostrarIds = fa
     modeling: modeler.get('modeling'), bpmnFactory: modeler.get('bpmnFactory'), lote: modeler.get<LilaLote>('lilaLote').ejecutar,
   });
   let fijarCatalogo: (doc: ProjectDocument) => void = () => {};
+  let recargar: () => void = () => {};
   function Arnes(): React.JSX.Element {
     const [revision, setRevision] = useState(0);
     const [catalogo, setCatalogo] = useState(doc.catalog);
     fijarCatalogo = (d) => setCatalogo(d.catalog);
+    const [carga, setCarga] = useState(0);
+    recargar = () => setCarga((n) => n + 1);
     useEffect(() => {
       const bus = modeler.get<{ on(e: string, f: () => void): void; off(e: string, f: () => void): void }>('eventBus');
       const subir = (): void => { setRevision((r) => r + 1); };
@@ -122,12 +128,12 @@ async function montar(doc: ProjectDocument, { slug = 'check-in', mostrarIds = fa
       return () => bus.off('commandStack.changed', subir);
     }, []);
     const lienzo: LienzoTabla = {
-      revision, elemento, escritor,
+      revision, carga, elemento, escritor,
       deshacer: () => { const a = estado.revision; if (pila.canUndo()) pila.undo(); return estado.revision !== a; },
       rehacer: () => { const a = estado.revision; if (pila.canRedo()) pila.redo(); return estado.revision !== a; },
     };
     return <TablesView leer={leer} mostrarIds={mostrarIds} catalogo={catalogo} lienzo={lienzo}
-      onExportar={exportado} onAbrirObjeto={() => {}} onIr={() => {}} onCerrar={() => {}} />;
+      onExportar={exportado} onAbrirObjeto={() => {}} onIr={() => {}} onLeerComoTexto={alTexto} onImportar={async () => null} onEditarCatalogo={async () => null} onCerrar={() => {}} />;
   }
   const div = document.createElement('div');
   document.body.append(div);
@@ -137,6 +143,12 @@ async function montar(doc: ProjectDocument, { slug = 'check-in', mostrarIds = fa
   await esperar(() => { expect(dialogo().querySelector('[role="tab"]')).not.toBeNull(); });
   return {
     modeler, pila, estado, exportar, elemento, container,
+    /** A second value of `ref` the table has not read, as a reload brings it: no command, no revision. */
+    otroValor: (id: string, ref: string, value: string) => {
+      const ext = elemento(id)!.businessObject.extensionElements as { values: unknown[] };
+      ext.values.push(Object.assign(modeler.get<Escritor['bpmnFactory']>('bpmnFactory').create('lila:AttributeValue', { ref, value }), { $parent: ext }));
+    },
+    recargar: async () => { await act(async () => { recargar(); }); },
     catalogo: async (d: ProjectDocument) => { await act(async () => { fijarCatalogo(d); }); },
   };
 }
@@ -626,9 +638,130 @@ describe('#1043: a held save', () => {
     await act(async () => { campo.blur(); });
     const foco = vi.spyOn(campo, 'focus').mockImplementationOnce(() => {});
     const mostrar = vi.spyOn(dialogo(), 'showModal');
+    const ver = campo.scrollIntoView = vi.fn();
     await act(async () => { guardadoRetenido(); });
     expect(mostrar).toHaveBeenCalledTimes(1);
     expect(foco).toHaveBeenCalledTimes(2);
+    expect(ver).toHaveBeenCalledTimes(1);
     expect(document.activeElement).toBe(campo);
+  });
+
+  const visible = (): string[] => [...dialogo().querySelectorAll('.catalogo-aviso')].map((p) => p.textContent!);
+  it('every way out held by an open cell says why in view and goes back to it; Esc takes the sentence away', async () => {
+    await montar(await fixture());
+    const abrirCelda = async (fila: string): Promise<void> => {
+      const c = celda(fila, 'Name');
+      await enfocar(c);
+      await tecla(c, 'F2');
+      await escribir(editor()!, 'x');
+    };
+    const probar = async (fila: string, texto: string): Promise<void> => {
+      const boton = [...dialogo().querySelectorAll('button')].find((b) => b.textContent === texto)!;
+      await act(async () => { boton.focus(); boton.click(); });
+      expect(visible(), texto).toEqual([T.tabla.pendiente('Name', fila)]);
+      expect(dialogo().open).toBe(true);
+      expect(dialogo().querySelector('dialog')).toBeNull();
+      expect(document.activeElement).toBe(editor());
+      await tecla(editor()!, 'Escape');
+      expect(visible()).toEqual([]);
+    };
+    for (const texto of [T.tablas.importar, T.tablas.exportarXlsx, T.tablas.exportarCsv, T.tablas.cerrar]) { await abrirCelda('Auditor'); await probar('Auditor', texto); }
+    await elementos();
+    for (const texto of [T.texto.abrir, T.tablas.exportarXlsx, T.tablas.exportarCsv, T.tablas.cerrar]) { await abrirCelda('Greet guest'); await probar('Greet guest', texto); }
+    // Going to a row's element, from another cell.
+    await abrirCelda('Greet guest');
+    await act(async () => { celda('Take payment', T.tablas.encabezados.type).dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); });
+    expect(visible()).toEqual([T.tabla.pendiente('Name', 'Greet guest')]);
+    expect(exportado).not.toHaveBeenCalled();
+    expect(alTexto).not.toHaveBeenCalled();
+  });
+
+  it('a bulk key or a new edit on another cell waits for the open one, in view; one with nothing typed gives way', async () => {
+    const m = await montar(await fixture());
+    await elementos();
+    const antes = await m.exportar();
+    const abierta = celda('Greet guest', 'Name');
+    await enfocar(abierta);
+    await tecla(abierta, 'F2');
+    await escribir(editor()!, 'x');
+    const campo = editor()!;
+    // As from the list of refused cells: the focus goes to another cell with the edit open.
+    for (const hacer of [() => tecla(document.activeElement!, 'Delete'), () => tecla(document.activeElement!, 'F2'), () => pegar('y')]) {
+      await enfocar(celda('Take payment', 'Name'));
+      await hacer();
+      expect(visible()).toEqual([T.tabla.pendiente('Name', 'Greet guest')]);
+      expect(document.activeElement).toBe(campo);
+      expect(campo.value).toBe('x');
+    }
+    expect(await m.exportar()).toBe(antes);
+    await tecla(campo, 'Escape');
+    await tecla(celda('Greet guest', 'Name'), 'F2');
+    await enfocar(celda('Take payment', 'Name'));
+    await tecla(document.activeElement!, 'F2');
+    expect(editor()!.value).toBe('Take payment');
+  });
+});
+
+describe('#1043: the element holds more values than the row shows (a reload from disk)', () => {
+  const COSTE = { ref: 'Attr_cost', value: 'B-1' };
+  const DOS = [COSTE, { ref: 'Attr_cost', value: 'B-2' }];
+  const motivo = T.atributos.varios(2);
+  const montarViejo = async () => {
+    const m = await montar(await fixture(DEFINICIONES, { Task_Greet: [COSTE], Task_Verify: [{ ref: 'Attr_cost', value: 'V' }], Task_Payment: [] }));
+    await elementos();
+    return m;
+  };
+  const valores = async (m: Awaited<ReturnType<typeof montar>>) => (await readAnnotations(await m.exportar())).Task_Greet?.attributes;
+
+  it.each(['Enter', 'paste', 'fill down', 'Ctrl+Enter', 'Delete'])('%s over the old row is refused with the reason and drops nothing', async (via) => {
+    const m = await montarViejo();
+    m.otroValor('Task_Greet', 'Attr_cost', 'B-2');
+    const c = celda('Greet guest', 'Cost centre');
+    expect(c.textContent).toBe('B-1');
+    const entrada = `Greet guest · Cost centre: ${motivo}`;
+    if (via === 'Enter') {
+      await editarCelda('Greet guest', 'Cost centre', 'Q');
+      expect(rechazo()).toBe(motivo);
+    } else {
+      await enfocar(c);
+      if (via === 'paste') await pegar('Q');
+      if (via === 'Delete') await tecla(c, 'Delete');
+      if (via === 'Ctrl+Enter') { await tecla(c, 'F2'); await escribir(editor()!, 'Q'); await tecla(editor()!, 'Enter', { ctrlKey: true }); }
+      if (via === 'fill down') {
+        const orden = filas().map((f) => f.querySelector('th')!.textContent!);
+        expect(orden.indexOf('Greet guest')).toBeLessThan(orden.indexOf('Verify booking'));
+        m.otroValor('Task_Verify', 'Attr_cost', 'V-2');
+        await seleccionar(c, celda('Verify booking', 'Cost centre'));
+        await tecla(document.activeElement!, 'd', { ctrlKey: true });
+      }
+      await esperar(() => { expect(lista()).toEqual([via === 'fill down' ? entrada.replace('Greet guest', 'Verify booking') : entrada]); });
+    }
+    expect(await valores(m)).toEqual(DOS);
+    if (via === 'fill down') expect((await readAnnotations(await m.exportar())).Task_Verify?.attributes).toHaveLength(2);
+    expect(pasos(m.pila)).toBe(0);
+  });
+
+  it('a reload reads the rows again and keeps the open cell; its untouched text is not written over the new one', async () => {
+    const m = await montarViejo();
+    const c = celda('Greet guest', 'Cost centre');
+    await enfocar(c);
+    await tecla(c, 'F2');
+    const campo = editor()!;
+    m.otroValor('Task_Greet', 'Attr_cost', 'B-2');
+    // A repository is loaded twice (its first process, then the one it was on): the first read may be crossed.
+    m.estado.falla = true;
+    await m.recargar();
+    expect(dialogo().querySelector('[role="alert"]')).not.toBeNull();
+    m.estado.falla = false;
+    await m.recargar();
+    await esperar(() => { expect(razon(celda('Greet guest', 'Cost centre'))).toBe(motivo); });
+    expect(dialogo().querySelector('[role="alert"]')).toBeNull();
+    expect(editor()).toBe(campo);
+    await tecla(campo, 'Enter');
+    expect(editor()).toBeNull();
+    expect(rechazo()).toBeNull();
+    expect(celda('Greet guest', 'Cost centre').textContent).toBe('B-1, B-2');
+    expect(await valores(m)).toEqual(DOS);
+    expect(pasos(m.pila)).toBe(0);
   });
 });

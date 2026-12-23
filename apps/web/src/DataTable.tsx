@@ -152,6 +152,8 @@ interface Props<Row> {
   onDiscard?: ((message: string) => void) | undefined;
   /** #809: what to tell if the dialog closed now: an open edit with typed text, or `null`; told on every change. */
   onPending?: ((message: string | null) => void) | undefined;
+  /** #1043: a bulk key or a new edit met an open edit with typed text: the caller says so in view. */
+  onHeld?: (() => void) | undefined;
   /**
    * #811: checks and writes the editable cells of one bulk change, atomically. With `soloComprobar`
    * (the table refused a read-only cell already) nothing is written: only the refusals are wanted.
@@ -256,7 +258,7 @@ const SIN_ALTO = 60;
 
 export function DataTable<Row>({
   id, label, columns, rows, rowKey, cellValue, renderCell, onActivate, inapplicable, rowHeader, toolbar, empty,
-  editable, readOnlyReason, onCommit, renderEditor, onUndo, onDiscard, onPending, onLote, filterText,
+  editable, readOnlyReason, onCommit, renderEditor, onUndo, onDiscard, onPending, onHeld, onLote, filterText,
 }: Props<Row>): React.JSX.Element {
   const S = useStrings();
   const T = S.tablas;
@@ -470,7 +472,8 @@ export function DataTable<Row>({
     // Nothing typed: no write, as a spreadsheet leaves an unchanged cell alone.
     // The region drops what it said before (a refusal left by Esc, QA of #870): a no-op tells nothing.
     const escrito = comoAntes(e.texto, e.original);
-    if (onCommit === undefined || escrito === texto(cellValue(row, column.key))) { setAnuncioTexto(''); terminar(); return; }
+    // #1043: also when the cell changed under the open editor (a reload): the old text is not written over it.
+    if (onCommit === undefined || (e.rechazo === null && escrito === e.original) || escrito === texto(cellValue(row, column.key))) { setAnuncioTexto(''); terminar(); return; }
     setEdicion({ ...e, ocupada: true, rechazo: null });
     setAviso(null);
     setResultado(null);
@@ -596,7 +599,7 @@ export function DataTable<Row>({
         return;
       case 'edit':
         e.preventDefault();
-        editar(f, c, intent.text);
+        if (!editando()) editar(f, c, intent.text);
         return;
       case 'reason': {
         const razon = razonDe(row, column);
@@ -716,7 +719,9 @@ export function DataTable<Row>({
   /** #811: a bulk key or paste while an edit is open elsewhere waits for it: say so. */
   function editando(): boolean {
     if (edicion === null) return false;
+    if (pendiente === null && !edicion.ocupada) { setEdicion(null); return false; } // Nothing typed to lose.
     setAnuncio(R.pendiente(columns.find((c) => c.key === edicion.column)?.label ?? edicion.column, edicion.nombre));
+    onHeld?.();
     return true;
   }
   /** #811: a paste on the selection: one value fills it; a block lands at its top-left cell. */

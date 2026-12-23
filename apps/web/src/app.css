@@ -3444,6 +3444,8 @@ p.catalogo-detalle { padding: calc(20px * var(--espacio, 1)) 24px; }
 .tabla-datos-tabla .editando { overflow: visible; padding: 0; position: relative; }
 .tabla-editor { background: var(--bg-elevated); border: none; border-radius: 0; box-sizing: border-box; color: var(--fg-primary); font: inherit; height: 100%; margin: 0; min-width: 12rem; outline: 2px solid var(--fg-primary); outline-offset: -2px; padding: 0 6px; width: 100%; }
 textarea.tabla-editor { height: 6em; position: absolute; left: 0; resize: none; top: 0; z-index: 2; }
+/* #1043: a held save scrolls back to the editor: below the sticky header, above the line its sentence takes. */
+.tabla-editor { scroll-margin-block: 2.5rem 4rem; }
 /* #1043: a narrow column (an attribute holding lines) still gets a readable editor. */
 .tabla-datos-tabla textarea.tabla-editor { min-width: 12rem; }
 .tabla-datos-tabla [aria-busy='true'] .tabla-editor { color: var(--fg-muted); cursor: progress; }

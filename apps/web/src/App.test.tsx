@@ -6322,6 +6322,24 @@ it('a change on disk with nothing unsaved reloads, keeping the mode, the process
   expect(vi.mocked(session.setDirty!).mock.calls.at(-1)).toEqual([false]);
 });
 
+it('#1043: a reload with the tables open reads their rows again', async () => {
+  const { avisar, reload } = await montarConVigilancia();
+  const lienzo = lienzoQueRecuerda();
+  await abrirRepositorio(hotelTables());
+  await esperarReparse();
+  await act(async () => { botonTablas().click(); });
+  await vistaTablasLista();
+  await act(async () => { [...vistaTablas()!.querySelectorAll<HTMLElement>('[role="tab"]')].at(-1)!.click(); });
+  const filas = () => [...vistaTablas()!.querySelectorAll('tbody tr[data-fila] th')].map((th) => th.textContent);
+  await vi.waitFor(async () => { await act(async () => { await new Promise((r) => setTimeout(r, 10)); }); expect(filas()).toContain('Greet guest'); });
+  const doc = hotelTables();
+  reload.mockResolvedValue({ ...doc, model: { ...doc.model, xml: doc.model.xml.replace('name="Greet guest"', 'name="Greet outside"') } });
+  await avisar();
+  await vi.waitFor(async () => { await act(async () => { await new Promise((r) => setTimeout(r, 10)); }); expect(filas()).toContain('Greet outside'); });
+  expect(lienzo.xml()).toContain('Greet outside');
+  expect(filas()).not.toContain('Greet guest');
+});
+
 it('with unsaved changes it asks: «Keep mine» keeps them, «Reload» reads the file again (#539)', async () => {
   const { avisar, reload } = await montarConVigilancia();
   reload.mockResolvedValue(null);
@@ -9375,6 +9393,13 @@ it('#1043: a table cell typed and not committed makes the project unsaved and ho
   expect(resultado).toBe('cancelled');
   expect(vi.mocked(session.saveProject).mock.calls.length).toBe(guardados);
   expect(vistaTablas()!.textContent).toContain(T.tabla.pendiente('Name', 'Auditor'));
+  // So are the exports of the desktop menu, which would leave the text out.
+  for (const accion of [T.app.exportarSvg, T.app.exportarDocx, T.app.exportarBpmn]) {
+    await act(async () => vistaTablas()!.querySelector<HTMLElement>('.tabla-orden')!.focus());
+    await act(async () => ejecutarArchivo(accion));
+    expect(document.activeElement, accion).toBe(vistaTablas()!.querySelector('.tabla-editor'));
+  }
+  expect(mocks.exportarSvg).not.toHaveBeenCalled();
 });
 
 /** Opens the tables view and leaves « x» typed, not committed, in the Auditor role's name. */
@@ -9399,6 +9424,7 @@ it('#1043: «Save and continue» with a cell open closes the question and goes b
   // Nor does the import dialog open over it: it would cover the cell.
   await act(async () => { [...vistaTablas()!.querySelectorAll('button')].find((b) => b.textContent === T.tablas.importar)!.click(); });
   expect(vistaTablas()!.querySelector('dialog')).toBeNull();
+  expect([...vistaTablas()!.querySelectorAll('.catalogo-aviso')].map((p) => p.textContent)).toEqual([T.tabla.pendiente('Name', 'Auditor')]);
   await click(T.app.abrir);
   expect(preguntaReemplazo()).not.toBeNull();
   const guardados = vi.mocked(session.saveProject).mock.calls.length;

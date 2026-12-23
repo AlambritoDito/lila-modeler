@@ -3440,7 +3440,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
    * looks) as the live document holds it — unsaved edits included — under the map's name.
    */
   async function exportarImagen(tipo: 'svg' | 'png' | 'pdf' | 'imprimir'): Promise<void> {
-    if (modelador === null) return;
+    if (modelador === null || guardadoRetenido()) return; // #1043: from the desktop menu, over an open table cell.
     // #1046: the native menu and ⌘P leave the focus on the name being typed. The maps are read from
     // the ref: this render's do not have it yet.
     if (mapaEnLienzo !== undefined) confirmarEdicion();
@@ -3468,7 +3468,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
    * this revision — or, without a run, the scenario alone when it resolves.
    */
   async function exportarDocumento(tipo: 'docx' | 'html'): Promise<void> {
-    if (modelador === null) return;
+    if (modelador === null || guardadoRetenido()) return;
     // #522: one export at a time, and none while a tab switch, save or open has the canvas and the
     // process state out of step (or before the render that brings them back in step): either way
     // the document would mix two processes. It holds the same lock until it is written.
@@ -3525,7 +3525,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
   }
 
   async function exportar(): Promise<void> {
-    if (modelador === null) return;
+    if (modelador === null || guardadoRetenido()) return;
     confirmarEdicion();
     // Nada se descarga mientras el usuario no vea qué se pierde (LILA-192).
     if (!await aceptaPerdida('exportar')) return;
@@ -4139,6 +4139,7 @@ export function App({ store, bpmnFilesEnabled = true }: { store: ProjectStore; b
         // #810: the Elements cells of the canvas process are one canvas command each; ⌘Z there is the canvas's.
         lienzo={modelador === null ? undefined : {
           revision,
+          carga,
           elemento: (id) => modelador.elemento?.(id),
           escritor: () => { try { return modelador.servicios; } catch { return null; } },
           // `alCambiarModelo` runs inside the command (`commandStack.changed`): a step was taken when the revision moved.

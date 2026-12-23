@@ -119,6 +119,8 @@ interface Props {
 export interface LienzoTabla {
   /** Goes up on every change of the canvas model (`commandStack.changed`): the rows of the canvas process are read again. */
   readonly revision: number;
+  /** #1043: goes up when a document is put on the canvas (a reload from disk). */
+  readonly carga?: number;
   /** The canvas element whose id is `id` in the exported XML (`originalIds`). */
   elemento: (id: string) => ElementoLienzo | undefined;
   /** The canvas's `modeling`, `bpmnFactory` and `lote`; `null` when there is no canvas. */
@@ -335,12 +337,17 @@ export function TablesView({
       setInforme((v) => (v === antes ? null : v));
     }
   };
-  // #1043: a save with that edit open would leave it out of the file: hold it and say so, in view.
-  useEffect(() => retenerGuardado((despejar) => {
+  /** Told in view and in the live region. */
+  const decir = (t: string): void => { setInforme(t); anunciar(t); };
+  /**
+   * #1043: an open edit with typed text holds what would lose it, cover it or leave it out (a save, an
+   * export, the close, an import): says so in view and goes back to the editor; Enter saves, Esc discards.
+   */
+  function retener(despejar?: () => void): boolean {
     const t = pendiente.current;
     if (t === null) return false;
-    despejar();
-    setInforme(t);
+    despejar?.();
+    decir(t);
     const d = dialogo.current;
     const campo = d?.querySelector<HTMLElement>('.tabla-editor');
     campo?.focus();
@@ -350,8 +357,11 @@ export function TablesView({
       d.showModal();
       campo.focus();
     }
+    // It may have the focus already, scrolled out of view.
+    campo?.scrollIntoView?.({ block: 'nearest' });
     return true;
-  }), []);
+  }
+  useEffect(() => retenerGuardado(retener), []); // eslint-disable-line react-hooks/exhaustive-deps
   /** #825: the import dialog is open over the view. */
   const [importando, setImportando] = useState(false);
   const botonImportar = useRef<HTMLButtonElement>(null);
@@ -378,6 +388,7 @@ export function TablesView({
         leidas.current.set(a, u);
       }
       setElementos((antes) => (antes === null ? null : nuevas.get(antes) ?? antes));
+      setError(null); // #1043: a read crossed by a reload fails; this one came after it.
     } catch (e) {
       if (montada.current) setError(e instanceof Error ? e.message : String(e));
     }
@@ -416,7 +427,8 @@ export function TablesView({
   }, [leido, alcance, enElementos]);
 
   // #810: every change of the canvas model (a commit here, ⌘Z, a catalog change that rewrites it) reads its rows again.
-  const revisionLienzo = lienzo?.revision;
+  // #1043: and so does a reload from disk, which starts `revision` again.
+  const revisionLienzo = lienzo && `${lienzo.carga ?? 0}/${lienzo.revision}`;
   const revisionVista = useRef(revisionLienzo);
   useEffect(() => {
     if (revisionVista.current === revisionLienzo) return;
@@ -429,24 +441,12 @@ export function TablesView({
    * menu has hidden by now: the focus goes to the menu's own button instead.
    */
   function cerrar(): boolean {
-    // An open edit with typed text holds the close (QA of #869): say so and go back to the editor; Enter saves, Esc discards.
-    if (pendiente.current !== null) {
-      anunciar(pendiente.current);
-      dialogo.current?.querySelector<HTMLElement>('.tabla-editor')?.focus();
-      return false;
-    }
+    if (retener()) return false; // QA of #869.
     dialogo.current?.close();
     const menu = previo.current?.closest('details:not([open])');
     (menu?.querySelector<HTMLElement>(':scope > summary') ?? previo.current)?.focus?.();
     onCerrar();
     return true;
-  }
-
-  /** #1043: no import over an open edit: its dialog would cover the cell a held save points to. */
-  function importar(): void {
-    if (pendiente.current === null) { setImportando(true); return; }
-    anunciar(pendiente.current);
-    dialogo.current?.querySelector<HTMLElement>('.tabla-editor')?.focus();
   }
 
   /** #809: the repository read, with the catalog as the app holds it now. */
@@ -482,6 +482,7 @@ export function TablesView({
     tipo: 'csv' | 'xlsx', type: string, view: DataTableView<Fila>, columnas: ReadonlyMap<string, number>,
     nombrar: (fila: Fila) => string, extra?: RepositoryElementTable['unreadable'],
   ): void {
+    if (retener()) return;
     // #812: the view's own columns (the attributes) are not exported: the engine's `attributes` column carries them.
     const exportadas = view.columns.filter((c) => columnas.has(c.key));
     const keys = exportadas.map((c) => c.key);
@@ -705,6 +706,7 @@ export function TablesView({
       case 'sin-referencia': return r.encontrado === undefined ? M.sinReferencia(tipo(r.tipo), r.id) : M.sinReferenciaOtroTipo(tipo(r.tipo), r.id, tipo(r.encontrado));
       case 'atributo': return S.atributos.problemas[r.problema];
       case 'varios': return M.variosValores;
+      case 'tiene-varios': return S.atributos.varios(r.n);
     }
   }
   /**
@@ -1106,8 +1108,9 @@ export function TablesView({
             if (!puedeDeshacerCatalogo) return S.tabla.nadaQueDeshacer;
             return (await onDeshacerCatalogo()) ? S.tabla.deshecho : S.tabla.noDeshecho;
           }}
-          onDiscard={(t) => { setInforme(t); anunciar(t); }}
+          onDiscard={decir}
           onPending={alPendiente}
+          onHeld={retener}
           onLote={editaCatalogo ? (peticion, soloComprobar) => loteCatalogo(catalogo.type, peticion, soloComprobar) : undefined}
           renderCell={(row, column) => {
             const valor = valorCatalogo(row, column.key);
@@ -1125,7 +1128,7 @@ export function TablesView({
           toolbar={(view) => <>
             {botonesExportar((tipo) => exportar(tipo, catalogo.type, view, columnasCatalogo.indice,
               (row) => nombreDeFila(valorCatalogo(row, 'name'), valorCatalogo(row, 'id'))))}
-            {onImportar !== undefined && <button type="button" className="boton" ref={botonImportar} onClick={importar}>{T.importar}</button>}
+            {onImportar !== undefined && <button type="button" className="boton" ref={botonImportar} onClick={() => { if (!retener()) setImportando(true); }}>{T.importar}</button>}
           </>}
         />}
         {importando && onImportar !== undefined && documento !== null && <ImportarCatalogo
@@ -1173,8 +1176,9 @@ export function TablesView({
               if (redo) return lienzo.rehacer() ? S.tabla.rehechoLienzo : S.tabla.nadaQueRehacerLienzo;
               return lienzo.deshacer() ? S.tabla.deshechoLienzo : S.tabla.nadaQueDeshacerLienzo;
             }}
-            onDiscard={(t) => { setInforme(t); anunciar(t); }}
+            onDiscard={decir}
             onPending={alPendiente}
+            onHeld={retener}
             onLote={lienzo !== undefined ? loteElementos : undefined}
             renderCell={(fila, column) => {
               // #812: an element with no value of its own shows the definition's default, muted.
