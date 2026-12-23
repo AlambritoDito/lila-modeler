@@ -147,8 +147,10 @@ export function sanitizeXmlIds(xml: string): {
 /** Nombre con el que Lila se identifica en `bpmn:definitions` (BPMN_EXTENSION.md sección 3). */
 const EXPORTER = 'Lila Modeler';
 
-/** Etiqueta de apertura de `definitions`, con o sin prefijo de namespace. */
-const DEFINITIONS = /<(?:[A-Za-z_][A-Za-z0-9_.-]*:)?definitions\b[^>]*>/;
+/** Comienzo de la etiqueta de apertura de `definitions`, con o sin prefijo de namespace. */
+const DEFINITIONS = /<(?:[A-Za-z_][A-Za-z0-9_.-]*:)?definitions\b/;
+/** Un valor entrecomillado entero, o el `>` que cierra la etiqueta: el de dentro de un valor no la cierra. */
+const QUOTED_OR_END = /"[^"]*"|'[^']*'|>/g;
 
 /** Fija `name="value"` en una etiqueta de apertura, reemplazando el atributo si ya estaba. */
 function escribirAtributo(tag: string, name: string, value: string): string {
@@ -170,15 +172,21 @@ function escribirAtributo(tag: string, name: string, value: string): string {
  *
  * ponytail: sustitución de texto sobre la etiqueta `definitions`, no reserialización con
  * bpmn-moddle. Es lo que permite marcar un XML ya serializado sin reformatearlo ni arriesgar
- * pérdida de contenido. Techo: se marca la primera `definitions` del texto, así que un `>`
- * dentro del valor de un atributo de esa etiqueta, o un comentario XML que contenga
+ * pérdida de contenido. Techo: se marca la primera `definitions` del texto, así que un comentario XML que contenga
  * `<definitions` antes de la raíz, desviarían la marca; no es XML que bpmn-moddle produzca
  * (serializa sin comentarios), y es lo que se le pasa aquí en todos los caminos de escritura.
  */
 export function marcarExportador(xml: string): string {
-  return xml.replace(DEFINITIONS, (tag) =>
-    escribirAtributo(escribirAtributo(tag, 'exporter', EXPORTER), 'exporterVersion', version),
-  );
+  const opening = DEFINITIONS.exec(xml);
+  if (opening === null) return xml;
+  QUOTED_OR_END.lastIndex = opening.index;
+  for (let match = QUOTED_OR_END.exec(xml); match !== null; match = QUOTED_OR_END.exec(xml)) {
+    if (match[0] !== '>') continue;
+    const end = match.index + 1;
+    const tag = escribirAtributo(escribirAtributo(xml.slice(opening.index, end), 'exporter', EXPORTER), 'exporterVersion', version);
+    return xml.slice(0, opening.index) + tag + xml.slice(end);
+  }
+  return xml;
 }
 
 const NAMED_ENTITIES: Readonly<Record<string, string>> = { lt: '<', gt: '>', quot: '"', apos: "'", amp: '&' };

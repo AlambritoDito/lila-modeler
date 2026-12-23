@@ -25,6 +25,7 @@
  */
 import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { storageKey } from './channel';
+import { aLf, comoAntes, conSaltos, marcarBorrador } from './edicionEnCurso';
 import { at, gridKey, gridShape, INITIAL_GRID, placeBlock, position, rectangle, selectedPositions, type GridSelection, type GridState } from './gridModel';
 import { useLocale, useStrings } from './i18n';
 import { RechazosTabla } from './RechazosTabla';
@@ -151,6 +152,8 @@ interface Props<Row> {
   onDiscard?: ((message: string) => void) | undefined;
   /** #809: what to tell if the dialog closed now: an open edit with typed text, or `null`; told on every change. */
   onPending?: ((message: string | null) => void) | undefined;
+  /** #1043: a bulk key or a new edit met an open edit with typed text: the caller says so in view. */
+  onHeld?: (() => void) | undefined;
   /**
    * #811: checks and writes the editable cells of one bulk change, atomically. With `soloComprobar`
    * (the table refused a read-only cell already) nothing is written: only the refusals are wanted.
@@ -255,7 +258,7 @@ const SIN_ALTO = 60;
 
 export function DataTable<Row>({
   id, label, columns, rows, rowKey, cellValue, renderCell, onActivate, inapplicable, rowHeader, toolbar, empty,
-  editable, readOnlyReason, onCommit, renderEditor, onUndo, onDiscard, onPending, onLote, filterText,
+  editable, readOnlyReason, onCommit, renderEditor, onUndo, onDiscard, onPending, onHeld, onLote, filterText,
 }: Props<Row>): React.JSX.Element {
   const S = useStrings();
   const T = S.tablas;
@@ -406,21 +409,33 @@ export function DataTable<Row>({
   const vivo = useRef(true);
   useEffect(() => { vivo.current = true; return () => { vivo.current = false; }; }, []);
   /** The text an edit would lose, told rather than dropped silently (QA of #807); `null` when nothing was typed. */
-  const perdida = (e: Edicion<Row>): string | null => (e.texto === e.original ? null
+  const perdida = (e: Edicion<Row>): string | null => (e.texto === aLf(e.original) ? null
     : R.descartada(columns.find((c) => c.key === e.column)?.label ?? e.column, e.nombre));
   // An edit whose row is gone after a read, or whose column was hidden, ends: nothing else gets its text.
   useEffect(() => {
     if (edicion !== null && !edicion.ocupada && (!forma.rowIndex.has(edicion.row) || !forma.columnIndex.has(edicion.column))) {
       const texto = perdida(edicion);
-      if (texto !== null) setAnuncio(texto);
+      if (texto !== null) (onDiscard ?? setAnuncio)(texto);
       setEdicion(null);
+    } else if (edicion !== null && !edicion.ocupada && edicion.rechazo === null && edicion.texto === aLf(edicion.original)) {
+      // #1043: nothing typed yet and the cell changed (a reload): the editor starts again from what the cell holds.
+      const row = mostradas[forma.rowIndex.get(edicion.row)!]!;
+      const ahora = texto(cellValue(row, edicion.column));
+      if (ahora === edicion.original || !esEditable(row, visibles[forma.columnIndex.get(edicion.column)!]!)) return;
+      if (marco.current?.querySelector('.editando')?.contains(document.activeElement)) enfocada.current = null;
+      setEdicion({ ...edicion, fila: row, original: ahora, texto: aLf(ahora) });
     }
   }, [edicion, forma]); // eslint-disable-line react-hooks/exhaustive-deps
   // An open edit with typed text holds the dialog's close (QA of #869): the caller asks for Enter or Esc first.
-  const pendiente = edicion === null || edicion.texto === edicion.original ? null
+  const pendiente = edicion === null || edicion.texto === aLf(edicion.original) ? null
     : R.pendiente(columns.find((c) => c.key === edicion.column)?.label ?? edicion.column, edicion.nombre);
   useEffect(() => { onPending?.(pendiente); }, [pendiente]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => onPending?.(null), []); // eslint-disable-line react-hooks/exhaustive-deps
+  // #1043: typed text not committed makes the project unsaved, so leaving asks (edicionEnCurso.ts).
+  const [borrador] = useState(() => ({}));
+  const hayBorrador = pendiente !== null;
+  useEffect(() => marcarBorrador(borrador, hayBorrador), [borrador, hayBorrador]);
+  useEffect(() => () => marcarBorrador(borrador, false), [borrador]);
   // The table goes away (another tab) with typed text: the caller tells it.
   const alDescartar = useRef<{ e: Edicion<Row> | null; avisar: typeof onDiscard; perdida: typeof perdida }>({ e: null, avisar: undefined, perdida });
   alDescartar.current = { e: edicion, avisar: onDiscard, perdida };
@@ -448,7 +463,7 @@ export function DataTable<Row>({
     const original = texto(cellValue(row, column.key));
     setGrid(at(forma, f, c));
     setAviso(null);
-    setEdicion({ row: rowKey(row), column: column.key, fila: row, original, nombre: nombreDeFila(row), texto: inicial ?? original, ocupada: false, rechazo: null });
+    setEdicion({ row: rowKey(row), column: column.key, fila: row, original, nombre: nombreDeFila(row), texto: aLf(inicial ?? original), ocupada: false, rechazo: null });
   }
 
   /** Commits the edit; on success the active cell becomes `luego`. */
@@ -463,13 +478,15 @@ export function DataTable<Row>({
     const terminar = (): void => { setEdicion(null); ir(luego); };
     // Nothing typed: no write, as a spreadsheet leaves an unchanged cell alone.
     // The region drops what it said before (a refusal left by Esc, QA of #870): a no-op tells nothing.
-    if (onCommit === undefined || e.texto === texto(cellValue(row, column.key))) { setAnuncioTexto(''); terminar(); return; }
+    const escrito = comoAntes(e.texto, e.original);
+    // #1043: also when the cell changed under the open editor (a reload): the old text is not written over it.
+    if (onCommit === undefined || (e.rechazo === null && escrito === e.original) || escrito === texto(cellValue(row, column.key))) { setAnuncioTexto(''); terminar(); return; }
     setEdicion({ ...e, ocupada: true, rechazo: null });
     setAviso(null);
     setResultado(null);
     let resultado: CommitResult;
     try {
-      resultado = await onCommit(e.row, e.column, e.texto, e.fila);
+      resultado = await onCommit(e.row, e.column, escrito, e.fila);
     } catch (error) {
       resultado = { refused: error instanceof Error ? error.message : String(error) };
     }
@@ -544,7 +561,7 @@ export function DataTable<Row>({
       { key: e.key, shift: e.shiftKey, ctrl: e.ctrlKey, meta: e.metaKey, alt: e.altKey },
       {
         editable: (r, k) => esEditable(mostradas[forma.rowIndex.get(r)!]!, visibles[forma.columnIndex.get(k)!]!),
-        multiline: (k) => visibles[forma.columnIndex.get(k)!]?.multiline === true,
+        multiline: (k) => visibles[forma.columnIndex.get(k)!]?.multiline === true || (edicion !== null && conSaltos(edicion.original)),
       });
     const row = mostradas[f]!;
     const column = visibles[c]!;
@@ -589,7 +606,7 @@ export function DataTable<Row>({
         return;
       case 'edit':
         e.preventDefault();
-        editar(f, c, intent.text);
+        if (!editando()) editar(f, c, intent.text);
         return;
       case 'reason': {
         const razon = razonDe(row, column);
@@ -709,7 +726,9 @@ export function DataTable<Row>({
   /** #811: a bulk key or paste while an edit is open elsewhere waits for it: say so. */
   function editando(): boolean {
     if (edicion === null) return false;
+    if (pendiente === null && !edicion.ocupada) { setEdicion(null); return false; } // Nothing typed to lose.
     setAnuncio(R.pendiente(columns.find((c) => c.key === edicion.column)?.label ?? edicion.column, edicion.nombre));
+    onHeld?.();
     return true;
   }
   /** #811: a paste on the selection: one value fills it; a block lands at its top-left cell. */
@@ -770,7 +789,7 @@ export function DataTable<Row>({
     setEdicion({ ...e, ocupada: true, rechazo: null });
     setAviso(null);
     setResultado(null);
-    const hecho = await lote('all', filas.map((x) => ({ f: x, c, text: e.texto, origen: e.fila })));
+    const hecho = await lote('all', filas.map((x) => ({ f: x, c, text: comoAntes(e.texto, e.original), origen: e.fila })));
     if (!vivo.current) return;
     if (hecho) { setEdicion(null); ir(at(formaActual.current, formaActual.current.rowIndex.get(e.row) ?? f, c)); return; }
     setEdicion((x) => (x === null ? x : { ...x, ocupada: false, rechazo: R.lote.verLista }));
@@ -1032,11 +1051,11 @@ export function DataTable<Row>({
                           }}
                         >
                           {enEdicion
-                            ? <>
+                            ? <Fragment key={edicion.original}>
                               {((p: EditorProps) => renderEditor?.(row, c, p) ?? editorDeTexto(p))({
                                 value: edicion.texto,
                                 onChange: (t) => setEdicion((x) => (x === null ? x : { ...x, texto: t })),
-                                multiline: c.multiline === true,
+                                multiline: c.multiline === true || conSaltos(edicion.original),
                                 busy: edicion.ocupada,
                                 invalid: idRechazo !== undefined,
                                 describedBy: idRechazo,
@@ -1044,7 +1063,7 @@ export function DataTable<Row>({
                                 focusRef: enfocarEditor,
                               })}
                               {idRechazo !== undefined && <span id={idRechazo} className="tabla-rechazo">{edicion.rechazo}</span>}
-                            </>
+                            </Fragment>
                             : <>
                               {renderCell === undefined ? valor : renderCell(row, c)}
                               {avisoAqui !== null && <span className="tabla-aviso">{avisoAqui}</span>}

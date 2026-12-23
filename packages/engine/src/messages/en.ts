@@ -883,6 +883,7 @@ export const en: Catalog = {
     riskReportUnreadable: (name, slug, message) =>
       `Process "${name}" (${slug}) cannot be read; the figures taken from the process models may be incomplete: ${message}`,
     docUnit: () => 'Unit',
+    docExternal: (from) => (from === undefined ? 'external' : `external (from ${from})`),
     docElement: () => 'Element',
     docRoleTotals: () => 'Totals',
     docRoleNoResponsibilities: () => 'This role has no responsibilities in any process.',
@@ -1261,6 +1262,8 @@ export const en: Catalog = {
       `"${element}" refers to "${ref}" (${property}), an id no element has, and what this change makes of "${element}" has no place for that reference; remove the reference from the model first, or leave "${element}" out of the change`,
     lossListAttribute: (tag, id, line) =>
       `line ${line}: <${tag}>${id === '' ? '' : ` "${id}"`} writes its list "options" as an XML attribute, which cannot be kept; put one <lila:option value="…"/> element inside it for each option`,
+    lossIriEntity: (entity, line) =>
+      `line ${line}: a namespace IRI uses the entity "${entity}", which is not one of XML's own and a write does not keep; put the IRI in full in that declaration`,
     lossOther: (detail) => `${detail} (the BPMN reader would drop this content; remove or correct it in the file)`,
     prefixInUse: (prefix, iri) => `this file uses the prefix "${prefix}" for ${iri}, so it cannot be written.`,
     unreadableContentMissing: () => 'the content of this version is not in this copy.',

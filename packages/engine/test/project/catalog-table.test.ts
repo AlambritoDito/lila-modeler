@@ -14,6 +14,9 @@ import {
   CATALOG_TABLE_TYPES,
   CatalogError,
   catalogCsv,
+  formatCatalogCell,
+  planCatalogImport,
+  readCatalogSheets,
   catalogTable,
   catalogTableCsv,
   catalogTableWorkbook,
@@ -274,5 +277,49 @@ describe('the synthetic repository (RM-01 § 9.1)', () => {
     expect(processes.reduce((sum, p) => sum + (p.model.xml.match(FLOW_NODE) ?? []).length, 0)).toBe(700);
     expect(document.catalog).toHaveLength(200);
     expect((document.catalog ?? []).filter((o) => o['attachment'] !== undefined)).toHaveLength(10);
+  });
+});
+
+describe('a list entry or a field with no text form (#1274)', () => {
+  // As a hand-edited file holds them: `String` throws for the first four.
+  const ENTRIES = '{"toString":1},{"toString":null},{"valueOf":1,"toString":1},[[{"toString":1}]],{"toJSON":1},{"__proto__":{"toString":1}},null,5,true';
+  const WORDED = '[{"toString":1}]; [{"toString":null}]; [{"valueOf":1,"toString":1}]; [[[{"toString":1}]]]; [[object Object]]; [[object Object]]; [null]; [5]; [true]';
+  const object = (type: string, field: string, json: string): CatalogObject =>
+    ({ type, id: `bad-${type}`, name: 'Bad', revision: 1, [field]: JSON.parse(json) as unknown });
+  const lists = Object.entries(REFERENCE_FIELDS).flatMap(([type, fields]) =>
+    Object.entries(fields).flatMap(([field, { many }]) => (many === true ? [[type, field] as const] : [])));
+  const cellsOf = (document: ProjectDocument, type: string): Map<string, unknown> => {
+    const { columns, rows } = catalogTable(document, type);
+    const row = rows.find((cells) => cells[0] === `bad-${type}`)!;
+    return new Map(columns.map((key, at) => [key, row[at]]));
+  };
+
+  test.each(lists)('%s.%s: the sheet and the CSV are written, and imported back change nothing', (type, field) => {
+    const bad = object(type, field, `[${ENTRIES}]`);
+    const document = withObjects(doc(), bad);
+    const cells = cellsOf(document, type);
+    expect(cells.get(field)).toBe(`[${ENTRIES}]`);
+    // `dependsOnRefs` and `componentRefs` name only their text entries (RM-07 § 5).
+    expect(cells.get(`${field}.name`)).toBe(field === 'dependsOnRefs' || field === 'componentRefs' ? null : WORDED);
+    expect(formatCatalogCell(bad, `${field}.name`)).toBe(cells.get(`${field}.name`) ?? '');
+
+    for (const format of ['xlsx', 'csv'] as const) {
+      const bytes = format === 'xlsx' ? catalogWorkbook(document, [type]).bytes : strToU8(catalogCsv(document, type).text);
+      const plan = planCatalogImport(document, readCatalogSheets(`sheet.${format}`, bytes), { format, type });
+      expect(plan.refused).toEqual([]);
+      expect(plan.rows.filter((row) => row.action !== 'nothing')).toEqual([]);
+      expect(plan.companionEdits).toEqual([]);
+    }
+  });
+
+  test('a list nested past the stack is a too-long row, in an id list and in a text field', () => {
+    let deep: unknown = [];
+    for (let at = 0; at < 200_000; at++) deep = [deep];
+    for (const [type, field] of [['position', 'roleRefs'], ['system', 'url']] as const) {
+      const document = withObjects(doc(), { type, id: 'deep', name: 'Deep', revision: 1, [field]: [deep] });
+      const { report } = catalogWorkbook(document, [type]);
+      expect(report.tooLong.map((entry) => entry.id)).toContain('deep');
+      expect(catalogCsv(document, type).text).not.toContain('Deep');
+    }
   });
 });

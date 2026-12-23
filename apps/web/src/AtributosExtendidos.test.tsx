@@ -214,7 +214,7 @@ describe('extended attributes in the properties panel (#509)', () => {
     expect((panel.querySelector('select[aria-label="Risk"]') as HTMLSelectElement).value).toBe('High');
   });
 
-  it('#812: a value replaces every value of its definition (as annotateElements), keeps the others, in one ⌘Z', async () => {
+  it('#1043: several values of one definition are shown read-only with the reason; the file keeps both', async () => {
     const xml = XML.replace('xmlns:dc=', 'xmlns:lila="https://lila-modeler.org/schema/bpmn/1" xmlns:dc=')
       .replace('<bpmn:process id="Proc_1" name="Proceso" isExecutable="true">', '<bpmn:process id="Proc_1" name="Proceso" isExecutable="true"><bpmn:extensionElements><lila:attributeDefinition id="Attr_cost" name="Cost centre" type="text" appliesTo="task" /></bpmn:extensionElements>')
       .replace('<bpmn:task id="Task_1" name="Revisar" />', '<bpmn:task id="Task_1" name="Revisar"><bpmn:extensionElements><lila:attributeValue ref="Attr_cost" value="A-1" /><lila:attributeValue ref="Attr_old" value="x" /><lila:attributeValue ref="Attr_cost" value="A-2" /></bpmn:extensionElements></bpmn:task>');
@@ -222,11 +222,11 @@ describe('extended attributes in the properties panel (#509)', () => {
     const original = await b.exportar();
     const panel = montar(b.modelador);
     b.clic('Task_1');
-    const campo = panel.querySelector('input[aria-label="Cost centre"]') as HTMLInputElement;
-    expect(campo.value).toBe('A-1');
-    escribir(campo, 'B-7');
-    expect((await readAnnotations(await b.exportar())).Task_1?.attributes).toEqual([{ ref: 'Attr_cost', value: 'B-7' }, { ref: 'Attr_old', value: 'x' }]);
-    b.deshacer();
+    const campo = panel.querySelector('textarea[aria-label="Cost centre"]') as HTMLTextAreaElement;
+    expect(campo.value).toBe('A-1, A-2');
+    expect(campo.readOnly).toBe(true);
+    expect(document.getElementById(campo.getAttribute('aria-describedby')!)!.textContent).toBe(T.varios(2));
+    escribir(campo, 'x');
     expect(await b.exportar()).toBe(original);
   });
 
@@ -685,6 +685,49 @@ describe('a number still being typed is not lost (second QA pass of #513)', () =
     escribir(campo, '7,5');
     b.clic('Task_2');
     expect((await readAnnotations(await b.exportar())).Task_1?.attributes?.map((a) => a.value)).toEqual(['7']);
+  });
+});
+
+describe('#1043: line breaks and orphans', () => {
+  const con = (valores: string, definiciones = '<lila:attributeDefinition id="__proto__" name="Note" type="text" appliesTo="task" />'): string =>
+    XML.replace('xmlns:dc=', 'xmlns:lila="https://lila-modeler.org/schema/bpmn/1" xmlns:dc=')
+      .replace('<bpmn:process id="Proc_1" name="Proceso" isExecutable="true">', `<bpmn:process id="Proc_1" name="Proceso" isExecutable="true"><bpmn:extensionElements>${definiciones}</bpmn:extensionElements>`)
+      .replace('<bpmn:task id="Task_1" name="Revisar" />', `<bpmn:task id="Task_1" name="Revisar"><bpmn:extensionElements>${valores}</bpmn:extensionElements></bpmn:task>`);
+  const nota = (panel: HTMLElement): HTMLTextAreaElement => panel.querySelector('textarea[aria-label="Note"]') as HTMLTextAreaElement;
+  const valores = async (b: Awaited<ReturnType<typeof banco>>): Promise<unknown> => (await readAnnotations(await b.exportar())).Task_1?.attributes;
+
+  it.each([['LF', '&#10;', '\n'], ['CRLF', '&#13;&#10;', '\r\n']])('a value with %s line breaks is edited in a textarea and keeps them', async (_n, entidad, salto) => {
+    const b = await banco(con(`<lila:attributeValue ref="__proto__" value="line one${entidad}line two" />`));
+    const original = await b.exportar();
+    const panel = montar(b.modelador);
+    b.clic('Task_1');
+    expect(nota(panel).value).toBe('line one\nline two');
+    expect(await b.exportar()).toBe(original);
+    escribir(nota(panel), 'line one\nline two!');
+    expect(await valores(b)).toEqual([{ ref: '__proto__', value: `line one${salto}line two!` }]);
+    // Without its break the field stays the one being typed in.
+    const campo = nota(panel);
+    escribir(campo, 'one');
+    expect(nota(panel)).toBe(campo);
+    b.deshacer();
+    b.deshacer();
+    expect(await b.exportar()).toBe(original);
+  });
+
+  it('a value mixing line break styles is read-only with the reason', async () => {
+    const b = await banco(con('<lila:attributeValue ref="__proto__" value="a&#13;b" />'));
+    const panel = montar(b.modelador);
+    b.clic('Task_1');
+    expect(nota(panel).readOnly).toBe(true);
+    expect(panel.textContent).toContain(T.saltosMezclados);
+  });
+
+  it('the × of an orphan value removes that value and no other of its ref', async () => {
+    const b = await banco(con('<lila:attributeValue ref="gone" value="one" /><lila:attributeValue ref="gone" value="two" />'));
+    const panel = montar(b.modelador);
+    b.clic('Task_1');
+    pulsar(panel.querySelector<HTMLButtonElement>('.atributos .quitar')!);
+    expect(await valores(b)).toEqual([{ ref: 'gone', value: 'two' }]);
   });
 });
 

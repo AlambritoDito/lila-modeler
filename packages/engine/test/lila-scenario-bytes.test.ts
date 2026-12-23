@@ -15,7 +15,7 @@ import { writeProjectFolderScenario } from '../src/project-fs/folder-scenario.js
 import { patchLilaScenario } from '../src/project-fs/patch-scenario.js';
 import { keptFromFolder, keptFromPreserved, preservedFromFolder, readProjectFolder, writeProjectFolder } from '../src/project-fs/projectIO.js';
 import { readLilaFile, writeLilaFile } from '../src/project-fs/lilaFile.js';
-import { decodeLilaArchive, encodeLila, readLilaPreserved } from '../src/project/lila.js';
+import { decodeLilaArchive, encodeLila, isUtf8, readLilaPreserved } from '../src/project/lila.js';
 import { processesOf, withProcesses } from '../src/project/repository.js';
 import type { ProjectDocument } from '../src/project/types.js';
 import { asVersion3 } from '../src/project/upgrade.js';
@@ -71,16 +71,6 @@ describe('the archive', () => {
     expect(Object.values(held(encodeLila(folded, read.preserved)))).toEqual([original]);
   });
 
-  it('two processes whose different bytes read the same keep their own, a moved one included', () => {
-    const other = cp1252.map((b) => (b === 0xe9 ? 0xe8 : b));
-    const { document, preserved } = decodeLilaArchive(archive());
-    const hand = zipSync({ ...unzipSync(encodeLila(duplicated(document), preserved)), [`processes/b/${NAME}`]: other });
-    const read = decodeLilaArchive(hand);
-    expect(held(encodeLila(read.document, read.preserved))).toEqual(held(hand));
-    const renamed = withProcesses(read.document, processesOf(read.document).map((p) => (p.slug === 'b' ? { ...p, slug: 'c' } : p)));
-    expect(held(encodeLila(renamed, read.preserved))[`processes/c/${NAME}`]).toBe(Buffer.from(other).toString('latin1'));
-  });
-
   it('writes the text of a scenario that was edited, and ignores the order of its keys', () => {
     const { document, preserved } = decodeLilaArchive(archive());
     const read = document.scenarios[NAME]!;
@@ -96,6 +86,105 @@ describe('the archive', () => {
     expect(document.problems).toBeUndefined();
     expect(preserved.objects).toEqual({});
   });
+});
+
+/**
+ * Two processes, `a` and `b`, whose `as-is` scenarios read the same and have different bytes: the one of
+ * `damaged` is Windows-1252, and its twin is valid UTF-8 with a U+FFFD of its own, or damaged too.
+ */
+const TWINS = [2, 3].flatMap((version) => ['a', 'b'].flatMap((damaged) => ['UTF-8', 'damaged'].map((twin) => ({ version, damaged, twin }))));
+const twins = ({ version, damaged, twin }: (typeof TWINS)[number]) => {
+  const { document, preserved } = decodeLilaArchive(archive());
+  const two = duplicated(version === 3 ? asVersion3(document) : document);
+  const other = twin === 'damaged' ? cp1252.map((b) => (b === 0xe9 ? 0xe8 : b)) : new TextEncoder().encode(`${JSON.stringify(JSON.parse(Buffer.from(cp1252).toString()), null, 2)}\n`); // as a save writes it
+  const [own, its] = damaged === 'a' ? ['a', 'b'] : ['b', 'a'];
+  const lila = zipSync({ ...unzipSync(encodeLila(two, preserved)), [`processes/${own}/${NAME}`]: cp1252, [`processes/${its}/${NAME}`]: other });
+  return { lila, bytes: held(lila) };
+};
+/** `document` with a copy of the process `of` as `slug`. */
+const copied = (document: ProjectDocument, of: string, slug: string): ProjectDocument => {
+  const all = processesOf(document);
+  const source = all.find((p) => p.slug === of)!;
+  return withProcesses(document, [...all, { ...source, ...(source.id === undefined ? {} : { id: `p-${slug}` }), slug, name: slug, model: { ...source.model, id: `m_${slug}` } }]);
+};
+
+/** `true` when the bytes `latin1` holds, one per character, are UTF-8: the value was written, not another's bytes. */
+const isText = (latin1: string | undefined): boolean => isUtf8(Buffer.from(latin1!, 'latin1'));
+
+describe('a scenario takes no bytes of another one that reads the same', () => {
+  it.each(TWINS)('version $version, damaged in $damaged, the twin $twin', (which) => {
+    const { lila, bytes } = twins(which);
+    for (const { document, preserved } of [decodeLilaArchive(lila), { ...decodeLilaArchive(lila), preserved: readLilaPreserved(lila).preserved }]) {
+      expect(held(encodeLila({ ...document, name: 'Other' }, preserved))).toEqual(bytes);
+      for (const of of ['a', 'b']) {
+        // A copy of either, or a process that moved: which bytes are its own cannot be told.
+        const made = held(encodeLila(copied(document, of, 'c'), preserved));
+        expect(made).toMatchObject(bytes);
+        expect(isText(made[`processes/c/${NAME}`])).toBe(true);
+      }
+    }
+  });
+
+  it.each(TWINS)('a folder and its copies, version $version, damaged in $damaged, the twin $twin', async (which) => {
+    const { lila, bytes } = twins(which);
+    const folder = folderOf(lila);
+    const inFolder = (at: string): Record<string, string> => Object.fromEntries(Object.keys(bytes).map((entry) => [entry, onDisk(join(at, entry))]));
+    const { document, kept } = await readProjectFolder(folder);
+    await writeProjectFolder(folder, { ...document, name: 'Other' });
+    expect(inFolder(folder)).toEqual(bytes);
+    const copy = join(dir, 'copy');
+    mkdirSync(copy);
+    await writeProjectFolder(copy, document, { saveAs: true, kept: keptFromFolder(folder, kept) });
+    expect(inFolder(copy)).toEqual(bytes);
+    const file = join(dir, 'copy.lila');
+    await writeLilaFile(file, document, { saveAs: true, preserved: await preservedFromFolder(folder, kept, document) });
+    expect(held(readFileSync(file))).toEqual(bytes);
+    const source = await readLilaFile(file);
+    const back = join(dir, 'back');
+    mkdirSync(back);
+    await writeProjectFolder(back, source.document, { saveAs: true, kept: keptFromPreserved(source.preserved) });
+    expect(inFolder(back)).toEqual(bytes);
+    await writeProjectFolder(folder, copied({ ...document, name: 'Other' }, 'b', 'c'));
+    expect(inFolder(folder)).toEqual(bytes);
+    expect(isText(onDisk(join(folder, 'processes/c', NAME)))).toBe(true);
+  });
+
+  it.each(['a', 'b'])('folding back to %s, it takes the bytes of where it was', async (stays) => {
+    const { lila, bytes } = twins({ version: 2, damaged: stays, twin: 'damaged' });
+    for (const damaged of ['a', 'b']) {
+      const { document, preserved } = decodeLilaArchive(lila);
+      const one = withProcesses(document, processesOf(document).filter((p) => p.slug === damaged), { repository: true });
+      expect(held(encodeLila(one, preserved))).toEqual({ [NAME]: bytes[`processes/${damaged}/${NAME}`] });
+      const folder = folderOf(lila, `fold-${damaged}`);
+      const read = await readProjectFolder(folder);
+      await writeProjectFolder(folder, withProcesses(read.document, processesOf(read.document).filter((p) => p.slug === damaged), { repository: true }));
+      expect(onDisk(join(folder, NAME))).toBe(bytes[`processes/${damaged}/${NAME}`]);
+    }
+  });
+
+  it.each(TWINS.filter((w) => w.version === 2))('lila commands, damaged in $damaged, the twin $twin', async (which) => {
+    const { lila, bytes } = twins(which);
+    const file = join(dir, 'two.lila');
+    writeFileSync(file, lila);
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    try {
+      expect(await main(['process', 'rename', file, 'a', '--name', 'Alpha'])).toBe(0);
+      expect(await main(['scenario', 'delete', file, 'to-be-3-cajeros', '--process', 'b'])).toBe(0);
+      expect(held(readFileSync(file))).toEqual(bytes);
+      expect(await main(['process', 'version', 'create', file, '--process', 'b', '--name', 'v1'])).toBe(0);
+      const [version] = decodeLilaArchive(readFileSync(file)).document.versions!;
+      expect(await main(['process', 'version', 'recover', file, version!.id, '--as', 'process'])).toBe(0);
+      const after = held(readFileSync(file));
+      expect(after).toMatchObject(bytes);
+      const made = Object.keys(after).filter((entry) => !(entry in bytes) && !entry.startsWith('records/'));
+      expect(made).toHaveLength(1);
+      expect(isText(after[made[0]!])).toBe(true);
+    } finally {
+      vi.restoreAllMocks();
+    }
+  }, 60_000);
 });
 
 /** The archive unzipped into a folder. */
