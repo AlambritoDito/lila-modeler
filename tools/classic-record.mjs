@@ -47,20 +47,28 @@ export class Session {
     const before = expect === undefined ? undefined : await this.state();
     await this.page.evaluate((n) => window.__seed(n), seedOf(`${this.part} ${step}`));
     this.app.events.length = 0;
+    await this.page.evaluate(() => { window.__said.length = 0; });
     try {
       await action();
     } catch (e) {
       this.record.write(this.part, step, { failed: e.message.split('\n')[0] });
       throw new Error(`${this.part} › ${step}: ${e.message}`);
     }
-    const after = await settle(this.page, { busy, quiet });
-    after.events = [...this.app.events];
+    const until = Date.now() + 20_000;
+    let after;
+    let unmet;
+    for (;;) {
+      after = await settle(this.page, { busy, quiet });
+      after.events = [...this.app.events];
+      const said = expect?.(after, before);
+      unmet = said === true || said === undefined ? undefined : said || 'the step had no effect';
+      if (unmet === undefined || Date.now() > until) break;
+      await this.page.waitForTimeout(200);
+    }
+    after.said = await this.page.evaluate(() => window.__said.slice());
     if (this.app.errors.length > 0) after.errors = this.app.errors.splice(0);
     this.record.write(this.part, step, { state: after });
-    if (expect !== undefined) {
-      const said = expect(after, before);
-      if (said !== true && said !== undefined) this.record.check(this.part, step, false, said || 'the step had no effect');
-    }
+    if (unmet !== undefined) this.record.check(this.part, step, false, unmet);
     return after;
   }
 
@@ -264,6 +272,17 @@ async function mapUndo(s) {
     await s.step(`save before ${name}`, () => s.save(), { expect: (a) => a.file.endsWith('Saved') || 'not saved' });
     await s.step(`${name} from Saved`, action, { expect: both(expect, unsaved) });
   }
+  const accept = () => s.page.click('dialog[open] button.primario');
+  await s.step('save before a new map', () => s.save());
+  await s.step('new map', async () => {
+    await s.page.click('button:text-is("Maps")');
+    await s.page.click('[role=menuitem]:text-is("New map…")');
+    await s.page.locator('dialog[open] input').fill('Annex');
+    await accept();
+  }, { expect: both((a) => a.tabs.some((t) => t.includes('Annex')) || 'no tab for the new map', unsaved) });
+  await s.step('save before deleting a map', () => s.save());
+  await s.step('delete the new map: asked', () => s.page.click('button[aria-label^="Delete map"]'), { expect: (a) => a.dialogs.length === 1 || 'no question' });
+  await s.step('delete the new map: accept', accept, { expect: both((a) => !a.tabs.some((t) => t.includes('Annex')) || 'the map is still there', unsaved) });
   await s.files();
 }
 
@@ -316,7 +335,11 @@ async function catalogUndo(s) {
     await s.step(`Ctrl+Z on the canvas ${label}`, onCanvas);
   };
   await replace('of a role in four processes');
-  await s.step('undo the delete (File)', () => s.menu('Undo last catalog change'), { expect: (a) => a.catalogUndo === false || 'still enabled' });
+  await s.step('edit Check-in after the delete', async () => {
+    await s.select('Task_Greet');
+    await s.key('F2'); await s.key('Control+a'); await s.type('Greet after'); await s.key('Enter');
+  }, { expect: has('Greet after') });
+  await s.step('undo the delete (File)', () => s.menu('Undo last catalog change'), { expect: both((a) => a.catalogUndo === false || 'still enabled', has('Greet after')) });
   await s.step('open the catalog after the undo', () => catalog.open(s));
   await check('open the catalog after the undo', 'Auditor');
   await s.step('close the catalog after the undo', () => catalog.close(s));
@@ -406,6 +429,24 @@ async function processChange(s) {
   await s.step('change process during the run', () => s.tab('Billing'), { busy: true, expect: has('Archive papers') });
   await s.step('return after the run', () => s.tab('Check-in'), { busy: true, expect: has('Verify booking') });
   await s.page.evaluate(() => { window.__holdWorker = false; });
+  const ask = (label) => () => s.page.click(`button[aria-label="${label}"]`);
+  const asked = (a) => a.dialogs.length === 1 || 'no question';
+  const none = (a) => a.dialogs.length === 0 || 'the dialog is still there';
+  const confirm = () => s.page.click('dialog[open] button.primario');
+  const tabs = (name, yes = true) => (a) => a.tabs.some((t) => t.startsWith(name)) === yes || `tab “${name}” ${yes ? 'missing' : 'still there'}`;
+  await s.step('new process: asked', ask('New process'), { expect: asked });
+  await s.step('new process: Escape', () => s.key('Escape'), { expect: none });
+  await s.step('new process: asked again', ask('New process'), { expect: asked });
+  await s.step('new process: create', async () => { await s.page.fill('dialog[open] input', 'Laundry'); await confirm(); }, { expect: both(tabs('Laundry'), unsaved) });
+  await s.step('save the new process', () => s.save());
+  await s.step('go to Billing to rename it', () => s.tab('Billing'), { expect: has('Archive papers') });
+  await s.step('rename Billing: asked', ask('Rename process Billing'), { expect: asked });
+  await s.step('rename Billing: accept', async () => { await s.page.fill('dialog[open] input', 'Invoicing'); await confirm(); }, { expect: both(tabs('Invoicing'), unsaved) });
+  await s.step('go to Archive', () => s.tab('Archive'));
+  await s.step('delete Archive: asked', ask('Delete process Archive'), { expect: asked });
+  await s.step('delete Archive: Cancel', () => s.page.click('dialog[open] button:text-is("Cancel")'), { expect: both(none, tabs('Archive')) });
+  await s.step('delete Archive: asked again', ask('Delete process Archive'), { expect: asked });
+  await s.step('delete Archive: accept', confirm, { expect: both(none, tabs('Archive', false)) });
   await s.files();
 }
 
@@ -432,6 +473,23 @@ async function saveOpen(s) {
   });
   const run = (name) => s.step(name, () => s.key('Control+Enter'), { expect: (a) => a.mode === 'Results' || 'no run' });
 
+  for (const view of ['RACI matrix…', 'Tables…', 'Read as text…', 'Process tree…', 'Organization chart…', 'Risk register…', 'Risk heatmap…', 'Risk–control matrix…', 'Process card…', 'Repository summary']) {
+    await s.step(`File › ${view}`, () => s.menu(view), { expect: (a) => a.dialogs.length === 1 || 'nothing opened' });
+    await s.step(`close ${view}`, () => s.key('Escape'), { expect: (a) => a.dialogs.length === 0 || 'still open' });
+  }
+  for (const what of ['Export diagram as SVG', 'Export diagram as PNG', 'Export process document (Word)', 'Export process document (HTML)']) {
+    await s.step(`File › ${what}`, async () => {
+      const download = s.page.waitForEvent('download');
+      download.catch(() => {});
+      await s.menu(what);
+      await download;
+    }, { expect: (a) => a.events.some((e) => e.startsWith('download')) || 'nothing was exported' });
+  }
+  s.app.download = null;
+  await s.step('jump to a task from the palette', async () => { await s.key('Control+k'); await s.type('Verify booking'); await s.key('Enter'); }, { expect: (a) => a.selection.includes('Task_Verify') || 'not selected' });
+  await s.step('validate paths from the palette', async () => { await s.key('Control+k'); await s.type('Validate paths'); await s.key('Enter'); }, { expect: (a) => a.dialogs.length === 0 });
+  await s.step('leave path validation', async () => { await s.mode('Simulate'); await s.mode('Model'); });
+
   await run('run Check-in');
   await s.step('Billing', async () => { await s.mode('Model'); await s.tab('Billing'); }, { expect: has('Issue invoice') });
   await run('run Billing');
@@ -447,6 +505,17 @@ async function saveOpen(s) {
   await downloads('save as');
   await choose('open the file just saved', () => s.menu('Open'), 'saved.lila');
 
+  await s.step('open with the key from the canvas', async () => {
+    await s.page.evaluate(() => [...document.querySelectorAll('.djs-container > svg')].find((e) => e.getClientRects().length > 0).focus());
+    const chooser = s.page.waitForEvent('filechooser');
+    chooser.catch(() => {});
+    await s.key('Control+o');
+    await (await chooser).setFiles(join(s.fixtures, 'saved.lila'));
+  });
+  await edit('Before Escape');
+  await s.step('open with unsaved work, Escape: asked', () => s.menu('Open'), { expect: (a) => a.dialogs.length === 1 || 'no question' });
+  await s.step('answer Escape', () => s.key('Escape'), { expect: (a) => a.dialogs.length === 0 && a.file.endsWith('Unsaved') });
+
   for (const [label, after] of [['Cancel', (a) => a.dialogs.length === 0], ['Discard', null], ['Save and continue', null]]) {
     await edit(`Before ${label.toLowerCase()}`);
     await s.step(`open with unsaved work, ${label}: asked`, () => s.menu('Open'), { expect: (a) => a.dialogs.length === 1 || 'no question' });
@@ -461,6 +530,8 @@ async function saveOpen(s) {
   await s.step('save it: asked', () => s.key('Control+s'), { expect: (a) => a.dialogs.length === 1 || 'no question' });
   await s.step('save it: Cancel', answer('Cancel'), { expect: (a) => a.dialogs.length === 0 && !a.events.some((e) => e.startsWith('download')) });
   await s.step('save it: asked again', () => s.key('Control+s'), { expect: (a) => a.dialogs.length === 1 || 'no question' });
+  await s.step('save it: Escape', () => s.key('Escape'), { expect: (a) => a.dialogs.length === 0 && !a.events.some((e) => e.startsWith('download')) });
+  await s.step('save it: asked a third time', () => s.key('Control+s'), { expect: (a) => a.dialogs.length === 1 || 'no question' });
   await s.step('save it: accept', () => s.save(() => s.page.click('dialog[open] .acciones .primario')), { expect: saved });
   await downloads('save it: accept');
 
@@ -490,6 +561,114 @@ async function saveOpen(s) {
   await s.step('reload with a saved session', reload, { expect: has('Half typed') });
   await edit('Not saved');
   await s.step('reload with unsaved work', reload);
+
+  const row = (name) => async () => {
+    await s.page.click('.c5-escenario-boton');
+    await s.page.click(`.c5-escenario-fila:has-text("${name}")`);
+  };
+  await choose('open the Hotel for the scenarios', () => s.menu('Open'), 'hotel.lila');
+  await s.step('Simulate', () => s.mode('Simulate'));
+  await s.step('open the scenario list', () => s.page.click('.c5-escenario-boton'));
+  await s.step('pick TO-BE', () => s.page.click('.c5-escenario-fila:has-text("TO-BE")'), { expect: (a) => a.scenario.includes('TO-BE') });
+  await s.step('save before editing a scenario', () => s.save(), { expect: saved });
+  await s.step('the arrivals step', () => s.page.click('#sim-paso-arrivals'));
+  await s.step('edit a field of the scenario', async () => {
+    const field = s.page.locator('#sim-cuerpo input[type="text"]:visible').last();
+    await field.fill('7');
+    await field.press('Tab');
+  }, { expect: unsaved });
+  await s.step('pick AS-IS', row('AS-IS'), { expect: (a) => a.scenario.includes('AS-IS') });
+  await s.step('duplicate the scenario', async () => {
+    await s.page.click('.c5-escenario-boton');
+    await s.page.click('.c5-escenario-acciones button:has-text("Duplicate")');
+    await s.key('Enter');
+  }, { expect: unsaved });
+  await s.step('scenario list after duplicating', () => s.page.click('.c5-escenario-boton'));
+  await s.key('Escape');
+  await s.step('run the copy', () => s.key('Control+Enter'), { expect: (a) => a.mode === 'Results' || 'no run' });
+  await s.step('save the scenarios', () => s.save(), { expect: saved });
+  await downloads('save the scenarios');
+
+  await s.step('Model again', () => s.mode('Model'));
+  await s.step('run AS-IS', () => s.key('Control+Enter'), { expect: (a) => a.mode === 'Results' || 'no run' });
+  await s.step('close the comparison', async () => { const x = s.page.locator('button:has-text("Close comparison")'); if (await x.count() > 0) await x.first().click(); });
+  await s.step('compare from the palette', async () => { await s.key('Control+k'); await s.type('Compare with TO-BE'); await s.key('Enter'); }, { expect: (a) => a.dialogs.length === 0 });
+
+  const asked = (a) => a.dialogs.length === 1 || 'no question';
+  const nothing = (a) => a.dialogs.length === 0 && !a.events.some((e) => e.startsWith('download'));
+  await s.step('save the comparison run', () => s.save(), { expect: saved });
+  // A gateway and its percentages, and the data a new task is given: the Hotel has no gateway.
+  await choose('open the Hotel for a gateway', () => s.menu('Open'), 'hotel.lila');
+  const gateway = s.page.locator('.djs-container:visible g.djs-shape[data-element-id^="Gateway_"] > .djs-hit').first();
+  await s.step('append a gateway', async () => { await s.select('Task_Payment'); await s.pad('append.gateway'); }, { expect: unsaved });
+  for (const n of ['one', 'two']) {
+    await s.step(`append task ${n} after the gateway`, async () => {
+      await s.deselect();
+      await gateway.click({ force: true });
+      await s.pad('append.append-task');
+      await s.type(`Branch ${n}`);
+      await s.key('Enter');
+    }, { expect: has(`Branch ${n}`) });
+  }
+  await s.step('save the gateway', () => s.save(), { expect: saved });
+  const grown = await downloads('save the gateway');
+  s.record.check(s.part, 'save the gateway', grown?.['processes/check-in/as-is.scenario.json']?.includes('Activity_'), 'the new tasks have no data in the scenario');
+  await s.step('Simulate the gateway', () => s.mode('Simulate'));
+  await s.step('the routes step', () => s.page.click('#sim-paso-routes'), { expect: (a) => a.overlays.some((o) => o.includes('%')) || 'no percentages' });
+  await s.step('type a percentage on the canvas', async () => {
+    const field = s.page.locator('.djs-overlay input:visible').first();
+    await field.fill('70');
+    await field.press('Enter');
+  }, { expect: unsaved });
+  for (const step of ['arrivals', 'times', 'resources', 'calendars', 'run']) {
+    await s.step(`the ${step} step on the canvas`, () => s.page.click(`#sim-paso-${step}`));
+  }
+  await s.step('run with the gateway', () => s.key('Control+Enter'), { expect: (a) => a.mode === 'Results' || 'no run' });
+  for (const name of ['Heat map', 'Tokens']) {
+    const click = () => s.page.click(`button.boton:text-is("${name}")`);
+    await s.step(`${name} off`, click);
+    await s.step(`${name} on`, click);
+  }
+  await s.step('the second tab of the results table', () => s.page.locator('[role=tablist]:visible [role=tab]').last().click());
+  await s.step('detach the results', () => s.page.click('button.desacoplar:visible'), { expect: (a) => a.events.includes('popup') || 'no window' });
+  await s.step('dock the results', () => s.page.click('button.desacoplar:visible'));
+  await s.step('Simulate again', () => s.mode('Simulate'));
+  await s.step('detach the scenario panel', () => s.page.click('button.desacoplar:visible'), { expect: (a) => a.events.includes('popup') || 'no window' });
+  await s.step('dock the scenario panel', () => s.page.click('button.desacoplar:visible'));
+  await s.step('save after the gateway', () => s.save(), { expect: saved });
+  await downloads('save after the gateway');
+
+  // What is kept in the browser, set and read again after a reload.
+  const settings = async (step, action) => {
+    await s.step(`settings: ${step}`, async () => { await s.key('Control+Comma'); await action(); });
+    await s.step(`settings: close after ${step}`, () => s.key('Escape'), { expect: (a) => a.dialogs.length === 0 || 'still open' });
+  };
+  const radio = (label) => s.page.click(`dialog.ajustes [role=radio]:has-text("${label}")`);
+  const general = () => s.page.click('#ajustes-tab-general');
+  await s.step('Model for the preferences', () => s.mode('Model'));
+  await settings('compact density', async () => { await general(); await radio('Compact'); });
+  await settings('advanced', async () => { await general(); await s.page.click('dialog.ajustes .interruptor input:visible'); });
+  await settings('dark theme', async () => {
+    await s.page.click('#ajustes-tab-apariencia');
+    await s.page.locator('#ajustes-panel-apariencia select').first().selectOption('lila-dark', { force: true });
+  });
+  await s.step('widen the right panel', async () => { await s.page.focus('[role=separator].divisor'); await s.key('ArrowLeft'); });
+  await settings('Spanish', async () => { await general(); await radio('Español'); });
+  await s.step('reload with preferences changed', reload, { expect: (a) => a.page.lang === 'es' || `language “${a.page.lang}” after the reload` });
+  await s.step('settings after the reload', () => s.key('Control+Comma'));
+  await s.step('back to English', async () => { await general(); await radio('English'); await s.key('Escape'); }, { expect: (a) => a.page.lang === 'en' || 'still Spanish' });
+
+  await choose('open the Hotel to lose the kept entries', () => s.menu('Open'), 'hotel.lila');
+  await s.step('save it before the reload', () => s.save(), { expect: saved });
+  await s.step('reload without the kept entries', async () => { await s.page.evaluate(() => sessionStorage.setItem('__noKept', '1')); await reload(); });
+  await s.step('save without them: asked', () => s.key('Control+s'), { expect: asked });
+  await s.step('save without them: Cancel', () => s.page.click('dialog[open] button:text-is("Cancel")'), { expect: nothing });
+  await s.step('save without them: asked again', () => s.key('Control+s'), { expect: asked });
+  await s.step('save without them: Escape', () => s.key('Escape'), { expect: nothing });
+  await s.step('save without them: asked a third time', () => s.key('Control+s'), { expect: asked });
+  await s.step('save without them: accept', () => s.save(() => s.page.click('dialog[open] button:text-is("Save without them")')), { expect: saved });
+  await downloads('save without them: accept');
+  await s.page.evaluate(() => sessionStorage.removeItem('__noKept'));
 
   await choose('open a file that cannot be read', () => s.menu('Open'), 'unreadable.lila');
   await s.files();

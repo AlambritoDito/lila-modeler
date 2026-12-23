@@ -54,6 +54,12 @@ describe('compareFiles', () => {
       expect(compareFiles(a, a, (s) => said.push(s))).toBe(0);
       expect(compareFiles(a, b, (s) => said.push(s))).toBe(1);
       expect(said.join('\n')).toContain('step “Ctrl+Z 3”');
+      // Equal files that are empty, or cut short, are not equal records.
+      for (const text of ['', record(line('one', {})).slice(0, -3)]) {
+        writeFileSync(b, text);
+        expect(compareFiles(b, b, (s) => said.push(s))).toBe(1);
+      }
+      expect(said.at(-1)).toContain('empty or cut short');
     } finally { rmSync(folder, { recursive: true, force: true }); }
   });
 });

@@ -37,6 +37,18 @@ export function pageSetup(epoch) {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
   window.__seed = (n) => { state = n | 0; };
+  // Set by the script before a reload: the byte store of the kept entries does not open (#819).
+  if (window.sessionStorage?.getItem('__noKept')) indexedDB.open = () => { throw new Error('blocked by the record'); };
+  window.__said = [];
+  const heard = new WeakMap();
+  new MutationObserver(() => {
+    for (const el of document.querySelectorAll('[role=status], [role=alert], [role=log], [aria-live]')) {
+      const now = (el.textContent ?? '').replace(/\s+/g, ' ').trim();
+      if (now === (heard.get(el) ?? '')) continue;
+      heard.set(el, now);
+      if (now !== '') window.__said.push(now);
+    }
+  }).observe(document, { subtree: true, childList: true, characterData: true });
   Math.random = next;
   const fill = (view) => {
     const bytes = new Uint8Array(view.buffer, view.byteOffset, view.byteLength);
@@ -85,14 +97,15 @@ export async function newApp(browser, url, options = {}) {
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'en-US', timezoneId: 'UTC', reducedMotion: 'reduce', acceptDownloads: true, ...options });
   await context.addInitScript(pageSetup, EPOCH);
   const page = await context.newPage();
-  page.setDefaultTimeout(15_000);
+  page.setDefaultTimeout(60_000);
   const app = { context, page, events: [], errors: [], chooser: null, download: null };
   page.on('pageerror', (e) => app.errors.push(e.message));
   page.on('filechooser', (chooser) => { app.chooser = chooser; app.events.push('file chooser'); });
   page.on('download', (download) => { app.download = download; app.events.push(`download ${download.suggestedFilename()}`); });
+  page.on('popup', () => app.events.push('popup'));
   page.on('dialog', (dialog) => { app.events.push(`browser dialog ${dialog.type()}`); void dialog.accept(); });
   await page.goto(url);
-  await page.waitForSelector('.djs-container');
+  await page.waitForSelector('.djs-container', { timeout: 120_000 });
   return app;
 }
 
@@ -135,7 +148,27 @@ export function readState() {
   const button = (label) => [...document.querySelectorAll('button')].find((b) => b.getAttribute('aria-label') === label);
   const enabled = (b) => (b === undefined ? 'absent' : !b.disabled);
   const zoom = stage?.querySelector('svg > g.viewport')?.getAttribute('transform') ?? '';
+  // What the app draws over the diagram (heat map, percentages, step labels, badges). Of the replay only
+  // that its counters and highlights are there: what they say follows the clock.
+  const overlays = stage === null ? [] : [...stage.querySelectorAll('.djs-overlay')].filter(shown).map((o) => {
+    const said = o.querySelector('.lila-replay-contador') ? 'replay counter'
+      : `${text(o)} ${[...o.querySelectorAll('input')].map((i) => i.value).join()}`;
+    return `${o.closest('[data-container-id]')?.getAttribute('data-container-id')} ${said.trim()}`.trim();
+  }).sort();
+  const plain = ['djs-element', 'djs-shape', 'djs-connection', 'selected', 'hover'];
+  const markers = elements.map((g) => [g.getAttribute('data-element-id'),
+    [...g.classList].filter((c) => !plain.includes(c) && !c.startsWith('lila-replay-')).join(' ')])
+    .filter(([, classes]) => classes !== '').map(([id, classes]) => `${id} ${classes}`);
+  const root = document.documentElement;
   return {
+    overlays,
+    markers,
+    page: {
+      lang: root.lang,
+      background: getComputedStyle(document.body).backgroundColor,
+      density: root.style.getPropertyValue('--density'),
+      columns: [...document.querySelectorAll('[role=separator]')].map((e) => e.getAttribute('aria-valuenow')),
+    },
     mode: text(document.querySelector('.modos .modo.activo')),
     file: text(document.querySelector('.barra .archivo')),
     project: text(document.querySelector('.barra .proyecto')),
@@ -148,7 +181,8 @@ export function readState() {
       .map((el) => text(el)).filter(Boolean),
     dialogs: [...document.querySelectorAll('dialog[open]')].map((d) => ({
       title: text(d.querySelector('h2')),
-      text: [...d.querySelectorAll('p, li, [role=option], h3')].map(text).join(' | ').slice(0, 600),
+      text: [...d.querySelectorAll('p, li, [role=option], h3, th, td')].map(text).join(' | ').slice(0, 600),
+      chosen: [...d.querySelectorAll('input:checked, [aria-checked=true]')].map(name),
       buttons: [...d.querySelectorAll('.acciones button')].map((b) => `${text(b)}${b.disabled ? ' (disabled)' : ''}`),
     })),
     tabs: [...document.querySelectorAll('.pestana-proceso, .pestana.activa, [role=tab][aria-selected=true]')]
@@ -165,12 +199,17 @@ export function readState() {
     playing: text(document.querySelector('.c5-play')),
     steps: [...document.querySelectorAll('.paso[aria-selected=true], .paso.activo')].map(text),
     running: document.querySelector('.boton.cancelar') !== null,
+    compared: text(document.querySelector('[class*="comparar"]')).slice(0, 600),
+    scenario: text(document.querySelector('.c5-escenario-boton')),
+    scenarioRows: [...document.querySelectorAll('.c5-escenario-fila')].map(text),
+    bar: text(document.querySelector('.c5-subbarra')),
+    fields: [...document.querySelectorAll('aside.panel input, aside.panel select, aside.panel textarea')].filter(shown).map((el) => `${name(el)}=${el.value}`),
   };
 }
 
 /** Waits until the window has been the same for `quiet` ms, and returns it. */
 export async function settle(page, { busy = false, quiet = 400 } = {}) {
-  const until = Date.now() + 30_000;
+  const until = Date.now() + 120_000;
   let previous = '';
   let since = Date.now();
   for (;;) {
@@ -261,8 +300,9 @@ export function firstDifference(a, b) {
   const right = lines(b);
   for (let i = 0; i < Math.max(left.length, right.length); i += 1) {
     if (left[i] === right[i]) continue;
-    const x = left[i] === undefined ? undefined : JSON.parse(left[i]);
-    const y = right[i] === undefined ? undefined : JSON.parse(right[i]);
+    const parse = (l) => { try { return l === undefined ? undefined : JSON.parse(l); } catch { return { part: '?', step: 'a line that is cut' }; } };
+    const x = parse(left[i]);
+    const y = parse(right[i]);
     const where = x ?? y;
     const found = x === undefined || y === undefined
       ? [{ path: '', a: x === undefined ? 'the record ends here' : x.step, b: y === undefined ? 'the record ends here' : y.step }]
@@ -275,7 +315,11 @@ export function firstDifference(a, b) {
 
 /** `--compare a b`: prints the first difference and returns the exit code. */
 export function compareFiles(a, b, log = console.log) {
-  const found = firstDifference(readFileSync(a, 'utf8'), readFileSync(b, 'utf8'));
+  const [left, right] = [readFileSync(a, 'utf8'), readFileSync(b, 'utf8')];
+  // Two empty records, or two cut at the same place, say nothing about the app.
+  const broken = [left, right].findIndex((text) => text === '' || !text.endsWith('\n'));
+  if (broken >= 0) { log(`The record ${[a, b][broken]} is empty or cut short.`); return 1; }
+  const found = firstDifference(left, right);
   if (found === null) { log('The records are equal.'); return 0; }
   log(`First difference at line ${found.line}: part “${found.part}”, step “${found.step}”.`);
   for (const d of found.differences) log(`  ${d.path || '(line)'}\n    a: ${d.a}\n    b: ${d.b}`);
