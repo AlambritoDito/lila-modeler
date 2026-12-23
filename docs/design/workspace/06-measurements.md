@@ -7,8 +7,8 @@
 - **Diagram covered:** times a modal covers it. ⌘K is one.
 - **Start:** 1440 × 900, English, repository open, the process on screen, nothing selected, default arrangement. In B “the process on screen” is its page. T4 starts with a finished run.
 - The shortest route is counted, for today and for the prototypes.
-
-- **Equal points:** in T2 the activity has a constant duration in every version; in T4 the task ends when the second diagram shows the change of each activity.
+- **What a person knows beforehand:** how the interface works, and the names the task gives: the role in T5, T6 and T8, the process in T9, the task that T10 starts from. Any other name (a use of the role, a risk, a control) is typed or clicked only after it has been on screen on the way.
+- **Equal points:** in T2 the activity has a constant duration in every version; in T4 the task ends when the second diagram shows the change of each activity; in T10 the first action is to click the task.
 
 Every task is performed by a script that checks that it ended where it should, T8 also that it opened the task and not its neighbour: [`measure-today.mjs`](tools/measure-today.mjs) on the app, [`measure-prototypes.mjs`](tools/measure-prototypes.mjs) on the prototypes. Counts say how much one has to do, **not** how long it takes, how easy it is to find, or how often one errs. That needs people, and no one new has used these prototypes yet. Today's figures use the app's demo and the web tests' hotel; the prototypes an extended hotel with the same names.
 
@@ -39,12 +39,12 @@ Actions / changes of surface / diagram covered. The figures of the proposal: tod
 | T3 | 1 / 0 / 0 | — | 0 (0) |
 | T4 | 2 / 1 / 0 | — | 0 (0) |
 | T5 | 3 / 2 / 1 | the object card, from ⌘K (#1010) | 0 (1) |
-| T6 | 7 / 5 / 2 | the object card (#1010), and one click on the diagram for the second use, which the script of the proposal did not take | 2 (7) |
+| T6 | 6 / 5 / 1 | the object card (#1010) says where the three uses are; then one click on the diagram for the second and the Check-out tab for the third, which the script of the proposal did not take | 1 (7) |
 | T7 | 6 / 3 / 1 | — | 2 (2) |
 | T8 | 7 / 3 / 1 | the repository summary lists the activities without a responsible (#1026) | 5 (6) |
 | T9 | 4 / 2 / 1 | the process card opens any process by name (#980) | 2 (4) |
-| T10 | 5 / 2 / 1 | the object card, where the control of a risk is a link (#1010) | 1 (4) |
-| **Total** | **42 / 19 / 7** | | **13 (25)** |
+| T10 | 6 / 3 / 1 | the object card, where the control of a risk is a link (#1010); the name of the risk is read in the task | 2 (4) |
+| **Total** | **42 / 20 / 6** | | **13 (25)** |
 
 The prototype scripts were not searched again for shorter routes. In B and C, the same click on the diagram may shorten T6.
 
@@ -53,9 +53,10 @@ The prototype scripts were not searched again for shorter routes. In B and C, th
 **Worse or no better in A:**
 
 - **T1, T3, T4 and T5** take what they take today (T5 took one more at `7ee7ff80`); T2 saves one action, the click on “Edit in Times”. The saving is in the repository, T5 to T10: 32 actions to 20 (44 to 20 at `7ee7ff80`).
-- **T5** and **T6** cover the diagram once, with search (today once and twice). With the mouse from the Repository panel they take the same 3 and 5 actions and never cover it; the script measures both ways.
+- **T5 is a tie although it is a repository task.** The epic (#915) asks that those take fewer actions than today; against today's object card, T5 does not in any of the three prototypes.
+- **T5** and **T6** cover the diagram once, with search, as today. With the mouse from the Repository panel they take the same 3 and 5 actions and never cover it; the script measures both ways.
 - **T7** changes surface as often as today.
-- **In all,** against today A takes 29 actions for 42, changes surface 14 times for 19 and covers the diagram 3 times for 7.
+- **In all,** against today A takes 29 actions for 42, changes surface 14 times for 20 and covers the diagram 3 times for 6.
 - **A shape that is not among the frequent ones:** with a 720 px high window the Shapes panel shows about six shapes, so it takes a scroll or typing in its filter; today the palette shows more at once.
 - **Two docks open leave less diagram** than today at 1280 and 1440:
 

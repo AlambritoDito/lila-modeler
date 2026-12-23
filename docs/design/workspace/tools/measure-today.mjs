@@ -34,7 +34,8 @@ const finished = (p) => shown(p.getByRole('status').filter({ hasText: 'Run finis
 // --- The ten tasks: where each starts and how it must end, the same for every interface. ---
 
 // `before` reads the start, for an end that is a change. `way` is what must have been on screen on the
-// way, looked at after every action: an end alone cannot tell it for a task that returns where it began.
+// way, in this order, looked at after every action: an end alone cannot tell it for a task that returns
+// where it began.
 const drawn = async (p) => ({
   ids: await p.locator('.djs-shape').evaluateAll((all) => all.map((x) => x.getAttribute('data-element-id'))),
   connections: await p.locator('.djs-connection').count(),
@@ -72,7 +73,7 @@ const TASKS = [
   { id: 'T9', name: 'Open one process out of 200 by name', file: 'synthetic-org-l-1.lila',
     end: async (p) => (await noDialog(p)) && banner(p, 'Process 137') },
   { id: 'T10', name: 'From a task to its risk, to the control of that risk, and back', file: 'hotel.lila',
-    way: [opened('Card fraud at the desk'), opened('Card tokenisation')],
+    way: [reached('Take payment'), opened('Card fraud at the desk'), opened('Card tokenisation')],
     end: reached('Take payment').holds },
 ];
 
@@ -100,7 +101,7 @@ const palette = (name, done) => [
 const residual = (name, index) => step('Catalog dialog', `choose the ${name.toLowerCase()}`,
   (p) => role(p, 'combobox', name).selectOption({ index }),
   async (p) => (await chosen(p, name)).startsWith(`${index} ·`));
-const shownDocumentation = (field) => click('right panel', 'tab “Documentation”', (p) => role(p, 'button', 'Documentation'), (p) => shown(field(p)));
+const documentation = (done) => click('right panel', 'tab “Documentation”', (p) => role(p, 'button', 'Documentation'), done);
 // The card of a role lists its uses in every process; each is a link to the element.
 const card = (name, has) => palette(name, (p) => shown(role(dialog(p, 'Object card'), 'button', has)));
 const use = (name) => click('Object card', `click the use “${name}”`, (p) => role(dialog(p, 'Object card'), 'button', name), reached(name).holds);
@@ -132,11 +133,13 @@ const classic = {
     click('sub-bar', 'choose “TO-BE 3 cashiers”', (p) => role(p, 'button', /^TO-BE 3 cashiers/), (p) => shown(p.locator('.c5-mapa').nth(1).locator('.lila-delta'))),
   ],
   T5: [...card('Receptionist', 'Close the stay'), use('Close the stay')],
-  // The second use is on the diagram that the first one opens: a click there is shorter than the card again.
+  // The card has said where the three are: the second is on the diagram that the first one opens, and the
+  // third one tab away. Both are shorter than the card again.
   T6: [
     ...card('Receptionist', 'Greet guest'), use('Greet guest'),
     onShape('Verify booking'),
-    ...card('Receptionist', 'Close the stay'), use('Close the stay'),
+    click('process tabs', 'tab “Check-out”', (p) => role(p, 'button', 'Check-out'), async (p) => banner(p, 'Check-out') && shown(shape(p, 'Close the stay'))),
+    onShape('Close the stay'),
   ],
   T7: [
     ...openDialog('Risk register…', 'Risk register'),
@@ -153,7 +156,7 @@ const classic = {
       (p) => shown(role(p, 'button', 'File documents'))),
     click('Repository summary', 'click “File documents”', (p) => role(p, 'button', 'File documents'),
       async (p) => (await noDialog(p)) && selected(p, 'File documents')),
-    shownDocumentation((p) => role(p, 'button', '+ Add responsibility')),
+    documentation((p) => shown(role(p, 'button', '+ Add responsibility'))),
     click('right panel', '“+ Add responsibility”', (p) => role(p, 'button', '+ Add responsibility'), (p) => shown(role(p, 'combobox', 'Role 1'))),
     step('right panel', 'type the role in its field, Enter', async (p) => {
       await role(p, 'combobox', 'Role 1').click();
@@ -172,8 +175,10 @@ const classic = {
     click('Process card', 'click “Task 50”, one of its activities', (p) => role(p, 'button', 'Task 50').first(),
       async (p) => (await noDialog(p)) && banner(p, 'Process 137')),
   ],
+  // The name of the risk is read in the task, not known beforehand (6.1).
   T10: [
     onShape('Take payment'),
+    documentation(async (p) => (await shown(role(p, 'combobox', 'Risks 1'))) && (await role(p, 'combobox', 'Risks 1').inputValue()) === 'Card fraud at the desk'),
     ...card('Card fraud', 'Card tokenisation'),
     click('Object card', 'click the control “Card tokenisation”', (p) => role(dialog(p, 'Object card'), 'button', 'Card tokenisation'),
       (p) => opened('Card tokenisation').holds(p)),
@@ -215,14 +220,14 @@ for (const task of TASKS) {
     page = await start(task);
     const before = await task.before?.(page);
     const ends = () => task.end(page, before);
-    const missing = new Set(task.way);
-    const look = async () => { for (const point of missing) if (await point.holds(page)) missing.delete(point); };
+    const missing = [...task.way ?? []];
+    const look = async () => { while (missing.length > 0 && await missing[0].holds(page)) missing.shift(); };
     // What already holds would prove nothing.
     await look();
-    if (missing.size < (task.way?.length ?? 0) || await ends()) throw new Error('its end holds before the first step');
+    if (missing.length < (task.way?.length ?? 0) || await ends()) throw new Error('its end holds before the first step');
     const t = new Task(task.id, task.name, page);
     for (const act of steps) { await act(t); await look(); }
-    if (missing.size > 0) throw new Error(`never on screen: ${[...missing].map((point) => point.what).join(', ')}`);
+    if (missing.length > 0) throw new Error(`never on screen, or not in order: ${missing.map((point) => point.what).join(', ')}`);
     await t.done(async () => { await until(`${task.id}: the end of the task`, ends); return true; });
   } catch (error) {
     process.exitCode = 1;
