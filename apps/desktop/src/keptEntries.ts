@@ -23,6 +23,7 @@ import {
   keptFromFolder,
   keptFromPreserved,
   preservedFromFolder,
+  NewerLilaError,
   ProjectIOError,
   readLilaFile,
   adoptDiskState,
@@ -187,6 +188,15 @@ export function copySourceMessage(strings: Strings, error: CopySourceError): str
   const S = strings.copiaOrigen;
   const text = error.reason === 'uncarried' ? S.noCopiable : error.reason === 'symlink' ? S.symlink : S.cambiado;
   return text(error.entry, error.source);
+}
+
+/**
+ * The text the user sees for a disk refusal, after its code: a damaged archive (#951) and a newer
+ * one (#1056) in the language of `strings`, anything else as the engine says it.
+ */
+export function diskErrorMessage(strings: Strings, error: ProjectIOError): string {
+  if (error instanceof NewerLilaError) return strings.archivoMasNuevo(error.file, error.version);
+  return error.damagedEntry === undefined ? error.message : strings.archivoDanado(JSON.stringify(error.damagedEntry));
 }
 
 /** The `project` of `recovery-source.json`: the sha256 of the project id, never the id (RM-04 § 11, § 16). */

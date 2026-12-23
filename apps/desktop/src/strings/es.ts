@@ -117,6 +117,8 @@ export const es: Strings = {
   /** #977: a write to a folder on Windows refused for its names; `list` is quoted names. */
   nombresWindows: (list: string, more: number) =>
     `No se escribió nada. Windows no puede usar estos nombres en una carpeta: ${list}${more > 0 ? ` y ${more} más` : ''} (nombres reservados como CON o NUL, un punto o espacio final, o < > : " | ? *). Cámbialos, o guarda el proyecto como archivo .lila, que los conserva.`,
+  archivoMasNuevo: (archivo: string, version: number) =>
+    `No se escribió nada: "${archivo}" declara la versión de formato ${version}, que esta versión de Lila Modeler no entiende (puede ser de una más nueva). Guárdalo con otro nombre.`,
   copiaOrigen: {
     noCopiable: (entrada, origen) =>
       `La copia no se guardó: "${entrada}", en ${origen}, no se pudo leer o su nombre no se puede copiar (mira los problemas que se mostraron al abrir el proyecto). No se escribió nada. Corrígelo o cámbiale el nombre allí y vuelve a guardar.`,

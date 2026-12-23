@@ -510,6 +510,7 @@ export interface CliMessages {
   encodingMismatch: (file: string, declared: string, readAs: string) => string;
   encodingReplaced: (file: string, readAs: string) => string;
   lilaUnreadable: (file: string, detail: string) => string;
+  lilaNewerVersion: (file: string, version: number) => string;
   lilaChecksum: (entry: string) => string;
   lilaInflated: () => string;
   /** `available` arrives already joined, or empty when the process has no scenarios. */
