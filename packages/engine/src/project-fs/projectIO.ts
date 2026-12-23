@@ -94,7 +94,7 @@ import {
 } from '../project/index.js';
 import type { CatalogObject, UnloadedCatalogFile, LilaPreserved, MapDocument, MeasurementFile, ProcessDocument, ProcessManifest, VersionCard } from '../project/index.js';
 import type { ProjectDocument, ProjectProblem, ScenarioDocument, StoredRun } from '../project/index.js';
-import { assertNotSkipped, assertSafeEntryName, excludedMeasurementEntry, excludedVersionEntry } from '../project/lila.js';
+import { assertNotSkipped, assertSafeEntryName, excludedMeasurementEntry, excludedVersionEntry, MAX_SEGMENT_BYTES, SEGMENT_BYTES, TEMP_SUFFIX_BYTES } from '../project/lila.js';
 import { orphanVersionFolders, VersionError, type ReadVersionFile } from '../project/versions.js';
 import type { Locale } from '../messages/types.js';
 import { decodeBpmnBytes, type DecodedBpmn } from '../bpmn/decode.js';
@@ -1695,12 +1695,7 @@ export async function preservedFromFolder(dir: string, kept: FolderKept, documen
   return keepUnseenVersions(preserved, seen);
 }
 
-/** Bytes of the longest suffix the writer adds to a file while it commits: `.prev-<pid of up to 7 digits>-<uuid>`. */
-export const TEMP_SUFFIX_BYTES = 50;
-/** Longest segment of a path, in UTF-8 bytes; the same on every platform (RM-04 § 9.1). */
-const SEGMENT_BYTES = 255;
-/** Longest last segment of a name a copy into a folder writes: it must also fit with the writer's suffix. */
-export const MAX_SEGMENT_BYTES = SEGMENT_BYTES - TEMP_SUFFIX_BYTES;
+export { MAX_SEGMENT_BYTES, TEMP_SUFFIX_BYTES };
 
 /** Why no folder can hold `name` (RM-04 § 9.1, "Names a folder cannot hold"), or `null` when it can. */
 function unholdable(name: string): string | null {

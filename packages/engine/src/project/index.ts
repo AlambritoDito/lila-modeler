@@ -127,6 +127,8 @@ export {
   versionFileReader,
   versionsOf,
 } from './versions.js';
+export { createVersion, deleteVersion, updateVersion, versionSize } from './version-ops.js';
+export type { VersionChange, VersionFields } from './version-ops.js';
 export type { ReadVersionFile, VersionCard, VersionContent, VersionErrorReason, VersionFile, VersionIntegrity, VersionRead, VersionState } from './versions.js';
 export { MAP_KINDS, MAP_OBJECT_TYPES, MAP_RELATIONS } from './map-registry.js';
 export type { MapKindRow, MapObjectTypeRow, MapRegistryNames, MapRelationFact, MapRelationRow, MapRelationSource } from './map-registry.js';

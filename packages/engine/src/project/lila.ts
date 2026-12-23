@@ -698,6 +698,11 @@ export function archiveSize(entries: readonly { readonly name: string; readonly 
   return total;
 }
 
+/** The data of an entry as the archive holds it: stored at level 0, deflated otherwise. */
+export function packedEntry(raw: Uint8Array, level: 0 | 6): Uint8Array {
+  return level === 0 ? raw : deflateSync(raw, { level });
+}
+
 /**
  * `zipSync(files)`, byte for byte, refusing with `LILA-ARCHIVE-LIMIT` an archive at or past the
  * limits of RM-04 § 10.1 before the output is allocated. `zipSync` compresses each entry inside
@@ -730,7 +735,7 @@ function zipWithinLimits(files: Record<string, [Uint8Array, { mtime: Date; level
     if (encodedName.length > 0xffff) {
       throw new ProjectFormatError('LILA-ENTRY-PATH', `entry name longer than 65,535 bytes: ${JSON.stringify(name.slice(0, 80))}…`);
     }
-    const data = level === 0 ? raw : deflateSync(raw, { level });
+    const data = packedEntry(raw, level);
     return { name, encodedName, raw, level, data, size: data.length };
   });
   checkUnpacked(entries.reduce((sum, { raw, size }) => sum + Math.max(raw.length, size), 0));
@@ -933,6 +938,13 @@ export function folderEntryPath(name: string): string {
 export function folderNameKey(name: string): string {
   return folderEntryPath(name).normalize('NFC').toLowerCase().toUpperCase().toLowerCase().normalize('NFC');
 }
+
+/** Bytes of the longest suffix the folder writer adds to a file while it commits: `.prev-<pid of up to 7 digits>-<uuid>`. */
+export const TEMP_SUFFIX_BYTES = 50;
+/** Longest segment of a path, in UTF-8 bytes; the same on every platform (RM-04 § 9.1). */
+export const SEGMENT_BYTES = 255;
+/** Longest last segment of a name a copy into a folder writes: it must also fit with the writer's suffix. */
+export const MAX_SEGMENT_BYTES = SEGMENT_BYTES - TEMP_SUFFIX_BYTES;
 
 /**
  * The first pair of names that would be the same file, or a file and a folder, on a
